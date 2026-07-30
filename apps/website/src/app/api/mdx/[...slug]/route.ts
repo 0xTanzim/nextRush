@@ -25,6 +25,14 @@ function routeSlugToPageSlugs(routeSlugs: string[]): string[] | undefined {
   return normalized;
 }
 
+function estimateTokens(text: string): number {
+  // Rough token estimate: ~1.3 tokens per word for technical English.
+  // Used for x-markdown-tokens header — agents use this to estimate
+  // context-window consumption. Not a precise count.
+  const words = text.split(/\s+/).filter(Boolean).length;
+  return Math.ceil(words * 1.3);
+}
+
 export function generateStaticParams() {
   const pages = source.getPages();
 
@@ -52,8 +60,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
   }
 
   const text = await getLLMText(page);
+  const tokens = estimateTokens(text);
 
   return new Response(text, {
-    headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
+    headers: {
+      'Content-Type': 'text/markdown; charset=utf-8',
+      'x-markdown-tokens': String(tokens),
+    },
   });
 }
