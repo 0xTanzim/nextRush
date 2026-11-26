@@ -21,31 +21,31 @@ catalogs:
     # line now follows the current release. 0.23.x declares typescript "^5 || ^6 || ~7.0"
     # as an optional peer and builds declarations with oxc (rolldown-plugin-dts), never
     # the TypeScript JS API — it is TS 7-ready by construction.
-    tsdown: "^0.23.0"
-    rimraf: "^6.1.3"
+    tsdown: ^0.23.7
+    rimraf: ^6.1.4
     tsx: ^4.23.15
-    eslint: "^9.39.5"
-    oxlint: "1.89.0"
-    oxlint-tsgolint: "7.0.2004"
+    eslint: ^10.15.0
+    oxlint: 1.95.0
+    oxlint-tsgolint: 7.0.2008
 
   testing:
-    vitest: "^5.0.5"
-    "@vitest/ui": "^5.0.5"
-    fast-check: "4.10.2"
+    vitest: ^5.1.2
+    "@vitest/ui": ^5.1.2
+    fast-check: 4.11.0
 
   runtime:
     reflect-metadata: "^0.2.2"
 
   node:
-    "@types/node": ^26.6.5
-    "@types/bun": "^1.4.3"
+    "@types/node": ^26.6.11
+    "@types/bun": ^1.4.5
 
   web:
-    next: "^16.3.0"
-    react: ^19.3.0
-    react-dom: ^19.3.0
-    "@types/react": "^19.2.18"
-    "@types/react-dom": "^19.2.4"
+    next: ^16.4.6
+    react: ^19.3.1
+    react-dom: ^19.3.1
+    "@types/react": ^19.3.3
+    "@types/react-dom": ^19.3.0
 
 allowBuilds:
   '@swc/core': true
@@ -63,6 +63,36 @@ ignoredBuiltDependencies:
   - unrs-resolver
 
 catalog:
+  '@azure/functions': 4.17.1
+  '@changesets/changelog-github': ^1.0.1
+  '@changesets/cli': ^3.0.3
+  '@clack/prompts': ^1.9.0
+  '@playwright/test': ^1.65.1
+  '@radix-ui/react-popover': ^1.3.1
+  '@scalar/api-reference-react': 0.9.97
+  '@tailwindcss/postcss': ^4.3.5
+  '@types/node': ^26.6.11
+  '@types/ws': ^8.18.2
+  '@vitest/coverage-v8': ^5.1.2
+  dotenv: ^18.0.10
   elysia: 1.4.30
+  fumadocs-core: 16.19.7
+  fumadocs-mdx: 15.6.4
+  fumadocs-twoslash: 4.0.5
+  fumadocs-typescript: 5.6.2
+  fumadocs-ui: 16.19.7
+  lucide-react: ^1.81.0
+  mermaid: ^12.3.0
   morgan: 1.10.0
+  next: 16.4.6
+  on-headers: 1.1.0
+  postcss: ^8.5.33
+  prettier: ^3.10.1
   response-time: ^2.3.4  
+  serve: ^14.2.8
+  shiki: ^4.6.0
+  tailwind-merge: ^3.7.1
+  tailwindcss: ^4.3.5
+  turbo: ^2.11.13
+  ws: ^8.23.0
+  zbsearch: ^4.0.4

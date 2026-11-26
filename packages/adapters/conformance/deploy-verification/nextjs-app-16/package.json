@@ -9,7 +9,7 @@
   "dependencies": {
     "@nextrush/adapter-nextjs": "workspace:*",
     "@nextrush/body-parser": "workspace:*",
-    "next": "16.4.2",
+    "next": "catalog:",
     "nextrush": "workspace:*",
     "react": "catalog:web",
     "react-dom": "catalog:web"

@@ -63,11 +63,11 @@
     "access": "public"
   },
   "dependencies": {
-    "@clack/prompts": "^1.7.0"
+    "@clack/prompts": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "^26.1.2",
-    "dotenv": "^17.4.2",
+    "@types/node": "catalog:",
+    "dotenv": "catalog:",
     "nextrush": "workspace:*",
     "tsdown": "catalog:tooling",
     "typescript": "^7.0.2",

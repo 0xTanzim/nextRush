@@ -81,7 +81,7 @@ const defaultTokenExtractor: TokenExtractor = async (ctx) => {
 
   // The body may be unread under lazy parsing (RFC-047); reading it here is the
   // documented explicit consumption, not an implicit one.
-  const body = (await ctx.readBody()) as Record<string, unknown> | undefined;
+  const body = await ctx.readBody<Record<string, unknown> | undefined>();
   if (body && typeof body === 'object' && CSRF_FIELD in body) {
     const val = body[CSRF_FIELD];
     if (typeof val === 'string') return val;

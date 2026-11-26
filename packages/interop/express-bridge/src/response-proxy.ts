@@ -119,7 +119,7 @@ export function createResponseProxy(deps: ResponseProxyDeps): unknown {
     return holder.value;
   };
   const resEnd = (...args: unknown[]): unknown => {
-    const result = (rawRes.end as (...a: unknown[]) => unknown).apply(rawRes, args);
+    const result = (rawRes.end as (...a: unknown[]) => unknown)(...args);
     onTerminal();
     return result;
   };
