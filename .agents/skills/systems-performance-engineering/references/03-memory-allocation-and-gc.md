@@ -85,3 +85,31 @@ Page faults, TLB misses, swapping, cgroup limits, copy-on-write and OOM behavior
 - Heap stable but RSS high: examine native/external memory, allocator arenas, mappings and platform reporting.
 - Allocation profile looks clean but p99 spikes during load: correlate GC, event-loop delay, queueing, OS scheduling and downstream I/O.
 - Memory reduction but throughput regression: compare allocation, copying, cache locality, branches and runtime optimization rather than assuming smaller memory is faster.
+
+## 9. Data representation, compactness, and object layout
+
+For hot data, inspect the representation the runtime actually uses before proposing a change. Relevant questions include object/array density, pointer indirection, tagged values, headers, alignment, padding, backing stores, wrapper objects and external buffers. JavaScript does not provide portable control over ordinary object field offsets, cache-line placement or register residency.
+
+Candidate representations include contiguous arrays, typed arrays, bitsets/bitmaps, compact integer IDs, packed flags, fixed-capacity buffers, structure-of-arrays (SoA), and array-of-structures (AoS). Choose based on access patterns, update frequency, iteration, concurrency, memory density and conversion cost.
+
+A bitset can reduce storage for many boolean flags, but individual bit extraction/update, atomicity and readability have costs. Some language/runtime collections are already bit-packed; inspect their actual representation. Do not replace every boolean array mechanically.
+
+Inline-capacity or stack-backed collections can avoid some heap traffic in suitable native languages, but are not a general TypeScript optimization. In managed runtimes, arrays and typed arrays are generally runtime-managed objects; do not describe a TypeScript local as guaranteed stack memory.
+
+## 10. Arenas, pools, and bounded reuse
+
+For native or explicitly controlled allocation systems, arenas/regions can make group lifetime and release efficient; slabs/pools can reduce allocator work for stable object sizes. In managed runtimes, object pools can increase retention and defeat generational allocation advantages. Evaluate:
+- Allocation rate and size distribution.
+- Lifetime distribution and safe reset point.
+- Maximum retained capacity and trim policy.
+- Cross-request and cross-tenant isolation.
+- Reentrancy and concurrent ownership.
+- Error, abort and timeout cleanup.
+- High-water behavior after bursts.
+
+A pool without a hard bound and cleanup tests is a potential memory leak with a more complicated API.
+
+## 11. Memory accounting under load
+
+Model memory as a function of concurrency, not just one request. Include per-connection state, per-request objects, body buffers, queued work, caches, runtime overhead, native/external memory and allocator slack. Estimate a lower bound, then validate with process/container metrics under representative and worst-case loads. Distinguish live application data from allocator-retained pages and runtime heap reservation.
+

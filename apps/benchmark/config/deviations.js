@@ -116,6 +116,40 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
     }),
   ]),
 
+  'nextrush-v4': Object.freeze([
+    Object.freeze({
+      setting: 'Static serving registration',
+      from: '`app.use()` middleware is the general form',
+      to: 'registered as a router route',
+      direction: 'favours',
+      why: 'keeps the application middleware stack at one entry so `compose()` stays on its single-middleware fast path; fastify, hono and koa scope static per-route in this suite too, but Express uses `app.use(path, ...)` because that is its own idiomatic form',
+    }),
+    Object.freeze({
+      setting: 'Diagnostic `/__elu-sample` route',
+      from: 'n/a',
+      to: 'present (13 routes vs 12 elsewhere)',
+      direction: 'costs',
+      why: 'polled only by scripts/profile.js; never probed by the parity gate and never measured, but it does add one route to the trie',
+    }),
+  ]),
+
+  nextrush: Object.freeze([
+    Object.freeze({
+      setting: 'Static serving registration',
+      from: '`app.use()` middleware is the general form',
+      to: 'registered as a router route',
+      direction: 'favours',
+      why: 'keeps the application middleware stack at one entry so `compose()` stays on its single-middleware fast path; fastify, hono and koa scope static per-route in this suite too, but Express uses `app.use(path, ...)` because that is its own idiomatic form',
+    }),
+    Object.freeze({
+      setting: 'Diagnostic `/__elu-sample` route',
+      from: 'n/a',
+      to: 'present (13 routes vs 12 elsewhere)',
+      direction: 'costs',
+      why: 'polled only by scripts/profile.js; never probed by the parity gate and never measured, but it does add one route to the trie',
+    }),
+  ]),
+
   'nextrush-v3': Object.freeze([
     Object.freeze({
       setting: 'Static serving registration',

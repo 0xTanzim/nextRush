@@ -56,3 +56,18 @@ Synchronous filesystem operations on a request-serving thread can block that exe
 - Is work serialized by a lock, shared counter or single dispatcher?
 - Are “context switches” observed by a tool actually OS scheduler switches or merely runtime task transitions?
 - Does reducing syscalls or offloading work improve complete latency, or add more scheduling/copy overhead?
+
+## 10. Queueing and saturation diagnosis
+
+For each queue (runtime worker pool, application task queue, connection accept queue, stream buffer, downstream pool), identify capacity, producer rate, consumer rate, queueing policy, timeout, cancellation and overload behavior. An unbounded queue converts overload into rising latency and memory retention. A bounded queue needs an explicit reject, shed, block or backpressure policy.
+
+Measure queue depth and wait time, not only worker utilization. A worker pool can appear busy while requests spend most of their time waiting behind it. Track event-loop delay separately from OS run-queue pressure and native thread-pool saturation.
+
+## 11. CPU affinity, NUMA, and container limits
+
+CPU pinning and NUMA placement can improve repeatability in specialist tests but can also reduce scheduler flexibility or create unrealistic production conditions. Containers may have CPU quotas, cpusets, memory limits and throttling that differ from visible host hardware. Record effective limits and throttling metrics. Do not infer available CPU capacity from host core count alone.
+
+## 12. Overload and graceful degradation
+
+A production framework should have bounded concurrency and resource use, cancellation propagation, timeouts and predictable overload behavior. Evaluate admission control, queue limits, per-route limits, connection limits, body limits, load shedding and graceful shutdown. Optimizing peak throughput without testing overload can create a fragile system that collapses abruptly near saturation.
+

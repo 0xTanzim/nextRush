@@ -47,7 +47,7 @@ const duration = `${durationSecs}s`; // autocannon/parseDuration require a unit
 
 /** Arms: id, server file, label. Ports are auto-assigned sequential. */
 const ARMS = [
-  { id: 'A-native', file: 'nextrush-v3.js', label: 'native NextRush' },
+  { id: 'A-native', file: 'nextrush-v4.js', label: 'native NextRush' },
   { id: 'B-bridged-morgan', file: 'express-bridge-morgan.js', label: 'NextRush + compat(morgan)' },
   { id: 'C-express-morgan', file: 'express-morgan.js', label: 'native Express + morgan' },
 ];
@@ -101,9 +101,11 @@ function main() {
   const results = {};
   for (const arm of ARMS) results[arm.id] = undefined;
 
-  Promise.allSettled(ARMS.map(async (arm, i) => {
-    results[arm.id] = await measureArm(arm, basePort + i * 10);
-  })).then(() => {
+  Promise.allSettled(
+    ARMS.map(async (arm, i) => {
+      results[arm.id] = await measureArm(arm, basePort + i * 10);
+    })
+  ).then(() => {
     const A = results['A-native'];
     const B = results['B-bridged-morgan'];
     const C = results['C-express-morgan'];
@@ -124,14 +126,26 @@ function main() {
     if (A && B) {
       logStep('Bridged-path delta (B vs native A):');
       logResult('RPS delta', `${(deltaPercent(A.rps, B.rps) ?? 0).toFixed(1)}%`);
-      logResult('p50 delta', `${(deltaPercent(toMs(A.latencyMs.p50), toMs(B.latencyMs.p50)) ?? 0).toFixed(1)}%`);
-      logResult('p99 delta', `${(deltaPercent(toMs(A.latencyMs.p99), toMs(B.latencyMs.p99)) ?? 0).toFixed(1)}%`);
+      logResult(
+        'p50 delta',
+        `${(deltaPercent(toMs(A.latencyMs.p50), toMs(B.latencyMs.p50)) ?? 0).toFixed(1)}%`
+      );
+      logResult(
+        'p99 delta',
+        `${(deltaPercent(toMs(A.latencyMs.p99), toMs(B.latencyMs.p99)) ?? 0).toFixed(1)}%`
+      );
     }
     if (C && B) {
       logStep('Bridged-path delta (B vs Express arm C):');
       logResult('RPS delta', `${(deltaPercent(C.rps, B.rps) ?? 0).toFixed(1)}%`);
-      logResult('p50 delta', `${(deltaPercent(toMs(C.latencyMs.p50), toMs(B.latencyMs.p50)) ?? 0).toFixed(1)}%`);
-      logResult('p99 delta', `${(deltaPercent(toMs(C.latencyMs.p99), toMs(B.latencyMs.p99)) ?? 0).toFixed(1)}%`);
+      logResult(
+        'p50 delta',
+        `${(deltaPercent(toMs(C.latencyMs.p50), toMs(B.latencyMs.p50)) ?? 0).toFixed(1)}%`
+      );
+      logResult(
+        'p99 delta',
+        `${(deltaPercent(toMs(C.latencyMs.p99), toMs(B.latencyMs.p99)) ?? 0).toFixed(1)}%`
+      );
     }
 
     if (noSave) return;
@@ -143,20 +157,22 @@ function main() {
       connections,
       pipelining,
       deltas: {
-        'B-vs-A': A && B
-          ? {
-              rpsPct: deltaPercent(A.rps, B.rps),
-              p50Pct: deltaPercent(toMs(A.latencyMs.p50), toMs(B.latencyMs.p50)),
-              p99Pct: deltaPercent(toMs(A.latencyMs.p99), toMs(B.latencyMs.p99)),
-            }
-          : null,
-        'B-vs-C': C && B
-          ? {
-              rpsPct: deltaPercent(C.rps, B.rps),
-              p50Pct: deltaPercent(toMs(C.latencyMs.p50), toMs(B.latencyMs.p50)),
-              p99Pct: deltaPercent(toMs(C.latencyMs.p99), toMs(B.latencyMs.p99)),
-            }
-          : null,
+        'B-vs-A':
+          A && B
+            ? {
+                rpsPct: deltaPercent(A.rps, B.rps),
+                p50Pct: deltaPercent(toMs(A.latencyMs.p50), toMs(B.latencyMs.p50)),
+                p99Pct: deltaPercent(toMs(A.latencyMs.p99), toMs(B.latencyMs.p99)),
+              }
+            : null,
+        'B-vs-C':
+          C && B
+            ? {
+                rpsPct: deltaPercent(C.rps, B.rps),
+                p50Pct: deltaPercent(toMs(C.latencyMs.p50), toMs(B.latencyMs.p50)),
+                p99Pct: deltaPercent(toMs(C.latencyMs.p99), toMs(B.latencyMs.p99)),
+              }
+            : null,
       },
       arms: results,
     });

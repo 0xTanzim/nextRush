@@ -66,3 +66,35 @@ Before accepting a low-level optimization, answer:
 10. Is the code still understandable and maintainable?
 
 If the evidence is weak, present the change as an experiment, not a proven optimization.
+
+## 12. Architecture alternatives and decision records
+
+For a major change, compare the current design with at least one plausible alternative and explain why the alternative fits or does not fit the actual workload. Consider:
+- Construction/startup cost and memory.
+- Hot-path lookup/dispatch cost.
+- Input distribution and worst case.
+- Mutation/dynamic registration semantics.
+- Error timing and public API behavior.
+- Concurrency, cancellation and resource ownership.
+- Runtime/OS portability.
+- Debuggability and maintenance cost.
+
+Record the rejected alternatives and the evidence or constraints that ruled them out. Avoid exhaustive option lists when only one or two designs are genuinely viable.
+
+## 13. Performance per resource and per user
+
+Do not optimize requests/second in isolation. Where meaningful, compare CPU per request, memory per idle/active connection, throughput per core, bytes allocated per request, energy/power telemetry where available, and cost per sustained workload. A design that increases peak throughput but doubles memory per connection may reduce total capacity.
+
+## 14. Optimization-specific safety checks
+
+- **Inline-capacity/stack-backed collections:** check maximum size, overflow path, stack frame, copy/move cost and language support.
+- **Bitsets/packed flags:** check representation, indexing/update overhead, atomicity, contention and debuggability.
+- **Caching:** check bounded size, invalidation, tenant isolation and stale-data semantics.
+- **Pooling/reuse:** check reset, ownership, concurrency, cancellation and retained high-water memory.
+- **Zero-copy/views:** check backing-store retention, mutation/aliasing, lifetime and downstream copies.
+- **Static/generated dispatch:** check error timing, dynamic registration, code size, startup and portability.
+- **Lock-free/atomics:** check memory-order correctness, progress guarantees, retry storms and actual contention.
+- **SIMD/native code:** check portability, alignment, tail handling, setup overhead, fallback and real data-parallel work.
+
+A technique is accepted only when its complete cost and contract are understood.
+

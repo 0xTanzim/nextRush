@@ -7,16 +7,34 @@ export const FRAMEWORKS = {
     description: 'Bare http.createServer — zero framework overhead baseline',
     isBaseline: true,
   },
+  'nextrush-v4': {
+    name: 'NextRush v4',
+    file: 'nextrush-v4.js',
+    description: 'NextRush v4 with router + conditional body parser',
+    isTarget: true,
+  },
+  'nextrush-v4-class': {
+    name: 'NextRush v4 (class)',
+    file: 'nextrush-v4-class.js',
+    description: 'NextRush v4 class/DI path — @Controller + registerControllers()',
+    isTarget: true,
+  },
+  nextrush: {
+    name: 'NextRush v4',
+    file: 'nextrush-v4.js',
+    description: 'NextRush v4 with router + conditional body parser',
+    isTarget: true,
+  },
   'nextrush-v3': {
-    name: 'NextRush v3',
-    file: 'nextrush-v3.js',
-    description: 'NextRush v3 with router + conditional body parser',
+    name: 'NextRush v4',
+    file: 'nextrush-v4.js',
+    description: 'NextRush v4 with router + conditional body parser (v3 alias)',
     isTarget: true,
   },
   'nextrush-v3-class': {
-    name: 'NextRush v3 (class)',
-    file: 'nextrush-v3-class.js',
-    description: 'NextRush v3 class/DI path — @Controller + registerControllers()',
+    name: 'NextRush v4 (class)',
+    file: 'nextrush-v4-class.js',
+    description: 'NextRush v4 class/DI path — @Controller + registerControllers() (v3 alias)',
     isTarget: true,
   },
   fastify: {
@@ -41,4 +59,4 @@ export const FRAMEWORKS = {
   },
 };
 
-export const DEFAULT_FRAMEWORKS = ['raw-node', 'nextrush-v3', 'fastify', 'hono', 'koa', 'express'];
+export const DEFAULT_FRAMEWORKS = ['raw-node', 'nextrush-v4', 'fastify', 'hono', 'koa', 'express'];

@@ -16,7 +16,13 @@ const PACKAGE_BY_FRAMEWORK = {
 };
 
 /** Servers built on this repo rather than a published dependency. */
-const WORKSPACE_FRAMEWORKS = ['nextrush-v3', 'nextrush-v3-class'];
+const WORKSPACE_FRAMEWORKS = [
+  'nextrush-v4',
+  'nextrush-v4-class',
+  'nextrush',
+  'nextrush-v3',
+  'nextrush-v3-class',
+];
 
 export function resolveFrameworkVersions({
   devDependencies = {},

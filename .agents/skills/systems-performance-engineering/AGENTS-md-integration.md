@@ -1,21 +1,25 @@
 # Suggested root AGENTS.md integration
 
-Place a compact section inside the existing performance-engineering area. Integrate rather than duplicate existing rules.
+Merge this compact section into the existing performance-engineering area. Integrate rather than duplicate project-specific rules.
 
 ## Systems-level engineering mindset
 
-Think beyond source-level syntax. Trace how architecture and code translate into runtime work, memory behavior, CPU execution, and operating-system activity.
+For non-trivial performance-sensitive work, load the `systems-performance-engineering` skill. Use it to reason from workload and contract through algorithms, NextRush architecture, TypeScript build/package output, runtime, memory, CPU, OS, networking and production behavior as relevant.
 
-For non-trivial or performance-sensitive changes:
-1. Trace the complete path and identify work performed at startup, first use, per request, per response, and under load.
-2. Reason across algorithms, allocation/lifetime, GC, JIT/runtime behavior, CPU and memory locality, scheduling, syscalls, and I/O as relevant.
-3. Treat suspected costs as hypotheses. Choose measurements that can distinguish competing explanations; do not infer machine costs from source syntax alone.
-4. Eliminate unnecessary work at the highest architectural level possible before attempting micro-optimization.
-5. Preserve clean code, API contracts, correctness, security, portability, cancellation, streaming/backpressure and maintainability.
-6. Validate with comparable measurements, relevant tests and cross-runtime conformance. Report noise, trade-offs and uncertainty honestly.
+1. Trace the real implementation and lifecycle before changing code. Separate build, startup, first-use, request, response, failure and under-load work.
+2. Inspect repository instructions, worktree state, runtime/build versions, supported targets, tests and existing profiling procedures. Preserve user work.
+3. Treat suspected costs as hypotheses. Use evidence matched to the suspected resource; distinguish measured facts, code observations, hypotheses and unknowns.
+4. Fix algorithmic or architectural waste before micro-optimizing instructions when evidence supports that order.
+5. Never mandate stack allocation, bitsets, pooling, zero-copy, SIMD, lock-free code, or zero allocations without workload-specific evidence and a correct ownership/lifetime model.
+6. Preserve API behavior, error semantics, security, runtime conformance, cancellation, streaming/backpressure and bounded resource use.
+7. Validate with comparable benchmarks and relevant correctness/conformance tests. Report variance, regressions, limitations and uncertainty honestly.
 
-Before any non-trivial performance investigation or optimization, read the `systems-performance-engineering` skill and the applicable repository-specific profiling procedures. Use `framework-profiling` for concrete NextRush measurements and `framework-audit-profiling` for audits/comparisons and evidence artifacts. Do not load or apply deep low-level rules mechanically to unrelated tasks.
+For concrete NextRush profiling commands, read the repository's `framework-profiling` skill if present. For audits/comparisons and `.audit/` artifacts, read `framework-audit-profiling` if present. Verify their actual instructions; do not assume they exist or invent commands. The systems-performance skill owns reasoning and decision discipline; companion skills own their documented repository-specific procedures.
 
-### Optimization acceptance contract
+## Performance change acceptance
 
-Keep the existing project rules requiring measured evidence, before/after comparison, correctness/equivalence tests, a fallback when specialized-path preconditions require one, an explanation of why the optimization exists, and a regression guardrail where practical. Do not claim a performance win unless it exceeds measurement noise; verify end-to-end impact when making an end-to-end claim.
+Keep the existing project rules requiring a baseline where feasible, a stated hypothesis, before/after comparison, relevant correctness and runtime-conformance tests, explicit trade-offs, a fallback when specialized-path preconditions require one, and a regression guardrail where practical. A performance budget must be tied to a defined workload, environment, measurement method, owner and noise tolerance. Do not claim a win unless evidence supports it at the layer being discussed.
+
+## Scope control
+
+System investigation is read-only by default. Do not change CI, benchmark thresholds, dependencies, lockfiles, public contracts or release configuration without explicit authorization. Do not apply deep hardware analysis mechanically to unrelated tasks.

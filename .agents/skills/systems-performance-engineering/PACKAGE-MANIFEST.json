@@ -1,0 +1,117 @@
+{
+  "skill_name": "systems-performance-engineering",
+  "version": "2.0.0",
+  "manifest_note": "This manifest intentionally excludes itself.",
+  "files": [
+    {
+      "path": "AGENTS-md-integration.md",
+      "bytes": 2762,
+      "sha256": "c102146067b2c580d7c6ab08559352aa31c6f52af96f76713b55b03a36131ecd"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "bytes": 1153,
+      "sha256": "acc5ef2d32a7e81e550f3033ae716ef86c37bc0a3551f791cd83ad8810aa3a34"
+    },
+    {
+      "path": "README.md",
+      "bytes": 5770,
+      "sha256": "8e7a68d332d6036c2fd6c4023f9cf39c1839b1cc21d350e552e38c146bfbfc0a"
+    },
+    {
+      "path": "SKILL.md",
+      "bytes": 19145,
+      "sha256": "27a4ded6a162d701a595823a425108bf77977cd3683a166b10e138d04b9deb38"
+    },
+    {
+      "path": "references/01-cost-model-and-reasoning.md",
+      "bytes": 6091,
+      "sha256": "180d45718ba26488a809e0765327f3e9170ab78c0c40cfc95dd9120ec4af05ed"
+    },
+    {
+      "path": "references/02-cpu-execution-and-caches.md",
+      "bytes": 9818,
+      "sha256": "fbb532a12151fa1533e7a4bf154b3f5fdb41fbbe7bb995a7d0564dfd6d89e03b"
+    },
+    {
+      "path": "references/03-memory-allocation-and-gc.md",
+      "bytes": 9031,
+      "sha256": "82c588941f0ee4e7a9ddd95d2164f30f07a137f3178664990ace5b2e363a0a0d"
+    },
+    {
+      "path": "references/04-javascript-runtime-and-jit.md",
+      "bytes": 7074,
+      "sha256": "c917536225fd546202f2574b4cd9f0f2642f40589bbe2039426ebece380cbba5"
+    },
+    {
+      "path": "references/05-os-processes-and-concurrency.md",
+      "bytes": 6733,
+      "sha256": "2d1a6154c39c721097618f7e38f437f8742d74f4bcf8497cd905b03184c96353"
+    },
+    {
+      "path": "references/06-kernel-networking-and-io.md",
+      "bytes": 6600,
+      "sha256": "66015cd1dcb6deee119809835de068ad47d71ac78211c5c5413eeed918222452"
+    },
+    {
+      "path": "references/07-next-rush-request-path.md",
+      "bytes": 9015,
+      "sha256": "ca9e208b5683bbe65362154e3ae7b27144bdc54a1065b1ab8cf9c3367583db18"
+    },
+    {
+      "path": "references/08-profiling-and-benchmark-methodology.md",
+      "bytes": 10032,
+      "sha256": "06ca40cb250bfdfdb899347f1131db6c01b75956c7b9ffbd9f8904327dd98473"
+    },
+    {
+      "path": "references/09-optimization-patterns-and-traps.md",
+      "bytes": 7434,
+      "sha256": "447d80f0d45e888d81b36d8847f5447da36ac10a5849d6da35ba04cd7f158a2f"
+    },
+    {
+      "path": "references/10-typescript-build-and-package-engineering.md",
+      "bytes": 4666,
+      "sha256": "902ee2797dba44bb7606d643c262e51948b4d237998e142f9dc0fddf0194a4ca"
+    },
+    {
+      "path": "references/11-algorithms-and-data-structures.md",
+      "bytes": 4346,
+      "sha256": "a351a501eab4bcae5470322dee3a55c880fdcf823f8a875d75f54eb3c1b858ca"
+    },
+    {
+      "path": "references/12-correctness-security-and-adversarial-performance.md",
+      "bytes": 4127,
+      "sha256": "b4163ed1792d0948396d0435acc16b2c088e1e5f09356c2cbd30dbd57a5c38d5"
+    },
+    {
+      "path": "references/13-production-capacity-and-performance-budgets.md",
+      "bytes": 4031,
+      "sha256": "df71c7f1ca15db78a7796eba6997626952c3285aabe8b8a6e5cdf3afd270a6bb"
+    },
+    {
+      "path": "references/14-compiler-generated-code-and-hardware-diagnostics.md",
+      "bytes": 3512,
+      "sha256": "aa8e11e13a6672fb4aac8b8ae14beeec5bff88ef91053b942fc956c805045077"
+    },
+    {
+      "path": "templates/architecture-map.md",
+      "bytes": 2713,
+      "sha256": "ba92efab62534c19c0a2ca5e1768c2d22704f9ecd74e9fb3ffe1f1c865f864d3"
+    },
+    {
+      "path": "templates/benchmark-plan.md",
+      "bytes": 2447,
+      "sha256": "c8bda6d61969e9cfb13bfd97d8a4ef919979e5d621bee45a967a735890bfb207"
+    },
+    {
+      "path": "templates/investigation-record.md",
+      "bytes": 2430,
+      "sha256": "b1448db6dc96d7f32bee57cda3c69ebc797a09c67f6a5ab11e9948beb6adcbd2"
+    },
+    {
+      "path": "templates/performance-budget.md",
+      "bytes": 1510,
+      "sha256": "e7b96dc7fb92f6479c9e38f29d6aeb283ba5aec57f7712695e3c0419b1ded3d5"
+    }
+  ]
+}

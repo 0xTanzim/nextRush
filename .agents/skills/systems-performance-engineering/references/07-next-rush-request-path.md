@@ -91,3 +91,49 @@ For each stage, record:
 | Response | Per response/chunk | Bytes/copies/writes | Allocation and socket test | Re-encoding/buffering? | Backpressure/cancellation |
 
 Fill this from the real code; do not assume these costs exist merely because a checklist names them.
+
+## 10. Repository architecture discovery (required before NextRush-specific claims)
+
+This file is an investigation map, not a pre-filled architecture specification. The skill package does not contain the NextRush source repository. Populate the actual architecture only after inspecting the current repository.
+
+Discover and record:
+- Workspace/package boundaries and dependency direction.
+- Public entrypoints, internal entrypoints and package export conditions.
+- Core request/response abstractions and ownership/lifecycle rules.
+- Runtime adapters and their capability boundaries.
+- Router registration and matching implementation.
+- Middleware registration, composition and execution ordering.
+- Context creation, mutation, scoping and cleanup.
+- DI/provider registration, scopes, caches and resolution.
+- Parsing, validation, serialization and response conversion.
+- Error propagation, hooks, cancellation and resource cleanup.
+- Streaming, backpressure and transport integration.
+- Startup/build-time compilation or precomputation.
+- Tests, conformance suites, benchmarks and profiling procedures.
+
+For every item, capture source path, key symbols, tests, verified behavior, runtime scope and unresolved questions. Prefer references to code over copied implementation descriptions that can become stale.
+
+## 11. Trace multiple lifecycle paths, not only the happy path
+
+At minimum, inspect representative paths for:
+- Successful small request/response.
+- Route miss and method mismatch.
+- Parameterized/wildcard route.
+- Middleware short-circuit and thrown/rejected error.
+- Validation/parse failure.
+- DI/provider failure and relevant scope.
+- Streaming response and slow consumer.
+- Client abort/disconnect and timeout.
+- Large body or response within configured limits.
+- Optional instrumentation/security features enabled and disabled.
+
+Not every project needs a permanent benchmark for every case. Choose paths according to supported behavior and risk, but verify cleanup and invariants for failures.
+
+## 12. Separate framework work from host/runtime work
+
+A request may be parsed or buffered by the host before NextRush receives it. A response may be copied or scheduled after NextRush returns it. Mark the boundary of attribution. Do not charge the framework for runtime work without evidence, and do not claim framework improvements from a benchmark that bypasses the relevant adapter or transport path.
+
+## 13. Architecture-map maintenance
+
+Use `templates/architecture-map.md` for a substantial repository mapping. Record a commit or revision and date. Mark each statement as verified, inferred or unknown. Update only the affected sections when implementation changes; re-check links/symbols during audits. Do not treat a stale map as proof of current behavior.
+

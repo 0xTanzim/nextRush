@@ -1,7 +1,7 @@
 /**
- * NextRush v3 benchmark server — class/DI path.
+ * NextRush v4 benchmark server — class/DI path.
  *
- * Mirrors nextrush-v3.js (the functional path) scenario-for-scenario, through
+ * Mirrors nextrush-v4.js (the functional path) scenario-for-scenario, through
  * this path's own idiomatic mechanism, per design.md D1 — a `@Controller` +
  * route-decorator pair per functional route, registered via
  * `registerControllers()`, not a hand-rolled DI setup that wouldn't reflect
@@ -49,13 +49,17 @@
  *   the direct counterpart to the functional server's middleware array.
  */
 
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { listen } from '@nextrush/adapter-node';
 import { json } from '@nextrush/body-parser';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
+import { createSendFile } from '@nextrush/static';
 import {
   Body,
   Controller,
+  Ctx,
   Get,
   HttpCode,
   Param,
@@ -74,13 +78,16 @@ import {
   LARGE_JSON,
   MIDDLEWARE_BODY,
   MIDDLEWARE_HEADERS,
+  SEND_OBJECT_BODY,
   deepRoute,
+  largePostResponse,
   mwHeaderValue,
   postUserResponse,
   searchResponse,
   userById,
 } from './_shared/payloads.js';
 
+const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.PORT || '8080', 10);
 
 /** Apply a method decorator using the method's real PropertyDescriptor —
@@ -143,6 +150,15 @@ class BenchController {
     return postUserResponse(data);
   }
 
+  sendObject() {
+    return SEND_OBJECT_BODY;
+  }
+
+  largePost(body) {
+    const itemCount = Array.isArray(body?.items) ? body.items.length : 0;
+    return largePostResponse(itemCount);
+  }
+
   middlewareStack() {
     return MIDDLEWARE_BODY;
   }
@@ -151,9 +167,9 @@ class BenchController {
     throw new Error(ERROR_MESSAGE);
   }
 
-  empty() {
-    // No return value — createRouteHandler skips serialization when the
-    // result is `undefined`, sending zero bytes (matches ctx.send()).
+  empty(ctx) {
+    ctx.status = 204;
+    ctx.send();
   }
 }
 
@@ -170,6 +186,12 @@ applyMethod(
   'getDeepRoute'
 );
 applyMethod(Post('/users', { middleware: [json()] }), BenchController, 'createUser');
+applyMethod(Get('/send-object'), BenchController, 'sendObject');
+applyMethod(
+  Post('/large-post', { middleware: [json({ limit: '5mb' })] }),
+  BenchController,
+  'largePost'
+);
 applyMethod(Get('/middleware'), BenchController, 'middlewareStack');
 applyMethod(Get('/error'), BenchController, 'errorRoute');
 applyMethod(Get('/empty'), BenchController, 'empty');
@@ -184,6 +206,8 @@ applyParam(Param('orgId'), BenchController, 'getDeepRoute', 0);
 applyParam(Param('teamId'), BenchController, 'getDeepRoute', 1);
 applyParam(Param('memberId'), BenchController, 'getDeepRoute', 2);
 applyParam(Body(), BenchController, 'createUser', 0);
+applyParam(Body(), BenchController, 'largePost', 0);
+applyParam(Ctx(), BenchController, 'empty', 0);
 
 // ── Class-level decorators, applied last (outermost), exactly as TS applies
 // class decorators after every member decorator has run. ──
@@ -193,6 +217,11 @@ for (const interceptor of headerInterceptors) {
 Controller('/')(BenchController);
 
 const app = createApp({ router: createRouter() });
+
+const sendFile = createSendFile({ root: join(__dirname, '..', 'public') });
+app.get('/static/bench.txt', async (ctx) => {
+  await sendFile(ctx, 'bench.txt');
+});
 
 await registerControllers(app, { controllers: [BenchController] });
 
@@ -204,7 +233,7 @@ app.setErrorHandler((_err, ctx) => {
 });
 
 const serverInstance = await listen(app, PORT);
-console.log(`NextRush v3 (class) listening on http://localhost:${PORT}`);
+console.log(`NextRush v4 (class) listening on http://localhost:${PORT}`);
 
 const shutdown = async () => {
   if (serverInstance) await serverInstance.close();

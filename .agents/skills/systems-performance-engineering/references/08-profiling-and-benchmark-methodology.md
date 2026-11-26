@@ -83,3 +83,38 @@ For NextRush vs Hono/Elysia/Fastify/raw runtime, record versions, runtime engine
 ## 10. Local workflow and CI
 
 Prefer rapid local loops during investigation; use longer release-quality suites to confirm a result. Do not introduce or change CI budgets/workflows during a read-only audit. Performance thresholds need noise-aware guardrails and explicit ownership. A regression budget is useful only if its workload is stable enough and false alarms are understood.
+
+## 11. Benchmark workload modes
+
+Choose an arrival model that matches the question:
+- **Closed-loop:** a client sends the next operation after the previous one completes. Useful for concurrency-limited workloads, but can hide queue growth and coordinated omission.
+- **Open-loop/fixed arrival rate:** requests are scheduled independently of response completion. Useful for overload and queueing behavior, but the generator must sustain the target rate and account for dropped/late work.
+- **Burst/step load:** useful for startup, autoscaling, queue drain and recovery behavior.
+- **Soak:** long-running steady load to reveal retention, fragmentation, GC drift, leaks and resource accumulation.
+
+Record the model, target arrival rate, achieved rate, dropped/queued requests and generator limits. Never compare different models as if they measured the same behavior.
+
+## 12. Statistical interpretation
+
+Use enough independent process/run repetitions and per-request samples for the metric being claimed. Preserve histograms/raw samples when the tool supports them. Report median and spread across runs for run-level metrics; report latency percentiles from request-level distributions. A percentile is not meaningful if the sample count is too small for its tail. Avoid treating min/max as the primary comparison or presenting false confidence intervals.
+
+When a decision is close to noise, increase repetitions, stabilize the environment, compare randomized/interleaved A/B runs where practical, and report inconclusive if uncertainty remains. Distinguish practical significance from statistical detectability: a tiny repeatable change may not justify complexity.
+
+## 13. Benchmark validity checklist
+
+Before accepting a result, check:
+- The exact same semantic behavior and feature set are compared.
+- Inputs vary enough to avoid dead-code elimination or unrealistic constant behavior.
+- Warm-up and process lifecycle match the question.
+- The load generator has CPU/network headroom and achieved the intended arrival pattern.
+- Client/server placement and shared CPU contention are documented.
+- Keep-alive, TLS, compression, payload, headers, middleware and route mix are consistent.
+- Timeouts, errors, drops and retries are counted.
+- Results are repeated and raw output is retained.
+- Instrumentation overhead is understood.
+- The measured layer matches the claim (microbenchmark, in-process dispatch, real HTTP, production).
+
+## 14. Performance budgets as regression guards
+
+A useful budget names the metric, workload, environment, measurement tool, baseline, threshold/tolerance, owner and review policy. Separate hard safety caps from noisy statistical benchmarks. Use a tolerance based on observed variance and product impact. Start in reporting mode when stability is uncertain; make a gate blocking only after false-positive/false-negative behavior is understood. Do not raise a threshold simply to make a failing run pass—investigate first.
+

@@ -5,7 +5,7 @@
  * override-parsing helpers (parseConnectionsOverride, parseDurationOverride).
  */
 
-const DEFAULT_SERVER = 'nextrush-v3.js';
+const DEFAULT_SERVER = 'nextrush-v4.js';
 const DEFAULT_DURATION = '20s';
 
 /**

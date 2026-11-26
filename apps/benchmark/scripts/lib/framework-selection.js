@@ -32,5 +32,7 @@ export function selectFrameworkIds({ args, profileName, frameworks, defaultFrame
     return [...defaultFrameworks];
   }
 
+  if (frameworks['nextrush-v4']) return ['nextrush-v4'];
+  if (frameworks['nextrush']) return ['nextrush'];
   return ['nextrush-v3'];
 }

@@ -85,7 +85,9 @@ export function checkFramingParity(headersById, { skip = false, strictLength = t
     const transferEncoding = headers['transfer-encoding'];
 
     if (transferEncoding === 'chunked') {
-      problems.push(`${id}: responds with Transfer-Encoding: chunked while other servers set Content-Length`);
+      problems.push(
+        `${id}: responds with Transfer-Encoding: chunked while other servers set Content-Length`
+      );
       continue;
     }
 
@@ -95,11 +97,31 @@ export function checkFramingParity(headersById, { skip = false, strictLength = t
     }
 
     if (strictLength && length !== expectedLength) {
-      problems.push(`${id}: Content-Length ${length} (expected ${expectedLength}, matching other servers)`);
+      problems.push(
+        `${id}: Content-Length ${length} (expected ${expectedLength}, matching other servers)`
+      );
     }
   }
 
   return problems;
+}
+
+/**
+ * Normalize Content-Type header values for parity comparison.
+ * Under RFC 8259 §8.1, JSON is UTF-8 and no charset parameter is defined.
+ * Both "application/json" (Web standards, Hono, NextRush v4) and
+ * "application/json; charset=utf-8" (Express, Fastify, Koa) represent UTF-8 JSON.
+ *
+ * @param {string | undefined} contentType
+ * @returns {string}
+ */
+export function normalizeContentType(contentType) {
+  if (!contentType) return '';
+  const lower = String(contentType).toLowerCase().trim();
+  if (lower === 'application/json; charset=utf-8' || lower === 'application/json;charset=utf-8') {
+    return 'application/json';
+  }
+  return lower;
 }
 
 /**
@@ -166,7 +188,12 @@ export function checkHeaderSetParity(headersById, { ignore = [], strictLength = 
       continue;
     }
 
-    const values = new Set(ids.map((id) => headersById[id][name]));
+    const values = new Set(
+      ids.map((id) => {
+        const val = headersById[id][name];
+        return name === 'content-type' ? normalizeContentType(val) : val;
+      })
+    );
     if (values.size > 1) {
       const detail = ids.map((id) => `${id}="${String(headersById[id][name])}"`).join(', ');
       problems.push(`servers disagree on header "${name}": ${detail}`);

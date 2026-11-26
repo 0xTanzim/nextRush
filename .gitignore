@@ -183,3 +183,5 @@ report/performance/raw/
 .agents/workflows/
 .agents/skills/security-audit/
 .claude/
+.perch/
+.zcode/

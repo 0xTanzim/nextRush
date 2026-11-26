@@ -54,3 +54,20 @@ Depending on OS/runtime permissions, useful evidence may include syscall summari
 - Calling a path zero-copy because it uses a stream or typed array.
 - Comparing one benchmark with keep-alive to another that creates connections per request.
 - Ignoring backpressure, partial writes, aborts and error-path cleanup while optimizing output.
+
+## 10. Connection lifecycle and capacity
+
+Separate connection setup from request processing. Record keep-alive/reuse, TLS handshake behavior, connection pool limits, idle timeout, maximum concurrent streams where relevant, accept backlog, socket buffers and close/reset behavior. Per-connection memory multiplied by thousands of idle or slow clients can dominate memory even when per-request allocation is low.
+
+Test slow readers and slow writers. A server that produces data faster than clients consume it must propagate backpressure or enforce bounded buffering. Verify cancellation, timeout, disconnect and partial-write cleanup.
+
+## 11. HTTP/2, HTTP/3, proxies, and deployment topology
+
+Do not infer protocol behavior from an in-process handler benchmark. HTTP/2 multiplexing, HTTP/3/QUIC, TLS termination, reverse proxies, service meshes, compression, connection reuse and load balancers change queueing and resource costs. Test only protocols actually supported by the target deployment and record where TLS/proxy work occurs. Separate framework CPU from proxy/network/client time where possible.
+
+## 12. Zero-copy claims and storage durability
+
+“Zero-copy” is path-specific. Identify which copy is avoided, which buffers own the bytes, whether the kernel/runtime still copies, and whether transformations (TLS, compression, encoding) require new buffers. `sendfile`, `writev`, `splice`, `io_uring` and platform APIs have constraints and do not automatically provide an end-to-end zero-copy response.
+
+For storage, distinguish buffered writes, page-cache acceptance and durable persistence. `fsync`/flush semantics, write amplification, queue depth and storage medium matter only for workloads that actually perform storage operations. Do not conflate NVMe/flash latency with ordinary in-memory HTTP dispatch.
+

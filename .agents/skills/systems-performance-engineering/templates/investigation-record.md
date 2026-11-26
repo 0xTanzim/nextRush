@@ -58,3 +58,30 @@
 - What the evidence supports:
 - What remains unknown:
 - Follow-up or rollback criterion:
+
+## Contract and safety invariants
+- Public behavior/API that must remain unchanged:
+- Error timing/propagation:
+- Cancellation, timeout and cleanup:
+- Streaming/backpressure/ownership:
+- Security and resource bounds:
+- Supported runtimes/adapters affected:
+
+## Architecture alternatives
+| Candidate | Hot-path behavior | Startup/memory cost | Semantics/compatibility | Complexity/risk | Decision |
+|---|---|---|---|---|---|
+| Current design | | | | | |
+| Alternative | | | | | |
+
+## Budget impact
+- Relevant existing budget(s):
+- Before/after budget position:
+- New guardrail needed? Why:
+- Owner and review point:
+
+## Adversarial/failure validation
+- Invalid/hostile input cases:
+- Worst-case complexity cases:
+- Abort/disconnect/timeout cases:
+- Resource exhaustion/backpressure cases:
+- Property/fuzz/differential tests:

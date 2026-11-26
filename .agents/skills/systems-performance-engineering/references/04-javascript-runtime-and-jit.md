@@ -55,3 +55,30 @@ Deoptimization traces and generated-code inspection can help diagnose a specific
 - Avoid engine-specific tricks in portable core.
 - Use stable, understandable code as the baseline; tune only hotspots supported by evidence.
 - Re-run after runtime/version upgrades when a low-level assumption materially affects the design.
+
+## 9. Runtime comparison discipline
+
+Do not assume that “uses V8” means Node.js, Deno and an edge worker have identical performance or capabilities. Host integration, runtime version, permissions, networking, module loading, crypto, timers, worker pools, deployment model and resource limits can differ. Bun's JavaScriptCore behavior and native integrations differ from V8 as well. Record exact runtime and host versions for every comparison.
+
+For each supported target, maintain a verified matrix of:
+- Runtime and engine versions.
+- Supported adapter/API capabilities.
+- Startup and deployment model.
+- Worker/thread and I/O behavior relevant to the framework.
+- Profiler/trace availability and supported flags.
+- Known semantic differences and conformance tests.
+
+Do not claim a platform is supported merely because the code can be bundled for it.
+
+## 10. Typed arrays, ArrayBuffer, and external memory
+
+Typed arrays provide explicit element types and views over `ArrayBuffer`/shared backing memory, but they do not guarantee that every operation is zero-copy. Slices, subarrays, Buffer conversions, encoding and host APIs have different copying and ownership semantics. A small view may retain a much larger backing buffer. Shared buffers introduce synchronization and data-race concerns.
+
+Measure bytes copied, backing-store size, retained memory and lifetime. Verify API-specific semantics rather than assuming `slice`, `subarray`, `Buffer.from`, stream conversion or response construction is free.
+
+## 11. Event-loop and worker-pool diagnostics
+
+Separate event-loop utilization/delay from process CPU and native worker-pool saturation. Long synchronous callbacks, microtask bursts, CPU-heavy parsing/serialization, blocking APIs and slow downstream I/O can produce similar user-visible latency with different fixes. Correlate event-loop metrics with CPU profiles, queue depth, worker-pool activity, GC and external service timings.
+
+Async functions do not make CPU-bound work parallel. Moving work to a worker can add startup, message serialization, copying, queueing and synchronization; measure end-to-end benefit and cancellation behavior.
+

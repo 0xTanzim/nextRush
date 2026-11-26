@@ -80,3 +80,25 @@ Use CPU profiles first for attribution. Consider hardware counters when a plausi
 - Is dispatch work dominated by comparisons, branches, allocations, or a downstream operation?
 - Does a more compact representation reduce total cost, or merely exchange CPU work for more complex construction?
 - Does the improvement persist under realistic paths, route distributions and runtimes?
+
+## 7. DRAM, pages, channels, and NUMA
+
+When measurements indicate a memory-bound workload, distinguish cache misses from DRAM behavior. DRAM is organized into channels, ranks, banks, rows and columns; accesses can benefit from row-buffer locality, while row conflicts, bank scheduling, refresh and controller contention affect observed behavior. These effects are architecture- and workload-specific. Application code rarely controls physical row placement directly, so use this model to interpret memory-bandwidth or latency evidence—not to make source-level claims about a particular row.
+
+Also consider:
+- **Bandwidth-bound versus latency-bound:** a streaming workload may saturate bandwidth; a pointer-dependent traversal may be limited by serial memory latency.
+- **Stride and locality:** sequential or predictable access may help hardware prefetching; large strides and random pointer chasing can reduce locality.
+- **NUMA:** remote-node memory can have different latency/bandwidth. Confirm topology, placement and process/thread affinity before attributing a result to NUMA.
+- **Pages and TLB:** large working sets and scattered access can increase translation pressure. Huge pages may reduce TLB pressure but can increase memory waste, allocation constraints or operational complexity.
+- **Refresh and bank conflicts:** understand them as possible contributors in specialist memory-bound work, not default explanations for request-path latency.
+
+## 8. False sharing and atomic design
+
+False sharing requires independently modified values to share a coherence unit. It is most relevant when multiple threads/cores update adjacent native/shared-memory fields or atomics. For JavaScript, first identify actual shared-memory primitives and worker topology; ordinary objects in one event-loop thread do not automatically create cross-core false sharing.
+
+When contention is demonstrated, compare sharding, per-worker counters with aggregation, batching, ownership partitioning, padding where layout is controllable, and lock-based versus atomic designs. Evaluate update cost, read consistency, memory footprint and aggregation latency. A lock-free algorithm is not inherently faster or easier to verify.
+
+## 9. Hardware-counter interpretation
+
+Counters such as cycles, instructions, IPC, branch misses, cache references/misses, TLB events and memory bandwidth are CPU-specific. Check counter definitions, privilege restrictions, multiplexing, sampling, virtualization and whether the event is supported on the target processor. Do not compare raw counter names across different microarchitectures as if they had identical semantics. Use counters to test a specific hypothesis and pair them with a workload benchmark.
+

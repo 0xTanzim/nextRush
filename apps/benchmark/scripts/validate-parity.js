@@ -30,6 +30,7 @@ import {
   checkFramingParity,
   checkHeaderSetParity,
   checkRequestBodyFidelity,
+  normalizeContentType,
   readListenBacklog,
 } from './lib/parity.js';
 import { log, logError, logHeader, logStep, sleep, startServer, stopServer } from './utils.js';
@@ -65,7 +66,9 @@ async function collectResponses(frameworkId) {
       out[s.id] = {
         status: res.status,
         body: normalizeBody(s.id, await res.text()),
-        headers: Object.fromEntries([...res.headers.entries()].map(([k, v]) => [k.toLowerCase(), v])),
+        headers: Object.fromEntries(
+          [...res.headers.entries()].map(([k, v]) => [k.toLowerCase(), v])
+        ),
       };
     }
 
@@ -142,12 +145,15 @@ export async function runParityCheck(frameworkIds = DEFAULT_FRAMEWORKS) {
 
       // 2b. Content-Type parity for identical-work JSON scenarios (audit F-M02).
       // Scoped to 200-status JSON bodies; the 204 empty scenario has no body, so
-      // its Content-Type is semantically irrelevant. Compared case-insensitively.
+      // its Content-Type is semantically irrelevant. Compared case-insensitively
+      // with RFC 8259 JSON charset normalization.
       if (s.identicalOutput && s.expectStatus === 200 && id !== REFERENCE) {
-        const ct = (r.headers['content-type'] || '').toLowerCase();
-        const refCt = (reference[s.id].headers['content-type'] || '').toLowerCase();
+        const ct = normalizeContentType(r.headers['content-type']);
+        const refCt = normalizeContentType(reference[s.id].headers['content-type']);
         if (ct !== refCt) {
-          failures.push(`${id} · ${s.id}: content-type "${ct}" (expected "${refCt}")`);
+          failures.push(
+            `${id} · ${s.id}: content-type "${r.headers['content-type']}" (expected "${reference[s.id].headers['content-type']}")`
+          );
         }
       }
 
@@ -221,7 +227,9 @@ export async function runParityCheck(frameworkIds = DEFAULT_FRAMEWORKS) {
 
   if (failures.length === 0) {
     const shown = ids.map((id) => `${id}=${String(backlogById[id])}`).join(', ');
-    log(`\n✓ Parity OK — ${ids.length} servers agree on bodies, content types, statuses, and middleware headers.`);
+    log(
+      `\n✓ Parity OK — ${ids.length} servers agree on bodies, content types, statuses, and middleware headers.`
+    );
     log(`  Accept-queue backlog equal across all servers: ${shown}`);
   } else {
     logError(`Parity FAILED with ${failures.length} mismatch(es):`);
