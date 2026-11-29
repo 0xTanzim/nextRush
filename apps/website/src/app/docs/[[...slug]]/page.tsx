@@ -1,8 +1,8 @@
 import { AlertTriangle } from 'lucide-react';
 import { FeedbackWidget } from '@/components/feedback-widget';
 import { LLMCopyButton, ViewOptions } from '@/components/page-actions';
-import { toAbsoluteUrl } from '@/config/appConfig';
-import { getPageImage, source } from '@/lib/source';
+import { appConfig, toAbsoluteUrl } from '@/config/appConfig';
+import { source } from '@/lib/source';
 import { getMDXComponents } from '@/mdx-components';
 import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
 import { createRelativeLink } from 'fumadocs-ui/mdx';
@@ -25,7 +25,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   const page = source.getPage(params.slug);
   if (!page) notFound();
 
-  const MDX = page.data.body;
+  const { body: MDX, toc } = await page.data.load();
   const slugPath = page.slugs.join('/');
   const markdownPath = slugPath.length > 0 ? slugPath : 'index';
   const markdownUrl = `${DOCS_BASE_PATH}/api/mdx/${markdownPath}.md`;
@@ -33,7 +33,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   const githubUrl = `${GITHUB_REPO_URL}/blob/${GITHUB_BRANCH}/${CONTENT_BASE}/${page.path}`;
 
   return (
-    <DocsPage toc={page.data.toc} full={page.data.full}>
+    <DocsPage toc={toc} full={page.data.full}>
       {page.data.package ? (
         <code className="mb-1.5 inline-block w-fit rounded-md border border-[var(--color-fd-border)] bg-[var(--color-fd-muted)] px-2 py-0.5 font-mono text-xs text-[var(--color-fd-muted-foreground)]">
           {page.data.package}
@@ -98,7 +98,7 @@ export async function generateMetadata(props: PageProps<'/docs/[[...slug]]'>): P
       },
     },
     openGraph: {
-      images: getPageImage(page).url,
+      images: appConfig.og.defaultImage,
     },
   };
 }

@@ -14,7 +14,7 @@ One package. One command. One running server.
 
 <div className="not-prose mt-5 flex flex-wrap gap-2">
   <DocHeroPill>~5 min</DocHeroPill>
-  <DocHeroPill>Node 22+</DocHeroPill>
+  <DocHeroPill>Node 24+</DocHeroPill>
   <DocHeroPill>TypeScript</DocHeroPill>
   <DocHeroPill>Node · Bun · Deno · Edge</DocHeroPill>
 </div>
@@ -58,17 +58,17 @@ it produces afterward.
 Three things, and you're set:
 
 <div className="not-prose my-4 grid gap-2 sm:grid-cols-3">
-  <div className="docs-card rounded-lg px-3 py-2 text-sm font-medium text-fd-foreground">✓ Node.js 22+</div>
+  <div className="docs-card rounded-lg px-3 py-2 text-sm font-medium text-fd-foreground">✓ Node.js 24+</div>
   <div className="docs-card rounded-lg px-3 py-2 text-sm font-medium text-fd-foreground">✓ ESM project</div>
   <div className="docs-card rounded-lg px-3 py-2 text-sm font-medium text-fd-foreground">✓ TypeScript</div>
 </div>
 
 Only curious? Open these.
 
-<GuideAccordion icon="sparkles" iconColor="blue" title="Why Node 22?" description="The oldest LTS line where the framework's targets land cleanly.">
-  NextRush targets ES2022 and stable ESM throughout — there's no CommonJS build for any `@nextrush/*`
-  package. Node 22 is the oldest LTS line where that target lands cleanly, so it's the floor every
-  adapter and example assumes. NextRush declares `"engines": { "node": ">=22.0.0" }` in every
+<GuideAccordion icon="sparkles" iconColor="blue" title="Why Node 24?" description="The oldest LTS line where the framework's targets land cleanly.">
+  NextRush targets ES2025 and stable ESM throughout — there's no CommonJS build for any `@nextrush/*`
+  package. Node 24 is the active LTS floor where that target lands cleanly, so it's the floor every
+  adapter and example assumes. NextRush declares `"engines": { "node": ">=24.0.0" }` in every
   published package. See the [FAQ](/docs/help/faq) for the full reasoning.
 </GuideAccordion>
 
@@ -217,7 +217,7 @@ npx tsx src/index.ts
   ```json title="tsconfig.json"
   {
     "compilerOptions": {
-      "target": "ES2022",
+      "target": "ES2025",
       "module": "NodeNext",
       "moduleResolution": "NodeNext",
       "strict": true,
@@ -241,7 +241,7 @@ npx tsx src/index.ts
 Two checks prove the install end to end — runtime version, then the server responds.
 
 <div className="not-prose my-4 grid gap-2 sm:grid-cols-2">
-  <div className="rounded-lg border border-fd-border bg-fd-card/40 px-3 py-2 text-sm font-medium text-fd-foreground">✓ Node.js 22</div>
+  <div className="rounded-lg border border-fd-border bg-fd-card/40 px-3 py-2 text-sm font-medium text-fd-foreground">✓ Node.js 24</div>
   <div className="rounded-lg border border-fd-border bg-fd-card/40 px-3 py-2 text-sm font-medium text-fd-foreground">✓ Package installed</div>
   <div className="rounded-lg border border-fd-border bg-fd-card/40 px-3 py-2 text-sm font-medium text-fd-foreground">✓ Server running</div>
   <div className="rounded-lg border border-fd-border bg-fd-card/40 px-3 py-2 text-sm font-medium text-fd-foreground">✓ JSON response</div>
@@ -276,7 +276,7 @@ Most installation issues fall into these three categories.
 <GuideAccordion icon="alert-triangle" iconColor="amber" title="Node version is below 22" defaultOpen>
   **Cause:** an older Node install or version-manager default.
 
-  **Fix:** install or select Node 22 or newer before running `pnpm add nextrush` — the framework's
+  **Fix:** install or select Node 24 or newer before running `pnpm add nextrush` — the framework's
   `engines` field expects it everywhere.
 </GuideAccordion>
 

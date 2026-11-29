@@ -55,8 +55,6 @@ const BLUE_RUSH_HEXES = new Set([
 
 /**
  * Allowlist of intentional raw hexes that are NOT token violations:
- *  - `og/docs/[...slug]/route.tsx` uses `#f16913` as the brand mark in the
- *    generated OG image (the brand art itself, not a component surface).
  *  - `icons/package-manager-icons.tsx` hardcodes the third-party package
  *    managers' brand colors as SVG fills (pnpm/npm/yarn/bun marks) — those
  *    are literal brand logos, not design-system surfaces.
@@ -66,7 +64,6 @@ const BLUE_RUSH_HEXES = new Set([
  * Each entry is `file-suffix → set of allowed hexes` (case-insensitive).
  */
 const LITERAL_HEX_ALLOWLIST: Record<string, Set<string>> = {
-  'og/docs/[...slug]/route.tsx': new Set(['#f16913']),
   'src/components/logo.tsx': new Set(['#f16913', '#fee6ce']), // canonical brand mark fills
   'src/components/icons/package-manager-icons.tsx': new Set(['#f9ad00', '#fbf0df', '#febbd0', '#fff', '#c00', '#2c8ebb']),
   // Benchmark chart palettes (Okabe-Ito colorblind-safe data series) — these

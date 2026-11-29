@@ -41,7 +41,7 @@ zip -r function.zip . -x "*.git*"
 
 aws lambda create-function \
   --function-name my-nextrush-api \
-  --runtime nodejs22.x \
+  --runtime nodejs24.x \
   --handler index.handler \
   --role arn:aws:iam::<account-id>:role/<execution-role> \
   --zip-file fileb://function.zip \
@@ -119,7 +119,7 @@ first and produces an observable response rather than a bare platform-level term
 
 ## Requirements
 
-- Node.js 22.x Lambda runtime (`nodejs22.x`) — matches this repo's engine floor.
+- Node.js 24.x Lambda runtime (`nodejs24.x`) — matches this repo's engine floor.
 - An execution role with, at minimum, the AWS-managed `AWSLambdaBasicExecutionRole` (CloudWatch
   Logs write access); add further permissions only for what your route handlers actually call.
 

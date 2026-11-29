@@ -486,12 +486,10 @@ path makes is the final `gh release create`; everything else is computed locally
 ### Historical releases and the migration
 
 Before v4 each publish produced one GitHub Release per package — 136 releases by August 2026,
-which read like an artifact registry rather than a framework history. To fix that, the
-`pnpm release:github:cleanup` script (`scripts/migrate-github-releases.ts`) deletes the
-package-style releases (git tags preserved) and builds one canonical `NextRush v…` release per
-`nextrush`-containing wave, using each wave's underlying git commit as the grouping key. It is
-**dry-run by default, mutates only with `--apply`, and is never wired into CI.** Canonical
-releases like `NextRush v2.0.0 - Framework` are always preserved untouched.
+which read like an artifact registry rather than a framework history. During the v4 launch a
+one-time migration consolidated those package-style releases into one canonical `NextRush v…`
+release per `nextrush`-containing wave (preserving git tags and existing canonical releases such as
+`NextRush v2.0.0 - Framework`), after which the retired one-off migration script was removed.
 
 ## Quick reference — every command, in order
 

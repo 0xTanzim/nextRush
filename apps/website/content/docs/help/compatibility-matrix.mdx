@@ -12,7 +12,7 @@ A `1.0.1` package is not less mature than a `4.0.2` one — it started its own s
 See [Versioning](/docs/architecture) for the policy.
 
 <Callout type="info" title="Runtime requirement">
-  All packages require **Node.js `>=22.0.0`** (from the repository root `package.json`'s
+  All packages require **Node.js `>=24.0.0`** (from the repository root `package.json`'s
   `engines` field). Bun, Deno, and Edge targets are supported via dedicated adapter packages —
   they do not lower the underlying Node.js baseline used for tooling/build.
 </Callout>
@@ -79,7 +79,7 @@ apps) and are not published to npm.
 
 | Runtime | Adapter package | Adapter version | Status | Proof |
 | --- | --- | --- | --- | --- |
-| Node.js 22+ | `@nextrush/adapter-node` | `4.0.2` | Stable | 🟢 real-runtime (native) |
+| Node.js 24+ | `@nextrush/adapter-node` | `4.0.2` | Stable | 🟢 real-runtime (native) |
 | Bun | `@nextrush/adapter-bun` | `1.0.1` | Stable | 🟢 real-runtime (CI, real Bun) |
 | Deno | `@nextrush/adapter-deno` | `1.0.1` | Stable | 🟢 real-runtime (CI, real Deno) |
 | Cloudflare Workers | `@nextrush/adapter-edge` | `1.0.1` | Beta (Internal tier) | 🟢 real-runtime (CI, real `workerd`/miniflare) |

@@ -15,7 +15,7 @@ its stale claims as if they were current would defeat the point of this rebuild.
 
 | Requirement | Version |
 | --- | --- |
-| Node.js | ≥ 22.0.0 |
+| Node.js | ≥ 24.0.0 |
 | pnpm | Latest, managed via [corepack](https://nodejs.org/api/corepack.html) (ships with Node.js ≥ 22) |
 | Git | Any recent version |
 
@@ -93,7 +93,7 @@ pnpm --filter @nextrush/<pkg> build    # Build a specific package
 
 ## Coding standards, as stated in CONTRIBUTING.md
 
-- **TypeScript strict mode** — zero `any` usage; ES2022 target; `verbatimModuleSyntax` enabled
+- **TypeScript strict mode** — zero `any` usage; ES2025 target; `verbatimModuleSyntax` enabled
   (use `import type` for type-only imports).
 - **Naming**: `camelCase` for functions/variables, `PascalCase` for types/interfaces/classes,
   `SCREAMING_SNAKE_CASE` for constants, `kebab-case.ts` filenames, barrel exports via `index.ts`.

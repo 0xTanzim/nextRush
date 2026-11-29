@@ -47,7 +47,6 @@ export { PackagesAZTable } from './packages-az-table';
 export { PackageCard, PackageGrid, PackageSection } from './package-grid';
 export { RuntimeSupport } from './runtime-support';
 export type { RuntimeId, RuntimeSupportLevel, RuntimeSupportMap, RuntimeSupportProps } from './runtime-support';
-export { ScalarApiReference } from './scalar-api-reference';
 export { TypeTable } from './type-table';
 export {
   ApiDemo,

@@ -133,11 +133,11 @@ against the alternative.
 
 ## Node engine floor: `>=22`, and why it's `>=22` and not `>=20`
 
-Every published package declares `"engines": { "node": ">=22.0.0" }`. This is a **deliberate
+Every published package declares `"engines": { "node": ">=24.0.0" }`. This is a **deliberate
 choice, not a hard technical minimum** — worth stating plainly, because the gap between "what
 the floor requires" and "what the floor actually needs" is real:
 
-- **What actually requires ≥22:** the ESM-only posture above leans on Node 22.12's native
+- **What actually requires ≥24:** the ESM-only posture above leans on Node 22.12's native
   `require(esm)` interop for synchronous import graphs (see the module-format section) — that
   specific guarantee needs the ≥22.12 LTS backport, not merely ≥20.
 - **What does *not* require ≥22:** `AbortSignal.any()`, used for request cancellation and

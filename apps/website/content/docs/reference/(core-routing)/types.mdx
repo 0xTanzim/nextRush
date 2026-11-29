@@ -160,12 +160,44 @@ interface Context {
 `ctx.status` and is recorded back onto it; accepted values are integers `200`–`599`.
 `Content-Length` is derived from the body and is rejected if supplied.
 
-### Generated Reference
+### Property & Method Reference
 
-The table below is generated directly from `packages/types/src/context.ts` at build time —
-it is not hand-maintained, so it cannot drift from the code the way the block above can.
+Public members on `Context` (defined in `packages/types/src/context.ts`):
 
-<AutoTypeTable path="packages/types/src/context.ts" name="Context" />
+<TypeTable
+  title="Context"
+  types={{
+    method: { type: 'HttpMethod', description: 'Readonly uppercase HTTP request method (GET, POST, etc.)' },
+    url: { type: 'string', description: 'Readonly full request URL including query string' },
+    path: { type: 'string', description: 'Readonly normalized route path without query string' },
+    originalPath: { type: 'string', description: 'Original request path before router mounting prefixes are stripped', optional: true },
+    query: { type: 'QueryParams', description: 'Readonly parsed query string parameters' },
+    headers: { type: 'IncomingHeaders', description: 'Readonly lowercased request headers map' },
+    ip: { type: 'string', description: 'Readonly resolved client IP address' },
+    body: { type: 'unknown', description: 'Parsed request body set by body-parser middleware' },
+    params: { type: 'RouteParams', description: 'Route path parameters matched by the router' },
+    status: { type: 'number', description: 'HTTP response status code (defaults to 200)' },
+    responded: { type: 'boolean', description: 'Readonly flag indicating whether a response has been finalized' },
+    state: { type: 'ContextState', description: 'Per-request state bag for passing data across middleware and handlers' },
+    cookies: { type: 'CookieCapability', description: 'Readonly/writable request and response cookie helper' },
+    raw: { type: 'RawHttp', description: 'Readonly adapter-specific underlying request and response handles' },
+    runtime: { type: 'Runtime', description: 'Readonly detected runtime identifier (node, bun, deno, edge, or unknown)' },
+    platform: { type: 'PlatformId | undefined', description: 'Readonly active adapter platform identifier when available' },
+    bodySource: { type: 'BodySource', description: 'Readonly low-level request body stream/buffer handle for parsers' },
+    json: { type: '(data: unknown, statusOrOptions?: number | ResponseOptions) => void', description: 'Serialize and send a JSON response' },
+    send: { type: '(data: ResponseBody, statusOrOptions?: number | ResponseOptions) => void', description: 'Send a string, buffer, or body payload with content negotiation' },
+    html: { type: '(content: string, statusOrOptions?: number | ResponseOptions) => void', description: 'Send an HTML response with text/html content type' },
+    redirect: { type: '(url: string, status?: number) => void', description: 'Send a redirect response (defaults to 302)' },
+    throw: { type: '(status: number, message?: string) => never', description: 'Throw a structured HttpError for centralized error handling' },
+    assert: { type: '(condition: unknown, status: number, message?: string) => asserts condition', description: 'Assert truthiness or throw an HttpError with the given status' },
+    set: { type: '(field: string, value: string | number | string[]) => void', description: 'Set a response header' },
+    get: { type: '(field: string) => string | undefined', description: 'Read a case-insensitive request header' },
+    next: { type: '() => Promise<void>', description: 'Invoke the next middleware or downstream route handler' },
+    stream: { type: '(run: StreamRun<TextStreamWriter>) => Promise<void>', description: 'Stream plain-text or byte chunks incrementally' },
+    sse: { type: '(run: StreamRun<SSEStreamWriter>) => Promise<void>', description: 'Open a Server-Sent Events stream using Web Streams' },
+    ndjson: { type: '(run: StreamRun<NDJSONStreamWriter>) => Promise<void>', description: 'Stream newline-delimited JSON objects' },
+  }}
+/>
 
 ## Middleware Type
 

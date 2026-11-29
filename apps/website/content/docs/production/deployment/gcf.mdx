@@ -40,7 +40,7 @@ Deploy it as a 2nd-generation, HTTP-triggered Cloud Function:
 gcloud functions deploy my-nextrush-api \
   --project=<your-project-id> \
   --region=us-central1 \
-  --runtime=nodejs22 \
+  --runtime=nodejs24 \
   --source=. \
   --entry-point=api \
   --trigger-http \
@@ -92,7 +92,7 @@ functions) so NextRush's timeout fires first and produces an observable response
 
 ## Requirements
 
-- Node.js 22 runtime (`nodejs22`) — matches this repo's engine floor.
+- Node.js 24 runtime (`nodejs24`) — matches this repo's engine floor.
 - 2nd-generation Cloud Functions (`--gen2`) — the app is not tested against 1st-gen.
 
 <Callout type="info" title="Verification status">

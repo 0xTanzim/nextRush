@@ -79,27 +79,6 @@ function sanitizeLLMMarkdown(markdown: string): string {
     .trim();
 }
 
-export function getPageImage(page: InferPageType<typeof source>) {
-  const segments = [...page.slugs, 'image.png'];
-
-  return {
-    segments,
-    url: `/og/docs/${segments.join('/')}`,
-  };
-}
-
-export function getBlogPageImage(page: InferPageType<typeof blogSource>): {
-  segments: string[];
-  url: string;
-} {
-  const segments = [...page.slugs, 'image.png'];
-
-  return {
-    segments,
-    url: `/og/blog/${segments.join('/')}`,
-  };
-}
-
 export async function getLLMText(page: InferPageType<typeof source>) {
   let processed = await page.data.getText('processed');
 

@@ -85,12 +85,11 @@ any check has findings. Source: `scripts/verify/`.
    parameters or return type have drifted. `fumadocs-typescript` (T4) replaces
    this with generated tables that can't drift by construction.
 
-## Docs tooling foundation (llms.txt · AutoTypeTable · OpenAPI)
+## Docs tooling foundation (llms.txt · TypeTable · OpenAPI)
 
-The v4 docs site standardizes on three tooling capabilities (OpenSpec change
-`docs-v4-rebuild` §2). Two are live; the third is pending a decision.
+The v4 docs site standardizes on static-export-friendly tooling capabilities:
 
-### `llms.txt` / `llms-full.txt` — first-class, static (2.1 ✅)
+### `llms.txt` / `llms-full.txt` — first-class, static
 
 AI/agent-readable docs are a **first-class, statically-generated** output, not an
 incidental build artifact:
@@ -110,41 +109,24 @@ incidental build artifact:
 > finalizes the v4 IA (`start`/`concepts`/`guides`/`recipes`/`production`/
 > `reference`/`internals`/`migrate`/`resources`), update `sectionTitles` to match.
 
-### `AutoTypeTable` — reference tables from live TS source (2.3 ✅)
+### `TypeTable` — structured reference tables
 
-Reference type/option tables generate from the actual TypeScript source, so they
-cannot drift from the code. Prefer `AutoTypeTable` over the hand-authored
-`TypeTable` for reference pages (per `documentation.instructions.md`).
+Reference type/option tables use the shared `<TypeTable>` component
+(`src/components/mdx/type-table.tsx`, registered globally in `src/mdx-components.tsx`),
+avoiding heavy build-time TypeScript AST extraction (`fumadocs-typescript` /
+`fumadocs-twoslash`) during static exports while keeping option and property
+documentation consistent across reference pages.
 
-- Wired in `source.config.ts` (the `remarkAutoTypeTable` plugin, output name
-  `AutoTypeTable`) **and** registered in `src/mdx-components.tsx` (the JSX form,
-  with a `path` resolved to the monorepo root). Shared generator + on-disk cache:
-  `src/lib/type-table-generator.ts`.
-- Usage: `<AutoTypeTable path="packages/types/src/context.ts" name="Context" />`.
-- Live sample: `content/docs/reference/types.mdx`.
+### OpenAPI generation (`public/openapi.json`)
 
-### OpenAPI reference via Scalar (2.2 ✅ — read-only, static)
-
-Interactive API reference, generated at build time and rendered client-side:
+An OpenAPI 3.1 document is generated at build time:
 
 - **Spec (build time):** `scripts/generate-openapi.ts` describes a representative
   API as the framework's own `RouteDefinition[]` (with `endpoint()` docs + zod
   request/response schemas) and runs the real `@nextrush/openapi`
   `generateDocument()` — the same transform any NextRush app uses — writing
   `public/openapi.json` (OpenAPI 3.1). Wired into `prebuild`, so it stays in sync
-  with the generator. Run it directly with `npx tsx scripts/generate-openapi.ts`.
-- **Renderer:** the `ScalarApiReference` MDX component
-  (`src/components/mdx/scalar-api-reference.tsx`, registered in `mdx-components.tsx`)
-  renders that spec via `@scalar/api-reference-react`. It's loaded with
-  `next/dynamic` + `ssr: false` because the site is a **static export** — Scalar is
-  a browser widget and must not run during prerender. Drop it into any reference
-  page: `<ScalarApiReference url="/openapi.json" />` (the reference page itself is
-  authored in Track B Wave B3).
-
-> **Static-export caveat:** the reference renders read-only. Scalar "try it out"
-> fires real requests and has **no live target** in a static deploy — the spec
-> carries no `servers` URL. Point `servers` at a separately-deployed demo API only
-> if live try-it-out is ever wanted; it does not affect the docs build.
+  with the generator. Run it directly with `bun scripts/generate-openapi.ts`.
 
 ## Internationalization — i18n-ready, English-first (task 2.4 ✅)
 

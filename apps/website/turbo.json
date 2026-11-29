@@ -11,7 +11,9 @@
         "content/**/*.mdx",
         "content/**/*.json",
         "next.config.ts",
-        "tsconfig.json"
+        "source.config.ts",
+        "tsconfig.json",
+        "package.json"
       ]
     },
     "build": {
@@ -27,7 +29,16 @@
         "!.next/server/chunks/**",
         "!.next/server/pages/**"
       ],
-      "inputs": ["src/**", "content/**", "next.config.ts", "tsconfig.json"],
+      "inputs": [
+        "src/**",
+        "content/**",
+        "public/**",
+        "scripts/**",
+        "next.config.ts",
+        "source.config.ts",
+        "tsconfig.json",
+        "package.json"
+      ],
       "env": ["NEXTRUSH_DOCS_BASE_PATH"]
     }
   }

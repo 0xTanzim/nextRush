@@ -1,31 +1,28 @@
-import { transformerTwoslash } from 'fumadocs-twoslash';
+import { metaSchema, pageSchema } from 'fumadocs-core/source/schema';
 import { remarkMdxMermaid } from 'fumadocs-core/mdx-plugins';
 import {
   defineCollections,
   defineConfig,
   defineDocs,
-  frontmatterSchema,
-  metaSchema,
 } from 'fumadocs-mdx/config';
-import { remarkAutoTypeTable } from 'fumadocs-typescript';
 import { z } from 'zod';
-import { typeTableGenerator } from './src/lib/type-table-generator';
 
 // You can customise Zod schemas for frontmatter and `meta.json` here
 // see https://fumadocs.dev/docs/mdx/collections
 export const docs = defineDocs({
   dir: 'content/docs',
   docs: {
+    async: true,
     // `package` is an optional npm package name a Reference page documents. The sidebar
     // label / H1 comes from `title` (a human capability name, e.g. "CORS"); `package`
     // renders as an eyebrow above the title so the page still shows its `@nextrush/*`
     // identity without the raw package name being the primary label (Recognition over
     // Recall). Mirrors the same optional field on the `skills` collection below.
-    schema: frontmatterSchema.extend({
+    schema: pageSchema.extend({
       package: z.string().optional(),
       difficulty: z.enum(['beginner', 'intermediate', 'advanced']).optional(),
       readingTime: z.string().optional(),
-      // Accept string (e.g. "Node.js 22+, pnpm") or array (e.g. ["Routing", "Context"])
+      // Accept string (e.g. "Node.js 24+, pnpm") or array (e.g. ["Routing", "Context"])
       prerequisites: z.union([z.string(), z.array(z.string())]).optional(),
       keywords: z.array(z.string()).default([]),
       seeAlso: z.array(z.string()).default([]),
@@ -62,7 +59,7 @@ export const docs = defineDocs({
 export const skills = defineCollections({
   type: 'doc',
   dir: 'content/skills',
-  schema: frontmatterSchema.extend({
+  schema: pageSchema.extend({
     skillName: z.string(),
     package: z.string().optional(),
     difficulty: z.enum(['beginner', 'intermediate', 'advanced']).default('intermediate'),
@@ -77,7 +74,7 @@ export const skills = defineCollections({
 export const blog = defineCollections({
   type: 'doc',
   dir: 'content/blog',
-  schema: frontmatterSchema.extend({
+  schema: pageSchema.extend({
     author: z.string(),
     date: z.string(),
     tags: z.array(z.string()).default([]),
@@ -87,15 +84,7 @@ export const blog = defineCollections({
 export default defineConfig({
   mdxOptions: {
     // Enable mermaid diagrams in markdown code blocks.
-    // remarkAutoTypeTable compiles `<auto-type-table>` into a JSX element — the
-    // project already has a custom `TypeTable` MDX component (manual props-based
-    // table), so the generated output is aliased to `AutoTypeTable` to avoid a
-    // name collision. Register `AutoTypeTable` from `fumadocs-typescript/ui` in
-    // `mdx-components.tsx` under that same name.
-    remarkPlugins: [
-      remarkMdxMermaid,
-      [remarkAutoTypeTable, { generator: typeTableGenerator, outputName: 'AutoTypeTable' }],
-    ],
+    remarkPlugins: [remarkMdxMermaid],
     rehypeCodeOptions: {
       // Shiki's default github-light/github-dark themes render code comments at
       // #6A737D, which fails WCAG AA contrast (3.98:1 against this site's dark
@@ -107,7 +96,6 @@ export default defineConfig({
       // #57606a vs light #fafbfc = 6.17:1) rather than swapping the whole theme.
       themes: { light: 'github-light', dark: 'github-dark' },
       transformers: [
-        transformerTwoslash({ explicitTrigger: true }),
         {
           name: 'a11y-comment-contrast',
           tokens(tokens) {

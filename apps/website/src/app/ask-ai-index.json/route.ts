@@ -24,22 +24,22 @@ export const revalidate = false;
 export async function GET() {
   const pages = source.getPages();
 
-  const entries = await Promise.all(
-    pages.map(async (page) => {
-      const text = await getLLMText(page);
-      // Strip the leading "# Title" line getLLMText prepends — the page title is already
-      // carried separately in `title` below, so keeping it in `content` would double-count it
-      // during search ranking.
-      const content = text.replace(/^#\s+.+\n+/, '');
+  const entries = [];
+  // Process sequentially to avoid holding all parsed MDX text buffers concurrently at build time.
+  for (const page of pages) {
+    const text = await getLLMText(page);
+    // Strip the leading "# Title" line getLLMText prepends — the page title is already
+    // carried separately in `title` below, so keeping it in `content` would double-count it
+    // during search ranking.
+    const content = text.replace(/^#\s+.+\n+/, '');
 
-      return {
-        url: page.url,
-        title: page.data.title,
-        description: page.data.description ?? '',
-        content,
-      };
-    })
-  );
+    entries.push({
+      url: page.url,
+      title: page.data.title,
+      description: page.data.description ?? '',
+      content,
+    });
+  }
 
   return NextResponse.json(entries, {
     headers: {

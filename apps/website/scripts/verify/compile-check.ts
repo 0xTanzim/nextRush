@@ -98,10 +98,10 @@ function buildTempTsconfig(paths: Record<string, string[]>, websiteRoot: string,
   return JSON.stringify(
     {
       compilerOptions: {
-        target: 'ES2022',
+        target: 'ES2025',
         module: 'ESNext',
         moduleResolution: 'bundler',
-        lib: ['ES2022', 'DOM'],
+        lib: ['ES2025', 'DOM'],
         types: ['node'],
         typeRoots: [join(websiteRoot, 'node_modules/@types')],
         strict: true,

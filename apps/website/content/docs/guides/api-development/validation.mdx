@@ -97,7 +97,7 @@ validation into a helper function rather than route-level middleware.
   <Step>
     ### Define a Zod schema
 
-    ```ts twoslash title="src/schemas/user.ts"
+    ```ts title="src/schemas/user.ts"
     import { z } from 'zod';
 
     export const CreateUserSchema = z.object({
@@ -111,7 +111,7 @@ validation into a helper function rather than route-level middleware.
     const result = CreateUserSchema.safeParse({ name: 'Ada', email: 'ada@example.com' });
     if (result.success) {
       const data = result.data;
-      //    ^?
+      // data: CreateUserInput ({ name: string; email: string; age?: number })
     }
     ```
 
@@ -395,7 +395,7 @@ Each issue has a `path` string and a `message`. The `rule` and `expected` fields
 
 ### Cross-Field Validation
 
-```ts twoslash
+```ts
 import { z } from 'zod';
 
 const PasswordSchema = z
@@ -410,8 +410,8 @@ const PasswordSchema = z
 
 type PasswordInput = z.infer<typeof PasswordSchema>;
 
-const valid = { password: 'secret123', confirmPassword: 'secret123' };
-//    ^?
+const valid = PasswordSchema.parse({ password: 'secret123', confirmPassword: 'secret123' });
+// valid: PasswordInput ({ password: string; confirmPassword: string })
 ```
 
 ### Async Validation
@@ -438,7 +438,7 @@ router.post('/users', async (ctx) => {
 
 ### Transform and Sanitize
 
-```ts twoslash
+```ts
 import { z } from 'zod';
 
 const UserInputSchema = z.object({
@@ -457,7 +457,7 @@ const UserInputSchema = z.object({
 type UserInput = z.output<typeof UserInputSchema>;
 
 const data = UserInputSchema.parse({ name: '  Ada  ', email: 'ADA@Example.com', username: 'Ada_Codes' });
-//    ^?
+// data: UserInput ({ name: string; email: string; username: string })
 ```
 
 ## Verification

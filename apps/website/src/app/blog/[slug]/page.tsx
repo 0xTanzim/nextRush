@@ -1,4 +1,4 @@
-import { blogSource, getBlogPageImage } from '@/lib/source';
+import { blogSource } from '@/lib/source';
 import { appConfig, toAbsoluteUrl } from '@/config/appConfig';
 import { getMDXComponents } from '@/mdx-components';
 import { ChevronRight } from 'lucide-react';
@@ -21,7 +21,7 @@ export default async function BlogPostPage(props: PageProps<'/blog/[slug]'>) {
 
   const MDX = page.data.body;
   const canonicalUrl = toAbsoluteUrl(`/blog/${page.slugs[0]}`);
-  const ogImageUrl = toAbsoluteUrl(getBlogPageImage(page).url);
+  const ogImageUrl = toAbsoluteUrl(appConfig.og.defaultImage);
 
   /** Per-post `BlogPosting` structured data — Google highlights this over generic
    *  organization/website JSON-LD for article pages (headline, date, author, image). */
@@ -125,7 +125,7 @@ export async function generateMetadata(props: PageProps<'/blog/[slug]'>): Promis
   if (!page) notFound();
 
   const canonicalPath = `/blog/${page.slugs[0]}`;
-  const ogImage = getBlogPageImage(page).url;
+  const ogImage = appConfig.og.defaultImage;
 
   return {
     title: `${page.data.title} — NextRush Blog`,

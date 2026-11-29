@@ -229,7 +229,7 @@ Zero runtime dependencies beyond `@nextrush/types`. Built entirely on Web-standa
 
 | Runtime | Delivery model |
 | --- | --- |
-| Node.js 22+ | Eager pump via `ctx.raw.res.write()`, backpressure via the `drain` event |
+| Node.js 24+ | Eager pump via `ctx.raw.res.write()`, backpressure via the `drain` event |
 | Bun, Deno, Cloudflare Workers, Vercel Edge | Lazy — the `ReadableStream` becomes the `Response` body directly |
 
 ## Common Mistakes

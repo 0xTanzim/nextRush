@@ -11,11 +11,10 @@
  * works with zero client-side JS and with static export (`output: 'export'`) — no server
  * round-trip, no SDK script tag needed.
  *
- * `apps/playground` in this repo cannot be forked directly: it depends on internal packages
- * via `workspace:*` (see `apps/playground/package.json`), which only resolve inside this
- * monorepo — StackBlitz can't install them standalone. So this component builds a
- * self-contained single-file project against the **published** `nextrush` npm package
- * instead, which is genuinely installable anywhere.
+ * Repo workspace fixtures cannot be forked directly into StackBlitz because they depend on
+ * internal packages via `workspace:*`, which only resolve inside this monorepo. So this
+ * component builds a self-contained single-file project against the **published** `nextrush`
+ * npm package instead, which is genuinely installable anywhere.
  */
 
 interface StackBlitzFile {
