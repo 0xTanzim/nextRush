@@ -11,7 +11,7 @@ import { seedAllPackageVersions } from './test-helpers.js';
  * scaffolder's own build-time-injected toolchain versions (single-sourced with
  * `create-nextrush`'s own `devDependencies`, not a hardcoded, independently-drifting
  * literal), and that `@types/node`'s major does not exceed the declared `engines.node`
- * floor (22).
+ * floor (24).
  */
 function createOptions(overrides: Partial<ProjectOptions>): ProjectOptions {
   return {
@@ -37,7 +37,7 @@ describe('toolchain devDependencies are version-resolved and engine-aligned (tas
     expect(pkg.devDependencies['@types/node']).toMatch(/^\^?\d+\.\d+\.\d+/);
   });
 
-  it("@types/node's major does not exceed the declared engines.node floor (22)", () => {
+  it("@types/node's major does not exceed the declared engines.node floor (24)", () => {
     seedAllPackageVersions('^0.0.0');
     const files = generateProject(createOptions({}));
     const pkg = JSON.parse(files.get('package.json')!) as {

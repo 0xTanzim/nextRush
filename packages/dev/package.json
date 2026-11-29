@@ -25,8 +25,7 @@
     "prepublishOnly": "pnpm build",
     "build": "tsdown",
     "clean": "rm -rf dist",
-    "typecheck": "tsc --noEmit",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "typecheck": "bun check --no-script",
     "test": "vitest run"
   },
   "keywords": [
@@ -53,7 +52,7 @@
     "directory": "packages/dev"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "dependencies": {
     "@swc/core": "^1.16.22"
@@ -62,7 +61,6 @@
     "@types/node": "catalog:node",
     "nextrush": "workspace:*",
     "tsdown": "catalog:tooling",
-    "typescript": "catalog:tooling",
     "vitest": "catalog:testing"
   },
   "publishConfig": {

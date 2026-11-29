@@ -36,7 +36,7 @@ export default defineConfig({
   dts: true,
   clean: true,
   sourcemap: true,
-  target: 'node20',
+  target: 'node24',
   splitting: false,
   treeshake: false,
   // Keep node: prefix imports external for Deno compatibility

@@ -18,5 +18,5 @@ export default defineConfig({
   // a neutral platform. This surfaces any accidental node: dependency at build
   // time and keeps the package loadable on edge runtimes.
   platform: 'neutral',
-  target: 'es2022',
+  target: 'node24',
 });

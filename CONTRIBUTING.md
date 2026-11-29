@@ -4,7 +4,7 @@ Thank you for your interest in contributing to NextRush! This guide covers the e
 
 ## Prerequisites
 
-- **Node.js** ≥ 22.0.0
+- **Node.js** ≥ 24.0.0
 - **pnpm** (latest)
 - **Git**
 
@@ -77,7 +77,7 @@ types → errors → core → router → runtime → di → class → adapters �
 ### TypeScript
 
 - **Strict mode** — zero `any` usage
-- **ES2022** target
+- **ES2025** target
 - `verbatimModuleSyntax` enabled — use `import type` for type-only imports
 - Generic types over type assertions
 - `unknown` over `any` at system boundaries

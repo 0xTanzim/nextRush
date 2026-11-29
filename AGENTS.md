@@ -256,28 +256,7 @@ Use specialist agents only when the host supports them and their configuration i
 
 ---
 
-## 10. Faultline adversarial engineering gate
-
-<!-- faultline:start -->
-For substantial features, architecture changes, public APIs/data models, authentication/authorization, integrations, migrations, broad-impact bug fixes, or major refactors:
-
-1. Before `/opsx:propose`, run `faultline-preflight` when installed and supported by the host. Otherwise perform and document equivalent read-only reconnaissance; never claim the skill ran when it did not.
-2. For brownfield work, inspect relevant real repository areas: entrypoints, modules, dependencies, data/state, runtime, configuration, tests, CI, deployment, observability, and recovery boundaries.
-3. Trace concrete code paths, side effects, current contracts, and affected callers/consumers. Do not rely only on summaries or indexes.
-4. Try to falsify current behavior where relevant. Inspect test scripts; run safe focused checks when permitted; reason about duplicates, retries, concurrency, interruption, partial commits, cleanup, and resource exhaustion. Separate executed tests from proposed tests.
-5. Use configured specialists only when discoverable. For example, verify `.agents/agents/` definitions before using Antigravity agents, or verify an OpenCode `faultline-orchestrator` is configured before invoking it. On other hosts, use sequential passes and disclose that they are not independent.
-6. Keep preflight read-only. Do not modify production code, migrations, config, tests, or deployment files. Ask before ambiguous or side-effecting commands.
-7. Save proposed-change reports under `docs/engineering/pre-spec/` and general existing-code audits under `docs/engineering/faultline/`, after confirming current repository conventions.
-8. During OpenSpec exploration/proposal, translate Critical/High risks into explicit requirements and testable Given/When/Then scenarios, or record accepted, deferred, and out-of-scope decisions with reasons.
-9. After the proposal exists and before implementation, run `faultline-spec-audit` when available. If unavailable, disclose that and perform a manual review where appropriate.
-10. Never claim exhaustive coverage. Record inspected scope, evidence, uninspected areas, commands actually run, uncertainty, agent provenance, and blind spots. A defensible no-finding result is valid.
-
-Faultline is an analysis workflow, not a permission boundary. Host permissions, tests, and CI are required for enforcement.
-<!-- faultline:end -->
-
----
-
-## 11. Git and change safety
+## 10. Git and change safety
 
 - Commit coherent, verified logical groups. A group should be independently reviewable and include relevant code, tests, docs, examples, and migration notes.
 - Separate unrelated fixes, refactors from behavior changes, docs-only work, dependency/lockfile changes, and audit artifacts when that improves review.

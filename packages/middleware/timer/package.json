@@ -21,7 +21,7 @@
     "dev": "tsdown --watch",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit -p tsconfig.build.json",
+    "typecheck": "bun check --no-script -p tsconfig.build.json",
     "clean": "rm -rf dist"
   },
   "dependencies": {
@@ -33,7 +33,6 @@
     "@nextrush/core": "workspace:^",
     "@nextrush/router": "workspace:^",
     "tsdown": "catalog:tooling",
-    "typescript": "catalog:tooling",
     "vitest": "catalog:testing"
   },
   "keywords": [
@@ -59,7 +58,7 @@
   },
   "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/timer#readme",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "sideEffects": false
 }

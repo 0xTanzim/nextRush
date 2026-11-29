@@ -21,7 +21,7 @@
     "dev": "tsdown --watch",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check --no-script",
     "clean": "rm -rf dist"
   },
   "keywords": [
@@ -50,7 +50,6 @@
   "devDependencies": {
     "@nextrush/core": "workspace:*",
     "tsdown": "catalog:tooling",
-    "typescript": "catalog:tooling",
     "vitest": "catalog:testing"
   },
   "peerDependencies": {
@@ -82,7 +81,7 @@
     }
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "publishConfig": {
     "access": "public"

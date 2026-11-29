@@ -2,7 +2,7 @@
   "name": "@nextrush/adapter-conformance",
   "version": "1.0.1",
   "private": true,
-  "description": "Cross-adapter behavioral conformance suite — asserts identical observable behavior across the Node, Bun, Deno, Edge, and serverless adapters (audit F-01). Testing/dev tier: exposes a reusable entrypoint (`defineConformanceSuite`) so external adapter authors can certify their own adapter. Not part of the frozen runtime API.",
+  "description": "Cross-adapter behavioral conformance suite \u2014 asserts identical observable behavior across the Node, Bun, Deno, Edge, and serverless adapters (audit F-01). Testing/dev tier: exposes a reusable entrypoint (`defineConformanceSuite`) so external adapter authors can certify their own adapter. Not part of the frozen runtime API.",
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -14,12 +14,11 @@
     }
   },
   "scripts": {
-    "build": "echo 'no build — conformance is a test-only package'",
+    "build": "echo 'no build \u2014 conformance is a test-only package'",
     "test": "vitest run",
     "test:watch": "vitest",
     "cert:matrix": "vitest run -u src/__tests__/certification.test.ts",
-    "typecheck": "tsc --noEmit",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "typecheck": "bun check --no-script",
     "clean": "rm -rf dist"
   },
   "devDependencies": {
@@ -37,7 +36,6 @@
     "@nextrush/runtime": "workspace:^",
     "@nextrush/types": "workspace:^",
     "@types/bun": "catalog:node",
-    "typescript": "catalog:tooling",
     "vitest": "catalog:testing"
   },
   "keywords": [
@@ -48,6 +46,6 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   }
 }

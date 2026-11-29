@@ -128,8 +128,8 @@ async function discoverPackages(rootDir: string): Promise<PackageInfo[]> {
 async function runCoverage(pkg: PackageInfo): Promise<CoverageTotals | { error: string }> {
   try {
     await execFileAsync(
-      'npx',
-      ['vitest', 'run', '--coverage', '--coverage.reporter=json-summary', '--reporter=dot'],
+      'pnpm',
+      ['exec', 'vitest', 'run', '--coverage', '--coverage.reporter=json-summary', '--reporter=dot'],
       { cwd: pkg.dir, maxBuffer: 1024 * 1024 * 32 }
     );
   } catch (err: unknown) {

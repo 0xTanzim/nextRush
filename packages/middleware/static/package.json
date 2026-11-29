@@ -22,7 +22,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check --no-script",
     "clean": "rm -rf dist"
   },
   "keywords": [
@@ -50,15 +50,14 @@
   },
   "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/static#readme",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "dependencies": {
     "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
     "fast-check": "catalog:testing",
-    "tsdown": "catalog:tooling",
-    "typescript": "catalog:tooling"
+    "tsdown": "catalog:tooling"
   },
   "peerDependencies": {
     "@nextrush/core": "workspace:^"

@@ -118,7 +118,7 @@ jobs:
       # `dev-check` builds every entry with Bun and runs the Bun stages in Bun.
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
 
       - name: Request-cost gate (Bun)
         run: node apps/benchmark/scripts/dev-check/check.mjs bundle cold inproc probe --rt bun
@@ -173,7 +173,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.3
+          bun-version: 1.4.5
 
       - name: Real-runtime conformance — Bun (real socket)
         run: bun test

@@ -19,7 +19,7 @@
   "scripts": {
     "build": "tsdown",
     "dev": "tsdown --watch",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check --no-script",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
@@ -35,7 +35,6 @@
   },
   "devDependencies": {
     "tsdown": "catalog:tooling",
-    "typescript": "catalog:tooling",
     "vitest": "catalog:testing"
   },
   "keywords": [
@@ -62,7 +61,7 @@
     "directory": "packages/class"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "sideEffects": false
 }

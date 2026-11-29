@@ -38,9 +38,13 @@ export default defineConfig({
   ignorePatterns: [
     '**/node_modules/**',
     '**/dist/**',
+    '**/.next/**',
+    '**/.source/**',
+    '**/out/**',
     '**/coverage/**',
     '**/_archive/**',
     '**/.turbo/**',
+    '**/.worktrees/**',
   ],
 
   rules: {

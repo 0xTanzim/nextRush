@@ -22,8 +22,6 @@ catalogs:
     # as an optional peer and builds declarations with oxc (rolldown-plugin-dts), never
     # the TypeScript JS API — it is TS 7-ready by construction.
     tsdown: ^0.23.7
-    rimraf: ^6.1.4
-    tsx: ^4.23.15
     eslint: ^10.15.0
     oxlint: 1.95.0
     oxlint-tsgolint: 7.0.2008
@@ -69,7 +67,6 @@ catalog:
   '@clack/prompts': ^1.9.0
   '@playwright/test': ^1.65.1
   '@radix-ui/react-popover': ^1.3.1
-  '@scalar/api-reference-react': 0.9.97
   '@tailwindcss/postcss': ^4.3.5
   '@types/node': ^26.6.11
   '@types/ws': ^8.18.2
@@ -78,8 +75,6 @@ catalog:
   elysia: 1.4.30
   fumadocs-core: 16.19.7
   fumadocs-mdx: 15.6.4
-  fumadocs-twoslash: 4.0.5
-  fumadocs-typescript: 5.6.2
   fumadocs-ui: 16.19.7
   lucide-react: ^1.81.0
   mermaid: ^12.3.0
@@ -87,7 +82,6 @@ catalog:
   next: 16.4.6
   on-headers: 1.1.0
   postcss: ^8.5.33
-  prettier: ^3.10.1
   response-time: ^2.3.4  
   serve: ^14.2.8
   shiki: ^4.6.0

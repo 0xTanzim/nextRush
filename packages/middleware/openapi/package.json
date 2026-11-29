@@ -1,7 +1,7 @@
 {
   "name": "@nextrush/openapi",
   "version": "1.0.5",
-  "description": "Zero-config OpenAPI 3.1 generation for NextRush — reads route metadata (validate() schemas + endpoint()) and serves /openapi.json + docs. The first renderer of the Route Metadata System.",
+  "description": "Zero-config OpenAPI 3.1 generation for NextRush \u2014 reads route metadata (validate() schemas + endpoint()) and serves /openapi.json + docs. The first renderer of the Route Metadata System.",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -23,8 +23,7 @@
     "dev": "tsdown --watch",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit -p tsconfig.build.json",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "typecheck": "bun check --no-script -p tsconfig.build.json",
     "clean": "rm -rf dist"
   },
   "dependencies": {
@@ -32,7 +31,6 @@
   },
   "devDependencies": {
     "tsdown": "catalog:tooling",
-    "typescript": "catalog:tooling",
     "vitest": "catalog:testing",
     "zod": "catalog:tooling"
   },
@@ -61,7 +59,7 @@
   },
   "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/openapi#readme",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "sideEffects": false
 }

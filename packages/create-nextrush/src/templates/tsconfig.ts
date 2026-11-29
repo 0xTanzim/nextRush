@@ -11,7 +11,7 @@ export function generateTsconfig(options: ProjectOptions): string {
 
   const config: Record<string, unknown> = {
     compilerOptions: {
-      target: 'ES2022',
+      target: 'ES2025',
       module: 'NodeNext',
       moduleResolution: 'NodeNext',
       strict: true,

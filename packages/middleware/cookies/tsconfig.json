@@ -7,7 +7,7 @@
     "declarationMap": true,
     "composite": false,
     "lib": [
-      "ES2022",
+      "ES2025",
       "DOM"
     ],
     "ignoreDeprecations": "6.0",

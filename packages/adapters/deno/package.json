@@ -21,8 +21,7 @@
     "dev": "tsdown --watch",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "typecheck": "bun check --no-script",
     "clean": "rm -rf dist"
   },
   "dependencies": {
@@ -35,7 +34,6 @@
   "devDependencies": {
     "@nextrush/router": "workspace:^",
     "tsdown": "catalog:tooling",
-    "typescript": "catalog:tooling",
     "vitest": "catalog:testing"
   },
   "keywords": [
@@ -56,7 +54,7 @@
   },
   "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/adapters/deno#readme",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "author": {
     "name": "Tanzim Hossain",

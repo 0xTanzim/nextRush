@@ -7,10 +7,10 @@
 | Attribute       | Value                                     |
 | --------------- | ----------------------------------------- |
 | Version         | 4.0.2 (unified `@nextrush/*` releases)    |
-| Architecture    | Modular monorepo (Turborepo + pnpm)       |
-| Node.js         | >=22.0.0                                  |
-| Package Manager | pnpm                                      |
-| TypeScript      | 5.x, strict mode, ES2022 target           |
+| Architecture    | Modular monorepo (Turborepo + pnpm + Bun) |
+| Node.js         | >=24.0.0                                  |
+| Package Manager | pnpm (runtime tooling via Bun 1.4.5)      |
+| TypeScript      | 7.x (Go / `bun check`), strict mode, ES2025 target |
 | Runtime Deps    | Zero (except `reflect-metadata`, `tsyringe` in `di`, `@clack/prompts` in `create-nextrush`) |
 | Paradigms       | Functional + class-based (decorators, DI) |
 

@@ -26,7 +26,7 @@ Every deployed resource is named `nextrush-deploy-verify-<run-id>` and tagged
 
 ## Next.js App Router real-server proof (local, no deploy)
 
-`nextjs-app-14/`, `nextjs-app-15/`, and `nextjs-app-16/` are App Router fixtures. A successful
+`nextjs-app-16/` is an App Router fixture. A successful
 `next build` only proves the route modules compile and type-check — it is **not** integration
 proof. `nextjs-app-16/` additionally runs a production `next build` plus a real `next start`
 server and drives the API over HTTP:

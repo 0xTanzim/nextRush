@@ -1,52 +1,46 @@
 # ===== CORE EXCLUSIONS =====
-# Dependencies
 node_modules/
 **/node_modules/
+.pnpm-store
 deno.lock
 
-# Per-workstream git worktrees (task 1.7 / harden-security-boundaries)
+# Per-workstream git worktrees
 .worktrees/
 
-.internal
-.agents/skills/openspec-*
-.cursor
-.pnpm-store
-nextrush_wiki
-Copilot-Processing.md
-./Copilot-Processing.md
-.playwright-mcp
-
-# Build outputs
+# Build & generated outputs
 dist/
 **/dist/
-# Compiled build output only (never a source folder literally named `build/`,
-# e.g. packages/dev/src/commands/build/ — those are legitimate source modules).
 /build/
 apps/*/build/
-apps/website/.vitepress/cache
-# Turbo cache
+.next/
+**/.next/
+.source/
+**/.source/
+out/
+**/out/
 .turbo/
 **/.turbo/
+*.tsbuildinfo
+tsconfig.tsbuildinfo
 
-# Scratch dir for tools/eslint-rules/js-plugin-host.test.mjs (created and removed per fixture)
+# Scratch file for tools/eslint-rules/js-plugin-host.test.mjs
 packages/runtime/src/__lint-rule-probe__.ts
 
+# Published npm CLI stubs live under packages/*/bin
+!packages/create-nextrush/bin/
+!packages/create-nextrush/bin/**
+!packages/dev/bin/
+!packages/dev/bin/**
+!packages/nextrush/bin/
+!packages/nextrush/bin/**
 
-# Downloaded CI log folders (local debugging)
-logs_*/
-
-# ===== DEVELOPMENT FILES =====
-# IDE & Editor files
+# ===== DEVELOPMENT & IDE =====
 .idea/
 .zed/
 *.swp
 *.swo
 *.sublime-*
-
-# GitHub Actions local secrets
 .secrets
-
-# OS files
 .DS_Store
 .DS_Store?
 ._*
@@ -55,7 +49,7 @@ logs_*/
 ehthumbs.db
 Thumbs.db
 
-# Environment & Config
+# Environment
 .env
 .env.local
 .env.development.local
@@ -63,125 +57,75 @@ Thumbs.db
 .env.production.local
 *.local
 
-# ===== LOGS & DEBUG =====
-# All log files
+# Logs & runtime state
 *.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-lerna-debug.log*
 pnpm-debug.log*
-
-# Runtime data
+logs_*/
 pids
 *.pid
 *.seed
 *.pid.lock
-
-# ===== BENCHMARK & TEST RESULTS =====
-# Benchmark result files
-benchmark-results.json
-**/benchmark-results.json
-**/results/
-
-# Packed create-nextrush tarball copied in by the Docker matrix workflow
-packages/create-nextrush/docker/create-nextrush.tgz
-
-# Test artifacts
-coverage/
-**/coverage/
-.nyc_output/
-*.lcov
-
-# ===== TYPESCRIPT BUILD ARTIFACTS =====
-*.tsbuildinfo
-tsconfig.tsbuildinfo
-
-# ===== NPM & PACKAGE MANAGERS =====
-# Keep pnpm-lock.yaml for consistency
-package-lock.json
-yarn.lock
-
-# ===== TEMPORARY FILES =====
-tmp/
-temp/
-.tmp/
-.tmp-*/
-.temp/
-
-# Cache directories
-.cache/
-.parcel-cache/
-.next/
-.nuxt/
-
-# ===== MISC DEVELOPMENT =====
-.eslintcache
-.prettierache
-.npm
-
-# Clinic.js
 clinic/
 **/clinic/
 *.clinic
 isolate-*.log
 
-# Cursor AI
-.cursor
+# Benchmark & test artifacts
+benchmark-results.json
+**/benchmark-results.json
+**/results/
+packages/create-nextrush/docker/create-nextrush.tgz
+coverage/
+**/coverage/
+.nyc_output/
+*.lcov
+report/performance/raw/
 
-Copilot-Processing.md
-./Copilot-Processing.md
+# Lockfiles from other package managers (keep pnpm-lock.yaml)
+package-lock.json
+yarn.lock
 
-# Turborepo
-.turbo
-
-# Published npm CLI stubs live under packages/*/bin (many machines globally ignore `bin/`)
-!packages/create-nextrush/bin/
-!packages/create-nextrush/bin/**
-!packages/dev/bin/
-!packages/dev/bin/**
-!packages/nextrush/bin/
-!packages/nextrush/bin/**
-
-
-.commandcode
+# Temp & cache
+tmp/
+temp/
+.tmp/
+.tmp-*/
+.temp/
+.cache/
+.npm
 
 # Screenshots
 *.png
-.playwright-mcp/
-
-.maxential
-.codegraph
-.gstack
-.kiro
-.playwright-cli
 
 # ===== OPENSPEC =====
-# Change archive is disposable local scratch, intentionally NOT version-controlled.
-# Rationale: it is never read for truth; git commit history is the record of shipped
-# changes, and durable architectural decisions are promoted to docs/RFC/ (see
-# openspec/README.md). Living truth lives in openspec/specs/ (tracked). Local copies
-# stay on disk for peeking — delete them anytime; git ignores the folder either way.
 openspec/changes/archive/*
 !openspec/changes/archive/.gitkeep
 
-
+# ===== LOCAL WORKSPACE & AI TOOL SCRATCH =====
 examples
-
 feedback
-.opencode
-
-#ide
-.cline
-.clinerules
-.codex
-.agents/skills/.openspec-target
-.qoder/
-
-# Raw benchmark output is reproducible evidence, kept locally
-report/performance/raw/
 .agents/workflows/
+.agents/skills/openspec-*
 .agents/skills/security-audit/
+.agents/skills/.openspec-target
 .claude/
+.cline/
+.clinerules/
+.codegraph
+.codex
+.commandcode/
+.cursor
+.freebuff/
+.gstack
+.internal
+.kiro
+.maxential/
+.opencode/
 .perch/
+.playwright-cli
+.playwright-mcp/
+.qoder/
 .zcode/

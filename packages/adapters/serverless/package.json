@@ -29,9 +29,8 @@
     "dev": "tsdown --watch",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check --no-script",
     "bench:cold-start": "node bench/cold-start.mjs",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
     "clean": "rm -rf dist"
   },
   "dependencies": {
@@ -45,7 +44,6 @@
   "devDependencies": {
     "@nextrush/class": "workspace:^",
     "tsdown": "catalog:tooling",
-    "typescript": "catalog:tooling",
     "vitest": "catalog:testing"
   },
   "keywords": [
@@ -72,7 +70,7 @@
   },
   "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/adapters/serverless#readme",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "author": {
     "name": "Tanzim Hossain",

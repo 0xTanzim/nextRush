@@ -31,7 +31,7 @@
   "scripts": {
     "build": "tsdown",
     "clean": "rm -rf dist",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check --no-script",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
@@ -65,7 +65,7 @@
     "url": "https://github.com/0xTanzim/nextRush/issues"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "publishConfig": {
     "access": "public"
@@ -110,7 +110,6 @@
     "@nextrush/helmet": "workspace:*",
     "reflect-metadata": "catalog:runtime",
     "tsdown": "catalog:tooling",
-    "typescript": "catalog:tooling",
     "vitest": "catalog:testing"
   }
 }

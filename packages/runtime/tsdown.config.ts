@@ -15,7 +15,7 @@ export default defineConfig({
   // Runtime-agnostic: emit a platform-neutral bundle so no Node-only resolution
   // assumptions leak into the output (audit R-9).
   platform: 'neutral',
-  target: 'node20',
+  target: 'node24',
   outDir: 'dist',
   // Keep the published entry shape (./dist/index.js + ./dist/index.d.ts) exactly as
   // package.json declares it — tsdown otherwise emits .mjs/.d.mts.

@@ -106,11 +106,12 @@ async function runReleaseStateGuard(): Promise<void> {
   );
 }
 
-async function runLocalVerification(): Promise<void> {
+async function runLocalVerification(includeWebsite: boolean): Promise<void> {
   const concurrency = Number(process.env.NEXTRUSH_PRE_PUSH_CONCURRENCY) || DEFAULT_CONCURRENCY;
+  const filterArgs = includeWebsite ? [] : ['--filter=!website'];
   // eslint-disable-next-line no-console
   console.log(
-    `ℹ pre-push: running local build/test/typecheck/lint (turbo-cached, concurrency=${concurrency})...`
+    `ℹ pre-push: running local build/test/typecheck/lint (turbo-cached, concurrency=${concurrency}${includeWebsite ? '' : ', skipping website'})...`
   );
   await execFileAsync(
     'pnpm',
@@ -121,7 +122,7 @@ async function runLocalVerification(): Promise<void> {
       'build',
       'test',
       'typecheck',
-      'lint',
+      ...filterArgs,
       '--concurrency',
       String(concurrency),
     ],
@@ -131,6 +132,12 @@ async function runLocalVerification(): Promise<void> {
     console.error(
       '❌ pre-push blocked: local verification failed. Fix the problem above before pushing.'
     );
+    throw err;
+  });
+
+  await execFileAsync('pnpm', ['lint'], { stdio: 'inherit' } as never).catch((err: unknown) => {
+    // eslint-disable-next-line no-console
+    console.error('❌ pre-push blocked: lint failed. Fix the problem above before pushing.');
     throw err;
   });
 
@@ -173,7 +180,11 @@ async function main(): Promise<void> {
     return;
   }
 
-  await runLocalVerification();
+  const includeWebsite =
+    pushed.some((p) => p.remoteOid === ZERO_OID) ||
+    changed.some((file) => file.startsWith('apps/website/') || file.startsWith('scripts/docs/'));
+
+  await runLocalVerification(includeWebsite);
 }
 
 main().catch(() => {

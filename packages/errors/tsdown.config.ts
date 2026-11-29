@@ -13,7 +13,7 @@ export default defineConfig({
   sourcemap: true,
   // Transport-agnostic error model — keep the bundle platform-neutral.
   platform: 'neutral',
-  target: 'node20',
+  target: 'node24',
   outDir: 'dist',
   // Keep the published entry shape (./dist/index.js + ./dist/index.d.ts) exactly as
   // package.json declares it — tsdown otherwise emits .mjs/.d.mts.

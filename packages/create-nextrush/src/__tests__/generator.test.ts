@@ -30,7 +30,7 @@ describe('generateProject', () => {
 
       const tsconfig = JSON.parse(files.get('tsconfig.json')!);
       expect(tsconfig.compilerOptions.strict).toBe(true);
-      expect(tsconfig.compilerOptions.target).toBe('ES2022');
+      expect(tsconfig.compilerOptions.target).toBe('ES2025');
       expect(tsconfig.compilerOptions.module).toBe('NodeNext');
     });
 

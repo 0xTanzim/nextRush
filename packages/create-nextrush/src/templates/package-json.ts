@@ -108,7 +108,7 @@ declare const __DOTENV_RANGE__: string;
  * scaffolder's own `devDependencies` may legitimately track a NEWER Node types major than
  * the framework floor it targets (e.g. testing against next-gen Node locally), but a
  * GENERATED project's types must not claim APIs the floor it declares doesn't guarantee —
- * that mismatch is exactly what F-07 found (`@types/node ^26` against an `engines >=22`
+ * that mismatch is exactly what F-07 found (`@types/node ^26` against an `engines >=24`
  * floor).
  */
 function getToolchainRange(pkg: 'typescript' | 'vitest' | 'dotenv' | '@types/node' | 'oxlint'): string {
@@ -143,7 +143,7 @@ function getToolchainRange(pkg: 'typescript' | 'vitest' | 'dotenv' | '@types/nod
  *
  * A Deno project's app itself runs on Deno, not Node — the `node` engine floor only
  * makes sense there as a *toolchain* constraint (the `@nextrush/dev`/`vitest`/`typescript`
- * devDependencies all require Node >= 22). Emitting `engines.node` on a Deno project
+ * devDependencies all require Node >= 24). Emitting `engines.node` on a Deno project
  * would misrepresent a Node-free app, so it's omitted (F-08's F-07-fix rationale applies
  * to Node/Bun projects, which do run on Node-class runtimes).
  */

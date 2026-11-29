@@ -5,8 +5,8 @@
   "type": "module",
   "description": "NextRush OpenAPI — zero-config golden-path example",
   "scripts": {
-    "dev": "tsx src/index.ts",
-    "typecheck": "tsc --noEmit"
+    "dev": "bun --watch src/index.ts",
+    "typecheck": "bun check --no-script"
   },
   "dependencies": {
     "@nextrush/body-parser": "workspace:*",
@@ -14,9 +14,5 @@
     "@nextrush/validation": "workspace:*",
     "nextrush": "workspace:*",
     "zod": "catalog:tooling"
-  },
-  "devDependencies": {
-    "tsx": "catalog:tooling",
-    "typescript": "catalog:tooling"
   }
 }

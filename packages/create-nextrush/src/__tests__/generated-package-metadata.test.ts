@@ -26,12 +26,12 @@ function createOptions(overrides: Partial<ProjectOptions>): ProjectOptions {
 }
 
 describe('generated package.json carries production-ready metadata (task 5.2)', () => {
-  it('declares engines.node >= 22.0.0', () => {
+  it('declares engines.node >= 24.0.0', () => {
     seedAllPackageVersions('^0.0.0');
     const files = generateProject(createOptions({}));
     const pkg = JSON.parse(files.get('package.json')!) as { engines?: { node?: string } };
 
-    expect(pkg.engines?.node).toBe('>=22.0.0');
+    expect(pkg.engines?.node).toBe('>=24.0.0');
   });
 
   it('omits packageManager for npm (avoids tripping users without Corepack)', () => {

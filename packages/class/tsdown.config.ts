@@ -51,7 +51,7 @@ export default defineConfig({
   dts: true,
   clean: true,
   sourcemap: true,
-  target: 'node20',
+  target: 'node24',
   outDir: 'dist',
   // Keep the published entry shape (./dist/index.js + ./dist/index.d.ts) exactly as
   // package.json declares it — tsdown otherwise emits .mjs/.d.mts.

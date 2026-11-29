@@ -6,7 +6,7 @@
     "composite": false,
     "declaration": true,
     "declarationMap": true,
-    "lib": ["ES2022"],
+    "lib": ["ES2025"],
     "ignoreDeprecations": "6.0",
     "types": ["node"]
   },

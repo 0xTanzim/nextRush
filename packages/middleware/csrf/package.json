@@ -1,7 +1,7 @@
 {
   "name": "@nextrush/csrf",
   "version": "1.1.0",
-  "description": "CSRF protection middleware for NextRush — Signed Double-Submit Cookie pattern with HMAC-SHA256",
+  "description": "CSRF protection middleware for NextRush \u2014 Signed Double-Submit Cookie pattern with HMAC-SHA256",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -22,9 +22,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "typecheck": "tsc --noEmit",
-    "lint": "oxlint src/ --ignore-pattern 'src/__tests__/'",
-    "clean": "rimraf dist"
+    "typecheck": "bun check --no-script",
+    "clean": "rm -rf dist"
   },
   "keywords": [
     "nextrush",
@@ -58,13 +57,11 @@
     "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
-    "rimraf": "catalog:tooling",
     "tsdown": "catalog:tooling",
-    "typescript": "catalog:tooling",
     "vitest": "catalog:testing"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "sideEffects": false
 }

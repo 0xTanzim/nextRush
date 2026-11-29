@@ -22,8 +22,7 @@
     "dev": "tsdown --watch",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
-    "lint": "oxlint src --ignore-pattern '**/__tests__/**'",
+    "typecheck": "bun check --no-script",
     "clean": "rm -rf dist"
   },
   "dependencies": {
@@ -33,7 +32,6 @@
   "devDependencies": {
     "@types/node": "catalog:node",
     "tsdown": "catalog:tooling",
-    "typescript": "catalog:tooling",
     "vitest": "catalog:testing"
   },
   "keywords": [
@@ -47,7 +45,7 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "repository": {
     "type": "git",

@@ -17,8 +17,8 @@ export const DEFAULT_MIDDLEWARE: MiddlewarePreset = 'api';
  * major cap both derive from this — a future LTS bump is a one-line change here. */
 export const runtimePolicy = {
   node: {
-    /** Minimum supported Node major (Active LTS line). */
-    minMajor: 22,
+    /** Minimum supported Node major (LTS baseline). */
+    minMajor: 24,
   },
 } as const;
 

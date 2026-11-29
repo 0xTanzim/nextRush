@@ -18,7 +18,7 @@ function dockerBaseImage(runtime: Runtime): string {
     case 'deno':
       return 'denoland/deno:alpine';
     case 'node':
-      return 'node:22-alpine';
+      return 'node:24-alpine';
   }
 }
 
@@ -76,7 +76,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm install
       - run: npm run build

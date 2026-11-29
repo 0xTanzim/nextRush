@@ -71,7 +71,7 @@ export default defineConfig({
   outExtensions: () => ({ js: '.js', dts: '.d.ts' }),
   dts: true,
   clean: true,
-  target: 'node22',
+  target: 'node24',
   sourcemap: true,
   splitting: false,
   define: {
@@ -81,7 +81,7 @@ export default defineConfig({
       resolveInstallableRange(OWN_PKG_JSON.devDependencies['typescript'], 'typescript', __dirname, '^7.0.2')
     ),
     __TYPES_NODE_RANGE__: JSON.stringify(
-      resolveInstallableRange(OWN_PKG_JSON.devDependencies['@types/node'], '@types/node', __dirname, '^22.0.0')
+      resolveInstallableRange(OWN_PKG_JSON.devDependencies['@types/node'], '@types/node', __dirname, '^24.0.0')
     ),
     // `vitest` is declared as `catalog:testing` in this manifest, which resolves only
     // inside the workspace. Generated projects are standalone, so inject the catalog's

@@ -1,11 +1,28 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "ui": "tui",
-  "concurrency": "4",
+  "concurrency": "2",
+  "noUpdateNotifier": true,
+  "cacheMaxAge": "7d",
+  "cacheMaxSize": "2GB",
+  "futureFlags": {
+    "affectedUsingTaskInputs": true,
+    "errorsOnlyShowHash": true,
+    "pruneIncludesGlobalFiles": true,
+    "watchUsingTaskInputs": true
+  },
   "globalDependencies": ["tsconfig.base.json", "pnpm-lock.yaml", "oxlint.config.ts"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!src/**/*.test.ts",
+        "!src/**/__tests__/**",
+        "!README.md",
+        "!ARCHITECTURE.md",
+        "!CHANGELOG.md"
+      ],
       "outputs": [
         "dist/**",
         ".next/**",
@@ -58,35 +75,13 @@
       "dependsOn": ["build"],
       "outputs": ["coverage/**"]
     },
-    "lint": {
-      "dependsOn": ["build"],
-      "outputs": [],
-      "inputs": ["src/**/*.ts", "*.ts", "*.js"]
-    },
-    "lint:fix": {
-      "outputs": [],
-      "cache": false
-    },
     "typecheck": {
       "dependsOn": ["^build"],
       "outputs": [],
-      "inputs": ["src/**/*.ts", "src/**/*.tsx", "tsconfig.json", "tsconfig.*.json"]
-    },
-    "validate:bins": {
-      "outputs": [],
-      "cache": false
-    },
-    "validate:esm-only": {
-      "outputs": [],
-      "cache": false
-    },
-    "check:coverage": {
-      "outputs": [],
-      "cache": false,
-      "dependsOn": ["build"]
+      "inputs": ["src/**/*.ts", "src/**/*.tsx", "tsconfig.json", "tsconfig.*.json", "package.json"]
     },
     "verify": {
-      "dependsOn": ["build", "test", "typecheck", "lint"],
+      "dependsOn": ["build", "test", "typecheck"],
       "outputs": []
     },
     "clean": {

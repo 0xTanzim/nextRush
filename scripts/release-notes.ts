@@ -1,13 +1,9 @@
 /**
- * Pure helpers shared by the GitHub-release tooling:
- *
- *   - `scripts/create-github-release.ts`   — one canonical release per publish cycle
- *   - `scripts/migrate-github-releases.ts` — dry-run-first history migration
+ * Pure helpers shared by the GitHub-release tooling (`scripts/create-github-release.ts`).
  *
  * Everything in this module is a pure function: no `node:*` I/O, no `child_process`, no
- * environment access. The CLI scripts own all I/O; this is the testable core the release
- * workflow's correctness rests on (see `scripts/__tests__/release-notes.test.ts` and
- * `scripts/__tests__/migrate-github-releases.test.ts`).
+ * environment access. The CLI script owns all I/O; this is the testable core the release
+ * workflow's correctness rests on (see `scripts/__tests__/release-notes.test.ts`).
  *
  * The model in one paragraph: NextRush's npm ecosystem stays package-oriented (each package
  * versions independently), but GitHub Releases are the PRODUCT timeline. A canonical
