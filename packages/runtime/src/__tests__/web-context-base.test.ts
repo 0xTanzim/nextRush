@@ -146,6 +146,14 @@ describe('WebContextBase — construction', () => {
     expect(ctx.status).toBe(200);
     expect(ctx.state).toEqual({});
   });
+
+  it('enforces readonly ctx.method at runtime (Web Request.method semantics)', () => {
+    const ctx = makeContext({ method: 'GET' });
+    expect(() => {
+      (ctx as { method: string }).method = 'POST';
+    }).toThrow(TypeError);
+    expect(ctx.method).toBe('GET');
+  });
 });
 
 describe('WebContextBase — response methods', () => {

@@ -122,7 +122,7 @@ type Dispatch = Promise<void>;
  *
  * @internal Shared with the Node adapter so both timeout races use one bound.
  */
-export const SETTLE_TURNS = 4;
+export const SETTLE_TURNS = 12;
 
 /**
  * Microtask turns a dispatch gets before its deadline is armed.
@@ -169,10 +169,31 @@ export function finalizeWebResponse(ctx: WebRunnerContext): Response {
   return ctx.getResponse();
 }
 
-/**
- * Settle an asynchronous dispatch with optional deadline bounding and zero
- * nested `async` state-machine / `{ cancel }` wrapper allocations (`@internal`).
- */
+interface SettleState<TCtx extends WebRunnerContext> {
+  settled: boolean;
+  deadlineId: number;
+  turn: number;
+  readonly ctx: TCtx;
+  readonly handleError: (error: unknown, ctx: TCtx) => Response | Promise<Response>;
+  readonly onTimeoutUnanswered: (ctx: TCtx) => Response;
+  readonly resolve: (res: Response | PromiseLike<Response>) => void;
+}
+
+function fireSettleTimeout<TCtx extends WebRunnerContext>(state: SettleState<TCtx>): void {
+  if (state.settled) return;
+  state.settled = true;
+  const ctx = state.ctx;
+  try {
+    ctx.triggerTimeout();
+  } catch (error: unknown) {
+    state.resolve(
+      state.handleError(error instanceof Error ? error : new Error(String(error), { cause: error }), ctx)
+    );
+    return;
+  }
+  state.resolve(hasCommittedResponse(ctx) ? ctx.getResponse() : state.onTimeoutUnanswered(ctx));
+}
+
 export function settleAsyncDispatch<TCtx extends WebRunnerContext>(
   ctx: TCtx,
   dispatch: Dispatch,
@@ -196,34 +217,20 @@ export function settleAsyncDispatch<TCtx extends WebRunnerContext>(
 
   const settleTurns = settleTurnsFor((ctx.bodyLength ?? 0) > 0);
   return new Promise<Response>((resolve) => {
-    let settled = false;
-    let deadlineId = 0;
-
-    const armDeadline = (): void => {
-      deadlineId = deadlines.registerId(timeoutMs, () => {
-        if (settled) return;
-        settled = true;
-        try {
-          ctx.triggerTimeout();
-        } catch (error: unknown) {
-          const wrapped =
-            error instanceof Error ? error : new Error(String(error), { cause: error });
-          resolve(handleError(wrapped, ctx));
-          return;
-        }
-        if (hasCommittedResponse(ctx)) {
-          resolve(ctx.getResponse());
-          return;
-        }
-        resolve(onTimeoutUnanswered(ctx));
-      });
+    const state: SettleState<TCtx> = {
+      settled: false,
+      deadlineId: 0,
+      turn: 0,
+      ctx,
+      handleError,
+      onTimeoutUnanswered,
+      resolve,
     };
-
     dispatch.then(
       () => {
-        if (settled) return;
-        settled = true;
-        if (deadlineId !== 0) deadlines.cancelId(deadlineId);
+        if (state.settled) return;
+        state.settled = true;
+        if (state.deadlineId !== 0) deadlines.cancelId(state.deadlineId);
         try {
           resolve(finalizeWebResponse(ctx));
         } catch (error: unknown) {
@@ -231,27 +238,23 @@ export function settleAsyncDispatch<TCtx extends WebRunnerContext>(
         }
       },
       (error: unknown) => {
-        if (settled) return;
-        settled = true;
-        if (deadlineId !== 0) deadlines.cancelId(deadlineId);
+        if (state.settled) return;
+        state.settled = true;
+        if (state.deadlineId !== 0) deadlines.cancelId(state.deadlineId);
         resolve(handleError(error, ctx));
       }
     );
-
     if (settleTurns === 0) {
-      armDeadline();
+      if (!state.settled) state.deadlineId = deadlines.registerArg(timeoutMs, fireSettleTimeout, state);
       return;
     }
-
-    let turn = 0;
     const step = (): void => {
-      if (settled) return;
-      turn += 1;
-      if (turn < settleTurns) {
+      if (state.settled) return;
+      if (++state.turn < settleTurns) {
         void RESOLVED_PROMISE.then(step);
         return;
       }
-      armDeadline();
+      state.deadlineId = deadlines.registerArg(timeoutMs, fireSettleTimeout, state);
     };
     void RESOLVED_PROMISE.then(step);
   });

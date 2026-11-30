@@ -60,32 +60,27 @@ export interface WalkPool {
  * per descended segment. Called once when a router's `maxDepth` grows
  * (registration time), never per-request.
  */
+function makeFrame(node: TrieNode, pos: number): WalkFrame {
+  return { node, pos, stage: 0, seg: '', next: 0, bound: false };
+}
+
+function resetFrame(f: WalkFrame, node: TrieNode, pos: number): void {
+  f.node = node;
+  f.pos = pos;
+  f.stage = 0;
+  f.seg = '';
+  f.next = 0;
+  f.bound = false;
+}
+
 export function createWalkPool(maxDepth: number): WalkPool {
   const frames: WalkFrame[] = [];
   for (let i = 0; i < maxDepth + 1; i++) {
-    frames.push({
-      node: undefined as unknown as TrieNode,
-      pos: 0,
-      stage: 0,
-      seg: '',
-      next: 0,
-      bound: false,
-    });
+    frames.push(makeFrame(undefined as unknown as TrieNode, 0));
   }
   return { frames, bindNames: [], bindValues: [] };
 }
 
-/**
- * Pooled variant of `matchNodeIndexed` — same stage-machine, same precedence,
- * same backtrack semantics, byte-identical results — but indexes into
- * `pool.frames` by depth (mutating each pre-allocated frame in place) instead
- * of `push`/`pop`-ing fresh frame objects onto a fresh array. `depth` is a
- * local cursor, never shared across calls; only the underlying frame OBJECTS
- * are reused. Safe only because the walk never awaits mid-frame and a
- * mismatched segment decrements `depth` (backtrack) rather than growing past
- * `pool.frames.length` (bounded by the router's `maxDepth` at registration
- * time — see {@link createWalkPool}).
- */
 export function matchNodeIndexedPooled(
   root: TrieNode,
   path: string,
@@ -95,18 +90,14 @@ export function matchNodeIndexedPooled(
   method: HttpMethod,
   decode: boolean,
   foldSegments: boolean,
-  pool: WalkPool
+  pool?: WalkPool
 ): HandlerEntry | null {
-  const { frames } = pool;
+  const allowGrow = pool === undefined;
+  const frames: WalkFrame[] = pool !== undefined ? pool.frames : [makeFrame(root, startPos)];
   let depth = 0;
   const first = frames[0];
-  if (first === undefined) return null; // maxDepth 0 — no param routes registered, nothing to walk
-  first.node = root;
-  first.pos = startPos;
-  first.stage = 0;
-  first.seg = '';
-  first.next = 0;
-  first.bound = false;
+  if (first === undefined) return null;
+  resetFrame(first, root, startPos);
 
   while (depth >= 0) {
     const frame = frames[depth];
@@ -139,17 +130,14 @@ export function matchNodeIndexedPooled(
         depth++;
         const next = frames[depth];
         if (next === undefined) {
-          // Should be unreachable — pool sized to maxDepth — but fail closed
-          // (treat as a miss) rather than write past the pooled array.
-          depth--;
-          continue;
+          if (!allowGrow) {
+            depth--;
+            continue;
+          }
+          frames.push(makeFrame(staticChild, frame.next));
+        } else {
+          resetFrame(next, staticChild, frame.next);
         }
-        next.node = staticChild;
-        next.pos = frame.next;
-        next.stage = 0;
-        next.seg = '';
-        next.next = 0;
-        next.bound = false;
       }
       continue;
     }
@@ -167,18 +155,17 @@ export function matchNodeIndexedPooled(
         depth++;
         const next = frames[depth];
         if (next === undefined) {
-          bindNames.pop();
-          bindValues.pop();
-          frame.bound = false;
-          depth--;
-          continue;
+          if (!allowGrow) {
+            bindNames.pop();
+            bindValues.pop();
+            frame.bound = false;
+            depth--;
+            continue;
+          }
+          frames.push(makeFrame(paramChild, frame.next));
+        } else {
+          resetFrame(next, paramChild, frame.next);
         }
-        next.node = paramChild;
-        next.pos = frame.next;
-        next.stage = 0;
-        next.seg = '';
-        next.next = 0;
-        next.bound = false;
       }
       continue;
     }

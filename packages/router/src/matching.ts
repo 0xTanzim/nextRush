@@ -13,7 +13,7 @@
 
 import type { HttpMethod } from '@nextrush/types';
 import type { HandlerEntry, TrieNode } from './segment-trie';
-import { matchNodeIndexedPooled, type WalkFrame, type WalkPool } from './walk-pool';
+import { matchNodeIndexedPooled, type WalkPool } from './walk-pool';
 
 export type { WalkFrame, WalkPool } from './walk-pool';
 export { createWalkPool } from './walk-pool';
@@ -177,98 +177,8 @@ export function matchNodeIndexed(
   bindValues: string[],
   method: HttpMethod,
   decode: boolean,
-  /**
-   * Whether a static child lookup must fold the segment it probes with
-   * ({@link foldSegment}). Set only when the request actually contains something
-   * a fold would change, so an all-lowercase path folds nothing at all.
-   */
   foldSegments: boolean,
-  /**
-   * When provided, the walk indexes into `pool.frames` by depth (reusing
-   * each pre-allocated frame object in place) instead of `push`/`pop`-ing
-   * fresh frame literals onto a fresh array — see `walk-pool.ts`'s
-   * `matchNodeIndexedPooled`. Omitted, the walk behaves exactly as before (a
-   * fresh `stack: WalkFrame[]`) — every other caller of `matchNodeIndexed`
-   * keeps its current behavior unchanged.
-   */
   pool?: WalkPool
 ): HandlerEntry | null {
-  if (pool) {
-    return matchNodeIndexedPooled(root, path, startPos, bindNames, bindValues, method, decode, foldSegments, pool);
-  }
-  const stack: WalkFrame[] = [
-    { node: root, pos: startPos, stage: 0, seg: '', next: 0, bound: false },
-  ];
-
-  while (stack.length > 0) {
-    const frame = stack[stack.length - 1];
-    if (frame === undefined) break;
-
-    // Stage 0 — first visit: terminal checks, then try the static child.
-    if (frame.stage === 0) {
-      if (frame.pos >= path.length) {
-        const handler = frame.node.handlers.get(method);
-        if (handler) return handler; // accepted — bind stacks hold this path's params
-        stack.pop();
-        continue;
-      }
-      const slashPos = path.indexOf('/', frame.pos);
-      if (slashPos === -1) {
-        frame.seg = path.slice(frame.pos);
-        frame.next = path.length;
-      } else {
-        frame.seg = path.slice(frame.pos, slashPos);
-        frame.next = slashPos + 1;
-      }
-      if (frame.seg === '') {
-        const handler = frame.node.handlers.get(method);
-        if (handler) return handler;
-        stack.pop();
-        continue;
-      }
-      frame.stage = 1;
-      const staticChild = frame.node.children.get(foldSegment(frame.seg, foldSegments));
-      if (staticChild) {
-        stack.push({ node: staticChild, pos: frame.next, stage: 0, seg: '', next: 0, bound: false });
-      }
-      continue;
-    }
-
-    // Stage 1 — static child (if any) has failed: try the param child, deferring
-    // its binding onto the shared stacks.
-    if (frame.stage === 1) {
-      frame.stage = 2;
-      const paramChild = frame.node.paramChild;
-      if (paramChild) {
-        const paramName = paramChild.paramName;
-        if (paramName === undefined) return null; // degenerate param node → whole walk fails (as before)
-        const value = decodeParam(frame.seg, decode);
-        bindNames.push(paramName);
-        bindValues.push(value);
-        frame.bound = true;
-        stack.push({ node: paramChild, pos: frame.next, stage: 0, seg: '', next: 0, bound: false });
-      }
-      continue;
-    }
-
-    // Stage 2 — param branch (if taken) failed: undo its deferred bind, then try
-    // the wildcard child (a terminal — it captures the remaining path verbatim).
-    if (frame.bound) {
-      bindNames.pop();
-      bindValues.pop();
-      frame.bound = false;
-    }
-    const wildcardChild = frame.node.wildcardChild;
-    if (wildcardChild) {
-      bindNames.push('*');
-      bindValues.push(decodeParam(path.slice(frame.pos), decode));
-      const handler = wildcardChild.handlers.get(method);
-      if (handler) return handler;
-      bindNames.pop();
-      bindValues.pop();
-    }
-    stack.pop();
-  }
-
-  return null;
+  return matchNodeIndexedPooled(root, path, startPos, bindNames, bindValues, method, decode, foldSegments, pool);
 }

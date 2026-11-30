@@ -27,6 +27,8 @@ import type { Context, RouteHandler } from '@nextrush/types';
 import { compose } from '@nextrush/core';
 import { describe, expect, it, vi } from 'vitest';
 import { createRoutesMiddleware } from '../dispatch';
+import { createNode, type HandlerEntry, type StaticRouteMap } from '../segment-trie';
+import { createRouterState, resolveRouterOptions } from '../state';
 import { compileExecutor } from '../segment-trie';
 import { createRouter, type Router } from '../router';
 
@@ -71,13 +73,22 @@ const settle = (p: Promise<unknown>): Promise<unknown> => p.then((v) => v, (e) =
 describe('NF-1 §2.1: dispatch forwards without an extra async frame', () => {
   it('createRoutesMiddleware returns the executor promise directly (identity)', () => {
     const sentinel = Promise.resolve();
-    const match = () => ({
-      params: {},
+    const entry: HandlerEntry = {
       middleware: [],
       executor: () => sentinel,
       handler: (() => {}) as RouteHandler,
-    });
-    const mw = createRoutesMiddleware(match as never);
+      autoHead: false,
+    };
+    const staticRoutes: StaticRouteMap = new Map();
+    const state = createRouterState(
+      createNode(''),
+      resolveRouterOptions({}),
+      staticRoutes,
+      [],
+      []
+    );
+    state.staticGet?.set('/', entry);
+    const mw = createRoutesMiddleware(false, false, staticRoutes, state);
 
     const returned = mw(createCtx());
 

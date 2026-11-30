@@ -147,7 +147,7 @@ function runnerFor(
 
 describe('SETTLE_TURNS', () => {
   it('is the one shared settle-turn bound', () => {
-    expect(SETTLE_TURNS).toBe(4);
+    expect(SETTLE_TURNS).toBe(12);
   });
 
   it('skips the window for a dispatch that carries a body', () => {

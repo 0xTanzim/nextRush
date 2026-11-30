@@ -28,3 +28,13 @@
  * @see docs/adr/ADR-0021-fast-property-request-containers.md
  */
 export const NULL_PROTO: object = Object.create(null) as object;
+
+function NullProtoBagFn(): void {
+  return;
+}
+NullProtoBagFn.prototype = NULL_PROTO;
+
+/** Construct an empty fast-property object inheriting {@link NULL_PROTO} (`@internal`). */
+export function createNullProtoBag(): Record<string, string | string[]> {
+  return new (NullProtoBagFn as unknown as new () => Record<string, string | string[]>)();
+}

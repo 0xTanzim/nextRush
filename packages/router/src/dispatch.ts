@@ -25,7 +25,6 @@ import {
   type DispatchMarkerCarrier,
   type HttpMethod,
   type Middleware,
-  type RouteMatch,
 } from '@nextrush/types';
 import { EMPTY_PARAMS } from './constants';
 import {
@@ -37,7 +36,7 @@ import {
 } from './segment-trie';
 import { dispatchParamRoute, type MatchState } from './match-route';
 import { findAllowedMethods } from './find-node';
-import { canonicalizePath, isFastCanonicalPath, type CanonicalPaths } from './canonicalize';
+import { canonicalizePath, classifyAndSplit } from './canonicalize';
 
 const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
 
@@ -101,16 +100,22 @@ function lookupMethodStaticMap(
   return staticRoutes.get(method);
 }
 
-function invokeStaticEntry(ctx: Context, entry: HandlerEntry): Promise<void> {
+function invokeStaticEntry(
+  ctx: Context,
+  entry: HandlerEntry,
+  hasOuterNext: boolean
+): Promise<void> {
   ctx.params = EMPTY_PARAMS;
-  return invokeRouteEntry(ctx, entry);
+  return invokeRouteEntry(ctx, entry, hasOuterNext);
 }
 
 function dispatchParamOrMiss(
   ctx: Context,
   next: (() => Promise<void>) | undefined,
   method: HttpMethod,
+  lookupPath: string,
   valuePath: string,
+  segCount: number,
   foldSegments: boolean,
   hasPercent: boolean,
   matchState: MatchState
@@ -119,9 +124,12 @@ function dispatchParamOrMiss(
     const dispatched = dispatchParamRoute(
       matchState,
       method,
+      lookupPath,
       valuePath,
+      segCount,
       foldSegments,
       hasPercent,
+      next !== undefined,
       ctx
     );
     if (dispatched !== null) {
@@ -130,27 +138,6 @@ function dispatchParamOrMiss(
   }
 
   return finishRouteMiss(ctx, next);
-}
-
-function dispatchStaticOrParamOrMiss(
-  ctx: Context,
-  next: (() => Promise<void>) | undefined,
-  method: HttpMethod,
-  staticKey: string,
-  valuePath: string,
-  foldSegments: boolean,
-  hasPercent: boolean,
-  methodMap: Map<string, HandlerEntry> | undefined,
-  matchState: MatchState
-): Promise<void> {
-  if (methodMap !== undefined && methodMap.size > 0) {
-    const staticEntry = methodMap.get(staticKey);
-    if (staticEntry !== undefined) {
-      return invokeStaticEntry(ctx, staticEntry);
-    }
-  }
-
-  return dispatchParamOrMiss(ctx, next, method, valuePath, foldSegments, hasPercent, matchState);
 }
 
 function dispatchSlowCanonical(
@@ -178,51 +165,33 @@ function dispatchSlowCanonical(
     matchState.staticPost,
     staticRoutes
   );
-  const staticKey =
-    cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f ? cPath.slice(0, -1) : cPath;
-  return dispatchStaticOrParamOrMiss(
+  if (methodMap !== undefined && methodMap.size > 0) {
+    const staticKey =
+      cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f ? cPath.slice(0, -1) : cPath;
+    const staticEntry = methodMap.get(staticKey);
+    if (staticEntry !== undefined) {
+      return invokeStaticEntry(ctx, staticEntry, next !== undefined);
+    }
+  }
+  return dispatchParamOrMiss(
     ctx,
     next,
     method,
-    staticKey,
+    cPath,
     valuePath,
+    -1,
     valuePath !== cPath,
     true,
-    methodMap,
     matchState
   );
 }
 
 export function createRoutesMiddleware(
-  match: (method: HttpMethod, path: string, canonical?: CanonicalPaths) => RouteMatch | null,
   caseSensitive: boolean,
   strict: boolean,
-  staticRoutes?: StaticRouteMap,
-  matchState?: MatchState
+  staticRoutes: StaticRouteMap,
+  matchState: MatchState
 ): Middleware {
-  if (staticRoutes === undefined || matchState === undefined) {
-    const legacyMiddleware: Middleware = (
-      ctx: Context,
-      next?: () => Promise<void>
-    ): Promise<void> => {
-      const originalPath = ctx.path;
-      const canonical = canonicalizePath(originalPath, caseSensitive, strict);
-      if (canonical.rejected) {
-        return rejectDotSegment(ctx, originalPath);
-      }
-      (ctx as { path: string }).path = canonical.path;
-      (ctx as { originalPath: string }).originalPath = originalPath;
-      const routeMatch = match(ctx.method, canonical.path, canonical);
-      if (routeMatch) {
-        ctx.params = routeMatch.params;
-        return invokeRouteEntry(ctx, routeMatch);
-      }
-      return finishRouteMiss(ctx, next);
-    };
-    (legacyMiddleware as unknown as Record<symbol, boolean>)[ROUTER_DIRECT_DISPATCH] = true;
-    return legacyMiddleware;
-  }
-
   const staticGet = matchState.staticGet;
   const staticPost = matchState.staticPost;
   const routesMiddleware: Middleware = (
@@ -230,7 +199,9 @@ export function createRoutesMiddleware(
     next?: () => Promise<void>
   ): Promise<void> => {
     const originalPath = ctx.path;
-    if (!isFastCanonicalPath(originalPath, caseSensitive, strict)) {
+    const packed = classifyAndSplit(originalPath, caseSensitive);
+    const cls = packed & 3;
+    if (cls === 0) {
       return dispatchSlowCanonical(
         ctx,
         next,
@@ -242,22 +213,33 @@ export function createRoutesMiddleware(
       );
     }
 
+    const segCount = packed >>> 2;
+    const canonicalPath = cls === 2 ? originalPath.toLowerCase() : originalPath;
+    if (cls === 2) {
+      (ctx as { path: string }).path = canonicalPath;
+    }
     (ctx as { originalPath: string }).originalPath = originalPath;
 
     const method = ctx.method;
     const methodMap = lookupMethodStaticMap(method, staticGet, staticPost, staticRoutes);
     if (methodMap !== undefined && methodMap.size > 0) {
-      const staticKey =
-        !strict || originalPath.length <= 1 || originalPath.charCodeAt(originalPath.length - 1) !== 0x2f
-          ? originalPath
-          : originalPath.slice(0, -1);
-      const staticEntry = methodMap.get(staticKey);
+      const staticEntry = methodMap.get(canonicalPath);
       if (staticEntry !== undefined) {
-        return invokeStaticEntry(ctx, staticEntry);
+        return invokeStaticEntry(ctx, staticEntry, next !== undefined);
       }
     }
 
-    return dispatchParamOrMiss(ctx, next, method, originalPath, false, false, matchState);
+    return dispatchParamOrMiss(
+      ctx,
+      next,
+      method,
+      canonicalPath,
+      originalPath,
+      segCount,
+      false,
+      false,
+      matchState
+    );
   };
 
   (routesMiddleware as unknown as Record<symbol, boolean>)[ROUTER_DIRECT_DISPATCH] = true;

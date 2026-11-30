@@ -38,16 +38,24 @@ export const NULL_PROTO: object = Object.create(null) as object;
  * static-route request — a dictionary-mode miss-read (`ctx.params.id` on a
  * route with no params) measured 2.2x slower than a fast-property one.
  */
-export const EMPTY_PARAMS: Record<string, string> = Object.freeze(
-  Object.create(NULL_PROTO) as Record<string, string>
-);
+function NullProtoParams(this: Record<string, string>): void {
+  return;
+}
+NullProtoParams.prototype = NULL_PROTO;
+
+type Param1Ctor = new (k0: string, v0: string) => Record<string, string>;
+type EmptyParamCtor = new () => Record<string, string>;
+
+export function createEmptyParamRecord(): Record<string, string> {
+  return new (NullProtoParams as unknown as EmptyParamCtor)();
+}
+
+export const EMPTY_PARAMS: Record<string, string> = Object.freeze(createEmptyParamRecord());
 
 function ParamBox1(this: Record<string, string>, k0: string, v0: string): void {
   this[k0] = v0;
 }
 ParamBox1.prototype = NULL_PROTO;
-
-type Param1Ctor = new (k0: string, v0: string) => Record<string, string>;
 
 /** Allocate a null-proto-backed 1-param object via monomorphic constructor (~2-4x faster than `Object.create`). */
 export function createParam1(k0: string, v0: string): Record<string, string> {

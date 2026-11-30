@@ -34,10 +34,18 @@ import {
 } from './registration';
 import { createAllowedMethodsMiddleware, createRoutesMiddleware } from './dispatch';
 import { createRouterState, resolveRouterOptions } from './state';
-import { canonicalizePath } from './canonicalize';
+import { canonicalizePath, uriAliasFor } from './canonicalize';
 
 /** '/'.charCodeAt(0) — used by {@link Router.matchesMountPrefix}'s boundary check. */
 const SLASH_CHAR_CODE = 0x2f;
+
+/** Test segment-boundary prefix match (`'/api'` matches `'/api'` or `'/api/x'`, never `'/apix'`). */
+function matchesSegmentPrefix(path: string, prefix: string): boolean {
+  return (
+    path.startsWith(prefix) &&
+    (prefix.length >= path.length || path.charCodeAt(prefix.length) === SLASH_CHAR_CODE)
+  );
+}
 
 /** How many `/` separators a canonical path contains. */
 function countSeparators(path: string): number {
@@ -97,6 +105,7 @@ export class Router {
    */
   private _prefixMemoRaw: string | undefined = undefined;
   private _prefixMemoCanonical = '';
+  private _prefixMemoAlias: string | undefined = undefined;
   private _prefixMemoSeparators = 0;
 
   /** Memoized state the extracted registration/matching functions read (see {@link createRouterState}). */
@@ -276,7 +285,7 @@ export class Router {
       }
       const seen = new Set<string>();
       for (const p of path as readonly string[]) {
-        const normalized = this.normalizeMountPrefix(p);
+        const normalized = normalizeRegistrationPath(p, '', false);
         if (!seen.has(normalized)) {
           seen.add(normalized);
           this.mount(normalized, router);
@@ -293,29 +302,9 @@ export class Router {
     }
 
     const singlePath = path as string;
-    const normalized = this.normalizeMountPrefix(singlePath);
+    const normalized = normalizeRegistrationPath(singlePath, '', false);
     this.mountRouter(normalized === '/' ? '' : normalized, router);
     return this;
-  }
-
-  /**
-   * Normalize a sub-router mount path prefix:
-   * - Collapses consecutive slashes (e.g. `//api///` -> `/api`, `/api//v1` -> `/api/v1`)
-   * - Strips trailing slashes (except for root `/`)
-   * - Ensures a leading slash
-   */
-  private normalizeMountPrefix(path: string): string {
-    let normalized = path;
-    if (normalized.includes('//')) {
-      normalized = normalized.replace(/\/+/g, '/');
-    }
-    while (normalized.length > 1 && normalized.endsWith('/')) {
-      normalized = normalized.slice(0, -1);
-    }
-    if (!normalized.startsWith('/')) {
-      normalized = '/' + normalized;
-    }
-    return normalized;
   }
 
   /** Mount a sub-router, carrying its own `routerMiddleware` onto every copied route. */
@@ -359,25 +348,27 @@ export class Router {
     // string from any caller. One entry is enough: a router is normally mounted
     // once, and a second prefix only costs a miss.
     let canonicalPrefix: string;
+    let aliasPrefix: string | undefined;
     let prefixSeparators: number;
     if (this._prefixMemoRaw === prefix) {
       canonicalPrefix = this._prefixMemoCanonical;
+      aliasPrefix = this._prefixMemoAlias;
       prefixSeparators = this._prefixMemoSeparators;
     } else {
       canonicalPrefix = canonicalizePath(prefix, this.opts.caseSensitive, this.opts.strict).path;
+      aliasPrefix = uriAliasFor(canonicalPrefix, this.opts.caseSensitive);
       prefixSeparators = countSeparators(canonicalPrefix);
       this._prefixMemoRaw = prefix;
       this._prefixMemoCanonical = canonicalPrefix;
+      this._prefixMemoAlias = aliasPrefix;
       this._prefixMemoSeparators = prefixSeparators;
     }
 
-    const prefixLen = canonicalPrefix.length;
-    if (!canonical.path.startsWith(canonicalPrefix)) return undefined;
+    const prefixMatched =
+      matchesSegmentPrefix(canonical.path, canonicalPrefix) ||
+      (aliasPrefix !== undefined && matchesSegmentPrefix(canonical.path, aliasPrefix));
 
-    const hasCharAfterPrefix = prefixLen < canonical.path.length;
-    if (hasCharAfterPrefix && canonical.path.charCodeAt(prefixLen) !== SLASH_CHAR_CODE) {
-      return undefined;
-    }
+    if (!prefixMatched) return undefined;
 
     // The boundary is a segment boundary, and both forms have identical segment
     // structure, so the separator that ends the prefix is the same one in each —
@@ -404,8 +395,6 @@ export class Router {
     // re-deriving could not recover. `Router.match()` stays a two-argument public
     // method and still normalizes its own input for every other caller.
     return createRoutesMiddleware(
-      (method, path, canonical) =>
-        resolveMatch(this.state, this.hasParamRoutes, method, path, canonical),
       this.opts.caseSensitive,
       this.opts.strict,
       this.staticRoutes,
@@ -455,6 +444,7 @@ export class Router {
     // needlessly oversized for whatever gets registered next.
     this.state.maxDepth = 0;
     this.state.walkPool = undefined;
+    this.state.dodTable = undefined;
     this._sealed = false;
   }
 

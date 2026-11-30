@@ -38,17 +38,8 @@ import {
 } from './segment-trie';
 import { mergeContributions, readContribution } from './route-metadata';
 import { createRedirectHandler, type RedirectStatus } from './redirect';
+import { uriAliasFor } from './canonicalize';
 
-/**
- * Registration state `addRoute` reads and writes, threaded explicitly.
- *
- * `maxDepth` is the deepest registered route's segment count seen so far —
- * used to size the reused walk-frame pool (`reduce-router-match-allocations`)
- * without guessing a constant. It only ever grows: a request path can never
- * make the tree walk descend past the trie's own real depth (a mismatched
- * segment backtracks rather than pushing a new frame), so this stays a
- * registration-time-only figure, never influenced by request traffic.
- */
 export interface RegistrationState {
   readonly root: TrieNode;
   readonly caseSensitive: boolean;
@@ -57,23 +48,7 @@ export interface RegistrationState {
   readonly staticPost?: Map<string, HandlerEntry>;
   readonly routeDefinitions: RouteDefinition[];
   maxDepth: number;
-}
-
-function insertCharBucket(
-  buckets: Map<number, TrieNode | TrieNode[]>,
-  key: string,
-  child: TrieNode
-): void {
-  if (key.length === 0) return;
-  const code = key.charCodeAt(0);
-  const existing = buckets.get(code);
-  if (existing === undefined) {
-    buckets.set(code, child);
-  } else if (Array.isArray(existing)) {
-    existing.push(child);
-  } else {
-    buckets.set(code, [existing, child]);
-  }
+  dodTable?: unknown;
 }
 
 /**
@@ -110,22 +85,36 @@ export function normalizeRegistrationPath(path: string, prefix: string, strict: 
   return normalized.startsWith('/') ? normalized : '/' + normalized;
 }
 
-/**
- * Insert one entry into the method-nested static-route fast-path map,
- * creating the per-method inner map on first use.
- */
-function setStaticEntry(
-  staticRoutes: StaticRouteMap,
+function setStaticWithOptionalHead(
+  state: RegistrationState,
   method: HttpMethod,
   key: string,
-  entry: HandlerEntry
+  entry: HandlerEntry,
+  derivedHead: HandlerEntry | undefined
 ): void {
-  let methodMap = staticRoutes.get(method);
-  if (!methodMap) {
-    methodMap = new Map<string, HandlerEntry>();
-    staticRoutes.set(method, methodMap);
+  const put = (m: HttpMethod, e: HandlerEntry): void => {
+    let map = state.staticRoutes.get(m);
+    if (!map) state.staticRoutes.set(m, (map = new Map<string, HandlerEntry>()));
+    map.set(key, e);
+    if (m === 'GET') state.staticGet?.set(key, e);
+    else if (m === 'POST') state.staticPost?.set(key, e);
+  };
+  put(method, entry);
+  if (derivedHead !== undefined) put('HEAD', derivedHead);
+}
+
+function collectUriAliases(
+  value: string,
+  caseSensitive: boolean,
+  onAlias: (alias: string) => void
+): void {
+  const alias = uriAliasFor(value, caseSensitive);
+  if (alias === undefined || alias === value) return;
+  onAlias(alias);
+  if (caseSensitive && alias.includes('%')) {
+    const lowerHex = alias.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
+    if (lowerHex !== alias && lowerHex !== value) onAlias(lowerHex);
   }
-  methodMap.set(key, entry);
 }
 
 /**
@@ -195,31 +184,11 @@ export function addRoute(
       if (!child) {
         child = createNode(seg.segment, NodeType.STATIC);
         node.children.set(key, child);
-        const childCount = node.children.size;
-        if (childCount === 1) {
-          node.onlyChild = child;
-          node.smallNodes = undefined;
-        } else if (childCount <= 4) {
-          if (node.smallNodes === undefined) {
-            if (node.onlyChild !== undefined) {
-              node.smallNodes = [node.onlyChild, child];
-            }
-          } else {
-            node.smallNodes.push(child);
-          }
-          node.onlyChild = undefined;
-        } else if (childCount === 5) {
-          const buckets = new Map<number, TrieNode | TrieNode[]>();
-          for (const [existingKey, existingNode] of node.children) {
-            insertCharBucket(buckets, existingKey, existingNode);
-          }
-          node.charBuckets = buckets;
-          node.onlyChild = undefined;
-          node.smallNodes = undefined;
-        } else if (node.charBuckets !== undefined) {
-          insertCharBucket(node.charBuckets, key, child);
-        }
       }
+      const targetChild = child;
+      collectUriAliases(key, state.caseSensitive, (alias) => {
+        if (!node.children.has(alias)) node.children.set(alias, targetChild);
+      });
       node = child;
     }
   }
@@ -263,6 +232,7 @@ export function addRoute(
     handler: finalHandler,
     middleware: combinedMiddleware,
     executor,
+    directSyncHandler: combinedMiddleware.length === 0 ? finalHandler : undefined,
     autoHead: false,
     // Retained so a mount into a parent router re-emits this route's metadata
     // losslessly (see composition.ts copyRoutes). Never read at dispatch time.
@@ -283,6 +253,7 @@ export function addRoute(
   node.handlers.set(method, handlerEntry);
   if (method === 'GET') node.getEntry = handlerEntry;
   else if (method === 'POST') node.postEntry = handlerEntry;
+  state.dodTable = undefined;
 
   // Populate static route hash map for O(1) lookup. Method-nested (HP-9): the
   // outer map is keyed by method, the inner by the (lowercased, unless
@@ -294,27 +265,24 @@ export function addRoute(
     : state.caseSensitive
       ? normalized
       : normalized.toLowerCase();
-  if (staticKey !== undefined) {
-    setStaticEntry(state.staticRoutes, method, staticKey, handlerEntry);
-    if (method === 'GET') state.staticGet?.set(staticKey, handlerEntry);
-    else if (method === 'POST') state.staticPost?.set(staticKey, handlerEntry);
-  }
 
-  // RFC 9110 §9.3.2: HEAD is GET without a body, so a GET registration answers
-  // HEAD too — matching Fastify/Express/Koa/Hono. Derived at registration time,
-  // so request dispatch is unchanged. An explicit HEAD already registered for
-  // this path wins and is never overwritten.
+  let derivedHead: HandlerEntry | undefined;
   if (method === 'GET' && !node.handlers.has('HEAD')) {
-    const derived: HandlerEntry = {
+    derivedHead = {
       handler: finalHandler,
       middleware: combinedMiddleware,
       executor,
+      directSyncHandler: combinedMiddleware.length === 0 ? finalHandler : undefined,
       autoHead: true,
     };
-    node.handlers.set('HEAD', derived);
-    if (staticKey !== undefined) {
-      setStaticEntry(state.staticRoutes, 'HEAD', staticKey, derived);
-    }
+    node.handlers.set('HEAD', derivedHead);
+  }
+
+  if (staticKey !== undefined) {
+    setStaticWithOptionalHead(state, method, staticKey, handlerEntry, derivedHead);
+    collectUriAliases(staticKey, state.caseSensitive, (alias) => {
+      setStaticWithOptionalHead(state, method, alias, handlerEntry, derivedHead);
+    });
   }
 
   // Record in the introspection registry (side structure — never touched by

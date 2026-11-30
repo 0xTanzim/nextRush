@@ -61,6 +61,79 @@ const HEX_TWO = 0x32; // '2'
 const LOWER_E = 0x65; // 'e'
 const UPPER_E = 0x45; // 'E'
 
+/** Maximum segment depth handled by the stack-free 1-pass fast classifier. */
+export const MAX_FAST_SEGMENTS = 32;
+
+/**
+ * Module-level scratch segment start/end offsets populated by
+ * {@link classifyAndSplit}. Consumers MUST extract slice values synchronously
+ * before yielding to user handlers (nested `app.fetch()` re-entrancy safe).
+ * @internal
+ */
+export const SEG_STARTS = new Int32Array(MAX_FAST_SEGMENTS);
+export const SEG_ENDS = new Int32Array(MAX_FAST_SEGMENTS);
+
+/**
+ * Guarded 1-pass ASCII path classifier and segment splitter returning packed Smi
+ * `(segCount << 2) | cls`:
+ * - `cls === 0`: must fall back to `canonicalizePath` (leading mismatch, `//`,
+ *   trailing `/` on `len > 1`, `?`, `.`, `%`, `\`, control/non-ASCII `< 33` or
+ *   `> 126`, bit-5 punctuation risk zone `@ [ ] ^ _ { | } ~ `` ` ``, or
+ *   `>= 32` segments).
+ * - `cls === 1`: exact path (all lowercase-safe ASCII, or `caseSensitive: true`).
+ * - `cls === 2`: `!caseSensitive` printable-safe ASCII containing `[A-Z]`.
+ * @internal
+ */
+export function classifyAndSplit(path: string, caseSensitive: boolean): number {
+  const len = path.length;
+  if (len === 0 || path.charCodeAt(0) !== SLASH) return 0;
+  if (len === 1) return 1; // segCount = 0, cls = 1
+  if (path.charCodeAt(len - 1) === SLASH) return 0;
+
+  let segCount = 0;
+  let segStart = 1;
+  let cls = 1;
+
+  for (let i = 1; i < len; i++) {
+    const c = path.charCodeAt(i);
+    if (c === SLASH) {
+      if (i === segStart || segCount >= MAX_FAST_SEGMENTS) return 0;
+      SEG_STARTS[segCount] = segStart;
+      SEG_ENDS[segCount] = i;
+      segCount += 1;
+      segStart = i + 1;
+      continue;
+    }
+    if (((c - 0x61) >>> 0) < 26 || ((c - 0x30) >>> 0) < 10 || c === 0x2d) {
+      continue;
+    }
+    if (((c - 0x41) >>> 0) < 26) {
+      if (!caseSensitive) cls = 2;
+      continue;
+    }
+    // Block <33, >126, '%' (37), '.' (46), '?' (63), '@' (64),
+    // '['..'`' (91..96 including '\\' and '_'), '{'..'~' (123..126).
+    if (
+      c < 33 ||
+      c > 126 ||
+      c === PERCENT ||
+      c === DOT ||
+      c === 0x3f ||
+      c === 0x40 ||
+      (c >= 0x5b && c <= 0x60) ||
+      c >= 0x7b
+    ) {
+      return 0;
+    }
+  }
+
+  if (segCount >= MAX_FAST_SEGMENTS) return 0;
+  SEG_STARTS[segCount] = segStart;
+  SEG_ENDS[segCount] = len;
+  segCount += 1;
+  return (segCount << 2) | cls;
+}
+
 /** The longest spelling of a dot segment is `%2e%2e`; anything longer is content. */
 const MAX_DOT_SEGMENT_LENGTH = 6;
 
@@ -184,41 +257,42 @@ let memoResult: CanonicalPathResult = { rejected: false, path: '/', valuePath: '
  * @param caseSensitive - Router case-sensitivity option.
  * @param strict - Router strict-trailing-slash option.
  */
-export function isFastCanonicalPath(
-  path: string,
-  caseSensitive: boolean,
-  strict: boolean
-): boolean {
-  const len = path.length;
-  if (len === 0 || path.charCodeAt(0) !== SLASH) return false;
-  if (len === 1) return true;
-
-  let prev = SLASH;
-  for (let i = 1; i < len; i++) {
-    const c = path.charCodeAt(i);
-    if (((c - 0x61) >>> 0) < 26 || ((c - 0x30) >>> 0) < 10 || c === 0x2d || c === 0x5f) {
-      prev = c;
-      continue;
-    }
-    if (c === SLASH) {
-      if (prev === SLASH || (!strict && i === len - 1)) return false;
-      prev = c;
-      continue;
-    }
-    if (
-      c < 0x20 ||
-      c > 0x7e ||
-      c === 0x3f || // '?'
-      c === 0x2e || // '.'
-      c === PERCENT ||
-      c === 0x5c || // '\\'
-      (!caseSensitive && ((c - 0x41) >>> 0) < 26)
-    ) {
-      return false;
-    }
-    prev = c;
+/** Decode safe non-reserved `%XX` in a segment (preserving `.`, `..`, `/`, `\`). @internal */
+export function safeDecodeSegmentAlias(seg: string): string | undefined {
+  if (!seg.includes('%')) return undefined;
+  try {
+    const decoded = decodeURIComponent(seg);
+    return decoded === seg ||
+      decoded === '.' ||
+      decoded === '..' ||
+      decoded.includes('/') ||
+      decoded.includes('\\')
+      ? undefined
+      : decoded;
+  } catch {
+    return undefined;
   }
-  return true;
+}
+
+/** Issue #82: derive primary encodeURI/decoded alias for a static segment or path. @internal */
+export function uriAliasFor(value: string, caseSensitive: boolean): string | undefined {
+  for (let i = 0; i < value.length; i++) {
+    if (value.charCodeAt(i) > 0x7f) {
+      const encoded = encodeURI(value);
+      return caseSensitive ? encoded : encoded.toLowerCase();
+    }
+  }
+  if (!value.includes('%')) return undefined;
+  const segs = value.split('/');
+  let changed = false;
+  for (let i = 0; i < segs.length; i++) {
+    const d = safeDecodeSegmentAlias(segs[i]!);
+    if (d !== undefined) {
+      segs[i] = caseSensitive ? d : d.toLowerCase();
+      changed = true;
+    }
+  }
+  return changed ? segs.join('/') : undefined;
 }
 
 export function canonicalizePath(
@@ -231,7 +305,7 @@ export function canonicalizePath(
   }
 
   let result: CanonicalPathResult;
-  if (isFastCanonicalPath(rawTarget, caseSensitive, strict)) {
+  if ((classifyAndSplit(rawTarget, caseSensitive) & 3) === 1) {
     result = { rejected: false, path: rawTarget, valuePath: rawTarget };
   } else {
     const queryIdx = rawTarget.indexOf('?');

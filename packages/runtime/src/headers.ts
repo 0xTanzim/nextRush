@@ -7,7 +7,7 @@
  */
 
 import type { IncomingHeaders, ProxyTrust } from '@nextrush/types';
-import { NULL_PROTO } from './null-proto';
+import { createNullProtoBag } from './null-proto';
 import { isTrustedPeer, resolveByHopCount, resolveByPeerList } from './proxy-trust';
 
 /**
@@ -21,10 +21,7 @@ import { isTrustedPeer, resolveByHopCount, resolveByPeerList } from './proxy-tru
  * @returns Record matching IncomingHeaders, exposing no inherited members
  */
 export function headersToRecord(headers: Headers): IncomingHeaders {
-  const record: Record<string, string | string[]> = Object.create(NULL_PROTO) as Record<
-    string,
-    string | string[]
-  >;
+  const record = createNullProtoBag();
 
   // `Headers.getSetCookie()` returns each Set-Cookie header separately; the
   // spec folds every other multi-valued header into a single comma-joined

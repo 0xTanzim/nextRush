@@ -168,4 +168,67 @@ describe('DeadlineScheduler', () => {
     vi.advanceTimersByTime(1_000);
     expect(later).toHaveBeenCalledTimes(1);
   });
+
+  it('delivers arguments via registerArg without stale-handle aliasing across slot reuse', () => {
+    const scheduler = makeScheduler();
+    const received: string[] = [];
+
+    const first = scheduler.registerArg(1_000, (tag: string) => received.push(tag), 'first');
+    scheduler.cancelId(first);
+
+    // Next registration reuses slot 0 with generation incremented by 1.
+    const second = scheduler.registerArg(1_000, (tag: string) => received.push(tag), 'second');
+    expect(second).not.toBe(first);
+
+    // Cancelling the stale first handle must NOT affect the live second handle.
+    scheduler.cancelId(first);
+    vi.advanceTimersByTime(1_000);
+    expect(received).toEqual(['second']);
+  });
+
+  it('handles 10k active deadlines across overflow revolutions cleanly', () => {
+    const scheduler = makeScheduler();
+    const ids: number[] = [];
+    let fired = 0;
+
+    for (let i = 0; i < 10_000; i++) {
+      ids.push(
+        scheduler.registerArg(
+          i < 9_900 ? 30_000 : 12_000 + (i - 9_900) * 10,
+          () => {
+            fired += 1;
+          },
+          i
+        )
+      );
+    }
+    for (let i = 0; i < 9_900; i++) {
+      scheduler.cancelId(ids[i]!);
+    }
+
+    vi.advanceTimersByTime(11_999);
+    expect(fired).toBe(0);
+
+    vi.advanceTimersByTime(1_500);
+    expect(fired).toBe(100);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('fires sub-10ms and adjacent same-tick deadlines at exact millisecond boundaries', () => {
+    const scheduler = makeScheduler();
+    const order: string[] = [];
+
+    scheduler.register(15, () => order.push('15'));
+    scheduler.register(12, () => order.push('12'));
+    scheduler.register(5, () => order.push('5'));
+
+    vi.advanceTimersByTime(4);
+    expect(order).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(order).toEqual(['5']);
+    vi.advanceTimersByTime(7);
+    expect(order).toEqual(['5', '12']);
+    vi.advanceTimersByTime(3);
+    expect(order).toEqual(['5', '12', '15']);
+  });
 });

@@ -118,4 +118,23 @@ describe('WebBodySource.readTextIfProvenWithin', () => {
       name: 'BodyConsumedError',
     });
   });
+
+  it('readTextMappedWithin parses valid text in one hop and enforces UTF-8 byte limits', async () => {
+    const okSource = sourceFor('{"k":42}', { contentLength: 8 });
+    await expect(
+      okSource.readTextMappedWithin(1024, (text) => JSON.parse(text) as { k: number })
+    ).resolves.toEqual({ k: 42 });
+    await expect(okSource.text()).resolves.toBe('{"k":42}');
+
+    const overSource = sourceFor('é'.repeat(8), { contentLength: 8 });
+    await expect(overSource.readTextMappedWithin(8, (t) => t)).rejects.toMatchObject({
+      name: 'BodyTooLargeError',
+      limit: 8,
+      received: 16,
+    });
+
+    const chunked = sourceFor('{"chunked":true}');
+    await expect(chunked.readTextMappedWithin(1024, (t) => t)).resolves.toBeUndefined();
+    expect(chunked.consumed).toBe(false);
+  });
 });

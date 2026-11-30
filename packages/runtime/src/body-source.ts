@@ -333,9 +333,18 @@ export class WebBodySource extends AbstractBodySource {
    * @internal
    */
   readTextIfProvenWithin(limit: number): Promise<string | undefined> {
+    return this.readTextMappedWithin(limit);
+  }
+
+  /**
+   * Bounded single-promise native `request.text()` read (+ optional transform),
+   * skipping an intermediate `.then()` wrapper hop for parsers (`@internal`).
+   */
+  readTextMappedWithin<T = string>(
+    limit: number,
+    transform?: (text: string) => T | PromiseLike<T>
+  ): Promise<T | undefined> {
     if (this._consumed) return Promise.reject(new BodyConsumedError());
-    // `request.text()` always decodes UTF-8, so a source configured for another
-    // encoding cannot be served from it.
     if (this._encoding !== 'utf-8') return RESOLVED_UNDEFINED;
     if (this.contentLength === undefined || this.contentLength > limit) {
       return RESOLVED_UNDEFINED;
@@ -343,13 +352,11 @@ export class WebBodySource extends AbstractBodySource {
 
     this._consumed = true;
     return this.request.text().then((text) => {
-      // Cache only after the limit check: a rejected body must not become
-      // retrievable through the text cache that `buffer()` falls back to.
       if (exceedsUtf8Limit(text, limit)) {
         throw new BodyTooLargeError(limit, utf8ByteLength(text));
       }
       this._cachedText = text;
-      return text;
+      return transform !== undefined ? transform(text) : (text as unknown as T);
     });
   }
 

@@ -37,6 +37,7 @@ export function sealRouterMiddleware(
     for (const [method, entry] of node.handlers) {
       const combinedMw = [...routerMw, ...entry.middleware];
       entry.executor = compileExecutor(entry.handler, combinedMw);
+      entry.directSyncHandler = undefined;
       node.handlers.set(method, entry);
     }
     for (const [, child] of node.children) {
@@ -53,6 +54,7 @@ export function sealRouterMiddleware(
     for (const [key, entry] of methodMap) {
       const combinedMw = [...routerMw, ...entry.middleware];
       entry.executor = compileExecutor(entry.handler, combinedMw);
+      entry.directSyncHandler = undefined;
       methodMap.set(key, entry);
     }
   }

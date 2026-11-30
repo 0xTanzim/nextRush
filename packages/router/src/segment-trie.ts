@@ -43,12 +43,6 @@ export interface TrieNode {
   getEntry?: HandlerEntry;
   /** Direct monomorphic POST slot avoiding Map lookup on POST param/trie routes. */
   postEntry?: HandlerEntry;
-  /** Single static child node (defined iff children.size === 1). */
-  onlyChild?: TrieNode;
-  /** Up to 4 static child nodes for linear zero-slice prefix match (2 <= size <= 4). */
-  smallNodes?: TrieNode[];
-  /** First-char-code bucket index for zero-slice lookup when `children.size > 4`. */
-  charBuckets?: Map<number, TrieNode | TrieNode[]>;
   /** Wildcard child if any */
   wildcardChild?: TrieNode;
   /** Parameter child if any */
@@ -63,6 +57,8 @@ export interface HandlerEntry {
   middleware: Middleware[];
   /** Pre-compiled executor for fast dispatch (no closure per request) */
   executor?: (ctx: Context) => Promise<void>;
+  /** Direct zero-middleware route executor skipping `setNext` when no downstream next exists (`@internal`). */
+  directSyncHandler?: RouteHandler;
   /**
    * `true` only for a `HEAD` entry derived from a `GET` registration
    * (RFC 9110 §9.3.2). A derived entry is replaced by an explicit `HEAD`
@@ -99,8 +95,12 @@ export const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
 /** Invoke a matched route's compiled executor or raw handler. */
 export function invokeRouteEntry(
   ctx: Context,
-  entry: Pick<HandlerEntry, 'executor' | 'handler'>
+  entry: Pick<HandlerEntry, 'executor' | 'handler' | 'directSyncHandler'>,
+  hasOuterNext = true
 ): Promise<void> {
+  if (!hasOuterNext && entry.directSyncHandler !== undefined) {
+    return invokeRouteHandler(ctx, entry.directSyncHandler, true, true);
+  }
   return entry.executor ? entry.executor(ctx) : Promise.resolve(entry.handler(ctx, NOOP_NEXT));
 }
 
@@ -117,9 +117,10 @@ function rejectSyncError(err: unknown): Promise<void> {
 function invokeRouteHandler(
   ctx: Context,
   handler: RouteHandler,
-  markSync: boolean
+  markSync: boolean,
+  skipResetNext = false
 ): Promise<void> {
-  if (ctx.setNext) ctx.setNext(NOOP_NEXT);
+  if (!skipResetNext && ctx.setNext) ctx.setNext(NOOP_NEXT);
   try {
     const result = handler(ctx, NOOP_NEXT) as unknown;
     if (result === undefined) {
@@ -251,9 +252,6 @@ export function clearNode(node: TrieNode): void {
   node.handlers.clear();
   node.getEntry = undefined;
   node.postEntry = undefined;
-  node.onlyChild = undefined;
-  node.smallNodes = undefined;
-  node.charBuckets = undefined;
   node.paramChild = undefined;
   node.wildcardChild = undefined;
 }

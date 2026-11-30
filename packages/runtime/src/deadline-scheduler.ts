@@ -1,217 +1,194 @@
 /**
- * A process-local deadline scheduler: one timer serves many pending deadlines.
+ * @nextrush/runtime — shared hashed timing wheel deadline scheduler.
  *
- * @remarks
- * Arming one `setTimeout` per request is the single most expensive thing a
- * request path can do on Deno, where a `setTimeout`/`clearTimeout` pair costs
- * ~2.15 µs against Bun's ~0.16 µs — and a request that waits on I/O (a body
- * read, a database call) is still pending when the timeout window opens, so
- * the timer is armed for it. Measured on the Deno POST path, the per-request
- * timer cost 8.28 µs of server CPU per request (+29.8 %).
- *
- * This scheduler keeps the deadline semantics and removes the per-request
- * timer: a request registers a deadline, and one shared timer serves every
- * pending deadline.
- *
- * Two properties make the shared timer actually shared:
- *
- * - **The timer is never cancelled per request.** Cancelling it when the last
- *   pending deadline goes away would make every request re-arm it, which is
- *   the per-request cost wearing a different hat. The timer is released when
- *   the sweep finds nothing pending.
- * - **The timer wakes on a short window.** It is armed for at most
- *   {@link IDLE_WINDOW_MS}, so the sweep re-arms it a few times a second
- *   instead of sleeping until a far-off deadline. That keeps a process with no
- *   pending deadline from holding a timer for the whole timeout, and it costs
- *   a handful of timer operations per second rather than one per request.
- *
- * A deadline is still honoured exactly: the sweep arms the timer for the exact
- * remaining time once the deadline is within the window, so the callback runs
- * at the deadline rather than at the next window boundary.
- *
- * The clock is monotonic where the runtime provides one, matching
- * `setTimeout`'s relative-delay semantics: the deadline and the delay handed
- * to the timer are measured against the same clock, so a wall-clock change
- * cannot move a deadline.
+ * @packageDocumentation
  */
 
-/** A registration that can be cancelled before its deadline fires. */
-export interface DeadlineRegistration {
-  /** Cancel the deadline. The callback will not run. Idempotent. */
-  cancel(): void;
-}
-
-/** One pending deadline. */
-interface DeadlineEntry {
-  /** Monotonic timestamp the deadline is due at. */
-  readonly dueAt: number;
-  /** Invoked when the deadline is reached. */
-  readonly onDeadline: () => void;
-}
-
-/** Options for a {@link DeadlineScheduler}. */
-export interface DeadlineSchedulerOptions {
-  /**
-   * The clock the deadlines are measured against, in milliseconds.
-   *
-   * @default A monotonic clock where the runtime provides one, else the wall clock.
-   */
-  now?: () => number;
-}
-
-/**
- * How long the shared timer may sleep before it sweeps the pending deadlines.
- *
- * @remarks
- * The window bounds how long a process can hold the timer after its last
- * request, and how often the sweep runs. Ten sweeps a second is far below the
- * cost of the timer work it replaces.
- */
+const TICK_MS = 10;
+const WHEEL_SIZE = 1024;
+const WHEEL_MASK = WHEEL_SIZE - 1;
 const IDLE_WINDOW_MS = 100;
+const SLOT_STRIDE = 1_048_576;
+const SLOT_MASK = SLOT_STRIDE - 1;
 
-/**
- * Monotonic clock in milliseconds.
- *
- * `performance.now()` where the runtime provides it (Node, Bun, Deno, and the
- * edge runtimes all do), falling back to the wall clock where it does not.
- */
 const defaultClock: () => number =
   typeof performance !== 'undefined' && typeof performance.now === 'function'
     ? () => performance.now()
     : () => Date.now();
 
+export interface DeadlineRegistration {
+  cancel(): void;
+}
+
+export interface DeadlineSchedulerOptions {
+  now?: () => number;
+}
+
+type TimerHandle = ReturnType<typeof setTimeout>;
+type DeadlineCallback = (arg: unknown) => void;
+
 /**
- * Schedules deadlines on one shared timer.
- *
- * @example
- * ```ts
- * const scheduler = new DeadlineScheduler();
- * const registration = scheduler.register(30_000, () => console.log('deadline'));
- * registration.cancel();
- * ```
+ * Shared O(1) hashed timing wheel scheduler for Web request deadlines.
+ * @internal
  */
 export class DeadlineScheduler {
-  /** Pending deadlines, keyed by registration id. */
-  private readonly pending = new Map<number, DeadlineEntry>();
-  /** Monotonic id for the next registration. */
-  private nextId = 1;
-  /** The shared timer, when one is armed. */
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  /** When the shared timer is currently due to fire. */
-  private armedUntil = Number.POSITIVE_INFINITY;
-  /** The clock the deadlines are measured against. */
-  private readonly clock: () => number;
-  /** True when caller injected a custom clock (tests); steady-state default clock uses sweep cache for >=1s timeouts. */
-  private readonly hasCustomClock: boolean;
-  /** Cached monotonic timestamp updated at every sweep and cold registration. */
-  private approxNow = 0;
+  readonly registerArg: <T>(delayMs: number, onDeadline: (arg: T) => void, arg: T) => number;
+  readonly cancelId: (handle: number) => void;
 
   constructor(options: DeadlineSchedulerOptions = {}) {
-    this.hasCustomClock = options.now !== undefined;
-    this.clock = options.now ?? defaultClock;
-  }
+    const now = options.now ?? defaultClock;
+    const wheel: (number[] | undefined)[] = new Array<number[] | undefined>(WHEEL_SIZE);
+    const free: number[] = [];
+    const gen: number[] = [];
+    const handles: number[] = [];
+    const dueMs: number[] = [];
+    const cbs: (DeadlineCallback | undefined)[] = [];
+    const args: unknown[] = [];
 
-  /**
-   * Register a deadline and return its raw numeric id (`@internal` allocation-free path).
-   */
-  registerId(delayMs: number, onDeadline: () => void): number {
-    const id = this.nextId;
-    this.nextId += 1;
+    let nextSlot = 0;
+    let active = 0;
+    let epochMs = 0;
+    let curTick = 0;
+    let timer: TimerHandle | undefined;
+    let armedUntil = 0;
 
-    const useApprox = !this.hasCustomClock && this.timer !== undefined && delayMs >= 1000;
-    const now = useApprox ? this.approxNow : this.clock();
-    if (!useApprox && !this.hasCustomClock) this.approxNow = now;
+    const arm = (delayMs: number, nowMs: number): void => {
+      const win = delayMs < IDLE_WINDOW_MS ? (delayMs > 0 ? delayMs : 0) : IDLE_WINDOW_MS;
+      armedUntil = nowMs + win;
+      const h = setTimeout(onTimer, win);
+      (h as unknown as { unref?: () => void }).unref?.();
+      timer = h;
+    };
 
-    // Adding IDLE_WINDOW_MS when using approxNow guarantees a deadline never fires early
-    // (approxNow lags wall-monotonic time by at most one IDLE_WINDOW_MS sweep).
-    const dueAt = now + delayMs + (useApprox ? IDLE_WINDOW_MS : 0);
-    this.pending.set(id, { dueAt, onDeadline });
+    const maybeArm = (targetMs: number, delayMs: number, nowMs: number): void => {
+      if (timer === undefined || targetMs < armedUntil) {
+        if (timer !== undefined) clearTimeout(timer);
+        arm(delayMs, nowMs);
+      }
+    };
 
-    if (this.timer === undefined || dueAt < this.armedUntil) {
-      this.arm(dueAt, now);
-    }
+    const onTimer = (): void => {
+      timer = undefined;
+      const nowMs = now();
+      let targetTick = Math.floor((nowMs - epochMs) / TICK_MS);
+      if (targetTick < curTick) targetTick = curTick;
 
-    return id;
-  }
+      const span = targetTick - curTick;
+      const steps = span >= WHEEL_SIZE ? WHEEL_SIZE : span + 1;
+      const start = span >= WHEEL_SIZE ? 0 : curTick;
+      const fireQ: unknown[] = [];
 
-  /**
-   * Cancel a pending deadline by numeric id (`@internal` allocation-free path).
-   */
-  cancelId(id: number): void {
-    this.pending.delete(id);
-  }
+      for (let k = 0; k < steps; k++) {
+        const bIdx = (start + k) & WHEEL_MASK;
+        const bucket = wheel[bIdx];
+        if (bucket === undefined || bucket.length === 0) continue;
+        let write = 0;
+        for (const h of bucket) {
+          const slot = h & SLOT_MASK;
+          if (handles[slot] !== h) continue;
+          if (dueMs[slot]! <= nowMs) {
+            fireQ.push(cbs[slot], args[slot]);
+            handles[slot] = 0;
+            cbs[slot] = undefined;
+            args[slot] = undefined;
+            free.push(slot);
+            active -= 1;
+          } else {
+            bucket[write++] = h;
+          }
+        }
+        if (write === 0 && bucket.length > 256) wheel[bIdx] = undefined;
+        else bucket.length = write;
+      }
+      curTick = targetTick;
 
-  /**
-   * Register a deadline.
-   *
-   * @param delayMs - How long until the deadline is due.
-   * @param onDeadline - Invoked when the deadline is reached.
-   * @returns A registration that cancels the deadline.
-   */
-  register(delayMs: number, onDeadline: () => void): DeadlineRegistration {
-    const id = this.registerId(delayMs, onDeadline);
+      let firstErr: unknown;
+      let hasErr = false;
+      try {
+        for (let i = 0; i < fireQ.length; i += 2) {
+          try {
+            (fireQ[i] as DeadlineCallback)(fireQ[i + 1]);
+          } catch (err) {
+            if (!hasErr) {
+              firstErr = err;
+              hasErr = true;
+            }
+          }
+        }
+      } finally {
+        if (active > 0) {
+          const endNow = now();
+          let nextWake = endNow + IDLE_WINDOW_MS;
+          for (let off = 0; off <= 10; off++) {
+            const bucket = wheel[(curTick + off) & WHEEL_MASK];
+            if (bucket === undefined) continue;
+            for (const h of bucket) {
+              const s = h & SLOT_MASK;
+              const d = dueMs[s];
+              if (handles[s] === h && d !== undefined && d < nextWake) nextWake = d;
+            }
+          }
+          maybeArm(nextWake, nextWake - endNow, endNow);
+        }
+      }
+      if (hasErr) throw firstErr;
+    };
 
-    let cancelled = false;
-    return {
-      cancel: (): void => {
-        if (cancelled) return;
-        cancelled = true;
-        this.pending.delete(id);
-      },
+    this.registerArg = <T>(delayMs: number, onDeadline: (arg: T) => void, arg: T): number => {
+      const ts = now();
+      if (active === 0) {
+        epochMs = ts;
+        curTick = 0;
+      }
+
+      const safeDelay = delayMs > 0 ? delayMs : 0;
+      const due = ts + safeDelay;
+      let dueTick = Math.floor((due - epochMs) / TICK_MS);
+      if (dueTick < curTick) dueTick = curTick;
+
+      const popped = free.pop();
+      const slot = popped ?? nextSlot++;
+      const g = (((gen[slot] ?? 0) + 1) >>> 0) || 1;
+      gen[slot] = g;
+
+      const handle = g * SLOT_STRIDE + slot;
+      handles[slot] = handle;
+      dueMs[slot] = due;
+      cbs[slot] = onDeadline as DeadlineCallback;
+      args[slot] = arg;
+      active += 1;
+
+      (wheel[dueTick & WHEEL_MASK] ??= []).push(handle);
+      maybeArm(due, safeDelay, ts);
+      return handle;
+    };
+
+    this.cancelId = (handle: number): void => {
+      if (handle <= 0) return;
+      const slot = handle & SLOT_MASK;
+      if (handles[slot] !== handle) return;
+      handles[slot] = 0;
+      cbs[slot] = undefined;
+      args[slot] = undefined;
+      free.push(slot);
+      active -= 1;
     };
   }
 
-  /** Arm the shared timer, at most one window ahead of a deadline. */
-  private arm(dueAt: number, now: number): void {
-    if (this.timer !== undefined) clearTimeout(this.timer);
-    const delay = Math.max(0, Math.min(dueAt - now, IDLE_WINDOW_MS));
-    this.armedUntil = now + delay;
-    this.timer = setTimeout(() => {
-      this.fire();
-    }, delay);
+  registerId(delayMs: number, onDeadline: () => void): number {
+    return this.registerArg(delayMs, onDeadline, undefined);
   }
 
-  /** Fire every deadline that is due, then re-arm for the next one. */
-  private fire(): void {
-    this.timer = undefined;
-    this.armedUntil = Number.POSITIVE_INFINITY;
-
-    const at = this.clock();
-    if (!this.hasCustomClock) this.approxNow = at;
-    const due: DeadlineEntry[] = [];
-
-    for (const [id, entry] of this.pending) {
-      if (entry.dueAt <= at) {
-        this.pending.delete(id);
-        due.push(entry);
-      }
-    }
-
-    // The callbacks run outside the sweep, so one that throws cannot leave the
-    // remaining deadlines unscheduled.
-    try {
-      for (const entry of due) entry.onDeadline();
-    } finally {
-      this.armForNextPending(at);
-    }
-  }
-
-  /**
-   * Arm the shared timer for the earliest deadline still pending.
-   *
-   * @remarks
-   * The pending deadlines are read *after* the callbacks ran, so a callback
-   * that registers a deadline of its own is accounted for — the timer is armed
-   * for whichever deadline is actually earliest, not for one computed before
-   * the callback could change it.
-   */
-  private armForNextPending(now: number): void {
-    let nextDueAt = Number.POSITIVE_INFINITY;
-    for (const entry of this.pending.values()) {
-      if (entry.dueAt < nextDueAt) nextDueAt = entry.dueAt;
-    }
-    // Nothing pending: the timer is released, so a process with no deadline
-    // left holds no timer.
-    if (nextDueAt !== Number.POSITIVE_INFINITY) this.arm(nextDueAt, now);
+  register(delayMs: number, onDeadline: () => void): DeadlineRegistration {
+    const id = this.registerId(delayMs, onDeadline);
+    let done = false;
+    return {
+      cancel: (): void => {
+        if (!done) {
+          done = true;
+          this.cancelId(id);
+        }
+      },
+    };
   }
 }
