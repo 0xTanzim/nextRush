@@ -56,7 +56,7 @@ import { join } from 'node:path';
 import { PORT } from '../config/constants.js';
 import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../config/frameworks.js';
 import { DEFAULT_PROFILE, PROFILES } from '../config/profiles.js';
-import { QUICK_SCENARIOS, SCENARIOS } from '../config/scenarios.js';
+import { CORE_SCENARIOS, QUICK_SCENARIOS, SCENARIOS } from '../config/scenarios.js';
 import { benchmarkFramework } from './bench-exec-single.js';
 import { runRotatedComparison } from './bench-rotation.js';
 import { generateArtifacts, printSummaryTable } from './report-md.js';
@@ -64,6 +64,7 @@ import { readInstalledFrameworkVersions as readFrameworkVersions } from './lib/i
 import { derivePublishable } from './lib/publishable.js';
 import { captureGitProvenance, captureNextRushEffectiveOptions } from './lib/provenance.js';
 import { checkRunIdCollision } from './lib/run-collision.js';
+import { connectionsForScenario } from './lib/scenario-connections.js';
 import { runParityCheck } from './validate-parity.js';
 import { selectFrameworkIds } from './lib/framework-selection.js';
 import {
@@ -81,6 +82,7 @@ import {
   logStep,
   logWarn,
   parseArgs,
+  parseDuration,
   pinsSharePhysicalCore,
   RESULTS_DIR,
   resolveClientThreads,
@@ -200,6 +202,7 @@ if (shuffleOrder && frameworkIds.length > 1) {
 }
 
 let scenarios;
+const suiteMode = typeof args.suite === 'string' ? args.suite : null;
 if (args.scenario) {
   const found = SCENARIOS.find((s) => s.id === args.scenario);
   if (!found) {
@@ -207,6 +210,8 @@ if (args.scenario) {
     process.exit(1);
   }
   scenarios = [found];
+} else if (suiteMode === 'core') {
+  scenarios = SCENARIOS.filter((s) => CORE_SCENARIOS.includes(s.id));
 } else if (profileName === 'quick') {
   scenarios = SCENARIOS.filter((s) => QUICK_SCENARIOS.includes(s.id));
 } else {
@@ -242,12 +247,29 @@ async function main() {
   log(`Tool:         ${activeTool}`);
   log(`Duration:     ${durationOverride || profile.duration} per test`);
   log(`Connections:  ${connections.join(', ')}`);
-  log(`Runs:         ${runsOverride || profile.runs} per configuration`);
-  log(`Scenarios:    ${scenarios.length}`);
+  const effectiveRuns = runsOverride || profile.runs;
+  const effectiveDurSec = parseDuration(durationOverride || profile.duration);
+  const fwWarmSec = parseDuration(profile.warmupDuration || '0s');
+  const scWarmSec = parseDuration(profile.scenarioWarmupDuration || '0s');
+  const cellCountPerPass = scenarios.reduce((acc, s) => acc + connectionsForScenario(s, connections).length, 0);
+  const estPassSec =
+    fwWarmSec +
+    scenarios.length * (scWarmSec + (profile.pauseBetweenTestsMs || 0) / 1000) +
+    cellCountPerPass * effectiveDurSec +
+    (profile.cooldownMs || 0) / 1000;
+  const estMin = (estPassSec * frameworkIds.length * effectiveRuns) / 60;
+
+  log(`Runs:         ${effectiveRuns} per configuration`);
+  log(`Scenarios:    ${scenarios.length}${suiteMode ? ` (suite: ${suiteMode})` : ''}`);
   log(`Frameworks:   ${frameworkIds.map((id) => FRAMEWORKS[id].name).join(', ')}`);
   log(`CPU pinning:  ${pinCores ? `cores ${pinCores}` : 'off'}`);
   log(`Client pin:   ${clientPinCores ? `cores ${clientPinCores}` : 'off'}`);
+  log(`Est. runtime: ~${estMin.toFixed(1)} min`);
   log(`Run ID:       ${runId}`);
+
+  if (estMin > 30) {
+    logWarn(`Estimated runtime is ~${Math.round(estMin)} min. Use "--profile modern --suite core" for a ~7–10 min publishable sweep.`);
+  }
 
   if (!profile.publishable) {
     logWarn('This profile is NOT publishable — use --profile full for numbers that leave the repo.');

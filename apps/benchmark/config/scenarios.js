@@ -252,6 +252,17 @@ export const SCENARIOS = [
 /** Subset for the quick profile. */
 export const QUICK_SCENARIOS = ['hello-world', 'route-params', 'post-json', 'middleware-stack'];
 
+/** Representative core subset for fast publishable sweeps (`--suite core`). */
+export const CORE_SCENARIOS = [
+  'hello-world',
+  'json-serialize',
+  'route-params',
+  'query-string',
+  'post-json',
+  'middleware-stack',
+  'high-params',
+];
+
 /** Get scenario by ID. */
 export function getScenario(id) {
   return SCENARIOS.find((s) => s.id === id);

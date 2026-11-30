@@ -9,6 +9,8 @@
     "bench:quick": "node scripts/run.js --profile quick",
     "bench:standard": "node scripts/run.js --profile standard",
     "bench:full": "node scripts/run.js --profile full",
+    "bench:modern": "node scripts/run.js --profile modern --rotate --suite core",
+    "bench:modern:bun": "node scripts/run.js --profile modern --rotate --suite core --rt bun",
     "bench:stress": "node scripts/run.js --profile stress",
     "bench:compare": "node scripts/run.js --compare",
     "bench:dev": "node scripts/dev-check/check.mjs",

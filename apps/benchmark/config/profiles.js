@@ -36,44 +36,58 @@ export const PROFILES = {
 
   /** Regular CI testing. Multiple concurrency levels, 3 runs for statistics. */
   standard: {
-    duration: '30s',
+    duration: '10s',
     connections: [1, 64, 256],
     threads: Math.min(cpuThreads, 4),
     runs: 3,
-    warmupDuration: '10s',
-    scenarioWarmupDuration: '3s',
-    cooldownMs: 3000,
-    pauseBetweenTestsMs: 2000,
+    warmupDuration: '3s',
+    scenarioWarmupDuration: '1s',
+    cooldownMs: 1000,
+    pauseBetweenTestsMs: 250,
     publishable: true,
-    description: 'Standard CI benchmark (3 runs, 3 concurrency levels incl. serial baseline)',
+    description: 'Standard CI benchmark (3 runs, 3 concurrency levels, 10s/cell)',
   },
 
   /** Release validation. Full concurrency sweep, 5 runs for high confidence. */
   full: {
-    duration: '60s',
+    duration: '15s',
     connections: [1, 64, 256, 512],
     threads: cpuThreads,
     runs: 5,
-    warmupDuration: '15s',
-    scenarioWarmupDuration: '5s',
-    cooldownMs: 5000,
-    pauseBetweenTestsMs: 3000,
+    warmupDuration: '5s',
+    scenarioWarmupDuration: '2s',
+    cooldownMs: 1500,
+    pauseBetweenTestsMs: 500,
     publishable: true,
-    description: 'Full release benchmark (5 runs, 4 concurrency levels)',
+    description: 'Full release benchmark (5 runs, 4 concurrency levels, 15s/cell)',
   },
 
-  /** Breaking-point analysis. High concurrency, long duration, stress patterns. */
+  /** Modern fast publishable benchmark: rotated 3-run sweep at active concurrency levels. */
+  modern: {
+    duration: '10s',
+    connections: [64, 256],
+    threads: Math.min(cpuThreads, 4),
+    runs: 3,
+    warmupDuration: '3s',
+    scenarioWarmupDuration: '1s',
+    cooldownMs: 500,
+    pauseBetweenTestsMs: 200,
+    publishable: true,
+    description: 'Modern fast publishable benchmark (3 runs, 64+256 connections, 10s/cell)',
+  },
+
+  /** Breaking-point analysis. High concurrency, stress patterns. */
   stress: {
-    duration: '120s',
+    duration: '20s',
     connections: [256, 512, 1024],
     threads: cpuThreads,
     runs: 3,
-    warmupDuration: '15s',
-    scenarioWarmupDuration: '5s',
-    cooldownMs: 5000,
-    pauseBetweenTestsMs: 5000,
+    warmupDuration: '5s',
+    scenarioWarmupDuration: '2s',
+    cooldownMs: 1500,
+    pauseBetweenTestsMs: 500,
     publishable: false,
-    description: 'Stress test (3 runs, high concurrency, 2min duration) — NOT publishable',
+    description: 'Stress test (3 runs, high concurrency, 20s/cell) — NOT publishable',
   },
 
   /**
