@@ -6,26 +6,30 @@
  * @packageDocumentation
  */
 
-import { DEFAULT_PARAMETER_LIMITS, FORBIDDEN_KEYS } from '../constants.js';
+import { DEFAULT_PARAMETER_LIMITS } from '../constants.js';
 import { Errors } from '../errors.js';
 import type { ParsedUrlEncoded } from '../types.js';
 
 /**
  * Prototype for every per-request key/value container this parser builds.
  *
- * `Object.create(null)` satisfies the same prototype-pollution requirement —
- * `Object.prototype` unreachable, so a key like `__proto__` binds as an own
- * key — but it additionally puts the object into V8 dictionary mode, where
- * property loads cannot be inline-cached. Deriving from a null-prototype base
- * instead keeps fast properties with identical safety.
- *
- * Carries its own copy rather than depending on `@nextrush/runtime`: no
- * `@nextrush/middleware/*` package currently depends on `runtime`, and one
- * leaf constant does not justify adding that edge.
+ * `Object.create(null)` puts the object into V8 dictionary mode; inheriting a
+ * null-prototype base via a monomorphic constructor keeps fast properties and
+ * identical prototype-pollution isolation.
  *
  * @see docs/adr/ADR-0021-fast-property-request-containers.md
  */
 const NULL_PROTO: object = Object.create(null) as object;
+
+function UrlEncodedBagFn(): void {
+  return;
+}
+UrlEncodedBagFn.prototype = NULL_PROTO;
+
+/** Allocate a fast-property container inheriting {@link NULL_PROTO} (`@internal`). */
+export function createUrlEncodedBag(): Record<string, unknown> {
+  return new (UrlEncodedBagFn as unknown as new () => Record<string, unknown>)();
+}
 
 /**
  * Safely decode a URI component.
@@ -74,7 +78,7 @@ function extractBracketParts(cleanKey: string): string[] {
  * @returns True if key is forbidden
  */
 function isForbiddenKey(key: string): boolean {
-  return FORBIDDEN_KEYS.has(key);
+  return key === '__proto__' || key === 'constructor' || key === 'prototype';
 }
 
 /**
@@ -137,7 +141,7 @@ export function setNestedValue(
 
     // Create an object/array to traverse into when missing or a primitive
     if (typeof existing !== 'object' || existing === null) {
-      current[part] = isNextNumeric ? [] : (Object.create(NULL_PROTO) as Record<string, unknown>);
+      current[part] = isNextNumeric ? [] : createUrlEncodedBag();
     }
 
     current = current[part] as Record<string, unknown>;
@@ -186,7 +190,7 @@ export function parseUrlEncoded(
   parameterLimit: number = DEFAULT_PARAMETER_LIMITS.MAX_PARAMS,
   depth: number = DEFAULT_PARAMETER_LIMITS.MAX_DEPTH
 ): ParsedUrlEncoded {
-  const result: Record<string, unknown> = Object.create(NULL_PROTO) as Record<string, unknown>;
+  const result = createUrlEncodedBag();
 
   // Handle empty string
   const len = str.length;

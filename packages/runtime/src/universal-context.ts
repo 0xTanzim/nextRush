@@ -76,7 +76,15 @@ const EMPTY_PROMISES: readonly Promise<unknown>[] = Object.freeze([]);
 /** Shared resolved void promise avoiding allocations on fallback stream runner calls. */
 const RESOLVED_VOID: Promise<void> = Promise.resolve();
 
-/** Shared default stream runners stub (zero allocations). */
+const enum UFlags {
+  IsProduction = 1,
+  WaitUntilWarned = 2,
+  IpWarned = 4,
+  IpModeShift = 3,
+}
+
+/**
+ * Shared default stream runners stub (zero allocations). */
 const DEFAULT_STREAM_RUNNERS: WebStreamRunners = Object.freeze({
   runTextStream: () => RESOLVED_VOID,
   runSSEStream: () => RESOLVED_VOID,
@@ -95,15 +103,12 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
   /** Host execution context (for waitUntil, passThroughOnException). */
   declare readonly executionContext?: UniversalExecutionContext;
 
-  declare private readonly _isProduction: boolean;
   declare private readonly _proxy: ProxyTrust;
-  declare private readonly _ipMode: IpMode;
   declare private readonly _server?: BunServerLike;
   declare private readonly _info?: DenoServeHandlerInfoLike;
 
   declare private _resolvedIp?: string;
-  declare private _waitUntilWarned: boolean;
-  declare private _ipWarned: boolean;
+  declare private _uFlags: number;
   declare private _trackedPromises?: Promise<unknown>[];
 
   constructor(
@@ -178,14 +183,11 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
     // Monomorphic property assignments
     this.env = env;
     this.executionContext = executionContext;
-    this._isProduction = options?.isProduction ?? true;
     this._proxy = proxy;
-    this._ipMode = ipMode;
     this._server = server;
     this._info = info;
     this._resolvedIp = undefined;
-    this._waitUntilWarned = false;
-    this._ipWarned = false;
+    this._uFlags = (options?.isProduction ?? true ? UFlags.IsProduction : 0) | (ipMode << UFlags.IpModeShift);
     this._trackedPromises = undefined;
   }
 
@@ -206,10 +208,10 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
   }
 
   private _computeClientIp(): string {
-    switch (this._ipMode) {
+    switch ((this._uFlags >>> UFlags.IpModeShift) as IpMode) {
       case IpMode.None: {
-        if (!this._isProduction && !this._ipWarned) {
-          this._ipWarned = true;
+        if ((this._uFlags & (UFlags.IsProduction | UFlags.IpWarned)) === 0) {
+          this._uFlags |= UFlags.IpWarned;
           console.warn(
             '[nextrush/universal] ctx.ip is an empty string because proxy is false (the default) ' +
               'on an environment without socket peer fallback. If this application is deployed ' +
@@ -272,8 +274,8 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
       return;
     }
 
-    if (!this._isProduction && !this._waitUntilWarned) {
-      this._waitUntilWarned = true;
+    if ((this._uFlags & (UFlags.IsProduction | UFlags.WaitUntilWarned)) === 0) {
+      this._uFlags |= UFlags.WaitUntilWarned;
       console.warn(
         '[nextrush/universal] ctx.waitUntil() was called, but the host environment provided no execution context.'
       );
@@ -281,7 +283,7 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
 
     // Shield against unhandled promise rejection crashing the runtime
     promise.catch((err: unknown) => {
-      if (!this._isProduction) {
+      if ((this._uFlags & UFlags.IsProduction) === 0) {
         console.error(
           '[nextrush/universal] Unhandled rejection in ctx.waitUntil() background task:',
           err

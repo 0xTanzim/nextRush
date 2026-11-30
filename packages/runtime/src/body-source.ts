@@ -337,27 +337,37 @@ export class WebBodySource extends AbstractBodySource {
   }
 
   /**
-   * Bounded single-promise native `request.text()` read (+ optional transform),
-   * skipping an intermediate `.then()` wrapper hop for parsers (`@internal`).
+   * Bounded single-promise native `request.text()` read (+ optional transform &
+   * read-only error mapper), skipping extra `.then()` hops while keeping
+   * downstream transform/handler errors unwrapped (`@internal`).
    */
   readTextMappedWithin<T = string>(
     limit: number,
-    transform?: (text: string) => T | PromiseLike<T>
+    transform?: (text: string) => T | PromiseLike<T>,
+    onReadError?: (err: unknown) => never,
+    onDeclined?: () => Promise<T>
   ): Promise<T | undefined> {
-    if (this._consumed) return Promise.reject(new BodyConsumedError());
-    if (this._encoding !== 'utf-8') return RESOLVED_UNDEFINED;
-    if (this.contentLength === undefined || this.contentLength > limit) {
-      return RESOLVED_UNDEFINED;
+    if (this._consumed) {
+      const rej = Promise.reject(new BodyConsumedError());
+      return onReadError !== undefined ? rej.then(undefined, onReadError) : rej;
+    }
+    if (this._encoding !== 'utf-8' || this.contentLength === undefined || this.contentLength > limit) {
+      return onDeclined !== undefined ? onDeclined() : RESOLVED_UNDEFINED;
     }
 
     this._consumed = true;
-    return this.request.text().then((text) => {
-      if (exceedsUtf8Limit(text, limit)) {
-        throw new BodyTooLargeError(limit, utf8ByteLength(text));
-      }
-      this._cachedText = text;
-      return transform !== undefined ? transform(text) : (text as unknown as T);
-    });
+    return this.request.text().then(
+      (text) => {
+        if (exceedsUtf8Limit(text, limit)) {
+          const err = new BodyTooLargeError(limit, utf8ByteLength(text));
+          if (onReadError !== undefined) onReadError(err);
+          throw err;
+        }
+        this._cachedText = text;
+        return transform !== undefined ? transform(text) : (text as unknown as T);
+      },
+      onReadError
+    );
   }
 
   protected async _buffer(limit: number): Promise<Uint8Array> {

@@ -61,6 +61,23 @@ function bytesOnly(text: string): Source {
 }
 
 describe('json parser — body read selection', () => {
+  it('parses through readTextMappedWithin when offered before falling back to readTextIfProvenWithin', async () => {
+    const mapped = vi.fn(async (limit: number, transform?: (t: string) => unknown) =>
+      transform ? transform('{"mapped":true}') : '{"mapped":true}'
+    );
+    const source = {
+      ...textCapable({ contentLength: 15, text: '{"mapped":true}' }),
+      readTextMappedWithin: mapped,
+    } as unknown as Source;
+    const ctx = contextWith(source);
+
+    await json({ limit: 1024 })(ctx);
+
+    expect(ctx.body).toEqual({ mapped: true });
+    expect(mapped).toHaveBeenCalledTimes(1);
+    expect(source.buffer).not.toHaveBeenCalled();
+  });
+
   it('parses through the text capability when no bytes are requested', async () => {
     const source = textCapable({ contentLength: 7, text: '{"a":1}' });
     const ctx = contextWith(source);

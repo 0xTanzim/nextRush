@@ -6,6 +6,8 @@
  * @packageDocumentation
  */
 
+import type { Middleware } from '@nextrush/types';
+
 /**
  * Default size limits
  */
@@ -129,3 +131,42 @@ export const PATTERNS = {
  * Buffer size threshold for StringDecoder optimization
  */
 export const STRING_DECODER_THRESHOLD = 1024;
+
+/**
+ * Capability marker symbol tagging middlewares safely skippable on bodyless
+ * HTTP methods (`GET`, `HEAD`, `OPTIONS`, `TRACE`) at app boot (`@internal`).
+ */
+export const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');
+
+/** Tag a parser middleware with `[SKIP_ON_BODYLESS] = true` (`@internal`). */
+export function markSkipOnBodyless(mw: Middleware): Middleware {
+  (mw as unknown as Record<symbol, boolean>)[SKIP_ON_BODYLESS] = true;
+  return mw;
+}
+
+const BASE_KEYS = 'limit,type,rawBody,verify,lazy';
+
+/** Allowed option key lists for construction-time validation (`@internal`). */
+export const ALLOWED_BODY_PARSER_KEYS = ',limit,json,urlencoded,text,raw,onUnsupportedContentType,lazy,';
+export const ALLOWED_JSON_KEYS = `,${BASE_KEYS},reviver,strict,maxDepth,`;
+export const ALLOWED_URLENCODED_KEYS = `,${BASE_KEYS},extended,parameterLimit,depth,`;
+export const ALLOWED_TEXT_KEYS = `,${BASE_KEYS},defaultCharset,`;
+export const ALLOWED_RAW_KEYS = `,${BASE_KEYS},`;
+
+/** Validate parser option object keys at construction time (`0 ns` runtime cost) (`@internal`). */
+export function assertOptionKeys(
+  options: unknown,
+  allowed: string,
+  apiName: string
+): void {
+  if (typeof options !== 'object' || options === null || Array.isArray(options)) {
+    throw new TypeError(`${apiName}() expects an options object`);
+  }
+  for (const key of Object.keys(options)) {
+    if (!allowed.includes(`,${key},`)) {
+      throw new TypeError(
+        `${apiName}(): unknown option "${key}". Allowed: ${allowed.slice(1, -1)}`
+      );
+    }
+  }
+}

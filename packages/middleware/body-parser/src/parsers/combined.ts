@@ -8,16 +8,33 @@
 
 import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
-import { DEFAULT_CONTENT_TYPES, isBodylessMethod } from '../constants.js';
+import {
+  ALLOWED_BODY_PARSER_KEYS,
+  assertOptionKeys,
+  DEFAULT_CONTENT_TYPES,
+  isBodylessMethod,
+  markSkipOnBodyless,
+} from '../constants.js';
 import { Errors } from '../errors.js';
 import { hasResolvedBody, installLazyReader } from '../lazy.js';
 import type { BodyParserContext, BodyParserOptions } from '../types.js';
 import { matchContentType } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
+import { parseLimit } from '../utils/limit.js';
 import { createJsonParser, type JsonParserParts } from './json.js';
 import { createRawParser, type RawParserParts } from './raw.js';
 import { createTextParser, type TextParserParts } from './text.js';
 import { createUrlEncodedParser, type UrlEncodedParserParts } from './urlencoded.js';
+
+function withDefaultLimit<T extends { readonly limit?: number | string }>(
+  subOptions: T,
+  defaultLimitBytes: number | undefined
+): T {
+  if (defaultLimitBytes === undefined || subOptions.limit !== undefined) {
+    return subOptions;
+  }
+  return { ...subOptions, limit: defaultLimitBytes };
+}
 
 /**
  * Create combined body parser middleware.
@@ -54,7 +71,9 @@ import { createUrlEncodedParser, type UrlEncodedParserParts } from './urlencoded
  * ```
  */
 export function bodyParser(options: BodyParserOptions = {}): Middleware {
+  assertOptionKeys(options, ALLOWED_BODY_PARSER_KEYS, 'bodyParser');
   const {
+    limit,
     json: jsonOptions = {},
     urlencoded: urlencodedOptions = {},
     // Text and raw disabled by default for backward compatibility
@@ -63,6 +82,13 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
     onUnsupportedContentType = 'ignore',
     lazy = false,
   } = options;
+
+  if (onUnsupportedContentType !== 'ignore' && onUnsupportedContentType !== 'reject') {
+    throw new TypeError(
+      `bodyParser(): invalid onUnsupportedContentType "${String(onUnsupportedContentType)}". Expected 'ignore' or 'reject'.`
+    );
+  }
+  const defaultLimitBytes = limit !== undefined ? parseLimit(limit, 0) : undefined;
 
   // Helper to normalize type option to string array
   const normalizeTypes = (
@@ -78,17 +104,39 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
     return [...optionType];
   };
 
+  // Validate & build sub-parsers before normalizing types (zero silent invalid sub-objects)
+  const jsonParser: JsonParserParts | null =
+    jsonOptions !== false ? createJsonParser(withDefaultLimit(jsonOptions, defaultLimitBytes)) : null;
+  const urlencodedParser: UrlEncodedParserParts | null =
+    urlencodedOptions !== false
+      ? createUrlEncodedParser(withDefaultLimit(urlencodedOptions, defaultLimitBytes))
+      : null;
+  const hasTextOptions = textOptions !== undefined && textOptions !== false;
+  const hasRawOptions = rawOptions !== undefined && rawOptions !== false;
+  const textParser: TextParserParts | null = hasTextOptions
+    ? createTextParser(
+        withDefaultLimit(
+          textOptions as Exclude<typeof textOptions, false | undefined>,
+          defaultLimitBytes
+        )
+      )
+    : null;
+  const rawParser: RawParserParts | null = hasRawOptions
+    ? createRawParser(
+        withDefaultLimit(
+          rawOptions as Exclude<typeof rawOptions, false | undefined>,
+          defaultLimitBytes
+        )
+      )
+    : null;
+
   // Build content type matchers from options
-  // This fixes HIGH-002: Combined parser now respects custom types
   const jsonTypes =
     jsonOptions !== false ? normalizeTypes(jsonOptions.type, DEFAULT_CONTENT_TYPES.JSON) : [];
   const urlencodedTypes =
     urlencodedOptions !== false
       ? normalizeTypes(urlencodedOptions.type, DEFAULT_CONTENT_TYPES.URLENCODED)
       : [];
-  // Text and raw only enabled when explicitly configured (not undefined, not false)
-  const hasTextOptions = textOptions !== undefined && textOptions !== false;
-  const hasRawOptions = rawOptions !== undefined && rawOptions !== false;
   const textTypes = hasTextOptions
     ? normalizeTypes(
         (textOptions as Exclude<typeof textOptions, false | undefined>).type,
@@ -102,32 +150,10 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
       )
     : [];
 
-  // Pre-create individual parsers. Only their read functions are used: the
-  // combined parser already performed detection, so re-entering the middleware
-  // would repeat it (BP-E).
-  const jsonParser: JsonParserParts | null =
-    jsonOptions !== false ? createJsonParser(jsonOptions) : null;
-  const urlencodedParser: UrlEncodedParserParts | null =
-    urlencodedOptions !== false ? createUrlEncodedParser(urlencodedOptions) : null;
-  // Text and raw parsers only created when explicitly enabled
-  const textParser: TextParserParts | null = hasTextOptions
-    ? createTextParser(textOptions as Exclude<typeof textOptions, false | undefined>)
-    : null;
-  const rawParser: RawParserParts | null = hasRawOptions
-    ? createRawParser(rawOptions as Exclude<typeof rawOptions, false | undefined>)
-    : null;
-
-  const deliverEager = (
+  return markSkipOnBodyless(((
     ctx: BodyParserContext,
-    readPromise: Promise<unknown>,
     next?: () => Promise<void>
-  ): Promise<void> =>
-    readPromise.then((parsed) => {
-      ctx.body = parsed;
-      return next ? next() : RESOLVED_PROMISE;
-    });
-
-  return ((ctx: BodyParserContext, next?: () => Promise<void>): Promise<void> => {
+  ): Promise<void> => {
     // Skip methods that don't have bodies cleanly without async frame allocation
     if (isBodylessMethod(ctx.method) || hasResolvedBody(ctx)) {
       return next ? next() : RESOLVED_PROMISE;
@@ -142,7 +168,7 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
         installLazyReader(ctx, () => jsonParser.read(ctx));
         return next ? next() : RESOLVED_PROMISE;
       }
-      return deliverEager(ctx, jsonParser.read(ctx), next);
+      return jsonParser.deliver(ctx, next);
     }
 
     // URL-encoded
@@ -151,7 +177,7 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
         installLazyReader(ctx, () => urlencodedParser.read(ctx));
         return next ? next() : RESOLVED_PROMISE;
       }
-      return deliverEager(ctx, urlencodedParser.read(ctx), next);
+      return urlencodedParser.deliver(ctx, next);
     }
 
     // Text
@@ -160,7 +186,7 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
         installLazyReader(ctx, () => textParser.read(ctx, contentType));
         return next ? next() : RESOLVED_PROMISE;
       }
-      return deliverEager(ctx, textParser.read(ctx, contentType), next);
+      return textParser.deliver(ctx, contentType, next);
     }
 
     // Raw (fallback for binary)
@@ -169,7 +195,7 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
         installLazyReader(ctx, () => rawParser.read(ctx));
         return next ? next() : RESOLVED_PROMISE;
       }
-      return deliverEager(ctx, rawParser.read(ctx), next);
+      return rawParser.deliver(ctx, next);
     }
 
     // Multipart stub: media-type rejection (sync check -> rejected promise cleanly)
@@ -187,5 +213,5 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
     }
 
     return next ? next() : RESOLVED_PROMISE;
-  }) as unknown as Middleware;
+  }) as unknown as Middleware);
 }

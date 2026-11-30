@@ -8,7 +8,14 @@
 
 import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
-import { DEFAULT_CONTENT_TYPES, DEFAULT_LIMITS, isBodylessMethod } from '../constants.js';
+import {
+  ALLOWED_RAW_KEYS,
+  assertOptionKeys,
+  DEFAULT_CONTENT_TYPES,
+  DEFAULT_LIMITS,
+  isBodylessMethod,
+  markSkipOnBodyless,
+} from '../constants.js';
 import { hasResolvedBody, installLazyReader } from '../lazy.js';
 import type { BodyParserContext, RawOptions } from '../types.js';
 import { toRawBody } from '../utils/buffer.js';
@@ -18,24 +25,23 @@ import { parseLimit } from '../utils/limit.js';
 import { readBody } from './reader.js';
 
 /**
- * The raw parser's two halves: the middleware and the bare read.
+ * The raw parser's halves: middleware, deliver, and bare read.
  *
  * @internal
- *
- * @remarks
- * Not exported from the package entry point.
  */
 export interface RawParserParts {
   readonly middleware: Middleware;
   readonly read: (ctx: BodyParserContext) => Promise<unknown>;
+  readonly deliver: (ctx: BodyParserContext, next?: () => Promise<void>) => Promise<void>;
 }
 
 /**
- * Create the raw parser's middleware and its read function.
+ * Create the raw parser's middleware and its read/deliver helpers.
  *
  * @internal
  */
 export function createRawParser(options: RawOptions = {}): RawParserParts {
+  assertOptionKeys(options, ALLOWED_RAW_KEYS, 'raw');
   const {
     limit = DEFAULT_LIMITS.RAW,
     type = DEFAULT_CONTENT_TYPES.RAW,
@@ -59,7 +65,13 @@ export function createRawParser(options: RawOptions = {}): RawParserParts {
     });
   };
 
-  const middleware = ((
+  const deliver = (ctx: BodyParserContext, next?: () => Promise<void>): Promise<void> =>
+    read(ctx).then((parsed) => {
+      ctx.body = parsed;
+      return next ? next() : RESOLVED_PROMISE;
+    });
+
+  const middleware = markSkipOnBodyless(((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
@@ -76,13 +88,10 @@ export function createRawParser(options: RawOptions = {}): RawParserParts {
       return next ? next() : RESOLVED_PROMISE;
     }
 
-    return read(ctx).then((parsed) => {
-      ctx.body = parsed;
-      return next ? next() : RESOLVED_PROMISE;
-    });
-  }) as unknown as Middleware;
+    return deliver(ctx, next);
+  }) as unknown as Middleware);
 
-  return { middleware, read };
+  return { middleware, read, deliver };
 }
 
 /**

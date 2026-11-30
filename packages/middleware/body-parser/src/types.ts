@@ -287,6 +287,14 @@ export interface RawOptions extends BaseParserOptions {
  */
 export interface BodyParserOptions {
   /**
+   * Default maximum body size across all enabled parsers unless overridden
+   * by an individual parser's `limit` option.
+   *
+   * Can be a number (bytes) or string with unit (`'1kb'`, `'1mb'`, `'1gb'`).
+   */
+  readonly limit?: number | string;
+
+  /**
    * JSON parser options.
    * Set to false to disable JSON parsing.
    */

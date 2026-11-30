@@ -1870,9 +1870,14 @@ describe('parseLimit utility', () => {
     expect(parseLimit(undefined, 500)).toBe(500);
   });
 
-  it('should return defaultLimit for invalid string', () => {
-    // Invalid strings like '5TB' should fallback to default
-    expect(parseLimit('5TB', 100)).toBe(100);
+  it('throws TypeError for invalid limit strings instead of silently falling back (AX/DX)', () => {
+    expect(() => parseLimit('5TB', 100)).toThrow(TypeError);
+    expect(() => parseLimit('500bad', 100)).toThrow(TypeError);
+    expect(() => parseLimit('-10kb', 100)).toThrow(TypeError);
+    expect(() => parseLimit('', 100)).toThrow(TypeError);
+    expect(() => parseLimit(NaN, 100)).toThrow(TypeError);
+    expect(() => parseLimit(-1, 100)).toThrow(TypeError);
+    expect(() => parseLimit(Infinity, 100)).toThrow(TypeError);
   });
 
   it('should handle case-insensitive units', () => {

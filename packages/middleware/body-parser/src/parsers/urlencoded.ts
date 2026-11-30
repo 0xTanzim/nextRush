@@ -9,10 +9,13 @@
 import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
 import {
+  ALLOWED_URLENCODED_KEYS,
+  assertOptionKeys,
   DEFAULT_CONTENT_TYPES,
   DEFAULT_LIMITS,
   DEFAULT_PARAMETER_LIMITS,
   isBodylessMethod,
+  markSkipOnBodyless,
 } from '../constants.js';
 import { Errors } from '../errors.js';
 import { hasResolvedBody, installLazyReader } from '../lazy.js';
@@ -21,28 +24,29 @@ import { bufferToString, toRawBody } from '../utils/buffer.js';
 import { matchContentType } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
-import { parseUrlEncoded } from '../utils/url-decode.js';
-import { readBody, readBodyText } from './reader.js';
+import { createUrlEncodedBag, parseUrlEncoded } from '../utils/url-decode.js';
+import { readBody, readBodyTextMapped } from './reader.js';
+
+const EMPTY_URLENCODED: Record<string, unknown> = Object.freeze(createUrlEncodedBag());
 
 /**
- * The URL-encoded parser's two halves: the middleware and the bare read.
+ * The URL-encoded parser's halves: middleware, single-hop deliver, and bare read.
  *
  * @internal
- *
- * @remarks
- * Not exported from the package entry point.
  */
 export interface UrlEncodedParserParts {
   readonly middleware: Middleware;
   readonly read: (ctx: BodyParserContext) => Promise<unknown>;
+  readonly deliver: (ctx: BodyParserContext, next?: () => Promise<void>) => Promise<void>;
 }
 
 /**
- * Create the URL-encoded parser's middleware and its read function.
+ * Create the URL-encoded parser's middleware and its read/deliver helpers.
  *
  * @internal
  */
 export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEncodedParserParts {
+  assertOptionKeys(options, ALLOWED_URLENCODED_KEYS, 'urlencoded');
   const {
     limit = DEFAULT_LIMITS.URLENCODED,
     type = DEFAULT_CONTENT_TYPES.URLENCODED,
@@ -57,9 +61,10 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
   // Pre-compute configuration
   const limitBytes = parseLimit(limit, DEFAULT_LIMITS.URLENCODED);
   const types = Array.isArray(type) ? type : [type];
+  const needsBytes = rawBody || verify !== undefined;
 
   const parseEncodedString = (str: string) => {
-    if (str.length === 0) return {};
+    if (str.length === 0) return EMPTY_URLENCODED;
     try {
       return parseUrlEncoded(str, extended, parameterLimit, depth);
     } catch (err) {
@@ -71,8 +76,8 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
   };
 
   const read = (ctx: BodyParserContext): Promise<unknown> => {
-    if (!rawBody && verify === undefined) {
-      return readBodyText(ctx, limitBytes).then(parseEncodedString);
+    if (!needsBytes) {
+      return readBodyTextMapped(ctx, limitBytes, parseEncodedString);
     }
 
     return readBody(ctx, limitBytes).then(async (buffer) => {
@@ -80,7 +85,7 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
         ctx.rawBody = toRawBody(buffer);
       }
       if (buffer.length === 0) {
-        return {};
+        return EMPTY_URLENCODED;
       }
       if (verify) {
         await verify(ctx, toRawBody(buffer), 'utf-8');
@@ -89,7 +94,21 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
     });
   };
 
-  const middleware = ((
+  const deliver = (ctx: BodyParserContext, next?: () => Promise<void>): Promise<void> => {
+    if (!needsBytes) {
+      return readBodyTextMapped(ctx, limitBytes, (str) => {
+        ctx.body = parseEncodedString(str);
+        return next ? next() : RESOLVED_PROMISE;
+      });
+    }
+
+    return read(ctx).then((parsed) => {
+      ctx.body = parsed;
+      return next ? next() : RESOLVED_PROMISE;
+    });
+  };
+
+  const middleware = markSkipOnBodyless(((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
@@ -106,13 +125,10 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
       return next ? next() : RESOLVED_PROMISE;
     }
 
-    return read(ctx).then((parsed) => {
-      ctx.body = parsed;
-      return next ? next() : RESOLVED_PROMISE;
-    });
-  }) as unknown as Middleware;
+    return deliver(ctx, next);
+  }) as unknown as Middleware);
 
-  return { middleware, read };
+  return { middleware, read, deliver };
 }
 
 /**

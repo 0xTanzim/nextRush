@@ -8,7 +8,14 @@
 
 import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
-import { DEFAULT_CONTENT_TYPES, DEFAULT_LIMITS, isBodylessMethod } from '../constants.js';
+import {
+  ALLOWED_TEXT_KEYS,
+  assertOptionKeys,
+  DEFAULT_CONTENT_TYPES,
+  DEFAULT_LIMITS,
+  isBodylessMethod,
+  markSkipOnBodyless,
+} from '../constants.js';
 import { hasResolvedBody, installLazyReader } from '../lazy.js';
 import type { BodyParserContext, TextOptions } from '../types.js';
 import { bufferToString, toRawBody } from '../utils/buffer.js';
@@ -19,17 +26,12 @@ import {
 } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
-import { readBody, readBodyText } from './reader.js';
+import { readBody, readBodyText, readBodyTextMapped } from './reader.js';
 
 /**
- * The text parser's two halves: the middleware and the bare read.
+ * The text parser's halves: middleware, single-hop deliver, and bare read.
  *
  * @internal
- *
- * @remarks
- * `read` takes the already-read `Content-Type` so neither mode pays a second
- * header lookup: the charset it carries decides the decoder. Not exported from
- * the package entry point.
  */
 export interface TextParserParts {
   readonly middleware: Middleware;
@@ -37,14 +39,20 @@ export interface TextParserParts {
     ctx: BodyParserContext,
     contentType: string | undefined
   ) => Promise<unknown>;
+  readonly deliver: (
+    ctx: BodyParserContext,
+    contentType: string | undefined,
+    next?: () => Promise<void>
+  ) => Promise<void>;
 }
 
 /**
- * Create the text parser's middleware and its read function.
+ * Create the text parser's middleware and its read/deliver helpers.
  *
  * @internal
  */
 export function createTextParser(options: TextOptions = {}): TextParserParts {
+  assertOptionKeys(options, ALLOWED_TEXT_KEYS, 'text');
   const {
     limit = DEFAULT_LIMITS.TEXT,
     type = DEFAULT_CONTENT_TYPES.TEXT,
@@ -57,15 +65,13 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
   // Pre-compute configuration
   const limitBytes = parseLimit(limit, DEFAULT_LIMITS.TEXT);
   const types = Array.isArray(type) ? type : [type];
+  const needsBytes = rawBody || verify !== undefined;
 
-  const read = (
-    ctx: BodyParserContext,
-    contentType: string | undefined
-  ): Promise<unknown> => {
-    const rawCharset = extractCharset(contentType) ?? defaultCharset;
-    const encoding = normalizeCharset(rawCharset, 'utf-8');
+  const resolveEncoding = (contentType: string | undefined): string =>
+    normalizeCharset(extractCharset(contentType) ?? defaultCharset, 'utf-8');
 
-    if (!rawBody && verify === undefined && encoding === 'utf-8') {
+  const readWithEncoding = (ctx: BodyParserContext, encoding: string): Promise<unknown> => {
+    if (!needsBytes && encoding === 'utf-8') {
       return readBodyText(ctx, limitBytes);
     }
 
@@ -83,7 +89,29 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
     });
   };
 
-  const middleware = ((
+  const read = (ctx: BodyParserContext, contentType: string | undefined): Promise<unknown> =>
+    readWithEncoding(ctx, resolveEncoding(contentType));
+
+  const deliver = (
+    ctx: BodyParserContext,
+    contentType: string | undefined,
+    next?: () => Promise<void>
+  ): Promise<void> => {
+    const encoding = resolveEncoding(contentType);
+    if (!needsBytes && encoding === 'utf-8') {
+      return readBodyTextMapped(ctx, limitBytes, (str) => {
+        ctx.body = str;
+        return next ? next() : RESOLVED_PROMISE;
+      });
+    }
+
+    return readWithEncoding(ctx, encoding).then((parsed) => {
+      ctx.body = parsed;
+      return next ? next() : RESOLVED_PROMISE;
+    });
+  };
+
+  const middleware = markSkipOnBodyless(((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
@@ -100,13 +128,10 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
       return next ? next() : RESOLVED_PROMISE;
     }
 
-    return read(ctx, contentType).then((parsed) => {
-      ctx.body = parsed;
-      return next ? next() : RESOLVED_PROMISE;
-    });
-  }) as unknown as Middleware;
+    return deliver(ctx, contentType, next);
+  }) as unknown as Middleware);
 
-  return { middleware, read };
+  return { middleware, read, deliver };
 }
 
 /**

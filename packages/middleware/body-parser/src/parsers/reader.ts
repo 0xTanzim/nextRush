@@ -25,6 +25,12 @@ const UTF8_DECODER = new TextDecoder('utf-8');
  */
 interface TextCapableBodySource {
   readTextIfProvenWithin?: (limit: number) => Promise<string | undefined>;
+  readTextMappedWithin?: <T = string>(
+    limit: number,
+    transform?: (text: string) => T | PromiseLike<T>,
+    onReadError?: (err: unknown) => never,
+    onDeclined?: () => Promise<T>
+  ) => Promise<T | undefined>;
 }
 
 function mapBodyReadError(err: unknown, limit: number): Error {
@@ -146,6 +152,16 @@ export function readBodyTextMapped<T>(
 
   try {
     const capable = bodySource as unknown as TextCapableBodySource;
+    if (typeof capable.readTextMappedWithin === 'function') {
+      return capable.readTextMappedWithin(
+        limit,
+        transform,
+        (err: unknown): never => {
+          throw mapBodyReadError(err, limit);
+        },
+        () => readBody(ctx, limit).then((buf) => transform(UTF8_DECODER.decode(buf)))
+      ) as Promise<T>;
+    }
     if (typeof capable.readTextIfProvenWithin === 'function') {
       return capable.readTextIfProvenWithin(limit).then(
         (text) => {

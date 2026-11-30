@@ -9,10 +9,13 @@
 import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
 import {
+  ALLOWED_JSON_KEYS,
+  assertOptionKeys,
   DEFAULT_CONTENT_TYPES,
   DEFAULT_JSON_MAX_DEPTH,
   DEFAULT_LIMITS,
   isBodylessMethod,
+  markSkipOnBodyless,
 } from '../constants.js';
 import { Errors } from '../errors.js';
 import { hasResolvedBody, installLazyReader } from '../lazy.js';
@@ -24,6 +27,84 @@ import { parseLimit } from '../utils/limit.js';
 import { readBody, readBodyTextMapped } from './reader.js';
 
 const DEPTH_RECURSION_CAP = 128;
+
+/**
+ * Stage 1 SIMD bracket gate: counts `{` + `[` via native `indexOf` (memchr).
+ * Returns `true` when total container-opening tokens `<= maxDepth`, proving no
+ * nesting deeper than `maxDepth` exists (provided JSON is syntactically valid;
+ * invalid syntax fails inside `JSON.parse()` with `INVALID_JSON`).
+ */
+function countBracketsSimdWithin(str: string, maxDepth: number): boolean {
+  let count = 0;
+  let pos = 0;
+  while ((pos = str.indexOf('{', pos)) !== -1) {
+    count += 1;
+    if (count > maxDepth) return false;
+    pos += 1;
+  }
+  pos = 0;
+  while ((pos = str.indexOf('[', pos)) !== -1) {
+    count += 1;
+    if (count > maxDepth) return false;
+    pos += 1;
+  }
+  return true;
+}
+
+/**
+ * Stage 2 string-aware pre-parse depth shield: runs only when raw `{` + `[`
+ * exceeds `maxDepth`, skipping string literals via SIMD `indexOf('"')` so deep
+ * `[[[...` DoS payloads reject before `JSON.parse()` without penalizing
+ * bracket-heavy strings or wide shallow arrays.
+ */
+function preScanTight(str: string, maxDepth: number): void {
+  let depth = 0;
+  const len = str.length;
+  for (let i = 0; i < len; i++) {
+    const c = str.charCodeAt(i);
+    if (c === 0x22) {
+      // Inline scan first 16 chars so short JSON keys/values skip JS->C++ indexOf entry.
+      let j = i + 1;
+      const fastEnd = j + 16 < len ? j + 16 : len;
+      let hit = -1;
+      while (j < fastEnd) {
+        const ch = str.charCodeAt(j);
+        if (ch === 0x5c) {
+          j += 2;
+          continue;
+        }
+        if (ch === 0x22) {
+          hit = j;
+          break;
+        }
+        j += 1;
+      }
+      if (hit !== -1) {
+        i = hit;
+        continue;
+      }
+      // Longer or escaped tail string: scan remaining bytes at native memchr speed.
+      let q = str.indexOf('"', i + 1);
+      while (q !== -1) {
+        let bs = q - 1;
+        while (bs > i && str.charCodeAt(bs) === 0x5c) bs -= 1;
+        if (((q - 1 - bs) & 1) === 0) break;
+        q = str.indexOf('"', q + 1);
+      }
+      if (q === -1) return; // Unterminated string — defer syntax error to JSON.parse().
+      i = q;
+      continue;
+    }
+    if (c === 0x7b || c === 0x5b) {
+      depth += 1;
+      if (depth > maxDepth) {
+        throw Errors.jsonDepthExceeded(depth, maxDepth);
+      }
+    } else if (c === 0x7d || c === 0x5d) {
+      if (depth > 0) depth -= 1;
+    }
+  }
+}
 
 function checkJsonDepthIterative(value: unknown, startDepth: number, maxDepth: number): void {
   const values: unknown[] = [value];
@@ -57,8 +138,8 @@ function checkJsonDepthIterative(value: unknown, startDepth: number, maxDepth: n
 }
 
 /**
- * JSON depth checker using stack recursion for shallow payloads (0 temporary arrays)
- * with explicit stack fallback above {@link DEPTH_RECURSION_CAP}.
+ * Post-parse JSON depth check retained solely for custom `reviver` functions
+ * that can synthesize or reshape nested objects during parsing.
  */
 function checkJsonDepth(value: unknown, maxDepth: number, depth = 1): void {
   if (depth > maxDepth) {
@@ -90,12 +171,20 @@ function parseAndCheckJson(
   str: string,
   reviver: JsonOptions['reviver'],
   strict: boolean,
-  maxDepth: number | undefined,
-  depthCheckBytes: number
+  maxDepth: number | undefined
 ): unknown {
   if (str.length === 0) {
     return undefined;
   }
+
+  const checkDepth =
+    maxDepth !== undefined && maxDepth < Infinity && str.length >= 2 * (maxDepth + 1);
+  if (checkDepth && reviver === undefined) {
+    if (!countBracketsSimdWithin(str, maxDepth)) {
+      preScanTight(str, maxDepth);
+    }
+  }
+
   let parsed: unknown;
   try {
     parsed = reviver !== undefined ? JSON.parse(str, reviver) : JSON.parse(str);
@@ -107,12 +196,7 @@ function parseAndCheckJson(
     throw Errors.strictModeViolation();
   }
 
-  if (
-    maxDepth !== undefined &&
-    typeof parsed === 'object' &&
-    parsed !== null &&
-    depthCheckBytes >= 2 * (maxDepth + 1)
-  ) {
+  if (checkDepth && reviver !== undefined && typeof parsed === 'object' && parsed !== null) {
     checkJsonDepth(parsed, maxDepth);
   }
 
@@ -120,27 +204,23 @@ function parseAndCheckJson(
 }
 
 /**
- * The JSON parser's two halves: the middleware and the bare read.
+ * The JSON parser's halves: middleware, eager single-hop deliver, and bare read.
  *
  * @internal
- *
- * @remarks
- * `read` is the eager parser's whole body without detection, assignment or
- * `next()`, so the combined parser and the lazy reader share one implementation
- * of the byte limit, `verify`, decoding, `strict` and the depth guard. Not
- * exported from the package entry point.
  */
 export interface JsonParserParts {
   readonly middleware: Middleware;
   readonly read: (ctx: BodyParserContext) => Promise<unknown>;
+  readonly deliver: (ctx: BodyParserContext, next?: () => Promise<void>) => Promise<void>;
 }
 
 /**
- * Create the JSON parser's middleware and its read function.
+ * Create the JSON parser's middleware and its read/deliver helpers.
  *
  * @internal
  */
 export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
+  assertOptionKeys(options, ALLOWED_JSON_KEYS, 'json');
   const {
     limit = DEFAULT_LIMITS.JSON,
     reviver,
@@ -151,6 +231,12 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     maxDepth = DEFAULT_JSON_MAX_DEPTH,
     lazy = false,
   } = options;
+
+  if (typeof maxDepth !== 'number' || Number.isNaN(maxDepth) || maxDepth < 0) {
+    throw new TypeError(
+      `json(): invalid maxDepth ${String(maxDepth)}. Expected a non-negative number or Infinity.`
+    );
+  }
 
   // Pre-compute configuration
   const limitBytes = parseLimit(limit, DEFAULT_LIMITS.JSON);
@@ -164,7 +250,7 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
   const read = (ctx: BodyParserContext): Promise<unknown> => {
     if (!needsBytes) {
       return readBodyTextMapped(ctx, limitBytes, (str) =>
-        parseAndCheckJson(str, reviver, strict, maxDepth, str.length * 3)
+        parseAndCheckJson(str, reviver, strict, maxDepth)
       );
     }
 
@@ -178,17 +264,25 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
       if (verify) {
         await verify(ctx, toRawBody(buffer), 'utf-8');
       }
-      return parseAndCheckJson(
-        bufferToString(buffer),
-        reviver,
-        strict,
-        maxDepth,
-        buffer.length
-      );
+      return parseAndCheckJson(bufferToString(buffer), reviver, strict, maxDepth);
     });
   };
 
-  const middleware = ((
+  const deliver = (ctx: BodyParserContext, next?: () => Promise<void>): Promise<void> => {
+    if (!needsBytes) {
+      return readBodyTextMapped(ctx, limitBytes, (str) => {
+        ctx.body = parseAndCheckJson(str, reviver, strict, maxDepth);
+        return next ? next() : RESOLVED_PROMISE;
+      });
+    }
+
+    return read(ctx).then((parsed) => {
+      ctx.body = parsed;
+      return next ? next() : RESOLVED_PROMISE;
+    });
+  };
+
+  const middleware = markSkipOnBodyless(((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
@@ -203,27 +297,16 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
       return next ? next() : RESOLVED_PROMISE;
     }
 
-    // Lazy mode installs the reader and continues synchronously; the read
-    // happens only if the application asks for the body (RFC-047).
+    // Lazy mode installs the reader and continues synchronously (RFC-047).
     if (lazy) {
       installLazyReader(ctx, () => read(ctx));
       return next ? next() : RESOLVED_PROMISE;
     }
 
-    if (!needsBytes) {
-      return readBodyTextMapped(ctx, limitBytes, (str) => {
-        ctx.body = parseAndCheckJson(str, reviver, strict, maxDepth, str.length * 3);
-        return next ? next() : RESOLVED_PROMISE;
-      });
-    }
+    return deliver(ctx, next);
+  }) as unknown as Middleware);
 
-    return read(ctx).then((parsed) => {
-      ctx.body = parsed;
-      return next ? next() : RESOLVED_PROMISE;
-    });
-  }) as unknown as Middleware;
-
-  return { middleware, read };
+  return { middleware, read, deliver };
 }
 
 /**

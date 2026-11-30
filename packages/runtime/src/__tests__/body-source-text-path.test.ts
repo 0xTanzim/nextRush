@@ -136,5 +136,31 @@ describe('WebBodySource.readTextIfProvenWithin', () => {
     const chunked = sourceFor('{"chunked":true}');
     await expect(chunked.readTextMappedWithin(1024, (t) => t)).resolves.toBeUndefined();
     expect(chunked.consumed).toBe(false);
+
+    // onDeclined invoked synchronously without marking consumed; onReadError never intercepts transform throws.
+    await expect(
+      chunked.readTextMappedWithin(
+        1024,
+        (t) => t,
+        () => {
+          throw new Error('mapped read err');
+        },
+        async () => 'fallback'
+      )
+    ).resolves.toBe('fallback');
+
+    const handlerErr = new Error('downstream auth failure');
+    const errSource = sourceFor('{"a":1}', { contentLength: 7 });
+    await expect(
+      errSource.readTextMappedWithin(
+        1024,
+        () => {
+          throw handlerErr;
+        },
+        () => {
+          throw new Error('should NOT intercept transform error');
+        }
+      )
+    ).rejects.toBe(handlerErr);
   });
 });
