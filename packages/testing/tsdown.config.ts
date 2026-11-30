@@ -26,7 +26,6 @@ export default defineConfig({
     '@nextrush/di',
     '@nextrush/router',
     '@nextrush/types',
-    'reflect-metadata',
   ],
   },
 });

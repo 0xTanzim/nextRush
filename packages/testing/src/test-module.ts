@@ -1,11 +1,10 @@
-import 'reflect-metadata';
 import { Application } from '@nextrush/core';
 import { Router } from '@nextrush/router';
 import { createContainer } from '@nextrush/di';
 import type { Container, Constructor, Token } from '@nextrush/di';
-import { registerControllers, MemorySource } from '@nextrush/class';
-import type { ModuleProvider } from '@nextrush/class';
-import type { Context } from '@nextrush/types';
+import { registerControllers } from '@nextrush/class';
+import type { ModuleProviderInput } from '@nextrush/class';
+import type { Container as CoreContainer, Context } from '@nextrush/types';
 import { vi } from 'vitest';
 
 /** A factory function compatible with the DI container's FactoryProvider. */
@@ -35,8 +34,8 @@ interface OverrideBuilder {
  * Configuration for creating a test module.
  */
 export interface TestModuleConfig {
-  controllers?: Function[];
-  providers?: ModuleProvider[];
+  controllers?: Constructor[];
+  providers?: ModuleProviderInput[];
 }
 
 /**
@@ -209,41 +208,23 @@ export class TestModuleBuilder {
     }
 
     const router = new Router();
-    const app = new Application({ router, container });
+    const app = new Application({ router, container: container as unknown as CoreContainer });
 
-    const source = new MemorySource(this.config.controllers ?? []);
-    await registerControllers(app, { source, container });
+    registerControllers(app, this.config.controllers ?? [], { container });
 
     return new TestModuleRef(app, router, container);
   }
 }
 
 /** Register a module provider (bare class or provider config) into the container. */
-function registerProvider(provider: ModuleProvider, container: Container): void {
+function registerProvider(provider: ModuleProviderInput, container: Container): void {
   if (typeof provider === 'function') {
     const cls = provider as Constructor;
     container.register(cls, { useClass: cls });
     return;
   }
 
-  const scope = provider.scope;
-  const options = scope ? { scope } : undefined;
-
-  if ('useValue' in provider) {
-    container.register(provider.provide, { useValue: provider.useValue });
-    return;
-  }
-  if (provider.useFactory) {
-    container.register(
-      provider.provide,
-      { useFactory: provider.useFactory, inject: provider.inject },
-      options
-    );
-    return;
-  }
-  if (provider.useClass) {
-    container.register(provider.provide, { useClass: provider.useClass }, options);
-  }
+  container.register(provider.provide, provider.provider, provider.options);
 }
 
 /** Register a recorded override into the container. */

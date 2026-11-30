@@ -45,7 +45,7 @@ const controllers = Array.from({ length: n }, (_, i) => makeController(i));
 const app = createApp({ router: createRouter() });
 
 const start = process.hrtime.bigint();
-await registerControllers(app, { controllers });
+registerControllers(app, controllers);
 const end = process.hrtime.bigint();
 
 const bootMs = Number(end - start) / 1_000_000;

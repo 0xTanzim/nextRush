@@ -26,12 +26,10 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
-    "@nextrush/core": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/errors": "workspace:*",
     "@nextrush/router": "workspace:*",
-    "@nextrush/types": "workspace:*",
-    "reflect-metadata": "catalog:runtime"
+    "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
     "tsdown": "catalog:tooling",

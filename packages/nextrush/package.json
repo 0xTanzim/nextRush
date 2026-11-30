@@ -83,8 +83,7 @@
   "peerDependencies": {
     "@nextrush/adapter-nextjs": "workspace:^",
     "@nextrush/class": "workspace:^",
-    "@nextrush/di": "workspace:^",
-    "reflect-metadata": "catalog:runtime"
+    "@nextrush/di": "workspace:^"
   },
   "peerDependenciesMeta": {
     "@nextrush/adapter-nextjs": {
@@ -94,9 +93,6 @@
       "optional": true
     },
     "@nextrush/di": {
-      "optional": true
-    },
-    "reflect-metadata": {
       "optional": true
     }
   },

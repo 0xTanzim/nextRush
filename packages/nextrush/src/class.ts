@@ -57,7 +57,6 @@ let di: DiModule;
 let cls: ClassModule;
 
 try {
-  await import('reflect-metadata');
   di = await import('@nextrush/di');
   cls = await import('@nextrush/class');
 } catch (err) {
@@ -96,11 +95,15 @@ export type {
 export const All = cls.All;
 export const Body = cls.Body;
 export const Controller = cls.Controller;
+export const defineController = cls.defineController;
 export const Module = cls.Module;
-export const createCustomParamDecorator = cls.createCustomParamDecorator;
 export const Ctx = cls.Ctx;
 export const Delete = cls.Delete;
+export const Deprecated = cls.Deprecated;
+export const DuplicateRouteError = cls.DuplicateRouteError;
+export const Endpoint = cls.Endpoint;
 export const Get = cls.Get;
+export const GuardForbiddenError = cls.GuardForbiddenError;
 export const Head = cls.Head;
 export const Header = cls.Header;
 export const HttpCode = cls.HttpCode;
@@ -111,48 +114,62 @@ export const Post = cls.Post;
 export const Put = cls.Put;
 export const Query = cls.Query;
 export const Redirect = cls.Redirect;
-export const Req = cls.Req;
-export const Res = cls.Res;
 export const SetHeader = cls.SetHeader;
+export const Summary = cls.Summary;
+export const Tags = cls.Tags;
 export const UseGuard = cls.UseGuard;
 export const Catch = cls.Catch;
 export const UseFilter = cls.UseFilter;
 export const UseInterceptor = cls.UseInterceptor;
+export const UseMiddleware = cls.UseMiddleware;
+export const Validate = cls.Validate;
+export const Validated = cls.Validated;
+export const ValidationError = cls.ValidationError;
 export const isOnInit = cls.isOnInit;
+export const isOnRequestEnd = cls.isOnRequestEnd;
 export const isOnShutdown = cls.isOnShutdown;
 export const getModuleMetadata = cls.getModuleMetadata;
-export const isModule = cls.isModule;
 export const registerControllers = cls.registerControllers;
 export const registerModule = cls.registerModule;
+export const ROUTE_CONTEXT = cls.ROUTE_CONTEXT;
+export const ROUTE_METADATA = cls.ROUTE_METADATA;
 
 export type {
-  // Decorators
-  BodyOptions,
+  AppLike,
+  ApplicationGraph,
   CanActivate,
+  CompiledRoute,
+  ControllerDefinitionInput,
   ControllerMetadata,
-  ControllerOptions,
-  ControllerRouteMetadata,
-  CustomParamExtractor,
   ExceptionFilter,
+  ExtensionLike,
   GuardContext,
   GuardFn,
-  HeaderOptions,
+  HttpMethod,
   Interceptor,
+  InterceptorFn,
+  MiddlewareFn,
   ModuleMetadata,
-  ModuleOptions,
-  ModuleProvider,
-  ModuleProviderConfig,
-  ParamMetadata,
-  ParamOptions,
+  ModuleProviderInput,
+  OnInit,
+  OnRequestEnd,
+  OnShutdown,
+  ParamDescriptor,
   ParamSource,
-  QueryOptions,
-  /** @deprecated Use ControllerRouteMetadata. Removed in the next major. */
+  RedirectMetadata,
+  RegisterOptions,
+  RegisteredApplication,
+  RouteContext,
+  RouteDefinitionInput,
+  RouteDocMetadata,
+  RouteHandler,
   RouteMetadata,
   RouteOptions,
-  TransformFn,
-  OnInit,
-  OnShutdown,
-  // Controllers
-  ControllersOptions,
-  ModuleRegistrationOptions,
+  RouteValidationConfig,
+  StandardSchemaIssue,
+  StandardSchemaResult,
+  StandardSchemaV1,
+  ValidateOptions,
+  ValidationInput,
+  ValidationTargetSpec,
 } from '@nextrush/class';

@@ -1,50 +1,11 @@
 /**
- * @nextrush/di
- *
- * Lightweight dependency injection container for NextRush.
- *
- * Features:
- * - Constructor injection with automatic resolution
- * - Singleton and transient scopes
- * - Circular dependency detection
- * - Production-grade error messages
- * - Full TypeScript support
- *
- * @example
- * ```typescript
- * import { Service, Repository, container, inject } from '@nextrush/di';
- *
- * @Repository()
- * class UserRepository {
- *   findAll() {
- *     return [{ id: 1, name: 'Alice' }];
- *   }
- * }
- *
- * @Service()
- * class UserService {
- *   constructor(private repo: UserRepository) {}
- *
- *   getUsers() {
- *     return this.repo.findAll();
- *   }
- * }
- *
- * // Resolve with automatic dependency injection
- * const userService = container.resolve(UserService);
- * console.log(userService.getUsers());
- * ```
- *
- * @packageDocumentation
+ * @nextrush/di v4.2 — Zero-dependency, Data-Oriented boot-compiled DI container
+ * with zero-slot tree request graphs, compact per-route slot tables, boot-time
+ * module visibility enforcement, and RFC-009 / RFC-022 / OnRequestEnd lifecycles.
  */
 
-// Re-export reflect-metadata for consumers
-import 'reflect-metadata';
+export { container, createContainer, registerClass } from './container.js';
 
-// Container
-export { container, createContainer } from './container.js';
-
-// Decorators
 export {
   Config,
   Injectable,
@@ -52,37 +13,70 @@ export {
   Repository,
   Service,
   delay,
-  getConfigPrefix,
-  getOptionalParams,
-  getServiceScope,
-  getServiceType,
-  hasServiceMetadata,
   inject,
-  isParameterOptional,
-  markInjectable,
 } from './decorators.js';
 
-// Types
-export type {
-  ClassProvider,
-  ConfigOptions,
-  Constructor,
-  Container,
-  FactoryProvider,
-  Provider,
-  RegisterOptions,
-  Scope,
-  ServiceOptions,
-  Token,
-  ValueProvider,
-} from './types.js';
-
-export { METADATA_KEYS } from './types.js';
-
-// Errors
 export {
   CircularDependencyError,
   DIError,
   DependencyResolutionError,
   InvalidProviderError,
+  MissingDependencyMetadataError,
+  ModuleVisibilityError,
+  formatToken,
 } from './errors.js';
+
+export {
+  TeardownTimeoutError,
+  hasPrototypeOnRequestEnd,
+  isOnInit,
+  isOnRequestEnd,
+  isOnShutdown,
+} from './lifecycle.js';
+
+export {
+  METADATA_KEYS,
+  getConfigPrefix,
+  getOptionalParams,
+  getServiceScope,
+  getServiceType,
+  hasServiceMetadata,
+  isDelayedToken,
+  isMarkedInjectable,
+  isParameterOptional,
+  markInjectable,
+  readDependencies,
+  unwrapDelayedToken,
+} from './metadata.js';
+
+export type {
+  AbstractConstructor,
+  ClassProvider,
+  CompileOptions,
+  CompiledContainer,
+  CompiledRoutePlan,
+  ConfigOptions,
+  Constructor,
+  Container,
+  DelayedToken,
+  DependencySpec,
+  FactoryProvider,
+  InjectionDescriptor,
+  ModuleVisibilityNode,
+  OnInit,
+  OnRequestEnd,
+  OnShutdown,
+  Provider,
+  RegisterOptions,
+  RequestScope,
+  RouteAllocationPlan,
+  RoutePlanOptions,
+  RouteScopedResolver,
+  Scope,
+  ServiceKind,
+  ServiceOptions,
+  ShutdownOptions,
+  StaticInjectableConstructor,
+  Token,
+  ValueProvider,
+} from './types.js';

@@ -26,7 +26,7 @@ describe('functional install footprint (manifest-level)', () => {
     expect(pkg.dependencies?.['reflect-metadata']).toBeUndefined();
   });
 
-  it('declares @nextrush/class, @nextrush/di, @nextrush/adapter-nextjs, and reflect-metadata as OPTIONAL peer dependencies', async () => {
+  it('declares @nextrush/class, @nextrush/di, and @nextrush/adapter-nextjs as OPTIONAL peer dependencies', async () => {
     const pkgJsonUrl = new URL('../../package.json', import.meta.url);
     const pkg = JSON.parse(await readFile(pkgJsonUrl, 'utf8')) as {
       peerDependencies?: Record<string, string>;
@@ -37,11 +37,11 @@ describe('functional install footprint (manifest-level)', () => {
       '@nextrush/class',
       '@nextrush/di',
       '@nextrush/adapter-nextjs',
-      'reflect-metadata',
     ]) {
       expect(pkg.peerDependencies?.[name]).toBeDefined();
       expect(pkg.peerDependenciesMeta?.[name]?.optional).toBe(true);
     }
+    expect(pkg.peerDependencies?.['reflect-metadata']).toBeUndefined();
   });
 
   it('the functional (.) entry still resolves and works with the class peers absent', async () => {

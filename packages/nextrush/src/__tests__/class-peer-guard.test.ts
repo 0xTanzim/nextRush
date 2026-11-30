@@ -18,8 +18,8 @@ describe('nextrush/class resolution guard', () => {
     const message = describeMissingClassPeerError(new Error("Cannot find module '@nextrush/class'"));
 
     expect(message).toContain('@nextrush/class');
-    expect(message).toContain('reflect-metadata');
-    expect(message).toMatch(/pnpm add @nextrush\/class reflect-metadata/);
+    expect(message).toContain('@nextrush/di');
+    expect(message).toMatch(/pnpm add @nextrush\/class @nextrush\/di/);
   });
 
   it('passes through an unrelated error unchanged (only guards the specific missing-peer case)', async () => {

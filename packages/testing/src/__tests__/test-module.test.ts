@@ -1,4 +1,3 @@
-import 'reflect-metadata';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Controller, Get, Service, UseGuard, inject } from '@nextrush/class';
 import { CanActivate } from '@nextrush/di';
@@ -92,7 +91,7 @@ describe('TestModule', () => {
       };
 
       const testModule = createTestModule({
-        providers: [UserService],
+        providers: [UserService, RequestIdService],
         controllers: [UserController],
       })
         .override(UserService)
@@ -120,7 +119,7 @@ describe('TestModule', () => {
       }
 
       const testModule = createTestModule({
-        providers: [UserService],
+        providers: [UserService, RequestIdService],
         controllers: [UserController],
       })
         .override(UserService)
@@ -136,7 +135,7 @@ describe('TestModule', () => {
 
     it('should override a service with a factory', async () => {
       const testModule = createTestModule({
-        providers: [UserService],
+        providers: [UserService, RequestIdService],
         controllers: [UserController],
       })
         .override(UserService)
@@ -259,7 +258,7 @@ describe('TestModule', () => {
   describe('(e) a request-scoped service is fresh per request() call', () => {
     it('should create a fresh instance per request', async () => {
       const testModule = createTestModule({
-        providers: [RequestIdService],
+        providers: [UserService, RequestIdService],
         controllers: [UserController],
       });
 

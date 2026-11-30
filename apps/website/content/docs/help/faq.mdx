@@ -30,7 +30,7 @@ Different stacks optimize for different defaults: Express stays minimal, NestJS 
 
 ### Why zero dependencies?
 
-External dependencies are the largest source of supply chain vulnerabilities and breaking changes. By implementing everything internally, NextRush controls its entire surface area. The only runtime dependencies across the core/adapter/middleware line are `reflect-metadata` (required for decorator-based DI) and, inside `@nextrush/di`, `tsyringe` (the DI container it wraps). See [Package Hierarchy](/docs/architecture/package-hierarchy) for the full dependency chain.
+External dependencies are the largest source of supply chain vulnerabilities and breaking changes. By implementing everything internally — including NextRush's boot-compiled `@nextrush/di` container — NextRush has zero external runtime dependencies across the core, adapter, middleware, and class/DI layers. See [Package Hierarchy](/docs/architecture/package-hierarchy) for the full dependency chain.
 
 ### Why both functional and class-based styles?
 

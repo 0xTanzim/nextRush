@@ -42,6 +42,7 @@ class GreeterService {
 
 @Controller('/di')
 class DiController {
+  static readonly inject = [GreeterService] as const;
   constructor(private readonly greeter: GreeterService) {}
 
   @Get()
@@ -52,7 +53,7 @@ class DiController {
 
 const router = createRouter();
 const app = createApp({ router });
-await registerControllers(app, { controllers: [DiController] });
+registerControllers(app, [DiController], { providers: [GreeterService] });
 listen(app, Number(process.env.PORT ?? 8080));
 `;
 

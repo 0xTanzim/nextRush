@@ -64,12 +64,10 @@ export default defineConfig({
   },
   deps: {
     neverBundle: [
-    '@nextrush/core',
-    '@nextrush/di',
-    '@nextrush/errors',
-    '@nextrush/router',
-    '@nextrush/types',
-    'reflect-metadata',
-  ],
+      '@nextrush/di',
+      '@nextrush/errors',
+      '@nextrush/router',
+      '@nextrush/types',
+    ],
   },
 });

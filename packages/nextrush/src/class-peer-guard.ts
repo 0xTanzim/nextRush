@@ -9,7 +9,7 @@
  * the missing package and the exact install command, without swallowing unrelated errors.
  */
 
-const MISSING_MODULE_PATTERN = /Cannot find (?:module|package) '(@nextrush\/class|@nextrush\/di|reflect-metadata)'/;
+const MISSING_MODULE_PATTERN = /Cannot find (?:module|package) '(@nextrush\/class|@nextrush\/di)'/;
 
 /**
  * Given an error thrown while loading `nextrush/class`, return an actionable message if it is
@@ -23,8 +23,8 @@ export function describeMissingClassPeerError(err: unknown): string | null {
   }
 
   return (
-    'nextrush/class requires @nextrush/class and reflect-metadata as optional peer ' +
+    'nextrush/class requires @nextrush/class and @nextrush/di as optional peer ' +
     'dependencies, which are not installed in this project. Install them:\n' +
-    '  pnpm add @nextrush/class reflect-metadata'
+    '  pnpm add @nextrush/class @nextrush/di'
   );
 }

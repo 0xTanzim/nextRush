@@ -1,76 +1,322 @@
-/**
- * @nextrush/class - Type Definitions (barrel)
- *
- * Aggregates the per-concern type modules so existing `from './types.js'`
- * imports (within this package and downstream) keep resolving unchanged.
- * Definitions live in the cohesive sibling modules re-exported below.
- */
-
-// Controller concern
-export type {
-  ControllerMetadata,
-  ControllerOptions,
-  MiddlewareRef,
-} from './decorators/controller-types.js';
-
-// Route concern
-export type {
-  ControllerRouteMetadata,
-  RedirectMetadata,
-  ResponseHeaderMetadata,
-  RouteMethods,
-  RouteOptions,
-} from './decorators/route-types.js';
-// Re-exporting the deprecated alias itself (for the one-minor backward-compat window) is not a
-// violation of the deprecation — the rule should only fire on NEW consumers of the old name.
-// eslint-disable-next-line @typescript-eslint/no-deprecated
-export type { RouteMetadata } from './decorators/route-types.js';
-
-// Parameter concern
-export type {
-  BodyOptions,
-  CustomParamExtractor,
-  HeaderOptions,
-  ParamMetadata,
-  ParamOptions,
-  ParamSource,
-  QueryOptions,
-  TransformFn,
-} from './binding/param-types.js';
-
-// Guard concern
-export type {
-  CanActivate,
+import type {
+  CompiledContainer,
   Constructor,
-  Guard,
-  GuardContext,
-  GuardFn,
-  GuardMetadata,
-} from './guards/guard-types.js';
+  Container,
+  Provider,
+  RegisterOptions as DIRegisterOptions,
+  RouteAllocationPlan,
+  Scope,
+  ShutdownOptions,
+  Token,
+} from '@nextrush/di';
+import {
+  BODY_READER,
+  ROUTE_METADATA,
+  type BodyReaderCarrier,
+  type HttpMethod as CoreHttpMethod,
+  type RouteMetadata as CoreRouteMetadata,
+  type StandardSchemaIssue,
+  type StandardSchemaResult,
+  type StandardSchemaV1,
+} from '@nextrush/types';
 
-// Exception filter concern
+export type HttpMethod = CoreHttpMethod | 'ALL';
+
+export { BODY_READER, ROUTE_METADATA };
 export type {
-  ExceptionFilter,
-  ExceptionFilterClass,
-  FilterMetadata,
-} from './filters/filter-types.js';
+  BodyReaderCarrier,
+  StandardSchemaIssue,
+  StandardSchemaResult,
+  StandardSchemaV1,
+};
 
-// Interceptor concern
-export type {
-  Interceptor,
-  InterceptorClass,
-  InterceptorMetadata,
-} from './interceptors/interceptor-types.js';
+/**
+ * Request-scoped DI token for injecting the active `RouteContext` into any
+ * request-scoped service or controller (Edge-safe, zero `AsyncLocalStorage`,
+ * passed directly in a register for tree/compact route plans!).
+ */
+export const ROUTE_CONTEXT: unique symbol = Symbol.for('nextrush:class:routeContext') as never;
 
-// Service lifecycle concern
-export type { OnInit, OnShutdown } from './lifecycle/lifecycle-types.js';
+export interface ValidationTargetSpec {
+  readonly body?: StandardSchemaV1;
+  readonly query?: StandardSchemaV1;
+  readonly params?: StandardSchemaV1;
+}
 
-// Runtime values (metadata keys + type-guard helpers)
-export {
-  DECORATOR_METADATA_KEYS,
-  isGuardClass,
-  isValidHttpMethod,
-  isValidParamSource,
-} from './metadata/metadata-keys.js';
+export type ValidationInput = StandardSchemaV1 | ValidationTargetSpec;
 
-export { isOnInit, isOnShutdown } from './lifecycle/lifecycle-types.js';
+export interface ValidateOptions {
+  readonly errorStatus?: number;
+}
+
+export interface RouteValidationConfig {
+  readonly spec: ValidationTargetSpec;
+  readonly options?: ValidateOptions;
+}
+
+/**
+ * Universal renderer-agnostic route metadata (RFC-002).
+ */
+export interface RouteDocMetadata {
+  readonly request?: {
+    readonly body?: StandardSchemaV1;
+    readonly query?: StandardSchemaV1;
+    readonly params?: StandardSchemaV1;
+  };
+  readonly responses?: Readonly<Record<number, StandardSchemaV1>>;
+  readonly summary?: string;
+  readonly description?: string;
+  readonly tags?: readonly string[];
+  readonly deprecated?: boolean;
+  readonly visibility?: 'public' | 'internal';
+}
+
+/**
+ * Minimal portable structural context compatible with NextRush's core Context
+ * across Node, Bun, Deno, and Edge adapters.
+ */
+export interface RouteContext {
+  readonly method: string;
+  readonly path: string;
+  readonly url?: string;
+  readonly params: Readonly<Record<string, string>>;
+  readonly query: Readonly<Record<string, string | readonly string[] | undefined>>;
+  readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
+  readonly body?: unknown;
+  readonly state: Record<string, unknown>;
+  readonly responded?: boolean;
+  status: number;
+  [BODY_READER]?: (() => Promise<unknown>) | undefined;
+
+  /**
+   * Lazy header reader (avoids materializing the full `headers` dictionary).
+   */
+  get?(name: string): string | undefined;
+
+  /**
+   * Optional lazy body reader compatible with RFC-047 (`@nextrush/body-parser`).
+   */
+  readBody?(): Promise<unknown>;
+
+  set(name: string, value: string): unknown;
+  json(data: unknown, status?: number): unknown;
+  send(data?: unknown, status?: number): unknown;
+  redirect?(url: string, status?: number): unknown;
+}
+
+export type RouteHandler = ((ctx: RouteContext) => unknown | Promise<unknown>) & {
+  [ROUTE_METADATA]?: CoreRouteMetadata;
+};
+
+export type MiddlewareFn = (
+  ctx: RouteContext,
+  next: () => unknown | Promise<unknown>,
+) => unknown | Promise<unknown>;
+
+export interface ExtensionLike {
+  readonly name: string;
+  setup(): void | Promise<void>;
+  destroy?(): void | Promise<void>;
+}
+
+/**
+ * Minimal structural interface satisfied by NextRush `Application` and `Router`.
+ */
+export interface AppLike {
+  readonly router?: {
+    options?: ((path: string, handler: never) => unknown) | object;
+  };
+  route?(...args: never[]): unknown;
+  get?(path: string, handler: never): unknown;
+  post?(path: string, handler: never): unknown;
+  put?(path: string, handler: never): unknown;
+  patch?(path: string, handler: never): unknown;
+  delete?(path: string, handler: never): unknown;
+  head?(path: string, handler: never): unknown;
+  options?: ((path: string, handler: never) => unknown) | object;
+  all?(path: string, handler: never): unknown;
+  extend?(extension: ExtensionLike): unknown;
+  onClose?(hook: () => void | Promise<void>): unknown;
+}
+
+/**
+ * Zero-copy read-only guard view over `RouteContext`.
+ */
+export interface GuardContext {
+  readonly method: string;
+  readonly path: string;
+  readonly url: string | undefined;
+  readonly params: Readonly<Record<string, string>>;
+  readonly query: Readonly<Record<string, string | readonly string[] | undefined>>;
+  readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
+  readonly body: unknown;
+  readonly state: Record<string, unknown>;
+  get(name: string): string | undefined;
+}
+
+export interface CanActivate {
+  canActivate(ctx: GuardContext): boolean | Promise<boolean>;
+}
+
+export type GuardFn = (ctx: GuardContext) => boolean | Promise<boolean>;
+
+export type GuardInput = Constructor<CanActivate> | CanActivate | GuardFn;
+
+export interface Interceptor {
+  intercept(
+    ctx: RouteContext,
+    next: () => unknown | Promise<unknown>,
+  ): unknown | Promise<unknown>;
+}
+
+export type InterceptorFn = (
+  ctx: RouteContext,
+  next: () => unknown | Promise<unknown>,
+) => unknown | Promise<unknown>;
+
+export type InterceptorInput = Constructor<Interceptor> | Interceptor | InterceptorFn;
+
+export type ErrorConstructor<E extends Error = Error> = abstract new (...args: never[]) => E;
+
+export interface ExceptionFilter<TError = unknown> {
+  catch(error: TError, ctx: RouteContext): unknown | Promise<unknown>;
+}
+
+export type FilterInput = Constructor<ExceptionFilter> | ExceptionFilter;
+
+export type ParamSource = 'param' | 'query' | 'body' | 'header' | 'ctx' | 'validated';
+
+export interface ParamDescriptor {
+  readonly index: number;
+  readonly source: ParamSource;
+  readonly key?: string;
+}
+
+export interface RedirectMetadata {
+  readonly url: string;
+  readonly status: number;
+}
+
+export interface RouteMetadata {
+  readonly method: HttpMethod;
+  readonly path: string;
+  readonly handlerName: string | symbol;
+  readonly params: readonly ParamDescriptor[];
+  readonly statusCode?: number;
+  readonly headers?: readonly (readonly [string, string])[];
+  readonly redirect?: RedirectMetadata;
+  readonly guards: readonly GuardInput[];
+  readonly interceptors: readonly InterceptorInput[];
+  readonly middlewares: readonly MiddlewareFn[];
+  readonly filters: readonly FilterInput[];
+  readonly validations: readonly RouteValidationConfig[];
+  readonly doc?: RouteDocMetadata;
+}
+
+export interface ControllerMetadata {
+  readonly target: Constructor;
+  readonly prefix: string;
+  readonly routes: readonly RouteMetadata[];
+  readonly guards: readonly GuardInput[];
+  readonly interceptors: readonly InterceptorInput[];
+  readonly middlewares: readonly MiddlewareFn[];
+  readonly filters: readonly FilterInput[];
+  readonly tags?: readonly string[];
+}
+
+export interface ProviderRegistration<T = unknown> {
+  readonly provide: Token<T>;
+  readonly provider: Provider<T>;
+  readonly options?: DIRegisterOptions;
+}
+
+export type ModuleProviderInput = Constructor | ProviderRegistration;
+
+export interface ModuleMetadata {
+  readonly imports?: readonly Constructor[];
+  readonly providers?: readonly ModuleProviderInput[];
+  readonly exports?: readonly Token[];
+  readonly controllers?: readonly Constructor[];
+}
+
+export interface RouteDefinitionInput<TInstance extends object> {
+  readonly method: HttpMethod;
+  readonly path?: string;
+  readonly handler: keyof TInstance & (string | symbol);
+  readonly params?: readonly Omit<ParamDescriptor, 'index'>[];
+  readonly statusCode?: number;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly redirect?: RedirectMetadata;
+  readonly guards?: readonly GuardInput[];
+  readonly interceptors?: readonly InterceptorInput[];
+  readonly middlewares?: readonly MiddlewareFn[];
+  readonly filters?: readonly FilterInput[];
+  readonly validate?: ValidationInput;
+  readonly validateOptions?: ValidateOptions;
+  readonly endpoint?: RouteDocMetadata;
+}
+
+export interface ControllerDefinitionInput<TInstance extends object> {
+  readonly target: Constructor<TInstance>;
+  readonly prefix?: string;
+  readonly guards?: readonly GuardInput[];
+  readonly interceptors?: readonly InterceptorInput[];
+  readonly middlewares?: readonly MiddlewareFn[];
+  readonly filters?: readonly FilterInput[];
+  readonly tags?: readonly string[];
+  readonly routes: readonly RouteDefinitionInput<TInstance>[];
+}
+
+export interface CompiledRoute {
+  readonly key: string;
+  readonly method: HttpMethod;
+  readonly path: string;
+  readonly controllerName: string;
+  readonly handlerName: string;
+  readonly moduleName?: string;
+  readonly effectiveScope: Scope;
+  /**
+   * Data-Oriented DI allocation strategy selected for this route at boot time:
+   * - `'none'`: pure singleton/transient route (0 slots)
+   * - `'tree'`: request-scoped tree with 0 slot-array allocations (stack/register only!)
+   * - `'compact'`: contiguous per-route local slot array `0..localSlotCount-1`
+   * - `'full'`: full container slot table fallback for dynamic `useFactory`
+   */
+  readonly allocationPlan: RouteAllocationPlan;
+  readonly localSlotCount: number;
+  readonly hasRequestDisposers: boolean;
+  readonly paramCount: number;
+  readonly guardCount: number;
+  readonly interceptorCount: number;
+  readonly filterCount: number;
+  readonly hasValidation: boolean;
+  readonly metadata?: RouteDocMetadata;
+  readonly handler: RouteHandler;
+}
+
+export interface ApplicationGraph {
+  readonly routes: readonly CompiledRoute[];
+  readonly modules: readonly string[];
+  readonly requestSlotCount: number;
+  readonly hasLifecycleHooks: boolean;
+}
+
+export interface RegisterOptions {
+  readonly container?: Container;
+  readonly providers?: readonly ModuleProviderInput[];
+  readonly guards?: readonly GuardInput[];
+  readonly interceptors?: readonly InterceptorInput[];
+  readonly middlewares?: readonly MiddlewareFn[];
+  readonly filters?: readonly FilterInput[];
+  readonly strictScopes?: 'bubble' | 'error';
+  readonly prefix?: string;
+}
+
+export interface RegisteredApplication {
+  readonly graph: ApplicationGraph;
+  readonly container: Container;
+  readonly compiled: CompiledContainer;
+  init(): Promise<void>;
+  shutdown(options?: ShutdownOptions): Promise<Error[]>;
+  [Symbol.asyncDispose](): Promise<void>;
+}

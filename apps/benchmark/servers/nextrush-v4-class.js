@@ -223,7 +223,7 @@ app.get('/static/bench.txt', async (ctx) => {
   await sendFile(ctx, 'bench.txt');
 });
 
-await registerControllers(app, { controllers: [BenchController] });
+registerControllers(app, [BenchController]);
 
 // Idiomatic error handler — invoked only when a route throws (no per-request
 // cost), identical mechanism to the functional server.

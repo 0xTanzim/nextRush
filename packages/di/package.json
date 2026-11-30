@@ -26,9 +26,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@nextrush/types": "workspace:*",
-    "reflect-metadata": "catalog:runtime",
-    "tsyringe": "^4.10.0"
+    "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
     "tsdown": "catalog:tooling",

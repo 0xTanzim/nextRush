@@ -865,9 +865,6 @@ importers:
 
   packages/class:
     dependencies:
-      '@nextrush/core':
-        specifier: workspace:*
-        version: link:../core
       '@nextrush/di':
         specifier: workspace:*
         version: link:../di
@@ -880,9 +877,6 @@ importers:
       '@nextrush/types':
         specifier: workspace:*
         version: link:../types
-      reflect-metadata:
-        specifier: catalog:runtime
-        version: 0.2.2
     devDependencies:
       tsdown:
         specifier: catalog:tooling
@@ -962,12 +956,6 @@ importers:
       '@nextrush/types':
         specifier: workspace:*
         version: link:../types
-      reflect-metadata:
-        specifier: catalog:runtime
-        version: 0.2.2
-      tsyringe:
-        specifier: ^4.10.0
-        version: 4.10.0
       typescript:
         specifier: '>=5.0.0'
         version: 7.0.2
@@ -1503,9 +1491,6 @@ importers:
       '@nextrush/types':
         specifier: workspace:*
         version: link:../types
-      reflect-metadata:
-        specifier: catalog:runtime
-        version: 0.2.2
     devDependencies:
       tsdown:
         specifier: catalog:tooling
@@ -6757,9 +6742,6 @@ packages:
       unrun:
         optional: true
 
-  tslib@1.14.1:
-    resolution: {integrity: sha512-Xni35NKzjgMrwevysHTCArtLDpPvye8zV/0E4EyYn43P7/7qvQwPh9BGkHewbMulVntbigmcT7rdX3BNo9wRJg==}
-
   tslib@2.9.1:
     resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
 
@@ -6771,10 +6753,6 @@ packages:
     resolution: {integrity: sha512-Yiex1Ovn8z2xPpOWckIiysV1SSyRMY9BkLF++q0yKiDxCqRhosKfMg3janKkiLBwZ5c/YryloKwGZcrEmtwxKw==}
     engines: {node: '>=18.0.0'}
     hasBin: true
-
-  tsyringe@4.10.0:
-    resolution: {integrity: sha512-axr3IdNuVIxnaK5XGEUFTu3YmAQ6lllgrvqfEoR16g/HGnYY/6We4oWENtAnzK6/LpJ2ur9PAb80RBt7/U4ugw==}
-    engines: {node: '>= 6.0.0'}
 
   turbo@2.11.13:
     resolution: {integrity: sha512-2EZ8StW6tqaj71HGF60oUOmJrPQHidmZ5dcwv2VORofya9JthVrfZhxbzRMx/QxjPwYi754i2h5RFsZSDzpnaQ==}
@@ -12439,8 +12417,6 @@ snapshots:
       - tsrs
       - vue-tsc
 
-  tslib@1.14.1: {}
-
   tslib@2.9.1: {}
 
   tsscmp@1.0.6: {}
@@ -12451,10 +12427,6 @@ snapshots:
     optionalDependencies:
       fsevents: 2.3.3
     optional: true
-
-  tsyringe@4.10.0:
-    dependencies:
-      tslib: 1.14.1
 
   turbo@2.11.13:
     optionalDependencies:

@@ -10,8 +10,8 @@ Dependency injection is implemented in `@nextrush/di` and used by `nextrush/clas
 re-exports only the core DI surface — `Service`, `Repository`, `container`, `createContainer`,
 `inject`, and the `Container` type. Everything else on this page (`@Config`, `@Injectable`,
 `@Optional`, `delay`, error classes, and the metadata utilities) is **not** re-exported by
-`nextrush/class` — import it directly from `@nextrush/di`. `@nextrush/di` wraps
-[tsyringe](https://github.com/microsoft/tsyringe) with enhanced error
+`nextrush/class` — import it directly from `@nextrush/di`. `@nextrush/di` is NextRush's
+zero-dependency, boot-compiled DI container with enhanced error
 messages, O(1) circular-dependency detection, semantic decorators (`@Service`, `@Repository`,
 `@Config`), and optional dependencies. This page is the API reference — signatures, options, and
 behavior. For the problem DI solves, the mental model, and when to reach for it, see
