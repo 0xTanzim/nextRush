@@ -7,8 +7,9 @@
 // each stage module owns only its own measurement.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appliesTo } from './budget-rules.mjs';
 import { coversRuntime } from './known-failures.mjs';
@@ -31,8 +32,18 @@ export function runtimeArgs(rt, file) {
  *           prev: object, argv: string[], selectedStages?: string[], built?: boolean }} options
  */
 export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selectedStages = [], built = false }) {
-  const out = join(here, '.out');
-  mkdirSync(out, { recursive: true });
+  const stateDir = join(here, '.out');
+  mkdirSync(stateDir, { recursive: true });
+  // Write all bundled .js / capnp / lua scratch artifacts to OS tmpdir rather than the
+  // workspace so IDE language servers and file watchers never parse 70k+ lines of bundles.
+  const out = mkdtempSync(join(tmpdir(), 'nextrush-devcheck-'));
+  process.on('exit', () => {
+    try {
+      rmSync(out, { recursive: true, force: true });
+    } catch {
+      // ignore
+    }
+  });
 
   const rows = [];
   const metrics = {};
@@ -132,7 +143,7 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
 
   /** Persist this run's metrics so the next run can print a delta. */
   function save() {
-    writeFileSync(join(out, `last-run.${rt}.json`), JSON.stringify({ ...prev, ...metrics }, null, 2));
+    writeFileSync(join(stateDir, `last-run.${rt}.json`), JSON.stringify({ ...prev, ...metrics }, null, 2));
   }
 
   return {
