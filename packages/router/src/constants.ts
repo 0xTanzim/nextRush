@@ -41,3 +41,15 @@ export const NULL_PROTO: object = Object.create(null) as object;
 export const EMPTY_PARAMS: Record<string, string> = Object.freeze(
   Object.create(NULL_PROTO) as Record<string, string>
 );
+
+function ParamBox1(this: Record<string, string>, k0: string, v0: string): void {
+  this[k0] = v0;
+}
+ParamBox1.prototype = NULL_PROTO;
+
+type Param1Ctor = new (k0: string, v0: string) => Record<string, string>;
+
+/** Allocate a null-proto-backed 1-param object via monomorphic constructor (~2-4x faster than `Object.create`). */
+export function createParam1(k0: string, v0: string): Record<string, string> {
+  return new (ParamBox1 as unknown as Param1Ctor)(k0, v0);
+}

@@ -17,13 +17,9 @@ import { Readable, Transform } from 'node:stream';
  */
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
 const EMPTY_NODE_BUFFER = Buffer.alloc(0);
-const UTF8_DECODER = new TextDecoder('utf-8');
 const RESOLVED_EMPTY_NODE_BUFFER: Promise<Uint8Array> = Promise.resolve(EMPTY_NODE_BUFFER);
+const RESOLVED_EMPTY_STRING: Promise<string> = Promise.resolve('');
 const RESOLVED_UNDEFINED: Promise<undefined> = Promise.resolve(undefined);
-
-function decodeUtf8NodeBuffer(buf: Uint8Array): string {
-  return Buffer.isBuffer(buf) ? buf.toString('utf8') : UTF8_DECODER.decode(buf);
-}
 
 function parseJsonString(text: string): unknown {
   try {
@@ -44,32 +40,11 @@ function parseJsonString(text: string): unknown {
  * larger buffer is still concatenated: returning it would retain the whole
  * backing allocation for the lifetime of the request.
  */
-function collectSingleOrMulti(first: Buffer | undefined, extra: Buffer[] | undefined): Buffer {
-  if (extra !== undefined) {
-    return Buffer.concat(extra);
-  }
-  if (first === undefined) {
-    return EMPTY_NODE_BUFFER;
-  }
-  if (first.byteOffset === 0 && first.buffer.byteLength === first.byteLength) {
-    return first;
-  }
-  return Buffer.concat([first]);
-}
-
 function chunkToBuffer(raw: unknown): Buffer {
-  if (Buffer.isBuffer(raw)) {
-    return raw;
-  }
-  if (typeof raw === 'string') {
-    return Buffer.from(raw, 'utf8');
-  }
-  if (raw instanceof Uint8Array) {
-    return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
-  }
-  if (raw instanceof ArrayBuffer) {
-    return Buffer.from(raw);
-  }
+  if (Buffer.isBuffer(raw)) return raw;
+  if (typeof raw === 'string') return Buffer.from(raw, 'utf8');
+  if (raw instanceof Uint8Array) return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+  if (raw instanceof ArrayBuffer) return Buffer.from(raw);
   throw new TypeError('Unexpected body chunk type');
 }
 
@@ -110,6 +85,7 @@ export class NodeBodySource implements BodySource {
   private readonly res?: ServerResponse;
   private _consumed = false;
   private _cachedBuffer: Uint8Array | undefined;
+  private _cachedText: string | undefined;
 
   readonly contentLength: number | undefined;
   /** @internal */
@@ -148,59 +124,48 @@ export class NodeBodySource implements BodySource {
     return this._consumed;
   }
 
-  /**
-   * BP-K: advise the client to close rather than reuse this connection.
-   *
-   * @remarks
-   * Called when an oversized body is rejected without being fully read. Without
-   * this, Node's keep-alive path DRAINS the remaining (already-rejected) body to
-   * reuse the socket — wasting bandwidth/CPU on a request known to be over the
-   * limit, and a small per-connection DoS lever. Setting `Connection: close`
-   * *before* the error response is written (`writeHead` merges prior `setHeader`
-   * values) makes Node flush the 413 and close, so the abandoned body is never
-   * drained. No-op when there is no paired response (direct `buffer()` use / unit
-   * tests) or headers are already sent.
-   */
-  private closeConnectionOnOversizedBody(): void {
+  private oversizedError(limit: number, actual: number): BodyTooLargeError {
+    // BP-K: close rather than drain remaining body for keep-alive reuse.
     const res = this.res;
     if (res !== undefined && !res.headersSent) {
       res.setHeader('Connection', 'close');
     }
+    return new BodyTooLargeError(limit, actual);
   }
 
   buffer(limit?: number): Promise<Uint8Array> {
-    // Return cached buffer if available
-    if (this._consumed && this._cachedBuffer) {
-      return Promise.resolve(this._cachedBuffer);
-    }
-
     if (this._consumed) {
+      if (this._cachedBuffer !== undefined) {
+        return Promise.resolve(this._cachedBuffer);
+      }
+      if (this._cachedText !== undefined) {
+        return Promise.resolve((this._cachedBuffer = Buffer.from(this._cachedText, 'utf8')));
+      }
       return Promise.reject(new BodyConsumedError());
     }
 
-    // Effective limit: the caller-supplied per-read limit takes precedence over the
-    // construction-time limit (RFC 017 — BodySource limit propagation), so a parser's
-    // configured limit is enforced incrementally rather than a fixed adapter default.
     const effectiveLimit = limit ?? this._limit;
-
-    // Check content-length limit before reading
     if (this.contentLength !== undefined && this.contentLength > effectiveLimit) {
-      // BP-K: the client will still send the declared body; close rather than let
-      // Node drain it for keep-alive.
-      this.closeConnectionOnOversizedBody();
-      return Promise.reject(new BodyTooLargeError(effectiveLimit, this.contentLength));
+      return Promise.reject(this.oversizedError(effectiveLimit, this.contentLength));
     }
 
+    return this._readStream(effectiveLimit, false) as Promise<Uint8Array>;
+  }
+
+  private _readStream(limit_: number, asText: boolean): Promise<Uint8Array | string> {
     this._consumed = true;
 
     const req = this.req;
-    const limit_ = effectiveLimit;
 
     // Already-ended guard (D3): if the stream was fully consumed before buffer() was
     // called, an `end` listener would never fire and the read would hang. The
     // `for await…of` form handled this implicitly; the event form must not.
     if (req.readableEnded) {
       this._cachedBuffer = EMPTY_NODE_BUFFER;
+      if (asText) {
+        this._cachedText = '';
+        return RESOLVED_EMPTY_STRING;
+      }
       return RESOLVED_EMPTY_NODE_BUFFER;
     }
 
@@ -217,7 +182,7 @@ export class NodeBodySource implements BodySource {
     // async-iterator + per-chunk promise allocation of iterating an IncomingMessage,
     // while a single-settle guard (D2) and explicit cleanup preserve every observable
     // behavior — limits, error propagation, client-disconnect rejection, and no leaks.
-    return new Promise<Uint8Array>((resolve, reject) => {
+    return new Promise<Uint8Array | string>((resolve, reject) => {
       let firstChunk: Buffer | undefined;
       let extraChunks: Buffer[] | undefined;
       let totalLength = 0;
@@ -226,22 +191,19 @@ export class NodeBodySource implements BodySource {
       const cleanup = (): void => {
         req.off('data', onData);
         req.off('end', onEnd);
-        req.off('error', onError);
+        req.off('error', settleReject);
         req.off('close', onClose);
       };
 
-      const settleResolve = (value: Buffer): void => {
-        if (settled) return;
+      const finish = (): boolean => {
+        if (settled) return false;
         settled = true;
         cleanup();
-        this._cachedBuffer = value;
-        resolve(value);
+        return true;
       };
 
       const settleReject = (err: Error): void => {
-        if (settled) return;
-        settled = true;
-        cleanup();
+        if (!finish()) return;
         reject(err);
       };
 
@@ -260,8 +222,7 @@ export class NodeBodySource implements BodySource {
         // Streaming limit check on the running total (D5) — enforces the effective
         // (caller-supplied or construction-time) limit.
         if (totalLength > limit_) {
-          this.closeConnectionOnOversizedBody();
-          settleReject(new BodyTooLargeError(limit_, totalLength));
+          settleReject(this.oversizedError(limit_, totalLength));
           req.pause();
           return;
         }
@@ -276,18 +237,33 @@ export class NodeBodySource implements BodySource {
       };
 
       const onEnd = (): void => {
-        settleResolve(collectSingleOrMulti(firstChunk, extraChunks));
-      };
-
-      const onError = (err: Error): void => {
-        settleReject(err);
+        if (!finish()) return;
+        if (asText && extraChunks === undefined) {
+          const text = firstChunk === undefined ? '' : firstChunk.toString('utf8');
+          if (firstChunk === undefined) this._cachedBuffer = EMPTY_NODE_BUFFER;
+          this._cachedText = text;
+          resolve(text);
+          return;
+        }
+        const buf =
+          extraChunks !== undefined
+            ? Buffer.concat(extraChunks)
+            : firstChunk === undefined
+              ? EMPTY_NODE_BUFFER
+              : firstChunk.byteOffset === 0 && firstChunk.buffer.byteLength === firstChunk.byteLength
+                ? firstChunk
+                : Buffer.concat([firstChunk]);
+        this._cachedBuffer = buf;
+        if (asText) {
+          const text = buf.toString('utf8');
+          this._cachedText = text;
+          resolve(text);
+          return;
+        }
+        resolve(buf);
       };
 
       const onClose = (): void => {
-        // Premature close with no prior `end` (client disconnect / abort): reject so the
-        // read never stays pending (D4). A normal end removes this listener first.
-        // F-10: typed as a client-side condition, not a generic Error, so
-        // logs/metrics don't misattribute a client disconnect as a server fault.
         settleReject(new RequestAbortedError());
       };
 
@@ -295,30 +271,38 @@ export class NodeBodySource implements BodySource {
       // immediately upon settlement, skipping EventEmitter's `_onceWrap` wrappers.
       req.on('data', onData);
       req.on('end', onEnd);
-      req.on('error', onError);
+      req.on('error', settleReject);
       req.on('close', onClose);
     });
   }
 
   /**
    * Read the body as text when Content-Length proves it fits within `limit`.
-   * Decodes single-pass via `Buffer.toString('utf8')` when encoding is UTF-8.
+   * Decodes directly inside the stream settlement promise with zero chained `.then()` hop.
    * @internal
    */
   readTextIfProvenWithin(limit: number): Promise<string | undefined> {
     if (this._consumed) return Promise.reject(new BodyConsumedError());
-    if (this._encoding !== 'utf-8') return RESOLVED_UNDEFINED;
-    if (this.contentLength === undefined || this.contentLength > limit) return RESOLVED_UNDEFINED;
-
-    return this.buffer(limit).then(decodeUtf8NodeBuffer);
+    if (
+      this._encoding !== 'utf-8' ||
+      this.contentLength === undefined ||
+      this.contentLength > limit
+    ) {
+      return RESOLVED_UNDEFINED;
+    }
+    return this._readStream(limit, true) as Promise<string>;
   }
 
   text(): Promise<string> {
-    const encoding = this._encoding;
-    if (encoding === 'utf-8' || encoding === 'utf8') {
-      return this.buffer().then(decodeUtf8NodeBuffer);
+    if (this._consumed && this._cachedText !== undefined) {
+      return Promise.resolve(this._cachedText);
     }
-    return this.buffer().then((buffer) => new TextDecoder(encoding).decode(buffer));
+    const encoding = this._encoding;
+    return this.buffer().then((buf) =>
+      encoding === 'utf-8' || encoding === 'utf8'
+        ? (buf as Buffer).toString('utf8')
+        : new TextDecoder(encoding).decode(buf)
+    );
   }
 
   json<T = unknown>(): Promise<T> {
@@ -373,11 +357,11 @@ export class EmptyBodySource implements BodySource {
   readonly contentType = undefined;
 
   text(): Promise<string> {
-    return Promise.resolve('');
+    return RESOLVED_EMPTY_STRING;
   }
 
   buffer(): Promise<Uint8Array> {
-    return Promise.resolve(EMPTY_BUFFER);
+    return RESOLVED_EMPTY_NODE_BUFFER;
   }
 
   json<T = unknown>(): Promise<T> {
@@ -392,9 +376,6 @@ export class EmptyBodySource implements BodySource {
     return Readable.from([]);
   }
 }
-
-/** Pre-allocated empty buffer — avoids allocation per request */
-const EMPTY_BUFFER = new Uint8Array(0);
 
 /** Singleton empty body source — stateless, safe to share across requests */
 const EMPTY_BODY_SOURCE: BodySource = new EmptyBodySource();

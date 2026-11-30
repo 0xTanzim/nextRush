@@ -14,7 +14,7 @@
  */
 
 import type { Context, HttpMethod, Middleware, RouteMatch } from '@nextrush/types';
-import { EMPTY_PARAMS, NULL_PROTO } from './constants';
+import { createParam1, EMPTY_PARAMS, NULL_PROTO } from './constants';
 import type { CanonicalPaths } from './canonicalize';
 import {
   decodeParam,
@@ -24,7 +24,12 @@ import {
   isProvablyLowerAscii,
 } from './matching';
 import type { WalkPool } from './walk-pool';
-import { NOOP_NEXT, type HandlerEntry, type StaticRouteMap, type TrieNode } from './segment-trie';
+import {
+  invokeRouteEntry,
+  type HandlerEntry,
+  type StaticRouteMap,
+  type TrieNode,
+} from './segment-trie';
 
 function fallbackResolveEntry(
   root: TrieNode,
@@ -248,8 +253,7 @@ function walkAndResolveEntry(
 
   let params: Record<string, string>;
   if (pCount === 1) {
-    params = Object.create(NULL_PROTO) as Record<string, string>;
-    params[pN0] = pV0;
+    params = createParam1(pN0, pV0);
   } else {
     params = buildParams(pCount, pN0, pV0, pN1, pV1, extraNames, extraVals);
   }
@@ -438,9 +442,7 @@ export function dispatchParamRoute(
   ) as HandlerEntry | null;
   if (!entry) return null;
 
-  return entry.executor
-    ? entry.executor(ctx)
-    : Promise.resolve(entry.handler(ctx, NOOP_NEXT));
+  return invokeRouteEntry(ctx, entry);
 }
 
 /**

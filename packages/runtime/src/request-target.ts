@@ -119,10 +119,27 @@ export function requestTargetFromUrl(url: string): RequestTarget {
  * @internal
  */
 export function requestTargetPathFast(url: string): string | undefined {
-  const schemeEnd = url.indexOf(SCHEME_SEPARATOR);
-  const scanFrom = schemeEnd === -1 ? 0 : schemeEnd + SCHEME_SEPARATOR.length;
-  const slash = url.indexOf('/', scanFrom);
-  if (slash === -1) return undefined;
-  if (url.includes('?', scanFrom) || url.includes('#', scanFrom)) return undefined;
-  return url.slice(slash);
+  const c4 = url.charCodeAt(4);
+  let scanFrom = 0;
+
+  if (c4 === 0x3a && url.startsWith('http://')) {
+    scanFrom = 7;
+  } else if (c4 === 0x73 && url.startsWith('https://')) {
+    scanFrom = 8;
+  } else {
+    const schemeEnd = url.indexOf(SCHEME_SEPARATOR);
+    if (schemeEnd !== -1) scanFrom = schemeEnd + SCHEME_SEPARATOR.length;
+  }
+
+  const len = url.length;
+  let slash = -1;
+  for (let i = scanFrom; i < len; i++) {
+    const c = url.charCodeAt(i);
+    if (c === 0x2f) {
+      if (slash === -1) slash = i;
+    } else if (c === 0x3f || c === 0x23) {
+      return undefined;
+    }
+  }
+  return slash === -1 ? undefined : slash === len - 1 ? '/' : slash === 0 ? url : url.slice(slash);
 }

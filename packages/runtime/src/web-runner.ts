@@ -161,89 +161,100 @@ function hasCommittedResponse(ctx: WebRunnerContext): boolean {
   return ctx.responded;
 }
 
+/** Write the default 404 envelope if unhandled, then extract the built `Response` (`@internal`). */
+export function finalizeWebResponse(ctx: WebRunnerContext): Response {
+  if (!ctx.responded && ctx.status === 404) {
+    ctx.json({ error: 'Not Found' });
+  }
+  return ctx.getResponse();
+}
+
 /**
- * Await a dispatch, arming a deadline only if it is still pending.
- *
- * @returns `true` when the deadline won the race (the caller answers 504)
- *
- * @remarks
- * The deadline is served by the runner's shared {@link DeadlineScheduler}, so a
- * request that outlives the settle window does not pay for its own timer. The
- * race itself is one deferred promise rather than a `Promise.race` over two
- * promises: whichever of the dispatch and the deadline settles first resolves
- * it, and the dispatch's rejection is observed here so a rejection that
- * arrives after the deadline is not left unhandled.
+ * Settle an asynchronous dispatch with optional deadline bounding and zero
+ * nested `async` state-machine / `{ cancel }` wrapper allocations (`@internal`).
  */
-async function dispatchWithTimeout(
+export function settleAsyncDispatch<TCtx extends WebRunnerContext>(
+  ctx: TCtx,
   dispatch: Dispatch,
   timeoutMs: number,
-  onTimeout: () => void,
   deadlines: DeadlineScheduler,
-  settleTurns: number
-): Promise<boolean> {
-  // A holder, not a bare `let`: the settlement is observed from a callback, and a
-  // flat variable would be narrowed to its initial value by control-flow analysis
-  // (and by the lint rule that reads the same narrowing).
-  const outcome: { done: boolean; failed: boolean; error?: unknown } = {
-    done: false,
-    failed: false,
-  };
+  handleError: (error: unknown, ctx: TCtx) => Response | Promise<Response>,
+  onTimeoutUnanswered: (ctx: TCtx) => Response
+): Promise<Response> {
+  if (timeoutMs <= 0) {
+    return dispatch.then(
+      () => {
+        try {
+          return finalizeWebResponse(ctx);
+        } catch (error: unknown) {
+          return handleError(error, ctx);
+        }
+      },
+      (error: unknown) => handleError(error, ctx)
+    );
+  }
 
-  const race: { settle?: (timedOut: boolean) => void } = {};
-  const raced = new Promise<boolean>((resolve) => {
-    race.settle = resolve;
-  });
+  const settleTurns = settleTurnsFor((ctx.bodyLength ?? 0) > 0);
+  return new Promise<Response>((resolve) => {
+    let settled = false;
+    let deadlineId = 0;
 
-  // Both outcomes are handled here, so this promise never rejects unobserved
-  // while the microtask window is still open.
-  dispatch.then(
-    () => {
-      outcome.done = true;
-      race.settle?.(false);
-    },
-    (error: unknown) => {
-      outcome.done = true;
-      outcome.failed = true;
-      outcome.error = error;
-      race.settle?.(false);
+    const armDeadline = (): void => {
+      deadlineId = deadlines.registerId(timeoutMs, () => {
+        if (settled) return;
+        settled = true;
+        try {
+          ctx.triggerTimeout();
+        } catch (error: unknown) {
+          const wrapped =
+            error instanceof Error ? error : new Error(String(error), { cause: error });
+          resolve(handleError(wrapped, ctx));
+          return;
+        }
+        if (hasCommittedResponse(ctx)) {
+          resolve(ctx.getResponse());
+          return;
+        }
+        resolve(onTimeoutUnanswered(ctx));
+      });
+    };
+
+    dispatch.then(
+      () => {
+        if (settled) return;
+        settled = true;
+        if (deadlineId !== 0) deadlines.cancelId(deadlineId);
+        try {
+          resolve(finalizeWebResponse(ctx));
+        } catch (error: unknown) {
+          resolve(handleError(error, ctx));
+        }
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        if (deadlineId !== 0) deadlines.cancelId(deadlineId);
+        resolve(handleError(error, ctx));
+      }
+    );
+
+    if (settleTurns === 0) {
+      armDeadline();
+      return;
     }
-  );
 
-  for (let turn = 0; turn < settleTurns && !outcome.done; turn += 1) {
-    await Promise.resolve();
-  }
-
-  if (outcome.done) {
-    // The dispatch has already settled, so there is nothing to race and no
-    // deadline to register.
-    if (outcome.failed) throw outcome.error;
-    return false;
-  }
-
-  // A holder, for the same reason `outcome` is one: the deadline callback runs
-  // outside this flow, so a flat variable would be narrowed to its initial
-  // value by control-flow analysis.
-  const state: { timedOut: boolean; timeoutError?: Error } = { timedOut: false };
-  const registration = deadlines.register(timeoutMs, () => {
-    state.timedOut = true;
-    race.settle?.(true);
-    try {
-      onTimeout();
-    } catch (error: unknown) {
-      state.timeoutError = error instanceof Error ? error : new Error(String(error), { cause: error });
-    }
+    let turn = 0;
+    const step = (): void => {
+      if (settled) return;
+      turn += 1;
+      if (turn < settleTurns) {
+        void RESOLVED_PROMISE.then(step);
+        return;
+      }
+      armDeadline();
+    };
+    void RESOLVED_PROMISE.then(step);
   });
-
-  try {
-    await raced;
-  } finally {
-    registration.cancel();
-  }
-
-  if (state.timeoutError !== undefined) throw state.timeoutError;
-  if (state.timedOut) return true;
-  if (outcome.failed) throw outcome.error;
-  return false;
 }
 
 /**
@@ -301,62 +312,26 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     return jsonErrorResponse(500, 'Internal Server Error');
   }
 
-  /** Write the not-found body, then finalize through the context. */
-  function finalize(ctx: TCtx): Response {
-    // Finalize through the context so headers set via ctx.set() survive an
-    // implicit/empty response; the 404 body is written through the same builder.
-    if (!ctx.responded && ctx.status === 404) {
-      ctx.json({ error: 'Not Found' });
+  function onTimeoutUnanswered(ctx: TCtx): Response {
+    if (options.timeoutWarningSource !== undefined) {
+      logger.warn(
+        `[nextrush/${options.label}] Request timed out after ${String(options.timeout)}ms ` +
+          `(${options.timeoutWarningSource}) — returning 504. ${ctx.method} ${ctx.path}`
+      );
     }
-    return ctx.getResponse();
+    return jsonErrorResponse(504, 'Gateway Timeout');
   }
 
-  /** Bound a dispatch, then finalize it. */
-  async function answer(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
-    try {
-      if (options.timeout > 0) {
-        // Every dispatch is bounded by the deadline, including one that already
-        // committed its response. Commitment is not settlement: a handler can
-        // publish its response and then keep running (a post-`next()` middleware,
-        // or a body that never closes), and awaiting that chain without a bound
-        // holds the connection open for the lifetime of the server. The settle
-        // window is shape-dependent (see `settleTurnsFor`).
-        const timedOut = await dispatchWithTimeout(
-          dispatch,
-          options.timeout,
-          () => {
-            ctx.triggerTimeout();
-          },
-          deadlines,
-          settleTurnsFor((ctx.bodyLength ?? 0) > 0)
-        );
-
-        if (timedOut) {
-          // A handler that committed a response before the deadline is answered
-          // with that response: the 504 is reserved for a request that produced
-          // nothing. Node keeps the committed response in the same situation, and
-          // `triggerTimeout` above already aborted `ctx.signal`. No warning is
-          // emitted, because the warning states that a 504 was returned.
-          if (hasCommittedResponse(ctx)) {
-            return ctx.getResponse();
-          }
-
-          if (options.timeoutWarningSource !== undefined) {
-            logger.warn(
-              `[nextrush/${options.label}] Request timed out after ${String(options.timeout)}ms ` +
-                `(${options.timeoutWarningSource}) — returning 504. ${ctx.method} ${ctx.path}`
-            );
-          }
-          return jsonErrorResponse(504, 'Gateway Timeout');
-        }
-      } else {
-        await dispatch;
-      }
-
-      return finalize(ctx);
-    } catch (error) {
-      return handleError(error, ctx);
-    }
+  /** Bound a dispatch, then finalize it (zero async wrapper frames). */
+  function answer(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
+    return settleAsyncDispatch(
+      ctx,
+      dispatch,
+      options.timeout,
+      deadlines,
+      handleError,
+      onTimeoutUnanswered
+    );
   }
 
   /** The first request: clear the boot barrier, then dispatch. */
@@ -398,11 +373,11 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
         (syncDispatchSafe &&
           (ctx as TCtx & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)
       ) {
-        return finalize(ctx);
+        return finalizeWebResponse(ctx);
       }
 
       if (dispatch === RESOLVED_PROMISE) {
-        return Promise.resolve(finalize(ctx));
+        return Promise.resolve(finalizeWebResponse(ctx));
       }
 
       return answer(ctx, dispatch);

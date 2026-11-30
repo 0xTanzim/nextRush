@@ -125,9 +125,19 @@ export function readBody(ctx: BodyParserContext, limit: number): Promise<Uint8Ar
  * {@link readBody}, which enforces the limit incrementally while reading, so an
  * unprovable length is never materialised just to be checked afterwards.
  */
-export function readBodyText(ctx: BodyParserContext, limit: number): Promise<string> {
+const IDENTITY_TEXT = (text: string): string => text;
+
+/**
+ * Read the body as a decoded string and pass it through `transform` in a single
+ * microtask hop (`@internal` fast path avoiding chained `.then()` allocations).
+ */
+export function readBodyTextMapped<T>(
+  ctx: BodyParserContext,
+  limit: number,
+  transform: (text: string) => T | PromiseLike<T>
+): Promise<T> {
   const bodySource = ctx.bodySource;
-  if (!bodySource) return RESOLVED_EMPTY_TEXT;
+  if (!bodySource) return RESOLVED_EMPTY_TEXT.then(transform);
 
   const contentLength = resolveContentLength(ctx, bodySource);
   if (contentLength !== undefined && contentLength > limit) {
@@ -139,16 +149,20 @@ export function readBodyText(ctx: BodyParserContext, limit: number): Promise<str
     if (typeof capable.readTextIfProvenWithin === 'function') {
       return capable.readTextIfProvenWithin(limit).then(
         (text) => {
-          if (text !== undefined) return text;
-          return readBody(ctx, limit).then((buf) => UTF8_DECODER.decode(buf));
+          if (text !== undefined) return transform(text);
+          return readBody(ctx, limit).then((buf) => transform(UTF8_DECODER.decode(buf)));
         },
         (err: unknown) => {
           throw mapBodyReadError(err, limit);
         }
       );
     }
-    return readBody(ctx, limit).then((buf) => UTF8_DECODER.decode(buf));
+    return readBody(ctx, limit).then((buf) => transform(UTF8_DECODER.decode(buf)));
   } catch (err) {
     return Promise.reject(mapBodyReadError(err, limit));
   }
+}
+
+export function readBodyText(ctx: BodyParserContext, limit: number): Promise<string> {
+  return readBodyTextMapped(ctx, limit, IDENTITY_TEXT);
 }

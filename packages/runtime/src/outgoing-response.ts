@@ -345,8 +345,9 @@ function toHeaderValue(value: string | number | string[]): string | string[] {
  * body method writes it, so keeping it out of the map is what lets a response
  * carrying only that header allocate no map. The length and first-character
  * checks are constant-time, so no case fold runs for any other field.
+ * @internal
  */
-function isContentTypeField(field: string): boolean {
+export function isContentTypeField(field: string): boolean {
   return (
     field.length === CONTENT_TYPE.length &&
     (field.charCodeAt(0) | 0x20) === LOWERCASE_C &&

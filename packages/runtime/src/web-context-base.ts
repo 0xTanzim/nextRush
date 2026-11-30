@@ -20,7 +20,7 @@
  */
 
 import { HttpError } from '@nextrush/errors';
-import { BODY_READER, OUTGOING_RESPONSE } from '@nextrush/types';
+import { BODY_READER, DISPATCH_SETTLED_SYNC, OUTGOING_RESPONSE } from '@nextrush/types';
 import type {
   BodyReaderCarrier,
   BodySource,
@@ -45,14 +45,30 @@ import type {
 import { combineAbortSignal, type CombinedAbort } from './request-signal';
 import { requestTargetFromUrl, requestTargetPathFast } from './request-target';
 import { UNINITIALIZED_COOKIES } from './capabilities';
-import { createEmptyBodySource } from './body-source';
-import { WebBodySource } from './body-source';
-import { WebResponseBuilder } from './response-builder';
+import { createEmptyBodySource, WebBodySource } from './body-source';
+import {
+  finishRecordResponse,
+  JSON_CONTENT_TYPE,
+  STATIC_JSON_200_INIT,
+  writeHtmlResponse,
+  writeJsonResponse,
+  writeRedirectResponse,
+  writeSendResponse,
+} from './response-builder';
+import { sameHeaderName } from './outgoing-headers';
+import { OutgoingResponse } from './outgoing-response';
+import { serializeJson } from './serialize-json';
+import { headersToRecord } from './headers';
 import { applyResponseHeaders, assertResponseStatus, resolveResponseArgs } from './response-args';
 import { METHODS_WITHOUT_BODY } from './constants';
-import { RequestInputs, type ClientAddress } from './request-inputs';
+import type { ClientAddress } from './request-inputs';
 import { NULL_PROTO } from './null-proto';
 import { parseQueryString } from './query';
+
+const UNREAD_BODY_LENGTH = -2;
+const UNDEFINED_BODY_LENGTH = -1;
+const RES_COMMITTED = 1 << 0;
+const RES_FLUSHED = 1 << 1;
 
 /**
  * Shared empty params object — avoids allocation per request (overwritten by
@@ -62,34 +78,10 @@ import { parseQueryString } from './query';
 const EMPTY_PARAMS: RouteParams = Object.freeze(Object.create(NULL_PROTO)) as RouteParams;
 
 /**
- * O(1) `(length << 8) | char0` HTTP method fast path with exact verification.
- * Avoids scanning/allocating `.toUpperCase()` strings on standard uppercase methods.
+ * O(1) fast path for uppercase `'GET'` and `'POST'`; normalizes all other methods.
  */
 function normalizeMethod(raw: string): HttpMethod {
-  switch ((raw.length << 8) | raw.charCodeAt(0)) {
-    case 0x347:
-      if (raw === 'GET') return 'GET';
-      break;
-    case 0x450:
-      if (raw === 'POST') return 'POST';
-      break;
-    case 0x350:
-      if (raw === 'PUT') return 'PUT';
-      break;
-    case 0x550:
-      if (raw === 'PATCH') return 'PATCH';
-      break;
-    case 0x644:
-      if (raw === 'DELETE') return 'DELETE';
-      break;
-    case 0x448:
-      if (raw === 'HEAD') return 'HEAD';
-      break;
-    case 0x74f:
-      if (raw === 'OPTIONS') return 'OPTIONS';
-      break;
-  }
-  return raw.toUpperCase() as HttpMethod;
+  return (raw === 'GET' ? 'GET' : raw === 'POST' ? 'POST' : raw.toUpperCase()) as HttpMethod;
 }
 
 /** Shared resolved promise for `next()` when no dispatch thunk is wired (HP-7). */
@@ -130,19 +122,25 @@ export abstract class WebContextBase implements FetchContext {
   declare readonly originalPath: string;
   declare params: RouteParams;
   declare status: number;
-  declare private readonly _response: WebResponseBuilder;
+  declare private _resFlags: number;
   declare private _next: (() => Promise<void>) | null;
   declare readonly url: string;
   declare protected readonly _req: Request;
-  declare protected readonly _inputs: RequestInputs;
+  declare private readonly _ipSource: ClientAddress;
+  declare private _cachedIp: string | undefined;
+  declare private _inHeaders: IncomingHeaders | undefined;
   declare private _bodySource: BodySource | undefined;
-  declare readonly bodyLength: number | undefined;
+  declare private _bodyLength: number;
   declare cookies: CookieCapability;
 
-  // Cold fields (only touched on body/query/raw/state/abort/runtime/stream paths).
+  // Response & cold fields (record/inputs stay unallocated on the hot JSON path).
   declare body: unknown;
   declare readonly runtime: Runtime;
   declare readonly platform: PlatformId | undefined;
+  declare private _resBody: string | null;
+  declare private _resBuilt: Response | undefined;
+  declare private _record: OutgoingResponse | undefined;
+  declare private _resStream: ReadableStream<Uint8Array> | undefined;
   declare private _query: QueryParams | undefined;
   declare private _state?: ContextState;
   declare private _abort?: CombinedAbort;
@@ -184,34 +182,53 @@ export abstract class WebContextBase implements FetchContext {
     }
     this.params = EMPTY_PARAMS;
     this.status = 200;
-    this._response = new WebResponseBuilder(method);
+    this._resFlags = 0;
     this._next = null;
     this._req = request;
-    this._inputs = new RequestInputs(request, ip);
-
-    if (METHODS_WITHOUT_BODY.has(method)) {
-      this._bodySource = undefined;
-      this.bodyLength = 0;
-    } else {
-      const bodySource = new WebBodySource(request);
-      this._bodySource = bodySource;
-      this.bodyLength = bodySource.contentLength;
-    }
-
+    this._ipSource = ip;
+    this._cachedIp = undefined;
+    this._inHeaders = undefined;
+    this._bodySource = undefined;
+    this._bodyLength =
+      method === 'GET' || METHODS_WITHOUT_BODY.has(method) ? 0 : UNREAD_BODY_LENGTH;
     this.cookies = UNINITIALIZED_COOKIES;
+
     this.body = undefined;
     this.runtime = runtime;
     this.platform = platform;
+    this._resBody = null;
+    this._resBuilt = undefined;
+    this._record = undefined;
+    this._resStream = undefined;
     this._query = undefined;
     this._state = undefined;
     this._abort = undefined;
     this._raw = undefined;
     this._streamRunners = streamRunners;
+    (this as unknown as { [DISPATCH_SETTLED_SYNC]?: boolean })[DISPATCH_SETTLED_SYNC] = undefined;
   }
 
-  /** Lazily materialized request body source (avoids allocating EmptyBodySource on GET/HEAD). */
+  /** Lazily materialized request body source (avoids allocating EmptyBodySource/WebBodySource eagerly). */
   get bodySource(): BodySource {
-    return (this._bodySource ??= createEmptyBodySource());
+    let src = this._bodySource;
+    if (src !== undefined) return src;
+    if (METHODS_WITHOUT_BODY.has(this.method)) {
+      src = createEmptyBodySource();
+      this._bodySource = src;
+      return src;
+    }
+    src = new WebBodySource(this._req);
+    this._bodySource = src;
+    this._bodyLength = src.contentLength ?? UNDEFINED_BODY_LENGTH;
+    return src;
+  }
+
+  /** Declared `content-length` for body-bearing methods (`0` on bodyless methods, resolved lazily). */
+  get bodyLength(): number | undefined {
+    const cached = this._bodyLength;
+    if (cached >= 0) return cached;
+    if (cached === UNDEFINED_BODY_LENGTH) return undefined;
+    return this.bodySource.contentLength;
   }
 
   /** Lazily materialized per-request shared state bag. */
@@ -259,7 +276,8 @@ export abstract class WebContextBase implements FetchContext {
    * behavior.
    */
   get ip(): string {
-    return this._inputs.ip;
+    return (this._cachedIp ??=
+      typeof this._ipSource === 'string' ? this._ipSource : this._ipSource());
   }
 
   /**
@@ -271,8 +289,25 @@ export abstract class WebContextBase implements FetchContext {
   }
 
   // ===========================================================================
-  // Response Methods (delegated to the shared WebResponseBuilder)
+  // Response Methods (flat 200 JSON fast path + lazy OutgoingResponse)
   // ===========================================================================
+
+  private _ensureRecord(): OutgoingResponse {
+    let record = this._record;
+    if (record !== undefined) return record;
+
+    record = new OutgoingResponse();
+    if ((this._resFlags & RES_COMMITTED) !== 0) {
+      record.status = 200;
+      record.setBody(this._resBody, JSON_CONTENT_TYPE);
+    }
+    if ((this._resFlags & RES_FLUSHED) !== 0) {
+      record.enterFlush();
+      record.finishFlush(true);
+    }
+    this._record = record;
+    return record;
+  }
 
   private _applyStatusOrOptions(
     statusOrOptions: number | ResponseOptions | undefined,
@@ -292,23 +327,29 @@ export abstract class WebContextBase implements FetchContext {
   json(data: unknown, statusOrOptions?: number | ResponseOptions): void {
     if (this.responded) return;
     this._applyStatusOrOptions(statusOrOptions, 'json');
-    this._response.json(data, this.status);
+    if (this._record === undefined && this.status === 200 && (this._resFlags & RES_FLUSHED) === 0) {
+      this._resBody = serializeJson(data);
+      this._resFlags |= RES_COMMITTED;
+      return;
+    }
+    writeJsonResponse(this._ensureRecord(), data, this.status);
   }
 
   send(data: ResponseBody, statusOrOptions?: number | ResponseOptions): void {
     if (this.responded) return;
     this._applyStatusOrOptions(statusOrOptions, 'send');
-    this._response.send(data, this.status);
+    const stream = writeSendResponse(this.method, this._ensureRecord(), data, this.status);
+    if (stream !== undefined) this._resStream = stream;
   }
 
   html(content: string, statusOrOptions?: number | ResponseOptions): void {
     if (this.responded) return;
     this._applyStatusOrOptions(statusOrOptions, 'html');
-    this._response.html(content, this.status);
+    writeHtmlResponse(this._ensureRecord(), content, this.status);
   }
 
   redirect(url: string, status = 302): void {
-    this._response.redirect(url, status);
+    writeRedirectResponse(this._ensureRecord(), url, status);
   }
 
   // ===========================================================================
@@ -348,7 +389,12 @@ export abstract class WebContextBase implements FetchContext {
 
   /** @internal Wire a byte stream as the response body (drained by the runtime). */
   sendStream(source: ReadableStream<Uint8Array>): Promise<void> {
-    this._response.sendStream(source, this.status);
+    const rec = this._ensureRecord();
+    if (!rec.committed) {
+      rec.status = this.status;
+      this._resStream = source;
+      rec.commit();
+    }
     return Promise.resolve();
   }
 
@@ -364,9 +410,9 @@ export abstract class WebContextBase implements FetchContext {
     return this._streamRunners.runNDJSONStream(this, run);
   }
 
-  /** Incoming request headers, as a record — built on first read (see {@link RequestInputs}). */
+  /** Incoming request headers, as a record — built on first read. */
   get headers(): IncomingHeaders {
-    return this._inputs.headers;
+    return (this._inHeaders ??= headersToRecord(this._req.headers));
   }
 
   // ===========================================================================
@@ -374,12 +420,22 @@ export abstract class WebContextBase implements FetchContext {
   // ===========================================================================
 
   set(field: string, value: string | number | string[]): void {
-    this._response.set(field, value);
+    this._ensureRecord().set(field, value);
   }
 
-  /** Read one incoming header; never builds the record (see {@link RequestInputs}). */
+  /** Read one incoming header directly unless the record was already materialized. */
   get(field: string): string | undefined {
-    return this._inputs.get(field);
+    const record = this._inHeaders;
+    if (record === undefined) {
+      const headers = this._req.headers;
+      if (field.length === 10 && (field.charCodeAt(0) | 0x20) === 0x73 && sameHeaderName(field, 'set-cookie')) {
+        const getSetCookie = (headers as { getSetCookie?: () => string[] }).getSetCookie;
+        if (typeof getSetCookie === 'function') return getSetCookie.call(headers)[0];
+      }
+      return headers.get(field) ?? undefined;
+    }
+    const value = record[field.toLowerCase()];
+    return Array.isArray(value) ? value[0] : value;
   }
 
   // ===========================================================================
@@ -441,7 +497,7 @@ export abstract class WebContextBase implements FetchContext {
 
   /** Whether a response has been committed. */
   get responded(): boolean {
-    return this._response.responded;
+    return this._record !== undefined ? this._record.committed : (this._resFlags & RES_COMMITTED) !== 0;
   }
 
   /**
@@ -452,16 +508,27 @@ export abstract class WebContextBase implements FetchContext {
    * `Context` surface; {@link OUTGOING_RESPONSE} is the only key.
    */
   get [OUTGOING_RESPONSE](): OutgoingResponseHandle {
-    return this._response.record;
+    return this._ensureRecord();
   }
 
   /** Mark the response as committed (for streaming scenarios). */
   markResponded(): void {
-    this._response.markResponded();
+    this._ensureRecord().commit();
   }
 
   /** Build the Web `Response` accumulated by the context. */
   getResponse(): Response {
-    return this._response.getResponse(this.status);
+    if (this._resBuilt !== undefined) return this._resBuilt;
+
+    const ct = this.status === 200 && this.method !== 'HEAD';
+    if (this._record === undefined && (this._resFlags & RES_COMMITTED) !== 0 && ct) {
+      this._resFlags |= RES_FLUSHED;
+      return (this._resBuilt = new Response(this._resBody, STATIC_JSON_200_INIT));
+    }
+
+    const rec = this._ensureRecord();
+    const built = finishRecordResponse(this.method, this.status, rec, this._resStream);
+    if (rec.flushed) this._resBuilt = built;
+    return built;
   }
 }

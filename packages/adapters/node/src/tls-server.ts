@@ -106,19 +106,24 @@ export function isHttp2Server(server: Server): server is Server & Http2SecureSer
  * but lets in-flight ones finish, and it is required for `server.close()` to ever
  * resolve (see {@link http2SessionsByServer}).
  */
+function closeHttp2Sessions(server: Server, force: boolean): void {
+  const sessions = http2SessionsByServer.get(server);
+  if (!sessions) return;
+  for (const session of sessions) {
+    if (force) {
+      if (!session.destroyed) session.destroy();
+    } else if (!session.closed && !session.destroyed) {
+      session.close();
+    }
+  }
+  if (force) sessions.clear();
+}
+
 export function safeCloseIdleConnections(server: Server): void {
   if ('closeIdleConnections' in server && typeof server.closeIdleConnections === 'function') {
     server.closeIdleConnections();
   }
-
-  // Not an `else`: on Node 22 `Http2SecureServer` DOES define `closeIdleConnections`,
-  // but its implementation only forwards to the HTTP/1 fallback path when
-  // `allowHTTP1` is set — it does nothing for h2 sessions. Both paths must run.
-  const sessions = http2SessionsByServer.get(server);
-  if (!sessions) return;
-  for (const session of sessions) {
-    if (!session.closed && !session.destroyed) session.close();
-  }
+  closeHttp2Sessions(server, false);
 }
 
 /**
@@ -134,13 +139,5 @@ export function safeCloseAllConnections(server: Server): void {
   if ('closeAllConnections' in server && typeof server.closeAllConnections === 'function') {
     server.closeAllConnections();
   }
-
-  // Same reason as {@link safeCloseIdleConnections}: h2 sessions are not covered by
-  // the HTTP/1 connection APIs, so destroy them explicitly.
-  const sessions = http2SessionsByServer.get(server);
-  if (!sessions) return;
-  for (const session of sessions) {
-    if (!session.destroyed) session.destroy();
-  }
-  sessions.clear();
+  closeHttp2Sessions(server, true);
 }

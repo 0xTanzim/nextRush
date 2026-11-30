@@ -359,13 +359,7 @@ export class WebBodySource extends AbstractBodySource {
     // memory bound. Every unprovable body (chunked, absent, understated, or
     // over-limit — the last already rejected by `buffer()`) keeps the
     // incremental reader below, which cancels as soon as the total exceeds it.
-    if (this.contentLength !== undefined && this.contentLength <= limit) {
-      const arrayBuffer = await this.request.arrayBuffer();
-      return new Uint8Array(arrayBuffer);
-    }
-
-    // If no body stream, use arrayBuffer() fast path
-    if (!this.request.body) {
+    if (!this.request.body || (this.contentLength !== undefined && this.contentLength <= limit)) {
       const arrayBuffer = await this.request.arrayBuffer();
       return new Uint8Array(arrayBuffer);
     }

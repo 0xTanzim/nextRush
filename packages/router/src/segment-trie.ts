@@ -96,6 +96,69 @@ export type StaticRouteMap = Map<HttpMethod, Map<string, HandlerEntry>>;
  */
 export const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
 
+/** Invoke a matched route's compiled executor or raw handler. */
+export function invokeRouteEntry(
+  ctx: Context,
+  entry: Pick<HandlerEntry, 'executor' | 'handler'>
+): Promise<void> {
+  return entry.executor ? entry.executor(ctx) : Promise.resolve(entry.handler(ctx, NOOP_NEXT));
+}
+
+const MULTIPLE_NEXT_MSG = 'next() called multiple times';
+
+function rejectMultipleNext(): Promise<void> {
+  return Promise.reject(new Error(MULTIPLE_NEXT_MSG));
+}
+
+function rejectSyncError(err: unknown): Promise<void> {
+  return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+}
+
+function invokeRouteHandler(
+  ctx: Context,
+  handler: RouteHandler,
+  markSync: boolean
+): Promise<void> {
+  if (ctx.setNext) ctx.setNext(NOOP_NEXT);
+  try {
+    const result = handler(ctx, NOOP_NEXT) as unknown;
+    if (result === undefined) {
+      if (markSync) {
+        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+      }
+      return RESOLVED_PROMISE;
+    }
+    if (!markSync && result === RESOLVED_PROMISE) return RESOLVED_PROMISE;
+    if (isThenable(result)) {
+      return Promise.resolve(result).then((value) => settleHandlerReturn(ctx, value));
+    }
+    const settled = settleHandlerReturn(ctx, result);
+    if (settled !== undefined) return settled;
+    if (markSync) {
+      (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+    }
+    return RESOLVED_PROMISE;
+  } catch (err) {
+    return rejectSyncError(err);
+  }
+}
+
+function invokeRouteStep(
+  ctx: Context,
+  mw: Middleware,
+  nextFn: () => Promise<void>
+): Promise<void> {
+  if (ctx.setNext) ctx.setNext(nextFn);
+  try {
+    const res = mw(ctx, nextFn) as unknown;
+    return res === undefined || res === RESOLVED_PROMISE
+      ? RESOLVED_PROMISE
+      : Promise.resolve(res as PromiseLike<void> | void);
+  } catch (err) {
+    return rejectSyncError(err);
+  }
+}
+
 /**
  * Compile an executor for a route handler with middleware
  * This creates the executor ONCE at registration time, not per-request
@@ -109,65 +172,26 @@ export function compileExecutor(
 
   // FAST PATH: No middleware — direct handler call, no extra async frame (NF-1).
   if (len === 0) {
-    return (ctx: Context): Promise<void> => {
-      // `setNext(NOOP_NEXT)` is LOAD-BEARING, not redundant (NF-4a): it
-      // terminates the middleware chain at the handler so a handler that calls
-      // `ctx.next()` is a safe no-op and cannot leak into app-level middleware
-      // mounted AFTER the router (the general `compose` dispatch wires ctx._next
-      // to advance into that middleware before running the router).
-      if (ctx.setNext) ctx.setNext(NOOP_NEXT);
-      try {
-        const result = handler(ctx, NOOP_NEXT) as unknown;
-        if (result === undefined) {
-          // The route settled synchronously: no middleware exists (this is the
-          // len === 0 branch) and the handler left nothing pending. Record it so
-          // a Web adapter that accepts a bare `Response` can answer without a
-          // promise hop — it still only acts on this when the application
-          // guarantees no outer middleware can resume after `next()`
-          // (`Application.syncDispatchSafe`).
-          (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-          return RESOLVED_PROMISE;
-        }
-        // `Promise.resolve(...)` — NOT `x instanceof Promise ? x : RESOLVED` — so
-        // a non-Promise THENABLE return is adopted (its async work awaited), not
-        // dropped: byte-identical to the former `await handler(...)`, minus the
-        // async form's internal microtask hop. A native promise is returned as-is
-        // (`Promise.resolve(p) === p`).
-        if (isThenable(result)) {
-          return Promise.resolve(result).then((value) => settleHandlerReturn(ctx, value));
-        }
-        // RFC-050: a synchronous non-undefined return settles now. A returned
-        // `Response` needs its body read, so that settlement is async and the
-        // marker stays unset until it finishes.
-        const settled = settleHandlerReturn(ctx, result);
-        if (settled !== undefined) return settled;
-        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-        return RESOLVED_PROMISE;
-      } catch (err) {
-        // Self-contained "never throw synchronously" contract, identical to the
-        // len >= 1 branch: a sync throw becomes a rejection; a non-Error is wrapped.
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-      }
-    };
+    return (ctx: Context): Promise<void> => invokeRouteHandler(ctx, handler, true);
   }
 
-  // Middleware present: boot-time bottom-up chain preserves identical Koa onion
-  // semantics, double-`next()` rejection, `ctx.setNext` wiring, and sync throw
-  // conversion while eliminating recursive `dispatch(i)` closures and array indexing.
-  let stage: (ctx: Context) => Promise<void> = (ctx: Context): Promise<void> => {
-    if (ctx.setNext) ctx.setNext(NOOP_NEXT);
-    try {
-      const result = handler(ctx, NOOP_NEXT) as unknown;
-      if (result === undefined || result === RESOLVED_PROMISE) return RESOLVED_PROMISE;
-      if (isThenable(result)) {
-        return Promise.resolve(result).then((value) => settleHandlerReturn(ctx, value));
-      }
-      const settled = settleHandlerReturn(ctx, result);
-      return settled ?? RESOLVED_PROMISE;
-    } catch (err) {
-      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+  if (len === 1) {
+    const m0 = middleware[0];
+    if (m0 !== undefined) {
+      return (ctx: Context): Promise<void> => {
+        let called = false;
+        const next0 = (): Promise<void> => {
+          if (called) return rejectMultipleNext();
+          called = true;
+          return invokeRouteHandler(ctx, handler, false);
+        };
+        return invokeRouteStep(ctx, m0, next0);
+      };
     }
-  };
+  }
+
+  let stage: (ctx: Context) => Promise<void> = (ctx: Context): Promise<void> =>
+    invokeRouteHandler(ctx, handler, false);
 
   for (let i = len - 1; i >= 0; i--) {
     const mw = middleware[i];
@@ -187,20 +211,12 @@ function wrapRouteMiddleware(
     let called = false;
     const nextFn = (): Promise<void> => {
       if (called) {
-        return Promise.reject(new Error('next() called multiple times'));
+        return rejectMultipleNext();
       }
       called = true;
       return nextStage(ctx);
     };
-    if (ctx.setNext) ctx.setNext(nextFn);
-    try {
-      const res = mw(ctx, nextFn) as unknown;
-      return res === undefined || res === RESOLVED_PROMISE
-        ? RESOLVED_PROMISE
-        : Promise.resolve(res as PromiseLike<void> | void);
-    } catch (err) {
-      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-    }
+    return invokeRouteStep(ctx, mw, nextFn);
   };
 }
 

@@ -53,7 +53,7 @@ import type {
     TextStreamWriter,
     WebStreamLike,
 } from '@nextrush/types';
-import { BODY_READER, OUTGOING_RESPONSE } from '@nextrush/types';
+import { BODY_READER, DISPATCH_SETTLED_SYNC, OUTGOING_RESPONSE } from '@nextrush/types';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { createEmptyBodySource, NodeBodySource } from './body-source';
 import { parseQueryString } from './utils';
@@ -75,23 +75,16 @@ export interface NodeContextOptions {
   proxy?: ProxyTrust;
 }
 
-/**
- * Shared empty params object — avoids allocation per request (overwritten by
- * router). Built on `NULL_PROTO` because it is *read* on every params-less
- * request, where a dictionary-mode miss-read measured 2.2x slower.
- */
-const EMPTY_PARAMS: RouteParams = Object.freeze(Object.create(NULL_PROTO)) as RouteParams;
-
-/**
- * Shared frozen empty query object (HP-2) — avoids allocating a fresh `{}` on
- * every query-less request (the common case), mirroring {@link EMPTY_PARAMS}.
- * `ctx.query` is typed `readonly` and holds URL-parsed data, so the frozen
- * shared instance is safe; no code path mutates `ctx.query`.
- */
-const EMPTY_QUERY: QueryParams = Object.freeze(Object.create(NULL_PROTO)) as QueryParams;
+const EMPTY_BAG = Object.freeze(Object.create(NULL_PROTO) as Record<string, never>);
+const EMPTY_PARAMS = EMPTY_BAG as RouteParams;
+const EMPTY_QUERY = EMPTY_BAG as QueryParams;
 
 /** Shared resolved promise for `next()` when no dispatch thunk is wired (HP-7). */
 const RESOLVED_NEXT: Promise<void> = Promise.resolve();
+
+const NODE_RES_COMMITTED = 1;
+const NODE_RES_FLUSHING = 2;
+const NODE_RES_FLUSHED = 4;
 
 /** The content types the Node response methods record. JSON carries no charset:
  * RFC 8259 defines none, and the Web adapters emit the same bare value. */
@@ -119,6 +112,32 @@ const BINARY_CONTENT_TYPE = 'application/octet-stream';
  * callers unwind through the same path as any other stream-abort — no new
  * error type, no `@nextrush/stream` API change.
  */
+/** Wait for `res` to drain, settling early on disconnect. */
+async function pumpWebStreamToRes(
+  res: ServerResponse,
+  reader: ReadableStreamDefaultReader<Uint8Array>
+): Promise<void> {
+  res.on('close', () => {
+    void reader.cancel().catch((): undefined => undefined);
+  });
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      res.end();
+      return;
+    }
+    if (!res.write(value)) {
+      await waitForDrainOrDisconnect(res);
+    }
+  }
+}
+
+const INTERNAL_ERROR_JSON = '{"error":"Internal Server Error"}';
+
+function toNodeError(err: unknown): Error {
+  return err instanceof Error ? err : new Error(String(err));
+}
+
 function waitForDrainOrDisconnect(res: ServerResponse): Promise<void> {
   if (!res.writableNeedDrain && !res.destroyed) {
     // Already drained (or never actually needed to wait) — the common case
@@ -164,6 +183,17 @@ function utf8ByteLength(str: string): number {
   return len;
 }
 
+function measureBodyBytes(body: string | Uint8Array): string {
+  return String(typeof body === 'string' ? utf8ByteLength(body) : body.byteLength);
+}
+
+function simpleHead(contentType: string, body: string | Uint8Array): OutgoingHttpHeaders {
+  return {
+    'Content-Type': contentType,
+    'Content-Length': measureBodyBytes(body),
+  };
+}
+
 /**
  * Node.js Context implementation
  */
@@ -178,7 +208,9 @@ export class NodeContext implements AdapterContext {
   declare status: number;
   declare body: unknown;
   declare private readonly _res: ServerResponse;
-  declare private readonly _outgoing: OutgoingResponse;
+  declare private _outgoing?: OutgoingResponse;
+  declare private _resFlags: number;
+  declare private _resBody: string | null;
   declare private _query: QueryParams | undefined;
   declare private _next: (() => Promise<void>) | null;
   declare readonly url: string;
@@ -210,7 +242,24 @@ export class NodeContext implements AdapterContext {
    * `Context` surface; {@link OUTGOING_RESPONSE} is the only key.
    */
   get [OUTGOING_RESPONSE](): OutgoingResponseHandle {
-    return this._outgoing;
+    return this._ensureOutgoing();
+  }
+
+  private _ensureOutgoing(): OutgoingResponse {
+    let out = this._outgoing;
+    if (out === undefined) {
+      out = new OutgoingResponse();
+      if ((this._resFlags & NODE_RES_COMMITTED) !== 0) {
+        out.status = this.status;
+        out.setBody(this._resBody, JSON_CONTENT_TYPE);
+        if ((this._resFlags & (NODE_RES_FLUSHING | NODE_RES_FLUSHED)) !== 0) {
+          out.enterFlush();
+          if ((this._resFlags & NODE_RES_FLUSHED) !== 0) out.finishFlush(true);
+        }
+      }
+      this._outgoing = out;
+    }
+    return out;
   }
 
   constructor(req: IncomingMessage, res: ServerResponse, options?: NodeContextOptions) {
@@ -239,7 +288,9 @@ export class NodeContext implements AdapterContext {
     this.params = EMPTY_PARAMS;
     this.status = 200;
     this.body = undefined;
-    this._outgoing = new OutgoingResponse();
+    this._outgoing = undefined;
+    this._resFlags = 0;
+    this._resBody = null;
     this._next = null;
     this.headers = req.headers;
 
@@ -250,6 +301,7 @@ export class NodeContext implements AdapterContext {
         : this.getClientIp(req, proxy);
     this.platform = undefined;
     this.cookies = UNINITIALIZED_COOKIES;
+    (this as unknown as { [DISPATCH_SETTLED_SYNC]?: boolean })[DISPATCH_SETTLED_SYNC] = undefined;
   }
 
   /**
@@ -283,9 +335,10 @@ export class NodeContext implements AdapterContext {
    * (`ctx.bodySource === ctx.bodySource`).
    */
   get bodySource(): BodySource {
-    return (this._bodySource ??= METHODS_WITHOUT_BODY.has(this.method)
-      ? createEmptyBodySource()
-      : new NodeBodySource(this._req, undefined, this._res));
+    return (this._bodySource ??=
+      this.method === 'GET' || METHODS_WITHOUT_BODY.has(this.method)
+        ? createEmptyBodySource()
+        : new NodeBodySource(this._req, undefined, this._res));
   }
 
   /**
@@ -303,9 +356,6 @@ export class NodeContext implements AdapterContext {
    */
   private getClientIp(req: IncomingMessage, proxy: ProxyTrust): string {
     const directIp = req.socket.remoteAddress ?? '';
-    if (proxy === false) {
-      return directIp;
-    }
     return resolveClientIp(
       (name) => {
         const value = req.headers[name];
@@ -369,7 +419,7 @@ export class NodeContext implements AdapterContext {
    * too late has a single meaning on this adapter instead of one per method.
    */
   private isCommitted(): boolean {
-    return this._outgoing.committed || this._res.headersSent;
+    return this.responded || this._res.headersSent;
   }
 
   private applyStatusOrOptions(
@@ -387,25 +437,38 @@ export class NodeContext implements AdapterContext {
     this.status = resolved.status;
   }
 
+  private commitRecorded(contentType: string, body: string, status = this.status): void {
+    const out = this._ensureOutgoing();
+    out.status = status;
+    out.setBody(body, contentType);
+  }
+
+  private prepareStreamOut(hasContentType: boolean): void {
+    if (!hasContentType) this._ensureOutgoing().set('Content-Type', BINARY_CONTENT_TYPE);
+    this.applyRecordHead();
+  }
+
   json(data: unknown, statusOrOptions?: number | ResponseOptions): void {
     if (this.isCommitted()) return;
+    if (statusOrOptions === undefined && this._outgoing === undefined) {
+      this._resBody = serializeJson(data);
+      this._resFlags = NODE_RES_COMMITTED;
+      return;
+    }
     this.applyStatusOrOptions(statusOrOptions, 'json');
 
     // Serialize before committing: a value JSON cannot represent throws here,
     // with the response still unwritten, so the application error handler can
     // still answer. Marking it committed first is what used to turn a
     // serialization failure into a socket that hung.
-    const json = serializeJson(data);
-
-    this._outgoing.status = this.status;
-    this._outgoing.setBody(json, JSON_CONTENT_TYPE);
+    this.commitRecorded(JSON_CONTENT_TYPE, serializeJson(data));
   }
 
   send(data: ResponseBody, statusOrOptions?: number | ResponseOptions): void {
     if (this.isCommitted()) return;
     this.applyStatusOrOptions(statusOrOptions, 'send');
 
-    const outgoing = this._outgoing;
+    const outgoing = this._ensureOutgoing();
     outgoing.status = this.status;
     const hasContentType =
       outgoing.hasHeader('Content-Type') || this._res.hasHeader('Content-Type');
@@ -415,40 +478,30 @@ export class NodeContext implements AdapterContext {
       return;
     }
 
+    const binCt = hasContentType ? undefined : BINARY_CONTENT_TYPE;
     if (typeof data === 'string') {
       outgoing.setBody(data, hasContentType ? undefined : TEXT_CONTENT_TYPE);
       return;
     }
 
-    if (Buffer.isBuffer(data)) {
-      outgoing.setBody(data, hasContentType ? undefined : BINARY_CONTENT_TYPE);
+    if (Buffer.isBuffer(data) || data instanceof Uint8Array || data instanceof ArrayBuffer) {
+      const buf = Buffer.isBuffer(data)
+        ? data
+        : data instanceof Uint8Array
+          ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+          : Buffer.from(data);
+      outgoing.setBody(buf, binCt);
       return;
     }
 
-    // Uint8Array (non-Buffer) — convert to Buffer for Node.js response.
-    // `Buffer.from` is the only step that can throw here (a detached backing
-    // store), and a throw after the response looks committed would leave the
-    // request unanswered.
-    if (data instanceof Uint8Array) {
-      const buffer = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
-      outgoing.setBody(buffer, hasContentType ? undefined : BINARY_CONTENT_TYPE);
-      return;
-    }
-
-    if (data instanceof ArrayBuffer) {
-      outgoing.setBody(Buffer.from(data), hasContentType ? undefined : BINARY_CONTENT_TYPE);
-      return;
-    }
-
+    const bodyless = isBodylessResponse(this.method, outgoing.status);
     if (typeof (data as NodeStreamLike).pipe === 'function') {
-      if (isBodylessResponse(this.method, outgoing.status)) {
-        // A bodyless status never carries the stream; destroy it so the producer
-        // is not left piping into a response that discards every byte.
+      if (bodyless) {
         (data as NodeStreamLike & { destroy?: () => void }).destroy?.();
         outgoing.setBody(null);
-        return;
+      } else {
+        this.sendNodeStream(data as NodeStreamLike, hasContentType);
       }
-      this.sendNodeStream(data as NodeStreamLike, hasContentType);
       return;
     }
 
@@ -456,18 +509,15 @@ export class NodeContext implements AdapterContext {
       typeof (data as WebStreamLike).getReader === 'function' &&
       'locked' in (data as WebStreamLike)
     ) {
-      if (isBodylessResponse(this.method, outgoing.status)) {
-        void (data as ReadableStream<Uint8Array>)
-          .cancel()
-          .catch((): undefined => undefined);
+      if (bodyless) {
+        void (data as ReadableStream<Uint8Array>).cancel().catch((): undefined => undefined);
         outgoing.setBody(null);
-        return;
+      } else {
+        this.sendWebStream(data as ReadableStream<Uint8Array>, hasContentType);
       }
-      this.sendWebStream(data as ReadableStream<Uint8Array>, hasContentType);
       return;
     }
 
-    // Object - delegate to json() which manages its own commit guard.
     if (typeof data === 'object') {
       this.json(data);
       return;
@@ -479,17 +529,13 @@ export class NodeContext implements AdapterContext {
   html(content: string, statusOrOptions?: number | ResponseOptions): void {
     if (this.isCommitted()) return;
     this.applyStatusOrOptions(statusOrOptions, 'html');
-    this._outgoing.status = this.status;
-    this._outgoing.setBody(content, HTML_CONTENT_TYPE);
+    this.commitRecorded(HTML_CONTENT_TYPE, content);
   }
 
   redirect(url: string, status = 302): void {
     if (this.isCommitted()) return;
-
-    // Plain text avoids HTML injection via user-controlled URLs.
-    this._outgoing.status = status;
-    this._outgoing.set('Location', url);
-    this._outgoing.setBody(`Redirecting to ${url}`, TEXT_CONTENT_TYPE);
+    this._ensureOutgoing().set('Location', url);
+    this.commitRecorded(TEXT_CONTENT_TYPE, `Redirecting to ${url}`, status);
   }
 
   // ===========================================================================
@@ -527,7 +573,31 @@ export class NodeContext implements AdapterContext {
     // stream) has already committed; there is nothing left to flush.
     if (res.headersSent) return;
 
-    const record = this._outgoing;
+    if (
+      this._outgoing === undefined &&
+      (this._resFlags & (NODE_RES_COMMITTED | NODE_RES_FLUSHING | NODE_RES_FLUSHED)) ===
+        NODE_RES_COMMITTED
+    ) {
+      const body = this._resBody;
+      const status = this.status;
+      if (body !== null && !isBodylessResponse(this.method, status)) {
+        this._resFlags |= NODE_RES_FLUSHING;
+        let nextFlags = NODE_RES_COMMITTED;
+        try {
+          res.writeHead(status, simpleHead(JSON_CONTENT_TYPE, body));
+          res.end(body);
+          nextFlags = NODE_RES_COMMITTED | NODE_RES_FLUSHED;
+        } finally {
+          this._resFlags = nextFlags;
+          (this._outgoing as OutgoingResponse | undefined)?.finishFlush(
+            nextFlags !== NODE_RES_COMMITTED
+          );
+        }
+        return;
+      }
+    }
+
+    const record = this._ensureOutgoing();
     if (!record.committed) {
       this.commitDefaultUnanswered(record);
     }
@@ -539,13 +609,7 @@ export class NodeContext implements AdapterContext {
         const contentType = record.contentType;
         const head =
           !record.hasExtraHeaders() && contentType !== undefined && body !== null
-            ? {
-                'Content-Type': contentType,
-                'Content-Length':
-                  typeof body === 'string'
-                    ? String(utf8ByteLength(body))
-                    : String(body.byteLength),
-              }
+            ? simpleHead(contentType, body)
             : this.nodeHeaders(record, body);
         res.writeHead(record.status, head);
 
@@ -577,9 +641,10 @@ export class NodeContext implements AdapterContext {
    */
   private applyRecordHead(): void {
     const res = this._res;
-    this._outgoing.status = this.status;
-    this._outgoing.commit();
-    this._outgoing.flush((record) => {
+    const out = this._ensureOutgoing();
+    out.status = this.status;
+    out.commit();
+    out.flush((record) => {
       res.statusCode = record.status;
       const contentType = record.contentType;
       if (contentType !== undefined && !res.hasHeader('Content-Type')) {
@@ -623,42 +688,36 @@ export class NodeContext implements AdapterContext {
     if (extraCount > 0) {
       const names = record.extraHeaderNames();
       const values = record.extraHeaderValues();
-      if (
-        !record.hasMultiHeaders() &&
-        (contentType === undefined || !record.hasExplicitContentType())
-      ) {
-        for (let i = 0; i < extraCount; i++) {
-          const name = names[i];
-          const value = values[i];
-          if (name !== undefined && value !== undefined) headers[name] = value;
+      const simple =
+        !record.hasMultiHeaders() && (contentType === undefined || !record.hasExplicitContentType());
+      for (let i = 0; i < extraCount; i++) {
+        const name = names[i];
+        const value = values[i];
+        if (name === undefined || value === undefined) continue;
+        if (simple) {
+          headers[name] = value;
+          continue;
         }
-      } else {
-        for (let i = 0; i < extraCount; i++) {
-          const name = names[i];
-          const value = values[i];
-          if (name === undefined || value === undefined) continue;
-          if (!Object.hasOwn(headers, name)) {
-            if (name === '__proto__') {
-              Object.defineProperty(headers, name, {
-                value,
-                writable: true,
-                enumerable: true,
-                configurable: true,
-              });
-            } else {
-              headers[name] = value;
-            }
-            continue;
+        if (!Object.hasOwn(headers, name)) {
+          if (name === '__proto__') {
+            Object.defineProperty(headers, name, {
+              value,
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            });
+          } else {
+            headers[name] = value;
           }
-          const existing = headers[name];
-          headers[name] = Array.isArray(existing) ? [...existing, value] : [String(existing), value];
+          continue;
         }
+        const existing = headers[name];
+        headers[name] = Array.isArray(existing) ? [...existing, value] : [String(existing), value];
       }
     }
 
     if (body !== null) {
-      headers['Content-Length'] =
-        typeof body === 'string' ? String(utf8ByteLength(body)) : String(body.byteLength);
+      headers['Content-Length'] = measureBodyBytes(body);
     }
 
     return headers;
@@ -683,19 +742,21 @@ export class NodeContext implements AdapterContext {
       if (stream.destroy) stream.destroy();
     });
 
-    if (!hasContentType) this._outgoing.set('Content-Type', BINARY_CONTENT_TYPE);
-    this.applyRecordHead();
+    this.prepareStreamOut(hasContentType);
     stream.pipe(res);
   }
 
-  /** Answer or tear down a response after a streaming producer fails. */
-  private writeStreamError(res: ServerResponse, err: unknown): void {
-    if (!res.headersSent) {
-      res.statusCode = 500;
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ error: 'Internal Server Error' }));
+  private writeStreamError(res: ServerResponse, err: unknown, withJson = true): void {
+    if (res.headersSent) {
+      res.destroy(toNodeError(err));
+      return;
+    }
+    res.statusCode = 500;
+    if (withJson) {
+      res.setHeader('Content-Type', JSON_CONTENT_TYPE);
+      res.end(INTERNAL_ERROR_JSON);
     } else {
-      res.destroy(err instanceof Error ? err : new Error(String(err)));
+      res.end();
     }
   }
 
@@ -706,31 +767,10 @@ export class NodeContext implements AdapterContext {
     const reader = data.getReader();
     const res = this._res;
 
-    if (!hasContentType) this._outgoing.set('Content-Type', BINARY_CONTENT_TYPE);
-    this.applyRecordHead();
+    this.prepareStreamOut(hasContentType);
 
-    res.on('close', () => {
-      void reader.cancel().catch((): undefined => undefined);
-    });
-
-    const pump = async (): Promise<void> => {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) {
-          res.end();
-          return;
-        }
-        if (!res.write(value)) {
-          await waitForDrainOrDisconnect(res);
-        }
-      }
-    };
-    pump().catch((err: unknown) => {
-      if (err instanceof StreamAbortedError) {
-        // Client disconnected while backpressured — expected, no response to
-        // salvage; the `res.on('close')` cleanup above already cancelled it.
-        return;
-      }
+    pumpWebStreamToRes(res, reader).catch((err: unknown) => {
+      if (err instanceof StreamAbortedError) return;
       this.writeStreamError(res, err);
     });
   }
@@ -784,9 +824,9 @@ export class NodeContext implements AdapterContext {
    */
   triggerTimeout(reason?: unknown): void {
     void this.signal; // ensure _abortController is materialized
-    if (!this._abortController) return; // unreachable after the line above; type-narrowing guard
-    if (!this._abortController.signal.aborted) {
-      this._abortController.abort(reason ?? new Error('Request timeout'));
+    const controller = this._abortController;
+    if (controller && !controller.signal.aborted) {
+      controller.abort(reason ?? new Error('Request timeout'));
     }
   }
 
@@ -804,40 +844,10 @@ export class NodeContext implements AdapterContext {
     const reader = source.getReader();
     this.applyRecordHead();
 
-    // Cancel the source if the client disconnects mid-stream.
-    res.on('close', () => {
-      void reader.cancel().catch((): undefined => undefined);
-    });
-
-    return new Promise<void>((resolve, reject) => {
-      const pump = async (): Promise<void> => {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) {
-            res.end();
-            return;
-          }
-          if (!res.write(value)) {
-            await waitForDrainOrDisconnect(res);
-          }
-        }
-      };
-      pump().then(resolve, (err: unknown) => {
-        if (err instanceof StreamAbortedError) {
-          // Client disconnected while backpressured (F-01) — the reader was
-          // already cancelled by the `res.on('close')` handler above; settle
-          // cleanly instead of tearing down an already-gone response.
-          resolve();
-          return;
-        }
-        if (!res.headersSent) {
-          res.statusCode = 500;
-          res.end();
-        } else {
-          res.destroy(err instanceof Error ? err : new Error(String(err)));
-        }
-        reject(err instanceof Error ? err : new Error(String(err)));
-      });
+    return pumpWebStreamToRes(res, reader).catch((err: unknown) => {
+      if (err instanceof StreamAbortedError) return;
+      this.writeStreamError(res, err, false);
+      throw toNodeError(err);
     });
   }
 
@@ -860,8 +870,9 @@ export class NodeContext implements AdapterContext {
   set(field: string, value: string | number | string[]): void {
     // Validates the field/value grammar, and discards (once per process) a
     // write that arrives after the response was flushed.
-    const accepted = this._outgoing.set(field, value);
-    if (!accepted || !this._outgoing.flushing) return;
+    const out = this._ensureOutgoing();
+    const accepted = out.set(field, value);
+    if (!accepted || !out.flushing) return;
 
     // A write made *while* the flush runs — the position Node invokes an
     // `on-headers` bridge listener, after the head was serialized from the
@@ -881,21 +892,7 @@ export class NodeContext implements AdapterContext {
       (field.charCodeAt(0) | 0x20) === 0x73 /* 's' */ &&
       field.toLowerCase() === 'set-cookie'
     ) {
-      const cookie = String(value);
-      const appendHeader = (res as { appendHeader?: (name: string, v: string) => void })
-        .appendHeader;
-      if (typeof appendHeader === 'function') {
-        appendHeader.call(res, field, cookie);
-        return;
-      }
-      const existing = res.getHeader(field);
-      if (existing === undefined) {
-        res.setHeader(field, [cookie]);
-      } else if (Array.isArray(existing)) {
-        res.setHeader(field, [...existing.map(String), cookie]);
-      } else {
-        res.setHeader(field, [String(existing), cookie]);
-      }
+      res.appendHeader(field, String(value));
       return;
     }
 
@@ -904,18 +901,8 @@ export class NodeContext implements AdapterContext {
 
   get(field: string): string | undefined {
     const headers = this.headers;
-    const direct = headers[field];
-    if (typeof direct === 'string') {
-      return direct;
-    }
-    if (Array.isArray(direct)) {
-      return direct[0];
-    }
-    const value = headers[field.toLowerCase()];
-    if (Array.isArray(value)) {
-      return value[0];
-    }
-    return value;
+    const value = headers[field] ?? headers[field.toLowerCase()];
+    return Array.isArray(value) ? value[0] : value;
   }
 
   // ===========================================================================
@@ -980,14 +967,15 @@ export class NodeContext implements AdapterContext {
    * Check if response has been sent
    */
   get responded(): boolean {
-    return this._outgoing.committed;
+    const out = this._outgoing;
+    return out !== undefined ? out.committed : (this._resFlags & NODE_RES_COMMITTED) !== 0;
   }
 
   /**
    * Mark response as sent (for streaming scenarios)
    */
   markResponded(): void {
-    this._outgoing.commit();
+    this._ensureOutgoing().commit();
   }
 }
 

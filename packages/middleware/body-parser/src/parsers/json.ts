@@ -21,7 +21,7 @@ import { bufferToString, toRawBody } from '../utils/buffer.js';
 import { isJsonContentType, matchContentType } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
-import { readBody, readBodyText } from './reader.js';
+import { readBody, readBodyTextMapped } from './reader.js';
 
 const DEPTH_RECURSION_CAP = 128;
 
@@ -98,7 +98,7 @@ function parseAndCheckJson(
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(str, reviver);
+    parsed = reviver !== undefined ? JSON.parse(str, reviver) : JSON.parse(str);
   } catch (err) {
     throw Errors.invalidJson((err as Error).message);
   }
@@ -159,10 +159,11 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
   // Optimize for default case (single 'application/json' type)
   const useSimpleCheck = types.length === 1 && types[0] === 'application/json';
 
+  const needsBytes = rawBody || verify !== undefined;
+
   const read = (ctx: BodyParserContext): Promise<unknown> => {
-    const needsBytes = rawBody || verify !== undefined;
     if (!needsBytes) {
-      return readBodyText(ctx, limitBytes).then((str) =>
+      return readBodyTextMapped(ctx, limitBytes, (str) =>
         parseAndCheckJson(str, reviver, strict, maxDepth, str.length * 3)
       );
     }
@@ -207,6 +208,13 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     if (lazy) {
       installLazyReader(ctx, () => read(ctx));
       return next ? next() : RESOLVED_PROMISE;
+    }
+
+    if (!needsBytes) {
+      return readBodyTextMapped(ctx, limitBytes, (str) => {
+        ctx.body = parseAndCheckJson(str, reviver, strict, maxDepth, str.length * 3);
+        return next ? next() : RESOLVED_PROMISE;
+      });
     }
 
     return read(ctx).then((parsed) => {

@@ -101,9 +101,44 @@ export class DeadlineScheduler {
   private armedUntil = Number.POSITIVE_INFINITY;
   /** The clock the deadlines are measured against. */
   private readonly clock: () => number;
+  /** True when caller injected a custom clock (tests); steady-state default clock uses sweep cache for >=1s timeouts. */
+  private readonly hasCustomClock: boolean;
+  /** Cached monotonic timestamp updated at every sweep and cold registration. */
+  private approxNow = 0;
 
   constructor(options: DeadlineSchedulerOptions = {}) {
+    this.hasCustomClock = options.now !== undefined;
     this.clock = options.now ?? defaultClock;
+  }
+
+  /**
+   * Register a deadline and return its raw numeric id (`@internal` allocation-free path).
+   */
+  registerId(delayMs: number, onDeadline: () => void): number {
+    const id = this.nextId;
+    this.nextId += 1;
+
+    const useApprox = !this.hasCustomClock && this.timer !== undefined && delayMs >= 1000;
+    const now = useApprox ? this.approxNow : this.clock();
+    if (!useApprox && !this.hasCustomClock) this.approxNow = now;
+
+    // Adding IDLE_WINDOW_MS when using approxNow guarantees a deadline never fires early
+    // (approxNow lags wall-monotonic time by at most one IDLE_WINDOW_MS sweep).
+    const dueAt = now + delayMs + (useApprox ? IDLE_WINDOW_MS : 0);
+    this.pending.set(id, { dueAt, onDeadline });
+
+    if (this.timer === undefined || dueAt < this.armedUntil) {
+      this.arm(dueAt, now);
+    }
+
+    return id;
+  }
+
+  /**
+   * Cancel a pending deadline by numeric id (`@internal` allocation-free path).
+   */
+  cancelId(id: number): void {
+    this.pending.delete(id);
   }
 
   /**
@@ -114,20 +149,7 @@ export class DeadlineScheduler {
    * @returns A registration that cancels the deadline.
    */
   register(delayMs: number, onDeadline: () => void): DeadlineRegistration {
-    const id = this.nextId;
-    this.nextId += 1;
-
-    const dueAt = this.clock() + delayMs;
-    this.pending.set(id, { dueAt, onDeadline });
-
-    // The shared timer sweeps every pending deadline, so a new registration
-    // only needs to re-arm it when its deadline is earlier than the timer's
-    // next wake-up — a uniform timeout never is.
-    if (this.timer === undefined) {
-      this.arm(dueAt);
-    } else if (dueAt < this.armedUntil) {
-      this.arm(dueAt);
-    }
+    const id = this.registerId(delayMs, onDeadline);
 
     let cancelled = false;
     return {
@@ -140,10 +162,10 @@ export class DeadlineScheduler {
   }
 
   /** Arm the shared timer, at most one window ahead of a deadline. */
-  private arm(dueAt: number): void {
+  private arm(dueAt: number, now: number): void {
     if (this.timer !== undefined) clearTimeout(this.timer);
-    const delay = Math.max(0, Math.min(dueAt - this.clock(), IDLE_WINDOW_MS));
-    this.armedUntil = this.clock() + delay;
+    const delay = Math.max(0, Math.min(dueAt - now, IDLE_WINDOW_MS));
+    this.armedUntil = now + delay;
     this.timer = setTimeout(() => {
       this.fire();
     }, delay);
@@ -155,6 +177,7 @@ export class DeadlineScheduler {
     this.armedUntil = Number.POSITIVE_INFINITY;
 
     const at = this.clock();
+    if (!this.hasCustomClock) this.approxNow = at;
     const due: DeadlineEntry[] = [];
 
     for (const [id, entry] of this.pending) {
@@ -169,7 +192,7 @@ export class DeadlineScheduler {
     try {
       for (const entry of due) entry.onDeadline();
     } finally {
-      this.armForNextPending();
+      this.armForNextPending(at);
     }
   }
 
@@ -182,13 +205,13 @@ export class DeadlineScheduler {
    * for whichever deadline is actually earliest, not for one computed before
    * the callback could change it.
    */
-  private armForNextPending(): void {
+  private armForNextPending(now: number): void {
     let nextDueAt = Number.POSITIVE_INFINITY;
     for (const entry of this.pending.values()) {
       if (entry.dueAt < nextDueAt) nextDueAt = entry.dueAt;
     }
     // Nothing pending: the timer is released, so a process with no deadline
     // left holds no timer.
-    if (nextDueAt !== Number.POSITIVE_INFINITY) this.arm(nextDueAt);
+    if (nextDueAt !== Number.POSITIVE_INFINITY) this.arm(nextDueAt, now);
   }
 }

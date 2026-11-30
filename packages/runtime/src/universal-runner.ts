@@ -29,7 +29,7 @@ import { createBootGate } from './boot-gate';
 import { DeadlineScheduler } from './deadline-scheduler';
 import { jsonErrorResponse } from './response-builder';
 import { UniversalWebContext } from './universal-context';
-import { settleTurnsFor, type WebRunnerApp } from './web-runner';
+import { finalizeWebResponse, settleAsyncDispatch, type WebRunnerApp } from './web-runner';
 import type { WebStreamRunners } from './web-context-base';
 
 /**
@@ -83,72 +83,6 @@ export interface UniversalFetchOptions {
    * Optional custom stream runners.
    */
   streamRunners?: WebStreamRunners;
-}
-
-/**
- * Await a dispatch, arming a deadline only if it is still pending after the settle window.
- */
-async function dispatchWithTimeout(
-  dispatch: Promise<void>,
-  timeoutMs: number,
-  onTimeout: () => void,
-  deadlines: DeadlineScheduler,
-  settleTurns: number
-): Promise<boolean> {
-  const outcome: { done: boolean; failed: boolean; error?: unknown } = {
-    done: false,
-    failed: false,
-  };
-
-  const race: { settle?: (timedOut: boolean) => void } = {};
-  const raced = new Promise<boolean>((resolve) => {
-    race.settle = resolve;
-  });
-
-  dispatch.then(
-    () => {
-      outcome.done = true;
-      race.settle?.(false);
-    },
-    (error: unknown) => {
-      outcome.done = true;
-      outcome.failed = true;
-      outcome.error = error;
-      race.settle?.(false);
-    }
-  );
-
-  for (let turn = 0; turn < settleTurns && !outcome.done; turn += 1) {
-    await Promise.resolve();
-  }
-
-  if (outcome.done) {
-    if (outcome.failed) throw outcome.error;
-    return false;
-  }
-
-  const state: { timedOut: boolean; timeoutError?: Error } = { timedOut: false };
-  const registration = deadlines.register(timeoutMs, () => {
-    state.timedOut = true;
-    race.settle?.(true);
-    try {
-      onTimeout();
-    } catch (error: unknown) {
-      state.timeoutError =
-        error instanceof Error ? error : new Error(String(error), { cause: error });
-    }
-  });
-
-  try {
-    await raced;
-  } finally {
-    registration.cancel();
-  }
-
-  if (state.timeoutError !== undefined) throw state.timeoutError;
-  if (state.timedOut) return true;
-  if (outcome.failed) throw outcome.error;
-  return false;
 }
 
 /**
@@ -211,52 +145,25 @@ export function createUniversalFetchHandler(
     return jsonErrorResponse(500, 'Internal Server Error');
   }
 
-  /**
-   * Finalize the context, applying 404 envelope if unhandled, and extracting Web Response.
-   */
-  function finalize(ctx: UniversalWebContext): Response {
-    if (!ctx.responded && ctx.status === 404) {
-      ctx.json({ error: 'Not Found' });
-    }
-    return ctx.getResponse();
+  function onTimeoutUnanswered(ctx: UniversalWebContext): Response {
+    logger.warn(
+      `[nextrush/universal] Request timed out after ${String(timeout)}ms — returning 504. ${ctx.method} ${ctx.path}`
+    );
+    return jsonErrorResponse(504, 'Gateway Timeout');
   }
 
   /**
    * Await an in-flight dispatch against the deadline race, handling timeouts and finalization.
    */
-  async function answer(ctx: UniversalWebContext, dispatch: Promise<void>): Promise<Response> {
-    try {
-      if (timeout > 0) {
-        const timedOut = await dispatchWithTimeout(
-          dispatch,
-          timeout,
-          () => {
-            ctx.triggerTimeout();
-          },
-          deadlines,
-          settleTurnsFor((ctx.bodyLength ?? 0) > 0)
-        );
-
-        if (timedOut) {
-          // If the handler already committed a response before deadline expired,
-          // deliver the committed response rather than replacing it with a 504.
-          if (ctx.responded) {
-            return ctx.getResponse();
-          }
-
-          logger.warn(
-            `[nextrush/universal] Request timed out after ${String(timeout)}ms — returning 504. ${ctx.method} ${ctx.path}`
-          );
-          return jsonErrorResponse(504, 'Gateway Timeout');
-        }
-      } else {
-        await dispatch;
-      }
-
-      return finalize(ctx);
-    } catch (error: unknown) {
-      return handleError(error, ctx);
-    }
+  function answer(ctx: UniversalWebContext, dispatch: Promise<void>): Promise<Response> {
+    return settleAsyncDispatch(
+      ctx,
+      dispatch,
+      timeout,
+      deadlines,
+      handleError,
+      onTimeoutUnanswered
+    );
   }
 
   /**
@@ -310,11 +217,11 @@ export function createUniversalFetchHandler(
         (syncDispatchSafe &&
           (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)
       ) {
-        return finalize(ctx);
+        return finalizeWebResponse(ctx);
       }
 
       if (dispatch === RESOLVED_PROMISE) {
-        return Promise.resolve(finalize(ctx));
+        return Promise.resolve(finalizeWebResponse(ctx));
       }
 
       return answer(ctx, dispatch);

@@ -24,8 +24,38 @@ import type { ComposedMiddleware } from './middleware';
  */
 export const MULTIPLE_NEXT_MESSAGE = 'next() called multiple times';
 
+function rejectMultipleNext(): Promise<void> {
+  return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
+}
+
 function rejectSyncError(err: unknown): Promise<void> {
   return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+}
+
+function checkDoubleResponse(warn: boolean, ctx: Context, index: number): void {
+  if (warn && ctx.responded) {
+    emitDoubleResponseWarning(index);
+  }
+}
+
+function invokeEntryStep(mw: Middleware, ctx: Context, nextFn: Next): Promise<void> {
+  if (ctx.setNext) {
+    ctx.setNext(nextFn);
+  }
+  try {
+    const result = mw(ctx, nextFn);
+    return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
+  } catch (err: unknown) {
+    return rejectSyncError(err);
+  }
+}
+
+function finishUnrolledChain(ctx: Context, next?: Next): Promise<void> {
+  if (!next) {
+    (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+    return RESOLVED;
+  }
+  return next();
 }
 
 function invokeUnrolledStep(
@@ -70,11 +100,7 @@ export function emitDoubleResponseWarning(index: number): void {
  */
 export function createEmptyMiddlewareRunner(): ComposedMiddleware {
   return function composedEmpty(ctx: Context, next?: Next): Promise<void> {
-    if (!next) {
-      (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-      return RESOLVED;
-    }
-    return next();
+    return finishUnrolledChain(ctx, next);
   };
 }
 
@@ -97,29 +123,14 @@ export function createSingleMiddlewareRunner(
 
     const nextFn = (): Promise<void> => {
       if (called) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
+        return rejectMultipleNext();
       }
       called = true;
-      if (warnDoubleResponse && ctx.responded) {
-        emitDoubleResponseWarning(0);
-      }
-      if (!next) {
-        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-        return RESOLVED;
-      }
-      return next();
+      checkDoubleResponse(warnDoubleResponse, ctx, 0);
+      return finishUnrolledChain(ctx, next);
     };
 
-    if (ctx.setNext) {
-      ctx.setNext(nextFn);
-    }
-
-    try {
-      const result = only(ctx, nextFn);
-      return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
-    } catch (err: unknown) {
-      return rejectSyncError(err);
-    }
+    return invokeEntryStep(only, ctx, nextFn);
   };
 }
 
@@ -143,40 +154,23 @@ export function createTwoMiddlewareRunner(
 
     const next1 = (): Promise<void> => {
       if (called1) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
+        return rejectMultipleNext();
       }
       called1 = true;
-      if (warnDoubleResponse && ctx.responded) {
-        emitDoubleResponseWarning(1);
-      }
-      if (!next) {
-        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-        return RESOLVED;
-      }
-      return next();
+      checkDoubleResponse(warnDoubleResponse, ctx, 1);
+      return finishUnrolledChain(ctx, next);
     };
 
     const next0 = (): Promise<void> => {
       if (called0) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
+        return rejectMultipleNext();
       }
       called0 = true;
-      if (warnDoubleResponse && ctx.responded) {
-        emitDoubleResponseWarning(0);
-      }
+      checkDoubleResponse(warnDoubleResponse, ctx, 0);
       return invokeUnrolledStep(second, ctx, next1, next0);
     };
 
-    if (ctx.setNext) {
-      ctx.setNext(next0);
-    }
-
-    try {
-      const result = first(ctx, next0);
-      return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
-    } catch (err: unknown) {
-      return rejectSyncError(err);
-    }
+    return invokeEntryStep(first, ctx, next0);
   };
 }
 
@@ -202,50 +196,31 @@ export function createThreeMiddlewareRunner(
 
     const next2 = (): Promise<void> => {
       if (called2) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
+        return rejectMultipleNext();
       }
       called2 = true;
-      if (warnDoubleResponse && ctx.responded) {
-        emitDoubleResponseWarning(2);
-      }
-      if (!next) {
-        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-        return RESOLVED;
-      }
-      return next();
+      checkDoubleResponse(warnDoubleResponse, ctx, 2);
+      return finishUnrolledChain(ctx, next);
     };
 
     const next1 = (): Promise<void> => {
       if (called1) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
+        return rejectMultipleNext();
       }
       called1 = true;
-      if (warnDoubleResponse && ctx.responded) {
-        emitDoubleResponseWarning(1);
-      }
+      checkDoubleResponse(warnDoubleResponse, ctx, 1);
       return invokeUnrolledStep(third, ctx, next2, next1);
     };
 
     const next0 = (): Promise<void> => {
       if (called0) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
+        return rejectMultipleNext();
       }
       called0 = true;
-      if (warnDoubleResponse && ctx.responded) {
-        emitDoubleResponseWarning(0);
-      }
+      checkDoubleResponse(warnDoubleResponse, ctx, 0);
       return invokeUnrolledStep(second, ctx, next1, next0);
     };
 
-    if (ctx.setNext) {
-      ctx.setNext(next0);
-    }
-
-    try {
-      const result = first(ctx, next0);
-      return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
-    } catch (err: unknown) {
-      return rejectSyncError(err);
-    }
+    return invokeEntryStep(first, ctx, next0);
   };
 }

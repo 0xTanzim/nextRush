@@ -28,7 +28,13 @@ import {
   type RouteMatch,
 } from '@nextrush/types';
 import { EMPTY_PARAMS } from './constants';
-import { NOOP_NEXT, type HandlerEntry, type StaticRouteMap, type TrieNode } from './segment-trie';
+import {
+  invokeRouteEntry,
+  NOOP_NEXT,
+  type HandlerEntry,
+  type StaticRouteMap,
+  type TrieNode,
+} from './segment-trie';
 import { dispatchParamRoute, type MatchState } from './match-route';
 import { findAllowedMethods } from './find-node';
 import { canonicalizePath, isFastCanonicalPath, type CanonicalPaths } from './canonicalize';
@@ -97,7 +103,7 @@ function lookupMethodStaticMap(
 
 function invokeStaticEntry(ctx: Context, entry: HandlerEntry): Promise<void> {
   ctx.params = EMPTY_PARAMS;
-  return entry.executor ? entry.executor(ctx) : Promise.resolve(entry.handler(ctx, NOOP_NEXT));
+  return invokeRouteEntry(ctx, entry);
 }
 
 function dispatchParamOrMiss(
@@ -209,9 +215,7 @@ export function createRoutesMiddleware(
       const routeMatch = match(ctx.method, canonical.path, canonical);
       if (routeMatch) {
         ctx.params = routeMatch.params;
-        return routeMatch.executor
-          ? routeMatch.executor(ctx)
-          : Promise.resolve(routeMatch.handler(ctx, NOOP_NEXT));
+        return invokeRouteEntry(ctx, routeMatch);
       }
       return finishRouteMiss(ctx, next);
     };

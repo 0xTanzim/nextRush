@@ -227,77 +227,63 @@ function settleNodeAsyncResponse(
   timeout: number,
   disableHandlerTimeoutRace: boolean
 ): void {
-  const finalizeSuccess = (): void => {
-    // The flush applies the unanswered fallback (the framework envelope for an
-    // error status, the documented empty response otherwise) and writes the
-    // recorded head and body exactly once.
-    ctx.flushResponse();
-  };
-
-  const finalizeError = (error: unknown): void => {
-    logger.error('Request error:', error);
-
-    // A response the handler already recorded still wins: on Node it would
-    // already be on the wire at this point before the recorded model.
-    if (!res.headersSent && !ctx.responded) {
-      ctx.status = 500;
-      ctx.json({ error: 'Internal Server Error' });
+  const answerWithFallback = (status: number, error: string): void => {
+    if (!ctx.responded && !res.headersSent) {
+      ctx.status = status;
+      ctx.json({ error });
     }
     ctx.flushResponse();
   };
-
-  if (timeout <= 0 || disableHandlerTimeoutRace) {
-    handlerPromise.then(finalizeSuccess, finalizeError);
-    return;
-  }
 
   let settled = false;
   let deadline: ReturnType<typeof setTimeout> | undefined;
-  const onTimeout = (): void => {
-    if (settled) return;
-    settled = true;
-    ctx.triggerTimeout();
-    if (!ctx.responded && !res.headersSent) {
-      ctx.status = 504;
-      ctx.json({ error: 'Gateway Timeout' });
-    }
-    ctx.flushResponse();
-  };
 
-  if (
-    ctx.responded ||
-    res.headersSent ||
-    (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true
-  ) {
-    let turn = 0;
-    const checkSettled = (): void => {
-      if (settled) return;
-      if (turn < SETTLE_TURNS) {
-        turn += 1;
-        queueMicrotask(checkSettled);
-        return;
-      }
-      deadline = setTimeout(onTimeout, timeout);
-    };
-    queueMicrotask(checkSettled);
-  } else {
-    deadline = setTimeout(onTimeout, timeout);
-  }
-
-  const finish = (action: () => void): void => {
+  const trySettle = (fn: () => void): void => {
     if (settled) return;
     settled = true;
     if (deadline !== undefined) clearTimeout(deadline);
-    action();
+    fn();
   };
+
+  if (timeout > 0 && !disableHandlerTimeoutRace) {
+    const onTimeout = (): void => {
+      trySettle(() => {
+        ctx.triggerTimeout();
+        answerWithFallback(504, 'Gateway Timeout');
+      });
+    };
+
+    if (
+      ctx.responded ||
+      res.headersSent ||
+      (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true
+    ) {
+      let turn = 0;
+      const checkSettled = (): void => {
+        if (settled) return;
+        if (turn < SETTLE_TURNS) {
+          turn += 1;
+          queueMicrotask(checkSettled);
+          return;
+        }
+        deadline = setTimeout(onTimeout, timeout);
+      };
+      queueMicrotask(checkSettled);
+    } else {
+      deadline = setTimeout(onTimeout, timeout);
+    }
+  }
 
   handlerPromise.then(
     () => {
-      finish(finalizeSuccess);
+      trySettle(() => {
+        ctx.flushResponse();
+      });
     },
     (error: unknown) => {
-      finish(() => {
-        finalizeError(error);
+      trySettle(() => {
+        logger.error('Request error:', error);
+        answerWithFallback(500, 'Internal Server Error');
       });
     }
   );
@@ -363,9 +349,7 @@ export function createHandler(
     logger.error('Request error:', error);
 
     if (!res.headersSent) {
-      res.statusCode = 500;
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ error: 'Internal Server Error' }));
+      res.writeHead(500, { 'Content-Type': 'application/json' }).end('{"error":"Internal Server Error"}');
     }
   };
 
@@ -512,15 +496,13 @@ async function drainAndClose(
  * directly — so repeated `serve()`/`close()` cycles in one process never accumulate
  * duplicate listeners (T010 1.3).
  */
-function buildCloseWithGracefulShutdown(params: {
-  server: Server;
-  app: Application;
-  shutdownTimeout: number;
-  gracefulShutdown: ServeOptions['gracefulShutdown'];
-  drainState: DrainState;
-}): () => Promise<void> {
-  const { server, app, shutdownTimeout, gracefulShutdown, drainState } = params;
-
+function buildCloseWithGracefulShutdown(
+  server: Server,
+  app: Application,
+  shutdownTimeout: number,
+  gracefulShutdown: ServeOptions['gracefulShutdown'],
+  drainState: DrainState
+): () => Promise<void> {
   if (!gracefulShutdown) {
     return () => drainAndClose(server, app, shutdownTimeout, drainState);
   }
@@ -697,8 +679,9 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
 
       // Use actual address from server (handles port 0 auto-assignment)
       const addr = server.address();
-      const actualPort = typeof addr === 'object' && addr !== null ? addr.port : port;
-      const actualHost = typeof addr === 'object' && addr !== null ? addr.address : host;
+      const addrObj = typeof addr === 'object' && addr !== null ? addr : undefined;
+      const actualPort = addrObj ? addrObj.port : port;
+      const actualHost = addrObj ? addrObj.address : host;
       const info = { port: actualPort, host: actualHost, hostname: actualHost };
 
       if (onListen) {
@@ -710,13 +693,13 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
         port: actualPort,
         host: actualHost,
         address: () => info,
-        close: buildCloseWithGracefulShutdown({
+        close: buildCloseWithGracefulShutdown(
           server,
           app,
           shutdownTimeout,
           gracefulShutdown,
-          drainState,
-        }),
+          drainState
+        ),
       });
     });
   });

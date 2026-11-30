@@ -101,15 +101,18 @@ export class HeaderList {
    *   array replaces the field and then contributes each element in order.
    */
   set(field: string, value: string | string[]): void {
-    const isCl = isHeaderField(field, CONTENT_LENGTH, LOWERCASE_C);
-    const isCt = !isCl && isHeaderField(field, CONTENT_TYPE, LOWERCASE_C);
+    const flen = field.length;
+    const f0 = field.charCodeAt(0) | 0x20;
+    const isCl = flen === 14 && f0 === LOWERCASE_C && sameHeaderName(field, CONTENT_LENGTH);
+    const isCt = !isCl && flen === 12 && f0 === LOWERCASE_C && sameHeaderName(field, CONTENT_TYPE);
+    const isSc = !isCl && !isCt && flen === 10 && f0 === LOWERCASE_S && sameHeaderName(field, SET_COOKIE);
 
     if (Array.isArray(value)) {
       this.remove(field);
       if (value.length > 0) {
         if (isCl) this._flags |= HL_CONTENT_LENGTH;
         if (isCt) this._flags |= HL_CONTENT_TYPE;
-        if (value.length > 1 || isHeaderField(field, SET_COOKIE, LOWERCASE_S)) {
+        if (value.length > 1 || isSc) {
           this._flags |= HL_MULTI;
         }
         for (const element of value) {
@@ -121,9 +124,9 @@ export class HeaderList {
 
     if (isCl) this._flags |= HL_CONTENT_LENGTH;
     else if (isCt) this._flags |= HL_CONTENT_TYPE;
-    else if (field.charCodeAt(0) === 0x5f && field === '__proto__') this._flags |= HL_MULTI;
+    else if (flen === 9 && field === '__proto__') this._flags |= HL_MULTI;
 
-    if (isHeaderField(field, SET_COOKIE, LOWERCASE_S)) {
+    if (isSc) {
       this._flags |= HL_MULTI;
       this._append(field, value);
       return;
@@ -132,12 +135,21 @@ export class HeaderList {
     const names = this._names;
     const values = this._values;
     const len = names.length;
-    for (let index = 0; index < len; index += 1) {
-      const existing = names[index];
-      if (existing !== undefined && (existing === field || sameHeaderName(existing, field))) {
-        names[index] = field;
-        values[index] = value;
-        return;
+    if (len > 0) {
+      const fLast = field.charCodeAt(flen - 1) | 0x20;
+      for (let index = 0; index < len; index += 1) {
+        const existing = names[index];
+        if (
+          existing !== undefined &&
+          (existing === field ||
+            (existing.length === flen &&
+              (existing.charCodeAt(flen - 1) | 0x20) === fLast &&
+              sameHeaderName(existing, field)))
+        ) {
+          names[index] = field;
+          values[index] = value;
+          return;
+        }
       }
     }
     names.push(field);

@@ -37,7 +37,6 @@ import { runNDJSONStream, runSSEStream, runTextStream } from '@nextrush/stream';
 const BUN_STREAMS = Object.freeze({ runTextStream, runSSEStream, runNDJSONStream });
 
 export class BunContext extends WebContextBase {
-  declare private readonly _request: Request;
   declare private readonly _proxy: ProxyTrust;
   declare private readonly _server?: ReturnType<typeof Bun.serve>;
   declare private _resolvedIp: string | undefined;
@@ -75,7 +74,6 @@ export class BunContext extends WebContextBase {
 
     super(request, ip, getRuntime(), BUN_STREAMS);
 
-    this._request = request;
     this._proxy = proxy;
     this._server = clientIp === undefined ? server : undefined;
     this._resolvedIp = undefined;
@@ -86,9 +84,9 @@ export class BunContext extends WebContextBase {
       return super.ip;
     }
     if (this._resolvedIp === undefined) {
-      const direct = this._server.requestIP(this._request)?.address ?? '';
+      const direct = this._server.requestIP(this._req)?.address ?? '';
       this._resolvedIp =
-        this._proxy === false ? direct : getClientIp(this._request, direct, this._proxy);
+        this._proxy === false ? direct : getClientIp(this._req, direct, this._proxy);
     }
     return this._resolvedIp;
   }
