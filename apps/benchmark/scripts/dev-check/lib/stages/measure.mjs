@@ -47,6 +47,7 @@ function runN(ctx, file, env, n) {
     const r = spawnSync(ctx.rt, runtimeArgs(ctx.rt, file), {
       env: { ...process.env, ...env },
       encoding: 'utf8',
+      timeout: 30_000,
     });
     const m = /T=([\d.]+) RSS=([\d.]+)/.exec(r.stdout);
     if (m) { T.push(Number(m[1])); R.push(Number(m[2])); }
@@ -82,6 +83,7 @@ function inprocUs(ctx, file, env) {
   const r = spawnSync(ctx.rt, runtimeArgs(ctx.rt, file), {
     env: { ...process.env, N: '100000', HEADERS: '4', ...env },
     encoding: 'utf8',
+    timeout: 60_000,
   });
   const m = /US=([\d.]+)/.exec(r.stdout);
   if (!m) throw new Error(`inproc failed: ${r.stderr}`);
@@ -170,7 +172,7 @@ function wrkRps(port, options = {}) {
   const { clientPin } = allocateDisjointPins();
   const pin = clientPin && process.platform === 'linux' && has('taskset') ? ['taskset', '-c', clientPin] : [];
   const cmd = [...pin, 'wrk', ...wrkArgs({ url: `http://127.0.0.1:${port}/`, ...options })];
-  const r = spawnSync(cmd[0], cmd.slice(1), { encoding: 'utf8' });
+  const r = spawnSync(cmd[0], cmd.slice(1), { encoding: 'utf8', timeout: 30_000 });
   return parseWrkRps(r.stdout);
 }
 

@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { appliesTo } from './budget-rules.mjs';
 import { coversRuntime } from './known-failures.mjs';
 import { allocateDisjointPins } from '../../lib/system.js';
+import { isPortListening, killProcessGroup, spawnDetached } from '../../lib/process-supervisor.js';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
@@ -107,15 +108,23 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
 
   /** Run `file` as a server on `port`, wait for the socket, then `fn()`, always killing it. */
   async function withServer(file, port, env, fn) {
+    if (await isPortListening(port, '127.0.0.1')) {
+      throw new Error(`Port 127.0.0.1:${port} is already in use before dev-check server start`);
+    }
     const { serverPin } = allocateDisjointPins();
     const usePin = Boolean(serverPin && process.platform === 'linux' && has('taskset'));
     const cmd = usePin ? 'taskset' : rt;
     const args = usePin ? ['-c', serverPin, rt, ...runtimeArgs(rt, file)] : runtimeArgs(rt, file);
-    const child = spawn(cmd, args, {
+    const child = spawnDetached(cmd, args, {
       env: { ...process.env, PORT: String(port), ...env },
       stdio: 'ignore',
     });
-    try { await waitPort(port); return await fn(); } finally { child.kill('SIGKILL'); await sleep(150); }
+    try {
+      await waitPort(port);
+      return await fn();
+    } finally {
+      await killProcessGroup(child, 500);
+    }
   }
 
   /** Runtime-wide exemption lookup for a bug id, honouring per-runtime scoping. */

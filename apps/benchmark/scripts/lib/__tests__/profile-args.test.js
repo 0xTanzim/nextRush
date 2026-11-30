@@ -7,9 +7,9 @@ test('parseProfileArgs requires --scenario', () => {
   assert.throws(() => parseProfileArgs({}), /--scenario is required/);
 });
 
-test('parseProfileArgs defaults --server to nextrush-v4.js', () => {
+test('parseProfileArgs defaults --server to node/nextrush-v4.js', () => {
   const parsed = parseProfileArgs({ scenario: 'hello-world' });
-  assert.equal(parsed.server, 'nextrush-v4.js');
+  assert.equal(parsed.server, 'node/nextrush-v4.js');
 });
 
 test('parseProfileArgs defaults --duration to 20s', () => {

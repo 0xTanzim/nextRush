@@ -8,85 +8,49 @@
  */
 
 import { LISTEN_HOST, WARMUP_CONNECTIONS, WARMUP_THREADS } from '../config/constants.js';
-import {
-  cleanupGeneratedScripts,
-  hasTaskset,
-  runAutocannon,
-  runWrk,
-  writeGeneratedScript,
-} from './utils.js';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { logWarn, parseDuration, sleep } from './utils.js';
+import { getDriver } from './lib/drivers/index.js';
+import { cleanupGeneratedScripts } from './utils.js';
+import { logWarn, sleep } from './utils.js';
 import { warmupConnectionsForScenario } from './lib/scenario-connections.js';
-
-const execFileAsync = promisify(execFile);
 
 export function buildUrl(scenario, port) {
   return `http://${LISTEN_HOST}:${port}${scenario.path}`;
 }
 
 /**
- * Run one measured benchmark for a scenario with a given tool.
- *
- * `runId` scopes the wrk POST script generated from the scenario's OWN
- * declared body — never a shared static literal that can drift from
- * `config/scenarios.js` (fix-benchmark-harness-integrity, P0-001).
+ * Run one measured benchmark for a scenario through the pluggable DriverRegistry.
  */
 export async function runBenchmark(tool, opts) {
-  if (tool === 'wrk') {
-    const wrkOpts = {
-      url: opts.url,
-      connections: opts.connections,
-      threads: opts.threads,
-      duration: opts.duration,
-      latency: true,
-      pinCores: opts.clientPinCores ?? null,
-    };
-    if (opts.scenario.method === 'POST') {
-      wrkOpts.scriptPath = writeGeneratedScript(opts.scenario, opts.runId);
-    }
-    return runWrk(wrkOpts);
-  }
-
-  return runAutocannon({
+  const driver = getDriver(tool);
+  return driver.run({
     url: opts.url,
+    scenario: opts.scenario,
     connections: opts.connections,
+    threads: opts.threads,
     duration: opts.duration,
-    pipelining: 1, // no pipelining — realistic client behavior
-    method: opts.scenario.method,
-    body: opts.scenario.body,
-    headers: opts.scenario.headers,
+    pinCores: opts.clientPinCores ?? null,
+    runId: opts.runId,
+    latencyCorrection: opts.latencyCorrection ?? false,
   });
 }
 
-/** Warm a specific URL with real traffic (framework-level or per-scenario). */
+/** Warm a specific URL with real traffic through the isolated driver layer. */
 async function warmupUrl(
   tool,
-  { url, durationStr, method = 'GET', scriptPath, connections = WARMUP_CONNECTIONS, clientPinCores = null },
+  { url, durationStr, method = 'GET', body, headers, connections = WARMUP_CONNECTIONS, clientPinCores = null, runId = 'warmup' },
   failures
 ) {
-  const seconds = parseDuration(durationStr);
   try {
-    if (tool === 'wrk') {
-      const args = ['-c', String(connections), '-t', String(Math.min(WARMUP_THREADS, connections)), '-d', `${seconds}s`];
-      if (scriptPath) args.push('-s', scriptPath);
-      args.push(url);
-      let cmd = 'wrk';
-      let cmdArgs = args;
-      if (clientPinCores && process.platform === 'linux' && hasTaskset()) {
-        cmd = 'taskset';
-        cmdArgs = ['-c', String(clientPinCores), 'wrk', ...args];
-      }
-      // Async, for the same reason as `runWrk`: a synchronous child blocks the
-      // orchestrator's event loop and starves the /proc sampler (audit F-19).
-      await execFileAsync(cmd, cmdArgs, { timeout: (seconds + 10) * 1000, maxBuffer: 8 * 1024 * 1024 });
-    } else {
-      const { default: autocannon } = await import('autocannon');
-      await new Promise((resolve) => {
-        autocannon({ url, connections, duration: seconds, method }, resolve);
-      });
-    }
+    const driver = getDriver(tool);
+    await driver.run({
+      url,
+      scenario: { id: 'warmup', method, body, headers },
+      connections,
+      threads: Math.min(WARMUP_THREADS, connections),
+      duration: durationStr,
+      pinCores: clientPinCores,
+      runId,
+    });
   } catch (err) {
     logWarn(`Warmup for ${url} encountered an error (non-fatal)`);
     if (failures) failures.push(`Warmup for ${url}: ${err?.message || err || 'unknown error'}`);
@@ -105,11 +69,13 @@ export async function warmupScenario(tool, scenario, durationStr, port, runId, f
     url: buildUrl(scenario, port),
     durationStr,
     method: scenario.method,
+    body: scenario.body,
+    headers: scenario.headers,
     // A capped scenario must not be warmed at a concurrency it is never
     // measured at — that would saturate the server right before timing it.
     connections: warmupConnectionsForScenario(scenario, WARMUP_CONNECTIONS),
-    scriptPath: tool === 'wrk' && scenario.method === 'POST' ? writeGeneratedScript(scenario, runId) : undefined,
     clientPinCores,
+    runId,
   }, failures);
   await sleep(200);
 }

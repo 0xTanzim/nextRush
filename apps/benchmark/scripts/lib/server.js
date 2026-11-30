@@ -1,6 +1,5 @@
-/** Benchmark server process lifecycle: start, readiness, stop. */
+/** Benchmark server process lifecycle: start, readiness, stop (ProcessSupervisor-backed). */
 
-import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -12,6 +11,13 @@ import {
 } from '../../config/constants.js';
 import { logWarn } from './logging.js';
 import { SERVERS_DIR } from './paths.js';
+import {
+  appendTail,
+  isPortListening,
+  killProcessGroup,
+  raceReady,
+  spawnDetached,
+} from './process-supervisor.js';
 import { hasTaskset } from './system.js';
 import { sleep } from './time.js';
 
@@ -62,24 +68,38 @@ export { waitForServer };
 export async function startServer(
   serverFile,
   port = 8080,
-  { traceGc = false, pinCores = null, inspectPort = null, cpuProfDir = null, runtime = 'node' } = {}
+  {
+    traceGc = false,
+    pinCores = null,
+    inspectPort = null,
+    cpuProfDir = null,
+    runtime = 'node',
+    env = {},
+  } = {}
 ) {
   const serverPath = join(SERVERS_DIR, serverFile);
   if (!existsSync(serverPath)) {
     throw new Error(`Server file not found: ${serverPath}`);
   }
 
-  let runtimeBin = 'node';
+  if (await isPortListening(port, LISTEN_HOST)) {
+    throw new Error(
+      `Port ${LISTEN_HOST}:${port} is already accepting connections (stale zombie server?). Stop the existing listener before benchmarking.`
+    );
+  }
+
+  let runtimeBin;
   let runtimeArgs;
-  if (runtime === 'bun') {
+  if (runtime === 'binary') {
+    runtimeBin = serverPath;
+    runtimeArgs = [];
+  } else if (runtime === 'bun') {
     runtimeBin = 'bun';
     runtimeArgs = ['run', serverPath];
   } else {
+    runtimeBin = 'node';
     const nodeArgs = [...NODE_SERVER_FLAGS];
     if (traceGc) nodeArgs.push('--trace-gc');
-    // Diagnostic-only flags for scripts/profile.js (add-benchmark-cpu-allocation-
-    // profiling) — additive, opt-in, and never set by run.js/validate-parity.js's
-    // existing call sites, so this changes nothing for the throughput comparison.
     if (inspectPort) nodeArgs.push(`--inspect=${inspectPort}`);
     if (cpuProfDir) nodeArgs.push('--cpu-prof', `--cpu-prof-dir=${cpuProfDir}`);
     nodeArgs.push(serverPath);
@@ -96,8 +116,8 @@ export async function startServer(
     logWarn('CPU pinning requested but taskset is unavailable — running unpinned.');
   }
 
-  const child = spawn(command, commandArgs, {
-    env: { ...process.env, PORT: String(port), NODE_ENV: 'production' },
+  const child = spawnDetached(command, commandArgs, {
+    env: { ...process.env, PORT: String(port), NODE_ENV: 'production', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
@@ -105,23 +125,25 @@ export async function startServer(
   let stderr = '';
   child.stderr.on('data', (data) => {
     const line = data.toString();
-    stderr += line;
+    stderr = appendTail(stderr, line);
     collectGcEvents(line, gcEvents);
   });
 
-  // Node writes `--trace-gc` records to STDOUT, not stderr. Listening only on
-  // stderr meant GC was never captured on any run, which surfaced as
-  // "GC events: —" and was mistakenly read as "zero GC events occurred" rather
-  // than "GC was never measured" (equalize-benchmark-server-config). Both
-  // streams are parsed so the capture does not depend on which one Node picks.
   child.stdout.on('data', (data) => {
     collectGcEvents(data.toString(), gcEvents);
   });
 
-  const ready = await waitForServer(`http://${LISTEN_HOST}:${port}/`, SERVER_START_TIMEOUT_MS);
-  if (!ready) {
-    child.kill('SIGKILL');
-    throw new Error(`Server ${serverFile} failed to start.\nStderr: ${stderr}`);
+  try {
+    await raceReady({
+      child,
+      url: `http://${LISTEN_HOST}:${port}/`,
+      timeoutMs: SERVER_START_TIMEOUT_MS,
+      pollIntervalMs: SERVER_POLL_INTERVAL_MS,
+      getStderr: () => stderr,
+    });
+  } catch (err) {
+    await killProcessGroup(child, 500);
+    throw new Error(`Server ${serverFile} failed to start: ${err.message}`);
   }
 
   return { child, port, gcEvents };
@@ -129,21 +151,5 @@ export async function startServer(
 
 export async function stopServer(handle) {
   if (!handle?.child) return;
-
-  return new Promise((resolve) => {
-    handle.child.once('exit', () => {
-      setTimeout(resolve, 200); // socket cleanup delay
-    });
-
-    handle.child.kill('SIGTERM');
-
-    setTimeout(() => {
-      try {
-        handle.child.kill('SIGKILL');
-      } catch {
-        // already dead
-      }
-      resolve();
-    }, 5000);
-  });
+  await killProcessGroup(handle.child, 800);
 }

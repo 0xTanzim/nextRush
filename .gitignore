@@ -129,3 +129,4 @@ feedback
 .playwright-mcp/
 .qoder/
 .zcode/
+.internal/

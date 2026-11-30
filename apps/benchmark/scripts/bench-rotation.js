@@ -36,6 +36,7 @@ import {
   stopServer,
 } from './utils.js';
 import { buildUrl, cleanupWrkScripts, runBenchmark, warmup, warmupScenario } from './bench-exec.js';
+import { startPerfStat } from './lib/perf-stat.js';
 import { connectionsForScenario } from './lib/scenario-connections.js';
 
 /**
@@ -45,7 +46,7 @@ import { connectionsForScenario } from './lib/scenario-connections.js';
  * measurement position (see module doc comment).
  */
 async function benchmarkFrameworkOnePass(tool, framework, opts) {
-  const { port, scenarios, connections, duration, threads, profile, pinCores, clientPinCores, traceGc, runId } = opts;
+  const { port, scenarios, connections, duration, threads, profile, pinCores, clientPinCores, traceGc, runId, enablePerf, perfEvents } = opts;
   const results = { framework: framework.name, scenarios: {} };
 
   const warmupFailures = [];
@@ -68,6 +69,7 @@ async function benchmarkFrameworkOnePass(tool, framework, opts) {
 
       for (const conn of connectionsForScenario(scenario, connections)) {
         log(`  Connections: ${conn}`);
+        const perfHandle = enablePerf ? startPerfStat(serverHandle.child.pid, { events: perfEvents }) : null;
         const result = await runBenchmark(tool, {
           url: buildUrl(scenario, port),
           connections: conn,
@@ -77,6 +79,10 @@ async function benchmarkFrameworkOnePass(tool, framework, opts) {
           clientPinCores,
           runId,
         });
+        if (perfHandle) {
+          const perf = await perfHandle.stop(result.requests);
+          if (perf) result.perf = perf;
+        }
         if (isInvalidRun(scenario, result)) {
           logWarn(`    Non-2xx (${result.errors.nonOk}) in a success scenario — run excluded from stats.`);
         }

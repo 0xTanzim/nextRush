@@ -15,22 +15,23 @@
  *   node scripts/profile.js --scenario post-json --server nextrush-v3.js
  */
 
-import { spawn } from 'node:child_process';
 import { readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { SCENARIOS } from '../config/scenarios.js';
 import { BASE_URL, PORT } from '../config/constants.js';
+import { getDriver } from './lib/drivers/index.js';
 import { summarizeGcEvents } from './lib/gc-summary.js';
 import { takeHeapSnapshot } from './lib/inspector-client.js';
 import { parseArgs } from './lib/args.js';
+import { startPerfStat } from './lib/perf-stat.js';
 import { parseProfileArgs } from './lib/profile-args.js';
 import { captureGitProvenance, captureNextRushEffectiveOptions } from './lib/provenance.js';
 import { ensureDir, saveResults } from './lib/fsx.js';
 import { logError, logHeader, logResult, logStep, log } from './lib/logging.js';
 import { RESULTS_DIR } from './lib/paths.js';
-import { parseWrkOutput } from './lib/tools/wrk.js';
 import { startServer, stopServer } from './lib/server.js';
+import { allocateDisjointPins } from './lib/system.js';
 import { timestamp } from './lib/time.js';
 
 const INSPECT_PORT = 9339;
@@ -58,33 +59,6 @@ function pollElu(baseUrl) {
   };
 }
 
-/**
- * Async wrk runner, local to this script only. lib/tools/wrk.js's `runWrk` is
- * synchronous (`execSync`) by design for the six-server comparison in
- * run.js, where nothing else needs to run concurrently. This profiling
- * script needs the load run to happen WHILE the ELU poller's `setInterval`
- * keeps firing — a synchronous call would block this process's own event
- * loop for the run's full duration, starving the poller. Reuses
- * `parseWrkOutput` (already exported) rather than duplicating its parsing.
- */
-function runWrkAsync({ url, connections, threads, duration }) {
-  return new Promise((resolve, reject) => {
-    const child = spawn('wrk', ['-c', String(connections), '-t', String(threads), '-d', duration, '--latency', url]);
-    let stdout = '';
-    child.stdout.on('data', (d) => {
-      stdout += d.toString();
-    });
-    child.on('error', reject);
-    child.on('exit', (code) => {
-      if (code !== 0) {
-        reject(new Error(`wrk exited with code ${code}`));
-        return;
-      }
-      resolve(parseWrkOutput(stdout));
-    });
-  });
-}
-
 async function main() {
   const rawArgs = parseArgs();
   let profileArgs;
@@ -110,11 +84,14 @@ async function main() {
   const profileDir = join(RESULTS_DIR, runId, 'profile');
   ensureDir(profileDir);
 
+  const pins = allocateDisjointPins();
   logStep('Starting server...');
   const handle = await startServer(profileArgs.server, PORT, {
     traceGc: true,
+    pinCores: pins.serverPin,
     inspectPort: profileArgs.cpuProf ? INSPECT_PORT : null,
     cpuProfDir: profileArgs.cpuProf ? profileDir : null,
+    env: { ENABLE_ELU_SAMPLE: '1' },
   });
 
   const baseUrl = `${BASE_URL}`;
@@ -129,13 +106,21 @@ async function main() {
 
     if (profileArgs.heapSnapshot) elu = pollElu(baseUrl);
 
+    const perfHandle = rawArgs.perf === true ? startPerfStat(handle.child.pid) : null;
     logStep(`Running load generator for ${profileArgs.duration}...`);
-    const wrkResult = await runWrkAsync({
+    const wrkResult = await getDriver(typeof rawArgs.tool === 'string' ? rawArgs.tool : 'wrk').run({
       url: `${baseUrl}${scenario.path}`,
+      scenario,
       connections: 64,
-      threads: 4,
+      threads: 3,
       duration: profileArgs.duration,
+      pinCores: pins.clientPin,
+      runId,
     });
+    if (perfHandle) {
+      const perf = await perfHandle.stop(wrkResult.requests);
+      if (perf) logResult('Perf IPC / cycles', `${perf.ipc ?? 'n/a'} IPC (${perf.cyclesPerReq ?? 'n/a'} cyc/req)`);
+    }
     logResult('Requests/sec', wrkResult.rps.toFixed(1));
 
     const eluSummary = elu ? elu.stop() : { samples: 0, avgUtilization: 0 };

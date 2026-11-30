@@ -234,9 +234,6 @@ catalogs:
     mermaid:
       specifier: ^12.3.0
       version: 12.3.0
-    morgan:
-      specifier: 1.10.0
-      version: 1.10.0
     next:
       specifier: 16.4.6
       version: 16.4.6
@@ -382,6 +379,9 @@ importers:
       '@hono/node-server':
         specifier: 2.1.0
         version: 2.1.0(hono@4.13.0)
+      '@nextrush/adapter-bun':
+        specifier: workspace:*
+        version: link:../../packages/adapters/bun
       '@nextrush/adapter-node':
         specifier: workspace:*
         version: link:../../packages/adapters/node
@@ -394,9 +394,6 @@ importers:
       '@nextrush/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@nextrush/express-bridge':
-        specifier: workspace:*
-        version: link:../../packages/interop/express-bridge
       '@nextrush/router':
         specifier: workspace:*
         version: link:../../packages/router
@@ -439,12 +436,6 @@ importers:
       koa-static:
         specifier: 5.0.0
         version: 5.0.0(supports-color@10.2.2)
-      morgan:
-        specifier: 'catalog:'
-        version: 1.10.0(supports-color@10.2.2)
-      response-time:
-        specifier: 'catalog:'
-        version: 2.3.4
       workerd:
         specifier: 1.20261011.1
         version: 1.20261011.1
@@ -5808,10 +5799,6 @@ packages:
     resolution: {integrity: sha512-tEBHqDnIoM/1rXME1zgka9g6Q2lcoCkxHLuc7ODJ5BxbP5d4c2Z5cGgtXAku59200Cx7diuHTOYfSBD8n6mm8A==}
     engines: {node: '>=16 || 14 >=14.17'}
 
-  morgan@1.10.0:
-    resolution: {integrity: sha512-AbegBVI4sh6El+1gNwvD5YIck7nSA36weD7xvIxG4in80j/UoK8AEGaWnnz8v1GxonMCltmlNs5ZKbGvl9b1XQ==}
-    engines: {node: '>= 0.8.0'}
-
   morgan@1.12.1:
     resolution: {integrity: sha512-tljKC0ex20AjO58Ob/eZ53JloycbVswbVNCHx6V6VLGzqt/w8dIynVGL0G8qVjNKwiA7sYSogCrN6QtJ82IV+g==}
     engines: {node: '>= 0.8.0'}
@@ -5930,16 +5917,8 @@ packages:
     resolution: {integrity: sha512-0eJJY6hXLGf1udHwfNftBqH+g73EU4B504nZeKpz1sYRKafAghwxEJunB2O7rDZkL4PGfsMVnTXZ2EjibbqcsA==}
     engines: {node: '>=14.0.0'}
 
-  on-finished@2.3.0:
-    resolution: {integrity: sha512-ikqdkGAAyf/X/gPhXGvfgAytDZtDbr+bkNUJ0N9h5MI/dmdgCs3l6hoHrcUv41sRKew3jIwrp4qQDXiK99Utww==}
-    engines: {node: '>= 0.8'}
-
   on-finished@2.4.2:
     resolution: {integrity: sha512-ATWUv387i+nLD49EiDoOft5scf32Vsdz3ktrQJG9bi7jRFmaXTssvyvj1EmeKVVgvesbqUtvQQvaS2TpTukAZQ==}
-    engines: {node: '>= 0.8'}
-
-  on-headers@1.0.2:
-    resolution: {integrity: sha512-pZAE+FJLoyITytdqK0U5s+FIpjN0JP3OzFi/u8Rx+EV5/W+JTWGXG8xFzevE7AjBfDqHv/8vL8qQsIhHnqRkrA==}
     engines: {node: '>= 0.8'}
 
   on-headers@1.1.0:
@@ -11301,16 +11280,6 @@ snapshots:
 
   minipass@7.1.3: {}
 
-  morgan@1.10.0(supports-color@10.2.2):
-    dependencies:
-      basic-auth: 2.0.1
-      debug: 2.6.9(supports-color@10.2.2)
-      depd: 2.0.0
-      on-finished: 2.3.0
-      on-headers: 1.0.2
-    transitivePeerDependencies:
-      - supports-color
-
   morgan@1.12.1(supports-color@10.2.2):
     dependencies:
       basic-auth: 2.0.1
@@ -11408,15 +11377,9 @@ snapshots:
 
   on-exit-leak-free@2.1.2: {}
 
-  on-finished@2.3.0:
-    dependencies:
-      ee-first: 1.1.1
-
   on-finished@2.4.2:
     dependencies:
       ee-first: 1.1.1
-
-  on-headers@1.0.2: {}
 
   on-headers@1.1.0: {}
 

@@ -1,81 +1,81 @@
-/** Framework definitions for benchmarking */
+/**
+ * Declarative Target Registry for benchmarking (Node, Bun, and future compiled native binaries).
+ * Adding a new target requires only 1 entry here (or calling `registerTarget(...)`) + 1 server file.
+ */
 
 export const FRAMEWORKS = {
   'raw-node': {
     name: 'Raw Node.js',
-    file: 'raw-node.js',
+    file: 'node/raw-node.js',
+    runtime: 'node',
     description: 'Bare http.createServer — zero framework overhead baseline',
     isBaseline: true,
   },
   'nextrush-v4': {
     name: 'NextRush v4',
-    file: 'nextrush-v4.js',
+    file: 'node/nextrush-v4.js',
+    runtime: 'node',
     description: 'NextRush v4 with router + conditional body parser',
     isTarget: true,
   },
   'nextrush-v4-class': {
     name: 'NextRush v4 (class)',
-    file: 'nextrush-v4-class.js',
+    file: 'node/nextrush-v4-class.js',
+    runtime: 'node',
     description: 'NextRush v4 class/DI path — @Controller + registerControllers()',
-    isTarget: true,
-  },
-  nextrush: {
-    name: 'NextRush v4',
-    file: 'nextrush-v4.js',
-    description: 'NextRush v4 with router + conditional body parser',
-    isTarget: true,
-  },
-  'nextrush-v3': {
-    name: 'NextRush v4',
-    file: 'nextrush-v4.js',
-    description: 'NextRush v4 with router + conditional body parser (v3 alias)',
-    isTarget: true,
-  },
-  'nextrush-v3-class': {
-    name: 'NextRush v4 (class)',
-    file: 'nextrush-v4-class.js',
-    description: 'NextRush v4 class/DI path — @Controller + registerControllers() (v3 alias)',
     isTarget: true,
   },
   fastify: {
     name: 'Fastify',
-    file: 'fastify.js',
+    file: 'node/fastify.js',
+    runtime: 'node',
     description: 'Fastify 5.x — logger disabled, default config',
   },
   hono: {
     name: 'Hono',
-    file: 'hono.js',
+    file: 'node/hono.js',
+    runtime: 'node',
     description: 'Hono 4.x via @hono/node-server',
   },
   koa: {
     name: 'Koa',
-    file: 'koa.js',
+    file: 'node/koa.js',
+    runtime: 'node',
     description: 'Koa 3.x with koa-router and koa-bodyparser',
   },
   express: {
     name: 'Express',
-    file: 'express.js',
+    file: 'node/express.js',
+    runtime: 'node',
     description: 'Express 5.x — minimal middleware',
   },
   'nextrush-bun': {
     name: 'NextRush (Bun)',
-    file: 'nextrush-bun.js',
+    file: 'bun/nextrush-bun.js',
     runtime: 'bun',
     description: 'NextRush v4 on Bun native HTTP',
+    isTarget: true,
   },
   'hono-bun': {
     name: 'Hono (Bun)',
-    file: 'hono-bun.js',
+    file: 'bun/hono-bun.js',
     runtime: 'bun',
     description: 'Hono 4.x on Bun.serve()',
   },
   'elysia-bun': {
     name: 'Elysia (Bun)',
-    file: 'elysia-bun.js',
+    file: 'bun/elysia-bun.js',
     runtime: 'bun',
-    description: 'Elysia on Bun native HTTP',
+    description: 'Elysia 2.x on Bun native HTTP',
   },
 };
+
+export function registerTarget(id, spec) {
+  if (!id || !spec?.file) {
+    throw new Error('Target spec requires an id and file/binary path');
+  }
+  FRAMEWORKS[id] = { runtime: 'node', ...spec };
+}
 
 export const DEFAULT_FRAMEWORKS = ['raw-node', 'nextrush-v4', 'fastify', 'hono', 'koa', 'express'];
 export const BUN_FRAMEWORKS = ['nextrush-bun', 'hono-bun', 'elysia-bun'];

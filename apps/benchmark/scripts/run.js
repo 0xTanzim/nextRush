@@ -57,6 +57,13 @@ import { PORT } from '../config/constants.js';
 import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../config/frameworks.js';
 import { DEFAULT_PROFILE, PROFILES } from '../config/profiles.js';
 import { CORE_SCENARIOS, QUICK_SCENARIOS, SCENARIOS } from '../config/scenarios.js';
+import {
+  describeBenchmarkSchema,
+  estimateRuntimeMinutes,
+  resolvePerfConfig,
+  resolveTimingOverrides,
+} from '../config/benchmark.config.js';
+import { listDrivers } from './lib/drivers/index.js';
 import { benchmarkFramework } from './bench-exec-single.js';
 import { runRotatedComparison } from './bench-rotation.js';
 import { generateArtifacts, printSummaryTable } from './report-md.js';
@@ -102,12 +109,31 @@ import {
 
 const args = parseArgs();
 
+if (args.describe === true) {
+  console.log(
+    JSON.stringify(
+      describeBenchmarkSchema({
+        profiles: PROFILES,
+        scenarios: SCENARIOS,
+        coreScenarios: CORE_SCENARIOS,
+        frameworks: FRAMEWORKS,
+        drivers: listDrivers(),
+      }),
+      null,
+      2
+    )
+  );
+  process.exit(0);
+}
+
 const profileName = args.profile || DEFAULT_PROFILE;
-const profile = PROFILES[profileName];
-if (!profile) {
+const baseProfile = PROFILES[profileName];
+if (!baseProfile) {
   logError(`Unknown profile: ${profileName}. Available: ${Object.keys(PROFILES).join(', ')}`);
   process.exit(1);
 }
+const profile = resolveTimingOverrides(baseProfile, args);
+const perfConfig = resolvePerfConfig(args);
 
 function detectWrk() {
   try {
@@ -248,22 +274,20 @@ async function main() {
   log(`Duration:     ${durationOverride || profile.duration} per test`);
   log(`Connections:  ${connections.join(', ')}`);
   const effectiveRuns = runsOverride || profile.runs;
-  const effectiveDurSec = parseDuration(durationOverride || profile.duration);
-  const fwWarmSec = parseDuration(profile.warmupDuration || '0s');
-  const scWarmSec = parseDuration(profile.scenarioWarmupDuration || '0s');
-  const cellCountPerPass = scenarios.reduce((acc, s) => acc + connectionsForScenario(s, connections).length, 0);
-  const estPassSec =
-    fwWarmSec +
-    scenarios.length * (scWarmSec + (profile.pauseBetweenTestsMs || 0) / 1000) +
-    cellCountPerPass * effectiveDurSec +
-    (profile.cooldownMs || 0) / 1000;
-  const estMin = (estPassSec * frameworkIds.length * effectiveRuns) / 60;
+  const estMin = estimateRuntimeMinutes({
+    effectiveProfile: profile,
+    scenarios,
+    connections,
+    frameworkCount: frameworkIds.length,
+    runs: effectiveRuns,
+  });
 
   log(`Runs:         ${effectiveRuns} per configuration`);
   log(`Scenarios:    ${scenarios.length}${suiteMode ? ` (suite: ${suiteMode})` : ''}`);
   log(`Frameworks:   ${frameworkIds.map((id) => FRAMEWORKS[id].name).join(', ')}`);
   log(`CPU pinning:  ${pinCores ? `cores ${pinCores}` : 'off'}`);
   log(`Client pin:   ${clientPinCores ? `cores ${clientPinCores}` : 'off'}`);
+  log(`Perf stats:   ${perfConfig.enabled ? 'on (perf stat)' : 'off'}`);
   log(`Est. runtime: ~${estMin.toFixed(1)} min`);
   log(`Run ID:       ${runId}`);
 
@@ -346,6 +370,8 @@ async function main() {
     pinCores,
     clientPinCores,
     traceGc: enableTraceGc,
+    enablePerf: perfConfig.enabled,
+    perfEvents: perfConfig.events,
     runId,
   };
 
@@ -464,6 +490,20 @@ async function main() {
   log(`Results: ${resultsDir}`);
   log(`Report:  ${join(resultsDir, 'REPORT.md')}`);
   printSummaryTable(allResults);
+
+  if (args.json === true) {
+    console.log(
+      JSON.stringify({
+        runId,
+        profile: profileName,
+        tool: activeTool,
+        publishable: publishableOutcome.publishable,
+        publishableReason: publishableOutcome.reason,
+        resultsDir,
+        results: allResults,
+      })
+    );
+  }
 }
 
 main().catch((err) => {

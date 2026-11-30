@@ -199,8 +199,9 @@ test('resolveFrameworkVersions maps framework ids to the versions actually insta
   assert.equal(versions.koa, '3.2.1');
   assert.equal(versions.express, '5.2.1');
   assert.equal(versions['raw-node'], 'Node v26.4.0');
-  assert.equal(versions['nextrush-v3'], '3.1.0 (workspace)');
-  assert.equal(versions['nextrush-v3-class'], '3.1.0 (workspace)');
+  assert.equal(versions['nextrush-v4'], '3.1.0 (workspace)');
+  assert.equal(versions['nextrush-v4-class'], '3.1.0 (workspace)');
+  assert.equal(versions['nextrush-bun'], '3.1.0 (workspace)');
 });
 
 test('resolveFrameworkVersions omits a framework whose package is not installed', () => {

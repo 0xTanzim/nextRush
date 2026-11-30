@@ -7,7 +7,7 @@
  * `256` with no warning, which is the actual bug this fixes.
  */
 
-const KNOWN_TOOLS = ['wrk', 'autocannon'];
+const KNOWN_TOOLS = ['wrk', 'oha', 'k6', 'autocannon'];
 
 /**
  * `--connections <n>` or `--connections <n1>,<n2>,...` — a dev or CI job

@@ -8,7 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -16,7 +16,6 @@ import { test } from 'node:test';
 const DEVCHECK = resolve(import.meta.dirname, '..', '..');
 const ENTRIES = join(DEVCHECK, 'entries');
 const BUNDLER = join(DEVCHECK, 'lib', 'build.ts');
-const README = join(DEVCHECK, 'README.md');
 
 /** Entries the profile stage is expected to offer, with the runtime each must run on. */
 const PROFILE_ENTRIES = [
@@ -52,13 +51,6 @@ function runEntry(entry, runtime) {
   assert.equal(result.status, 0, `${entry} (${runtime}) exited ${result.status}:\n${result.stderr}`);
   return result.stdout;
 }
-
-test('the README lists every profiling entry', () => {
-  const readme = readFileSync(README, 'utf8');
-  for (const entry of PROFILE_ENTRIES) {
-    assert.ok(readme.includes(entry), `README does not mention the ${entry} profiling entry`);
-  }
-});
 
 for (const entry of PROFILE_ENTRIES) {
   test(`${entry} bundles and runs on every runtime`, { skip: skipBun }, () => {

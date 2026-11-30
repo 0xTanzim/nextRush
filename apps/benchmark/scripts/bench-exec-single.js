@@ -30,10 +30,11 @@ import {
   stopServer,
 } from './utils.js';
 import { buildUrl, cleanupWrkScripts, runBenchmark, warmup, warmupScenario } from './bench-exec.js';
+import { startPerfStat } from './lib/perf-stat.js';
 import { connectionsForScenario } from './lib/scenario-connections.js';
 
 export async function benchmarkFramework(tool, framework, opts) {
-  const { frameworkId, port, scenarios, connections, runs, duration, threads, profile, pinCores, clientPinCores, traceGc, runId } =
+  const { frameworkId, port, scenarios, connections, runs, duration, threads, profile, pinCores, clientPinCores, traceGc, runId, enablePerf, perfEvents } =
     opts;
   const results = { framework: framework.name, frameworkId, scenarios: {} };
 
@@ -61,6 +62,7 @@ export async function benchmarkFramework(tool, framework, opts) {
 
         for (let run = 0; run < runs; run++) {
           log(`    Run ${run + 1}/${runs}...`, 'dim');
+          const perfHandle = enablePerf ? startPerfStat(serverHandle.child.pid, { events: perfEvents }) : null;
           const result = await runBenchmark(tool, {
             url: buildUrl(scenario, port),
             connections: conn,
@@ -70,6 +72,10 @@ export async function benchmarkFramework(tool, framework, opts) {
             clientPinCores,
             runId,
           });
+          if (perfHandle) {
+            const perf = await perfHandle.stop(result.requests);
+            if (perf) result.perf = perf;
+          }
           if (isInvalidRun(scenario, result)) {
             logWarn(`    Non-2xx (${result.errors.nonOk}) in a success scenario — run excluded from stats.`);
           }

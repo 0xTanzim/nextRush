@@ -3,7 +3,7 @@
  * The pure analyzers (memory/gc/cpu) are unit-tested in __tests__/metrics.test.js.
  */
 
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 
 import { logWarn } from './logging.js';
 import { formatBytes } from './system.js';
@@ -16,17 +16,22 @@ export function startMetricsSampling(pid, intervalMs = 1000) {
     logWarn(
       'Memory/CPU sampling requires Linux (/proc filesystem). Skipping on ' + process.platform + '.'
     );
-    return { stop: () => [] };
+    return { stop: () => [], getSamples: () => [] };
   }
 
   const samples = [];
-  const timer = setInterval(() => {
+  let inFlight = false;
+  const timer = setInterval(async () => {
+    if (inFlight) return;
+    inFlight = true;
     try {
-      const status = readFileSync(`/proc/${pid}/status`, 'utf-8');
+      const [status, procStat] = await Promise.all([
+        readFile(`/proc/${pid}/status`, 'utf-8'),
+        readFile(`/proc/${pid}/stat`, 'utf-8'),
+      ]);
       const rssMatch = status.match(/VmRSS:\s+(\d+)\s+kB/);
       const rss = rssMatch ? parseInt(rssMatch[1], 10) * 1024 : 0;
 
-      const procStat = readFileSync(`/proc/${pid}/stat`, 'utf-8');
       const fields = procStat.split(' ');
       const utime = parseInt(fields[13], 10);
       const stime = parseInt(fields[14], 10);
@@ -34,8 +39,11 @@ export function startMetricsSampling(pid, intervalMs = 1000) {
       samples.push({ timestamp: Date.now(), rss, cpuTicks: utime + stime });
     } catch {
       // Process may have died between samples.
+    } finally {
+      inFlight = false;
     }
   }, intervalMs);
+  timer.unref?.();
 
   return {
     stop() {

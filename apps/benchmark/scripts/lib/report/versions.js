@@ -13,15 +13,15 @@ const PACKAGE_BY_FRAMEWORK = {
   hono: 'hono',
   koa: 'koa',
   express: 'express',
+  'hono-bun': 'hono',
+  'elysia-bun': 'elysia',
 };
 
 /** Servers built on this repo rather than a published dependency. */
 const WORKSPACE_FRAMEWORKS = [
   'nextrush-v4',
   'nextrush-v4-class',
-  'nextrush',
-  'nextrush-v3',
-  'nextrush-v3-class',
+  'nextrush-bun',
 ];
 
 export function resolveFrameworkVersions({
