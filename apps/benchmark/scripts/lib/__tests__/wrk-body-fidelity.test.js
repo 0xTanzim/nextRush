@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { WRK_DIR } from '../paths.js';
+import { WRK_GENERATED_DIR } from '../paths.js';
 import { buildWrkPostScript, generatedScriptPath } from '../tools/wrk.js';
 
 test('buildWrkPostScript embeds the exact given body and content-type as a Lua literal', () => {
@@ -38,9 +38,9 @@ test('a scenario body differing only in size still preserves every item when esc
   assert.equal(unescaped, largeBody, 'the full declared body must round-trip exactly, not be truncated or replaced');
 });
 
-test('generatedScriptPath is scoped under WRK_DIR by run id, not a shared static filename', () => {
+test('generatedScriptPath is scoped under WRK_GENERATED_DIR by run id, not a shared static filename', () => {
   const a = generatedScriptPath('post-json', 'run-1');
-  assert.ok(a.startsWith(WRK_DIR));
+  assert.ok(a.startsWith(WRK_GENERATED_DIR));
   assert.ok(a.includes('run-1'));
   assert.ok(a.includes('post-json'));
 });

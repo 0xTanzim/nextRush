@@ -54,14 +54,14 @@ function run(runId, frameworks, { profile = 'standard', publishable = true, conn
 
 const SIX = (rps) => ({
   'raw-node': { name: 'Raw Node.js', rps: rps + 2000 },
-  'nextrush-v3': { name: 'NextRush v3', rps },
+  'nextrush-v4': { name: 'NextRush v4', rps },
 });
 
 test('history excludes a run with a different framework set from the trend lines', () => {
   const md = buildHistory([
     run('2026-01-01', SIX(30000)),
     // Single-framework run: NextRush trivially scores 100% — not comparable.
-    run('2026-01-02', { 'nextrush-v3': { name: 'NextRush v3', rps: 30000 } }),
+    run('2026-01-02', { 'nextrush-v4': { name: 'NextRush v4', rps: 30000 } }),
     run('2026-01-03', SIX(31000)),
   ]);
 
@@ -103,7 +103,7 @@ test('throughputLatencyQuadrant normalizes both axes into the 0-1 range', () => 
   const scoreboard = buildScoreboard(
     run('q', {
       'raw-node': { name: 'Raw Node.js', rps: 30000, p99: '5.00ms' },
-      'nextrush-v3': { name: 'NextRush v3', rps: 20000, p99: '9.00ms' },
+      'nextrush-v4': { name: 'NextRush v4', rps: 20000, p99: '9.00ms' },
     })
   );
   const chart = throughputLatencyQuadrant(scoreboard, 'hello-world', 64);
@@ -138,8 +138,8 @@ test('efficiency table reports throughput per CPU percent and per megabyte of RS
         // exercise the rendering, so they declare a sampler that covered its window.
         sampleCoverage: { samples: 30, spanMs: 15000, expectedSamples: 31, coveragePct: 96.8, starved: false },
       },
-      'nextrush-v3': {
-        name: 'NextRush v3',
+      'nextrush-v4': {
+        name: 'NextRush v4',
         rps: 15000,
         memory: { rssPeak: '150.0 MB', rssAvg: '140.0 MB', samples: 30 },
         cpu: { cpuAvgPct: 150, cpuMaxPct: 200, samples: 30 },
@@ -155,7 +155,7 @@ test('efficiency table reports throughput per CPU percent and per megabyte of RS
   assert.match(md, /## Efficiency/);
   assert.match(md, /RPS per CPU%/);
   assert.match(md, /\| Raw Node.js \| 30,000 \| 200% \| 150 \| 100.0 MB \| 300 \|/);
-  assert.match(md, /\| NextRush v3 \| 15,000 \| 150% \| 100 \| 150.0 MB \| 100 \|/);
+  assert.match(md, /\| NextRush v4 \| 15,000 \| 150% \| 100 \| 150.0 MB \| 100 \|/);
 });
 
 test('efficiency table is omitted when no resource samples were collected', () => {

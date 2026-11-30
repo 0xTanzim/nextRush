@@ -12,8 +12,8 @@ Complete usage manual for developers and AI agents: choosing the right command, 
 | **Print CLI cheatsheet** | `node apps/benchmark/scripts/run.js --help` | `< 0.1s` | — |
 | **Fast dev sanity (Bun)** | `pnpm --filter nextrush-benchmark bench:dev:bun` | `~16s` | CI Gate |
 | **Fast dev sanity (Node)** | `pnpm --filter nextrush-benchmark bench:dev:node` | `~25s` | CI Gate |
-| **Verify all 15 routes work** | `pnpm --filter nextrush-benchmark smoke-test` | `~15s` | Sanity |
-| **Check parity before timing** | `pnpm --filter nextrush-benchmark bench:validate` (or `:bun`) | `~12s` | Gate |
+| **Verify all 15 routes work** | `pnpm --dir apps/benchmark smoke-test` | `~1.5s` | Sanity |
+| **Check parity before timing** | `pnpm --dir apps/benchmark bench:validate` (or `:bun`, `--frameworks all`) | `~2.3s` | Gate |
 | **Compare 2 frameworks quickly** | `node apps/benchmark/scripts/run.js --frameworks nextrush-v4,hono --suite core --time 5s --runs 1 --connections 64` | `~1.5 min` | No |
 | **Compare Bun frameworks (1 route)** | `node apps/benchmark/scripts/run.js --frameworks nextrush-bun,hono-bun,elysia-bun --scenario hello-world --time 3s --runs 3 --connections 64 --rotate` | `~2 min` | No (`1c`) |
 | **Publishable core compare (Bun)** | `pnpm --filter nextrush-benchmark bench:modern:bun` | `~22.8 min` | Yes* |
@@ -52,7 +52,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | `--scenario <id>` | — | Single scenario id (e.g. `--scenario unicode-emoji`) |
 | `--frameworks <csv>` | — | Comma-separated framework ids (e.g. `--frameworks nextrush-v4,fastify,hono`) |
 | `--framework <id>` | — | Single framework id (e.g. `--framework nextrush-bun`) |
-| `--rt <node\|bun\|binary>` | — | Select runtime peer group (`--rt bun` selects `nextrush-bun`, `hono-bun`, `elysia-bun`) |
+| `--rt <node\|bun\|binary>` | — | Select runtime peer group (`--rt bun` selects `raw-bun`, `nextrush-bun`, `hono-bun`, `elysia-bun`) |
 | `--tool <name>` | — | Load driver: `wrk` (default), `oha`, `k6`, `autocannon` |
 | `--time <dur>` | `NR_BENCH_TIME` | Per-cell duration (`3s`, `10s`, or integer seconds `5`) |
 | `--warmup <dur>` | `NR_BENCH_WARMUP` | Framework warmup duration (`1s`, `3s`) |

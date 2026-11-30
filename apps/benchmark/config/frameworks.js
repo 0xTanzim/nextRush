@@ -49,6 +49,13 @@ export const FRAMEWORKS = {
     runtime: 'node',
     description: 'Express 5.x — minimal middleware',
   },
+  'raw-bun': {
+    name: 'Raw Bun',
+    file: 'bun/raw-bun.js',
+    runtime: 'bun',
+    description: 'Bare Bun.serve() — zero framework overhead baseline on Bun',
+    isBaseline: true,
+  },
   'nextrush-bun': {
     name: 'NextRush (Bun)',
     file: 'bun/nextrush-bun.js',
@@ -78,4 +85,4 @@ export function registerTarget(id, spec) {
 }
 
 export const DEFAULT_FRAMEWORKS = ['raw-node', 'nextrush-v4', 'fastify', 'hono', 'koa', 'express'];
-export const BUN_FRAMEWORKS = ['nextrush-bun', 'hono-bun', 'elysia-bun'];
+export const BUN_FRAMEWORKS = ['raw-bun', 'nextrush-bun', 'hono-bun', 'elysia-bun'];

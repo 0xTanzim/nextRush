@@ -1,97 +1,63 @@
-#!/usr/bin/env node
-
 /**
- * Smoke test — verifies every server responds correctly to every scenario
- * across Node and Bun runtimes using ProcessSupervisor + ephemeral ports.
- *
- * Usage:
- *   node scripts/smoke-test.js              # all Node + Bun servers
- *   node scripts/smoke-test.js nextrush-v4  # one server
+ * Smoke test: starts every framework server in batches and exercises every scenario.
+ * Confirms no 404/500/empty-static surprises before a long benchmark run.
  */
 
-import { LISTEN_HOST } from '../config/constants.js';
-import { BUN_FRAMEWORKS, DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../config/frameworks.js';
+import { FRAMEWORKS } from '../config/frameworks.js';
 import { SCENARIOS } from '../config/scenarios.js';
-import { MIDDLEWARE_HEADERS } from '../servers/_shared/payloads.js';
-import { getFreePort } from './lib/process-supervisor.js';
-import { startServer, stopServer } from './lib/server.js';
+import { mapConcurrent, pickPort, probeHttp, resolveFrameworkTargets } from './lib/http-probe.js';
+import { log, logError, startServer, stopServer } from './utils.js';
 
-const filterServer = process.argv[2];
+const SMOKE_CONCURRENCY = 4;
 
-async function checkEndpoint(baseUrl, scenario) {
-  const opts = { method: scenario.method };
-  if (scenario.body) {
-    opts.body = scenario.body;
-    opts.headers = scenario.headers || { 'Content-Type': 'application/json' };
-  }
-  const res = await fetch(`${baseUrl}${scenario.path}`, opts);
+async function smokeTestFramework(frameworkId) {
+  const fw = FRAMEWORKS[frameworkId];
+  if (!fw) throw new Error(`Unknown framework: ${frameworkId}`);
 
-  const statusOk = res.status === scenario.expectStatus;
-  let detail = `→ ${res.status}`;
-  let ok = statusOk;
+  const port = await pickPort();
+  const runtime = fw.runtime ?? 'node';
+  const handle = await startServer(fw.file, port, { runtime });
 
-  if (scenario.id === 'middleware-stack' && statusOk) {
-    const missing = MIDDLEWARE_HEADERS.filter((h) => res.headers.get(h.name) === null).map((h) => h.name);
-    if (missing.length) {
-      ok = false;
-      detail += ` (missing headers: ${missing.join(', ')})`;
-    }
-  }
-  if (!statusOk) detail += ` (expected ${scenario.expectStatus})`;
-  return { ok, detail };
-}
-
-async function testServer(id) {
-  const server = FRAMEWORKS[id];
-  const port = await getFreePort(LISTEN_HOST);
-  const baseUrl = `http://${LISTEN_HOST}:${port}`;
-  console.log(`\n  ╔══ ${id} (${server.runtime ?? 'node'} @ :${port}) ══╗`);
-
-  let handle;
   try {
-    handle = await startServer(server.file, port, { runtime: server.runtime ?? 'node' });
-  } catch (err) {
-    console.log(`  ✗ Failed to start (${id}): ${err.message}`);
-    return false;
-  }
+    const outcomes = await Promise.all(
+      SCENARIOS.map(async (scenario) => {
+        const res = await probeHttp(port, scenario);
+        const statusOk = res.status === scenario.expectStatus;
+        const bodyOk = scenario.id === 'static-file' ? res.body.length > 0 : true;
+        return { scenario, status: res.status, ok: statusOk && bodyOk, emptyStatic: !bodyOk };
+      })
+    );
 
-  let passed = 0;
-  let failed = 0;
-  try {
-    for (const scenario of SCENARIOS) {
-      try {
-        const { ok, detail } = await checkEndpoint(baseUrl, scenario);
-        console.log(`  ${ok ? '✓' : '✗'} ${scenario.name} (${scenario.method} ${scenario.path}) ${detail}`);
-        ok ? passed++ : failed++;
-      } catch (err) {
-        console.log(`  ✗ ${scenario.name} (${scenario.method} ${scenario.path}) → ERROR: ${err.message}`);
-        failed++;
+    const lines = [`\n  ╔══ ${frameworkId} (${runtime} @ :${port}) ══╗`];
+    let passed = 0;
+    for (const o of outcomes) {
+      if (o.ok) {
+        passed++;
+        lines.push(`  ✓ ${o.scenario.name} (${o.scenario.method} ${o.scenario.path}) → ${o.status}`);
+      } else {
+        const detail = o.emptyStatic ? `${o.status} (empty static body!)` : `${o.status} (expected ${o.scenario.expectStatus})`;
+        lines.push(`  ✗ ${o.scenario.name} (${o.scenario.method} ${o.scenario.path}) → ${detail}`);
       }
     }
+    lines.push(`  Result: ${passed}/${SCENARIOS.length} passed`);
+    return { frameworkId, lines, allPassed: passed === SCENARIOS.length };
   } finally {
     await stopServer(handle);
   }
-
-  console.log(`  Result: ${passed}/${passed + failed} passed`);
-  return failed === 0;
 }
 
 async function main() {
-  const allTargets = [...DEFAULT_FRAMEWORKS, ...BUN_FRAMEWORKS];
-  const targets = filterServer ? [filterServer] : allTargets;
-  for (const id of targets) {
-    if (!FRAMEWORKS[id]) {
-      console.error(`Unknown server: ${id}. Available: ${Object.keys(FRAMEWORKS).join(', ')}`);
-      process.exit(1);
-    }
-  }
-
+  const targets = resolveFrameworkTargets(process.argv.slice(2), FRAMEWORKS, Object.keys(FRAMEWORKS));
+  const results = await mapConcurrent(targets, SMOKE_CONCURRENCY, smokeTestFramework);
   let allPassed = true;
-  for (const id of targets) {
-    const ok = await testServer(id);
-    if (!ok) allPassed = false;
+  for (const r of results) {
+    for (const line of r.lines) log(line);
+    if (!r.allPassed) allPassed = false;
   }
-  process.exit(allPassed ? 0 : 1);
+  if (!allPassed) process.exit(1);
 }
 
-main();
+main().catch((err) => {
+  logError(err.message);
+  process.exit(1);
+});

@@ -5,9 +5,8 @@
 
 import { execSync } from 'node:child_process';
 
-import { readAutocannonVersion } from '../tools/autocannon.js';
 import { readWrkVersion, runWrk, writeGeneratedScript } from '../tools/wrk.js';
-import { runAutocannonIsolated } from './autocannon-worker.js';
+import { readAutocannonVersion, runAutocannonIsolated } from './autocannon-worker.js';
 import { hasK6, readK6Version, runK6 } from './k6.js';
 import { hasOha, readOhaVersion, runOha } from './oha.js';
 
@@ -54,6 +53,7 @@ export const DRIVER_REGISTRY = {
         headers: opts.scenario?.headers ?? opts.headers,
         body: opts.scenario?.body ?? opts.body,
         connections: opts.connections,
+        threads: opts.threads,
         duration: opts.duration,
         pinCores: opts.pinCores ?? null,
         latencyCorrection: opts.latencyCorrection ?? false,
@@ -72,6 +72,7 @@ export const DRIVER_REGISTRY = {
         headers: opts.scenario?.headers ?? opts.headers,
         body: opts.scenario?.body ?? opts.body,
         connections: opts.connections,
+        threads: opts.threads,
         duration: opts.duration,
         pinCores: opts.pinCores ?? null,
         runId: opts.runId ?? 'adhoc',
@@ -88,6 +89,7 @@ export const DRIVER_REGISTRY = {
       return runAutocannonIsolated({
         url: opts.url,
         connections: opts.connections,
+        threads: opts.threads,
         duration: opts.duration,
         pipelining: 1,
         method: opts.scenario?.method ?? opts.method ?? 'GET',

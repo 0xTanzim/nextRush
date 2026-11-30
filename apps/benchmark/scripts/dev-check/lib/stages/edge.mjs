@@ -4,9 +4,9 @@
 // stage starts `workerd` with a generated config and reuses the same probe
 // registry. Passing rows are INFO rather than PASS because Edge has no budget in
 // this change; a failure outside a declared exemption still fails the run.
-import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { appendTail, killProcessGroup, spawnDetached } from '../../../lib/process-supervisor.js';
 import { coversRuntime, findStaleExemptions } from '../known-failures.mjs';
 import { PROBES, registry } from '../probe-registry.mjs';
 import { rawRequest } from '../raw-http.mjs';
@@ -14,8 +14,6 @@ import { rawRequest } from '../raw-http.mjs';
 const EDGE_PORT = 4400;
 const READY_ATTEMPTS = 50;
 const READY_DELAY_MS = 100;
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function workerdBinary(ctx) {
   const candidates = [
@@ -48,13 +46,9 @@ async function waitForEdge(child) {
     if (child.exitCode !== null) return false;
     const response = await rawRequest(EDGE_PORT, { target: '/', timeoutMs: 300 });
     if (response.status > 0) return true;
-    await sleep(READY_DELAY_MS);
+    await new Promise((resolve) => setTimeout(resolve, READY_DELAY_MS));
   }
   return false;
-}
-
-function stop(child) {
-  if (child.exitCode === null) child.kill('SIGTERM');
 }
 
 export async function stageEdge(ctx) {
@@ -64,14 +58,14 @@ export async function stageEdge(ctx) {
   }
 
   const { out } = ctx.build('edge-worker', ctx.target);
-  const configPath = join(ctx.here, '.out', 'workerd.capnp');
+  const configPath = join(ctx.out, 'workerd.capnp');
   writeFileSync(configPath, configFor(out));
 
-  const child = spawn(binary, ['serve', configPath], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawnDetached(binary, ['serve', configPath], { stdio: ['ignore', 'pipe', 'pipe'] });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (chunk) => {
-    stderr += chunk;
+    stderr = appendTail(stderr, chunk);
   });
 
   try {
@@ -98,7 +92,6 @@ export async function stageEdge(ctx) {
       ctx.row('FAIL', `knownFailures.${id}`, 'no edge probe failed', `delete ${id} in the change that fixed it`);
     }
   } finally {
-    stop(child);
-    await Promise.race([sleep(2000), new Promise((resolve) => child.once('exit', resolve))]);
+    await killProcessGroup(child, 500);
   }
 }

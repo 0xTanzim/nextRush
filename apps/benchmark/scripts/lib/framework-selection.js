@@ -10,7 +10,7 @@ function unknownFrameworkError(frameworkIds, frameworks, label) {
   return null;
 }
 
-export function selectFrameworkIds({ args, profileName, frameworks, defaultFrameworks }) {
+export function selectFrameworkIds({ args, profileName, frameworks, defaultFrameworks = [] }) {
   if (args.frameworks) {
     const frameworkIds = String(args.frameworks)
       .split(',')
@@ -28,9 +28,23 @@ export function selectFrameworkIds({ args, profileName, frameworks, defaultFrame
     return frameworkIds;
   }
 
-  if (args.rt === 'bun') {
-    const bunIds = ['nextrush-bun', 'hono-bun', 'elysia-bun'].filter((id) => frameworks[id]);
-    if (bunIds.length > 0) return bunIds;
+  if (typeof args.rt === 'string' && args.rt.length > 0) {
+    const targetRt = args.rt.trim();
+    const matched = Object.entries(frameworks)
+      .filter(([, fw]) => (fw.runtime ?? 'node') === targetRt)
+      .map(([id]) => id);
+    if (matched.length === 0) {
+      throw new Error(
+        `No registered targets for --rt ${targetRt}. Available runtimes: ${[
+          ...new Set(Object.values(frameworks).map((fw) => fw.runtime ?? 'node')),
+        ].join(', ')}`
+      );
+    }
+    if (targetRt === 'node' && defaultFrameworks.length > 0) {
+      const defaults = defaultFrameworks.filter((id) => matched.includes(id));
+      if (defaults.length > 0) return defaults;
+    }
+    return matched;
   }
 
   if (args.compare === true || COMPARISON_PROFILES.has(profileName)) {
@@ -38,6 +52,5 @@ export function selectFrameworkIds({ args, profileName, frameworks, defaultFrame
   }
 
   if (frameworks['nextrush-v4']) return ['nextrush-v4'];
-  if (frameworks['nextrush']) return ['nextrush'];
-  return ['nextrush-v3'];
+  return [Object.keys(frameworks)[0]].filter(Boolean);
 }

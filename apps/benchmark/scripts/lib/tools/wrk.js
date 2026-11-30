@@ -1,16 +1,14 @@
 /** wrk runner: invocation, output parsing, and version detection. */
 
-import { execFile, execSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 
-const execFileAsync = promisify(execFile);
-
-import { WRK_DIR } from '../paths.js';
+import { WRK_GENERATED_DIR } from '../paths.js';
 import { parseDuration } from '../time.js';
 import { hasTaskset } from '../system.js';
 import { logWarn } from '../logging.js';
+import { execDetached } from '../process-supervisor.js';
 
 /** Escape a string for embedding inside a double-quoted Lua string literal. */
 function escapeLuaString(value) {
@@ -34,7 +32,7 @@ export function buildWrkPostScript({ body, headers = {} }) {
 
 /** Path for a scenario's generated wrk script, scoped by run id so concurrent runs never collide. */
 export function generatedScriptPath(scenarioId, runId) {
-  return join(WRK_DIR, '.generated', runId, `${scenarioId}.lua`);
+  return join(WRK_GENERATED_DIR, runId, `${scenarioId}.lua`);
 }
 
 /**
@@ -43,14 +41,14 @@ export function generatedScriptPath(scenarioId, runId) {
  */
 export function writeGeneratedScript(scenario, runId) {
   const path = generatedScriptPath(scenario.id, runId);
-  mkdirSync(join(WRK_DIR, '.generated', runId), { recursive: true });
+  mkdirSync(join(WRK_GENERATED_DIR, runId), { recursive: true });
   writeFileSync(path, buildWrkPostScript(scenario));
   return path;
 }
 
 /** Remove a run's generated-script directory. Safe to call even if it was never created. */
 export function cleanupGeneratedScripts(runId) {
-  rmSync(join(WRK_DIR, '.generated', runId), { recursive: true, force: true });
+  rmSync(join(WRK_GENERATED_DIR, runId), { recursive: true, force: true });
 }
 
 /**
@@ -88,9 +86,8 @@ export async function runWrk({ url, connections, threads, duration, scriptPath, 
     logWarn('Client CPU pinning requested but taskset is unavailable (or non-Linux) — running unpinned.');
   }
 
-  const { stdout } = await execFileAsync(command, commandArgs, {
-    encoding: 'utf-8',
-    timeout: parseDuration(duration) * 1000 + 30000,
+  const { stdout } = await execDetached(command, commandArgs, {
+    timeoutMs: parseDuration(duration) * 1000 + 30000,
     maxBuffer: 8 * 1024 * 1024,
   });
 

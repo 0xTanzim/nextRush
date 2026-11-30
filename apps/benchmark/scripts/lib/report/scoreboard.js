@@ -76,6 +76,16 @@ function readCell(fwResult, scenarioId, conn) {
   if (!result || typeof result.stats?.mean !== 'number') return null;
 
   const runs = result.runs || [];
+  const perfRuns = runs.map((r) => r.perf).filter(Boolean);
+  const perf = perfRuns.length
+    ? {
+        ipc: round1((perfRuns.reduce((s, p) => s + (p.ipc || 0), 0) / perfRuns.length) * 10) / 10,
+        cyclesPerReq: Math.round(perfRuns.reduce((s, p) => s + (p.cyclesPerReq || 0), 0) / perfRuns.length),
+        cacheMisses: Math.round(perfRuns.reduce((s, p) => s + (p.cacheMisses || 0), 0) / perfRuns.length),
+        instructions: Math.round(perfRuns.reduce((s, p) => s + (p.instructions || 0), 0) / perfRuns.length),
+      }
+    : null;
+
   return {
     rps: result.stats.mean,
     stddev: result.stats.stddev || 0,
@@ -85,6 +95,29 @@ function readCell(fwResult, scenarioId, conn) {
     nonOk: runs.reduce((n, r) => n + (r.errors?.nonOk || 0), 0),
     validRuns: result.validRuns ?? runs.length,
     invalid: Boolean(result.invalid),
+    ...(perf ? { perf } : {}),
+  };
+}
+
+function summarizeFrameworkPerf(fw) {
+  const samples = [];
+  for (const scenario of Object.values(fw.scenarios || {})) {
+    for (const connRes of Object.values(scenario.concurrencyResults || {})) {
+      const runs = connRes.runs || (connRes.run ? [connRes.run] : []);
+      for (const r of runs) {
+        if (r?.perf) samples.push(r.perf);
+      }
+    }
+  }
+  if (samples.length === 0) return null;
+  const avg = (key) => samples.reduce((s, p) => s + (p[key] || 0), 0) / samples.length;
+  const sum = (key) => samples.reduce((s, p) => s + (p[key] || 0), 0);
+  return {
+    samples: samples.length,
+    ipc: Math.round(avg('ipc') * 100) / 100,
+    cyclesPerReq: Math.round(avg('cyclesPerReq')),
+    instructions: Math.round(sum('instructions')),
+    cacheMisses: Math.round(sum('cacheMisses')),
   };
 }
 
@@ -97,12 +130,14 @@ function collectFrameworks(report) {
       failed.push({ id, name: fw.framework || id, error: fw.error });
       continue;
     }
+    const perf = summarizeFrameworkPerf(fw);
     ok.push({
       id,
       name: fw.framework || id,
       memory: fw.memory || null,
       cpu: fw.cpu || null,
       gc: fw.gc || null,
+      perf,
       // Whether the /proc sampler demonstrably covered its own window. Absent on
       // runs predating coverage tracking, which the report renders as unverified
       // rather than as valid (audit F-19).

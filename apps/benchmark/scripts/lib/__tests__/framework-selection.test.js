@@ -5,10 +5,10 @@ import { selectFrameworkIds } from '../framework-selection.js';
 
 const frameworks = {
   'raw-node': { name: 'Raw Node.js' },
-  'nextrush-v3': { name: 'NextRush v3' },
+  'nextrush-v4': { name: 'NextRush v4' },
   fastify: { name: 'Fastify' },
 };
-const defaultFrameworks = ['raw-node', 'nextrush-v3', 'fastify'];
+const defaultFrameworks = ['raw-node', 'nextrush-v4', 'fastify'];
 
 for (const profileName of ['standard', 'full', 'stress']) {
   test(`${profileName} profile defaults to all comparison frameworks`, () => {
@@ -34,18 +34,39 @@ test('explicit framework selection stays single-framework', () => {
 test('quick profile remains NextRush-only when no framework is specified', () => {
   assert.deepEqual(
     selectFrameworkIds({ args: {}, profileName: 'quick', frameworks, defaultFrameworks }),
-    ['nextrush-v3']
+    ['nextrush-v4']
   );
 });
 
 test('explicit framework set stays targeted and ordered', () => {
   assert.deepEqual(
     selectFrameworkIds({
-      args: { frameworks: 'nextrush-v3, raw-node' },
+      args: { frameworks: 'nextrush-v4, raw-node' },
       profileName: 'full',
       frameworks,
       defaultFrameworks,
     }),
-    ['nextrush-v3', 'raw-node']
+    ['nextrush-v4', 'raw-node']
+  );
+});
+
+test('--rt bun includes raw-bun and --rt node selects default Node targets', () => {
+  const mixed = {
+    'raw-node': { runtime: 'node' },
+    'nextrush-v4': { runtime: 'node' },
+    'raw-bun': { runtime: 'bun' },
+    'nextrush-bun': { runtime: 'bun' },
+  };
+  assert.deepEqual(
+    selectFrameworkIds({ args: { rt: 'bun' }, profileName: 'modern', frameworks: mixed, defaultFrameworks: ['raw-node', 'nextrush-v4'] }),
+    ['raw-bun', 'nextrush-bun']
+  );
+  assert.deepEqual(
+    selectFrameworkIds({ args: { rt: 'node' }, profileName: 'quick', frameworks: mixed, defaultFrameworks: ['raw-node', 'nextrush-v4'] }),
+    ['raw-node', 'nextrush-v4']
+  );
+  assert.throws(
+    () => selectFrameworkIds({ args: { rt: 'binary' }, profileName: 'quick', frameworks: mixed, defaultFrameworks: ['raw-node', 'nextrush-v4'] }),
+    /No registered targets for --rt binary/
   );
 });

@@ -139,7 +139,7 @@ function multiFrameworkResults(timeoutCount = 0) {
         'hello-world': { concurrencyResults: { 64: { runs: [{ errors: { timeout: timeoutCount } }] } } },
       },
     },
-    'nextrush-v3': {
+    'nextrush-v4': {
       scenarios: {
         'hello-world': { concurrencyResults: { 64: { runs: [{ errors: { timeout: timeoutCount } }] } } },
       },
@@ -214,7 +214,7 @@ test('countSocketTimeouts correctly sums timeouts from an autocannon-shaped resu
         },
       },
     },
-    'nextrush-v3': {
+    'nextrush-v4': {
       scenarios: {
         'hello-world': {
           concurrencyResults: {
@@ -229,4 +229,15 @@ test('countSocketTimeouts correctly sums timeouts from an autocannon-shaped resu
 
   assert.equal(outcome.publishable, false);
   assert.match(outcome.reason, /timeout/i);
+});
+
+test('explicitly disabling warmup disqualifies publishability', () => {
+  const results = resultsWithTimeouts(0);
+  const noFwWarmup = derivePublishable(makeConfig({ warmupDuration: '0s' }), results);
+  assert.equal(noFwWarmup.publishable, false);
+  assert.match(noFwWarmup.reason, /warmup/i);
+
+  const noScWarmup = derivePublishable(makeConfig({ scenarioWarmupDuration: '0s' }), results);
+  assert.equal(noScWarmup.publishable, false);
+  assert.match(noScWarmup.reason, /warmup/i);
 });

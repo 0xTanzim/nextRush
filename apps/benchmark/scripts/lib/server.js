@@ -19,7 +19,8 @@ import {
   spawnDetached,
 } from './process-supervisor.js';
 import { hasTaskset } from './system.js';
-import { sleep } from './time.js';
+
+const MAX_GC_EVENTS = 50_000;
 
 /**
  * `--trace-gc` record parser.
@@ -39,7 +40,9 @@ const GC_TRACE_PATTERN =
  * @param {Array<{ timestamp: number, type: string, pauseMs: number, totalMs: number }>} sink
  */
 function collectGcEvents(chunk, sink) {
+  if (sink.length >= MAX_GC_EVENTS) return;
   for (const m of chunk.matchAll(GC_TRACE_PATTERN)) {
+    if (sink.length >= MAX_GC_EVENTS) break;
     sink.push({
       timestamp: parseInt(m[2], 10),
       type: m[3],
@@ -48,22 +51,6 @@ function collectGcEvents(chunk, sink) {
     });
   }
 }
-
-async function waitForServer(url, timeoutMs) {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    try {
-      await fetch(url);
-      return true; // any response (even 404/500) means the server is up
-    } catch {
-      // not ready yet
-    }
-    await sleep(SERVER_POLL_INTERVAL_MS);
-  }
-  return false;
-}
-
-export { waitForServer };
 
 export async function startServer(
   serverFile,

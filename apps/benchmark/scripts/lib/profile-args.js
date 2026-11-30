@@ -21,6 +21,7 @@ export function parseProfileArgs(args) {
     scenario: args.scenario,
     server: typeof args.server === 'string' ? args.server : DEFAULT_SERVER,
     duration: typeof args.duration === 'string' ? args.duration : DEFAULT_DURATION,
+    connections: args.connections ? Math.max(1, parseInt(String(args.connections), 10) || 64) : 64,
     heapSnapshot: args['heap-snapshot'] !== 'false',
     cpuProf: args['cpu-prof'] !== 'false',
   };

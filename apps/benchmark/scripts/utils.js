@@ -23,7 +23,7 @@ export {
   checkCpuGovernorAndTurbo,
 } from './lib/system.js';
 export { ensureDir, saveResults, saveReport } from './lib/fsx.js';
-export { startServer, stopServer, waitForServer } from './lib/server.js';
+export { startServer, stopServer } from './lib/server.js';
 export {
   startMetricsSampling,
   analyzeMemorySamples,
@@ -48,5 +48,4 @@ export {
   readWrkVersion,
   writeGeneratedScript,
 } from './lib/tools/wrk.js';
-export { runAutocannon, readAutocannonVersion } from './lib/tools/autocannon.js';
 export { getToolVersion } from './lib/tools/version.js';

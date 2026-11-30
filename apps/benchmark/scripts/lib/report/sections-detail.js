@@ -146,6 +146,25 @@ export function resourcesSection(scoreboard) {
     lines.push('');
   }
 
+  const withPerf = scoreboard.frameworks.filter((fw) => fw.perf?.samples > 0);
+  if (withPerf.length > 0) {
+    lines.push('### Hardware Counters (`perf stat`)', '');
+    lines.push(
+      ...table(
+        ['Framework', 'Perf samples', 'IPC (avg)', 'Cycles / req (avg)', 'Instructions (total)', 'Cache misses (total)'],
+        withPerf.map((fw) => [
+          fw.name,
+          int(fw.perf.samples),
+          fw.perf.ipc.toFixed(2),
+          int(fw.perf.cyclesPerReq),
+          int(fw.perf.instructions),
+          int(fw.perf.cacheMisses),
+        ])
+      )
+    );
+    lines.push('');
+  }
+
   return lines;
 }
 

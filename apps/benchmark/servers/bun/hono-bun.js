@@ -7,7 +7,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
 
-import { LISTEN_HOST } from '../../config/constants.js';
+import {
+  BUN_IDLE_TIMEOUT_S,
+  LISTEN_HOST,
+  MAX_BODY_BYTES,
+  MAX_LARGE_BODY_BYTES,
+} from '../../config/constants.js';
 import {
   ERROR_BODY,
   ERROR_MESSAGE,
@@ -32,8 +37,7 @@ const STATIC_BENCH_BYTES = existsSync(join(PUBLIC_DIR, 'bench.txt'))
   : Buffer.from('benchmark static file\n');
 
 const app = new Hono();
-const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
-const jsonRes = (c, obj, status = 200) => c.json(obj, status, JSON_HEADERS);
+const jsonRes = (c, obj, status = 200) => c.json(obj, status);
 
 app.get('/', (c) => jsonRes(c, HELLO_WORLD));
 app.get('/json', (c) => jsonRes(c, JSON_USER));
@@ -47,7 +51,11 @@ app.get('/search', (c) => jsonRes(c, searchResponse(c.req.query('q'), c.req.quer
 app.get('/api/v1/orgs/:orgId/teams/:teamId/members/:memberId', (c) =>
   jsonRes(c, deepRoute(c.req.param('orgId'), c.req.param('teamId'), c.req.param('memberId')))
 );
-app.post('/users', async (c) => jsonRes(c, postUserResponse(await c.req.json())));
+app.post('/users', async (c) => {
+  const len = Number(c.req.header('content-length') || '0');
+  if (len > MAX_BODY_BYTES) return jsonRes(c, { error: 'Payload Too Large' }, 413);
+  return jsonRes(c, postUserResponse(await c.req.json()));
+});
 app.get('/send-object', (c) => jsonRes(c, SEND_OBJECT_BODY));
 app.post('/large-post', async (c) => {
   const body = await c.req.json();
@@ -72,6 +80,8 @@ app.onError((_err, c) => jsonRes(c, ERROR_BODY, 500));
 const server = Bun.serve({
   port: PORT,
   hostname: LISTEN_HOST,
+  idleTimeout: BUN_IDLE_TIMEOUT_S,
+  maxRequestBodySize: MAX_LARGE_BODY_BYTES,
   fetch: app.fetch,
 });
 console.log(`Hono (Bun) server listening on http://${LISTEN_HOST}:${PORT}`);

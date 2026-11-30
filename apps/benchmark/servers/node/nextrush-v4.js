@@ -138,7 +138,7 @@ let serverInstance;
   // (see LISTEN_HOST). keepAliveTimeout is left at the adapter's own default,
   // which already equals KEEP_ALIVE_TIMEOUT_MS.
   serverInstance = await serve(app, { port: PORT, host: LISTEN_HOST });
-  console.log(`NextRush v3 listening on http://${LISTEN_HOST}:${PORT}`);
+  console.log(`NextRush v4 listening on http://${LISTEN_HOST}:${PORT}`);
 })();
 
 const shutdown = async () => {

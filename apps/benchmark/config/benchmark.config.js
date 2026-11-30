@@ -60,20 +60,34 @@ export function estimateRuntimeMinutes({
   connections,
   frameworkCount,
   runs,
+  rotated = false,
 }) {
   const durSec = parseDuration(effectiveProfile.duration);
   const fwWarmSec = parseDuration(effectiveProfile.warmupDuration || '0s');
   const scWarmSec = parseDuration(effectiveProfile.scenarioWarmupDuration || '0s');
+  const pauseSec = (effectiveProfile.pauseBetweenTestsMs || 0) / 1000;
+  const cooldownSec = (effectiveProfile.cooldownMs || 0) / 1000;
   const cellCountPerPass = scenarios.reduce(
     (acc, s) => acc + connectionsForScenario(s, connections).length,
     0
   );
-  const passSec =
+  const trailingPauses = Math.max(0, scenarios.length - 1) * pauseSec;
+  if (rotated) {
+    const passSec =
+      fwWarmSec +
+      scenarios.length * scWarmSec +
+      trailingPauses +
+      cellCountPerPass * durSec +
+      cooldownSec;
+    return (passSec * frameworkCount * runs) / 60;
+  }
+  const perFrameworkSec =
     fwWarmSec +
-    scenarios.length * (scWarmSec + (effectiveProfile.pauseBetweenTestsMs || 0) / 1000) +
-    cellCountPerPass * durSec +
-    (effectiveProfile.cooldownMs || 0) / 1000;
-  return (passSec * frameworkCount * runs) / 60;
+    scenarios.length * scWarmSec +
+    trailingPauses +
+    cellCountPerPass * durSec * runs +
+    cooldownSec;
+  return (perFrameworkSec * frameworkCount) / 60;
 }
 
 export function resolvePerfConfig(args = {}, env = process.env) {

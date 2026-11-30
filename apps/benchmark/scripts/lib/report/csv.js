@@ -21,6 +21,8 @@ const COLUMNS = [
   'latency_p99',
   'non_2xx',
   'valid_runs',
+  'perf_ipc',
+  'perf_cycles_per_req',
   'rank',
   'points',
 ];
@@ -59,6 +61,8 @@ export function toCsv(scoreboard) {
             cell.p99,
             cell.nonOk,
             cell.validRuns,
+            cell.perf?.ipc ?? '',
+            cell.perf?.cyclesPerReq ?? '',
             ranked?.rank ?? '',
             ranked?.points ?? '',
           ]

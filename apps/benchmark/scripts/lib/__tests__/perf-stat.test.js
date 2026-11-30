@@ -29,3 +29,70 @@ test('parsePerfStatCsv parses counters, computes IPC, miss rates, and ignores un
   assert.equal(res.cyclesPerReq, 500);
   assert.equal(res.instructionsPerReq, 1000);
 });
+
+test('generateArtifacts renders perf stat hardware counter table and CSV columns when result.perf is present', async () => {
+  const { generateArtifacts } = await import('../../report-md.js');
+  const report = {
+    runId: 'perf-test',
+    timestamp: '2026-11-30T00:00:00Z',
+    profile: 'quick',
+    tool: 'oha',
+    configuration: { runs: 1, connections: [64], duration: '2s', scenarios: ['hello-world'] },
+    results: {
+      'nextrush-v4': {
+        framework: 'NextRush v4',
+        frameworkId: 'nextrush-v4',
+        memory: { samples: 2, rssPeak: '40.0 MB', rssAvg: '38.0 MB' },
+        cpu: { samples: 2, cpuAvgPct: 80, cpuMaxPct: 90 },
+        sampleCoverage: { coveragePct: 100, starved: false },
+        scenarios: {
+          'hello-world': {
+            concurrencyResults: {
+              64: {
+                connections: 64,
+                stats: { mean: 30000, stddev: 0, cv: 0 },
+                latency: { p50: '1.2ms', p99: '2.5ms' },
+                runs: [
+                  {
+                    rps: 30000,
+                    perf: { ipc: 1.85, cyclesPerReq: 4100, instructions: 250000000, cacheMisses: 12000 },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+
+  const artifacts = generateArtifacts(report);
+  assert.match(artifacts['REPORT.md'], /### Hardware Counters \(`perf stat`\)/);
+  assert.match(artifacts['REPORT.md'], /1\.85/);
+  assert.match(artifacts['REPORT.md'], /4,100/);
+  assert.match(artifacts['results.csv'], /perf_ipc,perf_cycles_per_req/);
+  assert.match(artifacts['results.csv'], /,1\.85,4100,/);
+});
+
+test('resolveFrameworkVersions resolves installedVersions over catalog: and includes raw-bun', async () => {
+  const { resolveFrameworkVersions } = await import('../report/versions.js');
+  const versions = resolveFrameworkVersions({
+    devDependencies: { fastify: '^5.11.2', elysia: 'catalog:' },
+    installedVersions: { fastify: '5.11.2', elysia: '2.0.0-rc.6' },
+    nodeVersion: 'v26.12.1',
+    bunVersion: '1.4.5',
+    nextrushVersion: '4.2.0',
+  });
+  assert.equal(versions['elysia-bun'], '2.0.0-rc.6');
+  assert.equal(versions['raw-bun'], 'Bun v1.4.5');
+  assert.equal(versions['raw-node'], 'Node v26.12.1');
+});
+
+test('startPerfStat stop() is idempotent when called multiple times', async () => {
+  const { startPerfStat } = await import('../perf-stat.js');
+  const handle = startPerfStat(process.pid);
+  const first = await handle.stop(100);
+  const second = await handle.stop(100);
+  assert.equal(second, null);
+  assert.ok(first === null || typeof first === 'object');
+});

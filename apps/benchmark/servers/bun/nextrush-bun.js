@@ -11,7 +11,7 @@ import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { serve } from '@nextrush/adapter-bun';
 
-import { LISTEN_HOST } from '../../config/constants.js';
+import { BUN_IDLE_TIMEOUT_S, LISTEN_HOST, MAX_LARGE_BODY_BYTES } from '../../config/constants.js';
 import {
   ERROR_BODY,
   ERROR_MESSAGE,
@@ -91,7 +91,8 @@ const app = createApp({
 const server = await serve(app, {
   port: PORT,
   host: LISTEN_HOST,
-  maxRequestBodySize: 5 * 1024 * 1024,
+  idleTimeout: BUN_IDLE_TIMEOUT_S,
+  maxRequestBodySize: MAX_LARGE_BODY_BYTES,
 });
 console.log(`NextRush (Bun) server listening on http://${LISTEN_HOST}:${PORT}`);
 

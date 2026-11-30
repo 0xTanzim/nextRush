@@ -12,14 +12,14 @@
  * Usage:
  *   node scripts/profile.js --scenario hello-world
  *   node scripts/profile.js --scenario route-params --duration 30s
- *   node scripts/profile.js --scenario post-json --server nextrush-v3.js
+ *   node scripts/profile.js --scenario post-json --server nextrush-v4.js
  */
 
 import { readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { SCENARIOS } from '../config/scenarios.js';
-import { BASE_URL, PORT } from '../config/constants.js';
+import { BASE_URL, LISTEN_HOST, PORT } from '../config/constants.js';
 import { getDriver } from './lib/drivers/index.js';
 import { summarizeGcEvents } from './lib/gc-summary.js';
 import { takeHeapSnapshot } from './lib/inspector-client.js';
@@ -31,7 +31,7 @@ import { ensureDir, saveResults } from './lib/fsx.js';
 import { logError, logHeader, logResult, logStep, log } from './lib/logging.js';
 import { RESULTS_DIR } from './lib/paths.js';
 import { startServer, stopServer } from './lib/server.js';
-import { allocateDisjointPins } from './lib/system.js';
+import { allocateDisjointPins, resolveClientThreads } from './lib/system.js';
 import { timestamp } from './lib/time.js';
 
 const INSPECT_PORT = 9339;
@@ -40,14 +40,20 @@ const ELU_POLL_INTERVAL_MS = 1000;
 /** Polls the diagnostic /__elu-sample route until stopped, returning an ELU summary. */
 function pollElu(baseUrl) {
   const samples = [];
+  let inFlight = false;
   const interval = setInterval(async () => {
+    if (inFlight) return;
+    inFlight = true;
     try {
-      const res = await fetch(`${baseUrl}/__elu-sample`);
+      const res = await fetch(`${baseUrl}/__elu-sample`, { signal: AbortSignal.timeout(800) });
       samples.push(await res.json());
     } catch {
       // server may be between requests during shutdown; drop the sample
+    } finally {
+      inFlight = false;
     }
   }, ELU_POLL_INTERVAL_MS);
+  interval.unref?.();
 
   return {
     stop() {
@@ -84,49 +90,59 @@ async function main() {
   const profileDir = join(RESULTS_DIR, runId, 'profile');
   ensureDir(profileDir);
 
+  const runtime = profileArgs.server.startsWith('bun/') ? 'bun' : 'node';
+  const useInspect = runtime === 'node' && profileArgs.heapSnapshot;
+  const useCpuProf = runtime === 'node' && profileArgs.cpuProf;
+
   const pins = allocateDisjointPins();
-  logStep('Starting server...');
+  logStep(`Starting server (${runtime})...`);
   const handle = await startServer(profileArgs.server, PORT, {
-    traceGc: true,
+    runtime,
+    traceGc: runtime === 'node',
     pinCores: pins.serverPin,
-    inspectPort: profileArgs.cpuProf ? INSPECT_PORT : null,
-    cpuProfDir: profileArgs.cpuProf ? profileDir : null,
+    inspectPort: useInspect ? INSPECT_PORT : null,
+    cpuProfDir: useCpuProf ? profileDir : null,
     env: { ENABLE_ELU_SAMPLE: '1' },
   });
 
   const baseUrl = `${BASE_URL}`;
   let heapBefore = null;
   let elu = null;
+  let perfHandle = null;
 
   try {
-    if (profileArgs.heapSnapshot) {
+    if (useInspect) {
       logStep('Taking before-load heap snapshot...');
       heapBefore = await takeHeapSnapshot(INSPECT_PORT);
+      elu = pollElu(baseUrl);
     }
 
-    if (profileArgs.heapSnapshot) elu = pollElu(baseUrl);
-
-    const perfHandle = rawArgs.perf === true ? startPerfStat(handle.child.pid) : null;
+    perfHandle = rawArgs.perf === true ? startPerfStat(handle.child.pid) : null;
+    const { threads } = resolveClientThreads(3, pins.clientPin);
     logStep(`Running load generator for ${profileArgs.duration}...`);
-    const wrkResult = await getDriver(typeof rawArgs.tool === 'string' ? rawArgs.tool : 'wrk').run({
-      url: `${baseUrl}${scenario.path}`,
-      scenario,
-      connections: 64,
-      threads: 3,
-      duration: profileArgs.duration,
-      pinCores: pins.clientPin,
-      runId,
-    });
-    if (perfHandle) {
-      const perf = await perfHandle.stop(wrkResult.requests);
-      if (perf) logResult('Perf IPC / cycles', `${perf.ipc ?? 'n/a'} IPC (${perf.cyclesPerReq ?? 'n/a'} cyc/req)`);
+    let wrkResult;
+    try {
+      wrkResult = await getDriver(typeof rawArgs.tool === 'string' ? rawArgs.tool : 'wrk').run({
+        url: `${baseUrl}${scenario.path}`,
+        scenario,
+        connections: profileArgs.connections,
+        threads,
+        duration: profileArgs.duration,
+        pinCores: pins.clientPin,
+        runId,
+      });
+    } finally {
+      if (perfHandle) {
+        const perf = await perfHandle.stop(wrkResult?.requests ?? 0);
+        if (perf) logResult('Perf IPC / cycles', `${perf.ipc ?? 'n/a'} IPC (${perf.cyclesPerReq ?? 'n/a'} cyc/req)`);
+      }
     }
     logResult('Requests/sec', wrkResult.rps.toFixed(1));
 
     const eluSummary = elu ? elu.stop() : { samples: 0, avgUtilization: 0 };
 
     let heapAfter = null;
-    if (profileArgs.heapSnapshot) {
+    if (useInspect) {
       logStep('Taking after-load heap snapshot...');
       heapAfter = await takeHeapSnapshot(INSPECT_PORT);
     }
@@ -137,7 +153,7 @@ async function main() {
     logStep('Stopping server (flushing CPU profile)...');
     await stopServer(handle);
 
-    if (profileArgs.cpuProf) {
+    if (useCpuProf) {
       renameCpuProfile(profileDir, scenario.id);
     }
 
@@ -148,18 +164,22 @@ async function main() {
       timestamp: new Date().toISOString(),
       scenario: scenario.id,
       server: profileArgs.server,
+      runtime,
       duration: profileArgs.duration,
+      connections: profileArgs.connections,
       requestsPerSec: wrkResult.rps,
       gc: gcSummary,
       eventLoopUtilization: eluSummary,
       git: captureGitProvenance(),
-      nextrushEffectiveOptions: captureNextRushEffectiveOptions({}),
+      nextrushEffectiveOptions: captureNextRushEffectiveOptions({ host: LISTEN_HOST }),
     };
     saveResults(profileDir, 'profile-summary.json', summary);
 
     log(`\nProfile written to ${profileDir}`);
   } catch (error) {
     logError(`Profiling run failed: ${error.message}`);
+    elu?.stop();
+    await perfHandle?.stop(0);
     await stopServer(handle);
     process.exit(1);
   }

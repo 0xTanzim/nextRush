@@ -10,7 +10,7 @@
  *   node scripts/run.js --tool wrk|autocannon        # explicit tool (validated)
  *   node scripts/run.js --tools autocannon           # alias for --tool
  *   node scripts/run.js --framework fastify      # specific framework
- *   node scripts/run.js --frameworks nextrush-v3,nextrush-v3-class  # explicit set (targeted comparison / CI gate)
+ *   node scripts/run.js --frameworks nextrush-v4,nextrush-v4-class  # explicit set (targeted comparison / CI gate)
  *   node scripts/run.js --scenario hello-world   # specific scenario
  *
  *   # --connections works with EVERY profile (quick, standard, full, stress) —
@@ -53,7 +53,7 @@ import { execSync } from 'node:child_process';
 import { cpSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { PORT } from '../config/constants.js';
+import { LISTEN_HOST, PORT } from '../config/constants.js';
 import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../config/frameworks.js';
 import { DEFAULT_PROFILE, PROFILES } from '../config/profiles.js';
 import { CORE_SCENARIOS, QUICK_SCENARIOS, SCENARIOS } from '../config/scenarios.js';
@@ -294,7 +294,6 @@ function resolveTool() {
 async function main() {
   const runId = timestamp();
   const resultsDir = join(RESULTS_DIR, runId);
-  ensureDir(resultsDir);
 
   const activeTool = resolveTool();
 
@@ -304,13 +303,19 @@ async function main() {
   log(`Tool:         ${activeTool}`);
   log(`Duration:     ${durationOverride || profile.duration} per test`);
   log(`Connections:  ${connections.join(', ')}`);
-  const effectiveRuns = runsOverride || profile.runs;
+  const baseRuns = runsOverride || profile.runs;
+  const effectiveRuns =
+    profile.publishable && frameworkIds.length > 1 && !runsOverride && baseRuns % frameworkIds.length !== 0
+      ? Math.ceil(baseRuns / frameworkIds.length) * frameworkIds.length
+      : baseRuns;
+  const estRotation = frameworkIds.length > 1 && effectiveRuns > 1 && (args.rotate === true || profile.publishable);
   const estMin = estimateRuntimeMinutes({
     effectiveProfile: profile,
     scenarios,
     connections,
     frameworkCount: frameworkIds.length,
     runs: effectiveRuns,
+    rotated: estRotation,
   });
 
   log(`Runs:         ${effectiveRuns} per configuration`);
@@ -359,7 +364,10 @@ async function main() {
   };
   for (const [key, val] of Object.entries(sysInfo)) logResult(key, val);
 
-  const runs = runsOverride || profile.runs;
+  const runs = effectiveRuns;
+  if (runs !== (runsOverride || profile.runs)) {
+    log(`ℹ Aligning runs ${profile.runs} → ${runs} for exact position balance across ${frameworkIds.length} frameworks.`, 'dim');
+  }
 
   // F-25: thread count is a profile setting and client pinning is a CLI flag, so
   // they were chosen independently and a `standard` run put wrk's 4 threads on 2
@@ -391,6 +399,7 @@ async function main() {
   );
 
   const allResults = {};
+  ensureDir(resultsDir);
   const passOpts = {
     port: PORT,
     scenarios,
@@ -468,7 +477,7 @@ async function main() {
       scenarios.filter((s) => typeof s.maxConnections === 'number').map((s) => [s.id, s.maxConnections])
     ),
     frameworkVersions: readFrameworkVersions(),
-    nextrushEffectiveOptions: captureNextRushEffectiveOptions({}),
+    nextrushEffectiveOptions: captureNextRushEffectiveOptions({ host: LISTEN_HOST }),
   };
   const publishableOutcome = derivePublishable(runConfiguration, allResults, { diagnosticSaturation });
   if (!publishableOutcome.publishable) {

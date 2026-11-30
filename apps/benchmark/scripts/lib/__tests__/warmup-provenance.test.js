@@ -36,7 +36,7 @@ function runBenchmarkAndParseReport() {
   // --framework: target only raw-node
   // --scenario: one scenario only
   // --no-validate: skip parity pre-flight
-  const cmd = `node ${script} --no-validate --framework raw-node --scenario hello-world --time 2 --runs 1 --connections 64 --profile quick`;
+  const cmd = `node ${script} --no-validate --framework raw-node --scenario hello-world --time 1 --runs 1 --connections 64 --profile quick --warmup 1s --scenario-warmup 1s --cooldown 0 --pause 0`;
   let stdout;
   let stderr;
   try {
@@ -67,8 +67,7 @@ function cleanupResults(runId) {
   }
 }
 
-test('warmup/cooldown/pause values in the recorded configuration match the active profile', () => {
-  const profile = PROFILES.quick;
+test('warmup/cooldown/pause values in the recorded configuration match the CLI overrides', () => {
   const { report, runId } = runBenchmarkAndParseReport();
   // Best-effort cleanup of generated benchmark results — non-blocking
   queueMicrotask(() => cleanupResults(runId));
@@ -81,11 +80,11 @@ test('warmup/cooldown/pause values in the recorded configuration match the activ
     assert.ok(key in config, `config.${key} is missing from the recorded configuration`);
   }
 
-  // The recorded values must match the active profile exactly
-  assert.equal(config.warmupDuration, profile.warmupDuration);
-  assert.equal(config.scenarioWarmupDuration, profile.scenarioWarmupDuration);
-  assert.equal(config.cooldownMs, profile.cooldownMs);
-  assert.equal(config.pauseBetweenTestsMs, profile.pauseBetweenTestsMs);
+  // The recorded values must match the CLI overrides passed to run.js
+  assert.equal(config.warmupDuration, '1s');
+  assert.equal(config.scenarioWarmupDuration, '1s');
+  assert.equal(config.cooldownMs, 0);
+  assert.equal(config.pauseBetweenTestsMs, 0);
 
   // Prove the test catches a broken recording: if the values were silently
   // different (e.g. an override affected behavior but not recording), this

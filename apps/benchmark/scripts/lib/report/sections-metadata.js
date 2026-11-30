@@ -30,6 +30,15 @@ const orNotRecorded = (value) => (value === null || value === undefined || value
 
 /** States the effective accept-queue backlog only when the parity gate actually read it back. */
 function backlogRow(parity) {
+  if (parity?.validated && parity.mixedRuntimes && parity.backlogs) {
+    const detail = Object.entries(parity.backlogs)
+      .map(([id, b]) => `${id}=${b ?? '?'}`)
+      .join(', ');
+    return [
+      'Accept-queue backlog',
+      `mixed-runtime (${detail}; validated within each runtime)`,
+    ];
+  }
   if (parity?.validated && typeof parity.backlog === 'number') {
     return [
       'Accept-queue backlog',
@@ -54,6 +63,7 @@ export function systemSection(scoreboard) {
     platform: 'Platform',
     arch: 'Architecture',
     nodeVersion: 'Node.js',
+    bunVersion: 'Bun',
     cpuModel: 'CPU',
     cpuCores: 'CPU cores (logical)',
     totalMemory: 'Total memory',

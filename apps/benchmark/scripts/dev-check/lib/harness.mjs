@@ -6,15 +6,14 @@
 // budget gate, the bundler step, and the child-process helpers all live here;
 // each stage module owns only its own measurement.
 
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appliesTo } from './budget-rules.mjs';
 import { coversRuntime } from './known-failures.mjs';
 import { allocateDisjointPins } from '../../lib/system.js';
-import { isPortListening, killProcessGroup, spawnDetached } from '../../lib/process-supervisor.js';
+import { appendTail, isPortListening, killProcessGroup, raceReady, spawnDetached } from '../../lib/process-supervisor.js';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
@@ -96,28 +95,12 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
     const file = join(out, `${entry}.${target}${useBuilt ? '.built' : ''}.js`);
     const args = [join(here, 'lib/build.ts'), join(here, 'entries', `${entry}.ts`), file, target];
     if (useBuilt) args.push('--built');
-    const r = spawnSync('bun', args, { encoding: 'utf8' });
+    const r = spawnSync('bun', args, { encoding: 'utf8', timeout: 30_000 });
     if (r.status !== 0) throw new Error(`build ${entry} failed:\n${r.stderr || r.stdout}`);
     return { out: file, kb: JSON.parse(r.stdout.trim().split('\n').pop()).kb };
   }
 
-  function waitPort(port, ms = 8000) {
-    const t0 = Date.now();
-    return new Promise((resolve, reject) => {
-      const tryOnce = () => {
-        const s = net.connect(port, '127.0.0.1');
-        s.on('connect', () => { s.destroy(); resolve(); });
-        s.on('error', () => {
-          s.destroy();
-          if (Date.now() - t0 > ms) reject(new Error(`port ${port} not up`));
-          else setTimeout(tryOnce, 80);
-        });
-      };
-      tryOnce();
-    });
-  }
-
-  /** Run `file` as a server on `port`, wait for the socket, then `fn()`, always killing it. */
+  /** Run `file` as a server on `port`, wait for readiness, then `fn()`, always killing its PGID. */
   async function withServer(file, port, env, fn) {
     if (await isPortListening(port, '127.0.0.1')) {
       throw new Error(`Port 127.0.0.1:${port} is already in use before dev-check server start`);
@@ -126,12 +109,22 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
     const usePin = Boolean(serverPin && process.platform === 'linux' && has('taskset'));
     const cmd = usePin ? 'taskset' : rt;
     const args = usePin ? ['-c', serverPin, rt, ...runtimeArgs(rt, file)] : runtimeArgs(rt, file);
+    let stderr = '';
     const child = spawnDetached(cmd, args, {
       env: { ...process.env, PORT: String(port), ...env },
-      stdio: 'ignore',
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    child.stderr?.on('data', (chunk) => {
+      stderr = appendTail(stderr, chunk.toString());
     });
     try {
-      await waitPort(port);
+      await raceReady({
+        child,
+        url: `http://127.0.0.1:${port}/`,
+        timeoutMs: 8000,
+        pollIntervalMs: 80,
+        getStderr: () => stderr,
+      });
       return await fn();
     } finally {
       await killProcessGroup(child, 500);
@@ -164,7 +157,6 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
     onFinalize,
     finalize,
     build,
-    waitPort,
     withServer,
     isKnown,
     save,

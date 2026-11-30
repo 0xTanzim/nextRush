@@ -129,6 +129,7 @@ export function normalizeContentType(contentType) {
  * carry no fairness signal. Everything else is compared.
  */
 const ALWAYS_DYNAMIC_HEADERS = ['date', 'x-timestamp'];
+const TRANSPORT_ONLY_HEADERS = new Set(['connection', 'keep-alive']);
 
 /**
  * Full response-header-set parity for one scenario.
@@ -151,7 +152,7 @@ const ALWAYS_DYNAMIC_HEADERS = ['date', 'x-timestamp'];
  *   byte-identical work still yields a variable-length body.
  * @returns {string[]} problems, empty when every server agrees
  */
-export function checkHeaderSetParity(headersById, { ignore = [], strictLength = true } = {}) {
+export function checkHeaderSetParity(headersById, { ignore = [], strictLength = true, runtimeById = null } = {}) {
   const ids = Object.keys(headersById);
   if (ids.length < 2) {
     return [
@@ -162,44 +163,58 @@ export function checkHeaderSetParity(headersById, { ignore = [], strictLength = 
   const ignored = new Set([...ALWAYS_DYNAMIC_HEADERS, ...ignore.map((name) => name.toLowerCase())]);
   if (!strictLength) ignored.add('content-length');
 
-  const namesById = {};
-  for (const id of ids) {
-    namesById[id] = new Set(
-      Object.keys(headersById[id] ?? {})
-        .map((name) => name.toLowerCase())
-        .filter((name) => !ignored.has(name))
-    );
-  }
-  const union = [...new Set(ids.flatMap((id) => [...namesById[id]]))].sort();
+  const distinctRuntimes = runtimeById
+    ? new Set(ids.map((id) => runtimeById[id] ?? 'node'))
+    : new Set(['single']);
+  const isMixedRuntime = distinctRuntimes.size > 1;
 
-  const problems = [];
-  for (const name of union) {
-    const withIt = ids.filter((id) => namesById[id].has(name));
-    const without = ids.filter((id) => !namesById[id].has(name));
-
-    if (without.length > 0) {
-      // Report the minority group — on an exact split, report the servers that
-      // ADD the header, since an additive divergence is the actionable one.
-      if (withIt.length <= without.length) {
-        problems.push(`${withIt.join(', ')}: emits headers no other server emits: ${name}`);
-      } else {
-        problems.push(`${without.join(', ')}: missing header every other server emits: ${name}`);
+  const checkGroup = (groupIds, headerFilter) => {
+    const namesById = {};
+    for (const id of groupIds) {
+      namesById[id] = new Set(
+        Object.keys(headersById[id] ?? {})
+          .map((name) => name.toLowerCase())
+          .filter((name) => !ignored.has(name) && headerFilter(name))
+      );
+    }
+    const union = [...new Set(groupIds.flatMap((id) => [...namesById[id]]))].sort();
+    const groupProblems = [];
+    for (const name of union) {
+      const withIt = groupIds.filter((id) => namesById[id].has(name));
+      const without = groupIds.filter((id) => !namesById[id].has(name));
+      if (without.length > 0) {
+        if (withIt.length <= without.length) {
+          groupProblems.push(`${withIt.join(', ')}: emits headers no other server emits: ${name}`);
+        } else {
+          groupProblems.push(`${without.join(', ')}: missing header every other server emits: ${name}`);
+        }
+        continue;
       }
-      continue;
+      const values = new Set(
+        groupIds.map((id) => {
+          const val = headersById[id][name];
+          return name === 'content-type' ? normalizeContentType(val) : val;
+        })
+      );
+      if (values.size > 1) {
+        const detail = groupIds.map((id) => `${id}="${String(headersById[id][name])}"`).join(', ');
+        groupProblems.push(`servers disagree on header "${name}": ${detail}`);
+      }
     }
+    return groupProblems;
+  };
 
-    const values = new Set(
-      ids.map((id) => {
-        const val = headersById[id][name];
-        return name === 'content-type' ? normalizeContentType(val) : val;
-      })
-    );
-    if (values.size > 1) {
-      const detail = ids.map((id) => `${id}="${String(headersById[id][name])}"`).join(', ');
-      problems.push(`servers disagree on header "${name}": ${detail}`);
-    }
+  if (!isMixedRuntime) {
+    return checkGroup(ids, () => true);
   }
 
+  const problems = checkGroup(ids, (name) => !TRANSPORT_ONLY_HEADERS.has(name));
+  for (const rt of distinctRuntimes) {
+    const rtIds = ids.filter((id) => (runtimeById[id] ?? 'node') === rt);
+    if (rtIds.length >= 2) {
+      problems.push(...checkGroup(rtIds, (name) => TRANSPORT_ONLY_HEADERS.has(name)));
+    }
+  }
   return problems;
 }
 
@@ -245,7 +260,7 @@ export function readListenBacklog(port) {
  * @param {Record<string, number | null>} backlogById
  * @returns {string[]} problems, empty when every server agrees
  */
-export function checkBacklogParity(backlogById) {
+export function checkBacklogParity(backlogById, { runtimeById = null } = {}) {
   const entries = Object.entries(backlogById);
   const readable = entries.filter(([, v]) => typeof v === 'number');
   const unreadable = entries.filter(([, v]) => typeof v !== 'number').map(([id]) => id);
@@ -260,13 +275,31 @@ export function checkBacklogParity(backlogById) {
     return problems;
   }
 
-  const values = [...new Set(readable.map(([, v]) => v))];
-  if (values.length > 1) {
-    const detail = readable.map(([id, v]) => `${id}=${String(v)}`).join(', ');
-    problems.push(
-      `servers disagree on TCP accept-queue backlog (${detail}). A deeper queue ` +
-        'advantages that server at high concurrency; set the same LISTEN_BACKLOG everywhere'
-    );
+  const distinctRuntimes = runtimeById
+    ? new Set(readable.map(([id]) => runtimeById[id] ?? 'node'))
+    : new Set(['single']);
+
+  if (distinctRuntimes.size <= 1) {
+    const values = [...new Set(readable.map(([, v]) => v))];
+    if (values.length > 1) {
+      const detail = readable.map(([id, v]) => `${id}=${String(v)}`).join(', ');
+      problems.push(
+        `servers disagree on TCP accept-queue backlog (${detail}). A deeper queue ` +
+          'advantages that server at high concurrency; set the same LISTEN_BACKLOG everywhere'
+      );
+    }
+  } else {
+    for (const rt of distinctRuntimes) {
+      const group = readable.filter(([id]) => (runtimeById[id] ?? 'node') === rt);
+      if (group.length < 2) continue;
+      const values = [...new Set(group.map(([, v]) => v))];
+      if (values.length > 1) {
+        const detail = group.map(([id, v]) => `${id}=${String(v)}`).join(', ');
+        problems.push(
+          `${rt} servers disagree on TCP accept-queue backlog (${detail}). Set the same LISTEN_BACKLOG within ${rt}`
+        );
+      }
+    }
   }
   if (unreadable.length > 0) {
     problems.push(`backlog unreadable for: ${unreadable.join(', ')} — not verified for those`);

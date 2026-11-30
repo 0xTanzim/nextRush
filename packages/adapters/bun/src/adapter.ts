@@ -89,6 +89,12 @@ export interface ServeOptions {
   timeout?: number;
 
   /**
+   * Connection idle timeout in seconds forwarded to `Bun.serve`.
+   * When omitted, Bun's own default applies.
+   */
+  idleTimeout?: number;
+
+  /**
    * Development mode (enables additional logging)
    * @default false
    */
@@ -145,6 +151,12 @@ export interface GracefulShutdownOptions {
    * {@link ServeOptions.shutdownTimeout} when omitted.
    */
   timeout?: number;
+
+  /**
+   * Connection idle timeout in seconds forwarded to `Bun.serve`.
+   * When omitted, Bun's own default applies.
+   */
+  idleTimeout?: number;
 }
 
 /** Default signal set for {@link ServeOptions.gracefulShutdown} when `true`. */
@@ -408,6 +420,9 @@ export async function serve(
 
   // Set max body size (always applied — prevents Bun's 128MB default)
   bunOptions.maxRequestBodySize = maxRequestBodySize;
+  if (typeof options.idleTimeout === 'number') {
+    (bunOptions as Record<string, unknown>).idleTimeout = options.idleTimeout;
+  }
 
   // Add error handler
   bunOptions.error = (error: Error): Response => {

@@ -26,17 +26,27 @@ const WORKSPACE_FRAMEWORKS = [
 
 export function resolveFrameworkVersions({
   devDependencies = {},
+  installedVersions = {},
   nodeVersion = null,
+  bunVersion = null,
   nextrushVersion = null,
 } = {}) {
   const versions = {};
 
   for (const [frameworkId, packageName] of Object.entries(PACKAGE_BY_FRAMEWORK)) {
-    const version = devDependencies[packageName];
-    if (version) versions[frameworkId] = String(version).replace(/^[\^~]/, '');
+    const resolved = installedVersions[packageName];
+    if (resolved) {
+      versions[frameworkId] = String(resolved);
+      continue;
+    }
+    const declared = devDependencies[packageName];
+    if (declared && !String(declared).startsWith('catalog:') && !String(declared).startsWith('workspace:')) {
+      versions[frameworkId] = String(declared).replace(/^[\^~]/, '');
+    }
   }
 
   if (nodeVersion) versions['raw-node'] = `Node ${nodeVersion}`;
+  if (bunVersion) versions['raw-bun'] = `Bun v${String(bunVersion).replace(/^v/, '')}`;
   if (nextrushVersion) {
     for (const frameworkId of WORKSPACE_FRAMEWORKS) {
       versions[frameworkId] = `${nextrushVersion} (workspace)`;

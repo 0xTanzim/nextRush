@@ -111,7 +111,7 @@ router.get('/empty', (ctx) => {
 
 // koa-static has no prefix option (its root is joined with the full request
 // path), so it is registered as a koa-router ROUTE rather than as a global
-// `app.use()` layer. Two reasons, matching nextrush-v3.js's own note:
+// `app.use()` layer. Two reasons, matching nextrush-v4.js's own note:
 //  1. As a global layer it ran an fs.stat on every request before falling
 //     through — a ~1.7x throughput loss on unrelated scenarios.
 //  2. Even guarded by a path check, a global layer adds a middleware frame to

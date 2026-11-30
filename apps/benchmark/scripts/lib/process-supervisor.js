@@ -103,11 +103,12 @@ export function killProcessGroup(child, graceMs = 800) {
 
   return new Promise((resolve) => {
     let settled = false;
+    let killTimer = null;
     const finish = () => {
       if (settled) return;
       settled = true;
       activePgids.delete(pid);
-      clearTimeout(killTimer);
+      if (killTimer) clearTimeout(killTimer);
       setTimeout(resolve, 100);
     };
 
@@ -124,7 +125,7 @@ export function killProcessGroup(child, graceMs = 800) {
       }
     }
 
-    const killTimer = setTimeout(() => {
+    killTimer = setTimeout(() => {
       try {
         process.kill(-pid, 'SIGKILL');
       } catch {
@@ -161,7 +162,7 @@ export async function raceReady({ child, url, timeoutMs = 20_000, pollIntervalMs
     const deadline = Date.now() + timeoutMs;
     while (!exited && Date.now() < deadline) {
       try {
-        await fetch(url);
+        await fetch(url, { signal: AbortSignal.timeout(1000) });
         return { ok: true };
       } catch {
         // not ready yet
@@ -182,4 +183,65 @@ export async function raceReady({ child, url, timeoutMs = 20_000, pollIntervalMs
 
 export function getActiveProcessGroupCount() {
   return activePgids.size;
+}
+
+/**
+ * Execute a short-lived command in a detached process group with strict stdout/stderr
+ * caps and guaranteed PGID reaping on timeout or parent signal.
+ */
+export function execDetached(command, args, { timeoutMs = 60_000, maxBuffer = 16 * 1024 * 1024, env } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawnDetached(command, args, {
+      ...(env ? { env } : {}),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const stdoutChunks = [];
+    let stdoutBytes = 0;
+    let stderrTail = '';
+    let settled = false;
+    let timer = null;
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      killProcessGroup(child, 500).finally(() => reject(err));
+    };
+
+    child.stdout?.on('data', (chunk) => {
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > maxBuffer) {
+        fail(new Error(`${command} stdout exceeded ${maxBuffer} bytes`));
+        return;
+      }
+      stdoutChunks.push(chunk);
+    });
+
+    child.stderr?.on('data', (chunk) => {
+      stderrTail = appendTail(stderrTail, chunk.toString());
+    });
+
+    child.once('error', (err) => fail(err));
+
+    child.once('close', (code, signal) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      const stdout = Buffer.concat(stdoutChunks).toString('utf8');
+      if (code === 0) {
+        resolve({ stdout, stderr: stderrTail });
+      } else {
+        const detail = stderrTail.trim() ? `\n${stderrTail.trim()}` : '';
+        reject(new Error(`${command} exited with code=${code} signal=${signal ?? 'none'}${detail}`));
+      }
+    });
+
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        fail(new Error(`${command} timed out after ${timeoutMs} ms`));
+      }, timeoutMs);
+      timer.unref?.();
+    }
+  });
 }

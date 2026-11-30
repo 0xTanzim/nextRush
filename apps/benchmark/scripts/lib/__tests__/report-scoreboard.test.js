@@ -48,9 +48,9 @@ function fixture() {
           'middleware-stack': scenario('middleware-stack', 'Middleware Stack', { 1: cell(500), 64: cell(4000) }),
         },
       },
-      'nextrush-v3': {
-        framework: 'NextRush v3',
-        frameworkId: 'nextrush-v3',
+      'nextrush-v4': {
+        framework: 'NextRush v4',
+        frameworkId: 'nextrush-v4',
         scenarios: {
           'hello-world': scenario('hello-world', 'Hello World', { 1: cell(1200), 64: cell(8000) }),
           'middleware-stack': scenario('middleware-stack', 'Middleware Stack', { 1: cell(400), 64: cell(5000) }),
@@ -159,7 +159,7 @@ test('buildScoreboard excludes errored frameworks and keeps their ids reportable
 
   assert.deepEqual(
     sb.frameworks.map((f) => f.id),
-    ['raw-node', 'nextrush-v3', 'express']
+    ['raw-node', 'nextrush-v4', 'express']
   );
   assert.deepEqual(sb.failed, [{ id: 'broken', name: 'Broken', error: 'failed to start' }]);
   assert.equal(sb.baselineId, 'raw-node');
@@ -173,15 +173,15 @@ test('buildScoreboard ranks every scenario at every concurrency level', () => {
 
   assert.deepEqual(
     sb.rankings['hello-world'][1].map((r) => r.fwId),
-    ['nextrush-v3', 'raw-node', 'express']
+    ['nextrush-v4', 'raw-node', 'express']
   );
   assert.deepEqual(
     sb.rankings['hello-world'][64].map((r) => r.fwId),
-    ['raw-node', 'express', 'nextrush-v3']
+    ['raw-node', 'express', 'nextrush-v4']
   );
   assert.deepEqual(
     sb.rankings['middleware-stack'][64].map((r) => r.fwId),
-    ['nextrush-v3', 'raw-node', 'express']
+    ['nextrush-v4', 'raw-node', 'express']
   );
 });
 
@@ -189,7 +189,7 @@ test('buildScoreboard reports a winner per scenario at the primary concurrency l
   const sb = buildScoreboard(fixture());
 
   assert.equal(sb.winners['hello-world'].fwId, 'raw-node');
-  assert.equal(sb.winners['middleware-stack'].fwId, 'nextrush-v3');
+  assert.equal(sb.winners['middleware-stack'].fwId, 'nextrush-v4');
   assert.equal(sb.winners['hello-world'].connection, 64);
 });
 
@@ -203,7 +203,7 @@ test('buildScoreboard headline score counts only like-for-like scenarios', () =>
     [
       ['raw-node', 3],
       ['express', 2],
-      ['nextrush-v3', 1],
+      ['nextrush-v4', 1],
     ]
   );
   assert.deepEqual(sb.likeForLikeScenarioIds, ['hello-world']);
@@ -217,7 +217,7 @@ test('buildScoreboard all-scenarios score includes the non-like-for-like scenari
     sb.overall.all.rows.map((r) => [r.fwId, r.points]),
     [
       ['raw-node', 5],
-      ['nextrush-v3', 4],
+      ['nextrush-v4', 4],
       ['express', 3],
     ]
   );
@@ -232,7 +232,7 @@ test('buildScoreboard headline aggregates exclude c1 while pointsPerConnection s
   assert.deepEqual(
     sb.pointsPerConnection[1].rows.map((r) => [r.fwId, r.points]),
     [
-      ['nextrush-v3', 3],
+      ['nextrush-v4', 3],
       ['raw-node', 2],
       ['express', 1],
     ]
@@ -244,7 +244,7 @@ test('buildScoreboard computes overhead against the baseline framework', () => {
   const overhead = sb.overhead['hello-world'][64];
 
   assert.equal(overhead['raw-node'], 0);
-  assert.equal(overhead['nextrush-v3'], Math.round((1 - 8000 / 9000) * 1000) / 10);
+  assert.equal(overhead['nextrush-v4'], Math.round((1 - 8000 / 9000) * 1000) / 10);
 });
 
 test('buildScoreboard passes through git provenance unchanged', () => {
@@ -266,7 +266,7 @@ test('buildScoreboard honours an explicit rankAt connection', () => {
   const sb = buildScoreboard(fixture(), { rankAt: 1 });
 
   assert.equal(sb.primaryConnection, 1);
-  assert.equal(sb.winners['hello-world'].fwId, 'nextrush-v3');
+  assert.equal(sb.winners['hello-world'].fwId, 'nextrush-v4');
 });
 
 test('buildScoreboard tolerates a framework missing a scenario or level', () => {
@@ -276,7 +276,7 @@ test('buildScoreboard tolerates a framework missing a scenario or level', () => 
   const sb = buildScoreboard(report);
   const ranked = sb.rankings['hello-world'][64];
 
-  assert.deepEqual(ranked.map((r) => r.fwId), ['raw-node', 'nextrush-v3']);
+  assert.deepEqual(ranked.map((r) => r.fwId), ['raw-node', 'nextrush-v4']);
   // Points scale to the number of frameworks that actually produced data.
   assert.deepEqual(ranked.map((r) => r.points), [2, 1]);
   assert.equal(sb.cells.express['hello-world'][64], null);

@@ -9,9 +9,9 @@
  * throughput gate).
  *
  * Usage:
- *   node scripts/check-alloc-regression.js --harness handler-alloc
- *   node scripts/check-alloc-regression.js --harness handler-alloc --tolerance 0.03
- *   node scripts/check-alloc-regression.js --baseline-file <path> --latest-file <path>
+ *   node scripts/alloc/check-alloc-regression.js --harness handler-alloc
+ *   node scripts/alloc/check-alloc-regression.js --harness handler-alloc --tolerance 0.03
+ *   node scripts/alloc/check-alloc-regression.js --baseline-file <path> --latest-file <path>
  */
 
 import { existsSync, readFileSync } from 'node:fs';

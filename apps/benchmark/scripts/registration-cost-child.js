@@ -9,7 +9,7 @@
  * Prints a single JSON line to stdout: { n, bootMs } — nothing else, so the
  * parent can parse stdout directly without a wire protocol.
  *
- * Each generated controller is a structural clone of nextrush-v3-class.js's
+ * Each generated controller is a structural clone of nextrush-v4-class.js's
  * BenchController (one @Get route, decorated the same way) — N independent
  * classes, not N copies of one class, so the DI container's per-class
  * metadata bookkeeping is exercised N times, not memoized away.
@@ -26,7 +26,7 @@ if (!Number.isFinite(n) || n < 1) {
 }
 
 /** Apply Get/Controller decorators as plain function calls (see
- * nextrush-v3-class.js's header comment for why plain .js can't use
+ * nextrush-v4-class.js's header comment for why plain .js can't use
  * `@Decorator` syntax). */
 function makeController(index) {
   class GeneratedController {

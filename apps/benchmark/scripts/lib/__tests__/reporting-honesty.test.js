@@ -26,7 +26,7 @@ const cell = (mean, stddev = 0) => ({
  * denominator count points no framework could score.
  */
 function reportWithCappedScenario() {
-  const frameworks = ['raw-node', 'nextrush-v3'];
+  const frameworks = ['raw-node', 'nextrush-v4'];
   const results = {};
   frameworks.forEach((id, index) => {
     results[id] = {
@@ -213,6 +213,10 @@ test('F-23: known server-side deviations are actually declared', () => {
     ['express', "app.disable('x-powered-by')", /x-powered-by/i],
     ['fastify', 'keepAliveTimeout:', /keepAliveTimeout/i],
     ['koa', 'app.silent', /silent/i],
+    ['nextrush-v4-class', 'ENABLE_ELU_SAMPLE', /__elu-sample/i],
+    ['hono-bun', 'maxRequestBodySize:', /body limit|maxRequestBodySize/i],
+    ['elysia-bun', 'maxRequestBodySize:', /maxRequestBodySize/i],
+    ['nextrush-bun', 'maxRequestBodySize:', /maxRequestBodySize/i],
   ];
 
   for (const [id, sourceNeedle, declarationPattern] of expectations) {

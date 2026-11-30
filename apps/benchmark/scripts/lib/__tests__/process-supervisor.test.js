@@ -3,6 +3,7 @@ import net from 'node:net';
 import { test } from 'node:test';
 
 import {
+  execDetached,
   getActiveProcessGroupCount,
   getFreePort,
   isPortListening,
@@ -59,4 +60,12 @@ test('killProcessGroup terminates detached children within bounded grace window'
   await killProcessGroup(child, 300);
   assert.ok(Date.now() - t0 < 2000);
   assert.ok(child.exitCode !== null || child.signalCode !== null);
+});
+
+test('execDetached reaps process group on timeout and leaves zero active PGIDs', async () => {
+  await assert.rejects(
+    execDetached('node', ['-e', 'setInterval(() => {}, 1000)'], { timeoutMs: 150 }),
+    /timed out after 150 ms/
+  );
+  assert.equal(getActiveProcessGroupCount(), 0);
 });

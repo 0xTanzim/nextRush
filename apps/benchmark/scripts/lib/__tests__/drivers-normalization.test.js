@@ -62,3 +62,23 @@ test('normalizeAutocannonResult mirrors timeouts into errors.timeout', () => {
 test('getDriver fails loudly with actionable message on unknown driver', () => {
   assert.throws(() => getDriver('nonexistent-driver'), /Unknown driver "nonexistent-driver"/);
 });
+
+test('parseK6Summary reads request_timeouts counter and buildK6Script emits timeout tracking', async () => {
+  const { buildK6Script } = await import('../drivers/k6.js');
+  const script = buildK6Script({ url: 'http://127.0.0.1:8080/' });
+  assert.match(script, /request_timeouts/);
+  const out = parseK6Summary(
+    {
+      metrics: {
+        http_reqs: { values: { rate: 1000, count: 10000 } },
+        http_req_duration: { values: { avg: 1, med: 1, 'p(90)': 2, 'p(99)': 3, max: 5 } },
+        http_req_failed: { values: { passes: 4 } },
+        request_timeouts: { values: { count: 4 } },
+        data_received: { values: { rate: 1024 } },
+      },
+    },
+    10
+  );
+  assert.equal(out.errors.timeout, 4);
+  assert.equal(out.errors.timeouts, 4);
+});

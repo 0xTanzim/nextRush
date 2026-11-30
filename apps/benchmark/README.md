@@ -8,7 +8,7 @@ A deterministic, process-isolated, multi-runtime HTTP benchmarking, profiling, a
 
 ## Core Capabilities
 
-- **Multi-Runtime Benchmarking:** Side-by-side comparisons on **Node.js** (`raw-node`, `nextrush-v4`, `nextrush-v4-class`, `fastify`, `hono`, `koa`, `express`), **Bun** (`nextrush-bun`, `hono-bun`, `elysia-bun` on `2.0.0-rc.6`), **Deno** (`dev-check`), and extensible **native binaries** (`servers/native/`).
+- **Multi-Runtime Benchmarking:** Side-by-side comparisons on **Node.js** (`raw-node`, `nextrush-v4`, `nextrush-v4-class`, `fastify`, `hono`, `koa`, `express`), **Bun** (`raw-bun`, `nextrush-bun`, `hono-bun`, `elysia-bun`), **Deno** (`dev-check`), and extensible **native binaries** (`servers/native/`).
 - **Pluggable Out-of-Process Load Drivers (`--tool`):** Unified driver contract across **`wrk`** (C `epoll`), **`oha`** (Rust JSON + `--latency-correction`), **`k6`** (Go summary JSON), child-process-isolated **`autocannon`**, and custom native CLI binaries.
 - **Linux `perf stat` Hardware Telemetry (`--perf`):** Attaches `perf stat -p <serverPid>` strictly during active load windows (zero code changes, no `sudo` needed when `perf_event_paranoid <= 2`) to capture `cycles`, `instructions`, `IPC`, `cache-misses`, `branch-misses`, `context-switches`, and `page-faults`.
 - **Deadlock-Free `ProcessSupervisor`:** Pre-spawn TCP port checks (prevents zombie hijack), `detached: true` PGID tracking, `SIGINT`/`SIGTERM` reaping, crash-fast readiness racing, `64 KB` bounded log tails, and `800 ms` `SIGTERM -> SIGKILL` teardown.
@@ -51,10 +51,10 @@ pnpm --filter nextrush-benchmark bench:modern       # ~45.6 min (Node)
 | `bench:wrk` / `bench:oha` / `bench:k6` / `bench:autocannon` | Run with a specific load-generator driver |
 | `bench:perf` | Run verification sweep with Linux `perf stat` PMU counters attached |
 | `bench:dev:node` / `bench:dev:bun` | Deterministic CI source gates (`bundle`, `cold`, `inproc`, `wire`, `probe`) |
-| `bench:alloc:*` / `bench:mount-scaling` | Deterministic V8 allocation and route-scaling micro-gates |
+| `bench:alloc:*` / `bench:alloc:check` / `bench:gate:shape` | Deterministic V8 allocation, regression, and fast-property shape gates |
 | `bench:check` | Check latest run against `results/baseline` for regressions |
 | `report:generate` / `report:history` | Regenerate Markdown/CSV/Mermaid reports from `results.json` |
-| `test` | Run the 309-test harness unit & supervisor suite |
+| `test` | Run the benchmark harness, parity, and supervisor test suite |
 
 ---
 

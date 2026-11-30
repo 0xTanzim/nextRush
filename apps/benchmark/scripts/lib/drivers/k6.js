@@ -3,16 +3,14 @@
  * executes under `taskset` with a hard timeout, and parses `--summary-export` JSON.
  */
 
-import { execFile, execSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 
-import { WRK_DIR } from '../paths.js';
+import { WRK_GENERATED_DIR } from '../paths.js';
+import { execDetached } from '../process-supervisor.js';
 import { formatBytes, hasTaskset } from '../system.js';
 import { parseDuration } from '../time.js';
-
-const execFileAsync = promisify(execFile);
 
 export function hasK6() {
   try {
@@ -45,6 +43,7 @@ export function parseK6Summary(summary, durationSec = 10) {
   const rps = Number(reqs.rate) || 0;
   const totalReq = Number(reqs.count) || 0;
   const nonOk = Number(failed.passes) || 0;
+  const timeouts = Number(metrics.request_timeouts?.values?.count) || 0;
   const bytesPerSec = Number(dataRecv.rate) || (durationSec > 0 ? (Number(dataRecv.count) || 0) / durationSec : 0);
 
   return {
@@ -63,8 +62,8 @@ export function parseK6Summary(summary, durationSec = 10) {
     },
     errors: {
       total: nonOk,
-      timeout: 0,
-      timeouts: 0,
+      timeout: timeouts,
+      timeouts,
       nonOk,
     },
     raw: summary,
@@ -79,8 +78,11 @@ export function buildK6Script({ url, method = 'GET', headers = {}, body }) {
 
   return [
     "import http from 'k6/http';",
+    "import { Counter } from 'k6/metrics';",
+    "const timeoutCounter = new Counter('request_timeouts');",
     'export default function () {',
-    `  http.request(${methodLiteral}, ${targetLiteral}, ${bodyLiteral}, ${paramsJson});`,
+    `  const res = http.request(${methodLiteral}, ${targetLiteral}, ${bodyLiteral}, ${paramsJson});`,
+    '  if (res.status === 0) timeoutCounter.add(1);',
     '}',
     '',
   ].join('\n');
@@ -92,13 +94,14 @@ export async function runK6({
   headers = {},
   body,
   connections,
+  threads,
   duration,
   pinCores = null,
   runId = 'adhoc',
   scenarioId = 'default',
 }) {
   const durSec = parseDuration(duration);
-  const genDir = join(WRK_DIR, '.generated', runId);
+  const genDir = join(WRK_GENERATED_DIR, runId);
   mkdirSync(genDir, { recursive: true });
   const scriptPath = join(genDir, `k6-${scenarioId}-${Date.now()}.js`);
   const summaryPath = join(genDir, `k6-${scenarioId}-${Date.now()}.summary.json`);
@@ -126,10 +129,15 @@ export async function runK6({
     commandArgs = ['-c', String(pinCores), 'k6', ...args];
   }
 
+  const env =
+    typeof threads === 'number' && threads > 0
+      ? { ...process.env, GOMAXPROCS: String(Math.max(1, Math.min(threads, connections))) }
+      : process.env;
+
   try {
-    await execFileAsync(command, commandArgs, {
-      encoding: 'utf8',
-      timeout: (durSec + 25) * 1000,
+    await execDetached(command, commandArgs, {
+      env,
+      timeoutMs: (durSec + 25) * 1000,
       maxBuffer: 8 * 1024 * 1024,
     });
     const summary = JSON.parse(readFileSync(summaryPath, 'utf8'));
@@ -137,5 +145,10 @@ export async function runK6({
   } finally {
     rmSync(scriptPath, { force: true });
     rmSync(summaryPath, { force: true });
+    try {
+      if (readdirSync(genDir).length === 0) rmSync(genDir, { recursive: true, force: true });
+    } catch {
+      // ignore cleanup race
+    }
   }
 }

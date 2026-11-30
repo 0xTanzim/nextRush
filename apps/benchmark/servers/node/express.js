@@ -91,7 +91,7 @@ app.post('/large-post', largeJsonParser, (req, res) => {
 
 // Path-scoped so unrelated routes never pay serve-static's per-request
 // fs.stat — matching how every other server in this suite scopes static
-// serving (see the fairness note in nextrush-v3.js).
+// serving (see the fairness note in nextrush-v4.js).
 app.use('/static', express.static(join(__dirname, '..', '..', 'public', 'static')));
 
 // 5-layer middleware stack — one header per layer, chained via next().

@@ -7,10 +7,10 @@ import { test } from 'node:test';
 // the equivalent of what the real library callback receives and checking the
 // documented transformation. A full integration test would require a live
 // server; that is covered by bench:validate elsewhere.
-import { runAutocannon } from '../tools/autocannon.js';
+import { runAutocannonIsolated } from '../drivers/autocannon-worker.js';
 
-test('runAutocannon result exposes errors.timeout (singular) equal to errors.timeouts (plural)', async () => {
-  // Exercise the real function against a server that never responds, forcing
+test('runAutocannonIsolated result exposes errors.timeout (singular) equal to errors.timeouts (plural)', async () => {
+  // Exercise the real worker-isolated driver against a server that never responds, forcing
   // a fast connect/read timeout within a very short duration — deterministic
   // enough to assert the error SHAPE without depending on exact counts.
   const { createServer } = await import('node:net');
@@ -22,7 +22,7 @@ test('runAutocannon result exposes errors.timeout (singular) equal to errors.tim
   const port = server.address().port;
 
   try {
-    const result = await runAutocannon({ url: `http://127.0.0.1:${port}`, connections: 1, duration: '1s' });
+    const result = await runAutocannonIsolated({ url: `http://127.0.0.1:${port}`, connections: 1, duration: '1s' });
     assert.equal(
       result.errors.timeout,
       result.errors.timeouts,
@@ -34,14 +34,14 @@ test('runAutocannon result exposes errors.timeout (singular) equal to errors.tim
   }
 });
 
-test('runAutocannon result always has a numeric errors.timeout field, even when zero', async () => {
+test('runAutocannonIsolated result always has a numeric errors.timeout field, even when zero', async () => {
   const { createServer } = await import('node:http');
   const server = createServer((req, res) => res.end('ok'));
   await new Promise((resolve) => server.listen(0, resolve));
   const port = server.address().port;
 
   try {
-    const result = await runAutocannon({ url: `http://127.0.0.1:${port}`, connections: 1, duration: '1s' });
+    const result = await runAutocannonIsolated({ url: `http://127.0.0.1:${port}`, connections: 1, duration: '1s' });
     assert.equal(typeof result.errors.timeout, 'number');
     assert.equal(result.errors.timeout, result.errors.timeouts);
   } finally {

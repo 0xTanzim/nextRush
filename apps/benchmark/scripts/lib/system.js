@@ -11,11 +11,21 @@ export function formatBytes(bytes) {
   return `${(bytes / 1073741824).toFixed(2)} GB`;
 }
 
+function readBunVersion() {
+  try {
+    return execSync('bun --version', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return null;
+  }
+}
+
 export function getSystemInfo() {
+  const bunVersion = readBunVersion();
   return {
     platform: process.platform,
     arch: process.arch,
     nodeVersion: process.version,
+    ...(bunVersion ? { bunVersion: `v${bunVersion}` } : {}),
     cpuModel: os.cpus()[0]?.model || 'unknown',
     cpuCores: os.cpus().length,
     totalMemory: formatBytes(os.totalmem()),

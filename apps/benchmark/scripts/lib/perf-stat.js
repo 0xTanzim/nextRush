@@ -4,9 +4,10 @@
  * permissive hosts (`perf_event_paranoid <= 2`, `ptrace_scope = 0`).
  */
 
-import { execSync, spawn } from 'node:child_process';
+import { execSync } from 'node:child_process';
 
 import { logWarn } from './logging.js';
+import { appendTail, spawnDetached } from './process-supervisor.js';
 
 export const DEFAULT_PERF_EVENTS =
   'task-clock:u,cycles:u,instructions:u,cache-references:u,cache-misses:u,branches:u,branch-misses:u,context-switches:u,page-faults:u';
@@ -85,11 +86,12 @@ export function startPerfStat(pid, { events = DEFAULT_PERF_EVENTS } = {}) {
 
   let stderr = '';
   let exited = false;
-  const child = spawn('perf', ['stat', '-p', String(pid), '-x', ',', '-e', events], {
+  let stopped = false;
+  const child = spawnDetached('perf', ['stat', '-p', String(pid), '-x', ',', '-e', events], {
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   child.stderr.on('data', (d) => {
-    if (stderr.length < 32_768) stderr += d.toString();
+    stderr = appendTail(stderr, d.toString(), 32_768);
   });
   child.once('exit', () => {
     exited = true;
@@ -98,6 +100,8 @@ export function startPerfStat(pid, { events = DEFAULT_PERF_EVENTS } = {}) {
   return {
     active: true,
     async stop(totalRequests = 0) {
+      if (stopped) return null;
+      stopped = true;
       if (!exited) {
         await new Promise((resolve) => {
           const timer = setTimeout(() => {

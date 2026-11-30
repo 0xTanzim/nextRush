@@ -132,6 +132,63 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       why: 'polled only by scripts/profile.js; disabled during throughput runs so the router trie carries zero extra routes',
     }),
   ]),
+
+  'nextrush-v4-class': Object.freeze([
+    Object.freeze({
+      setting: 'Static serving registration',
+      from: '`app.use()` middleware is the general form',
+      to: 'registered as a router route on `/static/*`',
+      direction: 'favours',
+      why: 'keeps the application middleware stack at one entry matching `nextrush-v4.js`, fastify, hono, and koa',
+    }),
+    Object.freeze({
+      setting: 'Diagnostic `/__elu-sample` route',
+      from: 'n/a',
+      to: 'mounted only when ENABLE_ELU_SAMPLE=1 (profiler mode)',
+      direction: 'neutral',
+      why: 'polled only by scripts/profile.js; disabled during throughput runs so the router trie carries zero extra routes',
+    }),
+  ]),
+
+  'raw-bun': Object.freeze([
+    Object.freeze({
+      setting: 'Static file resolution, idleTimeout & body limits',
+      from: 'n/a — no static middleware exists in bare Bun.serve; Bun default idleTimeout is 10 s and maxRequestBodySize is 128 MB',
+      to: 'exact-match `/static/bench.txt` serving preloaded buffer; `idleTimeout: 5 s`, `maxRequestBodySize: 5 MB` (1 MB check on `/users`)',
+      direction: 'favours',
+      why: 'implements no traversal-safe static resolver so `static-file` is not like-for-like, while matching the 5 s idle-socket window and 1 MB / 5 MB body limits used across the suite',
+    }),
+  ]),
+
+  'nextrush-bun': Object.freeze([
+    Object.freeze({
+      setting: 'Static file serving, idleTimeout & maxRequestBodySize',
+      from: 'default `maxRequestBodySize` is 1 MB on `@nextrush/adapter-bun`; Bun default `idleTimeout` is 10 s',
+      to: '`idleTimeout: 5 s`, `maxRequestBodySize: 5 MB` globally with `json()` (1 MB) on `/users` and `json({ limit: "5mb" })` on `/large-post`; preloaded static buffer on `/static/bench.txt`',
+      direction: 'neutral',
+      why: 'matches Node’s 5 s idle-socket window and lets `/large-post` send ~1.5 MB while `/users` keeps the 1 MB default limit',
+    }),
+  ]),
+
+  'hono-bun': Object.freeze([
+    Object.freeze({
+      setting: 'idleTimeout & body limit',
+      from: 'Bun default `idleTimeout` is 10 s and `maxRequestBodySize` is 128 MB',
+      to: '`idleTimeout: 5 s`, `maxRequestBodySize: 5 MB`, and 1 MB guard on `/users` (stock `c.json()` without extra header allocation)',
+      direction: 'neutral',
+      why: 'matches the suite’s 5 s idle-socket window and 1 MB / 5 MB body limits while keeping Hono’s native `c.json()` serializer',
+    }),
+  ]),
+
+  'elysia-bun': Object.freeze([
+    Object.freeze({
+      setting: 'idleTimeout & maxRequestBodySize',
+      from: 'Bun default `idleTimeout` is 10 s and `maxRequestBodySize` is 128 MB',
+      to: '`idleTimeout: 5 s`, `maxRequestBodySize: 5 MB` via `serve` options, and 1 MB guard on `/users`',
+      direction: 'neutral',
+      why: 'matches the suite’s 5 s idle-socket window and bounds request buffering comparably to `nextrush-bun`, `hono-bun`, and `raw-bun`',
+    }),
+  ]),
 });
 
 /**

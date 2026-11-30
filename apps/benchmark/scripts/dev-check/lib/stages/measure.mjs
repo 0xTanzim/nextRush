@@ -173,6 +173,9 @@ function wrkRps(port, options = {}) {
   const pin = clientPin && process.platform === 'linux' && has('taskset') ? ['taskset', '-c', clientPin] : [];
   const cmd = [...pin, 'wrk', ...wrkArgs({ url: `http://127.0.0.1:${port}/`, ...options })];
   const r = spawnSync(cmd[0], cmd.slice(1), { encoding: 'utf8', timeout: 30_000 });
+  if (r.error || r.status !== 0) {
+    throw new Error(`wrk failed (${r.error?.message || `exit ${r.status}`}): ${r.stderr || ''}`);
+  }
   return parseWrkRps(r.stdout);
 }
 

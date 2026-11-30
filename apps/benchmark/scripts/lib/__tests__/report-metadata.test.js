@@ -39,7 +39,7 @@ function framework(name, rps, resources = true) {
   };
 }
 
-function report({ frameworks = ['raw-node', 'nextrush-v3'], configuration = {} } = {}) {
+function report({ frameworks = ['raw-node', 'nextrush-v4'], configuration = {} } = {}) {
   return {
     runId: '2026-07-27T15-42-50',
     timestamp: '2026-07-27T20:31:45.917Z',
@@ -132,13 +132,13 @@ test('report states the measurement count so the run size is auditable', () => {
 
 test('frameworks under test are listed with version and provenance', () => {
   const md = generateMarkdownReport(report(), {
-    frameworkVersions: { 'raw-node': 'Node v26.4.0', 'nextrush-v3': '3.1.0 (workspace)' },
+    frameworkVersions: { 'raw-node': 'Node v26.4.0', 'nextrush-v4': '3.1.0 (workspace)' },
     versionSource: 'recorded at run time',
   });
 
   assert.match(md, /## Frameworks Under Test/);
   assert.match(md, /\| raw-node \| Node v26.4.0 \|/);
-  assert.match(md, /\| nextrush-v3 \| 3.1.0 \(workspace\) \|/);
+  assert.match(md, /\| nextrush-v4 \| 3.1.0 \(workspace\) \|/);
   assert.match(md, /recorded at run time/);
 });
 
@@ -171,7 +171,7 @@ test('per-framework resources keep sample counts and the GC breakdown', () => {
 });
 
 test('a single-framework run skips ranking and says why, keeping its own measurements', () => {
-  const md = generateMarkdownReport(report({ frameworks: ['nextrush-v3'] }));
+  const md = generateMarkdownReport(report({ frameworks: ['nextrush-v4'] }));
 
   assert.doesNotMatch(md, /## Scoreboard/);
   assert.match(md, /Only one framework was benchmarked/);

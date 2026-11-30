@@ -119,3 +119,10 @@ export const WARMUP_THREADS = 2;
  * fraction below its baseline mean RPS before the gate fails.
  */
 export const REGRESSION_TOLERANCE = 0.1;
+
+/** Standard JSON body limit (1 MiB) and raised limit for `/large-post` (5 MiB). */
+export const MAX_BODY_BYTES = 1024 * 1024;
+export const MAX_LARGE_BODY_BYTES = 5 * 1024 * 1024;
+
+/** Idle-socket timeout in seconds for Bun.serve(), matching KEEP_ALIVE_TIMEOUT_MS. */
+export const BUN_IDLE_TIMEOUT_S = Math.ceil(KEEP_ALIVE_TIMEOUT_MS / 1000);

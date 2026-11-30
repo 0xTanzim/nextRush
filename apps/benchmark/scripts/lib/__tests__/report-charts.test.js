@@ -47,7 +47,7 @@ function fixture() {
     configuration: { connections: [1, 64], runs: 3, scenarios: ['hello-world', 'middleware-stack'] },
     results: {
       'raw-node': { framework: 'Raw Node.js', frameworkId: 'raw-node', scenarios: mk(1000, 9000, 500, 4000, '1.50ms') },
-      'nextrush-v3': { framework: 'NextRush v3', frameworkId: 'nextrush-v3', scenarios: mk(1200, 8000, 400, 5000, '2.50ms') },
+      'nextrush-v4': { framework: 'NextRush v4', frameworkId: 'nextrush-v4', scenarios: mk(1200, 8000, 400, 5000, '2.50ms') },
       express: { framework: 'Express "quoted"', frameworkId: 'express', scenarios: mk(800, 3000, 300, 2000, '9.00ms') },
     },
   };
@@ -59,7 +59,7 @@ test('scenarioRpsChart emits a mermaid xychart with bars ordered fastest-first',
   assert.match(chart, /^```mermaid\n/);
   assert.match(chart, /\n```$/);
   assert.match(chart, /xychart-beta horizontal/);
-  assert.match(chart, /x-axis \["Raw Node.js", "NextRush v3", "Express 'quoted'"\]/);
+  assert.match(chart, /x-axis \["Raw Node.js", "NextRush v4", "Express 'quoted'"\]/);
   assert.match(chart, /bar \[9000, 8000, 3000\]/);
   assert.match(chart, /y-axis "Requests\/sec" 0 --> \d+/);
 });
@@ -71,7 +71,7 @@ test('scenarioRpsChart returns an empty string when the scenario has no data', (
 test('latencyChart plots p99 in milliseconds, lowest-first', () => {
   const chart = latencyChart(buildScoreboard(fixture()), 'hello-world', 64);
 
-  assert.match(chart, /x-axis \["Raw Node.js", "NextRush v3", "Express 'quoted'"\]/);
+  assert.match(chart, /x-axis \["Raw Node.js", "NextRush v4", "Express 'quoted'"\]/);
   assert.match(chart, /bar \[1.5, 2.5, 9\]/);
   assert.match(chart, /y-axis "p99 latency \(ms\) — lower is better"/);
 });
@@ -85,7 +85,7 @@ test('concurrencyScalingChart plots one unnamed line per framework across connec
   assert.match(chart, /line \[1000, 9000\]/);
   assert.match(chart, /line \[1200, 8000\]/);
   assert.doesNotMatch(chart, /"Raw Node\.js"\]/, 'framework names must not be endpoint labels');
-  assert.doesNotMatch(chart, /"NextRush v3"\]/, 'framework names must not be endpoint labels');
+  assert.doesNotMatch(chart, /"NextRush v4"\]/, 'framework names must not be endpoint labels');
 });
 
 test('concurrencyScalingChart omits a null data point instead of emitting 0', () => {
@@ -93,19 +93,19 @@ test('concurrencyScalingChart omits a null data point instead of emitting 0', ()
   // Add a third connection level, leave express with no data there
   report.configuration.connections = [1, 64, 256];
   report.results['raw-node'].scenarios['hello-world'].concurrencyResults[256] = cell(18000);
-  report.results['nextrush-v3'].scenarios['hello-world'].concurrencyResults[256] = cell(16000);
+  report.results['nextrush-v4'].scenarios['hello-world'].concurrencyResults[256] = cell(16000);
   // express intentionally omitted for c256
 
   const chart = concurrencyScalingChart(buildScoreboard(report), 'hello-world');
 
-  // raw-node and nextrush-v3 have full 3-value lines
+  // raw-node and nextrush-v4 have full 3-value lines
   assert.match(chart, /line \[1000, 9000, 18000\]/);
   assert.match(chart, /line \[1200, 8000, 16000\]/);
   // express has only 2 values (c256 is null — omitted from the series)
   const lines = chart.match(/line \[([^\]]+)\]/g);
   const expressLine = lines.find((l) => l.includes(', 3000'));
   assert.equal(expressLine, 'line [800, 3000]');
-  // raw-node and nextrush-v3 have all 3 values
+  // raw-node and nextrush-v4 have all 3 values
   assert.ok(lines.some((l) => l.includes(', 18000')));
   assert.ok(lines.some((l) => l.includes(', 16000')));
   // No line contains a zero for a missing cell
@@ -137,7 +137,7 @@ test('scenarioProfileRadar omits a null axis value instead of emitting 0', () =>
     scenarioId: id,
     concurrencyResults: { 64: cell(15000) },
   };
-  report.results['nextrush-v3'].scenarios[id] = {
+  report.results['nextrush-v4'].scenarios[id] = {
     scenario: 'JSON Serialize',
     scenarioId: id,
     concurrencyResults: { 64: cell(14000) },
@@ -162,7 +162,7 @@ test('scenarioProfileRadar normalizes each like-for-like scenario to percent of 
   assert.match(radar, /axis hello_world\["Hello World"\]/);
   assert.doesNotMatch(radar, /Middleware Stack/);
   assert.match(radar, /curve raw_node\["Raw Node.js"\]\{100\}/);
-  assert.match(radar, /curve nextrush_v3\["NextRush v3"\]\{89\}/);
+  assert.match(radar, /curve nextrush_v4\["NextRush v4"\]\{89\}/);
   assert.match(radar, /max 100/);
 });
 
@@ -170,7 +170,7 @@ test('overallPointsChart plots the like-for-like points total per framework (hea
   const chart = overallPointsChart(buildScoreboard(fixture()));
 
   assert.match(chart, /xychart-beta horizontal/);
-  // With c1 excluded, only c64 contributes: raw-node wins with 3, nextrush-v3 gets 2, express gets 1.
+  // With c1 excluded, only c64 contributes: raw-node wins with 3, nextrush-v4 gets 2, express gets 1.
   assert.match(chart, /bar \[3, 2, 1\]/);
 });
 

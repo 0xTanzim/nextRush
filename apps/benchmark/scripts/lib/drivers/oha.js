@@ -3,13 +3,11 @@
  * `--no-tui --output-format json` and normalizes into DriverResult.
  */
 
-import { execFile, execSync } from 'node:child_process';
-import { promisify } from 'node:util';
+import { execSync } from 'node:child_process';
 
+import { execDetached } from '../process-supervisor.js';
 import { formatBytes, hasTaskset } from '../system.js';
 import { parseDuration } from '../time.js';
-
-const execFileAsync = promisify(execFile);
 
 export function hasOha() {
   try {
@@ -89,6 +87,7 @@ export async function runOha({
   headers = {},
   body,
   connections,
+  threads,
   duration,
   pinCores = null,
   requestTimeout = '10s',
@@ -108,6 +107,9 @@ export async function runOha({
     '--output-format',
     'json',
   ];
+  if (typeof threads === 'number' && threads > 0) {
+    args.push('--worker-threads', String(Math.max(1, Math.min(threads, connections))));
+  }
   if (latencyCorrection) args.push('--latency-correction');
   for (const [k, v] of Object.entries(headers || {})) {
     args.push('-H', `${k}: ${v}`);
@@ -124,9 +126,8 @@ export async function runOha({
     commandArgs = ['-c', String(pinCores), 'oha', ...args];
   }
 
-  const { stdout } = await execFileAsync(command, commandArgs, {
-    encoding: 'utf8',
-    timeout: (durSec + 20) * 1000,
+  const { stdout } = await execDetached(command, commandArgs, {
+    timeoutMs: (durSec + 20) * 1000,
     maxBuffer: 16 * 1024 * 1024,
   });
   return parseOhaJson(stdout);

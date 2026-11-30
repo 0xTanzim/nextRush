@@ -88,6 +88,20 @@ export function derivePublishable(config, results, options = {}) {
     };
   }
 
+  if (config.warmupDuration !== undefined && parseDurationSeconds(config.warmupDuration) < 1) {
+    return {
+      publishable: false,
+      reason: `framework warmup ${config.warmupDuration} is below the 1s minimum for a publishable run`,
+    };
+  }
+
+  if (config.scenarioWarmupDuration !== undefined && parseDurationSeconds(config.scenarioWarmupDuration) < 1) {
+    return {
+      publishable: false,
+      reason: `scenario warmup ${config.scenarioWarmupDuration} is below the 1s minimum for a publishable run`,
+    };
+  }
+
   // A cross-framework ranking requires rotated measurement position — a
   // fixed order was measured to score whichever framework goes first lower,
   // independent of that framework's actual behavior, so a missing or fixed

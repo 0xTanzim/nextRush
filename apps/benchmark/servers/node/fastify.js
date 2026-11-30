@@ -10,7 +10,7 @@
 
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
-import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_BACKLOG, LISTEN_HOST } from '../../config/constants.js';
+import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_BACKLOG, LISTEN_HOST, MAX_LARGE_BODY_BYTES } from '../../config/constants.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -65,7 +65,7 @@ fastify.get('/send-object', () => SEND_OBJECT_BODY);
 // body is ~1.5MB by design so it never rides the boundary of a default).
 fastify.post(
   '/large-post',
-  { bodyLimit: 5 * 1024 * 1024 },
+  { bodyLimit: MAX_LARGE_BODY_BYTES },
   (req) => largePostResponse(Array.isArray(req.body?.items) ? req.body.items.length : 0)
 );
 

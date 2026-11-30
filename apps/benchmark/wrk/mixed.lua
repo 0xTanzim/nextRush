@@ -1,6 +1,6 @@
 -- wrk Lua script: Mixed workload
 -- Cycles through GET scenarios to simulate a realistic traffic distribution.
--- Wired via `pnpm bench:mixed` (start a server first: `node servers/<name>.js`).
+-- Wired via `pnpm bench:mixed` (start a server first: `node servers/node/<name>.js`).
 -- Usage: wrk -t4 -c64 -d10s -s wrk/mixed.lua http://localhost:8080/
 
 -- "/" appears twice intentionally — simulates realistic traffic where the

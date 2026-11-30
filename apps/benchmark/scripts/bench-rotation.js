@@ -35,7 +35,7 @@ import {
   startServer,
   stopServer,
 } from './utils.js';
-import { buildUrl, cleanupWrkScripts, runBenchmark, warmup, warmupScenario } from './bench-exec.js';
+import { buildUrl, cleanupWrkScripts, finalizeSessionMetrics, runBenchmark, warmup, warmupScenario } from './bench-exec.js';
 import { startPerfStat } from './lib/perf-stat.js';
 import { connectionsForScenario } from './lib/scenario-connections.js';
 
@@ -51,15 +51,16 @@ async function benchmarkFrameworkOnePass(tool, framework, opts) {
 
   const warmupFailures = [];
   let serverHandle;
+  let metrics;
   try {
     logStep(`Starting ${framework.name} server...`);
     serverHandle = await startServer(framework.file, port, { traceGc, pinCores, runtime: framework.runtime ?? 'node' });
     logStep(`Server started (PID: ${serverHandle.child.pid})`);
 
     logStep(`Warming up framework (${profile.warmupDuration})...`);
-    await warmup(tool, profile.warmupDuration, port, warmupFailures, clientPinCores);
+    await warmup(tool, profile.warmupDuration, port, warmupFailures, clientPinCores, runId);
 
-    const metrics = startMetricsSampling(serverHandle.child.pid, METRICS_INTERVAL_MS);
+    metrics = startMetricsSampling(serverHandle.child.pid, METRICS_INTERVAL_MS);
 
     for (const scenario of scenarios) {
       logStep(`Scenario: ${scenario.name}`);
@@ -70,18 +71,22 @@ async function benchmarkFrameworkOnePass(tool, framework, opts) {
       for (const conn of connectionsForScenario(scenario, connections)) {
         log(`  Connections: ${conn}`);
         const perfHandle = enablePerf ? startPerfStat(serverHandle.child.pid, { events: perfEvents }) : null;
-        const result = await runBenchmark(tool, {
-          url: buildUrl(scenario, port),
-          connections: conn,
-          threads,
-          duration,
-          scenario,
-          clientPinCores,
-          runId,
-        });
-        if (perfHandle) {
-          const perf = await perfHandle.stop(result.requests);
-          if (perf) result.perf = perf;
+        let result;
+        try {
+          result = await runBenchmark(tool, {
+            url: buildUrl(scenario, port),
+            connections: conn,
+            threads,
+            duration,
+            scenario,
+            clientPinCores,
+            runId,
+          });
+        } finally {
+          if (perfHandle) {
+            const perf = await perfHandle.stop(result?.requests ?? 0);
+            if (perf && result) result.perf = perf;
+          }
         }
         if (isInvalidRun(scenario, result)) {
           logWarn(`    Non-2xx (${result.errors.nonOk}) in a success scenario — run excluded from stats.`);
@@ -89,25 +94,26 @@ async function benchmarkFrameworkOnePass(tool, framework, opts) {
         logResult('    RPS', Math.round(result.rps).toLocaleString());
         logResult('    Latency p50', result.latency.p50 || 'N/A');
         logResult('    Latency p99', result.latency.p99 || 'N/A');
+        if (result.perf) {
+          logResult('    Perf', `${result.perf.ipc ?? '—'} IPC · ${result.perf.cyclesPerReq ?? '—'} cycles/req`);
+        }
 
         scenarioResults.concurrencyResults[conn] = { connections: conn, run: result };
       }
 
       results.scenarios[scenario.id] = scenarioResults;
-      await sleep(profile.pauseBetweenTestsMs);
+      if (scenario !== scenarios[scenarios.length - 1] && profile.pauseBetweenTestsMs > 0) {
+        await sleep(profile.pauseBetweenTestsMs);
+      }
     }
 
     if (warmupFailures.length > 0) results.warmupFailures = warmupFailures;
-
-    const samples = metrics.stop();
-    results.memory = analyzeMemorySamples(samples);
-    results.cpu = analyzeCpuSamples(samples);
-    results.gc = analyzeGcEvents(serverHandle.gcEvents);
-    results.sampleCoverage = analyzeSampleCoverage(samples, METRICS_INTERVAL_MS);
+    Object.assign(results, finalizeSessionMetrics(metrics, serverHandle, { warnOnStarved: false }));
   } catch (err) {
     logError(`Failed benchmarking ${framework.name}: ${err.message}`);
     results.error = err.message;
   } finally {
+    metrics?.stop();
     if (serverHandle) {
       logStep(`Stopping ${framework.name} server...`);
       await stopServer(serverHandle);

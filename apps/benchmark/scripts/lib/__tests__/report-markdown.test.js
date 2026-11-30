@@ -57,9 +57,9 @@ function fixture() {
         sampleCoverage: { samples: 30, spanMs: 15000, expectedSamples: 31, coveragePct: 96.8, starved: false },
         gc: { count: 5, totalPauseMs: '1.00', maxPauseMs: '0.50' },
       },
-      'nextrush-v3': {
-        framework: 'NextRush v3',
-        frameworkId: 'nextrush-v3',
+      'nextrush-v4': {
+        framework: 'NextRush v4',
+        frameworkId: 'nextrush-v4',
         scenarios: scenarios(1200, 8000),
       },
     },
@@ -89,7 +89,7 @@ test('report exposes the winner at every concurrency level, not just the headlin
   // NextRush leads at 1 connection, Raw Node.js at 64 — both must be visible.
   const matrix = md.slice(md.indexOf('### Winners by concurrency level'));
   const helloRow = matrix.split('\n').find((line) => line.startsWith('| Hello World'));
-  assert.match(helloRow, /NextRush v3/);
+  assert.match(helloRow, /NextRush v4/);
   assert.match(helloRow, /Raw Node.js/);
 });
 

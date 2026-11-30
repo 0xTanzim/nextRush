@@ -4,14 +4,13 @@
  * blocks the orchestrator event loop or starves `/proc` telemetry sampling.
  */
 
-import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 
+import { execDetached } from '../process-supervisor.js';
 import { formatBytes, hasTaskset } from '../system.js';
 import { parseDuration } from '../time.js';
 
-const execFileAsync = promisify(execFile);
 const CHILD_SCRIPT = fileURLToPath(new URL('./autocannon-worker-thread.mjs', import.meta.url));
 
 export function normalizeAutocannonResult(result) {
@@ -42,6 +41,7 @@ export function normalizeAutocannonResult(result) {
 export async function runAutocannonIsolated({
   url,
   connections,
+  threads,
   duration,
   pipelining = 1,
   method = 'GET',
@@ -51,6 +51,9 @@ export async function runAutocannonIsolated({
 }) {
   const durSec = parseDuration(duration);
   const opts = { url, connections, duration: durSec, pipelining, method };
+  if (typeof threads === 'number' && threads > 1 && connections > 1) {
+    opts.workers = Math.min(threads, connections);
+  }
   if (body) opts.body = body;
   if (headers) opts.headers = headers;
 
@@ -61,10 +64,19 @@ export async function runAutocannonIsolated({
     args = ['-c', String(pinCores), 'node', ...args];
   }
 
-  const { stdout } = await execFileAsync(command, args, {
-    encoding: 'utf8',
-    timeout: (durSec + 15) * 1000,
+  const { stdout } = await execDetached(command, args, {
+    timeoutMs: (durSec + 15) * 1000,
     maxBuffer: 16 * 1024 * 1024,
   });
   return normalizeAutocannonResult(JSON.parse(stdout));
+}
+
+export function readAutocannonVersion() {
+  try {
+    const pkgUrl = new URL('../../../node_modules/autocannon/package.json', import.meta.url);
+    const pkg = JSON.parse(readFileSync(pkgUrl, 'utf-8'));
+    return `autocannon ${pkg.version}`;
+  } catch {
+    return 'autocannon (version unknown)';
+  }
 }

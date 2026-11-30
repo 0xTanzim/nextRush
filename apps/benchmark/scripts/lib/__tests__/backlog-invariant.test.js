@@ -28,7 +28,7 @@ test("the harness's LISTEN_BACKLOG matches @nextrush/adapter-node's own DEFAULT_
   assert.equal(
     LISTEN_BACKLOG,
     adapterDefault,
-    'the harness assumes nextrush-v3 inherits this exact backlog from the adapter default ' +
+    'the harness assumes nextrush-v4 inherits this exact backlog from the adapter default ' +
       "without passing it explicitly — if the adapter's default ever changes, this benchmark's " +
       'backlog-parity claim (bench:validate) silently becomes false for NextRush specifically'
   );

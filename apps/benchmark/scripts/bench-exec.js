@@ -7,10 +7,17 @@
  * rotation support was added (`fix-benchmark-position-bias`).
  */
 
-import { LISTEN_HOST, WARMUP_CONNECTIONS, WARMUP_THREADS } from '../config/constants.js';
+import { LISTEN_HOST, METRICS_INTERVAL_MS, WARMUP_CONNECTIONS, WARMUP_THREADS } from '../config/constants.js';
 import { getDriver } from './lib/drivers/index.js';
-import { cleanupGeneratedScripts } from './utils.js';
-import { logWarn, sleep } from './utils.js';
+import {
+  analyzeCpuSamples,
+  analyzeGcEvents,
+  analyzeMemorySamples,
+  analyzeSampleCoverage,
+  MIN_SAMPLE_COVERAGE_PCT,
+} from './lib/metrics.js';
+import { resolveClientThreads } from './lib/system.js';
+import { cleanupGeneratedScripts, logWarn, parseDuration, sleep } from './utils.js';
 import { warmupConnectionsForScenario } from './lib/scenario-connections.js';
 
 export function buildUrl(scenario, port) {
@@ -42,11 +49,12 @@ async function warmupUrl(
 ) {
   try {
     const driver = getDriver(tool);
+    const { threads } = resolveClientThreads(WARMUP_THREADS, clientPinCores);
     await driver.run({
       url,
       scenario: { id: 'warmup', method, body, headers },
       connections,
-      threads: Math.min(WARMUP_THREADS, connections),
+      threads: Math.min(threads, connections),
       duration: durationStr,
       pinCores: clientPinCores,
       runId,
@@ -58,13 +66,14 @@ async function warmupUrl(
 }
 
 /** Framework-level warmup — primes core dispatch via the root route. */
-export async function warmup(tool, durationStr, port, failures, clientPinCores = null) {
-  await warmupUrl(tool, { url: `http://${LISTEN_HOST}:${port}/`, durationStr, clientPinCores }, failures);
+export async function warmup(tool, durationStr, port, failures, clientPinCores = null, runId = 'warmup') {
+  if (!durationStr || parseDuration(durationStr) <= 0) return;
+  await warmupUrl(tool, { url: `http://${LISTEN_HOST}:${port}/`, durationStr, clientPinCores, runId }, failures);
 }
 
 /** Per-scenario warmup — primes the scenario's specific code path (FAIR-09). */
 export async function warmupScenario(tool, scenario, durationStr, port, runId, failures, clientPinCores = null) {
-  if (!durationStr) return;
+  if (!durationStr || parseDuration(durationStr) <= 0) return;
   await warmupUrl(tool, {
     url: buildUrl(scenario, port),
     durationStr,
@@ -83,6 +92,26 @@ export async function warmupScenario(tool, scenario, durationStr, port, runId, f
 /** Remove every wrk script generated for one run. Safe to call even if none were ever written. */
 export function cleanupWrkScripts(runId) {
   cleanupGeneratedScripts(runId);
+}
+
+/**
+ * Stop `/proc` metrics sampling and compute normalized memory/CPU/GC/coverage fields.
+ */
+export function finalizeSessionMetrics(metrics, serverHandle, { warnOnStarved = true } = {}) {
+  const samples = metrics ? metrics.stop() : [];
+  const sampleCoverage = analyzeSampleCoverage(samples, METRICS_INTERVAL_MS);
+  if (warnOnStarved && sampleCoverage.starved) {
+    logWarn(
+      `Metrics sampler covered only ${sampleCoverage.coveragePct}% of its window (min ${MIN_SAMPLE_COVERAGE_PCT}%) — ` +
+        'CPU/RSS aggregates for this framework describe idle gaps, not load.'
+    );
+  }
+  return {
+    memory: analyzeMemorySamples(samples),
+    cpu: analyzeCpuSamples(samples),
+    gc: analyzeGcEvents(serverHandle?.gcEvents ?? []),
+    sampleCoverage,
+  };
 }
 
 /**

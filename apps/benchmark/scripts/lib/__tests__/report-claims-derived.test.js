@@ -69,7 +69,7 @@ test('methodologySection states parity was not validated, with the recorded reas
 
 test('methodologySection states parity validation failed when the run recorded failures', () => {
   const report = baseReport();
-  report.configuration.parity = { validated: false, skippedReason: null, failures: ['nextrush-v3 · hello-world: body differs'] };
+  report.configuration.parity = { validated: false, skippedReason: null, failures: ['nextrush-v4 · hello-world: body differs'] };
   const sb = buildScoreboard(report);
 
   const lines = methodologySection(sb, { singleRun: true });

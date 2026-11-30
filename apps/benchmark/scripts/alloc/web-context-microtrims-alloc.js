@@ -26,7 +26,7 @@
  *   pnpm --filter @nextrush/runtime build
  *
  * Usage:
- *   node --expose-gc scripts/web-context-microtrims-alloc.js [N]
+ *   node --expose-gc scripts/alloc/web-context-microtrims-alloc.js [N]
  */
 
 import { parseQueryString } from '@nextrush/runtime';

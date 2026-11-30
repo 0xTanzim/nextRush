@@ -11,7 +11,13 @@
  * - Content-Type includes `charset=utf-8` to match the frameworks' JSON headers.
  */
 
-import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_BACKLOG, LISTEN_HOST } from '../../config/constants.js';
+import {
+  KEEP_ALIVE_TIMEOUT_MS,
+  LISTEN_BACKLOG,
+  LISTEN_HOST,
+  MAX_BODY_BYTES,
+  MAX_LARGE_BODY_BYTES,
+} from '../../config/constants.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -37,10 +43,6 @@ const STATIC_ROOT = fileURLToPath(new URL('../../public', import.meta.url));
 
 const PORT = parseInt(process.env.PORT || '8080', 10);
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
-/** Max POST body size (bytes) — bounds buffering, comparable to framework parser defaults. */
-const MAX_BODY_BYTES = 1024 * 1024;
-/** Raised cap for /large-post — the scenario body is ~1.5MB by design. */
-const MAX_LARGE_BODY_BYTES = 5 * 1024 * 1024;
 
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
