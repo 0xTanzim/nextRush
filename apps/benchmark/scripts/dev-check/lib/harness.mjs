@@ -12,6 +12,7 @@ import net from 'node:net';
 import { join } from 'node:path';
 import { appliesTo } from './budget-rules.mjs';
 import { coversRuntime } from './known-failures.mjs';
+import { allocateDisjointPins } from '../../lib/system.js';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
@@ -106,7 +107,11 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
 
   /** Run `file` as a server on `port`, wait for the socket, then `fn()`, always killing it. */
   async function withServer(file, port, env, fn) {
-    const child = spawn(rt, runtimeArgs(rt, file), {
+    const { serverPin } = allocateDisjointPins();
+    const usePin = Boolean(serverPin && process.platform === 'linux' && has('taskset'));
+    const cmd = usePin ? 'taskset' : rt;
+    const args = usePin ? ['-c', serverPin, rt, ...runtimeArgs(rt, file)] : runtimeArgs(rt, file);
+    const child = spawn(cmd, args, {
       env: { ...process.env, PORT: String(port), ...env },
       stdio: 'ignore',
     });

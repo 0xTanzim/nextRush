@@ -67,9 +67,12 @@ import { checkRunIdCollision } from './lib/run-collision.js';
 import { runParityCheck } from './validate-parity.js';
 import { selectFrameworkIds } from './lib/framework-selection.js';
 import {
+  allocateDisjointPins,
+  checkCpuGovernorAndTurbo,
   ensureDir,
   getSystemInfo,
   getToolVersion,
+  hasTaskset,
   hostLoadAverage,
   log,
   logError,
@@ -78,6 +81,7 @@ import {
   logStep,
   logWarn,
   parseArgs,
+  pinsSharePhysicalCore,
   RESULTS_DIR,
   resolveClientThreads,
   saveReport,
@@ -121,8 +125,21 @@ try {
   process.exit(1);
 }
 
-const pinCores = typeof args.pin === 'string' ? args.pin : null;
-const clientPinCores = typeof args['client-pin'] === 'string' ? args['client-pin'] : null;
+let pinCores = typeof args.pin === 'string' ? args.pin : null;
+let clientPinCores = typeof args['client-pin'] === 'string' ? args['client-pin'] : null;
+const noPin = args['no-pin'] === true;
+if (!noPin && !pinCores && !clientPinCores && process.platform === 'linux' && hasTaskset()) {
+  const autoPins = allocateDisjointPins();
+  pinCores = autoPins.serverPin;
+  clientPinCores = autoPins.clientPin;
+}
+if (pinCores && clientPinCores && pinsSharePhysicalCore(pinCores, clientPinCores)) {
+  logWarn(`Server pin (${pinCores}) and client pin (${clientPinCores}) share a physical core (SMT sibling contention)!`);
+}
+const govStatus = checkCpuGovernorAndTurbo();
+for (const w of govStatus.warnings) {
+  logWarn(w);
+}
 const skipValidate = args['no-validate'] === true;
 const enableTraceGc = args['trace-gc'] === true;
 

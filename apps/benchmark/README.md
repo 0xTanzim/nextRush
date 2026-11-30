@@ -163,6 +163,8 @@ statuses, and content-types, verified by `pnpm bench:validate`):
 | send-object      | GET    | `/send-object`                           | Plain-object response dispatch |
 | static-file      | GET    | `/static/bench.txt`                      | Static-file serving †        |
 | large-post       | POST   | `/large-post`                            | Body parsing at ≥1MiB         |
+| high-params      | GET    | `/hp/a0/a1/a2/a3/a4/a5/a6/a7`            | 8-parameter dynamic route    |
+| unicode-emoji    | GET    | `/users/🚀/বাংলা/user_🔥_99`             | UTF-8 percent-encoded route  |
 
 † **Not like-for-like.** These three use each framework's own idiomatic mechanism — middleware
 chain vs Fastify hooks vs raw-node manual chain for `middleware-stack`; dedicated error handler

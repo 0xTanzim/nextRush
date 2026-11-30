@@ -57,6 +57,25 @@ export const FRAMEWORKS = {
     file: 'express.js',
     description: 'Express 5.x — minimal middleware',
   },
+  'nextrush-bun': {
+    name: 'NextRush (Bun)',
+    file: 'nextrush-bun.js',
+    runtime: 'bun',
+    description: 'NextRush v4 on Bun native HTTP',
+  },
+  'hono-bun': {
+    name: 'Hono (Bun)',
+    file: 'hono-bun.js',
+    runtime: 'bun',
+    description: 'Hono 4.x on Bun.serve()',
+  },
+  'elysia-bun': {
+    name: 'Elysia (Bun)',
+    file: 'elysia-bun.js',
+    runtime: 'bun',
+    description: 'Elysia on Bun native HTTP',
+  },
 };
 
 export const DEFAULT_FRAMEWORKS = ['raw-node', 'nextrush-v4', 'fastify', 'hono', 'koa', 'express'];
+export const BUN_FRAMEWORKS = ['nextrush-bun', 'hono-bun', 'elysia-bun'];

@@ -28,6 +28,11 @@ export function selectFrameworkIds({ args, profileName, frameworks, defaultFrame
     return frameworkIds;
   }
 
+  if (args.rt === 'bun') {
+    const bunIds = ['nextrush-bun', 'hono-bun', 'elysia-bun'].filter((id) => frameworks[id]);
+    if (bunIds.length > 0) return bunIds;
+  }
+
   if (args.compare === true || COMPARISON_PROFILES.has(profileName)) {
     return [...defaultFrameworks];
   }

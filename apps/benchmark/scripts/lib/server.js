@@ -62,28 +62,36 @@ export { waitForServer };
 export async function startServer(
   serverFile,
   port = 8080,
-  { traceGc = false, pinCores = null, inspectPort = null, cpuProfDir = null } = {}
+  { traceGc = false, pinCores = null, inspectPort = null, cpuProfDir = null, runtime = 'node' } = {}
 ) {
   const serverPath = join(SERVERS_DIR, serverFile);
   if (!existsSync(serverPath)) {
     throw new Error(`Server file not found: ${serverPath}`);
   }
 
-  const nodeArgs = [...NODE_SERVER_FLAGS];
-  if (traceGc) nodeArgs.push('--trace-gc');
-  // Diagnostic-only flags for scripts/profile.js (add-benchmark-cpu-allocation-
-  // profiling) — additive, opt-in, and never set by run.js/validate-parity.js's
-  // existing call sites, so this changes nothing for the throughput comparison.
-  if (inspectPort) nodeArgs.push(`--inspect=${inspectPort}`);
-  if (cpuProfDir) nodeArgs.push('--cpu-prof', `--cpu-prof-dir=${cpuProfDir}`);
-  nodeArgs.push(serverPath);
+  let runtimeBin = 'node';
+  let runtimeArgs;
+  if (runtime === 'bun') {
+    runtimeBin = 'bun';
+    runtimeArgs = ['run', serverPath];
+  } else {
+    const nodeArgs = [...NODE_SERVER_FLAGS];
+    if (traceGc) nodeArgs.push('--trace-gc');
+    // Diagnostic-only flags for scripts/profile.js (add-benchmark-cpu-allocation-
+    // profiling) — additive, opt-in, and never set by run.js/validate-parity.js's
+    // existing call sites, so this changes nothing for the throughput comparison.
+    if (inspectPort) nodeArgs.push(`--inspect=${inspectPort}`);
+    if (cpuProfDir) nodeArgs.push('--cpu-prof', `--cpu-prof-dir=${cpuProfDir}`);
+    nodeArgs.push(serverPath);
+    runtimeArgs = nodeArgs;
+  }
 
   // Optional CPU pinning (taskset, Linux) to reduce scheduler noise on clean-env runs.
-  let command = 'node';
-  let commandArgs = nodeArgs;
+  let command = runtimeBin;
+  let commandArgs = runtimeArgs;
   if (pinCores && process.platform === 'linux' && hasTaskset()) {
     command = 'taskset';
-    commandArgs = ['-c', String(pinCores), 'node', ...nodeArgs];
+    commandArgs = ['-c', String(pinCores), runtimeBin, ...runtimeArgs];
   } else if (pinCores) {
     logWarn('CPU pinning requested but taskset is unavailable — running unpinned.');
   }

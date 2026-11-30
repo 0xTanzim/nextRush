@@ -52,17 +52,17 @@ async function benchmarkFrameworkOnePass(tool, framework, opts) {
   let serverHandle;
   try {
     logStep(`Starting ${framework.name} server...`);
-    serverHandle = await startServer(framework.file, port, { traceGc, pinCores });
+    serverHandle = await startServer(framework.file, port, { traceGc, pinCores, runtime: framework.runtime ?? 'node' });
     logStep(`Server started (PID: ${serverHandle.child.pid})`);
 
     logStep(`Warming up framework (${profile.warmupDuration})...`);
-    await warmup(tool, profile.warmupDuration, port, warmupFailures);
+    await warmup(tool, profile.warmupDuration, port, warmupFailures, clientPinCores);
 
     const metrics = startMetricsSampling(serverHandle.child.pid, METRICS_INTERVAL_MS);
 
     for (const scenario of scenarios) {
       logStep(`Scenario: ${scenario.name}`);
-      await warmupScenario(tool, scenario, profile.scenarioWarmupDuration, port, runId, warmupFailures);
+      await warmupScenario(tool, scenario, profile.scenarioWarmupDuration, port, runId, warmupFailures, clientPinCores);
 
       const scenarioResults = { scenario: scenario.name, scenarioId: scenario.id, concurrencyResults: {} };
 

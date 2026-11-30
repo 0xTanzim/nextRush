@@ -46,6 +46,10 @@ router.get('/json', (ctx) => ctx.json(JSON_USER));
 router.get('/large-json', (ctx) => ctx.json(LARGE_JSON));
 
 router.get('/users/:id', (ctx) => ctx.json(userById(ctx.params.id)));
+router.get('/hp/:p0/:p1/:p2/:p3/:p4/:p5/:p6/:p7', (ctx) =>
+  ctx.json({ p0: ctx.params.p0, p7: ctx.params.p7, count: 8 })
+);
+router.get('/users/🚀/বাংলা/:id', (ctx) => ctx.json(userById(ctx.params.id)));
 
 router.get('/search', (ctx) => ctx.json(searchResponse(ctx.query.q, ctx.query.limit)));
 

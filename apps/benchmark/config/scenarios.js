@@ -227,6 +227,26 @@ export const SCENARIOS = [
     // so measuring it at high concurrency buys nothing and costs the gate.
     maxConnections: 8,
   },
+  {
+    id: 'high-params',
+    name: 'High Params (8)',
+    method: 'GET',
+    path: '/hp/a0/a1/a2/a3/a4/a5/a6/a7',
+    expectStatus: 200,
+    description: '8-parameter dynamic route extraction',
+    category: 'routing',
+    identicalOutput: true,
+  },
+  {
+    id: 'unicode-emoji',
+    name: 'Unicode & Emoji Route',
+    method: 'GET',
+    path: '/users/%F0%9F%9A%80/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE/user_%F0%9F%94%A5_99',
+    expectStatus: 200,
+    description: 'Percent-encoded UTF-8 emoji and Bengali route matching + param decoding',
+    category: 'routing',
+    identicalOutput: true,
+  },
 ];
 
 /** Subset for the quick profile. */

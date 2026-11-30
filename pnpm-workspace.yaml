@@ -72,7 +72,7 @@ catalog:
   '@types/ws': ^8.18.2
   '@vitest/coverage-v8': ^5.1.2
   dotenv: ^18.0.10
-  elysia: 1.4.30
+  elysia: 2.0.0-rc.6
   fumadocs-core: 16.19.7
   fumadocs-mdx: 15.6.4
   fumadocs-ui: 16.19.7

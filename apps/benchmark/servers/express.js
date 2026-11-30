@@ -59,6 +59,12 @@ app.get('/large-json', (_req, res) => {
 app.get('/users/:id', (req, res) => {
   res.json(userById(req.params.id));
 });
+app.get('/hp/:p0/:p1/:p2/:p3/:p4/:p5/:p6/:p7', (req, res) => {
+  res.json({ p0: req.params.p0, p7: req.params.p7, count: 8 });
+});
+app.get('/users/%F0%9F%9A%80/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE/:id', (req, res) => {
+  res.json(userById(req.params.id));
+});
 
 app.get('/search', (req, res) => {
   res.json(searchResponse(req.query.q, req.query.limit));

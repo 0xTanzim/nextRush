@@ -1,0 +1,110 @@
+/**
+ * @nextrush/router — Adversarial DoS, High-Params, Dynamic Fan-out & Unicode Suite
+ */
+
+import type { Context, HttpMethod } from '@nextrush/types';
+import { describe, expect, it } from 'vitest';
+import { createRouter } from '../router';
+
+function makeCtx(method: HttpMethod, path: string): Context {
+  return {
+    method,
+    url: path,
+    path,
+    originalPath: path,
+    query: {},
+    headers: {},
+    params: {},
+    status: 200,
+    body: undefined,
+    responded: false,
+    json: (d: unknown) => {
+      // minimal noop
+      void d;
+    },
+    set: () => undefined,
+  } as unknown as Context;
+}
+
+describe('Adversarial Router: high params, DOD fanout, pathological paths & Unicode/emoji', () => {
+  it('handles 32, 64, and 100 dynamic parameters cleanly', async () => {
+    const router = createRouter();
+    for (const n of [32, 64, 100]) {
+      const pat = `/hp${n}` + Array.from({ length: n }, (_, i) => `/:p${i}`).join('');
+      router.get(pat, (ctx) => {
+        ctx.body = ctx.params;
+      });
+    }
+    const run = router.routes();
+
+    for (const n of [32, 64, 100]) {
+      const url = `/hp${n}` + Array.from({ length: n }, (_, i) => `/val${i}`).join('');
+      const ctx = makeCtx('GET', url);
+      await run(ctx, async () => undefined);
+      expect(ctx.status).toBe(200);
+      expect(Object.keys(ctx.params)).toHaveLength(n);
+      expect(ctx.params.p0).toBe('val0');
+      expect(ctx.params[`p${n - 1}`]).toBe(`val${n - 1}`);
+    }
+  });
+
+  it('matches all dynamic routes accurately past DOD_BUCKET_CAP (>32)', async () => {
+    const router = createRouter();
+    for (let i = 0; i < 45; i++) {
+      router.get(`/fan/shared/:a/t${i}/:b`, (ctx) => {
+        ctx.body = { i, a: ctx.params.a, b: ctx.params.b };
+      });
+    }
+    const run = router.routes();
+
+    for (const i of [0, 31, 32, 44]) {
+      const ctx = makeCtx('GET', `/fan/shared/alpha/t${i}/omega`);
+      await run(ctx, async () => undefined);
+      expect(ctx.body).toEqual({ i, a: 'alpha', b: 'omega' });
+    }
+  });
+
+  it('handles 5000 consecutive slashes and 1500 segments without ReDoS or stack overflow', async () => {
+    const router = createRouter();
+    router.get('/hello', (ctx) => {
+      ctx.body = 'ok';
+    });
+    const run = router.routes();
+
+    const t0 = performance.now();
+    const slashCtx = makeCtx('GET', '/'.repeat(5000) + 'hello');
+    await run(slashCtx, async () => undefined);
+    expect(slashCtx.body).toBe('ok');
+
+    const segCtx = makeCtx('GET', '/a'.repeat(1500));
+    await run(segCtx, async () => undefined);
+    expect(segCtx.status).toBe(404);
+    expect(performance.now() - t0).toBeLessThan(30);
+  });
+
+  it('handles emoji, Bengali, and malformed percent escapes safely without throwing', async () => {
+    const router = createRouter();
+    router.get('/users/🚀/বাংলা/:id', (ctx) => {
+      ctx.body = { id: ctx.params.id };
+    });
+    router.get('/files/*', (ctx) => {
+      ctx.body = { wildcard: ctx.params['*'] };
+    });
+    const run = router.routes();
+
+    const uniCtx = makeCtx(
+      'GET',
+      '/users/' + encodeURIComponent('🚀') + '/' + encodeURIComponent('বাংলা') + '/' + encodeURIComponent('🔥_99')
+    );
+    await run(uniCtx, async () => undefined);
+    expect(uniCtx.body).toEqual({ id: '🔥_99' });
+
+    const badPctCtx = makeCtx('GET', '/files/%E0%A4%A/bad%ZZ');
+    await run(badPctCtx, async () => undefined);
+    expect(badPctCtx.body).toEqual({ wildcard: '%E0%A4%A/bad%ZZ' });
+
+    const dotCtx = makeCtx('GET', '/files/%2e%2e/secret');
+    await run(dotCtx, async () => undefined);
+    expect(dotCtx.status).toBe(400);
+  });
+});

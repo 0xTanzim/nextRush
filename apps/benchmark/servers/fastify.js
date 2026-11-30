@@ -44,6 +44,12 @@ fastify.get('/json', () => JSON_USER);
 fastify.get('/large-json', () => LARGE_JSON);
 
 fastify.get('/users/:id', (req) => userById(req.params.id));
+fastify.get('/hp/:p0/:p1/:p2/:p3/:p4/:p5/:p6/:p7', (req) => ({
+  p0: req.params.p0,
+  p7: req.params.p7,
+  count: 8,
+}));
+fastify.get('/users/🚀/বাংলা/:id', (req) => userById(req.params.id));
 
 fastify.get('/search', (req) => searchResponse(req.query.q, req.query.limit));
 

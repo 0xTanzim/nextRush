@@ -57,6 +57,12 @@ router.get('/large-json', (ctx) => {
 router.get('/users/:id', (ctx) => {
   ctx.body = userById(ctx.params.id);
 });
+router.get('/hp/:p0/:p1/:p2/:p3/:p4/:p5/:p6/:p7', (ctx) => {
+  ctx.body = { p0: ctx.params.p0, p7: ctx.params.p7, count: 8 };
+});
+router.get('/users/%F0%9F%9A%80/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE/:id', (ctx) => {
+  ctx.body = userById(decodeURIComponent(ctx.params.id));
+});
 
 router.get('/search', (ctx) => {
   ctx.body = searchResponse(ctx.query.q, ctx.query.limit);

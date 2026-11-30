@@ -49,7 +49,7 @@ function normalizeBody(scenarioId, text) {
 
 async function collectResponses(frameworkId) {
   const fw = FRAMEWORKS[frameworkId];
-  const handle = await startServer(fw.file, PORT);
+  const handle = await startServer(fw.file, PORT, { runtime: fw.runtime ?? 'node' });
   const out = {};
   // Read the EFFECTIVE accept-queue depth from the OS while this server is the
   // one listening. Captured here because the harness runs servers one at a time
@@ -112,7 +112,9 @@ function checkMiddlewareHeaders(headers) {
  * @returns {Promise<{ ok: boolean, failures: string[], backlog: number | null }>}
  */
 export async function runParityCheck(frameworkIds = DEFAULT_FRAMEWORKS) {
-  const ids = frameworkIds.includes(REFERENCE) ? frameworkIds : [REFERENCE, ...frameworkIds];
+  const allBun = frameworkIds.length > 0 && frameworkIds.every((id) => FRAMEWORKS[id]?.runtime === 'bun');
+  const refId = allBun ? frameworkIds[0] : REFERENCE;
+  const ids = frameworkIds.includes(refId) ? frameworkIds : [refId, ...frameworkIds];
   const failures = [];
 
   logHeader('Parity Validation');
@@ -122,7 +124,7 @@ export async function runParityCheck(frameworkIds = DEFAULT_FRAMEWORKS) {
     collected[id] = await collectResponses(id);
   }
 
-  const reference = collected[REFERENCE];
+  const reference = collected[refId];
 
   for (const s of SCENARIOS) {
     for (const id of ids) {
@@ -133,12 +135,12 @@ export async function runParityCheck(frameworkIds = DEFAULT_FRAMEWORKS) {
         failures.push(`${id} · ${s.id}: status ${r.status} (expected ${s.expectStatus})`);
       }
 
-      // 2. Body parity for identical-work scenarios (against raw-node reference).
-      if (s.identicalOutput && id !== REFERENCE) {
+      // 2. Body parity for identical-work scenarios (against reference).
+      if (s.identicalOutput && id !== refId) {
         const ref = reference[s.id];
         if (r.body !== ref.body) {
           failures.push(
-            `${id} · ${s.id}: body differs from ${REFERENCE}\n    ${id}: ${r.body.slice(0, 120)}\n    ref: ${ref.body.slice(0, 120)}`
+            `${id} · ${s.id}: body differs from ${refId}\n    ${id}: ${r.body.slice(0, 120)}\n    ref: ${ref.body.slice(0, 120)}`
           );
         }
       }
@@ -147,7 +149,7 @@ export async function runParityCheck(frameworkIds = DEFAULT_FRAMEWORKS) {
       // Scoped to 200-status JSON bodies; the 204 empty scenario has no body, so
       // its Content-Type is semantically irrelevant. Compared case-insensitively
       // with RFC 8259 JSON charset normalization.
-      if (s.identicalOutput && s.expectStatus === 200 && id !== REFERENCE) {
+      if (s.identicalOutput && s.expectStatus === 200 && id !== refId) {
         const ct = normalizeContentType(r.headers['content-type']);
         const refCt = normalizeContentType(reference[s.id].headers['content-type']);
         if (ct !== refCt) {

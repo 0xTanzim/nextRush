@@ -52,7 +52,7 @@ export function safeDecodeURIComponent(str: string): string {
   }
 }
 
-function extractBracketParts(cleanKey: string): string[] {
+function extractBracketParts(cleanKey: string, maxBrackets: number, isArrayPush: boolean): string[] {
   const firstOpen = cleanKey.indexOf('[');
   if (firstOpen === -1 && cleanKey.indexOf(']') === -1) {
     return cleanKey.length > 0 ? [cleanKey] : [];
@@ -60,9 +60,17 @@ function extractBracketParts(cleanKey: string): string[] {
   const parts: string[] = [];
   const len = cleanKey.length;
   let start = 0;
+  let openCount = 0;
   for (let i = 0; i < len; i++) {
     const c = cleanKey.charCodeAt(i);
     if (c === 0x5b || c === 0x5d) {
+      if (c === 0x5b) {
+        openCount++;
+        const depthSoFar = 1 + openCount + (isArrayPush ? 1 : 0);
+        if (depthSoFar > maxBrackets) {
+          throw Errors.depthExceeded(depthSoFar, maxBrackets);
+        }
+      }
       if (i > start) parts.push(cleanKey.slice(start, i));
       start = i + 1;
     }
@@ -107,7 +115,8 @@ export function setNestedValue(
   const cleanKey = isArrayPush ? key.slice(0, -2) : key;
 
   // Split key into parts: 'user[profile][name]' -> ['user', 'profile', 'name']
-  const parts = extractBracketParts(cleanKey);
+  // Enforces bracket depth before full traversal so empty `[]` chains cannot bypass maxDepth.
+  const parts = extractBracketParts(cleanKey, maxDepth, isArrayPush);
 
   // Check depth limit (an array push adds one implicit level)
   const effectiveDepth = parts.length + (isArrayPush ? 1 : 0);
@@ -133,6 +142,12 @@ export function setNestedValue(
     const part = parts[i];
     if (part === undefined) {
       continue;
+    }
+    if (Array.isArray(current)) {
+      const index = parseInt(part, 10);
+      if (!(index >= 0 && index < 1000)) {
+        return;
+      }
     }
 
     const nextPart = parts[i + 1];

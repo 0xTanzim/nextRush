@@ -10,6 +10,7 @@ import { has, median, runtimeArgs } from '../harness.mjs';
 import { rawRequest } from '../raw-http.mjs';
 import { summarizeWire } from '../wire-summary.mjs';
 import { WIRE_POST_BODY, parseWrkRps, wrkArgs, wrkPostScript } from '../wrk.mjs';
+import { allocateDisjointPins, checkCpuGovernorAndTurbo } from '../../../lib/system.js';
 
 /** Bundle size per entry, in KB, as the bundler produces it. */
 export function stageBundle(ctx) {
@@ -164,9 +165,10 @@ export function stageInproc(ctx) {
 }
 
 function wrkRps(port, options = {}) {
-  // Pin away from the server's own cores when the tool is available: an
-  // unpinned client competes with the process being measured.
-  const pin = has('taskset') ? ['taskset', '-c', '4-7'] : [];
+  // Pin to physical cores disjoint from the server's core (including SMT
+  // siblings) so client & server never contend on the same physical core.
+  const { clientPin } = allocateDisjointPins();
+  const pin = clientPin && process.platform === 'linux' && has('taskset') ? ['taskset', '-c', clientPin] : [];
   const cmd = [...pin, 'wrk', ...wrkArgs({ url: `http://127.0.0.1:${port}/`, ...options })];
   const r = spawnSync(cmd[0], cmd.slice(1), { encoding: 'utf8' });
   return parseWrkRps(r.stdout);
@@ -198,6 +200,12 @@ async function assertPostAnswers(port, entry) {
 /** Requests per second through a real listener, median of three runs per case. */
 export async function stageWire(ctx) {
   if (!has('wrk')) return ctx.row('WARN', 'wire', 'skipped', 'wrk not installed');
+  const pins = allocateDisjointPins();
+  const gov = checkCpuGovernorAndTurbo();
+  if (pins.serverPin && pins.clientPin) {
+    ctx.row('INFO', 'wire.pinning', `server=${pins.serverPin} client=${pins.clientPin} (${pins.physicalCores} physical cores)`);
+  }
+  for (const w of gov.warnings) ctx.row('WARN', 'wire.governor', 'powersave/turbo', w);
   const postScript = join(ctx.out, 'wrk-post.lua');
   writeFileSync(postScript, wrkPostScript());
   const res = {};
@@ -205,13 +213,17 @@ export async function stageWire(ctx) {
   const run = async (entry, env = {}, options = {}) => {
     const { out } = ctx.build(entry, ctx.target);
     port += 1;
-    return ctx.withServer(out, port, env, () => threeRuns(port, options));
+    return ctx.withServer(out, port, env, () => {
+      wrkRps(port, { duration: '1s', connections: 64, ...options });
+      return threeRuns(port, options);
+    });
   };
   const runPost = async (entry) => {
     const { out } = ctx.build(entry, ctx.target);
     port += 1;
     return ctx.withServer(out, port, {}, async () => {
       await assertPostAnswers(port, entry);
+      wrkRps(port, { duration: '1s', connections: 64, script: postScript });
       return threeRuns(port, { script: postScript });
     });
   };

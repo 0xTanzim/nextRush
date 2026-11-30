@@ -10,6 +10,7 @@
 import { LISTEN_HOST, WARMUP_CONNECTIONS, WARMUP_THREADS } from '../config/constants.js';
 import {
   cleanupGeneratedScripts,
+  hasTaskset,
   runAutocannon,
   runWrk,
   writeGeneratedScript,
@@ -62,7 +63,7 @@ export async function runBenchmark(tool, opts) {
 /** Warm a specific URL with real traffic (framework-level or per-scenario). */
 async function warmupUrl(
   tool,
-  { url, durationStr, method = 'GET', scriptPath, connections = WARMUP_CONNECTIONS },
+  { url, durationStr, method = 'GET', scriptPath, connections = WARMUP_CONNECTIONS, clientPinCores = null },
   failures
 ) {
   const seconds = parseDuration(durationStr);
@@ -71,9 +72,15 @@ async function warmupUrl(
       const args = ['-c', String(connections), '-t', String(Math.min(WARMUP_THREADS, connections)), '-d', `${seconds}s`];
       if (scriptPath) args.push('-s', scriptPath);
       args.push(url);
+      let cmd = 'wrk';
+      let cmdArgs = args;
+      if (clientPinCores && process.platform === 'linux' && hasTaskset()) {
+        cmd = 'taskset';
+        cmdArgs = ['-c', String(clientPinCores), 'wrk', ...args];
+      }
       // Async, for the same reason as `runWrk`: a synchronous child blocks the
       // orchestrator's event loop and starves the /proc sampler (audit F-19).
-      await execFileAsync('wrk', args, { timeout: (seconds + 10) * 1000, maxBuffer: 8 * 1024 * 1024 });
+      await execFileAsync(cmd, cmdArgs, { timeout: (seconds + 10) * 1000, maxBuffer: 8 * 1024 * 1024 });
     } else {
       const { default: autocannon } = await import('autocannon');
       await new Promise((resolve) => {
@@ -87,12 +94,12 @@ async function warmupUrl(
 }
 
 /** Framework-level warmup — primes core dispatch via the root route. */
-export async function warmup(tool, durationStr, port, failures) {
-  await warmupUrl(tool, { url: `http://${LISTEN_HOST}:${port}/`, durationStr }, failures);
+export async function warmup(tool, durationStr, port, failures, clientPinCores = null) {
+  await warmupUrl(tool, { url: `http://${LISTEN_HOST}:${port}/`, durationStr, clientPinCores }, failures);
 }
 
 /** Per-scenario warmup — primes the scenario's specific code path (FAIR-09). */
-export async function warmupScenario(tool, scenario, durationStr, port, runId, failures) {
+export async function warmupScenario(tool, scenario, durationStr, port, runId, failures, clientPinCores = null) {
   if (!durationStr) return;
   await warmupUrl(tool, {
     url: buildUrl(scenario, port),
@@ -102,6 +109,7 @@ export async function warmupScenario(tool, scenario, durationStr, port, runId, f
     // measured at — that would saturate the server right before timing it.
     connections: warmupConnectionsForScenario(scenario, WARMUP_CONNECTIONS),
     scriptPath: tool === 'wrk' && scenario.method === 'POST' ? writeGeneratedScript(scenario, runId) : undefined,
+    clientPinCores,
   }, failures);
   await sleep(200);
 }

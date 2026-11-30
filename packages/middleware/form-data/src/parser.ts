@@ -398,12 +398,13 @@ function parseContentDisposition(header: string): { name?: string; filename?: st
  * Simple linear scan — used only for the first boundary and CRLF markers.
  */
 function findBytes(data: Uint8Array, pattern: Uint8Array, offset: number): number {
-  const dataLen = data.length;
   const patLen = pattern.length;
-
   if (patLen === 0) return offset;
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(data.buffer, data.byteOffset, data.byteLength).indexOf(pattern, offset);
+  }
 
-  const end = dataLen - patLen;
+  const end = data.length - patLen;
   for (let i = offset; i <= end; i++) {
     let match = true;
     for (let j = 0; j < patLen; j++) {

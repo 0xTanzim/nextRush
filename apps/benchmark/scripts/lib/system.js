@@ -1,6 +1,7 @@
 /** System information and byte formatting. */
 
 import { execSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 
 export function formatBytes(bytes) {
@@ -93,4 +94,153 @@ export function hostLoadAverage() {
   return typeof oneMinute === 'number' && Number.isFinite(oneMinute)
     ? Math.round(oneMinute * 100) / 100
     : null;
+}
+
+/** Expand a Linux CPU list (`0,4` or `0-3`) into sorted numeric CPU IDs. */
+export function expandCpuList(spec) {
+  if (typeof spec !== 'string' || spec.trim() === '') return [];
+  const cpus = new Set();
+  for (const part of spec.split(',')) {
+    const range = part.trim();
+    if (!range) continue;
+    const match = /^(\d+)(?:-(\d+))?$/.exec(range);
+    if (!match) return [];
+    const start = Number(match[1]);
+    const end = match[2] === undefined ? start : Number(match[2]);
+    if (end < start) return [];
+    for (let i = start; i <= end; i++) cpus.add(i);
+  }
+  return [...cpus].sort((a, b) => a - b);
+}
+
+/**
+ * Group logical CPUs by physical core using Linux sysfs `thread_siblings_list`.
+ * Returns an array of physical core groups (each sorted ascending by CPU ID).
+ */
+export function readPhysicalCoreGroups() {
+  if (process.platform !== 'linux') return [];
+  const cpuDir = '/sys/devices/system/cpu';
+  if (!existsSync(cpuDir)) return [];
+
+  const groups = new Map();
+  let entries;
+  try {
+    entries = readdirSync(cpuDir);
+  } catch {
+    return [];
+  }
+
+  for (const entry of entries) {
+    if (!/^cpu\d+$/.test(entry)) continue;
+    const sibPath = `${cpuDir}/${entry}/topology/thread_siblings_list`;
+    if (!existsSync(sibPath)) continue;
+    try {
+      const list = expandCpuList(readFileSync(sibPath, 'utf8'));
+      if (list.length === 0) continue;
+      const key = list.join(',');
+      if (!groups.has(key)) groups.set(key, list);
+    } catch {
+      // ignore offline or unreadable CPU
+    }
+  }
+
+  return [...groups.values()].sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * Allocate SMT-disjoint CPU pins: picks the primary logical CPU of distinct
+ * physical cores for the server and the remaining physical cores for the client.
+ * Never assigns SMT siblings of the same physical core to both sides.
+ */
+export function allocateDisjointPins({ serverCount = 1 } = {}) {
+  const groups = readPhysicalCoreGroups();
+  if (groups.length >= serverCount + 1) {
+    const serverCpus = groups.slice(0, serverCount).map((g) => g[0]);
+    const clientCpus = groups.slice(serverCount).map((g) => g[0]);
+    return {
+      serverPin: serverCpus.join(','),
+      clientPin: clientCpus.join(','),
+      physicalCores: groups.length,
+      logicalCpus: groups.reduce((acc, g) => acc + g.length, 0),
+    };
+  }
+
+  const logical = os.cpus().length;
+  if (logical >= 2) {
+    return {
+      serverPin: '0',
+      clientPin: logical > 2 ? `1-${logical - 1}` : '1',
+      physicalCores: logical,
+      logicalCpus: logical,
+    };
+  }
+
+  return { serverPin: null, clientPin: null, physicalCores: logical, logicalCpus: logical };
+}
+
+/** Check whether two CPU pin specs share any physical core (including SMT siblings). */
+export function pinsSharePhysicalCore(pinA, pinB) {
+  const cpusA = new Set(expandCpuList(pinA));
+  const cpusB = new Set(expandCpuList(pinB));
+  if (cpusA.size === 0 || cpusB.size === 0) return false;
+
+  for (const c of cpusA) {
+    if (cpusB.has(c)) return true;
+  }
+
+  const groups = readPhysicalCoreGroups();
+  for (const group of groups) {
+    const hasA = group.some((c) => cpusA.has(c));
+    const hasB = group.some((c) => cpusB.has(c));
+    if (hasA && hasB) return true;
+  }
+  return false;
+}
+
+/**
+ * Read Linux CPU scaling governor and Intel Turbo Boost status (zero sudo).
+ * Returns pre-flight diagnostics so variance sources are always visible.
+ */
+export function checkCpuGovernorAndTurbo() {
+  const warnings = [];
+  if (process.platform !== 'linux') {
+    return { governors: [], powersave: false, turboDisabled: null, warnings };
+  }
+
+  const govSet = new Set();
+  const cpuDir = '/sys/devices/system/cpu';
+  try {
+    for (const entry of readdirSync(cpuDir)) {
+      if (!/^cpu\d+$/.test(entry)) continue;
+      const govPath = `${cpuDir}/${entry}/cpufreq/scaling_governor`;
+      if (existsSync(govPath)) {
+        govSet.add(readFileSync(govPath, 'utf8').trim());
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const governors = [...govSet];
+  const powersave = governors.includes('powersave');
+  if (powersave) {
+    warnings.push(
+      `CPU governor is "${governors.join(', ')}" (frequency scaling can add 5-15% latency/RPS variance; consider "cpupower frequency-set -g performance").`
+    );
+  }
+
+  let turboDisabled = null;
+  const noTurboPath = `${cpuDir}/intel_pstate/no_turbo`;
+  if (existsSync(noTurboPath)) {
+    try {
+      turboDisabled = readFileSync(noTurboPath, 'utf8').trim() === '1';
+      if (!turboDisabled && powersave) {
+        warnings.push('Intel Turbo Boost is active alongside powersave — thermal throttling may occur on sustained multi-run sweeps.');
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return { governors, powersave, turboDisabled, warnings };
 }
