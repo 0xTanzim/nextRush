@@ -109,6 +109,37 @@ import {
 
 const args = parseArgs();
 
+if (args.help === true || args.h === true) {
+  console.log(`NextRush Benchmark Runner (nextrush-benchmark)
+
+Quick Commands:
+  pnpm --filter nextrush-benchmark describe                     Print JSON capability schema (AX)
+  pnpm --filter nextrush-benchmark smoke-test                   Verify all 15 scenarios (Node + Bun)
+  pnpm --filter nextrush-benchmark bench:validate               Check Node fairness parity
+  pnpm --filter nextrush-benchmark bench:validate:bun           Check Bun fairness parity
+  pnpm --filter nextrush-benchmark bench:modern                 Publishable core sweep (Node, ~45m)
+  pnpm --filter nextrush-benchmark bench:modern:bun             Publishable core sweep (Bun, ~23m)
+
+Fast Dev / Specific Framework Comparison:
+  node scripts/run.js --frameworks nextrush-v4,hono --suite core --time 5s --runs 1 --connections 64
+  node scripts/run.js --frameworks nextrush-bun,elysia-bun --scenario hello-world --time 3s --runs 3 --rotate
+  node scripts/run.js --framework nextrush-v4 --scenario hello-world --tool oha --perf --time 5s --runs 1 --connections 64
+
+Flags:
+  --profile <quick|verify|modern|standard|full|stress>
+  --suite <core|all>            --scenario <id>
+  --rt <node|bun|binary>        --frameworks <id1,id2,...>
+  --tool <wrk|oha|k6|autocannon>
+  --time <5s>                   --runs <N>              --connections <64,256>
+  --warmup <2s>                 --scenario-warmup <1s>
+  --cooldown <ms>               --pause <ms>
+  --rotate                      --perf                  --perf-events <csv>
+  --pin <cpus>                  --client-pin <cpus>     --no-pin
+  --no-validate                 --describe              --json
+`);
+  process.exit(0);
+}
+
 if (args.describe === true) {
   console.log(
     JSON.stringify(
