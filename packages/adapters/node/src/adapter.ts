@@ -9,6 +9,7 @@
 import type { Application, Logger } from '@nextrush/core';
 import {
   createBootGate,
+  DeadlineScheduler,
   DEFAULT_KEEP_ALIVE_TIMEOUT_MS,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
@@ -219,15 +220,24 @@ export interface ServerInstance {
  * Outlined from `createHandler`'s hot `listener` closure so synchronous requests
  * allocate zero timeout/error closures and keep `listener` bytecode tiny.
  */
+const NEXTRUSH_DRAIN_WH = Symbol.for('nextrush.drainWriteHead');
+
+/**
+ * Resolve an async dispatch against its handler deadline on Node.js.
+ *
+ * Extracted out of `createHandler` so hot synchronous requests execute zero
+ * timeout/error closure setup and use the shared O(1) hashed timing wheel.
+ */
 function settleNodeAsyncResponse(
   ctx: NodeContext,
   res: ServerResponse,
   handlerPromise: Promise<void>,
   logger: Logger,
   timeout: number,
-  disableHandlerTimeoutRace: boolean
+  disableHandlerTimeoutRace: boolean,
+  deadlines: DeadlineScheduler
 ): void {
-  const answerWithFallback = (status: number, error: string): void => {
+  const answerFallback = (status: number, error: string): void => {
     if (!ctx.responded && !res.headersSent) {
       ctx.status = status;
       ctx.json({ error });
@@ -236,41 +246,41 @@ function settleNodeAsyncResponse(
   };
 
   let settled = false;
-  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let deadlineId = 0;
 
   const trySettle = (fn: () => void): void => {
     if (settled) return;
     settled = true;
-    if (deadline !== undefined) clearTimeout(deadline);
+    if (deadlineId !== 0) deadlines.cancelId(deadlineId);
     fn();
   };
 
-  if (timeout > 0 && !disableHandlerTimeoutRace) {
-    const onTimeout = (): void => {
-      trySettle(() => {
-        ctx.triggerTimeout();
-        answerWithFallback(504, 'Gateway Timeout');
-      });
-    };
+  const onTimeout = (): void => {
+    trySettle(() => {
+      ctx.triggerTimeout();
+      answerFallback(504, 'Gateway Timeout');
+    });
+  };
 
+  if (timeout > 0 && !disableHandlerTimeoutRace) {
     if (
       ctx.responded ||
       res.headersSent ||
       (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true
     ) {
       let turn = 0;
-      const checkSettled = (): void => {
+      const step = (): void => {
         if (settled) return;
         if (turn < SETTLE_TURNS) {
           turn += 1;
-          queueMicrotask(checkSettled);
+          queueMicrotask(step);
           return;
         }
-        deadline = setTimeout(onTimeout, timeout);
+        deadlineId = deadlines.registerArg(timeout, onTimeout, undefined);
       };
-      queueMicrotask(checkSettled);
+      queueMicrotask(step);
     } else {
-      deadline = setTimeout(onTimeout, timeout);
+      deadlineId = deadlines.registerArg(timeout, onTimeout, undefined);
     }
   }
 
@@ -283,7 +293,7 @@ function settleNodeAsyncResponse(
     (error: unknown) => {
       trySettle(() => {
         logger.error('Request error:', error);
-        answerWithFallback(500, 'Internal Server Error');
+        answerFallback(500, 'Internal Server Error');
       });
     }
   );
@@ -322,6 +332,7 @@ export function createHandler(
   // startup phase. `serve()` still boots eagerly, so a caller who waits for
   // `serve()` never reaches the cold path below.
   const boot = createBootGate(app, { label: 'node' });
+  const deadlines = new DeadlineScheduler();
   const proxy = app.options.proxy ?? false;
   const logger = options.logger ?? app.logger;
   const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
@@ -394,7 +405,8 @@ export function createHandler(
       handlerPromise,
       logger,
       timeout,
-      disableHandlerTimeoutRace
+      disableHandlerTimeoutRace,
+      deadlines
     );
   };
 
@@ -617,6 +629,7 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     if (arg2 !== undefined) return original.call(this, statusCode, arg2);
     return original.call(this, statusCode);
   }
+  (drainAwareWriteHead as unknown as Record<symbol, boolean>)[NEXTRUSH_DRAIN_WH] = true;
 
   const wrappedHandler = (req: IncomingMessage, res: ServerResponse): void => {
     // F-05: checked lazily, at the moment headers are actually about to be

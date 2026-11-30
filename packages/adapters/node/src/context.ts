@@ -11,12 +11,14 @@ import { HttpError } from '@nextrush/errors';
 import {
   applyResponseHeaders,
   assertResponseStatus,
+  createNullProtoBag,
+  EMPTY_QUERY,
   getRuntime,
   isBodylessResponse,
   LAST_RESORT_ERROR_STATUS,
   METHODS_WITHOUT_BODY,
-  NULL_PROTO,
   OutgoingResponse,
+  parseQueryRange,
   resolveClientIp,
   resolveResponseArgs,
   serializeJson,
@@ -54,9 +56,8 @@ import type {
     WebStreamLike,
 } from '@nextrush/types';
 import { BODY_READER, DISPATCH_SETTLED_SYNC, OUTGOING_RESPONSE } from '@nextrush/types';
-import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
+import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import { createEmptyBodySource, NodeBodySource } from './body-source';
-import { parseQueryString } from './utils';
 
 /**
  * Node.js-specific RawHttp type
@@ -75,9 +76,15 @@ export interface NodeContextOptions {
   proxy?: ProxyTrust;
 }
 
-const EMPTY_BAG = Object.freeze(Object.create(NULL_PROTO) as Record<string, never>);
-const EMPTY_PARAMS = EMPTY_BAG as RouteParams;
-const EMPTY_QUERY = EMPTY_BAG as QueryParams;
+const EMPTY_PARAMS = Object.freeze(createNullProtoBag()) as RouteParams;
+
+const NEXTRUSH_DRAIN_WH = Symbol.for('nextrush.drainWriteHead');
+// eslint-disable-next-line @typescript-eslint/unbound-method
+const ORIG_NODE_WRITE_HEAD = ServerResponse.prototype.writeHead;
+const SHARED_JSON_HEAD: OutgoingHttpHeaders = {
+  'Content-Type': 'application/json',
+  'Content-Length': '0',
+};
 
 /** Shared resolved promise for `next()` when no dispatch thunk is wired (HP-7). */
 const RESOLVED_NEXT: Promise<void> = Promise.resolve();
@@ -170,13 +177,17 @@ function waitForDrainOrDisconnect(res: ServerResponse): Promise<void> {
   });
 }
 
+function isNoBodyStatus(status: number): boolean {
+  return status === 204 || status === 304 || (status >= 100 && status < 200);
+}
+
 /**
  * Exact UTF-8 byte length without invoking Node's native `Buffer.byteLength` binding
- * on short ASCII payloads (eliminates ~50 ns N-API crossing on small JSON/text responses).
+ * on short ASCII payloads (threshold `24` aligns with V8 string-encoding crossover).
  */
 function utf8ByteLength(str: string): number {
   const len = str.length;
-  if (len > 512) return Buffer.byteLength(str);
+  if (len > 24) return Buffer.byteLength(str);
   for (let i = 0; i < len; i++) {
     if (str.charCodeAt(i) >= 0x80) return Buffer.byteLength(str);
   }
@@ -194,13 +205,32 @@ function simpleHead(contentType: string, body: string | Uint8Array): OutgoingHtt
   };
 }
 
+function writeJsonHead(res: ServerResponse, body: string): OutgoingHttpHeaders {
+  const len = String(utf8ByteLength(body));
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const wh = res.writeHead as unknown as Record<symbol, boolean | undefined>;
+  if (wh[NEXTRUSH_DRAIN_WH] === true || wh === (ORIG_NODE_WRITE_HEAD as unknown)) {
+    SHARED_JSON_HEAD['Content-Length'] = len;
+    return SHARED_JSON_HEAD;
+  }
+  // APM hooks or test spies may retain/inspect the header object across writes.
+  return { 'Content-Type': JSON_CONTENT_TYPE, 'Content-Length': len };
+}
+
+type NodeContextCold = [
+  bodySource: BodySource | undefined,
+  raw: NodeRawHttp | undefined,
+  abortController: AbortController | undefined,
+  query: QueryParams | undefined,
+];
+
 /**
  * Node.js Context implementation
  */
 export class NodeContext implements AdapterContext {
-  // Hot fields ordered first to pack into V8 Cache Line 0 (12B header + 13 × 4B = 64B).
-  // `declare` skips redundant ES2025 class-field initializer call and duplicate writes.
-  declare readonly method: HttpMethod;
+  // Hot fields ordered first to pack tightly into V8 in-object slots.
+  // `declare` skips redundant ES2025 class-field initializer calls and duplicate writes.
+  declare private readonly _method: HttpMethod;
   declare readonly path: string;
   declare readonly originalPath: string;
   declare readonly headers: IncomingHeaders;
@@ -211,19 +241,31 @@ export class NodeContext implements AdapterContext {
   declare private _outgoing?: OutgoingResponse;
   declare private _resFlags: number;
   declare private _resBody: string | null;
-  declare private _query: QueryParams | undefined;
+  declare private _qStart: number;
   declare private _next: (() => Promise<void>) | null;
   declare readonly url: string;
   declare readonly ip: string;
 
-  // Cold fields (only touched on body/raw/cookies/state/abort inspection).
+  // Warm/cold fields: `cookies` (own slot per RFC-034) and `_state` (direct lazy slot for middleware)
+  // avoid tuple allocation on stateful middleware chains; rarer accessors pack into `_cold`.
   declare private readonly _req: IncomingMessage;
-  declare readonly platform: PlatformId | undefined;
-  declare private _bodySource?: BodySource;
   declare cookies: CookieCapability;
-  declare private _raw?: NodeRawHttp;
-  declare private _state?: ContextState;
-  declare private _abortController?: AbortController;
+  declare private _state: ContextState | undefined;
+  declare private _cold: NodeContextCold | undefined;
+
+  /** HTTP request method (`readonly` getter prevents downstream mutation). */
+  get method(): HttpMethod {
+    return this._method;
+  }
+
+  /** Node adapter has no edge/serverless platform id (`undefined` without consuming an instance slot). */
+  get platform(): PlatformId | undefined {
+    return undefined;
+  }
+
+  private _ensureCold(): NodeContextCold {
+    return (this._cold ??= [undefined, undefined, undefined, undefined]);
+  }
 
   /**
    * The runtime environment identifier. Resolved via `@nextrush/runtime` getter so
@@ -266,7 +308,7 @@ export class NodeContext implements AdapterContext {
     this._req = req;
     this._res = res;
     const rawMethod = req.method;
-    this.method = (
+    this._method = (
       rawMethod === 'GET'
         ? 'GET'
         : rawMethod === 'POST'
@@ -275,15 +317,10 @@ export class NodeContext implements AdapterContext {
     ) as HttpMethod;
     const url = (this.url = req.url ?? '/');
 
-    // Parse URL and query string
+    // Locate query boundary (`-1` means query-less -> returns shared EMPTY_QUERY).
     const questionIndex = url.indexOf('?');
-    if (questionIndex !== -1) {
-      this.path = url.slice(0, questionIndex);
-      this._query = undefined;
-    } else {
-      this.path = url;
-      this._query = EMPTY_QUERY;
-    }
+    this._qStart = questionIndex;
+    this.path = questionIndex !== -1 ? url.slice(0, questionIndex) : url;
     this.originalPath = this.path;
     this.params = EMPTY_PARAMS;
     this.status = 200;
@@ -299,8 +336,9 @@ export class NodeContext implements AdapterContext {
       proxy === undefined || proxy === false
         ? (req.socket.remoteAddress ?? '')
         : this.getClientIp(req, proxy);
-    this.platform = undefined;
     this.cookies = UNINITIALIZED_COOKIES;
+    this._state = undefined;
+    this._cold = undefined;
     (this as unknown as { [DISPATCH_SETTLED_SYNC]?: boolean })[DISPATCH_SETTLED_SYNC] = undefined;
   }
 
@@ -309,16 +347,17 @@ export class NodeContext implements AdapterContext {
    *
    * @remarks
    * A query string is optional work: many requests carry one that the handler
-   * never reads. The constructor only locates the search boundary (it already
-   * does for {@link path}); parsing waits for the first read, and a query-less
-   * request keeps returning the shared frozen empty bag without a parse.
+   * never reads. The constructor only records `_qStart` (`-1` when absent); parsing
+   * waits for the first read via `parseQueryRange`, and query-less requests return
+   * the shared frozen `EMPTY_QUERY` without allocating.
    */
   get query(): QueryParams {
-    let parsed = this._query;
+    if (this._qStart < 0) return EMPTY_QUERY;
+    const cold = this._ensureCold();
+    let parsed = cold[3];
     if (parsed === undefined) {
-      const questionIndex = this.url.indexOf('?');
-      parsed = parseQueryString(questionIndex === -1 ? '' : this.url.slice(questionIndex + 1));
-      this._query = parsed;
+      parsed = parseQueryRange(this.url, this._qStart + 1);
+      cold[3] = parsed;
     }
     return parsed;
   }
@@ -327,16 +366,17 @@ export class NodeContext implements AdapterContext {
    * Cross-runtime request body source (BP-F).
    *
    * @remarks
-   * Built lazily and memoized, mirroring the lazy `_raw` / `_state` / `signal`
-   * fields: a body-method request (`POST`/`PUT`/`PATCH`/…) whose body is never
+   * Built lazily and memoized, mirroring the lazy `_cold` slots:
+   * a body-method request (`POST`/`PUT`/`PATCH`/…) whose body is never
    * read allocates no `NodeBodySource` and attaches no stream listeners. Bodyless
    * methods (per the runtime `METHODS_WITHOUT_BODY` policy) resolve to the shared
    * `EmptyBodySource` singleton. Identity is stable across reads
    * (`ctx.bodySource === ctx.bodySource`).
    */
   get bodySource(): BodySource {
-    return (this._bodySource ??=
-      this.method === 'GET' || METHODS_WITHOUT_BODY.has(this.method)
+    const cold = this._ensureCold();
+    return (cold[0] ??=
+      this._method === 'GET' || METHODS_WITHOUT_BODY.has(this._method)
         ? createEmptyBodySource()
         : new NodeBodySource(this._req, undefined, this._res));
   }
@@ -376,7 +416,8 @@ export class NodeContext implements AdapterContext {
    * `ctx.raw` allocates no wrapper at all.
    */
   get raw(): NodeRawHttp {
-    return (this._raw ??= { req: this._req, res: this._res });
+    const cold = this._ensureCold();
+    return (cold[1] ??= { req: this._req, res: this._res });
   }
 
   /**
@@ -559,10 +600,12 @@ export class NodeContext implements AdapterContext {
     record.status = this.status;
     if (this.status >= LAST_RESORT_ERROR_STATUS) {
       record.setBody(JSON.stringify(unansweredErrorBody(this.status)), JSON_CONTENT_TYPE);
-    } else {
+    } else if (!isNoBodyStatus(this.status)) {
       // F-09: a handler that resolves without responding must still carry an
       // explicit Content-Type. text/plain is the honest default: no body.
       record.set('Content-Type', TEXT_CONTENT_TYPE);
+      record.commit();
+    } else {
       record.commit();
     }
   }
@@ -580,18 +623,21 @@ export class NodeContext implements AdapterContext {
     ) {
       const body = this._resBody;
       const status = this.status;
-      if (body !== null && !isBodylessResponse(this.method, status)) {
+      if (body !== null) {
         this._resFlags |= NODE_RES_FLUSHING;
         let nextFlags = NODE_RES_COMMITTED;
         try {
-          res.writeHead(status, simpleHead(JSON_CONTENT_TYPE, body));
-          res.end(body);
+          if (isNoBodyStatus(status)) {
+            res.writeHead(status);
+            res.end();
+          } else {
+            res.writeHead(status, writeJsonHead(res, body));
+            if (this._method === 'HEAD') res.end();
+            else res.end(body);
+          }
           nextFlags = NODE_RES_COMMITTED | NODE_RES_FLUSHED;
         } finally {
           this._resFlags = nextFlags;
-          (this._outgoing as OutgoingResponse | undefined)?.finishFlush(
-            nextFlags !== NODE_RES_COMMITTED
-          );
         }
         return;
       }
@@ -607,13 +653,14 @@ export class NodeContext implements AdapterContext {
       try {
         const body = record.body;
         const contentType = record.contentType;
+        const noBodyStatus = isNoBodyStatus(record.status);
         const head =
-          !record.hasExtraHeaders() && contentType !== undefined && body !== null
+          !noBodyStatus && !record.hasExtraHeaders() && contentType !== undefined && body !== null
             ? simpleHead(contentType, body)
             : this.nodeHeaders(record, body);
         res.writeHead(record.status, head);
 
-        if (body === null || isBodylessResponse(this.method, record.status)) {
+        if (body === null || isBodylessResponse(this._method, record.status)) {
           res.end();
         } else {
           // Write the recorded form through unchanged. A string body stays a
@@ -679,10 +726,13 @@ export class NodeContext implements AdapterContext {
     record: OutgoingResponse,
     body: string | Uint8Array | null
   ): OutgoingHttpHeaders {
-    const headers: OutgoingHttpHeaders = {};
+    const headers = createNullProtoBag() as OutgoingHttpHeaders;
+    const noBodyStatus = isNoBodyStatus(record.status);
 
     const contentType = record.contentType;
-    if (contentType !== undefined) headers['Content-Type'] = contentType;
+    if ((!noBodyStatus || record.hasExplicitContentType()) && contentType !== undefined) {
+      headers['Content-Type'] = contentType;
+    }
 
     const extraCount = record.extraHeaderCount();
     if (extraCount > 0) {
@@ -694,21 +744,8 @@ export class NodeContext implements AdapterContext {
         const name = names[i];
         const value = values[i];
         if (name === undefined || value === undefined) continue;
-        if (simple) {
+        if (simple || !Object.hasOwn(headers, name)) {
           headers[name] = value;
-          continue;
-        }
-        if (!Object.hasOwn(headers, name)) {
-          if (name === '__proto__') {
-            Object.defineProperty(headers, name, {
-              value,
-              writable: true,
-              enumerable: true,
-              configurable: true,
-            });
-          } else {
-            headers[name] = value;
-          }
           continue;
         }
         const existing = headers[name];
@@ -716,7 +753,7 @@ export class NodeContext implements AdapterContext {
       }
     }
 
-    if (body !== null) {
+    if (!noBodyStatus && body !== null) {
       headers['Content-Length'] = measureBodyBytes(body);
     }
 
@@ -787,11 +824,14 @@ export class NodeContext implements AdapterContext {
    * on first access, keeping the non-streaming hot path allocation-free.
    */
   get signal(): AbortSignal {
-    if (!this._abortController) {
-      const controller = new AbortController();
-      this._abortController = controller;
+    const cold = this._ensureCold();
+    let controller = cold[2];
+    if (controller === undefined) {
+      const ctrl = new AbortController();
+      cold[2] = ctrl;
+      controller = ctrl;
       const abort = (): void => {
-        if (!controller.signal.aborted) controller.abort();
+        if (!ctrl.signal.aborted) ctrl.abort();
       };
       // A normal response also emits 'close' after 'finish'. Only a premature
       // close means the client is gone; aborting a completed request makes the
@@ -807,7 +847,7 @@ export class NodeContext implements AdapterContext {
         if (!this._req.complete) abort();
       });
     }
-    return this._abortController.signal;
+    return controller.signal;
   }
 
   /**
@@ -823,9 +863,9 @@ export class NodeContext implements AdapterContext {
    * @internal
    */
   triggerTimeout(reason?: unknown): void {
-    void this.signal; // ensure _abortController is materialized
-    const controller = this._abortController;
-    if (controller && !controller.signal.aborted) {
+    void this.signal; // ensure controller slot is materialized
+    const controller = this._cold?.[2];
+    if (controller !== undefined && !controller.signal.aborted) {
       controller.abort(reason ?? new Error('Request timeout'));
     }
   }

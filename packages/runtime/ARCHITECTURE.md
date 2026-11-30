@@ -331,15 +331,15 @@ The primitives on the per-request path are written to avoid allocation and super
 | ---- | ---------- | ----------- | ----- |
 | `getRuntime()` | O(1) after first call | none | Memoized; detection runs once per process. |
 | `capabilitiesFor(known)` | O(1) | one matrix object | Curated switch; no probing. |
-| `parseQueryString(qs)` | O(n) single pass | none on empty/over-limit (shared frozen `EMPTY_QUERY`) | `indexOf`-based scanner, no `split('&')` intermediate array; capped at 256 params / 2048 chars. |
+| `parseQueryString(qs)` / `parseQueryRange(src, start)` | O(n) single pass | none on empty/over-limit (shared frozen `EMPTY_QUERY`) | `indexOf`-based scanner with range parsing directly on `url` (no `?` substring slice or `split('&')` array); capped at 256 params / 2048 chars. |
 | `requestTargetFromUrl(url)` | O(n) single pass | none | Two bounded `charCodeAt` scans over the URL string (one for the authority/path boundary, one for the query/fragment mark); no `URL` construction (which would parse, percent-encode, and resolve dot segments) and no intermediate array. |
 | `combineAbortSignal(base)` | O(1) | one `AbortController` | Created lazily by the Context only on first `signal` access, so the non-timeout/non-stream hot path stays allocation-free. |
 | `resolveClientIp(get, opts)` | O(1) | none | A few header reads + structural validation. |
 | `WebBodySource.buffer(limit)` | O(n) copy | one `Uint8Array` | One native `request.arrayBuffer()` when an honest `Content-Length` proves the body fits the limit; otherwise the incremental reader enforces the limit as it reads. The shared utf-8 `TextDecoder` is reused across reads. |
-| `WebBodySource.readTextIfProvenWithin(limit)` | O(n) decode | none in framework code | Runs only for a UTF-8 source with an honest `Content-Length` at or below the limit, and replaces `arrayBuffer()` + decode with one native `request.text()`; no `Uint8Array` is materialized. |
+| `WebBodySource.readTextIfProvenWithin(limit)` / `readTextMappedWithin(...)` | O(n) decode | none in framework code | Runs only for a UTF-8 source with an honest `Content-Length` at or below the limit, replacing `arrayBuffer()` + decode with one native `request.text()`; `readTextMappedWithin` fuses caller transform inside the settlement handler without an extra `.then()` hop. |
 | `ctx.headers` (first read) | O(h) over headers | one record | Memoized by `RequestInputs`; a handler that never reads it causes no walk, and `ctx.get(name)` reads the platform `Headers` directly without building it. |
 | `ctx.ip` (first read) | O(1) | none | A string, or the adapter's resolver called exactly once; never read means never resolved (no `requestIP`, no proxy-header walk). |
-| `createWebRunner` dispatch | O(1) added | one settlement promise | The dispatch is observed through `dispatch.then(...)`, which is what the timeout race and the late-rejection guard need; the unconditional `await` of that promise was removed. A timer is armed only if the dispatch is still pending after a bounded microtask turn, so the common request calls no `setTimeout`. |
+| `createWebRunner` dispatch / `DeadlineScheduler` | O(1) added | one settlement state | Synchronous dispatches resolve via `RESOLVED_PROMISE` with zero timers. Async/pending dispatches schedule on the shared O(1) hashed timing wheel (`DeadlineScheduler`, `100 ms` idle window) only if still unsettled after bounded microtask settle turns. |
 
 ### The limited text read
 

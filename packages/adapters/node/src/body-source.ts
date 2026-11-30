@@ -21,6 +21,17 @@ const RESOLVED_EMPTY_NODE_BUFFER: Promise<Uint8Array> = Promise.resolve(EMPTY_NO
 const RESOLVED_EMPTY_STRING: Promise<string> = Promise.resolve('');
 const RESOLVED_UNDEFINED: Promise<undefined> = Promise.resolve(undefined);
 
+function rejectMapped(err: unknown, onReadError?: (err: unknown) => never): Error {
+  if (onReadError !== undefined) {
+    try {
+      onReadError(err);
+    } catch (mapped: unknown) {
+      err = mapped;
+    }
+  }
+  return err instanceof Error ? err : new Error(String(err), { cause: err });
+}
+
 function parseJsonString(text: string): unknown {
   try {
     return JSON.parse(text);
@@ -149,10 +160,15 @@ export class NodeBodySource implements BodySource {
       return Promise.reject(this.oversizedError(effectiveLimit, this.contentLength));
     }
 
-    return this._readStream(effectiveLimit, false) as Promise<Uint8Array>;
+    return this._readStream<Uint8Array>(effectiveLimit, false);
   }
 
-  private _readStream(limit_: number, asText: boolean): Promise<Uint8Array | string> {
+  private _readStream<T = Uint8Array | string>(
+    limit_: number,
+    asText: boolean,
+    transform?: (text: string) => T | PromiseLike<T>,
+    onReadError?: (err: unknown) => never
+  ): Promise<T> {
     this._consumed = true;
 
     const req = this.req;
@@ -164,9 +180,16 @@ export class NodeBodySource implements BodySource {
       this._cachedBuffer = EMPTY_NODE_BUFFER;
       if (asText) {
         this._cachedText = '';
-        return RESOLVED_EMPTY_STRING;
+        if (transform !== undefined) {
+          try {
+            return Promise.resolve(transform(''));
+          } catch (err: unknown) {
+            return Promise.reject(rejectMapped(err));
+          }
+        }
+        return RESOLVED_EMPTY_STRING as unknown as Promise<T>;
       }
-      return RESOLVED_EMPTY_NODE_BUFFER;
+      return RESOLVED_EMPTY_NODE_BUFFER as unknown as Promise<T>;
     }
 
     // RFC-047: a deferred read can start long after the request arrived, so the
@@ -175,14 +198,14 @@ export class NodeBodySource implements BodySource {
     // never sees this (it subscribes while the request is live); without the
     // check a lazy read would hang until the dispatch deadline.
     if (req.readableAborted || req.destroyed) {
-      return Promise.reject(new RequestAbortedError());
+      return Promise.reject(rejectMapped(new RequestAbortedError(), onReadError));
     }
 
     // Accumulate via event listeners rather than `for await…of`: this avoids the
     // async-iterator + per-chunk promise allocation of iterating an IncomingMessage,
     // while a single-settle guard (D2) and explicit cleanup preserve every observable
     // behavior — limits, error propagation, client-disconnect rejection, and no leaks.
-    return new Promise<Uint8Array | string>((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
       let firstChunk: Buffer | undefined;
       let extraChunks: Buffer[] | undefined;
       let totalLength = 0;
@@ -204,7 +227,7 @@ export class NodeBodySource implements BodySource {
 
       const settleReject = (err: Error): void => {
         if (!finish()) return;
-        reject(err);
+        reject(rejectMapped(err, onReadError));
       };
 
       const onData = (rawChunk: unknown): void => {
@@ -213,7 +236,7 @@ export class NodeBodySource implements BodySource {
           chunk = chunkToBuffer(rawChunk);
         } catch (err) {
           // Preserve the pre-change behavior: an unexpected chunk type rejects the read.
-          settleReject(err as Error);
+          settleReject(rejectMapped(err));
           req.destroy();
           return;
         }
@@ -236,13 +259,27 @@ export class NodeBodySource implements BodySource {
         }
       };
 
+      const settleText = (text: string): void => {
+        if (transform === undefined) {
+          resolve(text as unknown as T);
+          return;
+        }
+        // Run caller transform outside settleReject so parser/downstream next()
+        // errors propagate untouched rather than being remapped as read errors.
+        try {
+          resolve(transform(text));
+        } catch (err: unknown) {
+          reject(rejectMapped(err));
+        }
+      };
+
       const onEnd = (): void => {
         if (!finish()) return;
         if (asText && extraChunks === undefined) {
           const text = firstChunk === undefined ? '' : firstChunk.toString('utf8');
           if (firstChunk === undefined) this._cachedBuffer = EMPTY_NODE_BUFFER;
           this._cachedText = text;
-          resolve(text);
+          settleText(text);
           return;
         }
         const buf =
@@ -257,10 +294,10 @@ export class NodeBodySource implements BodySource {
         if (asText) {
           const text = buf.toString('utf8');
           this._cachedText = text;
-          resolve(text);
+          settleText(text);
           return;
         }
-        resolve(buf);
+        resolve(buf as unknown as T);
       };
 
       const onClose = (): void => {
@@ -282,15 +319,33 @@ export class NodeBodySource implements BodySource {
    * @internal
    */
   readTextIfProvenWithin(limit: number): Promise<string | undefined> {
-    if (this._consumed) return Promise.reject(new BodyConsumedError());
+    return this.readTextMappedWithin(limit);
+  }
+
+  /**
+   * Single-hop stream read + optional transform when Content-Length proves UTF-8 fits within `limit`.
+   * Resolves `transform(text)` inside `onEnd` so hot JSON routes skip the intermediate Promise hop,
+   * while keeping stream read failures isolated from downstream `transform` / `next()` errors.
+   * @internal
+   */
+  readTextMappedWithin<T = string>(
+    limit: number,
+    transform?: (text: string) => T | PromiseLike<T>,
+    onReadError?: (err: unknown) => never,
+    onDeclined?: () => Promise<T>
+  ): Promise<T | undefined> {
+    if (this._consumed) {
+      const rej = Promise.reject(new BodyConsumedError());
+      return onReadError !== undefined ? rej.then(undefined, onReadError) : rej;
+    }
     if (
       this._encoding !== 'utf-8' ||
       this.contentLength === undefined ||
       this.contentLength > limit
     ) {
-      return RESOLVED_UNDEFINED;
+      return onDeclined !== undefined ? onDeclined() : RESOLVED_UNDEFINED;
     }
-    return this._readStream(limit, true) as Promise<string>;
+    return this._readStream<T>(limit, true, transform, onReadError);
   }
 
   text(): Promise<string> {

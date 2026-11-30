@@ -109,8 +109,10 @@ describe('no timer is armed when the handler responds synchronously', () => {
     const { status } = await listenAndGet(app, 30_000);
 
     expect(status).toBe(200);
-    // The handler awaited before responding, so the race must still cover it.
-    expect(armedWithBound(spy, 30_000)).toBe(1);
+    // Async slow handlers schedule via the shared O(1) DeadlineScheduler wheel (100 ms tick window),
+    // not a per-request 30_000 ms native timer.
+    expect(armedWithBound(spy, 100)).toBe(1);
+    expect(armedWithBound(spy, 30_000)).toBe(0);
   });
 });
 

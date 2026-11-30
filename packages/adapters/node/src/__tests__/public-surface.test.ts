@@ -36,11 +36,6 @@ describe('Public API surface (runtime exports)', () => {
       'createNodeBodySource',
       'EmptyBodySource',
       'NodeBodySource',
-
-      // Utilities
-      'getContentLength',
-      'getContentType',
-      'parseQueryString',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);

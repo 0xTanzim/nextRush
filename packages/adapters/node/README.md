@@ -197,7 +197,6 @@ await serve(app, { port: 8080 });
 | `type ServeOptions` | -- | `3.1.0` | Stable | Options accepted by `serve()` |
 | `type ServerInstance` | -- | `3.1.0` | Stable | Return value of `serve()`/`listen()` |
 | `type GracefulShutdownOptions` | -- | `3.1.0` | Stable | Override shape for `ServeOptions.gracefulShutdown` |
-| `getContentLength` / `getContentType` | `(headers) => string \| number \| undefined` | `3.1.0` | Deprecated | Superseded by `@nextrush/body-parser`'s own header handling; kept for compatibility |
 
 ## Options
 

@@ -116,7 +116,8 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
 
     expect(status).toBe(404);
     expect(JSON.parse(body)).toEqual({ error: 'Async Not Found' });
-    expect(armedWithBound(spy, 30_000)).toBe(1);
+    expect(armedWithBound(spy, 100)).toBe(1);
+    expect(armedWithBound(spy, 30_000)).toBe(0);
   });
 
   // 5. Middleware calling next() without awaiting it
@@ -222,7 +223,8 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
 
     expect(status).toBe(200);
     expect(JSON.parse(body)).toEqual({ async: true });
-    expect(armedWithBound(spy, 30_000)).toBe(1);
+    expect(armedWithBound(spy, 100)).toBe(1);
+    expect(armedWithBound(spy, 30_000)).toBe(0);
   });
 
   // 13. Downstream handler that settles after an asynchronous boundary
@@ -239,7 +241,8 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
 
     expect(status).toBe(200);
     expect(JSON.parse(body)).toEqual({ downstream: true });
-    expect(armedWithBound(spy, 30_000)).toBe(1);
+    expect(armedWithBound(spy, 100)).toBe(1);
+    expect(armedWithBound(spy, 30_000)).toBe(0);
   });
 
   // 14. Supported RESOLVED_PROMISE special case

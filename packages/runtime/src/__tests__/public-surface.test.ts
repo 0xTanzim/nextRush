@@ -85,6 +85,8 @@ describe('Public API surface (runtime exports)', () => {
       'capabilityProfileFor',
 
       // Query string parsing
+      'EMPTY_QUERY',
+      'parseQueryRange',
       'parseQueryString',
 
       // Constants
@@ -94,6 +96,7 @@ describe('Public API surface (runtime exports)', () => {
       'DEFAULT_UNIVERSAL_TIMEOUT_MS',
       'METHODS_WITHOUT_BODY',
       'NULL_PROTO',
+      'createNullProtoBag',
 
       // Headers utilities
       'getClientIp',
@@ -146,6 +149,7 @@ describe('Public API surface (runtime exports)', () => {
       'createBootGate',
 
       // Shared Web runner & Universal Fetch runner
+      'DeadlineScheduler',
       'createUniversalFetchHandler',
       'createWebRunner',
       'SETTLE_TURNS',

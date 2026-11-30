@@ -16,12 +16,13 @@ import {
   type Next,
 } from '@nextrush/types';
 import {
-  MULTIPLE_NEXT_MESSAGE,
   createEmptyMiddlewareRunner,
   createSingleMiddlewareRunner,
   createTwoMiddlewareRunner,
   createThreeMiddlewareRunner,
   emitDoubleResponseWarning,
+  rejectMultipleNext,
+  rejectSyncError,
 } from './middleware-fastpaths';
 
 /**
@@ -113,24 +114,16 @@ export function compose(middleware: Middleware[], options?: ComposeOptions): Com
    * while preserving double-next detection per call.
    */
   return function composedMiddleware(ctx: Context, next?: Next): Promise<void> {
-    // Per-request index tracker — only state needed
     let index = -1;
 
     function dispatch(i: number): Promise<void> {
       if (i <= index) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
+        return rejectMultipleNext();
       }
-
       index = i;
 
-      let fn: Middleware | Next | undefined;
-      if (i < len) {
-        fn = stack[i];
-      } else if (i === len) {
-        fn = next;
-      }
-
-      if (!fn) {
+      const fn = i < len ? stack[i] : i === len ? next : undefined;
+      if (fn === undefined) {
         if (!next) {
           (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
         }
@@ -144,7 +137,6 @@ export function compose(middleware: Middleware[], options?: ComposeOptions): Com
         return dispatch(i + 1);
       };
 
-      // Wire up ctx.next() if the context supports it
       if (ctx.setNext) {
         ctx.setNext(nextFn);
       }
@@ -153,7 +145,7 @@ export function compose(middleware: Middleware[], options?: ComposeOptions): Com
         const result = fn(ctx, nextFn);
         return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
       } catch (err: unknown) {
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+        return rejectSyncError(err);
       }
     }
 

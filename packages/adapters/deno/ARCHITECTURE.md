@@ -130,7 +130,6 @@ src/
 |-- index.ts        # Public API exports (barrel only, no implementation)
 |-- adapter.ts       # serve/listen/createHandler, shutdown sequencing, conformance guards
 |-- context.ts       # DenoContext: extends WebContextBase, resolves IP from remoteAddr
-|-- utils.ts         # Deprecated content-type/content-length helpers (kept for compat)
 |-- body-source.ts   # Re-exports @nextrush/runtime's shared WebBodySource
 `-- deno.d.ts         # Hand-rolled ambient Deno.serve type declarations (no @types/deno dep)
 ```
@@ -141,7 +140,6 @@ src/
 | ------ | --------------------------------------- |
 | `adapter.ts` | The full `serve()`/`listen()`/`createHandler()` surface, per-request timeout, and the shutdown/signal-wiring sequence |
 | `context.ts` | `DenoContext` -- the one Deno-specific piece of context construction: IP resolution from `remoteAddr` |
-| `utils.ts` | Deprecated `getContentType`/`getContentLength` helpers, kept only for backward compatibility (unused internally per their own `@deprecated` tags) |
 | `body-source.ts` | Re-exports `@nextrush/runtime`'s `WebBodySource`/`EmptyBodySource` under this package's public surface |
 | `deno.d.ts` | Ambient global declarations for the subset of `Deno.serve` this adapter calls -- the zero-`@types/deno`-dependency policy requires hand-rolling this |
 
@@ -267,7 +265,8 @@ export interface ServerInstance {
 - **Per-request, never shared:** `DenoContext` -- one instance per call into the handler
   returned by `createHandler`.
 - **Abort / disconnect / timeout:** a handler that exceeds `ServeOptions.timeout` (default 30s)
-  is raced against a `setTimeout`-backed sentinel; on expiry, `ctx.triggerTimeout()` is called
+  is raced via `@nextrush/runtime`'s shared O(1) `DeadlineScheduler` timing wheel; on expiry,
+  `ctx.triggerTimeout()` is called
   (signaling any in-flight streaming/abort-aware code) and a `504 Gateway Timeout` is returned
   immediately -- the original handler promise is not force-cancelled, only its result is
   discarded.
@@ -333,7 +332,7 @@ The following are part of the package architecture. They do not change without a
 | -------- | ------ | -------------------- | --------- |
 | Share Context/body logic across Web-standard adapters | Extend `WebContextBase` from `@nextrush/runtime` instead of a Deno-specific reimplementation | This package's own source is small, but a bug in `WebContextBase` affects Bun/Deno/Edge simultaneously | RFC-NEXTRUSH-ADAPTER-CONTRACT |
 | Graceful shutdown signal wiring | Opt-in via `gracefulShutdown`, using Deno 2's Node-compat `process.once`/`removeListener` | Ties the feature to Deno's Node-compat layer rather than a Deno-native signal API | ADR-0010 |
-| Per-request timeout | `Promise.race` against a `setTimeout` sentinel in `createHandler` | The original handler promise keeps running after timeout; only its result is discarded, not the work itself | -- |
+| Per-request timeout | Settled async dispatch raced via shared `DeadlineScheduler` timing wheel inside `@nextrush/runtime` | The original handler promise keeps running after timeout; only its result is discarded, not the work itself | -- |
 
 ## Rejected alternatives
 

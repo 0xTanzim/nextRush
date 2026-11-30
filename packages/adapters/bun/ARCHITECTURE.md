@@ -111,7 +111,6 @@ src/
 |-- index.ts         # Public API exports (barrel only, no implementation)
 |-- adapter.ts        # serve/createHandler/listen, request runner, graceful shutdown
 |-- context.ts        # BunContext -- extends WebContextBase with Bun's requestIP() resolution
-|-- utils.ts          # parseQueryString re-export + two deprecated header helpers
 `-- body-source.ts    # Re-exports the shared WebBodySource/EmptyBodySource from @nextrush/runtime
 ```
 
@@ -121,7 +120,6 @@ src/
 | ------ | -------------------------------------- |
 | `adapter.ts` | Bun-facing server lifecycle: start, handle, drain, shut down |
 | `context.ts` | Resolving Bun-specific inputs (client IP) into the shared `Context` contract |
-| `utils.ts` | Backward-compatible header-reading helpers, now unused internally |
 | `body-source.ts` | Re-exporting the runtime's shared body-reading primitive under this package's barrel |
 
 ## Component relationships

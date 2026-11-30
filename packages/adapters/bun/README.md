@@ -164,7 +164,6 @@ await serve(app, {
 | `createBunContext` | `(request: Request, clientIp?: string, trustProxy?: boolean) => BunContext` | `1.0.0` | Stable | Constructs a `BunContext` |
 | `EmptyBodySource` / `createEmptyBodySource` | -- | `1.0.0` | Stable | Body source for bodyless requests, re-exported from `@nextrush/runtime` |
 | `BodyConsumedError` / `BodyTooLargeError` | -- | `1.0.0` | Stable | Shared body-reading errors, re-exported from `@nextrush/runtime` |
-| `getContentType` / `getContentLength` | `(headers: Headers) => string \| undefined` / `(headers: Headers) => number \| undefined` | `1.0.0` | Deprecated | Unused internally since body-parser owns content-type/length handling; kept for backward compatibility |
 | `type ServeOptions` | -- | `1.0.0` | Stable | `serve()` options |
 | `type ServerInstance` | -- | `1.0.0` | Stable | Return value of `serve()`/`listen()` |
 | `type GracefulShutdownOptions` | -- | `1.0.0` | Stable | Shape of `ServeOptions.gracefulShutdown` when not a plain boolean |

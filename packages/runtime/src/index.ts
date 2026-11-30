@@ -67,8 +67,8 @@ export type { CapabilityProfile } from './profiles';
 // Query String Parsing
 // ============================================================================
 
-export { NULL_PROTO } from './null-proto';
-export { parseQueryString } from './query';
+export { createNullProtoBag, NULL_PROTO } from './null-proto';
+export { EMPTY_QUERY, parseQueryRange, parseQueryString } from './query';
 
 // ============================================================================
 // Constants
@@ -148,6 +148,7 @@ export type { HeaderWriter, ResolvedResponseArgs } from './response-args';
 export { createBootGate } from './boot-gate';
 export type { BootableApp, BootGate, BootGateOptions } from './boot-gate';
 export { createWebRunner, SETTLE_TURNS } from './web-runner';
+export { DeadlineScheduler } from './deadline-scheduler';
 export type {
   WebRunnerApp,
   WebRunnerContext,

@@ -54,9 +54,6 @@ describe('Public API surface (runtime exports)', () => {
 
       // Utility exports
       'detectEdgeRuntime',
-      'getContentLength',
-      'getContentType',
-      'parseQueryString',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);

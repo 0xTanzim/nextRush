@@ -25,9 +25,9 @@ function installReader(ctx: NodeContext, reader: DeferredBodyReader): void {
   Object.defineProperty(ctx, BODY_READER, { value: reader, configurable: true });
 }
 
-/** The private lazy backing field; reading the public getter would allocate. */
+/** The private lazy backing slot inside `_cold[0]`; reading the public getter would allocate. */
 function backingSource(ctx: NodeContext): unknown {
-  return (ctx as unknown as { _bodySource?: unknown })._bodySource;
+  return (ctx as unknown as { _cold?: unknown[] })._cold?.[0];
 }
 
 describe('NodeContext.readBody — no reader installed (eager parsing)', () => {

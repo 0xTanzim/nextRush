@@ -40,19 +40,8 @@ export {
   WebBodySource,
 } from './body-source';
 
-// Shared error classes (parity with node/bun/deno — audit F-10)
-export { BodyConsumedError, BodyTooLargeError } from '@nextrush/runtime';
-
-// Utility exports
-/* eslint-disable @typescript-eslint/no-deprecated -- F-09: intentional compat re-export, not a usage site */
-export {
-  detectEdgeRuntime,
-  getContentLength,
-  getContentType,
-  parseQueryString,
-  type EdgeRuntimeInfo,
-} from './utils';
-/* eslint-enable @typescript-eslint/no-deprecated */
+// Shared error classes & runtime helpers (parity with node/bun/deno — audit F-10)
+export { BodyConsumedError, BodyTooLargeError, detectEdgeRuntime, type EdgeRuntimeInfo } from '@nextrush/runtime';
 
 // Re-export types for convenience (parity with node/bun/deno — audit F-10)
 export type {

@@ -43,6 +43,7 @@ import {
 export { TeardownTimeoutError, type CloseOptions };
 
 const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
+const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');
 
 /**
  * Error handler function type
@@ -346,10 +347,7 @@ export class Application {
       }
       for (const p of path as readonly unknown[]) {
         if (typeof p !== 'string') {
-          const actualP: unknown = p;
-          throw new TypeError(
-            `Route path prefix must be a string, received ${actualP === null ? 'null' : typeof actualP}`
-          );
+          throw new TypeError(`Route path prefix must be a string, received ${p === null ? 'null' : typeof p}`);
         }
         if (p.length === 0) {
           throw new TypeError('Route path prefix must be a non-empty string');
@@ -421,46 +419,44 @@ export class Application {
     return this.router;
   }
 
+  private _verb(
+    method: 'get' | 'post' | 'put' | 'patch' | 'delete' | 'head' | 'all',
+    path: string,
+    entries: RouteEntry[]
+  ): this {
+    this.assertConfigurable(method);
+    this.requireRouter()[method](path, ...entries);
+    return this;
+  }
+
   /** Register a GET route on the app-owned router. */
   get(path: string, ...entries: RouteEntry[]): this {
-    this.assertConfigurable('get');
-    this.requireRouter().get(path, ...entries);
-    return this;
+    return this._verb('get', path, entries);
   }
 
   /** Register a POST route on the app-owned router. */
   post(path: string, ...entries: RouteEntry[]): this {
-    this.assertConfigurable('post');
-    this.requireRouter().post(path, ...entries);
-    return this;
+    return this._verb('post', path, entries);
   }
 
   /** Register a PUT route on the app-owned router. */
   put(path: string, ...entries: RouteEntry[]): this {
-    this.assertConfigurable('put');
-    this.requireRouter().put(path, ...entries);
-    return this;
+    return this._verb('put', path, entries);
   }
 
   /** Register a PATCH route on the app-owned router. */
   patch(path: string, ...entries: RouteEntry[]): this {
-    this.assertConfigurable('patch');
-    this.requireRouter().patch(path, ...entries);
-    return this;
+    return this._verb('patch', path, entries);
   }
 
   /** Register a DELETE route on the app-owned router. */
   delete(path: string, ...entries: RouteEntry[]): this {
-    this.assertConfigurable('delete');
-    this.requireRouter().delete(path, ...entries);
-    return this;
+    return this._verb('delete', path, entries);
   }
 
   /** Register a HEAD route on the app-owned router. */
   head(path: string, ...entries: RouteEntry[]): this {
-    this.assertConfigurable('head');
-    this.requireRouter().head(path, ...entries);
-    return this;
+    return this._verb('head', path, entries);
   }
 
   /**
@@ -472,9 +468,7 @@ export class Application {
    * `app.all()`, the router directly, or let CORS middleware handle preflight.
    */
   all(path: string, ...entries: RouteEntry[]): this {
-    this.assertConfigurable('all');
-    this.requireRouter().all(path, ...entries);
-    return this;
+    return this._verb('all', path, entries);
   }
 
   /**
@@ -519,10 +513,7 @@ export class Application {
       throw new TypeError('Extension must have a setup() method');
     }
     if (this.extensionNames.has(extension.name)) {
-      throw new Error(
-        `Extension "${extension.name}" is already registered. Use a different extension ` +
-          `name, or check for a duplicate app.extend() call.`
-      );
+      throw new Error(`Extension "${extension.name}" is already registered`);
     }
     this.extensionNames.add(extension.name);
     this.extensions.push(extension);
@@ -609,20 +600,7 @@ export class Application {
         setupDone.add(extension.name);
       }
 
-      // Mount the app-owned router LAST, so routes run after all middleware
-      // (both user- and extension-registered).
-      if (this.router && !this._routerMounted) {
-        const rootMiddleware = this.router.routes();
-        this._rootRoutesMiddleware = rootMiddleware;
-        this.middlewareStack.push(rootMiddleware);
-        this._routerMounted = true;
-      }
-
-      if (this.isProduction) {
-        this._runSecurityAudits();
-      }
-
-      this._isReady = true;
+      this._finalizeBoot();
       return this;
     } catch (err: unknown) {
       // Rollback any decorations added during this failed boot attempt so retry can succeed
@@ -674,23 +652,25 @@ export class Application {
     ));
   }
 
-  /**
-   * Synchronous boot sequence for zero-extension applications.
-   * Enables immediate synchronous dispatch without awaiting ready().
-   */
-  private _bootSync(): void {
-    if (this.router) {
+  private _finalizeBoot(): void {
+    if (this.router && !this._routerMounted) {
       const rootMiddleware = this.router.routes();
       this._rootRoutesMiddleware = rootMiddleware;
       this.middlewareStack.push(rootMiddleware);
       this._routerMounted = true;
     }
-
     if (this.isProduction) {
       this._runSecurityAudits();
     }
-
     this._isReady = true;
+  }
+
+  /**
+   * Synchronous boot sequence for zero-extension applications.
+   * Enables immediate synchronous dispatch without awaiting ready().
+   */
+  private _bootSync(): void {
+    this._finalizeBoot();
     this._isRunning = true;
   }
 
@@ -723,15 +703,10 @@ export class Application {
    */
   private decorate(name: string, value: unknown): void {
     if (this.decorations.has(name)) {
-      throw new Error(
-        `Decoration "${name}" already exists on the application. Choose a different ` +
-          `name, or check for a duplicate ctx.decorate() call across your extensions.`
-      );
+      throw new Error(`Decoration "${name}" already exists on the application`);
     }
     if (name in this) {
-      throw new Error(
-        `Decoration "${name}" collides with an existing Application member — choose another name`
-      );
+      throw new Error(`Decoration "${name}" collides with an existing Application member`);
     }
     Object.defineProperty(this, name, {
       value,
@@ -764,52 +739,60 @@ export class Application {
     if (!this._isReady) {
       if (this.router) {
         throw new Error(
-          `callback() was called before ready(), so the router this application owns has not been ` +
-            `mounted yet — the returned handler would fall through your routes to a 404. Call ` +
-            `\`await app.ready()\` before \`callback()\`, or let an adapter entry point boot for ` +
-            `you: listen(), serve() and every createHandler() do this on the first request.`
+          'callback() called before ready(); router is unmounted. Call `await app.ready()` or use listen(), serve(), or createHandler().'
         );
       }
       if (this.extensions.length > 0) {
         this.logger.warn(
-          `callback() was called before ready(), but ${String(this.extensions.length)} extension(s) ` +
-            `were registered via extend() — their setup() will NOT run, and anything they ` +
-            `would decorate (e.g. app.events) will be missing. Call \`await app.ready()\` ` +
-            `before \`callback()\`. Adapters (listen/serve) do this automatically.`
+          `callback() called before ready(): ${String(this.extensions.length)} extend() extension(s) not initialized. Call \`await app.ready()\`.`
         );
       }
     }
 
     const root = this._rootRoutesMiddleware;
-    if (
-      root !== undefined &&
-      this.middlewareStack.length === 1 &&
-      this.middlewareStack[0] === root &&
-      (root as unknown as Record<symbol, boolean | undefined>)[ROUTER_DIRECT_DISPATCH] === true
-    ) {
-      return (ctx: Context): Promise<void> => {
-        try {
-          const res = (root as (ctx: Context) => Promise<void>)(ctx);
-          if (res === RESOLVED_PROMISE) {
-            return RESOLVED_PROMISE;
+    const warnDoubleResponse = !this.isProduction;
+
+    const compilePipeline = (stack: Middleware[]): ((ctx: Context) => Promise<void>) => {
+      if (
+        root !== undefined &&
+        stack.length === 1 &&
+        stack[0] === root &&
+        (root as unknown as Record<symbol, boolean | undefined>)[ROUTER_DIRECT_DISPATCH] === true
+      ) {
+        return (ctx: Context): Promise<void> => {
+          try {
+            const res = (root as (ctx: Context) => Promise<void>)(ctx);
+            if (res === RESOLVED_PROMISE) return RESOLVED_PROMISE;
+            return res.then(undefined, (error: unknown) => this.handleError(error, ctx));
+          } catch (err: unknown) {
+            return this.handleError(err, ctx);
           }
-          return res.then(undefined, (error: unknown) => this.handleError(error, ctx));
-        } catch (err: unknown) {
-          return this.handleError(err, ctx);
-        }
+        };
+      }
+
+      const fn = compose(stack, { warnDoubleResponse });
+      return (ctx: Context): Promise<void> => {
+        const res = fn(ctx);
+        if (res === RESOLVED_PROMISE) return RESOLVED_PROMISE;
+        return res.then(undefined, (error: unknown) => this.handleError(error, ctx));
       };
+    };
+
+    const fullStack = this.middlewareStack;
+    const bodylessStack = fullStack.filter(
+      (mw) => (mw as unknown as Record<symbol, boolean | undefined>)[SKIP_ON_BODYLESS] !== true
+    );
+    const fullRunner = compilePipeline(fullStack);
+    if (bodylessStack.length === fullStack.length) {
+      return fullRunner;
     }
 
-    const fn = compose(this.middlewareStack, {
-      warnDoubleResponse: !this.isProduction,
-    });
-
+    const bodylessRunner = compilePipeline(bodylessStack);
     return (ctx: Context): Promise<void> => {
-      const res = fn(ctx);
-      if (res === RESOLVED_PROMISE) {
-        return RESOLVED_PROMISE;
-      }
-      return res.then(undefined, (error: unknown) => this.handleError(error, ctx));
+      const m = ctx.method;
+      return m === 'GET' || m === 'HEAD' || m === 'OPTIONS' || m === 'TRACE'
+        ? bodylessRunner(ctx)
+        : fullRunner(ctx);
     };
   }
 
@@ -927,10 +910,7 @@ export class Application {
 
     if (!this._isReady && this.extensions.length > 0) {
       this.logger.warn(
-        `close() was called before ready(), but ${String(this.extensions.length)} extension(s) ` +
-          `were registered via extend() — their setup() never ran, yet destroy() will still ` +
-          `be called on them now. If destroy() assumes setup()-established state, this may ` +
-          `throw or behave incorrectly. Call \`await app.ready()\` before \`close()\`.`
+        `close() called before ready() with ${String(this.extensions.length)} unbooted extension(s); calling destroy() anyway.`
       );
     }
 

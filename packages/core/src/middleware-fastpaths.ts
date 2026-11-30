@@ -24,11 +24,13 @@ import type { ComposedMiddleware } from './middleware';
  */
 export const MULTIPLE_NEXT_MESSAGE = 'next() called multiple times';
 
-function rejectMultipleNext(): Promise<void> {
+/** Reject duplicate `next()` invocations with shared error message (`@internal`). */
+export function rejectMultipleNext(): Promise<void> {
   return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
 }
 
-function rejectSyncError(err: unknown): Promise<void> {
+/** Reject synchronous middleware throws cleanly (`@internal`). */
+export function rejectSyncError(err: unknown): Promise<void> {
   return Promise.reject(err instanceof Error ? err : new Error(String(err)));
 }
 

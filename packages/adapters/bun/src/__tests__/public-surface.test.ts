@@ -39,11 +39,6 @@ describe('Public API surface (runtime exports)', () => {
       // Runtime detection
       'isBun',
       'isBunRuntime',
-
-      // Utilities
-      'getContentLength',
-      'getContentType',
-      'parseQueryString',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);

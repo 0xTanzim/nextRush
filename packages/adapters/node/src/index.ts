@@ -26,10 +26,6 @@ export {
   NodeBodySource,
 } from './body-source';
 
-// Utilities
-// eslint-disable-next-line @typescript-eslint/no-deprecated -- F-09: intentional compat re-export, not a usage site
-export { getContentLength, getContentType, parseQueryString } from './utils';
-
 // Re-export types
 export type { Application } from '@nextrush/core';
 export type { BodySource, Context, HttpMethod, Middleware, Runtime } from '@nextrush/types';
