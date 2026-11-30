@@ -36,6 +36,9 @@ const NULL_PROTO: object = Object.create(null) as object;
  * @returns Decoded string
  */
 export function safeDecodeURIComponent(str: string): string {
+  if (!str.includes('%') && !str.includes('+')) {
+    return str;
+  }
   try {
     // Replace + with space before decoding (skip regex when no + present)
     const decoded = str.includes('+') ? str.replace(/\+/g, ' ') : str;
@@ -43,6 +46,25 @@ export function safeDecodeURIComponent(str: string): string {
   } catch {
     return str;
   }
+}
+
+function extractBracketParts(cleanKey: string): string[] {
+  const firstOpen = cleanKey.indexOf('[');
+  if (firstOpen === -1 && cleanKey.indexOf(']') === -1) {
+    return cleanKey.length > 0 ? [cleanKey] : [];
+  }
+  const parts: string[] = [];
+  const len = cleanKey.length;
+  let start = 0;
+  for (let i = 0; i < len; i++) {
+    const c = cleanKey.charCodeAt(i);
+    if (c === 0x5b || c === 0x5d) {
+      if (i > start) parts.push(cleanKey.slice(start, i));
+      start = i + 1;
+    }
+  }
+  if (start < len) parts.push(cleanKey.slice(start));
+  return parts;
 }
 
 /**
@@ -81,7 +103,7 @@ export function setNestedValue(
   const cleanKey = isArrayPush ? key.slice(0, -2) : key;
 
   // Split key into parts: 'user[profile][name]' -> ['user', 'profile', 'name']
-  const parts = cleanKey.split(/\[|\]/).filter(Boolean);
+  const parts = extractBracketParts(cleanKey);
 
   // Check depth limit (an array push adds one implicit level)
   const effectiveDepth = parts.length + (isArrayPush ? 1 : 0);
@@ -160,68 +182,69 @@ export function setNestedValue(
  */
 export function parseUrlEncoded(
   str: string,
-  extended: boolean = true,
+  extended = true,
   parameterLimit: number = DEFAULT_PARAMETER_LIMITS.MAX_PARAMS,
   depth: number = DEFAULT_PARAMETER_LIMITS.MAX_DEPTH
 ): ParsedUrlEncoded {
   const result: Record<string, unknown> = Object.create(NULL_PROTO) as Record<string, unknown>;
 
   // Handle empty string
-  if (!str || str.length === 0) {
+  const len = str.length;
+  if (!str || len === 0) {
     return result;
   }
 
-  const pairs = str.split('&');
+  let pos = 0;
+  let paramCount = 0;
 
-  // Check parameter limit
-  if (pairs.length > parameterLimit) {
-    throw Errors.tooManyParameters(pairs.length, parameterLimit);
-  }
-
-  for (const pair of pairs) {
-    // Skip empty pairs
-    if (!pair) {
-      continue;
-    }
-
-    // Find the first = sign
-    const eqIndex = pair.indexOf('=');
-
-    // Decode key and value
-    const key =
-      eqIndex === -1
-        ? safeDecodeURIComponent(pair)
-        : safeDecodeURIComponent(pair.slice(0, eqIndex));
-
-    const value = eqIndex === -1 ? '' : safeDecodeURIComponent(pair.slice(eqIndex + 1));
-
-    // Skip empty keys
-    if (!key) {
-      continue;
-    }
-
-    // Check for prototype pollution in simple mode too
-    if (isForbiddenKey(key)) {
-      throw Errors.invalidParameter(key);
-    }
-
-    // Extended mode: handle nested objects
-    if (extended && key.includes('[')) {
-      setNestedValue(result, key, value, depth);
-      continue;
-    }
-
-    // Simple mode: flat object with array support
-    if (key in result) {
-      const existing = result[key];
-      if (Array.isArray(existing)) {
-        existing.push(value);
-      } else {
-        result[key] = [existing, value];
+  while (pos <= len) {
+    const amp = str.indexOf('&', pos);
+    const end = amp === -1 ? len : amp;
+    paramCount++;
+    if (paramCount > parameterLimit) {
+      // Count remaining `&` segments only for exact count in diagnostic error
+      let total = paramCount;
+      let scan = amp;
+      while (scan !== -1) {
+        total++;
+        scan = str.indexOf('&', scan + 1);
       }
-    } else {
-      result[key] = value;
+      throw Errors.tooManyParameters(total, parameterLimit);
     }
+
+    if (end > pos) {
+      const eqIndex = str.indexOf('=', pos);
+      const hasEq = eqIndex !== -1 && eqIndex < end;
+      const key = hasEq
+        ? safeDecodeURIComponent(str.slice(pos, eqIndex))
+        : safeDecodeURIComponent(str.slice(pos, end));
+
+      if (key.length > 0) {
+        if (isForbiddenKey(key)) {
+          throw Errors.invalidParameter(key);
+        }
+
+        const value = hasEq ? safeDecodeURIComponent(str.slice(eqIndex + 1, end)) : '';
+
+        if (extended && key.includes('[')) {
+          setNestedValue(result, key, value, depth);
+        } else {
+          const existing = result[key];
+          if (existing !== undefined) {
+            if (Array.isArray(existing)) {
+              existing.push(value);
+            } else {
+              result[key] = [existing, value];
+            }
+          } else {
+            result[key] = value;
+          }
+        }
+      }
+    }
+
+    if (amp === -1) break;
+    pos = amp + 1;
   }
 
   return result;

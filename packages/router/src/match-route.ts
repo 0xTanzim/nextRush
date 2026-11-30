@@ -13,12 +13,284 @@
  * @internal
  */
 
-import type { HttpMethod, Middleware, RouteMatch } from '@nextrush/types';
+import type { Context, HttpMethod, Middleware, RouteMatch } from '@nextrush/types';
 import { EMPTY_PARAMS, NULL_PROTO } from './constants';
 import type { CanonicalPaths } from './canonicalize';
-import { matchNodeIndexed, collapseAndStrip, isProvablyLowerAscii } from './matching';
+import {
+  decodeParam,
+  foldSegment,
+  matchNodeIndexed,
+  collapseAndStrip,
+  isProvablyLowerAscii,
+} from './matching';
 import type { WalkPool } from './walk-pool';
-import type { StaticRouteMap, TrieNode } from './segment-trie';
+import { NOOP_NEXT, type HandlerEntry, type StaticRouteMap, type TrieNode } from './segment-trie';
+
+function fallbackResolveEntry(
+  root: TrieNode,
+  walkPath: string,
+  method: HttpMethod,
+  decode: boolean,
+  foldSegments: boolean,
+  walkPool: WalkPool | undefined,
+  targetCtx: Context | undefined
+): { readonly entry: HandlerEntry; readonly params: Record<string, string> } | HandlerEntry | null {
+  const bindNames: string[] = walkPool ? walkPool.bindNames : [];
+  const bindValues: string[] = walkPool ? walkPool.bindValues : [];
+  if (walkPool) {
+    bindNames.length = 0;
+    bindValues.length = 0;
+  }
+  const entry = matchNodeIndexed(
+    root,
+    walkPath,
+    1,
+    bindNames,
+    bindValues,
+    method,
+    decode,
+    foldSegments,
+    walkPool
+  );
+  if (!entry) return null;
+
+  const count = bindNames.length;
+  let params: Record<string, string>;
+  if (count === 0) {
+    params = EMPTY_PARAMS;
+  } else {
+    params = Object.create(NULL_PROTO) as Record<string, string>;
+    for (let i = 0; i < count; i++) {
+      const name = bindNames[i];
+      const value = bindValues[i];
+      if (name !== undefined && value !== undefined) params[name] = value;
+    }
+  }
+  if (targetCtx !== undefined) {
+    targetCtx.params = params;
+    return entry;
+  }
+  return { entry, params };
+}
+
+function matchChildSeg(child: TrieNode, walkPath: string, pos: number, pathLen: number): boolean {
+  const k = child.segment;
+  const end = pos + k.length;
+  return (
+    end <= pathLen &&
+    walkPath.startsWith(k, pos) &&
+    (end === pathLen || walkPath.charCodeAt(end) === 0x2f)
+  );
+}
+
+function matchFastStaticChild(
+  node: TrieNode,
+  walkPath: string,
+  pos: number,
+  pathLen: number
+): TrieNode | undefined {
+  const onlyChild = node.onlyChild;
+  if (onlyChild !== undefined) {
+    return matchChildSeg(onlyChild, walkPath, pos, pathLen) ? onlyChild : undefined;
+  }
+
+  const smallNodes = node.smallNodes;
+  if (smallNodes !== undefined) {
+    for (const candidate of smallNodes) {
+      if (matchChildSeg(candidate, walkPath, pos, pathLen)) {
+        return candidate;
+      }
+    }
+    return undefined;
+  }
+
+  const buckets = node.charBuckets;
+  if (buckets !== undefined) {
+    const bucket = buckets.get(walkPath.charCodeAt(pos));
+    if (bucket === undefined) return undefined;
+    if (!Array.isArray(bucket)) {
+      return matchChildSeg(bucket, walkPath, pos, pathLen) ? bucket : undefined;
+    }
+    for (const candidate of bucket) {
+      if (matchChildSeg(candidate, walkPath, pos, pathLen)) {
+        return candidate;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Deterministic stack-register segment walk (0 WalkFrame writes, 0 Old-Space
+ * write barriers, 0 bindNames/bindValues array pushes, zero-slice static prefix
+ * matching for single, small-fanout, and char-bucketed TrieNodes). Falls back to
+ * `fallbackResolveEntry` only on wildcard nodes, manual unindexed test mocks, or
+ * ambiguous static+param backtracking candidates.
+ *
+ * When `targetCtx` is passed (hot dispatch path), binds `targetCtx.params` and
+ * returns `HandlerEntry` directly with ZERO `ParamResolveResult` / `RouteMatch` heap allocation!
+ */
+function walkAndResolveEntry(
+  root: TrieNode,
+  walkPath: string,
+  method: HttpMethod,
+  decode: boolean,
+  foldSegments: boolean,
+  walkPool: WalkPool | undefined,
+  targetCtx: Context | undefined
+): { readonly entry: HandlerEntry; readonly params: Record<string, string> } | HandlerEntry | null {
+  const pathLen = walkPath.length;
+  let node = root;
+  let pos = 1;
+  let pCount = 0;
+  let pN0 = '';
+  let pV0 = '';
+  let pN1 = '';
+  let pV1 = '';
+  let extraNames: string[] | undefined;
+  let extraVals: string[] | undefined;
+  let useFallback = false;
+
+  while (pos < pathLen) {
+    if (walkPath.charCodeAt(pos) === 0x2f) {
+      break;
+    }
+
+    const wildcardChild = node.wildcardChild;
+    if (wildcardChild !== undefined) {
+      useFallback = true;
+      break;
+    }
+
+    const hasStatic = node.children.size > 0;
+    const paramChild = node.paramChild;
+
+    if (!foldSegments && hasStatic) {
+      if (
+        node.onlyChild !== undefined ||
+        node.smallNodes !== undefined ||
+        node.charBuckets !== undefined
+      ) {
+        const staticChild = matchFastStaticChild(node, walkPath, pos, pathLen);
+        if (staticChild !== undefined) {
+          if (paramChild !== undefined) {
+            useFallback = true;
+            break;
+          }
+          node = staticChild;
+          pos += staticChild.segment.length + 1;
+          continue;
+        }
+        if (paramChild === undefined) {
+          return null;
+        }
+        // No static child matched at `pos`, so advance directly into `paramChild` without backtracking.
+      } else if (paramChild !== undefined) {
+        useFallback = true;
+        break;
+      }
+    } else if (hasStatic && paramChild !== undefined) {
+      useFallback = true;
+      break;
+    }
+
+    const slashPos = walkPath.indexOf('/', pos);
+    const nextPos = slashPos === -1 ? pathLen : slashPos + 1;
+    const seg = slashPos === -1 ? walkPath.slice(pos) : walkPath.slice(pos, slashPos);
+
+    if (paramChild === undefined) {
+      if (!hasStatic) return null;
+      const key = foldSegments ? foldSegment(seg, true) : seg;
+      const child = node.children.get(key);
+      if (child === undefined) return null;
+      node = child;
+      pos = nextPos;
+      continue;
+    }
+
+    const paramName = paramChild.paramName;
+    if (paramName === undefined) return null;
+    const val = decode && seg.includes('%') ? decodeParam(seg, true) : seg;
+
+    if (pCount === 0) {
+      pN0 = paramName;
+      pV0 = val;
+    } else if (pCount === 1) {
+      pN1 = paramName;
+      pV1 = val;
+    } else {
+      if (extraNames === undefined || extraVals === undefined) {
+        extraNames = [pN0, pN1];
+        extraVals = [pV0, pV1];
+      }
+      extraNames.push(paramName);
+      extraVals.push(val);
+    }
+    pCount++;
+    node = paramChild;
+    pos = nextPos;
+  }
+
+  if (useFallback) {
+    return fallbackResolveEntry(
+      root,
+      walkPath,
+      method,
+      decode,
+      foldSegments,
+      walkPool,
+      targetCtx
+    );
+  }
+
+  const entry = getNodeEntry(node, method);
+  if (!entry) return null;
+
+  let params: Record<string, string>;
+  if (pCount === 1) {
+    params = Object.create(NULL_PROTO) as Record<string, string>;
+    params[pN0] = pV0;
+  } else {
+    params = buildParams(pCount, pN0, pV0, pN1, pV1, extraNames, extraVals);
+  }
+  if (targetCtx !== undefined) {
+    targetCtx.params = params;
+    return entry;
+  }
+  return { entry, params };
+}
+
+function getNodeEntry(node: TrieNode, method: HttpMethod): HandlerEntry | undefined {
+  if (method === 'GET') return node.getEntry ?? node.handlers.get('GET');
+  if (method === 'POST') return node.postEntry ?? node.handlers.get('POST');
+  return node.handlers.get(method);
+}
+
+function buildParams(
+  count: number,
+  n0: string,
+  v0: string,
+  n1: string,
+  v1: string,
+  extraNames: string[] | undefined,
+  extraVals: string[] | undefined
+): Record<string, string> {
+  if (count === 0) return EMPTY_PARAMS;
+  const params = Object.create(NULL_PROTO) as Record<string, string>;
+  if (count === 2) {
+    params[n0] = v0;
+    params[n1] = v1;
+    return params;
+  }
+  if (extraNames !== undefined && extraVals !== undefined) {
+    for (let i = 0; i < extraNames.length; i++) {
+      const k = extraNames[i];
+      const v = extraVals[i];
+      if (k !== undefined && v !== undefined) params[k] = v;
+    }
+  }
+  return params;
+}
 
 /**
  * Match a route and return the full {@link RouteMatch} in a SINGLE allocation
@@ -121,77 +393,54 @@ export function matchRoute(
   // Only walk tree if we have param/wildcard routes
   if (!hasParamRoutes) return null;
 
-  // Root-segment pre-check: if root has no parameter or wildcard child, every
-  // non-root route begins with one of root's static children. An unmatched
-  // first segment can never match any branch in the trie — exit immediately.
-  if (root.paramChild === undefined && root.wildcardChild === undefined) {
-    const slashIdx = lookupPath.indexOf('/', 1);
-    const firstSeg = slashIdx === -1 ? lookupPath.slice(1) : lookupPath.slice(1, slashIdx);
-    if (firstSeg !== '' && !root.children.has(firstSeg)) {
-      return null;
-    }
-  }
-
-  // Deferred param binding (HP-11): the walk records the accepted path's
-  // `:param`/`*` bindings onto these parallel stacks (pushed on descent, popped
-  // on backtrack) so params are materialized ONCE here on the accepted terminal
-  // — no eager bind + backtrack `Reflect.deleteProperty`. Reused from the
-  // router's pool when supplied (F-02) instead of allocated fresh.
-  const bindNames: string[] = walkPool ? walkPool.bindNames : [];
-  const bindValues: string[] = walkPool ? walkPool.bindValues : [];
-  // A pooled bindNames/bindValues array persists across calls — clear any
-  // leftover entries from a prior match before this walk starts (the walk
-  // itself pops everything it pushes on a clean miss or match, but a defensive
-  // clear here costs nothing on the common empty case and closes any future
-  // edit that might leave a stale entry behind).
-  if (walkPool) {
-    bindNames.length = 0;
-    bindValues.length = 0;
-  }
-
-  // The walk reads its segments out of the case-preserved path and folds each
-  // one for the lookup, so a bound value is always the text the client wrote and
-  // a fold can never shift a value's position.
-  const entry = matchNodeIndexed(
+  const resolved = walkAndResolveEntry(
     root,
     walkPath,
-    1, // Start after leading '/'
-    bindNames,
-    bindValues,
     method,
     decode,
     foldSegments,
-    walkPool
-  );
-  if (!entry) return null;
-
-  // Materialize params once on a bag whose prototype chain excludes
-  // `Object.prototype` (design.md D8): a param named
-  // `__proto__`/`constructor`/`prototype` binds as an OWN key with no prototype
-  // mutation, and no inherited member is visible on `ctx.params`. Derived from
-  // `NULL_PROTO` rather than `Object.create(null)` so the object keeps V8 fast
-  // properties and handler reads stay inline-cacheable. The bind count replaces
-  // the former `Object.keys` post-loop (HP-13); zero binds returns the shared
-  // frozen `EMPTY_PARAMS`.
-  const count = bindNames.length;
-  let params: Record<string, string>;
-  if (count === 0) {
-    params = EMPTY_PARAMS;
-  } else {
-    params = Object.create(NULL_PROTO) as Record<string, string>;
-    for (let i = 0; i < count; i++) {
-      const name = bindNames[i];
-      const value = bindValues[i];
-      if (name !== undefined && value !== undefined) params[name] = value;
-    }
-  }
+    walkPool,
+    undefined
+  ) as { readonly entry: HandlerEntry; readonly params: Record<string, string> } | null;
+  if (!resolved) return null;
 
   return {
-    handler: entry.handler,
-    params,
+    handler: resolved.entry.handler,
+    params: resolved.params,
     middleware: routerMiddleware,
-    executor: entry.executor,
+    executor: resolved.entry.executor,
   };
+}
+
+/**
+ * Zero-RouteMatch-allocation dispatch helper used by `createRoutesMiddleware`.
+ * Matches param/wildcard routes directly, populates `ctx.params`, and invokes
+ * the compiled executor without building any transient wrapper object.
+ */
+export function dispatchParamRoute(
+  state: MatchState,
+  method: HttpMethod,
+  walkPath: string,
+  foldSegments: boolean,
+  hasPercent: boolean,
+  ctx: Context
+): Promise<void> | null {
+  if (!state.hasParamRoutes) return null;
+
+  const entry = walkAndResolveEntry(
+    state.root,
+    walkPath,
+    method,
+    state.decode && hasPercent,
+    foldSegments,
+    state.walkPool,
+    ctx
+  ) as HandlerEntry | null;
+  if (!entry) return null;
+
+  return entry.executor
+    ? entry.executor(ctx)
+    : Promise.resolve(entry.handler(ctx, NOOP_NEXT));
 }
 
 /**
@@ -210,6 +459,9 @@ export function matchRoute(
 export interface MatchState {
   readonly root: TrieNode;
   readonly staticRoutes: StaticRouteMap;
+  readonly staticGet?: Map<string, HandlerEntry>;
+  readonly staticPost?: Map<string, HandlerEntry>;
+  hasParamRoutes: boolean;
   readonly caseSensitive: boolean;
   readonly strict: boolean;
   readonly decode: boolean;

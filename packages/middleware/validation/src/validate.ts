@@ -12,11 +12,18 @@
  */
 
 import { ValidationError, type ValidationIssue } from '@nextrush/errors';
-import type { Context, Middleware, Next } from '@nextrush/types';
-import { ROUTE_METADATA, type MetadataContribution } from '@nextrush/types';
-import { runSchema } from './run-schema.js';
-import type { StandardSchemaV1 } from '@nextrush/types';
-import type { RequestSchemas, ValidateOptions, ValidatedAccessor, ValidatedInput, ValidationTarget } from './types.js';
+import {
+  BODY_READER,
+  ROUTE_METADATA,
+  type BodyReaderCarrier,
+  type Context,
+  type MetadataContribution,
+  type Middleware,
+  type Next,
+  type StandardSchemaV1,
+} from '@nextrush/types';
+import { runSchemaSyncOrAsync } from './run-schema.js';
+import type { RequestSchemas, ValidateOptions, ValidatedAccessor, ValidatedInput } from './types.js';
 
 /**
  * The `ctx.state` key holding the coerced values. Exported only so `validated()`
@@ -57,8 +64,36 @@ export function validate(
 
   assertValidErrorStatus(errorStatus);
 
-  const middleware: Middleware = async (ctx: Context, next: Next): Promise<void> => {
-    const issues: ValidationIssue[] = [];
+  const bodySchema = schemas.body;
+  const querySchema = schemas.query;
+  const paramsSchema = schemas.params;
+
+  const middleware: Middleware = (ctx: Context, next: Next): Promise<void> => {
+    let bodyValue: unknown;
+    if (bodySchema) {
+      const reader = (ctx as BodyReaderCarrier)[BODY_READER];
+      const eagerBody = (ctx as { body?: unknown }).body;
+      if (reader !== undefined || eagerBody === undefined) {
+        return continueValidationAsync(
+          ctx,
+          next,
+          schemas,
+          errorStatus,
+          -1,
+          ctx.readBody(),
+          undefined,
+          undefined,
+          false,
+          false,
+          undefined,
+          false,
+          undefined
+        );
+      }
+      bodyValue = eagerBody;
+    }
+
+    let issues: ValidationIssue[] | undefined;
     let anyFailed = false;
     let coercedBody: unknown;
     let bodyValidated = false;
@@ -67,83 +102,66 @@ export function validate(
     let coercedParams: unknown;
     let paramsValidated = false;
 
-    // Validate every target before mutating anything, so a later failure never
-    // leaves ctx.body half-updated (atomic).
-    if (schemas.body) {
-      // A body schema must consume the body explicitly: under lazy parsing
-      // (RFC-047) `ctx.body` throws until `readBody()` resolves. In eager mode
-      // this resolves from the already-parsed value.
-      const source = await ctx.readBody();
+    for (let i = 0; i < 3; i++) {
+      const schema = i === 0 ? bodySchema : i === 1 ? querySchema : paramsSchema;
+      if (!schema) continue;
+      const target = i === 0 ? 'body' : i === 1 ? 'query' : 'params';
+      const value = i === 0 ? bodyValue : i === 1 ? ctx.query : ctx.params;
 
-      // Without a body parser installed, `readBody()` resolves to `undefined`
-      // even for a request that clearly carries a body. Reporting that as
-      // "expected object, received undefined" sends the developer hunting for a
-      // schema bug when the real cause is a missing `bodyParser()`. Name the
-      // actual cause instead.
-      if (source === undefined && hasUnparsedBody(ctx)) {
-        throw new Error(
-          'validate(): the request has a body but ctx.readBody() resolved to undefined. ' +
-            'A body schema requires a body parser — install one before this middleware, ' +
-            "e.g. `app.use(bodyParser())` from '@nextrush/body-parser'."
-        );
-      }
-
-      const outcome = await check(schemas.body, source, 'body', issues);
-      if (outcome.ok) {
-        coercedBody = outcome.value;
-        bodyValidated = true;
-      } else {
-        anyFailed = true;
-      }
-    }
-    if (schemas.query) {
-      const outcome = await check(schemas.query, ctx.query, 'query', issues);
-      if (outcome.ok) {
-        coercedQuery = outcome.value;
-        queryValidated = true;
-      } else {
-        anyFailed = true;
-      }
-    }
-    if (schemas.params) {
-      const outcome = await check(schemas.params, ctx.params, 'params', issues);
-      if (outcome.ok) {
-        coercedParams = outcome.value;
-        paramsValidated = true;
-      } else {
-        anyFailed = true;
+      try {
+        const res = runSchemaSyncOrAsync(schema, value, target);
+        if (res instanceof Promise) {
+          return continueValidationAsync(
+            ctx,
+            next,
+            schemas,
+            errorStatus,
+            i,
+            res,
+            bodyValue,
+            issues,
+            anyFailed,
+            bodyValidated,
+            coercedBody,
+            queryValidated,
+            coercedQuery
+          );
+        }
+        if (i === 0) {
+          coercedBody = res;
+          bodyValidated = true;
+        } else if (i === 1) {
+          coercedQuery = res;
+          queryValidated = true;
+        } else {
+          coercedParams = res;
+          paramsValidated = true;
+        }
+      } catch (err) {
+        if (err instanceof ValidationError) {
+          issues = appendIssues(issues, err.issues);
+          anyFailed = true;
+        } else {
+          return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+        }
       }
     }
 
-    // Track failure explicitly rather than via `issues.length`: a schema that
-    // signals failure with an empty issues array must still reject, never pass
-    // silently.
     if (anyFailed) {
-      throw new ValidationError(issues, 'Validation failed', errorStatus);
+      return Promise.reject(new ValidationError(issues ?? [], 'Validation failed', errorStatus));
     }
 
-    if (bodyValidated) {
-      ctx.body = coercedBody;
-    }
+    commitValidated(
+      ctx,
+      bodyValidated,
+      coercedBody,
+      queryValidated,
+      coercedQuery,
+      paramsValidated,
+      coercedParams
+    );
 
-    // Expose the coerced values for every configured target. `ctx.query` and
-    // `ctx.params` are NOT written back: they are declared as string maps, so a
-    // coerced number there would make TypeScript disagree with the runtime.
-    // `ctx.state` is `unknown`-valued, so storing the coerced objects is honest.
-    //
-    // Merge with anything an earlier `validate()` on the same route already
-    // stored, so stacking `validate({ params })` then `validate({ query })`
-    // keeps both instead of the second silently clobbering the first.
-    const state = ((ctx as { state?: Record<string, unknown> }).state ??= {});
-    const previous = state[VALIDATED_STATE_KEY];
-    const validatedInput: ValidatedInput =
-      previous !== null && typeof previous === 'object' ? { ...previous } : {};
-    if (bodyValidated) validatedInput.body = coercedBody;
-    if (queryValidated) validatedInput.query = coercedQuery;
-    if (paramsValidated) validatedInput.params = coercedParams;
-    state[VALIDATED_STATE_KEY] = validatedInput;
-
-    await next();
+    return next();
   };
 
   // Contribute the request schemas to the route metadata system, read by
@@ -155,6 +173,133 @@ export function validate(
   });
 
   return middleware;
+}
+
+function appendIssues(
+  issues: ValidationIssue[] | undefined,
+  nextIssues: readonly ValidationIssue[]
+): ValidationIssue[] {
+  if (issues === undefined) {
+    return [...nextIssues];
+  }
+  issues.push(...nextIssues);
+  return issues;
+}
+
+function commitValidated(
+  ctx: Context,
+  bodyValidated: boolean,
+  coercedBody: unknown,
+  queryValidated: boolean,
+  coercedQuery: unknown,
+  paramsValidated: boolean,
+  coercedParams: unknown
+): void {
+  if (bodyValidated) {
+    ctx.body = coercedBody;
+  }
+
+  // Expose the coerced values for every configured target. `ctx.query` and
+  // `ctx.params` are NOT written back: they are declared as string maps, so a
+  // coerced number there would make TypeScript disagree with the runtime.
+  // `ctx.state` is `unknown`-valued, so storing the coerced objects is honest.
+  //
+  // Merge with anything an earlier `validate()` on the same route already
+  // stored, so stacking `validate({ params })` then `validate({ query })`
+  // keeps both instead of the second silently clobbering the first.
+  const state = ((ctx as { state?: Record<string, unknown> }).state ??= {});
+  const previous = state[VALIDATED_STATE_KEY];
+  const validatedInput: ValidatedInput =
+    previous !== null && typeof previous === 'object' ? { ...previous } : {};
+  if (bodyValidated) validatedInput.body = coercedBody;
+  if (queryValidated) validatedInput.query = coercedQuery;
+  if (paramsValidated) validatedInput.params = coercedParams;
+  state[VALIDATED_STATE_KEY] = validatedInput;
+}
+
+async function continueValidationAsync(
+  ctx: Context,
+  next: Next,
+  schemas: RequestSchemas,
+  errorStatus: number,
+  startIdx: number,
+  pending: Promise<unknown>,
+  bodyValueArg: unknown,
+  issuesArg: ValidationIssue[] | undefined,
+  anyFailedArg: boolean,
+  bodyValidatedArg: boolean,
+  coercedBodyArg: unknown,
+  queryValidatedArg: boolean,
+  coercedQueryArg: unknown
+): Promise<void> {
+  let bodyValue = bodyValueArg;
+  let issues = issuesArg;
+  let anyFailed = anyFailedArg;
+  let bodyValidated = bodyValidatedArg;
+  let coercedBody = coercedBodyArg;
+  let queryValidated = queryValidatedArg;
+  let coercedQuery = coercedQueryArg;
+  let paramsValidated = false;
+  let coercedParams: unknown;
+
+  let i = startIdx;
+  if (i === -1) {
+    bodyValue = await pending;
+    if (bodyValue === undefined && hasUnparsedBody(ctx)) {
+      throw new Error(
+        'validate(): the request has a body but ctx.readBody() resolved to undefined. ' +
+          'A body schema requires a body parser — install one before this middleware, ' +
+          "e.g. `app.use(bodyParser())` from '@nextrush/body-parser'."
+      );
+    }
+    i = 0;
+  }
+
+  for (; i < 3; i++) {
+    const schema = i === 0 ? schemas.body : i === 1 ? schemas.query : schemas.params;
+    if (!schema) continue;
+    const target = i === 0 ? 'body' : i === 1 ? 'query' : 'params';
+    const value = i === 0 ? bodyValue : i === 1 ? ctx.query : ctx.params;
+
+    try {
+      const validated = await (i === startIdx
+        ? pending
+        : runSchemaSyncOrAsync(schema, value, target));
+      if (i === 0) {
+        coercedBody = validated;
+        bodyValidated = true;
+      } else if (i === 1) {
+        coercedQuery = validated;
+        queryValidated = true;
+      } else {
+        coercedParams = validated;
+        paramsValidated = true;
+      }
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        issues = appendIssues(issues, err.issues);
+        anyFailed = true;
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  if (anyFailed) {
+    throw new ValidationError(issues ?? [], 'Validation failed', errorStatus);
+  }
+
+  commitValidated(
+    ctx,
+    bodyValidated,
+    coercedBody,
+    queryValidated,
+    coercedQuery,
+    paramsValidated,
+    coercedParams
+  );
+
+  return next();
 }
 
 /**
@@ -243,32 +388,6 @@ function assertValidErrorStatus(errorStatus: number): void {
         `(a validation failure is a client error, never a success or a server fault). ` +
         `Received: ${String(errorStatus)}.`
     );
-  }
-}
-
-type CheckResult = { ok: true; value: unknown } | { ok: false };
-
-/**
- * Run one schema and accumulate any validation issues rather than throwing
- * immediately, so issues from all targets aggregate into a single error.
- * A non-validation error (a schema whose `validate()` itself throws) is
- * unexpected and propagates untouched — it is not swallowed into the 400.
- */
-async function check(
-  schema: StandardSchemaV1,
-  value: unknown,
-  target: ValidationTarget,
-  issues: ValidationIssue[]
-): Promise<CheckResult> {
-  try {
-    const validated = await runSchema(schema, value, target);
-    return { ok: true, value: validated };
-  } catch (err) {
-    if (err instanceof ValidationError) {
-      issues.push(...err.issues);
-      return { ok: false };
-    }
-    throw err;
   }
 }
 

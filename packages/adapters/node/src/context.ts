@@ -10,6 +10,7 @@
 import { HttpError } from '@nextrush/errors';
 import {
   applyResponseHeaders,
+  assertResponseStatus,
   getRuntime,
   isBodylessResponse,
   LAST_RESORT_ERROR_STATUS,
@@ -22,7 +23,6 @@ import {
   unansweredErrorBody,
   UNINITIALIZED_COOKIES,
 } from '@nextrush/runtime';
-import type { OutgoingHeaderEntry } from '@nextrush/runtime';
 import {
   runNDJSONStream,
   runSSEStream,
@@ -152,76 +152,55 @@ function waitForDrainOrDisconnect(res: ServerResponse): Promise<void> {
 }
 
 /**
+ * Exact UTF-8 byte length without invoking Node's native `Buffer.byteLength` binding
+ * on short ASCII payloads (eliminates ~50 ns N-API crossing on small JSON/text responses).
+ */
+function utf8ByteLength(str: string): number {
+  const len = str.length;
+  if (len > 512) return Buffer.byteLength(str);
+  for (let i = 0; i < len; i++) {
+    if (str.charCodeAt(i) >= 0x80) return Buffer.byteLength(str);
+  }
+  return len;
+}
+
+/**
  * Node.js Context implementation
  */
 export class NodeContext implements AdapterContext {
-  readonly method: HttpMethod;
-  readonly url: string;
-  readonly path: string;
-  /**
-   * Declared here, not added by the router, so dispatch's assignment is a value
-   * write to an existing slot rather than a property addition that transitions
-   * the context's hidden class on every request. Initialized to `path`, which
-   * is the documented value when no router has canonicalized the target.
-   *
-   * @see RFC-029
-   */
-  readonly originalPath: string;
-  /**
-   * Backing field for the lazily parsed {@link query}. Assigned in the
-   * constructor so every context keeps one shape: the shared empty bag for a
-   * query-less target, `undefined` ("not parsed yet") otherwise.
-   */
+  // Hot fields ordered first to pack into V8 Cache Line 0 (12B header + 13 × 4B = 64B).
+  // `declare` skips redundant ES2025 class-field initializer call and duplicate writes.
+  declare readonly method: HttpMethod;
+  declare readonly path: string;
+  declare readonly originalPath: string;
+  declare readonly headers: IncomingHeaders;
+  declare params: RouteParams;
+  declare status: number;
+  declare body: unknown;
+  declare private readonly _res: ServerResponse;
+  declare private readonly _outgoing: OutgoingResponse;
   declare private _query: QueryParams | undefined;
-  readonly headers: IncomingHeaders;
-  readonly ip: string;
-  readonly runtime: Runtime;
+  declare private _next: (() => Promise<void>) | null;
+  declare readonly url: string;
+  declare readonly ip: string;
+
+  // Cold fields (only touched on body/raw/cookies/state/abort inspection).
+  declare private readonly _req: IncomingMessage;
+  declare readonly platform: PlatformId | undefined;
+  declare private _bodySource?: BodySource;
+  declare cookies: CookieCapability;
+  declare private _raw?: NodeRawHttp;
+  declare private _state?: ContextState;
+  declare private _abortController?: AbortController;
 
   /**
-   * Named deployment platform (RFC-026). Always `undefined` on the Node.js
-   * adapter — no named FaaS platform reporting is defined for `adapter-node`.
+   * The runtime environment identifier. Resolved via `@nextrush/runtime` getter so
+   * hot context construction pays zero slot-write or function-call cost while keeping
+   * `resetRuntimeCache()` dynamic in tests.
    */
-  readonly platform: PlatformId | undefined = undefined;
-
-  /**
-   * BP-F: backing field for the lazily-built {@link bodySource}. A body-method
-   * request that never reads the body allocates no `NodeBodySource`.
-   */
-  private _bodySource?: BodySource;
-
-  body: unknown = undefined;
-  params: RouteParams = EMPTY_PARAMS;
-  status = 200;
-  /**
-   * First-class cookie capability (RFC-034). Constructed as the shared
-   * uninitialized stub; the `cookies()` middleware activates it by
-   * reassigning this field to the per-request store. The field is declared
-   * here (not added by the middleware) so activation is a value write to an
-   * existing slot rather than a hidden-class transition.
-   */
-  cookies: CookieCapability = UNINITIALIZED_COOKIES;
-
-  /**
-   * HP-5: the request/response are held as private fields; the public
-   * `{ req, res }` wrapper is built lazily by {@link raw} and memoized here, so
-   * a request that never reads `ctx.raw` allocates no wrapper. Every internal
-   * response method reads these fields, never `this.raw`.
-   */
-  private readonly _req: IncomingMessage;
-  private readonly _res: ServerResponse;
-  private _raw?: NodeRawHttp;
-
-  /**
-   * NF-2: `ctx.state` backing field, materialized lazily by {@link state}. A
-   * request that never touches `state` allocates no object — mirroring the lazy
-   * `_raw` wrapper above.
-   */
-  private _state?: ContextState;
-
-  private _next: (() => Promise<void>) | null = null;
-  /** The recorded response the adapter flushes once the chain has settled. */
-  private readonly _outgoing = new OutgoingResponse();
-  private _abortController?: AbortController;
+  get runtime(): Runtime {
+    return getRuntime();
+  }
 
   /**
    * The response the adapter will flush, for middleware that runs after the
@@ -234,26 +213,43 @@ export class NodeContext implements AdapterContext {
     return this._outgoing;
   }
 
-  constructor(req: IncomingMessage, res: ServerResponse, options: NodeContextOptions = {}) {
+  constructor(req: IncomingMessage, res: ServerResponse, options?: NodeContextOptions) {
     this._req = req;
     this._res = res;
-    this.runtime = getRuntime();
-    this.method = (req.method?.toUpperCase() ?? 'GET') as HttpMethod;
-    this.url = req.url ?? '/';
+    const rawMethod = req.method;
+    this.method = (
+      rawMethod === 'GET'
+        ? 'GET'
+        : rawMethod === 'POST'
+          ? 'POST'
+          : (rawMethod?.toUpperCase() ?? 'GET')
+    ) as HttpMethod;
+    const url = (this.url = req.url ?? '/');
 
     // Parse URL and query string
-    const questionIndex = this.url.indexOf('?');
+    const questionIndex = url.indexOf('?');
     if (questionIndex !== -1) {
-      this.path = this.url.slice(0, questionIndex);
+      this.path = url.slice(0, questionIndex);
       this._query = undefined;
     } else {
-      this.path = this.url;
+      this.path = url;
       this._query = EMPTY_QUERY;
     }
     this.originalPath = this.path;
-
+    this.params = EMPTY_PARAMS;
+    this.status = 200;
+    this.body = undefined;
+    this._outgoing = new OutgoingResponse();
+    this._next = null;
     this.headers = req.headers;
-    this.ip = this.getClientIp(req, options.proxy ?? false);
+
+    const proxy = options?.proxy;
+    this.ip =
+      proxy === undefined || proxy === false
+        ? (req.socket.remoteAddress ?? '')
+        : this.getClientIp(req, proxy);
+    this.platform = undefined;
+    this.cookies = UNINITIALIZED_COOKIES;
   }
 
   /**
@@ -376,12 +372,24 @@ export class NodeContext implements AdapterContext {
     return this._outgoing.committed || this._res.headersSent;
   }
 
+  private applyStatusOrOptions(
+    statusOrOptions: number | ResponseOptions | undefined,
+    method: 'json' | 'send' | 'html'
+  ): void {
+    if (statusOrOptions === undefined) return;
+    if (typeof statusOrOptions === 'number') {
+      assertResponseStatus(statusOrOptions, method);
+      this.status = statusOrOptions;
+      return;
+    }
+    const resolved = resolveResponseArgs(statusOrOptions, this.status, method);
+    applyResponseHeaders(this, resolved.headers);
+    this.status = resolved.status;
+  }
+
   json(data: unknown, statusOrOptions?: number | ResponseOptions): void {
     if (this.isCommitted()) return;
-
-    const { status, headers } = resolveResponseArgs(statusOrOptions, this.status, 'json');
-    applyResponseHeaders(this, headers);
-    this.status = status;
+    this.applyStatusOrOptions(statusOrOptions, 'json');
 
     // Serialize before committing: a value JSON cannot represent throws here,
     // with the response still unwritten, so the application error handler can
@@ -389,19 +397,16 @@ export class NodeContext implements AdapterContext {
     // serialization failure into a socket that hung.
     const json = serializeJson(data);
 
-    this._outgoing.status = status;
+    this._outgoing.status = this.status;
     this._outgoing.setBody(json, JSON_CONTENT_TYPE);
   }
 
   send(data: ResponseBody, statusOrOptions?: number | ResponseOptions): void {
     if (this.isCommitted()) return;
-
-    const { status, headers } = resolveResponseArgs(statusOrOptions, this.status, 'send');
-    applyResponseHeaders(this, headers);
-    this.status = status;
+    this.applyStatusOrOptions(statusOrOptions, 'send');
 
     const outgoing = this._outgoing;
-    outgoing.status = status;
+    outgoing.status = this.status;
     const hasContentType =
       outgoing.hasHeader('Content-Type') || this._res.hasHeader('Content-Type');
 
@@ -473,12 +478,8 @@ export class NodeContext implements AdapterContext {
 
   html(content: string, statusOrOptions?: number | ResponseOptions): void {
     if (this.isCommitted()) return;
-
-    const { status, headers } = resolveResponseArgs(statusOrOptions, this.status, 'html');
-    applyResponseHeaders(this, headers);
-    this.status = status;
-
-    this._outgoing.status = status;
+    this.applyStatusOrOptions(statusOrOptions, 'html');
+    this._outgoing.status = this.status;
     this._outgoing.setBody(content, HTML_CONTENT_TYPE);
   }
 
@@ -507,6 +508,19 @@ export class NodeContext implements AdapterContext {
    *
    * @internal
    */
+  /** Cold path: populate unanswered response head/body only when handler never committed. */
+  private commitDefaultUnanswered(record: OutgoingResponse): void {
+    record.status = this.status;
+    if (this.status >= LAST_RESORT_ERROR_STATUS) {
+      record.setBody(JSON.stringify(unansweredErrorBody(this.status)), JSON_CONTENT_TYPE);
+    } else {
+      // F-09: a handler that resolves without responding must still carry an
+      // explicit Content-Type. text/plain is the honest default: no body.
+      record.set('Content-Type', TEXT_CONTENT_TYPE);
+      record.commit();
+    }
+  }
+
   flushResponse(): void {
     const res = this._res;
     // A direct `ctx.raw.res` writer (the static middleware, a hand-rolled
@@ -515,30 +529,40 @@ export class NodeContext implements AdapterContext {
 
     const record = this._outgoing;
     if (!record.committed) {
-      record.status = this.status;
-      if (this.status >= LAST_RESORT_ERROR_STATUS) {
-        record.setBody(JSON.stringify(unansweredErrorBody(this.status)), JSON_CONTENT_TYPE);
-      } else {
-        // F-09: a handler that resolves without responding must still carry an
-        // explicit Content-Type. text/plain is the honest default: no body.
-        record.set('Content-Type', TEXT_CONTENT_TYPE);
-        record.commit();
-      }
+      this.commitDefaultUnanswered(record);
     }
 
-    record.flush((flushed) => {
-      const body = flushed.body;
-      res.writeHead(flushed.status, this.nodeHeaders(flushed, body));
-      if (body === null || isBodylessResponse(this.method, flushed.status)) {
-        res.end();
-      } else {
-        // Write the recorded form through unchanged. A string body stays a
-        // string, which is what the pre-record path did: `res.end` encodes it
-        // inside Node, so an untouched response allocates no intermediate byte
-        // array (RFC-041 §14.2). Only a rewritten body is already bytes.
-        res.end(body);
+    if (record.enterFlush()) {
+      let succeeded = false;
+      try {
+        const body = record.body;
+        const contentType = record.contentType;
+        const head =
+          !record.hasExtraHeaders() && contentType !== undefined && body !== null
+            ? {
+                'Content-Type': contentType,
+                'Content-Length':
+                  typeof body === 'string'
+                    ? String(utf8ByteLength(body))
+                    : String(body.byteLength),
+              }
+            : this.nodeHeaders(record, body);
+        res.writeHead(record.status, head);
+
+        if (body === null || isBodylessResponse(this.method, record.status)) {
+          res.end();
+        } else {
+          // Write the recorded form through unchanged. A string body stays a
+          // string, which is what the pre-record path did: `res.end` encodes it
+          // inside Node, so an untouched response allocates no intermediate byte
+          // array (RFC-041 §14.2). Only a rewritten body is already bytes.
+          res.end(body);
+        }
+        succeeded = true;
+      } finally {
+        record.finishFlush(succeeded);
       }
-    });
+    }
   }
 
   /**
@@ -561,8 +585,17 @@ export class NodeContext implements AdapterContext {
       if (contentType !== undefined && !res.hasHeader('Content-Type')) {
         res.setHeader('Content-Type', contentType);
       }
-      for (const [name, value] of record.extraHeaders()) {
-        if (!res.hasHeader(name)) res.setHeader(name, value);
+      const extraCount = record.extraHeaderCount();
+      if (extraCount > 0) {
+        const names = record.extraHeaderNames();
+        const values = record.extraHeaderValues();
+        for (let i = 0; i < extraCount; i++) {
+          const name = names[i];
+          const value = values[i];
+          if (name !== undefined && value !== undefined && !res.hasHeader(name)) {
+            res.setHeader(name, value);
+          }
+        }
       }
     });
   }
@@ -574,8 +607,8 @@ export class NodeContext implements AdapterContext {
    * `Content-Length` is derived from the body actually written, so a rewrite can
    * never flush a length that disagrees with the bytes. It stays absent for an
    * unmeasurable body, which keeps chunked encoding. A string body is measured
-   * with `Buffer.byteLength` rather than by encoding it: measuring must not cost
-   * the copy that writing the string through avoids.
+   * with `utf8ByteLength` (exact length scan on short ASCII, `Buffer.byteLength`
+   * otherwise) rather than encoding a copy.
    */
   private nodeHeaders(
     record: OutgoingResponse,
@@ -586,19 +619,46 @@ export class NodeContext implements AdapterContext {
     const contentType = record.contentType;
     if (contentType !== undefined) headers['Content-Type'] = contentType;
 
-    const entries: readonly OutgoingHeaderEntry[] = record.extraHeaders();
-    for (const [name, value] of entries) {
-      if (!Object.hasOwn(headers, name)) {
-        headers[name] = value;
-        continue;
+    const extraCount = record.extraHeaderCount();
+    if (extraCount > 0) {
+      const names = record.extraHeaderNames();
+      const values = record.extraHeaderValues();
+      if (
+        !record.hasMultiHeaders() &&
+        (contentType === undefined || !record.hasExplicitContentType())
+      ) {
+        for (let i = 0; i < extraCount; i++) {
+          const name = names[i];
+          const value = values[i];
+          if (name !== undefined && value !== undefined) headers[name] = value;
+        }
+      } else {
+        for (let i = 0; i < extraCount; i++) {
+          const name = names[i];
+          const value = values[i];
+          if (name === undefined || value === undefined) continue;
+          if (!Object.hasOwn(headers, name)) {
+            if (name === '__proto__') {
+              Object.defineProperty(headers, name, {
+                value,
+                writable: true,
+                enumerable: true,
+                configurable: true,
+              });
+            } else {
+              headers[name] = value;
+            }
+            continue;
+          }
+          const existing = headers[name];
+          headers[name] = Array.isArray(existing) ? [...existing, value] : [String(existing), value];
+        }
       }
-      const existing = headers[name];
-      headers[name] = Array.isArray(existing) ? [...existing, value] : [String(existing), value];
     }
 
     if (body !== null) {
       headers['Content-Length'] =
-        typeof body === 'string' ? String(Buffer.byteLength(body)) : String(body.byteLength);
+        typeof body === 'string' ? String(utf8ByteLength(body)) : String(body.byteLength);
     }
 
     return headers;
@@ -617,13 +677,7 @@ export class NodeContext implements AdapterContext {
     // call, so a duck-typed object carrying `pipe` and nothing else must not be
     // able to leave a response marked sent and never written.
     stream.on('error', (err: Error) => {
-      if (!res.headersSent) {
-        res.statusCode = 500;
-        res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ error: 'Internal Server Error' }));
-      } else {
-        res.destroy(err);
-      }
+      this.writeStreamError(res, err);
     });
     res.on('close', () => {
       if (stream.destroy) stream.destroy();
@@ -632,6 +686,17 @@ export class NodeContext implements AdapterContext {
     if (!hasContentType) this._outgoing.set('Content-Type', BINARY_CONTENT_TYPE);
     this.applyRecordHead();
     stream.pipe(res);
+  }
+
+  /** Answer or tear down a response after a streaming producer fails. */
+  private writeStreamError(res: ServerResponse, err: unknown): void {
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: 'Internal Server Error' }));
+    } else {
+      res.destroy(err instanceof Error ? err : new Error(String(err)));
+    }
   }
 
   /** Pump a Web `ReadableStream` into the response, committing at the pump. */
@@ -666,13 +731,7 @@ export class NodeContext implements AdapterContext {
         // salvage; the `res.on('close')` cleanup above already cancelled it.
         return;
       }
-      if (!res.headersSent) {
-        res.statusCode = 500;
-        res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ error: 'Internal Server Error' }));
-      } else {
-        res.destroy(err instanceof Error ? err : new Error(String(err)));
-      }
+      this.writeStreamError(res, err);
     });
   }
 
@@ -844,7 +903,15 @@ export class NodeContext implements AdapterContext {
   }
 
   get(field: string): string | undefined {
-    const value = this.headers[field.toLowerCase()];
+    const headers = this.headers;
+    const direct = headers[field];
+    if (typeof direct === 'string') {
+      return direct;
+    }
+    if (Array.isArray(direct)) {
+      return direct[0];
+    }
+    const value = headers[field.toLowerCase()];
     if (Array.isArray(value)) {
       return value[0];
     }

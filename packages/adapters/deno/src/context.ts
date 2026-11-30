@@ -34,6 +34,8 @@ import { runNDJSONStream, runSSEStream, runTextStream } from '@nextrush/stream';
  * const response = ctx.getResponse();
  * ```
  */
+const DENO_STREAMS = Object.freeze({ runTextStream, runSSEStream, runNDJSONStream });
+
 export class DenoContext extends WebContextBase {
   constructor(
     request: Request,
@@ -55,7 +57,7 @@ export class DenoContext extends WebContextBase {
     const ip: string | (() => string) =
       proxy === false ? direct : () => getClientIp(request, direct(), proxy);
 
-    super(request, ip, getRuntime(), { runTextStream, runSSEStream, runNDJSONStream });
+    super(request, ip, getRuntime(), DENO_STREAMS);
   }
 }
 

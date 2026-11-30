@@ -34,11 +34,13 @@ import { runNDJSONStream, runSSEStream, runTextStream } from '@nextrush/stream';
  * const response = ctx.getResponse();
  * ```
  */
+const BUN_STREAMS = Object.freeze({ runTextStream, runSSEStream, runNDJSONStream });
+
 export class BunContext extends WebContextBase {
-  #request: Request;
-  #proxy: ProxyTrust;
-  #server?: ReturnType<typeof Bun.serve>;
-  #resolvedIp: string | undefined;
+  declare private readonly _request: Request;
+  declare private readonly _proxy: ProxyTrust;
+  declare private readonly _server?: ReturnType<typeof Bun.serve>;
+  declare private _resolvedIp: string | undefined;
 
   constructor(
     request: Request,
@@ -71,23 +73,24 @@ export class BunContext extends WebContextBase {
           ? direct
           : () => getClientIp(request, typeof direct === 'string' ? direct : direct(), proxy);
 
-    super(request, ip, getRuntime(), { runTextStream, runSSEStream, runNDJSONStream });
+    super(request, ip, getRuntime(), BUN_STREAMS);
 
-    this.#request = request;
-    this.#proxy = proxy;
-    this.#server = clientIp === undefined ? server : undefined;
+    this._request = request;
+    this._proxy = proxy;
+    this._server = clientIp === undefined ? server : undefined;
+    this._resolvedIp = undefined;
   }
 
   override get ip(): string {
-    if (this.#server === undefined) {
+    if (this._server === undefined) {
       return super.ip;
     }
-    if (this.#resolvedIp === undefined) {
-      const direct = this.#server.requestIP(this.#request)?.address ?? '';
-      this.#resolvedIp =
-        this.#proxy === false ? direct : getClientIp(this.#request, direct, this.#proxy);
+    if (this._resolvedIp === undefined) {
+      const direct = this._server.requestIP(this._request)?.address ?? '';
+      this._resolvedIp =
+        this._proxy === false ? direct : getClientIp(this._request, direct, this._proxy);
     }
-    return this.#resolvedIp;
+    return this._resolvedIp;
   }
 }
 

@@ -66,6 +66,28 @@ export function isJsonContentType(contentType: string | undefined): boolean {
   if (!contentType) {
     return false;
   }
+  if (
+    contentType === 'application/json' ||
+    contentType === 'application/json; charset=utf-8'
+  ) {
+    return true;
+  }
+  if ((contentType.charCodeAt(0) | 0x20) !== 0x61) {
+    return false;
+  }
+  if (contentType.startsWith('application/')) {
+    const semi = contentType.indexOf(';', 12);
+    const end = semi === -1 ? contentType.length : semi;
+    if (end === 16 && contentType.startsWith('json', 12)) {
+      return true;
+    }
+    if (end >= 17 && contentType.startsWith('+json', end - 5)) {
+      return true;
+    }
+    if (end > 12 && (contentType.charCodeAt(end - 1) | 0x20) !== 0x6e) {
+      return false;
+    }
+  }
   return PATTERNS.JSON_CONTENT_TYPE.test(contentType);
 }
 
@@ -87,6 +109,22 @@ export function matchContentType(
 ): boolean {
   if (!contentType) {
     return false;
+  }
+
+  // Fast path for single exact-type matchers (common in json/urlencoded routes)
+  if (types.length === 1) {
+    const single = types[0];
+    if (single !== undefined && single !== '*/*' && !single.endsWith('/*')) {
+      if (contentType === single) return true;
+      const sLen = single.length;
+      if (
+        contentType.length > sLen &&
+        contentType.charCodeAt(sLen) === 0x3b &&
+        contentType.startsWith(single)
+      ) {
+        return true;
+      }
+    }
   }
 
   // Extract base type without parameters

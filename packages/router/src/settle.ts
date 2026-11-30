@@ -31,21 +31,28 @@ type BinaryOrStream = Uint8Array | ArrayBuffer | ReadableStream | NodeStreamLike
 export function settleHandlerReturn(ctx: Context, value: unknown): void | Promise<void> {
   if (value === undefined || ctx.responded) return;
 
-  if (value instanceof Response) return adoptResponse(ctx, value);
+  if (typeof value === 'object') {
+    if (value === null) {
+      ctx.json(null);
+      return;
+    }
+    const ctor = value.constructor;
+    // Fast path for plain JSON objects & arrays (skips 4 instanceof walks on the 99% case).
+    if (ctor === Array || (ctor === Object && (value as { pipe?: unknown }).pipe === undefined)) {
+      ctx.json(value);
+      return;
+    }
+    if (value instanceof Response) return adoptResponse(ctx, value);
+    if (isBinaryOrStream(value)) {
+      ctx.send(value);
+      return;
+    }
+    ctx.json(value);
+    return;
+  }
+
   if (typeof value === 'string') {
     ctx.send(value);
-    return;
-  }
-  if (isBinaryOrStream(value)) {
-    ctx.send(value);
-    return;
-  }
-  if (value === null) {
-    ctx.json(null);
-    return;
-  }
-  if (typeof value === 'object') {
-    ctx.json(value);
     return;
   }
   if (

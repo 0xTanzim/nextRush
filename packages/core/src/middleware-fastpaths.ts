@@ -24,6 +24,36 @@ import type { ComposedMiddleware } from './middleware';
  */
 export const MULTIPLE_NEXT_MESSAGE = 'next() called multiple times';
 
+function rejectSyncError(err: unknown): Promise<void> {
+  return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+}
+
+function invokeUnrolledStep(
+  mw: Middleware,
+  ctx: Context,
+  stepNext: Next,
+  restoreNext: Next
+): Promise<void> {
+  if (ctx.setNext) {
+    ctx.setNext(stepNext);
+  }
+  try {
+    const result = mw(ctx, stepNext);
+    if (result === undefined || result === RESOLVED) {
+      if (ctx.setNext) {
+        ctx.setNext(restoreNext);
+      }
+      return RESOLVED;
+    }
+    return Promise.resolve(result);
+  } catch (err: unknown) {
+    if (ctx.setNext) {
+      ctx.setNext(restoreNext);
+    }
+    return rejectSyncError(err);
+  }
+}
+
 /**
  * Emit the double-response warning for the middleware at `index`.
  */
@@ -88,7 +118,7 @@ export function createSingleMiddlewareRunner(
       const result = only(ctx, nextFn);
       return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
     } catch (err: unknown) {
-      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+      return rejectSyncError(err);
     }
   };
 }
@@ -134,24 +164,7 @@ export function createTwoMiddlewareRunner(
       if (warnDoubleResponse && ctx.responded) {
         emitDoubleResponseWarning(0);
       }
-      if (ctx.setNext) {
-        ctx.setNext(next1);
-      }
-      try {
-        const result = second(ctx, next1);
-        if (result === undefined || result === RESOLVED) {
-          if (ctx.setNext) {
-            ctx.setNext(next0);
-          }
-          return RESOLVED;
-        }
-        return Promise.resolve(result);
-      } catch (err: unknown) {
-        if (ctx.setNext) {
-          ctx.setNext(next0);
-        }
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-      }
+      return invokeUnrolledStep(second, ctx, next1, next0);
     };
 
     if (ctx.setNext) {
@@ -162,7 +175,7 @@ export function createTwoMiddlewareRunner(
       const result = first(ctx, next0);
       return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
     } catch (err: unknown) {
-      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+      return rejectSyncError(err);
     }
   };
 }
@@ -210,24 +223,7 @@ export function createThreeMiddlewareRunner(
       if (warnDoubleResponse && ctx.responded) {
         emitDoubleResponseWarning(1);
       }
-      if (ctx.setNext) {
-        ctx.setNext(next2);
-      }
-      try {
-        const result = third(ctx, next2);
-        if (result === undefined || result === RESOLVED) {
-          if (ctx.setNext) {
-            ctx.setNext(next1);
-          }
-          return RESOLVED;
-        }
-        return Promise.resolve(result);
-      } catch (err: unknown) {
-        if (ctx.setNext) {
-          ctx.setNext(next1);
-        }
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-      }
+      return invokeUnrolledStep(third, ctx, next2, next1);
     };
 
     const next0 = (): Promise<void> => {
@@ -238,24 +234,7 @@ export function createThreeMiddlewareRunner(
       if (warnDoubleResponse && ctx.responded) {
         emitDoubleResponseWarning(0);
       }
-      if (ctx.setNext) {
-        ctx.setNext(next1);
-      }
-      try {
-        const result = second(ctx, next1);
-        if (result === undefined || result === RESOLVED) {
-          if (ctx.setNext) {
-            ctx.setNext(next0);
-          }
-          return RESOLVED;
-        }
-        return Promise.resolve(result);
-      } catch (err: unknown) {
-        if (ctx.setNext) {
-          ctx.setNext(next0);
-        }
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-      }
+      return invokeUnrolledStep(second, ctx, next1, next0);
     };
 
     if (ctx.setNext) {
@@ -266,7 +245,7 @@ export function createThreeMiddlewareRunner(
       const result = first(ctx, next0);
       return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
     } catch (err: unknown) {
-      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+      return rejectSyncError(err);
     }
   };
 }

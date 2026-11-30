@@ -6,9 +6,9 @@
  * @packageDocumentation
  */
 
-import type { Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
-import { BODYLESS_METHODS, DEFAULT_CONTENT_TYPES, DEFAULT_LIMITS } from '../constants.js';
+import { DEFAULT_CONTENT_TYPES, DEFAULT_LIMITS, isBodylessMethod } from '../constants.js';
 import { hasResolvedBody, installLazyReader } from '../lazy.js';
 import type { BodyParserContext, TextOptions } from '../types.js';
 import { bufferToString, toRawBody } from '../utils/buffer.js';
@@ -19,7 +19,7 @@ import {
 } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
-import { readBody } from './reader.js';
+import { readBody, readBodyText } from './reader.js';
 
 /**
  * The text parser's two halves: the middleware and the bare read.
@@ -58,65 +58,52 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
   const limitBytes = parseLimit(limit, DEFAULT_LIMITS.TEXT);
   const types = Array.isArray(type) ? type : [type];
 
-  const read = async (
+  const read = (
     ctx: BodyParserContext,
     contentType: string | undefined
   ): Promise<unknown> => {
-    // Read body
-    const buffer = await readBody(ctx, limitBytes);
-
-    // Store raw body if requested (Buffer on Node, Uint8Array on edge)
-    if (rawBody) {
-      ctx.rawBody = toRawBody(buffer);
-    }
-
-    // Handle empty body
-    if (buffer.length === 0) {
-      return '';
-    }
-
-    // Extract and normalize charset
     const rawCharset = extractCharset(contentType) ?? defaultCharset;
     const encoding = normalizeCharset(rawCharset, 'utf-8');
 
-    // Invoke verify callback before parsing
-    if (verify) {
-      await verify(ctx, toRawBody(buffer), encoding);
+    if (!rawBody && verify === undefined && encoding === 'utf-8') {
+      return readBodyText(ctx, limitBytes);
     }
 
-    // Decode bytes to string via the runtime-agnostic decoder
-    return bufferToString(buffer, encoding);
+    return readBody(ctx, limitBytes).then(async (buffer) => {
+      if (rawBody) {
+        ctx.rawBody = toRawBody(buffer);
+      }
+      if (buffer.length === 0) {
+        return '';
+      }
+      if (verify) {
+        await verify(ctx, toRawBody(buffer), encoding);
+      }
+      return bufferToString(buffer, encoding);
+    });
   };
 
-  const middleware = (async (
+  const middleware = ((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
-    // Content-type is needed below for charset detection, so compute it always; the
-    // guard checks are skipped when routed by the combined parser (BP-E).
+    if (isBodylessMethod(ctx.method) || hasResolvedBody(ctx)) {
+      return next ? next() : RESOLVED_PROMISE;
+    }
     const contentType = readHeader(ctx, 'content-type');
-    if (BODYLESS_METHODS.has(ctx.method)) {
-      if (next) await next();
-      return;
-    }
-    if (hasResolvedBody(ctx)) {
-      if (next) await next();
-      return;
-    }
     if (!matchContentType(contentType, types)) {
-      if (next) await next();
-      return;
+      return next ? next() : RESOLVED_PROMISE;
     }
 
-    // Lazy mode installs the reader and returns; the read happens only if the
-    // application asks for the body (RFC-047).
     if (lazy) {
       installLazyReader(ctx, () => read(ctx, contentType));
-    } else {
-      ctx.body = await read(ctx, contentType);
+      return next ? next() : RESOLVED_PROMISE;
     }
 
-    if (next) await next();
+    return read(ctx, contentType).then((parsed) => {
+      ctx.body = parsed;
+      return next ? next() : RESOLVED_PROMISE;
+    });
   }) as unknown as Middleware;
 
   return { middleware, read };

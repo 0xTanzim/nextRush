@@ -66,6 +66,14 @@ export const DEFAULT_CONTENT_TYPES = {
 export const BODYLESS_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
 
 /**
+ * Zero-hash inlineable check matching {@link BODYLESS_METHODS} on hot middleware guards.
+ * @internal
+ */
+export function isBodylessMethod(method: string): boolean {
+  return method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
+}
+
+/**
  * Size unit multipliers for parsing limit strings
  */
 export const SIZE_UNITS: Readonly<Record<string, number>> = {

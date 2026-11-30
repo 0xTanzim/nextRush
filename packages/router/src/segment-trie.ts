@@ -39,6 +39,16 @@ export interface TrieNode {
   paramName?: string;
   /** Handlers keyed by HTTP method */
   handlers: Map<HttpMethod, HandlerEntry>;
+  /** Direct monomorphic GET slot avoiding Map lookup on the 90% route path. */
+  getEntry?: HandlerEntry;
+  /** Direct monomorphic POST slot avoiding Map lookup on POST param/trie routes. */
+  postEntry?: HandlerEntry;
+  /** Single static child node (defined iff children.size === 1). */
+  onlyChild?: TrieNode;
+  /** Up to 4 static child nodes for linear zero-slice prefix match (2 <= size <= 4). */
+  smallNodes?: TrieNode[];
+  /** First-char-code bucket index for zero-slice lookup when `children.size > 4`. */
+  charBuckets?: Map<number, TrieNode | TrieNode[]>;
   /** Wildcard child if any */
   wildcardChild?: TrieNode;
   /** Parameter child if any */
@@ -141,51 +151,56 @@ export function compileExecutor(
     };
   }
 
-  // Middleware present: guarded recursive dispatch. This mirrors core `compose()`
-  // so per-route middleware behave identically to application middleware:
-  //  - `ctx.next()` (modern) and the `(ctx, next)` argument advance the SAME chain
-  //    (ctx.setNext is wired before each layer),
-  //  - a synchronous throw is turned into a rejected promise (proper propagation),
-  //  - calling next() more than once in a layer rejects with a clear error.
-  return (ctx: Context): Promise<void> => {
-    let index = -1;
+  // Middleware present: boot-time bottom-up chain preserves identical Koa onion
+  // semantics, double-`next()` rejection, `ctx.setNext` wiring, and sync throw
+  // conversion while eliminating recursive `dispatch(i)` closures and array indexing.
+  let stage: (ctx: Context) => Promise<void> = (ctx: Context): Promise<void> => {
+    if (ctx.setNext) ctx.setNext(NOOP_NEXT);
+    try {
+      const result = handler(ctx, NOOP_NEXT) as unknown;
+      if (result === undefined || result === RESOLVED_PROMISE) return RESOLVED_PROMISE;
+      if (isThenable(result)) {
+        return Promise.resolve(result).then((value) => settleHandlerReturn(ctx, value));
+      }
+      const settled = settleHandlerReturn(ctx, result);
+      return settled ?? RESOLVED_PROMISE;
+    } catch (err) {
+      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+    }
+  };
 
-    const dispatch = (i: number): Promise<void> => {
-      if (i <= index) {
+  for (let i = len - 1; i >= 0; i--) {
+    const mw = middleware[i];
+    if (mw === undefined) {
+      return () => Promise.reject(new Error('middleware length mismatch'));
+    }
+    stage = wrapRouteMiddleware(mw, stage);
+  }
+  return stage;
+}
+
+function wrapRouteMiddleware(
+  mw: Middleware,
+  nextStage: (ctx: Context) => Promise<void>
+): (ctx: Context) => Promise<void> {
+  return (ctx: Context): Promise<void> => {
+    let called = false;
+    const nextFn = (): Promise<void> => {
+      if (called) {
         return Promise.reject(new Error('next() called multiple times'));
       }
-      index = i;
-
-      if (i < len) {
-        const mw = middleware[i];
-        if (mw === undefined) return Promise.reject(new Error('middleware length mismatch'));
-        const next = (): Promise<void> => dispatch(i + 1);
-        if (ctx.setNext) ctx.setNext(next);
-        try {
-          return Promise.resolve(mw(ctx, next));
-        } catch (err) {
-          return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-        }
-      }
-
-      // Final handler. A handler calling next() is a safe no-op.
-      if (ctx.setNext) ctx.setNext(NOOP_NEXT);
-      try {
-        const result = handler(ctx, NOOP_NEXT) as unknown;
-        if (result === undefined) return Promise.resolve();
-        if (isThenable(result)) {
-          return Promise.resolve(result).then((value) => settleHandlerReturn(ctx, value));
-        }
-        // RFC-050: settle only the matched handler's value. Middleware returns
-        // (including `return next()`) stay ignored, so onion semantics are kept.
-        const settled = settleHandlerReturn(ctx, result);
-        return settled ?? RESOLVED_PROMISE;
-      } catch (err) {
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-      }
+      called = true;
+      return nextStage(ctx);
     };
-
-    return dispatch(0);
+    if (ctx.setNext) ctx.setNext(nextFn);
+    try {
+      const res = mw(ctx, nextFn) as unknown;
+      return res === undefined || res === RESOLVED_PROMISE
+        ? RESOLVED_PROMISE
+        : Promise.resolve(res as PromiseLike<void> | void);
+    } catch (err) {
+      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+    }
   };
 }
 
@@ -218,6 +233,11 @@ export function createNode(segment: string, type: NodeType = NodeType.STATIC): T
 export function clearNode(node: TrieNode): void {
   node.children.clear();
   node.handlers.clear();
+  node.getEntry = undefined;
+  node.postEntry = undefined;
+  node.onlyChild = undefined;
+  node.smallNodes = undefined;
+  node.charBuckets = undefined;
   node.paramChild = undefined;
   node.wildcardChild = undefined;
 }

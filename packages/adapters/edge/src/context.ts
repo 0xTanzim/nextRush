@@ -56,9 +56,30 @@ const EMPTY_PROMISES: readonly Promise<unknown>[] = Object.freeze([]);
  * const response = ctx.getResponse();
  * ```
  */
+const EDGE_STREAMS = Object.freeze({ runTextStream, runSSEStream, runNDJSONStream });
+
+/**
+ * Edge Context implementation
+ *
+ * @remarks
+ * Works with any edge runtime that implements the Web Fetch API:
+ * - Cloudflare Workers
+ * - Vercel Edge Functions
+ * - Netlify Edge Functions
+ *
+ * The response is built internally (via the inherited {@link WebResponseBuilder}
+ * composition) and returned via `getResponse()`.
+ *
+ * @example
+ * ```typescript
+ * const ctx = new EdgeContext(request);
+ * ctx.json({ message: 'Hello from Edge!' });
+ * const response = ctx.getResponse();
+ * ```
+ */
 export class EdgeContext<Env = unknown> extends WebContextBase {
   /** Edge execution context (for waitUntil, etc.) */
-  readonly executionContext?: EdgeExecutionContext;
+  declare readonly executionContext?: EdgeExecutionContext;
 
   /**
    * Platform bindings passed by the runtime (audit F-03).
@@ -68,17 +89,17 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
    * `fetch(request, env, ctx)` — KV, D1, R2, Durable Objects, Queues, secrets.
    * `undefined` on runtimes that do not supply bindings (e.g. Vercel Edge).
    */
-  readonly env?: Env;
+  declare readonly env?: Env;
 
   /** Whether {@link waitUntil} has already warned once on this context (P2-4). */
-  private _waitUntilWarned = false;
+  declare private _waitUntilWarned: boolean;
   /** Dev-mode gate for the {@link waitUntil} no-op warning (P2-4). */
-  private readonly _isProduction: boolean;
+  declare private readonly _isProduction: boolean;
   /** Whether the empty-`ctx.ip` warning has already fired once on this context (P2-3). */
-  private _ipWarned = false;
+  declare private _ipWarned: boolean;
   /** Whether the caller opted into trusting proxy headers for IP resolution. */
-  private readonly _proxy: ProxyTrust;
-  private _trackedPromises?: Promise<unknown>[] = undefined;
+  declare private readonly _proxy: ProxyTrust;
+  declare private _trackedPromises?: Promise<unknown>[];
 
   constructor(
     request: Request,
@@ -119,12 +140,15 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
     // probe `detectEdgeRuntime()` already performs.
     const resolvedPlatform = platform ?? detectPlatform().platform;
 
-    super(request, ip, runtime, { runTextStream, runSSEStream, runNDJSONStream }, resolvedPlatform);
+    super(request, ip, runtime, EDGE_STREAMS, resolvedPlatform);
 
     this.executionContext = executionContext;
     this.env = env;
+    this._waitUntilWarned = false;
     this._isProduction = isProduction;
+    this._ipWarned = false;
     this._proxy = proxy;
+    this._trackedPromises = undefined;
   }
 
   // ===========================================================================

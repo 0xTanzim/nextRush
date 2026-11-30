@@ -42,8 +42,15 @@ const NO_HEADERS: readonly OutgoingHeaderEntry[] = Object.freeze([]);
 const CONTENT_TYPE = 'content-type';
 const LOWERCASE_C = 0x63;
 
+/** 31-bit Smi bitmask flags packing OutgoingResponse lifecycle state into 4 bytes. */
+const F_COMMITTED = 1 << 0;
+const F_FLUSHED = 1 << 1;
+const F_FLUSHING = 1 << 2;
+
 /** Reused only for measuring and materializing string bodies. */
 const UTF8_ENCODER = new TextEncoder();
+
+const NO_STRINGS: readonly string[] = Object.freeze([]);
 
 /**
  * A recorded outgoing response.
@@ -62,6 +69,12 @@ export class OutgoingResponse {
   status = 200;
 
   /**
+   * Packed lifecycle state bitmask (`F_COMMITTED | F_FLUSHED | F_FLUSHING`).
+   * Keeps all three flags in one unboxed 31-bit Smi slot (L1 cache line 0).
+   */
+  private _flags = 0;
+
+  /**
    * The body-method content type, kept out of the header list so a response
    * whose only header is this default allocates no map (see
    * {@link extraHeaders}). An explicit `set('Content-Type', …)` takes
@@ -77,18 +90,15 @@ export class OutgoingResponse {
   private _bodyBytes: Uint8Array | undefined;
   /** Body replacements performed after the response was committed. */
   private _bodyCopies = 0;
-  private _committed = false;
-  private _flushed = false;
-  private _flushing = false;
 
   /** Whether a response method has recorded a status and body. */
   get committed(): boolean {
-    return this._committed;
+    return (this._flags & F_COMMITTED) !== 0;
   }
 
   /** Whether the adapter has handed the record to its transport. */
   get flushed(): boolean {
-    return this._flushed;
+    return (this._flags & F_FLUSHED) !== 0;
   }
 
   /**
@@ -101,7 +111,7 @@ export class OutgoingResponse {
    * to its transport instead of discarding it.
    */
   get flushing(): boolean {
-    return this._flushing;
+    return (this._flags & F_FLUSHING) !== 0;
   }
 
   /** The serialized body, or `null` when nothing has been recorded. */
@@ -147,30 +157,30 @@ export class OutgoingResponse {
    *   discarded and reported.
    */
   setBody(body: OutgoingBody, contentType?: string): boolean {
-    if (this._flushed) {
+    if ((this._flags & F_FLUSHED) !== 0) {
       warnDiscardedWriteOnce('body');
       return false;
     }
 
     this._body = body;
     this._bodyBytes = undefined;
-    if (this._committed) this._bodyCopies += 1;
+    if ((this._flags & F_COMMITTED) !== 0) this._bodyCopies += 1;
     // A recorded length describes the bytes it was written for. Replacing the
     // body invalidates it: keeping it would flush a length that disagrees with
     // the new body, truncating or over-reading the response. A caller that knows
     // the new length sets it after the replacement.
-    this._headers?.remove('content-length');
+    this._headers?.removeContentLength();
     // A content type supplied by the body method is a fallback: an explicit
     // `ctx.set("Content-Type", ...)` (or a response option) always wins.
     if (contentType !== undefined && this._contentType === undefined) this._contentType = contentType;
-    this._committed = true;
+    this._flags |= F_COMMITTED;
     return true;
   }
 
   /** Mark the response committed without recording a body (streaming, empty). */
   commit(): void {
-    if (this._flushed) return;
-    this._committed = true;
+    if ((this._flags & F_FLUSHED) !== 0) return;
+    this._flags |= F_COMMITTED;
   }
 
   /**
@@ -185,7 +195,7 @@ export class OutgoingResponse {
   set(field: string, value: string | number | string[]): boolean {
     assertHeaderSafe(field, value);
 
-    if (this._flushed) {
+    if ((this._flags & F_FLUSHED) !== 0) {
       warnDiscardedWriteOnce(field);
       return false;
     }
@@ -247,6 +257,61 @@ export class OutgoingResponse {
     return (this._bodyBytes ??= UTF8_ENCODER.encode(body));
   }
 
+  /** Whether any non-default headers were written (allocation-free check). */
+  hasExtraHeaders(): boolean {
+    const h = this._headers;
+    return h !== undefined && h.count > 0;
+  }
+
+  /** Number of extra headers recorded (`@internal`). */
+  extraHeaderCount(): number {
+    const h = this._headers;
+    return h === undefined ? 0 : h.count;
+  }
+
+  /** Parallel header names in write order (`@internal`). */
+  extraHeaderNames(): readonly string[] {
+    const h = this._headers;
+    return h === undefined ? NO_STRINGS : h.rawNames();
+  }
+
+  /** Parallel header values in write order (`@internal`). */
+  extraHeaderValues(): readonly string[] {
+    const h = this._headers;
+    return h === undefined ? NO_STRINGS : h.rawValues();
+  }
+
+  /** Whether any multi-value or accumulating header is present (`@internal`). */
+  hasMultiHeaders(): boolean {
+    return this._headers?.hasMultiValues ?? false;
+  }
+
+  /** Whether an explicit `Content-Type` exists inside the header list (`@internal`). */
+  hasExplicitContentType(): boolean {
+    return this._headers?.hasExplicitContentType ?? false;
+  }
+
+  /**
+   * Enter the flush window without allocating a closure callback.
+   * Callers MUST follow with {@link finishFlush} inside a `try/finally`.
+   * @internal
+   */
+  enterFlush(): boolean {
+    if ((this._flags & F_FLUSHED) !== 0) return false;
+    this._flags |= F_FLUSHING;
+    return true;
+  }
+
+  /**
+   * Complete a flush window opened by {@link enterFlush}.
+   * @internal
+   */
+  finishFlush(succeeded: boolean): void {
+    this._flags = succeeded
+      ? (this._flags & ~F_FLUSHING) | F_FLUSHED
+      : this._flags & ~F_FLUSHING;
+  }
+
   /**
    * Flush the record exactly once.
    *
@@ -254,19 +319,15 @@ export class OutgoingResponse {
    * @returns `true` for the one call that flushed, `false` for every later call.
    */
   flush(write: (record: OutgoingResponse) => void): boolean {
-    if (this._flushed) return false;
+    if (!this.enterFlush()) return false;
 
-    this._flushing = true;
+    let succeeded = false;
     try {
       write(this);
+      succeeded = true;
     } finally {
-      this._flushing = false;
+      this.finishFlush(succeeded);
     }
-
-    // Marked only after the writer returned: a writer that threw (a 1xx status
-    // the transport cannot represent) leaves the record retryable so the error
-    // path can still answer.
-    this._flushed = true;
     return true;
   }
 }

@@ -25,7 +25,15 @@ export type OutgoingHeaderEntry = readonly [name: string, value: string];
 type MutableHeaderEntry = [name: string, value: string];
 
 const SET_COOKIE = 'set-cookie';
+const CONTENT_LENGTH = 'content-length';
+const CONTENT_TYPE = 'content-type';
+const LOWERCASE_C = 0x63;
 const LOWERCASE_S = 0x73;
+
+/** Packed Smi bitmask flags on HeaderList for O(1) flush and removal checks. */
+const HL_CONTENT_LENGTH = 1 << 0;
+const HL_CONTENT_TYPE = 1 << 1;
+const HL_MULTI = 1 << 2;
 
 /**
  * Whether two header names are equal ignoring ASCII case, without allocating.
@@ -35,8 +43,13 @@ const LOWERCASE_S = 0x73;
  * reach here, so every character is ASCII; folding bit 0x20 is therefore exact.
  */
 export function sameHeaderName(left: string, right: string): boolean {
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index += 1) {
+  if (left === right) return true;
+  const len = left.length;
+  if (len !== right.length) return false;
+  if (len > 0 && (left.charCodeAt(len - 1) | 0x20) !== (right.charCodeAt(len - 1) | 0x20)) {
+    return false;
+  }
+  for (let index = 0; index < len - 1; index += 1) {
     if ((left.charCodeAt(index) | 0x20) !== (right.charCodeAt(index) | 0x20)) return false;
   }
   return true;
@@ -47,10 +60,38 @@ export function sameHeaderName(left: string, right: string): boolean {
  *
  * @remarks
  * Order is write order, except that a scalar write to an existing field keeps
- * that field's position and replaces its value in place.
+ * that field's position and replaces its value in place. Stored as parallel
+ * arrays (Structure-of-Arrays) so normal header writes allocate zero tuples.
  */
 export class HeaderList {
-  private _entries: MutableHeaderEntry[] | undefined;
+  private _names: string[] = [];
+  private _values: string[] = [];
+  private _flags = 0;
+
+  /** Number of recorded header entries (`@internal`). */
+  get count(): number {
+    return this._names.length;
+  }
+
+  /** Whether any multi-value or accumulating header (`set-cookie`, array) exists (`@internal`). */
+  get hasMultiValues(): boolean {
+    return (this._flags & HL_MULTI) !== 0;
+  }
+
+  /** Whether an explicit `Content-Type` header is stored in this list (`@internal`). */
+  get hasExplicitContentType(): boolean {
+    return (this._flags & HL_CONTENT_TYPE) !== 0;
+  }
+
+  /** Parallel header names in write order (`@internal` read-only view). */
+  rawNames(): readonly string[] {
+    return this._names;
+  }
+
+  /** Parallel header values in write order (`@internal` read-only view). */
+  rawValues(): readonly string[] {
+    return this._values;
+  }
 
   /**
    * Apply the `ctx.set()` semantics to one field.
@@ -60,101 +101,176 @@ export class HeaderList {
    *   array replaces the field and then contributes each element in order.
    */
   set(field: string, value: string | string[]): void {
+    const isCl = isHeaderField(field, CONTENT_LENGTH, LOWERCASE_C);
+    const isCt = !isCl && isHeaderField(field, CONTENT_TYPE, LOWERCASE_C);
+
     if (Array.isArray(value)) {
       this.remove(field);
-      for (const element of value) {
-        this._append(field, element);
+      if (value.length > 0) {
+        if (isCl) this._flags |= HL_CONTENT_LENGTH;
+        if (isCt) this._flags |= HL_CONTENT_TYPE;
+        if (value.length > 1 || isHeaderField(field, SET_COOKIE, LOWERCASE_S)) {
+          this._flags |= HL_MULTI;
+        }
+        for (const element of value) {
+          this._append(field, element);
+        }
       }
       return;
     }
 
-    if (isSetCookie(field)) {
+    if (isCl) this._flags |= HL_CONTENT_LENGTH;
+    else if (isCt) this._flags |= HL_CONTENT_TYPE;
+    else if (field.charCodeAt(0) === 0x5f && field === '__proto__') this._flags |= HL_MULTI;
+
+    if (isHeaderField(field, SET_COOKIE, LOWERCASE_S)) {
+      this._flags |= HL_MULTI;
       this._append(field, value);
       return;
     }
 
-    const entries = (this._entries ??= []);
-    for (let index = 0; index < entries.length; index += 1) {
-      const entry = entries[index];
-      if (entry !== undefined && sameHeaderName(entry[0], field)) {
-        entries[index] = [field, value];
+    const names = this._names;
+    const values = this._values;
+    const len = names.length;
+    for (let index = 0; index < len; index += 1) {
+      const existing = names[index];
+      if (existing !== undefined && (existing === field || sameHeaderName(existing, field))) {
+        names[index] = field;
+        values[index] = value;
         return;
       }
     }
-    entries.push([field, value]);
+    names.push(field);
+    values.push(value);
+  }
+
+  /**
+   * Fast-path removal for `content-length` on body rewrite: 1-cycle skip when absent (`@internal`).
+   */
+  removeContentLength(): void {
+    if ((this._flags & HL_CONTENT_LENGTH) === 0) return;
+    this.remove(CONTENT_LENGTH);
   }
 
   /** Remove every value of a field, case-insensitively. */
   remove(field: string): void {
-    const entries = this._entries;
-    if (entries === undefined) return;
+    const names = this._names;
+    const len = names.length;
+    if (len === 0) return;
 
-    const kept = entries.filter(([name]) => !sameHeaderName(name, field));
-    this._entries = kept.length === 0 ? undefined : kept;
+    const values = this._values;
+    let writeIdx = 0;
+    let newFlags = 0;
+    for (let i = 0; i < len; i++) {
+      const name = names[i];
+      const val = values[i];
+      if (name === undefined || val === undefined || name === field || sameHeaderName(name, field)) {
+        continue;
+      }
+      names[writeIdx] = name;
+      values[writeIdx] = val;
+      writeIdx += 1;
+      if (isHeaderField(name, CONTENT_LENGTH, LOWERCASE_C)) newFlags |= HL_CONTENT_LENGTH;
+      else if (isHeaderField(name, CONTENT_TYPE, LOWERCASE_C)) newFlags |= HL_CONTENT_TYPE;
+      else if (isHeaderField(name, SET_COOKIE, LOWERCASE_S)) newFlags |= HL_MULTI;
+      else if ((this._flags & HL_MULTI) !== 0 && hasEarlierName(names, writeIdx - 1, name)) {
+        newFlags |= HL_MULTI;
+      }
+    }
+    names.length = writeIdx;
+    values.length = writeIdx;
+    this._flags = newFlags;
   }
 
   /** The first value recorded for a field, case-insensitively. */
   get(field: string): string | undefined {
-    return this.first(field)?.[1];
+    const idx = this.firstIndex(field);
+    return idx === -1 ? undefined : this._values[idx];
   }
 
   /** Whether a field has at least one value. */
   has(field: string): boolean {
-    return this.first(field) !== undefined;
+    return this.firstIndex(field) !== -1;
   }
 
   /** Every value recorded for a field, in write order. */
   getAll(field: string): string[] {
-    const entries = this._entries;
-    if (entries === undefined) return [];
+    const names = this._names;
+    const len = names.length;
+    if (len === 0) return [];
 
-    const values: string[] = [];
-    for (const [name, value] of entries) {
-      if (sameHeaderName(name, field)) values.push(value);
+    const values = this._values;
+    const out: string[] = [];
+    for (let i = 0; i < len; i++) {
+      const name = names[i];
+      const val = values[i];
+      if (name !== undefined && val !== undefined && (name === field || sameHeaderName(name, field))) {
+        out.push(val);
+      }
     }
-    return values;
+    return out;
   }
 
   /** The entries in write order, or `undefined` while nothing has been written. */
   entries(): readonly OutgoingHeaderEntry[] | undefined {
-    return this._entries;
+    const names = this._names;
+    const len = names.length;
+    if (len === 0) return undefined;
+
+    const values = this._values;
+    const out: MutableHeaderEntry[] = [];
+    for (let i = 0; i < len; i++) {
+      const name = names[i];
+      const val = values[i];
+      if (name !== undefined && val !== undefined) {
+        out.push([name, val]);
+      }
+    }
+    return out.length === 0 ? undefined : out;
   }
 
-  private first(field: string): MutableHeaderEntry | undefined {
-    const entries = this._entries;
-    if (entries === undefined) return undefined;
-
-    for (const entry of entries) {
-      if (sameHeaderName(entry[0], field)) return entry;
+  private firstIndex(field: string): number {
+    const names = this._names;
+    const len = names.length;
+    for (let i = 0; i < len; i++) {
+      const name = names[i];
+      if (name !== undefined && (name === field || sameHeaderName(name, field))) return i;
     }
-    return undefined;
+    return -1;
   }
 
   private _append(field: string, value: string): void {
-    const entries = (this._entries ??= []);
+    const names = this._names;
+    const values = this._values;
+    const len = names.length;
     // Reuse the casing already recorded for this field so a multi-value field
     // flushes under one name, whatever casing each write used.
-    for (const [name] of entries) {
-      if (sameHeaderName(name, field)) {
-        entries.push([name, value]);
+    for (let i = 0; i < len; i++) {
+      const existing = names[i];
+      if (existing !== undefined && (existing === field || sameHeaderName(existing, field))) {
+        names.push(existing);
+        values.push(value);
         return;
       }
     }
-    entries.push([field, value]);
+    names.push(field);
+    values.push(value);
   }
 }
 
-/**
- * Whether a scalar write to this field accumulates instead of replacing.
- *
- * @remarks
- * The length and first-character checks are constant-time, so no case folding
- * runs for a field that could not be `set-cookie`.
- */
-function isSetCookie(field: string): boolean {
+function hasEarlierName(names: readonly string[], beforeCount: number, field: string): boolean {
+  for (let i = 0; i < beforeCount; i++) {
+    const existing = names[i];
+    if (existing !== undefined && sameHeaderName(existing, field)) return true;
+  }
+  return false;
+}
+
+/** Constant-time length + first-char check before full ASCII case-insensitive fold. */
+function isHeaderField(field: string, expected: string, firstLower: number): boolean {
   return (
-    field.length === SET_COOKIE.length &&
-    (field.charCodeAt(0) | 0x20) === LOWERCASE_S &&
-    sameHeaderName(field, SET_COOKIE)
+    field.length === expected.length &&
+    (field.charCodeAt(0) | 0x20) === firstLower &&
+    sameHeaderName(field, expected)
   );
 }

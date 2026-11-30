@@ -27,6 +27,39 @@ interface TextCapableBodySource {
   readTextIfProvenWithin?: (limit: number) => Promise<string | undefined>;
 }
 
+function mapBodyReadError(err: unknown, limit: number): Error {
+  if (err instanceof Error && err.name === 'BodyParserError') {
+    return err;
+  }
+  if (err instanceof Error) {
+    if (err.name === 'BodyConsumedError') {
+      return Errors.bodyReadError('Body has already been consumed');
+    }
+    if (err.name === 'BodyTooLargeError') {
+      return Errors.entityTooLargeStreaming(limit);
+    }
+    return Errors.bodyReadError(err.message);
+  }
+  return Errors.bodyReadError('Unknown error reading body');
+}
+
+const EMPTY_UINT8_ARRAY = new Uint8Array(0);
+const RESOLVED_EMPTY_BYTES = Promise.resolve(EMPTY_UINT8_ARRAY);
+const RESOLVED_EMPTY_TEXT = Promise.resolve('');
+
+function resolveContentLength(
+  ctx: BodyParserContext,
+  bodySource: NonNullable<BodyParserContext['bodySource']>
+): number | undefined {
+  if (bodySource.contentLength !== undefined) {
+    return bodySource.contentLength;
+  }
+  if ((bodySource as { _parsedContentLength?: boolean })._parsedContentLength === true) {
+    return undefined;
+  }
+  return parseContentLength(readHeader(ctx, 'content-length'));
+}
+
 /**
  * Read body from request using cross-runtime BodySource API.
  *
@@ -47,52 +80,34 @@ interface TextCapableBodySource {
  * const text = buffer.toString('utf-8');
  * ```
  */
-export async function readBody(ctx: BodyParserContext, limit: number): Promise<Uint8Array> {
+export function readBody(ctx: BodyParserContext, limit: number): Promise<Uint8Array> {
   const bodySource = ctx.bodySource;
 
   // No body source available (modern adapters always provide one) — empty body.
   if (!bodySource) {
-    return new Uint8Array(0);
+    return RESOLVED_EMPTY_BYTES;
   }
 
-  // Pre-check Content-Length if available (synchronous rejection)
-  const contentLength = bodySource.contentLength ?? parseContentLength(readHeader(ctx, 'content-length'));
+  // Pre-check Content-Length if available
+  const contentLength = resolveContentLength(ctx, bodySource);
   if (contentLength !== undefined && contentLength > limit) {
-    throw Errors.entityTooLarge(contentLength, limit);
+    return Promise.reject(Errors.entityTooLarge(contentLength, limit));
   }
 
   try {
-    // Read body as Uint8Array using cross-runtime API. Pass the parser's configured
-    // limit so the adapter enforces it incrementally during the read (RFC 017), rather
-    // than a fixed adapter default with only a post-materialization check here.
-    const uint8Array = await bodySource.buffer(limit);
-
-    // Post-read size check (for chunked transfers without Content-Length)
-    if (uint8Array.length > limit) {
-      throw Errors.entityTooLargeStreaming(limit);
-    }
-
-    // Return the bytes as-is (runtime-agnostic). Parsers decode via TextDecoder
-    // and expose raw bytes as a Node Buffer only where the runtime provides one.
-    return uint8Array;
+    return bodySource.buffer(limit).then(
+      (uint8Array) => {
+        if (uint8Array.length > limit) {
+          throw Errors.entityTooLargeStreaming(limit);
+        }
+        return uint8Array;
+      },
+      (err: unknown) => {
+        throw mapBodyReadError(err, limit);
+      }
+    );
   } catch (err) {
-    // Re-throw BodyParserError
-    if (err instanceof Error && err.name === 'BodyParserError') {
-      throw err;
-    }
-
-    // Handle BodySource-specific errors
-    if (err instanceof Error) {
-      if (err.name === 'BodyConsumedError') {
-        throw Errors.bodyReadError('Body has already been consumed');
-      }
-      if (err.name === 'BodyTooLargeError') {
-        throw Errors.entityTooLargeStreaming(limit);
-      }
-      throw Errors.bodyReadError(err.message);
-    }
-
-    throw Errors.bodyReadError('Unknown error reading body');
+    return Promise.reject(mapBodyReadError(err, limit));
   }
 }
 
@@ -110,38 +125,30 @@ export async function readBody(ctx: BodyParserContext, limit: number): Promise<U
  * {@link readBody}, which enforces the limit incrementally while reading, so an
  * unprovable length is never materialised just to be checked afterwards.
  */
-export async function readBodyText(ctx: BodyParserContext, limit: number): Promise<string> {
+export function readBodyText(ctx: BodyParserContext, limit: number): Promise<string> {
   const bodySource = ctx.bodySource;
-  if (!bodySource) return '';
+  if (!bodySource) return RESOLVED_EMPTY_TEXT;
 
-  const contentLength =
-    bodySource.contentLength ?? parseContentLength(readHeader(ctx, 'content-length'));
+  const contentLength = resolveContentLength(ctx, bodySource);
   if (contentLength !== undefined && contentLength > limit) {
-    throw Errors.entityTooLarge(contentLength, limit);
+    return Promise.reject(Errors.entityTooLarge(contentLength, limit));
   }
 
   try {
     const capable = bodySource as unknown as TextCapableBodySource;
     if (typeof capable.readTextIfProvenWithin === 'function') {
-      const text = await capable.readTextIfProvenWithin(limit);
-      if (text !== undefined) return text;
+      return capable.readTextIfProvenWithin(limit).then(
+        (text) => {
+          if (text !== undefined) return text;
+          return readBody(ctx, limit).then((buf) => UTF8_DECODER.decode(buf));
+        },
+        (err: unknown) => {
+          throw mapBodyReadError(err, limit);
+        }
+      );
     }
-    return UTF8_DECODER.decode(await readBody(ctx, limit));
+    return readBody(ctx, limit).then((buf) => UTF8_DECODER.decode(buf));
   } catch (err) {
-    if (err instanceof Error && err.name === 'BodyParserError') {
-      throw err;
-    }
-
-    if (err instanceof Error) {
-      if (err.name === 'BodyConsumedError') {
-        throw Errors.bodyReadError('Body has already been consumed');
-      }
-      if (err.name === 'BodyTooLargeError') {
-        throw Errors.entityTooLargeStreaming(limit);
-      }
-      throw Errors.bodyReadError(err.message);
-    }
-
-    throw Errors.bodyReadError('Unknown error reading body');
+    return Promise.reject(mapBodyReadError(err, limit));
   }
 }

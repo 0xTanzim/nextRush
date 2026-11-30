@@ -108,7 +108,7 @@ export function compose(middleware: Middleware[], options?: ComposeOptions): Com
   }
 
   /**
-   * Composed middleware function for general stacks (len >= 3).
+   * Composed middleware function for general stacks (len >= 4).
    * Uses index-based dispatch to avoid per-request closure chains
    * while preserving double-next detection per call.
    */
@@ -151,7 +151,7 @@ export function compose(middleware: Middleware[], options?: ComposeOptions): Com
 
       try {
         const result = fn(ctx, nextFn);
-        return result === undefined ? RESOLVED : Promise.resolve(result);
+        return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
       } catch (err: unknown) {
         return Promise.reject(err instanceof Error ? err : new Error(String(err)));
       }

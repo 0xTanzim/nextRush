@@ -6,9 +6,9 @@
  * @packageDocumentation
  */
 
-import type { Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
-import { BODYLESS_METHODS, DEFAULT_CONTENT_TYPES } from '../constants.js';
+import { DEFAULT_CONTENT_TYPES, isBodylessMethod } from '../constants.js';
 import { Errors } from '../errors.js';
 import { hasResolvedBody, installLazyReader } from '../lazy.js';
 import type { BodyParserContext, BodyParserOptions } from '../types.js';
@@ -117,88 +117,75 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
     ? createRawParser(rawOptions as Exclude<typeof rawOptions, false | undefined>)
     : null;
 
-  /**
-   * Deliver one parser's result: eagerly assign it, or install the deferred
-   * reader that assigns it the first time the application asks (RFC-047).
-   */
-  const deliver = async (
+  const deliverEager = (
     ctx: BodyParserContext,
-    read: () => Promise<unknown>
-  ): Promise<void> => {
-    if (lazy) {
-      installLazyReader(ctx, read);
-      return;
-    }
-    ctx.body = await read();
-  };
+    readPromise: Promise<unknown>,
+    next?: () => Promise<void>
+  ): Promise<void> =>
+    readPromise.then((parsed) => {
+      ctx.body = parsed;
+      return next ? next() : RESOLVED_PROMISE;
+    });
 
-  return (async (ctx: BodyParserContext, next?: () => Promise<void>): Promise<void> => {
-    // Skip methods that don't have bodies
-    if (BODYLESS_METHODS.has(ctx.method)) {
-      if (next) await next();
-      return;
-    }
-
-    // Skip if the body was already parsed upstream. In lazy mode this asks the
-    // installed reader slot, not `ctx.body`, which throws until the body has
-    // actually been read.
-    if (hasResolvedBody(ctx)) {
-      if (next) await next();
-      return;
+  return ((ctx: BodyParserContext, next?: () => Promise<void>): Promise<void> => {
+    // Skip methods that don't have bodies cleanly without async frame allocation
+    if (isBodylessMethod(ctx.method) || hasResolvedBody(ctx)) {
+      return next ? next() : RESOLVED_PROMISE;
     }
 
     // Get content type for routing
     const contentType = readHeader(ctx, 'content-type');
 
-    // Route to appropriate parser based on content type
-    // Order matters: check more specific types first
-
     // JSON
     if (jsonParser && matchContentType(contentType, jsonTypes)) {
-      await deliver(ctx, () => jsonParser.read(ctx));
-      if (next) await next();
-      return;
+      if (lazy) {
+        installLazyReader(ctx, () => jsonParser.read(ctx));
+        return next ? next() : RESOLVED_PROMISE;
+      }
+      return deliverEager(ctx, jsonParser.read(ctx), next);
     }
 
     // URL-encoded
     if (urlencodedParser && matchContentType(contentType, urlencodedTypes)) {
-      await deliver(ctx, () => urlencodedParser.read(ctx));
-      if (next) await next();
-      return;
+      if (lazy) {
+        installLazyReader(ctx, () => urlencodedParser.read(ctx));
+        return next ? next() : RESOLVED_PROMISE;
+      }
+      return deliverEager(ctx, urlencodedParser.read(ctx), next);
     }
 
     // Text
     if (textParser && matchContentType(contentType, textTypes)) {
-      await deliver(ctx, () => textParser.read(ctx, contentType));
-      if (next) await next();
-      return;
+      if (lazy) {
+        installLazyReader(ctx, () => textParser.read(ctx, contentType));
+        return next ? next() : RESOLVED_PROMISE;
+      }
+      return deliverEager(ctx, textParser.read(ctx, contentType), next);
     }
 
     // Raw (fallback for binary)
     if (rawParser && matchContentType(contentType, rawTypes)) {
-      await deliver(ctx, () => rawParser.read(ctx));
-      if (next) await next();
-      return;
+      if (lazy) {
+        installLazyReader(ctx, () => rawParser.read(ctx));
+        return next ? next() : RESOLVED_PROMISE;
+      }
+      return deliverEager(ctx, rawParser.read(ctx), next);
     }
 
-    // Multipart stub: provide a clear error instead of silent pass-through.
-    // A media-type decision, not a body decision — it needs no bytes, so lazy
-    // mode still rejects before the handler.
+    // Multipart stub: media-type rejection (sync check -> rejected promise cleanly)
     if (contentType && contentType.startsWith('multipart/')) {
-      throw Errors.unsupportedContentType(
-        'multipart/form-data',
-        'Use a dedicated multipart parser package for file uploads'
+      return Promise.reject(
+        Errors.unsupportedContentType(
+          'multipart/form-data',
+          'Use a dedicated multipart parser package for file uploads'
+        )
       );
     }
 
-    // Nothing matched. Under the rejecting policy this is a 415 rather than a
-    // handler running against an undefined body; a request with no content type
-    // at all carries no media type to reject, so it is left alone either way.
     if (onUnsupportedContentType === 'reject' && contentType) {
-      throw Errors.unsupportedContentType(contentType);
+      return Promise.reject(Errors.unsupportedContentType(contentType));
     }
 
-    // No matching parser, continue without parsing
-    if (next) await next();
+    return next ? next() : RESOLVED_PROMISE;
   }) as unknown as Middleware;
 }

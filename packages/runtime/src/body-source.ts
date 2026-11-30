@@ -20,6 +20,7 @@ export const DEFAULT_BODY_LIMIT = 1024 * 1024;
  * constructing a decoder per body read costs ~0.16 µs of pure overhead.
  */
 const UTF8_DECODER = new TextDecoder('utf-8');
+const RESOLVED_UNDEFINED: Promise<undefined> = Promise.resolve(undefined);
 
 /**
  * Error thrown when body has already been consumed
@@ -109,9 +110,10 @@ export abstract class AbstractBodySource implements BodySource {
   protected _cachedText: string | undefined;
 
   readonly contentLength: number | undefined;
-  readonly contentType: string | undefined;
+  private readonly _contentTypeValue: string | undefined;
 
-  protected readonly options: Required<BodySourceOptions>;
+  protected readonly _limit: number;
+  protected readonly _encoding: Required<BodySourceOptions>['encoding'];
 
   constructor(
     contentLength: string | number | undefined,
@@ -125,11 +127,19 @@ export abstract class AbstractBodySource implements BodySource {
       this.contentLength = contentLength;
     }
 
-    this.contentType = contentType;
+    this._contentTypeValue = contentType;
+    this._limit = options.limit ?? DEFAULT_BODY_LIMIT;
+    this._encoding = options.encoding ?? 'utf-8';
+  }
 
-    this.options = {
-      limit: options.limit ?? DEFAULT_BODY_LIMIT,
-      encoding: options.encoding ?? 'utf-8',
+  get contentType(): string | undefined {
+    return this._contentTypeValue;
+  }
+
+  protected get options(): Required<BodySourceOptions> {
+    return {
+      limit: this._limit,
+      encoding: this._encoding,
     };
   }
 
@@ -151,48 +161,53 @@ export abstract class AbstractBodySource implements BodySource {
    */
   protected abstract _stream(): NodeStreamLike | WebStreamLike;
 
-  async buffer(limit?: number): Promise<Uint8Array> {
+  buffer(limit?: number): Promise<Uint8Array> {
     if (this._consumed && this._cachedBuffer) {
-      return this._cachedBuffer;
+      return Promise.resolve(this._cachedBuffer);
     }
 
     if (this._consumed) {
       if (this._cachedText !== undefined) {
         this._cachedBuffer = new TextEncoder().encode(this._cachedText);
-        return this._cachedBuffer;
+        return Promise.resolve(this._cachedBuffer);
       }
-      throw new BodyConsumedError();
+      return Promise.reject(new BodyConsumedError());
     }
 
     // Effective limit: the caller-supplied per-read limit takes precedence over the
     // construction-time limit (RFC 017 — BodySource limit propagation).
-    const effectiveLimit = limit ?? this.options.limit;
+    const effectiveLimit = limit ?? this._limit;
 
     // Check content-length limit before reading
     if (this.contentLength !== undefined && this.contentLength > effectiveLimit) {
-      throw new BodyTooLargeError(effectiveLimit, this.contentLength);
+      return Promise.reject(new BodyTooLargeError(effectiveLimit, this.contentLength));
     }
 
     this._consumed = true;
-    const buffer = await this._buffer(effectiveLimit);
-
-    // Check actual size after reading
-    if (buffer.length > effectiveLimit) {
-      throw new BodyTooLargeError(effectiveLimit, buffer.length);
+    let bufferPromise: Promise<Uint8Array>;
+    try {
+      bufferPromise = this._buffer(effectiveLimit);
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
 
-    this._cachedBuffer = buffer;
-    return buffer;
+    return bufferPromise.then((buffer) => {
+      // Check actual size after reading
+      if (buffer.length > effectiveLimit) {
+        throw new BodyTooLargeError(effectiveLimit, buffer.length);
+      }
+      this._cachedBuffer = buffer;
+      return buffer;
+    });
   }
 
-  async text(): Promise<string> {
-    if (this._cachedText !== undefined) return this._cachedText;
-    const buffer = await this.buffer();
-    const decoder =
-      this.options.encoding === 'utf-8'
-        ? UTF8_DECODER
-        : new TextDecoder(this.options.encoding);
-    return decoder.decode(buffer);
+  text(): Promise<string> {
+    if (this._cachedText !== undefined) return Promise.resolve(this._cachedText);
+    const encoding = this._encoding;
+    return this.buffer().then((buffer) => {
+      const decoder = encoding === 'utf-8' ? UTF8_DECODER : new TextDecoder(encoding);
+      return decoder.decode(buffer);
+    });
   }
 
   async json<T = unknown>(): Promise<T> {
@@ -243,7 +258,7 @@ export abstract class AbstractBodySource implements BodySource {
    * Aborts the stream with BodyTooLargeError if the limit is exceeded.
    */
   private wrapWithSizeLimit(stream: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
-    const limit = this.options.limit;
+    const limit = this._limit;
     let totalBytes = 0;
 
     return stream.pipeThrough(
@@ -284,14 +299,20 @@ export abstract class AbstractBodySource implements BodySource {
  */
 export class WebBodySource extends AbstractBodySource {
   private readonly request: Request;
+  /** @internal */
+  readonly _parsedContentLength = true;
+  private _lazyContentType: string | null | undefined = undefined;
 
   constructor(request: Request, options: BodySourceOptions = {}) {
-    super(
-      request.headers.get('content-length') ?? undefined,
-      request.headers.get('content-type') ?? undefined,
-      options
-    );
+    super(request.headers.get('content-length') ?? undefined, undefined, options);
     this.request = request;
+  }
+
+  override get contentType(): string | undefined {
+    if (this._lazyContentType === undefined) {
+      this._lazyContentType = this.request.headers.get('content-type');
+    }
+    return this._lazyContentType ?? undefined;
   }
 
   /**
@@ -311,23 +332,25 @@ export class WebBodySource extends AbstractBodySource {
    *
    * @internal
    */
-  async readTextIfProvenWithin(limit: number): Promise<string | undefined> {
-    if (this._consumed) throw new BodyConsumedError();
+  readTextIfProvenWithin(limit: number): Promise<string | undefined> {
+    if (this._consumed) return Promise.reject(new BodyConsumedError());
     // `request.text()` always decodes UTF-8, so a source configured for another
     // encoding cannot be served from it.
-    if (this.options.encoding !== 'utf-8') return undefined;
-    if (this.contentLength === undefined || this.contentLength > limit) return undefined;
+    if (this._encoding !== 'utf-8') return RESOLVED_UNDEFINED;
+    if (this.contentLength === undefined || this.contentLength > limit) {
+      return RESOLVED_UNDEFINED;
+    }
 
     this._consumed = true;
-    const text = await this.request.text();
-
-    // Cache only after the limit check: a rejected body must not become
-    // retrievable through the text cache that `buffer()` falls back to.
-    if (exceedsUtf8Limit(text, limit)) {
-      throw new BodyTooLargeError(limit, utf8ByteLength(text));
-    }
-    this._cachedText = text;
-    return text;
+    return this.request.text().then((text) => {
+      // Cache only after the limit check: a rejected body must not become
+      // retrievable through the text cache that `buffer()` falls back to.
+      if (exceedsUtf8Limit(text, limit)) {
+        throw new BodyTooLargeError(limit, utf8ByteLength(text));
+      }
+      this._cachedText = text;
+      return text;
+    });
   }
 
   protected async _buffer(limit: number): Promise<Uint8Array> {

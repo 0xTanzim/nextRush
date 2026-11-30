@@ -61,6 +61,9 @@ const FRAGMENT_MARK = 0x23; // '#'
  * @returns The path and query string as the client wrote them.
  */
 export function requestTargetFromUrl(url: string): RequestTarget {
+  const fastPath = requestTargetPathFast(url);
+  if (fastPath !== undefined) return { path: fastPath, search: '' };
+
   const length = url.length;
   const schemeEnd = url.indexOf(SCHEME_SEPARATOR);
   const scanFrom = schemeEnd === -1 ? 0 : schemeEnd + SCHEME_SEPARATOR.length;
@@ -80,8 +83,12 @@ export function requestTargetFromUrl(url: string): RequestTarget {
   }
 
   if (pathStart === -1) {
-    const hasQuery = authorityMark !== -1 && url.charCodeAt(authorityMark) === QUERY_MARK;
-    return { path: '/', search: hasQuery ? url.slice(authorityMark) : '' };
+    if (authorityMark !== -1 && url.charCodeAt(authorityMark) === QUERY_MARK) {
+      const fragmentMark = url.indexOf('#', authorityMark);
+      const queryEnd = fragmentMark === -1 ? length : fragmentMark;
+      return { path: '/', search: url.slice(authorityMark, queryEnd) };
+    }
+    return { path: '/', search: '' };
   }
 
   let pathEnd = length;
@@ -104,4 +111,18 @@ export function requestTargetFromUrl(url: string): RequestTarget {
   const fragmentMark = url.indexOf('#', queryMark);
   const queryEnd = fragmentMark === -1 ? length : fragmentMark;
   return { path: url.slice(pathStart, pathEnd), search: url.slice(queryMark, queryEnd) };
+}
+
+/**
+ * Zero-allocation fast path for clean URLs carrying a path and no query or fragment.
+ * Returns `undefined` when the full parser must locate authority/query/fragment boundaries.
+ * @internal
+ */
+export function requestTargetPathFast(url: string): string | undefined {
+  const schemeEnd = url.indexOf(SCHEME_SEPARATOR);
+  const scanFrom = schemeEnd === -1 ? 0 : schemeEnd + SCHEME_SEPARATOR.length;
+  const slash = url.indexOf('/', scanFrom);
+  if (slash === -1) return undefined;
+  if (url.includes('?', scanFrom) || url.includes('#', scanFrom)) return undefined;
+  return url.slice(slash);
 }

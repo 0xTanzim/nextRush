@@ -456,4 +456,37 @@ describe('createValidate() factory', () => {
     expect(bareCtx.state).toBeDefined();
     expect(validated.query(bareCtx)).toEqual({ page: 1 });
   });
+
+  it('validates async query and params schemas cleanly after synchronous checks', async () => {
+    const querySchema = fake(async (v) => ({ value: { q: String((v as Record<string, unknown>).q) } }));
+    const paramsSchema = fake(async (v) => ({ value: { id: Number((v as Record<string, unknown>).id) } }));
+    const mw = validate({
+      body: fake((v) => ({ value: v })),
+      query: querySchema,
+      params: paramsSchema,
+    });
+    const ctx = mockCtx({ body: { ok: true }, query: { q: 'hi' }, params: { id: '42' } });
+    const t = tracker();
+
+    await mw(ctx, t.next);
+
+    expect(t.called()).toBe(true);
+    expect(validated(ctx)).toEqual({
+      body: { ok: true },
+      query: { q: 'hi' },
+      params: { id: 42 },
+    });
+  });
+
+  it('aggregates async query validation failures without invoking next', async () => {
+    const mw = validate({
+      query: fake(async () => ({ issues: [{ message: 'bad query', path: ['q'] }] })),
+      params: fake(async () => ({ issues: [{ message: 'bad param', path: ['id'] }] })),
+    });
+    const ctx = mockCtx({ query: {}, params: {} });
+    const t = tracker();
+
+    await expect(mw(ctx, t.next)).rejects.toThrow(/Validation failed/);
+    expect(t.called()).toBe(false);
+  });
 });

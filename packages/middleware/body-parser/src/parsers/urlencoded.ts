@@ -6,13 +6,13 @@
  * @packageDocumentation
  */
 
-import type { Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
 import {
-  BODYLESS_METHODS,
   DEFAULT_CONTENT_TYPES,
   DEFAULT_LIMITS,
   DEFAULT_PARAMETER_LIMITS,
+  isBodylessMethod,
 } from '../constants.js';
 import { Errors } from '../errors.js';
 import { hasResolvedBody, installLazyReader } from '../lazy.js';
@@ -22,7 +22,7 @@ import { matchContentType } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
 import { parseUrlEncoded } from '../utils/url-decode.js';
-import { readBody } from './reader.js';
+import { readBody, readBodyText } from './reader.js';
 
 /**
  * The URL-encoded parser's two halves: the middleware and the bare read.
@@ -58,68 +58,58 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
   const limitBytes = parseLimit(limit, DEFAULT_LIMITS.URLENCODED);
   const types = Array.isArray(type) ? type : [type];
 
-  const read = async (ctx: BodyParserContext): Promise<unknown> => {
-    // Read body
-    const buffer = await readBody(ctx, limitBytes);
-
-    // Store raw body if requested (Buffer on Node, Uint8Array on edge)
-    if (rawBody) {
-      ctx.rawBody = toRawBody(buffer);
-    }
-
-    // Handle empty body
-    if (buffer.length === 0) {
-      return {};
-    }
-
-    // Invoke verify callback before parsing
-    if (verify) {
-      await verify(ctx, toRawBody(buffer), 'utf-8');
-    }
-
-    // Parse URL-encoded string
-    const str = bufferToString(buffer);
-
+  const parseEncodedString = (str: string) => {
+    if (str.length === 0) return {};
     try {
       return parseUrlEncoded(str, extended, parameterLimit, depth);
     } catch (err) {
-      // Re-throw BodyParserError
       if (err instanceof Error && err.name === 'BodyParserError') {
         throw err;
       }
-
-      // Wrap other errors
       throw Errors.invalidUrlEncoded((err as Error).message);
     }
   };
 
-  const middleware = (async (
+  const read = (ctx: BodyParserContext): Promise<unknown> => {
+    if (!rawBody && verify === undefined) {
+      return readBodyText(ctx, limitBytes).then(parseEncodedString);
+    }
+
+    return readBody(ctx, limitBytes).then(async (buffer) => {
+      if (rawBody) {
+        ctx.rawBody = toRawBody(buffer);
+      }
+      if (buffer.length === 0) {
+        return {};
+      }
+      if (verify) {
+        await verify(ctx, toRawBody(buffer), 'utf-8');
+      }
+      return parseEncodedString(bufferToString(buffer));
+    });
+  };
+
+  const middleware = ((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
-    if (BODYLESS_METHODS.has(ctx.method)) {
-      if (next) await next();
-      return;
-    }
-    if (hasResolvedBody(ctx)) {
-      if (next) await next();
-      return;
+    if (isBodylessMethod(ctx.method) || hasResolvedBody(ctx)) {
+      return next ? next() : RESOLVED_PROMISE;
     }
     const contentType = readHeader(ctx, 'content-type');
     if (!matchContentType(contentType, types)) {
-      if (next) await next();
-      return;
+      return next ? next() : RESOLVED_PROMISE;
     }
 
-    // Lazy mode installs the reader and returns; the read happens only if the
-    // application asks for the body (RFC-047).
     if (lazy) {
       installLazyReader(ctx, () => read(ctx));
-    } else {
-      ctx.body = await read(ctx);
+      return next ? next() : RESOLVED_PROMISE;
     }
 
-    if (next) await next();
+    return read(ctx).then((parsed) => {
+      ctx.body = parsed;
+      return next ? next() : RESOLVED_PROMISE;
+    });
   }) as unknown as Middleware;
 
   return { middleware, read };

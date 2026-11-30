@@ -53,8 +53,27 @@ export interface RegistrationState {
   readonly root: TrieNode;
   readonly caseSensitive: boolean;
   readonly staticRoutes: StaticRouteMap;
+  readonly staticGet?: Map<string, HandlerEntry>;
+  readonly staticPost?: Map<string, HandlerEntry>;
   readonly routeDefinitions: RouteDefinition[];
   maxDepth: number;
+}
+
+function insertCharBucket(
+  buckets: Map<number, TrieNode | TrieNode[]>,
+  key: string,
+  child: TrieNode
+): void {
+  if (key.length === 0) return;
+  const code = key.charCodeAt(0);
+  const existing = buckets.get(code);
+  if (existing === undefined) {
+    buckets.set(code, child);
+  } else if (Array.isArray(existing)) {
+    existing.push(child);
+  } else {
+    buckets.set(code, [existing, child]);
+  }
 }
 
 /**
@@ -176,6 +195,30 @@ export function addRoute(
       if (!child) {
         child = createNode(seg.segment, NodeType.STATIC);
         node.children.set(key, child);
+        const childCount = node.children.size;
+        if (childCount === 1) {
+          node.onlyChild = child;
+          node.smallNodes = undefined;
+        } else if (childCount <= 4) {
+          if (node.smallNodes === undefined) {
+            if (node.onlyChild !== undefined) {
+              node.smallNodes = [node.onlyChild, child];
+            }
+          } else {
+            node.smallNodes.push(child);
+          }
+          node.onlyChild = undefined;
+        } else if (childCount === 5) {
+          const buckets = new Map<number, TrieNode | TrieNode[]>();
+          for (const [existingKey, existingNode] of node.children) {
+            insertCharBucket(buckets, existingKey, existingNode);
+          }
+          node.charBuckets = buckets;
+          node.onlyChild = undefined;
+          node.smallNodes = undefined;
+        } else if (node.charBuckets !== undefined) {
+          insertCharBucket(node.charBuckets, key, child);
+        }
       }
       node = child;
     }
@@ -238,6 +281,8 @@ export function addRoute(
   }
 
   node.handlers.set(method, handlerEntry);
+  if (method === 'GET') node.getEntry = handlerEntry;
+  else if (method === 'POST') node.postEntry = handlerEntry;
 
   // Populate static route hash map for O(1) lookup. Method-nested (HP-9): the
   // outer map is keyed by method, the inner by the (lowercased, unless
@@ -251,6 +296,8 @@ export function addRoute(
       : normalized.toLowerCase();
   if (staticKey !== undefined) {
     setStaticEntry(state.staticRoutes, method, staticKey, handlerEntry);
+    if (method === 'GET') state.staticGet?.set(staticKey, handlerEntry);
+    else if (method === 'POST') state.staticPost?.set(staticKey, handlerEntry);
   }
 
   // RFC 9110 §9.3.2: HEAD is GET without a body, so a GET registration answers

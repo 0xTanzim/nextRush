@@ -17,6 +17,7 @@ import {
 } from '@nextrush/runtime';
 import {
   DISPATCH_SETTLED_SYNC,
+  RESOLVED_PROMISE,
   type AdapterContextFactory,
   type DispatchMarkerCarrier,
   type HandlerOptions,
@@ -214,6 +215,95 @@ export interface ServerInstance {
 }
 
 /**
+ * Settle an asynchronous or un-settled Node request with handler timeout guard.
+ * Outlined from `createHandler`'s hot `listener` closure so synchronous requests
+ * allocate zero timeout/error closures and keep `listener` bytecode tiny.
+ */
+function settleNodeAsyncResponse(
+  ctx: NodeContext,
+  res: ServerResponse,
+  handlerPromise: Promise<void>,
+  logger: Logger,
+  timeout: number,
+  disableHandlerTimeoutRace: boolean
+): void {
+  const finalizeSuccess = (): void => {
+    // The flush applies the unanswered fallback (the framework envelope for an
+    // error status, the documented empty response otherwise) and writes the
+    // recorded head and body exactly once.
+    ctx.flushResponse();
+  };
+
+  const finalizeError = (error: unknown): void => {
+    logger.error('Request error:', error);
+
+    // A response the handler already recorded still wins: on Node it would
+    // already be on the wire at this point before the recorded model.
+    if (!res.headersSent && !ctx.responded) {
+      ctx.status = 500;
+      ctx.json({ error: 'Internal Server Error' });
+    }
+    ctx.flushResponse();
+  };
+
+  if (timeout <= 0 || disableHandlerTimeoutRace) {
+    handlerPromise.then(finalizeSuccess, finalizeError);
+    return;
+  }
+
+  let settled = false;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const onTimeout = (): void => {
+    if (settled) return;
+    settled = true;
+    ctx.triggerTimeout();
+    if (!ctx.responded && !res.headersSent) {
+      ctx.status = 504;
+      ctx.json({ error: 'Gateway Timeout' });
+    }
+    ctx.flushResponse();
+  };
+
+  if (
+    ctx.responded ||
+    res.headersSent ||
+    (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true
+  ) {
+    let turn = 0;
+    const checkSettled = (): void => {
+      if (settled) return;
+      if (turn < SETTLE_TURNS) {
+        turn += 1;
+        queueMicrotask(checkSettled);
+        return;
+      }
+      deadline = setTimeout(onTimeout, timeout);
+    };
+    queueMicrotask(checkSettled);
+  } else {
+    deadline = setTimeout(onTimeout, timeout);
+  }
+
+  const finish = (action: () => void): void => {
+    if (settled) return;
+    settled = true;
+    if (deadline !== undefined) clearTimeout(deadline);
+    action();
+  };
+
+  handlerPromise.then(
+    () => {
+      finish(finalizeSuccess);
+    },
+    (error: unknown) => {
+      finish(() => {
+        finalizeError(error);
+      });
+    }
+  );
+}
+
+/**
  * Create HTTP request handler for Application
  *
  * @remarks
@@ -262,6 +352,7 @@ export function createHandler(
    * request — the steady-state path adds one `undefined` check, nothing more.
    */
   let handler = boot.handler;
+  let syncDispatchSafe = app.syncDispatchSafe;
 
   /**
    * Answer a request that never reached the handler (boot failure) the same way
@@ -286,6 +377,7 @@ export function createHandler(
       boot.ensure().then(
         (booted) => {
           handler = booted;
+          syncDispatchSafe = app.syncDispatchSafe;
           listener(req, res);
         },
         (error: unknown) => {
@@ -296,151 +388,29 @@ export function createHandler(
     }
 
     const ctx = createNodeContext(req, res, contextOptions);
-
-    const finalizeSuccess = (): void => {
-      // The flush applies the unanswered fallback (the framework envelope for an
-      // error status, the documented empty response otherwise) and writes the
-      // recorded head and body exactly once.
-      ctx.flushResponse();
-    };
-
-    const finalizeError = (error: unknown): void => {
-      logger.error('Request error:', error);
-
-      // A response the handler already recorded still wins: on Node it would
-      // already be on the wire at this point before the recorded model.
-      if (!res.headersSent && !ctx.responded) {
-        ctx.status = 500;
-        ctx.json({ error: 'Internal Server Error' });
-      }
-      ctx.flushResponse();
-    };
-
     const handlerPromise = handler(ctx);
 
-    if (timeout <= 0 || disableHandlerTimeoutRace) {
-      // F-04: timeout disabled — behavior identical to before this change.
-      // Also taken when the diagnostic control disables just the handler
-      // race (D4): `timeout` itself is untouched here, so callers reading it
-      // elsewhere (e.g. `serve()`'s `server.timeout` assignment) still see
-      // its configured value — only this closure's own race is skipped.
-      handlerPromise.then(finalizeSuccess, finalizeError);
-      return;
-    }
-
-    // F-04: race the handler against the configured timeout, mirroring the
-    // Bun/Deno/Edge/Serverless handler-race contract. `server.timeout` (set in
-    // `serve()`) remains the independent socket-level slow-client guard.
-    //
-    // F-01b: an explicit settled flag replaces Promise.race's array + inner
-    // Promise construction — at most one of the branches below can act, since
-    // each checks-and-sets `settled` synchronously before doing anything
-    // observable, with no await between the check and the set.
-    let settled = false;
-
-    // F-1, restated for the recorded model. A handler that committed before its
-    // promise returned can never be answered by the 504 branch, but its response
-    // is now delivered by the flush instead of already being on the wire, so a
-    // chain that commits and then hangs would hang the client. Post-handler
-    // middleware may still adjust the record, so the flush must wait for the
-    // chain to unwind; if it never unwinds, a deadline delivers what the handler
-    // produced — never a 504, because a committed response outlives the timeout
-    // (§3.1.1).
-    //
-    // The deadline is armed only after a bounded microtask window, the same
-    // trade the Web runner's `dispatchWithTimeout` makes: a synchronous chain
-    // settles inside that window (measured: two to three microtasks), so the
-    // common case arms no Timeout at all — the measurement F-1 exists to
-    // protect — and a hung chain still gets one. The window is also what keeps
-    // the deadline inside the socket guard: arming a macrotask later would put
-    // the timer one turn *behind* `server.timeout`, letting the socket guard
-    // destroy a response that was ready to send.
+    // Zero-closure, zero-microtask synchronous fast path: when canonical
+    // RESOLVED_PROMISE settled synchronously AND either the app has no global
+    // middleware (`syncDispatchSafe`) or the response/dispatch already settled
+    // synchronously, flush immediately in this turn (matches WebRunner sync path).
     if (
-      ctx.responded ||
-      res.headersSent ||
-      (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true
+      handlerPromise === RESOLVED_PROMISE &&
+      (syncDispatchSafe ||
+        ctx.responded ||
+        (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)
     ) {
-      let deadline: ReturnType<typeof setTimeout> | undefined;
-
-      let turn = 0;
-      const checkSettled = (): void => {
-        if (settled) return;
-        if (turn < SETTLE_TURNS) {
-          turn += 1;
-          queueMicrotask(checkSettled);
-          return;
-        }
-        deadline = setTimeout(() => {
-          if (settled) return;
-          settled = true;
-          // F-04: cancel the still-running handler cooperatively via ctx.signal.
-          ctx.triggerTimeout();
-          if (!ctx.responded && !res.headersSent) {
-            ctx.status = 504;
-            ctx.json({ error: 'Gateway Timeout' });
-          }
-          ctx.flushResponse();
-        }, timeout);
-      };
-      queueMicrotask(checkSettled);
-
-      const finish = (action: () => void): void => {
-        if (settled) return;
-        settled = true;
-        if (deadline !== undefined) clearTimeout(deadline);
-        action();
-      };
-
-      // The late-rejection-swallow contract (a handler rejecting after the
-      // timeout already acted must not surface as an unhandled rejection) is
-      // satisfied by attaching a rejection handler here regardless of `settled`.
-      handlerPromise.then(
-        () => {
-          finish(finalizeSuccess);
-        },
-        (error: unknown) => {
-          finish(() => {
-            finalizeError(error);
-          });
-        }
-      );
+      ctx.flushResponse();
       return;
     }
 
-    // The late-rejection-swallow contract (a handler rejecting after the
-    // timeout already responded must not surface as an unhandled rejection)
-    // is satisfied by `onError` itself, attached below: a rejection reaching
-    // it after `settled` is already `true` still counts as "handled" by the
-    // Promise spec, so no separate `.catch()` is needed on `handlerPromise`.
-    const timerId: ReturnType<typeof setTimeout> = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-
-      // F-04: cancel the still-running handler cooperatively via ctx.signal.
-      ctx.triggerTimeout();
-
-      if (!ctx.responded && !res.headersSent) {
-        ctx.status = 504;
-        ctx.json({ error: 'Gateway Timeout' });
-      }
-      // Never clobber a response the handler already committed: this is either
-      // the 504 just recorded, or the handler's own committed response.
-      ctx.flushResponse();
-    }, timeout);
-
-    handlerPromise.then(
-      () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timerId);
-        finalizeSuccess();
-      },
-      (error: unknown) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timerId);
-        finalizeError(error);
-      }
+    settleNodeAsyncResponse(
+      ctx,
+      res,
+      handlerPromise,
+      logger,
+      timeout,
+      disableHandlerTimeoutRace
     );
   };
 

@@ -184,6 +184,43 @@ let memoResult: CanonicalPathResult = { rejected: false, path: '/', valuePath: '
  * @param caseSensitive - Router case-sensitivity option.
  * @param strict - Router strict-trailing-slash option.
  */
+export function isFastCanonicalPath(
+  path: string,
+  caseSensitive: boolean,
+  strict: boolean
+): boolean {
+  const len = path.length;
+  if (len === 0 || path.charCodeAt(0) !== SLASH) return false;
+  if (len === 1) return true;
+
+  let prev = SLASH;
+  for (let i = 1; i < len; i++) {
+    const c = path.charCodeAt(i);
+    if (((c - 0x61) >>> 0) < 26 || ((c - 0x30) >>> 0) < 10 || c === 0x2d || c === 0x5f) {
+      prev = c;
+      continue;
+    }
+    if (c === SLASH) {
+      if (prev === SLASH || (!strict && i === len - 1)) return false;
+      prev = c;
+      continue;
+    }
+    if (
+      c < 0x20 ||
+      c > 0x7e ||
+      c === 0x3f || // '?'
+      c === 0x2e || // '.'
+      c === PERCENT ||
+      c === 0x5c || // '\\'
+      (!caseSensitive && ((c - 0x41) >>> 0) < 26)
+    ) {
+      return false;
+    }
+    prev = c;
+  }
+  return true;
+}
+
 export function canonicalizePath(
   rawTarget: string,
   caseSensitive: boolean,
@@ -193,25 +230,30 @@ export function canonicalizePath(
     return memoResult;
   }
 
-  const queryIdx = rawTarget.indexOf('?');
-  const path = queryIdx === -1 ? rawTarget : rawTarget.slice(0, queryIdx);
+  let result: CanonicalPathResult;
+  if (isFastCanonicalPath(rawTarget, caseSensitive, strict)) {
+    result = { rejected: false, path: rawTarget, valuePath: rawTarget };
+  } else {
+    const queryIdx = rawTarget.indexOf('?');
+    const path = queryIdx === -1 ? rawTarget : rawTarget.slice(0, queryIdx);
 
-  // One fold decision, at most two structural passes: when `path` is provably
-  // case-stable the folded and preserved forms are the same string, so the value
-  // path costs nothing — the common all-lowercase request allocates no second
-  // path, which is what makes this affordable on every request.
-  const caseStable = caseSensitive || isProvablyLowerAscii(path);
-  const canonicalPath = caseStable
-    ? collapseAndStrip(path, strict)
-    : collapseAndStrip(path.toLowerCase(), strict);
+    // One fold decision, at most two structural passes: when `path` is provably
+    // case-stable the folded and preserved forms are the same string, so the value
+    // path costs nothing — the common all-lowercase request allocates no second
+    // path, which is what makes this affordable on every request.
+    const caseStable = caseSensitive || isProvablyLowerAscii(path);
+    const canonicalPath = caseStable
+      ? collapseAndStrip(path, strict)
+      : collapseAndStrip(path.toLowerCase(), strict);
 
-  const result: CanonicalPathResult = hasDotSegment(path)
-    ? { rejected: true, path, valuePath: path }
-    : {
-        rejected: false,
-        path: canonicalPath,
-        valuePath: caseStable ? canonicalPath : collapseAndStrip(path, strict),
-      };
+    result = hasDotSegment(path)
+      ? { rejected: true, path, valuePath: path }
+      : {
+          rejected: false,
+          path: canonicalPath,
+          valuePath: caseStable ? canonicalPath : collapseAndStrip(path, strict),
+        };
+  }
 
   memoTarget = rawTarget;
   memoCaseSensitive = caseSensitive;

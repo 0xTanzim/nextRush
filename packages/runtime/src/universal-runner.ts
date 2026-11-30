@@ -19,6 +19,7 @@
 
 import {
   DISPATCH_SETTLED_SYNC,
+  RESOLVED_PROMISE,
   type DispatchMarkerCarrier,
   type PlatformId,
   type ProxyTrust,
@@ -302,10 +303,18 @@ export function createUniversalFetchHandler(
 
       // Fast synchronous bypass: bare Response returned synchronously with 0 microtask hops
       if (
-        syncDispatchSafe &&
-        (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true
+        (dispatch === RESOLVED_PROMISE &&
+          (syncDispatchSafe ||
+            ctx.responded ||
+            (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)) ||
+        (syncDispatchSafe &&
+          (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)
       ) {
         return finalize(ctx);
+      }
+
+      if (dispatch === RESOLVED_PROMISE) {
+        return Promise.resolve(finalize(ctx));
       }
 
       return answer(ctx, dispatch);

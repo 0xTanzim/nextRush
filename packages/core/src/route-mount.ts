@@ -8,13 +8,38 @@
  * @packageDocumentation
  */
 
-import type { Context, Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 
 const SLASH_CHAR_CODE = 0x2f; // '/'.charCodeAt(0)
 
 /** @internal Symbol keys for mount state — avoids polluting the user's ctx.state namespace */
 const ORIGINAL_PATH = Symbol.for('nextrush.originalPath');
 const ROUTE_PREFIX = Symbol.for('nextrush.routePrefix');
+
+/** Cold outlined async continuation when mounted router or post-mount middleware awaits. */
+async function awaitMountedRouter(
+  pending: PromiseLike<void>,
+  ctx: Context,
+  currentPath: string,
+  state: Record<symbol, unknown>
+): Promise<void> {
+  try {
+    await pending;
+  } finally {
+    (ctx as { path: string }).path = currentPath;
+    state[ORIGINAL_PATH] = undefined;
+    state[ROUTE_PREFIX] = undefined;
+  }
+}
+
+async function awaitAndRestorePath(
+  pending: PromiseLike<void>,
+  ctx: Context,
+  adjustedPath: string
+): Promise<void> {
+  await pending;
+  (ctx as { path: string }).path = adjustedPath;
+}
 
 /**
  * Test whether `currentPath` falls under `normalizedPrefix`, delegating to
@@ -64,7 +89,7 @@ export function createPrefixMount(
   routerMiddleware: Middleware,
   matchesMountPrefix?: (path: string, prefix: string) => string | undefined
 ): Middleware {
-  return async (ctx: Context, next): Promise<void> => {
+  return (ctx: Context, next): Promise<void> => {
     const currentPath = ctx.path;
 
     const adjustedPath = resolveMountedPath(currentPath, normalizedPrefix, matchesMountPrefix);
@@ -75,20 +100,35 @@ export function createPrefixMount(
     // Direct path manipulation (no Proxy - fast!)
     (ctx as { path: string }).path = adjustedPath;
 
-    // Store original for recovery (Symbol keys avoid ctx.state pollution)
-    (ctx.state as Record<symbol, unknown>)[ORIGINAL_PATH] = currentPath;
-    (ctx.state as Record<symbol, unknown>)[ROUTE_PREFIX] = normalizedPrefix;
+    // Access ctx.state getter once and stash original mount context symbols
+    const state = ctx.state as Record<symbol, unknown>;
+    state[ORIGINAL_PATH] = currentPath;
+    state[ROUTE_PREFIX] = normalizedPrefix;
+
+    const restoreNext = (): Promise<void> => {
+      (ctx as { path: string }).path = currentPath;
+      const nextRes = next() as unknown;
+      if (nextRes === RESOLVED_PROMISE || nextRes === undefined) {
+        (ctx as { path: string }).path = adjustedPath;
+        return RESOLVED_PROMISE;
+      }
+      return awaitAndRestorePath(nextRes as PromiseLike<void>, ctx, adjustedPath);
+    };
 
     try {
-      await routerMiddleware(ctx, async () => {
+      const res = routerMiddleware(ctx, restoreNext) as unknown;
+      if (res === RESOLVED_PROMISE || res === undefined) {
         (ctx as { path: string }).path = currentPath;
-        await next();
-        (ctx as { path: string }).path = adjustedPath;
-      });
-    } finally {
+        state[ORIGINAL_PATH] = undefined;
+        state[ROUTE_PREFIX] = undefined;
+        return RESOLVED_PROMISE;
+      }
+      return awaitMountedRouter(res as PromiseLike<void>, ctx, currentPath, state);
+    } catch (err: unknown) {
       (ctx as { path: string }).path = currentPath;
-      (ctx.state as Record<symbol, unknown>)[ORIGINAL_PATH] = undefined;
-      (ctx.state as Record<symbol, unknown>)[ROUTE_PREFIX] = undefined;
+      state[ORIGINAL_PATH] = undefined;
+      state[ROUTE_PREFIX] = undefined;
+      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
     }
   };
 }

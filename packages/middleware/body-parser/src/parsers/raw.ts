@@ -6,9 +6,9 @@
  * @packageDocumentation
  */
 
-import type { Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
-import { BODYLESS_METHODS, DEFAULT_CONTENT_TYPES, DEFAULT_LIMITS } from '../constants.js';
+import { DEFAULT_CONTENT_TYPES, DEFAULT_LIMITS, isBodylessMethod } from '../constants.js';
 import { hasResolvedBody, installLazyReader } from '../lazy.js';
 import type { BodyParserContext, RawOptions } from '../types.js';
 import { toRawBody } from '../utils/buffer.js';
@@ -48,51 +48,38 @@ export function createRawParser(options: RawOptions = {}): RawParserParts {
   const limitBytes = parseLimit(limit, DEFAULT_LIMITS.RAW);
   const types = Array.isArray(type) ? type : [type];
 
-  const read = async (ctx: BodyParserContext): Promise<unknown> => {
-    // Read body as raw bytes
-    const buffer = await readBody(ctx, limitBytes);
-
-    // Present as a Node Buffer where available (DX), Uint8Array on edge.
-    const body = toRawBody(buffer);
-
-    // Invoke verify callback before resolving the body
-    if (verify) {
-      await verify(ctx, body, 'binary');
-    }
-
-    // For raw parser, body is always the raw bytes; rawBody is set for consistency
-    ctx.rawBody = body;
-
-    return body;
+  const read = (ctx: BodyParserContext): Promise<unknown> => {
+    return readBody(ctx, limitBytes).then(async (buffer) => {
+      const body = toRawBody(buffer);
+      if (verify) {
+        await verify(ctx, body, 'binary');
+      }
+      ctx.rawBody = body;
+      return body;
+    });
   };
 
-  const middleware = (async (
+  const middleware = ((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
-    if (BODYLESS_METHODS.has(ctx.method)) {
-      if (next) await next();
-      return;
-    }
-    if (hasResolvedBody(ctx)) {
-      if (next) await next();
-      return;
+    if (isBodylessMethod(ctx.method) || hasResolvedBody(ctx)) {
+      return next ? next() : RESOLVED_PROMISE;
     }
     const contentType = readHeader(ctx, 'content-type');
     if (!matchContentType(contentType, types)) {
-      if (next) await next();
-      return;
+      return next ? next() : RESOLVED_PROMISE;
     }
 
-    // Lazy mode installs the reader and returns; the read happens only if the
-    // application asks for the body (RFC-047).
     if (lazy) {
       installLazyReader(ctx, () => read(ctx));
-    } else {
-      ctx.body = await read(ctx);
+      return next ? next() : RESOLVED_PROMISE;
     }
 
-    if (next) await next();
+    return read(ctx).then((parsed) => {
+      ctx.body = parsed;
+      return next ? next() : RESOLVED_PROMISE;
+    });
   }) as unknown as Middleware;
 
   return { middleware, read };

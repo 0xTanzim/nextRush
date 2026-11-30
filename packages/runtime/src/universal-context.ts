@@ -101,18 +101,18 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
   declare private readonly _server?: BunServerLike;
   declare private readonly _info?: DenoServeHandlerInfoLike;
 
-  private _resolvedIp?: string = undefined;
-  private _waitUntilWarned = false;
-  private _ipWarned = false;
-  private _trackedPromises?: Promise<unknown>[] = undefined;
+  declare private _resolvedIp?: string;
+  declare private _waitUntilWarned: boolean;
+  declare private _ipWarned: boolean;
+  declare private _trackedPromises?: Promise<unknown>[];
 
   constructor(
     request: Request,
     envOrServerOrInfoOrCtx?: unknown,
     executionCtx?: unknown,
-    options: UniversalContextOptions = {}
+    options?: UniversalContextOptions
   ) {
-    const proxy = options.proxy ?? false;
+    const proxy = options?.proxy ?? false;
     let env: Env | undefined;
     let executionContext: UniversalExecutionContext | undefined;
     let server: BunServerLike | undefined;
@@ -169,8 +169,8 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
     }
 
     const runtime = getRuntime();
-    const resolvedPlatform = options.platform ?? detectPlatform().platform;
-    const streamRunners = options.streamRunners ?? DEFAULT_STREAM_RUNNERS;
+    const resolvedPlatform = options?.platform ?? detectPlatform().platform;
+    const streamRunners = options?.streamRunners ?? DEFAULT_STREAM_RUNNERS;
 
     // RFC-044: Pass empty string to super; client IP is resolved on-demand in the getter below
     super(request, '', runtime, streamRunners, resolvedPlatform);
@@ -178,11 +178,15 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
     // Monomorphic property assignments
     this.env = env;
     this.executionContext = executionContext;
-    this._isProduction = options.isProduction ?? true;
+    this._isProduction = options?.isProduction ?? true;
     this._proxy = proxy;
     this._ipMode = ipMode;
     this._server = server;
     this._info = info;
+    this._resolvedIp = undefined;
+    this._waitUntilWarned = false;
+    this._ipWarned = false;
+    this._trackedPromises = undefined;
   }
 
   /**

@@ -27,9 +27,38 @@ import {
   type Middleware,
   type RouteMatch,
 } from '@nextrush/types';
-import { NOOP_NEXT, type TrieNode } from './segment-trie';
+import { EMPTY_PARAMS } from './constants';
+import { NOOP_NEXT, type HandlerEntry, type StaticRouteMap, type TrieNode } from './segment-trie';
+import { dispatchParamRoute, type MatchState } from './match-route';
 import { findAllowedMethods } from './find-node';
-import { canonicalizePath, type CanonicalPaths } from './canonicalize';
+import { canonicalizePath, isFastCanonicalPath, type CanonicalPaths } from './canonicalize';
+
+const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
+
+function rejectDotSegment(ctx: Context, originalPath: string): Promise<void> {
+  // A dot segment is a request-shape violation, not a 404 — it stops the
+  // chain outright rather than falling through to a 404/allowedMethods
+  // handler, which would still leak information about the un-normalized
+  // target via ctx.path.
+  ctx.status = 400;
+  (ctx as { originalPath: string }).originalPath = originalPath;
+  (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+  return RESOLVED;
+}
+
+function finishRouteMiss(ctx: Context, next?: () => Promise<void>): Promise<void> {
+  ctx.status = 404;
+  if (!next) {
+    if (ctx.setNext) ctx.setNext(NOOP_NEXT);
+    (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+    return RESOLVED;
+  }
+  const res = next() as unknown;
+  if (res === undefined || res === RESOLVED) {
+    (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+  }
+  return (res === undefined ? RESOLVED : res) as Promise<void>;
+}
 
 /**
  * Build the router's primary dispatch middleware.
@@ -55,61 +84,180 @@ import { canonicalizePath, type CanonicalPaths } from './canonicalize';
  *   canonicalization so the published `ctx.path` matches what `match` used.
  * @param strict - Router strict-trailing-slash option, forwarded likewise.
  */
+function lookupMethodStaticMap(
+  method: HttpMethod,
+  staticGet: Map<string, HandlerEntry> | undefined,
+  staticPost: Map<string, HandlerEntry> | undefined,
+  staticRoutes: StaticRouteMap
+): Map<string, HandlerEntry> | undefined {
+  if (method === 'GET' && staticGet !== undefined) return staticGet;
+  if (method === 'POST' && staticPost !== undefined) return staticPost;
+  return staticRoutes.get(method);
+}
+
+function invokeStaticEntry(ctx: Context, entry: HandlerEntry): Promise<void> {
+  ctx.params = EMPTY_PARAMS;
+  return entry.executor ? entry.executor(ctx) : Promise.resolve(entry.handler(ctx, NOOP_NEXT));
+}
+
+function dispatchParamOrMiss(
+  ctx: Context,
+  next: (() => Promise<void>) | undefined,
+  method: HttpMethod,
+  valuePath: string,
+  foldSegments: boolean,
+  hasPercent: boolean,
+  matchState: MatchState
+): Promise<void> {
+  if (matchState.hasParamRoutes) {
+    const dispatched = dispatchParamRoute(
+      matchState,
+      method,
+      valuePath,
+      foldSegments,
+      hasPercent,
+      ctx
+    );
+    if (dispatched !== null) {
+      return dispatched;
+    }
+  }
+
+  return finishRouteMiss(ctx, next);
+}
+
+function dispatchStaticOrParamOrMiss(
+  ctx: Context,
+  next: (() => Promise<void>) | undefined,
+  method: HttpMethod,
+  staticKey: string,
+  valuePath: string,
+  foldSegments: boolean,
+  hasPercent: boolean,
+  methodMap: Map<string, HandlerEntry> | undefined,
+  matchState: MatchState
+): Promise<void> {
+  if (methodMap !== undefined && methodMap.size > 0) {
+    const staticEntry = methodMap.get(staticKey);
+    if (staticEntry !== undefined) {
+      return invokeStaticEntry(ctx, staticEntry);
+    }
+  }
+
+  return dispatchParamOrMiss(ctx, next, method, valuePath, foldSegments, hasPercent, matchState);
+}
+
+function dispatchSlowCanonical(
+  ctx: Context,
+  next: (() => Promise<void>) | undefined,
+  originalPath: string,
+  caseSensitive: boolean,
+  strict: boolean,
+  staticRoutes: StaticRouteMap,
+  matchState: MatchState
+): Promise<void> {
+  const canonical = canonicalizePath(originalPath, caseSensitive, strict);
+  if (canonical.rejected) {
+    return rejectDotSegment(ctx, originalPath);
+  }
+  const cPath = canonical.path;
+  const valuePath = canonical.valuePath;
+  (ctx as { path: string }).path = cPath;
+  (ctx as { originalPath: string }).originalPath = originalPath;
+
+  const method = ctx.method;
+  const methodMap = lookupMethodStaticMap(
+    method,
+    matchState.staticGet,
+    matchState.staticPost,
+    staticRoutes
+  );
+  const staticKey =
+    cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f ? cPath.slice(0, -1) : cPath;
+  return dispatchStaticOrParamOrMiss(
+    ctx,
+    next,
+    method,
+    staticKey,
+    valuePath,
+    valuePath !== cPath,
+    true,
+    methodMap,
+    matchState
+  );
+}
+
 export function createRoutesMiddleware(
   match: (method: HttpMethod, path: string, canonical?: CanonicalPaths) => RouteMatch | null,
   caseSensitive: boolean,
-  strict: boolean
+  strict: boolean,
+  staticRoutes?: StaticRouteMap,
+  matchState?: MatchState
 ): Middleware {
-  return (ctx: Context, next?: () => Promise<void>): Promise<void> => {
-    const originalPath = ctx.path;
-    const canonical = canonicalizePath(originalPath, caseSensitive, strict);
-
-    if (canonical.rejected) {
-      // A dot segment is a request-shape violation, not a 404 — it stops the
-      // chain outright rather than falling through to a 404/allowedMethods
-      // handler, which would still leak information about the un-normalized
-      // target via ctx.path.
-      ctx.status = 400;
+  if (staticRoutes === undefined || matchState === undefined) {
+    const legacyMiddleware: Middleware = (
+      ctx: Context,
+      next?: () => Promise<void>
+    ): Promise<void> => {
+      const originalPath = ctx.path;
+      const canonical = canonicalizePath(originalPath, caseSensitive, strict);
+      if (canonical.rejected) {
+        return rejectDotSegment(ctx, originalPath);
+      }
+      (ctx as { path: string }).path = canonical.path;
       (ctx as { originalPath: string }).originalPath = originalPath;
-      (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-      return RESOLVED;
+      const routeMatch = match(ctx.method, canonical.path, canonical);
+      if (routeMatch) {
+        ctx.params = routeMatch.params;
+        return routeMatch.executor
+          ? routeMatch.executor(ctx)
+          : Promise.resolve(routeMatch.handler(ctx, NOOP_NEXT));
+      }
+      return finishRouteMiss(ctx, next);
+    };
+    (legacyMiddleware as unknown as Record<symbol, boolean>)[ROUTER_DIRECT_DISPATCH] = true;
+    return legacyMiddleware;
+  }
+
+  const staticGet = matchState.staticGet;
+  const staticPost = matchState.staticPost;
+  const routesMiddleware: Middleware = (
+    ctx: Context,
+    next?: () => Promise<void>
+  ): Promise<void> => {
+    const originalPath = ctx.path;
+    if (!isFastCanonicalPath(originalPath, caseSensitive, strict)) {
+      return dispatchSlowCanonical(
+        ctx,
+        next,
+        originalPath,
+        caseSensitive,
+        strict,
+        staticRoutes,
+        matchState
+      );
     }
 
-    (ctx as { path: string }).path = canonical.path;
     (ctx as { originalPath: string }).originalPath = originalPath;
 
-    const routeMatch = match(ctx.method, canonical.path, canonical);
-
-    if (!routeMatch) {
-      // No route matched — set 404 so allowedMethods()/notFoundHandler() can act,
-      // then forward to the next middleware (the allowedMethods fall-through).
-      ctx.status = 404;
-      if (!next) {
-        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-        return RESOLVED;
+    const method = ctx.method;
+    const methodMap = lookupMethodStaticMap(method, staticGet, staticPost, staticRoutes);
+    if (methodMap !== undefined && methodMap.size > 0) {
+      const staticKey =
+        !strict || originalPath.length <= 1 || originalPath.charCodeAt(originalPath.length - 1) !== 0x2f
+          ? originalPath
+          : originalPath.slice(0, -1);
+      const staticEntry = methodMap.get(staticKey);
+      if (staticEntry !== undefined) {
+        return invokeStaticEntry(ctx, staticEntry);
       }
-      const res = next() as unknown;
-      if (res === undefined || res === RESOLVED) {
-        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-      }
-      return (res === undefined ? RESOLVED : res) as Promise<void>;
     }
 
-    ctx.params = routeMatch.params;
-
-    // NF-1: forward the executor's promise DIRECTLY instead of `await`-ing it in
-    // an extra `async` frame. The executor already returns a `Promise<void>`,
-    // converts synchronous throws to rejections, and terminates the chain at the
-    // handler, so ordering, rejection propagation, and the `setNext(NOOP_NEXT)`
-    // guard are unchanged — one state machine + one microtask hop removed. A
-    // synchronous throw from `match()` itself is still converted to a rejection
-    // by the composer's `try/catch` that wraps this middleware call.
-    return routeMatch.executor
-      ? routeMatch.executor(ctx)
-      : // Fallback (no pre-compiled executor — shouldn't happen): wrap so a void
-        // or thenable return still yields a Promise<void> and never a sync throw.
-        Promise.resolve(routeMatch.handler(ctx, NOOP_NEXT));
+    return dispatchParamOrMiss(ctx, next, method, originalPath, false, false, matchState);
   };
+
+  (routesMiddleware as unknown as Record<symbol, boolean>)[ROUTER_DIRECT_DISPATCH] = true;
+  return routesMiddleware;
 }
 
 /**

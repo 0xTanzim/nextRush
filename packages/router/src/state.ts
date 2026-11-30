@@ -10,7 +10,7 @@
  */
 
 import type { Middleware, RouteDefinition, RouterOptions } from '@nextrush/types';
-import type { StaticRouteMap, TrieNode } from './segment-trie';
+import type { HandlerEntry, StaticRouteMap, TrieNode } from './segment-trie';
 import type { RegistrationState } from './registration';
 import type { MatchState } from './match-route';
 
@@ -43,7 +43,10 @@ export function createRouterState(
   return {
     root,
     staticRoutes,
+    staticGet: new Map<string, HandlerEntry>(),
+    staticPost: new Map<string, HandlerEntry>(),
     routeDefinitions,
+    hasParamRoutes: false,
     caseSensitive: opts.caseSensitive,
     strict: opts.strict,
     decode: opts.decode,

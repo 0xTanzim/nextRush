@@ -10,20 +10,30 @@
 
 import { HeaderValidationError } from '@nextrush/errors';
 
-/**
- * RFC 9110 §5.6.2 `token` grammar for a header field name: one or more
- * `tchar` — no separators, no whitespace, no control characters.
- */
-const FIELD_NAME_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+/** Bit flags packed into a single 256-byte lookup table (4 L1 cache lines). */
+const TCHAR_BIT = 0x01;
+const VALUE_BIT = 0x02;
 
 /**
- * RFC 9110 §5.5 field-value grammar (as a validation, not a permissive
- * transport rule): printable ASCII plus the Latin-1 supplement range, no
- * control characters (including NUL and DEL), and — checked separately
- * below — no leading/trailing whitespace and no embedded CR/LF (obs-fold).
- * `\t` and space are allowed *inside* the value but not at the edges.
+ * Boot-initialized RFC 9110 §5.6.2 (`tchar`) and §5.5 (`field-value`) lookup table.
+ * Replaces three RegExp matches and four string scans per header write with a
+ * single 1-byte indexed load per character.
  */
-const FIELD_VALUE_CHARS = /^[\t\x20-\x7E\x80-\xFF]*$/;
+const HEADER_CHAR_LUT = new Uint8Array(256);
+for (const ch of "!#$%&'*+-.^_`|~") {
+  HEADER_CHAR_LUT[ch.charCodeAt(0)] = TCHAR_BIT;
+}
+for (let c = 0x30; c <= 0x39; c++) HEADER_CHAR_LUT[c] = TCHAR_BIT; // 0-9
+for (let c = 0x41; c <= 0x5a; c++) HEADER_CHAR_LUT[c] = TCHAR_BIT; // A-Z
+for (let c = 0x61; c <= 0x7a; c++) HEADER_CHAR_LUT[c] = TCHAR_BIT; // a-z
+
+HEADER_CHAR_LUT[0x09] = (HEADER_CHAR_LUT[0x09] ?? 0) | VALUE_BIT; // HTAB
+for (let c = 0x20; c <= 0x7e; c++) {
+  HEADER_CHAR_LUT[c] = (HEADER_CHAR_LUT[c] ?? 0) | VALUE_BIT; // VCHAR + SP
+}
+for (let c = 0x80; c <= 0xff; c++) {
+  HEADER_CHAR_LUT[c] = (HEADER_CHAR_LUT[c] ?? 0) | VALUE_BIT; // obs-text
+}
 
 /**
  * Validate one header value string against the RFC 9110 field-value
@@ -32,17 +42,22 @@ const FIELD_VALUE_CHARS = /^[\t\x20-\x7E\x80-\xFF]*$/;
  * obs-fold, a CRLF followed by whitespace).
  */
 function assertValueGrammar(value: string): void {
-  if (value.includes('\r') || value.includes('\n')) {
+  const len = value.length;
+  if (len === 0) return;
+
+  const first = value.charCodeAt(0);
+  if (first === 0x20 || first === 0x09) {
     throw new HeaderValidationError('Header value contains invalid characters');
   }
-  if (value.startsWith(' ') || value.startsWith('\t')) {
+  const last = value.charCodeAt(len - 1);
+  if (last === 0x20 || last === 0x09) {
     throw new HeaderValidationError('Header value contains invalid characters');
   }
-  if (value !== '' && /[ \t]$/.test(value)) {
-    throw new HeaderValidationError('Header value contains invalid characters');
-  }
-  if (!FIELD_VALUE_CHARS.test(value)) {
-    throw new HeaderValidationError('Header value contains invalid characters');
+  for (let i = 0; i < len; i++) {
+    const c = value.charCodeAt(i);
+    if (c > 0xff || ((HEADER_CHAR_LUT[c] ?? 0) & VALUE_BIT) === 0) {
+      throw new HeaderValidationError('Header value contains invalid characters');
+    }
   }
 }
 
@@ -66,8 +81,15 @@ function assertValueGrammar(value: string): void {
  *   grammar.
  */
 export function assertHeaderSafe(field: string, value: string | number | string[]): void {
-  if (!FIELD_NAME_TOKEN.test(field)) {
+  const fieldLen = field.length;
+  if (fieldLen === 0) {
     throw new HeaderValidationError('Header field contains invalid characters');
+  }
+  for (let i = 0; i < fieldLen; i++) {
+    const c = field.charCodeAt(i);
+    if (c > 0x7f || ((HEADER_CHAR_LUT[c] ?? 0) & TCHAR_BIT) === 0) {
+      throw new HeaderValidationError('Header field contains invalid characters');
+    }
   }
   if (typeof value === 'string') {
     assertValueGrammar(value);

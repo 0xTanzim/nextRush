@@ -136,6 +136,7 @@ export class Router {
     const depthBefore = this.state.maxDepth;
     if (addRouteImpl(method, normalized, entries, middleware, this.state, recordIntrospection)) {
       this.hasParamRoutes = true;
+      this.state.hasParamRoutes = true;
     }
     // Rebuild the pool only when maxDepth actually grew (F-02) — a cheap,
     // registration-time-only check; never runs per-request.
@@ -406,7 +407,9 @@ export class Router {
       (method, path, canonical) =>
         resolveMatch(this.state, this.hasParamRoutes, method, path, canonical),
       this.opts.caseSensitive,
-      this.opts.strict
+      this.opts.strict,
+      this.staticRoutes,
+      this.state
     );
   }
 
@@ -439,8 +442,11 @@ export class Router {
   reset(): void {
     clearNode(this.root);
     this.staticRoutes.clear();
+    this.state.staticGet?.clear();
+    this.state.staticPost?.clear();
     this.routerMiddleware.length = 0;
     this.hasParamRoutes = false;
+    this.state.hasParamRoutes = false;
     // Clear the introspection registry too, or getRoutes()/OpenAPI would emit
     // ghost routes after a reset (audit RT-1).
     this.routeDefinitions.length = 0;

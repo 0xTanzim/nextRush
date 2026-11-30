@@ -43,12 +43,12 @@ import type {
   TextStreamWriter,
 } from '@nextrush/types';
 import { combineAbortSignal, type CombinedAbort } from './request-signal';
-import { requestTargetFromUrl } from './request-target';
+import { requestTargetFromUrl, requestTargetPathFast } from './request-target';
 import { UNINITIALIZED_COOKIES } from './capabilities';
 import { createEmptyBodySource } from './body-source';
 import { WebBodySource } from './body-source';
 import { WebResponseBuilder } from './response-builder';
-import { applyResponseHeaders, resolveResponseArgs } from './response-args';
+import { applyResponseHeaders, assertResponseStatus, resolveResponseArgs } from './response-args';
 import { METHODS_WITHOUT_BODY } from './constants';
 import { RequestInputs, type ClientAddress } from './request-inputs';
 import { NULL_PROTO } from './null-proto';
@@ -60,6 +60,37 @@ import { parseQueryString } from './query';
  * params-less request, where a dictionary-mode miss-read measured 2.2x slower.
  */
 const EMPTY_PARAMS: RouteParams = Object.freeze(Object.create(NULL_PROTO)) as RouteParams;
+
+/**
+ * O(1) `(length << 8) | char0` HTTP method fast path with exact verification.
+ * Avoids scanning/allocating `.toUpperCase()` strings on standard uppercase methods.
+ */
+function normalizeMethod(raw: string): HttpMethod {
+  switch ((raw.length << 8) | raw.charCodeAt(0)) {
+    case 0x347:
+      if (raw === 'GET') return 'GET';
+      break;
+    case 0x450:
+      if (raw === 'POST') return 'POST';
+      break;
+    case 0x350:
+      if (raw === 'PUT') return 'PUT';
+      break;
+    case 0x550:
+      if (raw === 'PATCH') return 'PATCH';
+      break;
+    case 0x644:
+      if (raw === 'DELETE') return 'DELETE';
+      break;
+    case 0x448:
+      if (raw === 'HEAD') return 'HEAD';
+      break;
+    case 0x74f:
+      if (raw === 'OPTIONS') return 'OPTIONS';
+      break;
+  }
+  return raw.toUpperCase() as HttpMethod;
+}
 
 /** Shared resolved promise for `next()` when no dispatch thunk is wired (HP-7). */
 const RESOLVED_NEXT: Promise<void> = Promise.resolve();
@@ -92,85 +123,29 @@ export interface WebStreamRunners {
  * the streaming methods, and `get`/`next`/`throw`/`assert` live here, once.
  */
 export abstract class WebContextBase implements FetchContext {
-  // `declare` on every field the constructor assigns: with
-  // `useDefineForClassFields` (ES2022) a plain `field;` declaration emits a
-  // per-instance define for `undefined` that the constructor immediately
-  // overwrites. A context is built once per request, so those defines are pure
-  // hot-path cost. Initialized fields below keep their initializer.
+  // Hot fields ordered first to pack into V8/JSC Cache Line 0 (`declare` avoids
+  // per-instance ES2025 `<class_fields_symbol>` pre-initialization overhead).
   declare readonly method: HttpMethod;
-  declare readonly url: string;
   declare readonly path: string;
-  /**
-   * Declared here, not added by the router, so dispatch's assignment is a value
-   * write to an existing slot rather than a property addition that transitions
-   * the context's hidden class on every request. Initialized to `path`, which
-   * is the documented value when no router has canonicalized the target.
-   *
-   * @see RFC-029
-   */
   declare readonly originalPath: string;
-  /**
-   * Backing field for the lazily parsed {@link query}. Declared (not a plain
-   * field) and assigned in the constructor so every context keeps one shape;
-   * `undefined` is the "not parsed yet" sentinel.
-   */
-  declare private _query: QueryParams | undefined;
-  declare readonly runtime: Runtime;
-  declare readonly bodySource: BodySource;
-  /**
-   * The request's declared body length, read from the body source's parsed
-   * `content-length`; `undefined` when the length is unknown (chunked).
-   *
-   * @remarks
-   * Exposed for the runner's settle-window decision: a non-empty declared body
-   * means the dispatch waits on a body read (a macrotask), so the deadline can
-   * be armed immediately. Reading `request.body` for the same answer would
-   * initialise the body stream and cost ~0.8 µs on Bun before the read.
-   */
-  declare readonly bodyLength: number | undefined;
-
-  /**
-   * The lazily resolved request inputs (headers and client address).
-   *
-   * @remarks
-   * Held rather than spread across the context: building the header record walks
-   * every header and resolving the address may call the platform, so both are
-   * resolved on first read (see {@link RequestInputs}).
-   */
-  declare protected readonly _inputs: RequestInputs;
-
-  /**
-   * Named deployment platform, when known (RFC-026).
-   *
-   * @remarks
-   * Defaults to `undefined` — Bun/Deno report no named platform. Edge's
-   * subclass passes a resolved value through {@link protected constructor}'s
-   * `platform` parameter (detected, or explicitly supplied by a serverless
-   * Tier-1 handler); the field lives here, not duplicated per subclass, since
-   * every Web adapter must satisfy the same {@link Context.platform} contract.
-   */
-  declare readonly platform: PlatformId | undefined;
-
-  body: unknown = undefined;
-  params: RouteParams = EMPTY_PARAMS;
-  status = 200;
-  state: ContextState = {};
-  /**
-   * First-class cookie capability (RFC-034). Constructed as the shared
-   * uninitialized stub; the `cookies()` middleware activates it by
-   * reassigning this field to the per-request store. Reassignment is part of
-   * the activation contract, not a hidden-class hazard: the field is declared
-   * here so activation is a value write to an existing slot.
-   */
-  cookies: CookieCapability = UNINITIALIZED_COOKIES;
-
-  private _next: (() => Promise<void>) | null = null;
+  declare params: RouteParams;
+  declare status: number;
   declare private readonly _response: WebResponseBuilder;
-  /** Lazily-created combiner of the request signal and the timeout signal (F-08). */
-  declare private _abort?: CombinedAbort;
-  /** The platform request, held privately so `raw` is built lazily (HP-5-web). */
+  declare private _next: (() => Promise<void>) | null;
+  declare readonly url: string;
   declare protected readonly _req: Request;
-  /** Memoized `{ req, res }` wrapper — built only when `ctx.raw` is read (HP-5-web). */
+  declare protected readonly _inputs: RequestInputs;
+  declare private _bodySource: BodySource | undefined;
+  declare readonly bodyLength: number | undefined;
+  declare cookies: CookieCapability;
+
+  // Cold fields (only touched on body/query/raw/state/abort/runtime/stream paths).
+  declare body: unknown;
+  declare readonly runtime: Runtime;
+  declare readonly platform: PlatformId | undefined;
+  declare private _query: QueryParams | undefined;
+  declare private _state?: ContextState;
+  declare private _abort?: CombinedAbort;
   declare private _raw?: WebRawHttp;
   declare private readonly _streamRunners: WebStreamRunners;
 
@@ -192,31 +167,60 @@ export abstract class WebContextBase implements FetchContext {
     streamRunners: WebStreamRunners,
     platform?: PlatformId
   ) {
+    const method = normalizeMethod(request.method);
+    const reqUrl = request.url;
+
+    this.method = method;
+    const fastPath = requestTargetPathFast(reqUrl);
+    if (fastPath !== undefined) {
+      this.path = fastPath;
+      this.originalPath = fastPath;
+      this.url = fastPath;
+    } else {
+      const target = requestTargetFromUrl(reqUrl);
+      this.path = target.path;
+      this.originalPath = target.path;
+      this.url = target.search === '' ? target.path : target.path + target.search;
+    }
+    this.params = EMPTY_PARAMS;
+    this.status = 200;
+    this._response = new WebResponseBuilder(method);
+    this._next = null;
     this._req = request;
-    this._streamRunners = streamRunners;
-    this.method = request.method.toUpperCase() as HttpMethod;
-    this.runtime = runtime;
-    this.platform = platform;
     this._inputs = new RequestInputs(request, ip);
 
-    // Derive the target by scanning `request.url` instead of parsing it: WHATWG
-    // parsing resolves dot segments (every encoded spelling of one included),
-    // which would resolve a segment before the router could reject it, and it
-    // allocates a `URL` object per request to do that.
-    const target = requestTargetFromUrl(request.url);
-    this.path = target.path;
-    this.originalPath = target.path;
-    this.url = target.search === '' ? target.path : target.path + target.search;
+    if (METHODS_WITHOUT_BODY.has(method)) {
+      this._bodySource = undefined;
+      this.bodyLength = 0;
+    } else {
+      const bodySource = new WebBodySource(request);
+      this._bodySource = bodySource;
+      this.bodyLength = bodySource.contentLength;
+    }
+
+    this.cookies = UNINITIALIZED_COOKIES;
+    this.body = undefined;
+    this.runtime = runtime;
+    this.platform = platform;
     this._query = undefined;
+    this._state = undefined;
+    this._abort = undefined;
+    this._raw = undefined;
+    this._streamRunners = streamRunners;
+  }
 
-    // Create body source
-    const bodySource = METHODS_WITHOUT_BODY.has(this.method)
-      ? createEmptyBodySource()
-      : new WebBodySource(request);
-    this.bodySource = bodySource;
-    this.bodyLength = bodySource.contentLength;
+  /** Lazily materialized request body source (avoids allocating EmptyBodySource on GET/HEAD). */
+  get bodySource(): BodySource {
+    return (this._bodySource ??= createEmptyBodySource());
+  }
 
-    this._response = new WebResponseBuilder(this.method);
+  /** Lazily materialized per-request shared state bag. */
+  get state(): ContextState {
+    return (this._state ??= {});
+  }
+
+  set state(value: ContextState) {
+    this._state = value;
   }
 
   /**
@@ -270,36 +274,37 @@ export abstract class WebContextBase implements FetchContext {
   // Response Methods (delegated to the shared WebResponseBuilder)
   // ===========================================================================
 
+  private _applyStatusOrOptions(
+    statusOrOptions: number | ResponseOptions | undefined,
+    method: 'json' | 'send' | 'html'
+  ): void {
+    if (statusOrOptions === undefined) return;
+    if (typeof statusOrOptions === 'number') {
+      assertResponseStatus(statusOrOptions, method);
+      this.status = statusOrOptions;
+      return;
+    }
+    const resolved = resolveResponseArgs(statusOrOptions, this.status, method);
+    applyResponseHeaders(this, resolved.headers);
+    this.status = resolved.status;
+  }
+
   json(data: unknown, statusOrOptions?: number | ResponseOptions): void {
     if (this.responded) return;
-
-    // Resolve and validate before writing anything: a rejected status or header
-    // must leave the response uncommitted so the error handler can still answer.
-    const { status, headers } = resolveResponseArgs(statusOrOptions, this.status, 'json');
-    applyResponseHeaders(this, headers);
-    this.status = status;
-
-    this._response.json(data, status);
+    this._applyStatusOrOptions(statusOrOptions, 'json');
+    this._response.json(data, this.status);
   }
 
   send(data: ResponseBody, statusOrOptions?: number | ResponseOptions): void {
     if (this.responded) return;
-
-    const { status, headers } = resolveResponseArgs(statusOrOptions, this.status, 'send');
-    applyResponseHeaders(this, headers);
-    this.status = status;
-
-    this._response.send(data, status);
+    this._applyStatusOrOptions(statusOrOptions, 'send');
+    this._response.send(data, this.status);
   }
 
   html(content: string, statusOrOptions?: number | ResponseOptions): void {
     if (this.responded) return;
-
-    const { status, headers } = resolveResponseArgs(statusOrOptions, this.status, 'html');
-    applyResponseHeaders(this, headers);
-    this.status = status;
-
-    this._response.html(content, status);
+    this._applyStatusOrOptions(statusOrOptions, 'html');
+    this._response.html(content, this.status);
   }
 
   redirect(url: string, status = 302): void {

@@ -8,7 +8,31 @@
 
 import { ValidationError } from '@nextrush/errors';
 import { mapIssues } from './issues.js';
-import type { InferOutput, StandardSchemaV1 } from '@nextrush/types';
+import type { InferOutput, StandardSchemaResult, StandardSchemaV1 } from '@nextrush/types';
+
+function unwrapSchemaResult<T>(result: StandardSchemaResult<T>, pathPrefix: string): T {
+  if (result.issues) {
+    throw new ValidationError(mapIssues(result.issues, pathPrefix));
+  }
+  return result.value;
+}
+
+/**
+ * Validate `value` against a Standard Schema, avoiding a Promise wrapper when the
+ * schema completes synchronously.
+ * @internal
+ */
+export function runSchemaSyncOrAsync<S extends StandardSchemaV1>(
+  schema: S,
+  value: unknown,
+  pathPrefix: string
+): InferOutput<S> | Promise<InferOutput<S>> {
+  const result = schema['~standard'].validate(value);
+  if (result instanceof Promise) {
+    return result.then((resolved) => unwrapSchemaResult(resolved, pathPrefix) as InferOutput<S>);
+  }
+  return unwrapSchemaResult(result, pathPrefix) as InferOutput<S>;
+}
 
 /**
  * Validate `value` against a Standard Schema and return the coerced output.
@@ -24,14 +48,5 @@ export async function runSchema<S extends StandardSchemaV1>(
   value: unknown,
   pathPrefix: string
 ): Promise<InferOutput<S>> {
-  let result = schema['~standard'].validate(value);
-  if (result instanceof Promise) {
-    result = await result;
-  }
-
-  if (result.issues) {
-    throw new ValidationError(mapIssues(result.issues, pathPrefix));
-  }
-
-  return result.value;
+  return runSchemaSyncOrAsync(schema, value, pathPrefix);
 }

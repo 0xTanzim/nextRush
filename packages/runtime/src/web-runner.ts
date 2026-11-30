@@ -18,7 +18,7 @@
 
 import type { FetchContext } from '@nextrush/types';
 import type { Logger } from '@nextrush/types';
-import { DISPATCH_SETTLED_SYNC, type DispatchMarkerCarrier } from '@nextrush/types';
+import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } from '@nextrush/types';
 import { createBootGate, type BootableApp } from './boot-gate';
 import { DeadlineScheduler } from './deadline-scheduler';
 import { jsonErrorResponse } from './response-builder';
@@ -387,11 +387,22 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
       const dispatch = ready(ctx);
 
       // A handler that finished synchronously leaves nothing to await: answer
-      // with the built response. The marker is only honoured when the app proved
-      // no outer middleware can resume after the handler, and the route executor
-      // is the only thing that sets it.
-      if (syncDispatchSafe && (ctx as TCtx & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true) {
+      // with the built response. When canonical RESOLVED_PROMISE is returned,
+      // every outer middleware also completed synchronously; match Node's guard
+      // so `ctx.responded` / `DISPATCH_SETTLED_SYNC` avoids a microtask hop too.
+      if (
+        (dispatch === RESOLVED_PROMISE &&
+          (syncDispatchSafe ||
+            ctx.responded ||
+            (ctx as TCtx & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)) ||
+        (syncDispatchSafe &&
+          (ctx as TCtx & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)
+      ) {
         return finalize(ctx);
+      }
+
+      if (dispatch === RESOLVED_PROMISE) {
+        return Promise.resolve(finalize(ctx));
       }
 
       return answer(ctx, dispatch);
