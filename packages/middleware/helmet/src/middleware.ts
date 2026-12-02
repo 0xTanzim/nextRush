@@ -89,6 +89,8 @@ function buildClearSiteDataHeader(values: ClearSiteDataValue[]): string {
  * }));
  * ```
  */
+const RESOLVED_VOID: Promise<void> = Promise.resolve();
+
 export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
   const {
     contentSecurityPolicy = { useDefaults: true },
@@ -109,7 +111,7 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
     hidePoweredBy = true,
   } = options;
 
-  // Validate HSTS options and warn about issues
+  // Validate HSTS options once at boot.
   if (hsts !== false) {
     const hstsValidation = validateHstsOptions(hsts);
     if (!hstsValidation.valid) {
@@ -122,110 +124,98 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
     }
   }
 
-  return (async (ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
-    // Remove X-Powered-By header to prevent framework fingerprinting
+  // WHY: Pre-compile every security header pair once at middleware creation time so
+  // request dispatch runs synchronously with 0 header rebuilds, 0 object spreads, and 0 async frames.
+  const staticHeaders: [string, string][] = [];
+  let deferredConfigError: Error | undefined;
+
+  if (contentSecurityPolicy !== false) {
+    const { directives = {}, reportOnly = false, useDefaults = true } = contentSecurityPolicy;
+    const finalDirectives = useDefaults
+      ? { ...DEFAULT_CSP_DIRECTIVES, ...directives }
+      : directives;
+    const headerValue = buildCspHeader(finalDirectives);
+    if (headerValue) {
+      staticHeaders.push([reportOnly ? HEADERS.CSP_REPORT_ONLY : HEADERS.CSP, headerValue]);
+    }
+  }
+
+  if (crossOriginEmbedderPolicy !== false) {
+    staticHeaders.push([HEADERS.COEP, crossOriginEmbedderPolicy]);
+  }
+  if (crossOriginOpenerPolicy !== false) {
+    staticHeaders.push([HEADERS.COOP, crossOriginOpenerPolicy]);
+  }
+  if (crossOriginResourcePolicy !== false) {
+    staticHeaders.push([HEADERS.CORP, crossOriginResourcePolicy]);
+  }
+  if (dnsPrefetchControl !== false) {
+    staticHeaders.push([HEADERS.X_DNS_PREFETCH_CONTROL, dnsPrefetchControl]);
+  }
+  if (hsts !== false) {
+    staticHeaders.push([HEADERS.HSTS, buildHstsHeader(hsts)]);
+  }
+  if (noSniff) {
+    staticHeaders.push([HEADERS.X_CONTENT_TYPE_OPTIONS, 'nosniff']);
+  }
+  if (originAgentCluster) {
+    staticHeaders.push([HEADERS.ORIGIN_AGENT_CLUSTER, '?1']);
+  }
+  if (permissionsPolicy) {
+    const headerValue = buildPermissionsPolicyHeader(permissionsPolicy);
+    if (headerValue) {
+      staticHeaders.push([HEADERS.PERMISSIONS_POLICY, headerValue]);
+    }
+  }
+  if (referrerPolicy !== false) {
+    const value = Array.isArray(referrerPolicy) ? referrerPolicy.join(', ') : referrerPolicy;
+    staticHeaders.push([HEADERS.REFERRER_POLICY, value]);
+  }
+  if ('xssFilter' in options && options.xssFilter === false) {
+    // Explicitly disabled by user
+  } else if (xssFilter === true) {
+    staticHeaders.push([HEADERS.X_XSS_PROTECTION, '1; mode=block']);
+  } else {
+    staticHeaders.push([HEADERS.X_XSS_PROTECTION, '0']);
+  }
+  if (ieNoOpen) {
+    staticHeaders.push([HEADERS.X_DOWNLOAD_OPTIONS, 'noopen']);
+  }
+  if (permittedCrossDomainPolicies !== false) {
+    staticHeaders.push([HEADERS.X_PERMITTED_CROSS_DOMAIN_POLICIES, permittedCrossDomainPolicies]);
+  }
+  if (clearSiteData && clearSiteData.length > 0) {
+    staticHeaders.push([HEADERS.CLEAR_SITE_DATA, buildClearSiteDataHeader(clearSiteData)]);
+  }
+  if (reportingEndpoints) {
+    try {
+      staticHeaders.push([
+        HEADERS.REPORTING_ENDPOINTS,
+        buildReportingEndpointsHeader(reportingEndpoints),
+      ]);
+    } catch (err) {
+      deferredConfigError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+
+  const headerCount = staticHeaders.length;
+
+  return ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
+    if (deferredConfigError !== undefined) {
+      return Promise.reject(deferredConfigError);
+    }
+
     if (hidePoweredBy && ctx.remove) {
       ctx.remove(HEADERS.X_POWERED_BY);
     }
 
-    // Content-Security-Policy
-    if (contentSecurityPolicy !== false) {
-      const { directives = {}, reportOnly = false, useDefaults = true } = contentSecurityPolicy;
-      const finalDirectives = useDefaults
-        ? { ...DEFAULT_CSP_DIRECTIVES, ...directives }
-        : directives;
-      const headerValue = buildCspHeader(finalDirectives);
-      if (headerValue) {
-        const headerName = reportOnly ? HEADERS.CSP_REPORT_ONLY : HEADERS.CSP;
-        ctx.set(headerName, headerValue);
-      }
+    for (let i = 0; i < headerCount; i++) {
+      const pair = staticHeaders[i]!;
+      ctx.set(pair[0], pair[1]);
     }
 
-    // Cross-Origin-Embedder-Policy
-    if (crossOriginEmbedderPolicy !== false) {
-      ctx.set(HEADERS.COEP, crossOriginEmbedderPolicy);
-    }
-
-    // Cross-Origin-Opener-Policy
-    if (crossOriginOpenerPolicy !== false) {
-      ctx.set(HEADERS.COOP, crossOriginOpenerPolicy);
-    }
-
-    // Cross-Origin-Resource-Policy
-    if (crossOriginResourcePolicy !== false) {
-      ctx.set(HEADERS.CORP, crossOriginResourcePolicy);
-    }
-
-    // X-DNS-Prefetch-Control
-    if (dnsPrefetchControl !== false) {
-      ctx.set(HEADERS.X_DNS_PREFETCH_CONTROL, dnsPrefetchControl);
-    }
-
-    // Strict-Transport-Security
-    if (hsts !== false) {
-      ctx.set(HEADERS.HSTS, buildHstsHeader(hsts));
-    }
-
-    // X-Content-Type-Options
-    if (noSniff) {
-      ctx.set(HEADERS.X_CONTENT_TYPE_OPTIONS, 'nosniff');
-    }
-
-    // Origin-Agent-Cluster
-    if (originAgentCluster) {
-      ctx.set(HEADERS.ORIGIN_AGENT_CLUSTER, '?1');
-    }
-
-    // Permissions-Policy
-    if (permissionsPolicy) {
-      const headerValue = buildPermissionsPolicyHeader(permissionsPolicy);
-      if (headerValue) {
-        ctx.set(HEADERS.PERMISSIONS_POLICY, headerValue);
-      }
-    }
-
-    // Referrer-Policy
-    if (referrerPolicy !== false) {
-      const value = Array.isArray(referrerPolicy) ? referrerPolicy.join(', ') : referrerPolicy;
-      ctx.set(HEADERS.REFERRER_POLICY, value);
-    }
-
-    // X-XSS-Protection
-    // Three cases:
-    // 1. User explicitly sets xssFilter: false → skip header entirely
-    // 2. User explicitly sets xssFilter: true → set '1; mode=block'
-    // 3. Default (xssFilter not in options) → set '0' (OWASP recommended)
-    if ('xssFilter' in options && options.xssFilter === false) {
-      // Explicitly disabled by user - do not set header
-    } else if (xssFilter === true) {
-      ctx.set(HEADERS.X_XSS_PROTECTION, '1; mode=block');
-    } else {
-      // Default: disable (recommended by OWASP)
-      ctx.set(HEADERS.X_XSS_PROTECTION, '0');
-    }
-
-    // X-Download-Options (IE only)
-    if (ieNoOpen) {
-      ctx.set(HEADERS.X_DOWNLOAD_OPTIONS, 'noopen');
-    }
-
-    // X-Permitted-Cross-Domain-Policies
-    if (permittedCrossDomainPolicies !== false) {
-      ctx.set(HEADERS.X_PERMITTED_CROSS_DOMAIN_POLICIES, permittedCrossDomainPolicies);
-    }
-
-    // Clear-Site-Data (useful for logout endpoints)
-    if (clearSiteData && clearSiteData.length > 0) {
-      ctx.set(HEADERS.CLEAR_SITE_DATA, buildClearSiteDataHeader(clearSiteData));
-    }
-
-    // Reporting-Endpoints
-    if (reportingEndpoints) {
-      ctx.set(HEADERS.REPORTING_ENDPOINTS, buildReportingEndpointsHeader(reportingEndpoints));
-    }
-
-    // Continue to next middleware
-    if (next) await next();
+    if (next) return next();
+    return RESOLVED_VOID;
   }) as unknown as NexrushMiddleware;
 }
 

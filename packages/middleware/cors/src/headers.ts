@@ -15,7 +15,9 @@ import { VARY_HEADER } from './constants.js';
  * Uses WeakMap so context objects can be garbage collected normally.
  * This avoids reading response headers via ctx.get() (which reads request headers).
  */
-const varyTracker = new WeakMap<object, Set<string>>();
+// WHY: Store the first Vary value as a raw string in WeakMap so simple requests pay 0 Set/Array allocations;
+// upgrade lazily to a Set only if a second distinct Vary token is appended on the same context.
+const varyTracker = new WeakMap<object, string | Set<string>>();
 
 /**
  * Normalize header list to comma-separated string.
@@ -52,18 +54,29 @@ export function normalizeHeaders(headers: string | string[] | undefined): string
  * ```
  */
 export function appendVary(ctx: Context, header: string): void {
-  let tracked = varyTracker.get(ctx);
-  if (!tracked) {
-    tracked = new Set<string>();
-    varyTracker.set(ctx, tracked);
+  const tracked = varyTracker.get(ctx);
+  if (tracked === undefined) {
+    varyTracker.set(ctx, header);
+    ctx.set(VARY_HEADER, header);
+    return;
   }
 
-  const lower = header.toLowerCase();
+  if (typeof tracked === 'string') {
+    if (tracked === '*' || tracked === header) return;
+    const lower = header.toLowerCase();
+    if (tracked.toLowerCase() === lower) return;
+    const set = new Set<string>();
+    set.add(tracked);
+    set.add(header);
+    varyTracker.set(ctx, set);
+    ctx.set(VARY_HEADER, `${tracked}, ${header}`);
+    return;
+  }
 
   // Check for wildcard
   if (tracked.has('*')) return;
 
-  // Check for duplicate (case-insensitive)
+  const lower = header.toLowerCase();
   for (const existing of tracked) {
     if (existing.toLowerCase() === lower) return;
   }

@@ -9,6 +9,7 @@
  */
 
 import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
+import type { Routable } from './application-types';
 
 const SLASH_CHAR_CODE = 0x2f; // '/'.charCodeAt(0)
 
@@ -53,10 +54,13 @@ async function awaitAndRestorePath(
 function resolveMountedPath(
   currentPath: string,
   normalizedPrefix: string,
-  matchesMountPrefix?: (path: string, prefix: string) => string | undefined
+  routableOrMatcher?: Routable | ((path: string, prefix: string) => string | undefined)
 ): string | undefined {
-  if (matchesMountPrefix) {
-    return matchesMountPrefix(currentPath, normalizedPrefix);
+  if (typeof routableOrMatcher === 'function') {
+    return routableOrMatcher(currentPath, normalizedPrefix);
+  }
+  if (routableOrMatcher?.matchesMountPrefix !== undefined) {
+    return routableOrMatcher.matchesMountPrefix(currentPath, normalizedPrefix);
   }
 
   const prefixLen = normalizedPrefix.length;
@@ -69,6 +73,28 @@ function resolveMountedPath(
 }
 
 /**
+ * Normalize a route mount path prefix:
+ * - Collapses consecutive slashes (e.g. `//api///` -> `/api`, `/api//v1` -> `/api/v1`)
+ * - Strips trailing slashes (except for root `/`)
+ * - Ensures a leading slash
+ *
+ * @internal
+ */
+export function normalizeMountPrefix(path: string): string {
+  let normalized = path;
+  if (normalized.includes('//')) {
+    normalized = normalized.replace(/\/+/g, '/');
+  }
+  while (normalized.length > 1 && normalized.endsWith('/')) {
+    normalized = normalized.slice(0, -1);
+  }
+  if (!normalized.startsWith('/')) {
+    normalized = '/' + normalized;
+  }
+  return normalized;
+}
+
+/**
  * Create a middleware that mounts `routerMiddleware` at `normalizedPrefix`.
  *
  * @remarks
@@ -77,22 +103,16 @@ function resolveMountedPath(
  * the downstream `next()` boundary, so middleware after the mount sees the
  * original path. Callers pass an already-normalized prefix (leading `/`, no
  * trailing `/`).
- *
- * @param normalizedPrefix - The mount prefix (e.g. `/api/users`).
- * @param routerMiddleware - The mounted router's `routes()` middleware.
- * @param matchesMountPrefix - The mounted router's own prefix test, when it
- *   implements {@link import('./application').Routable.matchesMountPrefix} —
- *   see {@link resolveMountedPath}.
  */
 export function createPrefixMount(
   normalizedPrefix: string,
   routerMiddleware: Middleware,
-  matchesMountPrefix?: (path: string, prefix: string) => string | undefined
+  routableOrMatcher?: Routable | ((path: string, prefix: string) => string | undefined)
 ): Middleware {
   return (ctx: Context, next): Promise<void> => {
     const currentPath = ctx.path;
 
-    const adjustedPath = resolveMountedPath(currentPath, normalizedPrefix, matchesMountPrefix);
+    const adjustedPath = resolveMountedPath(currentPath, normalizedPrefix, routableOrMatcher);
     if (adjustedPath === undefined) {
       return next();
     }
@@ -131,4 +151,70 @@ export function createPrefixMount(
       return Promise.reject(err instanceof Error ? err : new Error(String(err)));
     }
   };
+}
+
+/**
+ * Validate and mount a `Routable` onto an application's middleware stack for one or
+ * more path prefixes, returning the mounted root middleware when mounted at `/`.
+ *
+ * @internal
+ */
+export function mountRouterToStack(
+  middlewareStack: Middleware[],
+  path: string | readonly string[],
+  router: Routable
+): Middleware | undefined {
+  if (typeof (router as unknown as { routes?: unknown } | null | undefined)?.routes !== 'function') {
+    throw new TypeError('app.route() requires a router with a routes() method');
+  }
+
+  let rootMount: Middleware | undefined;
+
+  if (Array.isArray(path)) {
+    if (path.length === 0) {
+      throw new Error('app.route() requires at least one path prefix when an array is provided');
+    }
+    for (const p of path as readonly unknown[]) {
+      if (typeof p !== 'string') {
+        throw new TypeError(
+          `Route path prefix must be a string, received ${p === null ? 'null' : typeof p}`
+        );
+      }
+      if (p.length === 0) {
+        throw new TypeError('Route path prefix must be a non-empty string');
+      }
+    }
+    const seen = new Set<string>();
+    for (const p of path as readonly string[]) {
+      const normalized = normalizeMountPrefix(p);
+      if (!seen.has(normalized)) {
+        seen.add(normalized);
+        rootMount = mountSinglePrefix(middlewareStack, normalized, router) ?? rootMount;
+      }
+    }
+    return rootMount;
+  }
+
+  if (typeof (path as unknown) !== 'string') {
+    const actualPath: unknown = path;
+    throw new TypeError(
+      `Route path prefix must be a string or array of strings, received ${actualPath === null ? 'null' : typeof actualPath}`
+    );
+  }
+
+  return mountSinglePrefix(middlewareStack, normalizeMountPrefix(path as string), router);
+}
+
+function mountSinglePrefix(
+  middlewareStack: Middleware[],
+  normalizedPrefix: string,
+  router: Routable
+): Middleware | undefined {
+  const routerMiddleware = router.routes();
+  if (normalizedPrefix === '/') {
+    middlewareStack.push(routerMiddleware);
+    return routerMiddleware;
+  }
+  middlewareStack.push(createPrefixMount(normalizedPrefix, routerMiddleware, router));
+  return undefined;
 }

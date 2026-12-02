@@ -14,16 +14,19 @@ import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } f
 import { settleHandlerReturn } from './settle';
 
 /**
- * Node type enumeration
+ * Node type constants (Smi-safe plain object instead of `const enum` for portable bundling).
  */
-export const enum NodeType {
+export const NodeType = {
   /** Static path segment: /users */
-  STATIC = 0,
+  STATIC: 0,
   /** Named parameter: /:id */
-  PARAM = 1,
+  PARAM: 1,
   /** Wildcard: /* */
-  WILDCARD = 2,
-}
+  WILDCARD: 2,
+} as const;
+
+/** Node type numeric union. */
+export type NodeType = (typeof NodeType)[keyof typeof NodeType];
 
 /**
  * Segment trie node
@@ -123,13 +126,14 @@ function invokeRouteHandler(
   if (!skipResetNext && ctx.setNext) ctx.setNext(NOOP_NEXT);
   try {
     const result = handler(ctx, NOOP_NEXT) as unknown;
-    if (result === undefined) {
+    // WHY: Checking RESOLVED_PROMISE alongside `undefined` before `isThenable` avoids
+    // a redundant `.then()` microtask hop whenever a handler explicitly returns RESOLVED_PROMISE.
+    if (result === undefined || result === RESOLVED_PROMISE) {
       if (markSync) {
         (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
       }
       return RESOLVED_PROMISE;
     }
-    if (!markSync && result === RESOLVED_PROMISE) return RESOLVED_PROMISE;
     if (isThenable(result)) {
       return Promise.resolve(result).then((value) => settleHandlerReturn(ctx, value));
     }
@@ -191,33 +195,20 @@ export function compileExecutor(
     }
   }
 
-  let stage: (ctx: Context) => Promise<void> = (ctx: Context): Promise<void> =>
-    invokeRouteHandler(ctx, handler, false);
-
-  for (let i = len - 1; i >= 0; i--) {
-    const mw = middleware[i];
-    if (mw === undefined) {
-      return () => Promise.reject(new Error('middleware length mismatch'));
+  // Flat index-driven runner for len >= 2 (zero N recursive wrapRouteMiddleware closures).
+  const mws = [...middleware];
+  return function compiledRouteExecutor(ctx: Context): Promise<void> {
+    let index = -1;
+    function dispatch(i: number): Promise<void> {
+      if (i <= index) return rejectMultipleNext();
+      index = i;
+      if (i === len) return invokeRouteHandler(ctx, handler, false);
+      const mw = mws[i];
+      if (mw === undefined) return Promise.reject(new Error('middleware length mismatch'));
+      const nextFn = (): Promise<void> => dispatch(i + 1);
+      return invokeRouteStep(ctx, mw, nextFn);
     }
-    stage = wrapRouteMiddleware(mw, stage);
-  }
-  return stage;
-}
-
-function wrapRouteMiddleware(
-  mw: Middleware,
-  nextStage: (ctx: Context) => Promise<void>
-): (ctx: Context) => Promise<void> {
-  return (ctx: Context): Promise<void> => {
-    let called = false;
-    const nextFn = (): Promise<void> => {
-      if (called) {
-        return rejectMultipleNext();
-      }
-      called = true;
-      return nextStage(ctx);
-    };
-    return invokeRouteStep(ctx, mw, nextFn);
+    return dispatch(0);
   };
 }
 

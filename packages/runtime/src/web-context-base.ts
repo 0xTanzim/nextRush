@@ -52,7 +52,6 @@ import { OutgoingResponse } from './outgoing-response';
 import { serializeJson } from './serialize-json';
 import { headersToRecord } from './headers';
 import { applyResponseHeaders, assertResponseStatus, resolveResponseArgs } from './response-args';
-import { METHODS_WITHOUT_BODY } from './constants';
 import type { ClientAddress } from './request-inputs';
 import { NULL_PROTO } from './null-proto';
 import { EMPTY_QUERY, parseQueryRange } from './query';
@@ -60,6 +59,7 @@ import { EMPTY_QUERY, parseQueryRange } from './query';
 const RES_COMMITTED = 1 << 0;
 const RES_FLUSHED = 1 << 1;
 const RES_BODYLESS_METHOD = 1 << 2;
+const RES_SETTLED_SYNC = 1 << 3;
 
 /**
  * Shared empty params object built on {@link NULL_PROTO} to stay in fast-property mode.
@@ -93,7 +93,7 @@ type WebRuntimeMeta = readonly [Runtime, PlatformId | undefined, WebStreamRunner
 let cachedMeta: WebRuntimeMeta | undefined;
 
 // Tuple layout for lazy cold fields (single-letter minified array index access).
-// [0:cachedIp, 1:inHeaders, 2:bodySource, 3:bodyLength, 4:cookies, 5:record, 6:resStream, 7:query, 8:state, 9:abort, 10:raw]
+// [0:cachedIp, 1:inHeaders, 2:bodySource, 3:bodyLength, 4:cookies, 5:record, 6:resStream, 7:query, 8:state, 9:abort, 10:raw, 11:metaOverride]
 type WebContextCold = [
   cachedIp?: string,
   inHeaders?: IncomingHeaders,
@@ -106,6 +106,7 @@ type WebContextCold = [
   state?: ContextState,
   abort?: CombinedAbort,
   raw?: WebRawHttp,
+  metaOverride?: WebRuntimeMeta,
 ];
 
 /**
@@ -113,6 +114,8 @@ type WebContextCold = [
  */
 export abstract class WebContextBase implements FetchContext {
   // Hot fields packed into Cache Line 0 (`declare` avoids per-instance class-field tax).
+  // WHY: Removing _meta and [DISPATCH_SETTLED_SYNC] slots keeps hot fields <= 13-14 V8/JSC slots
+  // inside L1D Cache Line 0 (64B) while preserving identical observable behavior.
   declare private readonly _method: HttpMethod;
   declare readonly path: string;
   declare readonly originalPath: string;
@@ -127,7 +130,6 @@ export abstract class WebContextBase implements FetchContext {
   declare private readonly _qStart: number;
   declare private _resBody: string | null;
   declare private _resBuilt: Response | undefined;
-  declare private readonly _meta: WebRuntimeMeta;
   declare private _cold: WebContextCold | undefined;
 
   protected constructor(
@@ -147,26 +149,68 @@ export abstract class WebContextBase implements FetchContext {
     this.params = EMPTY_PARAMS;
     this.status = 200;
     this.body = undefined;
+    // WHY: Inline 4-method check avoids Set.prototype.has() hash lookup on POST/PUT/PATCH/DELETE.
     this._resFlags =
-      method === 'GET' || METHODS_WITHOUT_BODY.has(method) ? RES_BODYLESS_METHOD : 0;
+      method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE'
+        ? RES_BODYLESS_METHOD
+        : 0;
     this._next = null;
     this._req = request;
     this._ipSource = ip;
     this._qStart = qStart;
     this._resBody = null;
     this._resBuilt = undefined;
-    this._meta =
-      cachedMeta?.[0] === runtime &&
+    if (cachedMeta === undefined) {
+      cachedMeta = [runtime, platform, streamRunners];
+      this._cold = undefined;
+    } else if (
+      cachedMeta[0] === runtime &&
       cachedMeta[1] === platform &&
       cachedMeta[2] === streamRunners
-        ? cachedMeta
-        : (cachedMeta = [runtime, platform, streamRunners]);
-    this._cold = undefined;
-    (this as unknown as { [DISPATCH_SETTLED_SYNC]?: boolean })[DISPATCH_SETTLED_SYNC] = undefined;
+    ) {
+      this._cold = undefined;
+    } else {
+      this._cold = [
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        [runtime, platform, streamRunners],
+      ];
+    }
   }
 
   private _ensureCold(): WebContextCold {
     return (this._cold ??= []);
+  }
+
+  private _getMeta(): WebRuntimeMeta {
+    const meta = this._cold?.[11] ?? cachedMeta;
+    if (meta === undefined) {
+      throw new Error('uninit');
+    }
+    return meta;
+  }
+
+  /**
+   * Dispatch settled synchronously marker packed into `_resFlags` (`RES_SETTLED_SYNC`)
+   * so steady-state instances pay zero extra Symbol own-property slot or constructor write.
+   * @internal
+   */
+  get [DISPATCH_SETTLED_SYNC](): boolean | undefined {
+    return (this._resFlags & RES_SETTLED_SYNC) !== 0 ? true : undefined;
+  }
+
+  set [DISPATCH_SETTLED_SYNC](value: boolean | undefined) {
+    if (value) this._resFlags |= RES_SETTLED_SYNC;
+    else this._resFlags &= ~RES_SETTLED_SYNC;
   }
 
   /** Readonly HTTP method (Web Standards Fetch `Request.method` semantics). */
@@ -176,12 +220,12 @@ export abstract class WebContextBase implements FetchContext {
 
   /** Active runtime identifier. */
   get runtime(): Runtime {
-    return this._meta[0];
+    return this._getMeta()[0];
   }
 
   /** Deployment platform identifier when known (RFC-026). */
   get platform(): PlatformId | undefined {
-    return this._meta[1];
+    return this._getMeta()[1];
   }
 
   /** Cookie store capability (lazy backing slot until activated). */
@@ -363,15 +407,15 @@ export abstract class WebContextBase implements FetchContext {
   }
 
   stream(run: StreamRun<TextStreamWriter>): Promise<void> {
-    return this._meta[2].runTextStream(this, run);
+    return this._getMeta()[2].runTextStream(this, run);
   }
 
   sse(run: StreamRun<SSEStreamWriter>): Promise<void> {
-    return this._meta[2].runSSEStream(this, run);
+    return this._getMeta()[2].runSSEStream(this, run);
   }
 
   ndjson(run: StreamRun<NDJSONStreamWriter>): Promise<void> {
-    return this._meta[2].runNDJSONStream(this, run);
+    return this._getMeta()[2].runNDJSONStream(this, run);
   }
 
   /** Incoming request headers, as a record — built on first read. */

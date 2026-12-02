@@ -89,17 +89,6 @@ function finishRouteMiss(ctx: Context, next?: () => Promise<void>): Promise<void
  *   canonicalization so the published `ctx.path` matches what `match` used.
  * @param strict - Router strict-trailing-slash option, forwarded likewise.
  */
-function lookupMethodStaticMap(
-  method: HttpMethod,
-  staticGet: Map<string, HandlerEntry> | undefined,
-  staticPost: Map<string, HandlerEntry> | undefined,
-  staticRoutes: StaticRouteMap
-): Map<string, HandlerEntry> | undefined {
-  if (method === 'GET' && staticGet !== undefined) return staticGet;
-  if (method === 'POST' && staticPost !== undefined) return staticPost;
-  return staticRoutes.get(method);
-}
-
 function invokeStaticEntry(
   ctx: Context,
   entry: HandlerEntry,
@@ -159,12 +148,7 @@ function dispatchSlowCanonical(
   (ctx as { originalPath: string }).originalPath = originalPath;
 
   const method = ctx.method;
-  const methodMap = lookupMethodStaticMap(
-    method,
-    matchState.staticGet,
-    matchState.staticPost,
-    staticRoutes
-  );
+  const methodMap = staticRoutes.get(method);
   if (methodMap !== undefined && methodMap.size > 0) {
     const staticKey =
       cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f ? cPath.slice(0, -1) : cPath;
@@ -218,10 +202,14 @@ export function createRoutesMiddleware(
     if (cls === 2) {
       (ctx as { path: string }).path = canonicalPath;
     }
-    (ctx as { originalPath: string }).originalPath = originalPath;
+    // WHY: Guard store avoids an unnecessary GC write barrier when NodeContext already matches.
+    if (ctx.originalPath !== originalPath) {
+      (ctx as { originalPath: string }).originalPath = originalPath;
+    }
 
     const method = ctx.method;
-    const methodMap = lookupMethodStaticMap(method, staticGet, staticPost, staticRoutes);
+    const methodMap =
+      method === 'GET' ? staticGet : method === 'POST' ? staticPost : staticRoutes.get(method);
     if (methodMap !== undefined && methodMap.size > 0) {
       const staticEntry = methodMap.get(canonicalPath);
       if (staticEntry !== undefined) {

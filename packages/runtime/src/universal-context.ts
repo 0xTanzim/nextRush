@@ -46,15 +46,13 @@ export interface DenoServeHandlerInfoLike {
 }
 
 /**
- * Internal IP resolution mode for monomorphic dispatch.
+ * Internal IP resolution mode for monomorphic dispatch (plain Smi constants; zero const-enum).
  */
-const enum IpMode {
-  None = 0,
-  Bun = 1,
-  Deno = 2,
-  EdgeHeaders = 3,
-  StandardHeaders = 4,
-}
+const IP_MODE_NONE = 0;
+const IP_MODE_BUN = 1;
+const IP_MODE_DENO = 2;
+const IP_MODE_EDGE_HEADERS = 3;
+const IP_MODE_STANDARD_HEADERS = 4;
 
 /**
  * Options for configuring {@link UniversalWebContext}.
@@ -76,12 +74,10 @@ const EMPTY_PROMISES: readonly Promise<unknown>[] = Object.freeze([]);
 /** Shared resolved void promise avoiding allocations on fallback stream runner calls. */
 const RESOLVED_VOID: Promise<void> = Promise.resolve();
 
-const enum UFlags {
-  IsProduction = 1,
-  WaitUntilWarned = 2,
-  IpWarned = 4,
-  IpModeShift = 3,
-}
+const UFLAG_IS_PRODUCTION = 1 << 0;
+const UFLAG_WAIT_UNTIL_WARNED = 1 << 1;
+const UFLAG_IP_WARNED = 1 << 2;
+const UFLAG_IP_MODE_SHIFT = 3;
 
 /**
  * Shared default stream runners stub (zero allocations). */
@@ -122,7 +118,7 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
     let executionContext: UniversalExecutionContext | undefined;
     let server: BunServerLike | undefined;
     let info: DenoServeHandlerInfoLike | undefined;
-    let ipMode = IpMode.None;
+    let ipMode: number = IP_MODE_NONE;
 
     // Disambiguate the 5 invocation shapes in O(1)
     if (executionCtx !== undefined) {
@@ -131,7 +127,7 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
       if (executionCtx !== null && typeof executionCtx === 'object') {
         executionContext = executionCtx as UniversalExecutionContext;
       }
-      ipMode = proxy === false ? IpMode.None : IpMode.EdgeHeaders;
+      ipMode = proxy === false ? IP_MODE_NONE : IP_MODE_EDGE_HEADERS;
     } else if (
       envOrServerOrInfoOrCtx !== undefined &&
       envOrServerOrInfoOrCtx !== null &&
@@ -140,12 +136,12 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
       // Shape 2: Vercel Edge / ExecutionContext (req, ctx)
       if (typeof (envOrServerOrInfoOrCtx as { waitUntil?: unknown }).waitUntil === 'function') {
         executionContext = envOrServerOrInfoOrCtx as UniversalExecutionContext;
-        ipMode = proxy === false ? IpMode.None : IpMode.EdgeHeaders;
+        ipMode = proxy === false ? IP_MODE_NONE : IP_MODE_EDGE_HEADERS;
       }
       // Shape 3: Bun Server (req, server)
       else if (typeof (envOrServerOrInfoOrCtx as { requestIP?: unknown }).requestIP === 'function') {
         server = envOrServerOrInfoOrCtx as BunServerLike;
-        ipMode = IpMode.Bun;
+        ipMode = IP_MODE_BUN;
       }
       // Shape 4: Deno ServeHandlerInfo (req, info)
       else if (
@@ -153,20 +149,20 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
         typeof (envOrServerOrInfoOrCtx as { remoteAddr?: unknown }).remoteAddr === 'object'
       ) {
         info = envOrServerOrInfoOrCtx as DenoServeHandlerInfoLike;
-        ipMode = IpMode.Deno;
+        ipMode = IP_MODE_DENO;
       }
       // Shape 4-alt: Cloudflare Workers bindings without 3rd ctx argument (req, env)
       else {
         env = envOrServerOrInfoOrCtx as Env;
-        ipMode = proxy === false ? IpMode.None : IpMode.EdgeHeaders;
+        ipMode = proxy === false ? IP_MODE_NONE : IP_MODE_EDGE_HEADERS;
       }
     } else {
       // Shape 5: 1-argument invocation (Standard Web fetch / Node 22+ / Unit tests)
-      ipMode = proxy === false ? IpMode.None : IpMode.StandardHeaders;
+      ipMode = proxy === false ? IP_MODE_NONE : IP_MODE_STANDARD_HEADERS;
     }
 
     // Validate CIDR proxy trust on edge runtimes lacking socket peer address
-    if (ipMode === IpMode.EdgeHeaders && Array.isArray(proxy)) {
+    if (ipMode === IP_MODE_EDGE_HEADERS && Array.isArray(proxy)) {
       throw new Error(
         "proxy: ['<cidr>', ...] is not supported on edge runtimes without a socket peer address. " +
           'Use proxy: <hopCount> instead (e.g. proxy: 1 for Cloudflare).'
@@ -187,7 +183,7 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
     this._server = server;
     this._info = info;
     this._resolvedIp = undefined;
-    this._uFlags = (options?.isProduction ?? true ? UFlags.IsProduction : 0) | (ipMode << UFlags.IpModeShift);
+    this._uFlags = (options?.isProduction ?? true ? UFLAG_IS_PRODUCTION : 0) | (ipMode << UFLAG_IP_MODE_SHIFT);
     this._trackedPromises = undefined;
   }
 
@@ -208,10 +204,10 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
   }
 
   private _computeClientIp(): string {
-    switch ((this._uFlags >>> UFlags.IpModeShift) as IpMode) {
-      case IpMode.None: {
-        if ((this._uFlags & (UFlags.IsProduction | UFlags.IpWarned)) === 0) {
-          this._uFlags |= UFlags.IpWarned;
+    switch (this._uFlags >>> UFLAG_IP_MODE_SHIFT) {
+      case IP_MODE_NONE: {
+        if ((this._uFlags & (UFLAG_IS_PRODUCTION | UFLAG_IP_WARNED)) === 0) {
+          this._uFlags |= UFLAG_IP_WARNED;
           console.warn(
             '[nextrush/universal] ctx.ip is an empty string because proxy is false (the default) ' +
               'on an environment without socket peer fallback. If this application is deployed ' +
@@ -220,18 +216,19 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
         }
         return '';
       }
-      case IpMode.Bun: {
+      case IP_MODE_BUN: {
         const direct = this._server?.requestIP(this._req)?.address ?? '';
         return this._proxy === false ? direct : getClientIp(this._req, direct, this._proxy);
       }
-      case IpMode.Deno: {
+      case IP_MODE_DENO: {
         const direct = this._info?.remoteAddr?.hostname ?? '';
         return this._proxy === false ? direct : getClientIp(this._req, direct, this._proxy);
       }
-      case IpMode.EdgeHeaders: {
+      case IP_MODE_EDGE_HEADERS: {
         return getEdgeClientIp(this._req, this._proxy);
       }
-      case IpMode.StandardHeaders: {
+      case IP_MODE_STANDARD_HEADERS:
+      default: {
         return getClientIp(this._req, '', this._proxy);
       }
     }
@@ -274,8 +271,8 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
       return;
     }
 
-    if ((this._uFlags & (UFlags.IsProduction | UFlags.WaitUntilWarned)) === 0) {
-      this._uFlags |= UFlags.WaitUntilWarned;
+    if ((this._uFlags & (UFLAG_IS_PRODUCTION | UFLAG_WAIT_UNTIL_WARNED)) === 0) {
+      this._uFlags |= UFLAG_WAIT_UNTIL_WARNED;
       console.warn(
         '[nextrush/universal] ctx.waitUntil() was called, but the host environment provided no execution context.'
       );
@@ -283,7 +280,7 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
 
     // Shield against unhandled promise rejection crashing the runtime
     promise.catch((err: unknown) => {
-      if ((this._uFlags & UFlags.IsProduction) === 0) {
+      if ((this._uFlags & UFLAG_IS_PRODUCTION) === 0) {
         console.error(
           '[nextrush/universal] Unhandled rejection in ctx.waitUntil() background task:',
           err

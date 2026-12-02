@@ -1,0 +1,156 @@
+/**
+ * @nextrush/core - Request Pipeline Compilation & Error Boundary
+ *
+ * Compiles the application's middleware stack (with bodyless method splits and
+ * terminal `ROUTER_DIRECT_DISPATCH` specialization) and isolates the async/sync
+ * error boundary out of hot request closures.
+ *
+ * @packageDocumentation
+ * @internal
+ */
+
+import { RESOLVED_PROMISE, type Context, type Logger, type Middleware } from '@nextrush/types';
+import type { ApplicationOptions, ErrorHandler } from './application-types';
+import { writeDefaultErrorResponse } from './error-handler';
+import { composePipeline } from './middleware';
+
+export const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
+export const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');
+
+/**
+ * Minimal pipeline state needed by compiled request callbacks and error handlers.
+ *
+ * @internal
+ */
+export interface ApplicationPipelineState {
+  readonly logger: Logger;
+  readonly options: ApplicationOptions;
+  readonly isProduction: boolean;
+  readonly _errorHandler: ErrorHandler | null;
+}
+
+/**
+ * Handle an uncaught error from request dispatch using custom handler or default JSON fallback.
+ *
+ * @internal
+ */
+export async function handleApplicationError(
+  state: ApplicationPipelineState,
+  error: unknown,
+  ctx: Context
+): Promise<void> {
+  const err = error instanceof Error ? error : new Error(String(error));
+
+  if (state._errorHandler) {
+    try {
+      await state._errorHandler(err, ctx);
+    } catch (handlerError) {
+      state.logger.error('Error handler threw:', handlerError);
+    }
+  } else if (state.options.fetch?.onError) {
+    // Propagate so universal fetch runner's custom onError barrier intercepts it.
+    throw err;
+  }
+
+  if (ctx.responded) {
+    return;
+  }
+
+  try {
+    writeDefaultErrorResponse(err, ctx, {
+      logger: state.logger,
+      isProduction: state.isProduction,
+    });
+  } catch (fatal) {
+    state.logger.error('Default error handler threw:', fatal);
+  }
+}
+
+// WHY: Outlining `.then` rejection wiring keeps hot dispatch wrappers tiny (~50B bytecode)
+// and avoids allocating the rejection closure on synchronous RESOLVED_PROMISE requests.
+function attachErrorHandler(
+  pending: Promise<void>,
+  ctx: Context,
+  state: ApplicationPipelineState
+): Promise<void> {
+  return pending.then(undefined, (error: unknown) => handleApplicationError(state, error, ctx));
+}
+
+function isDirectRouterMiddleware(mw: Middleware | undefined): mw is (ctx: Context) => Promise<void> {
+  return (
+    mw !== undefined &&
+    (mw as unknown as Record<symbol, boolean | undefined>)[ROUTER_DIRECT_DISPATCH] === true
+  );
+}
+
+function compileSingleStack(
+  stack: Middleware[],
+  root: Middleware | undefined,
+  warnDoubleResponse: boolean,
+  state: ApplicationPipelineState
+): (ctx: Context) => Promise<void> {
+  if (root !== undefined && stack.length === 1 && stack[0] === root && isDirectRouterMiddleware(root)) {
+    return (ctx: Context): Promise<void> => {
+      try {
+        const res = root(ctx);
+        return res === RESOLVED_PROMISE ? RESOLVED_PROMISE : attachErrorHandler(res, ctx, state);
+      } catch (err: unknown) {
+        return handleApplicationError(state, err, ctx);
+      }
+    };
+  }
+
+  // WHY: When the terminal middleware at the end of an app callback is the router's
+  // direct-dispatch middleware, no downstream middleware exists; omitting the dummy `next`
+  // lets `@nextrush/router` keep `entry.directSyncHandler` active even with global middleware.
+  const terminalLast =
+    root !== undefined &&
+    stack.length > 0 &&
+    stack[stack.length - 1] === root &&
+    isDirectRouterMiddleware(root);
+
+  const fn = composePipeline(stack, warnDoubleResponse, terminalLast);
+  return (ctx: Context): Promise<void> => {
+    const res = fn(ctx);
+    return res === RESOLVED_PROMISE ? RESOLVED_PROMISE : attachErrorHandler(res, ctx, state);
+  };
+}
+
+/**
+ * Build the compiled request handler callback for `Application.callback()`.
+ *
+ * @internal
+ */
+export function compileApplicationCallback(
+  middlewareStack: Middleware[],
+  rootRoutesMiddleware: Middleware | undefined,
+  state: ApplicationPipelineState
+): (ctx: Context) => Promise<void> {
+  const warnDoubleResponse = !state.isProduction;
+  const bodylessStack = middlewareStack.filter(
+    (mw) => (mw as unknown as Record<symbol, boolean | undefined>)[SKIP_ON_BODYLESS] !== true
+  );
+
+  const fullRunner = compileSingleStack(
+    middlewareStack,
+    rootRoutesMiddleware,
+    warnDoubleResponse,
+    state
+  );
+  if (bodylessStack.length === middlewareStack.length) {
+    return fullRunner;
+  }
+
+  const bodylessRunner = compileSingleStack(
+    bodylessStack,
+    rootRoutesMiddleware,
+    warnDoubleResponse,
+    state
+  );
+  return (ctx: Context): Promise<void> => {
+    const m = ctx.method;
+    return m === 'GET' || m === 'HEAD' || m === 'OPTIONS' || m === 'TRACE'
+      ? bodylessRunner(ctx)
+      : fullRunner(ctx);
+  };
+}

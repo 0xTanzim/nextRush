@@ -10,30 +10,17 @@
 
 import { HeaderValidationError } from '@nextrush/errors';
 
-/** Bit flags packed into a single 256-byte lookup table (4 L1 cache lines). */
-const TCHAR_BIT = 0x01;
-const VALUE_BIT = 0x02;
-
 /**
- * Boot-initialized RFC 9110 §5.6.2 (`tchar`) and §5.5 (`field-value`) lookup table.
- * Replaces three RegExp matches and four string scans per header write with a
- * single 1-byte indexed load per character.
+ * Boot-initialized RFC 9110 §5.6.2 (`tchar`) lookup table (256 bytes = 4 L1 cache lines).
+ * Stores 1 for valid token chars and 0 otherwise, allowing a single zero-check branch.
  */
-const HEADER_CHAR_LUT = new Uint8Array(256);
+const HEADER_TOKEN_LUT = new Uint8Array(256);
 for (const ch of "!#$%&'*+-.^_`|~") {
-  HEADER_CHAR_LUT[ch.charCodeAt(0)] = TCHAR_BIT;
+  HEADER_TOKEN_LUT[ch.charCodeAt(0)] = 1;
 }
-for (let c = 0x30; c <= 0x39; c++) HEADER_CHAR_LUT[c] = TCHAR_BIT; // 0-9
-for (let c = 0x41; c <= 0x5a; c++) HEADER_CHAR_LUT[c] = TCHAR_BIT; // A-Z
-for (let c = 0x61; c <= 0x7a; c++) HEADER_CHAR_LUT[c] = TCHAR_BIT; // a-z
-
-HEADER_CHAR_LUT[0x09] = (HEADER_CHAR_LUT[0x09] ?? 0) | VALUE_BIT; // HTAB
-for (let c = 0x20; c <= 0x7e; c++) {
-  HEADER_CHAR_LUT[c] = (HEADER_CHAR_LUT[c] ?? 0) | VALUE_BIT; // VCHAR + SP
-}
-for (let c = 0x80; c <= 0xff; c++) {
-  HEADER_CHAR_LUT[c] = (HEADER_CHAR_LUT[c] ?? 0) | VALUE_BIT; // obs-text
-}
+for (let c = 0x30; c <= 0x39; c++) HEADER_TOKEN_LUT[c] = 1; // 0-9
+for (let c = 0x41; c <= 0x5a; c++) HEADER_TOKEN_LUT[c] = 1; // A-Z
+for (let c = 0x61; c <= 0x7a; c++) HEADER_TOKEN_LUT[c] = 1; // a-z
 
 /**
  * Validate one header value string against the RFC 9110 field-value
@@ -45,17 +32,19 @@ function assertValueGrammar(value: string): void {
   const len = value.length;
   if (len === 0) return;
 
+  // WHY: Issue boundary char loads in parallel (ILP) before branching; avoids two serial stalls.
   const first = value.charCodeAt(0);
-  if (first === 0x20 || first === 0x09) {
-    throw new HeaderValidationError('Header value contains invalid characters');
-  }
   const last = value.charCodeAt(len - 1);
-  if (last === 0x20 || last === 0x09) {
+  if (first === 0x20 || first === 0x09 || last === 0x20 || last === 0x09) {
     throw new HeaderValidationError('Header value contains invalid characters');
   }
+
   for (let i = 0; i < len; i++) {
     const c = value.charCodeAt(i);
-    if (c > 0xff || ((HEADER_CHAR_LUT[c] ?? 0) & VALUE_BIT) === 0) {
+    // WHY: Register-only range test for [0x20..0x7e] (99.9% printable ASCII) avoids L1D LUT loads;
+    // falls back only for HTAB (0x09), obs-text (0x80..0xff), or illegal control/DEL/>0xff chars.
+    if (((c - 0x20) >>> 0) < 0x5f) continue;
+    if (c !== 0x09 && ((c - 0x80) >>> 0) >= 0x80) {
       throw new HeaderValidationError('Header value contains invalid characters');
     }
   }
@@ -87,15 +76,16 @@ export function assertHeaderSafe(field: string, value: string | number | string[
   }
   for (let i = 0; i < fieldLen; i++) {
     const c = field.charCodeAt(i);
-    if (c > 0x7f || ((HEADER_CHAR_LUT[c] ?? 0) & TCHAR_BIT) === 0) {
+    // WHY: c <= 0x7f guarantees [0..127] inside 256-byte Uint8Array; `=== 0` avoids `?? 0` and `!`.
+    if (c > 0x7f || HEADER_TOKEN_LUT[c] === 0) {
       throw new HeaderValidationError('Header field contains invalid characters');
     }
   }
   if (typeof value === 'string') {
     assertValueGrammar(value);
   } else if (Array.isArray(value)) {
-    for (const v of value) {
-      assertValueGrammar(v);
+    for (const item of value) {
+      assertValueGrammar(item);
     }
   }
 }

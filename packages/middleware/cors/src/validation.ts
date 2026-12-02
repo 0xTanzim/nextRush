@@ -34,12 +34,16 @@ import type { CorsContext, CorsOptions } from './types.js';
  * // result: 'https://example.com'
  * ```
  */
-export async function isOriginAllowed(
+/**
+ * Synchronous static origin validation (for non-function `origin` configurations).
+ *
+ * @internal
+ */
+export function isOriginAllowedSync(
   origin: string,
-  allowed: CorsOptions['origin'],
-  ctx: CorsContext,
+  allowed: Exclude<CorsOptions['origin'], (...args: never[]) => unknown>,
   blockNullOrigin: boolean
-): Promise<string | false> {
+): string | false {
   // Basic security checks
   if (!isOriginSecure(origin)) {
     securityWarning('Origin failed security checks', { origin });
@@ -47,12 +51,8 @@ export async function isOriginAllowed(
   }
 
   // Handle null origin (security-sensitive)
-  if (origin === 'null') {
-    if (blockNullOrigin) {
-      return false;
-    }
-    // If explicitly allowed and null blocking is disabled
-    // Still requires explicit configuration to allow
+  if (origin === 'null' && blockNullOrigin) {
+    return false;
   }
 
   // Validate origin format
@@ -81,7 +81,6 @@ export async function isOriginAllowed(
 
   // Exact string match
   if (typeof allowed === 'string') {
-    // Case-sensitive exact match
     return allowed === origin ? origin : false;
   }
 
@@ -100,21 +99,46 @@ export async function isOriginAllowed(
     return allowed.test(origin) ? origin : false;
   }
 
-  // Custom validator function
-  if (typeof allowed === 'function') {
-    try {
-      const result = await allowed(origin, ctx);
-      if (typeof result === 'string') {
-        return result;
-      }
-      return result ? origin : false;
-    } catch (error) {
-      securityWarning('Origin validator threw an error', { error, origin });
-      return false;
-    }
+  return false;
+}
+
+export async function isOriginAllowed(
+  origin: string,
+  allowed: CorsOptions['origin'],
+  ctx: CorsContext,
+  blockNullOrigin: boolean
+): Promise<string | false> {
+  if (typeof allowed !== 'function') {
+    return isOriginAllowedSync(origin, allowed, blockNullOrigin);
   }
 
-  return false;
+  // Basic security checks
+  if (!isOriginSecure(origin)) {
+    securityWarning('Origin failed security checks', { origin });
+    return false;
+  }
+
+  // Handle null origin (security-sensitive)
+  if (origin === 'null' && blockNullOrigin) {
+    return false;
+  }
+
+  // Validate origin format
+  if (!isValidOriginFormat(origin)) {
+    securityWarning('Malformed origin rejected', { origin });
+    return false;
+  }
+
+  try {
+    const result = await allowed(origin, ctx);
+    if (typeof result === 'string') {
+      return result;
+    }
+    return result ? origin : false;
+  } catch (error) {
+    securityWarning('Origin validator threw an error', { error, origin });
+    return false;
+  }
 }
 
 /**

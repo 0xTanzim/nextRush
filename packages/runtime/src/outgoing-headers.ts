@@ -103,9 +103,17 @@ export class HeaderList {
   set(field: string, value: string | string[]): void {
     const flen = field.length;
     const f0 = field.charCodeAt(0) | 0x20;
-    const isCl = flen === 14 && f0 === LOWERCASE_C && sameHeaderName(field, CONTENT_LENGTH);
-    const isCt = !isCl && flen === 12 && f0 === LOWERCASE_C && sameHeaderName(field, CONTENT_TYPE);
-    const isSc = !isCl && !isCt && flen === 10 && f0 === LOWERCASE_S && sameHeaderName(field, SET_COOKIE);
+    // WHY: Pre-gate content-length / content-type / set-cookie behind 1-cycle first-char compare so
+    // non-c/s headers (`X-*`, `Vary`, `Location`, etc.) skip 3 length+folding comparisons.
+    let isCl = false;
+    let isCt = false;
+    let isSc = false;
+    if (f0 === LOWERCASE_C) {
+      if (flen === 14) isCl = sameHeaderName(field, CONTENT_LENGTH);
+      else if (flen === 12) isCt = sameHeaderName(field, CONTENT_TYPE);
+    } else if (f0 === LOWERCASE_S && flen === 10) {
+      isSc = sameHeaderName(field, SET_COOKIE);
+    }
 
     if (Array.isArray(value)) {
       this.remove(field);
@@ -115,8 +123,8 @@ export class HeaderList {
         if (value.length > 1 || isSc) {
           this._flags |= HL_MULTI;
         }
-        for (const element of value) {
-          this._append(field, element);
+        for (const item of value) {
+          this._append(field, item);
         }
       }
       return;

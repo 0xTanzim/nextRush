@@ -21,6 +21,7 @@ import {
   createTwoMiddlewareRunner,
   createThreeMiddlewareRunner,
   emitDoubleResponseWarning,
+  invokeUnrolledStep,
   rejectMultipleNext,
   rejectSyncError,
 } from './middleware-fastpaths';
@@ -59,6 +60,19 @@ export interface ComposeOptions {
  * @returns Single composed middleware function
  */
 export function compose(middleware: Middleware[], options?: ComposeOptions): ComposedMiddleware {
+  return composePipeline(middleware, options?.warnDoubleResponse ?? false, false);
+}
+
+/**
+ * Internal pipeline composer supporting `terminalLast` specialization for `Application.callback()`.
+ *
+ * @internal
+ */
+export function composePipeline(
+  middleware: Middleware[],
+  warnDoubleResponse: boolean,
+  terminalLast: boolean
+): ComposedMiddleware {
   // Validate middleware array
   if (!Array.isArray(middleware)) {
     throw new TypeError('Middleware stack must be an array');
@@ -69,8 +83,6 @@ export function compose(middleware: Middleware[], options?: ComposeOptions): Com
       throw new TypeError('Middleware must be a function');
     }
   }
-
-  const warnDoubleResponse = options?.warnDoubleResponse ?? false;
 
   // Snapshot middleware array at compose time
   const stack = [...middleware];
@@ -94,7 +106,7 @@ export function compose(middleware: Middleware[], options?: ComposeOptions): Com
     const first = stack[0];
     const second = stack[1];
     if (first && second) {
-      return createTwoMiddlewareRunner(first, second, warnDoubleResponse);
+      return createTwoMiddlewareRunner(first, second, warnDoubleResponse, terminalLast);
     }
   }
 
@@ -104,7 +116,7 @@ export function compose(middleware: Middleware[], options?: ComposeOptions): Com
     const second = stack[1];
     const third = stack[2];
     if (first && second && third) {
-      return createThreeMiddlewareRunner(first, second, third, warnDoubleResponse);
+      return createThreeMiddlewareRunner(first, second, third, warnDoubleResponse, terminalLast);
     }
   }
 
@@ -116,11 +128,20 @@ export function compose(middleware: Middleware[], options?: ComposeOptions): Com
   return function composedMiddleware(ctx: Context, next?: Next): Promise<void> {
     let index = -1;
 
-    function dispatch(i: number): Promise<void> {
+    function dispatch(i: number, prevNext?: Next): Promise<void> {
       if (i <= index) {
         return rejectMultipleNext();
       }
       index = i;
+
+      // WHY: When the final slot is a terminal direct-dispatch router with no outer next,
+      // skip allocating `nextFn` and the trailing `dispatch(len)` frame so `directSyncHandler` stays active.
+      if (terminalLast && i === len - 1 && next === undefined) {
+        const terminalFn = stack[i];
+        return terminalFn !== undefined
+          ? invokeUnrolledStep(terminalFn, ctx, undefined, prevNext)
+          : RESOLVED;
+      }
 
       const fn = i < len ? stack[i] : i === len ? next : undefined;
       if (fn === undefined) {
@@ -134,7 +155,7 @@ export function compose(middleware: Middleware[], options?: ComposeOptions): Com
         if (warnDoubleResponse && ctx.responded) {
           emitDoubleResponseWarning(i);
         }
-        return dispatch(i + 1);
+        return dispatch(i + 1, nextFn);
       };
 
       if (ctx.setNext) {

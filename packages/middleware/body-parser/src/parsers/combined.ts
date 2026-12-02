@@ -18,7 +18,7 @@ import {
 import { Errors } from '../errors.js';
 import { hasResolvedBody, installLazyReader } from '../lazy.js';
 import type { BodyParserContext, BodyParserOptions } from '../types.js';
-import { matchContentType } from '../utils/content-type.js';
+import { isJsonContentType, matchContentType } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
 import { createJsonParser, type JsonParserParts } from './json.js';
@@ -133,6 +133,7 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
   // Build content type matchers from options
   const jsonTypes =
     jsonOptions !== false ? normalizeTypes(jsonOptions.type, DEFAULT_CONTENT_TYPES.JSON) : [];
+  const useSimpleJsonCheck = jsonTypes.length === 1 && jsonTypes[0] === 'application/json';
   const urlencodedTypes =
     urlencodedOptions !== false
       ? normalizeTypes(urlencodedOptions.type, DEFAULT_CONTENT_TYPES.URLENCODED)
@@ -163,7 +164,10 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
     const contentType = readHeader(ctx, 'content-type');
 
     // JSON
-    if (jsonParser && matchContentType(contentType, jsonTypes)) {
+    if (
+      jsonParser &&
+      (useSimpleJsonCheck ? isJsonContentType(contentType) : matchContentType(contentType, jsonTypes))
+    ) {
       if (lazy) {
         installLazyReader(ctx, () => jsonParser.read(ctx));
         return next ? next() : RESOLVED_PROMISE;

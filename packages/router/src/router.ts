@@ -34,41 +34,11 @@ import {
 } from './registration';
 import { createAllowedMethodsMiddleware, createRoutesMiddleware } from './dispatch';
 import { createRouterState, resolveRouterOptions } from './state';
-import { canonicalizePath, uriAliasFor } from './canonicalize';
-
-/** '/'.charCodeAt(0) — used by {@link Router.matchesMountPrefix}'s boundary check. */
-const SLASH_CHAR_CODE = 0x2f;
-
-/** Test segment-boundary prefix match (`'/api'` matches `'/api'` or `'/api/x'`, never `'/apix'`). */
-function matchesSegmentPrefix(path: string, prefix: string): boolean {
-  return (
-    path.startsWith(prefix) &&
-    (prefix.length >= path.length || path.charCodeAt(prefix.length) === SLASH_CHAR_CODE)
-  );
-}
-
-/** How many `/` separators a canonical path contains. */
-function countSeparators(path: string): number {
-  let count = 0;
-  for (let i = 0; i < path.length; i++) {
-    if (path.charCodeAt(i) === SLASH_CHAR_CODE) count += 1;
-  }
-  return count;
-}
-
-/**
- * The tail of `path` starting at its `separators`-th `/` — the character offset
- * of a segment boundary in a string whose fold may have changed lengths.
- * `undefined` when the path has no such separator (the prefix consumed it all).
- */
-function remainderAfterSeparators(path: string, separators: number): string | undefined {
-  let idx = -1;
-  for (let n = 0; n <= separators; n++) {
-    idx = path.indexOf('/', idx + 1);
-    if (idx === -1) return undefined;
-  }
-  return path.slice(idx);
-}
+import {
+  createPrefixMountMemo,
+  resolveRouterMountPrefix,
+  type PrefixMountMemo,
+} from './mount-prefix';
 
 /** Inline route metadata declaration — re-exported from its own module (RT-3). */
 export { endpoint } from './route-metadata';
@@ -98,15 +68,8 @@ export class Router {
   /** Whether router-level middleware has already been sealed into executors (audit RT-7) */
   private _sealed = false;
 
-  /**
-   * Single-entry memo for {@link matchesMountPrefix}'s canonicalization of the
-   * mount prefix, which is fixed at registration time. Declared as separate
-   * fields rather than an object so a miss stores without allocating.
-   */
-  private _prefixMemoRaw: string | undefined = undefined;
-  private _prefixMemoCanonical = '';
-  private _prefixMemoAlias: string | undefined = undefined;
-  private _prefixMemoSeparators = 0;
+  /** Single-entry memo for {@link matchesMountPrefix}'s fixed prefix canonicalization. */
+  private readonly _prefixMemo: PrefixMountMemo = createPrefixMountMemo();
 
   /** Memoized state the extracted registration/matching functions read (see {@link createRouterState}). */
   private readonly state: RegistrationState & MatchState;
@@ -338,44 +301,13 @@ export class Router {
    *   is not under `prefix` per this router's canonicalization.
    */
   matchesMountPrefix(path: string, prefix: string): string | undefined {
-    const canonical = canonicalizePath(path, this.opts.caseSensitive, this.opts.strict);
-    if (canonical.rejected) return undefined;
-
-    // The prefix is fixed at registration time, so canonicalizing it on every
-    // request is pure waste — it was ~150 ns of the ~557 ns each mounted router
-    // added to dispatch. Memoized rather than precomputed at `route()` time so
-    // the `Routable.matchesMountPrefix` contract still accepts any prefix
-    // string from any caller. One entry is enough: a router is normally mounted
-    // once, and a second prefix only costs a miss.
-    let canonicalPrefix: string;
-    let aliasPrefix: string | undefined;
-    let prefixSeparators: number;
-    if (this._prefixMemoRaw === prefix) {
-      canonicalPrefix = this._prefixMemoCanonical;
-      aliasPrefix = this._prefixMemoAlias;
-      prefixSeparators = this._prefixMemoSeparators;
-    } else {
-      canonicalPrefix = canonicalizePath(prefix, this.opts.caseSensitive, this.opts.strict).path;
-      aliasPrefix = uriAliasFor(canonicalPrefix, this.opts.caseSensitive);
-      prefixSeparators = countSeparators(canonicalPrefix);
-      this._prefixMemoRaw = prefix;
-      this._prefixMemoCanonical = canonicalPrefix;
-      this._prefixMemoAlias = aliasPrefix;
-      this._prefixMemoSeparators = prefixSeparators;
-    }
-
-    const prefixMatched =
-      matchesSegmentPrefix(canonical.path, canonicalPrefix) ||
-      (aliasPrefix !== undefined && matchesSegmentPrefix(canonical.path, aliasPrefix));
-
-    if (!prefixMatched) return undefined;
-
-    // The boundary is a segment boundary, and both forms have identical segment
-    // structure, so the separator that ends the prefix is the same one in each —
-    // only its character offset can differ. When nothing folded, the two forms
-    // are the same string and this is exactly the offset slice it replaced.
-    const remainder = remainderAfterSeparators(canonical.valuePath, prefixSeparators);
-    return remainder === undefined || remainder === '' ? '/' : remainder;
+    return resolveRouterMountPrefix(
+      this._prefixMemo,
+      path,
+      prefix,
+      this.opts.caseSensitive,
+      this.opts.strict
+    );
   }
 
   /**

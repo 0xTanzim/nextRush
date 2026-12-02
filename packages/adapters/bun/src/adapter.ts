@@ -421,7 +421,7 @@ export async function serve(
   // Set max body size (always applied — prevents Bun's 128MB default)
   bunOptions.maxRequestBodySize = maxRequestBodySize;
   if (typeof options.idleTimeout === 'number') {
-    (bunOptions as Record<string, unknown>).idleTimeout = options.idleTimeout;
+    (bunOptions as unknown as Record<string, unknown>).idleTimeout = options.idleTimeout;
   }
 
   // Add error handler

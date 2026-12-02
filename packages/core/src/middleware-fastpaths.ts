@@ -60,26 +60,32 @@ function finishUnrolledChain(ctx: Context, next?: Next): Promise<void> {
   return next();
 }
 
-function invokeUnrolledStep(
+/**
+ * Invoke one middleware step (or terminal direct-dispatch router when `stepNext` is undefined),
+ * setting `ctx.setNext(stepNext)` on entry and restoring `restoreNext` on synchronous unwind.
+ *
+ * @internal
+ */
+export function invokeUnrolledStep(
   mw: Middleware,
   ctx: Context,
-  stepNext: Next,
-  restoreNext: Next
+  stepNext: Next | undefined,
+  restoreNext?: Next
 ): Promise<void> {
-  if (ctx.setNext) {
+  if (stepNext !== undefined && ctx.setNext) {
     ctx.setNext(stepNext);
   }
   try {
-    const result = mw(ctx, stepNext);
+    const result = (mw as (ctx: Context, next?: Next) => Promise<void> | void)(ctx, stepNext);
     if (result === undefined || result === RESOLVED) {
-      if (ctx.setNext) {
+      if (restoreNext !== undefined && ctx.setNext) {
         ctx.setNext(restoreNext);
       }
       return RESOLVED;
     }
     return Promise.resolve(result);
   } catch (err: unknown) {
-    if (ctx.setNext) {
+    if (restoreNext !== undefined && ctx.setNext) {
       ctx.setNext(restoreNext);
     }
     return rejectSyncError(err);
@@ -108,13 +114,6 @@ export function createEmptyMiddlewareRunner(): ComposedMiddleware {
 
 /**
  * Fast-path runner for exactly one middleware.
- *
- * Avoids allocating the recursive `dispatch` closure and the per-call index
- * comparison of the general path while preserving every observable semantic:
- *   - Per-invocation double-call protection (`called`);
- *   - The same guarded thunk passed as `next` and wired to `ctx.setNext`;
- *   - Double-response warning when enabled;
- *   - Synchronous throw conversion to `Promise.reject`.
  */
 export function createSingleMiddlewareRunner(
   only: Middleware,
@@ -138,37 +137,36 @@ export function createSingleMiddlewareRunner(
 
 /**
  * Fast-path runner for exactly two middleware.
- *
- * Unrolls recursive `dispatch` into two direct call frames while preserving:
- *   - Per-invocation double-call protection (`called0`/`called1`);
- *   - Per-invocation double-response warning per index;
- *   - `ctx.setNext` wiring per middleware with proper restoration on unwinding;
- *   - Synchronous throw conversion to `Promise.reject`.
+ * When `terminalLast` is true (`Application.callback()` ending at direct router dispatch),
+ * omits allocating `next1` and invokes `second(ctx)` without `next`, preserving router `directSyncHandler`.
  */
 export function createTwoMiddlewareRunner(
   first: Middleware,
   second: Middleware,
-  warnDoubleResponse: boolean
+  warnDoubleResponse: boolean,
+  terminalLast = false
 ): ComposedMiddleware {
   return function composedTwo(ctx: Context, next?: Next): Promise<void> {
-    let called0 = false;
-    let called1 = false;
-
-    const next1 = (): Promise<void> => {
-      if (called1) {
-        return rejectMultipleNext();
-      }
-      called1 = true;
-      checkDoubleResponse(warnDoubleResponse, ctx, 1);
-      return finishUnrolledChain(ctx, next);
-    };
+    // WHY: Pack step invocation guards into one Smi bitmask (1 slot vs 2 booleans).
+    let calledMask = 0;
 
     const next0 = (): Promise<void> => {
-      if (called0) {
+      if ((calledMask & 1) !== 0) {
         return rejectMultipleNext();
       }
-      called0 = true;
+      calledMask |= 1;
       checkDoubleResponse(warnDoubleResponse, ctx, 0);
+      if (terminalLast) {
+        return invokeUnrolledStep(second, ctx, undefined, next0);
+      }
+      const next1 = (): Promise<void> => {
+        if ((calledMask & 2) !== 0) {
+          return rejectMultipleNext();
+        }
+        calledMask |= 2;
+        checkDoubleResponse(warnDoubleResponse, ctx, 1);
+        return finishUnrolledChain(ctx, next);
+      };
       return invokeUnrolledStep(second, ctx, next1, next0);
     };
 
@@ -178,47 +176,43 @@ export function createTwoMiddlewareRunner(
 
 /**
  * Fast-path runner for exactly three middleware.
- *
- * Unrolls recursive `dispatch` into three direct call frames while preserving:
- *   - Per-invocation double-call protection (`called0`/`called1`/`called2`);
- *   - Per-invocation double-response warning per index;
- *   - `ctx.setNext` wiring per middleware with proper restoration on unwinding;
- *   - Synchronous throw conversion to `Promise.reject`.
+ * When `terminalLast` is true, omits `next2` and invokes `third(ctx)` without `next`.
  */
 export function createThreeMiddlewareRunner(
   first: Middleware,
   second: Middleware,
   third: Middleware,
-  warnDoubleResponse: boolean
+  warnDoubleResponse: boolean,
+  terminalLast = false
 ): ComposedMiddleware {
   return function composedThree(ctx: Context, next?: Next): Promise<void> {
-    let called0 = false;
-    let called1 = false;
-    let called2 = false;
-
-    const next2 = (): Promise<void> => {
-      if (called2) {
-        return rejectMultipleNext();
-      }
-      called2 = true;
-      checkDoubleResponse(warnDoubleResponse, ctx, 2);
-      return finishUnrolledChain(ctx, next);
-    };
+    let calledMask = 0;
 
     const next1 = (): Promise<void> => {
-      if (called1) {
+      if ((calledMask & 2) !== 0) {
         return rejectMultipleNext();
       }
-      called1 = true;
+      calledMask |= 2;
       checkDoubleResponse(warnDoubleResponse, ctx, 1);
+      if (terminalLast) {
+        return invokeUnrolledStep(third, ctx, undefined, next1);
+      }
+      const next2 = (): Promise<void> => {
+        if ((calledMask & 4) !== 0) {
+          return rejectMultipleNext();
+        }
+        calledMask |= 4;
+        checkDoubleResponse(warnDoubleResponse, ctx, 2);
+        return finishUnrolledChain(ctx, next);
+      };
       return invokeUnrolledStep(third, ctx, next2, next1);
     };
 
     const next0 = (): Promise<void> => {
-      if (called0) {
+      if ((calledMask & 1) !== 0) {
         return rejectMultipleNext();
       }
-      called0 = true;
+      calledMask |= 1;
       checkDoubleResponse(warnDoubleResponse, ctx, 0);
       return invokeUnrolledStep(second, ctx, next1, next0);
     };

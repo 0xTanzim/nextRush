@@ -8,11 +8,11 @@
  */
 
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
+import { RESOLVED_PROMISE, SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import { CORS_HEADERS, DEFAULT_ALLOWED_HEADERS, DEFAULT_METHODS, PREFLIGHT_INDICATORS } from './constants.js';
 import { appendVary, intersectRequestedHeaders, normalizeHeaders } from './headers.js';
 import type { CorsContext, CorsOptions } from './types.js';
-import { isOriginAllowed } from './validation.js';
+import { isOriginAllowed, isOriginAllowedSync } from './validation.js';
 
 /**
  * Create CORS middleware with comprehensive security features.
@@ -92,6 +92,11 @@ export function cors(options: CorsOptions = {}): Middleware {
   const normalizedMethods = Array.isArray(methods) ? methods.join(',') : methods;
   const normalizedAllowedHeaders = normalizeHeaders(allowedHeaders);
   const normalizedExposedHeaders = normalizeHeaders(exposedHeaders);
+  const defaultAllowlist = credentials
+    ? [...DEFAULT_ALLOWED_HEADERS, 'Authorization']
+    : DEFAULT_ALLOWED_HEADERS;
+  const maxAgeHeader = maxAge !== undefined ? String(maxAge) : undefined;
+  const isFunctionOrigin = typeof allowedOrigin === 'function';
 
   /**
    * Boot-time verdict for the reflected-origin-plus-credentials
@@ -114,20 +119,60 @@ export function cors(options: CorsOptions = {}): Middleware {
     return { level: 'ok' };
   }
 
-  const middleware = async function corsMiddleware(ctx: Context, next?: Next): Promise<void> {
-    const requestOrigin = ctx.get('Origin') ?? ctx.get('origin');
+  function applyOriginHeadersAndCheckShortCircuit(
+    ctx: Context,
+    allowedOriginValue: string
+  ): boolean {
+    ctx.set(CORS_HEADERS.allowOrigin, allowedOriginValue);
 
-    // Always add Vary: Origin (for proper caching)
-    appendVary(ctx, 'Origin');
-
-    // No Origin header - not a CORS request
-    if (!requestOrigin) {
-      if (next) await next();
-      else await ctx.next();
-      return;
+    if (credentials) {
+      ctx.set(CORS_HEADERS.allowCredentials, 'true');
     }
 
-    // Create a minimal context for origin validation
+    if (normalizedExposedHeaders) {
+      ctx.set(CORS_HEADERS.exposeHeaders, normalizedExposedHeaders);
+    }
+
+    const isPreflight = ctx.method === 'OPTIONS' && ctx.get(PREFLIGHT_INDICATORS.method);
+    if (!isPreflight) {
+      return false;
+    }
+
+    appendVary(ctx, 'Access-Control-Request-Method');
+    appendVary(ctx, 'Access-Control-Request-Headers');
+
+    ctx.set(CORS_HEADERS.allowMethods, normalizedMethods);
+
+    const requestHeaders = ctx.get(PREFLIGHT_INDICATORS.headers);
+    const headersToAllow =
+      normalizedAllowedHeaders ?? intersectRequestedHeaders(requestHeaders, defaultAllowlist);
+    if (headersToAllow) {
+      ctx.set(CORS_HEADERS.allowHeaders, headersToAllow);
+    }
+
+    if (maxAgeHeader !== undefined) {
+      ctx.set(CORS_HEADERS.maxAge, maxAgeHeader);
+    }
+
+    if (privateNetworkAccess && ctx.get(PREFLIGHT_INDICATORS.privateNetwork)) {
+      ctx.set(CORS_HEADERS.allowPrivateNetwork, 'true');
+    }
+
+    if (!preflightContinue) {
+      ctx.status = optionsSuccessStatus;
+      ctx.set('Content-Length', '0');
+      ctx.body = '';
+      return true;
+    }
+
+    return false;
+  }
+
+  async function continueWithAsyncOrigin(
+    ctx: Context,
+    requestOrigin: string,
+    next?: Next
+  ): Promise<void> {
     const corsContext: CorsContext = {
       method: ctx.method,
       path: ctx.path,
@@ -135,7 +180,6 @@ export function cors(options: CorsOptions = {}): Middleware {
       headers: ctx.headers,
     };
 
-    // Determine if origin is allowed
     const allowedOriginValue = await isOriginAllowed(
       requestOrigin,
       allowedOrigin,
@@ -143,75 +187,41 @@ export function cors(options: CorsOptions = {}): Middleware {
       blockNullOrigin
     );
 
-    // Origin not allowed - skip CORS headers
-    if (!allowedOriginValue) {
-      if (next) await next();
-      else await ctx.next();
+    if (allowedOriginValue && applyOriginHeadersAndCheckShortCircuit(ctx, allowedOriginValue)) {
       return;
     }
 
-    // Set Access-Control-Allow-Origin
-    ctx.set(CORS_HEADERS.allowOrigin, allowedOriginValue);
-
-    // Credentials support
-    if (credentials) {
-      ctx.set(CORS_HEADERS.allowCredentials, 'true');
-    }
-
-    // Expose custom headers
-    if (normalizedExposedHeaders) {
-      ctx.set(CORS_HEADERS.exposeHeaders, normalizedExposedHeaders);
-    }
-
-    // Handle preflight (OPTIONS) requests
-    const isPreflight = ctx.method === 'OPTIONS' && ctx.get(PREFLIGHT_INDICATORS.method);
-
-    if (isPreflight) {
-      // Add Vary for preflight-specific headers
-      appendVary(ctx, 'Access-Control-Request-Method');
-      appendVary(ctx, 'Access-Control-Request-Headers');
-
-      // Allowed methods
-      ctx.set(CORS_HEADERS.allowMethods, normalizedMethods);
-
-      // Allowed headers (SEC-10): a configured allowlist is honored verbatim
-      // (developer's explicit choice). Otherwise intersect the requested
-      // headers against the conservative default allowlist rather than
-      // echoing the request back — Authorization only joins the default set
-      // when credentials are enabled, since it is meaningless without them.
-      const requestHeaders = ctx.get(PREFLIGHT_INDICATORS.headers);
-      const headersToAllow =
-        normalizedAllowedHeaders ??
-        intersectRequestedHeaders(
-          requestHeaders,
-          credentials ? [...DEFAULT_ALLOWED_HEADERS, 'Authorization'] : DEFAULT_ALLOWED_HEADERS
-        );
-      if (headersToAllow) {
-        ctx.set(CORS_HEADERS.allowHeaders, headersToAllow);
-      }
-
-      // Max age for caching preflight
-      if (maxAge !== undefined) {
-        ctx.set(CORS_HEADERS.maxAge, String(maxAge));
-      }
-
-      // Private Network Access support
-      if (privateNetworkAccess && ctx.get(PREFLIGHT_INDICATORS.privateNetwork)) {
-        ctx.set(CORS_HEADERS.allowPrivateNetwork, 'true');
-      }
-
-      // End preflight or continue
-      if (!preflightContinue) {
-        ctx.status = optionsSuccessStatus;
-        ctx.set('Content-Length', '0');
-        ctx.body = '';
-        return;
-      }
-    }
-
-    // Continue to next middleware
     if (next) await next();
     else await ctx.next();
+  }
+
+  // WHY: Static CORS policies settle synchronously with 0 async frames and 0 CorsContext
+  // object allocations; dynamic callback origins enter `continueWithAsyncOrigin`.
+  const middleware: Middleware = function corsMiddleware(ctx: Context, next?: Next): Promise<void> {
+    const requestOrigin = ctx.get('origin') ?? ctx.get('Origin');
+
+    // Always add Vary: Origin (for proper caching)
+    appendVary(ctx, 'Origin');
+
+    if (!requestOrigin) {
+      return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
+    }
+
+    if (isFunctionOrigin) {
+      return continueWithAsyncOrigin(ctx, requestOrigin, next);
+    }
+
+    const allowedOriginValue = isOriginAllowedSync(
+      requestOrigin,
+      allowedOrigin as Exclude<typeof allowedOrigin, (...args: never[]) => unknown>,
+      blockNullOrigin
+    );
+
+    if (allowedOriginValue && applyOriginHeadersAndCheckShortCircuit(ctx, allowedOriginValue)) {
+      return RESOLVED_PROMISE;
+    }
+
+    return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
   };
 
   Object.defineProperty(middleware, SECURITY_AUDIT, {

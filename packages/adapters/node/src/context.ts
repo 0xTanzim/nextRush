@@ -55,9 +55,10 @@ import type {
     TextStreamWriter,
     WebStreamLike,
 } from '@nextrush/types';
-import { BODY_READER, DISPATCH_SETTLED_SYNC, OUTGOING_RESPONSE } from '@nextrush/types';
+import { BODY_READER, DISPATCH_SETTLED_SYNC, OUTGOING_RESPONSE, RESOLVED_PROMISE } from '@nextrush/types';
 import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import { createEmptyBodySource, NodeBodySource } from './body-source';
+import { pumpWebStreamToRes } from './stream-pump';
 
 /**
  * Node.js-specific RawHttp type
@@ -86,12 +87,12 @@ const SHARED_JSON_HEAD: OutgoingHttpHeaders = {
   'Content-Length': '0',
 };
 
-/** Shared resolved promise for `next()` when no dispatch thunk is wired (HP-7). */
-const RESOLVED_NEXT: Promise<void> = Promise.resolve();
+/** Node res state flags (Smi bitmask). */
 
 const NODE_RES_COMMITTED = 1;
 const NODE_RES_FLUSHING = 2;
 const NODE_RES_FLUSHED = 4;
+const NODE_RES_SETTLED_SYNC = 8;
 
 /** The content types the Node response methods record. JSON carries no charset:
  * RFC 8259 defines none, and the Web adapters emit the same bare value. */
@@ -101,80 +102,10 @@ const TEXT_CONTENT_TYPE = 'text/plain;charset=UTF-8';
 const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
 const BINARY_CONTENT_TYPE = 'application/octet-stream';
 
-/**
- * Wait for `res` to drain, settling early if the response socket disconnects
- * first (F-01 / design.md D5).
- *
- * @remarks
- * `res.once('drain', ...)` alone never fires once the underlying socket is
- * destroyed — a byte pump parked on it after a backpressured `res.write()`
- * returns `false` hangs forever, so a disconnect during backpressure never
- * settles the streaming handler's promise (no `finally` runs, no cleanup).
- * This races the drain wait against `res` `'close'`/`'error'`, exactly the
- * `settled`-guarded pattern already proven in
- * `packages/middleware/static/src/send-file.ts`'s `streamToResponse`, adapted
- * here as a small internal helper shared by both Node byte-pump call sites
- * (`sendStream()` and the Web-`ReadableStream` branch of `send()`) instead of
- * duplicated inline. Rejects with {@link StreamAbortedError} on disconnect so
- * callers unwind through the same path as any other stream-abort — no new
- * error type, no `@nextrush/stream` API change.
- */
-/** Wait for `res` to drain, settling early on disconnect. */
-async function pumpWebStreamToRes(
-  res: ServerResponse,
-  reader: ReadableStreamDefaultReader<Uint8Array>
-): Promise<void> {
-  res.on('close', () => {
-    void reader.cancel().catch((): undefined => undefined);
-  });
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) {
-      res.end();
-      return;
-    }
-    if (!res.write(value)) {
-      await waitForDrainOrDisconnect(res);
-    }
-  }
-}
-
 const INTERNAL_ERROR_JSON = '{"error":"Internal Server Error"}';
 
 function toNodeError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
-}
-
-function waitForDrainOrDisconnect(res: ServerResponse): Promise<void> {
-  if (!res.writableNeedDrain && !res.destroyed) {
-    // Already drained (or never actually needed to wait) — the common case
-    // when this is called defensively; avoids a listener round-trip.
-    return Promise.resolve();
-  }
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    const onDrain = (): void => {
-      settle(resolve);
-    };
-    const onDisconnect = (): void => {
-      settle(() => {
-        reject(new StreamAbortedError());
-      });
-    };
-
-    function settle(fn: () => void): void {
-      if (settled) return;
-      settled = true;
-      res.off('drain', onDrain);
-      res.off('close', onDisconnect);
-      res.off('error', onDisconnect);
-      fn();
-    }
-
-    res.once('drain', onDrain);
-    res.once('close', onDisconnect);
-    res.once('error', onDisconnect);
-  });
 }
 
 function isNoBodyStatus(status: number): boolean {
@@ -252,6 +183,20 @@ export class NodeContext implements AdapterContext {
   declare cookies: CookieCapability;
   declare private _state: ContextState | undefined;
   declare private _cold: NodeContextCold | undefined;
+
+  /**
+   * Dispatch settled synchronously marker packed into `_resFlags` (`NODE_RES_SETTLED_SYNC`)
+   * so steady-state instances avoid an extra Symbol slot and constructor write.
+   * @internal
+   */
+  get [DISPATCH_SETTLED_SYNC](): boolean | undefined {
+    return (this._resFlags & NODE_RES_SETTLED_SYNC) !== 0 ? true : undefined;
+  }
+
+  set [DISPATCH_SETTLED_SYNC](value: boolean | undefined) {
+    if (value) this._resFlags |= NODE_RES_SETTLED_SYNC;
+    else this._resFlags &= ~NODE_RES_SETTLED_SYNC;
+  }
 
   /** HTTP request method (`readonly` getter prevents downstream mutation). */
   get method(): HttpMethod {
@@ -339,7 +284,6 @@ export class NodeContext implements AdapterContext {
     this.cookies = UNINITIALIZED_COOKIES;
     this._state = undefined;
     this._cold = undefined;
-    (this as unknown as { [DISPATCH_SETTLED_SYNC]?: boolean })[DISPATCH_SETTLED_SYNC] = undefined;
   }
 
   /**
@@ -980,7 +924,7 @@ export class NodeContext implements AdapterContext {
    * (the same no-op as before, without a per-call allocation).
    */
   next(): Promise<void> {
-    return this._next ? this._next() : RESOLVED_NEXT;
+    return this._next ? this._next() : RESOLVED_PROMISE;
   }
 
   // ===========================================================================
