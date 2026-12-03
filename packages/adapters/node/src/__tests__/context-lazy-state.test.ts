@@ -54,7 +54,9 @@ describe('NF-2 §4.1: state is lazy — no object on a state-unread request', ()
   it('state is a lazy accessor on the prototype, not an eager own field', () => {
     // Eager class field → `state` lives on the instance; lazy accessor → it lives
     // on the prototype as a getter. This is the structural proof the eager {} is gone.
-    const desc = Object.getOwnPropertyDescriptor(NodeContext.prototype, 'state');
+    const desc =
+      Object.getOwnPropertyDescriptor(NodeContext.prototype, 'state') ??
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(NodeContext.prototype), 'state');
     expect(typeof desc?.get).toBe('function');
     expect(typeof desc?.set).toBe('function');
   });

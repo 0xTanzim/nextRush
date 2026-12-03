@@ -49,6 +49,7 @@ export function parseQueryRange(src: string, startOffset: number): QueryParams {
   if (qLen <= 0 || qLen > MAX_QUERY_LENGTH) return EMPTY_QUERY;
 
   const result: QueryParams = createNullProtoBag();
+  const needsDecode = src.includes('%', startOffset) || src.includes('+', startOffset);
 
   let count = 0;
   let start = startOffset;
@@ -61,10 +62,12 @@ export function parseQueryRange(src: string, startOffset: number): QueryParams {
       const eqIndex = src.indexOf('=', start);
       const hasEq = eqIndex !== -1 && eqIndex < end;
 
-      const key = safeDecodeURIComponent(hasEq ? src.slice(start, eqIndex) : src.slice(start, end));
+      const rawKey = hasEq ? src.slice(start, eqIndex) : src.slice(start, end);
+      const key = needsDecode ? safeDecodeURIComponent(rawKey) : rawKey;
 
       if (key && !isDeniedKey(key)) {
-        const value = hasEq ? safeDecodeURIComponent(src.slice(eqIndex + 1, end)) : '';
+        const rawVal = hasEq ? src.slice(eqIndex + 1, end) : '';
+        const value = needsDecode && hasEq ? safeDecodeURIComponent(rawVal) : rawVal;
 
         const existing = result[key];
         if (existing === undefined) {

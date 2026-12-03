@@ -41,9 +41,10 @@ describe('RFC-034: NodeContext cookie slot wiring', () => {
     expect(ctx.cookies).toBe(UNINITIALIZED_COOKIES);
   });
 
-  it('is an own field on the instance (declared slot, not prototype accessor)', () => {
+  it('exposes ctx.cookies as a lazy prototype getter until assigned', () => {
     const ctx = newCtx();
-    expect(Object.hasOwn(ctx, 'cookies')).toBe(true);
+    expect(Object.hasOwn(ctx, 'cookies')).toBe(false);
+    expect('cookies' in ctx).toBe(true);
   });
 
   it('operations throw the cookies diagnostic before middleware runs', () => {

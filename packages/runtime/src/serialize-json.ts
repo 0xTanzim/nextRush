@@ -25,74 +25,26 @@ function describeValue(value: unknown): string {
   return typeof value;
 }
 
-/**
- * Build the message for a value `JSON.stringify` threw on.
- *
- * @remarks
- * The engine text is consulted before falling back to the value's own class
- * because the offending class is often *inside* the value (`{ id: row.bigId }`),
- * and every engine names it — only the wording around it differs, which is why
- * this matches a class name and never the full engine message. The engine text
- * itself stays on `cause` for server-side diagnosis rather than reaching a
- * client.
- */
 function unrepresentableMessage(value: unknown, cause: unknown): string {
   const engineText = cause instanceof Error ? cause.message : '';
-
-  if (/circular/i.test(engineText)) {
-    return (
-      'A JSON response body cannot be a circular structure: the value contains a ' +
-      'reference to itself. Send a plain copy without the cycle instead.'
-    );
-  }
-
-  if (/bigint/i.test(engineText)) {
-    return (
-      'A JSON response body cannot be a BigInt: JSON has no arbitrary-precision ' +
-      'integer. Convert it to a Number or a string first.'
-    );
-  }
-
-  return (
-    `A JSON response body cannot be ${describeValue(value)}: JSON has no ` +
-    'representation for it. Convert it to a plain value before sending it.'
-  );
+  if (/circular/i.test(engineText)) return 'Cannot serialize circular JSON structure';
+  if (/bigint/i.test(engineText)) return 'Cannot serialize BigInt as JSON';
+  return `Cannot serialize ${describeValue(value)} as JSON`;
 }
 
-/** A `TypeError` carrying the engine's own failure text as `cause`. */
 function serializationError(message: string, cause?: unknown): TypeError {
   return cause === undefined ? new TypeError(message) : new TypeError(message, { cause });
 }
 
-/**
- * Serialize a response body to JSON text.
- *
- * @param value - The value the application asked to send as JSON.
- * @returns The JSON text to write as the response body.
- * @throws {TypeError} When the value has no JSON representation — a `BigInt`, a
- *   circular structure, a function, a `Symbol`, or a top-level `undefined`
- *   (which `JSON.stringify` reports by returning `undefined`, not by throwing).
- *   The message names the value class and the fix, so the failure is actionable
- *   from the server log alone.
- */
 export function serializeJson(value: unknown): string {
   let json: string | undefined;
-
   try {
-    // `JSON.stringify` is declared as returning `string`, but a top-level value with
-    // no representation (`undefined`, a function, a symbol) makes it return
-    // `undefined` — the runtime fact this check exists for.
     json = JSON.stringify(value) as string | undefined;
   } catch (cause) {
     throw serializationError(unrepresentableMessage(value, cause), cause);
   }
-
   if (json === undefined) {
-    throw serializationError(
-      `A JSON response body cannot be ${describeValue(value)}: JSON.stringify produced ` +
-        'no text. Send `null`, or a value carrying its own enumerable properties.'
-    );
+    throw serializationError(`Cannot serialize ${describeValue(value)} as JSON`);
   }
-
   return json;
 }

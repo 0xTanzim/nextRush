@@ -32,147 +32,157 @@ type DeadlineCallback = (arg: unknown) => void;
  * @internal
  */
 export class DeadlineScheduler {
-  readonly registerArg: <T>(delayMs: number, onDeadline: (arg: T) => void, arg: T) => number;
-  readonly cancelId: (handle: number) => void;
+  private readonly _nw: () => number;
+  private readonly _w: (number[] | undefined)[] = new Array<number[] | undefined>(WHEEL_SIZE);
+  private readonly _f: number[] = [];
+  private readonly _g: number[] = [];
+  private readonly _h: number[] = [];
+  private readonly _d: number[] = [];
+  private readonly _c: (DeadlineCallback | undefined)[] = [];
+  private readonly _a: unknown[] = [];
+  private _ns = 0;
+  private _ac = 0;
+  private _ep = 0;
+  private _ct = 0;
+  private _tm: TimerHandle | undefined = undefined;
+  private _au = 0;
+  private readonly _ot = (): void => {
+    this._tick();
+  };
 
   constructor(options: DeadlineSchedulerOptions = {}) {
-    const now = options.now ?? defaultClock;
-    const wheel: (number[] | undefined)[] = new Array<number[] | undefined>(WHEEL_SIZE);
-    const free: number[] = [];
-    const gen: number[] = [];
-    const handles: number[] = [];
-    const dueMs: number[] = [];
-    const cbs: (DeadlineCallback | undefined)[] = [];
-    const args: unknown[] = [];
+    this._nw = options.now ?? defaultClock;
+  }
 
-    let nextSlot = 0;
-    let active = 0;
-    let epochMs = 0;
-    let curTick = 0;
-    let timer: TimerHandle | undefined;
-    let armedUntil = 0;
+  private _arm(delayMs: number, nowMs: number): void {
+    const win = delayMs < IDLE_WINDOW_MS ? (delayMs > 0 ? delayMs : 0) : IDLE_WINDOW_MS;
+    this._au = nowMs + win;
+    const h = setTimeout(this._ot, win);
+    (h as unknown as { unref?: () => void }).unref?.();
+    this._tm = h;
+  }
 
-    const arm = (delayMs: number, nowMs: number): void => {
-      const win = delayMs < IDLE_WINDOW_MS ? (delayMs > 0 ? delayMs : 0) : IDLE_WINDOW_MS;
-      armedUntil = nowMs + win;
-      const h = setTimeout(onTimer, win);
-      (h as unknown as { unref?: () => void }).unref?.();
-      timer = h;
-    };
+  private _maybeArm(targetMs: number, delayMs: number, nowMs: number): void {
+    if (this._tm === undefined || targetMs < this._au) {
+      if (this._tm !== undefined) clearTimeout(this._tm);
+      this._arm(delayMs, nowMs);
+    }
+  }
 
-    const maybeArm = (targetMs: number, delayMs: number, nowMs: number): void => {
-      if (timer === undefined || targetMs < armedUntil) {
-        if (timer !== undefined) clearTimeout(timer);
-        arm(delayMs, nowMs);
-      }
-    };
+  private _tick(): void {
+    this._tm = undefined;
+    const nw = this._nw;
+    const wheel = this._w;
+    const handles = this._h;
+    const dueMs = this._d;
+    const cbs = this._c;
+    const args = this._a;
+    const free = this._f;
+    const nowMs = nw();
+    let targetTick = Math.floor((nowMs - this._ep) / TICK_MS);
+    if (targetTick < this._ct) targetTick = this._ct;
 
-    const onTimer = (): void => {
-      timer = undefined;
-      const nowMs = now();
-      let targetTick = Math.floor((nowMs - epochMs) / TICK_MS);
-      if (targetTick < curTick) targetTick = curTick;
+    const span = targetTick - this._ct;
+    const steps = span >= WHEEL_SIZE ? WHEEL_SIZE : span + 1;
+    const start = span >= WHEEL_SIZE ? 0 : this._ct;
+    const fireQ: unknown[] = [];
 
-      const span = targetTick - curTick;
-      const steps = span >= WHEEL_SIZE ? WHEEL_SIZE : span + 1;
-      const start = span >= WHEEL_SIZE ? 0 : curTick;
-      const fireQ: unknown[] = [];
-
-      for (let k = 0; k < steps; k++) {
-        const bIdx = (start + k) & WHEEL_MASK;
-        const bucket = wheel[bIdx];
-        if (bucket === undefined || bucket.length === 0) continue;
-        let write = 0;
-        for (const h of bucket) {
-          const slot = h & SLOT_MASK;
-          if (handles[slot] !== h) continue;
-          if (dueMs[slot]! <= nowMs) {
-            fireQ.push(cbs[slot], args[slot]);
-            handles[slot] = 0;
-            cbs[slot] = undefined;
-            args[slot] = undefined;
-            free.push(slot);
-            active -= 1;
-          } else {
-            bucket[write++] = h;
-          }
-        }
-        if (write === 0 && bucket.length > 256) wheel[bIdx] = undefined;
-        else bucket.length = write;
-      }
-      curTick = targetTick;
-
-      let firstErr: unknown;
-      let hasErr = false;
-      try {
-        for (let i = 0; i < fireQ.length; i += 2) {
-          try {
-            (fireQ[i] as DeadlineCallback)(fireQ[i + 1]);
-          } catch (err) {
-            if (!hasErr) {
-              firstErr = err;
-              hasErr = true;
-            }
-          }
-        }
-      } finally {
-        if (active > 0) {
-          const endNow = now();
-          let nextWake = endNow + IDLE_WINDOW_MS;
-          for (let off = 0; off <= 10; off++) {
-            const bucket = wheel[(curTick + off) & WHEEL_MASK];
-            if (bucket === undefined) continue;
-            for (const h of bucket) {
-              const s = h & SLOT_MASK;
-              const d = dueMs[s];
-              if (handles[s] === h && d !== undefined && d < nextWake) nextWake = d;
-            }
-          }
-          maybeArm(nextWake, nextWake - endNow, endNow);
+    for (let k = 0; k < steps; k++) {
+      const bIdx = (start + k) & WHEEL_MASK;
+      const bucket = wheel[bIdx];
+      if (bucket === undefined || bucket.length === 0) continue;
+      let write = 0;
+      for (const h of bucket) {
+        const slot = h & SLOT_MASK;
+        if (handles[slot] !== h) continue;
+        if (dueMs[slot]! <= nowMs) {
+          fireQ.push(cbs[slot], args[slot]);
+          handles[slot] = 0;
+          cbs[slot] = undefined;
+          args[slot] = undefined;
+          free.push(slot);
+          this._ac -= 1;
+        } else {
+          bucket[write++] = h;
         }
       }
-      if (hasErr) throw firstErr;
-    };
+      if (write === 0 && bucket.length > 256) wheel[bIdx] = undefined;
+      else bucket.length = write;
+    }
+    this._ct = targetTick;
 
-    this.registerArg = <T>(delayMs: number, onDeadline: (arg: T) => void, arg: T): number => {
-      const ts = now();
-      if (active === 0) {
-        epochMs = ts;
-        curTick = 0;
+    let firstErr: unknown;
+    let hasErr = false;
+    try {
+      for (let i = 0; i < fireQ.length; i += 2) {
+        try {
+          (fireQ[i] as DeadlineCallback)(fireQ[i + 1]);
+        } catch (err) {
+          if (!hasErr) {
+            firstErr = err;
+            hasErr = true;
+          }
+        }
       }
+    } finally {
+      if (this._ac > 0) {
+        const endNow = nw();
+        let nextWake = endNow + IDLE_WINDOW_MS;
+        for (let off = 0; off <= 10; off++) {
+          const bucket = wheel[(targetTick + off) & WHEEL_MASK];
+          if (bucket === undefined) continue;
+          for (const h of bucket) {
+            const s = h & SLOT_MASK;
+            const d = dueMs[s];
+            if (handles[s] === h && d !== undefined && d < nextWake) nextWake = d;
+          }
+        }
+        this._maybeArm(nextWake, nextWake - endNow, endNow);
+      } else {
+        this._au = 0;
+      }
+    }
+    if (hasErr) throw firstErr;
+  }
 
-      const safeDelay = delayMs > 0 ? delayMs : 0;
-      const due = ts + safeDelay;
-      let dueTick = Math.floor((due - epochMs) / TICK_MS);
-      if (dueTick < curTick) dueTick = curTick;
+  registerArg<T>(delayMs: number, onDeadline: (arg: T) => void, arg: T): number {
+    const ts = this._nw();
+    if (this._ac === 0) {
+      this._ep = ts;
+      this._ct = 0;
+    }
 
-      const popped = free.pop();
-      const slot = popped ?? nextSlot++;
-      const g = (((gen[slot] ?? 0) + 1) >>> 0) || 1;
-      gen[slot] = g;
+    const safeDelay = delayMs > 0 ? delayMs : 0;
+    const due = ts + safeDelay;
+    let dueTick = Math.floor((due - this._ep) / TICK_MS);
+    if (dueTick < this._ct) dueTick = this._ct;
 
-      const handle = g * SLOT_STRIDE + slot;
-      handles[slot] = handle;
-      dueMs[slot] = due;
-      cbs[slot] = onDeadline as DeadlineCallback;
-      args[slot] = arg;
-      active += 1;
+    const slot = this._f.pop() ?? this._ns++;
+    const g = (((this._g[slot] ?? 0) + 1) >>> 0) || 1;
+    this._g[slot] = g;
 
-      (wheel[dueTick & WHEEL_MASK] ??= []).push(handle);
-      maybeArm(due, safeDelay, ts);
-      return handle;
-    };
+    const handle = g * SLOT_STRIDE + slot;
+    this._h[slot] = handle;
+    this._d[slot] = due;
+    this._c[slot] = onDeadline as DeadlineCallback;
+    this._a[slot] = arg;
+    this._ac += 1;
 
-    this.cancelId = (handle: number): void => {
-      if (handle <= 0) return;
-      const slot = handle & SLOT_MASK;
-      if (handles[slot] !== handle) return;
-      handles[slot] = 0;
-      cbs[slot] = undefined;
-      args[slot] = undefined;
-      free.push(slot);
-      active -= 1;
-    };
+    (this._w[dueTick & WHEEL_MASK] ??= []).push(handle);
+    this._maybeArm(due, safeDelay, ts);
+    return handle;
+  }
+
+  cancelId(handle: number): void {
+    if (handle <= 0) return;
+    const slot = handle & SLOT_MASK;
+    const handles = this._h;
+    if (handles[slot] !== handle) return;
+    handles[slot] = 0;
+    this._c[slot] = undefined;
+    this._a[slot] = undefined;
+    this._f.push(slot);
+    this._ac -= 1;
   }
 
   registerId(delayMs: number, onDeadline: () => void): number {

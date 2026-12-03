@@ -167,6 +167,29 @@ function checkJsonDepth(value: unknown, maxDepth: number, depth = 1): void {
   }
 }
 
+function hasForbiddenEscapedKey(value: unknown): boolean {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (typeof cur !== 'object' || cur === null) continue;
+    if (Array.isArray(cur)) {
+      for (let i = 0; i < cur.length; i++) {
+        const item = cur[i];
+        if (typeof item === 'object' && item !== null) stack.push(item);
+      }
+      continue;
+    }
+    const keys = Object.keys(cur);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]!;
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
+      const v = (cur as Record<string, unknown>)[k];
+      if (typeof v === 'object' && v !== null) stack.push(v);
+    }
+  }
+  return false;
+}
+
 function parseAndCheckJson(
   str: string,
   reviver: JsonOptions['reviver'],
@@ -176,6 +199,14 @@ function parseAndCheckJson(
   if (str.length === 0) {
     return undefined;
   }
+
+  // SIMD 4-indexOf prototype-pollution / unicode-escape gate (~50ns clean fast path).
+  const hasEscapeOrProto =
+    str.includes('\\u') &&
+    (str.includes('__proto__') ||
+      str.includes('constructor') ||
+      str.includes('prototype') ||
+      str.includes('\\u00'));
 
   const checkDepth =
     maxDepth !== undefined && maxDepth < Infinity && str.length >= 2 * (maxDepth + 1);
@@ -190,6 +221,10 @@ function parseAndCheckJson(
     parsed = reviver !== undefined ? JSON.parse(str, reviver) : JSON.parse(str);
   } catch (err) {
     throw Errors.invalidJson((err as Error).message);
+  }
+
+  if (hasEscapeOrProto && typeof parsed === 'object' && parsed !== null && hasForbiddenEscapedKey(parsed)) {
+    throw Errors.invalidJson('Forbidden prototype key in escaped JSON property');
   }
 
   if (strict && (typeof parsed !== 'object' || parsed === null)) {

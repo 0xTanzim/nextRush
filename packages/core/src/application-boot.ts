@@ -130,8 +130,7 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
         for (const dep of extension.needs) {
           if (!setupDone.has(dep)) {
             throw new Error(
-              `Extension "${extension.name}" needs "${dep}", but "${dep}" was not ` +
-                `registered before it. Register the "${dep}" extension before "${extension.name}".`
+              `Extension "${extension.name}" needs "${dep}", but "${dep}" was not registered before it.`
             );
           }
         }

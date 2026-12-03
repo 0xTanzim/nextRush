@@ -81,6 +81,23 @@ export function createWalkPool(maxDepth: number): WalkPool {
   return { frames, bindNames: [], bindValues: [] };
 }
 
+function stepChild(
+  frames: WalkFrame[],
+  depth: number,
+  child: TrieNode,
+  nextPos: number,
+  allowGrow: boolean
+): boolean {
+  const next = frames[depth];
+  if (next !== undefined) {
+    resetFrame(next, child, nextPos);
+    return true;
+  }
+  if (!allowGrow) return false;
+  frames.push(makeFrame(child, nextPos));
+  return true;
+}
+
 export function matchNodeIndexedPooled(
   root: TrieNode,
   path: string,
@@ -126,18 +143,8 @@ export function matchNodeIndexedPooled(
       }
       frame.stage = 1;
       const staticChild = frame.node.children.get(foldSegment(frame.seg, foldSegments));
-      if (staticChild) {
+      if (staticChild && stepChild(frames, depth + 1, staticChild, frame.next, allowGrow)) {
         depth++;
-        const next = frames[depth];
-        if (next === undefined) {
-          if (!allowGrow) {
-            depth--;
-            continue;
-          }
-          frames.push(makeFrame(staticChild, frame.next));
-        } else {
-          resetFrame(next, staticChild, frame.next);
-        }
       }
       continue;
     }
@@ -148,23 +155,14 @@ export function matchNodeIndexedPooled(
       if (paramChild) {
         const paramName = paramChild.paramName;
         if (paramName === undefined) return null;
-        const value = decodeParam(frame.seg, decode);
         bindNames.push(paramName);
-        bindValues.push(value);
-        frame.bound = true;
-        depth++;
-        const next = frames[depth];
-        if (next === undefined) {
-          if (!allowGrow) {
-            bindNames.pop();
-            bindValues.pop();
-            frame.bound = false;
-            depth--;
-            continue;
-          }
-          frames.push(makeFrame(paramChild, frame.next));
+        bindValues.push(decodeParam(frame.seg, decode));
+        if (stepChild(frames, depth + 1, paramChild, frame.next, allowGrow)) {
+          frame.bound = true;
+          depth++;
         } else {
-          resetFrame(next, paramChild, frame.next);
+          bindNames.pop();
+          bindValues.pop();
         }
       }
       continue;

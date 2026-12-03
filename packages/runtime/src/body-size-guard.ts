@@ -8,8 +8,6 @@
  * @packageDocumentation
  */
 
-const UTF8_ENCODER = new TextEncoder();
-
 /**
  * Whether a decoded string exceeds a UTF-8 byte limit.
  *
@@ -23,23 +21,45 @@ const UTF8_ENCODER = new TextEncoder();
  * encoded size. The exact encoding runs only when the limit falls between the
  * two bounds, which keeps the common ASCII case free of extra work.
  */
+/**
+ * Zero-allocation UTF-8 byte-length scanner matching `TextEncoder.encode(text).byteLength`
+ * identically (including 3-byte `U+FFFD` replacement on lone surrogates) with optional
+ * early bailout when exceeding `limit`.
+ */
+function scanUtf8Bytes(text: string, limit: number): number {
+  const len = text.length;
+  let bytes = 0;
+  for (let i = 0; i < len; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) {
+      bytes += 1;
+    } else if (c < 0x800) {
+      bytes += 2;
+    } else if (
+      c >= 0xd800 &&
+      c <= 0xdbff &&
+      i + 1 < len &&
+      (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00
+    ) {
+      bytes += 4;
+      i += 1;
+    } else {
+      bytes += 3;
+    }
+    if (bytes > limit) return bytes;
+  }
+  return bytes;
+}
+
 export function exceedsUtf8Limit(text: string, limit: number): boolean {
   if (text.length > limit) return true;
   if (text.length * 3 <= limit) return false;
-  return utf8ByteLength(text) > limit;
+  return scanUtf8Bytes(text, limit) > limit;
 }
 
 /**
- * Exact UTF-8 byte length of a decoded string.
- *
- * @param text - Decoded body.
- * @returns The number of bytes `text` occupies when UTF-8 encoded.
- *
- * @remarks
- * Used on rejection paths, where the byte count is user-visible in
- * {@link BodyTooLargeError.received}. `text.length` is a code-unit count and
- * under-reports any non-ASCII body.
+ * Exact UTF-8 byte length of a decoded string without allocating a `Uint8Array` copy.
  */
 export function utf8ByteLength(text: string): number {
-  return UTF8_ENCODER.encode(text).byteLength;
+  return scanUtf8Bytes(text, Infinity);
 }

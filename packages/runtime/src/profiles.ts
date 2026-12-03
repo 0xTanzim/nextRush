@@ -45,9 +45,9 @@ export function capabilityProfileFor(runtime: Runtime): CapabilityProfile {
 }
 
 /** Node.js capability profile. */
-export const NodeProfile: CapabilityProfile = capabilityProfileFor('node');
+export const NodeProfile: CapabilityProfile = /* @__PURE__ */ capabilityProfileFor('node');
 /** Bun capability profile. */
-export const BunProfile: CapabilityProfile = capabilityProfileFor('bun');
+export const BunProfile: CapabilityProfile = /* @__PURE__ */ capabilityProfileFor('bun');
 /**
  * Deno capability profile.
  *
@@ -55,9 +55,9 @@ export const BunProfile: CapabilityProfile = capabilityProfileFor('bun');
  * negotiates HTTP/2 automatically via ALPN when a TLS certificate is supplied —
  * no separate protocol option is needed (D2, RFC-028).
  */
-export const DenoProfile: CapabilityProfile = capabilityProfileFor('deno');
+export const DenoProfile: CapabilityProfile = /* @__PURE__ */ capabilityProfileFor('deno');
 /** Deno Deploy capability profile. */
-export const DenoDeployProfile: CapabilityProfile = capabilityProfileFor('deno-deploy');
+export const DenoDeployProfile: CapabilityProfile = /* @__PURE__ */ capabilityProfileFor('deno-deploy');
 /**
  * Cloudflare Workers capability profile.
  *
@@ -65,7 +65,7 @@ export const DenoDeployProfile: CapabilityProfile = capabilityProfileFor('deno-d
  * HTTP/2 negotiation are the platform's responsibility, occurring upstream
  * of the adapter's isolate. See `packages/adapters/edge/ARCHITECTURE.md`.
  */
-export const CloudflareProfile: CapabilityProfile = capabilityProfileFor('cloudflare-workers');
+export const CloudflareProfile: CapabilityProfile = /* @__PURE__ */ capabilityProfileFor('cloudflare-workers');
 /**
  * Vercel Edge capability profile.
  *
@@ -73,14 +73,14 @@ export const CloudflareProfile: CapabilityProfile = capabilityProfileFor('cloudf
  * {@link CloudflareProfile}: TLS and protocol negotiation are platform-level
  * concerns on edge/serverless runtimes.
  */
-export const VercelEdgeProfile: CapabilityProfile = capabilityProfileFor('vercel-edge');
+export const VercelEdgeProfile: CapabilityProfile = /* @__PURE__ */ capabilityProfileFor('vercel-edge');
 /**
  * Generic edge capability profile.
  *
  * Reports `secureServing: false` and `http2: false` — edge/serverless platforms
  * terminate TLS upstream of the adapter.
  */
-export const EdgeProfile: CapabilityProfile = capabilityProfileFor('edge');
+export const EdgeProfile: CapabilityProfile = /* @__PURE__ */ capabilityProfileFor('edge');
 
 /**
  * AWS Lambda runs on the Node.js runtime, so its capability profile is the

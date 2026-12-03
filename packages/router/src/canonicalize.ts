@@ -134,6 +134,34 @@ export function classifyAndSplit(path: string, caseSensitive: boolean): number {
   return (segCount << 2) | cls;
 }
 
+/**
+ * Populate {@link SEG_STARTS}/{@link SEG_ENDS} for an already-canonicalized path
+ * (including non-ASCII Unicode or `%XX` segments) so slow-path canonical dispatch
+ * still enters DOD lookup. Returns `-1` when segment bounds exceed capacity.
+ * @internal
+ */
+export function splitCanonicalSegments(path: string): number {
+  const len = path.length;
+  if (len <= 1) return len === 1 && path.charCodeAt(0) === SLASH ? 0 : -1;
+  let segCount = 0;
+  let segStart = 1;
+  while (segStart < len) {
+    if (segCount >= MAX_FAST_SEGMENTS) return -1;
+    const slash = path.indexOf('/', segStart);
+    if (slash === -1) {
+      SEG_STARTS[segCount] = segStart;
+      SEG_ENDS[segCount] = len;
+      return segCount + 1;
+    }
+    if (slash === segStart) return -1;
+    SEG_STARTS[segCount] = segStart;
+    SEG_ENDS[segCount] = slash;
+    segCount += 1;
+    segStart = slash + 1;
+  }
+  return -1;
+}
+
 /** The longest spelling of a dot segment is `%2e%2e`; anything longer is content. */
 const MAX_DOT_SEGMENT_LENGTH = 6;
 

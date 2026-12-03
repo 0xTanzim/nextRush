@@ -11,99 +11,114 @@
 
 import { isValidClientIp } from './headers';
 
-const CIDR_PATTERN = /^(.+)\/(\d{1,3})$/;
-const CIDR_MAX_IPV4 = 32;
-const CIDR_MAX_IPV6 = 128;
+const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const HEX4_RE = /^[\da-fA-F]{1,4}$/;
 const IPV4_MAPPED_PREFIX = /^::ffff:/i;
 
-/** Strip a `::ffff:`-mapped IPv4 prefix so a mapped and a bare IPv4 literal compare equal. */
 function normalizeForCidr(ip: string): string {
   return ip.replace(IPV4_MAPPED_PREFIX, '');
 }
 
-function isIPv4Literal(value: string): boolean {
-  const parts = value.split('.');
-  if (parts.length !== 4) return false;
-  return parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+/** Parse dotted-decimal IPv4 into unsigned 32-bit int, or `undefined` if malformed. */
+export function parseIpv4Int(value: string): number | undefined {
+  const m = IPV4_RE.exec(value);
+  if (!m) return undefined;
+  const a = Number(m[1]), b = Number(m[2]), c = Number(m[3]), d = Number(m[4]);
+  return (a | b | c | d) > 255 ? undefined : ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
 }
 
-function ipv4ToInt(ip: string): number {
-  return ip.split('.').reduce((acc, part) => (acc << 8) + Number(part), 0);
-}
-
-function isIpv4InCidr(ip: string, cidr: string, prefix: number): boolean {
-  const mask = prefix === 0 ? 0 : (~0 << (CIDR_MAX_IPV4 - prefix)) >>> 0;
-  return (ipv4ToInt(ip) & mask) === (ipv4ToInt(cidr) & mask);
-}
-
-function expandIpv6(ip: string): number[] | undefined {
-  const parts = ip.split('::');
-  let groups: string[];
-  if (parts.length === 2) {
-    const head = parts[0] ? parts[0].split(':') : [];
-    const tail = parts[1] ? parts[1].split(':') : [];
-    const fill = 8 - head.length - tail.length;
-    if (fill < 0) return undefined;
-    groups = [...head, ...Array<string>(fill).fill('0'), ...tail];
-  } else if (parts.length === 1) {
-    groups = ip.split(':');
-  } else {
-    return undefined;
+/** Parse IPv6 (including `::` compression and trailing IPv4) into 8 16-bit groups. */
+export function parseIpv6Groups(ip: string): number[] | undefined {
+  const halves = ip.split('::');
+  if (halves.length > 2) return undefined;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 ? (halves[1] ? halves[1].split(':') : []) : undefined;
+  const parts = tail ? head.concat(tail) : ip.split(':');
+  const last = parts[parts.length - 1];
+  const hasDot = last?.includes('.') ?? false;
+  const v4 = hasDot ? parseIpv4Int(last!) : undefined;
+  if (hasDot && v4 === undefined) return undefined;
+  if (tail && v4 !== undefined && head.length > 0 && tail.length === 0) return undefined;
+  const slots = parts.length + (v4 !== undefined ? 1 : 0);
+  if (tail ? slots > 7 : slots !== 8) return undefined;
+  const out: number[] = [];
+  const pushPart = (p: string, isLast: boolean): boolean => {
+    if (isLast && v4 !== undefined) {
+      out.push((v4 >>> 16) & 0xffff, v4 & 0xffff);
+      return true;
+    }
+    if (!HEX4_RE.test(p)) return false;
+    out.push(Number.parseInt(p, 16));
+    return true;
+  };
+  for (let i = 0; i < head.length; i++) if (!pushPart(head[i]!, !tail && i === head.length - 1)) return undefined;
+  if (tail) {
+    for (let k = 8 - slots; k > 0; k--) out.push(0);
+    for (let i = 0; i < tail.length; i++) if (!pushPart(tail[i]!, i === tail.length - 1)) return undefined;
   }
-  if (groups.length !== 8) return undefined;
-  const nums = groups.map((g) => parseInt(g, 16));
-  return nums.some((n) => isNaN(n) || n < 0 || n > 0xffff) ? undefined : nums;
+  return out.length === 8 ? out : undefined;
 }
 
-function isIpv6InCidr(ip: string, cidr: string, prefix: number): boolean {
-  const ipGroups = expandIpv6(ip);
-  const cidrGroups = expandIpv6(cidr);
-  if (!ipGroups || !cidrGroups) return false;
+// Tuple rules [kind (4|6|0), netOrGroupsOrExact, maskOrPrefix] keep zero property-name bloat.
+type CompiledPeerRule =
+  | readonly [4, number, number]
+  | readonly [6, readonly number[], number]
+  | readonly [0, string, 0];
 
-  let bitsRemaining = prefix;
-  for (let i = 0; i < 8 && bitsRemaining > 0; i += 1) {
-    const bits = Math.min(16, bitsRemaining);
+const COMPILED_PEER_CACHE = new WeakMap<readonly string[], readonly CompiledPeerRule[]>();
+
+function compilePeerEntry(entry: string): CompiledPeerRule {
+  const slash = entry.indexOf('/');
+  if (slash > 0) {
+    const rawIp = normalizeForCidr(entry.slice(0, slash));
+    const pStr = entry.slice(slash + 1);
+    const p = /^\d{1,3}$/.test(pStr) ? Number(pStr) : -1;
+    const v4 = parseIpv4Int(rawIp);
+    if (v4 !== undefined && p >= 0 && p <= 32) {
+      const mask = p === 0 ? 0 : (~0 << (32 - p)) >>> 0;
+      return [4, (v4 & mask) >>> 0, mask];
+    }
+    if (p >= 0 && p <= 128) {
+      const groups = parseIpv6Groups(rawIp);
+      if (groups) return [6, groups, p];
+    }
+  } else {
+    const rawIp = normalizeForCidr(entry);
+    const v4 = parseIpv4Int(rawIp);
+    if (v4 !== undefined) return [4, v4, 0xffffffff];
+    return [0, rawIp, 0];
+  }
+  return [0, normalizeForCidr(entry), 0];
+}
+
+function matchIpv6Prefix(ipG: readonly number[], cidrG: readonly number[], p: number): boolean {
+  let rem = p;
+  for (let i = 0; i < 8 && rem > 0; i++) {
+    const bits = rem < 16 ? rem : 16;
     const mask = bits === 16 ? 0xffff : (0xffff << (16 - bits)) & 0xffff;
-    const ipGroup = ipGroups[i] ?? 0;
-    const cidrGroup = cidrGroups[i] ?? 0;
-    if ((ipGroup & mask) !== (cidrGroup & mask)) return false;
-    bitsRemaining -= bits;
+    if ((ipG[i]! & mask) !== (cidrG[i]! & mask)) return false;
+    rem -= bits;
   }
   return true;
 }
 
-function parseCidr(entry: string): { ip: string; prefix: number } | undefined {
-  const match = CIDR_PATTERN.exec(entry);
-  if (!match?.[1] || !match[2]) return undefined;
-  const prefix = parseInt(match[2], 10);
-  const ip = match[1];
-  if (isIPv4Literal(ip)) {
-    return prefix >= 0 && prefix <= CIDR_MAX_IPV4 ? { ip, prefix } : undefined;
-  }
-  return prefix >= 0 && prefix <= CIDR_MAX_IPV6 ? { ip, prefix } : undefined;
-}
-
-/**
- * Whether `ip` falls within any entry of `list` (each entry a bare IP or CIDR).
- *
- * @remarks
- * IPv4-mapped IPv6 literals (`::ffff:10.0.0.5`) are normalized before
- * comparison so a trusted IPv4 peer list still matches when a runtime
- * reports its socket address in mapped form (RFC-030 §8.6).
- */
+/** Whether `ip` falls within any entry of `list` (bare IP or CIDR, cached per list reference). */
 export function isTrustedPeer(ip: string, list: readonly string[]): boolean {
-  const normalized = normalizeForCidr(ip);
-  return list.some((entry) => {
-    const cidr = parseCidr(entry);
-    if (cidr) {
-      const cidrIp = normalizeForCidr(cidr.ip);
-      if (isIPv4Literal(normalized) && isIPv4Literal(cidrIp)) {
-        return isIpv4InCidr(normalized, cidrIp, cidr.prefix);
-      }
-      return isIpv6InCidr(normalized, cidrIp, cidr.prefix);
+  let rules = COMPILED_PEER_CACHE.get(list);
+  if (!rules) COMPILED_PEER_CACHE.set(list, (rules = list.map(compilePeerEntry)));
+  const norm = normalizeForCidr(ip);
+  const v4 = parseIpv4Int(norm);
+  let v6: number[] | undefined;
+  for (const r of rules) {
+    if (r[0] === 4) {
+      if (v4 !== undefined && ((v4 & r[2]) >>> 0) === r[1]) return true;
+    } else if (r[0] === 6) {
+      if (v4 === undefined && (v6 ??= parseIpv6Groups(norm)) && matchIpv6Prefix(v6, r[1], r[2])) return true;
+    } else if (r[1] === norm) {
+      return true;
     }
-    return normalizeForCidr(entry) === normalized;
-  });
+  }
+  return false;
 }
 
 /** Split a raw `X-Forwarded-For` value into its comma-separated entries, trimmed. */

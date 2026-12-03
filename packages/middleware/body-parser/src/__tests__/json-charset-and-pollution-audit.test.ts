@@ -105,4 +105,24 @@ describe('JSON body parser — prototype pollution', () => {
 
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
+
+  it('rejects unicode-escaped prototype pollution smuggling (\\u005f_proto\\u005f) with 400 while preserving literal __proto__', async () => {
+    const smuggledPayloads = [
+      '{"\\u005f_proto_\\u005f":{"polluted":true}}',
+      '{"nested":[{"\\u0063onstructor":{"\\u0070rototype":{"polluted":true}}}]}',
+    ];
+
+    for (const payload of smuggledPayloads) {
+      const next = vi.fn().mockResolvedValue(undefined);
+      const ctx = createMockContext('application/json', payload);
+      await expect(json()(ctx, next)).rejects.toMatchObject({ status: 400 });
+      expect(next).not.toHaveBeenCalled();
+    }
+
+    const literalNext = vi.fn().mockResolvedValue(undefined);
+    const literalCtx = createMockContext('application/json', '{"__proto__":{"safe":1}}');
+    await json()(literalCtx, literalNext);
+    expect(literalNext).toHaveBeenCalledOnce();
+    expect(Object.prototype.hasOwnProperty.call(literalCtx.body as object, '__proto__')).toBe(true);
+  });
 });

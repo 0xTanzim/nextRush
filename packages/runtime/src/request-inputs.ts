@@ -33,15 +33,17 @@ export type ClientAddress = string | (() => string);
 
 /** Lazily resolved, memoized request inputs. */
 export class RequestInputs {
+  private readonly request: Request;
+  private readonly address: ClientAddress;
   /** Memoized incoming-header record; built on first `headers` read. */
   private record?: IncomingHeaders;
   /** Memoized resolved address; filled on first `ip` read. */
   private resolvedAddress?: string;
 
-  constructor(
-    private readonly request: Request,
-    private readonly address: ClientAddress
-  ) {}
+  constructor(request: Request, address: ClientAddress) {
+    this.request = request;
+    this.address = address;
+  }
 
   /**
    * Incoming request headers, as a record.

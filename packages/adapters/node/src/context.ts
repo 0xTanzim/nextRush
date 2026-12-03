@@ -7,23 +7,16 @@
  * @packageDocumentation
  */
 
-import { HttpError } from '@nextrush/errors';
 import {
-  applyResponseHeaders,
-  assertResponseStatus,
   createNullProtoBag,
-  EMPTY_QUERY,
   getRuntime,
   isBodylessResponse,
   LAST_RESORT_ERROR_STATUS,
-  METHODS_WITHOUT_BODY,
   OutgoingResponse,
-  parseQueryRange,
   resolveClientIp,
-  resolveResponseArgs,
-  serializeJson,
   unansweredErrorBody,
-  UNINITIALIZED_COOKIES,
+  WebContextBase,
+  type WebStreamRunners,
 } from '@nextrush/runtime';
 import {
   runNDJSONStream,
@@ -32,30 +25,17 @@ import {
   StreamAbortedError,
 } from '@nextrush/stream';
 import type {
-    AdapterContext,
-    BodyReaderCarrier,
-    BodySource,
-    ContextState,
-    CookieCapability,
-    HttpMethod,
-    IncomingHeaders,
-    NDJSONStreamWriter,
-    NodeStreamLike,
-    OutgoingResponseHandle,
-    PlatformId,
-    ProxyTrust,
-    QueryParams,
-    RawHttp,
-    ResponseBody,
-    ResponseOptions,
-    RouteParams,
-    Runtime,
-    SSEStreamWriter,
-    StreamRun,
-    TextStreamWriter,
-    WebStreamLike,
+  AdapterContext,
+  BodySource,
+  IncomingHeaders,
+  NodeStreamLike,
+  ProxyTrust,
+  RawHttp,
+  ResponseBody,
+  ResponseOptions,
+  Runtime,
+  WebStreamLike,
 } from '@nextrush/types';
-import { BODY_READER, DISPATCH_SETTLED_SYNC, OUTGOING_RESPONSE, RESOLVED_PROMISE } from '@nextrush/types';
 import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import { createEmptyBodySource, NodeBodySource } from './body-source';
 import { pumpWebStreamToRes } from './stream-pump';
@@ -77,39 +57,59 @@ export interface NodeContextOptions {
   proxy?: ProxyTrust;
 }
 
-const EMPTY_PARAMS = Object.freeze(createNullProtoBag()) as RouteParams;
+const NODE_STREAMS = Object.freeze({
+  runTextStream,
+  runSSEStream,
+  runNDJSONStream,
+}) as unknown as WebStreamRunners;
 
 const NEXTRUSH_DRAIN_WH = Symbol.for('nextrush.drainWriteHead');
+export const DRAIN_STATE_KEY = Symbol.for('nextrush.drainState');
+
+export interface DrainStateRef {
+  draining: boolean;
+}
+
+function attachDrainWriteHead(res: ServerResponse, drainState: DrainStateRef): void {
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const existing = res.writeHead as unknown as Record<symbol, boolean | undefined>;
+  if (existing[NEXTRUSH_DRAIN_WH] === true) return;
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const base = res.writeHead as (...args: unknown[]) => ServerResponse;
+  const wrapped = function (this: ServerResponse, ...args: unknown[]): ServerResponse {
+    if (drainState.draining && !this.headersSent) this.setHeader('Connection', 'close');
+    return base.apply(this, args);
+  };
+  (wrapped as unknown as Record<symbol, boolean>)[NEXTRUSH_DRAIN_WH] = true;
+  (res as { writeHead: unknown }).writeHead = wrapped;
+}
+
 // eslint-disable-next-line @typescript-eslint/unbound-method
 const ORIG_NODE_WRITE_HEAD = ServerResponse.prototype.writeHead;
-const SHARED_JSON_HEAD: OutgoingHttpHeaders = {
+const SHARED_JSON_HEAD = Object.assign(createNullProtoBag(), {
   'Content-Type': 'application/json',
   'Content-Length': '0',
-};
+}) as OutgoingHttpHeaders;
 
-/** Node res state flags (Smi bitmask). */
-
-const NODE_RES_COMMITTED = 1;
-const NODE_RES_FLUSHING = 2;
-const NODE_RES_FLUSHED = 4;
-const NODE_RES_SETTLED_SYNC = 8;
+/** Node res state flags aligned with WebContextBase (`1:COMMITTED, 2:FLUSHED, 4:BODYLESS_METHOD, 32:KIND_JSON, 96:KIND_MASK, 1024:FLUSHING`). */
+const NODE_RES_COMMITTED = 1 << 0;
+const NODE_RES_FLUSHED = 1 << 1;
+const NODE_RES_BODYLESS_METHOD = 1 << 2;
+const NODE_RES_KIND_JSON = 1 << 5;
+const NODE_RES_KIND_MASK = 3 << 5;
+const NODE_RES_FLUSHING = 1 << 10;
 
 /** The content types the Node response methods record. JSON carries no charset:
  * RFC 8259 defines none, and the Web adapters emit the same bare value. */
 const JSON_CONTENT_TYPE = 'application/json';
 /** Matches the Web adapters' value, which Deno's static-response fast path requires. */
 const TEXT_CONTENT_TYPE = 'text/plain;charset=UTF-8';
-const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
 const BINARY_CONTENT_TYPE = 'application/octet-stream';
 
 const INTERNAL_ERROR_JSON = '{"error":"Internal Server Error"}';
 
 function toNodeError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
-}
-
-function isNoBodyStatus(status: number): boolean {
-  return status === 204 || status === 304 || (status >= 100 && status < 200);
 }
 
 /**
@@ -125,219 +125,96 @@ function utf8ByteLength(str: string): number {
   return len;
 }
 
-function measureBodyBytes(body: string | Uint8Array): string {
-  return String(typeof body === 'string' ? utf8ByteLength(body) : body.byteLength);
-}
-
-function simpleHead(contentType: string, body: string | Uint8Array): OutgoingHttpHeaders {
-  return {
-    'Content-Type': contentType,
-    'Content-Length': measureBodyBytes(body),
-  };
-}
-
-function writeJsonHead(res: ServerResponse, body: string): OutgoingHttpHeaders {
-  const len = String(utf8ByteLength(body));
+function writeJsonHead(
+  res: ServerResponse,
+  body: string,
+  draining: boolean
+): OutgoingHttpHeaders {
+  const byteLen = String(utf8ByteLength(body));
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const wh = res.writeHead as unknown as Record<symbol, boolean | undefined>;
-  if (wh[NEXTRUSH_DRAIN_WH] === true || wh === (ORIG_NODE_WRITE_HEAD as unknown)) {
-    SHARED_JSON_HEAD['Content-Length'] = len;
+  if (!draining && (wh[NEXTRUSH_DRAIN_WH] === true || wh === (ORIG_NODE_WRITE_HEAD as unknown))) {
+    SHARED_JSON_HEAD['Content-Length'] = byteLen;
     return SHARED_JSON_HEAD;
   }
-  // APM hooks or test spies may retain/inspect the header object across writes.
-  return { 'Content-Type': JSON_CONTENT_TYPE, 'Content-Length': len };
+  const head = createNullProtoBag() as OutgoingHttpHeaders;
+  head['Content-Type'] = JSON_CONTENT_TYPE;
+  head['Content-Length'] = byteLen;
+  if (draining) head.Connection = 'close';
+  return head;
 }
 
-type NodeContextCold = [
-  bodySource: BodySource | undefined,
-  raw: NodeRawHttp | undefined,
-  abortController: AbortController | undefined,
-  query: QueryParams | undefined,
-];
-
 /**
- * Node.js Context implementation
+ * Node.js Context implementation sharing lazy state/query/middleware core via {@link WebContextBase}.
  */
-export class NodeContext implements AdapterContext {
-  // Hot fields ordered first to pack tightly into V8 in-object slots.
-  // `declare` skips redundant ES2025 class-field initializer calls and duplicate writes.
-  declare private readonly _method: HttpMethod;
-  declare readonly path: string;
-  declare readonly originalPath: string;
-  declare readonly headers: IncomingHeaders;
-  declare params: RouteParams;
-  declare status: number;
-  declare body: unknown;
+export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse> implements AdapterContext {
   declare private readonly _res: ServerResponse;
-  declare private _outgoing?: OutgoingResponse;
-  declare private _resFlags: number;
-  declare private _resBody: string | null;
-  declare private _qStart: number;
-  declare private _next: (() => Promise<void>) | null;
-  declare readonly url: string;
-  declare readonly ip: string;
-
-  // Warm/cold fields: `cookies` (own slot per RFC-034) and `_state` (direct lazy slot for middleware)
-  // avoid tuple allocation on stateful middleware chains; rarer accessors pack into `_cold`.
-  declare private readonly _req: IncomingMessage;
-  declare cookies: CookieCapability;
-  declare private _state: ContextState | undefined;
-  declare private _cold: NodeContextCold | undefined;
+  declare private readonly _drain: DrainStateRef | undefined;
 
   /**
-   * Dispatch settled synchronously marker packed into `_resFlags` (`NODE_RES_SETTLED_SYNC`)
-   * so steady-state instances avoid an extra Symbol slot and constructor write.
-   * @internal
+   * The runtime environment identifier. Keep dynamic via `getRuntime()` for
+   * tests that reset cached runtime detection.
    */
-  get [DISPATCH_SETTLED_SYNC](): boolean | undefined {
-    return (this._resFlags & NODE_RES_SETTLED_SYNC) !== 0 ? true : undefined;
-  }
-
-  set [DISPATCH_SETTLED_SYNC](value: boolean | undefined) {
-    if (value) this._resFlags |= NODE_RES_SETTLED_SYNC;
-    else this._resFlags &= ~NODE_RES_SETTLED_SYNC;
-  }
-
-  /** HTTP request method (`readonly` getter prevents downstream mutation). */
-  get method(): HttpMethod {
-    return this._method;
-  }
-
-  /** Node adapter has no edge/serverless platform id (`undefined` without consuming an instance slot). */
-  get platform(): PlatformId | undefined {
-    return undefined;
-  }
-
-  private _ensureCold(): NodeContextCold {
-    return (this._cold ??= [undefined, undefined, undefined, undefined]);
-  }
-
-  /**
-   * The runtime environment identifier. Resolved via `@nextrush/runtime` getter so
-   * hot context construction pays zero slot-write or function-call cost while keeping
-   * `resetRuntimeCache()` dynamic in tests.
-   */
-  get runtime(): Runtime {
+  override get runtime(): Runtime {
     return getRuntime();
   }
 
-  /**
-   * The response the adapter will flush, for middleware that runs after the
-   * handler and rewrites it (compression, timer).
-   *
-   * @internal Carries no semver guarantee and is not part of the documented
-   * `Context` surface; {@link OUTGOING_RESPONSE} is the only key.
-   */
-  get [OUTGOING_RESPONSE](): OutgoingResponseHandle {
-    return this._ensureOutgoing();
-  }
-
-  private _ensureOutgoing(): OutgoingResponse {
-    let out = this._outgoing;
-    if (out === undefined) {
-      out = new OutgoingResponse();
-      if ((this._resFlags & NODE_RES_COMMITTED) !== 0) {
-        out.status = this.status;
-        out.setBody(this._resBody, JSON_CONTENT_TYPE);
-        if ((this._resFlags & (NODE_RES_FLUSHING | NODE_RES_FLUSHED)) !== 0) {
-          out.enterFlush();
-          if ((this._resFlags & NODE_RES_FLUSHED) !== 0) out.finishFlush(true);
-        }
-      }
-      this._outgoing = out;
+  protected override _replayFastHeaders(record: OutgoingResponse, bag: unknown): void {
+    const fastHeaders = bag as OutgoingHttpHeaders;
+    for (const field in fastHeaders) {
+      const val = fastHeaders[field];
+      if (val !== undefined) record.set(field, val);
     }
-    return out;
   }
 
   constructor(req: IncomingMessage, res: ServerResponse, options?: NodeContextOptions) {
-    this._req = req;
+    super(req as unknown as Request, '', 'node', NODE_STREAMS);
     this._res = res;
-    const rawMethod = req.method;
-    this._method = (
-      rawMethod === 'GET'
-        ? 'GET'
-        : rawMethod === 'POST'
-          ? 'POST'
-          : (rawMethod?.toUpperCase() ?? 'GET')
-    ) as HttpMethod;
-    const url = (this.url = req.url ?? '/');
-
-    // Locate query boundary (`-1` means query-less -> returns shared EMPTY_QUERY).
-    const questionIndex = url.indexOf('?');
-    this._qStart = questionIndex;
-    this.path = questionIndex !== -1 ? url.slice(0, questionIndex) : url;
-    this.originalPath = this.path;
-    this.params = EMPTY_PARAMS;
-    this.status = 200;
-    this.body = undefined;
-    this._outgoing = undefined;
-    this._resFlags = 0;
-    this._resBody = null;
-    this._next = null;
-    this.headers = req.headers;
-
+    this._drain = options
+      ? (options as unknown as Record<symbol, DrainStateRef | undefined>)[DRAIN_STATE_KEY]
+      : undefined;
     const proxy = options?.proxy;
-    this.ip =
-      proxy === undefined || proxy === false
-        ? (req.socket.remoteAddress ?? '')
-        : this.getClientIp(req, proxy);
-    this.cookies = UNINITIALIZED_COOKIES;
-    this._state = undefined;
-    this._cold = undefined;
-  }
-
-  /**
-   * The parsed query bag, materialized on the first read and then memoized.
-   *
-   * @remarks
-   * A query string is optional work: many requests carry one that the handler
-   * never reads. The constructor only records `_qStart` (`-1` when absent); parsing
-   * waits for the first read via `parseQueryRange`, and query-less requests return
-   * the shared frozen `EMPTY_QUERY` without allocating.
-   */
-  get query(): QueryParams {
-    if (this._qStart < 0) return EMPTY_QUERY;
-    const cold = this._ensureCold();
-    let parsed = cold[3];
-    if (parsed === undefined) {
-      parsed = parseQueryRange(this.url, this._qStart + 1);
-      cold[3] = parsed;
+    if (proxy !== undefined && proxy !== false) {
+      this._setCachedIp(this.getClientIp(req, proxy));
     }
-    return parsed;
   }
 
-  /**
-   * Cross-runtime request body source (BP-F).
-   *
-   * @remarks
-   * Built lazily and memoized, mirroring the lazy `_cold` slots:
-   * a body-method request (`POST`/`PUT`/`PATCH`/…) whose body is never
-   * read allocates no `NodeBodySource` and attaches no stream listeners. Bodyless
-   * methods (per the runtime `METHODS_WITHOUT_BODY` policy) resolve to the shared
-   * `EmptyBodySource` singleton. Identity is stable across reads
-   * (`ctx.bodySource === ctx.bodySource`).
-   */
-  get bodySource(): BodySource {
+  /** Incoming request headers directly from `node:http`. */
+  override get headers(): IncomingHeaders {
+    return (this._req as unknown as IncomingMessage).headers;
+  }
+
+  /** Raw request URL (`path` + query string). */
+  override get url(): string {
+    return (this._req as unknown as IncomingMessage).url ?? '/';
+  }
+
+  /** Client IP address resolved lazily on first read when `proxy` is `false`. */
+  override get ip(): string {
+    return (
+      this._getCachedIp() ??
+      this._setCachedIp((this._req as unknown as IncomingMessage).socket.remoteAddress ?? '')
+    );
+  }
+
+  override get bodySource(): BodySource {
     const cold = this._ensureCold();
     return (cold[0] ??=
-      this._method === 'GET' || METHODS_WITHOUT_BODY.has(this._method)
+      (this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0
         ? createEmptyBodySource()
-        : new NodeBodySource(this._req, undefined, this._res));
+        : new NodeBodySource(this._req as unknown as IncomingMessage, undefined, this._res));
   }
 
-  /**
-   * Resolve the client IP via the shared cross-adapter policy (audit F-11, RFC-030).
-   *
-   * @remarks
-   * HP-1 trim: when `proxy` is `false` (default) the socket address IS the
-   * client IP, so it is returned directly — no header-lookup closure, no
-   * {@link resolveClientIp} call — byte-identical to the policy's own
-   * `trust: false` branch. Otherwise resolution goes through the shared
-   * policy so precedence/validation match Bun/Deno/Edge. The socket address
-   * doubles as both `directIp` and `peerIp` (Node's peer IS the direct
-   * connection) and is read eagerly, so `ctx.ip` stays stable even after the
-   * socket is torn down.
-   */
+  /** Node uses `NodeBodySource`; opt out of Web `Request.text()` fast path. */
+  override _readTextFastWithin(): undefined {
+    return undefined;
+  }
+
+  /** Node flushes via `ServerResponse`; opt out of Web `Response` pass-through. */
+  override _adoptWebResponse(): boolean {
+    return false;
+  }
+
   private getClientIp(req: IncomingMessage, proxy: ProxyTrust): string {
     const directIp = req.socket.remoteAddress ?? '';
     return resolveClientIp(
@@ -349,178 +226,88 @@ export class NodeContext implements AdapterContext {
     );
   }
 
-  /**
-   * The raw `{ req, res }` pair (HP-5).
-   *
-   * @remarks
-   * Built lazily and memoized: the wrapper object is allocated only on first
-   * read and the same object is returned thereafter (`ctx.raw === ctx.raw`),
-   * matching the identity of the former eager field. Internal response methods
-   * use the private `_req`/`_res` fields instead, so a request that never reads
-   * `ctx.raw` allocates no wrapper at all.
-   */
-  get raw(): NodeRawHttp {
+  override get raw(): NodeRawHttp {
     const cold = this._ensureCold();
-    return (cold[1] ??= { req: this._req, res: this._res });
-  }
-
-  /**
-   * Per-request shared state (NF-2).
-   *
-   * @remarks
-   * Materialized lazily and memoized: the `{}` object is allocated only on first
-   * access (`??=`) and the same object is returned thereafter
-   * (`ctx.state === ctx.state`), matching the identity of the former eager
-   * `state = {}` field. A request that never reads `state` (the Hello-World /
-   * route-params / POST hot paths) allocates no object at all. The setter
-   * preserves whole-object reassignment (`ctx.state = {...}`); reads and
-   * symbol-keyed writes (the `createPrefixMount` path) both go through the
-   * getter, so behavior is identical to the eager object.
-   */
-  get state(): ContextState {
-    return (this._state ??= {});
-  }
-
-  set state(value: ContextState) {
-    this._state = value;
-  }
-
-  /**
-   * Set the next function for middleware chaining
-   * @internal
-   */
-  setNext(fn: () => Promise<void>): void {
-    this._next = fn;
-  }
-
-  // ===========================================================================
-  // Response Methods
-  // ===========================================================================
-
-  /**
-   * Whether the response can no longer be changed: either this context already
-   * answered, or the platform has already begun sending the headers. Every
-   * response method and `set()` gates on this one check, so a write that arrives
-   * too late has a single meaning on this adapter instead of one per method.
-   */
-  private isCommitted(): boolean {
-    return this.responded || this._res.headersSent;
-  }
-
-  private applyStatusOrOptions(
-    statusOrOptions: number | ResponseOptions | undefined,
-    method: 'json' | 'send' | 'html'
-  ): void {
-    if (statusOrOptions === undefined) return;
-    if (typeof statusOrOptions === 'number') {
-      assertResponseStatus(statusOrOptions, method);
-      this.status = statusOrOptions;
-      return;
+    let pair = cold[10] as NodeRawHttp | undefined;
+    if (pair === undefined) {
+      if (this._drain !== undefined) attachDrainWriteHead(this._res, this._drain);
+      pair = cold[10] = { req: this._req as unknown as IncomingMessage, res: this._res };
     }
-    const resolved = resolveResponseArgs(statusOrOptions, this.status, method);
-    applyResponseHeaders(this, resolved.headers);
-    this.status = resolved.status;
-  }
-
-  private commitRecorded(contentType: string, body: string, status = this.status): void {
-    const out = this._ensureOutgoing();
-    out.status = status;
-    out.setBody(body, contentType);
+    return pair;
   }
 
   private prepareStreamOut(hasContentType: boolean): void {
-    if (!hasContentType) this._ensureOutgoing().set('Content-Type', BINARY_CONTENT_TYPE);
+    if (!hasContentType) this._ensureRecord().set('Content-Type', BINARY_CONTENT_TYPE);
     this.applyRecordHead();
   }
 
-  json(data: unknown, statusOrOptions?: number | ResponseOptions): void {
-    if (this.isCommitted()) return;
-    if (statusOrOptions === undefined && this._outgoing === undefined) {
-      this._resBody = serializeJson(data);
-      this._resFlags = NODE_RES_COMMITTED;
-      return;
-    }
-    this.applyStatusOrOptions(statusOrOptions, 'json');
-
-    // Serialize before committing: a value JSON cannot represent throws here,
-    // with the response still unwritten, so the application error handler can
-    // still answer. Marking it committed first is what used to turn a
-    // serialization failure into a socket that hung.
-    this.commitRecorded(JSON_CONTENT_TYPE, serializeJson(data));
+  override json(data: unknown, statusOrOptions?: number | ResponseOptions): void {
+    if (this._res.headersSent) return;
+    if ((this._resFlags & NODE_RES_FLUSHING) !== 0) this._ensureRecord();
+    super.json(data, statusOrOptions);
   }
 
-  send(data: ResponseBody, statusOrOptions?: number | ResponseOptions): void {
-    if (this.isCommitted()) return;
-    this.applyStatusOrOptions(statusOrOptions, 'send');
+  override send(data: ResponseBody, statusOrOptions?: number | ResponseOptions): void {
+    if (this.responded || this._res.headersSent) return;
+    this._applyStatusOrOptions(statusOrOptions, 'send');
 
-    const outgoing = this._ensureOutgoing();
+    const outgoing = this._ensureRecord();
     outgoing.status = this.status;
-    const hasContentType =
-      outgoing.hasHeader('Content-Type') || this._res.hasHeader('Content-Type');
-
+    const hasCt = outgoing.hasHeader('Content-Type') || this._res.hasHeader('Content-Type');
     if (data === null || data === undefined) {
       outgoing.setBody(null);
       return;
     }
-
-    const binCt = hasContentType ? undefined : BINARY_CONTENT_TYPE;
     if (typeof data === 'string') {
-      outgoing.setBody(data, hasContentType ? undefined : TEXT_CONTENT_TYPE);
+      outgoing.setBody(data, hasCt ? undefined : TEXT_CONTENT_TYPE);
       return;
     }
-
-    if (Buffer.isBuffer(data) || data instanceof Uint8Array || data instanceof ArrayBuffer) {
-      const buf = Buffer.isBuffer(data)
-        ? data
-        : data instanceof Uint8Array
-          ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
-          : Buffer.from(data);
-      outgoing.setBody(buf, binCt);
+    const binCt = hasCt ? undefined : BINARY_CONTENT_TYPE;
+    if (data instanceof Uint8Array || data instanceof ArrayBuffer) {
+      outgoing.setBody(
+        Buffer.isBuffer(data)
+          ? data
+          : data instanceof Uint8Array
+            ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+            : Buffer.from(data),
+        binCt
+      );
       return;
     }
-
     const bodyless = isBodylessResponse(this.method, outgoing.status);
     if (typeof (data as NodeStreamLike).pipe === 'function') {
       if (bodyless) {
         (data as NodeStreamLike & { destroy?: () => void }).destroy?.();
         outgoing.setBody(null);
       } else {
-        this.sendNodeStream(data as NodeStreamLike, hasContentType);
+        this.sendNodeStream(data as NodeStreamLike, hasCt);
       }
       return;
     }
-
-    if (
-      typeof (data as WebStreamLike).getReader === 'function' &&
-      'locked' in (data as WebStreamLike)
-    ) {
+    if (typeof (data as WebStreamLike).getReader === 'function' && 'locked' in (data as WebStreamLike)) {
       if (bodyless) {
         void (data as ReadableStream<Uint8Array>).cancel().catch((): undefined => undefined);
         outgoing.setBody(null);
       } else {
-        this.sendWebStream(data as ReadableStream<Uint8Array>, hasContentType);
+        const reader = (data as ReadableStream<Uint8Array>).getReader();
+        this.prepareStreamOut(hasCt);
+        void this._pumpWebStream(this._res, reader, true, false);
       }
       return;
     }
-
     if (typeof data === 'object') {
       this.json(data);
       return;
     }
-
-    outgoing.setBody(String(data), hasContentType ? undefined : TEXT_CONTENT_TYPE);
+    outgoing.setBody(String(data), hasCt ? undefined : TEXT_CONTENT_TYPE);
   }
 
-  html(content: string, statusOrOptions?: number | ResponseOptions): void {
-    if (this.isCommitted()) return;
-    this.applyStatusOrOptions(statusOrOptions, 'html');
-    this.commitRecorded(HTML_CONTENT_TYPE, content);
+  override html(content: string, statusOrOptions?: number | ResponseOptions): void {
+    if (!this._res.headersSent) super.html(content, statusOrOptions);
   }
 
-  redirect(url: string, status = 302): void {
-    if (this.isCommitted()) return;
-    this._ensureOutgoing().set('Location', url);
-    this.commitRecorded(TEXT_CONTENT_TYPE, `Redirecting to ${url}`, status);
+  override redirect(url: string, status: 301 | 302 | 303 | 307 | 308 = 302): void {
+    if (!this._res.headersSent) super.redirect(url, status);
   }
 
   // ===========================================================================
@@ -544,7 +331,7 @@ export class NodeContext implements AdapterContext {
     record.status = this.status;
     if (this.status >= LAST_RESORT_ERROR_STATUS) {
       record.setBody(JSON.stringify(unansweredErrorBody(this.status)), JSON_CONTENT_TYPE);
-    } else if (!isNoBodyStatus(this.status)) {
+    } else if (!isBodylessResponse('', this.status)) {
       // F-09: a handler that resolves without responding must still carry an
       // explicit Content-Type. text/plain is the honest default: no body.
       record.set('Content-Type', TEXT_CONTENT_TYPE);
@@ -554,69 +341,75 @@ export class NodeContext implements AdapterContext {
     }
   }
 
+  private writeHeadAndEnd(
+    res: ServerResponse,
+    status: number,
+    head: OutgoingHttpHeaders | undefined,
+    body: string | Uint8Array | null
+  ): void {
+    if (head !== undefined) res.writeHead(status, head);
+    else res.writeHead(status);
+    if (body === null || isBodylessResponse(this._method, status)) res.end();
+    else res.end(body);
+  }
+
+  private flushBareJson(res: ServerResponse, flags: number): void {
+    const body = this._resBody as string;
+    const status = this.status;
+    this._resFlags = flags | NODE_RES_FLUSHING;
+    let nextFlags = flags & ~NODE_RES_FLUSHING;
+    try {
+      const draining = this._drain?.draining === true;
+      const bodyless = isBodylessResponse('', status);
+      let head = this._cold?.[13] as OutgoingHttpHeaders | undefined;
+      if (!bodyless) {
+        if (head !== undefined) {
+          head['Content-Type'] = JSON_CONTENT_TYPE;
+          head['Content-Length'] = String(utf8ByteLength(body));
+        } else {
+          head = writeJsonHead(res, body, draining);
+        }
+      }
+      if (draining) {
+        if (head !== undefined && head !== SHARED_JSON_HEAD) head.Connection ??= 'close';
+        else if (bodyless) res.setHeader('Connection', 'close');
+      }
+      this.writeHeadAndEnd(res, status, head, bodyless ? null : body);
+      nextFlags = (flags & ~NODE_RES_FLUSHING) | NODE_RES_FLUSHED;
+    } finally {
+      this._resFlags = nextFlags;
+    }
+  }
+
   flushResponse(): void {
     const res = this._res;
-    // A direct `ctx.raw.res` writer (the static middleware, a hand-rolled
-    // stream) has already committed; there is nothing left to flush.
     if (res.headersSent) return;
-
+    const flags = this._resFlags;
     if (
-      this._outgoing === undefined &&
-      (this._resFlags & (NODE_RES_COMMITTED | NODE_RES_FLUSHING | NODE_RES_FLUSHED)) ===
-        NODE_RES_COMMITTED
+      this._cold?.[5] === undefined &&
+      (flags &
+        (NODE_RES_COMMITTED | NODE_RES_FLUSHING | NODE_RES_FLUSHED | NODE_RES_KIND_MASK)) ===
+        (NODE_RES_COMMITTED | NODE_RES_KIND_JSON) &&
+      this._resBody !== null
     ) {
-      const body = this._resBody;
-      const status = this.status;
-      if (body !== null) {
-        this._resFlags |= NODE_RES_FLUSHING;
-        let nextFlags = NODE_RES_COMMITTED;
-        try {
-          if (isNoBodyStatus(status)) {
-            res.writeHead(status);
-            res.end();
-          } else {
-            res.writeHead(status, writeJsonHead(res, body));
-            if (this._method === 'HEAD') res.end();
-            else res.end(body);
-          }
-          nextFlags = NODE_RES_COMMITTED | NODE_RES_FLUSHED;
-        } finally {
-          this._resFlags = nextFlags;
-        }
-        return;
-      }
+      this.flushBareJson(res, flags);
+      return;
     }
+    this.flushSlowResponse(res);
+  }
 
-    const record = this._ensureOutgoing();
-    if (!record.committed) {
-      this.commitDefaultUnanswered(record);
-    }
-
-    if (record.enterFlush()) {
-      let succeeded = false;
-      try {
-        const body = record.body;
-        const contentType = record.contentType;
-        const noBodyStatus = isNoBodyStatus(record.status);
-        const head =
-          !noBodyStatus && !record.hasExtraHeaders() && contentType !== undefined && body !== null
-            ? simpleHead(contentType, body)
-            : this.nodeHeaders(record, body);
-        res.writeHead(record.status, head);
-
-        if (body === null || isBodylessResponse(this._method, record.status)) {
-          res.end();
-        } else {
-          // Write the recorded form through unchanged. A string body stays a
-          // string, which is what the pre-record path did: `res.end` encodes it
-          // inside Node, so an untouched response allocates no intermediate byte
-          // array (RFC-041 §14.2). Only a rewritten body is already bytes.
-          res.end(body);
-        }
-        succeeded = true;
-      } finally {
-        record.finishFlush(succeeded);
-      }
+  private flushSlowResponse(res: ServerResponse): void {
+    const record = this._ensureRecord();
+    if (!record.committed) this.commitDefaultUnanswered(record);
+    if (!record.enterFlush()) return;
+    let succeeded = false;
+    try {
+      const body = record.body;
+      const head = this.nodeHeaders(record, body, this._drain?.draining === true);
+      this.writeHeadAndEnd(res, record.status, head, body);
+      succeeded = true;
+    } finally {
+      record.finishFlush(succeeded);
     }
   }
 
@@ -632,24 +425,26 @@ export class NodeContext implements AdapterContext {
    */
   private applyRecordHead(): void {
     const res = this._res;
-    const out = this._ensureOutgoing();
+    const out = this._ensureRecord();
     out.status = this.status;
     out.commit();
+    if (this._drain?.draining === true && !res.hasHeader('Connection')) {
+      res.setHeader('Connection', 'close');
+    }
     out.flush((record) => {
       res.statusCode = record.status;
-      const contentType = record.contentType;
-      if (contentType !== undefined && !res.hasHeader('Content-Type')) {
-        res.setHeader('Content-Type', contentType);
+      if (record.contentType !== undefined && !res.hasHeader('Content-Type')) {
+        res.setHeader('Content-Type', record.contentType);
       }
-      const extraCount = record.extraHeaderCount();
-      if (extraCount > 0) {
+      const n = record.extraHeaderCount();
+      if (n > 0) {
         const names = record.extraHeaderNames();
         const values = record.extraHeaderValues();
-        for (let i = 0; i < extraCount; i++) {
+        for (let i = 0; i < n; i++) {
           const name = names[i];
-          const value = values[i];
-          if (name !== undefined && value !== undefined && !res.hasHeader(name)) {
-            res.setHeader(name, value);
+          const val = values[i];
+          if (name !== undefined && val !== undefined && !res.hasHeader(name)) {
+            res.setHeader(name, val);
           }
         }
       }
@@ -668,10 +463,11 @@ export class NodeContext implements AdapterContext {
    */
   private nodeHeaders(
     record: OutgoingResponse,
-    body: string | Uint8Array | null
+    body: string | Uint8Array | null,
+    draining = false
   ): OutgoingHttpHeaders {
     const headers = createNullProtoBag() as OutgoingHttpHeaders;
-    const noBodyStatus = isNoBodyStatus(record.status);
+    const noBodyStatus = isBodylessResponse('', record.status);
 
     const contentType = record.contentType;
     if ((!noBodyStatus || record.hasExplicitContentType()) && contentType !== undefined) {
@@ -698,7 +494,12 @@ export class NodeContext implements AdapterContext {
     }
 
     if (!noBodyStatus && body !== null) {
-      headers['Content-Length'] = measureBodyBytes(body);
+      headers['Content-Length'] = String(
+        typeof body === 'string' ? utf8ByteLength(body) : body.byteLength
+      );
+    }
+    if (draining && headers.Connection === undefined) {
+      headers.Connection = 'close';
     }
 
     return headers;
@@ -741,18 +542,16 @@ export class NodeContext implements AdapterContext {
     }
   }
 
-  /** Pump a Web `ReadableStream` into the response, committing at the pump. */
-  private sendWebStream(data: ReadableStream<Uint8Array>, hasContentType: boolean): void {
-    // Acquiring the reader can throw (a locked or disturbed stream), so it
-    // happens before the response looks committed.
-    const reader = data.getReader();
-    const res = this._res;
-
-    this.prepareStreamOut(hasContentType);
-
-    pumpWebStreamToRes(res, reader).catch((err: unknown) => {
+  private _pumpWebStream(
+    res: ServerResponse,
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    withJson: boolean,
+    rethrow: boolean
+  ): Promise<void> {
+    return pumpWebStreamToRes(res, reader).catch((err: unknown) => {
       if (err instanceof StreamAbortedError) return;
-      this.writeStreamError(res, err);
+      this.writeStreamError(res, err, withJson);
+      if (rethrow) throw toNodeError(err);
     });
   }
 
@@ -767,199 +566,87 @@ export class NodeContext implements AdapterContext {
    * Lazily synthesized: the `AbortController` and its listeners are only created
    * on first access, keeping the non-streaming hot path allocation-free.
    */
-  get signal(): AbortSignal {
+  override get signal(): AbortSignal {
     const cold = this._ensureCold();
-    let controller = cold[2];
+    let controller = cold[9];
     if (controller === undefined) {
       const ctrl = new AbortController();
-      cold[2] = ctrl;
+      cold[9] = ctrl;
       controller = ctrl;
-      const abort = (): void => {
-        if (!ctrl.signal.aborted) ctrl.abort();
-      };
-      // A normal response also emits 'close' after 'finish'. Only a premature
-      // close means the client is gone; aborting a completed request makes the
-      // signal lie and forces the stream teardown path on every normal stream.
+      const req = this._req as unknown as IncomingMessage;
       this._res.on('close', () => {
-        if (!this._res.writableFinished) abort();
+        if (!this._res.writableFinished) ctrl.abort();
       });
-      // F-10: `req 'aborted'` is deprecated (Node 16+). A request stream that
-      // closes before completing is the client-disconnect signal it replaced.
-      // `req.destroyed` alone cannot stand in for that: a fully received
-      // request is also destroyed when a normal connection tears down.
-      this._req.on('close', () => {
-        if (!this._req.complete) abort();
+      req.on('close', () => {
+        if (!req.complete) ctrl.abort();
       });
     }
     return controller.signal;
   }
 
-  /**
-   * Abort the in-flight request via `ctx.signal` (F-04).
-   *
-   * @remarks
-   * Mirrors the Web adapters' `triggerTimeout` so a handler-level timeout race
-   * can cooperatively cancel a still-running Node handler. Reads `ctx.signal`
-   * first to ensure the (lazily-created) `AbortController` exists, then aborts
-   * it directly — the client-disconnect listeners wired by the `signal` getter
-   * are unaffected (they no-op once already aborted).
-   *
-   * @internal
-   */
-  triggerTimeout(reason?: unknown): void {
-    void this.signal; // ensure controller slot is materialized
-    const controller = this._cold?.[2];
+  override triggerTimeout(reason?: unknown): void {
+    void this.signal;
+    const controller = this._cold?.[9];
     if (controller !== undefined && !controller.signal.aborted) {
       controller.abort(reason ?? new Error('Request timeout'));
     }
   }
 
-  /**
-   * @internal Stream a byte source to the client (Node eager pump). Resolves
-   * when the stream is fully flushed; rejects on a non-abort transport error.
-   */
-  sendStream(source: ReadableStream<Uint8Array>): Promise<void> {
-    if (this.isCommitted()) return Promise.resolve();
-
-    const res = this._res;
-    // Acquiring the reader can throw (an already-locked or disturbed stream), so
-    // it happens before the response looks committed — otherwise the throw would
-    // leave a response that is marked sent and was never written.
+  override sendStream(source: ReadableStream<Uint8Array>): Promise<void> {
+    if (this.responded || this._res.headersSent) return Promise.resolve();
     const reader = source.getReader();
     this.applyRecordHead();
-
-    return pumpWebStreamToRes(res, reader).catch((err: unknown) => {
-      if (err instanceof StreamAbortedError) return;
-      this.writeStreamError(res, err, false);
-      throw toNodeError(err);
-    });
-  }
-
-  stream(run: StreamRun<TextStreamWriter>): Promise<void> {
-    return runTextStream(this, run);
-  }
-
-  sse(run: StreamRun<SSEStreamWriter>): Promise<void> {
-    return runSSEStream(this, run);
-  }
-
-  ndjson(run: StreamRun<NDJSONStreamWriter>): Promise<void> {
-    return runNDJSONStream(this, run);
+    return this._pumpWebStream(this._res, reader, false, true);
   }
 
   // ===========================================================================
   // Header Helpers
   // ===========================================================================
 
-  set(field: string, value: string | number | string[]): void {
-    // Validates the field/value grammar, and discards (once per process) a
-    // write that arrives after the response was flushed.
-    const out = this._ensureOutgoing();
-    const accepted = out.set(field, value);
-    if (!accepted || !out.flushing) return;
-
-    // A write made *while* the flush runs — the position Node invokes an
-    // `on-headers` bridge listener, after the head was serialized from the
-    // record but before it reached the socket — must still land.
-    this.writeHeaderToResponse(field, value);
+  protected override _setFastHeader(cold: unknown[], field: string, str: string): boolean {
+    const bag = (cold[13] ??= createNullProtoBag()) as OutgoingHttpHeaders;
+    if (!Object.hasOwn(bag, field)) {
+      const flen = field.length;
+      for (const k in bag) {
+        if (k.length === flen) {
+          let i = 0;
+          while (i < flen && (k.charCodeAt(i) | 32) === (field.charCodeAt(i) | 32)) i++;
+          if (i === flen) return false;
+        }
+      }
+    }
+    bag[field] = str;
+    return true;
   }
 
-  /** Write one header straight to the socket, preserving `Set-Cookie` accumulation. */
-  private writeHeaderToResponse(field: string, value: string | number | string[]): void {
-    const res = this._res;
-
-    // An array value means "set exactly these", so it replaces; a scalar
-    // `Set-Cookie` accumulates, matching the record and the Web adapters.
-    if (
-      !Array.isArray(value) &&
-      field.length === 10 &&
-      (field.charCodeAt(0) | 0x20) === 0x73 /* 's' */ &&
-      field.toLowerCase() === 'set-cookie'
-    ) {
-      res.appendHeader(field, String(value));
+  override set(field: string, value: string | number | string[]): void {
+    const out =
+      this._cold?.[5] ??
+      ((this._resFlags & (NODE_RES_FLUSHING | NODE_RES_FLUSHED)) !== 0
+        ? this._ensureRecord()
+        : undefined);
+    if (out !== undefined) {
+      if (out.set(field, value) && out.flushing) {
+        if (
+          !Array.isArray(value) &&
+          field.length === 10 &&
+          (field.charCodeAt(0) | 32) === 0x73 &&
+          field.toLowerCase() === 'set-cookie'
+        ) {
+          this._res.appendHeader(field, String(value));
+        } else {
+          this._res.setHeader(field, value);
+        }
+      }
       return;
     }
-
-    res.setHeader(field, value);
+    super.set(field, value);
   }
 
-  get(field: string): string | undefined {
-    const headers = this.headers;
+  override get(field: string): string | undefined {
+    const headers = (this._req as unknown as IncomingMessage).headers;
     const value = headers[field] ?? headers[field.toLowerCase()];
     return Array.isArray(value) ? value[0] : value;
-  }
-
-  // ===========================================================================
-  // Request Body
-  // ===========================================================================
-
-  /**
-   * Read the request body, parsing it once and caching the result (RFC-047).
-   *
-   * @remarks
-   * Delegates to the reader a body parser installed in lazy mode; with eager
-   * parsing (the default) the body is already parsed, so this resolves from it
-   * without touching the body source — and without allocating the lazily-built
-   * `NodeBodySource`.
-   */
-  readBody<T = unknown>(): Promise<T> {
-    const reader = (this as BodyReaderCarrier)[BODY_READER];
-    if (reader === undefined) return Promise.resolve(this.body as T);
-    return reader.read<T>();
-  }
-
-  // ===========================================================================
-  // Middleware
-  // ===========================================================================
-
-  /**
-   * Advance the middleware chain.
-   *
-   * @remarks
-   * HP-7 trim: forwards the composer's dispatch thunk directly instead of
-   * wrapping it in an extra `async` frame. The thunk always returns a promise
-   * and never throws synchronously (the composer converts sync throws to
-   * `Promise.reject`), so ordering, rejection propagation, and the
-   * `Promise<void>` contract are preserved. Unwired → a cached resolved promise
-   * (the same no-op as before, without a per-call allocation).
-   */
-  next(): Promise<void> {
-    return this._next ? this._next() : RESOLVED_PROMISE;
-  }
-
-  // ===========================================================================
-  // Error Helpers
-  // ===========================================================================
-
-  /**
-   * Throw an HTTP error
-   */
-  throw(status: number, message?: string): never {
-    throw new HttpError(status, message);
-  }
-
-  /**
-   * Assert a condition, throw if falsy
-   */
-  assert(condition: unknown, status: number, message?: string): asserts condition {
-    if (!condition) {
-      throw new HttpError(status, message);
-    }
-  }
-
-  /**
-   * Check if response has been sent
-   */
-  get responded(): boolean {
-    const out = this._outgoing;
-    return out !== undefined ? out.committed : (this._resFlags & NODE_RES_COMMITTED) !== 0;
-  }
-
-  /**
-   * Mark response as sent (for streaming scenarios)
-   */
-  markResponded(): void {
-    this._ensureOutgoing().commit();
   }
 }
 

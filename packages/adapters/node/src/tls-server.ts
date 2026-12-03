@@ -29,6 +29,12 @@ export interface TlsConfig {
   cert: string | Buffer;
   key: string | Buffer;
   ca?: string | Buffer;
+  /** Maximum HTTP/2 session memory in MiB (passed to `createSecureServer`). @default 16 */
+  maxSessionMemory?: number;
+  /** Maximum unacknowledged HTTP/2 PING frames per session. @default 10 */
+  maxOutstandingPings?: number;
+  /** Maximum abrupt `RST_STREAM` frames per session per 1s window before closing. @default 50 */
+  maxRstStreamsPerSec?: number;
 }
 
 /**
@@ -60,12 +66,15 @@ export async function createNodeServer(
 
   const { createSecureServer } = await import('node:http2');
 
+  const maxRst = tls.maxRstStreamsPerSec ?? 50;
   const server = createSecureServer(
     {
       cert: tls.cert,
       key: tls.key,
       ca: tls.ca,
       allowHTTP1: true,
+      maxSessionMemory: tls.maxSessionMemory ?? 16,
+      maxOutstandingPings: tls.maxOutstandingPings ?? 10,
     },
     // With allowHTTP1, the handler may receive http.IncomingMessage/ServerResponse
     // (HTTP/1.1 fallback) or http2.Http2ServerRequest/Http2ServerResponse (h2).
@@ -81,6 +90,24 @@ export async function createNodeServer(
   (server as unknown as Http2SecureServer).on('session', (session: Http2Session) => {
     sessions.add(session);
     session.once('close', () => sessions.delete(session));
+    let rstWinStart = Date.now();
+    let rstCount = 0;
+    const countReset = (): void => {
+      if (session.destroyed) return;
+      const now = Date.now();
+      if (now - rstWinStart >= 1_000) {
+        rstWinStart = now;
+        rstCount = 1;
+      } else if (++rstCount > maxRst) {
+        session.destroy();
+      }
+    };
+    session.on('stream', (stream) => {
+      stream.once('close', () => {
+        if (stream.rstCode !== 0) countReset();
+      });
+    });
+    session.on('frameError', countReset);
   });
 
   return server;
@@ -119,25 +146,12 @@ function closeHttp2Sessions(server: Server, force: boolean): void {
   if (force) sessions.clear();
 }
 
-export function safeCloseIdleConnections(server: Server): void {
-  if ('closeIdleConnections' in server && typeof server.closeIdleConnections === 'function') {
-    server.closeIdleConnections();
-  }
-  closeHttp2Sessions(server, false);
-}
-
-/**
- * Safely force-closes all connections, if the method exists.
- * `closeAllConnections` is available on `node:http.Server` (Node 18.2+)
- * but not on `Http2SecureServer`.
- *
- * @remarks
- * On an HTTP/2 server this destroys every tracked session outright, aborting any
- * in-flight streams. Used only when the drain timeout elapses.
- */
-export function safeCloseAllConnections(server: Server): void {
-  if ('closeAllConnections' in server && typeof server.closeAllConnections === 'function') {
-    server.closeAllConnections();
-  }
-  closeHttp2Sessions(server, true);
+export function safeCloseConnections(server: Server, force: boolean): void {
+  const s = server as unknown as {
+    closeIdleConnections?: () => void;
+    closeAllConnections?: () => void;
+  };
+  if (force) s.closeAllConnections?.();
+  else s.closeIdleConnections?.();
+  closeHttp2Sessions(server, force);
 }

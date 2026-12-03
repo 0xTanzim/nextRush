@@ -39,22 +39,11 @@ export interface ParsedTargetSlot {
 /** Module-level synchronous out-slot avoiding per-request wrapper allocations. */
 export const TARGET_SLOT: ParsedTargetSlot = { path: '/', url: '/' };
 
-/**
- * Single-pass URL scanner populating {@link TARGET_SLOT} (`path`, `url`) and
- * returning the Smi `?` index inside `TARGET_SLOT.url` (or `-1` if absent).
- *
- * @internal
- */
-export function parseTargetInto(rawUrl: string): number {
+function parseTargetSlow(rawUrl: string): number {
   const length = rawUrl.length;
-  const c4 = length > 7 ? rawUrl.charCodeAt(4) : 0;
   let scanFrom = 0;
-  if (c4 === 0x3a && rawUrl.startsWith('http://')) scanFrom = 7;
-  else if (c4 === 0x73 && rawUrl.startsWith('https://')) scanFrom = 8;
-  else {
-    const schemeEnd = rawUrl.indexOf(SCHEME_SEPARATOR);
-    if (schemeEnd !== -1) scanFrom = schemeEnd + 3;
-  }
+  const schemeEnd = rawUrl.indexOf(SCHEME_SEPARATOR);
+  if (schemeEnd !== -1) scanFrom = schemeEnd + 3;
 
   let pathStart = -1;
   let queryMark = -1;
@@ -104,6 +93,46 @@ export function parseTargetInto(rawUrl: string): number {
 }
 
 /**
+ * Single-pass URL scanner populating {@link TARGET_SLOT} (`path`, `url`) and
+ * returning the Smi `?` index inside `TARGET_SLOT.url` (or `-1` if absent).
+ *
+ * @internal
+ */
+export function parseTargetInto(rawUrl: string): number {
+  const len = rawUrl.length;
+  if (rawUrl.charCodeAt(0) === SLASH && !rawUrl.includes('#', 1)) {
+    const q = rawUrl.indexOf('?', 1);
+    if (q === -1) {
+      TARGET_SLOT.path = rawUrl;
+      TARGET_SLOT.url = rawUrl;
+      return -1;
+    }
+    TARGET_SLOT.path = rawUrl.slice(0, q);
+    TARGET_SLOT.url = rawUrl;
+    return q;
+  }
+  const c4 = len > 7 ? rawUrl.charCodeAt(4) : 0;
+  let scanFrom = 0;
+  if (c4 === 0x3a && rawUrl.startsWith('http://')) scanFrom = 7;
+  else if (c4 === 0x73 && rawUrl.startsWith('https://')) scanFrom = 8;
+  else return parseTargetSlow(rawUrl);
+
+  const pathStart = rawUrl.indexOf('/', scanFrom);
+  if (pathStart === -1 || rawUrl.includes('#', scanFrom)) return parseTargetSlow(rawUrl);
+  const q = rawUrl.indexOf('?', scanFrom);
+  if (q === -1) {
+    const p = pathStart === len - 1 ? '/' : rawUrl.slice(pathStart);
+    TARGET_SLOT.path = p;
+    TARGET_SLOT.url = p;
+    return -1;
+  }
+  if (q < pathStart) return parseTargetSlow(rawUrl);
+  TARGET_SLOT.path = rawUrl.slice(pathStart, q);
+  TARGET_SLOT.url = rawUrl.slice(pathStart);
+  return q - pathStart;
+}
+
+/**
  * Derive the path and query string of a request URL without constructing `URL`.
  */
 export function requestTargetFromUrl(url: string): RequestTarget {
@@ -113,4 +142,10 @@ export function requestTargetFromUrl(url: string): RequestTarget {
     return { path, search: '' };
   }
   return { path, search: TARGET_SLOT.url.slice(qStart) };
+}
+
+/** @internal Read target path+query without allocating a `{ path, search }` pair. */
+export function getTargetUrl(url: string): string {
+  parseTargetInto(url);
+  return TARGET_SLOT.url;
 }

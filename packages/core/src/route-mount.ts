@@ -10,6 +10,7 @@
 
 import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 import type { Routable } from './application-types';
+import { rejectSyncError } from './middleware-fastpaths';
 
 const SLASH_CHAR_CODE = 0x2f; // '/'.charCodeAt(0)
 
@@ -18,6 +19,16 @@ const ORIGINAL_PATH = Symbol.for('nextrush.originalPath');
 const ROUTE_PREFIX = Symbol.for('nextrush.routePrefix');
 
 /** Cold outlined async continuation when mounted router or post-mount middleware awaits. */
+function restoreMountedPath(
+  ctx: Context,
+  currentPath: string,
+  state: Record<symbol, unknown>
+): void {
+  (ctx as { path: string }).path = currentPath;
+  state[ORIGINAL_PATH] = undefined;
+  state[ROUTE_PREFIX] = undefined;
+}
+
 async function awaitMountedRouter(
   pending: PromiseLike<void>,
   ctx: Context,
@@ -27,9 +38,7 @@ async function awaitMountedRouter(
   try {
     await pending;
   } finally {
-    (ctx as { path: string }).path = currentPath;
-    state[ORIGINAL_PATH] = undefined;
-    state[ROUTE_PREFIX] = undefined;
+    restoreMountedPath(ctx, currentPath, state);
   }
 }
 
@@ -138,19 +147,25 @@ export function createPrefixMount(
     try {
       const res = routerMiddleware(ctx, restoreNext) as unknown;
       if (res === RESOLVED_PROMISE || res === undefined) {
-        (ctx as { path: string }).path = currentPath;
-        state[ORIGINAL_PATH] = undefined;
-        state[ROUTE_PREFIX] = undefined;
+        restoreMountedPath(ctx, currentPath, state);
         return RESOLVED_PROMISE;
       }
       return awaitMountedRouter(res as PromiseLike<void>, ctx, currentPath, state);
     } catch (err: unknown) {
-      (ctx as { path: string }).path = currentPath;
-      state[ORIGINAL_PATH] = undefined;
-      state[ROUTE_PREFIX] = undefined;
-      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+      restoreMountedPath(ctx, currentPath, state);
+      return rejectSyncError(err);
     }
   };
+}
+
+function assertValidPrefix(p: unknown, nonStringMsg: string): string {
+  if (typeof p !== 'string') {
+    throw new TypeError(`${nonStringMsg}, received ${p === null ? 'null' : typeof p}`);
+  }
+  if (p.length === 0) {
+    throw new TypeError('Route path prefix must be a non-empty string');
+  }
+  return p;
 }
 
 /**
@@ -174,35 +189,21 @@ export function mountRouterToStack(
     if (path.length === 0) {
       throw new Error('app.route() requires at least one path prefix when an array is provided');
     }
+    const prefixes = new Set<string>();
     for (const p of path as readonly unknown[]) {
-      if (typeof p !== 'string') {
-        throw new TypeError(
-          `Route path prefix must be a string, received ${p === null ? 'null' : typeof p}`
-        );
-      }
-      if (p.length === 0) {
-        throw new TypeError('Route path prefix must be a non-empty string');
-      }
+      prefixes.add(normalizeMountPrefix(assertValidPrefix(p, 'Route path prefix must be a string')));
     }
-    const seen = new Set<string>();
-    for (const p of path as readonly string[]) {
-      const normalized = normalizeMountPrefix(p);
-      if (!seen.has(normalized)) {
-        seen.add(normalized);
-        rootMount = mountSinglePrefix(middlewareStack, normalized, router) ?? rootMount;
-      }
+    for (const normalized of prefixes) {
+      rootMount = mountSinglePrefix(middlewareStack, normalized, router) ?? rootMount;
     }
     return rootMount;
   }
 
-  if (typeof (path as unknown) !== 'string') {
-    const actualPath: unknown = path;
-    throw new TypeError(
-      `Route path prefix must be a string or array of strings, received ${actualPath === null ? 'null' : typeof actualPath}`
-    );
-  }
-
-  return mountSinglePrefix(middlewareStack, normalizeMountPrefix(path as string), router);
+  return mountSinglePrefix(
+    middlewareStack,
+    normalizeMountPrefix(assertValidPrefix(path, 'Route path prefix must be a string or array of strings')),
+    router
+  );
 }
 
 function mountSinglePrefix(

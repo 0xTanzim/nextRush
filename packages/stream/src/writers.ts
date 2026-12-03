@@ -30,7 +30,11 @@ const TEXT_DECODER = new TextDecoder();
  * @typeParam T - The unit type each source chunk is mapped to before `write()`.
  */
 abstract class BaseWriter<T> {
-  constructor(protected readonly controller: StreamController) {}
+  protected readonly controller: StreamController;
+
+  constructor(controller: StreamController) {
+    this.controller = controller;
+  }
 
   get aborted(): boolean {
     return this.controller.aborted;

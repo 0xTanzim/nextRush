@@ -37,6 +37,22 @@ import type { PlatformId, Runtime, RuntimeCapabilities, RuntimeInfo } from '@nex
  * }
  * ```
  */
+function isCloudflareWorkers(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.userAgent === 'string' &&
+    navigator.userAgent.includes('Cloudflare-Workers')
+  );
+}
+
+function isVercelEdge(): boolean {
+  return (
+    typeof process !== 'undefined' &&
+    typeof process.env === 'object' &&
+    process.env.VERCEL_REGION !== undefined
+  );
+}
+
 export function detectRuntime(): Runtime {
   // Bun - Check for global Bun object
   if (typeof globalThis !== 'undefined' && 'Bun' in globalThis) {
@@ -45,17 +61,11 @@ export function detectRuntime(): Runtime {
 
   // Deno - Check for global Deno object
   if (typeof globalThis !== 'undefined' && 'Deno' in globalThis) {
-    // Deno Deploy sets DENO_DEPLOYMENT_ID in the environment.
-    // Detect it before falling back to generic 'deno' so that
-    // consumers can apply edge-specific logic (no filesystem, etc.).
     try {
       const denoGlobal = (globalThis as Record<string, unknown>).Deno;
       if (typeof denoGlobal === 'object' && denoGlobal !== null && 'env' in denoGlobal) {
         const env = denoGlobal.env as { get?: (key: string) => string | undefined };
-        if (typeof env.get === 'function') {
-          const deployId = env.get('DENO_DEPLOYMENT_ID');
-          if (deployId) return 'deno-deploy';
-        }
+        if (typeof env.get === 'function' && env.get('DENO_DEPLOYMENT_ID')) return 'deno-deploy';
       }
     } catch {
       // Env access may throw in sandboxed contexts — fall through to 'deno'
@@ -63,14 +73,7 @@ export function detectRuntime(): Runtime {
     return 'deno';
   }
 
-  // Cloudflare Workers - Check navigator.userAgent
-  if (
-    typeof navigator !== 'undefined' &&
-    typeof navigator.userAgent === 'string' &&
-    navigator.userAgent.includes('Cloudflare-Workers')
-  ) {
-    return 'cloudflare-workers';
-  }
+  if (isCloudflareWorkers()) return 'cloudflare-workers';
 
   // Node.js - Check for process.versions.node (before Vercel Edge to avoid misclassification)
   if (
@@ -81,22 +84,9 @@ export function detectRuntime(): Runtime {
     return 'node';
   }
 
-  // Vercel Edge - Check for VERCEL_REGION environment variable (after Node.js check)
-  if (
-    typeof process !== 'undefined' &&
-    typeof process.env === 'object' &&
-    process.env.VERCEL_REGION !== undefined
-  ) {
-    return 'vercel-edge';
-  }
+  if (isVercelEdge()) return 'vercel-edge';
 
-  // Generic Edge Runtime - Has Web APIs but not Node.js
-  if (
-    /* eslint-disable-next-line @typescript-eslint/prefer-optional-chain -- globalThis existence guard */
-    typeof globalThis !== 'undefined' &&
-    typeof globalThis.Request !== 'undefined' &&
-    typeof globalThis.Response !== 'undefined'
-  ) {
+  if ('Request' in globalThis && 'Response' in globalThis) {
     return 'edge';
   }
 
@@ -251,90 +241,43 @@ function probeCapabilities(): RuntimeCapabilities {
  * @param runtime - The runtime to describe.
  * @returns The capability matrix for that runtime.
  */
+function buildCaps(
+  nodeStreams: boolean,
+  fileSystem: boolean,
+  workers: boolean,
+  secureServing: boolean,
+  http2: boolean,
+  rawRequestTarget: boolean
+): RuntimeCapabilities {
+  return {
+    nodeStreams,
+    webStreams: true,
+    fileSystem,
+    webSocket: true,
+    fetch: true,
+    cryptoSubtle: true,
+    workers,
+    secureServing,
+    http2,
+    rawRequestTarget,
+  };
+}
+
 export function capabilitiesFor(runtime: Runtime): RuntimeCapabilities {
   switch (runtime) {
     case 'node':
-      return {
-        nodeStreams: true,
-        webStreams: true, // Node.js 18+ has web streams
-        fileSystem: true,
-        webSocket: true,
-        fetch: true, // Node.js 18+ has native fetch
-        cryptoSubtle: true,
-        workers: true,
-        secureServing: true,
-        http2: true,
-        rawRequestTarget: true, // `req.url` is the request line verbatim
-      };
-
+      return buildCaps(true, true, true, true, true, true);
     case 'bun':
-      return {
-        nodeStreams: true, // Bun supports Node.js streams
-        webStreams: true,
-        fileSystem: true,
-        webSocket: true,
-        fetch: true,
-        cryptoSubtle: true,
-        workers: true,
-        secureServing: true,
-        http2: false, // Bun.serve() TLS does not negotiate h2 via ALPN — see RFC-028 §Risks
-        // Measured over a real socket: `Bun.serve` resolves every dot-segment
-        // spelling (`/files/../admin`, `/files/%2e%2e/admin`, …) before the
-        // handler runs, so the raw target is not available here at all.
-        rawRequestTarget: false,
-      };
-
+      // Bun.serve() resolves dot-segments before handlers run and doesn't negotiate h2 via ALPN
+      return buildCaps(true, true, true, true, false, false);
     case 'deno':
-      return {
-        nodeStreams: false, // Deno uses web streams by default
-        webStreams: true,
-        fileSystem: true,
-        webSocket: true,
-        fetch: true,
-        cryptoSubtle: true,
-        workers: true,
-        secureServing: true,
-        http2: true, // Deno.serve() negotiates HTTP/2 via ALPN automatically once cert is supplied
-        // Measured over a real socket: `Deno.serve` preserves the request line
-        // verbatim, percent-encoded dot segments included.
-        rawRequestTarget: true,
-      };
-
+      return buildCaps(false, true, true, true, true, true);
     case 'deno-deploy':
-      return {
-        nodeStreams: false,
-        webStreams: true,
-        fileSystem: false, // Deno Deploy has no persistent filesystem
-        webSocket: true,
-        fetch: true,
-        cryptoSubtle: true,
-        workers: false, // Deno Deploy has limited worker support
-        secureServing: false,
-        http2: false,
-        // Unverifiable here: Deno Deploy sits behind a front end that this
-        // matrix cannot measure, so the guarantee is not claimed.
-        rawRequestTarget: false,
-      };
-
+      return buildCaps(false, false, false, false, false, false);
     case 'cloudflare-workers':
     case 'vercel-edge':
     case 'edge':
-      return {
-        nodeStreams: false,
-        webStreams: true,
-        fileSystem: false, // Edge runtimes have no filesystem
-        webSocket: true,
-        fetch: true,
-        cryptoSubtle: true,
-        workers: false, // Limited worker support
-        secureServing: false, // Platform terminates TLS
-        http2: false, // Platform handles protocol negotiation
-        // Measured in workerd (via miniflare) over a real socket: the request
-        // line is parsed into a `URL` before the handler runs, resolving every
-        // dot-segment spelling.
-        rawRequestTarget: false,
-      };
-
+      return buildCaps(false, false, false, false, false, false);
     default:
       return probeCapabilities();
   }
@@ -469,26 +412,13 @@ export function detectEdgeRuntime(): EdgeRuntimeInfo {
   let isVercel = false;
   let isNetlify = false;
 
-  // Cloudflare Workers
-  if (
-    typeof navigator !== 'undefined' &&
-    typeof navigator.userAgent === 'string' &&
-    navigator.userAgent.includes('Cloudflare-Workers')
-  ) {
+  if (isCloudflareWorkers()) {
     runtime = 'cloudflare-workers';
     isCloudflare = true;
-  }
-  // Vercel Edge
-  else if (
-    typeof process !== 'undefined' &&
-    typeof process.env === 'object' &&
-    process.env.VERCEL_REGION !== undefined
-  ) {
+  } else if (isVercelEdge()) {
     runtime = 'vercel-edge';
     isVercel = true;
-  }
-  // Netlify Edge (uses Deno under the hood)
-  else if (
+  } else if (
     typeof (globalThis as { Deno?: unknown }).Deno !== 'undefined' &&
     typeof process !== 'undefined' &&
     typeof process.env === 'object' &&

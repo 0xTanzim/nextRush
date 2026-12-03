@@ -116,6 +116,80 @@ export function matchRoute(
   };
 }
 
+function probeDodDispatch(
+  state: MatchState,
+  method: HttpMethod,
+  lookupPath: string,
+  valuePath: string,
+  segCount: number,
+  hasPercent: boolean,
+  ctx: Context
+): HandlerEntry | undefined {
+  if (segCount < 0) return DOD_FALLBACK;
+  const dod = (state.dodTable ??= buildDodTable(state.root));
+  const hasWildcard = dod[0];
+  const bucket = dod[3].get(method)?.[segCount];
+  if (bucket === undefined) return hasWildcard ? DOD_FALLBACK : undefined;
+
+  const decodeVals = state.decode && hasPercent;
+  const tainted = dod[1];
+  let firstSeg: string | undefined;
+  let hit: HandlerEntry | undefined;
+  if (segCount > 0) {
+    const s0 = SEG_STARTS[0] ?? 0;
+    const e0 = SEG_ENDS[0] ?? 0;
+    const single = bucket[2];
+    if (single !== undefined) {
+      const onlyKey = single[0];
+      if (e0 - s0 === onlyKey.length && lookupPath.startsWith(onlyKey, s0)) {
+        hit =
+          tainted?.has(onlyKey)
+            ? DOD_FALLBACK
+            : probeDodList(single[1], 1, lookupPath, valuePath, ctx, decodeVals);
+      }
+    } else if (bucket[0] !== undefined) {
+      firstSeg = lookupPath.slice(s0, e0);
+      hit =
+        tainted?.has(firstSeg)
+          ? DOD_FALLBACK
+          : probeDodList(bucket[0].get(firstSeg), 1, lookupPath, valuePath, ctx, decodeVals);
+    }
+  }
+  if (hit === undefined && bucket[1] !== undefined) {
+    if (dod[2]) return DOD_FALLBACK;
+    if (tainted !== undefined && segCount > 0) {
+      firstSeg ??= lookupPath.slice(SEG_STARTS[0], SEG_ENDS[0]);
+      if (tainted.has(firstSeg)) return DOD_FALLBACK;
+    }
+    hit = probeDodList(bucket[1], 0, lookupPath, valuePath, ctx, decodeVals);
+  }
+  if (hit !== undefined) return hit;
+  return hasWildcard ? DOD_FALLBACK : undefined;
+}
+
+function dispatchTrieFallback(
+  state: MatchState,
+  method: HttpMethod,
+  valuePath: string,
+  foldSegments: boolean,
+  hasPercent: boolean,
+  hasOuterNext: boolean,
+  ctx: Context
+): Promise<void> | null {
+  const resolved = resolveFromPool(
+    state.root,
+    valuePath,
+    method,
+    state.decode && hasPercent,
+    foldSegments,
+    state.walkPool
+  );
+  if (!resolved) return null;
+
+  ctx.params = resolved.params;
+  return invokeRouteEntry(ctx, resolved.entry, hasOuterNext);
+}
+
 export function dispatchParamRoute(
   state: MatchState,
   method: HttpMethod,
@@ -129,39 +203,11 @@ export function dispatchParamRoute(
 ): Promise<void> | null {
   if (!state.hasParamRoutes) return null;
 
-  if (segCount >= 0) {
-    const dod = (state.dodTable ??= buildDodTable(state.root));
-    if (!dod[0]) {
-      const bucket = dod[1].get(method)?.[segCount];
-      if (bucket === undefined) return null;
-      const firstHit =
-        bucket[0] && segCount > 0
-          ? probeDodList(
-              bucket[0].get(lookupPath.slice(SEG_STARTS[0], SEG_ENDS[0])),
-              1,
-              lookupPath,
-              valuePath,
-              ctx
-            )
-          : undefined;
-      const hit = firstHit ?? probeDodList(bucket[1], 0, lookupPath, valuePath, ctx);
-      if (hit === undefined) return null;
-      if (hit !== DOD_FALLBACK) return invokeRouteEntry(ctx, hit, hasOuterNext);
-    }
-  }
+  const hit = probeDodDispatch(state, method, lookupPath, valuePath, segCount, hasPercent, ctx);
+  if (hit === undefined) return null;
+  if (hit !== DOD_FALLBACK) return invokeRouteEntry(ctx, hit, hasOuterNext);
 
-  const resolved = resolveFromPool(
-    state.root,
-    valuePath,
-    method,
-    state.decode && hasPercent,
-    foldSegments,
-    state.walkPool
-  );
-  if (!resolved) return null;
-
-  ctx.params = resolved.params;
-  return invokeRouteEntry(ctx, resolved.entry, hasOuterNext);
+  return dispatchTrieFallback(state, method, valuePath, foldSegments, hasPercent, hasOuterNext, ctx);
 }
 
 export function resolveMatch(
@@ -198,4 +244,5 @@ export interface MatchState {
   readonly routerMiddleware: Middleware[];
   walkPool?: WalkPool;
   dodTable?: DodRouteTable;
+  hasUnsafeStaticKey?: boolean;
 }

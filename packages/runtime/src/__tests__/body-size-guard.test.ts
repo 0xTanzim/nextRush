@@ -7,7 +7,7 @@
  * it is an upper bound, so the boundary is where the two disagree.
  */
 import { describe, expect, it } from 'vitest';
-import { exceedsUtf8Limit } from '../body-size-guard';
+import { exceedsUtf8Limit, utf8ByteLength } from '../body-size-guard';
 
 describe('exceedsUtf8Limit', () => {
   it('accepts ASCII at the limit', () => {
@@ -49,5 +49,22 @@ describe('exceedsUtf8Limit', () => {
     // 1 code unit, 3 encoded bytes.
     expect(exceedsUtf8Limit('☃', 3)).toBe(false);
     expect(exceedsUtf8Limit('☃', 2)).toBe(true);
+  });
+
+  it('matches TextEncoder byte length across large mixed multi-byte payloads and lone surrogates', () => {
+    const encoder = new TextEncoder();
+    const cases = [
+      'a'.repeat(70_000) + '€€😀☃',
+      '😀'.repeat(16_384) + 'z',
+      'prefix-\ud800-mid-\udfff-end',
+      'x'.repeat(1024) + '\ud800' + 'y'.repeat(1024),
+    ];
+
+    for (const payload of cases) {
+      const exact = encoder.encode(payload).byteLength;
+      expect(utf8ByteLength(payload)).toBe(exact);
+      expect(exceedsUtf8Limit(payload, exact)).toBe(false);
+      expect(exceedsUtf8Limit(payload, exact - 1)).toBe(true);
+    }
   });
 });

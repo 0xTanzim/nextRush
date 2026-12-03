@@ -9,8 +9,45 @@
  * @packageDocumentation
  */
 
-import { HTTP_METHODS, type HttpMethod, type Middleware, type RouteHandler } from '@nextrush/types';
-import { createRedirectHandler, type RedirectStatus } from './redirect';
+import { HTTP_METHODS, type HttpMethod, type Middleware, type RouteEntry, type RouteHandler } from '@nextrush/types';
+import { type RedirectStatus } from './redirect';
+import { registerRedirect } from './registration';
+
+/**
+ * Shared HTTP verb shortcut methods inherited by both {@link Router} and {@link GroupRouter}.
+ * @internal
+ */
+export abstract class RoutableBase {
+  protected abstract _verbRoute(method: HttpMethod, path: string, entries: RouteEntry[]): this;
+
+  get(path: string, ...entries: RouteEntry[]): this {
+    return this._verbRoute('GET', path, entries);
+  }
+
+  post(path: string, ...entries: RouteEntry[]): this {
+    return this._verbRoute('POST', path, entries);
+  }
+
+  put(path: string, ...entries: RouteEntry[]): this {
+    return this._verbRoute('PUT', path, entries);
+  }
+
+  delete(path: string, ...entries: RouteEntry[]): this {
+    return this._verbRoute('DELETE', path, entries);
+  }
+
+  patch(path: string, ...entries: RouteEntry[]): this {
+    return this._verbRoute('PATCH', path, entries);
+  }
+
+  head(path: string, ...entries: RouteEntry[]): this {
+    return this._verbRoute('HEAD', path, entries);
+  }
+
+  options(path: string, ...entries: RouteEntry[]): this {
+    return this._verbRoute('OPTIONS', path, entries);
+  }
+}
 
 /**
  * The subset of the parent router a group needs to register routes into.
@@ -61,12 +98,13 @@ export interface RouteGroup {
  * Collects routes under a shared prefix + middleware and forwards them to the
  * parent router. Implements {@link RouteGroup}.
  */
-export class GroupRouter implements RouteGroup {
+export class GroupRouter extends RoutableBase implements RouteGroup {
   private readonly parent: GroupRouterHost;
   private readonly prefix: string;
   private readonly middleware: Middleware[];
 
   constructor(parent: GroupRouterHost, prefix: string, middleware: Middleware[]) {
+    super();
     this.parent = parent;
     this.prefix = prefix;
     this.middleware = middleware;
@@ -83,48 +121,11 @@ export class GroupRouter implements RouteGroup {
     return cleanPrefix + cleanPath;
   }
 
-  get(path: string, ...handlers: RouteHandler[]): this {
-    this.parent._addGroupRoute('GET', this.fullPath(path), handlers, this.middleware);
+  protected override _verbRoute(method: HttpMethod, path: string, entries: RouteEntry[]): this {
+    this.parent._addGroupRoute(method, this.fullPath(path), entries as RouteHandler[], this.middleware);
     return this;
   }
 
-  post(path: string, ...handlers: RouteHandler[]): this {
-    this.parent._addGroupRoute('POST', this.fullPath(path), handlers, this.middleware);
-    return this;
-  }
-
-  put(path: string, ...handlers: RouteHandler[]): this {
-    this.parent._addGroupRoute('PUT', this.fullPath(path), handlers, this.middleware);
-    return this;
-  }
-
-  delete(path: string, ...handlers: RouteHandler[]): this {
-    this.parent._addGroupRoute('DELETE', this.fullPath(path), handlers, this.middleware);
-    return this;
-  }
-
-  patch(path: string, ...handlers: RouteHandler[]): this {
-    this.parent._addGroupRoute('PATCH', this.fullPath(path), handlers, this.middleware);
-    return this;
-  }
-
-  head(path: string, ...handlers: RouteHandler[]): this {
-    this.parent._addGroupRoute('HEAD', this.fullPath(path), handlers, this.middleware);
-    return this;
-  }
-
-  options(path: string, ...handlers: RouteHandler[]): this {
-    this.parent._addGroupRoute('OPTIONS', this.fullPath(path), handlers, this.middleware);
-    return this;
-  }
-
-  /**
-   * Register a route matching every HTTP method under a single introspection
-   * entry, mirroring `Router.all()` (T016) — a group's `.all()` must not
-   * regress to the pre-T016 one-row-per-method shape just because
-   * registration is routed through `_addGroupRoute` instead of `addRoute`
-   * directly.
-   */
   all(path: string, ...handlers: RouteHandler[]): this {
     for (const method of HTTP_METHODS) {
       this.parent._addGroupRoute(method, this.fullPath(path), handlers, this.middleware, false);
@@ -138,11 +139,9 @@ export class GroupRouter implements RouteGroup {
    * audit RT-4 — no more naive replaceAll param substitution).
    */
   redirect(from: string, to: string, status: RedirectStatus = 301): this {
-    const redirectHandler = createRedirectHandler(to, status);
-
-    this.parent._addGroupRoute('GET', this.fullPath(from), [redirectHandler], this.middleware);
-    this.parent._addGroupRoute('HEAD', this.fullPath(from), [redirectHandler], this.middleware);
-
+    registerRedirect(from, to, status, (method, _from, entries) => {
+      this._verbRoute(method, from, entries);
+    });
     return this;
   }
 

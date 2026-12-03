@@ -28,7 +28,7 @@
  */
 
 import { assertHeaderSafe } from './header-guards';
-import { HeaderList, sameHeaderName, type OutgoingHeaderEntry } from './outgoing-headers';
+import { HeaderList, isHeaderField, type OutgoingHeaderEntry } from './outgoing-headers';
 import { warnDiscardedWriteOnce } from './outgoing-warnings';
 
 /** The serialized response body the record holds. A stream is never recorded. */
@@ -348,9 +348,5 @@ function toHeaderValue(value: string | number | string[]): string | string[] {
  * @internal
  */
 export function isContentTypeField(field: string): boolean {
-  return (
-    field.length === CONTENT_TYPE.length &&
-    (field.charCodeAt(0) | 0x20) === LOWERCASE_C &&
-    sameHeaderName(field, CONTENT_TYPE)
-  );
+  return isHeaderField(field, CONTENT_TYPE, LOWERCASE_C);
 }

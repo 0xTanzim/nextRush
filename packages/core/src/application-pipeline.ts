@@ -29,33 +29,12 @@ export interface ApplicationPipelineState {
   readonly _errorHandler: ErrorHandler | null;
 }
 
-/**
- * Handle an uncaught error from request dispatch using custom handler or default JSON fallback.
- *
- * @internal
- */
-export async function handleApplicationError(
+function finishErrorResponse(
   state: ApplicationPipelineState,
-  error: unknown,
+  err: Error,
   ctx: Context
 ): Promise<void> {
-  const err = error instanceof Error ? error : new Error(String(error));
-
-  if (state._errorHandler) {
-    try {
-      await state._errorHandler(err, ctx);
-    } catch (handlerError) {
-      state.logger.error('Error handler threw:', handlerError);
-    }
-  } else if (state.options.fetch?.onError) {
-    // Propagate so universal fetch runner's custom onError barrier intercepts it.
-    throw err;
-  }
-
-  if (ctx.responded) {
-    return;
-  }
-
+  if (ctx.responded) return RESOLVED_PROMISE;
   try {
     writeDefaultErrorResponse(err, ctx, {
       logger: state.logger,
@@ -64,6 +43,49 @@ export async function handleApplicationError(
   } catch (fatal) {
     state.logger.error('Default error handler threw:', fatal);
   }
+  return RESOLVED_PROMISE;
+}
+
+/**
+ * Handle an uncaught error from request dispatch synchronously when `onError` is sync.
+ *
+ * @internal
+ */
+export function handleApplicationError(
+  state: ApplicationPipelineState,
+  error: unknown,
+  ctx: Context
+): Promise<void> {
+  const err = error instanceof Error ? error : new Error(String(error));
+
+  if (state._errorHandler) {
+    try {
+      const pending = state._errorHandler(err, ctx) as unknown;
+      if (
+        typeof pending === 'object' &&
+        pending !== null &&
+        typeof (pending as { then?: unknown }).then === 'function'
+      ) {
+        return Promise.resolve(pending as PromiseLike<void>).then(
+          () => finishErrorResponse(state, err, ctx),
+          (handlerError: unknown) => {
+            state.logger.error('Error handler threw:', handlerError);
+            return finishErrorResponse(state, err, ctx);
+          }
+        );
+      }
+    } catch (handlerError) {
+      state.logger.error('Error handler threw:', handlerError);
+    }
+    return finishErrorResponse(state, err, ctx);
+  }
+
+  if (state.options.fetch?.onError) {
+    // Propagate so universal fetch runner's custom onError barrier intercepts it.
+    return Promise.reject(err);
+  }
+
+  return finishErrorResponse(state, err, ctx);
 }
 
 // WHY: Outlining `.then` rejection wiring keeps hot dispatch wrappers tiny (~50B bytecode)

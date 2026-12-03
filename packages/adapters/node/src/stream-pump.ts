@@ -48,17 +48,22 @@ export async function pumpWebStreamToRes(
   res: ServerResponse,
   reader: ReadableStreamDefaultReader<Uint8Array>
 ): Promise<void> {
-  res.on('close', () => {
+  const onClose = (): void => {
     void reader.cancel().catch((): undefined => undefined);
-  });
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) {
-      res.end();
-      return;
+  };
+  res.on('close', onClose);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        res.end();
+        return;
+      }
+      if (!res.write(value)) {
+        await waitForDrainOrDisconnect(res);
+      }
     }
-    if (!res.write(value)) {
-      await waitForDrainOrDisconnect(res);
-    }
+  } finally {
+    res.off('close', onClose);
   }
 }

@@ -95,10 +95,14 @@ export interface WebRunnerOptions<TCtx extends WebRunnerContext, TExtra> {
    * Only the Edge adapter has this today. Kept as data rather than a callback so
    * the runner owns the one place a timeout is reported.
    */
+  /** Optional runtime note appended to timeout warnings. */
   timeoutWarningSource?: string;
 
+  /** Emit a console/logger warning when a request times out (`@internal`). */
+  warnTimeout?: boolean;
+
   /** Build the adapter's context for one request. */
-  makeContext: (request: Request, extra: TExtra) => TCtx;
+  makeContext: (request: Request, extra: TExtra, executionCtx?: unknown) => TCtx;
 
   /** Adapter-specific error response; the default logs and answers 500. */
   onError?: (error: Error, ctx: TCtx) => Response | Promise<Response>;
@@ -164,7 +168,12 @@ function hasCommittedResponse(ctx: WebRunnerContext): boolean {
 /** Write the default 404 envelope if unhandled, then extract the built `Response` (`@internal`). */
 export function finalizeWebResponse(ctx: WebRunnerContext): Response {
   if (!ctx.responded && ctx.status === 404) {
-    ctx.json({ error: 'Not Found' });
+    const commitNotFound = (ctx as { _commitStaticNotFound?: () => void })._commitStaticNotFound;
+    if (commitNotFound !== undefined) {
+      commitNotFound.call(ctx);
+    } else {
+      ctx.json({ error: 'Not Found' });
+    }
   }
   return ctx.getResponse();
 }
@@ -287,7 +296,7 @@ export function settleAsyncDispatch<TCtx extends WebRunnerContext>(
 export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefined>(
   app: WebRunnerApp<(ctx: TCtx) => Promise<void>>,
   options: WebRunnerOptions<TCtx, TExtra>
-): (request: Request, extra: TExtra) => Response | Promise<Response> {
+): (request: Request, extra: TExtra, executionCtx?: unknown) => Response | Promise<Response> {
   const boot = createBootGate(app, { label: options.label, markRunning: options.markRunning });
   const logger = options.logger ?? app.logger;
 
@@ -303,23 +312,33 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
   // single timer instead of each request arming its own.
   const deadlines = new DeadlineScheduler();
 
+  const internalError = (e: unknown): Response => {
+    logger.error('Request error:', e);
+    return jsonErrorResponse(500, 'Internal Server Error');
+  };
+
   function handleError(error: unknown, ctx: TCtx | undefined): Response | Promise<Response> {
-    if (options.onError !== undefined) {
-      // A context-factory failure has no request context to hand over; answer the
-      // generic 500 rather than widening the adapter's error hook contract.
-      if (ctx === undefined) return jsonErrorResponse(500, 'Internal Server Error');
-      return options.onError(error as Error, ctx);
+    const err = error instanceof Error ? error : new Error(String(error), { cause: error });
+    if (options.onError !== undefined && ctx !== undefined) {
+      try {
+        const result = options.onError(err, ctx);
+        if (result instanceof Promise || typeof (result as unknown as PromiseLike<Response>).then === 'function') {
+          return Promise.resolve(result).catch(internalError);
+        }
+        return result;
+      } catch (hookErr) {
+        return internalError(hookErr);
+      }
     }
 
-    logger.error('Request error:', error);
-    return jsonErrorResponse(500, 'Internal Server Error');
+    return internalError(err);
   }
 
   function onTimeoutUnanswered(ctx: TCtx): Response {
-    if (options.timeoutWarningSource !== undefined) {
+    if (options.timeoutWarningSource !== undefined || options.warnTimeout) {
+      const src = options.timeoutWarningSource ? ` (${options.timeoutWarningSource})` : '';
       logger.warn(
-        `[nextrush/${options.label}] Request timed out after ${String(options.timeout)}ms ` +
-          `(${options.timeoutWarningSource}) — returning 504. ${ctx.method} ${ctx.path}`
+        `[nextrush/${options.label}] Request timed out after ${String(options.timeout)}ms${src} — returning 504. ${ctx.method} ${ctx.path}`
       );
     }
     return jsonErrorResponse(504, 'Gateway Timeout');
@@ -350,10 +369,14 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     }
   }
 
-  return function run(request: Request, extra: TExtra): Response | Promise<Response> {
+  return function run(
+    request: Request,
+    extra: TExtra,
+    executionCtx?: unknown
+  ): Response | Promise<Response> {
     let ctx: TCtx;
     try {
-      ctx = options.makeContext(request, extra);
+      ctx = options.makeContext(request, extra, executionCtx);
     } catch (error) {
       return handleError(error, undefined);
     }

@@ -81,10 +81,11 @@ const UFLAG_IP_MODE_SHIFT = 3;
 
 /**
  * Shared default stream runners stub (zero allocations). */
+const noopStreamRunner = (): Promise<void> => RESOLVED_VOID;
 const DEFAULT_STREAM_RUNNERS: WebStreamRunners = Object.freeze({
-  runTextStream: () => RESOLVED_VOID,
-  runSSEStream: () => RESOLVED_VOID,
-  runNDJSONStream: () => RESOLVED_VOID,
+  runTextStream: noopStreamRunner,
+  runSSEStream: noopStreamRunner,
+  runNDJSONStream: noopStreamRunner,
 });
 
 /**
@@ -103,7 +104,6 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
   declare private readonly _server?: BunServerLike;
   declare private readonly _info?: DenoServeHandlerInfoLike;
 
-  declare private _resolvedIp?: string;
   declare private _uFlags: number;
   declare private _trackedPromises?: Promise<unknown>[];
 
@@ -113,6 +113,10 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
     executionCtx?: unknown,
     options?: UniversalContextOptions
   ) {
+    const req = request as Partial<Request> | null | undefined;
+    if (!req || typeof req.url !== 'string' || typeof req.method !== 'string') {
+      throw new TypeError('Expected Request');
+    }
     const proxy = options?.proxy ?? false;
     let env: Env | undefined;
     let executionContext: UniversalExecutionContext | undefined;
@@ -121,47 +125,40 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
     let ipMode: number = IP_MODE_NONE;
 
     // Disambiguate the 5 invocation shapes in O(1)
+    const edgeOrNone = proxy === false ? IP_MODE_NONE : IP_MODE_EDGE_HEADERS;
     if (executionCtx !== undefined) {
-      // Shape 1: 3-argument invocation (Cloudflare Workers: req, env, ctx)
       env = envOrServerOrInfoOrCtx as Env;
       if (executionCtx !== null && typeof executionCtx === 'object') {
         executionContext = executionCtx as UniversalExecutionContext;
       }
-      ipMode = proxy === false ? IP_MODE_NONE : IP_MODE_EDGE_HEADERS;
+      ipMode = edgeOrNone;
     } else if (
       envOrServerOrInfoOrCtx !== undefined &&
       envOrServerOrInfoOrCtx !== null &&
       typeof envOrServerOrInfoOrCtx === 'object'
     ) {
-      // Shape 2: Vercel Edge / ExecutionContext (req, ctx)
-      if (typeof (envOrServerOrInfoOrCtx as { waitUntil?: unknown }).waitUntil === 'function') {
+      const target = envOrServerOrInfoOrCtx as {
+        waitUntil?: unknown;
+        requestIP?: unknown;
+        remoteAddr?: unknown;
+      };
+      if (typeof target.waitUntil === 'function') {
         executionContext = envOrServerOrInfoOrCtx as UniversalExecutionContext;
-        ipMode = proxy === false ? IP_MODE_NONE : IP_MODE_EDGE_HEADERS;
-      }
-      // Shape 3: Bun Server (req, server)
-      else if (typeof (envOrServerOrInfoOrCtx as { requestIP?: unknown }).requestIP === 'function') {
+        ipMode = edgeOrNone;
+      } else if (typeof target.requestIP === 'function') {
         server = envOrServerOrInfoOrCtx as BunServerLike;
         ipMode = IP_MODE_BUN;
-      }
-      // Shape 4: Deno ServeHandlerInfo (req, info)
-      else if (
-        'remoteAddr' in envOrServerOrInfoOrCtx &&
-        typeof (envOrServerOrInfoOrCtx as { remoteAddr?: unknown }).remoteAddr === 'object'
-      ) {
+      } else if ('remoteAddr' in target && typeof target.remoteAddr === 'object') {
         info = envOrServerOrInfoOrCtx as DenoServeHandlerInfoLike;
         ipMode = IP_MODE_DENO;
-      }
-      // Shape 4-alt: Cloudflare Workers bindings without 3rd ctx argument (req, env)
-      else {
+      } else {
         env = envOrServerOrInfoOrCtx as Env;
-        ipMode = proxy === false ? IP_MODE_NONE : IP_MODE_EDGE_HEADERS;
+        ipMode = edgeOrNone;
       }
     } else {
-      // Shape 5: 1-argument invocation (Standard Web fetch / Node 22+ / Unit tests)
       ipMode = proxy === false ? IP_MODE_NONE : IP_MODE_STANDARD_HEADERS;
     }
 
-    // Validate CIDR proxy trust on edge runtimes lacking socket peer address
     if (ipMode === IP_MODE_EDGE_HEADERS && Array.isArray(proxy)) {
       throw new Error(
         "proxy: ['<cidr>', ...] is not supported on edge runtimes without a socket peer address. " +
@@ -182,7 +179,6 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
     this._proxy = proxy;
     this._server = server;
     this._info = info;
-    this._resolvedIp = undefined;
     this._uFlags = (options?.isProduction ?? true ? UFLAG_IS_PRODUCTION : 0) | (ipMode << UFLAG_IP_MODE_SHIFT);
     this._trackedPromises = undefined;
   }
@@ -197,31 +193,27 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
    * closure allocations occur.
    */
   override get ip(): string {
-    if (this._resolvedIp !== undefined) {
-      return this._resolvedIp;
-    }
-    return (this._resolvedIp = this._computeClientIp());
+    return this._getCachedIp() ?? this._setCachedIp(this._computeClientIp());
   }
 
   private _computeClientIp(): string {
-    switch (this._uFlags >>> UFLAG_IP_MODE_SHIFT) {
+    const mode = this._uFlags >>> UFLAG_IP_MODE_SHIFT;
+    switch (mode) {
       case IP_MODE_NONE: {
         if ((this._uFlags & (UFLAG_IS_PRODUCTION | UFLAG_IP_WARNED)) === 0) {
           this._uFlags |= UFLAG_IP_WARNED;
           console.warn(
-            '[nextrush/universal] ctx.ip is an empty string because proxy is false (the default) ' +
-              'on an environment without socket peer fallback. If this application is deployed ' +
-              'behind a reverse proxy or Cloudflare, configure { proxy: 1 } to enable header resolution.'
+            '[nextrush/universal] ctx.ip is an empty string because proxy is false (default); configure { proxy: 1 } behind a proxy.'
           );
         }
         return '';
       }
-      case IP_MODE_BUN: {
-        const direct = this._server?.requestIP(this._req)?.address ?? '';
-        return this._proxy === false ? direct : getClientIp(this._req, direct, this._proxy);
-      }
+      case IP_MODE_BUN:
       case IP_MODE_DENO: {
-        const direct = this._info?.remoteAddr?.hostname ?? '';
+        const direct =
+          mode === IP_MODE_BUN
+            ? (this._server?.requestIP(this._req)?.address ?? '')
+            : (this._info?.remoteAddr?.hostname ?? '');
         return this._proxy === false ? direct : getClientIp(this._req, direct, this._proxy);
       }
       case IP_MODE_EDGE_HEADERS: {
@@ -254,17 +246,15 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
     }
 
     // 2. Vercel / Next.js global request context symbols
-    type GlobalRequestContextStore = Record<
-      symbol,
-      { get?: () => { waitUntil?: (p: Promise<unknown>) => void } }
-    >;
+    const getGlobalCtx = (key: string) =>
+      (
+        globalThis as unknown as Record<
+          symbol,
+          { get?: () => { waitUntil?: (p: Promise<unknown>) => void } }
+        >
+      )[Symbol.for(key)]?.get?.();
     const globalContext =
-      (globalThis as unknown as GlobalRequestContextStore)[
-        Symbol.for('@vercel/request-context')
-      ]?.get?.() ??
-      (globalThis as unknown as GlobalRequestContextStore)[
-        Symbol.for('@next/request-context')
-      ]?.get?.();
+      getGlobalCtx('@vercel/request-context') ?? getGlobalCtx('@next/request-context');
 
     if (globalContext && typeof globalContext.waitUntil === 'function') {
       globalContext.waitUntil(promise);

@@ -16,6 +16,7 @@ import {
   ServerStartError,
 } from '@nextrush/runtime';
 import type { AdapterContextFactory, HandlerOptions, ProxyTrust, ServerAdapter } from '@nextrush/types';
+import { totalmem } from 'node:os';
 import { createBunContext } from './context';
 import type { BunContext } from './context';
 
@@ -95,6 +96,18 @@ export interface ServeOptions {
   idleTimeout?: number;
 
   /**
+   * Enable OS `SO_REUSEPORT` for multi-worker port sharing when supported.
+   * @default undefined
+   */
+  reusePort?: boolean;
+
+  /**
+   * Opt-in adaptive CoDel-style load shedding under event-loop delay or RSS pressure.
+   * @default undefined
+   */
+  loadShedding?: boolean | LoadSheddingOptions;
+
+  /**
    * Development mode (enables additional logging)
    * @default false
    */
@@ -130,6 +143,15 @@ export interface ServeOptions {
    * @default undefined (no signal handler installed)
    */
   gracefulShutdown?: boolean | GracefulShutdownOptions;
+}
+
+export interface LoadSheddingOptions {
+  /** Event-loop delay threshold in milliseconds before shedding with 503. @default 50 */
+  maxEventLoopDelayMs?: number;
+  /** Fraction of total host RAM (`rss / os.totalmem()`) above which to shed. @default undefined */
+  maxRssRatio?: number;
+  /** Request paths always allowed through during overload. @default ['/livez', '/readyz'] */
+  bypassPaths?: readonly string[];
 }
 
 /**
@@ -263,11 +285,41 @@ export function createHandler(app: Application, options: HandlerOptions = {}): B
  * is deliberately no second drain implementation for the signal path (F-06,
  * mirroring the Node adapter).
  */
+function createLoadShedder(cfg: boolean | LoadSheddingOptions | undefined) {
+  if (!cfg) return undefined;
+  const opts = cfg === true ? {} : cfg;
+  const maxDelay = opts.maxEventLoopDelayMs ?? 50;
+  const maxRss = opts.maxRssRatio;
+  const bypass = new Set(opts.bypassPaths ?? ['/livez', '/readyz']);
+  const memCap = maxRss !== undefined ? totalmem() * maxRss : 0;
+  let expectedAt = performance.now() + 25;
+  let overloaded = false;
+  const timer = setInterval(() => {
+    const now = performance.now();
+    overloaded = now - expectedAt > maxDelay;
+    expectedAt = now + 25;
+  }, 25);
+  (timer as unknown as { unref?: () => void }).unref?.();
+  return {
+    stop: (): void => {
+      clearInterval(timer);
+    },
+    sheds: (rawUrl: string): boolean => {
+      const q = rawUrl.indexOf('?');
+      if (bypass.has(q === -1 ? rawUrl : rawUrl.slice(0, q))) return false;
+      if (overloaded || performance.now() - expectedAt > maxDelay) return true;
+      return memCap > 0 && process.memoryUsage().rss > memCap;
+    },
+  };
+}
+
 async function drainAndClose(
   server: ReturnType<typeof Bun.serve>,
   app: Application,
-  shutdownTimeout: number
+  shutdownTimeout: number,
+  stopShedder?: () => void
 ): Promise<void> {
+  stopShedder?.();
   // 1. Stop accepting new connections. Bun's promise resolves once in-flight
   // requests finish (verified on 1.4.3), so it doubles as the drain wait — no
   // JS counter and no resolve slot are needed.
@@ -306,10 +358,11 @@ function buildCloseWithGracefulShutdown(params: {
   app: Application;
   shutdownTimeout: number;
   gracefulShutdown: ServeOptions['gracefulShutdown'];
+  stopShedder?: () => void;
 }): () => Promise<void> {
-  const { server, app, shutdownTimeout, gracefulShutdown } = params;
+  const { server, app, shutdownTimeout, gracefulShutdown, stopShedder } = params;
 
-  const close = (): Promise<void> => drainAndClose(server, app, shutdownTimeout);
+  const close = (): Promise<void> => drainAndClose(server, app, shutdownTimeout, stopShedder);
 
   if (!gracefulShutdown) {
     return close;
@@ -397,15 +450,27 @@ export async function serve(
     );
   }
 
-  // F-07: serve composes the SAME handler createHandler produces (with timeout).
-  // No per-request wrapper: Bun's `stop()` promise reports drain completion.
   const baseHandler = createHandler(app, { timeout, logger });
+  const shedder = createLoadShedder(options.loadShedding);
+  const fetchHandler: BunFetchHandler = shedder
+    ? (req, srv) => {
+        const u = req.url;
+        const slash = u.indexOf('/', u.indexOf('://') + 3);
+        if (shedder.sheds(slash === -1 ? '/' : u.slice(slash))) {
+          return new Response('{"error":"Service Unavailable"}', {
+            status: 503,
+            headers: { 'Content-Type': 'application/json', 'Retry-After': '1' },
+          });
+        }
+        return baseHandler(req, srv);
+      }
+    : baseHandler;
 
   // Build Bun.serve options
   const bunOptions: Parameters<typeof Bun.serve>[0] = {
     port,
     hostname: host,
-    fetch: baseHandler,
+    fetch: fetchHandler,
     development,
   };
 
@@ -422,6 +487,9 @@ export async function serve(
   bunOptions.maxRequestBodySize = maxRequestBodySize;
   if (typeof options.idleTimeout === 'number') {
     (bunOptions as unknown as Record<string, unknown>).idleTimeout = options.idleTimeout;
+  }
+  if (options.reusePort !== undefined) {
+    (bunOptions as unknown as Record<string, unknown>).reusePort = options.reusePort;
   }
 
   // Add error handler
@@ -467,6 +535,7 @@ export async function serve(
       app,
       shutdownTimeout,
       gracefulShutdown,
+      stopShedder: shedder?.stop,
     }),
     reload: (newOptions?: Partial<ServeOptions>) => {
       server.reload({

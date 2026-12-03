@@ -42,9 +42,9 @@ function serializeCause(cause: unknown, seen: Set<unknown>, depth: number): unkn
 
   const err = cause as { name?: unknown; message?: unknown; code?: unknown; cause?: unknown };
   const out: Record<string, unknown> = {};
-  if (typeof err.name === 'string') out.name = err.name;
-  if (typeof err.message === 'string') out.message = err.message;
-  if (typeof err.code === 'string') out.code = err.code;
+  for (const k of ['name', 'message', 'code'] as const) {
+    if (typeof err[k] === 'string') out[k] = err[k];
+  }
 
   const nested = serializeCause(err.cause, seen, depth + 1);
   if (nested !== undefined) out.cause = nested;
@@ -145,9 +145,9 @@ export class NextRushError extends Error {
     // Correlation identifiers are safe to surface and are the primary handle
     // for cross-service debugging (audit E-5). Only emitted when set, so the
     // default serialized shape is unchanged.
-    if (this.requestId !== undefined) json.requestId = this.requestId;
-    if (this.traceId !== undefined) json.traceId = this.traceId;
-    if (this.timestamp !== undefined) json.timestamp = this.timestamp;
+    for (const k of ['requestId', 'traceId', 'timestamp'] as const) {
+      if (this[k] !== undefined) json[k] = this[k];
+    }
 
     return json;
   }
@@ -177,18 +177,18 @@ export class NextRushError extends Error {
     json: Record<string, unknown>,
     build: (message: string, options: HydrateOptions) => T
   ): T {
+    const s = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
     const status = typeof json.status === 'number' ? json.status : 500;
-    const message = typeof json.message === 'string' ? json.message : getHttpStatusMessage(status);
-    return build(message, {
+    return build(s(json.message) ?? getHttpStatusMessage(status), {
       status,
-      code: typeof json.code === 'string' ? json.code : undefined,
+      code: s(json.code),
       details:
         json.details !== null && typeof json.details === 'object'
           ? (json.details as Record<string, unknown>)
           : undefined,
-      requestId: typeof json.requestId === 'string' ? json.requestId : undefined,
-      traceId: typeof json.traceId === 'string' ? json.traceId : undefined,
-      timestamp: typeof json.timestamp === 'string' ? json.timestamp : undefined,
+      requestId: s(json.requestId),
+      traceId: s(json.traceId),
+      timestamp: s(json.timestamp),
     });
   }
 
@@ -294,14 +294,7 @@ export class HttpError extends NextRushError {
   static override fromJSON(json: Record<string, unknown>): HttpError {
     return NextRushError.hydrate(
       json,
-      (message, options) =>
-        new HttpError(options.status ?? 500, message, {
-          code: options.code,
-          details: options.details,
-          requestId: options.requestId,
-          traceId: options.traceId,
-          timestamp: options.timestamp,
-        })
+      (message, options) => new HttpError(options.status ?? 500, message, options)
     );
   }
 }

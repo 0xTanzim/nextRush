@@ -77,6 +77,10 @@ export function settleHandlerReturn(ctx: Context, value: unknown): void | Promis
  * default `Content-Type`.
  */
 function adoptResponse(ctx: Context, response: Response): void | Promise<void> {
+  const adoptFast = (ctx as unknown as { _adoptWebResponse?: (res: Response) => boolean })
+    ._adoptWebResponse;
+  if (adoptFast?.call(ctx, response)) return;
+
   ctx.status = response.status;
 
   const cookies: string[] = [];

@@ -34,6 +34,18 @@ const LOWERCASE_S = 0x73;
 const HL_CONTENT_LENGTH = 1 << 0;
 const HL_CONTENT_TYPE = 1 << 1;
 const HL_MULTI = 1 << 2;
+const HL_SET_COOKIE = 1 << 3;
+
+export function specialHeaderMask(field: string): number {
+  const f0 = field.charCodeAt(0) | 0x20;
+  if (f0 === LOWERCASE_C) {
+    if (field.length === 14 && sameHeaderName(field, CONTENT_LENGTH)) return HL_CONTENT_LENGTH;
+    if (field.length === 12 && sameHeaderName(field, CONTENT_TYPE)) return HL_CONTENT_TYPE;
+  } else if (f0 === LOWERCASE_S && field.length === 10 && sameHeaderName(field, SET_COOKIE)) {
+    return HL_SET_COOKIE;
+  }
+  return 0;
+}
 
 /**
  * Whether two header names are equal ignoring ASCII case, without allocating.
@@ -101,26 +113,12 @@ export class HeaderList {
    *   array replaces the field and then contributes each element in order.
    */
   set(field: string, value: string | string[]): void {
-    const flen = field.length;
-    const f0 = field.charCodeAt(0) | 0x20;
-    // WHY: Pre-gate content-length / content-type / set-cookie behind 1-cycle first-char compare so
-    // non-c/s headers (`X-*`, `Vary`, `Location`, etc.) skip 3 length+folding comparisons.
-    let isCl = false;
-    let isCt = false;
-    let isSc = false;
-    if (f0 === LOWERCASE_C) {
-      if (flen === 14) isCl = sameHeaderName(field, CONTENT_LENGTH);
-      else if (flen === 12) isCt = sameHeaderName(field, CONTENT_TYPE);
-    } else if (f0 === LOWERCASE_S && flen === 10) {
-      isSc = sameHeaderName(field, SET_COOKIE);
-    }
-
+    const special = specialHeaderMask(field);
     if (Array.isArray(value)) {
       this.remove(field);
       if (value.length > 0) {
-        if (isCl) this._flags |= HL_CONTENT_LENGTH;
-        if (isCt) this._flags |= HL_CONTENT_TYPE;
-        if (value.length > 1 || isSc) {
+        this._flags |= special & (HL_CONTENT_LENGTH | HL_CONTENT_TYPE);
+        if (value.length > 1 || (special & HL_SET_COOKIE) !== 0) {
           this._flags |= HL_MULTI;
         }
         for (const item of value) {
@@ -130,11 +128,10 @@ export class HeaderList {
       return;
     }
 
-    if (isCl) this._flags |= HL_CONTENT_LENGTH;
-    else if (isCt) this._flags |= HL_CONTENT_TYPE;
-    else if (flen === 9 && field === '__proto__') this._flags |= HL_MULTI;
+    this._flags |= special & (HL_CONTENT_LENGTH | HL_CONTENT_TYPE);
+    if (field.length === 9 && field === '__proto__') this._flags |= HL_MULTI;
 
-    if (isSc) {
+    if ((special & HL_SET_COOKIE) !== 0) {
       this._flags |= HL_MULTI;
       this._append(field, value);
       return;
@@ -142,31 +139,17 @@ export class HeaderList {
 
     const names = this._names;
     const values = this._values;
-    const len = names.length;
-    if (len > 0) {
-      const fLast = field.charCodeAt(flen - 1) | 0x20;
-      for (let index = 0; index < len; index += 1) {
-        const existing = names[index];
-        if (
-          existing !== undefined &&
-          (existing === field ||
-            (existing.length === flen &&
-              (existing.charCodeAt(flen - 1) | 0x20) === fLast &&
-              sameHeaderName(existing, field)))
-        ) {
-          names[index] = field;
-          values[index] = value;
-          return;
-        }
-      }
+    const idx = this.firstIndex(field);
+    if (idx !== -1) {
+      names[idx] = field;
+      values[idx] = value;
+      return;
     }
     names.push(field);
     values.push(value);
   }
 
-  /**
-   * Fast-path removal for `content-length` on body rewrite: 1-cycle skip when absent (`@internal`).
-   */
+  /** Fast-path removal for `content-length` on body rewrite: 1-cycle skip when absent (`@internal`). */
   removeContentLength(): void {
     if ((this._flags & HL_CONTENT_LENGTH) === 0) return;
     this.remove(CONTENT_LENGTH);
@@ -184,16 +167,18 @@ export class HeaderList {
     for (let i = 0; i < len; i++) {
       const name = names[i];
       const val = values[i];
-      if (name === undefined || val === undefined || name === field || sameHeaderName(name, field)) {
+      if (name === undefined || val === undefined || sameHeaderName(name, field)) {
         continue;
       }
       names[writeIdx] = name;
       values[writeIdx] = val;
       writeIdx += 1;
-      if (isHeaderField(name, CONTENT_LENGTH, LOWERCASE_C)) newFlags |= HL_CONTENT_LENGTH;
-      else if (isHeaderField(name, CONTENT_TYPE, LOWERCASE_C)) newFlags |= HL_CONTENT_TYPE;
-      else if (isHeaderField(name, SET_COOKIE, LOWERCASE_S)) newFlags |= HL_MULTI;
-      else if ((this._flags & HL_MULTI) !== 0 && hasEarlierName(names, writeIdx - 1, name)) {
+      const special = specialHeaderMask(name);
+      newFlags |= special & (HL_CONTENT_LENGTH | HL_CONTENT_TYPE);
+      if (
+        (special & HL_SET_COOKIE) !== 0 ||
+        ((this._flags & HL_MULTI) !== 0 && this.firstIndex(name) < writeIdx - 1)
+      ) {
         newFlags |= HL_MULTI;
       }
     }
@@ -218,15 +203,12 @@ export class HeaderList {
     const names = this._names;
     const len = names.length;
     if (len === 0) return [];
-
     const values = this._values;
     const out: string[] = [];
     for (let i = 0; i < len; i++) {
       const name = names[i];
       const val = values[i];
-      if (name !== undefined && val !== undefined && (name === field || sameHeaderName(name, field))) {
-        out.push(val);
-      }
+      if (name !== undefined && val !== undefined && sameHeaderName(name, field)) out.push(val);
     }
     return out;
   }
@@ -236,58 +218,44 @@ export class HeaderList {
     const names = this._names;
     const len = names.length;
     if (len === 0) return undefined;
-
     const values = this._values;
     const out: MutableHeaderEntry[] = [];
     for (let i = 0; i < len; i++) {
       const name = names[i];
       const val = values[i];
-      if (name !== undefined && val !== undefined) {
-        out.push([name, val]);
-      }
+      if (name !== undefined && val !== undefined) out.push([name, val]);
     }
     return out.length === 0 ? undefined : out;
   }
 
   private firstIndex(field: string): number {
     const names = this._names;
-    const len = names.length;
-    for (let i = 0; i < len; i++) {
-      const name = names[i];
-      if (name !== undefined && (name === field || sameHeaderName(name, field))) return i;
+    const flen = field.length;
+    const fLast = flen > 0 ? field.charCodeAt(flen - 1) | 0x20 : 0;
+    for (let i = 0; i < names.length; i++) {
+      const existing = names[i];
+      if (
+        existing !== undefined &&
+        (existing === field ||
+          (existing.length === flen &&
+            (existing.charCodeAt(flen - 1) | 0x20) === fLast &&
+            sameHeaderName(existing, field)))
+      ) {
+        return i;
+      }
     }
     return -1;
   }
 
   private _append(field: string, value: string): void {
-    const names = this._names;
-    const values = this._values;
-    const len = names.length;
-    // Reuse the casing already recorded for this field so a multi-value field
-    // flushes under one name, whatever casing each write used.
-    for (let i = 0; i < len; i++) {
-      const existing = names[i];
-      if (existing !== undefined && (existing === field || sameHeaderName(existing, field))) {
-        names.push(existing);
-        values.push(value);
-        return;
-      }
-    }
-    names.push(field);
-    values.push(value);
+    const idx = this.firstIndex(field);
+    this._names.push(idx !== -1 ? this._names[idx]! : field);
+    this._values.push(value);
   }
-}
-
-function hasEarlierName(names: readonly string[], beforeCount: number, field: string): boolean {
-  for (let i = 0; i < beforeCount; i++) {
-    const existing = names[i];
-    if (existing !== undefined && sameHeaderName(existing, field)) return true;
-  }
-  return false;
 }
 
 /** Constant-time length + first-char check before full ASCII case-insensitive fold. */
-function isHeaderField(field: string, expected: string, firstLower: number): boolean {
+export function isHeaderField(field: string, expected: string, firstLower: number): boolean {
   return (
     field.length === expected.length &&
     (field.charCodeAt(0) | 0x20) === firstLower &&

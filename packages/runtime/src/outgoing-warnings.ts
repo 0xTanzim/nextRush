@@ -31,8 +31,6 @@ export function warnDiscardedWriteOnce(field: string): void {
   if (warnedDiscardedWrite) return;
   warnedDiscardedWrite = true;
   console.warn(
-    `[@nextrush/runtime] discarding '${field}': the response was already flushed, so the write was ` +
-      `not sent. Change the response from middleware that runs before the flush, or guard on ` +
-      `ctx.responded. Later discarded writes in this process are not reported.`
+    `[@nextrush/runtime] discarding '${field}': response already flushed; guard on ctx.responded.`
   );
 }

@@ -40,7 +40,7 @@ function checkDoubleResponse(warn: boolean, ctx: Context, index: number): void {
   }
 }
 
-function invokeEntryStep(mw: Middleware, ctx: Context, nextFn: Next): Promise<void> {
+export function invokeEntryStep(mw: Middleware, ctx: Context, nextFn: Next): Promise<void> {
   if (ctx.setNext) {
     ctx.setNext(nextFn);
   }
@@ -75,19 +75,27 @@ export function invokeUnrolledStep(
   if (stepNext !== undefined && ctx.setNext) {
     ctx.setNext(stepNext);
   }
+  const canRestore = restoreNext !== undefined && ctx.setNext !== undefined;
   try {
     const result = (mw as (ctx: Context, next?: Next) => Promise<void> | void)(ctx, stepNext);
     if (result === undefined || result === RESOLVED) {
-      if (restoreNext !== undefined && ctx.setNext) {
-        ctx.setNext(restoreNext);
-      }
+      if (canRestore) ctx.setNext!(restoreNext);
       return RESOLVED;
     }
-    return Promise.resolve(result);
+    const promise = Promise.resolve(result);
+    if (!canRestore) return promise;
+    return promise.then(
+      (v) => {
+        ctx.setNext!(restoreNext);
+        return v;
+      },
+      (err: unknown) => {
+        ctx.setNext!(restoreNext);
+        throw err;
+      }
+    );
   } catch (err: unknown) {
-    if (restoreNext !== undefined && ctx.setNext) {
-      ctx.setNext(restoreNext);
-    }
+    if (canRestore) ctx.setNext!(restoreNext);
     return rejectSyncError(err);
   }
 }
@@ -97,9 +105,7 @@ export function invokeUnrolledStep(
  */
 export function emitDoubleResponseWarning(index: number): void {
   console.warn(
-    `[nextrush] Middleware at index ${String(index)} called next() after the response was already committed. ` +
-      'Downstream middleware may attempt to write to an already-finished response. ' +
-      'Either await next() to delegate downstream, or send a response without calling next().'
+    `[nextrush] Middleware at index ${String(index)} called next() after the response was already committed.`
   );
 }
 
@@ -167,53 +173,6 @@ export function createTwoMiddlewareRunner(
         checkDoubleResponse(warnDoubleResponse, ctx, 1);
         return finishUnrolledChain(ctx, next);
       };
-      return invokeUnrolledStep(second, ctx, next1, next0);
-    };
-
-    return invokeEntryStep(first, ctx, next0);
-  };
-}
-
-/**
- * Fast-path runner for exactly three middleware.
- * When `terminalLast` is true, omits `next2` and invokes `third(ctx)` without `next`.
- */
-export function createThreeMiddlewareRunner(
-  first: Middleware,
-  second: Middleware,
-  third: Middleware,
-  warnDoubleResponse: boolean,
-  terminalLast = false
-): ComposedMiddleware {
-  return function composedThree(ctx: Context, next?: Next): Promise<void> {
-    let calledMask = 0;
-
-    const next1 = (): Promise<void> => {
-      if ((calledMask & 2) !== 0) {
-        return rejectMultipleNext();
-      }
-      calledMask |= 2;
-      checkDoubleResponse(warnDoubleResponse, ctx, 1);
-      if (terminalLast) {
-        return invokeUnrolledStep(third, ctx, undefined, next1);
-      }
-      const next2 = (): Promise<void> => {
-        if ((calledMask & 4) !== 0) {
-          return rejectMultipleNext();
-        }
-        calledMask |= 4;
-        checkDoubleResponse(warnDoubleResponse, ctx, 2);
-        return finishUnrolledChain(ctx, next);
-      };
-      return invokeUnrolledStep(third, ctx, next2, next1);
-    };
-
-    const next0 = (): Promise<void> => {
-      if ((calledMask & 1) !== 0) {
-        return rejectMultipleNext();
-      }
-      calledMask |= 1;
-      checkDoubleResponse(warnDoubleResponse, ctx, 0);
       return invokeUnrolledStep(second, ctx, next1, next0);
     };
 

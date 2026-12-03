@@ -38,7 +38,7 @@ import {
 } from './segment-trie';
 import { mergeContributions, readContribution } from './route-metadata';
 import { createRedirectHandler, type RedirectStatus } from './redirect';
-import { uriAliasFor } from './canonicalize';
+import { hasDotSegment, uriAliasFor } from './canonicalize';
 
 export interface RegistrationState {
   readonly root: TrieNode;
@@ -49,6 +49,7 @@ export interface RegistrationState {
   readonly routeDefinitions: RouteDefinition[];
   maxDepth: number;
   dodTable?: unknown;
+  hasUnsafeStaticKey?: boolean;
 }
 
 /**
@@ -96,8 +97,13 @@ function setStaticWithOptionalHead(
     let map = state.staticRoutes.get(m);
     if (!map) state.staticRoutes.set(m, (map = new Map<string, HandlerEntry>()));
     map.set(key, e);
-    if (m === 'GET') state.staticGet?.set(key, e);
-    else if (m === 'POST') state.staticPost?.set(key, e);
+    if (m === 'GET' || m === 'POST') {
+      if (hasDotSegment(key) || key.includes('//') || key.includes('%')) {
+        state.hasUnsafeStaticKey = true;
+      }
+      if (m === 'GET') state.staticGet?.set(key, e);
+      else state.staticPost?.set(key, e);
+    }
   };
   put(method, entry);
   if (derivedHead !== undefined) put('HEAD', derivedHead);
@@ -169,8 +175,7 @@ export function addRoute(
         // process.env / console.warn usage that was here.
         throw new Error(
           `Route param name conflict at "${normalized}": ":${String(seg.paramName)}" ` +
-            `conflicts with existing ":${String(node.paramChild.paramName)}" at the same ` +
-            `position. Use the same param name for this segment across all routes.`
+            `conflicts with existing ":${String(node.paramChild.paramName)}" at the same position.`
         );
       }
       node = node.paramChild;
@@ -234,20 +239,12 @@ export function addRoute(
     executor,
     directSyncHandler: combinedMiddleware.length === 0 ? finalHandler : undefined,
     autoHead: false,
-    // Retained so a mount into a parent router re-emits this route's metadata
-    // losslessly (see composition.ts copyRoutes). Never read at dispatch time.
     metadata: mergedMetadata,
   };
 
-  // Detect duplicate route registration. A derived HEAD entry is not a
-  // duplicate — an explicit `router.head()` replaces it, in either
-  // registration order.
   const existing = node.handlers.get(method);
   if (existing && !(method === 'HEAD' && existing.autoHead)) {
-    throw new Error(
-      `Route conflict: ${method} ${normalized} is already registered. ` +
-        'Remove the duplicate or use a different path.'
-    );
+    throw new Error(`Route conflict: ${method} ${normalized} is already registered.`);
   }
 
   node.handlers.set(method, handlerEntry);
@@ -255,10 +252,6 @@ export function addRoute(
   else if (method === 'POST') node.postEntry = handlerEntry;
   state.dodTable = undefined;
 
-  // Populate static route hash map for O(1) lookup. Method-nested (HP-9): the
-  // outer map is keyed by method, the inner by the (lowercased, unless
-  // case-sensitive) path — so matching selects the inner map by method and
-  // probes by the raw path with no per-request key-string concatenation.
   const hasParams = segments.some((s) => s.type === NodeType.PARAM || s.type === NodeType.WILDCARD);
   const staticKey = hasParams
     ? undefined
@@ -268,13 +261,7 @@ export function addRoute(
 
   let derivedHead: HandlerEntry | undefined;
   if (method === 'GET' && !node.handlers.has('HEAD')) {
-    derivedHead = {
-      handler: finalHandler,
-      middleware: combinedMiddleware,
-      executor,
-      directSyncHandler: combinedMiddleware.length === 0 ? finalHandler : undefined,
-      autoHead: true,
-    };
+    derivedHead = { ...handlerEntry, autoHead: true, metadata: undefined };
     node.handlers.set('HEAD', derivedHead);
   }
 

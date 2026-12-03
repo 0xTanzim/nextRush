@@ -49,23 +49,35 @@ export const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
  * validation inside Bun/JSC (`-32.9%`) and Undici (`-22.9%`) while keeping each
  * constructed `Response.headers` cleanly isolated.
  */
-const STATIC_JSON_HEADERS: HeadersInit =
-  typeof Headers === 'function'
-    ? new Headers({ 'Content-Type': JSON_CONTENT_TYPE })
-    : Object.freeze({ 'Content-Type': JSON_CONTENT_TYPE });
-const STATIC_TEXT_HEADERS: HeadersInit =
-  typeof Headers === 'function'
-    ? new Headers({ 'Content-Type': TEXT_CONTENT_TYPE })
-    : Object.freeze({ 'Content-Type': TEXT_CONTENT_TYPE });
-const STATIC_HTML_HEADERS: HeadersInit =
-  typeof Headers === 'function'
-    ? new Headers({ 'Content-Type': HTML_CONTENT_TYPE })
-    : Object.freeze({ 'Content-Type': HTML_CONTENT_TYPE });
+function makeStaticHeaders(contentType: string): HeadersInit {
+  return typeof Headers === 'function'
+    ? new Headers({ 'Content-Type': contentType })
+    : Object.freeze({ 'Content-Type': contentType });
+}
+
+export const STATIC_JSON_HEADERS: HeadersInit = makeStaticHeaders(JSON_CONTENT_TYPE);
+export const STATIC_TEXT_HEADERS: HeadersInit = makeStaticHeaders(TEXT_CONTENT_TYPE);
+export const STATIC_HTML_HEADERS: HeadersInit = makeStaticHeaders(HTML_CONTENT_TYPE);
 
 export const STATIC_JSON_200_INIT: ResponseInit = Object.freeze({
   status: 200,
   headers: STATIC_JSON_HEADERS,
 });
+export const STATIC_JSON_201_INIT: ResponseInit = Object.freeze({
+  status: 201,
+  headers: STATIC_JSON_HEADERS,
+});
+export const STATIC_JSON_404_INIT: ResponseInit = Object.freeze({
+  status: 404,
+  headers: STATIC_JSON_HEADERS,
+});
+export const STATIC_JSON_500_INIT: ResponseInit = Object.freeze({
+  status: 500,
+  headers: STATIC_JSON_HEADERS,
+});
+
+export const STATIC_JSON_404_BODY = '{"error":"Not Found"}';
+
 export const STATIC_TEXT_200_INIT: ResponseInit = Object.freeze({
   status: 200,
   headers: STATIC_TEXT_HEADERS,
@@ -75,6 +87,21 @@ export const STATIC_HTML_200_INIT: ResponseInit = Object.freeze({
   headers: STATIC_HTML_HEADERS,
 });
 const STATIC_204_INIT: ResponseInit = Object.freeze({ status: 204 });
+
+export function staticJsonInit(status: number): ResponseInit {
+  if (status === 200) return STATIC_JSON_200_INIT;
+  if (status === 404) return STATIC_JSON_404_INIT;
+  if (status === 201) return STATIC_JSON_201_INIT;
+  if (status === 500) return STATIC_JSON_500_INIT;
+  return { status, headers: STATIC_JSON_HEADERS };
+}
+
+export function staticKindInit(status: number, kind: number): ResponseInit {
+  if (kind <= 1) return staticJsonInit(status);
+  const headers = kind === 2 ? STATIC_TEXT_HEADERS : STATIC_HTML_HEADERS;
+  if (status === 200) return kind === 2 ? STATIC_TEXT_200_INIT : STATIC_HTML_200_INIT;
+  return { status, headers };
+}
 
 /**
  * Owns the Web response state and the response-writing methods for the
@@ -228,6 +255,13 @@ export function writeRedirectResponse(record: OutgoingResponse, url: string, sta
   record.setBody(`Redirecting to ${url}`, TEXT_CONTENT_TYPE);
 }
 
+function commitFallbackRecord(record: OutgoingResponse, fallbackStatus: number): void {
+  record.status = fallbackStatus;
+  if (fallbackStatus >= LAST_RESORT_ERROR_STATUS) {
+    record.setBody(JSON.stringify(unansweredErrorBody(fallbackStatus)), JSON_CONTENT_TYPE);
+  }
+}
+
 /** @internal Shared finalization + flush state transition on an `OutgoingResponse`. */
 export function finishRecordResponse(
   method: string,
@@ -235,26 +269,16 @@ export function finishRecordResponse(
   record: OutgoingResponse,
   stream: ReadableStream<Uint8Array> | undefined
 ): Response {
-  if (!record.committed) {
-    record.status = fallbackStatus;
-    if (fallbackStatus >= LAST_RESORT_ERROR_STATUS) {
-      record.setBody(JSON.stringify(unansweredErrorBody(fallbackStatus)), JSON_CONTENT_TYPE);
-    }
-  }
-
-  if (record.enterFlush()) {
-    let succeeded = false;
-    let built: Response;
-    try {
-      built = buildResponse(method, record, stream);
-      succeeded = true;
-    } finally {
-      record.finishFlush(succeeded);
-    }
+  if (!record.committed) commitFallbackRecord(record, fallbackStatus);
+  if (!record.enterFlush()) return buildResponse(method, record, stream);
+  let succeeded = false;
+  try {
+    const built = buildResponse(method, record, stream);
+    succeeded = true;
     return built;
+  } finally {
+    record.finishFlush(succeeded);
   }
-
-  return buildResponse(method, record, stream);
 }
 
 /** Whether a prepared body is a byte stream rather than a serialized body. */
@@ -273,33 +297,6 @@ function toRecordedBody(body: BodyInit | null): string | Uint8Array | null {
  * Construct a Web `Response` from parallel header arrays when no multi-value
  * header (`Set-Cookie` / array) is present.
  */
-function buildHeaderRecordResponse(
-  status: number,
-  body: BodyInit | null,
-  contentType: string | undefined,
-  names: readonly string[],
-  values: readonly string[],
-  extraCount: number,
-  hasExplicitContentType: boolean
-): Response {
-  const headerRecord: Record<string, string> = {};
-  for (let i = 0; i < extraCount; i++) {
-    const name = names[i];
-    const value = values[i];
-    if (name !== undefined && value !== undefined) {
-      headerRecord[name] = value;
-    }
-  }
-  if (contentType !== undefined && !hasExplicitContentType) {
-    headerRecord['Content-Type'] = contentType;
-  }
-  return new Response(body, { status, headers: headerRecord });
-}
-
-/**
- * Turn the record into a `Response`, preserving every byte-level guarantee the
- * builder had before the record existed.
- */
 function buildResponse(
   method: string,
   record: OutgoingResponse,
@@ -307,23 +304,12 @@ function buildResponse(
 ): Response {
   const status = record.status;
 
-  // A 1xx informational status is not a valid final response status — the Web
-  // `Response` constructor only accepts 200–599 and would otherwise throw an
-  // opaque `RangeError`. Fail with an actionable message instead (audit R-6).
   if (status < 200) {
-    throw new RangeError(
-      `Cannot build a Response with informational (1xx) status ${String(status)}; ` +
-        `1xx responses are not valid final responses.`
-    );
+    throw new RangeError(`Cannot build Response with 1xx status ${String(status)}`);
   }
 
   const suppressBody = isBodylessResponse(method, status);
 
-  // F-03: a HEAD response SHALL carry the `Content-Length` the equivalent GET
-  // would (RFC 7231 §4.3.2). The body is suppressed, but the length is set from
-  // the would-be body when it is measurable (string / byte body; a stream has
-  // no known length). 204 and 304 legitimately omit it and are excluded, and an
-  // already-set Content-Length (binary bodies set it explicitly) is preserved.
   if (
     suppressBody &&
     method === 'HEAD' &&
@@ -357,17 +343,17 @@ function buildResponse(
   const names = record.extraHeaderNames();
   const values = record.extraHeaderValues();
 
-  // Single-value multi-header fast path: avoids allocating `new Headers()` + N `.append()` calls.
   if (!record.hasMultiHeaders()) {
-    return buildHeaderRecordResponse(
-      status,
-      body,
-      contentType,
-      names,
-      values,
-      extraCount,
-      record.hasExplicitContentType()
-    );
+    const headerRecord: Record<string, string> = {};
+    for (let i = 0; i < extraCount; i++) {
+      const name = names[i];
+      const value = values[i];
+      if (name !== undefined && value !== undefined) headerRecord[name] = value;
+    }
+    if (contentType !== undefined && !record.hasExplicitContentType()) {
+      headerRecord['Content-Type'] = contentType;
+    }
+    return new Response(body, { status, headers: headerRecord });
   }
 
   const headers = new Headers();
@@ -378,8 +364,6 @@ function buildResponse(
       headers.append(name, value);
     }
   }
-  // The body method's content type is a fallback, so an explicit header — before
-  // or after the body method — always wins.
   if (contentType !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', contentType);
   }
@@ -405,8 +389,8 @@ function buildResponse(
  * @returns A Web `Response` with `Content-Type: application/json`.
  */
 export function jsonErrorResponse(status: number, message: string): Response {
-  return new Response(JSON.stringify({ error: message }), {
-    status,
-    headers: { 'Content-Type': JSON_CONTENT_TYPE },
-  });
+  if (status === 404 && message === 'Not Found') {
+    return new Response(STATIC_JSON_404_BODY, STATIC_JSON_404_INIT);
+  }
+  return new Response(JSON.stringify({ error: message }), staticJsonInit(status));
 }

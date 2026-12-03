@@ -10,6 +10,7 @@ import type { Application, Logger } from '@nextrush/core';
 import {
   createBootGate,
   DeadlineScheduler,
+  DEFAULT_BODY_LIMIT,
   DEFAULT_KEEP_ALIVE_TIMEOUT_MS,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
@@ -26,19 +27,17 @@ import {
 } from '@nextrush/types';
 import {
   type IncomingMessage,
-  type OutgoingHttpHeader,
-  type OutgoingHttpHeaders,
   type Server,
   type ServerResponse,
 } from 'node:http';
 import type { Http2SecureServer } from 'node:http2';
-import { createNodeContext } from './context';
-import type { NodeContext, NodeContextOptions } from './context';
+import { totalmem } from 'node:os';
+import { createNodeContext, DRAIN_STATE_KEY } from './context';
+import type { DrainStateRef, NodeContext, NodeContextOptions } from './context';
 import {
   createNodeServer,
   isHttp2Server,
-  safeCloseAllConnections,
-  safeCloseIdleConnections,
+  safeCloseConnections,
 } from './tls-server';
 
 /**
@@ -172,7 +171,34 @@ export interface ServeOptions {
    *
    * @default undefined (no signal handler installed)
    */
+  /**
+   * Maximum Content-Length allowed before rejecting `Expect: 100-continue` with 413.
+   * @default 1048576 (1 MB)
+   */
+  maxBodySize?: number;
+
+  /**
+   * Enable OS `SO_REUSEPORT` for multi-worker port sharing when supported.
+   * @default undefined
+   */
+  reusePort?: boolean;
+
+  /**
+   * Opt-in adaptive CoDel-style load shedding under event-loop delay or RSS pressure.
+   * @default undefined
+   */
+  loadShedding?: boolean | LoadSheddingOptions;
+
   gracefulShutdown?: boolean | GracefulShutdownOptions;
+}
+
+export interface LoadSheddingOptions {
+  /** Event-loop delay threshold in milliseconds before shedding with 503. @default 50 */
+  maxEventLoopDelayMs?: number;
+  /** Fraction of total host RAM (`rss / os.totalmem()`) above which to shed. @default undefined */
+  maxRssRatio?: number;
+  /** Request paths always allowed through during overload. @default ['/livez', '/readyz'] */
+  bypassPaths?: readonly string[];
 }
 
 /**
@@ -216,14 +242,7 @@ export interface ServerInstance {
 }
 
 /**
- * Settle an asynchronous or un-settled Node request with handler timeout guard.
- * Outlined from `createHandler`'s hot `listener` closure so synchronous requests
- * allocate zero timeout/error closures and keep `listener` bytecode tiny.
- */
-const NEXTRUSH_DRAIN_WH = Symbol.for('nextrush.drainWriteHead');
-
-/**
- * Resolve an async dispatch against its handler deadline on Node.js.
+ * Settle an async dispatch against its handler deadline on Node.js.
  *
  * Extracted out of `createHandler` so hot synchronous requests execute zero
  * timeout/error closure setup and use the shared O(1) hashed timing wheel.
@@ -312,20 +331,11 @@ function settleNodeAsyncResponse(
  * disables the handler-level race (pre-F-04 behavior); `server.timeout` is
  * unaffected either way.
  */
-export function createHandler(
+function createNodeHandler(
   app: Application,
   options: HandlerOptions = {},
-  /**
-   * Diagnostic-only, benchmark/test-scoped controls. Never part of the public
-   * `HandlerOptions`/`ServeOptions` contract (D4) — this parameter exists so
-   * `apps/benchmark`'s three-arm timeout experiment can disable the
-   * handler-level `Promise.race` independently of the socket-level
-   * `server.timeout` guard, which `serve()`'s single `timeout` option cannot
-   * express (F-04: one option feeding two consumers makes a two-arm A/B
-   * unattributable to either mechanism). A production call site has no
-   * reason to ever pass this.
-   */
-  diagnostics?: { disableHandlerTimeoutRace?: boolean }
+  diagnostics?: { disableHandlerTimeoutRace?: boolean },
+  drainState?: DrainState
 ): (req: IncomingMessage, res: ServerResponse) => void {
   // The boot barrier for a hand-rolled server: `createHandler(app)` is the
   // documented seam for `createServer(createHandler(app))`, which has no
@@ -339,10 +349,13 @@ export function createHandler(
   const disableHandlerTimeoutRace = diagnostics?.disableHandlerTimeoutRace ?? false;
 
   // Hoist the constant context-options object out of the per-request path
-  // (hot-path review HP-4): `proxy` is fixed for the server's lifetime, so the
-  // object is built once and reused. Frozen so a stray mutation cannot leak across
-  // requests; the NodeContext constructor only reads `options.proxy`.
-  const contextOptions: NodeContextOptions = Object.freeze({ proxy });
+  // (hot-path review HP-4): `proxy` and optional `drainState` ref are fixed for
+  // the server's lifetime, built once, and frozen so no mutation leaks across requests.
+  const rawOptions: NodeContextOptions = { proxy };
+  if (drainState !== undefined) {
+    (rawOptions as unknown as Record<symbol, DrainStateRef>)[DRAIN_STATE_KEY] = drainState;
+  }
+  const contextOptions: NodeContextOptions = Object.freeze(rawOptions);
 
   /**
    * The booted handler, assigned once and read synchronously on every later
@@ -358,47 +371,35 @@ export function createHandler(
    */
   const failRequest = (res: ServerResponse, error: unknown): void => {
     logger.error('Request error:', error);
-
-    if (!res.headersSent) {
-      res.writeHead(500, { 'Content-Type': 'application/json' }).end('{"error":"Internal Server Error"}');
-    }
+    endJson(res, 500, 'Internal Server Error');
   };
 
-  const listener = (req: IncomingMessage, res: ServerResponse): void => {
-    if (handler === undefined) {
-      // First request only. Boot, then re-enter this listener with the handler
-      // resolved; concurrent first requests share the one boot promise, so this
-      // branch cannot double-boot.
-      boot.ensure().then(
-        (booted) => {
-          handler = booted;
-          syncDispatchSafe = app.syncDispatchSafe;
-          listener(req, res);
-        },
-        (error: unknown) => {
-          failRequest(res, error);
-        }
-      );
-      return;
-    }
+  const bootAndDispatch = (req: IncomingMessage, res: ServerResponse): void => {
+    boot.ensure().then(
+      (booted) => {
+        handler = booted;
+        syncDispatchSafe = app.syncDispatchSafe;
+        listener(req, res);
+      },
+      (error: unknown) => {
+        failRequest(res, error);
+      }
+    );
+  };
 
-    const ctx = createNodeContext(req, res, contextOptions);
-    const handlerPromise = handler(ctx);
-
-    // Zero-closure, zero-microtask synchronous fast path: when canonical
-    // RESOLVED_PROMISE settled synchronously AND either the app has no global
-    // middleware (`syncDispatchSafe`) or the response/dispatch already settled
-    // synchronously, flush immediately in this turn (matches WebRunner sync path).
+  const finishOrSettleAsync = (
+    ctx: NodeContext,
+    res: ServerResponse,
+    handlerPromise: Promise<void>
+  ): void => {
     if (
       handlerPromise === RESOLVED_PROMISE &&
-      (syncDispatchSafe ||
-        ctx.responded ||
+      (ctx.responded ||
         (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)
     ) {
       ctx.flushResponse();
       return;
     }
-
     settleNodeAsyncResponse(
       ctx,
       res,
@@ -410,46 +411,40 @@ export function createHandler(
     );
   };
 
+  const listener = (req: IncomingMessage, res: ServerResponse): void => {
+    if (handler === undefined) {
+      bootAndDispatch(req, res);
+      return;
+    }
+
+    const ctx = createNodeContext(req, res, contextOptions);
+    const handlerPromise = handler(ctx);
+    if (handlerPromise === RESOLVED_PROMISE && syncDispatchSafe) {
+      ctx.flushResponse();
+      return;
+    }
+    finishOrSettleAsync(ctx, res, handlerPromise);
+  };
+
   return listener;
 }
 
-/**
- * Mutable drain-state flag shared between the request listener and
- * {@link drainAndClose}. A plain object (not a module-level variable) so each
- * {@link serve} call gets its own independent flag — required for the
- * repeated `serve()`/`close()` cycles the graceful-shutdown suite already
- * exercises in a single process (no cross-instance leakage).
- */
-interface DrainState {
-  /** `true` from the moment a drain begins until teardown completes. */
-  draining: boolean;
+export function createHandler(
+  app: Application,
+  options: HandlerOptions = {},
+  /**
+   * Diagnostic-only, benchmark/test-scoped controls. Never part of the public
+   * `HandlerOptions`/`ServeOptions` contract (D4).
+   */
+  diagnostics?: { disableHandlerTimeoutRace?: boolean }
+): (req: IncomingMessage, res: ServerResponse) => void {
+  return createNodeHandler(app, options, diagnostics);
 }
 
 /**
- * Where {@link serve}'s drain-aware `writeHead` stashes the response's original
- * implementation. A symbol so it cannot collide with a user or middleware
- * property, and a plain reference copy rather than a `bind` so stashing it
- * allocates nothing.
+ * Mutable drain-state flag shared between `NodeContext` and {@link drainAndClose}.
  */
-const ORIGINAL_WRITE_HEAD = Symbol('nextrush.originalWriteHead');
-
-/**
- * Both `writeHead` overloads (`statusCode, statusMessage?, headers?` and
- * `statusCode, headers?`) collapsed into one call signature, so the drain-aware
- * pass-through can forward whatever it received without re-dispatching on
- * overloads.
- */
-type WriteHeadFn = (
-  this: ServerResponse,
-  statusCode: number,
-  arg2?: string | OutgoingHttpHeaders | OutgoingHttpHeader[],
-  arg3?: OutgoingHttpHeaders | OutgoingHttpHeader[]
-) => ServerResponse;
-
-/** A `ServerResponse` carrying the stashed original `writeHead`. */
-type ServerResponseWithOriginalWriteHead = ServerResponse & {
-  [ORIGINAL_WRITE_HEAD]: WriteHeadFn;
-};
+type DrainState = DrainStateRef;
 
 /**
  * The ONE connection-drain implementation: stop accepting new connections, force-close
@@ -467,20 +462,61 @@ type ServerResponseWithOriginalWriteHead = ServerResponse & {
  * NO in-flight request, so an active connection finishing its response during the
  * drain needs this separate signal to tell the client not to reuse the socket.
  */
+function endJson(
+  res: ServerResponse,
+  status: number,
+  error: string,
+  extra?: Record<string, string>
+): void {
+  if (!res.headersSent) {
+    res.writeHead(status, { 'Content-Type': 'application/json', ...extra }).end(`{"error":"${error}"}`);
+  }
+}
+
+function createLoadShedder(cfg: boolean | LoadSheddingOptions | undefined) {
+  if (!cfg) return undefined;
+  const opts = cfg === true ? {} : cfg;
+  const maxDelay = opts.maxEventLoopDelayMs ?? 50;
+  const maxRss = opts.maxRssRatio;
+  const bypass = new Set(opts.bypassPaths ?? ['/livez', '/readyz']);
+  const memCap = maxRss !== undefined ? totalmem() * maxRss : 0;
+  let expectedAt = performance.now() + 25;
+  let overloaded = false;
+  const timer = setInterval(() => {
+    const now = performance.now();
+    overloaded = now - expectedAt > maxDelay;
+    expectedAt = now + 25;
+  }, 25);
+  (timer as unknown as { unref?: () => void }).unref?.();
+  return {
+    stop: (): void => {
+      clearInterval(timer);
+    },
+    sheds: (rawUrl: string): boolean => {
+      const q = rawUrl.indexOf('?');
+      if (bypass.has(q === -1 ? rawUrl : rawUrl.slice(0, q))) return false;
+      if (overloaded || performance.now() - expectedAt > maxDelay) return true;
+      return memCap > 0 && process.memoryUsage().rss > memCap;
+    },
+  };
+}
+
 async function drainAndClose(
   server: Server,
   app: Application,
   shutdownTimeout: number,
-  drainState: DrainState
+  drainState: DrainState,
+  stopShedder?: () => void
 ): Promise<void> {
+  stopShedder?.();
   drainState.draining = true;
-  safeCloseIdleConnections(server);
+  safeCloseConnections(server, false);
 
   // 1. Stop accepting new connections with drain timeout
   await new Promise<void>((res) => {
     const forceTimer = setTimeout(() => {
       // Force-close if connections don't drain in time.
-      safeCloseAllConnections(server);
+      safeCloseConnections(server, true);
       res();
     }, shutdownTimeout);
 
@@ -513,10 +549,11 @@ function buildCloseWithGracefulShutdown(
   app: Application,
   shutdownTimeout: number,
   gracefulShutdown: ServeOptions['gracefulShutdown'],
-  drainState: DrainState
+  drainState: DrainState,
+  stopShedder?: () => void
 ): () => Promise<void> {
   if (!gracefulShutdown) {
-    return () => drainAndClose(server, app, shutdownTimeout, drainState);
+    return () => drainAndClose(server, app, shutdownTimeout, drainState, stopShedder);
   }
 
   const config = gracefulShutdown === true ? {} : gracefulShutdown;
@@ -535,7 +572,7 @@ function buildCloseWithGracefulShutdown(
   };
 
   const runClose = (): Promise<void> => {
-    drainPromise ??= drainAndClose(server, app, effectiveTimeout, drainState).finally(
+    drainPromise ??= drainAndClose(server, app, effectiveTimeout, drainState, stopShedder).finally(
       removeSignalHandlers
     );
     return drainPromise;
@@ -582,6 +619,8 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     shutdownTimeout = DEFAULT_SHUTDOWN_TIMEOUT_MS,
     gracefulShutdown,
     tls,
+    maxBodySize = DEFAULT_BODY_LIMIT,
+    reusePort,
   } = options;
 
   const host = options.host ?? '0.0.0.0';
@@ -591,69 +630,23 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
   // Boot extensions before building the request handler (deferred boot barrier).
   await app.ready();
 
-  const handler = createHandler(app, { logger, timeout });
-
-  // F-05: a response that completes WHILE a drain is in progress advertises
-  // `Connection: close`, so the client (and any intermediary) knows not to
-  // reuse this socket — `server.closeIdleConnections()` (called at drain
-  // start in `drainAndClose`) only releases sockets with NO in-flight
-  // request; it does not touch a socket that is actively finishing one. The
-  // wrapped handler below intercepts `res.writeHead` per-request so this is
-  // decided at RESPONSE time (a request already in flight when the drain
-  // begins must still see it), not at request-arrival time.
-  // `createHandler`'s own signature/`HandlerOptions` (a cross-adapter shared
-  // type in `@nextrush/types`) is untouched — this wraps its output.
   const drainState: DrainState = { draining: false };
-  // Defined ONCE per `serve()`, not per request. The previous form allocated
-  // three objects on every request — a bound copy of `writeHead`, the arrow
-  // closure capturing it, and a rest-args array on each call (+170.98 B/req,
-  // cv 0.0%). This form allocates nothing: the original is stashed under a
-  // shared symbol (a reference copy, not a bind) and the arity is explicit.
-  //
-  // The original is read from the response rather than from
-  // `ServerResponse.prototype` so that (a) an `Http2ServerResponse` from the
-  // `allowHTTP1: true` server reaches its own implementation, and (b) any
-  // earlier instance-level patch by middleware is still chained to, exactly as
-  // the bound form did.
-  function drainAwareWriteHead(
-    this: ServerResponse,
-    statusCode: number,
-    arg2?: string | OutgoingHttpHeaders | OutgoingHttpHeader[],
-    arg3?: OutgoingHttpHeaders | OutgoingHttpHeader[]
-  ): ServerResponse {
-    if (drainState.draining && !this.headersSent) {
-      this.setHeader('Connection', 'close');
-    }
-    const original = (this as ServerResponseWithOriginalWriteHead)[ORIGINAL_WRITE_HEAD];
-    if (arg3 !== undefined) return original.call(this, statusCode, arg2, arg3);
-    if (arg2 !== undefined) return original.call(this, statusCode, arg2);
-    return original.call(this, statusCode);
-  }
-  (drainAwareWriteHead as unknown as Record<symbol, boolean>)[NEXTRUSH_DRAIN_WH] = true;
-
-  const wrappedHandler = (req: IncomingMessage, res: ServerResponse): void => {
-    // F-05: checked lazily, at the moment headers are actually about to be
-    // sent — not once at request-arrival time — because a request already
-    // in flight when the drain begins must still pick up `Connection: close`
-    // on ITS eventual response. `res.writeHead` covers every response path
-    // in this adapter (`ctx.json`, `ctx.send`, streaming, and Node's own
-    // `_implicitHeader` for a bare `res.end()`) since they all route through
-    // it; wrapping only `writeHead` (not `end`) avoids double-invoking user
-    // response logic and needs no `context.ts` change.
-    // Stashed unbound on purpose: `drainAwareWriteHead` invokes it with an
-    // explicit receiver (`original.call(this, …)`), which is what makes this
-    // allocation-free — a `bind` here is exactly the per-request cost removed.
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    const originalWriteHead = res.writeHead as WriteHeadFn;
-    (res as ServerResponseWithOriginalWriteHead)[ORIGINAL_WRITE_HEAD] = originalWriteHead;
-    res.writeHead = drainAwareWriteHead;
-    handler(req, res);
-  };
+  const handler = createNodeHandler(app, { logger, timeout }, undefined, drainState);
+  const shedder = createLoadShedder(options.loadShedding);
+  const httpHandler = shedder
+    ? (req: IncomingMessage, res: ServerResponse): void => {
+        if (shedder.sheds(req.url ?? '/')) {
+          endJson(res, 503, 'Service Unavailable', { 'Retry-After': '1' });
+          return;
+        }
+        handler(req, res);
+      }
+    : handler;
 
   // D4: when `tls` is present, use `node:http2.createSecureServer` with
   // `allowHTTP1: true` so clients that don't negotiate h2 via ALPN fall
   // back to HTTP/1.1 over TLS transparently.
-  const server = await createNodeServer(wrappedHandler, tls);
+  const server = await createNodeServer(httpHandler, tls);
 
   // Configure timeouts. F-04/ADR-0010: server.timeout is the independent
   // socket-level slow-client/slow-loris guard; createHandler's own handler-race
@@ -663,8 +656,19 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     // Buffering moves the response write to the handler race, so the socket
     // guard must never expire on the same tick as it — see
     // SOCKET_GUARD_HEADROOM_MS. `timeout: 0` still disables both together.
-    server.timeout = timeout > 0 ? timeout + SOCKET_GUARD_HEADROOM_MS : timeout;
+    const sockTimeout = timeout > 0 ? timeout + SOCKET_GUARD_HEADROOM_MS : timeout;
+    server.timeout = sockTimeout;
     server.keepAliveTimeout = keepAliveTimeout;
+    server.headersTimeout = Math.max(keepAliveTimeout + 1_000, 60_000);
+    server.requestTimeout = timeout > 0 ? sockTimeout : 0;
+    server.on('checkContinue', (req: IncomingMessage, res: ServerResponse) => {
+      if (Number(req.headers['content-length']) > maxBodySize) {
+        endJson(res, 413, 'Payload Too Large', { Connection: 'close' });
+        return;
+      }
+      res.writeContinue();
+      httpHandler(req, res);
+    });
   }
 
   // Start listening
@@ -676,7 +680,7 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     };
     server.once('error', onStartupError);
 
-    server.listen(port, host, DEFAULT_LISTEN_BACKLOG, () => {
+    const onListening = (): void => {
       // Remove startup-only listener, replace with persistent runtime handler
       server.removeListener('error', onStartupError);
       server.on('error', (error: Error) => {
@@ -711,10 +715,17 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
           app,
           shutdownTimeout,
           gracefulShutdown,
-          drainState
+          drainState,
+          shedder?.stop
         ),
       });
-    });
+    };
+
+    if (reusePort) {
+      server.listen({ port, host, backlog: DEFAULT_LISTEN_BACKLOG, reusePort: true }, onListening);
+    } else {
+      server.listen(port, host, DEFAULT_LISTEN_BACKLOG, onListening);
+    }
   });
 }
 

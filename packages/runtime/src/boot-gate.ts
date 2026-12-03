@@ -111,11 +111,7 @@ function warnOnAppReuse(app: BootableApp<unknown>, label: string): void {
   }
   warnedBootReuse = true;
   console.warn(
-    `[nextrush/${label}] A different Application booted in this process/isolate than the one ` +
-      `that booted first. This usually means createApp() (or the adapter's handler factory) is being ` +
-      `called inside the exported handler instead of at module scope — rebuilding the app on every ` +
-      `invocation defeats warm-instance reuse and increases cold-start-like latency on every request. ` +
-      `Build the app once, at module scope, above the export. (This message appears in development only.)`
+    `[nextrush/${label}] Multiple Application boots detected; instantiate createApp() once at module scope.`
   );
 }
 

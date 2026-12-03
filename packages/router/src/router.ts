@@ -20,7 +20,7 @@ import {
 } from '@nextrush/types';
 import { clearNode, createNode, type StaticRouteMap, type TrieNode } from './segment-trie';
 import { type RedirectStatus } from './redirect';
-import { runRouteGroup, type RouteGroup } from './group-router';
+import { RoutableBase, runRouteGroup, type RouteGroup } from './group-router';
 import { resolveMatch, type MatchState } from './match-route';
 import { createWalkPool } from './walk-pool';
 import { copyRoutes } from './composition';
@@ -48,7 +48,7 @@ export { endpoint } from './route-metadata';
  * static-route hash map for an O(1) fast path.
  * @see {@link https://github.com/0xTanzim/nextRush/blob/main/packages/router/README.md | @nextrush/router README}
  */
-export class Router {
+export class Router extends RoutableBase {
   private readonly root: TrieNode;
   private readonly opts: Required<RouterOptions>;
   private readonly routerMiddleware: Middleware[] = [];
@@ -75,6 +75,7 @@ export class Router {
   private readonly state: RegistrationState & MatchState;
 
   constructor(options: RouterOptions = {}) {
+    super();
     this.root = createNode('');
     this.opts = resolveRouterOptions(options);
     this.state = createRouterState(
@@ -117,48 +118,16 @@ export class Router {
     }
   }
 
-  get(path: string, ...entries: RouteEntry[]): this {
-    this.addRoute('GET', path, entries);
+  protected override _verbRoute(method: HttpMethod, path: string, entries: RouteEntry[]): this {
+    this.addRoute(method, path, entries);
     return this;
   }
 
-  post(path: string, ...entries: RouteEntry[]): this {
-    this.addRoute('POST', path, entries);
-    return this;
+  route(method: HttpMethod, path: string, ...entries: RouteEntry[]): this {
+    return this._verbRoute(method, path, entries);
   }
 
-  put(path: string, ...entries: RouteEntry[]): this {
-    this.addRoute('PUT', path, entries);
-    return this;
-  }
-
-  delete(path: string, ...entries: RouteEntry[]): this {
-    this.addRoute('DELETE', path, entries);
-    return this;
-  }
-
-  patch(path: string, ...entries: RouteEntry[]): this {
-    this.addRoute('PATCH', path, entries);
-    return this;
-  }
-
-  head(path: string, ...entries: RouteEntry[]): this {
-    this.addRoute('HEAD', path, entries);
-    return this;
-  }
-
-  options(path: string, ...entries: RouteEntry[]): this {
-    this.addRoute('OPTIONS', path, entries);
-    return this;
-  }
-
-  /**
-   * Register a route for every HTTP method under one consolidated `isAnyMethod`
-   * introspection row (T016) — matching is unchanged (see {@link pushAnyMethodDefinition}).
-   */
   all(path: string, ...entries: RouteEntry[]): this {
-    // recordIntrospection=false: insert each per-method handler without its own
-    // introspection row; the single consolidated row below replaces all 7.
     for (const method of HTTP_METHODS) {
       this.addRoute(method, path, entries, [], false);
     }
@@ -166,11 +135,6 @@ export class Router {
       this.routeDefinitions,
       normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict)
     );
-    return this;
-  }
-
-  route(method: HttpMethod, path: string, ...entries: RouteEntry[]): this {
-    this.addRoute(method, path, entries);
     return this;
   }
 
@@ -205,15 +169,9 @@ export class Router {
       routerOrUndefined instanceof Router
     ) {
       this.mount(pathOrMiddleware, routerOrUndefined);
-    } else if (typeof pathOrMiddleware === 'string') {
+    } else if (typeof pathOrMiddleware === 'string' || Array.isArray(pathOrMiddleware)) {
       throw new Error(
-        `router.use('${pathOrMiddleware}', ...) requires a Router instance as the second argument. ` +
-          'Use router.group(prefix, callback) for prefix-scoped middleware, ' +
-          'or router.use(middlewareFn) to register middleware without a prefix.'
-      );
-    } else if (Array.isArray(pathOrMiddleware)) {
-      throw new Error(
-        'router.use(prefixes, ...) requires a Router instance as the second argument.'
+        `router.use(${Array.isArray(pathOrMiddleware) ? 'prefixes' : 'path'}, ...) requires a Router instance as the second argument.`
       );
     } else if (pathOrMiddleware instanceof Router) {
       this.mountRouter('', pathOrMiddleware);
@@ -235,37 +193,29 @@ export class Router {
       if (path.length === 0) {
         throw new Error('router.mount() requires at least one path prefix when an array is provided');
       }
+      const prefixes = new Set<string>();
       for (const p of path as readonly unknown[]) {
         if (typeof p !== 'string') {
-          const actualP: unknown = p;
-          throw new TypeError(
-            `Route path prefix must be a string, received ${actualP === null ? 'null' : typeof actualP}`
-          );
+          throw new TypeError(`Route path prefix must be a string, received ${p === null ? 'null' : typeof p}`);
         }
         if (p.length === 0) {
           throw new TypeError('Route path prefix must be a non-empty string');
         }
+        prefixes.add(normalizeRegistrationPath(p, '', false));
       }
-      const seen = new Set<string>();
-      for (const p of path as readonly string[]) {
-        const normalized = normalizeRegistrationPath(p, '', false);
-        if (!seen.has(normalized)) {
-          seen.add(normalized);
-          this.mount(normalized, router);
-        }
+      for (const normalized of prefixes) {
+        this.mountRouter(normalized === '/' ? '' : normalized, router);
       }
       return this;
     }
 
     if (typeof (path as unknown) !== 'string') {
-      const actualPath: unknown = path;
       throw new TypeError(
-        `Route path prefix must be a string or array of strings, received ${actualPath === null ? 'null' : typeof actualPath}`
+        `Route path prefix must be a string or array of strings, received ${(path as unknown) === null ? 'null' : typeof path}`
       );
     }
 
-    const singlePath = path as string;
-    const normalized = normalizeRegistrationPath(singlePath, '', false);
+    const normalized = normalizeRegistrationPath(path as string, '', false);
     this.mountRouter(normalized === '/' ? '' : normalized, router);
     return this;
   }

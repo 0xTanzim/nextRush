@@ -54,17 +54,11 @@ export function validateExtensionNeedsExist(extensions: readonly Extension<unkno
 export function validateProxyTrust(proxy: ProxyTrust): ProxyTrust {
   if ((proxy as unknown) === true) {
     throw new Error(
-      "createApp({ proxy: true }) is no longer valid — trusting every proxy header lets a " +
-        'remote client forge its own IP. Use `proxy: <hopCount>` (e.g. `proxy: 1` for one ' +
-        "reverse proxy) or `proxy: ['<cidr>', ...]` (a list of trusted proxy IPs/ranges) instead."
+      "createApp({ proxy: true }) is invalid: use proxy: <hopCount> or proxy: ['<cidr>', ...]"
     );
   }
   if (proxy === 0) {
-    throw new Error(
-      'createApp({ proxy: 0 }) trusts zero hops, which is the same as `proxy: false` but ' +
-        'never falls back cleanly — use `proxy: false` to disable proxy trust, or a positive ' +
-        'hop count to trust that many proxies.'
-    );
+    throw new Error('createApp({ proxy: 0 }) trusts zero hops: use proxy: false or a positive hop count');
   }
   return proxy;
 }

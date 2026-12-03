@@ -17,19 +17,13 @@
  * @packageDocumentation
  */
 
-import {
-  DISPATCH_SETTLED_SYNC,
-  RESOLVED_PROMISE,
-  type DispatchMarkerCarrier,
-  type PlatformId,
-  type ProxyTrust,
-  type UniversalFetchHandler,
+import type {
+  PlatformId,
+  ProxyTrust,
+  UniversalFetchHandler,
 } from '@nextrush/types';
-import { createBootGate } from './boot-gate';
-import { DeadlineScheduler } from './deadline-scheduler';
-import { jsonErrorResponse } from './response-builder';
 import { UniversalWebContext } from './universal-context';
-import { finalizeWebResponse, settleAsyncDispatch, type WebRunnerApp } from './web-runner';
+import { createWebRunner, type WebRunnerApp } from './web-runner';
 import type { WebStreamRunners } from './web-context-base';
 
 /**
@@ -96,137 +90,24 @@ export function createUniversalFetchHandler(
   app: WebRunnerApp<(ctx: UniversalWebContext) => Promise<void>>,
   options: UniversalFetchOptions = {}
 ): UniversalFetchHandler {
-  const boot = createBootGate(app, { label: 'universal', markRunning: true });
-  const logger = app.logger;
-  const timeout = options.timeout ?? DEFAULT_UNIVERSAL_TIMEOUT_MS;
-  const platform = options.platform;
   const proxy =
     options.proxy ??
     (app as { options?: { proxy?: ProxyTrust } }).options?.proxy ??
     false;
-  const isProduction = options.isProduction ?? app.isProduction;
-  const streamRunners = options.streamRunners;
-
-  // Steady-state handler cache (resolved synchronously after boot barrier clears)
-  let handler = boot.handler;
-
-  // Synchronous dispatch safety flag (refreshed after boot completes)
-  let syncDispatchSafe = app.syncDispatchSafe === true;
-
-  // Single shared deadline scheduler for in-flight requests
-  const deadlines = new DeadlineScheduler();
-
-  /**
-   * Handle unhandled dispatch errors, isolating errors thrown by custom onError hooks.
-   */
-  function handleError(
-    error: unknown,
-    ctx: UniversalWebContext | undefined
-  ): Response | Promise<Response> {
-    const err = error instanceof Error ? error : new Error(String(error), { cause: error });
-
-    if (options.onError !== undefined && ctx !== undefined) {
-      try {
-        const result = options.onError(err, ctx);
-        if (result instanceof Promise || typeof (result as { then?: unknown }).then === 'function') {
-          return (result as Promise<Response>).catch((hookErr: unknown) => {
-            logger.error('[nextrush/universal] Custom onError hook rejected:', hookErr);
-            return jsonErrorResponse(500, 'Internal Server Error');
-          });
-        }
-        return result;
-      } catch (hookErr: unknown) {
-        logger.error('[nextrush/universal] Custom onError hook threw synchronously:', hookErr);
-        return jsonErrorResponse(500, 'Internal Server Error');
-      }
-    }
-
-    logger.error('[nextrush/universal] Unhandled request error:', err);
-    return jsonErrorResponse(500, 'Internal Server Error');
-  }
-
-  function onTimeoutUnanswered(ctx: UniversalWebContext): Response {
-    logger.warn(
-      `[nextrush/universal] Request timed out after ${String(timeout)}ms — returning 504. ${ctx.method} ${ctx.path}`
-    );
-    return jsonErrorResponse(504, 'Gateway Timeout');
-  }
-
-  /**
-   * Await an in-flight dispatch against the deadline race, handling timeouts and finalization.
-   */
-  function answer(ctx: UniversalWebContext, dispatch: Promise<void>): Promise<Response> {
-    return settleAsyncDispatch(
-      ctx,
-      dispatch,
-      timeout,
-      deadlines,
-      handleError,
-      onTimeoutUnanswered
-    );
-  }
-
-  /**
-   * Cold-start boot barrier: executes on first request, resolves handler, then dispatches.
-   */
-  async function bootAndAnswer(ctx: UniversalWebContext): Promise<Response> {
-    try {
-      handler ??= await boot.ensure();
-      syncDispatchSafe = app.syncDispatchSafe === true;
-      return await answer(ctx, handler(ctx));
-    } catch (error: unknown) {
-      return handleError(error, ctx);
-    }
-  }
-
-  /**
-   * Steady-state universal fetch function.
-   * Explicit 3-argument signature eliminates rest parameter array allocation on the hot path.
-   */
-  return function universalFetch(
-    request: Request,
-    envOrServerOrInfoOrCtx?: unknown,
-    executionCtx?: unknown
-  ): Response | Promise<Response> {
-    let ctx: UniversalWebContext;
-    try {
-      ctx = new UniversalWebContext(request, envOrServerOrInfoOrCtx, executionCtx, {
-        proxy,
-        isProduction,
-        platform,
-        streamRunners,
-      });
-    } catch (error: unknown) {
-      return handleError(error, undefined);
-    }
-
-    const ready = handler;
-    if (ready === undefined) {
-      return bootAndAnswer(ctx);
-    }
-
-    try {
-      const dispatch = ready(ctx);
-
-      // Fast synchronous bypass: bare Response returned synchronously with 0 microtask hops
-      if (
-        (dispatch === RESOLVED_PROMISE &&
-          (syncDispatchSafe ||
-            ctx.responded ||
-            (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)) ||
-        (syncDispatchSafe &&
-          (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)
-      ) {
-        return finalizeWebResponse(ctx);
-      }
-
-      if (dispatch === RESOLVED_PROMISE) {
-        return Promise.resolve(finalizeWebResponse(ctx));
-      }
-
-      return answer(ctx, dispatch);
-    } catch (error: unknown) {
-      return handleError(error, ctx);
-    }
+  const contextOpts = {
+    proxy,
+    isProduction: options.isProduction ?? (app as { isProduction?: boolean }).isProduction,
+    platform: options.platform,
+    streamRunners: options.streamRunners,
   };
+
+  return createWebRunner<UniversalWebContext, unknown>(app, {
+    label: 'universal',
+    timeout: options.timeout ?? DEFAULT_UNIVERSAL_TIMEOUT_MS,
+    markRunning: true,
+    warnTimeout: true,
+    onError: options.onError,
+    makeContext: (request, envOrServerOrInfoOrCtx, executionCtx) =>
+      new UniversalWebContext(request, envOrServerOrInfoOrCtx, executionCtx, contextOpts),
+  });
 }

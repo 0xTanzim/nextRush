@@ -117,6 +117,23 @@ function rejectSyncError(err: unknown): Promise<void> {
   return Promise.reject(err instanceof Error ? err : new Error(String(err)));
 }
 
+function settleNonEmptyReturn(ctx: Context, result: unknown, markSync: boolean): Promise<void> {
+  if (isThenable(result)) {
+    return Promise.resolve(result).then((value) => settleHandlerReturn(ctx, value));
+  }
+  const settled = settleHandlerReturn(ctx, result);
+  if (settled !== undefined) return settled;
+  if (markSync) {
+    (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+  }
+  return RESOLVED_PROMISE;
+}
+
+function markSettledSync(ctx: Context): Promise<void> {
+  (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+  return RESOLVED_PROMISE;
+}
+
 function invokeRouteHandler(
   ctx: Context,
   handler: RouteHandler,
@@ -126,39 +143,10 @@ function invokeRouteHandler(
   if (!skipResetNext && ctx.setNext) ctx.setNext(NOOP_NEXT);
   try {
     const result = handler(ctx, NOOP_NEXT) as unknown;
-    // WHY: Checking RESOLVED_PROMISE alongside `undefined` before `isThenable` avoids
-    // a redundant `.then()` microtask hop whenever a handler explicitly returns RESOLVED_PROMISE.
     if (result === undefined || result === RESOLVED_PROMISE) {
-      if (markSync) {
-        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-      }
-      return RESOLVED_PROMISE;
+      return markSync ? markSettledSync(ctx) : RESOLVED_PROMISE;
     }
-    if (isThenable(result)) {
-      return Promise.resolve(result).then((value) => settleHandlerReturn(ctx, value));
-    }
-    const settled = settleHandlerReturn(ctx, result);
-    if (settled !== undefined) return settled;
-    if (markSync) {
-      (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-    }
-    return RESOLVED_PROMISE;
-  } catch (err) {
-    return rejectSyncError(err);
-  }
-}
-
-function invokeRouteStep(
-  ctx: Context,
-  mw: Middleware,
-  nextFn: () => Promise<void>
-): Promise<void> {
-  if (ctx.setNext) ctx.setNext(nextFn);
-  try {
-    const res = mw(ctx, nextFn) as unknown;
-    return res === undefined || res === RESOLVED_PROMISE
-      ? RESOLVED_PROMISE
-      : Promise.resolve(res as PromiseLike<void> | void);
+    return settleNonEmptyReturn(ctx, result, markSync);
   } catch (err) {
     return rejectSyncError(err);
   }
@@ -180,35 +168,40 @@ export function compileExecutor(
     return (ctx: Context): Promise<void> => invokeRouteHandler(ctx, handler, true);
   }
 
-  if (len === 1) {
-    const m0 = middleware[0];
-    if (m0 !== undefined) {
-      return (ctx: Context): Promise<void> => {
-        let called = false;
-        const next0 = (): Promise<void> => {
-          if (called) return rejectMultipleNext();
-          called = true;
-          return invokeRouteHandler(ctx, handler, false);
-        };
-        return invokeRouteStep(ctx, m0, next0);
-      };
-    }
-  }
-
-  // Flat index-driven runner for len >= 2 (zero N recursive wrapRouteMiddleware closures).
+  // Flat single-cursor executor for len >= 1 (one closure per request instead of N+1 closures).
   const mws = [...middleware];
   return function compiledRouteExecutor(ctx: Context): Promise<void> {
-    let index = -1;
-    function dispatch(i: number): Promise<void> {
-      if (i <= index) return rejectMultipleNext();
-      index = i;
-      if (i === len) return invokeRouteHandler(ctx, handler, false);
-      const mw = mws[i];
-      if (mw === undefined) return Promise.reject(new Error('middleware length mismatch'));
-      const nextFn = (): Promise<void> => dispatch(i + 1);
-      return invokeRouteStep(ctx, mw, nextFn);
-    }
-    return dispatch(0);
+    let idx = 0;
+    const runStep = (stepIdx: number): Promise<void> => {
+      if (stepIdx >= len) return invokeRouteHandler(ctx, handler, false);
+      const mw = mws[stepIdx]!;
+      if (ctx.setNext) ctx.setNext(next);
+      let res: unknown;
+      try {
+        res = mw(ctx, next);
+      } catch (err) {
+        idx = len + 1;
+        return rejectSyncError(err);
+      }
+      if (res === undefined || res === RESOLVED_PROMISE) {
+        if (idx === stepIdx) idx = len + 1;
+        return RESOLVED_PROMISE;
+      }
+      if (isThenable(res)) {
+        return idx === stepIdx
+          ? Promise.resolve(res as PromiseLike<void>).then(() => {
+              if (idx === stepIdx) idx = len + 1;
+            })
+          : Promise.resolve(res as PromiseLike<void>);
+      }
+      if (idx === stepIdx) idx = len + 1;
+      return RESOLVED_PROMISE;
+    };
+    const next = (): Promise<void> => {
+      if (idx >= len) return rejectMultipleNext();
+      return runStep(++idx);
+    };
+    return runStep(0);
   };
 }
 

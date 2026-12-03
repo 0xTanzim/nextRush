@@ -11,6 +11,7 @@
  */
 
 import type { NodeStreamLike, ResponseBody } from '@nextrush/types';
+import { utf8ByteLength } from './body-size-guard';
 import { serializeJson } from './serialize-json';
 
 /** Bare JSON: RFC 8259 defines no `charset` parameter, and Deno's static-response
@@ -153,20 +154,9 @@ export function prepareBody(data: ResponseBody, hasContentType: boolean): Prepar
   return { body: String(data), contentType: TEXT_CONTENT_TYPE };
 }
 
-/** UTF-8 encoder reused for measuring string body lengths on the HEAD path. */
-const HEAD_LENGTH_ENCODER = new TextEncoder();
-
-/**
- * The byte length of a materialized response body, or `undefined` when it cannot
- * be measured (a `ReadableStream` has no known length, and `null` has none).
- *
- * @remarks
- * Used only on the HEAD/bodyless path (F-03) to emit a `Content-Length` equal to
- * what the equivalent GET would carry.
- */
 export function measureBodyLength(body: BodyInit | null): number | undefined {
   if (body === null) return undefined;
-  if (typeof body === 'string') return HEAD_LENGTH_ENCODER.encode(body).length;
+  if (typeof body === 'string') return utf8ByteLength(body);
   if (body instanceof Uint8Array) return body.byteLength;
   if (body instanceof ArrayBuffer) return body.byteLength;
   return undefined;

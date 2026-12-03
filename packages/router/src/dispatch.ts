@@ -36,7 +36,7 @@ import {
 } from './segment-trie';
 import { dispatchParamRoute, type MatchState } from './match-route';
 import { findAllowedMethods } from './find-node';
-import { canonicalizePath, classifyAndSplit } from './canonicalize';
+import { canonicalizePath, classifyAndSplit, splitCanonicalSegments } from './canonicalize';
 
 const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
 
@@ -89,19 +89,12 @@ function finishRouteMiss(ctx: Context, next?: () => Promise<void>): Promise<void
  *   canonicalization so the published `ctx.path` matches what `match` used.
  * @param strict - Router strict-trailing-slash option, forwarded likewise.
  */
-function invokeStaticEntry(
-  ctx: Context,
-  entry: HandlerEntry,
-  hasOuterNext: boolean
-): Promise<void> {
-  ctx.params = EMPTY_PARAMS;
-  return invokeRouteEntry(ctx, entry, hasOuterNext);
-}
-
-function dispatchParamOrMiss(
+function lookupStaticOrParam(
   ctx: Context,
   next: (() => Promise<void>) | undefined,
   method: HttpMethod,
+  methodMap: Map<string, HandlerEntry> | undefined,
+  staticKey: string,
   lookupPath: string,
   valuePath: string,
   segCount: number,
@@ -109,6 +102,13 @@ function dispatchParamOrMiss(
   hasPercent: boolean,
   matchState: MatchState
 ): Promise<void> {
+  if (methodMap !== undefined && methodMap.size > 0) {
+    const staticEntry = methodMap.get(staticKey);
+    if (staticEntry !== undefined) {
+      ctx.params = EMPTY_PARAMS;
+      return invokeRouteEntry(ctx, staticEntry, next !== undefined);
+    }
+  }
   if (matchState.hasParamRoutes) {
     const dispatched = dispatchParamRoute(
       matchState,
@@ -121,11 +121,8 @@ function dispatchParamOrMiss(
       next !== undefined,
       ctx
     );
-    if (dispatched !== null) {
-      return dispatched;
-    }
+    if (dispatched !== null) return dispatched;
   }
-
   return finishRouteMiss(ctx, next);
 }
 
@@ -148,26 +145,90 @@ function dispatchSlowCanonical(
   (ctx as { originalPath: string }).originalPath = originalPath;
 
   const method = ctx.method;
-  const methodMap = staticRoutes.get(method);
-  if (methodMap !== undefined && methodMap.size > 0) {
-    const staticKey =
-      cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f ? cPath.slice(0, -1) : cPath;
-    const staticEntry = methodMap.get(staticKey);
-    if (staticEntry !== undefined) {
-      return invokeStaticEntry(ctx, staticEntry, next !== undefined);
-    }
-  }
-  return dispatchParamOrMiss(
+  const staticKey =
+    cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f ? cPath.slice(0, -1) : cPath;
+  const segCount =
+    matchState.hasParamRoutes && cPath.length === valuePath.length
+      ? splitCanonicalSegments(cPath)
+      : -1;
+  return lookupStaticOrParam(
     ctx,
     next,
     method,
+    staticRoutes.get(method),
+    staticKey,
     cPath,
     valuePath,
-    -1,
+    segCount,
     valuePath !== cPath,
-    true,
+    valuePath.includes('%'),
     matchState
   );
+}
+
+function dispatchNonStatic(
+  ctx: Context,
+  next: (() => Promise<void>) | undefined,
+  originalPath: string,
+  method: HttpMethod,
+  caseSensitive: boolean,
+  strict: boolean,
+  staticRoutes: StaticRouteMap,
+  staticGet: Map<string, HandlerEntry> | undefined,
+  staticPost: Map<string, HandlerEntry> | undefined,
+  matchState: MatchState
+): Promise<void> {
+  const packed = classifyAndSplit(originalPath, caseSensitive);
+  const cls = packed & 3;
+  if (cls === 0) {
+    return dispatchSlowCanonical(
+      ctx,
+      next,
+      originalPath,
+      caseSensitive,
+      strict,
+      staticRoutes,
+      matchState
+    );
+  }
+
+  const segCount = packed >>> 2;
+  const canonicalPath = cls === 2 ? originalPath.toLowerCase() : originalPath;
+  if (cls === 2) {
+    (ctx as { path: string }).path = canonicalPath;
+  }
+  if (ctx.originalPath !== originalPath) {
+    (ctx as { originalPath: string }).originalPath = originalPath;
+  }
+
+  const methodMap =
+    method === 'GET' ? staticGet : method === 'POST' ? staticPost : staticRoutes.get(method);
+  return lookupStaticOrParam(
+    ctx,
+    next,
+    method,
+    methodMap,
+    canonicalPath,
+    canonicalPath,
+    originalPath,
+    segCount,
+    false,
+    false,
+    matchState
+  );
+}
+
+function finishStaticFast(
+  ctx: Context,
+  entry: HandlerEntry,
+  originalPath: string,
+  hasNext: boolean
+): Promise<void> {
+  if (ctx.originalPath !== originalPath) {
+    (ctx as { originalPath: string }).originalPath = originalPath;
+  }
+  ctx.params = EMPTY_PARAMS;
+  return invokeRouteEntry(ctx, entry, hasNext);
 }
 
 export function createRoutesMiddleware(
@@ -183,49 +244,20 @@ export function createRoutesMiddleware(
     next?: () => Promise<void>
   ): Promise<void> => {
     const originalPath = ctx.path;
-    const packed = classifyAndSplit(originalPath, caseSensitive);
-    const cls = packed & 3;
-    if (cls === 0) {
-      return dispatchSlowCanonical(
-        ctx,
-        next,
-        originalPath,
-        caseSensitive,
-        strict,
-        staticRoutes,
-        matchState
-      );
-    }
-
-    const segCount = packed >>> 2;
-    const canonicalPath = cls === 2 ? originalPath.toLowerCase() : originalPath;
-    if (cls === 2) {
-      (ctx as { path: string }).path = canonicalPath;
-    }
-    // WHY: Guard store avoids an unnecessary GC write barrier when NodeContext already matches.
-    if (ctx.originalPath !== originalPath) {
-      (ctx as { originalPath: string }).originalPath = originalPath;
-    }
-
     const method = ctx.method;
-    const methodMap =
-      method === 'GET' ? staticGet : method === 'POST' ? staticPost : staticRoutes.get(method);
-    if (methodMap !== undefined && methodMap.size > 0) {
-      const staticEntry = methodMap.get(canonicalPath);
-      if (staticEntry !== undefined) {
-        return invokeStaticEntry(ctx, staticEntry, next !== undefined);
-      }
-    }
-
-    return dispatchParamOrMiss(
+    const entry =
+      method === 'GET' && !matchState.hasUnsafeStaticKey ? staticGet?.get(originalPath) : undefined;
+    if (entry !== undefined) return finishStaticFast(ctx, entry, originalPath, next !== undefined);
+    return dispatchNonStatic(
       ctx,
       next,
-      method,
-      canonicalPath,
       originalPath,
-      segCount,
-      false,
-      false,
+      method,
+      caseSensitive,
+      strict,
+      staticRoutes,
+      staticGet,
+      staticPost,
       matchState
     );
   };

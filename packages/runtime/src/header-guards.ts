@@ -22,6 +22,22 @@ for (let c = 0x30; c <= 0x39; c++) HEADER_TOKEN_LUT[c] = 1; // 0-9
 for (let c = 0x41; c <= 0x5a; c++) HEADER_TOKEN_LUT[c] = 1; // A-Z
 for (let c = 0x61; c <= 0x7a; c++) HEADER_TOKEN_LUT[c] = 1; // a-z
 
+function throwInvalidHeader(kind: 'field' | 'value'): never {
+  throw new HeaderValidationError(`Header ${kind} contains invalid characters`);
+}
+
+function assertValueChars(value: string, len: number): void {
+  for (let i = 0; i < len; i++) {
+    const c = value.charCodeAt(i);
+    // WHY: Register-only range test for [0x20..0x7e] (99.9% printable ASCII) avoids L1D LUT loads;
+    // falls back only for HTAB (0x09), obs-text (0x80..0xff), or illegal control/DEL/>0xff chars.
+    if (((c - 0x20) >>> 0) < 0x5f) continue;
+    if (c !== 0x09 && ((c - 0x80) >>> 0) >= 0x80) {
+      throwInvalidHeader('value');
+    }
+  }
+}
+
 /**
  * Validate one header value string against the RFC 9110 field-value
  * grammar (SEC-12): no control characters (NUL, DEL, C0 controls), no
@@ -36,16 +52,25 @@ function assertValueGrammar(value: string): void {
   const first = value.charCodeAt(0);
   const last = value.charCodeAt(len - 1);
   if (first === 0x20 || first === 0x09 || last === 0x20 || last === 0x09) {
-    throw new HeaderValidationError('Header value contains invalid characters');
+    throwInvalidHeader('value');
   }
+  assertValueChars(value, len);
+}
 
-  for (let i = 0; i < len; i++) {
-    const c = value.charCodeAt(i);
-    // WHY: Register-only range test for [0x20..0x7e] (99.9% printable ASCII) avoids L1D LUT loads;
-    // falls back only for HTAB (0x09), obs-text (0x80..0xff), or illegal control/DEL/>0xff chars.
-    if (((c - 0x20) >>> 0) < 0x5f) continue;
-    if (c !== 0x09 && ((c - 0x80) >>> 0) >= 0x80) {
-      throw new HeaderValidationError('Header value contains invalid characters');
+function assertValueArray(items: string[]): void {
+  for (const item of items) {
+    assertValueGrammar(item);
+  }
+}
+
+function assertFieldName(field: string): void {
+  const fieldLen = field.length;
+  if (fieldLen === 0) throwInvalidHeader('field');
+  for (let i = 0; i < fieldLen; i++) {
+    const c = field.charCodeAt(i);
+    // WHY: c <= 0x7f guarantees [0..127] inside 256-byte Uint8Array; `=== 0` avoids `?? 0` and `!`.
+    if (c > 0x7f || HEADER_TOKEN_LUT[c] === 0) {
+      throwInvalidHeader('field');
     }
   }
 }
@@ -70,23 +95,11 @@ function assertValueGrammar(value: string): void {
  *   grammar.
  */
 export function assertHeaderSafe(field: string, value: string | number | string[]): void {
-  const fieldLen = field.length;
-  if (fieldLen === 0) {
-    throw new HeaderValidationError('Header field contains invalid characters');
-  }
-  for (let i = 0; i < fieldLen; i++) {
-    const c = field.charCodeAt(i);
-    // WHY: c <= 0x7f guarantees [0..127] inside 256-byte Uint8Array; `=== 0` avoids `?? 0` and `!`.
-    if (c > 0x7f || HEADER_TOKEN_LUT[c] === 0) {
-      throw new HeaderValidationError('Header field contains invalid characters');
-    }
-  }
+  assertFieldName(field);
   if (typeof value === 'string') {
     assertValueGrammar(value);
-  } else if (Array.isArray(value)) {
-    for (const item of value) {
-      assertValueGrammar(item);
-    }
+  } else if (typeof value !== 'number') {
+    assertValueArray(value);
   }
 }
 

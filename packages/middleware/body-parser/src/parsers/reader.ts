@@ -142,6 +142,20 @@ export function readBodyTextMapped<T>(
   limit: number,
   transform: (text: string) => T | PromiseLike<T>
 ): Promise<T> {
+  const fastCtx = ctx as {
+    _readTextFastWithin?: (
+      limit: number,
+      transform: (text: string) => T | PromiseLike<T>,
+      onReadError: (err: unknown) => never
+    ) => Promise<T> | undefined;
+  };
+  if (typeof fastCtx._readTextFastWithin === 'function') {
+    const fast = fastCtx._readTextFastWithin(limit, transform, (err: unknown): never => {
+      throw mapBodyReadError(err, limit);
+    });
+    if (fast !== undefined) return fast;
+  }
+
   const bodySource = ctx.bodySource;
   if (!bodySource) return RESOLVED_EMPTY_TEXT.then(transform);
 

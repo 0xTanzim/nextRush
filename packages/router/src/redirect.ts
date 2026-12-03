@@ -69,25 +69,14 @@ export function createRedirectHandler(to: string, status: RedirectStatus): Route
   const compiledParts = compileRedirectTarget(to);
 
   return (ctx: Context) => {
-    let targetPath: string;
-
+    let targetPath = to;
     if (compiledParts) {
       const params = ctx.params;
-      const head = compiledParts[0];
-      if (head === undefined) {
-        targetPath = to;
-      } else {
-        let result = head;
-        for (let i = 1; i < compiledParts.length - 1; i += 2) {
-          const paramKey = compiledParts[i];
-          const tail = compiledParts[i + 1];
-          if (paramKey === undefined || tail === undefined) break;
-          result += (params[paramKey] ?? '') + tail;
-        }
-        targetPath = result;
+      let result = compiledParts[0]!;
+      for (let i = 1; i < compiledParts.length - 1; i += 2) {
+        result += (params[compiledParts[i]!] ?? '') + compiledParts[i + 1]!;
       }
-    } else {
-      targetPath = to;
+      targetPath = result;
     }
 
     ctx.status = status;

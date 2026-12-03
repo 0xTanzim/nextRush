@@ -96,27 +96,14 @@ export function normalizeStartupError(
 ): ServerStartError {
   const { port, host } = context;
   const errorCode = classifyStartupError(error);
-
-  let message: string;
-  switch (errorCode) {
-    case 'EADDRINUSE':
-      message =
-        `Port ${String(port)} is already in use. ` +
-        `Kill the process using that port or choose a different one.`;
-      break;
-    case 'EACCES':
-      message =
-        `Permission denied binding to ${host}:${String(port)}. ` +
-        `Ports below 1024 typically require elevated privileges.`;
-      break;
-    case 'EADDRNOTAVAIL':
-      message = `Cannot bind to ${host}:${String(port)} — address not available on this host.`;
-      break;
-    default:
-      message = `Failed to start server on ${host}:${String(port)}: ${
-        error instanceof Error ? error.message : String(error)
-      }`;
-  }
-
-  return new ServerStartError(message, { code: errorCode, port, host, cause: error });
+  const addr = `${host}:${String(port)}`;
+  const msg =
+    errorCode === 'EADDRINUSE'
+      ? `Port ${String(port)} already in use.`
+      : errorCode === 'EACCES'
+        ? `Permission denied binding to ${addr}.`
+        : errorCode === 'EADDRNOTAVAIL'
+          ? `Address ${addr} not available.`
+          : `Failed to bind ${addr}: ${error instanceof Error ? error.message : String(error)}`;
+  return new ServerStartError(msg, { code: errorCode, port, host, cause: error });
 }

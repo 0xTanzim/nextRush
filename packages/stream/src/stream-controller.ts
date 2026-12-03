@@ -62,14 +62,19 @@ export class StreamController {
     this._resolvePull();
   }
 
+  private _closeState(): boolean {
+    if (this._closed) return false;
+    this._closed = true;
+    this.signal.removeEventListener('abort', this._onAbort);
+    this._resolvePull();
+    return true;
+  }
+
   /**
    * @internal Called when the consumer cancels the read side (e.g. client disconnect).
    */
   onCancel(_reason?: unknown): void {
-    if (this._closed) return;
-    this._closed = true;
-    this.signal.removeEventListener('abort', this._onAbort);
-    this._resolvePull();
+    if (!this._closeState()) return;
     this._onAbort();
   }
 
@@ -146,34 +151,24 @@ export class StreamController {
     };
   }
 
+  private _finishStream(errored: boolean, err?: unknown): void {
+    if (!this._closeState() || !this._rsController) return;
+    try {
+      if (errored) this._rsController.error(err);
+      else this._rsController.close();
+    } catch {
+      // Already closed or errored by the consumer.
+    }
+  }
+
   /** Close the underlying stream cleanly. Idempotent. */
   close(): void {
-    if (this._closed) return;
-    this._closed = true;
-    this.signal.removeEventListener('abort', this._onAbort);
-    this._resolvePull();
-    if (this._rsController) {
-      try {
-        this._rsController.close();
-      } catch {
-        // Already closed or errored by the consumer — nothing to do.
-      }
-    }
+    this._finishStream(false);
   }
 
   /** Error the underlying stream. Idempotent. */
   error(err: unknown): void {
-    if (this._closed) return;
-    this._closed = true;
-    this.signal.removeEventListener('abort', this._onAbort);
-    this._resolvePull();
-    if (this._rsController) {
-      try {
-        this._rsController.error(err);
-      } catch {
-        // Already closed or errored — nothing to do.
-      }
-    }
+    this._finishStream(true, err);
   }
 
   private _onAbort = (): void => {

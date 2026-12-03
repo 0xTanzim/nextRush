@@ -19,11 +19,9 @@ import {
   createEmptyMiddlewareRunner,
   createSingleMiddlewareRunner,
   createTwoMiddlewareRunner,
-  createThreeMiddlewareRunner,
   emitDoubleResponseWarning,
   invokeUnrolledStep,
   rejectMultipleNext,
-  rejectSyncError,
 } from './middleware-fastpaths';
 
 /**
@@ -110,18 +108,8 @@ export function composePipeline(
     }
   }
 
-  // FAST PATH: Exactly three middleware
-  if (len === 3) {
-    const first = stack[0];
-    const second = stack[1];
-    const third = stack[2];
-    if (first && second && third) {
-      return createThreeMiddlewareRunner(first, second, third, warnDoubleResponse, terminalLast);
-    }
-  }
-
   /**
-   * Composed middleware function for general stacks (len >= 4).
+   * Composed middleware function for general stacks (len >= 3).
    * Uses index-based dispatch to avoid per-request closure chains
    * while preserving double-next detection per call.
    */
@@ -158,16 +146,7 @@ export function composePipeline(
         return dispatch(i + 1, nextFn);
       };
 
-      if (ctx.setNext) {
-        ctx.setNext(nextFn);
-      }
-
-      try {
-        const result = fn(ctx, nextFn);
-        return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
-      } catch (err: unknown) {
-        return rejectSyncError(err);
-      }
+      return invokeUnrolledStep(fn, ctx, nextFn, prevNext);
     }
 
     return dispatch(0);
