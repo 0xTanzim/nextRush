@@ -479,5 +479,5 @@ Before changing this package, confirm:
 - **Contracts implemented:** [`@nextrush/types`](../types) — `Runtime`, `RuntimeCapabilities`, `BodySource`
 - **Error base:** [`@nextrush/errors`](../errors) — `NextRushError` (the `ServerStartError` parent)
 - **Consumers / parity:** [`packages/adapters`](https://github.com/0xTanzim/nextRush/tree/main/packages/adapters) and `adapters/conformance`
-- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Repository:** [`packages/runtime`](https://github.com/0xTanzim/nextRush/tree/main/packages/runtime)

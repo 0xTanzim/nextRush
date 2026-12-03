@@ -986,7 +986,7 @@ one-line migration this RFC can take today becomes a breaking-change event.
   established the `EventMapper` + Tier-1/Tier-3 model this RFC works inside.
 - `docs/RFC/runtime-adapters/026-serverless-ctx-runtime-honesty.md` — sibling RFC from the same
   audit (finding P1-1); independent scope, no file overlap.
-- `docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md` — the Internal-tier /
+- `docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md` — the Internal-tier /
   "may change without a major" contract §12's release decision rests on.
 - `packages/adapters/serverless/README.md` — the Quick start, "The three platform handlers"
   examples, and API/compatibility tables quoted in §3.1 and §12.

@@ -3,6 +3,7 @@
 | Field             | Value                                                        |
 | ------------------ | ------------------------------------------------------------- |
 | **Status**         | Accepted · Shipped                                              |
+| **Primary group**  | `runtime-adapters`                                              |
 | **Date**           | 2026-07-25                                                      |
 | **Governing RFC**  | `docs/RFC/runtime-adapters/024-adapter-nextjs.md`               |
 

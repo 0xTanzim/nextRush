@@ -1,6 +1,7 @@
 # ADR-0039 — First-class Vercel Serverless Function adapter with dual-protocol invocation and standalone runner
 
 - **Status:** `Accepted`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-11`
 - **Deciders:** Tanzim Hossain
 - **Governing RFC:** `—` (OpenSpec change: `vercel-serverless-adapter`, GitHub issue #71)

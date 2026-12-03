@@ -15,7 +15,7 @@
 | **Package type** | Core |
 | **Status** | Stable ✅ |
 | **Included in `nextrush`?** | ✅ Yes — `createApp`, `compose`, and the common error classes are re-exported. The `nextrush` meta-package's `createApp` wraps this one and auto-injects a router. |
-| **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal — Node · Bun · Deno · Edge |
 | **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` |
@@ -485,7 +485,7 @@ Maintaining or contributing to this package? The internal design — the `Applic
 `compose()` dispatcher and its fast paths, prefix mounting, the extension boot/teardown model, the
 default error path, the architectural invariants, and the decisions and trade-offs behind them
 (with diagrams) — is in **[`ARCHITECTURE.md`](./ARCHITECTURE.md)**. Design history:
-[extension model RFC](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/class-runtime), [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md).
+[extension model RFC](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/class-runtime), [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md).
 
 ## Resources
 

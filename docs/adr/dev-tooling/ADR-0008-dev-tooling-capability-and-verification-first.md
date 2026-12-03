@@ -1,6 +1,7 @@
 # ADR-0008 — `dev-tooling` capability & verification-first hardening of `@nextrush/dev`
 
 - **Status:** `Accepted`
+- **Primary group:** `dev-tooling`
 - **Date:** `2026-07`
 - **Deciders:** Developer Tooling review / maintainers
 - **Governing RFC:** `docs/RFC/dev-tooling/019-dev-tooling-capability.md`

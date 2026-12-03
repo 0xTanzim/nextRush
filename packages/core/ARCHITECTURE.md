@@ -427,7 +427,7 @@ Rejected: composing on every request would allocate the dispatch closure and re-
 
 ## Contributor notes
 
-Before changing this package, read: the [extension-model RFC](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/class-runtime), [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md), the `middleware.ts` fast-path invariants, and the `application.ts` lifecycle guards. `application.ts` (676 LOC) sits above the 300-LOC file target: it concentrates the lifecycle state machine and its concurrency guards, which the invariants depend on being read together — the sanctioned split, if it grows, is to extract registration or the extension boot sequence into a sibling module (as `route-mount.ts` and `error-handler.ts` already were), not to scatter the guards. Anything touching `compose()` must keep the single-middleware fast path semantically identical to the general dispatcher and its allocation tests green.
+Before changing this package, read: the [extension-model RFC](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/class-runtime), [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md), the `middleware.ts` fast-path invariants, and the `application.ts` lifecycle guards. `application.ts` (676 LOC) sits above the 300-LOC file target: it concentrates the lifecycle state machine and its concurrency guards, which the invariants depend on being read together — the sanctioned split, if it grows, is to extract registration or the extension boot sequence into a sibling module (as `route-mount.ts` and `error-handler.ts` already were), not to scatter the guards. Anything touching `compose()` must keep the single-middleware fast path semantically identical to the general dispatcher and its allocation tests green.
 
 ## Architecture checklist
 
@@ -445,6 +445,6 @@ Before changing this package, confirm:
 
 - **README (how to use it):** [`./README.md`](./README.md)
 - **Governing RFC(s):** [extension / plugin model](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/class-runtime)
-- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Sibling packages:** [`@nextrush/errors`](../errors) · [`@nextrush/router`](../router) · [`@nextrush/types`](../types) · [`@nextrush/runtime`](../runtime)
 - **Benchmarks:** [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark)

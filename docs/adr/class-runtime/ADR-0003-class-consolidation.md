@@ -1,6 +1,7 @@
 # ADR-0003 — Class Runtime Consolidation (`@nextrush/class`)
 
 - **Status:** Accepted · Shipped
+- **Primary group:** `class-runtime`
 - **Date:** 2026-07
 - **RFC:** `docs/RFC/class-runtime/007-class-consolidation.md` (shipped)
 

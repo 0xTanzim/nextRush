@@ -1,6 +1,7 @@
 # ADR-0013 — Thin `nextrush` CLI launcher on the meta-package for dev-toolkit discoverability
 
 - **Status:** `Accepted`
+- **Primary group:** `dev-tooling`
 - **Date:** `2026-07`
 - **Deciders:** Framework Architecture Review
 - **Governing RFC:** `docs/RFC/framework-composition/020-framework-composition-integrity.md` (§21 addendum)

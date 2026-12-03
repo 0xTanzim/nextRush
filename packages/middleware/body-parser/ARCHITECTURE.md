@@ -631,7 +631,7 @@ Before changing this package, confirm:
 ## References & see also
 
 - **README (how to use it):** [`./README.md`](./README.md)
-- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Governing RFC:** RFC 017 — the `BodySource` incremental-limit contract this package's `readBody()` depends on
 - **Security boundary reference:** `.kiro/steering/project-rules.instructions.md` §4 (request body parsing must enforce size limits — this package's `readBody()` is that enforcement point)
 - **Documentation site:** [nextRush docs](https://0xtanzim.github.io/nextRush/docs)

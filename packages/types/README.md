@@ -15,7 +15,7 @@
 | **Package type** | Core |
 | **Status** | Stable ✅ |
 | **Included in `nextrush`?** | ✅ Yes — the contracts reach app code transitively (`createApp()` returns a typed `Context`). Install directly only when authoring a package that needs the shapes without a heavier dependency. |
-| **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal — Node · Bun · Deno · Edge |
 | **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` |
@@ -375,7 +375,7 @@ Maintaining or contributing to this package? The internal design — how the con
 across modules, how `Context` composes the HTTP / runtime / stream types, why `types` sits at the
 bottom of the hierarchy, and the architectural invariants that keep it dependency-free (with
 diagrams) — is in **[`ARCHITECTURE.md`](./ARCHITECTURE.md)**. Design history:
-[ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md).
+[ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md).
 
 ## Resources
 

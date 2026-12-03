@@ -305,4 +305,4 @@ _Not applicable — this RFC ships no code to roll back._
 - `report/security-review.md` — SEC-16.
 - `openspec/changes/harden-security-boundaries/` — proposal, design, specs, tasks.
 - `AGENTS.md` §4 ("The Framework Owns Complexity"), §20-21 (spec/RFC governance).
-- `docs/adr/ADR-0020-session-position.md`.
+- `docs/adr/request-data/ADR-0020-session-position.md`.

@@ -1,6 +1,7 @@
 # ADR-0033 — Bun request hot path: internal limited text reads, bounded timeout dispatch, and one shared JSON read/parse tail
 
 - **Status:** `Accepted · Shipped`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-10`
 - **Deciders:** NextRush maintainers
 - **Governing RFC:** `docs/RFC/runtime-adapters/045-bun-request-hotpath-phase-1.md`

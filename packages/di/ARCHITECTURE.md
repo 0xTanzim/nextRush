@@ -418,7 +418,7 @@ Rejected: a per-request instance on a shared root container would leak across re
 
 ## Contributor notes
 
-Before changing this package, read: [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md), the request-scope RFC, `container.ts` (the wrapper + scope mapping + cycle detection), and the `@Optional()` adapter in `injection.ts` — the one deliberate `tsyringe`-internal coupling. When touching resolution or scopes, run `container.scope.test.ts` and the circular-dependency suite; when touching `@Optional()`, the e2e `decorators.test.ts` guards the `tsyringe` descriptor flag.
+Before changing this package, read: [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md), the request-scope RFC, `container.ts` (the wrapper + scope mapping + cycle detection), and the `@Optional()` adapter in `injection.ts` — the one deliberate `tsyringe`-internal coupling. When touching resolution or scopes, run `container.scope.test.ts` and the circular-dependency suite; when touching `@Optional()`, the e2e `decorators.test.ts` guards the `tsyringe` descriptor flag.
 
 ## Architecture checklist
 
@@ -437,5 +437,5 @@ Before changing this package, confirm:
 - **README (how to use it):** [`./README.md`](./README.md)
 - **Container contract:** [`@nextrush/types` — `src/container.ts`](../types)
 - **Class runtime (re-exports this package):** [`@nextrush/class`](../class)
-- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **RFCs:** [`docs/RFC`](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC) (request scope, class consolidation)

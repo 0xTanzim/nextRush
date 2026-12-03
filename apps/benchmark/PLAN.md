@@ -1,6 +1,6 @@
 # Benchmark Harness vNext — Architecture & Modernization Plan
 
-> **Canonical OpenSpec Record:** [`openspec/changes/benchmark-harness-vnext/`](file:///home/tanzim/project/framework/nextrush/openspec/changes/benchmark-harness-vnext/proposal.md) (`proposal.md`, `specs/performance-gate/spec.md`, `design.md`, `tasks.md`).
+> **Canonical OpenSpec Record:** [`openspec/changes/benchmark-harness-vnext/`](../../openspec/changes/benchmark-harness-vnext/proposal.md) (`proposal.md`, `specs/performance-gate/spec.md`, `design.md`, `tasks.md`).
 
 ---
 

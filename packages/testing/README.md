@@ -15,7 +15,7 @@
 | **Package type** | Tooling |
 | **Status** | Stable |
 | **Included in `nextrush`?** | No -- standalone install (dev dependency) |
-| **Support tier** | Public -- stable (sealed public API) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public -- stable (sealed public API) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node.js (test runner) -- exercises the same `@nextrush/core`/`@nextrush/class` code path apps run on any adapter |
 | **Requires** | Node `>=22` * ESM-only * TypeScript `>=5.x` |

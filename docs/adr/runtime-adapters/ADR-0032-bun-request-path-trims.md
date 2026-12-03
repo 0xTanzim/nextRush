@@ -1,6 +1,7 @@
 # ADR-0032 — Bun request-path trims: native drain accounting and thunk-free address resolution
 
 - **Status:** `Accepted`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-10`
 - **Deciders:** NextRush maintainers
 - **Governing RFC:** `docs/RFC/runtime-adapters/044-bun-request-path-trims.md`

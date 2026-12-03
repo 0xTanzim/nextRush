@@ -1,6 +1,7 @@
 # ADR-0017 — Canonical request-path ownership in `@nextrush/router`
 
 - **Status:** `Accepted`
+- **Primary group:** `request-data`
 - **Date:** `2026-07`
 - **Deciders:** `harden-security-boundaries change`
 - **Governing RFC:** `docs/RFC/request-data/029-canonical-request-path.md`

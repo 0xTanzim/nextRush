@@ -244,8 +244,8 @@ No — the order (helmet → cookies → rate limit → CSRF) is fixed. Compose 
 ## Architecture
 
 Maintaining or contributing to this package? The internal design is in
-**[`ARCHITECTURE.md`](./ARCHITECTURE.md)**. Design history:
-[`openspec/changes/harden-security-boundaries/design.md`](../../../../openspec/changes/harden-security-boundaries/design.md) (D8).
+**[`ARCHITECTURE.md`](./ARCHITECTURE.md)**. Governing security spec:
+[`openspec/specs/security-boundaries/spec.md`](../../../openspec/specs/security-boundaries/spec.md).
 
 ## Resources
 

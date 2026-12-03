@@ -1,6 +1,7 @@
 # ADR-0030 — Recorded outgoing response model
 
 - **Status:** `Accepted · Shipped`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-10`
 - **Deciders:** NextRush maintainers
 - **Governing RFC:** `docs/RFC/runtime-adapters/041-recorded-response-model.md`

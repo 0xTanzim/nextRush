@@ -1,6 +1,7 @@
 # ADR-0010 — Cross-runtime observable-parity hardening (per-cell real-runtime proof + timeout/shutdown convergence)
 
 - **Status:** `Accepted`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-07`
 - **Deciders:** Runtime Platform Architect; adapter maintainers
 - **Governing RFC:** `docs/RFC/runtime-adapters/013-adapter-contract.md`

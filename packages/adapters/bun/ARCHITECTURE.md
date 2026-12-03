@@ -305,5 +305,5 @@ Before changing this package, confirm:
 ## References & see also
 
 - **README (how to use it):** [`./README.md`](./README.md)
-- **Governing ADR:** [`ADR-0010`](../../../docs/adr/ADR-0010-cross-runtime-parity-hardening.md)
+- **Governing ADR:** [`ADR-0010`](../../../docs/adr/runtime-adapters/ADR-0010-cross-runtime-parity-hardening.md)
 - **Benchmarks:** [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark)

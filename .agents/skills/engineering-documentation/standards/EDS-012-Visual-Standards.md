@@ -4,7 +4,7 @@
 
 This standard governs *diagrams* — Mermaid, ASCII, tables. Interactive MDX components (Tabs, Steps, Cards, CodeGroups) are the sibling standard **EDS-016**; read both when a page is visual-heavy. Accessibility of every visual is **EDS-017**.
 
-**Mermaid is the default diagram engine, and the [`mermaid` skill](../../../mermaid/SKILL.md) (`~/.kiro/skills/mermaid/SKILL.md`) is the syntax source of truth.** It documents 25+ diagram types with a per-type reference file. **Load it and read the specific reference file (`references/<type>.md`) before authoring any diagram type you don't have memorized** — do not guess syntax from memory. Guessing a diagram's syntax is the same class of error as guessing an API signature.
+**Mermaid is the default diagram engine, and the `mermaid` skill (`~/.kiro/skills/mermaid/SKILL.md`) is the syntax source of truth.** It documents 25+ diagram types with a per-type reference file. **Load it and read the specific reference file (`references/<type>.md`) before authoring any diagram type you don't have memorized** — do not guess syntax from memory. Guessing a diagram's syntax is the same class of error as guessing an API signature.
 
 ---
 

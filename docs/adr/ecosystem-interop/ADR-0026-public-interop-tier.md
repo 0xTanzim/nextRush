@@ -1,6 +1,7 @@
 # ADR-0026 — Public `interop` package tier
 
 - **Status:** `Accepted`
+- **Primary group:** `ecosystem-interop`
 - **Date:** `2026-08`
 - **Deciders:** NextRush maintainers
 - **Governing RFC:** `docs/RFC/ecosystem-interop/035-express-bridge.md`

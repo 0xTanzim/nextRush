@@ -679,8 +679,8 @@ Suite results at close-out: `@nextrush/runtime` 379, `@nextrush/body-parser` 320
 
 - `docs/RFC/runtime-adapters/043-web-native-body-read.md` — native `arrayBuffer()` fast path for provable-length Web requests.
 - `docs/RFC/runtime-adapters/044-bun-request-path-trims.md` — native drain accounting and thunk-free address resolution.
-- `docs/adr/ADR-0031-web-native-body-read.md` — shipped RFC-043 decision.
-- `docs/adr/ADR-0032-bun-request-path-trims.md` — shipped RFC-044 decision.
+- `docs/adr/runtime-adapters/ADR-0031-web-native-body-read.md` — shipped RFC-043 decision.
+- `docs/adr/runtime-adapters/ADR-0032-bun-request-path-trims.md` — shipped RFC-044 decision.
 - `docs/RFC/request-data/017-body-source-limit-propagation.md` — caller-limit precedence for `BodySource.buffer(limit?)`.
 - `report/performance/bun-native-gap-analysis.md` — F-01, F-02, F-03, F-05, F-06 and the in-process probe.
 - `report/performance/bun-body-read-baseline.md` — Bun POST baseline, harness fidelity, budget ratchet.

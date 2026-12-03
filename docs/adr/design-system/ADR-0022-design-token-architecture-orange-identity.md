@@ -1,6 +1,7 @@
 # ADR-0022 — Layered Design-Token Architecture & Orange Identity
 
 - **Status:** `Accepted · Shipped`
+- **Primary group:** `design-system`
 - **Date:** `2026-08`
 - **Deciders:** Design consult (3/3 locked), engineering review
 - **Governing RFC:** `—` (docs-site/process decision; the design system spec lives in `apps/website/DESIGN/`, not a framework RFC)

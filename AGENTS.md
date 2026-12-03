@@ -297,3 +297,38 @@ Do not call work complete while required verification or documentation remains o
 ---
 
 NextRush succeeds when developers spend less time learning the framework and more time building their applications.
+
+
+
+<!-- NEXTRUSH PLAYBOOK ENTRYPOINT — AUTO-ROUTED FROM ROOT AGENTS.md -->
+
+# NextRush Systems Engineering Playbook — Agent Hub (`v6.0`)
+
+This file is the **routing index** for the `playbook/` folder. The full engineering rules live verbatim in **4 phase-aligned files** below so you only load the **1 file** needed for the current task.
+
+## Mandatory Execution Protocol
+1. Check `playbook/playbook.manifest.yaml` (or the tables below) to pick the **1 matching domain file** for your task.
+2. Read that domain file **before** editing hot-path, router, parser, concurrency, OS-adapter, or security code.
+3. For global policy (`DOC-00` 8-Level Precedence, `L1`–`L4` boundaries, `S0→S14` workflow, Safe Git, Adaptive Reasoning), read `§00` in `playbook/01-foundation-core-and-parsers.md`.
+4. Before finishing any `STANDARD`/`DEEP` task, satisfy the required Proof Gates (`PG-01`–`PG-14`) listed in `playbook/playbook.manifest.yaml` (full gate specs in `playbook/04-proof-forensics-gates-and-release.md §28`).
+
+## 4-File Domain Map
+
+| File | Phases & Modules | Load When Working On | Key Gates |
+| :--- | :--- | :--- | :--- |
+| `playbook/01-foundation-core-and-parsers.md` | `DOC-00` + Phase 1–2 (`00`–`07`) | Global policy, WinterTC (`L1`), Router, Middleware, DI, Schema, Bitwise/LUT, Buffers, Parsers, Binary/WebSockets | `PG-01`, `PG-02`, `PG-06`, `PG-07`, `PG-08`, `PG-13` |
+| `playbook/02-silicon-jit-and-accel.md` | Phase 3 (`08`–`12`) | CPU/ASM, Cache/Topology, V8/JSC/GC, DOP, SIMD, WebAssembly 3.0, WASI, Native Acceleration | `PG-01`, `PG-03`, `PG-04`, `PG-05`, `PG-08` |
+| `playbook/03-flow-os-wire-security-and-resilience.md` | Phase 4 (`13`–`22`) | Event Loop, Backpressure/Queues, Multi-Core/SAB, Linux `EEVDF`/`io_uring`, NVMe/Static, HTTP/1.1–3/TLS/Cache, Security, Crypto/Auth, Resilience, K8s Shutdown | `PG-03`, `PG-06`, `PG-09`, `PG-10`, `PG-11`, `PG-12` |
+| `playbook/04-proof-forensics-gates-and-release.md` | Phase 5 (`23`–`29`) | 4 Benchmark Workloads, Power/Cost, Fuzzing/Conformance, Observability, `perf`/`bpftrace` Forensics, 14 Proof Gates, CI/Release, 83 Verified URLs | `PG-01`–`PG-14` |
+
+## Complete 30-Module Section Lookup (`§XX` → File)
+
+* **`playbook/01-foundation-core-and-parsers.md`:** `DOC-00` Precedence & Boundaries | `§00` Global Policy & Agent OS | `§01` WinterTC/Web Standards | `§02` 12-Stage Lifecycle & Segment Router | `§03` Boot-Compiled DI & Standard Schema | `§04` Bitwise & LUT Science | `§05` Buffers & Ownership | `§06` Tokenizers & HTTP Body Parsers | `§07` Binary Codecs & WebSocket Frames
+* **`playbook/02-silicon-jit-and-accel.md`:** `§08` CPU Registers & Pipeline Physics | `§09` CPU Topology & Cache Coherence | `§10` 3-Engine JIT & GC | `§11` Data-Oriented Programming (DOP) | `§12` SIMD, WASM 3.0 & Native Accel
+* **`playbook/03-flow-os-wire-security-and-resilience.md`:** `§13` Event Loop & Async Scheduling | `§14` Backpressure & Bounded Queues | `§15` Multi-Core & Lock-Free SAB | `§16` Linux `EEVDF`, NIC & Zero-Copy I/O | `§17` NVMe & Static File Engine | `§18` HTTP/1.1–3, TLS, SSE & Caching | `§19` Security Gauntlet | `§20` Crypto & Auth | `§21` Resilience & Overload Control | `§22` Graceful Shutdown & K8s Probes
+* **`playbook/04-proof-forensics-gates-and-release.md`:** `§23` 4 Benchmark Workloads | `§24` Power, Thermal & Cloud Cost | `§25` Testing, Conformance & Fuzzing | `§26` Zero-Cost Observability | `§27` Bare-Metal Profiling & Leak Forensics | `§28` DX/AX & 14 Proof Gates | `§29` Multi-Arch CI, Release & 83 Verified URLs
+
+## Hard Floor Rules (Always Active)
+* **L1 Purity:** Zero `node:*`, `Bun.*`, `Deno.*`, `eval`, or `new Function` in portable core; OS/runtime optimizations live behind `L2`/`L3` adapters.
+* **Safe Git:** Never run `git reset --hard`, `git checkout -- .`, or `git clean -fd` without explicit user approval.
+* **Proof-Driven:** Measure before/after on target runtime; never claim zero-alloc or universal speedups without verification.

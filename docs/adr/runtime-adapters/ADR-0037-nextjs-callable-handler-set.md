@@ -1,6 +1,7 @@
 # ADR-0037 — Callable Next.js route-handler set with a shared engine per app and options
 
 - **Status:** `Accepted`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-10`
 - **Deciders:** Tanzim Hossain
 - **Governing RFC:** `docs/RFC/runtime-adapters/049-nextjs-callable-handler.md`

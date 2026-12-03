@@ -1,6 +1,7 @@
 # ADR-0011 — Per-package version resolution with a build-time fallback map for `create-nextrush`
 
 - **Status:** `Accepted · Shipped`
+- **Primary group:** `scaffolding`
 - **Date:** `2026-07`
 - **Deciders:** Scaffolding/CLI audit / maintainers
 - **Governing RFC:** `docs/RFC/scaffolding/021-project-scaffolding-capability.md`

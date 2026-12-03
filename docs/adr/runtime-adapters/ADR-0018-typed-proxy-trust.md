@@ -1,6 +1,7 @@
 # ADR-0018 — Typed proxy-trust boundary replacing the boolean `proxy` option
 
 - **Status:** `Accepted`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-07`
 - **Deciders:** `harden-security-boundaries change`
 - **Governing RFC:** `docs/RFC/runtime-adapters/030-typed-proxy-trust.md`

@@ -477,8 +477,8 @@ functional-only users who never execute that code.
 ## 20. References
 
 - `report/framework/framework-composition-review.md` — the review that surfaced all five problems.
-- `docs/adr/ADR-0009-framework-composition-and-functional-install-boundary.md` — the governing ADR.
-- `docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md` — the package-tier policy this
+- `docs/adr/framework-composition/ADR-0009-framework-composition-and-functional-install-boundary.md` — the governing ADR.
+- `docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md` — the package-tier policy this
   RFC's ADR extends.
 - `docs/RFC/class-runtime/006-di-container-ownership.md` — prior art on DI container ownership,
   relevant to why a single `reflect-metadata`/`tsyringe` instance is preserved by this change.

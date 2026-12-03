@@ -60,5 +60,5 @@ pnpm --filter nextrush-benchmark bench:modern       # ~45.6 min (Node)
 
 ## Documentation Map
 
-- **[GUIDE.md](file:///home/tanzim/project/framework/nextrush/apps/benchmark/GUIDE.md)** — Complete human (DX) & agent (AX) operational manual: decision matrix, every CLI flag & env var, `perf`/profiling workflows, and step-by-step plugin guides (adding Rust/C++/Node/Bun targets, custom drivers, and scenarios).
-- **[PLAN.md](file:///home/tanzim/project/framework/nextrush/apps/benchmark/PLAN.md)** — Harness vNext HLD/LLD architecture, deadlock/memory fixes, and OpenSpec reference (`openspec/changes/benchmark-harness-vnext/`).
+- **[GUIDE.md](./GUIDE.md)** — Complete human (DX) & agent (AX) operational manual: decision matrix, every CLI flag & env var, `perf`/profiling workflows, and step-by-step plugin guides (adding Rust/C++/Node/Bun targets, custom drivers, and scenarios).
+- **[PLAN.md](./PLAN.md)** — Harness vNext HLD/LLD architecture, deadlock/memory fixes, and OpenSpec reference (`openspec/changes/benchmark-harness-vnext/`).

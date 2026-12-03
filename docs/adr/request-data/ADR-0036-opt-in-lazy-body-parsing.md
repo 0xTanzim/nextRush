@@ -1,6 +1,7 @@
 # ADR-0036 — Opt-in lazy body parsing with a per-request deferred reader
 
 - **Status:** `Accepted`
+- **Primary group:** `request-data`
 - **Date:** `2026-10`
 - **Deciders:** `NextRush maintainers`
 - **Governing RFC:** `docs/RFC/request-data/047-lazy-body-parsing.md`

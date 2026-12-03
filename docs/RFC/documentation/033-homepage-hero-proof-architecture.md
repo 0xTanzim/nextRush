@@ -252,6 +252,6 @@ Each phase is independently revertible: P1 is a component extraction (git revert
 
 ## 20. References
 
-- `docs/adr/ADR-0022` — layered design-token architecture & orange identity (the tokens this composes).
+- `docs/adr/design-system/ADR-0022` — layered design-token architecture & orange identity (the tokens this composes).
 - `docs/RFC/025` — docs-site IA (the documentation layer this funnels into).
 - `apps/website/DESIGN/DESIGN.md` — the design system's hero-wash + hierarchy rules.

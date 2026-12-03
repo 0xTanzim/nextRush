@@ -1,6 +1,7 @@
 # ADR-0001 — Commit to the legacy TypeScript decorator dialect
 
 **Status:** Accepted
+**Primary group:** `class-runtime`
 **Date:** 2026-07-08
 **Deciders:** NextRush Core Team
 **Packages affected:** `@nextrush/decorators`, `@nextrush/di`, `@nextrush/controllers`, `@nextrush/dev`, `nextrush` (meta)

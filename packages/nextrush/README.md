@@ -15,7 +15,7 @@
 | **Package type** | Core (meta package) |
 | **Status** | Stable [x] |
 | **Included in `nextrush`?** | This *is* `nextrush` - the package everything else in the ecosystem re-exports through |
-| **Support tier** | Public - core (stable, semver-guarded) - see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public - core (stable, semver-guarded) - see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node.js (via `@nextrush/adapter-node`) - other runtimes via their own adapter, imported directly |
 | **Requires** | Node `>=22`, ESM-only, TypeScript `>=5.x` |
@@ -464,7 +464,7 @@ See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-forma
 Not through `nextrush` itself - its `listen`/`serve` come from `@nextrush/adapter-node`. For other runtimes, import `@nextrush/core` + `@nextrush/router` + the matching `@nextrush/adapter-{bun,deno,edge}` directly; the functional API is otherwise identical, and parity across adapters is enforced by the conformance suite.
 
 **Why are `@nextrush/class` and `@nextrush/di` peer dependencies instead of regular dependencies?**
-So a functional-only install never downloads or resolves the class/DI stack (and its `tsyringe`/`reflect-metadata` supply-chain surface) - see [ADR-0009](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0009-framework-composition-and-functional-install-boundary.md).
+So a functional-only install never downloads or resolves the class/DI stack (and its `tsyringe`/`reflect-metadata` supply-chain surface) - see [ADR-0009](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/framework-composition/ADR-0009-framework-composition-and-functional-install-boundary.md).
 
 ---
 
@@ -505,7 +505,7 @@ assignment mechanism that turns a missing optional peer into an actionable error
 instance guarantee, and the decisions and trade-offs behind them (with diagrams) - is in
 **[`ARCHITECTURE.md`](./ARCHITECTURE.md)**. Design history:
 [RFC-020 - framework composition integrity](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/framework-composition/020-framework-composition-integrity.md),
-[ADR-0009](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0009-framework-composition-and-functional-install-boundary.md).
+[ADR-0009](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/framework-composition/ADR-0009-framework-composition-and-functional-install-boundary.md).
 
 ## Resources
 

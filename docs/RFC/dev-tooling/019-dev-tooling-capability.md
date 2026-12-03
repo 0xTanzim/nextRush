@@ -412,6 +412,6 @@ package every user touches.
 
 - `report/dev/dev-tooling-review.md` — the source review (findings F-01…F-16).
 - `openspec/changes/dev-tooling-reliability/` — the OpenSpec change this RFC governs (proposal/design/specs/tasks).
-- `docs/adr/ADR-0008-dev-tooling-capability-and-verification-first.md` — the terse decision record.
-- `docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md` — public-surface lock this respects.
+- `docs/adr/dev-tooling/ADR-0008-dev-tooling-capability-and-verification-first.md` — the terse decision record.
+- `docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md` — public-surface lock this respects.
 - Node.js CLI docs — `--watch` / `--watch-path` (platform-support caveat, verified empirically).

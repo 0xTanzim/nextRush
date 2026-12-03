@@ -15,7 +15,7 @@
 | **Package type** | Tooling |
 | **Status** | Stable |
 | **Included in `nextrush`?** | No - standalone install, run via `create nextrush` / `npx create-nextrush` |
-| **Support tier** | Public - tooling (stable) - see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public - tooling (stable) - see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | The CLI itself runs on Node.js; it can target Node, Bun, or Deno for the *generated* project |
 | **Requires** | Node `>=22` to run the CLI - ESM-only |
@@ -241,7 +241,7 @@ pnpm create nextrush my-api --json --runtime bogus    # {"schemaVersion":1,"ok":
 Success includes `schemaVersion`, `ok`, `dryRun`, `offline`, the resolved `project`, and a
 `files` list annotating each write as `create` or `replace`. Errors carry a stable `code`,
 `message`, and `remediation`. See the public contract in
-[`ADR-0024`](../../docs/adr/ADR-0024-create-nextrush-strict-automation-contract.md).
+[`ADR-0024`](../../docs/adr/scaffolding/ADR-0024-create-nextrush-strict-automation-contract.md).
 
 ### Target conflicts are safe by default
 
@@ -415,7 +415,7 @@ no files. Pass `--overwrite` to explicitly replace generated files — `--yes` n
 
 **How do I validate before writing, or consume the result in CI?**
 Use `--dry-run` to print the resolved plan without side effects, or `--json` to emit one
-schema-versioned result/error document on stdout (see [ADR-0024](../../docs/adr/ADR-0024-create-nextrush-strict-automation-contract.md)).
+schema-versioned result/error document on stdout (see [ADR-0024](../../docs/adr/scaffolding/ADR-0024-create-nextrush-strict-automation-contract.md)).
 
 ---
 

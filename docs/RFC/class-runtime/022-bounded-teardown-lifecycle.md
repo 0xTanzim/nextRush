@@ -446,7 +446,7 @@ _None outstanding — resolved during design (see §19)._
 ## 20. References
 
 - `report/reliability/reliability-framework-review.md` — source audit (F-02, F-03, F-04, F-07)
-- `docs/adr/ADR-0010-cross-runtime-parity-hardening.md` — the related-but-distinct, already-decided
+- `docs/adr/runtime-adapters/ADR-0010-cross-runtime-parity-hardening.md` — the related-but-distinct, already-decided
   Node timeout→504 question this RFC deliberately does not re-litigate
 - `docs/RFC/class-runtime/009-lifecycle-hooks.md` — the `OnInit`/`OnShutdown` hooks this RFC
   hardens the teardown side of

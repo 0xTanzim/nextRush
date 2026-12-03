@@ -381,9 +381,10 @@ if the platform rejects it (see `dev-restart-on-change.test.ts`).
   `swc-builder-integration.test.ts` (cache, `.d.ts`, nested workspace layout), `build-bun-decorator-integration.test.ts`
   (asserts `design:paramtypes` literally appears in Bun output), `build-deno-integration.test.ts`
   (asserts correctly-mapped `.js` output under real Deno).
-- **Conformance / cross-adapter parity:** N/A — this package is not itself an adapter; Bun/Deno
-  build and dev regression tests run in CI against real Bun/Deno binaries via the
-  `dev-tooling-cross-runtime` job in `runtime-conformance.yml` (pinned Deno 2.6.3 / Bun 1.3.14).
+- **Conformance / cross-adapter parity:** N/A — this package is not itself an adapter. Bun/Deno
+  build and dev regression tests run in CI against real Bun/Deno binaries: the `ci` job runs the
+  suite on Linux and `dev-cli-cross-platform` repeats it on Windows/macOS. Adapter parity itself is
+  proven separately by the `runtime-parity` job in [`.github/workflows/ci.yml`](https://github.com/0xTanzim/nextRush/blob/main/.github/workflows/ci.yml).
 - **Coverage:** >=90% lines/functions (CI-enforced).
 
 ## Evolution strategy
@@ -422,6 +423,6 @@ Before changing this package, confirm:
 
 - **README (how to use it):** [`./README.md`](./README.md)
 - **RFC:** [`docs/RFC/RFC-019`](../../docs/RFC/) — dev-server watch strategy and Deno permissions
-- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
-- **Runtime conformance:** [`.github/workflows/runtime-conformance.yml`](https://github.com/0xTanzim/nextRush/blob/main/.github/workflows/runtime-conformance.yml)
+- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **Runtime conformance:** [`.github/workflows/ci.yml`](https://github.com/0xTanzim/nextRush/blob/main/.github/workflows/ci.yml) (`runtime-parity` job)
 - **Repository:** [`packages/dev`](https://github.com/0xTanzim/nextRush/tree/main/packages/dev)

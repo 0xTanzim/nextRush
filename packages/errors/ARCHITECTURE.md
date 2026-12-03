@@ -402,7 +402,7 @@ Rejected: computing exposure when the response is built spreads the privacy deci
 
 ## Contributor notes
 
-Before changing this package, read: [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md), the `codes.ts` registry and its CI drift test, and the `base.ts` serialization/exposure logic. Two files (`http-errors.ts` at 415 LOC, `base.ts` at 307 LOC) sit above the 300-LOC target: `http-errors.ts` is an intentional flat catalog of one-line status classes (splitting it by status range is the sanctioned option if it grows), and `base.ts` concentrates the serialization logic that the invariants depend on — do not scatter the exposure rules across modules to trim it.
+Before changing this package, read: [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md), the `codes.ts` registry and its CI drift test, and the `base.ts` serialization/exposure logic. Two files (`http-errors.ts` at 415 LOC, `base.ts` at 307 LOC) sit above the 300-LOC target: `http-errors.ts` is an intentional flat catalog of one-line status classes (splitting it by status range is the sanctioned option if it grows), and `base.ts` concentrates the serialization logic that the invariants depend on — do not scatter the exposure rules across modules to trim it.
 
 ## Architecture checklist
 
@@ -419,6 +419,6 @@ Before changing this package, confirm:
 ## References & see also
 
 - **README (how to use it):** [`./README.md`](./README.md)
-- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Documentation site:** [nextRush docs](https://0xtanzim.github.io/nextRush/docs)
 - **Repository:** [`packages/errors`](https://github.com/0xTanzim/nextRush/tree/main/packages/errors)

@@ -1,6 +1,7 @@
 # ADR-0027 — Repo linter is Oxlint, pinned in lockstep with the TypeScript major
 
 - **Status:** `Accepted · Shipped`
+- **Primary group:** `repo-tooling`
 - **Date:** `2026-09`
 - **Deciders:** NextRush maintainers
 - **Governing RFC:** `docs/RFC/repo-tooling/037-typescript-7-oxlint-migration.md`

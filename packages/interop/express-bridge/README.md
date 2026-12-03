@@ -13,7 +13,7 @@
 | **Package type** | Interop |
 | **Status** | Beta 🚧 |
 | **Included in `nextrush`?** | ❌ No — standalone install |
-| **Support tier** | `Public — interop` — see [ADR-0026](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0026-public-interop-tier.md) |
+| **Support tier** | `Public — interop` — see [ADR-0026](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ecosystem-interop/ADR-0026-public-interop-tier.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node-shaped raw HTTP only (not Edge/serverless fetch) |
 | **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` |
@@ -53,7 +53,7 @@ app.use(async (ctx) => {
 
 **Reach for something else if:**
 
-- ✗ A native package exists → use [`@nextrush/cors`](../middleware/cors), [`@nextrush/helmet`](../middleware/helmet), etc.
+- ✗ A native package exists → use [`@nextrush/cors`](../../middleware/cors), [`@nextrush/helmet`](../../middleware/helmet), etc.
 - ✗ You need Edge/serverless portability → use native `@nextrush/*` middleware
 - ✗ You need streaming/proxy/session → not claimed in v1
 
@@ -245,9 +245,9 @@ The package name targets the largest ecosystem (Express); the actual contract is
                         usually used next     @nextrush/* (native, preferred)
 ```
 
-- **Depends on:** [`@nextrush/types`](../types), [`@nextrush/errors`](../errors), [`@nextrush/runtime`](../runtime)
-- **Often used with:** [`@nextrush/core`](../core) — `app.use(compat(fn))`
-- **Usually used next:** [`@nextrush/cors`](../middleware/cors) — the native golden path when it exists
+- **Depends on:** [`@nextrush/types`](../../types), [`@nextrush/errors`](../../errors), [`@nextrush/runtime`](../../runtime)
+- **Often used with:** [`@nextrush/core`](../../core) — `app.use(compat(fn))`
+- **Usually used next:** [`@nextrush/cors`](../../middleware/cors) — the native golden path when it exists
 - **Alternative:** native `@nextrush/*` middleware — always preferred when available
 
 ## Architecture
@@ -255,7 +255,7 @@ The package name targets the largest ecosystem (Express); the actual contract is
 Maintaining or contributing to this package? The internal design — module layout, request
 lifecycle, invariants, decisions and trade-offs (with diagrams) — is in
 **[`ARCHITECTURE.md`](./ARCHITECTURE.md)**. Design history:
-[`docs/RFC/ecosystem-interop/035-express-bridge.md`](../../docs/RFC/ecosystem-interop/035-express-bridge.md).
+[`docs/RFC/ecosystem-interop/035-express-bridge.md`](../../../docs/RFC/ecosystem-interop/035-express-bridge.md).
 
 ## Resources
 

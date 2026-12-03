@@ -419,5 +419,5 @@ _None outstanding — all decisions in this RFC were confirmed against the curre
 
 - `report/scaffolding/scaffolding-cli-review.md` — the source review (findings F-01…F-19).
 - `openspec/changes/project-scaffolding-hardening/` — the OpenSpec change this RFC governs.
-- `docs/adr/ADR-0011-project-scaffolding-version-resolution.md` — the terse decision record.
-- `docs/RFC/dev-tooling/019-dev-tooling-capability.md`, `docs/adr/ADR-0008-dev-tooling-capability-and-verification-first.md` — the precedent this RFC mirrors (verification-first sequencing).
+- `docs/adr/scaffolding/ADR-0011-project-scaffolding-version-resolution.md` — the terse decision record.
+- `docs/RFC/dev-tooling/019-dev-tooling-capability.md`, `docs/adr/dev-tooling/ADR-0008-dev-tooling-capability-and-verification-first.md` — the precedent this RFC mirrors (verification-first sequencing).

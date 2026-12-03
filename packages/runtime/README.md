@@ -15,7 +15,7 @@
 | **Package type** | Core — cross-runtime foundation |
 | **Status** | Stable ✅ |
 | **Included in `nextrush`?** | Indirectly — the adapter that powers `nextrush` depends on it, so its code ships transitively. Its detection/capability API is **not** re-exported from the meta barrel; install `@nextrush/runtime` directly to call `detectRuntime()` and friends. |
-| **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal — Node · Bun · Deno · Edge |
 | **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` |

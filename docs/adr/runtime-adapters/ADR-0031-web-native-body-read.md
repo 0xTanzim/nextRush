@@ -1,6 +1,7 @@
 # ADR-0031 — Native body reads for provable-length Web requests
 
 - **Status:** `Accepted`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-10`
 - **Deciders:** NextRush maintainers
 - **Governing RFC:** `docs/RFC/runtime-adapters/043-web-native-body-read.md`

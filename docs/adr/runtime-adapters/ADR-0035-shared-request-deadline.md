@@ -1,6 +1,7 @@
 # ADR-0035 — One shared timer serves the request deadline
 
 - **Status:** `Accepted · Shipped`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-10`
 - **Deciders:** `NextRush maintainers`
 - **Governing RFC:** `docs/RFC/runtime-adapters/046-json-media-type-and-response-construction.md`

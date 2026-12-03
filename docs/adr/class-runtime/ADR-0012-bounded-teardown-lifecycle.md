@@ -1,6 +1,7 @@
 # ADR-0012 — Bounded, per-hook-isolated `Application.close()` teardown
 
 - **Status:** `Accepted · Shipped`
+- **Primary group:** `class-runtime`
 - **Date:** `2026-07`
 - **Deciders:** Reliability hardening change (`harden-framework-reliability`)
 - **Governing RFC:** `docs/RFC/class-runtime/022-bounded-teardown-lifecycle.md`

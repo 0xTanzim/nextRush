@@ -17,7 +17,7 @@ import type { ParsedUrlEncoded } from '../types.js';
  * null-prototype base via a monomorphic constructor keeps fast properties and
  * identical prototype-pollution isolation.
  *
- * @see docs/adr/ADR-0021-fast-property-request-containers.md
+ * @see docs/adr/request-data/ADR-0021-fast-property-request-containers.md
  */
 const NULL_PROTO: object = Object.create(null) as object;
 

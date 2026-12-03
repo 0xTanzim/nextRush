@@ -1,6 +1,7 @@
 # ADR-0006 — Features Deferred to 1.x (not 1.0 blockers)
 
 - **Status:** Accepted
+- **Primary group:** `release-process`
 - **Date:** 2026-07
 - **Addresses:** production-readiness review H1, M1, M3, #14
 

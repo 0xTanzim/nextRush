@@ -1,6 +1,7 @@
 # ADR-0004 — Immutable Application Graph & Single Reflection Boundary
 
 - **Status:** Accepted · Shipped
+- **Primary group:** `class-runtime`
 - **Date:** 2026-07
 - **RFC:** `docs/RFC/class-runtime/007-class-consolidation.md` (§ IR/runtime redesign)
 

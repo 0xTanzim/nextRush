@@ -40,7 +40,7 @@ import type { FormDataOptions, StorageResult, StorageStrategy, UploadedFile } fr
  * `@nextrush/middleware/*` package currently depends on `runtime`, and one
  * leaf constant does not justify adding that edge.
  *
- * @see docs/adr/ADR-0021-fast-property-request-containers.md
+ * @see docs/adr/request-data/ADR-0021-fast-property-request-containers.md
  */
 const NULL_PROTO: object = Object.create(null) as object;
 import { isAllowedType, parseLimit, sanitizeFilename } from './utils/index.js';

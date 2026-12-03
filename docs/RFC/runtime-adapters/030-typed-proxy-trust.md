@@ -446,5 +446,5 @@ viable.
 
 - `report/security-review.md` — SEC-01.
 - `openspec/changes/harden-security-boundaries/` — proposal, design, specs, tasks.
-- `docs/adr/ADR-0018-typed-proxy-trust.md`.
+- `docs/adr/runtime-adapters/ADR-0018-typed-proxy-trust.md`.
 - `packages/runtime/src/headers.ts`, `packages/middleware/rate-limit/src/utils/key-generator.ts`.

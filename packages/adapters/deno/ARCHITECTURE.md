@@ -394,7 +394,7 @@ Before changing this package, confirm:
 
 - **README (how to use it):** [`./README.md`](./README.md)
 - **Governing contract:** `@nextrush/types`'s `ServerAdapter`/`AdapterContextFactory`
-- **ADR:** [ADR-0010](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/) (graceful
+- **ADR:** [ADR-0010](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0010-cross-runtime-parity-hardening.md) (graceful
   shutdown signal wiring, shared shape across Node/Bun/Deno)
-- **Package tiers:** [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **Package tiers:** [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Benchmarks:** [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark)

@@ -467,7 +467,7 @@ Rejected: the container, scopes, and resolution already exist in [`@nextrush/di`
 
 ## Contributor notes
 
-Before changing this package, read: [RFC-NEXTRUSH-CLASS-CONSOLIDATION, RFC-NEXTRUSH-MODULES, RFC-NEXTRUSH-REQUEST-SCOPE](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC), [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md), and — for DI internals — [`@nextrush/di`'s `ARCHITECTURE.md`](../di/ARCHITECTURE.md). The two load-bearing files are `bootstrap/pipeline.ts` (stage ordering) and `runtime/handler.ts` (the per-request pipeline); `request/scope.ts` owns request-scope bubbling. When touching the pipeline order or scope computation, run `registrar.test.ts`, `request-scope.test.ts`, `isolation.test.ts`, and the guard/interceptor/filter suites; when touching the barrel, `public-surface.test.ts` guards the sealed surface.
+Before changing this package, read: [RFC-NEXTRUSH-CLASS-CONSOLIDATION, RFC-NEXTRUSH-MODULES, RFC-NEXTRUSH-REQUEST-SCOPE](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC), [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md), and — for DI internals — [`@nextrush/di`'s `ARCHITECTURE.md`](../di/ARCHITECTURE.md). The two load-bearing files are `bootstrap/pipeline.ts` (stage ordering) and `runtime/handler.ts` (the per-request pipeline); `request/scope.ts` owns request-scope bubbling. When touching the pipeline order or scope computation, run `registrar.test.ts`, `request-scope.test.ts`, `isolation.test.ts`, and the guard/interceptor/filter suites; when touching the barrel, `public-surface.test.ts` guards the sealed surface.
 
 ## Architecture checklist
 
@@ -488,4 +488,4 @@ Before changing this package, confirm:
 - **Application / middleware / Context:** [`@nextrush/core`](../core)
 - **Routing (segment trie):** [`@nextrush/router`](../router)
 - **Governing RFCs:** [`docs/RFC`](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC) (class consolidation, modules, request scope)
-- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)

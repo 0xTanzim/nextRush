@@ -1,6 +1,7 @@
 # ADR-0024 — create-nextrush strict automation contract: JSON result schema and explicit overwrite policy
 
 - **Status:** `Accepted`
+- **Primary group:** `scaffolding`
 - **Date:** `2026-08-06`
 - **Deciders:** @0xTanzim / NextRush core team
 - **Governing RFC:** `docs/RFC/scaffolding/021-project-scaffolding-capability.md`

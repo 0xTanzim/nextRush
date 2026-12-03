@@ -1,6 +1,7 @@
 # ADR-0025 — First-class `ctx.cookies` context capability
 
 - **Status:** `Accepted`
+- **Primary group:** `request-data`
 - **Date:** `2026-08`
 - **Deciders:** `Tanzim Hossain`
 - **Governing RFC:** `docs/RFC/request-data/034-cookies-first-class-context-capability.md`

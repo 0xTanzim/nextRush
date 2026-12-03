@@ -2,7 +2,7 @@
 
 > Development server and build tools for NextRush with multi-runtime support.
 
-**Support tier:** Public - tooling (stable). See [ADR-0005](../../docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md).
+**Support tier:** Public - tooling (stable). See [ADR-0005](../../docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md).
 
 ## Quick Start
 
@@ -25,7 +25,7 @@ That's it! No configuration needed. The CLI auto-detects:
 
 > The `nextrush` command is also provided by the [`nextrush`](../nextrush) meta-package's launcher,
 > which delegates here when `@nextrush/dev` is installed and prints an actionable install hint when
-> it is not (see [ADR-0013](../../docs/adr/ADR-0013-nextrush-cli-launcher-discoverability.md)). Either
+> it is not (see [ADR-0013](../../docs/adr/dev-tooling/ADR-0013-nextrush-cli-launcher-discoverability.md)). Either
 > package installing this toolkit makes `nextrush dev`/`build`/`generate` work.
 
 ## The Problem

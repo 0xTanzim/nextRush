@@ -1,6 +1,7 @@
 # ADR-0021 — Fast-property request containers derived from a shared null-prototype base
 
 - **Status:** `Accepted · Shipped`
+- **Primary group:** `request-data`
 - **Date:** `2026-07`
 - **Deciders:** Framework maintainer
 - **Governing RFC:** `—` <!-- measured optimization of an existing requirement, not a new capability -->

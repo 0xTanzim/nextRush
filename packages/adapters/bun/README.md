@@ -15,7 +15,7 @@
 | **Package type** | Adapter |
 | **Status** | Stable |
 | **Included in `nextrush`?** | No -- standalone install, chosen per deployment target |
-| **Support tier** | Public -- stable (sealed public API) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public -- stable (sealed public API) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Bun only (this adapter) -- part of the universal Node / Bun / Deno / Edge family |
 | **Requires** | Bun `>=1.0.0` -- ESM-only -- TypeScript `>=5.x` |
@@ -306,9 +306,9 @@ identical across those three by construction, not by convention.
                  usually used next     @nextrush/router
 ```
 
-- **Depends on:** [`@nextrush/core`](../../../core), [`@nextrush/runtime`](../../../runtime) -- application lifecycle and the shared Web-adapter context base
-- **Often used with:** [`@nextrush/body-parser`](../../../middleware/body-parser) -- parses `ctx.body` beyond the raw body source
-- **Usually used next:** [`@nextrush/router`](../../../router) -- most apps mount routes before calling `serve()`
+- **Depends on:** [`@nextrush/core`](../../core), [`@nextrush/runtime`](../../runtime) -- application lifecycle and the shared Web-adapter context base
+- **Often used with:** [`@nextrush/body-parser`](../../middleware/body-parser) -- parses `ctx.body` beyond the raw body source
+- **Usually used next:** [`@nextrush/router`](../../router) -- most apps mount routes before calling `serve()`
 - **Alternative:** [`@nextrush/adapter-node`](../node), [`@nextrush/adapter-deno`](../deno), [`@nextrush/adapter-edge`](../edge) -- same DX for a different runtime
 
 ## Architecture

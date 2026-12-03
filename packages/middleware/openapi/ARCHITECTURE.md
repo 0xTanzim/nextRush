@@ -336,7 +336,7 @@ Before changing this package, confirm:
 ## References & see also
 
 - **README (how to use it):** [`./README.md`](./README.md)
-- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Route Metadata System contract:** `packages/types/src/route-metadata.ts` (`RouteDefinition`, `RouteMetadata`, `ROUTE_METADATA` symbol)
 - **Dogfooding consumer:** [`apps/website/scripts/generate-openapi.ts`](../../../apps/website/scripts/generate-openapi.ts) — the docs site's own build-time use of `generateDocument()`
 - **Documentation site:** [nextRush docs](https://0xtanzim.github.io/nextRush/docs)

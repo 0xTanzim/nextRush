@@ -1,6 +1,7 @@
 # ADR-0015 — Defer `@nextrush/router-radix` on evidence-negative T017
 
 - **Status:** `Accepted`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-07`
 - **Deciders:** `0xTanzim`
 - **Governing RFC:** `docs/RFC/runtime-adapters/015-router-radix.md`

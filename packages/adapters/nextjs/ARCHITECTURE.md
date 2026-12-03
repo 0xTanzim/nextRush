@@ -331,8 +331,8 @@ contract, are both deferred future work (RFC-024 §17) — neither is planned fo
 
 Before changing this package, read: [RFC-024](../../../docs/RFC/runtime-adapters/024-adapter-nextjs.md)
 (especially §9.3 on why the request is never rewritten), [RFC-049](../../../docs/RFC/runtime-adapters/049-nextjs-callable-handler.md)
-(the callable handler set and shared-initialization cache), [ADR-0014](../../../docs/adr/ADR-0014-adapter-nextjs-prepend-only.md),
-[ADR-0037](../../../docs/adr/ADR-0037-nextjs-callable-handler-set.md), and the `nextjs` driver in
+(the callable handler set and shared-initialization cache), [ADR-0014](../../../docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md),
+[ADR-0037](../../../docs/adr/runtime-adapters/ADR-0037-nextjs-callable-handler-set.md), and the `nextjs` driver in
 `packages/adapters/conformance/src/drivers/nextjs-driver.ts`.
 
 ## Architecture checklist
@@ -353,7 +353,7 @@ Before changing this package, confirm:
 - **README (how to use it):** [`./README.md`](./README.md)
 - **Governing RFCs:** [`docs/RFC/runtime-adapters/024-adapter-nextjs.md`](../../../docs/RFC/runtime-adapters/024-adapter-nextjs.md) ·
   [`docs/RFC/runtime-adapters/049-nextjs-callable-handler.md`](../../../docs/RFC/runtime-adapters/049-nextjs-callable-handler.md)
-- **ADRs:** [`docs/adr/ADR-0014-adapter-nextjs-prepend-only.md`](../../../docs/adr/ADR-0014-adapter-nextjs-prepend-only.md) ·
-  [`docs/adr/ADR-0037-nextjs-callable-handler-set.md`](../../../docs/adr/ADR-0037-nextjs-callable-handler-set.md)
+- **ADRs:** [`docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md`](../../../docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md) ·
+  [`docs/adr/runtime-adapters/ADR-0037-nextjs-callable-handler-set.md`](../../../docs/adr/runtime-adapters/ADR-0037-nextjs-callable-handler-set.md)
 - **OpenSpec capability:** [`openspec/specs/web-adapters`](../../../openspec/specs/web-adapters/spec.md)
 - **Benchmarks:** [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark)

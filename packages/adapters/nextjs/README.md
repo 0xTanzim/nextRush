@@ -15,7 +15,7 @@
 | **Package type**            | Adapter                                                                                                                                                    |
 | **Status**                  | Beta 🚧                                                                                                                                                    |
 | **Included in `nextrush`?** | ✅ Yes — re-exported as `nextrush/nextjs` (optional peer, functional installs skip it)                                                                     |
-| **Support tier**            | Public — stable surface once out of beta — see [ADR-0014](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0014-adapter-nextjs-prepend-only.md) |
+| **Support tier**            | Public — stable surface once out of beta — see [ADR-0014](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md) |
 | **Maintenance**             | Active                                                                                                                                                     |
 | **Runtime**                 | Universal — Node · Bun · Deno · Cloudflare (via OpenNext) — anywhere Next.js itself runs                                                                   |
 | **Requires**                | Node `>=22` · ESM-only · TypeScript `>=5.x` · Next.js `>=14.0.0` (App Router only)                                                                         |
@@ -455,7 +455,7 @@ Maintaining or contributing to this package? The internal design — why the req
 rewritten, the mount-mismatch diagnostic, and the Pages Router non-goal — is in
 **[`ARCHITECTURE.md`](./ARCHITECTURE.md)**. Design history:
 [RFC-024](../../../docs/RFC/runtime-adapters/024-adapter-nextjs.md),
-[ADR-0014](../../../docs/adr/ADR-0014-adapter-nextjs-prepend-only.md).
+[ADR-0014](../../../docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md).
 
 ## Resources
 

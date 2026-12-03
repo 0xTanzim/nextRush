@@ -567,7 +567,7 @@ the rest already exist.
 ## 20. References
 
 - `docs/RFC/dev-tooling/019-dev-tooling-capability.md` — the dev-tooling capability this extends.
-- `docs/adr/ADR-0013-nextrush-cli-launcher-discoverability.md` — the launcher whose micro-message
+- `docs/adr/dev-tooling/ADR-0013-nextrush-cli-launcher-discoverability.md` — the launcher whose micro-message
   pattern `doctor` generalizes.
 - `docs/RFC/framework-composition/020-framework-composition-integrity.md` §18 — the version-skew
   open question `doctor` is the home for.

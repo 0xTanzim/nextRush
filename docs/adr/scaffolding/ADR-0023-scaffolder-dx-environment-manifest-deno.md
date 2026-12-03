@@ -1,6 +1,7 @@
 # ADR-0023 — Scaffolder developer-experience architecture: env config, dependency manifest, Deno parity
 
 - **Status:** `Accepted`
+- **Primary group:** `scaffolding`
 - **Date:** `2026-08-05`
 - **Deciders:** @0xTanzim / NextRush core team
 - **Governing RFC:** `docs/RFC/scaffolding/021-project-scaffolding-capability.md` (scaffolder capability; the env-config / manifest / Deno-parity decisions recorded here supersede the removed RFC-034/035/036 drafts — see git history)

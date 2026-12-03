@@ -15,7 +15,7 @@
 | **Package type** | Middleware |
 | **Status** | Beta 🚧 |
 | **Included in `nextrush`?** | ❌ No — standalone install |
-| **Support tier** | Public — stable (sealed public API) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public — stable (sealed public API) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal — Node · Bun · Deno · Edge |
 | **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` |

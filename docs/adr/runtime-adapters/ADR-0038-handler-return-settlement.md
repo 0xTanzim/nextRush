@@ -1,6 +1,7 @@
 # ADR-0038 — Settle a handler's returned value into the response
 
 - **Status:** `Accepted`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-10`
 - **Deciders:** Tanzim Hossain
 - **Governing RFC:** `docs/RFC/runtime-adapters/050-handler-return-settlement.md`

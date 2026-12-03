@@ -1,6 +1,7 @@
 # ADR-0028 — Precompile tiers ship only on measured evidence
 
 - **Status:** `Accepted`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-10`
 - **Deciders:** NextRush maintainers
 - **Governing RFC:** `docs/RFC/runtime-adapters/039-precompile-per-request-tax.md`

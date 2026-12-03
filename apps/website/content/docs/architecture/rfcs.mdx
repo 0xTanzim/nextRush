@@ -52,20 +52,20 @@ keywords: [adrs, architecture, nextrush, rfcs]
 | [`015-router-radix`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/015-router-radix.md) | **Proposed — deferred**, not built | 2026-07-17 | A future, opt-in `@nextrush/router-radix` package — design specified, build gated on a confirmed driver |
 
 `RFC 005 (plugin-system)`'s own status line still reads "Draft / ready for approval" from its last
-revision, even though `docs/adr/ADR-0002-extension-model.md` records the decision as "Accepted ·
+revision, even though `docs/adr/framework-composition/ADR-0002-extension-model.md` records the decision as "Accepted ·
 Shipped." That mismatch is real and minor — noted here rather than silently resolved.
 
 ## ADRs (all in `docs/adr/`)
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-| [ADR-0001](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0001-decorator-dialect.md) | Commit to the legacy TypeScript decorator dialect (not TC39 Stage 3) | Accepted |
-| [ADR-0002](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0002-extension-model.md) | Extension Model (`Plugin` → `Extension`) | Accepted · Shipped |
-| [ADR-0003](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0003-class-consolidation.md) | Class Runtime Consolidation (`@nextrush/class`) | Accepted · Shipped |
-| [ADR-0004](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0004-application-graph-reflection-boundary.md) | Immutable Application Graph & single reflection boundary | Accepted · Shipped |
-| [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) | Package tiers, sealed public surface & shim deprecation | Accepted |
-| [ADR-0006](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0006-deferred-1x-features.md) | Features deferred to 1.x (not 1.0 blockers) | Accepted |
-| [ADR-0007](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0007-serverless-adapter-and-enforced-contract.md) | Enforced adapter contract & serverless execution/event-format separation | Accepted |
+| [ADR-0001](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/class-runtime/ADR-0001-decorator-dialect.md) | Commit to the legacy TypeScript decorator dialect (not TC39 Stage 3) | Accepted |
+| [ADR-0002](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/framework-composition/ADR-0002-extension-model.md) | Extension Model (`Plugin` → `Extension`) | Accepted · Shipped |
+| [ADR-0003](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/class-runtime/ADR-0003-class-consolidation.md) | Class Runtime Consolidation (`@nextrush/class`) | Accepted · Shipped |
+| [ADR-0004](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/class-runtime/ADR-0004-application-graph-reflection-boundary.md) | Immutable Application Graph & single reflection boundary | Accepted · Shipped |
+| [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) | Package tiers, sealed public surface & shim deprecation | Accepted |
+| [ADR-0006](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/release-process/ADR-0006-deferred-1x-features.md) | Features deferred to 1.x (not 1.0 blockers) | Accepted |
+| [ADR-0007](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0007-serverless-adapter-and-enforced-contract.md) | Enforced adapter contract & serverless execution/event-format separation | Accepted |
 
 Each ADR cross-references the RFC(s) it governs (e.g. ADR-0002 cites `005-plugin-system`,
 ADR-0007 cites `013-adapter-contract` + `014-adapter-serverless`) — the two document types are a
@@ -86,7 +86,7 @@ decorators/controllers → class consolidation (`007-class-consolidation`).
   <Card title="Stream RFC" href="https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/request-data/003-stream.md">
     Five revisions of design history for the writer-callback streaming API.
   </Card>
-  <Card title="Extension Model ADR" href="https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0002-extension-model.md">
+  <Card title="Extension Model ADR" href="https://github.com/0xTanzim/nextRush/blob/main/docs/adr/framework-composition/ADR-0002-extension-model.md">
     Why `Plugin` became `Extension` — Accepted and Shipped.
   </Card>
 </Cards>

@@ -1,6 +1,7 @@
 # ADR-0020 — `@nextrush/session`: documented position, implementation deferred to a future RFC
 
 - **Status:** `Accepted`
+- **Primary group:** `request-data`
 - **Date:** `2026-07`
 - **Deciders:** `harden-security-boundaries change`
 - **Governing RFC:** `docs/RFC/class-runtime/032-session-position.md`

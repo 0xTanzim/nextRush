@@ -1,6 +1,7 @@
 # ADR-0007 — Enforced Adapter Contract & Serverless Execution/Event-Format Separation
 
 - **Status:** Accepted
+- **Primary group:** `runtime-adapters`
 - **Date:** 2026-07
 - **Addresses:** OpenSpec change `harden-runtime-edge-serverless`; runtime audit `docs/audits/07-runtime-architecture.md` (Adapter model `[CURRENT/FORMALIZED]`, Serverless Runtime)
 - **RFCs:** `docs/RFC/runtime-adapters/013-adapter-contract.md`, `docs/RFC/runtime-adapters/014-adapter-serverless.md`

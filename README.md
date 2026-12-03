@@ -63,7 +63,7 @@ instances if both a CJS and an ESM copy load), at the cost of a doubled build/te
 across ~38 packages.
 
 Full rationale:
-[Module Format & Compatibility](https://github.com/0xTanzim/nextRush/blob/main/apps/website/content/docs/internals/versioning.mdx).
+[Module Format & Compatibility](https://github.com/0xTanzim/nextRush/blob/main/apps/website/content/docs/architecture/versioning.mdx).
 
 </details>
 
@@ -588,10 +588,10 @@ nextrush/
 ## Documentation
 
 - [Docs site](https://0xtanzim.github.io/nextRush/docs) — full guides, concepts, production ops
-- [Benchmarks dashboard](https://0xtanzim.github.io/nextRush/docs/production/benchmarking) — interactive charts + methodology
+- [Benchmarks dashboard](https://0xtanzim.github.io/nextRush/docs/getting-started/benchmarking) — interactive charts + methodology
 - [Performance tuning](https://0xtanzim.github.io/nextRush/docs/production/performance-tuning)
 - [Benchmark suite](./apps/benchmark) — reproduce every number in this README
-- [GitHub Wiki](https://github.com/0xTanzim/nextRush/wiki) — concise guides (source in [`wiki/`](./wiki); publish with `./scripts/publish-github-wiki.sh`)
+- [GitHub Wiki](https://github.com/0xTanzim/nextRush/wiki) — concise guides
 
 ## Versioning
 
@@ -602,7 +602,7 @@ NextRush follows [Semantic Versioning](https://semver.org/). We use [Changesets]
 - **Patch** (0.0.x) — Bug fixes, security patches
 - **Pre-release** (`-alpha.x`, `-beta.x`) — Unstable, API may change
 
-See [CHANGELOG.md](CHANGELOG.md) for release history and [PUBLISHING.md](PUBLISHING.md) for release process.
+See [CHANGELOG.md](CHANGELOG.md) for release history and [release-process RFC](docs/RFC/release-process/001-hybrid-versioning.md) for release process.
 
 ## Contributing
 

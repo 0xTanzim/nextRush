@@ -1,6 +1,7 @@
 # ADR-0019 — Context-bound signature construction for signed cookies
 
 - **Status:** `Accepted`
+- **Primary group:** `request-data`
 - **Date:** `2026-07`
 - **Deciders:** `harden-security-boundaries change`
 - **Governing RFC:** `docs/RFC/request-data/031-context-bound-signatures.md`

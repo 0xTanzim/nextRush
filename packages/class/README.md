@@ -15,7 +15,7 @@
 | **Package type** | Core (Registrar + decorator runtime) |
 | **Status** | Stable ✅ |
 | **Included in `nextrush`?** | ✅ Yes — via the `nextrush/class` subpath (`import { Controller, Get } from 'nextrush/class'`) |
-| **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal for the decorator + request pipeline · filesystem discovery is Node-only (see [Compatibility](#compatibility)) |
 | **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` (with `experimentalDecorators` + `emitDecoratorMetadata`) |
@@ -474,7 +474,7 @@ Maintaining or contributing to this package? The internal design — the bootstr
 per-request handler pipeline (guards -> resolve -> params -> interceptors -> handler -> filters),
 request-scope bubbling, the immutable route graph, the architectural invariants, and the decisions
 and trade-offs behind them (with diagrams) — is in **[`ARCHITECTURE.md`](./ARCHITECTURE.md)**.
-Design history: [RFC-NEXTRUSH-CLASS-CONSOLIDATION, RFC-NEXTRUSH-MODULES, RFC-NEXTRUSH-REQUEST-SCOPE](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC) · [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md).
+Design history: [RFC-NEXTRUSH-CLASS-CONSOLIDATION, RFC-NEXTRUSH-MODULES, RFC-NEXTRUSH-REQUEST-SCOPE](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC) · [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md).
 
 ## Resources
 

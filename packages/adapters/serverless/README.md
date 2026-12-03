@@ -14,7 +14,7 @@
 | **Package type** | Adapter |
 | **Status** | Beta |
 | **Included in `nextrush`?** | No -- standalone install |
-| **Support tier** | Internal -- non-`-node` adapter until GA, may change without a major -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Internal -- non-`-node` adapter until GA, may change without a major -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | AWS Lambda, Google Cloud Functions, Azure Functions -- built on `@nextrush/adapter-edge`'s fetch engine |
 | **Requires** | Node >=22 (Lambda's Node.js runtime) . ESM-only . TypeScript >=5.x |
@@ -148,7 +148,7 @@ functions.http('api', { handler: createAzureHandler(app) });
 > [!NOTE]
 > Cloudflare Workers is not a serverless-event platform (it speaks the Fetch API directly), so its
 > one-line handler -- `createCloudflareHandler` -- ships in `@nextrush/adapter-edge`, not here. See
-> the [full "which package do I install?" table](https://github.com/0xTanzim/nextRush/blob/main/apps/website/content/docs/start/runtime/decision-guide.mdx)
+> the [full "which package do I install?" table](https://github.com/0xTanzim/nextRush/blob/main/apps/website/content/docs/getting-started/runtime/decision-guide.mdx)
 > if you're unsure which of the two packages a given platform needs.
 
 ### The struct-based path (`createGoogleEventHandler` / `createAzureEventHandler`)
@@ -401,9 +401,9 @@ serverless
 
 - **Depends on:** [`@nextrush/adapter-edge`](../edge) -- supplies the fetch engine, warm-boot
   memoization, and timeout-to-504 race this package reuses for every provider
-- **Often used with:** [`@nextrush/class`](../../../class) -- controllers and DI work unchanged on
+- **Often used with:** [`@nextrush/class`](../../class) -- controllers and DI work unchanged on
   a serverless deployment
-- **Usually used next:** [`@nextrush/logger`](../../../middleware/logger) -- structured logs across
+- **Usually used next:** [`@nextrush/logger`](../../middleware/logger) -- structured logs across
   cold starts and warm invocations
 - **Alternative:** [`@nextrush/adapter-edge`](../edge) -- if your target is Cloudflare Workers or
   Vercel Edge Functions directly (a Fetch-API runtime, not a serverless-event platform)

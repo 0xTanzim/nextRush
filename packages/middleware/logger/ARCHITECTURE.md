@@ -319,7 +319,7 @@ Before changing this package, confirm:
 ## References & see also
 
 - **README (how to use it):** [`./README.md`](./README.md)
-- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Security boundary reference:** `.kiro/steering/project-rules.instructions.md` §4 (structured logging, no sensitive data)
 - **The logging engine this package wraps:** [`@nextrush/log`](https://www.npmjs.com/package/@nextrush/log)
 - **Documentation site:** [nextRush docs](https://0xtanzim.github.io/nextRush/docs)

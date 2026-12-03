@@ -107,15 +107,15 @@ See the [Testing guide](/docs/guides/testing/testing) for integration-test patte
 
 ### How fast is NextRush?
 
-Benchmark numbers are **currently being re-measured** on a clean, CPU-pinned environment with a hardened, parity-validated harness — earlier figures came from single-run sessions on a shared machine and were not reproducible to a publishable standard, so they were withdrawn. There is no current published RPS figure to cite here. See [Performance](/docs/performance) for the methodology, fairness guarantees, and how to run the suite (`apps/benchmark`) yourself for numbers on your own hardware.
+Benchmark numbers are **currently being re-measured** on a clean, CPU-pinned environment with a hardened, parity-validated harness — earlier figures came from single-run sessions on a shared machine and were not reproducible to a publishable standard, so they were withdrawn. There is no current published RPS figure to cite here. See [Performance](/docs/production/performance-tuning) for the methodology, fairness guarantees, and how to run the suite (`apps/benchmark`) yourself for numbers on your own hardware.
 
 ### Why might Fastify be faster on some scenarios?
 
-Fastify uses AOT JSON serialization with `fast-json-stringify`, a highly optimized C-level HTTP parser, and compiled JSON Schema validation. NextRush uses native `JSON.stringify` and the standard Node.js parser. Any specific gap is hardware- and scenario-dependent — see [Performance](/docs/performance) for the current, honest methodology rather than a fixed number.
+Fastify uses AOT JSON serialization with `fast-json-stringify`, a highly optimized C-level HTTP parser, and compiled JSON Schema validation. NextRush uses native `JSON.stringify` and the standard Node.js parser. Any specific gap is hardware- and scenario-dependent — see [Performance](/docs/production/performance-tuning) for the current, honest methodology rather than a fixed number.
 
 ### Does adding middleware slow things down?
 
-NextRush's `compose()` pre-compiles the middleware pipeline, so per-middleware overhead is small relative to routing and I/O — but the exact magnitude is exactly what the benchmark re-measurement in progress will quantify. See [Performance](/docs/performance) for current status and [Performance Tuning](/docs/production/performance-tuning) for production guidance.
+NextRush's `compose()` pre-compiles the middleware pipeline, so per-middleware overhead is small relative to routing and I/O — but the exact magnitude is exactly what the benchmark re-measurement in progress will quantify. See [Performance](/docs/production/performance-tuning) for current status and [Performance Tuning](/docs/production/performance-tuning) for production guidance.
 
 ---
 

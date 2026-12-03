@@ -306,8 +306,8 @@ The following are part of the package architecture. They do not change without a
 
 | Decision | Chosen | Trade-off accepted | Reference |
 | -------- | ------ | -------------------- | --------- |
-| Default request timeout when unspecified | `24_000` ms (`DEFAULT_EDGE_TIMEOUT_MS`) | Below both Cloudflare Workers' ~30s CPU limit and Vercel Edge's 25s wall limit, with margin on the latter — the framework's `504` fires before the platform's own kill on either | [ADR-0010](../../../docs/adr/ADR-0010-cross-runtime-parity-hardening.md) |
-| Context implementation shared with Bun/Deno adapters | Extend `WebContextBase` from `@nextrush/runtime` rather than a bespoke `EdgeContext` implementation | Edge-specific behavior (env bindings, waitUntil) must be layered on top of a shared base rather than written in full isolation | [ADR-0010](../../../docs/adr/ADR-0010-cross-runtime-parity-hardening.md) |
+| Default request timeout when unspecified | `24_000` ms (`DEFAULT_EDGE_TIMEOUT_MS`) | Below both Cloudflare Workers' ~30s CPU limit and Vercel Edge's 25s wall limit, with margin on the latter — the framework's `504` fires before the platform's own kill on either | [ADR-0010](../../../docs/adr/runtime-adapters/ADR-0010-cross-runtime-parity-hardening.md) |
+| Context implementation shared with Bun/Deno adapters | Extend `WebContextBase` from `@nextrush/runtime` rather than a bespoke `EdgeContext` implementation | Edge-specific behavior (env bindings, waitUntil) must be layered on top of a shared base rather than written in full isolation | [ADR-0010](../../../docs/adr/runtime-adapters/ADR-0010-cross-runtime-parity-hardening.md) |
 | Compile-time adapter-contract conformance | `satisfies`-style guard variables (`_edgeConformance`, `_edgeContextFactory`) in `adapter.ts` | Adds two unused-looking module-level `const`s that exist purely to fail the build on drift | [RFC-013](../../../docs/RFC/runtime-adapters/013-adapter-contract.md) |
 
 ## Rejected alternatives
@@ -337,7 +337,7 @@ parity hardening (ADR-0010) exist to prevent.
 - **Stable (semver-guarded within the Internal tier):** the exported function/type names
   listed in the README's API overview.
 - **May change without notice:** this package's Internal support tier means its surface may
-  change without a major version bump, per [ADR-0005](../../../docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+  change without a major version bump, per [ADR-0005](../../../docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
   — until the package is declared GA.
 - **Changes only via RFC:** the shared-runner architecture and the compile-time adapter-contract
   guard.
@@ -346,7 +346,7 @@ parity hardening (ADR-0010) exist to prevent.
 
 Before changing this package, read
 [RFC-013 (adapter contract)](../../../docs/RFC/runtime-adapters/013-adapter-contract.md) and
-[ADR-0010 (cross-runtime parity hardening)](../../../docs/adr/ADR-0010-cross-runtime-parity-hardening.md).
+[ADR-0010 (cross-runtime parity hardening)](../../../docs/adr/runtime-adapters/ADR-0010-cross-runtime-parity-hardening.md).
 Any change to timeout behavior, context construction, or the exported handler shapes should be
 checked against `packages/adapters/conformance`'s parity suite before merging.
 
@@ -368,5 +368,5 @@ Before changing this package, confirm:
 
 - **README (how to use it):** [`./README.md`](./README.md)
 - **Governing RFC:** [`docs/RFC/runtime-adapters/013-adapter-contract.md`](../../../docs/RFC/runtime-adapters/013-adapter-contract.md)
-- **ADR:** [`docs/adr/ADR-0010-cross-runtime-parity-hardening.md`](../../../docs/adr/ADR-0010-cross-runtime-parity-hardening.md), [`docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md`](../../../docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADR:** [`docs/adr/runtime-adapters/ADR-0010-cross-runtime-parity-hardening.md`](../../../docs/adr/runtime-adapters/ADR-0010-cross-runtime-parity-hardening.md), [`docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md`](../../../docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Benchmarks:** [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark)

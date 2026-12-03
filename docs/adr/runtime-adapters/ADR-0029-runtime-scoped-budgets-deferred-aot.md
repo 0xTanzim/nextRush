@@ -1,6 +1,7 @@
 # ADR-0029 — Runtime-scoped budgets and deferred AOT
 
 - **Status:** `Accepted`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-10`
 - **Deciders:** NextRush maintainers
 - **Governing RFC:** `docs/RFC/runtime-adapters/040-resource-budgets-and-request-path-footprint.md`

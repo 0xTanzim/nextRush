@@ -1,6 +1,7 @@
 # ADR-0002 — Extension Model (Plugin → Extension)
 
 - **Status:** Accepted · Shipped
+- **Primary group:** `framework-composition`
 - **Date:** 2026-07
 - **Supersedes:** the original `Plugin` / `app.plugin()` system
 - **RFC:** `docs/RFC/class-runtime/005-plugin-system.md` (approved)

@@ -1032,7 +1032,7 @@ and `nextrush doctor`; app placement → one route file with the app in its own 
 - `docs/RFC/runtime-adapters/014-adapter-serverless.md` — the precedent for reusing the edge engine
 - `docs/RFC/framework-composition/020-framework-composition-integrity.md` — optional-peer install boundary
 - `docs/RFC/dev-tooling/023-nextrush-doctor.md` — home for the Next 14 `dynamic` check (§8.5)
-- `docs/adr/ADR-0007-serverless-adapter-and-enforced-contract.md`; `ADR-0009`; `ADR-0010`
+- `docs/adr/runtime-adapters/ADR-0007-serverless-adapter-and-enforced-contract.md`; `ADR-0009`; `ADR-0010`
 - `packages/adapters/edge/src/adapter.ts` — `createFetchHandler`, `createRequestRunner`
 - `packages/adapters/edge/src/context.ts` — `EdgeContext.waitUntil`, `EdgeExecutionContext`
 - `packages/runtime/src/web-context-base.ts:113-140` — eager `url`/`path`/`query` derivation (the basis of §9.3)

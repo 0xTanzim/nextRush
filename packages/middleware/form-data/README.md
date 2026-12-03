@@ -15,7 +15,7 @@
 | **Package type** | Middleware |
 | **Status** | Stable |
 | **Included in `nextrush`?** | No -- standalone install; not re-exported from `nextrush` or `nextrush/class` |
-| **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node, Bun, Deno, Edge for parsing/`MemoryStorage`; `DiskStorage` is Node/Bun/Deno only -- see [Compatibility](#compatibility) |
 | **Requires** | Node >=22, ESM-only, TypeScript >=5.x |

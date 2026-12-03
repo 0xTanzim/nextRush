@@ -1,6 +1,7 @@
 # ADR-0016 — Canonical nested TLS shape and ALPN-negotiated HTTP/2 for server adapters
 
 - **Status:** `Proposed`
+- **Primary group:** `runtime-adapters`
 - **Date:** `2026-07`
 - **Deciders:** `NextRush core (pending maintainer approval — see RFC-028 status)`
 - **Governing RFC:** `docs/RFC/runtime-adapters/028-tls-transport-negotiation.md`

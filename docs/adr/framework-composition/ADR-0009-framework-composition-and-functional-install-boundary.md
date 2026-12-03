@@ -1,6 +1,7 @@
 # ADR-0009 — Framework composition capability & functional/class install boundary via optional peers
 
 - **Status:** Accepted · Shipped
+- **Primary group:** `framework-composition`
 - **Date:** 2026-07
 - **Deciders:** Framework Architecture Review
 - **Governing RFC:** `docs/RFC/framework-composition/020-framework-composition-integrity.md`

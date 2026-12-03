@@ -1,6 +1,7 @@
 # ADR-0005 — Package Tiers, Sealed Public Surface & Shim Deprecation
 
 - **Status:** Accepted
+- **Primary group:** `package-governance`
 - **Date:** 2026-07
 - **Addresses:** production-readiness review B2, H2, H3, #19
 

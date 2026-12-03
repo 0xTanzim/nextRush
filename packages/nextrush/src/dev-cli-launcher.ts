@@ -8,7 +8,7 @@
  * shell's raw "command not found". All logic lives inside the exported functions — importing this
  * module has no side effect, so it never executes at install time.
  *
- * @see docs/adr/ADR-0013-nextrush-cli-launcher-discoverability.md
+ * @see docs/adr/dev-tooling/ADR-0013-nextrush-cli-launcher-discoverability.md
  */
 
 import { readFile } from 'node:fs/promises';
