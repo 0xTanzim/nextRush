@@ -107,37 +107,18 @@ A feature is not portable merely because it compiles on multiple runtimes. Its b
 - Never swallow errors. Preserve causes/context when translating errors. Make errors actionable without leaking secrets, credentials, internal paths, or sensitive production data.
 - Define cancellation, timeout, partial-failure, and cleanup behavior for interruptible operations.
 
-### Naming and comments
+### Strict Source Code Comment Policy
 
-Names should explain intent, ownership, and units (`timeoutMs`, `maxHeaderBytes`). Prefer a better name, type, or function boundary over a comment that translates the code.
-
-**Do not write comments that merely repeat clear names, types, or statements.** Specifically:
-
-- No inline comments narrating an obvious statement, restating a variable/function/property name, or translating a straightforward line.
-- Do not comment every field, parameter, or line just to make the file look documented.
-- Do not use comments to compensate for vague names, oversized functions, confusing control flow, or missing types. Improve the code instead.
-- Comments explain **why**, not **what**. Add one only for non-obvious intent a maintainer cannot safely infer: an invariant, tricky edge case, compatibility or security constraint, ordering dependency, runtime quirk, or measured optimization rationale.
-- Put useful comments near the relevant block. Prefer a short comment above the code over noisy end-of-line comments. Remove comments that become stale or duplicate documentation.
-- Public API documentation should describe contract, behavior, constraints, errors, and examples where the repository convention requires it; do not merely repeat the signature.
-- TODO/FIXME comments need a real issue, RFC, or traceable follow-up. Never leave commented-out or dead code as a substitute for version history.
-
-#### Active comment cleanup on touched files
-
-Keep production source lean and free of comment noise so the codebase stays readable and cleanly modular:
-
-- **Clean files you touch:** Whenever modifying an existing file, remove decorative divider banners (`// ====...====`), redundant line-by-line narration, commented-out code, and outdated phase/audit notes that no longer reflect the implementation.
-- **Keep only signal:** Replace verbose or obsolete notes with a concise 1–2 line **why** invariant (concurrency, security, ordering, JIT/layout constraint), or drop the comment entirely when clear naming makes the behavior obvious.
-- **Preserve real public contracts:** Keep accurate public JSDoc/TSDoc on exported symbols, and record deeper milestone history in `docs/engineering/journey/` rather than inside source files.
-
-```ts
-// Avoid: // Increment retry count.
-retryCount += 1;
-
-// Useful only when the reason is not obvious from the implementation:
-// Keep the retry budget shared across redirects to prevent unbounded retry chains.
-remainingRetries -= 1;
-```
-
+- **No unnecessary comments.** Source code must remain minimal, self-explanatory, and free of redundant explanations.
+- **No inline documentation.** Do not write inline comments, line comments, block comments, JSDoc, TSDoc, or docstrings to explain functions, classes, variables, parameters, properties, types, or implementation details.
+- **No code narration.** Never describe what a statement, function, condition, loop, or expression does. Names, types, structure, and tests must communicate behavior.
+- **No decorative comments.** Remove divider banners, section markers, historical notes, phase labels, temporary notes, commented-out code, and obsolete TODO/FIXME comments.
+- **No duplicated documentation.** API descriptions, usage instructions, implementation explanations, and architectural documentation belong in external Markdown documentation, not source files.
+- **Minimal exception policy.** Source comments are permitted only when essential information cannot be represented clearly through code, types, or tests, such as critical invariants, security constraints, compatibility requirements, runtime quirks, or non-obvious correctness conditions. Every retained comment must be concise and explain WHY.
+- **Preserve mandatory directives.** Never remove required compiler/linter directives, suppression annotations, shebangs, generated-file notices, or legal/copyright notices.
+- **Mandatory cleanup on every iteration.** Whenever an agent creates, modifies, reviews, or refactors a source file, it MUST inspect the affected file and remove all unnecessary, redundant, outdated, misleading, and prohibited comments. Apply the same cleanup to surrounding touched code.
+- **No comment accumulation.** Never introduce unnecessary comments in new code or reintroduce comments removed by previous cleanup. Update existing comments whenever their underlying invariant changes.
+- **Verification.** Comment cleanup MUST NOT alter runtime behavior, public API contracts, compiler behavior, or required tooling directives. Run the relevant checks after modifications.
 ---
 
 ## 6. Performance engineering
