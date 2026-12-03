@@ -8,6 +8,8 @@
  * @packageDocumentation
  */
 
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
     buildDevArgs,
     detectRuntime,
@@ -154,6 +156,8 @@ export async function dev(entry?: string, options: DevOptions = {}): Promise<Spa
   const env: Record<string, string> = {
     PORT: String(port),
     NODE_ENV: 'development',
+    NODE_COMPILE_CACHE:
+      process.env.NODE_COMPILE_CACHE ?? join(tmpdir(), 'nextrush-node-compile-cache'),
     ...options.env,
   };
 

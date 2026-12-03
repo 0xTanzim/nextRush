@@ -16,17 +16,21 @@
  * `--import` wiring are unchanged, so loader-path resolution stays deterministic.
  */
 
-import { register } from 'node:module';
+import { register, registerHooks } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadSync, resolveSync } from './swc-hooks.mjs';
 
-// Get this file's directory (inside @nextrush/dev/dist/loaders/, or src/loaders/
-// when running from source in tests) and register the sibling hooks module by
-// absolute file URL — no bare-specifier resolution, no parent-package dependency.
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+if (typeof registerHooks === 'function') {
+  registerHooks({ resolve: resolveSync, load: loadSync });
+} else {
+  // Get this file's directory (inside @nextrush/dev/dist/loaders/, or src/loaders/
+  // when running from source in tests) and register the sibling hooks module by
+  // absolute file URL — no bare-specifier resolution, no parent-package dependency.
+  const __filename = fileURLToPath(import.meta.url);
+  const __dirname = dirname(__filename);
 
-// D4: module.register() is kept deliberately (Node >= 20.6, proven wiring);
-// registerHooks() needs Node 22.15+.
-// oxlint-disable-next-line typescript/no-deprecated
-register(pathToFileURL(join(__dirname, 'swc-hooks.mjs')).href);
+  // D4 fallback for Node < 22.15 where registerHooks() is unavailable.
+  // oxlint-disable-next-line typescript/no-deprecated
+  register(pathToFileURL(join(__dirname, 'swc-hooks.mjs')).href);
+}

@@ -31,9 +31,73 @@
  * system Node itself would assign those extensions.
  */
 
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { transformSync } from '@swc/core';
+
+const require = createRequire(import.meta.url);
+/** @type {((src: string, opts: import('@swc/core').Options) => { code: string }) | undefined} */
+let _transformSync;
+/** @returns {(src: string, opts: import('@swc/core').Options) => { code: string }} */
+function getTransformSync() {
+  if (_transformSync === undefined) {
+    const swc = /** @type {{ transformSync: (src: string, opts: import('@swc/core').Options) => { code: string } }} */ (
+      require('@swc/core')
+    );
+    _transformSync = swc.transformSync;
+  }
+  return _transformSync;
+}
+
+const envCacheDir = process.env.NEXTRUSH_SWC_CACHE_DIR;
+const SWC_CACHE_DIR =
+  envCacheDir !== undefined && envCacheDir.length > 0
+    ? envCacheDir
+    : join(tmpdir(), 'nextrush-swc-cache-v1');
+let cacheDirReady = false;
+
+/**
+ * @param {string} filename
+ * @param {string} format
+ * @returns {string}
+ */
+function transformWithCache(filename, format) {
+  let st;
+  try {
+    st = statSync(filename);
+  } catch {
+    const source = readFileSync(filename, 'utf-8');
+    return getTransformSync()(source, buildHookTransformOptions(filename)).code;
+  }
+  const stamp = `${String(st.mtimeMs)}:${String(st.size)}:${format}\n`;
+  const cachePath = join(
+    SWC_CACHE_DIR,
+    `${createHash('sha1').update(filename).digest('hex')}.cache`
+  );
+  try {
+    const cached = readFileSync(cachePath, 'utf-8');
+    if (cached.startsWith(stamp)) {
+      return cached.slice(stamp.length);
+    }
+  } catch {
+    // Cache miss
+  }
+  const source = readFileSync(filename, 'utf-8');
+  const { code } = getTransformSync()(source, buildHookTransformOptions(filename));
+  try {
+    if (!cacheDirReady) {
+      mkdirSync(SWC_CACHE_DIR, { recursive: true });
+      cacheDirReady = true;
+    }
+    writeFileSync(cachePath, stamp + code, 'utf-8');
+  } catch {
+    // Best-effort cache write
+  }
+  return code;
+}
 
 /** Extensions this hook transforms. Declaration files are excluded in `load`. */
 const TRANSFORMABLE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts']);
@@ -159,49 +223,61 @@ function resolutionErrorCode(error) {
  * @param {(specifier: string, context: object) => Promise<{ url: string, format?: string }>} nextResolve
  * @returns {Promise<{ url: string, format?: string, shortCircuit?: boolean }>}
  */
-export async function resolve(specifier, context, nextResolve) {
+/**
+ * @param {string} specifierOrCandidate
+ * @param {string | undefined} parentURL
+ * @returns {{ url: string, format: string, shortCircuit: boolean }}
+ */
+function resolveUnknownExtResult(specifierOrCandidate, parentURL) {
+  const url = String(new URL(specifierOrCandidate, parentURL));
+  return {
+    url,
+    format: url.toLowerCase().endsWith('.cts') ? 'commonjs' : 'module',
+    shortCircuit: true,
+  };
+}
+
+/**
+ * @param {string} specifier
+ * @returns {readonly string[] | undefined}
+ */
+function getTsRetryCandidates(specifier) {
+  const lower = specifier.toLowerCase();
+  const dot = lower.lastIndexOf('.');
+  return dot !== -1 &&
+    (specifier.startsWith('./') ||
+      specifier.startsWith('../') ||
+      specifier.startsWith('/') ||
+      specifier.startsWith('file:'))
+    ? JS_TO_TS_EXTENSIONS[lower.slice(dot)]
+    : undefined;
+}
+
+/**
+ * Synchronous `resolve` hook for `module.registerHooks` (in-thread, Node >= 22.15).
+ *
+ * @param {string} specifier
+ * @param {{ parentURL?: string }} context
+ * @param {(specifier: string, context: object) => { url: string, format?: string, shortCircuit?: boolean }} nextResolve
+ * @returns {{ url: string, format?: string, shortCircuit?: boolean }}
+ */
+export function resolveSync(specifier, context, nextResolve) {
   try {
-    return await nextResolve(specifier, context);
+    return nextResolve(specifier, context);
   } catch (error) {
     if (isResolvableTsSpecifier(specifier) && resolutionErrorCode(error) === 'ERR_UNKNOWN_FILE_EXTENSION') {
-      // Node resolved the path but has no format for the extension. Re-resolve the
-      // specifier against the parent so relative imports keep working, then assign
-      // the format Node itself would use for the extension.
-      const url = String(new URL(specifier, context.parentURL));
-      return {
-        url,
-        format: url.toLowerCase().endsWith('.cts') ? 'commonjs' : 'module',
-        shortCircuit: true,
-      };
+      return resolveUnknownExtResult(specifier, context.parentURL);
     }
-    // Extension-mapped retry: `./x.js` → `./x.ts` / `./x.tsx` (first hit wins).
-    // Only for file-relative specifiers; bare packages keep Node's original error.
-    const lower = specifier.toLowerCase();
-    const dot = lower.lastIndexOf('.');
-    const candidates =
-      dot !== -1 &&
-      (specifier.startsWith('./') ||
-        specifier.startsWith('../') ||
-        specifier.startsWith('/') ||
-        specifier.startsWith('file:'))
-        ? JS_TO_TS_EXTENSIONS[lower.slice(dot)]
-        : undefined;
+    const candidates = getTsRetryCandidates(specifier);
     if (candidates) {
       for (const candidate of withSwappedExtension(specifier, candidates)) {
         try {
-          const resolved = await nextResolve(candidate, context);
+          const resolved = nextResolve(candidate, context);
           return { ...resolved, shortCircuit: true };
         } catch (candidateError) {
-          // Resolved to a real file Node has no format for — assign it directly.
           if (resolutionErrorCode(candidateError) === 'ERR_UNKNOWN_FILE_EXTENSION') {
-            const url = String(new URL(candidate, context.parentURL));
-            return {
-              url,
-              format: url.toLowerCase().endsWith('.cts') ? 'commonjs' : 'module',
-              shortCircuit: true,
-            };
+            return resolveUnknownExtResult(candidate, context.parentURL);
           }
-          // try the next counterpart
         }
       }
     }
@@ -210,14 +286,46 @@ export async function resolve(specifier, context, nextResolve) {
 }
 
 /**
- * Node `load` hook: transform owned TypeScript sources, pass everything else through.
+ * Node `resolve` hook (async fallback for `module.register`).
+ *
+ * @param {string} specifier
+ * @param {{ parentURL?: string }} context
+ * @param {(specifier: string, context: object) => Promise<{ url: string, format?: string, shortCircuit?: boolean }>} nextResolve
+ * @returns {Promise<{ url: string, format?: string, shortCircuit?: boolean }>}
+ */
+export async function resolve(specifier, context, nextResolve) {
+  try {
+    return await nextResolve(specifier, context);
+  } catch (error) {
+    if (isResolvableTsSpecifier(specifier) && resolutionErrorCode(error) === 'ERR_UNKNOWN_FILE_EXTENSION') {
+      return resolveUnknownExtResult(specifier, context.parentURL);
+    }
+    const candidates = getTsRetryCandidates(specifier);
+    if (candidates) {
+      for (const candidate of withSwappedExtension(specifier, candidates)) {
+        try {
+          const resolved = await nextResolve(candidate, context);
+          return { ...resolved, shortCircuit: true };
+        } catch (candidateError) {
+          if (resolutionErrorCode(candidateError) === 'ERR_UNKNOWN_FILE_EXTENSION') {
+            return resolveUnknownExtResult(candidate, context.parentURL);
+          }
+        }
+      }
+    }
+    throw error;
+  }
+}
+
+/**
+ * Synchronous `load` hook for `module.registerHooks` (in-thread, Node >= 22.15).
  *
  * @param {string} url
  * @param {object} context
- * @param {(url: string, context: object) => Promise<{ format?: string, source?: string | Uint8Array, shortCircuit?: boolean }>} nextLoad
- * @returns {Promise<{ format: string, source?: string, shortCircuit: boolean }>}
+ * @param {(url: string, context: object) => { format?: string, source?: string | Uint8Array, shortCircuit?: boolean }} nextLoad
+ * @returns {{ format?: string, source?: string | Uint8Array, shortCircuit?: boolean }}
  */
-export async function load(url, context, nextLoad) {
+export function loadSync(url, context, nextLoad) {
   if (!url.startsWith('file:') || !isTransformableFile(url)) {
     return nextLoad(url, context);
   }
@@ -227,11 +335,34 @@ export async function load(url, context, nextLoad) {
   if (/[/\\]node_modules[/\\]/.test(filename)) {
     return nextLoad(url, context);
   }
-  const source = readFileSync(filename, 'utf-8');
-  const { code } = transformSync(source, buildHookTransformOptions(filename));
+  const format = filename.toLowerCase().endsWith('.cts') ? 'commonjs' : 'module';
   return {
-    format: filename.toLowerCase().endsWith('.cts') ? 'commonjs' : 'module',
-    source: code,
+    format,
+    source: transformWithCache(filename, format),
     shortCircuit: true,
   };
+}
+
+/**
+ * Node `load` hook: transform owned TypeScript sources, pass everything else through.
+ *
+ * @param {string} url
+ * @param {object} context
+ * @param {(url: string, context: object) => Promise<{ format?: string, source?: string | Uint8Array, shortCircuit?: boolean }>} nextLoad
+ * @returns {Promise<{ format?: string, source?: string | Uint8Array, shortCircuit?: boolean }>}
+ */
+export function load(url, context, nextLoad) {
+  if (!url.startsWith('file:') || !isTransformableFile(url)) {
+    return nextLoad(url, context);
+  }
+  const filename = fileURLToPath(url);
+  if (/[/\\]node_modules[/\\]/.test(filename)) {
+    return nextLoad(url, context);
+  }
+  const format = filename.toLowerCase().endsWith('.cts') ? 'commonjs' : 'module';
+  return Promise.resolve({
+    format,
+    source: transformWithCache(filename, format),
+    shortCircuit: true,
+  });
 }
