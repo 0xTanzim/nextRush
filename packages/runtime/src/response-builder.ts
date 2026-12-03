@@ -50,43 +50,26 @@ export const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
  * constructed `Response.headers` cleanly isolated.
  */
 function makeStaticHeaders(contentType: string): HeadersInit {
-  return typeof Headers === 'function'
-    ? new Headers({ 'Content-Type': contentType })
-    : Object.freeze({ 'Content-Type': contentType });
+  return new Headers({ 'Content-Type': contentType });
 }
+
+const freezeInit = (status: number, headers?: HeadersInit): ResponseInit =>
+  Object.freeze(headers !== undefined ? { status, headers } : { status });
 
 export const STATIC_JSON_HEADERS: HeadersInit = makeStaticHeaders(JSON_CONTENT_TYPE);
 export const STATIC_TEXT_HEADERS: HeadersInit = makeStaticHeaders(TEXT_CONTENT_TYPE);
 export const STATIC_HTML_HEADERS: HeadersInit = makeStaticHeaders(HTML_CONTENT_TYPE);
 
-export const STATIC_JSON_200_INIT: ResponseInit = Object.freeze({
-  status: 200,
-  headers: STATIC_JSON_HEADERS,
-});
-export const STATIC_JSON_201_INIT: ResponseInit = Object.freeze({
-  status: 201,
-  headers: STATIC_JSON_HEADERS,
-});
-export const STATIC_JSON_404_INIT: ResponseInit = Object.freeze({
-  status: 404,
-  headers: STATIC_JSON_HEADERS,
-});
-export const STATIC_JSON_500_INIT: ResponseInit = Object.freeze({
-  status: 500,
-  headers: STATIC_JSON_HEADERS,
-});
+export const STATIC_JSON_200_INIT: ResponseInit = freezeInit(200, STATIC_JSON_HEADERS);
+export const STATIC_JSON_201_INIT: ResponseInit = freezeInit(201, STATIC_JSON_HEADERS);
+export const STATIC_JSON_404_INIT: ResponseInit = freezeInit(404, STATIC_JSON_HEADERS);
+export const STATIC_JSON_500_INIT: ResponseInit = freezeInit(500, STATIC_JSON_HEADERS);
 
 export const STATIC_JSON_404_BODY = '{"error":"Not Found"}';
 
-export const STATIC_TEXT_200_INIT: ResponseInit = Object.freeze({
-  status: 200,
-  headers: STATIC_TEXT_HEADERS,
-});
-export const STATIC_HTML_200_INIT: ResponseInit = Object.freeze({
-  status: 200,
-  headers: STATIC_HTML_HEADERS,
-});
-const STATIC_204_INIT: ResponseInit = Object.freeze({ status: 204 });
+export const STATIC_TEXT_200_INIT: ResponseInit = freezeInit(200, STATIC_TEXT_HEADERS);
+export const STATIC_HTML_200_INIT: ResponseInit = freezeInit(200, STATIC_HTML_HEADERS);
+const STATIC_204_INIT: ResponseInit = freezeInit(204);
 
 export function staticJsonInit(status: number): ResponseInit {
   if (status === 200) return STATIC_JSON_200_INIT;
@@ -199,19 +182,27 @@ export class WebResponseBuilder {
   }
 }
 
+/** @internal Shared commit helper on an `OutgoingResponse`. */
+export function commitRecordBody(
+  record: OutgoingResponse,
+  body: string | null,
+  contentType: string,
+  status: number
+): void {
+  if (record.committed) return;
+  record.status = status;
+  record.setBody(body, contentType);
+}
+
 /** @internal Shared JSON serializer + commit on an `OutgoingResponse`. */
 export function writeJsonResponse(record: OutgoingResponse, data: unknown, status: number): void {
   if (record.committed) return;
-  const body = serializeJson(data);
-  record.status = status;
-  record.setBody(body, JSON_CONTENT_TYPE);
+  commitRecordBody(record, serializeJson(data), JSON_CONTENT_TYPE, status);
 }
 
 /** @internal Shared HTML commit on an `OutgoingResponse`. */
 export function writeHtmlResponse(record: OutgoingResponse, content: string, status: number): void {
-  if (record.committed) return;
-  record.status = status;
-  record.setBody(content, HTML_CONTENT_TYPE);
+  commitRecordBody(record, content, HTML_CONTENT_TYPE, status);
 }
 
 /** @internal Shared `send()` preparation + commit; returns the stream when streaming. */
@@ -229,7 +220,6 @@ export function writeSendResponse(
   if (isStream(prepared.body)) {
     if (isBodylessResponse(method, status)) {
       void prepared.body.cancel().catch((): undefined => undefined);
-      record.status = status;
       record.setBody(null);
       return undefined;
     }
@@ -364,7 +354,7 @@ function buildResponse(
       headers.append(name, value);
     }
   }
-  if (contentType !== undefined && !headers.has('Content-Type')) {
+  if (contentType !== undefined && !record.hasExplicitContentType()) {
     headers.set('Content-Type', contentType);
   }
 

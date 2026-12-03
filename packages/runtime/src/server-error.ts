@@ -62,48 +62,29 @@ export class ServerStartError extends NextRushError {
  * @param error - The raw error thrown by the runtime's server.
  * @returns The normalized {@link ServerStartErrorCode}.
  */
-function classifyStartupError(error: unknown): ServerStartErrorCode {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error).code)
-      : '';
-  const message = error instanceof Error ? error.message : String(error);
-  const haystack = `${code} ${message}`;
-
-  if (haystack.includes('EADDRINUSE') || haystack.includes('address already in use')) {
-    return 'EADDRINUSE';
-  }
-  if (haystack.includes('EACCES') || haystack.includes('permission denied')) {
-    return 'EACCES';
-  }
-  if (haystack.includes('EADDRNOTAVAIL') || haystack.includes('cannot assign requested address')) {
-    return 'EADDRNOTAVAIL';
-  }
-  return 'UNKNOWN';
-}
-
-/**
- * Normalize a raw runtime startup error into a {@link ServerStartError} with a
- * consistent, actionable message across adapters (audit F-15).
- *
- * @param error - The raw error thrown by the runtime's server.
- * @param context - The port/host the adapter attempted to bind.
- * @returns A typed {@link ServerStartError}.
- */
 export function normalizeStartupError(
   error: unknown,
   context: { port: number; host: string }
 ): ServerStartError {
   const { port, host } = context;
-  const errorCode = classifyStartupError(error);
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String(error.code)
+      : '';
+  const rawMsg = error instanceof Error ? error.message : String(error);
+  const haystack = `${code} ${rawMsg}`;
   const addr = `${host}:${String(port)}`;
-  const msg =
-    errorCode === 'EADDRINUSE'
-      ? `Port ${String(port)} already in use.`
-      : errorCode === 'EACCES'
-        ? `Permission denied binding to ${addr}.`
-        : errorCode === 'EADDRNOTAVAIL'
-          ? `Address ${addr} not available.`
-          : `Failed to bind ${addr}: ${error instanceof Error ? error.message : String(error)}`;
+  let errorCode: ServerStartErrorCode = 'UNKNOWN';
+  let msg = `Failed to bind ${addr}: ${rawMsg}`;
+  if (haystack.includes('EADDRINUSE') || haystack.includes('address already in use')) {
+    errorCode = 'EADDRINUSE';
+    msg = `Port ${String(port)} already in use.`;
+  } else if (haystack.includes('EACCES') || haystack.includes('permission denied')) {
+    errorCode = 'EACCES';
+    msg = `Permission denied binding to ${addr}.`;
+  } else if (haystack.includes('EADDRNOTAVAIL') || haystack.includes('cannot assign requested address')) {
+    errorCode = 'EADDRNOTAVAIL';
+    msg = `Address ${addr} not available.`;
+  }
   return new ServerStartError(msg, { code: errorCode, port, host, cause: error });
 }

@@ -11,7 +11,7 @@
 
 import { RESOLVED_PROMISE, type Context, type Logger, type Middleware } from '@nextrush/types';
 import type { ApplicationOptions, ErrorHandler } from './application-types';
-import { writeDefaultErrorResponse } from './error-handler';
+import { writeDefaultErrorResponse, type DefaultErrorOptions } from './error-handler';
 import { composePipeline } from './middleware';
 
 export const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
@@ -27,6 +27,7 @@ export interface ApplicationPipelineState {
   readonly options: ApplicationOptions;
   readonly isProduction: boolean;
   readonly _errorHandler: ErrorHandler | null;
+  _defaultErrorOpts?: DefaultErrorOptions;
 }
 
 function finishErrorResponse(
@@ -36,10 +37,11 @@ function finishErrorResponse(
 ): Promise<void> {
   if (ctx.responded) return RESOLVED_PROMISE;
   try {
-    writeDefaultErrorResponse(err, ctx, {
+    const opts = (state._defaultErrorOpts ??= Object.freeze({
       logger: state.logger,
       isProduction: state.isProduction,
-    });
+    }));
+    writeDefaultErrorResponse(err, ctx, opts);
   } catch (fatal) {
     state.logger.error('Default error handler threw:', fatal);
   }

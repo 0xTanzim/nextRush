@@ -10,7 +10,7 @@
  * `apps/benchmark/scripts/alloc/params-shape-gate.mjs` — `%HasFastProperties`
  * needs `--allow-natives-syntax`, which vitest's `threads` pool cannot enable.
  *
- * @see docs/adr/ADR-0021-fast-property-request-containers.md
+ * @see docs/adr/request-data/ADR-0021-fast-property-request-containers.md
  */
 
 import { describe, expect, it } from 'vitest';

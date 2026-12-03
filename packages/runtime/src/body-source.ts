@@ -20,6 +20,7 @@ export const DEFAULT_BODY_LIMIT = 1024 * 1024;
  * constructing a decoder per body read costs ~0.16 µs of pure overhead.
  */
 const UTF8_DECODER = new TextDecoder('utf-8');
+const UTF8_ENCODER = new TextEncoder();
 const RESOLVED_UNDEFINED: Promise<undefined> = Promise.resolve(undefined);
 
 /**
@@ -47,6 +48,19 @@ export class BodyTooLargeError extends PayloadTooLargeError {
     this.name = 'BodyTooLargeError';
     this.limit = limit;
     this.received = received;
+  }
+}
+
+/** Throw `BodyTooLargeError` when `text` exceeds `limit` UTF-8 bytes (`@internal`). */
+export function assertTextWithinUtf8Limit(
+  text: string,
+  limit: number,
+  onError?: (err: unknown) => unknown
+): void {
+  if (exceedsUtf8Limit(text, limit)) {
+    const err = new BodyTooLargeError(limit, utf8ByteLength(text));
+    if (onError !== undefined) onError(err);
+    throw err;
   }
 }
 
@@ -150,7 +164,7 @@ export abstract class AbstractBodySource implements BodySource {
   }
 
   protected _encodeText(text: string): Uint8Array {
-    return new TextEncoder().encode(text);
+    return UTF8_ENCODER.encode(text);
   }
 
   protected _decodeBytes(buffer: Uint8Array, encoding: string): string {
@@ -173,14 +187,10 @@ export abstract class AbstractBodySource implements BodySource {
   }
 
   buffer(limit?: number): Promise<Uint8Array> {
-    if (this._consumed && this._cachedBuffer) {
-      return Promise.resolve(this._cachedBuffer);
-    }
-
     if (this._consumed) {
+      if (this._cachedBuffer) return Promise.resolve(this._cachedBuffer);
       if (this._cachedText !== undefined) {
-        this._cachedBuffer = this._encodeText(this._cachedText);
-        return Promise.resolve(this._cachedBuffer);
+        return Promise.resolve((this._cachedBuffer = this._encodeText(this._cachedText)));
       }
       return Promise.reject(new BodyConsumedError());
     }
@@ -238,10 +248,9 @@ export abstract class AbstractBodySource implements BodySource {
     return this.text().then(parseJsonBodyText) as Promise<T>;
   }
 
-  /**
-   * Check if the Content-Type header indicates JSON
-   */
+  /** Check if Content-Type indicates JSON with zero-alloc common ASCII fast check. */
   private isJsonContentType(contentType: string): boolean {
+    if (contentType.startsWith('application/json')) return true;
     const ct = contentType.toLowerCase();
     return ct.includes('application/json') || ct.includes('+json');
   }
@@ -307,13 +316,28 @@ export abstract class AbstractBodySource implements BodySource {
  * const data = await bodySource.json();
  * ```
  */
+function hasForbiddenKey(root: unknown): boolean {
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (typeof cur !== 'object' || cur === null) continue;
+    for (const k of Object.keys(cur)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
+      stack.push((cur as Record<string, unknown>)[k]);
+    }
+  }
+  return false;
+}
+
 function parseJsonBodyText(text: string): unknown {
   try {
-    return JSON.parse(text);
+    const parsed: unknown = JSON.parse(text);
+    if (text.includes('\\u') && hasForbiddenKey(parsed)) {
+      throw new Error('Forbidden prototype key');
+    }
+    return parsed;
   } catch {
-    throw new BadRequestError('Invalid JSON in request body', {
-      code: 'INVALID_JSON',
-    });
+    throw new BadRequestError('Invalid JSON in request body', { code: 'INVALID_JSON' });
   }
 }
 
@@ -415,11 +439,7 @@ export class WebBodySource extends AbstractBodySource {
     this._consumed = true;
     return this.request.text().then(
       (text) => {
-        if (exceedsUtf8Limit(text, limit)) {
-          const err = new BodyTooLargeError(limit, utf8ByteLength(text));
-          if (onReadError !== undefined) onReadError(err);
-          throw err;
-        }
+        assertTextWithinUtf8Limit(text, limit, onReadError);
         this._cachedText = text;
         return transform !== undefined ? transform(text) : (text as unknown as T);
       },

@@ -37,27 +37,20 @@ export function headersToRecord(headers: Headers): IncomingHeaders {
   const hasSetCookieApi = typeof getSetCookie === 'function';
 
   headers.forEach((value, key) => {
-    if (hasSetCookieApi && key === 'set-cookie') return; // handled below
-
+    if (hasSetCookieApi && key === 'set-cookie') return;
     const existing = record[key];
-    if (existing !== undefined) {
-      if (Array.isArray(existing)) {
-        existing.push(value);
-      } else {
-        record[key] = [existing, value];
-      }
-    } else {
-      record[key] = value;
-    }
+    record[key] =
+      existing === undefined
+        ? value
+        : Array.isArray(existing)
+          ? (existing.push(value), existing)
+          : [existing, value];
   });
 
   if (hasSetCookieApi) {
     const cookies = getSetCookie.call(headers);
-    if (cookies.length > 1) {
-      record['set-cookie'] = cookies;
-    } else {
-      const only = cookies[0];
-      if (only !== undefined) record['set-cookie'] = only;
+    if (cookies.length > 0) {
+      record['set-cookie'] = cookies.length === 1 ? cookies[0]! : cookies;
     }
   }
 
@@ -65,10 +58,8 @@ export function headersToRecord(headers: Headers): IncomingHeaders {
 }
 
 export function isValidClientIp(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  const trimmed = value.trim();
-  if (trimmed === '') return undefined;
-  return parseIpv4Int(trimmed) !== undefined || parseIpv6Groups(trimmed) !== undefined
+  const trimmed = value?.trim();
+  return trimmed && (parseIpv4Int(trimmed) !== undefined || parseIpv6Groups(trimmed) !== undefined)
     ? trimmed
     : undefined;
 }

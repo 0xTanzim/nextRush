@@ -25,7 +25,7 @@
  * package that may not import `runtime`, and `@nextrush/types` holds no runtime
  * code.
  *
- * @see docs/adr/ADR-0021-fast-property-request-containers.md
+ * @see docs/adr/request-data/ADR-0021-fast-property-request-containers.md
  */
 export const NULL_PROTO: object = Object.create(null) as object;
 

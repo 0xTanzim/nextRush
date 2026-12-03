@@ -1,6 +1,6 @@
 /** @nextrush/runtime - BodySource Tests */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   BodyConsumedError,
   BodyTooLargeError,
@@ -525,5 +525,35 @@ describe('RFC-043: native read for provable-length bodies', () => {
     const source = new WebBodySource(request);
     await source.buffer();
     expect(() => source.stream()).toThrow(BodyConsumedError);
+  });
+
+  it('rejects unicode-escaped prototype pollution keys (\\u005f) in WebBodySource.json() (D-05)', async () => {
+    const payload = '{"\\u005f\\u005fproto__": {"polluted": true}}';
+    const request = new Request('http://localhost/test', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(payload.length) },
+      body: payload,
+    });
+
+    const source = new WebBodySource(request);
+    await expect(source.json()).rejects.toThrow('Invalid JSON in request body');
+  });
+
+  it('normalizes deeply nested JSON RangeError into INVALID_JSON BadRequestError (D-05)', async () => {
+    const payload = '{"a":1}';
+    const request = new Request('http://localhost/test', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(payload.length) },
+      body: payload,
+    });
+    const spy = vi.spyOn(JSON, 'parse').mockImplementationOnce(() => {
+      throw new RangeError('Maximum call stack size exceeded');
+    });
+    try {
+      const source = new WebBodySource(request);
+      await expect(source.json()).rejects.toMatchObject({ code: 'INVALID_JSON' });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

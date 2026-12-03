@@ -231,4 +231,22 @@ describe('DeadlineScheduler', () => {
     vi.advanceTimersByTime(3);
     expect(order).toEqual(['5', '12', '15']);
   });
+
+  it('keeps handles within 30-bit positive Smi bounds across > 4,500 generation wraps without leaking zombies', () => {
+    const scheduler = makeScheduler();
+    const keepLive = scheduler.registerId(30_000, vi.fn());
+    for (let i = 0; i < 4_500; i += 1) {
+      const id = scheduler.registerId(30_000, vi.fn());
+      expect(id).toBeGreaterThan(0);
+      expect(id).toBeLessThan(0x40000000);
+      scheduler.cancelId(id);
+    }
+    const fired = vi.fn();
+    scheduler.registerArg(25, fired, 'wrap-ok');
+    vi.advanceTimersByTime(25);
+    expect(fired).toHaveBeenCalledWith('wrap-ok');
+    scheduler.cancelId(keepLive);
+    vi.advanceTimersByTime(500);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

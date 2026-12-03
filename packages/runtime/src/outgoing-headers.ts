@@ -58,11 +58,8 @@ export function sameHeaderName(left: string, right: string): boolean {
   if (left === right) return true;
   const len = left.length;
   if (len !== right.length) return false;
-  if (len > 0 && (left.charCodeAt(len - 1) | 0x20) !== (right.charCodeAt(len - 1) | 0x20)) {
-    return false;
-  }
-  for (let index = 0; index < len - 1; index += 1) {
-    if ((left.charCodeAt(index) | 0x20) !== (right.charCodeAt(index) | 0x20)) return false;
+  for (let i = len - 1; i >= 0; i--) {
+    if ((left.charCodeAt(i) | 0x20) !== (right.charCodeAt(i) | 0x20)) return false;
   }
   return true;
 }
@@ -230,19 +227,9 @@ export class HeaderList {
 
   private firstIndex(field: string): number {
     const names = this._names;
-    const flen = field.length;
-    const fLast = flen > 0 ? field.charCodeAt(flen - 1) | 0x20 : 0;
     for (let i = 0; i < names.length; i++) {
       const existing = names[i];
-      if (
-        existing !== undefined &&
-        (existing === field ||
-          (existing.length === flen &&
-            (existing.charCodeAt(flen - 1) | 0x20) === fLast &&
-            sameHeaderName(existing, field)))
-      ) {
-        return i;
-      }
+      if (existing !== undefined && sameHeaderName(existing, field)) return i;
     }
     return -1;
   }

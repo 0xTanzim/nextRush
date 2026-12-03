@@ -41,13 +41,10 @@ export interface ApplicationBootTarget extends ExtensionHost {
   readonly extensionNames: Set<string>;
   readonly teardownUnits: TeardownUnit[];
   readonly decorations: Set<string>;
-  _isRunning: boolean;
-  _isReady: boolean;
-  _routerMounted: boolean;
+  _flags: number;
   _rootRoutesMiddleware: Middleware | undefined;
   _readyPromise: Promise<unknown> | null;
   _closePromise: Promise<Error[]> | null;
-  _closeStarted: boolean;
   _fetchRunner?: UniversalFetchHandler;
   callback(): (ctx: never) => Promise<void>;
 }
@@ -96,16 +93,16 @@ function runSecurityAudits(target: ApplicationBootTarget): void {
  * @internal
  */
 export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
-  if (target.router && !target._routerMounted) {
+  if (target.router && (target._flags & 4) === 0) {
     const rootMiddleware = target.router.routes();
     target._rootRoutesMiddleware = rootMiddleware;
     target.middlewareStack.push(rootMiddleware);
-    target._routerMounted = true;
+    target._flags |= 4;
   }
   if (target.isProduction) {
     runSecurityAudits(target);
   }
-  target._isReady = true;
+  target._flags |= 2;
 }
 
 /**
@@ -117,7 +114,7 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
   target: TApp
 ): Promise<TApp> {
   const addedDecorations: string[] = [];
-  const routerMountedBefore = target._routerMounted;
+  const routerMountedBefore = (target._flags & 4) !== 0;
   const initialStackLength = target.middlewareStack.length;
 
   try {
@@ -140,7 +137,7 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
         app: target,
         logger: target.logger,
         container: target.container,
-        env: target.options.env ?? 'development',
+        env: target.options.env!,
         name: extension.name,
         decorate: (name: string, value: unknown): void => {
           applyApplicationDecoration(target, name, value);
@@ -159,9 +156,9 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
       Reflect.deleteProperty(target, name);
       target.decorations.delete(name);
     }
-    if (!routerMountedBefore && target._routerMounted) {
+    if (!routerMountedBefore && (target._flags & 4) !== 0) {
       target.middlewareStack.length = initialStackLength;
-      target._routerMounted = false;
+      target._flags &= ~4;
       target._rootRoutesMiddleware = undefined;
     }
     throw err;
@@ -174,9 +171,9 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
  * @internal
  */
 export function getOrCreateFetchRunner(target: ApplicationBootTarget): UniversalFetchHandler {
-  if (!target._isReady && target.extensions.length === 0) {
+  if ((target._flags & 2) === 0 && target.extensions.length === 0) {
     finalizeApplicationBoot(target);
-    target._isRunning = true;
+    target._flags |= 1;
   }
   return (target._fetchRunner ??= createUniversalFetchHandler(
     target as never,
@@ -193,14 +190,11 @@ export async function runApplicationShutdown(
   target: ApplicationBootTarget,
   options?: CloseOptions
 ): Promise<Error[]> {
-  target._isRunning = false;
-  target._closeStarted = true;
-  target.logger.info('Application is draining: graceful shutdown starting');
+  target._flags = (target._flags & ~1) | 8;
+  target.logger.info('Application draining: shutdown starting');
 
-  if (!target._isReady && target.extensions.length > 0) {
-    target.logger.warn(
-      `close() called before ready() with ${String(target.extensions.length)} unbooted extension(s); calling destroy() anyway.`
-    );
+  if ((target._flags & 2) === 0 && target.extensions.length > 0) {
+    target.logger.warn('close() called before ready(): destroying unbooted extensions');
   }
 
   const timeoutMs = options?.timeout;
@@ -221,15 +215,14 @@ export async function runApplicationShutdown(
   target.extensions.length = 0;
   target.extensionNames.clear();
   target.teardownUnits.length = 0;
-  target._isReady = false;
+  target._flags &= ~10;
   target._readyPromise = null;
   target._closePromise = null;
-  target._closeStarted = false;
   target._fetchRunner = undefined;
 
-  if (target._routerMounted) {
+  if ((target._flags & 4) !== 0) {
     target.middlewareStack.pop();
-    target._routerMounted = false;
+    target._flags &= ~4;
     target._rootRoutesMiddleware = undefined;
   }
 

@@ -114,18 +114,21 @@ export interface TeardownUnit {
 export async function runTeardownUnit(unit: TeardownUnit, timeoutMs?: number): Promise<Error | null> {
   const settle = Promise.resolve()
     .then(() => unit.run())
-    .then((): Error | null => null)
-    .catch((err: unknown): Error => (err instanceof Error ? err : new Error(String(err))));
+    .then(
+      (): Error | null => null,
+      (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)))
+    );
 
   if (timeoutMs === undefined) {
     return settle;
   }
 
+  const boundedMs = Number.isFinite(timeoutMs) ? Math.min(Math.max(0, timeoutMs), 2_147_483_647) : 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<Error>((resolve) => {
     timer = setTimeout(() => {
-      resolve(new TeardownTimeoutError(unit.name, timeoutMs));
-    }, timeoutMs);
+      resolve(new TeardownTimeoutError(unit.name, boundedMs));
+    }, boundedMs);
   });
 
   try {

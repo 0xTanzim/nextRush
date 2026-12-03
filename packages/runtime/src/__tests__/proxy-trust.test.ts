@@ -124,4 +124,30 @@ describe('resolveClientIp — typed proxy trust (RFC-030)', () => {
       expect(ip).toBe('10.0.0.1');
     });
   });
+
+  describe('D-04: bounded right-to-left XFF chain walk', () => {
+    it('resolves rightmost valid IP quickly even with 3,000-entry X-Forwarded-For header', () => {
+      const spoofed = Array.from({ length: 2999 }, (_, i) => `198.51.${i >> 8}.${i & 255}`).join(', ');
+      const xff = `${spoofed}, 203.0.113.77`;
+      expect(
+        resolveClientIp(lookup({ 'x-forwarded-for': xff }), {
+          trust: 1,
+          directIp: '10.0.0.1',
+          peerIp: '10.0.0.1',
+        })
+      ).toBe('203.0.113.77');
+    });
+
+    it('bounds right-to-left peer-list scanning to 128 hops on malformed chains', () => {
+      const garbage = Array.from({ length: 250 }, () => 'not-an-ip').join(', ');
+      const xff = `203.0.113.42, ${garbage}`;
+      expect(
+        resolveClientIp(lookup({ 'x-forwarded-for': xff }), {
+          trust: ['10.0.0.0/8'],
+          directIp: '10.0.0.1',
+          peerIp: '10.0.0.1',
+        })
+      ).toBe('10.0.0.1');
+    });
+  });
 });

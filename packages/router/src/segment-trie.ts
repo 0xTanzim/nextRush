@@ -28,6 +28,18 @@ export const NodeType = {
 /** Node type numeric union. */
 export type NodeType = (typeof NodeType)[keyof typeof NodeType];
 
+export const BIT_WILDCARD = 1 << 28;
+export const BIT_DEEP = 1 << 29;
+
+const OTHER_METHODS = ['PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS', 'CONNECT', 'TRACE'];
+
+export function methodToId(method: string): number {
+  if (method === 'GET') return 0;
+  if (method === 'POST') return 1;
+  const idx = OTHER_METHODS.indexOf(method);
+  return idx < 0 ? -1 : idx + 2;
+}
+
 /**
  * Segment trie node
  */
@@ -50,6 +62,8 @@ export interface TrieNode {
   wildcardChild?: TrieNode;
   /** Parameter child if any */
   paramChild?: TrieNode;
+  /** Subtree remaining-depth bitmask (bits 0..27 exact, BIT_WILDCARD, BIT_DEEP). -1 disables pruning. */
+  depthMask?: number;
 }
 
 /**
@@ -214,15 +228,17 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
-/**
- * Create a new segment trie node
- */
-export function createNode(segment: string, type: NodeType = NodeType.STATIC): TrieNode {
+export function createNode(
+  segment: string,
+  type: NodeType = NodeType.STATIC,
+  depthMask = -1
+): TrieNode {
   return {
     segment,
     type,
     children: new Map(),
     handlers: new Map(),
+    depthMask,
   };
 }
 
@@ -238,6 +254,7 @@ export function clearNode(node: TrieNode): void {
   node.postEntry = undefined;
   node.paramChild = undefined;
   node.wildcardChild = undefined;
+  node.depthMask = -1;
 }
 
 /**

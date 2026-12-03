@@ -78,7 +78,6 @@ export class Application {
   private readonly extensions: Extension<unknown>[] = [];
   private readonly extensionNames = new Set<string>();
   private readonly teardownUnits: TeardownUnit[] = [];
-  private _closeStarted = false;
   private readonly decorations = new Set<string>();
   /** @internal */
   _errorHandler: ErrorHandler | null = null;
@@ -86,10 +85,9 @@ export class Application {
   readonly logger: Logger;
   readonly options: ApplicationOptions;
 
-  private _isRunning = false;
-  private _isReady = false;
+  // Smi lifecycle bitmask: 1=running, 2=ready, 4=routerMounted, 8=closeStarted
   /** @internal */
-  _routerMounted = false;
+  _flags = 0;
   private _rootRoutesMiddleware: Middleware | undefined;
   private _readyPromise: Promise<this> | null = null;
   private _closePromise: Promise<Error[]> | null = null;
@@ -120,20 +118,16 @@ export class Application {
 
   /** Check if app is running */
   get isRunning(): boolean {
-    return this._isRunning;
+    return (this._flags & 1) !== 0;
   }
 
-  /**
-   * Whether a graceful shutdown is currently in progress — `true` from the
-   * moment {@link close} begins tearing down until it completes.
-   */
   get isDraining(): boolean {
-    return this._closeStarted;
+    return (this._flags & 8) !== 0;
   }
 
   /** Check if app has been booted via ready() */
   get isReady(): boolean {
-    return this._isReady;
+    return (this._flags & 2) !== 0;
   }
 
   /** Get middleware count */
@@ -155,10 +149,9 @@ export class Application {
   }
 
   private assertConfigurable(method: string): void {
-    if (this._isReady || this._isRunning) {
+    if ((this._flags & 3) !== 0) {
       throw new Error(
-        `Cannot call ${method}() after the app has booted. Cannot call ${method}() after application has booted or server has started — ` +
-          `configuration is frozen`
+        `Cannot call ${method}() after the app has booted. Cannot call ${method}() after application has booted or server has started — configuration is frozen`
       );
     }
   }
@@ -204,10 +197,7 @@ export class Application {
 
   private requireRouter(): Router {
     if (!this.router) {
-      throw new Error(
-        'No router configured. Create your app with `createApp()` from `nextrush` ' +
-          '(batteries-included), or pass one: `createApp({ router: createRouter() })`.'
-      );
+      throw new Error('No router configured; pass { router } or use createApp() from nextrush');
     }
     return this.router;
   }
@@ -306,17 +296,13 @@ export class Application {
    * registration order, awaiting async setups. Idempotent — safe to call twice.
    */
   async ready(): Promise<this> {
-    if (this._isReady) {
-      return this;
-    }
-
-    this._readyPromise ??= (
+    if ((this._flags & 2) !== 0) return this;
+    return (this._readyPromise ??= (
       runApplicationBoot(this as unknown as ApplicationBootTarget) as unknown as Promise<this>
     ).catch((err: unknown) => {
       this._readyPromise = null;
       throw err;
-    });
-    return this._readyPromise;
+    }));
   }
 
   /**
@@ -350,16 +336,14 @@ export class Application {
    * router are included.
    */
   callback(): (ctx: Context) => Promise<void> {
-    if (!this._isReady) {
+    if ((this._flags & 2) === 0) {
       if (this.router) {
         throw new Error(
-          'callback() called before ready(); router is unmounted. Call `await app.ready()` or use listen(), serve(), or createHandler().'
+          'callback() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().'
         );
       }
       if (this.extensions.length > 0) {
-        this.logger.warn(
-          `callback() called before ready(): ${String(this.extensions.length)} extend() extension(s) not initialized. Call \`await app.ready()\`.`
-        );
+        this.logger.warn('callback() called before ready(): extend() extensions not initialized.');
       }
     }
 
@@ -370,14 +354,14 @@ export class Application {
    * Mark app as running and freeze configuration.
    */
   start(): void {
-    this._isRunning = true;
+    this._flags |= 1;
   }
 
   /**
    * Register a teardown hook for a resource outside the extension system.
    */
   onClose(hook: () => void | Promise<void>): void {
-    if (this._closeStarted) {
+    if ((this._flags & 8) !== 0) {
       return;
     }
     this.teardownUnits.push({ name: 'onClose hook', run: hook });

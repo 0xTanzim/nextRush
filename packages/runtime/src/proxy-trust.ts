@@ -59,36 +59,46 @@ export function parseIpv6Groups(ip: string): number[] | undefined {
   return out.length === 8 ? out : undefined;
 }
 
-// Tuple rules [kind (4|6|0), netOrGroupsOrExact, maskOrPrefix] keep zero property-name bloat.
-type CompiledPeerRule =
-  | readonly [4, number, number]
-  | readonly [6, readonly number[], number]
-  | readonly [0, string, 0];
+const MAX_XFF_HOPS = 128;
 
-const COMPILED_PEER_CACHE = new WeakMap<readonly string[], readonly CompiledPeerRule[]>();
+// Monomorphic rule shape (k: 4=IPv4, 6=IPv6, 0=exact) prevents tuple Map/ElementsKind deopts.
+interface CompiledPeer {
+  readonly k: number;
+  readonly n: number;
+  readonly m: number;
+  readonly v: readonly number[] | null;
+  readonly x: string | null;
+}
 
-function compilePeerEntry(entry: string): CompiledPeerRule {
+const makePeer = (
+  k: number,
+  n: number,
+  m: number,
+  v: readonly number[] | null,
+  x: string | null
+): CompiledPeer => ({ k, n, m, v, x });
+
+const COMPILED_PEER_CACHE = new WeakMap<readonly string[], readonly CompiledPeer[]>();
+
+function compilePeerEntry(entry: string): CompiledPeer {
   const slash = entry.indexOf('/');
+  const rawIp = normalizeForCidr(slash > 0 ? entry.slice(0, slash) : entry);
+  const v4 = parseIpv4Int(rawIp);
   if (slash > 0) {
-    const rawIp = normalizeForCidr(entry.slice(0, slash));
     const pStr = entry.slice(slash + 1);
     const p = /^\d{1,3}$/.test(pStr) ? Number(pStr) : -1;
-    const v4 = parseIpv4Int(rawIp);
     if (v4 !== undefined && p >= 0 && p <= 32) {
       const mask = p === 0 ? 0 : (~0 << (32 - p)) >>> 0;
-      return [4, (v4 & mask) >>> 0, mask];
+      return makePeer(4, (v4 & mask) >>> 0, mask, null, null);
     }
     if (p >= 0 && p <= 128) {
       const groups = parseIpv6Groups(rawIp);
-      if (groups) return [6, groups, p];
+      if (groups) return makePeer(6, 0, p, groups, null);
     }
-  } else {
-    const rawIp = normalizeForCidr(entry);
-    const v4 = parseIpv4Int(rawIp);
-    if (v4 !== undefined) return [4, v4, 0xffffffff];
-    return [0, rawIp, 0];
+  } else if (v4 !== undefined) {
+    return makePeer(4, v4, 0xffffffff, null, null);
   }
-  return [0, normalizeForCidr(entry), 0];
+  return makePeer(0, 0, 0, null, rawIp);
 }
 
 function matchIpv6Prefix(ipG: readonly number[], cidrG: readonly number[], p: number): boolean {
@@ -110,74 +120,56 @@ export function isTrustedPeer(ip: string, list: readonly string[]): boolean {
   const v4 = parseIpv4Int(norm);
   let v6: number[] | undefined;
   for (const r of rules) {
-    if (r[0] === 4) {
-      if (v4 !== undefined && ((v4 & r[2]) >>> 0) === r[1]) return true;
-    } else if (r[0] === 6) {
-      if (v4 === undefined && (v6 ??= parseIpv6Groups(norm)) && matchIpv6Prefix(v6, r[1], r[2])) return true;
-    } else if (r[1] === norm) {
+    if (r.k === 4) {
+      if (v4 !== undefined && ((v4 & r.m) >>> 0) === r.n) return true;
+    } else if (r.k === 6) {
+      if (v4 === undefined && (v6 ??= parseIpv6Groups(norm)) && matchIpv6Prefix(v6, r.v!, r.m)) {
+        return true;
+      }
+    } else if (r.x === norm) {
       return true;
     }
   }
   return false;
 }
 
-/** Split a raw `X-Forwarded-For` value into its comma-separated entries, trimmed. */
-function splitChain(forwarded: string): string[] {
-  return forwarded.split(',').map((entry) => entry.trim());
-}
-
-/**
- * Resolve the trusted client IP from an `X-Forwarded-For` chain under a hop-count trust.
- *
- * @remarks
-/**
- * Resolve the trusted client IP from an `X-Forwarded-For` chain under a hop-count trust.
- *
- * @remarks
- * The resolved entry is `chain.length - hopCount` positions from the left
- * (equivalently, the `hopCount`-th entry counting from the right): hop
- * count 1 means the direct peer is the one trusted proxy, and the
- * *rightmost* chain entry is what that proxy itself observed as its own
- * peer (tasks.md 4.2: `proxy: 1` with `'203.0.113.9, 10.0.0.5'` resolves
- * `10.0.0.5`). The chain is walked further left past a malformed entry
- * rather than trusting it. Returns `undefined` (never a fallback value)
- * when no valid entry remains, so the caller can still try `x-real-ip`
- * before giving up.
- */
-export function resolveByHopCount(forwarded: string, hopCount: number): string | undefined {
-  const chain = splitChain(forwarded);
-  for (let index = chain.length - hopCount; index >= 0; index -= 1) {
-    const candidate = isValidClientIp(chain[index]);
-    if (candidate) return candidate;
+function walkXffRightToLeft(
+  forwarded: string,
+  onEntry: (entry: string, hop: number) => string | undefined
+): string | undefined {
+  let end = forwarded.length;
+  let hop = 1;
+  while (end >= 0 && hop <= MAX_XFF_HOPS) {
+    const comma = end === 0 ? -1 : forwarded.lastIndexOf(',', end - 1);
+    let s = comma + 1;
+    let e = end;
+    while (s < e && forwarded.charCodeAt(s) <= 0x20) s++;
+    while (e > s && forwarded.charCodeAt(e - 1) <= 0x20) e--;
+    const hit = onEntry(s === e ? '' : forwarded.slice(s, e), hop);
+    if (hit !== undefined) return hit;
+    if (comma === -1) break;
+    end = comma;
+    hop++;
   }
   return undefined;
 }
 
-/**
- * Resolve the trusted client IP from an `X-Forwarded-For` chain under a
- * trusted-peer CIDR list.
- *
- * @remarks
- * The immediate connecting peer must itself be in `trustedPeers` or
- * resolution is refused outright — a forged header from an untrusted peer
- * is never consulted, including its `x-real-ip`. Once the peer is trusted,
- * the chain is walked right to left while each successive entry is also in
- * `trustedPeers`; the first entry outside the set is the resolved client
- * IP. Returns `undefined` when the peer is untrusted or the chain is
- * trusted end to end with no client-claim entry found.
- */
+/** Resolve client IP from an XFF chain by hop count via zero-alloc right-to-left scan. */
+export function resolveByHopCount(forwarded: string, hopCount: number): string | undefined {
+  return walkXffRightToLeft(forwarded, (raw, hop) =>
+    hop >= hopCount ? isValidClientIp(raw) : undefined
+  );
+}
+
+/** Resolve client IP from an XFF chain by trusted-peer CIDR list via zero-alloc right-to-left scan. */
 export function resolveByPeerList(
   forwarded: string,
   trustedPeers: readonly string[],
   peerIp: string
 ): string | undefined {
   if (!isTrustedPeer(peerIp, trustedPeers)) return undefined;
-
-  const chain = splitChain(forwarded);
-  for (let index = chain.length - 1; index >= 0; index -= 1) {
-    const candidate = isValidClientIp(chain[index]);
-    if (!candidate) continue;
-    if (!isTrustedPeer(candidate, trustedPeers)) return candidate;
-  }
-  return undefined;
+  return walkXffRightToLeft(forwarded, (raw) => {
+    const c = isValidClientIp(raw);
+    return c && !isTrustedPeer(c, trustedPeers) ? c : undefined;
+  });
 }

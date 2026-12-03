@@ -78,18 +78,18 @@ export function resolveResponseArgs(
   const value: unknown = arg;
   if (value === undefined) return { status: fallback, headers: undefined };
 
+  let status: number | undefined;
+  let headers: ResponseHeaders | undefined;
   if (typeof value === 'number') {
-    assertResponseStatus(value, helper);
-    return { status: value, headers: undefined };
-  }
-
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    status = value;
+  } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const options = value as ResponseOptions;
+    status = options.status;
+    headers = options.headers;
+  } else {
     throw new TypeError(`ctx.${helper}() expected status or options object`);
   }
-
-  const options = value as ResponseOptions;
-  if (options.status === undefined) return { status: fallback, headers: options.headers };
-
-  assertResponseStatus(options.status, helper);
-  return { status: options.status, headers: options.headers };
+  if (status === undefined) return { status: fallback, headers };
+  assertResponseStatus(status, helper);
+  return { status, headers };
 }

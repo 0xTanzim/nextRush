@@ -107,4 +107,26 @@ describe('Adversarial Router: high params, DOD fanout, pathological paths & Unic
     await run(dotCtx, async () => undefined);
     expect(dotCtx.status).toBe(400);
   });
+
+  it('prunes 16-branch 12-deep ambiguous param near-misses via depthMask (D-02)', async () => {
+    const router = createRouter();
+    for (let b = 0; b < 16; b++) {
+      const prefix = Array.from({ length: 11 }, (_, i) => (i === 10 ? `:p${b}` : `k${b}_${i}`)).join('/');
+      router.get(`/${prefix}/end`, (ctx) => {
+        ctx.body = ctx.params[`p${b}`];
+      });
+    }
+    const run = router.routes();
+    const missPath = `/${Array.from({ length: 13 }, (_, i) => `k0_${i}`).join('/')}`;
+    let bad = 0;
+    const t0 = performance.now();
+    for (let i = 0; i < 2000; i++) {
+      const ctx = makeCtx('GET', missPath);
+      await run(ctx, async () => undefined);
+      if (ctx.status !== 404) bad++;
+    }
+    const elapsed = performance.now() - t0;
+    expect(bad).toBe(0);
+    expect(elapsed).toBeLessThan(60);
+  });
 });

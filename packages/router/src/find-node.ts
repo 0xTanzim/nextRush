@@ -56,22 +56,9 @@ export function findNode(root: TrieNode, path: string, startPos: number): TrieNo
     const frame = stack[stack.length - 1];
     if (frame === undefined) break;
 
-    // Stage 0 — first visit: terminal check, then try the static child.
     if (frame.stage === 0) {
-      // Whole path consumed at this node → it is the matching node.
-      if (frame.pos >= path.length) {
-        return frame.node;
-      }
-      const seg = segmentAt(path, frame.pos);
-      // An empty segment means the path is exhausted here (e.g. a strict-mode
-      // trailing slash) — treat this node as the terminal, as the recursive
-      // walk did after `split('/').filter(Boolean)` dropped empty segments.
-      if (seg === '') {
-        return frame.node;
-      }
-      // `segmentAt` already scanned to the next `/`; derive the following
-      // position from the segment length (no second indexOf) — a slash follows
-      // iff the segment ended before the path did.
+      const seg = frame.pos < path.length ? segmentAt(path, frame.pos) : '';
+      if (seg === '') return frame.node;
       const segEnd = frame.pos + seg.length;
       frame.next = segEnd < path.length ? segEnd + 1 : path.length;
       frame.stage = 1;

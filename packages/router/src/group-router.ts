@@ -188,18 +188,12 @@ export function runRouteGroup(
   callback: ((router: RouteGroup) => void) | undefined,
   inheritedMiddleware: Middleware[] = []
 ): void {
-  let middleware: Middleware[] = [];
-  let cb: (router: RouteGroup) => void;
-
-  if (Array.isArray(middlewareOrCallback)) {
-    middleware = middlewareOrCallback;
-    if (!callback) {
-      throw new Error('Callback function is required when providing middleware array');
-    }
-    cb = callback;
-  } else {
-    cb = middlewareOrCallback;
+  const hasMw = Array.isArray(middlewareOrCallback);
+  if (hasMw && !callback) {
+    throw new Error('Callback function is required when providing middleware array');
   }
+  const middleware = hasMw ? middlewareOrCallback : [];
+  const cb = hasMw ? callback! : middlewareOrCallback;
 
   const combined =
     inheritedMiddleware.length > 0 ? [...inheritedMiddleware, ...middleware] : middleware;

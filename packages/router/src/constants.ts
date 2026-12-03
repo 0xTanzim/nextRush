@@ -24,7 +24,7 @@
  * That cost is paid by every `ctx.params.id` read in every handler, forever.
  * Deriving from a null-prototype object instead keeps FAST properties.
  *
- * @see docs/adr/ADR-0021-fast-property-request-containers.md
+ * @see docs/adr/request-data/ADR-0021-fast-property-request-containers.md
  */
 export const NULL_PROTO: object = Object.create(null) as object;
 
@@ -57,7 +57,7 @@ function ParamBox1(this: Record<string, string>, k0: string, v0: string): void {
 }
 ParamBox1.prototype = NULL_PROTO;
 
-/** Allocate a null-proto-backed 1-param object via monomorphic constructor (~2-4x faster than `Object.create`). */
+/** Allocate a null-proto 1-param object via monomorphic constructor. */
 export function createParam1(k0: string, v0: string): Record<string, string> {
   return new (ParamBox1 as unknown as Param1Ctor)(k0, v0);
 }

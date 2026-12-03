@@ -90,17 +90,11 @@ function resolveMountedPath(
  * @internal
  */
 export function normalizeMountPrefix(path: string): string {
-  let normalized = path;
-  if (normalized.includes('//')) {
-    normalized = normalized.replace(/\/+/g, '/');
-  }
-  while (normalized.length > 1 && normalized.endsWith('/')) {
-    normalized = normalized.slice(0, -1);
-  }
-  if (!normalized.startsWith('/')) {
-    normalized = '/' + normalized;
-  }
-  return normalized;
+  let n = path.includes('//') ? path.replace(/\/+/g, '/') : path;
+  let end = n.length;
+  while (end > 1 && n.charCodeAt(end - 1) === SLASH_CHAR_CODE) end--;
+  if (end !== n.length) n = n.slice(0, end);
+  return n.length === 0 || n.charCodeAt(0) !== SLASH_CHAR_CODE ? '/' + n : n;
 }
 
 /**
@@ -120,16 +114,10 @@ export function createPrefixMount(
 ): Middleware {
   return (ctx: Context, next): Promise<void> => {
     const currentPath = ctx.path;
-
     const adjustedPath = resolveMountedPath(currentPath, normalizedPrefix, routableOrMatcher);
-    if (adjustedPath === undefined) {
-      return next();
-    }
+    if (adjustedPath === undefined) return next();
 
-    // Direct path manipulation (no Proxy - fast!)
     (ctx as { path: string }).path = adjustedPath;
-
-    // Access ctx.state getter once and stash original mount context symbols
     const state = ctx.state as Record<symbol, unknown>;
     state[ORIGINAL_PATH] = currentPath;
     state[ROUTE_PREFIX] = normalizedPrefix;

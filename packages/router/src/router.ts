@@ -164,15 +164,13 @@ export class Router extends RoutableBase {
   ): this {
     if (typeof pathOrMiddleware === 'function') {
       this.routerMiddleware.push(pathOrMiddleware);
-    } else if (
-      (typeof pathOrMiddleware === 'string' || Array.isArray(pathOrMiddleware)) &&
-      routerOrUndefined instanceof Router
-    ) {
-      this.mount(pathOrMiddleware, routerOrUndefined);
     } else if (typeof pathOrMiddleware === 'string' || Array.isArray(pathOrMiddleware)) {
-      throw new Error(
-        `router.use(${Array.isArray(pathOrMiddleware) ? 'prefixes' : 'path'}, ...) requires a Router instance as the second argument.`
-      );
+      if (!(routerOrUndefined instanceof Router)) {
+        throw new Error(
+          `router.use(${Array.isArray(pathOrMiddleware) ? 'prefixes' : 'path'}, ...) requires a Router instance as the second argument.`
+        );
+      }
+      this.mount(pathOrMiddleware, routerOrUndefined);
     } else if (pathOrMiddleware instanceof Router) {
       this.mountRouter('', pathOrMiddleware);
     }
@@ -188,6 +186,15 @@ export class Router extends RoutableBase {
     if (!(router instanceof Router)) {
       throw new TypeError('router.mount() requires a Router instance');
     }
+    const mountNorm = (p: unknown, nonStr: string): void => {
+      if (typeof p !== 'string') {
+        throw new TypeError(`${nonStr}, received ${p === null ? 'null' : typeof p}`);
+      }
+      if (p.length === 0) throw new TypeError('Route path prefix must be a non-empty string');
+    };
+    const mountOne = (normalized: string): void => {
+      this.mountRouter(normalized === '/' ? '' : normalized, router);
+    };
 
     if (Array.isArray(path)) {
       if (path.length === 0) {
@@ -195,28 +202,15 @@ export class Router extends RoutableBase {
       }
       const prefixes = new Set<string>();
       for (const p of path as readonly unknown[]) {
-        if (typeof p !== 'string') {
-          throw new TypeError(`Route path prefix must be a string, received ${p === null ? 'null' : typeof p}`);
-        }
-        if (p.length === 0) {
-          throw new TypeError('Route path prefix must be a non-empty string');
-        }
-        prefixes.add(normalizeRegistrationPath(p, '', false));
+        mountNorm(p, 'Route path prefix must be a string');
+        prefixes.add(normalizeRegistrationPath(p as string, '', false));
       }
-      for (const normalized of prefixes) {
-        this.mountRouter(normalized === '/' ? '' : normalized, router);
-      }
+      for (const normalized of prefixes) mountOne(normalized);
       return this;
     }
 
-    if (typeof (path as unknown) !== 'string') {
-      throw new TypeError(
-        `Route path prefix must be a string or array of strings, received ${(path as unknown) === null ? 'null' : typeof path}`
-      );
-    }
-
-    const normalized = normalizeRegistrationPath(path as string, '', false);
-    this.mountRouter(normalized === '/' ? '' : normalized, router);
+    mountNorm(path, 'Route path prefix must be a string or array of strings');
+    mountOne(normalizeRegistrationPath(path as string, '', false));
     return this;
   }
 

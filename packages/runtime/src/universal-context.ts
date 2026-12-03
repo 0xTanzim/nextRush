@@ -16,7 +16,7 @@
  */
 
 import type { PlatformId, ProxyTrust } from '@nextrush/types';
-import { detectPlatform, getRuntime } from './detection';
+import { getRuntimePlatform } from './detection';
 import { getClientIp, getEdgeClientIp } from './headers';
 import { WebContextBase, type WebStreamRunners } from './web-context-base';
 
@@ -124,7 +124,6 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
     let info: DenoServeHandlerInfoLike | undefined;
     let ipMode: number = IP_MODE_NONE;
 
-    // Disambiguate the 5 invocation shapes in O(1)
     const edgeOrNone = proxy === false ? IP_MODE_NONE : IP_MODE_EDGE_HEADERS;
     if (executionCtx !== undefined) {
       env = envOrServerOrInfoOrCtx as Env;
@@ -166,14 +165,9 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
       );
     }
 
-    const runtime = getRuntime();
-    const resolvedPlatform = options?.platform ?? detectPlatform().platform;
-    const streamRunners = options?.streamRunners ?? DEFAULT_STREAM_RUNNERS;
+    const [runtime, defaultPlatform] = getRuntimePlatform();
+    super(request, '', runtime, options?.streamRunners ?? DEFAULT_STREAM_RUNNERS, options?.platform ?? defaultPlatform);
 
-    // RFC-044: Pass empty string to super; client IP is resolved on-demand in the getter below
-    super(request, '', runtime, streamRunners, resolvedPlatform);
-
-    // Monomorphic property assignments
     this.env = env;
     this.executionContext = executionContext;
     this._proxy = proxy;

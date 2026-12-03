@@ -26,6 +26,7 @@ Every future chapter added to `docs/engineering/journey/` should leave the codeb
 | Chapter | Scope | Status |
 |---|---|---|
 | [01 — Making NextRush Smaller, Faster, and Harder to Break](./01-v4-silicon-to-wire-case-study.md) | `perf/boot-compiled-di-class` (14 commits + Waves 1–4): boot-compiled DI/Class, `WebContextBase`/`NodeContext` consolidation, DOD + Segment Trie router, `DeadlineScheduler` wheel, HTTP/1.1 & H2 hardening, CoDel load shedding, V8 `<= 100 B` gates, `oha` & `dev-check` measurements | Drafted (2026-12-03) |
+| [02 — Silicon-to-Wire Hardening: Bit-Packed Paths, Timing Wheels, and the 95 KB Budget](./02-silicon-to-wire-waves-1-3.md) | Waves 1–3 silicon-to-wire audit on `@nextrush/runtime`, `@nextrush/router`, `@nextrush/core`: stride-4 `Int32Array` timing wheel, 256-byte header grammar LUT, bounded XFF walk, `depthMask` trie pruning, Unicode JSON smuggling shield, DoS & 45 s PMU soak verification | Verified (2026-12-03) |
 
 ### Adding the Next Chapter
 

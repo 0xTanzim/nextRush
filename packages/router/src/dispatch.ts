@@ -110,15 +110,14 @@ function lookupStaticOrParam(
     }
   }
   if (matchState.hasParamRoutes) {
+    const flags = (foldSegments ? 1 : 0) | (hasPercent ? 2 : 0) | (next !== undefined ? 4 : 0);
     const dispatched = dispatchParamRoute(
       matchState,
       method,
       lookupPath,
       valuePath,
       segCount,
-      foldSegments,
-      hasPercent,
-      next !== undefined,
+      flags,
       ctx
     );
     if (dispatched !== null) return dispatched;
@@ -170,24 +169,18 @@ function dispatchNonStatic(
   ctx: Context,
   next: (() => Promise<void>) | undefined,
   originalPath: string,
-  method: HttpMethod,
-  caseSensitive: boolean,
-  strict: boolean,
-  staticRoutes: StaticRouteMap,
-  staticGet: Map<string, HandlerEntry> | undefined,
-  staticPost: Map<string, HandlerEntry> | undefined,
   matchState: MatchState
 ): Promise<void> {
-  const packed = classifyAndSplit(originalPath, caseSensitive);
+  const packed = classifyAndSplit(originalPath, matchState.caseSensitive);
   const cls = packed & 3;
   if (cls === 0) {
     return dispatchSlowCanonical(
       ctx,
       next,
       originalPath,
-      caseSensitive,
-      strict,
-      staticRoutes,
+      matchState.caseSensitive,
+      matchState.strict,
+      matchState.staticRoutes,
       matchState
     );
   }
@@ -201,8 +194,13 @@ function dispatchNonStatic(
     (ctx as { originalPath: string }).originalPath = originalPath;
   }
 
+  const method = ctx.method;
   const methodMap =
-    method === 'GET' ? staticGet : method === 'POST' ? staticPost : staticRoutes.get(method);
+    method === 'GET'
+      ? matchState.staticGet
+      : method === 'POST'
+        ? matchState.staticPost
+        : matchState.staticRoutes.get(method);
   return lookupStaticOrParam(
     ctx,
     next,
@@ -232,34 +230,23 @@ function finishStaticFast(
 }
 
 export function createRoutesMiddleware(
-  caseSensitive: boolean,
-  strict: boolean,
-  staticRoutes: StaticRouteMap,
+  _caseSensitive: boolean,
+  _strict: boolean,
+  _staticRoutes: StaticRouteMap,
   matchState: MatchState
 ): Middleware {
   const staticGet = matchState.staticGet;
-  const staticPost = matchState.staticPost;
   const routesMiddleware: Middleware = (
     ctx: Context,
     next?: () => Promise<void>
   ): Promise<void> => {
     const originalPath = ctx.path;
-    const method = ctx.method;
     const entry =
-      method === 'GET' && !matchState.hasUnsafeStaticKey ? staticGet?.get(originalPath) : undefined;
+      ctx.method === 'GET' && !matchState.hasUnsafeStaticKey
+        ? staticGet?.get(originalPath)
+        : undefined;
     if (entry !== undefined) return finishStaticFast(ctx, entry, originalPath, next !== undefined);
-    return dispatchNonStatic(
-      ctx,
-      next,
-      originalPath,
-      method,
-      caseSensitive,
-      strict,
-      staticRoutes,
-      staticGet,
-      staticPost,
-      matchState
-    );
+    return dispatchNonStatic(ctx, next, originalPath, matchState);
   };
 
   (routesMiddleware as unknown as Record<symbol, boolean>)[ROUTER_DIRECT_DISPATCH] = true;

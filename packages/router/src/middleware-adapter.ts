@@ -17,7 +17,7 @@
  * @internal
  */
 
-import { compileExecutor, type StaticRouteMap, type TrieNode } from './segment-trie';
+import { compileExecutor, type HandlerEntry, type StaticRouteMap, type TrieNode } from './segment-trie';
 import type { Middleware } from '@nextrush/types';
 
 /**
@@ -32,30 +32,21 @@ export function sealRouterMiddleware(
   routerMiddleware: Middleware[]
 ): void {
   const routerMw = [...routerMiddleware];
+  const sealEntry = (entry: HandlerEntry): void => {
+    entry.executor = compileExecutor(entry.handler, [...routerMw, ...entry.middleware]);
+    entry.directSyncHandler = undefined;
+  };
 
   const walk = (node: TrieNode): void => {
-    for (const [method, entry] of node.handlers) {
-      const combinedMw = [...routerMw, ...entry.middleware];
-      entry.executor = compileExecutor(entry.handler, combinedMw);
-      entry.directSyncHandler = undefined;
-      node.handlers.set(method, entry);
-    }
-    for (const [, child] of node.children) {
-      walk(child);
-    }
+    for (const [, entry] of node.handlers) sealEntry(entry);
+    for (const [, child] of node.children) walk(child);
     if (node.paramChild) walk(node.paramChild);
     if (node.wildcardChild) walk(node.wildcardChild);
   };
 
   walk(root);
 
-  // Also update static route entries (method-nested map, HP-9).
   for (const [, methodMap] of staticRoutes) {
-    for (const [key, entry] of methodMap) {
-      const combinedMw = [...routerMw, ...entry.middleware];
-      entry.executor = compileExecutor(entry.handler, combinedMw);
-      entry.directSyncHandler = undefined;
-      methodMap.set(key, entry);
-    }
+    for (const [, entry] of methodMap) sealEntry(entry);
   }
 }

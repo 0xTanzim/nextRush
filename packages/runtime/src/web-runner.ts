@@ -182,7 +182,9 @@ interface SettleState<TCtx extends WebRunnerContext> {
   settled: boolean;
   deadlineId: number;
   turn: number;
+  readonly settleTurns: number;
   readonly ctx: TCtx;
+  readonly deadlines: DeadlineScheduler;
   readonly handleError: (error: unknown, ctx: TCtx) => Response | Promise<Response>;
   readonly onTimeoutUnanswered: (ctx: TCtx) => Response;
   readonly resolve: (res: Response | PromiseLike<Response>) => void;
@@ -201,6 +203,25 @@ function fireSettleTimeout<TCtx extends WebRunnerContext>(state: SettleState<TCt
     return;
   }
   state.resolve(hasCommittedResponse(ctx) ? ctx.getResponse() : state.onTimeoutUnanswered(ctx));
+}
+
+function finishSettle<TCtx extends WebRunnerContext>(
+  state: SettleState<TCtx>,
+  ok: boolean,
+  error?: unknown
+): void {
+  if (state.settled) return;
+  state.settled = true;
+  if (state.deadlineId !== 0) state.deadlines.cancelId(state.deadlineId);
+  if (!ok) {
+    state.resolve(state.handleError(error, state.ctx));
+    return;
+  }
+  try {
+    state.resolve(finalizeWebResponse(state.ctx));
+  } catch (e: unknown) {
+    state.resolve(state.handleError(e, state.ctx));
+  }
 }
 
 export function settleAsyncDispatch<TCtx extends WebRunnerContext>(
@@ -230,27 +251,19 @@ export function settleAsyncDispatch<TCtx extends WebRunnerContext>(
       settled: false,
       deadlineId: 0,
       turn: 0,
+      settleTurns,
       ctx,
+      deadlines,
       handleError,
       onTimeoutUnanswered,
       resolve,
     };
     dispatch.then(
       () => {
-        if (state.settled) return;
-        state.settled = true;
-        if (state.deadlineId !== 0) deadlines.cancelId(state.deadlineId);
-        try {
-          resolve(finalizeWebResponse(ctx));
-        } catch (error: unknown) {
-          resolve(handleError(error, ctx));
-        }
+        finishSettle(state, true);
       },
       (error: unknown) => {
-        if (state.settled) return;
-        state.settled = true;
-        if (state.deadlineId !== 0) deadlines.cancelId(state.deadlineId);
-        resolve(handleError(error, ctx));
+        finishSettle(state, false, error);
       }
     );
     if (settleTurns === 0) {

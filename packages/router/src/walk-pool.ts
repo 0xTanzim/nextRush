@@ -12,16 +12,9 @@
  */
 
 import type { HttpMethod } from '@nextrush/types';
-import type { HandlerEntry, TrieNode } from './segment-trie';
+import { BIT_DEEP, BIT_WILDCARD, type HandlerEntry, type TrieNode } from './segment-trie';
 import { decodeParam, foldSegment } from './matching';
 
-/**
- * One node in the iterative walk's explicit stack. `stage` is a small state
- * machine (0 = extract + try static, 1 = try param, 2 = try wildcard/backtrack)
- * so a single frame can be revisited on backtrack without recursion. `bound`
- * records whether this frame pushed a deferred param binding, so backtracking
- * can pop it without an object-property delete.
- */
 export interface WalkFrame {
   node: TrieNode;
   pos: number;
@@ -31,35 +24,13 @@ export interface WalkFrame {
   bound: boolean;
 }
 
-/**
- * Per-router-instance reused scratch space for the tree walk — the
- * `WalkFrame[]` stack and the `bindNames`/`bindValues` binding arrays,
- * pre-sized to the deepest currently registered route
- * (`RegistrationState.maxDepth`) instead of allocated fresh on every
- * `matchNodeIndexed` call.
- *
- * Safe under the router's synchronous-walk invariant only: a request path
- * can never make the walk descend past `maxDepth` (a mismatched segment
- * backtracks — the depth cursor decrements — rather than growing past the
- * pool), and the walk never awaits mid-frame, so no two in-flight matches on
- * the same router instance can observe each other's frames. See the
- * `router` capability's "Reused internal walk state is never shared across
- * concurrent in-flight matches" requirement.
- */
+/** Pre-sized reusable WalkFrame stack eliminating per-request frame allocations. */
 export interface WalkPool {
   frames: WalkFrame[];
   bindNames: string[];
   bindValues: string[];
 }
 
-/**
- * Build a `WalkPool` sized to hold `maxDepth` matched segments. The walk's
- * frame at index 0 always represents the trie ROOT itself (mirroring the
- * unpooled walk's `stack[0] = { node: root, ... }`), so a route with
- * `maxDepth` segments needs `maxDepth + 1` frames — one for the root plus one
- * per descended segment. Called once when a router's `maxDepth` grows
- * (registration time), never per-request.
- */
 function makeFrame(node: TrieNode, pos: number): WalkFrame {
   return { node, pos, stage: 0, seg: '', next: 0, bound: false };
 }
@@ -75,26 +46,30 @@ function resetFrame(f: WalkFrame, node: TrieNode, pos: number): void {
 
 export function createWalkPool(maxDepth: number): WalkPool {
   const frames: WalkFrame[] = [];
-  for (let i = 0; i < maxDepth + 1; i++) {
-    frames.push(makeFrame(undefined as unknown as TrieNode, 0));
-  }
+  for (let i = 0; i <= maxDepth; i++) frames.push(makeFrame(undefined as unknown as TrieNode, 0));
   return { frames, bindNames: [], bindValues: [] };
 }
 
-function stepChild(
+function getMethodEntry(node: TrieNode, method: HttpMethod): HandlerEntry | undefined {
+  if (method === 'GET') return node.getEntry ?? node.handlers.get(method);
+  if (method === 'POST') return node.postEntry ?? node.handlers.get(method);
+  return node.handlers.get(method);
+}
+
+function stepFrame(
   frames: WalkFrame[],
-  depth: number,
+  nextDepth: number,
   child: TrieNode,
-  nextPos: number,
+  pos: number,
   allowGrow: boolean
 ): boolean {
-  const next = frames[depth];
-  if (next !== undefined) {
-    resetFrame(next, child, nextPos);
+  const existing = frames[nextDepth];
+  if (existing !== undefined) {
+    resetFrame(existing, child, pos);
     return true;
   }
   if (!allowGrow) return false;
-  frames.push(makeFrame(child, nextPos));
+  frames.push(makeFrame(child, pos));
   return true;
 }
 
@@ -107,65 +82,73 @@ export function matchNodeIndexedPooled(
   method: HttpMethod,
   decode: boolean,
   foldSegments: boolean,
-  pool?: WalkPool
+  pool?: WalkPool,
+  segCount = -1
 ): HandlerEntry | null {
   const allowGrow = pool === undefined;
-  const frames: WalkFrame[] = pool !== undefined ? pool.frames : [makeFrame(root, startPos)];
-  let depth = 0;
+  const frames = pool !== undefined ? pool.frames : [makeFrame(root, startPos)];
   const first = frames[0];
   if (first === undefined) return null;
   resetFrame(first, root, startPos);
 
+  let depth = 0;
   while (depth >= 0) {
-    const frame = frames[depth];
-    if (frame === undefined) break;
+    const frame = frames[depth]!;
+    const node = frame.node;
 
-    if (frame.stage === 0) {
-      if (frame.pos >= path.length) {
-        const handler = frame.node.handlers.get(method);
-        if (handler) return handler;
-        depth--;
-        continue;
-      }
-      const slashPos = path.indexOf('/', frame.pos);
-      if (slashPos === -1) {
-        frame.seg = path.slice(frame.pos);
-        frame.next = path.length;
-      } else {
-        frame.seg = path.slice(frame.pos, slashPos);
-        frame.next = slashPos + 1;
-      }
-      if (frame.seg === '') {
-        const handler = frame.node.handlers.get(method);
-        if (handler) return handler;
-        depth--;
-        continue;
-      }
-      frame.stage = 1;
-      const staticChild = frame.node.children.get(foldSegment(frame.seg, foldSegments));
-      if (staticChild && stepChild(frames, depth + 1, staticChild, frame.next, allowGrow)) {
-        depth++;
-      }
-      continue;
-    }
+    if (frame.stage < 2) {
+      const rem = segCount - depth - 1;
+      const remMask =
+        segCount < 0 ? -1 : rem < 28 ? (1 << rem) | BIT_WILDCARD : BIT_WILDCARD | BIT_DEEP;
 
-    if (frame.stage === 1) {
-      frame.stage = 2;
-      const paramChild = frame.node.paramChild;
-      if (paramChild) {
-        const paramName = paramChild.paramName;
-        if (paramName === undefined) return null;
-        bindNames.push(paramName);
-        bindValues.push(decodeParam(frame.seg, decode));
-        if (stepChild(frames, depth + 1, paramChild, frame.next, allowGrow)) {
-          frame.bound = true;
+      if (frame.stage === 0) {
+        let seg = '';
+        if (frame.pos < path.length) {
+          const slashPos = path.indexOf('/', frame.pos);
+          if (slashPos === -1) {
+            seg = path.slice(frame.pos);
+            frame.next = path.length;
+          } else {
+            seg = path.slice(frame.pos, slashPos);
+            frame.next = slashPos + 1;
+          }
+        }
+        if (seg === '') {
+          const handler = getMethodEntry(node, method);
+          if (handler !== undefined) return handler;
+          depth--;
+          continue;
+        }
+        frame.seg = seg;
+        frame.stage = 1;
+        const staticChild = node.children.get(foldSegment(seg, foldSegments));
+        if (
+          staticChild !== undefined &&
+          ((staticChild.depthMask ?? -1) & remMask) !== 0 &&
+          stepFrame(frames, depth + 1, staticChild, frame.next, allowGrow)
+        ) {
           depth++;
-        } else {
+          continue;
+        }
+      }
+
+      if (frame.stage === 1) {
+        frame.stage = 2;
+        const paramChild = node.paramChild;
+        if (paramChild !== undefined && ((paramChild.depthMask ?? -1) & remMask) !== 0) {
+          const paramName = paramChild.paramName;
+          if (paramName === undefined) return null;
+          bindNames.push(paramName);
+          bindValues.push(decodeParam(frame.seg, decode));
+          if (stepFrame(frames, depth + 1, paramChild, frame.next, allowGrow)) {
+            frame.bound = true;
+            depth++;
+            continue;
+          }
           bindNames.pop();
           bindValues.pop();
         }
       }
-      continue;
     }
 
     if (frame.bound) {
@@ -173,12 +156,12 @@ export function matchNodeIndexedPooled(
       bindValues.pop();
       frame.bound = false;
     }
-    const wildcardChild = frame.node.wildcardChild;
-    if (wildcardChild) {
+    const wc = node.wildcardChild;
+    if (wc !== undefined) {
       bindNames.push('*');
       bindValues.push(decodeParam(path.slice(frame.pos), decode));
-      const handler = wildcardChild.handlers.get(method);
-      if (handler) return handler;
+      const handler = getMethodEntry(wc, method);
+      if (handler !== undefined) return handler;
       bindNames.pop();
       bindValues.pop();
     }

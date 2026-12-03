@@ -14,11 +14,13 @@ import {
   buildParams,
   DOD_FALLBACK,
   probeDodList,
+  type DodDepthBucket,
   type DodRouteTable,
 } from './dod-table';
 import type { WalkPool } from './walk-pool';
 import {
   invokeRouteEntry,
+  methodToId,
   type HandlerEntry,
   type StaticRouteMap,
   type TrieNode,
@@ -30,7 +32,8 @@ function resolveFromPool(
   method: HttpMethod,
   decode: boolean,
   foldSegments: boolean,
-  walkPool: WalkPool | undefined
+  walkPool: WalkPool | undefined,
+  segCount = -1
 ): { entry: HandlerEntry; params: Record<string, string> } | null {
   const bindNames = walkPool ? walkPool.bindNames : [];
   const bindValues = walkPool ? walkPool.bindValues : [];
@@ -47,7 +50,8 @@ function resolveFromPool(
     method,
     decode,
     foldSegments,
-    walkPool
+    walkPool,
+    segCount
   );
   return entry ? { entry, params: buildParams(bindNames, undefined, bindValues) } : null;
 }
@@ -116,22 +120,15 @@ export function matchRoute(
   };
 }
 
-function probeDodDispatch(
-  state: MatchState,
-  method: HttpMethod,
+function probeDodBucket(
+  dod: DodRouteTable,
+  bucket: DodDepthBucket,
+  segCount: number,
   lookupPath: string,
   valuePath: string,
-  segCount: number,
-  hasPercent: boolean,
+  decodeVals: boolean,
   ctx: Context
 ): HandlerEntry | undefined {
-  if (segCount < 0) return DOD_FALLBACK;
-  const dod = (state.dodTable ??= buildDodTable(state.root));
-  const hasWildcard = dod[0];
-  const bucket = dod[3].get(method)?.[segCount];
-  if (bucket === undefined) return hasWildcard ? DOD_FALLBACK : undefined;
-
-  const decodeVals = state.decode && hasPercent;
   const tainted = dod[1];
   let firstSeg: string | undefined;
   let hit: HandlerEntry | undefined;
@@ -158,36 +155,61 @@ function probeDodDispatch(
   if (hit === undefined && bucket[1] !== undefined) {
     if (dod[2]) return DOD_FALLBACK;
     if (tainted !== undefined && segCount > 0) {
-      firstSeg ??= lookupPath.slice(SEG_STARTS[0], SEG_ENDS[0]);
+      firstSeg ??= lookupPath.slice(SEG_STARTS[0] ?? 0, SEG_ENDS[0] ?? 0);
       if (tainted.has(firstSeg)) return DOD_FALLBACK;
     }
     hit = probeDodList(bucket[1], 0, lookupPath, valuePath, ctx, decodeVals);
   }
   if (hit !== undefined) return hit;
-  return hasWildcard ? DOD_FALLBACK : undefined;
+  return dod[0] ? DOD_FALLBACK : undefined;
+}
+
+function probeDodDispatch(
+  state: MatchState,
+  method: HttpMethod,
+  lookupPath: string,
+  valuePath: string,
+  segCount: number,
+  flags: number,
+  ctx: Context
+): HandlerEntry | undefined {
+  if (segCount < 0) return DOD_FALLBACK;
+  const dod = (state.dodTable ??= buildDodTable(state.root));
+  const mId = methodToId(method);
+  const bucket = mId >= 0 ? dod[3][mId]?.[segCount] : undefined;
+  if (bucket === undefined) return dod[0] ? DOD_FALLBACK : undefined;
+  return probeDodBucket(
+    dod,
+    bucket,
+    segCount,
+    lookupPath,
+    valuePath,
+    state.decode && (flags & 2) !== 0,
+    ctx
+  );
 }
 
 function dispatchTrieFallback(
   state: MatchState,
   method: HttpMethod,
   valuePath: string,
-  foldSegments: boolean,
-  hasPercent: boolean,
-  hasOuterNext: boolean,
+  segCount: number,
+  flags: number,
   ctx: Context
 ): Promise<void> | null {
   const resolved = resolveFromPool(
     state.root,
     valuePath,
     method,
-    state.decode && hasPercent,
-    foldSegments,
-    state.walkPool
+    state.decode && (flags & 2) !== 0,
+    (flags & 1) !== 0,
+    state.walkPool,
+    segCount
   );
   if (!resolved) return null;
 
   ctx.params = resolved.params;
-  return invokeRouteEntry(ctx, resolved.entry, hasOuterNext);
+  return invokeRouteEntry(ctx, resolved.entry, (flags & 4) !== 0);
 }
 
 export function dispatchParamRoute(
@@ -196,18 +218,13 @@ export function dispatchParamRoute(
   lookupPath: string,
   valuePath: string,
   segCount: number,
-  foldSegments: boolean,
-  hasPercent: boolean,
-  hasOuterNext: boolean,
+  flags: number,
   ctx: Context
 ): Promise<void> | null {
-  if (!state.hasParamRoutes) return null;
-
-  const hit = probeDodDispatch(state, method, lookupPath, valuePath, segCount, hasPercent, ctx);
+  const hit = probeDodDispatch(state, method, lookupPath, valuePath, segCount, flags, ctx);
   if (hit === undefined) return null;
-  if (hit !== DOD_FALLBACK) return invokeRouteEntry(ctx, hit, hasOuterNext);
-
-  return dispatchTrieFallback(state, method, valuePath, foldSegments, hasPercent, hasOuterNext, ctx);
+  if (hit !== DOD_FALLBACK) return invokeRouteEntry(ctx, hit, flags > 3);
+  return dispatchTrieFallback(state, method, valuePath, segCount, flags, ctx);
 }
 
 export function resolveMatch(

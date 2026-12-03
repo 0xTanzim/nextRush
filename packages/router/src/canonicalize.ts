@@ -65,9 +65,7 @@ const UPPER_E = 0x45; // 'E'
 export const MAX_FAST_SEGMENTS = 32;
 
 /**
- * Module-level scratch segment start/end offsets populated by
- * {@link classifyAndSplit}. Consumers MUST extract slice values synchronously
- * before yielding to user handlers (nested `app.fetch()` re-entrancy safe).
+ * Module-level scratch segment offset tables populated by {@link classifyAndSplit}.
  * @internal
  */
 export const SEG_STARTS = new Int32Array(MAX_FAST_SEGMENTS);
@@ -76,12 +74,9 @@ export const SEG_ENDS = new Int32Array(MAX_FAST_SEGMENTS);
 /**
  * Guarded 1-pass ASCII path classifier and segment splitter returning packed Smi
  * `(segCount << 2) | cls`:
- * - `cls === 0`: must fall back to `canonicalizePath` (leading mismatch, `//`,
- *   trailing `/` on `len > 1`, `?`, `.`, `%`, `\`, control/non-ASCII `< 33` or
- *   `> 126`, bit-5 punctuation risk zone `@ [ ] ^ _ { | } ~ `` ` ``, or
- *   `>= 32` segments).
- * - `cls === 1`: exact path (all lowercase-safe ASCII, or `caseSensitive: true`).
- * - `cls === 2`: `!caseSensitive` printable-safe ASCII containing `[A-Z]`.
+ * - `cls === 0`: fall back to `canonicalizePath`
+ * - `cls === 1`: exact lowercase/caseSensitive ASCII (including `_` and `-`)
+ * - `cls === 2`: `!caseSensitive` printable-safe ASCII containing `[A-Z]`
  * @internal
  */
 export function classifyAndSplit(path: string, caseSensitive: boolean): number {
@@ -99,20 +94,17 @@ export function classifyAndSplit(path: string, caseSensitive: boolean): number {
     if (c === SLASH) {
       if (i === segStart || segCount >= MAX_FAST_SEGMENTS) return 0;
       SEG_STARTS[segCount] = segStart;
-      SEG_ENDS[segCount] = i;
-      segCount += 1;
+      SEG_ENDS[segCount++] = i;
       segStart = i + 1;
       continue;
     }
-    if (((c - 0x61) >>> 0) < 26 || ((c - 0x30) >>> 0) < 10 || c === 0x2d) {
+    if (((c - 0x61) >>> 0) < 26 || ((c - 0x30) >>> 0) < 10 || c === 0x2d || c === 0x5f) {
       continue;
     }
     if (((c - 0x41) >>> 0) < 26) {
       if (!caseSensitive) cls = 2;
       continue;
     }
-    // Block <33, >126, '%' (37), '.' (46), '?' (63), '@' (64),
-    // '['..'`' (91..96 including '\\' and '_'), '{'..'~' (123..126).
     if (
       c < 33 ||
       c > 126 ||
@@ -129,15 +121,13 @@ export function classifyAndSplit(path: string, caseSensitive: boolean): number {
 
   if (segCount >= MAX_FAST_SEGMENTS) return 0;
   SEG_STARTS[segCount] = segStart;
-  SEG_ENDS[segCount] = len;
-  segCount += 1;
+  SEG_ENDS[segCount++] = len;
   return (segCount << 2) | cls;
 }
 
 /**
- * Populate {@link SEG_STARTS}/{@link SEG_ENDS} for an already-canonicalized path
- * (including non-ASCII Unicode or `%XX` segments) so slow-path canonical dispatch
- * still enters DOD lookup. Returns `-1` when segment bounds exceed capacity.
+ * Populate {@link SEG_STARTS}/{@link SEG_ENDS} for an already-canonicalized path so
+ * slow-path canonical dispatch still enters DOD lookup. Returns `-1` if bounds overflow.
  * @internal
  */
 export function splitCanonicalSegments(path: string): number {
@@ -150,13 +140,12 @@ export function splitCanonicalSegments(path: string): number {
     const slash = path.indexOf('/', segStart);
     if (slash === -1) {
       SEG_STARTS[segCount] = segStart;
-      SEG_ENDS[segCount] = len;
-      return segCount + 1;
+      SEG_ENDS[segCount++] = len;
+      return segCount;
     }
     if (slash === segStart) return -1;
     SEG_STARTS[segCount] = segStart;
-    SEG_ENDS[segCount] = slash;
-    segCount += 1;
+    SEG_ENDS[segCount++] = slash;
     segStart = slash + 1;
   }
   return -1;
@@ -221,12 +210,16 @@ export function hasDotSegment(path: string): boolean {
   let segStart = 0;
 
   for (let i = 0; i <= len; i++) {
-    const atBoundary = i === len || path.charCodeAt(i) === SLASH;
-    if (!atBoundary) continue;
+    const code = i < len ? path.charCodeAt(i) : SLASH;
+    if (code === 0x00 || code === 0x5c) return true;
+    if (code === PERCENT && i + 2 < len) {
+      const h1 = path.charCodeAt(i + 1) | 0x20;
+      const h2 = path.charCodeAt(i + 2);
+      if ((h1 === 0x30 && h2 === 0x30) || (h1 === 0x63 && (h2 === 0x30 || h2 === 0x31))) return true;
+    }
+    if (code !== SLASH) continue;
 
     const segLen = i - segStart;
-    // A component that could decode to a dot segment starts with a dot or a
-    // percent sign and is short; every other component costs one comparison.
     if (segLen !== 0 && segLen <= MAX_DOT_SEGMENT_LENGTH) {
       const first = path.charCodeAt(segStart);
       if ((first === DOT || first === PERCENT) && isDotComponent(path, segStart, i)) return true;

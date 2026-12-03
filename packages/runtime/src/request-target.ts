@@ -92,30 +92,22 @@ function parseTargetSlow(rawUrl: string): number {
   return queryMark - pathStart;
 }
 
-/**
- * Single-pass URL scanner populating {@link TARGET_SLOT} (`path`, `url`) and
- * returning the Smi `?` index inside `TARGET_SLOT.url` (or `-1` if absent).
- *
- * @internal
- */
 export function parseTargetInto(rawUrl: string): number {
   const len = rawUrl.length;
   if (rawUrl.charCodeAt(0) === SLASH && !rawUrl.includes('#', 1)) {
     const q = rawUrl.indexOf('?', 1);
-    if (q === -1) {
-      TARGET_SLOT.path = rawUrl;
-      TARGET_SLOT.url = rawUrl;
-      return -1;
-    }
-    TARGET_SLOT.path = rawUrl.slice(0, q);
+    TARGET_SLOT.path = q === -1 ? rawUrl : rawUrl.slice(0, q);
     TARGET_SLOT.url = rawUrl;
     return q;
   }
   const c4 = len > 7 ? rawUrl.charCodeAt(4) : 0;
-  let scanFrom = 0;
-  if (c4 === 0x3a && rawUrl.startsWith('http://')) scanFrom = 7;
-  else if (c4 === 0x73 && rawUrl.startsWith('https://')) scanFrom = 8;
-  else return parseTargetSlow(rawUrl);
+  const scanFrom =
+    c4 === 0x3a && rawUrl.startsWith('http://')
+      ? 7
+      : c4 === 0x73 && rawUrl.startsWith('https://')
+        ? 8
+        : 0;
+  if (scanFrom === 0) return parseTargetSlow(rawUrl);
 
   const pathStart = rawUrl.indexOf('/', scanFrom);
   if (pathStart === -1 || rawUrl.includes('#', scanFrom)) return parseTargetSlow(rawUrl);
@@ -137,11 +129,10 @@ export function parseTargetInto(rawUrl: string): number {
  */
 export function requestTargetFromUrl(url: string): RequestTarget {
   const qStart = parseTargetInto(url);
-  const path = TARGET_SLOT.path;
-  if (qStart === -1) {
-    return { path, search: '' };
-  }
-  return { path, search: TARGET_SLOT.url.slice(qStart) };
+  return {
+    path: TARGET_SLOT.path,
+    search: qStart === -1 ? '' : TARGET_SLOT.url.slice(qStart),
+  };
 }
 
 /** @internal Read target path+query without allocating a `{ path, search }` pair. */

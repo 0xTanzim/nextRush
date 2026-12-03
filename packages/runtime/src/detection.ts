@@ -103,6 +103,9 @@ let cachedEdgeInfo: EdgeRuntimeInfo | undefined;
 // Cache for platform detection (computed once, RFC-026).
 let cachedPlatformInfo: PlatformInfo | undefined;
 
+// Paired runtime + platform tuple for hot-path request context construction.
+let cachedRuntimePlatform: readonly [Runtime, PlatformId | undefined] | undefined;
+
 /**
  * Get the current runtime (cached)
  *
@@ -369,11 +372,13 @@ export function resetRuntimeCache(): void {
   cachedRuntime = undefined;
   cachedEdgeInfo = undefined;
   cachedPlatformInfo = undefined;
+  cachedRuntimePlatform = undefined;
 }
 
-// ============================================================================
-// Edge Runtime Detection
-// ============================================================================
+/** @internal Single cached read of both runtime and named platform for request constructors. */
+export function getRuntimePlatform(): readonly [Runtime, PlatformId | undefined] {
+  return (cachedRuntimePlatform ??= [getRuntime(), detectPlatform().platform]);
+}
 
 /**
  * Detailed edge runtime information
@@ -400,48 +405,23 @@ export interface EdgeRuntimeInfo {
  */
 export function detectEdgeRuntime(): EdgeRuntimeInfo {
   if (cachedEdgeInfo !== undefined) return cachedEdgeInfo;
-
-  // NOTE (audit R-2): detectEdgeRuntime answers a *different* question than
-  // detectRuntime() — "which edge platform am I on" (defaulting to generic
-  // 'edge'), not "which JS engine". They intentionally differ (e.g. Netlify
-  // Edge runs on Deno: detectRuntime()='deno', detectEdgeRuntime()='edge'
-  // + isNetlify). Kept independent so the edge adapter's platform contract
-  // holds; the shared code is only the small platform-flag probes below.
-  let runtime: Runtime = 'edge';
-  let isCloudflare = false;
-  let isVercel = false;
-  let isNetlify = false;
-
-  if (isCloudflareWorkers()) {
-    runtime = 'cloudflare-workers';
-    isCloudflare = true;
-  } else if (isVercelEdge()) {
-    runtime = 'vercel-edge';
-    isVercel = true;
-  } else if (
+  const isCloudflare = isCloudflareWorkers();
+  const isVercel = !isCloudflare && isVercelEdge();
+  const isNetlify =
+    !isCloudflare &&
+    !isVercel &&
     typeof (globalThis as { Deno?: unknown }).Deno !== 'undefined' &&
     typeof process !== 'undefined' &&
     typeof process.env === 'object' &&
-    process.env.NETLIFY === 'true'
-  ) {
-    runtime = 'edge';
-    isNetlify = true;
-  }
-
-  cachedEdgeInfo = {
-    runtime,
+    process.env.NETLIFY === 'true';
+  return (cachedEdgeInfo = {
+    runtime: isCloudflare ? 'cloudflare-workers' : isVercel ? 'vercel-edge' : 'edge',
     isCloudflare,
     isVercel,
     isNetlify,
     isGenericEdge: !isCloudflare && !isVercel && !isNetlify,
-  };
-
-  return cachedEdgeInfo;
+  });
 }
-
-// ============================================================================
-// Named Platform Detection (RFC-026)
-// ============================================================================
 
 /**
  * Detected named deployment platform, or `undefined` when none is recognized.
@@ -472,13 +452,13 @@ export interface PlatformInfo {
  */
 export function detectPlatform(): PlatformInfo {
   if (cachedPlatformInfo !== undefined) return cachedPlatformInfo;
-
   const edge = detectEdgeRuntime();
-  let platform: PlatformId | undefined;
-  if (edge.isCloudflare) platform = 'cloudflare-workers';
-  else if (edge.isVercel) platform = 'vercel-edge';
-  else if (edge.isNetlify) platform = 'netlify-edge';
-
-  cachedPlatformInfo = { platform };
-  return cachedPlatformInfo;
+  const platform: PlatformId | undefined = edge.isCloudflare
+    ? 'cloudflare-workers'
+    : edge.isVercel
+      ? 'vercel-edge'
+      : edge.isNetlify
+        ? 'netlify-edge'
+        : undefined;
+  return (cachedPlatformInfo = { platform });
 }

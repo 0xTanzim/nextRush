@@ -178,7 +178,19 @@ export function matchNodeIndexed(
   method: HttpMethod,
   decode: boolean,
   foldSegments: boolean,
-  pool?: WalkPool
+  pool?: WalkPool,
+  segCount = -1
 ): HandlerEntry | null {
-  return matchNodeIndexedPooled(root, path, startPos, bindNames, bindValues, method, decode, foldSegments, pool);
+  return matchNodeIndexedPooled(
+    root,
+    path,
+    startPos,
+    bindNames,
+    bindValues,
+    method,
+    decode,
+    foldSegments,
+    pool,
+    segCount
+  );
 }

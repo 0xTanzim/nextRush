@@ -60,6 +60,23 @@ function finishUnrolledChain(ctx: Context, next?: Next): Promise<void> {
   return next();
 }
 
+function awaitRestoreNext(
+  promise: Promise<void>,
+  ctx: Context,
+  restoreNext: Next
+): Promise<void> {
+  return promise.then(
+    (v) => {
+      ctx.setNext!(restoreNext);
+      return v;
+    },
+    (err: unknown) => {
+      ctx.setNext!(restoreNext);
+      throw err;
+    }
+  );
+}
+
 /**
  * Invoke one middleware step (or terminal direct-dispatch router when `stepNext` is undefined),
  * setting `ctx.setNext(stepNext)` on entry and restoring `restoreNext` on synchronous unwind.
@@ -83,17 +100,7 @@ export function invokeUnrolledStep(
       return RESOLVED;
     }
     const promise = Promise.resolve(result);
-    if (!canRestore) return promise;
-    return promise.then(
-      (v) => {
-        ctx.setNext!(restoreNext);
-        return v;
-      },
-      (err: unknown) => {
-        ctx.setNext!(restoreNext);
-        throw err;
-      }
-    );
+    return canRestore ? awaitRestoreNext(promise, ctx, restoreNext) : promise;
   } catch (err: unknown) {
     if (canRestore) ctx.setNext!(restoreNext);
     return rejectSyncError(err);

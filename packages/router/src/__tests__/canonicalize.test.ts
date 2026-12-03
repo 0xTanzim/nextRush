@@ -82,6 +82,11 @@ describe('hasDotSegment is the single definition of a dot segment', () => {
     expect(hasDotSegment('/%2e')).toBe(true);
     expect(hasDotSegment('/%2e%2e')).toBe(true);
     expect(hasDotSegment('/a/.%2E/')).toBe(true);
+    // D-08: overlong UTF-8, NUL escapes/bytes, and literal backslash traversal variants
+    expect(hasDotSegment('/files/%c0%af')).toBe(true);
+    expect(hasDotSegment('/files/%C1%9C')).toBe(true);
+    expect(hasDotSegment('/files/%00')).toBe(true);
+    expect(hasDotSegment('/files/\\')).toBe(true);
   });
 
   it('does not match a segment that only starts with a dot or a percent', () => {

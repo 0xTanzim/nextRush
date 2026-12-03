@@ -39,6 +39,17 @@ function safeDecodeURIComponent(str: string): string {
   }
 }
 
+function appendQueryParam(result: QueryParams, key: string, value: string): void {
+  const existing = result[key];
+  if (existing === undefined) {
+    result[key] = value;
+  } else if (Array.isArray(existing)) {
+    existing.push(value);
+  } else {
+    result[key] = [existing, value];
+  }
+}
+
 /**
  * Parse a query substring `[startOffset, src.length)` without slicing a
  * throwaway query string first (`@internal`).
@@ -68,16 +79,8 @@ export function parseQueryRange(src: string, startOffset: number): QueryParams {
       if (key && !isDeniedKey(key)) {
         const rawVal = hasEq ? src.slice(eqIndex + 1, end) : '';
         const value = needsDecode && hasEq ? safeDecodeURIComponent(rawVal) : rawVal;
-
-        const existing = result[key];
-        if (existing === undefined) {
-          result[key] = value;
-          count++;
-        } else if (Array.isArray(existing)) {
-          existing.push(value);
-        } else {
-          result[key] = [existing, value];
-        }
+        appendQueryParam(result, key, value);
+        count++;
       }
     }
 

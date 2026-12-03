@@ -14,47 +14,39 @@ import { HeaderValidationError } from '@nextrush/errors';
  * Boot-initialized RFC 9110 §5.6.2 (`tchar`) lookup table (256 bytes = 4 L1 cache lines).
  * Stores 1 for valid token chars and 0 otherwise, allowing a single zero-check branch.
  */
-const HEADER_TOKEN_LUT = new Uint8Array(256);
-for (const ch of "!#$%&'*+-.^_`|~") {
-  HEADER_TOKEN_LUT[ch.charCodeAt(0)] = 1;
+const H_TOKEN = 1;
+const H_VALUE = 2;
+
+const HEADER_CHAR_LUT = new Uint8Array(256);
+for (let c = 0; c < 256; c++) {
+  if (c === 9 || (c >= 0x20 && c !== 0x7f)) HEADER_CHAR_LUT[c] = H_VALUE;
+  if ((c > 47 && c < 58) || (c > 64 && c < 91) || (c > 96 && c < 123)) {
+    HEADER_CHAR_LUT[c] = H_TOKEN | H_VALUE;
+  }
 }
-for (let c = 0x30; c <= 0x39; c++) HEADER_TOKEN_LUT[c] = 1; // 0-9
-for (let c = 0x41; c <= 0x5a; c++) HEADER_TOKEN_LUT[c] = 1; // A-Z
-for (let c = 0x61; c <= 0x7a; c++) HEADER_TOKEN_LUT[c] = 1; // a-z
+for (const ch of "!#$%&'*+-.^_`|~") {
+  HEADER_CHAR_LUT[ch.charCodeAt(0)] = H_TOKEN | H_VALUE;
+}
 
 function throwInvalidHeader(kind: 'field' | 'value'): never {
   throw new HeaderValidationError(`Header ${kind} contains invalid characters`);
 }
 
-function assertValueChars(value: string, len: number): void {
-  for (let i = 0; i < len; i++) {
-    const c = value.charCodeAt(i);
-    // WHY: Register-only range test for [0x20..0x7e] (99.9% printable ASCII) avoids L1D LUT loads;
-    // falls back only for HTAB (0x09), obs-text (0x80..0xff), or illegal control/DEL/>0xff chars.
-    if (((c - 0x20) >>> 0) < 0x5f) continue;
-    if (c !== 0x09 && ((c - 0x80) >>> 0) >= 0x80) {
-      throwInvalidHeader('value');
-    }
-  }
-}
-
-/**
- * Validate one header value string against the RFC 9110 field-value
- * grammar (SEC-12): no control characters (NUL, DEL, C0 controls), no
- * leading/trailing whitespace, no embedded CR/LF (which also catches
- * obs-fold, a CRLF followed by whitespace).
- */
 function assertValueGrammar(value: string): void {
   const len = value.length;
   if (len === 0) return;
 
-  // WHY: Issue boundary char loads in parallel (ILP) before branching; avoids two serial stalls.
   const first = value.charCodeAt(0);
   const last = value.charCodeAt(len - 1);
   if (first === 0x20 || first === 0x09 || last === 0x20 || last === 0x09) {
     throwInvalidHeader('value');
   }
-  assertValueChars(value, len);
+  for (let i = 0; i < len; i++) {
+    const c = value.charCodeAt(i);
+    if (c > 0xff || ((HEADER_CHAR_LUT[c] ?? 0) & H_VALUE) === 0) {
+      throwInvalidHeader('value');
+    }
+  }
 }
 
 function assertValueArray(items: string[]): void {
@@ -68,8 +60,7 @@ function assertFieldName(field: string): void {
   if (fieldLen === 0) throwInvalidHeader('field');
   for (let i = 0; i < fieldLen; i++) {
     const c = field.charCodeAt(i);
-    // WHY: c <= 0x7f guarantees [0..127] inside 256-byte Uint8Array; `=== 0` avoids `?? 0` and `!`.
-    if (c > 0x7f || HEADER_TOKEN_LUT[c] === 0) {
+    if (c > 0x7f || ((HEADER_CHAR_LUT[c] ?? 0) & H_TOKEN) === 0) {
       throwInvalidHeader('field');
     }
   }

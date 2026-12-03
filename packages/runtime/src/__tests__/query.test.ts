@@ -59,4 +59,11 @@ describe('parseQueryString — HP-2-web shared frozen empty query', () => {
     // parser falls back to the raw substring rather than erroring.
     expect(parseQueryString('k=%')).toEqual({ k: '%' });
   });
+
+  it('bounds repeated duplicate-key arrays by MAX_QUERY_PARAMS (D-03)', () => {
+    const pairs = Array.from({ length: 400 }, () => 'k=1').join('&');
+    const parsed = parseQueryString(pairs);
+    expect(Array.isArray(parsed['k'])).toBe(true);
+    expect((parsed['k'] as string[]).length).toBe(256);
+  });
 });

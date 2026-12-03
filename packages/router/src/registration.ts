@@ -25,13 +25,13 @@ import type {
   Middleware,
   RouteDefinition,
   RouteEntry,
-  RouteHandler,
 } from '@nextrush/types';
 import {
+  BIT_DEEP,
+  BIT_WILDCARD,
   compileExecutor,
   createNode,
   NodeType,
-  parseSegments,
   type HandlerEntry,
   type StaticRouteMap,
   type TrieNode,
@@ -86,6 +86,24 @@ export function normalizeRegistrationPath(path: string, prefix: string, strict: 
   return normalized.startsWith('/') ? normalized : '/' + normalized;
 }
 
+function setStaticKey(
+  state: RegistrationState,
+  m: HttpMethod,
+  key: string,
+  e: HandlerEntry
+): void {
+  let map = state.staticRoutes.get(m);
+  if (!map) state.staticRoutes.set(m, (map = new Map<string, HandlerEntry>()));
+  map.set(key, e);
+  if (m === 'GET' || m === 'POST') {
+    if (hasDotSegment(key) || key.includes('//') || key.includes('%')) {
+      state.hasUnsafeStaticKey = true;
+    }
+    if (m === 'GET') state.staticGet?.set(key, e);
+    else state.staticPost?.set(key, e);
+  }
+}
+
 function setStaticWithOptionalHead(
   state: RegistrationState,
   method: HttpMethod,
@@ -93,20 +111,8 @@ function setStaticWithOptionalHead(
   entry: HandlerEntry,
   derivedHead: HandlerEntry | undefined
 ): void {
-  const put = (m: HttpMethod, e: HandlerEntry): void => {
-    let map = state.staticRoutes.get(m);
-    if (!map) state.staticRoutes.set(m, (map = new Map<string, HandlerEntry>()));
-    map.set(key, e);
-    if (m === 'GET' || m === 'POST') {
-      if (hasDotSegment(key) || key.includes('//') || key.includes('%')) {
-        state.hasUnsafeStaticKey = true;
-      }
-      if (m === 'GET') state.staticGet?.set(key, e);
-      else state.staticPost?.set(key, e);
-    }
-  };
-  put(method, entry);
-  if (derivedHead !== undefined) put('HEAD', derivedHead);
+  setStaticKey(state, method, key, entry);
+  if (derivedHead !== undefined) setStaticKey(state, 'HEAD', key, derivedHead);
 }
 
 function collectUriAliases(
@@ -155,39 +161,41 @@ export function addRoute(
   state: RegistrationState,
   recordIntrospection = true
 ): boolean {
-  const segments = parseSegments(normalized, state.caseSensitive);
-
-  if (segments.length > state.maxDepth) {
-    state.maxDepth = segments.length;
-  }
-
   let node = state.root;
+  if (node.depthMask === -1) node.depthMask = 0;
+  const ancestors: TrieNode[] = [node];
+  let segCount = 0;
+  let hasParams = false;
+  let isWildcard = false;
 
-  for (const seg of segments) {
-    if (seg.type === NodeType.PARAM) {
+  for (const part of normalized.split('/')) {
+    if (part === '') continue;
+    segCount++;
+
+    if (part.charCodeAt(0) === 0x3a) {
+      hasParams = true;
+      const paramName = part.slice(1);
       if (!node.paramChild) {
-        node.paramChild = createNode(seg.segment, NodeType.PARAM);
-        node.paramChild.paramName = seg.paramName;
-      } else if (node.paramChild.paramName !== seg.paramName) {
-        // Same position, different param names — this silently loses one name
-        // at runtime (params[newName] is undefined), so fail fast at
-        // registration rather than warn (audit RT-5). Also removes the
-        // process.env / console.warn usage that was here.
+        node.paramChild = createNode(part, NodeType.PARAM, 0);
+        node.paramChild.paramName = paramName;
+      } else if (node.paramChild.paramName !== paramName) {
         throw new Error(
-          `Route param name conflict at "${normalized}": ":${String(seg.paramName)}" ` +
+          `Route param name conflict at "${normalized}": ":${paramName}" ` +
             `conflicts with existing ":${String(node.paramChild.paramName)}" at the same position.`
         );
       }
       node = node.paramChild;
-    } else if (seg.type === NodeType.WILDCARD) {
-      node.wildcardChild ??= createNode('*', NodeType.WILDCARD);
-      node = node.wildcardChild;
-      break; // Wildcard must be last
+    } else if (part === '*') {
+      hasParams = true;
+      isWildcard = true;
+      node.wildcardChild ??= createNode('*', NodeType.WILDCARD, 0);
+      ancestors.push((node = node.wildcardChild));
+      break;
     } else {
-      const key = seg.segment;
+      const key = state.caseSensitive ? part : part.toLowerCase();
       let child = node.children.get(key);
       if (!child) {
-        child = createNode(seg.segment, NodeType.STATIC);
+        child = createNode(key, NodeType.STATIC, 0);
         node.children.set(key, child);
       }
       const targetChild = child;
@@ -196,12 +204,19 @@ export function addRoute(
       });
       node = child;
     }
+    ancestors.push(node);
   }
 
-  // Partition entries: functions are behavior (inline middleware + the final
-  // handler); pure markers (endpoint()) contribute metadata only and never
-  // execute. Every entry may also carry a metadata contribution (e.g. a
-  // function like validate() that both runs and contributes its schema).
+  if (segCount > state.maxDepth) state.maxDepth = segCount;
+  const leafIdx = ancestors.length - 1;
+  const maskEnd = isWildcard ? leafIdx : leafIdx + 1;
+  for (let i = 0; i < maskEnd; i++) {
+    const a = ancestors[i]!;
+    const rem = leafIdx - i;
+    const bit = isWildcard ? BIT_WILDCARD : rem < 28 ? 1 << rem : BIT_DEEP;
+    a.depthMask = (a.depthMask === -1 ? 0 : (a.depthMask ?? 0)) | bit;
+  }
+
   const functions: Middleware[] = [];
   const contributions: MetadataContribution[] = [];
   for (const routeEntry of entries) {
@@ -210,27 +225,14 @@ export function addRoute(
     if (typeof routeEntry === 'function') functions.push(routeEntry);
   }
 
-  // Merge contributions exactly once, registration-time only. The same frozen
-  // object is stored on the trie entry (so `copyRoutes` can re-emit it when
-  // this route is mounted into a parent router) and pushed into the
-  // introspection registry (read by `getRoutes()`). Dispatch never reads it.
   const mergedMetadata = Object.freeze(mergeContributions(contributions));
-
-  // Combine functions into a single handler with inline middleware
-  const combinedMiddleware = [...middleware];
-  const finalHandler: RouteHandler | undefined = functions[functions.length - 1];
-
+  const finalHandler = functions.pop();
   if (!finalHandler) {
     throw new Error('At least one handler is required');
   }
+  const combinedMiddleware =
+    functions.length > 0 ? middleware.concat(functions) : middleware.slice();
 
-  // Inline middleware = every function before the last
-  for (let i = 0; i < functions.length - 1; i++) {
-    const fn = functions[i];
-    if (fn) combinedMiddleware.push(fn);
-  }
-
-  // Pre-compile executor at registration time (not per-request!)
   const executor = compileExecutor(finalHandler, combinedMiddleware);
 
   const handlerEntry: HandlerEntry = {
@@ -252,7 +254,6 @@ export function addRoute(
   else if (method === 'POST') node.postEntry = handlerEntry;
   state.dodTable = undefined;
 
-  const hasParams = segments.some((s) => s.type === NodeType.PARAM || s.type === NodeType.WILDCARD);
   const staticKey = hasParams
     ? undefined
     : state.caseSensitive
@@ -272,11 +273,6 @@ export function addRoute(
     });
   }
 
-  // Record in the introspection registry (side structure — never touched by
-  // request dispatch). key is the canonical `${METHOD} ${pathPattern}`. Skipped
-  // when the caller is consolidating multiple addRoute calls into a single row
-  // itself (Router.all(), T016) — the concrete trie handler above is still
-  // inserted regardless, so matching for this method is unaffected.
   if (recordIntrospection) {
     state.routeDefinitions.push({
       key: `${method} ${normalized}`,

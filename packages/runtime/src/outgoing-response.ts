@@ -259,26 +259,22 @@ export class OutgoingResponse {
 
   /** Whether any non-default headers were written (allocation-free check). */
   hasExtraHeaders(): boolean {
-    const h = this._headers;
-    return h !== undefined && h.count > 0;
+    return (this._headers?.count ?? 0) > 0;
   }
 
   /** Number of extra headers recorded (`@internal`). */
   extraHeaderCount(): number {
-    const h = this._headers;
-    return h === undefined ? 0 : h.count;
+    return this._headers?.count ?? 0;
   }
 
   /** Parallel header names in write order (`@internal`). */
   extraHeaderNames(): readonly string[] {
-    const h = this._headers;
-    return h === undefined ? NO_STRINGS : h.rawNames();
+    return this._headers?.rawNames() ?? NO_STRINGS;
   }
 
   /** Parallel header values in write order (`@internal`). */
   extraHeaderValues(): readonly string[] {
-    const h = this._headers;
-    return h === undefined ? NO_STRINGS : h.rawValues();
+    return this._headers?.rawValues() ?? NO_STRINGS;
   }
 
   /** Whether any multi-value or accumulating header is present (`@internal`). */

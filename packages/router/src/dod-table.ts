@@ -8,13 +8,17 @@
  * @internal
  */
 
-import type { Context, HttpMethod } from '@nextrush/types';
+import type { Context } from '@nextrush/types';
 import { SEG_ENDS, SEG_STARTS } from './canonicalize';
-import { createEmptyParamRecord, createParam1, EMPTY_PARAMS } from './constants';
+import {
+  createEmptyParamRecord,
+  createParam1,
+  EMPTY_PARAMS,
+} from './constants';
 import { decodeParam } from './matching';
-import type { HandlerEntry, TrieNode } from './segment-trie';
+import { methodToId, type HandlerEntry, type TrieNode } from './segment-trie';
 
-const DOD_BUCKET_CAP = 32;
+const DOD_BUCKET_CAP = 16;
 export const DOD_FALLBACK = {} as HandlerEntry;
 
 export type DodRoute = readonly [
@@ -23,23 +27,25 @@ export type DodRoute = readonly [
   pPos: readonly number[],
   entry: HandlerEntry,
 ];
+
 export type DodDepthBucket = [
   byFirst?: Map<string, DodRoute[]>,
   paramFirst?: DodRoute[],
-  singleFirst?: readonly [key: string, list: DodRoute[]],
+  singleFirst?: readonly [key: string, list: readonly DodRoute[]],
 ];
+
 export type DodRouteTable = [
   hasAnyWildcard: boolean,
   taintedFirstSegs: ReadonlySet<string> | undefined,
   wildcardUnderParam: boolean,
-  byMethod: Map<HttpMethod, (DodDepthBucket | undefined)[]>,
+  byMethod: (readonly (DodDepthBucket | undefined)[] | undefined)[],
 ];
 
 interface DodBuildState {
   hasAnyWildcard: boolean;
   wildcardUnderParam: boolean;
   taintedFirstSegs: Set<string> | undefined;
-  readonly byMethod: Map<HttpMethod, (DodDepthBucket | undefined)[]>;
+  readonly byMethod: ((DodDepthBucket | undefined)[] | undefined)[];
 }
 
 function cmpDod(a: DodRoute, b: DodRoute): number {
@@ -79,16 +85,18 @@ function collectTrieDod(
     const pPos = curPos.slice();
     const firstSeg = segs[0];
     for (const [method, entry] of node.handlers) {
-      let depths = out.byMethod.get(method);
-      if (depths === undefined) out.byMethod.set(method, (depths = []));
+      const mId = methodToId(method);
+      if (mId < 0) continue;
+      const depths = (out.byMethod[mId] ??= []);
       const bucket = (depths[depth] ??= []);
       const route: DodRoute = [segs, pNames, pPos, entry];
-      if (firstSeg === null || firstSeg === undefined) (bucket[1] ??= []).push(route);
-      else {
+      if (firstSeg === null || firstSeg === undefined) {
+        (bucket[1] ??= []).push(route);
+      } else {
         const m = (bucket[0] ??= new Map<string, DodRoute[]>());
-        const list = m.get(firstSeg);
-        if (list === undefined) m.set(firstSeg, [route]);
-        else list.push(route);
+        const existing = m.get(firstSeg);
+        if (existing === undefined) m.set(firstSeg, [route]);
+        else existing.push(route);
       }
     }
   }
@@ -117,19 +125,22 @@ export function buildDodTable(root: TrieNode): DodRouteTable {
     hasAnyWildcard: false,
     wildcardUnderParam: false,
     taintedFirstSegs: undefined,
-    byMethod: new Map<HttpMethod, (DodDepthBucket | undefined)[]>(),
+    byMethod: Array.from<undefined>({ length: 9 }),
   };
   collectTrieDod(root, [], [], [], out);
-  for (const [, depths] of out.byMethod) {
+  for (const depths of out.byMethod) {
+    if (depths === undefined) continue;
     for (const b of depths) {
       if (b === undefined) continue;
       if (b[1] && b[1].length > 1) b[1].sort(cmpDod);
-      if (b[0]) {
-        for (const [, list] of b[0]) if (list.length > 1) list.sort(cmpDod);
-        if (b[0].size === 1) {
-          const only = b[0].entries().next().value;
-          if (only !== undefined) b[2] = [only[0], only[1]];
-        }
+      const firstMap = b[0];
+      if (!firstMap) continue;
+      for (const [, list] of firstMap) {
+        if (list.length > 1) list.sort(cmpDod);
+      }
+      if (firstMap.size === 1) {
+        const only = firstMap.entries().next().value;
+        if (only !== undefined) b[2] = [only[0], only[1]];
       }
     }
   }
@@ -141,13 +152,13 @@ function pickParamValue(
   values: readonly string[] | string,
   index: number,
   decodeValues: boolean
-): string | undefined {
+): string {
   const idx = pos !== undefined ? pos[index] : undefined;
   const raw =
     idx !== undefined
       ? (values as string).slice(SEG_STARTS[idx], SEG_ENDS[idx])
       : (values as readonly string[])[index];
-  if (raw === undefined) return undefined;
+  if (raw === undefined) return '';
   return decodeValues ? decodeParam(raw, true) : raw;
 }
 
@@ -160,13 +171,12 @@ export function buildParams(
   const count = names.length;
   if (count === 0) return EMPTY_PARAMS;
   if (count === 1) {
-    return createParam1(names[0] ?? '', pickParamValue(pos, values, 0, decodeValues) ?? '');
+    return createParam1(names[0] ?? '', pickParamValue(pos, values, 0, decodeValues));
   }
   const params = createEmptyParamRecord();
   for (let i = 0; i < count; i++) {
     const k = names[i];
-    const val = pickParamValue(pos, values, i, decodeValues);
-    if (k !== undefined && val !== undefined) params[k] = val;
+    if (k !== undefined) params[k] = pickParamValue(pos, values, i, decodeValues);
   }
   return params;
 }
