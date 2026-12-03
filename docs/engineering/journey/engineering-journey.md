@@ -1,0 +1,36 @@
+# The NextRush Engineering Journey
+
+Frameworks rarely degrade because of one dramatic bug. They degrade one shortcut at a time: an extra allocation left on the hot path, a compatibility alias kept around after everyone forgot why, or a stale comment explaining code that was rewritten three versions ago.
+
+This folder is where we keep an honest record of how NextRush changes from one version to the next. Every meaningful engineering push gets its own numbered entry here, recording what we tore down, what we built, what broke in testing, and what the benchmarks measured on real runtimes. Keeping the log alongside the repository turns sprint history into durable architecture memory we can build on tomorrow and publish cleanly when a cycle wraps up.
+
+---
+
+## Keeping the Codebase Clean as We Build
+
+Right now, across `packages/` (excluding `__tests__`), `cloc` counts **43,272 lines of TypeScript code** against **23,675 lines of TypeScript comments** (**24,816 comment lines** total across non-test package files). That puts comment volume at more than half the line count of the TypeScript code itself. Many of those lines are leftover section banners, play-by-play narration of obvious variable assignments, or stale notes from older architectures.
+
+As we build the next versions on top of `perf/boot-compiled-di-class`, every change follows strict cleanup discipline:
+
+* Drop unused shims, dead flags, and compatibility branches as soon as a contract moves forward. Do not leave dual-path code behind without an explicit contract requirement.
+* Delete garbage, stale, and obvious comments whenever modifying a file. Strip section-divider banners, commented-out blocks, line-by-line narration, and outdated claims; keep only brief comments that explain non-obvious invariants, security bounds, JIT/layout decisions, and public API docs ([`AGENTS.md`](../../../AGENTS.md) §5).
+* Keep core packages (`@nextrush/runtime`, `@nextrush/router`, `@nextrush/core`, middleware) portable Web-Standard TypeScript (`erasableSyntaxOnly: true` outside decorator packages), and isolate runtime-specific OS and transport work strictly behind adapter boundaries.
+* Ship clean outputs through verified gates: monorepo builds, `oxlint`, Node and Bun adapter conformance, V8 inlining bytecode budgets, and `dev-check` bundle limits.
+
+Every future chapter added to `docs/engineering/journey/` should leave the codebase smaller, clearer, and faster than the version before it.
+
+---
+
+## Chapters
+
+| Chapter | Scope | Status |
+|---|---|---|
+| [01 — Making NextRush Smaller, Faster, and Harder to Break](./01-v4-silicon-to-wire-case-study.md) | `perf/boot-compiled-di-class` (14 commits + Waves 1–4): boot-compiled DI/Class, `WebContextBase`/`NodeContext` consolidation, DOD + Segment Trie router, `DeadlineScheduler` wheel, HTTP/1.1 & H2 hardening, CoDel load shedding, V8 `<= 100 B` gates, `oha` & `dev-check` measurements | Drafted (2026-12-03) |
+
+### Adding the Next Chapter
+
+When starting the next iteration or release cycle, add a numbered file (`02-<topic>.md`, `03-<topic>.md`, ...) inside `docs/engineering/journey/` and link it in the table above with exact commit ranges, measured deltas, bugs caught, and remaining open trade-offs.
+
+### Keep the Habit Alive
+
+Never wrap up a major sprint or release push without recording it here immediately. Draft the chapter while the commits, test failures, and benchmark numbers are still fresh, and update the index above so tomorrow's session starts from written context, not guesswork.

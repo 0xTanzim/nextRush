@@ -121,6 +121,14 @@ Names should explain intent, ownership, and units (`timeoutMs`, `maxHeaderBytes`
 - Public API documentation should describe contract, behavior, constraints, errors, and examples where the repository convention requires it; do not merely repeat the signature.
 - TODO/FIXME comments need a real issue, RFC, or traceable follow-up. Never leave commented-out or dead code as a substitute for version history.
 
+#### Active comment cleanup on touched files
+
+Keep production source lean and free of comment noise so the codebase stays readable and cleanly modular:
+
+- **Clean files you touch:** Whenever modifying an existing file, remove decorative divider banners (`// ====...====`), redundant line-by-line narration, commented-out code, and outdated phase/audit notes that no longer reflect the implementation.
+- **Keep only signal:** Replace verbose or obsolete notes with a concise 1–2 line **why** invariant (concurrency, security, ordering, JIT/layout constraint), or drop the comment entirely when clear naming makes the behavior obvious.
+- **Preserve real public contracts:** Keep accurate public JSDoc/TSDoc on exported symbols, and record deeper milestone history in `docs/engineering/journey/` rather than inside source files.
+
 ```ts
 // Avoid: // Increment retry count.
 retryCount += 1;
@@ -280,6 +288,7 @@ Before declaring completion, ask:
 5. Are required tests, conformance checks, builds, docs, examples, and benchmarks complete—or are remaining gaps disclosed?
 6. For performance work, is the improvement credible and larger than measurement noise?
 7. Is the design understandable and maintainable, not merely clever or locally faster?
+8. For major milestones, architecture shifts, or performance pushes, did you record a numbered chapter in `docs/engineering/journey/` and index it in `docs/engineering/journey/engineering-journey.md`?
 
 At the end of a task, report proportionately: what changed and why; key files/areas touched; verification commands and actual results; commits made or why none were made; known limitations, risks, uncertainty, and checks not run; and decisions requiring maintainer input.
 
