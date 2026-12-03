@@ -547,24 +547,6 @@ importers:
         specifier: catalog:tooling
         version: 7.0.2
 
-  examples/openapi-basic:
-    dependencies:
-      '@nextrush/body-parser':
-        specifier: workspace:*
-        version: link:../../packages/middleware/body-parser
-      '@nextrush/openapi':
-        specifier: workspace:*
-        version: link:../../packages/middleware/openapi
-      '@nextrush/validation':
-        specifier: workspace:*
-        version: link:../../packages/middleware/validation
-      nextrush:
-        specifier: workspace:*
-        version: link:../../packages/nextrush
-      zod:
-        specifier: catalog:tooling
-        version: 4.6.7
-
   packages/adapters/bun:
     dependencies:
       '@nextrush/core':
