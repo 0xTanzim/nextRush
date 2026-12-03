@@ -43,47 +43,24 @@ export const JSON_CONTENT_TYPE = 'application/json';
 export const TEXT_CONTENT_TYPE = 'text/plain;charset=UTF-8';
 export const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
 
-/**
- * Pre-built static header bags and `ResponseInit` descriptors. Passing a pre-built
- * `Headers` instance avoids JS-object property enumeration and per-request header
- * validation inside Bun/JSC (`-32.9%`) and Undici (`-22.9%`) while keeping each
- * constructed `Response.headers` cleanly isolated.
- */
-function makeStaticHeaders(contentType: string): HeadersInit {
-  return new Headers({ 'Content-Type': contentType });
-}
-
-const freezeInit = (status: number, headers?: HeadersInit): ResponseInit =>
-  Object.freeze(headers !== undefined ? { status, headers } : { status });
-
-export const STATIC_JSON_HEADERS: HeadersInit = makeStaticHeaders(JSON_CONTENT_TYPE);
-export const STATIC_TEXT_HEADERS: HeadersInit = makeStaticHeaders(TEXT_CONTENT_TYPE);
-export const STATIC_HTML_HEADERS: HeadersInit = makeStaticHeaders(HTML_CONTENT_TYPE);
-
-export const STATIC_JSON_200_INIT: ResponseInit = freezeInit(200, STATIC_JSON_HEADERS);
-export const STATIC_JSON_201_INIT: ResponseInit = freezeInit(201, STATIC_JSON_HEADERS);
-export const STATIC_JSON_404_INIT: ResponseInit = freezeInit(404, STATIC_JSON_HEADERS);
-export const STATIC_JSON_500_INIT: ResponseInit = freezeInit(500, STATIC_JSON_HEADERS);
+// Lazily allocate pre-built Headers on first Web Response so Node-only apps
+// never trigger synchronous `undici` module evaluation (~35 ms) at import time.
+const CT = [JSON_CONTENT_TYPE, TEXT_CONTENT_TYPE, HTML_CONTENT_TYPE] as const;
+const _h: HeadersInit[] = [];
+const getH = (i: number): HeadersInit =>
+  (_h[i] ??= new Headers({ 'Content-Type': CT[i] ?? JSON_CONTENT_TYPE }));
+let _j200: ResponseInit | undefined;
 
 export const STATIC_JSON_404_BODY = '{"error":"Not Found"}';
-
-export const STATIC_TEXT_200_INIT: ResponseInit = freezeInit(200, STATIC_TEXT_HEADERS);
-export const STATIC_HTML_200_INIT: ResponseInit = freezeInit(200, STATIC_HTML_HEADERS);
-const STATIC_204_INIT: ResponseInit = freezeInit(204);
+const STATIC_204_INIT: ResponseInit = { status: 204 };
 
 export function staticJsonInit(status: number): ResponseInit {
-  if (status === 200) return STATIC_JSON_200_INIT;
-  if (status === 404) return STATIC_JSON_404_INIT;
-  if (status === 201) return STATIC_JSON_201_INIT;
-  if (status === 500) return STATIC_JSON_500_INIT;
-  return { status, headers: STATIC_JSON_HEADERS };
+  const headers = getH(0);
+  return status === 200 ? (_j200 ??= { status: 200, headers }) : { status, headers };
 }
 
 export function staticKindInit(status: number, kind: number): ResponseInit {
-  if (kind <= 1) return staticJsonInit(status);
-  const headers = kind === 2 ? STATIC_TEXT_HEADERS : STATIC_HTML_HEADERS;
-  if (status === 200) return kind === 2 ? STATIC_TEXT_200_INIT : STATIC_HTML_200_INIT;
-  return { status, headers };
+  return kind <= 1 ? staticJsonInit(status) : { status, headers: getH(kind === 2 ? 1 : 2) };
 }
 
 /**
@@ -320,9 +297,9 @@ function buildResponse(
   // Hot path: nothing but the body method's content type.
   if (extraCount === 0) {
     if (status === 200) {
-      if (contentType === JSON_CONTENT_TYPE) return new Response(body, STATIC_JSON_200_INIT);
-      if (contentType === TEXT_CONTENT_TYPE) return new Response(body, STATIC_TEXT_200_INIT);
-      if (contentType === HTML_CONTENT_TYPE) return new Response(body, STATIC_HTML_200_INIT);
+      if (contentType === JSON_CONTENT_TYPE) return new Response(body, staticJsonInit(200));
+      if (contentType === TEXT_CONTENT_TYPE) return new Response(body, staticKindInit(200, 2));
+      if (contentType === HTML_CONTENT_TYPE) return new Response(body, staticKindInit(200, 3));
     }
     if (contentType === undefined) {
       return status === 204 ? new Response(null, STATIC_204_INIT) : new Response(body, { status });
@@ -380,7 +357,7 @@ function buildResponse(
  */
 export function jsonErrorResponse(status: number, message: string): Response {
   if (status === 404 && message === 'Not Found') {
-    return new Response(STATIC_JSON_404_BODY, STATIC_JSON_404_INIT);
+    return new Response(STATIC_JSON_404_BODY, staticJsonInit(404));
   }
   return new Response(JSON.stringify({ error: message }), staticJsonInit(status));
 }

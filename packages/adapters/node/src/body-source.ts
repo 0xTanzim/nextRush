@@ -182,14 +182,16 @@ export class NodeBodySource extends AbstractBodySource {
             ? Buffer.concat(extraChunks)
             : firstChunk === undefined
               ? EMPTY_NODE_BUFFER
-              : firstChunk.byteOffset === 0 && firstChunk.buffer.byteLength === firstChunk.byteLength
+              : asText ||
+                  (firstChunk.byteOffset === 0 &&
+                    firstChunk.buffer.byteLength === firstChunk.byteLength)
                 ? firstChunk
                 : Buffer.concat([firstChunk]);
-        this._cachedBuffer = buf;
         if (asText) {
           resolveText((this._cachedText = buf.toString('utf8')));
           return;
         }
+        this._cachedBuffer = buf;
         resolve(buf as unknown as T);
       };
 

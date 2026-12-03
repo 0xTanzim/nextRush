@@ -18,7 +18,6 @@
 
 import { detectEdgeRuntime, detectPlatform, getEdgeClientIp, WebContextBase } from '@nextrush/runtime';
 import type { PlatformId, ProxyTrust } from '@nextrush/types';
-import { runNDJSONStream, runSSEStream, runTextStream } from '@nextrush/stream';
 
 /**
  * Edge execution context interface
@@ -56,7 +55,7 @@ const EMPTY_PROMISES: readonly Promise<unknown>[] = Object.freeze([]);
  * const response = ctx.getResponse();
  * ```
  */
-const EDGE_STREAMS = Object.freeze({ runTextStream, runSSEStream, runNDJSONStream });
+const EDGE_STREAMS = () => import('@nextrush/stream');
 
 /**
  * Edge Context implementation

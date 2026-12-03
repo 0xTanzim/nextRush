@@ -142,6 +142,9 @@ export function readBodyTextMapped<T>(
   limit: number,
   transform: (text: string) => T | PromiseLike<T>
 ): Promise<T> {
+  const onReadError = (err: unknown): never => {
+    throw mapBodyReadError(err, limit);
+  };
   const fastCtx = ctx as {
     _readTextFastWithin?: (
       limit: number,
@@ -150,9 +153,7 @@ export function readBodyTextMapped<T>(
     ) => Promise<T> | undefined;
   };
   if (typeof fastCtx._readTextFastWithin === 'function') {
-    const fast = fastCtx._readTextFastWithin(limit, transform, (err: unknown): never => {
-      throw mapBodyReadError(err, limit);
-    });
+    const fast = fastCtx._readTextFastWithin(limit, transform, onReadError);
     if (fast !== undefined) return fast;
   }
 
@@ -170,9 +171,7 @@ export function readBodyTextMapped<T>(
       return capable.readTextMappedWithin(
         limit,
         transform,
-        (err: unknown): never => {
-          throw mapBodyReadError(err, limit);
-        },
+        onReadError,
         () => readBody(ctx, limit).then((buf) => transform(UTF8_DECODER.decode(buf)))
       ) as Promise<T>;
     }
@@ -182,9 +181,7 @@ export function readBodyTextMapped<T>(
           if (text !== undefined) return transform(text);
           return readBody(ctx, limit).then((buf) => transform(UTF8_DECODER.decode(buf)));
         },
-        (err: unknown) => {
-          throw mapBodyReadError(err, limit);
-        }
+        onReadError
       );
     }
     return readBody(ctx, limit).then((buf) => transform(UTF8_DECODER.decode(buf)));

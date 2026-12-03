@@ -247,6 +247,35 @@ export interface ServerInstance {
  * Extracted out of `createHandler` so hot synchronous requests execute zero
  * timeout/error closure setup and use the shared O(1) hashed timing wheel.
  */
+interface NodeSettleState {
+  settled: boolean;
+  deadlineId: number;
+  readonly ctx: NodeContext;
+  readonly res: ServerResponse;
+  readonly deadlines: DeadlineScheduler;
+}
+
+function claimNodeSettle(s: NodeSettleState): boolean {
+  if (s.settled) return false;
+  s.settled = true;
+  if (s.deadlineId !== 0) s.deadlines.cancelId(s.deadlineId);
+  return true;
+}
+
+function answerNodeFallback(s: NodeSettleState, status: number, error: string): void {
+  if (!s.ctx.responded && !s.res.headersSent) {
+    s.ctx.status = status;
+    s.ctx.json({ error });
+  }
+  s.ctx.flushResponse();
+}
+
+function onNodeTimeout(s: NodeSettleState): void {
+  if (!claimNodeSettle(s)) return;
+  s.ctx.triggerTimeout();
+  answerNodeFallback(s, 504, 'Gateway Timeout');
+}
+
 function settleNodeAsyncResponse(
   ctx: NodeContext,
   res: ServerResponse,
@@ -256,30 +285,7 @@ function settleNodeAsyncResponse(
   disableHandlerTimeoutRace: boolean,
   deadlines: DeadlineScheduler
 ): void {
-  const answerFallback = (status: number, error: string): void => {
-    if (!ctx.responded && !res.headersSent) {
-      ctx.status = status;
-      ctx.json({ error });
-    }
-    ctx.flushResponse();
-  };
-
-  let settled = false;
-  let deadlineId = 0;
-
-  const trySettle = (fn: () => void): void => {
-    if (settled) return;
-    settled = true;
-    if (deadlineId !== 0) deadlines.cancelId(deadlineId);
-    fn();
-  };
-
-  const onTimeout = (): void => {
-    trySettle(() => {
-      ctx.triggerTimeout();
-      answerFallback(504, 'Gateway Timeout');
-    });
-  };
+  const s: NodeSettleState = { settled: false, deadlineId: 0, ctx, res, deadlines };
 
   if (timeout > 0 && !disableHandlerTimeoutRace) {
     if (
@@ -287,33 +293,26 @@ function settleNodeAsyncResponse(
       res.headersSent ||
       (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true
     ) {
-      let turn = 0;
+      let turn = SETTLE_TURNS;
       const step = (): void => {
-        if (settled) return;
-        if (turn < SETTLE_TURNS) {
-          turn += 1;
-          queueMicrotask(step);
-          return;
-        }
-        deadlineId = deadlines.registerArg(timeout, onTimeout, undefined);
+        if (s.settled) return;
+        if (turn-- > 0) queueMicrotask(step);
+        else s.deadlineId = deadlines.registerArg(timeout, onNodeTimeout, s);
       };
       queueMicrotask(step);
     } else {
-      deadlineId = deadlines.registerArg(timeout, onTimeout, undefined);
+      s.deadlineId = deadlines.registerArg(timeout, onNodeTimeout, s);
     }
   }
 
   handlerPromise.then(
     () => {
-      trySettle(() => {
-        ctx.flushResponse();
-      });
+      if (claimNodeSettle(s)) ctx.flushResponse();
     },
     (error: unknown) => {
-      trySettle(() => {
-        logger.error('Request error:', error);
-        answerFallback(500, 'Internal Server Error');
-      });
+      if (!claimNodeSettle(s)) return;
+      logger.error('Request error:', error);
+      answerNodeFallback(s, 500, 'Internal Server Error');
     }
   );
 }

@@ -17,7 +17,6 @@
 
 import { getClientIp, getRuntime, serializeJson, WebContextBase } from '@nextrush/runtime';
 import type { ProxyTrust, ResponseOptions } from '@nextrush/types';
-import { runNDJSONStream, runSSEStream, runTextStream } from '@nextrush/stream';
 
 /**
  * Bun Context implementation
@@ -34,7 +33,7 @@ import { runNDJSONStream, runSSEStream, runTextStream } from '@nextrush/stream';
  * const response = ctx.getResponse();
  * ```
  */
-const BUN_STREAMS = Object.freeze({ runTextStream, runSSEStream, runNDJSONStream });
+const BUN_STREAMS = () => import('@nextrush/stream');
 
 type BunIpState = [proxy: ProxyTrust, server: ReturnType<typeof Bun.serve>];
 

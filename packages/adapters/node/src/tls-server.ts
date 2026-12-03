@@ -133,7 +133,12 @@ export function isHttp2Server(server: Server): server is Server & Http2SecureSer
  * but lets in-flight ones finish, and it is required for `server.close()` to ever
  * resolve (see {@link http2SessionsByServer}).
  */
-function closeHttp2Sessions(server: Server, force: boolean): void {
+export function safeCloseConnections(server: Server, force: boolean): void {
+  const s = server as unknown as {
+    closeIdleConnections?: () => void;
+    closeAllConnections?: () => void;
+  };
+  s[force ? 'closeAllConnections' : 'closeIdleConnections']?.();
   const sessions = http2SessionsByServer.get(server);
   if (!sessions) return;
   for (const session of sessions) {
@@ -144,14 +149,4 @@ function closeHttp2Sessions(server: Server, force: boolean): void {
     }
   }
   if (force) sessions.clear();
-}
-
-export function safeCloseConnections(server: Server, force: boolean): void {
-  const s = server as unknown as {
-    closeIdleConnections?: () => void;
-    closeAllConnections?: () => void;
-  };
-  if (force) s.closeAllConnections?.();
-  else s.closeIdleConnections?.();
-  closeHttp2Sessions(server, force);
 }

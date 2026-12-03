@@ -17,7 +17,6 @@
 
 import { getClientIp, getRuntime, WebContextBase } from '@nextrush/runtime';
 import type { ProxyTrust } from '@nextrush/types';
-import { runNDJSONStream, runSSEStream, runTextStream } from '@nextrush/stream';
 
 /**
  * Deno Context implementation
@@ -34,7 +33,7 @@ import { runNDJSONStream, runSSEStream, runTextStream } from '@nextrush/stream';
  * const response = ctx.getResponse();
  * ```
  */
-const DENO_STREAMS = Object.freeze({ runTextStream, runSSEStream, runNDJSONStream });
+const DENO_STREAMS = () => import('@nextrush/stream');
 
 export class DenoContext extends WebContextBase {
   constructor(

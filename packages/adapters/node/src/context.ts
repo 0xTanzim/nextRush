@@ -18,12 +18,7 @@ import {
   WebContextBase,
   type WebStreamRunners,
 } from '@nextrush/runtime';
-import {
-  runNDJSONStream,
-  runSSEStream,
-  runTextStream,
-  StreamAbortedError,
-} from '@nextrush/stream';
+import { runNDJSONStream, runSSEStream, runTextStream } from '@nextrush/stream';
 import type {
   AdapterContext,
   BodySource,
@@ -549,7 +544,7 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     rethrow: boolean
   ): Promise<void> {
     return pumpWebStreamToRes(res, reader).catch((err: unknown) => {
-      if (err instanceof StreamAbortedError) return;
+      if (err instanceof Error && err.name === 'StreamAbortedError') return;
       this.writeStreamError(res, err, withJson);
       if (rethrow) throw toNodeError(err);
     });

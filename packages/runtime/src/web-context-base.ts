@@ -14,6 +14,7 @@
 import { HttpError } from '@nextrush/errors';
 import { BODY_READER, DISPATCH_SETTLED_SYNC, OUTGOING_RESPONSE } from '@nextrush/types';
 import type {
+  BaseStreamWriter,
   BodyReaderCarrier,
   BodySource,
   ContextState,
@@ -113,14 +114,16 @@ export interface WebStreamRunners {
   runNDJSONStream: (ctx: FetchContext, run: StreamRun<NDJSONStreamWriter>) => Promise<void>;
 }
 
-type WebRuntimeMeta = readonly [Runtime, PlatformId | undefined, WebStreamRunners];
+export type WebStreamRunnersOrLoader = WebStreamRunners | (() => Promise<WebStreamRunners>);
+
+type WebRuntimeMeta = readonly [Runtime, PlatformId | undefined, WebStreamRunnersOrLoader];
 
 let cachedMeta: WebRuntimeMeta | undefined;
 
 function initMetaSlow(
   runtime: Runtime,
   platform: PlatformId | undefined,
-  streamRunners: WebStreamRunners
+  streamRunners: WebStreamRunnersOrLoader
 ): WebContextCold | undefined {
   if (cachedMeta === undefined) {
     cachedMeta = [runtime, platform, streamRunners];
@@ -150,6 +153,10 @@ type WebContextCold = [
   fastHeaders?: unknown,
 ];
 
+function rejectMapped<T>(err: Error, onReadError: (err: unknown) => never): Promise<T> {
+  return Promise.reject(err).then(undefined, onReadError);
+}
+
 /**
  * Shared Context shell for every Fetch-API adapter (Bun, Deno, Edge).
  */
@@ -172,7 +179,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     request: Request,
     ip: unknown,
     runtime: Runtime,
-    streamRunners: WebStreamRunners,
+    streamRunners: WebStreamRunnersOrLoader,
     platform?: PlatformId
   ) {
     const method = normalizeMethod(request.method);
@@ -280,11 +287,12 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     if (cold?.[0] !== undefined || (this._resFlags & RES_BODYLESS_METHOD) !== 0) {
       return undefined;
     }
-    const rejectRead = (err: Error) => Promise.reject(err).then(undefined, onReadError);
-    if ((this._resFlags & RES_BODY_CONSUMED) !== 0) return rejectRead(new BodyConsumedError());
+    if ((this._resFlags & RES_BODY_CONSUMED) !== 0) {
+      return rejectMapped(new BodyConsumedError(), onReadError);
+    }
     const cl = this.bodyLength;
     if (cl === undefined) return undefined;
-    if (cl > limit) return rejectRead(new BodyTooLargeError(limit, cl));
+    if (cl > limit) return rejectMapped(new BodyTooLargeError(limit, cl), onReadError);
     this._resFlags |= RES_BODY_CONSUMED;
     return this._req.text().then(
       (text) => {
@@ -563,16 +571,26 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     return Promise.resolve();
   }
 
+  private _stream<W extends BaseStreamWriter>(
+    key: keyof WebStreamRunners,
+    run: StreamRun<W>
+  ): Promise<void> {
+    const r = this._getMeta()[2];
+    const call = (m: WebStreamRunners) =>
+      (m[key] as unknown as (c: FetchContext, r: StreamRun<W>) => Promise<void>)(this, run);
+    return typeof r === 'function' ? r().then(call) : call(r);
+  }
+
   stream(run: StreamRun<TextStreamWriter>): Promise<void> {
-    return this._getMeta()[2].runTextStream(this, run);
+    return this._stream('runTextStream', run);
   }
 
   sse(run: StreamRun<SSEStreamWriter>): Promise<void> {
-    return this._getMeta()[2].runSSEStream(this, run);
+    return this._stream('runSSEStream', run);
   }
 
   ndjson(run: StreamRun<NDJSONStreamWriter>): Promise<void> {
-    return this._getMeta()[2].runNDJSONStream(this, run);
+    return this._stream('runNDJSONStream', run);
   }
 
   /** Incoming request headers, as a record — built on first read. */
