@@ -19,6 +19,7 @@
     "noFallthroughCasesInSwitch": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
     "resolveJsonModule": true,
     "allowSyntheticDefaultImports": true,
     "ignoreDeprecations": "6.0",
