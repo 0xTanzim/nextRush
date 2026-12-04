@@ -12,6 +12,12 @@
 import { Errors } from '../errors.js';
 import type { FileInfo, StorageResult, StorageStrategy } from '../types.js';
 
+export const HANDLE_BUFFER = Symbol.for('nextrush.formData.handleBuffer');
+
+export interface BufferCapableStorage extends StorageStrategy {
+  [HANDLE_BUFFER]?: (data: Uint8Array, info: FileInfo) => StorageResult | Promise<StorageResult>;
+}
+
 /**
  * Storage strategy that buffers file data in memory.
  *
@@ -26,6 +32,10 @@ import type { FileInfo, StorageResult, StorageStrategy } from '../types.js';
  * ```
  */
 export class MemoryStorage implements StorageStrategy {
+  [HANDLE_BUFFER](data: Uint8Array, _info: FileInfo): StorageResult {
+    return { size: data.byteLength, buffer: data };
+  }
+
   async handle(stream: ReadableStream<Uint8Array>, _info: FileInfo): Promise<StorageResult> {
     const reader = stream.getReader();
     const chunks: Uint8Array[] = [];

@@ -24,7 +24,11 @@ import {
 } from './constants.js';
 import { Errors } from './errors.js';
 import { BoundaryScanner } from './scanner.js';
-import { MemoryStorage } from './storage/memory.js';
+import {
+  HANDLE_BUFFER,
+  MemoryStorage,
+  type BufferCapableStorage,
+} from './storage/memory.js';
 import type { FormDataOptions, StorageResult, StorageStrategy, UploadedFile } from './types.js';
 
 /**
@@ -50,7 +54,7 @@ export interface ParsedResult {
   fields: Record<string, string>;
 }
 
-interface ResolvedLimits {
+export interface ResolvedLimits {
   maxFileSize: number;
   maxFiles: number;
   maxFields: number;
@@ -61,10 +65,26 @@ interface ResolvedLimits {
   maxBodySize: number;
 }
 
-const DOUBLE_CRLF = new Uint8Array([0x0d, 0x0a, 0x0d, 0x0a]); // \r\n\r\n
+export interface PrecompiledFormDataOptions {
+  readonly storage: StorageStrategy;
+  readonly limits: ResolvedLimits;
+  readonly allowedTypes: string[] | undefined;
+  readonly abortOnError: boolean;
+}
+
+export const SHARED_MEMORY_STORAGE = new MemoryStorage();
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
+
+export function precompileFormDataOptions(options: FormDataOptions = {}): PrecompiledFormDataOptions {
+  return {
+    storage: options.storage ?? SHARED_MEMORY_STORAGE,
+    limits: resolveLimits(options),
+    allowedTypes: options.allowedTypes,
+    abortOnError: options.abortOnError !== false,
+  };
+}
 
 /**
  * Parse a multipart/form-data request body from a ReadableStream.
@@ -77,12 +97,13 @@ const encoder = new TextEncoder();
 export async function parseMultipart(
   body: ReadableStream<Uint8Array> | Uint8Array,
   boundary: string,
-  options: FormDataOptions = {}
+  options: FormDataOptions = {},
+  precompiled?: PrecompiledFormDataOptions
 ): Promise<ParsedResult> {
-  const storage: StorageStrategy = options.storage ?? new MemoryStorage();
-  const limits = resolveLimits(options);
-  const allowedTypes = options.allowedTypes;
-  const abortOnError = options.abortOnError !== false;
+  const storage = precompiled ? precompiled.storage : (options.storage ?? SHARED_MEMORY_STORAGE);
+  const limits = precompiled ? precompiled.limits : resolveLimits(options);
+  const allowedTypes = precompiled ? precompiled.allowedTypes : options.allowedTypes;
+  const abortOnError = precompiled ? precompiled.abortOnError : options.abortOnError !== false;
 
   // RFC 2046 Section 5.1.1: boundary must not exceed 70 characters
   if (boundary.length > MAX_BOUNDARY_LENGTH) {
@@ -106,7 +127,7 @@ export async function parseMultipart(
   const scanner = new BoundaryScanner(boundary);
 
   // The first boundary in the body is `--<boundary>\r\n` (no leading \r\n)
-  const firstBoundary = encoder.encode(`--${boundary}`);
+  const firstBoundary = scanner.firstPattern;
   const firstIdx = findBytes(data, firstBoundary, 0);
 
   if (firstIdx === -1) {
@@ -135,16 +156,16 @@ export async function parseMultipart(
     }
 
     // Find the end of headers (double CRLF)
-    const headerEnd = findBytes(data, DOUBLE_CRLF, cursor);
+    const headerEnd = findDoubleCrlf(data, cursor);
     if (headerEnd === -1) {
       throw Errors.parseError('Malformed part: missing header terminator');
     }
 
     const headerBytes = data.subarray(cursor, headerEnd);
-    const headers = parsePartHeaders(headerBytes, limits.maxHeaderPairs);
-    cursor = headerEnd + DOUBLE_CRLF.length;
+    const partHeaders = parsePartHeaders(headerBytes, limits.maxHeaderPairs);
+    cursor = headerEnd + 4;
 
-    const disposition = headers.get('content-disposition');
+    const disposition = partHeaders.disposition;
     if (!disposition) {
       throw Errors.parseError('Part missing Content-Disposition header');
     }
@@ -154,7 +175,11 @@ export async function parseMultipart(
       throw Errors.parseError('Part missing name in Content-Disposition');
     }
 
-    if (encoder.encode(name).length > limits.maxFieldNameSize) {
+    // Fast ASCII bound check: UTF-8 length <= name.length * 3
+    if (
+      name.length * 3 > limits.maxFieldNameSize &&
+      encoder.encode(name).length > limits.maxFieldNameSize
+    ) {
       throw Errors.parseError(`Field name "${name}" exceeds maximum length`);
     }
 
@@ -204,7 +229,7 @@ export async function parseMultipart(
         continue;
       }
 
-      const contentType = headers.get('content-type') ?? 'application/octet-stream';
+      const contentType = partHeaders.contentType ?? 'application/octet-stream';
       if (allowedTypes && !isAllowedType(contentType, allowedTypes)) {
         if (abortOnError) {
           await cleanupOnError(storageResults, storage);
@@ -223,7 +248,7 @@ export async function parseMultipart(
 
       const fileData = truncated ? partBody.subarray(0, limits.maxFileSize) : partBody;
       const sanitizedName = sanitizeFilename(filename);
-      const encoding = headers.get('content-transfer-encoding') ?? '7bit';
+      const encoding = partHeaders.encoding ?? '7bit';
 
       const fileInfo = {
         fieldName: name,
@@ -233,10 +258,12 @@ export async function parseMultipart(
         mimeType: contentType,
       };
 
-      const fileStream = uint8ArrayToReadableStream(fileData);
-
+      const directBufferFn = (storage as BufferCapableStorage)[HANDLE_BUFFER];
       try {
-        const result = await storage.handle(fileStream, fileInfo);
+        const result =
+          directBufferFn !== undefined
+            ? await directBufferFn.call(storage, fileData, fileInfo)
+            : await storage.handle(uint8ArrayToReadableStream(fileData), fileInfo);
         storageResults.push(result);
 
         files.push({
@@ -297,46 +324,78 @@ export async function parseMultipart(
  * Headers are separated by CRLF within the header block.
  * Each header line is `Name: Value`.
  */
-function parsePartHeaders(headerBytes: Uint8Array, maxPairs: number): Map<string, string> {
-  const headers = new Map<string, string>();
-  const headerText = decoder.decode(headerBytes);
-  const lines = headerText.split('\r\n');
-  let count = 0;
-
-  for (const line of lines) {
-    if (line.length === 0) continue;
-
-    count++;
-    if (count > maxPairs) break;
-
-    const colonIdx = line.indexOf(':');
-    if (colonIdx === -1) continue;
-
-    const key = line.slice(0, colonIdx).trim().toLowerCase();
-    const value = line.slice(colonIdx + 1).trim();
-    headers.set(key, value);
-  }
-
-  return headers;
+interface PartHeaders {
+  disposition: string | undefined;
+  contentType: string | undefined;
+  encoding: string | undefined;
 }
 
-/**
- * Parse the Content-Disposition header to extract name and filename.
- *
- * Handles quoted and unquoted values, and RFC 5987 encoded filenames.
- */
+function parsePartHeaders(headerBytes: Uint8Array, maxPairs: number): PartHeaders {
+  const headerText = decoder.decode(headerBytes);
+  const len = headerText.length;
+  let pos = 0;
+  let count = 0;
+  let disposition: string | undefined;
+  let contentType: string | undefined;
+  let encoding: string | undefined;
+
+  while (pos < len) {
+    let lineEnd = headerText.indexOf('\r\n', pos);
+    if (lineEnd === -1) lineEnd = len;
+
+    if (lineEnd > pos) {
+      count++;
+      if (count > maxPairs) break;
+
+      const colonIdx = headerText.indexOf(':', pos);
+      if (colonIdx !== -1 && colonIdx < lineEnd) {
+        const key = headerText.slice(pos, colonIdx).trim().toLowerCase();
+        if (key === 'content-disposition') {
+          disposition = headerText.slice(colonIdx + 1, lineEnd).trim();
+        } else if (key === 'content-type') {
+          contentType = headerText.slice(colonIdx + 1, lineEnd).trim();
+        } else if (key === 'content-transfer-encoding') {
+          encoding = headerText.slice(colonIdx + 1, lineEnd).trim();
+        }
+      }
+    }
+
+    pos = lineEnd + 2;
+  }
+
+  return { disposition, contentType, encoding };
+}
+
 function parseContentDisposition(header: string): { name?: string; filename?: string } {
   let name: string | undefined;
   let filename: string | undefined;
 
-  // Match name="value" or name=value
-  const nameMatch = /\bname="([^"]*)"/.exec(header) ?? /\bname=([^\s;]+)/.exec(header);
-  if (nameMatch) {
-    name = nameMatch[1];
+  // Fast path for standard `name="..."` / `filename="..."` without RFC 5987 `filename*=`.
+  const nameStart = header.indexOf('name="');
+  if (nameStart !== -1 && (nameStart === 0 || header.charCodeAt(nameStart - 1) <= 0x20 || header.charCodeAt(nameStart - 1) === 0x3b)) {
+    const valStart = nameStart + 6;
+    const valEnd = header.indexOf('"', valStart);
+    if (valEnd !== -1) {
+      name = header.slice(valStart, valEnd);
+    }
+  }
+  if (name === undefined) {
+    const nameMatch = /\bname="([^"]*)"/.exec(header) ?? /\bname=([^\s;]+)/.exec(header);
+    if (nameMatch) name = nameMatch[1];
   }
 
-  // Match filename="value" or filename=value
-  // Also check for filename*= (RFC 5987) encoding
+  if (header.indexOf('filename*=') === -1) {
+    const fnStart = header.indexOf('filename="');
+    if (fnStart !== -1 && (fnStart === 0 || header.charCodeAt(fnStart - 1) <= 0x20 || header.charCodeAt(fnStart - 1) === 0x3b)) {
+      const valStart = fnStart + 10;
+      const valEnd = header.indexOf('"', valStart);
+      if (valEnd !== -1) {
+        filename = header.slice(valStart, valEnd);
+        return { name, filename };
+      }
+    }
+  }
+
   const filenameStarMatch = /\bfilename\*=(?:UTF-8''|utf-8'')([^\s;]+)/i.exec(header);
   if (filenameStarMatch && filenameStarMatch[1]) {
     try {
@@ -355,21 +414,34 @@ function parseContentDisposition(header: string): { name?: string; filename?: st
   return { name, filename };
 }
 
+function findDoubleCrlf(data: Uint8Array, offset: number): number {
+  const end = data.length - 4;
+  for (let i = offset; i <= end; i++) {
+    if (
+      data[i] === 0x0d &&
+      data[i + 1] === 0x0a &&
+      data[i + 2] === 0x0d &&
+      data[i + 3] === 0x0a
+    ) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 /**
- * Find a byte pattern within data, starting at offset.
- * Simple linear scan — used only for the first boundary and CRLF markers.
+ * Find a byte pattern within data, starting at offset (portable — avoids Deno slow Buffer polyfill).
  */
 function findBytes(data: Uint8Array, pattern: Uint8Array, offset: number): number {
   const patLen = pattern.length;
   if (patLen === 0) return offset;
-  if (typeof Buffer !== 'undefined') {
-    return Buffer.from(data.buffer, data.byteOffset, data.byteLength).indexOf(pattern, offset);
-  }
 
+  const first = pattern[0]!;
   const end = data.length - patLen;
   for (let i = offset; i <= end; i++) {
+    if (data[i] !== first) continue;
     let match = true;
-    for (let j = 0; j < patLen; j++) {
+    for (let j = 1; j < patLen; j++) {
       if (data[i + j] !== pattern[j]) {
         match = false;
         break;

@@ -11,13 +11,14 @@
  */
 
 import { createWriteStream } from 'node:fs';
-import { mkdir, unlink } from 'node:fs/promises';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { Errors } from '../errors.js';
 import type { FileInfo, StorageResult, StorageStrategy } from '../types.js';
+import { HANDLE_BUFFER } from './memory.js';
 
 export interface DiskStorageOptions {
   /** Destination directory for uploaded files. Will be created if it doesn't exist. */
@@ -52,6 +53,26 @@ export class DiskStorage implements StorageStrategy {
   constructor(options: DiskStorageOptions) {
     this.dest = resolve(options.dest);
     this.filenameFn = options.filename ?? DiskStorage.defaultFilename;
+  }
+
+  async [HANDLE_BUFFER](data: Uint8Array, info: FileInfo): Promise<StorageResult> {
+    await this.ensureDir();
+
+    const filename = this.filenameFn(info);
+    const resolved = resolve(join(this.dest, filename));
+    if (!resolved.startsWith(this.dest)) {
+      throw Errors.storageError('Path traversal detected in generated filename');
+    }
+
+    try {
+      await writeFile(resolved, data);
+    } catch (error: unknown) {
+      await this.removeFile(resolved);
+      const message = error instanceof Error ? error.message : 'Unknown write error';
+      throw Errors.storageError(message);
+    }
+
+    return { size: data.byteLength, path: resolved };
   }
 
   async handle(stream: ReadableStream<Uint8Array>, info: FileInfo): Promise<StorageResult> {
