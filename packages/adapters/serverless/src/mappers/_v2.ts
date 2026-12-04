@@ -46,6 +46,34 @@ export function base64ToBytes(b64: string): Uint8Array {
   return bytes;
 }
 
+export function collectResponseHeaders(response: Response): {
+  headers: Record<string, string>;
+  cookies: string[];
+} {
+  const headers: Record<string, string> = {};
+  response.headers.forEach((value, name) => {
+    if (name !== 'set-cookie') headers[name] = value;
+  });
+  return { headers, cookies: response.headers.getSetCookie() };
+}
+
+export async function readResponsePayload(
+  response: Response
+): Promise<{ body: string; isBase64Encoded: boolean }> {
+  if (response.body === null) {
+    return { body: '', isBase64Encoded: false };
+  }
+  const contentType = response.headers.get('content-type') ?? '';
+  if (TEXT_CONTENT_TYPE.test(contentType)) {
+    return { body: await response.text(), isBase64Encoded: false };
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length === 0) {
+    return { body: '', isBase64Encoded: false };
+  }
+  return { body: bytesToBase64(bytes), isBase64Encoded: true };
+}
+
 export function v2ToRequest(event: ApiGatewayV2Event): Request {
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the type says non-optional, but this reads an untrusted external event that can violate its own type at runtime (see the guard below).
   const rawMethod = event.requestContext?.http?.method;
@@ -62,8 +90,12 @@ export function v2ToRequest(event: ApiGatewayV2Event): Request {
   const qs = event.rawQueryString !== undefined && event.rawQueryString !== '' ? `?${event.rawQueryString}` : '';
 
   const headers = new Headers();
-  for (const [name, value] of Object.entries(event.headers ?? {})) {
-    if (value !== undefined) headers.set(name, value);
+  const rawHeaders = event.headers;
+  if (rawHeaders !== undefined) {
+    for (const name in rawHeaders) {
+      const value = rawHeaders[name];
+      if (value !== undefined) headers.set(name, value);
+    }
   }
   if (!headers.has('x-forwarded-for') && event.requestContext.http.sourceIp) {
     headers.set('x-forwarded-for', event.requestContext.http.sourceIp);
@@ -82,22 +114,14 @@ export function v2ToRequest(event: ApiGatewayV2Event): Request {
 }
 
 export async function v2FromResponse(response: Response): Promise<ApiGatewayV2Result> {
-  const headers: Record<string, string> = {};
-  for (const [name, value] of response.headers.entries()) {
-    if (name.toLowerCase() === 'set-cookie') continue;
-    headers[name] = value;
-  }
-  const cookies = response.headers.getSetCookie();
-
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  const contentType = response.headers.get('content-type') ?? '';
-  const isText = bytes.length === 0 || TEXT_CONTENT_TYPE.test(contentType);
+  const { headers, cookies } = collectResponseHeaders(response);
+  const { body, isBase64Encoded } = await readResponsePayload(response);
 
   return {
     statusCode: response.status,
     headers,
     ...(cookies.length > 0 ? { cookies } : {}),
-    body: isText ? new TextDecoder().decode(bytes) : bytesToBase64(bytes),
-    isBase64Encoded: !isText,
+    body,
+    isBase64Encoded,
   };
 }

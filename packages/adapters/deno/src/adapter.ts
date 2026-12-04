@@ -8,14 +8,20 @@
 
 import type { Application, Logger } from '@nextrush/core';
 import {
+  createLoadShedder,
+  createServiceUnavailableResponse,
   createWebRunner,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
   jsonErrorResponse,
   normalizeStartupError,
   ServerStartError,
+  wireGracefulShutdown,
+  type GracefulShutdownOptions,
+  type LoadSheddingOptions,
 } from '@nextrush/runtime';
 import type { AdapterContextFactory, HandlerOptions, ProxyTrust, ServerAdapter } from '@nextrush/types';
+import { totalmem } from 'node:os';
 import { createDenoContext } from './context';
 import type { DenoContext } from './context';
 
@@ -127,32 +133,12 @@ export interface ServeOptions {
    *
    * @default undefined (no signal handler installed)
    */
+  reusePort?: boolean;
+  loadShedding?: boolean | LoadSheddingOptions;
   gracefulShutdown?: boolean | GracefulShutdownOptions;
 }
 
-/**
- * Explicit override shape for {@link ServeOptions.gracefulShutdown} (F-06).
- *
- * @remarks
- * Identical shape to the Node/Bun adapters' `GracefulShutdownOptions` so an
- * operator configures shutdown the same way regardless of runtime.
- */
-export interface GracefulShutdownOptions {
-  /**
-   * Signals that trigger the drain-and-exit sequence.
-   * @default ['SIGTERM', 'SIGINT']
-   */
-  signals?: readonly NodeJS.Signals[];
-
-  /**
-   * Drain timeout in milliseconds for the signal-triggered path. Falls back to
-   * {@link ServeOptions.shutdownTimeout} when omitted.
-   */
-  timeout?: number;
-}
-
-/** Default signal set for {@link ServeOptions.gracefulShutdown} when `true`. */
-const DEFAULT_GRACEFUL_SHUTDOWN_SIGNALS: readonly NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
+export type { GracefulShutdownOptions, LoadSheddingOptions };
 
 /**
  * Server instance returned by serve()
@@ -223,72 +209,17 @@ async function drainAndClose(
   abortController: AbortController,
   server: DenoServer,
   app: Application,
-  shutdownTimeout: number
+  shutdownTimeout: number,
+  stopShedder?: () => void
 ): Promise<void> {
+  stopShedder?.();
   abortController.abort();
 
-  // Graceful drain with timeout — Deno's shutdown() waits for
-  // in-flight requests but could hang if a connection stalls.
   await Promise.race([
     server.shutdown(),
     new Promise<void>((resolve) => setTimeout(resolve, shutdownTimeout)),
   ]);
-  // Bound teardown by the same shutdownTimeout budget so a hung extension
-  // destroy() cannot outlast the drain (F-02, D1, RFC-022/ADR-0012).
   await app.close({ timeout: shutdownTimeout });
-}
-
-/**
- * Build the `close()` returned by {@link serve}, optionally wiring OS signals to
- * invoke it per {@link ServeOptions.gracefulShutdown} (F-06, ADR-0010) — the same
- * contract as the Node/Bun adapters' `buildCloseWithGracefulShutdown`.
- *
- * When `gracefulShutdown` is omitted/falsy, this is a no-op wrapper: no signal
- * handler is installed, and `close()` behaves exactly as it did before this
- * option existed.
- */
-function buildCloseWithGracefulShutdown(params: {
-  abortController: AbortController;
-  server: DenoServer;
-  app: Application;
-  shutdownTimeout: number;
-  gracefulShutdown: ServeOptions['gracefulShutdown'];
-}): () => Promise<void> {
-  const { abortController, server, app, shutdownTimeout, gracefulShutdown } = params;
-
-  const close = (): Promise<void> => drainAndClose(abortController, server, app, shutdownTimeout);
-
-  if (!gracefulShutdown) {
-    return close;
-  }
-
-  const config = gracefulShutdown === true ? {} : gracefulShutdown;
-  const signals = config.signals ?? DEFAULT_GRACEFUL_SHUTDOWN_SIGNALS;
-  const effectiveTimeout = config.timeout ?? shutdownTimeout;
-
-  let drainPromise: Promise<void> | undefined;
-  const removeSignalHandlers = (): void => {
-    for (const signal of signals) {
-      process.removeListener(signal, onSignal);
-    }
-  };
-
-  const onSignal = (): void => {
-    void runClose();
-  };
-
-  const runClose = (): Promise<void> => {
-    drainPromise ??= drainAndClose(abortController, server, app, effectiveTimeout).finally(
-      removeSignalHandlers
-    );
-    return drainPromise;
-  };
-
-  for (const signal of signals) {
-    process.once(signal, onSignal);
-  }
-
-  return runClose;
 }
 
 /**
@@ -351,7 +282,20 @@ export async function serve(
     );
   }
 
-  const handler = createHandler(app, { timeout, logger: options.logger });
+  const baseHandler = createHandler(app, { timeout, logger: options.logger });
+  const shedder = options.loadShedding
+    ? createLoadShedder(options.loadShedding, totalmem())
+    : undefined;
+  const handler = shedder
+    ? (req: Request, info?: DenoServeHandlerInfo) => {
+        const u = req.url;
+        const slash = u.indexOf('/', u.indexOf('://') + 3);
+        if (shedder.sheds(slash === -1 ? '/' : u.slice(slash))) {
+          return createServiceUnavailableResponse();
+        }
+        return baseHandler(req, info);
+      }
+    : baseHandler;
 
   const abortController = new AbortController();
 
@@ -360,6 +304,7 @@ export async function serve(
     hostname: host,
     signal: abortController.signal,
     handler,
+    ...(options.reusePort !== undefined ? { reusePort: options.reusePort } : {}),
     onListen: (params) => {
       app.start();
 
@@ -402,13 +347,9 @@ export async function serve(
       host: server.addr.hostname,
       hostname: server.addr.hostname,
     }),
-    close: buildCloseWithGracefulShutdown({
-      abortController,
-      server,
-      app,
-      shutdownTimeout,
-      gracefulShutdown,
-    }),
+    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
+      drainAndClose(abortController, server, app, effectiveTimeout, shedder ? () => { shedder.stop(); } : undefined)
+    ),
     finished: server.finished,
   };
 }

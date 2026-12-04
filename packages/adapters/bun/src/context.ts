@@ -15,8 +15,8 @@
  * @packageDocumentation
  */
 
-import { getClientIp, getRuntime, serializeJson, WebContextBase } from '@nextrush/runtime';
-import type { ProxyTrust, ResponseOptions } from '@nextrush/types';
+import { getClientIp, getRuntime, WebContextBase } from '@nextrush/runtime';
+import type { ProxyTrust } from '@nextrush/types';
 
 /**
  * Bun Context implementation
@@ -35,36 +35,29 @@ import type { ProxyTrust, ResponseOptions } from '@nextrush/types';
  */
 const BUN_STREAMS = () => import('@nextrush/stream');
 
-type BunIpState = [proxy: ProxyTrust, server: ReturnType<typeof Bun.serve>];
+export type BunIpState = [proxy: ProxyTrust, server: ReturnType<typeof Bun.serve>];
 
 const IS_BUN = typeof Bun !== 'undefined';
 
-function bunResponseJson(payload: unknown, init: ResponseInit): Response {
-  return Response.json(payload, init);
-}
-
 export class BunContext extends WebContextBase {
-  // Stores unserialized JSON payload only when Response.json() built the eager Response
-  // cleanly, enabling lazy fallback serialization if post-handler middleware mutates headers.
-  declare private _bunRawJson: unknown;
-
   constructor(
     request: Request,
     clientIp?: string | (() => string),
     proxy: ProxyTrust = false,
-    server?: ReturnType<typeof Bun.serve>
+    server?: ReturnType<typeof Bun.serve>,
+    ipState?: BunIpState
   ) {
     const direct = clientIp ?? '';
-    const useServerIp = clientIp === undefined && server !== undefined;
-    const ip: unknown = useServerIp
-      ? [proxy, server]
-      : proxy === false
-        ? direct
-        : () => getClientIp(request, typeof direct === 'string' ? direct : direct(), proxy);
+    const ip: unknown =
+      ipState ??
+      (clientIp === undefined && server !== undefined
+        ? [proxy, server]
+        : proxy === false
+          ? direct
+          : () => getClientIp(request, typeof direct === 'string' ? direct : direct(), proxy));
 
     // WHY: Inline runtime literal when executing under native Bun avoids a cross-package call per request.
     super(request, ip, IS_BUN ? 'bun' : getRuntime(), BUN_STREAMS);
-    this._bunRawJson = undefined;
   }
 
   override get ip(): string {
@@ -79,21 +72,6 @@ export class BunContext extends WebContextBase {
       );
     }
     return this._setCachedIp(typeof src === 'string' ? src : (src as () => string)());
-  }
-
-  /** @internal */
-  protected override _getEagerJsonBody(): string | null {
-    return serializeJson(this._bunRawJson);
-  }
-
-  override json(data: unknown, statusOrOptions?: number | ResponseOptions): void {
-    if (this.responded) return;
-    this._applyStatusOrOptions(statusOrOptions, 'json');
-    if (IS_BUN && this._tryCommitEagerJson(data, bunResponseJson)) {
-      this._bunRawJson = data;
-      return;
-    }
-    this._commitJsonFast(data);
   }
 }
 
@@ -111,7 +89,8 @@ export function createBunContext(
   request: Request,
   clientIp?: string | (() => string),
   proxy: ProxyTrust = false,
-  server?: ReturnType<typeof Bun.serve>
+  server?: ReturnType<typeof Bun.serve>,
+  ipState?: BunIpState
 ): BunContext {
-  return new BunContext(request, clientIp, proxy, server);
+  return new BunContext(request, clientIp, proxy, server, ipState);
 }

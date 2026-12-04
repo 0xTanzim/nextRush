@@ -154,6 +154,20 @@ describe('Public API surface (runtime exports)', () => {
       'createWebRunner',
       'SETTLE_TURNS',
       'memoizeAppSource',
+      'resolveAppSourceSync',
+
+      // Shared adapter utilities
+      'EMPTY_WAIT_UNTIL_PROMISES',
+      'SERVICE_UNAVAILABLE_JSON',
+      'TARGET_SLOT',
+      'createLoadShedder',
+      'createServiceUnavailableResponse',
+      'decodeTextBytes',
+      'drainTrackedPromises',
+      'parseTargetInto',
+      'resolveGlobalWaitUntilContext',
+      'trackBackgroundPromise',
+      'wireGracefulShutdown',
 
       // Body source
       'AbstractBodySource',

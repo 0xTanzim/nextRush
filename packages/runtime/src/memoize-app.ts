@@ -30,6 +30,10 @@ function isFactory<TApp>(source: AppSource<TApp>): source is () => TApp | Promis
  * @param source - An application instance or an async factory returning one.
  * @returns A zero-argument function returning a Promise resolving to the application.
  */
+export function resolveAppSourceSync<TApp>(source: AppSource<TApp>): TApp | undefined {
+  return isFactory(source) ? undefined : source;
+}
+
 export function memoizeAppSource<TApp>(source: AppSource<TApp>): () => Promise<TApp> {
   if (!isFactory(source)) {
     const app = source;

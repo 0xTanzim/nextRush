@@ -170,13 +170,13 @@ export function commitRecordBody(
 }
 
 /** @internal Shared JSON serializer + commit on an `OutgoingResponse`. */
-export function writeJsonResponse(record: OutgoingResponse, data: unknown, status: number): void {
+function writeJsonResponse(record: OutgoingResponse, data: unknown, status: number): void {
   if (record.committed) return;
   commitRecordBody(record, serializeJson(data), JSON_CONTENT_TYPE, status);
 }
 
 /** @internal Shared HTML commit on an `OutgoingResponse`. */
-export function writeHtmlResponse(record: OutgoingResponse, content: string, status: number): void {
+function writeHtmlResponse(record: OutgoingResponse, content: string, status: number): void {
   commitRecordBody(record, content, HTML_CONTENT_TYPE, status);
 }
 

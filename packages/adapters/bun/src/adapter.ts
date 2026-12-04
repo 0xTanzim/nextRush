@@ -8,17 +8,22 @@
 
 import type { Application, Logger } from '@nextrush/core';
 import {
+  createLoadShedder,
+  createServiceUnavailableResponse,
   createWebRunner,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
   jsonErrorResponse,
   normalizeStartupError,
   ServerStartError,
+  wireGracefulShutdown,
+  type GracefulShutdownOptions,
+  type LoadSheddingOptions,
 } from '@nextrush/runtime';
 import type { AdapterContextFactory, HandlerOptions, ProxyTrust, ServerAdapter } from '@nextrush/types';
 import { totalmem } from 'node:os';
 import { createBunContext } from './context';
-import type { BunContext } from './context';
+import type { BunContext, BunIpState } from './context';
 
 /**
  * Server options for Bun adapter
@@ -136,44 +141,7 @@ export interface ServeOptions {
   gracefulShutdown?: boolean | GracefulShutdownOptions;
 }
 
-export interface LoadSheddingOptions {
-  /** Event-loop delay threshold in milliseconds before shedding with 503. @default 50 */
-  maxEventLoopDelayMs?: number;
-  /** Fraction of total host RAM (`rss / os.totalmem()`) above which to shed. @default undefined */
-  maxRssRatio?: number;
-  /** Request paths always allowed through during overload. @default ['/livez', '/readyz'] */
-  bypassPaths?: readonly string[];
-}
-
-/**
- * Explicit override shape for {@link ServeOptions.gracefulShutdown} (F-06).
- *
- * @remarks
- * Identical shape to the Node adapter's `GracefulShutdownOptions` so an operator
- * configures shutdown the same way regardless of runtime.
- */
-export interface GracefulShutdownOptions {
-  /**
-   * Signals that trigger the drain-and-exit sequence.
-   * @default ['SIGTERM', 'SIGINT']
-   */
-  signals?: readonly NodeJS.Signals[];
-
-  /**
-   * Drain timeout in milliseconds for the signal-triggered path. Falls back to
-   * {@link ServeOptions.shutdownTimeout} when omitted.
-   */
-  timeout?: number;
-
-  /**
-   * Connection idle timeout in seconds forwarded to `Bun.serve`.
-   * When omitted, Bun's own default applies.
-   */
-  idleTimeout?: number;
-}
-
-/** Default signal set for {@link ServeOptions.gracefulShutdown} when `true`. */
-const DEFAULT_GRACEFUL_SHUTDOWN_SIGNALS: readonly NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
+export type { GracefulShutdownOptions, LoadSheddingOptions };
 
 /**
  * Server instance returned by serve()
@@ -223,15 +191,23 @@ export type BunFetchHandler = (
  */
 function createBunRequestRunner(app: Application, options: HandlerOptions): BunFetchHandler {
   const proxy = app.options.proxy ?? false;
+  let cachedServer: ReturnType<typeof Bun.serve> | undefined;
+  let cachedIpState: BunIpState | undefined;
 
   return createWebRunner<BunContext, ReturnType<typeof Bun.serve> | undefined>(app, {
     label: 'bun',
     timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
     logger: options.logger,
-    makeContext: (request, server) =>
-      // The platform address is resolved on the first `ctx.ip` read from these
-      // references — no per-request resolver closure.
-      createBunContext(request, undefined, proxy, server),
+    makeContext: (request, server) => {
+      // WHY: Hoist the `[proxy, server]` tuple per `Bun.serve` instance so `ctx.ip`
+      // resolves lazily with zero per-request array or closure allocation.
+      if (server === undefined) return createBunContext(request, undefined, proxy);
+      if (server !== cachedServer) {
+        cachedServer = server;
+        cachedIpState = [proxy, server];
+      }
+      return createBunContext(request, undefined, proxy, server, cachedIpState);
+    },
   });
 }
 
@@ -263,43 +239,6 @@ export function createHandler(app: Application, options: HandlerOptions = {}): B
   return createBunRequestRunner(app, options);
 }
 
-/**
- * The ONE connection-drain implementation for Bun: stop accepting new
- * connections, wait for in-flight requests to drain (force-close if they
- * don't within `shutdownTimeout`), then destroy app extensions. Both the
- * manually-called `close()` and the signal-triggered path (via
- * {@link buildCloseWithGracefulShutdown}) invoke this exact function — there
- * is deliberately no second drain implementation for the signal path (F-06,
- * mirroring the Node adapter).
- */
-function createLoadShedder(cfg: boolean | LoadSheddingOptions | undefined) {
-  if (!cfg) return undefined;
-  const opts = cfg === true ? {} : cfg;
-  const maxDelay = opts.maxEventLoopDelayMs ?? 50;
-  const maxRss = opts.maxRssRatio;
-  const bypass = new Set(opts.bypassPaths ?? ['/livez', '/readyz']);
-  const memCap = maxRss !== undefined ? totalmem() * maxRss : 0;
-  let expectedAt = performance.now() + 25;
-  let overloaded = false;
-  const timer = setInterval(() => {
-    const now = performance.now();
-    overloaded = now - expectedAt > maxDelay;
-    expectedAt = now + 25;
-  }, 25);
-  (timer as unknown as { unref?: () => void }).unref?.();
-  return {
-    stop: (): void => {
-      clearInterval(timer);
-    },
-    sheds: (rawUrl: string): boolean => {
-      const q = rawUrl.indexOf('?');
-      if (bypass.has(q === -1 ? rawUrl : rawUrl.slice(0, q))) return false;
-      if (overloaded || performance.now() - expectedAt > maxDelay) return true;
-      return memCap > 0 && process.memoryUsage().rss > memCap;
-    },
-  };
-}
-
 async function drainAndClose(
   server: ReturnType<typeof Bun.serve>,
   app: Application,
@@ -307,12 +246,8 @@ async function drainAndClose(
   stopShedder?: () => void
 ): Promise<void> {
   stopShedder?.();
-  // 1. Stop accepting new connections. Bun's promise resolves once in-flight
-  // requests finish (verified on 1.4.3), so it doubles as the drain wait — no
-  // JS counter and no resolve slot are needed.
   const stopped = server.stop().catch(() => 'drained' as const);
 
-  // 2. Bound the wait: force-close when the platform has not drained in time.
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<'timeout'>((resolve) => {
     timeoutId = setTimeout(() => {
@@ -325,60 +260,7 @@ async function drainAndClose(
     await server.stop(true);
   }
 
-  // 3. Tear down extensions. Bound teardown by the same shutdownTimeout budget
-  // so a hung extension destroy() cannot outlast the drain (F-02, D1, RFC-022/ADR-0012).
   await app.close({ timeout: shutdownTimeout });
-}
-
-/**
- * Build the `close()` returned by {@link serve}, optionally wiring OS signals to
- * invoke it per {@link ServeOptions.gracefulShutdown} (F-06, ADR-0010) — the same
- * contract as the Node adapter's `buildCloseWithGracefulShutdown`.
- *
- * When `gracefulShutdown` is omitted/falsy, this is a no-op wrapper: no signal
- * handler is installed, and `close()` behaves exactly as it did before this
- * option existed.
- */
-function buildCloseWithGracefulShutdown(params: {
-  server: ReturnType<typeof Bun.serve>;
-  app: Application;
-  shutdownTimeout: number;
-  gracefulShutdown: ServeOptions['gracefulShutdown'];
-  stopShedder?: () => void;
-}): () => Promise<void> {
-  const { server, app, shutdownTimeout, gracefulShutdown, stopShedder } = params;
-
-  const close = (): Promise<void> => drainAndClose(server, app, shutdownTimeout, stopShedder);
-
-  if (!gracefulShutdown) {
-    return close;
-  }
-
-  const config = gracefulShutdown === true ? {} : gracefulShutdown;
-  const signals = config.signals ?? DEFAULT_GRACEFUL_SHUTDOWN_SIGNALS;
-  const effectiveTimeout = config.timeout ?? shutdownTimeout;
-
-  let drainPromise: Promise<void> | undefined;
-  const removeSignalHandlers = (): void => {
-    for (const signal of signals) {
-      process.removeListener(signal, onSignal);
-    }
-  };
-
-  const onSignal = (): void => {
-    void runClose();
-  };
-
-  const runClose = (): Promise<void> => {
-    drainPromise ??= drainAndClose(server, app, effectiveTimeout).finally(removeSignalHandlers);
-    return drainPromise;
-  };
-
-  for (const signal of signals) {
-    process.once(signal, onSignal);
-  }
-
-  return runClose;
 }
 
 /**
@@ -437,16 +319,13 @@ export async function serve(
   }
 
   const baseHandler = createHandler(app, { timeout, logger });
-  const shedder = createLoadShedder(options.loadShedding);
-  const fetchHandler: BunFetchHandler = shedder
+  let shedder: ReturnType<typeof createLoadShedder>;
+  const fetchHandler: BunFetchHandler = options.loadShedding
     ? (req, srv) => {
         const u = req.url;
         const slash = u.indexOf('/', u.indexOf('://') + 3);
-        if (shedder.sheds(slash === -1 ? '/' : u.slice(slash))) {
-          return new Response('{"error":"Service Unavailable"}', {
-            status: 503,
-            headers: { 'Content-Type': 'application/json', 'Retry-After': '1' },
-          });
+        if (shedder?.sheds(slash === -1 ? '/' : u.slice(slash))) {
+          return createServiceUnavailableResponse();
         }
         return baseHandler(req, srv);
       }
@@ -496,6 +375,9 @@ export async function serve(
   }
 
   app.start();
+  if (options.loadShedding) {
+    shedder = createLoadShedder(options.loadShedding, totalmem());
+  }
 
   const actualPort = server.port ?? port;
   const actualHost = server.hostname ?? host;
@@ -509,13 +391,9 @@ export async function serve(
     port: actualPort,
     host: actualHost,
     address: () => ({ port: actualPort, host: actualHost, hostname: actualHost }),
-    close: buildCloseWithGracefulShutdown({
-      server,
-      app,
-      shutdownTimeout,
-      gracefulShutdown,
-      stopShedder: shedder?.stop,
-    }),
+    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
+      drainAndClose(server, app, effectiveTimeout, shedder?.stop)
+    ),
     reload: (newOptions?: Partial<ServeOptions>) => {
       server.reload({
         ...bunOptions,

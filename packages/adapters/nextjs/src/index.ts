@@ -130,11 +130,23 @@ export function handle(app: AppSource<Application>, options: NextHandlerOptions 
   return handlerSet;
 }
 
+function extractPathname(rawUrl: string): string {
+  const scheme = rawUrl.indexOf('://');
+  const start = scheme === -1 ? 0 : rawUrl.indexOf('/', scheme + 3);
+  if (start === -1) return '/';
+  const q = rawUrl.indexOf('?', start);
+  const h = rawUrl.indexOf('#', start);
+  const end = q === -1 ? h : h === -1 ? q : Math.min(q, h);
+  return end === -1 ? rawUrl.slice(start) : rawUrl.slice(start, end);
+}
+
 function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptions): NextRouteHandlerSet {
   const resolveApp = memoizeAppSource(app);
+  let resolvedEngine: ReturnType<typeof createFetchHandler> | undefined;
+  let resolvedApp: Application | undefined;
+  let afterResolved = false;
+  let warmExecCtx: EdgeExecutionContext | undefined;
 
-  // Deferred: the fetch engine is built lazily on first dispatch, once the
-  // app is resolved — a factory app is not available synchronously.
   let enginePromise:
     | Promise<{ engine: ReturnType<typeof createFetchHandler>; resolvedApp: Application }>
     | undefined;
@@ -143,10 +155,12 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
     resolvedApp: Application;
   }> => {
     enginePromise ??= resolveApp()
-      .then((resolvedApp) => ({
-        engine: createFetchHandler(resolvedApp, options),
-        resolvedApp,
-      }))
+      .then((appInstance) => {
+        const engine = createFetchHandler(appInstance, options);
+        resolvedEngine = engine;
+        resolvedApp = appInstance;
+        return { engine, resolvedApp: appInstance };
+      })
       .catch((err: unknown) => {
         enginePromise = undefined;
         throw err;
@@ -183,30 +197,67 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
     if (hint) resolvedApp.logger.warn(hint);
   };
 
-  const dispatch = async (request: Request, context?: NextRouteContext): Promise<Response> => {
-    const { engine, resolvedApp } = await ensureEngine();
-    const after = await resolveAfter();
-    const executionContext: EdgeExecutionContext | undefined = after
-      ? {
-          waitUntil: (p: Promise<unknown>) => {
-            // `ctx.waitUntil` is documented never to throw from the caller's
-            // perspective (EdgeContext no-ops silently with no execution
-            // context) — preserve that contract even when `after()` itself
-            // rejects or throws synchronously (e.g. called outside a real
-            // Next request scope in a misconfigured host).
-            try {
-              after(() => p.then(() => undefined));
-            } catch {
-              // Swallowed by design — see the remark above.
-            }
-          },
-        }
-      : undefined;
+  const finishWarmResponse = (
+    engine: ReturnType<typeof createFetchHandler>,
+    appInstance: Application,
+    request: Request,
+    context: NextRouteContext | undefined,
+    res: Response | Promise<Response>
+  ): Promise<Response> => {
+    if (appInstance.isProduction) {
+      return res instanceof Response ? Promise.resolve(res) : res;
+    }
+    if (res instanceof Response) {
+      if (res.status !== 404) return Promise.resolve(res);
+      return diagnoseIfMismatched(engine, appInstance, extractPathname(request.url), context).then(
+        () => res
+      );
+    }
+    return res.then((r) => {
+      if (r.status !== 404) return r;
+      return diagnoseIfMismatched(engine, appInstance, extractPathname(request.url), context).then(
+        () => r
+      );
+    });
+  };
 
-    const response = await engine(request, executionContext);
+  const dispatch = (request: Request, context?: NextRouteContext): Promise<Response> => {
+    if (resolvedEngine !== undefined && resolvedApp !== undefined && afterResolved) {
+      return finishWarmResponse(
+        resolvedEngine,
+        resolvedApp,
+        request,
+        context,
+        resolvedEngine(request, warmExecCtx)
+      );
+    }
+    return dispatchCold(request, context);
+  };
+
+  const dispatchCold = async (
+    request: Request,
+    context?: NextRouteContext
+  ): Promise<Response> => {
+    const { engine, resolvedApp: appInstance } = await ensureEngine();
+    const after = await resolveAfter();
+    if (!afterResolved) {
+      warmExecCtx = after
+        ? {
+            waitUntil: (p: Promise<unknown>) => {
+              try {
+                after(() => p.then(() => undefined));
+              } catch {
+                // Preserved silent no-op outside Next request scope
+              }
+            },
+          }
+        : undefined;
+      afterResolved = true;
+    }
+
+    const response = await engine(request, warmExecCtx);
     if (response.status === 404) {
-      const pathname = new URL(request.url).pathname;
-      await diagnoseIfMismatched(engine, resolvedApp, pathname, context);
+      await diagnoseIfMismatched(engine, appInstance, extractPathname(request.url), context);
     }
     return response;
   };

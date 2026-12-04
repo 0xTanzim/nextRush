@@ -15,48 +15,68 @@
  * @packageDocumentation
  */
 
-import { getClientIp, getRuntime, WebContextBase } from '@nextrush/runtime';
-import type { ProxyTrust } from '@nextrush/types';
+import { getClientIp, getRuntime, serializeJson, WebContextBase } from '@nextrush/runtime';
+import type { ProxyTrust, ResponseOptions } from '@nextrush/types';
 
-/**
- * Deno Context implementation
- *
- * @remarks
- * Uses Deno's native Web Request/Response APIs following web standards.
- * The response is built internally (via the inherited {@link WebResponseBuilder}
- * composition) and returned via `getResponse()`.
- *
- * @example
- * ```typescript
- * const ctx = new DenoContext(request);
- * ctx.json({ message: 'Hello from Deno!' });
- * const response = ctx.getResponse();
- * ```
- */
+interface DenoConnInfo {
+  remoteAddr?: { hostname: string };
+}
+type DenoIpState = [proxy: ProxyTrust, connInfo: DenoConnInfo];
+
+const IS_DENO = typeof (globalThis as { Deno?: unknown }).Deno !== 'undefined';
+
+function denoResponseJson(payload: unknown, init: ResponseInit): Response {
+  return Response.json(payload, init);
+}
+
 const DENO_STREAMS = () => import('@nextrush/stream');
 
 export class DenoContext extends WebContextBase {
+  declare private _denoRawJson: unknown;
+
   constructor(
     request: Request,
-    connInfo?: { remoteAddr?: { hostname: string } },
+    connInfo?: DenoConnInfo,
     proxy: ProxyTrust = false
   ) {
-    // Client IP resolution from the connection's remote address.
-    //
-    // HP-1 trim: when `proxy` is false (default) the connection address IS the
-    // client IP, so it is used directly — no header-lookup closure, no
-    // `getClientIp` policy call — byte-identical to the policy's own `trust:
-    // false` branch. Otherwise resolution goes through the shared policy so
-    // precedence/validation match Node/Bun/Edge. The connection address doubles
-    // as `directIp` and `peerIp` (Deno's peer IS the direct connection).
-    //
-    // The connection info is read on the first `ctx.ip` read rather than here: it
-    // is a platform property read that most handlers never need.
-    const direct = (): string => connInfo?.remoteAddr?.hostname ?? '';
-    const ip: string | (() => string) =
-      proxy === false ? direct : () => getClientIp(request, direct(), proxy);
+    const ip: unknown =
+      connInfo !== undefined
+        ? [proxy, connInfo]
+        : proxy === false
+          ? ''
+          : () => getClientIp(request, '', proxy);
 
-    super(request, ip, getRuntime(), DENO_STREAMS);
+    super(request, ip, IS_DENO ? 'deno' : getRuntime(), DENO_STREAMS);
+    this._denoRawJson = undefined;
+  }
+
+  override get ip(): string {
+    const cached = this._getCachedIp();
+    if (cached !== undefined) return cached;
+    const src = this._ipSource;
+    if (Array.isArray(src)) {
+      const tuple = src as unknown as DenoIpState;
+      const direct = tuple[1].remoteAddr?.hostname ?? '';
+      return this._setCachedIp(
+        tuple[0] === false ? direct : getClientIp(this._req, direct, tuple[0])
+      );
+    }
+    return this._setCachedIp(typeof src === 'string' ? src : (src as () => string)());
+  }
+
+  /** @internal */
+  protected override _getEagerJsonBody(): string | null {
+    return serializeJson(this._denoRawJson);
+  }
+
+  override json(data: unknown, statusOrOptions?: number | ResponseOptions): void {
+    if (this.responded) return;
+    this._applyStatusOrOptions(statusOrOptions, 'json');
+    if (IS_DENO && this._tryCommitEagerJson(data, denoResponseJson)) {
+      this._denoRawJson = data;
+      return;
+    }
+    this._commitJsonFast(data);
   }
 }
 

@@ -12,6 +12,7 @@
 
 import type { Application } from '@nextrush/core';
 import { createFetchHandler as createEdgeFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
+import { resolveGlobalWaitUntilContext } from '@nextrush/runtime';
 import type { VercelIncomingMessageLike, VercelServerResponseLike } from './platform-shapes';
 import type {
   AppSource,
@@ -33,7 +34,9 @@ export function toVercelWebRequest(req: VercelIncomingMessageLike): Request {
   const method = (req.method ?? 'GET').toUpperCase();
   const headers = new Headers();
 
-  for (const [key, value] of Object.entries(req.headers)) {
+  const rawHeaders = req.headers;
+  for (const key in rawHeaders) {
+    const value = rawHeaders[key];
     if (value === undefined) continue;
     if (Array.isArray(value)) {
       for (const v of value) headers.append(key, v);
@@ -42,13 +45,16 @@ export function toVercelWebRequest(req: VercelIncomingMessageLike): Request {
     }
   }
 
-  const proto = firstHeaderValue(req.headers['x-forwarded-proto']) ?? 'https';
+  const proto = firstHeaderValue(rawHeaders['x-forwarded-proto']) ?? 'https';
   const host =
-    firstHeaderValue(req.headers['x-forwarded-host']) ??
-    firstHeaderValue(req.headers.host) ??
+    firstHeaderValue(rawHeaders['x-forwarded-host']) ??
+    firstHeaderValue(rawHeaders.host) ??
     'localhost';
   const rawUrl = req.url ?? '/';
-  const url = new URL(rawUrl, `${proto}://${host}`);
+  const href =
+    rawUrl.charCodeAt(0) === 0x2f
+      ? `${proto}://${host}${rawUrl}`
+      : new URL(rawUrl, `${proto}://${host}`).href;
 
   const isBodiless = method === 'GET' || method === 'HEAD';
   let body: BodyInit | undefined;
@@ -79,73 +85,86 @@ export function toVercelWebRequest(req: VercelIncomingMessageLike): Request {
     ...(req.signal !== undefined ? { signal: req.signal } : {}),
   };
 
-  return new Request(url.href, init);
+  return new Request(href, init);
+}
+
+const RESOLVED_VOID: Promise<void> = Promise.resolve();
+
+function writeVercelHead(res: VercelServerResponseLike, response: Response): void {
+  res.statusCode = response.status;
+  if (response.statusText) {
+    res.statusMessage = response.statusText;
+  }
+
+  response.headers.forEach((value, key) => {
+    if (key !== 'set-cookie') res.setHeader(key, value);
+  });
+
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length > 0) {
+    res.setHeader('Set-Cookie', cookies);
+  }
+}
+
+async function pumpVercelBody(
+  res: VercelServerResponseLike,
+  body: ReadableStream<Uint8Array>
+): Promise<void> {
+  const reader = body.getReader();
+  const onClose = (): void => {
+    reader.cancel().catch(() => undefined);
+  };
+  res.once?.('close', onClose);
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const canContinue = res.write(value) !== false;
+      if (!canContinue && typeof res.once === 'function') {
+        await new Promise<void>((resolve) => {
+          res.once?.('drain', () => {
+            resolve();
+          });
+        });
+      }
+    }
+  } finally {
+    reader.releaseLock();
+    if (!res.writableEnded) {
+      res.end();
+    }
+  }
 }
 
 /**
  * Stream a standard Web Response into a Node.js / Vercel ServerResponse.
  * Handles chunked streaming, backpressure via 'drain', and client disconnection via 'close'.
  */
-export async function writeVercelWebResponse(
+export function writeVercelWebResponse(
   res: VercelServerResponseLike,
   response: Response
 ): Promise<void> {
   try {
-    res.statusCode = response.status;
-    if (response.statusText) {
-      res.statusMessage = response.statusText;
-    }
-
-    for (const [key, value] of response.headers.entries()) {
-      if (key.toLowerCase() === 'set-cookie') continue;
-      res.setHeader(key, value);
-    }
-
-    const cookies = response.headers.getSetCookie();
-    if (cookies.length > 0) {
-      res.setHeader('Set-Cookie', cookies);
-    }
-
-    if (response.body) {
-      const reader = response.body.getReader();
-
-      const onClose = (): void => {
-        reader.cancel().catch(() => undefined);
-      };
-
-      res.once?.('close', onClose);
-
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) {
-            break;
-          }
-
-          const canContinue = res.write(value) !== false;
-          if (!canContinue && typeof res.once === 'function') {
-            await new Promise<void>((resolve) => {
-              res.once?.('drain', () => {
-                resolve();
-              });
-            });
-          }
-        }
-      } finally {
-        reader.releaseLock();
-        if (!res.writableEnded) {
-          res.end();
-        }
-      }
-    } else {
+    writeVercelHead(res, response);
+    if (response.body === null) {
       res.end();
+      return RESOLVED_VOID;
     }
+    return pumpVercelBody(res, response.body).catch(() => {
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.setHeader('content-type', 'application/json');
+        res.end('{"error":"Internal Server Error"}');
+      }
+    });
   } catch {
     if (!res.headersSent) {
       res.statusCode = 500;
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ error: 'Internal Server Error' }));
+      res.end('{"error":"Internal Server Error"}');
     }
+    return RESOLVED_VOID;
   }
 }
 
@@ -292,36 +311,24 @@ export function createVercelHandler(
   ): Promise<Response | undefined> => {
     if (isNodeInvocation(arg1, arg2)) {
       const webReq = toVercelWebRequest(arg1 as VercelIncomingMessageLike);
-      const trackedTasks: Promise<unknown>[] = [];
+      let trackedTasks: Promise<unknown>[] | undefined;
       const executionContext: EdgeExecutionContext = {
         waitUntil(promise: Promise<unknown>): void {
-          trackedTasks.push(promise);
+          (trackedTasks ??= []).push(promise);
         },
       };
 
       const webRes = await engine(webReq, executionContext);
       await writeVercelWebResponse(arg2, webRes);
 
-      if (trackedTasks.length > 0) {
-        // 1. Check native Vercel / Next.js request context if available
-        type GlobalRequestContextStore = Record<
-          symbol,
-          { get?: () => { waitUntil?: (p: Promise<unknown>) => void } }
-        >;
-        const globalContext =
-          (globalThis as unknown as GlobalRequestContextStore)[
-            Symbol.for('@vercel/request-context')
-          ]?.get?.() ??
-          (globalThis as unknown as GlobalRequestContextStore)[
-            Symbol.for('@next/request-context')
-          ]?.get?.();
+      if (trackedTasks !== undefined && trackedTasks.length > 0) {
+        const globalContext = resolveGlobalWaitUntilContext();
 
         if (globalContext && typeof globalContext.waitUntil === 'function') {
           for (const task of trackedTasks) {
             globalContext.waitUntil(task);
           }
         } else {
-          // 2. Settle tasks before container freeze
           await Promise.race([
             Promise.allSettled(trackedTasks),
             new Promise((resolve) => setTimeout(resolve, options.waitUntilTimeout ?? 5000)),
@@ -338,8 +345,10 @@ export function createVercelHandler(
     arg2?: unknown
   ) => dispatch(arg1, arg2)) as VercelHandler;
 
-  const webHandler: VercelWebHandler = async (request, ctx) =>
-    engine(request, ctx as EdgeExecutionContext | undefined);
+  const webHandler: VercelWebHandler = (request, ctx) => {
+    const res = engine(request, ctx as EdgeExecutionContext | undefined);
+    return res instanceof Promise ? res : Promise.resolve(res);
+  };
 
   const routeHandlers: VercelRouteHandlers = {
     GET: webHandler,

@@ -9,7 +9,7 @@
  */
 
 import type { EventMapper } from '../types';
-import { TEXT_CONTENT_TYPE, base64ToBytes, bytesToBase64 } from './_v2';
+import { base64ToBytes, collectResponseHeaders, readResponsePayload } from './_v2';
 
 /** Azure Functions v4 HTTP request essentials. */
 export interface AzureEvent {
@@ -46,8 +46,12 @@ function toRequest(event: AzureEvent): Request {
     );
   }
   const headers = new Headers();
-  for (const [name, value] of Object.entries(event.headers ?? {})) {
-    if (value !== undefined) headers.set(name, value);
+  const rawHeaders = event.headers;
+  if (rawHeaders !== undefined) {
+    for (const name in rawHeaders) {
+      const value = rawHeaders[name];
+      if (value !== undefined) headers.set(name, value);
+    }
   }
 
   const method = event.method.toUpperCase();
@@ -63,23 +67,15 @@ function toRequest(event: AzureEvent): Request {
 }
 
 async function fromResponse(response: Response): Promise<AzureResult> {
-  const headers: Record<string, string> = {};
-  for (const [name, value] of response.headers.entries()) {
-    if (name.toLowerCase() === 'set-cookie') continue;
-    headers[name] = value;
-  }
-  const cookies = response.headers.getSetCookie();
-
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  const contentType = response.headers.get('content-type') ?? '';
-  const isText = bytes.length === 0 || TEXT_CONTENT_TYPE.test(contentType);
+  const { headers, cookies } = collectResponseHeaders(response);
+  const { body, isBase64Encoded } = await readResponsePayload(response);
 
   return {
     status: response.status,
     headers,
     ...(cookies.length > 0 ? { cookies } : {}),
-    body: isText ? new TextDecoder().decode(bytes) : bytesToBase64(bytes),
-    isBase64Encoded: !isText,
+    body,
+    isBase64Encoded,
   };
 }
 

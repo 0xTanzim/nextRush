@@ -91,11 +91,6 @@ export const PATTERNS = {
 } as const;
 
 /**
- * Buffer size threshold for StringDecoder optimization
- */
-export const STRING_DECODER_THRESHOLD = 1024;
-
-/**
  * Capability marker symbol tagging middlewares safely skippable on bodyless
  * HTTP methods (`GET`, `HEAD`, `OPTIONS`, `TRACE`) at app boot (`@internal`).
  */

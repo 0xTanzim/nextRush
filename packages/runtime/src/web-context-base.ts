@@ -63,7 +63,7 @@ import { OutgoingResponse } from './outgoing-response';
 import { serializeJson } from './serialize-json';
 import { headersToRecord } from './headers';
 import { applyResponseHeaders, assertResponseStatus, resolveResponseArgs } from './response-args';
-import type { ClientAddress } from './request-inputs';
+export type ClientAddress = string | (() => string);
 import { NULL_PROTO } from './null-proto';
 import { EMPTY_QUERY, parseQueryRange } from './query';
 
@@ -161,19 +161,19 @@ function rejectMapped<T>(err: Error, onReadError: (err: unknown) => never): Prom
  * Shared Context shell for every Fetch-API adapter (Bun, Deno, Edge).
  */
 export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> implements FetchContext {
-  // Hot fields packed inside L1D Cache Line 0/1; cold slots materialize lazily.
+  // Hot fields packed inside L1D Cache Line 0 (slots 0..5); remaining inline slots follow.
+  declare protected _resFlags: number;
+  declare protected readonly _req: Request;
   declare protected readonly _method: HttpMethod;
   declare readonly path: string;
-  declare params: RouteParams;
-  declare status: number;
-  declare body: unknown;
-  declare protected _resFlags: number;
-  declare protected _contentLength: number;
-  declare protected _next: (() => Promise<void>) | null;
-  declare protected readonly _req: Request;
-  declare protected readonly _ipSource: unknown;
   declare protected _resBody: string | Response | null;
   declare protected _cold: WebContextCold | undefined;
+  declare status: number;
+  declare protected _contentLength: number;
+  declare params: RouteParams;
+  declare protected _next: (() => Promise<void>) | null;
+  declare body: unknown;
+  declare protected readonly _ipSource: unknown;
 
   protected constructor(
     request: Request,
@@ -184,21 +184,15 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   ) {
     const method = normalizeMethod(request.method);
     const qStart = parseTargetInto(request.url);
-
-    this._method = method;
-    this.path = TARGET_SLOT.path;
-    this.params = EMPTY_PARAMS;
-    this.status = 200;
-    this.body = undefined;
     const isBodyless =
       method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
     let flags = isBodyless ? RES_BODYLESS_METHOD : 0;
     if (qStart >= 0) flags |= RES_HAS_QUERY;
+
     this._resFlags = flags;
-    this._contentLength = isBodyless ? 0 : -2;
-    this._next = null;
     this._req = request;
-    this._ipSource = ip;
+    this._method = method;
+    this.path = TARGET_SLOT.path;
     this._resBody = null;
     const meta = cachedMeta;
     this._cold =
@@ -207,6 +201,12 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
       meta[2] === streamRunners
         ? undefined
         : initMetaSlow(runtime, platform, streamRunners);
+    this.status = 200;
+    this._contentLength = isBodyless ? 0 : -2;
+    this.params = EMPTY_PARAMS;
+    this._next = null;
+    this.body = undefined;
+    this._ipSource = ip;
   }
 
   protected _ensureCold(): WebContextCold {

@@ -16,7 +16,16 @@
  * @packageDocumentation
  */
 
-import { detectEdgeRuntime, detectPlatform, getEdgeClientIp, WebContextBase } from '@nextrush/runtime';
+import {
+  detectEdgeRuntime,
+  detectPlatform,
+  drainTrackedPromises,
+  EMPTY_WAIT_UNTIL_PROMISES,
+  getEdgeClientIp,
+  resolveGlobalWaitUntilContext,
+  trackBackgroundPromise,
+  WebContextBase,
+} from '@nextrush/runtime';
 import type { PlatformId, ProxyTrust } from '@nextrush/types';
 
 /**
@@ -33,10 +42,9 @@ export interface EdgeExecutionContext {
   passThroughOnException?(): void;
 }
 
-/** Shared empty promises array avoiding allocations when no tasks are tracked. */
-const EMPTY_PROMISES: readonly Promise<unknown>[] = Object.freeze([]);
-
 const EDGE_STREAMS = () => import('@nextrush/stream');
+const CACHED_EDGE_RUNTIME = detectEdgeRuntime().runtime;
+const CACHED_EDGE_PLATFORM = detectPlatform().platform;
 
 /**
  * Edge Context implementation
@@ -57,6 +65,10 @@ const EDGE_STREAMS = () => import('@nextrush/stream');
  * const response = ctx.getResponse();
  * ```
  */
+const EDGE_PROD = 1 << 0;
+const EDGE_WAIT_WARNED = 1 << 1;
+const EDGE_IP_WARNED = 1 << 2;
+
 export class EdgeContext<Env = unknown> extends WebContextBase {
   /** Edge execution context (for waitUntil, etc.) */
   declare readonly executionContext?: EdgeExecutionContext;
@@ -71,12 +83,8 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
    */
   declare readonly env?: Env;
 
-  /** Whether {@link waitUntil} has already warned once on this context (P2-4). */
-  declare private _waitUntilWarned: boolean;
-  /** Dev-mode gate for the {@link waitUntil} no-op warning (P2-4). */
-  declare private readonly _isProduction: boolean;
-  /** Whether the empty-`ctx.ip` warning has already fired once on this context (P2-3). */
-  declare private _ipWarned: boolean;
+  /** Packed dev-mode and once-per-context warning flags (`EDGE_PROD`, `EDGE_WAIT_WARNED`, `EDGE_IP_WARNED`). */
+  declare private _edgeFlags: number;
   /** Whether the caller opted into trusting proxy headers for IP resolution. */
   declare private readonly _proxy: ProxyTrust;
   declare private _trackedPromises?: Promise<unknown>[];
@@ -89,19 +97,6 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
     isProduction = true,
     platform?: PlatformId
   ) {
-    // Get client IP from CF headers or standard headers.
-    //
-    // HP-1 trim: Edge has no socket, so when `proxy` is false (default) the
-    // client IP is `''` — returned directly, with no per-request header-lookup
-    // closure and no `getEdgeClientIp` policy call (byte-identical to
-    // `getEdgeClientIp(request, false)`, whose `directIp` is `''`). Otherwise
-    // resolution still goes through `getEdgeClientIp`, preserving the Cloudflare
-    // `cf-connecting-ip` → `x-forwarded-for` → `x-real-ip` precedence.
-    //
-    // A `string[]` (CIDR peer list) trust is rejected here rather than at
-    // `createApp()` construction: Edge has no socket peer address to check
-    // that list against (RFC-030 §8.6), so the constraint is specific to this
-    // adapter, not the app-level `proxy` option in general.
     if (Array.isArray(proxy)) {
       throw new Error(
         "proxy: ['<cidr>', ...] is not supported on the Edge adapter — there is no socket peer " +
@@ -111,21 +106,11 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
     }
     const ip: string | (() => string) = proxy !== false ? () => getEdgeClientIp(request, proxy) : '';
 
-    const runtime = detectEdgeRuntime().runtime;
-
-    // RFC-026: an explicitly-supplied platform (from a serverless Tier-1
-    // handler, which already knows its own identity) always wins over
-    // detection; otherwise fall back to the same three-branch edge-platform
-    // probe `detectEdgeRuntime()` already performs.
-    const resolvedPlatform = platform ?? detectPlatform().platform;
-
-    super(request, ip, runtime, EDGE_STREAMS, resolvedPlatform);
+    super(request, ip, CACHED_EDGE_RUNTIME, EDGE_STREAMS, platform ?? CACHED_EDGE_PLATFORM);
 
     this.executionContext = executionContext;
     this.env = env;
-    this._waitUntilWarned = false;
-    this._isProduction = isProduction;
-    this._ipWarned = false;
+    this._edgeFlags = isProduction ? EDGE_PROD : 0;
     this._proxy = proxy;
     this._trackedPromises = undefined;
   }
@@ -143,8 +128,12 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
    */
   override get ip(): string {
     const value = super.ip;
-    if (value === '' && this._proxy === false && !this._isProduction && !this._ipWarned) {
-      this._ipWarned = true;
+    if (
+      value === '' &&
+      this._proxy === false &&
+      (this._edgeFlags & (EDGE_PROD | EDGE_IP_WARNED)) === 0
+    ) {
+      this._edgeFlags |= EDGE_IP_WARNED;
       console.warn(
         '[nextrush/edge] ctx.ip is an empty string because proxy is false (the default) — ' +
           'Edge has no socket to fall back to, so no proxy headers means no IP. If this app runs ' +
@@ -168,32 +157,20 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
    * and tracked promise retention.
    */
   waitUntil(promise: Promise<unknown>): void {
-    // 1. Direct host execution context (Cloudflare Workers ctx, Vercel Edge context parameter)
     if (this.executionContext && typeof this.executionContext.waitUntil === 'function') {
       this.executionContext.waitUntil(promise);
       return;
     }
 
-    // 2. Vercel / Next.js global request context symbols
-    type GlobalRequestContextStore = Record<
-      symbol,
-      { get?: () => { waitUntil?: (p: Promise<unknown>) => void } }
-    >;
-    const globalContext =
-      (globalThis as unknown as GlobalRequestContextStore)[
-        Symbol.for('@vercel/request-context')
-      ]?.get?.() ??
-      (globalThis as unknown as GlobalRequestContextStore)[
-        Symbol.for('@next/request-context')
-      ]?.get?.();
-
+    const globalContext = resolveGlobalWaitUntilContext();
     if (globalContext && typeof globalContext.waitUntil === 'function') {
       globalContext.waitUntil(promise);
       return;
     }
 
-    if (!this._isProduction && !this._waitUntilWarned) {
-      this._waitUntilWarned = true;
+    const isProd = (this._edgeFlags & EDGE_PROD) !== 0;
+    if (!isProd && (this._edgeFlags & EDGE_WAIT_WARNED) === 0) {
+      this._edgeFlags |= EDGE_WAIT_WARNED;
       console.warn(
         '[nextrush/edge] ctx.waitUntil() was called, but the host environment provided no execution context. ' +
           'On Cloudflare Workers ensure `ctx` was passed to fetch(); on Vercel Edge ensure the context parameter was received. ' +
@@ -201,31 +178,23 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
       );
     }
 
-    // Shield against unhandled promise rejection crashing the runtime
-    promise.catch((err: unknown) => {
-      if (!this._isProduction) {
-        console.error(
-          '[nextrush/edge] Unhandled rejection in ctx.waitUntil() background task:',
-          err
-        );
-      }
-    });
-
-    // Track promise for deterministic lifecycle drain and testing
-    (this._trackedPromises ??= []).push(promise);
+    this._trackedPromises = trackBackgroundPromise(
+      this._trackedPromises,
+      promise,
+      isProd,
+      'edge'
+    );
   }
 
   /**
    * Pending background tasks tracked when host lacks native execution context.
    */
   get pendingWaitUntils(): readonly Promise<unknown>[] {
-    return this._trackedPromises ?? EMPTY_PROMISES;
+    return this._trackedPromises ?? EMPTY_WAIT_UNTIL_PROMISES;
   }
 
-  async drainWaitUntil(): Promise<void> {
-    if (this._trackedPromises && this._trackedPromises.length > 0) {
-      await Promise.allSettled(this._trackedPromises);
-    }
+  drainWaitUntil(): Promise<void> {
+    return drainTrackedPromises(this._trackedPromises);
   }
 }
 

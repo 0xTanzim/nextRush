@@ -17,6 +17,7 @@
  */
 
 import type { Application } from '@nextrush/core';
+import { decodeTextBytes } from '@nextrush/runtime';
 import { createServerlessAdapter } from './adapter';
 import { azure, type AzureEvent, type AzureResult } from './mappers/azure';
 import { TEXT_CONTENT_TYPE, base64ToBytes, bytesToBase64 } from './mappers/_v2';
@@ -46,7 +47,7 @@ export async function toAzureEvent(req: AzureHttpRequestLike): Promise<AzureEven
     if (bytes.length > 0) {
       const contentType = headers['content-type'] ?? '';
       const isText = TEXT_CONTENT_TYPE.test(contentType);
-      body = isText ? new TextDecoder().decode(bytes) : bytesToBase64(bytes);
+      body = isText ? decodeTextBytes(bytes) : bytesToBase64(bytes);
       isBase64Encoded = !isText;
     }
   }
@@ -77,8 +78,8 @@ function parseSetCookie(line: string): {
   httpOnly?: boolean;
   sameSite?: 'Strict' | 'Lax' | 'None';
 } {
-  const parts = line.split(';').map((p) => p.trim());
-  const [first = '', ...attributes] = parts;
+  let end = line.indexOf(';');
+  const first = (end === -1 ? line : line.slice(0, end)).trim();
   const eqIdx = first.indexOf('=');
   const name = eqIdx === -1 ? first : first.slice(0, eqIdx).trim();
   const value = eqIdx === -1 ? '' : first.slice(eqIdx + 1).trim();
@@ -95,7 +96,11 @@ function parseSetCookie(line: string): {
     sameSite?: 'Strict' | 'Lax' | 'None';
   } = { name, value };
 
-  for (const attr of attributes) {
+  while (end !== -1) {
+    const start = end + 1;
+    end = line.indexOf(';', start);
+    const attr = (end === -1 ? line.slice(start) : line.slice(start, end)).trim();
+    if (attr.length === 0) continue;
     const attrEq = attr.indexOf('=');
     const attrName = (attrEq === -1 ? attr : attr.slice(0, attrEq)).toLowerCase().trim();
     const attrVal = attrEq === -1 ? '' : attr.slice(attrEq + 1).trim();

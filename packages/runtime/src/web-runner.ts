@@ -19,6 +19,7 @@
 import type { FetchContext, Logger } from '@nextrush/types';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } from '@nextrush/types';
 import { createBootGate, type BootableApp } from './boot-gate';
+import { DeadlineScheduler } from './deadline-scheduler';
 import { jsonErrorResponse } from './response-builder';
 
 /**
@@ -150,8 +151,7 @@ export function settleTurnsFor(hasBody: boolean): number {
   return hasBody ? 0 : SETTLE_TURNS;
 }
 
-/** Write the default 404 envelope if unhandled, then extract the built `Response` (`@internal`). */
-export function finalizeWebResponse(ctx: WebRunnerContext): Response {
+function finalizeWebResponse(ctx: WebRunnerContext): Response {
   if (!ctx.responded && ctx.status === 404) {
     const commitNotFound = (ctx as { _commitStaticNotFound?: () => void })._commitStaticNotFound;
     if (commitNotFound !== undefined) {
@@ -163,24 +163,11 @@ export function finalizeWebResponse(ctx: WebRunnerContext): Response {
   return ctx.getResponse();
 }
 
-interface SettleNode<TCtx extends WebRunnerContext> {
+interface WebSettleState<TCtx extends WebRunnerContext> {
   d: boolean;
-  u: number;
-  p: SettleNode<TCtx> | null;
-  n: SettleNode<TCtx> | null;
+  id: number;
   readonly c: TCtx;
   readonly r: (res: Response | PromiseLike<Response>) => void;
-}
-
-function unlinkNode<TCtx extends WebRunnerContext>(node: SettleNode<TCtx>): void {
-  const p = node.p;
-  const n = node.n;
-  if (p !== null && n !== null) {
-    p.n = n;
-    n.p = p;
-    node.p = null;
-    node.n = null;
-  }
 }
 
 function createDeadlineSettler<TCtx extends WebRunnerContext>(
@@ -189,91 +176,53 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
   onTimeoutUnanswered: (ctx: TCtx) => Response,
   finishCtx: (ctx: TCtx) => Response | Promise<Response>
 ): (ctx: TCtx, dispatch: Dispatch) => Promise<Response> {
-  const head = { p: null, n: null } as unknown as SettleNode<TCtx>;
-  head.p = head;
-  head.n = head;
-  let tm: ReturnType<typeof setTimeout> | undefined;
-  let au = 0;
+  const deadlines = new DeadlineScheduler();
 
-  function arm(now: number, target: number): void {
-    clearTimeout(tm);
-    let win = target - now;
-    if (win > 100) win = 100;
-    else if (win < 0) win = 0;
-    au = now + win;
-    tm = setTimeout(onTick, win);
-    (tm as unknown as { unref?: () => void }).unref?.();
-  }
-
-  function onTick(): void {
-    tm = undefined;
-    const now = Date.now();
-    let cur = head.n;
-    while (cur !== null && cur !== head) {
-      if (cur.u > now) {
-        arm(now, cur.u);
-        return;
-      }
-      cur.d = true;
-      unlinkNode(cur);
-      const c = cur.c;
-      try {
-        c.triggerTimeout();
-        cur.r(c.responded ? c.getResponse() : onTimeoutUnanswered(c));
-      } catch (error: unknown) {
-        cur.r(handleError(error, c));
-      }
-      cur = head.n;
+  function onDeadline(s: WebSettleState<TCtx>): void {
+    if (s.d) return;
+    s.d = true;
+    const c = s.c;
+    try {
+      c.triggerTimeout();
+      s.r(c.responded ? c.getResponse() : onTimeoutUnanswered(c));
+    } catch (error: unknown) {
+      s.r(handleError(error, c));
     }
-    au = 0;
   }
 
-  function push(node: SettleNode<TCtx>): void {
-    const now = Date.now();
-    const due = now + timeoutMs;
-    node.u = due;
-    const tail = head.p ?? head;
-    node.p = tail;
-    node.n = head;
-    tail.n = node;
-    head.p = node;
-    if (tm === undefined || due < au) arm(now, due);
-  }
-
-  function end(node: SettleNode<TCtx>, ok: boolean, error?: unknown): void {
-    if (node.d) return;
-    node.d = true;
-    unlinkNode(node);
-    const c = node.c;
-    node.r(ok ? finishCtx(c) : handleError(error, c));
+  function end(s: WebSettleState<TCtx>, ok: boolean, error?: unknown): void {
+    if (s.d) return;
+    s.d = true;
+    if (s.id !== 0) deadlines.cancelId(s.id);
+    s.r(ok ? finishCtx(s.c) : handleError(error, s.c));
   }
 
   return function settle(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
     const cl = (ctx as unknown as { _contentLength?: number })._contentLength ?? -2;
     let turns = settleTurnsFor(cl >= -1 ? cl > 0 : (ctx.bodyLength ?? 0) > 0);
     return new Promise<Response>((resolve) => {
-      const node: SettleNode<TCtx> = { d: false, u: 0, p: null, n: null, c: ctx, r: resolve };
+      const state: WebSettleState<TCtx> = { d: false, id: 0, c: ctx, r: resolve };
       dispatch.then(
         () => {
-          end(node, true);
+          end(state, true);
         },
         (error: unknown) => {
-          end(node, false, error);
+          end(state, false, error);
         }
       );
       if (turns === 0) {
-        push(node);
+        state.id = deadlines.registerArg(timeoutMs, onDeadline, state);
         return;
       }
       const step = (): void => {
-        if (node.d) return;
+        if (state.d) return;
         if (--turns > 0) {
-          void RESOLVED_PROMISE.then(step);
+          queueMicrotask(step);
           return;
         }
-        push(node);
+        state.id = deadlines.registerArg(timeoutMs, onDeadline, state);
       };
-      void RESOLVED_PROMISE.then(step);
+      queueMicrotask(step);
     });
   };
 }

@@ -19,7 +19,8 @@ export const DEFAULT_BODY_LIMIT = 1024 * 1024;
  * Shared utf-8 decoder: `decode()` without `{ stream: true }` is stateless, and
  * constructing a decoder per body read costs ~0.16 µs of pure overhead.
  */
-const UTF8_DECODER = new TextDecoder('utf-8');
+import { decodeTextBytes } from './text-decoder';
+
 const UTF8_ENCODER = new TextEncoder();
 const RESOLVED_UNDEFINED: Promise<undefined> = Promise.resolve(undefined);
 
@@ -162,7 +163,7 @@ export abstract class AbstractBodySource implements BodySource {
   }
 
   protected _decodeBytes(buffer: Uint8Array, encoding: string): string {
-    return (encoding === 'utf-8' ? UTF8_DECODER : new TextDecoder(encoding)).decode(buffer);
+    return decodeTextBytes(buffer, encoding);
   }
 
   protected _precheckTextWithin<T>(

@@ -45,15 +45,19 @@ export function getContentLength(
  * @returns Parsed length, or undefined when absent/invalid
  */
 export function parseContentLength(value: string | undefined): number | undefined {
-  if (!value) {
+  if (!value || value.length === 0) {
     return undefined;
   }
 
-  const parsed = parseInt(value, 10);
-  if (Number.isNaN(parsed) || parsed < 0) {
-    return undefined;
+  let acc = 0;
+  for (let i = 0; i < value.length; i++) {
+    const d = value.charCodeAt(i) - 48;
+    if (d < 0 || d > 9) {
+      return undefined;
+    }
+    acc = acc * 10 + d;
   }
-  return parsed;
+  return Number.isSafeInteger(acc) ? acc : undefined;
 }
 
 /**

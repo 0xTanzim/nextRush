@@ -20,14 +20,6 @@ function isFactory(source: AppSource<Application>): source is () => Application 
   return typeof source === 'function';
 }
 
-/**
- * Memoize an {@link AppSource} into a single resolved `Application`.
- *
- * @remarks
- * A factory that throws is not memoized as failed — the next call re-invokes
- * it, so a transient boot failure does not permanently poison the handler
- * (RFC-024 §8.7).
- */
 export function memoizeAppSource(source: AppSource<Application>): () => Promise<Application> {
   if (!isFactory(source)) {
     const app = source;

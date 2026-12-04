@@ -17,6 +17,7 @@
  */
 
 import type { Application } from '@nextrush/core';
+import { decodeTextBytes } from '@nextrush/runtime';
 import { createServerlessAdapter } from './adapter';
 import { gcf, type GcfEvent, type GcfResult } from './mappers/gcf';
 import { TEXT_CONTENT_TYPE, base64ToBytes, bytesToBase64 } from './mappers/_v2';
@@ -47,7 +48,7 @@ export function toGcfEvent(req: GcfHttpRequest): GcfEvent {
     if (req.rawBody !== undefined) {
       const contentType = firstHeaderValue(headers['content-type']) ?? '';
       const isText = req.rawBody.length === 0 || TEXT_CONTENT_TYPE.test(contentType);
-      body = isText ? new TextDecoder().decode(req.rawBody) : bytesToBase64(req.rawBody);
+      body = isText ? decodeTextBytes(req.rawBody) : bytesToBase64(req.rawBody);
       isBase64Encoded = !isText;
     } else if (typeof req.body === 'string') {
       body = req.body;
@@ -87,8 +88,10 @@ function firstHeaderValue(value: string | string[] | undefined): string | undefi
  */
 export function writeGcfResult(res: GcfHttpResponse, result: GcfResult): void {
   res.status(result.statusCode);
-  for (const [name, value] of Object.entries(result.headers)) {
-    res.setHeader(name, value);
+  const hdrs = result.headers;
+  for (const name in hdrs) {
+    const value = hdrs[name];
+    if (value !== undefined) res.setHeader(name, value);
   }
   if (result.cookies !== undefined && result.cookies.length > 0) {
     res.setHeader('Set-Cookie', result.cookies);

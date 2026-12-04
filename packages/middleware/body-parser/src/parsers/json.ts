@@ -199,9 +199,11 @@ function parseAndCheckJson(
     return undefined;
   }
 
-  // SIMD 4-indexOf prototype-pollution / unicode-escape gate (~50ns clean fast path).
+  // Single-char backslash gate avoids scanning for `\u` and proto keys on clean JSON payloads.
+  const bs = str.indexOf('\\');
   const hasEscapeOrProto =
-    str.includes('\\u') &&
+    bs !== -1 &&
+    str.indexOf('\\u', bs) !== -1 &&
     (str.includes('__proto__') ||
       str.includes('constructor') ||
       str.includes('prototype') ||

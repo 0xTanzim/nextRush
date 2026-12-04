@@ -20,7 +20,7 @@
 
 import type { Application } from '@nextrush/core';
 import { createFetchHandler as createEdgeFetchHandler } from '@nextrush/adapter-edge';
-import { v2ToRequest, type ApiGatewayV2Event } from './mappers/_v2';
+import { collectResponseHeaders, v2ToRequest, type ApiGatewayV2Event } from './mappers/_v2';
 import type { AppSource, ServerlessHandlerOptions } from './types';
 
 /** Minimal writable surface of the Lambda-provided response stream. */
@@ -84,12 +84,7 @@ export function createLambdaStreamingHandler(
   const inner: StreamingLambdaHandler = async (event, responseStream) => {
     const response = await engine(v2ToRequest(event));
 
-    const headers: Record<string, string> = {};
-    for (const [name, value] of response.headers.entries()) {
-      if (name.toLowerCase() === 'set-cookie') continue;
-      headers[name] = value;
-    }
-    const cookies = response.headers.getSetCookie();
+    const { headers, cookies } = collectResponseHeaders(response);
     const metadata: LambdaStreamMetadata = {
       statusCode: response.status,
       headers,

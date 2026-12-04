@@ -5,11 +5,11 @@
  * across Cloudflare Workers, Vercel Edge, Bun, Deno, and standard 1-arg fetch.
  *
  * @remarks
- * Extends {@link WebContextBase} (F-08, ADR-0010), composing the shared WebResponseBuilder
- * state machine, lazy `raw`/`signal`/`query`, streaming methods, and `RequestInputs`.
+ * Extends {@link WebContextBase} (F-08, ADR-0010), sharing response-building,
+ * lazy `raw`/`signal`/`query`, and streaming primitives.
  *
  * Employs RFC-044 getter override for `ctx.ip` to eliminate per-request closure
- * allocations on the hot path, and provides robust `waitUntil` delegation with
+ * allocations on the hot path, and provides `waitUntil` delegation with
  * unhandled rejection protection and deterministic promise tracking.
  *
  * @packageDocumentation
@@ -18,6 +18,12 @@
 import type { PlatformId, ProxyTrust } from '@nextrush/types';
 import { getRuntimePlatform } from './detection';
 import { getClientIp, getEdgeClientIp } from './headers';
+import {
+  drainTrackedPromises,
+  EMPTY_WAIT_UNTIL_PROMISES,
+  resolveGlobalWaitUntilContext,
+  trackBackgroundPromise,
+} from './wait-until';
 import { WebContextBase, type WebStreamRunners } from './web-context-base';
 
 /**
@@ -67,9 +73,6 @@ export interface UniversalContextOptions {
   /** Concrete stream runners for ctx.stream(), ctx.sse(), ctx.ndjson(). */
   streamRunners?: WebStreamRunners;
 }
-
-/** Shared empty promises array avoiding allocations when no tasks are tracked. */
-const EMPTY_PROMISES: readonly Promise<unknown>[] = Object.freeze([]);
 
 /** Shared resolved void promise avoiding allocations on fallback stream runner calls. */
 const RESOLVED_VOID: Promise<void> = Promise.resolve();
@@ -231,23 +234,12 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
    * suites and shutdown hooks can deterministically await settlement via {@link drainWaitUntil}.
    */
   waitUntil(promise: Promise<unknown>): void {
-    // 1. Direct host execution context (Cloudflare Workers, Vercel Edge 2nd arg)
     if (this.executionContext && typeof this.executionContext.waitUntil === 'function') {
       this.executionContext.waitUntil(promise);
       return;
     }
 
-    // 2. Vercel / Next.js global request context symbols
-    const getGlobalCtx = (key: string) =>
-      (
-        globalThis as unknown as Record<
-          symbol,
-          { get?: () => { waitUntil?: (p: Promise<unknown>) => void } }
-        >
-      )[Symbol.for(key)]?.get?.();
-    const globalContext =
-      getGlobalCtx('@vercel/request-context') ?? getGlobalCtx('@next/request-context');
-
+    const globalContext = resolveGlobalWaitUntilContext();
     if (globalContext && typeof globalContext.waitUntil === 'function') {
       globalContext.waitUntil(promise);
       return;
@@ -260,34 +252,26 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
       );
     }
 
-    // Shield against unhandled promise rejection crashing the runtime
-    promise.catch((err: unknown) => {
-      if ((this._uFlags & UFLAG_IS_PRODUCTION) === 0) {
-        console.error(
-          '[nextrush/universal] Unhandled rejection in ctx.waitUntil() background task:',
-          err
-        );
-      }
-    });
-
-    // Track promise for deterministic lifecycle drain and testing
-    (this._trackedPromises ??= []).push(promise);
+    this._trackedPromises = trackBackgroundPromise(
+      this._trackedPromises,
+      promise,
+      (this._uFlags & UFLAG_IS_PRODUCTION) !== 0,
+      'universal'
+    );
   }
 
   /**
    * Pending background tasks tracked when host lacks native execution context.
    */
   get pendingWaitUntils(): readonly Promise<unknown>[] {
-    return this._trackedPromises ?? EMPTY_PROMISES;
+    return this._trackedPromises ?? EMPTY_WAIT_UNTIL_PROMISES;
   }
 
   /**
    * Await settlement of all tracked background tasks.
    */
-  async drainWaitUntil(): Promise<void> {
-    if (this._trackedPromises && this._trackedPromises.length > 0) {
-      await Promise.allSettled(this._trackedPromises);
-    }
+  drainWaitUntil(): Promise<void> {
+    return drainTrackedPromises(this._trackedPromises);
   }
 }
 

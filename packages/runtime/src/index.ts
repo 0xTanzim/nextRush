@@ -150,5 +150,22 @@ export type {
   UniversalExecutionContext,
 } from './universal-context';
 
-export { memoizeAppSource } from './memoize-app';
+export { memoizeAppSource, resolveAppSourceSync } from './memoize-app';
+export {
+  createLoadShedder,
+  createServiceUnavailableResponse,
+  SERVICE_UNAVAILABLE_JSON,
+  type LoadShedder,
+  type LoadSheddingOptions,
+} from './load-shedder';
+export { wireGracefulShutdown, type GracefulShutdownOptions } from './graceful-shutdown';
+export {
+  drainTrackedPromises,
+  EMPTY_WAIT_UNTIL_PROMISES,
+  resolveGlobalWaitUntilContext,
+  trackBackgroundPromise,
+} from './wait-until';
+export { decodeTextBytes } from './text-decoder';
+export { parseTargetInto, TARGET_SLOT } from './request-target';
+export type { ClientAddress } from './web-context-base';
 

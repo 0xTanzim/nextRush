@@ -26,6 +26,7 @@ declare global {
     onError?: (error: unknown) => Response | Promise<Response>;
     cert?: string;
     key?: string;
+    reusePort?: boolean;
   }
 
   /** Per-request connection info passed by `Deno.serve`. */

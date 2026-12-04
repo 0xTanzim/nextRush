@@ -8,7 +8,7 @@
  */
 
 import type { EventMapper } from '../types';
-import { TEXT_CONTENT_TYPE, base64ToBytes, bytesToBase64 } from './_v2';
+import { base64ToBytes, collectResponseHeaders, readResponsePayload } from './_v2';
 
 /** API Gateway v1 (REST API) event (payload format 1.0) and ALB event. */
 export interface ApiGatewayV1Event {
@@ -37,14 +37,20 @@ export interface ApiGatewayV1Result {
 }
 
 function buildQueryString(event: ApiGatewayV1Event): string {
-  const params = new URLSearchParams();
   const multi = event.multiValueQueryStringParameters;
+  const single = event.queryStringParameters;
+  if (!multi && !single) return '';
+  const params = new URLSearchParams();
   if (multi) {
-    for (const [key, values] of Object.entries(multi)) {
-      for (const value of values ?? []) params.append(key, value);
+    for (const key in multi) {
+      const values = multi[key];
+      if (values !== undefined) {
+        for (const value of values) params.append(key, value);
+      }
     }
-  } else if (event.queryStringParameters) {
-    for (const [key, value] of Object.entries(event.queryStringParameters)) {
+  } else if (single) {
+    for (const key in single) {
+      const value = single[key];
       if (value !== undefined) params.append(key, value);
     }
   }
@@ -65,11 +71,13 @@ function toRequest(event: ApiGatewayV1Event): Request {
 
   const headers = new Headers();
   if (event.multiValueHeaders) {
-    for (const [name, values] of Object.entries(event.multiValueHeaders)) {
-      for (const value of values ?? []) headers.append(name, value);
+    for (const name in event.multiValueHeaders) {
+      const values = event.multiValueHeaders[name];
+      if (values !== undefined) for (const value of values) headers.append(name, value);
     }
   } else if (event.headers) {
-    for (const [name, value] of Object.entries(event.headers)) {
+    for (const name in event.headers) {
+      const value = event.headers[name];
       if (value !== undefined) headers.set(name, value);
     }
   }
@@ -88,18 +96,9 @@ function toRequest(event: ApiGatewayV1Event): Request {
 }
 
 async function fromResponse(response: Response, event?: ApiGatewayV1Event): Promise<ApiGatewayV1Result> {
-  const headers: Record<string, string> = {};
-  for (const [name, value] of response.headers.entries()) {
-    if (name.toLowerCase() === 'set-cookie') continue;
-    headers[name] = value;
-  }
-  // v1 carries multiple Set-Cookie via multiValueHeaders.
-  const setCookies = response.headers.getSetCookie();
+  const { headers, cookies: setCookies } = collectResponseHeaders(response);
   const multiValueHeaders = setCookies.length > 0 ? { 'set-cookie': setCookies } : undefined;
-
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  const contentType = response.headers.get('content-type') ?? '';
-  const isText = bytes.length === 0 || TEXT_CONTENT_TYPE.test(contentType);
+  const { body, isBase64Encoded } = await readResponsePayload(response);
 
   const isAlb = event?.requestContext?.elb !== undefined;
   const statusDescription = isAlb
@@ -111,8 +110,8 @@ async function fromResponse(response: Response, event?: ApiGatewayV1Event): Prom
     ...(statusDescription !== undefined ? { statusDescription } : {}),
     headers,
     ...(multiValueHeaders !== undefined ? { multiValueHeaders } : {}),
-    body: isText ? new TextDecoder().decode(bytes) : bytesToBase64(bytes),
-    isBase64Encoded: !isText,
+    body,
+    isBase64Encoded,
   };
 }
 

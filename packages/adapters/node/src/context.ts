@@ -32,6 +32,7 @@ import type {
   WebStreamLike,
 } from '@nextrush/types';
 import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
+import { pipeline } from 'node:stream';
 import { createEmptyBodySource, NodeBodySource } from './body-source';
 import { pumpWebStreamToRes } from './stream-pump';
 
@@ -103,11 +104,11 @@ function toNodeError(err: unknown): Error {
 
 /**
  * Exact UTF-8 byte length without invoking Node's native `Buffer.byteLength` binding
- * on short ASCII payloads (threshold `24` aligns with V8 string-encoding crossover).
+ * on short ASCII payloads (threshold `18` aligns with Node 26 V8 string-encoding crossover).
  */
 function utf8ByteLength(str: string): number {
   const len = str.length;
-  if (len > 24) return Buffer.byteLength(str);
+  if (len > 18) return Buffer.byteLength(str);
   for (let i = 0; i < len; i++) {
     if (str.charCodeAt(i) >= 0x80) return Buffer.byteLength(str);
   }
@@ -121,8 +122,12 @@ function writeJsonHead(
 ): OutgoingHttpHeaders {
   const byteLen = String(utf8ByteLength(body));
   // eslint-disable-next-line @typescript-eslint/unbound-method
-  const wh = res.writeHead as unknown as Record<symbol, boolean | undefined>;
-  if (!draining && (wh[NEXTRUSH_DRAIN_WH] === true || wh === (ORIG_NODE_WRITE_HEAD as unknown))) {
+  const wh = res.writeHead as unknown;
+  if (
+    !draining &&
+    (wh === (ORIG_NODE_WRITE_HEAD as unknown) ||
+      (wh as Record<symbol, boolean | undefined>)[NEXTRUSH_DRAIN_WH] === true)
+  ) {
     SHARED_JSON_HEAD['Content-Length'] = byteLen;
     return SHARED_JSON_HEAD;
   }
@@ -489,27 +494,18 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     return headers;
   }
 
-  /** Adapt a Node-style readable into the response, committing at the pipe. */
   private sendNodeStream(data: NodeStreamLike, hasContentType: boolean): void {
-    const stream = data as {
-      pipe(dest: ServerResponse): void;
-      on(event: string, listener: (err: Error) => void): void;
-      destroy?(err?: Error): void;
-    };
+    const stream = data as unknown as NodeJS.ReadableStream;
+    if (typeof (stream as { on?: unknown }).on !== 'function') {
+      throw new TypeError('Invalid Node stream');
+    }
     const res = this._res;
-
-    // Wiring happens before committing: `.on` is only proven present by its own
-    // call, so a duck-typed object carrying `pipe` and nothing else must not be
-    // able to leave a response marked sent and never written.
-    stream.on('error', (err: Error) => {
-      this.writeStreamError(res, err);
-    });
-    res.on('close', () => {
-      if (stream.destroy) stream.destroy();
-    });
-
     this.prepareStreamOut(hasContentType);
-    stream.pipe(res);
+    pipeline(stream, res, (err) => {
+      if (err && err.name !== 'AbortError' && err.code !== 'ERR_STREAM_PREMATURE_CLOSE') {
+        this.writeStreamError(res, err);
+      }
+    });
   }
 
   private writeStreamError(res: ServerResponse, err: unknown, withJson = true): void {

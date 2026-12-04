@@ -17,7 +17,7 @@
  */
 
 import type { Application } from '@nextrush/core';
-import { createWebRunner, memoizeAppSource } from '@nextrush/runtime';
+import { createWebRunner, memoizeAppSource, resolveAppSourceSync } from '@nextrush/runtime';
 import type { AdapterContextFactory, AppSource, FetchAdapter, PlatformId, ProxyTrust } from '@nextrush/types';
 import { createEdgeContext, EdgeContext, type EdgeExecutionContext } from './context';
 
@@ -117,22 +117,33 @@ export type FetchHandler = (
  * export default createFetchHandler(app);
  * ```
  */
+const EMPTY_EDGE_EXTRAS: EdgeExtras = Object.freeze({});
+
 export function createFetchHandler(
   appSource: AppSource<Application>,
   options: FetchHandlerOptions = {}
 ): FetchHandler {
-  const getApp = memoizeAppSource(appSource);
+  const syncApp = resolveAppSourceSync(appSource);
+  let cachedRun: ((request: Request, extras: EdgeExtras) => Response | Promise<Response>) | undefined =
+    syncApp !== undefined ? createEdgeRunner(syncApp, options) : undefined;
+  const getApp = syncApp === undefined ? memoizeAppSource(appSource) : undefined;
   let runnerPromise: Promise<((request: Request, extras: EdgeExtras) => Response | Promise<Response>)> | undefined;
 
-  return async (request: Request, executionContext?: EdgeExecutionContext): Promise<Response> => {
-    runnerPromise ??= getApp()
-      .then((app) => createEdgeRunner(app, options))
+  return (request: Request, executionContext?: EdgeExecutionContext): Response | Promise<Response> => {
+    const extras = executionContext !== undefined ? { executionContext } : EMPTY_EDGE_EXTRAS;
+    if (cachedRun !== undefined) {
+      return cachedRun(request, extras);
+    }
+    runnerPromise ??= (getApp ?? memoizeAppSource(appSource))()
+      .then((app) => {
+        cachedRun = createEdgeRunner(app, options);
+        return cachedRun;
+      })
       .catch((err: unknown) => {
         runnerPromise = undefined;
         throw err;
       });
-    const run = await runnerPromise;
-    return run(request, { executionContext });
+    return runnerPromise.then((run) => run(request, extras));
   };
 }
 
@@ -222,19 +233,28 @@ export function createCloudflareHandler<Env = Record<string, unknown>>(
   appSource: AppSource<Application>,
   options: FetchHandlerOptions = {}
 ): { fetch: CloudflareFetchHandler<Env> } {
-  const getApp = memoizeAppSource(appSource);
+  const syncApp = resolveAppSourceSync(appSource);
+  let cachedRun: ((request: Request, extras: EdgeExtras) => Response | Promise<Response>) | undefined =
+    syncApp !== undefined ? createEdgeRunner(syncApp, options) : undefined;
+  const getApp = syncApp === undefined ? memoizeAppSource(appSource) : undefined;
   let runnerPromise: Promise<((request: Request, extras: EdgeExtras) => Response | Promise<Response>)> | undefined;
 
   return {
-    fetch: async (request: Request, env: Env, ctx: EdgeExecutionContext): Promise<Response> => {
-      runnerPromise ??= getApp()
-        .then((app) => createEdgeRunner(app, options))
+    fetch: (request: Request, env: Env, ctx: EdgeExecutionContext): Response | Promise<Response> => {
+      const extras: EdgeExtras = { executionContext: ctx, env };
+      if (cachedRun !== undefined) {
+        return cachedRun(request, extras);
+      }
+      runnerPromise ??= (getApp ?? memoizeAppSource(appSource))()
+        .then((app) => {
+          cachedRun = createEdgeRunner(app, options);
+          return cachedRun;
+        })
         .catch((err: unknown) => {
           runnerPromise = undefined;
           throw err;
         });
-      const run = await runnerPromise;
-      return run(request, { executionContext: ctx, env });
+      return runnerPromise.then((run) => run(request, extras));
     },
   };
 }

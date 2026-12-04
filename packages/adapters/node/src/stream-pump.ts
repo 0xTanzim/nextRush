@@ -13,7 +13,7 @@ import { RESOLVED_PROMISE } from '@nextrush/types';
 import type { ServerResponse } from 'node:http';
 
 /** Wait for `res` to drain, settling early on socket disconnect or error. */
-export function waitForDrainOrDisconnect(res: ServerResponse): Promise<void> {
+function waitForDrainOrDisconnect(res: ServerResponse): Promise<void> {
   if (!res.writableNeedDrain && !res.destroyed) {
     return RESOLVED_PROMISE;
   }

@@ -119,28 +119,24 @@ export class NodeBodySource extends AbstractBodySource {
       return Promise.reject(rejectMapped(new RequestAbortedError(), onReadError));
     }
 
-    // Accumulate via event listeners rather than `for await…of`: this avoids the
-    // async-iterator + per-chunk promise allocation of iterating an IncomingMessage,
-    // while a single-settle guard (D2) and explicit cleanup preserve every observable
-    // behavior — limits, error propagation, client-disconnect rejection, and no leaks.
     return new Promise<T>((resolve, reject) => {
       let firstChunk: Buffer | undefined;
       let extraChunks: Buffer[] | undefined;
       let totalLength = 0;
       let settled = false;
 
-      const finish = (): boolean => {
+      const cleanup = (): boolean => {
         if (settled) return false;
         settled = true;
         req.off('data', onData);
         req.off('end', onEnd);
-        req.off('error', settleReject);
-        req.off('close', onClose);
+        req.off('error', onAbort);
+        req.off('close', onAbort);
         return true;
       };
 
-      const settleReject = (err: Error): void => {
-        if (finish()) reject(rejectMapped(err, onReadError));
+      const onAbort = (err?: Error): void => {
+        if (cleanup()) reject(rejectMapped(err ?? new RequestAbortedError(), onReadError));
       };
 
       const onData = (rawChunk: unknown): void => {
@@ -148,13 +144,13 @@ export class NodeBodySource extends AbstractBodySource {
         try {
           chunk = chunkToBuffer(rawChunk);
         } catch (err) {
-          settleReject(rejectMapped(err));
+          onAbort(rejectMapped(err));
           req.destroy();
           return;
         }
         totalLength += chunk.length;
         if (totalLength > limit_) {
-          settleReject(this._oversizedError(limit_, totalLength));
+          onAbort(this._oversizedError(limit_, totalLength));
           req.pause();
           return;
         }
@@ -163,20 +159,8 @@ export class NodeBodySource extends AbstractBodySource {
         else extraChunks = [firstChunk, chunk];
       };
 
-      const resolveText = (text: string): void => {
-        if (transform === undefined) {
-          resolve(text as unknown as T);
-          return;
-        }
-        try {
-          resolve(transform(text));
-        } catch (err: unknown) {
-          reject(rejectMapped(err));
-        }
-      };
-
       const onEnd = (): void => {
-        if (!finish()) return;
+        if (!cleanup()) return;
         const buf =
           extraChunks !== undefined
             ? Buffer.concat(extraChunks)
@@ -188,21 +172,26 @@ export class NodeBodySource extends AbstractBodySource {
                 ? firstChunk
                 : Buffer.concat([firstChunk]);
         if (asText) {
-          resolveText((this._cachedText = buf.toString('utf8')));
+          const text = (this._cachedText = buf.toString('utf8'));
+          if (transform === undefined) {
+            resolve(text as unknown as T);
+            return;
+          }
+          try {
+            resolve(transform(text));
+          } catch (err: unknown) {
+            reject(rejectMapped(err));
+          }
           return;
         }
         this._cachedBuffer = buf;
         resolve(buf as unknown as T);
       };
 
-      const onClose = (): void => {
-        settleReject(new RequestAbortedError());
-      };
-
       req.on('data', onData);
       req.on('end', onEnd);
-      req.on('error', settleReject);
-      req.on('close', onClose);
+      req.on('error', onAbort);
+      req.on('close', onAbort);
     });
   }
 

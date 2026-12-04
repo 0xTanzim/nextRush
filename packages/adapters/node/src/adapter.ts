@@ -9,6 +9,7 @@
 import type { Application, Logger } from '@nextrush/core';
 import {
   createBootGate,
+  createLoadShedder,
   DeadlineScheduler,
   DEFAULT_BODY_LIMIT,
   DEFAULT_KEEP_ALIVE_TIMEOUT_MS,
@@ -16,6 +17,9 @@ import {
   DEFAULT_TIMEOUT_MS,
   normalizeStartupError,
   SETTLE_TURNS,
+  wireGracefulShutdown,
+  type GracefulShutdownOptions,
+  type LoadSheddingOptions,
 } from '@nextrush/runtime';
 import {
   DISPATCH_SETTLED_SYNC,
@@ -183,34 +187,7 @@ export interface ServeOptions {
   gracefulShutdown?: boolean | GracefulShutdownOptions;
 }
 
-export interface LoadSheddingOptions {
-  /** Event-loop delay threshold in milliseconds before shedding with 503. @default 50 */
-  maxEventLoopDelayMs?: number;
-  /** Fraction of total host RAM (`rss / os.totalmem()`) above which to shed. @default undefined */
-  maxRssRatio?: number;
-  /** Request paths always allowed through during overload. @default ['/livez', '/readyz'] */
-  bypassPaths?: readonly string[];
-}
-
-/**
- * Explicit override shape for {@link ServeOptions.gracefulShutdown}.
- */
-export interface GracefulShutdownOptions {
-  /**
-   * Signals that trigger the drain-and-exit sequence.
-   * @default ['SIGTERM', 'SIGINT']
-   */
-  signals?: readonly NodeJS.Signals[];
-
-  /**
-   * Drain timeout in milliseconds for the signal-triggered path. Falls back to
-   * {@link ServeOptions.shutdownTimeout} when omitted.
-   */
-  timeout?: number;
-}
-
-/** Default signal set for {@link ServeOptions.gracefulShutdown} when `true`. */
-const DEFAULT_GRACEFUL_SHUTDOWN_SIGNALS: readonly NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
+export type { GracefulShutdownOptions, LoadSheddingOptions };
 
 export interface ServerInstance {
   /** Node.js HTTP server (plain `http.Server` or `http2.Http2SecureServer`) */
@@ -348,16 +325,6 @@ function createNodeHandler(
   let handler = boot.handler;
   let syncDispatchSafe = app.syncDispatchSafe;
 
-  /**
-   * Answer a request that never reached the handler (boot failure) the same way
-   * a handler rejection is answered. Factory-scoped so the one-off cold path
-   * allocates no closure of its own.
-   */
-  const failRequest = (res: ServerResponse, error: unknown): void => {
-    logger.error('Request error:', error);
-    endJson(res, 500, 'Internal Server Error');
-  };
-
   const bootAndDispatch = (req: IncomingMessage, res: ServerResponse): void => {
     boot.ensure().then(
       (booted) => {
@@ -366,19 +333,24 @@ function createNodeHandler(
         listener(req, res);
       },
       (error: unknown) => {
-        failRequest(res, error);
+        logger.error('Request error:', error);
+        endJson(res, 500, 'Internal Server Error');
       }
     );
   };
 
-  const finishOrSettleAsync = (
-    ctx: NodeContext,
-    res: ServerResponse,
-    handlerPromise: Promise<void>
-  ): void => {
+  const listener = (req: IncomingMessage, res: ServerResponse): void => {
+    if (handler === undefined) {
+      bootAndDispatch(req, res);
+      return;
+    }
+
+    const ctx = createNodeContext(req, res, contextOptions);
+    const handlerPromise = handler(ctx);
     if (
       handlerPromise === RESOLVED_PROMISE &&
-      (ctx.responded ||
+      (syncDispatchSafe ||
+        ctx.responded ||
         (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)
     ) {
       ctx.flushResponse();
@@ -393,21 +365,6 @@ function createNodeHandler(
       disableHandlerTimeoutRace,
       deadlines
     );
-  };
-
-  const listener = (req: IncomingMessage, res: ServerResponse): void => {
-    if (handler === undefined) {
-      bootAndDispatch(req, res);
-      return;
-    }
-
-    const ctx = createNodeContext(req, res, contextOptions);
-    const handlerPromise = handler(ctx);
-    if (handlerPromise === RESOLVED_PROMISE && syncDispatchSafe) {
-      ctx.flushResponse();
-      return;
-    }
-    finishOrSettleAsync(ctx, res, handlerPromise);
   };
 
   return listener;
@@ -457,34 +414,6 @@ function endJson(
   }
 }
 
-function createLoadShedder(cfg: boolean | LoadSheddingOptions | undefined) {
-  if (!cfg) return undefined;
-  const opts = cfg === true ? {} : cfg;
-  const maxDelay = opts.maxEventLoopDelayMs ?? 50;
-  const maxRss = opts.maxRssRatio;
-  const bypass = new Set(opts.bypassPaths ?? ['/livez', '/readyz']);
-  const memCap = maxRss !== undefined ? totalmem() * maxRss : 0;
-  let expectedAt = performance.now() + 25;
-  let overloaded = false;
-  const timer = setInterval(() => {
-    const now = performance.now();
-    overloaded = now - expectedAt > maxDelay;
-    expectedAt = now + 25;
-  }, 25);
-  (timer as unknown as { unref?: () => void }).unref?.();
-  return {
-    stop: (): void => {
-      clearInterval(timer);
-    },
-    sheds: (rawUrl: string): boolean => {
-      const q = rawUrl.indexOf('?');
-      if (bypass.has(q === -1 ? rawUrl : rawUrl.slice(0, q))) return false;
-      if (overloaded || performance.now() - expectedAt > maxDelay) return true;
-      return memCap > 0 && process.memoryUsage().rss > memCap;
-    },
-  };
-}
-
 async function drainAndClose(
   server: Server,
   app: Application,
@@ -507,64 +436,7 @@ async function drainAndClose(
       res();
     });
   });
-  // 2. Destroy extensions after server is fully drained. Bound teardown by the
-  // same shutdownTimeout budget so a hung extension destroy() cannot outlast
-  // the drain (F-02, D1, RFC-022/ADR-0012).
   await app.close({ timeout: shutdownTimeout });
-}
-
-/**
- * Build the `close()` returned by {@link serve}, optionally wiring OS signals to invoke
- * it per {@link ServeOptions.gracefulShutdown} (design.md D1-D3).
- *
- * When `gracefulShutdown` is omitted/falsy, this is a no-op wrapper: no signal handler
- * is installed, and `close()` behaves exactly as it did before this option existed.
- *
- * When truthy, a signal handler is registered for each configured signal; each handler
- * calls this SAME `drainAndClose`, then all of this call's handlers are removed —
- * whether shutdown was triggered by a signal or by the caller invoking `close()`
- * directly — so repeated `serve()`/`close()` cycles in one process never accumulate
- * duplicate listeners (T010 1.3).
- */
-function buildCloseWithGracefulShutdown(
-  server: Server,
-  app: Application,
-  shutdownTimeout: number,
-  gracefulShutdown: ServeOptions['gracefulShutdown'],
-  drainState: DrainState,
-  stopShedder?: () => void
-): () => Promise<void> {
-  if (!gracefulShutdown) {
-    return () => drainAndClose(server, app, shutdownTimeout, drainState, stopShedder);
-  }
-
-  const config = gracefulShutdown === true ? {} : gracefulShutdown;
-  const signals = config.signals ?? DEFAULT_GRACEFUL_SHUTDOWN_SIGNALS;
-  const effectiveTimeout = config.timeout ?? shutdownTimeout;
-
-  let drainPromise: Promise<void> | undefined;
-  const removeSignalHandlers = (): void => {
-    for (const signal of signals) {
-      process.removeListener(signal, onSignal);
-    }
-  };
-
-  const onSignal = (): void => {
-    void runClose();
-  };
-
-  const runClose = (): Promise<void> => {
-    drainPromise ??= drainAndClose(server, app, effectiveTimeout, drainState, stopShedder).finally(
-      removeSignalHandlers
-    );
-    return drainPromise;
-  };
-
-  for (const signal of signals) {
-    process.once(signal, onSignal);
-  }
-
-  return runClose;
 }
 
 /**
@@ -594,6 +466,7 @@ function buildCloseWithGracefulShutdown(
 export async function serve(app: Application, options: ServeOptions = {}): Promise<ServerInstance> {
   const {
     port = 8080,
+    host = '0.0.0.0',
     onListen,
     onError,
     timeout = DEFAULT_TIMEOUT_MS,
@@ -605,8 +478,6 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     reusePort,
   } = options;
 
-  const host = options.host ?? '0.0.0.0';
-
   const logger = options.logger ?? app.logger;
 
   // Boot extensions before building the request handler (deferred boot barrier).
@@ -614,10 +485,10 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
 
   const drainState: DrainState = { draining: false };
   const handler = createNodeHandler(app, { logger, timeout }, undefined, drainState);
-  const shedder = createLoadShedder(options.loadShedding);
-  const httpHandler = shedder
+  let shedder: ReturnType<typeof createLoadShedder>;
+  const httpHandler = options.loadShedding
     ? (req: IncomingMessage, res: ServerResponse): void => {
-        if (shedder.sheds(req.url ?? '/')) {
+        if (shedder?.sheds(req.url ?? '/')) {
           endJson(res, 503, 'Service Unavailable', { 'Retry-After': '1' });
           return;
         }
@@ -671,6 +542,9 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
       });
 
       app.start();
+      if (options.loadShedding) {
+        shedder = createLoadShedder(options.loadShedding, totalmem());
+      }
 
       // Use actual address from server (handles port 0 auto-assignment)
       const addr = server.address();
@@ -688,13 +562,8 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
         port: actualPort,
         host: actualHost,
         address: () => info,
-        close: buildCloseWithGracefulShutdown(
-          server,
-          app,
-          shutdownTimeout,
-          gracefulShutdown,
-          drainState,
-          shedder?.stop
+        close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
+          drainAndClose(server, app, effectiveTimeout, drainState, shedder?.stop)
         ),
       });
     };
