@@ -1,4 +1,5 @@
 import type { Algorithm, RateLimitInfo, RateLimitStore } from '../types';
+import type { MemoryStore } from '../stores';
 
 /**
  * Fixed Window Counter Algorithm
@@ -23,6 +24,58 @@ import type { Algorithm, RateLimitInfo, RateLimitStore } from '../types';
  */
 export class FixedWindowAlgorithm implements Algorithm {
   readonly name = 'fixed-window' as const;
+
+  /** @internal */
+  consumeSync(
+    key: string,
+    limit: number,
+    windowMs: number,
+    store: MemoryStore
+  ): RateLimitInfo {
+    const now = Date.now();
+    const windowStart = Math.floor(now / windowMs) * windowMs;
+    const windowKey = `${key}:${windowStart}`;
+
+    const entry = store.getSync(windowKey, now);
+    let count: number;
+
+    if (entry === undefined || entry.windowStart !== windowStart) {
+      count = 1;
+    } else {
+      count = entry.count + 1;
+    }
+
+    const allowed = count <= limit;
+    if (!allowed) {
+      count = entry?.count ?? limit;
+    }
+
+    const expiresAt = now + windowMs;
+    if (entry !== undefined) {
+      entry.count = count;
+      entry.windowStart = windowStart;
+      entry.expiresAt = expiresAt;
+    } else {
+      store.setSync(windowKey, {
+        count,
+        windowStart,
+        expiresAt,
+      });
+    }
+
+    const resetTime = Math.ceil((windowStart + windowMs) / 1000);
+    const resetIn = Math.max(0, Math.ceil((windowStart + windowMs - now) / 1000));
+
+    return {
+      allowed,
+      limit,
+      remaining: Math.max(0, limit - count),
+      resetTime,
+      resetIn,
+      key,
+      current: count,
+    };
+  }
 
   async consume(
     key: string,

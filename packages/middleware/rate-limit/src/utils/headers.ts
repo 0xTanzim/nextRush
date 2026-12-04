@@ -21,6 +21,82 @@ export const LEGACY_HEADERS = {
   RESET: 'X-RateLimit-Reset',
 } as const;
 
+const INT_STR_CACHE: readonly string[] = Array.from({ length: 4096 }, (_, i) => String(i));
+
+export function fastIntStr(n: number): string {
+  const v = n <= 0 ? 0 : n;
+  return v < 4096 ? INT_STR_CACHE[v]! : String(v);
+}
+
+let lastEpochSec = -1;
+let lastEpochSecStr = '';
+
+function fastEpochStr(sec: number): string {
+  if (sec === lastEpochSec) return lastEpochSecStr;
+  lastEpochSec = sec;
+  return (lastEpochSecStr = String(sec));
+}
+
+export type RateLimitHeaderWriter = (
+  ctx: Context,
+  limit: number,
+  remaining: number,
+  resetTime: number,
+  resetIn: number,
+  allowed: boolean
+) => void;
+
+/** @internal Precompiled string-only header writer avoiding Number->String fallback in Context.set(). */
+export function createRateLimitHeaderWriter(options: {
+  standardHeaders: boolean;
+  legacyHeaders: boolean;
+  includeRetryAfter: boolean;
+  draftIetfHeaders: boolean;
+  windowMs: number;
+  defaultLimit: number;
+}): RateLimitHeaderWriter {
+  const { standardHeaders, legacyHeaders, includeRetryAfter, draftIetfHeaders, windowMs, defaultLimit } =
+    options;
+  const windowSec = Math.ceil(windowMs / 1000);
+  const defaultLimitStr = fastIntStr(defaultLimit);
+  const defaultPolicyStr = `${defaultLimitStr};w=${windowSec}`;
+
+  return (
+    ctx: Context,
+    limit: number,
+    remaining: number,
+    resetTime: number,
+    resetIn: number,
+    allowed: boolean
+  ): void => {
+    const limitStr = limit === defaultLimit ? defaultLimitStr : fastIntStr(limit);
+    const remStr = fastIntStr(remaining);
+
+    if (legacyHeaders) {
+      ctx.set(LEGACY_HEADERS.LIMIT, limitStr);
+      ctx.set(LEGACY_HEADERS.REMAINING, remStr);
+      ctx.set(LEGACY_HEADERS.RESET, fastEpochStr(resetTime));
+    }
+
+    if (standardHeaders) {
+      ctx.set(STANDARD_HEADERS.LIMIT, limitStr);
+      ctx.set(STANDARD_HEADERS.REMAINING, remStr);
+      ctx.set(STANDARD_HEADERS.RESET, fastIntStr(resetIn));
+    }
+
+    if (draftIetfHeaders) {
+      ctx.set(
+        STANDARD_HEADERS.POLICY,
+        limit === defaultLimit ? defaultPolicyStr : `${limitStr};w=${windowSec}`
+      );
+    }
+
+    if (includeRetryAfter && !allowed) {
+      ctx.set('Retry-After', fastIntStr(Math.ceil(resetIn)));
+    }
+  };
+}
+
 /**
  * Set rate limit headers on response
  */
@@ -43,24 +119,28 @@ export function setRateLimitHeaders(
     windowMs = 60_000,
   } = options;
 
+  const limitStr = fastIntStr(info.limit);
+  const remStr = fastIntStr(info.remaining);
+  const resetInVal = Math.ceil(info.resetIn);
+
   if (legacyHeaders) {
-    ctx.set(LEGACY_HEADERS.LIMIT, info.limit);
-    ctx.set(LEGACY_HEADERS.REMAINING, Math.max(0, info.remaining));
-    ctx.set(LEGACY_HEADERS.RESET, info.resetTime);
+    ctx.set(LEGACY_HEADERS.LIMIT, limitStr);
+    ctx.set(LEGACY_HEADERS.REMAINING, remStr);
+    ctx.set(LEGACY_HEADERS.RESET, fastEpochStr(info.resetTime));
   }
 
   if (standardHeaders) {
-    ctx.set(STANDARD_HEADERS.LIMIT, info.limit);
-    ctx.set(STANDARD_HEADERS.REMAINING, Math.max(0, info.remaining));
-    ctx.set(STANDARD_HEADERS.RESET, info.resetIn);
+    ctx.set(STANDARD_HEADERS.LIMIT, limitStr);
+    ctx.set(STANDARD_HEADERS.REMAINING, remStr);
+    ctx.set(STANDARD_HEADERS.RESET, fastIntStr(info.resetIn));
   }
 
   if (draftIetfHeaders) {
     const windowSec = Math.ceil(windowMs / 1000);
-    ctx.set(STANDARD_HEADERS.POLICY, `${info.limit};w=${windowSec}`);
+    ctx.set(STANDARD_HEADERS.POLICY, `${limitStr};w=${windowSec}`);
   }
 
   if (includeRetryAfter && !info.allowed) {
-    ctx.set('Retry-After', Math.ceil(info.resetIn));
+    ctx.set('Retry-After', fastIntStr(resetInVal));
   }
 }
