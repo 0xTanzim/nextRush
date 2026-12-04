@@ -93,9 +93,9 @@ A feature is not portable merely because it compiles on multiple runtimes. Its b
 
 ---
 
-## 5. Implementation quality and comments
+## 5. Implementation Quality and Comments
 
-### Code and types
+### Code and Types
 
 - Prefer small modules/functions with one responsibility, early returns, and shallow nesting. Avoid boolean-flag parameters; use separate operations or a named options object when appropriate.
 - Keep one implementation per contract. Avoid circular imports, side-effectful barrel files, hidden coupling, and abstractions without a clear benefit or boundary.
@@ -109,16 +109,17 @@ A feature is not portable merely because it compiles on multiple runtimes. Its b
 
 ### Strict Source Code Comment Policy
 
-- **No unnecessary comments.** Source code must remain minimal, self-explanatory, and free of redundant explanations.
-- **No inline documentation.** Do not write inline comments, line comments, block comments, JSDoc, TSDoc, or docstrings to explain functions, classes, variables, parameters, properties, types, or implementation details.
-- **No code narration.** Never describe what a statement, function, condition, loop, or expression does. Names, types, structure, and tests must communicate behavior.
-- **No decorative comments.** Remove divider banners, section markers, historical notes, phase labels, temporary notes, commented-out code, and obsolete TODO/FIXME comments.
-- **No duplicated documentation.** API descriptions, usage instructions, implementation explanations, and architectural documentation belong in external Markdown documentation, not source files.
-- **Minimal exception policy.** Source comments are permitted only when essential information cannot be represented clearly through code, types, or tests, such as critical invariants, security constraints, compatibility requirements, runtime quirks, or non-obvious correctness conditions. Every retained comment must be concise and explain WHY.
-- **Preserve mandatory directives.** Never remove required compiler/linter directives, suppression annotations, shebangs, generated-file notices, or legal/copyright notices.
-- **Mandatory cleanup on every iteration.** Whenever an agent creates, modifies, reviews, or refactors a source file, it MUST inspect the affected file and remove all unnecessary, redundant, outdated, misleading, and prohibited comments. Apply the same cleanup to surrounding touched code.
-- **No comment accumulation.** Never introduce unnecessary comments in new code or reintroduce comments removed by previous cleanup. Update existing comments whenever their underlying invariant changes.
-- **Verification.** Comment cleanup MUST NOT alter runtime behavior, public API contracts, compiler behavior, or required tooling directives. Run the relevant checks after modifications.
+- **No unnecessary comments.** Prefer self-explanatory code, clear names, types, contracts, and tests.
+- **No code narration.** Do not write comments that repeat obvious implementation details, explain what code already expresses, or duplicate type information.
+- **No decorative or obsolete comments.** Remove section banners, commented-out code, historical notes, and stale TODO/FIXME comments.
+- **No redundant documentation.** Keep general architecture, usage instructions, and design explanations in external documentation rather than duplicating them in source files.
+- **Preserve meaningful WHY comments.** Allow concise comments for non-obvious invariants, security constraints, concurrency, resource lifecycles, compatibility requirements, runtime quirks, and correctness conditions.
+- **Public API documentation is allowed** when JSDoc/TSDoc communicates meaningful information not already clear from types and signatures.
+- **Preserve mandatory directives.** Keep required compiler/linter directives, suppression annotations, shebangs, generated-file notices, and legal/copyright notices. Never remove them without verifying their purpose.
+- **Comments are not ground truth.** Verify relevant comments against implementation, types, contracts, and tests. Never blindly trust potentially outdated or misleading explanations.
+- **Mandatory cleanup.** Whenever an agent creates, modifies, reviews, or refactors a source file, it MUST inspect affected code and remove unnecessary, redundant, outdated, or misleading comments. Do not expand cleanup into unrelated files.
+- **No comment accumulation.** Never introduce unnecessary comments or reintroduce previously removed ones. Keep retained comments accurate when implementation changes.
+- **Verification.** Comment cleanup MUST NOT unintentionally change runtime behavior, public API contracts, or tooling behavior. Run relevant checks after modifications.
 ---
 
 ## 6. Performance engineering

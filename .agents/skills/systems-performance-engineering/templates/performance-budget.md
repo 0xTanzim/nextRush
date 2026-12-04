@@ -1,55 +1,41 @@
 # Performance Budget
 
-> Do not populate target values from generic assumptions. Derive them from product requirements, measured baselines, capacity and explicit headroom.
+**Name:**  
+**Owner:**  
+**Review date:**  
+**Status:** Observe / Warn / Block
 
-## Ownership
-- Budget name:
-- Owner:
-- Purpose/user impact:
-- Created/reviewed:
-- Related service objective or capacity requirement:
+## Contract
 
-## Metric and workload
-- Metric and direction (lower/higher is better):
-- Unit:
-- Workload and semantic contract:
-- Runtime/engine/version:
-- Build mode/flags:
-- Machine/container class and limits:
-- Transport/connection model:
-- Payload/route/middleware distribution:
-- Concurrency/arrival model/duration:
-- Warm-up and measurement procedure:
-- Tool/version and exact command:
+- Metric and direction:
+- Workload and input distribution:
+- Arrival model/concurrency/connections:
+- Correctness/security requirements:
+- SLO/product requirement linked to:
 
-## Baseline and threshold
-- Baseline (with date/revision and raw artifact):
-- Target/threshold:
-- Tolerance/noise model:
-- Hard or statistical guardrail:
-- Sample/repetition method:
+## Environment and method
+
+- Machine/container class and CPU/ISA:
+- OS/kernel/cgroup:
+- Runtime/compiler/build/dependencies:
+- Tool/version and exact method:
+- Warm-up/duration/repetitions:
+- Sample count/histogram/statistics:
+- Baseline and observed variance:
+
+## Threshold
+
+- Baseline:
+- Target/limit:
+- Tolerance/noise band:
+- Hard safety limit (if any):
+- Guardrail metrics:
+- Consequence and owner on violation:
+
+## Governance
+
+- Historical artifact location:
+- Re-baseline approval authority:
+- Review date:
+- Rollback/escalation:
 - Known limitations:
-
-## Related guardrails
-| Guardrail | Threshold/source | Why it matters | Measurement |
-|---|---|---|---|
-| Correctness/conformance | | | |
-| p95/p99 latency | | | |
-| Throughput/error rate | | | |
-| CPU/resource use | | | |
-| Memory/allocations | | | |
-| Startup/first-use | | | |
-| Security/resource limits | | | |
-
-## Enforcement policy
-- Reporting-only or blocking:
-- Trigger/action on breach:
-- False-positive handling:
-- Re-baseline approval requirements:
-- Historical results retained at:
-- Review cadence:
-
-## Change history
-| Date/revision | Change | Evidence/rationale | Approved by |
-|---|---|---|---|
-| | | | |

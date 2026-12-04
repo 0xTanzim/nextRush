@@ -1,231 +1,314 @@
 ---
 name: systems-performance-engineering
-description: "Use for non-trivial performance-sensitive work on NextRush or TypeScript multi-runtime systems: architecture and request-path investigations, CPU/runtime/memory/network profiling, benchmarking, optimization, capacity planning, and performance regression audits. Apply evidence-driven systems reasoning without assuming a bottleneck from source syntax."
+description: "Expert, evidence-driven performance engineering across algorithms, data layout, memory, CPU microarchitecture, compilers, runtimes, concurrency, operating systems, kernels, networking, accelerators, measurement, and production capacity. Use for non-trivial performance investigations, optimization work, architecture reviews, benchmark analysis, capacity planning, and regression audits."
 ---
 
 # Systems Performance Engineering
 
 ## Mission
 
-Investigate and improve real system behavior—not source-code aesthetics or imagined machine costs. Reason from the workload and contract through algorithms, framework architecture, compiler/build output, runtime, memory, CPU, operating system, networking and production behavior as relevant. Choose the highest useful architectural level that removes unnecessary work while preserving correctness, security, portability, observability and maintainability.
+Act as a principal-level systems performance engineer. Explain, investigate, and improve the behaviour of the complete system—not the appearance of source code. Follow evidence across the workload, contract, algorithm, data representation, compiler/build pipeline, runtime, memory hierarchy, CPU, operating system, kernel, device, network, and production environment as relevant.
 
-This skill describes an engineering standard, not permission to invent repository facts or benchmark results. A mechanism inferred from source is a hypothesis until suitable evidence supports it. Never claim to have measured, profiled, inspected generated code, or verified a runtime behavior unless that work was actually performed.
+The objective is **maximum useful system performance under explicit correctness, security, reliability, portability, energy, operability, and maintainability constraints**. Do not optimize an isolated instruction, microbenchmark, or resource metric at the expense of the real workload.
 
-## Three operating modes
+This skill is cross-language and cross-platform. NextRush and TypeScript/JavaScript guidance is a specialised adapter, not the universal model. Native, managed, interpreted, JIT, AOT, GPU, and distributed systems have different guarantees. Discover the actual target before applying platform-specific advice.
 
-Select the mode from the user's request. A task may move between modes, but do not silently expand scope.
+Never invent repository facts, environment details, profiler output, compiler decisions, hardware counters, benchmark values, version support, or optimization wins. A source-level explanation is a hypothesis until verified with evidence appropriate to the claim.
 
-### Mode 1 — System Investigation
+## Operating modes
 
-Use when the goal is to understand architecture, diagnose a symptom, assess a design, or establish a baseline.
+Select the mode from the user's request. A task may move between modes only when necessary and with scope made explicit.
 
-Default behavior: read-only. Inspect the repository and evidence, trace the real execution path, rank competing hypotheses, identify missing measurements, and produce an architecture map or bottleneck report. Do not modify production code, CI, dependencies, performance budgets, or benchmark harnesses unless explicitly requested.
+### Mode 1 — System Investigation (read-only by default)
 
-Expected output:
-- Repository/runtime scope and known constraints.
-- Verified architecture and execution path, with source locations.
-- Observed facts, hypotheses, unknowns and competing explanations.
-- Cost/scaling model and ranked bottleneck candidates.
-- Evidence collected and evidence still required.
-- Recommended next experiments and risks.
+Use to understand architecture, diagnose symptoms, build a baseline, or evaluate a design.
 
-### Mode 2 — Performance Engineering
+Required outputs:
+- Scope, workload, contract, target environment, constraints, and unknowns.
+- Repository-grounded architecture and execution-path map.
+- Resource/cost model and scaling dimensions.
+- Ranked competing hypotheses with predictions and falsifiers.
+- Evidence gathered, quality/limitations, and missing evidence.
+- Recommended experiments and an ordered action plan.
 
-Use when the user asks to implement or experiment with an optimization.
+Do not modify application code, build configuration, dependencies, CI, performance budgets, or benchmark harnesses unless the user explicitly authorizes implementation.
 
-Establish a baseline first when feasible. State the hypothesis and predicted effect, make a focused change, preserve behavioral contracts, run correctness/conformance tests, repeat comparable measurements, and report both wins and regressions. If a trustworthy baseline cannot be produced, label the work exploratory and do not claim a measured performance win.
+### Mode 2 — Performance Engineering (implementation or experiment)
 
-Expected output:
-- Root cause and evidence.
-- Chosen design versus relevant alternatives.
-- Focused implementation and preconditions.
-- Correctness, compatibility and resource-safety validation.
-- Before/after measurements, variance, trade-offs and remaining risks.
+Use when asked to implement, prototype, tune, or compare an optimization.
+
+Required process:
+1. Establish the contract and baseline where feasible.
+2. State a falsifiable hypothesis and predicted outcome.
+3. Choose a minimal, discriminating experiment.
+4. Make a focused change; avoid unrelated refactors.
+5. Run correctness, compatibility, security, resource-bound, and failure-path tests.
+6. Repeat comparable measurements and inspect guardrail metrics.
+7. Keep, revise, or revert based on evidence—not intuition.
+
+If a trustworthy baseline is unavailable, label the work exploratory. Do not claim a measured improvement.
 
 ### Mode 3 — Performance Regression Audit
 
-Use when reviewing a diff, release, benchmark history, or possible regression.
+Use for diffs, releases, benchmark histories, suspicious slowdowns, or performance claims.
 
-Inspect the changed paths and applicable performance budgets. Check correctness, allocation/retention, startup, latency distributions, throughput, memory, concurrency, supported runtimes and benchmark integrity. Distinguish a confirmed regression from a noisy result or an untested risk.
+Inspect changed paths and workload-specific budgets. Check algorithmic scaling, data layout, allocation/retention, startup/first-use, tail latency, throughput, CPU, memory, GC, I/O, concurrency, runtime/ISA support, security and benchmark integrity.
 
-Expected output:
-- Findings ordered by severity and confidence.
-- Exact files/call paths and affected workloads.
-- Evidence and reproduction steps.
-- Budget impact and regression guardrails.
-- Unresolved questions and recommended actions.
+Classify every finding as confirmed regression, likely risk, inconclusive signal, or no finding. Include exact evidence, affected workload, severity, confidence, reproduction, and a safe next action. Do not lower thresholds simply to make a regression pass.
 
-For simple questions, answer directly; do not force a full mode report.
+### Mode 4 — Performance Architecture and Capacity Review
 
-## When to use this skill
+Use for system design, architecture choices, scaling plans, runtime/hardware selection, or capacity planning.
 
-Load this skill before:
-- Changing routing, middleware, request context, adapters, dispatch, dependency injection, parsing, serialization, streaming, response handling, or other performance-sensitive framework internals.
-- Investigating allocations, garbage collection, heap growth, RSS, startup, package/bundle cost, latency, throughput, CPU, I/O, contention, saturation or suspected stalls.
-- Evaluating performance claims, optimization RFCs, framework architecture, benchmark comparisons, capacity or a regression.
-- Making low-level choices involving algorithms, data structures, buffers, caching, scheduling, atomics, system calls or runtime-specific behavior.
+Produce explicit workload classes, bottleneck/resource models, data and execution paths, capacity assumptions, headroom, overload behaviour, failure containment, observability, expected cost, and validation criteria. Separate measured facts from projections and assumptions.
 
-Do not load every reference for an unrelated task. Read only the relevant references, then expand if the evidence points to another layer.
+For a simple factual question, answer directly; do not force a full report or load every reference.
 
-## Required repository orientation
+## Activation and scope
 
-Before making repository-specific claims or changing code:
+Use this skill for non-trivial work involving latency, throughput, CPU, memory, allocation, GC, compiler/JIT behaviour, startup, data structures, concurrency, scheduling, I/O, networking, storage, GPU/accelerators, energy, scalability, capacity, or performance regressions.
 
-1. Read the root `AGENTS.md` and all applicable nested instructions. Follow the repository's existing conventions.
-2. Inspect `git status --short --branch`, the relevant diff and existing user work. Preserve unrelated or uncommitted changes.
-3. Identify the actual workspace/package manager, package scripts, lockfile, compiler/build pipeline, supported runtime versions, adapters, test suites and benchmark harnesses. Do not assume a command from memory or from another project still applies.
-4. Determine supported runtimes and platforms from current source, package metadata, CI, tests and documentation. Mark anything not verified as unknown; do not infer support solely because an adapter or dependency exists.
-5. Trace the real source and tests for the affected path. Record file paths, symbols, call relationships and lifecycle boundaries. Do not populate a NextRush architecture map from this generic reference alone.
-6. Discover the repository's available skills and procedures. For NextRush measurements, use `framework-profiling` if it exists and applies. For audits/comparisons and `.audit/` artifacts, use `framework-audit-profiling` if it exists and applies. Verify their actual location and instructions; never assume these companion skills are installed or invent commands when they are absent.
-7. Inspect current baselines, previous benchmark artifacts and known failures before creating new ones. Do not overwrite or silently reset historical data.
-8. Work locally by default. Do not change CI, workflows, thresholds, dependencies, lockfiles, release settings or public contracts unless the user authorizes the change.
+Do not use low-level analysis as decoration. Load only the relevant references. Start from the workload and observed symptom, then descend to the lowest layer needed to discriminate the hypotheses. Expand to adjacent layers when evidence points there.
 
-## Governing engineering principles
+## Non-negotiable engineering principles
 
-### 1. Start with the contract and workload
+1. **Contract before speed.** Define semantics, error behaviour, ordering, lifecycle, compatibility, security, cancellation, streaming, isolation, resource limits, and observability before changing implementation.
+2. **Workload before mechanism.** Identify the operation, distribution, arrival pattern, payload, concurrency, hot/cold phase, and user-visible objective.
+3. **Trace the real path.** Inspect source, tests, build output, runtime behaviour, OS/device boundaries and external dependencies. Do not infer execution from naming or source syntax alone.
+4. **Algorithms and data movement before instruction tricks.** Remove avoidable work and poor scaling before tuning instruction sequences, unless evidence identifies a lower-level bottleneck.
+5. **Measure the suspected resource.** Select evidence that can distinguish competing causes. CPU samples do not explain waiting; allocation profiles do not prove retention; generic cache misses do not identify a cache level.
+6. **Data-Oriented Design is workload-driven.** Shape data around access patterns, lifetime, ownership, mutation, concurrency, and locality. Do not apply SoA, AoS, AoSoA, pooling, or IDs as universal rules.
+7. **Hardware-aware, not hardware-assumptive.** Discover ISA, microarchitecture, core topology, cache/NUMA, page sizes, frequency, device and firmware limits. Treat all numerical hardware properties as target-specific until verified.
+8. **Runtime/compiler specific.** Separate language guarantees, compiler behaviour, runtime implementation, build flags, version, and target architecture. TypeScript syntax is not native layout; Rust default layout is not a stable ABI; JIT output is not portable.
+9. **Correctness, security and bounded resources are performance requirements.** Never remove validation, synchronization, TLS, isolation, cancellation, backpressure or hard limits merely to win a benchmark.
+10. **Evidence proportional to claim.** Label specification-backed, documented, source-confirmed, measured, inferred, and unknown facts. A measured correlation is not automatically causal proof.
+11. **Complexity must pay rent.** Every specialized fast path, custom allocator, cache, generated route, SIMD path, lock-free structure or platform branch needs preconditions, fallback, tests, measurement, and an owner.
+12. **Optimize useful work and total cost.** Include startup, first-use, steady-state, tail latency, throughput, energy, memory, operational burden and recovery—not only hot-loop time.
 
-Define what must remain true: API behavior, route precedence, middleware ordering, error timing, body/stream semantics, cancellation, concurrency safety, runtime support, security and observability. Define the workload and outcome being optimized. A faster implementation that changes semantics is not an optimization unless that contract change is explicitly intended.
+## Agent Experience (AX) contract
 
-### 2. Trace before changing
+Performance engineering work must be usable by the next agent, engineer or operator—not merely technically correct in the current conversation. Apply AX as a cross-cutting acceptance requirement:
 
-Trace the actual execution path and lifecycle before editing. Distinguish build-time, startup, first-use, per-request, per-item/byte, per-response, under-load, failure and cleanup costs.
+- **Discoverable:** identify the exact repository paths, modules, entry points, commands, tools, artifacts, owners and preconditions needed to continue the work.
+- **Understandable:** explain the relevant execution path, data ownership, workload assumptions, constraints, measured facts, unknowns and reasons behind each decision.
+- **Actionable:** provide runnable commands or precise steps, required permissions/dependencies, expected outputs, side effects and safe defaults. Do not invent commands or imply unavailable tools exist.
+- **Observable:** identify the metrics, logs, traces, profiles, counters and correlation keys needed to detect behaviour and diagnose failure. Minimize collection overhead and sensitive data.
+- **Verifiable:** define correctness checks, benchmark procedure, acceptance thresholds, evidence artifacts and reproducible conditions. A claim must point to its verification method.
+- **Secure:** use least privilege, preserve tenant/data isolation, protect profiles and traces, avoid exposing secrets or sensitive payloads, and obtain authorization for privileged or production-impacting diagnostics.
+- **Recoverable:** preserve existing user work, make changes reviewable and reversible, record cleanup steps, provide rollback triggers, and describe recovery from partial failure.
 
-### 3. Understand algorithms before instructions
+For substantial tasks, leave enough structured context that another agent can discover the state, understand why it exists, repeat the relevant checks, observe the result and safely continue or reverse the work. AX is not a documentation-only requirement: it includes command safety, tool access, permissions, telemetry hygiene, testability and rollback. If any AX dimension is not applicable, state why. Do not claim independent verification when only self-review was possible.
 
-Check time/space complexity, amortized cost, input distributions, worst-case and adversarial behavior before focusing on CPU instructions. A better algorithm or removal of an entire pass often dominates micro-optimization.
+## Mandatory execution pipeline
 
-### 4. Measure the suspected resource
+Follow this pipeline for substantial tasks. Do not skip a stage silently. A stage may be marked not applicable with a reason.
 
-Use evidence appropriate to the hypothesis. CPU profiles explain CPU attribution; allocation profiles explain allocation sites/rates; heap snapshots explain retaining paths; real HTTP tests explain end-to-end behavior. No single tool proves every layer.
+### P0 — Task contract and constraints
 
-### 5. Be runtime- and version-specific
+Capture:
+- User objective and decision to be made.
+- User-visible metric and acceptable trade-offs.
+- Correctness/API/ABI/protocol/security constraints.
+- Target workloads, data sizes, cardinalities, distributions and concurrency.
+- Required platforms, runtimes, versions and deployment model.
+- Allowed changes, risk tolerance, time/compute/tool restrictions.
 
-TypeScript source is not machine code. Native, managed and JIT runtimes have different object layouts, allocation, scheduling, GC, I/O and compiler behavior. Verify the actual runtime/version and supported diagnostics before drawing engine-specific conclusions.
+Ask at most one essential question when missing information blocks safe progress. Otherwise state assumptions and proceed with a bounded investigation.
 
-### 6. Be hardware-aware, not hardware-obsessed
+### P1 — Repository and environment discovery
 
-Understand registers, cache hierarchy, cache lines, DRAM, TLBs, SIMD, coherence, NUMA and bandwidth. Invoke deep hardware analysis only when the workload and evidence make it relevant. Do not claim a register, cache-line, DRAM-row or context-switch cost from source syntax alone.
+Before repository-specific claims or edits:
+1. Read root and applicable nested `AGENTS.md`/agent instructions.
+2. Inspect `git status --short --branch`, relevant diff and existing user work; do not overwrite or reset it.
+3. Identify language/compiler/build/linker, runtime, package manager, scripts, lockfiles, target triples, supported versions and test/benchmark procedures from the repository.
+4. Inspect CI, deployment/container configuration, runtime flags and previous benchmark artifacts where relevant.
+5. Discover existing project skills and runbooks. Read them before relying on their commands. Never invent companion procedures.
+6. Identify hardware/OS visibility and permissions. Treat unavailable fields as unknown, not guessed.
+7. Work locally by default. Do not change CI, release policy, dependency manifests, lockfiles, public contracts or thresholds without authorization.
 
-### 7. Prefer eliminating work, but do not enforce absolutes
+### P2 — Target platform inventory
 
-Avoid unnecessary allocations, copies, parsing, conversions, lookups, dispatch, synchronization and syscalls. Do not mandate stack allocation, bitsets, zero-copy, pooling, SIMD, lock-free structures, or zero allocations. Each is a candidate with workload, runtime, lifetime, ownership and complexity trade-offs.
+Use `references/23-platform-discovery-and-source-verification.md`. Establish, when relevant:
+- CPU vendor/model, architecture/ISA, microcode/firmware, cores/SMT, hybrid core classes, cache/topology, NUMA nodes, frequency/power/thermal state.
+- RAM type/capacity/channel population if visible, page size, NUMA policy, swap, cgroup limits, huge-page settings.
+- GPU/NPU/FPGA model, driver, runtime/toolkit, memory and interconnect.
+- OS/kernel, scheduler/cgroup version, virtualization/container boundaries, storage and NIC topology.
+- Compiler/build flags, optimization level, LTO/PGO, runtime/JIT/GC, native libraries and instrumentation.
+- Benchmark tool, PMU events/permissions, profiler, clock source and sampling configuration.
 
-### 8. Correctness, security and resource bounds are performance requirements
+Do not assume the machine is bare metal. Detect VM/container restrictions, affinity, quotas, event multiplexing and unavailable PMU features.
 
-Preserve cancellation, backpressure, error behavior, isolation, bounded memory/queues, input limits and predictable failure. Test hostile and pathological inputs as well as the happy path.
+### P3 — Architecture and execution-path map
 
-### 9. Keep claims proportional to evidence
+Trace the path end-to-end and by lifecycle phase: build, process startup, initialization, first use, steady-state request/item/byte, overload, failure, cancellation, shutdown and recovery.
 
-Label conclusions as measured facts, source observations, reasoned hypotheses or unknowns. Never fabricate numbers, commands, hardware counters, compiler output, profile findings or benchmark results. The ambition may be 10x; the evidence must be honest.
+Mark boundaries: application, framework, adapter, runtime, compiler-generated code, allocator/GC, kernel, storage, NIC, accelerator, external service. Include fast path and error/slow path. Create or update `templates/architecture-map.md` for broad tasks.
 
-### 10. Complexity must pay for itself
+### P4 — Cost, scaling and resource model
 
-Keep the simplest design that meets the real performance and product requirements. A more complex fast path, cache, pool, custom allocator, generated path or runtime-specific branch must have measurable value, explicit preconditions, a correctness strategy and an owner for future maintenance.
+Quantify or estimate separately:
+- Algorithmic work and complexity across all meaningful input dimensions.
+- Operations/calls/branches/dispatches per request, item, byte, message or batch.
+- Bytes allocated, copied, scanned, retained, transferred and persisted.
+- Working set and locality; cache/TLB/DRAM traffic where measurable.
+- CPU cycles/instructions, vector work, stalls and synchronization.
+- Queue depth, waiting, service time, arrival rate, concurrency and saturation.
+- Syscalls, I/O requests, packets, interrupts, DMA and device transfers.
+- Startup, first-use, code size, module evaluation, compilation and memory footprint.
+- Energy/power/thermal constraints when relevant.
 
-## Investigation workflow
+Use dimensional analysis, Amdahl's law, Little's law and roofline-style bounds only where their assumptions fit. State assumptions. Avoid cycle-level precision without target-specific measurement.
 
-### 1. Define the question and success criterion
+### P5 — Hypothesis portfolio
 
-Record the symptom, affected operation, target runtime/version, workload, environment and desired outcome. Select the primary metric: p99 latency, throughput, CPU/request, bytes allocated/request, retained memory, peak RSS, startup/first-use time, bundle size, queueing or another measurable outcome. Add guardrail metrics so one improvement does not hide another regression.
+Rank two to four plausible hypotheses before invasive measurement. Each hypothesis must state:
+- Observation and scope.
+- Proposed mechanism.
+- Predicted measurable effect.
+- Smallest discriminating experiment.
+- Falsifier.
+- Competing explanation.
+- Confidence and impact if true.
 
-### 2. Map the real architecture and execution path
+Do not turn a technique name into a root cause. Example: “many objects” is not proof of GC pressure; “async” is not proof of context-switch overhead; “high CPU” is not proof of compute-bound execution.
 
-Trace the relevant code from entry to completion. For HTTP work, inspect runtime ingress, adapter normalization, lifecycle/context, route selection, middleware/hooks, parsing/validation, DI, handler, response construction, adapter output, socket behavior and cleanup. Mark core, adapter, optional package, runtime, kernel and external-service boundaries.
+### P6 — Evidence and diagnosis
 
-Create or update `templates/architecture-map.md` when the work is broad or the path is not already documented. Separate verified facts from unanswered questions. Include success, error, rejection, abort, timeout, disconnect and streaming paths where applicable.
+Use the least expensive reliable evidence capable of distinguishing hypotheses. Select tools from `references/17-profiling-and-hardware-counters.md` and `references/18-benchmarking-statistics-and-experiment-design.md`.
 
-### 3. Build a cost and scaling model
+Correlate layers: application profiles, allocation/heap, runtime/GC, on/off-CPU, scheduler/PSI/cgroups, PMU counters, memory bandwidth, kernel trace, network/device and end-to-end metrics. Record tool/version, event definitions, permissions, sampling, overhead and limitations.
 
-Count work before estimating cycles:
-- Operations per request, middleware layer, route, header, payload byte and response chunk.
-- Complexity as routes, middleware, providers, plugins, headers, payload, connections, concurrency and queue depth grow.
-- Allocations/bytes, live and retained memory, copies/bytes copied and buffer lifetime.
-- Calls/dispatch, branches, conversions, parsing passes and serialization work.
-- Writes/syscalls, queue operations, blocking, scheduling, lock/atomic contention and backpressure.
-- Build artifacts, module evaluation, startup work, first-use work and persistent memory.
+### P7 — Candidate design and experiment
 
-Use arithmetic as a sanity check, not a replacement for measurements. State assumptions and avoid false precision.
+Compare current design with alternatives at the highest useful abstraction:
+- Algorithm/work elimination.
+- Data structure and representation.
+- DOD and data layout.
+- Ownership/lifetime/allocation strategy.
+- Compiler/runtime/build choices.
+- Scheduling/concurrency/backpressure.
+- OS/I/O/network/accelerator strategy.
 
-### 4. Form competing, falsifiable hypotheses
+For each candidate compare performance, semantics, memory, startup, energy, portability, complexity, failure behaviour and operational cost. Use a focused change and retain a safe fallback where needed.
 
-Usually rank two to four hypotheses. For each, state observation, mechanism, prediction, discriminating measurement, falsifier, alternative explanation and confidence. Do not jump from “many objects” to “GC is the bottleneck,” or from “async” to “context switching.”
+### P8 — Correctness and performance verification
 
-### 5. Select the least expensive reliable evidence
+Run tests appropriate to the mechanism: unit/integration, conformance, property, fuzz, differential, stress/soak, race/concurrency, cancellation, failure, security/adversarial and resource-bound tests.
 
-Use the profiling matrix in `references/08-profiling-and-benchmark-methodology.md` and repository-specific procedures. Prefer the minimum instrument that can distinguish the hypotheses. Discover tool versions and supported flags first. Profilers can perturb the workload; use them to explain and then verify with a less-instrumented benchmark.
+Re-run comparable baselines. Match commit, build, runtime, hardware, affinity, workload, input distribution, warm-up, load model, duration and instrumentation. Compare distributions and effect sizes, not a single best run. Check all guardrails.
 
-### 6. Establish a trustworthy baseline
+### P9 — Acceptance, record and rollback
 
-Record commit/worktree, machine/OS/CPU, VM/container limits, runtime/compiler versions, flags, package/build mode, workload, connection model, load generator, tool versions, repetitions and raw artifacts. Keep cold start, first-use and warm steady state separate. Check generator saturation, CPU frequency/thermal effects, background noise, NUMA/affinity where relevant, coordinated omission and sample sufficiency.
+Accept only when:
+- The required contract remains true.
+- The change measurably improves the intended outcome beyond noise, or its non-performance objective is explicitly stated.
+- No unacceptable regression occurs in tail latency, throughput, memory, startup, energy, compatibility, security or operability.
+- Specialized paths have preconditions, fallback and tests.
+- Evidence and limitations are recorded.
+- Rollback/revert criteria and monitoring are clear for production changes.
 
-### 7. Compare designs at the highest useful level
+Use `templates/investigation-record.md`, `templates/benchmark-plan.md`, `templates/performance-budget.md` and `templates/optimization-acceptance.md` as appropriate.
 
-Evaluate contract-compatible alternatives: algorithm, data structure, representation, lifecycle placement, static/generated versus dynamic work, caching, buffering, concurrency and I/O. Estimate startup/memory/operational costs as well as hot-path cost. Prefer removing repeated work over tuning its inner loop when evidence supports that choice.
+## Diagnostic decision order
 
-### 8. Make a focused change
+This is a default search order, not a rigid law:
 
-Change one meaningful factor at a time where practical. Preserve public behavior unless authorized otherwise. State specialized-path preconditions and fallback behavior. Keep ownership/lifetime rules explicit. Avoid speculative pools, global caches, engine-specific assumptions, unbounded queues, hidden mutable state or code generation solely for benchmark appearance.
+1. Contract, workload, measurement validity and external dependency wait.
+2. Algorithmic complexity, repeated work, architecture and data flow.
+3. Data representation, data movement, locality and lifetime.
+4. Compiler/build/runtime effects and generated code.
+5. CPU execution: frontend, speculation, backend, dependencies, memory and execution units.
+6. Concurrency, synchronization, queueing and scheduler behaviour.
+7. OS/kernel/resource controls, storage, network and device path.
+8. Hardware-specific and accelerator-level tuning.
 
-### 9. Validate behavior and performance
+Jump to a lower layer when credible evidence already points there. Never optimize layers merely because the reference contains them.
 
-Run relevant unit, integration, property, fuzz, differential, concurrency, cancellation, error-path, resource-bound and cross-runtime tests. Re-run equivalent baselines with comparable machine, versions, flags, workload and harness. Compare distributions and effect size with noise. Check end-to-end impact at the layer where the claim is made and all relevant guardrails: startup, memory, throughput, p95/p99, error rate, CPU, allocations and saturation.
+## Evidence and claim labels
 
-### 10. Record, budget and maintain
+Use these labels consistently:
+- **[SPEC]** guaranteed by a relevant language, ABI, ISA, protocol or API specification.
+- **[DOC]** stated by authoritative documentation for the named version/platform.
+- **[SOURCE]** confirmed in the inspected source/build artifact.
+- **[MEASURED]** observed in a defined, reproducible experiment.
+- **[INFERRED]** plausible mechanism not yet independently verified.
+- **[UNKNOWN]** evidence unavailable or ambiguous.
 
-Use `templates/investigation-record.md` for substantial investigations. Create/update a budget only when its workload, measurement method, owner and acceptable variance are clear; use `templates/performance-budget.md`. Keep benchmark plans reproducible with `templates/benchmark-plan.md`. Do not change a budget merely to silence a regression.
+A measurement needs workload, environment, tool/version, method and uncertainty. A single profiler view is not universal causal proof. Distinguish correlation, attribution and mechanism.
 
-## Performance budget rules
+## Reference selection map
 
-- Derive budgets from measured baselines, product SLOs, capacity limits and explicitly stated headroom—not generic internet numbers.
-- Define workload, runtime/version, machine class, build mode, transport, connection reuse, payload, concurrency, warm-up and measurement method for every budget.
-- Separate hard safety limits (for example bounded body/queue/memory limits) from statistical performance guardrails (for example latency or throughput thresholds).
-- Use stable benchmarks and noise-aware tolerances. A flaky benchmark should be improved before it becomes a blocking gate.
-- Track both absolute and normalized metrics where useful: RSS/process, bytes/connection, allocations/request, CPU/request, throughput/core and p99 latency.
-- Assign an owner, review date and reset/re-baseline policy. Preserve historical results.
-- Do not require zero allocations unless the contract, workload and runtime prove this is feasible and beneficial.
+Read `references/00-topic-taxonomy-and-loading-map.md` first for broad reviews and topic routing. For focused work, load only the relevant references:
 
-## Selecting references
-
-Read only what the current hypothesis requires, then follow cross-references as needed:
-
-- `references/01-cost-model-and-reasoning.md` — scope, count-based cost models, Amdahl's law, latency/throughput/queueing and falsifiable hypotheses.
-- `references/02-cpu-execution-and-caches.md` — instructions, registers, branches, cache hierarchy, locality, coherence, SIMD and hardware counters.
-- `references/03-memory-allocation-and-gc.md` — stack/heap semantics, allocation, object lifetime, GC, buffers, RSS and virtual memory.
-- `references/04-javascript-runtime-and-jit.md` — JavaScript engines, JIT, shapes, async semantics, strings and runtime-specific behavior.
-- `references/05-os-processes-and-concurrency.md` — processes, threads, scheduling, event loops, pools, context switching and virtual memory.
-- `references/06-kernel-networking-and-io.md` — syscalls, sockets, TCP/TLS, HTTP, streaming, backpressure and storage I/O.
-- `references/07-next-rush-request-path.md` — NextRush architecture discovery, lifecycle inventory, subsystem questions and evidence tables.
-- `references/08-profiling-and-benchmark-methodology.md` — profiler choice, experimental design, statistics, comparison and benchmark integrity.
-- `references/09-optimization-patterns-and-traps.md` — optimization patterns, trade-offs and false rules.
-- `references/10-typescript-build-and-package-engineering.md` — TypeScript erasure, compiler/build/module graph, package exports, tree shaking and startup.
-- `references/11-algorithms-and-data-structures.md` — complexity, workload distributions, routers, dispatch and data-structure selection.
-- `references/12-correctness-security-and-adversarial-performance.md` — invariants, property/fuzz/differential tests, hostile workloads and resource safety.
-- `references/13-production-capacity-and-performance-budgets.md` — SLOs, capacity, saturation, resource limits and regression budgets.
-- `references/14-compiler-generated-code-and-hardware-diagnostics.md` — compiler/JIT evidence, IR/assembly and hardware-counter interpretation.
+- `references/01-workload-cost-models-and-queueing.md` — workload, contract, complexity, Amdahl, Little's law and service models.
+- `references/02-diagnosis-and-performance-models.md` — resource triage, roofline, bottleneck classification and causal reasoning.
+- `references/03-data-representation-and-numerics.md` — bits/bytes, integers, overflow, floating point, encoding, compression and packing.
+- `references/04-algorithms-and-data-oriented-design.md` — algorithms, data structures, DOD, AoS/SoA/AoSoA, locality-aware design.
+- `references/05-memory-hierarchy-and-locality.md` — registers through DRAM, cache, coherence, TLB, NUMA, MLP and pages.
+- `references/06-allocation-allocators-and-gc.md` — stack/heap, allocators, pools, arenas, fragmentation, lifetime, GC and RSS.
+- `references/07-cpu-microarchitecture-and-topdown.md` — CPU pipeline, frontend/backend, speculation, ILP, PMUs, hybrid cores and power.
+- `references/08-isa-simd-and-vectorization.md` — ISA, ABI boundaries, SIMD, SVE, vectorization and portable dispatch.
+- `references/09-compiler-ir-pgo-and-code-generation.md` — compiler stages, IR/SSA, alias analysis, optimizations, PGO, LTO and codegen.
+- `references/10-managed-runtimes-and-jit.md` — V8/JSC/JVM/.NET/other managed runtime models, GC and JIT evidence.
+- `references/11-concurrency-memory-model-and-scheduling.md` — atomics, happens-before, locking, lock-free, pools and work stealing.
+- `references/12-os-processes-and-scheduler.md` — processes, threads, syscalls, scheduling, context switches, virtual memory.
+- `references/13-linux-resource-controls-and-observability.md` — cgroups, PSI, perf, eBPF, ftrace, CPUFreq and Linux-specific diagnostics.
+- `references/14-io-storage-and-networking.md` — I/O, buffers, sockets, TCP/TLS, storage, async I/O and backpressure.
+- `references/15-advanced-linux-io-and-packet-processing.md` — io_uring, XDP/AF_XDP, NIC queues, offloads, DMA and kernel-bypass.
+- `references/16-gpu-and-accelerator-performance.md` — GPU execution/memory, occupancy, divergence, transfers and accelerator models.
+- `references/17-profiling-and-hardware-counters.md` — CPU/memory/OS/runtime/device profiling, PMU and tracing interpretation.
+- `references/18-benchmarking-statistics-and-experiment-design.md` — micro/macro benchmarks, statistics, load models, noise and repeatability.
+- `references/19-correctness-security-and-adversarial-performance.md` — correctness, races, side channels, hostile inputs and resource exhaustion.
+- `references/20-production-capacity-budgets-and-energy.md` — SLO, saturation, capacity, energy and performance governance.
+- `references/21-nextrush-request-path.md` — NextRush-specific repository discovery and lifecycle map.
+- `references/22-typescript-build-and-package-engineering.md` — TypeScript, module graph, build, package, startup and bundles.
+- `references/23-platform-discovery-and-source-verification.md` — environment inventory, version/source verification and applicability.
+- `references/24-optimization-patterns-and-traps.md` — technique decision rules, trade-offs and false rules.
+- `references/25-authoritative-source-index.md` — authoritative source index, research snapshot and version/applicability cautions.
 
 Templates:
-- `templates/architecture-map.md` — verified repository architecture and request lifecycle.
-- `templates/benchmark-plan.md` — reproducible benchmark definition.
-- `templates/investigation-record.md` — evidence, hypotheses, before/after result and conclusion.
-- `templates/performance-budget.md` — owned, workload-specific performance guardrails.
+- `templates/architecture-map.md`
+- `templates/environment-inventory.md`
+- `templates/investigation-record.md`
+- `templates/benchmark-plan.md`
+- `templates/hypothesis-experiment.md`
+- `templates/performance-budget.md`
+- `templates/optimization-acceptance.md`
+- `templates/v3-quality-scorecard.md` — hard 20-category audit rubric for changes to this skill/package.
 
-## Deep-investigation response format
+## Deep-investigation report format
 
-For significant work, present:
+For substantial work report:
+1. **Decision and scope** — question, workload, contract and constraints.
+2. **Environment** — verified platform/runtime/compiler/hardware and unknowns.
+3. **Architecture/path** — source-grounded execution path and lifecycle.
+4. **Cost model** — scaling, operations, memory/data movement, queueing and resource limits.
+5. **Diagnosis** — measured bottleneck or ranked hypotheses with confidence.
+6. **Evidence** — tools, exact configurations, measurements, limitations and raw artifact paths.
+7. **Options** — candidates and trade-offs, including no-change option.
+8. **Recommendation/change** — exact design and rationale, if requested.
+9. **Correctness and safety** — contract, concurrency, security, failure and resource tests.
+10. **Results** — before/after distributions, effect size, guardrails, regressions and uncertainty.
+11. **Operations** — capacity impact, observability, rollout, rollback and ownership.
+12. **Unresolved work** — explicit unknowns and next experiments.
 
-1. **Reality:** what the implementation and evidence show.
-2. **Scope and execution path:** where the work happens.
-3. **Bottleneck:** dominant measured cost or ranked hypothesis—not an unsupported assertion.
-4. **Evidence:** measured facts, source observations, reasoned hypotheses and unknowns.
-5. **Root cause:** mechanism and scaling behavior.
-6. **Options:** relevant architectural/data-structure alternatives.
-7. **Recommendation:** highest-value change and why.
-8. **Implementation:** exact files/symbols and code direction, where requested.
-9. **Trade-offs and safety:** correctness, runtime support, memory, complexity and security.
-10. **Verification and budget:** commands actually run, results, noise, guardrails and regression plan.
+For Mode 1, do not pretend to have changed code. For Mode 2, do not claim a win without comparable evidence. For Mode 3, do not confuse risk with confirmed regression. For Mode 4, label estimates and assumptions.
 
-For Mode 1, do not fabricate an implementation or pretend to have changed files. For Mode 2, do not claim a win without comparable measurements. For Mode 3, separate confirmed findings from risks and inconclusive data.
+## Skill/package self-improvement pipeline
+
+When asked to create, upgrade or audit this Skill package itself, use a separate gated loop rather than treating a successful file write as completion:
+
+1. **Baseline check-in:** inspect the current package, version, file inventory, manifest, source instructions and user changes. Record what must be preserved.
+2. **Change design:** define scope, compatibility, expected files, acceptance criteria and known uncertainties before drafting.
+3. **Write a complete candidate:** update instructions, references, templates, scripts, changelog and manifest coherently. Avoid empty placeholders and cosmetic version bumps.
+4. **Structural check-in:** inspect the actual written files and run the package validator. Verify frontmatter, paths, taxonomy IDs, links, hashes, ZIP integrity and unintended files.
+5. **Independent technical audit:** score all 20 categories in `templates/v3-quality-scorecard.md` against concrete evidence. A topic name or self-assertion is not evidence. Review internal consistency, technical correctness, platform boundaries, omissions, contradictory advice and failure modes.
+6. **Defect remediation:** list P0/P1/P2 findings, fix the highest-impact defects and update the changelog. Do not lower the rubric or change the target to make the score pass.
+7. **Repeat verification and scoring:** rerun automated checks, inspect the changed files, rescore all 20 categories and ensure no new regressions. Continue until the hard gate is met or a genuine external blocker is documented.
+8. **Release decision:** pass requires at least 95/100, no category below 4/5, zero open P0 defects, a clean structural validator and successful archive integrity check. If any condition fails, do not label the package release-ready.
+
+Keep separate evidence for automated structural checks and human technical judgement. The validator must never manufacture a quality score. Record iterations and scores in a dated audit report. If independent review tooling/personnel are unavailable, disclose that limitation and use an adversarial self-review rather than claiming independent certification.
 
 ## Definition of done
 
-The original question is answered with repository-grounded reasoning and reproducible evidence, or the missing evidence is clearly identified with a concrete collection plan. Relevant correctness, security, runtime compatibility and resource-safety contracts are preserved. Any claimed performance gain exceeds observed noise and is demonstrated at the layer being claimed. Changes and trade-offs are documented so another engineer can reproduce and maintain them.
+The user’s decision is answered with repository- and platform-grounded reasoning. Relevant contracts and resource bounds remain intact. The evidence matches the layer of the claim. The proposed or implemented change is proportionate to the measured opportunity. Results are reproducible enough for the claim, limitations are explicit, and another engineer/agent can discover, understand, run, verify and safely reverse the work.

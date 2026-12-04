@@ -1,117 +1,213 @@
 {
   "skill_name": "systems-performance-engineering",
-  "version": "2.0.0",
-  "manifest_note": "This manifest intentionally excludes itself.",
+  "version": "3.0.0",
+  "generated_by": "scripts/build_manifest.py",
+  "manifest_note": "This manifest excludes itself. Regenerate after every package file change.",
   "files": [
     {
       "path": "AGENTS-md-integration.md",
-      "bytes": 2762,
-      "sha256": "c102146067b2c580d7c6ab08559352aa31c6f52af96f76713b55b03a36131ecd"
+      "bytes": 2873,
+      "sha256": "5859a4ecc658500f19f61b5619ebeeb40cae0f8f7725ba1e918665f19521ee32"
     },
     {
       "path": "CHANGELOG.md",
-      "bytes": 1153,
-      "sha256": "acc5ef2d32a7e81e550f3033ae716ef86c37bc0a3551f791cd83ad8810aa3a34"
+      "bytes": 2381,
+      "sha256": "f4d470c645b6c9ee001ac73b4408bbf72184d52f9375e5309493d2657b63d6c9"
     },
     {
       "path": "README.md",
-      "bytes": 5770,
-      "sha256": "8e7a68d332d6036c2fd6c4023f9cf39c1839b1cc21d350e552e38c146bfbfc0a"
+      "bytes": 7812,
+      "sha256": "93f7969ea00689b85eb609c2d9cdbfa76d7ac2f287222106dcc01f1750a5f466"
     },
     {
       "path": "SKILL.md",
-      "bytes": 19145,
-      "sha256": "27a4ded6a162d701a595823a425108bf77977cd3683a166b10e138d04b9deb38"
+      "bytes": 25559,
+      "sha256": "25b6196dab12f83932e6c005c612e4724a07d6088f40baf112165f584ffafcc4"
     },
     {
-      "path": "references/01-cost-model-and-reasoning.md",
-      "bytes": 6091,
-      "sha256": "180d45718ba26488a809e0765327f3e9170ab78c0c40cfc95dd9120ec4af05ed"
+      "path": "V3-AUDIT-REPORT.md",
+      "bytes": 11085,
+      "sha256": "b869c0df1e43536dc9a4effc9cdd957471431102d2be205000db70a0ced24019"
     },
     {
-      "path": "references/02-cpu-execution-and-caches.md",
-      "bytes": 9818,
-      "sha256": "fbb532a12151fa1533e7a4bf154b3f5fdb41fbbe7bb995a7d0564dfd6d89e03b"
+      "path": "references/00-topic-taxonomy-and-loading-map.md",
+      "bytes": 14991,
+      "sha256": "afc738eafd6e9d43579b166fcadb32ab85ea16b0e999d882ab88d12373dc429e"
     },
     {
-      "path": "references/03-memory-allocation-and-gc.md",
-      "bytes": 9031,
-      "sha256": "82c588941f0ee4e7a9ddd95d2164f30f07a137f3178664990ace5b2e363a0a0d"
+      "path": "references/01-workload-cost-models-and-queueing.md",
+      "bytes": 5895,
+      "sha256": "efbab23c96df8a20fbe7e79fc22cc65b415f42449a1817c2d1f28ab39d817bc8"
     },
     {
-      "path": "references/04-javascript-runtime-and-jit.md",
-      "bytes": 7074,
-      "sha256": "c917536225fd546202f2574b4cd9f0f2642f40589bbe2039426ebece380cbba5"
+      "path": "references/02-diagnosis-and-performance-models.md",
+      "bytes": 5971,
+      "sha256": "5f16cd8e03bed223e09961817f25161ee4462d41555f5737180ca5e0a7b48581"
     },
     {
-      "path": "references/05-os-processes-and-concurrency.md",
-      "bytes": 6733,
-      "sha256": "2d1a6154c39c721097618f7e38f437f8742d74f4bcf8497cd905b03184c96353"
+      "path": "references/03-data-representation-and-numerics.md",
+      "bytes": 4997,
+      "sha256": "728e43865dde7ec9e4f77dd676ef3732078501710277ccea87d187d7f203ff17"
     },
     {
-      "path": "references/06-kernel-networking-and-io.md",
-      "bytes": 6600,
-      "sha256": "66015cd1dcb6deee119809835de068ad47d71ac78211c5c5413eeed918222452"
+      "path": "references/04-algorithms-and-data-oriented-design.md",
+      "bytes": 5347,
+      "sha256": "7486088e1c2fe98e1969bf7c1f531ca9dd0297d88a4f9400055b3c4a35706218"
     },
     {
-      "path": "references/07-next-rush-request-path.md",
-      "bytes": 9015,
-      "sha256": "ca9e208b5683bbe65362154e3ae7b27144bdc54a1065b1ab8cf9c3367583db18"
+      "path": "references/05-memory-hierarchy-and-locality.md",
+      "bytes": 7667,
+      "sha256": "5b17ea461f1c738f8f5f6f28457dbfebf685dfa19a559e51c8420d166e8b5793"
     },
     {
-      "path": "references/08-profiling-and-benchmark-methodology.md",
-      "bytes": 10032,
-      "sha256": "06ca40cb250bfdfdb899347f1131db6c01b75956c7b9ffbd9f8904327dd98473"
+      "path": "references/06-allocation-allocators-and-gc.md",
+      "bytes": 5504,
+      "sha256": "8fc0ca75e1c6412ce371e4d9a9fd39c5cd88afc63561151303c3e87757dd8fda"
     },
     {
-      "path": "references/09-optimization-patterns-and-traps.md",
-      "bytes": 7434,
-      "sha256": "447d80f0d45e888d81b36d8847f5447da36ac10a5849d6da35ba04cd7f158a2f"
+      "path": "references/07-cpu-microarchitecture-and-topdown.md",
+      "bytes": 8397,
+      "sha256": "c6a14dba93398a038b69546ed5aa883d370cb6d18c940d2abe68c35b47f7df83"
     },
     {
-      "path": "references/10-typescript-build-and-package-engineering.md",
-      "bytes": 4666,
-      "sha256": "902ee2797dba44bb7606d643c262e51948b4d237998e142f9dc0fddf0194a4ca"
+      "path": "references/08-isa-simd-and-vectorization.md",
+      "bytes": 3400,
+      "sha256": "422ab36ee3b4c1d7213f0f98e4f40d733cbc22ecac8c5558f646e83402ef69fc"
     },
     {
-      "path": "references/11-algorithms-and-data-structures.md",
-      "bytes": 4346,
-      "sha256": "a351a501eab4bcae5470322dee3a55c880fdcf823f8a875d75f54eb3c1b858ca"
+      "path": "references/09-compiler-ir-pgo-and-code-generation.md",
+      "bytes": 5582,
+      "sha256": "af91c2c14d5438827d0cd0a3b3dfb3c511d50652bcacfe36abbb0197f1430666"
     },
     {
-      "path": "references/12-correctness-security-and-adversarial-performance.md",
-      "bytes": 4127,
-      "sha256": "b4163ed1792d0948396d0435acc16b2c088e1e5f09356c2cbd30dbd57a5c38d5"
+      "path": "references/10-managed-runtimes-and-jit.md",
+      "bytes": 4114,
+      "sha256": "0fd3f959b2c0e572bcf26cc2842f736183bbc37416c2bbe550ce43514f03cb39"
     },
     {
-      "path": "references/13-production-capacity-and-performance-budgets.md",
-      "bytes": 4031,
-      "sha256": "df71c7f1ca15db78a7796eba6997626952c3285aabe8b8a6e5cdf3afd270a6bb"
+      "path": "references/11-concurrency-memory-model-and-scheduling.md",
+      "bytes": 4131,
+      "sha256": "fa0ddadb2044f6dde570f8425fe2ef509ffb85e88b18c29a01fc39ca378f28e6"
     },
     {
-      "path": "references/14-compiler-generated-code-and-hardware-diagnostics.md",
-      "bytes": 3512,
-      "sha256": "aa8e11e13a6672fb4aac8b8ae14beeec5bff88ef91053b942fc956c805045077"
+      "path": "references/12-os-processes-and-scheduler.md",
+      "bytes": 2724,
+      "sha256": "c5450c622b5b026b36bf68bfe5461000300fead313e96724caf2c22b6aed873c"
+    },
+    {
+      "path": "references/13-linux-resource-controls-and-observability.md",
+      "bytes": 4365,
+      "sha256": "ae2cf227c96f940e5420058a9faa8ac0f8eb578eb3709ca758869384e27b918b"
+    },
+    {
+      "path": "references/14-io-storage-and-networking.md",
+      "bytes": 3283,
+      "sha256": "e9353165980fd65e3f69d0b083b2b82b1803ee85a86d31bc9defc93351febce3"
+    },
+    {
+      "path": "references/15-advanced-linux-io-and-packet-processing.md",
+      "bytes": 4223,
+      "sha256": "a38f2dda037cff834365ad553afa90d717f8c1ceae420a1505bb2f101754a649"
+    },
+    {
+      "path": "references/16-gpu-and-accelerator-performance.md",
+      "bytes": 3048,
+      "sha256": "77b8a0f6f34235b1d6e56c0f3f058312e0532f21a63461b82b43f0f0b14e9841"
+    },
+    {
+      "path": "references/17-profiling-and-hardware-counters.md",
+      "bytes": 6038,
+      "sha256": "3fc8eb4a36448d219eff817545fbe27151c22ccaf039e422058a479f0adb919a"
+    },
+    {
+      "path": "references/18-benchmarking-statistics-and-experiment-design.md",
+      "bytes": 5261,
+      "sha256": "ca451e0b70e94071524ad398c64f8ad2f0e2864ca85924582275bec6b784e2aa"
+    },
+    {
+      "path": "references/19-correctness-security-and-adversarial-performance.md",
+      "bytes": 3273,
+      "sha256": "db201db6c56a5e05083a0d08ec94cb36b510fceac9846ce93928b95f0a32bef8"
+    },
+    {
+      "path": "references/20-production-capacity-budgets-and-energy.md",
+      "bytes": 3311,
+      "sha256": "763dbb6c587a7812a53668bd84de8bd870244dfb7307aa6cec53599c4c2bc188"
+    },
+    {
+      "path": "references/21-nextrush-request-path.md",
+      "bytes": 5670,
+      "sha256": "59b849465feed618a1abe071ad73499edc1b43e35546d281797de0a901e84c4d"
+    },
+    {
+      "path": "references/22-typescript-build-and-package-engineering.md",
+      "bytes": 2491,
+      "sha256": "9ef3995b3493be24b07e7626fa80a46ed31027de2e9a0dbc3e5fdc6b08e3051c"
+    },
+    {
+      "path": "references/23-platform-discovery-and-source-verification.md",
+      "bytes": 4725,
+      "sha256": "48ea34259b3940b83a47af4c128170e7e93940d067d46440a86a355c6b89cc52"
+    },
+    {
+      "path": "references/24-optimization-patterns-and-traps.md",
+      "bytes": 4972,
+      "sha256": "633b524f7a6c722709a19a16a07d18a15475e9709c44865f396370c2238b1547"
+    },
+    {
+      "path": "references/25-authoritative-source-index.md",
+      "bytes": 8834,
+      "sha256": "67e5b2c2a5fa3864c31e9868250a8e1899f97d64115ff04fbe94cb345e49d3ab"
+    },
+    {
+      "path": "scripts/build_manifest.py",
+      "bytes": 1239,
+      "sha256": "62ee480c18b982204e74046cd6cfd688fc7904af75c1d5dd09d1522442f17044"
+    },
+    {
+      "path": "scripts/validate_skill.py",
+      "bytes": 11508,
+      "sha256": "980897135deb4262ca31b9e91d93e87e83df2f8cdb868d554498a6ffde32f99d"
     },
     {
       "path": "templates/architecture-map.md",
-      "bytes": 2713,
-      "sha256": "ba92efab62534c19c0a2ca5e1768c2d22704f9ecd74e9fb3ffe1f1c865f864d3"
+      "bytes": 1893,
+      "sha256": "3f33fd499f18578f542ecf1906de1cffa1b51bfca89a618c4e3189bc863538d9"
     },
     {
       "path": "templates/benchmark-plan.md",
-      "bytes": 2447,
-      "sha256": "c8bda6d61969e9cfb13bfd97d8a4ef919979e5d621bee45a967a735890bfb207"
+      "bytes": 1816,
+      "sha256": "64dd0e523e07ec6499df7e2c086fedeafcb3234abf8fecd1121623dd347323a3"
+    },
+    {
+      "path": "templates/environment-inventory.md",
+      "bytes": 1825,
+      "sha256": "a277716d8ed33ff7775ae8194a1a9beb3b7989ee1232bfc90c32700ee3c3af17"
+    },
+    {
+      "path": "templates/hypothesis-experiment.md",
+      "bytes": 904,
+      "sha256": "97a095f6a7470c5a5556827e5549065e6c517f2e36f0d14bd2bc53a95a69fa98"
     },
     {
       "path": "templates/investigation-record.md",
-      "bytes": 2430,
-      "sha256": "b1448db6dc96d7f32bee57cda3c69ebc797a09c67f6a5ab11e9948beb6adcbd2"
+      "bytes": 2032,
+      "sha256": "02b3e4ef6078ebcdc05ad7128dd28d33b28e6ce71ffa091f9ea7142a1d312601"
+    },
+    {
+      "path": "templates/optimization-acceptance.md",
+      "bytes": 1256,
+      "sha256": "3285febe57a2a76f0ae9ad26af79410f1e5ffccdb09ba192ad189a8a87657b1b"
     },
     {
       "path": "templates/performance-budget.md",
-      "bytes": 1510,
-      "sha256": "e7b96dc7fb92f6479c9e38f29d6aeb283ba5aec57f7712695e3c0419b1ded3d5"
+      "bytes": 848,
+      "sha256": "fbc335a82b454cd4d7a41cc81efbc17ba5d3ae2d30eae85b3a75aab8e25975b4"
+    },
+    {
+      "path": "templates/v3-quality-scorecard.md",
+      "bytes": 4708,
+      "sha256": "1f1e6cca3d99da6cbd56f5766eaae716d2cae94d98fec80818753d535115a334"
     }
   ]
 }

@@ -1,87 +1,78 @@
-# Systems Performance Investigation
+# Performance Investigation Record
 
-## Question
-- Symptom/goal:
-- Affected operation, runtime, and version:
-- Metric and success criterion:
+**Title:**  
+**Date:**  
+**Owner:**  
+**Repository/revision/worktree:**  
+**Mode:** Investigation / Engineering / Regression Audit / Architecture Review
+**Status:** Open / Validated / Rejected / Inconclusive / Accepted
 
-## Workload and environment
-- Commit/worktree state:
-- Machine/OS/container limits:
-- Runtime/tool versions and flags:
-- Workload, payloads, route/middleware distribution, concurrency:
-- Transport and connection setup:
+## 1. Decision and contract
 
-## Architecture and scope
-- Relevant execution path:
-- Startup / first-use / per-request / per-response stages:
-- Relevant code and tests:
+- Question to answer:
+- Operation/workload:
+- Correctness/API/security constraints:
+- Primary metric:
+- Guardrail metrics:
+- Target platforms/runtime versions:
+- Scope restrictions:
 
-## Observations and hypotheses
-| Type | Statement | Evidence/source | Confidence |
+## 2. Environment and architecture
+
+- Environment inventory: `templates/environment-inventory.md`
+- Architecture map: `templates/architecture-map.md`
+- Source paths/symbols:
+- Measurement boundary:
+- Lifecycle phase(s):
+
+## 3. Cost model
+
+| Dimension | Baseline/model | Growth/distribution | Evidence/assumption |
 |---|---|---|---|
-| Observed fact | | | |
-| Hypothesis | | | |
-| Alternative explanation | | | |
+| Operations/complexity | | | |
+| Allocated/live/retained bytes | | | |
+| Copies/bytes moved | | | |
+| CPU/on-off CPU | | | |
+| Queue/service/wait | | | |
+| I/O/network/device | | | |
+| Startup/first-use | | | |
+| Energy/power | | | |
 
-## Cost model
-- Operations per request / complexity:
-- Allocation and copying:
-- CPU/runtime/memory/I/O considerations:
-- Expected bottleneck and why:
-- Falsifying evidence:
+## 4. Competing hypotheses
 
-## Baseline
-- Exact commands actually run:
-- Raw artifact/result locations:
-- Runs and variation:
-- Throughput and latency percentiles:
-- Relevant CPU, memory, GC, syscall or queue metrics:
-- Limitations / unknowns:
+| Rank | Observation | Mechanism | Prediction | Discriminating experiment | Falsifier | Confidence |
+|---:|---|---|---|---|---|---|
+| 1 | | | | | | |
+| 2 | | | | | | |
+| 3 | | | | | | |
 
-## Change
-- Files and behavior changed:
-- Why this removes or reduces measured work:
-- Trade-offs and preconditions:
-- Fallback/ownership/lifetime rules if applicable:
+## 5. Evidence collected
 
-## Verification and after-measurement
-- Correctness tests:
-- Cross-runtime conformance:
-- Benchmark command and results:
-- Before/after effect and noise:
-- End-to-end impact:
-- Regressions or other guardrails:
-
-## Conclusion
-- Cause demonstrated, rejected, or unresolved:
-- What the evidence supports:
-- What remains unknown:
-- Follow-up or rollback criterion:
-
-## Contract and safety invariants
-- Public behavior/API that must remain unchanged:
-- Error timing/propagation:
-- Cancellation, timeout and cleanup:
-- Streaming/backpressure/ownership:
-- Security and resource bounds:
-- Supported runtimes/adapters affected:
-
-## Architecture alternatives
-| Candidate | Hot-path behavior | Startup/memory cost | Semantics/compatibility | Complexity/risk | Decision |
+| ID | Claim | Label [SPEC/DOC/SOURCE/MEASURED/INFERRED/UNKNOWN] | Tool/source/config | Result | Limitation |
 |---|---|---|---|---|---|
-| Current design | | | | | |
-| Alternative | | | | | |
+| | | | | | |
 
-## Budget impact
-- Relevant existing budget(s):
-- Before/after budget position:
-- New guardrail needed? Why:
-- Owner and review point:
+## 6. Candidate options
 
-## Adversarial/failure validation
-- Invalid/hostile input cases:
-- Worst-case complexity cases:
-- Abort/disconnect/timeout cases:
-- Resource exhaustion/backpressure cases:
-- Property/fuzz/differential tests:
+| Option | Expected benefit | Correctness/security | CPU/memory/latency/energy | Portability/operations | Complexity/rollback |
+|---|---|---|---|---|---|
+| | | | | | |
+
+## 7. Change and verification
+
+- Change/experiment:
+- Precondition/fallback:
+- Tests run and exact commands:
+- Tests not run and reason:
+- Benchmark plan/artifacts:
+- Before/after summary:
+- Guardrail results:
+- Regressions/noise/uncertainty:
+
+## 8. Decision
+
+- Accepted / Rejected / Reverted / Inconclusive:
+- Root cause confidence:
+- Operational monitoring:
+- Rollback criteria:
+- Remaining risks and owner:

@@ -1,81 +1,69 @@
-# NextRush Architecture Map
+# Architecture and Execution-Path Map
 
-> Repository-derived record. Populate only after inspecting the actual repository. Mark each statement **Verified**, **Inferred**, or **Unknown**. Do not copy generic checklist items as facts.
+**Project/repository:**  
+**Revision/commit:**  
+**Date:**  
+**Owner:**  
+**Scope/workload:**  
+**Status:** Draft / Verified / Stale
 
-## Snapshot
-- Repository / package:
-- Commit or revision:
-- Date inspected:
-- Applicable `AGENTS.md` instructions:
-- Runtime/toolchain versions:
-- Supported runtime/platform matrix (source of evidence):
-- Known limitations:
+## 1. Contract and workload
 
-## Workspace and package boundaries
-| Package/module | Responsibility | Public entrypoint | Depends on | Used by | Source/test locations | Status |
-|---|---|---|---|---|---|---|
-| | | | | | | |
+- User-visible operation:
+- Correctness/API/security constraints:
+- Input distributions and sizes:
+- Arrival pattern/concurrency:
+- Success/error/cancel/timeout paths:
+- Primary metric and guardrails:
 
-## Core abstractions and ownership
-| Abstraction | Source path/symbol | Created by | Lifetime/owner | Mutability | Cleanup/error behavior | Evidence |
-|---|---|---|---|---|---|---|
-| | | | | | | |
+## 2. Environment boundaries
 
-## Runtime and adapter boundaries
-| Runtime/adapter | Entry point | Host request/response types | Runtime-specific behavior | Capability gaps | Conformance tests | Evidence |
-|---|---|---|---|---|---|---|
-| | | | | | | |
-
-## Request lifecycle
-| Stage | Source path/symbol | Scope (startup/request/response/etc.) | Work performed | Optional? | Error/abort behavior | Evidence/tests |
-|---|---|---|---|---|---|---|
-| Ingress | | | | | | |
-| Adapter normalization | | | | | | |
-| Context/lifecycle | | | | | | |
-| Routing | | | | | | |
-| Middleware/hooks | | | | | | |
-| Parsing/validation | | | | | | |
-| Dependency resolution | | | | | | |
-| Handler | | | | | | |
-| Response construction | | | | | | |
-| Adapter output | | | | | | |
-| Cleanup | | | | | | |
-
-## Cross-cutting subsystems
-| Concern | Implementation | Boundary/contract | Tests | Open questions |
+| Layer | Verified fact | Version/configuration | Source/evidence | Unknowns |
 |---|---|---|---|---|
-| Errors | | | | |
-| Cancellation/timeouts | | | | |
-| Streaming/backpressure | | | | |
-| Logging/tracing/metrics | | | | |
-| Security/resource limits | | | | |
-| DI/provider scopes | | | | |
-| Serialization | | | | |
-| Build/package exports | | | | |
+| Language/compiler | | | | |
+| Build/linker | | | | |
+| Runtime/GC/JIT | | | | |
+| OS/kernel | | | | |
+| CPU/ISA/topology | | | | |
+| Memory/NUMA/page | | | | |
+| Container/VM/cgroups | | | | |
+| Storage/NIC | | | | |
+| GPU/accelerator | | | | |
 
-## Performance infrastructure
-- Existing benchmark commands/scripts (verified):
-- Existing profiling skill/procedure (verified):
-- Existing audit/report artifacts:
-- Historical baselines:
-- CI performance checks:
-- Known benchmark limitations:
+## 3. Architecture graph
 
-## Critical execution paths
-1. Small successful request:
-2. Route miss/method mismatch:
-3. Middleware short-circuit/error:
-4. Validation/DI failure:
-5. Streaming response/slow consumer:
-6. Abort/disconnect/timeout:
-7. Large but permitted payload:
+```text
+[Entry] -> [Boundary] -> [Core operation] -> [Resource/OS/device] -> [Completion]
+```
 
-## Unknowns and next inspections
-| Question | Why it matters | Evidence needed | Owner/next action |
-|---|---|---|---|
-| | | | |
+Replace with actual components and label synchronous, async, queue and ownership edges.
 
-## Maintenance
-- Sections revalidated at revision:
-- Changed paths since previous map:
-- Stale statements removed:
+## 4. Lifecycle and cost inventory
+
+| Stage | Build/startup/first-use/steady/failure | Source path/symbol | Work and scaling | Allocation/data movement | Wait/resource boundary | Evidence/status |
+|---|---|---|---|---|---|---|
+| | | | | | | |
+
+## 5. Ownership and lifetime
+
+| Resource/data | Creator | Owner | Borrowers/aliases | Lifetime end | Cleanup on failure/cancel | Bound |
+|---|---|---|---|---|---|---|
+| | | | | | | |
+
+## 6. Execution-path variants
+
+- Hot success path:
+- Miss/rejection path:
+- Error path:
+- Cancellation/disconnect:
+- Streaming/slow consumer:
+- Saturation/overload:
+- Shutdown/recovery:
+
+## 7. Unknowns and validation
+
+| Unknown | Why it matters | Evidence needed | Owner/next action | Priority |
+|---|---|---|---|---|
+| | | | | |
+
+**Staleness rule:** Revalidate source paths, symbols, runtime versions and diagrams against the current revision before relying on this map.

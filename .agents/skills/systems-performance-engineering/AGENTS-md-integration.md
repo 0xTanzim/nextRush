@@ -1,25 +1,24 @@
-# Suggested root AGENTS.md integration
+# Suggested Repository Agent-Instruction Integration
 
-Merge this compact section into the existing performance-engineering area. Integrate rather than duplicate project-specific rules.
+Merge the following compact policy into the repository's existing performance-engineering section. Integrate rather than duplicate; preserve project-specific instructions and user changes.
 
-## Systems-level engineering mindset
+## Expert systems performance engineering
 
-For non-trivial performance-sensitive work, load the `systems-performance-engineering` skill. Use it to reason from workload and contract through algorithms, NextRush architecture, TypeScript build/package output, runtime, memory, CPU, OS, networking and production behavior as relevant.
+For non-trivial performance-sensitive work, load the `systems-performance-engineering` skill. Reason from workload and contract through algorithm, data representation/DOD, memory, compiler/build, runtime, CPU microarchitecture, concurrency, OS/kernel, I/O/network/device and production behavior as applicable.
 
-1. Trace the real implementation and lifecycle before changing code. Separate build, startup, first-use, request, response, failure and under-load work.
-2. Inspect repository instructions, worktree state, runtime/build versions, supported targets, tests and existing profiling procedures. Preserve user work.
-3. Treat suspected costs as hypotheses. Use evidence matched to the suspected resource; distinguish measured facts, code observations, hypotheses and unknowns.
-4. Fix algorithmic or architectural waste before micro-optimizing instructions when evidence supports that order.
-5. Never mandate stack allocation, bitsets, pooling, zero-copy, SIMD, lock-free code, or zero allocations without workload-specific evidence and a correct ownership/lifetime model.
-6. Preserve API behavior, error semantics, security, runtime conformance, cancellation, streaming/backpressure and bounded resource use.
-7. Validate with comparable benchmarks and relevant correctness/conformance tests. Report variance, regressions, limitations and uncertainty honestly.
+1. Trace the actual implementation, lifecycle and resource ownership before editing.
+2. Inspect root/nested agent instructions, git/worktree state, toolchain/runtime versions, supported targets, tests, existing profiling procedures and previous benchmark artifacts. Preserve user work.
+3. Discover the actual target hardware/OS/deployment limits. Do not assume CPU core symmetry, ISA features, cache/page sizes, PMU support, cgroup visibility or bare-metal execution.
+4. Treat suspected costs as competing hypotheses. Match evidence to the layer: on-CPU versus off-CPU, allocation versus retention, cache latency versus bandwidth, compute versus queueing/I/O.
+5. Use DOD and data-layout changes only when access patterns and measurements justify them. Preserve ownership, lifetime, numerical semantics and concurrency safety.
+6. Do not mandate bit packing, pooling, arena allocation, zero-copy, branchless code, SIMD, affinity, lock-free algorithms, huge pages, kernel bypass, GPU offload or zero allocations.
+7. Preserve API/ABI/protocol semantics, validation, security, cancellation, streaming/backpressure, bounded resources and supported-runtime compatibility.
+8. Establish comparable baselines. Record exact workload, machine, toolchain, runtime, flags, load model, warm-up, repetitions and uncertainty. Do not claim a win from a single best run.
+9. Validate relevant correctness, failure, security, concurrency, resource-limit and cross-platform paths. Report regressions and unresolved evidence honestly.
+10. Keep specialized paths observable, testable, reversible and documented with preconditions/fallbacks.
 
-For concrete NextRush profiling commands, read the repository's `framework-profiling` skill if present. For audits/comparisons and `.audit/` artifacts, read `framework-audit-profiling` if present. Verify their actual instructions; do not assume they exist or invent commands. The systems-performance skill owns reasoning and decision discipline; companion skills own their documented repository-specific procedures.
+For concrete repository commands, use existing documented project procedures or companion skills only after verifying they exist and reading their instructions. The systems-performance skill owns cross-layer reasoning; project-specific procedures own local commands and artifact conventions.
 
-## Performance change acceptance
+## Scope and safe changes
 
-Keep the existing project rules requiring a baseline where feasible, a stated hypothesis, before/after comparison, relevant correctness and runtime-conformance tests, explicit trade-offs, a fallback when specialized-path preconditions require one, and a regression guardrail where practical. A performance budget must be tied to a defined workload, environment, measurement method, owner and noise tolerance. Do not claim a win unless evidence supports it at the layer being discussed.
-
-## Scope control
-
-System investigation is read-only by default. Do not change CI, benchmark thresholds, dependencies, lockfiles, public contracts or release configuration without explicit authorization. Do not apply deep hardware analysis mechanically to unrelated tasks.
+System Investigation is read-only by default. Do not change CI, workflows, benchmark thresholds, dependencies, lockfiles, release settings, public contracts, kernel settings, power limits or deployment policy without explicit authorization. Do not run destructive or high-load tests against shared/production systems without permission.

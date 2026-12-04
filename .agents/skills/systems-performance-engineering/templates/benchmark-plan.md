@@ -1,82 +1,61 @@
-# Performance Benchmark Plan
+# Reproducible Benchmark Plan
 
-## Question and claim
-- Question:
-- Claim to test:
-- Primary metric:
-- Guardrail metrics:
-- Decision this benchmark will inform:
+**Benchmark:**  
+**Claim/hypothesis:**  
+**Owner/date:**  
+**Revision:**  
 
-## Hypothesis
-- Observation:
-- Proposed mechanism:
-- Prediction if true:
-- Falsifier:
-- Competing explanation(s):
+## 1. Correctness and workload
 
-## Implementation and semantic equivalence
-- Baseline implementation / revision:
-- Candidate implementation / revision:
-- Behavior/features held equivalent:
-- Known differences and why acceptable:
+- Operation and measurement boundary:
+- Correctness oracle/output consumed:
+- Input distribution/cardinality/payload:
+- Success/miss/error mix:
+- Arrival model: Open-loop / Closed-loop / Fixed-concurrency / Replay / Other
+- Offered/started/completed/dropped accounting:
+- Concurrency/connection/batch settings:
+- Cache state/warm-up/cold-start definition:
 
-## Environment
-- Machine / CPU / architecture:
-- OS / kernel:
-- Container / VM / cgroup / CPU quota:
-- Runtime / engine / compiler version:
-- Build mode / flags:
-- Benchmark tool / version:
-- Load-generator placement and capacity:
-- Background activity / power / thermal notes:
+## 2. Environment
 
-## Workload
-- Endpoint/operation:
-- Route distribution / route count:
-- Middleware and optional features:
-- Request and response payloads:
-- Headers/body sizes:
-- Connection reuse / keep-alive / TLS / protocol:
-- Arrival model (closed-loop/open-loop/burst/soak):
-- Concurrency / target arrival rate:
-- Duration / warm-up / stabilization:
-- Errors, timeouts, retries and drops counted:
-- Coordinated-omission handling:
+- CPU/ISA/topology/affinity:
+- OS/kernel/container/cgroup/VM:
+- Runtime/compiler/build flags/dependencies:
+- Frequency/thermal/power notes:
+- Memory/NUMA/page policy:
+- Network/storage/device:
+- Generator machine and saturation check:
 
-## Procedure
-1. Confirm clean/relevant worktree and record revision.
-2. Run correctness/conformance checks.
-3. Build using the production-equivalent command.
-4. Run baseline repetitions and retain raw output.
-5. Run candidate repetitions under equivalent conditions.
-6. Randomize/interleave A/B order where practical.
-7. Collect relevant profiles/telemetry separately from low-instrumentation timing runs.
-8. Check generator saturation and environment drift.
+## 3. Method
 
-## Results
-| Metric | Baseline runs/distribution | Candidate runs/distribution | Effect | Noise/limitations |
+- Baseline/candidate identity:
+- Run order (paired/interleaved/randomized):
+- Warm-up:
+- Repetitions and duration:
+- Sample collection/histogram precision:
+- Instrumentation/profiler overhead:
+- Statistical comparison method:
+- Noise/stopping rule:
+
+## 4. Metrics
+
+| Metric | Unit | Direction | Primary/guardrail | Collection method |
 |---|---|---|---|---|
+| p50/p95/p99/p99.9 | | | | |
 | Throughput | | | | |
-| p50 latency | | | | |
-| p95 latency | | | | |
-| p99 latency | | | | |
-| Error/drop rate | | | | |
-| CPU/request or CPU/core | | | | |
-| Allocated bytes/request | | | | |
-| RSS/heap/native memory | | | | |
-| Other relevant metric | | | | |
+| CPU time/cycles/request | | | | |
+| Allocation/retained memory/RSS | | | | |
+| Queue depth/wait | | | | |
+| Errors/timeouts/drops | | | | |
+| Power/energy | | | | |
 
-## Interpretation
-- Does evidence support the hypothesis?
-- Is the effect larger than observed run-to-run noise?
-- Does the measured layer match the intended claim?
-- End-to-end impact:
-- Regressions/guardrail changes:
-- Remaining uncertainty:
-- Decision: accept / reject / repeat / inconclusive
+## 5. Integrity checks
 
-## Reproducibility
-- Exact commands actually run:
-- Raw artifact paths:
-- Data/configuration/seeds:
-- Follow-up required:
+- [ ] Work is not optimized away; output is validated.
+- [ ] Generator is not saturated.
+- [ ] Warm-up/cold state is intentional and equal.
+- [ ] A/B builds, workload and measurement boundaries match.
+- [ ] Raw samples/histograms and environment are saved.
+- [ ] Coordinated omission and arrival-rate effects are addressed.
+- [ ] Profiling is separate from low-overhead timing where needed.
+- [ ] All guardrails and correctness checks are included.
