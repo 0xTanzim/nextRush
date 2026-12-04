@@ -132,9 +132,8 @@ export function matchContentType(
   }
 
   const semicolonIndex = contentType.indexOf(';');
-  const baseType = (semicolonIndex === -1 ? contentType : contentType.slice(0, semicolonIndex))
-    .trim()
-    .toLowerCase();
+  const rawBase = semicolonIndex === -1 ? contentType : contentType.slice(0, semicolonIndex);
+  const baseType = rawBase.trim().toLowerCase();
 
   for (const type of types) {
     if (type === '*/*') {

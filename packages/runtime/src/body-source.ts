@@ -131,8 +131,8 @@ export abstract class AbstractBodySource implements BodySource {
     options: BodySourceOptions = {}
   ) {
     if (typeof contentLength === 'string') {
-      const parsed = parseInt(contentLength, 10);
-      this.contentLength = Number.isNaN(parsed) ? undefined : parsed;
+      const parsed = contentLength.length > 0 ? +contentLength : -1;
+      this.contentLength = Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
     } else {
       this.contentLength = contentLength;
     }
@@ -360,7 +360,8 @@ async function readStreamBounded(
     reader.releaseLock();
   }
 
-  if (chunks.length === 1 && chunks[0] !== undefined) return chunks[0];
+  if (chunks.length === 0) return EMPTY_BUFFER;
+  if (chunks.length === 1) return chunks[0]!;
   const result = new Uint8Array(totalBytes);
   let offset = 0;
   for (const chunk of chunks) {

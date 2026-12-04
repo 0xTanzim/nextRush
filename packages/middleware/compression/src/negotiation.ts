@@ -189,15 +189,21 @@ export function negotiateEncoding(
  * @param options - Compression options with enabled encodings
  * @returns Selected encoding or null
  */
+const SELECT_CACHE_MAX = 64;
+const SELECT_CACHES: readonly Map<string, CompressionEncoding | null>[] = Array.from(
+  { length: 8 },
+  () => new Map<string, CompressionEncoding | null>()
+);
+
 export function selectEncoding(
   acceptEncoding: string | null | undefined,
   options: Pick<CompressionOptions, 'brotli' | 'gzip' | 'deflate'>
 ): CompressionEncoding | null {
   if (!acceptEncoding) return null;
+  const allowBr = options.brotli !== false;
+  const allowGzip = options.gzip !== false;
+  const allowDeflate = options.deflate !== false;
   if (!acceptEncoding.includes(';')) {
-    const allowBr = options.brotli !== false;
-    const allowGzip = options.gzip !== false;
-    const allowDeflate = options.deflate !== false;
     if (
       allowBr &&
       (acceptEncoding === 'br' ||
@@ -221,7 +227,17 @@ export function selectEncoding(
       return 'deflate';
     }
   }
-  return negotiateEncoding(acceptEncoding, options).encoding;
+  const mask = (allowBr ? 4 : 0) | (allowGzip ? 2 : 0) | (allowDeflate ? 1 : 0);
+  const cache = SELECT_CACHES[mask]!;
+  const cached = cache.get(acceptEncoding);
+  if (cached !== undefined) return cached;
+  const resolved = negotiateEncoding(acceptEncoding, options).encoding;
+  if (cache.size >= SELECT_CACHE_MAX) {
+    const first = cache.keys().next().value;
+    if (first !== undefined) cache.delete(first);
+  }
+  cache.set(acceptEncoding, resolved);
+  return resolved;
 }
 
 /**

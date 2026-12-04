@@ -81,6 +81,7 @@ const RES_EAGER_RESPONSE = 1 << 7;
 const RES_ADOPTED_RESPONSE = 1 << 8;
 const RES_BODY_CONSUMED = 1 << 9;
 const RES_FLUSHING = 1 << 10;
+const TRY_SKIP_UNCOMPRESSED = Symbol.for('nr.skipZ');
 
 function kindContentType(flags: number): string {
   const k = (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT;
@@ -307,7 +308,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     const cached = this._contentLength;
     if (cached >= -1) return cached === -1 ? undefined : cached;
     const raw = this.get('content-length');
-    const parsed = raw !== undefined && raw.length > 0 ? +raw : -1;
+    const parsed = raw ? +raw : -1;
     const len = Number.isInteger(parsed) && parsed >= 0 ? parsed : -1;
     this._contentLength = len;
     return len === -1 ? undefined : len;
@@ -654,6 +655,16 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   get responded(): boolean {
     const rec = this._cold?.[5];
     return rec !== undefined ? rec.committed : (this._resFlags & RES_COMMITTED) !== 0;
+  }
+
+  /** @internal */
+  [TRY_SKIP_UNCOMPRESSED](threshold: number): boolean {
+    return (
+      this._cold?.[5] === undefined &&
+      (this._resFlags & RES_COMMITTED) !== 0 &&
+      typeof this._resBody === 'string' &&
+      this._resBody.length * 3 < threshold
+    );
   }
 
   /**

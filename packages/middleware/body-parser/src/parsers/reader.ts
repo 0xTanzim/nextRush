@@ -88,6 +88,23 @@ function resolveContentLength(
  */
 const MAX_CACHED_ERROR_MAPPERS = 64;
 const ERROR_MAPPERS = new Map<number, (err: unknown) => never>();
+const LIMIT_CHECKERS = new Map<number, (uint8Array: Uint8Array) => Uint8Array>();
+
+function getLimitChecker(limit: number): (uint8Array: Uint8Array) => Uint8Array {
+  let fn = LIMIT_CHECKERS.get(limit);
+  if (fn === undefined) {
+    fn = (uint8Array: Uint8Array): Uint8Array => {
+      if (uint8Array.length > limit) {
+        throw Errors.entityTooLargeStreaming(limit);
+      }
+      return uint8Array;
+    };
+    if (LIMIT_CHECKERS.size < MAX_CACHED_ERROR_MAPPERS) {
+      LIMIT_CHECKERS.set(limit, fn);
+    }
+  }
+  return fn;
+}
 
 function getOnReadError(limit: number): (err: unknown) => never {
   let fn = ERROR_MAPPERS.get(limit);
@@ -116,15 +133,7 @@ export function readBody(ctx: BodyParserContext, limit: number): Promise<Uint8Ar
   }
 
   try {
-    return bodySource.buffer(limit).then(
-      (uint8Array) => {
-        if (uint8Array.length > limit) {
-          throw Errors.entityTooLargeStreaming(limit);
-        }
-        return uint8Array;
-      },
-      getOnReadError(limit)
-    );
+    return bodySource.buffer(limit).then(getLimitChecker(limit), getOnReadError(limit));
   } catch (err) {
     return Promise.reject(mapBodyReadError(err, limit));
   }

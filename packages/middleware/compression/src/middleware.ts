@@ -16,7 +16,7 @@
 import { OUTGOING_RESPONSE, RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 import {
   compress,
-  compressSyncIfAvailable,
+  compressBufferSyncIfFast,
   detectCapabilities,
   isEncodingSupported,
 } from './compressor.js';
@@ -69,6 +69,7 @@ function resolveOptions(options: CompressionOptions = {}): CompiledCompressionOp
  * request that never asked for compression.
  */
 const TEXT_ENCODER = new TextEncoder();
+const TRY_SKIP_UNCOMPRESSED = Symbol.for('nr.skipZ');
 
 function isCompressionCandidate(ctx: Context, options: ResolvedCompressionOptions): boolean {
   const m = ctx.method;
@@ -90,28 +91,6 @@ function isCompressionCandidate(ctx: Context, options: ResolvedCompressionOption
   return true;
 }
 
-function shouldCompressResponse(
-  cacheControl: string | undefined,
-  contentEncoding: string | undefined,
-  contentType: string | undefined,
-  options: CompiledCompressionOptions
-): boolean {
-  if (cacheControl && hasNoTransformDirective(cacheControl)) {
-    return false;
-  }
-
-  if (contentEncoding && contentEncoding !== 'identity') {
-    return false;
-  }
-
-  return options.isAllowedContentType(contentType);
-}
-
-/**
- * Whether a `Cache-Control` header value contains the `no-transform`
- * directive (SEC-17), matched case-insensitively and independent of
- * neighboring directives or whitespace.
- */
 function hasNoTransformDirective(cacheControl: string): boolean {
   if (!cacheControl.toLowerCase().includes('no-transform')) return false;
   let start = 0;
@@ -202,9 +181,11 @@ function applyBreachMitigation(ctx: Context): void {
 export function compression(options: CompressionOptions = {}): CompressionMiddlewareFn {
   const opts = resolveOptions(options);
 
-  function applyCompressed(
+  function applyCompressedBytes(
     ctx: Context,
-    result: CompressionResult,
+    compressed: Uint8Array,
+    originalSize: number,
+    duration: number | undefined,
     encoding: CompressionEncoding,
     vary: string | undefined,
     record: typeof ctx[typeof OUTGOING_RESPONSE] | undefined,
@@ -220,17 +201,24 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
       ctx.set('Vary', `${vary}, ${VARY_HEADER}`);
     }
 
-    if (ctx.state) {
-      ctx.state.compression = result.info;
-    }
-
     if (opts.breachMitigation) {
       applyBreachMitigation(ctx);
     }
 
-    if (record !== undefined) record.setBody(result.data);
-    else outgoing!.replaceBody(result.data);
-    ctx.set('Content-Length', String(result.data.length));
+    if (record !== undefined) record.setBody(compressed);
+    else outgoing!.replaceBody(compressed);
+    ctx.set('Content-Length', String(compressed.length));
+
+    if (ctx.state) {
+      const compressedSize = compressed.length;
+      ctx.state.compression = {
+        encoding,
+        originalSize,
+        compressedSize,
+        ratio: originalSize > 0 ? compressedSize / originalSize : 1,
+        duration,
+      };
+    }
   }
 
   async function compressBodyAsync(
@@ -243,7 +231,16 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
   ): Promise<void> {
     try {
       const result = await compress(data, encoding, { level: opts.level });
-      applyCompressed(ctx, result, encoding, vary, record, outgoing);
+      applyCompressedBytes(
+        ctx,
+        result.data,
+        result.info.originalSize,
+        result.info.duration,
+        encoding,
+        vary,
+        record,
+        outgoing
+      );
     } catch (error: unknown) {
       ctx.state.compressionError =
         error instanceof Error ? error.message : 'Unknown compression error';
@@ -252,6 +249,14 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
 
   function afterNext(ctx: Context): Promise<void> {
     if (!isCompressionCandidate(ctx, opts)) {
+      return RESOLVED_PROMISE;
+    }
+
+    const threshold = opts.threshold;
+    const fastSkip = (ctx as { [TRY_SKIP_UNCOMPRESSED]?: (t: number) => boolean })[
+      TRY_SKIP_UNCOMPRESSED
+    ];
+    if (fastSkip !== undefined && fastSkip.call(ctx, threshold)) {
       return RESOLVED_PROMISE;
     }
 
@@ -272,7 +277,6 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
 
     if (outgoingBody === null) return RESOLVED_PROMISE;
 
-    const threshold = opts.threshold;
     if (threshold > 0) {
       if (typeof outgoingBody === 'string') {
         if (outgoingBody.length * 3 < threshold) return RESOLVED_PROMISE;
@@ -281,31 +285,28 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
       }
     }
 
-    let cacheControl: string | undefined;
-    let contentEncoding: string | undefined;
-    let contentType: string | undefined;
-    let vary: string | undefined;
-
-    if (record !== undefined) {
-      cacheControl = record.getHeader('cache-control');
-      contentEncoding = record.getHeader('content-encoding');
-      contentType = record.getHeader('content-type');
-      vary = record.getHeader('vary');
-    } else {
-      cacheControl = outgoing!.header('cache-control');
-      contentEncoding = outgoing!.header('content-encoding');
-      contentType = outgoing!.header('content-type');
-      vary = outgoing!.header('vary');
-    }
-
-    if (!shouldCompressResponse(cacheControl, contentEncoding, contentType, opts)) {
+    const contentType =
+      record !== undefined ? record.getHeader('content-type') : outgoing!.header('content-type');
+    if (!opts.isAllowedContentType(contentType)) {
       return RESOLVED_PROMISE;
     }
 
     const acceptEncoding = ctx.get('accept-encoding');
     const encoding = selectEncoding(acceptEncoding, opts);
-
     if (!encoding || !isEncodingSupported(encoding)) {
+      return RESOLVED_PROMISE;
+    }
+
+    const contentEncoding =
+      record !== undefined
+        ? record.getHeader('content-encoding')
+        : outgoing!.header('content-encoding');
+    const cacheControl =
+      record !== undefined ? record.getHeader('cache-control') : outgoing!.header('cache-control');
+    if (
+      (contentEncoding !== undefined && contentEncoding !== 'identity') ||
+      (cacheControl !== undefined && hasNoTransformDirective(cacheControl))
+    ) {
       return RESOLVED_PROMISE;
     }
 
@@ -316,10 +317,22 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
       return RESOLVED_PROMISE;
     }
 
+    const vary = record !== undefined ? record.getHeader('vary') : outgoing!.header('vary');
+
     try {
-      const syncResult = compressSyncIfAvailable(data, encoding, opts.level);
-      if (syncResult !== undefined) {
-        applyCompressed(ctx, syncResult, encoding, vary, record, outgoing);
+      const t0 = performance.now();
+      const compressed = compressBufferSyncIfFast(data, encoding, opts.level);
+      if (compressed !== undefined) {
+        applyCompressedBytes(
+          ctx,
+          compressed,
+          bodySize,
+          performance.now() - t0,
+          encoding,
+          vary,
+          record,
+          outgoing
+        );
         return RESOLVED_PROMISE;
       }
     } catch (error: unknown) {

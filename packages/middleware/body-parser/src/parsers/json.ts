@@ -26,6 +26,7 @@ import { parseLimit } from '../utils/limit.js';
 import { readBody, readBodyTextMapped } from './reader.js';
 
 const DEPTH_RECURSION_CAP = 128;
+const SAFE_PARSE_DEPTH_CHARS = 4000;
 
 /**
  * Stage 1 SIMD bracket gate: counts `{` + `[` via native `indexOf` (memchr).
@@ -209,7 +210,7 @@ function parseAndCheckJson(
 
   const checkDepth =
     maxDepth !== undefined && maxDepth < Infinity && str.length >= 2 * (maxDepth + 1);
-  if (checkDepth && reviver === undefined) {
+  if (checkDepth && reviver === undefined && str.length > SAFE_PARSE_DEPTH_CHARS) {
     if (!countBracketsSimdWithin(str, maxDepth)) {
       preScanTight(str, maxDepth);
     }
@@ -219,6 +220,9 @@ function parseAndCheckJson(
   try {
     parsed = reviver !== undefined ? JSON.parse(str, reviver) : JSON.parse(str);
   } catch (err) {
+    if (checkDepth && reviver === undefined && str.length <= SAFE_PARSE_DEPTH_CHARS) {
+      preScanTight(str, maxDepth);
+    }
     throw Errors.invalidJson((err as Error).message);
   }
 
@@ -230,7 +234,12 @@ function parseAndCheckJson(
     throw Errors.strictModeViolation();
   }
 
-  if (checkDepth && reviver !== undefined && typeof parsed === 'object' && parsed !== null) {
+  if (
+    checkDepth &&
+    (reviver !== undefined || str.length <= SAFE_PARSE_DEPTH_CHARS) &&
+    typeof parsed === 'object' &&
+    parsed !== null
+  ) {
     checkJsonDepth(parsed, maxDepth);
   }
 
@@ -279,12 +288,11 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
   const useSimpleCheck = types.length === 1 && types[0] === 'application/json';
 
   const needsBytes = rawBody || verify !== undefined;
+  const parseBound = (str: string): unknown => parseAndCheckJson(str, reviver, strict, maxDepth);
 
   const read = (ctx: BodyParserContext): Promise<unknown> => {
     if (!needsBytes) {
-      return readBodyTextMapped(ctx, limitBytes, (str) =>
-        parseAndCheckJson(str, reviver, strict, maxDepth)
-      );
+      return readBodyTextMapped(ctx, limitBytes, parseBound);
     }
 
     return readBody(ctx, limitBytes).then(async (buffer) => {

@@ -195,23 +195,32 @@ async function compressWithWebStreams(
  * fits within the bounded sync threshold (`<= 64 KB`). Returns `undefined` when
  * async compression is required (`@internal`).
  */
-export function compressSyncIfAvailable(
+/**
+ * Compress data synchronously into raw bytes when native sync primitives are available
+ * and payload fits within `<= 64 KB`, avoiding `{ data, info }` wrapper allocation (`@internal`).
+ */
+export function compressBufferSyncIfFast(
   data: Uint8Array,
   encoding: CompressionEncoding,
   level: number = DEFAULT_COMPRESSION_LEVEL
-): CompressionResult | undefined {
+): Uint8Array | undefined {
   if (data.length > ASYNC_ZLIB_THRESHOLD) return undefined;
 
-  const startTime = performance.now();
   let compressed: Uint8Array | undefined;
 
   const bun = getBunCompression();
   if (bun !== undefined) {
     const zLevel = Math.min(level, MAX_ZLIB_LEVEL);
     if (encoding === 'gzip' && bun.gzipSync !== undefined) {
-      compressed = bun.gzipSync(data, zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel });
+      compressed = bun.gzipSync(
+        data,
+        zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
+      );
     } else if (encoding === 'deflate' && bun.deflateSync !== undefined) {
-      compressed = bun.deflateSync(data, zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel });
+      compressed = bun.deflateSync(
+        data,
+        zLevel === DEFAULT_COMPRESSION_LEVEL ? DEFAULT_ZLIB_OPTS : { level: zLevel }
+      );
     }
   }
 
@@ -240,9 +249,7 @@ export function compressSyncIfAvailable(
 
   if (compressed === undefined) return undefined;
 
-  const originalSize = data.length;
-  const compressedSize = compressed.length;
-  const ratio = originalSize > 0 ? compressedSize / originalSize : 1;
+  const ratio = data.length > 0 ? compressed.length / data.length : 1;
   if (ratio > MAX_COMPRESSION_RATIO) {
     throw new CompressionError(
       `Suspicious compression ratio: ${ratio}. This might indicate a decompression bomb.`,
@@ -251,13 +258,26 @@ export function compressSyncIfAvailable(
     );
   }
 
+  return compressed;
+}
+
+export function compressSyncIfAvailable(
+  data: Uint8Array,
+  encoding: CompressionEncoding,
+  level: number = DEFAULT_COMPRESSION_LEVEL
+): CompressionResult | undefined {
+  const startTime = performance.now();
+  const compressed = compressBufferSyncIfFast(data, encoding, level);
+  if (compressed === undefined) return undefined;
+  const originalSize = data.length;
+  const compressedSize = compressed.length;
   return {
     data: compressed,
     info: {
       encoding,
       originalSize,
       compressedSize,
-      ratio,
+      ratio: originalSize > 0 ? compressedSize / originalSize : 1,
       duration: performance.now() - startTime,
     },
   };

@@ -34,8 +34,8 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
-import type { Http2SecureServer } from 'node:http2';
 import { totalmem } from 'node:os';
+import type { Http2SecureServer } from 'node:http2';
 import { createNodeContext, DRAIN_STATE_KEY } from './context';
 import type { DrainStateRef, NodeContext, NodeContextOptions } from './context';
 import {
@@ -312,11 +312,9 @@ function createNodeHandler(
   // Hoist the constant context-options object out of the per-request path
   // (hot-path review HP-4): `proxy` and optional `drainState` ref are fixed for
   // the server's lifetime, built once, and frozen so no mutation leaks across requests.
-  const rawOptions: NodeContextOptions = { proxy };
-  if (drainState !== undefined) {
-    (rawOptions as unknown as Record<symbol, DrainStateRef>)[DRAIN_STATE_KEY] = drainState;
-  }
-  const contextOptions: NodeContextOptions = Object.freeze(rawOptions);
+  const contextOptions: NodeContextOptions = Object.freeze(
+    drainState !== undefined ? { proxy, [DRAIN_STATE_KEY]: drainState } : { proxy }
+  );
 
   /**
    * The booted handler, assigned once and read synchronously on every later
@@ -513,7 +511,7 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     server.timeout = sockTimeout;
     server.keepAliveTimeout = keepAliveTimeout;
     server.headersTimeout = Math.max(keepAliveTimeout + 1_000, 60_000);
-    server.requestTimeout = timeout > 0 ? sockTimeout : 0;
+    server.requestTimeout = sockTimeout;
     server.on('checkContinue', (req: IncomingMessage, res: ServerResponse) => {
       if (Number(req.headers['content-length']) > maxBodySize) {
         endJson(res, 413, 'Payload Too Large', { Connection: 'close' });
@@ -534,11 +532,8 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     const onListening = (): void => {
       server.removeListener('error', onStartupError);
       server.on('error', (error: Error) => {
-        if (onError) {
-          onError(error);
-        } else {
-          logger.error('Server error:', error);
-        }
+        if (onError) onError(error);
+        else logger.error('Server error:', error);
       });
 
       app.start();
@@ -548,18 +543,15 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
 
       // Use actual address from server (handles port 0 auto-assignment)
       const addr = server.address();
-      const addrObj = typeof addr === 'object' && addr !== null ? addr : undefined;
-      const actualPort = addrObj ? addrObj.port : port;
+      const addrObj = addr && typeof addr === 'object' ? addr : undefined;
       const actualHost = addrObj ? addrObj.address : host;
-      const info = { port: actualPort, host: actualHost, hostname: actualHost };
+      const info = { port: addrObj ? addrObj.port : port, host: actualHost, hostname: actualHost };
 
-      if (onListen) {
-        onListen(info);
-      }
+      onListen?.(info);
 
       resolve({
         server,
-        port: actualPort,
+        port: info.port,
         host: actualHost,
         address: () => info,
         close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
@@ -589,7 +581,7 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
  * // Output: 🚀 NextRush listening on http://localhost:8080
  * ```
  */
-export async function listen(app: Application, port = 8080): Promise<ServerInstance> {
+export function listen(app: Application, port = 8080): Promise<ServerInstance> {
   return serve(app, {
     port,
     onListen: ({ port: p }) => {

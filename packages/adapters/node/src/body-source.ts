@@ -193,9 +193,9 @@ export class NodeBodySource extends AbstractBodySource {
       };
 
       req.on('data', onData);
-      req.on('end', onEnd);
-      req.on('error', onAbort);
-      req.on('close', onAbort);
+      req.once('end', onEnd);
+      req.once('error', onAbort);
+      req.once('close', onAbort);
     });
   }
 

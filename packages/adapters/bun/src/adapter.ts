@@ -21,7 +21,6 @@ import {
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
 import type { AdapterContextFactory, HandlerOptions, ProxyTrust, ServerAdapter } from '@nextrush/types';
-import { totalmem } from 'node:os';
 import { createBunContext } from './context';
 import type { BunContext, BunIpState } from './context';
 
@@ -376,7 +375,7 @@ export async function serve(
 
   app.start();
   if (options.loadShedding) {
-    shedder = createLoadShedder(options.loadShedding, totalmem());
+    shedder = createLoadShedder(options.loadShedding, (await import('node:os')).totalmem());
   }
 
   const actualPort = server.port ?? port;

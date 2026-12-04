@@ -54,17 +54,14 @@ function isVercelEdge(): boolean {
 }
 
 export function detectRuntime(): Runtime {
-  if (typeof globalThis !== 'undefined' && 'Bun' in globalThis) {
-    return 'bun';
-  }
+  if ('Bun' in globalThis) return 'bun';
 
-  if (typeof globalThis !== 'undefined' && 'Deno' in globalThis) {
+  if ('Deno' in globalThis) {
     try {
-      const denoGlobal = (globalThis as Record<string, unknown>).Deno;
-      if (typeof denoGlobal === 'object' && denoGlobal !== null && 'env' in denoGlobal) {
-        const env = denoGlobal.env as { get?: (key: string) => string | undefined };
-        if (typeof env.get === 'function' && env.get('DENO_DEPLOYMENT_ID')) return 'deno-deploy';
-      }
+      const deno = (
+        globalThis as { Deno?: { env?: { get?: (key: string) => string | undefined } } }
+      ).Deno;
+      if (deno?.env?.get?.('DENO_DEPLOYMENT_ID')) return 'deno-deploy';
     } catch {
       // Env access may throw in sandboxed contexts — fall through to 'deno'
     }
@@ -74,11 +71,7 @@ export function detectRuntime(): Runtime {
   if (isCloudflareWorkers()) return 'cloudflare-workers';
 
   // Node.js - Check for process.versions.node (before Vercel Edge to avoid misclassification)
-  if (
-    typeof process !== 'undefined' &&
-    typeof process.versions === 'object' &&
-    typeof process.versions.node === 'string'
-  ) {
+  if (typeof process !== 'undefined' && typeof process.versions.node === 'string') {
     return 'node';
   }
 
@@ -151,14 +144,14 @@ export function getRuntimeVersion(): string | undefined {
 
     case 'bun': {
       const bun = (globalThis as unknown as Record<string, { version: string } | undefined>).Bun;
-      return typeof bun !== 'undefined' ? bun.version : undefined;
+      return bun?.version;
     }
 
     case 'deno':
     case 'deno-deploy': {
       const deno = (globalThis as unknown as Record<string, { version: { deno: string } } | undefined>)
         .Deno;
-      return typeof deno !== 'undefined' ? deno.version.deno : undefined;
+      return deno?.version.deno;
     }
 
     default:
@@ -205,19 +198,19 @@ export function getRuntimeCapabilities(): RuntimeCapabilities {
  * probed without importing `node:*`, so they stay conservative (`false`).
  */
 function probeCapabilities(): RuntimeCapabilities {
-  const hasFetch = typeof globalThis.fetch === 'function';
-  const hasWebStreams = typeof (globalThis as { ReadableStream?: unknown }).ReadableStream !== 'undefined';
   const g = globalThis as {
+    fetch?: unknown;
+    ReadableStream?: unknown;
     WebSocket?: unknown;
     crypto?: { subtle?: unknown } | null;
     Worker?: unknown;
   };
   return {
     nodeStreams: false,
-    webStreams: hasWebStreams,
+    webStreams: typeof g.ReadableStream !== 'undefined',
     fileSystem: false,
     webSocket: typeof g.WebSocket !== 'undefined',
-    fetch: hasFetch,
+    fetch: typeof g.fetch === 'function',
     cryptoSubtle: typeof g.crypto === 'object' && g.crypto !== null && 'subtle' in g.crypto,
     workers: typeof g.Worker !== 'undefined',
     secureServing: false, // Cannot be probed — requires server-construction API
@@ -272,7 +265,6 @@ export function capabilitiesFor(runtime: Runtime): RuntimeCapabilities {
     case 'deno':
       return buildCaps(false, true, true, true, true, true);
     case 'deno-deploy':
-      return buildCaps(false, false, false, false, false, false);
     case 'cloudflare-workers':
     case 'vercel-edge':
     case 'edge':
@@ -392,7 +384,7 @@ export function detectEdgeRuntime(): EdgeRuntimeInfo {
   const isNetlify =
     !isCloudflare &&
     !isVercel &&
-    typeof (globalThis as { Deno?: unknown }).Deno !== 'undefined' &&
+    'Deno' in globalThis &&
     typeof process !== 'undefined' &&
     typeof process.env === 'object' &&
     process.env.NETLIFY === 'true';
@@ -435,12 +427,13 @@ export interface PlatformInfo {
 export function detectPlatform(): PlatformInfo {
   if (cachedPlatformInfo !== undefined) return cachedPlatformInfo;
   const edge = detectEdgeRuntime();
-  const platform: PlatformId | undefined = edge.isCloudflare
-    ? 'cloudflare-workers'
-    : edge.isVercel
-      ? 'vercel-edge'
-      : edge.isNetlify
-        ? 'netlify-edge'
-        : undefined;
-  return (cachedPlatformInfo = { platform });
+  return (cachedPlatformInfo = {
+    platform: edge.isCloudflare
+      ? 'cloudflare-workers'
+      : edge.isVercel
+        ? 'vercel-edge'
+        : edge.isNetlify
+          ? 'netlify-edge'
+          : undefined,
+  });
 }
