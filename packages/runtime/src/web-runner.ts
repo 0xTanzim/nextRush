@@ -16,11 +16,9 @@
  * @packageDocumentation
  */
 
-import type { FetchContext } from '@nextrush/types';
-import type { Logger } from '@nextrush/types';
+import type { FetchContext, Logger } from '@nextrush/types';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } from '@nextrush/types';
 import { createBootGate, type BootableApp } from './boot-gate';
-import { DeadlineScheduler } from './deadline-scheduler';
 import { jsonErrorResponse } from './response-builder';
 
 /**
@@ -153,18 +151,6 @@ export function settleTurnsFor(hasBody: boolean): number {
   return hasBody ? 0 : SETTLE_TURNS;
 }
 
-/**
- * Whether a context has already committed its response.
- *
- * @remarks
- * Read through a call so the value is the one at the deadline, not a narrowing
- * established earlier in the request function. The check decides between the
- * committed response and a 504, so it must observe the flag after the race.
- */
-function hasCommittedResponse(ctx: WebRunnerContext): boolean {
-  return ctx.responded;
-}
-
 /** Write the default 404 envelope if unhandled, then extract the built `Response` (`@internal`). */
 export function finalizeWebResponse(ctx: WebRunnerContext): Response {
   if (!ctx.responded && ctx.status === 404) {
@@ -178,108 +164,119 @@ export function finalizeWebResponse(ctx: WebRunnerContext): Response {
   return ctx.getResponse();
 }
 
-interface SettleState<TCtx extends WebRunnerContext> {
-  settled: boolean;
-  deadlineId: number;
-  turn: number;
-  readonly settleTurns: number;
-  readonly ctx: TCtx;
-  readonly deadlines: DeadlineScheduler;
-  readonly handleError: (error: unknown, ctx: TCtx) => Response | Promise<Response>;
-  readonly onTimeoutUnanswered: (ctx: TCtx) => Response;
-  readonly resolve: (res: Response | PromiseLike<Response>) => void;
+interface SettleNode<TCtx extends WebRunnerContext> {
+  d: boolean;
+  u: number;
+  p: SettleNode<TCtx> | null;
+  n: SettleNode<TCtx> | null;
+  readonly c: TCtx;
+  readonly r: (res: Response | PromiseLike<Response>) => void;
 }
 
-function fireSettleTimeout<TCtx extends WebRunnerContext>(state: SettleState<TCtx>): void {
-  if (state.settled) return;
-  state.settled = true;
-  const ctx = state.ctx;
-  try {
-    ctx.triggerTimeout();
-  } catch (error: unknown) {
-    state.resolve(
-      state.handleError(error instanceof Error ? error : new Error(String(error), { cause: error }), ctx)
-    );
-    return;
-  }
-  state.resolve(hasCommittedResponse(ctx) ? ctx.getResponse() : state.onTimeoutUnanswered(ctx));
-}
-
-function finishSettle<TCtx extends WebRunnerContext>(
-  state: SettleState<TCtx>,
-  ok: boolean,
-  error?: unknown
-): void {
-  if (state.settled) return;
-  state.settled = true;
-  if (state.deadlineId !== 0) state.deadlines.cancelId(state.deadlineId);
-  if (!ok) {
-    state.resolve(state.handleError(error, state.ctx));
-    return;
-  }
-  try {
-    state.resolve(finalizeWebResponse(state.ctx));
-  } catch (e: unknown) {
-    state.resolve(state.handleError(e, state.ctx));
+function unlinkNode<TCtx extends WebRunnerContext>(node: SettleNode<TCtx>): void {
+  const p = node.p;
+  const n = node.n;
+  if (p !== null && n !== null) {
+    p.n = n;
+    n.p = p;
+    node.p = null;
+    node.n = null;
   }
 }
 
-export function settleAsyncDispatch<TCtx extends WebRunnerContext>(
-  ctx: TCtx,
-  dispatch: Dispatch,
+function createDeadlineSettler<TCtx extends WebRunnerContext>(
   timeoutMs: number,
-  deadlines: DeadlineScheduler,
   handleError: (error: unknown, ctx: TCtx) => Response | Promise<Response>,
-  onTimeoutUnanswered: (ctx: TCtx) => Response
-): Promise<Response> {
-  if (timeoutMs <= 0) {
-    return dispatch.then(
-      () => {
-        try {
-          return finalizeWebResponse(ctx);
-        } catch (error: unknown) {
-          return handleError(error, ctx);
-        }
-      },
-      (error: unknown) => handleError(error, ctx)
-    );
+  onTimeoutUnanswered: (ctx: TCtx) => Response,
+  finishCtx: (ctx: TCtx) => Response | Promise<Response>
+): (ctx: TCtx, dispatch: Dispatch) => Promise<Response> {
+  const head = { p: null, n: null } as unknown as SettleNode<TCtx>;
+  head.p = head;
+  head.n = head;
+  let tm: ReturnType<typeof setTimeout> | undefined;
+  let au = 0;
+
+  function arm(now: number, target: number): void {
+    clearTimeout(tm);
+    let win = target - now;
+    if (win > 100) win = 100;
+    else if (win < 0) win = 0;
+    au = now + win;
+    tm = setTimeout(onTick, win);
+    (tm as unknown as { unref?: () => void }).unref?.();
   }
 
-  const settleTurns = settleTurnsFor((ctx.bodyLength ?? 0) > 0);
-  return new Promise<Response>((resolve) => {
-    const state: SettleState<TCtx> = {
-      settled: false,
-      deadlineId: 0,
-      turn: 0,
-      settleTurns,
-      ctx,
-      deadlines,
-      handleError,
-      onTimeoutUnanswered,
-      resolve,
-    };
-    dispatch.then(
-      () => {
-        finishSettle(state, true);
-      },
-      (error: unknown) => {
-        finishSettle(state, false, error);
-      }
-    );
-    if (settleTurns === 0) {
-      if (!state.settled) state.deadlineId = deadlines.registerArg(timeoutMs, fireSettleTimeout, state);
-      return;
-    }
-    const step = (): void => {
-      if (state.settled) return;
-      if (++state.turn < settleTurns) {
-        void RESOLVED_PROMISE.then(step);
+  function onTick(): void {
+    tm = undefined;
+    const now = Date.now();
+    let cur = head.n;
+    while (cur !== null && cur !== head) {
+      if (cur.u > now) {
+        arm(now, cur.u);
         return;
       }
-      state.deadlineId = deadlines.registerArg(timeoutMs, fireSettleTimeout, state);
-    };
-    void RESOLVED_PROMISE.then(step);
-  });
+      cur.d = true;
+      unlinkNode(cur);
+      const c = cur.c;
+      try {
+        c.triggerTimeout();
+        cur.r(c.responded ? c.getResponse() : onTimeoutUnanswered(c));
+      } catch (error: unknown) {
+        cur.r(handleError(error, c));
+      }
+      cur = head.n;
+    }
+    au = 0;
+  }
+
+  function push(node: SettleNode<TCtx>): void {
+    const now = Date.now();
+    const due = now + timeoutMs;
+    node.u = due;
+    const tail = head.p ?? head;
+    node.p = tail;
+    node.n = head;
+    tail.n = node;
+    head.p = node;
+    if (tm === undefined || due < au) arm(now, due);
+  }
+
+  function end(node: SettleNode<TCtx>, ok: boolean, error?: unknown): void {
+    if (node.d) return;
+    node.d = true;
+    unlinkNode(node);
+    const c = node.c;
+    node.r(ok ? finishCtx(c) : handleError(error, c));
+  }
+
+  return function settle(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
+    const cl = (ctx as unknown as { _contentLength?: number })._contentLength ?? -2;
+    let turns = settleTurnsFor(cl >= -1 ? cl > 0 : (ctx.bodyLength ?? 0) > 0);
+    return new Promise<Response>((resolve) => {
+      const node: SettleNode<TCtx> = { d: false, u: 0, p: null, n: null, c: ctx, r: resolve };
+      dispatch.then(
+        () => {
+          end(node, true);
+        },
+        (error: unknown) => {
+          end(node, false, error);
+        }
+      );
+      if (turns === 0) {
+        push(node);
+        return;
+      }
+      const step = (): void => {
+        if (node.d) return;
+        if (--turns > 0) {
+          void RESOLVED_PROMISE.then(step);
+          return;
+        }
+        push(node);
+      };
+      void RESOLVED_PROMISE.then(step);
+    });
+  };
 }
 
 /**
@@ -321,10 +318,6 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
   // stack is only final after boot, so this is re-read once the barrier clears.
   let syncDispatchSafe = app.syncDispatchSafe === true;
 
-  // One scheduler per runner: the pending deadlines of this adapter share a
-  // single timer instead of each request arming its own.
-  const deadlines = new DeadlineScheduler();
-
   const internalError = (e: unknown): Response => {
     logger.error('Request error:', e);
     return jsonErrorResponse(500, 'Internal Server Error');
@@ -347,26 +340,36 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     return internalError(err);
   }
 
+  function finishCtx(ctx: TCtx): Response | Promise<Response> {
+    try {
+      return finalizeWebResponse(ctx);
+    } catch (error: unknown) {
+      return handleError(error, ctx);
+    }
+  }
+
   function onTimeoutUnanswered(ctx: TCtx): Response {
-    if (options.timeoutWarningSource !== undefined || options.warnTimeout) {
-      const src = options.timeoutWarningSource ? ` (${options.timeoutWarningSource})` : '';
+    const tws = options.timeoutWarningSource;
+    if (tws !== undefined || options.warnTimeout) {
       logger.warn(
-        `[nextrush/${options.label}] Request timed out after ${String(options.timeout)}ms${src} — returning 504. ${ctx.method} ${ctx.path}`
+        `[nextrush/${options.label}] Request timed out after ${String(options.timeout)}ms${tws ? ` (${tws})` : ''} — returning 504. ${ctx.method} ${ctx.path}`
       );
     }
     return jsonErrorResponse(504, 'Gateway Timeout');
   }
 
-  /** Bound a dispatch, then finalize it (zero async wrapper frames). */
+  const settleWithTimeout =
+    options.timeout > 0
+      ? createDeadlineSettler(options.timeout, handleError, onTimeoutUnanswered, finishCtx)
+      : undefined;
+
   function answer(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
-    return settleAsyncDispatch(
-      ctx,
-      dispatch,
-      options.timeout,
-      deadlines,
-      handleError,
-      onTimeoutUnanswered
-    );
+    return settleWithTimeout !== undefined
+      ? settleWithTimeout(ctx, dispatch)
+      : dispatch.then(
+          () => finishCtx(ctx),
+          (error: unknown) => handleError(error, ctx)
+        );
   }
 
   /** The first request: clear the boot barrier, then dispatch. */
@@ -399,18 +402,12 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
 
     try {
       const dispatch = ready(ctx);
+      const settledSync =
+        (ctx as TCtx & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true;
 
-      // A handler that finished synchronously leaves nothing to await: answer
-      // with the built response. When canonical RESOLVED_PROMISE is returned,
-      // every outer middleware also completed synchronously; match Node's guard
-      // so `ctx.responded` / `DISPATCH_SETTLED_SYNC` avoids a microtask hop too.
       if (
-        (dispatch === RESOLVED_PROMISE &&
-          (syncDispatchSafe ||
-            ctx.responded ||
-            (ctx as TCtx & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)) ||
-        (syncDispatchSafe &&
-          (ctx as TCtx & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true)
+        (dispatch === RESOLVED_PROMISE && (syncDispatchSafe || ctx.responded || settledSync)) ||
+        (syncDispatchSafe && settledSync)
       ) {
         return finalizeWebResponse(ctx);
       }
