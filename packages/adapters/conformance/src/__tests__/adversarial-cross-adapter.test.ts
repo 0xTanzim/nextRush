@@ -54,7 +54,6 @@ describe.each(drivers)('adversarial cross-adapter conformance [$name]', (driver:
           ctx.status = 403;
           ctx.set('x-guard', 'blocked');
           ctx.json({ error: 'forbidden' });
-          // Short-circuit: no next()
         });
 
         app.use(() => {

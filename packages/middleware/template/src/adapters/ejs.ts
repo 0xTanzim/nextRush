@@ -114,7 +114,6 @@ export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
       const ejs = await loadEjs();
       const filepath = resolvePath(filename);
 
-      // Use cache if enabled
       if (cacheEnabled) {
         const cached = compiledCache.get(filepath);
         if (cached) {

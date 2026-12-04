@@ -29,7 +29,6 @@ export function createMockResponse() {
   return { res, setHeader, end, writeHead };
 }
 
-/** Build a mock `IncomingMessage`. */
 export function createMockRequest(overrides: Partial<IncomingMessage> = {}): IncomingMessage {
   const socket = new Socket();
   const req = new IncomingMessage(socket);

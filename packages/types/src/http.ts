@@ -8,10 +8,6 @@
  * @packageDocumentation
  */
 
-// ============================================================================
-// HTTP Method Types
-// ============================================================================
-
 /**
  * Standard HTTP methods supported by NextRush
  */
@@ -49,10 +45,6 @@ export const HTTP_METHODS = [
   'OPTIONS',
 ] as const satisfies readonly HttpMethod[];
 
-// ============================================================================
-// HTTP Headers Types
-// ============================================================================
-
 /**
  * Incoming request headers (read-only)
  */
@@ -62,10 +54,6 @@ export type IncomingHeaders = Readonly<Record<string, string | string[] | undefi
  * Outgoing response headers (writable)
  */
 export type OutgoingHeaders = Record<string, string | number | string[]>;
-
-// ============================================================================
-// HTTP Status Codes
-// ============================================================================
 
 /**
  * HTTP status codes
@@ -131,10 +119,6 @@ export const HttpStatus = {
 
 export type HttpStatusCode = (typeof HttpStatus)[keyof typeof HttpStatus];
 
-// ============================================================================
-// Request/Response Body Types
-// ============================================================================
-
 /**
  * Supported request body types after parsing
  */
@@ -192,10 +176,6 @@ export interface ResponseOptions {
   headers?: ResponseHeaders;
 }
 
-// ============================================================================
-// Cross-Runtime Stream Types
-// ============================================================================
-
 /**
  * Structural interface for Node.js-compatible readable streams.
  * Matches Node.js `Readable` and `IncomingMessage` without importing `@types/node`.
@@ -213,10 +193,6 @@ export interface WebStreamLike {
   readonly locked: boolean;
 }
 
-// ============================================================================
-// Raw HTTP Access Types
-// ============================================================================
-
 /**
  * Raw HTTP objects - generic to support multiple runtimes
  *
@@ -231,10 +207,6 @@ export interface RawHttp<TReq = unknown, TRes = unknown> {
   readonly req: TReq;
   readonly res: TRes;
 }
-
-// ============================================================================
-// Content Type Helpers
-// ============================================================================
 
 /**
  * Common content types

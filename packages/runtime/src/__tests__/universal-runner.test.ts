@@ -148,7 +148,6 @@ describe('createUniversalFetchHandler', () => {
       const fetch = createUniversalFetchHandler(app);
       expect(readyCount).toBe(0);
 
-      // Launch 5 concurrent first requests
       const p1 = fetch(new Request('http://localhost/1'));
       const p2 = fetch(new Request('http://localhost/2'));
       const p3 = fetch(new Request('http://localhost/3'));
@@ -157,7 +156,6 @@ describe('createUniversalFetchHandler', () => {
 
       expect(readyCount).toBe(1);
 
-      // Resolve boot
       bootResolve();
 
       const responses = await Promise.all([p1, p2, p3, p4, p5]);

@@ -15,14 +15,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { health } from '../index';
 
-// ============================================================================
-// Minimal mock Context
-// ============================================================================
-//
-// health() only reads ctx.path and writes ctx.status/ctx.json — no streaming,
-// no headers, no body parsing. A lightweight mock (unlike static's raw
-// req/res passthrough mock) is faithful to what the middleware actually uses.
-
+/**
+ * health() only reads ctx.path and writes ctx.status/ctx.json — no streaming,
+ * no headers, no body parsing. A lightweight mock (unlike static's raw
+ * req/res passthrough mock) is faithful to what the middleware actually uses.
+ */
 interface MockContext extends Context {
   _json: unknown;
 }
@@ -57,10 +54,6 @@ function createMockContext(path: string): MockContext {
 
 const noopNext: Next = vi.fn(async () => {});
 
-// ============================================================================
-// 2.2 — /livez never depends on registered checks (D5)
-// ============================================================================
-
 describe('livez', () => {
   it('returns 200 with no checks registered', async () => {
     const { middleware } = health();
@@ -94,10 +87,6 @@ describe('livez', () => {
     expect(ctx.status).toBe(200);
   });
 });
-
-// ============================================================================
-// 2.3 — /readyz depends on registered checks
-// ============================================================================
 
 describe('readyz', () => {
   it('returns 200 when all registered checks pass', async () => {
@@ -157,10 +146,6 @@ describe('readyz', () => {
   });
 });
 
-// ============================================================================
-// 2.4 — a hung check must not hang /readyz indefinitely
-// ============================================================================
-
 describe('check timeout', () => {
   it('produces a bounded-time 503 when a check never resolves', async () => {
     const { middleware, registerCheck } = health({ checkTimeoutMs: 50 });
@@ -176,10 +161,6 @@ describe('check timeout', () => {
     expect(elapsed).toBeLessThan(1000);
   });
 });
-
-// ============================================================================
-// 2.5 — both sync and async check functions are supported
-// ============================================================================
 
 describe('sync and async checks', () => {
   it('supports a sync check returning boolean directly', async () => {
@@ -220,16 +201,13 @@ describe('sync and async checks', () => {
   });
 });
 
-// ============================================================================
-// 10.1 — cancellable readiness checks on timeout (F-08, D7)
-// ============================================================================
-//
-// A timed-out check's in-flight work must be cancellable, not merely
-// abandoned: runCheckWithTimeout passes an AbortSignal to the check that is
-// aborted the moment the timeout fires. A cooperative check can observe this
-// to stop its own work; a signal-ignoring (existing) check keeps behaving
-// exactly as before — this is additive, not a breaking change (design.md D7).
-
+/**
+ * A timed-out check's in-flight work must be cancellable, not merely
+ * abandoned: runCheckWithTimeout passes an AbortSignal to the check that is
+ * aborted the moment the timeout fires. A cooperative check can observe this
+ * to stop its own work; a signal-ignoring (existing) check keeps behaving
+ * exactly as before — this is additive, not a breaking change (design.md D7).
+ */
 describe('check cancellation on timeout', () => {
   it('aborts the signal passed to a cooperative check once checkTimeoutMs elapses', async () => {
     const { middleware, registerCheck } = health({ checkTimeoutMs: 20 });

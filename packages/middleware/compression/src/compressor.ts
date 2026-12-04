@@ -22,17 +22,9 @@ import {
   type RuntimeCapabilities,
 } from './types.js';
 
-// ============================================================================
-// Global Type Declarations
-// ============================================================================
-
-// Declare global variables for runtime detection
 declare const Deno: { version?: { deno?: string } } | undefined;
 declare const EdgeRuntime: string | undefined;
 
-/**
- * Safe check for global existence.
- */
 function hasGlobal(name: string): boolean {
   try {
     return typeof (globalThis as Record<string, unknown>)[name] !== 'undefined';
@@ -40,10 +32,6 @@ function hasGlobal(name: string): boolean {
     return false;
   }
 }
-
-// ============================================================================
-// Runtime Detection
-// ============================================================================
 
 let cachedCapabilities: RuntimeCapabilities | null = null;
 
@@ -65,14 +53,11 @@ export function detectCapabilities(): RuntimeCapabilities {
     return cachedCapabilities;
   }
 
-  // Check for Web Compression Streams
   const hasCompressionStreams = typeof CompressionStream !== 'undefined';
 
-  // Check for Node.js zlib
   let hasNodeZlib = false;
   let hasBrotli = false;
 
-  // Detect runtime
   let runtime: RuntimeCapabilities['runtime'] = 'unknown';
 
   if (typeof process !== 'undefined' && process.versions?.node) {
@@ -123,10 +108,6 @@ export function isEncodingSupported(encoding: CompressionEncoding): boolean {
   }
 }
 
-// ============================================================================
-// Web Compression Streams Implementation
-// ============================================================================
-
 /**
  * Compress data using Web Compression Streams API.
  *
@@ -150,7 +131,6 @@ async function compressWithWebStreams(
   await writer.write(buf as Uint8Array<ArrayBuffer>);
   await writer.close();
 
-  // Read compressed chunks
   const chunks: Uint8Array[] = [];
   let totalLength = 0;
 
@@ -161,7 +141,6 @@ async function compressWithWebStreams(
     totalLength += value.length;
   }
 
-  // Concatenate chunks
   const result = new Uint8Array(totalLength);
   let offset = 0;
   for (const chunk of chunks) {
@@ -171,10 +150,6 @@ async function compressWithWebStreams(
 
   return result;
 }
-
-// ============================================================================
-// Node.js zlib Implementation (for Brotli)
-// ============================================================================
 
 /**
  * Compress data using Node.js zlib.
@@ -189,7 +164,6 @@ async function compressWithNodeZlib(
   encoding: CompressionEncoding,
   level: number
 ): Promise<Uint8Array> {
-  // Dynamic import for Node.js zlib
   const zlib = await import('node:zlib');
   const { promisify } = await import('node:util');
 
@@ -231,10 +205,6 @@ async function compressWithNodeZlib(
   }
 }
 
-// ============================================================================
-// Main Compression Function
-// ============================================================================
-
 /**
  * Compress data using the best available method for the current runtime.
  *
@@ -260,7 +230,6 @@ export async function compress(
   const startTime = performance.now();
   const level = options.level ?? DEFAULT_COMPRESSION_LEVEL;
 
-  // Convert string to Uint8Array
   const inputData = typeof data === 'string' ? new TextEncoder().encode(data) : data;
 
   const originalSize = inputData.length;
@@ -277,15 +246,12 @@ export async function compress(
   let compressed: Uint8Array;
 
   try {
-    // Use Web Compression Streams for gzip/deflate when available
     if ((encoding === 'gzip' || encoding === 'deflate') && caps.hasCompressionStreams) {
       compressed = await compressWithWebStreams(inputData, encoding);
     }
-    // Use Node.js zlib for all encodings (including Brotli)
     else if (caps.hasNodeZlib) {
       compressed = await compressWithNodeZlib(inputData, encoding, level);
     }
-    // Fallback error
     else {
       throw new CompressionError(
         'No compression implementation available',
@@ -368,10 +334,6 @@ export async function compressToBuffer(
   return Buffer.from(result.data);
 }
 
-// ============================================================================
-// Utility Functions
-// ============================================================================
-
 /**
  * Estimate compressed size without actually compressing.
  *
@@ -388,7 +350,6 @@ export function estimateCompressedSize(
   encoding: CompressionEncoding,
   contentType?: string
 ): number {
-  // Base ratios for different encodings
   const baseRatios: Record<CompressionEncoding, number> = {
     br: 0.2, // Brotli typically achieves best compression
     gzip: 0.3, // Gzip is good for most content
@@ -397,7 +358,6 @@ export function estimateCompressedSize(
 
   let ratio = baseRatios[encoding] ?? 0.35;
 
-  // Adjust for content type
   if (contentType) {
     const lower = contentType.toLowerCase();
 
@@ -422,12 +382,10 @@ export function estimateCompressedSize(
  * @returns Whether compression is recommended
  */
 export function isCompressionBeneficial(originalSize: number, threshold: number = 1024): boolean {
-  // Don't compress if below threshold
   if (originalSize < threshold) {
     return false;
   }
 
-  // Always compress if large enough
   return true;
 }
 

@@ -50,10 +50,8 @@ export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapte
    * @throws Error if path attempts to escape the root directory
    */
   function resolvePath(filename: string): string {
-    // Normalize the filename to handle any sneaky path segments
     const normalizedFilename = normalize(filename);
 
-    // Check for obvious path traversal attempts
     if (normalizedFilename.includes('..')) {
       throw new Error(`Path traversal detected: "${filename}" contains ".." segments`);
     }
@@ -61,7 +59,6 @@ export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapte
     const hasExt = extname(normalizedFilename).length > 0;
     const fullFilename = hasExt ? normalizedFilename : `${normalizedFilename}${ext}`;
 
-    // Resolve to absolute path
     const resolvedPath = resolve(root, fullFilename);
 
     // Security: Ensure resolved path is within root directory

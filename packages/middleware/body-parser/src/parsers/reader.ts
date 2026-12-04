@@ -94,7 +94,6 @@ export function readBody(ctx: BodyParserContext, limit: number): Promise<Uint8Ar
     return RESOLVED_EMPTY_BYTES;
   }
 
-  // Pre-check Content-Length if available
   const contentLength = resolveContentLength(ctx, bodySource);
   if (contentLength !== undefined && contentLength > limit) {
     return Promise.reject(Errors.entityTooLarge(contentLength, limit));

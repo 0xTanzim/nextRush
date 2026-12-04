@@ -78,7 +78,6 @@ function buildMiddleware(id: number, spec: StepSpec, trace: string[]): Middlewar
     }
 
     if (!spec.isAsync) {
-      // Synchronous branch
       if (spec.shouldCallNext) {
         const p = next();
         trace.push(`m${id}:after-next-sync`);
@@ -88,7 +87,6 @@ function buildMiddleware(id: number, spec: StepSpec, trace: string[]): Middlewar
       return undefined;
     }
 
-    // Asynchronous branch
     return (async () => {
       await new Promise((r) => setTimeout(r, 1));
       if (spec.shouldThrow && !spec.throwSync) {
@@ -167,7 +165,6 @@ describe('Adversarial Differential & Seeded Property-Based Testing', () => {
   it.each(scenarios)(
     'Scenario #$id (stack size $size): candidate matches reference executor identically',
     async ({ id, specs }) => {
-      // 1. Build identical stacks for both executors
       const traceRef: string[] = [];
       const traceCand: string[] = [];
 
@@ -177,10 +174,8 @@ describe('Adversarial Differential & Seeded Property-Based Testing', () => {
       const refExecutor = referenceCompose(stackRef);
       const candExecutor = compose(stackCand);
 
-      // 2. Execute reference
       const resultRef = await runPipeline(refExecutor, traceRef);
 
-      // 3. Execute candidate
       const resultCand = await runPipeline(candExecutor, traceCand);
 
       // 4. Differential assertion: observable traces and outcomes must be 100% identical

@@ -97,5 +97,4 @@ export function resolveErrorCode(error: unknown, status: number): string {
   return typeof code === 'string' && code.length > 0 ? code : codeForStatus(status);
 }
 
-/** Canonical code for validation failures. */
 export const VALIDATION_ERROR_CODE = 'VALIDATION_ERROR';

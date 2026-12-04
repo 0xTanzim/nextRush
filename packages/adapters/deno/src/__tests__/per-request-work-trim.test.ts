@@ -54,10 +54,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ===========================================================================
-// §2 HP-1 — ctx.ip
-// ===========================================================================
-
 describe('HP-1: Deno ctx.ip resolution', () => {
   // ---- parity / characterization (green before and after) -----------------
 
@@ -111,10 +107,6 @@ describe('HP-1: Deno ctx.ip resolution', () => {
     expect(getClientIpMock).toHaveBeenCalledWith(expect.any(Request), DIRECT_IP, 1);
   });
 });
-
-// ===========================================================================
-// §3 HP-7 — ctx.next() forwards the dispatch thunk without an extra async frame
-// ===========================================================================
 
 describe('HP-7: Deno ctx.next() thunk forwarding', () => {
   it('3.1 [trim] ctx.next() returns the identical promise the wired thunk returns', () => {

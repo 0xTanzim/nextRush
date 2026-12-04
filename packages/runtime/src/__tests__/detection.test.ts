@@ -16,14 +16,12 @@ import {
 } from '../detection.js';
 
 describe('Runtime Detection', () => {
-  // Reset cache before each test
   beforeEach(() => {
     resetRuntimeCache();
   });
 
   describe('detectRuntime', () => {
     it('should detect Node.js runtime', () => {
-      // In test environment (Node.js), should return 'node'
       const runtime = detectRuntime();
       expect(runtime).toBe('node');
     });
@@ -132,13 +130,10 @@ describe('Runtime Detection', () => {
 
   describe('resetRuntimeCache', () => {
     it('should reset cached runtime', () => {
-      // Get initial value (cached)
       const initial = getRuntime();
 
-      // Reset cache
       resetRuntimeCache();
 
-      // Should re-detect (same result in this case)
       const afterReset = getRuntime();
       expect(afterReset).toBe(initial);
     });
@@ -154,7 +149,6 @@ describe('Runtime Detection Edge Cases', () => {
     const caps1 = getRuntimeCapabilities();
     const caps2 = getRuntimeCapabilities();
 
-    // Should return equivalent capabilities
     expect(caps1.nodeStreams).toBe(caps2.nodeStreams);
     expect(caps1.webStreams).toBe(caps2.webStreams);
   });

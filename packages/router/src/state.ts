@@ -14,7 +14,6 @@ import type { HandlerEntry, StaticRouteMap, TrieNode } from './segment-trie';
 import type { RegistrationState } from './registration';
 import type { MatchState } from './match-route';
 
-/** Apply defaults to user-supplied router options. */
 export function resolveRouterOptions(options: RouterOptions): Required<RouterOptions> {
   return {
     prefix: options.prefix ?? '',

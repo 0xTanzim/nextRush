@@ -11,7 +11,6 @@
  * @module @nextrush/adapter-edge
  */
 
-// Main adapter functions
 export {
   createCloudflareHandler,
   createFetchHandler,
@@ -20,12 +19,11 @@ export {
   createNetlifyHandler,
   createVercelHandler,
   DEFAULT_EDGE_TIMEOUT_MS,
-  type CloudflareFetchHandler, // Alias
+  type CloudflareFetchHandler,
   type FetchHandler,
   type FetchHandlerOptions,
 } from './adapter';
 
-// Context exports
 export { EdgeContext, createEdgeContext, type EdgeExecutionContext } from './context';
 
 // HttpError re-export (uniform across all adapters — audit F-10)

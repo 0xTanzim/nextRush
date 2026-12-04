@@ -12,10 +12,6 @@
 
 import type { CookieOptions, ParsedCookies } from './types.js';
 
-// ============================================================================
-// Middleware Options
-// ============================================================================
-
 /**
  * Cookie middleware options.
  *
@@ -88,10 +84,6 @@ export interface SignedCookieMiddlewareOptions {
    */
   acceptLegacySignatures?: boolean;
 }
-
-// ============================================================================
-// Context Extensions
-// ============================================================================
 
 /**
  * Cookie context extension added to `ctx.state.cookies`.

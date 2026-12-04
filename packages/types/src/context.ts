@@ -23,10 +23,6 @@ import type {
   TextStreamWriter,
 } from './stream';
 
-// ============================================================================
-// Route Parameters
-// ============================================================================
-
 /**
  * Route parameters extracted from URL path
  * Example: /users/:id -> { id: '123' }
@@ -39,19 +35,11 @@ export type RouteParams = Record<string, string>;
  */
 export type QueryParams = Record<string, string | string[] | undefined>;
 
-// ============================================================================
-// Request State
-// ============================================================================
-
 /**
  * Request-scoped state object
  * Use this to pass data between middleware
  */
 export type ContextState = Record<string | symbol, unknown>;
-
-// ============================================================================
-// Context Interface
-// ============================================================================
 
 /**
  * The Context interface - core of NextRush request handling
@@ -70,9 +58,7 @@ export type ContextState = Record<string | symbol, unknown>;
  * ```
  */
 export interface Context {
-  // =========================================================================
   // REQUEST - Input (Read-only properties)
-  // =========================================================================
 
   /**
    * HTTP method (GET, POST, PUT, DELETE, etc.)
@@ -130,9 +116,7 @@ export interface Context {
    */
   readonly ip: string;
 
-  // =========================================================================
   // REQUEST BODY - Input (Populated by body parser middleware)
-  // =========================================================================
 
   /**
    * Parsed request body (input).
@@ -188,9 +172,7 @@ export interface Context {
    */
   readBody<T = unknown>(): Promise<T>;
 
-  // =========================================================================
   // ROUTE PARAMS - Input (Set by router)
-  // =========================================================================
 
   /**
    * Route parameters from URL path
@@ -203,10 +185,6 @@ export interface Context {
    * ```
    */
   params: RouteParams;
-
-  // =========================================================================
-  // RESPONSE - Output
-  // =========================================================================
 
   /**
    * HTTP response status code
@@ -288,10 +266,6 @@ export interface Context {
    */
   redirect(url: string, status?: number): void;
 
-  // =========================================================================
-  // ERROR HELPERS
-  // =========================================================================
-
   /**
    * Throw an HTTP error - stops execution and triggers error handler
    *
@@ -324,10 +298,6 @@ export interface Context {
    */
   assert(condition: unknown, status: number, message?: string): asserts condition;
 
-  // =========================================================================
-  // HEADER HELPERS
-  // =========================================================================
-
   /**
    * Set response header
    *
@@ -356,10 +326,6 @@ export interface Context {
    * ```
    */
   get(field: string): string | undefined;
-
-  // =========================================================================
-  // MIDDLEWARE
-  // =========================================================================
 
   /**
    * Call the next middleware in the chain
@@ -406,10 +372,6 @@ export interface Context {
    */
   readonly [OUTGOING_RESPONSE]?: OutgoingResponseHandle;
 
-  // =========================================================================
-  // STATE
-  // =========================================================================
-
   /**
    * Request-scoped state object
    * Use to pass data between middleware
@@ -450,10 +412,6 @@ export interface Context {
    */
   cookies: CookieCapability;
 
-  // =========================================================================
-  // RAW ACCESS
-  // =========================================================================
-
   /**
    * Raw HTTP objects (platform-specific)
    * Escape hatch for advanced use cases
@@ -473,10 +431,6 @@ export interface Context {
    * ```
    */
   readonly raw: RawHttp;
-
-  // =========================================================================
-  // RUNTIME & BODY SOURCE
-  // =========================================================================
 
   /**
    * Current JavaScript runtime
@@ -530,10 +484,8 @@ export interface Context {
    */
   readonly bodySource: BodySource;
 
-  // =========================================================================
   // RESPONSE STREAMING (text / SSE / NDJSON)
   // See docs/RFC/request-data/003-stream.md
-  // =========================================================================
 
   /**
    * Abort signal that fires when the client disconnects mid-response.
@@ -637,22 +589,13 @@ export type Middleware = (ctx: Context, next: Next) => void | Promise<void>;
  */
 export type RouteHandler = Middleware;
 
-// ============================================================================
-// Context Factory
-// ============================================================================
-
 /**
  * Options for creating a new context
  */
 export interface ContextOptions {
-  /** HTTP method */
   method: HttpMethod;
-  /** Request URL */
   url: string;
-  /** Request headers */
   headers?: IncomingHeaders;
-  /** Client IP */
   ip?: string;
-  /** Raw HTTP objects */
   raw: RawHttp;
 }

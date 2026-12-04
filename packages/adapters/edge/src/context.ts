@@ -36,25 +36,6 @@ export interface EdgeExecutionContext {
 /** Shared empty promises array avoiding allocations when no tasks are tracked. */
 const EMPTY_PROMISES: readonly Promise<unknown>[] = Object.freeze([]);
 
-/**
- * Edge Context implementation
- *
- * @remarks
- * Works with any edge runtime that implements the Web Fetch API:
- * - Cloudflare Workers
- * - Vercel Edge Functions
- * - Netlify Edge Functions
- *
- * The response is built internally (via the inherited {@link WebResponseBuilder}
- * composition) and returned via `getResponse()`.
- *
- * @example
- * ```typescript
- * const ctx = new EdgeContext(request);
- * ctx.json({ message: 'Hello from Edge!' });
- * const response = ctx.getResponse();
- * ```
- */
 const EDGE_STREAMS = () => import('@nextrush/stream');
 
 /**
@@ -130,7 +111,6 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
     }
     const ip: string | (() => string) = proxy !== false ? () => getEdgeClientIp(request, proxy) : '';
 
-    // Detect specific edge runtime
     const runtime = detectEdgeRuntime().runtime;
 
     // RFC-026: an explicitly-supplied platform (from a serverless Tier-1
@@ -149,10 +129,6 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
     this._proxy = proxy;
     this._trackedPromises = undefined;
   }
-
-  // ===========================================================================
-  // Edge-Specific Methods
-  // ===========================================================================
 
   /**
    * The resolved client IP.
@@ -246,9 +222,6 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
     return this._trackedPromises ?? EMPTY_PROMISES;
   }
 
-  /**
-   * Await settlement of all tracked background tasks.
-   */
   async drainWaitUntil(): Promise<void> {
     if (this._trackedPromises && this._trackedPromises.length > 0) {
       await Promise.allSettled(this._trackedPromises);
@@ -256,9 +229,6 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
   }
 }
 
-/**
- * Create a new EdgeContext
- */
 export function createEdgeContext<Env = unknown>(
   request: Request,
   executionContext?: EdgeExecutionContext,

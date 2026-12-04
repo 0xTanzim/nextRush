@@ -2,15 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { consolidateImports } from '../../codemods/consolidate-imports.js';
 
 describe('consolidateImports', () => {
-  // ─── (a) Single @nextrush/decorators -> nextrush/class ─────────────────
-
   it('rewrites single @nextrush/decorators import to nextrush/class', () => {
     const input = `import { Controller, Get } from '@nextrush/decorators';`;
     const output = consolidateImports(input);
     expect(output).toBe(`import { Controller, Get } from 'nextrush/class';`);
   });
-
-  // ─── (b) Single @nextrush/controllers -> nextrush/class ────────────────
 
   it('rewrites single @nextrush/controllers import to nextrush/class', () => {
     const input = `import { registerControllers } from '@nextrush/controllers';`;
@@ -18,23 +14,17 @@ describe('consolidateImports', () => {
     expect(output).toBe(`import { registerControllers } from 'nextrush/class';`);
   });
 
-  // ─── (c) BOTH in one file -> merged single nextrush/class ──────────────
-
   it('merges @nextrush/decorators and @nextrush/controllers into one nextrush/class import', () => {
     const input = `import { Controller, Get } from '@nextrush/decorators';
 import { registerControllers } from '@nextrush/controllers';`;
     const output = consolidateImports(input);
-    // Should be one merged import with deduped, sorted names
     expect(output).toContain(`from 'nextrush/class'`);
     expect(output).not.toContain(`@nextrush/decorators`);
     expect(output).not.toContain(`@nextrush/controllers`);
-    // All imports should be present
     expect(output).toContain('Controller');
     expect(output).toContain('Get');
     expect(output).toContain('registerControllers');
   });
-
-  // ─── (d) import type preserved ───────────────────────────────────────
 
   it('preserves import type keyword', () => {
     const input = `import type { GuardContext } from '@nextrush/decorators';`;
@@ -53,16 +43,12 @@ import type { CanActivate } from '@nextrush/decorators';`;
     expect(output).toContain('nextrush/class');
   });
 
-  // ─── (e) Aliased import preserved ────────────────────────────────────
-
   it('preserves aliased imports (X as Y)', () => {
     const input = `import { Controller as Ctrl } from '@nextrush/decorators';`;
     const output = consolidateImports(input);
     expect(output).toContain('Controller as Ctrl');
     expect(output).toContain(`from 'nextrush/class'`);
   });
-
-  // ─── (f) @nextrush/di import left untouched ──────────────────────────
 
   it('leaves @nextrush/di imports untouched', () => {
     const input = `import { Service } from '@nextrush/di';
@@ -72,8 +58,6 @@ import { Controller } from '@nextrush/decorators';`;
     expect(output).toContain(`from 'nextrush/class'`);
     expect(output).toContain('Controller');
   });
-
-  // ─── (g) IDEMPOTENT ─────────────────────────────────────────────────
 
   it('is idempotent (second run produces no further change)', () => {
     const input = `import { Controller, Get } from '@nextrush/decorators';`;
@@ -90,8 +74,6 @@ import { registerControllers } from '@nextrush/controllers';`;
     expect(twice).toBe(once);
   });
 
-  // ─── (h) Already consolidated merges cleanly ───────────────────────
-
   it('merges cleanly when a file already imports from nextrush/class', () => {
     const input = `import { Controller } from 'nextrush/class';
 import { Get } from '@nextrush/decorators';`;
@@ -101,8 +83,6 @@ import { Get } from '@nextrush/decorators';`;
     expect(output).toContain('Get');
     expect(output).not.toContain(`@nextrush/decorators`);
   });
-
-  // ─── Multi-line imports ──────────────────────────────────────────────
 
   it('handles multi-line imports', () => {
     const input = `import {
@@ -117,14 +97,11 @@ import { Get } from '@nextrush/decorators';`;
     expect(output).toContain('Post');
   });
 
-  // ─── Deduplication ──────────────────────────────────────────────────
-
   it('deduplicates identical imports from different sources', () => {
     const input = `import { Controller } from '@nextrush/decorators';
 import { Controller } from '@nextrush/controllers';`;
     const output = consolidateImports(input);
     const matches = output.match(/Controller/g);
-    // Should only have one Controller in the import
     expect(matches?.length).toBe(1);
   });
 
@@ -138,8 +115,6 @@ import { Controller } from '@nextrush/controllers';`;
     expect(monkeyIdx).toBeLessThan(zebraIdx);
   });
 
-  // ─── No change for unrelated imports ─────────────────────────────────
-
   it('leaves unrelated imports untouched', () => {
     const input = `import { foo } from 'some-library';
 import { Controller } from '@nextrush/decorators';`;
@@ -147,8 +122,6 @@ import { Controller } from '@nextrush/decorators';`;
     expect(output).toContain(`import { foo } from 'some-library';`);
     expect(output).toContain(`from 'nextrush/class'`);
   });
-
-  // ─── Real-world example ──────────────────────────────────────────────
 
   it('handles real-world controller file', () => {
     const input = `import {
@@ -175,8 +148,6 @@ export class UserController {}`;
     expect(output).toContain('registerControllers');
     expect(output).toContain('Delete');
   });
-
-  // ─── (F-09) Header comment + non-target imports preserved in place ───
 
   it('preserves a leading license/header comment above the imports (F-09)', () => {
     const input = `/* @license MIT */

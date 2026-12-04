@@ -1,7 +1,3 @@
-/**
- * Tests for incremental build cache and concurrency (M1)
- */
-
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   hashSourceAndOptions,
@@ -81,7 +77,6 @@ describe('Incremental build cache (M1 — cache)', () => {
   });
 
   it('should save and load cache', async () => {
-
     const cache: BuildCache = {
       version: 1,
       optionsHash: 'abc123',
@@ -232,13 +227,12 @@ describe('Bounded concurrency pool (M1 — concurrency)', () => {
       async () => 'ok2',
     ];
 
-    // runConcurrent should reject if any task fails
     await expect(runConcurrent(tasks)).rejects.toThrow('Task failed');
   }, 10000);
 
   it('should use reasonable default concurrency', async () => {
     const tasks = Array.from({ length: 100 }, (_, i) => async () => i);
-    const results = await runConcurrent(tasks); // No explicit concurrency
+    const results = await runConcurrent(tasks);
 
     expect(results).toHaveLength(100);
     expect(results[0]).toBe(0);

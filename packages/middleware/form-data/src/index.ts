@@ -7,7 +7,6 @@
  * @packageDocumentation
  */
 
-// Middleware factory
 export { formData } from './middleware.js';
 
 // Storage strategies
@@ -23,10 +22,8 @@ export type { ParsedResult } from './parser.js';
 export { BoundaryScanner } from './scanner.js';
 export type { ScanResult } from './scanner.js';
 
-// Errors
 export { FormDataError } from './errors.js';
 
-// Types
 export type {
   FileInfo,
   FormDataErrorCode,

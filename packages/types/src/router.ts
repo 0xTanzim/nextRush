@@ -12,21 +12,13 @@ import type { Context, Middleware, RouteHandler } from './context';
 import type { HttpMethod } from './http';
 import type { RouteDefinition, RouteEntry } from './route-metadata';
 
-// ============================================================================
-// Route Definition Types
-// ============================================================================
-
 /**
  * Route definition
  */
 export interface Route {
-  /** HTTP method */
   method: HttpMethod;
-  /** Route path pattern */
   path: string;
-  /** Route handler */
   handler: RouteHandler;
-  /** Optional route-level middleware */
   middleware?: Middleware[];
 }
 
@@ -34,19 +26,13 @@ export interface Route {
  * Matched route result
  */
 export interface RouteMatch {
-  /** Matched handler */
   handler: RouteHandler;
-  /** Extracted route parameters */
   params: Record<string, string>;
   /** Router-level middleware stack (route-specific middleware is in the executor) */
   middleware: Middleware[];
   /** Pre-compiled executor for fast dispatch (internal) */
   executor?: (ctx: Context) => Promise<void>;
 }
-
-// ============================================================================
-// Router Interface
-// ============================================================================
 
 /**
  * Router interface for route registration
@@ -63,54 +49,24 @@ export interface RouteMatch {
  * ```
  */
 export interface Router {
-  /**
-   * Register a GET route
-   */
   get(path: string, ...entries: RouteEntry[]): this;
 
-  /**
-   * Register a POST route
-   */
   post(path: string, ...entries: RouteEntry[]): this;
 
-  /**
-   * Register a PUT route
-   */
   put(path: string, ...entries: RouteEntry[]): this;
 
-  /**
-   * Register a DELETE route
-   */
   delete(path: string, ...entries: RouteEntry[]): this;
 
-  /**
-   * Register a PATCH route
-   */
   patch(path: string, ...entries: RouteEntry[]): this;
 
-  /**
-   * Register a HEAD route
-   */
   head(path: string, ...entries: RouteEntry[]): this;
 
-  /**
-   * Register an OPTIONS route
-   */
   options(path: string, ...entries: RouteEntry[]): this;
 
-  /**
-   * Register a route for any HTTP method
-   */
   all(path: string, ...entries: RouteEntry[]): this;
 
-  /**
-   * Register a route for specific method
-   */
   route(method: HttpMethod, path: string, ...entries: RouteEntry[]): this;
 
-  /**
-   * Mount router middleware
-   */
   /**
    * Mount middleware.
    *
@@ -146,15 +102,8 @@ export interface Router {
    */
   getRoutes(): readonly RouteDefinition[];
 
-  /**
-   * Match a route
-   */
   match(method: HttpMethod, path: string): RouteMatch | null;
 }
-
-// ============================================================================
-// Router Options
-// ============================================================================
 
 /**
  * Router configuration options
@@ -187,10 +136,6 @@ export interface RouterOptions {
   decode?: boolean;
 }
 
-// ============================================================================
-// Route Pattern Types
-// ============================================================================
-
 /**
  * Supported route pattern types
  */
@@ -206,7 +151,6 @@ export type RoutePattern =
 export interface RouteParam {
   /** Parameter name (without colon) */
   name: string;
-  /** Whether the parameter is optional */
   optional?: boolean;
   /** Regex pattern for validation */
   pattern?: RegExp;

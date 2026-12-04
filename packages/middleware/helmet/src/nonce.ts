@@ -131,7 +131,6 @@ export function createNonceProvider(length: number = DEFAULT_NONCE_LENGTH): () =
  * @returns Validated nonce or null if invalid
  */
 export function validateNonce(nonce: string): string | null {
-  // Remove CSP wrapper if present
   const raw = nonce.startsWith("'nonce-") ? extractNonce(nonce) : nonce;
 
   if (!raw || !isValidNonce(raw)) {
@@ -184,7 +183,6 @@ export function createNoncedStyle(nonce: string, content: string): string {
       '[@nextrush/helmet] Nonce contains unsafe characters for HTML attribute embedding.'
     );
   }
-  // Escape style content
   const escaped = content.replace(/<\//g, '<\\/');
   return `<style nonce="${nonce}">${escaped}</style>`;
 }

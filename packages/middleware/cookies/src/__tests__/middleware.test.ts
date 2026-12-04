@@ -7,9 +7,6 @@ import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
 import { cookies, secureOptions, sessionOptions, signedCookies } from '../middleware';
 import type { CookieContext } from '../middleware-types';
 
-/**
- * Create a mock context for testing
- */
 function createMockContext(cookieHeader?: string) {
   const responseHeaders: Record<string, string | string[]> = {};
   const state: Record<string, unknown> = {};
@@ -59,16 +56,12 @@ function createMockContext(cookieHeader?: string) {
       if (field.toLowerCase() === 'cookie') return cookieHeader;
       return undefined;
     }),
-    /** Exposed for test assertions */
     _responseHeaders: responseHeaders,
   };
 
   return ctx;
 }
 
-/**
- * Create mock next function
- */
 function createNext() {
   return vi.fn().mockResolvedValue(undefined);
 }

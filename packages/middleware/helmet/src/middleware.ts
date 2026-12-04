@@ -20,9 +20,6 @@ import type {
 } from './types.js';
 import { sanitizeHeaderValue, securityWarning, validateHstsOptions } from './validation.js';
 
-/**
- * Build HSTS header value.
- */
 function buildHstsHeader(options: StrictTransportSecurityOptions): string {
   const { maxAge = DEFAULT_HSTS_MAX_AGE, includeSubDomains = true, preload = false } = options;
 
@@ -33,9 +30,6 @@ function buildHstsHeader(options: StrictTransportSecurityOptions): string {
   return value;
 }
 
-/**
- * Build Reporting-Endpoints header value.
- */
 function buildReportingEndpointsHeader(endpoints: Record<string, string>): string {
   return Object.entries(endpoints)
     .map(([name, url]) => {
@@ -51,9 +45,6 @@ function buildReportingEndpointsHeader(endpoints: Record<string, string>): strin
     .join(', ');
 }
 
-/**
- * Build Clear-Site-Data header value.
- */
 function buildClearSiteDataHeader(values: ClearSiteDataValue[]): string {
   return values.map((v) => sanitizeHeaderValue(v)).join(', ');
 }
@@ -111,7 +102,6 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
     hidePoweredBy = true,
   } = options;
 
-  // Validate HSTS options once at boot.
   if (hsts !== false) {
     const hstsValidation = validateHstsOptions(hsts);
     if (!hstsValidation.valid) {
@@ -172,7 +162,6 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
     staticHeaders.push([HEADERS.REFERRER_POLICY, value]);
   }
   if ('xssFilter' in options && options.xssFilter === false) {
-    // Explicitly disabled by user
   } else if (xssFilter === true) {
     staticHeaders.push([HEADERS.X_XSS_PROTECTION, '1; mode=block']);
   } else {
@@ -219,5 +208,4 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
   }) as unknown as NexrushMiddleware;
 }
 
-// Default export
 export default helmet;

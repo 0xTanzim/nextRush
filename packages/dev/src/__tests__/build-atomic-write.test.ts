@@ -1,7 +1,3 @@
-/**
- * Tests for atomic file writes (M4)
- */
-
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { writeFileAtomic } from '../commands/build/atomic-write.js';
 import { NODE_FS_PROMISES, NODE_PATH } from '../runtime/node-modules.js';
@@ -48,7 +44,6 @@ describe('Atomic file writes (M4)', () => {
 
     await writeFileAtomic(filePath, content);
 
-    // List directory and ensure no .tmp files remain
     const files = await fs.readdir(testDir);
     const tmpFiles = files.filter((f: string) => f.endsWith('.tmp'));
     expect(tmpFiles).toHaveLength(0);
@@ -60,10 +55,8 @@ describe('Atomic file writes (M4)', () => {
 
     const filePath = path.join(testDir, 'data.json');
 
-    // Write first time
     await writeFileAtomic(filePath, '{"v": 1}');
 
-    // Write second time (overwrite)
     await writeFileAtomic(filePath, '{"v": 2}');
 
     const written = await fs.readFile(filePath, 'utf-8');
@@ -95,7 +88,6 @@ describe('Atomic file writes (M4)', () => {
     const file1 = path.join(testDir, 'file1.txt');
     const file2 = path.join(testDir, 'file2.txt');
 
-    // Write concurrently to different files
     await Promise.all([
       writeFileAtomic(file1, 'Content 1'),
       writeFileAtomic(file2, 'Content 2'),
@@ -119,11 +111,9 @@ describe('Atomic file writes (M4)', () => {
     try {
       await writeFileAtomic(invalidPath, 'test');
     } catch (err) {
-      // Expected to fail
       expect(err).toBeInstanceOf(Error);
     }
 
-    // Check that no orphaned .tmp files exist in testDir root
     const files = await fs.readdir(testDir);
     const tmpFiles = files.filter((f: string) => f.endsWith('.tmp'));
     expect(tmpFiles).toHaveLength(0);

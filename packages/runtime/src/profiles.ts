@@ -23,7 +23,6 @@ import { capabilitiesFor } from './detection';
  * A named capability profile: a runtime paired with its capability matrix.
  */
 export interface CapabilityProfile {
-  /** The runtime this profile describes. */
   readonly runtime: Runtime;
   /** The capability matrix, derived from {@link capabilitiesFor}. */
   readonly capabilities: RuntimeCapabilities;
@@ -44,9 +43,7 @@ export function capabilityProfileFor(runtime: Runtime): CapabilityProfile {
   return { runtime, capabilities: capabilitiesFor(runtime) };
 }
 
-/** Node.js capability profile. */
 export const NodeProfile: CapabilityProfile = /* @__PURE__ */ capabilityProfileFor('node');
-/** Bun capability profile. */
 export const BunProfile: CapabilityProfile = /* @__PURE__ */ capabilityProfileFor('bun');
 /**
  * Deno capability profile.
@@ -56,7 +53,6 @@ export const BunProfile: CapabilityProfile = /* @__PURE__ */ capabilityProfileFo
  * no separate protocol option is needed (D2, RFC-028).
  */
 export const DenoProfile: CapabilityProfile = /* @__PURE__ */ capabilityProfileFor('deno');
-/** Deno Deploy capability profile. */
 export const DenoDeployProfile: CapabilityProfile = /* @__PURE__ */ capabilityProfileFor('deno-deploy');
 /**
  * Cloudflare Workers capability profile.

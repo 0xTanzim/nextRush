@@ -34,17 +34,12 @@ describe('production-service preset file map (task 4.1)', () => {
     seedAllPackageVersions('^0.0.0');
     const files = generateProject(createOptions({ preset: 'production' }));
 
-    // Editor settings
     expect(files.has('.editorconfig')).toBe(true);
     expect(files.has('.vscode/extensions.json')).toBe(true);
-    // Formatter/linter
     expect(files.has('.oxlintrc.json')).toBe(true);
-    // CI validation
     expect(files.has('.github/workflows/ci.yml')).toBe(true);
-    // Container files
     expect(files.has('Dockerfile')).toBe(true);
     expect(files.has('.dockerignore')).toBe(true);
-    // Production/health documentation
     expect(files.has('docs/production.md')).toBe(true);
   });
 

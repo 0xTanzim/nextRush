@@ -41,13 +41,11 @@ import type { FormDataOptions, FormDataState } from './types.js';
  */
 export function formData(options: FormDataOptions = {}): Middleware {
   return async (ctx: Context, next: Next): Promise<void> => {
-    // Skip non-body methods
     if (BODYLESS_METHODS.has(ctx.method)) {
       await next();
       return;
     }
 
-    // Check content type
     const rawContentType = getRawContentType(ctx.headers);
     if (!rawContentType || !rawContentType.toLowerCase().startsWith(FORM_DATA_CONTENT_TYPE)) {
       await next();
@@ -60,16 +58,13 @@ export function formData(options: FormDataOptions = {}): Middleware {
       throw Errors.parseError('Missing boundary in Content-Type header');
     }
 
-    // Get the request body as a ReadableStream or Uint8Array
     const body = await getRequestBody(ctx);
     if (!body) {
       throw Errors.parseError('Unable to read request body');
     }
 
-    // Parse the multipart data
     const result = await parseMultipart(body, boundary, options);
 
-    // Populate ctx.state
     const state = ctx.state as Record<string, unknown>;
     const formDataState: FormDataState = {
       files: result.files,
@@ -127,7 +122,6 @@ async function getRequestBody(ctx: Context): Promise<ReadableStream<Uint8Array> 
       }
     }
 
-    // Fallback to buffer
     const buffer = await ctx.bodySource.buffer();
     return buffer;
   }

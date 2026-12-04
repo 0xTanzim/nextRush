@@ -13,7 +13,6 @@ export function validateProjectName(name: string): string | undefined {
   return undefined;
 }
 
-/** Writes all files from a FileMap to a target directory. */
 export function writeFiles(targetDir: string, files: FileMap): void {
   const absDir = resolve(targetDir);
 
@@ -112,7 +111,6 @@ export function resolvePackageManagerWithSource(
   return { packageManager: detectPackageManager(), source: 'detected' };
 }
 
-/** Converts a directory name to a valid package name. */
 export function toPackageName(dir: string): string {
   return dir
     .toLowerCase()

@@ -65,7 +65,6 @@ export interface RegistrationState {
  * `Router` to keep each single-definition (design.md D2/D3).
  */
 export function normalizeRegistrationPath(path: string, prefix: string, strict: boolean): string {
-  // Handle prefix with trailing slash and path with leading slash
   let joinedPrefix = prefix;
   if (joinedPrefix.endsWith('/') && path.startsWith('/')) {
     joinedPrefix = joinedPrefix.slice(0, -1);
@@ -78,7 +77,6 @@ export function normalizeRegistrationPath(path: string, prefix: string, strict: 
     normalized = normalized.replace(/\/+/g, '/');
   }
 
-  // For non-strict mode during registration, remove trailing slash
   if (!strict && normalized.length > 1 && normalized.endsWith('/')) {
     normalized = normalized.slice(0, -1);
   }

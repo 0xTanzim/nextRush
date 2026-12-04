@@ -31,26 +31,18 @@
  * @packageDocumentation
  */
 
-// ============================================================================
-// Re-export the @nextrush/log v0.3 public surface
-// ============================================================================
-
 export {
-  // Core / config
   addGlobalTransport,
   configure,
   createLogger,
   disableLogging,
   log,
-  // Transports
   createBatchTransport,
   createFilteredTransport,
   createRateLimitedTransport,
-  // Async context
   createContextMiddleware,
   getAsyncContext,
   runWithContext,
-  // Types
   type AsyncLogContext,
   type BatchTransport,
   type BatchTransportOptions,
@@ -71,10 +63,6 @@ export {
   type SerializedError,
   type Timer,
 } from '@nextrush/log';
-
-// ============================================================================
-// NextRush-specific Types
-// ============================================================================
 
 import { createLogger, type ILogger, type LoggerOptions, type LogLevel } from '@nextrush/log';
 import type { Context, Middleware } from '@nextrush/types';
@@ -103,9 +91,6 @@ export interface LoggerContext extends Context {
   log: ILogger;
 }
 
-/**
- * Options for the logger middleware
- */
 export interface LoggerMiddlewareOptions extends LoggerOptions {
   /**
    * Skip logging for certain requests
@@ -173,10 +158,6 @@ export interface LoggerMiddlewareOptions extends LoggerOptions {
   context?: string;
 }
 
-// ============================================================================
-// Helper Functions
-// ============================================================================
-
 /**
  * Generate a unique correlation ID using crypto when available
  * Falls back to timestamp + random for environments without crypto
@@ -218,9 +199,6 @@ function getCorrelationIdFromHeaders(
   return undefined;
 }
 
-/**
- * Determine log level based on status code
- */
 function getLogLevelForStatus(
   status: number,
   options: {
@@ -237,10 +215,6 @@ function getLogLevelForStatus(
   }
   return options.successLevel;
 }
-
-// ============================================================================
-// Logger Middleware
-// ============================================================================
 
 /**
  * Request logging middleware for NextRush
@@ -294,28 +268,23 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
   const baseLogger = createLogger(loggerContext, loggerOptions);
 
   return async (ctx: Context, next: () => Promise<void>): Promise<void> => {
-    // Skip logging for certain paths
     if (skip?.(ctx)) {
       return next();
     }
 
     const start = Date.now();
 
-    // Get or generate correlation ID
     let correlationId = getCorrelationIdFromHeaders(ctx, correlationIdHeader);
     if (!correlationId && shouldGenerateId) {
       correlationId = generateCorrelationId();
     }
 
-    // Create request-scoped logger with correlation ID
     const requestLogger = correlationId
       ? baseLogger.withCorrelationId(correlationId)
       : baseLogger;
 
-    // Attach logger to context
     (ctx as LoggerContext).log = requestLogger;
 
-    // Set correlation ID in response header
     if (correlationId) {
       ctx.set(correlationIdHeader, correlationId);
     }
@@ -341,17 +310,14 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
       const duration = Date.now() - start;
       const status = ctx.status || 200;
 
-      // Format log message
       const message = formatMessage?.(ctx, duration) ?? `${ctx.method} ${ctx.path}`;
 
-      // Determine log level based on status
       const level = getLogLevelForStatus(status, {
         successLevel,
         clientErrorLevel,
         serverErrorLevel,
       });
 
-      // Build log data
       const logData: Record<string, unknown> = {
         method: ctx.method,
         path: ctx.path,
@@ -359,16 +325,13 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
         duration,
       };
 
-      // Add query params if present
       if (Object.keys(ctx.query).length > 0) {
         logData.query = ctx.query;
       }
 
-      // Add error if present
       if (error) {
         requestLogger.error(message, error, logData);
       } else {
-        // Use the appropriate log method based on level
         switch (level) {
           case 'trace':
             requestLogger.trace(message, logData);
@@ -393,10 +356,6 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
     }
   };
 }
-
-// ============================================================================
-// Utility Middleware
-// ============================================================================
 
 /**
  * Create a middleware that attaches a logger to context without request logging
@@ -423,21 +382,17 @@ export function attachLogger(options: LoggerMiddlewareOptions = {}): Middleware 
   const baseLogger = createLogger(loggerContext, loggerOptions);
 
   return async (ctx: Context, next: () => Promise<void>): Promise<void> => {
-    // Get or generate correlation ID
     let correlationId = getCorrelationIdFromHeaders(ctx, correlationIdHeader);
     if (!correlationId && shouldGenerateId) {
       correlationId = generateCorrelationId();
     }
 
-    // Create request-scoped logger
     const requestLogger = correlationId
       ? baseLogger.withCorrelationId(correlationId)
       : baseLogger;
 
-    // Attach to context
     (ctx as LoggerContext).log = requestLogger;
 
-    // Set correlation ID in response header
     if (correlationId) {
       ctx.set(correlationIdHeader, correlationId);
     }
@@ -446,9 +401,6 @@ export function attachLogger(options: LoggerMiddlewareOptions = {}): Middleware 
   };
 }
 
-/**
- * Type guard to check if context has logger attached
- */
 export function hasLogger(ctx: Context): ctx is LoggerContext {
   const log = (ctx as Partial<LoggerContext>).log;
   return typeof log?.info === 'function';

@@ -93,7 +93,6 @@ describe('bun adapter — single-argument handler dispatch & runtime guarding', 
     });
     const handler = createHandler(app);
 
-    // Call with ONLY 1 argument — no dummyServer required!
     const res = await handler(new Request('http://localhost/ping'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });

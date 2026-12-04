@@ -84,10 +84,8 @@ export function cookies(options: CookieMiddlewareOptions = {}): Middleware {
       for (const [name, value] of Object.entries(parsed)) {
         try {
           const decoded = decode(value);
-          // Re-sanitize after custom decode to prevent CRLF injection
           parsed[name] = sanitizeCookieValue(decoded);
         } catch {
-          // Custom decode failed — retain the parser-sanitized value.
           warnCookieDecodeFailedOnce(name);
         }
       }
@@ -112,7 +110,6 @@ export function cookies(options: CookieMiddlewareOptions = {}): Middleware {
         // set() time (before the commit), not deferred to after next(). ctx.set
         // appends Set-Cookie on every runtime, so multiple cookies accumulate.
         ctx.set('Set-Cookie', serialized);
-        // Update parsed cookies for subsequent reads within this request
         parsed[name] = value;
       },
 
@@ -141,7 +138,6 @@ export function cookies(options: CookieMiddlewareOptions = {}): Middleware {
     // slot every adapter constructs, not a property addition.
     ctx.cookies = cookieContext;
 
-    // Deprecated alias for one release cycle (dev-only warning, once per process).
     ctx.state.cookies = cookieContext;
     warnStateCookiesDeprecatedOnce();
 

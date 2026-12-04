@@ -19,10 +19,6 @@ import {
 } from './constants';
 import type { CheckFn, HealthInstance, HealthOptions } from './types';
 
-// ============================================================================
-// Check execution
-// ============================================================================
-
 /**
  * Runs a single check with a bounded timeout.
  *
@@ -81,10 +77,6 @@ async function runAllChecks(
   );
   return Object.fromEntries(results);
 }
-
-// ============================================================================
-// Health factory
-// ============================================================================
 
 /**
  * Creates the health middleware plus its check registry.

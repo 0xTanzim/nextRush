@@ -24,7 +24,6 @@ interface WsInstance {
   off(event: string, handler: (...args: unknown[]) => void): void;
 }
 
-// Event handler types
 type MessageHandler = (data: string | Buffer) => void;
 type CloseHandler = (code: number, reason: string) => void;
 type ErrorHandler = (error: Error) => void;

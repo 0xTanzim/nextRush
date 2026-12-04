@@ -20,8 +20,6 @@ describe('single DI/reflect-metadata instance across nextrush/class and @nextrus
   });
 
   it('@nextrush/di resolves to the same module instance whether imported directly or via the meta subpath', async () => {
-    // Both `nextrush/class` and a direct `@nextrush/di` import resolve through Node's module
-    // cache to the identical module object — proven by comparing a re-exported binding.
     const viaMeta = await import('../class.js');
     const diDirect = await import('@nextrush/di');
 

@@ -137,7 +137,6 @@ export function securityWarning(
  * @security Additional layer of defense against origin manipulation attacks.
  */
 export function isOriginSecure(origin: string): boolean {
-  // Reject empty origins
   if (!origin || origin.trim() === '') {
     return false;
   }

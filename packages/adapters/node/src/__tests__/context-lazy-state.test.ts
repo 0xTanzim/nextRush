@@ -46,9 +46,7 @@ function createMockRes(): ServerResponse {
 
 const newCtx = (): NodeContext => new NodeContext(createMockReq(), createMockRes());
 
-// ===========================================================================
 // §4.1 — a state-unread request allocates no state object (RED before NF-2)
-// ===========================================================================
 
 describe('NF-2 §4.1: state is lazy — no object on a state-unread request', () => {
   it('state is a lazy accessor on the prototype, not an eager own field', () => {
@@ -70,9 +68,7 @@ describe('NF-2 §4.1: state is lazy — no object on a state-unread request', ()
   });
 });
 
-// ===========================================================================
 // §4.2 — materializes on first read, identity-stable (characterization)
-// ===========================================================================
 
 describe('NF-2 §4.2: materializes on first access and is identity-stable', () => {
   it('returns a mutable object on first read', () => {
@@ -91,9 +87,7 @@ describe('NF-2 §4.2: materializes on first access and is identity-stable', () =
   });
 });
 
-// ===========================================================================
 // §4.3 — intra-request sharing preserved (characterization)
-// ===========================================================================
 
 describe('NF-2 §4.3: middleware share data through state', () => {
   it('a value written by one reader is visible to a later reader', () => {
@@ -103,9 +97,7 @@ describe('NF-2 §4.3: middleware share data through state', () => {
   });
 });
 
-// ===========================================================================
 // §4.4 — reassignment preserved (characterization)
-// ===========================================================================
 
 describe('NF-2 §4.4: state is reassignable', () => {
   it('ctx.state = {...} succeeds and subsequent reads return the assigned object', () => {
@@ -126,9 +118,7 @@ describe('NF-2 §4.4: state is reassignable', () => {
   });
 });
 
-// ===========================================================================
 // §4.5 — symbol-keyed writes (the createPrefixMount pattern) (characterization)
-// ===========================================================================
 
 describe('NF-2 §4.5: symbol-keyed writes land and clear through the accessor', () => {
   it('supports the write-then-clear symbol pattern createPrefixMount uses', () => {

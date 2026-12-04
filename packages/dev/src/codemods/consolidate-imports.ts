@@ -79,7 +79,6 @@ function mergeImports(groups: ImportGroup[]): ImportGroup[] {
       continue;
     }
 
-    // Consolidate these sources into nextrush/class
     const isTargetSource =
       source === '@nextrush/decorators' ||
       source === '@nextrush/controllers' ||
@@ -100,11 +99,9 @@ function mergeImports(groups: ImportGroup[]): ImportGroup[] {
   }
 
   if (!hasClassSource) {
-    // No consolidation needed, return as-is
     return groups;
   }
 
-  // Build consolidated groups
   const result: ImportGroup[] = [];
 
   // Add non-target imports back (like @nextrush/di)
@@ -118,7 +115,6 @@ function mergeImports(groups: ImportGroup[]): ImportGroup[] {
     }
   }
 
-  // Add consolidated value imports
   if (valueImports.size > 0) {
     const specs = Array.from(valueImports.values()).sort((a, b) =>
       a.name.localeCompare(b.name),
@@ -126,15 +122,12 @@ function mergeImports(groups: ImportGroup[]): ImportGroup[] {
     result.push({ source: 'nextrush/class', specs });
   }
 
-  // Add consolidated type imports (as separate import type statement)
   if (typeImports.size > 0 && valueImports.size === 0) {
-    // Only type imports, use import type
     const specs = Array.from(typeImports.values()).sort((a, b) =>
       a.name.localeCompare(b.name),
     );
     result.push({ source: 'nextrush/class', specs });
   } else if (typeImports.size > 0) {
-    // Both value and type, type goes in separate statement
     const specs = Array.from(typeImports.values()).sort((a, b) =>
       a.name.localeCompare(b.name),
     );
@@ -144,16 +137,12 @@ function mergeImports(groups: ImportGroup[]): ImportGroup[] {
   return result;
 }
 
-/**
- * Serialize import groups back to source code.
- */
 function serializeImports(groups: ImportGroup[]): string {
   return groups
     .map((group) => {
       const { source, specs } = group;
       if (specs.length === 0) return '';
 
-      // Check if all specs are type-only
       const allTypeOnly = specs.every((s) => s.type === 'type');
       const typeKeyword = allTypeOnly ? 'type ' : '';
 

@@ -41,10 +41,8 @@ export interface BootableApp<THandler> {
   /** Snapshot the middleware stack into a request handler. */
   callback(): THandler;
 
-  /** Mark the application as running. */
   start(): void;
 
-  /** Whether the application runs in production. */
   readonly isProduction: boolean;
 }
 

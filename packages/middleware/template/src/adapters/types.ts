@@ -8,14 +8,8 @@
  * @module @nextrush/template/adapters
  */
 
-/**
- * Template data object - any key-value pairs
- */
 export type TemplateData = Record<string, unknown>;
 
-/**
- * Options passed to the adapter during rendering
- */
 export interface AdapterRenderOptions {
   /** Template file path (for file-based rendering) */
   filename?: string;
@@ -25,9 +19,6 @@ export interface AdapterRenderOptions {
   [key: string]: unknown;
 }
 
-/**
- * Configuration options for template adapters
- */
 export interface AdapterConfig {
   /** Root directory for templates */
   root?: string;
@@ -43,9 +34,6 @@ export interface AdapterConfig {
   [key: string]: unknown;
 }
 
-/**
- * Render function signature
- */
 export type RenderFn = (
   template: string,
   data?: TemplateData,
@@ -114,19 +102,10 @@ export interface TemplateAdapter {
   clearCache(): void;
 }
 
-/**
- * Adapter factory function signature
- */
 export type AdapterFactory = (config?: AdapterConfig) => TemplateAdapter;
 
-/**
- * Supported template engine names
- */
 export type EngineName = 'builtin' | 'ejs' | 'handlebars' | 'nunjucks' | 'pug' | 'eta';
 
-/**
- * Engine configuration map
- */
 export interface EngineConfigMap {
   builtin: AdapterConfig;
   ejs: AdapterConfig & { delimiter?: string; openDelimiter?: string; closeDelimiter?: string };

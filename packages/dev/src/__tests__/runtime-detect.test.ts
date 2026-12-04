@@ -1,5 +1,3 @@
-/** @nextrush/dev - Runtime Detection Tests */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { detectRuntime, getRuntimeInfo, isBun, isDeno, isNode } from '../runtime/detect.js';
 
@@ -9,14 +7,12 @@ describe('Runtime Detection', () => {
   let originalProcess: NodeJS.Process | undefined;
 
   beforeEach(() => {
-    // Save original globals
     originalBun = (globalThis as Record<string, unknown>).Bun;
     originalDeno = (globalThis as Record<string, unknown>).Deno;
     originalProcess = globalThis.process;
   });
 
   afterEach(() => {
-    // Restore original globals
     (globalThis as Record<string, unknown>).Bun = originalBun;
     (globalThis as Record<string, unknown>).Deno = originalDeno;
     if (originalProcess) {
@@ -52,7 +48,6 @@ describe('Runtime Detection', () => {
     });
 
     it('should prioritize bun over node', () => {
-      // When both Bun and process exist, Bun should be detected
       (globalThis as Record<string, unknown>).Bun = { version: '1.0.0' };
       delete (globalThis as Record<string, unknown>).Deno;
 
@@ -61,7 +56,6 @@ describe('Runtime Detection', () => {
     });
 
     it('should prioritize deno over node', () => {
-      // When both Deno and process exist, Deno should be detected
       delete (globalThis as Record<string, unknown>).Bun;
       (globalThis as Record<string, unknown>).Deno = { version: { deno: '2.0.0' } };
 

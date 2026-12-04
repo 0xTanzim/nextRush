@@ -662,10 +662,6 @@ describe('edge cases', () => {
   });
 });
 
-// ============================================================================
-// SECURITY TESTS
-// ============================================================================
-
 describe('Security: Prototype Pollution Prevention', () => {
   let next: ReturnType<typeof vi.fn>;
 
@@ -747,7 +743,6 @@ describe('Security: Prototype Pollution Prevention', () => {
       try {
         await urlencoded({ extended: true })(ctx, next);
       } catch {
-        // Expected
       }
 
       expect(Object.prototype).toBe(originalProto);
@@ -877,10 +872,6 @@ describe('Security: DoS Prevention', () => {
   });
 });
 
-// ============================================================================
-// ERROR HANDLING TESTS
-// ============================================================================
-
 describe('Error Handling: Malformed Input', () => {
   let next: ReturnType<typeof vi.fn>;
 
@@ -931,7 +922,6 @@ describe('Error Handling: Malformed Input', () => {
     it('should handle malformed percent encoding gracefully', async () => {
       const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', 'name=%ZZ');
 
-      // Should not throw, should return original string
       await urlencoded()(ctx, next);
       expect(ctx.body).toBeDefined();
     });
@@ -947,7 +937,6 @@ describe('Error Handling: Malformed Input', () => {
       const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', '=value');
 
       await urlencoded()(ctx, next);
-      // Implementation skips empty keys for security
       expect(ctx.body).toEqual({});
     });
 
@@ -963,10 +952,6 @@ describe('Error Handling: Malformed Input', () => {
     });
   });
 });
-
-// ============================================================================
-// CHARSET HANDLING TESTS
-// ============================================================================
 
 describe('Charset Handling', () => {
   let next: ReturnType<typeof vi.fn>;
@@ -1014,10 +999,6 @@ describe('Charset Handling', () => {
     expect(ctx.body).toBe('Hello World');
   });
 });
-
-// ============================================================================
-// SPECIAL CHARACTER TESTS
-// ============================================================================
 
 describe('Special Characters', () => {
   let next: ReturnType<typeof vi.fn>;
@@ -1071,10 +1052,6 @@ describe('Special Characters', () => {
   });
 });
 
-// ============================================================================
-// CONTENT-TYPE MATCHING TESTS
-// ============================================================================
-
 describe('Content-Type Matching', () => {
   let next: ReturnType<typeof vi.fn>;
 
@@ -1085,7 +1062,6 @@ describe('Content-Type Matching', () => {
   it('should match application/vnd.api+json when explicitly configured', async () => {
     const ctx = createMockContext('POST', 'application/vnd.api+json', '{"data":[]}');
 
-    // Wildcard patterns need explicit matching in implementation
     await json({ type: ['application/json', 'application/vnd.api+json'] })(ctx, next);
     expect(ctx.body).toEqual({ data: [] });
   });
@@ -1115,10 +1091,6 @@ describe('Content-Type Matching', () => {
     expect(ctx.body).toBeUndefined();
   });
 });
-
-// ============================================================================
-// COMBINED PARSER TESTS
-// ============================================================================
 
 describe('Combined Parser: Content-Type Routing', () => {
   let next: ReturnType<typeof vi.fn>;
@@ -1163,10 +1135,6 @@ describe('Combined Parser: Content-Type Routing', () => {
   });
 });
 
-// ============================================================================
-// METHOD HANDLING TESTS
-// ============================================================================
-
 describe('HTTP Method Handling', () => {
   let next: ReturnType<typeof vi.fn>;
 
@@ -1186,10 +1154,6 @@ describe('HTTP Method Handling', () => {
     expect(ctx.body).toBeUndefined();
   });
 });
-
-// ============================================================================
-// RAW BODY PRESERVATION TESTS
-// ============================================================================
 
 describe('Raw Body Preservation', () => {
   let next: ReturnType<typeof vi.fn>;
@@ -1229,10 +1193,6 @@ describe('Raw Body Preservation', () => {
   });
 });
 
-// ============================================================================
-// LARGE PAYLOAD TESTS
-// ============================================================================
-
 describe('Large Payload Handling', () => {
   let next: ReturnType<typeof vi.fn>;
 
@@ -1265,10 +1225,6 @@ describe('Large Payload Handling', () => {
     expect((ctx.body as any).a.b.c.d.e.f).toBe('deep');
   });
 });
-
-// =============================================================================
-// BODY SOURCE (Modern Cross-Runtime) TESTS
-// =============================================================================
 
 /**
  * Create a mock BodyParserBodySource for testing the modern cross-runtime path.
@@ -1411,7 +1367,6 @@ describe('BodySource path (modern cross-runtime)', () => {
 
     it('should handle consumed body error', async () => {
       const ctx = createMockContextWithBodySource('POST', 'application/json', '{"x":1}');
-      // Pre-consume the body
       await ctx.bodySource!.buffer();
 
       const error = (await json()(ctx, next).catch((err: unknown) => err)) as Error;
@@ -1517,10 +1472,6 @@ describe('BodySource path (modern cross-runtime)', () => {
   });
 });
 
-// =============================================================================
-// NEW FEATURE TESTS
-// =============================================================================
-
 describe('JSON maxDepth', () => {
   let next: ReturnType<typeof vi.fn>;
 
@@ -1544,7 +1495,6 @@ describe('JSON maxDepth', () => {
   });
 
   it('should allow unlimited depth when maxDepth is not set', async () => {
-    // Build deeply nested object
     let nested: Record<string, unknown> = { value: 'deep' };
     for (let i = 0; i < 50; i++) {
       nested = { child: nested };
@@ -1671,7 +1621,6 @@ describe('Multipart stub', () => {
 
   it('should throw unsupported content type for multipart/form-data', async () => {
     const ctx = createMockContext('POST', 'multipart/form-data; boundary=----');
-    // Need body source or stream to reach the multipart check
     const middleware = bodyParser();
 
     await expect(middleware(ctx, next)).rejects.toThrow('Unsupported content type');
@@ -1808,7 +1757,6 @@ describe('MAX_DEPTH increased to 20', () => {
   });
 
   it('should allow nesting depth up to 20 by default', async () => {
-    // Build 15-level deep urlencoded string: a[b][c][d]...[o]=value
     const keys = 'abcdefghijklmno'.split('');
     const key =
       keys[0] +
@@ -1823,7 +1771,6 @@ describe('MAX_DEPTH increased to 20', () => {
   });
 
   it('should reject nesting depth exceeding 20', async () => {
-    // Build 25-level deep urlencoded string
     const keys = 'abcdefghijklmnopqrstuvwxy'.split('');
     const key =
       keys[0] +
@@ -1836,10 +1783,6 @@ describe('MAX_DEPTH increased to 20', () => {
     await expect(urlencoded({ extended: true })(ctx, next)).rejects.toThrow('depth');
   });
 });
-
-// =============================================================================
-// UTILITY FUNCTION UNIT TESTS
-// =============================================================================
 
 describe('parseLimit utility', () => {
   it('should return numeric value as-is', () => {
@@ -1973,10 +1916,8 @@ describe('matchContentType utility', () => {
   });
 
   it('should NOT match wildcard across different types', () => {
-    // Critical fix: text/* should NOT match textual/custom
     expect(matchContentType('textual/custom', ['text/*'])).toBe(false);
   });
-
   it('should match */* wildcard for any type', () => {
     expect(matchContentType('application/json', ['*/*'])).toBe(true);
     expect(matchContentType('text/plain', ['*/*'])).toBe(true);
@@ -1999,7 +1940,6 @@ describe('matchContentType utility', () => {
   it('should handle image/* wildcard correctly', () => {
     expect(matchContentType('image/png', ['image/*'])).toBe(true);
     expect(matchContentType('image/jpeg', ['image/*'])).toBe(true);
-    // Should NOT match 'imaginary/thing'
     expect(matchContentType('imaginary/thing', ['image/*'])).toBe(false);
   });
 });
@@ -2057,7 +1997,6 @@ describe('safeDecodeURIComponent utility', () => {
   });
 
   it('should handle string without + efficiently', () => {
-    // No + means no regex replace needed
     expect(safeDecodeURIComponent('hello%20world')).toBe('hello world');
   });
 
@@ -2082,7 +2021,6 @@ describe('setNestedValue utility', () => {
   it('should reject array index >= 1000', () => {
     const obj = Object.create(null);
     setNestedValue(obj, 'items[1000]', 'value', 10);
-    // Index 1000 should be rejected (>= 1000 cap)
     expect(obj.items?.[1000]).toBeUndefined();
   });
 
@@ -2095,8 +2033,6 @@ describe('setNestedValue utility', () => {
   it('should treat negative index as object key (not array index)', () => {
     const obj = Object.create(null) as Record<string, unknown>;
     setNestedValue(obj, 'items[-1]', 'value', 10);
-    // '-1' doesn't match /^\d+$/, so items is created as an object (not array)
-    // '-1' is set as a string key on the object
     expect(obj.items).toBeDefined();
     expect(Array.isArray(obj.items)).toBe(false);
     expect((obj.items as Record<string, unknown>)['-1']).toBe('value');
@@ -2104,19 +2040,16 @@ describe('setNestedValue utility', () => {
 
   it('should reject prototype pollution keys', () => {
     const obj = Object.create(null) as Record<string, unknown>;
-    // __proto__ is a forbidden key — setNestedValue throws
     expect(() => setNestedValue(obj, '__proto__', 'polluted', 10)).toThrow();
   });
 
   it('should reject constructor prototype pollution', () => {
     const obj = Object.create(null) as Record<string, unknown>;
-    // constructor is a forbidden key — setNestedValue throws
     expect(() => setNestedValue(obj, 'constructor', 'polluted', 10)).toThrow();
   });
 
   it('should enforce depth limit', () => {
     const obj = Object.create(null) as Record<string, unknown>;
-    // Depth of 4 parts: a[b][c][d] — with maxDepth 2, should throw
     expect(() => setNestedValue(obj, 'a[b][c][d]', 'deep', 2)).toThrow('depth');
   });
 });
@@ -2134,7 +2067,6 @@ describe('parseUrlEncoded utility', () => {
 
   it('should respect parameterLimit', () => {
     const pairs = Array.from({ length: 5 }, (_, i) => `k${i}=v${i}`).join('&');
-    // Only 3-param limit — parseUrlEncoded(str, extended, parameterLimit, depth)
     expect(() => parseUrlEncoded(pairs, true, 3)).toThrow();
   });
 
@@ -2148,10 +2080,6 @@ describe('parseUrlEncoded utility', () => {
     expect(result).toEqual({ 'user[name]': 'John' });
   });
 });
-
-// =============================================================================
-// CONTENT-LENGTH SECURITY TESTS
-// =============================================================================
 
 describe('getContentLength security', () => {
   it('should return undefined for negative Content-Length', () => {
@@ -2180,10 +2108,6 @@ describe('getContentLength security', () => {
   });
 });
 
-// =============================================================================
-// BODY RE-PARSING GUARD TESTS
-// =============================================================================
-
 describe('Body re-parsing guard', () => {
   let next: ReturnType<typeof vi.fn>;
 
@@ -2197,7 +2121,6 @@ describe('Body re-parsing guard', () => {
 
     await json()(ctx, next);
 
-    // Body should NOT be overwritten
     expect(ctx.body).toEqual({ existing: 'data' });
     expect(next).toHaveBeenCalledOnce();
   });
@@ -2244,10 +2167,6 @@ describe('Body re-parsing guard', () => {
     expect(ctx.body).toBeNull();
   });
 });
-
-// =============================================================================
-// BODYPARSERERROR CLASS TESTS
-// =============================================================================
 
 describe('BodyParserError class', () => {
   it('should serialize to JSON correctly', () => {
@@ -2297,10 +2216,6 @@ describe('BodyParserError class', () => {
     expect(err.stack).toContain('specific error message');
   });
 });
-
-// =============================================================================
-// JSON BOM HANDLING TEST
-// =============================================================================
 
 describe('JSON BOM handling', () => {
   let next: ReturnType<typeof vi.fn>;
@@ -2353,10 +2268,6 @@ describe('JSON BOM handling', () => {
   });
 });
 
-// =============================================================================
-// COMBINED PARSER EDGE CASES
-// =============================================================================
-
 describe('Combined parser edge cases', () => {
   let next: ReturnType<typeof vi.fn>;
 
@@ -2375,7 +2286,6 @@ describe('Combined parser edge cases', () => {
     const ctx = createMockContext('POST', 'application/json', '{"name":"John"}');
     await middleware(ctx, next);
 
-    // No parser matched, body should be undefined
     expect(ctx.body).toBeUndefined();
     expect(next).toHaveBeenCalledOnce();
   });
@@ -2400,10 +2310,6 @@ describe('Combined parser edge cases', () => {
     await expect(bodyParser()(ctx, next)).rejects.toThrow();
   });
 });
-
-// =============================================================================
-// RAW PARSER EDGE CASES
-// =============================================================================
 
 describe('Raw parser edge cases', () => {
   let next: ReturnType<typeof vi.fn>;
@@ -2435,10 +2341,6 @@ describe('Raw parser edge cases', () => {
   });
 });
 
-// =============================================================================
-// NEGATIVE CONTENT-LENGTH BYPASS TEST (END-TO-END)
-// =============================================================================
-
 describe('Negative Content-Length bypass prevention', () => {
   let next: ReturnType<typeof vi.fn>;
 
@@ -2447,19 +2349,13 @@ describe('Negative Content-Length bypass prevention', () => {
   });
 
   it('should not bypass size limit with negative Content-Length', async () => {
-    // A large body that exceeds the 10-byte limit
     const largeBody = 'x'.repeat(100);
     const ctx = createMockContext('POST', 'application/json', largeBody, -1);
 
-    // With a tiny limit of 10 bytes, the large body should still be rejected
-    // The negative Content-Length should not bypass the streaming size check
+    // The negative Content-Length must not bypass the streaming size check.
     await expect(json({ limit: 10 })(ctx, next)).rejects.toThrow();
   });
 });
-
-// =============================================================================
-// CHUNKED TRANSFER WITHOUT CONTENT-LENGTH (BODYSOURCE PATH)
-// =============================================================================
 
 describe('Chunked transfer without Content-Length', () => {
   let next: ReturnType<typeof vi.fn>;
@@ -2475,7 +2371,6 @@ describe('Chunked transfer without Content-Length', () => {
       path: '/',
       headers: {
         'content-type': 'application/json',
-        // No content-length header
       },
       bodySource: {
         async text() {
@@ -2506,22 +2401,16 @@ describe('Chunked transfer without Content-Length', () => {
   });
 });
 
-// =============================================================================
-// CONCURRENT BODY READING TEST
-// =============================================================================
-
 describe('Concurrent body reading', () => {
   it('should handle concurrent parsing attempts gracefully', async () => {
     const next = vi.fn().mockResolvedValue(undefined);
 
-    // First parse succeeds
     const ctx = createMockContext('POST', 'application/json', '{"a":1}');
     await json()(ctx, next);
     expect(ctx.body).toEqual({ a: 1 });
 
-    // Second parse on same context with body already set — should skip
+    // Second parse on the same context with body already set must skip.
     await json()(ctx, next);
-    // Body should still be the first parsed value
     expect(ctx.body).toEqual({ a: 1 });
   });
 });

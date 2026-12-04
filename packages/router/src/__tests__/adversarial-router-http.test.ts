@@ -63,12 +63,10 @@ describe('Adversarial Router & HTTP Edge-Case Suite', () => {
 
       const dispatch = router.routes();
 
-      // Hit static route
       const ctxStatic = createMockContext({ path: '/users/profile' });
       await dispatch(ctxStatic);
       expect(matchedRoute).toBe('static:profile');
 
-      // Hit param route
       const ctxParam = createMockContext({ path: '/users/12345' });
       await dispatch(ctxParam);
       expect(matchedRoute).toBe('param:12345');

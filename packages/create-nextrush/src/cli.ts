@@ -52,7 +52,6 @@ export class CliInputError extends Error {
   }
 }
 
-/** Parses CLI arguments into a structured ParsedArgs object. */
 export function parseArgs(argv: string[]): ParsedArgs {
   const args = argv.slice(2);
 

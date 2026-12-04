@@ -249,81 +249,51 @@ export function cors(options: CorsOptions = {}): Middleware {
 export class CorsOptionsBuilder {
   private options: CorsOptions = {};
 
-  /**
-   * Set the allowed origin(s).
-   */
   allowOrigin(origin: CorsOptions['origin']): this {
     this.options.origin = origin;
     return this;
   }
 
-  /**
-   * Set allowed HTTP methods.
-   */
   allowMethods(methods: string | string[]): this {
     this.options.methods = methods;
     return this;
   }
 
-  /**
-   * Set allowed request headers.
-   */
   allowHeaders(headers: string | string[]): this {
     this.options.allowedHeaders = headers;
     return this;
   }
 
-  /**
-   * Set exposed response headers.
-   */
   exposeHeaders(headers: string | string[]): this {
     this.options.exposedHeaders = headers;
     return this;
   }
 
-  /**
-   * Enable credentials (cookies, auth headers).
-   */
   allowCredentials(allow = true): this {
     this.options.credentials = allow;
     return this;
   }
 
-  /**
-   * Set preflight cache duration.
-   */
   setMaxAge(seconds: number): this {
     this.options.maxAge = seconds;
     return this;
   }
 
-  /**
-   * Enable Private Network Access.
-   */
   allowPrivateNetwork(allow = true): this {
     this.options.privateNetworkAccess = allow;
     return this;
   }
 
-  /**
-   * Set whether to block null origins.
-   */
   blockNull(block = true): this {
     this.options.blockNullOrigin = block;
     return this;
   }
 
-  /**
-   * Build the final options object.
-   */
   build(): CorsOptions {
     return { ...this.options };
   }
 }
 
-/**
- * Create a new CORS options builder.
- */
 export function createCorsOptions(): CorsOptionsBuilder {
   return new CorsOptionsBuilder();
 }

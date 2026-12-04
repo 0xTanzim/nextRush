@@ -125,13 +125,10 @@ export interface RuntimeCapabilities {
  * Runtime information object
  */
 export interface RuntimeInfo {
-  /** Runtime identifier */
   runtime: Runtime;
 
-  /** Runtime version (if available) */
   version: string | undefined;
 
-  /** Runtime capabilities */
   capabilities: RuntimeCapabilities;
 }
 
@@ -223,9 +220,6 @@ export interface BodySource {
   readonly contentType: string | undefined;
 }
 
-/**
- * Options for creating a BodySource
- */
 export interface BodySourceOptions {
   /** Maximum body size in bytes (default: 1MB) */
   limit?: number;

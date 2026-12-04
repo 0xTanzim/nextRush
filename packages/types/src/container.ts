@@ -14,7 +14,6 @@ export type Constructor<T = unknown> = new (...args: unknown[]) => T;
 /** Token used to identify a dependency — a class, string, or symbol. */
 export type Token<T = unknown> = Constructor<T> | string | symbol;
 
-/** Provider that uses a class constructor. */
 export interface ClassProvider<T> {
   useClass: Constructor<T>;
 }
@@ -25,12 +24,10 @@ export interface FactoryProvider<T> {
   inject?: Token[];
 }
 
-/** Provider that uses a constant value. */
 export interface ValueProvider<T> {
   useValue: T;
 }
 
-/** Union of all provider kinds. */
 export type Provider<T> = ClassProvider<T> | FactoryProvider<T> | ValueProvider<T>;
 
 /**
@@ -43,12 +40,10 @@ export type Provider<T> = ClassProvider<T> | FactoryProvider<T> | ValueProvider<
  */
 export type Scope = 'singleton' | 'transient' | 'request';
 
-/** Options for service registration. */
 export interface ServiceOptions {
   scope?: Scope;
 }
 
-/** Registration options for `Container.register()`. */
 export interface RegisterOptions {
   /** Lifecycle scope — defaults to 'transient' if not specified. */
   scope?: Scope;
@@ -61,7 +56,6 @@ export interface RegisterOptions {
  * singleton). `@nextrush/di` provides the implementation.
  */
 export interface Container {
-  /** Register a dependency. */
   register<T>(token: Token<T>, provider: Provider<T>, options?: RegisterOptions): void;
   /** Resolve a dependency synchronously. */
   resolve<T>(token: Token<T>): T;

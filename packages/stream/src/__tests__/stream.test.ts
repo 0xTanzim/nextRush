@@ -273,7 +273,6 @@ describe('cancellation', () => {
     const first = await reader.read();
     expect(new TextDecoder().decode(first.value)).toBe('chunk-1');
 
-    // Consumer cancels stream
     await reader.cancel('client disconnected');
 
     // Wait for the detached run loop to finish
@@ -433,7 +432,6 @@ describe('edge cases', () => {
   it('an empty stream (no writes) closes cleanly with an empty body', async () => {
     const ctx = createMockCtx();
     await runTextStream(ctx, async () => {
-      // writes nothing
     });
     expect(await ctx.collected()).toBe('');
   });

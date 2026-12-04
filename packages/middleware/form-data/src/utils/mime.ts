@@ -31,7 +31,6 @@ export function isAllowedType(mimeType: string, allowedTypes: string[]): boolean
  * Supports `type/*` wildcard matching.
  */
 function matchMimePattern(mimeType: string, pattern: string): boolean {
-  // Exact match
   if (mimeType === pattern) return true;
 
   // Wildcard match: 'image/*' matches 'image/png'

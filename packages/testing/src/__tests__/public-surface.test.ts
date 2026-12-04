@@ -13,7 +13,6 @@ describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
     const actualExports = Object.keys(testingApi).sort();
 
-    // SEALED: intentional public runtime API surface.
     const expectedRuntime = ['createTestModule', 'TestModuleBuilder', 'TestModuleRef'].sort();
 
     expect(actualExports).toEqual(expectedRuntime);

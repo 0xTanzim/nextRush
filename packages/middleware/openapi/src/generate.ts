@@ -34,7 +34,6 @@ function asObject(v: unknown): Record<string, unknown> | undefined {
   return v && typeof v === 'object' ? (v as Record<string, unknown>) : undefined;
 }
 
-/** Decompose an object JSON Schema into { name, schema, required } entries. */
 function objectProps(
   schema: unknown
 ): { name: string; schema: unknown; required: boolean }[] {

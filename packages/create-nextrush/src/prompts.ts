@@ -80,7 +80,6 @@ export function shouldCustomize(args: ParsedArgs): boolean {
 
 /** Runs interactive prompts, merging with any CLI-provided values. */
 export async function runPrompts(args: ParsedArgs): Promise<ProjectOptions | symbol> {
-  // When --yes is passed or all values are pre-filled, skip interactive prompts
   if (args.yes || args.json || (args.directory && args.style && args.runtime && args.middleware)) {
     return resolveFromArgs(args);
   }

@@ -22,7 +22,6 @@ interface WithHeartbeatTimer {
   heartbeatTimer: (NodeJS.Timeout & { hasRef?: () => boolean }) | null;
 }
 
-// Mock connection for testing
 function createMockConnection(id: string): WSConnection {
   return {
     id,
@@ -122,7 +121,6 @@ describe('RoomManager', () => {
       manager.join(conn, 'room-2');
       manager.join(conn, 'room-3');
 
-      // Rejoining same room should not throw
       expect(() => manager.join(conn, 'room-1')).not.toThrow();
     });
 
@@ -226,11 +224,9 @@ describe('RoomManager', () => {
       const conn = createMockConnection('conn-1');
       roomManager.join(conn, 'room-1');
 
-      // Create circular reference
       const circular: Record<string, unknown> = {};
       circular.self = circular;
 
-      // Should not throw
       expect(() => roomManager.broadcastJson('room-1', circular)).not.toThrow();
       expect(conn.send).not.toHaveBeenCalled();
     });
@@ -553,17 +549,14 @@ describe('Exports', () => {
   it('should export all required types and classes', async () => {
     const exports = await import('../index');
 
-    // Factory functions
     expect(typeof exports.createWebSocket).toBe('function');
     expect(typeof exports.createWebSocketExtension).toBe('function');
 
-    // Classes
     expect(exports.WebSocketServer).toBeDefined();
     expect(exports.Connection).toBeDefined();
     expect(exports.RoomManager).toBeDefined();
     expect(exports.MaxRoomsExceededError).toBeDefined();
 
-    // Constants
     expect(exports.MAX_ROOM_NAME_LENGTH).toBe(256);
     expect(exports.DEFAULT_MAX_ROOMS_PER_CONNECTION).toBe(100);
     expect(exports.WS_READY_STATE_OPEN).toBe(1);

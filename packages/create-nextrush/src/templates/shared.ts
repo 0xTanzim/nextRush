@@ -6,7 +6,6 @@ import { getDependencies, getPackageMetadata, getRuntimeScripts } from './packag
 export { generateTsconfig } from './tsconfig.js';
 export { getDependencies };
 
-/** Generates package.json content for a new project. */
 export function generatePackageJson(options: ProjectOptions): string {
   const deps = getDependencies(options);
   const scripts = getRuntimeScripts(options.runtime);
@@ -27,7 +26,6 @@ export function generatePackageJson(options: ProjectOptions): string {
   return JSON.stringify(pkg, null, 2) + '\n';
 }
 
-/** Generates .gitignore content. */
 export function generateGitignore(): string {
   return `# Dependencies
 node_modules/

@@ -26,10 +26,6 @@ import type {
 } from './types';
 import { defaultValidator, validateId } from './validation';
 
-// ============================================================================
-// Internal Safety Checks
-// ============================================================================
-
 const HEADER_TOKEN_PATTERN = /^[!#$%&'*+.^_`|~\w-]+$/;
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 
@@ -48,10 +44,6 @@ function validateStateKey(key: string): void {
     );
   }
 }
-
-// ============================================================================
-// Request ID Middleware
-// ============================================================================
 
 /**
  * Creates request ID middleware for request tracking and correlation.
@@ -154,10 +146,8 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
       }
     }
 
-    // Store in context state
     ctx.state[stateKey] = id;
 
-    // Set response header
     if (exposeHeader) {
       ctx.set(header, id);
     }
@@ -165,10 +155,6 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
     await ctx.next();
   }) as unknown as NextrushMiddleware;
 }
-
-// ============================================================================
-// Correlation ID Middleware
-// ============================================================================
 
 /**
  * Correlation ID middleware for distributed tracing.
@@ -201,10 +187,6 @@ export function correlationId(options: CorrelationIdOptions = {}): NextrushMiddl
     stateKey: CORRELATION_STATE_KEY,
   });
 }
-
-// ============================================================================
-// Trace ID Middleware
-// ============================================================================
 
 /**
  * Trace ID middleware for distributed tracing.

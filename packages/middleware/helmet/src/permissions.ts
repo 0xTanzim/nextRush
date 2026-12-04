@@ -32,20 +32,16 @@ export function buildPermissionsPolicyHeader(directives: PermissionsPolicyDirect
   for (const [feature, allowlist] of Object.entries(directives)) {
     if (allowlist === undefined) continue;
 
-    // Validate feature name (no special characters)
     const sanitizedFeature = sanitizeHeaderValue(feature);
 
     if (allowlist.length === 0) {
-      // Empty allowlist = disabled
       parts.push(`${sanitizedFeature}=()`);
     } else {
-      // Format allowlist values
       const formattedValues = allowlist.map((value) => {
         const sanitized = sanitizeHeaderValue(value);
         if (sanitized === 'self' || sanitized === '*') {
           return sanitized;
         }
-        // Quote origins
         return `"${sanitized}"`;
       });
       parts.push(`${sanitizedFeature}=(${formattedValues.join(' ')})`);
@@ -70,9 +66,6 @@ export function buildPermissionsPolicyHeader(directives: PermissionsPolicyDirect
 export class PermissionsPolicyBuilder {
   private directives: PermissionsPolicyDirectives = {};
 
-  /**
-   * Disable features completely (empty allowlist).
-   */
   disable(...features: PermissionsPolicyFeature[]): this {
     for (const feature of features) {
       this.directives[feature] = [];
@@ -80,120 +73,75 @@ export class PermissionsPolicyBuilder {
     return this;
   }
 
-  /**
-   * Allow a feature for specific origins.
-   */
   allow(feature: PermissionsPolicyFeature, ...allowlist: PermissionsPolicyAllowlist[]): this {
     this.directives[feature] = allowlist;
     return this;
   }
 
-  /**
-   * Allow a feature for self only.
-   */
   allowSelf(feature: PermissionsPolicyFeature): this {
     this.directives[feature] = ['self'];
     return this;
   }
 
-  /**
-   * Allow a feature for all origins.
-   */
   allowAll(feature: PermissionsPolicyFeature): this {
     this.directives[feature] = ['*'];
     return this;
   }
 
-  /**
-   * Set camera policy.
-   */
   camera(...allowlist: PermissionsPolicyAllowlist[]): this {
     this.directives.camera = allowlist;
     return this;
   }
 
-  /**
-   * Set microphone policy.
-   */
   microphone(...allowlist: PermissionsPolicyAllowlist[]): this {
     this.directives.microphone = allowlist;
     return this;
   }
 
-  /**
-   * Set geolocation policy.
-   */
   geolocation(...allowlist: PermissionsPolicyAllowlist[]): this {
     this.directives.geolocation = allowlist;
     return this;
   }
 
-  /**
-   * Set fullscreen policy.
-   */
   fullscreen(...allowlist: PermissionsPolicyAllowlist[]): this {
     this.directives.fullscreen = allowlist;
     return this;
   }
 
-  /**
-   * Set payment policy.
-   */
   payment(...allowlist: PermissionsPolicyAllowlist[]): this {
     this.directives.payment = allowlist;
     return this;
   }
 
-  /**
-   * Set USB policy.
-   */
   usb(...allowlist: PermissionsPolicyAllowlist[]): this {
     this.directives.usb = allowlist;
     return this;
   }
 
-  /**
-   * Set autoplay policy.
-   */
   autoplay(...allowlist: PermissionsPolicyAllowlist[]): this {
     this.directives.autoplay = allowlist;
     return this;
   }
 
-  /**
-   * Set picture-in-picture policy.
-   */
   pictureInPicture(...allowlist: PermissionsPolicyAllowlist[]): this {
     this.directives['picture-in-picture'] = allowlist;
     return this;
   }
 
-  /**
-   * Set a custom directive.
-   */
   directive(name: string, allowlist: PermissionsPolicyAllowlist[]): this {
     (this.directives as Record<string, PermissionsPolicyAllowlist[]>)[name] = allowlist;
     return this;
   }
 
-  /**
-   * Get the directives object.
-   */
   getDirectives(): PermissionsPolicyDirectives {
     return { ...this.directives };
   }
 
-  /**
-   * Build the header string.
-   */
   build(): string {
     return buildPermissionsPolicyHeader(this.directives);
   }
 }
 
-/**
- * Create a new Permissions-Policy builder.
- */
 export function createPermissionsPolicyBuilder(): PermissionsPolicyBuilder {
   return new PermissionsPolicyBuilder();
 }

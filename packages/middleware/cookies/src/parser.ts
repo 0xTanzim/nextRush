@@ -26,10 +26,6 @@ import { sanitizeCookieValue } from './validation.js';
  */
 const NULL_PROTO: object = Object.create(null) as object;
 
-// ============================================================================
-// Types
-// ============================================================================
-
 /**
  * Parsed cookies as key-value pairs.
  */
@@ -59,10 +55,6 @@ export interface ParseOptions {
   maxCookies?: number;
 }
 
-// ============================================================================
-// Cookie Parsing
-// ============================================================================
-
 /**
  * Parse a Cookie header string into key-value pairs.
  *
@@ -87,7 +79,6 @@ export function parseCookies(
     return cookies;
   }
 
-  // Split by semicolon and optional whitespace
   const pairs = cookieHeader.split(/;\s*/);
 
   for (const pair of pairs) {
@@ -102,12 +93,10 @@ export function parseCookies(
 
     if (!name) continue;
 
-    // Remove surrounding quotes if present
     if (value.startsWith('"') && value.endsWith('"')) {
       value = value.slice(1, -1);
     }
 
-    // Decode URL-encoded value
     if (decode) {
       try {
         value = decodeURIComponent(value);
@@ -117,7 +106,6 @@ export function parseCookies(
       }
     }
 
-    // Sanitize value (remove control characters)
     if (sanitize) {
       value = sanitizeCookieValue(value);
     }

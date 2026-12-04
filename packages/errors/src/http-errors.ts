@@ -24,10 +24,6 @@ export interface HttpErrorOptions {
   timestamp?: string;
 }
 
-// =============================================================================
-// 4xx Client Errors
-// =============================================================================
-
 /**
  * 400 Bad Request - Invalid syntax or malformed request
  */
@@ -298,10 +294,6 @@ export class UnavailableForLegalReasonsError extends HttpError {
     super(451, message, options);
   }
 }
-
-// =============================================================================
-// 5xx Server Errors
-// =============================================================================
 
 /**
  * 500 Internal Server Error - Generic server error

@@ -45,9 +45,6 @@ describe('functional install footprint (manifest-level)', () => {
   });
 
   it('the functional (.) entry still resolves and works with the class peers absent', async () => {
-    // create-app-container.test.ts already proves createApp() never statically imports
-    // @nextrush/di. This test proves the top-level barrel itself has no load-time
-    // dependency on the class/DI packages either, by importing it directly.
     const mod = await import('../index.js');
     expect(typeof mod.createApp).toBe('function');
     expect(typeof mod.listen).toBe('function');

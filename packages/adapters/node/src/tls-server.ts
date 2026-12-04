@@ -113,10 +113,6 @@ export async function createNodeServer(
   return server;
 }
 
-/**
- * Returns `true` if the given server is an `Http2SecureServer` rather than
- * a plain `node:http.Server`.
- */
 export function isHttp2Server(server: Server): server is Server & Http2SecureServer {
   return 'http2' in server;
 }

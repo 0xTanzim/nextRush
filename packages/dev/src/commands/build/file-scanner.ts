@@ -23,7 +23,7 @@ export interface TypeScriptFile {
 export function mapExtension(ext: '.ts' | '.tsx' | '.mts' | '.cts'): '.js' | '.mjs' | '.cjs' {
   if (ext === '.mts') return '.mjs';
   if (ext === '.cts') return '.cjs';
-  return '.js'; // .ts and .tsx both map to .js
+  return '.js';
 }
 
 export async function findTypeScriptFiles(cwd: string, entry: string): Promise<TypeScriptFile[]> {
@@ -50,7 +50,6 @@ export async function findTypeScriptFiles(cwd: string, entry: string): Promise<T
       const fullPath = path.join(dir, entry.name);
 
       if (entry.isDirectory()) {
-        // Skip node_modules and hidden directories.
         if (entry.name.startsWith('.') || entry.name === 'node_modules') {
           continue;
         }
@@ -64,7 +63,6 @@ export async function findTypeScriptFiles(cwd: string, entry: string): Promise<T
         }
         await scanDir(fullPath);
       } else if (entry.isFile()) {
-        // Check for TypeScript source files (not declarations or tests)
         const name = entry.name;
         if (name.endsWith('.d.ts') || name.endsWith('.test.ts') || name.endsWith('.spec.ts') ||
             name.endsWith('.test.tsx') || name.endsWith('.spec.tsx') ||
@@ -73,7 +71,6 @@ export async function findTypeScriptFiles(cwd: string, entry: string): Promise<T
           continue;
         }
 
-        // Match .ts, .tsx, .mts, .cts
         if (name.endsWith('.ts')) {
           files.push({ path: fullPath, ext: '.ts' });
         } else if (name.endsWith('.tsx')) {

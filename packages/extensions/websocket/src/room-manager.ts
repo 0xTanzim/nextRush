@@ -31,10 +31,8 @@ export class MaxRoomsExceededError extends Error {
  * - Room membership tracking
  */
 export class RoomManager {
-  /** Map of room name to set of connections */
   private rooms = new Map<string, Set<WSConnection>>();
 
-  /** Map of connection to set of rooms */
   private connectionRooms = new Map<WSConnection, Set<string>>();
 
   /** Maximum rooms per connection (0 = unlimited) */
@@ -52,7 +50,6 @@ export class RoomManager {
   join(connection: WSConnection, room: string): void {
     validateRoomName(room);
 
-    // Check max rooms per connection
     const connRooms = this.connectionRooms.get(connection);
     if (
       this.maxRoomsPerConnection > 0 &&
@@ -78,9 +75,6 @@ export class RoomManager {
     roomsForConn.add(room);
   }
 
-  /**
-   * Remove a connection from a room
-   */
   leave(connection: WSConnection, room: string): void {
     const roomSet = this.rooms.get(room);
     if (roomSet) {
@@ -99,9 +93,6 @@ export class RoomManager {
     }
   }
 
-  /**
-   * Remove a connection from all rooms
-   */
   leaveAll(connection: WSConnection): void {
     const connRooms = this.connectionRooms.get(connection);
     if (!connRooms) return;
@@ -119,47 +110,29 @@ export class RoomManager {
     this.connectionRooms.delete(connection);
   }
 
-  /**
-   * Get all rooms a connection is in
-   */
   getRooms(connection: WSConnection): string[] {
     const connRooms = this.connectionRooms.get(connection);
     return connRooms ? Array.from(connRooms) : [];
   }
 
-  /**
-   * Get all connections in a room
-   */
   getConnections(room: string): WSConnection[] {
     const roomSet = this.rooms.get(room);
     return roomSet ? Array.from(roomSet) : [];
   }
 
-  /**
-   * Get all room names
-   */
   getAllRooms(): string[] {
     return Array.from(this.rooms.keys());
   }
 
-  /**
-   * Get room size
-   */
   getRoomSize(room: string): number {
     return this.rooms.get(room)?.size ?? 0;
   }
 
-  /**
-   * Check if a connection is in a room
-   */
   isInRoom(connection: WSConnection, room: string): boolean {
     const roomSet = this.rooms.get(room);
     return roomSet?.has(connection) ?? false;
   }
 
-  /**
-   * Broadcast to all connections in a room
-   */
   broadcast(
     room: string,
     data: string | Buffer,
@@ -178,9 +151,6 @@ export class RoomManager {
     }
   }
 
-  /**
-   * Broadcast JSON to all connections in a room
-   */
   broadcastJson(room: string, data: unknown, exclude?: WSConnection): void {
     try {
       this.broadcast(room, JSON.stringify(data), exclude);
@@ -190,24 +160,15 @@ export class RoomManager {
     }
   }
 
-  /**
-   * Clear all rooms (for cleanup)
-   */
   clear(): void {
     this.rooms.clear();
     this.connectionRooms.clear();
   }
 
-  /**
-   * Set max rooms per connection
-   */
   setMaxRoomsPerConnection(max: number): void {
     this.maxRoomsPerConnection = max;
   }
 
-  /**
-   * Get max rooms per connection
-   */
   getMaxRoomsPerConnection(): number {
     return this.maxRoomsPerConnection;
   }

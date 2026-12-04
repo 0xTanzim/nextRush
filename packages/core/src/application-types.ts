@@ -10,14 +10,8 @@
 import type { UniversalFetchOptions } from '@nextrush/runtime';
 import type { Container, Context, Logger, Middleware, ProxyTrust, Router } from '@nextrush/types';
 
-/**
- * Error handler function type
- */
 export type ErrorHandler = (error: Error, ctx: Context) => void | Promise<void>;
 
-/**
- * Application options
- */
 export interface ApplicationOptions {
   /**
    * Environment mode
@@ -69,9 +63,6 @@ export interface ApplicationOptions {
   fetch?: UniversalFetchOptions;
 }
 
-/**
- * Listener callback type
- */
 export type ListenCallback = () => void;
 
 /**

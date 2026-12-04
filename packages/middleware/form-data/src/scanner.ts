@@ -30,7 +30,6 @@ export class BoundaryScanner {
   private readonly pattern: Uint8Array;
   /** Skip table for Boyer-Moore-Horspool */
   private readonly skipTable: Uint8Array;
-  /** Encoder for string→bytes */
   private static readonly encoder = new TextEncoder();
 
   constructor(boundary: string) {
@@ -68,10 +67,6 @@ export class BoundaryScanner {
     );
   }
 }
-
-// ---------------------------------------------------------------------------
-// Boyer-Moore-Horspool Implementation
-// ---------------------------------------------------------------------------
 
 /**
  * Build the skip/shift table for Boyer-Moore-Horspool.

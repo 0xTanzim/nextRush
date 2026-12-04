@@ -14,10 +14,6 @@ import type {
   NegotiationResult,
 } from './types.js';
 
-// ============================================================================
-// Accept-Encoding Parsing
-// ============================================================================
-
 /**
  * Parse Accept-Encoding header into a list of encodings with quality values.
  *
@@ -51,7 +47,6 @@ export function parseAcceptEncoding(header: string | null | undefined): AcceptEn
     const encodingName = encoding.trim().toLowerCase();
     if (!encodingName) continue;
 
-    // Parse quality value (default is 1.0)
     let quality = 1.0;
     for (const param of params) {
       const match = param.trim().match(/^q\s*=\s*([\d.]+)$/i);
@@ -95,7 +90,6 @@ export function isEncodingAccepted(header: string | null | undefined, encoding: 
   const entries = parseAcceptEncoding(header);
   const normalizedEncoding = encoding.toLowerCase();
 
-  // Check for exact match or wildcard
   return entries.some((entry) => entry.encoding === normalizedEncoding || entry.encoding === '*');
 }
 
@@ -112,20 +106,14 @@ export function getEncodingQuality(header: string | null | undefined, encoding: 
   const entries = parseAcceptEncoding(header);
   const normalizedEncoding = encoding.toLowerCase();
 
-  // Check for exact match
   const exactMatch = entries.find((entry) => entry.encoding === normalizedEncoding);
   if (exactMatch) return exactMatch.quality;
 
-  // Check for wildcard
   const wildcardMatch = entries.find((entry) => entry.encoding === '*');
   if (wildcardMatch) return wildcardMatch.quality;
 
   return 0;
 }
-
-// ============================================================================
-// Encoding Negotiation
-// ============================================================================
 
 /**
  * Negotiate the best compression encoding based on client preferences
@@ -162,7 +150,6 @@ export function negotiateEncoding(
     return { encoding: null, accepted };
   }
 
-  // Build list of server-supported encodings
   const serverSupported = new Set<string>();
   if (options.brotli !== false) serverSupported.add('br');
   if (options.gzip !== false) serverSupported.add('gzip');
@@ -209,10 +196,6 @@ export function selectEncoding(
   return negotiateEncoding(acceptEncoding, options).encoding;
 }
 
-// ============================================================================
-// Utility Functions
-// ============================================================================
-
 /**
  * Check if the client accepts any compression.
  *
@@ -224,7 +207,6 @@ export function acceptsCompression(header: string | null | undefined): boolean {
 
   const entries = parseAcceptEncoding(header);
 
-  // Check if any compression encoding is accepted
   return entries.some(
     (entry) =>
       entry.encoding === 'gzip' ||

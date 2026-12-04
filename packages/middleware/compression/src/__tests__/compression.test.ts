@@ -15,11 +15,6 @@
 import type { Context } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 
-// ============================================================================
-// Imports from Modules
-// ============================================================================
-
-// Constants
 import {
   COMPRESSION_ENCODINGS,
   DEFAULT_COMPRESSIBLE_TYPES,
@@ -36,7 +31,6 @@ import {
   VARY_HEADER,
 } from '../constants.js';
 
-// Negotiation
 import {
   acceptsCompression,
   getAcceptedEncodings,
@@ -47,7 +41,6 @@ import {
   selectEncoding,
 } from '../negotiation.js';
 
-// Content Type
 import {
   extractMimeType,
   getCompressionRecommendation,
@@ -59,7 +52,6 @@ import {
   matchesPattern,
 } from '../content-type.js';
 
-// Compressor
 import {
   compress,
   compressData,
@@ -72,7 +64,6 @@ import {
   resetCapabilities,
 } from '../compressor.js';
 
-// Middleware
 import {
   brotli,
   compression,
@@ -83,12 +74,7 @@ import {
   wasCompressed,
 } from '../middleware.js';
 
-// Types
 import { CompressionError, CompressionErrorCode, type CompressionEncoding } from '../types.js';
-
-// ============================================================================
-// Test Utilities
-// ============================================================================
 
 interface MockResponseHeaders {
   get: (name: string) => string | number | undefined;
@@ -200,10 +186,6 @@ function createMockContext(overrides: Partial<Context> = {}): Context & { _test:
 
   return ctx as Context & { _test: TestHelpers };
 }
-
-// ============================================================================
-// Constants Tests
-// ============================================================================
 
 describe('Constants', () => {
   describe('COMPRESSION_ENCODINGS', () => {
@@ -319,10 +301,6 @@ describe('Constants', () => {
     });
   });
 });
-
-// ============================================================================
-// Content Negotiation Tests
-// ============================================================================
 
 describe('Content Negotiation', () => {
   describe('parseAcceptEncoding', () => {
@@ -520,10 +498,6 @@ describe('Content Negotiation', () => {
   });
 });
 
-// ============================================================================
-// Content Type Detection Tests
-// ============================================================================
-
 describe('Content Type Detection', () => {
   describe('extractMimeType', () => {
     it('should extract MIME type from content-type', () => {
@@ -720,10 +694,6 @@ describe('Content Type Detection', () => {
   });
 });
 
-// ============================================================================
-// Compressor Tests
-// ============================================================================
-
 describe('Compressor', () => {
   const testData = 'Hello World! '.repeat(100);
   const testBuffer = new TextEncoder().encode(testData);
@@ -888,10 +858,6 @@ describe('Compressor', () => {
     });
   });
 });
-
-// ============================================================================
-// Middleware Tests
-// ============================================================================
 
 describe('Middleware', () => {
   describe('compression', () => {
@@ -1079,7 +1045,6 @@ describe('Middleware', () => {
         headers: {},
       });
 
-      // Should not throw
       await expect(middleware(ctx)).resolves.toBeUndefined();
     });
 
@@ -1191,10 +1156,6 @@ describe('Middleware', () => {
   });
 });
 
-// ============================================================================
-// Edge Cases and Error Handling
-// ============================================================================
-
 describe('Edge Cases', () => {
   describe('Large data handling', () => {
     it('should handle large strings', async () => {
@@ -1277,23 +1238,17 @@ describe('Edge Cases', () => {
   });
 });
 
-// ============================================================================
-// Integration Tests
-// ============================================================================
-
 describe('Integration', () => {
   it('should compress response end-to-end', async () => {
     const middleware = compression({ threshold: 0 });
     const ctx = createMockContext();
     const responseData = 'Hello World! '.repeat(100);
 
-    // Simulate response being set
     ctx._test.setBody(responseData);
     ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
     await middleware(ctx);
 
-    // Check if compression headers are set
     const contentEncoding = ctx._test.getResponseHeaders().get('content-encoding');
     if (contentEncoding) {
       expect(['gzip', 'deflate', 'br']).toContain(contentEncoding);
@@ -1310,17 +1265,12 @@ describe('Integration', () => {
 
     await middleware(ctx);
 
-    // JSON should be compressed
     const contentEncoding = ctx._test.getResponseHeaders().get('content-encoding');
     if (contentEncoding) {
       expect(['gzip', 'deflate', 'br']).toContain(contentEncoding);
     }
   });
 });
-
-// ============================================================================
-// Production Readiness Tests (P0–P2 fixes)
-// ============================================================================
 
 describe('Production Readiness', () => {
   describe('BREACH mitigation (P0-2)', () => {
@@ -1460,7 +1410,6 @@ describe('Production Readiness', () => {
       const middleware = compression({ threshold: 0 });
       const ctx = createMockContext();
 
-      // Set a body that will successfully get to compression
       ctx._test.setBody('Hello World!'.repeat(200));
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
@@ -1478,7 +1427,6 @@ describe('Production Readiness', () => {
       ctx._test.setBody(data);
       ctx._test.getResponseHeaders().set('content-type', 'application/json');
 
-      // Should complete without errors (previously double-serialized)
       await middleware(ctx);
 
       const body = ctx._test.getMockRes().body;

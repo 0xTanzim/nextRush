@@ -61,10 +61,6 @@ describe('@nextrush/request-id', () => {
     vi.restoreAllMocks();
   });
 
-  // ============================================================================
-  // Constants Tests
-  // ============================================================================
-
   describe('constants', () => {
     it('should export DEFAULT_HEADER', () => {
       expect(DEFAULT_HEADER).toBe('X-Request-Id');
@@ -99,10 +95,6 @@ describe('@nextrush/request-id', () => {
       expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
     });
   });
-
-  // ============================================================================
-  // Validation Tests
-  // ============================================================================
 
   describe('validation', () => {
     describe('isValidUuid()', () => {
@@ -186,10 +178,6 @@ describe('@nextrush/request-id', () => {
       });
     });
   });
-
-  // ============================================================================
-  // requestId() Middleware Tests
-  // ============================================================================
 
   describe('requestId()', () => {
     it('should generate a request ID and store in state', async () => {
@@ -363,10 +351,6 @@ describe('@nextrush/request-id', () => {
     });
   });
 
-  // ============================================================================
-  // correlationId() Middleware Tests
-  // ============================================================================
-
   describe('correlationId()', () => {
     it('should use X-Correlation-Id header', async () => {
       const middleware = correlationId();
@@ -413,10 +397,6 @@ describe('@nextrush/request-id', () => {
     });
   });
 
-  // ============================================================================
-  // traceId() Middleware Tests
-  // ============================================================================
-
   describe('traceId()', () => {
     it('should use X-Trace-Id header', async () => {
       const middleware = traceId();
@@ -452,10 +432,6 @@ describe('@nextrush/request-id', () => {
       expect(ctx.state.traceId).toBe(customId);
     });
   });
-
-  // ============================================================================
-  // Security Tests
-  // ============================================================================
 
   describe('security', () => {
     it('should reject CRLF injection attempts', async () => {
@@ -509,10 +485,6 @@ describe('@nextrush/request-id', () => {
     });
   });
 
-  // ============================================================================
-  // Edge Cases
-  // ============================================================================
-
   describe('edge cases', () => {
     it('should handle empty incoming header', async () => {
       const middleware = requestId();
@@ -555,10 +527,6 @@ describe('@nextrush/request-id', () => {
     });
   });
 
-  // ============================================================================
-  // Multi-Runtime Compatibility Tests
-  // ============================================================================
-
   describe('multi-runtime compatibility', () => {
     it('should use crypto.randomUUID() for ID generation', () => {
       const id = defaultGenerator();
@@ -598,10 +566,6 @@ describe('@nextrush/request-id', () => {
       expect(sourceFiles.length).toBeGreaterThan(0);
     });
   });
-
-  // ============================================================================
-  // Production Hardening Tests
-  // ============================================================================
 
   describe('production hardening', () => {
     describe('header name validation', () => {

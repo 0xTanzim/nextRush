@@ -31,8 +31,6 @@ export function toCamelCase(name: string): string {
   return pascal.charAt(0).toLowerCase() + pascal.slice(1);
 }
 
-// ─── Controller (class-based) ────────────────────────────────────────────
-
 export function controllerTemplate(name: string): string {
   const className = `${toPascalCase(name)}Controller`;
   const serviceName = `${toPascalCase(name)}Service`;
@@ -62,8 +60,6 @@ export class ${className} {
 `;
 }
 
-// ─── Service (class-based) ───────────────────────────────────────────────
-
 export function serviceTemplate(name: string): string {
   const className = `${toPascalCase(name)}Service`;
   return `import { HttpError } from 'nextrush';
@@ -88,8 +84,6 @@ export class ${className} {
 `;
 }
 
-// ─── Module (class-based feature module) ─────────────────────────────────
-
 export function moduleTemplate(name: string): string {
   const className = `${toPascalCase(name)}Module`;
   const controllerName = `${toPascalCase(name)}Controller`;
@@ -107,8 +101,6 @@ export class ${className} {}
 `;
 }
 
-// ─── Middleware ───────────────────────────────────────────────────────────
-
 export function middlewareTemplate(name: string): string {
   const fnName = toCamelCase(name);
   return `import type { Middleware } from 'nextrush';
@@ -122,8 +114,6 @@ export const ${fnName}: Middleware = async (ctx) => {
 `;
 }
 
-// ─── Guard ───────────────────────────────────────────────────────────────
-
 export function guardTemplate(name: string): string {
   const fnName = `${toCamelCase(name)}Guard`;
   return `import type { GuardFn } from 'nextrush/class';
@@ -136,8 +126,6 @@ export const ${fnName}: GuardFn = async (ctx) => {
 };
 `;
 }
-
-// ─── Route (functional) ─────────────────────────────────────────────────
 
 export function routeTemplate(name: string): string {
   const routerName = `${toCamelCase(name)}Router`;
@@ -160,8 +148,6 @@ ${routerName}.post('/', (ctx) => {
 `;
 }
 
-// ─── Template Registry ──────────────────────────────────────────────────
-
 export type GeneratorType = 'controller' | 'service' | 'middleware' | 'guard' | 'route' | 'module';
 
 export const GENERATOR_TYPES: readonly GeneratorType[] = [
@@ -173,7 +159,6 @@ export const GENERATOR_TYPES: readonly GeneratorType[] = [
   'module',
 ];
 
-/** Short aliases for generator types */
 export const GENERATOR_ALIASES: Record<string, GeneratorType> = {
   c: 'controller',
   s: 'service',
@@ -189,7 +174,6 @@ interface GeneratorConfig {
   suffix: string;
 }
 
-/** Configuration for each generator type */
 export const GENERATORS: Record<GeneratorType, GeneratorConfig> = {
   controller: {
     template: controllerTemplate,

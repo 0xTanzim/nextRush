@@ -6,8 +6,6 @@
  * @packageDocumentation
  */
 
-// Re-export types from @nextrush/types
-// These are the canonical type definitions
 export type {
     BodySource,
     BodySourceOptions,

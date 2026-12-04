@@ -58,16 +58,13 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
   const entryOrConfig = entry ?? options.entry;
   const resolvedEntry = entryOrConfig ?? findEntry();
 
-  // Get runtime info
   const runtimeInfo = getRuntimeInfo();
   const runtime = detectRuntime();
 
-  // Show banner
   banner('Build');
   info('Runtime', `${runtimeInfo.runtime} v${runtimeInfo.version}`);
   info('Entry', resolvedEntry);
 
-  // Resolve remaining options after entry is known
   const resolved = resolveBuildOptions(options);
 
   info('Output', resolved.outDir);
@@ -77,7 +74,6 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
   info('Minify', resolved.minify ? 'enabled' : 'disabled');
   newline();
 
-  // Validate entry file exists
   const entryPath = resolvePath(cwd, resolvedEntry);
   if (!existsSync(entryPath)) {
     error(`Entry file not found: ${resolvedEntry}`);
@@ -86,7 +82,6 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
     exitProcess(1);
   }
 
-  // Check for tsconfig.json
   const tsconfigPath = joinPath(cwd, 'tsconfig.json');
   if (!existsSync(tsconfigPath)) {
     warn('No tsconfig.json found, using default settings');
@@ -104,7 +99,6 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
     exitProcess(1);
   }
 
-  // Clean output directory if requested
   if (resolved.clean) {
     const outPath = resolvePath(cwd, resolved.outDir);
     if (existsSync(outPath)) {
@@ -113,7 +107,6 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
     }
   }
 
-  // Build based on runtime
   if (runtime === 'bun') {
     await buildWithBun(resolvedEntry, resolved.outDir, resolved);
   } else if (runtime === 'deno') {
@@ -122,7 +115,6 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
     await buildWithSwc(resolvedEntry, resolved.outDir, resolved);
   }
 
-  // Emit serverless & ESM packaging artifacts (dist/package.json and optional .mjs bridge)
   await emitPackagingArtifacts(cwd, resolvedEntry, resolved.outDir, resolved);
 
   const duration = Date.now() - startTime;
@@ -130,9 +122,6 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
   success(`Build completed in ${formatDuration(duration)}`);
 }
 
-/**
- * CLI entry point for build command
- */
 export async function buildCli(args: string[]): Promise<void> {
   const options: BuildOptions = {};
   let entry: string | undefined;
@@ -208,7 +197,6 @@ export async function buildCli(args: string[]): Promise<void> {
       }
       default: {
         if (arg.startsWith('--') || arg.startsWith('-')) {
-          // Handle --flag=value syntax
           if (arg.includes('=')) {
             const eqIndex = arg.indexOf('=');
             const flagPart = arg.substring(0, eqIndex);
@@ -231,7 +219,6 @@ export async function buildCli(args: string[]): Promise<void> {
               }
             }
           } else {
-            // Unknown flag without value
             error(`Unknown flag: ${arg}`);
             error('Run "nextrush build --help" for available options.');
             exitProcess(1);
@@ -256,9 +243,6 @@ export async function buildCli(args: string[]): Promise<void> {
   }
 }
 
-/**
- * Print build command help
- */
 export function buildHelp(): void {
   log(`
 \x1b[36m⚡ NextRush Build\x1b[0m

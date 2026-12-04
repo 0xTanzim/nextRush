@@ -58,7 +58,6 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
     lazy = false,
   } = options;
 
-  // Pre-compute configuration
   const limitBytes = parseLimit(limit, DEFAULT_LIMITS.URLENCODED);
   const types = Array.isArray(type) ? type : [type];
   const needsBytes = rawBody || verify !== undefined;

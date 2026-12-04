@@ -7,10 +7,8 @@
  * @packageDocumentation
  */
 
-// Core middleware
 export { csrf } from './middleware.js';
 
-// Types
 export type {
   CsrfContext,
   CsrfCookieOptions,
@@ -21,10 +19,8 @@ export type {
   TokenExtractor,
 } from './types.js';
 
-// Token utilities (for advanced usage)
 export { constantTimeEqual, generateToken, validateToken } from './token.js';
 
-// Constants
 export {
   CSRF_FIELD,
   CSRF_HEADER,

@@ -6,10 +6,6 @@
  * @packageDocumentation
  */
 
-// ============================================================================
-// Route Paths
-// ============================================================================
-
 /**
  * Default path for the liveness endpoint.
  * Reflects only whether the process can respond at all — never depends on
@@ -23,10 +19,6 @@ export const DEFAULT_LIVEZ_PATH = '/livez';
  */
 export const DEFAULT_READYZ_PATH = '/readyz';
 
-// ============================================================================
-// Response Status Bodies
-// ============================================================================
-
 /**
  * Response status literal for a passing health/readiness result.
  */
@@ -36,10 +28,6 @@ export const STATUS_OK = 'ok' as const;
  * Response status literal for a failing readiness result.
  */
 export const STATUS_ERROR = 'error' as const;
-
-// ============================================================================
-// HTTP Status Codes
-// ============================================================================
 
 /**
  * Status code returned when the process/checks are healthy.
@@ -51,10 +39,6 @@ export const HTTP_OK = 200;
  * or times out.
  */
 export const HTTP_SERVICE_UNAVAILABLE = 503;
-
-// ============================================================================
-// Timeout Defaults
-// ============================================================================
 
 /**
  * Default bound (in milliseconds) on a single check invocation.

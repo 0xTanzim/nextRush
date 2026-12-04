@@ -311,7 +311,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     assert.equal(ok.res.status, 200);
     assert.deepEqual(ok.res.body, { ok: true, auth: true });
 
-    // Denied request -> 403 Forbidden
     const denied = createMockCtx({
       headersMap: { 'x-api-key': 'wrong' },
       throwOnLazyHeaders: true,
@@ -770,7 +769,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
       body: { email: 'ada@nextrush.dev' },
     });
 
-    // Invalid input returns HTTP 400 with structured issues
     const bad = createMockCtx({
       method: 'POST',
       query: { page: '0' },

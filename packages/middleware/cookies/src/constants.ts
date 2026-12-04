@@ -8,10 +8,6 @@
 
 import type { CookieOptions } from './types.js';
 
-// ============================================================================
-// Cookie Name Validation
-// ============================================================================
-
 /**
  * Invalid characters for cookie names per RFC 6265.
  * token = 1*<any CHAR except CTLs or separators>
@@ -42,10 +38,6 @@ export const DANGEROUS_PATTERNS = {
 } as const;
 /* eslint-enable no-control-regex */
 
-// ============================================================================
-// Cookie Prefixes (Security)
-// ============================================================================
-
 /**
  * __Secure- prefix requirements:
  * - Must be set with Secure flag
@@ -68,10 +60,6 @@ export const COOKIE_PREFIXES = {
   SECURE: SECURE_PREFIX,
   HOST: HOST_PREFIX,
 } as const;
-
-// ============================================================================
-// Default Values
-// ============================================================================
 
 /**
  * Default path for cookies.
@@ -102,10 +90,6 @@ export const MAX_COOKIE_SIZE = 4096;
  * Maximum number of cookies per domain.
  */
 export const MAX_COOKIES_PER_DOMAIN = 50;
-
-// ============================================================================
-// Security Defaults
-// ============================================================================
 
 /**
  * Default options for secure session cookies.
@@ -145,10 +129,6 @@ export const DEFAULT_COOKIE_OPTIONS: CookieOptions = {
   secure: 'auto',
 } as const;
 
-// ============================================================================
-// Common Public Suffixes
-// ============================================================================
-
 /**
  * Common public suffixes for domain validation.
  *
@@ -175,10 +155,6 @@ export const COMMON_PUBLIC_SUFFIXES = new Set([
   'azurewebsites.net', 'cloudfront.net', 'onrender.com', 'fly.dev',
   'surge.sh', 'now.sh', 'glitch.me', 'appspot.com',
 ]);
-
-// ============================================================================
-// HMAC Configuration
-// ============================================================================
 
 /**
  * HMAC algorithm for cookie signing.

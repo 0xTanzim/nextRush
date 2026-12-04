@@ -63,12 +63,6 @@ export const CORS_HEADERS = {
   allowPrivateNetwork: 'Access-Control-Allow-Private-Network',
 } as const;
 
-/**
- * Vary header name.
- */
 export const VARY_HEADER = 'Vary';
 
-/**
- * Origin header name.
- */
 export const ORIGIN_HEADER = 'Origin';

@@ -50,18 +50,15 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
           for (const child of childPrefixes) {
             const basePath = `${top}${parent}${child}`;
 
-            // 1. Static route
             const pingMatch = router.match('GET', `${basePath}/ping`);
             expect(pingMatch, `Expected match for ${basePath}/ping`).not.toBeNull();
             expect(pingMatch?.handler).toBe(pingHandler);
 
-            // 2. Param route
             const userMatch = router.match('GET', `${basePath}/users/usr_99`);
             expect(userMatch, `Expected match for ${basePath}/users/usr_99`).not.toBeNull();
             expect(userMatch?.handler).toBe(userHandler);
             expect(userMatch?.params.userId).toBe('usr_99');
 
-            // 3. Wildcard route
             const wildMatch = router.match('GET', `${basePath}/files/images/banner.png`);
             expect(wildMatch, `Expected match for ${basePath}/files/images/banner.png`).not.toBeNull();
             expect(wildMatch?.handler).toBe(wildcardHandler);
@@ -159,13 +156,11 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
 
       router.mount(['/api', '/public'], v1Router);
 
-      // Check auth combinations
       expect(router.match('GET', '/api/auth/oauth/token')?.handler).toBe(authHandler);
       expect(router.match('GET', '/api/security/saml/token')?.handler).toBe(authHandler);
       expect(router.match('GET', '/public/auth/oauth/token')?.handler).toBe(authHandler);
       expect(router.match('GET', '/public/security/saml/token')?.handler).toBe(authHandler);
 
-      // Check billing combinations
       expect(router.match('GET', '/api/billing/stripe/invoice')?.handler).toBe(billingHandler);
       expect(router.match('GET', '/api/finance/paypal/invoice')?.handler).toBe(billingHandler);
       expect(router.match('GET', '/public/billing/stripe/invoice')?.handler).toBe(billingHandler);
@@ -281,7 +276,6 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
       const handler = vi.fn();
       subRouter.get('/settings', handler);
 
-      // Mount prefixes with parameters
       router.mount(['/users/:userId', '/accounts/:userId'], subRouter);
 
       const userMatch = router.match('GET', '/users/usr_100/settings');

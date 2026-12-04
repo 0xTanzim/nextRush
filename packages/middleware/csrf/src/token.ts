@@ -22,9 +22,6 @@ import {
   TOKEN_SEPARATOR,
 } from './constants.js';
 
-// ============================================================================
-// Key Cache (bounded, same pattern as @nextrush/cookies)
-// ============================================================================
 
 const KEY_CACHE = new Map<string, CryptoKey>();
 const MAX_CACHED_KEYS = 10;
@@ -61,9 +58,6 @@ export function clearKeyCache(): void {
   KEY_CACHE.clear();
 }
 
-// ============================================================================
-// Blinding Key (per-process, random — never a compile-time literal)
-// ============================================================================
 
 let blindingKeyPromise: Promise<CryptoKey> | undefined;
 
@@ -96,9 +90,6 @@ export function clearBlindingKeyCache(): void {
   blindingKeyPromise = undefined;
 }
 
-// ============================================================================
-// Token Shape Validation (runs before any crypto.subtle call)
-// ============================================================================
 
 /** Hex length of an HMAC-SHA256 digest (32 bytes). */
 const HMAC_HEX_LENGTH = 64;
@@ -122,9 +113,6 @@ export function isValidTokenShape(token: unknown): token is string {
   return isValidHex(hmacHex) && isValidHex(randomHex);
 }
 
-// ============================================================================
-// Hex Encoding
-// ============================================================================
 
 function toHex(bytes: Uint8Array): string {
   let hex = '';
@@ -143,9 +131,6 @@ function fromHex(hex: string): Uint8Array {
   return bytes;
 }
 
-// ============================================================================
-// HMAC Message Construction
-// ============================================================================
 
 /**
  * Build the HMAC message payload following OWASP's recommended format.
@@ -160,9 +145,6 @@ function buildMessage(randomHex: string, sessionId?: string): string {
   return `${String(randomHex.length)}!${randomHex}`;
 }
 
-// ============================================================================
-// Token Generation
-// ============================================================================
 
 /**
  * Generate a CSRF token using HMAC-SHA256.
@@ -177,12 +159,10 @@ export async function generateToken(
   sessionId?: string,
   tokenSize: number = DEFAULT_TOKEN_SIZE
 ): Promise<string> {
-  // Generate cryptographically secure random bytes
   const randomBytes = new Uint8Array(tokenSize);
   crypto.getRandomValues(randomBytes);
   const randomHex = toHex(randomBytes);
 
-  // Build message and compute HMAC
   const message = buildMessage(randomHex, sessionId);
   const key = await importKey(secret);
   const encoder = new TextEncoder();
@@ -192,9 +172,6 @@ export async function generateToken(
   return `${hmacHex}${TOKEN_SEPARATOR}${randomHex}`;
 }
 
-// ============================================================================
-// Token Validation
-// ============================================================================
 
 /**
  * Validate a CSRF token against its HMAC signature.
@@ -221,7 +198,6 @@ export async function validateToken(
   if (!isValidHex(hmacHex) || !isValidHex(randomHex)) return false;
   if (randomHex.length === 0 || hmacHex.length === 0) return false;
 
-  // Rebuild the message and verify the HMAC
   const message = buildMessage(randomHex, sessionId);
   const key = await importKey(secret);
   const encoder = new TextEncoder();
@@ -238,9 +214,6 @@ export async function validateToken(
   return isValid;
 }
 
-// ============================================================================
-// Token Comparison (Double Submit)
-// ============================================================================
 
 /**
  * Constant-time string comparison to prevent timing attacks.
@@ -265,9 +238,6 @@ export async function constantTimeEqual(a: string, b: string): Promise<boolean> 
   return isEqual;
 }
 
-// ============================================================================
-// Hex Validation
-// ============================================================================
 
 const HEX_REGEX = /^[0-9a-f]+$/;
 

@@ -62,7 +62,6 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
     lazy = false,
   } = options;
 
-  // Pre-compute configuration
   const limitBytes = parseLimit(limit, DEFAULT_LIMITS.TEXT);
   const types = Array.isArray(type) ? type : [type];
   const needsBytes = rawBody || verify !== undefined;

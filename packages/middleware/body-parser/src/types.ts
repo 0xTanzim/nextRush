@@ -279,7 +279,6 @@ export interface TextOptions extends BaseParserOptions {
  * Raw body parser options
  */
 export interface RawOptions extends BaseParserOptions {
-  // Raw parser only uses base options
 }
 
 /**

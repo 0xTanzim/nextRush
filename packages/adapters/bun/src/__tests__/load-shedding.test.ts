@@ -52,7 +52,6 @@ describe('adapter-bun reusePort & CoDel load shedding', () => {
 
     const start = performance.now();
     while (performance.now() - start < 35) {
-      // block event loop
     }
 
     const shed = await fetchFn(new Request('http://localhost/api'), stubServer);

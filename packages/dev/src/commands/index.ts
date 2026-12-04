@@ -13,5 +13,4 @@ export { build, buildCli, buildHelp, type BuildOptions } from './build.js';
 
 export { codemodCli, codemodHelp, runConsolidateImports, parseCodemodArgs } from './codemod.js';
 
-// Generate command is in generators/ module
 export { generate, generateCli, generateHelp, type GeneratorType } from '../generators/index.js';

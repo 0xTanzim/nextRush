@@ -92,7 +92,6 @@ describe('nextrush dev — restart on file change (task 2.2)', () => {
         stdio: ['ignore', 'pipe', 'pipe'],
       });
 
-      // Confirm the original response first.
       await waitForBodyOk(`http://127.0.0.1:${PORT}/`, true, STARTUP_TIMEOUT_MS);
 
       // Edit the watched source: flip describeHealth()'s `ok` field.
@@ -102,7 +101,6 @@ describe('nextrush dev — restart on file change (task 2.2)', () => {
       expect(modified).not.toBe(original); // Sanity: the replace actually matched.
       writeFileSync(entryPath, modified);
 
-      // The restarted server must now report ok: false.
       await waitForBodyOk(`http://127.0.0.1:${PORT}/`, false, STARTUP_TIMEOUT_MS);
     },
     (STARTUP_TIMEOUT_MS + STARTUP_TIMEOUT_MS) + 5_000

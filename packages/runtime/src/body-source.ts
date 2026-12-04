@@ -23,9 +23,6 @@ const UTF8_DECODER = new TextDecoder('utf-8');
 const UTF8_ENCODER = new TextEncoder();
 const RESOLVED_UNDEFINED: Promise<undefined> = Promise.resolve(undefined);
 
-/**
- * Error thrown when body has already been consumed
- */
 export class BodyConsumedError extends BadRequestError {
   constructor() {
     super('Body has already been consumed', { code: 'BODY_CONSUMED' });
@@ -33,9 +30,6 @@ export class BodyConsumedError extends BadRequestError {
   }
 }
 
-/**
- * Error thrown when body exceeds size limit
- */
 export class BodyTooLargeError extends PayloadTooLargeError {
   readonly limit: number;
   readonly received: number;
@@ -503,7 +497,6 @@ export class EmptyBodySource implements BodySource {
   }
 }
 
-/** Pre-allocated empty buffer */
 const EMPTY_BUFFER = new Uint8Array(0);
 
 /** Singleton empty body source — stateless, safe to share */

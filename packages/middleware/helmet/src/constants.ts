@@ -8,10 +8,6 @@
 
 import type { ContentSecurityPolicyDirectives, CspDirectiveName } from './types.js';
 
-// ============================================================================
-// Header Names
-// ============================================================================
-
 /**
  * Security header names used by Helmet.
  */
@@ -48,10 +44,6 @@ export const HEADERS = {
   // Server Identity
   X_POWERED_BY: 'X-Powered-By',
 } as const;
-
-// ============================================================================
-// Default Values
-// ============================================================================
 
 /**
  * Default HSTS max-age in seconds (180 days).
@@ -104,10 +96,6 @@ export const STRICT_CSP_DIRECTIVES: ContentSecurityPolicyDirectives = {
   'upgrade-insecure-requests': true,
   'block-all-mixed-content': true,
 };
-
-// ============================================================================
-// Validation Constants
-// ============================================================================
 
 /**
  * All valid CSP directive names.

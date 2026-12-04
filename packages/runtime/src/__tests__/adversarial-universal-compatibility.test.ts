@@ -53,14 +53,12 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
       const CONCURRENCY = 2000;
       const results: (Response | Promise<Response>)[] = new Array(CONCURRENCY);
 
-      // Fire 2,000 requests in rapid succession
       for (let i = 0; i < CONCURRENCY; i++) {
         results[i] = fetch(new Request(`http://localhost/sync/${i}`));
       }
 
       expect(invocationCount).toBe(CONCURRENCY);
 
-      // Verify every single return value is a bare Response without a Promise wrapper
       for (let i = 0; i < CONCURRENCY; i++) {
         const res = results[i];
         expect(res).toBeInstanceOf(Response);
@@ -81,14 +79,12 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
           return;
         }
 
-        // Asynchronous handler
         await Promise.resolve();
         ctx.json({ type: 'async', path: ctx.path });
       }, true);
 
       const fetch = createUniversalFetchHandler(app);
 
-      // Generate interleaved work items
       const operations: { isSync: boolean; path: string }[] = [];
       for (let i = 0; i < SYNC_TOTAL; i++) {
         operations.push({ isSync: true, path: `/sync/${i}` });
@@ -124,7 +120,6 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
       expect(syncResponses).toHaveLength(SYNC_TOTAL);
       expect(asyncPromises).toHaveLength(ASYNC_TOTAL);
 
-      // Settle all async promises
       const asyncResponses = await Promise.all(asyncPromises);
       for (const res of asyncResponses) {
         expect(res.status).toBe(200);
@@ -158,7 +153,6 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
       expect(res).toBeInstanceOf(Response);
       expect(res.status).toBe(200);
 
-      // Drain microtask
       await Promise.resolve();
       expect(microtaskExecuted).toBe(true);
     });
@@ -179,7 +173,6 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
 
       const res = fetch(new Request('http://localhost/throw-sync'));
 
-      // Should return bare Response synchronously
       expect(res).toBeInstanceOf(Response);
       expect(res instanceof Promise).toBe(false);
       expect(res.status).toBe(500);
@@ -295,12 +288,10 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
 
       expect(requestIPSpy).not.toHaveBeenCalled();
 
-      // Read ctx.ip 50 times
       for (let i = 0; i < 50; i++) {
         expect(ctx.ip).toBe('172.16.0.42');
       }
 
-      // Must be called exactly once
       expect(requestIPSpy).toHaveBeenCalledTimes(1);
     });
 
@@ -313,7 +304,6 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
         mockServer
       );
 
-      // First read: requestIP returns null -> ctx.ip is ''
       expect(ctx.ip).toBe('');
       expect(requestIPSpy).toHaveBeenCalledTimes(1);
 
@@ -467,17 +457,14 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
       const asyncHandler: UniversalFetchHandler = createUniversalFetchHandler(appAsync);
       expect(typeof asyncHandler).toBe('function');
 
-      // 1 arg
       const r1 = asyncHandler(new Request('http://localhost/1'));
       expect(typeof (r1 as Promise<Response>).then).toBe('function');
       expect((await r1).status).toBe(200);
 
-      // 2 args
       const r2 = asyncHandler(new Request('http://localhost/2'), { waitUntil() {} });
       expect(typeof (r2 as Promise<Response>).then).toBe('function');
       expect((await r2).status).toBe(200);
 
-      // 3 args
       const r3 = asyncHandler(new Request('http://localhost/3'), {}, {});
       expect(typeof (r3 as Promise<Response>).then).toBe('function');
       expect((await r3).status).toBe(200);
@@ -490,7 +477,6 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
 
       const syncHandler: UniversalFetchHandler = createUniversalFetchHandler(appSync);
 
-      // Bare Response synchronously
       const s1 = syncHandler(new Request('http://localhost/sync1'));
       expect(s1).toBeInstanceOf(Response);
       expect(s1 instanceof Promise).toBe(false);

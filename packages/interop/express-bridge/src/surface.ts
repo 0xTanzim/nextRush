@@ -52,23 +52,14 @@ export const RESPONSE_OVERLAY: ReadonlySet<string | symbol> = Object.freeze(
   new Set<string | symbol>(['status', 'statusCode', 'set', 'setHeader', 'get', 'getHeader', 'removeHeader', 'send', 'json', 'end', 'redirect', 'cookie', 'headersSent', 'locals'])
 );
 
-/**
- * Whether `key` is in the frozen proto denylist.
- */
 export function isDenylisted(key: string | symbol): boolean {
   return PROTO_DENYLIST.has(key);
 }
 
-/**
- * Whether `key` is a known-unsupported Express request API.
- */
 export function isUnsupportedRequestApi(key: string | symbol): boolean {
   return UNSUPPORTED_REQUEST_API.has(key);
 }
 
-/**
- * Whether `key` is a known-unsupported Express response API.
- */
 export function isUnsupportedResponseApi(key: string | symbol): boolean {
   return UNSUPPORTED_RESPONSE_API.has(key);
 }

@@ -1,5 +1,3 @@
-/** @nextrush/dev - Logger Utilities Tests */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatDuration } from '../utils/logger.js';
 

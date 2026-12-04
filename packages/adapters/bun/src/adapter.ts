@@ -45,19 +45,10 @@ export interface ServeOptions {
    */
   host?: string;
 
-  /**
-   * Callback when server starts listening
-   */
   onListen?: (info: { port: number; host: string; hostname: string }) => void;
 
-  /**
-   * Custom error handler for uncaught errors
-   */
   onError?: (error: Error) => void;
 
-  /**
-   * Enable TLS/HTTPS
-   */
   tls?: {
     cert: string | Buffer;
     key: string | Buffer;
@@ -192,22 +183,18 @@ const DEFAULT_GRACEFUL_SHUTDOWN_SIGNALS: readonly NodeJS.Signals[] = ['SIGTERM',
  * wrapping Bun.Server internals.
  */
 export interface ServerInstance {
-  /** Bun server instance */
   server: ReturnType<typeof Bun.serve>;
 
-  /** Port the server is listening on */
   port: number;
 
   /** Host the server is bound to (canonical — audit F-05). */
   host: string;
 
-  /** Close the server */
   close(): Promise<void>;
 
   /** Address info (canonical `{ port, host }`, with `hostname` alias for compat). */
   address(): { port: number; host: string; hostname: string };
 
-  /** Reload server configuration */
   reload(options?: Partial<ServeOptions>): void;
 }
 
@@ -335,7 +322,6 @@ async function drainAndClose(
   const outcome = await Promise.race([stopped, timeout]);
   clearTimeout(timeoutId);
   if (outcome === 'timeout') {
-    // Force-close remaining connections
     await server.stop(true);
   }
 
@@ -466,7 +452,6 @@ export async function serve(
       }
     : baseHandler;
 
-  // Build Bun.serve options
   const bunOptions: Parameters<typeof Bun.serve>[0] = {
     port,
     hostname: host,
@@ -474,7 +459,6 @@ export async function serve(
     development,
   };
 
-  // Add TLS if configured
   if (tls) {
     bunOptions.tls = {
       cert: tls.cert,
@@ -483,7 +467,7 @@ export async function serve(
     };
   }
 
-  // Set max body size (always applied — prevents Bun's 128MB default)
+  // Set max body size — prevents Bun's 128MB default
   bunOptions.maxRequestBodySize = maxRequestBodySize;
   if (typeof options.idleTimeout === 'number') {
     (bunOptions as unknown as Record<string, unknown>).idleTimeout = options.idleTimeout;
@@ -492,7 +476,6 @@ export async function serve(
     (bunOptions as unknown as Record<string, unknown>).reusePort = options.reusePort;
   }
 
-  // Add error handler
   bunOptions.error = (error: Error): Response => {
     if (onError) {
       onError(error);
@@ -503,7 +486,6 @@ export async function serve(
     return jsonErrorResponse(500, 'Internal Server Error');
   };
 
-  // Start server
   let server: ReturnType<typeof Bun.serve>;
   try {
     server = Bun.serve(bunOptions);
@@ -513,14 +495,11 @@ export async function serve(
     throw normalizeStartupError(error, { port, host });
   }
 
-  // Mark app as running
   app.start();
 
-  // Get actual port and host from server
   const actualPort = server.port ?? port;
   const actualHost = server.hostname ?? host;
 
-  // Call onListen callback
   if (onListen) {
     onListen({ port: actualPort, host: actualHost, hostname: actualHost });
   }

@@ -111,11 +111,9 @@ export class GroupRouter extends RoutableBase implements RouteGroup {
   }
 
   private fullPath(path: string): string {
-    // Handle root path in group
     if (path === '/' || path === '') {
       return this.prefix;
     }
-    // Combine prefix and path
     const cleanPrefix = this.prefix.endsWith('/') ? this.prefix.slice(0, -1) : this.prefix;
     const cleanPath = path.startsWith('/') ? path : '/' + path;
     return cleanPrefix + cleanPath;

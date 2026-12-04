@@ -22,10 +22,6 @@ import type {
   ValueHelper,
 } from './template.types';
 
-// ============================================================================
-// Engine Implementation
-// ============================================================================
-
 /**
  * Template Engine class
  *
@@ -283,10 +279,6 @@ export class TemplateEngine {
   }
 }
 
-// ============================================================================
-// Option Normalization
-// ============================================================================
-
 function normalizeOptions(options: EngineOptions): NormalizedEngineOptions {
   const root = options.root || (typeof process !== 'undefined' ? process.cwd() : '.');
   const ext = options.ext?.startsWith('.') ? options.ext : `.${options.ext || 'html'}`;
@@ -330,10 +322,6 @@ function normalizeOptions(options: EngineOptions): NormalizedEngineOptions {
   };
 }
 
-// ============================================================================
-// Factory Function
-// ============================================================================
-
 /**
  * Create a new template engine instance
  *
@@ -356,10 +344,6 @@ function normalizeOptions(options: EngineOptions): NormalizedEngineOptions {
 export function createEngine(options: EngineOptions = {}): TemplateEngine {
   return new TemplateEngine(options);
 }
-
-// ============================================================================
-// Express-style View Engine
-// ============================================================================
 
 /**
  * Create an Express-compatible view engine

@@ -2,7 +2,6 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { UniversalFetchHandler } from '../adapter';
 
 describe('Adversarial UniversalFetchHandler Strict Type Assignability', () => {
-  // Realistic runtime host interfaces
   interface CloudflareWorkersExecutionContext {
     waitUntil(promise: Promise<unknown>): void;
     passThroughOnException(): void;

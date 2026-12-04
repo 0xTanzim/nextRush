@@ -11,10 +11,6 @@
 import { COMMON_PUBLIC_SUFFIXES, CRLF_CHARS } from './constants.js';
 import type { ValidationResult } from './validation.js';
 
-// ============================================================================
-// Public Suffix Injection Point (SEC-18)
-// ============================================================================
-
 /**
  * Options accepted by domain-validation helpers that consult a public
  * suffix list (SEC-18).
@@ -89,10 +85,6 @@ export function isPublicSuffix(domain: string, options: PublicSuffixOptions = {}
   return false;
 }
 
-// ============================================================================
-// Domain Validation
-// ============================================================================
-
 /**
  * Validate domain attribute.
  *
@@ -132,7 +124,6 @@ export function validateDomain(
     }
   }
 
-  // Basic domain format validation
   if (
     !/^[a-zA-Z0-9][a-zA-Z0-9.-]*[a-zA-Z0-9]$/.test(normalizedDomain) &&
     normalizedDomain.length > 1

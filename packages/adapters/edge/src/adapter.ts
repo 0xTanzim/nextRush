@@ -41,13 +41,7 @@ import { createEdgeContext, EdgeContext, type EdgeExecutionContext } from './con
  */
 export const DEFAULT_EDGE_TIMEOUT_MS = 24_000;
 
-/**
- * Options for the fetch handler
- */
 export interface FetchHandlerOptions {
-  /**
-   * Custom error handler
-   */
   onError?: (error: Error, ctx: EdgeContext) => Response | Promise<Response>;
 
   /**
@@ -86,9 +80,6 @@ export interface FetchHandlerOptions {
   platform?: PlatformId;
 }
 
-/**
- * Standard edge fetch handler type
- */
 export type FetchHandler = (
   request: Request,
   ctx?: EdgeExecutionContext

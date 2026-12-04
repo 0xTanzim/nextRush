@@ -76,7 +76,6 @@ export function bufferToString(bytes: Uint8Array, charset = 'utf-8'): string {
  * @returns Concatenated bytes
  */
 export function concatBuffers(chunks: Uint8Array[], totalLength: number): Uint8Array {
-  // Empty case
   if (chunks.length === 0) {
     return new Uint8Array(0);
   }
@@ -86,7 +85,6 @@ export function concatBuffers(chunks: Uint8Array[], totalLength: number): Uint8A
     return chunks[0] ?? new Uint8Array(0);
   }
 
-  // Multiple chunks - copy into one contiguous buffer
   const out = new Uint8Array(totalLength);
   let offset = 0;
   for (const chunk of chunks) {

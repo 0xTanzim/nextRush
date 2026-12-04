@@ -10,7 +10,6 @@
  * @module @nextrush/core
  */
 
-// Application
 export { Application, createApp } from './application';
 export type {
   ApplicationOptions,
@@ -19,18 +18,15 @@ export type {
   Routable,
 } from './application';
 
-// Middleware
 export { compose, flattenMiddleware, isMiddleware } from './middleware';
 export type { ComposeOptions, ComposedMiddleware } from './middleware';
 
-// Universal Fetch
 export { DEFAULT_UNIVERSAL_TIMEOUT_MS } from '@nextrush/runtime';
 export type {
   UniversalFetchOptions,
   UniversalWebContext,
 } from '@nextrush/runtime';
 
-// Errors
 export {
   BadRequestError,
   ForbiddenError,
@@ -41,7 +37,6 @@ export {
   UnauthorizedError,
 } from './errors';
 
-// Re-export types for convenience
 export type {
   Context,
   ContextState,
@@ -61,5 +56,4 @@ export type {
   UniversalFetchHandler,
 } from '@nextrush/types';
 
-// Re-export constants
 export { ContentType, HttpStatus } from '@nextrush/types';

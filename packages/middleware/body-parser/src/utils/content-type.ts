@@ -127,19 +127,16 @@ export function matchContentType(
     }
   }
 
-  // Extract base type without parameters
   const semicolonIndex = contentType.indexOf(';');
   const baseType = (semicolonIndex === -1 ? contentType : contentType.slice(0, semicolonIndex))
     .trim()
     .toLowerCase();
 
   for (const type of types) {
-    // Universal wildcard
     if (type === '*/*') {
       return true;
     }
 
-    // Prefix wildcard (e.g., 'text/*')
     if (type.endsWith('/*')) {
       const prefix = type.slice(0, -1); // Keep the '/' → 'text/'
       if (baseType.startsWith(prefix)) {
@@ -148,7 +145,6 @@ export function matchContentType(
       continue;
     }
 
-    // Exact match
     if (baseType === type) {
       return true;
     }

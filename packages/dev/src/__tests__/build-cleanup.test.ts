@@ -1,7 +1,3 @@
-/**
- * Tests for build cleanup safety guards
- */
-
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { cleanDirectory } from '../commands/build/cleanup.js';
 import { getCwd } from '../runtime/index.js';
@@ -36,7 +32,6 @@ describe('cleanDirectory safety guards (C2)', () => {
     const subdir = path.join(testDir, 'sub', 'nested', 'dir');
     await fs.mkdir(subdir, { recursive: true });
 
-    // Try to clean parent of testDir
     await expect(cleanDirectory('..', subdir)).rejects.toThrow(
       /Refusing to clean outside cwd|must be strictly inside/
     );
@@ -58,14 +53,11 @@ describe('cleanDirectory safety guards (C2)', () => {
     const distDir = path.join(testDir, 'dist');
     await fs.mkdir(distDir, { recursive: true });
 
-    // Create a test file
     const testFile = path.join(distDir, 'test.js');
     await fs.writeFile(testFile, 'console.log("test");');
 
-    // Clean should succeed
     await cleanDirectory(distDir, testDir);
 
-    // Verify it was deleted
     const exists = await fs
       .access(distDir)
       .then(() => true)

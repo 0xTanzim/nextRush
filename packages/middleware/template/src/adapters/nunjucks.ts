@@ -74,7 +74,6 @@ export function createNunjucksAdapter(config: NunjucksConfig = {}): TemplateAdap
       noCache: !cacheEnabled,
     });
 
-    // Register custom filters
     for (const [name, fn] of Object.entries(customFilters)) {
       env.addFilter(name, fn);
     }

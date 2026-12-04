@@ -159,9 +159,6 @@ type CompiledListEntry =
   | { type: 'cidr'; ip: string; prefix: number }
   | { type: 'exact'; ip: string };
 
-/**
- * Check if IP is in a precompiled list (parsed once at construction time)
- */
 function isIpInCompiledList(ip: string, list: CompiledListEntry[]): boolean {
   const normalized = normalizeIp(ip);
 
@@ -169,7 +166,6 @@ function isIpInCompiledList(ip: string, list: CompiledListEntry[]): boolean {
     if (entry.type === 'exact') {
       return entry.ip === normalized;
     }
-    // CIDR match - use isIpInList for the actual CIDR comparison
     return isIpInList(normalized, [`${entry.ip}/${entry.prefix}`]);
   });
 }
@@ -298,7 +294,6 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
 
     const info = await algorithm.consume(key, effectiveLimit, windowMs, store, config.burstLimit);
 
-    // RL-P1-03: Cap infoCache to prevent unbounded memory growth
     if (infoCache.size >= INFO_CACHE_MAX) {
       const firstKey = infoCache.keys().next().value;
       if (firstKey !== undefined) infoCache.delete(firstKey);

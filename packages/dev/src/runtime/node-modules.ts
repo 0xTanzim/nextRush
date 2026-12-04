@@ -32,32 +32,26 @@ export const NODE_OS = 'node:os';
 // path string was expected) shipped undetected in deno-builder.ts. Prefer these over
 // a raw `await import(NODE_*)` anywhere the module's API is actually used.
 
-/** `node:path`, typed, with the bundler-safe variable specifier preserved. */
 export async function getNodePath(): Promise<typeof import('node:path')> {
   return (await import(/* @vite-ignore */ NODE_PATH)) as typeof import('node:path');
 }
 
-/** `node:fs/promises`, typed, with the bundler-safe variable specifier preserved. */
 export async function getNodeFsPromises(): Promise<typeof import('node:fs/promises')> {
   return (await import(/* @vite-ignore */ NODE_FS_PROMISES)) as typeof import('node:fs/promises');
 }
 
-/** `node:child_process`, typed, with the bundler-safe variable specifier preserved. */
 export async function getNodeChildProcess(): Promise<typeof import('node:child_process')> {
   return (await import(/* @vite-ignore */ NODE_CHILD_PROCESS)) as typeof import('node:child_process');
 }
 
-/** `node:fs`, typed, with the bundler-safe variable specifier preserved. */
 export async function getNodeFs(): Promise<typeof import('node:fs')> {
   return (await import(/* @vite-ignore */ NODE_FS)) as typeof import('node:fs');
 }
 
-/** `node:os`, typed, with the bundler-safe variable specifier preserved. */
 export async function getNodeOs(): Promise<typeof import('node:os')> {
   return (await import(/* @vite-ignore */ NODE_OS)) as typeof import('node:os');
 }
 
-/** `node:module`, typed, with the bundler-safe variable specifier preserved. */
 export async function getNodeModule(): Promise<typeof import('node:module')> {
   return (await import(/* @vite-ignore */ NODE_MODULE)) as typeof import('node:module');
 }
@@ -121,7 +115,6 @@ function findDistRoot(fileUrlBase: string): string {
  * @returns Either a file:// URL to the loader or the npm package fallback
  */
 export function resolveLoaderFromUrl(fileUrlBase: string): string {
-  // Check if this is a dist location
   if (!fileUrlBase.includes(DIST_SEGMENT)) {
     // Source context (tests, src-run spawns): the hooks module is plain .mjs, so it
     // loads directly — resolve it as a sibling of the caller's loaders/ directory.

@@ -108,7 +108,6 @@ export class WebResponseBuilder {
     this._record.commit();
   }
 
-  /** Send a JSON response. */
   json(data: unknown, status: number): void {
     writeJsonResponse(this._record, data, status);
   }
@@ -119,7 +118,6 @@ export class WebResponseBuilder {
     if (stream !== undefined) this._stream = stream;
   }
 
-  /** Send an HTML response. */
   html(content: string, status: number): void {
     writeHtmlResponse(this._record, content, status);
   }

@@ -13,8 +13,6 @@ import {
   toPascalCase,
 } from '../../generators/templates.js';
 
-// ─── Name Casing ─────────────────────────────────────────────────────────
-
 describe('toPascalCase', () => {
   it('capitalises a single word', () => {
     expect(toPascalCase('user')).toBe('User');
@@ -42,8 +40,6 @@ describe('toCamelCase', () => {
     expect(toCamelCase('user-profile')).toBe('userProfile');
   });
 });
-
-// ─── Controller Template ─────────────────────────────────────────────────
 
 describe('controllerTemplate', () => {
   it('generates a class with correct name', () => {
@@ -96,8 +92,6 @@ describe('controllerTemplate', () => {
   });
 });
 
-// ─── Service Template ────────────────────────────────────────────────────
-
 describe('serviceTemplate', () => {
   it('generates a class with correct name', () => {
     const output = serviceTemplate('user');
@@ -136,8 +130,6 @@ describe('serviceTemplate', () => {
   });
 });
 
-// ─── Module Template ─────────────────────────────────────────────────────
-
 describe('moduleTemplate', () => {
   it('generates a class with correct name', () => {
     const output = moduleTemplate('todos');
@@ -163,8 +155,6 @@ describe('moduleTemplate', () => {
   });
 });
 
-// ─── Middleware Template ─────────────────────────────────────────────────
-
 describe('middlewareTemplate', () => {
   it('generates a named export function', () => {
     const output = middlewareTemplate('logger');
@@ -186,8 +176,6 @@ describe('middlewareTemplate', () => {
     expect(output).toContain('await ctx.next()');
   });
 });
-
-// ─── Guard Template ──────────────────────────────────────────────────────
 
 describe('guardTemplate', () => {
   it('generates a named export with Guard suffix', () => {
@@ -216,8 +204,6 @@ describe('guardTemplate', () => {
     expect(output).toContain("ctx.get('authorization')");
   });
 });
-
-// ─── Route Template ──────────────────────────────────────────────────────
 
 describe('routeTemplate', () => {
   it('imports createRouter from nextrush', () => {
@@ -252,8 +238,6 @@ describe('routeTemplate', () => {
     expect(output).not.toContain('@Get');
   });
 });
-
-// ─── Registry ────────────────────────────────────────────────────────────
 
 describe('GENERATOR_TYPES', () => {
   it('contains all 6 types', () => {

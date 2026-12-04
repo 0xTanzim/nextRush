@@ -50,7 +50,6 @@ export function createRawParser(options: RawOptions = {}): RawParserParts {
     lazy = false,
   } = options;
 
-  // Pre-compute configuration
   const limitBytes = parseLimit(limit, DEFAULT_LIMITS.RAW);
   const types = Array.isArray(type) ? type : [type];
 

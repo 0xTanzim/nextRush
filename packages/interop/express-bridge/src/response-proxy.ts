@@ -61,9 +61,6 @@ function buildWriteHeadWrap(origWriteHead: (...args: unknown[]) => unknown): (..
   };
 }
 
-/**
- * Create the Express-like response adapter for one request.
- */
 export function createResponseProxy(deps: ResponseProxyDeps): unknown {
   const { ctx, rawRes, onTerminal } = deps;
   const target = rawRes as Record<string | symbol, unknown>;

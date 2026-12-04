@@ -38,7 +38,6 @@
 // ============================================
 // OPTIONAL-PEER LOADING (framework-composition-integrity)
 // ============================================
-//
 // @nextrush/class, @nextrush/di, and reflect-metadata are OPTIONAL peer dependencies of
 // `nextrush` (see docs/RFC/framework-composition/020-framework-composition-integrity.md) — a
 // functional-only install never resolves them. A STATIC `export { X } from '@nextrush/class'`
@@ -64,9 +63,6 @@ try {
   throw guardedMessage ? new Error(guardedMessage, { cause: err }) : err;
 }
 
-// ============================================
-// DI: Dependency Injection Container
-// ============================================
 export const Config = di.Config;
 export const container = di.container;
 export const createContainer = di.createContainer;
@@ -89,9 +85,6 @@ export type {
   ValueProvider,
 } from '@nextrush/di';
 
-// ============================================
-// DECORATORS & CONTROLLERS: From @nextrush/class
-// ============================================
 export const All = cls.All;
 export const Body = cls.Body;
 export const Controller = cls.Controller;

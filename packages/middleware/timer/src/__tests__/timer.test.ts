@@ -53,10 +53,6 @@ describe('@nextrush/timer', () => {
     vi.restoreAllMocks();
   });
 
-  // ============================================================================
-  // Constants Tests
-  // ============================================================================
-
   describe('constants', () => {
     it('should export DEFAULT_HEADER', () => {
       expect(DEFAULT_HEADER).toBe('X-Response-Time');
@@ -92,10 +88,6 @@ describe('@nextrush/timer', () => {
       expect(result).toBeGreaterThan(0);
     });
   });
-
-  // ============================================================================
-  // Timer Middleware Tests
-  // ============================================================================
 
   describe('timer()', () => {
     it('should measure response time and store in state', async () => {
@@ -225,7 +217,6 @@ describe('@nextrush/timer', () => {
       await middleware(ctx);
 
       const header = ctx._responseHeaders.get('x-response-time');
-      // Should clamp to 6 decimal places
       expect(header).toMatch(/^\d+\.\d{6}ms$/);
     });
 
@@ -247,10 +238,6 @@ describe('@nextrush/timer', () => {
       expect(header).toBe('123ms');
     });
   });
-
-  // ============================================================================
-  // Detailed Timer Tests
-  // ============================================================================
 
   describe('detailedTimer()', () => {
     it('should store number when detailed is false', async () => {
@@ -321,10 +308,6 @@ describe('@nextrush/timer', () => {
     });
   });
 
-  // ============================================================================
-  // Response Time Alias Tests
-  // ============================================================================
-
   describe('responseTime()', () => {
     it('should be an alias for timer', async () => {
       const middleware = responseTime({ exposeHeader: true });
@@ -351,10 +334,6 @@ describe('@nextrush/timer', () => {
       expect(header).toMatch(/^\d+\.\d{1}milliseconds$/);
     });
   });
-
-  // ============================================================================
-  // Server-Timing Tests
-  // ============================================================================
 
   describe('serverTiming()', () => {
     it('should set Server-Timing header', async () => {
@@ -422,10 +401,6 @@ describe('@nextrush/timer', () => {
       expect(ctx._responseHeaders.size).toBe(0);
     });
   });
-
-  // ============================================================================
-  // Security Tests - Header Injection Prevention
-  // ============================================================================
 
   describe('security', () => {
     it('should sanitize CRLF from metric name to prevent header injection', async () => {
@@ -504,14 +479,9 @@ describe('@nextrush/timer', () => {
       await middleware(ctx);
 
       const header = ctx._responseHeaders.get('server-timing');
-      // Valid token characters should pass through
       expect(header).toMatch(/^valid-metric_name\.123;dur=/);
     });
   });
-
-  // ============================================================================
-  // Edge Cases
-  // ============================================================================
 
   describe('edge cases', () => {
     it('should handle zero duration', async () => {
@@ -584,14 +554,9 @@ describe('@nextrush/timer', () => {
       await middleware(ctx);
 
       const header = ctx._responseHeaders.get('server-timing');
-      // Empty metric is sanitized to empty string
       expect(header).toBeDefined();
     });
   });
-
-  // ============================================================================
-  // Multi-Runtime Compatibility Tests
-  // ============================================================================
 
   describe('multi-runtime compatibility', () => {
     it('should not use any Node.js-specific APIs', () => {
@@ -602,7 +567,6 @@ describe('@nextrush/timer', () => {
     });
 
     it('should work with custom time getter for environments without performance.now', async () => {
-      // Simulate an environment where we need to use Date.now()
       const dateBasedNow = () => Date.now();
       const middleware = timer({ now: dateBasedNow });
       const ctx = createMockContext();
@@ -613,10 +577,6 @@ describe('@nextrush/timer', () => {
       expect(ctx.state.responseTime).toBeGreaterThanOrEqual(0);
     });
   });
-
-  // ============================================================================
-  // TMR-P1-01: exposeHeader defaults to false
-  // ============================================================================
 
   describe('exposeHeader default (TMR-P1-01)', () => {
     it('timer() should NOT set header by default', async () => {
@@ -656,10 +616,6 @@ describe('@nextrush/timer', () => {
       expect(ctx._responseHeaders.size).toBe(0);
     });
   });
-
-  // ============================================================================
-  // TMR-P2-01: try/finally error resilience
-  // ============================================================================
 
   describe('error resilience (TMR-P2-01)', () => {
     it('timer() should record timing even when downstream throws', async () => {
@@ -738,10 +694,6 @@ describe('@nextrush/timer', () => {
     });
   });
 
-  // ============================================================================
-  // TMR-P2-02: Math.round formatting (no toFixed/parseFloat round-trip)
-  // ============================================================================
-
   describe('formatting precision (TMR-P2-02)', () => {
     it('should produce correctly rounded numeric state values', async () => {
       let time = 0;
@@ -778,10 +730,6 @@ describe('@nextrush/timer', () => {
     });
   });
 
-  // ============================================================================
-  // TMR-P2-03: Server-Timing header append
-  // ============================================================================
-
   describe('Server-Timing append (TMR-P2-03)', () => {
     it('should append to existing Server-Timing header', async () => {
       let time = 0;
@@ -794,7 +742,6 @@ describe('@nextrush/timer', () => {
         },
       });
       const ctx = createMockContext();
-      // Pre-set an existing Server-Timing value
       ctx.set('Server-Timing', 'db;dur=5.00');
 
       await middleware(ctx);
@@ -842,11 +789,9 @@ describe('@nextrush/timer', () => {
       });
       const ctx = createMockContext();
 
-      // Run inner middleware first, then outer
       const originalNext = ctx.next;
       const innerCtx = { ...ctx, next: originalNext };
       await mw1(innerCtx as TimerContext);
-      // Now run outer with same shared headers/state
       await mw2(ctx);
 
       const header = ctx._responseHeaders.get('server-timing');
@@ -854,10 +799,6 @@ describe('@nextrush/timer', () => {
       expect(header).toContain('total;dur=');
     });
   });
-
-  // ============================================================================
-  // TMR-P2-04: performance.now() fallback
-  // ============================================================================
 
   describe('performance.now() fallback (TMR-P2-04)', () => {
     it('defaultTimeGetter should return a number', () => {
@@ -872,10 +813,6 @@ describe('@nextrush/timer', () => {
       expect(b).toBeGreaterThanOrEqual(a);
     });
   });
-
-  // ============================================================================
-  // TMR-P2-05: Header/suffix injection validation
-  // ============================================================================
 
   describe('header/suffix validation (TMR-P2-05)', () => {
     it('should throw for header name with spaces', () => {

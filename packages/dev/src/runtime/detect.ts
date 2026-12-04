@@ -10,14 +10,8 @@
 
 import { getDenoGlobal, getBunGlobal } from './runtime-globals.js';
 
-/**
- * Supported runtime environments
- */
 export type Runtime = 'node' | 'bun' | 'deno';
 
-/**
- * Runtime information
- */
 export interface RuntimeInfo {
   runtime: Runtime;
   version: string;
@@ -35,17 +29,14 @@ export interface RuntimeInfo {
  * 3. Node.js (default fallback)
  */
 export function detectRuntime(): Runtime {
-  // Check for Bun
   if (typeof globalThis !== 'undefined' && 'Bun' in globalThis) {
     return 'bun';
   }
 
-  // Check for Deno
   if (typeof globalThis !== 'undefined' && 'Deno' in globalThis) {
     return 'deno';
   }
 
-  // Default to Node.js
   return 'node';
 }
 
@@ -86,30 +77,18 @@ export function getRuntimeInfo(): RuntimeInfo {
   }
 }
 
-/**
- * Check if current runtime is Node.js
- */
 export function isNode(): boolean {
   return detectRuntime() === 'node';
 }
 
-/**
- * Check if current runtime is Bun
- */
 export function isBun(): boolean {
   return detectRuntime() === 'bun';
 }
 
-/**
- * Check if current runtime is Deno
- */
 export function isDeno(): boolean {
   return detectRuntime() === 'deno';
 }
 
-/**
- * Get the runtime executable name
- */
 export function getRuntimeExecutable(): string {
   const runtime = detectRuntime();
 
@@ -124,7 +103,6 @@ export function getRuntimeExecutable(): string {
   }
 }
 
-// Version helpers
 function getNodeVersion(): string {
   try {
     return process.version.replace('v', '');

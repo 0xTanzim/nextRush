@@ -36,7 +36,6 @@ describe('Cookie capability contract (type-level)', () => {
   it('Context.cookies is required and non-optional', () => {
     type CookiesMember = Context['cookies'];
     expectTypeOf<CookiesMember>().not.toBeNullable();
-    // Structural spot-check: the member carries the capability's methods.
     expectTypeOf<Context['cookies']>().toHaveProperty('get');
     expectTypeOf<Context['cookies']>().toHaveProperty('set');
     expectTypeOf<Context['cookies']>().toHaveProperty('signed');

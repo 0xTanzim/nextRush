@@ -26,7 +26,6 @@ import {
     stripPrefix,
 } from './utils';
 
-// Re-export types
 export type {
     DotfilesPolicy,
     NodeContext,
@@ -38,7 +37,6 @@ export type {
     StatsLike
 } from './static.types';
 
-// Re-export utilities
 export {
     generateETag,
     getMimeType,
@@ -77,9 +75,6 @@ const DEFAULT_OPTIONS: Omit<NormalizedStaticOptions, 'root'> = {
   streamTimeout: 30000, // 30 seconds default timeout
 };
 
-/**
- * Normalize user options with defaults
- */
 function normalizeOptions(options: StaticOptions): NormalizedStaticOptions {
   if (!options.root) {
     throw new Error('[static] "root" option is required');
@@ -110,9 +105,6 @@ function normalizeOptions(options: StaticOptions): NormalizedStaticOptions {
   };
 }
 
-/**
- * Send error response or call next middleware
- */
 async function failOrNext(
   ctx: NodeContext,
   next: Next,
@@ -173,27 +165,22 @@ export function serveStatic(options: StaticOptions): Middleware {
   const { root, prefix, fallthrough, followSymlinks } = opts;
 
   const staticMiddleware: NodeMiddleware = async (ctx, next) => {
-    // Only handle GET and HEAD
     if (ctx.method !== 'GET' && ctx.method !== 'HEAD') {
       return next();
     }
 
-    // Check prefix match
     if (prefix) {
       if (ctx.path !== prefix && !ctx.path.startsWith(prefix + '/')) {
         return next();
       }
     }
 
-    // Extract relative path
     const urlPath = stripPrefix(ctx.path, prefix);
 
-    // Decode URL (handle %20, etc.)
     let decodedPath: string;
     try {
       decodedPath = decodeURIComponent(urlPath);
     } catch {
-      // Invalid URL encoding
       return failOrNext(ctx, next, 400, 'Bad Request', fallthrough);
     }
 
@@ -201,22 +188,19 @@ export function serveStatic(options: StaticOptions): Middleware {
     if (
       decodedPath.includes('..') ||
       decodedPath.includes('\0') ||
-      decodedPath.includes('//') // Prevent double-slash tricks
+      decodedPath.includes('//')
     ) {
       return failOrNext(ctx, next, 403, 'Forbidden', fallthrough);
     }
 
-    // Safe path join
     const absolutePath = safeJoin(root, decodedPath);
     if (!absolutePath) {
       return failOrNext(ctx, next, 403, 'Forbidden', fallthrough);
     }
 
-    // Stat the file (symlink-safe)
     let stat = await statSafe(absolutePath, followSymlinks, root);
     let finalPath = absolutePath;
 
-    // Try extension fallbacks if not found
     if (!stat && opts.extensions.length > 0) {
       for (const ext of opts.extensions) {
         const extPath = absolutePath + (ext.startsWith('.') ? ext : `.${ext}`);
@@ -229,9 +213,7 @@ export function serveStatic(options: StaticOptions): Middleware {
       }
     }
 
-    // Handle directory
     if (stat?.isDirectory()) {
-      // Redirect to add trailing slash
       if (opts.redirect && !ctx.path.endsWith('/')) {
         const location = ctx.path + '/';
         ctx.status = 301;
@@ -240,12 +222,10 @@ export function serveStatic(options: StaticOptions): Middleware {
         return;
       }
 
-      // Serve index file
       if (opts.index) {
         const indexPath = join(finalPath, opts.index);
         const indexStat = await statSafe(indexPath, followSymlinks, root);
         if (indexStat?.isFile()) {
-          // Check dotfiles for index
           if (isDotfile(indexPath) && opts.dotfiles !== 'allow') {
             return failOrNext(
               ctx,
@@ -259,16 +239,13 @@ export function serveStatic(options: StaticOptions): Middleware {
         }
       }
 
-      // No index file - forbidden
       return failOrNext(ctx, next, 403, 'Forbidden', fallthrough);
     }
 
-    // Not found
     if (!stat || !stat.isFile()) {
       return failOrNext(ctx, next, 404, 'Not Found', fallthrough);
     }
 
-    // Handle dotfiles
     if (isDotfile(finalPath)) {
       if (opts.dotfiles === 'deny') {
         return failOrNext(ctx, next, 403, 'Forbidden', fallthrough);
@@ -278,7 +255,6 @@ export function serveStatic(options: StaticOptions): Middleware {
       }
     }
 
-    // Serve the file
     return sendFile(ctx, finalPath, stat, opts);
   };
 

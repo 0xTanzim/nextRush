@@ -47,7 +47,6 @@ describe('buildDevArgs - Deno Permissions', () => {
       expect(result.args).toContain('--allow-net');
       expect(result.args).toContain('--allow-read');
       expect(result.args).toContain('--allow-env');
-      // Plus the configured extra permission.
       expect(result.args).toContain('--allow-write');
     });
 
@@ -100,7 +99,6 @@ describe('buildDevArgs - Deno Permissions', () => {
 
       expect(result.args).toContain('--allow-ffi');
       expect(result.args).toContain('--allow-write=./dist');
-      // Defaults are still present.
       expect(result.args).toContain('--allow-net');
     });
 

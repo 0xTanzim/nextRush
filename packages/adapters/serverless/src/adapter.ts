@@ -84,7 +84,6 @@ export function createServerlessAdapter<Event, Result, Ctx = unknown>(
         const mapper = resolveMapper(mappers, provider, event);
         const request = mapper.toRequest(event, platformCtx);
 
-        // Track background tasks registered via ctx.waitUntil()
         const trackedTasks: Promise<unknown>[] = [];
         const executionContext: EdgeExecutionContext = {
           waitUntil(promise: Promise<unknown>): void {

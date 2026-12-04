@@ -230,12 +230,10 @@ describe('Multi-Prefix Router Mounting (app.route)', () => {
 
       const handler = app.callback();
 
-      // Request under /api prefix
       const ctxApi = createMockContext({ path: '/api/health' });
       await handler(ctxApi);
       expect(ctxApi.json).toHaveBeenCalledWith({ health: 'ok' });
 
-      // Request under root mount
       const ctxRoot = createMockContext({ path: '/health' });
       await handler(ctxRoot);
       expect(ctxRoot.json).toHaveBeenCalledWith({ health: 'ok' });

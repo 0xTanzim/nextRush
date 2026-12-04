@@ -45,13 +45,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ===========================================================================
-// §2 HP-1 — ctx.ip
-// ===========================================================================
-
 describe('HP-1: Edge ctx.ip resolution', () => {
-  // ---- parity / characterization (green before and after) -----------------
-
   it('2.4 proxy: false → ctx.ip is the empty string (Edge has no socket)', () => {
     const ctx = new EdgeContext(makeRequest(), undefined, false);
     expect(ctx.ip).toBe('');
@@ -95,8 +89,6 @@ describe('HP-1: Edge ctx.ip resolution', () => {
     expect(ctx.ip).toBe('');
   });
 
-  // ---- optimization assertion (RED before HP-1) ----------------------------
-
   it('2.6 [trim] proxy: false does NOT invoke getEdgeClientIp', () => {
     void new EdgeContext(makeRequest(), undefined, false);
     expect(getEdgeClientIpMock).not.toHaveBeenCalled();
@@ -112,10 +104,6 @@ describe('HP-1: Edge ctx.ip resolution', () => {
     expect(getEdgeClientIpMock).toHaveBeenCalledWith(expect.any(Request), 1);
   });
 });
-
-// ===========================================================================
-// §3 HP-7 — ctx.next() forwards the dispatch thunk without an extra async frame
-// ===========================================================================
 
 describe('HP-7: Edge ctx.next() thunk forwarding', () => {
   it('3.1 [trim] ctx.next() returns the identical promise the wired thunk returns', () => {

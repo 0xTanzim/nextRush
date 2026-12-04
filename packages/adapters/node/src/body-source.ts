@@ -251,13 +251,6 @@ export class NodeBodySource extends AbstractBodySource {
   }
 }
 
-/**
- * Create a Node.js body source from an IncomingMessage
- *
- * @param req - Node.js IncomingMessage
- * @param options - Body source options
- * @returns NodeBodySource instance
- */
 export function createNodeBodySource(
   req: IncomingMessage,
   options?: BodySourceOptions

@@ -9,10 +9,6 @@
  * @packageDocumentation
  */
 
-// ============================================================================
-// SameSite Types
-// ============================================================================
-
 /**
  * SameSite attribute values.
  *
@@ -29,10 +25,6 @@ export type SameSiteValue = 'strict' | 'lax' | 'none' | boolean;
  * @see https://datatracker.ietf.org/doc/html/draft-west-cookie-priority
  */
 export type CookiePriority = 'low' | 'medium' | 'high';
-
-// ============================================================================
-// Cookie Options
-// ============================================================================
 
 /**
  * Cookie serialization options.
@@ -125,18 +117,10 @@ export interface CookieOptions {
   partitioned?: boolean;
 }
 
-// ============================================================================
-// Parsed Cookies
-// ============================================================================
-
 /**
  * Parsed cookies as key-value pairs.
  */
 export type ParsedCookies = Record<string, string>;
-
-// ============================================================================
-// Capability Contracts
-// ============================================================================
 
 /**
  * The first-class cookie capability exposed as `ctx.cookies` (RFC-034).

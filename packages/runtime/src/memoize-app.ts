@@ -14,9 +14,6 @@
 
 import type { AppSource } from '@nextrush/types';
 
-/**
- * Determine if an AppSource is a factory function.
- */
 function isFactory<TApp>(source: AppSource<TApp>): source is () => TApp | Promise<TApp> {
   return typeof source === 'function';
 }

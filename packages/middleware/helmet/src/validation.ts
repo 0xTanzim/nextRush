@@ -18,10 +18,6 @@ import {
 } from './constants.js';
 import type { CspDirectiveName, StrictTransportSecurityOptions } from './types.js';
 
-// ============================================================================
-// Header Injection Prevention
-// ============================================================================
-
 /**
  * Sanitize a header value to prevent header injection attacks.
  *
@@ -33,7 +29,6 @@ import type { CspDirectiveName, StrictTransportSecurityOptions } from './types.j
  * values containing CR, LF, or other control characters.
  */
 export function sanitizeHeaderValue(value: string): string {
-  // Reject any value with control characters (header injection, null byte poisoning)
   if (/[\x00-\x1f\x7f]/.test(value)) {
     throw new Error(
       `[@nextrush/helmet] Security Error: Header value contains control characters. ` +
@@ -41,7 +36,6 @@ export function sanitizeHeaderValue(value: string): string {
     );
   }
 
-  // Trim whitespace
   return value.trim();
 }
 
@@ -74,10 +68,6 @@ export function sanitizeCspValue(value: string): string {
 
   return trimmed;
 }
-
-// ============================================================================
-// CSP Validation
-// ============================================================================
 
 /**
  * Check if a directive name is valid.
@@ -134,10 +124,6 @@ export function isValidHash(hash: string): boolean {
   return HASH_PATTERN.test(hash);
 }
 
-// ============================================================================
-// HSTS Validation
-// ============================================================================
-
 /**
  * Validation result for HSTS options.
  */
@@ -162,7 +148,6 @@ export function validateHstsOptions(options: StrictTransportSecurityOptions): Hs
 
   const { maxAge = 0, includeSubDomains, preload } = options;
 
-  // Check max-age
   if (!Number.isFinite(maxAge) || maxAge < 0) {
     result.valid = false;
     result.errors.push('max-age must be a finite non-negative number');
@@ -174,7 +159,6 @@ export function validateHstsOptions(options: StrictTransportSecurityOptions): Hs
     );
   }
 
-  // Preload requirements
   if (preload) {
     if (maxAge < MIN_HSTS_PRELOAD_MAX_AGE) {
       result.warnings.push(
@@ -190,10 +174,6 @@ export function validateHstsOptions(options: StrictTransportSecurityOptions): Hs
 
   return result;
 }
-
-// ============================================================================
-// Security Warnings
-// ============================================================================
 
 /**
  * Log a security warning in development.
@@ -231,14 +211,12 @@ export function analyzeCspSecurity(directives: Record<string, unknown>): string[
         }
       }
 
-      // Check for overly permissive wildcards
       if (directive.endsWith('-src') && value.includes('*')) {
         warnings.push(`CSP directive '${directive}' uses wildcard '*' which allows any source.`);
       }
     }
   }
 
-  // Check for missing important directives
   if (!('default-src' in directives)) {
     warnings.push("CSP is missing 'default-src' directive.");
   }

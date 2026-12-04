@@ -15,9 +15,6 @@ import {
 import type { RateLimitOptions, TieredRateLimitOptions } from './types';
 import { parseWindow } from './utils/parse-window';
 
-/**
- * Validation error for rate limit options
- */
 export class RateLimitValidationError extends Error {
   constructor(message: string) {
     super(message);

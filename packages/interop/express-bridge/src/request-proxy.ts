@@ -33,9 +33,6 @@ function protocol(req: NodeReq): 'http' | 'https' {
   return req.socket?.encrypted === true ? 'https' : 'http';
 }
 
-/**
- * Create the Express-like request adapter for one request.
- */
 export function createRequestProxy(ctx: Context, rawReq: NodeReq): unknown {
   const target = rawReq as Record<string | symbol, unknown>;
 

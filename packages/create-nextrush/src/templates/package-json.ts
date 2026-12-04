@@ -59,14 +59,12 @@ function resolveManifestRange(pkgName: string, entry: ManifestEntry): string {
   }
 }
 
-/** Returns true when a manifest entry applies to the given project options. */
 function manifestEntryApplies(entry: ManifestEntry, options: ProjectOptions): boolean {
   if (entry.runtimes && !entry.runtimes.includes(options.runtime)) return false;
   if (entry.templates && !entry.templates.includes(options.style)) return false;
   return true;
 }
 
-/** Resolves the dependency sets for a project configuration, evaluating the manifest. */
 export function getDependencies(options: ProjectOptions): DependencySet {
   const dependencies: Record<string, string> = {};
   const devDependencies: Record<string, string> = {};
@@ -183,9 +181,6 @@ function getPackageManagerPinnedVersion(pm: PackageManager): string | undefined 
   switch (pm) {
     case 'pnpm':
       return '10.0.0';
-    // npm/yarn/bun are intentionally unpinned (see getPackageMetadata): npm to avoid
-    // Corepack gating, yarn so Yarn Classic 1.x does not refuse to run, bun because
-    // pnpm 10 rejects a bun spec in the packageManager field.
     case 'npm':
     case 'yarn':
     case 'bun':

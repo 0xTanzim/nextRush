@@ -91,9 +91,6 @@ export async function initFsSync(): Promise<void> {
 // Initialize path module at module load time for Bun (it has require)
 initPathSync();
 
-/**
- * Check if a file or directory exists
- */
 export async function exists(path: string): Promise<boolean> {
   if (runtime === 'deno') {
     return getDenoGlobal()
@@ -102,7 +99,6 @@ export async function exists(path: string): Promise<boolean> {
       .catch(() => false);
   }
 
-  // Node.js and Bun use Node.js fs API
   // Use variable to prevent esbuild from stripping node: prefix
   const fs = await getNodeFsPromises();
   return fs
@@ -137,22 +133,15 @@ export function existsSync(path: string): boolean {
   }
 }
 
-/**
- * Read a file as text
- */
 export async function readFile(path: string): Promise<string> {
   if (runtime === 'deno') {
     return getDenoGlobal().readTextFile(path);
   }
 
-  // Node.js and Bun use Node.js fs API
   const fs = await getNodeFsPromises();
   return fs.readFile(path, 'utf-8');
 }
 
-/**
- * Read a file as text (sync version)
- */
 export function readFileSync(path: string): string {
   if (runtime === 'deno') {
     return getDenoGlobal().readTextFileSync(path);
@@ -162,9 +151,6 @@ export function readFileSync(path: string): string {
   return fs.readFileSync(path, 'utf-8');
 }
 
-/**
- * Get current working directory
- */
 export function getCwd(): string {
   if (runtime === 'deno') {
     return getDenoGlobal().cwd();
@@ -173,9 +159,6 @@ export function getCwd(): string {
   return process.cwd();
 }
 
-/**
- * Write a file with content, creating parent directories as needed
- */
 export async function writeFile(path: string, content: string): Promise<void> {
   if (runtime === 'deno') {
     await getDenoGlobal().writeTextFile(path, content);
@@ -186,9 +169,6 @@ export async function writeFile(path: string, content: string): Promise<void> {
   await fs.writeFile(path, content, 'utf-8');
 }
 
-/**
- * Create a directory recursively
- */
 export async function mkdir(path: string): Promise<void> {
   if (runtime === 'deno') {
     await getDenoGlobal().mkdir(path, { recursive: true });

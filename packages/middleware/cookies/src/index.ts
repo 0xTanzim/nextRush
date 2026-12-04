@@ -57,10 +57,8 @@
  * @module @nextrush/cookies
  */
 
-// Middleware
 export { cookies, secureOptions, sessionOptions, signedCookies } from './middleware.js';
 
-// Serialization
 export {
   createDeleteCookie,
   createHostPrefixCookie,
@@ -68,11 +66,9 @@ export {
   serializeCookie,
 } from './serializer.js';
 
-// Parsing
 export { getCookie, getCookieNames, hasCookie, parseCookies } from './parser.js';
 export type { ParseOptions } from './parser.js';
 
-// Signing
 export {
   clearKeyCache,
   resetLegacyAcceptanceWarning,
@@ -83,7 +79,6 @@ export {
 } from './signing.js';
 export type { SignCookieOptions, SigningKeys, UnsignCookieOptions } from './signing.js';
 
-// Validation
 export {
   SecurityError,
   isPublicSuffix,
@@ -98,7 +93,6 @@ export {
 } from './validation.js';
 export type { PublicSuffixOptions } from './validation.js';
 
-// Constants
 export {
   COMMON_PUBLIC_SUFFIXES,
   COOKIE_PREFIXES,
@@ -108,7 +102,6 @@ export {
   MAX_VALUE_LENGTH,
 } from './constants.js';
 
-// Middleware option and context types
 export type {
   CookieContext,
   CookieMiddlewareOptions,
@@ -118,5 +111,4 @@ export type {
   SignedCookieState,
 } from './middleware-types.js';
 
-// Types
 export type { CookieOptions, CookiePriority, ParsedCookies, SameSiteValue } from './types.js';

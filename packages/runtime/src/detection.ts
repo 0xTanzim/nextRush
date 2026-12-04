@@ -54,12 +54,10 @@ function isVercelEdge(): boolean {
 }
 
 export function detectRuntime(): Runtime {
-  // Bun - Check for global Bun object
   if (typeof globalThis !== 'undefined' && 'Bun' in globalThis) {
     return 'bun';
   }
 
-  // Deno - Check for global Deno object
   if (typeof globalThis !== 'undefined' && 'Deno' in globalThis) {
     try {
       const denoGlobal = (globalThis as Record<string, unknown>).Deno;
@@ -93,14 +91,12 @@ export function detectRuntime(): Runtime {
   return 'unknown';
 }
 
-// Cache for runtime detection (computed once)
 let cachedRuntime: Runtime | undefined;
 
 // Cache for edge detection (computed once). Declared alongside cachedRuntime so
 // resetRuntimeCache() does not forward-reference a later `let` (audit R-5).
 let cachedEdgeInfo: EdgeRuntimeInfo | undefined;
 
-// Cache for platform detection (computed once, RFC-026).
 let cachedPlatformInfo: PlatformInfo | undefined;
 
 // Paired runtime + platform tuple for hot-path request context construction.
@@ -331,23 +327,14 @@ export function isRuntime(runtime: Runtime): boolean {
   return getRuntime() === runtime;
 }
 
-/**
- * Check if running on Node.js
- */
 export function isNode(): boolean {
   return isRuntime('node');
 }
 
-/**
- * Check if running on Bun
- */
 export function isBun(): boolean {
   return isRuntime('bun');
 }
 
-/**
- * Check if running on Deno
- */
 export function isDeno(): boolean {
   return isRuntime('deno');
 }
@@ -380,9 +367,6 @@ export function getRuntimePlatform(): readonly [Runtime, PlatformId | undefined]
   return (cachedRuntimePlatform ??= [getRuntime(), detectPlatform().platform]);
 }
 
-/**
- * Detailed edge runtime information
- */
 export interface EdgeRuntimeInfo {
   runtime: Runtime;
   isCloudflare: boolean;
@@ -390,8 +374,6 @@ export interface EdgeRuntimeInfo {
   isNetlify: boolean;
   isGenericEdge: boolean;
 }
-
-// Cache for edge detection is declared near cachedRuntime (see above).
 
 /**
  * Detect the specific edge runtime platform.

@@ -65,10 +65,8 @@ export class NextRushError extends Error {
   /** Whether error message is safe to expose to client */
   readonly expose: boolean;
 
-  /** Additional error details */
   readonly details?: Record<string, unknown>;
 
-  /** Original error that caused this error */
   readonly cause?: unknown;
 
   /** Correlation/request identifier for tracing across boundaries (audit E-5). */
@@ -117,9 +115,6 @@ export class NextRushError extends Error {
     }
   }
 
-  /**
-   * Convert error to JSON representation
-   */
   toJSON(): Record<string, unknown> {
     const json: Record<string, unknown> = {
       error: this.name,
@@ -203,9 +198,6 @@ export class NextRushError extends Error {
   }
 }
 
-/**
- * Default HTTP status messages
- */
 const HTTP_STATUS_MESSAGES: Record<number, string> = {
   400: 'Bad Request',
   401: 'Unauthorized',
@@ -248,9 +240,6 @@ const HTTP_STATUS_MESSAGES: Record<number, string> = {
   511: 'Network Authentication Required',
 };
 
-/**
- * Get default message for an HTTP status code
- */
 export function getHttpStatusMessage(status: number): string {
   return HTTP_STATUS_MESSAGES[status] ?? `HTTP Error ${status}`;
 }

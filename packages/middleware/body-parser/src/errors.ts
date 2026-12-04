@@ -71,9 +71,6 @@ export class BodyParserError extends Error {
     }
   }
 
-  /**
-   * Create a JSON-serializable representation
-   */
   toJSON(): {
     name: string;
     message: string;
@@ -89,13 +86,7 @@ export class BodyParserError extends Error {
   }
 }
 
-/**
- * Factory functions for common errors
- */
 export const Errors = {
-  /**
-   * Body exceeds size limit
-   */
   entityTooLarge(received: number, limit: number): BodyParserError {
     return new BodyParserError(
       `Request body too large (${received} bytes exceeds ${limit} byte limit)`,
@@ -153,9 +144,6 @@ export const Errors = {
     );
   },
 
-  /**
-   * Too many parameters
-   */
   tooManyParameters(count: number, limit: number): BodyParserError {
     return new BodyParserError(
       `Too many parameters (${count} exceeds ${limit} limit)`,
@@ -164,9 +152,6 @@ export const Errors = {
     );
   },
 
-  /**
-   * Nesting depth exceeded
-   */
   depthExceeded(depth: number, maxDepth: number): BodyParserError {
     return new BodyParserError(
       `Nesting depth exceeded (${depth} exceeds ${maxDepth} limit)`,
@@ -193,9 +178,6 @@ export const Errors = {
     return new BodyParserError('Error reading request body', 400, 'BODY_READ_ERROR', originalError);
   },
 
-  /**
-   * Request connection closed
-   */
   requestClosed(): BodyParserError {
     return new BodyParserError(
       'Request connection closed before body was fully received',
@@ -204,23 +186,14 @@ export const Errors = {
     );
   },
 
-  /**
-   * Request aborted by client
-   */
   requestAborted(): BodyParserError {
     return new BodyParserError('Request aborted by client', 400, 'REQUEST_ABORTED');
   },
 
-  /**
-   * Unsupported charset
-   */
   unsupportedCharset(charset: string): BodyParserError {
     return new BodyParserError(`Unsupported charset: "${charset}"`, 415, 'UNSUPPORTED_CHARSET');
   },
 
-  /**
-   * JSON nesting depth exceeded
-   */
   jsonDepthExceeded(depth: number, maxDepth: number): BodyParserError {
     return new BodyParserError(
       `JSON nesting depth exceeded (${depth} exceeds ${maxDepth} limit)`,

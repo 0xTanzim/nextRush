@@ -14,7 +14,6 @@ describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
     const actualExports = Object.keys(devApi).sort();
 
-    // SEALED: intentional public runtime API surface.
     const expectedRuntime = [
       'cli',
       'legacyDevCli',

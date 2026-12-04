@@ -19,7 +19,6 @@ function makeCtx(method: HttpMethod, path: string): Context {
     body: undefined,
     responded: false,
     json: (d: unknown) => {
-      // minimal noop
       void d;
     },
     set: () => undefined,

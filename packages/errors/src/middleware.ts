@@ -103,10 +103,8 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
 
-      // Log the error
       logger(err, ctx);
 
-      // Check for custom handlers
       if (handlers) {
         for (const [ErrorType, handler] of handlers) {
           if (err instanceof ErrorType) {
@@ -147,7 +145,6 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
 
       ctx.status = status;
 
-      // Build response body
       let body: Record<string, unknown>;
 
       if (transform) {
@@ -236,7 +233,6 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
 export function notFoundHandler(message = 'Not Found'): Middleware {
   return async (ctx: Context, next: Next): Promise<void> => {
     await next();
-    // Only handle if no response was sent and status indicates unhandled
     if (!ctx.responded && ctx.status === 404) {
       ctx.json({
         error: 'NotFoundError',

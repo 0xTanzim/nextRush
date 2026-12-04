@@ -16,10 +16,6 @@ import {
   validateCookiePrefix,
 } from './validation.js';
 
-// ============================================================================
-// Cookie Serialization
-// ============================================================================
-
 /**
  * Serialize a cookie to Set-Cookie header format.
  *
@@ -50,10 +46,8 @@ import {
  * ```
  */
 export function serializeCookie(name: string, value: string, options: CookieOptions = {}): string {
-  // Merge with secure defaults
   const opts = { ...DEFAULT_COOKIE_OPTIONS, ...options };
 
-  // Validate cookie name
   if (!isValidCookieName(name)) {
     throw new SecurityError(
       `Invalid cookie name: "${name}". Cookie names must be RFC 6265 tokens.`,
@@ -61,23 +55,18 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
     );
   }
 
-  // Validate prefix requirements
   validateCookiePrefix(name, opts);
 
-  // Validate options (domain, path)
   validateCookieOptions(opts);
 
-  // Sanitize value (remove CRLF, control characters)
   const sanitizedValue = sanitizeCookieValue(value);
 
-  // Build cookie string
   const parts: string[] = [];
 
   // Name=Value (URL encode value for safety)
   const encodedValue = encodeURIComponent(sanitizedValue);
   parts.push(`${name}=${encodedValue}`);
 
-  // Domain
   if (opts.domain) {
     parts.push(`Domain=${opts.domain}`);
   }
@@ -87,13 +76,11 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
     parts.push(`Path=${opts.path}`);
   }
 
-  // Expires
   if (opts.expires) {
     const expiresDate = opts.expires instanceof Date ? opts.expires : new Date(opts.expires);
     parts.push(`Expires=${expiresDate.toUTCString()}`);
   }
 
-  // Max-Age
   if (opts.maxAge !== undefined) {
     const maxAge = Math.floor(opts.maxAge);
     if (maxAge < 0) {
@@ -102,12 +89,10 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
     parts.push(`Max-Age=${String(maxAge)}`);
   }
 
-  // HttpOnly
   if (opts.httpOnly) {
     parts.push('HttpOnly');
   }
 
-  // Secure
   if (opts.secure) {
     parts.push('Secure');
   }
@@ -132,7 +117,6 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
 
   const cookie = parts.join('; ');
 
-  // Enforce size limit
   if (cookie.length > MAX_COOKIE_SIZE) {
     throw new RangeError(
       `Cookie "${name}" exceeds maximum size of ${String(MAX_COOKIE_SIZE)} bytes (got ${String(cookie.length)})`
@@ -161,13 +145,9 @@ function normalizeSameSite(sameSite: SameSiteValue): string {
     case 'none':
       return 'None';
     default:
-      return 'Lax'; // Safe default
+      return 'Lax';
   }
 }
-
-// ============================================================================
-// Cookie Deletion
-// ============================================================================
 
 /**
  * Create a Set-Cookie header to delete a cookie.
@@ -210,10 +190,6 @@ export function createDeleteCookie(
 
   return serializeCookie(name, '', deleteOptions);
 }
-
-// ============================================================================
-// Prefix Cookie Helpers
-// ============================================================================
 
 /**
  * Create a __Secure- prefixed cookie.

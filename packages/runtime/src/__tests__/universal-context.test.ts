@@ -216,7 +216,6 @@ describe('UniversalWebContext', () => {
       const failingPromise = Promise.reject(new Error('Background analytics failed'));
       ctx.waitUntil(failingPromise);
 
-      // drainWaitUntil should settle without throwing
       await expect(ctx.drainWaitUntil()).resolves.toBeUndefined();
     });
 

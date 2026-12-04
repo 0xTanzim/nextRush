@@ -24,9 +24,7 @@ import { Socket } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NodeContext } from '../context';
 
-// ---------------------------------------------------------------------------
 // Unit-level mocks (setHeader/end/writeHead stubbed so no real socket write)
-// ---------------------------------------------------------------------------
 
 function createMockReq(overrides: Partial<IncomingMessage> = {}): IncomingMessage {
   const socket = new Socket();
@@ -47,9 +45,7 @@ function createMockRes(): ServerResponse {
   return res;
 }
 
-// ---------------------------------------------------------------------------
 // Real-server harness (observable byte-identical parity for HP-14)
-// ---------------------------------------------------------------------------
 
 let server: Server;
 let baseUrl: string;
@@ -97,9 +93,7 @@ afterEach(() => {
   });
 });
 
-// ===========================================================================
 // §2.1 HP-2 — shared frozen empty query
-// ===========================================================================
 
 describe('HP-2: query-less request uses a shared frozen empty query object', () => {
   // ---- parity / characterization (green before and after) -----------------
@@ -157,9 +151,7 @@ describe('HP-2: query-less request uses a shared frozen empty query object', () 
   });
 });
 
-// ===========================================================================
 // §2.2 HP-14 — single writeHead in json(), merge-safe
-// ===========================================================================
 
 describe('HP-14: ctx.json() writes headers with a single writeHead', () => {
   // ---- optimization assertion (RED before HP-14) ---------------------------
@@ -265,9 +257,7 @@ describe('HP-14: ctx.json() writes headers with a single writeHead', () => {
   });
 });
 
-// ===========================================================================
 // §2.3 HP-15 — set-cookie pre-check before toLowerCase
-// ===========================================================================
 
 describe('HP-15: ctx.set() gates set-cookie detection behind a cheap pre-check', () => {
   /** Record headers through `apply`, flush once, and return what `writeHead` got. */

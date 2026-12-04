@@ -46,9 +46,6 @@ function waitForChildExit(child: SpawnResult): Promise<void> {
   });
 }
 
-/**
- * CLI entry point for dev command
- */
 export async function devCli(args: string[]): Promise<void> {
   const options: DevOptions = {};
   let entry: string | undefined;
@@ -98,7 +95,6 @@ export async function devCli(args: string[]): Promise<void> {
       }
       default: {
         if (arg.startsWith('--') || arg.startsWith('-')) {
-          // Handle --flag=value syntax
           if (arg.includes('=')) {
             const eqIndex = arg.indexOf('=');
             const flagPart = arg.substring(0, eqIndex);
@@ -128,7 +124,6 @@ export async function devCli(args: string[]): Promise<void> {
               }
             }
           } else {
-            // Unknown flag without value
             error(`Unknown flag: ${arg}`);
             error('Run "nextrush dev --help" for available options.');
             exitProcess(1);
@@ -153,9 +148,6 @@ export async function devCli(args: string[]): Promise<void> {
   }
 }
 
-/**
- * Print dev command help
- */
 export function devHelp(): void {
   log(`
 \x1b[36m⚡ NextRush Dev Server\x1b[0m

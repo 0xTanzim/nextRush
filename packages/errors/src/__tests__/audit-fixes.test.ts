@@ -19,10 +19,6 @@ import {
 } from '../http-errors';
 import { ValidationError } from '../validation';
 
-// ---------------------------------------------------------------------------
-// E-3 / E-4 — factory returns the correctly-coded typed class; central registry
-// ---------------------------------------------------------------------------
-
 describe('E-3: createError returns the correctly-coded typed class', () => {
   it('createError(413) is a PayloadTooLargeError with code PAYLOAD_TOO_LARGE (not HTTP_413)', () => {
     const error = createError(413);
@@ -69,10 +65,6 @@ describe('E-4: central code registry is the single source of truth', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// E-2 — cause chain serialization (expose-gated, depth + cycle guarded)
-// ---------------------------------------------------------------------------
-
 describe('E-2: cause is serialized for exposed errors', () => {
   it('includes a serialized cause on an exposed error', () => {
     const cause = new Error('database offline');
@@ -114,10 +106,6 @@ describe('E-2: cause is serialized for exposed errors', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// E-6 — immutability of details and validation issues
-// ---------------------------------------------------------------------------
-
 describe('E-6: error details and validation issues are frozen', () => {
   it('freezes details at construction', () => {
     const error = new BadRequestError('x', { details: { field: 'email' } });
@@ -136,10 +124,6 @@ describe('E-6: error details and validation issues are frozen', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// E-5 — correlation / trace identity
-// ---------------------------------------------------------------------------
-
 describe('E-5: errors carry optional correlation identity', () => {
   it('stores requestId/traceId and surfaces them in toJSON when set', () => {
     const error = new BadRequestError('x', { requestId: 'req-1', traceId: 'trace-1' });
@@ -156,10 +140,6 @@ describe('E-5: errors carry optional correlation identity', () => {
     expect('traceId' in json).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// E-7 — deserialization / wire round-trip
-// ---------------------------------------------------------------------------
 
 describe('E-7: HttpError.fromJSON reconstructs across a boundary', () => {
   it('round-trips status, code, message, and details', () => {

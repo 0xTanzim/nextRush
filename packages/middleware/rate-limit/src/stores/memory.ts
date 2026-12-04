@@ -1,13 +1,9 @@
 import { DEFAULT_CLEANUP_INTERVAL, DEFAULT_MAX_ENTRIES } from '../constants';
 import type { RateLimitStore, StoreEntry } from '../types';
 
-/**
- * In-memory store options
- */
 export interface MemoryStoreOptions {
   /** Cleanup interval in milliseconds (default: 60000) */
   cleanupInterval?: number;
-  /** Disable automatic cleanup */
   disableCleanup?: boolean;
   /** Maximum number of entries to prevent DoS (default: 100000) */
   maxEntries?: number;
@@ -148,9 +144,6 @@ export class MemoryStore implements RateLimitStore {
   }
 }
 
-/**
- * Create a new in-memory store
- */
 export function createMemoryStore(options?: MemoryStoreOptions): MemoryStore {
   return new MemoryStore(options);
 }

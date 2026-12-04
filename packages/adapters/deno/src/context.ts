@@ -60,9 +60,6 @@ export class DenoContext extends WebContextBase {
   }
 }
 
-/**
- * Create a new DenoContext
- */
 export function createDenoContext(
   request: Request,
   connInfo?: { remoteAddr?: { hostname: string } },

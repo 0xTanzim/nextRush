@@ -44,7 +44,6 @@ export function isOriginAllowedSync(
   allowed: Exclude<CorsOptions['origin'], (...args: never[]) => unknown>,
   blockNullOrigin: boolean
 ): string | false {
-  // Basic security checks
   if (!isOriginSecure(origin)) {
     securityWarning('Origin failed security checks', { origin });
     return false;
@@ -55,18 +54,15 @@ export function isOriginAllowedSync(
     return false;
   }
 
-  // Validate origin format
   if (!isValidOriginFormat(origin)) {
     securityWarning('Malformed origin rejected', { origin });
     return false;
   }
 
-  // Disabled CORS (no headers added)
   if (allowed === false || allowed === undefined) {
     return false;
   }
 
-  // Reflect origin (DANGEROUS - use with caution)
   if (allowed === true) {
     securityWarning(
       'Reflecting all origins. Ensure credentials=false or use explicit whitelist.'
@@ -79,17 +75,14 @@ export function isOriginAllowedSync(
     return '*';
   }
 
-  // Exact string match
   if (typeof allowed === 'string') {
     return allowed === origin ? origin : false;
   }
 
-  // Array of allowed origins
   if (Array.isArray(allowed)) {
     return allowed.includes(origin) ? origin : false;
   }
 
-  // Regular expression
   if (allowed instanceof RegExp) {
     if (!isRegexSafe(allowed)) {
       securityWarning('Potentially unsafe regex pattern for origin validation', {
@@ -112,7 +105,6 @@ export async function isOriginAllowed(
     return isOriginAllowedSync(origin, allowed, blockNullOrigin);
   }
 
-  // Basic security checks
   if (!isOriginSecure(origin)) {
     securityWarning('Origin failed security checks', { origin });
     return false;
@@ -123,7 +115,6 @@ export async function isOriginAllowed(
     return false;
   }
 
-  // Validate origin format
   if (!isValidOriginFormat(origin)) {
     securityWarning('Malformed origin rejected', { origin });
     return false;

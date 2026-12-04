@@ -31,10 +31,6 @@ import type { RenderOptions, TemplateData } from './template.types';
 declare const __VERSION__: string;
 export const VERSION: string = typeof __VERSION__ !== 'undefined' ? __VERSION__ : '0.0.0';
 
-// ============================================================================
-// Types
-// ============================================================================
-
 /**
  * Template middleware options
  */
@@ -42,10 +38,6 @@ export interface TemplateOptions extends AdapterConfig {
   /** Enable ctx.render() method (default: true) */
   enableContextRender?: boolean;
 }
-
-// ============================================================================
-// Context Extension
-// ============================================================================
 
 declare module '@nextrush/types' {
   interface Context {
@@ -59,10 +51,6 @@ declare module '@nextrush/types' {
     render(template: string, data?: TemplateData, options?: AdapterRenderOptions): Promise<void>;
   }
 }
-
-// ============================================================================
-// Template Middleware (Main Export - Super Simple DX)
-// ============================================================================
 
 /**
  * Create template middleware for NextRush
@@ -149,10 +137,6 @@ export function template(engine?: EngineName | TemplateOptions, options?: Templa
   };
 }
 
-// ============================================================================
-// Standalone Functions
-// ============================================================================
-
 /**
  * Render a template string (using built-in engine)
  *
@@ -195,11 +179,6 @@ export async function renderAsync(
   return compiled.renderAsync(data, options);
 }
 
-// ============================================================================
-// Re-exports
-// ============================================================================
-
-// Adapters
 export {
     createAdapter,
     createBuiltinAdapter,
@@ -213,7 +192,6 @@ export {
     registerAdapter
 } from './adapters';
 
-// Core
 export { compile } from './compiler';
 export { createEngine, createViewEngine, TemplateEngine } from './engine';
 export {
@@ -244,10 +222,6 @@ export {
     upper, values, year
 } from './helpers';
 export { parse, TemplateParseError, validate } from './parser';
-
-// ============================================================================
-// Type Exports
-// ============================================================================
 
 export type {
     // Adapter types

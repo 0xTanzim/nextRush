@@ -23,10 +23,6 @@ import {
 
 export { resetLegacyAcceptanceWarning } from './signing-message.js';
 
-// ============================================================================
-// Types
-// ============================================================================
-
 /** Key rotation support - multiple secrets. */
 export interface SigningKeys {
   /** Primary key for signing new cookies */
@@ -61,10 +57,6 @@ export interface UnsignCookieOptions {
   acceptLegacySignatures?: boolean;
 }
 
-// ============================================================================
-// Key Management
-// ============================================================================
-
 /** Bounded cache to avoid re-importing the same secret on every operation. */
 const KEY_CACHE = new Map<string, CryptoKey>();
 const MAX_CACHED_KEYS = 10;
@@ -91,10 +83,6 @@ async function importKey(secret: string): Promise<CryptoKey> {
 export function clearKeyCache(): void {
   KEY_CACHE.clear();
 }
-
-// ============================================================================
-// Cookie Signing
-// ============================================================================
 
 /**
  * Sign a cookie value with HMAC-SHA256, binding the signature to the
@@ -239,10 +227,6 @@ export async function unsignCookieWithRotation(
 
   return undefined;
 }
-
-// ============================================================================
-// Timing-Safe Comparison (Fallback)
-// ============================================================================
 
 /**
  * Timing-safe string comparison.

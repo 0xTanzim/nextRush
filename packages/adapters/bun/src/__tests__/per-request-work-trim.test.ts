@@ -53,9 +53,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ===========================================================================
 // §2 HP-1 — ctx.ip
-// ===========================================================================
 
 describe('HP-1: Bun ctx.ip resolution', () => {
   // ---- parity / characterization (green before and after) -----------------
@@ -116,9 +114,7 @@ describe('HP-1: Bun ctx.ip resolution', () => {
   });
 });
 
-// ===========================================================================
 // §3 HP-7 — ctx.next() forwards the dispatch thunk without an extra async frame
-// ===========================================================================
 
 describe('HP-7: Bun ctx.next() thunk forwarding', () => {
   // ---- optimization assertion (RED before HP-7) ----------------------------
@@ -181,9 +177,7 @@ describe('HP-7: Bun ctx.next() thunk forwarding', () => {
   });
 });
 
-// ===========================================================================
 // §4 RFC-044 — thunk-free client-address resolution
-// ===========================================================================
 
 describe('RFC-044: Bun ctx.ip resolves from the platform server without a per-request closure', () => {
   // ---- optimization assertions (RED before the RFC-044 trim) ---------------

@@ -33,10 +33,6 @@ import type {
   ResolvedCompressionOptions,
 } from './types.js';
 
-// ============================================================================
-// Options Resolution
-// ============================================================================
-
 /**
  * Resolve compression options with defaults.
  *
@@ -61,10 +57,6 @@ function resolveOptions(options: CompressionOptions = {}): ResolvedCompressionOp
   };
 }
 
-// ============================================================================
-// Compression Eligibility
-// ============================================================================
-
 /**
  * Whether the request is a compression candidate at all, judged from the
  * request alone so a response this middleware cannot see is not reported for a
@@ -79,7 +71,6 @@ function isCompressionCandidate(ctx: Context, options: ResolvedCompressionOption
     return false;
   }
 
-  // Check custom filter
   if (options.filter && !options.filter(ctx)) {
     return false;
   }
@@ -93,13 +84,6 @@ function isCompressionCandidate(ctx: Context, options: ResolvedCompressionOption
   return true;
 }
 
-/**
- * Whether the response headers allow compression.
- *
- * @param response - The outgoing response view
- * @param options - Resolved options
- * @returns Whether compression should be applied
- */
 function shouldCompressResponse(
   response: OutgoingResponseView,
   options: ResolvedCompressionOptions
@@ -112,13 +96,11 @@ function shouldCompressResponse(
     return false;
   }
 
-  // Check if already encoded
   const contentEncoding = response.header('content-encoding');
   if (contentEncoding && contentEncoding !== 'identity') {
     return false;
   }
 
-  // Check content type
   const contentType = response.header('content-type');
 
   return isCompressible(contentType, {
@@ -167,10 +149,6 @@ function applyBreachMitigation(ctx: Context): void {
   const paddingLength = Math.floor(Math.random() * 256) + 1;
   ctx.set('X-Pad', 'x'.repeat(paddingLength));
 }
-
-// ============================================================================
-// Main Middleware
-// ============================================================================
 
 /**
  * Create compression middleware.
@@ -222,14 +200,12 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     ctx: Context,
     next?: () => Promise<void>
   ): Promise<void> {
-    // Call next middleware first
     if (next) {
       await next();
     } else if ((ctx as { next?: () => Promise<void> }).next) {
       await (ctx as { next: () => Promise<void> }).next();
     }
 
-    // Check if we should compress
     if (!isCompressionCandidate(ctx, opts)) {
       return;
     }
@@ -253,7 +229,6 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
       return;
     }
 
-    // Negotiate encoding
     const acceptEncoding = ctx.get('accept-encoding');
     const encoding = selectEncoding(acceptEncoding, opts);
 
@@ -265,7 +240,6 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     const data = bodyToBytes(outgoingBody);
     const bodySize = data.length;
 
-    // Check threshold
     if (bodySize < opts.threshold) {
       return;
     }
@@ -276,19 +250,15 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     }
 
     try {
-      // Compress
       const result = await compress(data, encoding, { level: opts.level });
 
-      // Set response headers
       ctx.set('Content-Encoding', encoding);
 
-      // Update Vary header
       const vary = outgoing.header('vary');
       if (!vary?.toLowerCase().includes('accept-encoding')) {
         ctx.set('Vary', vary ? `${vary}, ${VARY_HEADER}` : VARY_HEADER);
       }
 
-      // Store compression info in state
       if (ctx.state) {
         ctx.state.compression = result.info;
       }
@@ -311,10 +281,6 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     }
   };
 }
-
-// ============================================================================
-// Convenience Middleware
-// ============================================================================
 
 /**
  * Gzip-only compression middleware.
@@ -384,10 +350,6 @@ export function brotli(
     brotli: true,
   });
 }
-
-// ============================================================================
-// Helper Functions
-// ============================================================================
 
 /**
  * Get compression info from context state.

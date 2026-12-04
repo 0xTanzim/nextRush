@@ -39,20 +39,17 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
       const prefixes = ['/api/v1', '/api/v2', '/internal'];
 
       for (const prefix of prefixes) {
-        // Param route
         const m1 = router.match('GET', `${prefix}/users/123`);
         expect(m1).not.toBeNull();
         expect(m1?.handler).toBe(userHandler);
         expect(m1?.params.userId).toBe('123');
 
-        // Multi-param route
         const m2 = router.match('GET', `${prefix}/users/123/posts/456`);
         expect(m2).not.toBeNull();
         expect(m2?.handler).toBe(userPostHandler);
         expect(m2?.params.userId).toBe('123');
         expect(m2?.params.postId).toBe('456');
 
-        // Wildcard route
         const m3 = router.match('GET', `${prefix}/assets/css/main.css`);
         expect(m3).not.toBeNull();
         expect(m3?.handler).toBe(assetsHandler);
@@ -82,28 +79,24 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
       const executionOrder: string[] = [];
 
-      // Parent router middleware
       parentRouter.use(async (_ctx, next) => {
         executionOrder.push('parent-mw-enter');
         if (next) await next();
         executionOrder.push('parent-mw-exit');
       });
 
-      // Sub-router middleware 1
       subRouter.use(async (_ctx, next) => {
         executionOrder.push('sub-mw1-enter');
         if (next) await next();
         executionOrder.push('sub-mw1-exit');
       });
 
-      // Sub-router middleware 2
       subRouter.use(async (_ctx, next) => {
         executionOrder.push('sub-mw2-enter');
         if (next) await next();
         executionOrder.push('sub-mw2-exit');
       });
 
-      // Route-level middleware
       const routeMw: Middleware = async (_ctx, next) => {
         executionOrder.push('route-mw-enter');
         if (next) await next();
@@ -118,7 +111,6 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
       const dispatch = parentRouter.routes();
 
-      // Test execution order on /api/action
       executionOrder.length = 0;
       const ctxApi = {
         method: 'GET',
@@ -141,7 +133,6 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
         'parent-mw-exit',
       ]);
 
-      // Test execution order on /v1/action (must be identical)
       executionOrder.length = 0;
       const ctxV1 = {
         method: 'GET',
@@ -177,7 +168,6 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
       expect(router.match('GET', '/a/test')).not.toBeNull();
       expect(router.match('GET', '/b/test')).not.toBeNull();
 
-      // Mutable array test
       const mutablePrefixes = ['/x', '/y'];
       const sub2 = createRouter();
       sub2.get('/test2', vi.fn());

@@ -43,12 +43,10 @@ describe('Tier 1: Feature Coverage', () => {
 
       app.route(['/api', '/v1'], subRouter);
 
-      // Verify prefix 1: /api/users
       const resApi = await unwrapResponse(app.fetch(createRequest('/api/users')));
       expect(resApi.status).toBe(200);
       expect(resApi.json()).toEqual({ users: ['alice', 'bob'] });
 
-      // Verify prefix 2: /v1/users
       const resV1 = await unwrapResponse(app.fetch(createRequest('/v1/users')));
       expect(resV1.status).toBe(200);
       expect(resV1.json()).toEqual({ users: ['alice', 'bob'] });
@@ -127,10 +125,8 @@ describe('Tier 1: Feature Coverage', () => {
 
       leafRouter.get('/metrics', (ctx) => ctx.json({ status: 'ok', active: true }));
 
-      // Mount leafRouter on adminRouter under dual prefixes
       adminRouter.mount(['/admin', '/internal'], leafRouter);
 
-      // Mount adminRouter on app under dual prefixes
       app.route(['/api', '/v1'], adminRouter);
 
       const validPaths = [
@@ -213,7 +209,6 @@ describe('Tier 1: Feature Coverage', () => {
       expect(res.json()).toEqual({ secret: 'cf-secret-xyz', kvVal: 'value_for_hello' });
       expect(ctx.scheduledPromises.length).toBe(1);
 
-      // Await the scheduled promise in the mock execution context
       await Promise.all(ctx.scheduledPromises);
       expect(backgroundExecuted).toBe(true);
     });

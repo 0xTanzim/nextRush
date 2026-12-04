@@ -8,10 +8,6 @@
 
 import type { Context, Middleware } from '@nextrush/types';
 
-// ============================================================================
-// Core Types
-// ============================================================================
-
 /**
  * Compression encoding types.
  */
@@ -27,10 +23,6 @@ export type CompressionAlgorithm = CompressionEncoding;
  * Note: 'br' is non-standard and not widely supported in Web Compression Streams.
  */
 export type WebCompressionFormat = 'gzip' | 'deflate' | 'deflate-raw';
-
-// ============================================================================
-// Options Types
-// ============================================================================
 
 /**
  * Compression middleware options.
@@ -134,23 +126,15 @@ export interface ResolvedCompressionOptions {
   breachMitigation: boolean;
 }
 
-// ============================================================================
-// Compression Info
-// ============================================================================
-
 /**
  * Information about a compression operation.
  */
 export interface CompressionInfo {
-  /** The encoding used */
   encoding: CompressionEncoding;
-  /** Original size in bytes */
   originalSize: number;
-  /** Compressed size in bytes */
   compressedSize: number;
   /** Compression ratio (compressed/original) */
   ratio: number;
-  /** Time taken to compress in milliseconds */
   duration?: number;
 }
 
@@ -158,23 +142,15 @@ export interface CompressionInfo {
  * Result of a compression operation.
  */
 export interface CompressionResult {
-  /** Compressed data */
   data: Uint8Array;
-  /** Compression info */
   info: CompressionInfo;
 }
-
-// ============================================================================
-// Negotiation Types
-// ============================================================================
 
 /**
  * Parsed Accept-Encoding entry.
  */
 export interface AcceptEncodingEntry {
-  /** Encoding name */
   encoding: string;
-  /** Quality value (0-1) */
   quality: number;
 }
 
@@ -184,13 +160,8 @@ export interface AcceptEncodingEntry {
 export interface NegotiationResult {
   /** Selected encoding, or null if none suitable */
   encoding: CompressionEncoding | null;
-  /** All accepted encodings with quality values */
   accepted: AcceptEncodingEntry[];
 }
-
-// ============================================================================
-// Middleware Types
-// ============================================================================
 
 /**
  * Compression middleware function.
@@ -201,44 +172,26 @@ export type CompressionMiddleware = Middleware;
  * Context state added by compression middleware.
  */
 export interface CompressionState {
-  /** Information about the compression applied */
   compression?: CompressionInfo;
 }
-
-// ============================================================================
-// Runtime Detection
-// ============================================================================
 
 /**
  * Runtime capabilities for compression.
  */
 export interface RuntimeCapabilities {
-  /** Web Compression Streams API available */
   hasCompressionStreams: boolean;
-  /** Node.js zlib available */
   hasNodeZlib: boolean;
-  /** Brotli compression available */
   hasBrotli: boolean;
   /** Current runtime name */
   runtime: 'node' | 'bun' | 'deno' | 'edge' | 'browser' | 'unknown';
 }
 
-// ============================================================================
-// Error Types
-// ============================================================================
-
 /**
  * Compression error with additional context.
  */
 export class CompressionError extends Error {
-  /**
-   * Error code for programmatic handling.
-   */
   readonly code: string;
 
-  /**
-   * The encoding that was being used when the error occurred.
-   */
   readonly encoding?: CompressionEncoding;
 
   constructor(message: string, code: string, encoding?: CompressionEncoding) {

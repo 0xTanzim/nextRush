@@ -28,9 +28,6 @@ import { findEntry, loadConfig, validateDecoratorConfig } from '../utils/config.
 import { banner, clear, error, info, log, warn } from '../utils/logger.js';
 import { detectProjectRuntime } from './dev-helpers.js';
 
-/**
- * Development server options
- */
 export interface DevOptions {
   /** Entry file path */
   entry?: string;
@@ -73,19 +70,15 @@ export async function dev(entry?: string, options: DevOptions = {}): Promise<Spa
   const port = options.port ?? (parseInt(process.env.PORT ?? '8080', 10) || 8080);
   const cwd = getCwd();
 
-  // Clear screen unless disabled
   if (options.clearScreen !== false) {
     clear();
   }
 
-  // Get runtime info for banner (CLI process runtime)
   const runtimeInfo = getRuntimeInfo();
   const cliRuntime = detectRuntime();
 
-  // Detect project's target runtime from adapter dependency
   const targetRuntime = detectProjectRuntime();
 
-  // Show banner
   banner('Dev Server');
   info('Runtime', `${runtimeInfo.runtime} v${runtimeInfo.version}`);
   info('Entry', resolvedEntry);
@@ -97,7 +90,6 @@ export async function dev(entry?: string, options: DevOptions = {}): Promise<Spa
     log(`ℹ Target runtime: ${targetRuntime} (detected from project adapter)`);
   }
 
-  // Validate entry file exists
   const entryPath = resolvePath(cwd, resolvedEntry);
   if (!existsSync(entryPath)) {
     error(`Entry file not found: ${resolvedEntry}`);
@@ -116,7 +108,6 @@ export async function dev(entry?: string, options: DevOptions = {}): Promise<Spa
     explicitWatchPaths.length > 0 ? explicitWatchPaths.join(', ') : 'imported files (auto)';
   info('Watching', watchDisplay);
 
-  // Show runtime-specific info
   if (runtimeInfo.needsSwc) {
     log('Using SWC for TypeScript + decorator metadata support');
 
@@ -129,7 +120,7 @@ export async function dev(entry?: string, options: DevOptions = {}): Promise<Spa
     log(`${runtimeInfo.runtime} has native TypeScript support`);
   }
 
-  log(''); // Blank line
+  log('');
 
   // Warn if explicit watch paths were given on Bun (unsupported there).
   const warnUnsupported =
@@ -152,7 +143,6 @@ export async function dev(entry?: string, options: DevOptions = {}): Promise<Spa
     }
   }
 
-  // Prepare environment
   const env: Record<string, string> = {
     PORT: String(port),
     NODE_ENV: 'development',

@@ -24,10 +24,6 @@ import type {
     VariableNode,
 } from '../template.types';
 
-// ============================================================================
-// Parser Tests
-// ============================================================================
-
 describe('Template Parser', () => {
   describe('parse()', () => {
     describe('Text Nodes', () => {
@@ -246,10 +242,6 @@ describe('Template Parser', () => {
   });
 });
 
-// ============================================================================
-// Compiler Tests
-// ============================================================================
-
 describe('Template Compiler', () => {
   describe('compile()', () => {
     it('should compile and render simple text', () => {
@@ -422,10 +414,6 @@ describe('Template Compiler', () => {
     });
   });
 });
-
-// ============================================================================
-// Helpers Tests
-// ============================================================================
 
 describe('Built-in Helpers', () => {
   describe('String Helpers', () => {
@@ -677,7 +665,6 @@ describe('Built-in Helpers', () => {
   describe('Edge Cases', () => {
     describe('truncate edge cases', () => {
       it('should handle suffix longer than target length', () => {
-        // When suffix is longer than target length, result should be just the suffix
         const result = helpers.truncate('hello world', 2, '...');
         expect(result).toBe('...');
       });
@@ -742,10 +729,6 @@ describe('Built-in Helpers', () => {
   });
 });
 
-// ============================================================================
-// Engine Tests
-// ============================================================================
-
 describe('Template Engine', () => {
   describe('createEngine()', () => {
     it('should create engine with defaults', () => {
@@ -782,10 +765,6 @@ describe('Template Engine', () => {
     });
   });
 });
-
-// ============================================================================
-// Integration Tests
-// ============================================================================
 
 describe('Integration Tests', () => {
   it('should render a page with partials', async () => {
@@ -857,10 +836,6 @@ describe('Integration Tests', () => {
     expect(result).toContain('<p>Carol - Lead Designer</p>');
   });
 });
-
-// ============================================================================
-// Advanced Edge Cases Tests
-// ============================================================================
 
 describe('Advanced Edge Cases', () => {
   describe('Nested Blocks', () => {
@@ -995,10 +970,6 @@ describe('Advanced Edge Cases', () => {
   });
 });
 
-// ============================================================================
-// Async Rendering Tests
-// ============================================================================
-
 describe('Async Rendering', () => {
   it('should render async with renderAsync', async () => {
     const template = compile('Hello {{name}}!');
@@ -1025,10 +996,6 @@ describe('Async Rendering', () => {
     expect(result).toBe('123');
   });
 });
-
-// ============================================================================
-// Security Tests
-// ============================================================================
 
 describe('Security', () => {
   describe('XSS Prevention', () => {
@@ -1166,10 +1133,6 @@ describe('Security', () => {
   });
 });
 
-// ============================================================================
-// Helper Combinations Tests
-// ============================================================================
-
 describe('Helper Combinations', () => {
   it('should chain string helpers', () => {
     const template = compile('{{name | trim | upper | truncate 5 "..."}}');
@@ -1193,10 +1156,6 @@ describe('Helper Combinations', () => {
     expect(template.render({ active: false })).toBe('No');
   });
 });
-
-// ============================================================================
-// Engine Advanced Tests
-// ============================================================================
 
 describe('Engine Advanced', () => {
   it('should handle multiple partials in same template', async () => {
@@ -1247,10 +1206,6 @@ describe('Engine Advanced', () => {
   });
 });
 
-// ============================================================================
-// Error Handling Tests
-// ============================================================================
-
 describe('Error Handling', () => {
   describe('Parse Errors', () => {
     it('should throw on unclosed variable tag', () => {
@@ -1297,10 +1252,6 @@ describe('Error Handling', () => {
     });
   });
 });
-
-// ============================================================================
-// Real-World Scenarios Tests
-// ============================================================================
 
 describe('Real-World Scenarios', () => {
   it('should render an email template', () => {
@@ -1416,10 +1367,6 @@ describe('Real-World Scenarios', () => {
     expect(result).toContain('<td>3</td>');
   });
 });
-
-// ============================================================================
-// Performance Tests
-// ============================================================================
 
 describe('Performance', () => {
   it('should compile templates efficiently', () => {

@@ -146,7 +146,7 @@ describe('compose', () => {
       const middleware: Middleware[] = [
         async (_ctx, next) => {
           await next();
-          await next(); // Second call should throw
+          await next();
         },
       ];
 
@@ -271,10 +271,8 @@ describe('compose: double-response warning', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const ctx = createMockContext();
-    // Simulate: middleware sets responded = true, then calls next()
     const middleware: Middleware[] = [
       async (c, next) => {
-        // Simulate sending a response
         (c as { responded: boolean }).responded = true;
         await next();
       },

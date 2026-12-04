@@ -111,12 +111,10 @@ export class Application {
     this.container = options.container;
   }
 
-  /** Check if running in production */
   get isProduction(): boolean {
     return this.options.env === 'production';
   }
 
-  /** Check if app is running */
   get isRunning(): boolean {
     return (this._flags & 1) !== 0;
   }
@@ -130,7 +128,6 @@ export class Application {
     return (this._flags & 2) !== 0;
   }
 
-  /** Get middleware count */
   get middlewareCount(): number {
     return this.middlewareStack.length;
   }
@@ -143,7 +140,6 @@ export class Application {
     return this.middlewareStack.length === 1 && this.middlewareStack[0] === this._rootRoutesMiddleware;
   }
 
-  /** Get registered extension count */
   get extensionCount(): number {
     return this.extensions.length;
   }
@@ -212,32 +208,26 @@ export class Application {
     return this;
   }
 
-  /** Register a GET route on the app-owned router. */
   get(path: string, ...entries: RouteEntry[]): this {
     return this._verb('get', path, entries);
   }
 
-  /** Register a POST route on the app-owned router. */
   post(path: string, ...entries: RouteEntry[]): this {
     return this._verb('post', path, entries);
   }
 
-  /** Register a PUT route on the app-owned router. */
   put(path: string, ...entries: RouteEntry[]): this {
     return this._verb('put', path, entries);
   }
 
-  /** Register a PATCH route on the app-owned router. */
   patch(path: string, ...entries: RouteEntry[]): this {
     return this._verb('patch', path, entries);
   }
 
-  /** Register a DELETE route on the app-owned router. */
   delete(path: string, ...entries: RouteEntry[]): this {
     return this._verb('delete', path, entries);
   }
 
-  /** Register a HEAD route on the app-owned router. */
   head(path: string, ...entries: RouteEntry[]): this {
     return this._verb('head', path, entries);
   }
@@ -380,12 +370,6 @@ export class Application {
   }
 }
 
-/**
- * Create a new Application instance
- *
- * @param options - Application options
- * @returns New Application instance
- */
 export function createApp(options?: ApplicationOptions): Application {
   return new Application(options);
 }

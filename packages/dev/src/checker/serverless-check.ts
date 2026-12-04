@@ -31,12 +31,10 @@ export function detectTopLevelAwait(content: string): TopLevelAwaitCheckResult {
     if (rawLine === undefined) continue;
     const trimmed = rawLine.trim();
 
-    // Skip empty lines and single-line comments
     if (trimmed === '' || trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*')) {
       continue;
     }
 
-    // If at root scope (braceDepth === 0) and contains await
     if (braceDepth === 0 && /\bawait\s+/.test(trimmed)) {
       // Ignore if line defines an inline async function
       const isAsyncDeclaration = /async\s+(function|\([^)]*\)\s*=>|[a-zA-Z0-9_$]+\s*=>)/.test(trimmed);
@@ -45,7 +43,6 @@ export function detectTopLevelAwait(content: string): TopLevelAwaitCheckResult {
       }
     }
 
-    // Update block brace depth
     for (const char of rawLine) {
       if (char === '{') {
         braceDepth++;

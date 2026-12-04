@@ -26,10 +26,6 @@ import type {
   TimingResult,
 } from './types';
 
-// ============================================================================
-// Validation
-// ============================================================================
-
 /**
  * HTTP token characters per RFC 7230 §3.2.6.
  */
@@ -62,10 +58,6 @@ function validateSuffix(value: string): void {
   }
 }
 
-// ============================================================================
-// Internal Utilities
-// ============================================================================
-
 /**
  * Clamps precision to valid range [0, MAX_PRECISION].
  */
@@ -79,8 +71,8 @@ function clampPrecision(value: number): number {
  */
 function sanitizeDescription(desc: string): string {
   return desc
-    .replace(/[\x00-\x1F\x7F]/g, '') // Remove control characters
-    .replace(/"/g, '\\"'); // Escape quotes
+    .replace(/[\x00-\x1F\x7F]/g, '')
+    .replace(/"/g, '\\"');
 }
 
 /**
@@ -91,17 +83,10 @@ function sanitizeMetricName(name: string): string {
   return name.replace(/[^\w!#$%&'*+.^`|~-]/g, '');
 }
 
-/**
- * Formats a duration value to a fixed-width decimal string.
- */
 function formatFixed(value: number, precision: number, factor: number): string {
   const rounded = Math.round(value * factor) / factor;
   return rounded.toFixed(precision);
 }
-
-// ============================================================================
-// Timer Middleware
-// ============================================================================
 
 /**
  * Creates response time middleware.
@@ -280,10 +265,6 @@ export function detailedTimer(options: DetailedTimerOptions = {}): NextrushMiddl
 export function responseTime(options: TimerOptions = {}): NextrushMiddleware {
   return timer(options);
 }
-
-// ============================================================================
-// Server-Timing Middleware
-// ============================================================================
 
 /**
  * Creates Server-Timing middleware.

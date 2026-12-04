@@ -135,7 +135,6 @@ export function setNestedValue(
     return;
   }
 
-  // Navigate/create the nested structure down to the parent of the last part
   let current: Record<string, unknown> = obj;
 
   for (let i = 0; i < parts.length - 1; i++) {
@@ -154,7 +153,6 @@ export function setNestedValue(
     const isNextNumeric = nextPart !== undefined && /^\d+$/.test(nextPart);
     const existing = current[part];
 
-    // Create an object/array to traverse into when missing or a primitive
     if (typeof existing !== 'object' || existing === null) {
       current[part] = isNextNumeric ? [] : createUrlEncodedBag();
     }
@@ -167,7 +165,6 @@ export function setNestedValue(
     return;
   }
 
-  // key[] → append to (or create) an array at the final key
   if (isArrayPush) {
     const existing = current[lastPart];
     if (Array.isArray(existing)) {
@@ -207,7 +204,6 @@ export function parseUrlEncoded(
 ): ParsedUrlEncoded {
   const result = createUrlEncodedBag();
 
-  // Handle empty string
   const len = str.length;
   if (!str || len === 0) {
     return result;

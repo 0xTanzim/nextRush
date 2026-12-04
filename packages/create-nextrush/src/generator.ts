@@ -49,7 +49,6 @@ export function generateProject(options: ProjectOptions): FileMap {
     files.set('deno.json', generateDenoJson(options));
   }
 
-  // Style-specific source files
   const styleFiles = generateStyleFiles(options);
   for (const [path, content] of styleFiles) {
     files.set(path, content);

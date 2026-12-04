@@ -7,10 +7,6 @@
  * @packageDocumentation
  */
 
-// ============================================================================
-// Context Types
-// ============================================================================
-
 /**
  * Middleware function type for compatibility with NextRush.
  *
@@ -46,10 +42,6 @@ export interface HelmetContext {
  * @deprecated Use `Middleware` from `@nextrush/types` instead.
  */
 export type HelmetMiddleware = (ctx: HelmetContext, next?: () => Promise<void>) => Promise<void>;
-
-// ============================================================================
-// Content Security Policy Types
-// ============================================================================
 
 /**
  * CSP source values that can be used in directives.
@@ -206,10 +198,6 @@ export interface ContentSecurityPolicyOptions {
   useDefaults?: boolean;
 }
 
-// ============================================================================
-// Strict Transport Security Types
-// ============================================================================
-
 /**
  * Strict Transport Security options.
  */
@@ -226,10 +214,6 @@ export interface StrictTransportSecurityOptions {
   preload?: boolean;
 }
 
-// ============================================================================
-// Referrer Policy Types
-// ============================================================================
-
 /**
  * Valid Referrer-Policy values.
  */
@@ -242,10 +226,6 @@ export type ReferrerPolicyValue =
   | 'strict-origin'
   | 'strict-origin-when-cross-origin'
   | 'unsafe-url';
-
-// ============================================================================
-// Cross-Origin Policy Types
-// ============================================================================
 
 /**
  * Cross-Origin-Embedder-Policy values.
@@ -265,10 +245,6 @@ export type CrossOriginOpenerPolicyValue =
  * Cross-Origin-Resource-Policy values.
  */
 export type CrossOriginResourcePolicyValue = 'same-origin' | 'same-site' | 'cross-origin';
-
-// ============================================================================
-// Permissions Policy Types
-// ============================================================================
 
 /**
  * Known Permissions-Policy feature names.
@@ -318,10 +294,6 @@ export type PermissionsPolicyDirectives = Partial<
 > &
   Record<string, PermissionsPolicyAllowlist[] | undefined>;
 
-// ============================================================================
-// Clear-Site-Data Types
-// ============================================================================
-
 /**
  * Clear-Site-Data directive values.
  */
@@ -331,10 +303,6 @@ export type ClearSiteDataValue =
   | '"storage"'
   | '"executionContexts"'
   | '"*"';
-
-// ============================================================================
-// Main Options Types
-// ============================================================================
 
 /**
  * Comprehensive Helmet configuration options.

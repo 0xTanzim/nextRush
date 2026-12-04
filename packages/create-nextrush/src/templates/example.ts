@@ -20,7 +20,6 @@ export const EXAMPLE_CONTRACT = {
   supportedRuntimes: ['node', 'bun', 'deno'] as const,
 };
 
-/** Returns true when the example is supported for the given options. */
 export function exampleSupported(options: ProjectOptions): boolean {
   if (options.example !== 'secure-api') return false;
   return (

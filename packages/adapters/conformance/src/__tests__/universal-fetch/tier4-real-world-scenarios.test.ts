@@ -66,7 +66,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
     app.route('/v2', v2Router);
     app.route(['/internal', '/_ops'], opsRouter);
 
-    // Verify v1 routes on both /api and /v1
     const resApi = await unwrapResponse(app.fetch(createRequest('/api/users/u-42')));
     expect(resApi.json()).toEqual({
       version: 'v1',
@@ -83,7 +82,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       deprecated: true,
     });
 
-    // Verify v2 route on /v2
     const resV2 = await unwrapResponse(app.fetch(createRequest('/v2/users/u-42')));
     expect(resV2.json()).toEqual({
       version: 'v2',
@@ -92,12 +90,10 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       deprecated: false,
     });
 
-    // Verify internal ops unauthorized
     const resForbidden = await unwrapResponse(app.fetch(createRequest('/internal/stats')));
     expect(resForbidden.status).toBe(403);
     expect(resForbidden.json()).toEqual({ error: 'Forbidden: Internal Ops only' });
 
-    // Verify internal ops authorized on both prefixes
     for (const prefix of ['/internal', '/_ops']) {
       const resAllowed = await unwrapResponse(
         app.fetch(
@@ -117,7 +113,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       proxy: 1, // Trust Cloudflare edge proxy
     });
 
-    // Mock KV storage
     const kvStore = new Map<string, string>();
     kvStore.set('session:tok_123', JSON.stringify({ userId: 'usr_abc', role: 'admin' }));
 
@@ -169,7 +164,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       clientIp: '203.0.113.195',
     });
 
-    // Verify background telemetry flushed via ctx.waitUntil
     await Promise.all(ctx.scheduledPromises);
     expect(metricsFlushed).toEqual([
       'session_validated_for_tok_123_from_203.0.113.195',
@@ -179,7 +173,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
   it('TC-4.3: Bun High-Performance Edge Service Export Pattern (export default app;)', async () => {
     const app = createUniversalApp();
 
-    // High throughput synchronous route
     app.get('/api/lookup/:code', (ctx) => {
       const code = ctx.params.code;
       return ctx.json({
@@ -193,7 +186,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
     const bunApp = { default: app };
     const bunServer = createMockBunServer('172.16.0.45');
 
-    // Single synchronous fetch call
     const req = createRequest('/api/lookup/ABC-999');
     const syncRes = bunApp.default.fetch(req, bunServer);
 
@@ -262,7 +254,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
     const app = createApp();
     const tenantRouter = new Router();
 
-    // Tenant scoped routes
     tenantRouter.get('/:tenantId/dashboard', (ctx) => {
       const tenantId = ctx.params.tenantId;
       return ctx.json({
@@ -282,12 +273,10 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       });
     });
 
-    // Mount tenant router across 3 ingress alias paths
     app.route(['/app', '/tenant', '/workspace'], tenantRouter);
 
     const aliases = ['/app', '/tenant', '/workspace'];
     for (const alias of aliases) {
-      // 1. GET dashboard
       const getRes = await unwrapResponse(
         app.fetch(createRequest(`${alias}/acme_corp/dashboard`))
       );
@@ -298,7 +287,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
         features: ['analytics', 'billing'],
       });
 
-      // 2. POST settings
       const postRes = await unwrapResponse(
         app.fetch(
           createRequest(`${alias}/acme_corp/settings`, {

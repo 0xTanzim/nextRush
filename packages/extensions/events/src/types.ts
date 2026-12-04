@@ -1,10 +1,4 @@
 /**
- * @nextrush/events - Type definitions
- *
- * Simple, type-safe event system for NextRush v4.
- */
-
-/**
  * Maximum allowed length for event names.
  * Prevents memory issues from extremely long event names.
  */
@@ -16,11 +10,6 @@ export const MAX_EVENT_NAME_LENGTH = 256;
  */
 export const VALID_PROPERTY_NAME = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/;
 
-/**
- * Event handler function type.
- *
- * @template T - Event data type
- */
 export type EventHandler<T = unknown> = (data: T) => void | Promise<void>;
 
 /**
@@ -45,14 +34,8 @@ export interface HandlerEntry<T = unknown> {
  */
 export type EventMap = Record<string, unknown>;
 
-/**
- * Extract event names from an event map.
- */
 export type EventNames<T extends EventMap> = keyof T & string;
 
-/**
- * Options for creating an event emitter.
- */
 export interface EventEmitterOptions {
   /**
    * Maximum listeners per event before warning.
@@ -76,9 +59,6 @@ export interface EventEmitterOptions {
   onError?: (error: Error, eventName: string) => void;
 }
 
-/**
- * Default options for the event emitter.
- */
 export const DEFAULT_EMITTER_OPTIONS: Required<
   Omit<EventEmitterOptions, 'onError'>
 > = {
@@ -97,30 +77,10 @@ export type Unsubscribe = () => void;
  * @template T - Event map type
  */
 export interface TypedEventEmitter<T extends EventMap = EventMap> {
-  /**
-   * Subscribe to an event.
-   *
-   * @param event - Event name
-   * @param handler - Event handler
-   * @returns Unsubscribe function
-   */
   on<K extends EventNames<T>>(event: K, handler: EventHandler<T[K]>): Unsubscribe;
 
-  /**
-   * Subscribe to an event once.
-   *
-   * @param event - Event name
-   * @param handler - Event handler
-   * @returns Unsubscribe function
-   */
   once<K extends EventNames<T>>(event: K, handler: EventHandler<T[K]>): Unsubscribe;
 
-  /**
-   * Unsubscribe from an event.
-   *
-   * @param event - Event name
-   * @param handler - Event handler to remove
-   */
   off<K extends EventNames<T>>(event: K, handler: EventHandler<T[K]>): void;
 
   /**
@@ -146,19 +106,8 @@ export interface TypedEventEmitter<T extends EventMap = EventMap> {
    */
   clear(event?: string): void;
 
-  /**
-   * Get all event names with registered handlers.
-   *
-   * @returns Array of event names
-   */
   eventNames(): string[];
 
-  /**
-   * Get all handlers for an event.
-   *
-   * @param event - Event name
-   * @returns Array of handler functions
-   */
   listeners<K extends EventNames<T>>(event: K): EventHandler<T[K]>[];
 
   /**
@@ -177,10 +126,5 @@ export interface TypedEventEmitter<T extends EventMap = EventMap> {
    */
   setMaxListeners(n: number): this;
 
-  /**
-   * Get the maximum listeners setting.
-   *
-   * @returns Maximum listeners
-   */
   getMaxListeners(): number;
 }

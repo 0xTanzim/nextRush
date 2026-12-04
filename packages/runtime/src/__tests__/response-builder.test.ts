@@ -340,7 +340,6 @@ describe('WebResponseBuilder', () => {
   });
 });
 
-// ===========================================================================
 // HP-15-web — set-cookie detection gated behind a constant-time pre-check
 //
 // OpenSpec change `web-adapters-context-response-microtrims`: `set()` must
@@ -348,7 +347,6 @@ describe('WebResponseBuilder', () => {
 // first-char pre-check BEFORE `field.toLowerCase()`, so a non-cookie header
 // allocates no lowercased string. `assertHeaderSafe` and the array-value
 // delete+append branch are unchanged.
-// ===========================================================================
 
 describe('WebResponseBuilder.set — HP-15-web set-cookie pre-check', () => {
   afterEach(() => {

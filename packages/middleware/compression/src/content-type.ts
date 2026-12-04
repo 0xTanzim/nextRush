@@ -11,10 +11,6 @@ import {
     DEFAULT_EXCLUDED_TYPES,
 } from './constants.js';
 
-// ============================================================================
-// Content Type Matching
-// ============================================================================
-
 /**
  * Match a content type against a pattern.
  *
@@ -39,20 +35,17 @@ export function matchesPattern(
   contentType: string,
   pattern: string
 ): boolean {
-  // Exact match
   if (pattern === contentType) {
     return true;
   }
 
-  // Prefix wildcard: 'text/*' matches 'text/html', 'text/plain', etc.
   if (pattern.endsWith('/*')) {
-    const prefix = pattern.slice(0, -1); // 'text/'
+    const prefix = pattern.slice(0, -1);
     return contentType.startsWith(prefix);
   }
 
-  // Suffix wildcard: '*/json' matches 'application/json', 'text/json', etc.
   if (pattern.startsWith('*/')) {
-    const suffix = pattern.slice(1); // '/json'
+    const suffix = pattern.slice(1);
     return contentType.endsWith(suffix);
   }
 
@@ -78,10 +71,6 @@ export function matchesAnyPattern(
   return false;
 }
 
-// ============================================================================
-// Compressibility Detection
-// ============================================================================
-
 /**
  * Extract the MIME type from a Content-Type header value.
  *
@@ -103,7 +92,6 @@ export function extractMimeType(
     return null;
   }
 
-  // Split on semicolon to remove parameters
   const [mimeType] = contentType.split(';');
   return mimeType?.trim().toLowerCase() || null;
 }
@@ -147,7 +135,6 @@ export function isCompressible(
     return false;
   }
 
-  // Check if it matches compressible patterns
   return matchesAnyPattern(mimeType, includePatterns);
 }
 
@@ -168,10 +155,6 @@ export function isAlreadyCompressed(
 
   return matchesAnyPattern(mimeType, DEFAULT_EXCLUDED_TYPES);
 }
-
-// ============================================================================
-// Content Type Categories
-// ============================================================================
 
 /**
  * Check if a content type is text-based.

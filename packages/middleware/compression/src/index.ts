@@ -33,10 +33,6 @@
  * ```
  */
 
-// ============================================================================
-// Middleware Exports (Primary API)
-// ============================================================================
-
 export {
   brotli,
   compression,
@@ -48,10 +44,6 @@ export {
 } from './middleware.js';
 
 export { compression as default } from './middleware.js';
-
-// ============================================================================
-// Compressor Exports
-// ============================================================================
 
 export {
   compress,
@@ -65,10 +57,6 @@ export {
   resetCapabilities,
 } from './compressor.js';
 
-// ============================================================================
-// Content Negotiation Exports
-// ============================================================================
-
 export {
   acceptsCompression,
   getAcceptedEncodings,
@@ -78,10 +66,6 @@ export {
   parseAcceptEncoding,
   selectEncoding,
 } from './negotiation.js';
-
-// ============================================================================
-// Content Type Detection Exports
-// ============================================================================
 
 export {
   extractMimeType,
@@ -93,10 +77,6 @@ export {
   matchesAnyPattern,
   matchesPattern,
 } from './content-type.js';
-
-// ============================================================================
-// Constants Exports
-// ============================================================================
 
 export {
   COMPRESSION_ENCODINGS,
@@ -114,10 +94,6 @@ export {
   NO_COMPRESS_STATUS_CODES,
   VARY_HEADER,
 } from './constants.js';
-
-// ============================================================================
-// Type Exports
-// ============================================================================
 
 export type {
   AcceptEncodingEntry,

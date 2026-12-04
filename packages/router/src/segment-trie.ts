@@ -25,7 +25,6 @@ export const NodeType = {
   WILDCARD: 2,
 } as const;
 
-/** Node type numeric union. */
 export type NodeType = (typeof NodeType)[keyof typeof NodeType];
 
 export const BIT_WILDCARD = 1 << 28;
@@ -40,13 +39,8 @@ export function methodToId(method: string): number {
   return idx < 0 ? -1 : idx + 2;
 }
 
-/**
- * Segment trie node
- */
 export interface TrieNode {
-  /** Path segment for this node */
   segment: string;
-  /** Node type */
   type: NodeType;
   /** Static child nodes keyed by whole path segment (e.g. `users`), not the first character */
   children: Map<string, TrieNode>;
@@ -58,9 +52,7 @@ export interface TrieNode {
   getEntry?: HandlerEntry;
   /** Direct monomorphic POST slot avoiding Map lookup on POST param/trie routes. */
   postEntry?: HandlerEntry;
-  /** Wildcard child if any */
   wildcardChild?: TrieNode;
-  /** Parameter child if any */
   paramChild?: TrieNode;
   /** Subtree remaining-depth bitmask (bits 0..27 exact, BIT_WILDCARD, BIT_DEEP). -1 disables pruning. */
   depthMask?: number;
@@ -273,12 +265,11 @@ export function parseSegments(path: string, caseSensitive = true): ParsedSegment
 
   for (const part of parts) {
     if (part.startsWith(':')) {
-      // Preserve the original parameter name case
       const paramName = part.slice(1);
       segments.push({
         segment: part, // Preserve original case — param nodes match any segment
         type: NodeType.PARAM,
-        paramName, // Keep original case
+        paramName,
       });
     } else if (part === '*') {
       segments.push({
@@ -297,9 +288,6 @@ export function parseSegments(path: string, caseSensitive = true): ParsedSegment
   return segments;
 }
 
-/**
- * Parsed segment structure
- */
 export interface ParsedSegment {
   segment: string;
   type: NodeType;

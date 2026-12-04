@@ -8,10 +8,6 @@
 
 import type { Middleware } from '@nextrush/types';
 
-// ============================================================================
-// Check Function
-// ============================================================================
-
 /**
  * A readiness check function.
  *
@@ -37,10 +33,6 @@ import type { Middleware } from '@nextrush/types';
  */
 export type CheckFn = (signal?: AbortSignal) => boolean | Promise<boolean>;
 
-// ============================================================================
-// Options
-// ============================================================================
-
 /**
  * Configuration options for the health middleware.
  */
@@ -65,10 +57,6 @@ export interface HealthOptions {
   checkTimeoutMs?: number;
 }
 
-// ============================================================================
-// Response Shape
-// ============================================================================
-
 /**
  * JSON body returned by both `/livez` and `/readyz`.
  */
@@ -81,10 +69,6 @@ export interface HealthResponseBody {
    */
   checks?: Record<string, boolean>;
 }
-
-// ============================================================================
-// Health Instance
-// ============================================================================
 
 /**
  * The object returned by {@link health}.

@@ -16,7 +16,6 @@ import {
 
 describe('HTTP Response Splitting Prevention', () => {
   it('should prevent CRLF injection in cookie values', () => {
-    // Attempt to inject headers via CRLF in value
     const maliciousValue = 'hello\r\nSet-Cookie: evil=injected';
     const cookie = serializeCookie('safe', maliciousValue);
 
@@ -33,10 +32,8 @@ describe('HTTP Response Splitting Prevention', () => {
   });
 
   it('should sanitize CRLF in parsed cookies', () => {
-    // Simulate a malicious Cookie header
     const parsed = parseCookies('name=value%0d%0aevil');
 
-    // Sanitization should remove the CRLF sequences
     expect(parsed.name).not.toContain('\r');
     expect(parsed.name).not.toContain('\n');
   });
@@ -113,23 +110,19 @@ describe('Cookie Tampering Prevention', () => {
 
 describe('Cookie Prefix Enforcement', () => {
   it('should enforce __Secure- requirements', () => {
-    // Without Secure flag should throw
     expect(() => {
       serializeCookie('__Secure-token', 'value', { secure: false });
     }).toThrow(SecurityError);
 
-    // With Secure flag should work
     const cookie = serializeCookie('__Secure-token', 'value', { secure: true });
     expect(cookie).toContain('Secure');
   });
 
   it('should enforce __Host- requirements', () => {
-    // Without Secure should throw
     expect(() => {
       serializeCookie('__Host-session', 'value', { path: '/' });
     }).toThrow(SecurityError);
 
-    // With Domain should throw
     expect(() => {
       serializeCookie('__Host-session', 'value', {
         secure: true,
@@ -138,7 +131,6 @@ describe('Cookie Prefix Enforcement', () => {
       });
     }).toThrow(SecurityError);
 
-    // Without Path=/ should throw
     expect(() => {
       serializeCookie('__Host-session', 'value', {
         secure: true,
@@ -146,7 +138,6 @@ describe('Cookie Prefix Enforcement', () => {
       });
     }).toThrow(SecurityError);
 
-    // Correct options should work
     const cookie = serializeCookie('__Host-session', 'value', {
       secure: true,
       path: '/'

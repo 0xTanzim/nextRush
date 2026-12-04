@@ -80,11 +80,9 @@ export async function buildWithDeno(entry: string, outDir: string, options: Buil
     const minify = options.minify ?? false;
     const decoratorMetadata = options.decoratorMetadata ?? true;
 
-    // Find all TypeScript files
     const files = await findTypeScriptFiles(cwd, entry);
     log(`Found ${String(files.length)} TypeScript file(s)`);
 
-    // Ensure output directory exists
     const fs = await getNodeFsPromises();
     const path = await getNodePath();
     const outPath = resolvePath(cwd, outDir);
@@ -93,7 +91,6 @@ export async function buildWithDeno(entry: string, outDir: string, options: Buil
     // Get source directory from entry to strip from output paths
     const srcDir = path.dirname(resolvePath(cwd, entry));
 
-    // Try to use @swc/core via npm: specifier
     try {
       // The specifier version comes from the actually-installed @swc/core (see
       // resolveSwcNpmSpecifier); the variable specifier keeps it opaque to the
@@ -111,10 +108,8 @@ export async function buildWithDeno(entry: string, outDir: string, options: Buil
         const outExt = mapExtension(file.ext);
         const outFile = path.join(outPath, relativePath).replace(/\.\w+$/, outExt);
 
-        // Ensure output directory exists
         await fs.mkdir(path.dirname(outFile), { recursive: true });
 
-        // Read source
         const source = await fs.readFile(file.path, 'utf-8');
 
         // Transform with SWC — options come from the shared helper (task 3.2) so this
@@ -129,10 +124,8 @@ export async function buildWithDeno(entry: string, outDir: string, options: Buil
           })
         );
 
-        // Write output
         await fs.writeFile(outFile, result.code);
 
-        // Write sourcemap
         if (sourcemap && result.map) {
           await fs.writeFile(`${outFile}.map`, result.map);
         }
@@ -145,7 +138,6 @@ export async function buildWithDeno(entry: string, outDir: string, options: Buil
 
       success(`Built ${String(files.length)} file(s) to ${outDir}/`);
 
-      // Generate declaration files
       await generateDeclarationsWithDeno(cwd, outDir, srcDir, files, Deno);
 
       return;
@@ -181,7 +173,6 @@ export async function buildWithDenoNative(
     const entryPath = resolvePath(cwd, entry);
     const outPath = resolvePath(cwd, outDir);
 
-    // Ensure output directory exists
     await globalWithDeno.Deno.mkdir(outPath, { recursive: true });
 
     warn('Copying TypeScript source directly (Deno runs TS natively)');

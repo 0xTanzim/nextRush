@@ -38,9 +38,6 @@ export interface BuildCache {
   entries: Record<string, CacheEntry>;
 }
 
-/**
- * Hash source content + relevant build options
- */
 export function hashSourceAndOptions(
   sourceContent: string,
   options: { target: string; decoratorMetadata: boolean; sourcemap: boolean; minify: boolean }
@@ -48,9 +45,6 @@ export function hashSourceAndOptions(
   return hashString(`${sourceContent}|${JSON.stringify(options)}`);
 }
 
-/**
- * Load cache from disk
- */
 export async function loadCache(cacheFile: string): Promise<BuildCache | null> {
   try {
     const fs = await import(/* @vite-ignore */ 'node:fs/promises');
@@ -68,7 +62,6 @@ export async function saveCache(cacheFile: string, cache: BuildCache): Promise<v
   const fs = await import(/* @vite-ignore */ 'node:fs/promises');
   const content = JSON.stringify(cache, null, 2);
 
-  // Write atomically: temp file + rename
   const suffix = `${String(Date.now())}.${Math.random().toString(36).slice(2, 10)}`;
   const tempPath = `${cacheFile}.${suffix}.tmp`;
 
@@ -85,9 +78,6 @@ export async function saveCache(cacheFile: string, cache: BuildCache): Promise<v
   }
 }
 
-/**
- * Check if a file is cached and valid
- */
 export function isCached(
   cache: BuildCache,
   filePath: string,
@@ -117,9 +107,6 @@ export function isCached(
   return true;
 }
 
-/**
- * Update cache entry after successful transform
- */
 export function updateCacheEntry(
   cache: BuildCache,
   filePath: string,
@@ -133,9 +120,6 @@ export function updateCacheEntry(
   };
 }
 
-/**
- * Create empty cache for new build
- */
 export function createEmptyCache(optionsHash: string): BuildCache {
   return {
     version: 1,

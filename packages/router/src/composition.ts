@@ -53,7 +53,6 @@ export function copyRoutes(
   subRouterMiddleware: Middleware[],
   addRoute: AddRouteFn
 ): void {
-  // Copy handlers at this node
   for (const [method, entry] of node.handlers) {
     // A derived HEAD entry is not copied — the parent re-derives it from the
     // GET registration below, which keeps the parent's own explicit-HEAD
@@ -76,12 +75,10 @@ export function copyRoutes(
     addRoute(method, path || '/', copiedEntries, combined);
   }
 
-  // Copy static children
   for (const [, child] of node.children) {
     copyRoutes(child, prefix, [...segments, child.segment], subRouterMiddleware, addRoute);
   }
 
-  // Copy param child
   if (node.paramChild) {
     copyRoutes(
       node.paramChild,
@@ -92,7 +89,6 @@ export function copyRoutes(
     );
   }
 
-  // Copy wildcard child
   if (node.wildcardChild) {
     copyRoutes(node.wildcardChild, prefix, [...segments, '*'], subRouterMiddleware, addRoute);
   }

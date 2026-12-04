@@ -16,10 +16,6 @@
 // hasn't supplied a custom generator — this makes that check correspond to
 // what it actually guards.
 
-// ============================================================================
-// Header Names
-// ============================================================================
-
 /**
  * Default header name for request ID.
  */
@@ -34,10 +30,6 @@ export const CORRELATION_HEADER = 'X-Correlation-Id';
  * Header name for trace ID.
  */
 export const TRACE_HEADER = 'X-Trace-Id';
-
-// ============================================================================
-// Default Values
-// ============================================================================
 
 /**
  * Default state key for storing request ID.
@@ -64,10 +56,6 @@ export const DEFAULT_MAX_LENGTH = 128;
  * Minimum reasonable ID length.
  */
 export const MIN_ID_LENGTH = 1;
-
-// ============================================================================
-// ID Generation
-// ============================================================================
 
 /**
  * Default ID generator using the global crypto.randomUUID().

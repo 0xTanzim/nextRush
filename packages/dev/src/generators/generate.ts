@@ -31,9 +31,6 @@ export function resolveGeneratorType(input: string): GeneratorType | undefined {
   return GENERATOR_ALIASES[lower];
 }
 
-/**
- * Validate the generator name.
- */
 export function validateName(name: string): string | undefined {
   if (!name) return 'Name is required.';
   if (!NAME_PATTERN.test(name)) {
@@ -78,9 +75,6 @@ export async function resolveOutputDirectory(cwd: string, type: GeneratorType, n
   return GENERATORS[type].directory;
 }
 
-/**
- * Run a single generator: validate, generate content, write to disk.
- */
 export async function generate(type: GeneratorType, name: string, cwd?: string): Promise<string> {
   const root = cwd ?? getCwd();
   const config = GENERATORS[type];
@@ -88,17 +82,14 @@ export async function generate(type: GeneratorType, name: string, cwd?: string):
   const filePath = joinPath(root, directory, `${name}${config.suffix}`);
   const dirPath = joinPath(root, directory);
 
-  // Check if file already exists
   if (await exists(filePath)) {
     throw new Error(`File already exists: ${filePath}`);
   }
 
-  // Create directory if needed
   if (!(await exists(dirPath))) {
     await mkdir(dirPath);
   }
 
-  // Generate and write
   const content = config.template(name);
   await writeFile(filePath, content);
 
@@ -216,9 +207,6 @@ export async function generateCli(args: string[]): Promise<void> {
   }
 }
 
-/**
- * Print generate command help.
- */
 export function generateHelp(): void {
   console.log(`
 \x1b[36m⚡ NextRush Generate\x1b[0m

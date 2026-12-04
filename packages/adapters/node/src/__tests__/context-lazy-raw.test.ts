@@ -103,9 +103,7 @@ afterEach(() => {
   });
 });
 
-// ===========================================================================
 // §1 ctx.raw shape + memoized identity (characterization)
-// ===========================================================================
 
 describe('HP-5: ctx.raw shape and memoized identity', () => {
   it('returns the underlying req/res', () => {
@@ -128,9 +126,7 @@ describe('HP-5: ctx.raw shape and memoized identity', () => {
   });
 });
 
-// ===========================================================================
 // §2 Lazy: no internal path reads ctx.raw (RED before HP-5)
-// ===========================================================================
 
 describe('HP-5: internal paths use private req/res, never ctx.raw', () => {
   it('[trim] json() does not read ctx.raw', () => {
@@ -178,9 +174,7 @@ describe('HP-5: internal paths use private req/res, never ctx.raw', () => {
   });
 });
 
-// ===========================================================================
 // §3 Response-method parity (characterization, real round-trip)
-// ===========================================================================
 
 describe('HP-5: response methods behave identically over private req/res', () => {
   it('json() produces a byte-identical JSON response', async () => {

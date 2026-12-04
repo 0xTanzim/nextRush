@@ -43,7 +43,6 @@ describe('dependency manifest system', () => {
   describe('package-name set derives from the manifest', () => {
     it('getAllPossiblePackageNames contains every manifest key that resolves via the registry', () => {
       const names = getAllPossiblePackageNames();
-      // Every manifest key with a registry-resolved policy must be probed.
       for (const key of getManifestPackageNames()) {
         // toolchain-sourced (typescript/vitest/@types/node/dotenv/oxlint) and pinned-literal
         // (reflect-metadata) entries are resolved by the manifest, never probed — skip.
@@ -80,7 +79,6 @@ describe('dependency manifest system', () => {
           for (const middleware of MIDDLEWARE) {
             const deps = getDependencies(createOptions({ style, runtime, middleware }));
 
-            // nextrush always present
             expect(deps.dependencies['nextrush']).toBe('^3.0.0');
 
             // dotenv for node/bun only — toolchain-sourced (^17.2.0 dev literal)
@@ -90,7 +88,6 @@ describe('dependency manifest system', () => {
               expect(deps.dependencies['dotenv']).toBe('^17.4.2');
             }
 
-            // class/full: reflect-metadata + @nextrush/class
             const isClass = style === 'class-based' || style === 'full';
             if (isClass) {
               expect(deps.dependencies['reflect-metadata']).toBe('>=0.2.0');
@@ -100,7 +97,6 @@ describe('dependency manifest system', () => {
               expect(deps.dependencies['@nextrush/class']).toBeUndefined();
             }
 
-            // devDeps: @nextrush/dev, @nextrush/types, typescript, vitest always; @types/node for node/bun
             expect(deps.devDependencies['@nextrush/dev']).toBe('^3.0.0');
             expect(deps.devDependencies['@nextrush/types']).toBe('^3.0.0');
             expect(deps.devDependencies['typescript']).toBeDefined();

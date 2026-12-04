@@ -26,16 +26,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 
-// Import middleware packages
 import { bodyParser, json, raw, text, urlencoded } from '@nextrush/body-parser';
 import { compression, deflate, gzip } from '@nextrush/compression';
 import { cors, devCors, strictCors } from '@nextrush/cors';
 import { errorHandler, notFoundHandler } from '@nextrush/errors';
 import { devHelmet, helmet, strictHelmet } from '@nextrush/helmet';
 
-// ============================================================================
-// Test Utilities
-// ============================================================================
 
 interface MockContextOptions {
   method?: string;
@@ -217,9 +213,6 @@ function createMockContext(options: MockContextOptions = {}): Context & {
   };
 }
 
-// ============================================================================
-// Body Parser Integration Tests
-// ============================================================================
 
 describe('Body Parser Middleware Integration', () => {
   describe('JSON Parser', () => {
@@ -247,19 +240,15 @@ describe('Body Parser Middleware Integration', () => {
         bodyText: '{"name":"Alice","email":"alice@example.com"}',
       });
 
-      // The json middleware reads from bodySource
       const jsonMiddleware = json();
       await jsonMiddleware(ctx as Parameters<typeof jsonMiddleware>[0], async () => {});
 
-      // Verify body was parsed (in real scenario, middleware sets ctx.body)
       expect(ctx.bodySource.text).toBeDefined();
     });
 
     it('should respect limit option', async () => {
       const smallLimitParser = json({ limit: '100b' });
 
-      // Parser should reject bodies over limit
-      // Actual behavior depends on implementation
       expect(typeof smallLimitParser).toBe('function');
     });
   });
@@ -280,7 +269,6 @@ describe('Body Parser Middleware Integration', () => {
     it('should handle multiple content types', async () => {
       const parser = bodyParser();
 
-      // Handles JSON
       expect(typeof parser).toBe('function');
     });
   });
@@ -298,9 +286,6 @@ describe('Body Parser Middleware Integration', () => {
   });
 });
 
-// ============================================================================
-// CORS Middleware Integration Tests
-// ============================================================================
 
 describe('CORS Middleware Integration', () => {
   describe('Basic CORS', () => {
@@ -318,7 +303,6 @@ describe('CORS Middleware Integration', () => {
 
       await corsMiddleware(ctx, async () => {});
 
-      // Verify CORS headers were set
       expect(ctx.set).toHaveBeenCalled();
     });
 
@@ -339,7 +323,6 @@ describe('CORS Middleware Integration', () => {
 
       await corsMiddleware(ctx, async () => {});
 
-      // Verify preflight response
       expect(ctx.status).toBeDefined();
     });
 
@@ -354,7 +337,6 @@ describe('CORS Middleware Integration', () => {
 
       await strictCorsMiddleware(ctx, async () => {});
 
-      // Should not set Access-Control-Allow-Origin for invalid origin
       const headers = ctx._getResponseHeaders();
       expect(headers['access-control-allow-origin']).toBeUndefined();
     });
@@ -373,9 +355,6 @@ describe('CORS Middleware Integration', () => {
   });
 });
 
-// ============================================================================
-// Helmet Middleware Integration Tests
-// ============================================================================
 
 describe('Helmet Middleware Integration', () => {
   describe('Basic Helmet', () => {
@@ -389,7 +368,6 @@ describe('Helmet Middleware Integration', () => {
 
       await helmetMiddleware(ctx, async () => {});
 
-      // Verify security headers were set
       expect(ctx.set).toHaveBeenCalled();
     });
   });
@@ -422,9 +400,6 @@ describe('Helmet Middleware Integration', () => {
   });
 });
 
-// ============================================================================
-// Compression Middleware Integration Tests
-// ============================================================================
 
 describe('Compression Middleware Integration', () => {
   describe('Basic Compression', () => {
@@ -463,9 +438,6 @@ describe('Compression Middleware Integration', () => {
   });
 });
 
-// ============================================================================
-// Error Handler Integration Tests
-// ============================================================================
 
 describe('Error Handler Middleware Integration', () => {
   describe('errorHandler', () => {
@@ -487,7 +459,6 @@ describe('Error Handler Middleware Integration', () => {
 
       const ctx = createMockContext();
 
-      // Import the actual HttpError class to test proper behavior
       const { NotFoundError } = await import('@nextrush/errors');
 
       await handler(ctx, async () => {
@@ -508,19 +479,14 @@ describe('Error Handler Middleware Integration', () => {
       });
 
       await handler(ctx, async () => {
-        // No route matched - next() does nothing
       });
 
-      // notFoundHandler sets 404 if status is still 200 and no body
       expect(typeof handler).toBe('function');
     });
   });
 
 });
 
-// ============================================================================
-// Full Middleware Stack Integration Tests
-// ============================================================================
 
 describe('Full Middleware Stack Integration', () => {
   it('should execute middleware in correct order', async () => {
@@ -528,7 +494,6 @@ describe('Full Middleware Stack Integration', () => {
     const router = createRouter();
     const order: string[] = [];
 
-    // Error handler (outermost)
     app.use(async (_ctx, next) => {
       order.push('error-handler-start');
       try {
@@ -539,7 +504,6 @@ describe('Full Middleware Stack Integration', () => {
       order.push('error-handler-end');
     });
 
-    // Security headers
     app.use(async (_ctx, next) => {
       order.push('helmet-start');
       ctx.set('X-Content-Type-Options', 'nosniff');
@@ -547,7 +511,6 @@ describe('Full Middleware Stack Integration', () => {
       order.push('helmet-end');
     });
 
-    // CORS
     app.use(async (ctx, next) => {
       order.push('cors-start');
       ctx.set('Access-Control-Allow-Origin', '*');
@@ -555,15 +518,12 @@ describe('Full Middleware Stack Integration', () => {
       order.push('cors-end');
     });
 
-    // Body parser
     app.use(async (_ctx, next) => {
       order.push('body-parser-start');
-      // Parse body
       await next();
       order.push('body-parser-end');
     });
 
-    // Router
     router.get('/test', (ctx) => {
       order.push('handler');
       ctx.json({ success: true });
@@ -593,7 +553,6 @@ describe('Full Middleware Stack Integration', () => {
     const app = createApp();
     const router = createRouter();
 
-    // Auth middleware
     app.use(async (ctx, next) => {
       const token = ctx.get('authorization');
       if (token === 'Bearer valid-token') {
@@ -603,14 +562,12 @@ describe('Full Middleware Stack Integration', () => {
       await next();
     });
 
-    // Request ID middleware
     app.use(async (ctx, next) => {
       ctx.state.requestId = 'req-' + Math.random().toString(36).substring(7);
       ctx.set('X-Request-ID', ctx.state.requestId as string);
       await next();
     });
 
-    // Logger middleware
     app.use(async (ctx, next) => {
       ctx.state.startTime = Date.now();
       await next();
@@ -639,7 +596,6 @@ describe('Full Middleware Stack Integration', () => {
 
     const callback = app.callback();
 
-    // Authenticated request
     const ctx = createMockContext({
       method: 'GET',
       path: '/profile',
@@ -661,7 +617,6 @@ describe('Full Middleware Stack Integration', () => {
     const app = createApp();
     const cleanupOrder: string[] = [];
 
-    // Outer cleanup
     app.use(async (_ctx, next) => {
       try {
         await next();
@@ -670,7 +625,6 @@ describe('Full Middleware Stack Integration', () => {
       }
     });
 
-    // Middle cleanup
     app.use(async (_ctx, next) => {
       try {
         await next();
@@ -679,14 +633,12 @@ describe('Full Middleware Stack Integration', () => {
       }
     });
 
-    // Error handler
     app.setErrorHandler((_error, ctx) => {
       cleanupOrder.push('error-handler');
       ctx.status = 500;
       ctx.json({ error: 'Internal Error' });
     });
 
-    // Throwing middleware
     app.use(async () => {
       throw new Error('Something went wrong');
     });
@@ -696,14 +648,10 @@ describe('Full Middleware Stack Integration', () => {
 
     await callback(ctx);
 
-    // Cleanup should happen in reverse order
     expect(cleanupOrder).toContain('error-handler');
   });
 });
 
-// ============================================================================
-// Performance Integration Tests
-// ============================================================================
 
 describe('Performance Integration', () => {
   it('should handle many concurrent requests', async () => {
@@ -718,14 +666,12 @@ describe('Performance Integration', () => {
 
     const callback = app.callback();
 
-    // Create 100 concurrent requests
     const requests = Array.from({ length: 100 }, () =>
       callback(createMockContext({ method: 'GET', path: '/ping' }))
     );
 
     await Promise.all(requests);
 
-    // All should complete without error
     expect(requests.length).toBe(100);
   });
 

@@ -12,7 +12,6 @@
  * @module @nextrush/router
  */
 
-// Router
 export { createRouter, endpoint, Router } from './router';
 
 // Canonical request path (RFC-029) — the single normalization owner shared by
@@ -21,7 +20,6 @@ export { createRouter, endpoint, Router } from './router';
 export { canonicalizePath, hasDotSegment } from './canonicalize';
 export type { CanonicalPathResult, CanonicalPaths } from './canonicalize';
 
-// Route groups
 export type { RouteGroup } from './group-router';
 
 // Segment trie internals (for advanced usage)
@@ -33,7 +31,6 @@ export type { HandlerEntry, ParsedSegment, TrieNode } from './segment-trie';
 // public handler contract stays `void | Promise<void>`.
 export { settleHandlerReturn } from './settle';
 
-// Re-export relevant types
 export type {
   HttpMethod,
   Middleware,

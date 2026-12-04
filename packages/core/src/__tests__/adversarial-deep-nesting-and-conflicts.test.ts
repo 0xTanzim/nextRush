@@ -46,14 +46,12 @@ function createNestedRouter(): NestedRouterDouble {
     },
     routes(): Middleware {
       return async (ctx: Context, next?: () => Promise<void>) => {
-        // First check directly registered routes
         const directHandler = routesMap.get(ctx.path);
         if (directHandler) {
           await directHandler(ctx, next ?? (async () => {}));
           return;
         }
 
-        // Otherwise dispatch mounted sub-routers
         const dispatch = async (i: number): Promise<void> => {
           if (i < stack.length) {
             const mw = stack[i];

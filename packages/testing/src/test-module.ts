@@ -30,9 +30,6 @@ interface OverrideBuilder {
   useFactory(fn: FactoryFn, inject?: Token[]): TestModuleBuilder;
 }
 
-/**
- * Configuration for creating a test module.
- */
 export interface TestModuleConfig {
   controllers?: Constructor[];
   providers?: ModuleProviderInput[];
@@ -98,9 +95,6 @@ export class TestModuleRef {
     await this.app.close();
   }
 
-  /**
-   * Create a minimal in-memory Context that captures responses.
-   */
   private createCapturingContext(
     method: string,
     path: string,
@@ -146,7 +140,6 @@ export class TestModuleRef {
       responseBody: undefined,
     } as unknown as Context & { status: number; responseBody: unknown };
 
-    // Expose the captured payload after json/send calls.
     Object.defineProperty(ctx, 'responseBody', {
       get: () => responseBody,
       configurable: true,
@@ -156,9 +149,6 @@ export class TestModuleRef {
   }
 }
 
-/**
- * Builder for creating and configuring a test module.
- */
 export class TestModuleBuilder {
   private overrides: Map<Token, OverrideConfig> = new Map();
   private config: TestModuleConfig;
@@ -227,7 +217,6 @@ function registerProvider(provider: ModuleProviderInput, container: Container): 
   container.register(provider.provide, provider.provider, provider.options);
 }
 
-/** Register a recorded override into the container. */
 function registerOverride(override: OverrideConfig, container: Container): void {
   if (override.useValue !== undefined) {
     container.register(override.token, { useValue: override.useValue });
@@ -245,9 +234,6 @@ function registerOverride(override: OverrideConfig, container: Container): void 
   }
 }
 
-/**
- * Create a test module builder with the given configuration.
- */
 export function createTestModule(config: TestModuleConfig = {}): TestModuleBuilder {
   return new TestModuleBuilder(config);
 }

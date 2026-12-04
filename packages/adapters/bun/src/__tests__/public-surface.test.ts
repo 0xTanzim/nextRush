@@ -17,17 +17,14 @@ describe('Public API surface (runtime exports)', () => {
 
     // SEALED: intentional public runtime API surface.
     const expectedRuntime = [
-      // Adapter
       'createHandler',
       'listen',
       'serve',
 
-      // Context
       'HttpError',
       'BunContext',
       'createBunContext',
 
-      // Body source
       'EmptyBodySource',
       'createEmptyBodySource',
 

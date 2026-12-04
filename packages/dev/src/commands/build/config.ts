@@ -1,7 +1,3 @@
-/**
- * Build command configuration and target parsing
- */
-
 import { exitProcess } from '../../runtime/index.js';
 import { error } from '../../utils/logger.js';
 import type { BuildOptions } from './types.js';

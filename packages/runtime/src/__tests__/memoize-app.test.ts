@@ -25,7 +25,7 @@ describe('memoizeAppSource', () => {
     expect(app1).toEqual({ name: 'factory-app' });
 
     const app2 = await getApp();
-    expect(factory).toHaveBeenCalledTimes(1); // Not called again!
+    expect(factory).toHaveBeenCalledTimes(1);
     expect(app2).toBe(app1);
   });
 

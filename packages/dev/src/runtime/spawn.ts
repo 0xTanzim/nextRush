@@ -103,9 +103,6 @@ async function spawnNode(
   };
 }
 
-/**
- * Bun spawn implementation
- */
 function spawnBun(
   command: string,
   args: string[],
@@ -125,7 +122,6 @@ function spawnBun(
   const exitCallbacks: ((code: number | null) => void)[] = [];
   const errorCallbacks: ((error: Error) => void)[] = [];
 
-  // Bun's exited is a Promise
   proc.exited
     .then((code: number) => {
       exitCallbacks.forEach((cb) => {
@@ -172,9 +168,6 @@ export function toDenoStdio(stdio: SpawnOptions['stdio']): 'inherit' | 'piped' |
   }
 }
 
-/**
- * Deno spawn implementation
- */
 function spawnDeno(
   command: string,
   args: string[],

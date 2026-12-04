@@ -36,14 +36,12 @@ export function stripPrefix(pathname: string, prefix: string): string {
 export function safeJoin(root: string, urlPath: string): string | null {
   const cleaned = normalize(urlPath).replace(/^\/+/, '');
 
-  // Block obvious traversal
   if (cleaned.startsWith('..') || cleaned.includes(`..${sep}`)) {
     return null;
   }
 
   const abs = resolve(root, cleaned);
 
-  // Verify result is within root
   if (abs !== root && !abs.startsWith(root + sep)) {
     return null;
   }
@@ -65,16 +63,13 @@ export async function statSafe(
   root?: string
 ): Promise<StatsLike | null> {
   try {
-    // Use lstat to check if it's a symlink first
     const lstats = await fsp.lstat(path);
 
     if (lstats.isSymbolicLink()) {
       if (!followSymlinks) {
-        // Symlinks not allowed - treat as not found
         return null;
       }
 
-      // Resolve the symlink and verify it's within root
       if (!root) {
         // Safety: if no root provided, reject symlinks
         return null;
@@ -83,13 +78,11 @@ export async function statSafe(
       const realPath = await fsp.realpath(path);
       const normalizedRoot = resolve(root);
 
-      // Verify resolved path is within root
       if (realPath !== normalizedRoot && !realPath.startsWith(normalizedRoot + sep)) {
         // Symlink points outside root - security violation
         return null;
       }
 
-      // Now safe to stat the resolved path
       const s = await fsp.stat(path);
       return {
         size: s.size,
@@ -99,7 +92,6 @@ export async function statSafe(
       };
     }
 
-    // Not a symlink, return lstats directly
     return {
       size: lstats.size,
       mtime: lstats.mtime,
@@ -135,9 +127,7 @@ export function isFresh(ctx: Context, stat: StatsLike, etag: string): boolean {
   const ifNoneMatch = ctx.headers['if-none-match'];
   const ifModifiedSince = ctx.headers['if-modified-since'];
 
-  // ETag match takes precedence
   if (typeof ifNoneMatch === 'string') {
-    // Handle multiple ETags: "tag1", "tag2", ...
     const tags = ifNoneMatch.split(',').map((t) => t.trim());
     if (tags.includes(etag) || tags.includes('*')) {
       return true;
@@ -171,7 +161,7 @@ export function parseRange(
     return null;
   }
 
-  const spec = rangeHeader.slice(6); // Remove 'bytes='
+  const spec = rangeHeader.slice(6);
   const ranges = spec.split(',');
 
   // Only support single range for simplicity

@@ -57,9 +57,7 @@ describe('Application', () => {
     });
   });
 
-  // ===========================================================================
   // Boot-time production security audit (task 8.1/8.2, security-boundaries)
-  // ===========================================================================
 
   describe('ready() — production security audit', () => {
     function taggedMiddleware(
@@ -158,9 +156,7 @@ describe('Application', () => {
     });
   });
 
-  // ===========================================================================
   // Extension model
-  // ===========================================================================
 
   describe('extend()', () => {
     it('should register an extension and return this for chaining', () => {
@@ -655,9 +651,7 @@ describe('Application', () => {
     });
   });
 
-  // ===========================================================================
   // Bounded teardown budget (F-02, D1, RFC-022 / ADR-0012)
-  // ===========================================================================
 
   describe('close({ timeout }) — bounded teardown budget', () => {
     it('should resolve within the budget when an extension destroy() never resolves, and report it', async () => {
@@ -717,10 +711,8 @@ describe('Application', () => {
     });
   });
 
-  // ===========================================================================
   // Shutdown observability (F-12, RFC-022): a draining state transition and
   // the teardown outcome must be surfaced, not silent.
-  // ===========================================================================
 
   describe('shutdown observability (F-12)', () => {
     it('isDraining is false before close() and true once it starts', async () => {
@@ -771,9 +763,7 @@ describe('Application', () => {
     });
   });
 
-  // ===========================================================================
   // app.onClose(hook) teardown-registration API (F-07, D3, RFC-022 / ADR-0012)
-  // ===========================================================================
 
   describe('onClose(hook)', () => {
     it('should run a registered hook during close()', async () => {

@@ -42,16 +42,11 @@ vi.mock('node:fs/promises', async () => {
   return { ...actual, open: vi.fn(actual.open) };
 });
 
-// ============================================================================
-// Test Fixtures Setup
-// ============================================================================
-
 let tempDir: string;
 
 beforeAll(() => {
   tempDir = mkdtempSync(join(tmpdir(), 'nextrush-static-test-'));
 
-  // Create test files
   writeFileSync(join(tempDir, 'index.html'), '<h1>Welcome</h1>', 'utf8');
   writeFileSync(join(tempDir, 'style.css'), 'body { color: red; }', 'utf8');
   writeFileSync(join(tempDir, 'app.js'), 'console.log("hello")', 'utf8');
@@ -67,27 +62,20 @@ beforeAll(() => {
   writeFileSync(join(tempDir, 'readme.md'), '# README', 'utf8');
   writeFileSync(join(tempDir, 'readme.txt'), 'readme text', 'utf8');
 
-  // Create subdirectory
   mkdirSync(join(tempDir, 'subdir'));
   writeFileSync(join(tempDir, 'subdir', 'index.html'), '<h1>Subdir</h1>', 'utf8');
   writeFileSync(join(tempDir, 'subdir', 'file.txt'), 'subfile', 'utf8');
   writeFileSync(join(tempDir, 'subdir', '.dotfile'), 'hidden in subdir', 'utf8');
 
-  // Create nested directory
   mkdirSync(join(tempDir, 'deep', 'nested'), { recursive: true });
   writeFileSync(join(tempDir, 'deep', 'nested', 'file.txt'), 'deep file', 'utf8');
 
-  // Create empty directory
   mkdirSync(join(tempDir, 'empty'));
 });
 
 afterAll(() => {
   rmSync(tempDir, { recursive: true, force: true });
 });
-
-// ============================================================================
-// Mock Context Helper
-// ============================================================================
 
 interface MockContextOptions {
   method?: string;
@@ -114,7 +102,6 @@ function createMockContext(opts: MockContextOptions = {}): TestContext {
   let viaSend = false;
   const chunks: Buffer[] = [];
 
-  // Create a PassThrough stream to handle piping
   const passThrough = new PassThrough();
   passThrough.on('data', (chunk) => {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
@@ -123,10 +110,8 @@ function createMockContext(opts: MockContextOptions = {}): TestContext {
     ended = true;
   });
 
-  // Save original end to avoid recursion
   const originalEnd = passThrough.end.bind(passThrough);
 
-  // Create mock response with PassThrough as base
   const mockRes = Object.create(passThrough);
   mockRes.statusCode = 200;
   mockRes.headersSent = false;
@@ -139,7 +124,6 @@ function createMockContext(opts: MockContextOptions = {}): TestContext {
   mockRes.end = function(data?: unknown) {
     ended = true;
     if (data !== undefined && body === null) {
-      // Only set body if not already set (by json/html/send)
       body = data;
       if (Buffer.isBuffer(data)) {
         chunks.push(data);
@@ -147,14 +131,12 @@ function createMockContext(opts: MockContextOptions = {}): TestContext {
         chunks.push(Buffer.from(data));
       }
     } else if (data !== undefined) {
-      // Just add to chunks if body was already set
       if (Buffer.isBuffer(data)) {
         chunks.push(data);
       } else if (typeof data === 'string') {
         chunks.push(Buffer.from(data));
       }
     }
-    // Call original PassThrough end
     originalEnd();
   };
 
@@ -221,9 +203,6 @@ function createMockContext(opts: MockContextOptions = {}): TestContext {
   return ctx;
 }
 
-// ============================================================================
-// Utility Function Tests
-// ============================================================================
 
 describe('Utility Functions', () => {
   describe('stripPrefix', () => {
@@ -444,10 +423,6 @@ describe('Utility Functions', () => {
   });
 });
 
-// ============================================================================
-// Middleware Tests
-// ============================================================================
-
 describe('serveStatic Middleware', () => {
   describe('Basic File Serving', () => {
     let middleware: Middleware;
@@ -561,7 +536,6 @@ describe('serveStatic Middleware', () => {
 
       await middleware(ctx, next);
 
-      // Should redirect to /static/
       expect(ctx.status).toBe(301);
     });
   });
@@ -606,15 +580,12 @@ describe('serveStatic Middleware', () => {
 
       await middleware(ctx, next);
 
-      // Should serve index without redirect
       expect(ctx._test.responseHeaders['Content-Type']).toContain('text/html');
     });
   });
 
   describe('Extension Fallbacks', () => {
     it('should try extensions when file not found', async () => {
-      // Request /only-html - no file exists without extension
-      // but only-html.html does exist
       writeFileSync(join(tempDir, 'only-html.html'), '<h1>Only HTML</h1>', 'utf8');
 
       const middleware = serveStatic({ root: tempDir, extensions: ['.html'] });
@@ -627,8 +598,6 @@ describe('serveStatic Middleware', () => {
     });
 
     it('should respect extension order', async () => {
-      // Request /multi-ext - no file without extension
-      // but multi-ext.md and multi-ext.txt both exist
       writeFileSync(join(tempDir, 'multi-ext.md'), '# Markdown', 'utf8');
       writeFileSync(join(tempDir, 'multi-ext.txt'), 'Text', 'utf8');
 
@@ -638,12 +607,10 @@ describe('serveStatic Middleware', () => {
 
       await middleware(ctx, next);
 
-      // Should serve .md first (first in extensions array)
       expect(ctx._test.responseHeaders['Content-Type']).toContain('markdown');
     });
 
     it('should handle extensions with or without dot', async () => {
-      // Reuse only-html.html from above
       const middleware = serveStatic({ root: tempDir, extensions: ['html'] });
       const ctx = createMockContext({ path: '/only-html' }) as TestContext;
       const next = vi.fn();
@@ -784,12 +751,10 @@ describe('serveStatic Middleware', () => {
     it('should return 304 for fresh request with ETag match', async () => {
       const middleware = serveStatic({ root: tempDir });
 
-      // First request to get ETag
       const ctx1 = createMockContext({ path: '/test.txt' }) as TestContext;
       await middleware(ctx1, vi.fn());
       const etag = ctx1._test.responseHeaders['ETag'] as string;
 
-      // Second request with If-None-Match
       const ctx2 = createMockContext({
         path: '/test.txt',
         headers: { 'if-none-match': etag },
@@ -863,7 +828,6 @@ describe('serveStatic Middleware', () => {
 
       await middleware(ctx, next);
 
-      // Should ignore range header and serve full file
       expect(ctx.status).not.toBe(206);
       expect(ctx._test.responseHeaders['Accept-Ranges']).toBeUndefined();
     });
@@ -975,7 +939,6 @@ describe('serveStatic Middleware', () => {
 
 
 // ============================================================================
-// Alias Tests
 // ============================================================================
 
 describe('staticFiles alias', () => {
@@ -985,7 +948,6 @@ describe('staticFiles alias', () => {
 });
 
 // ============================================================================
-// createSendFile Tests
 // ============================================================================
 
 describe('createSendFile', () => {
@@ -1037,7 +999,6 @@ describe('createSendFile', () => {
 });
 
 // ============================================================================
-// Edge Cases
 // ============================================================================
 
 describe('Edge Cases', () => {
@@ -1048,7 +1009,6 @@ describe('Edge Cases', () => {
 
     await middleware(ctx, next);
 
-    // Should serve index.html
     expect(ctx._test.responseHeaders['Content-Type']).toContain('text/html');
   });
 
@@ -1069,12 +1029,10 @@ describe('Edge Cases', () => {
 
     await middleware(ctx, next);
 
-    // Should serve as octet-stream
     expect(ctx._test.responseHeaders['Content-Type']).toBe('application/octet-stream');
   });
 
   it('should handle special characters in filename', async () => {
-    // Create file with special characters
     const specialName = 'file with spaces.txt';
     writeFileSync(join(tempDir, specialName), 'special', 'utf8');
 
@@ -1112,7 +1070,6 @@ describe('Edge Cases', () => {
 });
 
 // ============================================================================
-// Security Tests
 // ============================================================================
 
 describe('Security', () => {
@@ -1126,7 +1083,6 @@ describe('Security', () => {
 
       try {
         const { symlinkSync, unlinkSync } = await import('node:fs');
-        // Clean up if exists
         try { unlinkSync(symlinkPath); } catch { /* ignore */ }
         symlinkSync(targetPath, symlinkPath);
 
@@ -1138,10 +1094,8 @@ describe('Security', () => {
 
         expect(ctx.status).toBe(404);
 
-        // Clean up
         unlinkSync(symlinkPath);
       } catch (err) {
-        // Skip on systems that don't support symlinks
         console.log('Symlink test skipped (symlinks not supported)');
       }
     });
@@ -1152,7 +1106,6 @@ describe('Security', () => {
 
       try {
         const { symlinkSync, unlinkSync } = await import('node:fs');
-        // Clean up if exists
         try { unlinkSync(symlinkPath); } catch { /* ignore */ }
         symlinkSync(targetPath, symlinkPath);
 
@@ -1164,7 +1117,6 @@ describe('Security', () => {
 
         expect(ctx._test.ended).toBe(true);
 
-        // Clean up
         unlinkSync(symlinkPath);
       } catch (err) {
         console.log('Symlink test skipped (symlinks not supported)');
@@ -1176,9 +1128,7 @@ describe('Security', () => {
 
       try {
         const { symlinkSync, unlinkSync } = await import('node:fs');
-        // Clean up if exists
         try { unlinkSync(symlinkPath); } catch { /* ignore */ }
-        // Create symlink pointing to /etc or /tmp (outside tempDir)
         symlinkSync('/tmp', symlinkPath);
 
         const middleware = serveStatic({ root: tempDir, followSymlinks: true });
@@ -1187,10 +1137,8 @@ describe('Security', () => {
 
         await middleware(ctx, next);
 
-        // Should be blocked (404 or 403)
         expect([403, 404]).toContain(ctx.status);
 
-        // Clean up
         unlinkSync(symlinkPath);
       } catch (err) {
         console.log('Symlink test skipped (symlinks not supported)');
@@ -1222,7 +1170,6 @@ describe('Security', () => {
 
   describe('Range Request Security', () => {
     it('should reject extremely large range values', () => {
-      // Values larger than MAX_SAFE_INTEGER should be rejected
       expect(parseRange('bytes=9999999999999999999-', 1000)).toBeNull();
       expect(parseRange('bytes=0-9999999999999999999', 1000)).toBeNull();
       expect(parseRange('bytes=-9999999999999999999', 1000)).toBeNull();
@@ -1263,7 +1210,6 @@ describe('Security', () => {
 
     it('should block unicode encoded dots', async () => {
       const middleware = serveStatic({ root: tempDir });
-      // This would be decoded but still caught
       const ctx = createMockContext({ path: '/%2e%2e/etc/passwd' }) as TestContext;
       const next = vi.fn();
 
@@ -1279,7 +1225,6 @@ describe('Security', () => {
 
       await middleware(ctx, next);
 
-      // Triple dots aren't traversal but also won't match real files
       expect([403, 404]).toContain(ctx.status);
     });
   });
@@ -1334,9 +1279,7 @@ describe('Security', () => {
     });
   });
 
-  // ==========================================================================
   // SEC-11: untrusted mode neutralizes script-capable content types
-  // ==========================================================================
   describe('untrusted mode (SEC-11)', () => {
     beforeAll(() => {
       writeFileSync(
@@ -1485,10 +1428,8 @@ describe('Security', () => {
     });
   });
 
-  // ==========================================================================
   // SEC-13: sendFile() must not re-resolve the path between the safety check
   // and the read — open a descriptor, fstat that descriptor, stream from it.
-  // ==========================================================================
   describe('static file TOCTOU safety (SEC-13)', () => {
     it('serves the descriptor opened for the request even if the path is swapped for a symlink right after open() resolves', async () => {
       // Deterministic TOCTOU proof (a real filesystem race is inherently

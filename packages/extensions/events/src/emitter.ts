@@ -1,10 +1,3 @@
-/**
- * @nextrush/events - Event Emitter Implementation
- *
- * A simple, type-safe, async-ready event emitter for NextRush v4.
- * Focuses on developer experience over complexity.
- */
-
 import type {
     EventEmitterOptions,
     EventHandler,
@@ -195,7 +188,6 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
       payload: unknown;
     }[] = [];
 
-    // Direct event handlers
     const directHandlers = this.handlers.get(event);
     if (directHandlers) {
       for (const entry of directHandlers) {
@@ -247,15 +239,12 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
       }
     }
 
-    // Execute all handlers
     for (const { eventKey, entry, payload } of handlersToExecute) {
       promises.push(this.executeHandler(eventKey, entry, payload, errors));
     }
 
-    // Wait for all handlers
     await Promise.allSettled(promises);
 
-    // Throw AggregateError if errorIsolation is false and there were errors
     if (!this.options.errorIsolation && errors.length > 0) {
       throw new AggregateError(
         errors,
@@ -295,21 +284,10 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
     }
   }
 
-  /**
-   * Get all registered event names.
-   *
-   * @returns Array of event names
-   */
   eventNames(): string[] {
     return Array.from(this.handlers.keys());
   }
 
-  /**
-   * Get all handlers for an event.
-   *
-   * @param event - Event name
-   * @returns Array of handler functions
-   */
   listeners<K extends EventNames<T>>(event: K): EventHandler<T[K]>[] {
     const handlers = this.handlers.get(event);
     if (!handlers) return [];
@@ -344,11 +322,6 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
     return this;
   }
 
-  /**
-   * Get the maximum listeners setting.
-   *
-   * @returns Maximum listeners
-   */
   getMaxListeners(): number {
     return this.options.maxListeners;
   }
@@ -383,7 +356,6 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
       handlers.add(entry as HandlerEntry);
     }
 
-    // Memory leak warning
     if (this.options.maxListeners > 0 && handlers.size > this.options.maxListeners) {
       console.warn(
         `[nextrush/events] Warning: Event '${event}' has ${String(handlers.size)} listeners. ` +

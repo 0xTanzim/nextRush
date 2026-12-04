@@ -17,19 +17,17 @@ describe('Public API surface (runtime exports)', () => {
 
     // SEALED: intentional public runtime API surface.
     const expectedRuntime = [
-      // Adapter
       'createHandler',
       'listen',
       'serve',
 
-      // Context (HttpError re-exported from @nextrush/errors — uniform across
-      // node/bun/deno/edge adapters, per audit F-10)
+      // HttpError re-exported from @nextrush/errors — uniform across
+      // node/bun/deno/edge adapters, per audit F-10
       'HttpError',
       'createNodeContext',
       'NodeContext',
 
-      // Body source (BodyConsumedError/BodyTooLargeError re-exported from
-      // @nextrush/runtime)
+      // BodyConsumedError/BodyTooLargeError re-exported from @nextrush/runtime
       'BodyConsumedError',
       'BodyTooLargeError',
       'createEmptyBodySource',

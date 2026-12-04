@@ -18,10 +18,6 @@ import type {
   StrictTransportSecurityOptions,
 } from './types.js';
 
-// ============================================================================
-// Individual Header Middleware
-// ============================================================================
-
 /**
  * Content Security Policy only middleware.
  *
@@ -137,10 +133,6 @@ export function referrerPolicy(
     hidePoweredBy: false,
   });
 }
-
-// ============================================================================
-// Security Presets
-// ============================================================================
 
 /**
  * Strict security preset - maximum protection.
@@ -326,10 +318,8 @@ export function logoutHelmet(
 ): Middleware {
   return helmet({
     clearSiteData: clearData,
-    // Keep minimal security headers
     noSniff: true,
     referrerPolicy: 'no-referrer',
-    // Disable most headers for this endpoint
     contentSecurityPolicy: false,
     crossOriginEmbedderPolicy: false,
     crossOriginOpenerPolicy: false,

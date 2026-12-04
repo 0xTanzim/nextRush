@@ -38,9 +38,6 @@ describe('createApp() container ownership', () => {
     const indexPath = fileURLToPath(new URL('../index.ts', import.meta.url));
     const source = readFileSync(indexPath, 'utf8');
 
-    // A static `import ... from '@nextrush/di'` transitively loads
-    // reflect-metadata + tsyringe. Prose mentions in docblocks are fine; only an
-    // actual import defeats the functional/class split (NEW-1).
     expect(source).not.toMatch(/from\s+['"]@nextrush\/di['"]/);
   });
 });

@@ -7,13 +7,6 @@
  * @packageDocumentation
  */
 
-// ============================================================================
-// Helper Types
-// ============================================================================
-
-/**
- * Context passed to helper functions
- */
 export interface HelperContext {
   /** Current data scope */
   readonly data: Record<string, unknown>;
@@ -49,26 +42,17 @@ export type HelperFn = (
  */
 export type ValueHelper = (value: unknown, ...args: unknown[]) => unknown;
 
-/**
- * Block helper signature
- */
 export type BlockHelper = (
   context: unknown,
   options: HelperContext
 ) => string | Promise<string>;
 
-// ============================================================================
-// AST Node Types
-// ============================================================================
-
-/** Base AST node */
 interface BaseNode {
   type: string;
   start: number;
   end: number;
 }
 
-/** Raw text node */
 export interface TextNode extends BaseNode {
   type: 'text';
   value: string;
@@ -82,7 +66,6 @@ export interface VariableNode extends BaseNode {
   helpers: HelperCall[];
 }
 
-/** Helper call in a variable expression */
 export interface HelperCall {
   name: string;
   args: ExpressionArg[];
@@ -126,7 +109,6 @@ export interface RawNode extends BaseNode {
   helpers: HelperCall[];
 }
 
-/** All AST node types */
 export type ASTNode =
   | TextNode
   | VariableNode
@@ -135,19 +117,11 @@ export type ASTNode =
   | CommentNode
   | RawNode;
 
-/** Root AST structure */
 export interface AST {
   type: 'root';
   body: ASTNode[];
 }
 
-// ============================================================================
-// Template Engine Options
-// ============================================================================
-
-/**
- * Options for template compilation
- */
 export interface CompileOptions {
   /** Escape HTML entities by default (default: true) */
   escape?: boolean;
@@ -163,9 +137,6 @@ export interface CompileOptions {
   partials?: Record<string, string | CompiledTemplate>;
 }
 
-/**
- * Options for template rendering
- */
 export interface RenderOptions {
   /** Additional data to merge with context */
   data?: Record<string, unknown>;
@@ -185,9 +156,6 @@ export interface RenderOptions {
   _depth?: number;
 }
 
-/**
- * Template engine configuration
- */
 export interface EngineOptions {
   /** Root directory for template files */
   root?: string;
@@ -221,13 +189,6 @@ export interface NormalizedEngineOptions {
   compile: Required<CompileOptions>;
 }
 
-// ============================================================================
-// Compiled Template
-// ============================================================================
-
-/**
- * Compiled template ready for rendering
- */
 export interface CompiledTemplate {
   /** Render the template with data */
   render(data?: Record<string, unknown>, options?: RenderOptions): string;
@@ -239,13 +200,6 @@ export interface CompiledTemplate {
   ast: AST;
 }
 
-// ============================================================================
-// Error Types
-// ============================================================================
-
-/**
- * Template parsing error
- */
 export interface TemplateError extends Error {
   name: 'TemplateError';
   code: string;
@@ -254,9 +208,6 @@ export interface TemplateError extends Error {
   source?: string;
 }
 
-/**
- * Template error codes
- */
 export type TemplateErrorCode =
   | 'PARSE_ERROR'
   | 'COMPILE_ERROR'
@@ -270,13 +221,6 @@ export type TemplateErrorCode =
   | 'UNEXPECTED_CLOSE'
   | 'MISSING_VARIABLE';
 
-// ============================================================================
-// Utility Types
-// ============================================================================
-
-/**
- * Data context type for templates
- */
 export type TemplateData = Record<string, unknown>;
 
 /**
@@ -288,9 +232,6 @@ export type RenderFunction = (
   options?: RenderOptions
 ) => Promise<void>;
 
-/**
- * File-based render function
- */
 export type RenderFileFunction = (
   filename: string,
   data?: TemplateData,

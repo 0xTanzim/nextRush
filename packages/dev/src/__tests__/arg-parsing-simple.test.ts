@@ -16,7 +16,6 @@ describe('Arg Parsing Simple Tests', () => {
       });
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      // We expect this to fail because --unknown-flag is not a valid flag
       let didFail = false;
       try {
         // Dynamic require to avoid module cache issues

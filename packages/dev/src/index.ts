@@ -29,10 +29,8 @@
  * ```
  */
 
-// CLI entry
 export { cli, legacyDevCli } from './cli.js';
 
-// Commands
 export {
     build,
     buildCli,
@@ -44,7 +42,6 @@ export {
     type DevOptions
 } from './commands/index.js';
 
-// Runtime detection and utilities
 export {
     detectRuntime,
     getRuntimeExecutable,
@@ -56,7 +53,6 @@ export {
     type RuntimeInfo
 } from './runtime/index.js';
 
-// Utility re-exports for programmatic use
 export {
     findEntry,
     getDefaultWatchPaths,
@@ -64,7 +60,6 @@ export {
     type NextRushConfig
 } from './utils/config.js';
 
-// Generator exports
 export {
     GENERATOR_TYPES,
     generate,

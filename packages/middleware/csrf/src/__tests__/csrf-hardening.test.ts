@@ -68,9 +68,6 @@ beforeEach(() => {
   clearKeyCache();
 });
 
-// ============================================================================
-// 5.1 — Default-options GET-then-POST round trip (the SEC-03 regression test)
-// ============================================================================
 
 describe('5.1 default-options round trip', () => {
   it('issues a token on GET, then validates it on a subsequent POST', async () => {
@@ -104,9 +101,6 @@ describe('5.1 default-options round trip', () => {
   });
 });
 
-// ============================================================================
-// 5.2 / 5.3 — Cookie Max-Age/Expires only when explicitly configured
-// ============================================================================
 
 describe('5.2-5.3 cookie Max-Age contract', () => {
   it('omits Max-Age and Expires when cookie.maxAge is not configured', async () => {
@@ -168,9 +162,6 @@ describe('5.2-5.3 cookie Max-Age contract', () => {
   });
 });
 
-// ============================================================================
-// 5.4 / 5.5 — Origin validation never trusts Host; Sec-Fetch-Site is reject-only
-// ============================================================================
 
 describe('5.4-5.5 origin validation', () => {
   it('rejects a forged Host + Origin pair not in the allowlist', async () => {
@@ -301,9 +292,6 @@ describe('5.4-5.5 origin validation', () => {
   });
 });
 
-// ============================================================================
-// 5.6 — Session-bound tokens require an explicit decision
-// ============================================================================
 
 describe('5.6 session binding is an explicit decision', () => {
   it('throws when neither getSessionIdentifier nor sessionBinding is supplied', () => {
@@ -364,9 +352,6 @@ describe('5.6 session binding is an explicit decision', () => {
   });
 });
 
-// ============================================================================
-// 5.7 — HMAC blinding key is a per-process random value, cached
-// ============================================================================
 
 describe('5.7 constant-time comparison blinding key', () => {
   it('is not derived from a compile-time literal string', async () => {
@@ -389,9 +374,6 @@ describe('5.7 constant-time comparison blinding key', () => {
   });
 });
 
-// ============================================================================
-// 5.8 — Shape/length checks reject before any crypto.subtle call
-// ============================================================================
 
 describe('5.8 shape checks run before crypto', () => {
   it('performs zero crypto.subtle operations when the submitted token has invalid hex', async () => {
@@ -455,9 +437,6 @@ describe('5.8 shape checks run before crypto', () => {
   });
 });
 
-// ============================================================================
-// 5.9 — excludePaths matches canonical paths: /* one segment, /** any depth
-// ============================================================================
 
 describe('5.9 excludePaths wildcard depth semantics', () => {
   it('does not match /* against a deeper path (fixes the any-depth bug)', async () => {
@@ -513,9 +492,6 @@ describe('5.9 excludePaths wildcard depth semantics', () => {
   });
 });
 
-// ============================================================================
-// 5.10 — The default extractor never reads the query string
-// ============================================================================
 
 describe('5.10 default extractor drops the query-string fallback', () => {
   it('does not accept a token supplied only via ?_csrf=', async () => {
@@ -554,9 +530,6 @@ describe('5.10 default extractor drops the query-string fallback', () => {
   });
 });
 
-// ============================================================================
-// 5.11 — Edge cases
-// ============================================================================
 
 describe('5.11 edge cases', () => {
   it('round-trips a cookie value containing the token separator byte-for-byte', async () => {

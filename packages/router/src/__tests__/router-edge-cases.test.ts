@@ -267,7 +267,6 @@ describe('Router Edge Cases', () => {
         router.get(`/route${i}`, vi.fn());
       }
 
-      // All routes should be matchable
       for (let i = 0; i < 100; i++) {
         expect(router.match('GET', `/route${i}`)).not.toBeNull();
       }

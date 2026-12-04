@@ -17,9 +17,6 @@ import type { Context, Middleware } from '@nextrush/types';
  */
 export type RateLimitAlgorithm = 'token-bucket' | 'sliding-window' | 'fixed-window';
 
-/**
- * Rate limit check result
- */
 export interface RateLimitInfo {
   /** Whether the request is allowed */
   allowed: boolean;
@@ -79,9 +76,6 @@ export interface RateLimitStore {
   shutdown?(): Promise<void>;
 }
 
-/**
- * Store entry structure
- */
 export interface StoreEntry {
   /** Request count or tokens */
   count: number;
@@ -95,19 +89,10 @@ export interface StoreEntry {
   prevCount?: number;
 }
 
-/**
- * Key generator function type
- */
 export type KeyGenerator = (ctx: Context) => string | Promise<string>;
 
-/**
- * Skip condition function type
- */
 export type SkipFunction = (ctx: Context) => boolean | Promise<boolean>;
 
-/**
- * Rate limit handler called when limit is exceeded
- */
 export type RateLimitHandler = (ctx: Context, info: RateLimitInfo) => void | Promise<void>;
 
 /**
@@ -127,9 +112,6 @@ export interface TierConfig {
   burstLimit?: number;
 }
 
-/**
- * Tier resolver function type
- */
 export type TierResolver = (ctx: Context) => string | Promise<string>;
 
 /**
@@ -149,9 +131,6 @@ export interface OnCloseHost {
   onClose(hook: () => void | Promise<void>): void;
 }
 
-/**
- * Rate limit middleware options
- */
 export interface RateLimitOptions {
   /**
    * Rate limiting algorithm
@@ -304,9 +283,6 @@ export interface RateLimitOptions {
   disableCleanup?: boolean;
 }
 
-/**
- * Tiered rate limit options for different user types
- */
 export interface TieredRateLimitOptions extends Omit<RateLimitOptions, 'max' | 'window'> {
   /**
    * Tier configurations
@@ -343,12 +319,8 @@ export interface TieredRateLimitOptions extends Omit<RateLimitOptions, 'max' | '
  * Algorithm implementation interface
  */
 export interface Algorithm {
-  /** Algorithm name */
   readonly name: RateLimitAlgorithm;
 
-  /**
-   * Check if request is allowed and consume a token/slot
-   */
   consume(
     key: string,
     limit: number,
@@ -368,9 +340,6 @@ export interface Algorithm {
   ): Promise<RateLimitInfo>;
 }
 
-/**
- * Rate limit middleware factory return type
- */
 export type RateLimitMiddleware = Middleware & {
   /** Reset rate limit for a specific key */
   reset(key: string): Promise<void>;

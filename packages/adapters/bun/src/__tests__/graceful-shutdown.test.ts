@@ -237,9 +237,7 @@ describe('F-06: Bun serve() — gracefulShutdown option', () => {
   });
 });
 
-// ===========================================================================
 // RFC-044 — drain accounting via the platform stop promise
-// ===========================================================================
 
 describe('RFC-044: Bun drain accounting', () => {
   it('waits on the platform stop promise when in-flight work is visible only through the platform count', async () => {

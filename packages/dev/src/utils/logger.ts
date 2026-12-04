@@ -6,13 +6,11 @@
  * @packageDocumentation
  */
 
-// ANSI color codes
 const colors = {
   reset: '\x1b[0m',
   bold: '\x1b[1m',
   dim: '\x1b[2m',
 
-  // Foreground
   red: '\x1b[31m',
   green: '\x1b[32m',
   yellow: '\x1b[33m',
@@ -23,16 +21,10 @@ const colors = {
   gray: '\x1b[90m',
 } as const;
 
-/**
- * Format a timestamp for logs
- */
 function getTimestamp(): string {
   return new Date().toLocaleTimeString();
 }
 
-/**
- * Log an info message
- */
 export function log(message: string): void {
   const time = getTimestamp();
   console.log(
@@ -40,17 +32,11 @@ export function log(message: string): void {
   );
 }
 
-/**
- * Log a success message
- */
 export function success(message: string): void {
   const time = getTimestamp();
   console.log(`${colors.gray}[${time}]${colors.reset} ${colors.green}✓${colors.reset} ${message}`);
 }
 
-/**
- * Log a warning message
- */
 export function warn(message: string): void {
   const time = getTimestamp();
   console.warn(
@@ -58,17 +44,11 @@ export function warn(message: string): void {
   );
 }
 
-/**
- * Log an error message
- */
 export function error(message: string): void {
   const time = getTimestamp();
   console.error(`${colors.gray}[${time}]${colors.reset} ${colors.red}✗${colors.reset} ${message}`);
 }
 
-/**
- * Print the NextRush banner
- */
 export function banner(title: string): void {
   console.log(`\n${colors.cyan}⚡ NextRush ${title}${colors.reset}\n`);
 }
@@ -80,16 +60,10 @@ export function info(key: string, value: string): void {
   console.log(`  ${colors.dim}${key}:${colors.reset} ${value}`);
 }
 
-/**
- * Print a blank line
- */
 export function newline(): void {
   console.log();
 }
 
-/**
- * Clear the console
- */
 export function clear(): void {
   console.clear();
 }
@@ -140,17 +114,11 @@ export function spinner(message: string): {
   };
 }
 
-/**
- * Format duration for display
- */
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${String(ms)}ms`;
   return `${(ms / 1000).toFixed(2)}s`;
 }
 
-/**
- * Format file size for display
- */
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)}B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)}KB`;

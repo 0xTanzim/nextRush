@@ -24,10 +24,6 @@
  * ```
  */
 
-// =============================================================================
-// TYPE EXPORTS
-// =============================================================================
-
 export type {
   BodyParserContext,
   BodyParserErrorCode,
@@ -39,15 +35,7 @@ export type {
   VerifyCallback,
 } from './types.js';
 
-// =============================================================================
-// ERROR EXPORTS
-// =============================================================================
-
 export { BodyParserError, Errors } from './errors.js';
-
-// =============================================================================
-// CONSTANTS EXPORTS
-// =============================================================================
 
 export {
   BODYLESS_METHODS,
@@ -58,10 +46,6 @@ export {
   SIZE_UNITS,
   SUPPORTED_CHARSETS,
 } from './constants.js';
-
-// =============================================================================
-// UTILITY EXPORTS
-// =============================================================================
 
 export { bufferToString, concatBuffers } from './utils/buffer.js';
 
@@ -78,20 +62,12 @@ export { formatBytes, parseLimit } from './utils/limit.js';
 
 export { parseUrlEncoded, safeDecodeURIComponent, setNestedValue } from './utils/url-decode.js';
 
-// =============================================================================
-// PARSER EXPORTS
-// =============================================================================
-
 export { bodyParser } from './parsers/combined.js';
 export { json } from './parsers/json.js';
 export { raw } from './parsers/raw.js';
 export { readBody } from './parsers/reader.js';
 export { text } from './parsers/text.js';
 export { urlencoded } from './parsers/urlencoded.js';
-
-// =============================================================================
-// DEFAULT EXPORT
-// =============================================================================
 
 import { bodyParser } from './parsers/combined.js';
 export default bodyParser;

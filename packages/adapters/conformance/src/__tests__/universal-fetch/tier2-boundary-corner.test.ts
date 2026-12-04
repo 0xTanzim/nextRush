@@ -62,12 +62,10 @@ describe('Tier 2: Boundary & Corner Cases', () => {
 
       app.route(['/api', '/'], subRouter);
 
-      // Matches /api/health
       const resApi = await unwrapResponse(app.fetch(createRequest('/api/health')));
       expect(resApi.status).toBe(200);
       expect(resApi.json()).toEqual({ ok: true, matched: '/health' });
 
-      // Matches /health at root
       const resRoot = await unwrapResponse(app.fetch(createRequest('/health')));
       expect(resRoot.status).toBe(200);
       expect(resRoot.json()).toEqual({ ok: true, matched: '/health' });
@@ -80,10 +78,8 @@ describe('Tier 2: Boundary & Corner Cases', () => {
 
       app.route(['/api', '/v1'], subRouter);
 
-      // Route defined at root application level for /apigateway
       app.get('/apigateway', (ctx) => ctx.json({ status: 'matched_root' }));
 
-      // Request to /api/gateway should match subRouter
       const resSub = await unwrapResponse(app.fetch(createRequest('/api/gateway')));
       expect(resSub.status).toBe(200);
       expect(resSub.json()).toEqual({ status: 'matched_sub' });
@@ -193,20 +189,17 @@ describe('Tier 2: Boundary & Corner Cases', () => {
         return ctx.json({ bootCount });
       });
 
-      // Dispatch 25 concurrent requests on cold application
       const requests = Array.from({ length: 25 }, () =>
         unwrapResponse(app.fetch(createRequest('/concurrent-test')))
       );
 
       const results = await Promise.all(requests);
 
-      // Verify all 25 requests succeeded
       for (const res of results) {
         expect(res.status).toBe(200);
         expect(res.json()).toEqual({ bootCount: 1 });
       }
 
-      // Boot hook must have run exactly once
       expect(bootCount).toBe(1);
     });
 
@@ -226,11 +219,9 @@ describe('Tier 2: Boundary & Corner Cases', () => {
 
       app.get('/flaky', (ctx) => ctx.json({ status: 'recovered' }));
 
-      // First request should fail due to boot error
       const firstRes = await unwrapResponse(app.fetch(createRequest('/flaky')));
       expect(firstRes.status).toBe(500);
 
-      // Second request should retry boot and succeed
       const secondRes = await unwrapResponse(app.fetch(createRequest('/flaky')));
       expect(secondRes.status).toBe(200);
       expect(secondRes.json()).toEqual({ status: 'recovered' });
@@ -238,7 +229,7 @@ describe('Tier 2: Boundary & Corner Cases', () => {
 
     it('TC-2.11: Per-invocation timeout barrier aborts ctx.signal and returns 504 Gateway Timeout', async () => {
       const app = createUniversalApp({
-        fetch: { timeout: 40 }, // 40ms timeout
+        fetch: { timeout: 40 },
       });
 
       let signalAborted = false;
@@ -267,7 +258,6 @@ describe('Tier 2: Boundary & Corner Cases', () => {
       });
 
       app.get('/slow-committed', async (ctx) => {
-        // Commit response immediately
         ctx.json({ committed: true });
 
         // Simulate subsequent async work exceeding timeout
@@ -283,7 +273,7 @@ describe('Tier 2: Boundary & Corner Cases', () => {
 
     it('TC-2.13: fetch.timeout: 0 disables framework timeout barrier for long-running requests', async () => {
       const app = createUniversalApp({
-        fetch: { timeout: 0 }, // Timeout explicitly disabled
+        fetch: { timeout: 0 },
       });
 
       app.get('/long-running', async (ctx) => {

@@ -78,9 +78,6 @@
  * ```
  */
 
-// ============================================
-// CORE: Application & Middleware Composition
-// ============================================
 import {
   Application,
   compose,
@@ -121,29 +118,17 @@ export type {
   UniversalWebContext,
 } from '@nextrush/core';
 
-// ============================================
-// ROUTER: Segment Trie Routing + Route Metadata
-// ============================================
 export { Router, createRouter, endpoint } from '@nextrush/router';
 export type { RouterOptions } from '@nextrush/router';
 
-// ============================================
-// ADAPTER: Node.js HTTP (Default Runtime)
-// ============================================
 export { createHandler, listen, serve } from '@nextrush/adapter-node';
 export type { ServeOptions, ServerInstance } from '@nextrush/adapter-node';
 
-// ============================================
-// ERRORS: HTTP Error Classes & Factory
-// ============================================
 export {
     BadGatewayError,
-    // 4xx Client Errors
     BadRequestError, ConflictError, ForbiddenError,
     GatewayTimeoutError,
-    // Base
     HttpError,
-    // 5xx Server Errors
     InternalServerError, MethodNotAllowedError,
     NextRushError,
     NotFoundError, NotImplementedError,
@@ -151,11 +136,8 @@ export {
     TooManyRequestsError,
     UnauthorizedError,
     UnprocessableEntityError,
-    // Factory functions
     createError,
-    // Error handling middleware
     errorHandler, isHttpError, notFoundHandler,
-    // Central error-code registry + validation (audit N-4)
     ERROR_CODES,
     codeForStatus,
     ValidationError
@@ -163,31 +145,21 @@ export {
 
 export type { ErrorHandlerOptions, HttpErrorOptions, ValidationIssue } from '@nextrush/errors';
 
-// ============================================
-// TYPES: Essential TypeScript Types
-// ============================================
 export type {
-    // Core types
     Context,
-    // Extension model
     Extension,
     ExtensionContext,
-    // HTTP types
     HttpMethod,
     HttpStatusCode,
     Middleware,
     Next,
     RouteHandler,
-    // Route metadata (author with endpoint(); read by @nextrush/openapi)
     RouteDefinition,
     RouteMetadata,
-    // Runtime
     Runtime,
-    // Universal Fetch
     UniversalFetchHandler
 } from '@nextrush/types';
 
-// HTTP constants
 export { ContentType, HttpStatus } from '@nextrush/types';
 
 // NOTE: VERSION is not exported from the core package to maintain

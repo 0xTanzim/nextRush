@@ -37,9 +37,6 @@ import type {
   TokenExtractor,
 } from './types.js';
 
-// ============================================================================
-// Cookie Parsing
-// ============================================================================
 
 /**
  * Parse a specific cookie value from the Cookie header.
@@ -59,9 +56,6 @@ function parseCookie(cookieHeader: string, name: string): string | undefined {
   return undefined;
 }
 
-// ============================================================================
-// Default Token Extractor
-// ============================================================================
 
 /**
  * Default token extraction strategy.
@@ -90,9 +84,6 @@ const defaultTokenExtractor: TokenExtractor = async (ctx) => {
   return undefined;
 };
 
-// ============================================================================
-// Origin Check
-// ============================================================================
 
 /**
  * Validate the request's `Origin` against the configured allowlist.
@@ -112,9 +103,6 @@ function checkOrigin(ctx: Context, allowedOrigins: string[]): boolean {
   return allowedOrigins.includes(origin);
 }
 
-// ============================================================================
-// Path Exclusion
-// ============================================================================
 
 function isPathExcluded(path: string, excludePaths: string[]): boolean {
   for (const pattern of excludePaths) {
@@ -143,9 +131,6 @@ function isPathExcluded(path: string, excludePaths: string[]): boolean {
   return false;
 }
 
-// ============================================================================
-// Cookie Serialization
-// ============================================================================
 
 function serializeCookie(name: string, value: string, options: ResolvedCookieOptions): string {
   let cookie = `${name}=${value}`;
@@ -165,9 +150,6 @@ function serializeCookie(name: string, value: string, options: ResolvedCookieOpt
   return cookie;
 }
 
-// ============================================================================
-// Options Resolution
-// ============================================================================
 
 /**
  * Resolved cookie options. `maxAge` stays optional (unlike `Required<CsrfCookieOptions>`)
@@ -210,8 +192,6 @@ function validateSessionDecision(options: CsrfOptions): void {
 
 function resolveOptions(options: CsrfOptions): ResolvedOptions {
   const secret = options.secret;
-
-  // Validate secret
   if (!secret) {
     throw new Error(ERRORS.MISSING_SECRET);
   }
@@ -235,7 +215,6 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
     validateMaxAge(options.cookie.maxAge);
   }
 
-  // Resolve cookie options
   const cookieName = options.cookie?.name ?? DEFAULT_COOKIE_NAME;
   const cookieOptions: ResolvedCookieOptions = {
     name: cookieName,
@@ -247,7 +226,6 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
     maxAge: options.cookie?.maxAge,
   };
 
-  // Validate __Host- prefix constraints
   if (cookieName.startsWith('__Host-')) {
     if (!cookieOptions.secure) {
       throw new Error('Cookies with __Host- prefix require secure: true');
@@ -265,7 +243,6 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
     (options.ignoredMethods ?? [...DEFAULT_IGNORED_METHODS]).map((m) => m.toUpperCase())
   );
 
-  // Default error handler: 403 Forbidden JSON response
   const defaultOnError = (ctx: Context, reason: string): void => {
     ctx.status = 403;
     ctx.json({ error: 'CSRF validation failed', message: reason });
@@ -285,9 +262,6 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
   };
 }
 
-// ============================================================================
-// CSRF Middleware Factory
-// ============================================================================
 
 /**
  * Create CSRF protection middleware using the Signed Double-Submit Cookie pattern.
@@ -316,9 +290,6 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
 export function csrf(options: CsrfOptions): CsrfMiddleware {
   const resolved = resolveOptions(options);
 
-  /**
-   * Create the CSRF context that provides token generation utilities.
-   */
   function createCsrfContext(ctx: Context, cookieToken: string | undefined): CsrfContext {
     let generated = false;
 
@@ -332,7 +303,6 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
         const sessionId = resolved.getSessionIdentifier?.(ctx);
         const token = await generateToken(currentSecret, sessionId, resolved.tokenSize);
 
-        // Set the cookie (only once per request)
         if (!generated) {
           const cookieValue = serializeCookie(resolved.cookie.name, token, resolved.cookie);
           ctx.set('Set-Cookie', cookieValue);
@@ -344,32 +314,23 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
     };
   }
 
-  /**
-   * Extract the existing cookie token from the request.
-   */
   function extractCookieToken(ctx: Context): string | undefined {
     const cookieHeader = ctx.get('cookie');
     if (!cookieHeader) return undefined;
     return parseCookie(cookieHeader, resolved.cookie.name);
   }
 
-  /**
-   * Protection middleware — validates CSRF tokens on state-changing requests.
-   */
   const protect: Middleware = async (ctx, next) => {
     const method = ctx.method.toUpperCase();
     const cookieToken = extractCookieToken(ctx);
 
-    // Attach csrf utilities to ctx.state regardless of method
     const state = ctx.state as Record<string, unknown>;
     state.csrf = createCsrfContext(ctx, cookieToken);
 
-    // Skip validation for safe methods
     if (resolved.ignoredMethods.has(method)) {
       return next();
     }
 
-    // Skip validation for excluded paths
     if (resolved.excludePaths.length > 0 && isPathExcluded(ctx.path, resolved.excludePaths)) {
       return next();
     }
@@ -379,12 +340,10 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
       return resolved.onError(ctx, ERRORS.ORIGIN_MISMATCH);
     }
 
-    // Require cookie token
     if (!cookieToken) {
       return resolved.onError(ctx, ERRORS.MISSING_COOKIE);
     }
 
-    // Extract submitted token from header/body
     const submittedToken = await resolved.getTokenFromRequest(ctx);
     if (!submittedToken) {
       return resolved.onError(ctx, ERRORS.MISSING_TOKEN);
@@ -396,13 +355,11 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
       return resolved.onError(ctx, ERRORS.INVALID_TOKEN);
     }
 
-    // Verify tokens match (constant-time comparison)
     const tokensMatch = await constantTimeEqual(cookieToken, submittedToken);
     if (!tokensMatch) {
       return resolved.onError(ctx, ERRORS.TOKEN_MISMATCH);
     }
 
-    // Validate HMAC signature (proves token authenticity)
     const currentSecret = resolved.getSecret();
     const sessionId = resolved.getSessionIdentifier?.(ctx);
     const isValid = await validateToken(cookieToken, currentSecret, sessionId);
@@ -413,9 +370,6 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
     return next();
   };
 
-  /**
-   * Token provider middleware — attaches `ctx.state.csrf` without enforcing protection.
-   */
   const tokenProvider: Middleware = async (ctx, next) => {
     const cookieToken = extractCookieToken(ctx);
     const state = ctx.state as Record<string, unknown>;

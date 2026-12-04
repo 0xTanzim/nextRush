@@ -42,7 +42,7 @@ describe('compose: fast-path boundary (§6.2)', () => {
       },
       async (_ctx, next) => {
         await next();
-        await next(); // second layer double-calls
+        await next();
       },
     ]);
 

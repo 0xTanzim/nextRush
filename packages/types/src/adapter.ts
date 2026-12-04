@@ -26,7 +26,6 @@ import type { Logger } from './logger';
  * (audit F-05). `host` is the canonical key; adapters normalize internally.
  */
 export interface ServerAddress {
-  /** Port the server is listening on. */
   readonly port: number;
   /** Host/address the server is bound to (canonical key). */
   readonly host: string;
@@ -79,7 +78,6 @@ export interface FetchHandlerOptions {
  * adapters may expose additional fields (e.g. the raw `server`) on a subtype.
  */
 export interface ServerHandle {
-  /** The address the server is bound to. */
   address(): ServerAddress;
   /** Stop the server, draining in-flight requests. */
   close(): Promise<void>;
@@ -121,11 +119,6 @@ export type UniversalFetchHandler = (
   executionCtx?: unknown
 ) => Response | Promise<Response>;
 
-
-// ============================================================================
-// Application Source Contract (Serverless & Edge Top-Level Await Elimination)
-// ============================================================================
-
 /**
  * An application instance, or a synchronous or asynchronous factory producing one.
  * Used by serverless and edge adapters to defer initialization until the first request,
@@ -147,7 +140,6 @@ export interface ServerAdapter<
   Opts = unknown,
   Instance extends ServerHandle = ServerHandle,
 > {
-  /** Start a server for the application. */
   serve(app: App, options?: Opts): Promise<Instance>;
   /** Build a request handler for the application without owning the server. */
   createHandler(app: App, options?: HandlerOptions): unknown;
@@ -159,6 +151,5 @@ export interface ServerAdapter<
  * @typeParam App - The application type (adapters bind `Application`).
  */
 export interface FetchAdapter<App = unknown, Exec = unknown> {
-  /** Build a fetch handler for the application. */
   createFetchHandler(app: App, options?: FetchHandlerOptions): FetchHandler<Exec>;
 }

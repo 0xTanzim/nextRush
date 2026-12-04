@@ -119,10 +119,8 @@ describe('Adversarial Concurrency & Request Isolation Suite', () => {
       requests[j] = temp;
     }
 
-    // Execute all 100 requests simultaneously via Promise.all
     await Promise.all(requests.map((r) => handle(r.ctx)));
 
-    // Invariant Verification:
     expect(totalRequestsHandled).toBe(100);
 
     for (const req of requests) {
@@ -198,7 +196,6 @@ describe('Adversarial Concurrency & Request Isolation Suite', () => {
     // Verify stalled request has not resolved or leaked into fast requests
     expect(ctxStalled.responded).toBe(false);
 
-    // Release the barrier
     releaseStalled?.();
     await stalledExecution;
 
@@ -210,7 +207,6 @@ describe('Adversarial Concurrency & Request Isolation Suite', () => {
     const app = createApp({ env: 'test' });
 
     app.use(async (_ctx, next) => {
-      // Each request calls next() concurrently
       await next();
     });
 

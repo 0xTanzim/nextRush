@@ -73,9 +73,7 @@ function req(urlOrPath: string, init?: RequestInit): Request {
 }
 
 describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Deferred Boot)', () => {
-  // =========================================================================
   // 1. CONCURRENCY STRESS ON COLD UNBOOTED APPLICATION
-  // =========================================================================
   describe('1. High Concurrency Stress on Cold Unbooted Application', () => {
     it('EMP-STRESS-01: 150 concurrent requests hitting a cold unbooted application execute exactly 1 boot cycle', async () => {
       let bootCalls = 0;
@@ -196,9 +194,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
     });
   });
 
-  // =========================================================================
   // 2. DESTRUCTURING & ISOLATION STRESS
-  // =========================================================================
   describe('2. Destructuring & Multi-Application Isolation Safety', () => {
     it('EMP-DESTRUCT-01: const { fetch } = app survives setTimeout, microtask queues, and unbound references', async () => {
       const app = createApp({ router: createTestRouter() as never });
@@ -328,9 +324,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
     });
   });
 
-  // =========================================================================
   // 3. COLD BOOT FAILURE & RETRY RECOVERY
-  // =========================================================================
   describe('3. Cold Boot Failure & Recovery Invariants', () => {
     it('EMP-BOOT-FAIL-01: cold boot extension failure returns HTTP 500 error envelope, clears boot gate, and retries cleanly', async () => {
       let attempts = 0;
@@ -348,7 +342,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       app.get('/protected-route', (ctx) => ctx.send('service-alive'));
 
-      // First call: Boot fails
       expect(app.isReady).toBe(false);
       const res1 = await app.fetch(req('/protected-route'));
 
@@ -356,14 +349,12 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
       expect(app.isReady).toBe(false);
       expect(attempts).toBe(1);
 
-      // Second call: Boot retries and succeeds
       const res2 = await app.fetch(req('/protected-route'));
       expect(res2.status).toBe(200);
       expect(await res2.text()).toBe('service-alive');
       expect(app.isReady).toBe(true);
       expect(attempts).toBe(2);
 
-      // Third call: Steady-state does not re-run boot
       const res3 = await app.fetch(req('/protected-route'));
       expect(res3.status).toBe(200);
       expect(attempts).toBe(2);
@@ -534,9 +525,7 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
     });
   });
 
-  // =========================================================================
   // 4. ZERO-COST INVARIANT FOR TRADITIONAL LISTEN() SERVERS
-  // =========================================================================
   describe('4. Zero-Cost Invariant on app.listen() Servers', () => {
     it('EMP-ZERO-01: app.ready() and app.callback() for Node.js listen() allocate zero fetch runners and arm zero timers', async () => {
       const serverApp = createApp();

@@ -24,10 +24,6 @@ import type {
     VariableNode,
 } from './template.types';
 
-// ============================================================================
-// Default Compile Options
-// ============================================================================
-
 const DEFAULT_COMPILE_OPTIONS: Required<CompileOptions> = {
   escape: true,
   strict: false,
@@ -36,10 +32,6 @@ const DEFAULT_COMPILE_OPTIONS: Required<CompileOptions> = {
   helpers: {},
   partials: {},
 };
-
-// ============================================================================
-// HTML Escaping
-// ============================================================================
 
 const HTML_ENTITIES: Record<string, string> = {
   '&': '&amp;',
@@ -55,10 +47,6 @@ const HTML_ESCAPE_REGEX = /[&<>"'`]/g;
 function escapeHtml(str: string): string {
   return str.replace(HTML_ESCAPE_REGEX, char => HTML_ENTITIES[char] ?? char);
 }
-
-// ============================================================================
-// Security: Blocked Properties (Prototype Pollution Prevention)
-// ============================================================================
 
 /**
  * Properties that are blocked from template access to prevent prototype pollution attacks.
@@ -81,10 +69,6 @@ const BLOCKED_PROPERTIES = new Set([
 function isSafeProperty(name: string): boolean {
   return !BLOCKED_PROPERTIES.has(name);
 }
-
-// ============================================================================
-// Value Resolution
-// ============================================================================
 
 function getNestedValue(obj: unknown, path: string): unknown {
   if (!obj || typeof obj !== 'object') return undefined;
@@ -153,10 +137,6 @@ function resolveArg(
   }
 }
 
-// ============================================================================
-// Helper Execution
-// ============================================================================
-
 function applyHelpers(
   value: unknown,
   helpers: HelperCall[],
@@ -201,17 +181,9 @@ async function applyHelpersAsync(
   return result;
 }
 
-// ============================================================================
-// Safe Array Access
-// ============================================================================
-
 function getFirstArg(args: ExpressionArg[]): ExpressionArg | undefined {
   return args[0];
 }
-
-// ============================================================================
-// Truthiness Check
-// ============================================================================
 
 function isTruthy(value: unknown): boolean {
   if (value === null || value === undefined || value === false) return false;
@@ -220,10 +192,6 @@ function isTruthy(value: unknown): boolean {
   if (typeof value === 'object' && Object.keys(value).length === 0) return false;
   return true;
 }
-
-// ============================================================================
-// Render Context
-// ============================================================================
 
 /**
  * Maximum nesting depth for partials and layouts to prevent infinite recursion.
@@ -242,10 +210,6 @@ interface RenderContext {
   /** Current recursion depth for partial/layout rendering */
   depth: number;
 }
-
-// ============================================================================
-// Node Renderers
-// ============================================================================
 
 function renderNode(node: ASTNode, ctx: RenderContext): string {
   switch (node.type) {
@@ -694,10 +658,6 @@ async function renderPartialAsync(node: PartialNode, ctx: RenderContext): Promis
   return partial.renderAsync(partialData, { ...ctx.renderOptions, _depth: ctx.depth + 1 });
 }
 
-// ============================================================================
-// Render Helpers
-// ============================================================================
-
 function renderNodes(nodes: ASTNode[], ctx: RenderContext): string {
   return nodes.map(node => renderNode(node, ctx)).join('');
 }
@@ -722,10 +682,6 @@ function toObject(value: unknown): Record<string, unknown> {
   }
   return { this: value };
 }
-
-// ============================================================================
-// Compile Function
-// ============================================================================
 
 /**
  * Compile a template string into a reusable template function

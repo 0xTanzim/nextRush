@@ -10,7 +10,6 @@
 import type { QueryParams } from '@nextrush/types';
 import { createNullProtoBag } from './null-proto';
 
-/** Maximum number of query parameters to parse */
 const MAX_QUERY_PARAMS = 256;
 
 /** Maximum raw query string length in characters */

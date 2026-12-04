@@ -9,9 +9,6 @@ import { HttpError } from '@nextrush/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BunContext, createBunContext } from '../context';
 
-/**
- * Create a mock Web Request
- */
 function createMockRequest(url: string = 'http://localhost/', init?: RequestInit): Request {
   return new Request(url, init);
 }

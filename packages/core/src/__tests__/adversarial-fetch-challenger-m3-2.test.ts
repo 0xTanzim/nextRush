@@ -78,9 +78,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     }
   });
 
-  // =========================================================================
   // 1. ZERO-COST INVARIANT ON TRADITIONAL NODE.JS SERVER LIFECYCLE
-  // =========================================================================
   describe('1. Zero-Cost Invariant on Traditional Node.js Server Lifecycle', () => {
     it('EMP-ZERO-01: traditional Node server lifecycle leaves _fetchRunner strictly undefined', async () => {
       const serverApp = createApp();
@@ -92,16 +90,13 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
         ctx.send('node-pipeline');
       });
 
-      // Step 1: ready()
       await serverApp.ready();
       expect(internal._fetchRunner).toBeUndefined();
 
-      // Step 2: callback()
       const handler = serverApp.callback();
       expect(typeof handler).toBe('function');
       expect(internal._fetchRunner).toBeUndefined();
 
-      // Step 3: Simulate 50 Node.js HTTP request dispatches through callback handler
       for (let i = 0; i < 50; i++) {
         let responded = false;
         let body: unknown;
@@ -163,9 +158,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     });
   });
 
-  // =========================================================================
   // 2. SYNCHRONOUS FAST-PATH & ZERO MICROTASK QUEUE HOPS
-  // =========================================================================
   describe('2. Synchronous Fast-Path & Zero Microtask Queue Hop Verification', () => {
     it('EMP-SYNC-01: synchronous route returns bare Response synchronously with 0 microtask hops', () => {
       app.get('/instant-sync', (ctx) => {
@@ -213,7 +206,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
 
       const res = app.fetch(req('/async-route'));
 
-      // Must be a Promise
       expect(res).toBeInstanceOf(Promise);
       expect(typeof (res as { then?: unknown }).then).toBe('function');
 
@@ -224,9 +216,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     });
   });
 
-  // =========================================================================
   // 3. TIMEOUT & ABORTSIGNAL ADVERSARIAL STRESS
-  // =========================================================================
   describe('3. Timeout & AbortSignal Adversarial Stress', () => {
     it('EMP-TIMEOUT-01: hanging route triggers 504 Gateway Timeout and aborts ctx.signal', async () => {
       let aborted = false;
@@ -290,7 +280,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
       const request = req('/client-abort', { signal: controller.signal });
 
       const promise = app.fetch(request);
-      // Abort immediately from client
       controller.abort();
 
       await promise;
@@ -316,9 +305,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     });
   });
 
-  // =========================================================================
   // 4. TEARDOWN & RE-BOOT STRESS
-  // =========================================================================
   describe('4. Teardown & Re-boot Stress Cycles', () => {
     it('EMP-REBOOT-01: 25 consecutive cycles of fetch -> close -> fetch maintain clean isolation', async () => {
       for (let cycle = 0; cycle < 25; cycle++) {
@@ -331,7 +318,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
 
         await testApp.close();
 
-        // After close, verify internal state is reset
         const internal = testApp as unknown as { _fetchRunner?: unknown };
         expect(internal._fetchRunner).toBeUndefined();
         expect(testApp.isReady).toBe(false);
@@ -381,9 +367,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     });
   });
 
-  // =========================================================================
   // 5. ERROR BOUNDARIES & CUSTOM ONERROR HOOKS
-  // =========================================================================
   describe('5. Error Boundaries & Custom onError Hook Routing', () => {
     it('EMP-ERR-01: custom options.fetch.onError transforms uncaught sync exception into custom status', async () => {
       const errorApp = createApp({

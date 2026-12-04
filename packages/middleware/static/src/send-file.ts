@@ -41,27 +41,22 @@ function setFileHeaders(
     ctx.set('Content-Security-Policy', "sandbox; default-src 'none'");
   }
 
-  // X-Content-Type-Options (prevent MIME sniffing)
   if (options.xContentTypeOptions) {
     ctx.set('X-Content-Type-Options', 'nosniff');
   }
 
-  // Content-Length
   ctx.set('Content-Length', stat.size);
 
-  // Last-Modified
   if (options.lastModified) {
     ctx.set('Last-Modified', cached.lastModifiedString);
   }
 
-  // ETag
   let etag = '';
   if (options.etag) {
     etag = cached.etag;
     ctx.set('ETag', etag);
   }
 
-  // Accept-Ranges
   if (options.acceptRanges) {
     ctx.set('Accept-Ranges', 'bytes');
   }
@@ -72,7 +67,6 @@ function setFileHeaders(
     ctx.set('Cache-Control', options.cacheControlValue);
   }
 
-  // Custom headers hook
   if (options.setHeaders) {
     options.setHeaders(ctx, absolutePath, stat);
   }
@@ -102,7 +96,6 @@ export async function sendFile(
 ): Promise<void> {
   const etag = setFileHeaders(ctx, absolutePath, stat, options);
 
-  // Handle conditional requests (304)
   if (options.etag || options.lastModified) {
     if (isFresh(ctx, stat, etag)) {
       ctx.status = 304;
@@ -119,13 +112,11 @@ export async function sendFile(
   const handle = await fsp.open(absolutePath, 'r');
 
   try {
-    // Handle range requests
     const rangeHeader = ctx.headers.range;
     if (options.acceptRanges && typeof rangeHeader === 'string') {
       const range = parseRange(rangeHeader, stat.size);
 
       if (range) {
-        // Valid range - send partial content
         const { start, end } = range;
         const contentLength = end - start + 1;
 
@@ -139,7 +130,6 @@ export async function sendFile(
           return;
         }
 
-        // Stream partial content from the already-open descriptor.
         const stream = handle.createReadStream({ start, end });
         await streamToResponse(ctx, stream, options.streamTimeout);
         return;
@@ -220,7 +210,6 @@ function streamToResponse(
       }
     };
 
-    // Set up timeout if configured
     if (timeout > 0) {
       timeoutId = setTimeout(() => {
         settle(() => {
@@ -236,7 +225,6 @@ function streamToResponse(
 
     stream.on('error', (err) => {
       settle(() => {
-        // Only set error if headers not sent
         if (!ctx.raw.res.headersSent) {
           ctx.status = 500;
           ctx.raw.res.end();
@@ -249,7 +237,6 @@ function streamToResponse(
       settle(resolve);
     });
 
-    // Handle client disconnect
     ctx.raw.res.on('close', () => {
       if (!settled) {
         stream.destroy();
@@ -257,7 +244,6 @@ function streamToResponse(
       }
     });
 
-    // Pipe stream to response
     stream.pipe(ctx.raw.res);
   });
 }

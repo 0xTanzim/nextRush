@@ -61,13 +61,11 @@ describe('nextrush build --serverless packaging artifacts', () => {
     const { code, stderr } = await runNextrushBuild(['build', '--serverless']);
     expect(code, `build exited non-zero; stderr:\n${stderr}`).toBe(0);
 
-    // Companion package.json must exist
     const pkgJsonPath = resolve(FIXTURE_DIST_DIR, 'package.json');
     expect(existsSync(pkgJsonPath)).toBe(true);
     const parsed = JSON.parse(readFileSync(pkgJsonPath, 'utf8')) as { type?: string };
     expect(parsed.type).toBe('module');
 
-    // Dual-entry .mjs bridge must exist
     const mjsBridgePath = resolve(FIXTURE_DIST_DIR, 'index.mjs');
     expect(existsSync(mjsBridgePath)).toBe(true);
     const bridgeContent = readFileSync(mjsBridgePath, 'utf8');

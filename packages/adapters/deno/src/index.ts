@@ -8,20 +8,15 @@
  * @module @nextrush/adapter-deno
  */
 
-// Adapter
 export { createHandler, listen, serve } from './adapter';
 export type { GracefulShutdownOptions, ServeOptions, ServerInstance } from './adapter';
 
-// Context
 export { HttpError } from '@nextrush/errors';
 export { DenoContext, createDenoContext } from './context';
 
-// Body Source
 export { EmptyBodySource, createEmptyBodySource } from './body-source';
 
-// Re-export shared error classes and runtime detection from @nextrush/runtime
 export { BodyConsumedError, BodyTooLargeError, isDeno, isDeno as isDenoRuntime, ServerStartError } from '@nextrush/runtime';
 
-// Re-export types
 export type { Application } from '@nextrush/core';
 export type { BodySource, Context, HttpMethod, Middleware, Runtime } from '@nextrush/types';

@@ -13,10 +13,6 @@
  * @packageDocumentation
  */
 
-// ============================================================================
-// Types
-// ============================================================================
-
 export type {
     CorrelationIdOptions,
     IdGenerator,
@@ -26,10 +22,6 @@ export type {
     RequestIdOptions,
     TraceIdOptions
 } from './types';
-
-// ============================================================================
-// Constants
-// ============================================================================
 
 export {
     CORRELATION_HEADER,
@@ -42,10 +34,6 @@ export {
     defaultGenerator
 } from './constants';
 
-// ============================================================================
-// Validation
-// ============================================================================
-
 export {
     createValidator,
     defaultValidator,
@@ -55,9 +43,5 @@ export {
     permissiveValidator,
     validateId
 } from './validation';
-
-// ============================================================================
-// Middleware
-// ============================================================================
 
 export { correlationId, requestId, traceId } from './middleware';

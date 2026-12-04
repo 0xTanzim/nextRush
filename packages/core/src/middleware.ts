@@ -29,9 +29,6 @@ import {
  */
 export type ComposedMiddleware = (ctx: Context, next?: Next) => Promise<void>;
 
-/**
- * Options for middleware composition
- */
 export interface ComposeOptions {
   /**
    * Warn when a middleware sends a response AND calls next().
@@ -71,7 +68,6 @@ export function composePipeline(
   warnDoubleResponse: boolean,
   terminalLast: boolean
 ): ComposedMiddleware {
-  // Validate middleware array
   if (!Array.isArray(middleware)) {
     throw new TypeError('Middleware stack must be an array');
   }
@@ -86,12 +82,10 @@ export function composePipeline(
   const stack = [...middleware];
   const len = stack.length;
 
-  // FAST PATH: Zero middleware
   if (len === 0) {
     return createEmptyMiddlewareRunner();
   }
 
-  // FAST PATH: Exactly one middleware
   if (len === 1) {
     const only = stack[0];
     if (only) {
@@ -99,7 +93,6 @@ export function composePipeline(
     }
   }
 
-  // FAST PATH: Exactly two middleware
   if (len === 2) {
     const first = stack[0];
     const second = stack[1];
@@ -153,9 +146,6 @@ export function composePipeline(
   };
 }
 
-/**
- * Check if a function is a valid middleware
- */
 export function isMiddleware(fn: unknown): fn is Middleware {
   return typeof fn === 'function';
 }

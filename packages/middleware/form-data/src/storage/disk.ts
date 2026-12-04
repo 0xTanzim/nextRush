@@ -69,20 +69,17 @@ export class DiskStorage implements StorageStrategy {
     let size = 0;
 
     try {
-      // Convert Web ReadableStream to Node.js Readable for filesystem piping
       const nodeStream = Readable.fromWeb(
         stream as import('node:stream/web').ReadableStream<Uint8Array>
       );
       const writeStream = createWriteStream(resolved);
 
-      // Track size as data flows through
       nodeStream.on('data', (chunk: Buffer | Uint8Array) => {
         size += chunk.length;
       });
 
       await pipeline(nodeStream, writeStream);
     } catch (error: unknown) {
-      // Cleanup partial file on error
       await this.removeFile(resolved);
       const message = error instanceof Error ? error.message : 'Unknown write error';
       throw Errors.storageError(message);

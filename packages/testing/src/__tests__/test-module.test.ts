@@ -4,10 +4,6 @@ import { CanActivate } from '@nextrush/di';
 import type { GuardContext } from '@nextrush/class';
 import { createTestModule } from '../index.js';
 
-// ============================================================================
-// Test Services & Controllers
-// ============================================================================
-
 @Service()
 class UserService {
   getUser(id: string) {
@@ -63,10 +59,6 @@ class ProtectedController {
   }
 }
 
-// ============================================================================
-// Tests
-// ============================================================================
-
 describe('TestModule', () => {
   describe('(a) get() resolves a provider from the isolated container', () => {
     it('should resolve a service from the container', async () => {
@@ -99,11 +91,9 @@ describe('TestModule', () => {
 
       const ref = await testModule.compile();
 
-      // get() should return the fake
       const service = ref.get<typeof fakeUserService>(UserService);
       expect(service.getUser('1')).toEqual({ id: '1', name: 'Bob (Fake)' });
 
-      // controller should also receive the fake
       const response = await ref.request('GET', '/users/123');
       // The controller calls getUser('123'), which comes from the route params
       expect(response.body).toEqual({ id: '123', name: 'Bob (Fake)' });
@@ -214,7 +204,6 @@ describe('TestModule', () => {
       const service1 = ref1.get<UserService>(UserService);
       const service2 = ref2.get<UserService>(UserService);
 
-      // They should be different instances (different containers)
       expect(service1).not.toBe(service2);
 
       await ref1.close();
@@ -296,7 +285,6 @@ describe('TestModule', () => {
 
       expect(service.getValue()).toBe('test');
 
-      // close should not throw
       await expect(ref.close()).resolves.toBeUndefined();
     });
   });

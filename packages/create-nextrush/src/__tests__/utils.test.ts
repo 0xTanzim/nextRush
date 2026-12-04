@@ -123,7 +123,6 @@ describe('detectPackageManager', () => {
     expect(detectPackageManager()).toBe('npm');
   });
 
-  // Cleanup
   afterEach(() => {
     if (originalEnv === undefined) {
       delete process.env['npm_config_user_agent'];

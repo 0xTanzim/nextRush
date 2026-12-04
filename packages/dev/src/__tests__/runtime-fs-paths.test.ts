@@ -1,5 +1,3 @@
-/** @nextrush/dev - File System Path Tests */
-
 import { describe, expect, it } from 'vitest';
 import { isAbsolute } from 'node:path';
 import { resolvePath, joinPath } from '../runtime/fs.js';
@@ -7,15 +5,11 @@ import { resolvePath, joinPath } from '../runtime/fs.js';
 describe('File System Path Operations', () => {
   describe('resolvePath', () => {
     it('should resolve paths using node:path semantics', () => {
-      // resolvePath should behave like node:path.resolve
-      // It normalizes the path and resolves relative to cwd
       const result = resolvePath('foo', 'bar');
 
-      // Should not be a naive join
       expect(result).toBeDefined();
       expect(typeof result).toBe('string');
 
-      // Should handle absolute paths correctly
       const absolute = resolvePath('/absolute/path');
       expect(isAbsolute(absolute)).toBe(true);
     });
@@ -27,9 +21,7 @@ describe('File System Path Operations', () => {
     });
 
     it('should resolve . and .. correctly', () => {
-      // node:path.resolve handles . and ..
       const result = resolvePath('a', '..', 'b');
-      // The result should resolve parent directory references
       expect(result).toBeDefined();
       expect(typeof result).toBe('string');
     });
@@ -37,10 +29,8 @@ describe('File System Path Operations', () => {
 
   describe('joinPath', () => {
     it('should join paths using node:path semantics', () => {
-      // joinPath should behave like node:path.join
       const result = joinPath('a', 'b', 'c');
 
-      // Should not be a naive string join
       expect(result).toBeDefined();
       expect(typeof result).toBe('string');
 
@@ -50,14 +40,11 @@ describe('File System Path Operations', () => {
     });
 
     it('should handle root paths on all platforms', () => {
-      // joinPath should normalize root references
       const result = joinPath('/root', 'sub', 'path');
       expect(isAbsolute(result)).toBe(true);
     });
 
     it('should normalize relative path segments', () => {
-      // node:path.join normalizes . and .. in segments
-      // On all platforms this should work correctly
       const result = joinPath('a', '.', 'b');
       // The exact behavior depends on whether node:path is loaded
       // but it should be a valid path
@@ -71,8 +58,6 @@ describe('File System Path Operations', () => {
       const joinResult = joinPath('a', '/b', 'c');
       const resolveResult = resolvePath('a', '/b', 'c');
 
-      // They should produce different results
-      // (one includes 'a', one doesn't, depending on absolute segment handling)
       expect(joinResult).toBeDefined();
       expect(resolveResult).toBeDefined();
     });

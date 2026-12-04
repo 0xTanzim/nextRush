@@ -75,12 +75,10 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
       router.mount(prefixes, subRouter);
 
       for (let i = 0; i < 100; i++) {
-        // Static match
         const staticMatch = router.match('GET', `/zone-${i}/app/static`);
         expect(staticMatch).not.toBeNull();
         expect(staticMatch?.handler).toBe(staticHandler);
 
-        // Wildcard match
         const wildcardMatch = router.match('GET', `/zone-${i}/app/assets/images/logo.png`);
         expect(wildcardMatch).not.toBeNull();
         expect(wildcardMatch?.handler).toBe(wildcardHandler);
@@ -102,12 +100,10 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
 
       router.mount(['/api/v1', '/api/v2', '/api'], subRouter);
 
-      // Root routes under prefixes
       expect(router.match('GET', '/api/v1')?.handler).toBe(rootHandler);
       expect(router.match('GET', '/api/v2')?.handler).toBe(rootHandler);
       expect(router.match('GET', '/api')?.handler).toBe(rootHandler);
 
-      // Sub-routes under prefixes
       expect(router.match('GET', '/api/v1/users')?.handler).toBe(usersHandler);
       expect(router.match('GET', '/api/v2/users')?.handler).toBe(usersHandler);
       expect(router.match('GET', '/api/users')?.handler).toBe(usersHandler);
@@ -427,7 +423,6 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
 
         const dispatchMw = router.routes();
 
-        // 1. Dispatch to /v1/profile
         mwOrder.length = 0;
         const mockCtx1 = {
           method: 'GET',
@@ -440,7 +435,6 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
         expect(mwOrder).toEqual(['sub-mw', 'handler']);
         expect(mockCtx1.status).toBe(200);
 
-        // 2. Dispatch to /v2/profile
         mwOrder.length = 0;
         const mockCtx2 = {
           method: 'GET',

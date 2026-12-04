@@ -72,12 +72,10 @@ export function createHandlebarsAdapter(config: HandlebarsConfig = {}): Template
   async function compileTemplate(source: string): Promise<CompiledHandlebarsTemplate> {
     const hbs = await loadHandlebars();
 
-    // Register custom helpers
     for (const [name, fn] of Object.entries(customHelpers)) {
       hbs.registerHelper(name, fn);
     }
 
-    // Register partials
     if (config.partials) {
       for (const [name, partial] of Object.entries(config.partials)) {
         hbs.registerPartial(name, partial);

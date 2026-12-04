@@ -44,7 +44,6 @@ export async function cli(): Promise<void> {
   const args = getCliArgs();
   const command = args[0];
 
-  // Handle global flags
   if (!command || command === '--help' || command === '-h') {
     printHelp();
     return;
@@ -55,7 +54,6 @@ export async function cli(): Promise<void> {
     return;
   }
 
-  // Route to command
   const commandArgs = args.slice(1);
 
   switch (command) {
@@ -99,9 +97,6 @@ export async function cli(): Promise<void> {
   }
 }
 
-/**
- * Print main help
- */
 function printHelp(): void {
   const runtimeInfo = getRuntimeInfo();
 
@@ -141,9 +136,6 @@ Documentation: https://github.com/0xTanzim/nextRush/blob/main/apps/website/conte
 `);
 }
 
-/**
- * Print version
- */
 function printVersion(): void {
   const runtimeInfo = getRuntimeInfo();
   console.log(`nextrush v${VERSION}`);

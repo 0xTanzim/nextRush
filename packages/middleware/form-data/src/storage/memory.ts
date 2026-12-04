@@ -45,7 +45,6 @@ export class MemoryStorage implements StorageStrategy {
       reader.releaseLock();
     }
 
-    // Concatenate chunks into a single Uint8Array
     let buffer: Uint8Array;
     if (chunks.length === 0) {
       buffer = new Uint8Array(0);

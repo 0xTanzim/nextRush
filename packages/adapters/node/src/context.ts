@@ -35,14 +35,8 @@ import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from '
 import { createEmptyBodySource, NodeBodySource } from './body-source';
 import { pumpWebStreamToRes } from './stream-pump';
 
-/**
- * Node.js-specific RawHttp type
- */
 type NodeRawHttp = RawHttp<IncomingMessage, ServerResponse>;
 
-/**
- * Options for NodeContext construction
- */
 export interface NodeContextOptions {
   /**
    * Proxy-trust specification for `ctx.ip` resolution (RFC-030).
@@ -305,10 +299,6 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     if (!this._res.headersSent) super.redirect(url, status);
   }
 
-  // ===========================================================================
-  // Response Flushing
-  // ===========================================================================
-
   /**
    * Flush the recorded response to the socket exactly once.
    *
@@ -321,7 +311,6 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
    *
    * @internal
    */
-  /** Cold path: populate unanswered response head/body only when handler never committed. */
   private commitDefaultUnanswered(record: OutgoingResponse): void {
     record.status = this.status;
     if (this.status >= LAST_RESORT_ERROR_STATUS) {
@@ -550,9 +539,7 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     });
   }
 
-  // ===========================================================================
   // Response Streaming (see docs/RFC/request-data/003-stream.md)
-  // ===========================================================================
 
   /**
    * Abort signal that fires when the client disconnects.
@@ -593,10 +580,6 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     this.applyRecordHead();
     return this._pumpWebStream(this._res, reader, false, true);
   }
-
-  // ===========================================================================
-  // Header Helpers
-  // ===========================================================================
 
   protected override _setFastHeader(cold: unknown[], field: string, str: string): boolean {
     const bag = (cold[13] ??= createNullProtoBag()) as OutgoingHttpHeaders;
@@ -645,9 +628,6 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
   }
 }
 
-/**
- * Create a new NodeContext
- */
 export function createNodeContext(
   req: IncomingMessage,
   res: ServerResponse,

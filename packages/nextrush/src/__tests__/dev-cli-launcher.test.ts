@@ -85,12 +85,9 @@ describe('runDevCliLauncher — actionable message (toolkit absent)', () => {
     const output = messages.join('\n');
     expect(code).not.toBe(0);
     expect(output).toContain('@nextrush/dev');
-    // branded as the Development Toolkit (fed.md wording)
     expect(output).toMatch(/development toolkit/i);
     expect(output).toContain('pnpm add -D @nextrush/dev');
-    // one-line description of what the toolkit provides
     expect(output).toMatch(/dev server|build|generat/i);
-    // a "then run" hint that reflects the command the user actually attempted (fed.md Option 1)
     expect(output).toContain('pnpm nextrush dev --port 4000');
   });
 });
@@ -150,7 +147,6 @@ describe('buildMissingToolkitMessage — package-manager-aware install command (
     const message = buildMissingToolkitMessage(null);
 
     expect(message).toContain('@nextrush/dev');
-    // no PM-specific command is asserted as THE command; still actionable
     expect(message).toMatch(/dev dependency/i);
   });
 });
@@ -233,7 +229,6 @@ describe('runDevCliLauncher — default (non-injected) seams', () => {
     process.env.npm_config_user_agent = 'pnpm/8.15.0 npm/? node/v22.0.0 linux x64';
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
-    // No detectPackageManager and no writeError injected → exercises the real defaults.
     const code = await runDevCliLauncher(['dev'], { importDevCli: () => Promise.reject(missingError()) });
 
     expect(code).toBe(1);

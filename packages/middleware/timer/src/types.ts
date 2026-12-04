@@ -6,10 +6,6 @@
  * @packageDocumentation
  */
 
-// ============================================================================
-// Middleware Types (standalone, no external deps for runtime compatibility)
-// ============================================================================
-
 /**
  * Middleware function type for compatibility with NextRush.
  *
@@ -20,27 +16,15 @@ export type Middleware<TContext = unknown> = (
   next?: () => Promise<void>
 ) => void | Promise<void>;
 
-// ============================================================================
-// Timer Context
-// ============================================================================
-
 /**
  * Minimal context interface for Timer middleware.
  */
 export interface TimerContext {
-  /** Context state storage */
   state: Record<string, unknown>;
-  /** Get response header value */
   get: (name: string) => string | undefined;
-  /** Set response header */
   set: (name: string, value: string) => void;
-  /** Call next middleware */
   next: () => Promise<void>;
 }
-
-// ============================================================================
-// Options Types
-// ============================================================================
 
 /**
  * Time getter function type.
@@ -112,7 +96,6 @@ export interface ServerTimingOptions extends Omit<TimerOptions, 'header' | 'suff
 export interface TimingResult {
   /** Duration in milliseconds */
   duration: number;
-  /** Formatted string */
   formatted: string;
   /** Start timestamp */
   start: number;

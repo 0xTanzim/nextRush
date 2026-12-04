@@ -1071,10 +1071,6 @@ describe('MemoryStore Max Entries', () => {
   });
 });
 
-// ============================================================
-// P1 & P2 Audit Fix Tests
-// ============================================================
-
 describe('RL-P1-02: Window validation', () => {
   it('should reject window: 0 (number)', () => {
     expect(() => rateLimit({ window: 0 })).toThrow(RateLimitValidationError);

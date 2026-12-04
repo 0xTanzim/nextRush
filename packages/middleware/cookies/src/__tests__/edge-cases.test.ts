@@ -29,10 +29,6 @@ import {
 import type { CookieContext, SignedCookieContext } from '../middleware-types.js';
 import { isValidCookieName, isValidCookieValue, sanitizeCookieValue } from '../validation.js';
 
-// ============================================================================
-// Test Helpers
-// ============================================================================
-
 function createMockContext(cookieHeader?: string) {
   const responseHeaders: Record<string, string | string[]> = {};
   const state: Record<string, unknown> = {};
@@ -138,10 +134,6 @@ function createMockContextWithoutRaw(cookieHeader?: string) {
 
 const createNext = () => vi.fn(async () => {});
 
-// ============================================================================
-// COOKIES-004: Prototype-Safe Cookie Parsing
-// ============================================================================
-
 describe('prototype-safe parsing (COOKIES-004)', () => {
   it('should not inherit Object.prototype properties', () => {
     const result = parseCookies('name=value');
@@ -195,15 +187,10 @@ describe('prototype-safe parsing (COOKIES-004)', () => {
   });
 
   it('should use Object.hasOwn for duplicate detection', () => {
-    // First occurrence wins
     const result = parseCookies('name=first; name=second');
     expect(result.name).toBe('first');
   });
 });
-
-// ============================================================================
-// COOKIES-008/010: Cookie Count Limit (DoS Prevention)
-// ============================================================================
 
 describe('cookie count limit (COOKIES-008/010)', () => {
   it('should enforce default MAX_COOKIES_PER_DOMAIN', () => {
@@ -244,10 +231,6 @@ describe('cookie count limit (COOKIES-008/010)', () => {
     expect(result.c3).toBeUndefined();
   });
 });
-
-// ============================================================================
-// COOKIES-001: Documented Catch Blocks (Parser)
-// ============================================================================
 
 describe('parser error handling (COOKIES-001)', () => {
   it('should handle malformed percent-encoding gracefully', () => {
@@ -307,10 +290,6 @@ describe('parser error handling (COOKIES-001)', () => {
   });
 });
 
-// ============================================================================
-// COOKIES-006: Post-Decode CRLF Re-Sanitization
-// ============================================================================
-
 describe('post-decode CRLF sanitization (COOKIES-006)', () => {
   it('should sanitize CRLF injected by custom decode', async () => {
     const maliciousDecode = () => 'value\r\nSet-Cookie: evil=injected';
@@ -369,10 +348,6 @@ describe('post-decode CRLF sanitization (COOKIES-006)', () => {
     expect(cookieApi.get('name')).toBeDefined();
   });
 });
-
-// ============================================================================
-// COOKIES-002: Set-Cookie Header Accumulation
-// ============================================================================
 
 describe('Set-Cookie header accumulation (COOKIES-002)', () => {
   it('should set multiple cookies without overwriting', async () => {
@@ -457,10 +432,6 @@ describe('Set-Cookie header accumulation (COOKIES-002)', () => {
   });
 });
 
-// ============================================================================
-// COOKIES-009: CryptoKey Cache (Bounded Eviction)
-// ============================================================================
-
 describe('CryptoKey cache (COOKIES-009)', () => {
   afterEach(() => {
     clearKeyCache();
@@ -495,10 +466,6 @@ describe('CryptoKey cache (COOKIES-009)', () => {
     }
   });
 });
-
-// ============================================================================
-// Signing Edge Cases
-// ============================================================================
 
 describe('signing edge cases', () => {
   afterEach(() => {
@@ -571,10 +538,6 @@ describe('signing edge cases', () => {
   });
 });
 
-// ============================================================================
-// Timing-Safe Comparison
-// ============================================================================
-
 describe('timingSafeEqual', () => {
   it('should return true for equal strings', () => {
     expect(timingSafeEqual('hello', 'hello')).toBe(true);
@@ -596,10 +559,6 @@ describe('timingSafeEqual', () => {
     expect(timingSafeEqual('aaaa', 'aaab')).toBe(false);
   });
 });
-
-// ============================================================================
-// Middleware has() with prototype names
-// ============================================================================
 
 describe('middleware has() prototype safety', () => {
   it('should correctly report prototype-named cookies', async () => {
@@ -628,10 +587,6 @@ describe('middleware has() prototype safety', () => {
     expect(api.has('hasOwnProperty')).toBe(false);
   });
 });
-
-// ============================================================================
-// Middleware set + delete interaction
-// ============================================================================
 
 describe('middleware set/delete interaction', () => {
   it('should handle set followed by delete of same cookie', async () => {
@@ -681,10 +636,6 @@ describe('middleware set/delete interaction', () => {
     await middleware(ctx as never, next);
   });
 });
-
-// ============================================================================
-// secureOptions / sessionOptions helpers (COOKIES-011)
-// ============================================================================
 
 describe('secureOptions helper', () => {
   it('should set httpOnly, secure, sameSite=strict, path=/', () => {
@@ -740,10 +691,6 @@ describe('sessionOptions helper', () => {
   });
 });
 
-// ============================================================================
-// Validation Edge Cases (sanitizeCookieValue)
-// ============================================================================
-
 describe('sanitizeCookieValue edge cases', () => {
   it('should remove \\r\\n sequences', () => {
     expect(sanitizeCookieValue('before\r\nafter')).not.toContain('\r');
@@ -778,10 +725,6 @@ describe('sanitizeCookieValue edge cases', () => {
     expect(result.length).toBeLessThanOrEqual(1);
   });
 });
-
-// ============================================================================
-// Cookie Name Validation Edge Cases
-// ============================================================================
 
 describe('cookie name validation edge cases', () => {
   it('should accept alphanumeric names', () => {
@@ -819,10 +762,6 @@ describe('cookie name validation edge cases', () => {
   });
 });
 
-// ============================================================================
-// Cookie Value Validation Edge Cases
-// ============================================================================
-
 describe('cookie value validation edge cases', () => {
   it('should accept normal values', () => {
     expect(isValidCookieValue('hello')).toBe(true);
@@ -844,10 +783,6 @@ describe('cookie value validation edge cases', () => {
     expect(isValidCookieValue('a\nb')).toBe(false);
   });
 });
-
-// ============================================================================
-// Serializer Edge Cases
-// ============================================================================
 
 describe('serializer edge cases', () => {
   it('should serialize cookie with all options', () => {
@@ -883,10 +818,6 @@ describe('serializer edge cases', () => {
   });
 });
 
-// ============================================================================
-// Signed Cookie Middleware Full Flow
-// ============================================================================
-
 describe('signed cookie middleware full flow', () => {
   afterEach(() => {
     clearKeyCache();
@@ -895,7 +826,6 @@ describe('signed cookie middleware full flow', () => {
   it('should sign, set, and verify a cookie', async () => {
     const secret = 'test-secret-key';
 
-    // 1. Set signed cookie
     const setCtx = createMockContext();
     const setMiddleware = signedCookies({ secret });
 
@@ -910,10 +840,8 @@ describe('signed cookie middleware full flow', () => {
     const setCookieHeader = setCtx._responseHeaders['set-cookie'] as string[];
     expect(setCookieHeader).toHaveLength(1);
 
-    // Extract the cookie value
     const cookieValue = setCookieHeader[0].split(';')[0].split('=').slice(1).join('=');
 
-    // 2. Verify signed cookie on next request
     const getCtx = createMockContext(`auth=${cookieValue}`);
     const getMiddleware = signedCookies({ secret });
 
@@ -928,7 +856,6 @@ describe('signed cookie middleware full flow', () => {
   it('should reject tampered signed cookie', async () => {
     const secret = 'test-secret';
 
-    // Set
     const setCtx = createMockContext();
     const middleware = signedCookies({ secret });
 
@@ -940,12 +867,10 @@ describe('signed cookie middleware full flow', () => {
     await cookies()(setCtx as never, createNext());
     await middleware(setCtx as never, setNext);
 
-    // Tamper
     const setCookieHeader = setCtx._responseHeaders['set-cookie'] as string[];
     const original = setCookieHeader[0].split(';')[0].split('=').slice(1).join('=');
     const tampered = 'tampered' + original.slice(7);
 
-    // Verify
     const getCtx = createMockContext(`token=${tampered}`);
     await cookies()(getCtx as never, createNext());
     await middleware(getCtx as never, createNext());
@@ -985,15 +910,10 @@ describe('signed cookie middleware full flow', () => {
   });
 });
 
-// ============================================================================
-// Middleware Isolation
-// ============================================================================
-
 describe('middleware isolation', () => {
   it('should not leak state between requests', async () => {
     const middleware = cookies();
 
-    // Request 1: set a cookie
     const ctx1 = createMockContext();
     const next1 = vi.fn(async () => {
       const api = ctx1.state.cookies as CookieContext;
@@ -1001,7 +921,6 @@ describe('middleware isolation', () => {
     });
     await middleware(ctx1 as never, next1);
 
-    // Request 2: should not see the cookie
     const ctx2 = createMockContext();
     await middleware(ctx2 as never, createNext());
 
@@ -1035,10 +954,6 @@ describe('middleware isolation', () => {
     expect(set2[0]).toContain('b=2');
   });
 });
-
-// ============================================================================
-// Middleware all() returns a copy
-// ============================================================================
 
 describe('middleware all() returns a copy', () => {
   it('should return a shallow copy that is not mutable from outside', async () => {

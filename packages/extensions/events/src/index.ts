@@ -157,7 +157,6 @@ export function events<T extends EventMap = EventMap>(
 ): Extension<{ events: EventEmitter<T> }> {
   const { propertyName = 'events', ...emitterOptions } = options;
 
-  // Validate property name
   if (!VALID_PROPERTY_NAME.test(propertyName)) {
     throw new TypeError(
       `Invalid property name '${propertyName}'. Must be a valid JavaScript identifier.`
@@ -181,10 +180,6 @@ export function events<T extends EventMap = EventMap>(
 
 // Convenience re-export for better tree-shaking
 export { DEFAULT_EMITTER_OPTIONS, MAX_EVENT_NAME_LENGTH, VALID_PROPERTY_NAME } from './types';
-
-// ============================================================================
-// Type Augmentation Helper
-// ============================================================================
 
 /**
  * Helper type for extending Application with events.

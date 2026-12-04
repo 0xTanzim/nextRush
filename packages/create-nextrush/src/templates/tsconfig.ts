@@ -1,6 +1,5 @@
 import type { ProjectOptions } from '../types.js';
 
-/** Generates tsconfig.json content for a new project. */
 export function generateTsconfig(options: ProjectOptions): string {
   const needsDecorators = options.style === 'class-based' || options.style === 'full';
   // Deno ships its own global types (configured in deno.json) — forcing `types: ['node']`

@@ -14,19 +14,10 @@ import type { RateLimitAlgorithm } from './types';
  */
 export const DEFAULT_ALGORITHM: RateLimitAlgorithm = 'token-bucket';
 
-/**
- * Default maximum requests per window
- */
 export const DEFAULT_MAX = 100;
 
-/**
- * Default time window (1 minute)
- */
 export const DEFAULT_WINDOW = '1m';
 
-/**
- * Default window in milliseconds
- */
 export const DEFAULT_WINDOW_MS = 60_000;
 
 /**
@@ -35,9 +26,6 @@ export const DEFAULT_WINDOW_MS = 60_000;
  */
 export const DEFAULT_STATUS_CODE = 429;
 
-/**
- * Default error message for rate-limited responses
- */
 export const DEFAULT_MESSAGE = 'Too many requests, please try again later.';
 
 /**
@@ -46,9 +34,6 @@ export const DEFAULT_MESSAGE = 'Too many requests, please try again later.';
  */
 export const DEFAULT_BLACKLIST_MULTIPLIER = 0.5;
 
-/**
- * Default cleanup interval for expired entries (1 minute)
- */
 export const DEFAULT_CLEANUP_INTERVAL = 60_000;
 
 /**
@@ -63,9 +48,6 @@ export const DEFAULT_MAX_ENTRIES = 100_000;
  */
 export const INFO_CACHE_MAX = 10_000;
 
-/**
- * Rate limit key prefix
- */
 export const DEFAULT_KEY_PREFIX = 'rl:';
 
 /**
@@ -94,23 +76,14 @@ export const STANDARD_HEADERS = {
   POLICY: 'RateLimit-Policy',
 } as const;
 
-/**
- * Legacy X-RateLimit header names (widely used)
- */
 export const LEGACY_HEADERS = {
   LIMIT: 'X-RateLimit-Limit',
   REMAINING: 'X-RateLimit-Remaining',
   RESET: 'X-RateLimit-Reset',
 } as const;
 
-/**
- * Retry-After header name
- */
 export const RETRY_AFTER_HEADER = 'Retry-After';
 
-/**
- * Time unit multipliers in milliseconds
- */
 export const TIME_UNITS: Record<string, number> = {
   s: 1_000,
   sec: 1_000,
@@ -129,25 +102,13 @@ export const TIME_UNITS: Record<string, number> = {
   days: 86_400_000,
 } as const;
 
-/**
- * Regular expression for parsing window duration strings
- */
 export const WINDOW_PATTERN =
   /^(\d+(?:\.\d+)?)\s*(s|sec|second|seconds|m|min|minute|minutes|h|hr|hour|hours|d|day|days)$/i;
 
-/**
- * IPv4 octet count
- */
 export const IPV4_OCTET_COUNT = 4;
 
-/**
- * Maximum valid IPv4 octet value
- */
 export const IPV4_MAX_OCTET = 255;
 
-/**
- * IPv4-mapped IPv6 prefix
- */
 export const IPV4_MAPPED_PREFIX = '::ffff:';
 
 /**
@@ -156,17 +117,8 @@ export const IPV4_MAPPED_PREFIX = '::ffff:';
 export const IPV6_PATTERN =
   /^([0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}$|^::1$|^::$|^::ffff:\d+\.\d+\.\d+\.\d+$/;
 
-/**
- * CIDR notation pattern
- */
 export const CIDR_PATTERN = /^(.+)\/(\d{1,3})$/;
 
-/**
- * Maximum CIDR prefix for IPv4
- */
 export const CIDR_MAX_IPV4 = 32;
 
-/**
- * Maximum CIDR prefix for IPv6
- */
 export const CIDR_MAX_IPV6 = 128;

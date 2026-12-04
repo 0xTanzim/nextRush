@@ -26,7 +26,6 @@ describe('nextrush package manifest', () => {
     // The bin's directory must be in the published files allow-list, or it ships broken.
     expect(pkg.files).toContain('bin');
 
-    // The launcher file exists and is an executable ESM entry.
     const binFileUrl = new URL('../../bin/nextrush.js', import.meta.url);
     const firstLine = (await readFile(binFileUrl, 'utf8')).split('\n')[0] ?? '';
     expect(firstLine.trim()).toBe('#!/usr/bin/env node');

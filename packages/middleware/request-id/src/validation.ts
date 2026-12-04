@@ -9,10 +9,6 @@
 import { DEFAULT_MAX_LENGTH, MIN_ID_LENGTH } from './constants';
 import type { IdValidator } from './types';
 
-// ============================================================================
-// Validation Patterns
-// ============================================================================
-
 /**
  * UUID v4 format pattern.
  * Matches: xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx
@@ -25,10 +21,6 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0
  * Prevents: control characters, newlines, special chars.
  */
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
-
-// ============================================================================
-// Validators
-// ============================================================================
 
 /**
  * Validates UUID v4 format.

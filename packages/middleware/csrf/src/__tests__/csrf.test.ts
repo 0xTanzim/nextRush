@@ -3,9 +3,6 @@ import { CSRF_FIELD, CSRF_HEADER, DEFAULT_COOKIE_NAME, ERRORS, XSRF_HEADER } fro
 import { csrf } from '../middleware.js';
 import { clearKeyCache, constantTimeEqual, generateToken, validateToken } from '../token.js';
 
-// ============================================================================
-// Mock Context
-// ============================================================================
 
 interface MockContext {
   method: string;
@@ -58,9 +55,6 @@ function createMockContext(
   };
 }
 
-// ============================================================================
-// Test Constants
-// ============================================================================
 
 const TEST_SECRET = 'a-very-secure-secret-that-is-at-least-32-characters-long';
 const TEST_SESSION_ID = 'session-abc-123';
@@ -78,9 +72,6 @@ function sessionOptions() {
   };
 }
 
-// ============================================================================
-// Token Engine Tests
-// ============================================================================
 
 describe('Token Engine', () => {
   beforeEach(() => {
@@ -251,9 +242,6 @@ describe('Token Engine', () => {
   });
 });
 
-// ============================================================================
-// Middleware Tests
-// ============================================================================
 
 describe('CSRF Middleware', () => {
   let next: ReturnType<typeof vi.fn<() => Promise<void>>>;
@@ -263,9 +251,6 @@ describe('CSRF Middleware', () => {
     next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   });
 
-  // --------------------------------------------------------------------------
-  // Options Validation
-  // --------------------------------------------------------------------------
 
   describe('options validation', () => {
     it('should throw on missing secret', () => {
@@ -345,9 +330,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Safe Methods (pass-through)
-  // --------------------------------------------------------------------------
 
   describe('safe methods', () => {
     for (const method of ['GET', 'HEAD', 'OPTIONS', 'TRACE']) {
@@ -377,9 +359,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Unsafe Methods (require validation)
-  // --------------------------------------------------------------------------
 
   describe('unsafe methods', () => {
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
@@ -393,7 +372,6 @@ describe('CSRF Middleware', () => {
       });
 
       it(`should reject ${method} with cookie but no submitted token`, async () => {
-        // Generate a valid token first
         const token = await generateToken(TEST_SECRET);
         const { protect } = csrf(defaultOptions());
         const ctx = createMockContext({
@@ -421,9 +399,6 @@ describe('CSRF Middleware', () => {
     }
   });
 
-  // --------------------------------------------------------------------------
-  // Token Extraction
-  // --------------------------------------------------------------------------
 
   describe('token extraction', () => {
     it('should extract token from x-csrf-token header', async () => {
@@ -520,9 +495,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Token Validation
-  // --------------------------------------------------------------------------
 
   describe('token validation', () => {
     it('should reject mismatched cookie and header tokens', async () => {
@@ -577,9 +549,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Session Binding
-  // --------------------------------------------------------------------------
 
   describe('session binding', () => {
     it('should validate token bound to correct session', async () => {
@@ -630,9 +599,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Path Exclusion
-  // --------------------------------------------------------------------------
 
   describe('path exclusion', () => {
     it('should skip validation for exact excluded path', async () => {
@@ -694,9 +660,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Token Generation (via ctx.state.csrf)
-  // --------------------------------------------------------------------------
 
   describe('token generation', () => {
     it('should provide generateToken on ctx.state.csrf', async () => {
@@ -789,9 +752,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Token Provider Middleware
-  // --------------------------------------------------------------------------
 
   describe('tokenProvider middleware', () => {
     it('should attach csrf context without enforcing protection', async () => {
@@ -813,9 +773,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Custom Ignored Methods
-  // --------------------------------------------------------------------------
 
   describe('custom ignored methods', () => {
     it('should allow customizing ignored methods', async () => {
@@ -842,9 +799,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Custom Error Handler
-  // --------------------------------------------------------------------------
 
   describe('custom error handler', () => {
     it('should call custom error handler on failure', async () => {
@@ -895,9 +849,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Origin Check
-  // --------------------------------------------------------------------------
 
   describe('origin check', () => {
     it('should reject cross-site requests via Sec-Fetch-Site', async () => {
@@ -1066,9 +1017,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Cookie Parsing
-  // --------------------------------------------------------------------------
 
   describe('cookie parsing', () => {
     it('should extract token from cookie with multiple cookies', async () => {
@@ -1117,9 +1065,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Cookie Attributes
-  // --------------------------------------------------------------------------
 
   describe('cookie attributes', () => {
     it('should set custom SameSite=Lax', async () => {
@@ -1159,9 +1104,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Dynamic Secret
-  // --------------------------------------------------------------------------
 
   describe('dynamic secret', () => {
     it('should call secret function on each validation', async () => {
@@ -1186,9 +1128,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Edge Cases
-  // --------------------------------------------------------------------------
 
   describe('edge cases', () => {
     it('should handle missing Cookie header gracefully', async () => {
@@ -1258,16 +1197,12 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Full Request Lifecycle
-  // --------------------------------------------------------------------------
 
   describe('full lifecycle', () => {
     it('should complete a full generate → submit → validate cycle', async () => {
       const opts = defaultOptions();
       const { protect } = csrf(opts);
 
-      // Step 1: GET request to generate token
       const getCtx = createMockContext({ method: 'GET' });
       await protect(getCtx as never, next);
 
@@ -1276,7 +1211,6 @@ describe('CSRF Middleware', () => {
       ).generateToken();
       expect(generatedToken).toBeTruthy();
 
-      // Step 2: POST request with generated token
       next.mockClear();
       const postCtx = createMockContext({
         method: 'POST',
@@ -1293,7 +1227,6 @@ describe('CSRF Middleware', () => {
       const opts = sessionOptions();
       const { protect } = csrf(opts as never);
 
-      // Step 1: Generate token with session
       const getCtx = createMockContext({
         method: 'GET',
         state: { sessionId: TEST_SESSION_ID },
@@ -1303,7 +1236,6 @@ describe('CSRF Middleware', () => {
         getCtx.state.csrf as { generateToken: () => Promise<string> }
       ).generateToken();
 
-      // Step 2: Submit with same session
       next.mockClear();
       const postCtx = createMockContext({
         method: 'POST',
@@ -1321,7 +1253,6 @@ describe('CSRF Middleware', () => {
       const opts = sessionOptions();
       const { protect } = csrf(opts as never);
 
-      // Step 1: Generate token with session A
       const getCtx = createMockContext({
         method: 'GET',
         state: { sessionId: 'session-A' },
@@ -1347,9 +1278,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Key Cache Eviction (100% coverage: token.ts L48-49)
-  // --------------------------------------------------------------------------
 
   describe('key cache eviction', () => {
     it('should evict oldest key when cache exceeds MAX_CACHED_KEYS', async () => {
@@ -1365,7 +1293,6 @@ describe('CSRF Middleware', () => {
         await generateToken(secret);
       }
 
-      // Validate that the most recent secret still works
       const lastSecret = secrets[11]!;
       const token = await generateToken(lastSecret);
       const isValid = await validateToken(token, lastSecret);
@@ -1373,9 +1300,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Malformed Origin (100% coverage: middleware.ts L128)
-  // --------------------------------------------------------------------------
 
   describe('malformed origin header', () => {
     it('should reject request with malformed origin URL', async () => {
@@ -1420,9 +1344,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Double-wildcard path exact match (middleware.ts L151)
-  // --------------------------------------------------------------------------
 
   describe('double-wildcard exact prefix match', () => {
     it('should match path equal to double-wildcard prefix', async () => {
@@ -1436,9 +1357,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Cookie serialization branches
-  // --------------------------------------------------------------------------
 
   describe('cookie serialization edge cases', () => {
     it('should include HttpOnly when set to true', async () => {
@@ -1478,9 +1396,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Token validation edge branches (token.ts)
-  // --------------------------------------------------------------------------
 
   describe('token validation edge branches', () => {
     it('should reject token with empty HMAC part', async () => {
@@ -1514,9 +1429,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Origin check without Sec-Fetch-Site (branch coverage)
-  // --------------------------------------------------------------------------
 
   describe('origin check without Sec-Fetch-Site', () => {
     it('should reject cross-origin request via Origin without Sec-Fetch-Site', async () => {
@@ -1628,9 +1540,6 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Query-based token extraction with non-string value (branch coverage)
-  // --------------------------------------------------------------------------
 
   describe('query token extraction edge cases', () => {
     it('should not extract token from query when value is non-string', async () => {

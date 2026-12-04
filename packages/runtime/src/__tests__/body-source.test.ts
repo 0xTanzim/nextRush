@@ -123,7 +123,6 @@ describe('BodySource', () => {
 
       const source = new WebBodySource(request);
       // Note: Content-Length may or may not be set depending on Request implementation
-      // Just verify it's a number or undefined
       expect(source.contentLength === undefined || typeof source.contentLength === 'number').toBe(
         true
       );
@@ -171,7 +170,6 @@ describe('BodySource', () => {
       // Consume via stream (no cache)
       source.stream();
 
-      // Should throw on subsequent read
       await expect(source.buffer()).rejects.toThrow(BodyConsumedError);
     });
   });
@@ -244,7 +242,6 @@ describe('BodySource', () => {
         headers: { 'content-length': '100' },
       });
 
-      // Set limit to 50 bytes
       const source = new WebBodySource(request, { limit: 50 });
 
       await expect(source.buffer()).rejects.toThrow(BodyTooLargeError);
@@ -325,7 +322,6 @@ describe('BodySource', () => {
 
   describe('Streaming body size enforcement', () => {
     it('should abort stream when body exceeds limit during read', async () => {
-      // Create a body larger than the limit
       const largeBody = 'x'.repeat(200);
       const request = new Request('http://example.com', {
         method: 'POST',
@@ -388,10 +384,6 @@ describe('BodySource', () => {
     });
   });
 });
-
-// ===========================================================================
-// RFC-043 — native read for provable-length bodies
-// ===========================================================================
 
 interface FakeRequestOptions {
   headers?: Record<string, string>;

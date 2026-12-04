@@ -90,7 +90,6 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
   }
   const defaultLimitBytes = limit !== undefined ? parseLimit(limit, 0) : undefined;
 
-  // Helper to normalize type option to string array
   const normalizeTypes = (
     optionType: string | readonly string[] | undefined,
     defaultType: readonly string[]
@@ -130,7 +129,6 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
       )
     : null;
 
-  // Build content type matchers from options
   const jsonTypes =
     jsonOptions !== false ? normalizeTypes(jsonOptions.type, DEFAULT_CONTENT_TYPES.JSON) : [];
   const useSimpleJsonCheck = jsonTypes.length === 1 && jsonTypes[0] === 'application/json';
@@ -160,10 +158,8 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
       return next ? next() : RESOLVED_PROMISE;
     }
 
-    // Get content type for routing
     const contentType = readHeader(ctx, 'content-type');
 
-    // JSON
     if (
       jsonParser &&
       (useSimpleJsonCheck ? isJsonContentType(contentType) : matchContentType(contentType, jsonTypes))
@@ -175,7 +171,6 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
       return jsonParser.deliver(ctx, next);
     }
 
-    // URL-encoded
     if (urlencodedParser && matchContentType(contentType, urlencodedTypes)) {
       if (lazy) {
         installLazyReader(ctx, () => urlencodedParser.read(ctx));
@@ -184,7 +179,6 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
       return urlencodedParser.deliver(ctx, next);
     }
 
-    // Text
     if (textParser && matchContentType(contentType, textTypes)) {
       if (lazy) {
         installLazyReader(ctx, () => textParser.read(ctx, contentType));
@@ -193,7 +187,6 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
       return textParser.deliver(ctx, contentType, next);
     }
 
-    // Raw (fallback for binary)
     if (rawParser && matchContentType(contentType, rawTypes)) {
       if (lazy) {
         installLazyReader(ctx, () => rawParser.read(ctx));

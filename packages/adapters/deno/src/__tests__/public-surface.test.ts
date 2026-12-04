@@ -17,17 +17,14 @@ describe('Public API surface (runtime exports)', () => {
 
     // SEALED: intentional public runtime API surface.
     const expectedRuntime = [
-      // Adapter
       'createHandler',
       'listen',
       'serve',
 
-      // Context
       'HttpError',
       'DenoContext',
       'createDenoContext',
 
-      // Body source
       'EmptyBodySource',
       'createEmptyBodySource',
 
@@ -36,7 +33,6 @@ describe('Public API surface (runtime exports)', () => {
       'BodyTooLargeError',
       'ServerStartError',
 
-      // Runtime detection
       'isDeno',
       'isDenoRuntime',
     ].sort();

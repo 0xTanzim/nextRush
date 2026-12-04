@@ -115,7 +115,7 @@ async function verbatimFetch(port: number, init: DispatchInit): Promise<Dispatch
 /** Real-Bun ConformanceDriver: every dispatch spins a real `serve()` and hits it over the network. */
 const realBunDriver: ConformanceDriver = {
   name: 'bun',
-  transport: 'socket', // every dispatch spins a real serve() and hits it over loopback
+  transport: 'socket',
   runtimeFidelity: 'real-runtime', // this file runs under `bun test`
   handlerTimeout504: true,
   teardownOnShutdown: true,

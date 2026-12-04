@@ -50,9 +50,6 @@ interface WsModule {
   }) => WsServerInstance;
 }
 
-/**
- * Load ws library dynamically
- */
 async function loadWsLibrary(): Promise<WsModule> {
   try {
     return (await import('ws')) as unknown as WsModule;
@@ -176,9 +173,6 @@ export class WebSocketServer {
     this.initialized = true;
   }
 
-  /**
-   * Handle HTTP upgrade request
-   */
   private handleUpgrade(
     request: IncomingMessage,
     socket: Socket,
@@ -226,9 +220,6 @@ export class WebSocketServer {
       });
   }
 
-  /**
-   * Verify client connection
-   */
   private async verifyClient(request: IncomingMessage): Promise<boolean> {
     if (this.customCallbacks.verifyClient) {
       return this.customCallbacks.verifyClient(request);
@@ -264,9 +255,6 @@ export class WebSocketServer {
     });
   }
 
-  /**
-   * Check if path matches registered routes
-   */
   private matchPath(requestPath: string): boolean {
     for (const routePath of this.routes.keys()) {
       if (this.pathMatches(routePath, requestPath)) {
@@ -281,9 +269,6 @@ export class WebSocketServer {
     return paths.some((p) => this.pathMatches(p, requestPath));
   }
 
-  /**
-   * Check if a single path pattern matches
-   */
   private pathMatches(pattern: string, path: string): boolean {
     if (pattern === path) return true;
     if (pattern === '*' || pattern === '/*') return true;
@@ -308,9 +293,6 @@ export class WebSocketServer {
     return false;
   }
 
-  /**
-   * Handle new WebSocket connection
-   */
   private onConnection(
     ws: WsInstance,
     request: IncomingMessage,
@@ -318,10 +300,8 @@ export class WebSocketServer {
   ): void {
     const connection = new Connection(ws, request, this.roomManager);
 
-    // Track connection with isAlive for heartbeat
     this.connections.set(connection, { isAlive: true });
 
-    // Track pong responses for heartbeat
     connection.on('pong', () => {
       const state = this.connections.get(connection);
       if (state) {
@@ -350,9 +330,6 @@ export class WebSocketServer {
     });
   }
 
-  /**
-   * Find handler for path
-   */
   private findHandler(path: string): WSHandler | undefined {
     if (this.routes.has(path)) {
       return this.routes.get(path);
@@ -367,9 +344,6 @@ export class WebSocketServer {
     return undefined;
   }
 
-  /**
-   * Execute WebSocket middlewares
-   */
   private executeMiddlewares(
     connection: WSConnection,
     request: IncomingMessage,
@@ -438,25 +412,14 @@ export class WebSocketServer {
     this.heartbeatTimer.unref();
   }
 
-  // Public API methods
-
-  /**
-   * Get all active connections
-   */
   getConnections(): WSConnection[] {
     return Array.from(this.connections.keys());
   }
 
-  /**
-   * Get connection count
-   */
   getConnectionCount(): number {
     return this.connections.size;
   }
 
-  /**
-   * Broadcast to all connections
-   */
   broadcast(data: string | Buffer, exclude?: WSConnection): void {
     for (const conn of this.connections.keys()) {
       if (exclude && conn === exclude) continue;
@@ -468,9 +431,6 @@ export class WebSocketServer {
     }
   }
 
-  /**
-   * Broadcast JSON to all connections
-   */
   broadcastJson(data: unknown, exclude?: WSConnection): void {
     try {
       this.broadcast(JSON.stringify(data), exclude);
@@ -479,9 +439,6 @@ export class WebSocketServer {
     }
   }
 
-  /**
-   * Broadcast to a specific room
-   */
   broadcastToRoom(
     room: string,
     data: string | Buffer,
@@ -490,9 +447,6 @@ export class WebSocketServer {
     this.roomManager.broadcast(room, data, exclude);
   }
 
-  /**
-   * Broadcast JSON to a specific room
-   */
   broadcastJsonToRoom(
     room: string,
     data: unknown,
@@ -501,23 +455,14 @@ export class WebSocketServer {
     this.roomManager.broadcastJson(room, data, exclude);
   }
 
-  /**
-   * Get all room names
-   */
   getRooms(): string[] {
     return this.roomManager.getAllRooms();
   }
 
-  /**
-   * Get connections in a room
-   */
   getRoomConnections(room: string): WSConnection[] {
     return this.roomManager.getConnections(room);
   }
 
-  /**
-   * Close all connections
-   */
   closeAll(code = 1000, reason = 'Server shutdown'): void {
     for (const conn of this.connections.keys()) {
       conn.close(code, reason);
@@ -525,9 +470,6 @@ export class WebSocketServer {
     this.connections.clear();
   }
 
-  /**
-   * Cleanup resources
-   */
   close(): void {
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);

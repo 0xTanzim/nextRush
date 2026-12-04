@@ -162,22 +162,18 @@ const DEFAULT_GRACEFUL_SHUTDOWN_SIGNALS: readonly NodeJS.Signals[] = ['SIGTERM',
  * wrapping Deno.Server internals.
  */
 export interface ServerInstance {
-  /** Deno server instance */
   server: DenoServer;
 
-  /** Port the server is listening on */
   port: number;
 
   /** Host the server is bound to (canonical — audit F-05). */
   host: string;
 
-  /** Close the server */
   close(): Promise<void>;
 
   /** Address info (canonical `{ port, host }`, with `hostname` alias for compat). */
   address(): { port: number; host: string; hostname: string };
 
-  /** Promise that resolves when server finishes */
   finished: Promise<void>;
 }
 
@@ -229,7 +225,6 @@ async function drainAndClose(
   app: Application,
   shutdownTimeout: number
 ): Promise<void> {
-  // Signal the server to stop accepting new connections
   abortController.abort();
 
   // Graceful drain with timeout — Deno's shutdown() waits for
@@ -358,17 +353,14 @@ export async function serve(
 
   const handler = createHandler(app, { timeout, logger: options.logger });
 
-  // AbortController for signal-based shutdown support
   const abortController = new AbortController();
 
-  // Build Deno.serve options
   const denoOptions: DenoServeInit = {
     port,
     hostname: host,
     signal: abortController.signal,
     handler,
     onListen: (params) => {
-      // Mark app as running
       app.start();
 
       if (onListen) {
@@ -392,7 +384,6 @@ export async function serve(
     denoOptions.key = effectiveKey;
   }
 
-  // Start server
   // F-15: normalize bind/startup failures into one shared typed error so
   // node/bun/deno surface EADDRINUSE (etc.) identically.
   let server: DenoServer;

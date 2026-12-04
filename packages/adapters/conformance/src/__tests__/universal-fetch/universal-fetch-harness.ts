@@ -29,18 +29,12 @@ export function createUniversalApp(options?: ApplicationOptions): Application {
   });
 }
 
-/**
- * Mock Cloudflare Workers ExecutionContext
- */
 export interface MockCloudflareExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
   passThroughOnException?(): void;
   readonly scheduledPromises: Promise<unknown>[];
 }
 
-/**
- * Creates a mock Cloudflare Workers execution environment with (env, ctx)
- */
 export function createMockCloudflareContext(envBindings: Record<string, unknown> = {}): {
   env: Record<string, unknown>;
   ctx: MockCloudflareExecutionContext;
@@ -58,17 +52,11 @@ export function createMockCloudflareContext(envBindings: Record<string, unknown>
   return { env: envBindings, ctx };
 }
 
-/**
- * Mock Vercel Edge ExecutionContext
- */
 export interface MockVercelExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
   readonly scheduledPromises: Promise<unknown>[];
 }
 
-/**
- * Creates a mock Vercel Edge execution context (req, ctx)
- */
 export function createMockVercelContext(): MockVercelExecutionContext {
   const scheduledPromises: Promise<unknown>[] = [];
   return {
@@ -79,9 +67,6 @@ export function createMockVercelContext(): MockVercelExecutionContext {
   };
 }
 
-/**
- * Mock Bun Server instance for (req, server)
- */
 export interface MockBunServer {
   requestIP(request: Request): { address: string; port: number; family: string } | null;
   upgrade(request: Request, options?: unknown): boolean;
@@ -89,9 +74,6 @@ export interface MockBunServer {
   development: boolean;
 }
 
-/**
- * Creates a mock Bun server
- */
 export function createMockBunServer(ipAddress = '192.168.1.100'): MockBunServer {
   return {
     port: 3000,
@@ -106,9 +88,6 @@ export function createMockBunServer(ipAddress = '192.168.1.100'): MockBunServer 
   };
 }
 
-/**
- * Mock Deno ServeHandlerInfo for (req, info)
- */
 export interface MockDenoServeHandlerInfo {
   remoteAddr: {
     transport: 'tcp' | 'udp';
@@ -117,9 +96,6 @@ export interface MockDenoServeHandlerInfo {
   };
 }
 
-/**
- * Creates a mock Deno ServeHandlerInfo
- */
 export function createMockDenoInfo(hostname = '10.0.0.42'): MockDenoServeHandlerInfo {
   return {
     remoteAddr: {
@@ -130,9 +106,6 @@ export function createMockDenoInfo(hostname = '10.0.0.42'): MockDenoServeHandler
   };
 }
 
-/**
- * Creates a standard Web Request
- */
 export function createRequest(
   urlOrPath: string,
   init?: RequestInit

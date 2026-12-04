@@ -1,5 +1,3 @@
-/** @nextrush/dev - Process Spawn Tests */
-
 import { describe, expect, it } from 'vitest';
 import { buildDevArgs, toDenoStdio } from '../runtime/spawn.js';
 

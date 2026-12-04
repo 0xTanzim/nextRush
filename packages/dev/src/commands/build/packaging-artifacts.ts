@@ -27,9 +27,6 @@ async function fileExists(fs: typeof import('node:fs/promises'), targetPath: str
   }
 }
 
-/**
- * Checks if `@nextrush/adapter-serverless` is present in package dependencies
- */
 async function hasServerlessDependency(cwd: string, fs: typeof import('node:fs/promises'), path: typeof import('node:path')): Promise<boolean> {
   const pkgPath = path.join(cwd, 'package.json');
   if (!(await fileExists(fs, pkgPath))) return false;
@@ -45,9 +42,6 @@ async function hasServerlessDependency(cwd: string, fs: typeof import('node:fs/p
   }
 }
 
-/**
- * Emit packaging artifacts into outDir
- */
 export async function emitPackagingArtifacts(
   cwd: string,
   entry: string,
@@ -60,7 +54,6 @@ export async function emitPackagingArtifacts(
   const outPath = path.resolve(cwd, outDir);
   await fs.mkdir(outPath, { recursive: true });
 
-  // 1. Ensure package.json exists in outDir with {"type": "module"}
   const packageJsonPath = path.join(outPath, 'package.json');
   if (await fileExists(fs, packageJsonPath)) {
     try {
@@ -85,7 +78,6 @@ export async function emitPackagingArtifacts(
 
   const result: PackagingArtifactsResult = { packageJsonPath };
 
-  // 2. Check if serverless mode is explicitly requested or inferred
   const isServerless = options.serverless ?? (await hasServerlessDependency(cwd, fs, path));
 
   if (isServerless) {

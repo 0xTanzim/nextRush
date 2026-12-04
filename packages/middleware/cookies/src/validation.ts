@@ -33,19 +33,11 @@ export {
 } from './prefix-validation.js';
 export { validateCookieOptions } from './options-validation.js';
 
-// ============================================================================
-// Types
-// ============================================================================
-
 /** Validation result with optional errors. */
 export interface ValidationResult {
   valid: boolean;
   errors: string[];
 }
-
-// ============================================================================
-// Security Error
-// ============================================================================
 
 /** Error thrown for security-related cookie issues. */
 export class SecurityError extends Error {
@@ -57,10 +49,6 @@ export class SecurityError extends Error {
     this.code = code;
   }
 }
-
-// ============================================================================
-// Cookie Name Validation
-// ============================================================================
 
 /**
  * Validate cookie name according to RFC 6265.
@@ -96,10 +84,6 @@ export function isValidCookieName(name: string): boolean {
   return validateCookieName(name).valid;
 }
 
-// ============================================================================
-// Cookie Value Validation
-// ============================================================================
-
 /**
  * Validate cookie value.
  *
@@ -128,10 +112,6 @@ export function validateCookieValue(value: string): ValidationResult {
 export function isValidCookieValue(value: string): boolean {
   return validateCookieValue(value).valid;
 }
-
-// ============================================================================
-// Options Validation
-// ============================================================================
 
 /**
  * Validate SameSite and Secure combination.
@@ -191,10 +171,6 @@ export function validateExpires(expires: Date | number | undefined): ValidationR
   return { valid: errors.length === 0, errors };
 }
 
-// ============================================================================
-// Complete Cookie Validation
-// ============================================================================
-
 /** Validate a complete cookie (name, value, options). */
 export function validateCookie(
   name: string,
@@ -226,10 +202,6 @@ export function validateCookie(
 
   return { valid: allErrors.length === 0, errors: allErrors };
 }
-
-// ============================================================================
-// Sanitization
-// ============================================================================
 
 /**
  * Sanitize a string by removing CRLF characters.

@@ -9,46 +9,27 @@
 
 import type { HelperFn, ValueHelper } from './template.types';
 
-// ============================================================================
-// String Helpers
-// ============================================================================
-
-/**
- * Convert string to uppercase
- */
 export const upper: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
   return String(value).toUpperCase();
 };
 
-/**
- * Convert string to lowercase
- */
 export const lower: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
   return String(value).toLowerCase();
 };
 
-/**
- * Capitalize first letter
- */
 export const capitalize: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
   const str = String(value);
   return str.charAt(0).toUpperCase() + str.slice(1);
 };
 
-/**
- * Capitalize first letter of each word
- */
 export const titleCase: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
   return String(value).replace(/\b\w/g, char => char.toUpperCase());
 };
 
-/**
- * Trim whitespace from both ends
- */
 export const trim: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
   return String(value).trim();
@@ -72,81 +53,50 @@ export const truncate: ValueHelper = (value, length = 50, suffix = '...') => {
   return str.slice(0, maxLength) + suf;
 };
 
-/**
- * Replace occurrences of a substring
- */
 export const replace: ValueHelper = (value, search, replacement = '') => {
   if (value === null || value === undefined) return '';
   return String(value).split(String(search)).join(String(replacement));
 };
 
-/**
- * Pad string on the left
- */
 export const padStart: ValueHelper = (value, length = 0, char = ' ') => {
   if (value === null || value === undefined) return '';
   const len = typeof length === 'number' ? length : parseInt(String(length), 10);
   return String(value).padStart(len, String(char));
 };
 
-/**
- * Pad string on the right
- */
 export const padEnd: ValueHelper = (value, length = 0, char = ' ') => {
   if (value === null || value === undefined) return '';
   const len = typeof length === 'number' ? length : parseInt(String(length), 10);
   return String(value).padEnd(len, String(char));
 };
 
-/**
- * Strip HTML tags from string
- */
 export const stripHtml: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
   return String(value).replace(/<[^>]*>/g, '');
 };
 
-/**
- * Split string into array
- */
 export const split: ValueHelper = (value, separator = ',') => {
   if (value === null || value === undefined) return [];
   return String(value).split(String(separator));
 };
 
-/**
- * Join array into string
- */
 export const join: ValueHelper = (value, separator = ', ') => {
   if (!Array.isArray(value)) return '';
   return value.join(String(separator));
 };
 
-/**
- * Reverse a string or array
- */
 export const reverse: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
   if (Array.isArray(value)) return [...value].reverse();
   return String(value).split('').reverse().join('');
 };
 
-/**
- * Get string length
- */
 export const length: ValueHelper = (value) => {
   if (value === null || value === undefined) return 0;
   if (Array.isArray(value)) return value.length;
   return String(value).length;
 };
 
-// ============================================================================
-// Number Helpers
-// ============================================================================
-
-/**
- * Format number with locale
- */
 export const formatNumber: ValueHelper = (value, locale = 'en-US') => {
   if (value === null || value === undefined) return '';
   const num = typeof value === 'number' ? value : parseFloat(String(value));
@@ -154,9 +104,6 @@ export const formatNumber: ValueHelper = (value, locale = 'en-US') => {
   return num.toLocaleString(String(locale));
 };
 
-/**
- * Format as currency
- */
 export const currency: ValueHelper = (value, currencyCode = 'USD', locale = 'en-US') => {
   if (value === null || value === undefined) return '';
   const num = typeof value === 'number' ? value : parseFloat(String(value));
@@ -167,9 +114,6 @@ export const currency: ValueHelper = (value, currencyCode = 'USD', locale = 'en-
   });
 };
 
-/**
- * Format as percentage
- */
 export const percent: ValueHelper = (value, decimals = 0) => {
   if (value === null || value === undefined) return '';
   const num = typeof value === 'number' ? value : parseFloat(String(value));
@@ -178,9 +122,6 @@ export const percent: ValueHelper = (value, decimals = 0) => {
   return (num * 100).toFixed(dec) + '%';
 };
 
-/**
- * Round to specified decimal places
- */
 export const round: ValueHelper = (value, decimals = 0) => {
   if (value === null || value === undefined) return '';
   const num = typeof value === 'number' ? value : parseFloat(String(value));
@@ -190,9 +131,6 @@ export const round: ValueHelper = (value, decimals = 0) => {
   return Math.round(num * factor) / factor;
 };
 
-/**
- * Floor a number
- */
 export const floor: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
   const num = typeof value === 'number' ? value : parseFloat(String(value));
@@ -200,9 +138,6 @@ export const floor: ValueHelper = (value) => {
   return Math.floor(num);
 };
 
-/**
- * Ceil a number
- */
 export const ceil: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
   const num = typeof value === 'number' ? value : parseFloat(String(value));
@@ -210,9 +145,6 @@ export const ceil: ValueHelper = (value) => {
   return Math.ceil(num);
 };
 
-/**
- * Get absolute value
- */
 export const abs: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
   const num = typeof value === 'number' ? value : parseFloat(String(value));
@@ -220,9 +152,6 @@ export const abs: ValueHelper = (value) => {
   return Math.abs(num);
 };
 
-/**
- * Add to a number
- */
 export const add: ValueHelper = (value, addend = 0) => {
   if (value === null || value === undefined) return '';
   const num = typeof value === 'number' ? value : parseFloat(String(value));
@@ -231,9 +160,6 @@ export const add: ValueHelper = (value, addend = 0) => {
   return num + add;
 };
 
-/**
- * Subtract from a number
- */
 export const subtract: ValueHelper = (value, subtrahend = 0) => {
   if (value === null || value === undefined) return '';
   const num = typeof value === 'number' ? value : parseFloat(String(value));
@@ -242,9 +168,6 @@ export const subtract: ValueHelper = (value, subtrahend = 0) => {
   return num - sub;
 };
 
-/**
- * Multiply a number
- */
 export const multiply: ValueHelper = (value, multiplier = 1) => {
   if (value === null || value === undefined) return '';
   const num = typeof value === 'number' ? value : parseFloat(String(value));
@@ -253,9 +176,6 @@ export const multiply: ValueHelper = (value, multiplier = 1) => {
   return num * mul;
 };
 
-/**
- * Divide a number
- */
 export const divide: ValueHelper = (value, divisor = 1) => {
   if (value === null || value === undefined) return '';
   const num = typeof value === 'number' ? value : parseFloat(String(value));
@@ -264,9 +184,6 @@ export const divide: ValueHelper = (value, divisor = 1) => {
   return num / div;
 };
 
-/**
- * Modulo operation
- */
 export const mod: ValueHelper = (value, divisor = 1) => {
   if (value === null || value === undefined) return '';
   const num = typeof value === 'number' ? value : parseFloat(String(value));
@@ -275,13 +192,6 @@ export const mod: ValueHelper = (value, divisor = 1) => {
   return num % div;
 };
 
-// ============================================================================
-// Date Helpers
-// ============================================================================
-
-/**
- * Format a date
- */
 export const formatDate: ValueHelper = (value, format = 'YYYY-MM-DD') => {
   if (value === null || value === undefined) return '';
 
@@ -319,9 +229,6 @@ export const formatDate: ValueHelper = (value, format = 'YYYY-MM-DD') => {
     .replace('s', String(seconds));
 };
 
-/**
- * Get relative time (e.g., "2 hours ago")
- */
 export const timeAgo: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
 
@@ -346,16 +253,10 @@ export const timeAgo: ValueHelper = (value) => {
   return `${Math.floor(seconds / 31536000)} years ago`;
 };
 
-/**
- * Get current date/time
- */
 export const now: ValueHelper = () => {
   return new Date().toISOString();
 };
 
-/**
- * Get year from date
- */
 export const year: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
   const date = value instanceof Date ? value : new Date(String(value));
@@ -373,9 +274,6 @@ export const month: ValueHelper = (value) => {
   return date.getMonth() + 1;
 };
 
-/**
- * Get day from date
- */
 export const day: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
   const date = value instanceof Date ? value : new Date(String(value));
@@ -383,38 +281,22 @@ export const day: ValueHelper = (value) => {
   return date.getDate();
 };
 
-// ============================================================================
-// Array Helpers
-// ============================================================================
-
-/**
- * Get first element
- */
 export const first: ValueHelper = (value) => {
   if (!Array.isArray(value) || value.length === 0) return undefined;
   return value[0];
 };
 
-/**
- * Get last element
- */
 export const last: ValueHelper = (value) => {
   if (!Array.isArray(value) || value.length === 0) return undefined;
   return value[value.length - 1];
 };
 
-/**
- * Get element at index
- */
 export const at: ValueHelper = (value, index = 0) => {
   if (!Array.isArray(value)) return undefined;
   const idx = typeof index === 'number' ? index : parseInt(String(index), 10);
   return value[idx];
 };
 
-/**
- * Slice an array
- */
 export const slice: ValueHelper = (value, start = 0, end) => {
   if (!Array.isArray(value)) return [];
   const startIdx = typeof start === 'number' ? start : parseInt(String(start), 10);
@@ -424,9 +306,6 @@ export const slice: ValueHelper = (value, start = 0, end) => {
   return value.slice(startIdx, endIdx);
 };
 
-/**
- * Sort an array
- */
 export const sort: ValueHelper = (value, key) => {
   if (!Array.isArray(value)) return [];
   const arr = [...value];
@@ -448,52 +327,33 @@ export const sort: ValueHelper = (value, key) => {
   return arr.sort((a, b) => String(a).localeCompare(String(b)));
 };
 
-/**
- * Filter unique values
- */
 export const unique: ValueHelper = (value) => {
   if (!Array.isArray(value)) return [];
   return [...new Set(value)];
 };
 
-/**
- * Compact array (remove falsy values)
- */
 export const compact: ValueHelper = (value) => {
   if (!Array.isArray(value)) return [];
   return value.filter(Boolean);
 };
 
-/**
- * Flatten nested array
- */
 export const flatten: ValueHelper = (value, depth = 1) => {
   if (!Array.isArray(value)) return [];
   const d = typeof depth === 'number' ? depth : parseInt(String(depth), 10);
   return value.flat(d);
 };
 
-/**
- * Check if array includes value
- */
 export const includes: ValueHelper = (value, item) => {
   if (Array.isArray(value)) return value.includes(item);
   if (typeof value === 'string') return value.includes(String(item));
   return false;
 };
 
-/**
- * Find index of item
- */
 export const indexOf: ValueHelper = (value, item) => {
   if (Array.isArray(value)) return value.indexOf(item);
   if (typeof value === 'string') return value.indexOf(String(item));
   return -1;
 };
-
-// ============================================================================
-// Security: Blocked Properties (Prototype Pollution Prevention)
-// ============================================================================
 
 /**
  * Properties blocked from object access to prevent prototype pollution.
@@ -509,29 +369,16 @@ const BLOCKED_PROPERTIES = new Set([
   '__lookupSetter__',
 ]);
 
-// ============================================================================
-// Object Helpers
-// ============================================================================
-
-/**
- * Get object keys
- */
 export const keys: ValueHelper = (value) => {
   if (value === null || value === undefined || typeof value !== 'object') return [];
   return Object.keys(value);
 };
 
-/**
- * Get object values
- */
 export const values: ValueHelper = (value) => {
   if (value === null || value === undefined || typeof value !== 'object') return [];
   return Object.values(value);
 };
 
-/**
- * Get object entries
- */
 export const entries: ValueHelper = (value) => {
   if (value === null || value === undefined || typeof value !== 'object') return [];
   return Object.entries(value);
@@ -560,116 +407,66 @@ export const get: ValueHelper = (value, path, defaultValue = undefined) => {
   return current !== undefined ? current : defaultValue;
 };
 
-// ============================================================================
-// Comparison Helpers
-// ============================================================================
-
-/**
- * Check equality
- */
 export const eq: ValueHelper = (value, other) => {
   return value === other;
 };
 
-/**
- * Check inequality
- */
 export const ne: ValueHelper = (value, other) => {
   return value !== other;
 };
 
-/**
- * Less than
- */
 export const lt: ValueHelper = (value, other) => {
   if (value === null || value === undefined) return false;
   if (other === null || other === undefined) return false;
   return value < other;
 };
 
-/**
- * Less than or equal
- */
 export const lte: ValueHelper = (value, other) => {
   if (value === null || value === undefined) return false;
   if (other === null || other === undefined) return false;
   return value <= other;
 };
 
-/**
- * Greater than
- */
 export const gt: ValueHelper = (value, other) => {
   if (value === null || value === undefined) return false;
   if (other === null || other === undefined) return false;
   return value > other;
 };
 
-/**
- * Greater than or equal
- */
 export const gte: ValueHelper = (value, other) => {
   if (value === null || value === undefined) return false;
   if (other === null || other === undefined) return false;
   return value >= other;
 };
 
-/**
- * Logical AND
- */
 export const and: ValueHelper = (value, other) => {
   return Boolean(value && other);
 };
 
-/**
- * Logical OR
- */
 export const or: ValueHelper = (value, other) => {
   return Boolean(value || other);
 };
 
-/**
- * Logical NOT
- */
 export const not: ValueHelper = (value) => {
   return !value;
 };
 
-// ============================================================================
-// Type Helpers
-// ============================================================================
-
-/**
- * Check if value is array
- */
 export const isArray: ValueHelper = (value) => {
   return Array.isArray(value);
 };
 
-/**
- * Check if value is object
- */
 export const isObject: ValueHelper = (value) => {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 };
 
-/**
- * Check if value is string
- */
 export const isString: ValueHelper = (value) => {
   return typeof value === 'string';
 };
 
-/**
- * Check if value is number
- */
 export const isNumber: ValueHelper = (value) => {
   return typeof value === 'number' && !isNaN(value);
 };
 
-/**
- * Check if value is empty
- */
 export const isEmpty: ValueHelper = (value) => {
   if (value === null || value === undefined) return true;
   if (Array.isArray(value)) return value.length === 0;
@@ -678,47 +475,24 @@ export const isEmpty: ValueHelper = (value) => {
   return false;
 };
 
-// ============================================================================
-// Output Helpers
-// ============================================================================
-
-/**
- * JSON stringify
- */
 export const json: ValueHelper = (value, indent = 0) => {
   const spaces = typeof indent === 'number' ? indent : parseInt(String(indent), 10);
   return JSON.stringify(value, null, spaces);
 };
 
-/**
- * Mark output as safe (no escaping)
- */
 export const safe: ValueHelper = (value) => {
   return value;
 };
 
-/**
- * Default value if null/undefined
- */
 export const defaultValue: ValueHelper = (value, fallback = '') => {
   if (value === null || value === undefined) return fallback;
   return value;
 };
 
-/**
- * Conditional value
- */
 export const conditional: ValueHelper = (value, ifTrue = '', ifFalse = '') => {
   return value ? ifTrue : ifFalse;
 };
 
-// ============================================================================
-// Helper Registry
-// ============================================================================
-
-/**
- * All built-in helpers
- */
 export const builtinHelpers: Record<string, HelperFn | ValueHelper> = {
   // String
   upper,
@@ -801,9 +575,6 @@ export const builtinHelpers: Record<string, HelperFn | ValueHelper> = {
   if: conditional,
 };
 
-/**
- * Create a helpers registry with built-in helpers
- */
 export function createHelperRegistry(): Map<string, HelperFn | ValueHelper> {
   return new Map(Object.entries(builtinHelpers));
 }

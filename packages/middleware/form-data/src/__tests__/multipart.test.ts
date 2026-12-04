@@ -26,10 +26,6 @@ import { parseLimit } from '../utils/limit.js';
 import { isAllowedType } from '../utils/mime.js';
 import { sanitizeFilename } from '../utils/sanitize.js';
 
-// ---------------------------------------------------------------------------
-// Test Helpers
-// ---------------------------------------------------------------------------
-
 const BOUNDARY = '----TestBoundary1234567890';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -66,7 +62,6 @@ function createMultipartBody(
 
   segments.push(encoder.encode(`--${BOUNDARY}--\r\n`));
 
-  // Concatenate all segments
   const totalLength = segments.reduce((acc, s) => acc + s.length, 0);
   const result = new Uint8Array(totalLength);
   let offset = 0;
@@ -129,10 +124,6 @@ function createMockContext(method: string, body: Uint8Array, contentType?: strin
     },
   };
 }
-
-// ---------------------------------------------------------------------------
-// sanitizeFilename
-// ---------------------------------------------------------------------------
 
 describe('sanitizeFilename', () => {
   it('returns the filename unchanged for safe names', () => {
@@ -199,10 +190,6 @@ describe('sanitizeFilename', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// isAllowedType (MIME matching)
-// ---------------------------------------------------------------------------
-
 describe('isAllowedType', () => {
   it('matches exact MIME types', () => {
     expect(isAllowedType('image/png', ['image/png'])).toBe(true);
@@ -232,10 +219,6 @@ describe('isAllowedType', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// parseLimit
-// ---------------------------------------------------------------------------
-
 describe('parseLimit', () => {
   it('returns number values directly', () => {
     expect(parseLimit(1024, 0)).toBe(1024);
@@ -263,10 +246,6 @@ describe('parseLimit', () => {
     expect(parseLimit('invalid', 99)).toBe(99);
   });
 });
-
-// ---------------------------------------------------------------------------
-// MemoryStorage
-// ---------------------------------------------------------------------------
 
 describe('MemoryStorage', () => {
   it('buffers file content in memory', async () => {
@@ -318,15 +297,10 @@ describe('MemoryStorage', () => {
     });
 
     expect(result.size).toBe(1024 * 100);
-    // Compare Uint8Array contents
     expect(result.buffer!.length).toBe(content.length);
     expect(result.buffer!.every((b, i) => b === content[i])).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------
-// DiskStorage
-// ---------------------------------------------------------------------------
 
 describe('DiskStorage', () => {
   const tmpDir = join(tmpdir(), `nextrush-multipart-test-${Date.now()}`);
@@ -436,10 +410,6 @@ describe('DiskStorage', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// FormDataError
-// ---------------------------------------------------------------------------
-
 describe('FormDataError', () => {
   it('has correct properties', () => {
     const error = new FormDataError('test', 400, 'PARSE_ERROR');
@@ -468,10 +438,6 @@ describe('FormDataError', () => {
     });
   });
 });
-
-// ---------------------------------------------------------------------------
-// parseMultipart (Parser)
-// ---------------------------------------------------------------------------
 
 describe('parseMultipart', () => {
   it('parses a single file upload', async () => {
@@ -637,10 +603,6 @@ describe('parseMultipart', () => {
     expect(result.fields.msg).toBe('streamed');
   });
 
-  // -----------------------------------------------------------------------
-  // Limit Enforcement Tests
-  // -----------------------------------------------------------------------
-
   it('throws when file exceeds maxFileSize', async () => {
     const largeContent = 'x'.repeat(1000);
     const body = createMultipartBody([
@@ -730,10 +692,6 @@ describe('parseMultipart', () => {
     ).rejects.toThrow('body exceeds');
   });
 });
-
-// ---------------------------------------------------------------------------
-// formData middleware
-// ---------------------------------------------------------------------------
 
 describe('formData middleware', () => {
   it('parses multipart request and populates ctx.state', async () => {
@@ -874,10 +832,6 @@ describe('formData middleware', () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// BoundaryScanner
-// ---------------------------------------------------------------------------
 
 describe('BoundaryScanner', () => {
   it('finds boundary at known position', () => {

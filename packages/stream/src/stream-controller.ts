@@ -119,7 +119,6 @@ export class StreamController {
     }
   }
 
-  /** Encode a UTF-8 string and enqueue it. */
   enqueueText(text: string): Promise<void> {
     return this.enqueue(TEXT_ENCODER.encode(text));
   }

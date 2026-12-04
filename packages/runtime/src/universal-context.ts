@@ -79,8 +79,6 @@ const UFLAG_WAIT_UNTIL_WARNED = 1 << 1;
 const UFLAG_IP_WARNED = 1 << 2;
 const UFLAG_IP_MODE_SHIFT = 3;
 
-/**
- * Shared default stream runners stub (zero allocations). */
 const noopStreamRunner = (): Promise<void> => RESOLVED_VOID;
 const DEFAULT_STREAM_RUNNERS: WebStreamRunners = Object.freeze({
   runTextStream: noopStreamRunner,

@@ -86,9 +86,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ===========================================================================
 // §2 HP-1 — ctx.ip
-// ===========================================================================
 
 describe('HP-1: ctx.ip resolution', () => {
   // ---- parity / characterization (green before and after) -----------------
@@ -152,9 +150,7 @@ describe('HP-1: ctx.ip resolution', () => {
   });
 });
 
-// ===========================================================================
 // §3 HP-4 — hoisted, frozen context-options object
-// ===========================================================================
 
 describe('HP-4: context-options object is not allocated per request', () => {
   it('3.1 [trim] many requests share one frozen options object (no per-request allocation)', async () => {
@@ -209,9 +205,7 @@ describe('HP-4: context-options object is not allocated per request', () => {
   });
 });
 
-// ===========================================================================
 // §3 HP-7 — ctx.next() forwards the dispatch thunk without an extra async frame
-// ===========================================================================
 
 describe('HP-7: ctx.next() thunk forwarding', () => {
   // ---- optimization assertion (RED before HP-7) ----------------------------

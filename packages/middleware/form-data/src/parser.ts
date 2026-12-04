@@ -45,10 +45,6 @@ import type { FormDataOptions, StorageResult, StorageStrategy, UploadedFile } fr
 const NULL_PROTO: object = Object.create(null) as object;
 import { isAllowedType, parseLimit, sanitizeFilename } from './utils/index.js';
 
-// ---------------------------------------------------------------------------
-// Public Types
-// ---------------------------------------------------------------------------
-
 export interface ParsedResult {
   files: UploadedFile[];
   fields: Record<string, string>;
@@ -65,18 +61,10 @@ interface ResolvedLimits {
   maxBodySize: number;
 }
 
-// ---------------------------------------------------------------------------
-// Internal Constants
-// ---------------------------------------------------------------------------
-
 const DOUBLE_CRLF = new Uint8Array([0x0d, 0x0a, 0x0d, 0x0a]); // \r\n\r\n
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
-
-// ---------------------------------------------------------------------------
-// Main Parse Function
-// ---------------------------------------------------------------------------
 
 /**
  * Parse a multipart/form-data request body from a ReadableStream.
@@ -125,21 +113,17 @@ export async function parseMultipart(
     throw Errors.parseError('No boundary found in request body');
   }
 
-  // Start parsing after the first boundary + CRLF
   let cursor = firstIdx + firstBoundary.length;
 
-  // Check if this is already the final boundary
   if (cursor + 1 < data.length && data[cursor] === 0x2d && data[cursor + 1] === 0x2d) {
     // Empty multipart body — `--boundary--`
     return { files, fields };
   }
 
-  // Skip CRLF after first boundary
   if (cursor + 1 < data.length && data[cursor] === 0x0d && data[cursor + 1] === 0x0a) {
     cursor += 2;
   }
 
-  // Parse each part
   while (cursor < data.length) {
     partCount++;
     if (partCount > limits.maxParts) {
@@ -156,12 +140,10 @@ export async function parseMultipart(
       throw Errors.parseError('Malformed part: missing header terminator');
     }
 
-    // Parse headers
     const headerBytes = data.subarray(cursor, headerEnd);
     const headers = parsePartHeaders(headerBytes, limits.maxHeaderPairs);
     cursor = headerEnd + DOUBLE_CRLF.length;
 
-    // Extract Content-Disposition
     const disposition = headers.get('content-disposition');
     if (!disposition) {
       throw Errors.parseError('Part missing Content-Disposition header');
@@ -172,12 +154,10 @@ export async function parseMultipart(
       throw Errors.parseError('Part missing name in Content-Disposition');
     }
 
-    // Validate field name length
     if (encoder.encode(name).length > limits.maxFieldNameSize) {
       throw Errors.parseError(`Field name "${name}" exceeds maximum length`);
     }
 
-    // Find the next boundary
     const nextBoundary = scanner.indexOf(data, cursor);
     let isFinal: boolean;
     let partEnd: number;
@@ -196,8 +176,6 @@ export async function parseMultipart(
     const partBody = data.subarray(cursor, partEnd);
 
     if (filename !== undefined) {
-      // --- File part ---
-
       // Skip empty filename (empty file input)
       if (filename === '') {
         cursor = advancePastBoundary(data, nextBoundary, scanner.length, isFinal);
@@ -216,7 +194,6 @@ export async function parseMultipart(
         continue;
       }
 
-      // Validate field name
       if (FORBIDDEN_KEYS.has(name)) {
         if (abortOnError) {
           await cleanupOnError(storageResults, storage);
@@ -227,7 +204,6 @@ export async function parseMultipart(
         continue;
       }
 
-      // Validate MIME type
       const contentType = headers.get('content-type') ?? 'application/octet-stream';
       if (allowedTypes && !isAllowedType(contentType, allowedTypes)) {
         if (abortOnError) {
@@ -239,7 +215,6 @@ export async function parseMultipart(
         continue;
       }
 
-      // Check file size limit
       const truncated = partBody.length > limits.maxFileSize;
       if (truncated && abortOnError) {
         await cleanupOnError(storageResults, storage);
@@ -258,7 +233,6 @@ export async function parseMultipart(
         mimeType: contentType,
       };
 
-      // Create a ReadableStream from the file data for the storage strategy
       const fileStream = uint8ArrayToReadableStream(fileData);
 
       try {
@@ -282,7 +256,6 @@ export async function parseMultipart(
         throw Errors.storageError(message);
       }
     } else {
-      // --- Field part ---
       fieldCount++;
       if (fieldCount > limits.maxFields) {
         if (abortOnError) {
@@ -294,7 +267,6 @@ export async function parseMultipart(
         continue;
       }
 
-      // Validate field name
       if (FORBIDDEN_KEYS.has(name)) {
         if (abortOnError) {
           await cleanupOnError(storageResults, storage);
@@ -305,7 +277,6 @@ export async function parseMultipart(
         continue;
       }
 
-      // Enforce field value size limit
       if (partBody.length > limits.maxFieldSize) {
         throw Errors.parseError(`Field "${name}" value exceeds maximum size`);
       }
@@ -313,17 +284,12 @@ export async function parseMultipart(
       fields[name] = decoder.decode(partBody);
     }
 
-    // Advance cursor past the boundary
     cursor = advancePastBoundary(data, nextBoundary, scanner.length, isFinal);
     if (isFinal || nextBoundary === -1) break;
   }
 
   return { files, fields };
 }
-
-// ---------------------------------------------------------------------------
-// Header Parsing
-// ---------------------------------------------------------------------------
 
 /**
  * Parse part headers from raw bytes.
@@ -388,10 +354,6 @@ function parseContentDisposition(header: string): { name?: string; filename?: st
 
   return { name, filename };
 }
-
-// ---------------------------------------------------------------------------
-// Binary Utilities
-// ---------------------------------------------------------------------------
 
 /**
  * Find a byte pattern within data, starting at offset.
@@ -489,7 +451,6 @@ function advancePastBoundary(
     pos += 2;
   }
 
-  // Skip CRLF after boundary
   if (pos + 1 < data.length && data[pos] === 0x0d && data[pos + 1] === 0x0a) {
     pos += 2;
   }
@@ -516,9 +477,6 @@ function resolveLimits(options: FormDataOptions): ResolvedLimits {
   };
 }
 
-/**
- * Clean up any stored files on error.
- */
 async function cleanupOnError(
   storageResults: StorageResult[],
   storage: StorageStrategy

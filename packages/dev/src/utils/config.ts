@@ -30,22 +30,16 @@ const DEFAULT_ENTRIES = [
   'server.ts',
 ];
 
-/**
- * Find the entry file for the application
- */
 export function findEntry(customCwd?: string): string {
   const cwd = customCwd ?? getCwd();
 
-  // 1. Try package.json
   try {
     const pkgPath = joinPath(cwd, 'package.json');
     if (existsSync(pkgPath)) {
       const pkg = JSON.parse(readFileSync(pkgPath)) as Record<string, string | undefined>;
 
-      // Check "main" or "module"
       const main = pkg.main ?? pkg.module;
       if (main) {
-        // If it's already a .ts or .mts file
         if ((main.endsWith('.ts') || main.endsWith('.mts')) && existsSync(resolvePath(cwd, main))) {
           return main;
         }
@@ -79,7 +73,6 @@ export function findEntry(customCwd?: string): string {
     // Ignore errors, try defaults
   }
 
-  // 2. Check common defaults
   for (const entry of DEFAULT_ENTRIES) {
     if (existsSync(resolvePath(cwd, entry))) {
       return entry;
@@ -108,9 +101,6 @@ export interface DenoConfig {
   permissions?: string[];
 }
 
-/**
- * Load nextrush.config.ts if it exists
- */
 export interface NextRushConfig {
   dev?: {
     entry?: string;
@@ -130,14 +120,10 @@ export interface NextRushConfig {
   };
 }
 
-/**
- * Load configuration from nextrush.config.ts or package.json
- */
 export async function loadConfig(): Promise<NextRushConfig> {
   const cwd = getCwd();
   const configPath = joinPath(cwd, 'nextrush.config.ts');
 
-  // Try nextrush.config.ts
   if (existsSync(configPath)) {
     try {
       // Dynamic import for config file — its shape is genuinely unknowable at compile time
@@ -150,7 +136,6 @@ export async function loadConfig(): Promise<NextRushConfig> {
     }
   }
 
-  // Try package.json "nextrush" field
   try {
     const pkgPath = joinPath(cwd, 'package.json');
     if (existsSync(pkgPath)) {
@@ -252,13 +237,9 @@ export function validateDecoratorConfig(options: ValidateDecoratorConfigOptions 
   return warnings;
 }
 
-/**
- * Get default watch paths
- */
 export function getDefaultWatchPaths(): string[] {
   const cwd = getCwd();
 
-  // Check if src directory exists
   if (existsSync(resolvePath(cwd, 'src'))) {
     return ['src'];
   }

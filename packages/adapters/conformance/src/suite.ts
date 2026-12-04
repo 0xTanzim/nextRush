@@ -697,8 +697,6 @@ export function defineResponseConformance(
     }
   );
 
-  // ---- RFC-048: per-call response status and headers ---------------------
-
   registerScenario(driver, '#48 a numeric status applies to the response', {}, async () => {
     const res = await driver.dispatch((app) => {
       app.use((ctx) => {

@@ -21,9 +21,6 @@ export interface CodemodOptions {
   dryRun?: boolean;
 }
 
-/**
- * Parse CLI arguments for codemod command
- */
 export function parseCodemodArgs(args: string[]): {
   name?: string;
   pattern?: string;
@@ -83,9 +80,6 @@ export async function runConsolidateImports(
   return { changed: changed.length, files: changed };
 }
 
-/**
- * Main codemod CLI entry point
- */
 export async function codemodCli(args: string[]): Promise<void> {
   const { name, pattern, dryRun } = parseCodemodArgs(args);
 
@@ -126,9 +120,6 @@ export async function codemodCli(args: string[]): Promise<void> {
   }
 }
 
-/**
- * Print help for codemod command
- */
 export function codemodHelp(): void {
   console.log(`
 \x1b[36m⚡ NextRush Codemod\x1b[0m

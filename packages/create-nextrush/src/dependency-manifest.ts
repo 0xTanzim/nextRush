@@ -8,7 +8,6 @@ import type { Runtime, Style } from './types.js';
  * list, the resolver fallback, or the templates. The version resolver itself is unchanged.
  */
 
-/** How a manifest dependency's version is resolved. */
 export type ResolvePolicy = 'latest-compatible' | 'toolchain' | (string & {});
 
 /** A single manifest entry: where the dependency goes, when it applies, how it resolves. */

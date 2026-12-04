@@ -22,9 +22,6 @@ import { createHandlebarsAdapter } from './handlebars';
 import { createNunjucksAdapter } from './nunjucks';
 import { createPugAdapter } from './pug';
 
-/**
- * Registry of available template engine adapters
- */
 const adapterRegistry: Map<EngineName, AdapterFactory> = new Map([
   ['builtin', createBuiltinAdapter],
   ['ejs', createEjsAdapter],
@@ -92,21 +89,14 @@ export function registerAdapter(name: string, factory: AdapterFactory): void {
   adapterRegistry.set(name as EngineName, factory);
 }
 
-/**
- * Check if an adapter is available for the given engine
- */
 export function hasAdapter(engine: string): boolean {
   return adapterRegistry.has(engine as EngineName);
 }
 
-/**
- * Get list of available template engines
- */
 export function getAvailableEngines(): string[] {
   return Array.from(adapterRegistry.keys());
 }
 
-// Re-export types
 export type {
     AdapterConfig,
     AdapterFactory,
@@ -117,7 +107,6 @@ export type {
     TemplateData
 } from './types';
 
-// Re-export individual adapter factories
 export { createBuiltinAdapter } from './builtin';
 export { createEjsAdapter } from './ejs';
 export { createEtaAdapter } from './eta';

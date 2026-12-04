@@ -66,7 +66,6 @@ describe('governed task-oriented example (task 4.5 / 4.6)', () => {
     seedAllPackageVersions('^0.0.0');
     const files = generateProject(createOptions({ example: 'secure-api' }));
 
-    // The example adds a task-oriented secure API route and README section.
     expect(files.has('src/routes/secure.routes.ts')).toBe(true);
     expect(files.get('README.md')!).toContain('secure-api');
   });

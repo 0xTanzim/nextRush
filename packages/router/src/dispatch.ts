@@ -292,7 +292,6 @@ export function createAllowedMethodsMiddleware(
 
     const allowHeader = allowed.join(', ');
 
-    // If OPTIONS request, respond with allowed methods
     if (ctx.method === 'OPTIONS') {
       ctx.status = 200;
       ctx.set('Allow', allowHeader);
@@ -300,7 +299,6 @@ export function createAllowedMethodsMiddleware(
       return;
     }
 
-    // Otherwise, return 405 Method Not Allowed
     ctx.status = 405;
     ctx.set('Allow', allowHeader);
   };

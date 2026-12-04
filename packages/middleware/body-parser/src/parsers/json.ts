@@ -273,7 +273,6 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     );
   }
 
-  // Pre-compute configuration
   const limitBytes = parseLimit(limit, DEFAULT_LIMITS.JSON);
   const types = Array.isArray(type) ? type : [type];
 

@@ -102,5 +102,4 @@ export function getAdapterPackages(): Record<Runtime, Record<string, string>> {
   return result;
 }
 
-/** Valid npm package name pattern. */
 export const PACKAGE_NAME_REGEX = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;

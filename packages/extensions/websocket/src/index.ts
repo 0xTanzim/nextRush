@@ -131,7 +131,6 @@ export function createWebSocketExtension(
   };
 }
 
-// Re-export types
 export type {
     WebSocketOptions, WSConnection,
     WSHandler,
@@ -139,7 +138,6 @@ export type {
     WSRoute
 } from './types';
 
-// Re-export constants
 export {
     DEFAULT_MAX_ROOMS_PER_CONNECTION,
     DEFAULT_WS_OPTIONS,
@@ -147,7 +145,6 @@ export {
     WS_READY_STATE_OPEN
 } from './types';
 
-// Re-export classes for advanced usage
 export { Connection } from './connection';
 export { MaxRoomsExceededError, RoomManager } from './room-manager';
 export { WebSocketServer } from './server';

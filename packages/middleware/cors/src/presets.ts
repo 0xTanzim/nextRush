@@ -99,7 +99,6 @@ export function strictCors(
     );
   }
 
-  // Validate that origin is not wildcard
   if (origin === '*') {
     throw new Error(
       '[@nextrush/cors] strictCors cannot use wildcard origin with credentials. ' +
@@ -111,8 +110,8 @@ export function strictCors(
     ...options,
     origin,
     credentials: true,
-    blockNullOrigin: true, // Always block null in strict mode
-    maxAge: options.maxAge ?? DEFAULT_MAX_AGE, // Default 24 hour cache
+    blockNullOrigin: true,
+    maxAge: options.maxAge ?? DEFAULT_MAX_AGE,
   });
 }
 
@@ -134,7 +133,6 @@ export function strictCors(
  * ```
  */
 export function devCors(additionalOrigins: string[] = []): Middleware {
-  // Localhost pattern for development
   const isLocalhost = (origin: string): boolean => {
     try {
       const url = new URL(origin);
@@ -150,12 +148,10 @@ export function devCors(additionalOrigins: string[] = []): Middleware {
   };
 
   const originValidator: OriginValidator = (origin) => {
-    // Allow localhost origins
     if (isLocalhost(origin)) {
       return true;
     }
 
-    // Check additional origins
     if (additionalOrigins.includes(origin)) {
       return true;
     }
@@ -167,7 +163,7 @@ export function devCors(additionalOrigins: string[] = []): Middleware {
     origin: originValidator,
     methods: DEFAULT_METHODS,
     credentials: true,
-    privateNetworkAccess: true, // Enable PNA for local dev
+    privateNetworkAccess: true,
     blockNullOrigin: false, // Allow null in dev for file:// testing
     maxAge: 0, // No caching in dev
   });
@@ -231,7 +227,7 @@ export function staticAssetsCors(origins: string | string[] = '*'): Middleware {
     origin: origins,
     methods: ['GET', 'HEAD', 'OPTIONS'],
     credentials: false,
-    maxAge: 86400 * 7, // 7 days cache
+    maxAge: 86400 * 7,
     blockNullOrigin: false, // Allow embedded assets
     exposedHeaders: [
       'Content-Length',

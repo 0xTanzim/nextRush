@@ -107,27 +107,18 @@ export function invokeUnrolledStep(
   }
 }
 
-/**
- * Emit the double-response warning for the middleware at `index`.
- */
 export function emitDoubleResponseWarning(index: number): void {
   console.warn(
     `[nextrush] Middleware at index ${String(index)} called next() after the response was already committed.`
   );
 }
 
-/**
- * Fast-path runner for zero middleware.
- */
 export function createEmptyMiddlewareRunner(): ComposedMiddleware {
   return function composedEmpty(ctx: Context, next?: Next): Promise<void> {
     return finishUnrolledChain(ctx, next);
   };
 }
 
-/**
- * Fast-path runner for exactly one middleware.
- */
 export function createSingleMiddlewareRunner(
   only: Middleware,
   warnDoubleResponse: boolean

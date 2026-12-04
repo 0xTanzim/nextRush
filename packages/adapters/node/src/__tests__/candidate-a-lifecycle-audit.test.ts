@@ -61,7 +61,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     vi.restoreAllMocks();
   });
 
-  // 1. Ordinary matched synchronous handler
   it('Case 1: ordinary matched synchronous handler returns 200 with 0 timers', async () => {
     const app = createApp({ router: createRouter() });
     app.get('/hit', (ctx) => ctx.json({ ok: true }));
@@ -74,7 +73,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     expect(armedWithBound(spy, 30_000)).toBe(0);
   });
 
-  // 2. Synchronous unmatched 404
   it('Case 2: synchronous unmatched 404 returns 404 with 0 timers', async () => {
     const app = createApp({ router: createRouter() });
     app.get('/hit', (ctx) => ctx.json({ ok: true }));
@@ -87,7 +85,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     expect(armedWithBound(spy, 30_000)).toBe(0);
   });
 
-  // 3. Custom synchronous not-found handler
   it('Case 3: custom synchronous not-found handler returns custom 404 with 0 timers', async () => {
     const app = createApp({ router: createRouter() });
     app.use(notFoundHandler('Custom Not Found'));
@@ -100,7 +97,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     expect(armedWithBound(spy, 30_000)).toBe(0);
   });
 
-  // 4. Asynchronous not-found handler
   it('Case 4: asynchronous not-found handler returns 404 with timer armed during execution', async () => {
     const app = createApp({ router: createRouter() });
     app.use(async (ctx, next) => {
@@ -120,7 +116,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     expect(armedWithBound(spy, 30_000)).toBe(0);
   });
 
-  // 5. Middleware calling next() without awaiting it
   it('Case 5: middleware calling next() without awaiting returns 200', async () => {
     const app = createApp({ router: createRouter() });
     app.use((_ctx, next) => {
@@ -133,7 +128,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     expect(JSON.parse(body)).toEqual({ synced: true });
   });
 
-  // 6. Middleware awaiting next()
   it('Case 6: middleware awaiting next() returns 200', async () => {
     const app = createApp({ router: createRouter() });
     app.use(async (_ctx, next) => {
@@ -146,7 +140,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     expect(JSON.parse(body)).toEqual({ synced: true });
   });
 
-  // 7. Middleware returning a promise
   it('Case 7: middleware returning a promise resolves cleanly', async () => {
     const app = createApp({ router: createRouter() });
     app.use((_ctx, next) => Promise.resolve().then(() => next()));
@@ -157,7 +150,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     expect(JSON.parse(body)).toEqual({ ok: true });
   });
 
-  // 8. Middleware that calls next() and then performs asynchronous work that times out
   it('Case 8: middleware that calls next() then performs hanging async work returns 504', async () => {
     const app = createApp({ router: createRouter() });
     app.use(async (_ctx, next) => {
@@ -170,7 +162,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     expect(JSON.parse(body)).toEqual({ error: 'Gateway Timeout' });
   });
 
-  // 9. Middleware that throws or rejects
   it('Case 9: middleware throwing synchronously surfaces as 500', async () => {
     const app = createApp({ router: createRouter() });
     app.use(() => {
@@ -181,7 +172,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     expect(status).toBe(500);
   });
 
-  // 10. Error middleware that writes a response
   it('Case 10: custom error handler catches error and writes response', async () => {
     const app = createApp({ router: createRouter() });
     app.use(() => {
@@ -197,7 +187,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     expect(JSON.parse(body)).toEqual({ customError: 'handled failure' });
   });
 
-  // 11. Synchronously rejected or dot-segment path
   it('Case 11: dot-segment path is rejected with 400 Bad Request and arms 0 timers', async () => {
     const app = createApp({ router: createRouter() });
     app.get('/files/*', (ctx) => ctx.text('ok'));
@@ -210,7 +199,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     expect(armedWithBound(spy, 30_000)).toBe(0);
   });
 
-  // 12. Matched asynchronous handler
   it('Case 12: matched asynchronous handler arms timer and resolves 200', async () => {
     const app = createApp({ router: createRouter() });
     app.get('/async', async (ctx) => {
@@ -227,7 +215,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     expect(armedWithBound(spy, 30_000)).toBe(0);
   });
 
-  // 13. Downstream handler that settles after an asynchronous boundary
   it('Case 13: downstream handler settling after async boundary arms timer', async () => {
     const app = createApp({ router: createRouter() });
     app.use(async (_ctx, next) => {
@@ -245,7 +232,6 @@ describe('Candidate A adversarial lifecycle suite (14 cases)', () => {
     expect(armedWithBound(spy, 30_000)).toBe(0);
   });
 
-  // 14. Supported RESOLVED_PROMISE special case
   it('Case 14: middleware returning RESOLVED_PROMISE settles cleanly with 0 timers', async () => {
     const app = createApp({ router: createRouter() });
     app.use((ctx) => {

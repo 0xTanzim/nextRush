@@ -81,7 +81,6 @@ describe('nextrush/class real Application integration', () => {
     app.use(bodyParser({ lazy: true }));
     registerControllers(app, [ItemController]);
 
-    // 1. GET + ROUTE_METADATA coherence
     const routes = app.router?.getRoutes() ?? [];
     const listRoute = routes.find((r) => r.method === 'GET' && r.path === '/items');
     expect(listRoute).toBeDefined();
@@ -92,12 +91,10 @@ describe('nextrush/class real Application integration', () => {
     expect(getRes.status).toBe(200);
     expect(await getRes.json()).toEqual({ ok: true });
 
-    // 2. OPTIONS mounted via app.router.options + @HttpCode(204) + @SetHeader
     const optRes = await app.fetch(new Request('http://localhost/items', { method: 'OPTIONS' }));
     expect(optRes.status).toBe(204);
     expect(optRes.headers.get('allow')).toBe('GET, POST, OPTIONS');
 
-    // 3. Lazy bodyParser + @Validate + @HttpCode(201)
     const postOk = await app.fetch(
       new Request('http://localhost/items', {
         method: 'POST',
@@ -117,11 +114,9 @@ describe('nextrush/class real Application integration', () => {
     );
     expect(postBad.status).toBe(400);
 
-    // 4. @UseGuard returning false -> 403 (via ForbiddenError, not 500)
     const guardRes = await app.fetch(new Request('http://localhost/items/secret'));
     expect(guardRes.status).toBe(403);
 
-    // 5. @Redirect
     const redirRes = await app.fetch(new Request('http://localhost/items/go'));
     expect(redirRes.status).toBe(302);
     expect(redirRes.headers.get('location')).toBe('/items');

@@ -6,10 +6,6 @@
  * @packageDocumentation
  */
 
-// ============================================================================
-// Middleware Types (standalone, no external deps for runtime compatibility)
-// ============================================================================
-
 /**
  * Middleware function type for compatibility with NextRush.
  *
@@ -19,10 +15,6 @@ export type Middleware<TContext = unknown> = (
   ctx: TContext,
   next?: () => Promise<void>
 ) => void | Promise<void>;
-
-// ============================================================================
-// Request ID Context
-// ============================================================================
 
 /**
  * Minimal context interface for Request ID middleware.
@@ -37,10 +29,6 @@ export interface RequestIdContext {
   /** Call next middleware */
   next: () => Promise<void>;
 }
-
-// ============================================================================
-// Options Types
-// ============================================================================
 
 /**
  * ID generator function type.

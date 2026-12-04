@@ -93,7 +93,6 @@ export interface WebRunnerOptions<TCtx extends WebRunnerContext, TExtra> {
    * Only the Edge adapter has this today. Kept as data rather than a callback so
    * the runner owns the one place a timeout is reported.
    */
-  /** Optional runtime note appended to timeout warnings. */
   timeoutWarningSource?: string;
 
   /** Emit a console/logger warning when a request times out (`@internal`). */
@@ -372,7 +371,6 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
         );
   }
 
-  /** The first request: clear the boot barrier, then dispatch. */
   async function bootAndAnswer(ctx: TCtx): Promise<Response> {
     try {
       handler ??= await boot.ensure();

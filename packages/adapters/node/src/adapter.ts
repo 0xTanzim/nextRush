@@ -78,9 +78,6 @@ const DEFAULT_LISTEN_BACKLOG = 1024;
  */
 export const SOCKET_GUARD_HEADROOM_MS = 1_000;
 
-/**
- * Server options
- */
 export interface ServeOptions {
   /**
    * TLS certificate and key for HTTPS + HTTP/2 (ALPN).
@@ -111,14 +108,8 @@ export interface ServeOptions {
    */
   host?: string;
 
-  /**
-   * Callback when server starts listening
-   */
   onListen?: (info: { port: number; host: string; hostname: string }) => void;
 
-  /**
-   * Custom error handler for uncaught errors
-   */
   onError?: (error: Error) => void;
 
   /**
@@ -221,20 +212,14 @@ export interface GracefulShutdownOptions {
 /** Default signal set for {@link ServeOptions.gracefulShutdown} when `true`. */
 const DEFAULT_GRACEFUL_SHUTDOWN_SIGNALS: readonly NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
 
-/**
- * Server instance returned by serve()
- */
 export interface ServerInstance {
   /** Node.js HTTP server (plain `http.Server` or `http2.Http2SecureServer`) */
   server: Server | Http2SecureServer;
 
-  /** Port the server is listening on */
   port: number;
 
-  /** Host the server is bound to */
   host: string;
 
-  /** Close the server */
   close(): Promise<void>;
 
   /** Address info (canonical `{ port, host }`, with `hostname` alias for compat). */
@@ -511,10 +496,8 @@ async function drainAndClose(
   drainState.draining = true;
   safeCloseConnections(server, false);
 
-  // 1. Stop accepting new connections with drain timeout
   await new Promise<void>((res) => {
     const forceTimer = setTimeout(() => {
-      // Force-close if connections don't drain in time.
       safeCloseConnections(server, true);
       res();
     }, shutdownTimeout);
@@ -670,9 +653,7 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     });
   }
 
-  // Start listening
   return new Promise((resolve, reject) => {
-    // Use a one-time error listener for startup failures (e.g., EADDRINUSE)
     const onStartupError = (error: Error): void => {
       // F-15: normalize into the shared typed error so all adapters agree.
       reject(normalizeStartupError(error, { port, host }));
@@ -680,7 +661,6 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
     server.once('error', onStartupError);
 
     const onListening = (): void => {
-      // Remove startup-only listener, replace with persistent runtime handler
       server.removeListener('error', onStartupError);
       server.on('error', (error: Error) => {
         if (onError) {
@@ -690,7 +670,6 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
         }
       });
 
-      // Mark app as running
       app.start();
 
       // Use actual address from server (handles port 0 auto-assignment)
@@ -750,7 +729,6 @@ export async function listen(app: Application, port = 8080): Promise<ServerInsta
   });
 }
 
-// Re-export context
 export { createNodeContext, NodeContext } from './context';
 
 // F-01: compile-time conformance guard against the shared server-adapter shape.

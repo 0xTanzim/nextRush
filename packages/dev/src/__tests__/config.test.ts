@@ -1,10 +1,7 @@
-/** @nextrush/dev - Config Utilities Tests */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fs from '../runtime/fs.js';
 import { findEntry, getDefaultWatchPaths, validateDecoratorConfig } from '../utils/config.js';
 
-// Mock the fs module
 vi.mock('../runtime/fs.js', () => ({
   existsSync: vi.fn(),
   getCwd: vi.fn(() => '/test/cwd'),

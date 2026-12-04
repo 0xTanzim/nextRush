@@ -13,7 +13,6 @@ import type { Context } from '../context';
 
 describe('AdapterContext', () => {
   it('extends Context and adds markResponded()', () => {
-    // Structural: an AdapterContext is assignable to Context.
     expectTypeOf<AdapterContext>().toMatchTypeOf<Context>();
     expectTypeOf<AdapterContext['markResponded']>().toEqualTypeOf<() => void>();
   });
@@ -24,7 +23,6 @@ describe('FetchContext', () => {
     expectTypeOf<FetchContext>().toMatchTypeOf<AdapterContext>();
     expectTypeOf<FetchContext>().toMatchTypeOf<Context>();
     expectTypeOf<FetchContext['getResponse']>().toEqualTypeOf<() => Response>();
-    // waitUntil and env are optional
     expectTypeOf<FetchContext['waitUntil']>().toEqualTypeOf<
       ((promise: Promise<unknown>) => void) | undefined
     >();

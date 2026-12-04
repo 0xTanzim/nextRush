@@ -7,9 +7,6 @@ import { Socket } from 'node:net';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NodeContext, createNodeContext } from '../context';
 
-/**
- * Create mock IncomingMessage
- */
 function createMockReq(overrides: Partial<IncomingMessage> = {}): IncomingMessage {
   const socket = new Socket();
   const req = new IncomingMessage(socket);
@@ -21,15 +18,11 @@ function createMockReq(overrides: Partial<IncomingMessage> = {}): IncomingMessag
   return req;
 }
 
-/**
- * Create mock ServerResponse
- */
 function createMockRes(): ServerResponse {
   const socket = new Socket();
   const req = new IncomingMessage(socket);
   const res = new ServerResponse(req);
 
-  // Mock response methods
   vi.spyOn(res, 'setHeader').mockImplementation(() => res);
   vi.spyOn(res, 'end').mockImplementation(() => res);
   // Mirror writeHead's statusCode side effect so status assertions stay faithful.
@@ -178,7 +171,6 @@ describe('NodeContext', () => {
     });
 
     it('should send object as JSON', () => {
-      // Objects should be serialized as JSON
       // Note: This just verifies the code path works, the mock doesn't fully capture internal calls
       expect(() => ctx.send({ data: 'test' })).not.toThrow();
     });
@@ -473,7 +465,6 @@ describe('runtime detection', () => {
     // Runtime should be detected dynamically, not hardcoded
     expect(ctx.runtime).toBeDefined();
     expect(typeof ctx.runtime).toBe('string');
-    // In test environment with Node.js, it should detect 'node'
     expect(['node', 'bun', 'deno', 'edge', 'unknown']).toContain(ctx.runtime);
   });
 
@@ -500,7 +491,6 @@ describe('runtime detection', () => {
     const res2 = createMockRes();
     const ctx2 = new NodeContext(req2, res2);
 
-    // Runtime detection should be consistent
     expect(ctx1.runtime).toBe(ctx2.runtime);
   });
 
