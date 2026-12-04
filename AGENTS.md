@@ -253,6 +253,7 @@ Use specialist agents only when the host supports them and their configuration i
 - Do not commit every tiny edit or combine unrelated work into one large commit.
 - Stage explicit paths or use `git add -p`; never blindly use `git add -A` or `git add .`. Review `git status` and `git diff --staged` before committing. Leave unrelated user changes untouched.
 - Run relevant checks before committing. Follow the existing commit style. Do not commit during read-only audits or when the user says not to.
+- Commit each verified optimization iteration separately, recording what changed, benchmark achievements, and measured deltas in the commit message so git history preserves before/after comparisons.
 - Explicit permission is required to push, force-push, rebase shared history, amend published commits, or rewrite shared history.
 - Never use destructive cleanup (`reset --hard`, `clean -fd`, mass deletion, stash) to make the tree look clean. Never discard user work without approval.
 - Read scripts before operations that install dependencies, run lifecycle hooks, deploy, delete files, contact external services, or may access secrets. Avoid new dependencies unless they clearly improve the solution; change the lockfile only deliberately.
