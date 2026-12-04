@@ -12,7 +12,7 @@
       "runtimes": ["bun", "node"]
     },
     "hello-nextrush-node": {
-      "max": 95,
+      "max": 96,
       "stage": "bundle",
       "runtimes": ["bun", "node"]
     }

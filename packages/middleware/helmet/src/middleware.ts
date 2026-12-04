@@ -82,6 +82,38 @@ function buildClearSiteDataHeader(values: ClearSiteDataValue[]): string {
  */
 let cachedDefaultCspHeader: string | undefined;
 
+const SET_TRUSTED_HEADERS = Symbol.for('nr.th');
+const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const CTL_RE = /[\x00-\x08\x0a-\x1f\x7f]/;
+
+type TrustedHeadersFn = (
+  names: readonly string[],
+  values: readonly string[],
+  mask?: number,
+  tpl?: Headers
+) => void;
+
+function hdrBit(field: string): number {
+  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 30);
+}
+
+function isTrustedStaticBatch(names: readonly string[], values: readonly string[]): boolean {
+  for (let i = 0; i < names.length; i++) {
+    const n = names[i]!;
+    const v = values[i]!;
+    if (!TOKEN_RE.test(n) || CTL_RE.test(v)) return false;
+    const low = n.toLowerCase();
+    if (low === 'content-type' || low === 'content-length' || low === 'set-cookie') return false;
+  }
+  return true;
+}
+
+function buildHeadersTemplate(names: readonly string[], values: readonly string[]): Headers {
+  const h = new Headers();
+  for (let i = 0; i < names.length; i++) h.set(names[i]!, values[i]!);
+  return h;
+}
+
 export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
   const {
     contentSecurityPolicy = { useDefaults: true },
@@ -200,27 +232,48 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
   const headerCount = staticHeaders.length;
   const staticNames = new Array<string>(headerCount);
   const staticValues = new Array<string>(headerCount);
+  let trustedMask = 0;
   for (let i = 0; i < headerCount; i++) {
-    staticNames[i] = staticHeaders[i]![0];
+    const name = staticHeaders[i]![0];
+    staticNames[i] = name;
     staticValues[i] = staticHeaders[i]![1];
+    trustedMask |= hdrBit(name);
   }
+
+  const canBatch = headerCount > 0 && isTrustedStaticBatch(staticNames, staticValues);
+  let cachedTpl: Headers | undefined;
+
+  const applyHeaders = (ctx: HelmetContext): void => {
+    if (canBatch) {
+      const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
+        SET_TRUSTED_HEADERS
+      ];
+      if (batch !== undefined) {
+        const tpl =
+          (ctx as unknown as { runtime?: string }).runtime === 'bun'
+            ? (cachedTpl ??= buildHeadersTemplate(staticNames, staticValues))
+            : undefined;
+        batch.call(ctx, staticNames, staticValues, trustedMask, tpl);
+        return;
+      }
+    }
+    for (let i = 0; i < headerCount; i++) {
+      ctx.set(staticNames[i]!, staticValues[i]!);
+    }
+  };
 
   if (hidePoweredBy) {
     return ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
       if (ctx.remove) {
         ctx.remove(HEADERS.X_POWERED_BY);
       }
-      for (let i = 0; i < headerCount; i++) {
-        ctx.set(staticNames[i]!, staticValues[i]!);
-      }
+      applyHeaders(ctx);
       return next ? next() : RESOLVED_PROMISE;
     }) as unknown as NexrushMiddleware;
   }
 
   return ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
-    for (let i = 0; i < headerCount; i++) {
-      ctx.set(staticNames[i]!, staticValues[i]!);
-    }
+    applyHeaders(ctx);
     return next ? next() : RESOLVED_PROMISE;
   }) as unknown as NexrushMiddleware;
 }

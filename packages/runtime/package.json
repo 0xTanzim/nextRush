@@ -44,6 +44,7 @@
     "node"
   ],
   "license": "MIT",
+  "sideEffects": false,
   "engines": {
     "node": ">=24.0.0"
   },

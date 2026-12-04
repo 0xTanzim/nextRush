@@ -51,7 +51,6 @@ import {
   HTML_CONTENT_TYPE,
   JSON_CONTENT_TYPE,
   STATIC_JSON_404_BODY,
-  staticJsonInit,
   staticKindInit,
   TEXT_CONTENT_TYPE,
   writeRedirectResponse,
@@ -82,6 +81,7 @@ const RES_ADOPTED_RESPONSE = 1 << 8;
 const RES_BODY_CONSUMED = 1 << 9;
 const RES_FLUSHING = 1 << 10;
 const TRY_SKIP_UNCOMPRESSED = Symbol.for('nr.skipZ');
+const SET_TRUSTED_HEADERS = Symbol.for('nr.th');
 
 function kindContentType(flags: number): string {
   const k = (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT;
@@ -101,7 +101,7 @@ function normalizeMethod(raw: string): HttpMethod {
 }
 
 /** Shared resolved promise for `next()` when no dispatch thunk is wired (HP-7). */
-const RESOLVED_NEXT: Promise<void> = Promise.resolve();
+const RESOLVED_NEXT: Promise<void> = /* @__PURE__ */ Promise.resolve();
 
 /** The `{ req, res }` shape every Web adapter's `ctx.raw` returns (`res` is always `undefined`). */
 export type WebRawHttp = RawHttp<Request, undefined>;
@@ -464,7 +464,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     }
     let res: Response;
     try {
-      res = build(data, staticJsonInit(status));
+      res = build(data, staticKindInit(status, 0));
     } catch {
       serializeJson(data);
       throw new TypeError('Response JSON serialization failed');
@@ -601,9 +601,33 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     return (cold[1] ??= headersToRecord(this._req.headers));
   }
 
-  protected _setFastHeader(cold: unknown[], field: string, str: string): boolean {
+  [SET_TRUSTED_HEADERS](
+    names: readonly string[],
+    values: readonly string[],
+    mask = -1,
+    tpl?: unknown
+  ): void {
+    const cold = this._ensureCold();
+    const rec = cold[5];
+    if (rec !== undefined) {
+      for (let i = 0; i < names.length; i++) rec.set(names[i]!, values[i]!);
+      return;
+    }
+    this._setFastBatch(cold, names, values, mask, tpl);
+  }
+
+  protected _setFastBatch(
+    cold: unknown[],
+    names: readonly string[],
+    values: readonly string[],
+    _mask: number,
+    _tpl: unknown
+  ): void {
+    for (let i = 0; i < names.length; i++) this._setFastHeader(cold, names[i]!, values[i]!);
+  }
+
+  protected _setFastHeader(cold: unknown[], field: string, str: string): void {
     ((cold[13] ??= new Headers()) as Headers).set(field, str);
-    return true;
   }
 
   set(field: string, value: string | number | string[]): void {
@@ -613,9 +637,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
       return;
     }
     assertHeaderSafe(field, value);
-    if (!this._setFastHeader(cold ?? this._ensureCold(), field, value)) {
-      this._ensureRecord().set(field, value);
-    }
+    this._setFastHeader(cold ?? this._ensureCold(), field, value);
   }
 
   /** Read one incoming header directly unless the record was already materialized. */
@@ -685,6 +707,23 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     return built;
   }
 
+  protected _mergeFastHeaders(merged: Headers, fastHeaders: unknown): void {
+    (fastHeaders as Headers).forEach((value, key) => {
+      merged.set(key, value);
+    });
+  }
+
+  protected _buildFastResponse(
+    bodyStr: string | null,
+    status: number,
+    contentType: string,
+    fastHeaders: unknown
+  ): Response {
+    const h = fastHeaders as Headers;
+    h.set('content-type', contentType);
+    return new Response(bodyStr, { status, headers: h });
+  }
+
   /** Build the Web `Response` accumulated by the context. */
   getResponse(): Response {
     const flags = this._resFlags;
@@ -699,16 +738,14 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
       !isBodylessResponse(this._method, this.status)
     ) {
       const status = this.status;
-      const fastHeaders = cold?.[13] as Headers | undefined;
+      const fastHeaders = cold?.[13];
       if ((flags & RES_EAGER_RESPONSE) !== 0 && fastHeaders === undefined) {
         return this._sealResponse(flags, this._resBody as Response);
       }
       if ((flags & RES_ADOPTED_RESPONSE) !== 0 && fastHeaders !== undefined) {
         const adopted = this._resBody as Response;
         const merged = new Headers(adopted.headers);
-        fastHeaders.forEach((value, key) => {
-          merged.set(key, value);
-        });
+        this._mergeFastHeaders(merged, fastHeaders);
         return this._sealResponse(flags, new Response(adopted.body, { status, headers: merged }));
       }
       const bodyStr =
@@ -719,8 +756,10 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
           new Response(bodyStr, staticKindInit(status, (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT))
         );
       }
-      fastHeaders.set('content-type', kindContentType(flags));
-      return this._sealResponse(flags, new Response(bodyStr, { status, headers: fastHeaders }));
+      return this._sealResponse(
+        flags,
+        this._buildFastResponse(bodyStr, status, kindContentType(flags), fastHeaders)
+      );
     }
 
     const guaranteed = this._ensureRecord();

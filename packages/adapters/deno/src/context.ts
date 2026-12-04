@@ -15,7 +15,7 @@
  * @packageDocumentation
  */
 
-import { getClientIp, getRuntime, serializeJson, WebContextBase } from '@nextrush/runtime';
+import { getClientIp, getRuntime, OutgoingResponse, serializeJson, WebContextBase } from '@nextrush/runtime';
 import type { ProxyTrust, ResponseOptions } from '@nextrush/types';
 
 interface DenoConnInfo {
@@ -31,8 +31,13 @@ function denoResponseJson(payload: unknown, init: ResponseInit): Response {
 
 const DENO_STREAMS = () => import('@nextrush/stream');
 
+function hdrBit(field: string): number {
+  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 30);
+}
+
 export class DenoContext extends WebContextBase {
   declare private _denoRawJson: unknown;
+  private _fastHdrMask = 0;
 
   constructor(
     request: Request,
@@ -81,6 +86,58 @@ export class DenoContext extends WebContextBase {
       return;
     }
     this._commitJsonFast(data);
+  }
+
+  protected override _replayFastHeaders(record: OutgoingResponse, bag: unknown): void {
+    const pairs = bag as [string, string][];
+    for (const pair of pairs) record.set(pair[0], pair[1]);
+  }
+
+  protected override _setFastBatch(
+    cold: unknown[],
+    names: readonly string[],
+    values: readonly string[],
+    mask: number
+  ): void {
+    if ((this._fastHdrMask & mask) === 0 && mask !== -1) {
+      const pairs = (cold[13] ??= []) as [string, string][];
+      this._fastHdrMask |= mask;
+      for (let i = 0; i < names.length; i++) pairs.push([names[i]!, values[i]!]);
+      return;
+    }
+    for (let i = 0; i < names.length; i++) this._setFastHeader(cold, names[i]!, values[i]!);
+  }
+
+  protected override _setFastHeader(cold: unknown[], field: string, str: string): void {
+    const pairs = (cold[13] ??= []) as [string, string][];
+    const bit = hdrBit(field);
+    if ((this._fastHdrMask & bit) !== 0) {
+      const low = field.toLowerCase();
+      for (const pair of pairs) {
+        if (pair[0].toLowerCase() === low) {
+          pair[0] = field;
+          pair[1] = str;
+          return;
+        }
+      }
+    }
+    this._fastHdrMask |= bit;
+    pairs.push([field, str]);
+  }
+
+  protected override _mergeFastHeaders(merged: Headers, fastHeaders: unknown): void {
+    const pairs = fastHeaders as [string, string][];
+    for (const pair of pairs) merged.set(pair[0], pair[1]);
+  }
+
+  protected override _buildFastResponse(
+    bodyStr: string | null,
+    status: number,
+    contentType: string,
+    fastHeaders: unknown
+  ): Response {
+    this._setFastHeader(this._cold!, 'content-type', contentType);
+    return new Response(bodyStr, { status, headers: fastHeaders as [string, string][] });
   }
 }
 

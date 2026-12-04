@@ -115,35 +115,26 @@ function utf8ByteLength(str: string): number {
   return len;
 }
 
-function writeJsonHead(
-  res: ServerResponse,
-  body: string,
-  draining: boolean
-): OutgoingHttpHeaders {
-  const byteLen = String(utf8ByteLength(body));
+function isNativeWriteHead(res: ServerResponse): boolean {
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const wh = res.writeHead as unknown;
-  if (
-    !draining &&
-    (wh === (ORIG_NODE_WRITE_HEAD as unknown) ||
-      (wh as Record<symbol, boolean | undefined>)[NEXTRUSH_DRAIN_WH] === true)
-  ) {
-    SHARED_JSON_HEAD['Content-Length'] = byteLen;
-    return SHARED_JSON_HEAD;
-  }
-  const head = createNullProtoBag() as OutgoingHttpHeaders;
-  head['Content-Type'] = JSON_CONTENT_TYPE;
-  head['Content-Length'] = byteLen;
-  if (draining) head.Connection = 'close';
-  return head;
+  return (
+    wh === (ORIG_NODE_WRITE_HEAD as unknown) ||
+    (wh as Record<symbol, boolean | undefined>)[NEXTRUSH_DRAIN_WH] === true
+  );
 }
 
 /**
  * Node.js Context implementation sharing lazy state/query/middleware core via {@link WebContextBase}.
  */
+function hdrBit(field: string): number {
+  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 30);
+}
+
 export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse> implements AdapterContext {
   declare private readonly _res: ServerResponse;
   declare private readonly _drain: DrainStateRef | undefined;
+  private _fastHdrMask = 0;
 
   /**
    * The runtime environment identifier. Keep dynamic via `getRuntime()` for
@@ -154,10 +145,9 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
   }
 
   protected override _replayFastHeaders(record: OutgoingResponse, bag: unknown): void {
-    const fastHeaders = bag as OutgoingHttpHeaders;
-    for (const field in fastHeaders) {
-      const val = fastHeaders[field];
-      if (val !== undefined) record.set(field, val);
+    const arr = bag as string[];
+    for (let i = 0; i < arr.length; i += 2) {
+      record.set(arr[i]!, arr[i + 1]!);
     }
   }
 
@@ -350,18 +340,32 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     try {
       const draining = this._drain?.draining === true;
       const bodyless = isBodylessResponse('', status);
-      let head = this._cold?.[13] as OutgoingHttpHeaders | undefined;
-      if (!bodyless) {
-        if (head !== undefined) {
-          head['Content-Type'] = JSON_CONTENT_TYPE;
-          head['Content-Length'] = String(utf8ByteLength(body));
-        } else {
-          head = writeJsonHead(res, body, draining);
+      const arr = this._cold?.[13] as string[] | undefined;
+      let head: OutgoingHttpHeaders | undefined;
+      if (arr !== undefined) {
+        if (!bodyless) {
+          arr.push('Content-Type', JSON_CONTENT_TYPE, 'Content-Length', String(utf8ByteLength(body)));
         }
-      }
-      if (draining) {
-        if (head !== undefined && head !== SHARED_JSON_HEAD) head.Connection ??= 'close';
-        else if (bodyless) res.setHeader('Connection', 'close');
+        if (draining) arr.push('Connection', 'close');
+        if (isNativeWriteHead(res)) {
+          head = arr as unknown as OutgoingHttpHeaders;
+        } else {
+          head = createNullProtoBag();
+          for (let i = 0; i < arr.length; i += 2) head[arr[i]!] = arr[i + 1]!;
+        }
+      } else if (!bodyless) {
+        const byteLen = String(utf8ByteLength(body));
+        if (!draining && isNativeWriteHead(res)) {
+          SHARED_JSON_HEAD['Content-Length'] = byteLen;
+          head = SHARED_JSON_HEAD;
+        } else {
+          head = createNullProtoBag();
+          head['Content-Type'] = JSON_CONTENT_TYPE;
+          head['Content-Length'] = byteLen;
+          if (draining) head.Connection = 'close';
+        }
+      } else if (draining) {
+        res.setHeader('Connection', 'close');
       }
       this.writeHeadAndEnd(res, status, head, bodyless ? null : body);
       nextFlags = (flags & ~NODE_RES_FLUSHING) | NODE_RES_FLUSHED;
@@ -577,20 +581,40 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     return this._pumpWebStream(this._res, reader, false, true);
   }
 
-  protected override _setFastHeader(cold: unknown[], field: string, str: string): boolean {
-    const bag = (cold[13] ??= createNullProtoBag()) as OutgoingHttpHeaders;
-    if (!Object.hasOwn(bag, field)) {
-      const flen = field.length;
-      for (const k in bag) {
-        if (k.length === flen) {
-          let i = 0;
-          while (i < flen && (k.charCodeAt(i) | 32) === (field.charCodeAt(i) | 32)) i++;
-          if (i === flen) return false;
+  protected override _setFastBatch(
+    cold: unknown[],
+    names: readonly string[],
+    values: readonly string[],
+    mask: number
+  ): void {
+    if ((this._resFlags & (NODE_RES_FLUSHING | NODE_RES_FLUSHED)) !== 0) {
+      for (let i = 0; i < names.length; i++) this.set(names[i]!, values[i]!);
+      return;
+    }
+    if ((this._fastHdrMask & mask) === 0 && mask !== -1) {
+      const arr = (cold[13] ??= []) as string[];
+      this._fastHdrMask |= mask;
+      for (let i = 0; i < names.length; i++) arr.push(names[i]!, values[i]!);
+      return;
+    }
+    for (let i = 0; i < names.length; i++) this._setFastHeader(cold, names[i]!, values[i]!);
+  }
+
+  protected override _setFastHeader(cold: unknown[], field: string, str: string): void {
+    const arr = (cold[13] ??= []) as string[];
+    const bit = hdrBit(field);
+    if ((this._fastHdrMask & bit) !== 0) {
+      const low = field.toLowerCase();
+      for (let i = 0; i < arr.length; i += 2) {
+        if (arr[i]!.toLowerCase() === low) {
+          arr[i] = field;
+          arr[i + 1] = str;
+          return;
         }
       }
     }
-    bag[field] = str;
-    return true;
+    this._fastHdrMask |= bit;
+    arr.push(field, str);
   }
 
   override set(field: string, value: string | number | string[]): void {

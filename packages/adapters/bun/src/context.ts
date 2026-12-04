@@ -73,6 +73,29 @@ export class BunContext extends WebContextBase {
     }
     return this._setCachedIp(typeof src === 'string' ? src : (src as () => string)());
   }
+
+  protected override _setFastBatch(
+    cold: unknown[],
+    names: readonly string[],
+    values: readonly string[],
+    mask: number,
+    tpl: unknown
+  ): void {
+    if (tpl instanceof Headers) {
+      const prev = cold[13] as Headers | undefined;
+      if (prev === undefined) {
+        cold[13] = new Headers(tpl);
+        return;
+      }
+      const cloned = new Headers(tpl);
+      prev.forEach((v, k) => {
+        if (!cloned.has(k)) cloned.set(k, v);
+      });
+      cold[13] = cloned;
+      return;
+    }
+    super._setFastBatch(cold, names, values, mask, tpl);
+  }
 }
 
 /**

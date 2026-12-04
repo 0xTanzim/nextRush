@@ -75,7 +75,7 @@ export interface UniversalContextOptions {
 }
 
 /** Shared resolved void promise avoiding allocations on fallback stream runner calls. */
-const RESOLVED_VOID: Promise<void> = Promise.resolve();
+const RESOLVED_VOID: Promise<void> = /* @__PURE__ */ Promise.resolve();
 
 const UFLAG_IS_PRODUCTION = 1 << 0;
 const UFLAG_WAIT_UNTIL_WARNED = 1 << 1;
@@ -83,7 +83,7 @@ const UFLAG_IP_WARNED = 1 << 2;
 const UFLAG_IP_MODE_SHIFT = 3;
 
 const noopStreamRunner = (): Promise<void> => RESOLVED_VOID;
-const DEFAULT_STREAM_RUNNERS: WebStreamRunners = Object.freeze({
+const DEFAULT_STREAM_RUNNERS: WebStreamRunners = /* @__PURE__ */ Object.freeze({
   runTextStream: noopStreamRunner,
   runSSEStream: noopStreamRunner,
   runNDJSONStream: noopStreamRunner,
