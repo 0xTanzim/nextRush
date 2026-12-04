@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Middleware as NexrushMiddleware } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Middleware as NexrushMiddleware } from '@nextrush/types';
 
 import { DEFAULT_CSP_DIRECTIVES, DEFAULT_HSTS_MAX_AGE, HEADERS } from './constants.js';
 import { buildCspHeader } from './csp.js';
@@ -80,7 +80,7 @@ function buildClearSiteDataHeader(values: ClearSiteDataValue[]): string {
  * }));
  * ```
  */
-const RESOLVED_VOID: Promise<void> = Promise.resolve();
+let cachedDefaultCspHeader: string | undefined;
 
 export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
   const {
@@ -120,11 +120,16 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
   let deferredConfigError: Error | undefined;
 
   if (contentSecurityPolicy !== false) {
-    const { directives = {}, reportOnly = false, useDefaults = true } = contentSecurityPolicy;
-    const finalDirectives = useDefaults
-      ? { ...DEFAULT_CSP_DIRECTIVES, ...directives }
-      : directives;
-    const headerValue = buildCspHeader(finalDirectives);
+    const { directives, reportOnly = false, useDefaults = true } = contentSecurityPolicy;
+    let headerValue: string;
+    if (useDefaults && (directives === undefined || Object.keys(directives).length === 0)) {
+      headerValue = cachedDefaultCspHeader ??= buildCspHeader(DEFAULT_CSP_DIRECTIVES);
+    } else {
+      const finalDirectives = useDefaults
+        ? { ...DEFAULT_CSP_DIRECTIVES, ...(directives ?? {}) }
+        : (directives ?? {});
+      headerValue = buildCspHeader(finalDirectives);
+    }
     if (headerValue) {
       staticHeaders.push([reportOnly ? HEADERS.CSP_REPORT_ONLY : HEADERS.CSP, headerValue]);
     }
@@ -187,24 +192,36 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
     }
   }
 
+  if (deferredConfigError !== undefined) {
+    const err = deferredConfigError;
+    return (() => Promise.reject(err)) as unknown as NexrushMiddleware;
+  }
+
   const headerCount = staticHeaders.length;
+  const staticNames = new Array<string>(headerCount);
+  const staticValues = new Array<string>(headerCount);
+  for (let i = 0; i < headerCount; i++) {
+    staticNames[i] = staticHeaders[i]![0];
+    staticValues[i] = staticHeaders[i]![1];
+  }
+
+  if (hidePoweredBy) {
+    return ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
+      if (ctx.remove) {
+        ctx.remove(HEADERS.X_POWERED_BY);
+      }
+      for (let i = 0; i < headerCount; i++) {
+        ctx.set(staticNames[i]!, staticValues[i]!);
+      }
+      return next ? next() : RESOLVED_PROMISE;
+    }) as unknown as NexrushMiddleware;
+  }
 
   return ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
-    if (deferredConfigError !== undefined) {
-      return Promise.reject(deferredConfigError);
-    }
-
-    if (hidePoweredBy && ctx.remove) {
-      ctx.remove(HEADERS.X_POWERED_BY);
-    }
-
     for (let i = 0; i < headerCount; i++) {
-      const pair = staticHeaders[i]!;
-      ctx.set(pair[0], pair[1]);
+      ctx.set(staticNames[i]!, staticValues[i]!);
     }
-
-    if (next) return next();
-    return RESOLVED_VOID;
+    return next ? next() : RESOLVED_PROMISE;
   }) as unknown as NexrushMiddleware;
 }
 

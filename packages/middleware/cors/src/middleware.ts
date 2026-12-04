@@ -10,7 +10,7 @@
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { RESOLVED_PROMISE, SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import { CORS_HEADERS, DEFAULT_ALLOWED_HEADERS, DEFAULT_METHODS, PREFLIGHT_INDICATORS } from './constants.js';
-import { appendVary, intersectRequestedHeaders, normalizeHeaders } from './headers.js';
+import { appendPreflightVary, appendVary, intersectRequestedHeaders, normalizeHeaders } from './headers.js';
 import type { CorsContext, CorsOptions } from './types.js';
 import { isOriginAllowed, isOriginAllowedSync } from './validation.js';
 import { isRegexSafe, securityWarning } from './security.js';
@@ -96,12 +96,28 @@ export function cors(options: CorsOptions = {}): Middleware {
   const defaultAllowlist = credentials
     ? [...DEFAULT_ALLOWED_HEADERS, 'Authorization']
     : DEFAULT_ALLOWED_HEADERS;
+  const defaultAllowlistLower = defaultAllowlist.map((h) => h.toLowerCase());
   const maxAgeHeader = maxAge !== undefined ? String(maxAge) : undefined;
   const isFunctionOrigin = typeof allowedOrigin === 'function';
   const allowedOriginSet = Array.isArray(allowedOrigin) ? new Set(allowedOrigin) : undefined;
   const isRegExpOrigin = allowedOrigin instanceof RegExp;
-  const verifiedOriginCache = new Set<string>();
+  const isWildcardOrigin = allowedOrigin === '*';
+  const isReflectAllOrigin = allowedOrigin === true;
+  let currVerified = new Set<string>();
+  let prevVerified = new Set<string>();
   const VERIFIED_ORIGIN_CACHE_MAX = 256;
+
+  function isCachedVerified(origin: string): boolean {
+    return currVerified.has(origin) || prevVerified.has(origin);
+  }
+
+  function addCachedVerified(origin: string): void {
+    if (currVerified.size >= VERIFIED_ORIGIN_CACHE_MAX) {
+      prevVerified = currVerified;
+      currVerified = new Set<string>();
+    }
+    currVerified.add(origin);
+  }
 
   if (isRegExpOrigin && !isRegexSafe(allowedOrigin)) {
     securityWarning('Potentially unsafe regex pattern for origin validation', {
@@ -149,14 +165,14 @@ export function cors(options: CorsOptions = {}): Middleware {
       return false;
     }
 
-    appendVary(ctx, 'Access-Control-Request-Method');
-    appendVary(ctx, 'Access-Control-Request-Headers');
+    appendPreflightVary(ctx);
 
     ctx.set(CORS_HEADERS.allowMethods, normalizedMethods);
 
     const requestHeaders = ctx.get(PREFLIGHT_INDICATORS.headers);
     const headersToAllow =
-      normalizedAllowedHeaders ?? intersectRequestedHeaders(requestHeaders, defaultAllowlist);
+      normalizedAllowedHeaders ??
+      intersectRequestedHeaders(requestHeaders, defaultAllowlist, defaultAllowlistLower);
     if (headersToAllow) {
       ctx.set(CORS_HEADERS.allowHeaders, headersToAllow);
     }
@@ -223,21 +239,19 @@ export function cors(options: CorsOptions = {}): Middleware {
     }
 
     let allowedOriginValue: string | false;
-    if (
-      allowedOriginSet !== undefined &&
-      requestOrigin !== 'null' &&
-      allowedOriginSet.has(requestOrigin) &&
-      verifiedOriginCache.has(requestOrigin)
-    ) {
-      allowedOriginValue = requestOrigin;
-    } else if (
-      typeof allowedOrigin === 'string' &&
-      allowedOrigin !== '*' &&
-      allowedOrigin === requestOrigin &&
-      requestOrigin !== 'null' &&
-      verifiedOriginCache.has(requestOrigin)
-    ) {
-      allowedOriginValue = requestOrigin;
+    if (requestOrigin !== 'null' && isCachedVerified(requestOrigin)) {
+      if (isWildcardOrigin) {
+        allowedOriginValue = '*';
+      } else if (
+        isReflectAllOrigin ||
+        (allowedOriginSet !== undefined && allowedOriginSet.has(requestOrigin)) ||
+        (typeof allowedOrigin === 'string' && allowedOrigin === requestOrigin) ||
+        isRegExpOrigin
+      ) {
+        allowedOriginValue = requestOrigin;
+      } else {
+        allowedOriginValue = false;
+      }
     } else {
       allowedOriginValue = isOriginAllowedSync(
         requestOrigin,
@@ -246,12 +260,8 @@ export function cors(options: CorsOptions = {}): Middleware {
         allowedOriginSet,
         isRegExpOrigin
       );
-      if (
-        allowedOriginValue &&
-        allowedOriginValue !== '*' &&
-        verifiedOriginCache.size < VERIFIED_ORIGIN_CACHE_MAX
-      ) {
-        verifiedOriginCache.add(requestOrigin);
+      if (allowedOriginValue && requestOrigin !== 'null') {
+        addCachedVerified(requestOrigin);
       }
     }
 

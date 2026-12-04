@@ -35,6 +35,10 @@ const DEFAULT_NONCE_LENGTH = 16;
  * Prefers globalThis.btoa; falls back to Buffer (Node) or manual encoding.
  */
 function toBase64(bytes: Uint8Array): string {
+  const nativeToBase64 = (bytes as Uint8Array & { toBase64?: () => string }).toBase64;
+  if (typeof nativeToBase64 === 'function') {
+    return nativeToBase64.call(bytes);
+  }
   if (typeof globalThis.btoa === 'function') {
     return btoa(String.fromCharCode(...bytes));
   }

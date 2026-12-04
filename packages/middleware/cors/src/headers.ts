@@ -16,6 +16,7 @@ import { VARY_HEADER } from './constants.js';
  * This avoids reading response headers via ctx.get() (which reads request headers).
  */
 const VARY_SLOT = Symbol('nextrush.vary');
+const PREFLIGHT_VARY_VALUE = 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers';
 type VaryCarrier = Context & { [VARY_SLOT]?: string | Set<string> };
 
 /**
@@ -63,6 +64,25 @@ export function appendVary(ctx: Context, header: string): void {
 
   if (typeof tracked === 'string') {
     if (tracked === '*' || tracked === header) return;
+    if (tracked === PREFLIGHT_VARY_VALUE) {
+      const lower = header.toLowerCase();
+      if (
+        lower === 'origin' ||
+        lower === 'access-control-request-method' ||
+        lower === 'access-control-request-headers'
+      ) {
+        return;
+      }
+      const set = new Set<string>([
+        'Origin',
+        'Access-Control-Request-Method',
+        'Access-Control-Request-Headers',
+        header,
+      ]);
+      carrier[VARY_SLOT] = set;
+      ctx.set(VARY_HEADER, `${PREFLIGHT_VARY_VALUE}, ${header}`);
+      return;
+    }
     const lower = header.toLowerCase();
     if (tracked.toLowerCase() === lower) return;
     const set = new Set<string>();
@@ -121,17 +141,76 @@ export function setVaryHeaders(ctx: Context, headers: string[]): void {
  * // 'Content-Type'
  * ```
  */
+/** @internal Fast preflight Vary emission avoiding 2 redundant Set/join calls when only Origin was tracked. */
+export function appendPreflightVary(ctx: Context): void {
+  const carrier = ctx as VaryCarrier;
+  if (carrier[VARY_SLOT] === 'Origin') {
+    carrier[VARY_SLOT] = PREFLIGHT_VARY_VALUE;
+    ctx.set(VARY_HEADER, PREFLIGHT_VARY_VALUE);
+    return;
+  }
+  appendVary(ctx, 'Access-Control-Request-Method');
+  appendVary(ctx, 'Access-Control-Request-Headers');
+}
+
+function sameAsciiLowerRange(src: string, start: number, end: number, lowerTarget: string): boolean {
+  const len = end - start;
+  if (len !== lowerTarget.length) return false;
+  for (let i = 0; i < len; i++) {
+    const c = src.charCodeAt(start + i);
+    const lc = c >= 65 && c <= 90 ? c + 32 : c;
+    if (lc !== lowerTarget.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
 export function intersectRequestedHeaders(
   requestedHeaders: string | undefined,
-  allowlist: readonly string[]
+  allowlist: readonly string[],
+  preLoweredAllowlist?: readonly string[]
 ): string | undefined {
-  const requested = parseHeaderList(requestedHeaders);
-  if (requested.length === 0) return undefined;
+  if (!requestedHeaders) return undefined;
+  const len = requestedHeaders.length;
+  if (len === 0) return undefined;
 
-  const requestedLower = new Set(requested.map((h) => h.toLowerCase()));
-  const allowed = allowlist.filter((h) => requestedLower.has(h.toLowerCase()));
+  const n = allowlist.length;
+  if (n === 0) return undefined;
+  const lowerList = preLoweredAllowlist ?? allowlist.map((h) => h.toLowerCase());
+  const overflowFlags = n > 31 ? new Uint8Array(n) : undefined;
 
-  return allowed.length > 0 ? allowed.join(',') : undefined;
+  let matchedMask = 0;
+  let hasMatch = false;
+  let pos = 0;
+  while (pos < len) {
+    let comma = requestedHeaders.indexOf(',', pos);
+    if (comma === -1) comma = len;
+    let s = pos;
+    let e = comma;
+    while (s < e && requestedHeaders.charCodeAt(s) <= 0x20) s++;
+    while (e > s && requestedHeaders.charCodeAt(e - 1) <= 0x20) e--;
+    if (s < e) {
+      for (let i = 0; i < n; i++) {
+        const seen = overflowFlags ? overflowFlags[i] === 1 : (matchedMask & (1 << i)) !== 0;
+        if (!seen && sameAsciiLowerRange(requestedHeaders, s, e, lowerList[i]!)) {
+          if (overflowFlags) overflowFlags[i] = 1;
+          else matchedMask |= 1 << i;
+          hasMatch = true;
+          break;
+        }
+      }
+    }
+    pos = comma + 1;
+  }
+
+  if (!hasMatch) return undefined;
+  let result = '';
+  for (let i = 0; i < n; i++) {
+    const seen = overflowFlags ? overflowFlags[i] === 1 : (matchedMask & (1 << i)) !== 0;
+    if (seen) {
+      result = result === '' ? allowlist[i]! : `${result},${allowlist[i]!}`;
+    }
+  }
+  return result;
 }
 
 /**

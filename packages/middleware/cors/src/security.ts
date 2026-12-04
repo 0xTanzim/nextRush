@@ -27,23 +27,89 @@
  * isValidOriginFormat('null') // true (special case)
  * ```
  */
+function isAsciiHostnameChar(c: number): boolean {
+  return (
+    (c >= 97 && c <= 122) ||
+    (c >= 65 && c <= 90) ||
+    (c >= 48 && c <= 57) ||
+    c === 46 ||
+    c === 45
+  );
+}
+
 export function isValidOriginFormat(origin: string): boolean {
-  // null is a special case handled separately
   if (origin === 'null') {
     return true;
   }
 
-  // Origin should be protocol + host, optionally with port
-  // Valid: https://example.com, http://localhost:8080
-  // Invalid: javascript:void(0), file://, data:, etc.
-  if (!origin.startsWith('http://') && !origin.startsWith('https://')) {
+  let i: number;
+  if (origin.startsWith('http://')) {
+    i = 7;
+  } else if (origin.startsWith('https://')) {
+    i = 8;
+  } else {
     return false;
+  }
+
+  const len = origin.length;
+  if (i >= len) return false;
+
+  // Fast ASCII host[:port] path; any IPv6/IDN/unusual syntax falls back to URL().
+  let hostChars = 0;
+  let prevDot = false;
+  let lastChar = 0;
+  let colonIdx = -1;
+  for (; i < len; i++) {
+    const c = origin.charCodeAt(i);
+    if (c === 58) {
+      colonIdx = i;
+      break;
+    }
+    if (!isAsciiHostnameChar(c)) {
+      colonIdx = -2;
+      break;
+    }
+    if (c === 46) {
+      if (hostChars === 0 || prevDot) {
+        colonIdx = -2;
+        break;
+      }
+      prevDot = true;
+    } else {
+      prevDot = false;
+    }
+    if (hostChars === 0 && c === 45) {
+      colonIdx = -2;
+      break;
+    }
+    lastChar = c;
+    hostChars++;
+  }
+
+  if (colonIdx !== -2 && hostChars > 0 && lastChar !== 45 && lastChar !== 46) {
+    if (colonIdx === -1) {
+      return true;
+    }
+    const portDigits = len - colonIdx - 1;
+    if (portDigits >= 1 && portDigits <= 5) {
+      let port = 0;
+      let validDigits = true;
+      for (let p = colonIdx + 1; p < len; p++) {
+        const d = origin.charCodeAt(p) - 48;
+        if (d < 0 || d > 9) {
+          validDigits = false;
+          break;
+        }
+        port = port * 10 + d;
+      }
+      if (validDigits && port <= 65535) {
+        return true;
+      }
+    }
   }
 
   try {
     const url = new URL(origin);
-    // Origin should only have protocol, host, and port
-    // Path should be empty or '/'
     return url.pathname === '/' || url.pathname === '';
   } catch {
     return false;
@@ -137,18 +203,28 @@ export function securityWarning(
  * @security Additional layer of defense against origin manipulation attacks.
  */
 export function isOriginSecure(origin: string): boolean {
-  if (!origin || origin.trim() === '') {
+  const len = origin.length;
+  if (len === 0 || len > 2048) {
     return false;
   }
 
-  // Reject very long origins (potential buffer overflow/DoS)
-  if (origin.length > 2048) {
-    return false;
+  let hasNonAsciiOrNonSpace = false;
+  let hasNonAscii = false;
+  for (let i = 0; i < len; i++) {
+    const c = origin.charCodeAt(i);
+    if (c <= 0x1f || c === 0x7f) {
+      return false;
+    }
+    if (c > 0x20) {
+      hasNonAsciiOrNonSpace = true;
+      if (c >= 0x80) hasNonAscii = true;
+    }
   }
 
-  // Reject origins with control characters
-  // eslint-disable-next-line no-control-regex
-  if (/[\x00-\x1f\x7f]/.test(origin)) {
+  if (!hasNonAsciiOrNonSpace) {
+    return false;
+  }
+  if (hasNonAscii && origin.trim() === '') {
     return false;
   }
 
