@@ -56,7 +56,7 @@
  * @packageDocumentation
  */
 
-import type { Context, Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 import { getAlgorithm } from './algorithms';
 import {
   DEFAULT_ALGORITHM,
@@ -69,7 +69,7 @@ import {
   DEFAULT_WINDOW,
   INFO_CACHE_MAX,
 } from './constants';
-import { createMemoryStore } from './stores';
+import { createMemoryStore, MemoryStore } from './stores';
 import type {
   RateLimitInfo,
   RateLimitMiddleware,
@@ -244,6 +244,7 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
     options.app.onClose(() => store.shutdown?.());
   }
 
+  const hasCustomKeyGen = config.keyGenerator !== undefined;
   const keyGenerator =
     config.keyGenerator ??
     ((ctx: Context) => defaultKeyGenerator(ctx));
@@ -272,9 +273,53 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
       : { type: 'exact' as const, ip: normalizeIp(entry) };
   });
 
-  let infoCache = new Map<string, RateLimitInfo>();
+  const headerOpts = {
+    standardHeaders: config.standardHeaders,
+    legacyHeaders: config.legacyHeaders,
+    includeRetryAfter: config.includeRetryAfter,
+    draftIetfHeaders: config.draftIetfHeaders,
+    windowMs,
+  };
 
-  const middleware: Middleware = async (ctx: Context) => {
+  let infoCache = new Map<string, RateLimitInfo>();
+  const syncCandidate = algorithm as {
+    consumeSync?: (
+      key: string,
+      limit: number,
+      windowMs: number,
+      store: MemoryStore,
+      burstLimit?: number
+    ) => RateLimitInfo;
+  };
+  const syncConsume =
+    store instanceof MemoryStore && typeof syncCandidate.consumeSync === 'function'
+      ? syncCandidate.consumeSync.bind(algorithm)
+      : undefined;
+
+  function finishRateLimit(
+    ctx: Context,
+    key: string,
+    info: RateLimitInfo
+  ): Promise<void> {
+    if (infoCache.size >= INFO_CACHE_MAX) {
+      const firstKey = infoCache.keys().next().value;
+      if (firstKey !== undefined) infoCache.delete(firstKey);
+    }
+    infoCache.set(key, info);
+
+    setRateLimitHeaders(ctx, info, headerOpts);
+
+    if (!info.allowed) {
+      if (config.onRateLimited) {
+        return Promise.resolve(config.onRateLimited(ctx, info)).then(() => handler(ctx, info));
+      }
+      return Promise.resolve(handler(ctx, info));
+    }
+
+    return ctx.next() ?? RESOLVED_PROMISE;
+  }
+
+  async function continueAsync(ctx: Context): Promise<void> {
     if (config.skip && (await config.skip(ctx))) {
       return ctx.next();
     }
@@ -285,38 +330,38 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
       return ctx.next();
     }
 
-    const key = await keyGenerator(ctx);
+    const key = hasCustomKeyGen ? await keyGenerator(ctx) : `${DEFAULT_KEY_PREFIX}${clientIp}`;
 
     let effectiveLimit = config.max;
     if (compiledBlacklist && isIpInCompiledList(clientIp, compiledBlacklist)) {
       effectiveLimit = Math.floor(config.max * config.blacklistMultiplier);
     }
 
-    const info = await algorithm.consume(key, effectiveLimit, windowMs, store, config.burstLimit);
+    const info = syncConsume
+      ? syncConsume(key, effectiveLimit, windowMs, store as MemoryStore, config.burstLimit)
+      : await algorithm.consume(key, effectiveLimit, windowMs, store, config.burstLimit);
 
-    if (infoCache.size >= INFO_CACHE_MAX) {
-      const firstKey = infoCache.keys().next().value;
-      if (firstKey !== undefined) infoCache.delete(firstKey);
-    }
-    infoCache.set(key, info);
+    return finishRateLimit(ctx, key, info);
+  }
 
-    setRateLimitHeaders(ctx, info, {
-      standardHeaders: config.standardHeaders,
-      legacyHeaders: config.legacyHeaders,
-      includeRetryAfter: config.includeRetryAfter,
-      draftIetfHeaders: config.draftIetfHeaders,
-      windowMs,
-    });
-
-    if (!info.allowed) {
-      if (config.onRateLimited) {
-        await config.onRateLimited(ctx, info);
-      }
-      await handler(ctx, info);
-      return;
+  const middleware: Middleware = (ctx: Context): Promise<void> => {
+    if (config.skip !== undefined || hasCustomKeyGen || syncConsume === undefined) {
+      return continueAsync(ctx);
     }
 
-    return ctx.next();
+    const clientIp = normalizeIp(ctx.ip || '127.0.0.1');
+    if (compiledWhitelist && isIpInCompiledList(clientIp, compiledWhitelist)) {
+      return ctx.next() ?? RESOLVED_PROMISE;
+    }
+
+    const key = `${DEFAULT_KEY_PREFIX}${clientIp}`;
+    let effectiveLimit = config.max;
+    if (compiledBlacklist && isIpInCompiledList(clientIp, compiledBlacklist)) {
+      effectiveLimit = Math.floor(config.max * config.blacklistMultiplier);
+    }
+
+    const info = syncConsume(key, effectiveLimit, windowMs, store as MemoryStore, config.burstLimit);
+    return finishRateLimit(ctx, key, info);
   };
 
   const rateLimitMiddleware = middleware as RateLimitMiddleware;

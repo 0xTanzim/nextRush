@@ -35,13 +35,74 @@ function resolveMapper<Event, Result, Ctx>(
     }
     return explicit;
   }
-  const detected = mappers.find((m) => m.detect?.(event) === true);
-  if (detected === undefined) {
-    throw new Error(
-      `[nextrush/serverless] No EventMapper matched the event via detect(). Set an explicit "provider" or add a mapper with a detect() that recognizes it. Registered: ${mappers.map((m) => m.name).join(', ') || '(none)'}.`
-    );
+  for (const m of mappers) {
+    if (m.detect?.(event) === true) return m;
   }
-  return detected;
+  throw new Error(
+    `[nextrush/serverless] No EventMapper matched the event via detect(). Set an explicit "provider" or add a mapper with a detect() that recognizes it. Registered: ${mappers.map((m) => m.name).join(', ') || '(none)'}.`
+  );
+}
+
+class ServerlessWaitTracker implements EdgeExecutionContext {
+  tracked: Promise<unknown>[] | undefined = undefined;
+
+  waitUntil(promise: Promise<unknown>): void {
+    promise.catch(ignoreRejection);
+    (this.tracked ??= []).push(promise);
+  }
+}
+
+function ignoreRejection(): undefined {
+  return undefined;
+}
+
+async function drainTrackedWaitUntils<Result>(
+  result: Result,
+  trackedTasks: Promise<unknown>[],
+  platformCtx: unknown
+): Promise<Result> {
+  const lambdaRemainingMs =
+    typeof (platformCtx as { getRemainingTimeInMillis?: () => number } | null | undefined)
+      ?.getRemainingTimeInMillis === 'function'
+      ? (platformCtx as { getRemainingTimeInMillis: () => number }).getRemainingTimeInMillis() - 500
+      : undefined;
+
+  const maxWaitMs =
+    lambdaRemainingMs !== undefined
+      ? Math.max(0, Math.min(lambdaRemainingMs, 5000))
+      : 5000;
+
+  if (maxWaitMs > 0) {
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise((resolve) => {
+      timerId = setTimeout(resolve, maxWaitMs);
+      if (typeof (timerId as { unref?: () => void } | null | undefined)?.unref === 'function') {
+        (timerId as { unref: () => void }).unref();
+      }
+    });
+
+    await Promise.race([Promise.allSettled(trackedTasks), timeoutPromise]).finally(() => {
+      if (timerId !== undefined) {
+        clearTimeout(timerId);
+      }
+    });
+  }
+  return result;
+}
+
+function finishServerlessResult<Event, Result, Ctx>(
+  response: Response,
+  mapper: EventMapper<Event, Result, Ctx>,
+  event: Event,
+  tracker: ServerlessWaitTracker,
+  platformCtx: Ctx | undefined
+): Result | Promise<Result> {
+  const out = mapper.fromResponse(response, event);
+  const tasks = tracker.tracked;
+  if (tasks === undefined || tasks.length === 0) return out;
+  return out instanceof Promise
+    ? out.then((resolved) => drainTrackedWaitUntils(resolved, tasks, platformCtx))
+    : drainTrackedWaitUntils(out, tasks, platformCtx);
 }
 
 /**
@@ -90,55 +151,14 @@ export function createServerlessAdapter<Event, Result, Ctx = unknown>(
           return Promise.reject(err instanceof Error ? err : new Error(String(err), { cause: err }));
         }
 
-        let trackedTasks: Promise<unknown>[] | undefined;
-        const executionContext: EdgeExecutionContext = {
-          waitUntil(promise: Promise<unknown>): void {
-            promise.catch((): undefined => undefined);
-            (trackedTasks ??= []).push(promise);
-          },
-        };
-
-        const drainTasks = async (result: Result): Promise<Result> => {
-          const lambdaRemainingMs =
-            typeof (platformCtx as { getRemainingTimeInMillis?: () => number } | null | undefined)?.getRemainingTimeInMillis ===
-            'function'
-              ? (platformCtx as { getRemainingTimeInMillis: () => number }).getRemainingTimeInMillis() - 500
-              : undefined;
-
-          const maxWaitMs =
-            lambdaRemainingMs !== undefined
-              ? Math.max(0, Math.min(lambdaRemainingMs, 5000))
-              : 5000;
-
-          if (maxWaitMs > 0 && trackedTasks !== undefined && trackedTasks.length > 0) {
-            let timerId: ReturnType<typeof setTimeout> | undefined;
-            const timeoutPromise = new Promise((resolve) => {
-              timerId = setTimeout(resolve, maxWaitMs);
-              if (typeof (timerId as { unref?: () => void } | null | undefined)?.unref === 'function') {
-                (timerId as { unref: () => void }).unref();
-              }
-            });
-
-            await Promise.race([Promise.allSettled(trackedTasks), timeoutPromise]).finally(() => {
-              if (timerId !== undefined) {
-                clearTimeout(timerId);
-              }
-            });
-          }
-          return result;
-        };
-
-        const finishResponse = (response: Response): Result | Promise<Result> => {
-          const out = mapper.fromResponse(response, event);
-          if (trackedTasks === undefined || trackedTasks.length === 0) return out;
-          return out instanceof Promise ? out.then(drainTasks) : drainTasks(out);
-        };
-
-        const res = engine(request, executionContext);
+        const tracker = new ServerlessWaitTracker();
+        const res = engine(request, tracker);
         if (res instanceof Promise) {
-          return res.then(finishResponse);
+          return res.then((response) =>
+            finishServerlessResult(response, mapper, event, tracker, platformCtx)
+          );
         }
-        const out = finishResponse(res);
+        const out = finishServerlessResult(res, mapper, event, tracker, platformCtx);
         return out instanceof Promise ? out : Promise.resolve(out);
       };
     },

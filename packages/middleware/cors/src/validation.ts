@@ -42,7 +42,9 @@ import type { CorsContext, CorsOptions } from './types.js';
 export function isOriginAllowedSync(
   origin: string,
   allowed: Exclude<CorsOptions['origin'], (...args: never[]) => unknown>,
-  blockNullOrigin: boolean
+  blockNullOrigin: boolean,
+  allowedSet?: ReadonlySet<string>,
+  skipRegexSafetyCheck = false
 ): string | false {
   if (!isOriginSecure(origin)) {
     securityWarning('Origin failed security checks', { origin });
@@ -79,12 +81,16 @@ export function isOriginAllowedSync(
     return allowed === origin ? origin : false;
   }
 
+  if (allowedSet !== undefined) {
+    return allowedSet.has(origin) ? origin : false;
+  }
+
   if (Array.isArray(allowed)) {
     return allowed.includes(origin) ? origin : false;
   }
 
   if (allowed instanceof RegExp) {
-    if (!isRegexSafe(allowed)) {
+    if (!skipRegexSafetyCheck && !isRegexSafe(allowed)) {
       securityWarning('Potentially unsafe regex pattern for origin validation', {
         pattern: allowed.source,
       });

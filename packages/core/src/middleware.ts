@@ -118,10 +118,7 @@ export function composePipeline(
       // WHY: When the final slot is a terminal direct-dispatch router with no outer next,
       // skip allocating `nextFn` and the trailing `dispatch(len)` frame so `directSyncHandler` stays active.
       if (terminalLast && i === len - 1 && next === undefined) {
-        const terminalFn = stack[i];
-        return terminalFn !== undefined
-          ? invokeUnrolledStep(terminalFn, ctx, undefined, prevNext)
-          : RESOLVED;
+        return invokeUnrolledStep(stack[i]!, ctx, undefined, prevNext);
       }
 
       const fn = i < len ? stack[i] : i === len ? next : undefined;

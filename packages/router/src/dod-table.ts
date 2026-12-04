@@ -31,7 +31,7 @@ export type DodRoute = readonly [
 export type DodDepthBucket = [
   byFirst?: Map<string, DodRoute[]>,
   paramFirst?: DodRoute[],
-  singleFirst?: readonly [key: string, list: readonly DodRoute[]],
+  smallFirst?: readonly (string | readonly DodRoute[])[],
 ];
 
 export type DodRouteTable = [
@@ -125,7 +125,7 @@ export function buildDodTable(root: TrieNode): DodRouteTable {
     hasAnyWildcard: false,
     wildcardUnderParam: false,
     taintedFirstSegs: undefined,
-    byMethod: Array.from<undefined>({ length: 9 }),
+    byMethod: new Array(9) as ((DodDepthBucket | undefined)[] | undefined)[],
   };
   collectTrieDod(root, [], [], [], out);
   for (const depths of out.byMethod) {
@@ -135,13 +135,13 @@ export function buildDodTable(root: TrieNode): DodRouteTable {
       if (b[1] && b[1].length > 1) b[1].sort(cmpDod);
       const firstMap = b[0];
       if (!firstMap) continue;
-      for (const [, list] of firstMap) {
+      const small: (string | readonly DodRoute[])[] | undefined =
+        firstMap.size <= 10 ? [] : undefined;
+      for (const [k, list] of firstMap) {
         if (list.length > 1) list.sort(cmpDod);
+        if (small !== undefined) small.push(k, list);
       }
-      if (firstMap.size === 1) {
-        const only = firstMap.entries().next().value;
-        if (only !== undefined) b[2] = [only[0], only[1]];
-      }
+      if (small !== undefined) b[2] = small;
     }
   }
   return [out.hasAnyWildcard, out.taintedFirstSegs, out.wildcardUnderParam, out.byMethod];

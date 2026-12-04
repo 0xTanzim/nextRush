@@ -15,6 +15,7 @@ import {
   DOD_FALLBACK,
   probeDodList,
   type DodDepthBucket,
+  type DodRoute,
   type DodRouteTable,
 } from './dod-table';
 import type { WalkPool } from './walk-pool';
@@ -135,14 +136,18 @@ function probeDodBucket(
   if (segCount > 0) {
     const s0 = SEG_STARTS[0] ?? 0;
     const e0 = SEG_ENDS[0] ?? 0;
-    const single = bucket[2];
-    if (single !== undefined) {
-      const onlyKey = single[0];
-      if (e0 - s0 === onlyKey.length && lookupPath.startsWith(onlyKey, s0)) {
-        hit =
-          tainted?.has(onlyKey)
-            ? DOD_FALLBACK
-            : probeDodList(single[1], 1, lookupPath, valuePath, ctx, decodeVals);
+    const small = bucket[2];
+    if (small !== undefined) {
+      const segLen = e0 - s0;
+      for (let i = 0; i < small.length; i += 2) {
+        const key = small[i] as string;
+        if (segLen === key.length && lookupPath.startsWith(key, s0)) {
+          hit =
+            tainted?.has(key)
+              ? DOD_FALLBACK
+              : probeDodList(small[i + 1] as readonly DodRoute[], 1, lookupPath, valuePath, ctx, decodeVals);
+          break;
+        }
       }
     } else if (bucket[0] !== undefined) {
       firstSeg = lookupPath.slice(s0, e0);

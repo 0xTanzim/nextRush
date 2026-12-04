@@ -67,8 +67,42 @@ export function validate(
   const bodySchema = schemas.body;
   const querySchema = schemas.query;
   const paramsSchema = schemas.params;
+  const singleBodyOnly = bodySchema !== undefined && querySchema === undefined && paramsSchema === undefined;
+  const singleQueryOnly = bodySchema === undefined && querySchema !== undefined && paramsSchema === undefined;
 
   const middleware: Middleware = (ctx: Context, next: Next): Promise<void> => {
+    if (singleQueryOnly) {
+      try {
+        const res = runSchemaSyncOrAsync(querySchema, ctx.query, 'query');
+        if (res instanceof Promise) {
+          return res.then(
+            (coerced) => {
+              commitValidated(ctx, false, undefined, true, coerced, false, undefined);
+              return next();
+            },
+            (err: unknown) =>
+              Promise.reject(
+                err instanceof ValidationError
+                  ? new ValidationError(err.issues, 'Validation failed', errorStatus)
+                  : err instanceof Error
+                    ? err
+                    : new Error(String(err))
+              )
+          );
+        }
+        commitValidated(ctx, false, undefined, true, res, false, undefined);
+        return next();
+      } catch (err) {
+        return Promise.reject(
+          err instanceof ValidationError
+            ? new ValidationError(err.issues, 'Validation failed', errorStatus)
+            : err instanceof Error
+              ? err
+              : new Error(String(err))
+        );
+      }
+    }
+
     let bodyValue: unknown;
     if (bodySchema) {
       const reader = (ctx as BodyReaderCarrier)[BODY_READER];
@@ -91,6 +125,37 @@ export function validate(
         );
       }
       bodyValue = eagerBody;
+      if (singleBodyOnly) {
+        try {
+          const res = runSchemaSyncOrAsync(bodySchema, bodyValue, 'body');
+          if (res instanceof Promise) {
+            return res.then(
+              (coerced) => {
+                commitValidated(ctx, true, coerced, false, undefined, false, undefined);
+                return next();
+              },
+              (err: unknown) =>
+                Promise.reject(
+                  err instanceof ValidationError
+                    ? new ValidationError(err.issues, 'Validation failed', errorStatus)
+                    : err instanceof Error
+                      ? err
+                      : new Error(String(err))
+                )
+            );
+          }
+          commitValidated(ctx, true, res, false, undefined, false, undefined);
+          return next();
+        } catch (err) {
+          return Promise.reject(
+            err instanceof ValidationError
+              ? new ValidationError(err.issues, 'Validation failed', errorStatus)
+              : err instanceof Error
+                ? err
+                : new Error(String(err))
+          );
+        }
+      }
     }
 
     let issues: ValidationIssue[] | undefined;

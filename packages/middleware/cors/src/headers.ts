@@ -15,9 +15,8 @@ import { VARY_HEADER } from './constants.js';
  * Uses WeakMap so context objects can be garbage collected normally.
  * This avoids reading response headers via ctx.get() (which reads request headers).
  */
-// WHY: Store the first Vary value as a raw string in WeakMap so simple requests pay 0 Set/Array allocations;
-// upgrade lazily to a Set only if a second distinct Vary token is appended on the same context.
-const varyTracker = new WeakMap<object, string | Set<string>>();
+const VARY_SLOT = Symbol('nextrush.vary');
+type VaryCarrier = Context & { [VARY_SLOT]?: string | Set<string> };
 
 /**
  * Normalize header list to comma-separated string.
@@ -54,9 +53,10 @@ export function normalizeHeaders(headers: string | string[] | undefined): string
  * ```
  */
 export function appendVary(ctx: Context, header: string): void {
-  const tracked = varyTracker.get(ctx);
+  const carrier = ctx as VaryCarrier;
+  const tracked = carrier[VARY_SLOT];
   if (tracked === undefined) {
-    varyTracker.set(ctx, header);
+    carrier[VARY_SLOT] = header;
     ctx.set(VARY_HEADER, header);
     return;
   }
@@ -68,7 +68,7 @@ export function appendVary(ctx: Context, header: string): void {
     const set = new Set<string>();
     set.add(tracked);
     set.add(header);
-    varyTracker.set(ctx, set);
+    carrier[VARY_SLOT] = set;
     ctx.set(VARY_HEADER, `${tracked}, ${header}`);
     return;
   }

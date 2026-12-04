@@ -13,20 +13,19 @@
  * @packageDocumentation
  */
 
-import type { Context, Middleware } from '@nextrush/types';
+import { OUTGOING_RESPONSE, RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 import { compress, detectCapabilities, isEncodingSupported } from './compressor.js';
 import { warnNoOutgoingBodyOnce } from './warnings.js';
 import {
   DEFAULT_OPTIONS,
   MAX_IN_MEMORY_SIZE,
-  NO_BODY_METHODS,
-  NO_COMPRESS_STATUS_CODES,
   VARY_HEADER,
 } from './constants.js';
 import { isCompressible } from './content-type.js';
 import { selectEncoding } from './negotiation.js';
 import { outgoingResponseOf, type OutgoingBody, type OutgoingResponseView } from './outgoing.js';
 import type {
+  CompressionEncoding,
   CompressionInfo,
   CompressionMiddleware as CompressionMiddlewareFn,
   CompressionOptions,
@@ -62,14 +61,14 @@ function resolveOptions(options: CompressionOptions = {}): ResolvedCompressionOp
  * request alone so a response this middleware cannot see is not reported for a
  * request that never asked for compression.
  */
-function isCompressionCandidate(ctx: Context, options: ResolvedCompressionOptions): boolean {
-  if (NO_BODY_METHODS.includes(ctx.method)) {
-    return false;
-  }
+const TEXT_ENCODER = new TextEncoder();
 
-  if (NO_COMPRESS_STATUS_CODES.includes(ctx.status)) {
-    return false;
-  }
+function isCompressionCandidate(ctx: Context, options: ResolvedCompressionOptions): boolean {
+  const m = ctx.method;
+  if (m === 'HEAD') return false;
+
+  const s = ctx.status;
+  if (s === 204 || s === 304 || (s >= 100 && s < 200)) return false;
 
   if (options.filter && !options.filter(ctx)) {
     return false;
@@ -85,23 +84,21 @@ function isCompressionCandidate(ctx: Context, options: ResolvedCompressionOption
 }
 
 function shouldCompressResponse(
-  response: OutgoingResponseView,
+  cacheControl: string | undefined,
+  contentEncoding: string | undefined,
+  contentType: string | undefined,
   options: ResolvedCompressionOptions
 ): boolean {
   // SEC-17: Cache-Control: no-transform is an explicit instruction that no
   // intermediary may transform the entity body — compression is exactly
   // such a transform.
-  const cacheControl = response.header('cache-control');
   if (cacheControl && hasNoTransformDirective(cacheControl)) {
     return false;
   }
 
-  const contentEncoding = response.header('content-encoding');
   if (contentEncoding && contentEncoding !== 'identity') {
     return false;
   }
-
-  const contentType = response.header('content-type');
 
   return isCompressible(contentType, {
     contentTypes: options.contentTypes,
@@ -115,9 +112,17 @@ function shouldCompressResponse(
  * neighboring directives or whitespace.
  */
 function hasNoTransformDirective(cacheControl: string): boolean {
-  return cacheControl
-    .split(',')
-    .some((directive) => directive.trim().toLowerCase() === 'no-transform');
+  if (!cacheControl.toLowerCase().includes('no-transform')) return false;
+  let start = 0;
+  const len = cacheControl.length;
+  while (start <= len) {
+    const comma = cacheControl.indexOf(',', start);
+    const end = comma === -1 ? len : comma;
+    if (cacheControl.slice(start, end).trim().toLowerCase() === 'no-transform') return true;
+    if (comma === -1) break;
+    start = comma + 1;
+  }
+  return false;
 }
 
 /**
@@ -125,7 +130,7 @@ function hasNoTransformDirective(cacheControl: string): boolean {
  */
 function bodyToBytes(body: OutgoingBody): Uint8Array {
   if (typeof body === 'string') {
-    return new TextEncoder().encode(body);
+    return TEXT_ENCODER.encode(body);
   }
 
   if (body instanceof Uint8Array) {
@@ -133,7 +138,7 @@ function bodyToBytes(body: OutgoingBody): Uint8Array {
   }
 
   if (typeof body === 'object' && body !== null) {
-    return new TextEncoder().encode(JSON.stringify(body));
+    return TEXT_ENCODER.encode(JSON.stringify(body));
   }
 
   return new Uint8Array(0);
@@ -196,65 +201,19 @@ function applyBreachMitigation(ctx: Context): void {
 export function compression(options: CompressionOptions = {}): CompressionMiddlewareFn {
   const opts = resolveOptions(options);
 
-  return async function compressionMiddleware(
+  async function compressBody(
     ctx: Context,
-    next?: () => Promise<void>
+    data: Uint8Array,
+    encoding: CompressionEncoding,
+    vary: string | undefined,
+    record: typeof ctx[typeof OUTGOING_RESPONSE] | undefined,
+    outgoing: OutgoingResponseView | null
   ): Promise<void> {
-    if (next) {
-      await next();
-    } else if ((ctx as { next?: () => Promise<void> }).next) {
-      await (ctx as { next: () => Promise<void> }).next();
-    }
-
-    if (!isCompressionCandidate(ctx, opts)) {
-      return;
-    }
-
-    const outgoing = outgoingResponseOf(ctx);
-    if (outgoing === null) {
-      // No adapter-visible response at all: the one case where this middleware
-      // genuinely cannot act, and the one worth reporting.
-      warnNoOutgoingBodyOnce();
-      return;
-    }
-
-    const outgoingBody = outgoing.body();
-    if (outgoingBody === null) {
-      // A bodyless or streamed response: nothing to rewrite, and nothing wrong —
-      // the adapter sends it as the handler produced it.
-      return;
-    }
-
-    if (!shouldCompressResponse(outgoing, opts)) {
-      return;
-    }
-
-    const acceptEncoding = ctx.get('accept-encoding');
-    const encoding = selectEncoding(acceptEncoding, opts);
-
-    if (!encoding || !isEncodingSupported(encoding)) {
-      return;
-    }
-
-    // Convert body once — avoids double serialization for objects
-    const data = bodyToBytes(outgoingBody);
-    const bodySize = data.length;
-
-    if (bodySize < opts.threshold) {
-      return;
-    }
-
-    // Skip compression for very large responses to avoid OOM
-    if (bodySize > MAX_IN_MEMORY_SIZE) {
-      return;
-    }
-
     try {
       const result = await compress(data, encoding, { level: opts.level });
 
       ctx.set('Content-Encoding', encoding);
 
-      const vary = outgoing.header('vary');
       if (!vary?.toLowerCase().includes('accept-encoding')) {
         ctx.set('Vary', vary ? `${vary}, ${VARY_HEADER}` : VARY_HEADER);
       }
@@ -263,22 +222,87 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
         ctx.state.compression = result.info;
       }
 
-      // Apply BREACH mitigation if enabled (safe header-based padding)
       if (opts.breachMitigation) {
         applyBreachMitigation(ctx);
       }
 
-      // Replace the recorded body, then describe it. The order matters: a body
-      // replacement invalidates the length recorded for the body it replaced, so
-      // the compressed length is written after the swap.
-      outgoing.replaceBody(result.data);
+      if (record !== undefined) record.setBody(result.data);
+      else outgoing!.replaceBody(result.data);
       ctx.set('Content-Length', String(result.data.length));
     } catch (error: unknown) {
-      // Compression failed — graceful degradation: send the original uncompressed response.
-      // Make the failure observable via state for logging/monitoring middleware.
       ctx.state.compressionError =
         error instanceof Error ? error.message : 'Unknown compression error';
     }
+  }
+
+  function afterNext(ctx: Context): Promise<void> {
+    if (!isCompressionCandidate(ctx, opts)) {
+      return RESOLVED_PROMISE;
+    }
+
+    const record = ctx[OUTGOING_RESPONSE];
+    let outgoing: OutgoingResponseView | null = null;
+    let outgoingBody: OutgoingBody | null;
+    let cacheControl: string | undefined;
+    let contentEncoding: string | undefined;
+    let contentType: string | undefined;
+    let vary: string | undefined;
+
+    if (record !== undefined) {
+      outgoingBody = record.body;
+      if (outgoingBody === null) return RESOLVED_PROMISE;
+      cacheControl = record.getHeader('cache-control');
+      contentEncoding = record.getHeader('content-encoding');
+      contentType = record.getHeader('content-type');
+      vary = record.getHeader('vary');
+    } else {
+      outgoing = outgoingResponseOf(ctx);
+      if (outgoing === null) {
+        warnNoOutgoingBodyOnce();
+        return RESOLVED_PROMISE;
+      }
+      outgoingBody = outgoing.body();
+      if (outgoingBody === null) return RESOLVED_PROMISE;
+      cacheControl = outgoing.header('cache-control');
+      contentEncoding = outgoing.header('content-encoding');
+      contentType = outgoing.header('content-type');
+      vary = outgoing.header('vary');
+    }
+
+    if (!shouldCompressResponse(cacheControl, contentEncoding, contentType, opts)) {
+      return RESOLVED_PROMISE;
+    }
+
+    const acceptEncoding = ctx.get('accept-encoding');
+    const encoding = selectEncoding(acceptEncoding, opts);
+
+    if (!encoding || !isEncodingSupported(encoding)) {
+      return RESOLVED_PROMISE;
+    }
+
+    const data = bodyToBytes(outgoingBody);
+    const bodySize = data.length;
+
+    if (bodySize < opts.threshold || bodySize > MAX_IN_MEMORY_SIZE) {
+      return RESOLVED_PROMISE;
+    }
+
+    return compressBody(ctx, data, encoding, vary, record, outgoing);
+  }
+
+  return function compressionMiddleware(
+    ctx: Context,
+    next?: () => Promise<void>
+  ): Promise<void> {
+    const res = next
+      ? next()
+      : (ctx as { next?: () => Promise<void> }).next
+        ? (ctx as { next: () => Promise<void> }).next()
+        : RESOLVED_PROMISE;
+    if (res === RESOLVED_PROMISE || !(res instanceof Promise)) {
+      return afterNext(ctx);
+    }
+    return res.then(() => afterNext(ctx));
   };
 }
 

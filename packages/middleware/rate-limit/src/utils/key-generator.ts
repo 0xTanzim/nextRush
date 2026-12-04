@@ -79,7 +79,23 @@ function isValidIpv6Segments(ip: string): boolean {
  * - Handles IPv6 brackets
  * - Converts IPv4-mapped IPv6 to IPv4
  */
+const IPV4_MAPPED_REGEX = new RegExp(`^${IPV4_MAPPED_PREFIX}(\\d+\\.\\d+\\.\\d+\\.\\d+)$`, 'i');
+
+function isCleanLowerNoPortOrZone(ip: string): boolean {
+  const len = ip.length;
+  if (len === 0 || ip.charCodeAt(0) <= 0x20 || ip.charCodeAt(len - 1) <= 0x20) return false;
+  for (let i = 0; i < len; i++) {
+    const c = ip.charCodeAt(i);
+    if (c === 0x5b || c === 0x5d || c === 0x25 || c === 0x3a || (c >= 0x41 && c <= 0x5a)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function normalizeIp(ip: string): string {
+  if (isCleanLowerNoPortOrZone(ip)) return ip;
+
   let normalized = ip.trim();
 
   normalized = normalized.replace(/^\[|\]$/g, '');
@@ -95,8 +111,7 @@ export function normalizeIp(ip: string): string {
     normalized = portMatch[1];
   }
 
-  const ipv4MappedRegex = new RegExp(`^${IPV4_MAPPED_PREFIX}(\\d+\\.\\d+\\.\\d+\\.\\d+)$`, 'i');
-  const ipv4Mapped = normalized.match(ipv4MappedRegex);
+  const ipv4Mapped = normalized.match(IPV4_MAPPED_REGEX);
   if (ipv4Mapped?.[1]) {
     normalized = ipv4Mapped[1];
   }

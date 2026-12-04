@@ -13,6 +13,7 @@ import { CORS_HEADERS, DEFAULT_ALLOWED_HEADERS, DEFAULT_METHODS, PREFLIGHT_INDIC
 import { appendVary, intersectRequestedHeaders, normalizeHeaders } from './headers.js';
 import type { CorsContext, CorsOptions } from './types.js';
 import { isOriginAllowed, isOriginAllowedSync } from './validation.js';
+import { isRegexSafe, securityWarning } from './security.js';
 
 /**
  * Create CORS middleware with comprehensive security features.
@@ -97,6 +98,16 @@ export function cors(options: CorsOptions = {}): Middleware {
     : DEFAULT_ALLOWED_HEADERS;
   const maxAgeHeader = maxAge !== undefined ? String(maxAge) : undefined;
   const isFunctionOrigin = typeof allowedOrigin === 'function';
+  const allowedOriginSet = Array.isArray(allowedOrigin) ? new Set(allowedOrigin) : undefined;
+  const isRegExpOrigin = allowedOrigin instanceof RegExp;
+  const verifiedOriginCache = new Set<string>();
+  const VERIFIED_ORIGIN_CACHE_MAX = 256;
+
+  if (isRegExpOrigin && !isRegexSafe(allowedOrigin)) {
+    securityWarning('Potentially unsafe regex pattern for origin validation', {
+      pattern: allowedOrigin.source,
+    });
+  }
 
   /**
    * Boot-time verdict for the reflected-origin-plus-credentials
@@ -198,7 +209,7 @@ export function cors(options: CorsOptions = {}): Middleware {
   // WHY: Static CORS policies settle synchronously with 0 async frames and 0 CorsContext
   // object allocations; dynamic callback origins enter `continueWithAsyncOrigin`.
   const middleware: Middleware = function corsMiddleware(ctx: Context, next?: Next): Promise<void> {
-    const requestOrigin = ctx.get('origin') ?? ctx.get('Origin');
+    const requestOrigin = ctx.get('origin');
 
     // Always add Vary: Origin (for proper caching)
     appendVary(ctx, 'Origin');
@@ -211,11 +222,38 @@ export function cors(options: CorsOptions = {}): Middleware {
       return continueWithAsyncOrigin(ctx, requestOrigin, next);
     }
 
-    const allowedOriginValue = isOriginAllowedSync(
-      requestOrigin,
-      allowedOrigin as Exclude<typeof allowedOrigin, (...args: never[]) => unknown>,
-      blockNullOrigin
-    );
+    let allowedOriginValue: string | false;
+    if (
+      allowedOriginSet !== undefined &&
+      requestOrigin !== 'null' &&
+      allowedOriginSet.has(requestOrigin) &&
+      verifiedOriginCache.has(requestOrigin)
+    ) {
+      allowedOriginValue = requestOrigin;
+    } else if (
+      typeof allowedOrigin === 'string' &&
+      allowedOrigin !== '*' &&
+      allowedOrigin === requestOrigin &&
+      requestOrigin !== 'null' &&
+      verifiedOriginCache.has(requestOrigin)
+    ) {
+      allowedOriginValue = requestOrigin;
+    } else {
+      allowedOriginValue = isOriginAllowedSync(
+        requestOrigin,
+        allowedOrigin as Exclude<typeof allowedOrigin, (...args: never[]) => unknown>,
+        blockNullOrigin,
+        allowedOriginSet,
+        isRegExpOrigin
+      );
+      if (
+        allowedOriginValue &&
+        allowedOriginValue !== '*' &&
+        verifiedOriginCache.size < VERIFIED_ORIGIN_CACHE_MAX
+      ) {
+        verifiedOriginCache.add(requestOrigin);
+      }
+    }
 
     if (allowedOriginValue && applyOriginHeadersAndCheckShortCircuit(ctx, allowedOriginValue)) {
       return RESOLVED_PROMISE;

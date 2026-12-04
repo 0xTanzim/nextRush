@@ -33,16 +33,41 @@ export interface ApiGatewayV2Result {
 export const TEXT_CONTENT_TYPE =
   /^text\/|^application\/(json|xml|javascript|graphql|x-www-form-urlencoded)|\+json|\+xml/i;
 
+const HAS_NATIVE_TO_BASE64 =
+  typeof (Uint8Array.prototype as unknown as { toBase64?: unknown }).toBase64 === 'function';
+const HAS_NATIVE_FROM_BASE64 =
+  typeof (Uint8Array as unknown as { fromBase64?: unknown }).fromBase64 === 'function';
+const HAS_BUFFER = typeof Buffer === 'function';
+
 export function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary);
+  if (HAS_NATIVE_TO_BASE64) {
+    return (bytes as unknown as { toBase64(): string }).toBase64();
+  }
+  if (HAS_BUFFER) {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+  }
+  const len = bytes.length;
+  if (len <= 0x8000) {
+    return btoa(String.fromCharCode(...bytes));
+  }
+  const chunks: string[] = [];
+  for (let i = 0; i < len; i += 0x8000) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
+  }
+  return btoa(chunks.join(''));
 }
 
 export function base64ToBytes(b64: string): Uint8Array {
+  if (HAS_NATIVE_FROM_BASE64) {
+    return (Uint8Array as unknown as { fromBase64(s: string): Uint8Array }).fromBase64(b64);
+  }
+  if (HAS_BUFFER) {
+    return Buffer.from(b64, 'base64');
+  }
   const binary = atob(b64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
 
@@ -51,9 +76,9 @@ export function collectResponseHeaders(response: Response): {
   cookies: string[];
 } {
   const headers: Record<string, string> = {};
-  response.headers.forEach((value, name) => {
+  for (const [name, value] of response.headers) {
     if (name !== 'set-cookie') headers[name] = value;
-  });
+  }
   return { headers, cookies: response.headers.getSetCookie() };
 }
 
@@ -64,7 +89,11 @@ export async function readResponsePayload(
     return { body: '', isBase64Encoded: false };
   }
   const contentType = response.headers.get('content-type') ?? '';
-  if (TEXT_CONTENT_TYPE.test(contentType)) {
+  if (
+    contentType.startsWith('application/json') ||
+    contentType.startsWith('text/') ||
+    TEXT_CONTENT_TYPE.test(contentType)
+  ) {
     return { body: await response.text(), isBase64Encoded: false };
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -85,7 +114,16 @@ export function v2ToRequest(event: ApiGatewayV2Event): Request {
         'incomplete test fixture.'
     );
   }
-  const method = rawMethod.toUpperCase();
+  const method =
+    rawMethod === 'GET' ||
+    rawMethod === 'POST' ||
+    rawMethod === 'PUT' ||
+    rawMethod === 'DELETE' ||
+    rawMethod === 'PATCH' ||
+    rawMethod === 'HEAD' ||
+    rawMethod === 'OPTIONS'
+      ? rawMethod
+      : rawMethod.toUpperCase();
   const path = event.rawPath ?? '/';
   const qs = event.rawQueryString !== undefined && event.rawQueryString !== '' ? `?${event.rawQueryString}` : '';
 

@@ -21,7 +21,6 @@ import {
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
 import type { AdapterContextFactory, HandlerOptions, ProxyTrust, ServerAdapter } from '@nextrush/types';
-import { totalmem } from 'node:os';
 import { createDenoContext } from './context';
 import type { DenoContext } from './context';
 
@@ -284,7 +283,7 @@ export async function serve(
 
   const baseHandler = createHandler(app, { timeout, logger: options.logger });
   const shedder = options.loadShedding
-    ? createLoadShedder(options.loadShedding, totalmem())
+    ? createLoadShedder(options.loadShedding, (await import('node:os')).totalmem())
     : undefined;
   const handler = shedder
     ? (req: Request, info?: DenoServeHandlerInfo) => {

@@ -193,6 +193,21 @@ export function selectEncoding(
   acceptEncoding: string | null | undefined,
   options: Pick<CompressionOptions, 'brotli' | 'gzip' | 'deflate'>
 ): CompressionEncoding | null {
+  if (!acceptEncoding) return null;
+  if (!acceptEncoding.includes(';')) {
+    const allowBr = options.brotli !== false;
+    const allowGzip = options.gzip !== false;
+    const allowDeflate = options.deflate !== false;
+    if (allowBr && (acceptEncoding === 'br' || acceptEncoding === 'gzip, deflate, br' || acceptEncoding === 'gzip, deflate, br, zstd')) {
+      return 'br';
+    }
+    if (allowGzip && (acceptEncoding === 'gzip' || acceptEncoding === 'gzip, deflate' || acceptEncoding === 'gzip, deflate, br' || acceptEncoding === 'gzip, deflate, br, zstd')) {
+      return 'gzip';
+    }
+    if (allowDeflate && acceptEncoding === 'deflate') {
+      return 'deflate';
+    }
+  }
   return negotiateEncoding(acceptEncoding, options).encoding;
 }
 

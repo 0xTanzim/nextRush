@@ -36,10 +36,35 @@ export interface ApiGatewayV1Result {
   isBase64Encoded: boolean;
 }
 
+function isSimpleQueryToken(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    const isAlphaNum = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+    if (!isAlphaNum && c !== 45 && c !== 46 && c !== 95 && c !== 126) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function buildQueryString(event: ApiGatewayV1Event): string {
   const multi = event.multiValueQueryStringParameters;
   const single = event.queryStringParameters;
   if (!multi && !single) return '';
+  if (!multi && single) {
+    let out = '';
+    let fallback = false;
+    for (const key in single) {
+      const value = single[key];
+      if (value === undefined) continue;
+      if (!isSimpleQueryToken(key) || !isSimpleQueryToken(value)) {
+        fallback = true;
+        break;
+      }
+      out += out === '' ? `?${key}=${value}` : `&${key}=${value}`;
+    }
+    if (!fallback) return out;
+  }
   const params = new URLSearchParams();
   if (multi) {
     for (const key in multi) {
@@ -66,7 +91,16 @@ function toRequest(event: ApiGatewayV1Event): Request {
         'incomplete test fixture — pass a real API Gateway REST API (v1) event.'
     );
   }
-  const method = event.httpMethod.toUpperCase();
+  const method =
+    event.httpMethod === 'GET' ||
+    event.httpMethod === 'POST' ||
+    event.httpMethod === 'PUT' ||
+    event.httpMethod === 'DELETE' ||
+    event.httpMethod === 'PATCH' ||
+    event.httpMethod === 'HEAD' ||
+    event.httpMethod === 'OPTIONS'
+      ? event.httpMethod
+      : event.httpMethod.toUpperCase();
   const url = `http://localhost${event.path ?? '/'}${buildQueryString(event)}`;
 
   const headers = new Headers();

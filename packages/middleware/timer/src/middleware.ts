@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Middleware as NextrushMiddleware } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Middleware as NextrushMiddleware } from '@nextrush/types';
 
 import {
   DEFAULT_HEADER,
@@ -153,22 +153,36 @@ export function timer(options: TimerOptions = {}): NextrushMiddleware {
   const safePrecision = clampPrecision(precision);
   const factor = 10 ** safePrecision;
 
-  return (async (ctx: TimerContext) => {
-    const start = now();
-
-    try {
-      await ctx.next();
-    } finally {
-      const end = now();
-      const duration = end - start;
-      const formatted = formatFixed(duration, safePrecision, factor);
-
-      ctx.state[stateKey] = Math.round(duration * factor) / factor;
-
-      if (exposeHeader) {
-        ctx.set(header, `${formatted}${suffix}`);
-      }
+  const recordTiming = (ctx: TimerContext, start: number): void => {
+    const duration = now() - start;
+    ctx.state[stateKey] = Math.round(duration * factor) / factor;
+    if (exposeHeader) {
+      ctx.set(header, `${formatFixed(duration, safePrecision, factor)}${suffix}`);
     }
+  };
+
+  return ((ctx: TimerContext, next?: () => Promise<void>): Promise<void> => {
+    const start = now();
+    let res: unknown;
+    try {
+      res = next ? next() : ctx.next();
+    } catch (err) {
+      recordTiming(ctx, start);
+      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+    }
+    if (res === RESOLVED_PROMISE || !(res instanceof Promise)) {
+      recordTiming(ctx, start);
+      return RESOLVED_PROMISE;
+    }
+    return res.then(
+      () => {
+        recordTiming(ctx, start);
+      },
+      (err: unknown) => {
+        recordTiming(ctx, start);
+        throw err;
+      }
+    );
   }) as unknown as NextrushMiddleware;
 }
 
@@ -218,32 +232,51 @@ export function detailedTimer(options: DetailedTimerOptions = {}): NextrushMiddl
   const safePrecision = clampPrecision(precision);
   const factor = 10 ** safePrecision;
 
-  return (async (ctx: TimerContext) => {
-    const start = now();
+  const recordDetailed = (ctx: TimerContext, start: number): void => {
+    const end = now();
+    const duration = end - start;
+    const formatted =
+      detailed || exposeHeader ? `${formatFixed(duration, safePrecision, factor)}${suffix}` : '';
 
-    try {
-      await ctx.next();
-    } finally {
-      const end = now();
-      const duration = end - start;
-      const formatted = `${formatFixed(duration, safePrecision, factor)}${suffix}`;
-
-      if (detailed) {
-        const result: TimingResult = {
-          duration,
-          formatted,
-          start,
-          end,
-        };
-        ctx.state[stateKey] = result;
-      } else {
-        ctx.state[stateKey] = Math.round(duration * factor) / factor;
-      }
-
-      if (exposeHeader) {
-        ctx.set(header, formatted);
-      }
+    if (detailed) {
+      const result: TimingResult = {
+        duration,
+        formatted,
+        start,
+        end,
+      };
+      ctx.state[stateKey] = result;
+    } else {
+      ctx.state[stateKey] = Math.round(duration * factor) / factor;
     }
+
+    if (exposeHeader) {
+      ctx.set(header, formatted);
+    }
+  };
+
+  return ((ctx: TimerContext, next?: () => Promise<void>): Promise<void> => {
+    const start = now();
+    let res: unknown;
+    try {
+      res = next ? next() : ctx.next();
+    } catch (err) {
+      recordDetailed(ctx, start);
+      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+    }
+    if (res === RESOLVED_PROMISE || !(res instanceof Promise)) {
+      recordDetailed(ctx, start);
+      return RESOLVED_PROMISE;
+    }
+    return res.then(
+      () => {
+        recordDetailed(ctx, start);
+      },
+      (err: unknown) => {
+        recordDetailed(ctx, start);
+        throw err;
+      }
+    );
   }) as unknown as NextrushMiddleware;
 }
 
@@ -336,25 +369,40 @@ export function serverTiming(options: ServerTimingOptions = {}): NextrushMiddlew
   const factor = 10 ** safePrecision;
   const safeMetric = sanitizeMetricName(metric);
   const safeDescription = description ? sanitizeDescription(description) : undefined;
+  const descPart = safeDescription ? `;desc="${safeDescription}"` : '';
 
-  return (async (ctx: TimerContext) => {
-    const start = now();
+  const recordServerTiming = (ctx: TimerContext, start: number): void => {
+    const duration = now() - start;
+    ctx.state[stateKey] = Math.round(duration * factor) / factor;
 
-    try {
-      await ctx.next();
-    } finally {
-      const end = now();
-      const duration = end - start;
-      const formatted = formatFixed(duration, safePrecision, factor);
-
-      ctx.state[stateKey] = Math.round(duration * factor) / factor;
-
-      if (exposeHeader) {
-        const descPart = safeDescription ? `;desc="${safeDescription}"` : '';
-        const newValue = `${safeMetric};dur=${formatted}${descPart}`;
-        const existing = ctx.get(SERVER_TIMING_HEADER);
-        ctx.set(SERVER_TIMING_HEADER, existing ? `${existing}, ${newValue}` : newValue);
-      }
+    if (exposeHeader) {
+      const newValue = `${safeMetric};dur=${formatFixed(duration, safePrecision, factor)}${descPart}`;
+      const existing = ctx.get(SERVER_TIMING_HEADER);
+      ctx.set(SERVER_TIMING_HEADER, existing ? `${existing}, ${newValue}` : newValue);
     }
+  };
+
+  return ((ctx: TimerContext, next?: () => Promise<void>): Promise<void> => {
+    const start = now();
+    let res: unknown;
+    try {
+      res = next ? next() : ctx.next();
+    } catch (err) {
+      recordServerTiming(ctx, start);
+      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+    }
+    if (res === RESOLVED_PROMISE || !(res instanceof Promise)) {
+      recordServerTiming(ctx, start);
+      return RESOLVED_PROMISE;
+    }
+    return res.then(
+      () => {
+        recordServerTiming(ctx, start);
+      },
+      (err: unknown) => {
+        recordServerTiming(ctx, start);
+        throw err;
+      }
+    );
   }) as unknown as NextrushMiddleware;
 }

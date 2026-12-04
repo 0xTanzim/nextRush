@@ -54,6 +54,28 @@ export class MemoryStore implements RateLimitStore {
     }
   }
 
+  /** @internal */
+  getSync(key: string, now: number): (StoreEntry & { expiresAt: number }) | undefined {
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    if (now > entry.expiresAt) {
+      this.entries.delete(key);
+      return undefined;
+    }
+    return entry;
+  }
+
+  /** @internal */
+  setSync(key: string, entry: StoreEntry & { expiresAt: number }): void {
+    if (!this.entries.has(key) && this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey) {
+        this.entries.delete(oldestKey);
+      }
+    }
+    this.entries.set(key, entry);
+  }
+
   async get(key: string): Promise<StoreEntry | null> {
     const entry = this.entries.get(key);
 

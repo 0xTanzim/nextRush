@@ -118,6 +118,10 @@ export type FetchHandler = (
  * ```
  */
 const EMPTY_EDGE_EXTRAS: EdgeExtras = Object.freeze({});
+const REUSABLE_EDGE_EXTRAS: { executionContext?: EdgeExecutionContext; env?: unknown } = {
+  executionContext: undefined,
+  env: undefined,
+};
 
 export function createFetchHandler(
   appSource: AppSource<Application>,
@@ -130,10 +134,18 @@ export function createFetchHandler(
   let runnerPromise: Promise<((request: Request, extras: EdgeExtras) => Response | Promise<Response>)> | undefined;
 
   return (request: Request, executionContext?: EdgeExecutionContext): Response | Promise<Response> => {
-    const extras = executionContext !== undefined ? { executionContext } : EMPTY_EDGE_EXTRAS;
     if (cachedRun !== undefined) {
-      return cachedRun(request, extras);
+      if (executionContext === undefined) {
+        return cachedRun(request, EMPTY_EDGE_EXTRAS);
+      }
+      REUSABLE_EDGE_EXTRAS.executionContext = executionContext;
+      try {
+        return cachedRun(request, REUSABLE_EDGE_EXTRAS);
+      } finally {
+        REUSABLE_EDGE_EXTRAS.executionContext = undefined;
+      }
     }
+    const extras = executionContext !== undefined ? { executionContext } : EMPTY_EDGE_EXTRAS;
     runnerPromise ??= (getApp ?? memoizeAppSource(appSource))()
       .then((app) => {
         cachedRun = createEdgeRunner(app, options);
@@ -241,10 +253,17 @@ export function createCloudflareHandler<Env = Record<string, unknown>>(
 
   return {
     fetch: (request: Request, env: Env, ctx: EdgeExecutionContext): Response | Promise<Response> => {
-      const extras: EdgeExtras = { executionContext: ctx, env };
       if (cachedRun !== undefined) {
-        return cachedRun(request, extras);
+        REUSABLE_EDGE_EXTRAS.executionContext = ctx;
+        REUSABLE_EDGE_EXTRAS.env = env;
+        try {
+          return cachedRun(request, REUSABLE_EDGE_EXTRAS);
+        } finally {
+          REUSABLE_EDGE_EXTRAS.executionContext = undefined;
+          REUSABLE_EDGE_EXTRAS.env = undefined;
+        }
       }
+      const extras: EdgeExtras = { executionContext: ctx, env };
       runnerPromise ??= (getApp ?? memoizeAppSource(appSource))()
         .then((app) => {
           cachedRun = createEdgeRunner(app, options);

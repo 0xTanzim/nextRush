@@ -41,7 +41,9 @@ export class DenoContext extends WebContextBase {
   ) {
     const ip: unknown =
       connInfo !== undefined
-        ? [proxy, connInfo]
+        ? proxy === false
+          ? connInfo
+          : [proxy, connInfo]
         : proxy === false
           ? ''
           : () => getClientIp(request, '', proxy);
@@ -54,6 +56,8 @@ export class DenoContext extends WebContextBase {
     const cached = this._getCachedIp();
     if (cached !== undefined) return cached;
     const src = this._ipSource;
+    if (typeof src === 'string') return this._setCachedIp(src);
+    if (typeof src === 'function') return this._setCachedIp((src as () => string)());
     if (Array.isArray(src)) {
       const tuple = src as unknown as DenoIpState;
       const direct = tuple[1].remoteAddr?.hostname ?? '';
@@ -61,7 +65,7 @@ export class DenoContext extends WebContextBase {
         tuple[0] === false ? direct : getClientIp(this._req, direct, tuple[0])
       );
     }
-    return this._setCachedIp(typeof src === 'string' ? src : (src as () => string)());
+    return this._setCachedIp((src as DenoConnInfo).remoteAddr?.hostname ?? '');
   }
 
   /** @internal */

@@ -216,19 +216,6 @@ function dispatchNonStatic(
   );
 }
 
-function finishStaticFast(
-  ctx: Context,
-  entry: HandlerEntry,
-  originalPath: string,
-  hasNext: boolean
-): Promise<void> {
-  if (ctx.originalPath !== originalPath) {
-    (ctx as { originalPath: string }).originalPath = originalPath;
-  }
-  ctx.params = EMPTY_PARAMS;
-  return invokeRouteEntry(ctx, entry, hasNext);
-}
-
 export function createRoutesMiddleware(
   _caseSensitive: boolean,
   _strict: boolean,
@@ -236,16 +223,23 @@ export function createRoutesMiddleware(
   matchState: MatchState
 ): Middleware {
   const staticGet = matchState.staticGet;
+  const staticPost = matchState.staticPost;
   const routesMiddleware: Middleware = (
     ctx: Context,
     next?: () => Promise<void>
   ): Promise<void> => {
     const originalPath = ctx.path;
-    const entry =
-      ctx.method === 'GET' && !matchState.hasUnsafeStaticKey
-        ? staticGet?.get(originalPath)
-        : undefined;
-    if (entry !== undefined) return finishStaticFast(ctx, entry, originalPath, next !== undefined);
+    if (!matchState.hasUnsafeStaticKey) {
+      const m = ctx.method;
+      const entry = (m === 'GET' ? staticGet : m === 'POST' ? staticPost : undefined)?.get(originalPath);
+      if (entry !== undefined) {
+        if (ctx.originalPath !== originalPath) {
+          (ctx as { originalPath: string }).originalPath = originalPath;
+        }
+        ctx.params = EMPTY_PARAMS;
+        return invokeRouteEntry(ctx, entry, next !== undefined);
+      }
+    }
     return dispatchNonStatic(ctx, next, originalPath, matchState);
   };
 
@@ -290,16 +284,12 @@ export function createAllowedMethodsMiddleware(
     // miss. Leave that answer in place.
     if (allowed.includes(ctx.method)) return;
 
-    const allowHeader = allowed.join(', ');
-
+    ctx.set('Allow', allowed.join(', '));
     if (ctx.method === 'OPTIONS') {
       ctx.status = 200;
-      ctx.set('Allow', allowHeader);
       ctx.body = '';
       return;
     }
-
     ctx.status = 405;
-    ctx.set('Allow', allowHeader);
   };
 }
