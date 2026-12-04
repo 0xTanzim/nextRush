@@ -14,7 +14,6 @@ import {
   DEFAULT_CONTENT_TYPES,
   DEFAULT_JSON_MAX_DEPTH,
   DEFAULT_LIMITS,
-  isBodylessMethod,
   markSkipOnBodyless,
 } from '../constants.js';
 import { Errors } from '../errors.js';
@@ -320,12 +319,20 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
-    if (isBodylessMethod(ctx.method) || hasResolvedBody(ctx)) {
+    const method = ctx.method;
+    if (
+      method === 'GET' ||
+      method === 'HEAD' ||
+      method === 'OPTIONS' ||
+      method === 'TRACE' ||
+      hasResolvedBody(ctx)
+    ) {
       return next ? next() : RESOLVED_PROMISE;
     }
-    const contentType = readHeader(ctx, 'content-type');
+    const contentType =
+      ctx.get !== undefined ? ctx.get('content-type') : readHeader(ctx, 'content-type');
     const isMatch = useSimpleCheck
-      ? isJsonContentType(contentType)
+      ? contentType === 'application/json' || isJsonContentType(contentType)
       : matchContentType(contentType, types);
     if (!isMatch) {
       return next ? next() : RESOLVED_PROMISE;

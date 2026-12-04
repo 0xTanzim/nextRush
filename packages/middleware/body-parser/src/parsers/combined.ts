@@ -12,7 +12,6 @@ import {
   ALLOWED_BODY_PARSER_KEYS,
   assertOptionKeys,
   DEFAULT_CONTENT_TYPES,
-  isBodylessMethod,
   markSkipOnBodyless,
 } from '../constants.js';
 import { Errors } from '../errors.js';
@@ -153,16 +152,25 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
-    // Skip methods that don't have bodies cleanly without async frame allocation
-    if (isBodylessMethod(ctx.method) || hasResolvedBody(ctx)) {
+    const method = ctx.method;
+    if (
+      method === 'GET' ||
+      method === 'HEAD' ||
+      method === 'OPTIONS' ||
+      method === 'TRACE' ||
+      hasResolvedBody(ctx)
+    ) {
       return next ? next() : RESOLVED_PROMISE;
     }
 
-    const contentType = readHeader(ctx, 'content-type');
+    const contentType =
+      ctx.get !== undefined ? ctx.get('content-type') : readHeader(ctx, 'content-type');
 
     if (
       jsonParser &&
-      (useSimpleJsonCheck ? isJsonContentType(contentType) : matchContentType(contentType, jsonTypes))
+      (useSimpleJsonCheck
+        ? contentType === 'application/json' || isJsonContentType(contentType)
+        : matchContentType(contentType, jsonTypes))
     ) {
       if (lazy) {
         installLazyReader(ctx, () => jsonParser.read(ctx));

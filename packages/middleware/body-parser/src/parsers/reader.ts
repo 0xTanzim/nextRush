@@ -86,6 +86,22 @@ function resolveContentLength(
  * const text = buffer.toString('utf-8');
  * ```
  */
+const MAX_CACHED_ERROR_MAPPERS = 64;
+const ERROR_MAPPERS = new Map<number, (err: unknown) => never>();
+
+function getOnReadError(limit: number): (err: unknown) => never {
+  let fn = ERROR_MAPPERS.get(limit);
+  if (fn === undefined) {
+    fn = (err: unknown): never => {
+      throw mapBodyReadError(err, limit);
+    };
+    if (ERROR_MAPPERS.size < MAX_CACHED_ERROR_MAPPERS) {
+      ERROR_MAPPERS.set(limit, fn);
+    }
+  }
+  return fn;
+}
+
 export function readBody(ctx: BodyParserContext, limit: number): Promise<Uint8Array> {
   const bodySource = ctx.bodySource;
 
@@ -107,9 +123,7 @@ export function readBody(ctx: BodyParserContext, limit: number): Promise<Uint8Ar
         }
         return uint8Array;
       },
-      (err: unknown) => {
-        throw mapBodyReadError(err, limit);
-      }
+      getOnReadError(limit)
     );
   } catch (err) {
     return Promise.reject(mapBodyReadError(err, limit));
@@ -141,9 +155,7 @@ export function readBodyTextMapped<T>(
   limit: number,
   transform: (text: string) => T | PromiseLike<T>
 ): Promise<T> {
-  const onReadError = (err: unknown): never => {
-    throw mapBodyReadError(err, limit);
-  };
+  const onReadError = getOnReadError(limit);
   const fastCtx = ctx as {
     _readTextFastWithin?: (
       limit: number,
