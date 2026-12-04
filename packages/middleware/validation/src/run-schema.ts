@@ -22,14 +22,24 @@ function unwrapSchemaResult<T>(result: StandardSchemaResult<T>, pathPrefix: stri
  * schema completes synchronously.
  * @internal
  */
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as PromiseLike<unknown>).then === 'function'
+  );
+}
+
 export function runSchemaSyncOrAsync<S extends StandardSchemaV1>(
   schema: S,
   value: unknown,
   pathPrefix: string
 ): InferOutput<S> | Promise<InferOutput<S>> {
   const result = schema['~standard'].validate(value);
-  if (result instanceof Promise) {
-    return result.then((resolved) => unwrapSchemaResult(resolved, pathPrefix) as InferOutput<S>);
+  if (isThenable(result)) {
+    return Promise.resolve(result).then(
+      (resolved) => unwrapSchemaResult(resolved, pathPrefix) as InferOutput<S>
+    );
   }
   return unwrapSchemaResult(result, pathPrefix) as InferOutput<S>;
 }

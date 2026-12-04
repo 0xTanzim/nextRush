@@ -55,6 +55,25 @@ const VALIDATED_STATE_KEY = 'validated';
  * });
  * ```
  */
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as PromiseLike<unknown>).then === 'function'
+  );
+}
+
+function toRejectedValidation(err: unknown, errorStatus: number): Promise<never> {
+  if (err instanceof ValidationError) {
+    return Promise.reject(
+      err.status === errorStatus
+        ? err
+        : new ValidationError(err.issues, 'Validation failed', errorStatus)
+    );
+  }
+  return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+}
+
 export function validate(
   arg: StandardSchemaV1 | RequestSchemas,
   options: ValidateOptions = {}
@@ -74,40 +93,46 @@ export function validate(
     if (singleQueryOnly) {
       try {
         const res = runSchemaSyncOrAsync(querySchema, ctx.query, 'query');
-        if (res instanceof Promise) {
-          return res.then(
+        if (isThenable(res)) {
+          return Promise.resolve(res).then(
             (coerced) => {
-              commitValidated(ctx, false, undefined, true, coerced, false, undefined);
+              commitValidated(ctx, false, undefined, undefined, true, coerced, false, undefined);
               return next();
             },
-            (err: unknown) =>
-              Promise.reject(
-                err instanceof ValidationError
-                  ? new ValidationError(err.issues, 'Validation failed', errorStatus)
-                  : err instanceof Error
-                    ? err
-                    : new Error(String(err))
-              )
+            (err: unknown) => toRejectedValidation(err, errorStatus)
           );
         }
-        commitValidated(ctx, false, undefined, true, res, false, undefined);
+        commitValidated(ctx, false, undefined, undefined, true, res, false, undefined);
         return next();
       } catch (err) {
-        return Promise.reject(
-          err instanceof ValidationError
-            ? new ValidationError(err.issues, 'Validation failed', errorStatus)
-            : err instanceof Error
-              ? err
-              : new Error(String(err))
-        );
+        return toRejectedValidation(err, errorStatus);
       }
     }
 
     let bodyValue: unknown;
     if (bodySchema) {
+      // Check BODY_READER BEFORE touching ctx.body: in lazy mode (RFC-047)
+      // reading ctx.body throws BODY_NOT_READ until reader.read() settles.
       const reader = (ctx as BodyReaderCarrier)[BODY_READER];
+      if (reader !== undefined) {
+        return continueValidationAsync(
+          ctx,
+          next,
+          schemas,
+          errorStatus,
+          -1,
+          reader.read(),
+          undefined,
+          undefined,
+          false,
+          false,
+          undefined,
+          false,
+          undefined
+        );
+      }
       const eagerBody = (ctx as { body?: unknown }).body;
-      if (reader !== undefined || eagerBody === undefined) {
+      if (eagerBody === undefined) {
         return continueValidationAsync(
           ctx,
           next,
@@ -128,32 +153,19 @@ export function validate(
       if (singleBodyOnly) {
         try {
           const res = runSchemaSyncOrAsync(bodySchema, bodyValue, 'body');
-          if (res instanceof Promise) {
-            return res.then(
+          if (isThenable(res)) {
+            return Promise.resolve(res).then(
               (coerced) => {
-                commitValidated(ctx, true, coerced, false, undefined, false, undefined);
+                commitValidated(ctx, true, coerced, bodyValue, false, undefined, false, undefined);
                 return next();
               },
-              (err: unknown) =>
-                Promise.reject(
-                  err instanceof ValidationError
-                    ? new ValidationError(err.issues, 'Validation failed', errorStatus)
-                    : err instanceof Error
-                      ? err
-                      : new Error(String(err))
-                )
+              (err: unknown) => toRejectedValidation(err, errorStatus)
             );
           }
-          commitValidated(ctx, true, res, false, undefined, false, undefined);
+          commitValidated(ctx, true, res, bodyValue, false, undefined, false, undefined);
           return next();
         } catch (err) {
-          return Promise.reject(
-            err instanceof ValidationError
-              ? new ValidationError(err.issues, 'Validation failed', errorStatus)
-              : err instanceof Error
-                ? err
-                : new Error(String(err))
-          );
+          return toRejectedValidation(err, errorStatus);
         }
       }
     }
@@ -175,14 +187,14 @@ export function validate(
 
       try {
         const res = runSchemaSyncOrAsync(schema, value, target);
-        if (res instanceof Promise) {
+        if (isThenable(res)) {
           return continueValidationAsync(
             ctx,
             next,
             schemas,
             errorStatus,
             i,
-            res,
+            Promise.resolve(res),
             bodyValue,
             issues,
             anyFailed,
@@ -220,6 +232,7 @@ export function validate(
       ctx,
       bodyValidated,
       coercedBody,
+      bodyValue,
       queryValidated,
       coercedQuery,
       paramsValidated,
@@ -255,23 +268,16 @@ function commitValidated(
   ctx: Context,
   bodyValidated: boolean,
   coercedBody: unknown,
+  rawBody: unknown,
   queryValidated: boolean,
   coercedQuery: unknown,
   paramsValidated: boolean,
   coercedParams: unknown
 ): void {
-  if (bodyValidated) {
+  if (bodyValidated && coercedBody !== rawBody) {
     ctx.body = coercedBody;
   }
 
-  // Expose the coerced values for every configured target. `ctx.query` and
-  // `ctx.params` are NOT written back: they are declared as string maps, so a
-  // coerced number there would make TypeScript disagree with the runtime.
-  // `ctx.state` is `unknown`-valued, so storing the coerced objects is honest.
-  //
-  // Merge with anything an earlier `validate()` on the same route already
-  // stored, so stacking `validate({ params })` then `validate({ query })`
-  // keeps both instead of the second silently clobbering the first.
   const state = ((ctx as { state?: Record<string, unknown> }).state ??= {});
   const previous = state[VALIDATED_STATE_KEY];
   const validatedInput: ValidatedInput =
@@ -358,6 +364,7 @@ async function continueValidationAsync(
     ctx,
     bodyValidated,
     coercedBody,
+    bodyValue,
     queryValidated,
     coercedQuery,
     paramsValidated,

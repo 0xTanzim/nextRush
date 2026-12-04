@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '@nextrush/errors';
-import { ROUTE_METADATA } from '@nextrush/types';
+import { BODY_READER, ROUTE_METADATA } from '@nextrush/types';
 import { validate, validated, createValidate } from '../validate.js';
 import { catchErr, fake, mockCtx, tracker } from './_helpers.js';
 
@@ -488,5 +488,45 @@ describe('createValidate() factory', () => {
 
     await expect(mw(ctx, t.next)).rejects.toThrow(/Validation failed/);
     expect(t.called()).toBe(false);
+  });
+});
+
+describe('lazy BODY_READER integration (RFC-047)', () => {
+  it('reads BODY_READER before accessing ctx.body when ctx.body getter throws until settled', async () => {
+    let settled = false;
+    let stored: unknown;
+    const ctx = {
+      query: {},
+      params: {},
+      state: {},
+      get: () => undefined,
+      [BODY_READER]: {
+        async read<T = unknown>() {
+          settled = true;
+          stored = { name: 'Ada' };
+          return stored as T;
+        },
+      },
+      readBody: async <T = unknown>() => stored as T,
+    } as Record<string | symbol, unknown>;
+
+    Object.defineProperty(ctx, 'body', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        if (!settled) throw new Error('BODY_NOT_READ');
+        return stored;
+      },
+      set(v: unknown) {
+        settled = true;
+        stored = v;
+      },
+    });
+
+    const schema = fake((v) => ({ value: v }));
+    const t = tracker();
+    await validate(schema)(ctx as never, t.next);
+    expect(t.called()).toBe(true);
+    expect(ctx['body']).toEqual({ name: 'Ada' });
   });
 });
