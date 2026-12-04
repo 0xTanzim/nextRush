@@ -10,14 +10,42 @@
 
 import { HASH_ALGORITHM, HMAC_ALGORITHM } from './constants.js';
 
+const UTF8_ENCODER = new TextEncoder();
+
+interface Base64Uint8Array extends Uint8Array {
+  toBase64?: (options?: { alphabet?: 'base64' | 'base64url'; omitPadding?: boolean }) => string;
+}
+
+interface Base64Uint8ArrayCtor {
+  fromBase64?: (
+    str: string,
+    options?: { alphabet?: 'base64' | 'base64url' }
+  ) => Uint8Array;
+}
+
+const HAS_NATIVE_BASE64URL =
+  typeof (Uint8Array.prototype as Base64Uint8Array).toBase64 === 'function' &&
+  typeof (Uint8Array as unknown as Base64Uint8ArrayCtor).fromBase64 === 'function';
+
 /** Encode bytes to URL-safe base64. */
 export function toBase64Url(bytes: Uint8Array): string {
-  const base64 = btoa(String.fromCharCode(...bytes));
-  return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  if (HAS_NATIVE_BASE64URL) {
+    return (bytes as Base64Uint8Array).toBase64!({ alphabet: 'base64url', omitPadding: true });
+  }
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 /** Decode URL-safe base64 to bytes. */
 export function fromBase64Url(str: string): Uint8Array {
+  if (HAS_NATIVE_BASE64URL) {
+    return (Uint8Array as unknown as Base64Uint8ArrayCtor).fromBase64!(str, {
+      alphabet: 'base64url',
+    });
+  }
   const padding = (4 - (str.length % 4)) % 4;
   const base64 = str.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat(padding);
 
@@ -31,10 +59,9 @@ export function fromBase64Url(str: string): Uint8Array {
 
 /** Import a secret key for HMAC operations (uncached — callers cache). */
 export async function importHmacKey(secret: string): Promise<CryptoKey> {
-  const encoder = new TextEncoder();
   return crypto.subtle.importKey(
     'raw',
-    encoder.encode(secret),
+    UTF8_ENCODER.encode(secret),
     { name: HMAC_ALGORITHM, hash: HASH_ALGORITHM },
     false,
     ['sign', 'verify']
@@ -52,13 +79,12 @@ export async function verifyHmac(
   key: CryptoKey
 ): Promise<boolean> {
   try {
-    const encoder = new TextEncoder();
     const signatureBytes = fromBase64Url(signatureBase64);
     return await crypto.subtle.verify(
       HMAC_ALGORITHM,
       key,
       signatureBytes as BufferSource,
-      encoder.encode(message)
+      UTF8_ENCODER.encode(message)
     );
   } catch {
     return false;

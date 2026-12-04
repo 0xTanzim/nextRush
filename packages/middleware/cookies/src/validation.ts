@@ -81,7 +81,13 @@ export function validateCookieName(name: string): ValidationResult {
 
 /** Check if cookie name is valid (simple boolean check). */
 export function isValidCookieName(name: string): boolean {
-  return validateCookieName(name).valid;
+  return (
+    typeof name === 'string' &&
+    name.length > 0 &&
+    name.length <= MAX_NAME_LENGTH &&
+    !INVALID_NAME_CHARS.test(name) &&
+    !CRLF_CHARS.test(name)
+  );
 }
 
 /**
@@ -220,9 +226,17 @@ export function sanitizeCookieValue(value: string): string {
     return '';
   }
 
-  return value
-    .replace(/\r\n|\r|\n/g, '')
-    .replace(/%0[dD]%0[aA]|%0[dD]|%0[aA]/g, '')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\x00-\x1F\x7F]/g, '');
+  // Fast ASCII scan: skip 3 global regex passes when value has no CTLs, DEL, or '%'.
+  const len = value.length;
+  for (let i = 0; i < len; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x25) {
+      return value
+        .replace(/\r\n|\r|\n/g, '')
+        .replace(/%0[dD]%0[aA]|%0[dD]|%0[aA]/g, '')
+        .replace(/[\x00-\x1F\x7F]/g, '');
+    }
+  }
+
+  return value;
 }

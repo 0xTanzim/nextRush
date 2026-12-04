@@ -57,23 +57,38 @@ export interface UnsignCookieOptions {
   acceptLegacySignatures?: boolean;
 }
 
+const UTF8_ENCODER = new TextEncoder();
+
 /** Bounded cache to avoid re-importing the same secret on every operation. */
-const KEY_CACHE = new Map<string, CryptoKey>();
+const KEY_CACHE = new Map<string, CryptoKey | Promise<CryptoKey>>();
 const MAX_CACHED_KEYS = 10;
 
-async function importKey(secret: string): Promise<CryptoKey> {
+function importKey(secret: string): CryptoKey | Promise<CryptoKey> {
   const cached = KEY_CACHE.get(secret);
   if (cached) return cached;
 
-  const key = await importHmacKey(secret);
+  const pending = importHmacKey(secret).then(
+    (key) => {
+      if (KEY_CACHE.get(secret) === pending) {
+        KEY_CACHE.set(secret, key);
+      }
+      return key;
+    },
+    (err: unknown) => {
+      if (KEY_CACHE.get(secret) === pending) {
+        KEY_CACHE.delete(secret);
+      }
+      throw err;
+    }
+  );
 
   if (KEY_CACHE.size >= MAX_CACHED_KEYS) {
     const firstKey = KEY_CACHE.keys().next().value;
     if (firstKey !== undefined) KEY_CACHE.delete(firstKey);
   }
 
-  KEY_CACHE.set(secret, key);
-  return key;
+  KEY_CACHE.set(secret, pending);
+  return pending;
 }
 
 /**
@@ -119,9 +134,8 @@ export async function signCookie(
   const issuedAt = Date.now();
   const message = buildSignedMessage(name, value, issuedAt);
 
-  const encoder = new TextEncoder();
   const key = await importKey(secret);
-  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(message));
+  const signature = await crypto.subtle.sign('HMAC', key, UTF8_ENCODER.encode(message));
   const signatureBase64 = toBase64Url(new Uint8Array(signature));
 
   return `${value}${SIGNATURE_SEPARATOR}${String(issuedAt)}${SIGNATURE_SEPARATOR}${signatureBase64}`;
@@ -157,12 +171,13 @@ export async function unsignCookie(
 
   const parsed = splitNewFormat(signedValue);
   if (parsed) {
-    const message = buildSignedMessage(name, parsed.value, Number(parsed.issuedAt));
+    const issuedAtMs = Number(parsed.issuedAt);
+    const message = buildSignedMessage(name, parsed.value, issuedAtMs);
     const key = await importKey(secret);
     const isValid = await verifyHmac(message, parsed.signature, key);
     if (isValid) {
       if (options.maxAge !== undefined) {
-        const ageSeconds = (Date.now() - Number(parsed.issuedAt)) / 1000;
+        const ageSeconds = (Date.now() - issuedAtMs) / 1000;
         if (ageSeconds > options.maxAge) return undefined;
       }
       return parsed.value;
