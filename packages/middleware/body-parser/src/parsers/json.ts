@@ -340,7 +340,9 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     const contentType =
       ctx.get !== undefined ? ctx.get('content-type') : readHeader(ctx, 'content-type');
     const isMatch = useSimpleCheck
-      ? contentType === 'application/json' || isJsonContentType(contentType)
+      ? contentType === 'application/json' ||
+        contentType === 'application/json; charset=utf-8' ||
+        isJsonContentType(contentType)
       : matchContentType(contentType, types);
     if (!isMatch) {
       return next ? next() : RESOLVED_PROMISE;

@@ -209,9 +209,10 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     else outgoing!.replaceBody(compressed);
     ctx.set('Content-Length', String(compressed.length));
 
-    if (ctx.state) {
+    const state = ctx.state;
+    if (state) {
       const compressedSize = compressed.length;
-      ctx.state.compression = {
+      state.compression = {
         encoding,
         originalSize,
         compressedSize,

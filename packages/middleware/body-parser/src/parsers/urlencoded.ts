@@ -60,6 +60,8 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
 
   const limitBytes = parseLimit(limit, DEFAULT_LIMITS.URLENCODED);
   const types = Array.isArray(type) ? type : [type];
+  const useSimpleCheck =
+    types.length === 1 && types[0] === 'application/x-www-form-urlencoded';
   const needsBytes = rawBody || verify !== undefined;
 
   const parseEncodedString = (str: string) => {
@@ -116,7 +118,12 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
     }
     const contentType =
       ctx.get !== undefined ? ctx.get('content-type') : readHeader(ctx, 'content-type');
-    if (!matchContentType(contentType, types)) {
+    const isMatch = useSimpleCheck
+      ? contentType === 'application/x-www-form-urlencoded' ||
+        contentType === 'application/x-www-form-urlencoded; charset=utf-8' ||
+        matchContentType(contentType, types)
+      : matchContentType(contentType, types);
+    if (!isMatch) {
       return next ? next() : RESOLVED_PROMISE;
     }
 

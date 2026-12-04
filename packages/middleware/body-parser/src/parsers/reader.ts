@@ -190,7 +190,13 @@ export function readBodyTextMapped<T>(
     if (typeof capable.readTextMappedWithin === 'function') {
       const declineFallback =
         contentLength === undefined
-          ? () => readBody(ctx, limit).then((buf) => transform(UTF8_DECODER.decode(buf)))
+          ? () =>
+              bodySource.buffer(limit).then((buf) => {
+                if (buf.length > limit) {
+                  throw Errors.entityTooLargeStreaming(limit);
+                }
+                return transform(UTF8_DECODER.decode(buf));
+              }, onReadError)
           : undefined;
       return capable.readTextMappedWithin(
         limit,
