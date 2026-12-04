@@ -198,10 +198,23 @@ export function selectEncoding(
     const allowBr = options.brotli !== false;
     const allowGzip = options.gzip !== false;
     const allowDeflate = options.deflate !== false;
-    if (allowBr && (acceptEncoding === 'br' || acceptEncoding === 'gzip, deflate, br' || acceptEncoding === 'gzip, deflate, br, zstd')) {
+    if (
+      allowBr &&
+      (acceptEncoding === 'br' ||
+        acceptEncoding === 'br, gzip, deflate' ||
+        acceptEncoding === 'gzip, deflate, br' ||
+        acceptEncoding === 'gzip, deflate, br, zstd')
+    ) {
       return 'br';
     }
-    if (allowGzip && (acceptEncoding === 'gzip' || acceptEncoding === 'gzip, deflate' || acceptEncoding === 'gzip, deflate, br' || acceptEncoding === 'gzip, deflate, br, zstd')) {
+    if (
+      allowGzip &&
+      (acceptEncoding === 'gzip' ||
+        acceptEncoding === 'gzip, deflate' ||
+        acceptEncoding === 'br, gzip, deflate' ||
+        acceptEncoding === 'gzip, deflate, br' ||
+        acceptEncoding === 'gzip, deflate, br, zstd')
+    ) {
       return 'gzip';
     }
     if (allowDeflate && acceptEncoding === 'deflate') {

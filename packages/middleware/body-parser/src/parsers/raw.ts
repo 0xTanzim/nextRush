@@ -77,7 +77,8 @@ export function createRawParser(options: RawOptions = {}): RawParserParts {
     if (isBodylessMethod(ctx.method) || hasResolvedBody(ctx)) {
       return next ? next() : RESOLVED_PROMISE;
     }
-    const contentType = readHeader(ctx, 'content-type');
+    const contentType =
+      ctx.get !== undefined ? ctx.get('content-type') : readHeader(ctx, 'content-type');
     if (!matchContentType(contentType, types)) {
       return next ? next() : RESOLVED_PROMISE;
     }

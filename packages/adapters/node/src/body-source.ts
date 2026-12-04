@@ -141,12 +141,16 @@ export class NodeBodySource extends AbstractBodySource {
 
       const onData = (rawChunk: unknown): void => {
         let chunk: Buffer;
-        try {
-          chunk = chunkToBuffer(rawChunk);
-        } catch (err) {
-          onAbort(rejectMapped(err));
-          req.destroy();
-          return;
+        if (Buffer.isBuffer(rawChunk)) {
+          chunk = rawChunk;
+        } else {
+          try {
+            chunk = chunkToBuffer(rawChunk);
+          } catch (err) {
+            onAbort(rejectMapped(err));
+            req.destroy();
+            return;
+          }
         }
         totalLength += chunk.length;
         if (totalLength > limit_) {

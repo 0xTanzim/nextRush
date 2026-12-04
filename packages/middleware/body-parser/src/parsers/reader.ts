@@ -179,11 +179,15 @@ export function readBodyTextMapped<T>(
   try {
     const capable = bodySource as unknown as TextCapableBodySource;
     if (typeof capable.readTextMappedWithin === 'function') {
+      const declineFallback =
+        contentLength === undefined
+          ? () => readBody(ctx, limit).then((buf) => transform(UTF8_DECODER.decode(buf)))
+          : undefined;
       return capable.readTextMappedWithin(
         limit,
         transform,
         onReadError,
-        () => readBody(ctx, limit).then((buf) => transform(UTF8_DECODER.decode(buf)))
+        declineFallback
       ) as Promise<T>;
     }
     if (typeof capable.readTextIfProvenWithin === 'function') {

@@ -79,12 +79,16 @@ function extractBracketParts(cleanKey: string, maxBrackets: number, isArrayPush:
   return parts;
 }
 
-/**
- * Check if a key is forbidden (prototype pollution prevention).
- *
- * @param key - Key to check
- * @returns True if key is forbidden
- */
+function isAsciiDigits(value: string): boolean {
+  const len = value.length;
+  if (len === 0) return false;
+  for (let i = 0; i < len; i++) {
+    const c = value.charCodeAt(i);
+    if (c < 48 || c > 57) return false;
+  }
+  return true;
+}
+
 function isForbiddenKey(key: string): boolean {
   return key === '__proto__' || key === 'constructor' || key === 'prototype';
 }
@@ -150,7 +154,7 @@ export function setNestedValue(
     }
 
     const nextPart = parts[i + 1];
-    const isNextNumeric = nextPart !== undefined && /^\d+$/.test(nextPart);
+    const isNextNumeric = nextPart !== undefined && isAsciiDigits(nextPart);
     const existing = current[part];
 
     if (typeof existing !== 'object' || existing === null) {
@@ -206,6 +210,48 @@ export function parseUrlEncoded(
 
   const len = str.length;
   if (!str || len === 0) {
+    return result;
+  }
+
+  // Flat-ASCII fast path: no '%', '+', or '[' means no decoding and no nested brackets.
+  if (!str.includes('%') && !str.includes('+') && (!extended || !str.includes('['))) {
+    let pos = 0;
+    let paramCount = 0;
+    while (pos <= len) {
+      const amp = str.indexOf('&', pos);
+      const end = amp === -1 ? len : amp;
+      paramCount++;
+      if (paramCount > parameterLimit) {
+        let total = paramCount;
+        let scan = amp;
+        while (scan !== -1) {
+          total++;
+          scan = str.indexOf('&', scan + 1);
+        }
+        throw Errors.tooManyParameters(total, parameterLimit);
+      }
+      if (end > pos) {
+        const eqIndex = str.indexOf('=', pos);
+        const hasEq = eqIndex !== -1 && eqIndex < end;
+        const key = hasEq ? str.slice(pos, eqIndex) : str.slice(pos, end);
+        if (key.length > 0) {
+          if (isForbiddenKey(key)) {
+            throw Errors.invalidParameter(key);
+          }
+          const value = hasEq ? str.slice(eqIndex + 1, end) : '';
+          const existing = result[key];
+          if (existing === undefined) {
+            result[key] = value;
+          } else if (Array.isArray(existing)) {
+            existing.push(value);
+          } else {
+            result[key] = [existing, value];
+          }
+        }
+      }
+      if (amp === -1) break;
+      pos = amp + 1;
+    }
     return result;
   }
 

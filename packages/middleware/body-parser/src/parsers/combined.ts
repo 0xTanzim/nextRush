@@ -165,12 +165,13 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
 
     const contentType =
       ctx.get !== undefined ? ctx.get('content-type') : readHeader(ctx, 'content-type');
+    if (contentType === undefined) {
+      return next ? next() : RESOLVED_PROMISE;
+    }
 
     if (
       jsonParser &&
-      (useSimpleJsonCheck
-        ? contentType === 'application/json' || isJsonContentType(contentType)
-        : matchContentType(contentType, jsonTypes))
+      (useSimpleJsonCheck ? isJsonContentType(contentType) : matchContentType(contentType, jsonTypes))
     ) {
       if (lazy) {
         installLazyReader(ctx, () => jsonParser.read(ctx));

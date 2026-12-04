@@ -49,18 +49,20 @@ const CT = [JSON_CONTENT_TYPE, TEXT_CONTENT_TYPE, HTML_CONTENT_TYPE] as const;
 const _h: HeadersInit[] = [];
 const getH = (i: number): HeadersInit =>
   (_h[i] ??= new Headers({ 'Content-Type': CT[i] ?? JSON_CONTENT_TYPE }));
-let _j200: ResponseInit | undefined;
+const _init200: ResponseInit[] = [];
 
 export const STATIC_JSON_404_BODY = '{"error":"Not Found"}';
 const STATIC_204_INIT: ResponseInit = { status: 204 };
 
-export function staticJsonInit(status: number): ResponseInit {
-  const headers = getH(0);
-  return status === 200 ? (_j200 ??= { status: 200, headers }) : { status, headers };
+export function staticKindInit(status: number, kind: number): ResponseInit {
+  const idx = kind <= 1 ? 0 : kind - 1;
+  return status === 200
+    ? (_init200[idx] ??= { status: 200, headers: getH(idx) })
+    : { status, headers: getH(idx) };
 }
 
-export function staticKindInit(status: number, kind: number): ResponseInit {
-  return kind <= 1 ? staticJsonInit(status) : { status, headers: getH(kind === 2 ? 1 : 2) };
+export function staticJsonInit(status: number): ResponseInit {
+  return staticKindInit(status, 0);
 }
 
 /**

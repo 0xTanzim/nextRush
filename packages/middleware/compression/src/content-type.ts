@@ -130,12 +130,69 @@ export function isCompressible(
   const includePatterns = options.contentTypes ?? DEFAULT_COMPRESSIBLE_TYPES;
   const excludePatterns = options.exclude ?? DEFAULT_EXCLUDED_TYPES;
 
-  // Check exclusions first (already compressed content)
   if (matchesAnyPattern(mimeType, excludePatterns)) {
     return false;
   }
 
   return matchesAnyPattern(mimeType, includePatterns);
+}
+
+interface CompiledMimeList {
+  readonly exact: Set<string>;
+  readonly prefixes: readonly string[];
+  readonly suffixes: readonly string[];
+}
+
+function compileMimeList(patterns: readonly string[]): CompiledMimeList {
+  const exact = new Set<string>();
+  const prefixes: string[] = [];
+  const suffixes: string[] = [];
+  for (const p of patterns) {
+    if (p.endsWith('/*')) prefixes.push(p.slice(0, -1));
+    else if (p.startsWith('*/')) suffixes.push(p.slice(1));
+    else exact.add(p);
+  }
+  return { exact, prefixes, suffixes };
+}
+
+function matchCompiled(mime: string, list: CompiledMimeList): boolean {
+  if (list.exact.has(mime)) return true;
+  for (let i = 0; i < list.prefixes.length; i++) {
+    if (mime.startsWith(list.prefixes[i]!)) return true;
+  }
+  for (let i = 0; i < list.suffixes.length; i++) {
+    if (mime.endsWith(list.suffixes[i]!)) return true;
+  }
+  return false;
+}
+
+/**
+ * Compile include/exclude MIME patterns into a zero-allocation per-request predicate (`@internal`).
+ */
+export function compileContentTypeMatcher(
+  contentTypes: readonly string[],
+  exclude: readonly string[]
+): (contentType: string | undefined) => boolean {
+  const inc = compileMimeList(contentTypes);
+  const exc = compileMimeList(exclude);
+  const jsonAllowed = !matchCompiled('application/json', exc) && matchCompiled('application/json', inc);
+
+  return (contentType: string | undefined): boolean => {
+    if (!contentType) return false;
+    if (
+      contentType === 'application/json' ||
+      contentType === 'application/json; charset=utf-8' ||
+      contentType === 'application/json;charset=utf-8'
+    ) {
+      return jsonAllowed;
+    }
+    const semi = contentType.indexOf(';');
+    const raw = semi === -1 ? contentType : contentType.slice(0, semi);
+    const mime = raw.trim().toLowerCase();
+    if (!mime) return false;
+    if (matchCompiled(mime, exc)) return false;
+    return matchCompiled(mime, inc);
+  };
 }
 
 /**

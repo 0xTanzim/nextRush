@@ -306,8 +306,9 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   get bodyLength(): number | undefined {
     const cached = this._contentLength;
     if (cached >= -1) return cached === -1 ? undefined : cached;
-    const parsed = parseInt(this.get('content-length') ?? '', 10);
-    const len = Number.isNaN(parsed) || parsed < 0 ? -1 : parsed;
+    const raw = this.get('content-length');
+    const parsed = raw !== undefined && raw.length > 0 ? +raw : -1;
+    const len = Number.isInteger(parsed) && parsed >= 0 ? parsed : -1;
     this._contentLength = len;
     return len === -1 ? undefined : len;
   }

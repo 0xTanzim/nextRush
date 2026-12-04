@@ -62,7 +62,6 @@ function preScanTight(str: string, maxDepth: number): void {
   for (let i = 0; i < len; i++) {
     const c = str.charCodeAt(i);
     if (c === 0x22) {
-      // Inline scan first 16 chars so short JSON keys/values skip JS->C++ indexOf entry.
       let j = i + 1;
       const fastEnd = j + 16 < len ? j + 16 : len;
       let hit = -1;
@@ -82,7 +81,6 @@ function preScanTight(str: string, maxDepth: number): void {
         i = hit;
         continue;
       }
-      // Longer or escaped tail string: scan remaining bytes at native memchr speed.
       let q = str.indexOf('"', i + 1);
       while (q !== -1) {
         let bs = q - 1;
@@ -90,7 +88,7 @@ function preScanTight(str: string, maxDepth: number): void {
         if (((q - 1 - bs) & 1) === 0) break;
         q = str.indexOf('"', q + 1);
       }
-      if (q === -1) return; // Unterminated string — defer syntax error to JSON.parse().
+      if (q === -1) return;
       i = q;
       continue;
     }
