@@ -9,18 +9,17 @@
 import { DEFAULT_MAX_LENGTH, MIN_ID_LENGTH } from './constants';
 import type { IdValidator } from './types';
 
-/**
- * UUID v4 format pattern.
- * Matches: xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx
- */
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const SAFE_CHAR_LUT = new Uint8Array(128);
+for (let c = 48; c <= 57; c++) SAFE_CHAR_LUT[c] = 1;
+for (let c = 65; c <= 90; c++) SAFE_CHAR_LUT[c] = 1;
+for (let c = 97; c <= 122; c++) SAFE_CHAR_LUT[c] = 1;
+SAFE_CHAR_LUT[45] = 1;
+SAFE_CHAR_LUT[95] = 1;
 
-/**
- * Safe ID pattern - alphanumeric with common separators.
- * Allows: letters, numbers, hyphens, underscores.
- * Prevents: control characters, newlines, special chars.
- */
-const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
+const HEX_CHAR_LUT = new Uint8Array(128);
+for (let c = 48; c <= 57; c++) HEX_CHAR_LUT[c] = 1;
+for (let c = 65; c <= 70; c++) HEX_CHAR_LUT[c] = 1;
+for (let c = 97; c <= 102; c++) HEX_CHAR_LUT[c] = 1;
 
 /**
  * Validates UUID v4 format.
@@ -29,7 +28,33 @@ const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
  * @returns True if the ID matches UUID v4 format
  */
 export function isValidUuid(id: string): boolean {
-  return UUID_PATTERN.test(id);
+  if (id.length !== 36) return false;
+  if (
+    id.charCodeAt(8) !== 45 ||
+    id.charCodeAt(13) !== 45 ||
+    id.charCodeAt(18) !== 45 ||
+    id.charCodeAt(23) !== 45 ||
+    id.charCodeAt(14) !== 52
+  ) {
+    return false;
+  }
+  const variant = id.charCodeAt(19);
+  if (
+    variant !== 56 &&
+    variant !== 57 &&
+    variant !== 97 &&
+    variant !== 98 &&
+    variant !== 65 &&
+    variant !== 66
+  ) {
+    return false;
+  }
+  for (let i = 0; i < 36; i++) {
+    if (i === 8 || i === 13 || i === 18 || i === 23 || i === 14 || i === 19) continue;
+    const c = id.charCodeAt(i);
+    if (c >= 128 || HEX_CHAR_LUT[c] === 0) return false;
+  }
+  return true;
 }
 
 /**
@@ -43,7 +68,13 @@ export function isValidUuid(id: string): boolean {
  * @returns True if the ID contains only safe characters
  */
 export function isSafeId(id: string): boolean {
-  return SAFE_ID_PATTERN.test(id);
+  const len = id.length;
+  if (len === 0) return false;
+  for (let i = 0; i < len; i++) {
+    const c = id.charCodeAt(i);
+    if (c >= 128 || SAFE_CHAR_LUT[c] === 0) return false;
+  }
+  return true;
 }
 
 /**

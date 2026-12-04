@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Middleware as NextrushMiddleware } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Middleware as NextrushMiddleware } from '@nextrush/types';
 
 import {
   CORRELATION_HEADER,
@@ -24,7 +24,10 @@ import type {
   RequestIdOptions,
   TraceIdOptions,
 } from './types';
-import { defaultValidator, validateId } from './validation';
+import { defaultValidator, isValidUuid, validateId } from './validation';
+
+const NATIVE_RANDOM_UUID =
+  typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID : undefined;
 
 const HEADER_TOKEN_PATTERN = /^[!#$%&'*+.^_`|~\w-]+$/;
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -108,42 +111,56 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
   validateHeaderName(header);
   validateStateKey(stateKey);
 
-  // Capability check for default generator
-  if (generator === defaultGenerator && typeof globalThis.crypto?.randomUUID !== 'function') {
+  const isDefaultGen = generator === defaultGenerator;
+  if (isDefaultGen && typeof globalThis.crypto?.randomUUID !== 'function') {
     throw new Error(
       '[@nextrush/request-id] crypto.randomUUID is not available in this runtime. ' +
         'Provide a custom generator function.'
     );
   }
 
-  const headerLower = header.toLowerCase();
+  const canSkipGenValidation =
+    isDefaultGen && maxLength >= 36 && NATIVE_RANDOM_UUID !== undefined;
+  const isDefaultValidator = validator === defaultValidator && maxLength >= 36;
+  const headerLower = trustIncoming ? header.toLowerCase() : '';
 
-  return (async (ctx: RequestIdContext) => {
+  const nextId = (): string => {
+    if (canSkipGenValidation && globalThis.crypto.randomUUID === NATIVE_RANDOM_UUID) {
+      return globalThis.crypto.randomUUID();
+    }
+    const generated = generator();
+    return validateId(generated, maxLength) ? generated : defaultGenerator();
+  };
+
+  if (!trustIncoming) {
+    if (!exposeHeader) {
+      return ((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
+        ctx.state[stateKey] = nextId();
+        return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
+      }) as unknown as NextrushMiddleware;
+    }
+    return ((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
+      const id = nextId();
+      ctx.state[stateKey] = id;
+      ctx.set(header, id);
+      return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
+    }) as unknown as NextrushMiddleware;
+  }
+
+  return ((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
     let id: string | undefined;
-
-    // Trust incoming ID if enabled and valid
-    if (trustIncoming) {
-      const incoming = ctx.get(headerLower);
-      if (incoming !== undefined && incoming !== '') {
-        // Validate incoming ID for security
-        const isValid = validateId(incoming, maxLength) && validator(incoming);
-        if (isValid) {
-          id = incoming;
-        }
-        // If invalid, fall through to generate new ID
+    const incoming = ctx.get(headerLower);
+    if (incoming !== undefined && incoming !== '') {
+      const isValid = isDefaultValidator
+        ? isValidUuid(incoming)
+        : validateId(incoming, maxLength) && validator(incoming);
+      if (isValid) {
+        id = incoming;
       }
     }
 
-    // Generate new ID if not trusting incoming or incoming was invalid
-    if (!id) {
-      const generated = generator();
-
-      // Validate generated IDs to prevent header injection from custom generators
-      if (!validateId(generated, maxLength)) {
-        id = defaultGenerator();
-      } else {
-        id = generated;
-      }
+    if (id === undefined) {
+      id = nextId();
     }
 
     ctx.state[stateKey] = id;
@@ -152,7 +169,7 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
       ctx.set(header, id);
     }
 
-    await ctx.next();
+    return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
   }) as unknown as NextrushMiddleware;
 }
 

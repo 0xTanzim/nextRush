@@ -83,9 +83,51 @@ function sanitizeMetricName(name: string): string {
   return name.replace(/[^\w!#$%&'*+.^`|~-]/g, '');
 }
 
-function formatFixed(value: number, precision: number, factor: number): string {
-  const rounded = Math.round(value * factor) / factor;
+const FRAC2: readonly string[] = Array.from({ length: 100 }, (_, i) =>
+  i < 10 ? `.0${i}` : `.${i}`
+);
+const SERVER_TIMING_LOWER = 'server-timing';
+
+function roundDuration(duration: number, factor: number): number {
+  return factor === 1 ? Math.round(duration) : Math.round(duration * factor) / factor;
+}
+
+function formatRounded(rounded: number, precision: number): string {
+  if (precision === 0) return String(rounded);
+  if (precision === 2 && rounded >= 0 && rounded < 1_000_000) {
+    const scaled = Math.round(rounded * 100);
+    const whole = (scaled / 100) | 0;
+    return `${whole}${FRAC2[scaled - whole * 100]!}`;
+  }
   return rounded.toFixed(precision);
+}
+
+function runTimed(
+  ctx: TimerContext,
+  next: (() => Promise<void>) | undefined,
+  start: number,
+  record: (ctx: TimerContext, start: number) => void
+): Promise<void> {
+  let res: unknown;
+  try {
+    res = next ? next() : ctx.next();
+  } catch (err) {
+    record(ctx, start);
+    return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+  }
+  if (res === RESOLVED_PROMISE || !(res instanceof Promise)) {
+    record(ctx, start);
+    return RESOLVED_PROMISE;
+  }
+  return res.then(
+    () => {
+      record(ctx, start);
+    },
+    (err: unknown) => {
+      record(ctx, start);
+      throw err;
+    }
+  );
 }
 
 /**
@@ -153,37 +195,19 @@ export function timer(options: TimerOptions = {}): NextrushMiddleware {
   const safePrecision = clampPrecision(precision);
   const factor = 10 ** safePrecision;
 
-  const recordTiming = (ctx: TimerContext, start: number): void => {
-    const duration = now() - start;
-    ctx.state[stateKey] = Math.round(duration * factor) / factor;
-    if (exposeHeader) {
-      ctx.set(header, `${formatFixed(duration, safePrecision, factor)}${suffix}`);
-    }
-  };
-
-  return ((ctx: TimerContext, next?: () => Promise<void>): Promise<void> => {
-    const start = now();
-    let res: unknown;
-    try {
-      res = next ? next() : ctx.next();
-    } catch (err) {
-      recordTiming(ctx, start);
-      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-    }
-    if (res === RESOLVED_PROMISE || !(res instanceof Promise)) {
-      recordTiming(ctx, start);
-      return RESOLVED_PROMISE;
-    }
-    return res.then(
-      () => {
-        recordTiming(ctx, start);
-      },
-      (err: unknown) => {
-        recordTiming(ctx, start);
-        throw err;
+  const recordTiming = exposeHeader
+    ? (ctx: TimerContext, start: number): void => {
+        const duration = now() - start;
+        const rounded = roundDuration(duration, factor);
+        ctx.state[stateKey] = rounded;
+        ctx.set(header, `${formatRounded(rounded, safePrecision)}${suffix}`);
       }
-    );
-  }) as unknown as NextrushMiddleware;
+    : (ctx: TimerContext, start: number): void => {
+        ctx.state[stateKey] = roundDuration(now() - start, factor);
+      };
+
+  return ((ctx: TimerContext, next?: () => Promise<void>): Promise<void> =>
+    runTimed(ctx, next, now(), recordTiming)) as unknown as NextrushMiddleware;
 }
 
 /**
@@ -235,8 +259,9 @@ export function detailedTimer(options: DetailedTimerOptions = {}): NextrushMiddl
   const recordDetailed = (ctx: TimerContext, start: number): void => {
     const end = now();
     const duration = end - start;
+    const rounded = roundDuration(duration, factor);
     const formatted =
-      detailed || exposeHeader ? `${formatFixed(duration, safePrecision, factor)}${suffix}` : '';
+      detailed || exposeHeader ? `${formatRounded(rounded, safePrecision)}${suffix}` : '';
 
     if (detailed) {
       const result: TimingResult = {
@@ -247,7 +272,7 @@ export function detailedTimer(options: DetailedTimerOptions = {}): NextrushMiddl
       };
       ctx.state[stateKey] = result;
     } else {
-      ctx.state[stateKey] = Math.round(duration * factor) / factor;
+      ctx.state[stateKey] = rounded;
     }
 
     if (exposeHeader) {
@@ -255,29 +280,8 @@ export function detailedTimer(options: DetailedTimerOptions = {}): NextrushMiddl
     }
   };
 
-  return ((ctx: TimerContext, next?: () => Promise<void>): Promise<void> => {
-    const start = now();
-    let res: unknown;
-    try {
-      res = next ? next() : ctx.next();
-    } catch (err) {
-      recordDetailed(ctx, start);
-      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-    }
-    if (res === RESOLVED_PROMISE || !(res instanceof Promise)) {
-      recordDetailed(ctx, start);
-      return RESOLVED_PROMISE;
-    }
-    return res.then(
-      () => {
-        recordDetailed(ctx, start);
-      },
-      (err: unknown) => {
-        recordDetailed(ctx, start);
-        throw err;
-      }
-    );
-  }) as unknown as NextrushMiddleware;
+  return ((ctx: TimerContext, next?: () => Promise<void>): Promise<void> =>
+    runTimed(ctx, next, now(), recordDetailed)) as unknown as NextrushMiddleware;
 }
 
 /**
@@ -371,38 +375,19 @@ export function serverTiming(options: ServerTimingOptions = {}): NextrushMiddlew
   const safeDescription = description ? sanitizeDescription(description) : undefined;
   const descPart = safeDescription ? `;desc="${safeDescription}"` : '';
 
-  const recordServerTiming = (ctx: TimerContext, start: number): void => {
-    const duration = now() - start;
-    ctx.state[stateKey] = Math.round(duration * factor) / factor;
-
-    if (exposeHeader) {
-      const newValue = `${safeMetric};dur=${formatFixed(duration, safePrecision, factor)}${descPart}`;
-      const existing = ctx.get(SERVER_TIMING_HEADER);
-      ctx.set(SERVER_TIMING_HEADER, existing ? `${existing}, ${newValue}` : newValue);
-    }
-  };
-
-  return ((ctx: TimerContext, next?: () => Promise<void>): Promise<void> => {
-    const start = now();
-    let res: unknown;
-    try {
-      res = next ? next() : ctx.next();
-    } catch (err) {
-      recordServerTiming(ctx, start);
-      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-    }
-    if (res === RESOLVED_PROMISE || !(res instanceof Promise)) {
-      recordServerTiming(ctx, start);
-      return RESOLVED_PROMISE;
-    }
-    return res.then(
-      () => {
-        recordServerTiming(ctx, start);
-      },
-      (err: unknown) => {
-        recordServerTiming(ctx, start);
-        throw err;
+  const recordServerTiming = exposeHeader
+    ? (ctx: TimerContext, start: number): void => {
+        const duration = now() - start;
+        const rounded = roundDuration(duration, factor);
+        ctx.state[stateKey] = rounded;
+        const newValue = `${safeMetric};dur=${formatRounded(rounded, safePrecision)}${descPart}`;
+        const existing = ctx.get(SERVER_TIMING_LOWER);
+        ctx.set(SERVER_TIMING_HEADER, existing ? `${existing}, ${newValue}` : newValue);
       }
-    );
-  }) as unknown as NextrushMiddleware;
+    : (ctx: TimerContext, start: number): void => {
+        ctx.state[stateKey] = roundDuration(now() - start, factor);
+      };
+
+  return ((ctx: TimerContext, next?: () => Promise<void>): Promise<void> =>
+    runTimed(ctx, next, now(), recordServerTiming)) as unknown as NextrushMiddleware;
 }
