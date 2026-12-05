@@ -36,14 +36,14 @@ function createOptions(overrides: Partial<ProjectOptions>): ProjectOptions {
 }
 
 describe('Bun class-based project carries decorator flags and routes through the toolchain (task 4.3)', () => {
-  it('tsconfig carries experimentalDecorators + emitDecoratorMetadata', () => {
+  it('tsconfig carries experimentalDecorators without emitDecoratorMetadata', () => {
     const files = generateProject(createOptions({}));
     const tsconfig = JSON.parse(files.get('tsconfig.json')!) as {
       compilerOptions: Record<string, unknown>;
     };
 
     expect(tsconfig.compilerOptions['experimentalDecorators']).toBe(true);
-    expect(tsconfig.compilerOptions['emitDecoratorMetadata']).toBe(true);
+    expect(tsconfig.compilerOptions['emitDecoratorMetadata']).toBeUndefined();
   });
 
   it('build script routes through `nextrush build` (the dev-tooling toolchain), not a raw Bun.build call', () => {

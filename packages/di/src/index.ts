@@ -49,6 +49,7 @@ export {
   unwrapDelayedToken,
 } from './metadata.js';
 
+export { CONTAINER } from './types.js';
 export type {
   AbstractConstructor,
   ClassProvider,

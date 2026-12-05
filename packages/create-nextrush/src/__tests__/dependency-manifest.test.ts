@@ -90,7 +90,7 @@ describe('dependency manifest system', () => {
 
             const isClass = style === 'class-based' || style === 'full';
             if (isClass) {
-              expect(deps.dependencies['reflect-metadata']).toBe('>=0.2.0');
+              expect(deps.dependencies['reflect-metadata']).toBeUndefined();
               expect(deps.dependencies['@nextrush/class']).toBe('^3.0.0');
             } else {
               expect(deps.dependencies['reflect-metadata']).toBeUndefined();

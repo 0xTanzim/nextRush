@@ -15,8 +15,9 @@ export function formatToken(token: unknown): string {
     typeof token.forwardRef === 'function'
   ) {
     try {
-      const target = token.forwardRef() as { name?: string } | undefined;
-      return `delay(${target?.name || '<AnonymousClass>'})`;
+      const ref = token.forwardRef as () => unknown;
+      const target = ref() as { name?: string } | undefined;
+      return target?.name ? `delay(${target.name})` : 'delay(<AnonymousClass>)';
     } catch {
       return 'delay(<Unresolved>)';
     }
@@ -53,7 +54,7 @@ export class DependencyResolutionError extends DIError {
       `Cannot resolve dependency ${missingDependency}.`,
       `Resolution chain: ${fullChain}`,
       'How to fix:',
-      `  1. Register ${missingDependency} in your @Module({ providers: [...] }) or container.register(...).`,
+      `  1. Register ${missingDependency} in your @Module({ providers: [...] }), registerControllers(app, [...], { providers: [${missingDependency}] }), or container.register(...).`,
       '  2. If the dependency is optional, mark it with @Optional() or { token, optional: true } in static inject.',
       '  3. Check for mismatched string/symbol token identities across modules.',
     ].join('\n');
@@ -164,7 +165,7 @@ export class MissingDependencyMetadataError extends DIError {
 
   constructor(targetName: string, expectedParamCount: number) {
     const message = [
-      `Cannot infer constructor dependencies for ${targetName} (constructor expects ${expectedParamCount} parameter(s), but 0 metadata entries were found).`,
+      `Cannot infer constructor dependencies for ${targetName} (constructor expects ${String(expectedParamCount)} parameter(s), but 0 metadata entries were found).`,
       'Why this happened:',
       '  TypeScript erases constructor parameter types at runtime unless explicit metadata or emitDecoratorMetadata + reflect-metadata is present.',
       'How to fix (pick any one):',

@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { Controller, Get, Service, UseGuard, inject } from '@nextrush/class';
+import { describe, it, expect } from 'vitest';
+import { Body, Controller, Get, Post, Query, Service, UseGuard, Validate, inject } from '@nextrush/class';
 import { CanActivate } from '@nextrush/di';
 import type { GuardContext } from '@nextrush/class';
 import { createTestModule } from '../index.js';
@@ -332,6 +332,60 @@ describe('TestModule', () => {
 
       expect(s1.getValue()).toBe('fake1');
       expect(s2.getValue()).toBe('fake2');
+
+      await ref.close();
+    });
+  });
+
+  describe('(g) production-parity app.fetch(), singleton identity (C-3), and POST/query/validation (C-2)', () => {
+    it('shares exact singleton identity between ref.get() and controller and validates real HTTP requests', async () => {
+      @Service()
+      class CounterSvc {
+        hits = 0;
+      }
+
+      const nameSchema = {
+        '~standard': {
+          version: 1 as const,
+          vendor: 'test',
+          validate: (val: unknown) => {
+            const obj = val as Record<string, unknown> | null;
+            if (!obj || typeof obj.name !== 'string') {
+              return { issues: [{ message: 'name must be string' }] };
+            }
+            return { value: { name: obj.name.trim() } };
+          },
+        },
+      };
+
+      @Controller('/parity')
+      class ParityController {
+        static readonly inject = [CounterSvc] as const;
+        constructor(private readonly counter: CounterSvc) {}
+
+        @Post('/items')
+        @Validate(nameSchema)
+        create(@Body() body: { name: string }, @Query('tag') tag?: string) {
+          this.counter.hits++;
+          return { name: body.name, tag: tag ?? null, hits: this.counter.hits };
+        }
+      }
+
+      const ref = await createTestModule({
+        providers: [CounterSvc],
+        controllers: [ParityController],
+      }).compile();
+
+      const singleton = ref.get(CounterSvc);
+      const ok = await ref.request('POST', '/parity/items', { name: '  nextrush  ' }, {
+        query: { tag: 'v4' },
+      });
+      expect(ok.status).toBe(200);
+      expect(ok.body).toEqual({ name: 'nextrush', tag: 'v4', hits: 1 });
+      expect(singleton.hits).toBe(1);
+
+      const bad = await ref.request('POST', '/parity/items', { name: 123 });
+      expect(bad.status).toBe(400);
 
       await ref.close();
     });

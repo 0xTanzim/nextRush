@@ -36,11 +36,9 @@ export const dependencyManifest = defineDependencies({
   // auto-load. Deno is native (`Deno.env`), so it gets no loader.
   dotenv: { scope: 'dependency', runtimes: ['node', 'bun'], resolve: 'toolchain' },
 
-  // `@nextrush/class` is an OPTIONAL peer of `nextrush`, so class-based/full projects must
-  // declare it explicitly; `reflect-metadata` is auto-imported by `nextrush/class` but kept
-  // explicit so it resolves (framework-composition-integrity).
+  // `@nextrush/class` is an OPTIONAL peer of `nextrush`, so class-based/full projects declare
+  // it explicitly. Zero-reflection WeakMap DI requires no `reflect-metadata` dependency.
   '@nextrush/class': { scope: 'dependency', templates: ['class-based', 'full'], resolve: 'latest-compatible' },
-  'reflect-metadata': { scope: 'dependency', templates: ['class-based', 'full'], resolve: '>=0.2.0' },
 
   '@nextrush/dev': { scope: 'devDependency', resolve: 'latest-compatible' },
   '@nextrush/types': { scope: 'devDependency', resolve: 'latest-compatible' },

@@ -66,7 +66,7 @@ function generateEntrypoint(options: ProjectOptions): string {
   lines.push("app.route('/health', healthRouter);");
   lines.push('');
   lines.push('// Wire the root module — registers the whole module graph in one call');
-  lines.push("await registerModule(app, AppModule, { prefix: '/api' });");
+  lines.push("registerModule(app, AppModule, { prefix: '/api' });");
   lines.push('');
   lines.push(serverStartLine);
   lines.push('');
@@ -121,7 +121,12 @@ import { HelloService } from './hello.service.js';
 
 @Controller('/hello')
 export class HelloController {
-  constructor(private readonly helloService: HelloService) {}
+  static readonly inject = [HelloService] as const;
+  private readonly helloService: HelloService;
+
+  constructor(helloService: HelloService) {
+    this.helloService = helloService;
+  }
 
   @Get()
   greet() {

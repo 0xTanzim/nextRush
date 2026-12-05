@@ -23,7 +23,12 @@ class UserService {
 
 @Controller('/users')
 class UserController {
-  constructor(private users: UserService) {}
+  static readonly inject = [UserService] as const;
+  private readonly users: UserService;
+
+  constructor(users: UserService) {
+    this.users = users;
+  }
 
   @Get('/:id')
   getUser(@Param('id') id: string) {

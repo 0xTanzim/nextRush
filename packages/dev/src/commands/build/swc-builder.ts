@@ -20,6 +20,7 @@ import { writeFileAtomic } from './atomic-write.js';
 import { loadCache, saveCache, createEmptyCache, isCached, updateCacheEntry, hashSourceAndOptions, hashString } from './cache.js';
 import { runConcurrent } from './concurrency.js';
 import { buildSwcTransformOptions } from './swc-transform-options.js';
+import { synthesizeStaticInject } from '../../loaders/di-static-inject.mjs';
 
 /** Hard cap on parallel transforms — high enough to use a dev box, low enough to bound memory. */
 const MAX_BUILD_CONCURRENCY = 8;
@@ -65,6 +66,7 @@ export async function buildWithSwc(entry: string, outDir: string, options: Build
       decoratorMetadata,
       sourcemap,
       minify,
+      diStaticInject: 1,
     });
 
     // Cache lives OUTSIDE outDir so `--clean` (which wipes outDir) and `--cache` are
@@ -150,10 +152,15 @@ async function transformFile(
 
   const isTsx = file.ext === '.tsx';
 
+  const synthesized = synthesizeStaticInject(sourceContent, file.path, swc);
+  if (synthesized.diagnostics.length > 0) {
+    throw new Error(synthesized.diagnostics.map((d) => d.message).join('\n'));
+  }
+
   // Transform with SWC — options come from the shared helper (task 3.2) so this path
   // and deno-builder.ts's cannot silently diverge again.
   const result = await swc.transform(
-    sourceContent,
+    synthesized.code,
     buildSwcTransformOptions(file.path, isTsx, options)
   );
 

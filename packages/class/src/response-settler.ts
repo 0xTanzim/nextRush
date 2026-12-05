@@ -80,19 +80,30 @@ export function settleAsyncWithMeta(
   return promise.then((resolved) => settle(ctx, resolved));
 }
 
-export async function settleAsyncWithError(
+export function settleAsyncWithError(
   promise: PromiseLike<unknown>,
   ctx: RouteContext,
   slots: unknown[] | undefined,
   settle: SettleFn,
   handleError: ErrorHandlerFn,
 ): Promise<unknown> {
-  try {
-    const resolved = await promise;
-    return settle(ctx, resolved);
-  } catch (err) {
-    return handleError(err, ctx, slots);
+  return (promise as Promise<unknown>).then(
+    (resolved) => settle(ctx, resolved),
+  ).catch((err: unknown) => handleError(err, ctx, slots));
+}
+
+export function combineWithPrimaryError(primaryErr: unknown, disposalErr: unknown): unknown {
+  if (typeof SuppressedError === 'function') {
+    return new SuppressedError(
+      disposalErr,
+      primaryErr,
+      'Resource disposal failed after handler error',
+    );
   }
+  if (primaryErr instanceof Error) {
+    Object.assign(primaryErr, { suppressed: disposalErr });
+  }
+  return primaryErr;
 }
 
 export function waitDisposeAndReturn(
@@ -106,7 +117,11 @@ export async function waitDisposeAndThrow(
   disposePromise: PromiseLike<void>,
   err: unknown,
 ): Promise<never> {
-  await disposePromise;
+  try {
+    await disposePromise;
+  } catch (disposalErr) {
+    throw combineWithPrimaryError(err, disposalErr);
+  }
   throw err;
 }
 
@@ -115,10 +130,25 @@ export async function awaitAndDispose(
   slots: unknown[],
   disposeSlots: DisposeFn,
 ): Promise<unknown> {
+  let failed = false;
+  let primaryErr: unknown;
   try {
     return await promise;
+  } catch (err) {
+    failed = true;
+    primaryErr = err;
+    throw err;
   } finally {
-    await disposeSlots(slots);
+    try {
+      await disposeSlots(slots);
+    } catch (disposalErr) {
+      if (failed) {
+        // eslint-disable-next-line no-unsafe-finally
+        throw combineWithPrimaryError(primaryErr, disposalErr);
+      }
+      // eslint-disable-next-line no-unsafe-finally
+      throw disposalErr;
+    }
   }
 }
 
@@ -129,11 +159,26 @@ export async function settleAsyncWithDispose(
   settle: SettleFn,
   disposeSlots: DisposeFn,
 ): Promise<unknown> {
+  let failed = false;
+  let primaryErr: unknown;
   try {
     const resolved = await promise;
     return settle(ctx, resolved);
+  } catch (err) {
+    failed = true;
+    primaryErr = err;
+    throw err;
   } finally {
-    await disposeSlots(slots);
+    try {
+      await disposeSlots(slots);
+    } catch (disposalErr) {
+      if (failed) {
+        // eslint-disable-next-line no-unsafe-finally
+        throw combineWithPrimaryError(primaryErr, disposalErr);
+      }
+      // eslint-disable-next-line no-unsafe-finally
+      throw disposalErr;
+    }
   }
 }
 
@@ -145,34 +190,45 @@ export async function settleAsyncWithErrorAndDispose(
   handleError: ErrorHandlerFn,
   disposeSlots: DisposeFn,
 ): Promise<unknown> {
+  const errState = { failed: false, primaryErr: undefined as unknown };
   try {
     const resolved = await promise;
     return settle(ctx, resolved);
   } catch (err) {
-    return await handleError(err, ctx, slots);
+    try {
+      return await handleError(err, ctx, slots);
+    } catch (filterErr) {
+      errState.failed = true;
+      errState.primaryErr = filterErr;
+      throw filterErr;
+    }
   } finally {
-    await disposeSlots(slots);
+    try {
+      await disposeSlots(slots);
+    } catch (disposalErr) {
+      if (errState.failed) {
+        // eslint-disable-next-line no-unsafe-finally
+        throw combineWithPrimaryError(errState.primaryErr, disposalErr);
+      }
+      // eslint-disable-next-line no-unsafe-finally
+      throw disposalErr;
+    }
   }
 }
 
-/**
- * Single-pass sync/async finish for plain routes (0 duplicate Promise checks, 0 wrapper hops).
- */
-export function finishPlain(ctx: RouteContext, result: unknown): unknown {
-  if (typeof result === 'object' && result !== null) {
-    if (
-      (result as { then?: unknown }).then !== undefined &&
-      typeof (result as { then?: unknown }).then === 'function'
-    ) {
-      return settleAsyncPlain(result as PromiseLike<unknown>, ctx);
-    }
-    if (ctx.responded) return result;
-    const ctor = (result as { constructor?: unknown }).constructor;
-    if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
-      return ctx.json(result);
-    }
-    return settleHandlerReturn(ctx as unknown as Context, result);
+function finishPlainThenable(ctx: RouteContext, result: object): unknown {
+  if (typeof (result as { then?: unknown }).then === 'function') {
+    return settleAsyncPlain(result as PromiseLike<unknown>, ctx);
   }
+  if (ctx.responded) return result;
+  const ctor = result.constructor;
+  if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
+    return ctx.json(result);
+  }
+  return settleHandlerReturn(ctx as unknown as Context, result);
+}
+
+function finishPlainCold(ctx: RouteContext, result: unknown): unknown {
   if (result === undefined || ctx.responded) return result;
   if (typeof result === 'function' && typeof (result as { then?: unknown }).then === 'function') {
     return settleAsyncPlain(result as unknown as PromiseLike<unknown>, ctx);
@@ -181,28 +237,45 @@ export function finishPlain(ctx: RouteContext, result: unknown): unknown {
 }
 
 /**
- * Single-pass sync/async finish for Tier 3 plain routes with error boundary.
+ * Single-pass sync/async finish for plain routes (keeps V8 bytecode <= 100 B for inlineability).
  */
-export function finishPlainWithError(
+export function finishPlain(ctx: RouteContext, result: unknown): unknown {
+  if (typeof result === 'object' && result !== null) {
+    if ((result as { then?: unknown }).then !== undefined) {
+      return finishPlainThenable(ctx, result);
+    }
+    if (ctx.responded) return result;
+    const ctor = result.constructor;
+    if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
+      return ctx.json(result);
+    }
+  }
+  return finishPlainCold(ctx, result);
+}
+
+function finishPlainWithErrorThenable(
+  ctx: RouteContext,
+  result: object,
+  slots: unknown[] | undefined,
+  handleError: ErrorHandlerFn,
+): unknown {
+  if (typeof (result as { then?: unknown }).then === 'function') {
+    return settleAsyncWithError(result as PromiseLike<unknown>, ctx, slots, settlePlain, handleError);
+  }
+  if (ctx.responded) return result;
+  const ctor = result.constructor;
+  if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
+    return ctx.json(result);
+  }
+  return settleHandlerReturn(ctx as unknown as Context, result);
+}
+
+function finishPlainWithErrorCold(
   ctx: RouteContext,
   result: unknown,
   slots: unknown[] | undefined,
   handleError: ErrorHandlerFn,
 ): unknown {
-  if (typeof result === 'object' && result !== null) {
-    if (
-      (result as { then?: unknown }).then !== undefined &&
-      typeof (result as { then?: unknown }).then === 'function'
-    ) {
-      return settleAsyncWithError(result as PromiseLike<unknown>, ctx, slots, settlePlain, handleError);
-    }
-    if (ctx.responded) return result;
-    const ctor = (result as { constructor?: unknown }).constructor;
-    if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
-      return ctx.json(result);
-    }
-    return settleHandlerReturn(ctx as unknown as Context, result);
-  }
   if (result === undefined || ctx.responded) return result;
   if (typeof result === 'function' && typeof (result as { then?: unknown }).then === 'function') {
     return settleAsyncWithError(
@@ -217,29 +290,71 @@ export function finishPlainWithError(
 }
 
 /**
- * Single-pass sync/async finish for `@HttpCode(201)` status-only routes without
- * `@SetHeader` or `@Redirect`.
+ * Single-pass sync/async finish for Tier 3 plain routes with error boundary (<= 100 B bytecode).
  */
-export function finishStatus(ctx: RouteContext, result: unknown, statusCode: number): unknown {
+function finishPlainWithErrorObj(
+  ctx: RouteContext,
+  result: object,
+  slots: unknown[] | undefined,
+  handleError: ErrorHandlerFn,
+): unknown {
+  if ((result as { then?: unknown }).then !== undefined) {
+    return finishPlainWithErrorThenable(ctx, result, slots, handleError);
+  }
+  if (ctx.responded) return result;
+  const ctor = result.constructor;
+  if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
+    return ctx.json(result);
+  }
+  return settleHandlerReturn(ctx as unknown as Context, result);
+}
+
+/**
+ * Single-pass sync/async finish for Tier 3 plain routes with error boundary (<= 100 B bytecode).
+ */
+export function finishPlainWithError(
+  ctx: RouteContext,
+  result: unknown,
+  slots: unknown[] | undefined,
+  handleError: ErrorHandlerFn,
+): unknown {
   if (typeof result === 'object' && result !== null) {
-    if (
-      (result as { then?: unknown }).then !== undefined &&
-      typeof (result as { then?: unknown }).then === 'function'
-    ) {
-      return settleAsyncStatus(result as PromiseLike<unknown>, ctx, statusCode);
-    }
-    if (ctx.responded) return result;
-    const ctor = (result as { constructor?: unknown }).constructor;
-    if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
-      ctx.status = statusCode;
-      return ctx.json(result);
-    }
-    if (HAS_WEB_RESPONSE && result instanceof Response) {
-      return settleHandlerReturn(ctx as unknown as Context, result);
-    }
+    return finishPlainWithErrorObj(ctx, result, slots, handleError);
+  }
+  return finishPlainWithErrorCold(ctx, result, slots, handleError);
+}
+
+function finishStatusThenable(ctx: RouteContext, result: object, statusCode: number): unknown {
+  if (typeof (result as { then?: unknown }).then === 'function') {
+    return settleAsyncStatus(result as PromiseLike<unknown>, ctx, statusCode);
+  }
+  if (ctx.responded) return result;
+  const ctor = result.constructor;
+  if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
     ctx.status = statusCode;
+    return ctx.json(result);
+  }
+  if (HAS_WEB_RESPONSE && result instanceof Response) {
     return settleHandlerReturn(ctx as unknown as Context, result);
   }
+  ctx.status = statusCode;
+  return settleHandlerReturn(ctx as unknown as Context, result);
+}
+
+function finishStatusObj(ctx: RouteContext, result: object, statusCode: number): unknown {
+  if ((result as { then?: unknown }).then !== undefined) {
+    return finishStatusThenable(ctx, result, statusCode);
+  }
+  if (ctx.responded) return result;
+  const ctor = result.constructor;
+  if (ctor === Array || (ctor === Object && (result as { pipe?: unknown }).pipe === undefined)) {
+    ctx.status = statusCode;
+    return ctx.json(result);
+  }
+  return finishStatusThenable(ctx, result, statusCode);
+}
+
+function finishStatusCold(ctx: RouteContext, result: unknown, statusCode: number): unknown {
   if (ctx.responded) return result;
   ctx.status = statusCode;
   if (result === undefined) return undefined;
@@ -247,6 +362,16 @@ export function finishStatus(ctx: RouteContext, result: unknown, statusCode: num
     return settleAsyncStatus(result as unknown as PromiseLike<unknown>, ctx, statusCode);
   }
   return settleHandlerReturn(ctx as unknown as Context, result);
+}
+
+/**
+ * Single-pass sync/async finish for `@HttpCode(201)` status-only routes (<= 100 B bytecode).
+ */
+export function finishStatus(ctx: RouteContext, result: unknown, statusCode: number): unknown {
+  if (typeof result === 'object' && result !== null) {
+    return finishStatusObj(ctx, result, statusCode);
+  }
+  return finishStatusCold(ctx, result, statusCode);
 }
 
 /**
@@ -270,8 +395,7 @@ export function buildSettler(
     if (HAS_WEB_RESPONSE && result instanceof Response) {
       if (headers) {
         try {
-          for (let i = 0; i < headers.length; i++) {
-            const pair = headers[i]!;
+          for (const pair of headers) {
             result.headers.set(pair[0], pair[1]);
           }
         } catch {
@@ -282,8 +406,7 @@ export function buildSettler(
     }
 
     if (headers) {
-      for (let i = 0; i < headers.length; i++) {
-        const pair = headers[i]!;
+      for (const pair of headers) {
         ctx.set(pair[0], pair[1]);
       }
     }
@@ -313,11 +436,8 @@ export function buildSettler(
     }
 
     if (statusCode !== undefined) {
-      ctx.status = statusCode;
+      return settleStatus(ctx, result, statusCode);
     }
-    if (result === undefined) {
-      return undefined;
-    }
-    return settleHandlerReturn(ctx as unknown as Context, result);
+    return settlePlain(ctx, result);
   };
 }

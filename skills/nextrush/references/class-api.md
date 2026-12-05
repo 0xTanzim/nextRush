@@ -18,45 +18,33 @@ import {
   Get, Post, Put, Delete, Patch, Head, Options, All,
 
   // Parameter decorators
-  Body, Param, Query, Header, Ctx, Req, Res,
-  createCustomParamDecorator,
+  Body, Param, Query, Header, Ctx, createParamDecorator,
 
   // Response decorators
   HttpCode, Redirect, SetHeader,
 
-  // Guards / interceptors / filters
-  UseGuard, UseInterceptor, Catch, UseFilter,
+  // Guards / interceptors / middleware / validation / filters
+  UseGuard, UseInterceptor, UseMiddleware, Catch, UseFilter, Validate, Validated,
 
   // Metadata readers
-  isController, getControllerMetadata, getRouteMetadata, getHttpCode,
+  getControllerMetadata, getCatchErrors, getModuleMetadata, normalizePath,
 
-  // Registration
-  registerControllers, registerModule, ControllerRegistry, buildRoutes,
-
-  // Module graph helpers
-  collectModuleControllers, collectModuleGraph, getModuleMetadata, isModule,
-
-  // Discovery
-  discoverControllers, getControllersFromResults, getErrorsFromResults,
-  FilesystemSource, MemorySource,
+  // Registration & zero-decorator builder
+  registerControllers, registerModule, defineController,
 
   // Lifecycle hooks (duck-typed — no decorator)
-  type OnInit, type OnShutdown,
-
-  // Diagnostics
-  getClassDiagnostics,
+  type OnInit, type OnRequestEnd, type OnShutdown,
 
   // Errors
-  ControllerError, ControllerResolutionError, DiscoveryError, GuardRejectionError,
-  NotAControllerError, NotAModuleError, RouteRegistrationError, MissingParameterError,
+  ClassError, ModuleCollisionError, DuplicateRouteError, GuardForbiddenError, ValidationError,
 
   // DI (re-exported from @nextrush/di)
-  Service, Repository, inject, container, createContainer,
+  CONTAINER, Service, Repository, Config, Injectable, Optional, inject, delay, container, createContainer,
 } from 'nextrush/class';
 ```
 
-Each import's meaning and exact signature is below. `nextrush/class` auto-loads `reflect-metadata`,
-so do **not** double-import it.
+Each import's meaning and signature is below. `nextrush/class` is zero-reflection — no `reflect-metadata`
+or `emitDecoratorMetadata` is required.
 
 ## Controller Decorator
 
@@ -123,19 +111,18 @@ default to `required: true`; query and header to `required: false`.
 ### Custom parameter decorators
 
 ```typescript
-import { createCustomParamDecorator } from 'nextrush/class';
+import { createParamDecorator } from 'nextrush/class';
 
-const CurrentUser = createCustomParamDecorator((ctx) => ctx.state.user, { required: false });
+const CurrentUser = createParamDecorator((_data, ctx) => ctx.state.user);
 
 @Controller('/users')
 class UsersController {
   @Get('/me')
-  profile(@CurrentUser user: User) { return user; }  // NOTE: no parentheses
+  profile(@CurrentUser() user: User) { return user; }
 }
 ```
 
-The factory returns a **parameter decorator used directly** (`@CurrentUser`, not `@CurrentUser()`).
-Options mirror `@Param`: `{ transform?, required? }`. Sync or async extractor.
+The factory takes `(data, ctx) => unknown` and returns `(data?: TData) => DualParameterDecorator` (works in both Stage 3 and legacy TypeScript decorators).
 
 ## Service & DI (from @nextrush/di)
 
@@ -150,12 +137,18 @@ class UserService {
 
 @Controller('/users')
 class UsersController {
-  constructor(private users: UserService) {}  // resolved by type automatically
+  static readonly inject = [UserService] as const;
+  private readonly users: UserService;
+
+  constructor(users: UserService) {
+    this.users = users;
+  }
 }
 ```
 
-`@inject(token)` overrides a parameter's token; `@Optional()` allows `undefined` for a missing
-dependency; `delay(() => B)` breaks circular references.
+Use `static readonly inject = [...] as const`, `@inject(token)` / `@Optional()`, or let `@nextrush/dev`
+synthesize `static readonly inject` from TypeScript types at build/dev time; `delay(() => B)` breaks circular references.
+`CONTAINER` injects the active request/compiled `Container` into factories or constructors cleanly without breaking module-visibility graphs.
 
 ### Scopes
 
@@ -198,90 +191,36 @@ class UsersModule {}
 class AppModule {}
 
 const app = createApp();
-await registerModule(app, AppModule, { prefix: '/api' });
+registerModule(app, AppModule, { prefix: '/api' });
 ```
 
-**Option types:** `imports`/`controllers`/`exports` are `Function[]`; `providers` is
-`ModuleProvider[]` — a bare class, or a config with exactly one of `useValue`/`useFactory`/`useClass`
-(plus optional `provide`, `inject`, `scope`). Class/factory providers default to `singleton`.
+**Option types:** `imports`/`controllers`/`exports` are arrays of module/controller/provider tokens; `providers` is
+`ModuleProvider[]` — a bare class, or `{ provide, useValue | useFactory | useClass, inject?, scope? }`.
+Factory dependencies are spread into `useFactory(...deps)`. Class/factory providers default to `singleton`.
 
-**`registerModule(app, RootModule, options?)`** walks `imports` post-order, dedupes diamond imports,
-guards import cycles (`NotAModuleError` on a non-module), registers each module's providers into one
-container, then hands the flattened controllers to the shared `registerControllers` pipeline — so it
-inherits request scope, lifecycle-hook bridging, and eager validation.
-
-**`exports` is not an encapsulation boundary today** — every provider registered in a graph is
-resolvable everywhere in that graph. For true isolation use a separate call with `isolate: true`.
+**`registerModule(app, RootModule, options?)`** compiles the `@Module` graph synchronously, enforces
+module encapsulation visibility (`ModuleVisibilityError` on missing imports/exports, `ModuleCollisionError` on duplicate sibling module names), and mounts compiled routes into `app.router`.
 
 ## Controller Registration
 
-`registerControllers(app, options)` is the underlying registrar that `registerModule` delegates to.
+`registerControllers(app, controllers, options?)` compiles explicit controller classes and mounts them synchronously.
 
 ```typescript
-await registerControllers(app, {
-  root: './src',                              // scan a directory (auto-discovery)
-  controllers: [UsersController],             // or an explicit list — merged with root results
-  include: ['**/*.controller.ts'],            // globs (default), not regex
-  exclude: ['**/*.test.ts', '**/__tests__/**'], // globs (default), not regex
+registerControllers(app, [UsersController], {
   prefix: '/api',
   middleware: [myMiddleware],
-  container: customContainer,                 // default: app.container → global
-  isolate: false,                             // give this call its own fresh container
-  strict: false,                              // throw on discovery errors instead of logging
-  validate: true,                             // eagerly resolve every controller at boot
-  diagnostics: false,                         // collect a DiagnosticsReport (see below)
-  debug: false,
+  container: customContainer,
 });
 ```
 
 | Option | Type | Default | Meaning |
 | ------ | ---- | ------- | ------- |
-| `root` | `string` | — | Directory to scan (enables auto-discovery) |
-| `controllers` | `Function[]` | `[]` | Explicit classes, merged with `root` results |
-| `include` | `string[]` | `['**/*.controller.ts', '**/*.controller.js']` | Glob patterns |
-| `exclude` | `string[]` | tests / `node_modules` / `dist` | Glob patterns |
 | `prefix` | `string` | `''` | Route prefix |
 | `middleware` | `Middleware[]` | `[]` | Global middleware for all routes |
-| `container` | `Container` | `app.container` → global | DI container |
-| `isolate` | `boolean` | `false` | Fresh isolated container for this call |
-| `strict` | `boolean` | `false` | Throw on discovery errors |
-| `validate` | `boolean` | `true` | Eagerly resolve controllers at boot |
-| `diagnostics` | `boolean` | `false` | Collect the diagnostics report |
-| `debug` | `boolean` | `false` | Log to stderr |
+| `container` | `Container` | isolated new container | DI container |
+| `shortCircuitErrors` | `boolean` | `false` | Fast error short-circuit when true |
 
-**Discovery side-effect:** each matched file is dynamically `import()`-ed, running its top-level
-code. Use a narrow `root`/`include` or an explicit `controllers` list when a file has side-effects.
-Filesystem discovery is **Node-only**; on Bun/Deno/Edge use an explicit `controllers` list or a
-`MemorySource`.
-
-## Discovery
-
-```typescript
-import { discoverControllers, getControllersFromResults, getErrorsFromResults } from 'nextrush/class';
-
-const results = await discoverControllers({ root: './src' });  // DiscoveryResult[]
-const controllers = getControllersFromResults(results);
-const errors = getErrorsFromResults(results);
-```
-
-`registerControllers` accepts a `source` (a `DiscoverySource` with `discover(): ClassRef[]`). Two ship
-with the package:
-
-```typescript
-import { FilesystemSource, MemorySource, registerControllers } from 'nextrush/class';
-
-// Positional constructor: (root, include, exclude, debug)
-await registerControllers(app, {
-  source: new FilesystemSource('./dist', ['**/*.controller.js'], [], false),
-});
-
-// Explicit list source — great for tests and edge/serverless builds
-await registerControllers(app, {
-  source: new MemorySource([UsersController, BillingController]),
-});
-```
-
-`source` takes precedence over `root` and is incompatible with `controllers`.
+Zero-decorator alternative: `defineController(UsersController, { path: '/users', routes: [...] })`.
 
 ## Guards
 
@@ -377,47 +316,20 @@ error rethrows to the global error middleware.
 - A filter wraps the whole route handler (guards, params, handler, interceptors), not the middleware
 pipeline.
 
-## Lifecycle Hooks (duck-typed)
+## Lifecycle & Error Semantics
 
 ```typescript
-import type { OnInit, OnShutdown } from 'nextrush/class';
+import type { OnInit, OnShutdown, OnRequestEnd } from 'nextrush/class';
 
 @Service()
 class DatabaseService implements OnInit, OnShutdown {
-  async onInit() { await this.pool.connect(); }      // at app.ready(), dependency order
-  async onShutdown() { await this.pool.end(); }      // at app.close(), exact reverse order
+  async onInit() { await this.pool.connect(); }      // topological order via compiled.init()
+  async onShutdown() { await this.pool.end(); }      // reverse-topological order via compiled.dispose()
 }
 ```
 
-- **No decorator** — implement the plain method; the registrar detects it on the resolved instance.
-- Hooks are collected by walking the reachable service graph from registered controllers, so a
-service is included only if reachable (directly or transitively).
-- Register **before** `serve()`/`listen()`/`ready()`; `validate: false` disables controller-level hook
-detection; a rejecting `onInit` fails boot. App lifecycle ≠ per-request lifecycle.
-
-## Diagnostics
-
-```typescript
-import { registerControllers, getClassDiagnostics } from 'nextrush/class';
-
-await registerControllers(app, {
-  controllers: [UsersController],
-  diagnostics: true,                     // required — opt-in, zero-cost when off
-});
-
-const report = getClassDiagnostics(app); // DiagnosticsReport | undefined
-```
-
-`getClassDiagnostics(app)` is **synchronous**, takes the `Application`, and returns `undefined` when
-diagnostics were off. The report is a read-only snapshot:
-
-| Field | Type | Holds |
-| ----- | ---- | ----- |
-| `routes` | `RouteEntry[]` | `method`, `path` (prefix applied), `controller` |
-| `providers` | `ProviderEntry[]` | `token`, `dependencies` |
-| `duplicateRoutes` | `DuplicateRoute[]` | method+path collisions with `count` |
-| `circularDependencies` | `CircularDependency[]` | provider cycles |
-| `timings` | `TimingEntry[]` | bootstrap stage + ms |
+- **No decorator** — implement plain `onInit()`, `onShutdown()`, or per-request `onRequestEnd()` (`OnRequestEnd`).
+- Return `undefined` from an `@Catch()` filter without setting `ctx.responded` to let the error fall through to the global error handler.
 
 ## Request-Scope Pipeline Order (per matched route)
 

@@ -25,13 +25,13 @@ declare const __FALLBACK_VERSIONS__: Record<string, string> | undefined;
  * `toolchain` policy single-sources them, so they have no entry here.
  */
 const DEV_FALLBACK_VERSIONS: Record<string, string> = {
-  nextrush: '^3.1.0',
-  '@nextrush/types': '^3.1.0',
-  '@nextrush/class': '^3.1.0',
-  '@nextrush/dev': '^1.0.0',
-  '@nextrush/cors': '^3.1.0',
-  '@nextrush/body-parser': '^3.1.0',
-  '@nextrush/helmet': '^3.1.0',
+  nextrush: '^4.2.0',
+  '@nextrush/types': '^4.2.0',
+  '@nextrush/class': '^1.0.4',
+  '@nextrush/dev': '^1.1.4',
+  '@nextrush/cors': '^4.0.1',
+  '@nextrush/body-parser': '^4.1.0',
+  '@nextrush/helmet': '^4.0.1',
   '@nextrush/rate-limit': '^1.0.0',
   '@nextrush/compression': '^3.1.0',
   '@nextrush/request-id': '^1.0.0',

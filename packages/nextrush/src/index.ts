@@ -59,6 +59,7 @@
  * import { createApp, listen } from 'nextrush';
  * import { Controller, Get, Service, registerControllers } from 'nextrush/class';
  *
+ * @controller
  * @Service()
  * class UserService {
  *   findAll() { return [{ id: 1, name: 'Alice' }]; }
@@ -66,6 +67,7 @@
  *
  * @Controller('/users')
  * class UserController {
+ *   static readonly inject = [UserService] as const;
  *   constructor(private users: UserService) {}
  *
  *   @Get()
@@ -73,7 +75,7 @@
  * }
  *
  * const app = createApp();
- * await registerControllers(app, { root: './src' });
+ * registerControllers(app, [UserController]);
  * await listen(app, 8080);
  * ```
  */
@@ -91,16 +93,12 @@ import { createRouter as createDefaultRouter } from '@nextrush/router';
  * work out of the box.
  *
  * The functional `nextrush` entry is deliberately DI-free: it does NOT import or
- * attach a `@nextrush/di` container. Doing so would transitively load
- * `reflect-metadata` + tsyringe, making functional users pay a cost that belongs
- * only to the class-based paradigm (see NEW-1 in
- * docs/audits/class-based-master-audit.md).
+ * attach a `@nextrush/di` container. Functional users do not pay for class/DI
+ * abstractions unless they opt into `nextrush/class`.
  *
  * The container is bring-your-own: pass `options.container` to attach one. Class
  * users are unaffected — they import from `nextrush/class`, and
- * `registerControllers` supplies the global `@nextrush/di` container fallback
- * itself (`options.container ?? app.container ?? globalContainer`). See
- * docs/RFC/class-runtime/006-di-container-ownership.md.
+ * `registerControllers` / `registerModule` manage container ownership.
  *
  * Import `createApp` from `@nextrush/core` for a minimal engine where the router
  * is also bring-your-own.

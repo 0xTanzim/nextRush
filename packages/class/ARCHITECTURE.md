@@ -8,34 +8,29 @@
 | --- | --- |
 | **Package** | `@nextrush/class` |
 | **Layer** | `class` (top of the core stack — above `di`, below adapters/middleware/apps) |
-| **Depends on** | [`@nextrush/core`](../core) · [`@nextrush/router`](../router) (peer) · [`@nextrush/di`](../di) · [`@nextrush/errors`](../errors) · [`@nextrush/types`](../types) · `reflect-metadata` |
+| **Depends on** | [`@nextrush/core`](../core) · [`@nextrush/router`](../router) (peer) · [`@nextrush/di`](../di) · [`@nextrush/errors`](../errors) · [`@nextrush/types`](../types) |
 | **Depended on by** | [`nextrush`](../nextrush) (the `nextrush/class` subpath) and application code |
 | **Public entry** | `src/index.ts` (barrel — exports only) |
-| **Internal modules** | 57 files · 6,224 LOC · largest `discovery/discovery.ts` 281 LOC (under the 300 cap) |
-| **On the request hot path?** | **Yes** — built route handlers run per request (guards -> params -> interceptors -> handler -> filters); **zero reflection** on the request path (metadata is read once at bootstrap) |
-| **Runtime coupling** | Filesystem auto-discovery (`FilesystemSource`) and debug logging use Node APIs (`fs`, `process.stderr`); the decorator, DI, and request pipeline are runtime-agnostic |
-| **State model** | App-scoped — an immutable route graph + a controller-instance cache built at bootstrap, plus per-request child containers for `request` scope |
+| **Internal modules** | `decorators.ts`, `errors.ts`, `guard-context.ts`, `module-bootstrap.ts`, `param-invoker.ts`, `pipeline-stages.ts`, `response-settler.ts`, `route-compiler.ts`, `types.ts`, `validation.ts` |
+| **On the request hot path?** | **Yes** — Stack-First compiled handlers execute per request with zero reflection (`finishPlain`, `finishStatus`, fused `@Validate` + `@Body`, compact V8 hot helpers) |
+| **Runtime coupling** | None — 100% Web-standard JS/TS; zero `node:*` APIs and zero runtime dependencies |
+| **State model** | Boot-compiled route graph + compiled DI container |
 
 ## Responsibilities
 
 **This package owns:**
 
-- ✓ The **decorator surface** — `@Controller`, the route decorators (`@Get`/`@Post`/…), parameter decorators (`@Body`/`@Param`/`@Query`/`@Header`/`@Ctx`/`@Req`/`@Res` + `createCustomParamDecorator`), response decorators (`@HttpCode`/`@Redirect`/`@SetHeader`), and the cross-cutting decorators (`@UseGuard`/`@UseInterceptor`/`@UseFilter`/`@Catch`)
-- ✓ **Metadata storage and reading** — writing decorator metadata via `reflect-metadata` and reading it back for registration, introspection, and renderers (e.g. OpenAPI)
-- ✓ The **bootstrap pipeline** — discovery -> metadata extraction -> request-scope computation -> DI validation -> route building -> immutable graph -> router mount -> lifecycle bridging
-- ✓ The **per-request handler pipeline** — running guards, resolving the controller, binding parameters, running the interceptor onion, invoking the method, applying response metadata, and wrapping the whole thing in exception filters
-- ✓ **Request-scope bubbling** — computing each class's *effective* scope and choosing per-request-child vs memoized-singleton controller resolution
-- ✓ The **`@Module` grouping model** and `registerModule` graph walk (provider registration + flattened controller registration)
-- ✓ **Discovery** (`FilesystemSource` / `MemorySource`), **lifecycle bridging** (`OnInit`/`OnShutdown` into `app.ready()`/`app.close()`), and **opt-in diagnostics**
-- ✓ The **class-runtime error hierarchy** (`ControllerResolutionError`, `GuardRejectionError`, `MissingParameterError`, …)
+- ✓ The **decorator surface & builder** — `@Controller`, route decorators, parameter decorators (`createParamDecorator`), `@HttpCode`/`@Redirect`/`@SetHeader`, `@UseGuard`/`@UseInterceptor`/`@UseMiddleware`/`@UseFilter`/`@Catch`, `@Validate`/`@Validated`, OpenAPI metadata decorators, and zero-decorator `defineController`
+- ✓ **Zero-reflection registration** — WeakMap/Symbol metadata storage with synchronous `registerControllers(app, controllers, options?)` and `registerModule(app, RootModule, options?)`
+- ✓ **Route & pipeline compilation** — `compileRoute()` specializes each route into direct Tier 1/2/3 execution paths, fuses `@Validate({ body })` with `@Body()`, defers `createSlots()` past failing guards/validators, and enforces response-settlement + exception-filter invariants
+- ✓ **Typed validation & errors** — `ValidationError`, `GuardForbiddenError`, `DuplicateRouteError`, `ModuleCollisionError`, `ClassError`
 
 **This package does NOT own:**
 
-- ✗ The **DI container, decorators, scopes, and resolution** — owned by [`@nextrush/di`](../di) and re-exported here; scope semantics are defined there, not redefined here
-- ✗ The **`Application`, middleware composition, and `Context`** — owned by [`@nextrush/core`](../core); this package reads `app.router` / `app.container` and mounts routes
+- ✗ The **DI container, decorators, scopes, and compilation** — owned by [`@nextrush/di`](../di) and re-exported here
+- ✗ The **`Application`, middleware composition, and `Context`** — owned by [`@nextrush/core`](../core)
 - ✗ **Route matching / the segment trie** — owned by [`@nextrush/router`](../router)
-- ✗ The **HTTP error base classes** — owned by [`@nextrush/errors`](../errors); the class errors extend them
-- ✗ **Serving / the runtime adapter** — owned by [`@nextrush/runtime`](../runtime) and the adapters
+- ✗ **Filesystem controller scanning** — registration uses explicit `[Controller]` arrays or `@Module` graphs so `@nextrush/class` runs identically on Node, Bun, Deno, and Edge Workers
 
 ## Non-goals
 
@@ -59,7 +54,7 @@ Must remain:
 
 ## Position in the package hierarchy
 
-`class` sits at the top of the core stack. It is the one core package that composes several lower layers — the router it mounts onto, the container it resolves from, the errors it extends, and the shared types — plus `reflect-metadata` for decorator metadata.
+`class` sits at the top of the core stack with zero third-party dependencies (`reflect-metadata` is not required).
 
 ```mermaid
 block-beta
@@ -74,35 +69,23 @@ block-beta
     di["di"]
     cls["class (this package)"]
   end
-  block:deps
-    columns 3
-    coreDep["@nextrush/core + router\n(peer — app + router mounted onto)"]
-    diDep["@nextrush/di\n(DI, re-exported)"]
-    meta["reflect-metadata\n(decorator metadata)"]
-  end
-  cls --> coreDep
-  cls --> diDep
-  cls --> meta
   style cls fill:#2563eb,color:#fff,stroke:#1e40af
   style di fill:#e0e7ff,stroke:#6366f1
 ```
 
 > [!IMPORTANT]
 > Imports flow **downward only**. `@nextrush/class` imports from `core`, `router`, `di`, `errors`,
-> and `types`, and MUST NOT be imported by any of them (project-rules §1). It sits at the top of the
-> core stack precisely so it can compose all of them; adapters, middleware, and apps sit above it.
+> and `types`, and MUST NOT be imported by any of them or import `node:*`.
 
 **Dependency rules:**
-- **Allowed:** `class -> core / router / di / errors / types` · `class -> reflect-metadata`
-- **Forbidden:** `class -> adapters / middleware / extensions / nextrush` (any higher layer)
+- **Allowed:** `class -> core / router / di / errors / types`
+- **Forbidden:** `class -> reflect-metadata / node:* / adapters / middleware / extensions / nextrush`
 
 ---
 
 ## Overview
 
-The package answers one question end to end: *given classes annotated with decorators, how do we turn them into mounted routes whose handlers run guards, inject parameters, invoke the method, and map errors — without reading a single piece of decorator metadata on the request path?* The single organizing idea is a **two-phase split**: a **bootstrap phase** reads all reflection once and bakes an immutable route graph, and a **request phase** executes pre-built handlers with zero reflection.
-
-Decorators are deliberately inert. `@Controller`, `@Get`, `@Body`, `@UseGuard`, and the rest only write `reflect-metadata` onto the class or method (and `markInjectable` from [`@nextrush/di`](../di) so `@Controller` needs no `@Service`). Nothing executes until `registerControllers` (or `registerModule`) runs the bootstrap pipeline: it discovers controllers, extracts their metadata, computes each class's *effective* DI scope (request-scope bubbling), validates the DI graph, builds one handler per route, freezes an `ApplicationGraph`, mounts the routes on `app.router`, and bridges any `OnInit`/`OnShutdown` hooks into the app lifecycle.
+Decorators are inert metadata recorders backed by WeakMaps / Symbols (`static` or `Symbol.metadata`). Nothing executes until synchronous `registerControllers(app, controllers, options?)` or `registerModule(app, RootModule, options?)` compiles the DI graph (`@nextrush/di`), validates module visibility and sibling collisions, compiles specialized per-route handlers via `compileRoute()`, and mounts them onto `app.router`.
 
 At request time the built handler runs a fixed pipeline. Guards run first (per request, never hoisted); the controller is resolved (a memoized singleton by default, or from a fresh per-request child container when the controller is effectively request-scoped); parameters are bound from a plan computed at build time; the method is invoked through the interceptor onion when interceptors are declared; and response metadata (`@SetHeader`, `@HttpCode`, `@Redirect`) is applied. If the route declares exception filters, the whole handler is wrapped so a thrown error — from a guard, parameter binding, or the method — flows to the first matching `@Catch` filter, and an unmatched error propagates to the global error middleware.
 

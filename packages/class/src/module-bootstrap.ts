@@ -11,6 +11,7 @@ import {
   type Token,
 } from '@nextrush/di';
 import { getControllerMetadata, getModuleMetadata } from './decorators.js';
+import { ClassError, ModuleCollisionError } from './errors.js';
 import {
   compileRoute,
   isFilterClass,
@@ -36,8 +37,7 @@ let lifecycleExtCounter = 0;
  * Thrown at boot time when two controllers attempt to mount the exact same
  * `METHOD path` route (prevents silent shadowing bugs).
  */
-export class DuplicateRouteError extends Error {
-  readonly code = 'CLASS_DUPLICATE_ROUTE';
+export class DuplicateRouteError extends ClassError {
   readonly routeKey: string;
   readonly existingController: string;
   readonly duplicateController: string;
@@ -45,12 +45,12 @@ export class DuplicateRouteError extends Error {
   constructor(routeKey: string, existingController: string, duplicateController: string) {
     super(
       `Duplicate route "${routeKey}" declared by ${duplicateController} (already registered by ${existingController}).`,
+      'CLASS_DUPLICATE_ROUTE',
     );
     this.name = 'DuplicateRouteError';
     this.routeKey = routeKey;
     this.existingController = existingController;
     this.duplicateController = duplicateController;
-    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 
@@ -94,10 +94,13 @@ function collectProviderMeta(
   if (typeof input.provide === 'function') {
     discoveredClasses.add(input.provide as Constructor);
   }
-  if ('useClass' in input.provider) {
-    discoveredClasses.add(input.provider.useClass);
-  } else if ('useFactory' in input.provider && Array.isArray(input.provider.inject)) {
-    discoveredFactoryInjects.push(...input.provider.inject);
+  const { provider } = input;
+  if ('useClass' in provider) {
+    discoveredClasses.add(provider.useClass);
+  } else if ('useFactory' in provider && provider.inject !== undefined) {
+    for (const spec of provider.inject) {
+      discoveredFactoryInjects.push(spec);
+    }
   }
 }
 
@@ -105,10 +108,8 @@ function checkUsesRouteContext(
   classes: ReadonlySet<Constructor>,
   factoryInjects: readonly DependencySpec[],
 ): boolean {
-  for (let i = 0; i < factoryInjects.length; i++) {
-    const spec = factoryInjects[i]!;
-    const rawToken =
-      typeof spec === 'object' && spec !== null && 'token' in spec ? spec.token : spec;
+  for (const spec of factoryInjects) {
+    const rawToken = typeof spec === 'object' && 'token' in spec ? spec.token : spec;
     const tok = isDelayedToken(rawToken) ? unwrapDelayedToken(rawToken) : rawToken;
     if (tok === ROUTE_CONTEXT) return true;
   }
@@ -135,7 +136,7 @@ function mountRoute(
   const key = method.toLowerCase() as keyof AppLike;
   const methodFn = app[key];
   if (typeof methodFn === 'function') {
-    (methodFn as (p: string, h: RouteHandler) => unknown).call(app, path, handler);
+    Reflect.apply(methodFn, app, [path, handler]);
     return;
   }
   if (method === 'OPTIONS' && typeof app.router?.options === 'function') {
@@ -143,11 +144,12 @@ function mountRoute(
     return;
   }
   if (typeof app.route === 'function') {
-    (app.route as (m: HttpMethod, p: string, h: RouteHandler) => unknown)(method, path, handler);
+    app.route(method as never, path as never, handler as never);
     return;
   }
-  throw new Error(
-    `Cannot mount ${method} ${path}: target app does not implement app.${String(key)}() or app.route().`,
+  throw new ClassError(
+    `Cannot mount ${method} ${path}: target app does not implement app.${key}() or app.route().`,
+    'CLASS_UNSUPPORTED_APP',
   );
 }
 
@@ -181,6 +183,7 @@ export function registerModule(
   }
 
   const visited = new Map<Constructor, ModuleVisibilityNode>();
+  const seenModuleNames = new Map<string, Constructor>();
   const discoveredControllers: DiscoveredController[] = [];
   const moduleNames: string[] = [];
 
@@ -190,12 +193,18 @@ export function registerModule(
 
     const meta = getModuleMetadata(modCtor);
     if (!meta) {
-      throw new Error(
+      throw new ClassError(
         `Class ${modCtor.name || '<Anonymous>'} is not decorated with @Module(...).`,
+        'CLASS_MISSING_MODULE_METADATA',
       );
     }
 
     const name = modCtor.name || '<AnonymousModule>';
+    const prevWithSameName = seenModuleNames.get(name);
+    if (prevWithSameName !== undefined && prevWithSameName !== modCtor) {
+      throw new ModuleCollisionError(name);
+    }
+    seenModuleNames.set(name, modCtor);
     const providerTokens: Token[] = [];
     const controllerTokens: Token[] = [];
     const childImports: ModuleVisibilityNode[] = [];
@@ -229,8 +238,9 @@ export function registerModule(
     for (const ctrlCtor of meta.controllers ?? []) {
       const ctrlMeta = getControllerMetadata(ctrlCtor);
       if (!ctrlMeta) {
-        throw new Error(
+        throw new ClassError(
           `Controller ${ctrlCtor.name || '<Anonymous>'} in module "${name}" has no @Controller() or defineController() metadata.`,
+          'CLASS_MISSING_CONTROLLER_METADATA',
         );
       }
       if (!container.isRegistered(ctrlCtor)) {
@@ -265,6 +275,17 @@ export function registerControllers(
   controllers: readonly Constructor[],
   options: RegisterOptions = {},
 ): RegisteredApplication {
+  const ctrlInput: unknown = controllers;
+  if (!Array.isArray(ctrlInput)) {
+    const isV3Root = typeof ctrlInput === 'object' && ctrlInput !== null && 'root' in ctrlInput;
+    throw new ClassError(
+      isV3Root
+        ? 'registerControllers(app, controllers, options?) no longer accepts { root } (v3 API removed). Pass [YourController] as an array, or call registerModule(app, RootModule, options) for @Module apps.'
+        : 'registerControllers(app, controllers, options?) expects an array of controller classes as the second argument.',
+      'CLASS_INVALID_ARGUMENTS',
+    );
+  }
+  const typedControllers = ctrlInput as readonly Constructor[];
   const container = options.container ?? createContainer();
   const discoveredClasses = new Set<Constructor>();
   const discoveredFactoryInjects: DependencySpec[] = [];
@@ -275,11 +296,12 @@ export function registerControllers(
   }
 
   const discovered: DiscoveredController[] = [];
-  for (const ctrlCtor of controllers) {
+  for (const ctrlCtor of typedControllers) {
     const meta = getControllerMetadata(ctrlCtor);
     if (!meta) {
-      throw new Error(
+      throw new ClassError(
         `Controller ${ctrlCtor.name || '<Anonymous>'} has no @Controller() or defineController() metadata.`,
+        'CLASS_MISSING_CONTROLLER_METADATA',
       );
     }
     if (!container.isRegistered(ctrlCtor)) {
@@ -381,15 +403,18 @@ function finalizeRegistration(
   // Bridge RFC-009 / RFC-022 lifecycle hooks into app.extend() / app.onClose() ONLY when hooks exist.
   if (compiled.hasLifecycleHooks) {
     if (typeof app.extend === 'function') {
-      const extName = `nextrush:class-lifecycle#${++lifecycleExtCounter}`;
+      const extName = `nextrush:class-lifecycle#${String(++lifecycleExtCounter)}`;
       app.extend({
         name: extName,
         setup: () => compiled.init(),
         destroy: async () => {
           const errors = await compiled.shutdown();
-          if (errors.length === 1) throw errors[0];
+          if (errors.length === 1) throw errors[0] ?? new Error('Service shutdown hook failed');
           if (errors.length > 1) {
-            throw new AggregateError(errors, `${errors.length} service shutdown hooks failed`);
+            throw new AggregateError(
+              errors,
+              `${String(errors.length)} service shutdown hooks failed`,
+            );
           }
         },
       });

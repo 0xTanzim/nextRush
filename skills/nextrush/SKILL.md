@@ -129,7 +129,12 @@ class UserService {
 
 @Controller('/users')
 class UserController {
-  constructor(private users: UserService) {}
+  static readonly inject = [UserService] as const;
+  private readonly users: UserService;
+
+  constructor(users: UserService) {
+    this.users = users;
+  }
 
   @Get('/:id')
   findById(@Param('id', { transform: Number }) id: number) {
@@ -147,11 +152,11 @@ class UserController {
 const app = createApp();
 app.use(errorHandler());
 app.use(bodyParser());
-await registerControllers(app, { root: './src', prefix: '/api' });
+registerControllers(app, [UserController], { prefix: '/api' });
 await serve(app, { port: 8080 });
 ```
 
-Class exports live under `nextrush/class` (or `@nextrush/class`). Functional entry does **not** pull DI/`reflect-metadata`.
+Class exports live under `nextrush/class` (or `@nextrush/class`). Functional entry does **not** pull DI (`@nextrush/class` / `@nextrush/di`). Zero `reflect-metadata` required.
 
 ## Context (accurate surface)
 
@@ -458,14 +463,14 @@ extensions: @nextrush/websocket  @nextrush/events
 1. `errorHandler` must be outermost.
 2. `ctx.body` empty without body-parser (or multipart for uploads).
 3. Route order: `/users/list` before `/users/:id`.
-4. `registerControllers({ root })` is cwd-relative.
+4. `registerControllers(app, [ControllerA, ...], options?)` and `registerModule(app, AppModule, options?)` are synchronous — call before `serve()` / `listen()`.
 5. Functional `createApp` is DI-free by design — class path uses `nextrush/class`.
 6. Serverless: never `createApp()` inside the exported handler.
 7. `ctx.runtime === 'node'` false on Lambda/edge adapters — use `ctx.platform`.
 8. Next.js mount mismatch: routes registered without the `/api` prefix the URL has (or vice versa) → 404 + dev warning from `handle()`.
 9. WebSocket needs both `app.use(wss.upgrade())` **and** `wss.attach(server)`.
 10. `validate()` throws `ValidationError` (400 by default, overridable with `errorStatus: 422`, `createValidate({ errorStatus })`, or `errorHandler({ validationErrorStatus: 422 })`) — needs `errorHandler`.
-11. Do not double-import `reflect-metadata` (class package already loads it).
+11. Zero `reflect-metadata` or `emitDecoratorMetadata` needed: declare DI dependencies with `static readonly inject = [...] as const`, `@inject(Token)`, or `@nextrush/dev` AST synthesis.
 12. Edge: no filesystem, no long sockets; prefer SSE over WS.
 
 ## When to load references

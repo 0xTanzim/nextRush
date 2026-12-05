@@ -1,6 +1,6 @@
 # @nextrush/di — Architecture
 
-> Internal design of the DI container: how it wraps `tsyringe`, maps the three scopes to lifecycles, backs `request` scope with a per-request child container, and turns resolution failures into actionable errors. This is the **canonical home for DI-scope facts** — `@nextrush/class` re-exports this package rather than redefining them.
+> Internal design of the zero-dependency, boot-compiled DI container: how `compile()` validates graphs and module visibility, maps scopes (`singleton`, `transient`, `request`) to execution plans (Plan A/B/C/D), runs `OnInit` / `OnRequestEnd` / `OnShutdown` lifecycles, and turns resolution failures into actionable errors.
 
 ## At a glance
 
@@ -8,54 +8,48 @@
 | --- | --- |
 | **Package** | `@nextrush/di` |
 | **Layer** | `di` (above `runtime`, below `class`) |
-| **Depends on** | `@nextrush/types` (contract, types only) · `tsyringe` · `reflect-metadata` (runtime) |
+| **Depends on** | Zero runtime dependencies (`@nextrush/types` types-only at compile time) |
 | **Depended on by** | `@nextrush/class` (re-exports it), and any app resolving from a container |
 | **Public entry** | `src/index.ts` (barrel — exports only) |
-| **Internal modules** | 9 files · 987 LOC · largest `container.ts` 290 LOC (under the 300 cap) |
-| **On the request hot path?** | **Partial** — singleton graphs resolve once at startup; `request`-scoped services resolve per request via a child container |
-| **Runtime coupling** | None — `tsyringe` + `reflect-metadata` only; no `node:*` / runtime globals |
-| **State model** | App-scoped — the container holds singleton instances + per-request child containers for `request` scope |
+| **Internal modules** | `compiler.ts`, `container.ts`, `decorators.ts`, `errors.ts`, `graph-analyzer.ts`, `lifecycle.ts`, `metadata.ts`, `route-planner.ts`, `thunk-compiler.ts`, `types.ts` |
+| **On the request hot path?** | **Partial** — singleton graphs resolve once at boot (Plan A); `request`-scoped routes use zero-slot trees (Plan B), per-route slot tables (Plan C), or scoped `CONTAINER` views (Plan D) |
+| **Runtime coupling** | None — pure Web-standard JS/TS; zero `node:*` / runtime globals |
+| **State model** | Boot-compiled immutable plan + singleton slots + per-request scoped instances when needed |
 
 ## Responsibilities
 
 **This package owns:**
 
-- ✓ The **container implementation** — a `tsyringe` wrapper implementing the `Container` contract (`register` / `resolve` / `bootstrap` / `createChild` / …)
-- ✓ The **service decorators** — `@Service`, `@Repository`, `@Config`, `@Injectable`, and the parameter decorators `@inject`, `@Optional`, plus `delay()`
-- ✓ The **scope model** — mapping `singleton` / `transient` / `request` onto `tsyringe` lifecycles (the canonical DI-scope reference)
-- ✓ **Resolution safety** — O(1) circular-dependency detection and classification of `tsyringe` failures into typed errors
-- ✓ **Metadata read/write** — writing service/scope/optional metadata via `reflect-metadata` and reading it back for discovery
-- ✓ The **DI error hierarchy** — `DIError`, `DependencyResolutionError`, `CircularDependencyError`, `InvalidProviderError`
+- ✓ The **boot-compiled container** (`container` / `createContainer` / `compile()`) implementing registration, dynamic `resolve()`, lifecycle (`init()`, `dispose()`), and per-route plan compilation (`compileRoutePlan()`)
+- ✓ **Zero-reflection metadata** — `static readonly inject`, `@inject(token)`, `@Optional()`, `delay()`, and dual Stage 3 / legacy decorators (`@Service`, `@Repository`, `@Config`, `@Injectable`)
+- ✓ **Graph & module visibility analysis** — cycle detection, missing-dependency diagnostics, request-scope bubbling, and module encapsulation checks (`ModuleVisibilityError`)
+- ✓ **Lifecycle orchestration** — topological `OnInit`, reverse-topological `OnShutdown`, and per-request `OnRequestEnd` teardown (with error aggregation / `SuppressedError`)
+- ✓ The **DI error hierarchy** — `DIError`, `DependencyResolutionError`, `CircularDependencyError`, `InvalidProviderError`, `MissingDependencyMetadataError`, `ModuleVisibilityError`, `TeardownTimeoutError`
 
 **This package does NOT own:**
 
-- ✗ The `Container` / `Scope` / `Provider` **type contract** — that lives in [`@nextrush/types`](../types) (the lowest package) so any layer can reference it
-- ✗ **Route/controller decorators** and the registration pipeline → [`@nextrush/class`](../class)
-- ✗ **Per-request child-container orchestration in the request lifecycle** — `class` decides *when* to create a child and resolve request-scoped controllers; `di` only provides `createChild()`
-- ✗ The `tsyringe` engine itself — construction, `design:paramtypes` reflection, and the lifecycle primitives are `tsyringe`'s
+- ✗ **Route/controller decorators** and HTTP handler compilation → [`@nextrush/class`](../class)
+- ✗ **AST synthesis of `static readonly inject`** from TypeScript constructor types → [`@nextrush/dev`](../dev)
 
 ## Non-goals
 
 The package intentionally does not:
 
-- Provide a module/encapsulation system (module-private providers) — that is `@nextrush/class`'s `@Module`
-- Auto-discover or scan the filesystem for services — discovery lives in `@nextrush/class`
-- Replace `tsyringe` with a bespoke resolver — it wraps it, adding contract, scopes, and error quality
-- Manage async service *lifecycles* (init/shutdown hooks) — only async *factory* resolution via `bootstrap()`
+- Depend on `tsyringe` or `reflect-metadata`
+- Auto-discover or scan the filesystem for services
 
 ## Constraints
 
 Must remain:
 
-- **Runtime-independent** — no `node:*` / `process` / runtime globals, so every adapter resolves identically
-- **Contract-driven** — implements the `Container` interface owned by `@nextrush/types`; the shape is shared, not local
+- **Runtime-independent & zero-dependency** — no `node:*` / `process` / runtime globals, no runtime npm dependencies
 - **ESM-only** — no CommonJS build
-- **Fail-loud on bad graphs** — a cycle or a missing token throws a typed, actionable error; it never resolves to a silent wrong value
+- **Fail-loud on bad graphs** — cycles, async non-singleton factories, module visibility violations, and missing tokens throw typed errors at boot
 - **Public API sealed** — the exported surface is semver-guarded (ADR-0005)
 
 ## Position in the package hierarchy
 
-`di` sits above `runtime` and below `class`. It is the only package in the core stack that carries runtime dependencies (`tsyringe` + `reflect-metadata`) — a sanctioned exception to the zero-dependency rule.
+`di` sits above `runtime` and below `class` with zero runtime dependencies.
 
 ```mermaid
 block-beta
@@ -70,36 +64,23 @@ block-beta
     di["di (this package)"]
     cls["class"]
   end
-  block:deps
-    columns 2
-    contract["@nextrush/types<br/>Container / Scope / Provider contract"]
-    runtimeDeps["tsyringe + reflect-metadata<br/>(runtime engine, wrapped)"]
-  end
-  di --> contract
-  di --> runtimeDeps
   cls --> di
   style di fill:#2563eb,color:#fff,stroke:#1e40af
   style cls fill:#e0e7ff,stroke:#6366f1
 ```
 
 > [!IMPORTANT]
-> Imports flow **downward only**. `@nextrush/di` imports from `@nextrush/types` (plus its two runtime
-> deps) and MUST NOT import from `class`, adapters, middleware, or any higher layer (project-rules §1).
-> It sits below `class` precisely so `class` can re-export it and drive the container.
+> Imports flow **downward only**. `@nextrush/di` MUST NOT import from `class`, adapters, middleware, or `node:*`.
 
 **Dependency rules:**
-- **Allowed:** `di → @nextrush/types` · `di → tsyringe` · `di → reflect-metadata`
-- **Forbidden:** `di → class / adapters / middleware / extensions` (any higher or sibling layer)
+- **Allowed:** `di → @nextrush/types` (types only)
+- **Forbidden:** `di → tsyringe / reflect-metadata / class / adapters / middleware / node:*`
 
 ---
 
 ## Overview
 
-The package answers one question on the resolution path: *given a token, what instance should the caller get, built with its dependencies, shared according to its scope — and if that's impossible, what actionable error explains why?* The single organizing idea is that **`di` is a thin, opinionated wrapper around `tsyringe`**: `tsyringe` does the construction and `design:paramtypes` reflection; `di` owns the *contract*, the *scope semantics*, and the *error quality* that `tsyringe` alone does not provide.
-
-Three concerns are layered on top of `tsyringe`. First, **a shared contract**: the `Container` / `Scope` / `Provider` types live in `@nextrush/types` (the lowest package) so `core` and `class` can reference "a container" without depending on `di`; `di` implements that interface. Second, **scope semantics**: the decorators write a `di:scope` metadata value, and `register()` maps `singleton` → `tsyringe`'s `registerSingleton`, `transient` → a plain registration, and `request` → `ContainerScoped` — which only yields a per-request instance when resolved from a child container. Third, **error quality**: `resolve()` tracks an O(1) resolution stack to catch cycles before the JS stack overflows, and classifies `tsyringe`'s opaque failure messages into `CircularDependencyError` vs `DependencyResolutionError`.
-
-The decorators are deliberately small. `@Service()` / `@Repository()` / `@Config()` write two pieces of metadata (service *type* and *scope*) and apply the matching `tsyringe` decorator; `@Injectable()` makes a class resolvable without service metadata; `markInjectable()` is the internal seam `@Controller` uses so `@nextrush/class` never touches `tsyringe` directly.
+`@nextrush/di` compiles provider graphs once at boot (`container.compile()`) into flat indexed slot thunks and per-route allocation plans (`Plan A` zero-cost singleton, `Plan B` inline recursive tree without slot allocation, `Plan C` indexed slot table for DAG/shared request dependencies + transient disposers, `Plan D` full scoped container view when `CONTAINER` is explicitly injected). Singletons run topological `onInit()` via `init()` and reverse-topological `onShutdown()` via `dispose()`. Per-request disposables (`OnRequestEnd`) run after response settlement with primary-error preservation (`SuppressedError`).
 
 ### Design principles
 

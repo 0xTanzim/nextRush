@@ -1,12 +1,7 @@
 /**
  * Resolution guard for the `nextrush/class` subpath's optional peer dependencies.
  *
- * `@nextrush/class`, `@nextrush/di`, and `reflect-metadata` are OPTIONAL peer dependencies of
- * `nextrush` (see docs/RFC/framework-composition/020-framework-composition-integrity.md) — a
- * functional-only install never resolves them. When a consumer imports `nextrush/class`
- * without having installed the peer, the resulting module-not-found error is opaque. This
- * module recognizes that specific failure and rewrites it into an actionable message naming
- * the missing package and the exact install command, without swallowing unrelated errors.
+ * `@nextrush/class` and `@nextrush/di` are optional peer dependencies of `nextrush`.
  */
 
 const MISSING_MODULE_PATTERN = /Cannot find (?:module|package) '(@nextrush\/class|@nextrush\/di)'/;

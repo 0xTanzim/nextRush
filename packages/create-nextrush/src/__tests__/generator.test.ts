@@ -34,18 +34,18 @@ describe('generateProject', () => {
       expect(tsconfig.compilerOptions.module).toBe('NodeNext');
     });
 
-    it('enables decorator options for class-based style', () => {
+    it('enables decorator options for class-based style without emitDecoratorMetadata', () => {
       const files = generateProject(createOptions({ style: 'class-based' }));
       const tsconfig = JSON.parse(files.get('tsconfig.json')!);
       expect(tsconfig.compilerOptions.experimentalDecorators).toBe(true);
-      expect(tsconfig.compilerOptions.emitDecoratorMetadata).toBe(true);
+      expect(tsconfig.compilerOptions.emitDecoratorMetadata).toBeUndefined();
     });
 
-    it('enables decorator options for full style', () => {
+    it('enables decorator options for full style without emitDecoratorMetadata', () => {
       const files = generateProject(createOptions({ style: 'full' }));
       const tsconfig = JSON.parse(files.get('tsconfig.json')!);
       expect(tsconfig.compilerOptions.experimentalDecorators).toBe(true);
-      expect(tsconfig.compilerOptions.emitDecoratorMetadata).toBe(true);
+      expect(tsconfig.compilerOptions.emitDecoratorMetadata).toBeUndefined();
     });
 
     it('does not enable decorators for functional style', () => {
@@ -269,12 +269,13 @@ describe('generateProject', () => {
       expect(entry).not.toContain("import 'reflect-metadata'");
     });
 
-    it('wires the root module with registerModule instead of filesystem discovery', () => {
+    it('wires the root module with synchronous registerModule instead of filesystem discovery', () => {
       const files = generateProject(createOptions({ style: 'class-based' }));
       const entry = files.get('src/index.ts')!;
       expect(entry).toContain("import { registerModule } from 'nextrush/class';");
       expect(entry).toContain("import { AppModule } from './app.module.js';");
-      expect(entry).toContain('await registerModule(app, AppModule');
+      expect(entry).toContain('registerModule(app, AppModule');
+      expect(entry).not.toContain('await registerModule');
       expect(entry).not.toContain('registerControllers');
       expect(entry).not.toContain('CONTROLLERS_ROOT');
       expect(entry).not.toContain('IS_DIST_RUNTIME');
@@ -344,10 +345,10 @@ describe('generateProject', () => {
       expect(service).toContain('new HttpError(404');
     });
 
-    it('includes reflect-metadata in dependencies', () => {
+    it('does not require reflect-metadata in dependencies', () => {
       const files = generateProject(createOptions({ style: 'class-based' }));
       const pkg = JSON.parse(files.get('package.json')!);
-      expect(pkg.dependencies['reflect-metadata']).toBeDefined();
+      expect(pkg.dependencies['reflect-metadata']).toBeUndefined();
     });
 
     it('includes @nextrush/class in dependencies (required optional peer for the class subpath)', () => {
@@ -398,10 +399,10 @@ describe('generateProject', () => {
       expect(controller).toContain('@Body');
     });
 
-    it('includes reflect-metadata in dependencies', () => {
+    it('does not require reflect-metadata in dependencies', () => {
       const files = generateProject(createOptions({ style: 'full' }));
       const pkg = JSON.parse(files.get('package.json')!);
-      expect(pkg.dependencies['reflect-metadata']).toBeDefined();
+      expect(pkg.dependencies['reflect-metadata']).toBeUndefined();
     });
 
     it('includes @nextrush/class in dependencies (required optional peer for the class subpath)', () => {
@@ -432,12 +433,13 @@ describe('generateProject', () => {
       expect(entry).not.toContain('const PORT = Number(process.env.PORT) || 8080;');
     });
 
-    it('wires the root module with registerModule instead of filesystem discovery', () => {
+    it('wires the root module with synchronous registerModule instead of filesystem discovery', () => {
       const files = generateProject(createOptions({ style: 'full' }));
       const entry = files.get('src/index.ts')!;
       expect(entry).toContain("import { registerModule } from 'nextrush/class';");
       expect(entry).toContain("import { AppModule } from './app.module.js';");
-      expect(entry).toContain('await registerModule(app, AppModule');
+      expect(entry).toContain('registerModule(app, AppModule');
+      expect(entry).not.toContain('await registerModule');
       expect(entry).not.toContain('registerControllers');
       expect(entry).not.toContain('CONTROLLERS_ROOT');
       expect(entry).not.toContain('IS_DIST_RUNTIME');
@@ -561,13 +563,13 @@ describe('generateProject', () => {
       expect(tsconfig.compilerOptions.types).toBeUndefined();
     });
 
-    it('adds decorator flags to deno.json for class-based/full projects', () => {
+    it('adds experimentalDecorators to deno.json for class-based/full projects', () => {
       const files = generateProject(createOptions({ style: 'class-based', runtime: 'deno' }));
       const denoJson = JSON.parse(files.get('deno.json')!) as {
         compilerOptions: { experimentalDecorators?: unknown; emitDecoratorMetadata?: unknown };
       };
       expect(denoJson.compilerOptions.experimentalDecorators).toBe(true);
-      expect(denoJson.compilerOptions.emitDecoratorMetadata).toBe(true);
+      expect(denoJson.compilerOptions.emitDecoratorMetadata).toBeUndefined();
     });
 
     it('does not emit a deno.json for node/bun projects', () => {

@@ -2,11 +2,11 @@
  * NextRush Class-Based API — Decorators, DI, and Controllers
  *
  * Import from `nextrush/class` when using the class-based paradigm.
- * This entry point auto-loads `reflect-metadata` and re-exports all
- * DI, decorator, and controller APIs in a single import.
+ * This entry point re-exports all DI, decorator, and controller APIs in a
+ * single zero-reflection import (no `reflect-metadata` required).
  *
  * Functional users who only need `createApp` / `createRouter` should
- * import from `nextrush` (the default entry) — no reflect-metadata overhead.
+ * import from `nextrush` (the default entry).
  *
  * @packageDocumentation
  * @module nextrush/class
@@ -23,6 +23,7 @@
  *
  * @Controller('/users')
  * class UserController {
+ *   static readonly inject = [UserService] as const;
  *   constructor(private users: UserService) {}
  *
  *   @Get()
@@ -30,23 +31,14 @@
  * }
  *
  * const app = createApp();
- * await registerControllers(app, { root: './src' });
+ * registerControllers(app, [UserController]);
  * await listen(app, 8080);
  * ```
  */
 
-// ============================================
-// OPTIONAL-PEER LOADING (framework-composition-integrity)
-// ============================================
-// @nextrush/class, @nextrush/di, and reflect-metadata are OPTIONAL peer dependencies of
-// `nextrush` (see docs/RFC/framework-composition/020-framework-composition-integrity.md) — a
-// functional-only install never resolves them. A STATIC `export { X } from '@nextrush/class'`
-// would fail module LINKING (before any module body runs) with an opaque Node error the moment
-// that package is unresolvable — there is no way to catch a static specifier's resolution
-// failure from inside the module. So every RUNTIME (value) export below is loaded dynamically
-// and re-exported by re-assignment, letting this try/catch convert a missing-peer failure into
-// an actionable message. `export type` declarations stay static: type-only specifiers are
-// erased before runtime and never cause a module-resolution failure, so they are unaffected.
+// @nextrush/class and @nextrush/di are optional peer dependencies of `nextrush`.
+// Dynamic imports let this try/catch surface an actionable install error instead
+// of a raw module-linking failure; type-only re-exports remain static.
 import { describeMissingClassPeerError } from './class-peer-guard.js';
 
 type DiModule = typeof import('@nextrush/di');
@@ -63,43 +55,73 @@ try {
   throw guardedMessage ? new Error(guardedMessage, { cause: err }) : err;
 }
 
+export const CONTAINER = di.CONTAINER;
+export const CircularDependencyError = di.CircularDependencyError;
 export const Config = di.Config;
 export const container = di.container;
 export const createContainer = di.createContainer;
 export const delay = di.delay;
+export const DIError = di.DIError;
+export const DependencyResolutionError = di.DependencyResolutionError;
+export const hasPrototypeOnRequestEnd = di.hasPrototypeOnRequestEnd;
 export const inject = di.inject;
 export const Injectable = di.Injectable;
+export const InvalidProviderError = di.InvalidProviderError;
+export const MissingDependencyMetadataError = di.MissingDependencyMetadataError;
+export const ModuleVisibilityError = di.ModuleVisibilityError;
 export const Optional = di.Optional;
 export const Repository = di.Repository;
 export const Service = di.Service;
+export const TeardownTimeoutError = di.TeardownTimeoutError;
 
 export type {
   ClassProvider,
+  CompileOptions,
+  CompiledContainer,
+  CompiledRoutePlan,
   ConfigOptions,
+  Constructor,
   Container,
+  DelayedToken,
   FactoryProvider,
   Provider,
+  RequestScope,
+  RouteAllocationPlan,
+  RoutePlanOptions,
+  RouteScopedResolver,
   Scope,
   ServiceOptions,
+  ShutdownOptions,
   Token,
   ValueProvider,
 } from '@nextrush/di';
 
 export const All = cls.All;
 export const Body = cls.Body;
+export const Catch = cls.Catch;
+export const ClassError = cls.ClassError;
+export const compileRoute = cls.compileRoute;
+export const compileValidator = cls.compileValidator;
 export const Controller = cls.Controller;
+export const createParamDecorator = cls.createParamDecorator;
 export const defineController = cls.defineController;
 export const Module = cls.Module;
+export const ModuleCollisionError = cls.ModuleCollisionError;
 export const Ctx = cls.Ctx;
 export const Delete = cls.Delete;
 export const Deprecated = cls.Deprecated;
 export const DuplicateRouteError = cls.DuplicateRouteError;
 export const Endpoint = cls.Endpoint;
 export const Get = cls.Get;
+export const getCatchErrors = cls.getCatchErrors;
+export const getControllerMetadata = cls.getControllerMetadata;
 export const GuardForbiddenError = cls.GuardForbiddenError;
 export const Head = cls.Head;
 export const Header = cls.Header;
 export const HttpCode = cls.HttpCode;
+export const isStandardSchema = cls.isStandardSchema;
+export const LazyGuardContext = cls.LazyGuardContext;
+export const normalizePath = cls.normalizePath;
 export const Options = cls.Options;
 export const Param = cls.Param;
 export const Patch = cls.Patch;
@@ -111,12 +133,12 @@ export const SetHeader = cls.SetHeader;
 export const Summary = cls.Summary;
 export const Tags = cls.Tags;
 export const UseGuard = cls.UseGuard;
-export const Catch = cls.Catch;
 export const UseFilter = cls.UseFilter;
 export const UseInterceptor = cls.UseInterceptor;
 export const UseMiddleware = cls.UseMiddleware;
 export const Validate = cls.Validate;
 export const Validated = cls.Validated;
+export const validated = cls.validated;
 export const ValidationError = cls.ValidationError;
 export const isOnInit = cls.isOnInit;
 export const isOnRequestEnd = cls.isOnRequestEnd;
@@ -134,13 +156,20 @@ export type {
   CompiledRoute,
   ControllerDefinitionInput,
   ControllerMetadata,
+  DualClassAndMethodDecorator,
+  DualClassDecorator,
+  DualMethodDecorator,
+  ErrorConstructor,
   ExceptionFilter,
   ExtensionLike,
+  FilterInput,
   GuardContext,
   GuardFn,
+  GuardInput,
   HttpMethod,
   Interceptor,
   InterceptorFn,
+  InterceptorInput,
   MiddlewareFn,
   ModuleMetadata,
   ModuleProviderInput,
@@ -149,6 +178,7 @@ export type {
   OnShutdown,
   ParamDescriptor,
   ParamSource,
+  ProviderRegistration,
   RedirectMetadata,
   RegisterOptions,
   RegisteredApplication,

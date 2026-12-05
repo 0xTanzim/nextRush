@@ -29,7 +29,7 @@ function formatStandardPath(
   if (!path || path.length === 0) return '';
   return path
     .map((segment) =>
-      typeof segment === 'object' && segment !== null && 'key' in segment
+      typeof segment === 'object' && 'key' in segment
         ? String(segment.key)
         : String(segment),
     )
@@ -81,7 +81,7 @@ export function normalizeValidationSpec(input: ValidationInput): ValidationTarge
   if (isStandardSchema(input)) {
     return { body: input };
   }
-  const hasAny = Boolean(input.body || input.query || input.params);
+  const hasAny = Boolean(input.body ?? input.query ?? input.params);
   if (!hasAny) {
     throw new Error(
       '@Validate(...) requires a Standard Schema or at least one of { body, query, params }.',
@@ -100,8 +100,9 @@ export interface ValidatedBag {
  * Reads coerced validated values stored on `ctx.state.validated` (RFC-004 v5).
  * Always returns an object (never `undefined`) with 0 allocation when unvalidated.
  */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters
 export function validated<T extends Partial<ValidatedBag> = ValidatedBag>(ctx: RouteContext): T {
-  const bag = ctx.state['validated'];
+  const bag = ctx.state.validated;
   if (bag !== undefined && bag !== null && typeof bag === 'object') {
     return bag as T;
   }
@@ -152,12 +153,12 @@ function failValidation(
  * so every validated route shares ONE hidden class / Structure in V8 and JSC.
  */
 function ensureValidatedBag(ctx: RouteContext): ValidatedBag {
-  const existing = ctx.state['validated'];
+  const existing = ctx.state.validated;
   if (existing !== undefined && existing !== null && typeof existing === 'object') {
     return existing as ValidatedBag;
   }
   const bag: ValidatedBag = { body: undefined, query: undefined, params: undefined };
-  ctx.state['validated'] = bag;
+  ctx.state.validated = bag;
   return bag;
 }
 
@@ -179,39 +180,39 @@ function assignCtxBody(ctx: RouteContext, nextBody: unknown): void {
   }
 }
 
-function commitBody(ctx: RouteContext, value: unknown): void {
-  const existing = ctx.state['validated'];
+function commitBody(ctx: RouteContext, value: unknown, rawBody: unknown): void {
+  const existing = ctx.state.validated;
   if (existing !== undefined && existing !== null && typeof existing === 'object') {
     (existing as ValidatedBag).body = value;
   } else {
-    ctx.state['validated'] = { body: value, query: undefined, params: undefined };
+    ctx.state.validated = { body: value, query: undefined, params: undefined };
   }
-  if (ctx.body !== value) {
+  if (value !== rawBody) {
     assignCtxBody(ctx, value);
   }
 }
 
 function commitQuery(ctx: RouteContext, value: unknown): void {
-  const existing = ctx.state['validated'];
+  const existing = ctx.state.validated;
   if (existing !== undefined && existing !== null && typeof existing === 'object') {
     (existing as ValidatedBag).query = value;
   } else {
-    ctx.state['validated'] = { body: undefined, query: value, params: undefined };
+    ctx.state.validated = { body: undefined, query: value, params: undefined };
   }
 }
 
 function commitParams(ctx: RouteContext, value: unknown): void {
-  const existing = ctx.state['validated'];
+  const existing = ctx.state.validated;
   if (existing !== undefined && existing !== null && typeof existing === 'object') {
     (existing as ValidatedBag).params = value;
   } else {
-    ctx.state['validated'] = { body: undefined, query: undefined, params: value };
+    ctx.state.validated = { body: undefined, query: undefined, params: value };
   }
 }
 
 type StandardInterface = StandardSchemaV1['~standard'];
 
-export type ValidationOutcome = void | typeof VALIDATION_ABORTED;
+export type ValidationOutcome = undefined | typeof VALIDATION_ABORTED;
 export type CompiledValidatorFn = (
   ctx: RouteContext,
 ) => ValidationOutcome | Promise<ValidationOutcome>;
@@ -220,24 +221,41 @@ export type CompiledValidatorFn = (
 async function finishBodyAsync(
   ctx: RouteContext,
   pending: PromiseLike<StandardSchemaResult<unknown>>,
+  rawBody: unknown,
   errorStatus: number,
   shortCircuit: boolean,
 ): Promise<ValidationOutcome> {
   const res = await pending;
   if (res.issues) return failValidation(ctx, 'body', res.issues, errorStatus, shortCircuit);
-  commitBody(ctx, res.value);
+  commitBody(ctx, res.value, rawBody);
+  return undefined;
 }
 
-async function readAndValidateBodyAsync(
+function validateRawBody(
+  rawBody: unknown,
+  ctx: RouteContext,
+  bodyStd: StandardInterface,
+  errorStatus: number,
+  shortCircuit: boolean,
+): ValidationOutcome | Promise<ValidationOutcome> {
+  const res = bodyStd.validate(rawBody);
+  if (isThenableResult(res)) {
+    return finishBodyAsync(ctx, res, rawBody, errorStatus, shortCircuit);
+  }
+  if (res.issues) return failValidation(ctx, 'body', res.issues, errorStatus, shortCircuit);
+  commitBody(ctx, res.value, rawBody);
+  return undefined;
+}
+
+function readAndValidateBodyAsync(
   ctx: RouteContext,
   bodyStd: StandardInterface,
   errorStatus: number,
   shortCircuit: boolean,
 ): Promise<ValidationOutcome> {
-  const rawBody = await ctx.readBody!();
-  const res = await bodyStd.validate(rawBody);
-  if (res.issues) return failValidation(ctx, 'body', res.issues, errorStatus, shortCircuit);
-  commitBody(ctx, res.value);
+  return ctx
+    .readBody!()
+    .then((rawBody) => validateRawBody(rawBody, ctx, bodyStd, errorStatus, shortCircuit));
 }
 
 async function finishQueryAsync(
@@ -249,6 +267,7 @@ async function finishQueryAsync(
   const res = await pending;
   if (res.issues) return failValidation(ctx, 'query', res.issues, errorStatus, shortCircuit);
   commitQuery(ctx, res.value);
+  return undefined;
 }
 
 async function finishParamsAsync(
@@ -260,6 +279,7 @@ async function finishParamsAsync(
   const res = await pending;
   if (res.issues) return failValidation(ctx, 'params', res.issues, errorStatus, shortCircuit);
   commitParams(ctx, res.value);
+  return undefined;
 }
 
 /**
@@ -324,6 +344,7 @@ async function resumeMultiAsync(
   if (paramsStd !== undefined) {
     bag.params = finalParams;
   }
+  return undefined;
 }
 
 /**
@@ -342,14 +363,13 @@ export function compileValidator(
 ): CompiledValidatorFn {
   const errorStatus = options?.errorStatus ?? 400;
   if (!Number.isInteger(errorStatus) || errorStatus < 400 || errorStatus > 599) {
-    throw new Error(`@Validate errorStatus must be an HTTP 4xx/5xx integer (got ${errorStatus}).`);
+    throw new Error(`@Validate errorStatus must be an HTTP 4xx/5xx integer (got ${String(errorStatus)}).`);
   }
 
   const bodyStd = spec.body ? spec.body['~standard'] : undefined;
   const queryStd = spec.query ? spec.query['~standard'] : undefined;
   const paramsStd = spec.params ? spec.params['~standard'] : undefined;
 
-  // Fast Path 1: Body-only validator (most common POST/PUT/PATCH case)
   if (bodyStd !== undefined && queryStd === undefined && paramsStd === undefined) {
     return (ctx: RouteContext): ValidationOutcome | Promise<ValidationOutcome> => {
       if (ctx[BODY_READER] !== undefined && typeof ctx.readBody === 'function') {
@@ -361,14 +381,14 @@ export function compileValidator(
       }
       const res = bodyStd.validate(raw);
       if (isThenableResult(res)) {
-        return finishBodyAsync(ctx, res, errorStatus, shortCircuit);
+        return finishBodyAsync(ctx, res, raw, errorStatus, shortCircuit);
       }
       if (res.issues) return failValidation(ctx, 'body', res.issues, errorStatus, shortCircuit);
-      commitBody(ctx, res.value);
+      commitBody(ctx, res.value, raw);
+      return undefined;
     };
   }
 
-  // Fast Path 2: Query-only validator (never touches ctx.body / ctx.readBody)
   if (queryStd !== undefined && bodyStd === undefined && paramsStd === undefined) {
     return (ctx: RouteContext): ValidationOutcome | Promise<ValidationOutcome> => {
       const res = queryStd.validate(ctx.query);
@@ -377,10 +397,10 @@ export function compileValidator(
       }
       if (res.issues) return failValidation(ctx, 'query', res.issues, errorStatus, shortCircuit);
       commitQuery(ctx, res.value);
+      return undefined;
     };
   }
 
-  // Fast Path 3: Params-only validator (never touches ctx.body / ctx.readBody)
   if (paramsStd !== undefined && bodyStd === undefined && queryStd === undefined) {
     return (ctx: RouteContext): ValidationOutcome | Promise<ValidationOutcome> => {
       const res = paramsStd.validate(ctx.params);
@@ -389,10 +409,10 @@ export function compileValidator(
       }
       if (res.issues) return failValidation(ctx, 'params', res.issues, errorStatus, shortCircuit);
       commitParams(ctx, res.value);
+      return undefined;
     };
   }
 
-  // Multi-target validator: resumes cleanly from the exact async stage (no double validation).
   return (ctx: RouteContext): ValidationOutcome | Promise<ValidationOutcome> => {
     let bodyVal: unknown;
     let queryVal: unknown;
@@ -487,7 +507,7 @@ export function compileValidator(
       paramsVal = paramsRes.value;
     }
 
-    const existing = ctx.state['validated'];
+    const existing = ctx.state.validated;
     if (existing !== undefined && existing !== null && typeof existing === 'object') {
       const bag = existing as ValidatedBag;
       if (bodyStd !== undefined) {
@@ -497,12 +517,13 @@ export function compileValidator(
       if (queryStd !== undefined) bag.query = queryVal;
       if (paramsStd !== undefined) bag.params = paramsVal;
     } else {
-      ctx.state['validated'] = {
+      ctx.state.validated = {
         body: bodyStd !== undefined ? bodyVal : undefined,
         query: queryStd !== undefined ? queryVal : undefined,
         params: paramsStd !== undefined ? paramsVal : undefined,
       };
       if (bodyStd !== undefined && ctx.body !== bodyVal) assignCtxBody(ctx, bodyVal);
     }
+    return undefined;
   };
 }

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   Body,
   Catch,
+  ClassError,
   Controller,
   Ctx,
   Deprecated,
@@ -15,6 +16,7 @@ import {
   Header,
   HttpCode,
   Module,
+  ModuleCollisionError,
   ModuleVisibilityError,
   Param,
   Post,
@@ -33,6 +35,7 @@ import {
   Validate,
   Validated,
   ValidationError,
+  createParamDecorator,
   defineController,
   registerControllers,
   registerModule,
@@ -1365,7 +1368,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
           provide: REQ_IP,
           provider: {
             inject: [ROUTE_CONTEXT],
-            useFactory: (_c, ctx) => (ctx as RouteContext).get?.('x-forwarded-for') ?? '127.0.0.1',
+            useFactory: (ctx) => (ctx as RouteContext).get?.('x-forwarded-for') ?? '127.0.0.1',
           },
           options: { scope: 'request' },
         },
@@ -1579,6 +1582,241 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
 
     // Exiting `await using app` automatically invoked OnShutdown!
     assert.deepEqual(lifecycleLog, ['shutdown-ok']);
+  });
+
+  it('supports createParamDecorator, ClassError .code, v3 { root } migration error, and Stage 3 invalid target guards', () => {
+    const UserClaim = createParamDecorator<string, unknown>((claim, ctx) => {
+      const user = ctx.state['user'] as Record<string, unknown> | undefined;
+      return user ? user[claim] : undefined;
+    });
+
+    @Controller('/custom-param')
+    class CustomParamCtrl {
+      @Get('/')
+      whoami(@UserClaim('role') role: unknown) {
+        return { role };
+      }
+    }
+
+    const mock = createMockApp();
+    registerControllers(mock.app, [CustomParamCtrl]);
+    const call = createMockCtx();
+    call.ctx.state['user'] = { role: 'admin' };
+    mock.dispatch('GET', '/custom-param', call.ctx);
+    assert.deepEqual(call.res.body, { role: 'admin' });
+
+    // v3 { root } object error gives actionable migration guidance + typed ClassError.code
+    assert.throws(
+      () => registerControllers(mock.app, { root: CustomParamCtrl } as unknown as never),
+      (err: unknown) =>
+        err instanceof ClassError &&
+        err.code === 'CLASS_INVALID_ARGUMENTS' &&
+        err.message.includes('registerModule'),
+    );
+
+    // Stage 3 invalid target guard on @Module and @Catch
+    assert.throws(
+      () =>
+        (Module({}) as unknown as (t: unknown, c: unknown) => void)(() => {}, {
+          kind: 'method',
+          name: 'bad',
+        }),
+      (err: unknown) => err instanceof ClassError && err.code === 'CLASS_INVALID_DECORATOR_TARGET',
+    );
+    assert.throws(
+      () =>
+        (Catch() as unknown as (t: unknown, c: unknown) => void)(() => {}, {
+          kind: 'method',
+          name: 'bad',
+        }),
+      (err: unknown) => err instanceof ClassError && err.code === 'CLASS_INVALID_DECORATOR_TARGET',
+    );
+  });
+
+  it('fails fast on sibling @Module name collision (H-6) and passes through @Catch no-op filters (H-7)', async () => {
+    const makePair = () => {
+      function buildA() {
+        @Module({})
+        class SharedMod {}
+        return SharedMod;
+      }
+      function buildB() {
+        @Module({})
+        class SharedMod {}
+        return SharedMod;
+      }
+      return [buildA(), buildB()] as const;
+    };
+    const [ModA, ModB] = makePair();
+
+    @Module({ imports: [ModA, ModB] })
+    class RootCollisionApp {}
+
+    const mock1 = createMockApp();
+    assert.throws(
+      () => registerModule(mock1.app, RootCollisionApp),
+      (err: unknown) => err instanceof ModuleCollisionError && err.moduleName === 'SharedMod',
+    );
+
+    // @Catch no-op logger returns undefined without writing a response -> falls through to fallback/rethrow
+    const seen: string[] = [];
+
+    @Catch()
+    class ObserveOnlyFilter implements ExceptionFilter {
+      catch(err: unknown) {
+        seen.push((err as Error).message);
+        return undefined;
+      }
+    }
+
+    @Controller('/filter-pass')
+    class FilterPassCtrl {
+      @Get('/boom')
+      @UseFilter(ObserveOnlyFilter)
+      boom() {
+        throw new Error('real-boom');
+      }
+
+      @Get('/async-boom')
+      @UseFilter(
+        new (class implements ExceptionFilter {
+          async catch(err: unknown) {
+            seen.push(`async:${(err as Error).message}`);
+            return undefined;
+          }
+        })(),
+      )
+      async asyncBoom() {
+        throw new Error('async-real-boom');
+      }
+    }
+
+    const mock2 = createMockApp();
+    registerControllers(mock2.app, [FilterPassCtrl]);
+
+    const c1 = createMockCtx();
+    assert.throws(
+      () => mock2.dispatch('GET', '/filter-pass/boom', c1.ctx),
+      (err: unknown) => err instanceof Error && err.message === 'real-boom',
+    );
+
+    const c2 = createMockCtx();
+    await assert.rejects(
+      async () => mock2.dispatch('GET', '/filter-pass/async-boom', c2.ctx),
+      (err: unknown) => err instanceof Error && err.message === 'async-real-boom',
+    );
+    assert.deepEqual(seen, ['real-boom', 'async:async-real-boom']);
+  });
+
+  it('blocks prototype-chain keys across @Param, @Query, and @Body (H-5) and preserves SuppressedError on disposal failure (C-4)', () => {
+    @Controller('/sec-keys')
+    class SecKeysCtrl {
+      @Post('/:toString')
+      echo(
+        @Param('toString') pProto: unknown,
+        @Query('constructor') qCtor: unknown,
+        @Body('__proto__') bProto: unknown,
+        @Param('id') id: unknown,
+      ) {
+        return { pProto, qCtor, bProto, id };
+      }
+
+      @Get('/param-proto/:p')
+      singleParamProto(@Param('toString') val: unknown) {
+        return { val };
+      }
+    }
+
+    const mock = createMockApp();
+    registerControllers(mock.app, [SecKeysCtrl]);
+
+    const c1 = createMockCtx({
+      method: 'POST',
+      params: { id: '42' },
+      query: { q: '1' },
+      body: JSON.parse('{"__proto__":{"admin":true}}'),
+    });
+    mock.dispatch('POST', '/sec-keys/:toString', c1.ctx);
+    assert.deepEqual(c1.res.body, {
+      pProto: undefined,
+      qCtor: undefined,
+      bProto: undefined,
+      id: '42',
+    });
+
+    const c2 = createMockCtx({ params: { p: 'x' } });
+    mock.dispatch('GET', '/sec-keys/param-proto/:p', c2.ctx);
+    assert.deepEqual(c2.res.body, { val: undefined });
+
+    // SuppressedError preservation when route throws AND OnRequestEnd throws
+    @Service({ scope: 'request' })
+    class BrokenDisposable {
+      onRequestEnd() {
+        throw new Error('cleanup-boom');
+      }
+    }
+
+    @Controller('/dispose-err')
+    class DisposeErrCtrl {
+      static readonly inject = [BrokenDisposable] as const;
+      constructor(private readonly res: BrokenDisposable) {}
+
+      @Get('/fail')
+      fail() {
+        void this.res;
+        throw new Error('route-boom');
+      }
+    }
+
+    const mock3 = createMockApp();
+    registerControllers(mock3.app, [DisposeErrCtrl], { providers: [BrokenDisposable] });
+    const c3 = createMockCtx();
+    assert.throws(
+      () => mock3.dispatch('GET', '/dispose-err/fail', c3.ctx),
+      (err: unknown) =>
+        typeof SuppressedError === 'function'
+          ? err instanceof SuppressedError &&
+            (err.error as Error).message === 'cleanup-boom' &&
+            (err.suppressed as Error).message === 'route-boom'
+          : err instanceof Error,
+    );
+  });
+
+  it('defers compact slot allocation past rejected guards and validators (H-2)', async () => {
+    let reqInstantiations = 0;
+
+    @Service({ scope: 'request' })
+    class ExpensiveReqService {
+      constructor() {
+        reqInstantiations++;
+      }
+      onRequestEnd() {}
+    }
+
+    @Controller('/h2-defer')
+    class H2DeferCtrl {
+      static readonly inject = [ExpensiveReqService] as const;
+      constructor(private readonly svc: ExpensiveReqService) {}
+
+      @Get('/guarded')
+      @UseGuard((g) => g.get('x-allow') === '1')
+      guarded() {
+        return { ok: true, svc: this.svc };
+      }
+    }
+
+    const mock = createMockApp();
+    registerControllers(mock.app, [H2DeferCtrl], { providers: [ExpensiveReqService] });
+
+    const denied = createMockCtx();
+    await mock.dispatch('GET', '/h2-defer/guarded', denied.ctx);
+    assert.equal(denied.res.status, 403);
+    assert.equal(reqInstantiations, 0);
+
+    const allowed = createMockCtx({ headersMap: { 'x-allow': '1' } });
+    await mock.dispatch('GET', '/h2-defer/guarded', allowed.ctx);
+    assert.equal(allowed.res.status, 200);
+    assert.equal(reqInstantiations, 1);
   });
 });
 

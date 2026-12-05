@@ -1,7 +1,9 @@
 import { describe, it } from 'vitest';
 import assert from 'node:assert/strict';
 import {
+  CONTAINER,
   CircularDependencyError,
+  DIError,
   DependencyResolutionError,
   InvalidProviderError,
   MissingDependencyMetadataError,
@@ -19,6 +21,7 @@ import {
   inject,
   isOnInit,
   isOnShutdown,
+  type Container,
   type ModuleVisibilityNode,
   type OnInit,
   type OnShutdown,
@@ -422,10 +425,10 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     c.register(
       REQ_LOGGER,
       {
-        inject: [REQ_ID],
+        inject: [CONTAINER, REQ_ID],
         useFactory: (scoped, id) => ({
           injectedId: id,
-          resolvedId: scoped.resolve(REQ_ID),
+          resolvedId: (scoped as Container).resolve(REQ_ID),
         }),
       },
       { scope: 'request' },
@@ -704,7 +707,7 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     // Register DB BEFORE CONFIG intentionally to prove topological async bootstrap ordering!
     c.register(DB, {
       inject: [CONFIG],
-      useFactory: async (_container, cfg) => {
+      useFactory: async (cfg) => {
         await Promise.resolve();
         return { url: (cfg as { url: string }).url, connected: true };
       },
@@ -728,7 +731,7 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     cDyn.register('BASE', { useValue: 10 });
     cDyn.register('DOUBLED', {
       inject: ['BASE'],
-      useFactory: (_c, base) => (base as number) * 2,
+      useFactory: (base) => (base as number) * 2,
     });
     assert.equal(cDyn.resolve('DOUBLED'), 20);
   });
@@ -787,10 +790,24 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     const scope = compiled.createRequestScope();
     compiled.resolveInRequest(TxUnitOfWork, scope);
 
-    // Sync hooks return undefined (0 Promise allocation!) and still run DbConn after TxUnitOfWork throws.
-    const res = compiled.disposeRequestScope(scope);
-    assert.equal(res, undefined);
+    // Still runs DbConn after TxUnitOfWork throws, and surfaces disposal error when no observer is provided.
+    assert.throws(
+      () => compiled.disposeRequestScope(scope),
+      (err: unknown) => err instanceof Error && err.message === 'tx rollback warning',
+    );
     assert.deepEqual(events, ['dispose:tx-throws', 'dispose:db']);
+
+    // With onDisposalError observer, error is reported non-fatally and sync fast path returns undefined.
+    const observed: Error[] = [];
+    const compiledWithObserver = c.compile({
+      onDisposalError: (err) => observed.push(err),
+    });
+    const scope2 = compiledWithObserver.createRequestScope();
+    compiledWithObserver.resolveInRequest(TxUnitOfWork, scope2);
+    const res = compiledWithObserver.disposeRequestScope(scope2);
+    assert.equal(res, undefined);
+    assert.equal(observed.length, 1);
+    assert.equal(observed[0]!.message, 'tx rollback warning');
   });
 
   it('hoists single-root request diamonds into CPU register (Plan B-SSA: mode=tree, slotCount=0)', () => {
@@ -1163,6 +1180,219 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     assert.equal(r2.orders.logger, r2.billing.logger);
     assert.equal(authInst, 2);
     assert.equal(loggerInst, 2);
+  });
+
+  it('unifies singleton instances across pre-compile resolve(), compile(), and CONTAINER factories (C-3)', () => {
+    let constructs = 0;
+    @Service({ scope: 'singleton' })
+    class SharedConfig {
+      readonly id = ++constructs;
+    }
+    const VIA_CONTAINER = Symbol('VIA_CONTAINER');
+
+    const c = createContainer();
+    c.register(SharedConfig, { useClass: SharedConfig });
+    const preResolved = c.resolve(SharedConfig);
+
+    c.register(
+      VIA_CONTAINER,
+      {
+        inject: [CONTAINER],
+        useFactory: (ctr) => (ctr as Container).resolve(SharedConfig),
+      },
+      { scope: 'request' },
+    );
+
+    const compiled = c.compile();
+    assert.equal(compiled.getSingleton(SharedConfig), preResolved);
+    assert.equal(constructs, 1);
+
+    const scope = compiled.createRequestScope();
+    const resolvedViaFactory = compiled.resolveInRequest(VIA_CONTAINER, scope);
+    assert.equal(resolvedViaFactory, preResolved);
+    assert.equal(constructs, 1);
+  });
+
+  it('rejects async useFactory in request/transient scope at compile() and runtime (C-5)', () => {
+    const cAsync = createContainer();
+    cAsync.register('ASYNC_REQ', { useFactory: async () => 'nope' }, { scope: 'request' });
+    assert.throws(
+      () => cAsync.compile(),
+      (err: unknown) => err instanceof InvalidProviderError,
+    );
+
+    const cThenable = createContainer();
+    cThenable.register('PROMISE_REQ', { useFactory: () => Promise.resolve('nope') }, { scope: 'request' });
+    const compiled = cThenable.compile();
+    const scope = compiled.createRequestScope();
+    assert.throws(
+      () => compiled.resolveInRequest('PROMISE_REQ', scope),
+      (err: unknown) => err instanceof InvalidProviderError,
+    );
+  });
+
+  it('disposes transient services & surfaces SuppressedError when block and disposal both throw (C-4)', async () => {
+    const events: string[] = [];
+
+    @Service({ scope: 'transient' })
+    class TransientHandle {
+      static seq = 0;
+      readonly id = ++TransientHandle.seq;
+      onRequestEnd() {
+        events.push(`transient:${this.id}`);
+      }
+    }
+
+    @Service({ scope: 'request' })
+    class FailingResource {
+      static readonly inject = [TransientHandle] as const;
+      constructor(readonly t: TransientHandle) {}
+      onRequestEnd() {
+        events.push('req-fail');
+        throw new Error('dispose failed');
+      }
+    }
+
+    const c = createContainer();
+    c.register(TransientHandle, { useClass: TransientHandle });
+    c.register(FailingResource, { useClass: FailingResource });
+
+    const compiled = c.compile();
+    assert.equal(compiled.hasRequestDisposers, true);
+
+    assert.throws(
+      () => {
+        using scope = compiled.createRequestScope();
+        compiled.resolveInRequest(FailingResource, scope);
+        throw new Error('handler failed');
+      },
+      (err: unknown) =>
+        typeof SuppressedError === 'function'
+          ? err instanceof SuppressedError &&
+            (err.error as Error).message === 'dispose failed' &&
+            (err.suppressed as Error).message === 'handler failed'
+          : err instanceof Error,
+    );
+
+    assert.deepEqual(events, ['req-fail', 'transient:1']);
+  });
+
+  it('throws CircularDependencyError for eager singleton delay() access, caches method bindings, and guards post-disposal proxies (H-1 / H-3)', () => {
+    class EagerSingleA {
+      static readonly inject = [delay(() => EagerSingleB)] as const;
+      constructor(readonly b: EagerSingleB) {
+        void b.ping();
+      }
+    }
+    class EagerSingleB {
+      static readonly inject = [EagerSingleA] as const;
+      constructor(readonly a: EagerSingleA) {}
+      ping() {
+        return 'pong';
+      }
+    }
+
+    const c1 = createContainer();
+    c1.register(EagerSingleA, { useClass: EagerSingleA });
+    c1.register(EagerSingleB, { useClass: EagerSingleB });
+    assert.throws(
+      () => c1.compile(),
+      (err: unknown) => err instanceof CircularDependencyError,
+    );
+
+    // Request delay(): stable bound method reference + post-disposal guard for both proxy & CONTAINER view
+    class ReqNodeA {
+      static readonly inject = [delay(() => ReqNodeB)] as const;
+      constructor(readonly b: ReqNodeB) {}
+    }
+    class ReqNodeB {
+      static readonly inject = [ReqNodeA] as const;
+      constructor(readonly a: ReqNodeA) {}
+      ping() {
+        return 'ok';
+      }
+    }
+    const LEAKED_CONTAINER = Symbol('LEAKED_CONTAINER');
+    const c2 = createContainer();
+    c2.register(ReqNodeA, { useClass: ReqNodeA }, { scope: 'request' });
+    c2.register(ReqNodeB, { useClass: ReqNodeB }, { scope: 'request' });
+    c2.register(
+      LEAKED_CONTAINER,
+      {
+        inject: [CONTAINER],
+        useFactory: (ctr) => ctr,
+      },
+      { scope: 'request' },
+    );
+
+    const compiled2 = c2.compile();
+    const scope = compiled2.createRequestScope();
+    const a = compiled2.resolveInRequest(ReqNodeA, scope);
+    assert.equal(a.b.ping === a.b.ping, true);
+    assert.equal(a.b.ping(), 'ok');
+
+    const leaked = compiled2.resolveInRequest<Container>(LEAKED_CONTAINER, scope);
+    compiled2.disposeRequestScope(scope);
+
+    assert.throws(
+      () => leaked.resolve(ReqNodeA),
+      (err: unknown) => err instanceof DIError && err.code === 'DI_SCOPE_DISPOSED',
+    );
+    assert.throws(
+      () => a.b.ping(),
+      (err: unknown) => err instanceof DIError && err.code === 'DI_SCOPE_DISPOSED',
+    );
+  });
+
+  it('injects active Container view into singleton and request-scoped useClass via static inject', async () => {
+    const c = createContainer();
+    c.register('CFG', { useValue: 'v4' });
+
+    class SingletonCtrl {
+      static readonly inject = [CONTAINER] as const;
+      constructor(readonly ctr: Container) {}
+    }
+
+    class PairCtrl {
+      static readonly inject = [CONTAINER, 'CFG'] as const;
+      constructor(
+        readonly ctr: Container,
+        readonly cfg: string,
+      ) {}
+    }
+
+    @Service({ scope: 'request' })
+    class ReqWithContainer {
+      static readonly inject = [CONTAINER] as const;
+      constructor(readonly ctr: Container) {}
+    }
+
+    c.register(SingletonCtrl, { useClass: SingletonCtrl });
+    c.register(PairCtrl, { useClass: PairCtrl });
+    c.register(ReqWithContainer, { useClass: ReqWithContainer });
+
+    const compiled = c.compile();
+    const s1 = compiled.getSingleton(SingletonCtrl);
+    assert.equal(typeof s1.ctr.resolve, 'function');
+    assert.equal(s1.ctr.resolve('CFG'), 'v4');
+
+    const s2 = compiled.getSingleton(PairCtrl);
+    assert.equal(s2.cfg, 'v4');
+    assert.equal(s2.ctr.resolve('CFG'), 'v4');
+
+    const scope = compiled.createRequestScope();
+    const reqInst = compiled.resolveInRequest(ReqWithContainer, scope);
+    assert.equal(reqInst.ctr.resolve('CFG'), 'v4');
+    assert.equal(reqInst.ctr.resolve(ReqWithContainer), reqInst);
+
+    const plan = compiled.compileRoutePlan([ReqWithContainer]);
+    const slots = plan.createSlots();
+    const planned = plan.getResolver<ReqWithContainer>(ReqWithContainer)(slots);
+    assert.equal(planned.ctr.resolve('CFG'), 'v4');
+    assert.equal(planned.ctr.resolve(ReqWithContainer), planned);
+
+    await compiled.disposeRequestScope(scope);
+    await plan.disposeSlots(slots);
   });
 });
 

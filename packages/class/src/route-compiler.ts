@@ -5,6 +5,7 @@ import type {
   Token,
 } from '@nextrush/di';
 import { normalizePath } from './decorators.js';
+import { ClassError } from './errors.js';
 import {
   buildFusedAction,
   buildFusedPlainHandler,
@@ -28,6 +29,7 @@ import {
 import {
   awaitAndDispose,
   buildSettler,
+  combineWithPrimaryError,
   finishPlain,
   finishPlainWithError,
   finishStatus,
@@ -49,6 +51,7 @@ import {
   type GuardInput,
   type InterceptorInput,
   type MiddlewareFn,
+  type ParamDescriptor,
   type RouteContext,
   type RouteDocMetadata,
   type RouteHandler,
@@ -81,7 +84,7 @@ function buildRouteDocMetadata(route: RouteMetadata): RouteDocMetadata | undefin
     if (v.spec.params) reqParams = v.spec.params;
   }
 
-  const hasRequest = Boolean(reqBody || reqQuery || reqParams);
+  const hasRequest = Boolean(reqBody ?? reqQuery ?? reqParams);
   if (!route.doc && !hasRequest) return undefined;
 
   return Object.freeze({
@@ -134,16 +137,13 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
   const rawFilters: FilterInput[] = [...route.filters, ...controllerMeta.filters, ...appFilters];
 
   const rootTokens: Token[] = [ctrlCtor];
-  for (let i = 0; i < rawGuards.length; i++) {
-    const g = rawGuards[i]!;
+  for (const g of rawGuards) {
     if (isGuardClass(g)) rootTokens.push(g);
   }
-  for (let i = 0; i < rawInterceptors.length; i++) {
-    const ic = rawInterceptors[i]!;
+  for (const ic of rawInterceptors) {
     if (isInterceptorClass(ic)) rootTokens.push(ic);
   }
-  for (let i = 0; i < rawFilters.length; i++) {
-    const f = rawFilters[i]!;
+  for (const f of rawFilters) {
     if (isFilterClass(f)) rootTokens.push(f);
   }
 
@@ -166,12 +166,23 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
   )[route.handlerName];
 
   if (typeof protoMethod !== 'function') {
-    throw new Error(
+    throw new ClassError(
       `Controller ${ctrlCtor.name} is missing route method "${String(route.handlerName)}".`,
+      'CLASS_MISSING_ROUTE_METHOD',
     );
   }
 
-  const invokeMethod = buildMethodInvoker(protoMethod, route.params);
+  const hasValidatedBody = route.validations.some((v) => v.spec.body !== undefined);
+  let effectiveParams = route.params;
+  if (hasValidatedBody && route.params.some((p) => p.source === 'body' && p.key === undefined)) {
+    effectiveParams = route.params.map((p): ParamDescriptor =>
+      p.source === 'body' && p.key === undefined
+        ? { index: p.index, source: 'validated', key: 'body' }
+        : p,
+    );
+  }
+
+  const invokeMethod = buildMethodInvoker(protoMethod, effectiveParams);
   const settle = buildSettler(route.statusCode, route.headers, route.redirect);
   const isPlainSettler = settle === settlePlain;
   const isStatusOnlySettler = route.statusCode !== undefined && !route.headers && !route.redirect;
@@ -196,7 +207,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
   const guardLen = compiledGuards.length;
   const valLen = compiledValidators.length;
   const icLen = compiledInterceptors.length;
-  const needsErrorBoundary = hasFilters || guardLen > 0 || valLen > 0;
+  const needsErrorBoundary = hasFilters || (!shortCircuitErrors && (guardLen > 0 || valLen > 0));
 
   let handler: RouteHandler;
 
@@ -204,6 +215,8 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     !needsErrorBoundary &&
     !needsSlotArray &&
     !hasDisposers &&
+    guardLen === 0 &&
+    valLen === 0 &&
     mwLen === 0 &&
     icLen === 0 &&
     (isPlainSettler || isStatusOnlySettler)
@@ -213,7 +226,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
         singletonController,
         controllerResolver,
         protoMethod,
-        route.params,
+        effectiveParams,
         invokeMethod,
       );
     } else {
@@ -222,20 +235,115 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
         singletonController,
         controllerResolver,
         protoMethod,
-        route.params,
+        effectiveParams,
         invokeMethod,
       );
       handler = (ctx: RouteContext) => finishStatus(ctx, runDirect(ctx), status);
     }
   } else {
+    const guardsNeedSlots = compiledGuards.some((g) => g.needsSlots);
+    const filtersNeedSlots = compiledFilters.some((f) => f.needsSlots);
+    const deferSlotsUntilAfterPreflight =
+      needsSlotArray &&
+      mwLen === 0 &&
+      fullCtxSlotId === undefined &&
+      !guardsNeedSlots &&
+      !filtersNeedSlots &&
+      (guardLen > 0 || valLen > 0);
+
     const runAction = buildFusedAction(
       singletonController,
       controllerResolver,
       protoMethod,
-      route.params,
+      effectiveParams,
       invokeMethod,
     );
     const runInterceptors = composeInterceptors(compiledInterceptors, runAction, needsSlotArray);
+    const handleError = needsErrorBoundary ? buildErrorHandler(compiledFilters) : undefined;
+    const allocateSlotsThenInterceptors: typeof runInterceptors = deferSlotsUntilAfterPreflight
+      ? (ctx) => {
+          const slots = createSlots();
+          if (!hasDisposers) {
+            return isPlainSettler
+              ? finishPlain(ctx, runInterceptors(ctx, slots))
+              : (() => {
+                  const res = runInterceptors(ctx, slots);
+                  return isPromiseLike(res) ? settleAsyncWithMeta(res, ctx, settle) : settle(ctx, res);
+                })();
+          }
+          let settled: unknown;
+          try {
+            const res = runInterceptors(ctx, slots);
+            if (isPromiseLike(res)) {
+              return handleError !== undefined
+                ? settleAsyncWithErrorAndDispose(
+                    res,
+                    ctx,
+                    slots,
+                    settle,
+                    handleError,
+                    disposeSlots,
+                  )
+                : settleAsyncWithDispose(res, ctx, slots, settle, disposeSlots);
+            }
+            settled = settle(ctx, res);
+          } catch (err) {
+            if (handleError !== undefined) {
+              try {
+                const handled = handleError(err, ctx, slots);
+                if (isPromiseLike(handled)) return awaitAndDispose(handled, slots, disposeSlots);
+                const d = disposeSlots(slots);
+                if (d !== undefined && isPromiseLike(d)) return waitDisposeAndReturn(d, handled);
+                return handled;
+              } catch (rethrowErr) {
+                let d: void | Promise<void>;
+                try {
+                  d = disposeSlots(slots);
+                } catch (disposalErr) {
+                  throw combineWithPrimaryError(rethrowErr, disposalErr);
+                }
+                if (d !== undefined && isPromiseLike(d)) return waitDisposeAndThrow(d, rethrowErr);
+                throw rethrowErr;
+              }
+            }
+            let d: void | Promise<void>;
+            try {
+              d = disposeSlots(slots);
+            } catch (disposalErr) {
+              throw combineWithPrimaryError(err, disposalErr);
+            }
+            if (d !== undefined && isPromiseLike(d)) return waitDisposeAndThrow(d, err);
+            throw err;
+          }
+          const d = disposeSlots(slots);
+          if (d !== undefined && isPromiseLike(d)) return waitDisposeAndReturn(d, settled);
+          return settled;
+        }
+      : runInterceptors;
+
+    if (deferSlotsUntilAfterPreflight) {
+      const runAfterGuards = composeValidators(
+        compiledValidators,
+        allocateSlotsThenInterceptors,
+        false,
+      );
+      const runPipeline = composeGuards(compiledGuards, runAfterGuards, shortCircuitErrors);
+      if (!handleError) {
+        handler = runPipeline;
+      } else {
+        handler = (ctx) => {
+          try {
+            const result = runPipeline(ctx);
+            if (isPromiseLike(result)) {
+              return result.then(undefined, (err: unknown) => handleError(err, ctx, undefined));
+            }
+            return result;
+          } catch (err) {
+            return handleError(err, ctx, undefined);
+          }
+        };
+      }
+    } else {
     const runAfterGuards = composeValidators(compiledValidators, runInterceptors, needsSlotArray);
     const runPipeline = composeGuards(compiledGuards, runAfterGuards, shortCircuitErrors);
     const runInner =
@@ -282,7 +390,12 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
             }
             settled = settle(ctx, result);
           } catch (err) {
-            const d = disposeSlots(slots);
+            let d: void | Promise<void>;
+            try {
+              d = disposeSlots(slots);
+            } catch (disposalErr) {
+              throw combineWithPrimaryError(err, disposalErr);
+            }
             if (d !== undefined && isPromiseLike(d)) return waitDisposeAndThrow(d, err);
             throw err;
           }
@@ -378,7 +491,12 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
               if (d !== undefined && isPromiseLike(d)) return waitDisposeAndReturn(d, handled);
               return handled;
             } catch (rethrowErr) {
-              const d = disposeSlots(slots);
+              let d: void | Promise<void>;
+              try {
+                d = disposeSlots(slots);
+              } catch (disposalErr) {
+                throw combineWithPrimaryError(rethrowErr, disposalErr);
+              }
               if (d !== undefined && isPromiseLike(d)) return waitDisposeAndThrow(d, rethrowErr);
               throw rethrowErr;
             }
@@ -388,6 +506,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
           return settled;
         };
       }
+    }
     }
   }
 

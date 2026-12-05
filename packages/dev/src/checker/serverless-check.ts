@@ -69,7 +69,7 @@ export function formatTopLevelAwaitWarning(entryFile: string, lines: number[]): 
     `Remedy: Pass an async factory to your handler instead of using top-level await:\n` +
     `  export const handler = createLambdaHandler(async () => {\n` +
     `    const app = createApp();\n` +
-    `    await registerControllers(app, ...);\n` +
+    `    registerControllers(app, [MyController]);\n` +
     `    return app;\n` +
     `  });\n`
   );

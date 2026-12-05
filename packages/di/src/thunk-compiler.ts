@@ -1,17 +1,24 @@
-import { InvalidProviderError } from './errors.js';
+import { CircularDependencyError, DIError, InvalidProviderError, formatToken } from './errors.js';
 import type { ProviderRecord } from './graph-analyzer.js';
-import { getPrototypeDisposerKind, hasPrototypeOnRequestEnd } from './lifecycle.js';
+import {
+  DISPOSED_SLOT_ARRAYS,
+  getPrototypeDisposerKind,
+  hasPrototypeOnRequestEnd,
+  trackDynamicTransientDisposable,
+  trackTransientDisposable,
+} from './lifecycle.js';
 import { isDelayedToken, unwrapDelayedToken } from './metadata.js';
-import type {
-  CompileOptions,
-  CompiledContainer,
-  Constructor,
-  Container,
-  InjectionDescriptor,
-  Provider,
-  RegisterOptions,
-  Scope,
-  Token,
+import {
+  CONTAINER,
+  type CompileOptions,
+  type CompiledContainer,
+  type Constructor,
+  type Container,
+  type InjectionDescriptor,
+  type Provider,
+  type RegisterOptions,
+  type Scope,
+  type Token,
 } from './types.js';
 
 /**
@@ -38,25 +45,55 @@ export type ArgBinding =
   | { readonly kind: 'ctx' }
   | { readonly kind: 'reg0' }
   | { readonly kind: 'reg1' }
+  | { readonly kind: 'container' }
   | { readonly kind: 'fn'; readonly fn: RawResolverFn };
 
+const EMPTY_DISPOSED_SLOTS: unknown[] = [];
+const ACTIVE_SCOPED_VIEWS = new WeakMap<unknown[], ScopedContainerView>();
+type BoundMethodFn = (...args: unknown[]) => unknown;
+const DELAYED_BOUND_FN_CACHE = new WeakMap<object, Map<PropertyKey, BoundMethodFn>>();
+
+export function invalidateScopedView(slots: unknown[]): void {
+  const view = ACTIVE_SCOPED_VIEWS.get(slots);
+  if (view) {
+    view.dispose();
+    ACTIVE_SCOPED_VIEWS.delete(slots);
+  }
+}
+
 /**
- * Monomorphic 3-field container view for request-scoped `FactoryProvider`s.
- * Replaces 8x `.bind()` (10 heap objects per factory call) with 1 tiny fixed-shape object.
+ * Monomorphic container view for request-scoped `FactoryProvider`s declaring `inject: [CONTAINER]`.
  */
 export class ScopedContainerView implements Container {
   private readonly _base: Container;
+  private readonly _compiledSingletons: ReadonlyMap<Token, unknown>;
   private readonly _rawResolvers: ReadonlyMap<Token, RawResolverFn>;
-  private readonly _slots: unknown[];
+  private _slots: unknown[];
+  private _disposed = false;
 
   constructor(
     base: Container,
+    compiledSingletons: ReadonlyMap<Token, unknown>,
     rawResolvers: ReadonlyMap<Token, RawResolverFn>,
     slots: unknown[],
   ) {
     this._base = base;
+    this._compiledSingletons = compiledSingletons;
     this._rawResolvers = rawResolvers;
     this._slots = slots;
+  }
+
+  private assertActive(): void {
+    if (this._disposed || DISPOSED_SLOT_ARRAYS.has(this._slots)) {
+      this._disposed = true;
+      this._slots = EMPTY_DISPOSED_SLOTS;
+      throw new DIError('Request scope has already been disposed', 'DI_SCOPE_DISPOSED');
+    }
+  }
+
+  dispose(): void {
+    this._disposed = true;
+    this._slots = EMPTY_DISPOSED_SLOTS;
   }
 
   register<T>(token: Token<T>, provider: Provider<T>, options?: RegisterOptions): this {
@@ -65,10 +102,20 @@ export class ScopedContainerView implements Container {
   }
 
   isRegistered(token: Token): boolean {
-    return this._base.isRegistered(token);
+    if (token === CONTAINER) return true;
+    return (
+      this._compiledSingletons.has(token) ||
+      this._rawResolvers.has(token) ||
+      this._base.isRegistered(token)
+    );
   }
 
   resolve<T>(token: Token<T>): T {
+    this.assertActive();
+    if (token === CONTAINER) return this as unknown as T;
+    if (this._compiledSingletons.has(token)) {
+      return this._compiledSingletons.get(token) as T;
+    }
     const compiledFn = this._rawResolvers.get(token);
     if (compiledFn) return compiledFn(this._slots) as T;
     return this._base.resolve(token);
@@ -79,6 +126,7 @@ export class ScopedContainerView implements Container {
   }
 
   resolveAll<T>(token: Token<T>): T[] {
+    this.assertActive();
     return this._base.resolveAll(token);
   }
 
@@ -103,23 +151,50 @@ export class ScopedContainerView implements Container {
   }
 }
 
+export function getOrCreateScopedView(
+  base: Container,
+  compiledSingletons: ReadonlyMap<Token, unknown>,
+  rawResolvers: ReadonlyMap<Token, RawResolverFn>,
+  slots: unknown[],
+): ScopedContainerView {
+  let view = ACTIVE_SCOPED_VIEWS.get(slots);
+  if (!view) {
+    view = new ScopedContainerView(base, compiledSingletons, rawResolvers, slots);
+    ACTIVE_SCOPED_VIEWS.set(slots, view);
+  }
+  return view;
+}
+
 /**
- * Creates a lazy forwarding Proxy for `delay(() => Target)` circular references.
+ * Creates a leak-free lazy forwarding Proxy for `delay(() => Target)` circular references.
  */
-export function createDelayedProxy(resolveTarget: () => object): object {
-  let cached: object | undefined;
+export function createDelayedProxy(
+  resolveTarget: () => object,
+  slotsToCheck?: unknown[],
+): object {
   const getTarget = (): object => {
-    if (cached !== undefined) return cached;
-    const resolved = resolveTarget();
-    cached = resolved;
-    return resolved;
+    if (slotsToCheck !== undefined && DISPOSED_SLOT_ARRAYS.has(slotsToCheck)) {
+      throw new DIError('Request scope has already been disposed', 'DI_SCOPE_DISPOSED');
+    }
+    return resolveTarget();
   };
 
   return new Proxy(Object.create(null) as object, {
     get(_target, prop) {
       const instance = getTarget();
-      const value = Reflect.get(instance, prop, instance);
-      return typeof value === 'function' ? value.bind(instance) : value;
+      const value: unknown = Reflect.get(instance, prop, instance);
+      if (typeof value !== 'function') return value;
+      let cache = DELAYED_BOUND_FN_CACHE.get(instance);
+      let bound = cache?.get(prop);
+      if (!bound) {
+        bound = (value as BoundMethodFn).bind(instance);
+        if (!cache) {
+          cache = new Map();
+          DELAYED_BOUND_FN_CACHE.set(instance, cache);
+        }
+        cache.set(prop, bound);
+      }
+      return bound;
     },
     set(_target, prop, value) {
       const instance = getTarget();
@@ -145,7 +220,8 @@ function bindingToFn(b: ArgBinding): RawResolverFn | undefined {
   if (b.kind === 'ctx') return CTX_RESOLVER;
   if (b.kind === 'reg0') return REG0_RESOLVER;
   if (b.kind === 'reg1') return REG1_RESOLVER;
-  return b.fn;
+  if (b.kind === 'fn') return b.fn;
+  return undefined;
 }
 
 function bindingToConst(b: ArgBinding): unknown {
@@ -165,11 +241,16 @@ export function buildArgBindings(
   contextToken?: Token,
   ssaReg0Token?: Token,
   ssaReg1Token?: Token,
+  resolvingSingletonChain?: readonly Token[],
+  containerResolver?: RawResolverFn,
 ): ArgBinding[] {
   return deps.map((dep): ArgBinding => {
     const delayed = isDelayedToken(dep.token);
     const targetToken = delayed ? unwrapDelayedToken(dep.token) : dep.token;
 
+    if (targetToken === CONTAINER) {
+      return containerResolver ? { kind: 'fn', fn: containerResolver } : { kind: 'container' };
+    }
     if (!records.has(targetToken)) {
       return { kind: 'const', value: undefined };
     }
@@ -194,6 +275,14 @@ export function buildArgBindings(
               return singletons.get(targetToken);
             }
             return createDelayedProxy(() => {
+              if (!singletons.has(targetToken)) {
+                if (resolvingSingletonChain && resolvingSingletonChain.length > 0) {
+                  const chain = resolvingSingletonChain.map(formatToken);
+                  chain.push(formatToken(targetToken));
+                  throw new CircularDependencyError(chain);
+                }
+                throw new CircularDependencyError([formatToken(targetToken)]);
+              }
               const resolved = singletons.get(targetToken);
               if (resolved === undefined || resolved === null || typeof resolved !== 'object') {
                 throw new InvalidProviderError(
@@ -209,17 +298,20 @@ export function buildArgBindings(
       return {
         kind: 'fn',
         fn: (slots, ctxValue, reg1) =>
-          createDelayedProxy(() => {
-            const resolver = resolverMap.get(targetToken);
-            const resolved = resolver ? resolver(slots, ctxValue, reg1) : undefined;
-            if (resolved === undefined || resolved === null || typeof resolved !== 'object') {
-              throw new InvalidProviderError(
-                targetToken,
-                'delay() target must resolve to an object instance',
-              );
-            }
-            return resolved;
-          }),
+          createDelayedProxy(
+            () => {
+              const resolver = resolverMap.get(targetToken);
+              const resolved = resolver ? resolver(slots, ctxValue, reg1) : undefined;
+              if (resolved === undefined || resolved === null || typeof resolved !== 'object') {
+                throw new InvalidProviderError(
+                  targetToken,
+                  'delay() target must resolve to an object instance',
+                );
+              }
+              return resolved;
+            },
+            Array.isArray(slots) ? slots : undefined,
+          ),
       };
     }
 
@@ -261,7 +353,8 @@ export function buildClassThunk(
     if (b0.kind === 'ctx') return (_s, ctxValue) => new RawCtor(ctxValue);
     if (b0.kind === 'reg0') return (reg0) => new RawCtor(reg0);
     if (b0.kind === 'reg1') return (_r0, _ctx, reg1) => new RawCtor(reg1);
-    const f0 = b0.fn;
+    const f0 = b0.kind === 'fn' ? b0.fn : undefined;
+    if (!f0) return () => new RawCtor(undefined);
     return useReg1
       ? (s, ctx, r1) => new RawCtor(f0(s, ctx, r1))
       : (s, ctx) => new RawCtor(f0(s, ctx));
@@ -472,57 +565,98 @@ export function buildClassThunk(
       };
 }
 
-/**
- * Compiles a FactoryProvider thunk that supports both `inject: [...]` arguments
- * and monomorphic `ScopedContainerView` resolution against active request slots.
- */
-export function buildFactoryThunk(
-  factory: (container: Container, ...deps: unknown[]) => unknown,
-  bindings: readonly ArgBinding[],
+function resolveContainerArg(
+  slots: unknown,
   baseContainer: Container,
+  compiledSingletons: ReadonlyMap<Token, unknown>,
+  rawResolvers: ReadonlyMap<Token, RawResolverFn>,
+  usesRequest: boolean,
+): Container {
+  if (usesRequest && Array.isArray(slots)) {
+    return getOrCreateScopedView(baseContainer, compiledSingletons, rawResolvers, slots);
+  }
+  return new ScopedContainerView(baseContainer, compiledSingletons, rawResolvers, []);
+}
+
+export function makeContainerArgResolver(
+  baseContainer: Container,
+  compiledSingletons: ReadonlyMap<Token, unknown>,
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
   usesRequest: boolean,
 ): RawResolverFn {
+  return (s) =>
+    resolveContainerArg(s, baseContainer, compiledSingletons, rawResolvers, usesRequest);
+}
+
+function rejectAsyncNonSingletonResult(token: Token, value: unknown): unknown {
+  if (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as { then?: unknown }).then === 'function'
+  ) {
+    throw new InvalidProviderError(
+      token,
+      'async useFactory (returning a Promise) is only supported for singleton scope',
+    );
+  }
+  return value;
+}
+
+/**
+ * Compiles a FactoryProvider thunk passing `inject: [...]` dependencies directly
+ * (`useFactory(...deps)`). Includes `CONTAINER` bindings when explicitly requested.
+ */
+export function buildFactoryThunk(
+  token: Token,
+  factory: (...deps: unknown[]) => unknown,
+  bindings: readonly ArgBinding[],
+  baseContainer: Container,
+  compiledSingletons: ReadonlyMap<Token, unknown>,
+  rawResolvers: ReadonlyMap<Token, RawResolverFn>,
+  usesRequest: boolean,
+  enforceSyncResult: boolean,
+): RawResolverFn {
+  const resolveBindingFn = (b: ArgBinding): RawResolverFn | undefined => {
+    if (b.kind === 'container') {
+      return (s) =>
+        resolveContainerArg(s, baseContainer, compiledSingletons, rawResolvers, usesRequest);
+    }
+    return bindingToFn(b);
+  };
+
   const count = bindings.length;
   if (count === 0) {
-    if (!usesRequest) return () => factory(baseContainer);
-    return (slots) =>
-      factory(
-        Array.isArray(slots)
-          ? new ScopedContainerView(baseContainer, rawResolvers, slots)
-          : baseContainer,
-      );
+    if (!enforceSyncResult) return () => factory();
+    return () => rejectAsyncNonSingletonResult(token, factory());
   }
 
   if (count === 1) {
-    const f0 = bindingToFn(bindings[0]!);
+    const f0 = resolveBindingFn(bindings[0]!);
     const v0 = bindingToConst(bindings[0]!);
-    if (!usesRequest) {
-      return (s, ctx, r1) => factory(baseContainer, f0 !== undefined ? f0(s, ctx, r1) : v0);
+    if (!enforceSyncResult) {
+      return (s, ctx, r1) => factory(f0 !== undefined ? f0(s, ctx, r1) : v0);
     }
     return (s, ctx, r1) =>
-      factory(
-        Array.isArray(s) ? new ScopedContainerView(baseContainer, rawResolvers, s) : baseContainer,
-        f0 !== undefined ? f0(s, ctx, r1) : v0,
-      );
+      rejectAsyncNonSingletonResult(token, factory(f0 !== undefined ? f0(s, ctx, r1) : v0));
   }
 
   if (count === 2) {
-    const f0 = bindingToFn(bindings[0]!);
+    const f0 = resolveBindingFn(bindings[0]!);
     const v0 = bindingToConst(bindings[0]!);
-    const f1 = bindingToFn(bindings[1]!);
+    const f1 = resolveBindingFn(bindings[1]!);
     const v1 = bindingToConst(bindings[1]!);
+    if (!enforceSyncResult) {
+      return (s, ctx, r1) =>
+        factory(f0 !== undefined ? f0(s, ctx, r1) : v0, f1 !== undefined ? f1(s, ctx, r1) : v1);
+    }
     return (s, ctx, r1) =>
-      factory(
-        usesRequest && Array.isArray(s)
-          ? new ScopedContainerView(baseContainer, rawResolvers, s)
-          : baseContainer,
-        f0 !== undefined ? f0(s, ctx, r1) : v0,
-        f1 !== undefined ? f1(s, ctx, r1) : v1,
+      rejectAsyncNonSingletonResult(
+        token,
+        factory(f0 !== undefined ? f0(s, ctx, r1) : v0, f1 !== undefined ? f1(s, ctx, r1) : v1),
       );
   }
 
-  const fns = bindings.map(bindingToFn);
+  const fns = bindings.map(resolveBindingFn);
   const vals = bindings.map(bindingToConst);
   return (s, ctx, r1) => {
     const args = new Array<unknown>(count);
@@ -530,11 +664,26 @@ export function buildFactoryThunk(
       const fn = fns[i];
       args[i] = fn !== undefined ? fn(s, ctx, r1) : vals[i];
     }
-    const view =
-      usesRequest && Array.isArray(s)
-        ? new ScopedContainerView(baseContainer, rawResolvers, s)
-        : baseContainer;
-    return factory(view, ...args);
+    const res = factory(...args);
+    return enforceSyncResult ? rejectAsyncNonSingletonResult(token, res) : res;
+  };
+}
+
+export function wrapTransientDisposable(
+  rawFactory: RawResolverFn,
+  isDynamic: boolean,
+): RawResolverFn {
+  if (isDynamic) {
+    return (s, ctx, r1) => {
+      const inst = rawFactory(s, ctx, r1);
+      trackDynamicTransientDisposable(Array.isArray(s) ? s : undefined, inst);
+      return inst;
+    };
+  }
+  return (s, ctx, r1) => {
+    const inst = rawFactory(s, ctx, r1);
+    trackTransientDisposable(Array.isArray(s) ? s : undefined, inst);
+    return inst;
   };
 }
 

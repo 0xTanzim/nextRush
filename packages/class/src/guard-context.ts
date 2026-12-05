@@ -53,6 +53,6 @@ export class LazyGuardContext implements GuardContext {
       return ctx.get(name);
     }
     const v = ctx.headers[name.toLowerCase()];
-    return Array.isArray(v) ? v[0] : (v as string | undefined);
+    return typeof v === 'string' ? v : Array.isArray(v) ? (v[0] as string | undefined) : undefined;
   }
 }

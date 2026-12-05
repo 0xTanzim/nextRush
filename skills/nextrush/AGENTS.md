@@ -145,8 +145,8 @@ class UsersModule {}
 @Module({ imports: [UsersModule] })
 class AppModule {}
 
-await registerModule(app, AppModule);
-// or flat discovery: await registerControllers(app, { root: './src', prefix: '/api' });
+registerModule(app, AppModule);
+// or explicit controller list: registerControllers(app, [UsersController], { prefix: '/api' });
 ```
 
 ### Scaffold

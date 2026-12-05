@@ -1,6 +1,6 @@
 # @nextrush/di
 
-> A lightweight dependency-injection container for NextRush — decorator-driven constructor injection over `tsyringe`, with singleton / transient / request scopes and errors that tell you how to fix them.
+> A zero-dependency, boot-compiled dependency-injection container for NextRush — `static readonly inject` and Stage 3 / legacy decorator injection, singleton / transient / request scopes, module visibility enforcement, and actionable resolution errors.
 
 [![npm version](https://img.shields.io/npm/v/@nextrush/di.svg)](https://www.npmjs.com/package/@nextrush/di)
 [![downloads](https://img.shields.io/npm/dm/@nextrush/di.svg)](https://www.npmjs.com/package/@nextrush/di)
@@ -23,11 +23,10 @@
 
 ## Highlights
 
-- 🧩 **Decorator-driven** — `@Service()` / `@Repository()` + constructor parameters; no manual wiring for the common case
-- 🔁 **Three scopes** — `singleton` (default), `transient`, and `request` (per-request child container)
-- 🧭 **Actionable errors** — circular dependencies and unregistered tokens throw messages that name the cycle and list fixes
-- 📦 **Peer-depends on `tsyringe` + `reflect-metadata`** — this is the one core package with runtime dependencies (a sanctioned exception; the container wraps `tsyringe`)
-- ✅ **ESM-only**, side-effect-free, **fully typed** — strict TypeScript, zero `any`
+- Zero runtime dependencies — no `tsyringe`, no `reflect-metadata`, no `node:*` APIs; runs on Node, Bun, Deno, and Edge Workers
+- Works with both Stage 3 and legacy TypeScript decorators, or zero-decorator `static readonly inject` arrays
+- Boot-compiled plan execution — dependency graphs validate and compile at startup (`compile()`), including topological init (`OnInit`) and reverse-topological teardown (`OnShutdown`, `OnRequestEnd`)
+- Three scopes — `singleton`, `transient`, and `request`, plus explicit `CONTAINER` injection token for factories
 
 <details>
 <summary><strong>Table of contents</strong></summary>
@@ -85,10 +84,9 @@ pnpm add @nextrush/di
 > works without installing this directly. Install `@nextrush/di` when you need `@Config`,
 > `@Injectable`, `@Optional`, `delay`, the DI error classes, or the metadata readers.
 
-> [!IMPORTANT]
-> Decorators need `reflect-metadata` loaded once before any decorated class is defined, and your
-> `tsconfig.json` needs `"experimentalDecorators": true` and `"emitDecoratorMetadata": true`.
-> Importing `@nextrush/di` (or `nextrush/class`) loads `reflect-metadata` for you.
+> [!NOTE]
+> Zero reflection required: `@nextrush/di` works without `reflect-metadata` or `emitDecoratorMetadata`.
+> Declare dependencies using `static readonly inject = [DepA, DepB] as const` or `@inject(Token)` parameter/static descriptors (or let `@nextrush/dev` synthesize `static readonly inject` automatically during `nextrush build` / `nextrush dev`).
 
 ## Quick start
 
@@ -222,12 +220,12 @@ import { container } from '@nextrush/di';
 container.register('CONFIG', { useValue: { port: 8080 } });
 container.register('CLOCK', { useFactory: () => new Date() });
 
-// Factory with injected dependencies + an async factory awaited by bootstrap()
+// Factory with injected dependencies (`inject` values are spread into `useFactory(...deps)`)
 container.register('DB', {
   useFactory: (url: string) => connect(url),
   inject: ['DATABASE_URL'],
 });
-await container.bootstrap(); // resolves and caches async factory results
+await container.bootstrap(); // resolves and caches async singleton factories
 ```
 
 ### Isolate a container for tests
@@ -280,19 +278,19 @@ The `Container` interface exposes: `register`, `resolve`, `resolveAsync`, `boots
 
 | Requirement | Version |
 | ----------- | ------- |
-| NextRush | `3.x` |
-| Node.js | `>=22` |
-| TypeScript | `>=5.x` (with `experimentalDecorators` + `emitDecoratorMetadata`) |
+| NextRush | `4.2.x` |
+| Node.js | `>=24` |
+| TypeScript | `>=5.x` (no `emitDecoratorMetadata` required) |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js `>=22` | ✅ | ESM-only |
-| Bun / Deno / Edge | ✅ / ✅ / ✅ | Uses only `tsyringe` + `reflect-metadata` — no `node:*` APIs — so behavior is identical across runtimes |
+| Node.js `>=24` | ✅ | ESM-only |
+| Bun / Deno / Edge | ✅ / ✅ / ✅ | Pure Web-standard JS/TS — zero `node:*` APIs and zero runtime dependencies |
 
 **Integration**
-- **Peer dependencies:** `tsyringe@^4.10.0` and `reflect-metadata@^0.2.2` (runtime), plus `@nextrush/types` (contract, types erased at build).
+- **Dependencies:** none (zero runtime dependencies; `@nextrush/types` is optional/types-only at compile time).
 - **Works with:** [`nextrush/class`](../class) (re-exports the common surface and drives the container per request), [`@nextrush/core`](../core) (each `Application` may own a container).
 - **Incompatible with:** none.
 
@@ -336,7 +334,7 @@ class A {
 <details>
 <summary><strong>Decorators throw <code>Reflect.getMetadata is not a function</code> or types don't inject</strong></summary>
 
-**Cause:** `reflect-metadata` wasn't loaded, or `emitDecoratorMetadata` is off, so no constructor type information exists. **Fix:** ensure `reflect-metadata` is imported once at your entry point (importing `@nextrush/di` / `nextrush/class` does this), and enable `experimentalDecorators` + `emitDecoratorMetadata` in `tsconfig.json`.
+**Cause:** `@nextrush/di` does not use `reflect-metadata`. A class's dependencies were not declared via `static readonly inject = [...]`, `@inject(Token)`, or synthesized by `@nextrush/dev`. **Fix:** add `static readonly inject = [MyService] as const` on the class or build through `nextrush dev` / `nextrush build`.
 
 </details>
 
@@ -350,13 +348,13 @@ class A {
 ## FAQ
 
 **Can I use `@nextrush/di` without the rest of NextRush?**
-Yes. The container, decorators, and errors are standalone — they depend on `tsyringe`, `reflect-metadata`, and the types-only `@nextrush/types`. Nothing ties them to the HTTP layer.
+Yes. `@nextrush/di` has zero runtime dependencies (`tsyringe` and `reflect-metadata` are not used). Nothing ties the container to HTTP.
 
 **Why ESM-only?**
 See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 
 **Does it work on Bun, Deno, and Edge?**
-Yes. The package uses only `tsyringe` and `reflect-metadata` (no `node:*` APIs), so resolution behaves identically across every supported runtime.
+Yes. The package is pure Web-standard ESM with zero runtime dependencies and zero `node:*` APIs, so resolution behaves identically across Node, Bun, Deno, and Edge Workers.
 
 **How is `request` scope different from `transient`?**
 `transient` builds a fresh instance on *every* resolve; `request` builds one instance per request and shares it across every collaborator resolved within that request's child container. Two services that both depend on a `request`-scoped value receive the *same* value within one request.
@@ -366,13 +364,13 @@ Yes. The package uses only `tsyringe` and `reflect-metadata` (no `node:*` APIs),
 ## Package relationships
 
 ```text
-                depends on         @nextrush/types  (Container / Scope / Provider contract, types only)
-@nextrush/di ---------------->     tsyringe · reflect-metadata  (runtime — the container wraps tsyringe)
-                re-exported by     @nextrush/class  (Service, Repository, container, createContainer, inject)
-                used by            @nextrush/class  (resolves controllers, guards, interceptors, filters)
+                zero runtime deps    @nextrush/types  (contracts, types only)
+@nextrush/di -------------------->
+                re-exported by       @nextrush/class  (Service, Repository, CONTAINER, container, createContainer, inject)
+                used by              @nextrush/class  (compiles controllers, guards, interceptors, filters)
 ```
 
-- **Depends on:** [`@nextrush/types`](../types) — the shared `Container` / `Scope` / `Provider` / `Token` contracts (types, erased at build) · `tsyringe` + `reflect-metadata` (runtime).
+- **Depends on:** none at runtime (`@nextrush/types` for compile-time types).
 - **Re-exported by:** [`nextrush/class`](../class) — `Service`, `Repository`, `container`, `createContainer`, `inject`, and the `Container` type reach users through the class runtime.
 - **Used by:** [`@nextrush/class`](../class) — resolves controllers, guards, interceptors, and exception filters from the container, and drives request scope.
 - **Alternative:** none within NextRush — this is the framework's DI container.

@@ -104,14 +104,11 @@ export interface RouteContext {
   redirect?(url: string, status?: number): unknown;
 }
 
-export type RouteHandler = ((ctx: RouteContext) => unknown | Promise<unknown>) & {
+export type RouteHandler = ((ctx: RouteContext) => unknown) & {
   [ROUTE_METADATA]?: CoreRouteMetadata;
 };
 
-export type MiddlewareFn = (
-  ctx: RouteContext,
-  next: () => unknown | Promise<unknown>,
-) => unknown | Promise<unknown>;
+export type MiddlewareFn = (ctx: RouteContext, next: () => unknown) => unknown;
 
 export interface ExtensionLike {
   readonly name: string;
@@ -163,33 +160,67 @@ export type GuardFn = (ctx: GuardContext) => boolean | Promise<boolean>;
 export type GuardInput = Constructor<CanActivate> | CanActivate | GuardFn;
 
 export interface Interceptor {
-  intercept(
-    ctx: RouteContext,
-    next: () => unknown | Promise<unknown>,
-  ): unknown | Promise<unknown>;
+  intercept(ctx: RouteContext, next: () => unknown): unknown;
 }
 
-export type InterceptorFn = (
-  ctx: RouteContext,
-  next: () => unknown | Promise<unknown>,
-) => unknown | Promise<unknown>;
+export type InterceptorFn = (ctx: RouteContext, next: () => unknown) => unknown;
 
 export type InterceptorInput = Constructor<Interceptor> | Interceptor | InterceptorFn;
 
 export type ErrorConstructor<E extends Error = Error> = abstract new (...args: never[]) => E;
 
 export interface ExceptionFilter<TError = unknown> {
-  catch(error: TError, ctx: RouteContext): unknown | Promise<unknown>;
+  catch(error: TError, ctx: RouteContext): unknown;
 }
 
 export type FilterInput = Constructor<ExceptionFilter> | ExceptionFilter;
 
-export type ParamSource = 'param' | 'query' | 'body' | 'header' | 'ctx' | 'validated';
+export interface Stage3DecoratorContextMeta {
+  readonly kind: string;
+  readonly name: string | symbol | undefined;
+  readonly metadata?: Record<PropertyKey, unknown>;
+}
+
+type AnyClassCtor = abstract new (...args: never[]) => unknown;
+
+export interface DualClassDecorator {
+  <TFunction extends AnyClassCtor>(target: TFunction): TFunction | undefined;
+  <T extends AnyClassCtor>(
+    target: T,
+    context: {
+      readonly kind: 'class';
+      readonly name: string | undefined;
+      readonly metadata?: Record<PropertyKey, unknown>;
+    },
+  ): T | undefined;
+}
+
+export interface DualMethodDecorator {
+  <T>(
+    target: object,
+    propertyKey: string | symbol,
+    descriptor: TypedPropertyDescriptor<T>,
+  ): TypedPropertyDescriptor<T> | undefined;
+  <This, Args extends unknown[], Return>(
+    target: (this: This, ...args: Args) => Return,
+    context: {
+      readonly kind: 'method';
+      readonly name: string | symbol;
+      readonly metadata?: Record<PropertyKey, unknown>;
+    },
+  ): ((this: This, ...args: Args) => Return) | undefined;
+}
+
+export interface DualClassAndMethodDecorator extends DualClassDecorator, DualMethodDecorator {}
+
+export type ParamSource = 'param' | 'query' | 'body' | 'header' | 'ctx' | 'validated' | 'custom';
 
 export interface ParamDescriptor {
   readonly index: number;
   readonly source: ParamSource;
   readonly key?: string;
+  readonly customFn?: (data: unknown, ctx: RouteContext) => unknown;
+  readonly customData?: unknown;
 }
 
 export interface RedirectMetadata {
@@ -280,7 +311,7 @@ export interface CompiledRoute {
    * - `'none'`: pure singleton/transient route (0 slots)
    * - `'tree'`: request-scoped tree with 0 slot-array allocations (stack/register only!)
    * - `'compact'`: contiguous per-route local slot array `0..localSlotCount-1`
-   * - `'full'`: full container slot table fallback for dynamic `useFactory`
+   * - `'full'`: full container slot table fallback for dynamic `CONTAINER` factories
    */
   readonly allocationPlan: RouteAllocationPlan;
   readonly localSlotCount: number;

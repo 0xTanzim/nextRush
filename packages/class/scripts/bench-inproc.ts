@@ -14,34 +14,39 @@ import {
   type AppLike,
   type RouteContext,
   type RouteHandler,
-} from '../index.js';
+} from '@nextrush/class';
 
-@Service({ scope: 'singleton' })
 class BenchRepo {
   find(id: string) {
     return { id, ok: true };
   }
 }
+Service({ scope: 'singleton' })(BenchRepo);
 
 class SingletonCtrl {
   static readonly inject = [BenchRepo] as const;
-  constructor(readonly repo: BenchRepo) {}
+  readonly repo: BenchRepo;
+  constructor(repo: BenchRepo) {
+    this.repo = repo;
+  }
   getUser(id: string) {
     return this.repo.find(id);
   }
 }
 
-@Service({ scope: 'request' })
 class BenchReqId {
   readonly id = 1;
 }
+Service({ scope: 'request' })(BenchReqId);
 
 class RequestCtrl {
   static readonly inject = [BenchRepo, BenchReqId] as const;
-  constructor(
-    readonly repo: BenchRepo,
-    private readonly reqId: BenchReqId,
-  ) {}
+  readonly repo: BenchRepo;
+  private readonly reqId: BenchReqId;
+  constructor(repo: BenchRepo, reqId: BenchReqId) {
+    this.repo = repo;
+    this.reqId = reqId;
+  }
   getUser(id: string) {
     return { ...this.repo.find(id), reqId: this.reqId.id };
   }

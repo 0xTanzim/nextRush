@@ -11,12 +11,13 @@ import {
   readDependencies,
   unwrapDelayedToken,
 } from './metadata.js';
-import type {
-  InjectionDescriptor,
-  ModuleVisibilityNode,
-  Provider,
-  Scope,
-  Token,
+import {
+  CONTAINER,
+  type InjectionDescriptor,
+  type ModuleVisibilityNode,
+  type Provider,
+  type Scope,
+  type Token,
 } from './types.js';
 
 export interface ProviderRecord {
@@ -37,25 +38,26 @@ export interface AnalyzedDependencyGraph {
 /**
  * Validates that provider object has exactly one of useClass, useValue, or useFactory.
  */
-export function validateProvider(token: Token, provider: Provider): void {
+export function validateProvider(token: Token, provider: unknown): void {
   if (!provider || typeof provider !== 'object') {
     throw new InvalidProviderError(token, 'provider must be an object');
   }
-  const hasClass = 'useClass' in provider && provider.useClass !== undefined;
-  const hasValue = 'useValue' in provider;
-  const hasFactory = 'useFactory' in provider && provider.useFactory !== undefined;
+  const candidate = provider as Record<string, unknown>;
+  const hasClass = 'useClass' in candidate && candidate.useClass !== undefined;
+  const hasValue = 'useValue' in candidate;
+  const hasFactory = 'useFactory' in candidate && candidate.useFactory !== undefined;
   const count = Number(hasClass) + Number(hasValue) + Number(hasFactory);
 
   if (count !== 1) {
     throw new InvalidProviderError(
       token,
-      `expected exactly one of useClass, useValue, or useFactory (received ${count})`,
+      `expected exactly one of useClass, useValue, or useFactory (received ${String(count)})`,
     );
   }
-  if (hasClass && typeof provider.useClass !== 'function') {
+  if (hasClass && typeof candidate.useClass !== 'function') {
     throw new InvalidProviderError(token, 'useClass must be a constructable class');
   }
-  if (hasFactory && typeof provider.useFactory !== 'function') {
+  if (hasFactory && typeof candidate.useFactory !== 'function') {
     throw new InvalidProviderError(token, 'useFactory must be a function');
   }
 }
@@ -155,6 +157,7 @@ export function validateModuleVisibility(
       const deps = getProviderDependencies(record);
       for (const dep of deps) {
         const rawToken = isDelayedToken(dep.token) ? unwrapDelayedToken(dep.token) : dep.token;
+        if (rawToken === CONTAINER) continue;
         assertVisible(mod.name, consumerToken, rawToken, visible, importedNames);
       }
     }
@@ -198,6 +201,7 @@ export function analyzeDependencyGraph(
     for (const dep of deps) {
       const delayed = isDelayedToken(dep.token);
       const targetToken = delayed ? unwrapDelayedToken(dep.token) : dep.token;
+      if (targetToken === CONTAINER) continue;
 
       if (!records.has(targetToken)) {
         if (dep.optional) continue;
@@ -239,6 +243,7 @@ export function analyzeDependencyGraph(
       const deps = depsByToken.get(token) ?? [];
       for (const dep of deps) {
         const targetToken = isDelayedToken(dep.token) ? unwrapDelayedToken(dep.token) : dep.token;
+        if (targetToken === CONTAINER) continue;
         if (!records.has(targetToken)) continue;
 
         if (usesRequestScope.get(targetToken)) {

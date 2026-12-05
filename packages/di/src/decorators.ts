@@ -20,30 +20,44 @@ import type {
  * and parallel test suites remain completely isolated.
  */
 
-export function Service(options?: ServiceOptions): ClassDecorator {
+type AnyClassFn = abstract new (...args: never[]) => unknown;
+
+export interface DualClassDecorator {
+  <TFunction extends AnyClassFn>(target: TFunction): TFunction | undefined;
+  <T extends AnyClassFn>(
+    target: T,
+    context: {
+      readonly kind: 'class';
+      readonly name: string | undefined;
+      readonly metadata?: Record<PropertyKey, unknown>;
+    },
+  ): T | undefined;
+}
+
+export function Service(options?: ServiceOptions): DualClassDecorator {
   const scope = options?.scope ?? 'singleton';
-  return (target) => {
+  return (target: AnyClassFn): undefined => {
     setServiceMetadata(target, 'service', scope);
   };
 }
 
-export function Repository(options?: ServiceOptions): ClassDecorator {
+export function Repository(options?: ServiceOptions): DualClassDecorator {
   const scope = options?.scope ?? 'singleton';
-  return (target) => {
+  return (target: AnyClassFn): undefined => {
     setServiceMetadata(target, 'repository', scope);
   };
 }
 
-export function Config(options?: ConfigOptions): ClassDecorator {
+export function Config(options?: ConfigOptions): DualClassDecorator {
   const scope = options?.scope ?? 'singleton';
-  return (target) => {
+  return (target: AnyClassFn): undefined => {
     setServiceMetadata(target, 'config', scope, options?.prefix);
   };
 }
 
-export function Injectable(options?: ServiceOptions): ClassDecorator {
+export function Injectable(options?: ServiceOptions): DualClassDecorator {
   const scope = options?.scope ?? 'singleton';
-  return (target) => {
+  return (target: AnyClassFn): undefined => {
     markInjectable(target);
     setServiceMetadata(target, 'injectable', scope);
   };

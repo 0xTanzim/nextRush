@@ -6,6 +6,7 @@
  */
 
 export {
+  CONTAINER,
   CircularDependencyError,
   Config,
   DIError,
@@ -78,6 +79,7 @@ export {
   UseMiddleware,
   Validate,
   Validated,
+  createParamDecorator,
   defineController,
   getCatchErrors,
   getControllerMetadata,
@@ -86,6 +88,7 @@ export {
   type RouteOptions,
 } from './decorators.js';
 
+export { ClassError, ModuleCollisionError } from './errors.js';
 export { LazyGuardContext } from './guard-context.js';
 export { GuardForbiddenError, compileRoute } from './route-compiler.js';
 export { DuplicateRouteError, registerControllers, registerModule } from './module-bootstrap.js';
@@ -99,6 +102,9 @@ export type {
   CompiledRoute,
   ControllerDefinitionInput,
   ControllerMetadata,
+  DualClassAndMethodDecorator,
+  DualClassDecorator,
+  DualMethodDecorator,
   ErrorConstructor,
   ExceptionFilter,
   ExtensionLike,

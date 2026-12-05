@@ -30,11 +30,15 @@ export interface ClassProvider<T = unknown> {
   readonly useClass: Constructor<T>;
 }
 
+export const CONTAINER: Token<Container> = Symbol.for(
+  '@nextrush/di/CONTAINER',
+);
+
 export interface FactoryProvider<T = unknown> {
-  readonly useFactory: (container: Container, ...deps: unknown[]) => T | Promise<T>;
+  readonly useFactory: (...deps: unknown[]) => T | Promise<T>;
   /**
-   * Optional explicit dependencies so the boot compiler can track cycles,
-   * module visibility, and transitive request-scope bubbling for factories.
+   * Positional dependencies passed directly to `useFactory(...deps)`.
+   * Include `CONTAINER` explicitly when dynamic `container.resolve(...)` lookup is needed.
    */
   readonly inject?: readonly DependencySpec[];
 }
@@ -140,6 +144,11 @@ export interface CompileOptions {
    * (e.g. controllers with metadata).
    */
   readonly entryTokens?: readonly Token[];
+  /**
+   * Optional error observer for `OnRequestEnd` / `[Symbol.dispose]` / `[Symbol.asyncDispose]`
+   * failures. When omitted, disposal errors throw/reject directly.
+   */
+  readonly onDisposalError?: (error: Error) => void;
 }
 
 /**
@@ -150,8 +159,8 @@ export interface CompileOptions {
  */
 export interface RequestScope {
   readonly slots: unknown[];
-  get<T>(slotId: number): T | undefined;
-  set<T>(slotId: number, value: T): void;
+  get(slotId: number): unknown;
+  set(slotId: number, value: unknown): void;
   has(slotId: number): boolean;
   [Symbol.dispose](): void;
   [Symbol.asyncDispose](): Promise<void>;
@@ -164,8 +173,8 @@ export interface RequestScope {
  *             (0 slot array allocations — pure stack/register construction!).
  * - `'compact'`: contiguous per-route local slot array `0..K-1` for ONLY shared
  *                or disposable request tokens reachable by this route.
- * - `'full'`: full container slot table fallback when a dynamic `useFactory(container)`
- *             may call `container.resolve(...)` arbitrarily.
+ * - `'full'`: full container slot table fallback when a dynamic factory injects
+ *             `CONTAINER` and may call `container.resolve(...)` arbitrarily.
  */
 export type RouteAllocationPlan = 'none' | 'tree' | 'compact' | 'full';
 
@@ -185,9 +194,9 @@ export interface CompiledRoutePlan {
   readonly hasDisposers: boolean;
   readonly usesContextToken: boolean;
   readonly contextSlotId: number | undefined;
-  createSlots(): unknown[];
+  readonly createSlots: () => unknown[];
   getResolver<T>(token: Token<T>): RouteScopedResolver<T>;
-  disposeSlots(slots: unknown[]): void | Promise<void>;
+  readonly disposeSlots: (slots: unknown[]) => void | Promise<void>;
 }
 
 /**

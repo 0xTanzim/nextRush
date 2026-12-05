@@ -1,6 +1,6 @@
 import { DependencyResolutionError } from './errors.js';
 import type { AnalyzedDependencyGraph } from './graph-analyzer.js';
-import { compileSlotDisposer } from './lifecycle.js';
+import { DISPOSED_SLOT_ARRAYS, compileSlotDisposer } from './lifecycle.js';
 import { isDelayedToken, unwrapDelayedToken } from './metadata.js';
 import {
   CTX_RESOLVER,
@@ -10,16 +10,20 @@ import {
   buildClassThunk,
   buildFactoryThunk,
   getRecordDisposerKind,
+  invalidateScopedView,
   isTokenPotentiallyDisposable,
+  makeContainerArgResolver,
+  wrapTransientDisposable,
   type RawResolverFn,
 } from './thunk-compiler.js';
-import type {
-  CompiledRoutePlan,
-  Container,
-  RouteAllocationPlan,
-  RoutePlanOptions,
-  RouteScopedResolver,
-  Token,
+import {
+  CONTAINER,
+  type CompiledRoutePlan,
+  type Container,
+  type RouteAllocationPlan,
+  type RoutePlanOptions,
+  type RouteScopedResolver,
+  type Token,
 } from './types.js';
 
 export type SlotDisposerFn = (slots: unknown[]) => void | Promise<void>;
@@ -31,6 +35,7 @@ export interface RoutePlannerContext {
   readonly slotIds: ReadonlyMap<Token, number>;
   readonly requestSlotCount: number;
   readonly hasRequestDisposers: boolean;
+  readonly hasGraphTransientDisposers: boolean;
   readonly createRawSlots: () => unknown[];
   readonly disposeFullSlots: SlotDisposerFn;
   readonly containerView: Container;
@@ -38,7 +43,8 @@ export interface RoutePlannerContext {
   readonly resolving: symbol;
   readonly emptySlotsFactory: () => unknown[];
   readonly noopDispose: () => void;
-  readonly buildSlotCreator: (slotCount: number) => () => unknown[];
+  readonly onDisposalError?: (error: Error) => void;
+  readonly buildSlotCreator: (slotCount: number, uniqueZeroHandle?: boolean) => () => unknown[];
   readonly wrapSlotMemo: (
     token: Token,
     slotId: number,
@@ -69,6 +75,7 @@ export function compileRoutePlanForGraph(
     slotIds,
     requestSlotCount,
     hasRequestDisposers,
+    hasGraphTransientDisposers,
     createRawSlots,
     disposeFullSlots,
     containerView,
@@ -76,20 +83,21 @@ export function compileRoutePlanForGraph(
     resolving,
     emptySlotsFactory,
     noopDispose,
+    onDisposalError,
     buildSlotCreator,
     wrapSlotMemo,
   } = pctx;
   const { records, depsByToken, delayedTargets, effectiveScopes, usesRequestScope } = graph;
 
-  // O(roots) zero-allocation early exit: `usesRequestScope` already bubbles
-  // transitively across all dependency edges (including `delay()`). When no root
-  // uses request scope, zero request-scoped nodes can be reached.
-  let rootNeedsRequest = false;
-  for (let i = 0; i < rootTokens.length; i++) {
-    const root = rootTokens[i]!;
-    if (records.has(root) && usesRequestScope.get(root)) {
-      rootNeedsRequest = true;
-      break;
+  // O(roots) zero-allocation early exit: skip full subgraph walk when no root uses request scope
+  // AND no disposable transient exists anywhere in the graph.
+  let rootNeedsRequest = hasGraphTransientDisposers;
+  if (!rootNeedsRequest) {
+    for (const root of rootTokens) {
+      if (records.has(root) && usesRequestScope.get(root)) {
+        rootNeedsRequest = true;
+        break;
+      }
     }
   }
   if (!rootNeedsRequest) {
@@ -115,22 +123,25 @@ export function compileRoutePlanForGraph(
   const localTopoAdded = new Set<Token>();
   const requestRefCount = new Map<Token, number>();
   const transientVisits = new Map<Token, number>();
-  let anyUsesRequest = false;
-  let hasDynamicFactory = false;
-  let hasDelayedRequest = false;
-  let hasRouteDisposers = false;
-  let usesContextToken = false;
-  let requestRootCount = 0;
-  let singleRequestRoot: Token | undefined;
+  const state = {
+    anyUsesRequest: false,
+    hasDynamicContainer: false,
+    hasDelayedRequest: false,
+    hasRouteDisposers: false,
+    hasRouteTransientDisposers: false,
+    usesContextToken: false,
+    requestRootCount: 0,
+    singleRequestRoot: undefined as Token | undefined,
+  };
 
   const visitReachable = (token: Token): void => {
     if (!records.has(token)) return;
     const scope = effectiveScopes.get(token)!;
     if (usesRequestScope.get(token)) {
-      anyUsesRequest = true;
+      state.anyUsesRequest = true;
     }
     if (contextToken !== undefined && token === contextToken) {
-      usesContextToken = true;
+      state.usesContextToken = true;
     }
     if (scope === 'request') {
       const nextCount = (requestRefCount.get(token) ?? 0) + 1;
@@ -155,20 +166,25 @@ export function compileRoutePlanForGraph(
     }
 
     const record = records.get(token)!;
-    if ('useFactory' in record.provider) {
-      hasDynamicFactory = true;
-    }
     if (scope === 'request' && isTokenPotentiallyDisposable(record)) {
-      hasRouteDisposers = true;
+      state.hasRouteDisposers = true;
+    } else if (scope === 'transient' && isTokenPotentiallyDisposable(record)) {
+      state.hasRouteTransientDisposers = true;
+      state.hasRouteDisposers = true;
     }
 
     const deps = depsByToken.get(token) ?? [];
     for (const dep of deps) {
       const delayed = isDelayedToken(dep.token);
       const target = delayed ? unwrapDelayedToken(dep.token) : dep.token;
+      if (target === CONTAINER) {
+        state.hasDynamicContainer = true;
+        state.anyUsesRequest = true;
+        continue;
+      }
       if (!records.has(target)) continue;
       if (delayed && effectiveScopes.get(target) !== 'singleton') {
-        hasDelayedRequest = true;
+        state.hasDelayedRequest = true;
       }
       visitReachable(target);
     }
@@ -179,17 +195,16 @@ export function compileRoutePlanForGraph(
     }
   };
 
-  for (let i = 0; i < rootTokens.length; i++) {
-    const root = rootTokens[i]!;
+  for (const root of rootTokens) {
     if (records.has(root) && usesRequestScope.get(root)) {
-      requestRootCount++;
-      singleRequestRoot = root;
+      state.requestRootCount++;
+      state.singleRequestRoot = root;
     }
     visitReachable(root);
   }
 
-  // Plan A: No request-scoped tokens reachable at all (0 slots, 0 disposers).
-  if (!anyUsesRequest) {
+  // Plan A: No request-scoped tokens or disposers reachable at all (0 slots, 0 disposers).
+  if (!state.anyUsesRequest && !state.hasRouteTransientDisposers) {
     return Object.freeze<CompiledRoutePlan>({
       mode: 'none',
       slotCount: 0,
@@ -206,8 +221,8 @@ export function compileRoutePlanForGraph(
     });
   }
 
-  // Plan D: Dynamic request-scoped `useFactory(container)` fallback -> full slot table.
-  if (hasDynamicFactory) {
+  // Plan D: Explicit `CONTAINER` injection in request/transient factory -> full slot table.
+  if (state.hasDynamicContainer) {
     const ctxSlot =
       contextToken !== undefined && records.has(contextToken)
         ? slotIds.get(contextToken)
@@ -216,7 +231,7 @@ export function compileRoutePlanForGraph(
       mode: 'full',
       slotCount: requestSlotCount,
       hasDisposers: hasRequestDisposers,
-      usesContextToken,
+      usesContextToken: state.usesContextToken,
       contextSlotId: ctxSlot,
       createSlots: createRawSlots,
       getResolver<T>(tok: Token<T>): RouteScopedResolver<T> {
@@ -230,30 +245,27 @@ export function compileRoutePlanForGraph(
 
   // Identify reachable request-scoped tokens that need deduplication or disposal.
   const sharedTokens: Token[] = [];
-  for (let i = 0; i < localTopoOrder.length; i++) {
-    const token = localTopoOrder[i]!;
+  for (const token of localTopoOrder) {
     if (effectiveScopes.get(token) !== 'request') continue;
     if (contextToken !== undefined && token === contextToken) continue;
 
     const record = records.get(token)!;
     const refs = requestRefCount.get(token) ?? 0;
     const disposable = isTokenPotentiallyDisposable(record);
-    if (refs > 1 || disposable || hasDelayedRequest) {
+    if (refs > 1 || disposable || state.hasDelayedRequest) {
       sharedTokens.push(token);
     }
   }
 
   // Plan B-SSA-1 / Plan B-SSA-2 (v4.5): Single-root 1-or-2 diamond SSA Register Hoisting!
-  // Hoists up to 2 shared diamond dependencies into CPU stack registers (`reg0`, `reg1`),
-  // eliminating heap `slots[]` arrays, `UNINITIALIZED` checks, and V8 write barriers completely!
   if (
-    requestRootCount === 1 &&
-    singleRequestRoot !== undefined &&
-    !hasRouteDisposers &&
-    !hasDelayedRequest &&
+    state.requestRootCount === 1 &&
+    state.singleRequestRoot !== undefined &&
+    !state.hasRouteDisposers &&
+    !state.hasDelayedRequest &&
     (sharedTokens.length === 1 || sharedTokens.length === 2) &&
-    sharedTokens[0] !== singleRequestRoot &&
-    sharedTokens[1] !== singleRequestRoot
+    sharedTokens[0] !== state.singleRequestRoot &&
+    sharedTokens[1] !== state.singleRequestRoot
   ) {
     const hoisted0 = sharedTokens[0]!;
     const hoisted1 = sharedTokens[1]; // undefined for SSA-1, defined for SSA-2 (topologically after hoisted0)
@@ -261,8 +273,7 @@ export function compileRoutePlanForGraph(
     let makeHoisted0: RawResolverFn | undefined;
     let makeHoisted1: RawResolverFn | undefined;
 
-    for (let i = 0; i < localTopoOrder.length; i++) {
-      const token = localTopoOrder[i]!;
+    for (const token of localTopoOrder) {
       const scopeKind = effectiveScopes.get(token)!;
 
       if (scopeKind === 'singleton') {
@@ -279,6 +290,10 @@ export function compileRoutePlanForGraph(
       const deps = depsByToken.get(token) ?? [];
       const reg0Tok = token === hoisted0 ? undefined : hoisted0;
       const reg1Tok = token === hoisted0 || token === hoisted1 ? undefined : hoisted1;
+      const containerResolver =
+        'useClass' in record.provider && deps.some((d) => d.token === CONTAINER)
+          ? makeContainerArgResolver(containerView, singletons, localResolvers, true)
+          : undefined;
       const bindings = buildArgBindings(
         deps,
         records,
@@ -288,6 +303,8 @@ export function compileRoutePlanForGraph(
         contextToken,
         reg0Tok,
         reg1Tok,
+        undefined,
+        containerResolver,
       );
 
       let rawFactory: RawResolverFn;
@@ -302,12 +319,18 @@ export function compileRoutePlanForGraph(
         );
       } else {
         rawFactory = buildFactoryThunk(
+          token,
           record.provider.useFactory,
           bindings,
           containerView,
+          singletons,
           localResolvers,
           true,
+          true,
         );
+      }
+      if (scopeKind === 'transient' && isTokenPotentiallyDisposable(record)) {
+        rawFactory = wrapTransientDisposable(rawFactory, !('useClass' in record.provider));
       }
 
       if (token === hoisted0) {
@@ -321,16 +344,16 @@ export function compileRoutePlanForGraph(
       }
     }
 
-    const rawRoot = localResolvers.get(singleRequestRoot)!;
+    const rawRoot = localResolvers.get(state.singleRequestRoot)!;
     const h0 = makeHoisted0!;
     if (hoisted1 === undefined) {
-      localResolvers.set(singleRequestRoot, (_slots, ctxValue) => {
+      localResolvers.set(state.singleRequestRoot, (_slots, ctxValue) => {
         const s0 = h0(undefined, ctxValue);
         return rawRoot(s0, ctxValue);
       });
     } else {
       const h1 = makeHoisted1!;
-      localResolvers.set(singleRequestRoot, (_slots, ctxValue) => {
+      localResolvers.set(state.singleRequestRoot, (_slots, ctxValue) => {
         const s0 = h0(undefined, ctxValue);
         const s1 = h1(s0, ctxValue);
         return rawRoot(s0, ctxValue, s1);
@@ -341,7 +364,7 @@ export function compileRoutePlanForGraph(
       mode: 'tree',
       slotCount: 0,
       hasDisposers: false,
-      usesContextToken,
+      usesContextToken: state.usesContextToken,
       contextSlotId: undefined,
       createSlots: emptySlotsFactory,
       getResolver<T>(tok: Token<T>): RouteScopedResolver<T> {
@@ -356,8 +379,8 @@ export function compileRoutePlanForGraph(
   // Plan B / C: Tree (0 slots) or Compact contiguous per-route slot table (1..K slots).
   const localSlotIds = new Map<Token, number>();
   let localNextSlot = 0;
-  for (let i = 0; i < sharedTokens.length; i++) {
-    localSlotIds.set(sharedTokens[i]!, localNextSlot++);
+  for (const token of sharedTokens) {
+    localSlotIds.set(token, localNextSlot++);
   }
 
   const routeDisposableSlotIds: number[] = [];
@@ -376,8 +399,7 @@ export function compileRoutePlanForGraph(
   const mode: RouteAllocationPlan = localNextSlot === 0 ? 'tree' : 'compact';
   const localResolvers = new Map<Token, RawResolverFn>();
 
-  for (let i = 0; i < localTopoOrder.length; i++) {
-    const token = localTopoOrder[i]!;
+  for (const token of localTopoOrder) {
     const scopeKind = effectiveScopes.get(token)!;
 
     if (scopeKind === 'singleton') {
@@ -398,6 +420,9 @@ export function compileRoutePlanForGraph(
       const val = record.provider.useValue;
       rawFactory = () => val;
     } else if ('useClass' in record.provider) {
+      const containerResolver = deps.some((d) => d.token === CONTAINER)
+        ? makeContainerArgResolver(containerView, singletons, localResolvers, true)
+        : undefined;
       const bindings = buildArgBindings(
         deps,
         records,
@@ -405,6 +430,10 @@ export function compileRoutePlanForGraph(
         singletons,
         localResolvers,
         contextToken,
+        undefined,
+        undefined,
+        undefined,
+        containerResolver,
       );
       rawFactory = buildClassThunk(record.provider.useClass, bindings);
     } else {
@@ -417,10 +446,13 @@ export function compileRoutePlanForGraph(
         contextToken,
       );
       rawFactory = buildFactoryThunk(
+        token,
         record.provider.useFactory,
         bindings,
         containerView,
+        singletons,
         localResolvers,
+        true,
         true,
       );
     }
@@ -430,28 +462,57 @@ export function compileRoutePlanForGraph(
       const guardReentrancy =
         delayedTargets.has(token) || deps.some((d) => isDelayedToken(d.token));
       localResolvers.set(token, wrapSlotMemo(token, localSlot, rawFactory, guardReentrancy));
+    } else if (scopeKind === 'transient' && isTokenPotentiallyDisposable(record)) {
+      localResolvers.set(token, wrapTransientDisposable(rawFactory, !('useClass' in record.provider)));
     } else {
       localResolvers.set(token, rawFactory);
     }
   }
 
-  const createLocalSlots = buildSlotCreator(localNextSlot);
-  const hasCompactDisposers = routeDisposableSlotIds.length > 0;
-  const disposeLocal = hasCompactDisposers
+  const createLocalSlots = buildSlotCreator(localNextSlot, state.hasRouteTransientDisposers);
+  const hasCompactDisposers =
+    routeDisposableSlotIds.length > 0 || state.hasRouteTransientDisposers;
+  const compiledDisposer = hasCompactDisposers
     ? compileSlotDisposer(
         routeDisposableSlotIds,
         routeDisposableKinds,
         uninitialized,
         resolving,
-        hasDelayedRequest,
+        state.hasDelayedRequest,
+        onDisposalError,
+        state.hasRouteTransientDisposers,
       )
+    : noopDispose;
+  const disposeLocal: SlotDisposerFn = hasCompactDisposers
+    ? (slots: unknown[]): void | Promise<void> => {
+        if (!Array.isArray(slots) || DISPOSED_SLOT_ARRAYS.has(slots)) return undefined;
+        try {
+          const res = compiledDisposer(slots);
+          if (res !== undefined && typeof res.then === 'function') {
+            return res.finally(() => {
+              slots.fill(uninitialized);
+              DISPOSED_SLOT_ARRAYS.add(slots);
+              invalidateScopedView(slots);
+            });
+          }
+          slots.fill(uninitialized);
+          DISPOSED_SLOT_ARRAYS.add(slots);
+          invalidateScopedView(slots);
+          return undefined;
+        } catch (err) {
+          slots.fill(uninitialized);
+          DISPOSED_SLOT_ARRAYS.add(slots);
+          invalidateScopedView(slots);
+          throw err;
+        }
+      }
     : noopDispose;
 
   return Object.freeze<CompiledRoutePlan>({
     mode,
     slotCount: localNextSlot,
     hasDisposers: hasCompactDisposers,
-    usesContextToken,
+    usesContextToken: state.usesContextToken,
     contextSlotId: undefined,
     createSlots: createLocalSlots,
     getResolver<T>(tok: Token<T>): RouteScopedResolver<T> {

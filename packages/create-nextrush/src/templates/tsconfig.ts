@@ -40,7 +40,6 @@ export function generateTsconfig(options: ProjectOptions): string {
       ...(needsDecorators
         ? {
             experimentalDecorators: true,
-            emitDecoratorMetadata: true,
           }
         : {}),
     },
@@ -77,7 +76,6 @@ export function generateDenoJson(options: ProjectOptions): string {
     ...(needsDecorators
       ? {
           experimentalDecorators: true,
-          emitDecoratorMetadata: true,
         }
       : {}),
   };

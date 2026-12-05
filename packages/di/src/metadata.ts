@@ -66,8 +66,7 @@ export function setServiceMetadata(
 }
 
 export function hasServiceMetadata(target: object): boolean {
-  const rec = serviceMetaStore.get(target);
-  return Boolean(rec && rec.type !== undefined);
+  return serviceMetaStore.get(target)?.type !== undefined;
 }
 
 export function getServiceType(target: object): ServiceKind | undefined {
@@ -136,19 +135,14 @@ export function unwrapDelayedToken<T>(delayed: DelayedToken<T>): Constructor<T> 
 }
 
 export function normalizeDependencySpec(spec: DependencySpec): InjectionDescriptor {
-  if (
-    typeof spec === 'object' &&
-    spec !== null &&
-    'token' in spec &&
-    !isDelayedToken(spec)
-  ) {
+  if (typeof spec === 'object' && 'token' in spec && !isDelayedToken(spec)) {
     return {
       token: spec.token,
       optional: Boolean(spec.optional),
     };
   }
   return {
-    token: spec as Token | DelayedToken,
+    token: spec,
     optional: false,
   };
 }
@@ -234,7 +228,7 @@ function readOwnExplicitDependencies(target: Constructor): readonly InjectionDes
       descriptors.push({ token: UNRESOLVED_OPTIONAL_TOKEN, optional: true });
     } else {
       descriptors.push({
-        token: Symbol(`UnresolvableParam[${target.name}#${i}]`),
+        token: Symbol(`UnresolvableParam[${target.name}#${String(i)}]`),
         optional: false,
       });
     }

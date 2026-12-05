@@ -56,15 +56,24 @@ describe('nextrush build — decorator-metadata preflight', () => {
     );
   }
 
-  it('fails the build with remediation text when experimentalDecorators is true but emitDecoratorMetadata is missing', async () => {
+  it('allows experimentalDecorators: true without emitDecoratorMetadata (NextRush v4.2 AST / static inject mode)', async () => {
     writeTsconfig({ experimentalDecorators: true });
+
+    const { build } = await import('../commands/build.js');
+
+    await expect(build()).resolves.toBeUndefined();
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it('fails the build when emitDecoratorMetadata is true without experimentalDecorators', async () => {
+    writeTsconfig({ emitDecoratorMetadata: true });
 
     const { build } = await import('../commands/build.js');
 
     await expect(build()).rejects.toThrow('exit');
 
     expect(exitSpy).toHaveBeenCalledWith(1);
-    expect(errorLines.join('\n')).toContain('emitDecoratorMetadata');
+    expect(errorLines.join('\n')).toContain('experimentalDecorators');
   });
 
   it('completes successfully with no error for a decorator-free project (neither flag set)', async () => {

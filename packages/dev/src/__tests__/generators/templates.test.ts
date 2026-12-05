@@ -76,9 +76,10 @@ describe('controllerTemplate', () => {
     expect(output).toContain('create');
   });
 
-  it('injects the matching service via constructor DI', () => {
+  it('injects the matching service via constructor DI and static readonly inject', () => {
     const output = controllerTemplate('user');
-    expect(output).toContain("constructor(private readonly userService: UserService)");
+    expect(output).toContain('static readonly inject = [UserService] as const;');
+    expect(output).toContain('constructor(userService: UserService)');
     expect(output).toContain("import { UserService } from './user.service.js'");
     expect(output).toContain('this.userService.findAll()');
     expect(output).toContain('this.userService.findOne(id)');
@@ -88,7 +89,8 @@ describe('controllerTemplate', () => {
   it('uses PascalCase for multi-word names', () => {
     const output = controllerTemplate('order-item');
     expect(output).toContain('export class OrderItemController');
-    expect(output).toContain("constructor(private readonly orderItemService: OrderItemService)");
+    expect(output).toContain('static readonly inject = [OrderItemService] as const;');
+    expect(output).toContain('constructor(orderItemService: OrderItemService)');
   });
 });
 

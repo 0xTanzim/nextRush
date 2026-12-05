@@ -171,16 +171,12 @@ export interface ValidateDecoratorConfigOptions {
 
 /**
  * Validate tsconfig.json when decorators or decorator metadata are in use.
- * Returns warnings for inconsistent or incomplete settings that would break DI.
+ * Returns warnings for invalid settings that would break decorators or metadata.
  *
- * When both `experimentalDecorators` and `emitDecoratorMetadata` are omitted or not `true`,
- * returns no warnings — that matches create-nextrush "functional" projects. If either flag is
- * `true`, the other must also be `true` or we report what is missing.
- *
- * @param options - See {@link ValidateDecoratorConfigOptions}. Omitted/default behavior is
- *   unchanged from before this option existed.
- * @throws {Error} When `options.throwOnMismatch` is `true` and a mismatch is detected. The
- *   error message is the same remediation text this function otherwise returns as warnings.
+ * NextRush v4.2 uses WeakMap decorators and `static readonly inject` (or compile-time
+ * AST synthesis), so `experimentalDecorators: true` without `emitDecoratorMetadata: true`
+ * is valid and produces zero warnings. Setting `emitDecoratorMetadata: true` without
+ * `experimentalDecorators: true` is still invalid in TypeScript and emits a warning.
  */
 export function validateDecoratorConfig(options: ValidateDecoratorConfigOptions = {}): string[] {
   const { throwOnMismatch = false } = options;
@@ -189,12 +185,6 @@ export function validateDecoratorConfig(options: ValidateDecoratorConfigOptions 
 
   const tsconfigPath = joinPath(cwd, 'tsconfig.json');
   if (!existsSync(tsconfigPath)) {
-    warnings.push(
-      'No tsconfig.json found. Decorator metadata will not be emitted.',
-      'DI constructor injection (@Service, @Controller) requires:',
-      '  "experimentalDecorators": true',
-      '  "emitDecoratorMetadata": true'
-    );
     return warnings;
   }
 
@@ -208,22 +198,10 @@ export function validateDecoratorConfig(options: ValidateDecoratorConfigOptions 
     const hasExperimental = isTruthyCompilerFlag(co.experimentalDecorators);
     const hasEmit = isTruthyCompilerFlag(co.emitDecoratorMetadata);
 
-    // Functional scaffold and other decorator-free projects omit both flags on purpose.
-    if (!hasExperimental && !hasEmit) {
-      return warnings;
-    }
-
-    if (hasExperimental && !hasEmit) {
-      warnings.push(
-        'tsconfig.json missing "emitDecoratorMetadata": true',
-        'DI constructor injection will silently fail without it.'
-      );
-    }
-
     if (!hasExperimental && hasEmit) {
       warnings.push(
         'tsconfig.json missing "experimentalDecorators": true',
-        'Decorators (@Controller, @Get, @Service) will not work without it.'
+        'emitDecoratorMetadata requires experimentalDecorators: true to emit design:paramtypes.',
       );
     }
   } catch {

@@ -52,10 +52,6 @@ const KNOWN_BELOW_THRESHOLD: ReadonlySet<string> = new Set([
   '@nextrush/template', // 59.88% lines / 52.59% branches
   '@nextrush/cookies', // 74.12% lines / 70.26% branches (validation.ts is the main gap)
   '@nextrush/testing', // 81.25% lines / 58.33% branches
-  '@nextrush/di', // 86.18% lines / 69.89% branches
-  '@nextrush/class', // below threshold; also has a pre-existing failing test
-  // unrelated to coverage (circular-dependency-detection timeout in container.errors /
-  // registrar tests) — tracked separately, not fixed by this gate.
   'nextrush', // 75.92% lines / 67.56% branches (meta package; postinstall.js is the gap)
 ]);
 

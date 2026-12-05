@@ -101,6 +101,7 @@ export function stageInproc(ctx) {
     raw: ctx.build('inproc-raw', ctx.target).out,
     hono: ctx.build('inproc-hono', ctx.target).out,
     nr: ctx.build('inproc-nextrush', ctx.target).out,
+    cls: ctx.build('inproc-nextrush-class', ctx.target).out,
     web: ctx.build('inproc-nextrush-web', ctx.target).out,
     post: ctx.build('inproc-nextrush-post', ctx.target).out,
     postHono: ctx.build('inproc-hono-post', ctx.target).out,
@@ -121,10 +122,12 @@ export function stageInproc(ctx) {
   const mine = best(files.nr, {});
   const nr = mine.us;
   const nrNt = best(files.nr, { TIMEOUT: '0' }).us;
+  const cls = best(files.cls, {}).us;
   const web = best(files.web, {});
   ctx.row('INFO', 'inproc.raw.us', `${raw.toFixed(2)} us/req (floor)`);
   ctx.row('INFO', 'inproc.hono.us', `${hono.toFixed(2)} us/req`);
   ctx.row('INFO', 'inproc.nextrush.us', `${ctx.record('inproc.nextrush.us', nr)} us/req (${mine.adapter})`);
+  ctx.row('INFO', 'inproc.class.us', `${cls.toFixed(2)} us/req (${(cls / nr).toFixed(2)}x vs functional)`);
   ctx.row('INFO', 'inproc.nextrush.web.us', `${web.us.toFixed(2)} us/req (${web.adapter} — control, same runtime)`);
   ctx.row('INFO', 'inproc.nextrush.no-timeout.us', `${nrNt.toFixed(2)} us/req (timeout race cost = ${(nr - nrNt).toFixed(2)} us)`);
   const ratio = Number((nr / hono).toFixed(2));

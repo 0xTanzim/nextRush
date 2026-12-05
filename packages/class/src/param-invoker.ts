@@ -18,10 +18,19 @@ const VALIDATED_BODY_EXTRACTOR: SyncExtractor = (ctx) => validated(ctx).body;
 const VALIDATED_QUERY_EXTRACTOR: SyncExtractor = (ctx) => validated(ctx).query;
 const VALIDATED_PARAMS_EXTRACTOR: SyncExtractor = (ctx) => validated(ctx).params;
 
-function extractBodyKey(raw: unknown, key: string): unknown {
-  return typeof raw === 'object' && raw !== null && Object.hasOwn(raw, key)
-    ? (raw as Record<string, unknown>)[key]
+function isDeniedKey(key: string): boolean {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype';
+}
+
+function extractOwnKey(obj: unknown, key: string): unknown {
+  if (isDeniedKey(key)) return undefined;
+  return typeof obj === 'object' && obj !== null && Object.hasOwn(obj, key)
+    ? (obj as Record<string, unknown>)[key]
     : undefined;
+}
+
+function extractBodyKey(raw: unknown, key: string): unknown {
+  return extractOwnKey(raw, key);
 }
 
 function extractBodyArg(raw: unknown, key: string | undefined): unknown {
@@ -99,16 +108,9 @@ function finishBodyCallMulti(
     for (let i = 0; i < slotCount; i++) {
       args[i] = extractors[i]!(ctx);
     }
-    const isObj = typeof parsed === 'object' && parsed !== null;
     for (let i = 0; i < bodyIndices.length; i++) {
       const idx = bodyIndices[i]!;
-      const key = bodyKeys[i];
-      args[idx] =
-        key !== undefined
-          ? isObj && Object.hasOwn(parsed, key)
-            ? (parsed as Record<string, unknown>)[key]
-            : undefined
-          : parsed;
+      args[idx] = extractBodyArg(parsed, bodyKeys[i]);
     }
     return methodFn.apply(ctrl, args);
   });
@@ -120,14 +122,16 @@ export function buildSyncParamExtractor(desc: ParamDescriptor): SyncExtractor {
       return CTX_EXTRACTOR;
     case 'param':
       if (desc.key !== undefined) {
+        if (isDeniedKey(desc.key)) return UNDEFINED_EXTRACTOR;
         const key = desc.key;
-        return (ctx) => ctx.params[key];
+        return (ctx) => extractOwnKey(ctx.params, key);
       }
       return PARAMS_EXTRACTOR;
     case 'query':
       if (desc.key !== undefined) {
+        if (isDeniedKey(desc.key)) return UNDEFINED_EXTRACTOR;
         const key = desc.key;
-        return (ctx) => ctx.query[key];
+        return (ctx) => extractOwnKey(ctx.query, key);
       }
       return QUERY_EXTRACTOR;
     case 'header':
@@ -142,6 +146,11 @@ export function buildSyncParamExtractor(desc: ParamDescriptor): SyncExtractor {
       if (desc.key === 'query') return VALIDATED_QUERY_EXTRACTOR;
       if (desc.key === 'params') return VALIDATED_PARAMS_EXTRACTOR;
       return VALIDATED_EXTRACTOR;
+    case 'custom': {
+      const fn = desc.customFn!;
+      const data = desc.customData;
+      return (ctx) => fn(data, ctx);
+    }
     case 'body':
       return UNDEFINED_EXTRACTOR;
   }
@@ -168,8 +177,7 @@ export function buildMethodInvoker(
   const bodyIndices: number[] = [];
   const bodyKeys: (string | undefined)[] = [];
 
-  for (let i = 0; i < params.length; i++) {
-    const p = params[i]!;
+  for (const p of params) {
     if (p.index > maxIndex) maxIndex = p.index;
     if (p.source === 'body') {
       bodyIndices.push(p.index);
@@ -179,20 +187,21 @@ export function buildMethodInvoker(
 
   const slotCount = maxIndex + 1;
 
-  // Single-parameter direct inlined extraction (0 indirect extractor calls).
   if (slotCount === 1 && params.length === 1) {
     const p0 = params[0]!;
     if (p0.source === 'param') {
       if (p0.key !== undefined) {
+        if (isDeniedKey(p0.key)) return (ctrl) => methodFn.call(ctrl, undefined);
         const k = p0.key;
-        return (ctrl, ctx) => methodFn.call(ctrl, ctx.params[k]);
+        return (ctrl, ctx) => methodFn.call(ctrl, extractOwnKey(ctx.params, k));
       }
       return (ctrl, ctx) => methodFn.call(ctrl, ctx.params);
     }
     if (p0.source === 'query') {
       if (p0.key !== undefined) {
+        if (isDeniedKey(p0.key)) return (ctrl) => methodFn.call(ctrl, undefined);
         const k = p0.key;
-        return (ctrl, ctx) => methodFn.call(ctrl, ctx.query[k]);
+        return (ctrl, ctx) => methodFn.call(ctrl, extractOwnKey(ctx.query, k));
       }
       return (ctrl, ctx) => methodFn.call(ctrl, ctx.query);
     }
@@ -202,19 +211,19 @@ export function buildMethodInvoker(
     if (p0.source === 'validated') {
       if (p0.key === 'body') {
         return (ctrl, ctx) => {
-          const bag = ctx.state['validated'] as { body?: unknown } | undefined;
+          const bag = ctx.state.validated as { body?: unknown } | undefined;
           return methodFn.call(ctrl, bag !== undefined ? bag.body : undefined);
         };
       }
       if (p0.key === 'query') {
         return (ctrl, ctx) => {
-          const bag = ctx.state['validated'] as { query?: unknown } | undefined;
+          const bag = ctx.state.validated as { query?: unknown } | undefined;
           return methodFn.call(ctrl, bag !== undefined ? bag.query : undefined);
         };
       }
       if (p0.key === 'params') {
         return (ctrl, ctx) => {
-          const bag = ctx.state['validated'] as { params?: unknown } | undefined;
+          const bag = ctx.state.validated as { params?: unknown } | undefined;
           return methodFn.call(ctrl, bag !== undefined ? bag.params : undefined);
         };
       }
@@ -231,41 +240,42 @@ export function buildMethodInvoker(
       }
       return (ctrl, ctx) => methodFn.call(ctrl, ctx.headers);
     }
-    if (p0.source === 'body') {
-      const k = p0.key;
-      if (k === undefined) {
-        return (ctrl, ctx) => {
-          const raw = ctx[BODY_READER] === undefined ? ctx.body : undefined;
-          if (raw !== undefined) return methodFn.call(ctrl, raw);
-          if (typeof ctx.readBody === 'function') {
-            return finishBodyCall1(ctx.readBody(), ctrl, methodFn, undefined);
-          }
-          return methodFn.call(ctrl, undefined);
-        };
-      }
+    if (p0.source === 'custom') {
+      const fn = p0.customFn!;
+      const data = p0.customData;
+      return (ctrl, ctx) => methodFn.call(ctrl, fn(data, ctx));
+    }
+    const k = p0.key;
+    if (k === undefined) {
       return (ctrl, ctx) => {
         const raw = ctx[BODY_READER] === undefined ? ctx.body : undefined;
-        if (raw !== undefined) return methodFn.call(ctrl, extractBodyKey(raw, k));
+        if (raw !== undefined) return methodFn.call(ctrl, raw);
         if (typeof ctx.readBody === 'function') {
-          return finishBodyCall1(ctx.readBody(), ctrl, methodFn, k);
+          return finishBodyCall1(ctx.readBody(), ctrl, methodFn, undefined);
         }
         return methodFn.call(ctrl, undefined);
       };
     }
+    return (ctrl, ctx) => {
+      const raw = ctx[BODY_READER] === undefined ? ctx.body : undefined;
+      if (raw !== undefined) return methodFn.call(ctrl, extractBodyKey(raw, k));
+      if (typeof ctx.readBody === 'function') {
+        return finishBodyCall1(ctx.readBody(), ctrl, methodFn, k);
+      }
+      return methodFn.call(ctrl, undefined);
+    };
   }
 
   const extractors: SyncExtractor[] = new Array<SyncExtractor>(slotCount);
   for (let i = 0; i < slotCount; i++) {
     extractors[i] = UNDEFINED_EXTRACTOR;
   }
-  for (let i = 0; i < params.length; i++) {
-    const p = params[i]!;
+  for (const p of params) {
     if (p.source !== 'body') {
       extractors[p.index] = buildSyncParamExtractor(p);
     }
   }
 
-  // Non-body register-direct fast paths (1..4 params, zero args[] allocation).
   if (bodyIndices.length === 0) {
     switch (slotCount) {
       case 1: {
@@ -301,7 +311,6 @@ export function buildMethodInvoker(
     }
   }
 
-  // Register-direct 2-param @Body(...) fast path (PATCH /:id, POST with header/ctx).
   if (slotCount === 2) {
     const e0 = extractors[0]!;
     const e1 = extractors[1]!;
@@ -336,7 +345,6 @@ export function buildMethodInvoker(
     };
   }
 
-  // Register-direct 3-param @Body(...) fast path (PUT /:id with @Param + @Body + @Header/Query).
   if (slotCount === 3) {
     const e0 = extractors[0]!;
     const e1 = extractors[1]!;
@@ -419,7 +427,6 @@ export function buildMethodInvoker(
     };
   }
 
-  // Multi-param (4+) with 1+ @Body(...) params: calls ctx.readBody() AT MOST ONCE.
   return (ctrl, ctx) => {
     const raw = ctx[BODY_READER] === undefined ? ctx.body : undefined;
     if (raw === undefined && typeof ctx.readBody === 'function') {
@@ -438,16 +445,9 @@ export function buildMethodInvoker(
     for (let i = 0; i < slotCount; i++) {
       args[i] = extractors[i]!(ctx);
     }
-    const isObj = typeof raw === 'object' && raw !== null;
     for (let i = 0; i < bodyIndices.length; i++) {
       const idx = bodyIndices[i]!;
-      const key = bodyKeys[i];
-      args[idx] =
-        key !== undefined
-          ? isObj && Object.hasOwn(raw, key)
-            ? (raw as Record<string, unknown>)[key]
-            : undefined
-          : raw;
+      args[idx] = extractBodyArg(raw, bodyKeys[i]);
     }
     return methodFn.apply(ctrl, args);
   };
@@ -473,19 +473,21 @@ export function buildFusedAction(
     if (params.length === 1 && params[0]!.index === 0) {
       const p0 = params[0]!;
       if (p0.source === 'param' && p0.key !== undefined) {
+        if (isDeniedKey(p0.key)) return () => protoMethod.call(singletonController, undefined);
         const k = p0.key;
-        return (ctx) => protoMethod.call(singletonController, ctx.params[k]);
+        return (ctx) => protoMethod.call(singletonController, extractOwnKey(ctx.params, k));
       }
       if (p0.source === 'query' && p0.key !== undefined) {
+        if (isDeniedKey(p0.key)) return () => protoMethod.call(singletonController, undefined);
         const k = p0.key;
-        return (ctx) => protoMethod.call(singletonController, ctx.query[k]);
+        return (ctx) => protoMethod.call(singletonController, extractOwnKey(ctx.query, k));
       }
       if (p0.source === 'ctx') {
         return (ctx) => protoMethod.call(singletonController, ctx);
       }
       if (p0.source === 'validated' && p0.key === 'body') {
         return (ctx) => {
-          const bag = ctx.state['validated'] as { body?: unknown } | undefined;
+          const bag = ctx.state.validated as { body?: unknown } | undefined;
           return protoMethod.call(singletonController, bag !== undefined ? bag.body : undefined);
         };
       }
@@ -507,7 +509,7 @@ export function buildFusedAction(
         const k0 = p0.key;
         if (p1.source === 'validated' && p1.key === 'body') {
           return (ctx) => {
-            const bag = ctx.state['validated'] as { body?: unknown } | undefined;
+            const bag = ctx.state.validated as { body?: unknown } | undefined;
             return protoMethod.call(
               singletonController,
               ctx.params[k0],
@@ -598,10 +600,11 @@ export function buildFusedAction(
     params.length === 1 &&
     params[0]!.index === 0 &&
     params[0]!.source === 'param' &&
-    params[0]!.key !== undefined
+    params[0]!.key !== undefined &&
+    !isDeniedKey(params[0]!.key)
   ) {
     const k = params[0]!.key;
-    return (ctx, slots) => protoMethod.call(resolveCtrl(slots, ctx), ctx.params[k]);
+    return (ctx, slots) => protoMethod.call(resolveCtrl(slots, ctx), extractOwnKey(ctx.params, k));
   }
   return (ctx, slots) => invokeMethod(resolveCtrl(slots, ctx), ctx);
 }
@@ -626,15 +629,32 @@ export function buildFusedPlainHandler(
     if (params.length === 1 && params[0]!.index === 0) {
       const p0 = params[0]!;
       if (p0.source === 'param' && p0.key !== undefined) {
+        if (isDeniedKey(p0.key)) {
+          return (ctx) => finishPlain(ctx, protoMethod.call(singletonController, undefined));
+        }
         const k = p0.key;
-        return (ctx) => finishPlain(ctx, protoMethod.call(singletonController, ctx.params[k]));
+        return (ctx) =>
+          finishPlain(ctx, protoMethod.call(singletonController, extractOwnKey(ctx.params, k)));
       }
       if (p0.source === 'query' && p0.key !== undefined) {
+        if (isDeniedKey(p0.key)) {
+          return (ctx) => finishPlain(ctx, protoMethod.call(singletonController, undefined));
+        }
         const k = p0.key;
-        return (ctx) => finishPlain(ctx, protoMethod.call(singletonController, ctx.query[k]));
+        return (ctx) =>
+          finishPlain(ctx, protoMethod.call(singletonController, extractOwnKey(ctx.query, k)));
       }
       if (p0.source === 'ctx') {
         return (ctx) => finishPlain(ctx, protoMethod.call(singletonController, ctx));
+      }
+      if (p0.source === 'validated' && p0.key === 'body') {
+        return (ctx) => {
+          const bag = ctx.state.validated as { body?: unknown } | undefined;
+          return finishPlain(
+            ctx,
+            protoMethod.call(singletonController, bag !== undefined ? bag.body : undefined),
+          );
+        };
       }
       if (p0.source === 'body' && p0.key === undefined) {
         return (ctx) => {
@@ -665,10 +685,12 @@ export function buildFusedPlainHandler(
     params.length === 1 &&
     params[0]!.index === 0 &&
     params[0]!.source === 'param' &&
-    params[0]!.key !== undefined
+    params[0]!.key !== undefined &&
+    !isDeniedKey(params[0]!.key)
   ) {
     const k = params[0]!.key;
-    return (ctx) => finishPlain(ctx, protoMethod.call(resolveCtrl(undefined, ctx), ctx.params[k]));
+    return (ctx) =>
+      finishPlain(ctx, protoMethod.call(resolveCtrl(undefined, ctx), extractOwnKey(ctx.params, k)));
   }
   return (ctx) => finishPlain(ctx, invokeMethod(resolveCtrl(undefined, ctx), ctx));
 }

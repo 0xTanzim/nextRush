@@ -12,6 +12,7 @@ import {
   type ProviderRecord,
 } from './graph-analyzer.js';
 import {
+  DISPOSED_SLOT_ARRAYS,
   compileSlotDisposer,
   isOnInit,
   isOnShutdown,
@@ -25,9 +26,13 @@ import {
   buildClassThunk,
   buildFactoryThunk,
   getRecordDisposerKind,
+  invalidateScopedView,
   isTokenPotentiallyDisposable,
+  makeContainerArgResolver,
+  wrapTransientDisposable,
   type RawResolverFn,
 } from './thunk-compiler.js';
+import { CONTAINER } from './types.js';
 import type {
   CompileOptions,
   CompiledContainer,
@@ -55,10 +60,10 @@ const NOOP_DISPOSE = (): void => undefined;
  * Note: Fresh young-generation literals avoid V8 Old-Space remembered-set write
  * barriers that object pooling introduces when storing newly allocated request services.
  */
-function buildSlotCreator(slotCount: number): () => unknown[] {
+function buildSlotCreator(slotCount: number, uniqueZeroHandle = false): () => unknown[] {
   switch (slotCount) {
     case 0:
-      return EMPTY_SLOTS_FACTORY;
+      return uniqueZeroHandle ? () => [] : EMPTY_SLOTS_FACTORY;
     case 1:
       return () => [UNINITIALIZED];
     case 2:
@@ -74,17 +79,29 @@ function buildSlotCreator(slotCount: number): () => unknown[] {
   }
 }
 
-function clearSlotsAfterDispose(
-  slots: unknown[],
-  result: void | Promise<void>,
-): void | Promise<void> {
-  if (result !== undefined && typeof (result as Promise<void>).then === 'function') {
-    return (result as Promise<void>).then(() => {
-      slots.fill(UNINITIALIZED);
-    });
-  }
+function finalizeSlotsReset(slots: unknown[]): void {
   slots.fill(UNINITIALIZED);
-  return undefined;
+  DISPOSED_SLOT_ARRAYS.add(slots);
+  invalidateScopedView(slots);
+}
+
+function runDisposeAndClear(
+  slots: unknown[],
+  disposeFn: SlotDisposerFn,
+): void | Promise<void> {
+  try {
+    const result = disposeFn(slots);
+    if (result !== undefined && typeof result.then === 'function') {
+      return result.finally(() => {
+        finalizeSlotsReset(slots);
+      });
+    }
+    finalizeSlotsReset(slots);
+    return undefined;
+  } catch (err) {
+    finalizeSlotsReset(slots);
+    throw err;
+  }
 }
 
 class ArrayRequestScope implements RequestScope {
@@ -96,12 +113,12 @@ class ArrayRequestScope implements RequestScope {
     this._dispose = dispose;
   }
 
-  get<T>(slotId: number): T | undefined {
+  get(slotId: number): unknown {
     const val = this.slots[slotId];
-    return val === UNINITIALIZED || val === RESOLVING ? undefined : (val as T);
+    return val === UNINITIALIZED || val === RESOLVING ? undefined : val;
   }
 
-  set<T>(slotId: number, value: T): void {
+  set(slotId: number, value: unknown): void {
     this.slots[slotId] = value;
   }
 
@@ -111,11 +128,13 @@ class ArrayRequestScope implements RequestScope {
   }
 
   [Symbol.dispose](): void {
-    void clearSlotsAfterDispose(this.slots, this._dispose(this.slots));
+    if (DISPOSED_SLOT_ARRAYS.has(this.slots)) return;
+    void runDisposeAndClear(this.slots, this._dispose);
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
-    await clearSlotsAfterDispose(this.slots, this._dispose(this.slots));
+    if (DISPOSED_SLOT_ARRAYS.has(this.slots)) return;
+    await runDisposeAndClear(this.slots, this._dispose);
   }
 }
 
@@ -194,10 +213,17 @@ export function compileContainerGraph(
   const fullDisposableSlotIds: number[] = [];
   const fullDisposableKinds: ('onRequestEnd' | 'asyncDispose' | 'dispose' | 'dynamic')[] = [];
   let nextSlotId = 0;
+  let hasGraphTransientDisposers = false;
 
   for (const token of topoOrder) {
-    if (effectiveScopes.get(token) === 'request') {
+    const eff = effectiveScopes.get(token);
+    if (eff === 'request') {
       slotIds.set(token, nextSlotId++);
+    } else if (eff === 'transient') {
+      const rec = records.get(token)!;
+      if (isTokenPotentiallyDisposable(rec)) {
+        hasGraphTransientDisposers = true;
+      }
     }
   }
   for (let i = topoOrder.length - 1; i >= 0; i--) {
@@ -212,20 +238,23 @@ export function compileContainerGraph(
   }
 
   const requestSlotCount = nextSlotId;
-  const hasRequestDisposers = fullDisposableSlotIds.length > 0;
-  const createRawSlots = buildSlotCreator(requestSlotCount);
+  const hasRequestDisposers = fullDisposableSlotIds.length > 0 || hasGraphTransientDisposers;
+  const createRawSlots = buildSlotCreator(requestSlotCount, hasGraphTransientDisposers);
   const disposeFullSlots = compileSlotDisposer(
     fullDisposableSlotIds,
     fullDisposableKinds,
     UNINITIALIZED,
     RESOLVING,
     delayedTargets.size > 0,
+    options.onDisposalError,
+    hasGraphTransientDisposers,
   );
 
   // Step 5: Compile full-container raw-slot resolvers & eagerly instantiate singletons in topo order.
   const singletons = new Map<Token, unknown>();
   const orderedSingletonInstances: unknown[] = [];
   const rawResolvers = new Map<Token, RawResolverFn>();
+  const resolvingSingletonChain: Token[] = [];
 
   for (const token of topoOrder) {
     const record = records.get(token)!;
@@ -242,21 +271,69 @@ export function compileContainerGraph(
       const value = record.provider.useValue;
       rawFactory = () => value;
     } else if ('useClass' in record.provider) {
-      const bindings = buildArgBindings(deps, records, effectiveScopes, singletons, rawResolvers);
+      const containerResolver = deps.some((d) => d.token === CONTAINER)
+        ? makeContainerArgResolver(
+            containerView,
+            singletons,
+            rawResolvers,
+            scopeKind !== 'singleton' && (reqDep || hasGraphTransientDisposers),
+          )
+        : undefined;
+      const bindings = buildArgBindings(
+        deps,
+        records,
+        effectiveScopes,
+        singletons,
+        rawResolvers,
+        undefined,
+        undefined,
+        undefined,
+        resolvingSingletonChain,
+        containerResolver,
+      );
       rawFactory = buildClassThunk(record.provider.useClass, bindings);
     } else {
-      const bindings = buildArgBindings(deps, records, effectiveScopes, singletons, rawResolvers);
+      const fn = record.provider.useFactory;
+      if (
+        scopeKind !== 'singleton' &&
+        (fn as { constructor?: { name?: string } }).constructor?.name === 'AsyncFunction'
+      ) {
+        throw new InvalidProviderError(
+          token,
+          'async useFactory is only supported for singleton scope (call await container.bootstrap() before compile())',
+        );
+      }
+      const bindings = buildArgBindings(
+        deps,
+        records,
+        effectiveScopes,
+        singletons,
+        rawResolvers,
+        undefined,
+        undefined,
+        undefined,
+        resolvingSingletonChain,
+      );
       rawFactory = buildFactoryThunk(
-        record.provider.useFactory,
+        token,
+        fn,
         bindings,
         containerView,
+        singletons,
         rawResolvers,
-        reqDep,
+        reqDep || hasGraphTransientDisposers,
+        scopeKind !== 'singleton',
       );
     }
 
     if (scopeKind === 'singleton') {
-      const instance = rawFactory(undefined, undefined);
+      resolvingSingletonChain.push(token);
+      let instance: unknown;
+      try {
+        instance = rawFactory(undefined, undefined);
+      } finally {
+        resolvingSingletonChain.pop();
+      }
       singletons.set(token, instance);
       orderedSingletonInstances.push(instance);
       rawResolvers.set(token, () => instance);
@@ -265,14 +342,15 @@ export function compileContainerGraph(
       const guardReentrancy =
         delayedTargets.has(token) || deps.some((d) => isDelayedToken(d.token));
       rawResolvers.set(token, wrapSlotMemo(token, slotId, rawFactory, guardReentrancy));
+    } else if (isTokenPotentiallyDisposable(record)) {
+      rawResolvers.set(token, wrapTransientDisposable(rawFactory, !('useClass' in record.provider)));
     } else {
       rawResolvers.set(token, rawFactory);
     }
   }
 
   let hasLifecycleHooks = false;
-  for (let i = 0; i < orderedSingletonInstances.length; i++) {
-    const inst = orderedSingletonInstances[i];
+  for (const inst of orderedSingletonInstances) {
     if (isOnInit(inst) || isOnShutdown(inst)) {
       hasLifecycleHooks = true;
       break;
@@ -286,21 +364,50 @@ export function compileContainerGraph(
     slotIds,
     requestSlotCount,
     hasRequestDisposers,
+    hasGraphTransientDisposers,
     createRawSlots,
-    disposeFullSlots,
+    disposeFullSlots: (slots: unknown[]): void | Promise<void> =>
+      runDisposeAndClear(slots, disposeFullSlots),
     containerView,
     uninitialized: UNINITIALIZED,
     resolving: RESOLVING,
     emptySlotsFactory: EMPTY_SLOTS_FACTORY,
     noopDispose: NOOP_DISPOSE,
+    onDisposalError: options.onDisposalError,
     buildSlotCreator,
     wrapSlotMemo,
   };
 
+  const PLAN_CACHE_VAL = Symbol('nextrush:di:planLeaf');
+  const NO_CTX_KEY = Symbol('nextrush:di:noCtx');
+  type PlanTrieNode = Map<unknown, unknown>;
+  const routePlanCache: PlanTrieNode = new Map();
+
   const compileRoutePlan = (
     rootTokens: readonly Token[],
     planOptions?: RoutePlanOptions,
-  ): CompiledRoutePlan => compileRoutePlanForGraph(plannerCtx, rootTokens, planOptions);
+  ): CompiledRoutePlan => {
+    let node: PlanTrieNode = routePlanCache;
+    for (const tok of rootTokens) {
+      let next = node.get(tok) as PlanTrieNode | undefined;
+      if (!next) {
+        next = new Map();
+        node.set(tok, next);
+      }
+      node = next;
+    }
+    const ctxKey = planOptions?.contextToken ?? NO_CTX_KEY;
+    let leaf = node.get(ctxKey) as PlanTrieNode | undefined;
+    if (!leaf) {
+      leaf = new Map();
+      node.set(ctxKey, leaf);
+    }
+    const cached = leaf.get(PLAN_CACHE_VAL) as CompiledRoutePlan | undefined;
+    if (cached) return cached;
+    const plan = compileRoutePlanForGraph(plannerCtx, rootTokens, planOptions);
+    leaf.set(PLAN_CACHE_VAL, plan);
+    return plan;
+  };
 
   let initPromise: Promise<void> | undefined;
   let shutdownPromise: Promise<Error[]> | undefined;
@@ -350,22 +457,31 @@ export function compileContainerGraph(
     resolveInRequest<T>(token: Token<T>, scope: RequestScope): T {
       const resolver = rawResolvers.get(token);
       if (!resolver) throw new DependencyResolutionError(token);
-      if (!scope || !Array.isArray(scope.slots)) {
+      const maybeScope = scope as RequestScope | undefined;
+      if (!maybeScope || !Array.isArray(maybeScope.slots)) {
         throw new InvalidProviderError(
           token,
           'resolveInRequest() requires an active RequestScope created by createRequestScope()',
         );
       }
-      return resolver(scope.slots) as T;
+      if (DISPOSED_SLOT_ARRAYS.has(maybeScope.slots)) {
+        throw new InvalidProviderError(
+          token,
+          'cannot resolve into a RequestScope that has already been disposed',
+        );
+      }
+      return resolver(maybeScope.slots) as T;
     },
 
     disposeRequestScope(scope: RequestScope): void | Promise<void> {
-      if (!scope || !Array.isArray(scope.slots)) return undefined;
+      const maybeScope = scope as RequestScope | undefined;
+      if (!maybeScope || !Array.isArray(maybeScope.slots)) return undefined;
+      if (DISPOSED_SLOT_ARRAYS.has(maybeScope.slots)) return undefined;
       if (!hasRequestDisposers) {
-        scope.slots.fill(UNINITIALIZED);
+        finalizeSlotsReset(maybeScope.slots);
         return undefined;
       }
-      return clearSlotsAfterDispose(scope.slots, disposeFullSlots(scope.slots));
+      return runDisposeAndClear(maybeScope.slots, disposeFullSlots);
     },
 
     getResolver<T>(token: Token<T>): (scope?: RequestScope) => T {
@@ -397,21 +513,17 @@ export function compileContainerGraph(
     compileRoutePlan,
 
     init(): Promise<void> {
-      if (!initPromise) initPromise = runInitHooks(orderedSingletonInstances);
+      initPromise ??= runInitHooks(orderedSingletonInstances);
       return initPromise;
     },
 
     shutdown(shutdownOptions?: ShutdownOptions): Promise<Error[]> {
-      if (!shutdownPromise) {
-        shutdownPromise = runShutdownHooks(orderedSingletonInstances, shutdownOptions);
-      }
+      shutdownPromise ??= runShutdownHooks(orderedSingletonInstances, shutdownOptions);
       return shutdownPromise;
     },
 
     async [Symbol.asyncDispose](): Promise<void> {
-      if (!shutdownPromise) {
-        shutdownPromise = runShutdownHooks(orderedSingletonInstances);
-      }
+      shutdownPromise ??= runShutdownHooks(orderedSingletonInstances);
       await shutdownPromise;
     },
   });

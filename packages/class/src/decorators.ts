@@ -1,8 +1,12 @@
 import type { Constructor } from '@nextrush/di';
+import { ClassError } from './errors.js';
 import { normalizeValidationSpec } from './validation.js';
 import type {
   ControllerDefinitionInput,
   ControllerMetadata,
+  DualClassAndMethodDecorator,
+  DualClassDecorator,
+  DualMethodDecorator,
   ErrorConstructor,
   FilterInput,
   GuardInput,
@@ -13,6 +17,7 @@ import type {
   ParamDescriptor,
   ParamSource,
   RedirectMetadata,
+  RouteContext,
   RouteDocMetadata,
   RouteMetadata,
   RouteValidationConfig,
@@ -109,8 +114,7 @@ function mergeTags(
   if (!base || base.length === 0) return next;
   if (!next || next.length === 0) return base;
   const out = [...base];
-  for (let i = 0; i < next.length; i++) {
-    const tag = next[i]!;
+  for (const tag of next) {
     if (!out.includes(tag)) out.push(tag);
   }
   return out;
@@ -216,10 +220,17 @@ function resolveMethodRouteTarget(
   propertyKeyOrContext: string | symbol | Stage3DecoratorContext,
 ): MutableRouteMeta {
   if (isStage3Context(propertyKeyOrContext)) {
+    if (propertyKeyOrContext.kind !== 'method') {
+      throw new ClassError(
+        `Route decorator can only be applied to methods (received kind "${propertyKeyOrContext.kind}" on "${String(propertyKeyOrContext.name)}").`,
+        'CLASS_INVALID_DECORATOR_TARGET',
+      );
+    }
     const metaObj = propertyKeyOrContext.metadata;
     if (!metaObj) {
-      throw new Error(
-        `Stage 3 decorator on "${String(propertyKeyOrContext.name)}" requires runtime context.metadata support.`,
+      throw new ClassError(
+        `Stage 3 decorator on "${String(propertyKeyOrContext.name)}" requires runtime Symbol.metadata support (enable Node 24+/TS 5.2+ metadata or use defineController()).`,
+        'CLASS_STAGE3_METADATA_UNSUPPORTED',
       );
     }
     return getOrCreateRouteMetaFromContainer(
@@ -241,15 +252,26 @@ export function normalizePath(prefix: string, routePath: string): string {
   return '/' + parts.join('/');
 }
 
-export function Controller(prefix = ''): ClassDecorator {
-  return ((target: object, context?: unknown) => {
+export function Controller(prefix = ''): DualClassDecorator {
+  return (target: object, context?: unknown): undefined => {
     if (isStage3Context(context)) {
+      if (context.kind !== 'class') {
+        throw new ClassError(
+          `@Controller() can only decorate a class (received "${context.kind}").`,
+          'CLASS_INVALID_DECORATOR_TARGET',
+        );
+      }
       mergeStage3MetaInto(target, context.metadata);
+    } else if (typeof target !== 'function') {
+      throw new ClassError(
+        '@Controller() can only decorate a class constructor.',
+        'CLASS_INVALID_DECORATOR_TARGET',
+      );
     }
     const meta = getOrCreateControllerMeta(target);
     meta.isController = true;
     meta.prefix = prefix;
-  }) as ClassDecorator;
+  };
 }
 
 export interface RouteOptions {
@@ -257,15 +279,15 @@ export interface RouteOptions {
 }
 
 function createMethodDecorator(method: HttpMethod) {
-  return (path = '', options?: RouteOptions): MethodDecorator =>
-    ((target: object, propertyKey: string | symbol | Stage3DecoratorContext) => {
+  return (path = '', options?: RouteOptions): DualMethodDecorator =>
+    (target: object, propertyKey: string | symbol | Stage3DecoratorContext): undefined => {
       const route = resolveMethodRouteTarget(target, propertyKey);
       route.method = method;
       route.path = path;
       if (options?.middleware && options.middleware.length > 0) {
         route.middlewares.unshift(...options.middleware);
       }
-    }) as MethodDecorator;
+    };
 }
 
 export const Get = createMethodDecorator('GET');
@@ -277,21 +299,57 @@ export const Head = createMethodDecorator('HEAD');
 export const Options = createMethodDecorator('OPTIONS');
 export const All = createMethodDecorator('ALL');
 
-function createParamDecorator(source: ParamSource) {
+function createBuiltinParamDecorator(source: ParamSource) {
   return (key?: string): ParameterDecorator =>
     (target, propertyKey, parameterIndex) => {
-      if (propertyKey === undefined) return;
+      if (typeof parameterIndex !== 'number' || propertyKey === undefined) {
+        throw new ClassError(
+          'Parameter decorators (@Param/@Query/@Body/@Header/@Ctx/@Validated) require experimentalDecorators or defineController().',
+          'CLASS_STAGE3_PARAM_DECORATOR_UNSUPPORTED',
+        );
+      }
       const ctor = target.constructor;
       const route = getOrCreateRouteMeta(ctor, propertyKey);
       route.params.push({ index: parameterIndex, source, key });
     };
 }
 
-export const Param = createParamDecorator('param');
-export const Query = createParamDecorator('query');
-export const Body = createParamDecorator('body');
-export const Header = createParamDecorator('header');
-export const Ctx = (): ParameterDecorator => createParamDecorator('ctx')(undefined);
+/**
+ * Defines a custom controller parameter decorator using the request `RouteContext`.
+ */
+export function createParamDecorator<TData = unknown>(
+  factory: (data: TData, ctx: RouteContext) => unknown,
+): (data?: TData) => ParameterDecorator {
+  if (typeof factory !== 'function') {
+    throw new ClassError(
+      'createParamDecorator(factory) requires a factory function (data, ctx) => value.',
+      'CLASS_INVALID_PARAM_FACTORY',
+    );
+  }
+  return (data?: TData): ParameterDecorator =>
+    (target, propertyKey, parameterIndex) => {
+      if (typeof parameterIndex !== 'number' || propertyKey === undefined) {
+        throw new ClassError(
+          'Custom parameter decorators require experimentalDecorators or defineController().',
+          'CLASS_STAGE3_PARAM_DECORATOR_UNSUPPORTED',
+        );
+      }
+      const ctor = target.constructor;
+      const route = getOrCreateRouteMeta(ctor, propertyKey);
+      route.params.push({
+        index: parameterIndex,
+        source: 'custom',
+        customFn: factory as (d: unknown, c: RouteContext) => unknown,
+        customData: data,
+      });
+    };
+}
+
+export const Param = createBuiltinParamDecorator('param');
+export const Query = createBuiltinParamDecorator('query');
+export const Body = createBuiltinParamDecorator('body');
+export const Header = createBuiltinParamDecorator('header');
+export const Ctx = (): ParameterDecorator => createBuiltinParamDecorator('ctx')(undefined);
 
 /**
  * Injects the coerced validated bag (`validated(ctx)`) or a specific target
@@ -299,28 +357,28 @@ export const Ctx = (): ParameterDecorator => createParamDecorator('ctx')(undefin
  */
 export const Validated = (
   target?: 'body' | 'query' | 'params',
-): ParameterDecorator => createParamDecorator('validated')(target);
+): ParameterDecorator => createBuiltinParamDecorator('validated')(target);
 
-export function HttpCode(statusCode: number): MethodDecorator {
-  return ((target: object, propertyKey: string | symbol | Stage3DecoratorContext) => {
+export function HttpCode(statusCode: number): DualMethodDecorator {
+  return (target: object, propertyKey: string | symbol | Stage3DecoratorContext): undefined => {
     const route = resolveMethodRouteTarget(target, propertyKey);
     route.statusCode = statusCode;
-  }) as MethodDecorator;
+  };
 }
 
-export function SetHeader(name: string, value: string): MethodDecorator {
-  return ((target: object, propertyKey: string | symbol | Stage3DecoratorContext) => {
+export function SetHeader(name: string, value: string): DualMethodDecorator {
+  return (target: object, propertyKey: string | symbol | Stage3DecoratorContext): undefined => {
     const route = resolveMethodRouteTarget(target, propertyKey);
     // Decorators evaluate bottom-to-top; unshift preserves top-to-bottom declaration order.
     route.headers.unshift([name, value]);
-  }) as MethodDecorator;
+  };
 }
 
-export function Redirect(url: string, status = 302): MethodDecorator {
-  return ((target: object, propertyKey: string | symbol | Stage3DecoratorContext) => {
+export function Redirect(url: string, status = 302): DualMethodDecorator {
+  return (target: object, propertyKey: string | symbol | Stage3DecoratorContext): undefined => {
     const route = resolveMethodRouteTarget(target, propertyKey);
     route.redirect = { url, status };
-  }) as MethodDecorator;
+  };
 }
 
 /**
@@ -330,34 +388,34 @@ export function Redirect(url: string, status = 302): MethodDecorator {
 export function Validate(
   input: ValidationInput,
   options?: ValidateOptions,
-): MethodDecorator {
+): DualMethodDecorator {
   const spec = normalizeValidationSpec(input);
-  return ((target: object, propertyKey: string | symbol | Stage3DecoratorContext) => {
+  return (target: object, propertyKey: string | symbol | Stage3DecoratorContext): undefined => {
     const route = resolveMethodRouteTarget(target, propertyKey);
     route.validations.unshift({ spec, options });
-  }) as MethodDecorator;
+  };
 }
 
 /**
  * Contributes universal RFC-002 route metadata (`summary`, `description`, `tags`,
  * `deprecated`, `visibility`, `responses`) with 0 ns hot-path overhead.
  */
-export function Endpoint(doc: RouteDocMetadata): MethodDecorator {
-  return ((target: object, propertyKey: string | symbol | Stage3DecoratorContext) => {
+export function Endpoint(doc: RouteDocMetadata): DualMethodDecorator {
+  return (target: object, propertyKey: string | symbol | Stage3DecoratorContext): undefined => {
     const route = resolveMethodRouteTarget(target, propertyKey);
     route.doc = mergeRouteDoc(route.doc, doc);
-  }) as MethodDecorator;
+  };
 }
 
-export function Summary(summary: string): MethodDecorator {
+export function Summary(summary: string): DualMethodDecorator {
   return Endpoint({ summary });
 }
 
-export function Deprecated(): MethodDecorator {
+export function Deprecated(): DualMethodDecorator {
   return Endpoint({ deprecated: true });
 }
 
-export function Tags(...tags: string[]): ClassDecorator & MethodDecorator {
+export function Tags(...tags: string[]): DualClassAndMethodDecorator {
   return ((
     target: object,
     propertyKey?: string | symbol | Stage3DecoratorContext,
@@ -380,12 +438,12 @@ export function Tags(...tags: string[]): ClassDecorator & MethodDecorator {
       const route = getOrCreateRouteMeta(target.constructor, propertyKey);
       route.doc = mergeRouteDoc({ tags }, route.doc);
     }
-  }) as ClassDecorator & MethodDecorator;
+  }) as DualClassAndMethodDecorator;
 }
 
 export function UseMiddleware(
   ...middlewares: MiddlewareFn[]
-): ClassDecorator & MethodDecorator {
+): DualClassAndMethodDecorator {
   return ((
     target: object,
     propertyKey?: string | symbol | Stage3DecoratorContext,
@@ -408,12 +466,12 @@ export function UseMiddleware(
       const route = getOrCreateRouteMeta(target.constructor, propertyKey);
       route.middlewares.unshift(...middlewares);
     }
-  }) as ClassDecorator & MethodDecorator;
+  }) as DualClassAndMethodDecorator;
 }
 
 export function UseGuard(
   ...guards: GuardInput[]
-): ClassDecorator & MethodDecorator {
+): DualClassAndMethodDecorator {
   return ((
     target: object,
     propertyKey?: string | symbol | Stage3DecoratorContext,
@@ -436,12 +494,12 @@ export function UseGuard(
       const route = getOrCreateRouteMeta(target.constructor, propertyKey);
       route.guards.unshift(...guards);
     }
-  }) as ClassDecorator & MethodDecorator;
+  }) as DualClassAndMethodDecorator;
 }
 
 export function UseInterceptor(
   ...interceptors: InterceptorInput[]
-): ClassDecorator & MethodDecorator {
+): DualClassAndMethodDecorator {
   return ((
     target: object,
     propertyKey?: string | symbol | Stage3DecoratorContext,
@@ -464,12 +522,12 @@ export function UseInterceptor(
       const route = getOrCreateRouteMeta(target.constructor, propertyKey);
       route.interceptors.unshift(...interceptors);
     }
-  }) as ClassDecorator & MethodDecorator;
+  }) as DualClassAndMethodDecorator;
 }
 
 export function UseFilter(
   ...filters: FilterInput[]
-): ClassDecorator & MethodDecorator {
+): DualClassAndMethodDecorator {
   return ((
     target: object,
     propertyKey?: string | symbol | Stage3DecoratorContext,
@@ -492,17 +550,43 @@ export function UseFilter(
       const route = getOrCreateRouteMeta(target.constructor, propertyKey);
       route.filters.unshift(...filters);
     }
-  }) as ClassDecorator & MethodDecorator;
+  }) as DualClassAndMethodDecorator;
 }
 
-export function Catch(...errors: ErrorConstructor[]): ClassDecorator {
-  return (target) => {
+export function Catch(...errors: ErrorConstructor[]): DualClassDecorator {
+  return (target: object, context?: unknown): undefined => {
+    if (isStage3Context(context)) {
+      if (context.kind !== 'class') {
+        throw new ClassError(
+          `@Catch() can only decorate a class (received "${context.kind}").`,
+          'CLASS_INVALID_DECORATOR_TARGET',
+        );
+      }
+    } else if (typeof target !== 'function') {
+      throw new ClassError(
+        '@Catch() can only decorate a class constructor.',
+        'CLASS_INVALID_DECORATOR_TARGET',
+      );
+    }
     catchStore.set(target, errors.length === 0 ? EMPTY_ARRAY : Object.freeze([...errors]));
   };
 }
 
-export function Module(metadata: ModuleMetadata): ClassDecorator {
-  return (target) => {
+export function Module(metadata: ModuleMetadata): DualClassDecorator {
+  return (target: object, context?: unknown): undefined => {
+    if (isStage3Context(context)) {
+      if (context.kind !== 'class') {
+        throw new ClassError(
+          `@Module() can only decorate a class (received "${context.kind}").`,
+          'CLASS_INVALID_DECORATOR_TARGET',
+        );
+      }
+    } else if (typeof target !== 'function') {
+      throw new ClassError(
+        '@Module() can only decorate a class constructor.',
+        'CLASS_INVALID_DECORATOR_TARGET',
+      );
+    }
     moduleStore.set(target, Object.freeze({ ...metadata }));
   };
 }
@@ -568,7 +652,6 @@ function freezeOrEmpty<T>(items: readonly T[]): readonly T[] {
  * once at boot time (0 ns hot-path cost) while sharing frozen `EMPTY_ARRAY` for empty collections.
  */
 export function getControllerMetadata(target: Constructor): ControllerMetadata | undefined {
-  // Collect constructor inheritance chain from Base -> ... -> Child
   const chain: MutableControllerMeta[] = [];
   let cursor: unknown = target;
   let hasControllerMarker = false;
@@ -593,8 +676,7 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
   let tags: string[] | undefined;
   const mergedRoutes = new Map<string | symbol, MutableRouteMeta>();
 
-  for (let i = 0; i < chain.length; i++) {
-    const m = chain[i]!;
+  for (const m of chain) {
     if (m.prefix !== undefined) prefix = m.prefix;
     if (m.guards.length > 0) guards.push(...m.guards);
     if (m.interceptors.length > 0) interceptors.push(...m.interceptors);

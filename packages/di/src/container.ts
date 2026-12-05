@@ -15,15 +15,16 @@ import {
   isDelayedToken,
   unwrapDelayedToken,
 } from './metadata.js';
-import type {
-  CompileOptions,
-  CompiledContainer,
-  Constructor,
-  Container,
-  Provider,
-  RegisterOptions,
-  Scope,
-  Token,
+import {
+  CONTAINER,
+  type CompileOptions,
+  type CompiledContainer,
+  type Constructor,
+  type Container,
+  type Provider,
+  type RegisterOptions,
+  type Scope,
+  type Token,
 } from './types.js';
 
 /**
@@ -158,7 +159,7 @@ class NextRushContainer implements Container {
         if (this.bootstrappedValues.has(token)) continue;
         const deps = getProviderDependencies(record);
         const args = deps.map((dep) => this.resolveDepForDynamic(dep.token, Boolean(dep.optional), [token]));
-        const result = await record.provider.useFactory(this, ...args);
+        const result = await record.provider.useFactory(...args);
         this.bootstrappedValues.set(token, result);
         this.singletons.set(token, result);
       }
@@ -167,8 +168,8 @@ class NextRushContainer implements Container {
 
   compile(options?: CompileOptions): CompiledContainer {
     const mergedRecords = this.collectAllRecords();
-    const mergedBootstrapped = this.collectBootstrappedValues();
-    return compileContainerGraph(mergedRecords, mergedBootstrapped, this, options);
+    const mergedPreResolved = this.collectPreResolvedSingletons();
+    return compileContainerGraph(mergedRecords, mergedPreResolved, this, options);
   }
 
   private lookupRecord(token: Token): ProviderRecord | undefined {
@@ -191,10 +192,13 @@ class NextRushContainer implements Container {
     return out;
   }
 
-  private collectBootstrappedValues(): Map<Token, unknown> {
+  private collectPreResolvedSingletons(): Map<Token, unknown> {
     const out = this.parent
-      ? this.parent.collectBootstrappedValues()
+      ? this.parent.collectPreResolvedSingletons()
       : new Map<Token, unknown>();
+    for (const [token, val] of this.singletons) {
+      out.set(token, val);
+    }
     for (const [token, val] of this.bootstrappedValues) {
       out.set(token, val);
     }
@@ -202,6 +206,9 @@ class NextRushContainer implements Container {
   }
 
   private resolveInternal(token: Token, chain: Token[]): unknown {
+    if (token === CONTAINER) {
+      return this;
+    }
     if (chain.includes(token)) {
       const start = chain.indexOf(token);
       throw new CircularDependencyError([...chain.slice(start), token].map(formatToken));
@@ -238,6 +245,9 @@ class NextRushContainer implements Container {
   ): unknown {
     const delayed = isDelayedToken(rawDepToken);
     const targetToken = delayed ? unwrapDelayedToken(rawDepToken) : rawDepToken;
+    if (targetToken === CONTAINER) {
+      return this;
+    }
 
     if (!this.isRegistered(targetToken)) {
       if (optional) return undefined;
@@ -246,6 +256,7 @@ class NextRushContainer implements Container {
 
     if (delayed) {
       let cached: object | undefined;
+      let boundFns: Map<PropertyKey, (...args: unknown[]) => unknown> | undefined;
       const getTarget = (): object => {
         if (cached !== undefined) return cached;
         const resolved = this.resolve(targetToken);
@@ -261,8 +272,15 @@ class NextRushContainer implements Container {
       return new Proxy(Object.create(null) as object, {
         get(_t, prop) {
           const inst = getTarget();
-          const val = Reflect.get(inst, prop, inst);
-          return typeof val === 'function' ? val.bind(inst) : val;
+          const val: unknown = Reflect.get(inst, prop, inst);
+          if (typeof val !== 'function') return val;
+          let bound = boundFns?.get(prop);
+          if (!bound) {
+            bound = (val as (...args: unknown[]) => unknown).bind(inst);
+            boundFns ??= new Map();
+            boundFns.set(prop, bound);
+          }
+          return bound;
         },
         set(_t, prop, val) {
           const inst = getTarget();
@@ -285,12 +303,12 @@ class NextRushContainer implements Container {
     if ('useFactory' in provider) {
       const deps = getProviderDependencies(record);
       if (deps.length === 0) {
-        return provider.useFactory(this);
+        return provider.useFactory();
       }
       const args = deps.map((dep) =>
         this.resolveDepForDynamic(dep.token, Boolean(dep.optional), chain),
       );
-      return provider.useFactory(this, ...args);
+      return provider.useFactory(...args);
     }
 
     const Ctor = provider.useClass as unknown as new (...args: unknown[]) => unknown;
@@ -326,7 +344,7 @@ export function registerClass<T>(
 }
 
 /**
- * @deprecated Prefer `createContainer()` for per-app isolation (RFC-051).
- * Kept as a compatibility export; decorators NEVER mutate this instance.
+ * Legacy compatibility singleton container.
+ * Prefer `createContainer()` for per-app isolation (RFC-051); decorators NEVER mutate this instance.
  */
 export const container: Container = createContainer();

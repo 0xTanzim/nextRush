@@ -10,7 +10,6 @@ import { LazyGuardContext } from './guard-context.js';
 import type { PipelineFn } from './param-invoker.js';
 import {
   isPromiseLike,
-  settleAsyncPlain,
   settlePlain,
   type ErrorHandlerFn,
 } from './response-settler.js';
@@ -20,10 +19,8 @@ import type {
   ExceptionFilter,
   FilterInput,
   GuardContext,
-  GuardFn,
   GuardInput,
   Interceptor,
-  InterceptorFn,
   InterceptorInput,
   MiddlewareFn,
   RouteContext,
@@ -52,9 +49,9 @@ export type CompiledGuard = (
 
 export type CompiledInterceptor = (
   ctx: RouteContext,
-  next: () => unknown | Promise<unknown>,
+  next: () => unknown,
   slots?: unknown[],
-) => unknown | Promise<unknown>;
+) => unknown;
 
 export interface CompiledGuardEntry {
   readonly fn: CompiledGuard;
@@ -72,6 +69,7 @@ export interface CompiledInterceptorEntry {
 export interface CompiledFilter {
   readonly catchTypes: readonly ErrorConstructor[];
   readonly invoke: (error: unknown, ctx: RouteContext, slots?: unknown[]) => unknown;
+  readonly needsSlots: boolean;
 }
 
 export function isGuardClass(input: GuardInput): input is Constructor<CanActivate> {
@@ -114,7 +112,7 @@ export function compileGuards(
       };
     }
     if (typeof g === 'function') {
-      return { fn: g as CompiledGuard, needsSlots: false };
+      return { fn: g, needsSlots: false };
     }
     return { fn: (guardCtx) => g.canActivate(guardCtx), singleton: g, needsSlots: false };
   });
@@ -138,7 +136,7 @@ export function compileInterceptors(
       };
     }
     if (typeof ic === 'function') {
-      return { fn: ic as CompiledInterceptor, needsSlots: false };
+      return { fn: ic, needsSlots: false };
     }
     return { fn: (ctx, next) => ic.intercept(ctx, next), singleton: ic, needsSlots: false };
   });
@@ -154,17 +152,19 @@ export function compileFilters(
       const catchTypes = getCatchErrors(f);
       if (compiled.effectiveScopeOf(f) === 'singleton') {
         const inst = compiled.getSingleton<ExceptionFilter>(f);
-        return { catchTypes, invoke: (err, ctx) => inst.catch(err, ctx) };
+        return { catchTypes, invoke: (err, ctx) => inst.catch(err, ctx), needsSlots: false };
       }
       const resolver = plan.getResolver<ExceptionFilter>(f);
       return {
         catchTypes,
         invoke: (err, ctx, slots) => resolver(slots, ctx).catch(err, ctx),
+        needsSlots: true,
       };
     }
     return {
       catchTypes: getCatchErrors(f.constructor),
       invoke: (err, ctx) => f.catch(err, ctx),
+      needsSlots: false,
     };
   });
 }
@@ -248,7 +248,7 @@ export function composeInterceptors(
         ? (ctx, slots) => inst0.intercept(ctx, () => runAction(ctx, slots))
         : (ctx) => inst0.intercept(ctx, () => runAction(ctx));
     }
-    const ic0 = e0.fn as InterceptorFn;
+    const ic0 = e0.fn;
     return needsSlotArray
       ? (ctx, slots) => ic0(ctx, () => runAction(ctx, slots))
       : (ctx) => ic0(ctx, () => runAction(ctx));
@@ -264,15 +264,15 @@ export function composeInterceptors(
         return (ctx) => inst0.intercept(ctx, () => inst1.intercept(ctx, () => runAction(ctx)));
       }
       if (inst0) {
-        const ic1 = e1.fn as InterceptorFn;
+        const ic1 = e1.fn;
         return (ctx) => inst0.intercept(ctx, () => ic1(ctx, () => runAction(ctx)));
       }
       if (inst1) {
-        const ic0 = e0.fn as InterceptorFn;
+        const ic0 = e0.fn;
         return (ctx) => ic0(ctx, () => inst1.intercept(ctx, () => runAction(ctx)));
       }
-      const ic0 = e0.fn as InterceptorFn;
-      const ic1 = e1.fn as InterceptorFn;
+      const ic0 = e0.fn;
+      const ic1 = e1.fn;
       return (ctx) => ic0(ctx, () => ic1(ctx, () => runAction(ctx)));
     }
     const ic0 = e0.fn;
@@ -293,7 +293,7 @@ export function composeInterceptors(
         ? (ctx, slots) => inst.intercept(ctx, () => nextStage(ctx, slots))
         : (ctx) => inst.intercept(ctx, () => nextStage(ctx));
     } else {
-      const fn = entry.fn as InterceptorFn;
+      const fn = entry.fn;
       current = needsSlotArray
         ? (ctx, slots) => fn(ctx, () => nextStage(ctx, slots))
         : (ctx) => fn(ctx, () => nextStage(ctx));
@@ -375,7 +375,7 @@ export function composeGuards(
           return finishGuardOutcome(allowed, ctx, slots, nextStage, shortCircuitErrors);
         };
       }
-      const g0 = entry0.fn as GuardFn;
+      const g0 = entry0.fn;
       return (ctx, slots) => {
         const allowed = g0(new LazyGuardContext(ctx));
         if (allowed === true) return nextStage(ctx, slots);
@@ -422,14 +422,14 @@ export function composeGuards(
   return (ctx, slots) => {
     const guardCtx = new LazyGuardContext(ctx);
     for (let i = 0; i < guardLen; i++) {
-      const allowed = compiledGuards[i]!.fn(guardCtx, slots, ctx);
+      const allowed: unknown = compiledGuards[i]!.fn(guardCtx, slots, ctx);
       if (allowed === true) continue;
       if (allowed === false) {
         if (shortCircuitErrors) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
         throw new GuardForbiddenError();
       }
       if (isPromiseLike(allowed)) {
-        return continueGuardsAsync(i, allowed, guardCtx, ctx, slots);
+        return continueGuardsAsync(i, allowed as PromiseLike<boolean>, guardCtx, ctx, slots);
       }
       if (!allowed) {
         if (shortCircuitErrors) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
@@ -464,51 +464,85 @@ export function composeMiddlewares(
   return current;
 }
 
-function matchFilter(
+function collectMatchingFilters(
   filters: readonly CompiledFilter[],
   error: unknown,
-): CompiledFilter | undefined {
-  for (let i = 0; i < filters.length; i++) {
-    const filter = filters[i]!;
+): CompiledFilter[] {
+  const matched: CompiledFilter[] = [];
+  for (const filter of filters) {
     if (filter.catchTypes.length === 0) continue;
-    for (let j = 0; j < filter.catchTypes.length; j++) {
-      if (error instanceof filter.catchTypes[j]!) return filter;
+    for (const catchType of filter.catchTypes) {
+      if (error instanceof catchType) {
+        matched.push(filter);
+        break;
+      }
     }
   }
-  for (let i = 0; i < filters.length; i++) {
-    const filter = filters[i]!;
-    if (filter.catchTypes.length === 0) return filter;
+  for (const filter of filters) {
+    if (filter.catchTypes.length === 0) {
+      matched.push(filter);
+    }
   }
-  return undefined;
+  return matched;
+}
+
+function handleBuiltInOrRethrow(error: unknown, ctx: RouteContext): unknown {
+  if (error instanceof GuardForbiddenError) {
+    return error.message === 'Forbidden'
+      ? ctx.json(DEFAULT_FORBIDDEN_BODY, 403)
+      : ctx.json({ error: error.message }, 403);
+  }
+  if (error instanceof ValidationError) {
+    return ctx.json(
+      {
+        error: error.message,
+        code: error.code,
+        target: error.target,
+        issues: error.issues,
+      },
+      error.status,
+    );
+  }
+  throw error;
+}
+
+async function runFiltersAsync(
+  matched: readonly CompiledFilter[],
+  startIndex: number,
+  pending: PromiseLike<unknown>,
+  error: unknown,
+  ctx: RouteContext,
+  slots: unknown[] | undefined,
+): Promise<unknown> {
+  const firstVal = await pending;
+  if (firstVal !== undefined || ctx.responded) {
+    return settlePlain(ctx, firstVal);
+  }
+  for (let i = startIndex + 1; i < matched.length; i++) {
+    const res = matched[i]!.invoke(error, ctx, slots);
+    const val = isPromiseLike(res) ? await res : res;
+    if (val !== undefined || (ctx as { responded: boolean }).responded) {
+      return settlePlain(ctx, val);
+    }
+  }
+  return handleBuiltInOrRethrow(error, ctx);
 }
 
 export function buildErrorHandler(compiledFilters: readonly CompiledFilter[]): ErrorHandlerFn {
   const hasFilters = compiledFilters.length > 0;
   return (error, ctx, slots) => {
     if (hasFilters) {
-      const matched = matchFilter(compiledFilters, error);
-      if (matched) {
-        const filtered = matched.invoke(error, ctx, slots);
-        if (isPromiseLike(filtered)) return settleAsyncPlain(filtered, ctx);
-        return settlePlain(ctx, filtered);
+      const matched = collectMatchingFilters(compiledFilters, error);
+      for (let i = 0; i < matched.length; i++) {
+        const filtered = matched[i]!.invoke(error, ctx, slots);
+        if (isPromiseLike(filtered)) {
+          return runFiltersAsync(matched, i, filtered, error, ctx, slots);
+        }
+        if (filtered !== undefined || ctx.responded) {
+          return settlePlain(ctx, filtered);
+        }
       }
     }
-    if (error instanceof GuardForbiddenError) {
-      return error.message === 'Forbidden'
-        ? ctx.json(DEFAULT_FORBIDDEN_BODY, 403)
-        : ctx.json({ error: error.message }, 403);
-    }
-    if (error instanceof ValidationError) {
-      return ctx.json(
-        {
-          error: error.message,
-          code: error.code,
-          target: error.target,
-          issues: error.issues,
-        },
-        error.status,
-      );
-    }
-    throw error;
+    return handleBuiltInOrRethrow(error, ctx);
   };
 }

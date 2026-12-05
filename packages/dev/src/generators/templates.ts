@@ -40,7 +40,12 @@ import { ${serviceName} } from './${name}.service.js';
 
 @Controller('/${name}')
 export class ${className} {
-  constructor(private readonly ${serviceRef}: ${serviceName}) {}
+  static readonly inject = [${serviceName}] as const;
+  private readonly ${serviceRef}: ${serviceName};
+
+  constructor(${serviceRef}: ${serviceName}) {
+    this.${serviceRef} = ${serviceRef};
+  }
 
   @Get()
   findAll() {

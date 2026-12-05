@@ -37,27 +37,39 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { synthesizeStaticInject } from './di-static-inject.mjs';
 
 const require = createRequire(import.meta.url);
-/** @type {((src: string, opts: import('@swc/core').Options) => { code: string }) | undefined} */
-let _transformSync;
-/** @returns {(src: string, opts: import('@swc/core').Options) => { code: string }} */
-function getTransformSync() {
-  if (_transformSync === undefined) {
-    const swc = /** @type {{ transformSync: (src: string, opts: import('@swc/core').Options) => { code: string } }} */ (
-      require('@swc/core')
-    );
-    _transformSync = swc.transformSync;
-  }
-  return _transformSync;
+/** @type {{ transformSync: (src: string, opts: import('@swc/core').Options) => { code: string }, parseSync: (src: string, opts?: import('@swc/core').ParseOptions) => import('@swc/core').Module } | undefined} */
+let _swc;
+/** @returns {{ transformSync: (src: string, opts: import('@swc/core').Options) => { code: string }, parseSync: (src: string, opts?: import('@swc/core').ParseOptions) => import('@swc/core').Module }} */
+function getSwc() {
+  _swc ??= /** @type {{ transformSync: (src: string, opts: import('@swc/core').Options) => { code: string }, parseSync: (src: string, opts?: import('@swc/core').ParseOptions) => import('@swc/core').Module }} */ (
+    require('@swc/core')
+  );
+  return _swc;
 }
 
 const envCacheDir = process.env.NEXTRUSH_SWC_CACHE_DIR;
 const SWC_CACHE_DIR =
   envCacheDir !== undefined && envCacheDir.length > 0
     ? envCacheDir
-    : join(tmpdir(), 'nextrush-swc-cache-v1');
+    : join(tmpdir(), 'nextrush-swc-cache-v2');
 let cacheDirReady = false;
+
+/**
+ * @param {string} source
+ * @param {string} filename
+ * @returns {string}
+ */
+function transformSource(source, filename) {
+  const swc = getSwc();
+  const synthesized = synthesizeStaticInject(source, filename, swc);
+  for (const diag of synthesized.diagnostics) {
+    console.warn(`[nextrush/dev] ${diag.message}`);
+  }
+  return swc.transformSync(synthesized.code, buildHookTransformOptions(filename)).code;
+}
 
 /**
  * @param {string} filename
@@ -70,9 +82,9 @@ function transformWithCache(filename, format) {
     st = statSync(filename);
   } catch {
     const source = readFileSync(filename, 'utf-8');
-    return getTransformSync()(source, buildHookTransformOptions(filename)).code;
+    return transformSource(source, filename);
   }
-  const stamp = `${String(st.mtimeMs)}:${String(st.size)}:${format}\n`;
+  const stamp = `${String(st.mtimeMs)}:${String(st.size)}:${format}:di2\n`;
   const cachePath = join(
     SWC_CACHE_DIR,
     `${createHash('sha1').update(filename).digest('hex')}.cache`
@@ -86,7 +98,7 @@ function transformWithCache(filename, format) {
     // Cache miss
   }
   const source = readFileSync(filename, 'utf-8');
-  const { code } = getTransformSync()(source, buildHookTransformOptions(filename));
+  const code = transformSource(source, filename);
   try {
     if (!cacheDirReady) {
       mkdirSync(SWC_CACHE_DIR, { recursive: true });

@@ -40,7 +40,7 @@ export interface BuildCache {
 
 export function hashSourceAndOptions(
   sourceContent: string,
-  options: { target: string; decoratorMetadata: boolean; sourcemap: boolean; minify: boolean }
+  options: { target: string; decoratorMetadata: boolean; sourcemap: boolean; minify: boolean; diStaticInject?: number }
 ): string {
   return hashString(`${sourceContent}|${JSON.stringify(options)}`);
 }

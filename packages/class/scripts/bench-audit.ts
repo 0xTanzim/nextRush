@@ -22,44 +22,50 @@ import {
   type RouteContext,
   type RouteHandler,
   type StandardSchemaV1,
-} from '../index.js';
+} from '@nextrush/class';
 
-@Service({ scope: 'singleton' })
 class BenchRepo {
   find(id: string) {
     return { id, ok: true };
   }
 }
+Service({ scope: 'singleton' })(BenchRepo);
 
-@Service({ scope: 'request' })
 class BenchReqTracker {
   readonly seq = 1;
 }
+Service({ scope: 'request' })(BenchReqTracker);
 
-@Service({ scope: 'request' })
 class BenchSharedReqUser {
   readonly role = 'admin';
 }
+Service({ scope: 'request' })(BenchSharedReqUser);
 
 class BenchDiamondGuard implements CanActivate {
   static readonly inject = [BenchSharedReqUser] as const;
-  constructor(private readonly user: BenchSharedReqUser) {}
+  private readonly user: BenchSharedReqUser;
+  constructor(user: BenchSharedReqUser) {
+    this.user = user;
+  }
   canActivate(_ctx: GuardContext): boolean {
     return this.user.role === 'admin';
   }
 }
 
-@Service({ scope: 'request' })
 class BenchDisposableSession implements OnRequestEnd {
   closed = false;
   onRequestEnd(): void {
     this.closed = true;
   }
 }
+Service({ scope: 'request' })(BenchDisposableSession);
 
 class SingletonCtrl {
   static readonly inject = [BenchRepo] as const;
-  constructor(readonly repo: BenchRepo) {}
+  readonly repo: BenchRepo;
+  constructor(repo: BenchRepo) {
+    this.repo = repo;
+  }
   getUser(id: string) {
     return this.repo.find(id);
   }
@@ -67,10 +73,12 @@ class SingletonCtrl {
 
 class ReqCtrl {
   static readonly inject = [BenchRepo, BenchReqTracker] as const;
-  constructor(
-    readonly repo: BenchRepo,
-    private readonly tracker: BenchReqTracker,
-  ) {}
+  readonly repo: BenchRepo;
+  private readonly tracker: BenchReqTracker;
+  constructor(repo: BenchRepo, tracker: BenchReqTracker) {
+    this.repo = repo;
+    this.tracker = tracker;
+  }
   getUser(id: string) {
     return { id, seq: this.tracker.seq };
   }
@@ -78,7 +86,10 @@ class ReqCtrl {
 
 class DiamondCtrl {
   static readonly inject = [BenchSharedReqUser] as const;
-  constructor(private readonly user: BenchSharedReqUser) {}
+  private readonly user: BenchSharedReqUser;
+  constructor(user: BenchSharedReqUser) {
+    this.user = user;
+  }
   getUser(id: string) {
     return { id, role: this.user.role };
   }
@@ -86,7 +97,10 @@ class DiamondCtrl {
 
 class GuardedCtrl {
   static readonly inject = [BenchRepo] as const;
-  constructor(readonly repo: BenchRepo) {}
+  readonly repo: BenchRepo;
+  constructor(repo: BenchRepo) {
+    this.repo = repo;
+  }
   getUser(id: string) {
     return this.repo.find(id);
   }
@@ -94,7 +108,10 @@ class GuardedCtrl {
 
 class InterceptedCtrl {
   static readonly inject = [BenchRepo] as const;
-  constructor(readonly repo: BenchRepo) {}
+  readonly repo: BenchRepo;
+  constructor(repo: BenchRepo) {
+    this.repo = repo;
+  }
   getUser(id: string) {
     return this.repo.find(id);
   }
@@ -102,7 +119,10 @@ class InterceptedCtrl {
 
 class FilteredCtrl {
   static readonly inject = [BenchRepo] as const;
-  constructor(readonly repo: BenchRepo) {}
+  readonly repo: BenchRepo;
+  constructor(repo: BenchRepo) {
+    this.repo = repo;
+  }
   getUser(id: string) {
     return this.repo.find(id);
   }
@@ -116,30 +136,41 @@ class ValidatedCtrl {
 
 class DisposableCtrl {
   static readonly inject = [BenchDisposableSession] as const;
-  constructor(private readonly session: BenchDisposableSession) {}
+  private readonly session: BenchDisposableSession;
+  constructor(session: BenchDisposableSession) {
+    this.session = session;
+  }
   getUser(id: string) {
     return { id, closed: this.session.closed };
   }
 }
 
-@Service({ scope: 'request' })
 class BenchSsaOrders {
   static readonly inject = [BenchSharedReqUser] as const;
-  constructor(readonly user: BenchSharedReqUser) {}
+  readonly user: BenchSharedReqUser;
+  constructor(user: BenchSharedReqUser) {
+    this.user = user;
+  }
 }
+Service({ scope: 'request' })(BenchSsaOrders);
 
-@Service({ scope: 'request' })
 class BenchSsaAudit {
   static readonly inject = [BenchSharedReqUser] as const;
-  constructor(readonly user: BenchSharedReqUser) {}
+  readonly user: BenchSharedReqUser;
+  constructor(user: BenchSharedReqUser) {
+    this.user = user;
+  }
 }
+Service({ scope: 'request' })(BenchSsaAudit);
 
 class SsaDiamondCtrl {
   static readonly inject = [BenchSsaOrders, BenchSsaAudit] as const;
-  constructor(
-    private readonly orders: BenchSsaOrders,
-    private readonly audit: BenchSsaAudit,
-  ) {}
+  private readonly orders: BenchSsaOrders;
+  private readonly audit: BenchSsaAudit;
+  constructor(orders: BenchSsaOrders, audit: BenchSsaAudit) {
+    this.orders = orders;
+    this.audit = audit;
+  }
   checkout(id: string) {
     return { id, ok: this.orders.user === this.audit.user };
   }
@@ -147,12 +178,16 @@ class SsaDiamondCtrl {
 
 class FourDepReqCtrl {
   static readonly inject = [BenchRepo, BenchReqTracker, BenchRepo, BenchRepo] as const;
-  constructor(
-    private readonly r0: BenchRepo,
-    private readonly tracker: BenchReqTracker,
-    private readonly r2: BenchRepo,
-    private readonly r3: BenchRepo,
-  ) {}
+  private readonly r0: BenchRepo;
+  private readonly tracker: BenchReqTracker;
+  private readonly r2: BenchRepo;
+  private readonly r3: BenchRepo;
+  constructor(r0: BenchRepo, tracker: BenchReqTracker, r2: BenchRepo, r3: BenchRepo) {
+    this.r0 = r0;
+    this.tracker = tracker;
+    this.r2 = r2;
+    this.r3 = r3;
+  }
   run(id: string) {
     return { id, seq: this.tracker.seq, ok: this.r0 === this.r2 && this.r2 === this.r3 };
   }
@@ -160,7 +195,10 @@ class FourDepReqCtrl {
 
 class CrudWriteCtrl {
   static readonly inject = [BenchRepo] as const;
-  constructor(readonly repo: BenchRepo) {}
+  readonly repo: BenchRepo;
+  constructor(repo: BenchRepo) {
+    this.repo = repo;
+  }
   create(body: { name: string }) {
     return { ok: true, name: body.name };
   }

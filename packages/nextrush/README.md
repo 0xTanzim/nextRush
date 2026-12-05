@@ -286,7 +286,12 @@ class GreetService {
 
 @Controller('/api')
 class HelloController {
-  constructor(private svc: GreetService) {}
+  static readonly inject = [GreetService] as const;
+  private readonly svc: GreetService;
+
+  constructor(svc: GreetService) {
+    this.svc = svc;
+  }
 
   @Get()
   hello() {
@@ -295,19 +300,19 @@ class HelloController {
 }
 
 const app = createApp();
-await registerControllers(app, { root: './src' });
+registerControllers(app, [HelloController]);
 await listen(app, 8080);
 ```
 
-The `nextrush/class` entry auto-imports `reflect-metadata`, so decorators and DI work with no
-extra setup once `@nextrush/class` is installed. `registerControllers` is a **registrar**, not a
-plugin - call and `await` it directly; it reads `app.router` and `app.container` (both injected
-by `nextrush`'s `createApp()`) and must resolve before `listen()`/`serve()` starts the server.
+`nextrush/class` is zero-reflection — no `reflect-metadata` or `emitDecoratorMetadata` is required.
+Constructor dependencies are declared with `static readonly inject = [...] as const`, `@inject(Token)`,
+or synthesized automatically when using `@nextrush/dev` (`nextrush dev` / `nextrush build`).
+`registerControllers` is synchronous — call it directly before `listen()` / `serve()`.
 
-> [!IMPORTANT]
-> `experimentalDecorators` and `emitDecoratorMetadata` must be enabled in `tsconfig.json` when
-> using `nextrush/class`. `create-nextrush` turns them **on** for class-based and full templates
-> and **omits** them for functional (routes-only) projects, where they are unnecessary.
+> [!NOTE]
+> Enable `"experimentalDecorators": true` in `tsconfig.json` if using legacy decorator syntax, or
+> omit it for standard Stage 3 TypeScript/TC39 decorators (both work cleanly). `emitDecoratorMetadata`
+> and `reflect-metadata` are no longer required.
 
 ## API overview
 
@@ -339,19 +344,17 @@ claims an export that test doesn't list, that's a documentation bug - please fil
 | Export | From | Since | Stability | Description |
 | ------ | ---- | ----- | --------- | ----------- |
 | `Controller`, `Get`, `Post`, `Put`, `Patch`, `Delete`, `Head`, `Options`, `All` | `@nextrush/class` | `3.0.0` | Stable [x] | Class and route decorators. |
-| `Body`, `Param`, `Query`, `Header`, `Ctx`, `Req`, `Res`, `createCustomParamDecorator` | `@nextrush/class` | `3.0.0` | Stable [x] | Parameter-binding decorators. |
+| `Body`, `Param`, `Query`, `Header`, `Ctx`, `createParamDecorator` | `@nextrush/class` | `4.2.0` | Stable [x] | Parameter-binding decorators. |
 | `HttpCode`, `Redirect`, `SetHeader` | `@nextrush/class` | `3.0.0` | Stable [x] | Response decorators. |
-| `UseGuard`, `UseInterceptor`, `Catch`, `UseFilter` | `@nextrush/class` | `3.0.0` | Stable [x] | Guards, interceptors, exception filters. |
-| `isOnInit`, `isOnShutdown` | `@nextrush/class` | `3.0.0` | Stable [x] | Lifecycle-hook type guards. |
-| `Module`, `getModuleMetadata`, `isModule`, `registerModule` | `@nextrush/class` | `3.1.0` | Stable [x] | Module composition and registration. |
-| `registerControllers` | `@nextrush/class` | `3.0.0` | Stable [x] | Registrar - discovers and wires controllers into an app. |
-| `Config`, `container`, `createContainer`, `delay`, `inject`, `Injectable`, `Optional`, `Repository`, `Service` | `@nextrush/di` | `3.0.0` | Stable [x] | The DI container surface. |
-| `type ClassProvider`, `ConfigOptions`, `Container`, `FactoryProvider`, `Provider`, `Scope`, `ServiceOptions`, `Token`, `ValueProvider` | `@nextrush/di` | `3.0.0` | Stable [x] | DI contracts. |
-| `type BodyOptions`, `CanActivate`, `ControllerMetadata`, `ControllerOptions`, `ControllerRouteMetadata`, `CustomParamExtractor`, `ExceptionFilter`, `GuardContext`, `GuardFn`, `HeaderOptions`, `Interceptor`, `ModuleMetadata`, `ModuleOptions`, `ModuleProvider`, `ModuleProviderConfig`, `ParamMetadata`, `ParamOptions`, `ParamSource`, `QueryOptions`, `RouteOptions`, `TransformFn`, `OnInit`, `OnShutdown`, `ControllersOptions`, `ModuleRegistrationOptions` | `@nextrush/class` | `3.0.0`-`3.1.0` | Stable [x] | Class-runtime contracts. |
-| `type RouteMetadata` (from `@nextrush/class`) | `@nextrush/class` | `3.0.0` | Deprecated | Superseded by `ControllerRouteMetadata`; removed in the next major. |
+| `UseGuard`, `UseInterceptor`, `UseMiddleware`, `Catch`, `UseFilter`, `Validate`, `Validated` | `@nextrush/class` | `4.2.0` | Stable [x] | Guards, interceptors, middleware, exception filters, and Standard Schema validation. |
+| `isOnInit`, `isOnRequestEnd`, `isOnShutdown`, `hasPrototypeOnRequestEnd` | `@nextrush/di` | `4.2.0` | Stable [x] | Lifecycle-hook type guards. |
+| `Module`, `getModuleMetadata`, `registerModule`, `defineController` | `@nextrush/class` | `4.2.0` | Stable [x] | Module composition, registration, and zero-decorator controller builder. |
+| `registerControllers` | `@nextrush/class` | `4.2.0` | Stable [x] | Synchronous registrar — mounts compiled controller routes into an `Application`. |
+| `CONTAINER`, `Config`, `container`, `createContainer`, `delay`, `inject`, `Injectable`, `Optional`, `Repository`, `Service` | `@nextrush/di` | `4.2.0` | Stable [x] | Zero-dependency boot-compiled DI container surface. |
+| `type ClassProvider`, `CompileOptions`, `CompiledContainer`, `CompiledRoutePlan`, `ConfigOptions`, `Container`, `FactoryProvider`, `Provider`, `RequestScope`, `Scope`, `Token`, `ValueProvider` | `@nextrush/di` | `4.2.0` | Stable [x] | DI contracts. |
+| `type AppLike`, `ApplicationGraph`, `CanActivate`, `ControllerMetadata`, `ControllerOptions`, `CustomParamExtractor`, `ExceptionFilter`, `GuardContext`, `GuardFn`, `Interceptor`, `ModuleMetadata`, `ModuleOptions`, `ModuleProvider`, `ParamMetadata`, `RegisterOptions`, `RouteMetadata`, `RouteOptions`, `OnInit`, `OnRequestEnd`, `OnShutdown` | `@nextrush/class` | `4.2.0` | Stable [x] | Class-runtime contracts. |
 
-Loading `nextrush/class` requires `@nextrush/class`, `@nextrush/di`, and `reflect-metadata` to be
-installed - see [Compatibility](#compatibility).
+Loading `nextrush/class` requires `@nextrush/class` and `@nextrush/di` to be installed — see [Compatibility](#compatibility).
 
 ## Options
 
@@ -382,11 +385,11 @@ specific to the meta package itself: it adds one behavior (a default router inje
 | Usage path | Entry point | Install | Runtime dependencies |
 | ---------- | ----------- | ------- | --------------------- |
 | Functional core | `createApp`, `createRouter`, `listen` from `nextrush` | `pnpm add nextrush` | `@nextrush/core`, `@nextrush/router`, `@nextrush/adapter-node`, `@nextrush/errors`, `@nextrush/types` (all hard `dependencies`) |
-| Class-based / DI | `nextrush/class` | `pnpm add nextrush @nextrush/class` | Adds `@nextrush/class`, `@nextrush/di` (wraps `tsyringe@^4.10.0`), `reflect-metadata@^0.2.2` |
+| Class-based / DI | `nextrush/class` | `pnpm add nextrush @nextrush/class @nextrush/di` | Adds zero-dependency `@nextrush/class` and `@nextrush/di` (no `tsyringe` or `reflect-metadata`) |
 
-`@nextrush/class`, `@nextrush/di`, and `reflect-metadata` are declared as **optional
+`@nextrush/class` and `@nextrush/di` are declared as **optional
 `peerDependencies`** in `package.json` (`peerDependenciesMeta.<name>.optional: true`) - a
-functional-only `pnpm add nextrush` never resolves any of the three onto disk. If you import
+functional-only `pnpm add nextrush` never resolves either package onto disk. If you import
 `nextrush/class` without installing the peers, the import throws an actionable error naming the
 exact install command instead of an opaque module-resolution failure.
 
@@ -396,7 +399,7 @@ own dependencies - they are present once `nextrush` is installed, but are not re
 API yourself rather than through the adapter.
 
 **Integration**
-- **Peer dependencies:** `@nextrush/class`, `@nextrush/di`, `reflect-metadata` - all optional, needed only for `nextrush/class`.
+- **Peer dependencies:** `@nextrush/class`, `@nextrush/di` - optional, needed only for `nextrush/class`.
 - **Works with:** every `@nextrush/*` middleware and extension package (installed separately - see the [package catalog](https://0xtanzim.github.io/nextRush/docs/resources/package-catalog)).
 - **Incompatible with:** none.
 
@@ -412,29 +415,26 @@ API yourself rather than through the adapter.
 <details>
 <summary><strong><code>Cannot find module '@nextrush/class'</code> when importing <code>nextrush/class</code></strong></summary>
 
-**Cause:** `@nextrush/class`, `@nextrush/di`, and `reflect-metadata` are optional peer
-dependencies - a plain `pnpm add nextrush` never installs them. **Fix:** install the peer
+**Cause:** `@nextrush/class` and `@nextrush/di` are optional peer
+dependencies - a plain `pnpm add nextrush` never installs them. **Fix:** install the peers
 explicitly:
 
 ```bash
-pnpm add @nextrush/class reflect-metadata
+pnpm add @nextrush/class @nextrush/di
 ```
 
 </details>
 
 <details>
-<summary><strong>Decorators throw or metadata is missing at runtime</strong></summary>
+<summary><strong>Constructor dependencies throw <code>MissingDependencyMetadataError</code></strong></summary>
 
-**Cause:** `experimentalDecorators` and/or `emitDecoratorMetadata` are not enabled in
-`tsconfig.json`. **Fix:** enable both - `create-nextrush` does this automatically for
-class-based/full templates:
+**Cause:** a decorated class injects another class without runtime dependency metadata (`static readonly inject`, `@inject(...)`, or build-time `@nextrush/dev` AST synthesis). **Fix:** add `static readonly inject = [...] as const`, decorate constructor parameters with `@inject(Token)`, or build/run via `nextrush dev` / `nextrush build`.
 
-```json
-{
-  "compilerOptions": {
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true
-  }
+```ts
+@Controller('/users')
+class UserController {
+  static readonly inject = [UserService] as const;
+  constructor(private readonly users: UserService) {}
 }
 ```
 
@@ -464,7 +464,7 @@ See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-forma
 Not through `nextrush` itself - its `listen`/`serve` come from `@nextrush/adapter-node`. For other runtimes, import `@nextrush/core` + `@nextrush/router` + the matching `@nextrush/adapter-{bun,deno,edge}` directly; the functional API is otherwise identical, and parity across adapters is enforced by the conformance suite.
 
 **Why are `@nextrush/class` and `@nextrush/di` peer dependencies instead of regular dependencies?**
-So a functional-only install never downloads or resolves the class/DI stack (and its `tsyringe`/`reflect-metadata` supply-chain surface) - see [ADR-0009](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/framework-composition/ADR-0009-framework-composition-and-functional-install-boundary.md).
+So a functional-only install never downloads or resolves the class/DI stack - see [ADR-0009](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/framework-composition/ADR-0009-framework-composition-and-functional-install-boundary.md).
 
 ---
 
@@ -487,12 +487,12 @@ import { cors } from '@nextrush/cors';
 ```text
                  depends on            @nextrush/core, @nextrush/router, @nextrush/adapter-node
 nextrush -------------------------->   @nextrush/errors, @nextrush/types
-                 optional peer          @nextrush/class, @nextrush/di, reflect-metadata
+                 optional peer          @nextrush/class, @nextrush/di
                  usually used next      @nextrush/cors, @nextrush/body-parser, any middleware/extension
 ```
 
 - **Depends on:** [`@nextrush/core`](../core), [`@nextrush/router`](../router), [`@nextrush/adapter-node`](../adapters/node), [`@nextrush/errors`](../errors), [`@nextrush/types`](../types) - hard dependencies, resolved on every install.
-- **Optional peer:** [`@nextrush/class`](../class), [`@nextrush/di`](../di), `reflect-metadata` - resolved only if you install them, for `nextrush/class`.
+- **Optional peer:** [`@nextrush/class`](../class), [`@nextrush/di`](../di) - resolved only if you install them, for `nextrush/class`.
 - **Often used with:** [`create-nextrush`](https://github.com/0xTanzim/nextRush/tree/main/packages/create-nextrush) - scaffolds a project that already depends on `nextrush` correctly configured.
 - **Usually used next:** any middleware package (`@nextrush/cors`, `@nextrush/body-parser`, `@nextrush/helmet`, ...) - see the [package catalog](https://0xtanzim.github.io/nextRush/docs/resources/package-catalog).
 - **Alternative:** [`@nextrush/core`](../core) directly, if you're building your own meta-package or adapter and don't want the pre-wired router.

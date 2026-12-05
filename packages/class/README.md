@@ -18,7 +18,7 @@
 | **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal for the decorator + request pipeline · filesystem discovery is Node-only (see [Compatibility](#compatibility)) |
-| **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` (with `experimentalDecorators` + `emitDecoratorMetadata`) |
+| **Requires** | Node `>=24` · ESM-only · TypeScript `>=5.x` (works with Stage 3 or `experimentalDecorators`; no `emitDecoratorMetadata` or `reflect-metadata` required) |
 | **Introduced** | `v3.0.0` (consolidated into `@nextrush/class` in `v3.1.0`) |
 
 ## Highlights
@@ -26,7 +26,7 @@
 - 🧩 **One import for the whole class API** — controllers, routes, params, guards, interceptors, filters, modules, lifecycle, and DI, from `nextrush/class`
 - 🏗️ **Registrar, not a framework rewrite** — `registerControllers` / `registerModule` read `app.router` + `app.container` and build routes; the functional core is untouched
 - 🔁 **Request scope that bubbles** — a request-scoped dependency anywhere in a controller's graph makes that controller resolve fresh per request; pure-singleton graphs keep the memoized fast path
-- ⚡ **Zero reflection on the request path** — decorator metadata is read once at bootstrap and baked into an immutable route graph; requests execute pre-built handlers
+- **Zero reflection per request (or at boot)** — works without `reflect-metadata`; dependency arrays come from `static readonly inject`, `@inject(...)`, `@nextrush/dev` AST synthesis, or `defineController()`
 - 🧰 **Fail-at-boot validation + opt-in diagnostics** — unresolvable/circular controllers and guards throw at registration, not as a first-request 500
 - ✅ **ESM-only**, **fully typed** — strict TypeScript, zero `any`
 
@@ -93,10 +93,11 @@ The class API is exposed through the `nextrush/class` subpath, so installing `ne
 > `registerModule`, and the re-exported DI (`Service`, `container`, …) — imports from
 > `nextrush/class`. You do not install `@nextrush/class` separately.
 
-> [!IMPORTANT]
-> Decorators need `reflect-metadata` loaded once before any decorated class is defined, and your
-> `tsconfig.json` needs `"experimentalDecorators": true` and `"emitDecoratorMetadata": true`.
-> Importing `nextrush/class` loads `reflect-metadata` for you — no manual import required.
+> [!NOTE]
+> Zero reflection required: `@nextrush/class` does not require `reflect-metadata` or
+> `emitDecoratorMetadata`. Declare constructor dependencies with `static readonly inject = [...] as const`,
+> `@inject(Token)`, or `nextrush dev` / `nextrush build` AST synthesis — and both Stage 3 and
+> legacy `experimentalDecorators` work cleanly.
 
 ## Quick start
 
@@ -118,7 +119,12 @@ class UserService {
 
 @Controller('/users')
 class UserController {
-  constructor(private readonly users: UserService) {} // resolved from DI
+  static readonly inject = [UserService] as const;
+  private readonly users: UserService;
+
+  constructor(users: UserService) {
+    this.users = users;
+  }
 
   @Get()
   findAll() { return this.users.findAll(); }
@@ -131,7 +137,7 @@ class UserController {
 }
 
 const app = createApp();
-await registerControllers(app, { controllers: [UserController] });
+registerControllers(app, [UserController]);
 listen(app, 8080);
 ```
 
@@ -157,9 +163,8 @@ You never construct `UserService` or read `ctx` by hand. `@Controller` marks the
 - **Request scope** — bubbles automatically: a request-scoped dependency makes its whole controller graph resolve per request
 
 **Registration & tooling**
-- **`registerControllers`** — filesystem auto-discovery (`root`) or an explicit `controllers` list, with fail-at-boot validation
-- **Discovery sources** — `FilesystemSource` / `MemorySource` behind the `DiscoverySource` interface
-- **Diagnostics** — opt-in (`diagnostics: true`) route/provider/duplicate/cycle/timing report via `getClassDiagnostics(app)`
+- **`registerControllers`** — synchronous registrar taking an explicit controller list `[UserController]`, compiling routes and DI plans at boot
+- **`defineController`** — zero-decorator functional builder alternative for configuring routes, guards, and filters without TypeScript decorator syntax
 
 **Performance & DX**
 - **Zero reflection per request** — metadata is read once at bootstrap and baked into an immutable route graph
@@ -311,7 +316,7 @@ class UserModule {}
 class AppModule {}
 
 const app = createApp();
-await registerModule(app, AppModule, { prefix: '/api' });
+registerModule(app, AppModule, { prefix: '/api' });
 listen(app, 8080);
 ```
 
@@ -346,9 +351,9 @@ The sealed public surface (ADR-0005), grouped by role. DI exports (`Service`, `R
 | `UseInterceptor` | `(...interceptors: InterceptorClass[]) => ClassDecorator & MethodDecorator` | `3.0.0` | Stable ✅ | Wrap the handler with interceptors. |
 | `UseFilter` · `Catch` | `(...filters/errorTypes) => ClassDecorator & MethodDecorator` | `3.0.0` | Stable ✅ | Attach exception filters and declare which errors they catch. |
 | `Module` | `(options?: ModuleOptions) => ClassDecorator` | `3.1.0` | Stable ✅ | Declare a feature module (`imports`/`controllers`/`providers`/`exports`). |
-| `registerControllers` | `(app, options?: ControllersOptions) => Promise<void>` | `3.0.0` | Stable ✅ | Discover/register controllers and build routes. |
-| `registerModule` | `(app, rootModule, options?: ModuleRegistrationOptions) => Promise<void>` | `3.1.0` | Stable ✅ | Register a whole `@Module` graph in one call. |
-| `FilesystemSource` · `MemorySource` | `class implements DiscoverySource` | `3.1.0` | Stable ✅ | Filesystem-scan / in-memory controller discovery. |
+| `registerControllers` | `(app, controllers, options?: RegisterOptions) => RegisteredApp` | `4.2.0` | Stable ✅ | Register controllers synchronously and mount compiled handlers onto `app.router`. |
+| `registerModule` | `(app, rootModule, options?: RegisterOptions) => RegisteredApp` | `4.2.0` | Stable ✅ | Compile and register an `@Module` graph synchronously in one call. |
+| `defineController` | `(target, config) => Class` | `4.2.0` | Stable ✅ | Configure controller routes, params, guards, interceptors, and filters without decorators. |
 | `discoverControllers` · `getControllersFromResults` · `getErrorsFromResults` | `(…) => …` | `3.0.0` | Stable ✅ | Lower-level filesystem discovery helpers. |
 | `getClassDiagnostics` | `(app) => DiagnosticsReport \| undefined` | `3.1.0` | Stable ✅ | Read the opt-in diagnostics report (`diagnostics: true`). |
 | `getControllerDefinition` · `getRouteMetadata` · `getParamMetadata` · `isController` · … | `(target[, method]) => …` | `3.0.0` | Stable ✅ | Metadata readers for introspection / renderers (e.g. OpenAPI). |
@@ -384,19 +389,19 @@ The sealed public surface (ADR-0005), grouped by role. DI exports (`Service`, `R
 
 | Requirement | Version |
 | ----------- | ------- |
-| NextRush | `3.x` |
-| Node.js | `>=22` |
-| TypeScript | `>=5.x` (with `experimentalDecorators` + `emitDecoratorMetadata`) |
+| NextRush | `4.2.x` |
+| Node.js | `>=24` |
+| TypeScript | `>=5.x` (Stage 3 or `experimentalDecorators`, zero `emitDecoratorMetadata` needed) |
 
 **Runtimes**
 
 | Runtime | Supported | Notes |
 | ------- | --------- | ----- |
-| Node.js `>=22` | ✅ | ESM-only; the only runtime where filesystem auto-discovery (`root` / `FilesystemSource`) works |
-| Bun / Deno / Edge | ✅ / ✅ / ✅ | The decorator, DI, and request pipeline are runtime-agnostic — register with an explicit `controllers` list or `MemorySource` (no filesystem scan) |
+| Node.js `>=24` | ✅ | ESM-only, Web-standard runtime core |
+| Bun / Deno / Edge | ✅ / ✅ / ✅ | Pure Web-standard decorator, DI, and pipeline runtime — zero `node:*` APIs |
 
 **Integration**
-- **Peer dependencies:** [`@nextrush/core`](../core) and [`@nextrush/router`](../router) (the app + router it builds onto); also depends on [`@nextrush/di`](../di), [`@nextrush/errors`](../errors), [`@nextrush/types`](../types), and `reflect-metadata`.
+- **Peer dependencies:** [`@nextrush/core`](../core) and [`@nextrush/router`](../router), plus [`@nextrush/di`](../di), [`@nextrush/errors`](../errors), and [`@nextrush/types`](../types). Zero third-party runtime dependencies (`reflect-metadata` not required).
 - **Works with:** [`@nextrush/openapi`](../middleware/openapi) (reads the route metadata it contributes), any `@nextrush/*` middleware via the `middleware` option.
 - **Incompatible with:** the deprecated `@nextrush/decorators` and `@nextrush/controllers` shims — this package supersedes both; do not mix.
 
@@ -446,7 +451,7 @@ No. `@Controller` already makes the class DI-resolvable. Add `@Service({ scope }
 See the [Module Format Policy](https://github.com/0xTanzim/nextRush#module-format-policy).
 
 **Does it work on Bun, Deno, and Edge?**
-Yes for the decorator, DI, and request pipeline. Filesystem auto-discovery (`root`) is Node-only; on other runtimes register with an explicit `controllers` list or a `MemorySource`.
+Yes. `@nextrush/class` and `@nextrush/di` use zero `node:*` APIs and zero runtime dependencies (`reflect-metadata` is not needed). Register explicit `[Controller]` arrays via `registerControllers(app, [...])` or `registerModule(app, AppModule)`.
 
 **How is `@nextrush/class` different from `@nextrush/decorators` / `@nextrush/controllers`?**
 It consolidates both (plus modules, request scope, and diagnostics) into one package and re-exports `@nextrush/di`. The two older packages are deprecated shims — migrate to `nextrush/class`.
@@ -456,9 +461,9 @@ It consolidates both (plus modules, request scope, and diagnostics) into one pac
 ## Package relationships
 
 ```text
-                 depends on         @nextrush/core · router · di · errors · types  (+ reflect-metadata)
+                 depends on         @nextrush/core · router · di · errors · types
 @nextrush/class ----------------->
-                 re-exports         @nextrush/di   (Service, Repository, container, createContainer, inject)
+                 re-exports         @nextrush/di   (Service, Repository, CONTAINER, container, createContainer, inject)
                  exposed via        nextrush        (the `nextrush/class` subpath)
                  supersedes         @nextrush/decorators · @nextrush/controllers  (deprecated)
 ```

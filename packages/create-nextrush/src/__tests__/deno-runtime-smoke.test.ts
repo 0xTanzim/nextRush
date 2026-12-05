@@ -58,7 +58,7 @@ describe.skipIf(!DENO_AVAILABLE)('Deno class-based project is configured for wor
     rmSync(projectDir, { recursive: true, force: true });
   });
 
-  it('generates a tsconfig with the decorator flags Deno needs for constructor DI', () => {
+  it('generates a tsconfig with experimentalDecorators without emitDecoratorMetadata', () => {
     seedAllPackageVersions('^0.0.0');
     projectDir = mkdtempSync(join(tmpdir(), 'nextrush-deno-smoke-'));
     const files = generateProject(createOptions({ style: 'class-based' }));
@@ -68,7 +68,7 @@ describe.skipIf(!DENO_AVAILABLE)('Deno class-based project is configured for wor
       compilerOptions: Record<string, unknown>;
     };
     expect(tsconfig.compilerOptions['experimentalDecorators']).toBe(true);
-    expect(tsconfig.compilerOptions['emitDecoratorMetadata']).toBe(true);
+    expect(tsconfig.compilerOptions['emitDecoratorMetadata']).toBeUndefined();
   });
 
   it('generates a full-style project with the same decorator flags', () => {
@@ -81,7 +81,7 @@ describe.skipIf(!DENO_AVAILABLE)('Deno class-based project is configured for wor
       compilerOptions: Record<string, unknown>;
     };
     expect(tsconfig.compilerOptions['experimentalDecorators']).toBe(true);
-    expect(tsconfig.compilerOptions['emitDecoratorMetadata']).toBe(true);
+    expect(tsconfig.compilerOptions['emitDecoratorMetadata']).toBeUndefined();
   });
 
   it('routes dev/build scripts through the @nextrush/dev toolchain, not a raw entry-file invocation', () => {
