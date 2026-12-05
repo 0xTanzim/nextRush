@@ -128,6 +128,7 @@ Commands:
   build        Build for production with decorator metadata
   generate, g  Generate controller, service, middleware, guard, or route
   codemod      Run automated code transformations
+  inspect      Inspect DI graph, route allocation plans, and boot checks
 
 Global Options:
   --help, -h       Show help

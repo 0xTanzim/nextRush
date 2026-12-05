@@ -4,9 +4,5 @@ export {
   ClsModule,
   clsMiddleware,
   createClsStore,
-  type AsyncStorageLike,
-  type ClsMiddleware,
-  type ClsModuleOptions,
   type ClsStore,
-  type CreateClsStoreOptions,
 } from './store.js';

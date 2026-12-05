@@ -41,6 +41,28 @@
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   },
+  "keywords": [
+    "nextrush",
+    "cls",
+    "async-local-storage",
+    "request-context",
+    "di"
+  ],
+  "author": {
+    "name": "Tanzim Hossain",
+    "email": "tanzimhossain2@gmail.com",
+    "url": "https://github.com/0xTanzim"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/cls#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xTanzim/nextRush.git",
+    "directory": "packages/cls"
+  },
   "engines": {
     "node": ">=24.0.0"
   },
