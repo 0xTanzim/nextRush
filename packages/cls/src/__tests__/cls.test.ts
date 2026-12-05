@@ -12,6 +12,7 @@ import {
 import {
   CLS_STORE,
   ClsContextNotActiveError,
+  ClsError,
   ClsModule,
   ClsUnsupportedRuntimeError,
   clsMiddleware,
@@ -153,7 +154,16 @@ describe('@nextrush/cls — Zero-Bubbling Ambient Context Adversarial Suite', ()
     store.run({ traceId: 'outer', tenantId: 't0' }, () => {
       expect(store.isActive()).toBe(true);
       expect(store.has('traceId')).toBe(true);
-      expect(() => store.getOrThrow('userId')).toThrowError(ClsContextNotActiveError);
+      try {
+        store.getOrThrow('userId');
+        expect.unreachable('should throw');
+      } catch (err) {
+        expect(err).toBeInstanceOf(ClsError);
+        expect(err).not.toBeInstanceOf(ClsContextNotActiveError);
+        expect((err as ClsError).code).toBe('CLS_KEY_NOT_FOUND');
+        expect((err as ClsError).message).toContain('"userId"');
+        expect((err as ClsError).message).not.toContain('outside an active');
+      }
 
       const inner = store.run({ traceId: 'inner', tenantId: 't1' }, () => {
         expect(store.get('traceId')).toBe('inner');

@@ -87,6 +87,14 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     sinceVersion: '3.1.0',
   },
   {
+    name: '@nextrush/cls',
+    category: 'Class Runtime',
+    type: 'Extension',
+    status: 'Stable',
+    summary: 'Zero-bubbling AsyncLocalStorage ambient request context for singleton services.',
+    sinceVersion: '1.0.0',
+  },
+  {
     name: '@nextrush/testing',
     category: 'Class Runtime',
     type: 'Tool',

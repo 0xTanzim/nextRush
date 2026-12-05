@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createToken, type Token } from '@nextrush/di';
-import { ClsContextNotActiveError, ClsUnsupportedRuntimeError } from './errors.js';
+import { ClsContextNotActiveError, ClsError, ClsUnsupportedRuntimeError } from './errors.js';
 
 export interface AsyncStorageLike<T> {
   getStore(): T | undefined;
@@ -55,7 +55,11 @@ export function createClsStore<T extends Record<string, unknown> = Record<string
       if (!store) throw new ClsContextNotActiveError(key as PropertyKey);
       const val = store.get(key);
       if (val === undefined || val === null) {
-        throw new ClsContextNotActiveError(key as PropertyKey);
+        const label = String(key);
+        throw new ClsError(
+          `CLS key "${label}" is not set in the current request context. Pass it in clsMiddleware(store, setup) or call store.set("${label}", value) first.`,
+          'CLS_KEY_NOT_FOUND',
+        );
       }
       return val as NonNullable<T[K]>;
     },

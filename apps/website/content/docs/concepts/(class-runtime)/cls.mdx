@@ -1,0 +1,210 @@
+---
+title: Continuation-Local Storage (CLS)
+description: Give every HTTP request its own invisible backpack of data (requestId, tenantId, userId) so singleton services can read it anywhere — without passing extra arguments or bubbling DI scopes.
+keywords: [cls, async-local-storage, request-context, trace-id, tenant-id, singleton, scope-bubbling, nextrush]
+---
+
+When 100 HTTP requests hit your server at the same time, every log line needs to know **which request** it belongs to (`requestId`, `tenantId`, `userId`). Passing that data by hand through six layers of function parameters makes your code noisy, and storing it on a shared service field causes requests to overwrite each other.
+
+**`@nextrush/cls`** solves this cleanly: it gives every incoming request its own private, invisible backpack that follows the request automatically through every `await`, `Promise.all`, and `setTimeout` — while your services stay fast, single-instance singletons.
+
+## What you'll learn
+
+- **Build** a crystal-clear mental model of what CLS is and why it feels like magic (with zero magic under the hood)
+- **See** why a normal shared variable breaks under concurrent requests — and how CLS prevents it
+- **Avoid** DI scope bubbling so your services stay `singleton` (`0` DI slots)
+- **Choose** when to use `@nextrush/cls` versus `ctx.state` or `@Service({ scope: 'request' })`
+
+## The problem
+
+Suppose you have a `Logger` service used deep inside your app (`OrdersController -> OrderService -> PaymentService -> Logger`), and you want every log line to print the current user or `requestId`.
+
+Without CLS, you have three awkward choices:
+
+1. **Pass it everywhere ("prop drilling").** Every method in every service now takes `(requestId, tenantId, ...)` even though it never uses them itself — just to hand them to `Logger`.
+2. **Store it on a shared field.** This looks clean, until two requests arrive at the same time:
+
+```ts title="broken-logger.ts"
+class BrokenLogger {
+  currentUser = 'nobody';
+
+  async handle(user: string, ms: number) {
+    this.currentUser = user;
+    console.log(`${user} -> logger thinks the user is ${this.currentUser}`);
+    await new Promise((r) => setTimeout(r, ms));
+    console.log(`${user} -> logger thinks the user is ${this.currentUser}`);
+  }
+}
+
+const logger = new BrokenLogger();
+await Promise.all([logger.handle('Ana', 20), logger.handle('Ben', 5)]);
+```
+
+Here is what actually prints:
+
+```text
+Ana -> logger thinks the user is Ana
+Ben -> logger thinks the user is Ben
+Ben -> logger thinks the user is Ben
+Ana -> logger thinks the user is Ben   <-- WRONG! Ben overwrote Ana mid-await
+```
+
+3. **Mark `Logger` as `scope: 'request'`.** Now NextRush creates a fresh `Logger` for every request — which forces `PaymentService`, `OrderService`, and `OrdersController` to also bubble into `request` scope.
+
+## The mental model: an invisible backpack per request
+
+Think of **Continuation-Local Storage (CLS)** as **an invisible backpack assigned to each incoming HTTP request** at the front door (`clsMiddleware`).
+
+- **One shared `Logger` object** serves all 100 requests at the same time.
+- When **Ana's request** enters, `clsMiddleware` puts `{ user: 'Ana', requestId: 'req-A' }` into **Ana's backpack**.
+- When **Ben's request** enters 1 millisecond later, `clsMiddleware` puts `{ user: 'Ben', requestId: 'req-B' }` into **Ben's backpack**.
+- Whenever `Logger` calls `cls.get('requestId')`, the JavaScript runtime (`AsyncLocalStorage`) automatically looks inside **whichever request's backpack is currently running** — even after `await`, `Promise.all`, or `setTimeout`.
+- When a request finishes, its backpack is garbage-collected automatically. Requests can never see each other's data.
+
+<Mermaid
+  chart="
+flowchart LR
+    ReqA[Request A: req-A] -->|clsMiddleware| BagA[(CLS Pocket A: req-A)]
+    ReqB[Request B: req-B] -->|clsMiddleware| BagB[(CLS Pocket B: req-B)]
+    BagA --> Svc[Single shared Logger & OrderService]
+    BagB --> Svc
+    Svc -->|cls.get('requestId') for A| OutA[Logs: req-A]
+    Svc -->|cls.get('requestId') for B| OutB[Logs: req-B]
+"
+/>
+
+Because `Logger` never stores per-request data on `this`, it stays a **pure singleton** (`allocationPlan: 'none'`, `0` DI slots). Nothing in your dependency graph bubbles to `request` scope.
+
+## Quick example
+
+Install the optional package:
+
+```bash
+pnpm add @nextrush/cls
+```
+
+Wire `clsMiddleware` once on your app, import `ClsModule.forRoot({ store })` in your root module, and inject `CLS_STORE` into any singleton service:
+
+```ts title="app.ts"
+import { createApp } from 'nextrush';
+import { Controller, Get, Module, Service, registerModule } from 'nextrush/class';
+import {
+  CLS_STORE,
+  ClsModule,
+  clsMiddleware,
+  createClsStore,
+  type ClsStore,
+} from '@nextrush/cls';
+
+type RequestInfo = {
+  requestId: string;
+  userId?: string;
+};
+
+const store = createClsStore<RequestInfo>();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+@Service()
+class Logger {
+  static readonly inject = [CLS_STORE] as const;
+  constructor(private readonly cls: ClsStore<RequestInfo>) {}
+
+  info(message: string) {
+    console.log(`[${this.cls.get('requestId')}] ${message}`);
+  }
+}
+
+@Controller('/orders')
+class OrdersController {
+  static readonly inject = [Logger] as const;
+  constructor(private readonly logger: Logger) {}
+
+  @Get('/')
+  async list() {
+    this.logger.info('loading orders');
+    await sleep(Math.random() * 20);
+    this.logger.info('orders loaded');
+    return { ok: true };
+  }
+}
+
+@Module({
+  imports: [ClsModule.forRoot({ store })],
+  providers: [Logger],
+  controllers: [OrdersController],
+})
+class AppModule {}
+
+const app = createApp();
+app.use(
+  clsMiddleware(store, (ctx) => ({
+    requestId: ctx.get('x-request-id') ?? crypto.randomUUID(),
+  })),
+);
+registerModule(app, AppModule);
+```
+
+When three requests (`req-A`, `req-B`, `req-C`) run at the exact same time and finish in random order, every log line still prints the exact right ID:
+
+```text
+[req-A] loading orders
+[req-B] loading orders
+[req-C] loading orders
+[req-B] orders loaded
+[req-C] orders loaded
+[req-A] orders loaded
+```
+
+Notice that `OrdersController` did **not** pass `requestId` to `Logger`, and `Logger` is still a **single shared singleton**.
+
+## How it works under the hood
+
+There is no hidden framework magic — `@nextrush/cls` is a thin, typed wrapper over the standard `AsyncLocalStorage` API from `node:async_hooks`:
+
+1. **`clsMiddleware(store, setup)`** calls `store.run(initial, () => next())`.
+2. **`store.run()`** allocates a fresh `Map` for that single request and attaches it to the current async execution context inside `AsyncLocalStorage`.
+3. Every `Promise`, `async`/`await`, and timer created inside `next()` automatically inherits that reference.
+4. **`store.get(key)`**, **`store.getOrThrow(key)`**, **`store.set(key, value)`**, **`store.has(key)`**, and **`store.all()`** read or write only the active request's `Map`.
+5. **`ClsModule.forRoot({ store })`** exports `CLS_STORE` globally by default (`global: true`), so any module in your app can inject `CLS_STORE` without re-importing `ClsModule`.
+
+<Callout type="info" title="Runtime compatibility">
+  `@nextrush/cls` works natively on **Node.js 24+**, **Bun**, **Deno**, and **Cloudflare Workers** (with `nodejs_compat` enabled). `@nextrush/di` and `@nextrush/class` stay 100% Web-Standard pure because `@nextrush/cls` is an optional package. On runtimes without `AsyncLocalStorage`, `createClsStore()` fails fast with `ClsUnsupportedRuntimeError` (`CLS_UNSUPPORTED_RUNTIME`).
+</Callout>
+
+## Choosing the right tool
+
+| Need | Best tool | Why |
+| --- | --- | --- |
+| Share data between middlewares and a route handler directly | `ctx.state` | Already on `ctx`, zero overhead, no extra package |
+| Read `requestId`, `tenantId`, or `userId` deep inside singleton services without prop drilling | **`@nextrush/cls`** | Zero DI scope bubbling (`allocationPlan: 'none'`, `0` slots) |
+| Own per-request stateful resources that need cleanup (`OnRequestEnd`) | `@Service({ scope: 'request' })` | Explicit lifecycle disposal in reverse dependency order, 100% Web-Standard pure |
+
+## Common mistakes
+
+- **Mounting `clsMiddleware` too late.** Any middleware registered *before* `clsMiddleware` runs outside `store.run()`, so `store.isActive()` is `false`. Always register `clsMiddleware(store, ...)` near the top of `app.use(...)`.
+- **Calling `store.set()` or `store.getOrThrow()` outside a request.** Outside `clsMiddleware` or `store.run()`, `store.get()` returns `undefined`, while `store.set()` and `store.getOrThrow()` throw `ClsContextNotActiveError` (`CLS_CONTEXT_NOT_ACTIVE`). Inside an active request, calling `store.getOrThrow(key)` for an unset key throws `ClsError` (`CLS_KEY_NOT_FOUND`).
+- **Using CLS for everything instead of explicit parameters.** CLS is ideal for cross-cutting request metadata (`requestId`, `tenantId`, `userId`, active DB transaction). Keep core business inputs (like `orderId` or `amount`) as explicit function parameters so your domain logic stays easy to read and test.
+
+## Key takeaways
+
+- CLS gives every HTTP request its own isolated data pocket (`AsyncLocalStorage` `Map`) that follows `await` and timers automatically.
+- Singleton services can read per-request `requestId` / `tenantId` / `userId` without prop drilling and without forcing DI scope bubbling.
+- Mount `clsMiddleware(store, setup)` early, register `ClsModule.forRoot({ store })` once, and inject `CLS_STORE` anywhere.
+- `@nextrush/cls` is optional so `@nextrush/di` and `@nextrush/class` remain 100% Web-Standard pure.
+
+## Continue learning
+
+<Cards>
+  <Card title="Dependency injection & scopes" href="/docs/concepts/dependency-injection">
+    Understand singleton, request, and transient scopes — and why avoiding unnecessary scope bubbling matters.
+  </Card>
+  <Card title="Modules" href="/docs/concepts/modules">
+    Learn how `DynamicModule` and global modules like `ClsModule.forRoot()` share providers across your app.
+  </Card>
+  <Card title="Request lifecycle" href="/docs/concepts/request-lifecycle">
+    See where `clsMiddleware` sits in the middleware onion relative to routing and handlers.
+  </Card>
+  <Card title="Application lifecycle" href="/docs/concepts/lifecycle">
+    Contrast per-request CLS state with app-wide `OnInit` and `OnShutdown` hooks.
+  </Card>
+</Cards>
