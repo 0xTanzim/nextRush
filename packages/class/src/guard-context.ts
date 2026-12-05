@@ -1,18 +1,17 @@
 import type { GuardContext, RouteContext } from './types.js';
 
-/**
- * Zero-copy, lazy read-only GuardContext view over `RouteContext` (RFC-051).
- *
- * Uses a single monomorphic internal slot (`_ctx`) for fast inline-cached
- * property access in V8 and JSC (avoiding private-field lookup overhead) while
- * keeping `headers`, `query`, and `body` strictly lazy and omitting all
- * response-mutating methods.
- */
+export const EMPTY_METADATA_MAP: ReadonlyMap<string | symbol, unknown> = Object.freeze(new Map());
+
 export class LazyGuardContext implements GuardContext {
   private readonly _ctx: RouteContext;
+  private readonly _meta: ReadonlyMap<string | symbol, unknown>;
 
-  constructor(ctx: RouteContext) {
+  constructor(
+    ctx: RouteContext,
+    metadata: ReadonlyMap<string | symbol, unknown> = EMPTY_METADATA_MAP,
+  ) {
     this._ctx = ctx;
+    this._meta = metadata;
   }
 
   get method(): string {
@@ -47,6 +46,10 @@ export class LazyGuardContext implements GuardContext {
     return this._ctx.state;
   }
 
+  get metadata(): ReadonlyMap<string | symbol, unknown> {
+    return this._meta;
+  }
+
   get(name: string): string | undefined {
     const ctx = this._ctx;
     if (typeof ctx.get === 'function') {
@@ -54,5 +57,13 @@ export class LazyGuardContext implements GuardContext {
     }
     const v = ctx.headers[name.toLowerCase()];
     return typeof v === 'string' ? v : Array.isArray(v) ? (v[0] as string | undefined) : undefined;
+  }
+
+  getMetadata<T = unknown>(key: string | symbol): T | undefined {
+    return this._meta.get(key) as T | undefined;
+  }
+
+  hasMetadata(key: string | symbol): boolean {
+    return this._meta.has(key);
   }
 }

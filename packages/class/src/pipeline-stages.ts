@@ -6,7 +6,7 @@ import type {
   RouteScopedResolver,
 } from '@nextrush/di';
 import { getCatchErrors } from './decorators.js';
-import { LazyGuardContext } from './guard-context.js';
+import { EMPTY_METADATA_MAP, LazyGuardContext } from './guard-context.js';
 import type { PipelineFn } from './param-invoker.js';
 import {
   isPromiseLike,
@@ -360,6 +360,7 @@ export function composeGuards(
   compiledGuards: readonly CompiledGuardEntry[],
   nextStage: PipelineFn,
   shortCircuitErrors: boolean,
+  routeMetadata: ReadonlyMap<string | symbol, unknown> = EMPTY_METADATA_MAP,
 ): PipelineFn {
   const guardLen = compiledGuards.length;
   if (guardLen === 0) return nextStage;
@@ -370,14 +371,14 @@ export function composeGuards(
       if (entry0.singleton !== undefined) {
         const inst0 = entry0.singleton;
         return (ctx, slots) => {
-          const allowed = inst0.canActivate(new LazyGuardContext(ctx));
+          const allowed = inst0.canActivate(new LazyGuardContext(ctx, routeMetadata));
           if (allowed === true) return nextStage(ctx, slots);
           return finishGuardOutcome(allowed, ctx, slots, nextStage, shortCircuitErrors);
         };
       }
       const g0 = entry0.fn;
       return (ctx, slots) => {
-        const allowed = g0(new LazyGuardContext(ctx));
+        const allowed = g0(new LazyGuardContext(ctx, routeMetadata));
         if (allowed === true) return nextStage(ctx, slots);
         return finishGuardOutcome(allowed, ctx, slots, nextStage, shortCircuitErrors);
       };
@@ -386,14 +387,16 @@ export function composeGuards(
     if (entry0.resolver !== undefined) {
       const guardResolver = entry0.resolver;
       return (ctx, slots) => {
-        const allowed = guardResolver(slots, ctx).canActivate(new LazyGuardContext(ctx));
+        const allowed = guardResolver(slots, ctx).canActivate(
+          new LazyGuardContext(ctx, routeMetadata),
+        );
         if (allowed === true) return nextStage(ctx, slots);
         return finishGuardOutcome(allowed, ctx, slots, nextStage, shortCircuitErrors);
       };
     }
     const g0 = entry0.fn;
     return (ctx, slots) => {
-      const allowed = g0(new LazyGuardContext(ctx), slots, ctx);
+      const allowed = g0(new LazyGuardContext(ctx, routeMetadata), slots, ctx);
       if (allowed === true) return nextStage(ctx, slots);
       return finishGuardOutcome(allowed, ctx, slots, nextStage, shortCircuitErrors);
     };
@@ -420,7 +423,7 @@ export function composeGuards(
   };
 
   return (ctx, slots) => {
-    const guardCtx = new LazyGuardContext(ctx);
+    const guardCtx = new LazyGuardContext(ctx, routeMetadata);
     for (let i = 0; i < guardLen; i++) {
       const allowed: unknown = compiledGuards[i]!.fn(guardCtx, slots, ctx);
       if (allowed === true) continue;

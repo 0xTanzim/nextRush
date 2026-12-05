@@ -169,7 +169,11 @@ class NextRushContainer implements Container {
   compile(options?: CompileOptions): CompiledContainer {
     const mergedRecords = this.collectAllRecords();
     const mergedPreResolved = this.collectPreResolvedSingletons();
-    return compileContainerGraph(mergedRecords, mergedPreResolved, this, options);
+    return compileContainerGraph(mergedRecords, mergedPreResolved, this, options, (token, inst) => {
+      if (this.records.has(token) && !this.singletons.has(token)) {
+        this.singletons.set(token, inst);
+      }
+    });
   }
 
   private lookupRecord(token: Token): ProviderRecord | undefined {

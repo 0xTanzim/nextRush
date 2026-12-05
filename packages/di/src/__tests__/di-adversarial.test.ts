@@ -11,7 +11,9 @@ import {
   Service,
   TeardownTimeoutError,
   createContainer,
+  createToken,
   delay,
+  isToken,
   type Container,
   type OnInit,
   type OnRequestEnd,
@@ -540,6 +542,34 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
       const ra = plan.getResolver(ReqMutA)(slots);
       expect(ra.b.tag).toBe('RB');
       await plan.disposeSlots(slots);
+    });
+
+    it('createToken<T> enforces non-empty descriptions, unique symbol identities, and isToken checks', () => {
+      const DB_A = createToken<string>('DB_URL');
+      const DB_B = createToken<string>('DB_URL');
+      expect(DB_A).not.toBe(DB_B);
+      expect(isToken(DB_A)).toBe(true);
+      expect(isToken('STRING_TOK')).toBe(true);
+      expect(isToken(class X {})).toBe(true);
+      expect(isToken(null)).toBe(false);
+      expect(isToken(undefined)).toBe(false);
+      expect(isToken(42)).toBe(false);
+      expect(isToken({})).toBe(false);
+
+      expect(() => createToken('')).toThrowError(DIError);
+      try {
+        createToken('   ');
+      } catch (err) {
+        expect(err).toBeInstanceOf(DIError);
+        expect((err as DIError).code).toBe('DI_INVALID_TOKEN');
+      }
+
+      const c = createContainer();
+      c.register(DB_A, { useValue: 'postgres://tenant-a' });
+      c.register(DB_B, { useValue: 'postgres://tenant-b' });
+      const comp = c.compile();
+      expect(comp.getSingleton(DB_A)).toBe('postgres://tenant-a');
+      expect(comp.getSingleton(DB_B)).toBe('postgres://tenant-b');
     });
   });
 });

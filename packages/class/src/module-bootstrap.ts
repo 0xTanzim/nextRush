@@ -1,5 +1,6 @@
 import {
   createContainer,
+  formatToken,
   isDelayedToken,
   readDependencies,
   unwrapDelayedToken,
@@ -7,6 +8,8 @@ import {
   type Container,
   type DependencySpec,
   type ModuleVisibilityNode,
+  type Provider,
+  type RegisterOptions as DIRegisterOptions,
   type ShutdownOptions,
   type Token,
 } from '@nextrush/di';
@@ -32,11 +35,8 @@ import {
 } from './types.js';
 
 let lifecycleExtCounter = 0;
+const appMountedRoutes = new WeakMap<AppLike, Map<string, string>>();
 
-/**
- * Thrown at boot time when two controllers attempt to mount the exact same
- * `METHOD path` route (prevents silent shadowing bugs).
- */
 export class DuplicateRouteError extends ClassError {
   readonly routeKey: string;
   readonly existingController: string;
@@ -54,6 +54,55 @@ export class DuplicateRouteError extends ClassError {
   }
 }
 
+function normalizeProviderRegistration(input: ModuleProviderInput): {
+  provide: Token;
+  provider: Provider;
+  options?: DIRegisterOptions;
+} {
+  if (typeof input === 'function') {
+    return { provide: input, provider: { useClass: input } };
+  }
+  const raw = input as Record<string, unknown>;
+  const label = formatToken(raw.provide);
+  if ('provider' in raw) {
+    throw new ClassError(
+      `Invalid provider for ${label}: nested "{ provide, provider: { ... } }" syntax is not supported. Use the flat shape: { provide, useValue | useClass | useFactory, inject?, scope?, multi? }.`,
+      'CLASS_INVALID_PROVIDER',
+    );
+  }
+  const hasValue = 'useValue' in raw;
+  const hasClass = 'useClass' in raw;
+  const hasFactory = 'useFactory' in raw;
+  const count = (hasValue ? 1 : 0) + (hasClass ? 1 : 0) + (hasFactory ? 1 : 0);
+  if (count !== 1) {
+    throw new ClassError(
+      `Invalid provider for ${label}: specify exactly one of useValue, useClass, or useFactory.`,
+      'CLASS_INVALID_PROVIDER',
+    );
+  }
+  const options: DIRegisterOptions | undefined =
+    raw.scope !== undefined || raw.multi !== undefined
+      ? {
+          ...(raw.scope !== undefined ? { scope: raw.scope as DIRegisterOptions['scope'] } : {}),
+          ...(raw.multi !== undefined ? { multi: raw.multi as boolean } : {}),
+        }
+      : undefined;
+  if (hasValue) {
+    return { provide: input.provide, provider: { useValue: raw.useValue }, options };
+  }
+  if (hasClass) {
+    return { provide: input.provide, provider: { useClass: raw.useClass as Constructor }, options };
+  }
+  return {
+    provide: input.provide,
+    provider: {
+      useFactory: raw.useFactory as (...deps: unknown[]) => unknown,
+      ...(raw.inject !== undefined ? { inject: raw.inject as readonly DependencySpec[] } : {}),
+    },
+    options,
+  };
+}
+
 function registerProviderInput(container: Container, input: ModuleProviderInput): Token {
   if (typeof input === 'function') {
     if (!container.isRegistered(input)) {
@@ -61,8 +110,9 @@ function registerProviderInput(container: Container, input: ModuleProviderInput)
     }
     return input;
   }
-  container.register(input.provide, input.provider, input.options);
-  return input.provide;
+  const normalized = normalizeProviderRegistration(input);
+  container.register(normalized.provide, normalized.provider, normalized.options);
+  return normalized.provide;
 }
 
 function registerPipelineClasses(
@@ -94,11 +144,10 @@ function collectProviderMeta(
   if (typeof input.provide === 'function') {
     discoveredClasses.add(input.provide as Constructor);
   }
-  const { provider } = input;
-  if ('useClass' in provider) {
-    discoveredClasses.add(provider.useClass);
-  } else if ('useFactory' in provider && provider.inject !== undefined) {
-    for (const spec of provider.inject) {
+  if ('useClass' in input) {
+    discoveredClasses.add(input.useClass);
+  } else if ('useFactory' in input && input.inject !== undefined) {
+    for (const spec of input.inject) {
       discoveredFactoryInjects.push(spec);
     }
   }
@@ -173,7 +222,7 @@ export function registerModule(
   rootModule: Constructor,
   options: RegisterOptions = {},
 ): RegisteredApplication {
-  const container = options.container ?? createContainer();
+  const container = options.container ?? app.container ?? createContainer();
   const discoveredClasses = new Set<Constructor>();
   const discoveredFactoryInjects: DependencySpec[] = [];
 
@@ -232,7 +281,7 @@ export function registerModule(
 
     for (const prov of meta.providers ?? []) {
       const provToken: Token = typeof prov === 'function' ? prov : prov.provide;
-      const isMulti = typeof prov !== 'function' && prov.options?.multi === true;
+      const isMulti = typeof prov !== 'function' && prov.multi === true;
       if (!isMulti) {
         const prevOwner = providerOwners.get(provToken);
         if (prevOwner !== undefined && prevOwner !== name) {
@@ -305,7 +354,7 @@ export function registerControllers(
     );
   }
   const typedControllers = ctrlInput as readonly Constructor[];
-  const container = options.container ?? createContainer();
+  const container = options.container ?? app.container ?? createContainer();
   const discoveredClasses = new Set<Constructor>();
   const discoveredFactoryInjects: DependencySpec[] = [];
 
@@ -387,7 +436,11 @@ function finalizeRegistration(
     strictScopes: options.strictScopes,
   });
 
-  const seenRoutes = new Map<string, string>();
+  let seenRoutes = appMountedRoutes.get(app);
+  if (!seenRoutes) {
+    seenRoutes = new Map<string, string>();
+    appMountedRoutes.set(app, seenRoutes);
+  }
   const compiledRoutes: CompiledRoute[] = [];
 
   for (const { meta, moduleName } of controllers) {

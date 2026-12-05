@@ -2,8 +2,7 @@ import type {
   CompiledContainer,
   Constructor,
   Container,
-  Provider,
-  RegisterOptions as DIRegisterOptions,
+  DependencySpec,
   RouteAllocationPlan,
   Scope,
   ShutdownOptions,
@@ -120,6 +119,7 @@ export interface ExtensionLike {
  * Minimal structural interface satisfied by NextRush `Application` and `Router`.
  */
 export interface AppLike {
+  readonly container?: Container;
   readonly router?: {
     options?: ((path: string, handler: never) => unknown) | object;
   };
@@ -148,7 +148,10 @@ export interface GuardContext {
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
   readonly body: unknown;
   readonly state: Record<string, unknown>;
+  readonly metadata: ReadonlyMap<string | symbol, unknown>;
   get(name: string): string | undefined;
+  getMetadata<T = unknown>(key: string | symbol): T | undefined;
+  hasMetadata(key: string | symbol): boolean;
 }
 
 export interface CanActivate {
@@ -242,6 +245,7 @@ export interface RouteMetadata {
   readonly filters: readonly FilterInput[];
   readonly validations: readonly RouteValidationConfig[];
   readonly doc?: RouteDocMetadata;
+  readonly metadata?: ReadonlyMap<string | symbol, unknown>;
 }
 
 export interface ControllerMetadata {
@@ -253,13 +257,29 @@ export interface ControllerMetadata {
   readonly middlewares: readonly MiddlewareFn[];
   readonly filters: readonly FilterInput[];
   readonly tags?: readonly string[];
+  readonly metadata?: ReadonlyMap<string | symbol, unknown>;
 }
 
-export interface ProviderRegistration<T = unknown> {
-  readonly provide: Token<T>;
-  readonly provider: Provider<T>;
-  readonly options?: DIRegisterOptions;
-}
+export type ProviderRegistration<T = unknown> =
+  | {
+      readonly provide: Token<T>;
+      readonly useValue: T;
+      readonly scope?: Scope;
+      readonly multi?: boolean;
+    }
+  | {
+      readonly provide: Token<T>;
+      readonly useClass: Constructor<T>;
+      readonly scope?: Scope;
+      readonly multi?: boolean;
+    }
+  | {
+      readonly provide: Token<T>;
+      readonly useFactory: (...deps: never[]) => T | Promise<T>;
+      readonly inject?: readonly DependencySpec[];
+      readonly scope?: Scope;
+      readonly multi?: boolean;
+    };
 
 export type ModuleProviderInput = Constructor | ProviderRegistration;
 
@@ -285,6 +305,7 @@ export interface RouteDefinitionInput<TInstance extends object> {
   readonly validate?: ValidationInput;
   readonly validateOptions?: ValidateOptions;
   readonly endpoint?: RouteDocMetadata;
+  readonly metadata?: Readonly<Record<string | symbol, unknown>> | ReadonlyMap<string | symbol, unknown>;
 }
 
 export interface ControllerDefinitionInput<TInstance extends object> {
@@ -295,6 +316,7 @@ export interface ControllerDefinitionInput<TInstance extends object> {
   readonly middlewares?: readonly MiddlewareFn[];
   readonly filters?: readonly FilterInput[];
   readonly tags?: readonly string[];
+  readonly metadata?: Readonly<Record<string | symbol, unknown>> | ReadonlyMap<string | symbol, unknown>;
   readonly routes: readonly RouteDefinitionInput<TInstance>[];
 }
 
@@ -322,6 +344,7 @@ export interface CompiledRoute {
   readonly filterCount: number;
   readonly hasValidation: boolean;
   readonly metadata?: RouteDocMetadata;
+  readonly metadataKeys?: readonly string[];
   readonly handler: RouteHandler;
 }
 

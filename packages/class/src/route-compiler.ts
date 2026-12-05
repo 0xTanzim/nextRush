@@ -6,7 +6,7 @@ import type {
 } from '@nextrush/di';
 import { normalizePath } from './decorators.js';
 import { ClassError } from './errors.js';
-import { LazyGuardContext } from './guard-context.js';
+import { EMPTY_METADATA_MAP, LazyGuardContext } from './guard-context.js';
 import {
   buildFusedAction,
   buildFusedPlainHandler,
@@ -185,6 +185,18 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
   const ctrlCtor = controllerMeta.target;
   const ctrlScope = compiled.effectiveScopeOf(ctrlCtor);
 
+  let routeMetadata: ReadonlyMap<string | symbol, unknown> = EMPTY_METADATA_MAP;
+  if (controllerMeta.metadata || route.metadata) {
+    const merged = new Map<string | symbol, unknown>();
+    if (controllerMeta.metadata) {
+      for (const [k, v] of controllerMeta.metadata) merged.set(k, v);
+    }
+    if (route.metadata) {
+      for (const [k, v] of route.metadata) merged.set(k, v);
+    }
+    routeMetadata = merged.size > 0 ? Object.freeze(merged) : EMPTY_METADATA_MAP;
+  }
+
   const rawGuards: GuardInput[] = [...appGuards, ...controllerMeta.guards, ...route.guards];
   const rawInterceptors: InterceptorInput[] = [
     ...appInterceptors,
@@ -314,7 +326,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     if (g0.singleton !== undefined) {
       const inst0 = g0.singleton;
       handler = (ctx: RouteContext) => {
-        const allowed = inst0.canActivate(new LazyGuardContext(ctx));
+        const allowed = inst0.canActivate(new LazyGuardContext(ctx, routeMetadata));
         if (allowed === true) return finishPlain(ctx, runDirect(ctx));
         if (allowed === false) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
         return finishGuardPlainAsync(allowed, ctx, undefined, runDirect);
@@ -322,7 +334,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     } else {
       const fn0 = g0.fn;
       handler = (ctx: RouteContext) => {
-        const allowed = fn0(new LazyGuardContext(ctx));
+        const allowed = fn0(new LazyGuardContext(ctx, routeMetadata));
         if (allowed === true) return finishPlain(ctx, runDirect(ctx));
         if (allowed === false) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
         return finishGuardPlainAsync(allowed, ctx, undefined, runDirect);
@@ -345,7 +357,9 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     );
     handler = (ctx: RouteContext) => {
       const slots = createSlots();
-      const allowed = guardResolver(slots, ctx).canActivate(new LazyGuardContext(ctx));
+      const allowed = guardResolver(slots, ctx).canActivate(
+        new LazyGuardContext(ctx, routeMetadata),
+      );
       if (allowed === true) return finishPlain(ctx, runDirect(ctx, slots));
       if (allowed === false) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
       return finishGuardPlainAsync(allowed, ctx, slots, runDirect);
@@ -524,7 +538,12 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
         allocateSlotsThenInterceptors,
         false,
       );
-      const runPipeline = composeGuards(compiledGuards, runAfterGuards, shortCircuitErrors);
+      const runPipeline = composeGuards(
+      compiledGuards,
+      runAfterGuards,
+      shortCircuitErrors,
+      routeMetadata,
+    );
       if (!handleError) {
         handler = runPipeline;
       } else {
@@ -542,7 +561,12 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
       }
     } else {
     const runAfterGuards = composeValidators(compiledValidators, runInterceptors, needsSlotArray);
-    const runPipeline = composeGuards(compiledGuards, runAfterGuards, shortCircuitErrors);
+    const runPipeline = composeGuards(
+      compiledGuards,
+      runAfterGuards,
+      shortCircuitErrors,
+      routeMetadata,
+    );
     const runInner =
       compiledMiddlewares.length > 0
         ? (ctx: RouteContext, slots?: unknown[]): unknown => {
@@ -729,6 +753,10 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     filterCount: compiledFilters.length,
     hasValidation: valLen > 0,
     metadata: docMetadata,
+    metadataKeys:
+      routeMetadata.size > 0
+        ? Object.freeze(Array.from(routeMetadata.keys(), (k) => String(k)))
+        : undefined,
     handler,
   });
 }

@@ -191,6 +191,7 @@ export function compileContainerGraph(
   bootstrappedValues: ReadonlyMap<Token, unknown>,
   containerView: Container,
   options: CompileOptions = {},
+  onSingletonCreated?: (token: Token, instance: unknown) => void,
 ): CompiledContainer {
   const records = new Map<Token, ProviderRecord>(sourceRecords);
 
@@ -341,6 +342,7 @@ export function compileContainerGraph(
         resolvingSingletonChain.pop();
       }
       singletons.set(token, instance);
+      onSingletonCreated?.(token, instance);
       orderedSingletonInstances.push(instance);
       rawResolvers.set(token, () => instance);
     } else if (scopeKind === 'request') {

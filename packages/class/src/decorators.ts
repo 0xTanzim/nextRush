@@ -40,6 +40,7 @@ interface MutableRouteMeta {
   filters: FilterInput[];
   validations: RouteValidationConfig[];
   doc?: RouteDocMetadata;
+  metadata?: Map<string | symbol, unknown>;
 }
 
 interface MutableControllerMeta {
@@ -50,6 +51,7 @@ interface MutableControllerMeta {
   middlewares: MiddlewareFn[];
   filters: FilterInput[];
   tags?: string[];
+  metadata?: Map<string | symbol, unknown>;
   routes: Map<string | symbol, MutableRouteMeta>;
 }
 
@@ -170,6 +172,11 @@ function mergeStage3MetaInto(target: object, metadataObj: object | undefined): v
     ctrl.filters.push(...staged.filters);
     staged.filters.length = 0;
   }
+  if (staged.metadata && staged.metadata.size > 0) {
+    if (!ctrl.metadata) ctrl.metadata = new Map();
+    for (const [k, v] of staged.metadata) ctrl.metadata.set(k, v);
+    staged.metadata.clear();
+  }
   for (const [handlerName, sRoute] of staged.routes) {
     const dest = getOrCreateRouteMeta(target, handlerName);
     if (sRoute.method !== undefined) dest.method = sRoute.method;
@@ -184,6 +191,10 @@ function mergeStage3MetaInto(target: object, metadataObj: object | undefined): v
     if (sRoute.filters.length > 0) dest.filters.push(...sRoute.filters);
     if (sRoute.validations.length > 0) dest.validations.push(...sRoute.validations);
     if (sRoute.doc) dest.doc = mergeRouteDoc(dest.doc, sRoute.doc);
+    if (sRoute.metadata && sRoute.metadata.size > 0) {
+      if (!dest.metadata) dest.metadata = new Map();
+      for (const [k, v] of sRoute.metadata) dest.metadata.set(k, v);
+    }
   }
   staged.routes.clear();
 }
@@ -595,6 +606,64 @@ export function Module(metadata: ModuleMetadata): DualClassDecorator {
  * Zero-decorator, zero-reflection controller wiring helper (RFC-051).
  * Works natively in bare `tsx`, `esbuild`, Bun, Deno, and Node native TS stripping.
  */
+function writeMetadataEntries(
+  dest: Map<string | symbol, unknown>,
+  input: Readonly<Record<string | symbol, unknown>> | ReadonlyMap<string | symbol, unknown>,
+): void {
+  if (input instanceof Map) {
+    for (const [k, v] of input) dest.set(k, v);
+    return;
+  }
+  for (const k of Reflect.ownKeys(input)) {
+    dest.set(k, (input as Record<string | symbol, unknown>)[k]);
+  }
+}
+
+export function SetMetadata(
+  key: string | symbol,
+  value: unknown,
+): DualClassAndMethodDecorator {
+  const decorator = (
+    target: object,
+    propertyKeyOrContext?: string | symbol | Stage3DecoratorContext,
+  ): undefined => {
+    if (propertyKeyOrContext === undefined) {
+      const ctrl = getOrCreateControllerMeta(target);
+      if (!ctrl.metadata) ctrl.metadata = new Map();
+      ctrl.metadata.set(key, value);
+      return undefined;
+    }
+    if (isStage3Context(propertyKeyOrContext)) {
+      if (propertyKeyOrContext.kind === 'class') {
+        const ctrl = getOrCreateControllerMeta(target);
+        if (!ctrl.metadata) ctrl.metadata = new Map();
+        ctrl.metadata.set(key, value);
+        mergeStage3MetaInto(target, propertyKeyOrContext.metadata);
+        return undefined;
+      }
+      const route = resolveMethodRouteTarget(target, propertyKeyOrContext);
+      if (!route.metadata) route.metadata = new Map();
+      route.metadata.set(key, value);
+      return undefined;
+    }
+    const route = resolveMethodRouteTarget(target, propertyKeyOrContext);
+    if (!route.metadata) route.metadata = new Map();
+    route.metadata.set(key, value);
+    return undefined;
+  };
+  return decorator as DualClassAndMethodDecorator;
+}
+
+export function createMetadataDecorator<TArgs extends unknown[], TValue = TArgs[0]>(
+  key: string | symbol,
+  transform?: (...args: TArgs) => TValue,
+): (...args: TArgs) => DualClassAndMethodDecorator {
+  return (...args: TArgs): DualClassAndMethodDecorator => {
+    const value = transform ? transform(...args) : args.length <= 1 ? args[0] : args;
+    return SetMetadata(key, value);
+  };
+}
+
 export function defineController<TInstance extends object>(
   definition: ControllerDefinitionInput<TInstance>,
 ): Constructor<TInstance> {
@@ -607,6 +676,10 @@ export function defineController<TInstance extends object>(
   if (definition.interceptors) ctrl.interceptors.push(...definition.interceptors);
   if (definition.middlewares) ctrl.middlewares.push(...definition.middlewares);
   if (definition.filters) ctrl.filters.push(...definition.filters);
+  if (definition.metadata) {
+    if (!ctrl.metadata) ctrl.metadata = new Map();
+    writeMetadataEntries(ctrl.metadata, definition.metadata);
+  }
 
   for (const r of definition.routes) {
     const route = getOrCreateRouteMeta(target, r.handler);
@@ -622,7 +695,13 @@ export function defineController<TInstance extends object>(
     if (r.params) {
       for (let i = 0; i < r.params.length; i++) {
         const p = r.params[i]!;
-        route.params.push({ index: i, source: p.source, key: p.key });
+        route.params.push({
+          index: i,
+          source: p.source,
+          key: p.key,
+          customFn: p.customFn,
+          customData: p.customData,
+        });
       }
     }
     if (r.guards) route.guards.push(...r.guards);
@@ -637,6 +716,10 @@ export function defineController<TInstance extends object>(
     }
     if (r.endpoint) {
       route.doc = mergeRouteDoc(route.doc, r.endpoint);
+    }
+    if (r.metadata) {
+      if (!route.metadata) route.metadata = new Map();
+      writeMetadataEntries(route.metadata, r.metadata);
     }
   }
 
@@ -674,6 +757,7 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
   const middlewares: MiddlewareFn[] = [];
   const filters: FilterInput[] = [];
   let tags: string[] | undefined;
+  let ctrlMetadata: Map<string | symbol, unknown> | undefined;
   const mergedRoutes = new Map<string | symbol, MutableRouteMeta>();
 
   for (const m of chain) {
@@ -681,9 +765,12 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
     if (m.guards.length > 0) guards.push(...m.guards);
     if (m.interceptors.length > 0) interceptors.push(...m.interceptors);
     if (m.middlewares.length > 0) middlewares.push(...m.middlewares);
-    // Most-specific filters win: ChildController filters run BEFORE BaseController filters.
     if (m.filters.length > 0) filters.unshift(...m.filters);
     if (m.tags) tags = mergeTags(tags, m.tags) as string[];
+    if (m.metadata && m.metadata.size > 0) {
+      if (!ctrlMetadata) ctrlMetadata = new Map();
+      for (const [k, v] of m.metadata) ctrlMetadata.set(k, v);
+    }
 
     for (const [handlerName, r] of m.routes) {
       const prev = mergedRoutes.get(handlerName);
@@ -701,9 +788,9 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
           filters: [...r.filters],
           validations: [...r.validations],
           doc: r.doc,
+          metadata: r.metadata ? new Map(r.metadata) : undefined,
         });
       } else {
-        // Child overrides parent route properties while inheriting unspecified metadata.
         if (r.method !== undefined) prev.method = r.method;
         if (r.path !== undefined) prev.path = r.path;
         if (r.params.length > 0) prev.params = [...r.params];
@@ -716,6 +803,10 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
         if (r.filters.length > 0) prev.filters.unshift(...r.filters);
         if (r.validations.length > 0) prev.validations.push(...r.validations);
         if (r.doc) prev.doc = mergeRouteDoc(prev.doc, r.doc);
+        if (r.metadata && r.metadata.size > 0) {
+          if (!prev.metadata) prev.metadata = new Map();
+          for (const [k, v] of r.metadata) prev.metadata.set(k, v);
+        }
       }
     }
   }
@@ -744,6 +835,7 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
         filters: freezeOrEmpty(r.filters),
         validations: freezeOrEmpty(r.validations),
         doc: mergedDoc ? Object.freeze(mergedDoc) : undefined,
+        metadata: r.metadata && r.metadata.size > 0 ? Object.freeze(r.metadata) : undefined,
       }),
     );
   }
@@ -757,6 +849,7 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
     middlewares: freezeOrEmpty(middlewares),
     filters: freezeOrEmpty(filters),
     tags: tags ? Object.freeze(tags) : undefined,
+    metadata: ctrlMetadata && ctrlMetadata.size > 0 ? Object.freeze(ctrlMetadata) : undefined,
   });
 }
 

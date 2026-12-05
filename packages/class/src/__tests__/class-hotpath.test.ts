@@ -976,8 +976,8 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     // Register 20 unrelated request-scoped providers alongside the 2 controllers.
     const extraProviders = Array.from({ length: 20 }, (_, i) => ({
       provide: `EXTRA_REQ_${i}`,
-      provider: { useValue: i },
-      options: { scope: 'request' as const },
+      useValue: i,
+      scope: 'request' as const,
     }));
 
     const mock = createMockApp();
@@ -1366,11 +1366,10 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
       providers: [
         {
           provide: REQ_IP,
-          provider: {
-            inject: [ROUTE_CONTEXT],
-            useFactory: (ctx) => (ctx as RouteContext).get?.('x-forwarded-for') ?? '127.0.0.1',
-          },
-          options: { scope: 'request' },
+          inject: [ROUTE_CONTEXT],
+          useFactory: (ctx: unknown) =>
+            (ctx as RouteContext).get?.('x-forwarded-for') ?? '127.0.0.1',
+          scope: 'request',
         },
       ],
     });

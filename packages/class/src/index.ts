@@ -21,12 +21,14 @@ export {
   TeardownTimeoutError,
   container,
   createContainer,
+  createToken,
   delay,
   hasPrototypeOnRequestEnd,
   inject,
   isOnInit,
   isOnRequestEnd,
   isOnShutdown,
+  isToken,
 } from '@nextrush/di';
 
 export type {
@@ -71,6 +73,7 @@ export {
   Query,
   Redirect,
   SetHeader,
+  SetMetadata,
   Summary,
   Tags,
   UseFilter,
@@ -79,6 +82,7 @@ export {
   UseMiddleware,
   Validate,
   Validated,
+  createMetadataDecorator,
   createParamDecorator,
   defineController,
   getCatchErrors,

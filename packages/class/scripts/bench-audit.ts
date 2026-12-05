@@ -345,8 +345,8 @@ const app: AppLike = {
 // Include 50 unrelated request-scoped providers to prove compact/tree Data-Oriented isolation!
 const extraProviders = Array.from({ length: 50 }, (_, i) => ({
   provide: `APP_REQ_SVC_${i}`,
-  provider: { useValue: i },
-  options: { scope: 'request' as const },
+  useValue: i,
+  scope: 'request' as const,
 }));
 
 const reg = registerControllers(app, [W1, W2, W3, W4, W5, W6, W7, W8, W9, W10, W11], {

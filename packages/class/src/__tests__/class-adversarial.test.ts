@@ -3,6 +3,8 @@ import {
   CONTAINER,
   ModuleVisibilityError,
   Service,
+  createContainer,
+  createToken,
   delay,
   type Container,
   type OnRequestEnd,
@@ -10,6 +12,7 @@ import {
 import {
   Body,
   Catch,
+  ClassError,
   Controller,
   DuplicateRouteError,
   Get,
@@ -21,10 +24,14 @@ import {
   Post,
   Query,
   ROUTE_CONTEXT,
+  SetMetadata,
   UseFilter,
   UseGuard,
   UseInterceptor,
   Validate,
+  createMetadataDecorator,
+  createParamDecorator,
+  defineController,
   registerControllers,
   registerModule,
   type AppLike,
@@ -676,13 +683,13 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
       }
 
       @Module({
-        providers: [{ provide: 'DB_URL', provider: { useValue: 'postgres://a' } }],
+        providers: [{ provide: 'DB_URL', useValue: 'postgres://a' }],
         controllers: [CtrlA],
       })
       class ModA {}
 
       @Module({
-        providers: [{ provide: 'DB_URL', provider: { useValue: 'postgres://b' } }],
+        providers: [{ provide: 'DB_URL', useValue: 'postgres://b' }],
         controllers: [CtrlB],
       })
       class ModB {}
@@ -731,6 +738,364 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
       const ctx = makeCtx();
       await expect(routes.get('GET /guard-throw-disp')!(ctx)).rejects.toThrow('auth-provider-down');
       expect(disposed).toBe(true);
+    });
+  });
+
+  describe('7. P0 AX-First Core: Flat Providers, createToken, @SetMetadata RBAC & App Cohesion', () => {
+    it('supports flat providers (useValue/useClass/useFactory/multi/scope) and rejects legacy nested or malformed objects', async () => {
+      const DB_A = createToken<string>('DB_URL');
+      const DB_B = createToken<string>('DB_URL');
+      const PLUGINS = createToken<string>('PLUGINS');
+      const GREETER = createToken<{ greet(): string }>('GREETER');
+
+      class GreeterImpl {
+        static readonly inject = [DB_A] as const;
+        constructor(readonly url: string) {}
+        greet() {
+          return `hello:${this.url}`;
+        }
+      }
+
+      @Controller('/flat')
+      class FlatCtrl {
+        static readonly inject = [DB_A, DB_B, GREETER] as const;
+        constructor(
+          readonly a: string,
+          readonly b: string,
+          readonly greeter: { greet(): string },
+        ) {}
+        @Get('/')
+        get() {
+          return { a: this.a, b: this.b, g: this.greeter.greet() };
+        }
+      }
+
+      @Module({
+        providers: [
+          { provide: DB_A, useValue: 'pg://a' },
+          { provide: GREETER, useClass: GreeterImpl },
+          { provide: PLUGINS, useValue: 'p1', multi: true },
+          { provide: PLUGINS, useValue: 'p2', multi: true },
+        ],
+        exports: [DB_A, GREETER],
+      })
+      class ModA {}
+
+      @Module({
+        imports: [ModA],
+        providers: [
+          { provide: DB_B, inject: [DB_A], useFactory: (a: string) => `${a}->b` },
+        ],
+        controllers: [FlatCtrl],
+      })
+      class ModB {}
+
+      const { app, routes } = createHarness();
+      const reg = registerModule(app, ModB);
+      const ctx = makeCtx();
+      await routes.get('GET /flat')!(ctx);
+      expect(ctx._jsonCalls[0]).toEqual({
+        status: 200,
+        body: { a: 'pg://a', b: 'pg://a->b', g: 'hello:pg://a' },
+      });
+      expect(reg.container.resolveAll(PLUGINS)).toEqual(['p1', 'p2']);
+
+      // Legacy nested `{ provide, provider: { useValue } }` MUST be hard-rejected
+      const { app: badApp1 } = createHarness();
+      expect(() =>
+        registerControllers(badApp1, [], {
+          providers: [{ provide: 'OLD', provider: { useValue: 1 } } as never],
+        }),
+      ).toThrowError(ClassError);
+      try {
+        registerControllers(badApp1, [], {
+          providers: [{ provide: 'OLD', provider: { useValue: 1 } } as never],
+        });
+      } catch (err) {
+        expect((err as ClassError).code).toBe('CLASS_INVALID_PROVIDER');
+      }
+
+      // Malformed provider with both useValue and useClass MUST be rejected
+      const { app: badApp2 } = createHarness();
+      try {
+        registerControllers(badApp2, [], {
+          providers: [{ provide: 'MIX', useValue: 1, useClass: GreeterImpl } as never],
+        });
+        expect.unreachable('should have thrown CLASS_INVALID_PROVIDER');
+      } catch (err) {
+        expect(err).toBeInstanceOf(ClassError);
+        expect((err as ClassError).code).toBe('CLASS_INVALID_PROVIDER');
+      }
+    });
+
+    it('enforces @SetMetadata & createMetadataDecorator RBAC, inheritance isolation, prototype-pollution keys & defineController under 30 concurrent requests', async () => {
+      const ROLES_KEY = Symbol('roles');
+      const PUBLIC_KEY = 'isPublic';
+      const Roles = createMetadataDecorator<string[], readonly string[]>(ROLES_KEY, (...r) => r);
+      const Public = createMetadataDecorator<[], boolean>(PUBLIC_KEY, () => true);
+
+      const rbacGuard = (gctx: GuardContext): boolean => {
+        if (gctx.getMetadata<boolean>(PUBLIC_KEY) === true) return true;
+        const required = gctx.getMetadata<readonly string[]>(ROLES_KEY);
+        if (!required || required.length === 0) return true;
+        const userRole = gctx.get('x-role') ?? '';
+        return required.includes(userRole);
+      };
+
+      @Controller('/base-rbac')
+      @Roles('user')
+      @UseGuard(rbacGuard)
+      class BaseRbacCtrl {
+        @Get('/profile')
+        profile() {
+          return { route: 'profile' };
+        }
+
+        @Get('/health')
+        @Public()
+        health() {
+          return { ok: true };
+        }
+      }
+
+      @Controller('/admin-rbac')
+      @Roles('admin')
+      class AdminRbacCtrl extends BaseRbacCtrl {
+        @Get('/secret')
+        @SetMetadata('__proto__', 'safe-proto-val')
+        @SetMetadata('constructor', 'safe-ctor-val')
+        secret() {
+          return { secret: true };
+        }
+      }
+
+      @Controller('/guest-rbac')
+      class GuestRbacCtrl extends BaseRbacCtrl {}
+
+      const protoGuard = (gctx: GuardContext): boolean => {
+        return (
+          gctx.hasMetadata('__proto__') &&
+          gctx.getMetadata<string>('__proto__') === 'safe-proto-val' &&
+          gctx.getMetadata<string>('constructor') === 'safe-ctor-val' &&
+          gctx.metadata.size >= 3
+        );
+      };
+
+      // Also test defineController with metadata + createParamDecorator
+      const CurrentTenant = createParamDecorator<string>((headerName, ctx) =>
+        ctx.get?.(headerName) ?? 'none',
+      );
+      class DefMetaCtrl {
+        info(tenant: string) {
+          return { tenant };
+        }
+      }
+      defineController({
+        target: DefMetaCtrl,
+        prefix: '/def-meta',
+        guards: [rbacGuard],
+        metadata: { [ROLES_KEY]: ['ops'] },
+        routes: [
+          {
+            method: 'GET',
+            path: '/info',
+            handler: 'info',
+            params: [
+              {
+                source: 'custom',
+                customFn: (data, ctx) => ctx.get?.(String(data)) ?? 'none',
+                customData: 'x-tenant',
+              },
+            ],
+          },
+        ],
+      });
+      void CurrentTenant;
+
+      const { app, routes } = createHarness();
+      const reg = registerControllers(app, [AdminRbacCtrl, GuestRbacCtrl, DefMetaCtrl], {
+        guards: [],
+      });
+
+      // Verify compiled metadataKeys exposed for introspection
+      const secretRoute = reg.graph.routes.find((r) => r.key === 'GET /admin-rbac/secret')!;
+      expect(secretRoute.metadataKeys).toContain('__proto__');
+      expect(secretRoute.metadataKeys).toContain('constructor');
+      expect(({} as Record<string, unknown>)['safe-proto-val']).toBeUndefined();
+
+      // Verify sibling inheritance did NOT bleed AdminRbacCtrl's 'admin' role into GuestRbacCtrl
+      const results = await Promise.all(
+        Array.from({ length: 30 }, async (_, i) => {
+          const isAdmin = i % 3 === 0;
+          const isOps = i % 3 === 1;
+          const cAdmin = makeCtx({ headers: { 'x-role': isAdmin ? 'admin' : 'user' } });
+          await routes.get('GET /admin-rbac/profile')!(cAdmin);
+
+          const cGuest = makeCtx({ headers: { 'x-role': 'user' } });
+          await routes.get('GET /guest-rbac/profile')!(cGuest);
+
+          const cPub = makeCtx();
+          await routes.get('GET /admin-rbac/health')!(cPub);
+
+          const cDef = makeCtx({
+            headers: { 'x-role': isOps ? 'ops' : 'user', 'x-tenant': `t-${i}` },
+          });
+          await routes.get('GET /def-meta/info')!(cDef);
+
+          return {
+            adminStatus: cAdmin._jsonCalls[0]?.status,
+            guestStatus: cGuest._jsonCalls[0]?.status,
+            pubStatus: cPub._jsonCalls[0]?.status,
+            defStatus: cDef._jsonCalls[0]?.status,
+            defBody: cDef._jsonCalls[0]?.body,
+            expectedAdmin: isAdmin ? 200 : 403,
+            expectedDef: isOps ? 200 : 403,
+          };
+        }),
+      );
+
+      for (const r of results) {
+        expect(r.adminStatus).toBe(r.expectedAdmin);
+        expect(r.guestStatus).toBe(200);
+        expect(r.pubStatus).toBe(200);
+        expect(r.defStatus).toBe(r.expectedDef);
+      }
+
+      // Direct verification of prototype-pollution keys inside guard context
+      const { app: pApp, routes: pRoutes } = createHarness();
+      registerControllers(pApp, [AdminRbacCtrl], { guards: [protoGuard] });
+      const pCtx = makeCtx({ headers: { 'x-role': 'admin' } });
+      await pRoutes.get('GET /admin-rbac/secret')!(pCtx);
+      expect(pCtx._jsonCalls[0]).toEqual({ status: 200, body: { secret: true } });
+
+      // Stage 3 decorator metadata flow + Map metadata in defineController
+      const s3Meta: Record<PropertyKey, unknown> = {};
+      class Stage3MetaCtrl {
+        ping() {
+          return { stage3: true };
+        }
+      }
+      SetMetadata('s3Method', 'm-val')(Stage3MetaCtrl.prototype.ping, {
+        kind: 'method',
+        name: 'ping',
+        metadata: s3Meta,
+      });
+      Get('/ping')(Stage3MetaCtrl.prototype.ping, {
+        kind: 'method',
+        name: 'ping',
+        metadata: s3Meta,
+      });
+      SetMetadata('s3Class', 'c-val')(Stage3MetaCtrl, {
+        kind: 'class',
+        name: 'Stage3MetaCtrl',
+        metadata: s3Meta,
+      });
+      Controller('/s3-meta')(Stage3MetaCtrl, {
+        kind: 'class',
+        name: 'Stage3MetaCtrl',
+        metadata: s3Meta,
+      });
+
+      class MapDefCtrl {
+        ok() {
+          return { ok: true };
+        }
+      }
+      defineController({
+        target: MapDefCtrl,
+        prefix: '/map-def',
+        metadata: new Map([['scope', 'ctrl']]),
+        routes: [
+          {
+            method: 'GET',
+            path: '/ok',
+            handler: 'ok',
+            metadata: new Map([['scope', 'route']]),
+          },
+        ],
+      });
+
+      const seenMeta: Array<{ cls?: unknown; method?: unknown; scope?: unknown }> = [];
+      const { app: s3App, routes: s3Routes } = createHarness();
+      registerControllers(s3App, [Stage3MetaCtrl, MapDefCtrl], {
+        guards: [
+          (gctx) => {
+            seenMeta.push({
+              cls: gctx.getMetadata('s3Class'),
+              method: gctx.getMetadata('s3Method'),
+              scope: gctx.getMetadata('scope'),
+            });
+            return true;
+          },
+        ],
+      });
+      await s3Routes.get('GET /s3-meta/ping')!(makeCtx());
+      await s3Routes.get('GET /map-def/ok')!(makeCtx());
+      expect(seenMeta).toEqual([
+        { cls: 'c-val', method: 'm-val', scope: undefined },
+        { cls: undefined, method: undefined, scope: 'route' },
+      ]);
+    });
+
+    it('reuses app.container across multiple registerControllers() calls and detects cross-call duplicate routes', async () => {
+      let created = 0;
+      @Service()
+      class SharedCounter {
+        readonly id = ++created;
+      }
+
+      @Controller('/cohesion-a')
+      class CtrlA {
+        static readonly inject = [SharedCounter] as const;
+        constructor(readonly counter: SharedCounter) {}
+        @Get('/')
+        get() {
+          return { id: this.counter.id };
+        }
+      }
+
+      @Controller('/cohesion-b')
+      class CtrlB {
+        static readonly inject = [SharedCounter] as const;
+        constructor(readonly counter: SharedCounter) {}
+        @Get('/')
+        get() {
+          return { id: this.counter.id };
+        }
+      }
+
+      @Controller('/cohesion-a')
+      class DupCtrl {
+        @Get('/')
+        dup() {
+          return { dup: true };
+        }
+      }
+
+      const sharedContainer = createContainer();
+      sharedContainer.register(SharedCounter, { useClass: SharedCounter });
+      const routes = new Map<string, RouteHandler>();
+      const app: AppLike = {
+        container: sharedContainer,
+        route(method, path, handler) {
+          routes.set(`${method} ${path}`, handler);
+        },
+      };
+
+      const regA = registerControllers(app, [CtrlA]);
+      const regB = registerControllers(app, [CtrlB]);
+      expect(regA.container).toBe(sharedContainer);
+      expect(regB.container).toBe(sharedContainer);
+
+      const ctxA = makeCtx();
+      const ctxB = makeCtx();
+      await routes.get('GET /cohesion-a')!(ctxA);
+      await routes.get('GET /cohesion-b')!(ctxB);
+      expect(ctxA._jsonCalls[0]?.body).toEqual({ id: 1 });
+      expect(ctxB._jsonCalls[0]?.body).toEqual({ id: 1 });
+
+      // Cross-call duplicate route on the same app MUST throw DuplicateRouteError!
+      expect(() => registerControllers(app, [DupCtrl])).toThrow(DuplicateRouteError);
     });
   });
 });

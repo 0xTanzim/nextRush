@@ -5,6 +5,7 @@
  */
 
 export { container, createContainer, registerClass } from './container.js';
+export { createToken, isToken } from './token.js';
 
 export {
   Config,
