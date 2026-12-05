@@ -25,12 +25,12 @@ function checkDoubleResponse(warn: boolean, ctx: Context, index: number): void {
 }
 
 export function invokeEntryStep(mw: Middleware, ctx: Context, nextFn: Next): Promise<void> {
-  if (ctx.setNext) {
+  if (ctx.setNext !== undefined) {
     ctx.setNext(nextFn);
   }
   try {
     const result = mw(ctx, nextFn);
-    return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
+    return result === RESOLVED || result === undefined ? RESOLVED : Promise.resolve(result);
   } catch (err: unknown) {
     return rejectSyncError(err);
   }
@@ -67,13 +67,14 @@ export function invokeUnrolledStep(
   stepNext: Next | undefined,
   restoreNext?: Next
 ): Promise<void> {
-  if (stepNext !== undefined && ctx.setNext) {
-    ctx.setNext(stepNext);
+  const hasSetNext = ctx.setNext !== undefined;
+  if (hasSetNext && stepNext !== undefined) {
+    ctx.setNext!(stepNext);
   }
-  const canRestore = restoreNext !== undefined && ctx.setNext !== undefined;
+  const canRestore = hasSetNext && restoreNext !== undefined;
   try {
     const result = (mw as (ctx: Context, next?: Next) => Promise<void> | void)(ctx, stepNext);
-    if (result === undefined || result === RESOLVED) {
+    if (result === RESOLVED || result === undefined) {
       if (canRestore) ctx.setNext!(restoreNext);
       return RESOLVED;
     }
