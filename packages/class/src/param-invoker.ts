@@ -737,6 +737,66 @@ export function buildFusedPlainHandler(
         };
       }
     }
+    if (params.length === 3) {
+      const ordered = new Array<ParamDescriptor | undefined>(3);
+      for (let i = 0; i < 3; i++) {
+        const p = params[i]!;
+        if (p.index >= 0 && p.index < 3) ordered[p.index] = p;
+      }
+      const p0 = ordered[0];
+      const p1 = ordered[1];
+      const p2 = ordered[2];
+      if (
+        p0?.source === 'param' &&
+        p0.key !== undefined &&
+        isUnshadowedPlainKey(p0.key) &&
+        p1?.source === 'body' &&
+        p2?.source === 'header' &&
+        p2.key !== undefined
+      ) {
+        const k0 = p0.key;
+        const bKey = p1.key;
+        const hKey = p2.key.toLowerCase();
+        const e0: SyncExtractor = (ctx) => ctx.params[k0];
+        const e2: SyncExtractor = (ctx) =>
+          typeof ctx.get === 'function' ? ctx.get(hKey) : ctx.headers[hKey];
+        if (bKey !== undefined && isUnshadowedPlainKey(bKey)) {
+          return (ctx) => {
+            const raw = ctx[BODY_READER] === undefined ? ctx.body : undefined;
+            if (raw === undefined && typeof ctx.readBody === 'function') {
+              return finishPlain(
+                ctx,
+                finishBodyCall3(
+                  ctx.readBody(),
+                  singletonController,
+                  ctx,
+                  protoMethod,
+                  false,
+                  undefined,
+                  e0,
+                  true,
+                  bKey,
+                  UNDEFINED_EXTRACTOR,
+                  false,
+                  undefined,
+                  e2,
+                ),
+              );
+            }
+            const hVal = typeof ctx.get === 'function' ? ctx.get(hKey) : ctx.headers[hKey];
+            return finishPlain(
+              ctx,
+              protoMethod.call(
+                singletonController,
+                ctx.params[k0],
+                extractUnshadowedKey(raw, bKey),
+                hVal,
+              ),
+            );
+          };
+        }
+      }
+    }
     if (params.length === 4) {
       const ordered = new Array<ParamDescriptor | undefined>(4);
       for (let i = 0; i < 4; i++) {

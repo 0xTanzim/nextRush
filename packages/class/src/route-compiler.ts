@@ -79,6 +79,7 @@ const RF_ERROR_BOUNDARY = 1 << 7;
 const RF_SLOTS_ONLY = RF_SLOTS;
 const RF_SLOTS_AND_DISPOSERS = RF_SLOTS | RF_DISPOSERS;
 const RF_GUARDS_AND_SLOTS = RF_GUARDS | RF_SLOTS;
+const RF_FILTERS_ONLY = RF_FILTERS | RF_ERROR_BOUNDARY;
 
 function finishGuardPlainAsync(
   allowed: unknown,
@@ -363,6 +364,32 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
       if (outcome === undefined) return finishPlain(ctx, runDirect(ctx));
       if (outcome === VALIDATION_ABORTED) return undefined;
       return finishAsyncValidatedPlain(outcome, ctx, runDirect);
+    };
+  } else if (routeFlags === RF_INTERCEPTORS && isPlainSettler) {
+    const runDirect = buildFusedAction(
+      singletonController,
+      controllerResolver,
+      protoMethod,
+      effectiveParams,
+      invokeMethod,
+    );
+    const runInterceptors = composeInterceptors(compiledInterceptors, runDirect, false);
+    handler = (ctx: RouteContext) => finishPlain(ctx, runInterceptors(ctx));
+  } else if (routeFlags === RF_FILTERS_ONLY && isPlainSettler) {
+    const runDirect = buildFusedAction(
+      singletonController,
+      controllerResolver,
+      protoMethod,
+      effectiveParams,
+      invokeMethod,
+    );
+    const handleError = buildErrorHandler(compiledFilters);
+    handler = (ctx: RouteContext) => {
+      try {
+        return finishPlainWithError(ctx, runDirect(ctx), undefined, handleError);
+      } catch (err) {
+        return handleError(err, ctx, undefined);
+      }
     };
   } else if (routeFlags === RF_SLOTS_ONLY) {
     const runDirect = buildFusedAction(
