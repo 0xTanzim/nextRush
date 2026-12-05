@@ -15,6 +15,7 @@ import {
 } from '@nextrush/di';
 import { getControllerMetadata, getModuleMetadata } from './decorators.js';
 import { ClassError, ModuleCollisionError } from './errors.js';
+import { buildApplicationInspection } from './inspect.js';
 import {
   compileRoute,
   isFilterClass,
@@ -25,9 +26,13 @@ import {
   ROUTE_CONTEXT,
   type AppLike,
   type ApplicationGraph,
+  type AsyncModuleInput,
   type CompiledRoute,
   type ControllerMetadata,
+  type DynamicModule,
   type HttpMethod,
+  type ModuleInput,
+  type ModuleMetadata,
   type ModuleProviderInput,
   type RegisterOptions,
   type RegisteredApplication,
@@ -207,103 +212,94 @@ interface DiscoveredController {
   readonly moduleName?: string;
 }
 
-/**
- * Registers a root `@Module` tree onto `app`:
- *  1. Creates an isolated per-app container by default (RFC-051).
- *  2. Walks the `@Module` import graph cleanly (handling diamonds/cycles).
- *  3. Registers all providers, controllers, guards, interceptors, and filters.
- *  4. Wires `ROUTE_CONTEXT` slot ONLY if injected (0 extra slots when unused).
- *  5. Compiles the DI graph AND enforces `@Module({ exports })` visibility at boot.
- *  6. Detects duplicate routes at boot (`DuplicateRouteError`).
- *  7. Bridges RFC-009 / RFC-022 `OnInit`/`OnShutdown` hooks into `app.extend()` / `app.onClose()`.
- */
-export function registerModule(
-  app: AppLike,
-  rootModule: Constructor,
-  options: RegisterOptions = {},
-): RegisteredApplication {
-  const container = options.container ?? app.container ?? createContainer();
-  const discoveredClasses = new Set<Constructor>();
-  const discoveredFactoryInjects: DependencySpec[] = [];
+export function isDynamicModule(input: unknown): input is DynamicModule {
+  return (
+    typeof input === 'object' &&
+    input !== null &&
+    'module' in input &&
+    typeof (input as { module?: unknown }).module === 'function'
+  );
+}
 
-  for (const prov of options.providers ?? []) {
-    registerProviderInput(container, prov);
-    collectProviderMeta(prov, discoveredClasses, discoveredFactoryInjects);
+interface MutableVisibilityNode {
+  name: string;
+  global?: boolean;
+  imports: ModuleVisibilityNode[];
+  providers: Token[];
+  exports: Token[];
+  controllers: Token[];
+}
+
+interface ModuleGraphWalkResult {
+  readonly rootNode: ModuleVisibilityNode;
+  readonly discoveredControllers: DiscoveredController[];
+  readonly moduleNames: string[];
+}
+
+function resolveModuleEntry(
+  input: ModuleInput,
+): { ctor: Constructor; meta: ModuleMetadata } {
+  if (isDynamicModule(input)) {
+    const staticMeta = getModuleMetadata(input.module);
+    return {
+      ctor: input.module,
+      meta: {
+        imports: [...(staticMeta?.imports ?? []), ...(input.imports ?? [])],
+        providers: [...(staticMeta?.providers ?? []), ...(input.providers ?? [])],
+        exports: [...(staticMeta?.exports ?? []), ...(input.exports ?? [])],
+        controllers: [...(staticMeta?.controllers ?? []), ...(input.controllers ?? [])],
+        global: input.global ?? staticMeta?.global,
+      },
+    };
   }
+  const meta = getModuleMetadata(input);
+  if (!meta) {
+    throw new ClassError(
+      `Class ${input.name || '<Anonymous>'} is not decorated with @Module(...).`,
+      'CLASS_MISSING_MODULE_METADATA',
+    );
+  }
+  return { ctor: input, meta };
+}
 
-  const visited = new Map<Constructor, ModuleVisibilityNode>();
+function walkModuleGraph(
+  rootModule: ModuleInput,
+  container: Container,
+  discoveredClasses: Set<Constructor>,
+  discoveredFactoryInjects: DependencySpec[],
+): ModuleGraphWalkResult {
+  const visited = new Map<Constructor, MutableVisibilityNode>();
   const seenModuleNames = new Map<string, Constructor>();
   const providerOwners = new Map<Token, string>();
+  const mountedControllers = new Set<Constructor>();
   const discoveredControllers: DiscoveredController[] = [];
   const moduleNames: string[] = [];
 
-  const visitModule = (modCtor: Constructor): ModuleVisibilityNode => {
-    const existing = visited.get(modCtor);
-    if (existing) return existing;
-
-    const meta = getModuleMetadata(modCtor);
-    if (!meta) {
-      throw new ClassError(
-        `Class ${modCtor.name || '<Anonymous>'} is not decorated with @Module(...).`,
-        'CLASS_MISSING_MODULE_METADATA',
-      );
-    }
-
-    const name = modCtor.name || '<AnonymousModule>';
-    const prevWithSameName = seenModuleNames.get(name);
-    if (prevWithSameName !== undefined && prevWithSameName !== modCtor) {
-      throw new ModuleCollisionError(name);
-    }
-    seenModuleNames.set(name, modCtor);
-    const providerTokens: Token[] = [];
-    const controllerTokens: Token[] = [];
-    const childImports: ModuleVisibilityNode[] = [];
-
-    const node: {
-      name: string;
-      imports: ModuleVisibilityNode[];
-      providers: Token[];
-      exports: Token[];
-      controllers: Token[];
-    } = {
-      name,
-      imports: childImports,
-      providers: providerTokens,
-      exports: [...(meta.exports ?? [])],
-      controllers: controllerTokens,
-    };
-    visited.set(modCtor, node);
-    moduleNames.push(name);
-
-    for (const imp of meta.imports ?? []) {
-      childImports.push(visitModule(imp));
-    }
-
-    for (const prov of meta.providers ?? []) {
+  const registerProvidersAndControllers = (
+    name: string,
+    node: MutableVisibilityNode,
+    providers: readonly ModuleProviderInput[] | undefined,
+    controllers: readonly Constructor[] | undefined,
+  ): void => {
+    for (const prov of providers ?? []) {
       const provToken: Token = typeof prov === 'function' ? prov : prov.provide;
       const isMulti = typeof prov !== 'function' && prov.multi === true;
       if (!isMulti) {
         const prevOwner = providerOwners.get(provToken);
         if (prevOwner !== undefined && prevOwner !== name) {
-          const label =
-            typeof provToken === 'function'
-              ? provToken.name || '<Anonymous>'
-              : typeof provToken === 'string'
-                ? JSON.stringify(provToken)
-                : String(provToken);
           throw new ClassError(
-            `Provider token ${label} is declared in both module "${prevOwner}" and module "${name}". Use distinct Symbol tokens or export it from a shared module instead.`,
+            `Provider token ${formatToken(provToken)} is declared in both module "${prevOwner}" and module "${name}". Use createToken() or export it from a shared module instead.`,
             'CLASS_PROVIDER_TOKEN_COLLISION',
           );
         }
         providerOwners.set(provToken, name);
       }
       const token = registerProviderInput(container, prov);
-      providerTokens.push(token);
+      if (!node.providers.includes(token)) node.providers.push(token);
       collectProviderMeta(prov, discoveredClasses, discoveredFactoryInjects);
     }
 
-    for (const ctrlCtor of meta.controllers ?? []) {
+    for (const ctrlCtor of controllers ?? []) {
       const ctrlMeta = getControllerMetadata(ctrlCtor);
       if (!ctrlMeta) {
         throw new ClassError(
@@ -315,14 +311,133 @@ export function registerModule(
         container.register(ctrlCtor, { useClass: ctrlCtor });
       }
       discoveredClasses.add(ctrlCtor);
-      controllerTokens.push(ctrlCtor);
-      discoveredControllers.push({ meta: ctrlMeta, moduleName: name });
+      if (!node.controllers.includes(ctrlCtor)) node.controllers.push(ctrlCtor);
+      if (!mountedControllers.has(ctrlCtor)) {
+        mountedControllers.add(ctrlCtor);
+        discoveredControllers.push({ meta: ctrlMeta, moduleName: name });
+      }
+    }
+  };
+
+  const visitModule = (input: ModuleInput): ModuleVisibilityNode => {
+    const { ctor: modCtor, meta } = resolveModuleEntry(input);
+    const existing = visited.get(modCtor);
+    if (existing) {
+      if (isDynamicModule(input)) {
+        if (input.global) existing.global = true;
+        for (const exp of input.exports ?? []) {
+          if (!existing.exports.includes(exp)) existing.exports.push(exp);
+        }
+        for (const imp of input.imports ?? []) {
+          const child = visitModule(imp);
+          if (!existing.imports.includes(child)) existing.imports.push(child);
+        }
+        registerProvidersAndControllers(existing.name, existing, input.providers, input.controllers);
+      }
+      return existing;
     }
 
+    const name = modCtor.name || '<AnonymousModule>';
+    const prevWithSameName = seenModuleNames.get(name);
+    if (prevWithSameName !== undefined && prevWithSameName !== modCtor) {
+      throw new ModuleCollisionError(name);
+    }
+    seenModuleNames.set(name, modCtor);
+
+    const node: MutableVisibilityNode = {
+      name,
+      ...(meta.global ? { global: true } : {}),
+      imports: [],
+      providers: [],
+      exports: [...(meta.exports ?? [])],
+      controllers: [],
+    };
+    visited.set(modCtor, node);
+    moduleNames.push(name);
+
+    for (const imp of meta.imports ?? []) {
+      const child = visitModule(imp);
+      if (!node.imports.includes(child)) node.imports.push(child);
+    }
+
+    registerProvidersAndControllers(name, node, meta.providers, meta.controllers);
     return node;
   };
 
   const rootNode = visitModule(rootModule);
+  return { rootNode, discoveredControllers, moduleNames };
+}
+
+async function resolveAsyncModuleTree(
+  input: AsyncModuleInput,
+  seen = new WeakSet<object>(),
+): Promise<ModuleInput> {
+  const resolved = await input;
+  if (!isDynamicModule(resolved)) return resolved;
+  if (seen.has(resolved)) return resolved;
+  seen.add(resolved);
+  const rawImports = resolved.imports as readonly AsyncModuleInput[] | undefined;
+  if (!rawImports || rawImports.length === 0) return resolved;
+  const resolvedImports = await Promise.all(
+    rawImports.map((imp) => resolveAsyncModuleTree(imp, seen)),
+  );
+  return { ...resolved, imports: resolvedImports };
+}
+
+export function registerModule(
+  app: AppLike,
+  rootModule: ModuleInput,
+  options: RegisterOptions = {},
+): RegisteredApplication {
+  const container = options.container ?? app.container ?? createContainer();
+  const discoveredClasses = new Set<Constructor>();
+  const discoveredFactoryInjects: DependencySpec[] = [];
+
+  for (const prov of options.providers ?? []) {
+    registerProviderInput(container, prov);
+    collectProviderMeta(prov, discoveredClasses, discoveredFactoryInjects);
+  }
+
+  const { rootNode, discoveredControllers, moduleNames } = walkModuleGraph(
+    rootModule,
+    container,
+    discoveredClasses,
+    discoveredFactoryInjects,
+  );
+  return finalizeRegistration(
+    app,
+    container,
+    discoveredControllers,
+    discoveredClasses,
+    discoveredFactoryInjects,
+    [rootNode],
+    moduleNames,
+    options,
+  );
+}
+
+export async function registerModuleAsync(
+  app: AppLike,
+  rootModule: AsyncModuleInput,
+  options: RegisterOptions = {},
+): Promise<RegisteredApplication> {
+  const syncRoot = await resolveAsyncModuleTree(rootModule);
+  const container = options.container ?? app.container ?? createContainer();
+  const discoveredClasses = new Set<Constructor>();
+  const discoveredFactoryInjects: DependencySpec[] = [];
+
+  for (const prov of options.providers ?? []) {
+    registerProviderInput(container, prov);
+    collectProviderMeta(prov, discoveredClasses, discoveredFactoryInjects);
+  }
+
+  const { rootNode, discoveredControllers, moduleNames } = walkModuleGraph(
+    syncRoot,
+    container,
+    discoveredClasses,
+    discoveredFactoryInjects,
+  );
+  await container.bootstrap();
   return finalizeRegistration(
     app,
     container,
@@ -472,15 +587,16 @@ function finalizeRegistration(
     }
   }
 
-  // Bridge RFC-009 / RFC-022 lifecycle hooks into app.extend() / app.onClose() ONLY when hooks exist.
+  let lifecycleWiredToApp = false;
   if (compiled.hasLifecycleHooks) {
     if (typeof app.extend === 'function') {
+      lifecycleWiredToApp = true;
       const extName = `nextrush:class-lifecycle#${String(++lifecycleExtCounter)}`;
       app.extend({
         name: extName,
         setup: () => compiled.init(),
-        destroy: async () => {
-          const errors = await compiled.shutdown();
+        destroy: async (destroyOptions?: ShutdownOptions) => {
+          const errors = await compiled.shutdown(destroyOptions);
           if (errors.length === 1) throw errors[0] ?? new Error('Service shutdown hook failed');
           if (errors.length > 1) {
             throw new AggregateError(
@@ -491,6 +607,7 @@ function finalizeRegistration(
         },
       });
     } else if (typeof app.onClose === 'function') {
+      lifecycleWiredToApp = true;
       app.onClose(async () => {
         await compiled.shutdown();
       });
@@ -508,6 +625,7 @@ function finalizeRegistration(
     graph,
     container,
     compiled,
+    inspect: () => buildApplicationInspection(graph, compiled, modules, lifecycleWiredToApp),
     init: () => compiled.init(),
     shutdown: (shutdownOptions?: ShutdownOptions) => compiled.shutdown(shutdownOptions),
     async [Symbol.asyncDispose](): Promise<void> {

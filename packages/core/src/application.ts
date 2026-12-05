@@ -271,11 +271,11 @@ export class Application {
     this.extensions.push(extension);
     if (typeof extension.destroy === 'function') {
       const destroyableExtension = extension as Extension<TDecorated> & {
-        destroy: () => void | Promise<void>;
+        destroy: (options?: CloseOptions) => void | Promise<void>;
       };
       this.teardownUnits.push({
         name: extension.name,
-        run: () => destroyableExtension.destroy(),
+        run: (opts) => destroyableExtension.destroy(opts),
       });
     }
     return this as this & TDecorated;

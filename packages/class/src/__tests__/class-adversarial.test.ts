@@ -32,8 +32,13 @@ import {
   createMetadataDecorator,
   createParamDecorator,
   defineController,
+  formatInspectionMermaid,
+  formatInspectionText,
+  isDynamicModule,
   registerControllers,
   registerModule,
+  registerModuleAsync,
+  type DynamicModule,
   type AppLike,
   type CanActivate,
   type ExceptionFilter,
@@ -1096,6 +1101,172 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
 
       // Cross-call duplicate route on the same app MUST throw DuplicateRouteError!
       expect(() => registerControllers(app, [DupCtrl])).toThrow(DuplicateRouteError);
+    });
+  });
+
+  describe('8. P1 Enterprise: DynamicModule (forRoot/forRootAsync/forFeature), Global Modules & reg.inspect()', () => {
+    it('wires a complex 6-module DynamicModule graph with global config, async forRootAsync DB factory, additive forFeature, and circular Auth<->Audit modules', async () => {
+      const CONFIG_TOK = createToken<{ dsn: string; env: string }>('APP_CONFIG');
+      const DB_TOK = createToken<{ query(sql: string): string }>('DB_CLIENT');
+      const FEATURE_A = createToken<string>('FEATURE_A');
+      const FEATURE_B = createToken<string>('FEATURE_B');
+
+      class ConfigModule {
+        static forRoot(cfg: { dsn: string; env: string }): DynamicModule {
+          return {
+            module: ConfigModule,
+            global: true,
+            providers: [{ provide: CONFIG_TOK, useValue: cfg }],
+            exports: [CONFIG_TOK],
+          };
+        }
+      }
+
+      class DatabaseModule {
+        static forRootAsync(): DynamicModule {
+          return {
+            module: DatabaseModule,
+            global: true,
+            providers: [
+              {
+                provide: DB_TOK,
+                inject: [CONFIG_TOK],
+                useFactory: async (cfg: { dsn: string; env: string }) => {
+                  await new Promise((r) => setTimeout(r, 2));
+                  return { query: (sql: string) => `[${cfg.env}:${cfg.dsn}] ${sql}` };
+                },
+              },
+            ],
+            exports: [DB_TOK],
+          };
+        }
+      }
+
+      class FeatureModule {
+        static forFeature(token: ReturnType<typeof createToken<string>>, name: string): DynamicModule {
+          return {
+            module: FeatureModule,
+            providers: [{ provide: token, useValue: `feat:${name}` }],
+            exports: [token],
+          };
+        }
+      }
+
+      class AuditService {
+        static readonly inject = [delay(() => AuthService), DB_TOK] as const;
+        constructor(
+          readonly auth: AuthService,
+          readonly db: { query(sql: string): string },
+        ) {}
+        record(action: string) {
+          return this.db.query(`AUDIT(${this.auth.realm}):${action}`);
+        }
+      }
+
+      class AuthService {
+        static readonly inject = [AuditService] as const;
+        readonly realm = 'enterprise';
+        constructor(readonly audit: AuditService) {}
+      }
+
+      @Controller('/orders')
+      class OrdersCtrl {
+        static readonly inject = [AuthService, FEATURE_A, FEATURE_B] as const;
+        constructor(
+          readonly auth: AuthService,
+          readonly fa: string,
+          readonly fb: string,
+        ) {}
+        @Get('/')
+        list() {
+          return {
+            audit: this.auth.audit.record('list'),
+            features: [this.fa, this.fb],
+          };
+        }
+      }
+
+      @Module({
+        imports: [FeatureModule.forFeature(FEATURE_A, 'orders')],
+        providers: [AuthService, AuditService],
+        exports: [AuthService, AuditService],
+      })
+      class SecurityModule {}
+
+      const asyncAppModule: Promise<DynamicModule> = Promise.resolve({
+        module: class RootEnterpriseModule {},
+        imports: [
+          ConfigModule.forRoot({ dsn: 'pg://prod', env: 'prod' }),
+          DatabaseModule.forRootAsync(),
+          SecurityModule,
+          FeatureModule.forFeature(FEATURE_B, 'billing'),
+        ],
+        controllers: [OrdersCtrl],
+      });
+
+      expect(isDynamicModule(ConfigModule.forRoot({ dsn: 'x', env: 'y' }))).toBe(true);
+      expect(isDynamicModule(SecurityModule)).toBe(false);
+
+      const { app, routes } = createHarness();
+      const reg = await registerModuleAsync(app, asyncAppModule);
+      const ctx = makeCtx();
+      await routes.get('GET /orders')!(ctx);
+      expect(ctx._jsonCalls[0]).toEqual({
+        status: 200,
+        body: {
+          audit: '[prod:pg://prod] AUDIT(enterprise):list',
+          features: ['feat:orders', 'feat:billing'],
+        },
+      });
+
+      const inspection = reg.inspect();
+      const roundTripped = JSON.parse(JSON.stringify(inspection));
+      expect(roundTripped.modules.some((m: { name: string; global: boolean }) => m.name === 'ConfigModule' && m.global)).toBe(true);
+      expect(roundTripped.routes).toHaveLength(1);
+      expect(roundTripped.routes[0].allocationPlan).toBe('none');
+      expect(formatInspectionText(inspection)).toContain('GET    /orders');
+      expect(formatInspectionMermaid(inspection)).toContain('flowchart TD');
+    });
+
+    it('emits Django-style boot system checks (NR_CHECK_SCOPE_BUBBLED, NR_CHECK_UNUSED_PROVIDER, NR_CHECK_FULL_PLAN_FALLBACK, NR_CHECK_UNWIRED_LIFECYCLE)', () => {
+      @Service({ scope: 'request' })
+      class ReqId {}
+
+      class BubbledSvc {
+        static readonly inject = [ReqId] as const;
+        constructor(readonly req: ReqId) {}
+      }
+
+      class OrphanSvc {}
+
+      class LifecycleSvc {
+        onInit() {}
+      }
+
+      @Controller('/insp')
+      class InspCtrl {
+        static readonly inject = [BubbledSvc, CONTAINER] as const;
+        constructor(
+          readonly b: BubbledSvc,
+          readonly c: Container,
+        ) {}
+        @Get('/')
+        run() {
+          return { ok: true };
+        }
+      }
+
+      const { app } = createHarness();
+      const reg = registerControllers(app, [InspCtrl], {
+        providers: [ReqId, BubbledSvc, OrphanSvc, LifecycleSvc],
+      });
+      const inspection = reg.inspect();
+      const ids = inspection.checks.map((c) => c.id);
+      expect(ids).toContain('NR_CHECK_SCOPE_BUBBLED');
+      expect(ids).toContain('NR_CHECK_UNUSED_PROVIDER');
+      expect(ids).toContain('NR_CHECK_FULL_PLAN_FALLBACK');
+      expect(ids).toContain('NR_CHECK_UNWIRED_LIFECYCLE');
+      expect(formatInspectionText(inspection)).toContain('NR_CHECK_SCOPE_BUBBLED');
     });
   });
 });

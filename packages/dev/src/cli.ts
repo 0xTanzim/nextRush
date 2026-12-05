@@ -11,7 +11,16 @@
  * @packageDocumentation
  */
 
-import { buildCli, buildHelp, codemodCli, codemodHelp, devCli, devHelp } from './commands/index.js';
+import {
+  buildCli,
+  buildHelp,
+  codemodCli,
+  codemodHelp,
+  devCli,
+  devHelp,
+  inspectCli,
+  inspectHelp,
+} from './commands/index.js';
 import { generateCli, generateHelp } from './generators/index.js';
 import { exitProcess, getRuntimeInfo } from './runtime/index.js';
 import { getDenoGlobal } from './runtime/runtime-globals.js';
@@ -87,6 +96,14 @@ export async function cli(): Promise<void> {
         codemodHelp();
       } else {
         await codemodCli(commandArgs);
+      }
+      break;
+
+    case 'inspect':
+      if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
+        inspectHelp();
+      } else {
+        await inspectCli(commandArgs);
       }
       break;
 

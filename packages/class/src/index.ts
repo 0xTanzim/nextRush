@@ -37,11 +37,13 @@ export type {
   CompiledRoutePlan,
   Constructor,
   Container,
+  ContainerInspection,
   DelayedToken,
   OnInit,
   OnRequestEnd,
   OnShutdown,
   Provider,
+  ProviderInspection,
   RequestScope,
   RouteAllocationPlan,
   RoutePlanOptions,
@@ -95,13 +97,22 @@ export {
 export { ClassError, ModuleCollisionError } from './errors.js';
 export { LazyGuardContext } from './guard-context.js';
 export { GuardForbiddenError, compileRoute } from './route-compiler.js';
-export { DuplicateRouteError, registerControllers, registerModule } from './module-bootstrap.js';
+export {
+  DuplicateRouteError,
+  isDynamicModule,
+  registerControllers,
+  registerModule,
+  registerModuleAsync,
+} from './module-bootstrap.js';
+export { formatInspectionMermaid, formatInspectionText } from './inspect.js';
 export { ValidationError, compileValidator, isStandardSchema, validated } from './validation.js';
 export { ROUTE_CONTEXT, ROUTE_METADATA } from './types.js';
 
 export type {
   AppLike,
   ApplicationGraph,
+  ApplicationInspection,
+  AsyncModuleInput,
   CanActivate,
   CompiledRoute,
   ControllerDefinitionInput,
@@ -109,6 +120,7 @@ export type {
   DualClassAndMethodDecorator,
   DualClassDecorator,
   DualMethodDecorator,
+  DynamicModule,
   ErrorConstructor,
   ExceptionFilter,
   ExtensionLike,
@@ -117,10 +129,13 @@ export type {
   GuardFn,
   GuardInput,
   HttpMethod,
+  InspectionCheck,
   Interceptor,
   InterceptorFn,
   InterceptorInput,
   MiddlewareFn,
+  ModuleInput,
+  ModuleInspection,
   ModuleMetadata,
   ModuleProviderInput,
   ParamDescriptor,
@@ -133,6 +148,7 @@ export type {
   RouteDefinitionInput,
   RouteDocMetadata,
   RouteHandler,
+  RouteInspection,
   RouteMetadata,
   RouteValidationConfig,
   StandardSchemaIssue,

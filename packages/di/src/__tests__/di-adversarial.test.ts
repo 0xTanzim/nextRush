@@ -571,5 +571,68 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
       expect(comp.getSingleton(DB_A)).toBe('postgres://tenant-a');
       expect(comp.getSingleton(DB_B)).toBe('postgres://tenant-b');
     });
+
+    it('supports global module visibility, blocks global private-token smuggling, and reports accurate compiled.inspect() diagnostics', () => {
+      const GLOBAL_CFG = createToken<string>('GLOBAL_CFG');
+      const SECRET_PRIV = createToken<string>('SECRET_PRIV');
+
+      @Service({ scope: 'request' })
+      class ReqTrace implements OnRequestEnd {
+        onRequestEnd() {}
+      }
+
+      class BubbledSingleton implements OnInit, OnShutdown {
+        static readonly inject = [ReqTrace, GLOBAL_CFG] as const;
+        constructor(
+          readonly trace: ReqTrace,
+          readonly cfg: string,
+        ) {}
+        onInit() {}
+        onShutdown() {}
+      }
+
+      const c = createContainer();
+      c.register(GLOBAL_CFG, { useValue: 'prod' });
+      c.register(ReqTrace, { useClass: ReqTrace });
+      c.register(BubbledSingleton, { useClass: BubbledSingleton });
+
+      const globalMod = {
+        name: 'GlobalConfigMod',
+        global: true,
+        providers: [GLOBAL_CFG],
+        exports: [GLOBAL_CFG],
+      };
+      const featureMod = {
+        name: 'FeatureMod',
+        imports: [],
+        providers: [ReqTrace, BubbledSingleton],
+        exports: [],
+      };
+
+      const compiled = c.compile({ modules: [globalMod, featureMod] });
+      const info = compiled.inspect();
+      expect(info.requestSlotCount).toBeGreaterThanOrEqual(2);
+      expect(info.hasRequestDisposers).toBe(true);
+      const bubbledEntry = info.providers.find((p) => p.token === 'BubbledSingleton')!;
+      expect(bubbledEntry.declaredScope).toBe('singleton');
+      expect(bubbledEntry.effectiveScope).toBe('request');
+      expect(bubbledEntry.bubbled).toBe(true);
+      expect(bubbledEntry.bubbledFrom).toBe('ReqTrace');
+
+      // Global module MUST NOT be allowed to smuggle an unexported private token from another module
+      const cBad = createContainer();
+      cBad.register(SECRET_PRIV, { useValue: 'top-secret' });
+      const privMod = { name: 'PrivMod', providers: [SECRET_PRIV], exports: [] };
+      const smugglerGlobal = {
+        name: 'BadGlobalMod',
+        global: true,
+        imports: [privMod],
+        providers: [],
+        exports: [SECRET_PRIV],
+      };
+      expect(() => cBad.compile({ modules: [privMod, smugglerGlobal] })).toThrow(
+        ModuleVisibilityError,
+      );
+    });
   });
 });

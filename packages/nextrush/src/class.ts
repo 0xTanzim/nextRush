@@ -84,9 +84,11 @@ export type {
   ConfigOptions,
   Constructor,
   Container,
+  ContainerInspection,
   DelayedToken,
   FactoryProvider,
   Provider,
+  ProviderInspection,
   RequestScope,
   RouteAllocationPlan,
   RoutePlanOptions,
@@ -147,15 +149,21 @@ export const ValidationError = cls.ValidationError;
 export const isOnInit = cls.isOnInit;
 export const isOnRequestEnd = cls.isOnRequestEnd;
 export const isOnShutdown = cls.isOnShutdown;
+export const formatInspectionMermaid = cls.formatInspectionMermaid;
+export const formatInspectionText = cls.formatInspectionText;
+export const isDynamicModule = cls.isDynamicModule;
 export const getModuleMetadata = cls.getModuleMetadata;
 export const registerControllers = cls.registerControllers;
 export const registerModule = cls.registerModule;
+export const registerModuleAsync = cls.registerModuleAsync;
 export const ROUTE_CONTEXT = cls.ROUTE_CONTEXT;
 export const ROUTE_METADATA = cls.ROUTE_METADATA;
 
 export type {
   AppLike,
   ApplicationGraph,
+  ApplicationInspection,
+  AsyncModuleInput,
   CanActivate,
   CompiledRoute,
   ControllerDefinitionInput,
@@ -163,6 +171,7 @@ export type {
   DualClassAndMethodDecorator,
   DualClassDecorator,
   DualMethodDecorator,
+  DynamicModule,
   ErrorConstructor,
   ExceptionFilter,
   ExtensionLike,
@@ -171,10 +180,13 @@ export type {
   GuardFn,
   GuardInput,
   HttpMethod,
+  InspectionCheck,
   Interceptor,
   InterceptorFn,
   InterceptorInput,
   MiddlewareFn,
+  ModuleInput,
+  ModuleInspection,
   ModuleMetadata,
   ModuleProviderInput,
   OnInit,
@@ -190,6 +202,7 @@ export type {
   RouteDefinitionInput,
   RouteDocMetadata,
   RouteHandler,
+  RouteInspection,
   RouteMetadata,
   RouteOptions,
   RouteValidationConfig,

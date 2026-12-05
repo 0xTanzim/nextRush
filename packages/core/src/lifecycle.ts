@@ -102,7 +102,7 @@ export class TeardownTimeoutError extends Error {
  */
 export interface TeardownUnit {
   readonly name: string;
-  run(): void | Promise<void>;
+  run(options?: CloseOptions): void | Promise<void>;
 }
 
 /**
@@ -112,8 +112,9 @@ export interface TeardownUnit {
  * waiting past the budget.
  */
 export async function runTeardownUnit(unit: TeardownUnit, timeoutMs?: number): Promise<Error | null> {
+  const unitOptions = timeoutMs !== undefined ? { timeout: timeoutMs } : undefined;
   const settle = Promise.resolve()
-    .then(() => unit.run())
+    .then(() => unit.run(unitOptions))
     .then(
       (): Error | null => null,
       (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)))

@@ -122,10 +122,30 @@ export interface ShutdownOptions {
  */
 export interface ModuleVisibilityNode {
   readonly name: string;
+  readonly global?: boolean;
   readonly imports?: readonly ModuleVisibilityNode[];
   readonly providers?: readonly Token[];
   readonly exports?: readonly Token[];
   readonly controllers?: readonly Token[];
+}
+
+export interface ProviderInspection {
+  readonly token: string;
+  readonly declaredScope: Scope;
+  readonly effectiveScope: Scope;
+  readonly bubbled: boolean;
+  readonly bubbledFrom?: string;
+  readonly dependencies: readonly string[];
+  readonly hasInit: boolean;
+  readonly hasShutdown: boolean;
+  readonly hasRequestEnd: boolean;
+}
+
+export interface ContainerInspection {
+  readonly requestSlotCount: number;
+  readonly hasLifecycleHooks: boolean;
+  readonly hasRequestDisposers: boolean;
+  readonly providers: readonly ProviderInspection[];
 }
 
 export interface CompileOptions {
@@ -238,9 +258,7 @@ export interface CompiledContainer {
    * per-route slot arrays, and zero-overhead reverse-topo `OnRequestEnd` disposal).
    */
   compileRoutePlan(rootTokens: readonly Token[], options?: RoutePlanOptions): CompiledRoutePlan;
-  /**
-   * Runs `onInit()` on all singletons in strict topological dependency order (idempotent).
-   */
+  inspect(): ContainerInspection;
   init(): Promise<void>;
   /**
    * Runs `onShutdown()` in reverse topological order with per-hook isolation and

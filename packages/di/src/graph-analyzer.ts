@@ -132,8 +132,27 @@ export function validateModuleVisibility(
     throw new ModuleVisibilityError(modName, consumerToken, providerModName, targetToken, reason);
   };
 
+  const globalVisible = new Set<Token>();
   for (const mod of allModules) {
-    const visible = new Set<Token>();
+    if (!mod.global) continue;
+    const modLocalVisible = new Set<Token>();
+    for (const t of mod.providers ?? []) modLocalVisible.add(t);
+    for (const t of mod.controllers ?? []) modLocalVisible.add(t);
+    const modImportedNames = new Set<string>();
+    for (const imp of mod.imports ?? []) {
+      modImportedNames.add(imp.name);
+      for (const exp of imp.exports ?? []) {
+        modLocalVisible.add(exp);
+      }
+    }
+    for (const expToken of mod.exports ?? []) {
+      assertVisible(mod.name, expToken, expToken, modLocalVisible, modImportedNames);
+      globalVisible.add(expToken);
+    }
+  }
+
+  for (const mod of allModules) {
+    const visible = new Set<Token>(globalVisible);
     for (const t of mod.providers ?? []) visible.add(t);
     for (const t of mod.controllers ?? []) visible.add(t);
 

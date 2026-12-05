@@ -3,6 +3,7 @@ import type {
   Constructor,
   Container,
   DependencySpec,
+  ProviderInspection,
   RouteAllocationPlan,
   Scope,
   ShutdownOptions,
@@ -112,7 +113,7 @@ export type MiddlewareFn = (ctx: RouteContext, next: () => unknown) => unknown;
 export interface ExtensionLike {
   readonly name: string;
   setup(): void | Promise<void>;
-  destroy?(): void | Promise<void>;
+  destroy?(options?: ShutdownOptions): void | Promise<void>;
 }
 
 /**
@@ -284,11 +285,19 @@ export type ProviderRegistration<T = unknown> =
 export type ModuleProviderInput = Constructor | ProviderRegistration;
 
 export interface ModuleMetadata {
-  readonly imports?: readonly Constructor[];
+  readonly imports?: readonly ModuleInput[];
   readonly providers?: readonly ModuleProviderInput[];
   readonly exports?: readonly Token[];
   readonly controllers?: readonly Constructor[];
+  readonly global?: boolean;
 }
+
+export interface DynamicModule extends ModuleMetadata {
+  readonly module: Constructor;
+}
+
+export type ModuleInput = Constructor | DynamicModule;
+export type AsyncModuleInput = ModuleInput | Promise<ModuleInput>;
 
 export interface RouteDefinitionInput<TInstance extends object> {
   readonly method: HttpMethod;
@@ -366,10 +375,59 @@ export interface RegisterOptions {
   readonly prefix?: string;
 }
 
+export interface ModuleInspection {
+  readonly name: string;
+  readonly global: boolean;
+  readonly imports: readonly string[];
+  readonly providers: readonly string[];
+  readonly exports: readonly string[];
+  readonly controllers: readonly string[];
+}
+
+export interface RouteInspection {
+  readonly method: HttpMethod;
+  readonly path: string;
+  readonly controller: string;
+  readonly handler: string;
+  readonly module?: string;
+  readonly effectiveScope: Scope;
+  readonly allocationPlan: RouteAllocationPlan;
+  readonly localSlotCount: number;
+  readonly hasRequestDisposers: boolean;
+  readonly guardCount: number;
+  readonly interceptorCount: number;
+  readonly filterCount: number;
+  readonly hasValidation: boolean;
+  readonly metadataKeys: readonly string[];
+}
+
+export interface InspectionCheck {
+  readonly id:
+    | 'NR_CHECK_SCOPE_BUBBLED'
+    | 'NR_CHECK_UNUSED_PROVIDER'
+    | 'NR_CHECK_FULL_PLAN_FALLBACK'
+    | 'NR_CHECK_UNWIRED_LIFECYCLE';
+  readonly severity: 'warning' | 'info';
+  readonly target: string;
+  readonly message: string;
+  readonly fix: string;
+}
+
+export interface ApplicationInspection {
+  readonly requestSlotCount: number;
+  readonly hasLifecycleHooks: boolean;
+  readonly hasRequestDisposers: boolean;
+  readonly modules: readonly ModuleInspection[];
+  readonly providers: readonly ProviderInspection[];
+  readonly routes: readonly RouteInspection[];
+  readonly checks: readonly InspectionCheck[];
+}
+
 export interface RegisteredApplication {
   readonly graph: ApplicationGraph;
   readonly container: Container;
   readonly compiled: CompiledContainer;
+  inspect(): ApplicationInspection;
   init(): Promise<void>;
   shutdown(options?: ShutdownOptions): Promise<Error[]>;
   [Symbol.asyncDispose](): Promise<void>;
