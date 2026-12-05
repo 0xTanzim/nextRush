@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import { RESOLVED_PROMISE, type Middleware as NexrushMiddleware } from '@nextrush/types';
+import { hdrBit, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, type Middleware as NexrushMiddleware } from '@nextrush/types';
 
 import { DEFAULT_CSP_DIRECTIVES, DEFAULT_HSTS_MAX_AGE, HEADERS } from './constants.js';
 import { buildCspHeader } from './csp.js';
@@ -82,7 +82,6 @@ function buildClearSiteDataHeader(values: ClearSiteDataValue[]): string {
  */
 let cachedDefaultCspHeader: string | undefined;
 
-const SET_TRUSTED_HEADERS = Symbol.for('nr.th');
 const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const CTL_RE = /[\x00-\x08\x0a-\x1f\x7f]/;
 
@@ -92,10 +91,6 @@ type TrustedHeadersFn = (
   mask?: number,
   tpl?: Headers
 ) => void;
-
-function hdrBit(field: string): number {
-  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
-}
 
 function isTrustedStaticBatch(names: readonly string[], values: readonly string[]): boolean {
   for (let i = 0; i < names.length; i++) {

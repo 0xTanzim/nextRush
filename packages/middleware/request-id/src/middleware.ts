@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import { RESOLVED_PROMISE, type Middleware as NextrushMiddleware } from '@nextrush/types';
+import { hdrBit, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
 
 import {
   CORRELATION_HEADER,
@@ -31,17 +31,12 @@ const NATIVE_RANDOM_UUID =
 
 const HEADER_TOKEN_PATTERN = /^[!#$%&'*+.^_`|~\w-]+$/;
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
-const SET_TRUSTED_HEADERS = Symbol.for('nr.th');
 
 type TrustedHeadersFn = (
   names: readonly string[],
   values: readonly string[],
   mask?: number
 ) => void;
-
-function hdrBit(field: string): number {
-  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
-}
 
 function isTrustedHeaderName(name: string): boolean {
   const low = name.toLowerCase();

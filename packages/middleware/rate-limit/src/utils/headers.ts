@@ -1,4 +1,4 @@
-import type { Context } from '@nextrush/types';
+import { hdrBit, SET_TRUSTED_HEADERS, type Context } from '@nextrush/types';
 import type { RateLimitInfo } from '../types';
 
 /**
@@ -23,16 +23,11 @@ export const LEGACY_HEADERS = {
 
 const INT_STR_CACHE: readonly string[] = Array.from({ length: 4096 }, (_, i) => String(i));
 
-const SET_TRUSTED_HEADERS = Symbol.for('nr.th');
 type TrustedHeadersFn = (
   names: readonly string[],
   values: readonly string[],
   mask?: number
 ) => void;
-
-function hdrBit(field: string): number {
-  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
-}
 
 export function fastIntStr(n: number): string {
   const v = n <= 0 ? 0 : n;

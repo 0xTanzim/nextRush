@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import { RESOLVED_PROMISE, type Middleware as NextrushMiddleware } from '@nextrush/types';
+import { hdrBit, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
 
 import {
   DEFAULT_HEADER,
@@ -87,17 +87,12 @@ const FRAC2: readonly string[] = Array.from({ length: 100 }, (_, i) =>
   i < 10 ? `.0${i}` : `.${i}`
 );
 const SERVER_TIMING_LOWER = 'server-timing';
-const SET_TRUSTED_HEADERS = Symbol.for('nr.th');
 
 type TrustedHeadersFn = (
   names: readonly string[],
   values: readonly string[],
   mask?: number
 ) => void;
-
-function hdrBit(field: string): number {
-  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
-}
 
 function isTrustedTimerBatch(header: string, suffix: string): boolean {
   if (suffix.trim() !== suffix) return false;

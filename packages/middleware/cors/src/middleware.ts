@@ -8,7 +8,7 @@
  */
 
 import type { Context, Middleware, Next } from '@nextrush/types';
-import { RESOLVED_PROMISE, SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
+import { hdrBit, RESOLVED_PROMISE, SECURITY_AUDIT, SET_TRUSTED_HEADERS, type SecurityAuditVerdict } from '@nextrush/types';
 import {
   CORS_HEADERS,
   DEFAULT_ALLOWED_HEADERS,
@@ -24,17 +24,12 @@ import {
   VARY_SLOT,
 } from './headers.js';
 
-const SET_TRUSTED_HEADERS = Symbol.for('nr.th');
 const CTL_RE = /[\x00-\x08\x0a-\x1f\x7f]/;
 type TrustedHeadersFn = (
   names: readonly string[],
   values: readonly string[],
   mask?: number
 ) => void;
-
-function hdrBit(field: string): number {
-  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
-}
 
 const BATCH_ORIGIN_NAMES: readonly string[] = [VARY_HEADER, CORS_HEADERS.allowOrigin];
 const BATCH_ORIGIN_MASK = hdrBit(VARY_HEADER) | hdrBit(CORS_HEADERS.allowOrigin);
