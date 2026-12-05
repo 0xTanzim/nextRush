@@ -6,6 +6,7 @@ import type {
 } from '@nextrush/di';
 import { normalizePath } from './decorators.js';
 import { ClassError } from './errors.js';
+import { LazyGuardContext } from './guard-context.js';
 import {
   buildFusedAction,
   buildFusedPlainHandler,
@@ -13,6 +14,7 @@ import {
   type MethodFn,
 } from './param-invoker.js';
 import {
+  DEFAULT_FORBIDDEN_BODY,
   GuardForbiddenError,
   buildErrorHandler,
   compileFilters,
@@ -76,6 +78,23 @@ const RF_DISPOSERS = 1 << 6;
 const RF_ERROR_BOUNDARY = 1 << 7;
 const RF_SLOTS_ONLY = RF_SLOTS;
 const RF_SLOTS_AND_DISPOSERS = RF_SLOTS | RF_DISPOSERS;
+const RF_GUARDS_AND_SLOTS = RF_GUARDS | RF_SLOTS;
+
+function finishGuardPlainAsync(
+  allowed: unknown,
+  ctx: RouteContext,
+  slots: unknown[] | undefined,
+  runDirect: (ctx: RouteContext, slots?: unknown[]) => unknown,
+): unknown {
+  if (isPromiseLike(allowed)) {
+    return (allowed as PromiseLike<boolean>).then((ok) => {
+      if (!ok) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+      return finishPlain(ctx, runDirect(ctx, slots));
+    });
+  }
+  if (!allowed) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+  return finishPlain(ctx, runDirect(ctx, slots));
+}
 
 function finishAsyncValidatedPlain(
   pending: PromiseLike<ValidationOutcome>,
@@ -282,6 +301,54 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
       );
       handler = (ctx: RouteContext) => finishStatus(ctx, runDirect(ctx), status);
     }
+  } else if (routeFlags === RF_GUARDS && guardLen === 1 && isPlainSettler) {
+    const g0 = compiledGuards[0]!;
+    const runDirect = buildFusedAction(
+      singletonController,
+      controllerResolver,
+      protoMethod,
+      effectiveParams,
+      invokeMethod,
+    );
+    if (g0.singleton !== undefined) {
+      const inst0 = g0.singleton;
+      handler = (ctx: RouteContext) => {
+        const allowed = inst0.canActivate(new LazyGuardContext(ctx));
+        if (allowed === true) return finishPlain(ctx, runDirect(ctx));
+        if (allowed === false) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+        return finishGuardPlainAsync(allowed, ctx, undefined, runDirect);
+      };
+    } else {
+      const fn0 = g0.fn;
+      handler = (ctx: RouteContext) => {
+        const allowed = fn0(new LazyGuardContext(ctx));
+        if (allowed === true) return finishPlain(ctx, runDirect(ctx));
+        if (allowed === false) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+        return finishGuardPlainAsync(allowed, ctx, undefined, runDirect);
+      };
+    }
+  } else if (
+    routeFlags === RF_GUARDS_AND_SLOTS &&
+    guardLen === 1 &&
+    isPlainSettler &&
+    fullCtxSlotId === undefined &&
+    compiledGuards[0]!.resolver !== undefined
+  ) {
+    const guardResolver = compiledGuards[0]!.resolver;
+    const runDirect = buildFusedAction(
+      singletonController,
+      controllerResolver,
+      protoMethod,
+      effectiveParams,
+      invokeMethod,
+    );
+    handler = (ctx: RouteContext) => {
+      const slots = createSlots();
+      const allowed = guardResolver(slots, ctx).canActivate(new LazyGuardContext(ctx));
+      if (allowed === true) return finishPlain(ctx, runDirect(ctx, slots));
+      if (allowed === false) return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
+      return finishGuardPlainAsync(allowed, ctx, slots, runDirect);
+    };
   } else if (routeFlags === RF_VALIDATORS && valLen === 1 && isPlainSettler) {
     const v0 = compiledValidators[0]!;
     const runDirect = buildFusedAction(

@@ -2490,4 +2490,110 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('GET /bw-disp-async/bad/:id')!(makeCtx({ params: { id: '9' } }));
     expect(asyncDisposed).toBe(true);
   });
+
+  it('covers fused RF_GUARDS and RF_GUARDS_AND_SLOTS allow, deny, async, and non-boolean branches', async () => {
+    const { app, routes } = createRouterHarness();
+    let mode: 'true' | 'false' | 'asyncTrue' | 'asyncFalse' | 'falsy' | 'truthy' = 'true';
+
+    @Service()
+    class SingletonGuard implements CanActivate {
+      canActivate(): boolean | Promise<boolean> {
+        if (mode === 'true') return true;
+        if (mode === 'false') return false;
+        if (mode === 'asyncTrue') return Promise.resolve(true);
+        if (mode === 'asyncFalse') return Promise.resolve(false);
+        if (mode === 'falsy') return 0 as unknown as boolean;
+        return 1 as unknown as boolean;
+      }
+    }
+
+    @Service({ scope: 'request' })
+    class ReqState {
+      ok = true;
+    }
+
+    @Service({ scope: 'request' })
+    class ReqGuard implements CanActivate {
+      static readonly inject = [ReqState] as const;
+      constructor(readonly st: ReqState) {}
+      canActivate(): boolean | Promise<boolean> {
+        if (mode === 'true') return this.st.ok;
+        if (mode === 'false') return false;
+        return Promise.resolve(mode === 'asyncTrue');
+      }
+    }
+
+    @Controller('/fg')
+    class FusedGuardCtrl {
+      @Get('/fn')
+      @UseGuard(() => {
+        if (mode === 'true') return true;
+        if (mode === 'false') return false;
+        return Promise.resolve(mode === 'asyncTrue');
+      })
+      fn() {
+        return { ok: 'fn' };
+      }
+
+      @Get('/sing')
+      @UseGuard(SingletonGuard)
+      sing() {
+        return { ok: 'sing' };
+      }
+
+      @Get('/sing-status')
+      @HttpCode(201)
+      @UseGuard(SingletonGuard)
+      singStatus() {
+        return { ok: 'sing-status' };
+      }
+
+      @Get('/fn-status')
+      @HttpCode(201)
+      @UseGuard(() => {
+        if (mode === 'true') return true;
+        if (mode === 'false') return false;
+        return Promise.resolve(mode === 'asyncTrue');
+      })
+      fnStatus() {
+        return { ok: 'fn-status' };
+      }
+    }
+
+    @Controller('/fg-req')
+    class FusedReqGuardCtrl {
+      static readonly inject = [ReqState] as const;
+      constructor(readonly st: ReqState) {}
+
+      @Get('/d')
+      @UseGuard(ReqGuard)
+      d() {
+        return { ok: this.st.ok };
+      }
+
+      @Get('/d-status')
+      @HttpCode(201)
+      @UseGuard(ReqGuard)
+      dStatus() {
+        return { ok: this.st.ok };
+      }
+    }
+
+    registerControllers(app, [FusedGuardCtrl, FusedReqGuardCtrl], {
+      providers: [SingletonGuard, ReqState, ReqGuard],
+    });
+
+    for (const m of ['true', 'false', 'asyncTrue', 'asyncFalse', 'falsy', 'truthy'] as const) {
+      mode = m;
+      await routes.get('GET /fg/sing')!(makeCtx({}));
+      await routes.get('GET /fg/sing-status')!(makeCtx({}));
+    }
+    for (const m of ['true', 'false', 'asyncTrue', 'asyncFalse'] as const) {
+      mode = m;
+      await routes.get('GET /fg/fn')!(makeCtx({}));
+      await routes.get('GET /fg/fn-status')!(makeCtx({}));
+      await routes.get('GET /fg-req/d')!(makeCtx({}));
+      await routes.get('GET /fg-req/d-status')!(makeCtx({}));
+    }
+  });
 });
