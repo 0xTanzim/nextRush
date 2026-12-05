@@ -44,6 +44,7 @@ NextRush is a **runtime-independent, web-standards-first** TypeScript backend fr
 | AWS Lambda / GCF / Azure Functions | `@nextrush/adapter-serverless` |
 | Mount inside Next.js App Router | `nextrush/nextjs` → `handle(app)` |
 | Controllers + DI | `nextrush/class` |
+| Zero-bubbling ambient context | `@nextrush/cls` (`ClsModule.forRoot`, `clsMiddleware`, `CLS_STORE`) |
 | SSE / NDJSON / text stream | `ctx.sse` / `ctx.ndjson` / `ctx.stream` (`@nextrush/stream`) |
 | Bidirectional realtime (Node only) | `@nextrush/websocket` |
 | Typed app events | `@nextrush/events` |
@@ -72,6 +73,7 @@ Dev toolkit (`@nextrush/dev`):
 nextrush dev                 # multi-runtime dev server
 nextrush build               # production build
 nextrush g controller user   # also: service, middleware, guard, route
+nextrush inspect --json      # boot DI graph, allocation plans & checks
 ```
 
 ## Functional Quickstart
@@ -157,6 +159,10 @@ await serve(app, { port: 8080 });
 ```
 
 Class exports live under `nextrush/class` (or `@nextrush/class`). Functional entry does **not** pull DI (`@nextrush/class` / `@nextrush/di`). Zero `reflect-metadata` required.
+
+- **Flat providers & typed tokens:** `{ provide: DB, useValue | useClass | useFactory, inject?, scope?, multi? }` with `createToken<T>('DB')` (no nested `{ provider }` wrapper).
+- **Declarative metadata & OpenAPI:** `@SetMetadata(k, v)` / `createMetadataDecorator(...)` (read via `guardCtx.getMetadata(k)`), plus `@Returns(status, schema)` + `@Validate` + controller `@Tags` + `@HttpCode` for OpenAPI 3.1.
+- **Dynamic & global modules + introspection:** `DynamicModule` (`forRoot`/`forFeature`/`global: true`), `registerModuleAsync()`, and `reg.inspect()` / `nextrush inspect`.
 
 ## Context (accurate surface)
 
