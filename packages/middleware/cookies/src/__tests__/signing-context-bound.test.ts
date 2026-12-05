@@ -9,7 +9,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clearKeyCache,
-  resetLegacyAcceptanceWarning,
   signCookie,
   unsignCookie,
   unsignCookieWithRotation,
@@ -17,7 +16,6 @@ import {
 
 afterEach(() => {
   clearKeyCache();
-  resetLegacyAcceptanceWarning();
 });
 
 describe('SEC-07: name-bound signatures', () => {
@@ -104,29 +102,9 @@ describe('SEC-07: legacy value-only signature rejection', () => {
     const result = await unsignCookie('session', legacySigned, 'secret');
     expect(result).toBeUndefined();
   });
-
-  it('accepts a legacy signature only when acceptLegacySignatures is explicitly set', async () => {
-    const legacySigned = await legacySignForTest('hello', 'secret');
-    const result = await unsignCookie('session', legacySigned, 'secret', {
-      acceptLegacySignatures: true,
-    });
-    expect(result).toBe('hello');
-  });
-
-  it('logs once per process when legacy acceptance is exercised', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const legacySigned = await legacySignForTest('hello', 'secret');
-
-    await unsignCookie('session', legacySigned, 'secret', { acceptLegacySignatures: true });
-    await unsignCookie('session', legacySigned, 'secret', { acceptLegacySignatures: true });
-    await unsignCookie('session', legacySigned, 'secret', { acceptLegacySignatures: true });
-
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-    warnSpy.mockRestore();
-  });
 });
 
-describe('SEC-07: key rotation across both formats', () => {
+describe('SEC-07: key rotation', () => {
   it('verifies a new-format signature with the current key via rotation', async () => {
     const signed = await signCookie('session', 'abc', 'new-secret');
     const result = await unsignCookieWithRotation('session', signed, { current: 'new-secret' });
@@ -139,17 +117,6 @@ describe('SEC-07: key rotation across both formats', () => {
       current: 'new-secret',
       previous: ['old-secret'],
     });
-    expect(result).toBe('abc');
-  });
-
-  it('verifies a legacy-format signature across rotation when acceptLegacySignatures is set', async () => {
-    const legacySigned = await legacySignForTest('abc', 'old-secret');
-    const result = await unsignCookieWithRotation(
-      'session',
-      legacySigned,
-      { current: 'new-secret', previous: ['old-secret'] },
-      { acceptLegacySignatures: true }
-    );
     expect(result).toBe('abc');
   });
 });

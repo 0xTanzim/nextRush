@@ -14,7 +14,7 @@ import type { Context, Middleware } from '@nextrush/types';
 import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
 import { serializeCookie } from '../serializer.js';
 import { resolveSecureOption } from '../secure-resolution.js';
-import { splitLegacyFormat, splitNewFormat } from '../signing-message.js';
+import { splitNewFormat } from '../signing-message.js';
 import { signedCookies } from '../signed-middleware.js';
 import { cookies as cookiesMiddleware } from '../middleware.js';
 import type { SignedCookieContext } from '../middleware-types.js';
@@ -88,27 +88,6 @@ describe('splitNewFormat malformed-input branches', () => {
   });
 });
 
-describe('splitLegacyFormat malformed-input branches', () => {
-  it('rejects a value with no separator', () => {
-    expect(splitLegacyFormat('novalueseparator')).toBeUndefined();
-  });
-
-  it('rejects a value with an empty signature segment', () => {
-    expect(splitLegacyFormat('value.')).toBeUndefined();
-  });
-
-  it('rejects a value with an empty value segment', () => {
-    expect(splitLegacyFormat('.signature')).toBeUndefined();
-  });
-
-  it('splits a well-formed legacy value', () => {
-    expect(splitLegacyFormat('value.signature')).toEqual({
-      value: 'value',
-      signature: 'signature',
-    });
-  });
-});
-
 describe('signedCookies middleware: array-valued Cookie header (CK-9 parity)', () => {
   it('parses signed cookies when the Cookie header arrives as an array', async () => {
     const middleware: Middleware = signedCookies({ secret: 'secret' });
@@ -131,10 +110,7 @@ describe('signedCookies middleware: array-valued Cookie header (CK-9 parity)', (
       /* no-op next */
     });
 
-    // After activation, the signed store lives on the capability (and the
-    // deprecated state alias mirrors it).
-    const api = state.signedCookies as SignedCookieContext;
-    expect(ctx.cookies.signed).toBe(api);
+    const api = ctx.cookies.signed as SignedCookieContext;
     // Neither value is a valid signed format, so both resolve to undefined —
     // this exercises the array-join parse path, not signature verification.
     await expect(api.get('a')).resolves.toBeUndefined();

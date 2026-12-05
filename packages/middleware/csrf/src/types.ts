@@ -265,18 +265,6 @@ export interface CsrfContext {
   readonly cookieToken: string | undefined;
 }
 
-/**
- * Return type of the `csrf()` factory function.
- */
-export interface CsrfMiddleware {
-  /** The middleware function to register with `app.use()`. */
-  readonly protect: Middleware;
-
-  /**
-   * Standalone token generation middleware.
-   *
-   * Attaches `ctx.state.csrf.generateToken()` without enforcing protection.
-   * Use on GET routes that need to issue tokens to clients.
-   */
+export interface CsrfMiddleware extends Middleware {
   readonly tokenProvider: Middleware;
 }

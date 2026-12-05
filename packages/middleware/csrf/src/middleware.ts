@@ -94,8 +94,6 @@ function defaultTokenExtractor(ctx: Context): string | undefined | Promise<strin
   const headerToken = ctx.get(CSRF_HEADER) ?? ctx.get(XSRF_HEADER);
   if (headerToken) return headerToken;
 
-  // The body may be unread under lazy parsing (RFC-047); reading it here is the
-  // documented explicit consumption, not an implicit one.
   return ctx.readBody<Record<string, unknown> | undefined>().then((body) => {
     if (body && typeof body === 'object' && CSRF_FIELD in body) {
       const val = body[CSRF_FIELD];
@@ -210,24 +208,6 @@ interface ResolvedOptions {
   allowedOriginsSet: Set<string>;
 }
 
-function validateMaxAge(maxAge: number): void {
-  if (!Number.isFinite(maxAge) || maxAge < 0) {
-    throw new Error(`${ERRORS.INVALID_MAX_AGE}${String(maxAge)}`);
-  }
-}
-
-function validateSessionDecision(options: CsrfOptions): void {
-  const hasIdentifier = typeof options.getSessionIdentifier === 'function';
-  const binding: unknown = options.sessionBinding;
-
-  if (binding !== undefined && binding !== 'none') {
-    throw new Error(ERRORS.INVALID_SESSION_BINDING);
-  }
-  if (!hasIdentifier && binding === undefined) {
-    throw new Error(ERRORS.MISSING_SESSION_DECISION);
-  }
-}
-
 function resolveOptions(options: CsrfOptions): ResolvedOptions {
   const secret = options.secret;
   if (!secret) {
@@ -241,7 +221,14 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
 
   const getSecret = typeof secret === 'function' ? secret : () => secret;
 
-  validateSessionDecision(options);
+  const hasIdentifier = typeof options.getSessionIdentifier === 'function';
+  const binding: unknown = options.sessionBinding;
+  if (binding !== undefined && binding !== 'none') {
+    throw new Error(ERRORS.INVALID_SESSION_BINDING);
+  }
+  if (!hasIdentifier && binding === undefined) {
+    throw new Error(ERRORS.MISSING_SESSION_DECISION);
+  }
 
   const originCheck = options.originCheck ?? true;
   const allowedOrigins = options.allowedOrigins ?? [];
@@ -249,8 +236,9 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
     throw new Error(ERRORS.MISSING_ALLOWED_ORIGINS);
   }
 
-  if (options.cookie?.maxAge !== undefined) {
-    validateMaxAge(options.cookie.maxAge);
+  const maxAge = options.cookie?.maxAge;
+  if (maxAge !== undefined && (!Number.isFinite(maxAge) || maxAge < 0)) {
+    throw new Error(`${ERRORS.INVALID_MAX_AGE}${String(maxAge)}`);
   }
 
   const cookieName = options.cookie?.name ?? DEFAULT_COOKIE_NAME;
@@ -261,7 +249,7 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
     secure: options.cookie?.secure ?? true,
     httpOnly: options.cookie?.httpOnly ?? false,
     domain: options.cookie?.domain ?? '',
-    maxAge: options.cookie?.maxAge,
+    maxAge,
   };
 
   if (cookieName.startsWith('__Host-')) {
@@ -276,7 +264,6 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
     }
   }
 
-  // Resolve ignored methods as Set for O(1) lookup
   const ignoredMethods = new Set(
     (options.ignoredMethods ?? [...DEFAULT_IGNORED_METHODS]).map((m) => m.toUpperCase())
   );
@@ -374,14 +361,13 @@ function normalizeMethodFast(raw: string): string {
   return raw.toUpperCase();
 }
 
+function extractCookieToken(ctx: Context, cookieName: string): string | undefined {
+  const cookieHeader = ctx.get('cookie');
+  return cookieHeader ? parseCookie(cookieHeader, cookieName) : undefined;
+}
+
 export function csrf(options: CsrfOptions): CsrfMiddleware {
   const resolved = resolveOptions(options);
-
-  function extractCookieToken(ctx: Context): string | undefined {
-    const cookieHeader = ctx.get('cookie');
-    if (!cookieHeader) return undefined;
-    return parseCookie(cookieHeader, resolved.cookie.name);
-  }
 
   async function verifyUnsafeRequest(
     ctx: Context,
@@ -391,7 +377,7 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
       return resolved.onError(ctx, ERRORS.ORIGIN_MISMATCH);
     }
 
-    const cookieToken = extractCookieToken(ctx);
+    const cookieToken = extractCookieToken(ctx, resolved.cookie.name);
     (ctx.state as Record<string, unknown>).csrf = new LazyCsrfContext(ctx, resolved, cookieToken);
 
     if (!cookieToken) {
@@ -407,8 +393,6 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
       return resolved.onError(ctx, ERRORS.MISSING_TOKEN);
     }
 
-    // Structural shape check BEFORE any crypto.subtle call — a malformed
-    // token is rejected at zero cryptographic cost.
     if (!isValidTokenShape(cookieToken) || !isValidTokenShape(submittedToken)) {
       return resolved.onError(ctx, ERRORS.INVALID_TOKEN);
     }
@@ -429,12 +413,10 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
 
   const protect: Middleware = (ctx, next) => {
     const method = normalizeMethodFast(ctx.method);
-    if (resolved.ignoredMethods.has(method)) {
-      (ctx.state as Record<string, unknown>).csrf = new LazyCsrfContext(ctx, resolved);
-      return next();
-    }
-
-    if (resolved.excludeMatcher !== undefined && isPathExcluded(ctx.path, resolved.excludeMatcher)) {
+    if (
+      resolved.ignoredMethods.has(method) ||
+      (resolved.excludeMatcher !== undefined && isPathExcluded(ctx.path, resolved.excludeMatcher))
+    ) {
       (ctx.state as Record<string, unknown>).csrf = new LazyCsrfContext(ctx, resolved);
       return next();
     }
@@ -447,12 +429,6 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
     return next();
   };
 
-  /**
-   * Boot-time verdict for `cookie.secure: false` (task 8.1): the CSRF cookie
-   * is the double-submit token itself — serving it without `Secure` lets it
-   * be intercepted or overwritten on a shared/plaintext network. Warns
-   * rather than throws (local plaintext development is a legitimate use).
-   */
   function auditVerdict(): SecurityAuditVerdict {
     if (!resolved.cookie.secure) {
       return {
@@ -466,10 +442,15 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
     return { level: 'ok' };
   }
 
+  Object.defineProperty(protect, 'tokenProvider', {
+    value: tokenProvider,
+    enumerable: true,
+  });
+
   Object.defineProperty(protect, SECURITY_AUDIT, {
     value: auditVerdict,
     enumerable: false,
   });
 
-  return { protect, tokenProvider };
+  return protect as CsrfMiddleware;
 }

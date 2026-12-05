@@ -74,15 +74,6 @@ export interface SignedCookieMiddlewareOptions {
    * verifying a signed cookie (SEC-07). Omit to skip expiry enforcement.
    */
   maxAge?: number;
-
-  /**
-   * Accepts the pre-RFC-031 value-only signature format as a rotation
-   * fallback. Off by default; logs once per process when exercised. See the
-   * README's signed-cookie format migration section.
-   *
-   * @default false
-   */
-  acceptLegacySignatures?: boolean;
 }
 
 /**
@@ -158,20 +149,4 @@ export interface SignedCookieContext {
    * @param options - Path and domain must match the original cookie
    */
   delete(name: string, options?: Pick<CookieOptions, 'domain' | 'path'>): void;
-}
-
-/**
- * Extended state with cookies.
- */
-export interface CookieState {
-  /** Regular cookies */
-  cookies: CookieContext;
-}
-
-/**
- * Extended state with signed cookies.
- */
-export interface SignedCookieState {
-  /** Signed cookies */
-  signedCookies: SignedCookieContext;
 }

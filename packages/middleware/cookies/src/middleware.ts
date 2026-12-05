@@ -1,12 +1,6 @@
 /**
  * @nextrush/cookies - Cookie Middleware
  *
- * Middleware for parsing and setting cookies in NextRush applications.
- * Includes security hardening: CRLF prevention, prefix validation, domain
- * validation, and `secure: 'auto'` transport resolution (SEC-08). Signed
- * cookies live in `signed-middleware.ts`; option presets in
- * `option-presets.ts`.
- *
  * @packageDocumentation
  */
 
@@ -18,7 +12,7 @@ import { parseCookies } from './parser.js';
 import { createDeleteCookie, serializeCookie } from './serializer.js';
 import { resolveSecureOption } from './secure-resolution.js';
 import { sanitizeCookieValue } from './validation.js';
-import { warnCookieDecodeFailedOnce, warnStateCookiesDeprecatedOnce } from './deprecation.js';
+import { warnCookieDecodeFailedOnce } from './deprecation.js';
 
 export { secureOptions, sessionOptions } from './option-presets.js';
 export { signedCookies } from './signed-middleware.js';
@@ -143,10 +137,7 @@ export function cookies(options: CookieMiddlewareOptions = {}): Middleware {
       cookieContext._warmCustomDecode();
     }
 
-    // Activate the first-class capability (RFC-034) synchronously without async wrapper overhead.
     ctx.cookies = cookieContext;
-    ctx.state.cookies = cookieContext;
-    warnStateCookiesDeprecatedOnce();
 
     return next();
   };

@@ -13,15 +13,7 @@
 
 import { SIGNATURE_SEPARATOR } from './constants.js';
 import { importHmacKey, toBase64Url, verifyHmac } from './signing-codec.js';
-import {
-  buildLegacyMessage,
-  buildSignedMessage,
-  splitLegacyFormat,
-  splitNewFormat,
-  warnLegacyAcceptanceOnce,
-} from './signing-message.js';
-
-export { resetLegacyAcceptanceWarning } from './signing-message.js';
+import { buildSignedMessage, splitNewFormat } from './signing-message.js';
 
 /** Key rotation support - multiple secrets. */
 export interface SigningKeys {
@@ -43,18 +35,8 @@ export interface SignCookieOptions {
 
 /** Options for {@link unsignCookie}. */
 export interface UnsignCookieOptions {
-  /**
-   * Enforces the embedded issue time against this lifetime (seconds). When
-   * omitted, a present issue time is not checked for expiry.
-   */
+  /** Enforces the embedded issue time against this lifetime in seconds. */
   maxAge?: number;
-  /**
-   * Accepts the pre-RFC-031 value-only signature format (no name/issuedAt
-   * binding) as a rotation fallback. Off by default — see the cookies
-   * README's signed-cookie format migration section. Logs once per process
-   * when exercised.
-   */
-  acceptLegacySignatures?: boolean;
 }
 
 const UTF8_ENCODER = new TextEncoder();
@@ -181,19 +163,6 @@ export async function unsignCookie(
         if (ageSeconds > options.maxAge) return undefined;
       }
       return parsed.value;
-    }
-  }
-
-  if (options.acceptLegacySignatures) {
-    const legacy = splitLegacyFormat(signedValue);
-    if (legacy) {
-      const message = buildLegacyMessage(legacy.value);
-      const key = await importKey(secret);
-      const isValid = await verifyHmac(message, legacy.signature, key);
-      if (isValid) {
-        warnLegacyAcceptanceOnce();
-        return legacy.value;
-      }
     }
   }
 

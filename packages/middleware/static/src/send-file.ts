@@ -128,8 +128,7 @@ export async function sendFile(
     return;
   }
 
-  // Open exactly once for the request (SEC-13); every branch below reads
-  // from this handle, never from `absolutePath` again.
+  // Open once so all subsequent reads share the same verified file descriptor.
   const handle = await fsp.open(absolutePath, 'r');
 
   try {
@@ -139,27 +138,17 @@ export async function sendFile(
       return;
     }
 
-    // Small files - read entire content, then check it against the pre-open
-    // stat. `readFile` fstats the descriptor itself, so a separate
-    // `handle.stat()` here is one redundant syscall per request.
     if (stat.size <= options.highWaterMark) {
       const content = await handle.readFile();
 
-      // The bytes actually read are authoritative: if the file grew or shrank
-      // between the safety check and the read, `Content-Length` must follow
-      // `content`, not the stale `stat`.
       if (content.length !== stat.size) {
         ctx.set('Content-Length', content.length);
       }
 
-      // Through the context, not `raw.res`: the headers recorded by
-      // `setFileHeaders` only reach the socket on the adapter's single flush,
-      // and a direct write would deliver the bytes without any of them.
       ctx.send(content);
       return;
     }
 
-    // Large files - stream from the already-open descriptor
     const stream = handle.createReadStream();
     await streamToResponse(ctx, stream, options.streamTimeout);
   } finally {

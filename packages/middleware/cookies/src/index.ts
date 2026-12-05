@@ -71,7 +71,6 @@ export type { ParseOptions } from './parser.js';
 
 export {
   clearKeyCache,
-  resetLegacyAcceptanceWarning,
   signCookie,
   timingSafeEqual,
   unsignCookie,
@@ -105,10 +104,8 @@ export {
 export type {
   CookieContext,
   CookieMiddlewareOptions,
-  CookieState,
   SignedCookieContext,
   SignedCookieMiddlewareOptions,
-  SignedCookieState,
 } from './middleware-types.js';
 
 export type { CookieOptions, CookiePriority, ParsedCookies, SameSiteValue } from './types.js';

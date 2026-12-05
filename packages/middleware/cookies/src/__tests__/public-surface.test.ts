@@ -8,7 +8,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as cookiesApi from '../index';
 import { COMMON_PUBLIC_SUFFIXES, COOKIE_PREFIXES, DEFAULT_COOKIE_OPTIONS, MAX_COOKIE_SIZE, MAX_NAME_LENGTH, MAX_VALUE_LENGTH } from '../index';
-import type { CookieContext, CookieMiddlewareOptions, CookieOptions, CookiePriority, CookieState, ParsedCookies, ParseOptions, SameSiteValue, SignedCookieContext, SignedCookieMiddlewareOptions, SignedCookieState, SigningKeys } from '../index';
+import type { CookieContext, CookieMiddlewareOptions, CookieOptions, CookiePriority, ParsedCookies, ParseOptions, SameSiteValue, SignedCookieContext, SignedCookieMiddlewareOptions, SigningKeys } from '../index';
 
 describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
@@ -29,7 +29,6 @@ describe('Public API surface (runtime exports)', () => {
       'hasCookie',
       'parseCookies',
       'clearKeyCache',
-      'resetLegacyAcceptanceWarning',
       'signCookie',
       'timingSafeEqual',
       'unsignCookie',
@@ -73,12 +72,10 @@ describe('Public API surface (type-only exports)', () => {
       CookieMiddlewareOptions,
       CookieOptions,
       CookiePriority,
-      CookieState,
       ParsedCookies,
       SameSiteValue,
       SignedCookieContext,
       SignedCookieMiddlewareOptions,
-      SignedCookieState,
     ];
     expectTypeOf<Surface>().not.toBeNever();
   });

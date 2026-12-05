@@ -80,8 +80,8 @@ describe('cookies middleware', () => {
 
       await middleware(ctx as never, next);
 
-      expect(ctx.state.cookies).toBeDefined();
-      const cookieApi = ctx.state.cookies as CookieContext;
+      expect(ctx.cookies).toBeDefined();
+      const cookieApi = ctx.cookies as CookieContext;
       expect(typeof cookieApi.get).toBe('function');
       expect(typeof cookieApi.set).toBe('function');
       expect(typeof cookieApi.delete).toBe('function');
@@ -107,7 +107,7 @@ describe('cookies middleware', () => {
 
       await middleware(ctx as never, next);
 
-      const cookieApi = ctx.state.cookies as CookieContext;
+      const cookieApi = ctx.cookies as CookieContext;
       expect(cookieApi.get('session')).toBe('abc123');
     });
 
@@ -118,7 +118,7 @@ describe('cookies middleware', () => {
 
       await middleware(ctx as never, next);
 
-      const cookieApi = ctx.state.cookies as CookieContext;
+      const cookieApi = ctx.cookies as CookieContext;
       expect(cookieApi.get('missing')).toBeUndefined();
     });
 
@@ -129,7 +129,7 @@ describe('cookies middleware', () => {
 
       await middleware(ctx as never, next);
 
-      const cookieApi = ctx.state.cookies as CookieContext;
+      const cookieApi = ctx.cookies as CookieContext;
       expect(cookieApi.get('name')).toBe('value');
       expect(cookieApi.get('session')).toBe('abc123');
       expect(cookieApi.get('token')).toBe('xyz');
@@ -142,7 +142,7 @@ describe('cookies middleware', () => {
       const ctx = createMockContext();
 
       const next = vi.fn(async () => {
-        const cookieApi = ctx.state.cookies as CookieContext;
+        const cookieApi = ctx.cookies as CookieContext;
         cookieApi.set('session', 'abc123');
       });
 
@@ -158,7 +158,7 @@ describe('cookies middleware', () => {
       const ctx = createMockContext();
 
       const next = vi.fn(async () => {
-        const cookieApi = ctx.state.cookies as CookieContext;
+        const cookieApi = ctx.cookies as CookieContext;
         cookieApi.set('session', 'abc123', {
           httpOnly: true,
           secure: true,
@@ -185,7 +185,7 @@ describe('cookies middleware', () => {
       const ctx = createMockContext('session=abc123');
 
       const next = vi.fn(async () => {
-        const cookieApi = ctx.state.cookies as CookieContext;
+        const cookieApi = ctx.cookies as CookieContext;
         cookieApi.delete('session');
       });
 
@@ -207,7 +207,7 @@ describe('cookies middleware', () => {
 
       await middleware(ctx as never, next);
 
-      const cookieApi = ctx.state.cookies as CookieContext;
+      const cookieApi = ctx.cookies as CookieContext;
       expect(cookieApi.all()).toEqual({
         name: 'value',
         session: 'abc123',
@@ -221,7 +221,7 @@ describe('cookies middleware', () => {
 
       await middleware(ctx as never, next);
 
-      const cookieApi = ctx.state.cookies as CookieContext;
+      const cookieApi = ctx.cookies as CookieContext;
       expect(cookieApi.all()).toEqual({});
     });
   });
@@ -245,7 +245,7 @@ describe('signedCookies middleware', () => {
     await cookies()(ctx as never, createNext());
     await middleware(ctx as never, next);
 
-    expect(ctx.state.signedCookies).toBeDefined();
+    expect(ctx.cookies.signed).toBeDefined();
   });
 
   it('should set signed cookies', async () => {
@@ -253,7 +253,7 @@ describe('signedCookies middleware', () => {
     const ctx = createMockContext();
 
     const next = vi.fn(async () => {
-      const signedApi = ctx.state.signedCookies as { set: (n: string, v: string) => Promise<void> };
+      const signedApi = ctx.cookies.signed as { set: (n: string, v: string) => Promise<void> };
       await signedApi.set('session', 'abc123');
     });
 
@@ -273,7 +273,7 @@ describe('signedCookies middleware', () => {
     await cookies()(ctx as never, createNext());
     await middleware(ctx as never, next);
 
-    const signedApi = ctx.state.signedCookies as {
+    const signedApi = ctx.cookies.signed as {
       get: (n: string) => Promise<string | undefined>;
     };
     const result = await signedApi.get('session');
@@ -285,7 +285,7 @@ describe('signedCookies middleware', () => {
     const ctx = createMockContext('session=abc123.signature');
 
     const next = vi.fn(async () => {
-      const signedApi = ctx.state.signedCookies as { delete: (n: string) => void };
+      const signedApi = ctx.cookies.signed as { delete: (n: string) => void };
       signedApi.delete('session');
     });
 
@@ -336,7 +336,7 @@ describe('CK-1: eager Set-Cookie write (Node immediate-commit safety)', () => {
     const ctx = createMockContext();
 
     const next = vi.fn(async () => {
-      const api = ctx.state.cookies as CookieContext;
+      const api = ctx.cookies as CookieContext;
       api.set('session', 'abc123');
       // Before next() resolves (i.e. before any deferred/after-next flush and
       // before the handler would commit the response) the header must already
@@ -354,7 +354,7 @@ describe('CK-1: eager Set-Cookie write (Node immediate-commit safety)', () => {
     const ctx = createMockContext();
 
     const next = vi.fn(async () => {
-      const api = ctx.state.cookies as CookieContext;
+      const api = ctx.cookies as CookieContext;
       api.set('a', '1');
       api.set('b', '2');
     });
@@ -374,7 +374,7 @@ describe('CK-4: signed cookie read-after-write', () => {
     let readBack: string | undefined;
 
     const next = vi.fn(async () => {
-      const api = ctx.state.signedCookies as {
+      const api = ctx.cookies.signed as {
         set: (n: string, v: string) => Promise<void>;
         get: (n: string) => Promise<string | undefined>;
       };
@@ -404,7 +404,7 @@ describe('CK-9: multiple Cookie request headers', () => {
 
     await middleware(ctx as never, vi.fn().mockResolvedValue(undefined));
 
-    const api = ctx.state.cookies as CookieContext;
+    const api = ctx.cookies as CookieContext;
     expect(api.get('a')).toBe('1');
     expect(api.get('b')).toBe('2');
   });

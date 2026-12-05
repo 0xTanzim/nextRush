@@ -70,7 +70,7 @@ function runLayer(mw: Middleware, ctx: Context, next: Next): Promise<void> {
 export function security(options: SecurityPresetOptions): Middleware {
   const helmetMiddleware = helmet(options.helmet);
   const cookiesMiddleware = cookies(options.cookies);
-  const { protect: csrfMiddleware } = csrf(options.csrf);
+  const csrfMiddleware = csrf(options.csrf);
   const rateLimitMiddleware = rateLimit(options.rateLimit);
 
   const securityMiddleware: Middleware = function securityCascade(

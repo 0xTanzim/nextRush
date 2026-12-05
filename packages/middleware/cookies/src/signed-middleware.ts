@@ -1,10 +1,6 @@
 /**
  * @nextrush/cookies - Signed Cookie Middleware
  *
- * Split out of `middleware.ts` to keep that file under the file-size
- * ceiling. Threads the cookie name through `signCookie`/`unsignCookie` so
- * verification is always context-bound (SEC-07, RFC-031).
- *
  * @packageDocumentation
  */
 
@@ -24,21 +20,18 @@ class SignedRequestCookieStore implements SignedCookieContext {
   private readonly _keys: SigningKeys;
   private readonly _trustProxy: boolean;
   private readonly _maxAge: number | undefined;
-  private readonly _acceptLegacy: boolean | undefined;
   private _writes: Map<string, string | null> | undefined = undefined;
 
   constructor(
     ctx: Context,
     keys: SigningKeys,
     trustProxy: boolean,
-    maxAge: number | undefined,
-    acceptLegacy: boolean | undefined
+    maxAge: number | undefined
   ) {
     this._ctx = ctx;
     this._keys = keys;
     this._trustProxy = trustProxy;
     this._maxAge = maxAge;
-    this._acceptLegacy = acceptLegacy;
   }
 
   async get(name: string): Promise<string | undefined> {
@@ -48,14 +41,12 @@ class SignedRequestCookieStore implements SignedCookieContext {
       if (override === null) return undefined;
       value = override;
     } else {
-      // Reuse ctx.cookies parsed cache instead of re-parsing the Cookie header.
       value = this._ctx.cookies.get(name);
     }
     if (!value) return undefined;
 
     return unsignCookieWithRotation(name, value, this._keys, {
       maxAge: this._maxAge,
-      acceptLegacySignatures: this._acceptLegacy,
     });
   }
 
@@ -84,7 +75,7 @@ class SignedRequestCookieStore implements SignedCookieContext {
 }
 
 export function signedCookies(options: SignedCookieMiddlewareOptions): Middleware {
-  const { secret, previousSecrets, trustProxy = false, maxAge, acceptLegacySignatures } = options;
+  const { secret, previousSecrets, trustProxy = false, maxAge } = options;
 
   if (!secret || typeof secret !== 'string') {
     throw new TypeError('signedCookies requires a secret string');
@@ -115,12 +106,10 @@ export function signedCookies(options: SignedCookieMiddlewareOptions): Middlewar
       ctx,
       keys,
       trustProxy,
-      maxAge,
-      acceptLegacySignatures
+      maxAge
     );
 
     ctx.cookies.signed = signedContext;
-    ctx.state.signedCookies = signedContext;
 
     return next();
   };

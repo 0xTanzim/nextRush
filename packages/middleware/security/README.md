@@ -119,7 +119,7 @@ default.
 ## Mental model
 
 ```text
-request ──▶ helmet ──▶ cookies ──▶ rateLimit ──▶ csrf.protect ──▶ your routes
+request ──▶ helmet ──▶ cookies ──▶ rateLimit ──▶ csrf ──▶ your routes
 ```
 
 **Rule:** the order is fixed and not configurable — security headers land before anything else

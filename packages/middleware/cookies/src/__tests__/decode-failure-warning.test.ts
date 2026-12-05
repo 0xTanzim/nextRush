@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
 import { cookies } from '../middleware';
-import { resetStateCookiesDeprecationWarning } from '../deprecation';
+import { resetCookieDecodeWarning } from '../deprecation';
 
 function createMockContext(cookieHeader: string) {
   return {
@@ -43,7 +43,7 @@ const createNext = () => vi.fn().mockResolvedValue(undefined);
 
 describe('cookies() custom decode failure warning', () => {
   beforeEach(() => {
-    resetStateCookiesDeprecationWarning();
+    resetCookieDecodeWarning();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
