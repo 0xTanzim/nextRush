@@ -42,6 +42,8 @@ interface CacheEntry extends CachedFileMetadata {
 const MAX_ENTRIES = 1000;
 
 const cache = new Map<string, CacheEntry>();
+let lastKey: string | undefined;
+let lastEntry: CacheEntry | undefined;
 
 /**
  * Get the derived metadata for `absolutePath` at the given `stat`, computing
@@ -54,12 +56,18 @@ const cache = new Map<string, CacheEntry>();
  */
 export function getCachedFileMetadata(absolutePath: string, stat: StatsLike): CachedFileMetadata {
   const mtimeMs = stat.mtime.getTime();
-  const existing = cache.get(absolutePath);
+  if (absolutePath === lastKey && lastEntry !== undefined && lastEntry.size === stat.size && lastEntry.mtimeMs === mtimeMs) {
+    return lastEntry;
+  }
 
-  if (existing?.size === stat.size && existing.mtimeMs === mtimeMs) {
-    // Re-insert to move this entry to the end (insertion-order = recency).
-    cache.delete(absolutePath);
-    cache.set(absolutePath, existing);
+  const existing = cache.get(absolutePath);
+  if (existing !== undefined && existing.size === stat.size && existing.mtimeMs === mtimeMs) {
+    if (cache.size >= MAX_ENTRIES) {
+      cache.delete(absolutePath);
+      cache.set(absolutePath, existing);
+    }
+    lastKey = absolutePath;
+    lastEntry = existing;
     return existing;
   }
 
@@ -74,8 +82,16 @@ export function getCachedFileMetadata(absolutePath: string, stat: StatsLike): Ca
   cache.set(absolutePath, entry);
   if (cache.size > MAX_ENTRIES) {
     const oldestKey = cache.keys().next().value;
-    if (oldestKey !== undefined) cache.delete(oldestKey);
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+      if (oldestKey === lastKey) {
+        lastKey = undefined;
+        lastEntry = undefined;
+      }
+    }
   }
+  lastKey = absolutePath;
+  lastEntry = entry;
 
   return entry;
 }
@@ -86,4 +102,6 @@ export function getCachedFileMetadata(absolutePath: string, stat: StatsLike): Ca
  */
 export function __resetMetadataCacheForTests(): void {
   cache.clear();
+  lastKey = undefined;
+  lastEntry = undefined;
 }

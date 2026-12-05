@@ -107,45 +107,35 @@ export async function sendFile(
     }
   }
 
-  // Open exactly once for the request (SEC-13); every branch below reads
-  // from this handle, never from `absolutePath` again.
-  const handle = await fsp.open(absolutePath, 'r');
-
-  try {
-    const rangeHeader = ctx.headers.range;
-    if (options.acceptRanges && typeof rangeHeader === 'string') {
-      const range = parseRange(rangeHeader, stat.size);
-
-      if (range) {
-        const { start, end } = range;
-        const contentLength = end - start + 1;
-
-        ctx.status = 206;
-        ctx.set('Content-Range', `bytes ${String(start)}-${String(end)}/${String(stat.size)}`);
-        ctx.set('Content-Length', contentLength);
-
-        // HEAD request - just headers
-        if (ctx.method === 'HEAD') {
-          ctx.raw.res.end();
-          return;
-        }
-
-        const stream = handle.createReadStream({ start, end });
-        await streamToResponse(ctx, stream, options.streamTimeout);
-        return;
-      }
-
-      // Unsatisfiable range
+  const rangeHeader = ctx.headers.range;
+  let range: { start: number; end: number } | null | undefined;
+  if (options.acceptRanges && typeof rangeHeader === 'string') {
+    range = parseRange(rangeHeader, stat.size);
+    if (!range) {
       ctx.status = 416;
       ctx.set('Content-Range', `bytes */${String(stat.size)}`);
       ctx.raw.res.removeHeader('Content-Length');
       ctx.raw.res.end();
       return;
     }
+    ctx.status = 206;
+    ctx.set('Content-Range', `bytes ${String(range.start)}-${String(range.end)}/${String(stat.size)}`);
+    ctx.set('Content-Length', range.end - range.start + 1);
+  }
 
-    // HEAD request - just headers
-    if (ctx.method === 'HEAD') {
-      ctx.raw.res.end();
+  if (ctx.method === 'HEAD') {
+    ctx.raw.res.end();
+    return;
+  }
+
+  // Open exactly once for the request (SEC-13); every branch below reads
+  // from this handle, never from `absolutePath` again.
+  const handle = await fsp.open(absolutePath, 'r');
+
+  try {
+    if (range !== undefined && range !== null) {
+      const stream = handle.createReadStream({ start: range.start, end: range.end });
+      await streamToResponse(ctx, stream, options.streamTimeout);
       return;
     }
 
