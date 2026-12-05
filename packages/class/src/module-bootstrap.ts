@@ -184,6 +184,7 @@ export function registerModule(
 
   const visited = new Map<Constructor, ModuleVisibilityNode>();
   const seenModuleNames = new Map<string, Constructor>();
+  const providerOwners = new Map<Token, string>();
   const discoveredControllers: DiscoveredController[] = [];
   const moduleNames: string[] = [];
 
@@ -230,6 +231,24 @@ export function registerModule(
     }
 
     for (const prov of meta.providers ?? []) {
+      const provToken: Token = typeof prov === 'function' ? prov : prov.provide;
+      const isMulti = typeof prov !== 'function' && prov.options?.multi === true;
+      if (!isMulti) {
+        const prevOwner = providerOwners.get(provToken);
+        if (prevOwner !== undefined && prevOwner !== name) {
+          const label =
+            typeof provToken === 'function'
+              ? provToken.name || '<Anonymous>'
+              : typeof provToken === 'string'
+                ? JSON.stringify(provToken)
+                : String(provToken);
+          throw new ClassError(
+            `Provider token ${label} is declared in both module "${prevOwner}" and module "${name}". Use distinct Symbol tokens or export it from a shared module instead.`,
+            'CLASS_PROVIDER_TOKEN_COLLISION',
+          );
+        }
+        providerOwners.set(provToken, name);
+      }
       const token = registerProviderInput(container, prov);
       providerTokens.push(token);
       collectProviderMeta(prov, discoveredClasses, discoveredFactoryInjects);
