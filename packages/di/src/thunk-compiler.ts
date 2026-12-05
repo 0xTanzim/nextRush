@@ -432,22 +432,26 @@ export function buildClassThunk(
     const v1 = bindingToConst(bindings[1]!);
     const f2 = bindingToFn(bindings[2]!);
     const v2 = bindingToConst(bindings[2]!);
-    if (f0 === undefined && f1 === undefined && f2 === undefined) {
-      return () => new RawCtor(v0, v1, v2);
+    const mask = (f0 !== undefined ? 1 : 0) | (f1 !== undefined ? 2 : 0) | (f2 !== undefined ? 4 : 0);
+    if (mask === 0) return () => new RawCtor(v0, v1, v2);
+    if (!useReg1) {
+      if (mask === 1) return (s, ctx) => new RawCtor(f0!(s, ctx), v1, v2);
+      if (mask === 2) return (s, ctx) => new RawCtor(v0, f1!(s, ctx), v2);
+      if (mask === 4) return (s, ctx) => new RawCtor(v0, v1, f2!(s, ctx));
+      if (mask === 7) return (s, ctx) => new RawCtor(f0!(s, ctx), f1!(s, ctx), f2!(s, ctx));
+      return (s, ctx) =>
+        new RawCtor(
+          f0 !== undefined ? f0(s, ctx) : v0,
+          f1 !== undefined ? f1(s, ctx) : v1,
+          f2 !== undefined ? f2(s, ctx) : v2,
+        );
     }
-    return useReg1
-      ? (s, ctx, r1) =>
-          new RawCtor(
-            f0 !== undefined ? f0(s, ctx, r1) : v0,
-            f1 !== undefined ? f1(s, ctx, r1) : v1,
-            f2 !== undefined ? f2(s, ctx, r1) : v2,
-          )
-      : (s, ctx) =>
-          new RawCtor(
-            f0 !== undefined ? f0(s, ctx) : v0,
-            f1 !== undefined ? f1(s, ctx) : v1,
-            f2 !== undefined ? f2(s, ctx) : v2,
-          );
+    return (s, ctx, r1) =>
+      new RawCtor(
+        f0 !== undefined ? f0(s, ctx, r1) : v0,
+        f1 !== undefined ? f1(s, ctx, r1) : v1,
+        f2 !== undefined ? f2(s, ctx, r1) : v2,
+      );
   }
 
   if (count === 4) {
@@ -459,24 +463,35 @@ export function buildClassThunk(
     const v2 = bindingToConst(bindings[2]!);
     const f3 = bindingToFn(bindings[3]!);
     const v3 = bindingToConst(bindings[3]!);
-    if (f0 === undefined && f1 === undefined && f2 === undefined && f3 === undefined) {
-      return () => new RawCtor(v0, v1, v2, v3);
+    const mask =
+      (f0 !== undefined ? 1 : 0) |
+      (f1 !== undefined ? 2 : 0) |
+      (f2 !== undefined ? 4 : 0) |
+      (f3 !== undefined ? 8 : 0);
+    if (mask === 0) return () => new RawCtor(v0, v1, v2, v3);
+    if (!useReg1) {
+      if (mask === 1) return (s, ctx) => new RawCtor(f0!(s, ctx), v1, v2, v3);
+      if (mask === 2) return (s, ctx) => new RawCtor(v0, f1!(s, ctx), v2, v3);
+      if (mask === 4) return (s, ctx) => new RawCtor(v0, v1, f2!(s, ctx), v3);
+      if (mask === 8) return (s, ctx) => new RawCtor(v0, v1, v2, f3!(s, ctx));
+      if (mask === 15) {
+        return (s, ctx) => new RawCtor(f0!(s, ctx), f1!(s, ctx), f2!(s, ctx), f3!(s, ctx));
+      }
+      return (s, ctx) =>
+        new RawCtor(
+          f0 !== undefined ? f0(s, ctx) : v0,
+          f1 !== undefined ? f1(s, ctx) : v1,
+          f2 !== undefined ? f2(s, ctx) : v2,
+          f3 !== undefined ? f3(s, ctx) : v3,
+        );
     }
-    return useReg1
-      ? (s, ctx, r1) =>
-          new RawCtor(
-            f0 !== undefined ? f0(s, ctx, r1) : v0,
-            f1 !== undefined ? f1(s, ctx, r1) : v1,
-            f2 !== undefined ? f2(s, ctx, r1) : v2,
-            f3 !== undefined ? f3(s, ctx, r1) : v3,
-          )
-      : (s, ctx) =>
-          new RawCtor(
-            f0 !== undefined ? f0(s, ctx) : v0,
-            f1 !== undefined ? f1(s, ctx) : v1,
-            f2 !== undefined ? f2(s, ctx) : v2,
-            f3 !== undefined ? f3(s, ctx) : v3,
-          );
+    return (s, ctx, r1) =>
+      new RawCtor(
+        f0 !== undefined ? f0(s, ctx, r1) : v0,
+        f1 !== undefined ? f1(s, ctx, r1) : v1,
+        f2 !== undefined ? f2(s, ctx, r1) : v2,
+        f3 !== undefined ? f3(s, ctx, r1) : v3,
+      );
   }
 
   if (count === 5) {

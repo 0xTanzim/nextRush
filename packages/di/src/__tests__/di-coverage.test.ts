@@ -1253,4 +1253,31 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     pCycT.getResolver(CycThrowA)(cs2);
     expect(() => pCycT.disposeSlots(cs2)).toThrow('cyc boom');
   });
+
+  it('covers 3-arg and 4-arg bitmask class thunk specializations (masks 1,2,4,7,8,15)', () => {
+    const c = createContainer();
+    c.register('S', { useValue: 10 });
+    @Service({ scope: 'request' })
+    class R {
+      v = 1;
+    }
+    class C3_1 { static readonly inject = [R, 'S', 'S'] as const; constructor(readonly a: R, readonly b: number, readonly c: number) {} }
+    class C3_2 { static readonly inject = ['S', R, 'S'] as const; constructor(readonly a: number, readonly b: R, readonly c: number) {} }
+    class C3_4 { static readonly inject = ['S', 'S', R] as const; constructor(readonly a: number, readonly b: number, readonly c: R) {} }
+    class C3_7 { static readonly inject = [R, R, R] as const; constructor(readonly a: R, readonly b: R, readonly c: R) {} }
+    class C4_1 { static readonly inject = [R, 'S', 'S', 'S'] as const; constructor(readonly a: R, readonly b: number, readonly c: number, readonly d: number) {} }
+    class C4_2 { static readonly inject = ['S', R, 'S', 'S'] as const; constructor(readonly a: number, readonly b: R, readonly c: number, readonly d: number) {} }
+    class C4_4 { static readonly inject = ['S', 'S', R, 'S'] as const; constructor(readonly a: number, readonly b: number, readonly c: R, readonly d: number) {} }
+    class C4_8 { static readonly inject = ['S', 'S', 'S', R] as const; constructor(readonly a: number, readonly b: number, readonly c: number, readonly d: R) {} }
+    class C4_15 { static readonly inject = [R, R, R, R] as const; constructor(readonly a: R, readonly b: R, readonly c: R, readonly d: R) {} }
+    for (const cls of [R, C3_1, C3_2, C3_4, C3_7, C4_1, C4_2, C4_4, C4_8, C4_15]) {
+      c.register(cls, { useClass: cls });
+    }
+    const comp = c.compile();
+    const scope = comp.createRequestScope();
+    for (const cls of [C3_1, C3_2, C3_4, C3_7, C4_1, C4_2, C4_4, C4_8, C4_15]) {
+      expect(comp.resolveInRequest(cls, scope)).toBeInstanceOf(cls);
+    }
+    comp.disposeRequestScope(scope);
+  });
 });

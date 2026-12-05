@@ -79,27 +79,33 @@ function buildSlotCreator(slotCount: number, uniqueZeroHandle = false): () => un
   }
 }
 
-function finalizeSlotsReset(slots: unknown[]): void {
+function finalizeSlotsReset(
+  slots: unknown[],
+  trackWeakDisposal: boolean,
+  hasContainerView: boolean,
+): void {
   slots.fill(UNINITIALIZED);
-  DISPOSED_SLOT_ARRAYS.add(slots);
-  invalidateScopedView(slots);
+  if (trackWeakDisposal) DISPOSED_SLOT_ARRAYS.add(slots);
+  if (hasContainerView) invalidateScopedView(slots);
 }
 
 function runDisposeAndClear(
   slots: unknown[],
   disposeFn: SlotDisposerFn,
+  trackWeakDisposal = true,
+  hasContainerView = true,
 ): void | Promise<void> {
   try {
     const result = disposeFn(slots);
     if (result !== undefined && typeof result.then === 'function') {
       return result.finally(() => {
-        finalizeSlotsReset(slots);
+        finalizeSlotsReset(slots, trackWeakDisposal, hasContainerView);
       });
     }
-    finalizeSlotsReset(slots);
+    finalizeSlotsReset(slots, trackWeakDisposal, hasContainerView);
     return undefined;
   } catch (err) {
-    finalizeSlotsReset(slots);
+    finalizeSlotsReset(slots, trackWeakDisposal, hasContainerView);
     throw err;
   }
 }
@@ -357,6 +363,18 @@ export function compileContainerGraph(
     }
   }
 
+  let hasGraphContainerToken = false;
+  for (const deps of depsByToken.values()) {
+    for (const d of deps) {
+      if (d.token === CONTAINER) {
+        hasGraphContainerToken = true;
+        break;
+      }
+    }
+    if (hasGraphContainerToken) break;
+  }
+  const trackFullWeakDisposal = delayedTargets.size > 0 || hasGraphContainerToken;
+
   const plannerCtx = {
     graph,
     singletons,
@@ -367,7 +385,7 @@ export function compileContainerGraph(
     hasGraphTransientDisposers,
     createRawSlots,
     disposeFullSlots: (slots: unknown[]): void | Promise<void> =>
-      runDisposeAndClear(slots, disposeFullSlots),
+      runDisposeAndClear(slots, disposeFullSlots, trackFullWeakDisposal, hasGraphContainerToken),
     containerView,
     uninitialized: UNINITIALIZED,
     resolving: RESOLVING,
@@ -478,10 +496,10 @@ export function compileContainerGraph(
       if (!maybeScope || !Array.isArray(maybeScope.slots)) return undefined;
       if (DISPOSED_SLOT_ARRAYS.has(maybeScope.slots)) return undefined;
       if (!hasRequestDisposers) {
-        finalizeSlotsReset(maybeScope.slots);
+        finalizeSlotsReset(maybeScope.slots, true, hasGraphContainerToken);
         return undefined;
       }
-      return runDisposeAndClear(maybeScope.slots, disposeFullSlots);
+      return runDisposeAndClear(maybeScope.slots, disposeFullSlots, true, hasGraphContainerToken);
     },
 
     getResolver<T>(token: Token<T>): (scope?: RequestScope) => T {
