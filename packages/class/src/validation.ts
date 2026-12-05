@@ -380,11 +380,29 @@ export function compileValidator(
         return readAndValidateBodyAsync(ctx, bodyStd, errorStatus, shortCircuit);
       }
       const res = bodyStd.validate(raw);
-      if (isThenableResult(res)) {
-        return finishBodyAsync(ctx, res, raw, errorStatus, shortCircuit);
+      if (
+        (res as { then?: unknown }).then !== undefined &&
+        typeof (res as { then?: unknown }).then === 'function'
+      ) {
+        return finishBodyAsync(
+          ctx,
+          res as PromiseLike<StandardSchemaResult<unknown>>,
+          raw,
+          errorStatus,
+          shortCircuit,
+        );
       }
-      if (res.issues) return failValidation(ctx, 'body', res.issues, errorStatus, shortCircuit);
-      commitBody(ctx, res.value, raw);
+      const syncRes = res as StandardSchemaResult<unknown>;
+      if (syncRes.issues) {
+        return failValidation(ctx, 'body', syncRes.issues, errorStatus, shortCircuit);
+      }
+      const val = syncRes.value;
+      if (ctx.state.validated === undefined) {
+        ctx.state.validated = { body: val, query: undefined, params: undefined };
+        if (val !== raw) assignCtxBody(ctx, val);
+      } else {
+        commitBody(ctx, val, raw);
+      }
       return undefined;
     };
   }

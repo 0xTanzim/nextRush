@@ -737,6 +737,46 @@ export function buildFusedPlainHandler(
         };
       }
     }
+    if (params.length === 2) {
+      const p0 = params[0]!.index === 0 ? params[0]! : params[1]!;
+      const p1 = params[0]!.index === 0 ? params[1]! : params[0]!;
+      if (
+        p0.index === 0 &&
+        p1.index === 1 &&
+        p0.source === 'param' &&
+        p0.key !== undefined &&
+        isUnshadowedPlainKey(p0.key) &&
+        p1.source === 'body' &&
+        p1.key === undefined
+      ) {
+        const k0 = p0.key;
+        const e0: SyncExtractor = (ctx) => ctx.params[k0];
+        return (ctx) => {
+          const raw = ctx[BODY_READER] === undefined ? ctx.body : undefined;
+          if (raw !== undefined) {
+            return finishPlain(ctx, protoMethod.call(singletonController, ctx.params[k0], raw));
+          }
+          if (typeof ctx.readBody === 'function') {
+            return finishPlain(
+              ctx,
+              finishBodyCall2(
+                ctx.readBody(),
+                singletonController,
+                ctx,
+                protoMethod,
+                false,
+                undefined,
+                e0,
+                true,
+                undefined,
+                UNDEFINED_EXTRACTOR,
+              ),
+            );
+          }
+          return finishPlain(ctx, protoMethod.call(singletonController, ctx.params[k0], undefined));
+        };
+      }
+    }
     if (params.length === 3) {
       const ordered = new Array<ParamDescriptor | undefined>(3);
       for (let i = 0; i < 3; i++) {
