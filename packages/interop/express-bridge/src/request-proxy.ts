@@ -67,8 +67,12 @@ export function createRequestProxy(ctx: Context, rawReq: NodeReq): unknown {
           return protocol(rawReq) === 'https';
         case 'hostname':
           return hostname(ctx);
-        case 'cookies':
-          return readState(ctx, 'cookies');
+        case 'cookies': {
+          const stateCookies = readState(ctx, 'cookies');
+          if (stateCookies !== undefined) return stateCookies;
+          const cap = ctx.cookies as { all?: () => Record<string, string> } | undefined;
+          return cap !== undefined && typeof cap.all === 'function' ? cap.all() : undefined;
+        }
         case 'get':
           return reqGet;
         default:

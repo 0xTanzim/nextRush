@@ -80,6 +80,9 @@ export class WebSocketServer {
   private readonly resolvedOptions: Required<
     Omit<WebSocketOptions, 'verifyClient' | 'onConnection' | 'onClose' | 'onError'>
   >;
+  private readonly allowAllOrigins: boolean;
+  private readonly exactOrigins: Set<string>;
+  private readonly wildcardOriginRegexes: RegExp[];
   private readonly customCallbacks: Pick<
     WebSocketOptions,
     'verifyClient' | 'onConnection' | 'onClose' | 'onError'
@@ -90,6 +93,22 @@ export class WebSocketServer {
       ...DEFAULT_WS_OPTIONS,
       ...options,
     };
+    let allowAll = false;
+    const exact = new Set<string>();
+    const regexes: RegExp[] = [];
+    for (const allowed of this.resolvedOptions.allowedOrigins) {
+      if (allowed === '*') {
+        allowAll = true;
+      } else if (allowed.includes('*')) {
+        const escaped = escapeRegex(allowed).replace(/\\\*/g, '.*');
+        regexes.push(new RegExp('^' + escaped + '$'));
+      } else {
+        exact.add(allowed);
+      }
+    }
+    this.allowAllOrigins = allowAll;
+    this.exactOrigins = exact;
+    this.wildcardOriginRegexes = regexes;
     this.customCallbacks = {
       verifyClient: options.verifyClient,
       onConnection: options.onConnection,
@@ -139,9 +158,7 @@ export class WebSocketServer {
    * ```
    */
   upgrade(): (ctx: unknown, next: () => Promise<void>) => Promise<void> {
-    return async (_ctx: unknown, next: () => Promise<void>) => {
-      await next();
-    };
+    return (_ctx: unknown, next: () => Promise<void>) => next();
   }
 
   /**
@@ -227,32 +244,19 @@ export class WebSocketServer {
     return true;
   }
 
-  /**
-   * Verify origin header
-   * When allowedOrigins is configured, requests without Origin header are denied
-   */
   private verifyOrigin(request: IncomingMessage): boolean {
-    if (this.resolvedOptions.allowedOrigins.length === 0) {
+    if (this.resolvedOptions.allowedOrigins.length === 0 || this.allowAllOrigins) {
       return true;
     }
 
     const origin = request.headers.origin;
-
-    // When origins are configured, missing Origin header is denied
-    // This prevents bypassing CORS by omitting the header
     if (!origin) return false;
+    if (this.exactOrigins.has(origin)) return true;
 
-    return this.resolvedOptions.allowedOrigins.some((allowed) => {
-      if (allowed === '*') return true;
-      if (allowed === origin) return true;
-      if (allowed.includes('*')) {
-        // Escape special regex chars EXCEPT *, then convert * to .*
-        const escaped = escapeRegex(allowed).replace(/\\\*/g, '.*');
-        const pattern = new RegExp('^' + escaped + '$');
-        return pattern.test(origin);
-      }
-      return false;
-    });
+    for (let i = 0; i < this.wildcardOriginRegexes.length; i++) {
+      if (this.wildcardOriginRegexes[i]!.test(origin)) return true;
+    }
+    return false;
   }
 
   private matchPath(requestPath: string): boolean {

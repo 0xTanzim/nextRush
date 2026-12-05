@@ -125,6 +125,13 @@ describe('request proxy branch coverage', () => {
     expect(c.state.cookies).toEqual({ b: '2' });
   });
 
+  it('overlay cookies falls back to ctx.cookies.all() when state.cookies is unset', () => {
+    const c = ctx();
+    c.cookies = { all: () => ({ sid: 'xyz' }) } as never;
+    const req = createRequestProxy(c, reqTarget()) as Record<string, unknown>;
+    expect(req.cookies).toEqual({ sid: 'xyz' });
+  });
+
   it('has returns true for overlay, target, and state keys', () => {
     const c = ctx();
     c.state.custom = 'x';

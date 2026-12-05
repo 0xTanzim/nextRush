@@ -9,17 +9,17 @@ import type { RouteDefinition, StandardSchemaV1 } from '@nextrush/types';
 import { resolveConverter } from './json-schema.js';
 import type { OpenApiDocument, OpenApiOptions, SchemaConverter } from './types.js';
 
-/** Convert a NextRush path pattern (`/users/:id`) to an OpenAPI path (`/users/{id}`). */
+const PATH_PARAM_RE = /:([A-Za-z0-9_]+)/g;
+
 export function toOpenApiPath(path: string): string {
-  return path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+  return path.replace(PATH_PARAM_RE, '{$1}');
 }
 
-/** Extract path parameter names from a NextRush path pattern. */
 export function extractPathParams(path: string): string[] {
   const names: string[] = [];
-  const re = /:([A-Za-z0-9_]+)/g;
+  PATH_PARAM_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(path)) !== null) {
+  while ((m = PATH_PARAM_RE.exec(path)) !== null) {
     if (m[1]) names.push(m[1]);
   }
   return names;

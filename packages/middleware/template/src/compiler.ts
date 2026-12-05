@@ -60,12 +60,8 @@ const BLOCKED_PROPERTIES = new Set([
   '__defineSetter__',
   '__lookupGetter__',
   '__lookupSetter__',
-  '__proto__',
 ]);
 
-/**
- * Check if a property name is safe to access
- */
 function isSafeProperty(name: string): boolean {
   return !BLOCKED_PROPERTIES.has(name);
 }
@@ -73,11 +69,18 @@ function isSafeProperty(name: string): boolean {
 function getNestedValue(obj: unknown, path: string): unknown {
   if (!obj || typeof obj !== 'object') return undefined;
 
+  if (path.indexOf('.') === -1) {
+    if (!isSafeProperty(path)) return undefined;
+    if (path in (obj as Record<string, unknown>)) {
+      return (obj as Record<string, unknown>)[path];
+    }
+    return Array.isArray(obj) && /^\d+$/.test(path) ? obj[+path] : undefined;
+  }
+
   const parts = path.split('.');
   let current: unknown = obj;
 
   for (const part of parts) {
-    // Security: Block access to dangerous prototype properties
     if (!isSafeProperty(part)) {
       return undefined;
     }
@@ -87,7 +90,7 @@ function getNestedValue(obj: unknown, path: string): unknown {
     if (typeof current === 'object' && part in (current as Record<string, unknown>)) {
       current = (current as Record<string, unknown>)[part];
     } else if (Array.isArray(current) && /^\d+$/.test(part)) {
-      current = current[parseInt(part, 10)];
+      current = current[+part];
     } else {
       return undefined;
     }
@@ -701,31 +704,35 @@ export function compile(source: string, options: CompileOptions = {}): CompiledT
   const opts: Required<CompileOptions> = { ...DEFAULT_COMPILE_OPTIONS, ...options };
   const ast = parse(source, opts);
 
+  const baseHelpers = createHelperRegistry();
+  if (opts.helpers) {
+    for (const [name, fn] of Object.entries(opts.helpers)) {
+      baseHelpers.set(name, fn);
+    }
+  }
+
+  const basePartials = new Map<string, string | CompiledTemplate>();
+  if (opts.partials) {
+    for (const [name, partial] of Object.entries(opts.partials)) {
+      basePartials.set(name, partial);
+    }
+  }
+
   const createContext = (
     data: Record<string, unknown>,
     renderOptions: RenderOptions & { _depth?: number }
   ): RenderContext => {
-    // Start with built-in helpers, then compile-time helpers, then render-time helpers
-    const helpers = createHelperRegistry();
-    if (opts.helpers) {
-      for (const [name, fn] of Object.entries(opts.helpers)) {
-        helpers.set(name, fn);
-      }
-    }
+    let helpers = baseHelpers;
     if (renderOptions.helpers) {
+      helpers = new Map(baseHelpers);
       for (const [name, fn] of Object.entries(renderOptions.helpers)) {
         helpers.set(name, fn);
       }
     }
 
-    // Same for partials: compile-time then render-time
-    const partials = new Map<string, string | CompiledTemplate>();
-    if (opts.partials) {
-      for (const [name, partial] of Object.entries(opts.partials)) {
-        partials.set(name, partial);
-      }
-    }
+    let partials = basePartials;
     if (renderOptions.partials) {
+      partials = new Map(basePartials);
       for (const [name, partial] of Object.entries(renderOptions.partials)) {
         partials.set(name, partial);
       }

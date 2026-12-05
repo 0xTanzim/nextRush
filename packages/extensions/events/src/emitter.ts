@@ -10,40 +10,12 @@ import type {
 import { DEFAULT_EMITTER_OPTIONS, MAX_EVENT_NAME_LENGTH } from './types';
 
 const WILDCARD = '*';
+const RESOLVED_VOID: Promise<void> = Promise.resolve();
 
-/**
- * Type-safe event emitter with async support.
- *
- * Features:
- * - Full TypeScript support with typed events
- * - Async handler support with Promise.allSettled
- * - Error isolation (one handler error won't crash others)
- * - Wildcard event subscriptions
- * - Memory leak warnings
- * - Simple, intuitive API
- *
- * @example
- * ```typescript
- * // Define your events
- * interface MyEvents {
- *   'user:created': { id: string; name: string };
- *   'user:deleted': { id: string };
- * }
- *
- * // Create typed emitter
- * const events = new EventEmitter<MyEvents>();
- *
- * // Subscribe with full type safety
- * events.on('user:created', (data) => {
- *   console.log(data.id, data.name); // Fully typed!
- * });
- *
- * // Emit events
- * await events.emit('user:created', { id: '1', name: 'Alice' });
- * ```
- */
 export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEmitter<T> {
   private readonly handlers = new Map<string, Set<HandlerEntry>>();
+  private hasWildcard = false;
+  private patternCount = 0;
   private options: Required<Omit<EventEmitterOptions, 'onError'>> & {
     onError?: EventEmitterOptions['onError'];
   };
@@ -161,37 +133,137 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
 
     if (handlers.size === 0) {
       this.handlers.delete(event);
+      if (event === WILDCARD) this.hasWildcard = false;
+      else if (event.endsWith(':*')) this.patternCount--;
     }
   }
 
-  /**
-   * Emit an event to all subscribers.
-   *
-   * @param event - Event name
-   * @param data - Event data
-   * @returns Promise that resolves when all handlers complete
-   * @throws {AggregateError} When errorIsolation is false and handlers throw
-   *
-   * @example
-   * ```typescript
-   * await events.emit('user:created', { id: '1', name: 'Alice' });
-   * ```
-   */
-  async emit<K extends EventNames<T>>(event: K, data: T[K]): Promise<void> {
+  emit<K extends EventNames<T>>(event: K, data: T[K]): Promise<void> {
+    const directHandlers = this.handlers.get(event);
+
+    if (!this.hasWildcard && this.patternCount === 0) {
+      if (directHandlers === undefined || directHandlers.size === 0) {
+        return RESOLVED_VOID;
+      }
+      return this.emitDirectSync(event, directHandlers, data);
+    }
+
+    return this.emitWithPatterns(event, directHandlers, data);
+  }
+
+  private emitDirectSync(
+    event: string,
+    directHandlers: Set<HandlerEntry>,
+    data: unknown
+  ): Promise<void> {
+    let promises: Promise<void>[] | undefined;
+    let errors: Error[] | undefined;
+
+    if (directHandlers.size === 1) {
+      const entry = directHandlers.values().next().value!;
+      if (entry.once) {
+        directHandlers.delete(entry);
+        this.handlers.delete(event);
+      }
+      try {
+        const result = entry.handler(data) as unknown;
+        if (result !== undefined && result !== null && typeof (result as Promise<void>).then === 'function') {
+          promises = [
+            (result as Promise<void>).catch((error: unknown) => {
+              this.handleExecutionError(event, error, (errors ??= []));
+            }),
+          ];
+        }
+      } catch (error) {
+        this.handleExecutionError(event, error, (errors ??= []));
+      }
+    } else {
+      const snapshot = Array.from(directHandlers);
+      for (let i = 0; i < snapshot.length; i++) {
+        const entry = snapshot[i]!;
+        if (entry.once) {
+          directHandlers.delete(entry);
+          if (directHandlers.size === 0) {
+            this.handlers.delete(event);
+          }
+        }
+
+        try {
+          const result = entry.handler(data) as unknown;
+          if (result !== undefined && result !== null && typeof (result as Promise<void>).then === 'function') {
+            promises ??= [];
+            promises.push(
+              (result as Promise<void>).catch((error: unknown) => {
+                this.handleExecutionError(event, error, (errors ??= []));
+              })
+            );
+          }
+        } catch (error) {
+          this.handleExecutionError(event, error, (errors ??= []));
+        }
+      }
+    }
+
+    if (promises !== undefined) {
+      return Promise.allSettled(promises).then(() => {
+        if (!this.options.errorIsolation && errors !== undefined && errors.length > 0) {
+          throw new AggregateError(
+            errors,
+            `${String(errors.length)} handler(s) failed for event '${event}'`
+          );
+        }
+      });
+    }
+
+    if (!this.options.errorIsolation && errors !== undefined && errors.length > 0) {
+      return Promise.reject(
+        new AggregateError(
+          errors,
+          `${String(errors.length)} handler(s) failed for event '${event}'`
+        )
+      );
+    }
+
+    return RESOLVED_VOID;
+  }
+
+  private handleExecutionError(event: string, error: unknown, errors: Error[]): void {
+    const err = error instanceof Error ? error : new Error(String(error));
+
+    if (this.options.errorIsolation) {
+      if (this.options.onError) {
+        try {
+          this.options.onError(err, event);
+        } catch {
+          // Ignore errors in error handler to prevent infinite loops
+        }
+      } else if (
+        /* eslint-disable-next-line @typescript-eslint/prefer-optional-chain -- process global may not exist in non-Node environments */
+        typeof process === 'undefined' || process.env.NODE_ENV !== 'test'
+      ) {
+        console.error(`[nextrush/events] Handler error for '${event}':`, err);
+      }
+    } else {
+      errors.push(err);
+    }
+  }
+
+  private async emitWithPatterns(
+    event: string,
+    directHandlers: Set<HandlerEntry> | undefined,
+    data: unknown
+  ): Promise<void> {
     const promises: Promise<void>[] = [];
     const errors: Error[] = [];
 
-    // Collect handlers to execute (snapshot to handle modifications during iteration)
     const handlersToExecute: {
       eventKey: string;
       entry: HandlerEntry;
       payload: unknown;
     }[] = [];
 
-    const directHandlers = this.handlers.get(event);
     if (directHandlers) {
       for (const entry of directHandlers) {
-        // Remove once handlers BEFORE execution to prevent race conditions
         if (entry.once) {
           directHandlers.delete(entry);
           if (directHandlers.size === 0) {
@@ -202,14 +274,14 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
       }
     }
 
-    // Wildcard handlers (receive all events)
-    const wildcardHandlers = this.handlers.get(WILDCARD);
+    const wildcardHandlers = this.hasWildcard ? this.handlers.get(WILDCARD) : undefined;
     if (wildcardHandlers && event !== WILDCARD) {
       for (const entry of wildcardHandlers) {
         if (entry.once) {
           wildcardHandlers.delete(entry);
           if (wildcardHandlers.size === 0) {
             this.handlers.delete(WILDCARD);
+            this.hasWildcard = false;
           }
         }
         handlersToExecute.push({
@@ -220,21 +292,23 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
       }
     }
 
-    // Pattern handlers (e.g., 'user:*' matches 'user:created')
-    for (const [pattern, handlers] of this.handlers) {
-      if (this.matchesPattern(event, pattern)) {
-        for (const entry of handlers) {
-          if (entry.once) {
-            handlers.delete(entry);
-            if (handlers.size === 0) {
-              this.handlers.delete(pattern);
+    if (this.patternCount > 0) {
+      for (const [pattern, handlers] of this.handlers) {
+        if (this.matchesPattern(event, pattern)) {
+          for (const entry of handlers) {
+            if (entry.once) {
+              handlers.delete(entry);
+              if (handlers.size === 0) {
+                this.handlers.delete(pattern);
+                this.patternCount--;
+              }
             }
+            handlersToExecute.push({
+              eventKey: pattern,
+              entry,
+              payload: { event, data },
+            });
           }
-          handlersToExecute.push({
-            eventKey: pattern,
-            entry,
-            payload: { event, data },
-          });
         }
       }
     }
@@ -278,9 +352,14 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
    */
   clear(event?: string): void {
     if (event !== undefined) {
-      this.handlers.delete(event);
+      if (this.handlers.delete(event)) {
+        if (event === WILDCARD) this.hasWildcard = false;
+        else if (event.endsWith(':*')) this.patternCount--;
+      }
     } else {
       this.handlers.clear();
+      this.hasWildcard = false;
+      this.patternCount = 0;
     }
   }
 
@@ -339,6 +418,8 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
     if (!handlers) {
       handlers = new Set();
       this.handlers.set(event, handlers);
+      if (event === WILDCARD) this.hasWildcard = true;
+      else if (event.endsWith(':*')) this.patternCount++;
     }
 
     const entry: HandlerEntry<D> = { handler, once };
@@ -370,6 +451,8 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
         currentHandlers.delete(entry as HandlerEntry);
         if (currentHandlers.size === 0) {
           this.handlers.delete(event);
+          if (event === WILDCARD) this.hasWildcard = false;
+          else if (event.endsWith(':*')) this.patternCount--;
         }
       }
     };

@@ -1,49 +1,51 @@
-/**
- * @nextrush/openapi - Middleware
- *
- * `openapi({ router })` returns **middleware** that lazily generates the OpenAPI
- * document on the first request to the spec route (so route registration order
- * never matters), caches it in memory, and serves it plus a docs UI. The
- * generator is never invoked during normal request handling.
- *
- * @example
- * ```typescript
- * app.use(openapi({ router })); // serves /openapi.json and /docs
- * ```
- */
-
-import type { Context, Middleware, Next } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Context, type Middleware, type Next } from '@nextrush/types';
 import { swaggerUiHtml } from './docs-ui.js';
 import { generateDocument } from './generate.js';
-import type { OpenApiDocument, OpenApiOptions } from './types.js';
+import type { OpenApiOptions } from './types.js';
 
-/**
- * Create the OpenAPI middleware.
- *
- * Mount it with `app.use()`. It responds to the spec path (`/openapi.json` by
- * default) and the docs path (`/docs`); all other requests fall through.
- */
 export function openapi(options: OpenApiOptions): Middleware {
   const specPath = options.path ?? '/openapi.json';
   const docsPath = options.docs === false ? undefined : (options.docs ?? '/docs');
   const enabled = options.enabled ?? true;
   const title = options.info?.title ?? 'API';
 
-  let cached: OpenApiDocument | null = null;
+  let cachedJson: string | undefined;
+  let pendingJson: Promise<string> | undefined;
+  let cachedDocsHtml: string | undefined;
 
-  return async (ctx: Context, next: Next): Promise<void> => {
-    if (!enabled) {
+  const sendCachedJson = (ctx: Context, json: string): void => {
+    ctx.set('Content-Type', 'application/json; charset=utf-8');
+    ctx.send(json);
+  };
+
+  return (ctx: Context, next: Next): Promise<void> => {
+    if (!enabled || ctx.method !== 'GET') {
       return next();
     }
-    if (ctx.method === 'GET' && ctx.path === specPath) {
-      cached ??= await generateDocument(options.router.getRoutes(), options);
-      ctx.json(cached);
-      return;
+    if (ctx.path === specPath) {
+      if (cachedJson !== undefined) {
+        sendCachedJson(ctx, cachedJson);
+        return RESOLVED_PROMISE;
+      }
+      pendingJson ??= generateDocument(options.router.getRoutes(), options).then(
+        (doc) => {
+          cachedJson = JSON.stringify(doc);
+          return cachedJson;
+        },
+        (err: unknown) => {
+          pendingJson = undefined;
+          throw err;
+        },
+      );
+      return pendingJson.then((json) => {
+        sendCachedJson(ctx, json);
+      });
     }
-    if (docsPath !== undefined && ctx.method === 'GET' && ctx.path === docsPath) {
-      ctx.html(swaggerUiHtml(specPath, title));
-      return;
+    if (docsPath !== undefined && ctx.path === docsPath) {
+      cachedDocsHtml ??= swaggerUiHtml(specPath, title);
+      ctx.html(cachedDocsHtml);
+      return RESOLVED_PROMISE;
     }
-    await next();
+    return next();
   };
 }

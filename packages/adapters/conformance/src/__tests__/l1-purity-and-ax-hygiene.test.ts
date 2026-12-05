@@ -48,6 +48,24 @@ const SYMBOL_SCAN_DIRS = [
 const STATIC_NODE_IMPORT_RE = /^\s*import\s+(?:type\s+)?[\s\S]*?from\s+['"]node:[^'"]+['"]/gm;
 const DUP_NR_TH_RE = /Symbol\.for\(\s*['"]nr\.th['"]\s*\)/;
 const DUP_HDR_BIT_RE = /function\s+hdrBit\s*\(/;
+const DECORATIVE_BANNER_RE = /^\s*\/\/\s*[=\-*]{6,}/gm;
+
+const COMMENT_HYGIENE_DIRS = [
+  'packages/types/src',
+  'packages/stream/src',
+  'packages/middleware/csrf/src',
+  'packages/middleware/cookies/src',
+  'packages/middleware/security/src',
+  'packages/middleware/logger/src',
+  'packages/middleware/health/src',
+  'packages/middleware/openapi/src',
+  'packages/extensions/events/src',
+  'packages/middleware/template/src',
+  'packages/extensions/websocket/src',
+  'packages/interop/express-bridge/src',
+  'packages/class/src',
+  'packages/di/src',
+] as const;
 
 function collectTsFiles(dirPath: string): string[] {
   const out: string[] = [];
@@ -74,6 +92,10 @@ export function findDuplicateSymbolViolations(source: string): string[] {
   if (DUP_NR_TH_RE.test(source)) hits.push("duplicate Symbol.for('nr.th')");
   if (DUP_HDR_BIT_RE.test(source)) hits.push('duplicate function hdrBit(');
   return hits;
+}
+
+export function findDecorativeBannerViolations(source: string): string[] {
+  return source.match(DECORATIVE_BANNER_RE) ?? [];
 }
 
 describe('Maintainer AX Gate: L1 purity & single-source contracts', () => {
@@ -107,6 +129,22 @@ describe('Maintainer AX Gate: L1 purity & single-source contracts', () => {
         const src = readFileSync(file, 'utf8');
         for (const hit of findDuplicateSymbolViolations(src)) {
           violations.push(`${file.slice(repoRoot.length + 1)}: ${hit}`);
+        }
+      }
+    }
+    expect(violations, violations.join('\n')).toEqual([]);
+  });
+
+  it('cleaned Tier 1-4 packages have zero decorative section banners', () => {
+    expect(findDecorativeBannerViolations('// ========\nconst x = 1;').length).toBe(1);
+
+    const violations: string[] = [];
+    for (const relDir of COMMENT_HYGIENE_DIRS) {
+      for (const file of collectTsFiles(join(repoRoot, relDir))) {
+        const src = readFileSync(file, 'utf8');
+        const hits = findDecorativeBannerViolations(src);
+        if (hits.length > 0) {
+          violations.push(`${file.slice(repoRoot.length + 1)}: decorative banner (${hits.length})`);
         }
       }
     }

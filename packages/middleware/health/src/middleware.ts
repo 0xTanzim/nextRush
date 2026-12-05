@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Context, Middleware, Next } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Context, type Middleware, type Next } from '@nextrush/types';
 
 import {
   DEFAULT_CHECK_TIMEOUT_MS,
@@ -19,40 +19,21 @@ import {
 } from './constants';
 import type { CheckFn, HealthInstance, HealthOptions } from './types';
 
-/**
- * Runs a single check with a bounded timeout.
- *
- * A check that throws, returns `false`, or fails to settle within
- * `timeoutMs` all resolve to `false` here — the caller doesn't need to
- * distinguish "hung" from "explicitly failed" (design.md Risks: a hung
- * check must not hang `/readyz` indefinitely).
- *
- * A fresh `AbortController` is created per invocation and aborted when the
- * timeout fires, so a cooperative check can cancel its own in-flight work
- * instead of it being silently abandoned (design.md D7, F-08). The signal
- * is passed as an additive, optional argument — a check that ignores it
- * keeps behaving exactly as before. Either way, a timed-out check still
- * counts as a failure.
- */
 async function runCheckWithTimeout(check: CheckFn, timeoutMs: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const controller = new AbortController();
+  const controller = check.length > 0 ? new AbortController() : undefined;
 
   const timeout = new Promise<boolean>((resolve) => {
     timer = setTimeout(() => {
-      controller.abort();
+      controller?.abort();
       resolve(false);
     }, timeoutMs);
   });
 
   const invocation = (async (): Promise<boolean> => {
     try {
-      return await check(controller.signal);
+      return await check(controller?.signal);
     } catch {
-      // A throwing check is a failing check, not an error that propagates
-      // to the caller — the endpoint reports it as an unhealthy check, it
-      // never surfaces an internal stack trace to the client (project-rules
-      // §3/§4: no internal detail leaks in production error responses).
       return false;
     }
   })();
@@ -64,18 +45,21 @@ async function runCheckWithTimeout(check: CheckFn, timeoutMs: number): Promise<b
   }
 }
 
-/**
- * Runs every registered check concurrently and returns a name→pass map.
- */
 async function runAllChecks(
   checks: Map<string, CheckFn>,
   timeoutMs: number
 ): Promise<Record<string, boolean>> {
-  const entries = Array.from(checks.entries());
-  const results = await Promise.all(
-    entries.map(async ([name, check]) => [name, await runCheckWithTimeout(check, timeoutMs)] as const)
-  );
-  return Object.fromEntries(results);
+  const results: Record<string, boolean> = {};
+  const tasks: Promise<void>[] = [];
+  for (const [name, check] of checks) {
+    tasks.push(
+      runCheckWithTimeout(check, timeoutMs).then((ok) => {
+        results[name] = ok;
+      })
+    );
+  }
+  await Promise.all(tasks);
+  return results;
 }
 
 /**
@@ -123,8 +107,6 @@ export function health(options: HealthOptions = {}): HealthInstance {
   }
 
   function respondLive(ctx: Context): void {
-    // /livez NEVER evaluates registered checks (design.md D5) — it only
-    // reflects that this handler ran, i.e. the process can respond at all.
     ctx.status = HTTP_OK;
     ctx.json({ status: STATUS_OK });
   }
@@ -140,18 +122,17 @@ export function health(options: HealthOptions = {}): HealthInstance {
     });
   }
 
-  const middleware: Middleware = async (ctx: Context, next: Next) => {
+  const middleware: Middleware = (ctx: Context, next: Next) => {
     if (ctx.path === livezPath) {
       respondLive(ctx);
-      return;
+      return RESOLVED_PROMISE;
     }
 
     if (ctx.path === readyzPath) {
-      await respondReady(ctx);
-      return;
+      return respondReady(ctx);
     }
 
-    await next();
+    return next();
   };
 
   return { middleware, registerCheck };

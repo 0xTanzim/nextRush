@@ -38,13 +38,18 @@ import type {
  * const html = await engine.render('home', { title: 'Hello' });
  * ```
  */
+const MAX_STRING_CACHE = 256;
+const MAX_CACHED_STRING_LEN = 16384;
+
 export class TemplateEngine {
   private readonly options: NormalizedEngineOptions;
   private readonly cache: Map<string, CompiledTemplate>;
+  private readonly stringCache: Map<string, CompiledTemplate>;
 
   constructor(options: EngineOptions = {}) {
     this.options = normalizeOptions(options);
     this.cache = new Map();
+    this.stringCache = new Map();
   }
 
   /**
@@ -83,26 +88,33 @@ export class TemplateEngine {
    * @param options - Render options
    * @returns Rendered HTML string
    */
+  private getOrCompileString(source: string): CompiledTemplate {
+    if (!this.options.cache || source.length > MAX_CACHED_STRING_LEN) {
+      return compile(source, this.options.compile);
+    }
+    let template = this.stringCache.get(source);
+    if (template !== undefined) return template;
+    template = compile(source, this.options.compile);
+    if (this.stringCache.size >= MAX_STRING_CACHE) {
+      const oldest = this.stringCache.keys().next().value;
+      if (oldest !== undefined) this.stringCache.delete(oldest);
+    }
+    this.stringCache.set(source, template);
+    return template;
+  }
+
   renderString(source: string, data: TemplateData = {}, options: RenderOptions = {}): string {
-    const template = compile(source, this.options.compile);
+    const template = this.getOrCompileString(source);
     const renderOptions = this.buildRenderOptions(options);
     return template.render(data, renderOptions);
   }
 
-  /**
-   * Render a template string asynchronously
-   *
-   * @param source - Template source string
-   * @param data - Template data
-   * @param options - Render options
-   * @returns Rendered HTML string
-   */
   async renderStringAsync(
     source: string,
     data: TemplateData = {},
     options: RenderOptions = {}
   ): Promise<string> {
-    const template = compile(source, this.options.compile);
+    const template = this.getOrCompileString(source);
     const renderOptions = this.buildRenderOptions(options);
     return template.renderAsync(data, renderOptions);
   }
@@ -164,6 +176,7 @@ export class TemplateEngine {
    */
   clearCache(): void {
     this.cache.clear();
+    this.stringCache.clear();
   }
 
   /**
