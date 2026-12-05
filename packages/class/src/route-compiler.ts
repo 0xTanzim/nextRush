@@ -57,9 +57,51 @@ import {
   type RouteHandler,
   type RouteMetadata,
 } from './types.js';
-import { compileValidator, type CompiledValidatorFn } from './validation.js';
+import {
+  VALIDATION_ABORTED,
+  compileValidator,
+  type CompiledValidatorFn,
+  type ValidationOutcome,
+} from './validation.js';
 
 export { GuardForbiddenError, isFilterClass, isGuardClass, isInterceptorClass };
+
+const RF_GUARDS = 1 << 0;
+const RF_VALIDATORS = 1 << 1;
+const RF_INTERCEPTORS = 1 << 2;
+const RF_MIDDLEWARES = 1 << 3;
+const RF_FILTERS = 1 << 4;
+const RF_SLOTS = 1 << 5;
+const RF_DISPOSERS = 1 << 6;
+const RF_ERROR_BOUNDARY = 1 << 7;
+const RF_SLOTS_ONLY = RF_SLOTS;
+const RF_SLOTS_AND_DISPOSERS = RF_SLOTS | RF_DISPOSERS;
+
+function finishAsyncValidatedPlain(
+  pending: PromiseLike<ValidationOutcome>,
+  ctx: RouteContext,
+  runDirect: (ctx: RouteContext) => unknown,
+): PromiseLike<unknown> {
+  return pending.then((outcome) => {
+    if (outcome === VALIDATION_ABORTED) return undefined;
+    return finishPlain(ctx, runDirect(ctx));
+  });
+}
+
+function disposeAfterPrimaryError(
+  slots: unknown[],
+  disposeSlots: (slots: unknown[]) => void | Promise<void>,
+  err: unknown,
+): never | Promise<never> {
+  let d: void | Promise<void>;
+  try {
+    d = disposeSlots(slots);
+  } catch (disposalErr) {
+    throw combineWithPrimaryError(err, disposalErr);
+  }
+  if (d !== undefined && isPromiseLike(d)) return waitDisposeAndThrow(d, err);
+  throw err;
+}
 
 export interface CompileRouteInput {
   readonly controllerMeta: ControllerMetadata;
@@ -208,19 +250,19 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
   const valLen = compiledValidators.length;
   const icLen = compiledInterceptors.length;
   const needsErrorBoundary = hasFilters || (!shortCircuitErrors && (guardLen > 0 || valLen > 0));
+  const routeFlags =
+    (guardLen > 0 ? RF_GUARDS : 0) |
+    (valLen > 0 ? RF_VALIDATORS : 0) |
+    (icLen > 0 ? RF_INTERCEPTORS : 0) |
+    (mwLen > 0 ? RF_MIDDLEWARES : 0) |
+    (hasFilters ? RF_FILTERS : 0) |
+    (needsSlotArray ? RF_SLOTS : 0) |
+    (hasDisposers ? RF_DISPOSERS : 0) |
+    (needsErrorBoundary ? RF_ERROR_BOUNDARY : 0);
 
   let handler: RouteHandler;
 
-  if (
-    !needsErrorBoundary &&
-    !needsSlotArray &&
-    !hasDisposers &&
-    guardLen === 0 &&
-    valLen === 0 &&
-    mwLen === 0 &&
-    icLen === 0 &&
-    (isPlainSettler || isStatusOnlySettler)
-  ) {
+  if (routeFlags === 0 && (isPlainSettler || isStatusOnlySettler)) {
     if (isPlainSettler) {
       handler = buildFusedPlainHandler(
         singletonController,
@@ -240,6 +282,67 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
       );
       handler = (ctx: RouteContext) => finishStatus(ctx, runDirect(ctx), status);
     }
+  } else if (routeFlags === RF_VALIDATORS && valLen === 1 && isPlainSettler) {
+    const v0 = compiledValidators[0]!;
+    const runDirect = buildFusedAction(
+      singletonController,
+      controllerResolver,
+      protoMethod,
+      effectiveParams,
+      invokeMethod,
+    );
+    handler = (ctx: RouteContext) => {
+      const outcome = v0(ctx);
+      if (outcome === undefined) return finishPlain(ctx, runDirect(ctx));
+      if (outcome === VALIDATION_ABORTED) return undefined;
+      return finishAsyncValidatedPlain(outcome, ctx, runDirect);
+    };
+  } else if (routeFlags === RF_SLOTS_ONLY) {
+    const runDirect = buildFusedAction(
+      singletonController,
+      controllerResolver,
+      protoMethod,
+      effectiveParams,
+      invokeMethod,
+    );
+    handler = isPlainSettler
+      ? (ctx: RouteContext) => {
+          const slots = createSlots();
+          if (fullCtxSlotId !== undefined) slots[fullCtxSlotId] = ctx;
+          return finishPlain(ctx, runDirect(ctx, slots));
+        }
+      : (ctx: RouteContext) => {
+          const slots = createSlots();
+          if (fullCtxSlotId !== undefined) slots[fullCtxSlotId] = ctx;
+          const result = runDirect(ctx, slots);
+          if (isPromiseLike(result)) return settleAsyncWithMeta(result, ctx, settle);
+          return settle(ctx, result);
+        };
+  } else if (routeFlags === RF_SLOTS_AND_DISPOSERS) {
+    const runDirect = buildFusedAction(
+      singletonController,
+      controllerResolver,
+      protoMethod,
+      effectiveParams,
+      invokeMethod,
+    );
+    handler = (ctx: RouteContext) => {
+      const slots = createSlots();
+      if (fullCtxSlotId !== undefined) slots[fullCtxSlotId] = ctx;
+      let settled: unknown;
+      try {
+        const result = runDirect(ctx, slots);
+        if (isPromiseLike(result)) {
+          return settleAsyncWithDispose(result, ctx, slots, settle, disposeSlots);
+        }
+        settled = settle(ctx, result);
+      } catch (err) {
+        return disposeAfterPrimaryError(slots, disposeSlots, err);
+      }
+      const d = disposeSlots(slots);
+      if (d !== undefined && isPromiseLike(d)) return waitDisposeAndReturn(d, settled);
+      return settled;
+    };
   } else {
     const guardsNeedSlots = compiledGuards.some((g) => g.needsSlots);
     const filtersNeedSlots = compiledFilters.some((f) => f.needsSlots);

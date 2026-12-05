@@ -10,7 +10,6 @@ import {
   buildClassThunk,
   buildFactoryThunk,
   getRecordDisposerKind,
-  invalidateScopedView,
   isTokenPotentiallyDisposable,
   makeContainerArgResolver,
   wrapTransientDisposable,
@@ -483,30 +482,52 @@ export function compileRoutePlanForGraph(
         state.hasRouteTransientDisposers,
       )
     : noopDispose;
-  const disposeLocal: SlotDisposerFn = hasCompactDisposers
-    ? (slots: unknown[]): void | Promise<void> => {
-        if (!Array.isArray(slots) || DISPOSED_SLOT_ARRAYS.has(slots)) return undefined;
-        try {
-          const res = compiledDisposer(slots);
-          if (res !== undefined && typeof res.then === 'function') {
-            return res.finally(() => {
-              slots.fill(uninitialized);
-              DISPOSED_SLOT_ARRAYS.add(slots);
-              invalidateScopedView(slots);
-            });
-          }
-          slots.fill(uninitialized);
-          DISPOSED_SLOT_ARRAYS.add(slots);
-          invalidateScopedView(slots);
-          return undefined;
-        } catch (err) {
-          slots.fill(uninitialized);
-          DISPOSED_SLOT_ARRAYS.add(slots);
-          invalidateScopedView(slots);
-          throw err;
+  let disposeLocal: SlotDisposerFn;
+  if (!hasCompactDisposers) {
+    disposeLocal = noopDispose;
+  } else if (
+    !state.hasDelayedRequest &&
+    !state.hasRouteTransientDisposers &&
+    localNextSlot === routeDisposableSlotIds.length
+  ) {
+    disposeLocal = compiledDisposer;
+  } else if (!state.hasDelayedRequest) {
+    disposeLocal = (slots: unknown[]): void | Promise<void> => {
+      try {
+        const res = compiledDisposer(slots);
+        if (res !== undefined && typeof res.then === 'function') {
+          return res.finally(() => {
+            slots.fill(uninitialized);
+          });
         }
+        slots.fill(uninitialized);
+        return undefined;
+      } catch (err) {
+        slots.fill(uninitialized);
+        throw err;
       }
-    : noopDispose;
+    };
+  } else {
+    disposeLocal = (slots: unknown[]): void | Promise<void> => {
+      if (!Array.isArray(slots) || DISPOSED_SLOT_ARRAYS.has(slots)) return undefined;
+      try {
+        const res = compiledDisposer(slots);
+        if (res !== undefined && typeof res.then === 'function') {
+          return res.finally(() => {
+            slots.fill(uninitialized);
+            DISPOSED_SLOT_ARRAYS.add(slots);
+          });
+        }
+        slots.fill(uninitialized);
+        DISPOSED_SLOT_ARRAYS.add(slots);
+        return undefined;
+      } catch (err) {
+        slots.fill(uninitialized);
+        DISPOSED_SLOT_ARRAYS.add(slots);
+        throw err;
+      }
+    };
+  }
 
   return Object.freeze<CompiledRoutePlan>({
     mode,

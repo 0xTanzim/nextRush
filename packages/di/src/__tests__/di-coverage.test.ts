@@ -1129,4 +1129,128 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(getServiceType(SvcStage3)).toBe('service');
     expect(getServiceType(RepoStage3)).toBe('repository');
   });
+
+  it('covers Plan C mixed disposable + non-disposable sync/async/throwing disposal without WeakSet', async () => {
+    const c = createContainer();
+    let disposedCount = 0;
+
+    @Service({ scope: 'request' })
+    class SharedNonDisp {
+      id = 1;
+    }
+
+    @Service({ scope: 'request' })
+    class SyncDisp {
+      onRequestEnd() {
+        disposedCount++;
+      }
+    }
+
+    @Service({ scope: 'request' })
+    class AsyncDisp {
+      async onRequestEnd() {
+        disposedCount++;
+      }
+    }
+
+    @Service({ scope: 'request' })
+    class ThrowDisp {
+      onRequestEnd() {
+        throw new Error('compact boom');
+      }
+    }
+
+    class MixedSyncCtrl {
+      static readonly inject = [SharedNonDisp, SharedNonDisp, SyncDisp] as const;
+      constructor(
+        readonly a: SharedNonDisp,
+        readonly b: SharedNonDisp,
+        readonly d: SyncDisp,
+      ) {}
+    }
+
+    class MixedAsyncCtrl {
+      static readonly inject = [SharedNonDisp, SharedNonDisp, AsyncDisp] as const;
+      constructor(
+        readonly a: SharedNonDisp,
+        readonly b: SharedNonDisp,
+        readonly d: AsyncDisp,
+      ) {}
+    }
+
+    class MixedThrowCtrl {
+      static readonly inject = [SharedNonDisp, SharedNonDisp, ThrowDisp] as const;
+      constructor(
+        readonly a: SharedNonDisp,
+        readonly b: SharedNonDisp,
+        readonly d: ThrowDisp,
+      ) {}
+    }
+
+    for (const cls of [SharedNonDisp, SyncDisp, AsyncDisp, ThrowDisp, MixedSyncCtrl, MixedAsyncCtrl, MixedThrowCtrl]) {
+      c.register(cls, { useClass: cls });
+    }
+
+    const compiled = c.compile();
+
+    const pSync = compiled.compileRoutePlan([MixedSyncCtrl]);
+    const s1 = pSync.createSlots();
+    pSync.getResolver(MixedSyncCtrl)(s1);
+    expect(pSync.disposeSlots(s1)).toBeUndefined();
+
+    const pAsync = compiled.compileRoutePlan([MixedAsyncCtrl]);
+    const s2 = pAsync.createSlots();
+    pAsync.getResolver(MixedAsyncCtrl)(s2);
+    await pAsync.disposeSlots(s2);
+
+    const pThrow = compiled.compileRoutePlan([MixedThrowCtrl]);
+    const s3 = pThrow.createSlots();
+    pThrow.getResolver(MixedThrowCtrl)(s3);
+    expect(() => pThrow.disposeSlots(s3)).toThrow('compact boom');
+
+    expect(disposedCount).toBe(2);
+
+    // Delayed request cycle with async & throwing disposer -> hits DISPOSED_SLOT_ARRAYS branches
+    const c2 = createContainer();
+    @Service({ scope: 'request' })
+    class CycA {
+      static readonly inject = [delay(() => CycB)] as const;
+      constructor(readonly b: unknown) {}
+      async onRequestEnd() {
+        disposedCount++;
+      }
+    }
+    @Service({ scope: 'request' })
+    class CycB {
+      static readonly inject = [CycA] as const;
+      constructor(readonly a: CycA) {}
+    }
+    @Service({ scope: 'request' })
+    class CycThrowA {
+      static readonly inject = [delay(() => CycThrowB)] as const;
+      constructor(readonly b: unknown) {}
+      onRequestEnd() {
+        throw new Error('cyc boom');
+      }
+    }
+    @Service({ scope: 'request' })
+    class CycThrowB {
+      static readonly inject = [CycThrowA] as const;
+      constructor(readonly a: CycThrowA) {}
+    }
+    for (const cls of [CycA, CycB, CycThrowA, CycThrowB]) {
+      c2.register(cls, { useClass: cls });
+    }
+    const comp2 = c2.compile();
+    const pCyc = comp2.compileRoutePlan([CycA]);
+    const cs1 = pCyc.createSlots();
+    pCyc.getResolver(CycA)(cs1);
+    await pCyc.disposeSlots(cs1);
+    expect(pCyc.disposeSlots(cs1)).toBeUndefined();
+
+    const pCycT = comp2.compileRoutePlan([CycThrowA]);
+    const cs2 = pCycT.createSlots();
+    pCycT.getResolver(CycThrowA)(cs2);
+    expect(() => pCycT.disposeSlots(cs2)).toThrow('cyc boom');
+  });
 });

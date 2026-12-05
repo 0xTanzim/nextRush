@@ -2176,4 +2176,318 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     );
     await routes.get('GET /b-tail/ctx-only-nonfn')!(makeCtx({}));
   });
+
+  it('covers bitwise RF_SLOTS_ONLY/RF_SLOTS_AND_DISPOSERS and Object.prototype key fallback branches', async () => {
+    const { app, routes } = createRouterHarness();
+    let asyncDisposed = false;
+
+    @Service({ scope: 'request' })
+    class ReqLeaf {
+      v = 1;
+    }
+
+    @Service({ scope: 'request' })
+    class ReqLeaf2 {
+      v = 2;
+    }
+
+    @Service({ scope: 'request' })
+    class ReqLeaf3 {
+      v = 3;
+    }
+
+    @Service({ scope: 'request' })
+    class ReqMidA {
+      static readonly inject = [ReqLeaf, ReqLeaf2, ReqLeaf3] as const;
+      constructor(
+        readonly l: ReqLeaf,
+        readonly l2: ReqLeaf2,
+        readonly l3: ReqLeaf3,
+      ) {}
+    }
+
+    @Service({ scope: 'request' })
+    class ReqMidB {
+      static readonly inject = [ReqLeaf, ReqLeaf2, ReqLeaf3] as const;
+      constructor(
+        readonly l: ReqLeaf,
+        readonly l2: ReqLeaf2,
+        readonly l3: ReqLeaf3,
+      ) {}
+    }
+
+    @Service({ scope: 'request' })
+    class ReqMidC {
+      static readonly inject = [ReqLeaf, ReqLeaf2, ReqLeaf3] as const;
+      constructor(
+        readonly l: ReqLeaf,
+        readonly l2: ReqLeaf2,
+        readonly l3: ReqLeaf3,
+      ) {}
+    }
+
+    @Service({ scope: 'request' })
+    class ReqDispThrow implements OnRequestEnd {
+      onRequestEnd() {
+        throw new Error('dispose boom');
+      }
+    }
+
+    @Service({ scope: 'request' })
+    class ReqDispAsync implements OnRequestEnd {
+      async onRequestEnd() {
+        asyncDisposed = true;
+      }
+    }
+
+    @Service({ scope: 'request' })
+    class ReqDispAsyncReject implements OnRequestEnd {
+      async onRequestEnd() {
+        throw new Error('async dispose boom');
+      }
+    }
+
+    @Controller('/bw-tail')
+    class BwSingletonCtrl {
+      @Get('/shadow/:toString')
+      shadowed(@Param('toString') p: unknown, @Query('toString') q: unknown) {
+        return { p, q };
+      }
+
+      @Get('/shadow-p/:toString')
+      shadowP(@Param('toString') p: unknown) {
+        return { p };
+      }
+
+      @Get('/shadow-q')
+      shadowQ(@Query('toString') q: unknown) {
+        return { q };
+      }
+
+      @Get('/guarded-shadow-p/:toString')
+      @UseGuard(() => true)
+      guardedShadowP(@Param('toString') p: unknown) {
+        return { p };
+      }
+
+      @Get('/guarded-shadow-q')
+      @UseGuard(() => true)
+      guardedShadowQ(@Query('toString') q: unknown) {
+        return { q };
+      }
+
+      @Get('/quad/:id')
+      quad(@Param('id') id: string, @Query('q') q: string, @Header('x-h') h: unknown, @Ctx() c: RouteContext) {
+        return { id, q, h, m: c.method };
+      }
+
+      @Put('/put-shadow/:id')
+      putShadow(@Param('id') id: string, @Body('toString') b: unknown, @Header('x-h') h: unknown) {
+        return { id, b, h };
+      }
+
+      @Put('/put-fast/:id')
+      putFast(@Param('id') id: string, @Body('name') b: unknown, @Header('x-h') h: unknown) {
+        return { id, b, h };
+      }
+
+      @Put('/put-full/:id')
+      putFull(@Param('id') id: string, @Body() b: unknown, @Header('x-h') h: unknown) {
+        return { id, b, h };
+      }
+
+      @Get('/quad-guarded/:id')
+      @UseGuard(() => true)
+      quadGuarded(@Param('id') id: string, @Query('q') q: string, @Header('x-h') h: unknown, @Ctx() c: RouteContext) {
+        return { id, q, h, m: c.method };
+      }
+
+      @Post('/val-async')
+      @Validate({
+        '~standard': {
+          version: 1,
+          vendor: 'test',
+          async validate(v: unknown) {
+            if (typeof v === 'object' && v !== null && 'ok' in v) return { value: v };
+            return { issues: [{ message: 'bad', path: ['ok'] }] };
+          },
+        },
+      })
+      valAsync(@Body() b: unknown) {
+        return { b };
+      }
+    }
+
+    @Controller('/bw-slots')
+    class BwSlotsCtrl {
+      static readonly inject = [ReqMidA, ReqMidB, ROUTE_CONTEXT, CONTAINER] as const;
+      constructor(
+        readonly a: ReqMidA,
+        readonly b: ReqMidB,
+        readonly ctx: RouteContext,
+        readonly ctr: unknown,
+      ) {}
+
+      @Get('/async-status')
+      @HttpCode(201)
+      async asyncStatus() {
+        return { ok: true };
+      }
+
+      @Get('/sync-status')
+      @HttpCode(202)
+      syncStatus() {
+        return { ok: true };
+      }
+    }
+
+    @Controller('/bw-disp')
+    class BwDispErrCtrl {
+      static readonly inject = [ReqDispThrow] as const;
+      constructor(readonly d: ReqDispThrow) {}
+
+      @Get('/boom')
+      boom() {
+        throw new Error('primary boom');
+      }
+    }
+
+    @Controller('/bw-slots-noctx')
+    class BwSlotsNoCtxCtrl {
+      static readonly inject = [ReqMidA, ReqMidB, ReqMidC] as const;
+      constructor(
+        readonly a: ReqMidA,
+        readonly b: ReqMidB,
+        readonly c: ReqMidC,
+      ) {}
+
+      @Get('/plain')
+      plain() {
+        return { ok: true };
+      }
+
+      @Get('/status')
+      @HttpCode(201)
+      status() {
+        return { ok: true };
+      }
+
+      @Get('/async-status')
+      @HttpCode(202)
+      async asyncStatus() {
+        return { ok: true };
+      }
+
+      @Get('/req-shadow/:toString')
+      reqShadow(@Param('toString') p: unknown) {
+        return { p };
+      }
+    }
+
+    @Controller('/bw-disp-async')
+    class BwDispAsyncCtrl {
+      static readonly inject = [ReqDispAsync, ROUTE_CONTEXT] as const;
+      constructor(
+        readonly d: ReqDispAsync,
+        readonly ctx: RouteContext,
+      ) {}
+
+      @Get('/ok')
+      ok() {
+        return { ok: true };
+      }
+
+      @Get('/async-ok')
+      async asyncOk() {
+        return { ok: true };
+      }
+
+      @Get('/bad/:id')
+      bad(@Param('id') id: string) {
+        return { id };
+      }
+    }
+
+    @Controller('/bw-disp-async-err')
+    class BwDispAsyncErrCtrl {
+      static readonly inject = [ReqDispAsyncReject] as const;
+      constructor(readonly d: ReqDispAsyncReject) {}
+
+      @Get('/boom')
+      boom() {
+        throw new Error('primary sync boom');
+      }
+    }
+
+    @Controller('/bw-tree')
+    class BwTreeCtrl {
+      static readonly inject = [ReqLeaf] as const;
+      constructor(readonly l: ReqLeaf) {}
+      @Get('/shadow/:toString')
+      shadow(@Param('toString') p: unknown) {
+        return { p };
+      }
+    }
+
+    registerControllers(
+      app,
+      [BwSingletonCtrl, BwSlotsCtrl, BwSlotsNoCtxCtrl, BwTreeCtrl, BwDispErrCtrl, BwDispAsyncCtrl, BwDispAsyncErrCtrl],
+      {
+        providers: [
+          ReqLeaf,
+          ReqLeaf2,
+          ReqLeaf3,
+          ReqMidA,
+          ReqMidB,
+          ReqMidC,
+          ReqDispThrow,
+          ReqDispAsync,
+          ReqDispAsyncReject,
+        ],
+      },
+    );
+
+    const sRes = await routes.get('GET /bw-tail/shadow/:toString')!(
+      makeCtx({ params: {}, query: {} }),
+    );
+    expect(sRes).toBeDefined();
+    await routes.get('GET /bw-tail/shadow-p/:toString')!(makeCtx({ params: { toString: 'x' } }));
+    await routes.get('GET /bw-tail/shadow-q')!(makeCtx({ query: null as unknown as Record<string, string> }));
+    await routes.get('GET /bw-tail/guarded-shadow-p/:toString')!(makeCtx({ params: { toString: 'y' } }));
+    await routes.get('GET /bw-tail/guarded-shadow-q')!(makeCtx({ query: { toString: 'z' } }));
+
+    await routes.get('GET /bw-tail/quad/:id')!(
+      makeCtx({ params: { id: '7' }, query: { q: 'hi' }, headers: { 'x-h': 'v' } }),
+    );
+    await routes.get('GET /bw-tail/quad/:id')!(
+      makeCtx({ params: null as unknown as Record<string, string>, query: null as unknown as Record<string, string>, headers: { 'x-h': 'v' }, get: undefined }),
+    );
+    await routes.get('PUT /bw-tail/put-shadow/:id')!(
+      makeCtx({ params: { id: '1' }, body: { toString: 'ok' }, headers: { 'x-h': 'v' }, get: undefined }),
+    );
+    await routes.get('PUT /bw-tail/put-fast/:id')!(
+      makeCtx({ params: { id: '1' }, body: { name: 'ok' }, headers: { 'x-h': 'v' } }),
+    );
+    await routes.get('PUT /bw-tail/put-full/:id')!(
+      makeCtx({ params: { id: '1' }, body: { name: 'ok' }, headers: { 'x-h': 'v' } }),
+    );
+    await routes.get('GET /bw-tail/quad-guarded/:id')!(
+      makeCtx({ params: { id: '7' }, query: { q: 'hi' }, headers: { 'x-h': 'v' } }),
+    );
+    await routes.get('POST /bw-tail/val-async')!(makeCtx({ body: { ok: 1 } }));
+    await routes.get('POST /bw-tail/val-async')!(makeCtx({ body: {} }));
+    await routes.get('GET /bw-slots/async-status')!(makeCtx({}));
+    await routes.get('GET /bw-slots/sync-status')!(makeCtx({}));
+    await routes.get('GET /bw-slots-noctx/plain')!(makeCtx({}));
+    await routes.get('GET /bw-slots-noctx/status')!(makeCtx({}));
+    await routes.get('GET /bw-slots-noctx/async-status')!(makeCtx({}));
+    await routes.get('GET /bw-slots-noctx/req-shadow/:toString')!(makeCtx({ params: { toString: 'ok' } }));
+    await routes.get('GET /bw-tree/shadow/:toString')!(makeCtx({ params: { toString: 'ok' } }));
+    expect(() => routes.get('GET /bw-disp/boom')!(makeCtx({}))).toThrow();
+    await expect(routes.get('GET /bw-disp-async-err/boom')!(makeCtx({}))).rejects.toThrow();
+    await routes.get('GET /bw-disp-async/ok')!(makeCtx({}));
+    await routes.get('GET /bw-disp-async/async-ok')!(makeCtx({}));
+    await routes.get('GET /bw-disp-async/bad/:id')!(makeCtx({ params: { id: '9' } }));
+    expect(asyncDisposed).toBe(true);
+  });
 });

@@ -22,11 +22,25 @@ function isDeniedKey(key: string): boolean {
   return key === '__proto__' || key === 'constructor' || key === 'prototype';
 }
 
-function extractOwnKey(obj: unknown, key: string): unknown {
-  if (isDeniedKey(key)) return undefined;
-  return typeof obj === 'object' && obj !== null && Object.hasOwn(obj, key)
+function isUnshadowedPlainKey(key: string): boolean {
+  return !isDeniedKey(key) && !(key in Object.prototype);
+}
+
+function extractUnshadowedKey(obj: unknown, key: string): unknown {
+  return typeof obj === 'object' && obj !== null
     ? (obj as Record<string, unknown>)[key]
     : undefined;
+}
+
+function extractSafeOwnKey(obj: unknown, key: string): unknown {
+  if (typeof obj !== 'object' || obj === null) return undefined;
+  const val = (obj as Record<string, unknown>)[key];
+  return val !== undefined && Object.hasOwn(obj, key) ? val : undefined;
+}
+
+function extractOwnKey(obj: unknown, key: string): unknown {
+  if (isDeniedKey(key)) return undefined;
+  return extractSafeOwnKey(obj, key);
 }
 
 function extractBodyKey(raw: unknown, key: string): unknown {
@@ -124,14 +138,18 @@ export function buildSyncParamExtractor(desc: ParamDescriptor): SyncExtractor {
       if (desc.key !== undefined) {
         if (isDeniedKey(desc.key)) return UNDEFINED_EXTRACTOR;
         const key = desc.key;
-        return (ctx) => extractOwnKey(ctx.params, key);
+        return isUnshadowedPlainKey(key)
+          ? (ctx) => extractUnshadowedKey(ctx.params, key)
+          : (ctx) => extractSafeOwnKey(ctx.params, key);
       }
       return PARAMS_EXTRACTOR;
     case 'query':
       if (desc.key !== undefined) {
         if (isDeniedKey(desc.key)) return UNDEFINED_EXTRACTOR;
         const key = desc.key;
-        return (ctx) => extractOwnKey(ctx.query, key);
+        return isUnshadowedPlainKey(key)
+          ? (ctx) => extractUnshadowedKey(ctx.query, key)
+          : (ctx) => extractSafeOwnKey(ctx.query, key);
       }
       return QUERY_EXTRACTOR;
     case 'header':
@@ -193,7 +211,9 @@ export function buildMethodInvoker(
       if (p0.key !== undefined) {
         if (isDeniedKey(p0.key)) return (ctrl) => methodFn.call(ctrl, undefined);
         const k = p0.key;
-        return (ctrl, ctx) => methodFn.call(ctrl, extractOwnKey(ctx.params, k));
+        return isUnshadowedPlainKey(k)
+          ? (ctrl, ctx) => methodFn.call(ctrl, extractUnshadowedKey(ctx.params, k))
+          : (ctrl, ctx) => methodFn.call(ctrl, extractSafeOwnKey(ctx.params, k));
       }
       return (ctrl, ctx) => methodFn.call(ctrl, ctx.params);
     }
@@ -201,7 +221,9 @@ export function buildMethodInvoker(
       if (p0.key !== undefined) {
         if (isDeniedKey(p0.key)) return (ctrl) => methodFn.call(ctrl, undefined);
         const k = p0.key;
-        return (ctrl, ctx) => methodFn.call(ctrl, extractOwnKey(ctx.query, k));
+        return isUnshadowedPlainKey(k)
+          ? (ctrl, ctx) => methodFn.call(ctrl, extractUnshadowedKey(ctx.query, k))
+          : (ctrl, ctx) => methodFn.call(ctrl, extractSafeOwnKey(ctx.query, k));
       }
       return (ctrl, ctx) => methodFn.call(ctrl, ctx.query);
     }
@@ -475,12 +497,16 @@ export function buildFusedAction(
       if (p0.source === 'param' && p0.key !== undefined) {
         if (isDeniedKey(p0.key)) return () => protoMethod.call(singletonController, undefined);
         const k = p0.key;
-        return (ctx) => protoMethod.call(singletonController, extractOwnKey(ctx.params, k));
+        return isUnshadowedPlainKey(k)
+          ? (ctx) => protoMethod.call(singletonController, extractUnshadowedKey(ctx.params, k))
+          : (ctx) => protoMethod.call(singletonController, extractSafeOwnKey(ctx.params, k));
       }
       if (p0.source === 'query' && p0.key !== undefined) {
         if (isDeniedKey(p0.key)) return () => protoMethod.call(singletonController, undefined);
         const k = p0.key;
-        return (ctx) => protoMethod.call(singletonController, extractOwnKey(ctx.query, k));
+        return isUnshadowedPlainKey(k)
+          ? (ctx) => protoMethod.call(singletonController, extractUnshadowedKey(ctx.query, k))
+          : (ctx) => protoMethod.call(singletonController, extractSafeOwnKey(ctx.query, k));
       }
       if (p0.source === 'ctx') {
         return (ctx) => protoMethod.call(singletonController, ctx);
@@ -559,6 +585,7 @@ export function buildFusedAction(
       ) {
         const k0 = p0.key;
         const bKey = p1.key;
+        const fastBodyKey = bKey !== undefined && isUnshadowedPlainKey(bKey);
         const hKey = p2.key.toLowerCase();
         const e0: SyncExtractor = (ctx) => ctx.params[k0];
         const e2: SyncExtractor = (ctx) =>
@@ -583,13 +610,31 @@ export function buildFusedAction(
             );
           }
           const hVal = typeof ctx.get === 'function' ? ctx.get(hKey) : ctx.headers[hKey];
-          return protoMethod.call(
-            singletonController,
-            ctx.params[k0],
-            bKey === undefined ? raw : extractBodyKey(raw, bKey),
-            hVal,
-          );
+          const bVal =
+            bKey === undefined
+              ? raw
+              : fastBodyKey
+                ? extractUnshadowedKey(raw, bKey)
+                : extractBodyKey(raw, bKey);
+          return protoMethod.call(singletonController, ctx.params[k0], bVal, hVal);
         };
+      }
+    }
+    if (params.length === 4) {
+      const ordered = new Array<ParamDescriptor | undefined>(4);
+      let hasBody = false;
+      for (let i = 0; i < 4; i++) {
+        const p = params[i]!;
+        if (p.source === 'body') hasBody = true;
+        if (p.index >= 0 && p.index < 4) ordered[p.index] = p;
+      }
+      if (!hasBody && ordered[0] && ordered[1] && ordered[2] && ordered[3]) {
+        const e0 = buildSyncParamExtractor(ordered[0]);
+        const e1 = buildSyncParamExtractor(ordered[1]);
+        const e2 = buildSyncParamExtractor(ordered[2]);
+        const e3 = buildSyncParamExtractor(ordered[3]);
+        return (ctx) =>
+          protoMethod.call(singletonController, e0(ctx), e1(ctx), e2(ctx), e3(ctx));
       }
     }
     return (ctx) => invokeMethod(singletonController, ctx);
@@ -604,7 +649,11 @@ export function buildFusedAction(
     !isDeniedKey(params[0]!.key)
   ) {
     const k = params[0]!.key;
-    return (ctx, slots) => protoMethod.call(resolveCtrl(slots, ctx), extractOwnKey(ctx.params, k));
+    return isUnshadowedPlainKey(k)
+      ? (ctx, slots) =>
+          protoMethod.call(resolveCtrl(slots, ctx), extractUnshadowedKey(ctx.params, k))
+      : (ctx, slots) =>
+          protoMethod.call(resolveCtrl(slots, ctx), extractSafeOwnKey(ctx.params, k));
   }
   return (ctx, slots) => invokeMethod(resolveCtrl(slots, ctx), ctx);
 }
@@ -633,16 +682,34 @@ export function buildFusedPlainHandler(
           return (ctx) => finishPlain(ctx, protoMethod.call(singletonController, undefined));
         }
         const k = p0.key;
-        return (ctx) =>
-          finishPlain(ctx, protoMethod.call(singletonController, extractOwnKey(ctx.params, k)));
+        return isUnshadowedPlainKey(k)
+          ? (ctx) =>
+              finishPlain(
+                ctx,
+                protoMethod.call(singletonController, extractUnshadowedKey(ctx.params, k)),
+              )
+          : (ctx) =>
+              finishPlain(
+                ctx,
+                protoMethod.call(singletonController, extractSafeOwnKey(ctx.params, k)),
+              );
       }
       if (p0.source === 'query' && p0.key !== undefined) {
         if (isDeniedKey(p0.key)) {
           return (ctx) => finishPlain(ctx, protoMethod.call(singletonController, undefined));
         }
         const k = p0.key;
-        return (ctx) =>
-          finishPlain(ctx, protoMethod.call(singletonController, extractOwnKey(ctx.query, k)));
+        return isUnshadowedPlainKey(k)
+          ? (ctx) =>
+              finishPlain(
+                ctx,
+                protoMethod.call(singletonController, extractUnshadowedKey(ctx.query, k)),
+              )
+          : (ctx) =>
+              finishPlain(
+                ctx,
+                protoMethod.call(singletonController, extractSafeOwnKey(ctx.query, k)),
+              );
       }
       if (p0.source === 'ctx') {
         return (ctx) => finishPlain(ctx, protoMethod.call(singletonController, ctx));
@@ -670,6 +737,45 @@ export function buildFusedPlainHandler(
         };
       }
     }
+    if (params.length === 4) {
+      const ordered = new Array<ParamDescriptor | undefined>(4);
+      for (let i = 0; i < 4; i++) {
+        const p = params[i]!;
+        if (p.index >= 0 && p.index < 4) ordered[p.index] = p;
+      }
+      const p0 = ordered[0];
+      const p1 = ordered[1];
+      const p2 = ordered[2];
+      const p3 = ordered[3];
+      if (
+        p0?.source === 'param' &&
+        p0.key !== undefined &&
+        isUnshadowedPlainKey(p0.key) &&
+        p1?.source === 'query' &&
+        p1.key !== undefined &&
+        isUnshadowedPlainKey(p1.key) &&
+        p2?.source === 'header' &&
+        p2.key !== undefined &&
+        p3?.source === 'ctx'
+      ) {
+        const k0 = p0.key;
+        const k1 = p1.key;
+        const h2 = p2.key.toLowerCase();
+        return (ctx) => {
+          const hVal = typeof ctx.get === 'function' ? ctx.get(h2) : ctx.headers[h2];
+          return finishPlain(
+            ctx,
+            protoMethod.call(
+              singletonController,
+              extractUnshadowedKey(ctx.params, k0),
+              extractUnshadowedKey(ctx.query, k1),
+              hVal,
+              ctx,
+            ),
+          );
+        };
+      }
+    }
     const runDirect = buildFusedAction(
       singletonController,
       undefined,
@@ -689,8 +795,11 @@ export function buildFusedPlainHandler(
     !isDeniedKey(params[0]!.key)
   ) {
     const k = params[0]!.key;
-    return (ctx) =>
-      finishPlain(ctx, protoMethod.call(resolveCtrl(undefined, ctx), extractOwnKey(ctx.params, k)));
+    return isUnshadowedPlainKey(k)
+      ? (ctx) =>
+          finishPlain(ctx, protoMethod.call(resolveCtrl(undefined, ctx), extractUnshadowedKey(ctx.params, k)))
+      : (ctx) =>
+          finishPlain(ctx, protoMethod.call(resolveCtrl(undefined, ctx), extractSafeOwnKey(ctx.params, k)));
   }
   return (ctx) => finishPlain(ctx, invokeMethod(resolveCtrl(undefined, ctx), ctx));
 }
