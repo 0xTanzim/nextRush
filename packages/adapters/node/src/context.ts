@@ -18,23 +18,30 @@ import {
   WebContextBase,
   type WebStreamRunners,
 } from '@nextrush/runtime';
-import { runNDJSONStream, runSSEStream, runTextStream } from '@nextrush/stream';
-import type {
-  AdapterContext,
-  BodySource,
-  IncomingHeaders,
-  NodeStreamLike,
-  ProxyTrust,
-  RawHttp,
-  ResponseBody,
-  ResponseOptions,
-  Runtime,
-  WebStreamLike,
+let cachedNodeStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
+const NODE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
+  (cachedNodeStreams ??= import('@nextrush/stream').then(
+    (m) => (cachedNodeStreams = m as unknown as WebStreamRunners)
+  ));
+
+const STREAM_SINK_KEY = Symbol.for('nr.streamSink');
+import {
+  hdrBit,
+  type AdapterContext,
+  type BodySource,
+  type IncomingHeaders,
+  type NodeStreamLike,
+  type ProxyTrust,
+  type RawHttp,
+  type ResponseBody,
+  type ResponseOptions,
+  type Runtime,
+  type WebStreamLike,
 } from '@nextrush/types';
 import { ServerResponse, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
 import { pipeline } from 'node:stream';
 import { createEmptyBodySource, NodeBodySource } from './body-source';
-import { pumpWebStreamToRes } from './stream-pump';
+import { createNodeStreamSink, pumpWebStreamToRes, type NodeStreamSink } from './stream-pump';
 
 type NodeRawHttp = RawHttp<IncomingMessage, ServerResponse>;
 
@@ -47,11 +54,7 @@ export interface NodeContextOptions {
   proxy?: ProxyTrust;
 }
 
-const NODE_STREAMS = Object.freeze({
-  runTextStream,
-  runSSEStream,
-  runNDJSONStream,
-}) as unknown as WebStreamRunners;
+
 
 const NEXTRUSH_DRAIN_WH = Symbol.for('nextrush.drainWriteHead');
 export const DRAIN_STATE_KEY = Symbol.for('nextrush.drainState');
@@ -127,10 +130,6 @@ function isNativeWriteHead(res: ServerResponse): boolean {
 /**
  * Node.js Context implementation sharing lazy state/query/middleware core via {@link WebContextBase}.
  */
-function hdrBit(field: string): number {
-  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
-}
-
 export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse> implements AdapterContext {
   declare private readonly _res: ServerResponse;
   declare private readonly _drain: DrainStateRef | undefined;
@@ -579,6 +578,13 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     const reader = source.getReader();
     this.applyRecordHead();
     return this._pumpWebStream(this._res, reader, false, true);
+  }
+
+  /** @internal */
+  [STREAM_SINK_KEY](): NodeStreamSink | undefined {
+    if (this.sendStream !== NodeContext.prototype.sendStream) return undefined;
+    if (this.responded || this._res.headersSent) return undefined;
+    return createNodeStreamSink(this._res, () => this.applyRecordHead());
   }
 
   protected override _setFastBatch(

@@ -21,7 +21,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as typesApi from '../index';
 
 // Runtime (value) exports — the only ones Object.keys() can see.
-import { BODY_READER, ContentType, HTTP_METHODS, HttpStatus, OUTGOING_RESPONSE, ROUTE_METADATA, SECURITY_AUDIT, DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE } from '../index';
+import { BODY_READER, ContentType, HTTP_METHODS, HttpStatus, OUTGOING_RESPONSE, ROUTE_METADATA, SECURITY_AUDIT, DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, hdrBit } from '../index';
 
 // Type-only exports — locked by assignability, not Object.keys().
 import type {
@@ -128,6 +128,8 @@ describe('Public API surface (runtime exports)', () => {
       // so `@nextrush/body-parser`, `@nextrush/runtime` and the Node adapter
       // share one symbol identity without a runtime dependency between them.
       'BODY_READER',
+      'SET_TRUSTED_HEADERS',
+      'hdrBit',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
@@ -141,6 +143,8 @@ describe('Public API surface (runtime exports)', () => {
     expect(typeof RESOLVED_PROMISE).toBe('object');
     expect(typeof SECURITY_AUDIT).toBe('symbol');
     expect(typeof BODY_READER).toBe('symbol');
+    expect(typeof SET_TRUSTED_HEADERS).toBe('symbol');
+    expect(typeof hdrBit).toBe('function');
   });
 });
 

@@ -28,6 +28,7 @@ export interface LambdaResponseStream {
   write(chunk: Uint8Array | string): boolean | undefined;
   end(): void;
   once?(event: string, listener: () => void): void;
+  off?(event: string, listener: () => void): void;
 }
 
 /** The status/header prelude written ahead of a streamed body. */
@@ -99,18 +100,50 @@ export function createLambdaStreamingHandler(
 
     if (response.body !== null) {
       const reader = response.body.getReader();
+      let failed = false;
+      let closed = false;
+      const onClosed = (): void => {
+        closed = true;
+        void reader.cancel().catch((): undefined => undefined);
+      };
+      out.once?.('close', onClosed);
+      out.once?.('error', onClosed);
       try {
         for (;;) {
+          if (closed) break;
           const { done, value } = await reader.read();
           if (done) break;
           const canContinue = out.write(value);
           if (canContinue === false && typeof out.once === 'function') {
             await new Promise<void>((resolve) => {
-              out.once?.('drain', resolve);
+              let settled = false;
+              const finish = (): void => {
+                if (settled) return;
+                settled = true;
+                out.off?.('drain', finish);
+                out.off?.('close', onAbort);
+                out.off?.('error', onAbort);
+                resolve();
+              };
+              const onAbort = (): void => {
+                closed = true;
+                finish();
+              };
+              out.once?.('drain', finish);
+              out.once?.('close', onAbort);
+              out.once?.('error', onAbort);
             });
           }
         }
+      } catch (err) {
+        failed = true;
+        throw err;
       } finally {
+        out.off?.('close', onClosed);
+        out.off?.('error', onClosed);
+        if (failed || closed) {
+          await reader.cancel().catch((): undefined => undefined);
+        }
         reader.releaseLock();
       }
     }

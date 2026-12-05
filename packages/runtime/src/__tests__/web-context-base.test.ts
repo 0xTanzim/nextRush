@@ -414,4 +414,23 @@ describe('WebContextBase bodyless stream (RFC-048)', () => {
     expect(await res.text()).toBe('');
     expect(cancelled).toBe(true);
   });
+
+  it('cancels sendStream() body on HEAD or 204 so detached producers never leak', async () => {
+    const ctx = makeContext({ url: 'http://localhost/sse', method: 'HEAD' });
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: 1\n\n'));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+
+    await ctx.sendStream(stream);
+    const res = ctx.getResponse();
+    expect(res.status).toBe(200);
+    expect(res.body).toBeNull();
+    expect(cancelled).toBe(true);
+  });
 });

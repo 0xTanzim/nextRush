@@ -8,7 +8,7 @@
  * @internal
  */
 
-import { createUniversalFetchHandler } from '@nextrush/runtime';
+import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
 import type {
   Container,
   Extension,
@@ -170,14 +170,34 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
  *
  * @internal
  */
+let cachedCoreStreams: WebStreamRunners | undefined;
+let loadingCoreStreams: Promise<WebStreamRunners> | undefined;
+
+const loadCoreStreams = (): WebStreamRunners | Promise<WebStreamRunners> => {
+  if (cachedCoreStreams !== undefined) return cachedCoreStreams;
+  if (loadingCoreStreams !== undefined) return loadingCoreStreams;
+  loadingCoreStreams = import('@nextrush/stream').then((m) => {
+    cachedCoreStreams = {
+      runTextStream: m.runTextStream as WebStreamRunners['runTextStream'],
+      runSSEStream: m.runSSEStream as WebStreamRunners['runSSEStream'],
+      runNDJSONStream: m.runNDJSONStream as WebStreamRunners['runNDJSONStream'],
+    };
+    return cachedCoreStreams;
+  });
+  return loadingCoreStreams;
+};
+
 export function getOrCreateFetchRunner(target: ApplicationBootTarget): UniversalFetchHandler {
   if ((target._flags & 2) === 0 && target.extensions.length === 0) {
     finalizeApplicationBoot(target);
     target._flags |= 1;
   }
+  const fetchOptions = target.options.fetch;
   return (target._fetchRunner ??= createUniversalFetchHandler(
     target as never,
-    target.options.fetch
+    fetchOptions?.streamRunners !== undefined
+      ? fetchOptions
+      : { ...fetchOptions, streamRunners: loadCoreStreams }
   ));
 }
 

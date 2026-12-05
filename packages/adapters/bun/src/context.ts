@@ -15,7 +15,7 @@
  * @packageDocumentation
  */
 
-import { getClientIp, getRuntime, WebContextBase } from '@nextrush/runtime';
+import { getClientIp, getRuntime, WebContextBase, type WebStreamRunners } from '@nextrush/runtime';
 import type { ProxyTrust } from '@nextrush/types';
 
 /**
@@ -33,7 +33,20 @@ import type { ProxyTrust } from '@nextrush/types';
  * const response = ctx.getResponse();
  * ```
  */
-const BUN_STREAMS = () => import('@nextrush/stream');
+let cachedBunStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
+const BUN_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
+  (cachedBunStreams ??= import('@nextrush/stream').then(
+    (m) => (cachedBunStreams = m as unknown as WebStreamRunners)
+  ));
+
+const STREAM_SINK_KEY = Symbol.for('nr.streamSink');
+const BUN_TEXT_ENCODER = new TextEncoder();
+const BUN_RESOLVED_VOID: Promise<void> = Promise.resolve();
+
+interface BunDirectController {
+  write(chunk: Uint8Array): number | Promise<number | undefined> | undefined;
+  close(reason?: unknown): void;
+}
 
 export type BunIpState = [proxy: ProxyTrust, server: ReturnType<typeof Bun.serve>];
 
@@ -95,6 +108,124 @@ export class BunContext extends WebContextBase {
       return;
     }
     super._setFastBatch(cold, names, values, mask, tpl);
+  }
+
+  /** @internal */
+  [STREAM_SINK_KEY](): unknown {
+    if (!IS_BUN || this.sendStream !== BunContext.prototype.sendStream) return undefined;
+    if (this.responded) return undefined;
+    let ctrl: BunDirectController | undefined;
+    let closed = false;
+    let started = false;
+    let sendPromise: Promise<void> | undefined;
+    let pullPromise: Promise<BunDirectController | undefined> | undefined;
+    let resolvePull: ((c: BunDirectController | undefined) => void) | undefined;
+    let resolveFinish: (() => void) | undefined;
+    const finishPromise = new Promise<void>((r) => {
+      resolveFinish = r;
+    });
+    let onCancelFn: (() => void) | undefined;
+
+    const ensureStarted = (): Promise<BunDirectController | undefined> | undefined => {
+      if (!started) {
+        started = true;
+        pullPromise = new Promise<BunDirectController | undefined>((r) => {
+          resolvePull = r;
+        });
+        const rs = new ReadableStream({
+          type: 'direct',
+          pull(directCtrl: BunDirectController) {
+            ctrl = directCtrl;
+            resolvePull?.(directCtrl);
+            return finishPromise;
+          },
+          cancel() {
+            closed = true;
+            resolvePull?.(undefined);
+            resolveFinish?.();
+            onCancelFn?.();
+          },
+        } as unknown as UnderlyingSource<Uint8Array>);
+        sendPromise = this.sendStream(rs);
+      }
+      return ctrl !== undefined ? undefined : pullPromise;
+    };
+
+    const write = (bytes: Uint8Array): Promise<void> => {
+      if (closed) {
+        const err = new Error('Cannot write to stream: client has disconnected.');
+        err.name = 'StreamAbortedError';
+        return Promise.reject(err);
+      }
+      if (ctrl === undefined) {
+        const waitPull = ensureStarted();
+        if (waitPull !== undefined) {
+          return waitPull.then((directCtrl) => {
+            if (closed || directCtrl === undefined) {
+              const err = new Error('Cannot write to stream: client has disconnected.');
+              err.name = 'StreamAbortedError';
+              return Promise.reject(err);
+            }
+            const res = directCtrl.write(bytes);
+            return res instanceof Promise ? res.then(() => undefined) : BUN_RESOLVED_VOID;
+          });
+        }
+      }
+      const res = ctrl!.write(bytes);
+      return res instanceof Promise ? res.then(() => undefined) : BUN_RESOLVED_VOID;
+    };
+
+    return {
+      writeBytes: write,
+      writeText: (text: string): Promise<void> => write(BUN_TEXT_ENCODER.encode(text)),
+      close: (): void => {
+        if (closed) return;
+        closed = true;
+        if (!started) {
+          started = true;
+          sendPromise = this.sendStream(
+            new ReadableStream({
+              start(c) {
+                c.close();
+              },
+            })
+          );
+          resolveFinish?.();
+          return;
+        }
+        try {
+          ctrl?.close();
+        } catch {
+          // Already closed by consumer.
+        }
+        resolveFinish?.();
+      },
+      error: (err: unknown): void => {
+        if (closed) return;
+        closed = true;
+        if (!started) {
+          resolveFinish?.();
+          return;
+        }
+        try {
+          ctrl?.close(err);
+        } catch {
+          // Already closed by consumer.
+        }
+        resolveFinish?.();
+      },
+      drive: async (run: () => Promise<void>, onCancel: () => void): Promise<void> => {
+        onCancelFn = onCancel;
+        try {
+          await run();
+        } finally {
+          resolveFinish?.();
+        }
+        if (sendPromise !== undefined) {
+          await sendPromise;
+        }
+      },
+    };
   }
 }
 

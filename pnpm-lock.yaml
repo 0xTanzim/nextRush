@@ -866,6 +866,9 @@ importers:
       '@nextrush/runtime':
         specifier: workspace:*
         version: link:../runtime
+      '@nextrush/stream':
+        specifier: workspace:*
+        version: link:../stream
       '@nextrush/types':
         specifier: workspace:*
         version: link:../types

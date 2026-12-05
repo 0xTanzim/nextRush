@@ -24,7 +24,11 @@ import {
   resolveGlobalWaitUntilContext,
   trackBackgroundPromise,
 } from './wait-until';
-import { WebContextBase, type WebStreamRunners } from './web-context-base';
+import {
+  WebContextBase,
+  type WebStreamRunners,
+  type WebStreamRunnersOrLoader,
+} from './web-context-base';
 
 /**
  * Host execution context interface (e.g. Cloudflare Workers, Vercel Edge).
@@ -70,8 +74,8 @@ export interface UniversalContextOptions {
   isProduction?: boolean;
   /** Explicit deployment platform override. */
   platform?: PlatformId;
-  /** Concrete stream runners for ctx.stream(), ctx.sse(), ctx.ndjson(). */
-  streamRunners?: WebStreamRunners;
+  /** Concrete stream runners or lazy loader for ctx.stream(), ctx.sse(), ctx.ndjson(). */
+  streamRunners?: WebStreamRunnersOrLoader;
 }
 
 /** Shared resolved void promise avoiding allocations on fallback stream runner calls. */

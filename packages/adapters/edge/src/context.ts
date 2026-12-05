@@ -25,6 +25,7 @@ import {
   resolveGlobalWaitUntilContext,
   trackBackgroundPromise,
   WebContextBase,
+  type WebStreamRunners,
 } from '@nextrush/runtime';
 import type { PlatformId, ProxyTrust } from '@nextrush/types';
 
@@ -42,7 +43,11 @@ export interface EdgeExecutionContext {
   passThroughOnException?(): void;
 }
 
-const EDGE_STREAMS = () => import('@nextrush/stream');
+let cachedEdgeStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
+const EDGE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
+  (cachedEdgeStreams ??= import('@nextrush/stream').then(
+    (m) => (cachedEdgeStreams = m as unknown as WebStreamRunners)
+  ));
 const CACHED_EDGE_RUNTIME = detectEdgeRuntime().runtime;
 const CACHED_EDGE_PLATFORM = detectPlatform().platform;
 

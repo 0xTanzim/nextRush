@@ -67,7 +67,7 @@ describe('Node streaming integration', () => {
 
     const res = await fetch(baseUrl);
     expect(res.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
-    expect(res.headers.get('cache-control')).toBe('no-cache');
+    expect(res.headers.get('cache-control')).toBe('no-cache, no-transform');
     expect(await res.text()).toBe('data: hello\n\nevent: token\nid: 1\ndata: world\n\n');
   });
 
@@ -259,5 +259,48 @@ describe('Node streaming integration', () => {
       expect(settled).toBe(true);
       expect(settleMs).toBeLessThan(1000);
     });
+  });
+
+  it('allows outer try/catch to catch pre-first-write errors and send 502 JSON', async () => {
+    await serve(async (ctx) => {
+      try {
+        await ctx.sse(async () => {
+          throw new Error('upstream boom');
+        });
+      } catch {
+        ctx.status = 502;
+        ctx.json({ error: 'caught' });
+        ctx.flushResponse();
+      }
+    });
+
+    const res = await fetch(baseUrl);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'caught' });
+  });
+
+  it('does not kill an active stream that outlives options.timeout once headers are sent', async () => {
+    const { createApp } = await import('@nextrush/core');
+    const { createHandler } = await import('../adapter');
+    const { createServer } = await import('node:http');
+    const app = createApp();
+    app.use(async (ctx) => {
+      await ctx.sse(async (w) => {
+        for (let i = 0; i < 4; i++) {
+          await w.write({ data: String(i) });
+          await new Promise((r) => setTimeout(r, 35));
+        }
+      });
+    });
+    const customSrv = createServer(createHandler(app, { timeout: 60 }));
+    await new Promise<void>((r) => customSrv.listen(0, '127.0.0.1', r));
+    try {
+      const addr = customSrv.address() as AddressInfo;
+      const res = await fetch(`http://127.0.0.1:${addr.port}/long`);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe('data: 0\n\ndata: 1\n\ndata: 2\n\ndata: 3\n\n');
+    } finally {
+      await new Promise<void>((r) => customSrv.close(() => r()));
+    }
   });
 });

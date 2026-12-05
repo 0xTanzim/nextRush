@@ -527,5 +527,36 @@ describe('Application.prototype.fetch', () => {
       expect(res.status).toBe(404);
       expect(await res.json()).toEqual({ error: 'Not Found' });
     });
+
+    it('UNIT-FETCH-23: app.fetch supports ctx.sse() with Last-Event-ID and Cache-Control: no-cache, no-transform', async () => {
+      app.get('/events', async (ctx) => {
+        await ctx.sse(async (w) => {
+          await w.write({ id: w.lastEventId ?? '0', event: 'token', data: 'hi' });
+          await w.comment('keep');
+        });
+      });
+
+      const res = await app.fetch(
+        new Request('http://localhost/events', {
+          headers: { 'Last-Event-ID': 'evt-9' },
+        })
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
+      expect(res.headers.get('cache-control')).toBe('no-cache, no-transform');
+      expect(await res.text()).toBe('event: token\nid: evt-9\ndata: hi\n\n: keep\n\n');
+    });
+
+    it('UNIT-FETCH-24: app.fetch returns 500 error envelope when ctx.sse throws before first byte', async () => {
+      app.get('/sse-fail', async (ctx) => {
+        await ctx.sse(async () => {
+          throw new Error('upstream boom');
+        });
+      });
+
+      const res = await app.fetch(req('/sse-fail'));
+      expect(res.status).toBe(500);
+      expect(await res.json()).toMatchObject({ error: 'Internal Server Error', status: 500 });
+    });
   });
 });

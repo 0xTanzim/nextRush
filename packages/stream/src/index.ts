@@ -13,7 +13,7 @@
  */
 
 export { StreamAbortedError } from './errors';
-export { formatSSE } from './sse-format';
+export { formatSSE, formatSSEComment } from './sse-format';
 export { StreamController } from './stream-controller';
 export {
   runNDJSONStream,
@@ -27,8 +27,11 @@ export { NDJSONWriter, SSEWriter, TextWriter } from './writers';
 export type {
   BaseStreamWriter,
   NDJSONStreamWriter,
+  SSEConsumeOptions,
   SSEEvent,
+  SSEStreamOptions,
   SSEStreamWriter,
+  StreamOptions,
   StreamRun,
   StreamSource,
   TextStreamWriter,

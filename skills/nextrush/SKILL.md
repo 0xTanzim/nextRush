@@ -307,13 +307,18 @@ Order rule: **errorHandler outermost**; bodyParser before anything reading `ctx.
 | In-process typed pub/sub | `@nextrush/events` Extension |
 
 ```typescript
-// SSE
+// SSE (Node, Bun, Deno, Cloudflare Workers / app.fetch)
 app.post('/chat', async (ctx) => {
-  await ctx.sse(async (writer) => {
-    for await (const token of tokens) {
-      await writer.write({ data: token });
-    }
-  });
+  await ctx.sse(
+    async (writer) => {
+      if (writer.lastEventId) await writer.comment(`resume:${writer.lastEventId}`);
+      for await (const token of tokens) {
+        await writer.write({ data: token });
+      }
+      // Also available: writer.writeBatch(events), writer.consume(events, { mode: 'events' })
+    },
+    { heartbeatMs: 15_000, flushHeaders: false }
+  );
 });
 
 // WebSocket (Node)

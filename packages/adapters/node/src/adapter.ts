@@ -233,6 +233,7 @@ function answerNodeFallback(s: NodeSettleState, status: number, error: string): 
 }
 
 function onNodeTimeout(s: NodeSettleState): void {
+  if (s.res.headersSent) return;
   if (!claimNodeSettle(s)) return;
   s.ctx.triggerTimeout();
   answerNodeFallback(s, 504, 'Gateway Timeout');

@@ -290,6 +290,9 @@ function buildResponse(
     }
   }
 
+  if (suppressBody && stream !== undefined) {
+    void stream.cancel().catch((): undefined => undefined);
+  }
   const body = suppressBody ? null : (stream ?? (record.body as BodyInit | null));
   const extraCount = record.extraHeaderCount();
   const contentType = record.contentType;

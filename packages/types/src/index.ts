@@ -124,8 +124,11 @@ export {
 export {
   type BaseStreamWriter,
   type NDJSONStreamWriter,
+  type SSEConsumeOptions,
   type SSEEvent,
+  type SSEStreamOptions,
   type SSEStreamWriter,
+  type StreamOptions,
   type StreamRun,
   type StreamSource,
   type TextStreamWriter,
@@ -177,4 +180,6 @@ export {
 // protocol between the router and the adapters, not public application surface.
 
 export { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } from './dispatch-marker';
+
+export { SET_TRUSTED_HEADERS, hdrBit } from './trusted-headers';
 

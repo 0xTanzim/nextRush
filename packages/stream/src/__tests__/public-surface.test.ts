@@ -7,7 +7,19 @@
  */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as streamApi from '../index';
-import type { BaseStreamWriter, NDJSONStreamWriter, SSEEvent, SSEStreamWriter, StreamCapableContext, StreamRun, StreamSource, TextStreamWriter } from '../index';
+import type {
+  BaseStreamWriter,
+  NDJSONStreamWriter,
+  SSEConsumeOptions,
+  SSEEvent,
+  SSEStreamOptions,
+  SSEStreamWriter,
+  StreamCapableContext,
+  StreamOptions,
+  StreamRun,
+  StreamSource,
+  TextStreamWriter,
+} from '../index';
 
 describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
@@ -17,6 +29,7 @@ describe('Public API surface (runtime exports)', () => {
     const expectedRuntime = [
       'StreamAbortedError',
       'formatSSE',
+      'formatSSEComment',
       'StreamController',
       'runNDJSONStream',
       'runSSEStream',
@@ -34,7 +47,19 @@ describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
     // Compile-time only: removing/renaming any of these in src/index.ts fails
     // this file to type-check.
-    type Surface = [StreamCapableContext, BaseStreamWriter, NDJSONStreamWriter, SSEEvent, SSEStreamWriter, StreamRun, StreamSource, TextStreamWriter];
+    type Surface = [
+      StreamCapableContext,
+      BaseStreamWriter,
+      NDJSONStreamWriter,
+      SSEConsumeOptions,
+      SSEEvent,
+      SSEStreamOptions,
+      SSEStreamWriter,
+      StreamOptions,
+      StreamRun,
+      StreamSource,
+      TextStreamWriter,
+    ];
     expectTypeOf<Surface>().not.toBeNever();
   });
 });

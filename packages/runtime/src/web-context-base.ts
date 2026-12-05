@@ -12,7 +12,7 @@
  */
 
 import { HttpError } from '@nextrush/errors';
-import { BODY_READER, DISPATCH_SETTLED_SYNC, OUTGOING_RESPONSE } from '@nextrush/types';
+import { BODY_READER, DISPATCH_SETTLED_SYNC, OUTGOING_RESPONSE, SET_TRUSTED_HEADERS } from '@nextrush/types';
 import type {
   BaseStreamWriter,
   BodyReaderCarrier,
@@ -31,7 +31,9 @@ import type {
   ResponseOptions,
   RouteParams,
   Runtime,
+  SSEStreamOptions,
   SSEStreamWriter,
+  StreamOptions,
   StreamRun,
   TextStreamWriter,
 } from '@nextrush/types';
@@ -81,7 +83,6 @@ const RES_ADOPTED_RESPONSE = 1 << 8;
 const RES_BODY_CONSUMED = 1 << 9;
 const RES_FLUSHING = 1 << 10;
 const TRY_SKIP_UNCOMPRESSED = Symbol.for('nr.skipZ');
-const SET_TRUSTED_HEADERS = Symbol.for('nr.th');
 
 function kindContentType(flags: number): string {
   const k = (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT;
@@ -110,12 +111,26 @@ export type WebRawHttp = RawHttp<Request, undefined>;
  * Streaming primitives wired once by each concrete Web context subclass.
  */
 export interface WebStreamRunners {
-  runTextStream: (ctx: FetchContext, run: StreamRun<TextStreamWriter>) => Promise<void>;
-  runSSEStream: (ctx: FetchContext, run: StreamRun<SSEStreamWriter>) => Promise<void>;
-  runNDJSONStream: (ctx: FetchContext, run: StreamRun<NDJSONStreamWriter>) => Promise<void>;
+  runTextStream: (
+    ctx: FetchContext,
+    run: StreamRun<TextStreamWriter>,
+    options?: StreamOptions
+  ) => Promise<void>;
+  runSSEStream: (
+    ctx: FetchContext,
+    run: StreamRun<SSEStreamWriter>,
+    options?: SSEStreamOptions
+  ) => Promise<void>;
+  runNDJSONStream: (
+    ctx: FetchContext,
+    run: StreamRun<NDJSONStreamWriter>,
+    options?: StreamOptions
+  ) => Promise<void>;
 }
 
-export type WebStreamRunnersOrLoader = WebStreamRunners | (() => Promise<WebStreamRunners>);
+export type WebStreamRunnersOrLoader =
+  | WebStreamRunners
+  | (() => WebStreamRunners | Promise<WebStreamRunners>);
 
 type WebRuntimeMeta = readonly [Runtime, PlatformId | undefined, WebStreamRunnersOrLoader];
 
@@ -567,32 +582,51 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     const rec = this._ensureRecord();
     if (!rec.committed) {
       rec.status = this.status;
-      cold[6] = source;
+      if (isBodylessResponse(this._method, this.status)) {
+        void source.cancel().catch((): undefined => undefined);
+      } else {
+        cold[6] = source;
+      }
       rec.commit();
     }
     return Promise.resolve();
   }
 
-  private _stream<W extends BaseStreamWriter>(
+  private _stream<W extends BaseStreamWriter, O = StreamOptions>(
     key: keyof WebStreamRunners,
-    run: StreamRun<W>
+    run: StreamRun<W>,
+    options?: O
   ): Promise<void> {
     const r = this._getMeta()[2];
-    const call = (m: WebStreamRunners) =>
-      (m[key] as unknown as (c: FetchContext, r: StreamRun<W>) => Promise<void>)(this, run);
-    return typeof r === 'function' ? r().then(call) : call(r);
+    const resolved = typeof r === 'function' ? r() : r;
+    if (typeof (resolved as Promise<WebStreamRunners>).then !== 'function') {
+      const fn = (resolved as WebStreamRunners)[key] as unknown as (
+        c: FetchContext,
+        r: StreamRun<W>,
+        o?: O
+      ) => Promise<void>;
+      return options === undefined ? fn(this, run) : fn(this, run, options);
+    }
+    return (resolved as Promise<WebStreamRunners>).then((m) => {
+      const fn = m[key] as unknown as (
+        c: FetchContext,
+        r: StreamRun<W>,
+        o?: O
+      ) => Promise<void>;
+      return options === undefined ? fn(this, run) : fn(this, run, options);
+    });
   }
 
-  stream(run: StreamRun<TextStreamWriter>): Promise<void> {
-    return this._stream('runTextStream', run);
+  stream(run: StreamRun<TextStreamWriter>, options?: StreamOptions): Promise<void> {
+    return this._stream('runTextStream', run, options);
   }
 
-  sse(run: StreamRun<SSEStreamWriter>): Promise<void> {
-    return this._stream('runSSEStream', run);
+  sse(run: StreamRun<SSEStreamWriter>, options?: SSEStreamOptions): Promise<void> {
+    return this._stream('runSSEStream', run, options);
   }
 
-  ndjson(run: StreamRun<NDJSONStreamWriter>): Promise<void> {
-    return this._stream('runNDJSONStream', run);
+  ndjson(run: StreamRun<NDJSONStreamWriter>, options?: StreamOptions): Promise<void> {
+    return this._stream('runNDJSONStream', run, options);
   }
 
   /** Incoming request headers, as a record — built on first read. */

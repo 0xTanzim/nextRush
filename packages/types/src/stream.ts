@@ -92,10 +92,32 @@ export interface TextStreamWriter extends BaseStreamWriter {
   consume(source: StreamSource<string | Uint8Array>): Promise<void>;
 }
 
+export interface StreamOptions {
+  /** Override the `ReadableStream` byte queue high-water mark (default: `65536`). */
+  highWaterMark?: number;
+  /** Commit response headers immediately on Web adapters instead of waiting for the first write. */
+  flushHeaders?: boolean;
+}
+
+export interface SSEStreamOptions extends StreamOptions {
+  /** Emit an idle `: <comment>\n\n` heartbeat whenever no data flows for this many ms. */
+  heartbeatMs?: number;
+  /** Custom comment payload for automatic heartbeats (default: `'keep-alive'`). */
+  heartbeatComment?: string;
+}
+
+export interface SSEConsumeOptions {
+  /** `'chunks'` (default) wraps each yielded string/bytes as `{ data }`; `'events'` writes yielded {@link SSEEvent} objects directly. */
+  mode?: 'chunks' | 'events';
+}
+
 /**
  * Writer for a Server-Sent Events stream (`ctx.sse()`).
  */
 export interface SSEStreamWriter extends BaseStreamWriter {
+  /** Incoming `Last-Event-ID` header value on client reconnect, if present. */
+  readonly lastEventId: string | undefined;
+
   /**
    * Write one Server-Sent Event. The framework handles all wire-format framing.
    * @throws StreamAbortedError if the client has already disconnected.
@@ -103,10 +125,24 @@ export interface SSEStreamWriter extends BaseStreamWriter {
   write(event: SSEEvent): Promise<void>;
 
   /**
-   * Consume an existing producer; each yielded chunk is sent as `{ data: chunk }`.
+   * Write an SSE comment (`: <text>\n\n`) to keep connections alive or flush proxy buffers.
+   * @throws StreamAbortedError if the client has already disconnected.
+   */
+  comment(text?: string): Promise<void>;
+
+  /**
+   * Write a batch of Server-Sent Events in a single serialized flush.
+   * @throws StreamAbortedError if the client has already disconnected.
+   */
+  writeBatch(events: readonly SSEEvent[]): Promise<void>;
+
+  /**
+   * Consume an existing producer; each yielded chunk is sent as `{ data: chunk }`,
+   * or as a full {@link SSEEvent} when `{ mode: 'events' }` is passed.
    * @throws StreamAbortedError if the client disconnects mid-consume.
    */
-  consume(source: StreamSource<string | Uint8Array>): Promise<void>;
+  consume(source: StreamSource<string | Uint8Array>, options?: { mode?: 'chunks' }): Promise<void>;
+  consume(source: StreamSource<SSEEvent>, options: { mode: 'events' }): Promise<void>;
 }
 
 /**
@@ -118,6 +154,12 @@ export interface NDJSONStreamWriter extends BaseStreamWriter {
    * @throws StreamAbortedError if the client has already disconnected.
    */
   write(value: unknown): Promise<void>;
+
+  /**
+   * Write multiple JSON-serializable values in a single serialized flush.
+   * @throws StreamAbortedError if the client has already disconnected.
+   */
+  writeBatch(values: readonly unknown[]): Promise<void>;
 
   /**
    * Consume an existing producer of JSON-serializable values, one line each.

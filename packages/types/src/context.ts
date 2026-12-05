@@ -18,7 +18,9 @@ import type { CookieCapability } from './cookies';
 import type { BodySource, PlatformId, Runtime } from './runtime';
 import type {
   NDJSONStreamWriter,
+  SSEStreamOptions,
   SSEStreamWriter,
+  StreamOptions,
   StreamRun,
   TextStreamWriter,
 } from './stream';
@@ -527,12 +529,13 @@ export interface Context {
    * });
    * ```
    */
-  stream(run: StreamRun<TextStreamWriter>): Promise<void>;
+  stream(run: StreamRun<TextStreamWriter>, options?: StreamOptions): Promise<void>;
 
   /**
    * Stream a Server-Sent Events (`text/event-stream`) response.
    *
    * @param run - Callback that receives an {@link SSEStreamWriter}.
+   * @param options - Optional stream and heartbeat configuration.
    *
    * @example
    * ```typescript
@@ -541,12 +544,13 @@ export interface Context {
    * });
    * ```
    */
-  sse(run: StreamRun<SSEStreamWriter>): Promise<void>;
+  sse(run: StreamRun<SSEStreamWriter>, options?: SSEStreamOptions): Promise<void>;
 
   /**
    * Stream a newline-delimited JSON (`application/x-ndjson`) response.
    *
    * @param run - Callback that receives an {@link NDJSONStreamWriter}.
+   * @param options - Optional stream configuration.
    *
    * @example
    * ```typescript
@@ -556,7 +560,7 @@ export interface Context {
    * });
    * ```
    */
-  ndjson(run: StreamRun<NDJSONStreamWriter>): Promise<void>;
+  ndjson(run: StreamRun<NDJSONStreamWriter>, options?: StreamOptions): Promise<void>;
 }
 
 /**

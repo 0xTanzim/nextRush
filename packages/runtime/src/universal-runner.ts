@@ -24,7 +24,7 @@ import type {
 } from '@nextrush/types';
 import { UniversalWebContext } from './universal-context';
 import { createWebRunner, type WebRunnerApp } from './web-runner';
-import type { WebStreamRunners } from './web-context-base';
+import type { WebStreamRunnersOrLoader } from './web-context-base';
 
 /**
  * Default timeout for standalone universal fetch dispatches (24 seconds).
@@ -74,9 +74,9 @@ export interface UniversalFetchOptions {
   isProduction?: boolean;
 
   /**
-   * Optional custom stream runners.
+   * Optional custom stream runners or lazy loader.
    */
-  streamRunners?: WebStreamRunners;
+  streamRunners?: WebStreamRunnersOrLoader;
 }
 
 /**

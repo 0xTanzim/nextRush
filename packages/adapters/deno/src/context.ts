@@ -15,8 +15,8 @@
  * @packageDocumentation
  */
 
-import { getClientIp, getRuntime, OutgoingResponse, serializeJson, WebContextBase } from '@nextrush/runtime';
-import type { ProxyTrust, ResponseOptions } from '@nextrush/types';
+import { getClientIp, getRuntime, OutgoingResponse, serializeJson, WebContextBase, type WebStreamRunners } from '@nextrush/runtime';
+import { hdrBit, type ProxyTrust, type ResponseOptions } from '@nextrush/types';
 
 interface DenoConnInfo {
   remoteAddr?: { hostname: string };
@@ -29,11 +29,11 @@ function denoResponseJson(payload: unknown, init: ResponseInit): Response {
   return Response.json(payload, init);
 }
 
-const DENO_STREAMS = () => import('@nextrush/stream');
-
-function hdrBit(field: string): number {
-  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
-}
+let cachedDenoStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
+const DENO_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
+  (cachedDenoStreams ??= import('@nextrush/stream').then(
+    (m) => (cachedDenoStreams = m as unknown as WebStreamRunners)
+  ));
 
 export class DenoContext extends WebContextBase {
   declare private _denoRawJson: unknown;

@@ -99,4 +99,16 @@ describe('SSE/NDJSON framing — no attacker-controlled event injection (audit-u
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0]!)).toEqual({ message: attackerControlled });
   });
+
+  it('standalone CR (\\r) inside data cannot inject an extra SSE field', () => {
+    const out = formatSSE({ data: 'ok\revent: admin\rdata: pwned' });
+    expect(out).not.toContain('\r');
+    expect(out).toBe('data: ok\ndata: event: admin\ndata: data: pwned\n\n');
+  });
+
+  it('invalid retry values (NaN, Infinity, negative) are omitted instead of emitted verbatim', () => {
+    expect(formatSSE({ data: 'x', retry: Number.NaN })).toBe('data: x\n\n');
+    expect(formatSSE({ data: 'x', retry: Number.POSITIVE_INFINITY })).toBe('data: x\n\n');
+    expect(formatSSE({ data: 'x', retry: -100 })).toBe('data: x\n\n');
+  });
 });

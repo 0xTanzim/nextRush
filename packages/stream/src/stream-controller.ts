@@ -13,8 +13,23 @@
 
 import { StreamAbortedError } from './errors';
 
-/** Shared encoder — avoids per-call allocation. */
 const TEXT_ENCODER = new TextEncoder();
+const RESOLVED_VOID: Promise<void> = Promise.resolve();
+const rejectAborted = (): Promise<never> => Promise.reject(new StreamAbortedError());
+// V8's TextEncoder.encode() crosses JS->C++ per call; Bun's Zig SIMD encoder is faster natively.
+const PREFER_ENCODE_SLAB = typeof (globalThis as { Bun?: unknown }).Bun === 'undefined';
+const SLAB_BYTES = 4096;
+const SLAB_MAX_TEXT_BYTES = 2048;
+
+export const STREAM_SINK_KEY = Symbol.for('nr.streamSink');
+
+export interface StreamSink {
+  writeBytes(chunk: Uint8Array): Promise<void>;
+  writeText(text: string): Promise<void>;
+  close(): void;
+  error(err: unknown): void;
+  drive(run: () => Promise<void>, onCancel: () => void): Promise<void>;
+}
 
 /**
  * Owns the underlying `ReadableStream` controller and all streaming lifecycle.
@@ -23,27 +38,55 @@ const TEXT_ENCODER = new TextEncoder();
  * One instance per streaming response, shared by exactly one writer.
  */
 export class StreamController {
-  /** Fires when the client disconnects. */
-  readonly signal: AbortSignal;
+  private readonly _baseSignal: AbortSignal;
+  private _signalCtrl: AbortController | null = null;
+  private _listenerAttached = false;
 
   private _rsController: ReadableStreamDefaultController<Uint8Array> | null = null;
+  private _sink: StreamSink | null = null;
+  private _onFirstWrite: (() => void) | null = null;
+  private _heartbeatMs = 0;
+  private _heartbeatEmit: (() => Promise<void>) | null = null;
+  private _heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
+  private _lastWriteMs = 0;
   private _pullResolve: (() => void) | null = null;
   private _abortCallbacks: (() => void)[] = [];
+  private _slab: Uint8Array | null = null;
+  private _slabOffset = 0;
   private _closed = false;
   private _aborted = false;
 
   constructor(signal: AbortSignal) {
-    this.signal = signal;
-    if (!signal.aborted) {
-      signal.addEventListener('abort', this._onAbort, { once: true });
-    } else {
+    this._baseSignal = signal;
+    if (signal.aborted) {
       this._aborted = true;
     }
   }
 
+  /** Fires when the client disconnects or the consumer cancels the stream. */
+  get signal(): AbortSignal {
+    if (!this._aborted && !this._closed) {
+      this._attachBaseListener();
+    }
+    if (this._signalCtrl === null) {
+      const ctrl = new AbortController();
+      this._signalCtrl = ctrl;
+      if (this._aborted || this._baseSignal.aborted) {
+        ctrl.abort(this._baseSignal.reason);
+      }
+    }
+    return this._signalCtrl.signal;
+  }
+
   /** `true` once the client has disconnected. */
   get aborted(): boolean {
-    return this.signal.aborted || this._aborted;
+    return this._aborted || this._baseSignal.aborted;
+  }
+
+  private _attachBaseListener(): void {
+    if (this._listenerAttached || this._baseSignal.aborted) return;
+    this._listenerAttached = true;
+    this._baseSignal.addEventListener('abort', this._onAbort, { once: true });
   }
 
   /**
@@ -55,6 +98,13 @@ export class StreamController {
   }
 
   /**
+   * @internal Wire a native adapter push sink (`L2` capability).
+   */
+  attachSink(sink: StreamSink): void {
+    this._sink = sink;
+  }
+
+  /**
    * @internal Release a pending backpressure wait. Called from the stream's
    * `pull()` when the consumer is ready for more data.
    */
@@ -62,10 +112,70 @@ export class StreamController {
     this._resolvePull();
   }
 
+  /**
+   * @internal Register a one-shot hook invoked synchronously on the first write.
+   */
+  setOnFirstWrite(fn: (() => void) | null): void {
+    this._onFirstWrite = fn;
+  }
+
+  /**
+   * @internal Start an idle-resetting heartbeat timer for long-lived SSE streams.
+   */
+  startHeartbeat(intervalMs: number, emit: () => Promise<void>): void {
+    if (!(intervalMs > 0) || !Number.isFinite(intervalMs)) return;
+    this._heartbeatMs = intervalMs;
+    this._heartbeatEmit = emit;
+    this._lastWriteMs = Date.now();
+    this._scheduleHeartbeat(intervalMs);
+  }
+
+  private _scheduleHeartbeat(delayMs: number): void {
+    if (this._heartbeatTimer !== null) {
+      clearTimeout(this._heartbeatTimer);
+      this._heartbeatTimer = null;
+    }
+    if (this._heartbeatMs <= 0 || this._closed || this._aborted) return;
+    this._heartbeatTimer = setTimeout(() => {
+      this._heartbeatTimer = null;
+      if (this._closed || this._aborted || this._heartbeatEmit === null) return;
+      const elapsed = Date.now() - this._lastWriteMs;
+      if (elapsed < this._heartbeatMs) {
+        this._scheduleHeartbeat(this._heartbeatMs - elapsed);
+        return;
+      }
+      this._lastWriteMs = Date.now();
+      void this._heartbeatEmit().catch(() => undefined);
+      this._scheduleHeartbeat(this._heartbeatMs);
+    }, delayMs);
+  }
+
+  private _notifyWrite(): void {
+    if (this._onFirstWrite !== null) {
+      const fn = this._onFirstWrite;
+      this._onFirstWrite = null;
+      fn();
+    }
+    if (this._heartbeatMs > 0) {
+      this._lastWriteMs = Date.now();
+    }
+  }
+
   private _closeState(): boolean {
     if (this._closed) return false;
     this._closed = true;
-    this.signal.removeEventListener('abort', this._onAbort);
+    this._slab = null;
+    this._onFirstWrite = null;
+    this._heartbeatMs = 0;
+    this._heartbeatEmit = null;
+    if (this._heartbeatTimer !== null) {
+      clearTimeout(this._heartbeatTimer);
+      this._heartbeatTimer = null;
+    }
+    if (this._listenerAttached) {
+      this._listenerAttached = false;
+      this._baseSignal.removeEventListener('abort', this._onAbort);
+    }
     this._resolvePull();
     return true;
   }
@@ -87,6 +197,7 @@ export class StreamController {
       fn();
       return;
     }
+    this._attachBaseListener();
     this._abortCallbacks.push(fn);
   }
 
@@ -95,32 +206,59 @@ export class StreamController {
    *
    * @throws StreamAbortedError if the client has disconnected.
    */
-  async enqueue(chunk: Uint8Array): Promise<void> {
-    if (this.aborted || this._closed) throw new StreamAbortedError();
+  enqueue(chunk: Uint8Array): Promise<void> {
+    if (this._closed || this._aborted || this._baseSignal.aborted) return rejectAborted();
+    this._notifyWrite();
+    if (this._sink !== null) return this._sink.writeBytes(chunk);
     const controller = this._rsController;
-    if (!controller) {
-      throw new Error('StreamController is not attached to a stream.');
-    }
+    if (!controller) return Promise.reject(new Error('StreamController is not attached to a stream.'));
     try {
       controller.enqueue(chunk);
     } catch {
       this._closed = true;
       this._aborted = true;
-      throw new StreamAbortedError();
+      return rejectAborted();
     }
-    // Backpressure: if the consumer's buffer is full, wait until the next pull().
-    if ((controller.desiredSize ?? 1) <= 0) {
-      await this._waitForPull();
-      // Re-check via the signal directly: the client may have disconnected
-      // while we were parked on backpressure.
-      // oxlint-disable-next-line typescript/no-unnecessary-condition
-      /* eslint-disable-next-line @typescript-eslint/no-unnecessary-condition */
+    if ((controller.desiredSize ?? 1) > 0) return RESOLVED_VOID;
+    return this._waitForPull().then(() => {
       if (this.aborted || this._closed) throw new StreamAbortedError();
-    }
+    });
   }
 
   enqueueText(text: string): Promise<void> {
-    return this.enqueue(TEXT_ENCODER.encode(text));
+    if (this._closed || this._aborted || this._baseSignal.aborted) return rejectAborted();
+    this._notifyWrite();
+    if (this._sink !== null) return this._sink.writeText(text);
+    const controller = this._rsController;
+    if (!controller) return Promise.reject(new Error('StreamController is not attached to a stream.'));
+    try {
+      controller.enqueue(this._encodeText(text));
+    } catch {
+      this._closed = true;
+      this._aborted = true;
+      return rejectAborted();
+    }
+    if ((controller.desiredSize ?? 1) > 0) return RESOLVED_VOID;
+    return this._waitForPull().then(() => {
+      if (this.aborted || this._closed) throw new StreamAbortedError();
+    });
+  }
+
+  private _encodeText(text: string): Uint8Array {
+    const maxBytes = text.length * 3;
+    if (!PREFER_ENCODE_SLAB || maxBytes > SLAB_MAX_TEXT_BYTES) {
+      return TEXT_ENCODER.encode(text);
+    }
+    let slab = this._slab;
+    if (slab === null || this._slabOffset + maxBytes > slab.length) {
+      slab = new Uint8Array(SLAB_BYTES);
+      this._slab = slab;
+      this._slabOffset = 0;
+    }
+    const { written } = TEXT_ENCODER.encodeInto(text, slab.subarray(this._slabOffset));
+    const view = slab.subarray(this._slabOffset, this._slabOffset + written);
+    this._slabOffset += written;
+    return view;
   }
 
   /**
@@ -136,22 +274,39 @@ export class StreamController {
       return (source as AsyncIterable<T>)[Symbol.asyncIterator]();
     }
     const reader = (source as ReadableStream<T>).getReader();
+    let done = false;
     return {
       async next(): Promise<IteratorResult<T>> {
-        const { done, value } = await reader.read();
-        return done
-          ? { done: true, value: undefined as never }
-          : { done: false, value };
+        const res = await reader.read();
+        if (res.done) {
+          done = true;
+          reader.releaseLock();
+          return { done: true, value: undefined as never };
+        }
+        return { done: false, value: res.value };
       },
       async return(): Promise<IteratorResult<T>> {
-        await reader.cancel();
+        try {
+          if (!done) {
+            done = true;
+            await reader.cancel();
+          }
+        } finally {
+          reader.releaseLock();
+        }
         return { done: true, value: undefined as never };
       },
     };
   }
 
   private _finishStream(errored: boolean, err?: unknown): void {
-    if (!this._closeState() || !this._rsController) return;
+    if (!this._closeState()) return;
+    if (this._sink !== null) {
+      if (errored) this._sink.error(err);
+      else this._sink.close();
+      return;
+    }
+    if (!this._rsController) return;
     try {
       if (errored) this._rsController.error(err);
       else this._rsController.close();
@@ -172,7 +327,9 @@ export class StreamController {
 
   private _onAbort = (): void => {
     this._aborted = true;
-    // Unblock any writer waiting on backpressure so it observes the abort.
+    if (this._signalCtrl !== null && !this._signalCtrl.signal.aborted) {
+      this._signalCtrl.abort(this._baseSignal.reason);
+    }
     this._resolvePull();
     const callbacks = this._abortCallbacks;
     this._abortCallbacks = [];
@@ -194,6 +351,7 @@ export class StreamController {
   }
 
   private _waitForPull(): Promise<void> {
+    this._attachBaseListener();
     return new Promise<void>((resolve) => {
       this._pullResolve = resolve;
     });
