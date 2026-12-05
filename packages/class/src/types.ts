@@ -41,6 +41,7 @@ export interface ValidationTargetSpec {
   readonly body?: StandardSchemaV1;
   readonly query?: StandardSchemaV1;
   readonly params?: StandardSchemaV1;
+  readonly headers?: StandardSchemaV1;
 }
 
 export type ValidationInput = StandardSchemaV1 | ValidationTargetSpec;
@@ -54,16 +55,16 @@ export interface RouteValidationConfig {
   readonly options?: ValidateOptions;
 }
 
-/**
- * Universal renderer-agnostic route metadata (RFC-002).
- */
 export interface RouteDocMetadata {
   readonly request?: {
     readonly body?: StandardSchemaV1;
     readonly query?: StandardSchemaV1;
     readonly params?: StandardSchemaV1;
+    readonly headers?: StandardSchemaV1;
   };
   readonly responses?: Readonly<Record<number, StandardSchemaV1>>;
+  readonly responseDescriptions?: Readonly<Record<number, string>>;
+  readonly statusCode?: number;
   readonly summary?: string;
   readonly description?: string;
   readonly tags?: readonly string[];
@@ -314,6 +315,7 @@ export interface RouteDefinitionInput<TInstance extends object> {
   readonly validate?: ValidationInput;
   readonly validateOptions?: ValidateOptions;
   readonly endpoint?: RouteDocMetadata;
+  readonly returns?: Readonly<Record<number, StandardSchemaV1>>;
   readonly metadata?: Readonly<Record<string | symbol, unknown>> | ReadonlyMap<string | symbol, unknown>;
 }
 

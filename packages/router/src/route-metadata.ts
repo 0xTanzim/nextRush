@@ -56,8 +56,12 @@ export function mergeContributions(
     if (c.deprecated !== undefined) meta.deprecated = c.deprecated;
     if (c.visibility !== undefined) meta.visibility = c.visibility;
     if (c.tags !== undefined) meta.tags = c.tags;
+    if (c.statusCode !== undefined) meta.statusCode = c.statusCode;
     if (c.request) meta.request = { ...meta.request, ...c.request };
     if (c.responses) meta.responses = { ...meta.responses, ...c.responses };
+    if (c.responseDescriptions) {
+      meta.responseDescriptions = { ...meta.responseDescriptions, ...c.responseDescriptions };
+    }
   }
   return meta;
 }

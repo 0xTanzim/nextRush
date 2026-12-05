@@ -81,10 +81,10 @@ export function normalizeValidationSpec(input: ValidationInput): ValidationTarge
   if (isStandardSchema(input)) {
     return { body: input };
   }
-  const hasAny = Boolean(input.body ?? input.query ?? input.params);
+  const hasAny = Boolean(input.body ?? input.query ?? input.params ?? input.headers);
   if (!hasAny) {
     throw new Error(
-      '@Validate(...) requires a Standard Schema or at least one of { body, query, params }.',
+      '@Validate(...) requires a Standard Schema or at least one of { body, query, params, headers }.',
     );
   }
   return input;

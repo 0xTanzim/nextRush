@@ -1,0 +1,48 @@
+{
+  "name": "@nextrush/cls",
+  "version": "1.0.0",
+  "description": "Zero-bubbling AsyncLocalStorage ambient request context for NextRush (Node, Bun, Deno, Workers nodejs_compat)",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "typecheck": "bun check --no-script",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "clean": "rm -rf dist .turbo"
+  },
+  "dependencies": {
+    "@nextrush/di": "workspace:*"
+  },
+  "peerDependencies": {
+    "@nextrush/class": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@nextrush/class": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@nextrush/class": "workspace:*",
+    "@types/node": "catalog:node",
+    "tsdown": "catalog:tooling",
+    "vitest": "catalog:testing"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "sideEffects": false
+}

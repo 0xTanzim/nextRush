@@ -87,16 +87,25 @@ function deriveOperationId(route: RouteDefinition, verb: string): string {
 
 async function buildResponses(
   responses: Readonly<Record<number, StandardSchemaV1>> | undefined,
+  responseDescriptions: Readonly<Record<number, string>> | undefined,
+  statusCode: number | undefined,
   convert: SchemaConverter
 ): Promise<Record<string, unknown>> {
   if (!responses) {
+    if (statusCode !== undefined) {
+      return {
+        [String(statusCode)]: {
+          description: responseDescriptions?.[statusCode] ?? STATUS_TEXT[statusCode] ?? 'Response',
+        },
+      };
+    }
     return { default: { description: 'Response' } };
   }
   const out: Record<string, unknown> = {};
   for (const [status, schema] of Object.entries(responses)) {
     const code = Number(status);
     out[status] = {
-      description: STATUS_TEXT[code] ?? 'Response',
+      description: responseDescriptions?.[code] ?? STATUS_TEXT[code] ?? 'Response',
       content: { 'application/json': { schema: await convert(schema) } },
     };
   }
@@ -135,6 +144,13 @@ async function buildOperation(
     }
   }
 
+  if (md?.request?.headers) {
+    const headerSchema = await convert(md.request.headers);
+    for (const p of objectProps(headerSchema)) {
+      parameters.push({ name: p.name, in: 'header', required: p.required, schema: p.schema });
+    }
+  }
+
   if (parameters.length > 0) op.parameters = parameters;
 
   if (md?.request?.body) {
@@ -144,7 +160,7 @@ async function buildOperation(
     };
   }
 
-  op.responses = await buildResponses(md?.responses, convert);
+  op.responses = await buildResponses(md?.responses, md?.responseDescriptions, md?.statusCode, convert);
   return op;
 }
 

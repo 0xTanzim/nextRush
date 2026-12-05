@@ -47,19 +47,19 @@ export type RouteEntry = Middleware | RouteMetaMarker;
  * renderer-specific artifacts (e.g. OpenAPI `operationId`) live here.
  */
 export interface RouteMetadata {
-  /** Request shapes — contributed by `validate()`; never hand-written on the golden path. */
   readonly request?: {
     readonly body?: StandardSchemaV1;
     readonly query?: StandardSchemaV1;
     readonly params?: StandardSchemaV1;
+    readonly headers?: StandardSchemaV1;
   };
-  /** Response shapes by numeric status — contributed by `endpoint()`. */
   readonly responses?: Readonly<Record<number, StandardSchemaV1>>;
+  readonly responseDescriptions?: Readonly<Record<number, string>>;
+  readonly statusCode?: number;
   readonly summary?: string;
   readonly description?: string;
   readonly tags?: readonly string[];
   readonly deprecated?: boolean;
-  /** Cross-renderer intent — an `'internal'` route is excluded from public specs/SDKs. */
   readonly visibility?: 'public' | 'internal';
 }
 

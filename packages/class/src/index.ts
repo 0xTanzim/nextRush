@@ -74,6 +74,7 @@ export {
   Put,
   Query,
   Redirect,
+  Returns,
   SetHeader,
   SetMetadata,
   Summary,

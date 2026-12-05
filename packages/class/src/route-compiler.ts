@@ -135,27 +135,53 @@ export interface CompileRouteInput {
   readonly moduleName?: string;
 }
 
-function buildRouteDocMetadata(route: RouteMetadata): RouteDocMetadata | undefined {
+function buildRouteDocMetadata(
+  controllerMeta: ControllerMetadata,
+  route: RouteMetadata,
+): RouteDocMetadata | undefined {
   let reqBody = route.doc?.request?.body;
   let reqQuery = route.doc?.request?.query;
   let reqParams = route.doc?.request?.params;
+  let reqHeaders = route.doc?.request?.headers;
 
   for (const v of route.validations) {
     if (v.spec.body) reqBody = v.spec.body;
     if (v.spec.query) reqQuery = v.spec.query;
     if (v.spec.params) reqParams = v.spec.params;
+    if (v.spec.headers) reqHeaders = v.spec.headers;
   }
 
-  const hasRequest = Boolean(reqBody ?? reqQuery ?? reqParams);
-  if (!route.doc && !hasRequest) return undefined;
+  let mergedTags = route.doc?.tags;
+  if (controllerMeta.tags && controllerMeta.tags.length > 0) {
+    if (!mergedTags || mergedTags.length === 0) {
+      mergedTags = controllerMeta.tags;
+    } else {
+      const seen = new Set(controllerMeta.tags);
+      const combined = [...controllerMeta.tags];
+      for (const t of mergedTags) {
+        if (!seen.has(t)) {
+          seen.add(t);
+          combined.push(t);
+        }
+      }
+      mergedTags = Object.freeze(combined);
+    }
+  }
+
+  const hasRequest = Boolean(reqBody ?? reqQuery ?? reqParams ?? reqHeaders);
+  const statusCode = route.statusCode ?? route.doc?.statusCode;
+  if (!route.doc && !hasRequest && !mergedTags && statusCode === undefined) return undefined;
 
   return Object.freeze({
     ...route.doc,
+    ...(mergedTags ? { tags: mergedTags } : {}),
+    ...(statusCode !== undefined ? { statusCode } : {}),
     request: hasRequest
       ? Object.freeze({
           ...(reqBody ? { body: reqBody } : {}),
           ...(reqQuery ? { query: reqQuery } : {}),
           ...(reqParams ? { params: reqParams } : {}),
+          ...(reqHeaders ? { headers: reqHeaders } : {}),
         })
       : undefined,
   });
@@ -731,7 +757,7 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     }
   }
 
-  const docMetadata = buildRouteDocMetadata(route);
+  const docMetadata = buildRouteDocMetadata(controllerMeta, route);
   if (docMetadata) {
     handler[ROUTE_METADATA] = docMetadata;
   }

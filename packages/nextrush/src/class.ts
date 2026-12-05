@@ -134,6 +134,7 @@ export const Post = cls.Post;
 export const Put = cls.Put;
 export const Query = cls.Query;
 export const Redirect = cls.Redirect;
+export const Returns = cls.Returns;
 export const SetHeader = cls.SetHeader;
 export const SetMetadata = cls.SetMetadata;
 export const Summary = cls.Summary;

@@ -21,6 +21,7 @@ import type {
   RouteDocMetadata,
   RouteMetadata,
   RouteValidationConfig,
+  StandardSchemaV1,
   ValidateOptions,
   ValidationInput,
 } from './types.js';
@@ -141,6 +142,10 @@ function mergeRouteDoc(
     responses:
       base.responses || next.responses
         ? { ...base.responses, ...next.responses }
+        : undefined,
+    responseDescriptions:
+      base.responseDescriptions || next.responseDescriptions
+        ? { ...base.responseDescriptions, ...next.responseDescriptions }
         : undefined,
   };
 }
@@ -619,6 +624,26 @@ function writeMetadataEntries(
   }
 }
 
+export function Returns(
+  status: number,
+  schema: StandardSchemaV1,
+  options?: { readonly description?: string },
+): DualMethodDecorator {
+  const decorator = (
+    target: object,
+    propertyKeyOrContext: string | symbol | Stage3DecoratorContext,
+  ): undefined => {
+    const route = resolveMethodRouteTarget(target, propertyKeyOrContext);
+    const patch: RouteDocMetadata = {
+      responses: { [status]: schema },
+      ...(options?.description ? { responseDescriptions: { [status]: options.description } } : {}),
+    };
+    route.doc = mergeRouteDoc(route.doc, patch);
+    return undefined;
+  };
+  return decorator as DualMethodDecorator;
+}
+
 export function SetMetadata(
   key: string | symbol,
   value: unknown,
@@ -716,6 +741,9 @@ export function defineController<TInstance extends object>(
     }
     if (r.endpoint) {
       route.doc = mergeRouteDoc(route.doc, r.endpoint);
+    }
+    if (r.returns) {
+      route.doc = mergeRouteDoc(route.doc, { responses: r.returns });
     }
     if (r.metadata) {
       if (!route.metadata) route.metadata = new Map();
