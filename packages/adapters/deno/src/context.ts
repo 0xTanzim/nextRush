@@ -32,7 +32,7 @@ function denoResponseJson(payload: unknown, init: ResponseInit): Response {
 const DENO_STREAMS = () => import('@nextrush/stream');
 
 function hdrBit(field: string): number {
-  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 30);
+  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
 }
 
 export class DenoContext extends WebContextBase {
@@ -112,9 +112,10 @@ export class DenoContext extends WebContextBase {
     const pairs = (cold[13] ??= []) as [string, string][];
     const bit = hdrBit(field);
     if ((this._fastHdrMask & bit) !== 0) {
-      const low = field.toLowerCase();
+      const fLen = field.length;
+      let low: string | undefined;
       for (const pair of pairs) {
-        if (pair[0].toLowerCase() === low) {
+        if (pair[0].length === fLen && pair[0].toLowerCase() === (low ??= field.toLowerCase())) {
           pair[0] = field;
           pair[1] = str;
           return;

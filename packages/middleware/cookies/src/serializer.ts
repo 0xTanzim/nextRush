@@ -18,9 +18,9 @@ import {
 
 // Exact unescaped ASCII set for ECMAScript encodeURIComponent: A-Z a-z 0-9 - _ . ! ~ * ' ( )
 const URI_UNESCAPED = new Uint8Array(128);
-for (let c = 48; c <= 57; c++) URI_UNESCAPED[c] = 1; // 0-9
-for (let c = 65; c <= 90; c++) URI_UNESCAPED[c] = 1; // A-Z
-for (let c = 97; c <= 122; c++) URI_UNESCAPED[c] = 1; // a-z
+for (let c = 48; c <= 57; c++) URI_UNESCAPED[c] = 1;
+for (let c = 65; c <= 90; c++) URI_UNESCAPED[c] = 1;
+for (let c = 97; c <= 122; c++) URI_UNESCAPED[c] = 1;
 for (const ch of "-_.!~*'()") URI_UNESCAPED[ch.charCodeAt(0)] = 1;
 
 function needsUriEncode(val: string): boolean {

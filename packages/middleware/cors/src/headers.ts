@@ -15,7 +15,7 @@ import { VARY_HEADER } from './constants.js';
  * Uses WeakMap so context objects can be garbage collected normally.
  * This avoids reading response headers via ctx.get() (which reads request headers).
  */
-const VARY_SLOT = Symbol('nextrush.vary');
+export const VARY_SLOT = Symbol('nextrush.vary');
 const PREFLIGHT_VARY_VALUE = 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers';
 type VaryCarrier = Context & { [VARY_SLOT]?: string | Set<string> };
 

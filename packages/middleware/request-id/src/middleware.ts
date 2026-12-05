@@ -31,6 +31,22 @@ const NATIVE_RANDOM_UUID =
 
 const HEADER_TOKEN_PATTERN = /^[!#$%&'*+.^_`|~\w-]+$/;
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+const SET_TRUSTED_HEADERS = Symbol.for('nr.th');
+
+type TrustedHeadersFn = (
+  names: readonly string[],
+  values: readonly string[],
+  mask?: number
+) => void;
+
+function hdrBit(field: string): number {
+  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
+}
+
+function isTrustedHeaderName(name: string): boolean {
+  const low = name.toLowerCase();
+  return low !== 'content-type' && low !== 'content-length' && low !== 'set-cookie';
+}
 
 function validateHeaderName(name: string): void {
   if (!HEADER_TOKEN_PATTERN.test(name)) {
@@ -123,6 +139,22 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
     isDefaultGen && maxLength >= 36 && NATIVE_RANDOM_UUID !== undefined;
   const isDefaultValidator = validator === defaultValidator && maxLength >= 36;
   const headerLower = trustIncoming ? header.toLowerCase() : '';
+  const canBatchHeader = exposeHeader && isTrustedHeaderName(header);
+  const headerArr = canBatchHeader ? ([header] as const) : undefined;
+  const headerMask = canBatchHeader ? hdrBit(header) : 0;
+
+  const setRequestIdHeader = (ctx: RequestIdContext, id: string): void => {
+    if (headerArr !== undefined) {
+      const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
+        SET_TRUSTED_HEADERS
+      ];
+      if (batch !== undefined) {
+        batch.call(ctx, headerArr, [id], headerMask);
+        return;
+      }
+    }
+    ctx.set(header, id);
+  };
 
   const nextId = (): string => {
     if (canSkipGenValidation && globalThis.crypto.randomUUID === NATIVE_RANDOM_UUID) {
@@ -142,7 +174,7 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
     return ((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
       const id = nextId();
       ctx.state[stateKey] = id;
-      ctx.set(header, id);
+      setRequestIdHeader(ctx, id);
       return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
     }) as unknown as NextrushMiddleware;
   }
@@ -166,7 +198,7 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
     ctx.state[stateKey] = id;
 
     if (exposeHeader) {
-      ctx.set(header, id);
+      setRequestIdHeader(ctx, id);
     }
 
     return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);

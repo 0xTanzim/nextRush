@@ -128,7 +128,7 @@ function isNativeWriteHead(res: ServerResponse): boolean {
  * Node.js Context implementation sharing lazy state/query/middleware core via {@link WebContextBase}.
  */
 function hdrBit(field: string): number {
-  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 30);
+  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
 }
 
 export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse> implements AdapterContext {
@@ -604,9 +604,11 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     const arr = (cold[13] ??= []) as string[];
     const bit = hdrBit(field);
     if ((this._fastHdrMask & bit) !== 0) {
-      const low = field.toLowerCase();
+      const fLen = field.length;
+      let low: string | undefined;
       for (let i = 0; i < arr.length; i += 2) {
-        if (arr[i]!.toLowerCase() === low) {
+        const k = arr[i]!;
+        if (k.length === fLen && k.toLowerCase() === (low ??= field.toLowerCase())) {
           arr[i] = field;
           arr[i + 1] = str;
           return;

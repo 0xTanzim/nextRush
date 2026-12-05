@@ -278,10 +278,8 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
       disableCleanup: config.disableCleanup,
     });
 
-  // N10 / F-07 wiring: when the caller passes `app` and did not supply their
-  // own store, register the default MemoryStore's cleanup interval via
-  // app.onClose so app.close() deterministically clears it (RFC-022 §7.3).
-  // A caller-supplied store's lifecycle stays the caller's responsibility.
+  // When the caller passes `app` without a custom store, register the default
+  // MemoryStore's cleanup interval on app.onClose so app.close() clears it.
   if (options.app && usingDefaultStore) {
     options.app.onClose(() => store.shutdown?.());
   }
@@ -301,7 +299,6 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
 
   const handler = config.handler ?? defaultHandler;
 
-  // RL-P2-03: Precompile whitelist/blacklist to O(1) Sets & integer bitmasks
   const compiledWhitelist = compileIpList(config.whitelist);
   const compiledBlacklist = compileIpList(config.blacklist);
   const hasIpLists = compiledWhitelist !== undefined || compiledBlacklist !== undefined;
@@ -438,7 +435,7 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
   const rateLimitMiddleware = middleware as RateLimitMiddleware;
 
   rateLimitMiddleware.reset = async (targetKey: string): Promise<void> => {
-    // RL-P1-04: Fixed-window stores entries under `${key}:${windowStart}`, not just `key`
+    // Fixed-window stores entries under `${key}:${windowStart}`, not just `key`.
     if (algorithm.name === 'fixed-window') {
       const now = Date.now();
       const windowStart = Math.floor(now / windowMs) * windowMs;
@@ -595,7 +592,6 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
   const rateLimitMiddleware = middleware as RateLimitMiddleware;
 
   rateLimitMiddleware.reset = async (key: string): Promise<void> => {
-    // RL-P1-05: Deduplicate stores - shared stores should only be called once
     const uniqueStores = new Set(tierStores.values());
     for (const store of uniqueStores) {
       await store.reset(key);
@@ -607,7 +603,6 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
   };
 
   rateLimitMiddleware.shutdown = async (): Promise<void> => {
-    // RL-P1-05: Deduplicate stores - shared stores should only be shut down once
     const uniqueStores = new Set(tierStores.values());
     const shutdownPromises = [...uniqueStores]
       .filter((s) => typeof s.shutdown === 'function')

@@ -25,10 +25,6 @@ export const DEFAULT_MAX_BODY_SIZE = 10 * 1024 * 1024;
 /** RFC 2046 Section 5.1.1: boundary must not exceed 70 characters */
 export const MAX_BOUNDARY_LENGTH = 70;
 
-// ---------------------------------------------------------------------------
-// Size Units (reused from body-parser pattern)
-// ---------------------------------------------------------------------------
-
 export const SIZE_UNITS: Readonly<Record<string, number>> = {
   b: 1,
   kb: 1024,

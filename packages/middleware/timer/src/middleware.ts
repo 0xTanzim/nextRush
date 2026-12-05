@@ -87,6 +87,23 @@ const FRAC2: readonly string[] = Array.from({ length: 100 }, (_, i) =>
   i < 10 ? `.0${i}` : `.${i}`
 );
 const SERVER_TIMING_LOWER = 'server-timing';
+const SET_TRUSTED_HEADERS = Symbol.for('nr.th');
+
+type TrustedHeadersFn = (
+  names: readonly string[],
+  values: readonly string[],
+  mask?: number
+) => void;
+
+function hdrBit(field: string): number {
+  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
+}
+
+function isTrustedTimerBatch(header: string, suffix: string): boolean {
+  if (suffix.trim() !== suffix) return false;
+  const low = header.toLowerCase();
+  return low !== 'content-type' && low !== 'content-length' && low !== 'set-cookie';
+}
 
 function roundDuration(duration: number, factor: number): number {
   return factor === 1 ? Math.round(duration) : Math.round(duration * factor) / factor;
@@ -194,13 +211,26 @@ export function timer(options: TimerOptions = {}): NextrushMiddleware {
 
   const safePrecision = clampPrecision(precision);
   const factor = 10 ** safePrecision;
+  const canBatch = exposeHeader && isTrustedTimerBatch(header, suffix);
+  const headerArr = canBatch ? ([header] as const) : undefined;
+  const headerMask = canBatch ? hdrBit(header) : 0;
 
   const recordTiming = exposeHeader
     ? (ctx: TimerContext, start: number): void => {
         const duration = now() - start;
         const rounded = roundDuration(duration, factor);
         ctx.state[stateKey] = rounded;
-        ctx.set(header, `${formatRounded(rounded, safePrecision)}${suffix}`);
+        const formatted = `${formatRounded(rounded, safePrecision)}${suffix}`;
+        if (headerArr !== undefined) {
+          const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
+            SET_TRUSTED_HEADERS
+          ];
+          if (batch !== undefined) {
+            batch.call(ctx, headerArr, [formatted], headerMask);
+            return;
+          }
+        }
+        ctx.set(header, formatted);
       }
     : (ctx: TimerContext, start: number): void => {
         ctx.state[stateKey] = roundDuration(now() - start, factor);

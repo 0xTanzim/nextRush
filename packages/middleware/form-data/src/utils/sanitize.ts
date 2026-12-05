@@ -86,41 +86,29 @@ export function sanitizeFilename(filename: string): string {
 
   let safe = filename;
 
-  // 1. Strip path components — take only the basename
-  //    Handles both forward and back slashes
   const lastSlash = Math.max(safe.lastIndexOf('/'), safe.lastIndexOf('\\'));
   if (lastSlash >= 0) {
     safe = safe.slice(lastSlash + 1);
   }
 
-  // 2. Remove null bytes and control characters (0x00-0x1F)
   safe = safe.replace(UNSAFE_FILENAME_CHARS, '_');
-
-  // 3. Strip leading dots (prevent hidden files like .htaccess)
   safe = safe.replace(/^\.+/, '');
-
-  // 4. Normalize repeated underscores/dots
   safe = safe.replace(/_{2,}/g, '_');
   safe = safe.replace(/\.{2,}/g, '.');
-
-  // 5. Trim whitespace and trailing dots (Windows compatibility)
   safe = safe.trim().replace(/\.+$/, '');
 
-  // 6. Check for Windows reserved device names (CON, PRN, AUX, NUL, COM1-9, LPT1-9)
   const dotIdx = safe.indexOf('.');
   const baseName = dotIdx > 0 ? safe.slice(0, dotIdx) : safe;
   if (WINDOWS_RESERVED.test(baseName)) {
     safe = `_${safe}`;
   }
 
-  // 7. Truncate to safe length (preserve extension)
   if (safe.length > MAX_FILENAME_LENGTH) {
     const ext = getExtension(safe);
     const nameLimit = MAX_FILENAME_LENGTH - ext.length;
     safe = safe.slice(0, nameLimit) + ext;
   }
 
-  // 8. If nothing remains, generate a fallback
   if (safe.length === 0) {
     return generateFallbackName(filename);
   }

@@ -12,36 +12,23 @@ import type { ContentSecurityPolicyDirectives, CspDirectiveName } from './types.
  * Security header names used by Helmet.
  */
 export const HEADERS = {
-  // Content Security Policy
   CSP: 'Content-Security-Policy',
   CSP_REPORT_ONLY: 'Content-Security-Policy-Report-Only',
-
-  // Cross-Origin Policies
   COEP: 'Cross-Origin-Embedder-Policy',
   COOP: 'Cross-Origin-Opener-Policy',
   CORP: 'Cross-Origin-Resource-Policy',
-
-  // Transport Security
   HSTS: 'Strict-Transport-Security',
-
-  // Legacy Headers
   X_FRAME_OPTIONS: 'X-Frame-Options',
   X_CONTENT_TYPE_OPTIONS: 'X-Content-Type-Options',
   X_DNS_PREFETCH_CONTROL: 'X-DNS-Prefetch-Control',
   X_DOWNLOAD_OPTIONS: 'X-Download-Options',
   X_XSS_PROTECTION: 'X-XSS-Protection',
   X_PERMITTED_CROSS_DOMAIN_POLICIES: 'X-Permitted-Cross-Domain-Policies',
-
-  // Modern Headers
   REFERRER_POLICY: 'Referrer-Policy',
   PERMISSIONS_POLICY: 'Permissions-Policy',
   ORIGIN_AGENT_CLUSTER: 'Origin-Agent-Cluster',
-
-  // Reporting and Clearing
   CLEAR_SITE_DATA: 'Clear-Site-Data',
   REPORTING_ENDPOINTS: 'Reporting-Endpoints',
-
-  // Server Identity
   X_POWERED_BY: 'X-Powered-By',
 } as const;
 

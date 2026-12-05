@@ -128,12 +128,10 @@ async function getRequestBody(
 
     const stream = ctx.bodySource.stream();
 
-    // Web ReadableStream — use directly
     if (isWebReadableStream(stream)) {
       return stream as ReadableStream<Uint8Array>;
     }
 
-    // Node.js Readable — convert via async iteration
     if (isNodeReadable(stream)) {
       const streamObj = stream as unknown;
       if (

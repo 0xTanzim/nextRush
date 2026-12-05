@@ -94,7 +94,7 @@ type TrustedHeadersFn = (
 ) => void;
 
 function hdrBit(field: string): number {
-  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 30);
+  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
 }
 
 function isTrustedStaticBatch(names: readonly string[], values: readonly string[]): boolean {
@@ -243,7 +243,32 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
   const canBatch = headerCount > 0 && isTrustedStaticBatch(staticNames, staticValues);
   let cachedTpl: Headers | undefined;
 
-  const applyHeaders = (ctx: HelmetContext): void => {
+  if (hidePoweredBy) {
+    return ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
+      if (ctx.remove) {
+        ctx.remove(HEADERS.X_POWERED_BY);
+      }
+      if (canBatch) {
+        const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
+          SET_TRUSTED_HEADERS
+        ];
+        if (batch !== undefined) {
+          const tpl =
+            (ctx as unknown as { runtime?: string }).runtime === 'bun'
+              ? (cachedTpl ??= buildHeadersTemplate(staticNames, staticValues))
+              : undefined;
+          batch.call(ctx, staticNames, staticValues, trustedMask, tpl);
+          return next ? next() : RESOLVED_PROMISE;
+        }
+      }
+      for (let i = 0; i < headerCount; i++) {
+        ctx.set(staticNames[i]!, staticValues[i]!);
+      }
+      return next ? next() : RESOLVED_PROMISE;
+    }) as unknown as NexrushMiddleware;
+  }
+
+  return ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
     if (canBatch) {
       const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
         SET_TRUSTED_HEADERS
@@ -254,26 +279,12 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
             ? (cachedTpl ??= buildHeadersTemplate(staticNames, staticValues))
             : undefined;
         batch.call(ctx, staticNames, staticValues, trustedMask, tpl);
-        return;
+        return next ? next() : RESOLVED_PROMISE;
       }
     }
     for (let i = 0; i < headerCount; i++) {
       ctx.set(staticNames[i]!, staticValues[i]!);
     }
-  };
-
-  if (hidePoweredBy) {
-    return ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
-      if (ctx.remove) {
-        ctx.remove(HEADERS.X_POWERED_BY);
-      }
-      applyHeaders(ctx);
-      return next ? next() : RESOLVED_PROMISE;
-    }) as unknown as NexrushMiddleware;
-  }
-
-  return ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
-    applyHeaders(ctx);
     return next ? next() : RESOLVED_PROMISE;
   }) as unknown as NexrushMiddleware;
 }

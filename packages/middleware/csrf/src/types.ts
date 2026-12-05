@@ -8,10 +8,6 @@
 
 import type { Context, Middleware } from '@nextrush/types';
 
-// ============================================================================
-// Cookie Options
-// ============================================================================
-
 /**
  * Cookie configuration for the CSRF token cookie.
  *
@@ -84,10 +80,6 @@ export interface CsrfCookieOptions {
   maxAge?: number;
 }
 
-// ============================================================================
-// Token Extraction
-// ============================================================================
-
 /**
  * Function to extract the CSRF token from the request.
  *
@@ -103,10 +95,6 @@ export interface CsrfCookieOptions {
 export type TokenExtractor = (
   ctx: Context
 ) => string | undefined | null | Promise<string | undefined | null>;
-
-// ============================================================================
-// Session Identifier
-// ============================================================================
 
 /**
  * Function to extract a session-dependent identifier from the request.
@@ -125,10 +113,6 @@ export type SessionIdentifierExtractor = (ctx: Context) => string | undefined;
  * the weaker unbound double-submit mode can never be reached by omission.
  */
 export type SessionBinding = 'none';
-
-// ============================================================================
-// CSRF Options
-// ============================================================================
 
 /**
  * Configuration options for the CSRF middleware.
@@ -252,10 +236,6 @@ export interface CsrfOptions {
   allowedOrigins?: string[];
 }
 
-// ============================================================================
-// CSRF Context
-// ============================================================================
-
 /**
  * CSRF utilities attached to `ctx.state.csrf`.
  */
@@ -284,10 +264,6 @@ export interface CsrfContext {
    */
   readonly cookieToken: string | undefined;
 }
-
-// ============================================================================
-// CSRF Middleware Return Type
-// ============================================================================
 
 /**
  * Return type of the `csrf()` factory function.

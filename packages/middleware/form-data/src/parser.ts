@@ -518,7 +518,6 @@ function advancePastBoundary(
 
   let pos = boundaryStart + boundaryLength;
 
-  // Skip `--` for final boundary
   if (isFinal) {
     pos += 2;
   }
@@ -529,10 +528,6 @@ function advancePastBoundary(
 
   return pos;
 }
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function resolveLimits(options: FormDataOptions): ResolvedLimits {
   const limits = options.limits ?? {};
@@ -564,5 +559,4 @@ async function cleanupOnError(
   }
 }
 
-// Re-export boundary extractor for middleware
 export { extractBoundary } from './constants.js';

@@ -73,16 +73,20 @@ export function security(options: SecurityPresetOptions): Middleware {
   const { protect: csrfMiddleware } = csrf(options.csrf);
   const rateLimitMiddleware = rateLimit(options.rateLimit);
 
-  // Unrolled 4-layer cascade avoids @nextrush/core compose() dispatch recursion
-  // and keeps synchronous GET paths allocation-free across helmet -> cookies -> rateLimit -> csrf.
   const securityMiddleware: Middleware = function securityCascade(
     ctx: Context,
     next: Next
   ): Promise<void> {
-    const step3 = (): Promise<void> => runLayer(csrfMiddleware, ctx, next);
-    const step2 = (): Promise<void> => runLayer(rateLimitMiddleware, ctx, step3);
-    const step1 = (): Promise<void> => runLayer(cookiesMiddleware, ctx, step2);
-    return runLayer(helmetMiddleware, ctx, step1);
+    let step = 0;
+    const advance = (): Promise<void> => {
+      const i = step++;
+      if (i === 0) return runLayer(helmetMiddleware, ctx, advance);
+      if (i === 1) return runLayer(cookiesMiddleware, ctx, advance);
+      if (i === 2) return runLayer(rateLimitMiddleware, ctx, advance);
+      if (i === 3) return runLayer(csrfMiddleware, ctx, next);
+      return next();
+    };
+    return advance();
   };
 
   const csrfAudit = (csrfMiddleware as Partial<Record<typeof SECURITY_AUDIT, SecurityAuditCheck>>)[

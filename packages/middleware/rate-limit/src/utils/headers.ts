@@ -23,6 +23,17 @@ export const LEGACY_HEADERS = {
 
 const INT_STR_CACHE: readonly string[] = Array.from({ length: 4096 }, (_, i) => String(i));
 
+const SET_TRUSTED_HEADERS = Symbol.for('nr.th');
+type TrustedHeadersFn = (
+  names: readonly string[],
+  values: readonly string[],
+  mask?: number
+) => void;
+
+function hdrBit(field: string): number {
+  return 1 << (((field.length * 7) ^ (field.charCodeAt(0) | 32)) & 31);
+}
+
 export function fastIntStr(n: number): string {
   const v = n <= 0 ? 0 : n;
   return v < 4096 ? INT_STR_CACHE[v]! : String(v);
@@ -61,6 +72,21 @@ export function createRateLimitHeaderWriter(options: {
   const defaultLimitStr = fastIntStr(defaultLimit);
   const defaultPolicyStr = `${defaultLimitStr};w=${windowSec}`;
 
+  const batchNames: string[] = [];
+  if (legacyHeaders) {
+    batchNames.push(LEGACY_HEADERS.LIMIT, LEGACY_HEADERS.REMAINING, LEGACY_HEADERS.RESET);
+  }
+  if (standardHeaders) {
+    batchNames.push(STANDARD_HEADERS.LIMIT, STANDARD_HEADERS.REMAINING, STANDARD_HEADERS.RESET);
+  }
+  if (draftIetfHeaders) {
+    batchNames.push(STANDARD_HEADERS.POLICY);
+  }
+  let batchMask = 0;
+  for (let i = 0; i < batchNames.length; i++) {
+    batchMask |= hdrBit(batchNames[i]!);
+  }
+
   return (
     ctx: Context,
     limit: number,
@@ -71,24 +97,42 @@ export function createRateLimitHeaderWriter(options: {
   ): void => {
     const limitStr = limit === defaultLimit ? defaultLimitStr : fastIntStr(limit);
     const remStr = fastIntStr(remaining);
+    const batch =
+      batchNames.length > 0
+        ? (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[SET_TRUSTED_HEADERS]
+        : undefined;
 
-    if (legacyHeaders) {
-      ctx.set(LEGACY_HEADERS.LIMIT, limitStr);
-      ctx.set(LEGACY_HEADERS.REMAINING, remStr);
-      ctx.set(LEGACY_HEADERS.RESET, fastEpochStr(resetTime));
-    }
+    if (batch !== undefined) {
+      const values: string[] = [];
+      if (legacyHeaders) {
+        values.push(limitStr, remStr, fastEpochStr(resetTime));
+      }
+      if (standardHeaders) {
+        values.push(limitStr, remStr, fastIntStr(resetIn));
+      }
+      if (draftIetfHeaders) {
+        values.push(limit === defaultLimit ? defaultPolicyStr : `${limitStr};w=${windowSec}`);
+      }
+      batch.call(ctx, batchNames, values, batchMask);
+    } else {
+      if (legacyHeaders) {
+        ctx.set(LEGACY_HEADERS.LIMIT, limitStr);
+        ctx.set(LEGACY_HEADERS.REMAINING, remStr);
+        ctx.set(LEGACY_HEADERS.RESET, fastEpochStr(resetTime));
+      }
 
-    if (standardHeaders) {
-      ctx.set(STANDARD_HEADERS.LIMIT, limitStr);
-      ctx.set(STANDARD_HEADERS.REMAINING, remStr);
-      ctx.set(STANDARD_HEADERS.RESET, fastIntStr(resetIn));
-    }
+      if (standardHeaders) {
+        ctx.set(STANDARD_HEADERS.LIMIT, limitStr);
+        ctx.set(STANDARD_HEADERS.REMAINING, remStr);
+        ctx.set(STANDARD_HEADERS.RESET, fastIntStr(resetIn));
+      }
 
-    if (draftIetfHeaders) {
-      ctx.set(
-        STANDARD_HEADERS.POLICY,
-        limit === defaultLimit ? defaultPolicyStr : `${limitStr};w=${windowSec}`
-      );
+      if (draftIetfHeaders) {
+        ctx.set(
+          STANDARD_HEADERS.POLICY,
+          limit === defaultLimit ? defaultPolicyStr : `${limitStr};w=${windowSec}`
+        );
+      }
     }
 
     if (includeRetryAfter && !allowed) {
