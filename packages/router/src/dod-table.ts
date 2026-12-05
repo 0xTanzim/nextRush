@@ -1,18 +1,9 @@
-/**
- * @nextrush/router - Lazy Prefix-Partitioned DOD Route Table & Param Builders
- *
- * Builds the flat method -> depth -> first-segment lookup table used on warm
- * param dispatch, plus zero-waste 1-param and N-param object factories.
- *
- * @packageDocumentation
- * @internal
- */
-
 import type { Context } from '@nextrush/types';
 import { SEG_ENDS, SEG_STARTS } from './canonicalize';
 import {
   createEmptyParamRecord,
   createParam1,
+  createParam2,
   EMPTY_PARAMS,
 } from './constants';
 import { decodeParam } from './matching';
@@ -26,6 +17,7 @@ export type DodRoute = readonly [
   pNames: readonly string[],
   pPos: readonly number[],
   entry: HandlerEntry,
+  staticMask: number,
 ];
 
 export type DodDepthBucket = [
@@ -59,6 +51,15 @@ function cmpDod(a: DodRoute, b: DodRoute): number {
   return 0;
 }
 
+function computeStaticMask(segs: readonly (string | null)[]): number {
+  if (segs.length > 30) return -1;
+  let mask = 0;
+  for (let i = 0; i < segs.length; i++) {
+    if (segs[i] !== null) mask |= 1 << i;
+  }
+  return mask;
+}
+
 function collectTrieDod(
   node: TrieNode,
   curSegs: (string | null)[],
@@ -83,13 +84,14 @@ function collectTrieDod(
     const segs = curSegs.slice();
     const pNames = curNames.slice();
     const pPos = curPos.slice();
+    const staticMask = computeStaticMask(segs);
     const firstSeg = segs[0];
     for (const [method, entry] of node.handlers) {
       const mId = methodToId(method);
       if (mId < 0) continue;
       const depths = (out.byMethod[mId] ??= []);
       const bucket = (depths[depth] ??= []);
-      const route: DodRoute = [segs, pNames, pPos, entry];
+      const route: DodRoute = [segs, pNames, pPos, entry, staticMask];
       if (firstSeg === null || firstSeg === undefined) {
         (bucket[1] ??= []).push(route);
       } else {
@@ -173,12 +175,52 @@ export function buildParams(
   if (count === 1) {
     return createParam1(names[0] ?? '', pickParamValue(pos, values, 0, decodeValues));
   }
+  if (count === 2) {
+    return createParam2(
+      names[0] ?? '',
+      pickParamValue(pos, values, 0, decodeValues),
+      names[1] ?? '',
+      pickParamValue(pos, values, 1, decodeValues)
+    );
+  }
   const params = createEmptyParamRecord();
   for (let i = 0; i < count; i++) {
     const k = names[i];
     if (k !== undefined) params[k] = pickParamValue(pos, values, i, decodeValues);
   }
   return params;
+}
+
+function matchRouteMaskSegments(
+  r: DodRoute,
+  startIdx: number,
+  lookupPath: string
+): boolean {
+  const segs = r[0];
+  const mask = r[4];
+  if (mask >= 0) {
+    for (let m = startIdx === 1 ? (mask & ~1) : mask; m !== 0; m &= m - 1) {
+      const idx = 31 - Math.clz32(m & -m);
+      const exp = segs[idx]!;
+      const start = SEG_STARTS[idx] ?? 0;
+      const end = SEG_ENDS[idx] ?? 0;
+      if (end - start !== exp.length || !lookupPath.startsWith(exp, start)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  for (let idx = startIdx; idx < segs.length; idx++) {
+    const exp = segs[idx];
+    if (exp !== null && exp !== undefined) {
+      const start = SEG_STARTS[idx] ?? 0;
+      const end = SEG_ENDS[idx] ?? 0;
+      if (end - start !== exp.length || !lookupPath.startsWith(exp, start)) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 export function probeDodList(
@@ -192,20 +234,7 @@ export function probeDodList(
   if (list === undefined) return undefined;
   if (list.length > DOD_BUCKET_CAP) return DOD_FALLBACK;
   for (const r of list) {
-    const segs = r[0];
-    let ok = true;
-    for (let idx = startIdx; idx < segs.length; idx++) {
-      const exp = segs[idx];
-      if (exp !== null && exp !== undefined) {
-        const start = SEG_STARTS[idx] ?? 0;
-        const end = SEG_ENDS[idx] ?? 0;
-        if (end - start !== exp.length || !lookupPath.startsWith(exp, start)) {
-          ok = false;
-          break;
-        }
-      }
-    }
-    if (ok) {
+    if (matchRouteMaskSegments(r, startIdx, lookupPath)) {
       ctx.params = buildParams(r[1], r[2], valuePath, decodeValues);
       return r[3];
     }

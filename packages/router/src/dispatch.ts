@@ -195,6 +195,22 @@ function dispatchNonStatic(
   }
 
   const method = ctx.method;
+  const staticTested = !matchState.hasUnsafeStaticKey && cls === 1;
+  if (staticTested) {
+    if (matchState.hasParamRoutes) {
+      const dispatched = dispatchParamRoute(
+        matchState,
+        method,
+        canonicalPath,
+        originalPath,
+        segCount,
+        next !== undefined ? 4 : 0,
+        ctx
+      );
+      if (dispatched !== null) return dispatched;
+    }
+    return finishRouteMiss(ctx, next);
+  }
   const methodMap =
     method === 'GET'
       ? matchState.staticGet
@@ -224,6 +240,7 @@ export function createRoutesMiddleware(
 ): Middleware {
   const staticGet = matchState.staticGet;
   const staticPost = matchState.staticPost;
+  const staticRoutes = matchState.staticRoutes;
   const routesMiddleware: Middleware = (
     ctx: Context,
     next?: () => Promise<void>
@@ -231,7 +248,7 @@ export function createRoutesMiddleware(
     const originalPath = ctx.path;
     if (!matchState.hasUnsafeStaticKey) {
       const m = ctx.method;
-      const entry = (m === 'GET' ? staticGet : m === 'POST' ? staticPost : undefined)?.get(originalPath);
+      const entry = (m === 'GET' ? staticGet : m === 'POST' ? staticPost : staticRoutes.get(m))?.get(originalPath);
       if (entry !== undefined) {
         if (ctx.originalPath !== originalPath) {
           (ctx as { originalPath: string }).originalPath = originalPath;

@@ -470,4 +470,63 @@ describe('Empirical Challenger: Deep Nesting & Route Conflicts Verification', ()
       });
     });
   });
+
+  describe('4. DOD staticMask, createParam2 Prototype-Pollution Safety, Non-GET Static Fast Path & >30 Segs Fallback', () => {
+    it('handles createParam2 safely with prototype-pollution keys, non-GET static+param co-dispatch, and >30-segment deep routes', async () => {
+      const calls: Array<{ route: string; params: Record<string, string> }> = [];
+
+      router.get('/proto/:__proto__/box/:constructor', (ctx) => {
+        calls.push({ route: 'proto2', params: ctx.params });
+      });
+      router.put('/static/cache', (ctx) => {
+        calls.push({ route: 'put-static', params: ctx.params });
+      });
+      router.put('/items/:org/:id/status', (ctx) => {
+        calls.push({ route: 'put-param2', params: ctx.params });
+      });
+      router.delete('/static/cache', (ctx) => {
+        calls.push({ route: 'del-static', params: ctx.params });
+      });
+
+      // 32-segment route exceeds MAX_FAST_SEGMENTS (30 mask bits -> mask === -1 fallback)
+      const deepPattern =
+        '/d0/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/:deepId';
+      const deepPath =
+        '/d0/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/val31';
+      router.get(deepPattern, (ctx) => {
+        calls.push({ route: 'deep32', params: ctx.params });
+      });
+
+      const mw = router.routes();
+      const dispatch = (method: string, path: string) =>
+        mw(
+          {
+            method,
+            path,
+            originalPath: path,
+            params: {},
+            status: 200,
+            responded: false,
+          } as never,
+          async () => {},
+        );
+
+      await dispatch('GET', '/proto/evil/box/ctorVal');
+      await dispatch('PUT', '/static/cache');
+      await dispatch('PUT', '/items/acme/99/status');
+      await dispatch('DELETE', '/static/cache');
+      await dispatch('GET', deepPath);
+
+      expect(calls[0]!.route).toBe('proto2');
+      expect(Object.getPrototypeOf(calls[0]!.params)).not.toBe(Object.prototype);
+      expect(Object.getOwnPropertyDescriptor(calls[0]!.params, '__proto__')?.value).toBe('evil');
+      expect(calls[0]!.params['constructor']).toBe('ctorVal');
+      expect(({} as Record<string, unknown>)['evil']).toBeUndefined();
+
+      expect(calls[1]).toEqual({ route: 'put-static', params: {} });
+      expect(calls[2]).toEqual({ route: 'put-param2', params: { org: 'acme', id: '99' } });
+      expect(calls[3]).toEqual({ route: 'del-static', params: {} });
+      expect(calls[4]).toEqual({ route: 'deep32', params: { deepId: 'val31' } });
+    });
+  });
 });
