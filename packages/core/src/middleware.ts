@@ -1,12 +1,3 @@
-/**
- * @nextrush/core - Middleware Composition
- *
- * Koa-style middleware composition with async/await support.
- * This is the heart of the middleware pipeline.
- *
- * @packageDocumentation
- */
-
 import {
   DISPATCH_SETTLED_SYNC,
   RESOLVED_PROMISE as RESOLVED,
@@ -18,51 +9,23 @@ import {
 import {
   createEmptyMiddlewareRunner,
   createSingleMiddlewareRunner,
+  createThreeMiddlewareRunner,
   createTwoMiddlewareRunner,
   emitDoubleResponseWarning,
   invokeUnrolledStep,
   rejectMultipleNext,
 } from './middleware-fastpaths';
 
-/**
- * Composed middleware handler - can be called with just context
- */
 export type ComposedMiddleware = (ctx: Context, next?: Next) => Promise<void>;
 
 export interface ComposeOptions {
-  /**
-   * Warn when a middleware sends a response AND calls next().
-   *
-   * @remarks
-   * Opt-in and defaults to `false` — `@nextrush/core` is a runtime-agnostic
-   * package and must not read `process.env` (global-rules §2, audit C-4). The
-   * `Application` enables this in non-production by passing the flag from its
-   * own `env` option.
-   *
-   * @default false
-   */
   warnDoubleResponse?: boolean;
 }
 
-/**
- * Compose multiple middleware functions into a single middleware.
- *
- * Executes middleware in order, each middleware can call `await next()`
- * to pass control to the next middleware and wait for it to complete.
- *
- * @param middleware - Array of middleware functions to compose
- * @param options - Composition options
- * @returns Single composed middleware function
- */
 export function compose(middleware: Middleware[], options?: ComposeOptions): ComposedMiddleware {
   return composePipeline(middleware, options?.warnDoubleResponse ?? false, false);
 }
 
-/**
- * Internal pipeline composer supporting `terminalLast` specialization for `Application.callback()`.
- *
- * @internal
- */
 export function composePipeline(
   middleware: Middleware[],
   warnDoubleResponse: boolean,
@@ -78,7 +41,6 @@ export function composePipeline(
     }
   }
 
-  // Snapshot middleware array at compose time
   const stack = [...middleware];
   const len = stack.length;
 
@@ -101,11 +63,15 @@ export function composePipeline(
     }
   }
 
-  /**
-   * Composed middleware function for general stacks (len >= 3).
-   * Uses index-based dispatch to avoid per-request closure chains
-   * while preserving double-next detection per call.
-   */
+  if (len === 3) {
+    const first = stack[0];
+    const second = stack[1];
+    const third = stack[2];
+    if (first && second && third) {
+      return createThreeMiddlewareRunner(first, second, third, warnDoubleResponse, terminalLast);
+    }
+  }
+
   return function composedMiddleware(ctx: Context, next?: Next): Promise<void> {
     let index = -1;
 
@@ -115,8 +81,7 @@ export function composePipeline(
       }
       index = i;
 
-      // WHY: When the final slot is a terminal direct-dispatch router with no outer next,
-      // skip allocating `nextFn` and the trailing `dispatch(len)` frame so `directSyncHandler` stays active.
+      // WHY: Omit trailing nextFn/dispatch(len) so terminal directSyncHandler stays active.
       if (terminalLast && i === len - 1 && next === undefined) {
         return invokeUnrolledStep(stack[i]!, ctx, undefined, prevNext);
       }
@@ -147,10 +112,6 @@ export function isMiddleware(fn: unknown): fn is Middleware {
   return typeof fn === 'function';
 }
 
-/**
- * Flatten nested middleware arrays with type validation.
- * Uses bounded depth (10 levels) to prevent V8 deoptimization on deeply nested arrays.
- */
 export function flattenMiddleware(arr: (Middleware | Middleware[])[]): Middleware[] {
   const flattened = arr.flat(10);
   for (const fn of flattened) {

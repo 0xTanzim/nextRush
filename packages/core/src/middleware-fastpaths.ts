@@ -1,13 +1,3 @@
-/**
- * @nextrush/core - Specialized Middleware Composition Fast Paths
- *
- * Dedicated fast-path runners for zero, single, and two-middleware stacks.
- * Unrolls dispatch recursions and dynamic indexing while strictly preserving
- * every Koa-style observable invariant and error contract.
- *
- * @packageDocumentation
- */
-
 import {
   DISPATCH_SETTLED_SYNC,
   RESOLVED_PROMISE as RESOLVED,
@@ -18,18 +8,12 @@ import {
 } from '@nextrush/types';
 import type { ComposedMiddleware } from './middleware';
 
-/**
- * Rejection message shared across all composition paths.
- * Asserted by downstream tests and contracts.
- */
 export const MULTIPLE_NEXT_MESSAGE = 'next() called multiple times';
 
-/** Reject duplicate `next()` invocations with shared error message (`@internal`). */
 export function rejectMultipleNext(): Promise<void> {
   return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
 }
 
-/** Reject synchronous middleware throws cleanly (`@internal`). */
 export function rejectSyncError(err: unknown): Promise<void> {
   return Promise.reject(err instanceof Error ? err : new Error(String(err)));
 }
@@ -77,12 +61,6 @@ function awaitRestoreNext(
   );
 }
 
-/**
- * Invoke one middleware step (or terminal direct-dispatch router when `stepNext` is undefined),
- * setting `ctx.setNext(stepNext)` on entry and restoring `restoreNext` on synchronous unwind.
- *
- * @internal
- */
 export function invokeUnrolledStep(
   mw: Middleware,
   ctx: Context,
@@ -124,7 +102,7 @@ export function createSingleMiddlewareRunner(
   warnDoubleResponse: boolean
 ): ComposedMiddleware {
   return function composedSingle(ctx: Context, next?: Next): Promise<void> {
-    let called = false; // PER-INVOCATION guard
+    let called = false;
 
     const nextFn = (): Promise<void> => {
       if (called) {
@@ -139,11 +117,6 @@ export function createSingleMiddlewareRunner(
   };
 }
 
-/**
- * Fast-path runner for exactly two middleware.
- * When `terminalLast` is true (`Application.callback()` ending at direct router dispatch),
- * omits allocating `next1` and invokes `second(ctx)` without `next`, preserving router `directSyncHandler`.
- */
 export function createTwoMiddlewareRunner(
   first: Middleware,
   second: Middleware,
@@ -151,7 +124,6 @@ export function createTwoMiddlewareRunner(
   terminalLast = false
 ): ComposedMiddleware {
   return function composedTwo(ctx: Context, next?: Next): Promise<void> {
-    // WHY: Pack step invocation guards into one Smi bitmask (1 slot vs 2 booleans).
     let calledMask = 0;
 
     const next0 = (): Promise<void> => {
@@ -171,6 +143,51 @@ export function createTwoMiddlewareRunner(
         checkDoubleResponse(warnDoubleResponse, ctx, 1);
         return finishUnrolledChain(ctx, next);
       };
+      return invokeUnrolledStep(second, ctx, next1, next0);
+    };
+
+    return invokeEntryStep(first, ctx, next0);
+  };
+}
+
+export function createThreeMiddlewareRunner(
+  first: Middleware,
+  second: Middleware,
+  third: Middleware,
+  warnDoubleResponse: boolean,
+  terminalLast = false
+): ComposedMiddleware {
+  return function composedThree(ctx: Context, next?: Next): Promise<void> {
+    let calledMask = 0;
+
+    const next0 = (): Promise<void> => {
+      if ((calledMask & 1) !== 0) {
+        return rejectMultipleNext();
+      }
+      calledMask |= 1;
+      checkDoubleResponse(warnDoubleResponse, ctx, 0);
+
+      const next1 = (): Promise<void> => {
+        if ((calledMask & 2) !== 0) {
+          return rejectMultipleNext();
+        }
+        calledMask |= 2;
+        checkDoubleResponse(warnDoubleResponse, ctx, 1);
+
+        if (terminalLast && next === undefined) {
+          return invokeUnrolledStep(third, ctx, undefined, next1);
+        }
+        const next2 = (): Promise<void> => {
+          if ((calledMask & 4) !== 0) {
+            return rejectMultipleNext();
+          }
+          calledMask |= 4;
+          checkDoubleResponse(warnDoubleResponse, ctx, 2);
+          return finishUnrolledChain(ctx, next);
+        };
+        return invokeUnrolledStep(third, ctx, next2, next1);
+      };
+
       return invokeUnrolledStep(second, ctx, next1, next0);
     };
 

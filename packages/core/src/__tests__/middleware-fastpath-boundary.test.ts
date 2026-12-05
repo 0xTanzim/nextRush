@@ -66,4 +66,39 @@ describe('compose: fast-path boundary (§6.2)', () => {
     expect(ran).toBe(true);
     expect(ctx.state.touched).toBe(true);
   });
+
+  it('len === 3 preserves strict onion ordering and rejects double next() at every layer', async () => {
+    const order: string[] = [];
+    const mk =
+      (n: number): Middleware =>
+      async (_ctx, next) => {
+        order.push(`${n}-before`);
+        await next();
+        order.push(`${n}-after`);
+      };
+
+    const composed3 = compose([mk(1), mk(2), mk(3)]);
+    await composed3(createMockContext(), async () => {
+      order.push('tail');
+    });
+    expect(order).toEqual([
+      '1-before',
+      '2-before',
+      '3-before',
+      'tail',
+      '3-after',
+      '2-after',
+      '1-after',
+    ]);
+
+    for (const failIdx of [0, 1, 2]) {
+      const mws: Middleware[] = [0, 1, 2].map((i) => async (_ctx, next) => {
+        await next();
+        if (i === failIdx) await next();
+      });
+      await expect(compose(mws)(createMockContext(), () => Promise.resolve())).rejects.toThrow(
+        'next() called multiple times'
+      );
+    }
+  });
 });
