@@ -353,6 +353,9 @@ export function createParamDecorator<TData = unknown>(
     };
 }
 
+(globalThis as Record<PropertyKey, unknown>)[Symbol.for('@nextrush/class/createParamDecorator')] =
+  createParamDecorator;
+
 export const Param = createBuiltinParamDecorator('param');
 export const Query = createBuiltinParamDecorator('query');
 export const Body = createBuiltinParamDecorator('body');

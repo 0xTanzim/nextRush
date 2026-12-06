@@ -17,6 +17,7 @@ const EMPTY_VALIDATED_BAG: Readonly<ValidatedBag> = Object.freeze({
   body: undefined,
   query: undefined,
   params: undefined,
+  headers: undefined,
 });
 
 function formatStandardPath(
@@ -139,7 +140,7 @@ function ensureValidatedBag(ctx: RouteContext): ValidatedBag {
   if (existing !== undefined && existing !== null && typeof existing === 'object') {
     return existing as ValidatedBag;
   }
-  const bag: ValidatedBag = { body: undefined, query: undefined, params: undefined };
+  const bag: ValidatedBag = { body: undefined, query: undefined, params: undefined, headers: undefined };
   ctx.state.validated = bag;
   return bag;
 }
@@ -166,7 +167,7 @@ function commitBody(ctx: RouteContext, value: unknown, rawBody: unknown): void {
   if (existing !== undefined && existing !== null && typeof existing === 'object') {
     (existing as ValidatedBag).body = value;
   } else {
-    ctx.state.validated = { body: value, query: undefined, params: undefined };
+    ctx.state.validated = { body: value, query: undefined, params: undefined, headers: undefined };
   }
   if (value !== rawBody) {
     assignCtxBody(ctx, value);
@@ -178,7 +179,7 @@ function commitQuery(ctx: RouteContext, value: unknown): void {
   if (existing !== undefined && existing !== null && typeof existing === 'object') {
     (existing as ValidatedBag).query = value;
   } else {
-    ctx.state.validated = { body: undefined, query: value, params: undefined };
+    ctx.state.validated = { body: undefined, query: value, params: undefined, headers: undefined };
   }
 }
 
@@ -187,7 +188,7 @@ function commitParams(ctx: RouteContext, value: unknown): void {
   if (existing !== undefined && existing !== null && typeof existing === 'object') {
     (existing as ValidatedBag).params = value;
   } else {
-    ctx.state.validated = { body: undefined, query: undefined, params: value };
+    ctx.state.validated = { body: undefined, query: undefined, params: value, headers: undefined };
   }
 }
 
@@ -197,14 +198,17 @@ function readHeadersObject(ctx: RouteContext): Record<string, string | string[] 
   if (raw === null || raw === undefined || typeof raw !== 'object') {
     return out;
   }
-  if (typeof (raw as Headers).forEach === 'function' && raw instanceof Headers) {
+  if (raw instanceof Headers && typeof raw.forEach === 'function') {
     raw.forEach((value, key) => {
       out[key.toLowerCase()] = value;
     });
     return out;
   }
-  for (const [key, value] of Object.entries(raw as Record<string, string | string[] | undefined>)) {
-    out[key.toLowerCase()] = value;
+  const rec = raw as Record<string, string | string[] | undefined>;
+  for (const key in rec) {
+    if (Object.prototype.hasOwnProperty.call(rec, key)) {
+      out[key.toLowerCase()] = rec[key];
+    }
   }
   return out;
 }
@@ -429,7 +433,7 @@ export function compileValidator(
       }
       const val = syncRes.value;
       if (ctx.state.validated === undefined) {
-        ctx.state.validated = { body: val, query: undefined, params: undefined };
+        ctx.state.validated = { body: val, query: undefined, params: undefined, headers: undefined };
         if (val !== raw) assignCtxBody(ctx, val);
       } else {
         commitBody(ctx, val, raw);
@@ -633,8 +637,8 @@ export function compileValidator(
         body: bodyStd !== undefined ? bodyVal : undefined,
         query: queryStd !== undefined ? queryVal : undefined,
         params: paramsStd !== undefined ? paramsVal : undefined,
+        headers: headersStd !== undefined ? headersVal : undefined,
       };
-      if (headersStd !== undefined) bag.headers = headersVal;
       ctx.state.validated = bag;
       if (bodyStd !== undefined && ctx.body !== bodyVal) assignCtxBody(ctx, bodyVal);
     }

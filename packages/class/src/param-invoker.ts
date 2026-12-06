@@ -176,6 +176,52 @@ export function buildSyncParamExtractor(desc: ParamDescriptor): SyncExtractor {
   }
 }
 
+function buildSingleSyncArgReader(
+  p0: ParamDescriptor,
+): ((ctx: RouteContext) => unknown) | null {
+  if (p0.source === 'validated') {
+    if (p0.key === 'body') {
+      return (ctx) => {
+        const bag = ctx.state.validated as { body?: unknown } | undefined;
+        return bag !== undefined ? bag.body : undefined;
+      };
+    }
+    if (p0.key === 'query') {
+      return (ctx) => {
+        const bag = ctx.state.validated as { query?: unknown } | undefined;
+        return bag !== undefined ? bag.query : undefined;
+      };
+    }
+    if (p0.key === 'params') {
+      return (ctx) => {
+        const bag = ctx.state.validated as { params?: unknown } | undefined;
+        return bag !== undefined ? bag.params : undefined;
+      };
+    }
+    if (p0.key === 'headers') {
+      return (ctx) => {
+        const bag = ctx.state.validated as { headers?: unknown } | undefined;
+        return bag !== undefined ? bag.headers : undefined;
+      };
+    }
+    return validated;
+  }
+  if (p0.source === 'header') {
+    if (p0.key !== undefined) {
+      const lowerKey = p0.key.toLowerCase();
+      return (ctx) =>
+        typeof ctx.get === 'function' ? ctx.get(lowerKey) : ctx.headers[lowerKey];
+    }
+    return (ctx) => ctx.headers;
+  }
+  if (p0.source === 'custom') {
+    const fn = p0.customFn!;
+    const data = p0.customData;
+    return (ctx) => fn(data, ctx);
+  }
+  return null;
+}
+
 export function buildMethodInvoker(
   methodFn: MethodFn,
   params: readonly ParamDescriptor[],
@@ -226,48 +272,9 @@ export function buildMethodInvoker(
     if (p0.source === 'ctx') {
       return (ctrl, ctx) => methodFn.call(ctrl, ctx);
     }
-    if (p0.source === 'validated') {
-      if (p0.key === 'body') {
-        return (ctrl, ctx) => {
-          const bag = ctx.state.validated as { body?: unknown } | undefined;
-          return methodFn.call(ctrl, bag !== undefined ? bag.body : undefined);
-        };
-      }
-      if (p0.key === 'query') {
-        return (ctrl, ctx) => {
-          const bag = ctx.state.validated as { query?: unknown } | undefined;
-          return methodFn.call(ctrl, bag !== undefined ? bag.query : undefined);
-        };
-      }
-      if (p0.key === 'params') {
-        return (ctrl, ctx) => {
-          const bag = ctx.state.validated as { params?: unknown } | undefined;
-          return methodFn.call(ctrl, bag !== undefined ? bag.params : undefined);
-        };
-      }
-      if (p0.key === 'headers') {
-        return (ctrl, ctx) => {
-          const bag = ctx.state.validated as { headers?: unknown } | undefined;
-          return methodFn.call(ctrl, bag !== undefined ? bag.headers : undefined);
-        };
-      }
-      return (ctrl, ctx) => methodFn.call(ctrl, validated(ctx));
-    }
-    if (p0.source === 'header') {
-      if (p0.key !== undefined) {
-        const lowerKey = p0.key.toLowerCase();
-        return (ctrl, ctx) =>
-          methodFn.call(
-            ctrl,
-            typeof ctx.get === 'function' ? ctx.get(lowerKey) : ctx.headers[lowerKey],
-          );
-      }
-      return (ctrl, ctx) => methodFn.call(ctrl, ctx.headers);
-    }
-    if (p0.source === 'custom') {
-      const fn = p0.customFn!;
-      const data = p0.customData;
-      return (ctrl, ctx) => methodFn.call(ctrl, fn(data, ctx));
+    const singleArgReader = buildSingleSyncArgReader(p0);
+    if (singleArgReader !== null) {
+      return (ctrl, ctx) => methodFn.call(ctrl, singleArgReader(ctx));
     }
     const k = p0.key;
     if (k === undefined) {
@@ -509,11 +516,9 @@ export function buildFusedAction(
       if (p0.source === 'ctx') {
         return (ctx) => protoMethod.call(singletonController, ctx);
       }
-      if (p0.source === 'validated' && p0.key === 'body') {
-        return (ctx) => {
-          const bag = ctx.state.validated as { body?: unknown } | undefined;
-          return protoMethod.call(singletonController, bag !== undefined ? bag.body : undefined);
-        };
+      const singleArgReader = buildSingleSyncArgReader(p0);
+      if (singleArgReader !== null) {
+        return (ctx) => protoMethod.call(singletonController, singleArgReader(ctx));
       }
       if (p0.source === 'body' && p0.key === undefined) {
         return (ctx) => {
@@ -708,14 +713,9 @@ export function buildFusedPlainHandler(
       if (p0.source === 'ctx') {
         return (ctx) => finishPlain(ctx, protoMethod.call(singletonController, ctx));
       }
-      if (p0.source === 'validated' && p0.key === 'body') {
-        return (ctx) => {
-          const bag = ctx.state.validated as { body?: unknown } | undefined;
-          return finishPlain(
-            ctx,
-            protoMethod.call(singletonController, bag !== undefined ? bag.body : undefined),
-          );
-        };
+      const singleArgReader = buildSingleSyncArgReader(p0);
+      if (singleArgReader !== null) {
+        return (ctx) => finishPlain(ctx, protoMethod.call(singletonController, singleArgReader(ctx)));
       }
       if (p0.source === 'body' && p0.key === undefined) {
         return (ctx) => {

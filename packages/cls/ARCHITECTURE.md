@@ -1,41 +1,49 @@
-# `@nextrush/cls` — Architecture
+# @nextrush/cls Architecture
 
-> Optional `AsyncLocalStorage`-backed ambient request context store that isolates per-request state without forcing DI scope bubbling in `@nextrush/di` or `@nextrush/class`.
+`@nextrush/cls` isolates ambient per-request metadata behind a tiny, prototype-safe wrapper over `node:async_hooks` (`AsyncLocalStorage`) while keeping zero hard runtime package dependencies.
 
-## At a glance
+## Package Dependency & L2 Boundary
 
-| | |
-| --- | --- |
-| **Package** | `@nextrush/cls` |
-| **Architectural layer / boundary** | L2 runtime-capability extension (requires `node:async_hooks`) |
-| **Repository path** | `packages/cls` |
-| **Direct internal dependencies** | `@nextrush/di` |
-| **Optional peer dependencies** | `@nextrush/class` |
-| **Public entry points** | `.` (`dist/index.js`, `dist/index.d.ts`) |
-| **Runtime / platform** | Node.js 24+, Bun, Deno, Cloudflare Workers (`nodejs_compat`) |
-| **State / resource scope** | Per-async-execution (`AsyncLocalStorage` `Map` per `run()`) |
-| **Primary verification** | `pnpm --filter @nextrush/cls test --coverage` |
+- Runtime `dependencies`: none. `CLS_STORE` is `Symbol('@nextrush/cls/CLS_STORE')` typed with `import type { Token } from '@nextrush/di'`.
+- `@nextrush/di` and `@nextrush/class` are optional peer dependencies (`peerDependenciesMeta.*.optional = true`).
+- Functional apps importing `nextrush/cls` load only `@nextrush/cls` (`~14.8 kB` built ESM), avoiding `@nextrush/di` and `@nextrush/class` cold-start cost.
+- `createClsDecorator(store)` bridges lazily via `Symbol.for('@nextrush/class/createParamDecorator')` populated by `@nextrush/class` on load, throwing `ClsError` (`CLS_CLASS_UNAVAILABLE`) if `@nextrush/class` is absent when decorating.
 
-## 1. Purpose and system context
-
-`@nextrush/di` and `@nextrush/class` remain 100% Web-Standard pure (zero `node:*` imports). Placing `AsyncLocalStorage` in `@nextrush/cls` allows applications on runtimes with `node:async_hooks` to access per-request `traceId`, `tenantId`, or `userId` inside pure singletons (`allocationPlan: 'none'`, `0` DI slots) while keeping edge-pure bundles unaffected.
+## Request Lifecycle and Storage Modes
 
 ```mermaid
 flowchart LR
-    Middleware["clsMiddleware(store, setup)"] --> ALS["AsyncLocalStorage<Map>"]
-    DI["ClsModule.forRoot() -> CLS_STORE"] --> Singleton["Singleton Service / Controller (0 DI slots)"]
-    Singleton --> ALS
+  Req["Incoming Request"] --> Skip{"options.skip?.(ctx)?"}
+  Skip -- "yes" --> Bypass["next() outside ALS"]
+  Skip -- "no" --> Mode{"createClsStore mode"}
+  Mode -- "default (dynamic)" --> Dyn["cloneIntoNullRecord -> ClsNullRecord"]
+  Mode -- "{ keys } (slotted)" --> Slotted["emptySlotsTemplate.slice() + SlottedScope"]
+  Dyn --> ALS["als.run(backing, next)"]
+  Slotted --> ALS
+  ALS --> Read["store.accessor() / store.current() / store.get()"]
 ```
 
-## 2. Invariants and failure semantics
+### 1. Dynamic Mode (`ClsNullRecord`)
 
-- **Per-request isolation:** Each `store.run(initial, fn)` allocates a fresh `Map` bound to the active async execution context; nested `run()` calls restore the outer map on both normal return and thrown errors.
-- **No silent undefined writes:** `set()` and `getOrThrow()` outside an active `run()` fail fast with `ClsContextNotActiveError` (`CLS_CONTEXT_NOT_ACTIVE`) and an actionable remediation message.
-- **Capability boundary:** When `AsyncLocalStorage` is unavailable, `createClsStore()` throws `ClsUnsupportedRuntimeError` (`CLS_UNSUPPORTED_RUNTIME`) directing callers to enable `nodejs_compat` or use explicit `Scope.REQUEST` DI.
-- **Minimal public surface:** Only the 7 runtime symbols (`createClsStore`, `clsMiddleware`, `ClsModule`, `CLS_STORE`, `ClsError`, `ClsContextNotActiveError`, `ClsUnsupportedRuntimeError`) and `ClsStore` type are exported.
+- `ClsNullRecord` has `Object.setPrototypeOf(ClsNullRecord.prototype, null)` and `delete ClsNullRecord.prototype.constructor`.
+- Prototype keys (`__proto__`, `constructor`, `prototype`, `toString`, `hasOwnProperty`) cannot leak `Object.prototype` members and are stored safely as own data properties (`Object.hasOwn(rec, key)`).
+- Engine capability selection at module boot (`PREFER_OBJECT_ASSIGN = typeof globalThis.Bun === 'undefined'`) uses `Object.assign(new ClsNullRecord(), initial)` on V8 (Node/Deno) and `Object.keys` + enumerable `Object.getOwnPropertySymbols` on JavaScriptCore (Bun).
 
-## 3. Verification
+### 2. Slotted Mode (`{ keys }`)
 
-- Unit & 50-concurrent-request adversarial suite: `pnpm --filter @nextrush/cls test --coverage` (verified: 2/2 suites, `95.74%` lines / `92.85%` branches).
-- Typecheck & build: `pnpm --filter @nextrush/cls typecheck && pnpm --filter @nextrush/cls build` (`dist/index.js`: `3.08 kB`, `1.25 kB` gzip).
-- Cross-runtime verification: verified on Node `v26.12.1`, Bun `1.4.5`, and Deno `2.9.8`.
+- Deduplicates declared keys at store construction into a dense `PACKED_ELEMENTS` template array `[UNSET, ..., undefined]` whose final element holds an optional lazy overflow `ClsNullRecord`.
+- Allocates per-request storage via `emptySlotsTemplate.slice()`.
+- Uses an internal `UNSET` sentinel symbol so `has(key)` accurately reports `true` when explicit `undefined` is stored, supports arbitrary key counts (`> 32` keys), and preserves single-write updates (`slots[idx] = value`).
+- `store.accessor(key)` binds directly to the integer slot index `idx` for declared keys, avoiding `Map` hashing per read/write.
+- `store.current()` binds a `ClsView<T>` to a single `als.getStore()` result for multi-access handlers/services.
+
+### 3. Middleware Specialization
+
+- `internalOps` (`WeakMap<ClsStore, InternalStoreOps>`) exposes direct `runEmpty(next)`, `runDirect(initial, next)`, and `runWithWriter(fill, ctx, next)` entry points to `clsMiddleware` and `clsMiddleware.slotted`, while falling back cleanly to public `store.run` for third-party mock stores.
+- Passing `next` directly into `als.run(..., next)` avoids per-request wrapper closures; `clsMiddleware.slotted` uses a single-method monomorphic `SlottedScope` class instead of allocating temporary setup objects.
+
+## Invariants
+
+- Caller-owned `initial` passed to `store.run(initial, fn)` is never mutated, and post-call mutations on `initial` do not affect active stores.
+- `store.all()` returns a plain snapshot object (`Object.defineProperty` guarded for `'__proto__'`) when inside `run()`, and `undefined` outside any active context.
+- Every exported API returns the same value and error `.code` across Node, Bun, and Deno.

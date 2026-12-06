@@ -855,14 +855,13 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/cls:
-    dependencies:
-      '@nextrush/di':
-        specifier: workspace:*
-        version: link:../di
     devDependencies:
       '@nextrush/class':
         specifier: workspace:*
         version: link:../class
+      '@nextrush/di':
+        specifier: workspace:*
+        version: link:../di
       '@types/node':
         specifier: catalog:node
         version: 26.6.11

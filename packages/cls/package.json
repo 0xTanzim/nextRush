@@ -24,19 +24,21 @@
     "test:coverage": "vitest run --coverage",
     "clean": "rm -rf dist .turbo"
   },
-  "dependencies": {
-    "@nextrush/di": "workspace:*"
-  },
   "peerDependencies": {
-    "@nextrush/class": "workspace:*"
+    "@nextrush/class": "workspace:*",
+    "@nextrush/di": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@nextrush/class": {
+      "optional": true
+    },
+    "@nextrush/di": {
       "optional": true
     }
   },
   "devDependencies": {
     "@nextrush/class": "workspace:*",
+    "@nextrush/di": "workspace:*",
     "@types/node": "catalog:node",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"

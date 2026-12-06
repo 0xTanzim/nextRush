@@ -17,6 +17,17 @@ export const ClsError = clsPkg.ClsError;
 export const ClsModule = clsPkg.ClsModule;
 export const ClsUnsupportedRuntimeError = clsPkg.ClsUnsupportedRuntimeError;
 export const clsMiddleware = clsPkg.clsMiddleware;
+export const createClsDecorator = clsPkg.createClsDecorator;
 export const createClsStore = clsPkg.createClsStore;
 
-export type { ClsStore } from '@nextrush/cls';
+export type {
+  AsyncStorageLike,
+  ClsAccessor,
+  ClsMiddleware,
+  ClsMiddlewareFactory,
+  ClsMiddlewareOptions,
+  ClsModuleOptions,
+  ClsStore,
+  ClsView,
+  CreateClsStoreOptions,
+} from '@nextrush/cls';

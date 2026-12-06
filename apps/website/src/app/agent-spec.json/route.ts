@@ -85,7 +85,7 @@ const AGENT_SPEC = {
       name: '@nextrush/cls',
       responsibility: 'Zero-bubbling AsyncLocalStorage ambient request context for singletons',
       doc_url: toAbsoluteUrl('/docs/reference/class/cls'),
-      public_api: ['createClsStore', 'clsMiddleware', 'ClsModule', 'CLS_STORE'],
+      public_api: ['createClsStore', 'clsMiddleware', 'ClsModule', 'CLS_STORE', 'createClsDecorator'],
     },
     {
       name: '@nextrush/adapter-node',

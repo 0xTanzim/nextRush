@@ -134,7 +134,7 @@ export function createTwoMiddlewareRunner(
       calledMask |= 1;
       checkDoubleResponse(warnDoubleResponse, ctx, 0);
       if (terminalLast) {
-        return invokeUnrolledStep(second, ctx, undefined, next0);
+        return invokeUnrolledStep(second, ctx, undefined, undefined);
       }
       const next1 = (): Promise<void> => {
         if ((calledMask & 2) !== 0) {
@@ -176,7 +176,7 @@ export function createThreeMiddlewareRunner(
         checkDoubleResponse(warnDoubleResponse, ctx, 1);
 
         if (terminalLast && next === undefined) {
-          return invokeUnrolledStep(third, ctx, undefined, next1);
+          return invokeUnrolledStep(third, ctx, undefined, undefined);
         }
         const next2 = (): Promise<void> => {
           if ((calledMask & 4) !== 0) {

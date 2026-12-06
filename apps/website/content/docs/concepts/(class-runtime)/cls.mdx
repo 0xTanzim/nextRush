@@ -211,13 +211,20 @@ await listen(app, 3000);
 
 ## How it works
 
-Under the hood, `@nextrush/cls` wraps the runtime's built-in `AsyncLocalStorage` from `node:async_hooks` (supported natively in Node.js 24+, Bun, Deno, and Cloudflare Workers with `nodejs_compat`). Every `Promise`, `async`/`await`, and timer created inside `store.run()` inherits a reference to that run's store object automatically, and drops it for garbage collection as soon as the request finishes.
+Under the hood, `@nextrush/cls` wraps `AsyncLocalStorage` from `node:async_hooks` (native in Node.js 24+, Bun, Deno, and Cloudflare Workers with `nodejs_compat`). Every `Promise`, `async`/`await`, and timer created inside `store.run()` inherits the active request backing record—either a prototype-safe `null`-prototype object (default) or a pre-sized slotted array when you pass `{ keys }`—and releases it for garbage collection as soon as the request finishes.
+
+When performance matters:
+
+- Pass `{ keys: [...] }` to `createClsStore()` together with `store.accessor(key)` and `clsMiddleware.slotted(...)` for fixed request fields (`requestId`, `tenantId`, `userId`).
+- Use `store.current()` when one function reads multiple CLS keys so `AsyncLocalStorage.getStore()` runs once instead of per property.
+- Pass `{ skip: (ctx) => ctx.path === '/health' }` to avoid entering ALS on health checks or static probes.
+- Avoid stacking multiple independent `AsyncLocalStorage` wrappers per request (for example, duplicating request correlation between `@nextrush/cls` and separate logger ALS scopes); keep shared metadata in a single active CLS store.
 
 ## Performance
 
-- **Lookup cost:** $O(1)$ reference read from the active async context.
-- **Memory:** One tiny plain object per active in-flight request, reclaimed automatically when the request settles.
-- **Scaling impact:** Eliminates DI request-scope bubbling — services like `Logger`, `Metrics`, and `TenantResolver` stay singletons (`allocationPlan: 'none'`, `0` DI slots).
+- **Zero DI cold-start drag:** Functional `nextrush/cls` imports no runtime `@nextrush/di` or `@nextrush/class` packages (`CLS_STORE` is a plain `Symbol`).
+- **Low cache churn & memory footprint:** Slotted `{ keys }` storage + `accessor()` eliminates dynamic `Map` allocation and cuts steady-state instruction-cache misses and retained heap per in-flight request.
+- **Scaling impact:** Keeps singletons (`Logger`, `Metrics`, `TenantResolver`, `@Controller()` handlers) at `allocationPlan: 'none'` with zero DI scope bubbling.
 
 ## Security
 
@@ -253,6 +260,11 @@ Under the hood, `@nextrush/cls` wraps the runtime's built-in `AsyncLocalStorage`
   - **Why:** Treating CLS as a hidden global bag makes business logic harder to trace and test.
   - **Fix:** Keep CLS limited to cross-cutting request context (`requestId`, `tenantId`, `userId`) and pass business inputs as explicit function arguments.
   - **Impact:** Clearer tests and predictable service boundaries.
+
+- **Stacking multiple `AsyncLocalStorage` instances on every request**
+  - **Why:** Each active `AsyncLocalStorage` hook copies context frames on async transitions and adds lookup overhead.
+  - **Fix:** Consolidate request metadata into one `createClsStore({ keys })` instance rather than layering extra per-request ALS wrappers alongside logging (`@nextrush/log`).
+  - **Impact:** Lower per-request CPU and context-frame cloning overhead across `await` boundaries.
 
 ## Key takeaways
 
