@@ -4,6 +4,7 @@ import { SCENARIOS, SUITE_ALL, scenariosInSuite, suiteNames } from '../../catalo
 import { estimateRuntimeMinutes, resolvePerfConfig, resolveTimingOverrides } from './benchmark-config.js';
 import { UsageError, unknownNameMessage } from '../core/args.js';
 import { selectFrameworkIds } from './framework-selection.js';
+import { RUN_OPTIONS } from './run-cli.js';
 import {
   PUBLISH_DEFAULT_PROFILE,
   assertPublishInvocation,
@@ -51,7 +52,7 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
       fix: `Use one of: ${Object.keys(PROFILES).join(', ')}.`,
     });
   }
-  if (publish) assertPublishInvocation(args, { profileName, baseProfile });
+  if (publish) assertPublishInvocation(args, { profileName, baseProfile, options: RUN_OPTIONS });
 
   const profile = resolveTimingOverrides(baseProfile, args);
   const perfConfig = resolvePerfConfig(args);
@@ -73,7 +74,7 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
 
   const frameworkIds = selectFrameworkIds({
     args,
-    profileName,
+    comparison: baseProfile.comparison === true,
     frameworks: FRAMEWORKS,
     defaultFrameworks: DEFAULT_FRAMEWORKS,
   });
@@ -137,7 +138,7 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
 export function buildRunPlan(invocation, { args, pins, environmentStart, buildFreshness }) {
   const { profileName, baseProfile, profile, scenarios, connections, frameworkIds, runs, rotated, toolName } = invocation;
   const blockers = [
-    ...invocationBlockers({ ...args, publish: true }, { profileName, baseProfile }),
+    ...invocationBlockers({ ...args, publish: true }, { profileName, baseProfile, options: RUN_OPTIONS }),
     ...publishBlockers({ toolName, buildFreshness, environmentStart }),
   ];
   const requested = invocation.publish;

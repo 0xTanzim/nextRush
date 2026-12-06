@@ -1,8 +1,6 @@
 import { UsageError } from '../core/cli-error.js';
 import { runtimeOf } from '../exec/runtimes.js';
 
-const COMPARISON_PROFILES = new Set(['standard', 'full', 'stress']);
-
 function unknownFrameworkError(frameworkIds, frameworks, label) {
   const unknown = frameworkIds.filter((id) => !frameworks[id]);
   if (frameworkIds.length === 0 || unknown.length > 0) {
@@ -14,7 +12,7 @@ function unknownFrameworkError(frameworkIds, frameworks, label) {
   return null;
 }
 
-export function selectFrameworkIds({ args, profileName, frameworks, defaultFrameworks = [] }) {
+export function selectFrameworkIds({ args, comparison = false, frameworks, defaultFrameworks = [] }) {
   if (args.frameworks) {
     const frameworkIds = String(args.frameworks)
       .split(',')
@@ -49,7 +47,7 @@ export function selectFrameworkIds({ args, profileName, frameworks, defaultFrame
     return matched;
   }
 
-  if (args.compare === true || COMPARISON_PROFILES.has(profileName)) {
+  if (args.compare === true || comparison) {
     return [...defaultFrameworks];
   }
 

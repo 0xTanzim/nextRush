@@ -82,7 +82,7 @@ test('a runtime registered at runtime is selectable by --rt, shown in --help, an
   added.push('workerd');
   const frameworks = { ...FRAMEWORKS, edge: { name: 'Edge', file: 'workerd/edge.js', runtime: 'workerd' } };
 
-  assert.deepEqual(selectFrameworkIds({ args: { rt: 'workerd' }, profileName: 'quick', frameworks }), ['edge']);
+  assert.deepEqual(selectFrameworkIds({ args: { rt: 'workerd' }, frameworks }), ['edge']);
   assert.match(renderHelp(), /--rt <node\|bun\|deno\|binary\|workerd>/);
   assert.ok(doctorRuntimeSpecs().some((spec) => spec.id === 'workerd' && spec.binary === 'workerd'));
 });
@@ -94,10 +94,10 @@ test('--rt prefers the default comparison set within any runtime, not only node'
     c: { runtime: 'bun' },
   };
   assert.deepEqual(
-    selectFrameworkIds({ args: { rt: 'bun' }, profileName: 'quick', frameworks, defaultFrameworks: ['c', 'a', 'x'] }),
+    selectFrameworkIds({ args: { rt: 'bun' }, frameworks, defaultFrameworks: ['c', 'a', 'x'] }),
     ['c', 'a']
   );
-  assert.deepEqual(selectFrameworkIds({ args: { rt: 'bun' }, profileName: 'quick', frameworks }), ['a', 'b', 'c']);
+  assert.deepEqual(selectFrameworkIds({ args: { rt: 'bun' }, frameworks }), ['a', 'b', 'c']);
 });
 
 test('registerRuntime rejects malformed and duplicate runtimes', () => {

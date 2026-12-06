@@ -1,6 +1,7 @@
 /** Report sections that describe the run itself rather than rank it. */
 
 import { METRICS_INTERVAL_MS } from '../../catalog/constants.js';
+import { KNOWN_LIMITATIONS } from '../../catalog/limitations.js';
 import { int, rps, table } from './format.js';
 
 const MEGABYTE_FACTOR = { B: 1 / 1048576, KB: 1 / 1024, MB: 1, GB: 1024 };
@@ -405,6 +406,8 @@ export function methodologySection(scoreboard, { singleRun }) {
       'bytes, content type, framing, full header set). It does not prove equivalent work — see ' +
       '*Known work asymmetries* under Scenarios Executed.'
   );
+  lines.push('- **Known limitations:**');
+  for (const limitation of KNOWN_LIMITATIONS) lines.push(`  - ${limitation.text}`);
   lines.push(
     '- **Handler shape:** no scenario handler reads request state, raw `req`/`res`, or accumulates ' +
       'middleware state, so a framework that builds those lazily never pays for them here while an ' +

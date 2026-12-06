@@ -71,7 +71,8 @@ Outside `src/`: `scripts/` (CLI entry points), `catalog/` (frameworks, scenarios
 | `bench:cloud` | Run on a short-lived tagged AWS instance: `plan`, `up --confirm`, `start`, `status`, `fetch`, `down`, `sweep`. Capped at 30 USD, default 10 |
 | `doctor` | Read-only host and setup check; `--json` for agents, `--publish` to gate on publish readiness |
 | `smoke-test` | Verify every scenario across Node + Bun servers |
-| `bench:validate` / `bench:validate:bun` | Run fairness parity gate (Node / Bun) |
+| `bench:validate` / `bench:validate:bun` | Run fairness parity gate (Node / Bun): bodies, headers, multibyte UTF-8, wire size |
+| `bench:catalog` | Check the catalog (frameworks, scenarios, deviations, profiles, work manifest); `--json` for agents |
 | `bench:modern` / `bench:modern:bun` | Fast publishable core-suite comparison (`--profile modern --rotate --suite core`) |
 | `bench:quick` / `bench:standard` / `bench:full` | Run the `quick`, `standard` or `full` profile sweeps (preview the estimate with `run.js --plan`) |
 | `bench:wrk` / `bench:oha` / `bench:k6` / `bench:autocannon` | Run with a specific load-generator driver |

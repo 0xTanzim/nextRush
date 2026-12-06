@@ -36,10 +36,12 @@ Complete usage manual for developers and AI agents: choosing the right command, 
 |---|---:|---|---:|---|---|---|
 | `quick` | `10s` | `64, 128` | `1` | `5s` / `2s` | `2000ms` / `1000ms` | No |
 | `verify` | `10s` | `64, 256` | `3` | `5s` / `2s` | `2000ms` / `1000ms` | No |
-| `modern` | `10s` | `64, 256` | `3` | `3s` / `1s` | `500ms` / `200ms` | Yes |
+| `modern` | `10s` | `64, 256` | `3`* | `3s` / `1s` | `500ms` / `200ms` | Yes |
 | `standard` | `10s` | `1, 64, 256` | `3` | `3s` / `1s` | `1000ms` / `250ms` | Yes |
 | `full` | `15s` | `1, 64, 256, 512` | `5` | `5s` / `2s` | `1500ms` / `500ms` | Yes |
 | `stress` | `20s` | `256, 512, 1024` | `3` | `5s` / `2s` | `1500ms` / `500ms` | No |
+
+Comparison profiles (`modern`, `standard`, `full`, `stress`) default to the whole comparison set, so `runs` is rounded up to a multiple of the framework count to balance measurement positions (`*`: `modern` plans 6 runs for 6 frameworks). Under `--publish`, only options tagged `publishSafe` in `--describe` are accepted.
 
 All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environment variables (`src/cli/benchmark-config.js`), and `run.js --plan` prints the resolved configuration and an estimated runtime as JSON without starting anything.
 
@@ -104,7 +106,9 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
    ```bash
    node apps/benchmark/scripts/smoke-test.js <id>
    node apps/benchmark/scripts/validate-parity.js <peer-id> <id>
+   pnpm --filter nextrush-benchmark bench:catalog
    ```
+   Parity also fails when the new server's response headers differ in size from its peers, unless the entry in `catalog/deviations.js` sets `affectsWire: true` and says why.
 
 ### B. Add a Custom Load Driver
 1. Export one descriptor from a new `src/drivers/<name>.js` (see `ohaDriver` in `src/drivers/oha.js`):
@@ -130,7 +134,8 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 ### C. Add a New Scenario
 1. Add the scenario definition to `SCENARIOS` in `catalog/scenarios.js`.
 2. Add matching route handlers across `catalog/servers/{node,bun}/*.js`.
-3. Verify parity with `pnpm --filter nextrush-benchmark bench:validate` and `:bun`.
+3. Verify parity with `pnpm --filter nextrush-benchmark bench:validate` and `:bun`, and the catalog with `bench:catalog`.
+4. If its parser does less or more work than the others, set `equalWork: false` on the scenario; the report adds an equal-work-only ranking so a reader can see whether the order depends on it.
 
 ---
 

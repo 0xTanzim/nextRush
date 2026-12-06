@@ -3,17 +3,15 @@ import { EXIT } from '../core/exit-codes.js';
 import { driverCapabilities, publishableDriverIds } from '../drivers/index.js';
 import { MAX_HOST_LOAD_AVG_AT_START } from './publishable.js';
 
-export const PUBLISH_FORBIDDEN_FLAGS = Object.freeze([
-  'time', 'duration', 'runs', 'connections', 'warmup', 'scenario-warmup', 'cooldown', 'pause',
-  'no-validate', 'no-pin', 'pin', 'client-pin', 'perf', 'perf-events', 'trace-gc', 'shuffle',
-  'diagnostic-saturation', 'scenario', 'rate',
-]);
+export function publishForbiddenFlags(options) {
+  return options.filter((option) => option.publishSafe !== true).map((option) => option.name);
+}
 
 export const PUBLISH_DEFAULT_PROFILE = 'modern';
 
-export function invocationBlockers(args, { profileName, baseProfile }) {
+export function invocationBlockers(args, { profileName, baseProfile, options }) {
   const blockers = [];
-  const offending = PUBLISH_FORBIDDEN_FLAGS.filter((flag) => args[flag] !== undefined);
+  const offending = publishForbiddenFlags(options).filter((flag) => args[flag] !== undefined);
   if (offending.length > 0) {
     const flags = offending.map((flag) => `--${flag}`).join(', ');
     blockers.push({

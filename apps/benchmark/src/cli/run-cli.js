@@ -7,15 +7,15 @@ import { runtimeIds } from '../exec/runtimes.js';
 const choices = (list) => () => list().join('|');
 
 export const RUN_OPTIONS = Object.freeze([
-  { name: 'profile', type: 'value', metavar: choices(() => Object.keys(PROFILES)), group: 'selection', description: 'Run profile; sets duration, connections, runs and publishability.' },
-  { name: 'suite', type: 'value', metavar: choices(() => [...suiteNames().slice(1), 'all']), group: 'selection', description: 'Scenario suite to run.' },
+  { name: 'profile', type: 'value', metavar: choices(() => Object.keys(PROFILES)), publishSafe: true, group: 'selection', description: 'Run profile; sets duration, connections, runs and publishability.' },
+  { name: 'suite', type: 'value', metavar: choices(() => [...suiteNames().slice(1), 'all']), publishSafe: true, group: 'selection', description: 'Scenario suite to run.' },
   { name: 'scenario', type: 'value', metavar: 'id', group: 'selection', description: 'Run one scenario id (see --describe, suites.all).' },
-  { name: 'rt', type: 'value', metavar: choices(runtimeIds), group: 'selection', description: 'Select every registered target for one runtime.' },
-  { name: 'frameworks', type: 'value', metavar: 'id1,id2', group: 'selection', description: 'Comma-separated target ids (see --describe, targets).' },
-  { name: 'framework', type: 'value', metavar: 'id', group: 'selection', description: 'Single target id; same as --frameworks with one id.' },
-  { name: 'compare', type: 'boolean', group: 'selection', description: 'Use the default comparison set of targets.' },
-  { name: 'tool', type: 'value', metavar: choices(driverIds), group: 'driver', description: 'Load generator. Defaults to the highest-ranked installed driver (wrk when installed).' },
-  { name: 'tools', type: 'value', metavar: 'name', group: 'driver', description: 'Alias of --tool.' },
+  { name: 'rt', type: 'value', metavar: choices(runtimeIds), publishSafe: true, group: 'selection', description: 'Select every registered target for one runtime.' },
+  { name: 'frameworks', type: 'value', metavar: 'id1,id2', publishSafe: true, group: 'selection', description: 'Comma-separated target ids (see --describe, targets).' },
+  { name: 'framework', type: 'value', metavar: 'id', publishSafe: true, group: 'selection', description: 'Single target id; same as --frameworks with one id.' },
+  { name: 'compare', type: 'boolean', publishSafe: true, group: 'selection', description: 'Use the default comparison set of targets.' },
+  { name: 'tool', type: 'value', metavar: choices(driverIds), publishSafe: true, group: 'driver', description: 'Load generator. Defaults to the highest-ranked installed driver (wrk when installed).' },
+  { name: 'tools', type: 'value', metavar: 'name', publishSafe: true, group: 'driver', description: 'Alias of --tool.' },
   { name: 'time', type: 'value', metavar: '5s', group: 'timing', description: 'Per-cell measurement duration; whole number with s, m or h (a bare integer means seconds).' },
   { name: 'duration', type: 'value', metavar: '5s', group: 'timing', description: 'Alias of --time; --time wins if both are given.' },
   { name: 'runs', type: 'value', metavar: 'N', group: 'timing', description: 'Measured repetitions per configuration.' },
@@ -25,7 +25,7 @@ export const RUN_OPTIONS = Object.freeze([
   { name: 'cooldown', type: 'value', metavar: 'ms', group: 'timing', description: 'Pause between frameworks, in milliseconds.' },
   { name: 'pause', type: 'value', metavar: 'ms', group: 'timing', description: 'Pause between scenarios, in milliseconds.' },
   { name: 'rate', type: 'value', metavar: 'rps', group: 'driver', description: 'Open-loop latency mode: offer this many requests per second (oha only). Not a throughput measurement; never publishable.' },
-  { name: 'rotate', type: 'boolean', group: 'fairness', description: 'Counterbalance measurement order across repeats.' },
+  { name: 'rotate', type: 'boolean', publishSafe: true, group: 'fairness', description: 'Counterbalance measurement order across repeats.' },
   { name: 'shuffle', type: 'boolean', group: 'fairness', description: 'Shuffle framework order once; not counterbalanced, so not publishable as a ranking.' },
   { name: 'pin', type: 'value', metavar: 'cpus', group: 'fairness', description: 'Pin the server to these CPUs.' },
   { name: 'client-pin', type: 'value', metavar: 'cpus', group: 'fairness', description: 'Pin the load generator to these CPUs.' },
@@ -35,12 +35,12 @@ export const RUN_OPTIONS = Object.freeze([
   { name: 'perf-events', type: 'value', metavar: 'csv', group: 'diagnostics', description: 'perf stat event list.' },
   { name: 'trace-gc', type: 'boolean', group: 'diagnostics', description: 'Record garbage-collection traces for the server.' },
   { name: 'diagnostic-saturation', type: 'boolean', group: 'diagnostics', description: 'Diagnostic run at saturating load; the run is never publishable.' },
-  { name: 'results-dir', type: 'value', metavar: 'path', group: 'output', description: 'Write results here instead of the package results directory.' },
-  { name: 'json', type: 'boolean', group: 'output', description: 'Machine mode: stdout carries exactly one JSON document, all human output goes to stderr.' },
-  { name: 'plan', type: 'boolean', group: 'output', description: 'Resolve everything a run would do, print it as JSON, start nothing, exit 0.' },
-  { name: 'publish', type: 'boolean', group: 'output', description: 'Publication mode: rejects every measurement override and fails fast on a stale build or busy host. Defaults --profile to modern.' },
-  { name: 'describe', type: 'boolean', group: 'output', description: 'Print the machine-readable capability schema and exit 0.' },
-  { name: 'help', type: 'boolean', aliases: ['h'], group: 'output', description: 'Print this help and exit 0.' },
+  { name: 'results-dir', type: 'value', metavar: 'path', publishSafe: true, group: 'output', description: 'Write results here instead of the package results directory.' },
+  { name: 'json', type: 'boolean', publishSafe: true, group: 'output', description: 'Machine mode: stdout carries exactly one JSON document, all human output goes to stderr.' },
+  { name: 'plan', type: 'boolean', publishSafe: true, group: 'output', description: 'Resolve everything a run would do, print it as JSON, start nothing, exit 0.' },
+  { name: 'publish', type: 'boolean', publishSafe: true, group: 'output', description: 'Publication mode: rejects every measurement override and fails fast on a stale build or busy host. Defaults --profile to modern.' },
+  { name: 'describe', type: 'boolean', publishSafe: true, group: 'output', description: 'Print the machine-readable capability schema and exit 0.' },
+  { name: 'help', type: 'boolean', aliases: ['h'], publishSafe: true, group: 'output', description: 'Print this help and exit 0.' },
 ]);
 
 export const RUN_FLAGS = Object.freeze({
@@ -51,12 +51,13 @@ export const RUN_FLAGS = Object.freeze({
 const metavarOf = (option) => (typeof option.metavar === 'function' ? option.metavar() : (option.metavar ?? null));
 
 export function describeCliOptions() {
-  return RUN_OPTIONS.map(({ name, type, aliases = [], group, description, ...option }) => ({
+  return RUN_OPTIONS.map(({ name, type, aliases = [], group, description, publishSafe = false, ...option }) => ({
     name,
     type,
     metavar: metavarOf(option),
     aliases,
     group,
+    publishSafe,
     description,
   }));
 }

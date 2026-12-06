@@ -30,7 +30,9 @@ scripts/run.js ──► src/cli/run-cli.js         option table: parser spec, -
 | Command line | `src/core/args.js`, `src/cli/run-cli.js`, `src/core/cli-error.js`, `src/core/exit-codes.js` | Strict parser. Errors carry `{code, message, fix, docs}`. Exit codes: 0 pass, 1 failure, 2 usage, 3 environment, 4 missing tool. |
 | Run resolution | `src/cli/run-plan.js`, `src/cli/run-options.js`, `src/cli/benchmark-config.js`, `catalog/profiles.js` | `--plan` prints the resolved run and starts nothing. |
 | Publication | `src/gates/publishable.js`, `src/gates/publish-mode.js`, `src/exec/built-outputs.js`, `src/exec/system.js` | Missing evidence fails closed. `captureEnvironmentSnapshot` is taken before and after every run. |
-| Fairness | `catalog/servers/*/*.js`, `catalog/servers/_shared/payloads.js`, `src/measure/parity.js`, `validate-parity.js`, `catalog/deviations.js`, `catalog/work-manifest.js` | Parity proves identical responses, not identical work; the manifest and deviations disclose the difference. |
+| Fairness | `catalog/servers/*/*.js`, `catalog/servers/_shared/payloads.js`, `src/measure/parity.js`, `scripts/validate-parity.js`, `catalog/deviations.js`, `catalog/work-manifest.js` | Parity proves identical responses, not identical work; the manifest and deviations disclose the difference. |
+| Parity gates | `src/measure/parity.js`, `src/exec/http-probe.js`, `scripts/validate-parity.js` | Before any timing: declared body, headers and status per scenario (`expectedBody`, `expectedHeaders`, `volatileFields`), multibyte UTF-8 fidelity on a chunked request, and response header byte equality. A header-size difference passes only when the framework discloses it with `affectsWire: true` in `catalog/deviations.js`. Probes reuse one keep-alive connection, like the load generators. |
+| Catalog integrity | `src/measure/catalog-check.js`, `scripts/validate-catalog.js` | `bench:catalog` (`--json` for agents) returns `{code, subject, message, fix}` per violation: missing server files, unregistered runtimes, baselines, default sets, scenarios, deviations, profiles and the work manifest. |
 | Measurement | `src/measure/bench-exec.js`, `bench-exec-single.js`, `bench-rotation.js`, `src/measure/metrics.js`, `src/measure/cpu-busy.js`, `src/measure/perf-stat.js` | One warmup per measured cell. Client CPU is recorded for pinned clients. |
 | Regression gates | `check-regression.js`, `suites/alloc/check-alloc-regression.js`, `src/gates/regression-gate.js`, `src/gates/alloc-regression.js` | Refuse to compare runs with different environment fingerprints (exit 3). |
 | CI source gates | `suites/dev-check/` | Per-runtime budgets in `suites/dev-check/budgets.json`, each with recorded measurements. |
@@ -92,8 +94,10 @@ A domain may import only the domains listed for it. The table is `LAYERS` in `sr
 
 ## Extending
 
-- **Server target:** add the file under `catalog/servers/node` or `catalog/servers/bun`, one entry in `catalog/frameworks.js`, an entry in `catalog/work-manifest.js` and, if it departs from the framework defaults, in `catalog/deviations.js`. `bench:validate` must pass.
-- **Scenario:** add it to `catalog/scenarios.js`, give every server the route, and keep it out of `CORE_SCENARIOS` unless it should change the publishable sweep.
+- **Server target:** add the file under `catalog/servers/node` or `catalog/servers/bun`, one entry in `catalog/frameworks.js`, an entry in `catalog/work-manifest.js` and, if it departs from the framework defaults, in `catalog/deviations.js`. `bench:validate` and `bench:catalog` must pass.
+- **Scenario:** add it to `catalog/scenarios.js`, give every server the route, and keep it out of `CORE_SCENARIOS` unless it should change the publishable sweep. A like-for-like scenario whose parsers do unequal work sets `equalWork: false`; the report then adds a sensitivity table that ranks without it. An idiomatic scenario needs a description per framework in `catalog/work-manifest.js`.
+- **Profile:** add it to `catalog/profiles.js`. `comparison: true` makes it default to the full comparison set; a `publishable` profile must set it, or it would measure one framework (`bench:catalog` fails otherwise).
+- **CLI option:** add it to `RUN_OPTIONS` in `src/cli/run-cli.js`. Under `--publish` every option is rejected unless it carries `publishSafe: true`, so a new knob cannot change a published run by accident.
 - **Load driver:** add a module in `src/drivers/` that exports one descriptor (`id`, `binary`, `isAvailable`, `getVersion`, `run`, `capabilities`, `doctor`) and add it to the list in `src/drivers/index.js`. Nothing else changes: `--tool` validation, `--help`, the default-driver choice, `--rate` and `--publish` rules, the doctor and `--describe` all read the descriptor. A plug-in can call `registerDriver(descriptor)` instead.
 - **Runtime:** add a descriptor to `src/exec/runtimes.js` (`id`, `launch(serverPath, options)`, optional `capabilities`, `doctor`), put its servers under `catalog/servers/<runtime>/`, and give the catalog entries `runtime: '<id>'` plus one `isBaseline` target. `--rt`, `--help`, the doctor, profiling and server start-up follow.
 - **Suite:** tag scenarios with `suites: ['name']` in `catalog/scenarios.js`. `--suite`, `--help` and `--describe` pick the new name up, and an unknown `--suite` is rejected.
@@ -101,6 +105,8 @@ A domain may import only the domains listed for it. The table is `LAYERS` in `sr
 - **Version source for a framework:** the catalog entry's `version` field (`{ package }`, `{ workspace: true }` or `{ runtime, label }`).
 
 ## Known limits
+
+The measurement limits below are data in `catalog/limitations.js` and are printed in every report's methodology section: linear route matching in Express and Koa, the `Content-Type` charset byte skew, and unequal body parsers.
 
 - The OpenSpec design placed the run-configuration resolver in the catalog. It now lives at `src/cli/benchmark-config.js` so that `catalog/` stays data with no dependency on `src/`.
 - The in-process dev-check gates take the minimum of three runs, not the median: the budgets were calibrated on that noise floor. Medians elsewhere share one implementation (`src/core/stats.js`).

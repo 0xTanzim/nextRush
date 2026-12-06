@@ -6,7 +6,7 @@ import { CliError, toErrorReport } from '../../core/cli-error.js';
 import { EXIT } from '../../core/exit-codes.js';
 import { EXIT as GATE_EXIT } from '../../gates/regression-gate.js';
 import { MAX_HOST_LOAD_AVG_AT_START } from '../../gates/publishable.js';
-import { PUBLISH_FORBIDDEN_FLAGS, assertPublishInvocation, publishBlockers } from '../../gates/publish-mode.js';
+import { assertPublishInvocation, publishBlockers, publishForbiddenFlags } from '../../gates/publish-mode.js';
 import { RUN_FLAGS, RUN_OPTIONS, describeCliOptions, renderHelp } from '../../cli/run-cli.js';
 
 test('exit codes are one table: 0 pass, 1 failure, 2 usage, 3 environment, 4 missing tool', () => {
@@ -109,6 +109,7 @@ test('strict parse errors carry a stable code and a concrete fix', () => {
 });
 
 test('--publish rejects every option that changes what a publishable run measures', () => {
+  const PUBLISH_FORBIDDEN_FLAGS = publishForbiddenFlags(RUN_OPTIONS);
   for (const flag of ['time', 'duration', 'runs', 'connections', 'warmup', 'scenario-warmup', 'cooldown', 'pause']) {
     assert.ok(PUBLISH_FORBIDDEN_FLAGS.includes(flag), `--${flag} must be forbidden with --publish`);
   }
@@ -122,7 +123,7 @@ test('--publish rejects every option that changes what a publishable run measure
 
 test('assertPublishInvocation names every offending flag in one error', () => {
   assert.throws(
-    () => assertPublishInvocation({ publish: true, time: '5s', runs: '1', 'no-validate': true }, { profileName: 'modern', baseProfile: { publishable: true } }),
+    () => assertPublishInvocation({ publish: true, time: '5s', runs: '1', 'no-validate': true }, { profileName: 'modern', baseProfile: { publishable: true }, options: RUN_OPTIONS }),
     (error) => {
       const report = toErrorReport(error);
       return (
@@ -139,14 +140,14 @@ test('assertPublishInvocation names every offending flag in one error', () => {
 
 test('assertPublishInvocation rejects a profile that is not publishable', () => {
   assert.throws(
-    () => assertPublishInvocation({ publish: true, profile: 'quick' }, { profileName: 'quick', baseProfile: { publishable: false } }),
+    () => assertPublishInvocation({ publish: true, profile: 'quick' }, { profileName: 'quick', baseProfile: { publishable: false }, options: RUN_OPTIONS }),
     (error) => toErrorReport(error).code === 'E_PUBLISH_PROFILE'
   );
 });
 
 test('assertPublishInvocation accepts a clean invocation', () => {
   assert.doesNotThrow(() =>
-    assertPublishInvocation({ publish: true, profile: 'modern', suite: 'core', rotate: true }, { profileName: 'modern', baseProfile: { publishable: true } })
+    assertPublishInvocation({ publish: true, profile: 'modern', suite: 'core', rotate: true }, { profileName: 'modern', baseProfile: { publishable: true }, options: RUN_OPTIONS })
   );
 });
 
@@ -195,4 +196,24 @@ test('publishBlockers treats the autocannon fallback as a missing load driver (e
   assert.equal(blockers[0].code, 'E_PUBLISH_TOOL');
   assert.equal(blockers[0].exitCode, EXIT.MISSING_TOOL);
   assert.equal(blockers.length, 2);
+});
+
+test('a newly added option is forbidden under --publish until it is tagged publishSafe', () => {
+  const options = [...RUN_OPTIONS, { name: 'future-knob', type: 'value', group: 'timing', description: 'x' }];
+  assert.ok(publishForbiddenFlags(options).includes('future-knob'));
+  assert.throws(
+    () => assertPublishInvocation({ publish: true, 'future-knob': '1' }, { profileName: 'modern', baseProfile: { publishable: true }, options }),
+    (error) => toErrorReport(error).code === 'E_PUBLISH_OVERRIDE' && /--future-knob/.test(error.message)
+  );
+  const safe = [...RUN_OPTIONS, { name: 'future-knob', type: 'value', group: 'output', publishSafe: true, description: 'x' }];
+  assert.ok(!publishForbiddenFlags(safe).includes('future-knob'));
+});
+
+test('every selection and output option stays publish-safe and every measurement option stays forbidden', () => {
+  const forbidden = new Set(publishForbiddenFlags(RUN_OPTIONS));
+  for (const option of RUN_OPTIONS) {
+    if (['timing', 'fairness', 'diagnostics'].includes(option.group) && option.name !== 'rotate') {
+      assert.ok(forbidden.has(option.name), `--${option.name} (${option.group}) must be forbidden with --publish`);
+    }
+  }
 });
