@@ -87,18 +87,17 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 
 ## 5. Plugin & Scaling Guide (Adding Targets, Drivers, Scenarios)
 
-### A. Add a New Server Target (Node, Bun, or Rust/C++ Binary)
+### A. Add a New Server Target (Node or Bun)
 1. Implement the canonical routes from `servers/_shared/payloads.js` listening on `process.env.PORT` (`127.0.0.1`):
    - Node server -> `apps/benchmark/servers/node/<id>.js` (set `KEEP_ALIVE_TIMEOUT_MS = 5000`, `LISTEN_BACKLOG = 1024`)
    - Bun server -> `apps/benchmark/servers/bun/<id>.js`
-   - Native binary (Rust/C++) -> `apps/benchmark/servers/native/<id>/...`
-2. Add 1 entry in `apps/benchmark/config/frameworks.js` (or call `registerTarget(id, spec)`):
+2. Add 1 entry in `apps/benchmark/config/frameworks.js`, one in `config/work-manifest.js`, and a `config/deviations.js` entry for anything that departs from the framework defaults:
    ```js
-   'rust-axum': {
-     name: 'Axum (Rust)',
-     file: 'native/rust-axum/target/release/bench-server',
-     runtime: 'binary',
-     description: 'Rust Axum release binary',
+   'my-framework': {
+     name: 'My Framework',
+     file: 'node/my-framework.js',
+     runtime: 'node',
+     description: 'My Framework on Node',
    }
    ```
 3. Validate with:
@@ -107,8 +106,8 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
    node apps/benchmark/scripts/validate-parity.js <peer-id> <id>
    ```
 
-### B. Add a Custom Load Driver (e.g., Rust/C++ Generator)
-1. Use `createNativeDriver({ id, binary, buildArgs })` from `scripts/lib/drivers/native.js` where your binary outputs `NormalizedDriverResult` JSON to stdout.
+### B. Add a Custom Load Driver
+1. Implement `{ id, binary, isAvailable, getVersion, run }` returning the normalized driver result (see `scripts/lib/drivers/oha.js`).
 2. Register it in `scripts/lib/drivers/index.js` (`registerDriver(...)`) and add its `id` to `KNOWN_TOOLS` in `scripts/lib/run-options.js`.
 
 ### C. Add a New Scenario

@@ -72,12 +72,5 @@ export const FRAMEWORKS = {
   },
 };
 
-export function registerTarget(id, spec) {
-  if (!id || !spec?.file) {
-    throw new Error('Target spec requires an id and file/binary path');
-  }
-  FRAMEWORKS[id] = { runtime: 'node', ...spec };
-}
-
 export const DEFAULT_FRAMEWORKS = ['raw-node', 'nextrush-v4', 'fastify', 'hono', 'koa', 'express'];
 export const BUN_FRAMEWORKS = ['raw-bun', 'nextrush-bun', 'hono-bun', 'elysia-bun'];

@@ -28,15 +28,12 @@
     "bench:nextrush": "node scripts/run.js --framework nextrush-v4",
     "bench:baseline": "node scripts/run.js --framework raw-node",
     "bench:alloc:native-hello": "node scripts/alloc/native-hello-alloc.js",
-    "bench:alloc:bun-request-path": "node scripts/alloc/bun-request-path-alloc.js",
-    "bench:alloc:response-construction": "node scripts/alloc/response-construction-alloc.js",
     "bench:alloc:check": "node scripts/alloc/check-alloc-regression.js --harness native-hello-alloc",
     "bench:gate:shape": "node --allow-natives-syntax scripts/alloc/params-shape-gate.mjs",
     "bench:validate": "node scripts/validate-parity.js",
     "bench:validate:bun": "node scripts/validate-parity.js raw-bun nextrush-bun hono-bun elysia-bun",
     "bench:verify": "node scripts/run.js --profile verify --rotate --compare --scenario hello-world",
     "bench:check": "node scripts/check-regression.js",
-    "bench:mixed": "wrk -t4 -c64 -d10s -s wrk/mixed.lua http://localhost:8080/",
     "smoke-test": "node scripts/smoke-test.js",
     "describe": "node scripts/run.js --describe",
     "test": "node --test scripts/lib/__tests__/*.test.js scripts/dev-check/lib/__tests__/*.test.mjs",
@@ -44,7 +41,6 @@
     "report:regenerate-all": "node scripts/generate-report.js --all --history",
     "report:history": "node scripts/generate-report.js --history",
     "clean": "node -e \"const fs=require('fs'),os=require('os'),p=require('path'); for(const e of fs.readdirSync('results')){if(e!=='baseline')fs.rmSync(p.join('results',e),{recursive:true,force:true});} fs.rmSync('scripts/dev-check/.out',{recursive:true,force:true}); for(const e of fs.readdirSync(os.tmpdir())){if(e.startsWith('nextrush-bench-')||e.startsWith('nextrush-devcheck-'))fs.rmSync(p.join(os.tmpdir(),e),{recursive:true,force:true});}\"",
-    "bench:mount-scaling": "node scripts/alloc/mount-scaling.js",
     "test:integration": "node --test scripts/integration/*.test.js"
   },
   "devDependencies": {

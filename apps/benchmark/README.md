@@ -1,6 +1,6 @@
 # NextRush Benchmark Suite (`nextrush-benchmark`)
 
-A deterministic, process-isolated, multi-runtime HTTP benchmarking, profiling, and fairness-validation suite for **NextRush v4** across **Node.js**, **Bun**, **Deno** (`dev-check`), and extensible **native compiled binaries** (Rust / C++).
+A deterministic, process-isolated, multi-runtime HTTP benchmarking, profiling, and fairness-validation suite for **NextRush v4** across **Node.js**, **Bun**, and **Deno** (`dev-check`).
 
 > **Verified Host Baseline (Nov 30, 2026):** `Intel(R) Core(TM) i5-8300H` (4 physical cores / 8 threads, SMT `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}`), `15 GiB` RAM, Node `v26.12.1`, Bun `1.4.5`, `wrk 4.2.0`, `oha 1.17.0`, `k6 v2.4.0`, `perf 7.3.6-200.fc44.x86_64`, `autocannon 8.0.0`, `rustc/cargo 1.99.1`, `g++ 16.2.1`.
 
@@ -8,8 +8,8 @@ A deterministic, process-isolated, multi-runtime HTTP benchmarking, profiling, a
 
 ## Core Capabilities
 
-- **Multi-Runtime Benchmarking:** Side-by-side comparisons on **Node.js** (`raw-node`, `nextrush-v4`, `nextrush-v4-class`, `fastify`, `hono`, `koa`, `express`), **Bun** (`raw-bun`, `nextrush-bun`, `hono-bun`, `elysia-bun`), **Deno** (`dev-check`), and extensible **native binaries** (`servers/native/`).
-- **Pluggable Out-of-Process Load Drivers (`--tool`):** Unified driver contract across **`wrk`** (C `epoll`), **`oha`** (Rust JSON + `--latency-correction`), **`k6`** (Go summary JSON), child-process-isolated **`autocannon`**, and custom native CLI binaries.
+- **Multi-Runtime Benchmarking:** Side-by-side comparisons on **Node.js** (`raw-node`, `nextrush-v4`, `nextrush-v4-class`, `fastify`, `hono`, `koa`, `express`), **Bun** (`raw-bun`, `nextrush-bun`, `hono-bun`, `elysia-bun`), and **Deno** (`dev-check`).
+- **Pluggable Out-of-Process Load Drivers (`--tool`):** Unified driver contract across **`wrk`** (C `epoll`), **`oha`** (Rust JSON + `--latency-correction`), **`k6`** (Go summary JSON), and child-process-isolated **`autocannon`**.
 - **Linux `perf stat` Hardware Telemetry (`--perf`):** Attaches `perf stat -p <serverPid>` strictly during active load windows (zero code changes, no `sudo` needed when `perf_event_paranoid <= 2`) to capture `cycles`, `instructions`, `IPC`, `cache-misses`, `branch-misses`, `context-switches`, and `page-faults`.
 - **Deadlock-Free `ProcessSupervisor`:** Pre-spawn TCP port checks (prevents zombie hijack), `detached: true` PGID tracking, `SIGINT`/`SIGTERM` reaping, crash-fast readiness racing, `64 KB` bounded log tails, and `800 ms` `SIGTERM -> SIGKILL` teardown.
 - **SMT-Disjoint CPU Pinning:** Automatically reads Linux `thread_siblings_list` (`allocateDisjointPins()`) to isolate the server (`cores 0`) from the load generator (`cores 1,2,3`), avoiding hyper-threading sibling contention.
@@ -61,4 +61,4 @@ pnpm --filter nextrush-benchmark bench:modern       # Node (preview first: node 
 ## Documentation Map
 
 - **[GUIDE.md](./GUIDE.md)** — Complete human (DX) & agent (AX) operational manual: decision matrix, every CLI flag & env var, `perf`/profiling workflows, and step-by-step plugin guides (adding Rust/C++/Node/Bun targets, custom drivers, and scenarios).
-- **[PLAN.md](./PLAN.md)** — Harness vNext HLD/LLD architecture, deadlock/memory fixes, and OpenSpec reference (`openspec/changes/benchmark-harness-vnext/`).
+- **[ARCHITECTURE.md](./ARCHITECTURE.md)** — layers, data flow, CPU placement, ownership, and known limits of the harness as it is today.
