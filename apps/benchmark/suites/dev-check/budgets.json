@@ -111,7 +111,5 @@
       "reason": "observed 1.05 to 1.31 across 6 runs (noisy) with a 30% margin, rounded up to 0.05; was 3.5, nearly 3x the measured value"
     }
   },
-  "knownFailures": {
-    "FB-03": ["deno"]
-  }
+  "knownFailures": {}
 }
