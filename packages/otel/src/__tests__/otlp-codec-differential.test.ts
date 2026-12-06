@@ -4,9 +4,12 @@ import {
   OTEL_SEMCONV_SCHEMA_URL,
   ProtoSlabPool,
   ProtoWriter,
+  createOtlpProtobufCodec,
   createResourceIR,
+  mapSpanRecordToIR,
   mapSpansToBatchIR,
   mapTelemetrySnapshotToMetricBatchIR,
+  msToUnixNano,
   otlpJsonCodec,
   otlpProtobufCodec,
 } from '../index';
@@ -406,5 +409,130 @@ describe('OTLP Protobuf vs JSON differential parity', () => {
       pb.release();
       js.release();
     }
+  });
+
+  it('covers IR edge cases, DELTA temporality, hex case, pool cap, and codec error release', () => {
+    expect(msToUnixNano(-5)).toBe(0n);
+    expect(msToUnixNano(Number.NaN)).toBe(0n);
+
+    const minRes = createResourceIR({
+      serviceName: 'edge-svc',
+      attributes: { bad: Number.NaN, ok: 'yes' },
+    });
+    expect(minRes.attributes.some((a) => a.key === 'bad')).toBe(false);
+
+    const span404 = mapSpanRecordToIR({
+      traceId: '0123456789ABCDEF0123456789ABCDEF',
+      spanId: '1122334455667788',
+      name: 'GET /missing',
+      kind: 'INTERNAL',
+      startTimeMs: 1000,
+      durationMs: 2,
+      statusCode: 404,
+    });
+    expect(span404.status.code).toBe('UNSET');
+
+    const spanZero = mapSpanRecordToIR({
+      traceId: '0123456789abcdef0123456789abcdef',
+      spanId: '1122334455667788',
+      name: 'INTERNAL op',
+      kind: 'INTERNAL',
+      startTimeMs: 1000,
+      durationMs: 1,
+      statusCode: 0,
+      error: true,
+    });
+    expect(spanZero.status.code).toBe('ERROR');
+
+    const emptySnap: TelemetrySnapshot = {
+      schemaVersion: '1.0',
+      service: { name: 'edge-svc', version: '1.0.0', environment: 'dev', clockClamped: false },
+      capturedAt: 'invalid-date',
+      uptimeSeconds: 10,
+      inFlight: 0,
+      bucketBoundsMs: [10],
+      routes: [
+        {
+          routeId: 0,
+          routePattern: 'UNMATCHED',
+          statusClass: '4xx',
+          tier: 'default',
+          count: 0,
+          sumMs: 0,
+          maxMs: 0,
+          reqBytes: 0,
+          resBytes: 0,
+          buckets: [0, 0],
+        },
+      ],
+      customMetrics: { counters: {}, gauges: {}, histograms: {} },
+      selfTelemetry: {
+        droppedSpans: 0,
+        errorStormThrottled: 0,
+        cardinalityOverflows: 0,
+        activeSeries: 0,
+        maxSeries: 1000,
+        activeRoutes: 0,
+      },
+    };
+    const emptyBatch = mapTelemetrySnapshotToMetricBatchIR(emptySnap, minRes, {
+      exemplars: [
+        {
+          slotIndex: 99,
+          traceId: '0123456789abcdef0123456789abcdef',
+          spanId: '1122334455667788',
+          valueMs: 5,
+          timestampMs: 0,
+        },
+      ],
+    });
+    expect(emptyBatch.metrics[0]!.histogramPoints![0]!.max).toBeUndefined();
+
+    const deltaBatch = {
+      resource: minRes,
+      scope: { name: 'custom-scope' },
+      metrics: [
+        {
+          name: 'delta.sum',
+          type: 'sum' as const,
+          aggregationTemporality: 'DELTA' as const,
+          numberPoints: [
+            { attributes: [], startTimeUnixNano: 0n, timeUnixNano: 10n, value: 1.5 },
+          ],
+        },
+        {
+          name: 'delta.hist',
+          type: 'histogram' as const,
+          aggregationTemporality: 'DELTA' as const,
+          histogramPoints: [
+            {
+              attributes: [],
+              startTimeUnixNano: 0n,
+              timeUnixNano: 10n,
+              count: 1,
+              sum: 2,
+              bucketCounts: [1],
+              explicitBounds: [],
+            },
+          ],
+        },
+      ],
+    };
+    const pbDelta = otlpProtobufCodec.encodeMetrics(deltaBatch);
+    const jsDelta = otlpJsonCodec.encodeMetrics(deltaBatch);
+    expect(pbDelta.bytes.byteLength).toBeGreaterThan(0);
+    expect(jsDelta.bytes.byteLength).toBeGreaterThan(0);
+    pbDelta.release();
+    jsDelta.release();
+
+    const smallPool = new ProtoSlabPool(1, { initialBytes: 16, maxBytes: 24 });
+    const w1 = smallPool.acquire();
+    const w2 = smallPool.acquire();
+    smallPool.release(w1);
+    smallPool.release(w2);
+
+    const tinyCodec = createOtlpProtobufCodec(new ProtoSlabPool(1, { initialBytes: 16, maxBytes: 24 }));
+    expect(() => tinyCodec.encodeTraces(mapSpansToBatchIR([span404], minRes))).toThrow(RangeError);
+    expect(() => tinyCodec.encodeMetrics(deltaBatch)).toThrow(RangeError);
   });
 });
