@@ -290,9 +290,7 @@ export interface Context {
    * the callback resolves.
    *
    * @param run - Callback that receives a {@link TextStreamWriter}.
-   *
-   * @example
-   * ```typescript
+   */
   stream(run: StreamRun<TextStreamWriter>, options?: StreamOptions): Promise<void>;
 
   sse(run: StreamRun<SSEStreamWriter>, options?: SSEStreamOptions): Promise<void>;

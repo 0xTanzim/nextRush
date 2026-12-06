@@ -163,29 +163,33 @@ function resolveStorage<TStore>(
 function createDynamicStore<T extends Record<string, unknown>>(
   als: AsyncStorageLike<NullRecord>,
 ): ClsStore<T> {
-  const createView = (rec: NullRecord): ClsView<T> => ({
+  class DynamicView implements ClsView<T> {
+    readonly _rec: NullRecord;
+    constructor(rec: NullRecord) {
+      this._rec = rec;
+    }
     get<K extends keyof T>(key: K): T[K] | undefined {
-      return Object.hasOwn(rec, key) ? (rec[key as PropertyKey] as T[K]) : undefined;
-    },
+      return Object.hasOwn(this._rec, key) ? (this._rec[key as PropertyKey] as T[K]) : undefined;
+    }
     getOrThrow<K extends keyof T>(key: K): NonNullable<T[K]> {
-      const val = Object.hasOwn(rec, key) ? rec[key as PropertyKey] : undefined;
+      const val = Object.hasOwn(this._rec, key) ? this._rec[key as PropertyKey] : undefined;
       if (val === undefined || val === null) {
         throw missingKeyError(key);
       }
       return val as NonNullable<T[K]>;
-    },
+    }
     set<K extends keyof T>(key: K, value: T[K]): void {
-      rec[key as PropertyKey] = value;
-    },
+      this._rec[key as PropertyKey] = value;
+    }
     has(key: keyof T): boolean {
-      return Object.hasOwn(rec, key);
-    },
+      return Object.hasOwn(this._rec, key);
+    }
     all(): Readonly<Partial<T>> {
       const out: NullRecord = {};
-      copyNullRecordToSnapshot(rec, out);
+      copyNullRecordToSnapshot(this._rec, out);
       return out as Partial<T>;
-    },
-  });
+    }
+  }
 
   const store = Object.freeze<ClsStore<T>>({
     run<R>(initial: Partial<T>, fn: () => R): R {
@@ -263,7 +267,7 @@ function createDynamicStore<T extends Record<string, unknown>>(
     },
     current(): ClsView<T> | undefined {
       const rec = als.getStore() as NullRecord | undefined;
-      return rec !== undefined ? createView(rec) : undefined;
+      return rec !== undefined ? new DynamicView(rec) : undefined;
     },
   });
 
@@ -314,15 +318,39 @@ function createSlottedStore<T extends Record<string, unknown>>(
   const emptySlotsTemplate = new Array<unknown>(slotCount + 1).fill(UNSET);
   emptySlotsTemplate[slotCount] = undefined;
 
-  const allocEmptySlots = (): unknown[] => emptySlotsTemplate.slice();
+  const allocEmptySlots: () => unknown[] =
+    slotCount === 1
+      ? () => [UNSET, undefined]
+      : slotCount === 2
+        ? () => [UNSET, UNSET, undefined]
+        : slotCount === 3
+          ? () => [UNSET, UNSET, UNSET, undefined]
+          : slotCount === 4
+            ? () => [UNSET, UNSET, UNSET, UNSET, undefined]
+            : () => emptySlotsTemplate.slice();
+
+  const k0 = uniqueKeys[0];
+  const k1 = uniqueKeys[1];
+  const k2 = uniqueKeys[2];
+  const k3 = uniqueKeys[3];
+  const findSlot: (key: PropertyKey) => number =
+    slotCount === 1
+      ? (key) => (key === k0 ? 0 : -1)
+      : slotCount === 2
+        ? (key) => (key === k0 ? 0 : key === k1 ? 1 : -1)
+        : slotCount === 3
+          ? (key) => (key === k0 ? 0 : key === k1 ? 1 : key === k2 ? 2 : -1)
+          : slotCount === 4
+            ? (key) => (key === k0 ? 0 : key === k1 ? 1 : key === k2 ? 2 : key === k3 ? 3 : -1)
+            : (key) => keyToSlot.get(key) ?? -1;
 
   const assignInitialEntry = (
     slots: unknown[],
     key: PropertyKey,
     value: unknown,
   ): void => {
-    const idx = keyToSlot.get(key);
-    if (idx !== undefined) {
+    const idx = findSlot(key);
+    if (idx !== -1) {
       slots[idx] = value;
       return;
     }
@@ -351,8 +379,8 @@ function createSlottedStore<T extends Record<string, unknown>>(
   };
 
   const readSlotOrOverflow = (slots: unknown[], key: PropertyKey): unknown => {
-    const idx = keyToSlot.get(key);
-    if (idx !== undefined) {
+    const idx = findSlot(key);
+    if (idx !== -1) {
       const val = slots[idx];
       return val === UNSET ? undefined : val;
     }
@@ -361,8 +389,8 @@ function createSlottedStore<T extends Record<string, unknown>>(
   };
 
   const hasSlotOrOverflow = (slots: unknown[], key: PropertyKey): boolean => {
-    const idx = keyToSlot.get(key);
-    if (idx !== undefined) {
+    const idx = findSlot(key);
+    if (idx !== -1) {
       return slots[idx] !== UNSET;
     }
     const overflow = slots[slotCount] as NullRecord | undefined;
@@ -370,8 +398,8 @@ function createSlottedStore<T extends Record<string, unknown>>(
   };
 
   const writeSlotOrOverflow = (slots: unknown[], key: PropertyKey, value: unknown): void => {
-    const idx = keyToSlot.get(key);
-    if (idx !== undefined) {
+    const idx = findSlot(key);
+    if (idx !== -1) {
       slots[idx] = value;
       return;
     }
@@ -399,27 +427,31 @@ function createSlottedStore<T extends Record<string, unknown>>(
     return out as Partial<T>;
   };
 
-  const createView = (slots: unknown[]): ClsView<T> => ({
+  class SlottedView implements ClsView<T> {
+    readonly _slots: unknown[];
+    constructor(slots: unknown[]) {
+      this._slots = slots;
+    }
     get<K extends keyof T>(key: K): T[K] | undefined {
-      return readSlotOrOverflow(slots, key) as T[K] | undefined;
-    },
+      return readSlotOrOverflow(this._slots, key) as T[K] | undefined;
+    }
     getOrThrow<K extends keyof T>(key: K): NonNullable<T[K]> {
-      const val = readSlotOrOverflow(slots, key);
+      const val = readSlotOrOverflow(this._slots, key);
       if (val === undefined || val === null) {
         throw missingKeyError(key);
       }
       return val as NonNullable<T[K]>;
-    },
+    }
     set<K extends keyof T>(key: K, value: T[K]): void {
-      writeSlotOrOverflow(slots, key, value);
-    },
+      writeSlotOrOverflow(this._slots, key, value);
+    }
     has(key: keyof T): boolean {
-      return hasSlotOrOverflow(slots, key);
-    },
+      return hasSlotOrOverflow(this._slots, key);
+    }
     all(): Readonly<Partial<T>> {
-      return snapshotSlots(slots);
-    },
-  });
+      return snapshotSlots(this._slots);
+    }
+  }
 
   const store = Object.freeze<ClsStore<T>>({
     run<R>(initial: Partial<T>, fn: () => R): R {
@@ -537,7 +569,7 @@ function createSlottedStore<T extends Record<string, unknown>>(
     },
     current(): ClsView<T> | undefined {
       const slots = als.getStore() as unknown[] | undefined;
-      return slots !== undefined ? createView(slots) : undefined;
+      return slots !== undefined ? new SlottedView(slots) : undefined;
     },
   });
 
