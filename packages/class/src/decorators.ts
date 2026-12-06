@@ -71,11 +71,6 @@ function isStage3Context(value: unknown): value is Stage3DecoratorContext {
   );
 }
 
-/**
- * WeakMap-backed metadata stores — ZERO `reflect-metadata` required.
- * Supports BOTH legacy TypeScript decorators AND TC39 Stage 3 standard decorators
- * (linking Stage 3 `context.metadata` automatically on class decoration).
- */
 const controllerStore = new WeakMap<object, MutableControllerMeta>();
 const stage3MetaStore = new WeakMap<object, MutableControllerMeta>();
 const moduleStore = new WeakMap<object, ModuleMetadata>();
@@ -330,9 +325,6 @@ function createBuiltinParamDecorator(source: ParamSource) {
     };
 }
 
-/**
- * Defines a custom controller parameter decorator using the request `RouteContext`.
- */
 export function createParamDecorator<TData = unknown>(
   factory: (data: TData, ctx: RouteContext) => unknown,
 ): (data?: TData) => ParameterDecorator {
@@ -367,12 +359,8 @@ export const Body = createBuiltinParamDecorator('body');
 export const Header = createBuiltinParamDecorator('header');
 export const Ctx = (): ParameterDecorator => createBuiltinParamDecorator('ctx')(undefined);
 
-/**
- * Injects the coerced validated bag (`validated(ctx)`) or a specific target
- * (`'body' | 'query' | 'params'`) produced by `@Validate(...)` (RFC-004 v5).
- */
 export const Validated = (
-  target?: 'body' | 'query' | 'params',
+  target?: 'body' | 'query' | 'params' | 'headers',
 ): ParameterDecorator => createBuiltinParamDecorator('validated')(target);
 
 export function HttpCode(statusCode: number): DualMethodDecorator {
@@ -397,10 +385,6 @@ export function Redirect(url: string, status = 302): DualMethodDecorator {
   };
 }
 
-/**
- * Attaches Standard Schema request validation (Zod, Valibot, ArkType) to a route
- * AND auto-contributes `metadata.request` for RFC-002 / OpenAPI renderers.
- */
 export function Validate(
   input: ValidationInput,
   options?: ValidateOptions,
@@ -412,10 +396,6 @@ export function Validate(
   };
 }
 
-/**
- * Contributes universal RFC-002 route metadata (`summary`, `description`, `tags`,
- * `deprecated`, `visibility`, `responses`) with 0 ns hot-path overhead.
- */
 export function Endpoint(doc: RouteDocMetadata): DualMethodDecorator {
   return (target: object, propertyKey: string | symbol | Stage3DecoratorContext): undefined => {
     const route = resolveMethodRouteTarget(target, propertyKey);
@@ -607,10 +587,6 @@ export function Module(metadata: ModuleMetadata): DualClassDecorator {
   };
 }
 
-/**
- * Zero-decorator, zero-reflection controller wiring helper (RFC-051).
- * Works natively in bare `tsx`, `esbuild`, Bun, Deno, and Node native TS stripping.
- */
 function writeMetadataEntries(
   dest: Map<string | symbol, unknown>,
   input: Readonly<Record<string | symbol, unknown>> | ReadonlyMap<string | symbol, unknown>,
@@ -758,10 +734,6 @@ function freezeOrEmpty<T>(items: readonly T[]): readonly T[] {
   return items.length === 0 ? EMPTY_ARRAY : Object.freeze([...items]);
 }
 
-/**
- * Reads controller metadata including prototype-chain inheritance (`BaseController -> ChildController`)
- * once at boot time (0 ns hot-path cost) while sharing frozen `EMPTY_ARRAY` for empty collections.
- */
 export function getControllerMetadata(target: Constructor): ControllerMetadata | undefined {
   const chain: MutableControllerMeta[] = [];
   let cursor: unknown = target;
@@ -777,7 +749,7 @@ export function getControllerMetadata(target: Constructor): ControllerMetadata |
   }
 
   if (!hasControllerMarker || chain.length === 0) return undefined;
-  chain.reverse(); // Base -> Child
+  chain.reverse();
 
   let prefix = '';
   const guards: GuardInput[] = [];

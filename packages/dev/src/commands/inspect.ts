@@ -63,6 +63,7 @@ interface InspectionPayload {
 
 interface InspectableLike {
   inspect(): InspectionPayload;
+  shutdown?: () => Promise<unknown>;
 }
 
 function isInspectable(val: unknown): val is InspectableLike {
@@ -72,6 +73,51 @@ function isInspectable(val: unknown): val is InspectableLike {
     'inspect' in val &&
     typeof (val as { inspect?: unknown }).inspect === 'function'
   );
+}
+
+async function resolveFromEntryOrSelf<T>(absPath: string, pkg: string): Promise<T> {
+  try {
+    const resolved = import.meta.resolve(pkg, pathToFileURL(absPath).href);
+    return (await import(resolved)) as T;
+  } catch {
+    return (await import(pkg)) as T;
+  }
+}
+
+async function tryBootstrapModuleClass(
+  absPath: string,
+  candidate: unknown,
+): Promise<InspectableLike | undefined> {
+  if (typeof candidate !== 'function') return undefined;
+  const classPkg = await resolveFromEntryOrSelf<{
+    getModuleMetadata?: (target: object) => unknown;
+    registerModuleAsync?: (app: unknown, mod: unknown) => Promise<InspectableLike>;
+  }>(absPath, '@nextrush/class');
+  if (!classPkg.getModuleMetadata?.(candidate) || typeof classPkg.registerModuleAsync !== 'function') {
+    return undefined;
+  }
+  let app: unknown;
+  try {
+    const nextrushPkg = await resolveFromEntryOrSelf<{ createApp: () => unknown }>(
+      absPath,
+      'nextrush',
+    );
+    app = nextrushPkg.createApp();
+  } catch {
+    try {
+      const [corePkg, routerPkg] = await Promise.all([
+        resolveFromEntryOrSelf<{ createApp: (opts?: { router?: unknown }) => unknown }>(
+          absPath,
+          '@nextrush/core',
+        ),
+        resolveFromEntryOrSelf<{ createRouter: () => unknown }>(absPath, '@nextrush/router'),
+      ]);
+      app = corePkg.createApp({ router: routerPkg.createRouter() });
+    } catch {
+      app = { route() {} };
+    }
+  }
+  return await classPkg.registerModuleAsync(app, candidate);
 }
 
 function renderText(inspection: InspectionPayload): string {
@@ -141,29 +187,40 @@ export async function runInspect(
 
   let target: unknown =
     mod.registered ?? mod.registeredApp ?? mod.app ?? mod.default ?? mod.AppModule;
-  if (typeof target === 'function' && target.length === 0) {
-    target = await (target as () => unknown)();
+  let bootstrapped: InspectableLike | undefined;
+
+  if (typeof target === 'function') {
+    bootstrapped = await tryBootstrapModuleClass(absPath, target);
+    if (bootstrapped) {
+      target = bootstrapped;
+    } else if (target.length === 0) {
+      target = await (target as () => unknown)();
+    }
   }
 
-  if (!isInspectable(target)) {
-    throw new Error(
-      `Entry "${entryPath}" must export a RegisteredApplication (with .inspect()) or a zero-arg factory returning one.`,
-    );
-  }
+  try {
+    if (!isInspectable(target)) {
+      throw new Error(
+        `Entry "${entryPath}" must export a @Module class, a RegisteredApplication (with .inspect()), or a zero-arg factory returning one.`,
+      );
+    }
 
-  const inspection = target.inspect();
-  if (options.json) {
-    write(JSON.stringify(inspection, null, 2));
-  } else if (options.mermaid) {
-    write(renderMermaid(inspection));
-  } else {
-    write(renderText(inspection));
-  }
+    const inspection = target.inspect();
+    if (options.json) {
+      write(JSON.stringify(inspection, null, 2));
+    } else if (options.mermaid) {
+      write(renderMermaid(inspection));
+    } else {
+      write(renderText(inspection));
+    }
 
-  if (options.strict) {
-    return inspection.checks.some((c) => c.severity === 'warning') ? 1 : 0;
+    if (options.strict) {
+      return inspection.checks.some((c) => c.severity === 'warning') ? 1 : 0;
+    }
+    return 0;
+  } finally {
+    await bootstrapped?.shutdown?.();
   }
-  return 0;
 }
 
 export async function inspectCli(args: readonly string[]): Promise<void> {

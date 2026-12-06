@@ -65,6 +65,48 @@ Visit `http://localhost:3000/docs` for Swagger UI, or `GET /openapi.json` for th
   from `@nextrush/router` directly.
 </Callout>
 
+## Using with Class Runtime (`nextrush/class`)
+
+Controllers built with `nextrush/class` feed the same route metadata pipeline automatically — zero duplicate schema definitions. Combine `@Validate(...)`, `@Returns(...)`, `@HttpCode(...)`, and `@Tags(...)` on controller methods and pass `app.router` to `openapi({ router: app.router })`:
+
+```ts
+import { createApp, serve } from 'nextrush';
+import {
+  Controller,
+  Post,
+  Body,
+  Validate,
+  Returns,
+  HttpCode,
+  Tags,
+  registerControllers,
+} from 'nextrush/class';
+import { openapi } from '@nextrush/openapi';
+import { z } from 'zod';
+
+const CreateUser = z.object({ name: z.string().min(1), email: z.string().email() });
+const User = z.object({ id: z.string(), name: z.string(), email: z.string().email() });
+
+@Tags('Users')
+@Controller('/users')
+class UsersController {
+  @Post('/')
+  @HttpCode(201)
+  @Validate({ body: CreateUser })
+  @Returns(201, User, { description: 'Created user' })
+  create(@Body() body: z.infer<typeof CreateUser>) {
+    return { id: '1', ...body };
+  }
+}
+
+const app = createApp();
+registerControllers(app, [UsersController]);
+app.use(openapi({ router: app.router })); // OpenAPI 3.1 from decorator metadata
+serve(app, { port: 3000 });
+```
+
+`@Validate({ body, query, params, headers })` validates at runtime **and** populates OpenAPI `requestBody` / `parameters`, while `@Returns(201, User)`, `@HttpCode(201)`, and `@Tags('Users')` populate response schemas, status codes, and operation tags in the generated OpenAPI 3.1 document.
+
 ## `openapi(options)`
 
 Create the OpenAPI plugin.

@@ -1,16 +1,3 @@
-/**
- * @nextrush/adapter-edge - Edge Runtime Adapter for NextRush
- *
- * Provides universal Edge runtime support for:
- * - Cloudflare Workers
- * - Vercel Edge Functions
- * - Netlify Edge Functions
- * - Any runtime supporting the Fetch API
- *
- * @packageDocumentation
- * @module @nextrush/adapter-edge
- */
-
 export {
   createCloudflareHandler,
   createFetchHandler,
@@ -26,11 +13,8 @@ export {
 
 export { EdgeContext, createEdgeContext, type EdgeExecutionContext } from './context';
 
-// HttpError re-export (uniform across all adapters — audit F-10)
 export { HttpError } from '@nextrush/errors';
 
-// Body source exports (F-10: previously only `EdgeBodySource` was exported;
-// the rest were dead. Now the full shared surface is wired up.)
 export {
   createEmptyBodySource,
   createWebBodySource,
@@ -38,10 +22,8 @@ export {
   WebBodySource,
 } from './body-source';
 
-// Shared error classes & runtime helpers (parity with node/bun/deno — audit F-10)
 export { BodyConsumedError, BodyTooLargeError, detectEdgeRuntime, type EdgeRuntimeInfo } from '@nextrush/runtime';
 
-// Re-export types for convenience (parity with node/bun/deno — audit F-10)
 export type {
   BodySource,
   Context,

@@ -116,9 +116,8 @@ middleware/adapter package — they are independently versioned by design.
 3. **Install/git failures run with `stdio: 'ignore'`** — a failed install (which is every install,
    today, per problem 1) prints only `"Dependency installation failed. Run install manually."`
    with the actual registry/resolution error suppressed.
-4. **Deno + class-based/full generates a project whose DI cannot work** — the Deno `dev` script
-   bypasses `nextrush dev` entirely and no `deno.json` is emitted, so `emitDecoratorMetadata` is
-   never configured and constructor DI fails at runtime.
+4. **Deno + class-based/full generates a project that bypasses `@nextrush/dev`** — the Deno `dev` script
+   bypassed `nextrush dev` entirely and no `deno.json` was emitted, so `@nextrush/dev`'s SWC AST synthesis and runtime normalization were bypassed. (Note: `@nextrush/di` is zero-reflection and does not require `emitDecoratorMetadata` or `reflect-metadata`.)
 5. **Generated config is looser than the framework's own standard** — no `isolatedModules` despite
    an SWC per-file toolchain, no `engines`/`packageManager`, hardcoded/drifted
    `typescript`/`@types/node`, hardcoded `registry.npmjs.org` ignoring `.npmrc`.
@@ -411,7 +410,7 @@ _None outstanding — all decisions in this RFC were confirmed against the curre
 | ------------------------------------------------------------------ | -------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Real install vs. resolution-only per CI runner                    | Resolution check (`npm view`) against publish versions in CI; real install locally/where feasible | The matrix job doesn't have every runtime; a resolution check against real registry data is the correct, portable proof for the install-integrity claim |
 | `verbatimModuleSyntax` vs `isolatedModules` for generated projects | `isolatedModules` (minimum), `verbatimModuleSyntax` only where templates compile clean | Matches the risk noted in design.md — avoid surprising beginners with `import type` errors unless proven safe |
-| Deno default: toolchain-routing vs `deno.json`                    | Route `dev`/`build` through `@nextrush/dev`, which already has a correct Deno spawn path | One dev entry point across runtimes; avoids duplicating decorator-metadata handling in the generated script |
+| Deno default: toolchain-routing vs `deno.json`                    | Route `dev`/`build` through `@nextrush/dev`, which already has a correct Deno spawn path | One dev entry point across runtimes; ensures consistent SWC AST synthesis and build handling |
 
 ---
 

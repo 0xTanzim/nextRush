@@ -7,14 +7,14 @@ keywords: [dev, nextrush, reference, testing, tools]
 
 ## Purpose
 
-`@nextrush/dev` provides the `nextrush` CLI: a dev server with hot reload, a production build command that preserves decorator metadata for DI, and code generators for controllers, services, middleware, guards, and routes. It runs on Node.js, Bun, and Deno.
+`@nextrush/dev` provides the `nextrush` CLI: a dev server with hot reload, a production build command, DI graph inspection (`nextrush inspect`), and code generators for controllers, services, middleware, guards, and routes. It runs on Node.js, Bun, and Deno.
 
 <Callout type="info" title="Source & internals">
   [README](https://github.com/0xTanzim/nextRush/blob/main/packages/dev/README.md) ·
   [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/dev/ARCHITECTURE.md)
 </Callout>
 
-Fast bundlers like esbuild and tsup strip TypeScript decorator metadata, which breaks constructor-based dependency injection (`@Service`, `@Controller`). `nextrush build` uses SWC specifically to preserve it. See [`@nextrush/di`](/docs/reference/class/di) for why DI needs this metadata.
+NextRush DI uses zero-reflection WeakMap metadata and `static readonly inject` arrays — it does **not** require `reflect-metadata`, `emitDecoratorMetadata`, or `tsyringe`, and works with both Stage 3 and legacy TypeScript decorators. When you use `nextrush dev` or `nextrush build`, `@nextrush/dev` can also synthesize `static readonly inject` automatically from constructor parameter types so you don't have to write it by hand.
 
 ## Installation
 
@@ -23,8 +23,9 @@ Fast bundlers like esbuild and tsup strip TypeScript decorator metadata, which b
 ## Minimal Usage
 
 ```bash
-nextrush dev              # start dev server (auto-detects entry)
-nextrush build            # production build to dist/
+nextrush dev                        # start dev server (auto-detects entry)
+nextrush build                      # production build to dist/
+nextrush inspect src/app.ts --check # inspect DI graph, allocation plans & checks
 nextrush generate controller user   # scaffold a controller
 ```
 
@@ -65,6 +66,22 @@ Compiles TypeScript to `dist/` with decorator metadata preserved (Node.js and Bu
   }}
 />
 
+### `nextrush inspect [entry] [options]`
+
+Compiles your DI and controller graph and outputs a deterministic inspection report or Mermaid diagram, along with Django-style system checks (`NR_CHECK_*`) for dead providers, accidental request-scope bubbling, and unwired lifecycle hooks.
+
+Accepts an entry exporting a bare `@Module()` class (auto-bootstrapped into an ephemeral app and shut down cleanly), a `RegisteredApplication`, or a zero-arg factory returning one. See the [Introspection & CLI Reference](/docs/reference/class/inspect) for full details and check codes.
+
+<TypeTable
+  title="Inspect Options"
+  types={{
+    '--json': { type: 'boolean', description: 'Output deterministic JSON (AX-first)', default: 'false' },
+    '--mermaid': { type: 'boolean', description: 'Output a Mermaid flowchart TD diagram', default: 'false' },
+    '--check': { type: 'boolean', description: 'Highlight boot warnings and system checks', default: 'false' },
+    '--strict': { type: 'boolean', description: 'Exit code 1 on any warning (implies --check)', default: 'false' },
+  }}
+/>
+
 ### `nextrush generate <type> <name>` (alias `g`)
 
 Scaffolds a file from a template. `name` must match `^[a-z][a-z0-9-]*$`.
@@ -101,18 +118,17 @@ generateHelp();                             // prints generator usage to stdout
 
 ## Configuration
 
-Decorator-based projects require both flags in `tsconfig.json`:
+NextRush DI works with Stage 3 decorators (default in TypeScript 5+) or legacy `experimentalDecorators` — **neither `emitDecoratorMetadata` nor `reflect-metadata` is required**:
 
 ```json
 {
   "compilerOptions": {
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true
+    "experimentalDecorators": true
   }
 }
 ```
 
-`nextrush dev` warns at startup if only one flag is set. Projects without decorators can omit both.
+If you prefer standard Stage 3 decorators, omit `experimentalDecorators` as well. Declare dependencies with `static readonly inject = [DepA] as const` or `@inject(DepA)`, or let `nextrush dev` / `nextrush build` synthesize `static readonly inject` automatically.
 
 ## One Practical Example
 

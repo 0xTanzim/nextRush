@@ -114,6 +114,26 @@ listen(app, 8080);
 
 `GET /openapi.json` now returns an OpenAPI 3.1 document with `/users`'s `post` operation carrying the `User` schema as its request body and its `201` response -- generated from the exact same schema `validate()` enforces at runtime. `GET /docs` serves a Swagger UI page pointed at that spec.
 
+### With `nextrush/class` (`@Validate` + `@Returns` + `@HttpCode` + `@Tags`)
+
+`@nextrush/class` projects the exact same router metadata automatically:
+
+```ts
+@Tags('Users')
+@Controller('/users')
+class UsersController {
+  @Post('/')
+  @HttpCode(201)
+  @Validate({ body: User, headers: AuthHeaders })
+  @Returns(201, User)
+  create(@Body() body: typeof User._output) {
+    return body;
+  }
+}
+```
+
+`app.use(openapi({ router: app.router }))` picks up `@Validate({ body, query, params, headers })`, `@Returns(status, schema)`, `@HttpCode()`, `@Tags()`, `@Summary()`, `@Deprecated()`, and `@Endpoint()` with zero duplicate schema definitions.
+
 ## Capabilities
 
 **Document generation**

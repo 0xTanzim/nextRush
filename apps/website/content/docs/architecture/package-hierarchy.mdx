@@ -262,7 +262,7 @@ diagram above.
 ```
 @nextrush/core → types, errors
 @nextrush/router → types
-@nextrush/di → reflect-metadata, tsyringe
+@nextrush/di → (zero runtime dependencies; @nextrush/types compile-time only)
 ```
 
 ### 4. Adapters depend on core + runtime + foundation
@@ -291,8 +291,8 @@ diagram above.
   This is a deliberate double-declaration (common for a package that both needs a peer's types
   at compile time and re-exercises its runtime behavior), not a peer-only relationship. Treat
   `@nextrush/class` as depending on the full stack below it, same as any other package in this
-  hierarchy. Separately, `@nextrush/di` uses `@nextrush/types` at compile time (devDependency)
-  only — its production dependencies are `reflect-metadata` and `tsyringe`.
+  hierarchy. `@nextrush/di` has **zero runtime dependencies** (using `@nextrush/types` at compile
+  time only, with zero-reflection WeakMap metadata and `static readonly inject`).
 </Callout>
 
 ## Dependency Graph (Generated from Source)
@@ -309,7 +309,7 @@ diagram above.
 The script scanned **46 `package.json` files** under `packages/` (38 public packages, the
 private `@nextrush/adapter-conformance` harness, and seven private verification/test apps — see
 [Versioning & Compatibility](/docs/architecture/versioning)) and found **92 internal
-`@nextrush/*` edges** (external dependencies like `tsyringe` and `reflect-metadata` are listed
+`@nextrush/*` edges** (external dependencies such as `@swc/core` or `@clack/prompts` are listed
 per-package below the graph, not as graph nodes — the graph's job is the internal hierarchy).
 
 <Mermaid chart={`
@@ -463,7 +463,7 @@ diagram, since a hand-arranged diagram can hide exactly this kind of detail:
 - **`@nextrush/logger` depends on `@nextrush/log` (`^0.3.0`) — a separately published external
   package, not a workspace member.** It is the one genuine external-runtime-dependency case
   outside the three named exceptions in [Design Principles](/docs/architecture/design-principles)
-  (`reflect-metadata`, `tsyringe`, `@clack/prompts`). Verified directly against
+  (`@clack/prompts` in `create-nextrush`). Verified directly against
   `packages/middleware/logger/package.json` — this is not a typo in the graph script, `@nextrush/log`
   really is declared as a runtime dependency there.
 - **`nextrush` (the meta package) no longer depends on `@nextrush/decorators` or
@@ -485,14 +485,14 @@ diagram, since a hand-arranged diagram can hide exactly this kind of detail:
 - **@nextrush/adapter-node** `4.0.2` → @nextrush/core, @nextrush/errors, @nextrush/runtime, @nextrush/stream, @nextrush/types
 - **@nextrush/adapter-serverless** `1.0.1` → @nextrush/adapter-edge, @nextrush/core, @nextrush/errors, @nextrush/runtime, @nextrush/stream, @nextrush/types
 - **@nextrush/body-parser** `4.0.1` → @nextrush/types
-- **@nextrush/class** `1.0.2` → @nextrush/core, @nextrush/di, @nextrush/errors, @nextrush/router, @nextrush/types [external: reflect-metadata]
+- **@nextrush/class** `1.0.2` → @nextrush/core, @nextrush/di, @nextrush/errors, @nextrush/router, @nextrush/types
 - **@nextrush/compression** `3.0.7` → @nextrush/types
 - **@nextrush/cookies** `1.0.1` → @nextrush/errors, @nextrush/runtime, @nextrush/types
 - **@nextrush/core** `4.0.2` → @nextrush/errors, @nextrush/types
 - **@nextrush/cors** `4.0.1` → @nextrush/types
 - **@nextrush/csrf** `1.0.1` → @nextrush/types
 - **@nextrush/dev** `1.1.3` → (none) [external: @swc/core]
-- **@nextrush/di** `4.0.2` → @nextrush/types [external: reflect-metadata, tsyringe]
+- **@nextrush/di** `4.0.2` → (none)
 - **@nextrush/errors** `4.0.2` → @nextrush/types
 - **@nextrush/events** `1.0.1` → (none)
 - **@nextrush/express-bridge** `0.1.1` → @nextrush/errors, @nextrush/runtime, @nextrush/types
@@ -509,7 +509,7 @@ diagram, since a hand-arranged diagram can hide exactly this kind of detail:
 - **@nextrush/static** `1.0.1` → @nextrush/types
 - **@nextrush/stream** `1.0.2` → @nextrush/types
 - **@nextrush/template** `1.0.1` → @nextrush/types
-- **@nextrush/testing** `1.0.2` → @nextrush/class, @nextrush/core, @nextrush/di, @nextrush/router, @nextrush/types [external: reflect-metadata]
+- **@nextrush/testing** `1.0.2` → @nextrush/class, @nextrush/core, @nextrush/di, @nextrush/router, @nextrush/types
 - **@nextrush/timer** `1.0.1` → @nextrush/types
 - **@nextrush/types** `4.0.2` → (none)
 - **@nextrush/validation** `1.0.2` → @nextrush/errors, @nextrush/types

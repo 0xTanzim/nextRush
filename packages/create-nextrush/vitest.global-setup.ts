@@ -3,12 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 const packageRoot = fileURLToPath(new URL('.', import.meta.url));
 
-/**
- * The process-level suites spawn `bin/create-nextrush.js`, which imports the
- * built bundle. Build once here, in the main process, before any worker
- * starts: per-file `beforeAll` builds ran in parallel workers and tsdown's
- * `clean` deleted the bundle out from under another worker's spawn.
- */
+// Build once before parallel workers start so tsdown clean does not delete the bundle mid-test.
 export default function setup(): void {
   const build = spawnSync('pnpm', ['build'], { cwd: packageRoot, stdio: 'pipe' });
 

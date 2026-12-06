@@ -83,7 +83,7 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     category: 'Class Runtime',
     type: 'Core',
     status: 'Stable',
-    summary: 'Lightweight dependency injection container wrapping tsyringe.',
+    summary: 'Zero-dependency, zero-reflection boot-compiled dependency injection container.',
     sinceVersion: '3.1.0',
   },
   {

@@ -5,9 +5,9 @@ keywords: [class, errors, nextrush, reference, utilities]
 ---
 
 Continued from [Dependency Injection](/docs/reference/class/di) — error classes, metadata
-utilities, and the full import surface for `@nextrush/di`. Only `Service`, `Repository`,
-`container`, `createContainer`, `inject`, and the `Container` type are re-exported by
-`nextrush/class` — every symbol on this page below is imported from `@nextrush/di` directly.
+utilities, and the full import surface for `@nextrush/di`. All DI decorators, `createToken`,
+`isToken`, `delay`, `Optional`, `Config`, `Injectable`, and error classes are re-exported by
+`nextrush/class`; low-level metadata inspection helpers are imported from `@nextrush/di` directly.
 
 ---
 
@@ -44,12 +44,27 @@ try {
     CircularDependencyError: {
       type: 'DIError',
       description:
-        'Circular dependency detected during resolution (wrapper-level + tsyringe-internal chains). Includes cycle property.',
+        'Circular dependency detected during resolution or boot compilation. Includes cycle property (code: DI_CIRCULAR_DEPENDENCY).',
     },
     InvalidProviderError: {
       type: 'DIError',
       description:
-        'Provider object missing useClass, useValue, or useFactory. Includes token property.',
+        'Provider object missing useClass, useValue, or useFactory. Includes token property (code: DI_INVALID_PROVIDER).',
+    },
+    MissingDependencyMetadataError: {
+      type: 'DIError',
+      description:
+        'Class constructor expects parameters (Ctor.length > 0) but has no static inject or @inject() metadata. Prevents silent undefined injection (code: DI_MISSING_METADATA).',
+    },
+    ModuleVisibilityError: {
+      type: 'DIError',
+      description:
+        'Boot-time encapsulation violation: a consumer in one module tried to inject an unexported or unimported provider from another module (code: DI_MODULE_VISIBILITY).',
+    },
+    TeardownTimeoutError: {
+      type: 'DIError',
+      description:
+        'Collected by compiled.shutdown({ timeout }) when an OnShutdown hook exceeds the configured timeout budget (code: DI_TEARDOWN_TIMEOUT).',
     },
   }}
 />
@@ -105,7 +120,7 @@ getConfigPrefix(DatabaseConfig); // 'DB'
   use `@Service()`, `@Repository()`, or `@Injectable()` instead.
 </Callout>
 
-Registers a class constructor as injectable with the underlying tsyringe container, without setting NextRush service-type metadata. This is the abstraction boundary that lets controller registration wire up constructor injection without depending on tsyringe directly. Import from `@nextrush/di`.
+Registers a class constructor as injectable in NextRush's WeakMap metadata store, without setting NextRush service-type metadata. Import from `@nextrush/di`.
 
 ```typescript
 import { markInjectable } from '@nextrush/di';
@@ -117,13 +132,11 @@ markInjectable(SomeControllerClass);
 
 ## Common Mistakes
 
-**Missing `reflect-metadata` import** — if using individual `@nextrush/*` packages (not the `nextrush` meta-package), `reflect-metadata` must be imported before any decorated class is loaded. Place `import 'reflect-metadata'` at the top of your entry file. The `nextrush` meta-package handles this automatically.
+**Missing `static inject` or `@inject()` on a class with constructor parameters** — TypeScript erases constructor parameter types at runtime when stripped by `tsx`, `esbuild`, Bun, Deno, or Node native type stripping. Declare `static readonly inject = [MyDep] as const` on the class (or `@inject(MyDep)` on each parameter); otherwise boot throws `MissingDependencyMetadataError`.
 
-**Wrong TypeScript settings** — without `experimentalDecorators` and `emitDecoratorMetadata` in `tsconfig.json`, constructor parameter types are unavailable at runtime.
+**Forgetting to export a provider across modules** — if Module A injects a service owned by Module B, Module B must list it in `exports` and Module A must import Module B (or Module B must be `global: true`), otherwise boot throws `ModuleVisibilityError`.
 
-**Using `tsx` or `esbuild` directly** — these strip types without emitting decorator metadata. Use `tsc + node` or `@nextrush/dev` instead.
-
-**Forgetting `@Service()` on a dependency** — if class `B` depends on class `A`, both must be decorated. An undecorated `A` causes `DependencyResolutionError`.
+**Forgetting to register a dependency** — if class `B` depends on class `A`, register `A` in `@Module({ providers: [A] })`, `registerControllers(app, [Ctrl], { providers: [A] })`, or `container.register(...)`. An unregistered `A` throws `DependencyResolutionError`.
 
 ---
 
@@ -136,28 +149,33 @@ only the core DI surface; everything else is imported from `@nextrush/di` direct
 <summary>Complete import reference</summary>
 
 ```ts
-// Re-exported by nextrush/class (core DI surface)
+// Re-exported by nextrush/class (and available from @nextrush/di)
 import {
   Service,
   Repository,
-  container,
-  createContainer,
-  inject,
-} from 'nextrush/class';
-import type { Container } from 'nextrush/class';
-
-// Everything else: import from @nextrush/di directly
-
-// Decorators
-import {
   Config,
   Injectable,
   Optional,
+  CONTAINER,
+  container,
+  createContainer,
+  createToken,
+  isToken,
+  inject,
   delay,
-} from '@nextrush/di';
+  DIError,
+  DependencyResolutionError,
+  CircularDependencyError,
+  InvalidProviderError,
+  MissingDependencyMetadataError,
+  ModuleVisibilityError,
+  TeardownTimeoutError,
+} from 'nextrush/class';
+import type { Container, CompiledContainer, Token } from 'nextrush/class';
 
-// Utility functions
+// Low-level metadata utilities: import from @nextrush/di directly
 import {
+  METADATA_KEYS,
   hasServiceMetadata,
   getServiceType,
   getServiceScope,
@@ -165,17 +183,7 @@ import {
   markInjectable,
   isParameterOptional,
   getOptionalParams,
-} from '@nextrush/di';
-
-// Metadata keys
-import { METADATA_KEYS } from '@nextrush/di';
-
-// Error classes
-import {
-  DIError,
-  DependencyResolutionError,
-  CircularDependencyError,
-  InvalidProviderError,
+  readDependencies,
 } from '@nextrush/di';
 
 // Types

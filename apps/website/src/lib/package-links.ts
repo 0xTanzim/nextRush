@@ -32,7 +32,7 @@ export const packageLinks: Readonly<Record<string, PackageLinks>> = {
   // ---- Class Runtime ------------------------------------------------------
   '@nextrush/class': { reference: '/docs/reference/class', guide: '/docs/concepts/dependency-injection' },
   '@nextrush/di': { reference: '/docs/reference/class/di', guide: '/docs/concepts/dependency-injection' },
-  '@nextrush/cls': { guide: '/docs/concepts/cls' },
+  '@nextrush/cls': { reference: '/docs/reference/class/cls', guide: '/docs/concepts/cls' },
   '@nextrush/testing': { guide: '/docs/guides/testing' },
 
   // ---- Security -----------------------------------------------------------

@@ -12,7 +12,7 @@ Part of [NextRush](https://nextrush.dev/) — a TypeScript-first backend framewo
 [![license](https://img.shields.io/npm/l/%40nextrush%2Fcls)](https://github.com/0xTanzim/nextrush/blob/main/LICENSE)
 
 - **Role:** Optional ambient request-context store · **Release status:** Pre-1.0 / Active
-- **Included in `nextrush`:** No — install `@nextrush/cls` directly when you need zero-bubbling ambient context
+- **Included in `nextrush`?** Available via the optional peer-guarded `nextrush/cls` subpath, or installed directly as `@nextrush/cls`
 - **Runtime:** Node.js 24+, Bun, Deno, Cloudflare Workers (`nodejs_compat`) · **Requirements:** `node:async_hooks` (`AsyncLocalStorage`)
 
 ## Install
@@ -92,7 +92,7 @@ registerModule(app, AppModule);
 | `CLS_STORE` | DI Token | Typed token for injecting `ClsStore<T>` into singleton services/controllers |
 | `ClsStore<T>` | Type | Store contract (`run`, `get`, `getOrThrow`, `set`, `has`, `all`, `isActive`) |
 | `ClsError` | Error | Base error carrying stable `.code` |
-| `ClsContextNotActiveError` | Error | Thrown with `CLS_CONTEXT_NOT_ACTIVE` when mutating or calling `getOrThrow` outside `run()` |
+| `ClsContextNotActiveError` | Error | Thrown with `CLS_CONTEXT_NOT_ACTIVE` when mutating or calling `getOrThrow` outside `run()`, or `CLS_KEY_NOT_FOUND` when a key is missing inside an active request |
 | `ClsUnsupportedRuntimeError` | Error | Thrown with `CLS_UNSUPPORTED_RUNTIME` when `AsyncLocalStorage` is unavailable |
 
 ## Internal Architecture

@@ -274,10 +274,6 @@ catalogs:
     '@types/node':
       specifier: ^26.6.11
       version: 26.6.11
-  runtime:
-    reflect-metadata:
-      specifier: ^0.2.2
-      version: 0.2.2
   testing:
     '@vitest/ui':
       specifier: ^5.1.2
@@ -858,6 +854,25 @@ importers:
         specifier: catalog:testing
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/cls:
+    dependencies:
+      '@nextrush/di':
+        specifier: workspace:*
+        version: link:../di
+    devDependencies:
+      '@nextrush/class':
+        specifier: workspace:*
+        version: link:../class
+      '@types/node':
+        specifier: catalog:node
+        version: 26.6.11
+      tsdown:
+        specifier: catalog:tooling
+        version: 0.23.7(tsx@4.23.15)(typescript@7.0.2)
+      vitest:
+        specifier: catalog:testing
+        version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   packages/core:
     dependencies:
       '@nextrush/errors':
@@ -1173,8 +1188,8 @@ importers:
   packages/middleware/logger:
     dependencies:
       '@nextrush/log':
-        specifier: ^0.3.0
-        version: 0.3.0(react@19.3.1)
+        specifier: ^1.0.0
+        version: 1.0.0(react@19.3.1)
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1386,6 +1401,9 @@ importers:
       '@nextrush/class':
         specifier: workspace:*
         version: link:../class
+      '@nextrush/cls':
+        specifier: workspace:*
+        version: link:../cls
       '@nextrush/compression':
         specifier: workspace:*
         version: link:../middleware/compression
@@ -1398,9 +1416,6 @@ importers:
       '@nextrush/helmet':
         specifier: workspace:*
         version: link:../middleware/helmet
-      reflect-metadata:
-        specifier: catalog:runtime
-        version: 0.2.2
       tsdown:
         specifier: catalog:tooling
         version: 0.23.7(tsx@4.23.15)(typescript@7.0.2)
@@ -2724,8 +2739,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@nextrush/log@0.3.0':
-    resolution: {integrity: sha512-9BwvRVM3DsVAB3KvatEBbVdFd84C/KDq7Du6PFlW1W+FF8EDhA8nGRZ1cVmYlonmmgL/fcKw9q5Tqem3mO1W3A==}
+  '@nextrush/log@1.0.0':
+    resolution: {integrity: sha512-CbzqGUdYbou+UL+BvIAgDts7Y20RltrbaY0/F8Rk5hgixr2zrl6WnsEWNqs1oNJyKBfkcISJH6qo7wFu71bRtA==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
       react: '>=17.0.0'
@@ -6551,9 +6566,6 @@ packages:
   recma-stringify@1.0.0:
     resolution: {integrity: sha512-cjwII1MdIIVloKvC9ErQ+OgAtwHBmcZ0Bg4ciz78FtbT8In39aAYbaA7zvxQ61xVMSPE8WxhLwLbhif4Js2C+g==}
 
-  reflect-metadata@0.2.2:
-    resolution: {integrity: sha512-urBwgfrvVP/eAyXx4hluJivBKzuEbSQs9rKWCrCkbSxNv8mxPcUZKeuoF3Uy4mJl3Lwprp6yy5/39VWigZ4K6Q==}
-
   regex-recursion@6.0.2:
     resolution: {integrity: sha512-0YCaSCq2VRIebiaUviZNs0cBz1kg5kVS2UKUfNIx8YVs1cN3AV7NTctO5FOKBA+UT2BPJIWZauYHPqJODG50cg==}
 
@@ -8360,7 +8372,7 @@ snapshots:
   '@next/swc-win32-x64-msvc@16.5.0':
     optional: true
 
-  '@nextrush/log@0.3.0(react@19.3.1)':
+  '@nextrush/log@1.0.0(react@19.3.1)':
     optionalDependencies:
       react: 19.3.1
 
@@ -12290,8 +12302,6 @@ snapshots:
       estree-util-to-js: 2.0.0
       unified: 11.0.5
       vfile: 6.0.3
-
-  reflect-metadata@0.2.2: {}
 
   regex-recursion@6.0.2:
     dependencies:

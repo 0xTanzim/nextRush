@@ -1,20 +1,3 @@
-/**
- * @nextrush/adapter-deno - Context Implementation
- *
- * Deno-specific Context implementation using Web Request/Response APIs.
- *
- * @remarks
- * Extends the shared {@link WebContextBase} (F-08, ADR-0010), which owns the
- * response-building logic (json/send/html/redirect/set/getResponse and body
- * suppression, composed from {@link WebResponseBuilder}), the lazy `raw`/
- * `signal`/`triggerTimeout`, the streaming methods, and
- * `get`/`next`/`throw`/`assert` — defined once across the Web adapters rather
- * than copy-pasted per runtime. This file supplies only what is genuinely
- * Deno-specific: resolving `ip` from the connection's `remoteAddr`.
- *
- * @packageDocumentation
- */
-
 import { getClientIp, getRuntime, OutgoingResponse, serializeJson, WebContextBase, type WebStreamRunners } from '@nextrush/runtime';
 import { hdrBit, type ProxyTrust, type ResponseOptions } from '@nextrush/types';
 

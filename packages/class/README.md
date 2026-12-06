@@ -157,9 +157,12 @@ You never construct `UserService` or read `ctx` by hand. `@Controller` marks the
 - **Exception filters** — `@Catch(...ErrorTypes)` + `@UseFilter(...)` map thrown errors to responses; unmatched errors fall through to the global error middleware
 
 **Composition & lifecycle**
-- **Dependency injection** — `@Service` / `@Repository` with `singleton` / `transient` / `request` scopes, re-exported from [`@nextrush/di`](../di)
-- **Modules** — `@Module({ imports, controllers, providers, exports })` + `registerModule` wire a feature graph in one call
-- **Lifecycle hooks** — duck-typed `OnInit` / `OnShutdown` (no decorator) run at `app.ready()` / `app.close()` in dependency order
+- **Dependency injection** — `@Service` / `@Repository` with `singleton` / `transient` / `request` scopes, `createToken<T>()`, and flat `ModuleProviderInput`, re-exported from [`@nextrush/di`](../di)
+- **Modules & Dynamic Modules** — `@Module({ imports, controllers, providers, exports, global })`, `DynamicModule` (`forRoot` / `forRootAsync` / `forFeature`), `registerModule()`, and `registerModuleAsync()` with enforced module encapsulation
+- **Route metadata & RBAC guards** — `@SetMetadata`, `createMetadataDecorator`, and `guardCtx.getMetadata(key)` (boot-merged, 0 per-request allocation)
+- **Validation & OpenAPI** — `@Validate({ body, query, params, headers })`, `@Validated()`, `@Returns(status, schema)`, `@HttpCode()`, `@Tags()`
+- **Lifecycle hooks** — duck-typed `OnInit`, `OnRequestEnd`, and `OnShutdown` wired into `app.close({ timeout })`
+- **Introspection** — `reg.inspect()`, `formatInspectionText()`, `formatInspectionMermaid()`, and `nextrush inspect` CLI
 - **Request scope** — bubbles automatically: a request-scoped dependency makes its whole controller graph resolve per request
 
 **Registration & tooling**

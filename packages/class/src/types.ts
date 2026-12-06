@@ -30,11 +30,6 @@ export type {
   StandardSchemaV1,
 };
 
-/**
- * Request-scoped DI token for injecting the active `RouteContext` into any
- * request-scoped service or controller (Edge-safe, zero `AsyncLocalStorage`,
- * passed directly in a register for tree/compact route plans!).
- */
 export const ROUTE_CONTEXT: unique symbol = Symbol.for('nextrush:class:routeContext') as never;
 
 export interface ValidationTargetSpec {
@@ -72,10 +67,6 @@ export interface RouteDocMetadata {
   readonly visibility?: 'public' | 'internal';
 }
 
-/**
- * Minimal portable structural context compatible with NextRush's core Context
- * across Node, Bun, Deno, and Edge adapters.
- */
 export interface RouteContext {
   readonly method: string;
   readonly path: string;
@@ -89,14 +80,8 @@ export interface RouteContext {
   status: number;
   [BODY_READER]?: (() => Promise<unknown>) | undefined;
 
-  /**
-   * Lazy header reader (avoids materializing the full `headers` dictionary).
-   */
   get?(name: string): string | undefined;
 
-  /**
-   * Optional lazy body reader compatible with RFC-047 (`@nextrush/body-parser`).
-   */
   readBody?(): Promise<unknown>;
 
   set(name: string, value: string): unknown;
@@ -117,9 +102,6 @@ export interface ExtensionLike {
   destroy?(options?: ShutdownOptions): void | Promise<void>;
 }
 
-/**
- * Minimal structural interface satisfied by NextRush `Application` and `Router`.
- */
 export interface AppLike {
   readonly container?: Container;
   readonly router?: {
@@ -138,9 +120,6 @@ export interface AppLike {
   onClose?(hook: () => void | Promise<void>): unknown;
 }
 
-/**
- * Zero-copy read-only guard view over `RouteContext`.
- */
 export interface GuardContext {
   readonly method: string;
   readonly path: string;
@@ -300,10 +279,19 @@ export interface DynamicModule extends ModuleMetadata {
 export type ModuleInput = Constructor | DynamicModule;
 export type AsyncModuleInput = ModuleInput | Promise<ModuleInput>;
 
+export type MethodKeys<TInstance extends object> = {
+  [K in keyof TInstance]: TInstance[K] extends (...args: never[]) => unknown ? K : never;
+}[keyof TInstance] &
+  (string | symbol);
+
+export type ControllerHandlerKey<TInstance extends object> = [MethodKeys<TInstance>] extends [never]
+  ? keyof TInstance & (string | symbol)
+  : MethodKeys<TInstance>;
+
 export interface RouteDefinitionInput<TInstance extends object> {
   readonly method: HttpMethod;
   readonly path?: string;
-  readonly handler: keyof TInstance & (string | symbol);
+  readonly handler: ControllerHandlerKey<TInstance>;
   readonly params?: readonly Omit<ParamDescriptor, 'index'>[];
   readonly statusCode?: number;
   readonly headers?: Readonly<Record<string, string>>;
@@ -339,13 +327,6 @@ export interface CompiledRoute {
   readonly handlerName: string;
   readonly moduleName?: string;
   readonly effectiveScope: Scope;
-  /**
-   * Data-Oriented DI allocation strategy selected for this route at boot time:
-   * - `'none'`: pure singleton/transient route (0 slots)
-   * - `'tree'`: request-scoped tree with 0 slot-array allocations (stack/register only!)
-   * - `'compact'`: contiguous per-route local slot array `0..localSlotCount-1`
-   * - `'full'`: full container slot table fallback for dynamic `CONTAINER` factories
-   */
   readonly allocationPlan: RouteAllocationPlan;
   readonly localSlotCount: number;
   readonly hasRequestDisposers: boolean;

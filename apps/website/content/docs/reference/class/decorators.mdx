@@ -18,23 +18,18 @@ Or install `@nextrush/class` directly:
 
 <PackageInstall packages={['@nextrush/class']} />
 
-**Required `tsconfig.json` settings:**
-
-```json title="tsconfig.json"
-{
-  "compilerOptions": {
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true
-  }
-}
-```
+<Callout type="info" title="Zero-reflection decorators">
+  No `reflect-metadata` or `emitDecoratorMetadata` is required. `@nextrush/class` stores decorator
+  metadata in internal `WeakMap`s and `Symbol`s, and supports both legacy
+  (`experimentalDecorators: true`) and TC39 Stage 3 decorators. If you prefer zero decorators
+  (e.g. for Node native type stripping), use [`defineController()`](/docs/reference/class/controllers#definecontroller).
+</Callout>
 
 ---
 
 ## Quick Start
 
 ```typescript
-import 'reflect-metadata'; // Not needed if using the nextrush meta-package
 import { Controller, Get, Post, Body, Param } from 'nextrush/class';
 
 @Controller('/users')
@@ -60,47 +55,14 @@ class UserController {
 
 ## Controller Decorator
 
-Define a controller class with a path prefix or a full options object:
+Define a controller class with an optional base path prefix:
 
 ```ts
-// Simple prefix
 @Controller('/users')
 class UserController {}
-
-// With options
-@Controller({
-  path: '/api/v1/users',
-  version: 'v1',
-  tags: ['users'],
-})
-class VersionedUserController {}
 ```
 
-<TypeTable
-  title="ControllerOptions"
-  types={{
-    path: {
-      type: 'string',
-      description: 'Base path prefix for all routes in this controller',
-      optional: true,
-    },
-    version: {
-      type: 'string',
-      description: "API version prefix (e.g., 'v1' → '/v1/users')",
-      optional: true,
-    },
-    middleware: {
-      type: 'MiddlewareRef[]',
-      description: 'Middleware applied to all routes in this controller',
-      optional: true,
-    },
-    tags: {
-      type: 'string[]',
-      description: 'Tags for documentation grouping',
-      optional: true,
-    },
-  }}
-/>
+Attach controller-wide tags, middleware, guards, interceptors, filters, or custom metadata with `@Tags(...)`, `@UseMiddleware(...)`, `@UseGuard(...)`, `@UseInterceptor(...)`, `@UseFilter(...)`, and `@SetMetadata(...)`.
 
 ---
 
@@ -205,92 +167,124 @@ allHeaders(@Header() headers: Record<string, string>) {
 ### `@Ctx`
 
 ```typescript
-import type { Context } from '@nextrush/types';
+import type { RouteContext } from 'nextrush/class';
 
 @Get()
-handler(@Ctx() ctx: Context) {
+handler(@Ctx() ctx: RouteContext) {
   // Full access to request/response
 }
 ```
 
-### `@Req` / `@Res`
+### `@Validated`
 
-Raw Node.js request/response objects:
-
-```typescript
-@Get()
-raw(@Req() req: IncomingMessage, @Res() res: ServerResponse) {
-  // Raw Node.js objects
-}
-```
-
-### Parameter Transforms
+Inject the validated, Standard Schema-parsed payload from `@Validate()`:
 
 ```typescript
-// Convert to number
-@Get('/:id')
-findOne(@Param('id', { transform: Number }) id: number) {}
-
-// Validate with Zod
 import { z } from 'zod';
+import { Controller, Post, Validate, Validated } from 'nextrush/class';
 
 const CreateUserSchema = z.object({
   name: z.string().min(1),
   email: z.string().email(),
 });
 
-@Post()
-create(@Body({ transform: CreateUserSchema.parse }) data: z.infer<typeof CreateUserSchema>) {}
+@Controller('/users')
+class UserController {
+  @Post()
+  @Validate({ body: CreateUserSchema })
+  create(@Validated('body') body: z.infer<typeof CreateUserSchema>) {
+    return body;
+  }
+}
 ```
 
 ### Custom Parameter Decorators
 
-Create reusable parameter decorators with `createCustomParamDecorator()`:
+Create reusable parameter decorators with `createParamDecorator()`:
 
 ```typescript
-import { createCustomParamDecorator } from 'nextrush/class';
-import type { Context } from '@nextrush/types';
+import { createParamDecorator, Controller, Get } from 'nextrush/class';
+import type { RouteContext } from 'nextrush/class';
 
-const CurrentUser = createCustomParamDecorator((ctx: Context) => ctx.state.user);
+const CurrentUser = createParamDecorator((_data, ctx: RouteContext) => ctx.state.user);
 
-const ApiKey = createCustomParamDecorator((ctx: Context) => ctx.get('x-api-key'), {
-  required: true,
-});
+const ApiKey = createParamDecorator((headerName: string | undefined, ctx: RouteContext) =>
+  ctx.get(headerName ?? 'x-api-key'),
+);
 
 @Controller('/users')
 class UserController {
   @Get('/me')
-  getProfile(@CurrentUser user: User) {
+  getProfile(@CurrentUser() user: unknown) {
     return user;
   }
 
   @Get('/data')
-  getData(@ApiKey apiKey: string) {
+  getData(@ApiKey('x-api-key') apiKey: string | undefined) {
     return { apiKey };
   }
 }
 ```
 
-<TypeTable
-  title="createCustomParamDecorator Options"
-  types={{
-    required: {
-      type: 'boolean',
-      description: 'Throw MissingParameterError if the extracted value is undefined',
-      default: 'false',
-    },
-    transform: {
-      type: 'TransformFn',
-      description: 'Transform the extracted value (sync or async)',
-      optional: true,
-    },
-  }}
-/>
-
 <Callout type="info">
-  Custom parameter decorators use the `'custom'` param source internally. They can only be used on
-  method parameters, not constructor parameters.
+  `createParamDecorator` requires `experimentalDecorators` (or `defineController()` for
+  decorator-free routes). It can only be used on method parameters, not constructor parameters.
 </Callout>
+
+---
+
+## Validation & OpenAPI Decorators
+
+### `@Validate(input, options?)`
+
+Validate `body`, `query`, `params`, and/or `headers` using any [Standard Schema](https://standardschema.dev/) validator (Zod, Valibot, ArkType, etc.):
+
+```typescript
+import { z } from 'zod';
+import { Controller, Post, Validate, Validated } from 'nextrush/class';
+
+@Controller('/orders')
+class OrderController {
+  @Post('/:orgId')
+  @Validate({
+    params: z.object({ orgId: z.string().uuid() }),
+    query: z.object({ dryRun: z.coerce.boolean().optional() }),
+    body: z.object({ items: z.array(z.string()).min(1) }),
+    headers: z.object({ 'x-idempotency-key': z.string().optional() }),
+  })
+  create(
+    @Validated('params') params: { orgId: string },
+    @Validated('query') query: { dryRun?: boolean },
+    @Validated('body') body: { items: string[] },
+  ) {
+    return { params, query, body };
+  }
+}
+```
+
+Invalid input throws `ValidationError` (default HTTP status `400`, customizable via `{ errorStatus }`).
+
+### `@Returns(status, schema, options?)`
+
+Document response schemas for OpenAPI generation (`@nextrush/middleware-openapi` / `nextrush inspect`):
+
+```typescript
+import { z } from 'zod';
+import { Controller, Get, Returns, Summary, Tags } from 'nextrush/class';
+
+const UserSchema = z.object({ id: z.string(), name: z.string() });
+
+@Tags('users')
+@Controller('/users')
+class UserController {
+  @Summary('List users')
+  @Returns(200, z.array(UserSchema), { description: 'Array of users' })
+  @Get()
+  list() {
+    return [];
+  }
+}
+```
 
 ---
 
@@ -457,38 +451,90 @@ class ExampleController {
 ```
 
 <Callout type="info" title="403 vs other statuses from a guard">
-  Returning `false` produces a `GuardRejectionError` (403). To return a different status,
+  Returning `false` produces a `GuardForbiddenError` (403). To return a different status,
   **throw** a typed error instead — it propagates unchanged. For example, `throw new
   UnauthorizedError()` (from `@nextrush/errors`) yields a 401. Thrown guard errors are never
   downgraded to a generic 403.
 </Callout>
 
+### Route Metadata (`@SetMetadata` & `createMetadataDecorator`)
+
+Attach arbitrary key-value metadata to controllers or methods and read it inside guards via `GuardContext`:
+
+```typescript
+import {
+  Controller,
+  Get,
+  SetMetadata,
+  UseGuard,
+  createMetadataDecorator,
+  type GuardFn,
+} from 'nextrush/class';
+
+const Roles = createMetadataDecorator<string[]>('roles');
+
+const RoleGuard: GuardFn = (ctx) => {
+  if (!ctx.hasMetadata('roles')) return true;
+  const required = ctx.getMetadata<string[]>('roles') ?? [];
+  const user = ctx.state.user as { role: string } | undefined;
+  return user !== undefined && required.includes(user.role);
+};
+
+@UseGuard(RoleGuard)
+@Controller('/admin')
+class AdminController {
+  @Roles('admin')
+  @Get('/users')
+  listUsers() {
+    return [];
+  }
+
+  @SetMetadata('public', true)
+  @Get('/health')
+  health() {
+    return { ok: true };
+  }
+}
+```
+
 ### Guard Context
 
-Guards receive a lightweight context — no response methods, only request data:
+Guards receive a lightweight context — no response methods, only request data, route metadata, and `state`:
 
 <TypeTable
   title="GuardContext"
   types={{
     method: { type: 'string', description: 'HTTP request method' },
     path: { type: 'string', description: 'Request path' },
-    params: { type: 'Record<string, string>', description: 'Route parameters' },
+    params: { type: 'Readonly<Record<string, string>>', description: 'Route parameters' },
     query: {
-      type: 'Record<string, string | string[] | undefined>',
+      type: 'Readonly<Record<string, string | readonly string[] | undefined>>',
       description: 'Query parameters',
     },
     headers: {
-      type: 'Record<string, string | string[] | undefined>',
+      type: 'Readonly<Record<string, string | readonly string[] | undefined>>',
       description: 'Request headers',
     },
     body: { type: 'unknown', description: 'Parsed request body' },
     state: {
       type: 'Record<string, unknown>',
-      description: 'Mutable state bag shared between middleware and guards',
+      description: 'Mutable state bag shared between middleware, guards, and handlers',
+    },
+    metadata: {
+      type: 'ReadonlyMap<string | symbol, unknown>',
+      description: 'Merged controller + route metadata set via @SetMetadata / createMetadataDecorator',
     },
     'get(name)': {
       type: '(name: string) => string | undefined',
       description: 'Get a specific header value',
+    },
+    'getMetadata(key)': {
+      type: '<T = unknown>(key: string | symbol) => T | undefined',
+      description: 'Read a metadata entry by key (method metadata overrides controller metadata)',
+    },
+    'hasMetadata(key)': {
+      type: '(key: string | symbol) => boolean',
+      description: 'Check whether a metadata key is present on the route or controller',
     },
   }}
 />
@@ -585,28 +631,32 @@ is actually thrown and it is about to run.
 
 ## Lifecycle Hooks
 
-`OnInit` and `OnShutdown` are duck-typed interfaces — no decorator required. A class
-implementing `onModuleInit()` and/or `onModuleShutdown()` is called automatically when
-discovered through `registerControllers`/`registerModule`.
+`OnInit`, `OnRequestEnd`, and `OnShutdown` are duck-typed interfaces — no decorator required. A class implementing `onInit()`, `onRequestEnd()`, and/or `onShutdown()` is wired automatically when registered through `registerControllers()` / `registerModule()`.
 
 ```typescript
-import type { OnInit, OnShutdown } from 'nextrush/class';
+import type { OnInit, OnRequestEnd, OnShutdown } from 'nextrush/class';
 import { Service } from 'nextrush/class';
 
 @Service()
 class ConnectionPool implements OnInit, OnShutdown {
-  async onModuleInit() {
-    // open connections
+  async onInit() {
+    // open connections at boot
   }
 
-  async onModuleShutdown() {
-    // close connections
+  async onShutdown() {
+    // close connections on shutdown
+  }
+}
+
+@Service({ scope: 'request' })
+class RequestTx implements OnRequestEnd {
+  async onRequestEnd() {
+    // commit/release per-request resource in reverse topological order
   }
 }
 ```
 
-Use `isOnInit(target)` / `isOnShutdown(target)` to check whether a class implements the
-respective hook.
+Use `isOnInit(target)`, `isOnRequestEnd(target)`, `isOnShutdown(target)`, and `hasPrototypeOnRequestEnd(ctor)` to check lifecycle hooks programmatically.
 
 ---
 
@@ -617,55 +667,23 @@ Access decorator metadata programmatically:
 ```typescript
 import {
   getControllerMetadata,
-  getRouteMetadata,
-  getParamMetadata,
-  getAllParamMetadata,
-  getControllerDefinition,
-  getAllGuards,
-  getClassGuards,
-  getMethodGuards,
-  isController,
-  getResponseHeaders,
-  getRedirectMetadata,
-  getHttpCode,
+  getModuleMetadata,
+  getCatchErrors,
+  normalizePath,
 } from 'nextrush/class';
 
-// Check if class is a controller
-isController(UserController); // true
-
-// Get controller metadata
+// Get controller metadata (including prefix, routes, guards, interceptors, filters, metadata)
 const meta = getControllerMetadata(UserController);
-// { path: '/users', version: undefined, middleware: undefined, tags: undefined }
 
-// Get all routes for a controller
-const routes = getRouteMetadata(UserController);
-// [{ method: 'GET', path: '/', ... }, { method: 'GET', path: '/:id', ... }]
-
-// Get parameter metadata for a specific method
-const params = getParamMetadata(UserController, 'findOne');
-// [{ source: 'param', index: 0, name: 'id' }]
-
-// Get all guards for a route (class + method guards)
-const guards = getAllGuards(UserController, 'findOne');
-
-// Get response headers for a method
-const headers = getResponseHeaders(UserController.prototype, 'getData');
-// [{ name: 'Cache-Control', value: 'no-store' }]
-
-// Get redirect metadata for a method
-const redirect = getRedirectMetadata(UserController.prototype, 'oldDashboard');
-// { url: '/new-dashboard', statusCode: 301 }
+// Get module metadata
+const modMeta = getModuleMetadata(AppModule);
 ```
-
-Also available: `getAllFilters`, `getClassFilters`, `getMethodFilters`, `getCatchTypes`,
-`getAllInterceptors`, `getClassInterceptors`, `getMethodInterceptors`, `isGuardClass`,
-`isValidHttpMethod`, `isValidParamSource`, `getConstructorParamTypes`.
 
 ---
 
 ## TypeScript Exports
 
-All types and runtime exports are available from the package entry point.
+All types and runtime exports are available from `nextrush/class`.
 
 <details>
 <summary>Complete import reference</summary>
@@ -673,40 +691,31 @@ All types and runtime exports are available from the package entry point.
 ```ts
 import type {
   ControllerMetadata,
-  ControllerOptions,
+  ControllerDefinitionInput,
   RouteMetadata,
   RouteOptions,
-  RouteMethods,
-  ParamMetadata,
-  ParamOptions,
+  ParamDescriptor,
   ParamSource,
-  BodyOptions,
-  QueryOptions,
-  HeaderOptions,
   GuardFn,
   GuardContext,
-  GuardMetadata,
+  GuardInput,
   CanActivate,
-  Guard,
   Interceptor,
-  InterceptorClass,
-  InterceptorMetadata,
+  InterceptorFn,
+  InterceptorInput,
   ExceptionFilter,
-  ExceptionFilterClass,
-  FilterMetadata,
+  FilterInput,
   Constructor,
-  TransformFn,
-  MiddlewareRef,
-  ControllerDefinition,
-  CustomParamExtractor,
-  ResponseHeaderMetadata,
+  MiddlewareFn,
   RedirectMetadata,
+  OnInit,
+  OnRequestEnd,
+  OnShutdown,
 } from 'nextrush/class';
-
-import type { OnInit, OnShutdown } from 'nextrush/class';
 
 import {
   Controller,
+  defineController,
   Get,
   Post,
   Put,
@@ -720,42 +729,32 @@ import {
   Query,
   Header,
   Ctx,
-  Req,
-  Res,
+  Validated,
+  Validate,
+  Returns,
+  Endpoint,
+  Summary,
+  Tags,
+  Deprecated,
   HttpCode,
   Redirect,
   SetHeader,
+  UseMiddleware,
   UseGuard,
+  SetMetadata,
+  createMetadataDecorator,
   UseInterceptor,
   Catch,
   UseFilter,
-  createCustomParamDecorator,
-  isController,
+  createParamDecorator,
   isOnInit,
+  isOnRequestEnd,
   isOnShutdown,
+  hasPrototypeOnRequestEnd,
   getControllerMetadata,
-  getRouteMetadata,
-  getParamMetadata,
-  getAllParamMetadata,
-  getControllerDefinition,
-  getAllGuards,
-  getClassGuards,
-  getMethodGuards,
-  getAllFilters,
-  getClassFilters,
-  getMethodFilters,
-  getCatchTypes,
-  getAllInterceptors,
-  getClassInterceptors,
-  getMethodInterceptors,
-  isGuardClass,
-  getResponseHeaders,
-  getRedirectMetadata,
-  getHttpCode,
-  isValidHttpMethod,
-  isValidParamSource,
-  getConstructorParamTypes,
-  DECORATOR_METADATA_KEYS,
+  getModuleMetadata,
+  getCatchErrors,
+  normalizePath,
 } from 'nextrush/class';
 ```
 

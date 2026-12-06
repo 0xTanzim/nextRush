@@ -187,14 +187,6 @@ function buildRouteDocMetadata(
   });
 }
 
-/**
- * Boot-compiles one controller route into a specialized `RouteHandler` function
- * ready to hand to any router (`app.route(method, path, handler)`):
- * - Delegates DI allocation planning to `@nextrush/di` (`none`, `tree`, `SSA`, `compact`, `full`).
- * - Delegates param binding to `param-invoker.ts` (register-direct 0..4 non-body & 1..3 `@Body`).
- * - Delegates guards/validators/interceptors/filters to `pipeline-stages.ts`.
- * - Delegates response finalization & disposal to `response-settler.ts`.
- */
 export function compileRoute(input: CompileRouteInput): CompiledRoute {
   const {
     controllerMeta,

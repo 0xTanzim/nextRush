@@ -24,8 +24,8 @@
 ## Highlights
 
 - [x] **Zero runtime dependencies on the functional path** - `createApp`/`createRouter`/`listen` pull in no third-party package
-- [x] **`@nextrush/class`, `@nextrush/di`, and `reflect-metadata` are optional peers** - a plain `pnpm add nextrush` never resolves them onto disk
-- [x] **ESM-only**, tree-shakable; only the `nextrush/class` subpath carries a side effect (`reflect-metadata`'s global patch)
+- [x] **`@nextrush/class`, `@nextrush/di`, and `@nextrush/cls` are optional peers** - a plain `pnpm add nextrush` never resolves them onto disk
+- [x] **ESM-only**, tree-shakable; `nextrush/class` and `nextrush/cls` are peer-guarded subpaths (zero `reflect-metadata`)
 - **Bundle:** the functional entry re-exports five workspace packages with no added weight of its own
 
 <details>
@@ -159,8 +159,11 @@ feature routers with `app.route(prefix, router)`.
 'nextrush'         ---> re-exports @nextrush/{core,router,adapter-node,errors,types}
                           (createApp wraps @nextrush/core's, injecting a default router)
 
-'nextrush/class'   ---> dynamically imports reflect-metadata + @nextrush/di + @nextrush/class
+'nextrush/class'   ---> dynamically imports @nextrush/di + @nextrush/class
                           (only if you import this subpath - never loaded by the root entry)
+
+'nextrush/cls'     ---> dynamically imports @nextrush/cls
+                          (zero-bubbling AsyncLocalStorage request context)
 ```
 
 **Rule:** importing `nextrush` never touches the class/DI stack. Importing `nextrush/class` is

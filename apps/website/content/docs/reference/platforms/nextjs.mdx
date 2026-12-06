@@ -86,12 +86,11 @@ apps registering modules, for example). `AppModule` is an ordinary `@Module` cla
 the [Next.js tutorial](/docs/getting-started/frameworks/nextjs) for the full, runnable version of this
 example:
 
-<Callout type="warn" title="Requires enabling legacy decorators in tsconfig.json">
-  `@nextrush/class` needs `experimentalDecorators` + `emitDecoratorMetadata` — Next.js's SWC
-  compiler supports both (reading them from `tsconfig.json`), but a fresh Next.js project doesn't
-  enable them by default. This class-based path has not yet been run through a real `next build`
-  in this project's own verification (unlike the plain functional path, verified against Next
-  14/15/16) — see the [tutorial's full caveat](/docs/getting-started/frameworks/nextjs) before relying on it.
+<Callout type="info" title="Zero-reflection decorators in Next.js">
+  `@nextrush/class` works with both Stage 3 decorators (TypeScript 5+ default) and legacy
+  `experimentalDecorators`, with **no `reflect-metadata` or `emitDecoratorMetadata` required**.
+  Declare constructor dependencies with `static readonly inject = [MyService] as const` or
+  `@inject(MyService)`. See the [Next.js tutorial](/docs/getting-started/frameworks/nextjs) for details.
 </Callout>
 
 ```typescript

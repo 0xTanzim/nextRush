@@ -17,6 +17,7 @@ const VALIDATED_EXTRACTOR: SyncExtractor = (ctx) => validated(ctx);
 const VALIDATED_BODY_EXTRACTOR: SyncExtractor = (ctx) => validated(ctx).body;
 const VALIDATED_QUERY_EXTRACTOR: SyncExtractor = (ctx) => validated(ctx).query;
 const VALIDATED_PARAMS_EXTRACTOR: SyncExtractor = (ctx) => validated(ctx).params;
+const VALIDATED_HEADERS_EXTRACTOR: SyncExtractor = (ctx) => validated(ctx).headers;
 
 function isDeniedKey(key: string): boolean {
   return key === '__proto__' || key === 'constructor' || key === 'prototype';
@@ -163,6 +164,7 @@ export function buildSyncParamExtractor(desc: ParamDescriptor): SyncExtractor {
       if (desc.key === 'body') return VALIDATED_BODY_EXTRACTOR;
       if (desc.key === 'query') return VALIDATED_QUERY_EXTRACTOR;
       if (desc.key === 'params') return VALIDATED_PARAMS_EXTRACTOR;
+      if (desc.key === 'headers') return VALIDATED_HEADERS_EXTRACTOR;
       return VALIDATED_EXTRACTOR;
     case 'custom': {
       const fn = desc.customFn!;
@@ -174,12 +176,6 @@ export function buildSyncParamExtractor(desc: ParamDescriptor): SyncExtractor {
   }
 }
 
-/**
- * Boot-compiles a register-direct method invoker (zero `args[]` heap allocation
- * for 0..4 non-body params AND 1..3 `@Body(...)` params).
- * For single-`@Body` 2-param & 3-param REST routes (`PATCH /:id`, `PUT /:id`),
- * `bodyIdx` and `bodyKey` are specialized ONCE at boot (0 runtime `isBody ? :` branches!).
- */
 export function buildMethodInvoker(
   methodFn: MethodFn,
   params: readonly ParamDescriptor[],
@@ -247,6 +243,12 @@ export function buildMethodInvoker(
         return (ctrl, ctx) => {
           const bag = ctx.state.validated as { params?: unknown } | undefined;
           return methodFn.call(ctrl, bag !== undefined ? bag.params : undefined);
+        };
+      }
+      if (p0.key === 'headers') {
+        return (ctrl, ctx) => {
+          const bag = ctx.state.validated as { headers?: unknown } | undefined;
+          return methodFn.call(ctrl, bag !== undefined ? bag.headers : undefined);
         };
       }
       return (ctrl, ctx) => methodFn.call(ctrl, validated(ctx));
@@ -475,10 +477,6 @@ export function buildMethodInvoker(
   };
 }
 
-/**
- * Unified fused direct action invoker reused across ALL tiers (eliminates
- * duplicated Tier 1 vs Pipeline action specialization AND `runAction -> invokeMethod` hop).
- */
 export function buildFusedAction(
   singletonController: object | undefined,
   controllerResolver: RouteScopedResolver<object> | undefined,
@@ -658,10 +656,6 @@ export function buildFusedAction(
   return (ctx, slots) => invokeMethod(resolveCtrl(slots, ctx), ctx);
 }
 
-/**
- * Single-frame Tier 1 / Tier 2-Tree plain handler (0 wrapper hops!).
- * Directly inlines `finishPlain(ctx, ...)` for the hottest REST shapes.
- */
 export function buildFusedPlainHandler(
   singletonController: object | undefined,
   controllerResolver: RouteScopedResolver<object> | undefined,

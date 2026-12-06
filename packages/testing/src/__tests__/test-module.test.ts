@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Body, Controller, Get, Post, Query, Service, UseGuard, Validate, inject } from '@nextrush/class';
-import { CanActivate } from '@nextrush/di';
+import { CanActivate, createToken } from '@nextrush/di';
 import type { GuardContext } from '@nextrush/class';
 import { createTestModule } from '../index.js';
 
@@ -387,6 +387,39 @@ describe('TestModule', () => {
       const bad = await ref.request('POST', '/parity/items', { name: 123 });
       expect(bad.status).toBe(400);
 
+      await ref.close();
+    });
+
+    it('supports flat ModuleProviderInput (useValue, useClass, useFactory) and createToken()', async () => {
+      const CONFIG_TOKEN = createToken<{ env: string }>('TEST_CONFIG');
+      const GREETER_TOKEN = createToken<string>('TEST_GREETER');
+
+      @Controller('/flat')
+      class FlatController {
+        static readonly inject = [GREETER_TOKEN] as const;
+        constructor(private readonly greeting: string) {}
+
+        @Get('/hello')
+        hello() {
+          return { greeting: this.greeting };
+        }
+      }
+
+      const ref = await createTestModule({
+        providers: [
+          { provide: CONFIG_TOKEN, useValue: { env: 'staging' } },
+          {
+            provide: GREETER_TOKEN,
+            useFactory: (cfg: { env: string }) => `hello:${cfg.env}`,
+            inject: [CONFIG_TOKEN],
+          },
+        ],
+        controllers: [FlatController],
+      }).compile();
+
+      const res = await ref.request<{ greeting: string }>('GET', '/flat/hello');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ greeting: 'hello:staging' });
       await ref.close();
     });
   });

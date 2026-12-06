@@ -147,7 +147,7 @@ A class declares **what it needs** (constructor parameters) and **how it should 
 @Service() / @Repository()  --->  container.register(token, { useClass }, { scope })
 class + constructor deps                    |   singleton | transient | request
                                             v
-container.resolve(token)     --->  tsyringe constructs, injecting resolved deps
+container.resolve(token)     --->  boot-compiled slot thunk constructs, injecting resolved deps
         |
         +-- cycle detected?  --->  CircularDependencyError (names the cycle, before the stack blows)
         +-- token missing?   --->  DependencyResolutionError (lists the fixes)
@@ -377,10 +377,10 @@ Yes. The package is pure Web-standard ESM with zero runtime dependencies and zer
 
 ## Architecture
 
-Maintaining or contributing to this package? The internal design — how the container wraps `tsyringe`,
-the scope-to-lifecycle mapping, the per-request child container behind `request` scope, circular- and
-missing-dependency detection, the architectural invariants, and the decisions and trade-offs behind
-them (with diagrams) — is in **[`ARCHITECTURE.md`](./ARCHITECTURE.md)**. Design history:
+Maintaining or contributing to this package? The internal design — how `compile()` builds
+zero-reflection slot thunks, selects per-route allocation plans (`none`, `tree`, `compact`, `full`),
+enforces module visibility, and orchestrates `OnInit` / `OnRequestEnd` / `OnShutdown` lifecycles
+(with diagrams) — is in **[`ARCHITECTURE.md`](./ARCHITECTURE.md)**. Design history:
 [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md).
 
 ## Resources

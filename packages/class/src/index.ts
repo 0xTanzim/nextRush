@@ -1,10 +1,3 @@
-/**
- * @nextrush/class v4.2 — Data-Oriented, Stack-First boot-compiled class runtime:
- * controllers (with inheritance), modules, guards, interceptors, middlewares,
- * Standard Schema validation (RFC-004), route metadata (RFC-002), lifecycle
- * hooks (RFC-009/RFC-022 + OnRequestEnd), and zero-reflection `defineController()`.
- */
-
 export {
   CONTAINER,
   CircularDependencyError,
@@ -106,7 +99,14 @@ export {
   registerModuleAsync,
 } from './module-bootstrap.js';
 export { formatInspectionMermaid, formatInspectionText } from './inspect.js';
-export { ValidationError, compileValidator, isStandardSchema, validated } from './validation.js';
+export {
+  ValidationError,
+  compileValidator,
+  isStandardSchema,
+  validated,
+  type ValidatedBag,
+  type ValidationTarget,
+} from './validation.js';
 export { ROUTE_CONTEXT, ROUTE_METADATA } from './types.js';
 
 export type {
@@ -117,6 +117,7 @@ export type {
   CanActivate,
   CompiledRoute,
   ControllerDefinitionInput,
+  ControllerHandlerKey,
   ControllerMetadata,
   DualClassAndMethodDecorator,
   DualClassDecorator,
@@ -134,6 +135,7 @@ export type {
   Interceptor,
   InterceptorFn,
   InterceptorInput,
+  MethodKeys,
   MiddlewareFn,
   ModuleInput,
   ModuleInspection,

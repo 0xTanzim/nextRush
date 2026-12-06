@@ -2,8 +2,7 @@
 /**
  * @nextrush/dev - Build Command
  *
- * Production build with SWC for decorator metadata emission.
- * Critical for DI systems that rely on emitDecoratorMetadata.
+ * Production build with SWC / Bun / Deno.
  *
  * @packageDocumentation
  */
@@ -34,8 +33,8 @@ import {
 /**
  * Build the application with SWC
  *
- * Uses SWC to compile TypeScript with decorator metadata emission,
- * which is required for dependency injection systems like tsyringe.
+ * Uses SWC to compile TypeScript with fast AST transforms and optional
+ * `static readonly inject` synthesis for zero-reflection DI.
  *
  * @example
  * ```typescript
@@ -273,12 +272,9 @@ Examples:
   nextrush build --no-cache
 
 Note:
-  This command uses SWC to compile TypeScript with decorator metadata
-  emission, which is required for dependency injection systems like
-  @nextrush/di (which uses tsyringe).
-
-  Standard bundlers like esbuild and tsup do NOT emit decorator metadata,
-  causing DI to fail at runtime. Always use 'nextrush build' for production
-  builds when using decorators.
+  NextRush DI uses zero-reflection WeakMap metadata and 'static readonly inject'
+  (no 'reflect-metadata' or 'tsyringe' required). 'nextrush build' uses SWC for
+  fast TypeScript compilation, optional 'static readonly inject' synthesis, and
+  multi-runtime production packaging.
 `);
 }

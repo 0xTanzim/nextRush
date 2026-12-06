@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseInspectArgs, runInspect } from '../inspect.js';
 
@@ -70,5 +70,59 @@ describe('nextrush inspect CLI', () => {
     expect(codeMermaid).toBe(0);
     expect(outMermaid.join('\n')).toContain('flowchart TD');
     expect(outMermaid.join('\n')).toContain('GET /users');
+  });
+
+  it('auto-bootstraps and inspects a bare exported @Module class and shuts it down cleanly', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nr-inspect-mod-'));
+    dirs.push(dir);
+    mkdirSync(join(dir, 'node_modules', '@nextrush'), { recursive: true });
+    symlinkSync(resolve(process.cwd(), '../class'), join(dir, 'node_modules', '@nextrush', 'class'));
+    symlinkSync(resolve(process.cwd(), '../core'), join(dir, 'node_modules', '@nextrush', 'core'));
+
+    const modEntry = join(dir, 'app-module.mjs');
+    writeFileSync(
+      modEntry,
+      `import { Module, Service, defineController } from '@nextrush/class';
+
+      class HealthService {
+        check() { return { ok: true }; }
+      }
+      Service()(HealthService);
+
+      class HealthController {
+        static inject = [HealthService];
+        constructor(health) { this.health = health; }
+        ping() { return this.health.check(); }
+      }
+      defineController({
+        target: HealthController,
+        prefix: '/health',
+        routes: [{ method: 'GET', path: '/', handler: 'ping' }],
+      });
+
+      export class AppModule {}
+      Module({
+        providers: [HealthService],
+        controllers: [HealthController],
+      })(AppModule);
+      `,
+    );
+
+    const outJson: string[] = [];
+    const code = await runInspect(
+      { entry: modEntry, json: true, mermaid: false, check: true, strict: true },
+      (s) => outJson.push(s),
+    );
+    expect(code).toBe(0);
+    const parsed = JSON.parse(outJson.join('\n'));
+    expect(parsed.modules[0].name).toBe('AppModule');
+    expect(parsed.routes[0]).toMatchObject({
+      method: 'GET',
+      path: '/health',
+      controller: 'HealthController',
+      handler: 'ping',
+      allocationPlan: 'none',
+    });
+    expect(parsed.checks).toEqual([]);
   });
 });

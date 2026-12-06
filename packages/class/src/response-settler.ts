@@ -12,10 +12,6 @@ export type ErrorHandlerFn = (
   slots: unknown[] | undefined,
 ) => unknown;
 
-/**
- * 1-cycle negative-IC Promise check: plain controller objects (`{ id, ok }`)
- * lack `.then`, so V8/JSC short-circuit on `!== undefined` without typeof dispatch.
- */
 export function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return (
     value !== null &&
@@ -25,10 +21,6 @@ export function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
-/**
- * Shared plain response settler delegating non-JSON payloads to `@nextrush/router`'s
- * `settleHandlerReturn`, with a single-pass fast path for plain objects & arrays.
- */
 export function settlePlain(ctx: RouteContext, result: unknown): unknown {
   if (ctx.responded || result === undefined) return result;
   if (typeof result === 'object' && result !== null) {
@@ -236,9 +228,6 @@ function finishPlainCold(ctx: RouteContext, result: unknown): unknown {
   return settleHandlerReturn(ctx as unknown as Context, result);
 }
 
-/**
- * Single-pass sync/async finish for plain routes (keeps V8 bytecode <= 100 B for inlineability).
- */
 export function finishPlain(ctx: RouteContext, result: unknown): unknown {
   if (typeof result === 'object' && result !== null) {
     if ((result as { then?: unknown }).then !== undefined) {
@@ -289,9 +278,6 @@ function finishPlainWithErrorCold(
   return settleHandlerReturn(ctx as unknown as Context, result);
 }
 
-/**
- * Single-pass sync/async finish for Tier 3 plain routes with error boundary (<= 100 B bytecode).
- */
 function finishPlainWithErrorObj(
   ctx: RouteContext,
   result: object,
@@ -309,9 +295,6 @@ function finishPlainWithErrorObj(
   return settleHandlerReturn(ctx as unknown as Context, result);
 }
 
-/**
- * Single-pass sync/async finish for Tier 3 plain routes with error boundary (<= 100 B bytecode).
- */
 export function finishPlainWithError(
   ctx: RouteContext,
   result: unknown,
@@ -364,9 +347,6 @@ function finishStatusCold(ctx: RouteContext, result: unknown, statusCode: number
   return settleHandlerReturn(ctx as unknown as Context, result);
 }
 
-/**
- * Single-pass sync/async finish for `@HttpCode(201)` status-only routes (<= 100 B bytecode).
- */
 export function finishStatus(ctx: RouteContext, result: unknown, statusCode: number): unknown {
   if (typeof result === 'object' && result !== null) {
     return finishStatusObj(ctx, result, statusCode);
@@ -374,9 +354,6 @@ export function finishStatus(ctx: RouteContext, result: unknown, statusCode: num
   return finishStatusCold(ctx, result, statusCode);
 }
 
-/**
- * Boot-specializes response settlement (RFC-050 aligned via `@nextrush/router`).
- */
 export function buildSettler(
   statusCode: number | undefined,
   headers: readonly (readonly [string, string])[] | undefined,

@@ -1,6 +1,6 @@
 ---
 title: Modules
-description: How @Module groups a feature's controllers and providers behind one declaration, and why registerModule composes them into a single app — without yet enforcing what a module exports.
+description: How @Module groups a feature's controllers and providers, enforces encapsulation via exports and imports, and supports DynamicModule configuration.
 keywords: [class, concepts, modules, nextrush, runtime]
 ---
 
@@ -9,9 +9,9 @@ A small class-based app registers a flat list of controllers, and each controlle
 ## What you'll learn
 
 - **Understand** why a flat controller list stops expressing a feature's boundary as an app grows
-- **Understand** how `@Module` groups controllers and providers, and how `imports` composes feature modules into a graph
-- **Recognize** what `registerModule` actually does — walk the graph, register providers, then hand off to the existing controller pipeline
-- **Choose** modules for feature composition, and know why `exports` is not yet an encapsulation boundary
+- **Understand** how `@Module` groups controllers and providers, and how `imports` and `exports` enforce encapsulation
+- **Recognize** what `registerModule` and `registerModuleAsync` do — walk the graph, enforce visibility, compile the DI container, and mount routes
+- **Choose** between standard modules, `@Module({ global: true })`, and `DynamicModule` (`forRoot`/`forRootAsync`/`forFeature`)
 
 ## The problem
 
@@ -19,7 +19,7 @@ Without modules, a class-based app registers its controllers directly and lets `
 
 ```ts
 // Every feature's controllers get flattened into one list — no boundary between them.
-import { createApp, listen } from 'nextrush';
+import { createApp, serve } from 'nextrush';
 import { Controller, Get, Service, registerControllers } from 'nextrush/class';
 
 @Service()
@@ -49,10 +49,8 @@ class BillingController {
 }
 
 const app = createApp();
-await registerControllers(app, {
-  controllers: [UserController, BillingController], // users and billing, indistinguishable
-});
-listen(app, 8080);
+registerControllers(app, [UserController, BillingController]); // users and billing, indistinguishable
+serve(app, { port: 8080 });
 ```
 
 `UserController` and `BillingController` sit in the same array with no marker that they belong to different features. Add a third feature that depends on "users" — say, "orders" needs `UserService` — and there's no declared relationship to read; you'd only discover it by tracing imports across files.
@@ -63,11 +61,11 @@ A feature boundary that exists only in folder layout is invisible to the framewo
 
 ## The solution
 
-NextRush's `@Module` decorator groups a feature's `controllers` and `providers` behind one class, and its `imports` field composes other `@Module` classes into a graph. A single call to `registerModule(app, RootModule)` walks that graph, registers every module's providers into the DI container, then hands the whole flattened controller list to the same `registerControllers` pipeline every class-based app already uses. Modules don't replace that pipeline — they're a composition layer in front of it.
+NextRush's `@Module` decorator groups a feature's `controllers` and `providers` behind one class, and its `imports` and `exports` fields compose and encapsulate other `@Module` classes into a graph. A single call to `registerModule(app, RootModule)` (or `await registerModuleAsync(app, RootModule.forRootAsync(...))`) walks that graph, registers every module's providers, compiles the DI container with boot-time module visibility enforcement, and mounts every controller's routes onto the app.
 
 ## Core idea
 
-Think of a module as a **labeled group**, not a walled compartment. `@Module` says "these controllers and these providers belong together, and these other modules are part of this feature too" — but it does not (yet) say "and nothing outside this group can see what's inside." Composition is real; isolation is future work, covered honestly below.
+Think of a module as an **encapsulated compartment** with an explicit public surface. `@Module` says "these controllers and providers belong together, these providers are `exports` (public API), and these `imports` are the dependencies this module can see." At boot time, `container.compile({ modules })` verifies every injection edge: if a service in Module A tries to inject an unexported provider from Module B, boot fails immediately with `ModuleVisibilityError` — with zero per-request overhead.
 
 ## Mental model
 
@@ -97,14 +95,14 @@ flowchart TD
 "
 />
 
-Read the arrows from `AppModule` into `UserModule` and `BillingModule` as `imports` — `AppModule` composes both without owning their internals. The arrows into the container matter more than they look: both modules' providers land in the *same* shared container, which is exactly the limitation the next section is honest about.
+Read the arrows from `AppModule` into `UserModule` and `BillingModule` as `imports` — `AppModule` composes both without owning their internals. Providers inside each module are private to that module unless listed in `exports` (or the module is marked `global: true`), and `container.compile()` enforces those boundaries at boot.
 
 ## Quick example
 
 The smallest module graph is one feature module imported by a root module. `registerModule` wires both in a single call:
 
 ```ts title="app.ts"
-import { createApp, listen } from 'nextrush';
+import { createApp, serve } from 'nextrush';
 import { Module, Controller, Get, Service, registerModule } from 'nextrush/class';
 
 @Service()
@@ -116,6 +114,7 @@ class UserService {
 
 @Controller('/users')
 class UserController {
+  static readonly inject = [UserService] as const;
   constructor(private users: UserService) {}
   @Get() findAll() { return this.users.findAll(); }
 }
@@ -130,8 +129,8 @@ class UserModule {}
 class AppModule {}
 
 const app = createApp();
-await registerModule(app, AppModule, { prefix: '/api' });
-listen(app, 8080);
+registerModule(app, AppModule, { prefix: '/api' });
+serve(app, { port: 8080 });
 ```
 
 `AppModule` declares no controllers or providers of its own — it composes `UserModule` through `imports`. One `registerModule` call registers `UserService` into the container and wires `UserController`'s route, exactly as `registerControllers` would have with an explicit `controllers` array.
@@ -142,7 +141,7 @@ listen(app, 8080);
 
 ```ts title="composing-features.ts"
 import { Module, Controller, Get, Service, registerModule } from 'nextrush/class';
-import { createApp, listen } from 'nextrush';
+import { createApp, serve } from 'nextrush';
 
 @Service()
 class UserService {
@@ -151,11 +150,12 @@ class UserService {
 
 @Controller('/users')
 class UserController {
+  static readonly inject = [UserService] as const;
   constructor(private users: UserService) {}
   @Get() findAll() { return this.users.findAll(); }
 }
 
-@Module({ controllers: [UserController], providers: [UserService] })
+@Module({ controllers: [UserController], providers: [UserService], exports: [UserService] })
 class UserModule {}
 
 @Service()
@@ -165,6 +165,7 @@ class BillingService {
 
 @Controller('/billing')
 class BillingController {
+  static readonly inject = [BillingService] as const;
   constructor(private billing: BillingService) {}
   @Get() total() { return this.billing.total(); }
 }
@@ -176,26 +177,26 @@ class BillingModule {}
 class AppModule {}
 
 const app = createApp();
-await registerModule(app, AppModule, { prefix: '/api' });
-listen(app, 8080);
+registerModule(app, AppModule, { prefix: '/api' });
+serve(app, { port: 8080 });
 ```
 
 **Observation** — `AppModule` never touches `UserService` or `BillingController` directly. Both features register through one `registerModule(app, AppModule)` call, and both `/api/users` and `/api/billing` routes end up on the same app.
 
 **Explanation** — a few rules from the module registrar produce that behavior:
 
-- **The import graph is walked post-order, once per module.** `collectModuleGraph` visits `imports` depth-first and collects each module after its own imports, so a feature module's providers register before the module that imports it. A module reached twice — through a diamond import, or listed twice — is registered exactly once; a back-edge that would form a cycle (`A imports B imports A`) is skipped rather than recursed into.
-- **Providers register into one shared container.** For every module in graph order, `registerModule` registers each of its `providers` — a bare class keeps its own `@Service` scope (or `singleton` if undecorated); a provider config (`{ provide, useClass | useValue | useFactory }`) registers under its token with the matching kind. All of it lands in the *same* container: an explicit `options.container`, else a fresh one under `options.isolate`, else `app.container`, else the global container.
-- **Controllers flatten into the existing pipeline.** Every module's `controllers` are collected and deduplicated across the whole graph, then handed to `registerControllers` as if they'd been listed by hand — the same route building, DI validation, guard checks, and lifecycle-hook bridging that a plain `registerControllers(app, { controllers })` call already does. `registerModule` adds composition in front of that pipeline; it does not reimplement it.
-- **A class missing `@Module` fails loudly.** If the root or anything in an `imports` array isn't `@Module`-decorated, `collectModuleGraph` throws `NotAModuleError` before anything registers — a typo in an import list doesn't silently register nothing.
+- **The import graph is walked once per module, and collisions fail loudly.** `registerModule` visits `imports` depth-first, deduplicating repeated module references (diamond imports) and guarding against import cycles. If two distinct `@Module` classes share the same class name in the graph, boot throws `ModuleCollisionError` (`CLASS_MODULE_COLLISION`).
+- **Providers register with the flat provider shape.** Bare classes use their `@Service` scope (or `singleton` if undecorated); token bindings use the flat `{ provide, useClass | useValue | useFactory, inject?, scope?, multi? }` shape.
+- **Module visibility is enforced at boot.** `container.compile({ modules })` checks every dependency edge against `imports`, `exports`, and `@Module({ global: true })`. If a consumer in one module tries to inject a non-exported or non-imported provider from another module, boot throws `ModuleVisibilityError` (`DI_MODULE_VISIBILITY`).
+- **Dynamic modules & async boot.** A module can expose static `forRoot()`, `forRootAsync()`, or `forFeature()` methods returning a `DynamicModule` (`{ module, imports?, controllers?, providers?, exports?, global? }`) or `Promise<DynamicModule>`. Use `await registerModuleAsync(app, AppModule)` when the module tree contains async dynamic modules.
+- **A class missing `@Module` fails loudly.** If the root or anything in `imports` lacks `@Module` metadata (and is not a `DynamicModule`), `registerModule` throws `ClassError` (`CLASS_MISSING_MODULE_METADATA`).
 
-The exact metadata shape and provider-registration code live in the [`@nextrush/class` reference](/docs/reference/class/modules) — a concept teaches the model, not every field.
+The exact metadata shape, `DynamicModule`, and `registerModuleAsync` signatures live in the [`@nextrush/class` reference](/docs/reference/class/modules) — a concept teaches the model, not every field.
 
-<Callout type="warn" title="`exports` is recorded, not enforced">
-  `@Module({ exports: [...] })` accepts a list of providers today, and `getModuleMetadata` returns
-  it — but nothing reads it to restrict visibility. Every provider registered anywhere in the graph
-  is resolvable by every controller in that graph, whether or not it appears in `exports`. See
-  [Trade-offs](#trade-offs) below for why, and what changes when this is enforced.
+<Callout type="info" title="Boot-time encapsulation with zero request overhead">
+  `@Module({ exports: [...] })` is strictly enforced at boot by `container.compile({ modules })`.
+  Global infrastructure modules can opt out of repeated `imports` with `@Module({ global: true })`,
+  while normal feature modules keep their internal providers private by default.
 </Callout>
 
 ## Typical use cases
@@ -210,27 +211,29 @@ A single-controller app, or one where every controller already shares one flat n
 
 ## Configuration
 
-`registerModule` takes the same registration options as `registerControllers`, minus the ones module composition replaces (`root`, `controllers`):
+`registerModule` takes `RegisterOptions` and returns a `RegisteredApplication` (with `.inspect()`, `.init()`, `.shutdown()`):
 
 ```ts title="registration-options.ts"
 import { Module, registerModule } from 'nextrush/class';
-import { createApp, listen } from 'nextrush';
+import { createApp, serve } from 'nextrush';
 
 @Module({ imports: [] })
 class AppModule {}
 
 const app = createApp();
 
-await registerModule(app, AppModule, {
+const reg = registerModule(app, AppModule, {
   prefix: '/api',        // route prefix applied to every controller in the graph
-  isolate: true,         // register providers into a fresh container, not the global one
-  validate: true,        // eagerly validate the DI graph before serving requests
+  strictScopes: 'error', // or 'bubble' (default) for request-scope bubbling
 });
 
-listen(app, 8080);
+// Optional boot-time inspection report (JSON / text / Mermaid)
+const report = reg.inspect();
+
+serve(app, { port: 8080 });
 ```
 
-`isolate` and an explicit `container` change *which* container the whole graph's providers land in — not whether they're shared once there. Two sibling modules registered into the same call always share one container, `isolate` or not; the option controls isolation from *other* `registerModule`/`registerControllers` calls, not isolation between modules in the same graph. The full option table lives in the [reference](/docs/reference/class/modules).
+You can inspect the compiled module graph, visibility, and per-route allocation plans at any time via `reg.inspect()` or `nextrush inspect` — see the [Introspection reference](/docs/reference/class/inspect). The full option table lives in the [Modules reference](/docs/reference/class/modules).
 
 ## Performance
 
@@ -240,25 +243,23 @@ listen(app, 8080);
 
 ## Security
 
-Modules change how a graph is *assembled*, not how a request is authorized — but the shared-container reality below has a real consequence worth stating plainly.
+Modules enforce **compile-time encapsulation** between features, which protects internal services from accidental cross-feature coupling:
 
-- **Assuming `exports` limits what a provider can reach.** *Threat:* a team writes an internal, security-sensitive service (a credential store, an admin-only client) into a module and assumes omitting it from `exports` keeps it private. *Why:* `exports` is recorded metadata only — nothing in the current registrar reads it to restrict resolution. *Safe default:* treat every provider registered anywhere in a `registerModule` graph as globally resolvable within that container, and gate access with a [guard](/docs/concepts/guards) or by not registering the sensitive dependency into a shared graph at all. *Avoid:* relying on `exports` as an access-control boundary — it is not one yet.
-- **Diamond imports registering a provider twice with different config.** *Threat:* two modules import the same feature module with conflicting provider configs, and only the first registration wins silently. *Why:* `collectModuleGraph` dedupes by module identity and provider registration skips a token that's already registered. *Safe default:* register a shared provider's canonical config in exactly one module that others import, rather than duplicating a similar-but-different config across modules. *Avoid:* assuming the *last* module in `imports` order wins — the *first* completed registration does.
+- **Accidental internal provider access.** *Threat:* a team writes an internal service (a credential store, an admin-only client) into a module without listing it in `exports`, and another module tries to inject it. *Why:* `container.compile({ modules })` enforces `exports` and `imports` at boot. *Safe default:* keep internal services out of `exports`; only export the public facade. *Result:* any unauthorized cross-module injection fails at boot with `ModuleVisibilityError` before a single request is served.
+- **Module name collisions.** *Threat:* two different `@Module` classes in the graph share the same class name, making visibility rules ambiguous. *Why:* visibility nodes are keyed by module name. *Safe default:* give every `@Module` class a distinct name; `registerModule` throws `ModuleCollisionError` immediately if a collision occurs.
 
-<Callout type="warn">
-  Everything a `registerModule` graph registers is visible to everything else in that graph. If a
-  provider must not be reachable from a given controller, keep it out of that `registerModule` call
-  entirely — `exports`/`imports` describe composition today, not a security boundary.
+<Callout type="info">
+  Remember that module encapsulation is a *boot-time architecture boundary*, not HTTP request
+  authorization. Always gate HTTP endpoints with [guards](/docs/concepts/guards).
 </Callout>
 
 ## Trade-offs
 
-**Why composition first, encapsulation later** — modules solve the 90% value (naming and wiring a feature's pieces in one declaration) without requiring the much larger machinery a hard module-private boundary needs.
+**Why boot-time encapsulation with zero runtime containers** — checking module visibility during `container.compile()` gives strict `exports`/`imports` boundaries without creating per-module child containers or adding per-request lookup overhead.
 
-- **Benefits** — a feature's controllers and providers are named together instead of scattered; `imports` lets a root module compose sub-features without listing their internals; diamond imports and import cycles are handled for you instead of by convention; `registerModule` reuses `registerControllers` verbatim, so route building, validation, and lifecycle hooks behave identically whether or not modules are used.
-- **Costs** — `exports` is recorded but not enforced, so modules **group, they do not yet encapsulate** — every provider in a `registerModule` graph is visible to every controller in that graph through the shared container, regardless of `exports`; there is no dynamic-module pattern (`forRoot`/`forFeature`) yet.
-- **Alternatives** — a flat `controllers: [...]` array via `registerControllers` is simpler and loses nothing for a small app with no meaningful feature boundaries; `isolate: true` on a *separate* `registerModule`/`registerControllers` call gives real container isolation between unrelated app slices, at the cost of no shared singletons between them.
-- **Why NextRush chose this** — true per-module encapsulation needs per-module child containers and export-aware resolution — a change to `@nextrush/di`'s hierarchical container model large enough to risk the shared-container fast path every existing caller depends on. Shipping composition now, with `exports` already captured in metadata, means enabling enforcement later is a DI-layer change, not a rewrite of every `@Module` declaration. See [RFC-NEXTRUSH-MODULES §5](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/class-runtime/012-modules.md) for the full reasoning.
+- **Benefits** — a feature's controllers and providers are named together; `exports` and `imports` form a real encapsulation boundary checked at boot (`ModuleVisibilityError`); `global: true` avoids boilerplate for shared infrastructure; `DynamicModule` (`forRoot`/`forRootAsync`/`forFeature`) supports parameterized and async configuration; diamond imports and import cycles are handled automatically.
+- **Costs** — modules require explicit `exports` and `imports` wiring (mitigated by `global: true` for cross-cutting modules); dynamic resolution via `container.resolve()` inside a request bypasses static module graph checks unless wired through DI constructors or factory `inject` arrays.
+- **Alternatives** — a flat `registerControllers(app, [...])` call is simpler and loses nothing for a small app with no feature boundaries.
 
 ## Decision guide
 
@@ -268,25 +269,22 @@ Modules change how a graph is *assembled*, not how a request is authorized — b
 - ✓ You're composing an app from sub-features (`AppModule` importing `UserModule`, `BillingModule`, …) rather than listing every controller flat
 - ✓ You want diamond-import and import-cycle handling done for you instead of by convention
 
-**Avoid a module when:**
-
-- ✗ The app has one or two controllers with no real feature boundary — a flat `controllers: [...]` array via `registerControllers` is simpler
-- ✗ You need a provider to be genuinely inaccessible outside its module — that boundary doesn't exist yet; use a separate `registerModule`/`registerControllers` call with `isolate: true` instead
+- **Avoid a module when:**
+  - ✗ The app has one or two controllers with no real feature boundary — a flat `registerControllers(app, [Ctrl])` call is simpler.
 
 ## Common mistakes
 
-- **Treating `exports` as a privacy boundary.** *Why it happens:* `exports` reads like the NestJS-style encapsulation feature it's modeled after. *Correct approach:* know that every provider registered anywhere in a `registerModule` graph is currently resolvable from anywhere else in that same graph. *If ignored:* a service meant to be module-private is silently reachable by an unrelated controller, and the mistake surfaces only when something depends on it that shouldn't.
-- **Forgetting `@Module` on a class listed in `imports`.** *Why it happens:* a plain class looks like it should compose the same way a module does. *Correct approach:* every entry in `imports` (and the root passed to `registerModule`) must carry `@Module` metadata. *If ignored:* `collectModuleGraph` throws `NotAModuleError` before anything registers — loud, not silent, but a trap during refactoring, when an `@Module` decorator gets stripped along with everything else on a class being simplified.
-- **Expecting `isolate` to separate modules within one graph.** *Why it happens:* `isolate` sounds like per-module isolation. *Correct approach:* `isolate: true` gives the *entire* `registerModule` call a fresh container, separate from other calls — every module inside that one call still shares it. *If ignored:* two modules in the same `registerModule` call are assumed to be isolated from each other when they never were.
+- **Forgetting to export a provider before importing its module.** *Why it happens:* you add `UserModule` to `BillingModule`'s `imports`, but forget `exports: [UserService]` on `UserModule`. *Correct approach:* list every public provider in `exports` (or mark shared infrastructure `@Module({ global: true })`). *If ignored:* boot throws `ModuleVisibilityError` naming both modules and the exact missing export.
+- **Forgetting `@Module` on a class listed in `imports`.** *Why it happens:* a plain class looks like it should compose the same way a module does. *Correct approach:* every entry in `imports` (and the root passed to `registerModule`) must carry `@Module` metadata or be a `DynamicModule`. *If ignored:* `registerModule` throws `ClassError` (`CLASS_MISSING_MODULE_METADATA`) before routes are mounted.
+- **Using `registerModule` with an async `DynamicModule`.** *Why it happens:* `forRootAsync()` returns a `Promise<DynamicModule>`. *Correct approach:* call `await registerModuleAsync(app, AppModule)` whenever any module in the tree is async.
 
 ## Key takeaways
 
-- `@Module` groups a feature's `controllers` and `providers` under one declaration; `imports` composes other `@Module` classes into a graph.
-- `registerModule(app, RootModule)` walks the import graph post-order, registers every module's providers into one shared container, then flattens all controllers into the existing `registerControllers` pipeline — no route-building or validation logic is duplicated.
-- Diamond imports register once; import cycles are guarded rather than recursed into; a non-`@Module` entry in `imports` throws `NotAModuleError`.
-- **Modules group, they do not yet encapsulate** — `exports` is recorded in metadata but nothing enforces it, so every provider in a graph is visible to every controller in that graph regardless of `exports`.
-- Choose a module when a feature's composition is worth naming; a small app with no real feature boundary loses nothing by staying with a flat `controllers` array.
-- True per-module encapsulation (export-gated resolution, per-module containers) is deferred follow-up work, not a hidden current behavior — treat any provider in a shared graph as globally reachable today.
+- `@Module` groups a feature's `controllers` and `providers` under one declaration; `imports` and `exports` enforce encapsulation at boot (`ModuleVisibilityError`).
+- `registerModule(app, RootModule)` and `await registerModuleAsync(app, RootModule)` walk the graph, compile the DI container, and mount routes with zero runtime encapsulation overhead.
+- `DynamicModule` (`forRoot`/`forRootAsync`/`forFeature`) and `@Module({ global: true })` handle parameterized, async, and cross-cutting modules.
+- Diamond imports register once; import cycles are guarded; duplicate module names throw `ModuleCollisionError`.
+- Inspect the compiled module graph, visibility, and allocation plans with `reg.inspect()` or `nextrush inspect`.
 
 ## Continue learning
 

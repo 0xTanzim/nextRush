@@ -438,14 +438,12 @@ requests or those headers "in case it's needed later." Every package you add is 
 someone has to understand later — install the ones the request in front of you actually needs.
 </Callout>
 
-<GuideAccordion icon="settings" iconColor="purple" title="Why is DI the one exception to zero external dependencies?" description="Only the class runtime pulls in reflect-metadata and tsyringe.">
-  The functional core has no external runtime dependencies at all — `createApp`, `createRouter`, and
-  `listen` are built entirely on internal `@nextrush/*` packages. `nextrush/class` is the one exception:
-  its dependency injection container is built on `reflect-metadata` and `tsyringe`, two real external
-  packages. Stay on the functional path and neither one touches your `node_modules`; import
-  `nextrush/class` and they come with it. That's a deliberate trade, not an oversight — building a DI
-  container from scratch would mean maintaining decorator metadata handling in-house for a feature only
-  the class runtime needs.
+<GuideAccordion icon="settings" iconColor="purple" title="Does the class runtime add external dependencies?" description="No — both the functional core and nextrush/class have zero external runtime dependencies.">
+  Both the functional core (`createApp`, `createRouter`, `listen`) and the class runtime
+  (`nextrush/class` / `@nextrush/di`) have **zero external runtime dependencies** — no `tsyringe`,
+  no `reflect-metadata`, and no `emitDecoratorMetadata` required. NextRush's DI container uses
+  zero-reflection WeakMap metadata and `static readonly inject` arrays compiled into flat slot
+  thunks at boot, so it runs identically on Node, Bun, Deno, and Edge Workers.
 </GuideAccordion>
 
 Full detail: [packages reference](/docs/reference).

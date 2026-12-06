@@ -18,10 +18,7 @@ The class-based layer is feature-complete but its **public boundary is not settl
   handler, param binding, guard/filter/interceptor runners, lifecycle, request scope,
   isolation, and modules. **It is the class runtime, not a "controllers" package.**
 - Class-mode install is a four-package incantation.
-- The `design:paramtypes` / `Reflect.getMetadata` reads (the load-bearing coupling to the
-  deprecated decorator dialect per `ADR-0001`) are spread across `@nextrush/di` and
-  `@nextrush/decorators` — so the future TC39 migration is a framework-wide change, not a
-  contained one.
+- Decorator metadata and injection-token reads (`static readonly inject`, `@inject(token)`, `createToken<T>()`, and `@nextrush/dev` SWC-synthesized metadata) are isolated behind a single `reflection/` boundary in `@nextrush/class`, with zero `reflect-metadata` or `emitDecoratorMetadata` requirement (`ADR-0001`).
 
 These are cheap to fix now and a **forced breaking migration** once a stable major freezes
 the import paths. This RFC proposes **one consolidation release, no new features**, then a
@@ -75,7 +72,7 @@ with its own barrel; none is a god-file (300-line cap holds).
 
 ```
 @nextrush/class/src/
-  reflection/        # ★ the ONLY place that touches Reflect / design:paramtypes
+  reflection/        # ★ the ONLY place that reads decorator/DI metadata (zero reflect-metadata)
     reflection-service.ts       # read constructor param types, metadata get/set
     parameter-reader.ts
     constructor-reader.ts
@@ -102,7 +99,7 @@ with its own barrel; none is a god-file (300-line cap holds).
   registrar/         # ControllerRegistry + registration (boot-time)
   bootstrap/         # ★ named linear stages producing the Application Graph (see §5)
   runtime/           # ★ request-time EXECUTION: handler assembly + guard→interceptor→method→filter
-                     #   onion + per-request binding + request-scope child-container resolution
+                     #   onion + per-request binding + compiled Allocation Plan resolution
   diagnostics/       # ★ opt-in, zero-cost-when-off: route/provider graph dump, boot/reflection timing
   errors.ts
   index.ts           # public barrel (the class surface)
@@ -114,24 +111,17 @@ with its own barrel; none is a god-file (300-line cap holds).
 | --- | --- | --- |
 | Boot-time — build | `discovery/` + `bootstrap/` | Discover classes, read metadata (via `reflection/`), compute the frozen Application Graph. |
 | Boot-time — register | `registrar/` | Register providers + routes + lifecycle bridge from the graph. |
-| Request-time — execute | `runtime/` | Assemble/execute the handler onion and per-request (child-container) resolution against the frozen graph. |
+| Request-time — execute | `runtime/` | Assemble/execute the handler onion and per-request Allocation Plan resolution against the frozen graph. |
 
-`runtime/` owns *execution*, not *construction* — it never reads `Reflect` (that already
+`runtime/` owns *execution*, not *construction* — it never reads decorator metadata (that already
 happened at boot, cached in the graph) and never re-discovers. This keeps `bootstrap/` from
 growing unbounded (the maintainer's concern) without letting `runtime/` absorb boot concerns.
 
-### 4a. `reflection/` — the future-proofing keystone
+### 4a. `reflection/` — the single metadata boundary
 
-**Rule: no file outside `reflection/` calls `Reflect.getMetadata`, `Reflect.defineMetadata`,
-or reads `design:paramtypes` directly.** Everything goes through `ReflectionService`.
+**Rule: no file outside `reflection/` reads raw decorator metadata directly.** Everything goes through the `reflection/` helpers.
 
-Why this is the most important part of the RFC: `ADR-0001` commits the class layer to the
-*deprecated* `experimentalDecorators`/`emitDecoratorMetadata` dialect, and the audit named
-that the #2 long-term risk. Today the reflection reads are scattered across di + decorators,
-so the eventual TC39-Stage-3 / compiler-transform / codegen migration is a framework-wide
-rewrite. With this boundary, **that migration becomes one module's rewrite** — every other
-submodule consumes `ReflectionService` and survives unchanged. This converts the biggest
-long-term risk into a contained one.
+`@nextrush/di` is 100% in-house with zero runtime dependencies (zero `tsyringe`, zero `reflect-metadata`), and both TC39 Stage 3 decorators and legacy `experimentalDecorators` work without `emitDecoratorMetadata`. Dependencies are declared via `static readonly inject = [...] as const`, `@inject(token)`, `createToken<T>()`, or `@nextrush/dev` SWC AST synthesis. Confining metadata reads to `reflection/` keeps the dialect and synthesis surface cleanly isolated.
 
 ### 4b. `metadata/` — module, not service
 
@@ -197,8 +187,8 @@ reflection  →  MetadataGraph (frozen after stage 2)  →  ApplicationGraph (fr
 ```
 
 - **Metadata is read exactly once** (stage 2, through `reflection/`) into a `MetadataGraph`,
-  then `Object.freeze`d. No `Reflect.getMetadata` on the request path. This satisfies the
-  maintainer's "read once, freeze, run" requirement and removes reflection from the hot path.
+  then `Object.freeze`d. No metadata/reflection lookups on the request path. This satisfies the
+  maintainer's "read once, freeze, run" requirement and removes metadata lookups from the hot path.
 - The `ApplicationGraph` (stage 3) is the composed IR the registrar registers and `runtime/`
   executes.
 
@@ -206,7 +196,7 @@ reflection  →  MetadataGraph (frozen after stage 2)  →  ApplicationGraph (fr
 
 1. **The IR freezes the *shape*, not the *instances*.** Routes, provider graph, metadata,
    and effective scopes are immutable; **request-scoped controllers/services still
-   instantiate per request** from the frozen graph via the child-container path (Wave 13).
+   instantiate per request** from the frozen graph via `@nextrush/di`'s compiled Allocation Plans (`none`, `tree`, `compact`, `full`).
    Freezing instances would silently break request scope. The graph is a *plan*, not a cache
    of live objects.
 2. **This is a genuine boot-path internal redesign, not the mechanical move of steps 1–2.**
@@ -278,8 +268,7 @@ import {
 
 **Decisions (maintainer, 2026-07-08 — all accepted):**
 - **D1 → (b)** standalone `@nextrush/class`; functional/edge users must not install
-  reflect-metadata + decorators + controller runtime. `nextrush/class` kept as a re-export
-  subpath for discoverability.
+  `@nextrush/class` or `@nextrush/di` (and `reflect-metadata` is not required at all). `nextrush/class` and `nextrush/cls` are kept as optional peer-guarded subpaths for discoverability.
 - **D2 → absorb** `@nextrush/decorators` into `@nextrush/class/decorators`; deprecation shim
   for one major. "Nobody imports `@nextrush/decorators` in 2027."
 - **D3 → free functions** in `reflection/`; no service object.
@@ -371,9 +360,9 @@ The consolidation is complete only when **all** of these hold. Each is checkable
 | --- | --- | --- |
 | S1 | Users only ever need to remember **`nextrush`** (functional) or **`nextrush/class`** (class). | Docs, examples, generators, and `create-nextrush` templates reference no other class import path. Grep of `apps/` + `docs/` for `@nextrush/decorators` / `@nextrush/controllers` returns only historical/migration files. |
 | S2 | No user-facing docs mention `controllers`, `decorators`, `reflection`, `metadata`, or any internal package as an import surface. | Docs audit; the tiered docs standards updated. |
-| S3 | Every internal API is replaceable without a public break. | `reflection/` is the sole `Reflect`/`design:paramtypes` consumer (lint rule / grep gate); swapping it changes no public type. |
-| S4 | **Request-time performance unchanged** (± noise). | `apps/benchmark` before/after: RPS within run-to-run variance on the class-controller scenario; zero `Reflect` calls on the request path (IR frozen at boot). |
-| S5 | **Bundle size unchanged for functional users**; class users pay only the class runtime. | Functional-only import graph excludes reflect-metadata + class runtime (D1 standalone package makes this structural). Size check in CI. |
+| S3 | Every internal API is replaceable without a public break. | `reflection/` is the sole metadata-reader boundary; zero `reflect-metadata` dependency; swapping it changes no public type. |
+| S4 | **Request-time performance unchanged** (± noise). | `apps/benchmark` before/after: RPS within run-to-run variance on the class-controller scenario; zero metadata lookups on the request path (IR frozen at boot). |
+| S5 | **Bundle size unchanged for functional users**; class users pay only the class runtime. | Functional-only import graph excludes `@nextrush/class` and `@nextrush/di`, with zero `reflect-metadata` anywhere (D1 standalone package makes this structural). Size check in CI. |
 | S6 | Boot performance not regressed beyond a stated budget. | Boot-timing diagnostic; IR build within an agreed ms budget on the reference app (diagnostics off by default so the measurement path adds nothing when disabled). |
 | S7 | **Codemod migrates ≥95% of imports automatically.** | Run `nextrush-codemod consolidate-imports` against playground + examples + a sample repo; manual edits ≤5% of changed import sites. |
 | S8 | Zero behavior change. | Full forced no-cache `typecheck --force` + `build` + `test` green; characterization tests captured before the IR redesign still pass. |

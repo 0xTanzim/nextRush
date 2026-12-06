@@ -54,10 +54,12 @@ graph TB
 
 | Capability                  | Reference page                                                     |
 | --------------------------- | -------------------------------------------------------------------- |
-| Controllers, routes, params, guards, interceptors, filters | [Decorators](/docs/reference/class/decorators) |
-| Auto-discovery & registration (`registerControllers`)      | [Controllers](/docs/reference/class/controllers) |
-| `@Module`, `registerModule`, composing features             | [Modules](/docs/reference/class/modules) |
-| Dependency injection — `@Service`, scopes, container         | [Dependency Injection](/docs/reference/class/di) |
+| Controllers, routes, params, validation, metadata, guards | [Decorators](/docs/reference/class/decorators) |
+| Registration (`registerControllers`, `defineController`, errors) | [Controllers](/docs/reference/class/controllers) |
+| `@Module`, `DynamicModule`, `registerModule`, `registerModuleAsync` | [Modules](/docs/reference/class/modules) |
+| Dependency injection — `@Service`, `createToken`, scopes, container | [Dependency Injection](/docs/reference/class/di) |
+| Boot-time graph & allocation inspection (`inspect`) | [Introspection & CLI](/docs/reference/class/inspect) |
+| Ambient request context (`@nextrush/cls`) | [@nextrush/cls](/docs/reference/class/cls) |
 
 For the mental model behind each of these — why NextRush shapes them this way, beyond how to
 call them — see the [Concepts](/docs/concepts) pages: [Modules](/docs/concepts/modules),
@@ -77,33 +79,21 @@ Or install `@nextrush/class` directly:
 
 <PackageInstall packages={['@nextrush/class']} />
 
-<Callout type="info" title="reflect-metadata">
-  `@nextrush/class` imports `reflect-metadata` as a side effect at its own entry point — decorator
-  metadata (routes, params, DI) depends on this import running before any decorated class is
-  defined. The `nextrush` meta package re-exports the same entry point, so no separate setup is
-  needed either way.
+<Callout type="info" title="Zero-reflection by default">
+  `@nextrush/class` and `@nextrush/di` require **no `reflect-metadata` and no
+  `emitDecoratorMetadata`**. Metadata is stored in internal `WeakMap`s and `Symbol`s, and
+  constructor dependencies are declared via `static readonly inject = [...] as const` or
+  `@inject(Token)`. Both legacy (`experimentalDecorators: true`) and TC39 Stage 3 decorators
+  (TypeScript 5+, `tsx`, `esbuild`, Bun, Deno, Node native type stripping) are supported — as well
+  as decorator-free controllers via `defineController()`.
 </Callout>
-
-**Required `tsconfig.json` settings:**
-
-```json title="tsconfig.json"
-{
-  "compilerOptions": {
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true
-  }
-}
-```
-
-Most modern runners (`tsx`, `esbuild`, `node --experimental-strip-types`) strip types without
-emitting decorator metadata. Use `tsc + node` or `@nextrush/dev` for correct behavior.
 
 ---
 
 ## Quick Example
 
 ```typescript
-import { createApp, listen } from 'nextrush';
+import { createApp, serve } from 'nextrush';
 import { Controller, Get, Service, registerControllers } from 'nextrush/class';
 
 @Service()
@@ -115,6 +105,7 @@ class UserService {
 
 @Controller('/users')
 class UserController {
+  static readonly inject = [UserService] as const;
   constructor(private users: UserService) {}
 
   @Get()
@@ -124,8 +115,8 @@ class UserController {
 }
 
 const app = createApp();
-await registerControllers(app, { root: './src' });
-await listen(app, 8080);
+registerControllers(app, [UserController]);
+serve(app, { port: 8080 });
 ```
 
 ---
@@ -135,98 +126,83 @@ await listen(app, 8080);
 Verified against `packages/class/src/index.ts`. Grouped by concern, not by the old package
 split — everything below is one import surface.
 
-<Tabs items={['Decorators & metadata', 'Modules', 'Registration & discovery', 'DI (re-exported)']}>
-  <Tab value="Decorators & metadata">
+<Tabs items={['Decorators & validation', 'Modules & registration', 'Inspection & errors', 'DI (re-exported)']}>
+  <Tab value="Decorators & validation">
 
 ```typescript
-// Class & route decorators
-import { Controller, Get, Post, Put, Patch, Delete, Head, Options, All } from 'nextrush/class';
+// Class & route decorators (plus decorator-free helper)
+import {
+  Controller,
+  defineController,
+  Get, Post, Put, Patch, Delete, Head, Options, All,
+} from 'nextrush/class';
 
-// Parameter decorators
-import { Body, Ctx, Header, Param, Query, Req, Res, createCustomParamDecorator } from 'nextrush/class';
+// Parameter & validation decorators
+import {
+  Body, Ctx, Header, Param, Query, Validated, Validate,
+  createParamDecorator,
+} from 'nextrush/class';
 
-// Response decorators
-import { HttpCode, Redirect, SetHeader } from 'nextrush/class';
+// Response & OpenAPI metadata decorators
+import { HttpCode, Redirect, SetHeader, Returns, Endpoint, Summary, Tags, Deprecated } from 'nextrush/class';
 
-// Guards
-import { UseGuard, getAllGuards, getClassGuards, getMethodGuards } from 'nextrush/class';
-
-// Exception filters
-import { Catch, UseFilter, getAllFilters, getCatchTypes, getClassFilters, getMethodFilters } from 'nextrush/class';
-
-// Interceptors
-import { UseInterceptor, getAllInterceptors, getClassInterceptors, getMethodInterceptors } from 'nextrush/class';
+// Guards, custom metadata, interceptors, middleware, filters
+import {
+  UseGuard, SetMetadata, createMetadataDecorator,
+  UseInterceptor, UseMiddleware, Catch, UseFilter,
+} from 'nextrush/class';
 
 // Lifecycle hooks (duck-typed — no decorator)
-import type { OnInit, OnShutdown } from 'nextrush/class';
-import { isOnInit, isOnShutdown } from 'nextrush/class';
-
-// Metadata readers
-import {
-  isController,
-  getControllerMetadata,
-  getControllerDefinition,
-  getRouteMetadata,
-  getParamMetadata,
-  getAllParamMetadata,
-  getHttpCode,
-  getRedirectMetadata,
-  getResponseHeaders,
-} from 'nextrush/class';
+import type { OnInit, OnRequestEnd, OnShutdown } from 'nextrush/class';
+import { isOnInit, isOnRequestEnd, isOnShutdown, hasPrototypeOnRequestEnd } from 'nextrush/class';
 ```
 
   </Tab>
-  <Tab value="Modules">
+  <Tab value="Modules & registration">
 
 ```typescript
-import { Module, getModuleMetadata, isModule } from 'nextrush/class';
-import { registerModule } from 'nextrush/class';
-import { collectModuleControllers, collectModuleGraph } from 'nextrush/class';
+import {
+  Module,
+  registerModule,
+  registerModuleAsync,
+  registerControllers,
+  isDynamicModule,
+  getModuleMetadata,
+  getControllerMetadata,
+} from 'nextrush/class';
 
 import type {
   ModuleMetadata,
-  ModuleOptions,
-  ModuleProvider,
-  ModuleProviderConfig,
-  ModuleRegistrationOptions,
+  DynamicModule,
+  ModuleInput,
+  AsyncModuleInput,
+  ModuleProviderInput,
+  ProviderRegistration,
+  RegisterOptions,
+  RegisteredApplication,
 } from 'nextrush/class';
 ```
 
   </Tab>
-  <Tab value="Registration & discovery">
+  <Tab value="Inspection & errors">
 
 ```typescript
-import { registerControllers } from 'nextrush/class';
-import { discoverControllers, getControllersFromResults, getErrorsFromResults } from 'nextrush/class';
-import { FilesystemSource, MemorySource } from 'nextrush/class';
-import { ControllerRegistry } from 'nextrush/class';
-import { buildRoutes } from 'nextrush/class';
-import { getClassDiagnostics } from 'nextrush/class';
-
-import type { DiscoverySource } from 'nextrush/class';
-import type { ApplicationGraph } from 'nextrush/class';
-import type {
-  CircularDependency,
-  DiagnosticsReport,
-  DuplicateRoute,
-  ProviderEntry,
-  RouteEntry,
-  TimingEntry,
-} from 'nextrush/class';
+import { formatInspectionText, formatInspectionMermaid, compileRoute } from 'nextrush/class';
 
 // Errors
 import {
-  ControllerError,
-  ControllerResolutionError,
-  DiscoveryError,
-  GuardRejectionError,
-  HttpError,
-  MissingParameterError,
-  NoRoutesError,
-  NotAControllerError,
-  NotAModuleError,
-  ParameterInjectionError,
-  RouteRegistrationError,
+  ClassError,
+  DuplicateRouteError,
+  GuardForbiddenError,
+  ModuleCollisionError,
+  ValidationError,
+  DIError,
+  DependencyResolutionError,
+  CircularDependencyError,
+  InvalidProviderError,
+  MissingDependencyMetadataError,
+  ModuleVisibilityError,
+  TeardownTimeoutError,
 } from 'nextrush/class';
 ```
 
@@ -235,8 +211,21 @@ import {
 
 ```typescript
 // Re-exported from @nextrush/di — same imports, one package
-import { Repository, Service, container, createContainer, inject } from 'nextrush/class';
-import type { Container } from 'nextrush/class';
+import {
+  Service,
+  Repository,
+  Config,
+  Injectable,
+  Optional,
+  CONTAINER,
+  container,
+  createContainer,
+  createToken,
+  isToken,
+  inject,
+  delay,
+} from 'nextrush/class';
+import type { Container, CompiledContainer, Token, Provider, Scope } from 'nextrush/class';
 ```
 
   </Tab>

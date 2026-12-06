@@ -4,8 +4,8 @@
  * `dependencies` fields — not hand-drawn. Run: `node apps/website/scripts/internals/generate-dependency-graph.mjs`
  * from the repo root. Prints a Mermaid `graph LR` block and a Markdown edge table to stdout.
  *
- * Scope: internal @nextrush/* workspace edges only. External deps (tsyringe,
- * reflect-metadata, @clack/prompts, etc.) are listed separately per package, not as graph
+ * Scope: internal @nextrush/* workspace edges only. External deps (@clack/prompts,
+ * zod, etc.) are listed separately per package, not as graph
  * nodes, since the graph's job is to show the internal package hierarchy.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';

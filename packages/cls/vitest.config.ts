@@ -4,7 +4,6 @@ export default defineConfig({
   oxc: {
     decorator: {
       legacy: true,
-      emitDecoratorMetadata: true,
     },
   },
   test: {

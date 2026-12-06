@@ -472,28 +472,11 @@ export const { GET, POST } = handle(async () => {
 });
 ```
 
-<Callout type="warn" title="Decorators need one tsconfig change — and this path isn't build-verified yet">
-  `@nextrush/class` compiles with TypeScript's **legacy decorators**
-  (`experimentalDecorators` + `emitDecoratorMetadata`), the same ones `reflect-metadata` needs.
-  Next.js's SWC compiler does support this — it reads both flags from your `tsconfig.json` and
-  maps them to its own decorator transform — but you have to turn them on yourself; a fresh
-  `create-next-app` project doesn't set them:
-
-  ```json title="tsconfig.json"
-  {
-    "compilerOptions": {
-      "experimentalDecorators": true,
-      "emitDecoratorMetadata": true
-    }
-  }
-  ```
-
-  Being honest about the rest: SWC's decorator transform is its own reimplementation of
-  TypeScript's, not TypeScript's actual compiler — and unlike the plain functional path (verified
-  against three real Next 14/15/16 `next build`s), this class-based path has not yet been run
-  through an equivalent real build in this project's own verification. It should work with the
-  `tsconfig.json` change above; treat it as reasonably likely rather than proven until you've
-  confirmed `next build` succeeds for your own project.
+<Callout type="info" title="Zero-reflection decorators in Next.js">
+  `@nextrush/class` works with both **Stage 3 decorators** (TypeScript 5+ default) and **legacy
+  `experimentalDecorators`**, with **zero `reflect-metadata` or `emitDecoratorMetadata` required**.
+  Declare constructor dependencies with `static readonly inject = [MyService] as const` or
+  `@inject(MyService)` so Next.js's SWC compiler doesn't need to emit decorator metadata at all.
 </Callout>
 
 ## Troubleshooting
@@ -575,7 +558,7 @@ Yes — install `@nextrush/adapter-nextjs` directly and pass any `@nextrush/core
 Yes — the package is fully Web-standard, no `node:*` or runtime globals.
 
 **Does Next.js support decorators?**
-Its SWC compiler does — enable `experimentalDecorators`/`emitDecoratorMetadata` in `tsconfig.json`. See the class-based section above.
+Yes — `@nextrush/class` works with Stage 3 or legacy decorators and uses `static readonly inject` / WeakMap metadata, so no `emitDecoratorMetadata` or `reflect-metadata` is needed. See the class-based section above.
 
 **Does it support the Pages Router?**
 No — App Router only. The Pages Router hands `(req, res)`, not a `Request`.

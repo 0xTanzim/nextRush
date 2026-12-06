@@ -66,11 +66,11 @@ console.log(a === b); // true — shared within the request
 </Tabs>
 
 <Callout type="info" title="Request scope through controllers">
-  With `registerControllers`, request scope is automatic. A controller (or any
-  service in its dependency graph) that uses `scope: 'request'` is resolved from
-  a fresh per-request child on each request; a purely-singleton controller keeps
-  the memoized fast path with zero added per-request cost. See the
-  [class-based guide](/docs/guides/api-development/class-based).
+  With `registerControllers` or `registerModule`, request scope is automatic. A controller (or any
+  service in its dependency graph) that uses `scope: 'request'` is resolved from a compact
+  per-request slot table (`RequestScope`) on each request; a purely-singleton controller keeps
+  the memoized fast path with zero added per-request cost. For ambient request context without
+  request-scope bubbling, see [`@nextrush/cls`](/docs/reference/class/cls).
 </Callout>
 
 ---
@@ -90,9 +90,16 @@ container.register(UserService, { useClass: UserServiceImpl });
 // Value provider
 container.register('CONFIG', { useValue: { port: 8080 } });
 
-// Factory provider — receives the container for nested resolution
-container.register('DB', {
-  useFactory: (c) => createConnection(c.resolve<Config>('CONFIG')),
+// Factory provider — positional dependencies via inject (or pass CONTAINER explicitly)
+import { CONTAINER, createToken } from 'nextrush/class';
+
+const CONFIG = createToken<{ port: number }>('CONFIG');
+const DB = createToken<Database>('DB');
+
+container.register(CONFIG, { useValue: { port: 8080 } });
+container.register(DB, {
+  useFactory: (config) => createConnection(config),
+  inject: [CONFIG],
 });
 ```
 
@@ -105,8 +112,13 @@ container.register('DB', {
     },
     useValue: { type: 'T', description: 'Return this exact value when the token is resolved' },
     useFactory: {
-      type: '(container: Container) => T',
-      description: 'Call this factory function when the token is resolved',
+      type: '(...deps: unknown[]) => T | Promise<T>',
+      description: 'Call this factory function with positional dependencies from inject',
+    },
+    inject: {
+      type: 'readonly DependencySpec[]',
+      description: 'Positional dependencies passed to useFactory(...deps). Include CONTAINER when dynamic lookup is needed.',
+      optional: true,
     },
   }}
 />
@@ -165,7 +177,7 @@ child.register('CONFIG', { useValue: { port: 4000 } });
 
 ### `createContainer()`
 
-Create a new isolated container with no inherited registrations. Internally creates a child of the global tsyringe container and immediately resets it.
+Create a new isolated, zero-reflection container with no inherited registrations.
 
 ```typescript
 import { createContainer } from 'nextrush/class';
@@ -173,6 +185,15 @@ import { createContainer } from 'nextrush/class';
 const testContainer = createContainer();
 testContainer.register(UserRepository, { useClass: MockUserRepository });
 ```
+
+### `container.compile(options?)`
+
+Compile and validate the dependency graph at boot, returning a `CompiledContainer`:
+
+- **`compiled.inspect()`** — returns a deterministic `ContainerInspection` report of all providers, scopes, and lifecycle hooks (see [Introspection & CLI](/docs/reference/class/inspect)).
+- **`compiled.init()`** — runs all `OnInit` hooks in topological dependency order.
+- **`compiled.shutdown({ timeout? })`** — runs all `OnShutdown` hooks in reverse topological order with an optional bounded timeout (returning any collected errors, including `TeardownTimeoutError`).
+- **`compiled.createRequestScope()`** — creates a compact per-request slot scope whose `OnRequestEnd` disposers run in reverse topological order at request end (preserving `SuppressedError` if both handler and disposer fail).
 
 ---
 

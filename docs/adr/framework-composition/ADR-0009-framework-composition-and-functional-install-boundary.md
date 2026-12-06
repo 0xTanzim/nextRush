@@ -36,9 +36,9 @@ with the missing composition contract and picks the specific mechanism for closi
 
 We will **(1)** introduce the `framework-composition` OpenSpec capability owning package
 composition, the install-graph-matches-advertised-footprint requirement, and canonical manifest
-conventions; **(2)** move `nextrush`'s `@nextrush/class`, `@nextrush/di`, and `reflect-metadata`
+conventions; **(2)** move `nextrush`'s `@nextrush/class`, `@nextrush/cls`, `@nextrush/di`, and `@nextrush/adapter-nextjs`
 from hard `dependencies` to **optional `peerDependencies`** (`peerDependenciesMeta.<name>.optional:
-true`), declaring all three individually rather than routing through `@nextrush/class`'s barrel;
+true`), declaring them individually rather than routing through `@nextrush/class`'s barrel (with zero `reflect-metadata` or `tsyringe` anywhere in the graph);
 and **(3)** rename `@nextrush/class`'s colliding `RouteMetadata` interface to
 `ControllerRouteMetadata` with a one-minor deprecated alias, reserving `RouteMetadata` for the
 single renderer-facing contract in `@nextrush/types`.
@@ -57,9 +57,9 @@ version-fragile. The `nextrush/class` resolution guard remains the universal bac
 
 ## Options considered
 
-- **Optional `peerDependencies` for `@nextrush/class`/`@nextrush/di`/`reflect-metadata`** — ✅
+- **Optional `peerDependencies` for `@nextrush/class`/`@nextrush/cls`/`@nextrush/di`/`@nextrush/adapter-nextjs`** — ✅
   chosen: never auto-installed, requires no custom logic, matches the existing import-level
-  layering (`class`/`di` already sit above `core`/`router` per the package hierarchy).
+  layering (`class`/`di` already sit above `core`/`router` per the package hierarchy); zero `reflect-metadata` or `tsyringe` dependency.
 - **`optionalDependencies`** — ❌ rejected: still installed whenever resolvable (always true inside
   npm/the monorepo), so the functional footprint would not shrink at all.
 - **Route `nextrush/class` entirely through `@nextrush/class`'s re-exports, declare one peer** — ❌
@@ -68,14 +68,14 @@ version-fragile. The `nextrush/class` resolution guard remains the universal bac
 - **Keep the monolithic install; soften the "install only what you need" claim instead** — ❌
   rejected: forfeits the framework's stated differentiator permanently to save one install step.
 - **Do nothing** — ❌ rejected: the gap between claim and reality widens with every release that
-  grows `@nextrush/class`, and the `tsyringe`/`reflect-metadata` supply-chain exposure keeps
+  grows `@nextrush/class`, and unnecessary class/DI dependencies keep
   affecting functional-only users who never execute that code.
 
 ## Consequences
 
 - **Positive:** the framework's core differentiator ("install only what you need") becomes true at
-  install time, not just at runtime; the `tsyringe`/`reflect-metadata` supply-chain surface shrinks
-  for the majority (functional) use case; the `RouteMetadata` collision and README drift get a
+  install time, not just at runtime; functional `nextrush` installs have zero class/DI/`reflect-metadata`
+  dependencies, and `nextrush/class` and `nextrush/cls` are optional peer-guarded subpaths; the `RouteMetadata` collision and README drift get a
   durable home (`framework-composition`, `public-surface-lock`) so they cannot silently reopen.
 - **Negative / cost:** two breaking changes ship in one change (install graph + a type rename);
   manual (non-scaffolded) class-based installers must add one explicit `pnpm add @nextrush/class`
@@ -88,8 +88,7 @@ version-fragile. The `nextrush/class` resolution guard remains the universal bac
 ## Compliance / enforcement
 
 Enforced by four new tests introduced in the implementing change: (1) an install-graph test
-asserting a functional-only `nextrush` install excludes `@nextrush/class`/`@nextrush/di`/
-`tsyringe`/`reflect-metadata`; (2) a `nextrush/class` resolution-guard test; (3) a cross-subpath
+asserting a functional-only `nextrush` install excludes `@nextrush/class`/`@nextrush/cls`/`@nextrush/di` (with zero `tsyringe`/`reflect-metadata` anywhere in the graph); (2) a `nextrush/class` and `nextrush/cls` resolution-guard test; (3) a cross-subpath
 type-name coherence check (`public-surface-lock`) that fails on any future same-name/different-shape
 collision; (4) a canonical-manifest lock test covering the dependency/peer-declaration and
 install-script rules. All four are CI-gated, not "by convention."

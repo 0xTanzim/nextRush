@@ -197,10 +197,6 @@ function continueGuardAsync1(
   });
 }
 
-/**
- * Shared cold outcome finisher for single-guard routes (eliminates 8x duplicate
- * guard closures for smaller L1 I-cache footprint while keeping sync `true`/`false` inline).
- */
 function finishGuardOutcome(
   allowed: unknown,
   ctx: RouteContext,

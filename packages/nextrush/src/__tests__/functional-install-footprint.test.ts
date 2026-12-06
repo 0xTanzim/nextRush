@@ -21,6 +21,7 @@ describe('functional install footprint (manifest-level)', () => {
     };
 
     expect(pkg.dependencies?.['@nextrush/class']).toBeUndefined();
+    expect(pkg.dependencies?.['@nextrush/cls']).toBeUndefined();
     expect(pkg.dependencies?.['@nextrush/di']).toBeUndefined();
     expect(pkg.dependencies?.['@nextrush/adapter-nextjs']).toBeUndefined();
     expect(pkg.dependencies?.['reflect-metadata']).toBeUndefined();
@@ -35,6 +36,7 @@ describe('functional install footprint (manifest-level)', () => {
 
     for (const name of [
       '@nextrush/class',
+      '@nextrush/cls',
       '@nextrush/di',
       '@nextrush/adapter-nextjs',
     ]) {

@@ -6,16 +6,9 @@ keywords: [class, dependency, injection, nextrush, reference]
 
 ## What `@nextrush/di` provides and what `nextrush/class` re-exports
 
-Dependency injection is implemented in `@nextrush/di` and used by `nextrush/class`. `nextrush/class`
-re-exports only the core DI surface — `Service`, `Repository`, `container`, `createContainer`,
-`inject`, and the `Container` type. Everything else on this page (`@Config`, `@Injectable`,
-`@Optional`, `delay`, error classes, and the metadata utilities) is **not** re-exported by
-`nextrush/class` — import it directly from `@nextrush/di`. `@nextrush/di` is NextRush's
-zero-dependency, boot-compiled DI container with enhanced error
-messages, O(1) circular-dependency detection, semantic decorators (`@Service`, `@Repository`,
-`@Config`), and optional dependencies. This page is the API reference — signatures, options, and
-behavior. For the problem DI solves, the mental model, and when to reach for it, see
-[Dependency Injection & Scopes concepts](/docs/concepts/dependency-injection).
+Dependency injection is implemented in `@nextrush/di` and re-exported by `nextrush/class`. `nextrush/class` re-exports the complete user-facing DI surface: `@Service`, `@Repository`, `@Config`, `@Injectable`, `@Optional`, `@inject`, `delay`, `createToken`, `isToken`, `CONTAINER`, `container`, `createContainer`, lifecycle guards (`isOnInit`, `isOnRequestEnd`, `isOnShutdown`, `hasPrototypeOnRequestEnd`), and all DI error classes (`DIError`, `DependencyResolutionError`, `CircularDependencyError`, `InvalidProviderError`, `MissingDependencyMetadataError`, `ModuleVisibilityError`, `TeardownTimeoutError`). Low-level metadata inspection helpers (`readDependencies`, `getServiceScope`, etc.) are imported from `@nextrush/di` directly.
+
+`@nextrush/di` is NextRush's zero-dependency, zero-reflection, boot-compiled DI container with O(1) circular-dependency detection, boot-time module visibility enforcement, compact per-request slot tables, and `OnInit` / `OnRequestEnd` / `OnShutdown` lifecycles. This page is the API reference — signatures, options, and behavior. For the mental model, see [Dependency Injection & Scopes concepts](/docs/concepts/dependency-injection).
 
 ---
 
@@ -23,35 +16,18 @@ behavior. For the problem DI solves, the mental model, and when to reach for it,
 
 <PackageInstall packages={['@nextrush/di']} />
 
-<Callout type="info" title="reflect-metadata">
-  If you use the `nextrush` meta-package, `reflect-metadata` is auto-imported. Otherwise, install it
-  separately: `pnpm add reflect-metadata` and add `import 'reflect-metadata'` at your entry point.
+<Callout type="info" title="Zero-reflection by default">
+  `@nextrush/di` requires **no `reflect-metadata` and no `emitDecoratorMetadata`**. Metadata is
+  stored in internal `WeakMap`s and `Symbol`s, and constructor dependencies are declared via
+  `static readonly inject = [...] as const` (recommended — works in bare `tsx`, `esbuild`, Bun,
+  Deno, and Node native type stripping) or `@inject(Token)`.
 </Callout>
-
-## Configuration
-
-<Callout type="warn" title="Required TypeScript Settings">
-  The DI container uses `reflect-metadata` to read constructor parameter types at runtime. Without
-  these settings, resolution fails with `TypeInfo not known` errors.
-</Callout>
-
-```json title="tsconfig.json"
-{
-  "compilerOptions": {
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true
-  }
-}
-```
-
-Most modern runners (`tsx`, `esbuild`, `node --experimental-strip-types`) strip types without emitting decorator metadata. Use `tsc + node` or `@nextrush/dev` for correct behavior.
 
 ---
 
 ## Minimal Correct Usage
 
 ```typescript
-import 'reflect-metadata'; // Not needed if using the nextrush meta-package
 import { Service, Repository, container } from 'nextrush/class';
 
 @Repository()
@@ -63,6 +39,7 @@ class UserRepository {
 
 @Service()
 class UserService {
+  static readonly inject = [UserRepository] as const;
   constructor(private repo: UserRepository) {}
 
   getUsers() {
@@ -76,12 +53,36 @@ console.log(userService.getUsers()); // [{ id: 1, name: 'Alice' }]
 
 ---
 
-## What Happens Automatically
+## Dependency Declaration & Typed Tokens
 
-- `@Service()` and `@Repository()` default to **singleton** scope. One instance is shared across all `resolve()` calls.
-- Constructor parameter types are read via `emitDecoratorMetadata`. If parameter `repo` has type `UserRepository`, the container resolves `UserRepository` automatically — no manual `@inject()` needed for class tokens.
+- **`@Service()` and `@Repository()`** default to **singleton** scope and store metadata in internal `WeakMap`s.
+- **`static readonly inject = [...] as const`** declares constructor dependencies in a runtime-portable array (supports class tokens, `Token<T>`, `delay(() => Target)`, and `{ token, optional: true }`).
+- If a class constructor expects parameters (`Ctor.length > 0`) without `static inject` or `@inject()` metadata, boot fails loudly with `MissingDependencyMetadataError` (`DI_MISSING_METADATA`) rather than silently injecting `undefined`.
 
-As noted above, this depends on `reflect-metadata` being imported before any decorated class loads — the `nextrush` meta-package handles this automatically; individual `@nextrush/*` package imports do not.
+### `createToken<T>(description)` and `isToken(value)`
+
+Create collision-free, typed symbol tokens for non-class dependencies (config objects, interfaces, ports):
+
+```typescript
+import { createToken, isToken, Service, container } from 'nextrush/class';
+
+interface Database {
+  query(sql: string): Promise<unknown[]>;
+}
+
+export const DATABASE = createToken<Database>('DATABASE');
+
+isToken(DATABASE); // true
+isToken(123);      // false
+
+container.register(DATABASE, { useValue: myDb });
+
+@Service()
+class OrderService {
+  static readonly inject = [DATABASE] as const;
+  constructor(private db: Database) {}
+}
+```
 
 ---
 
@@ -144,16 +145,15 @@ class PaymentService {
 
 ### `delay(tokenFactory)`
 
-Defer resolution to break circular dependencies. Returns a lazy token usable with `@inject()`.
-Import `delay` from `@nextrush/di` directly — it is not re-exported by `nextrush/class`.
+Defer resolution to break circular dependencies. Returns a lazy token usable with `static inject` or `@inject()`.
 
 ```typescript
-import { Service, inject } from 'nextrush/class';
-import { delay } from '@nextrush/di';
+import { Service, delay, inject } from 'nextrush/class';
 
 @Service()
 class ServiceA {
-  constructor(@inject(delay(() => ServiceB)) private b: ServiceB) {}
+  static readonly inject = [delay(() => ServiceB)] as const;
+  constructor(private b: ServiceB) {}
 }
 
 @Service()
@@ -164,19 +164,21 @@ class ServiceB {
 
 ### `@Optional()`
 
-Mark a constructor parameter as optional. When the dependency is not registered, the container
-injects `undefined` instead of throwing. Import `Optional` from `@nextrush/di` — it is not
-re-exported by `nextrush/class`.
+Mark a constructor parameter as optional. When the dependency is not registered, the container injects `undefined` instead of throwing. You can also express optionality without parameter decorators via `{ token: EmailService, optional: true }` in `static readonly inject`.
 
 ```typescript
-import { Service, inject } from 'nextrush/class';
-import { Optional } from '@nextrush/di';
+import { Service, Optional, inject } from 'nextrush/class';
 
 @Service()
 class NotificationService {
+  static readonly inject = [
+    { token: EmailService, optional: true },
+    { token: 'SLACK_TOKEN', optional: true },
+  ] as const;
+
   constructor(
-    @Optional() private emailService?: EmailService,
-    @inject('SLACK_TOKEN') @Optional() private slackToken?: string
+    private emailService?: EmailService,
+    private slackToken?: string
   ) {}
 
   notify(message: string) {
@@ -231,12 +233,11 @@ class UserService {
   }}
 />
 
-`@Config()` stores `'config'` as the service type metadata (distinct from `'service'`/`'repository'`) and registers the class as a tsyringe singleton. Resolve it like any other dependency with `container.resolve()` or constructor injection.
+`@Config()` stores `'config'` as the service type metadata (distinct from `'service'`/`'repository'`) and defaults to singleton scope. Resolve it like any other dependency with `container.resolve()` or constructor injection.
 
 ### `@Injectable()`
 
 Make a class resolvable by the container with **transient** scope — a new instance is created on every `resolve()` call. Unlike `@Service()`, which defaults to singleton, `@Injectable()` never caches instances.
-Import `Injectable` from `@nextrush/di` — it is not re-exported by `nextrush/class`.
 
 ```typescript
 import { container } from 'nextrush/class';

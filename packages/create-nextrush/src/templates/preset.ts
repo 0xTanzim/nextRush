@@ -1,14 +1,5 @@
 import type { FileMap, ProjectOptions, Runtime } from '../types.js';
 
-/**
- * Additive production-service preset (design decision 6).
- *
- * Emits a coherent quality/operational baseline on top of the lean starter:
- * editor settings, formatter/linter, CI validation, container files, ignore
- * entries, and production/health documentation. Every artifact references the
- * generated package.json scripts and the app's `/health` endpoint.
- */
-
 const HEALTH_PATH = '/health';
 
 function dockerBaseImage(runtime: Runtime): string {
@@ -43,9 +34,6 @@ function generateVscodeExtensions(): string {
 }
 
 function generateOxlintConfig(): string {
-  // Dependency-free JSON: the generated project needs `oxlint` alone (declared in
-  // the generated manifest) — no `@eslint/js` / `typescript-eslint` imports that
-  // the generated package.json never declared (the old emitter's defect).
   return `{
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn"],

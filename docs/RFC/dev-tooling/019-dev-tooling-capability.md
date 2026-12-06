@@ -246,8 +246,8 @@ build-cache.json`). `TypeScriptFile` (`{ path, ext }`) is now consumed correctly
 
 A crashed child surfaces via a new `onExit` handler with an actionable message and a mirrored
 non-zero exit code. A missing target runtime maps `ENOENT` to a message naming the runtime and the
-fix. No internal paths/stack traces leak in these messages (project-rules §3–§4). `nextrush build`
-retains its fail-fast decorator-config preflight.
+fix. No internal paths/stack traces leak in these messages (project-rules §3–§4). `@nextrush/dev`
+performs SWC AST synthesis for DI tokens without requiring `emitDecoratorMetadata` or `reflect-metadata`.
 
 ### 8.6 Edge cases
 
@@ -392,8 +392,7 @@ package every user touches.
 
 - [ ] Minimum Node version where Linux `--watch-path` is supported — determines whether the D4
   fallback is permanent or the `engines` floor is raised.
-- [ ] Does Bun guarantee `emitDecoratorMetadata`-equivalent output across all supported versions —
-  determines keep-vs-soften for the Bun "verified" claim.
+- [x] _Bun decorator metadata compatibility_ — **Resolved**: `@nextrush/di` and `@nextrush/class` are 100% in-house and zero-reflection; `emitDecoratorMetadata` is not required (dependencies use `static readonly inject`, `@inject(token)`, `createToken<T>()`, or `@nextrush/dev` SWC AST synthesis, and both TC39 Stage 3 and legacy `experimentalDecorators` work without `emitDecoratorMetadata`).
 
 ---
 

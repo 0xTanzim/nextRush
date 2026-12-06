@@ -43,15 +43,13 @@ inferred behavior based on how a class is used (see [DI Internals](/docs/archite
 
 ## Zero runtime dependencies
 
-Per the repository's `global-rules.instructions.md`, core, router, errors, types, adapters, and
-middleware packages carry **no external runtime dependencies** except three named, audited
-exceptions: `reflect-metadata` (decorator metadata for DI), `tsyringe` (the DI container itself,
-scoped to `@nextrush/di` only), and `@clack/prompts` (interactive CLI prompts, scoped to the
-`create-nextrush` scaffolder only). The [generated dependency graph](/docs/architecture/package-hierarchy#dependency-graph-generated-from-source)
-confirms this directly: scanning every `packages/*/package.json` shows no other external runtime
-dependency anywhere in the 36-package tree except one additional case — `@nextrush/logger`
-depends on the separately published `@nextrush/log` package (`^0.2.1`), which is outside this
-rule's three named exceptions and is flagged here rather than smoothed over.
+Per the repository's `global-rules.instructions.md`, core, router, di, errors, types, adapters, and
+middleware packages carry **no external runtime dependencies**. `@nextrush/di` uses zero-reflection
+WeakMap metadata and `static readonly inject` arrays instead of `reflect-metadata` or `tsyringe`.
+Across the entire monorepo, the only external runtime dependencies are `@clack/prompts` (interactive
+CLI prompts, scoped to the `create-nextrush` scaffolder only) and `@nextrush/log` (consumed by
+`@nextrush/logger`). The [generated dependency graph](/docs/architecture/package-hierarchy#dependency-graph-generated-from-source)
+confirms this directly by scanning every `packages/*/package.json`.
 
 <Callout type="info" title="Why this constraint exists">
   A zero-dependency core means the framework's attack surface, cold-start time, and version-drift

@@ -1,7 +1,6 @@
 import type { MiddlewarePreset, Runtime, Style } from './types.js';
 import { getPackageRange } from './version-store.js';
 
-// Build-time injected (see tsdown.config.ts define) — used only for --version flag
 declare const __VERSION__: string;
 export const NEXTRUSH_VERSION: string = typeof __VERSION__ !== 'undefined' ? __VERSION__ : '0.0.0';
 
@@ -13,20 +12,14 @@ export const DEFAULT_STYLE: Style = 'functional';
 export const DEFAULT_RUNTIME: Runtime = 'node';
 export const DEFAULT_MIDDLEWARE: MiddlewarePreset = 'api';
 
-/** Single runtime-policy value: the generated `engines.node` floor and the `@types/node`
- * major cap both derive from this — a future LTS bump is a one-line change here. */
 export const runtimePolicy = {
   node: {
-    /** Minimum supported Node major (LTS baseline). */
     minMajor: 24,
   },
 } as const;
 
-/** Backwards-compatible alias for the CLI preflight check (reads the same policy value). */
 export const MIN_NODE_MAJOR: number = runtimePolicy.node.minMajor;
 
-/** Package names for each middleware preset tier — the single source of truth for both
- * dependency resolution (task 3.3) and version-map construction. */
 export const MIDDLEWARE_PACKAGE_NAMES: Record<MiddlewarePreset, readonly string[]> = {
   minimal: [],
   api: ['@nextrush/cors', '@nextrush/body-parser', '@nextrush/helmet'],
@@ -40,7 +33,6 @@ export const MIDDLEWARE_PACKAGE_NAMES: Record<MiddlewarePreset, readonly string[
   ],
 };
 
-/** Middleware packages for each preset tier, each resolved to ITS OWN version range. */
 export function getMiddlewarePackages(): Record<MiddlewarePreset, Record<string, string>> {
   const result: Record<MiddlewarePreset, Record<string, string>> = { minimal: {}, api: {}, full: {} };
   for (const preset of MIDDLEWARE_PRESETS) {
@@ -51,7 +43,6 @@ export function getMiddlewarePackages(): Record<MiddlewarePreset, Record<string,
   return result;
 }
 
-/** Middleware import statements for template generation. */
 export const MIDDLEWARE_IMPORTS: Record<MiddlewarePreset, string> = {
   minimal: '',
   api: [
@@ -69,7 +60,6 @@ export const MIDDLEWARE_IMPORTS: Record<MiddlewarePreset, string> = {
   ].join('\n'),
 };
 
-/** Middleware app.use() statements for template generation. */
 export const MIDDLEWARE_SETUP: Record<MiddlewarePreset, string> = {
   minimal: '',
   api: ['app.use(cors());', 'app.use(helmet());', 'app.use(json());'].join('\n'),
@@ -83,14 +73,12 @@ export const MIDDLEWARE_SETUP: Record<MiddlewarePreset, string> = {
   ].join('\n'),
 };
 
-/** Adapter package name for each non-Node runtime (Node uses the built-in adapter). */
 export const ADAPTER_PACKAGE_NAMES: Record<Runtime, string | undefined> = {
   node: undefined,
   bun: '@nextrush/adapter-bun',
   deno: '@nextrush/adapter-deno',
 };
 
-/** Adapter packages for non-Node runtimes, each resolved to ITS OWN version range. */
 export function getAdapterPackages(): Record<Runtime, Record<string, string>> {
   const result: Record<Runtime, Record<string, string>> = { node: {}, bun: {}, deno: {} };
   for (const runtime of RUNTIMES) {

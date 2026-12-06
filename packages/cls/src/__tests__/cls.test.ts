@@ -78,7 +78,6 @@ describe('@nextrush/cls — Zero-Bubbling Ambient Context Adversarial Suite', ()
     };
     const reg = registerModule(app, AppModule);
 
-    // Prove ZERO scope bubbling: route stays pure singleton ('none', 0 slots)!
     const route = reg.graph.routes.find((r) => r.key === 'GET /cls-orders')!;
     expect(route.effectiveScope).toBe('singleton');
     expect(route.allocationPlan).toBe('none');
@@ -183,7 +182,6 @@ describe('@nextrush/cls — Zero-Bubbling Ambient Context Adversarial Suite', ()
 
     expect(store.isActive()).toBe(false);
 
-    // Unsupported runtime diagnostic
     try {
       createClsStore({ storage: null });
       expect.unreachable('should throw');
@@ -192,7 +190,6 @@ describe('@nextrush/cls — Zero-Bubbling Ambient Context Adversarial Suite', ()
       expect((err as ClsUnsupportedRuntimeError).code).toBe('CLS_UNSUPPORTED_RUNTIME');
     }
 
-    // Default middleware (no setup) & ClsModule.forRoot() defaults
     const defaultMod = ClsModule.forRoot();
     expect(defaultMod.global).toBe(true);
     const defaultMw = clsMiddleware(store);

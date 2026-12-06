@@ -231,9 +231,10 @@ npx tsx src/index.ts
   }
   ```
 
-  Only using class-based controllers? Add `"experimentalDecorators": true` and
-  `"emitDecoratorMetadata": true` to `compilerOptions` if you import from `nextrush/class` — that entry
-  point auto-imports `reflect-metadata` itself. See [Class-based controllers](/docs/reference/class/decorators).
+  Using class-based controllers? `nextrush/class` uses zero-reflection WeakMap metadata and
+  `static readonly inject` — it works with standard Stage 3 decorators or legacy
+  `"experimentalDecorators": true` with **no `emitDecoratorMetadata` or `reflect-metadata` required**.
+  See [Class-based controllers](/docs/reference/class/decorators).
 </GuideAccordion>
 
 ## Verify
@@ -286,11 +287,12 @@ Most installation issues fall into these three categories.
   **Fix:** add `"type": "module"` — NextRush publishes no CommonJS build for any package to fall back to.
 </GuideAccordion>
 
-<GuideAccordion icon="settings" iconColor="blue" title="Decorators throw reflect-metadata errors" defaultOpen={false}>
-  **Cause:** importing `nextrush/class` without `experimentalDecorators` / `emitDecoratorMetadata`
-  enabled in `tsconfig.json`.
+<GuideAccordion icon="settings" iconColor="blue" title="MissingDependencyMetadataError when resolving a class" defaultOpen={false}>
+  **Cause:** a `@Service()` or `@Controller()` has constructor parameters without `static readonly inject`
+  or `@inject(Token)` (and wasn't built with `nextrush dev` / `nextrush build` AST synthesis).
 
-  **Fix:** add both compiler options — the `reflect-metadata` import itself is already handled for you.
+  **Fix:** add `static readonly inject = [DepA] as const` or `@inject(DepA)` on the class — no
+  `reflect-metadata` or `emitDecoratorMetadata` is required.
 </GuideAccordion>
 
 ## Next step

@@ -450,9 +450,6 @@ export async function registerModuleAsync(
   );
 }
 
-/**
- * Registers standalone controllers (with optional providers) without `@Module` wrappers.
- */
 export function registerControllers(
   app: AppLike,
   controllers: readonly Constructor[],
@@ -538,7 +535,6 @@ function finalizeRegistration(
     }
   }
 
-  // Register request-scoped ROUTE_CONTEXT slot ONLY if actually injected (0 slots when unused).
   if (
     !container.isRegistered(ROUTE_CONTEXT) &&
     checkUsesRouteContext(discoveredClasses, discoveredFactoryInjects)
@@ -555,6 +551,17 @@ function finalizeRegistration(
   if (!seenRoutes) {
     seenRoutes = new Map<string, string>();
     appMountedRoutes.set(app, seenRoutes);
+  }
+  const existingRouterRoutes = (
+    app.router as { getRoutes?: () => readonly { method: string; path: string }[] } | undefined
+  )?.getRoutes?.();
+  if (existingRouterRoutes) {
+    for (const existing of existingRouterRoutes) {
+      const existingKey = `${existing.method.toUpperCase()} ${existing.path}`;
+      if (!seenRoutes.has(existingKey)) {
+        seenRoutes.set(existingKey, 'functional route');
+      }
+    }
   }
   const compiledRoutes: CompiledRoute[] = [];
 

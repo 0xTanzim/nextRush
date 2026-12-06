@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import type { CliErrorPayload } from './types.js';
 import type { ScaffoldPlan } from './plan.js';
 
-/** Increment only for incompatible changes to the JSON automation contract. */
 export const RESULT_SCHEMA_VERSION = 1;
 
 export interface ScaffoldErrorResult {
@@ -17,7 +16,6 @@ export interface ScaffoldSuccessResult {
   readonly schemaVersion: typeof RESULT_SCHEMA_VERSION;
   readonly ok: true;
   readonly dryRun: boolean;
-  /** True when `--offline` was used: every emitted range is an embedded fallback range. */
   readonly offline: boolean;
   readonly project: {
     readonly name: string;
@@ -62,15 +60,12 @@ export function createSuccessResult(plan: ScaffoldPlan, dryRun: boolean, offline
   };
 }
 
-/** Emits a single JSON document or an actionable human error, never both. */
 export function renderInputError(error: CliErrorPayload, json: boolean): void {
   if (json) {
     process.stdout.write(`${JSON.stringify(createErrorResult(error))}\n`);
     return;
   }
 
-  // The stable code is part of the human contract too (e.g. `error [TARGET_DIRECTORY_NOT_EMPTY]:`),
-  // so terminal users and automation can agree on the same failure identity.
   process.stderr.write(`error [${error.code}]: ${error.message}\nHow to fix: ${error.remediation}\n`);
 }
 
@@ -92,7 +87,6 @@ export function renderSuccess(result: ScaffoldSuccessResult, json: boolean): voi
   }
 }
 
-/** Detect JSON mode even when parsing fails before a ParsedArgs object exists. */
 export function requestedJsonOutput(argv: readonly string[]): boolean {
   return argv.includes('--json');
 }

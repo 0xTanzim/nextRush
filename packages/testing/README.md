@@ -24,6 +24,7 @@
 ## Highlights
 
 - Zero runtime dependencies (`vitest` and `reflect-metadata` are NOT required; works in any ESM test runner)
+- Supports flat `ModuleProviderInput` (`{ provide, useValue | useClass | useFactory, inject?, scope? }`) and typed `createToken<T>()` tokens
 - Peer-depends on `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`, `@nextrush/types`
 - ESM-only, fully typed, zero `any`
 - Each `.compile()` call produces a brand-new container and router -- no shared singletons across tests

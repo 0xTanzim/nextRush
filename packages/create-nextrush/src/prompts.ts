@@ -37,17 +37,12 @@ const MIDDLEWARE_LABELS: Record<MiddlewarePreset, string> = {
   full: 'Full — API + rate-limit, compression, request-id',
 };
 
-/** The one-decision recommended Node API starter (F-06): functional + node + api middleware. */
 export const RECOMMENDED_STARTER: { style: Style; runtime: Runtime; middleware: MiddlewarePreset } = {
   style: DEFAULT_STYLE,
   runtime: DEFAULT_RUNTIME,
   middleware: DEFAULT_MIDDLEWARE,
 };
 
-/**
- * Resolves the full ProjectOptions for the recommended starter with zero architecture prompts.
- * `directory`/`name` still come from the caller (prompted or flagged).
- */
 export function recommendedStarterOptions(
   name: string,
   directory: string,
@@ -68,17 +63,11 @@ export function recommendedStarterOptions(
   };
 }
 
-/**
- * Decides whether the user needs the Customize group: an explicit architecture flag (style,
- * runtime, or middleware) already encodes a choice, so it always wins. Non-interactive modes
- * (`--yes`/`--json`) bypass the gate entirely.
- */
 export function shouldCustomize(args: ParsedArgs): boolean {
   if (args.yes || args.json) return false;
   return args.style !== undefined || args.runtime !== undefined || args.middleware !== undefined;
 }
 
-/** Runs interactive prompts, merging with any CLI-provided values. */
 export async function runPrompts(args: ParsedArgs): Promise<ProjectOptions | symbol> {
   if (args.yes || args.json || (args.directory && args.style && args.runtime && args.middleware)) {
     return resolveFromArgs(args);
@@ -107,8 +96,6 @@ export async function runPrompts(args: ParsedArgs): Promise<ProjectOptions | sym
     process.exit(1);
   }
 
-  // Workspace mode (design decision 6): resolve the apps/<name> destination against the
-  // detected pnpm workspace, or fail with actionable guidance before writing.
   if (args.workspace) {
     const ws = resolveWorkspaceDestination(name, process.cwd());
     if (!ws.ok) {
@@ -120,8 +107,6 @@ export async function runPrompts(args: ParsedArgs): Promise<ProjectOptions | sym
     });
   }
 
-  // Progressive disclosure (F-06): first-time interactive users get ONE decision — accept the
-  // recommended Node API starter, or open the Customize group.
   if (!shouldCustomize(args)) {
     const starterChoice = await p.select({
       message: 'Use the recommended Node API starter?',
@@ -236,7 +221,6 @@ export async function runPrompts(args: ParsedArgs): Promise<ProjectOptions | sym
   };
 }
 
-/** Resolves ProjectOptions directly from CLI args without interactive prompts. */
 export function resolveFromArgs(args: ParsedArgs): ProjectOptions {
   const directory = args.directory ?? 'my-nextrush-app';
   const runtime = args.runtime ?? DEFAULT_RUNTIME;

@@ -2,13 +2,6 @@ import { MIDDLEWARE_IMPORTS, MIDDLEWARE_SETUP } from '../constants.js';
 import type { FileMap, ProjectOptions } from '../types.js';
 import { generateConfig, getRuntimeEntrypointImports, getServerStartLine } from './shared.js';
 
-/**
- * Generates a class-based (decorators + DI + modules) NextRush project.
- *
- * Layout: feature modules co-located under `src/modules/<feature>/`. The root
- * `AppModule` composes feature modules through `@Module({ imports })` — the same
- * composition pattern `registerModule` resolves at boot (nesting, dedupe, cycles).
- */
 export function generateClassBased(options: ProjectOptions): FileMap {
   const files: FileMap = new Map();
 

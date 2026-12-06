@@ -77,9 +77,15 @@ const AGENT_SPEC = {
     },
     {
       name: '@nextrush/di',
-      responsibility: 'Dependency injection container wrapping tsyringe',
+      responsibility: 'Zero-dependency, zero-reflection boot-compiled DI container',
       doc_url: toAbsoluteUrl('/docs/reference/class/di'),
-      public_api: ['container', 'createContainer', 'Service', 'Repository', 'inject'],
+      public_api: ['container', 'createContainer', 'createToken', 'Service', 'Repository', 'inject'],
+    },
+    {
+      name: '@nextrush/cls',
+      responsibility: 'Zero-bubbling AsyncLocalStorage ambient request context for singletons',
+      doc_url: toAbsoluteUrl('/docs/reference/class/cls'),
+      public_api: ['createClsStore', 'clsMiddleware', 'ClsModule', 'CLS_STORE'],
     },
     {
       name: '@nextrush/adapter-node',
@@ -89,9 +95,9 @@ const AGENT_SPEC = {
     },
   ],
   constraints: [
-    'Zero external runtime dependencies (except reflect-metadata for DI)',
+    'Zero external runtime dependencies (zero-reflection DI; no reflect-metadata or tsyringe)',
     'TypeScript strict mode — zero any usage',
-    'Node.js >= 22.0.0',
+    'Node.js >= 24.0.0',
     'Benchmark on target hardware before relying on throughput claims',
     'Core under 3,000 LOC',
   ],

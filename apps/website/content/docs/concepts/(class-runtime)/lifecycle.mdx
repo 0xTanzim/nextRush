@@ -1,6 +1,6 @@
 ---
 title: Application Lifecycle
-description: OnInit and OnShutdown — duck-typed hooks that run once at boot and once at shutdown, distinct from the per-request lifecycle that runs on every request.
+description: OnInit, OnShutdown, and OnRequestEnd — duck-typed lifecycle hooks for boot, bounded graceful shutdown, and per-request resource disposal.
 keywords: [application, class, concepts, lifecycle, nextrush, runtime]
 ---
 
@@ -8,10 +8,10 @@ A service that owns a resource — a database pool, a queue subscription, a back
 
 ## What you'll learn
 
-- **Understand** why app-scoped setup/teardown needs a moment distinct from a class constructor
-- **Recognize** `OnInit`/`OnShutdown` as duck-typed interfaces, not decorators
-- **Distinguish** the app lifecycle (runs once, at boot and shutdown) from the per-request lifecycle (runs on every request)
-- **Choose** when a service needs a lifecycle hook versus when plain construction is enough
+- **Understand** why app-scoped setup/teardown and per-request disposal need hooks distinct from a class constructor
+- **Recognize** `OnInit`, `OnShutdown`, and `OnRequestEnd` as duck-typed interfaces, not decorators
+- **Distinguish** app boot/shutdown hooks (`OnInit`/`OnShutdown` bridged to `serve()`) from per-request disposal (`OnRequestEnd`) and async middleware/`@nextrush/cls` setup
+- **Choose** when a service needs a lifecycle hook versus when plain construction or `@nextrush/cls` is enough
 
 ## The problem
 
@@ -37,9 +37,9 @@ An app that opens a resource with no defined shutdown step works fine in develop
 
 ## The solution
 
-NextRush defines two lifecycle interfaces — `OnInit` and `OnShutdown` — that a `@Service`, `@Repository`, or controller class opts into by implementing the matching method. There is no decorator: the class runtime detects a lifecycle hook by checking whether the already-resolved instance has a callable `onInit`/`onShutdown` property. `registerControllers()` (and `registerModule()`, which reuses it) collects every instance in the reachable service graph that implements a hook, then registers one internal [Extension](/docs/concepts/extensions) that runs `onInit` at `app.ready()` and `onShutdown` at `app.close()`.
+NextRush defines three duck-typed lifecycle interfaces — `OnInit`, `OnShutdown`, and `OnRequestEnd` — that a `@Service`, `@Repository`, or controller class opts into by implementing the matching method (or ES `[Symbol.dispose]` / `[Symbol.asyncDispose]` for request-scoped disposal). There is no decorator: `@nextrush/di` detects hooks via `isOnInit`, `isOnShutdown`, and `hasPrototypeOnRequestEnd`. When `compiled.hasLifecycleHooks` is true, `registerControllers()` and `registerModule()` bridge `compiled.init()` and `compiled.shutdown(options)` onto `app.extend()` (or `app.onClose`), so `serve(app)` automatically runs `onInit` at boot and `compiled.shutdown({ timeout })` on graceful shutdown.
 
-This app lifecycle is a different axis from the [request lifecycle](/docs/concepts/request-lifecycle): `onInit`/`onShutdown` run once, for the whole application, while the request lifecycle's middleware onion runs fresh for every request the server receives.
+For **per-request async setup** (such as resolving a tenant or opening a request-scoped transaction before handlers run), use async middleware writing to `ctx.state` or [`@nextrush/cls`](/docs/concepts/cls) (`clsMiddleware`), and pair it with `OnRequestEnd` on request-scoped services for guaranteed reverse-topological cleanup.
 
 ## Core idea
 
@@ -51,11 +51,11 @@ Think of the app lifecycle as **the two moments outside the request/response cyc
   chart="
 stateDiagram-v2
     [*] --> Created: createApp()
-    Created --> Initializing: app.ready()
+    Created --> Initializing: serve(app) / app.ready() / reg.init()
     Initializing --> Ready: onInit (dependency order)
-    Ready --> Ready: many requests — each its own request lifecycle
-    Ready --> ShuttingDown: app.close()
-    ShuttingDown --> Closed: onShutdown (reverse order)
+    Ready --> Ready: requests (+ OnRequestEnd reverse-topological disposal)
+    Ready --> ShuttingDown: serve() signal / compiled.shutdown({ timeout })
+    ShuttingDown --> Closed: onShutdown (reverse order, timeout-bounded)
     Closed --> [*]
 "
 />
@@ -124,17 +124,16 @@ Db: closing
 
 `Db.onInit` runs before `Cache.onInit`, because `Cache` depends on `Db`. `Cache.onShutdown` runs before `Db.onShutdown` — the exact reverse.
 
-**Explanation** — three things happen, verified against `packages/class/src/lifecycle/lifecycle.ts`:
+**Explanation** — three things happen inside `@nextrush/di` and `module-bootstrap`:
 
-- **Collection.** `collectLifecycleInstances()` walks the reachable service graph — every registered controller plus its transitive `@Service`/`@Repository` dependencies — reversing a breadth-first traversal so that a service's dependencies are considered before the service itself. For each, it resolves the instance from the DI container and keeps it only if `isOnInit()` or `isOnShutdown()` returns true. Controllers are added last, using only their already-resolved cached instance — the collector never force-resolves a controller purely to check for hooks.
-- **`isOnInit`/`isOnShutdown` are plain property checks**, not a prototype walk: `typeof value.onInit === 'function'`. Any object — a class instance, a plain object literal — with a callable property of that name qualifies.
-- **Registration.** If the collected list is non-empty, `registerLifecycleExtension()` adds one internal `Extension` via `app.extend()`. Its `setup()` (run at `app.ready()`) calls `onInit()` on every collected instance in collection order — dependencies first. Its `destroy()` (run at `app.close()`) calls `onShutdown()` on the same list reversed — dependents first. If nothing in the graph implements a hook, no Extension is added at all.
+- **Boot-time compilation.** `container.compile()` precomputes the topological initialization order for `OnInit` singletons and the reverse topological order for `OnShutdown` singletons, setting `compiled.hasLifecycleHooks`.
+- **Automatic `serve()` <-> `compiled.shutdown({ timeout })` bridge.** When `compiled.hasLifecycleHooks` is true, `registerControllers()` / `registerModule()` registers an internal `Extension` via `app.extend({ setup: () => compiled.init(), destroy: (opts) => compiled.shutdown(opts) })` (or `app.onClose` if `app.extend` is absent). `serve(app)`'s graceful shutdown forwards `{ timeout }` straight into `compiled.shutdown({ timeout })`. If a hook exceeds `timeout`, `compiled.shutdown()` collects a `TeardownTimeoutError` (`DI_TEARDOWN_TIMEOUT`) without hanging the process.
+- **Per-request `OnRequestEnd` disposal.** Request-scoped services implementing `onRequestEnd()` (or `[Symbol.asyncDispose]` / `[Symbol.dispose]`) are disposed in reverse topological order when the request finishes — whether the handler returns, resolves, throws, or rejects. If both the handler and a disposer throw, NextRush preserves both errors via `SuppressedError`. Routes with no request-scoped disposers pay **0 ns** hot-path overhead.
+- **Per-request async setup.** `OnInit` is app-scoped and runs once at boot. For per-request async setup (loading session/tenant state), run async middleware that populates `ctx.state` or use [`@nextrush/cls`](/docs/concepts/cls) (`clsMiddleware` — see the [`@nextrush/cls` reference](/docs/reference/class/cls)) so singleton services can read request context without request-scope bubbling.
 
 <Callout type="info" title="Registering after boot throws">
-  `registerLifecycleExtension()` checks `app.isReady || app.isRunning` and throws before adding
-  the Extension if either is true — matching [`Application`](/docs/concepts/application)'s rule
-  that `extend()` only works during the Configuring state. Call `registerControllers()` /
-  `registerModule()` before `ready()`/`listen()`, never after.
+  `app.extend()` can only be called while the application is in the Configuring state. Always call
+  `registerControllers()` / `registerModule()` before `serve(app)` / `listen(app)`.
 </Callout>
 
 ## Typical use cases
@@ -147,17 +146,23 @@ None of these need a hook if the resource has no setup cost and nothing to relea
 
 ## Configuration
 
-There is no configuration surface for lifecycle hooks themselves — a class opts in purely by implementing `onInit`/`onShutdown` with the exact method name, on a class already registered as a `@Service`, `@Repository`, or controller. The one setting that affects whether a *controller's* hooks are detected lives on `registerControllers()`:
+Lifecycle hooks require no decorator configuration — a class opts in by implementing `onInit()`, `onShutdown()`, or `onRequestEnd()`. For bounded shutdown, pass `{ timeout }` via `serve()` or `reg.shutdown({ timeout })`:
 
-```ts title="registration.ts"
-import { createApp } from 'nextrush';
-import { registerControllers } from 'nextrush/class';
+```ts title="shutdown-timeout.ts"
+import { createApp, serve } from 'nextrush';
+import { registerModule } from 'nextrush/class';
 
 const app = createApp();
-await registerControllers(app, { root: './src', validate: false });
+const reg = registerModule(app, AppModule);
+
+// serve() bridges graceful shutdown into compiled.shutdown({ timeout })
+const server = serve(app, { port: 8080 });
+
+// Or shut down manually with a bounded timeout (ms):
+const errors = await reg.shutdown({ timeout: 5000 });
 ```
 
-`validate: false` skips boot-time eager resolution of controllers, which keeps controller construction lazy — but a controller only participates in lifecycle collection through its already-resolved cached instance. Disabling validation means a controller implementing a hook goes undetected until something else resolves it. Service- and repository-level hooks are unaffected, because the collector resolves those directly from the container regardless of controller validation.
+`RegisteredApplication` also implements `[Symbol.asyncDispose]()` for `await using reg = registerModule(app, AppModule)` in tests and scripts.
 
 ## Performance
 
@@ -199,18 +204,17 @@ await registerControllers(app, { root: './src', validate: false });
 ## Common mistakes
 
 - **Adding `@OnInit()` or `@OnShutdown()` as decorators.** *Why it happens:* every other class-runtime feature (`@Get`, `@UseGuard`) is a decorator, so this looks like a gap. *Correct approach:* implement the plain method `onInit`/`onShutdown` — no decorator exists or is needed. *If ignored:* TypeScript reports an unknown decorator, or (if invented locally) the decorator has no effect the collector reads.
-- **Registering controllers after `listen()`/`ready()`.** *Why it happens:* registration and server start look independent, so ordering feels optional. *Correct approach:* call `registerControllers()`/`registerModule()` before `ready()`, `start()`, or `listen()`. *If ignored:* `registerLifecycleExtension()` throws, because the app's configuration is already frozen and the Extension can't be added.
-- **Expecting a lazily-constructed controller's hooks to run under `validate: false`.** *Why it happens:* nothing in a controller's own code hints that its hook detection depends on a registration-time flag. *Correct approach:* keep eager validation on for any controller that implements a lifecycle hook, or accept that hook detection is skipped for it. *If ignored:* the controller's `onInit`/`onShutdown` silently never runs, with no error.
-- **Confusing this page's hooks with the per-request lifecycle.** *Why it happens:* "lifecycle" sounds singular, but NextRush has two independent ones. *Correct approach:* reach for `OnInit`/`OnShutdown` for boot/shutdown, and middleware for anything that must run on every request — see [request lifecycle](/docs/concepts/request-lifecycle). *If ignored:* per-request setup ends up in `onInit`, running once for the app's whole life instead of once per request.
+- **Registering controllers after `serve()`/`listen()`.** *Why it happens:* registration and server start look independent, so ordering feels optional. *Correct approach:* call `registerControllers()`/`registerModule()` before `serve()` or `listen()`. *If ignored:* `app.extend()` throws because the app's configuration is already frozen.
+- **Expecting a singleton's `OnRequestEnd` to run per request.** *Why it happens:* `OnRequestEnd` only disposes `scope: 'request'` instances created during that request. *Correct approach:* mark per-request resources `scope: 'request'` for `OnRequestEnd`, or use async middleware + [`@nextrush/cls`](/docs/concepts/cls) for request-scoped context.
+- **Confusing `OnInit`/`OnShutdown` with the per-request lifecycle.** *Why it happens:* "lifecycle" sounds singular, but NextRush has both app-level and request-level hooks. *Correct approach:* use `OnInit`/`OnShutdown` for boot/shutdown, `OnRequestEnd` for request-scoped disposal, and middleware / `@nextrush/cls` for per-request async setup.
 
 ## Key takeaways
 
-- `OnInit`/`OnShutdown` are duck-typed interfaces — a service participates by implementing `onInit`/`onShutdown`, with no decorator.
-- The app lifecycle (this page) runs its two hooks once each, at boot and shutdown; the [request lifecycle](/docs/concepts/request-lifecycle) runs its own pipeline fresh for every request in between.
-- `onInit` runs in dependency order at `app.ready()`; `onShutdown` runs in the exact reverse order at `app.close()`.
-- A controller's hooks are detected only through its already-resolved, eagerly-validated instance — `validate: false` also disables controller-level hook detection.
-- An async `onInit` that rejects fails the whole boot; catch a recoverable failure inside the hook rather than letting it propagate.
-- No service in the graph implementing a hook means no lifecycle Extension is added at all — zero always-on cost for applications that don't use this.
+- `OnInit`, `OnShutdown`, and `OnRequestEnd` are duck-typed interfaces — implement the method with no decorator required.
+- `onInit` runs in dependency order at boot; `onShutdown` runs in reverse order on shutdown, bounded by `ShutdownOptions.timeout` (`TeardownTimeoutError`).
+- `registerControllers()` and `registerModule()` automatically bridge `compiled.init()` and `compiled.shutdown()` onto `app.extend()` for `serve(app)` graceful shutdown.
+- `OnRequestEnd` (and `[Symbol.dispose]` / `[Symbol.asyncDispose]`) disposes request-scoped instances in reverse topological order and preserves `SuppressedError` if both handler and disposer fail — with 0 ns cost on routes without disposers.
+- For per-request async setup without request-scope bubbling, pair async middleware with `ctx.state` or [`@nextrush/cls`](/docs/concepts/cls).
 
 ## Continue learning
 

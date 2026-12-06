@@ -269,8 +269,7 @@ function mergeDenoPermissions(configured: string[] | undefined): string[] {
  *
  * For Node.js, we use the in-repo SWC hooks (`dist/loaders/swc-loader.mjs`,
  * registered via --import) because:
- * - SWC properly emits decorator metadata (emitDecoratorMetadata)
- * - Decorator metadata is required for DI constructor injection
+ * - SWC compiles TypeScript fast in-memory (supporting both Stage 3 & legacy decorators)
  * - Node.js >= 22 has built-in --watch that auto-watches imported files
  *
  * Watch paths behavior:

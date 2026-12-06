@@ -1,7 +1,7 @@
 # RFC: Per-App DI Container Ownership & Isolation
 
-**Status:** ✅ Accepted — Option A (opt-in `isolate`) shipped in Wave 8 (commit `90e7350`); flipping the default to isolation is deferred to a future major.
-**Date:** 2026-07-08
+**Status:** ✅ Accepted & Shipped — `@nextrush/di` is 100% in-house with zero runtime dependencies (zero `tsyringe`, zero `reflect-metadata`) and per-app container isolation.
+**Date:** 2026-07-08 (modernized 2026-12)
 **Author:** NextRush Core Team
 **Packages:** `@nextrush/di`, `@nextrush/decorators`, `@nextrush/controllers`, `nextrush` (meta)
 **Framework impact:** Behavioral change to service registration (`@Service`/`@Repository`/`@Config`) and controller registration. Migration note required. No change to `@nextrush/types` container contract (it already specifies per-app ownership).
@@ -21,12 +21,12 @@ Neither Wave 2 change touched `@nextrush/di/src/decorators.ts` — the decorator
 
 ## 1. Problem
 
-`@Service()`, `@Repository()`, and `@Config()` call tsyringe's `singleton()`/`injectable()` **at decoration (import) time**, which registers the class into tsyringe's **process-global root container**. There is no per-app container in scope when a module is imported, so:
+Historically, `@Service()`, `@Repository()`, and `@Config()` registered classes into a **process-global root container** at decoration (import) time. Because no per-app container was in scope when a module was imported:
 
-- Two `createApp()` instances in one process share DI state. Manual `container.register(TOKEN, { useValue })` on one app is visible to the other.
-- Test isolation leaks: a service registered in one test file is resolvable in the next unless the global container is reset.
-- Multi-tenant embedding and serverless warm-reuse cannot give each app its own service singletons.
-- Even when a caller passes a custom container, `@Service` classes still land in the global one — the custom container only "works" because tsyringe child containers delegate unregistered tokens to the parent.
+- Two `createApp()` instances in one process shared DI state. Manual `container.register(TOKEN, { useValue })` on one app was visible to the other.
+- Test isolation leaked: a service registered in one test file was resolvable in the next unless the global container was reset.
+- Multi-tenant embedding and serverless warm-reuse could not give each app its own service singletons.
+- Even when a caller passed a custom container, `@Service` classes still landed in the global one.
 
 The `@nextrush/types` container contract already documents the intended design ("Each Application may own one — per-app, not a global singleton"). The implementation contradicts it.
 
@@ -41,9 +41,8 @@ The `@nextrush/types` container contract already documents the intended design (
 
 ## 3. Non-Goals
 
-- Request-scoped DI (`Scope = 'request'`). Tracked separately (HIGH-3) — additive and orthogonal.
-- Replacing tsyringe. This RFC works within tsyringe's model.
-- Changing the middleware/functional (DI-free) path. Functional users must keep paying zero DI cost (see §8).
+- Request-scoped DI (`Scope = 'request'`). Tracked separately (RFC-008) — implemented via compiled Allocation Plans (`none`, `tree`, `compact`, `full`).
+- Changing the middleware/functional (DI-free) path. Functional `nextrush` installs have zero class/DI/`reflect-metadata` dependencies; `nextrush/class` and `nextrush/cls` are optional peer-guarded subpaths (see §8).
 
 ---
 
@@ -51,28 +50,30 @@ The `@nextrush/types` container contract already documents the intended design (
 
 ### 4.1 Decorators record intent, they do not register
 
-Today `@Service` both records metadata **and** calls `tsySingleton()`/`tsyInjectable()` (which registers globally). The redesign splits these:
+`@Service`, `@Repository`, and `@Config` record metadata (`di:type`, `di:scope`) without registering a provider into any global container.
 
-- `@Service`/`@Repository`/`@Config` keep writing `di:type` and `di:scope` reflect-metadata (already present via `METADATA_KEYS.SERVICE_TYPE` / `SERVICE_SCOPE`).
-- They still call the tsyringe **constructor-metadata** step so `design:paramtypes` / injection-token descriptors are captured (`markInjectable`), but they do **not** register a provider into any container.
+`@nextrush/di` is 100% in-house with zero runtime dependencies (zero `tsyringe`, zero `reflect-metadata`). Dependencies are declared via:
+- `static readonly inject = [...] as const`
+- `@inject(token)` parameter/field markers
+- `createToken<T>()` typed tokens
+- `@nextrush/dev` SWC AST synthesis
 
-The distinction matters: tsyringe's `injectable()` does two things — it records the constructor's type info (needed to construct the class) and, when called as `singleton()`, also registers a provider. We keep the former (type info is global and harmless) and drop the latter (the global provider registration is the bug).
+Both TC39 Stage 3 decorators and legacy `experimentalDecorators` work without `emitDecoratorMetadata` or `reflect-metadata`.
 
-> Constraint discovered in Wave 2: `emitDecoratorMetadata` is required for **implicit** constructor injection. Bundlers/transformers that don't emit `design:paramtypes` (esbuild, tsx, swc without the plugin) cannot inject implicit deps. This RFC does not fix that — it is an ecosystem constraint (see ADR for HIGH-4). Eager validation makes it fail at boot instead of per request, which is strictly better feedback.
+### 4.2 `registerControllers` / `registerModule` walks and compiles the graph into `app.container`
 
-### 4.2 `registerControllers` walks and registers the graph into `app.container`
+At registration, for each discovered/declared controller or module:
 
-At registration, for each discovered/declared controller:
-
-1. Read its constructor dependency tokens (from `design:paramtypes` + explicit `@inject` descriptors + `@Optional` marks).
+1. Read its constructor dependency tokens (from `static readonly inject`, `@inject(token)` descriptors, `@Optional` marks, or SWC-synthesized metadata).
 2. For each dependency that is a class carrying `di:type` metadata (`@Service`/`@Repository`/`@Config`), register it into **`app.container`** with its declared `di:scope`, then recurse into *its* dependencies.
-3. Register the controller itself (already done today) and eagerly resolve it (Wave 2's `validate`).
+3. Compile the graph at boot into Allocation Plans (`none` Plan A singleton, `tree` Plan B register-only request tree, `compact` Plan C contiguous local slots, `full` Plan D scoped `CONTAINER` view).
+4. Register the controller itself and eagerly validate/resolve non-request-scoped nodes at boot.
 
 This is a transitive closure walk over the reachable graph, registering each node once (memoized by token) into the app-owned container. The result: each app's container holds its own singletons; no global registration.
 
-### 4.3 `createApp()` gives each app a real child container
+### 4.3 `createApp()` gives each app an isolated container
 
-The Wave 2 seam (`options?.container ?? sharedContainer`) becomes `options?.container ?? di.createContainer()` — a fresh isolated container per app. `createContainer()` already exists (`tsyContainer.createChildContainer()` + `reset()`).
+`options?.container ?? di.createContainer()` provides a fresh isolated container per app.
 
 ---
 
@@ -88,7 +89,7 @@ The `@nextrush/di` container **wrapper** keeps `factoryTokens` and `bootstrapped
 
 ### 5.3 `@Optional()`
 
-`@Optional()` sets tsyringe's `isOptional` on the injection descriptor and records the param index in our own metadata. The graph walk must **skip** unresolved optional dependencies (inject `undefined`) rather than fail validation. Eager resolution already honors this because tsyringe returns `undefined` for optional unregistered tokens; the walk must not treat an optional token's absence as a graph node to register.
+`@Optional()` records the optional parameter index in metadata (no `tsyringe` or `reflect-metadata` required). The graph walk skips unresolved optional dependencies (injects `undefined`) rather than failing validation, and does not treat an optional token's absence as a graph node to register.
 
 ### 5.4 Transient scope
 
@@ -132,7 +133,7 @@ No new public decorator surface. `@Service`/`@Repository`/`@Config` keep their s
 
 ## 8. Functional-path cost (must not regress)
 
-`nextrush` (functional entry) must not force `reflect-metadata`/`tsyringe` onto DI-free users. Wave 2 introduced a static import of the shared `di` container into `packages/nextrush/src/index.ts` to guarantee `app.container` — this pulls `reflect-metadata` into the functional path and conflicts with the `"sideEffects": ["./dist/class.js"]` tree-shaking intent. This RFC should resolve that by making the container **lazily created only when a class-based registrar runs** (e.g. `registerControllers` creates and attaches a container if the app has none), so the functional `createApp` can return an app with no container and no DI import. This is the cleaner long-term shape and removes the Wave 2 tradeoff.
+`nextrush` (functional entry) must not force `@nextrush/class`, `@nextrush/di`, or `reflect-metadata` onto DI-free users. Functional `nextrush` installs have zero class/DI/`reflect-metadata` dependencies; `nextrush/class` and `nextrush/cls` are optional peer-guarded subpaths. The container is **lazily created only when a class-based registrar runs** (e.g. `registerControllers` / `registerModule` creates and attaches a container if the app has none), so the functional `createApp` returns an app with no container and no DI import.
 
 ---
 

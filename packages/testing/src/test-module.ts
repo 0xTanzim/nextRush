@@ -227,14 +227,18 @@ export class TestModuleBuilder {
       await next();
     });
 
-    const registered = registerControllers(app, this.config.controllers ?? [], {
-      container,
-      prefix: this.config.prefix,
-      guards: this.config.guards,
-      interceptors: this.config.interceptors,
-      middlewares: this.config.middlewares,
-      filters: this.config.filters,
-    });
+    const registered = registerControllers(
+      app as unknown as Parameters<typeof registerControllers>[0],
+      this.config.controllers ?? [],
+      {
+        container,
+        prefix: this.config.prefix,
+        guards: this.config.guards,
+        interceptors: this.config.interceptors,
+        middlewares: this.config.middlewares,
+        filters: this.config.filters,
+      },
+    );
 
     await registered.init();
 
@@ -248,7 +252,30 @@ function registerProvider(provider: ModuleProviderInput, container: Container): 
     return;
   }
 
-  container.register(provider.provide, provider.provider, provider.options);
+  const options =
+    provider.scope !== undefined || provider.multi !== undefined
+      ? {
+          ...(provider.scope !== undefined ? { scope: provider.scope } : {}),
+          ...(provider.multi !== undefined ? { multi: provider.multi } : {}),
+        }
+      : undefined;
+
+  if ('useValue' in provider) {
+    container.register(provider.provide, { useValue: provider.useValue }, options);
+    return;
+  }
+  if ('useClass' in provider) {
+    container.register(provider.provide, { useClass: provider.useClass }, options);
+    return;
+  }
+  container.register(
+    provider.provide,
+    {
+      useFactory: provider.useFactory as (...deps: unknown[]) => unknown,
+      ...(provider.inject !== undefined ? { inject: provider.inject } : {}),
+    },
+    options,
+  );
 }
 
 function registerOverride(override: OverrideConfig, container: Container): void {

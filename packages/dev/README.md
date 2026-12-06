@@ -28,39 +28,16 @@ That's it! No configuration needed. The CLI auto-detects:
 > it is not (see [ADR-0013](../../docs/adr/dev-tooling/ADR-0013-nextrush-cli-launcher-discoverability.md)). Either
 > package installing this toolkit makes `nextrush dev`/`build`/`generate` work.
 
-## The Problem
+## Zero-Reflection DI & Fast Compilation
 
-TypeScript decorators with dependency injection require **`emitDecoratorMetadata`** to work. This compiler option emits type information at runtime:
+NextRush's DI (`@nextrush/di` / `@nextrush/class`) uses zero-reflection WeakMap metadata and `static readonly inject = [...] as const` — **`reflect-metadata` and `emitDecoratorMetadata` are NOT required**. When you omit `static readonly inject`, `@nextrush/dev` can also synthesize it at build/dev time via SWC AST analysis:
 
-```typescript
-// This TypeScript:
-@Controller('/users')
-class UserController {
-  constructor(private userService: UserService) {}
-}
-
-// Needs to emit this metadata:
-Reflect.metadata('design:paramtypes', [UserService]);
-```
-
-Without this metadata, the DI container cannot resolve constructor parameters:
-
-```
-TypeInfo not known for UserController
-```
-
-### The Problem with Modern Bundlers
-
-Most modern bundlers **strip types without emitting decorator metadata**:
-
-| Tool                 | Speed         | Decorator Metadata | DI Works? |
-| -------------------- | ------------- | ------------------ | --------- |
-| `tsup` / `esbuild`   | Fast          | Not emitted         | No        |
-| `tsx`                | Fast          | Not emitted         | No        |
-| `node --strip-types` | Fast          | Not emitted         | No        |
-| `tsc`                | Slow (build step) | Emitted         | Yes       |
-| **`nextrush dev`**   | Fast          | Emitted             | Yes       |
-| **`nextrush build`** | Fast          | Emitted             | Yes       |
+| Tool | Speed | `static readonly inject` / Decorators | DI Works? |
+| --- | --- | --- | --- |
+| `tsup` / `esbuild` | Fast | Explicit `static readonly inject` only | Only with explicit `inject` |
+| `tsc` | Slow | Legacy / Stage 3 decorators | Yes |
+| **`nextrush dev`** | Fast | SWC AST synthesis + Stage 3 & legacy | Yes |
+| **`nextrush build`** | Fast | SWC AST synthesis + multi-runtime packaging | Yes |
 
 ## Installation
 
@@ -69,6 +46,19 @@ pnpm add -D @nextrush/dev
 ```
 
 ## Commands
+
+### `nextrush inspect` - DI, Route Plan & System Checks
+
+Inspect a NextRush `@Module` class, `RegisteredApplication`, or `CompiledContainer` at boot without starting an HTTP listener:
+
+```bash
+nextrush inspect src/app.ts
+nextrush inspect src/app.ts --json
+nextrush inspect src/app.ts --mermaid
+nextrush inspect src/app.ts --check --strict
+```
+
+Outputs module visibility trees, effective provider scopes, per-route DI allocation plans (`none`, `tree`, `compact`, `full`), slot counts, and Django-style boot diagnostics (`NR_CHECK_*`). `--strict` exits with code `1` when warnings are found.
 
 ### `nextrush dev` - Development Server
 
@@ -454,42 +444,12 @@ Entry file detection order:
 
 ## Requirements
 
-- Node.js >= 22.0.0 (for native `--watch` support)
-- `tsconfig.json` with:
+- Node.js >= 24.0.0 (or Bun / Deno)
+- `tsconfig.json` with `"experimentalDecorators": true` only if using legacy TypeScript decorators (or omit for standard Stage 3 decorators; `emitDecoratorMetadata` is not required)
 
-```json
-{
-  "compilerOptions": {
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true
-  }
-}
-```
+## Why `nextrush build`?
 
-## Why Not Use tsup/esbuild?
-
-**tl;dr**: They don't emit decorator metadata, breaking DI.
-
-```typescript
-// Your code
-@Service()
-class UserService {
-  constructor(private db: Database) {}
-}
-
-// After tsup/esbuild (metadata LOST):
-let UserService = class {
-  constructor(db) {}
-};
-
-// After nextrush build (metadata PRESERVED):
-let UserService = class {
-  constructor(db) {}
-};
-Reflect.defineMetadata('design:paramtypes', [Database], UserService);
-```
-
-The `nextrush build` command uses SWC with `decoratorMetadata: true`, which properly emits the reflection metadata required by tsyringe and other DI containers.
+`nextrush build` uses SWC (or native Bun/Deno bundlers) for fast ESM output, optional `static readonly inject` AST synthesis when you omit explicit `static inject` arrays, `.d.ts` generation, and multi-runtime serverless/edge packaging.
 
 ## API Reference
 

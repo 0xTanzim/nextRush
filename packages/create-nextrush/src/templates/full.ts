@@ -6,14 +6,6 @@ import {
     getServerStartLine,
 } from './shared.js';
 
-/**
- * Generates a full-featured NextRush project.
- *
- * Combines a functional `/health` route with a class-based module graph
- * (`@Module`/`AppModule` via `registerModule` — the same standard as the
- * class-based style) and a shared error-handling middleware. Both routing
- * styles in one service.
- */
 export function generateFull(options: ProjectOptions): FileMap {
   const files: FileMap = new Map();
 

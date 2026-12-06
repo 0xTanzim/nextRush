@@ -181,7 +181,7 @@ Edge runtimes enforce strict bundle-size limits (Cloudflare Workers: 1 MB compre
 tier). Import only what you need:
 
 - `@nextrush/core` + `@nextrush/adapter-edge` only for the base case.
-- Avoid `@nextrush/di`/`nextrush/class` unless you need DI — it pulls in `reflect-metadata`.
+- Keep the edge bundle minimal (`@nextrush/core` + `@nextrush/adapter-edge`) and only add `@nextrush/di` / `nextrush/class` when you need class-based DI.
 - Each middleware is a separate package — only install what you use.
 - Use `@nextrush/router` only if you have dynamic routes.
 

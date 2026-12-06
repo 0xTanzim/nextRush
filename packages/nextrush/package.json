@@ -15,6 +15,10 @@
       "types": "./dist/class.d.ts",
       "import": "./dist/class.js"
     },
+    "./cls": {
+      "types": "./dist/cls.d.ts",
+      "import": "./dist/cls.js"
+    },
     "./nextjs": {
       "types": "./dist/nextjs.d.ts",
       "import": "./dist/nextjs.js"
@@ -71,7 +75,8 @@
     "access": "public"
   },
   "sideEffects": [
-    "./dist/class.js"
+    "./dist/class.js",
+    "./dist/cls.js"
   ],
   "dependencies": {
     "@nextrush/adapter-node": "workspace:*",
@@ -83,6 +88,7 @@
   "peerDependencies": {
     "@nextrush/adapter-nextjs": "workspace:^",
     "@nextrush/class": "workspace:^",
+    "@nextrush/cls": "workspace:^",
     "@nextrush/di": "workspace:^"
   },
   "peerDependenciesMeta": {
@@ -90,6 +96,9 @@
       "optional": true
     },
     "@nextrush/class": {
+      "optional": true
+    },
+    "@nextrush/cls": {
       "optional": true
     },
     "@nextrush/di": {
@@ -100,11 +109,11 @@
     "@nextrush/adapter-nextjs": "workspace:*",
     "@nextrush/body-parser": "workspace:*",
     "@nextrush/class": "workspace:*",
+    "@nextrush/cls": "workspace:*",
     "@nextrush/compression": "workspace:*",
     "@nextrush/cors": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/helmet": "workspace:*",
-    "reflect-metadata": "catalog:runtime",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   }

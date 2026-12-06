@@ -31,9 +31,6 @@ catalogs:
     "@vitest/ui": ^5.1.2
     fast-check: 4.11.0
 
-  runtime:
-    reflect-metadata: "^0.2.2"
-
   node:
     "@types/node": ^26.6.11
     "@types/bun": ^1.4.5

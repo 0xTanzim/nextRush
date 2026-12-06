@@ -35,7 +35,6 @@ const HELP_TEXT = `
     -h, --help               Show this help
 `;
 
-/** A user-correctable command-line error that is safe to expose in automation output. */
 export class CliInputError extends Error {
   readonly code: string;
   readonly remediation: string;
@@ -100,9 +99,6 @@ export function parseArgs(argv: string[]): ParsedArgs {
     }
 
     switch (arg) {
-      // `--` is the standard end-of-options separator. `npm create`/`pnpm create`
-      // wrappers pass it through from the canonical `create nextrush my-app -- --yes`
-      // form, so skip it rather than treating it as an unknown option.
       case '--':
         break;
 
@@ -275,11 +271,7 @@ function isValidMiddleware(value: string): value is MiddlewarePreset {
   return (MIDDLEWARE_PRESETS as readonly string[]).includes(value);
 }
 
-// 'bun' here is one of the four PACKAGE MANAGER names (npm/pnpm/yarn/bun)
-// this scaffolder supports, not a NextRush JS-runtime capability decision —
-// collides with a runtime name in RUNTIME_NAMES, but never branches on the
-// executing runtime.
 function isValidPm(value: string): value is PackageManager {
-  // capability-exempt: package-manager name check, see function doc above
+  // capability-exempt: package-manager name check
   return ['npm', 'pnpm', 'yarn', 'bun'].includes(value);
 }
