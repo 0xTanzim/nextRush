@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -110,6 +111,23 @@ export function assertBuiltOutputs(root, { only } = {}) {
   return { packages, stale: findStaleOutputs(packages) };
 }
 
+function hashDirectory(hash, dir, prefix) {
+  for (const entry of readdirSync(dir).sort()) {
+    const current = join(dir, entry);
+    if (statSync(current).isDirectory()) hashDirectory(hash, current, `${prefix}${entry}/`);
+    else hash.update(`${prefix}${entry}\0`).update(readFileSync(current)).update('\0');
+  }
+}
+
+export function fingerprintOutputs(packages) {
+  const hash = createHash('sha256');
+  for (const pkg of [...packages].sort((a, b) => a.name.localeCompare(b.name))) {
+    hash.update(`${pkg.name}\0`);
+    hashDirectory(hash, join(pkg.dir, 'dist'), '');
+  }
+  return hash.digest('hex').slice(0, 12);
+}
+
 export function collectBuildFreshness(root, { entries } = {}) {
   try {
     const only = entries ? [...workspaceClosure(root, entries)] : undefined;
@@ -119,8 +137,9 @@ export function collectBuildFreshness(root, { entries } = {}) {
       packageCount: packages.length,
       staleCount: stale.length,
       stale: stale.map((pkg) => pkg.name),
+      fingerprint: fingerprintOutputs(packages),
     };
   } catch (error) {
-    return { checked: false, packageCount: 0, staleCount: 0, stale: [], error: error.message };
+    return { checked: false, packageCount: 0, staleCount: 0, stale: [], fingerprint: null, error: error.message };
   }
 }

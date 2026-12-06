@@ -264,3 +264,38 @@ test('Load Configuration states the backlog was not verified when parity was nev
 
   assert.match(section, /\| Accept-queue backlog \|.*not verified.*\|/i);
 });
+
+test('FA11: the report states the build fingerprint next to the commit', () => {
+  const md = generateMarkdownReport(
+    report({
+      configuration: {
+        buildFreshness: { checked: true, packageCount: 12, staleCount: 0, stale: [], fingerprint: 'abc123def456' },
+      },
+    })
+  );
+  assert.match(md, /\*\*Build:\*\* 12 package\(s\) built after their last source change · fingerprint `abc123def456`/);
+});
+
+test('FA11: a stale build is named in the report, not only on the console', () => {
+  const md = generateMarkdownReport(
+    report({
+      configuration: {
+        buildFreshness: {
+          checked: true,
+          packageCount: 12,
+          staleCount: 2,
+          stale: ['@nextrush/router', '@nextrush/static'],
+          fingerprint: 'abc123def456',
+        },
+      },
+    })
+  );
+  assert.match(md, /\*\*Build:\*\* ⚠ 2 package\(s\) older than their source: @nextrush\/router, @nextrush\/static/);
+  assert.match(md, /numbers may describe older code than the commit above/);
+});
+
+test('FA11: an unchecked build is reported as unverified, never as fresh', () => {
+  const md = generateMarkdownReport(report({ configuration: {} }));
+  assert.match(md, /\*\*Build:\*\* not verified/);
+  assert.doesNotMatch(md, /built after their last source change/);
+});

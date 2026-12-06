@@ -74,6 +74,20 @@ export function systemSection(scoreboard) {
   return lines;
 }
 
+function buildLine(freshness) {
+  if (!freshness || freshness.checked !== true) {
+    return '**Build:** not verified — `dist/` was not compared with source, so the numbers may describe older code than the commit above.';
+  }
+  const fingerprint = freshness.fingerprint ? ` · fingerprint \`${freshness.fingerprint}\`` : '';
+  if (freshness.staleCount > 0) {
+    return (
+      `**Build:** ⚠ ${freshness.staleCount} package(s) older than their source: ${freshness.stale.join(', ')}` +
+      `${fingerprint} — numbers may describe older code than the commit above.`
+    );
+  }
+  return `**Build:** ${freshness.packageCount} package(s) built after their last source change${fingerprint}`;
+}
+
 export function loadConfigurationSection(scoreboard) {
   const config = scoreboard.configuration;
   const runs = config.runs ?? 1;
@@ -93,6 +107,8 @@ export function loadConfigurationSection(scoreboard) {
     `**Commit:** ${git.commit ? '`' + git.commit + '`' : NOT_RECORDED}` +
       (git.dirty === true ? ' — **dirty working tree at measurement time**' : git.dirty === false ? ' (clean)' : '')
   );
+  lines.push('');
+  lines.push(buildLine(config.buildFreshness));
   lines.push('');
 
   const effective = config.nextrushEffectiveOptions;

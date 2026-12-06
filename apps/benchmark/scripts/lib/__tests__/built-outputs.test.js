@@ -150,12 +150,12 @@ test('collectBuildFreshness records a clean check as publishable evidence', (t) 
   const root = makeTree({ core: { name: '@nextrush/core' }, router: { name: '@nextrush/router' } });
   t.after(() => rmSync(root, { recursive: true, force: true }));
 
-  assert.deepEqual(collectBuildFreshness(root), {
-    checked: true,
-    packageCount: 2,
-    staleCount: 0,
-    stale: [],
-  });
+  const result = collectBuildFreshness(root);
+  assert.deepEqual(
+    { ...result, fingerprint: undefined },
+    { checked: true, packageCount: 2, staleCount: 0, stale: [], fingerprint: undefined }
+  );
+  assert.match(result.fingerprint, /^[0-9a-f]{12}$/);
 });
 
 test('collectBuildFreshness names stale packages', (t) => {
@@ -210,4 +210,39 @@ test('workspaceDependencyNames lists only workspace: dependencies from every dep
   );
 
   assert.deepEqual(workspaceDependencyNames(manifest).sort(), ['@nextrush/core', '@nextrush/router']);
+});
+
+test('FA11: freshness carries a fingerprint of the built output, so a rebuilt package changes it', (t) => {
+  const root = makeTree({ core: { name: '@nextrush/core' }, router: { name: '@nextrush/router' } });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const first = collectBuildFreshness(root);
+  assert.match(first.fingerprint, /^[0-9a-f]{12}$/);
+  assert.equal(collectBuildFreshness(root).fingerprint, first.fingerprint);
+
+  writeFileSync(join(root, 'packages', 'core', 'dist', 'index.js'), 'export const x = 2;\n');
+  assert.notEqual(collectBuildFreshness(root).fingerprint, first.fingerprint);
+});
+
+test('FA11: the fingerprint ignores file timestamps and covers only the requested closure', (t) => {
+  const root = makeTree({ core: { name: '@nextrush/core' }, router: { name: '@nextrush/router' } });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const before = collectBuildFreshness(root);
+  const future = new Date(Date.now() + 60_000);
+  utimesSync(join(root, 'packages', 'core', 'dist', 'index.js'), future, future);
+  assert.equal(collectBuildFreshness(root).fingerprint, before.fingerprint);
+
+  const coreOnly = collectBuildFreshness(root, { entries: ['@nextrush/core'] });
+  writeFileSync(join(root, 'packages', 'router', 'dist', 'index.js'), 'export const x = 9;\n');
+  assert.equal(collectBuildFreshness(root, { entries: ['@nextrush/core'] }).fingerprint, coreOnly.fingerprint);
+});
+
+test('FA11: an unverifiable build has no fingerprint instead of an invented one', (t) => {
+  const root = makeTree({ core: { name: '@nextrush/core', output: false } });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const result = collectBuildFreshness(root);
+  assert.equal(result.checked, false);
+  assert.equal(result.fingerprint, null);
 });
