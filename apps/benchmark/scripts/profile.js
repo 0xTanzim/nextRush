@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { SCENARIOS } from '../catalog/scenarios.js';
 import { BASE_URL, LISTEN_HOST, PORT } from '../catalog/constants.js';
-import { getDriver } from '../src/drivers/index.js';
+import { getDriver, selectDefaultDriverId } from '../src/drivers/index.js';
 import { summarizeGcEvents } from '../src/measure/gc-summary.js';
 import { takeHeapSnapshot } from '../src/exec/inspector-client.js';
 import { parseArgs } from '../src/core/args.js';
@@ -107,7 +107,7 @@ async function main() {
     logStep(`Running load generator for ${profileArgs.duration}...`);
     let wrkResult;
     try {
-      wrkResult = await getDriver(typeof rawArgs.tool === 'string' ? rawArgs.tool : 'wrk').run({
+      wrkResult = await getDriver(typeof rawArgs.tool === 'string' ? rawArgs.tool : selectDefaultDriverId()).run({
         url: `${baseUrl}${scenario.path}`,
         scenario,
         connections: profileArgs.connections,

@@ -136,7 +136,7 @@ const server = createServer((req, res) => {
   }
 
   if (method === 'POST' && url === '/users') {
-    let body = '';
+    const chunks = [];
     let size = 0;
     let aborted = false;
     req.on('data', (chunk) => {
@@ -148,12 +148,12 @@ const server = createServer((req, res) => {
         req.destroy();
         return;
       }
-      body += chunk;
+      chunks.push(chunk);
     });
     req.on('end', () => {
       if (aborted) return;
       try {
-        sendJson(res, 200, postUserResponse(JSON.parse(body)));
+        sendJson(res, 200, postUserResponse(JSON.parse(Buffer.concat(chunks).toString('utf8'))));
       } catch {
         sendJson(res, 400, { error: 'Invalid JSON' });
       }
@@ -162,7 +162,7 @@ const server = createServer((req, res) => {
   }
 
   if (method === 'POST' && url === '/large-post') {
-    let body = '';
+    const chunks = [];
     let size = 0;
     let aborted = false;
     req.on('data', (chunk) => {
@@ -174,12 +174,12 @@ const server = createServer((req, res) => {
         req.destroy();
         return;
       }
-      body += chunk;
+      chunks.push(chunk);
     });
     req.on('end', () => {
       if (aborted) return;
       try {
-        const parsed = JSON.parse(body);
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         const items = parsed?.items;
         sendJson(res, 200, largePostResponse(Array.isArray(items) ? items.length : 0));
       } catch {

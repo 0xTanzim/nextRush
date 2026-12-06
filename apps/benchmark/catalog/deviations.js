@@ -46,7 +46,8 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       from: '`application/json; charset=utf-8` (raw-node, fastify, koa, express)',
       to: '`application/json` (this framework\u2019s own default, RFC 8259)',
       direction: 'favours',
-      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed rather than hidden; an A/B on raw-node with and without the charset (three clean 6 s pairs, wrk, 64 connections, shared host) could not resolve an effect (-1.3% to +4.3%)',
+      affectsWire: true,
+      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed and the parity gate fails on any other unexplained header-byte difference. A throughput A/B could not resolve its effect: ten alternating raw-node pairs on this shared host ranged from 13k to 46k rps between identical runs',
     }),
   ]),
 
@@ -90,7 +91,8 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       from: '`application/json; charset=utf-8` (raw-node, fastify, koa, express)',
       to: '`application/json` (this framework\u2019s own default, RFC 8259)',
       direction: 'favours',
-      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed rather than hidden; an A/B on raw-node with and without the charset (three clean 6 s pairs, wrk, 64 connections, shared host) could not resolve an effect (-1.3% to +4.3%)',
+      affectsWire: true,
+      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed and the parity gate fails on any other unexplained header-byte difference. A throughput A/B could not resolve its effect: ten alternating raw-node pairs on this shared host ranged from 13k to 46k rps between identical runs',
     }),
     Object.freeze({
       setting: 'Static serving registration',
@@ -121,7 +123,8 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       from: '`application/json; charset=utf-8` (raw-node, fastify, koa, express)',
       to: '`application/json` (this framework\u2019s own default, RFC 8259)',
       direction: 'favours',
-      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed rather than hidden; an A/B on raw-node with and without the charset (three clean 6 s pairs, wrk, 64 connections, shared host) could not resolve an effect (-1.3% to +4.3%)',
+      affectsWire: true,
+      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed and the parity gate fails on any other unexplained header-byte difference. A throughput A/B could not resolve its effect: ten alternating raw-node pairs on this shared host ranged from 13k to 46k rps between identical runs',
     }),
     Object.freeze({
       setting: 'Static serving registration',
@@ -169,7 +172,8 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       from: '`application/json; charset=utf-8` (raw-bun) and `application/json;charset=utf-8` (elysia-bun)',
       to: '`application/json` (this framework\u2019s own default, RFC 8259)',
       direction: 'favours',
-      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed rather than hidden; an A/B on raw-node with and without the charset (three clean 6 s pairs, wrk, 64 connections, shared host) could not resolve an effect (-1.3% to +4.3%)',
+      affectsWire: true,
+      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed and the parity gate fails on any other unexplained header-byte difference. A throughput A/B could not resolve its effect: ten alternating raw-node pairs on this shared host ranged from 13k to 46k rps between identical runs',
     }),
     Object.freeze({
       setting: 'Static file serving, idleTimeout & maxRequestBodySize',
@@ -186,7 +190,8 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       from: '`application/json; charset=utf-8` (raw-bun) and `application/json;charset=utf-8` (elysia-bun)',
       to: '`application/json` (this framework\u2019s own default, RFC 8259)',
       direction: 'favours',
-      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed rather than hidden; an A/B on raw-node with and without the charset (three clean 6 s pairs, wrk, 64 connections, shared host) could not resolve an effect (-1.3% to +4.3%)',
+      affectsWire: true,
+      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed and the parity gate fails on any other unexplained header-byte difference. A throughput A/B could not resolve its effect: ten alternating raw-node pairs on this shared host ranged from 13k to 46k rps between identical runs',
     }),
     Object.freeze({
       setting: 'idleTimeout & body limit',
@@ -206,6 +211,14 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
 
   'elysia-bun': Object.freeze([
     Object.freeze({
+      setting: 'JSON `Content-Type` value',
+      from: '`application/json; charset=utf-8` (raw-bun)',
+      to: '`application/json;charset=utf-8` (elysia\u2019s own default, no space)',
+      direction: 'favours',
+      affectsWire: true,
+      why: 'measured on the wire: 1 fewer response-header byte per JSON response than raw-bun; disclosed so the header-byte parity gate has no unexplained difference left',
+    }),
+    Object.freeze({
       setting: 'idleTimeout & maxRequestBodySize',
       from: 'Bun default `idleTimeout` is 10 s and `maxRequestBodySize` is 128 MB',
       to: '`idleTimeout: 5 s`, `maxRequestBodySize: 5 MB` via `serve` options, and 1 MB guard on `/users`',
@@ -221,6 +234,14 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
     }),
   ]),
 });
+
+export function wireDisclosedIds() {
+  return new Set(
+    Object.entries(FRAMEWORK_DEVIATIONS)
+      .filter(([, deviations]) => deviations.some((deviation) => deviation.affectsWire === true))
+      .map(([id]) => id)
+  );
+}
 
 export function deviationsFor(frameworkId) {
   return FRAMEWORK_DEVIATIONS[frameworkId] ?? [];

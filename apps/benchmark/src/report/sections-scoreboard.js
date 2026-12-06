@@ -38,6 +38,31 @@ function overallTable(overall, scoreboard, { perConnection = false } = {}) {
   return table(header, rows);
 }
 
+function sensitivityLines(scoreboard) {
+  const { likeForLike, equalWork } = scoreboard.overall;
+  if (!equalWork || !scoreboard.equalWorkScenarioIds) return [];
+  const excluded = scoreboard.likeForLikeScenarioIds.filter((id) => !scoreboard.equalWorkScenarioIds.includes(id));
+  if (excluded.length === 0 || equalWork.rows.length === 0) return [];
+
+  const order = (overall) => overall.rows.map((row) => row.fwId).join('>');
+  const sameOrder = order(likeForLike) === order(equalWork);
+  const lines = ['### Sensitivity — equal-work scenarios only', ''];
+  lines.push(
+    `Excluded because their parsers do unequal work: \`${excluded.join('`, `')}\` (see "Known work asymmetries" in the scenarios section). ` +
+      'The headline above still includes them; this table shows whether the ordering depends on them.'
+  );
+  lines.push('');
+  lines.push(...overallTable(equalWork, scoreboard));
+  lines.push('');
+  lines.push(
+    sameOrder
+      ? '- Ordering holds: the same frameworks lead in the same order without those scenarios.'
+      : '- Ordering **changes** without those scenarios: at least one position in the headline depends on a parser that does less work.'
+  );
+  lines.push('');
+  return lines;
+}
+
 function headline(scoreboard) {
   const { likeForLike } = scoreboard.overall;
   const leaders = likeForLike.rows.filter((r) => r.rank === 1);
@@ -217,6 +242,7 @@ export function scoreboardSection(scoreboard) {
   lines.push(...overallTable(likeForLike, scoreboard, { perConnection: true }));
   lines.push('');
 
+  lines.push(...sensitivityLines(scoreboard));
   lines.push(...aboveBaselineLines(scoreboard));
   lines.push(...resolutionLines(scoreboard));
   lines.push(...positionBalanceLines(scoreboard));

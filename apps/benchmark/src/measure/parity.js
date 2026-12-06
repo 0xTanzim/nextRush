@@ -271,3 +271,73 @@ export function checkDeclaredResponse(frameworkId, scenario, response) {
 
   return problems;
 }
+
+export const MULTIBYTE_NAME = '\u65e5\u672c\u8a9e \u{1F680} \u09ac\u09be\u0982\u09b2\u09be';
+export const MULTIBYTE_BODY = JSON.stringify({ name: MULTIBYTE_NAME, email: 'multibyte@example.com' });
+
+export function checkMultibyteFidelity(frameworkId, response) {
+  const label = `${frameworkId} \u00b7 multibyte-body`;
+  if (response.status !== 200) {
+    return [`${label}: status ${response.status} (expected 200) for a chunked UTF-8 body`];
+  }
+  let name;
+  try {
+    name = JSON.parse(response.body)?.user?.name;
+  } catch {
+    return [`${label}: the response is not JSON: ${JSON.stringify(response.body)}`];
+  }
+  if (name !== MULTIBYTE_NAME) {
+    return [
+      `${label}: the echoed name ${JSON.stringify(name)} differs from the ${JSON.stringify(MULTIBYTE_NAME)} that was sent, ` +
+        'so the server decodes a body that arrives in several chunks incorrectly',
+    ];
+  }
+  return [];
+}
+
+export function responseHeaderBytes(headers) {
+  let bytes = 0;
+  for (const [name, value] of Object.entries(headers)) {
+    for (const line of Array.isArray(value) ? value : [value]) {
+      bytes += name.length + String(line).length + 4;
+    }
+  }
+  return bytes;
+}
+
+export function checkWireSizeParity(headersById, { disclosed = new Set(), runtimeById = null } = {}) {
+  const groups = new Map();
+  for (const id of Object.keys(headersById)) {
+    const runtime = runtimeById?.[id] ?? DEFAULT_RUNTIME;
+    groups.set(runtime, [...(groups.get(runtime) ?? []), id]);
+  }
+
+  const problems = [];
+  for (const ids of groups.values()) {
+    const undisclosed = ids.filter((id) => !disclosed.has(id));
+    const bytes = Object.fromEntries(undisclosed.map((id) => [id, responseHeaderBytes(headersById[id])]));
+    const bySize = new Map();
+    for (const id of undisclosed) bySize.set(bytes[id], [...(bySize.get(bytes[id]) ?? []), id]);
+    if (bySize.size <= 1) continue;
+
+    const ranked = [...bySize.entries()].sort((a, b) => b[1].length - a[1].length);
+    if (ranked[0][1].length === ranked[1][1].length) {
+      const detail = undisclosed.map((id) => `${id}=${bytes[id]}`).join(', ');
+      problems.push(`undisclosed servers disagree on response header bytes (${detail})`);
+      continue;
+    }
+
+    const [[expected, reference]] = ranked;
+    for (const [size, members] of ranked.slice(1)) {
+      const diff = Math.abs(size - expected);
+      const direction = size < expected ? 'fewer' : 'more';
+      for (const id of members) {
+        problems.push(
+          `${id} sends ${diff} ${direction} response header bytes than the undisclosed servers (${reference.join(', ')}); ` +
+            'disclose it as a deviation with affectsWire: true, or make the servers send the same headers'
+        );
+      }
+    }
+  }
+  return problems;
+}

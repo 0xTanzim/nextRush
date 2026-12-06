@@ -125,11 +125,7 @@ const server = Bun.serve({
       const len = Number(req.headers.get('content-length') || '0');
       if (len > MAX_BODY_BYTES) return jsonResponse({ error: 'Payload Too Large' }, 413);
       try {
-        const text = await req.text();
-        if (Buffer.byteLength(text) > MAX_BODY_BYTES) {
-          return jsonResponse({ error: 'Payload Too Large' }, 413);
-        }
-        return jsonResponse(postUserResponse(JSON.parse(text)));
+        return jsonResponse(postUserResponse(await req.json()));
       } catch {
         return jsonResponse({ error: 'Invalid JSON' }, 400);
       }

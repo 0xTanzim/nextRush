@@ -150,6 +150,7 @@ function collectScenarios(report, frameworks) {
       category: config?.category || 'unknown',
       description: config?.description || '',
       identicalOutput: config?.identicalOutput === true,
+      equalWork: config?.equalWork !== false,
       workNotes: config?.workNotes ?? null,
       order: SCENARIOS.findIndex((s) => s.id === id),
     };
@@ -432,6 +433,7 @@ export function buildScoreboard(report, options = {}) {
 
   const ratios = buildRatios(cells, scenarios, connections, frameworks);
   const likeForLikeScenarioIds = scenarios.filter((s) => s.identicalOutput).map((s) => s.id);
+  const equalWorkScenarioIds = scenarios.filter((s) => s.identicalOutput && s.equalWork).map((s) => s.id);
   const allScenarioIds = scenarios.map((s) => s.id);
   const headlineConnections = connections.filter((c) => c > 1);
 
@@ -453,6 +455,7 @@ export function buildScoreboard(report, options = {}) {
     primaryConnection,
     scenarios,
     likeForLikeScenarioIds,
+    equalWorkScenarioIds,
     cells,
     rankings,
     winners,
@@ -467,6 +470,7 @@ export function buildScoreboard(report, options = {}) {
     ),
     overall: {
       likeForLike: buildOverall(rankings, cells, likeForLikeScenarioIds, headlineConnections, frameworks),
+      equalWork: buildOverall(rankings, cells, equalWorkScenarioIds, headlineConnections, frameworks),
       all: buildOverall(rankings, cells, allScenarioIds, headlineConnections, frameworks),
     },
     positions: measurementPositions(report),

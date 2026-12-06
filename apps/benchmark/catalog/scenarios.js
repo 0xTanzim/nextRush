@@ -60,6 +60,7 @@ export const SCENARIOS = [
     description: 'Query string parsing performance',
     category: 'parsing',
     identicalOutput: true,
+    equalWork: false,
     workNotes:
       'Query parsers are not equivalent: NextRush fully decodes each pair and enforces parameter-count/' +
       'length limits plus __proto__/constructor/prototype key rejection, raw-node uses URLSearchParams ' +
@@ -79,6 +80,7 @@ export const SCENARIOS = [
     category: 'parsing',
     identicalOutput: true,
     volatileFields: ['user.id', 'user.createdAt'],
+    equalWork: false,
     workNotes:
       'JSON body parsers are not equivalent: Fastify parses with secure-json-parse (prototype- and ' +
       'constructor-poisoning checks on by default), NextRush uses JSON.parse plus a nesting-depth ' +
@@ -217,6 +219,7 @@ export const SCENARIOS = [
     category: 'parsing',
     identicalOutput: true,
     variableLength: true,
+    equalWork: false,
     workNotes:
       'Same body-parser asymmetry as `post-json`. Additionally, `maxConnections` below caps this ' +
       'scenario to the lowest declared concurrency level, so it contributes no cells at the headline ' +

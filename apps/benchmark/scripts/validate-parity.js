@@ -1,14 +1,18 @@
 import { pathToFileURL } from 'node:url';
 
+import { wireDisclosedIds } from '../catalog/deviations.js';
 import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../catalog/frameworks.js';
 import { SCENARIOS } from '../catalog/scenarios.js';
-import { mapConcurrent, pickPort, probeHttp, resolveFrameworkTargets } from '../src/exec/http-probe.js';
+import { mapConcurrent, pickPort, probeChunkedJson, probeHttp, resolveFrameworkTargets } from '../src/exec/http-probe.js';
 import {
   checkBacklogParity,
   checkDeclaredResponse,
+  checkMultibyteFidelity,
   checkFramingParity,
   checkHeaderSetParity,
   checkRequestBodyFidelity,
+  checkWireSizeParity,
+  MULTIBYTE_BODY,
   normalizeContentType,
   normalizeVolatile,
   readListenBacklog,
@@ -31,7 +35,8 @@ async function probeFramework(id) {
     const entries = await Promise.all(
       SCENARIOS.map(async (scenario) => [scenario.id, await probeHttp(port, scenario)])
     );
-    return { responses: Object.fromEntries(entries), backlog, runtime: runtimeOf(fw) };
+    const multibyte = await probeChunkedJson(port, '/users', MULTIBYTE_BODY);
+    return { responses: Object.fromEntries(entries), multibyte, backlog, runtime: runtimeOf(fw) };
   } finally {
     await stopServer(handle);
   }
@@ -48,8 +53,9 @@ export async function runParityCheck(frameworkIds = DEFAULT_FRAMEWORKS) {
     return { id, ...res };
   });
 
-  for (const { id, responses, backlog, runtime } of results) {
+  for (const { id, responses, multibyte, backlog, runtime } of results) {
     probed[id] = responses;
+    failures.push(...checkMultibyteFidelity(id, multibyte));
     backlogs[id] = backlog;
     runtimeById[id] = runtime;
   }
@@ -92,6 +98,11 @@ export async function runParityCheck(frameworkIds = DEFAULT_FRAMEWORKS) {
           skip: scenario.expectStatus === 204,
           strictLength: !scenario.variableLength,
         })
+      );
+      failures.push(
+        ...checkWireSizeParity(headersById, { disclosed: wireDisclosedIds(), runtimeById }).map(
+          (problem) => `${scenario.id}: ${problem}`
+        )
       );
       failures.push(
         ...checkHeaderSetParity(headersById, {
