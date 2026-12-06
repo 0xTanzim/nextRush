@@ -1,3 +1,4 @@
+import { UsageError } from './cli-error.js';
 import { normalizeDurationArg, validateDriverDuration } from './time.js';
 
 const KNOWN_TOOLS = ['wrk', 'oha', 'k6', 'autocannon'];
@@ -12,7 +13,10 @@ export function parseConnectionsOverride(raw) {
     .map((part) => {
       const n = Number(part);
       if (!Number.isInteger(n) || n <= 0) {
-        throw new Error(`invalid --connections value: "${part}" (expected a positive integer)`);
+        throw new UsageError(`invalid --connections value: "${part}" (expected a positive integer)`, {
+          code: 'E_INVALID_CONNECTIONS',
+          fix: 'Pass a comma-separated list of positive integers, e.g. --connections 64,256.',
+        });
       }
       return n;
     });
@@ -34,7 +38,10 @@ export function parseRunsOverride(raw) {
   if (raw === undefined || raw === null || raw === '') return null;
   const value = String(raw);
   if (!/^[1-9]\d*$/.test(value)) {
-    throw new Error(`invalid --runs value: "${value}" (expected a positive integer)`);
+    throw new UsageError(`invalid --runs value: "${value}" (expected a positive integer)`, {
+      code: 'E_INVALID_RUNS',
+      fix: 'Pass a positive integer, e.g. --runs 3.',
+    });
   }
   return Number(value);
 }
@@ -42,7 +49,10 @@ export function parseRunsOverride(raw) {
 export function resolveToolName(requested, detectDefault) {
   if (requested === undefined || requested === null || requested === '') return detectDefault();
   if (!KNOWN_TOOLS.includes(requested)) {
-    throw new Error(`unknown --tool "${requested}" (expected one of: ${KNOWN_TOOLS.join(', ')})`);
+    throw new UsageError(`unknown --tool "${requested}" (expected one of: ${KNOWN_TOOLS.join(', ')})`, {
+      code: 'E_UNKNOWN_TOOL',
+      fix: `Use one of: ${KNOWN_TOOLS.join(', ')}.`,
+    });
   }
   return requested;
 }

@@ -1,10 +1,13 @@
+import { UsageError } from './cli-error.js';
+
 const COMPARISON_PROFILES = new Set(['standard', 'full', 'stress']);
 
 function unknownFrameworkError(frameworkIds, frameworks, label) {
   const unknown = frameworkIds.filter((id) => !frameworks[id]);
   if (frameworkIds.length === 0 || unknown.length > 0) {
-    return new Error(
-      `${label}: ${unknown.join(', ') || '(none provided)'}. Available: ${Object.keys(frameworks).join(', ')}`
+    return new UsageError(
+      `${label}: ${unknown.join(', ') || '(none provided)'}. Available: ${Object.keys(frameworks).join(', ')}`,
+      { code: 'E_UNKNOWN_FRAMEWORK', fix: 'Run --describe and pick ids from "targets".' }
     );
   }
   return null;
@@ -34,11 +37,11 @@ export function selectFrameworkIds({ args, profileName, frameworks, defaultFrame
       .filter(([, fw]) => (fw.runtime ?? 'node') === targetRt)
       .map(([id]) => id);
     if (matched.length === 0) {
-      throw new Error(
-        `No registered targets for --rt ${targetRt}. Available runtimes: ${[
-          ...new Set(Object.values(frameworks).map((fw) => fw.runtime ?? 'node')),
-        ].join(', ')}`
-      );
+      const runtimes = [...new Set(Object.values(frameworks).map((fw) => fw.runtime ?? 'node'))];
+      throw new UsageError(`No registered targets for --rt ${targetRt}. Available runtimes: ${runtimes.join(', ')}`, {
+        code: 'E_UNKNOWN_RUNTIME',
+        fix: `Use --rt with one of: ${runtimes.join(', ')}.`,
+      });
     }
     if (targetRt === 'node' && defaultFrameworks.length > 0) {
       const defaults = defaultFrameworks.filter((id) => matched.includes(id));

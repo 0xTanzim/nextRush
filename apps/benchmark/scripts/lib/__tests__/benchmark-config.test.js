@@ -52,10 +52,15 @@ test('describeBenchmarkSchema emits complete AX discovery JSON', () => {
     coreScenarios: CORE_SCENARIOS,
     frameworks: FRAMEWORKS,
     drivers: [{ id: 'wrk', available: true, version: 'wrk 4.2.0' }],
+    options: [{ name: 'perf', type: 'boolean' }],
+    exitCodes: { 0: 'pass' },
+    errorShape: ['code', 'message', 'fix', 'docs'],
   });
-  assert.equal(schema.schemaVersion, 'nextrush-benchmark/v2');
+  assert.equal(schema.schemaVersion, 'nextrush-benchmark/v3');
   assert.ok(schema.profiles.modern);
   assert.ok(schema.targets['nextrush-v4']);
   assert.ok(schema.targets['nextrush-bun']);
-  assert.ok(schema.cliFlags['--perf']);
+  assert.deepEqual(schema.options.map((option) => option.name), ['perf']);
+  assert.deepEqual(schema.exitCodes, { 0: 'pass' });
+  assert.deepEqual(schema.errorShape, ['code', 'message', 'fix', 'docs']);
 });

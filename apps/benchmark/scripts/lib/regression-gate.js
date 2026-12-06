@@ -1,6 +1,12 @@
 import { UsageError } from './args.js';
+import { EXIT as SHARED_EXIT } from './exit-codes.js';
 
-export const EXIT = Object.freeze({ PASS: 0, REGRESSION: 1, USAGE: 2, ENVIRONMENT_MISMATCH: 3 });
+export const EXIT = Object.freeze({
+  PASS: SHARED_EXIT.PASS,
+  REGRESSION: SHARED_EXIT.FAILURE,
+  USAGE: SHARED_EXIT.USAGE,
+  ENVIRONMENT_MISMATCH: SHARED_EXIT.ENVIRONMENT,
+});
 
 const THROUGHPUT_FIELDS = [
   { field: 'tool', required: true },

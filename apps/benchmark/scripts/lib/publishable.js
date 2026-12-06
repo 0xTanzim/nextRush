@@ -4,7 +4,7 @@ const MIN_RUNS = 3;
 const MIN_CONCURRENCY_LEVELS = 2;
 const MIN_DURATION_SECONDS = 10;
 const MIN_WARMUP_SECONDS = 1;
-const MAX_HOST_LOAD_AVG_AT_START = 1.0;
+export const MAX_HOST_LOAD_AVG_AT_START = 1.0;
 const NON_PUBLISHABLE_TOOLS = new Set(['autocannon']);
 
 const fail = (reason) => ({ publishable: false, reason });

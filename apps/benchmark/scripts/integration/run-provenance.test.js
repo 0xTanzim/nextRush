@@ -27,6 +27,7 @@ before(() => {
     join(ROOT, 'scripts/run.js'),
     '--results-dir', resultsRoot,
     '--no-validate',
+    '--json',
     '--framework', 'raw-node',
     '--scenario', 'hello-world',
     '--time', '2',
@@ -41,8 +42,11 @@ before(() => {
   const run = spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', timeout: 90_000 });
   assert.equal(run.status, 0, `run.js failed:\n${run.stdout}\n${run.stderr}`);
 
-  const runId = run.stdout.match(/Run ID:\s+(\S+)/)?.[1];
-  assert.ok(runId, `could not parse run ID from output:\n${run.stdout}`);
+  const summary = JSON.parse(run.stdout);
+  assert.equal(summary.ok, true);
+  const runId = summary.runId;
+  assert.ok(runId, `no runId in the JSON summary:\n${run.stdout}`);
+  assert.match(run.stderr, /Run ID:/);
   outcome = { runId, report: JSON.parse(readFileSync(join(resultsRoot, runId, 'results.json'), 'utf8')) };
 });
 

@@ -1,14 +1,10 @@
+import { UsageError } from './cli-error.js';
+import { EXIT } from './exit-codes.js';
 import { logError } from './logging.js';
 
-export const USAGE_EXIT_CODE = 2;
+export { UsageError };
+export const USAGE_EXIT_CODE = EXIT.USAGE;
 const MAX_SUGGESTION_DISTANCE = 2;
-
-export class UsageError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = 'UsageError';
-  }
-}
 
 function editDistance(a, b) {
   let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -73,7 +69,12 @@ function parseStrict(argv, { values = [], booleans = [] }) {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (!arg.startsWith('--')) throw new UsageError(`unexpected argument "${arg}"`);
+    if (!arg.startsWith('--')) {
+      throw new UsageError(`unexpected argument "${arg}"`, {
+        code: 'E_UNEXPECTED_ARGUMENT',
+        fix: 'Pass options as --name value or --name=value; run with --help for the list.',
+      });
+    }
 
     const assignment = arg.slice(2);
     const separator = assignment.indexOf('=');
@@ -81,17 +82,29 @@ function parseStrict(argv, { values = [], booleans = [] }) {
     const inlineValue = separator >= 0 ? assignment.slice(separator + 1) : undefined;
 
     if (booleanFlags.has(name)) {
-      if (inlineValue !== undefined) throw new UsageError(`--${name} is a switch and takes no value`);
+      if (inlineValue !== undefined) {
+        throw new UsageError(`--${name} is a switch and takes no value`, {
+          code: 'E_SWITCH_TAKES_NO_VALUE',
+          fix: `Use --${name} on its own.`,
+        });
+      }
       args[name] = true;
     } else if (valueFlags.has(name)) {
       const value = inlineValue ?? argv[i + 1];
       if (value === undefined || value === '' || (inlineValue === undefined && value.startsWith('--'))) {
-        throw new UsageError(`--${name} requires a value`);
+        throw new UsageError(`--${name} requires a value`, {
+          code: 'E_MISSING_VALUE',
+          fix: `Use --${name} <value> or --${name}=<value>.`,
+        });
       }
       args[name] = value;
       if (inlineValue === undefined) i++;
     } else {
-      throw new UsageError(unknownNameMessage('flag', name, known, '--'));
+      const suggestion = suggestClosest(name, known);
+      throw new UsageError(unknownNameMessage('flag', name, known, '--'), {
+        code: 'E_UNKNOWN_FLAG',
+        fix: suggestion ? `Use --${suggestion}.` : 'Run with --help to list the valid flags.',
+      });
     }
   }
   return args;

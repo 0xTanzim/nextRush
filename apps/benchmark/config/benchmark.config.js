@@ -107,9 +107,18 @@ export function resolvePerfConfig(args = {}, env = process.env) {
   return { enabled, events };
 }
 
-export function describeBenchmarkSchema({ profiles, scenarios, coreScenarios, frameworks, drivers }) {
+export function describeBenchmarkSchema({
+  profiles,
+  scenarios,
+  coreScenarios,
+  frameworks,
+  drivers,
+  options,
+  exitCodes,
+  errorShape,
+}) {
   return {
-    schemaVersion: 'nextrush-benchmark/v2',
+    schemaVersion: 'nextrush-benchmark/v3',
     profiles: Object.fromEntries(
       Object.entries(profiles).map(([id, p]) => [
         id,
@@ -135,26 +144,8 @@ export function describeBenchmarkSchema({ profiles, scenarios, coreScenarios, fr
       ])
     ),
     drivers,
-    cliFlags: {
-      '--profile': 'quick | modern | standard | full | stress | verify',
-      '--suite': 'core | all',
-      '--scenario': 'Single scenario id from suites.all',
-      '--rt': 'node | bun | binary',
-      '--frameworks': 'Comma-separated target ids from targets',
-      '--tool': 'wrk | oha | k6 | autocannon',
-      '--time': 'Override per-cell duration (e.g. 5s, 10)',
-      '--warmup': 'Override framework warmup (e.g. 2s)',
-      '--scenario-warmup': 'Override per-scenario warmup (e.g. 1s)',
-      '--cooldown': 'Override cooldown between frameworks (ms)',
-      '--pause': 'Override pause between scenarios (ms)',
-      '--runs': 'Override repeat count per framework',
-      '--connections': 'Comma-separated concurrency levels (e.g. 64,256)',
-      '--rotate': 'Counterbalance measurement order across repeats',
-      '--perf': 'Attach Linux perf stat (cycles, instructions, IPC, cache/branch misses) during load',
-      '--perf-events': 'Comma-separated perf stat event list',
-      '--pin / --client-pin / --no-pin': 'CPU pinning (auto SMT-disjoint on Linux by default)',
-      '--describe': 'Print this machine-readable JSON capability schema and exit 0',
-      '--json': 'Emit machine-readable run summary JSON to stdout upon completion',
-    },
+    options,
+    exitCodes,
+    errorShape,
   };
 }
