@@ -61,8 +61,17 @@
 
 - [ ] 9.1 Run the full integration matrix on the combined candidate: `pnpm --filter nextrush-benchmark test`, `bench:dev:node`, `bench:dev:bun`, the CI `deno` dev-check invocation, `smoke-test`, `bench:validate`, `bench:check`, and all active `bench:alloc:*` gates. Record exact commands and outcomes in the evidence report; fail the group on any regression rather than marking it known. **REOPENED (audit 2026-12-06): no evidence report exists under evidence/.**
 - [ ] 9.2 Run a publishable measurement (`pnpm --filter nextrush-benchmark bench:modern`) plus a `--perf` run, and record workload, runtime/tool versions, warm-up, run count, spread, p50/p99, RSS, and any `perf` counters following `system_playbook.md` §11.3 benchmark hygiene. Verify the generated report discloses driver + version, per-server backlog, harness overrides, and never mixes drivers in one regression comparison. **REOPENED (audit 2026-12-06): no publishable run or evidence exists; the only recorded published run (2026-07-31T18-15-15) predates the fail-closed gate.**
-- [ ] 9.3 Write `openspec/changes/benchmark-harness-vnext/evidence/audit-report.md` using the `system_playbook.md` §12.2 template (deleted legacy code, kept vs reverted experiments, profile evidence, compile/test/conformance proof, sustained RSS, unverified checks). Verify it references real command output and explicitly lists anything not run. **REOPENED (audit 2026-12-06): evidence/audit-report.md does not exist.**
+- [ ] 9.3 Write `openspec/changes/benchmark-harness-vnext/evidence/audit-report.md` using the `system_playbook.md` §12.2 template (deleted legacy code, kept vs reverted experiments, profile evidence, compile/test/conformance proof, sustained RSS, unverified checks). Verify it references real command output and explicitly lists anything not run. **PARTIAL (2026-12-06): evidence/audit-report.md now exists with the verification matrix and an explicit list of what was not run; it is not final until 9.2 has a publishable run.**
 - [x] 9.4 Verify `openspec validate benchmark-harness-vnext --json` reports `valid: true` with zero issues, and verify `openspec status --change benchmark-harness-vnext --json` shows every required artifact `done`.
+
+## 10. Hardening (audit 2026-12-06)
+
+- [x] 10.1 Phase 1a/1b: strict args, duration parsing, publish gates, `--plan`, `--publish`, `--json`, exit codes 0-4.
+- [x] 10.2 Phase 2: SMT-disjoint pinning, work manifest, evidence-backed budgets, cold-start entries, per-cell warmup, client saturation gate, `header-heavy` scenario.
+- [x] 10.3 Phase 3: dead code removed, shared measurement session, oxlint gate, one binary lookup, barrel removed.
+- [x] 10.4 Phase 4: ratio-to-runtime-baseline scoreboard with 95% bootstrap intervals (points and medals removed); read-only `doctor`; `compare-runs` per-cell verdicts.
+- [ ] 10.5 Publishable `--publish` run, then replace README/website figures. Blocked on a quiet host.
+- [ ] 10.6 Re-baseline `native-hello-alloc` on Node v26.12.1.
 
 ## Workflow follow-up
 
