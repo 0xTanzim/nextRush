@@ -30,7 +30,7 @@ export async function runBenchmark(tool, opts) {
     duration: opts.duration,
     pinCores: opts.clientPinCores ?? null,
     runId: opts.runId,
-    latencyCorrection: opts.latencyCorrection ?? false,
+    rate: opts.rate ?? null,
   });
   const clientCpu = window?.stop() ?? null;
   if (!clientCpu) return result;

@@ -13,7 +13,7 @@ import { startServer, stopServer } from './server.js';
 import { isInvalidRun } from './stats.js';
 
 export async function measureRun(tool, scenario, conn, session) {
-  const { port, duration, threads, clientPinCores, runId, enablePerf, perfEvents, serverPid } = session;
+  const { port, duration, threads, clientPinCores, runId, enablePerf, perfEvents, serverPid, rate } = session;
   const perfHandle = enablePerf ? startPerfStat(serverPid, { events: perfEvents }) : null;
   let result;
   try {
@@ -25,6 +25,7 @@ export async function measureRun(tool, scenario, conn, session) {
       scenario,
       clientPinCores,
       runId,
+      rate,
     });
   } finally {
     if (perfHandle) {

@@ -34,6 +34,18 @@ export function parseDurationOverride({ duration, time } = {}) {
   return validateDriverDuration(normalizeDurationArg(raw), { flag: 'duration', shown: String(raw) });
 }
 
+export function parseRateOverride(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const value = String(raw);
+  if (!/^[1-9]\d*$/.test(value)) {
+    throw new UsageError(`invalid --rate value: "${value}" (expected a positive integer)`, {
+      code: 'E_INVALID_RATE',
+      fix: 'Pass the offered load in requests per second, e.g. --rate 5000.',
+    });
+  }
+  return Number(value);
+}
+
 export function parseRunsOverride(raw) {
   if (raw === undefined || raw === null || raw === '') return null;
   const value = String(raw);

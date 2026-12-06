@@ -5,7 +5,7 @@ import { MAX_HOST_LOAD_AVG_AT_START } from './publishable.js';
 export const PUBLISH_FORBIDDEN_FLAGS = Object.freeze([
   'time', 'duration', 'runs', 'connections', 'warmup', 'scenario-warmup', 'cooldown', 'pause',
   'no-validate', 'no-pin', 'pin', 'client-pin', 'perf', 'perf-events', 'trace-gc', 'shuffle',
-  'diagnostic-saturation', 'scenario',
+  'diagnostic-saturation', 'scenario', 'rate',
 ]);
 
 export const PUBLISH_DEFAULT_PROFILE = 'modern';

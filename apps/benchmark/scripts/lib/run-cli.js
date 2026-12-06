@@ -18,6 +18,7 @@ export const RUN_OPTIONS = Object.freeze([
   { name: 'scenario-warmup', type: 'value', metavar: '1s', group: 'timing', description: 'Per-scenario warmup duration; 0 turns it off.' },
   { name: 'cooldown', type: 'value', metavar: 'ms', group: 'timing', description: 'Pause between frameworks, in milliseconds.' },
   { name: 'pause', type: 'value', metavar: 'ms', group: 'timing', description: 'Pause between scenarios, in milliseconds.' },
+  { name: 'rate', type: 'value', metavar: 'rps', group: 'driver', description: 'Open-loop latency mode: offer this many requests per second (oha only). Not a throughput measurement; never publishable.' },
   { name: 'rotate', type: 'boolean', group: 'fairness', description: 'Counterbalance measurement order across repeats.' },
   { name: 'shuffle', type: 'boolean', group: 'fairness', description: 'Shuffle framework order once; not counterbalanced, so not publishable as a ranking.' },
   { name: 'pin', type: 'value', metavar: 'cpus', group: 'fairness', description: 'Pin the server to these CPUs.' },

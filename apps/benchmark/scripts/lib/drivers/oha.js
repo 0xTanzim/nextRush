@@ -74,7 +74,7 @@ export function parseOhaJson(jsonText) {
   };
 }
 
-export async function runOha({
+export function buildOhaArgs({
   url,
   method = 'GET',
   headers = {},
@@ -82,9 +82,8 @@ export async function runOha({
   connections,
   threads,
   duration,
-  pinCores = null,
   requestTimeout = '10s',
-  latencyCorrection = false,
+  rate = null,
 }) {
   const durSec = parseDuration(duration);
   const args = [
@@ -103,7 +102,7 @@ export async function runOha({
   if (typeof threads === 'number' && threads > 0) {
     args.push('--worker-threads', String(Math.max(1, Math.min(threads, connections))));
   }
-  if (latencyCorrection) args.push('--latency-correction');
+  if (rate) args.push('-q', String(rate), '--latency-correction');
   for (const [k, v] of Object.entries(headers || {})) {
     args.push('-H', `${k}: ${v}`);
   }
@@ -111,6 +110,12 @@ export async function runOha({
     args.push('-d', typeof body === 'string' ? body : JSON.stringify(body));
   }
   args.push(url);
+  return args;
+}
+
+export async function runOha({ pinCores = null, ...options }) {
+  const args = buildOhaArgs(options);
+  const durSec = parseDuration(options.duration);
 
   const { command, args: commandArgs } = wrapWithTaskset('oha', args, pinCores, { label: 'Client' });
 

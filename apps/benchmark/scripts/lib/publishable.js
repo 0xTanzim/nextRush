@@ -100,6 +100,12 @@ export function derivePublishable(config, results, options = {}) {
     return fail('diagnostic-saturation run — never publishable by definition');
   }
 
+  if (config.offeredRate) {
+    return fail(
+      `rate-limited run at ${config.offeredRate} requests/s measures latency at a fixed offered load, not throughput`
+    );
+  }
+
   const measuredFrameworks = countMeasuredFrameworks(results);
   const evidenceFailure = checkRecordedEvidence(config, measuredFrameworks);
   if (evidenceFailure) return evidenceFailure;

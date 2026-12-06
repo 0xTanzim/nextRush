@@ -322,6 +322,28 @@ function parityClaimLine(scoreboard) {
   );
 }
 
+const TOOL_NATURE = {
+  wrk: 'C, separate process',
+  oha: 'Rust, separate process',
+  k6: 'Go, separate process',
+  autocannon: 'Node.js child-process fallback',
+};
+
+function loadModelLine(model) {
+  if (!model) return '- **Load model:** not recorded for this run, so latency cannot be read as corrected or uncorrected.';
+  if (model.kind === 'open-loop') {
+    return (
+      `- **Load model:** open-loop at ${model.offeredRate} requests/s offered, latency corrected for coordinated ` +
+      "omission. Throughput here is the offered rate, not the server's capacity."
+    );
+  }
+  return (
+    '- **Load model:** closed-loop. Each connection waits for a response before sending the next request, so ' +
+    "when a server saturates the client slows with it and p99 hides queueing delay (coordinated omission). " +
+    "Percentiles are the median of each run's percentile, not a merged histogram."
+  );
+}
+
 export function methodologySection(scoreboard, { singleRun }) {
   const lines = [];
   lines.push('---');
@@ -330,8 +352,9 @@ export function methodologySection(scoreboard, { singleRun }) {
   lines.push('');
   lines.push(
     `- **Tool:** ${scoreboard.tool} ` +
-      `(${scoreboard.tool === 'wrk' ? 'C-based, separate process' : 'Node.js-based, shares the runtime'})`
+      `(${TOOL_NATURE[scoreboard.tool] ?? 'separate load-generator process'})`
   );
+  lines.push(loadModelLine(scoreboard.configuration.loadModel));
   lines.push('- **Pipelining:** disabled (pipelining=1)');
   lines.push(
     `- **Statistical rigor:** ${scoreboard.configuration.runs} run(s); ` +
@@ -342,7 +365,7 @@ export function methodologySection(scoreboard, { singleRun }) {
     '- **Invalid-run handling:** any non-2xx in a success scenario excludes that run from the ' +
       'mean/stddev (not merely flagged)'
   );
-  lines.push('- **Latency:** median of each percentile across valid runs, not a single run');
+  lines.push("- **Latency:** the median of each run's percentile, not a merged histogram");
   lines.push(parityClaimLine(scoreboard));
   lines.push(
     `- **Ranking point:** ${scoreboard.primaryConnection} connections — the highest level in this ` +

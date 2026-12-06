@@ -11,6 +11,7 @@ function hasWrk() {
 export const DRIVER_REGISTRY = {
   wrk: {
     id: 'wrk',
+    loadModel: 'closed-loop',
     binary: 'wrk',
     isAvailable: hasWrk,
     getVersion: readWrkVersion,
@@ -32,6 +33,7 @@ export const DRIVER_REGISTRY = {
   },
   oha: {
     id: 'oha',
+    loadModel: 'closed-loop',
     binary: 'oha',
     isAvailable: hasOha,
     getVersion: readOhaVersion,
@@ -45,12 +47,13 @@ export const DRIVER_REGISTRY = {
         threads: opts.threads,
         duration: opts.duration,
         pinCores: opts.pinCores ?? null,
-        latencyCorrection: opts.latencyCorrection ?? false,
+        rate: opts.rate ?? null,
       });
     },
   },
   k6: {
     id: 'k6',
+    loadModel: 'closed-loop',
     binary: 'k6',
     isAvailable: hasK6,
     getVersion: readK6Version,
@@ -71,6 +74,7 @@ export const DRIVER_REGISTRY = {
   },
   autocannon: {
     id: 'autocannon',
+    loadModel: 'closed-loop',
     binary: 'autocannon',
     isAvailable: () => true,
     getVersion: readAutocannonVersion,

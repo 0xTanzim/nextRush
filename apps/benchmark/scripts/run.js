@@ -13,6 +13,7 @@ import { collectBuildFreshness, workspaceDependencyNames } from './lib/built-out
 import { CliError, exitWithError } from './lib/cli-error.js';
 import { DRIVER_REGISTRY, listDrivers } from './lib/drivers/index.js';
 import { EXIT } from './lib/exit-codes.js';
+import { loadModelFor } from './lib/load-model.js';
 import { benchmarkFramework } from './bench-exec-single.js';
 import { runRotatedComparison } from './bench-rotation.js';
 import { generateArtifacts, printSummaryTable } from './report-md.js';
@@ -259,6 +260,7 @@ async function main() {
     enablePerf: perfConfig.enabled,
     perfEvents: perfConfig.events,
     runId,
+    rate: invocation.rate,
   };
 
   let positionLog = null;
@@ -301,6 +303,8 @@ async function main() {
     profile: profileName,
     profilePublishable: baseProfile.publishable === true,
     tool: activeTool,
+    loadModel: loadModelFor(activeTool, invocation.rate),
+    offeredRate: invocation.rate,
     diagnosticSaturation,
     environmentStart,
     environmentEnd,

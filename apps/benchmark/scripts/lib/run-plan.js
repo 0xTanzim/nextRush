@@ -14,10 +14,12 @@ import {
   getRequestedTool,
   parseConnectionsOverride,
   parseDurationOverride,
+  parseRateOverride,
   parseRunsOverride,
   resolveToolName,
 } from './run-options.js';
 import { EXIT } from './exit-codes.js';
+import { loadModelFor } from './load-model.js';
 import { hasBinary } from './binary.js';
 import { allocateDisjointPins, hasTaskset, pinsSharePhysicalCore } from './system.js';
 
@@ -59,6 +61,13 @@ export function resolveRunInvocation(args, { wrkAvailable = wrkInstalled } = {})
   const connectionsOverride = parseConnectionsOverride(args.connections);
   const durationOverride = parseDurationOverride(args);
   const runsOverride = parseRunsOverride(args.runs);
+  const rate = parseRateOverride(args.rate);
+  if (rate && toolName !== 'oha') {
+    throw new UsageError(`--rate needs oha, but the load tool is ${toolName}`, {
+      code: 'E_RATE_NEEDS_OHA',
+      fix: 'Add --tool oha: only oha can pace requests and correct latency for coordinated omission.',
+    });
+  }
 
   const frameworkIds = selectFrameworkIds({
     args,
@@ -106,6 +115,7 @@ export function resolveRunInvocation(args, { wrkAvailable = wrkInstalled } = {})
     connections,
     duration,
     runsOverride,
+    rate,
     baseRuns,
     runs,
     rotated,
@@ -128,6 +138,7 @@ export function buildRunPlan(invocation, { args, pins, environmentStart, buildFr
     profile: profileName,
     profilePublishable: baseProfile.publishable === true,
     tool: toolName,
+    loadModel: loadModelFor(toolName, invocation.rate),
     duration: invocation.duration,
     warmupDuration: profile.warmupDuration,
     scenarioWarmupDuration: profile.scenarioWarmupDuration,
