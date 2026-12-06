@@ -109,6 +109,16 @@ export {
   type ValidatedBag,
   type ValidationTarget,
 } from './validation.js';
+export {
+  Metric,
+  METRIC_METADATA_KEY,
+  Span,
+  SPAN_METADATA_KEY,
+  type MetricDecoratorOptions,
+  type MetricMetadata,
+  type SpanDecoratorOptions,
+  type SpanMetadata,
+} from './telemetry-decorators.js';
 export { ROUTE_CONTEXT, ROUTE_METADATA } from './types.js';
 
 export type {

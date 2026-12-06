@@ -3,7 +3,11 @@ import { keepClassNames } from '../../tools/tsdown/keep-class-names.mjs';
 
 export default defineConfig({
   plugins: [keepClassNames()],
-  entry: ['src/index.ts'],
+  entry: {
+    index: 'src/index.ts',
+    'cls/index': 'src/cls/index.ts',
+    'diagnostics/index': 'src/diagnostics/index.ts',
+  },
   format: ['esm'],
   dts: true,
   clean: true,

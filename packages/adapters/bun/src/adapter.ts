@@ -53,6 +53,8 @@ export type BunFetchHandler = (
   server?: ReturnType<typeof Bun.serve>
 ) => Response | Promise<Response>;
 
+const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+
 function createBunRequestRunner(app: Application, options: HandlerOptions): BunFetchHandler {
   const proxy = app.options.proxy ?? false;
   let cachedServer: ReturnType<typeof Bun.serve> | undefined;
@@ -63,14 +65,26 @@ function createBunRequestRunner(app: Application, options: HandlerOptions): BunF
     timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
     logger: options.logger,
     makeContext: (request, server) => {
-      // WHY: Hoist the `[proxy, server]` tuple per `Bun.serve` instance so `ctx.ip`
-      // resolves lazily with zero per-request array or closure allocation.
-      if (server === undefined) return createBunContext(request, undefined, proxy);
-      if (server !== cachedServer) {
-        cachedServer = server;
-        cachedIpState = [proxy, server];
+      const t0 =
+        app.telemetryObserver !== undefined
+          ? typeof performance !== 'undefined' && typeof performance.now === 'function'
+            ? performance.now()
+            : Date.now()
+          : -1;
+      let ctx: BunContext;
+      if (server === undefined) {
+        ctx = createBunContext(request, undefined, proxy);
+      } else {
+        if (server !== cachedServer) {
+          cachedServer = server;
+          cachedIpState = [proxy, server];
+        }
+        ctx = createBunContext(request, undefined, proxy, server, cachedIpState);
       }
-      return createBunContext(request, undefined, proxy, server, cachedIpState);
+      if (t0 >= 0) {
+        (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = t0;
+      }
+      return ctx;
     },
   });
 }

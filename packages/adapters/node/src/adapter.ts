@@ -196,6 +196,14 @@ function settleNodeAsyncResponse(
   );
 }
 
+const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+
+function monotonicNowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
 function createNodeHandler(
   app: Application,
   options: HandlerOptions = {},
@@ -215,12 +223,14 @@ function createNodeHandler(
 
   let handler = boot.handler;
   let syncDispatchSafe = app.syncDispatchSafe;
+  let hasTelemetry = app.telemetryObserver !== undefined;
 
   const bootAndDispatch = (req: IncomingMessage, res: ServerResponse): void => {
     boot.ensure().then(
       (booted) => {
         handler = booted;
         syncDispatchSafe = app.syncDispatchSafe;
+        hasTelemetry = app.telemetryObserver !== undefined;
         listener(req, res);
       },
       (error: unknown) => {
@@ -236,7 +246,11 @@ function createNodeHandler(
       return;
     }
 
+    const t0 = hasTelemetry ? monotonicNowMs() : 0;
     const ctx = createNodeContext(req, res, contextOptions);
+    if (hasTelemetry) {
+      (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = t0;
+    }
     const handlerPromise = handler(ctx);
     if (
       handlerPromise === RESOLVED_PROMISE &&
@@ -372,7 +386,30 @@ export async function serve(app: Application, options: ServeOptions = {}): Promi
 
       app.start();
       if (options.loadShedding) {
-        shedder = createLoadShedder(options.loadShedding, totalmem());
+        const obs = app.telemetryObserver;
+        const shedOpts: LoadSheddingOptions =
+          options.loadShedding === true ? {} : options.loadShedding;
+        const userOnShed = shedOpts.onShed;
+        const effectiveShedOpts: LoadSheddingOptions =
+          obs !== undefined
+            ? {
+                ...shedOpts,
+                onShed: (rawUrl: string, reason: 'eld' | 'rss') => {
+                  const shedCtx = {
+                    method: 'GET',
+                    path: rawUrl,
+                    url: rawUrl,
+                    status: 503,
+                    get: () => undefined,
+                    set: () => undefined,
+                  } as unknown as Parameters<typeof obs.onRequestStart>[0];
+                  const token = obs.onRequestStart(shedCtx, monotonicNowMs() * 1_000_000);
+                  obs.onRequestEnd(token, 503, 0, 0, false);
+                  userOnShed?.(rawUrl, reason);
+                },
+              }
+            : shedOpts;
+        shedder = createLoadShedder(effectiveShedOpts, totalmem());
       }
 
       const addr = server.address();

@@ -1,3 +1,4 @@
+import type { TelemetryObserver } from '@nextrush/types';
 import { StreamAbortedError } from './errors';
 
 const TEXT_ENCODER = new TextEncoder();
@@ -9,6 +10,25 @@ const SLAB_BYTES = 4096;
 const SLAB_MAX_TEXT_BYTES = 2048;
 
 export const STREAM_SINK_KEY = Symbol.for('nr.streamSink');
+
+export interface StreamTelemetryBridge {
+  readonly observer: TelemetryObserver;
+  readonly token: unknown;
+  readonly startMs: number;
+  owned: boolean;
+  claimOwnership(): void;
+}
+
+function monotonicNowMs(): number {
+  if (typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function') {
+    return globalThis.performance.now();
+  }
+  return Date.now();
+}
+
+function utf8ByteLength(text: string): number {
+  return TEXT_ENCODER.encode(text).byteLength;
+}
 
 export interface StreamSink {
   writeBytes(chunk: Uint8Array): Promise<void>;
@@ -42,6 +62,10 @@ export class StreamController {
   private _slabOffset = 0;
   private _closed = false;
   private _aborted = false;
+  private _streamObs: StreamTelemetryBridge | undefined = undefined;
+  private _telemetryFirstTokenSent = false;
+  private _bytesWritten = 0;
+  private _streamFinalized = false;
 
   constructor(signal: AbortSignal) {
     this._baseSignal = signal;
@@ -82,6 +106,23 @@ export class StreamController {
     this._sink = sink;
   }
 
+  attachTelemetry(obs: StreamTelemetryBridge): void {
+    this._streamObs = obs;
+    obs.claimOwnership();
+    this._attachBaseListener();
+    if (this._aborted || this._baseSignal.aborted) {
+      this._finalizeTelemetry(true);
+    }
+  }
+
+  private _finalizeTelemetry(aborted: boolean, err?: unknown): void {
+    const obs = this._streamObs;
+    if (obs === undefined || this._streamFinalized) return;
+    this._streamFinalized = true;
+    const statusCode = aborted ? 499 : err !== undefined ? 500 : 200;
+    obs.observer.onRequestEnd(obs.token, statusCode, 0, this._bytesWritten, aborted, err);
+  }
+
   onPull(): void {
     this._resolvePull();
   }
@@ -118,7 +159,7 @@ export class StreamController {
     }, delayMs);
   }
 
-  private _notifyWrite(): void {
+  private _notifyWrite(isHeartbeat = false, itemCount = 1, byteLen = 0): void {
     if (this._onFirstWrite !== null) {
       const fn = this._onFirstWrite;
       this._onFirstWrite = null;
@@ -126,6 +167,20 @@ export class StreamController {
     }
     if (this._heartbeatMs > 0) {
       this._lastWriteMs = Date.now();
+    }
+    const obs = this._streamObs;
+    if (obs !== undefined) {
+      this._bytesWritten += byteLen;
+      if (!isHeartbeat) {
+        if (!this._telemetryFirstTokenSent) {
+          this._telemetryFirstTokenSent = true;
+          const ttftMs = Math.max(0, monotonicNowMs() - obs.startMs);
+          obs.observer.onStreamFirstToken?.(obs.token, ttftMs);
+        }
+        if (itemCount > 0) {
+          obs.observer.onStreamTokens?.(obs.token, itemCount);
+        }
+      }
     }
   }
 
@@ -151,6 +206,7 @@ export class StreamController {
   onCancel(_reason?: unknown): void {
     if (!this._closeState()) return;
     this._onAbort();
+    this._finalizeTelemetry(true);
   }
 
   /**
@@ -173,7 +229,7 @@ export class StreamController {
    */
   enqueue(chunk: Uint8Array): Promise<void> {
     if (this._closed || this._aborted || this._baseSignal.aborted) return rejectAborted();
-    this._notifyWrite();
+    this._notifyWrite(false, 1, this._streamObs !== undefined ? chunk.byteLength : 0);
     if (this._sink !== null) return this._sink.writeBytes(chunk);
     const controller = this._rsController;
     if (!controller) return Promise.reject(new Error('StreamController is not attached to a stream.'));
@@ -190,14 +246,19 @@ export class StreamController {
     });
   }
 
-  enqueueText(text: string): Promise<void> {
+  enqueueText(text: string, itemCount = 1, isHeartbeat = false): Promise<void> {
     if (this._closed || this._aborted || this._baseSignal.aborted) return rejectAborted();
-    this._notifyWrite();
-    if (this._sink !== null) return this._sink.writeText(text);
+    if (this._sink !== null) {
+      const byteLen = this._streamObs !== undefined ? utf8ByteLength(text) : 0;
+      this._notifyWrite(isHeartbeat, itemCount, byteLen);
+      return this._sink.writeText(text);
+    }
     const controller = this._rsController;
     if (!controller) return Promise.reject(new Error('StreamController is not attached to a stream.'));
+    const encoded = this._encodeText(text);
+    this._notifyWrite(isHeartbeat, itemCount, this._streamObs !== undefined ? encoded.byteLength : 0);
     try {
-      controller.enqueue(this._encodeText(text));
+      controller.enqueue(encoded);
     } catch {
       this._closed = true;
       this._aborted = true;
@@ -258,6 +319,7 @@ export class StreamController {
 
   private _finishStream(errored: boolean, err?: unknown): void {
     if (!this._closeState()) return;
+    this._finalizeTelemetry(this._aborted, err);
     if (this._sink !== null) {
       if (errored) this._sink.error(err);
       else this._sink.close();
@@ -282,6 +344,7 @@ export class StreamController {
 
   private _onAbort = (): void => {
     this._aborted = true;
+    this._finalizeTelemetry(true);
     if (this._signalCtrl !== null && !this._signalCtrl.signal.aborted) {
       this._signalCtrl.abort(this._baseSignal.reason);
     }

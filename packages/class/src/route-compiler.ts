@@ -4,6 +4,8 @@ import type {
   Scope,
   Token,
 } from '@nextrush/di';
+import type { TelemetryObserver } from '@nextrush/types';
+import { compileObservedClassRoute } from './telemetry-stages.js';
 import { acceptQuery } from '@nextrush/router';
 import { normalizePath } from './decorators.js';
 import { ClassError } from './errors.js';
@@ -134,6 +136,7 @@ export interface CompileRouteInput {
   readonly appFilters: readonly FilterInput[];
   readonly globalPrefix: string;
   readonly moduleName?: string;
+  readonly telemetryObserver?: TelemetryObserver;
 }
 
 function buildRouteDocMetadata(
@@ -320,7 +323,33 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
 
   let handler: RouteHandler;
 
-  if (routeFlags === 0 && (isPlainSettler || isStatusOnlySettler)) {
+  if (input.telemetryObserver !== undefined) {
+    const runAction = buildFusedAction(
+      singletonController,
+      controllerResolver,
+      protoMethod,
+      effectiveParams,
+      invokeMethod,
+    );
+    handler = compileObservedClassRoute({
+      controllerName: ctrlCtor.name || '<Anonymous>',
+      handlerName: route.handlerName,
+      routeMetadata,
+      compiledMiddlewares,
+      compiledGuards,
+      compiledValidators,
+      compiledInterceptors,
+      compiledFilters,
+      runAction,
+      settle,
+      needsSlotArray,
+      hasDisposers,
+      createSlots,
+      disposeSlots,
+      fullCtxSlotId,
+      compileTimeObserver: input.telemetryObserver,
+    });
+  } else if (routeFlags === 0 && (isPlainSettler || isStatusOnlySettler)) {
     if (isPlainSettler) {
       handler = buildFusedPlainHandler(
         singletonController,

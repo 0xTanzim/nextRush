@@ -91,7 +91,7 @@ export class SSEWriter extends BaseWriter<SSEEvent> implements SSEStreamWriter {
   }
 
   comment(text?: string): Promise<void> {
-    return this.controller.enqueueText(formatSSEComment(text));
+    return this.controller.enqueueText(formatSSEComment(text), 0, true);
   }
 
   writeBatch(events: readonly SSEEvent[]): Promise<void> {
@@ -99,10 +99,10 @@ export class SSEWriter extends BaseWriter<SSEEvent> implements SSEStreamWriter {
       return this.aborted ? Promise.reject(new StreamAbortedError()) : RESOLVED_VOID;
     }
     let out = '';
-    for (let i = 0; i < events.length; i++) {
-      out += formatSSE(events[i]!);
+    for (const event of events) {
+      out += formatSSE(event);
     }
-    return this.controller.enqueueText(out);
+    return this.controller.enqueueText(out, events.length, false);
   }
 
   override consume(
@@ -155,10 +155,10 @@ export class NDJSONWriter extends BaseWriter<unknown> implements NDJSONStreamWri
       return this.aborted ? Promise.reject(new StreamAbortedError()) : RESOLVED_VOID;
     }
     let out = '';
-    for (let i = 0; i < values.length; i++) {
-      out += `${JSON.stringify(values[i])}\n`;
+    for (const val of values) {
+      out += `${JSON.stringify(val)}\n`;
     }
-    return this.controller.enqueueText(out);
+    return this.controller.enqueueText(out, values.length, false);
   }
 
   protected mapChunk(chunk: unknown): unknown {

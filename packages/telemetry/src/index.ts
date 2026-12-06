@@ -50,7 +50,45 @@ export {
   type HistogramSlotData,
 } from './core/histogram-bank';
 
+export {
+  DEFAULT_DENIED_HEADERS,
+  MAX_ATTRIBUTE_LENGTH,
+  REDACTED_ERROR_VALUE,
+  REDACTED_VALUE,
+  createRedactor,
+  type AttributeValue,
+  type Redactor,
+} from './core/redactor';
+
+export {
+  DEFAULT_DEV_SAMPLING_RATIO,
+  DEFAULT_ERROR_SAMPLE_CAP_PER_SEC,
+  DEFAULT_PROD_SAMPLING_RATIO,
+  DEFAULT_SLOW_REQUEST_THRESHOLD_MS,
+  createSampler,
+  type Sampler,
+  type SamplerOptions,
+  type SamplingDecision,
+  type SamplingReason,
+} from './core/sampler';
+
+export {
+  buildSpanRecord,
+  executeWithSpan,
+  type CpuTimeReader,
+  type SpanRecordBuildInput,
+  type WithSpanRuntime,
+} from './core/span-record';
+
 export { createTelemetry, telemetry } from './core/telemetry';
+
+export {
+  DEFAULT_TRACE_STREAM_MAX_CLIENTS,
+  DEFAULT_TRACE_STREAM_RING_SIZE,
+  createTraceStreamHub,
+  type TraceStreamHub,
+  type TraceStreamOptions,
+} from './core/trace-stream';
 
 export {
   defaultTimeGetter,

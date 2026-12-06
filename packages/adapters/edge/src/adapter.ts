@@ -63,6 +63,9 @@ interface EdgeExtras {
   env?: unknown;
 }
 
+const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+const TELEMETRY_FLUSH_KEY = Symbol.for('nr.telemetryFlush');
+
 function createEdgeRunner(
   app: Application,
   options: FetchHandlerOptions
@@ -71,22 +74,53 @@ function createEdgeRunner(
   const timeout = options.timeout ?? DEFAULT_EDGE_TIMEOUT_MS;
   const timeoutSource = options.timeout === undefined ? 'default' : 'explicit options.timeout';
 
-  return createWebRunner(app, {
+  const runner = createWebRunner<EdgeContext, EdgeExtras>(app, {
     label: 'edge',
     timeout,
     timeoutWarningSource: timeoutSource,
     markRunning: true,
-    makeContext: (request, extras) =>
-      createEdgeContext(
+    makeContext: (request, extras) => {
+      const t0 =
+        app.telemetryObserver !== undefined
+          ? typeof performance !== 'undefined' && typeof performance.now === 'function'
+            ? performance.now()
+            : Date.now()
+          : -1;
+      const ctx = createEdgeContext(
         request,
         extras.executionContext,
         proxy,
         extras.env,
         app.isProduction,
         options.platform
-      ),
+      );
+      if (t0 >= 0) {
+        (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = t0;
+      }
+      return ctx;
+    },
     onError: options.onError,
   });
+
+  const obs = app.telemetryObserver as (Record<symbol, unknown> | undefined);
+  const flushFn = obs !== undefined ? (obs[TELEMETRY_FLUSH_KEY] as (() => Promise<unknown>) | undefined) : undefined;
+  if (typeof flushFn !== 'function') {
+    return runner;
+  }
+
+  return (request: Request, extras: EdgeExtras): Response | Promise<Response> => {
+    const res = runner(request, extras);
+    if (extras.executionContext && typeof extras.executionContext.waitUntil === 'function') {
+      if (res instanceof Promise) {
+        return res.then((r) => {
+          extras.executionContext!.waitUntil(flushFn());
+          return r;
+        });
+      }
+      extras.executionContext.waitUntil(flushFn());
+    }
+    return res;
+  };
 }
 
 export type CloudflareFetchHandler<Env = Record<string, unknown>> = (

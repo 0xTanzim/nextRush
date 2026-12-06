@@ -24,6 +24,7 @@ import {
 } from './route-compiler.js';
 import {
   ROUTE_CONTEXT,
+  ROUTE_METADATA,
   type AppLike,
   type ApplicationGraph,
   type AsyncModuleInput,
@@ -564,10 +565,14 @@ function finalizeRegistration(
     }
   }
   const compiledRoutes: CompiledRoute[] = [];
+  const pendingRebinds: {
+    readonly box: { handler: CompiledRoute['handler'] };
+    readonly compileInput: Omit<Parameters<typeof compileRoute>[0], 'telemetryObserver'>;
+  }[] = [];
 
   for (const { meta, moduleName } of controllers) {
     for (const route of meta.routes) {
-      const compiledRoute = compileRoute({
+      const compileInput = {
         controllerMeta: meta,
         route,
         compiled,
@@ -577,6 +582,10 @@ function finalizeRegistration(
         appFilters,
         globalPrefix,
         moduleName,
+      };
+      const compiledRoute = compileRoute({
+        ...compileInput,
+        telemetryObserver: app.telemetryObserver,
       });
 
       const existingOwner = seenRoutes.get(compiledRoute.key);
@@ -589,9 +598,37 @@ function finalizeRegistration(
       }
       seenRoutes.set(compiledRoute.key, compiledRoute.controllerName);
 
-      mountRoute(app, compiledRoute.method, compiledRoute.path, compiledRoute.handler);
+      if (app.telemetryObserver === undefined) {
+        const box = { handler: compiledRoute.handler };
+        pendingRebinds.push({ box, compileInput });
+        const rebindHandler: CompiledRoute['handler'] = (ctx) => box.handler(ctx);
+        if (compiledRoute.handler[ROUTE_METADATA] !== undefined) {
+          rebindHandler[ROUTE_METADATA] = compiledRoute.handler[ROUTE_METADATA];
+        }
+        mountRoute(app, compiledRoute.method, compiledRoute.path, rebindHandler);
+      } else {
+        mountRoute(app, compiledRoute.method, compiledRoute.path, compiledRoute.handler);
+      }
       compiledRoutes.push(compiledRoute);
     }
+  }
+
+const CLASS_REBIND_KEY = Symbol.for('nr.classRebind');
+
+  if (pendingRebinds.length > 0) {
+    const appRec = app as unknown as Record<symbol, (() => void) | undefined>;
+    const prevRebind = appRec[CLASS_REBIND_KEY];
+    appRec[CLASS_REBIND_KEY] = () => {
+      prevRebind?.();
+      const obs = app.telemetryObserver;
+      if (obs === undefined) return;
+      for (const entry of pendingRebinds) {
+        entry.box.handler = compileRoute({
+          ...entry.compileInput,
+          telemetryObserver: obs,
+        }).handler;
+      }
+    };
   }
 
   let lifecycleWiredToApp = false;

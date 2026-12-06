@@ -66,7 +66,13 @@ function runSecurityAudits(target: ApplicationBootTarget): void {
   }
 }
 
+const CLASS_REBIND_KEY = Symbol.for('nr.classRebind');
+
 export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
+  const rebindClassRoutes = (target as unknown as Record<symbol, (() => void) | undefined>)[CLASS_REBIND_KEY];
+  if (typeof rebindClassRoutes === 'function') {
+    rebindClassRoutes();
+  }
   if (target.router && (target._flags & 4) === 0) {
     const rootMiddleware = target.router.routes();
     target._rootRoutesMiddleware = rootMiddleware;

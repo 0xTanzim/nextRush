@@ -49,6 +49,8 @@ export interface ServerInstance {
   finished: Promise<void>;
 }
 
+const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+
 export function createHandler(
   app: Application,
   options: HandlerOptions = {}
@@ -59,7 +61,19 @@ export function createHandler(
     label: 'deno',
     timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
     logger: options.logger,
-    makeContext: (request, info) => createDenoContext(request, info, proxy),
+    makeContext: (request, info) => {
+      const t0 =
+        app.telemetryObserver !== undefined
+          ? typeof performance !== 'undefined' && typeof performance.now === 'function'
+            ? performance.now()
+            : Date.now()
+          : -1;
+      const ctx = createDenoContext(request, info, proxy);
+      if (t0 >= 0) {
+        (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = t0;
+      }
+      return ctx;
+    },
   });
 }
 

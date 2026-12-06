@@ -7,6 +7,7 @@ import type {
   RouteEntry,
   Router,
   SecurityAuditCheck,
+  TelemetryObserver,
   UniversalFetchHandler,
 } from '@nextrush/types';
 import { SECURITY_AUDIT } from '@nextrush/types';
@@ -24,6 +25,7 @@ import type {
   ErrorHandler,
   ListenCallback,
   Routable,
+  TelemetryAttachment,
 } from './application-types';
 import {
   NOOP_LOGGER,
@@ -41,7 +43,30 @@ export {
   type ErrorHandler,
   type ListenCallback,
   type Routable,
+  type TelemetryAttachment,
 };
+
+const TELEMETRY_OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
+const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
+const TELEMETRY_SHUTDOWN_TIMEOUT_MS = 2500;
+
+function runBoundedTelemetryShutdown(shutdownFn: () => Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, TELEMETRY_SHUTDOWN_TIMEOUT_MS);
+    if (typeof timer === 'object' && timer !== null && typeof (timer as { unref?: () => void }).unref === 'function') {
+      (timer as { unref: () => void }).unref();
+    }
+  });
+  return Promise.race([
+    Promise.resolve().then(() => shutdownFn()),
+    timeoutPromise,
+  ]).finally(() => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  });
+}
 
 export class Application {
   private readonly middlewareStack: Middleware[] = [];
@@ -52,6 +77,9 @@ export class Application {
   private readonly decorations = new Set<string>();
   /** @internal */
   _errorHandler: ErrorHandler | null = null;
+  /** @internal */
+  _telemetryObserver: TelemetryObserver | undefined;
+  private _telemetryShutdownRegistered = false;
 
   readonly logger: Logger;
   readonly options: ApplicationOptions;
@@ -80,6 +108,9 @@ export class Application {
     this.logger = options.logger ?? NOOP_LOGGER;
     this.router = options.router;
     this.container = options.container;
+    if (options.telemetry !== undefined) {
+      this._attachTelemetry(options.telemetry);
+    }
   }
 
   get isProduction(): boolean {
@@ -107,7 +138,46 @@ export class Application {
    * route handler returns.
    */
   get syncDispatchSafe(): boolean {
-    return this.middlewareStack.length === 1 && this.middlewareStack[0] === this._rootRoutesMiddleware;
+    return (
+      this._telemetryObserver === undefined &&
+      this.middlewareStack.length === 1 &&
+      this.middlewareStack[0] === this._rootRoutesMiddleware
+    );
+  }
+
+  get telemetryObserver(): TelemetryObserver | undefined {
+    return this._telemetryObserver;
+  }
+
+  setTelemetryObserver(observer: TelemetryObserver): this {
+    if ((this._flags & 2) !== 0) {
+      const err = new Error(
+        'Cannot attach telemetry observer after app.ready() has been called (TELEMETRY_ALREADY_SEALED).'
+      ) as Error & { code: string };
+      err.code = 'TELEMETRY_ALREADY_SEALED';
+      throw err;
+    }
+    this._telemetryObserver = observer;
+    return this;
+  }
+
+  private _wireTelemetryShutdown(shutdownFn: (() => Promise<void>) | undefined): void {
+    if (shutdownFn === undefined || this._telemetryShutdownRegistered) {
+      return;
+    }
+    this._telemetryShutdownRegistered = true;
+    this.onClose(() => runBoundedTelemetryShutdown(shutdownFn));
+  }
+
+  private _attachTelemetry(attachment: TelemetryAttachment): void {
+    if ('observer' in attachment && attachment.observer !== undefined) {
+      this.setTelemetryObserver(attachment.observer);
+      if (typeof attachment.shutdown === 'function') {
+        this._wireTelemetryShutdown(() => attachment.shutdown!());
+      }
+      return;
+    }
+    this.setTelemetryObserver(attachment as TelemetryObserver);
   }
 
   get extensionCount(): number {
@@ -129,6 +199,15 @@ export class Application {
         throw new TypeError('Middleware must be a function');
       }
       this.middlewareStack.push(mw);
+      const mwSym = mw as unknown as Partial<Record<symbol, unknown>>;
+      const detectedObserver = mwSym[TELEMETRY_OBSERVER_KEY] as TelemetryObserver | undefined;
+      if (detectedObserver !== undefined && this._telemetryObserver === undefined) {
+        this.setTelemetryObserver(detectedObserver);
+      }
+      const detectedShutdown = mwSym[TELEMETRY_SHUTDOWN_KEY] as (() => Promise<void>) | undefined;
+      if (typeof detectedShutdown === 'function') {
+        this._wireTelemetryShutdown(detectedShutdown);
+      }
       const audit = (mw as Partial<Record<typeof SECURITY_AUDIT, SecurityAuditCheck>>)[
         SECURITY_AUDIT
       ];

@@ -31,7 +31,7 @@ export type PipelineStage =
 
 export interface TelemetryObserver {
   onRequestStart(ctx: Context, startNs: number): unknown;
-  onRouteMatched?(token: unknown, meta: RouteTelemetryMeta): void;
+  onRouteMatched?(token: unknown, routeId: number, routePattern: string, methodId: number): void;
   onStageStart?(token: unknown, stage: PipelineStage, name: string): unknown;
   onStageEnd?(token: unknown, stageToken: unknown, error?: unknown): void;
   onStreamFirstToken?(token: unknown, ttftMs: number): void;
@@ -92,6 +92,7 @@ export interface SamplingOptions {
   readonly slowRequestThresholdMs?: number;
   readonly alwaysSampleTiers?: readonly TenantTier[];
   readonly captureSampledCpuTime?: boolean;
+  readonly readCpuTimeUs?: () => number | undefined;
 }
 
 export interface TransportOptions {
@@ -265,6 +266,7 @@ export interface TelemetryInstance {
   snapshot(): TelemetrySnapshot;
   toPrometheus(options?: PrometheusFormatOptions): string;
   metricsHandler(options?: EndpointAuthOptions): RouteHandler;
+  traceStreamHandler(options?: EndpointAuthOptions): RouteHandler;
   withSpan<T>(
     name: string,
     fn: (span: ActiveSpan) => T | Promise<T>,

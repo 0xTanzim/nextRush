@@ -16,6 +16,7 @@ import {
   type HttpMethod as CoreHttpMethod,
   type RouteMetadata as CoreRouteMetadata,
   type StandardSchemaIssue,
+  type TelemetryObserver,
   type StandardSchemaResult,
   type StandardSchemaV1,
 } from '@nextrush/types';
@@ -105,6 +106,7 @@ export interface ExtensionLike {
 
 export interface AppLike {
   readonly container?: Container;
+  readonly telemetryObserver?: TelemetryObserver;
   readonly router?: {
     options?: ((path: string, handler: never) => unknown) | object;
   };

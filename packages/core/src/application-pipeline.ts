@@ -1,7 +1,14 @@
-import { RESOLVED_PROMISE, type Context, type Logger, type Middleware } from '@nextrush/types';
+import {
+  RESOLVED_PROMISE,
+  type Context,
+  type Logger,
+  type Middleware,
+  type TelemetryObserver,
+} from '@nextrush/types';
 import type { ApplicationOptions, ErrorHandler } from './application-types';
 import { writeDefaultErrorResponse, type DefaultErrorOptions } from './error-handler';
 import { composePipeline } from './middleware';
+import { compileInstrumentedApplicationCallback } from './telemetry-wrapper';
 
 export const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
 export const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');
@@ -11,6 +18,7 @@ export interface ApplicationPipelineState {
   readonly options: ApplicationOptions;
   readonly isProduction: boolean;
   readonly _errorHandler: ErrorHandler | null;
+  readonly _telemetryObserver?: TelemetryObserver;
   _defaultErrorOpts?: DefaultErrorOptions;
 }
 
@@ -124,6 +132,18 @@ export function compileApplicationCallback(
   rootRoutesMiddleware: Middleware | undefined,
   state: ApplicationPipelineState
 ): (ctx: Context) => Promise<void> {
+  if (state._telemetryObserver !== undefined) {
+    return compileInstrumentedApplicationCallback(
+      middlewareStack,
+      rootRoutesMiddleware,
+      state,
+      state._telemetryObserver,
+      SKIP_ON_BODYLESS,
+      handleApplicationError,
+      isDirectRouterMiddleware
+    );
+  }
+
   const warnDoubleResponse = !state.isProduction;
   const bodylessStack = middlewareStack.filter(
     (mw) => (mw as unknown as Record<symbol, boolean | undefined>)[SKIP_ON_BODYLESS] !== true

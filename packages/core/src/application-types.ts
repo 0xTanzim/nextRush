@@ -1,7 +1,22 @@
 import type { UniversalFetchOptions } from '@nextrush/runtime';
-import type { Container, Context, Logger, Middleware, ProxyTrust, Router } from '@nextrush/types';
+import type {
+  Container,
+  Context,
+  Logger,
+  Middleware,
+  ProxyTrust,
+  Router,
+  TelemetryObserver,
+} from '@nextrush/types';
 
 export type ErrorHandler = (error: Error, ctx: Context) => void | Promise<void>;
+
+export type TelemetryAttachment =
+  | TelemetryObserver
+  | {
+      readonly observer: TelemetryObserver;
+      readonly shutdown?: () => Promise<void>;
+    };
 
 export interface ApplicationOptions {
   /**
@@ -52,6 +67,8 @@ export interface ApplicationOptions {
    * Configures timeout and unhandled error handling across Web Platform runtimes.
    */
   fetch?: UniversalFetchOptions;
+
+  telemetry?: TelemetryAttachment;
 }
 
 export type ListenCallback = () => void;
@@ -72,4 +89,5 @@ export interface Routable {
    * falls back to a literal prefix test when this is absent.
    */
   matchesMountPrefix?(path: string, prefix: string): string | undefined;
+  getRoutes?(): readonly { readonly path?: string; readonly pattern?: string }[];
 }

@@ -1,13 +1,19 @@
-import type {
-  NDJSONStreamWriter,
-  SSEStreamOptions,
-  SSEStreamWriter,
-  StreamOptions,
-  StreamRun,
-  TextStreamWriter,
+import {
+  STREAM_OBSERVER_KEY,
+  type NDJSONStreamWriter,
+  type SSEStreamOptions,
+  type SSEStreamWriter,
+  type StreamOptions,
+  type StreamRun,
+  type TextStreamWriter,
 } from '@nextrush/types';
 import { StreamAbortedError } from './errors';
-import { STREAM_SINK_KEY, StreamController, type StreamSink } from './stream-controller';
+import {
+  STREAM_SINK_KEY,
+  StreamController,
+  type StreamSink,
+  type StreamTelemetryBridge,
+} from './stream-controller';
 import { NDJSONWriter, SSEWriter, TextWriter } from './writers';
 
 /**
@@ -54,6 +60,10 @@ function runStream<W>(
   }
 
   const controller = new StreamController(ctx.signal);
+  const streamObs = (ctx as unknown as Partial<Record<symbol, StreamTelemetryBridge>>)[STREAM_OBSERVER_KEY];
+  if (streamObs !== undefined) {
+    controller.attachTelemetry(streamObs);
+  }
   const writer = makeWriter(controller);
   const sinkFactory = (ctx as SinkCapableContext)[STREAM_SINK_KEY];
   const sink = sinkFactory !== undefined ? sinkFactory.call(ctx) : undefined;

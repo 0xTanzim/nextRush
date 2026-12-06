@@ -54,12 +54,14 @@ const here = dirname(fileURLToPath(import.meta.url));
 const srcRoot = join(here, '..');
 
 function collectCoreFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(dir)) {
-    if (entry === '__tests__' || entry === 'dist') continue;
-    const full = join(dir, entry);
+  const out: string[] = [join(dir, 'index.ts')];
+  const coreDir = join(dir, 'core');
+  for (const entry of readdirSync(coreDir)) {
+    const full = join(coreDir, entry);
     if (statSync(full).isDirectory()) {
-      out.push(...collectCoreFiles(full));
+      for (const sub of readdirSync(full)) {
+        if (sub.endsWith('.ts')) out.push(join(full, sub));
+      }
     } else if (entry.endsWith('.ts')) {
       out.push(full);
     }
@@ -75,8 +77,15 @@ describe('Public API surface (runtime exports)', () => {
       'CardinalityGuard',
       'DEFAULT_BAGGAGE_MAX_BYTES',
       'DEFAULT_BAGGAGE_MAX_ENTRIES',
+      'DEFAULT_DENIED_HEADERS',
+      'DEFAULT_DEV_SAMPLING_RATIO',
+      'DEFAULT_ERROR_SAMPLE_CAP_PER_SEC',
       'DEFAULT_HISTOGRAM_BOUNDS_MS',
       'DEFAULT_MAX_SERIES',
+      'DEFAULT_PROD_SAMPLING_RATIO',
+      'DEFAULT_SLOW_REQUEST_THRESHOLD_MS',
+      'DEFAULT_TRACE_STREAM_MAX_CLIENTS',
+      'DEFAULT_TRACE_STREAM_RING_SIZE',
       'DYNAMIC_OVERFLOW_ROUTE_ID',
       'HDR_MAX_VALUE_US',
       'HDR_MIN_VALUE_US',
@@ -85,8 +94,11 @@ describe('Public API surface (runtime exports)', () => {
       'HISTOGRAM_SLOT_U32_STRIDE',
       'HdrHistogram',
       'HistogramBank',
+      'MAX_ATTRIBUTE_LENGTH',
       'MIDDLEWARE_NAME_KEY',
       'OVERFLOW_SERIES_KEY',
+      'REDACTED_ERROR_VALUE',
+      'REDACTED_VALUE',
       'STREAM_OBSERVER_KEY',
       'TELEMETRY_CONTEXT_KEY',
       'TELEMETRY_OBSERVER_KEY',
@@ -97,11 +109,16 @@ describe('Public API surface (runtime exports)', () => {
       'UNMATCHED_ROUTE_PATTERN',
       'assertEndpointAuth',
       'bucketIndexForMs',
+      'buildSpanRecord',
       'createHdrHistogram',
       'createMetricsHandler',
+      'createRedactor',
+      'createSampler',
       'createTelemetry',
+      'createTraceStreamHub',
       'createTracedFetch',
       'defaultTimeGetter',
+      'executeWithSpan',
       'extractTraceContextFromHeaders',
       'formatPrometheusText',
       'formatTimingMs',

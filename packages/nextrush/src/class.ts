@@ -101,6 +101,8 @@ export const Redirect = cls.Redirect;
 export const Returns = cls.Returns;
 export const SetHeader = cls.SetHeader;
 export const SetMetadata = cls.SetMetadata;
+export const Span = cls.Span;
+export const Metric = cls.Metric;
 export const Summary = cls.Summary;
 export const Tags = cls.Tags;
 export const UseGuard = cls.UseGuard;
@@ -149,6 +151,8 @@ export type {
   Interceptor,
   InterceptorFn,
   InterceptorInput,
+  MetricDecoratorOptions,
+  MetricMetadata,
   MiddlewareFn,
   ModuleInput,
   ModuleInspection,
@@ -171,6 +175,8 @@ export type {
   RouteMetadata,
   RouteOptions,
   RouteValidationConfig,
+  SpanDecoratorOptions,
+  SpanMetadata,
   StandardSchemaIssue,
   StandardSchemaResult,
   StandardSchemaV1,

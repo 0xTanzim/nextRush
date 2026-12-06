@@ -1,14 +1,19 @@
 import { RESOLVED_PROMISE, type Context, type Middleware, type RouteHandler } from '@nextrush/types';
 
 import { CardinalityGuard } from './cardinality-guard';
-import { createMetricsHandler, getTraceContext, setTraceContext } from './endpoints';
+import { createMetricsHandler, setTraceContext } from './endpoints';
 import { TelemetryConfigError } from './errors';
 import { formatPrometheusText } from './formatters';
 import { HdrHistogram } from './hdr-histogram';
 import { DEFAULT_HISTOGRAM_BOUNDS_MS, HistogramBank } from './histogram-bank';
+import { createRedactor } from './redactor';
+import { createSampler } from './sampler';
+import { buildSpanRecord, executeWithSpan } from './span-record';
 import { formatTimingMs, sanitizeTimingMetricName } from './timing-headers';
+import { createTraceStreamHub } from './trace-stream';
 import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
+  TELEMETRY_CONTEXT_KEY,
   TELEMETRY_OBSERVER_KEY,
   UNMATCHED_ROUTE_ID,
   UNMATCHED_ROUTE_PATTERN,
@@ -20,10 +25,10 @@ import {
   type EndpointAuthOptions,
   type FlushResult,
   type MetricLabels,
+  type PipelineStage,
   type PrometheusFormatOptions,
   type RouteMetricSnapshot,
   type RouteTelemetryMeta,
-  type SpanExportRecord,
   type SpanOptions,
   type TelemetryInstance,
   type TelemetryObserver,
@@ -33,19 +38,31 @@ import {
 } from './types';
 import {
   extractTraceContextFromHeaders,
-  generateSpanId,
   validateBaggagePolicy,
 } from './w3c-codec';
 
 const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
+const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
+const TELEMETRY_FLUSH_KEY = Symbol.for('nr.telemetryFlush');
 type StatusClass = (typeof STATUS_CLASSES)[number];
+
+interface StageToken {
+  readonly stage: PipelineStage;
+  readonly name: string;
+  readonly startMs: number;
+}
 
 interface RequestToken {
   readonly startMs: number;
-  readonly traceCtx: TraceContext;
+  readonly wallStartMs: number;
+  readonly cpuStartUs: number | undefined;
+  traceCtx: TraceContext;
   routeId: number;
   routePattern: string;
+  methodId: number;
   tier: string;
+  ttftMs: number | undefined;
+  streamTokens: number;
   ended: boolean;
 }
 
@@ -133,12 +150,20 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   const customHistograms = new Map<string, Map<string, HistogramEntry>>();
 
   const sinks = options.sinks ?? [];
+  const sampler = createSampler({
+    ...options.sampling,
+    environment: options.environment,
+    nowMs: monotonicNowMs,
+  });
+  const redactor = createRedactor(options.redaction);
+  const traceStream = createTraceStreamHub({ redactor });
+  const captureCpuTime = options.sampling?.captureSampledCpuTime === true;
+  const readCpuTimeUs = options.sampling?.readCpuTimeUs;
   const startWallMs = Date.now();
   const startMonoMs = monotonicNowMs();
   const clockClamped = detectClockClamped();
   let inFlight = 0;
   let droppedSpans = 0;
-  const errorStormThrottled = 0;
   let isShutdown = false;
 
   const slotIndexFor = (routeId: number, statusIdx: number, tierIdx: number): number => {
@@ -154,12 +179,24 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     return 'default';
   };
 
+  const emitSpan = (span: ReturnType<typeof buildSpanRecord>): void => {
+    traceStream.push(span);
+    for (const sink of sinks) {
+      try {
+        sink.onSpan?.(span);
+      } catch {
+        droppedSpans += 1;
+      }
+    }
+  };
+
   const finalizeRequest = (
     token: RequestToken,
     statusCode: number,
     reqBytes: number,
     resBytes: number,
     aborted: boolean,
+    error?: unknown,
   ): void => {
     if (token.ended) return;
     token.ended = true;
@@ -169,6 +206,14 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     const sIdx = statusClassIndex(statusCode, aborted);
     const tIdx = tierIndexMap.get(token.tier) ?? 0;
     const slot = slotIndexFor(token.routeId, sIdx, tIdx);
+    const isError = statusCode >= 500 || aborted || error !== undefined;
+
+    const decision = sampler.shouldPromoteTail({
+      alreadySampled: token.traceCtx.sampled,
+      isError,
+      durationMs,
+      tier: token.tier !== 'default' ? token.tier : undefined,
+    });
 
     activeRouteIds.add(token.routeId >= 0 && token.routeId < maxRoutes ? token.routeId : DYNAMIC_OVERFLOW_ROUTE_ID);
     bank.record(
@@ -176,30 +221,47 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       durationMs,
       reqBytes,
       resBytes,
-      token.traceCtx.sampled ? token.traceCtx.traceId : undefined,
-      token.traceCtx.sampled ? token.traceCtx.spanId : undefined,
+      decision.sampled ? token.traceCtx.traceId : undefined,
+      decision.sampled ? token.traceCtx.spanId : undefined,
     );
     hdr?.recordMs(durationMs);
 
-    if (sinks.length > 0 && token.traceCtx.sampled) {
-      const span: SpanExportRecord = {
-        traceId: token.traceCtx.traceId,
-        spanId: token.traceCtx.spanId,
-        ...(token.traceCtx.parentSpanId ? { parentSpanId: token.traceCtx.parentSpanId } : {}),
-        name: token.routePattern,
-        kind: 'SERVER',
-        startTimeMs: Date.now() - durationMs,
-        durationMs,
-        statusCode,
-        error: statusCode >= 500 || aborted,
+    if (decision.sampled && (sinks.length > 0 || traceStream.clientCount > 0)) {
+      const attrs: Record<string, string | number | boolean> = {
+        'http.route': token.routePattern,
+        'http.response.status_code': statusCode,
+        'nextrush.sampling.reason': decision.reason,
       };
-      for (const sink of sinks) {
-        try {
-          sink.onSpan?.(span);
-        } catch {
-          droppedSpans += 1;
+      if (token.ttftMs !== undefined) {
+        attrs['nextrush.stream.ttft_ms'] = token.ttftMs;
+      }
+      if (token.streamTokens > 0) {
+        attrs['nextrush.stream.tokens'] = token.streamTokens;
+      }
+      if (token.cpuStartUs !== undefined) {
+        const cpuEndUs = readCpuTimeUs?.();
+        if (cpuEndUs !== undefined && cpuEndUs >= token.cpuStartUs) {
+          attrs['thread.cpu_time_us'] = Math.round(cpuEndUs - token.cpuStartUs);
         }
       }
+      if (error !== undefined) {
+        attrs['exception.message'] =
+          error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown error';
+      }
+      const span = buildSpanRecord({
+        traceId: token.traceCtx.traceId,
+        spanId: token.traceCtx.spanId,
+        parentSpanId: token.traceCtx.parentSpanId,
+        name: token.routePattern,
+        kind: 'SERVER',
+        startTimeMs: token.wallStartMs,
+        durationMs,
+        statusCode,
+        error: isError,
+        attributes: attrs,
+        redactor,
+      });
+      emitSpan(span);
     }
   };
 
@@ -207,36 +269,114 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     onRequestStart(ctx: Context, startNs: number): RequestToken {
       inFlight += 1;
       const startMs = startNs > 0 ? startNs / 1_000_000 : monotonicNowMs();
-      const traceCtx = extractTraceContextFromHeaders(
+      const wallStartMs = Date.now();
+      const tier = resolveTierName(ctx);
+      let traceCtx = extractTraceContextFromHeaders(
         ctx.get('traceparent'),
         ctx.get('tracestate'),
         ctx.get('baggage'),
         options.baggage,
         ctx,
       );
+      const headDecision = sampler.shouldSampleHead(traceCtx, tier !== 'default' ? tier : undefined);
+      if (headDecision.sampled !== traceCtx.sampled) {
+        traceCtx = {
+          ...traceCtx,
+          sampled: headDecision.sampled,
+          traceFlags: headDecision.sampled ? traceCtx.traceFlags | 0x01 : traceCtx.traceFlags & ~0x01,
+        };
+      }
       setTraceContext(ctx, traceCtx);
 
       if (options.exposeTraceIdHeader) {
         ctx.set('X-Trace-Id', traceCtx.traceId);
       }
 
+      const cpuStartUs = traceCtx.sampled && captureCpuTime ? readCpuTimeUs?.() : undefined;
+
       return {
         startMs,
+        wallStartMs,
+        cpuStartUs,
         traceCtx,
         routeId: UNMATCHED_ROUTE_ID,
         routePattern: UNMATCHED_ROUTE_PATTERN,
-        tier: resolveTierName(ctx),
+        methodId: 0,
+        tier,
+        ttftMs: undefined,
+        streamTokens: 0,
         ended: false,
       };
     },
 
-    onRouteMatched(rawToken: unknown, meta: RouteTelemetryMeta): void {
+    onRouteMatched(
+      rawToken: unknown,
+      routeIdOrMeta: number | RouteTelemetryMeta,
+      routePatternArg?: string,
+      methodIdArg?: number,
+    ): void {
       const token = rawToken as RequestToken | undefined;
       if (!token) return;
-      const boundedId = meta.routeId >= 0 && meta.routeId < maxRoutes ? meta.routeId : DYNAMIC_OVERFLOW_ROUTE_ID;
+      const routeId = typeof routeIdOrMeta === 'number' ? routeIdOrMeta : routeIdOrMeta.routeId;
+      const routePattern =
+        typeof routeIdOrMeta === 'number' ? (routePatternArg ?? UNMATCHED_ROUTE_PATTERN) : routeIdOrMeta.routePattern;
+      const methodId = typeof routeIdOrMeta === 'number' ? (methodIdArg ?? 0) : routeIdOrMeta.methodId;
+      const boundedId = routeId >= 0 && routeId < maxRoutes ? routeId : DYNAMIC_OVERFLOW_ROUTE_ID;
       token.routeId = boundedId;
-      token.routePattern = meta.routePattern;
-      routePatterns.set(boundedId, meta.routePattern);
+      token.routePattern = routePattern;
+      token.methodId = methodId;
+      routePatterns.set(boundedId, routePattern);
+    },
+
+    onStageStart(rawToken: unknown, stage: PipelineStage, name: string): StageToken | undefined {
+      const token = rawToken as RequestToken | undefined;
+      if (!token || !token.traceCtx.sampled) return undefined;
+      return {
+        stage,
+        name,
+        startMs: monotonicNowMs(),
+      };
+    },
+
+    onStageEnd(rawToken: unknown, rawStageToken: unknown, error?: unknown): void {
+      const token = rawToken as RequestToken | undefined;
+      const stageToken = rawStageToken as StageToken | undefined;
+      if (!token || !stageToken || !token.traceCtx.sampled) return;
+      if (sinks.length === 0 && traceStream.clientCount === 0) return;
+      const durationMs = Math.max(0, monotonicNowMs() - stageToken.startMs);
+      const attrs: Record<string, string | number | boolean> = {
+        'nextrush.stage': stageToken.stage,
+      };
+      if (error !== undefined) {
+        attrs['exception.message'] =
+          error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown error';
+      }
+      const span = buildSpanRecord({
+        traceId: token.traceCtx.traceId,
+        spanId: `${token.traceCtx.spanId.slice(0, 8)}${Math.floor(stageToken.startMs * 1000).toString(16).slice(-8).padStart(8, '0')}`,
+        parentSpanId: token.traceCtx.spanId,
+        name: `${stageToken.stage}:${stageToken.name}`,
+        kind: 'INTERNAL',
+        startTimeMs: Date.now() - durationMs,
+        durationMs,
+        statusCode: error !== undefined ? 500 : 200,
+        error: error !== undefined,
+        attributes: attrs,
+        redactor,
+      });
+      emitSpan(span);
+    },
+
+    onStreamFirstToken(rawToken: unknown, ttftMs: number): void {
+      const token = rawToken as RequestToken | undefined;
+      if (!token || token.ttftMs !== undefined) return;
+      token.ttftMs = ttftMs;
+    },
+
+    onStreamTokens(rawToken: unknown, count: number): void {
+      const token = rawToken as RequestToken | undefined;
+      if (!token || count <= 0) return;
+      token.streamTokens += count;
     },
 
     onRequestEnd(
@@ -245,10 +385,11 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       reqBytes: number,
       resBytes: number,
       aborted: boolean,
+      error?: unknown,
     ): void {
       const token = rawToken as RequestToken | undefined;
       if (!token) return;
-      finalizeRequest(token, statusCode, reqBytes, resBytes, aborted);
+      finalizeRequest(token, statusCode, reqBytes, resBytes, aborted, error);
     },
   };
 
@@ -257,14 +398,19 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
     middleware(): Middleware {
       const mw = ((ctx: Context, next?: () => Promise<void>): Promise<void> => {
-        const token = observer.onRequestStart(ctx, monotonicNowMs() * 1_000_000) as RequestToken;
-        const rp = (ctx as unknown as { readonly routePattern?: string }).routePattern;
-        if (typeof rp === 'string' && rp.length > 0) {
-          observer.onRouteMatched?.(token, {
-            routeId: UNMATCHED_ROUTE_ID,
-            routePattern: rp,
-            methodId: 0,
-          });
+        const carrier = (ctx as unknown as Record<symbol, { readonly observer?: unknown; readonly token?: RequestToken } | undefined>)[
+          TELEMETRY_CONTEXT_KEY
+        ];
+        const managedByCore = carrier?.observer === observer;
+        const token = managedByCore
+          ? carrier.token!
+          : (observer.onRequestStart(ctx, monotonicNowMs() * 1_000_000) as RequestToken);
+
+        if (!managedByCore) {
+          const rp = (ctx as unknown as { readonly routePattern?: string }).routePattern;
+          if (typeof rp === 'string' && rp.length > 0) {
+            observer.onRouteMatched?.(token, UNMATCHED_ROUTE_ID, rp, 0);
+          }
         }
 
         const finish = (aborted: boolean): void => {
@@ -275,7 +421,9 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
             const existing = ctx.get('server-timing');
             ctx.set('Server-Timing', existing ? `${existing}, ${val}` : val);
           }
-          finalizeRequest(token, ctx.status || 200, 0, 0, aborted);
+          if (!managedByCore) {
+            finalizeRequest(token, ctx.status || 200, 0, 0, aborted);
+          }
         };
 
         let res: unknown;
@@ -304,7 +452,8 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         );
       }) as unknown as Middleware;
 
-      (mw as unknown as Record<symbol, TelemetryObserver>)[TELEMETRY_OBSERVER_KEY] = observer;
+      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_OBSERVER_KEY] = observer;
+      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_SHUTDOWN_KEY] = () => instance.shutdown();
       return mw;
     },
 
@@ -384,7 +533,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         },
         selfTelemetry: {
           droppedSpans,
-          errorStormThrottled,
+          errorStormThrottled: sampler.errorStormThrottled,
           cardinalityOverflows: cardinalityGuard.overflowCount,
           activeSeries: cardinalityGuard.size,
           maxSeries: cardinalityGuard.maxSeries,
@@ -414,65 +563,31 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       });
     },
 
+    traceStreamHandler(authOptions?: EndpointAuthOptions): RouteHandler {
+      return traceStream.handler({
+        environment: options.environment,
+        ...authOptions,
+      });
+    },
+
     async withSpan<T>(
       name: string,
       fn: (span: ActiveSpan) => T | Promise<T>,
       spanOptions?: SpanOptions,
     ): Promise<T> {
-      const parent = getTraceContext(spanOptions?.ctx);
-      const traceId = parent?.traceId ?? generateSpanId() + generateSpanId();
-      const spanId = generateSpanId();
-      const startMs = monotonicNowMs();
-      const attrs: Record<string, string | number | boolean> = { ...(spanOptions?.attributes ?? {}) };
-      let hasError = false;
-      let ended = false;
-
-      const span: ActiveSpan = {
-        traceId,
-        spanId,
-        setAttribute(key, value) {
-          attrs[key] = value;
+      return executeWithSpan(name, fn, spanOptions, {
+        sinks,
+        redactor,
+        nowMs: monotonicNowMs,
+        captureSampledCpuTime: captureCpuTime,
+        readCpuTimeUs,
+        onSpan: (span) => {
+          traceStream.push(span);
         },
-        recordException(err) {
-          hasError = true;
-          attrs['exception.message'] = err instanceof Error ? err.message : String(err);
+        onDrop: () => {
+          droppedSpans += 1;
         },
-        end() {
-          if (ended) return;
-          ended = true;
-          const durationMs = Math.max(0, monotonicNowMs() - startMs);
-          if (sinks.length > 0 && (parent?.sampled ?? true)) {
-            const record: SpanExportRecord = {
-              traceId,
-              spanId,
-              ...(parent?.spanId ? { parentSpanId: parent.spanId } : {}),
-              name,
-              kind: spanOptions?.kind ?? 'INTERNAL',
-              startTimeMs: Date.now() - durationMs,
-              durationMs,
-              statusCode: hasError ? 500 : 200,
-              error: hasError,
-              attributes: attrs,
-            };
-            for (const sink of sinks) {
-              try {
-                sink.onSpan?.(record);
-              } catch {
-                droppedSpans += 1;
-              }
-            }
-          }
-        },
-      };
-
-      try {
-        return await fn(span);
-      } catch (err) {
-        span.recordException(err);
-        throw err;
-      } finally {
-        span.end();
-      }
+      });
     },
 
     counter(name: string, _opts?: CustomMetricOptions): BoundedCounter {
@@ -572,6 +687,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     async shutdown(): Promise<void> {
       if (isShutdown) return;
       isShutdown = true;
+      traceStream.closeAll();
       for (const sink of sinks) {
         if (typeof sink.shutdown === 'function') {
           try {
@@ -583,6 +699,8 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       }
     },
   };
+
+  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_FLUSH_KEY] = () => instance.flush();
 
   return instance;
 }

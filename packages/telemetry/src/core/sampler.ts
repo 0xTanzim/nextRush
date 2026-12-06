@@ -1,0 +1,172 @@
+import { isProductionEnvironment } from './errors';
+import type { SamplingOptions, TenantTier, TraceContext } from './types';
+
+export const DEFAULT_PROD_SAMPLING_RATIO = 0.01;
+export const DEFAULT_DEV_SAMPLING_RATIO = 1.0;
+export const DEFAULT_ERROR_SAMPLE_CAP_PER_SEC = 100;
+export const DEFAULT_SLOW_REQUEST_THRESHOLD_MS = 500;
+
+export type SamplingReason = 'head' | 'parent' | 'tier' | 'error' | 'slow' | 'throttled' | 'dropped';
+
+export interface SamplingDecision {
+  readonly sampled: boolean;
+  readonly reason: SamplingReason;
+}
+
+export interface SamplerOptions extends SamplingOptions {
+  readonly environment?: string;
+  readonly nowMs?: () => number;
+  readonly random?: () => number;
+}
+
+export interface Sampler {
+  readonly ratio: number;
+  readonly errorSampleCapPerSec: number;
+  readonly slowRequestThresholdMs: number;
+  readonly errorStormThrottled: number;
+  shouldSampleHead(traceCtx: TraceContext, tier?: TenantTier): SamplingDecision;
+  shouldPromoteTail(params: {
+    readonly alreadySampled: boolean;
+    readonly isError: boolean;
+    readonly durationMs: number;
+    readonly tier?: TenantTier;
+  }): SamplingDecision;
+  reset(): void;
+}
+
+class TokenBucket {
+  private readonly capacity: number;
+  private readonly refillPerMs: number;
+  private tokens: number;
+  private lastRefillMs: number;
+
+  constructor(capPerSec: number, nowMs: number) {
+    this.capacity = Math.max(0, capPerSec);
+    this.refillPerMs = this.capacity / 1000;
+    this.tokens = this.capacity;
+    this.lastRefillMs = nowMs;
+  }
+
+  tryConsume(nowMs: number): boolean {
+    if (this.capacity <= 0) return false;
+    const elapsed = Math.max(0, nowMs - this.lastRefillMs);
+    if (elapsed > 0) {
+      this.tokens = Math.min(this.capacity, this.tokens + elapsed * this.refillPerMs);
+      this.lastRefillMs = nowMs;
+    }
+    if (this.tokens >= 1) {
+      this.tokens -= 1;
+      return true;
+    }
+    return false;
+  }
+
+  reset(nowMs: number): void {
+    this.tokens = this.capacity;
+    this.lastRefillMs = nowMs;
+  }
+}
+
+function clampRatio(value: number | undefined, fallback: number): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  if (value <= 0) return 0;
+  if (value >= 1) return 1;
+  return value;
+}
+
+export function createSampler(options: SamplerOptions = {}): Sampler {
+  const isProd = isProductionEnvironment(options.environment);
+  const ratio = clampRatio(options.ratio, isProd ? DEFAULT_PROD_SAMPLING_RATIO : DEFAULT_DEV_SAMPLING_RATIO);
+  const alwaysSampleErrors = options.alwaysSampleErrors ?? true;
+  const errorSampleCapPerSec = Math.max(
+    0,
+    Math.floor(options.errorSampleCapPerSec ?? DEFAULT_ERROR_SAMPLE_CAP_PER_SEC),
+  );
+  const slowRequestThresholdMs = Math.max(
+    0,
+    options.slowRequestThresholdMs ?? DEFAULT_SLOW_REQUEST_THRESHOLD_MS,
+  );
+  const alwaysTiers = new Set<TenantTier>(options.alwaysSampleTiers ?? []);
+  const nowFn =
+    options.nowMs ??
+    (() =>
+      typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function'
+        ? globalThis.performance.now()
+        : Date.now());
+  const randomFn = options.random ?? Math.random;
+
+  const hasReservedTiers = alwaysTiers.size > 0;
+  const tierSliceRatio = hasReservedTiers ? 0.2 : 0;
+  const reservedPerTierCap = hasReservedTiers
+    ? Math.max(1, Math.floor((errorSampleCapPerSec * tierSliceRatio) / alwaysTiers.size))
+    : 0;
+  const sharedCap = Math.max(0, errorSampleCapPerSec - reservedPerTierCap * alwaysTiers.size);
+
+  const sharedBucket = new TokenBucket(sharedCap, nowFn());
+  const tierBuckets = new Map<TenantTier, TokenBucket>();
+  for (const tier of alwaysTiers) {
+    tierBuckets.set(tier, new TokenBucket(reservedPerTierCap, nowFn()));
+  }
+
+  let throttledCount = 0;
+
+  return {
+    ratio,
+    errorSampleCapPerSec,
+    slowRequestThresholdMs,
+    get errorStormThrottled(): number {
+      return throttledCount;
+    },
+
+    shouldSampleHead(traceCtx: TraceContext, tier?: TenantTier): SamplingDecision {
+      if (tier !== undefined && alwaysTiers.has(tier)) {
+        return { sampled: true, reason: 'tier' };
+      }
+      if (traceCtx.parentSpanId !== undefined) {
+        return { sampled: traceCtx.sampled, reason: traceCtx.sampled ? 'parent' : 'dropped' };
+      }
+      if (ratio >= 1) {
+        return { sampled: true, reason: 'head' };
+      }
+      if (ratio <= 0) {
+        return { sampled: false, reason: 'dropped' };
+      }
+      const sampled = randomFn() < ratio;
+      return { sampled, reason: sampled ? 'head' : 'dropped' };
+    },
+
+    shouldPromoteTail(params): SamplingDecision {
+      if (params.alreadySampled) {
+        return { sampled: true, reason: 'head' };
+      }
+      if (params.tier !== undefined && alwaysTiers.has(params.tier)) {
+        return { sampled: true, reason: 'tier' };
+      }
+      if (params.isError && alwaysSampleErrors) {
+        const now = nowFn();
+        const tierBucket = params.tier !== undefined ? tierBuckets.get(params.tier) : undefined;
+        if (tierBucket?.tryConsume(now)) {
+          return { sampled: true, reason: 'error' };
+        }
+        if (sharedBucket.tryConsume(now)) {
+          return { sampled: true, reason: 'error' };
+        }
+        throttledCount += 1;
+        return { sampled: false, reason: 'throttled' };
+      }
+      if (params.durationMs >= slowRequestThresholdMs) {
+        return { sampled: true, reason: 'slow' };
+      }
+      return { sampled: false, reason: 'dropped' };
+    },
+
+    reset(): void {
+      const now = nowFn();
+      sharedBucket.reset(now);
+      for (const bucket of tierBuckets.values()) {
+        bucket.reset(now);
+      }
+      throttledCount = 0;
+    },
+  };
+}
