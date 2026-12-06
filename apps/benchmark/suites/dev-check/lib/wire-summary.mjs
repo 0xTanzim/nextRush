@@ -1,4 +1,4 @@
-import { median as medianOf } from '../../../src/stats.js';
+import { median as medianOf } from '../../../src/core/stats.js';
 
 export function summarizeWire(runs) {
   if (!Array.isArray(runs) || runs.length === 0) {

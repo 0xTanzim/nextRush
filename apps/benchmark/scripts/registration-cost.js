@@ -3,12 +3,12 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
-import { computeStats } from '../src/stats.js';
-import { RESULTS_DIR } from '../src/paths.js';
-import { logHeader, logResult, logStep } from '../src/logging.js';
-import { parseArgs } from '../src/args.js';
-import { ensureDir, saveResults } from '../src/fsx.js';
-import { timestamp } from '../src/time.js';
+import { computeStats } from '../src/core/stats.js';
+import { RESULTS_DIR } from '../src/core/paths.js';
+import { logHeader, logResult, logStep } from '../src/core/logging.js';
+import { parseArgs } from '../src/core/args.js';
+import { ensureDir, saveResults } from '../src/core/fsx.js';
+import { timestamp } from '../src/core/time.js';
 
 const args = parseArgs();
 const scales = (args.scales ? String(args.scales).split(',') : ['1', '10', '100', '1000']).map(

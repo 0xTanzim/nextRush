@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appliesTo } from './budget-rules.mjs';
 import { coversRuntime } from './known-failures.mjs';
-import { hasBinary } from '../../../src/binary.js';
-import { wrapWithTaskset } from '../../../src/pinning.js';
-import { allocateDisjointPins } from '../../../src/system.js';
-import { appendTail, isPortListening, killProcessGroup, raceReady, spawnDetached } from '../../../src/process-supervisor.js';
+import { hasBinary } from '../../../src/core/binary.js';
+import { wrapWithTaskset } from '../../../src/exec/pinning.js';
+import { allocateDisjointPins } from '../../../src/exec/system.js';
+import { appendTail, isPortListening, killProcessGroup, raceReady, spawnDetached } from '../../../src/exec/process-supervisor.js';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-export { median } from '../../../src/stats.js';
+export { median } from '../../../src/core/stats.js';
 export const has = hasBinary;
 
 export function runtimeArgs(rt, file) {

@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url';
 
 import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../catalog/frameworks.js';
 import { SCENARIOS } from '../catalog/scenarios.js';
-import { mapConcurrent, pickPort, probeHttp, resolveFrameworkTargets } from '../src/http-probe.js';
+import { mapConcurrent, pickPort, probeHttp, resolveFrameworkTargets } from '../src/exec/http-probe.js';
 import {
   checkBacklogParity,
   checkFramingParity,
@@ -10,9 +10,9 @@ import {
   checkRequestBodyFidelity,
   normalizeContentType,
   readListenBacklog,
-} from '../src/parity.js';
-import { log, logError, logHeader, logStep } from '../src/logging.js';
-import { startServer, stopServer } from '../src/server.js';
+} from '../src/measure/parity.js';
+import { log, logError, logHeader, logStep } from '../src/core/logging.js';
+import { startServer, stopServer } from '../src/exec/server.js';
 
 const PROBE_CONCURRENCY = 4;
 

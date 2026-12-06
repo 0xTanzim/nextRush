@@ -2,12 +2,12 @@ import { execSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { hasBinary } from '../binary.js';
-import { WRK_GENERATED_DIR } from '../paths.js';
-import { execDetached } from '../process-supervisor.js';
-import { wrapWithTaskset } from '../pinning.js';
-import { formatBytes } from '../system.js';
-import { parseDuration } from '../time.js';
+import { hasBinary } from '../core/binary.js';
+import { WRK_GENERATED_DIR } from '../core/paths.js';
+import { execDetached } from '../exec/process-supervisor.js';
+import { wrapWithTaskset } from '../exec/pinning.js';
+import { formatBytes } from '../exec/system.js';
+import { parseDuration } from '../core/time.js';
 
 export function hasK6() {
   return hasBinary('k6');

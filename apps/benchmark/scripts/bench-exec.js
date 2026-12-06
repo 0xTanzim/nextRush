@@ -6,13 +6,13 @@ import {
   analyzeMemorySamples,
   analyzeSampleCoverage,
   MIN_SAMPLE_COVERAGE_PCT,
-} from '../src/metrics.js';
-import { MAX_CLIENT_CPU_BUSY_PCT, startCpuWindow } from '../src/cpu-busy.js';
-import { expandCpuList, resolveClientThreads } from '../src/system.js';
-import { cleanupGeneratedScripts } from '../src/tools/wrk.js';
-import { logWarn } from '../src/logging.js';
-import { parseDuration, sleep } from '../src/time.js';
-import { warmupConnectionsForScenario } from '../src/scenario-connections.js';
+} from '../src/measure/metrics.js';
+import { MAX_CLIENT_CPU_BUSY_PCT, startCpuWindow } from '../src/measure/cpu-busy.js';
+import { expandCpuList, resolveClientThreads } from '../src/exec/system.js';
+import { cleanupGeneratedScripts } from '../src/drivers/wrk.js';
+import { logWarn } from '../src/core/logging.js';
+import { parseDuration, sleep } from '../src/core/time.js';
+import { warmupConnectionsForScenario } from '../src/cli/scenario-connections.js';
 
 export function buildUrl(scenario, port) {
   return `http://${LISTEN_HOST}:${port}${scenario.path}`;

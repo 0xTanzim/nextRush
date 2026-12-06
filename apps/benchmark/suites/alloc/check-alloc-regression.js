@@ -3,11 +3,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { UsageError, parseArgsOrExit } from '../../src/args.js';
-import { compareAllocReports, resolveLatestHarnessFile } from '../../src/alloc-regression.js';
-import { RESULTS_DIR } from '../../src/paths.js';
-import { EXIT, allocFingerprint, diffFingerprints, formatMismatches, parseTolerance } from '../../src/regression-gate.js';
-import { logError, logHeader, logWarn, log } from '../../src/logging.js';
+import { UsageError, parseArgsOrExit } from '../../src/core/args.js';
+import { compareAllocReports, resolveLatestHarnessFile } from '../../src/gates/alloc-regression.js';
+import { RESULTS_DIR } from '../../src/core/paths.js';
+import { EXIT, allocFingerprint, diffFingerprints, formatMismatches, parseTolerance } from '../../src/gates/regression-gate.js';
+import { logError, logHeader, logWarn, log } from '../../src/core/logging.js';
 
 const DEFAULT_ALLOC_TOLERANCE = 0.05;
 

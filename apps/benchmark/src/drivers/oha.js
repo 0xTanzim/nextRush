@@ -1,10 +1,10 @@
 import { execSync } from 'node:child_process';
 
-import { hasBinary } from '../binary.js';
-import { execDetached } from '../process-supervisor.js';
-import { wrapWithTaskset } from '../pinning.js';
-import { formatBytes } from '../system.js';
-import { parseDuration } from '../time.js';
+import { hasBinary } from '../core/binary.js';
+import { execDetached } from '../exec/process-supervisor.js';
+import { wrapWithTaskset } from '../exec/pinning.js';
+import { formatBytes } from '../exec/system.js';
+import { parseDuration } from '../core/time.js';
 
 export function hasOha() {
   return hasBinary('oha');

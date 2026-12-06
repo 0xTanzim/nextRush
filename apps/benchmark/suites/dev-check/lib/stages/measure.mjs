@@ -5,8 +5,8 @@ import { has, median, runtimeArgs } from '../harness.mjs';
 import { rawRequest } from '../raw-http.mjs';
 import { summarizeWire } from '../wire-summary.mjs';
 import { WIRE_POST_BODY, parseWrkRps, wrkArgs, wrkPostScript } from '../wrk.mjs';
-import { wrapWithTaskset } from '../../../../src/pinning.js';
-import { allocateDisjointPins, checkCpuGovernorAndTurbo } from '../../../../src/system.js';
+import { wrapWithTaskset } from '../../../../src/exec/pinning.js';
+import { allocateDisjointPins, checkCpuGovernorAndTurbo } from '../../../../src/exec/system.js';
 
 export function stageBundle(ctx) {
   const deno = ctx.rt === 'deno';

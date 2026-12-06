@@ -1,6 +1,6 @@
 import { FRAMEWORKS } from '../../catalog/frameworks.js';
 import { SCENARIOS, getScenario } from '../../catalog/scenarios.js';
-import { median } from '../stats.js';
+import { median } from '../core/stats.js';
 import { bootstrapGeomean, bootstrapRatio, crossesOne, hashSeed } from './ratio.js';
 
 const round1 = (n) => Math.round(n * 10) / 10;

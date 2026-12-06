@@ -39,7 +39,7 @@
     "doctor": "node scripts/doctor.js",
     "bench:cloud": "node scripts/cloud-bench.js",
     "bench:compare:runs": "node scripts/compare-runs.js",
-    "test": "node --test src/__tests__/*.test.js suites/dev-check/lib/__tests__/*.test.mjs",
+    "test": "node --test 'src/__tests__/**/*.test.js' 'suites/dev-check/lib/__tests__/*.test.mjs'",
     "report:generate": "node scripts/generate-report.js",
     "report:regenerate-all": "node scripts/generate-report.js --all --history",
     "report:history": "node scripts/generate-report.js --history",

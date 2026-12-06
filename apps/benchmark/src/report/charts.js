@@ -10,7 +10,7 @@
  * label, so labels normalize `"` to `'` rather than emitting unparseable output.
  */
 
-import { parseLatencyToMs } from '../stats.js';
+import { parseLatencyToMs } from '../core/stats.js';
 
 const FENCE_OPEN = '```mermaid';
 const FENCE_CLOSE = '```';

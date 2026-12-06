@@ -6,13 +6,13 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
-import { parseArgsOrExit } from '../src/args.js';
-import { CliError, UsageError, exitWithError } from '../src/cli-error.js';
-import { bringUp, findExpiredRuns, tearDown } from '../src/cloud-lifecycle.js';
-import { buildCloudPlan, parsePricePerHour } from '../src/cloud-plan.js';
-import { buildAndRunScript, setupScript } from '../src/cloud-remote.js';
-import { EXIT } from '../src/exit-codes.js';
-import { REPO_ROOT, ROOT_DIR } from '../src/paths.js';
+import { parseArgsOrExit } from '../src/core/args.js';
+import { CliError, UsageError, exitWithError } from '../src/core/cli-error.js';
+import { bringUp, findExpiredRuns, tearDown } from '../src/cloud/cloud-lifecycle.js';
+import { buildCloudPlan, parsePricePerHour } from '../src/cloud/cloud-plan.js';
+import { buildAndRunScript, setupScript } from '../src/cloud/cloud-remote.js';
+import { EXIT } from '../src/core/exit-codes.js';
+import { REPO_ROOT, ROOT_DIR } from '../src/core/paths.js';
 
 const run = promisify(execFile);
 const COMMANDS = ['plan', 'up', 'start', 'status', 'fetch', 'down', 'sweep'];

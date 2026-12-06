@@ -4,15 +4,15 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { join, resolve } from 'node:path';
 
 import { generateArtifacts } from './report-md.js';
-import { readInstalledFrameworkVersions } from '../src/installed-versions.js';
-import { withRecomputedPublishable } from '../src/publishable.js';
+import { readInstalledFrameworkVersions } from '../src/exec/installed-versions.js';
+import { withRecomputedPublishable } from '../src/gates/publishable.js';
 import { buildHistory } from '../src/report/history.js';
-import { RESULTS_DIR as DEFAULT_RESULTS_DIR } from '../src/paths.js';
-import { ensureDir } from '../src/fsx.js';
-import { log, logError, logHeader, logStep } from '../src/logging.js';
-import { parseArgsOrExit } from '../src/args.js';
-import { EXIT } from '../src/exit-codes.js';
-import { validateStoredReport } from '../src/report-validation.js';
+import { RESULTS_DIR as DEFAULT_RESULTS_DIR } from '../src/core/paths.js';
+import { ensureDir } from '../src/core/fsx.js';
+import { log, logError, logHeader, logStep } from '../src/core/logging.js';
+import { parseArgsOrExit } from '../src/core/args.js';
+import { EXIT } from '../src/core/exit-codes.js';
+import { validateStoredReport } from '../src/report/report-validation.js';
 
 const FLAGS = {
   values: ['id', 'out', 'rank-at', 'results-dir'],

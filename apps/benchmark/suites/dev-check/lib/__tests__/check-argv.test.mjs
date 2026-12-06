@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { UsageError } from '../../../../src/args.js';
+import { UsageError } from '../../../../src/core/args.js';
 import { parseCheckArgv } from '../check-argv.mjs';
 
 test('no arguments selects the default stage set on bun', () => {

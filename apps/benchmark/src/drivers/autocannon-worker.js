@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { execDetached } from '../process-supervisor.js';
-import { wrapWithTaskset } from '../pinning.js';
-import { formatBytes } from '../system.js';
-import { parseDuration } from '../time.js';
+import { execDetached } from '../exec/process-supervisor.js';
+import { wrapWithTaskset } from '../exec/pinning.js';
+import { formatBytes } from '../exec/system.js';
+import { parseDuration } from '../core/time.js';
 
 const CHILD_SCRIPT = fileURLToPath(new URL('./autocannon-worker-thread.mjs', import.meta.url));
 

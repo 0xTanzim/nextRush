@@ -1,6 +1,6 @@
-import { DEFAULT_PERF_EVENTS } from '../src/perf-stat.js';
-import { connectionsForScenario } from '../src/scenario-connections.js';
-import { normalizeDurationArg, parseDuration, validateDriverDuration } from '../src/time.js';
+import { DEFAULT_PERF_EVENTS } from '../src/measure/perf-stat.js';
+import { connectionsForScenario } from '../src/cli/scenario-connections.js';
+import { normalizeDurationArg, parseDuration, validateDriverDuration } from '../src/core/time.js';
 
 function resolveDuration({ cli, cliFlag, env, envName, fallback, allowZero = false }) {
   if (cli !== undefined) return validateDriverDuration(normalizeDurationArg(cli), { flag: cliFlag, allowZero, shown: cli });

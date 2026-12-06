@@ -3,12 +3,12 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
-import { computeStats } from '../../src/stats.js';
-import { RESULTS_DIR } from '../../src/paths.js';
-import { logError, logHeader, logResult, logStep, logWarn } from '../../src/logging.js';
-import { parseArgs } from '../../src/args.js';
-import { ensureDir, saveResults } from '../../src/fsx.js';
-import { timestamp } from '../../src/time.js';
+import { computeStats } from '../../src/core/stats.js';
+import { RESULTS_DIR } from '../../src/core/paths.js';
+import { logError, logHeader, logResult, logStep, logWarn } from '../../src/core/logging.js';
+import { parseArgs } from '../../src/core/args.js';
+import { ensureDir, saveResults } from '../../src/core/fsx.js';
+import { timestamp } from '../../src/core/time.js';
 
 const args = parseArgs();
 const runs = args.runs ? Number.parseInt(String(args.runs), 10) : 5;

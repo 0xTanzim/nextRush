@@ -1,0 +1,98 @@
+import { UsageError, CliError } from '../core/cli-error.js';
+import { EXIT } from '../core/exit-codes.js';
+import { MAX_HOST_LOAD_AVG_AT_START } from './publishable.js';
+
+export const PUBLISH_FORBIDDEN_FLAGS = Object.freeze([
+  'time', 'duration', 'runs', 'connections', 'warmup', 'scenario-warmup', 'cooldown', 'pause',
+  'no-validate', 'no-pin', 'pin', 'client-pin', 'perf', 'perf-events', 'trace-gc', 'shuffle',
+  'diagnostic-saturation', 'scenario', 'rate',
+]);
+
+export const PUBLISH_DEFAULT_PROFILE = 'modern';
+
+export function invocationBlockers(args, { profileName, baseProfile }) {
+  const blockers = [];
+  const offending = PUBLISH_FORBIDDEN_FLAGS.filter((flag) => args[flag] !== undefined);
+  if (offending.length > 0) {
+    const flags = offending.map((flag) => `--${flag}`).join(', ');
+    blockers.push({
+      code: 'E_PUBLISH_OVERRIDE',
+      message: `--publish does not accept ${flags}: they change what the run measures`,
+      fix: `Remove ${flags}, or drop --publish for an exploratory run.`,
+      exitCode: EXIT.USAGE,
+    });
+  }
+  if (baseProfile?.publishable !== true) {
+    blockers.push({
+      code: 'E_PUBLISH_PROFILE',
+      message: `--publish needs a publishable profile; "${profileName}" is not one`,
+      fix: 'Use --profile modern, standard or full.',
+      exitCode: EXIT.USAGE,
+    });
+  }
+  return blockers;
+}
+
+export function assertPublishInvocation(args, context) {
+  const [first] = invocationBlockers(args, context);
+  if (first) throw new UsageError(first.message, { code: first.code, fix: first.fix });
+}
+
+export function publishBlockers({ toolName, buildFreshness, environmentStart }) {
+  const blockers = [];
+
+  if (toolName === 'autocannon') {
+    blockers.push({
+      code: 'E_PUBLISH_TOOL',
+      message: 'autocannon is the in-repo fallback load driver and cannot back a published number',
+      fix: 'Install wrk (or pass --tool oha) and re-run.',
+      exitCode: EXIT.MISSING_TOOL,
+    });
+  }
+
+  if (!buildFreshness?.checked) {
+    blockers.push({
+      code: 'E_PUBLISH_BUILD_UNVERIFIED',
+      message: `build freshness could not be verified${buildFreshness?.error ? `: ${buildFreshness.error}` : ''}`,
+      fix: 'Run `pnpm build`, then re-run.',
+      exitCode: EXIT.ENVIRONMENT,
+    });
+  } else if (buildFreshness.staleCount > 0) {
+    blockers.push({
+      code: 'E_PUBLISH_STALE_BUILD',
+      message: `${buildFreshness.staleCount} package build(s) are older than their source: ${buildFreshness.stale.join(', ')}`,
+      fix: 'Run `pnpm build`, then re-run.',
+      exitCode: EXIT.ENVIRONMENT,
+    });
+  }
+
+  const load = environmentStart?.hostLoadAvg;
+  if (typeof load !== 'number' || !Number.isFinite(load)) {
+    blockers.push({
+      code: 'E_PUBLISH_HOST_LOAD',
+      message: 'host load average was not recorded, so a quiet host cannot be shown',
+      fix: 'Run on Linux/macOS where os.loadavg() is available.',
+      exitCode: EXIT.ENVIRONMENT,
+    });
+  } else if (load > MAX_HOST_LOAD_AVG_AT_START) {
+    blockers.push({
+      code: 'E_PUBLISH_HOST_LOAD',
+      message: `host 1-minute load average is ${load}, above the ${MAX_HOST_LOAD_AVG_AT_START} ceiling for a publishable run`,
+      fix: 'Stop competing work and wait for the load average to fall, then re-run.',
+      exitCode: EXIT.ENVIRONMENT,
+    });
+  }
+
+  return blockers;
+}
+
+export function publishBlockedError(blockers) {
+  const [first] = blockers;
+  return new CliError({
+    code: first.code,
+    message: blockers.map((blocker) => blocker.message).join('; '),
+    fix: first.fix,
+    exitCode: first.exitCode,
+    details: { blockers },
+  });
+}

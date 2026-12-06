@@ -1,6 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { appendTail, killProcessGroup, spawnDetached } from '../../../../src/process-supervisor.js';
+import { appendTail, killProcessGroup, spawnDetached } from '../../../../src/exec/process-supervisor.js';
 import { coversRuntime, findStaleExemptions } from '../known-failures.mjs';
 import { PROBES, registry } from '../probe-registry.mjs';
 import { rawRequest } from '../raw-http.mjs';

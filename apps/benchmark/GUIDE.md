@@ -108,7 +108,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 
 ### B. Add a Custom Load Driver
 1. Implement `{ id, binary, isAvailable, getVersion, run }` returning the normalized driver result (see `src/drivers/oha.js`).
-2. Register it in `src/drivers/index.js` (`registerDriver(...)`) and add its `id` to `KNOWN_TOOLS` in `src/run-options.js`.
+2. Register it in `src/drivers/index.js` (`registerDriver(...)`) and add its `id` to `KNOWN_TOOLS` in `src/cli/run-options.js`.
 
 ### C. Add a New Scenario
 1. Add the scenario definition to `SCENARIOS` in `catalog/scenarios.js`.
@@ -119,7 +119,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 
 ## 6. Fairness, CPU Pinning & Troubleshooting
 
-- **SMT-Disjoint Pinning (`src/system.js`):** On this 4C/8T CPU, pairs `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}` share physical cores. Auto-pinning places the server on `CPU 0` and the load generator on `CPUs 1,2,3` so client and server never contend on L1/L2 caches or SMT siblings.
+- **SMT-Disjoint Pinning (`src/exec/system.js`):** On this 4C/8T CPU, pairs `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}` share physical cores. Auto-pinning places the server on `CPU 0` and the load generator on `CPUs 1,2,3` so client and server never contend on L1/L2 caches or SMT siblings.
 - **CPU Governor Warning:** If `powersave` + Turbo Boost are active, `run.js` emits a pre-flight warning. For lowest variance on publishable sweeps, set `cpupower frequency-set -g performance` when root access is available.
 - **Port Busy / Zombie Protection:** `ProcessSupervisor` refuses to start if `127.0.0.1:PORT` is already accepting TCP connections, preventing silent zombie hijacking.
 - **IDE Memory Safety (`dev-check`):** `dev-check` writes all ephemeral `.js` bundles to `os.tmpdir()` and deletes them on exit so IDE file watchers never index 70k+ lines of bundled artifacts.
