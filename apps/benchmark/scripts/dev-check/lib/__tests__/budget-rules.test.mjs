@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -7,6 +9,7 @@ import {
   flattenRules,
   misexecutedRules,
   uncoveredRules,
+  validateEvidence,
   validateRules,
 } from '../budget-rules.mjs';
 
@@ -140,4 +143,75 @@ test('misexecutedRules flags a rule evaluated on a runtime it excludes', () => {
 test('the known runtime and stage vocabularies are exposed', () => {
   assert.deepEqual(RUNTIMES, ['bun', 'node', 'deno']);
   assert.deepEqual(STAGES, ['bundle', 'cold', 'inproc']);
+});
+
+const evidence = (over = {}) => ({
+  median: 0.87,
+  max: 0.92,
+  runs: 6,
+  at: '2026-12-06',
+  commit: '848bb669',
+  ...over,
+});
+
+const justified = (over = {}) =>
+  rule({
+    max: 1.2,
+    target: 1.0,
+    measured: evidence(),
+    reason: 'observed max 0.92 across 6 runs plus a 30% margin, rounded up to 0.05',
+    ...over,
+  });
+
+test('evidence: a rule backed by measurements and a reason is accepted', () => {
+  assert.deepEqual(validateEvidence(budgetsWith({ ok: justified() })), []);
+});
+
+test('evidence: a rule with no measurements is rejected', () => {
+  const errors = validateEvidence(budgetsWith({ bad: justified({ measured: undefined }) }));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /measured/);
+});
+
+test('evidence: a rule with no reason is rejected', () => {
+  for (const reason of [undefined, '', 'too short']) {
+    const errors = validateEvidence(budgetsWith({ bad: justified({ reason }) }));
+    assert.equal(errors.length, 1, `reason ${JSON.stringify(reason)}`);
+    assert.match(errors[0], /reason/);
+  }
+});
+
+test('evidence: fewer than five runs is not evidence', () => {
+  const errors = validateEvidence(budgetsWith({ bad: justified({ measured: evidence({ runs: 3 }) }) }));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /runs/);
+});
+
+test('evidence: the measurement date and commit must be recorded', () => {
+  assert.match(validateEvidence(budgetsWith({ bad: justified({ measured: evidence({ at: 'yesterday' }) }) }))[0], /at/);
+  assert.match(validateEvidence(budgetsWith({ bad: justified({ measured: evidence({ commit: '' }) }) }))[0], /commit/);
+});
+
+test('evidence: median cannot exceed the observed maximum', () => {
+  const errors = validateEvidence(budgetsWith({ bad: justified({ measured: evidence({ median: 1.5, max: 0.9 }) }) }));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /median/);
+});
+
+test('evidence: a budget that fails its own measurements is rejected', () => {
+  const errors = validateEvidence(budgetsWith({ bad: justified({ max: 0.9 }) }));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /fails its own measurement/);
+});
+
+test('evidence: a budget far above what was measured is not a gate and is rejected', () => {
+  const errors = validateEvidence(budgetsWith({ bad: justified({ max: 1.9 }) }));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /slack/);
+});
+
+test('evidence: the committed budgets.json is fully justified and passes both validators', () => {
+  const budgets = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'budgets.json'), 'utf8'));
+  assert.deepEqual(validateRules(budgets), []);
+  assert.deepEqual(validateEvidence(budgets), []);
 });

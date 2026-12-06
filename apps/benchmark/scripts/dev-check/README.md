@@ -26,7 +26,7 @@ Prerequisites: `bun` (bundler and default runtime), Node 22 or newer, `wrk` (onl
 
 ## Budgets
 
-`budgets.json` holds every gate. A rule declares the stage it applies to and the runtimes it applies to, and the gate refuses to evaluate a rule on a runtime it does not list. `bookkeeping` fails a run when an applicable rule was never evaluated by a stage that ran. `wire` reports a median and range as INFO rather than gating a noisy socket result.
+`budgets.json` holds every gate. A rule declares the stage it applies to and the runtimes it applies to, and the gate refuses to evaluate a rule on a runtime it does not list. `bookkeeping` fails a run when an applicable rule was never evaluated by a stage that ran, and when a rule has no `measured` evidence (median, max, at least 5 runs, date, commit) and a `reason`, has a `max` below its own measurements, or has a `max` more than 1.5x above them. `inproc` ratios are gated on Bun only: the Node stage compares arms with different request models and reports "not gated". `wire` reports a median and range as INFO rather than gating a noisy socket result.
 
 `knownFailures` maps a defect id to the runtimes it affects. The probe still runs and reports what it saw, but its failure does not fail the gate. Delete the id in the same change that fixes the defect: an id whose probes all pass fails the gate.
 

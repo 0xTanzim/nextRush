@@ -75,6 +75,50 @@ export function validateRules(budgets) {
   return errors;
 }
 
+const MIN_EVIDENCE_RUNS = 5;
+const MAX_SLACK = 1.5;
+const MIN_REASON_LENGTH = 20;
+
+function evidenceErrors(name, rule) {
+  const { measured, reason } = rule;
+  if (!isObject(measured)) return [`${name}: measured evidence is required ({ median, max, runs, at, commit })`];
+
+  const errors = [];
+  for (const field of ['median', 'max']) {
+    if (!isNumber(measured[field])) errors.push(`${name}: measured.${field} must be a finite number`);
+  }
+  if (!Number.isInteger(measured.runs) || measured.runs < MIN_EVIDENCE_RUNS) {
+    errors.push(`${name}: measured.runs must be an integer of at least ${MIN_EVIDENCE_RUNS}`);
+  }
+  if (typeof measured.at !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(measured.at)) {
+    errors.push(`${name}: measured.at must be a YYYY-MM-DD date`);
+  }
+  if (typeof measured.commit !== 'string' || measured.commit.length < 7) {
+    errors.push(`${name}: measured.commit must name the commit that was measured`);
+  }
+  if (typeof reason !== 'string' || reason.trim().length < MIN_REASON_LENGTH) {
+    errors.push(`${name}: reason must explain how max was derived (at least ${MIN_REASON_LENGTH} characters)`);
+  }
+  if (errors.length > 0) return errors;
+
+  if (measured.median > measured.max) {
+    errors.push(`${name}: measured.median ${measured.median} exceeds measured.max ${measured.max}`);
+  }
+  if (isNumber(rule.max)) {
+    if (rule.max < measured.max) {
+      errors.push(`${name}: max ${rule.max} fails its own measurement (observed ${measured.max})`);
+    } else if (rule.max > measured.max * MAX_SLACK) {
+      errors.push(`${name}: max ${rule.max} is slack: more than ${MAX_SLACK}x the observed ${measured.max}, so a real regression would pass`);
+    }
+  }
+  return errors;
+}
+
+/** Every rule must be backed by recorded measurements and must not be slack. */
+export function validateEvidence(budgets) {
+  return flattenRules(budgets).flatMap(({ name, rule }) => (isObject(rule) ? evidenceErrors(name, rule) : []));
+}
+
 /** Whether `rule` applies to the runtime under test. */
 export function appliesTo(rule, rt) {
   return Array.isArray(rule?.runtimes) && rule.runtimes.includes(rt);

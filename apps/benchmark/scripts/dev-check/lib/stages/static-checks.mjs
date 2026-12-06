@@ -3,6 +3,7 @@ import {
   flattenRules,
   misexecutedRules,
   uncoveredRules,
+  validateEvidence,
   validateRules,
 } from '../budget-rules.mjs';
 import { declaredIds, findOrphanIds } from '../known-failures.mjs';
@@ -21,7 +22,7 @@ export function stageBookkeeping(ctx) {
   const ids = declaredIds(knownFailures);
   const orphans = findOrphanIds(registry(), knownFailures);
 
-  const ruleErrors = validateRules(ctx.budgets);
+  const ruleErrors = [...validateRules(ctx.budgets), ...validateEvidence(ctx.budgets)];
   for (const error of ruleErrors) {
     ctx.row('FAIL', 'bookkeeping.budget-rules', error, 'fix budgets.json');
   }

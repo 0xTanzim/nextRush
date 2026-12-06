@@ -46,9 +46,9 @@ Exit code `1` means a budget failed or a probe failed that is not a known bug.
 
 | Stage | Time | Question it answers | Bad result means |
 | --- | --- | --- | --- |
-| `bundle` | ~5 s | How big is a hello-world bundle (NextRush vs Hono vs Fastify)? | A new import leaked into the entry (budget `hello-nextrush-root` ≤ 40 KB) |
+| `bundle` | ~5 s | How big is a hello-world bundle (NextRush vs Hono vs Fastify)? | A new import leaked into the entry (budget `hello-nextrush-root`: see `budgets.json`) |
 | `cold` | ~8 s | Process start → first response with 25 and 1,000 routes; RSS | Registration got slower or memory grew (ratio vs Hono; today 1.03 and 0.47) |
-| `inproc` | ~15 s | Per-request framework cost with **no network** (µs/request) | Context/response/timeout work got heavier (ratio vs Hono; today ≈ 2.1, target ≤ 1.3) |
+| `inproc` | ~15 s | Per-request framework cost with **no network** (µs/request) | Context/response/timeout work got heavier (ratio vs Hono; measured 0.85 to 0.92 on 2026-12-06, see `budgets.json`) |
 | `wire` | ~15 s | Real HTTP throughput with `wrk` (needs `wrk`) | Same as above but noisy — **informational**, never trust one run |
 | `probe` | ~2-8 s | Is behaviour correct and identical on this runtime? (real sockets, byte-exact) | A bug, or a regression of a fixed bug |
 | `profile` | ~2 s | Which functions burn the CPU? (Bun `--cpu-prof-md`; Node `--cpu-prof`) | Read the table (section 5) |
@@ -170,7 +170,7 @@ and calls `gate(name, value, budgets.ratios[name])`.
 (or `pnpm add -D elysia@next`), mirror `entries/serve-hono.ts` and `entries/inproc-hono.ts`, and
 add one row per stage. Do not publish numbers for a beta version without saying so.
 
-**Change a budget**: edit `budgets.json`. `max`/`min` = hard fail, `target` = warn until reached.
+**Change a budget**: edit `budgets.json`. `max`/`min` = hard fail, `target` = warn until reached. Every rule carries `measured` (median, max, runs ≥ 5, date, commit) and a `reason`; `bookkeeping` rejects a max below its own measurements or more than 1.5x above them.
 Only tighten budgets in the same PR that improves the metric; never loosen one to make a red build
 green without a written reason in the PR.
 
@@ -217,7 +217,9 @@ green without a written reason in the PR.
 | Why this exists | `docs/RFC/runtime-adapters/040-resource-budgets-and-request-path-footprint.md` |
 | Validation report | `report/architecture/architecture-audit-validation-followup.md` |
 
-## 10. Baseline (2026-10-18, Bun 1.4.3 / Node 26.12, shared 8-core dev box)
+## 10. Historical baseline (2026-10-18, Bun 1.4.3 / Node 26.12, shared 8-core dev box)
+
+This table is a dated record, not the current gate. The enforced numbers, with the runs and commit they were measured on, are in `budgets.json`; for example the root bundle measured 86.5 KB on 2026-12-06, not the 27.7 KB below.
 
 | Metric | NextRush | Hono |
 | --- | --- | --- |
