@@ -2,6 +2,8 @@ import { execSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 
+import { hasBinary } from './binary.js';
+
 export function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -35,12 +37,7 @@ export function getSystemInfo() {
 }
 
 export function hasTaskset() {
-  try {
-    execSync('command -v taskset', { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
+  return hasBinary('taskset');
 }
 
 export function countPinnedCpus(spec) {

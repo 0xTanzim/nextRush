@@ -1,31 +1,14 @@
-/**
- * Linux `perf stat` collector — attaches to live server PID strictly during the
- * active load window, capturing hardware PMU & kernel counters without sudo on
- * permissive hosts (`perf_event_paranoid <= 2`, `ptrace_scope = 0`).
- */
-
-import { execSync } from 'node:child_process';
-
 import { logWarn } from './logging.js';
+import { hasBinary } from './binary.js';
 import { appendTail, spawnDetached } from './process-supervisor.js';
 
 export const DEFAULT_PERF_EVENTS =
   'task-clock:u,cycles:u,instructions:u,cache-references:u,cache-misses:u,branches:u,branch-misses:u,context-switches:u,page-faults:u';
 
 export function hasPerf() {
-  if (process.platform !== 'linux') return false;
-  try {
-    execSync('command -v perf', { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
+  return process.platform === 'linux' && hasBinary('perf');
 }
 
-/**
- * Parse `perf stat -x ,` CSV output into structured metrics.
- * Ignores `<not counted>` / `<not supported>` rows cleanly.
- */
 export function parsePerfStatCsv(csvText, totalRequests = 0) {
   const counters = {};
   for (const rawLine of String(csvText || '').split('\n')) {
@@ -73,9 +56,6 @@ export function parsePerfStatCsv(csvText, totalRequests = 0) {
   };
 }
 
-/**
- * Attach `perf stat` to `pid`. Call `await handle.stop(totalRequests)` right after load ends.
- */
 export function startPerfStat(pid, { events = DEFAULT_PERF_EVENTS } = {}) {
   if (!hasPerf()) {
     return {
@@ -108,7 +88,6 @@ export function startPerfStat(pid, { events = DEFAULT_PERF_EVENTS } = {}) {
             try {
               child.kill('SIGKILL');
             } catch {
-              // ignore
             }
             resolve();
           }, 1000);

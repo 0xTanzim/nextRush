@@ -5,6 +5,7 @@ import { has, median, runtimeArgs } from '../harness.mjs';
 import { rawRequest } from '../raw-http.mjs';
 import { summarizeWire } from '../wire-summary.mjs';
 import { WIRE_POST_BODY, parseWrkRps, wrkArgs, wrkPostScript } from '../wrk.mjs';
+import { wrapWithTaskset } from '../../../lib/pinning.js';
 import { allocateDisjointPins, checkCpuGovernorAndTurbo } from '../../../lib/system.js';
 
 export function stageBundle(ctx) {
@@ -150,9 +151,8 @@ export function stageInproc(ctx) {
 
 function wrkRps(port, options = {}) {
   const { clientPin } = allocateDisjointPins();
-  const pin = clientPin && process.platform === 'linux' && has('taskset') ? ['taskset', '-c', clientPin] : [];
-  const cmd = [...pin, 'wrk', ...wrkArgs({ url: `http://127.0.0.1:${port}/`, ...options })];
-  const r = spawnSync(cmd[0], cmd.slice(1), { encoding: 'utf8', timeout: 30_000 });
+  const { command, args } = wrapWithTaskset('wrk', wrkArgs({ url: `http://127.0.0.1:${port}/`, ...options }), clientPin, { label: 'Client' });
+  const r = spawnSync(command, args, { encoding: 'utf8', timeout: 30_000 });
   if (r.error || r.status !== 0) {
     throw new Error(`wrk failed (${r.error?.message || `exit ${r.status}`}): ${r.stderr || ''}`);
   }

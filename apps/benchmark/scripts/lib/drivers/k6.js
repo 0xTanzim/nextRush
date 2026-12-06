@@ -2,18 +2,15 @@ import { execSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { hasBinary } from '../binary.js';
 import { WRK_GENERATED_DIR } from '../paths.js';
 import { execDetached } from '../process-supervisor.js';
-import { formatBytes, hasTaskset } from '../system.js';
+import { wrapWithTaskset } from '../pinning.js';
+import { formatBytes } from '../system.js';
 import { parseDuration } from '../time.js';
 
 export function hasK6() {
-  try {
-    execSync('command -v k6', { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
+  return hasBinary('k6');
 }
 
 export function readK6Version() {
@@ -123,12 +120,7 @@ export async function runK6({
   writeFileSync(scriptPath, buildK6Script({ url, method, headers, body }));
   const args = buildK6Args({ connections, durationSec: durSec, summaryPath, scriptPath });
 
-  let command = 'k6';
-  let commandArgs = args;
-  if (pinCores && process.platform === 'linux' && hasTaskset()) {
-    command = 'taskset';
-    commandArgs = ['-c', String(pinCores), 'k6', ...args];
-  }
+  const { command, args: commandArgs } = wrapWithTaskset('k6', args, pinCores, { label: 'Client' });
 
   const env =
     typeof threads === 'number' && threads > 0

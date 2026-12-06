@@ -1,16 +1,13 @@
 import { execSync } from 'node:child_process';
 
+import { hasBinary } from '../binary.js';
 import { execDetached } from '../process-supervisor.js';
-import { formatBytes, hasTaskset } from '../system.js';
+import { wrapWithTaskset } from '../pinning.js';
+import { formatBytes } from '../system.js';
 import { parseDuration } from '../time.js';
 
 export function hasOha() {
-  try {
-    execSync('command -v oha', { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
+  return hasBinary('oha');
 }
 
 export function readOhaVersion() {
@@ -115,12 +112,7 @@ export async function runOha({
   }
   args.push(url);
 
-  let command = 'oha';
-  let commandArgs = args;
-  if (pinCores && process.platform === 'linux' && hasTaskset()) {
-    command = 'taskset';
-    commandArgs = ['-c', String(pinCores), 'oha', ...args];
-  }
+  const { command, args: commandArgs } = wrapWithTaskset('oha', args, pinCores, { label: 'Client' });
 
   const { stdout } = await execDetached(command, commandArgs, {
     timeoutMs: (durSec + 20) * 1000,

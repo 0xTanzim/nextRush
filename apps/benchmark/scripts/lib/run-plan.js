@@ -1,5 +1,3 @@
-import { execSync } from 'node:child_process';
-
 import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../../config/frameworks.js';
 import { DEFAULT_PROFILE, PROFILES } from '../../config/profiles.js';
 import { CORE_SCENARIOS, QUICK_SCENARIOS, SCENARIOS } from '../../config/scenarios.js';
@@ -20,17 +18,13 @@ import {
   resolveToolName,
 } from './run-options.js';
 import { EXIT } from './exit-codes.js';
+import { hasBinary } from './binary.js';
 import { allocateDisjointPins, hasTaskset, pinsSharePhysicalCore } from './system.js';
 
 export const PLAN_SCHEMA_VERSION = 'nextrush-benchmark-plan/v1';
 
 export function wrkInstalled() {
-  try {
-    execSync('command -v wrk', { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
+  return hasBinary('wrk');
 }
 
 export function resolvePinning(args, { platform = process.platform } = {}) {

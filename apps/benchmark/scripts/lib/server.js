@@ -1,5 +1,3 @@
-/** Benchmark server process lifecycle: start, readiness, stop (ProcessSupervisor-backed). */
-
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -9,7 +7,6 @@ import {
   SERVER_POLL_INTERVAL_MS,
   SERVER_START_TIMEOUT_MS,
 } from '../../config/constants.js';
-import { logWarn } from './logging.js';
 import { SERVERS_DIR } from './paths.js';
 import {
   appendTail,
@@ -18,27 +15,13 @@ import {
   raceReady,
   spawnDetached,
 } from './process-supervisor.js';
-import { hasTaskset } from './system.js';
+import { wrapWithTaskset } from './pinning.js';
 
 const MAX_GC_EVENTS = 50_000;
 
-/**
- * `--trace-gc` record parser.
- *
- * The optional `pooled: N MB, ` segment is what current Node (observed on 26)
- * emits between the heap figures and the pause times; matching it optionally
- * keeps older formats working too. Global so a chunk carrying several records
- * yields all of them rather than only the first.
- */
 const GC_TRACE_PATTERN =
   /\[(\d+):[^\]]*\]\s+(\d+)\s+ms:\s+(Scavenge|Mark-Compact|Mark-compact|MinorGC|MajorGC)\s+[\d.]+\s+\([\d.]+\)\s+->\s+[\d.]+\s+\([\d.]+\)\s+MB,(?:\s+pooled:\s+[\d.]+\s+MB,)?\s+([\d.]+)\s+\/\s+([\d.]+)\s+ms/g;
 
-/**
- * Append every `--trace-gc` record found in a stream chunk to `sink`.
- *
- * @param {string} chunk
- * @param {Array<{ timestamp: number, type: string, pauseMs: number, totalMs: number }>} sink
- */
 function collectGcEvents(chunk, sink) {
   if (sink.length >= MAX_GC_EVENTS) return;
   for (const m of chunk.matchAll(GC_TRACE_PATTERN)) {
@@ -93,15 +76,7 @@ export async function startServer(
     runtimeArgs = nodeArgs;
   }
 
-  // Optional CPU pinning (taskset, Linux) to reduce scheduler noise on clean-env runs.
-  let command = runtimeBin;
-  let commandArgs = runtimeArgs;
-  if (pinCores && process.platform === 'linux' && hasTaskset()) {
-    command = 'taskset';
-    commandArgs = ['-c', String(pinCores), runtimeBin, ...runtimeArgs];
-  } else if (pinCores) {
-    logWarn('CPU pinning requested but taskset is unavailable — running unpinned.');
-  }
+  const { command, args: commandArgs } = wrapWithTaskset(runtimeBin, runtimeArgs, pinCores, { label: 'Server' });
 
   const child = spawnDetached(command, commandArgs, {
     env: { ...process.env, PORT: String(port), NODE_ENV: 'production', ...env },

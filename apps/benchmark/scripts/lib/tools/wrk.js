@@ -4,8 +4,7 @@ import { join } from 'node:path';
 
 import { WRK_GENERATED_DIR } from '../paths.js';
 import { parseDuration } from '../time.js';
-import { hasTaskset } from '../system.js';
-import { logWarn } from '../logging.js';
+import { wrapWithTaskset } from '../pinning.js';
 import { execDetached } from '../process-supervisor.js';
 
 function escapeLuaString(value) {
@@ -52,14 +51,7 @@ export async function runWrk({ url, connections, threads, duration, scriptPath, 
   if (scriptPath) args.push('-s', scriptPath);
   args.push(url);
 
-  let command = 'wrk';
-  let commandArgs = args;
-  if (pinCores && process.platform === 'linux' && hasTaskset()) {
-    command = 'taskset';
-    commandArgs = ['-c', String(pinCores), 'wrk', ...args];
-  } else if (pinCores) {
-    logWarn('Client CPU pinning requested but taskset is unavailable (or non-Linux) — running unpinned.');
-  }
+  const { command, args: commandArgs } = wrapWithTaskset('wrk', args, pinCores, { label: 'Client' });
 
   const { stdout } = await execDetached(command, commandArgs, {
     timeoutMs: parseDuration(duration) * 1000 + 30000,

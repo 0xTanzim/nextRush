@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { execDetached } from '../process-supervisor.js';
-import { formatBytes, hasTaskset } from '../system.js';
+import { wrapWithTaskset } from '../pinning.js';
+import { formatBytes } from '../system.js';
 import { parseDuration } from '../time.js';
 
 const CHILD_SCRIPT = fileURLToPath(new URL('./autocannon-worker-thread.mjs', import.meta.url));
@@ -51,12 +52,7 @@ export async function runAutocannonIsolated({
   if (body) opts.body = body;
   if (headers) opts.headers = headers;
 
-  let command = 'node';
-  let args = [CHILD_SCRIPT, JSON.stringify(opts)];
-  if (pinCores && process.platform === 'linux' && hasTaskset()) {
-    command = 'taskset';
-    args = ['-c', String(pinCores), 'node', ...args];
-  }
+  const { command, args } = wrapWithTaskset('node', [CHILD_SCRIPT, JSON.stringify(opts)], pinCores, { label: 'Client' });
 
   const { stdout } = await execDetached(command, args, {
     timeoutMs: (durSec + 15) * 1000,

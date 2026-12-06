@@ -4,35 +4,29 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appliesTo } from './budget-rules.mjs';
 import { coversRuntime } from './known-failures.mjs';
+import { hasBinary } from '../../lib/binary.js';
+import { wrapWithTaskset } from '../../lib/pinning.js';
 import { allocateDisjointPins } from '../../lib/system.js';
 import { appendTail, isPortListening, killProcessGroup, raceReady, spawnDetached } from '../../lib/process-supervisor.js';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
-export const has = (cmd) => spawnSync('sh', ['-c', `command -v ${cmd}`]).status === 0;
+export const has = hasBinary;
 
-/** Runtime-specific argv for executing an already-bundled file. */
 export function runtimeArgs(rt, file) {
   if (rt === 'bun' || rt === 'node') return [file];
   if (rt === 'deno') return ['run', '--allow-all', '--quiet', file];
   throw new Error(`unknown runtime: ${rt}`);
 }
 
-/**
- * @param {{ here: string, repoRoot: string, rt: 'bun'|'node', budgets: object,
- *           prev: object, argv: string[], selectedStages?: string[], built?: boolean }} options
- */
 export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selectedStages = [], built = false }) {
   const stateDir = join(here, '.out');
   mkdirSync(stateDir, { recursive: true });
-  // Write all bundled .js / capnp / lua scratch artifacts to OS tmpdir rather than the
-  // workspace so IDE language servers and file watchers never parse 70k+ lines of bundles.
   const out = mkdtempSync(join(tmpdir(), 'nextrush-devcheck-'));
   process.on('exit', () => {
     try {
       rmSync(out, { recursive: true, force: true });
     } catch {
-      // ignore
     }
   });
 
@@ -56,7 +50,6 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
     return `${value}${unit}${delta}`;
   }
 
-  /** Report `value` against a committed rule: over `max` / under `min` fails, a missed `target` warns. */
   function gate(name, value, rule, unit = '') {
     const shown = record(name, value, unit);
     if (!rule) return row('INFO', name, shown);
@@ -72,7 +65,6 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
     row(missed ? 'WARN' : 'PASS', name, shown, t !== undefined ? `target ${t}` : '');
   }
 
-  /** Register a check that runs after every stage, before the summary. */
   function onFinalize(fn) {
     finalizers.push(fn);
   }
@@ -81,7 +73,6 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
     for (const fn of finalizers) fn();
   }
 
-  /** Bundle an entry from source, or from `dist/` when `built` is set. */
   function build(entry, target, options = {}) {
     const useBuilt = options.built ?? false;
     const file = join(out, `${entry}.${target}${useBuilt ? '.built' : ''}.js`);
@@ -92,15 +83,12 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
     return { out: file, kb: JSON.parse(r.stdout.trim().split('\n').pop()).kb };
   }
 
-  /** Run `file` as a server on `port`, wait for readiness, then `fn()`, always killing its PGID. */
   async function withServer(file, port, env, fn) {
     if (await isPortListening(port, '127.0.0.1')) {
       throw new Error(`Port 127.0.0.1:${port} is already in use before dev-check server start`);
     }
     const { serverPin } = allocateDisjointPins();
-    const usePin = Boolean(serverPin && process.platform === 'linux' && has('taskset'));
-    const cmd = usePin ? 'taskset' : rt;
-    const args = usePin ? ['-c', serverPin, rt, ...runtimeArgs(rt, file)] : runtimeArgs(rt, file);
+    const { command: cmd, args } = wrapWithTaskset(rt, runtimeArgs(rt, file), serverPin, { label: 'Server' });
     let stderr = '';
     const child = spawnDetached(cmd, args, {
       env: { ...process.env, PORT: String(port), ...env },
@@ -123,10 +111,8 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
     }
   }
 
-  /** Runtime-wide exemption lookup for a bug id, honouring per-runtime scoping. */
   const isKnown = (bug) => Boolean(bug) && coversRuntime(budgets.knownFailures?.[bug], rt);
 
-  /** Persist this run's metrics so the next run can print a delta. */
   function save() {
     writeFileSync(join(stateDir, `last-run.${rt}.json`), JSON.stringify({ ...prev, ...metrics }, null, 2));
   }
@@ -158,12 +144,6 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
   };
 }
 
-/** Print the run's table and totals. */
-/**
- * Context for the built pass: every row is INFO and every metric key is prefixed
- * `built.`, so a published-output measurement can never satisfy or fail a source
- * gate. `build()` switches the bundler to the packages' `dist/` entry points.
- */
 export function builtContext(ctx) {
   const prefix = (name) => `built.${name}`;
   return {

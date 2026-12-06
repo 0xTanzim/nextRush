@@ -1,17 +1,11 @@
-import { execSync } from 'node:child_process';
-
+import { hasBinary } from '../binary.js';
 import { needsGeneratedScript, readWrkVersion, runWrk, writeGeneratedScript } from '../tools/wrk.js';
 import { readAutocannonVersion, runAutocannonIsolated } from './autocannon-worker.js';
 import { hasK6, readK6Version, runK6 } from './k6.js';
 import { hasOha, readOhaVersion, runOha } from './oha.js';
 
 function hasWrk() {
-  try {
-    execSync('command -v wrk', { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
+  return hasBinary('wrk');
 }
 
 export const DRIVER_REGISTRY = {
