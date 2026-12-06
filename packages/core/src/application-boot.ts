@@ -11,7 +11,16 @@ import type {
   UniversalFetchHandler,
 } from '@nextrush/types';
 import type { ApplicationOptions } from './application-types';
-import { runTeardownUnit, validateExtensionNeedsExist, type CloseOptions, type TeardownUnit } from './lifecycle';
+import {
+  FLAG_DRAINING,
+  FLAG_READY,
+  FLAG_ROUTER_MOUNTED,
+  FLAG_RUNNING,
+  runTeardownUnit,
+  validateExtensionNeedsExist,
+  type CloseOptions,
+  type TeardownUnit,
+} from './lifecycle';
 
 export interface ApplicationBootTarget extends ExtensionHost {
   readonly logger: Logger;
@@ -26,6 +35,8 @@ export interface ApplicationBootTarget extends ExtensionHost {
   readonly teardownUnits: TeardownUnit[];
   readonly decorations: Set<string>;
   _flags: number;
+  _stackBaseline: number;
+  _lifecycleEpoch: number;
   _rootRoutesMiddleware: Middleware | undefined;
   _readyPromise: Promise<unknown> | null;
   _closePromise: Promise<Error[]> | null;
@@ -73,24 +84,40 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   if (typeof rebindClassRoutes === 'function') {
     rebindClassRoutes();
   }
-  if (target.router && (target._flags & 4) === 0) {
+  if (target.router && (target._flags & FLAG_ROUTER_MOUNTED) === 0) {
     const rootMiddleware = target.router.routes();
     target._rootRoutesMiddleware = rootMiddleware;
     target.middlewareStack.push(rootMiddleware);
-    target._flags |= 4;
+    target._flags |= FLAG_ROUTER_MOUNTED;
   }
   if (target.isProduction) {
     runSecurityAudits(target);
   }
-  target._flags |= 2;
+  target._flags |= FLAG_READY;
+}
+
+function rollbackFailedBoot(
+  target: ApplicationBootTarget,
+  addedDecorations: readonly string[],
+  initialStackLength: number
+): void {
+  for (const name of addedDecorations) {
+    Reflect.deleteProperty(target, name);
+    target.decorations.delete(name);
+  }
+  target.middlewareStack.length = initialStackLength;
+  target._flags &= ~(FLAG_ROUTER_MOUNTED | FLAG_READY);
+  target._rootRoutesMiddleware = undefined;
+  target._stackBaseline = -1;
 }
 
 export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
   target: TApp
 ): Promise<TApp> {
   const addedDecorations: string[] = [];
-  const routerMountedBefore = (target._flags & 4) !== 0;
   const initialStackLength = target.middlewareStack.length;
+  const epoch = target._lifecycleEpoch;
+  target._stackBaseline = initialStackLength;
 
   try {
     validateExtensionNeedsExist(target.extensions);
@@ -121,20 +148,17 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
       };
 
       await extension.setup(ctx);
+      if (target._lifecycleEpoch !== epoch) {
+        throw new Error(`Application was closed while extension "${extension.name}" was booting`);
+      }
       setupDone.add(extension.name);
     }
 
     finalizeApplicationBoot(target);
     return target;
   } catch (err: unknown) {
-    for (const name of addedDecorations) {
-      Reflect.deleteProperty(target, name);
-      target.decorations.delete(name);
-    }
-    if (!routerMountedBefore && (target._flags & 4) !== 0) {
-      target.middlewareStack.length = initialStackLength;
-      target._flags &= ~4;
-      target._rootRoutesMiddleware = undefined;
+    if (target._lifecycleEpoch === epoch || target._stackBaseline < 0) {
+      rollbackFailedBoot(target, addedDecorations, initialStackLength);
     }
     throw err;
   }
@@ -158,9 +182,10 @@ const loadCoreStreams = (): WebStreamRunners | Promise<WebStreamRunners> => {
 };
 
 export function getOrCreateFetchRunner(target: ApplicationBootTarget): UniversalFetchHandler {
-  if ((target._flags & 2) === 0 && target.extensions.length === 0) {
+  if ((target._flags & FLAG_READY) === 0 && target.extensions.length === 0) {
+    target._stackBaseline = target.middlewareStack.length;
     finalizeApplicationBoot(target);
-    target._flags |= 1;
+    target._flags |= FLAG_RUNNING;
   }
   const fetchOptions = target.options.fetch;
   return (target._fetchRunner ??= createUniversalFetchHandler(
@@ -175,10 +200,11 @@ export async function runApplicationShutdown(
   target: ApplicationBootTarget,
   options?: CloseOptions
 ): Promise<Error[]> {
-  target._flags = (target._flags & ~1) | 8;
+  target._lifecycleEpoch += 1;
+  target._flags = (target._flags & ~FLAG_RUNNING) | FLAG_DRAINING;
   target.logger.info('Application draining: shutdown starting');
 
-  if ((target._flags & 2) === 0 && target.extensions.length > 0) {
+  if ((target._flags & FLAG_READY) === 0 && target.extensions.length > 0) {
     target.logger.warn('close() called before ready(): destroying unbooted extensions');
   }
 
@@ -200,16 +226,19 @@ export async function runApplicationShutdown(
   target.extensions.length = 0;
   target.extensionNames.clear();
   target.teardownUnits.length = 0;
-  target._flags &= ~10;
+  target._flags &= ~(FLAG_READY | FLAG_DRAINING);
   target._readyPromise = null;
   target._closePromise = null;
   target._fetchRunner = undefined;
 
-  if ((target._flags & 4) !== 0) {
-    target.middlewareStack.pop();
-    target._flags &= ~4;
-    target._rootRoutesMiddleware = undefined;
+  if (target._stackBaseline >= 0) {
+    if (target.middlewareStack.length > target._stackBaseline) {
+      target.middlewareStack.length = target._stackBaseline;
+    }
+    target._stackBaseline = -1;
   }
+  target._flags &= ~FLAG_ROUTER_MOUNTED;
+  target._rootRoutesMiddleware = undefined;
 
   return errors;
 }

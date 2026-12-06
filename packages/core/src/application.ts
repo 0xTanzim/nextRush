@@ -29,6 +29,10 @@ import type {
   TelemetryAttachment,
 } from './application-types';
 import {
+  FLAG_DRAINING,
+  FLAG_READY,
+  FLAG_RUNNING,
+  FLAGS_FROZEN,
   NOOP_LOGGER,
   TeardownTimeoutError,
   validateProxyTrust,
@@ -69,18 +73,19 @@ export class Application {
   readonly logger: Logger;
   readonly options: ApplicationOptions;
 
-  // Smi lifecycle bitmask: 1=running, 2=ready, 4=routerMounted, 8=closeStarted
   /** @internal */
   _flags = 0;
+  /** @internal */
+  _stackBaseline = -1;
+  /** @internal */
+  _lifecycleEpoch = 0;
   private _rootRoutesMiddleware: Middleware | undefined;
   private _readyPromise: Promise<this> | null = null;
   private _closePromise: Promise<Error[]> | null = null;
   private _fetchRunner?: UniversalFetchHandler;
 
-  /** The app-owned router (optional). Route methods delegate to it. */
   readonly router?: Router;
 
-  /** The app-owned DI container (optional). Exposed to extensions and registrars. */
   readonly container?: Container;
 
   constructor(options: ApplicationOptions = {}) {
@@ -103,25 +108,21 @@ export class Application {
   }
 
   get isRunning(): boolean {
-    return (this._flags & 1) !== 0;
+    return (this._flags & FLAG_RUNNING) !== 0;
   }
 
   get isDraining(): boolean {
-    return (this._flags & 8) !== 0;
+    return (this._flags & FLAG_DRAINING) !== 0;
   }
 
   get isReady(): boolean {
-    return (this._flags & 2) !== 0;
+    return (this._flags & FLAG_READY) !== 0;
   }
 
   get middlewareCount(): number {
     return this.middlewareStack.length;
   }
 
-  /**
-   * Whether a request chain can finish without leaving work pending once the
-   * route handler returns.
-   */
   get syncDispatchSafe(): boolean {
     return (
       this._telemetryObserver === undefined &&
@@ -135,9 +136,9 @@ export class Application {
   }
 
   setTelemetryObserver(observer: TelemetryObserver): this {
-    if ((this._flags & 2) !== 0) {
+    if ((this._flags & FLAGS_FROZEN) !== 0) {
       const err = new Error(
-        'Cannot attach telemetry observer after app.ready() has been called (TELEMETRY_ALREADY_SEALED).'
+        'Cannot attach telemetry observer after app.ready() or app.start() has been called (TELEMETRY_ALREADY_SEALED).'
       ) as Error & { code: string };
       err.code = 'TELEMETRY_ALREADY_SEALED';
       throw err;
@@ -176,9 +177,9 @@ export class Application {
   }
 
   private assertConfigurable(method: string): void {
-    if ((this._flags & 3) !== 0) {
+    if ((this._flags & FLAGS_FROZEN) !== 0) {
       throw new Error(
-        `Cannot call ${method}() after the app has booted. Cannot call ${method}() after application has booted or server has started — configuration is frozen`
+        `Cannot call ${method}() after the app has booted or the server has started: configuration is frozen`
       );
     }
   }
@@ -318,7 +319,7 @@ export class Application {
    * registration order, awaiting async setups. Idempotent — safe to call twice.
    */
   async ready(): Promise<this> {
-    if ((this._flags & 2) !== 0) return this;
+    if ((this._flags & FLAG_READY) !== 0) return this;
     return (this._readyPromise ??= (
       runApplicationBoot(this as unknown as ApplicationBootTarget) as unknown as Promise<this>
     ).catch((err: unknown) => {
@@ -327,10 +328,6 @@ export class Application {
     }));
   }
 
-  /**
-   * Instance-bound Universal Fetch handler.
-   * Enables zero-boilerplate exports (`export default app;`) across Web Platform runtimes.
-   */
   public readonly fetch: UniversalFetchHandler = (
     request: Request,
     envOrServerOrInfoOrCtx?: unknown,
@@ -355,7 +352,7 @@ export class Application {
    * router are included.
    */
   callback(): (ctx: Context) => Promise<void> {
-    if ((this._flags & 2) === 0) {
+    if ((this._flags & FLAG_READY) === 0) {
       if (this.router) {
         throw new Error(
           'callback() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().'
@@ -370,14 +367,11 @@ export class Application {
   }
 
   start(): void {
-    this._flags |= 1;
+    this._flags |= FLAG_RUNNING;
   }
 
-  /**
-   * Register a teardown hook for a resource outside the extension system.
-   */
   onClose(hook: () => void | Promise<void>): void {
-    if ((this._flags & 8) !== 0) {
+    if ((this._flags & FLAG_DRAINING) !== 0) {
       return;
     }
     this.teardownUnits.push({ name: 'onClose hook', run: hook });

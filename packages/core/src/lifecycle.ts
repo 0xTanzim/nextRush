@@ -15,6 +15,12 @@ export const NOOP_LOGGER: Logger = {
   },
 };
 
+export const FLAG_RUNNING = 1;
+export const FLAG_READY = 2;
+export const FLAG_ROUTER_MOUNTED = 4;
+export const FLAG_DRAINING = 8;
+export const FLAGS_FROZEN = FLAG_RUNNING | FLAG_READY;
+
 export function validateExtensionNeedsExist(extensions: readonly Extension<unknown>[]): void {
   const allNames = new Set(extensions.map((e) => e.name));
   for (const extension of extensions) {
@@ -49,8 +55,7 @@ export interface CloseOptions {
    * unit that does not finish in time is reported as a {@link TeardownTimeoutError}
    * in the returned array, and never blocks `close()` past the budget.
    *
-   * @remarks Omitted = unbounded, identical to calling `close()` with no
-   * arguments today (`Promise.allSettled`, no timeout).
+   * @remarks Omitted means unbounded.
    */
   timeout?: number;
 }
