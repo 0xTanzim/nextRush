@@ -239,7 +239,7 @@ Every default below is read directly from `src/middleware.ts`'s destructuring de
 | Option | Type | Required | Default | Security-sensitive | Description |
 | ------ | ---- | -------- | ------- | ------------------ | ----------- |
 | `origin` | `boolean \| string \| string[] \| RegExp \| OriginValidator` | No | `false` | Yes | `false` disables CORS entirely (no headers set). `true` reflects the request origin. `'*'` allows any origin. See [Security](#security-enforcement-notes) below. |
-| `methods` | `string \| string[]` | No | `'GET,HEAD,PUT,PATCH,POST,DELETE'` | No | Methods advertised in `Access-Control-Allow-Methods` on preflight. |
+| `methods` | `string \| string[]` | No | `'GET,HEAD,PUT,PATCH,POST,DELETE,QUERY'` | No | Methods advertised in `Access-Control-Allow-Methods` on preflight. |
 | `allowedHeaders` | `string \| string[]` | No | intersects the requested `Access-Control-Request-Headers` against a conservative default allowlist (`Content-Type`, `Accept`, `X-Requested-With`, plus `Authorization` when `credentials: true`) | No | If unset, an unlisted header the client asked for is dropped rather than echoed back; the response header is omitted entirely when nothing survives the intersection. Set explicitly to allow a specific header set verbatim. |
 | `exposedHeaders` | `string \| string[]` | No | `undefined` (no `Access-Control-Expose-Headers` header sent) | No | Response headers readable from client-side JavaScript. |
 | `credentials` | `boolean` | No | `false` | Yes | Sets `Access-Control-Allow-Credentials: true`. Throws if `origin === '*'`; warns if `origin === true`. |

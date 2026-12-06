@@ -24,6 +24,13 @@ export function mergeContributions(
     if (c.deprecated !== undefined) meta.deprecated = c.deprecated;
     if (c.visibility !== undefined) meta.visibility = c.visibility;
     if (c.tags !== undefined) meta.tags = c.tags;
+    if (c.acceptQuery !== undefined) {
+      const merged = meta.acceptQuery ? [...meta.acceptQuery] : [];
+      for (const mediaType of c.acceptQuery) {
+        if (!merged.includes(mediaType)) merged.push(mediaType);
+      }
+      meta.acceptQuery = merged;
+    }
     if (c.statusCode !== undefined) meta.statusCode = c.statusCode;
     if (c.request) meta.request = { ...meta.request, ...c.request };
     if (c.responses) meta.responses = { ...meta.responses, ...c.responses };

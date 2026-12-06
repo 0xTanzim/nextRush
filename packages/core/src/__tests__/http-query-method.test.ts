@@ -1,0 +1,83 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createApp } from '../application';
+import {
+  type Context,
+  type Middleware,
+  type RouteEntry,
+  type Router,
+} from '@nextrush/types';
+
+const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');
+
+function createFakeRouter(): Router {
+  const queryRoutes = new Map<string, RouteEntry[]>();
+  return {
+    get: vi.fn().mockReturnThis(),
+    post: vi.fn().mockReturnThis(),
+    put: vi.fn().mockReturnThis(),
+    delete: vi.fn().mockReturnThis(),
+    patch: vi.fn().mockReturnThis(),
+    query: vi.fn((path: string, ...entries: RouteEntry[]) => {
+      queryRoutes.set(path, entries);
+    }) as unknown as Router['query'],
+    head: vi.fn().mockReturnThis(),
+    options: vi.fn().mockReturnThis(),
+    all: vi.fn().mockReturnThis(),
+    route: vi.fn().mockReturnThis(),
+    use: vi.fn().mockReturnThis(),
+    redirect: vi.fn().mockReturnThis(),
+    routes: () => async (ctx, next) => {
+      if (ctx.method === 'QUERY') {
+        const entries = queryRoutes.get(ctx.path);
+        const handler = entries?.[entries.length - 1];
+        if (typeof handler === 'function') {
+          await handler(ctx, next);
+          return;
+        }
+      }
+      await next();
+    },
+    getRoutes: () => [],
+    match: () => null,
+  };
+}
+
+describe('HTTP QUERY method in @nextrush/core', () => {
+  it('supports app.query() and runs body-carrying middleware (not skipped by SKIP_ON_BODYLESS)', async () => {
+    const router = createFakeRouter();
+    const app = createApp({ router });
+    const bodyMiddlewareCalls: string[] = [];
+
+    const bodyCapture: Middleware = Object.assign(
+      async (ctx: Context, next: () => Promise<void>) => {
+        bodyMiddlewareCalls.push(ctx.method);
+        ctx.body = await ctx.bodySource.json();
+        await next();
+      },
+      { [SKIP_ON_BODYLESS]: true as const }
+    );
+
+    app.use(bodyCapture);
+    app.query('/search', (ctx) => {
+      ctx.json({
+        method: ctx.method,
+        body: ctx.body,
+      });
+    });
+
+    const res = await app.fetch(
+      new Request('http://localhost/search', {
+        method: 'QUERY',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ filter: 'active', limit: 25 }),
+      })
+    );
+
+    expect(res.status).toBe(200);
+    expect(bodyMiddlewareCalls).toEqual(['QUERY']);
+    expect(await res.json()).toEqual({
+      method: 'QUERY',
+      body: { filter: 'active', limit: 25 },
+    });
+  });
+});

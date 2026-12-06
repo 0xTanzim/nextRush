@@ -127,7 +127,7 @@ export function buildDodTable(root: TrieNode): DodRouteTable {
     hasAnyWildcard: false,
     wildcardUnderParam: false,
     taintedFirstSegs: undefined,
-    byMethod: new Array(9) as ((DodDepthBucket | undefined)[] | undefined)[],
+    byMethod: new Array(10) as ((DodDepthBucket | undefined)[] | undefined)[],
   };
   collectTrieDod(root, [], [], [], out);
   for (const depths of out.byMethod) {

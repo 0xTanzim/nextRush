@@ -27,7 +27,9 @@ export interface OpenApiOptions {
   enabled?: boolean;
   /** Override schema→JSON-Schema conversion. Default: vendor-dispatch (zod/valibot/arktype). */
   toJsonSchema?: SchemaConverter;
+  /** OpenAPI specification version. Auto-upgrades to '3.2.0' when any QUERY route is documented. */
+  openapiVersion?: '3.1.0' | '3.2.0';
 }
 
-/** A JSON-serializable OpenAPI 3.1 document (kept loose — renderers/clients validate). */
+/** A JSON-serializable OpenAPI 3.1 / 3.2 document (kept loose — renderers/clients validate). */
 export type OpenApiDocument = Record<string, unknown>;

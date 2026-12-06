@@ -47,6 +47,7 @@ export type {
 } from '@nextrush/di';
 
 export {
+  AcceptQuery,
   All,
   Body,
   Catch,
@@ -59,6 +60,7 @@ export {
   Head,
   Header,
   HttpCode,
+  HttpQuery,
   Module,
   Options,
   Param,

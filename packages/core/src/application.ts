@@ -156,7 +156,7 @@ export class Application {
   }
 
   private _verb(
-    method: 'get' | 'post' | 'put' | 'patch' | 'delete' | 'head' | 'all',
+    method: 'get' | 'post' | 'put' | 'patch' | 'delete' | 'query' | 'head' | 'all',
     path: string,
     entries: RouteEntry[]
   ): this {
@@ -183,6 +183,10 @@ export class Application {
 
   delete(path: string, ...entries: RouteEntry[]): this {
     return this._verb('delete', path, entries);
+  }
+
+  query(path: string, ...entries: RouteEntry[]): this {
+    return this._verb('query', path, entries);
   }
 
   head(path: string, ...entries: RouteEntry[]): this {

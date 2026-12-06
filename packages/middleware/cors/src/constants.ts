@@ -1,4 +1,4 @@
-export const DEFAULT_METHODS = 'GET,HEAD,PUT,PATCH,POST,DELETE';
+export const DEFAULT_METHODS = 'GET,HEAD,PUT,PATCH,POST,DELETE,QUERY';
 
 export const DEFAULT_ALLOWED_HEADERS: readonly string[] = [
   'Content-Type',

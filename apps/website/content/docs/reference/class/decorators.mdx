@@ -97,10 +97,21 @@ class ItemController {
   @Options() // OPTIONS /items
   options() {}
 
+  @HttpQuery('/search') // QUERY /items/search (safe, idempotent query with request body)
+  @AcceptQuery('application/json', 'application/sql')
+  search(@Body() query: { filter: string }) {}
+
   @All('/hook') // All methods on /items/hook
   webhook() {}
 }
 ```
+
+<Callout type="info" title="@HttpQuery vs @Query">
+  `@HttpQuery()` maps a controller method to the RFC 10008 HTTP `QUERY` method, whereas `@Query()`
+  binds URL search parameters (`?page=1`) on any route handler. Pair `@HttpQuery()` with
+  `@AcceptQuery(...mediaTypes)` to enforce `415 Unsupported Media Type` and advertise `Accept-Query`
+  headers automatically.
+</Callout>
 
 ---
 

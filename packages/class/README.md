@@ -147,7 +147,7 @@ You never construct `UserService` or read `ctx` by hand. `@Controller` marks the
 
 **Routing & extraction**
 - **`@Controller(path)`** — mark a class as an HTTP controller (path derived from the class name if omitted)
-- **Route decorators** — `@Get` `@Post` `@Put` `@Patch` `@Delete` `@Head` `@Options` `@All`
+- **Route decorators** — `@Get` `@Post` `@Put` `@Patch` `@Delete` `@HttpQuery` `@Head` `@Options` `@All` (`@HttpQuery` maps HTTP `QUERY` / RFC 10008, keeping `@Query` for URL query-string params)
 - **Parameter decorators** — `@Body` `@Param` `@Query` `@Header` `@Ctx` `@Req` `@Res`, with `transform` on `@Body`/`@Param`/`@Query` and `defaultValue` on `@Param`/`@Query`/`@Header` (`@Ctx`/`@Req`/`@Res` take no options), plus `createCustomParamDecorator` for your own extractors
 - **Response decorators** — `@HttpCode(status)`, `@Redirect(url, status?)`, `@SetHeader(name, value)`
 
@@ -160,7 +160,7 @@ You never construct `UserService` or read `ctx` by hand. `@Controller` marks the
 - **Dependency injection** — `@Service` / `@Repository` with `singleton` / `transient` / `request` scopes, `createToken<T>()`, and flat `ModuleProviderInput`, re-exported from [`@nextrush/di`](../di)
 - **Modules & Dynamic Modules** — `@Module({ imports, controllers, providers, exports, global })`, `DynamicModule` (`forRoot` / `forRootAsync` / `forFeature`), `registerModule()`, and `registerModuleAsync()` with enforced module encapsulation
 - **Route metadata & RBAC guards** — `@SetMetadata`, `createMetadataDecorator`, and `guardCtx.getMetadata(key)` (boot-merged, 0 per-request allocation)
-- **Validation & OpenAPI** — `@Validate({ body, query, params, headers })`, `@Validated()`, `@Returns(status, schema)`, `@HttpCode()`, `@Tags()`
+- **Validation & OpenAPI** — `@Validate({ body, query, params, headers })`, `@Validated()`, `@AcceptQuery(...mediaTypes)`, `@Returns(status, schema)`, `@HttpCode()`, `@Tags()`
 - **Lifecycle hooks** — duck-typed `OnInit`, `OnRequestEnd`, and `OnShutdown` wired into `app.close({ timeout })`
 - **Introspection** — `reg.inspect()`, `formatInspectionText()`, `formatInspectionMermaid()`, and `nextrush inspect` CLI
 - **Request scope** — bubbles automatically: a request-scoped dependency makes its whole controller graph resolve per request
@@ -343,7 +343,8 @@ The sealed public surface (ADR-0005), grouped by role. DI exports (`Service`, `R
 | Export | Signature | Since | Stability | Description |
 | ------ | --------- | ----- | --------- | ----------- |
 | `Controller` | `(pathOrOptions?: string \| ControllerOptions) => ClassDecorator` | `3.0.0` | Stable ✅ | Mark a class an HTTP controller; makes it DI-resolvable. |
-| `Get` `Post` `Put` `Patch` `Delete` `Head` `Options` `All` | `(pathOrOptions?, options?) => MethodDecorator` | `3.0.0` | Stable ✅ | Bind a method to an HTTP method + path. |
+| `Get` `Post` `Put` `Patch` `Delete` `HttpQuery` `Head` `Options` `All` | `(pathOrOptions?, options?) => MethodDecorator` | `3.0.0` (`HttpQuery`: next minor) | Stable ✅ | Bind a method to an HTTP method + path. `HttpQuery` binds HTTP `QUERY` (RFC 10008). |
+| `AcceptQuery` | `(...mediaTypes: string[]) => MethodDecorator` | next minor | Stable ✅ | Declare accepted `QUERY` media types: `415` + `Accept-Query` on mismatch, advertised on `OPTIONS`/`405`, and used for OpenAPI `requestBody.content`. |
 | `Body` `Param` `Query` `Header` | `(name?/options?, options?) => ParameterDecorator` | `3.0.0` | Stable ✅ | Extract body / route param / query / header (`transform` on `Body`/`Param`/`Query`; `defaultValue` on `Param`/`Query`/`Header`). |
 | `Ctx` `Req` `Res` | `() => ParameterDecorator` | `3.0.0` | Stable ✅ | Inject the `Context`, or the raw request/response (adapter-specific). |
 | `createCustomParamDecorator` | `(extractor, options?) => ParameterDecorator` | `3.0.0` | Stable ✅ | Build a custom parameter extractor. |

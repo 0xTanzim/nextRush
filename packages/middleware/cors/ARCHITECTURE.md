@@ -268,7 +268,7 @@ There is no app-scoped mutable state beyond the closed-over, immutable-after-con
 // The full configuration surface (types.ts). Every field has a security-conscious default.
 interface CorsOptions {
   origin?: boolean | string | string[] | RegExp | OriginValidator; // default: false
-  methods?: string | string[];               // default: 'GET,HEAD,PUT,PATCH,POST,DELETE'
+  methods?: string | string[];               // default: 'GET,HEAD,PUT,PATCH,POST,DELETE,QUERY'
   allowedHeaders?: string | string[];         // default: intersects the requested headers against a conservative allowlist (SEC-10)
   exposedHeaders?: string | string[];         // default: none sent
   credentials?: boolean;                      // default: false

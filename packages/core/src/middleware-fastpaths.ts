@@ -61,6 +61,18 @@ function awaitRestoreNext(
   );
 }
 
+function invokeTerminalStep(mw: Middleware, ctx: Context): Promise<void> {
+  try {
+    const result = (mw as (ctx: Context, next?: Next) => Promise<void> | void)(ctx, undefined);
+    if (result === RESOLVED || result === undefined) {
+      return RESOLVED;
+    }
+    return Promise.resolve(result);
+  } catch (err: unknown) {
+    return rejectSyncError(err);
+  }
+}
+
 export function invokeUnrolledStep(
   mw: Middleware,
   ctx: Context,
@@ -124,6 +136,23 @@ export function createTwoMiddlewareRunner(
   warnDoubleResponse: boolean,
   terminalLast = false
 ): ComposedMiddleware {
+  if (terminalLast) {
+    return function composedTwoTerminal(ctx: Context): Promise<void> {
+      let called = false;
+
+      const next0 = (): Promise<void> => {
+        if (called) {
+          return rejectMultipleNext();
+        }
+        called = true;
+        checkDoubleResponse(warnDoubleResponse, ctx, 0);
+        return invokeTerminalStep(second, ctx);
+      };
+
+      return invokeEntryStep(first, ctx, next0);
+    };
+  }
+
   return function composedTwo(ctx: Context, next?: Next): Promise<void> {
     let calledMask = 0;
 
@@ -133,9 +162,6 @@ export function createTwoMiddlewareRunner(
       }
       calledMask |= 1;
       checkDoubleResponse(warnDoubleResponse, ctx, 0);
-      if (terminalLast) {
-        return invokeUnrolledStep(second, ctx, undefined, undefined);
-      }
       const next1 = (): Promise<void> => {
         if ((calledMask & 2) !== 0) {
           return rejectMultipleNext();
@@ -176,7 +202,7 @@ export function createThreeMiddlewareRunner(
         checkDoubleResponse(warnDoubleResponse, ctx, 1);
 
         if (terminalLast && next === undefined) {
-          return invokeUnrolledStep(third, ctx, undefined, undefined);
+          return invokeTerminalStep(third, ctx);
         }
         const next2 = (): Promise<void> => {
           if ((calledMask & 4) !== 0) {

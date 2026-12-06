@@ -563,6 +563,9 @@ Yes — `@nextrush/class` works with Stage 3 or legacy decorators and uses `stat
 **Does it support the Pages Router?**
 No — App Router only. The Pages Router hands `(req, res)`, not a `Request`.
 
+**Does it support HTTP `QUERY` (RFC 10008)?**
+No — Next.js App Router route handlers only recognize the fixed seven exports (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`), so `handle()` does not export `QUERY`. Use standalone NextRush adapters (`adapter-node`, `adapter-bun`, `adapter-deno`, `adapter-edge`, or `adapter-serverless`) for `QUERY` routes.
+
 **How do I test the mounted app?**
 Test `src/server/app.ts` the same way you'd test any NextRush app — it's a plain `Application`
 that doesn't know about Next.js. Import it, call `app.inject()` (or your preferred test helper),

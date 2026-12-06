@@ -122,6 +122,16 @@ export function readLocalConfig(): Middleware {
 - Deciding whether to log a warning about a feature that silently no-ops on the current platform, rather than letting the gap surface as a confusing runtime error later.
 - Writing an adapter for a new platform — the conformance suite in `packages/adapters/conformance` defines the exact behaviors that adapter must reproduce to be a drop-in fifth (or sixth) option.
 
+<Callout type="info" title="HTTP QUERY (RFC 10008) across runtimes">
+  Standalone runtimes (Node.js &gt;= 24, Bun, Deno, Cloudflare Workers via `@nextrush/adapter-edge`,
+  and `@nextrush/adapter-serverless`) support RFC 10008 HTTP `QUERY` with request bodies identically.
+  One framework constraint applies outside standalone runtimes: Next.js App Router route segments
+  only export the fixed seven Web methods (`GET` through `OPTIONS`), so `@nextrush/adapter-nextjs`
+  does not expose a `QUERY` export. Behind CDNs or AWS API Gateway, use an `ANY` proxy route and
+  emit `Vary: Content-Type, Content-Encoding` (or `Content-Location` / `303`) when caching `QUERY`
+  responses.
+</Callout>
+
 ## Configuration
 
 Runtime detection takes no options — `getRuntime()` and `getRuntimeCapabilities()` always read the live environment and cannot be forced to report a different runtime in application code. The one adapter-level configuration surface that changes cross-runtime behavior is on the application itself:

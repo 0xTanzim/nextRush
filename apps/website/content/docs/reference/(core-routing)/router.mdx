@@ -135,11 +135,15 @@ app.route('/', router);
 ```typescript
 router.get('/resource', handler);
 router.post('/resource', handler);
+router.query('/search', handler);
 router.put('/resource/:id', handler);
 router.patch('/resource/:id', handler);
 router.delete('/resource/:id', handler);
 router.head('/resource', handler);
 router.options('/resource', handler);
+
+// Restrict acceptable request body media types for HTTP QUERY (RFC 10008)
+router.query('/search', acceptQuery(['application/json', 'application/sql']), handler);
 
 // All methods at once
 router.all('/any-method', handler);
@@ -149,8 +153,8 @@ router.route('GET', '/dynamic', handler);
 ```
 
 <Callout type="info">
-  `router.all()` registers handlers for GET, POST, PUT, DELETE, PATCH, HEAD, and OPTIONS. TRACE and
-  CONNECT are excluded for security reasons (XST attacks and tunneling).
+  `router.all()` registers handlers for GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS, and QUERY.
+  TRACE and CONNECT are excluded for security reasons (XST attacks and tunneling).
 </Callout>
 
 ## Route Parameters
@@ -293,8 +297,8 @@ router.redirect('/users/:id', '/profiles/:id');
 | `301`  | Moved Permanently  | Permanent redirect (default) |
 | `302`  | Found              | Temporary redirect           |
 | `303`  | See Other          | Redirect after POST          |
-| `307`  | Temporary Redirect | Preserves HTTP method        |
-| `308`  | Permanent Redirect | Preserves HTTP method        |
+| `307`  | Temporary Redirect | Preserves HTTP method (including `QUERY`) |
+| `308`  | Permanent Redirect | Preserves HTTP method (including `QUERY`) |
 
 ## Sub-Router Mounting
 
@@ -539,6 +543,8 @@ Creates a new router instance.
 | `patch`          | `(path, ...handlers)`              | Register PATCH route                                        |
 | `head`           | `(path, ...handlers)`              | Register HEAD route                                         |
 | `options`        | `(path, ...handlers)`              | Register OPTIONS route                                      |
+| `query`          | `(path, ...entries)`               | Register safe, idempotent body-bearing QUERY route (RFC 10008) |
+| `acceptQuery`    | `(mediaTypes, options?)`           | Enforce `Content-Type` (`415`), support `{ allowEmptyBody }`, and advertise `Accept-Query` |
 | `all`            | `(path, ...handlers)`              | Register for all standard methods (excludes TRACE, CONNECT) |
 | `route`          | `(method, path, ...handlers)`      | Register dynamic method                                     |
 | `redirect`       | `(from, to, status?)`              | Register redirect                                           |

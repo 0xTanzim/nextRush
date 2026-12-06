@@ -20,6 +20,7 @@ describe('Public API surface (runtime exports)', () => {
     const actualExports = Object.keys(routerApi).sort();
 
     const expectedRuntime = [
+      'acceptQuery',
       'createRouter',
       'endpoint',
       'Router',

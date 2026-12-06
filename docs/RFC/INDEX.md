@@ -26,7 +26,7 @@ Use the group that best describes the **primary engineering concern**. A proposa
 | --- | --- | ---: |
 | [`class-runtime/`](class-runtime/) | Decorators, dependency injection, modules, extensions, request scope and lifecycle | 10 |
 | [`request-data/`](request-data/) | Route metadata, validation, request bodies, cookies, logging and response data | 11 |
-| [`runtime-adapters/`](runtime-adapters/) | Runtime/platform adapters, transport, serverless execution, routing and request-path performance | 19 |
+| [`runtime-adapters/`](runtime-adapters/) | Runtime/platform adapters, transport, serverless execution, routing and request-path performance | 20 |
 | [`dev-tooling/`](dev-tooling/) | Shipped `@nextrush/dev` capabilities, developer workflows, loaders and diagnostics | 3 |
 | [`framework-composition/`](framework-composition/) | Package composition, install boundaries, public naming and framework manifests | 1 |
 | [`scaffolding/`](scaffolding/) | `create-nextrush`, generated projects, version resolution and generated-project guarantees | 1 |
@@ -147,6 +147,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 046 | [One JSON media type, and a plain init record for the Web response](runtime-adapters/046-json-media-type-and-response-construction.md) | Shipped — Deno GET −16.6% server CPU/req, POST −8.1%; no Bun/Node regression; ADR-0034 |
 | 049 | [`@nextrush/adapter-nextjs` — callable-and-destructurable route-handler set, one shared engine per app + options](runtime-adapters/049-nextjs-callable-handler.md) | Approved |
 | 050 | [Route handlers and class controllers settle their returned value into the response](runtime-adapters/050-handler-return-settlement.md) | Approved |
+| 054 | [First-Class HTTP `QUERY` Method (RFC 10008) Support](runtime-adapters/054-http-query-method.md) | Implemented — see ADR-0040 |
 
 ### Developer tooling
 

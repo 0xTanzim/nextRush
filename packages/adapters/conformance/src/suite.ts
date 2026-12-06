@@ -25,7 +25,7 @@
 import type { Application } from '@nextrush/core';
 import { bodyParser, type BodyParserOptions } from '@nextrush/body-parser';
 import { cookies } from '@nextrush/cookies';
-import { createRouter } from '@nextrush/router';
+import { acceptQuery, createRouter } from '@nextrush/router';
 import { registerScenario } from './scenario';
 import { expect } from '@nextrush/adapter-conformance/test-primitives';
 import { OUTGOING_RESPONSE, type RouteHandler } from '@nextrush/types';
@@ -48,7 +48,10 @@ export interface ConformanceSuiteOptions {
 }
 
 /** Request-side behaviors (audit F-01, spec rows #1-#4, #11, #16-#18). */
-export function defineRequestConformance(driver: ConformanceDriver): void {
+export function defineRequestConformance(
+  driver: ConformanceDriver,
+  options?: ConformanceSuiteOptions
+): void {
   registerScenario(driver, '#1 request line: method upper-cased; path split from query', {}, async () => {
     const res = await driver.dispatch((app) => {
       app.use((ctx) => {
@@ -315,6 +318,168 @@ export function defineRequestConformance(driver: ConformanceDriver): void {
       }
     }
   );
+
+  if (driver.supportsQuery !== false) {
+    registerScenario(driver, '#50 HTTP QUERY (RFC 10008): static and parametric routes with JSON body and query params', {}, async () => {
+      const staticRes = await driver.dispatch(
+        (app) => {
+          app.use(bodyParser(options?.bodyParser));
+          const router = createRouter();
+          router.query('/search', async (ctx) => {
+            const body = await ctx.readBody();
+            ctx.json({ method: ctx.method, body });
+          });
+          app.route('/', router);
+        },
+        {
+          method: 'QUERY',
+          path: '/search',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ filter: 'active' }),
+        }
+      );
+      expect(staticRes.status).toBe(200);
+      expect(json<{ method: string; body: unknown }>(staticRes)).toEqual({
+        method: 'QUERY',
+        body: { filter: 'active' },
+      });
+
+      const paramRes = await driver.dispatch(
+        (app) => {
+          app.use(bodyParser(options?.bodyParser));
+          const router = createRouter();
+          router.query('/tenants/:tenantId/search', async (ctx) => {
+            const body = await ctx.readBody();
+            ctx.json({
+              tenantId: ctx.params.tenantId,
+              page: ctx.query.page,
+              body,
+            });
+          });
+          app.route('/', router);
+        },
+        {
+          method: 'QUERY',
+          path: '/tenants/acme/search?page=2',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ q: 'rust' }),
+        }
+      );
+      expect(paramRes.status).toBe(200);
+      expect(json<{ tenantId: string; page: string; body: unknown }>(paramRes)).toEqual({
+        tenantId: 'acme',
+        page: '2',
+        body: { q: 'rust' },
+      });
+    });
+
+    registerScenario(driver, '#51 HTTP QUERY (RFC 10008): empty body QUERY succeeds without hanging', {}, async () => {
+      const res = await driver.dispatch(
+        (app) => {
+          app.use(bodyParser(options?.bodyParser));
+          const router = createRouter();
+          router.query('/empty-search', async (ctx) => {
+            const body = await ctx.readBody();
+            ctx.json({ ok: true, hasBody: body !== undefined });
+          });
+          app.route('/', router);
+        },
+        {
+          method: 'QUERY',
+          path: '/empty-search',
+          headers: { 'content-type': 'application/json' },
+        }
+      );
+      expect(res.status).toBe(200);
+      expect(json<{ ok: boolean; hasBody: boolean }>(res)).toEqual({
+        ok: true,
+        hasBody: false,
+      });
+    });
+
+    registerScenario(driver, '#52 HTTP QUERY (RFC 10008): 303 redirect, Content-Location, ETag, and 304 Not Modified', {}, async () => {
+      const configure = (app: Application) => {
+        const router = createRouter();
+        router.query('/redirect-search', (ctx) => {
+          ctx.redirect('/results/1', 303);
+        });
+        router.query('/cached-search', (ctx) => {
+          if (ctx.get('if-none-match') === '"q-v1"') {
+            ctx.status = 304;
+            return;
+          }
+          ctx.set('Content-Location', '/results/q-v1');
+          ctx.set('ETag', '"q-v1"');
+          ctx.json({ items: [1, 2] });
+        });
+        app.route('/', router);
+      };
+
+      const redirectRes = await driver.dispatch(configure, {
+        method: 'QUERY',
+        path: '/redirect-search',
+      });
+      expect(redirectRes.status).toBe(303);
+      expect(redirectRes.header('location')).toBe('/results/1');
+
+      const freshRes = await driver.dispatch(configure, {
+        method: 'QUERY',
+        path: '/cached-search',
+      });
+      expect(freshRes.status).toBe(200);
+      expect(freshRes.header('content-location')).toBe('/results/q-v1');
+      expect(freshRes.header('etag')).toBe('"q-v1"');
+
+      const notModRes = await driver.dispatch(configure, {
+        method: 'QUERY',
+        path: '/cached-search',
+        headers: { 'if-none-match': '"q-v1"' },
+      });
+      expect(notModRes.status).toBe(304);
+      expect(notModRes.text()).toBe('');
+    });
+
+    registerScenario(driver, '#53 HTTP QUERY (RFC 10008): OPTIONS/405 emit Allow + Accept-Query and unsupported type returns 415', {}, async () => {
+      const configure = (app: Application) => {
+        app.use(bodyParser(options?.bodyParser));
+        const router = createRouter();
+        router.query(
+          '/discover-search',
+          acceptQuery(['application/json', 'application/graphql']),
+          (ctx) => {
+            ctx.json({ ok: true });
+          }
+        );
+        app.use(router.allowedMethods());
+        app.route('/', router);
+      };
+
+      const optRes = await driver.dispatch(configure, {
+        method: 'OPTIONS',
+        path: '/discover-search',
+      });
+      expect(optRes.status).toBe(200);
+      expect(optRes.header('allow')).toContain('QUERY');
+      expect(optRes.header('accept-query')).toBe('application/json, application/graphql');
+
+      const postRes = await driver.dispatch(configure, {
+        method: 'POST',
+        path: '/discover-search',
+      });
+      expect(postRes.status).toBe(405);
+      expect(postRes.header('allow')).toContain('QUERY');
+      expect(postRes.header('accept-query')).toBe('application/json, application/graphql');
+
+      const badCtRes = await driver.dispatch(configure, {
+        method: 'QUERY',
+        path: '/discover-search',
+        headers: { 'content-type': 'text/plain' },
+        body: 'plain',
+      });
+      expect(badCtRes.status).toBe(415);
+      expect(badCtRes.header('accept-query')).toBe('application/json, application/graphql');
+    });
+  }
 }
 
 /** Response-side behaviors (audit F-01, spec rows #5-#10, #12). */
@@ -1238,7 +1403,7 @@ export function defineConformanceSuite(
   driver: ConformanceDriver,
   options?: ConformanceSuiteOptions
 ): void {
-  defineRequestConformance(driver);
+  defineRequestConformance(driver, options);
   defineResponseConformance(driver, options);
   defineRuntimeConformance(driver);
   defineCookieConformance(driver);

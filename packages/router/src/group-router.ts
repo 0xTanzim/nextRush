@@ -25,6 +25,10 @@ export abstract class RoutableBase {
     return this._verbRoute('PATCH', path, entries);
   }
 
+  query(path: string, ...entries: RouteEntry[]): this {
+    return this._verbRoute('QUERY', path, entries);
+  }
+
   head(path: string, ...entries: RouteEntry[]): this {
     return this._verbRoute('HEAD', path, entries);
   }
@@ -38,7 +42,7 @@ export interface GroupRouterHost {
   _addGroupRoute(
     method: HttpMethod,
     path: string,
-    handlers: RouteHandler[],
+    entries: RouteEntry[],
     groupMiddleware: Middleware[],
     recordIntrospection?: boolean
   ): void;
@@ -46,13 +50,14 @@ export interface GroupRouterHost {
 }
 
 export interface RouteGroup {
-  get(path: string, ...handlers: RouteHandler[]): this;
-  post(path: string, ...handlers: RouteHandler[]): this;
-  put(path: string, ...handlers: RouteHandler[]): this;
-  delete(path: string, ...handlers: RouteHandler[]): this;
-  patch(path: string, ...handlers: RouteHandler[]): this;
-  head(path: string, ...handlers: RouteHandler[]): this;
-  options(path: string, ...handlers: RouteHandler[]): this;
+  get(path: string, ...entries: RouteEntry[]): this;
+  post(path: string, ...entries: RouteEntry[]): this;
+  put(path: string, ...entries: RouteEntry[]): this;
+  delete(path: string, ...entries: RouteEntry[]): this;
+  patch(path: string, ...entries: RouteEntry[]): this;
+  query(path: string, ...entries: RouteEntry[]): this;
+  head(path: string, ...entries: RouteEntry[]): this;
+  options(path: string, ...entries: RouteEntry[]): this;
   all(path: string, ...handlers: RouteHandler[]): this;
   redirect(from: string, to: string, status?: RedirectStatus): this;
   group(
@@ -84,7 +89,7 @@ export class GroupRouter extends RoutableBase implements RouteGroup {
   }
 
   protected override _verbRoute(method: HttpMethod, path: string, entries: RouteEntry[]): this {
-    this.parent._addGroupRoute(method, this.fullPath(path), entries as RouteHandler[], this.middleware);
+    this.parent._addGroupRoute(method, this.fullPath(path), entries, this.middleware);
     return this;
   }
 

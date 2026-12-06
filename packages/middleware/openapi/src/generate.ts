@@ -58,12 +58,23 @@ const STATUS_TEXT: Readonly<Record<number, string>> = {
   403: 'Forbidden',
   404: 'Not Found',
   409: 'Conflict',
+  415: 'Unsupported Media Type',
   422: 'Unprocessable Entity',
   429: 'Too Many Requests',
   500: 'Internal Server Error',
 };
 
-const ALL_OPENAPI_VERBS = ['get', 'post', 'put', 'delete', 'patch', 'head', 'options'] as const;
+const ALL_OPENAPI_VERBS_31 = ['get', 'post', 'put', 'delete', 'patch', 'head', 'options'] as const;
+const ALL_OPENAPI_VERBS_32 = [
+  'get',
+  'post',
+  'put',
+  'delete',
+  'patch',
+  'query',
+  'head',
+  'options',
+] as const;
 
 function deriveOperationId(route: RouteDefinition, verb: string): string {
   const slug = route.path.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
@@ -138,25 +149,63 @@ async function buildOperation(
 
   if (parameters.length > 0) op.parameters = parameters;
 
+  const queryAccept =
+    verb === 'query' && md?.acceptQuery !== undefined && md.acceptQuery.length > 0
+      ? md.acceptQuery
+      : undefined;
+
   if (md?.request?.body) {
+    const bodySchema = await convert(md.request.body);
+    const mediaTypes = queryAccept ?? ['application/json'];
+    const content: Record<string, unknown> = {};
+    for (const mediaType of mediaTypes) {
+      content[mediaType] = { schema: bodySchema };
+    }
     op.requestBody = {
       required: true,
-      content: { 'application/json': { schema: await convert(md.request.body) } },
+      content,
+    };
+  } else if (queryAccept !== undefined) {
+    const content: Record<string, unknown> = {};
+    for (const mediaType of queryAccept) {
+      content[mediaType] = {
+        schema: mediaType.includes('json') ? { type: 'object' } : { type: 'string' },
+      };
+    }
+    op.requestBody = {
+      required: true,
+      content,
     };
   }
 
-  op.responses = await buildResponses(md?.responses, md?.responseDescriptions, md?.statusCode, convert);
+  const builtResponses = await buildResponses(
+    md?.responses,
+    md?.responseDescriptions,
+    md?.statusCode,
+    convert
+  );
+  if (queryAccept !== undefined && builtResponses['415'] === undefined) {
+    builtResponses['415'] = { description: STATUS_TEXT[415] ?? 'Unsupported Media Type' };
+  }
+  op.responses = builtResponses;
   return op;
 }
 
-/**
- * Generate an OpenAPI 3.1 document from route definitions. Routes marked
- * `visibility: 'internal'` or matching an `exclude` prefix are omitted.
- */
 export async function generateDocument(
   routes: readonly RouteDefinition[],
-  options: Pick<OpenApiOptions, 'info' | 'exclude' | 'toJsonSchema'>
+  options: Pick<OpenApiOptions, 'info' | 'exclude' | 'toJsonSchema' | 'openapiVersion'>
 ): Promise<OpenApiDocument> {
+  const requestedVersion: unknown = options.openapiVersion;
+  if (
+    requestedVersion !== undefined &&
+    requestedVersion !== '3.1.0' &&
+    requestedVersion !== '3.2.0'
+  ) {
+    throw new Error(
+      `Unsupported openapiVersion ${JSON.stringify(requestedVersion)}. Expected '3.1.0' or '3.2.0'.`
+    );
+  }
+
   const convert = resolveConverter(options.toJsonSchema);
   const info: Record<string, unknown> = {
     title: options.info?.title ?? 'API',
@@ -164,20 +213,39 @@ export async function generateDocument(
   };
   if (options.info?.description) info.description = options.info.description;
 
-  const paths: Record<string, Record<string, unknown>> = {};
-
+  const visibleRoutes: RouteDefinition[] = [];
+  let hasQueryRoute = false;
   for (const route of routes) {
     if (route.metadata?.visibility === 'internal') continue;
     if (isExcluded(route.path, options.exclude)) continue;
+    visibleRoutes.push(route);
+    if (!route.isAnyMethod && route.method === 'QUERY') {
+      hasQueryRoute = true;
+    }
+  }
 
+  if (options.openapiVersion === '3.1.0' && hasQueryRoute) {
+    throw new Error(
+      'OpenAPI 3.1.0 does not support HTTP QUERY routes under PathItem.query. ' +
+        "Set openapiVersion: '3.2.0' or omit openapiVersion to auto-upgrade to 3.2.0."
+    );
+  }
+
+  const resolvedVersion = options.openapiVersion ?? (hasQueryRoute ? '3.2.0' : '3.1.0');
+  const anyMethodVerbs =
+    resolvedVersion === '3.2.0' ? ALL_OPENAPI_VERBS_32 : ALL_OPENAPI_VERBS_31;
+
+  const paths: Record<string, Record<string, unknown>> = {};
+
+  for (const route of visibleRoutes) {
     const oaPath = toOpenApiPath(route.path);
     const pathItem = (paths[oaPath] ??= {});
 
-    const verbs = route.isAnyMethod ? ALL_OPENAPI_VERBS : [route.method.toLowerCase()];
+    const verbs = route.isAnyMethod ? anyMethodVerbs : [route.method.toLowerCase()];
     for (const verb of verbs) {
       pathItem[verb] = await buildOperation(route, verb, convert);
     }
   }
 
-  return { openapi: '3.1.0', info, paths };
+  return { openapi: resolvedVersion, info, paths };
 }

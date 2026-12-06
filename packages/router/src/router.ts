@@ -4,7 +4,6 @@ import {
   type Middleware,
   type RouteDefinition,
   type RouteEntry,
-  type RouteHandler,
   type RouteMatch,
   type RouterOptions,
 } from '@nextrush/types';
@@ -230,11 +229,11 @@ export class Router extends RoutableBase {
   _addGroupRoute(
     method: HttpMethod,
     path: string,
-    handlers: RouteHandler[],
+    entries: RouteEntry[],
     groupMiddleware: Middleware[],
     recordIntrospection = true
   ): void {
-    this.addRoute(method, path, handlers, groupMiddleware, recordIntrospection);
+    this.addRoute(method, path, entries, groupMiddleware, recordIntrospection);
   }
 
   _pushAnyMethodRouteDefinition(path: string): void {

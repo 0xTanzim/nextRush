@@ -317,3 +317,41 @@ test('unparsed content type: the default policy leaves the body undefined and co
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { body: null });
 });
+
+test('HTTP QUERY (RFC 10008): parametric route with JSON body, empty body, and 415 Accept-Query on real workerd', async () => {
+  const instance = await getMf();
+
+  const okRes = await instance.dispatchFetch('http://localhost/query-search/acme?page=2', {
+    method: 'QUERY',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ q: 'workers' }),
+  });
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.headers.get('accept-query'), 'application/json');
+  assert.equal(okRes.headers.get('content-location'), '/results/acme');
+  assert.deepEqual(await okRes.json(), {
+    method: 'QUERY',
+    tenantId: 'acme',
+    page: '2',
+    body: { q: 'workers' },
+  });
+
+  const emptyRes = await instance.dispatchFetch('http://localhost/query-search/acme', {
+    method: 'QUERY',
+    headers: { 'content-type': 'application/json' },
+  });
+  assert.equal(emptyRes.status, 200);
+  assert.deepEqual(await emptyRes.json(), {
+    method: 'QUERY',
+    tenantId: 'acme',
+    body: null,
+  });
+
+  const badRes = await instance.dispatchFetch('http://localhost/query-search/acme', {
+    method: 'QUERY',
+    headers: { 'content-type': 'text/plain' },
+    body: 'SELECT *',
+  });
+  assert.equal(badRes.status, 415);
+  assert.equal(badRes.headers.get('accept-query'), 'application/json');
+});

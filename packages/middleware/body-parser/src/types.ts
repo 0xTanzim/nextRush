@@ -1,6 +1,6 @@
 export type BodylessMethod = 'GET' | 'HEAD' | 'OPTIONS' | 'TRACE';
 
-export type BodyMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export type BodyMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'QUERY';
 
 export type SupportedCharset =
   | 'utf8'
@@ -304,6 +304,7 @@ export type BodyParserErrorCode =
   | 'REQUEST_ABORTED'
   | 'INVALID_CONTENT_TYPE'
   | 'UNSUPPORTED_CONTENT_TYPE'
+  | 'UNSUPPORTED_CONTENT_ENCODING'
   | 'UNSUPPORTED_CHARSET'
   | 'BODY_NOT_READ';
 

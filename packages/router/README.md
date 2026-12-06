@@ -264,6 +264,7 @@ The sealed public surface (ADR-0005). Advanced trie internals are exported for t
 | `createRouter` | `(options?: RouterOptions) => Router` | `3.0.0` | Stable ✅ | Create a router instance. |
 | `Router` | `class` | `3.0.0` | Stable ✅ | The router class (see methods below). |
 | `endpoint` | `(metadata) => RouteEntry` | `3.1.0` | Stable ✅ | Attach inline route metadata (consumed by `getRoutes()` / OpenAPI). |
+| `acceptQuery` | `(mediaTypes: readonly string[], options?: AcceptQueryOptions) => Middleware` | `4.2.0` | Stable ✅ | Declare accepted `QUERY` media types (`Accept-Query` metadata/header), optionally allow empty bodiless requests via `{ allowEmptyBody: true }`, and reject mismatched `Content-Type` with `415`. |
 | `canonicalizePath` | `(rawTarget, caseSensitive, strict) => CanonicalPathResult` | `4.1.0` | Stable ✅ | The single owner of request-path normalization. Returns the folded `path` (matching, policy decisions — what `ctx.path` becomes) and the case-preserved `valuePath` (where parameter and wildcard values come from), both `query`-stripped and structurally identical. Rejects `.`/`..` segments via `rejected`. |
 | `createNode` | `(segment, type?) => TrieNode` | `3.0.0` | Advanced 🔧 | Build a trie node (tooling). |
 | `parseSegments` | `(path, caseSensitive?) => ParsedSegment[]` | `3.0.0` | Advanced 🔧 | Split a path into typed segments (tooling). |
@@ -276,8 +277,8 @@ The sealed public surface (ADR-0005). Advanced trie internals are exported for t
 
 | Method | Signature | Description |
 | ------ | --------- | ----------- |
-| `get` / `post` / `put` / `delete` / `patch` / `head` / `options` | `(path, ...entries: RouteEntry[]) => this` | Register a handler (+ optional per-route middleware) for one method. |
-| `all` | `(path, ...entries) => this` | Register for every standard method (GET/POST/PUT/DELETE/PATCH/HEAD/OPTIONS); one consolidated introspection row. |
+| `get` / `post` / `put` / `delete` / `patch` / `query` / `head` / `options` | `(path, ...entries: RouteEntry[]) => this` | Register a handler (+ optional per-route middleware) for one method. |
+| `all` | `(path, ...entries) => this` | Register for every standard method (GET/POST/PUT/DELETE/PATCH/QUERY/HEAD/OPTIONS); one consolidated introspection row. |
 | `route` | `(method, path, ...entries) => this` | Register for a method chosen at runtime. |
 | `group` | `(prefix, callback)` or `(prefix, middleware[], callback) => this` | Register routes under a shared prefix (and optional middleware); nestable. |
 | `mount` | `(path, subRouter) => this` | Mount a sub-router at a prefix (explicit form of `use(path, subRouter)`). |
@@ -285,7 +286,7 @@ The sealed public surface (ADR-0005). Advanced trie internals are exported for t
 | `redirect` | `(from, to, status?: 301\|302\|303\|307\|308) => this` | Register a redirect (default `301`; `307`/`308` preserve the method). |
 | `match` | `(method, path) => RouteMatch \| null` | Resolve a request to its handler + params (used internally by `routes()`). |
 | `routes` | `() => Middleware` | The dispatch middleware to mount on the app (`app.use(router.routes())`). |
-| `allowedMethods` | `() => Middleware` | Middleware that answers `OPTIONS` and returns `405` for a known path + unknown method. |
+| `allowedMethods` | `() => Middleware` | Middleware that answers `OPTIONS` and returns `405` for a known path + unknown method (including `Accept-Query` when declared on `QUERY` routes). |
 | `getRoutes` | `() => readonly RouteDefinition[]` | Introspection registry (doc/OpenAPI generation) — never read on the request path. |
 | `reset` | `() => void` | Clear all routes, middleware, and caches; makes the router reusable (tests, hot reload). |
 

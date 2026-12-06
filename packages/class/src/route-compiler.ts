@@ -4,6 +4,7 @@ import type {
   Scope,
   Token,
 } from '@nextrush/di';
+import { acceptQuery } from '@nextrush/router';
 import { normalizePath } from './decorators.js';
 import { ClassError } from './errors.js';
 import { EMPTY_METADATA_MAP, LazyGuardContext } from './guard-context.js';
@@ -221,9 +222,16 @@ export function compileRoute(input: CompileRouteInput): CompiledRoute {
     ...controllerMeta.interceptors,
     ...route.interceptors,
   ];
+  const routeAcceptQuery =
+    (route.method === 'QUERY' || route.method === 'ALL') &&
+    route.doc?.acceptQuery !== undefined &&
+    route.doc.acceptQuery.length > 0
+      ? (acceptQuery(route.doc.acceptQuery) as unknown as MiddlewareFn)
+      : undefined;
   const compiledMiddlewares: MiddlewareFn[] = [
     ...appMiddlewares,
     ...controllerMeta.middlewares,
+    ...(routeAcceptQuery !== undefined ? [routeAcceptQuery] : []),
     ...route.middlewares,
   ];
   const rawFilters: FilterInput[] = [...route.filters, ...controllerMeta.filters, ...appFilters];

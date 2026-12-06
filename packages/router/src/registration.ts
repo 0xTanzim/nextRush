@@ -1,4 +1,4 @@
-import { HTTP_METHODS } from '@nextrush/types';
+import { HTTP_METHODS, ROUTE_METADATA } from '@nextrush/types';
 import type {
   HttpMethod,
   MetadataContribution,
@@ -16,6 +16,12 @@ import {
   type StaticRouteMap,
   type TrieNode,
 } from './segment-trie';
+import {
+  ACCEPT_QUERY_GUARD,
+  ACCEPT_QUERY_OPTIONS,
+  createAcceptQueryGuard,
+  type AcceptQueryOptions,
+} from './accept-query';
 import { mergeContributions, readContribution } from './route-metadata';
 import { createRedirectHandler, type RedirectStatus } from './redirect';
 import { hasDotSegment, uriAliasFor } from './canonicalize';
@@ -160,10 +166,40 @@ export function addRoute(
 
   const functions: Middleware[] = [];
   const contributions: MetadataContribution[] = [];
+  const baseMiddleware: Middleware[] = [];
+  let acceptQueryAllowEmptyBody = false;
+  let firstAcceptQueryInFunctions = -1;
+  let hasAcceptQueryMiddleware = false;
+
+  for (const mw of middleware) {
+    const carrier = mw as unknown as Partial<Record<symbol, unknown>>;
+    const contribution = carrier[ROUTE_METADATA] as MetadataContribution | undefined;
+    if (contribution) contributions.push(contribution);
+    if (carrier[ACCEPT_QUERY_GUARD] === true) {
+      hasAcceptQueryMiddleware = true;
+      const opts = carrier[ACCEPT_QUERY_OPTIONS] as AcceptQueryOptions | undefined;
+      if (opts?.allowEmptyBody) acceptQueryAllowEmptyBody = true;
+      continue;
+    }
+    baseMiddleware.push(mw);
+  }
+
   for (const routeEntry of entries) {
     const contribution = readContribution(routeEntry);
     if (contribution) contributions.push(contribution);
-    if (typeof routeEntry === 'function') functions.push(routeEntry);
+    if (typeof routeEntry === 'function') {
+      const carrier = routeEntry as unknown as Partial<Record<symbol, unknown>>;
+      if (carrier[ACCEPT_QUERY_GUARD] === true) {
+        hasAcceptQueryMiddleware = true;
+        if (firstAcceptQueryInFunctions === -1) {
+          firstAcceptQueryInFunctions = functions.length;
+        }
+        const opts = carrier[ACCEPT_QUERY_OPTIONS] as AcceptQueryOptions | undefined;
+        if (opts?.allowEmptyBody) acceptQueryAllowEmptyBody = true;
+        continue;
+      }
+      functions.push(routeEntry);
+    }
   }
 
   const mergedMetadata = Object.freeze(mergeContributions(contributions));
@@ -171,8 +207,24 @@ export function addRoute(
   if (!finalHandler) {
     throw new Error('At least one handler is required');
   }
+
+  if (
+    hasAcceptQueryMiddleware &&
+    mergedMetadata?.acceptQuery !== undefined &&
+    mergedMetadata.acceptQuery.length > 0
+  ) {
+    const guard = createAcceptQueryGuard(mergedMetadata.acceptQuery, {
+      allowEmptyBody: acceptQueryAllowEmptyBody,
+    });
+    const insertAt =
+      firstAcceptQueryInFunctions !== -1 && firstAcceptQueryInFunctions <= functions.length
+        ? firstAcceptQueryInFunctions
+        : 0;
+    functions.splice(insertAt, 0, guard);
+  }
+
   const combinedMiddleware =
-    functions.length > 0 ? middleware.concat(functions) : middleware.slice();
+    functions.length > 0 ? baseMiddleware.concat(functions) : baseMiddleware.slice();
 
   const executor = compileExecutor(finalHandler, combinedMiddleware);
 
@@ -243,6 +295,7 @@ export function registerRedirect(
     addRoute('PUT', from, [redirectHandler]);
     addRoute('PATCH', from, [redirectHandler]);
     addRoute('DELETE', from, [redirectHandler]);
+    addRoute('QUERY', from, [redirectHandler]);
   }
 }
 

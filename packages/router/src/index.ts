@@ -1,4 +1,6 @@
 export { createRouter, endpoint, Router } from './router';
+export { acceptQuery } from './accept-query';
+export type { AcceptQueryOptions } from './accept-query';
 
 export { canonicalizePath, hasDotSegment } from './canonicalize';
 export type { CanonicalPathResult, CanonicalPaths } from './canonicalize';

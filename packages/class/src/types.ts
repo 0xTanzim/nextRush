@@ -65,6 +65,7 @@ export interface RouteDocMetadata {
   readonly tags?: readonly string[];
   readonly deprecated?: boolean;
   readonly visibility?: 'public' | 'internal';
+  readonly acceptQuery?: readonly string[];
 }
 
 export interface RouteContext {
@@ -113,6 +114,7 @@ export interface AppLike {
   put?(path: string, handler: never): unknown;
   patch?(path: string, handler: never): unknown;
   delete?(path: string, handler: never): unknown;
+  query?(path: string, handler: never): unknown;
   head?(path: string, handler: never): unknown;
   options?: ((path: string, handler: never) => unknown) | object;
   all?(path: string, handler: never): unknown;

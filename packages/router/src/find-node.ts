@@ -46,25 +46,47 @@ export function findNode(root: TrieNode, path: string, startPos: number): TrieNo
   return null;
 }
 
-export function findAllowedMethods(
+export interface AllowedRouteInfo {
+  readonly allowed: HttpMethod[];
+  readonly acceptQuery: readonly string[] | undefined;
+}
+
+const EMPTY_ALLOWED_INFO: AllowedRouteInfo = { allowed: [], acceptQuery: undefined };
+
+export function findAllowedRouteInfo(
   path: string,
   root: TrieNode,
   caseSensitive: boolean,
   strict: boolean
-): HttpMethod[] {
+): AllowedRouteInfo {
   const normalized = normalizePathForMatch(path, caseSensitive, strict);
 
   if (root.paramChild === undefined && root.wildcardChild === undefined) {
     const slashIdx = normalized.indexOf('/', 1);
     const firstSeg = slashIdx === -1 ? normalized.slice(1) : normalized.slice(1, slashIdx);
     if (firstSeg === '') {
-      return Array.from(root.handlers.keys());
+      return {
+        allowed: Array.from(root.handlers.keys()),
+        acceptQuery: root.handlers.get('QUERY')?.metadata?.acceptQuery,
+      };
     }
-    if (!root.children.has(firstSeg)) return [];
+    if (!root.children.has(firstSeg)) return EMPTY_ALLOWED_INFO;
   }
 
   const node = findNode(root, normalized, 1);
-  if (!node || node.handlers.size === 0) return [];
+  if (!node || node.handlers.size === 0) return EMPTY_ALLOWED_INFO;
 
-  return Array.from(node.handlers.keys());
+  return {
+    allowed: Array.from(node.handlers.keys()),
+    acceptQuery: node.handlers.get('QUERY')?.metadata?.acceptQuery,
+  };
+}
+
+export function findAllowedMethods(
+  path: string,
+  root: TrieNode,
+  caseSensitive: boolean,
+  strict: boolean
+): HttpMethod[] {
+  return findAllowedRouteInfo(path, root, caseSensitive, strict).allowed;
 }

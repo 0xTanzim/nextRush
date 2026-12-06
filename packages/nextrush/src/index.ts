@@ -34,7 +34,7 @@ export type {
   UniversalWebContext,
 } from '@nextrush/core';
 
-export { Router, createRouter, endpoint } from '@nextrush/router';
+export { Router, acceptQuery, createRouter, endpoint } from '@nextrush/router';
 export type { RouterOptions } from '@nextrush/router';
 
 export { createHandler, listen, serve } from '@nextrush/adapter-node';

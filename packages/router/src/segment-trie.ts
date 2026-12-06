@@ -33,6 +33,8 @@ export function methodToId(method: string): number {
       return 7;
     case 'TRACE':
       return 8;
+    case 'QUERY':
+      return 9;
     default:
       return -1;
   }

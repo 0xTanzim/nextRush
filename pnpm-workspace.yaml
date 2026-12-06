@@ -11,6 +11,7 @@ packages:
 catalogMode: prefer
 cleanupUnusedCatalogs: true
 minimumReleaseAge: 0
+virtualStoreType: global
 
 catalogs:
   tooling:

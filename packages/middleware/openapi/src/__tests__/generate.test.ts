@@ -1,6 +1,7 @@
 import type { RouteDefinition, StandardSchemaV1 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { extractPathParams, generateDocument, toOpenApiPath } from '../generate.js';
+import { openapi } from '../index.js';
 import type { SchemaConverter } from '../types.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -162,5 +163,132 @@ describe('generateDocument', () => {
       expect(pathItem[verb]).toBeDefined();
       expect(pathItem[verb].operationId).toBe(`${verb}_proxy`);
     }
+    expect(pathItem.query).toBeUndefined();
+  });
+
+  it('auto-upgrades openapi version to 3.2.0 when a QUERY route is present and emits paths[p].query', async () => {
+    const body = schemaWith({ type: 'object', properties: { filter: { type: 'string' } } });
+    const doc = await generateDocument(
+      [
+        route({
+          method: 'QUERY',
+          path: '/search',
+          metadata: {
+            summary: 'Search',
+            acceptQuery: ['application/json', 'application/graphql'],
+            request: { body },
+            responses: { 200: schemaWith({ type: 'array' }) },
+          },
+        }),
+      ],
+      { toJsonSchema: convert }
+    );
+
+    expect(doc.openapi).toBe('3.2.0');
+    const pathItem = (doc.paths as Record<string, any>)['/search'];
+    expect(pathItem.query).toBeDefined();
+    expect(pathItem.query.operationId).toBe('query_search');
+    expect(Object.keys(pathItem.query.requestBody.content)).toEqual([
+      'application/json',
+      'application/graphql',
+    ]);
+  });
+
+  it('keeps openapi 3.1.0 when QUERY routes are internal or excluded, and fails fast if 3.1.0 is forced on active QUERY routes', async () => {
+    const hiddenDoc = await generateDocument(
+      [
+        route({ method: 'QUERY', path: '/internal/q' }),
+        route({ method: 'QUERY', path: '/secret', metadata: { visibility: 'internal' } }),
+        route({ method: 'GET', path: '/health' }),
+      ],
+      { exclude: ['/internal'] }
+    );
+    expect(hiddenDoc.openapi).toBe('3.1.0');
+
+    await expect(
+      generateDocument([route({ method: 'QUERY', path: '/search' })], { openapiVersion: '3.1.0' })
+    ).rejects.toThrow(/3\.2\.0/);
+  });
+
+  it('expands isAnyMethod with query when openapiVersion is 3.2.0', async () => {
+    const doc = await generateDocument(
+      [{ ...route({ method: 'GET', path: '/proxy' }), isAnyMethod: true }],
+      { openapiVersion: '3.2.0' }
+    );
+    expect(doc.openapi).toBe('3.2.0');
+    const pathItem = (doc.paths as Record<string, any>)['/proxy'];
+    expect(pathItem.query).toBeDefined();
+    expect(pathItem.query.operationId).toBe('query_proxy');
+  });
+
+  it('scopes acceptQuery strictly to query verbs and emits requestBody + 415 for schema-less QUERY routes', async () => {
+    const bodySchema = schemaWith({ type: 'object', properties: { filter: { type: 'string' } } });
+    const doc = await generateDocument(
+      [
+        {
+          ...route({
+            method: 'GET',
+            path: '/any-endpoint',
+            metadata: { acceptQuery: ['application/sql'], request: { body: bodySchema } },
+          }),
+          isAnyMethod: true,
+        },
+        route({
+          method: 'QUERY',
+          path: '/dsl-search',
+          metadata: {
+            acceptQuery: ['application/sql', 'application/json'],
+          },
+        }),
+      ],
+      { openapiVersion: '3.2.0', toJsonSchema: convert }
+    );
+
+    const anyItem = (doc.paths as Record<string, any>)['/any-endpoint'];
+    expect(Object.keys(anyItem.post.requestBody.content)).toEqual(['application/json']);
+    expect(Object.keys(anyItem.query.requestBody.content)).toEqual(['application/sql']);
+
+    const dslItem = (doc.paths as Record<string, any>)['/dsl-search'];
+    expect(dslItem.query.requestBody).toEqual({
+      required: true,
+      content: {
+        'application/sql': { schema: { type: 'string' } },
+        'application/json': { schema: { type: 'object' } },
+      },
+    });
+    expect(dslItem.query.responses['415']).toEqual({ description: 'Unsupported Media Type' });
+  });
+
+  it('serves OpenAPI 3.2.0 end-to-end through openapi({ router, openapiVersion: "3.2.0" })', async () => {
+    const mw = openapi({
+      router: {
+        getRoutes: () => [route({ method: 'GET', path: '/health' })],
+      },
+      openapiVersion: '3.2.0',
+    });
+
+    let body: unknown;
+    let status = 200;
+    const ctx = {
+      method: 'GET',
+      path: '/openapi.json',
+      set: () => {},
+      html: () => {},
+      json: (data: unknown) => {
+        body = data;
+      },
+      send: (raw: unknown) => {
+        body = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      },
+      get status() {
+        return status;
+      },
+      set status(val: number) {
+        status = val;
+      },
+    };
+    await mw(ctx as never, async () => {});
+    expect(status).toBe(200);
+    expect((body as { openapi: string }).openapi).toBe('3.2.0');
   });
 });
