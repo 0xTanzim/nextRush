@@ -143,15 +143,11 @@ export function createDenoV8Driver(runtime: string, deps: DenoV8DriverDeps = {})
             'Deno inspector session failed or lacked permissions. Run with --inspect or use watchdog() for Deno.memoryUsage().',
         };
       } finally {
-        try {
-          await session.post('Profiler.disable');
-        } catch {
-          // Best-effort cleanup
-        }
+        await session.post('Profiler.disable').catch(() => undefined);
         try {
           session.disconnect();
         } catch {
-          // Best-effort cleanup
+          void 0;
         }
       }
     },

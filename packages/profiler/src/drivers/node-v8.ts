@@ -178,11 +178,7 @@ export function createNodeV8Driver(runtime: string, deps: NodeV8DriverDeps = {})
           ...(eld ? { eventLoopDelayMs: eld } : {}),
         };
       } finally {
-        try {
-          await session.post('Profiler.disable');
-        } catch {
-          // Best-effort cleanup
-        }
+        await session.post('Profiler.disable').catch(() => undefined);
         session.disconnect();
       }
     },

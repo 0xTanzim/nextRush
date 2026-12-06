@@ -48,7 +48,7 @@ async function extractRequestParams(ctx: Context): Promise<RawCaptureParams> {
       };
     }
   } catch {
-    // Missing or empty body falls back to query parameters
+    return fromQuery;
   }
 
   return fromQuery;
