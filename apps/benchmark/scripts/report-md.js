@@ -1,5 +1,5 @@
 import { getScenario } from '../config/scenarios.js';
-import { log, logHeader } from './utils.js';
+import { log, logHeader } from './lib/logging.js';
 import { toCsv } from './lib/report/csv.js';
 import { buildReadmeTables } from './lib/report/readme-tables.js';
 import { buildScoreboard } from './lib/report/scoreboard.js';

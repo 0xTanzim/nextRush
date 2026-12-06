@@ -1,7 +1,8 @@
 import { FRAMEWORKS } from '../config/frameworks.js';
 import { SCENARIOS } from '../config/scenarios.js';
 import { mapConcurrent, pickPort, probeHttp, resolveFrameworkTargets } from './lib/http-probe.js';
-import { log, logError, startServer, stopServer } from './utils.js';
+import { log, logError } from './lib/logging.js';
+import { startServer, stopServer } from './lib/server.js';
 
 const SMOKE_CONCURRENCY = 4;
 

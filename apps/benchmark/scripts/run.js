@@ -17,33 +17,19 @@ import { benchmarkFramework } from './bench-exec-single.js';
 import { runRotatedComparison } from './bench-rotation.js';
 import { generateArtifacts, printSummaryTable } from './report-md.js';
 import { readInstalledFrameworkVersions as readFrameworkVersions } from './lib/installed-versions.js';
-import { logError, routeLogsToStderr } from './lib/logging.js';
+import { logError, routeLogsToStderr, log, logHeader, logResult, logStep, logWarn } from './lib/logging.js';
 import { derivePublishable } from './lib/publishable.js';
 import { publishBlockedError, publishBlockers } from './lib/publish-mode.js';
 import { captureGitProvenance, captureNextRushEffectiveOptions } from './lib/provenance.js';
-import { REPO_ROOT, ROOT_DIR } from './lib/paths.js';
+import { REPO_ROOT, ROOT_DIR, RESULTS_DIR } from './lib/paths.js';
 import { checkRunIdCollision } from './lib/run-collision.js';
 import { ERROR_SHAPE, RUN_FLAGS, describeCliOptions, describeExitCodes, renderHelp } from './lib/run-cli.js';
 import { PLAN_SCHEMA_VERSION, buildRunPlan, resolvePinning, resolveRunInvocation } from './lib/run-plan.js';
-import { captureEnvironmentSnapshot } from './lib/system.js';
+import { captureEnvironmentSnapshot, checkCpuGovernorAndTurbo, getSystemInfo, resolveClientThreads } from './lib/system.js';
 import { runParityCheck } from './validate-parity.js';
-import {
-  checkCpuGovernorAndTurbo,
-  ensureDir,
-  getSystemInfo,
-  getToolVersion,
-  log,
-  logHeader,
-  logResult,
-  logStep,
-  logWarn,
-  RESULTS_DIR,
-  resolveClientThreads,
-  saveReport,
-  saveResults,
-  sleep,
-  timestamp,
-} from './utils.js';
+import { ensureDir, saveReport, saveResults } from './lib/fsx.js';
+import { getToolVersion } from './lib/tools/version.js';
+import { sleep, timestamp } from './lib/time.js';
 
 const argv = process.argv.slice(2);
 const jsonMode = argv.includes('--json');

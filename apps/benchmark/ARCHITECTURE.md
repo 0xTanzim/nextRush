@@ -45,6 +45,7 @@ run.js ──► lib/run-cli.js      option table: parser spec, --help, --descri
 
 ## Known limits
 
-- Server startup and measurement loops exist twice (`bench-exec-single.js`, `bench-rotation.js`); merging them is planned.
-- `scripts/utils.js` is a re-export barrel kept for older scripts.
+- `config/benchmark.config.js` imports `scripts/lib/{time,scenario-connections,perf-stat}.js`, so `config/` is not dependency-free. The OpenSpec design places that file in `config/`; moving it would change that design.
 - `generate-report.js` still reads reports leniently.
+- Scripts import their dependencies directly from `scripts/lib/*`; there is no re-export barrel.
+- Lint (`pnpm --filter nextrush-benchmark lint`) covers unused and undefined names only; there is no type checking of the JavaScript.

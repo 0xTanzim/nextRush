@@ -7,7 +7,7 @@ import { UsageError, parseArgsOrExit } from '../lib/args.js';
 import { compareAllocReports, resolveLatestHarnessFile } from '../lib/alloc-regression.js';
 import { RESULTS_DIR } from '../lib/paths.js';
 import { EXIT, allocFingerprint, diffFingerprints, formatMismatches, parseTolerance } from '../lib/regression-gate.js';
-import { logError, logHeader, logWarn, log } from '../utils.js';
+import { logError, logHeader, logWarn, log } from '../lib/logging.js';
 
 const DEFAULT_ALLOC_TOLERANCE = 0.05;
 

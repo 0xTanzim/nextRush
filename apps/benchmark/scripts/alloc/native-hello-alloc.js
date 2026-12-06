@@ -1,44 +1,12 @@
 #!/usr/bin/env node
 
-/**
- * Native hello-world allocation micro-benchmark — RFC-035 P3 hard gate for the
- * `@nextrush/express-bridge` unused-path guarantee (docs/RFC/ecosystem-interop/
- * 035-express-bridge.md §8.10, G6).
- *
- * Measures the REAL, built native request path — `createApp()` + one `ctx.json`
- * handler served through `@nextrush/adapter-node` `createHandler` — WITHOUT
- * importing `@nextrush/express-bridge`. Pinning a committed baseline lets
- * `check-alloc-regression.js --harness native-hello-alloc --tolerance 0` detect
- * any drift on the native hello-world path (delta ≠ 0 fails the gate): a stray
- * `core`/`router`/`types`/`runtime`/`adapter`/`nextrush` → bridge import, or
- * any other native-path allocation regression, is surfaced here. RFC-035 §8.10:
- * "This is a *violation detector*, not the definition of 'zero cost' — the
- * definition is the import-graph + no-execution-path guarantee above."
- *
- * The bridge is deliberately absent: an unused bridge MUST contribute ZERO
- * bytes to the native path (no import edge ⇒ no code loaded ⇒ nothing to
- * allocate). The method is identical to `handler-alloc.js` / `context-alloc.js`
- * / `dispatch-alloc.js`: each run in its own `--expose-gc` child under an
- * enlarged young generation (`--max-semi-space-size`) so no scavenge fires
- * mid-loop; `heapUsed` delta ÷ N is the total bytes allocated per request. A
- * run in which GC fired during the window is REJECTED and retried.
- *
- * Requires a current `@nextrush/core` and `@nextrush/adapter-node` build
- * (the child imports the workspace dist):
- *   pnpm --filter @nextrush/core --filter @nextrush/adapter-node build
- *
- * Usage:
- *   node scripts/alloc/native-hello-alloc.js                     # 5 runs, N=50000, semi=256MB
- *   node scripts/alloc/native-hello-alloc.js --runs 5 --n 50000 --semi 256
- *   node scripts/alloc/native-hello-alloc.js --trace-gc          # zero-GC calibration
- */
-
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
 import { computeStats } from '../lib/stats.js';
 import { RESULTS_DIR } from '../lib/paths.js';
-import { logError, logHeader, logResult, logStep, logWarn, parseArgs } from '../utils.js';
+import { logError, logHeader, logResult, logStep, logWarn } from '../lib/logging.js';
+import { parseArgs } from '../lib/args.js';
 import { ensureDir, saveResults } from '../lib/fsx.js';
 import { timestamp } from '../lib/time.js';
 

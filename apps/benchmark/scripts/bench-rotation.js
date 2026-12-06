@@ -1,14 +1,8 @@
 import { getScenario } from '../config/scenarios.js';
-import {
-  aggregateLatency,
-  MIN_SAMPLE_COVERAGE_PCT,
-  computeStats,
-  filterValidRuns,
-  log,
-  logHeader,
-  logStep,
-  sleep,
-} from './utils.js';
+import { aggregateLatency, computeStats, filterValidRuns } from './lib/stats.js';
+import { MIN_SAMPLE_COVERAGE_PCT } from './lib/metrics.js';
+import { log, logHeader, logStep } from './lib/logging.js';
+import { sleep } from './lib/time.js';
 import { cleanupWrkScripts, warmupScenario } from './bench-exec.js';
 import { measureRun, runFrameworkSession } from './lib/measure-session.js';
 import { connectionsForScenario } from './lib/scenario-connections.js';

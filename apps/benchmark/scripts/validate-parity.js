@@ -1,18 +1,3 @@
-/**
- * Cross-framework parity check (run before benchmarks).
- *
- * Boots each server on an ephemeral port and verifies every scenario matches:
- * status, response body (after normalizing dynamic fields on POST), content
- * type, framing, full response header set, and OS TCP accept-queue backlog.
- * When a comparison spans multiple runtimes (Node + Bun), application-level
- * headers/bodies/framing are verified across all servers while transport-level
- * headers (`connection`, `keep-alive`) and accept-queue backlog are verified
- * within each runtime group and disclosed when mixed.
- *
- * Diagnostic-only routes (such as `nextrush-v4`'s `/__elu-sample`) are NOT
- * probed here; they are outside the benchmark scenario matrix.
- */
-
 import { pathToFileURL } from 'node:url';
 
 import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../config/frameworks.js';
@@ -26,7 +11,8 @@ import {
   normalizeContentType,
   readListenBacklog,
 } from './lib/parity.js';
-import { log, logError, logHeader, logStep, startServer, stopServer } from './utils.js';
+import { log, logError, logHeader, logStep } from './lib/logging.js';
+import { startServer, stopServer } from './lib/server.js';
 
 const PROBE_CONCURRENCY = 4;
 
@@ -59,10 +45,6 @@ async function probeFramework(id) {
   }
 }
 
-/**
- * Run the parity check for `frameworkIds` without touching process exit code.
- * @returns {Promise<{ ok: boolean, failures: string[], backlog: number | null, mixedRuntimes?: boolean }>}
- */
 export async function runParityCheck(frameworkIds = DEFAULT_FRAMEWORKS) {
   const probed = {};
   const backlogs = {};

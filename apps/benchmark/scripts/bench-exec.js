@@ -9,7 +9,9 @@ import {
 } from './lib/metrics.js';
 import { MAX_CLIENT_CPU_BUSY_PCT, startCpuWindow } from './lib/cpu-busy.js';
 import { expandCpuList, resolveClientThreads } from './lib/system.js';
-import { cleanupGeneratedScripts, logWarn, parseDuration, sleep } from './utils.js';
+import { cleanupGeneratedScripts } from './lib/tools/wrk.js';
+import { logWarn } from './lib/logging.js';
+import { parseDuration, sleep } from './lib/time.js';
 import { warmupConnectionsForScenario } from './lib/scenario-connections.js';
 
 export function buildUrl(scenario, port) {

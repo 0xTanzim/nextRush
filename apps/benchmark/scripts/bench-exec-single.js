@@ -1,12 +1,6 @@
-import {
-  aggregateLatency,
-  computeStats,
-  filterValidRuns,
-  log,
-  logResult,
-  logStep,
-  sleep,
-} from './utils.js';
+import { aggregateLatency, computeStats, filterValidRuns } from './lib/stats.js';
+import { log, logResult, logStep } from './lib/logging.js';
+import { sleep } from './lib/time.js';
 import { warmupScenario } from './bench-exec.js';
 import { measureRun, runFrameworkSession } from './lib/measure-session.js';
 import { connectionsForScenario } from './lib/scenario-connections.js';

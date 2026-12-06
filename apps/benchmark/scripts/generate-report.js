@@ -1,23 +1,5 @@
 #!/usr/bin/env node
 
-/**
- * Regenerate every report artifact from a stored run — no benchmarking.
- *
- * A publishable run takes hours; `results.json` is the source of truth and every
- * view (Markdown, README tables, CSV, machine-readable scoreboard, cross-run
- * history) is a pure derivation of it. Change the report format, re-run this,
- * never re-run wrk.
- *
- * Usage:
- *   node scripts/generate-report.js                      # latest run
- *   node scripts/generate-report.js --id <run-id>        # a specific run
- *   node scripts/generate-report.js --all                # every stored run
- *   node scripts/generate-report.js --rank-at 256        # headline concurrency level
- *   node scripts/generate-report.js --out /tmp/report    # write elsewhere
- *   node scripts/generate-report.js --history            # also write results/HISTORY.md
- *   node scripts/generate-report.js --stdout             # print REPORT.md, write nothing
- */
-
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -25,7 +7,10 @@ import { generateArtifacts } from './report-md.js';
 import { readInstalledFrameworkVersions } from './lib/installed-versions.js';
 import { withRecomputedPublishable } from './lib/publishable.js';
 import { buildHistory } from './lib/report/history.js';
-import { RESULTS_DIR, ensureDir, log, logError, logHeader, logStep, parseArgs } from './utils.js';
+import { RESULTS_DIR } from './lib/paths.js';
+import { ensureDir } from './lib/fsx.js';
+import { log, logError, logHeader, logStep } from './lib/logging.js';
+import { parseArgs } from './lib/args.js';
 
 const args = parseArgs();
 
@@ -53,11 +38,6 @@ function loadReport(runId) {
   }
 }
 
-/**
- * Versions recorded by the run are authoritative. For a run that predates version
- * recording, fall back to what is installed now and label it — a value read today
- * is not evidence about what was measured then.
- */
 function resolveOptions(report) {
   const options = args['rank-at'] ? { rankAt: Number(args['rank-at']) } : {};
   const recorded = report?.configuration?.frameworkVersions;

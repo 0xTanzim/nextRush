@@ -5,7 +5,8 @@ import { join } from 'node:path';
 
 import { computeStats } from './lib/stats.js';
 import { RESULTS_DIR } from './lib/paths.js';
-import { logHeader, logResult, logStep, parseArgs } from './utils.js';
+import { logHeader, logResult, logStep } from './lib/logging.js';
+import { parseArgs } from './lib/args.js';
 import { ensureDir, saveResults } from './lib/fsx.js';
 import { timestamp } from './lib/time.js';
 

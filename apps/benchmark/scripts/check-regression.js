@@ -7,7 +7,8 @@ import { REGRESSION_TOLERANCE } from '../config/constants.js';
 import { UsageError, parseArgsOrExit } from './lib/args.js';
 import { withRecomputedPublishable } from './lib/publishable.js';
 import { EXIT, diffFingerprints, formatMismatches, parseTolerance, throughputFingerprint } from './lib/regression-gate.js';
-import { RESULTS_DIR, log, logError, logHeader, logWarn } from './utils.js';
+import { RESULTS_DIR } from './lib/paths.js';
+import { log, logError, logHeader, logWarn } from './lib/logging.js';
 
 const args = parseArgsOrExit({
   values: ['baseline', 'latest', 'tolerance'],
