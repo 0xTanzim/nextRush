@@ -1,12 +1,9 @@
-/** Report sections that describe the run itself rather than rank it. */
-
 import { METRICS_INTERVAL_MS } from '../../catalog/constants.js';
 import { KNOWN_LIMITATIONS } from '../../catalog/limitations.js';
 import { int, rps, table } from './format.js';
 
 const MEGABYTE_FACTOR = { B: 1 / 1048576, KB: 1 / 1024, MB: 1, GB: 1024 };
 
-/** Parse a `formatBytes()` string ("150.0 MB") back into megabytes. */
 function parseMegabytes(text) {
   const match = /^([\d.]+)\s*(B|KB|MB|GB)$/.exec(String(text || '').trim());
   if (!match) return null;
@@ -49,16 +46,6 @@ export function headerSection(scoreboard) {
   return lines;
 }
 
-/**
- * Whether a framework's CPU/RSS aggregates can be presented as describing the
- * load. A `setInterval` sampler cannot fire while a blocking child process runs,
- * which is how every figure in this section was once measured against an idle
- * server while looking valid (audit F-19).
- *
- * Absent coverage counts as unverified, not as valid: a run that did not record
- * coverage cannot demonstrate its CPU figures describe the load, and pre-fix
- * artifacts are exactly the ones whose figures are wrong.
- */
 const isUnverified = (fw) => fw.sampleCoverage?.starved !== false;
 
 const coverageLabel = (fw) => {
@@ -169,31 +156,15 @@ export function resourcesSection(scoreboard) {
   return lines;
 }
 
-/**
- * Throughput normalized by the resources it consumed.
- *
- * Raw RPS says nothing about cost: two frameworks at the same throughput can sit
- * a long way apart on CPU and RSS, which is what decides how many instances a
- * deployment needs. Coarse by construction — `/proc` sampling is 1 Hz and RSS
- * includes the heap V8 has not yet reclaimed.
- */
 export function efficiencySection(scoreboard) {
   const scenarioId = scoreboard.scenarios[0]?.id;
   const conn = scoreboard.primaryConnection;
 
-  // A "RPS per CPU%" ratio is only meaningful if the CPU figure describes the
-  // load. When the sampler was starved it describes the idle gaps between runs,
-  // and dividing throughput by it produces a confident-looking number with no
-  // physical meaning — which is exactly how a "framework X needs 19% more CPU per
-  // request" claim was once derived (audit F-19). Omit the section rather than
-  // qualify it.
   const anySampled = scoreboard.frameworks.filter(
     (fw) => fw.memory?.samples > 0 || fw.cpu?.samples > 1
   );
   const measurable = anySampled.filter((fw) => !isUnverified(fw));
 
-  // Nothing was sampled at all (non-Linux host, or sampling disabled) — there is
-  // no claim to correct, so the section is simply absent.
   if (anySampled.length === 0) return [];
 
   if (measurable.length === 0) {
@@ -313,7 +284,6 @@ export function rawResultsSection(scoreboard, { singleRun }) {
   return lines;
 }
 
-/** Derive the report's parity-claim sentence from what this run actually recorded. */
 function parityClaimLine(scoreboard) {
   const parity = scoreboard.configuration?.parity;
   if (!parity) {

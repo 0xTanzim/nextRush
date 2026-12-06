@@ -1,12 +1,3 @@
-/**
- * The overall score.
- *
- * Only `identicalOutput` scenarios feed the headline number. `middleware-stack` and
- * `error-handling` exercise each framework's own idiomatic mechanism, so blending
- * them in would present a mechanism difference as a performance difference; they
- * get a separate, labelled table.
- */
-
 import { isTargetFramework } from '../../catalog/frameworks.js';
 import { overallRatioChart, scenarioProfileRadar } from './charts.js';
 import { intervalText, rankLabel, ratioText, sharesRank, table } from './format.js';
@@ -111,10 +102,6 @@ function headline(scoreboard) {
   return lines;
 }
 
-/**
- * States how balanced measurement position actually was, rather than letting
- * "rotated" imply it was balanced (audit F-22).
- */
 function positionBalanceLines(scoreboard) {
   const positions = scoreboard.positions;
   if (!positions) return [];
@@ -145,10 +132,6 @@ function positionBalanceLines(scoreboard) {
   return lines;
 }
 
-/**
- * Names the adjacent orderings this run could not resolve, so a noise-sized gap
- * is never read as a result (audit F-20).
- */
 function resolutionLines(scoreboard) {
   const resolution = scoreboard.resolution;
   if (!resolution || resolution.count === 0) return [];
@@ -200,15 +183,6 @@ function aboveBaselineLines(scoreboard) {
 export function scoreboardSection(scoreboard) {
   const positionControl = scoreboard.configuration?.positionControl ?? scoreboard.configuration?.order;
 
-  // fix-benchmark-position-bias / fix-benchmark-harness-integrity: a direct A/B
-  // showed the framework measured FIRST in an invocation scores materially
-  // lower than the same framework measured later, reversible by swapping which
-  // one goes first. Anything other than a recorded rotation therefore cannot
-  // back a ranking — a missing value is treated the same as an explicit
-  // "fixed", using the same `positionControl ?? order` fallback the Load
-  // Configuration table already uses, so the two sections of one report can
-  // never disagree about whether the run backs a ranking. A single-framework
-  // report is exempt — there is no cross-framework position to counterbalance.
   if (scoreboard.frameworks.length > 1 && positionControl !== 'rotated') {
     return [
       '## Scoreboard',

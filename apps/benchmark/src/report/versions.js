@@ -1,12 +1,3 @@
-/**
- * Which version of each framework was actually measured.
- *
- * Pure: callers supply the installed `devDependencies`, the Node version, and the
- * workspace version, so this never guesses from the filesystem. A framework whose
- * package is absent is omitted rather than reported as an unknown version — the
- * report then says "not recorded" instead of implying a value it does not have.
- */
-
 import { FRAMEWORKS } from '../../catalog/frameworks.js';
 
 const declared = (spec) => spec && !String(spec).startsWith('catalog:') && !String(spec).startsWith('workspace:');

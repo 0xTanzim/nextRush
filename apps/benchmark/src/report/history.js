@@ -1,14 +1,3 @@
-/**
- * Cross-run history.
- *
- * A trend line is only honest between runs measured the same way. A run with a
- * different framework set, connection ladder, scenario set, or load tool is not
- * on the same scale — a single-framework run has no runtime baseline to be
- * measured against and would otherwise read as a regression against a six-framework run. Such runs
- * stay in the table with the reason they were excluded, and only runs matching
- * the newest publishable run's shape feed the charts.
- */
-
 import { isTargetFramework } from '../../catalog/frameworks.js';
 import { trendChart } from './charts.js';
 import { int, intervalText, table } from './format.js';
@@ -39,7 +28,6 @@ function summarize(report) {
   };
 }
 
-/** Why a run cannot share a trend line with the anchor run, or null if it can. */
 function incomparableReason(run, anchor) {
   if (!run.publishable) return 'not publishable';
   if (run.tool !== anchor.tool) return `different tool (${run.tool})`;
