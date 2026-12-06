@@ -93,8 +93,28 @@ function describeThrown(value: unknown): string {
   }
 }
 
+function wrapThrown(value: unknown): Error {
+  if (typeof value !== 'object' || value === null) {
+    return new Error(describeThrown(value), { cause: value });
+  }
+  let message: unknown;
+  let status: unknown;
+  let code: unknown;
+  try {
+    ({ message, status, code } = value as { message?: unknown; status?: unknown; code?: unknown });
+  } catch {
+    return new Error(describeThrown(value), { cause: value });
+  }
+  const error = new Error(typeof message === 'string' ? message : describeThrown(value), {
+    cause: value,
+  }) as Error & { status?: number; code?: string };
+  if (typeof status === 'number') error.status = status;
+  if (typeof code === 'string') error.code = code;
+  return error;
+}
+
 function rejectSyncError(err: unknown): Promise<void> {
-  return Promise.reject(err instanceof Error ? err : new Error(describeThrown(err), { cause: err }));
+  return Promise.reject(err instanceof Error ? err : wrapThrown(err));
 }
 
 function settleNonEmptyReturn(ctx: Context, result: unknown, markSync: boolean): Promise<void> {
