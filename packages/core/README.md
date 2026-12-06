@@ -388,7 +388,7 @@ const app = createApp({ router: createRouter() });
 </details>
 
 <details>
-<summary><strong><code>Cannot call use() after the app has booted ... configuration is frozen</code></strong></summary>
+<summary><strong><code>Cannot call use() after the app has booted or the server has started — configuration is frozen</code></strong></summary>
 
 **Cause:** `use` / `route` / `extend` / `get` were called after `ready()` or `start()` — configuration is frozen once the app boots. **Fix:** register everything before `await app.ready()` (and adapters call `ready()` for you inside `listen`).
 

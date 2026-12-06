@@ -124,7 +124,7 @@ describe('Tier 2: Boundary & Corner Cases', () => {
 
       expect(() => {
         app.route(['/late1', '/late2'], lateRouter);
-      }).toThrow(/Cannot call route\(\) after application has booted or server has started/);
+      }).toThrow(/Cannot call route\(\) after the app has booted or the server has started/);
     });
   });
 

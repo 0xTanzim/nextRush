@@ -179,7 +179,7 @@ export class Application {
   private assertConfigurable(method: string): void {
     if ((this._flags & FLAGS_FROZEN) !== 0) {
       throw new Error(
-        `Cannot call ${method}() after the app has booted. Cannot call ${method}() after application has booted or server has started — configuration is frozen`
+        `Cannot call ${method}() after the app has booted or the server has started — configuration is frozen. Register it before ready() or listen().`
       );
     }
   }

@@ -184,3 +184,29 @@ describe('explicit root mount survives close() and failed boot', () => {
     expect(app.middlewareCount).toBe(1);
   });
 });
+
+describe('frozen configuration message', () => {
+  it.each(['use', 'route', 'extend', 'get', 'post'] as const)(
+    '%s() reports the frozen state in one sentence naming the method once',
+    async (method) => {
+      const app = createApp();
+      await app.ready();
+
+      let message = '';
+      try {
+        if (method === 'use') app.use((() => RESOLVED_PROMISE) as Middleware);
+        else if (method === 'route') app.route('/x', { routes: () => (() => RESOLVED_PROMISE) as Middleware } as never);
+        else if (method === 'extend') app.extend({ name: 'late', setup: () => undefined } as never);
+        else app[method]('/x', () => undefined);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+
+      expect(message.split(`Cannot call ${method}()`).length - 1).toBe(1);
+      expect(message).toMatch(
+        new RegExp(`^Cannot call ${method}\\(\\) after the app has booted or the server has started`)
+      );
+      expect(message).toContain('configuration is frozen');
+    }
+  );
+});
