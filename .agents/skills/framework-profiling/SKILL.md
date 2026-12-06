@@ -134,9 +134,8 @@ node --cpu-prof --cpu-prof-dir=/tmp/prof <bundle>.node.js
 node apps/benchmark/scripts/dev-check/lib/cpuprofile-top.mjs /tmp/prof/<file>.cpuprofile 20
 
 # Deterministic allocation benches already in the repo (seconds, very low noise)
-pnpm --filter nextrush-benchmark bench:alloc:dispatch
-pnpm --filter nextrush-benchmark bench:alloc:web
-pnpm --filter nextrush-benchmark bench:alloc:router
+pnpm --filter nextrush-benchmark bench:alloc:native-hello
+pnpm --filter nextrush-benchmark bench:alloc:check
 
 # Raw load (pin cores if `taskset` exists so server and client do not fight)
 taskset -c 0-3 bun apps/benchmark/scripts/dev-check/.out/serve-nextrush.bun.js &   # needs PORT=4300

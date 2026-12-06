@@ -4,7 +4,11 @@ description: NextRush v4 performance dashboard — head-to-head HTTP throughput 
 keywords: [benchmarking, nextrush, performance, rps, throughput, fastify, express, koa, hono, charts, dashboard]
 ---
 
-NextRush is built for production throughput without sacrificing safety. This page is a **performance dashboard** for the latest parity-validated suite run — not a wall of anonymous bar charts. Every figure comes from [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) and the same `results.json` you can regenerate yourself.
+NextRush is built for production throughput without sacrificing safety. This page is a **performance dashboard** for the last parity-validated suite run — not a wall of anonymous bar charts. Every figure comes from [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) and the same `results.json` you can regenerate yourself.
+
+<Callout type="warn" title="These figures are stale">
+  They come from run `2026-07-31T18-15-15`, recorded before the harness publishability gate was tightened (host load, build freshness and parity are now required evidence). The run has not been repeated under the new gate, so do not cite the ranking. This page will be regenerated from a clean `--publish` run.
+</Callout>
 
 <BenchmarkDashboard />
 

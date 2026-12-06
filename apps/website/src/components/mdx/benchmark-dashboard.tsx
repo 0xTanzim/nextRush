@@ -1223,10 +1223,10 @@ export function BenchmarkDashboard() {
           Designed for production throughput.
         </h2>
         <p className="mt-3 max-w-2xl text-base leading-relaxed text-[var(--text-secondary)]">
-          NextRush v3 ranks <strong className="font-semibold text-[var(--text-primary)]">#3 overall</strong>{' '}
-          among popular Node.js frameworks — consistently{' '}
-          <strong className="font-semibold text-[var(--text-primary)]">~85–92%</strong> of a raw Node
-          baseline on like-for-like scenarios, with Fastify ahead and Hono behind.
+          These figures come from a recorded run that predates the stricter publishability gate and
+          are{' '}
+          <strong className="font-semibold text-[var(--text-primary)]">pending a re-run</strong>. Do
+          not cite the ranking until the page is regenerated from a clean publish run.
         </p>
 
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -1234,7 +1234,7 @@ export function BenchmarkDashboard() {
             { label: 'Timed cells', value: RUN_META.timedCells },
             { label: 'Frameworks', value: '6' },
             { label: 'Scenarios', value: '13' },
-            { label: 'Headline rank', value: '#3' },
+            { label: 'Status', value: 'Re-run pending' },
           ].map((s) => (
             <div
               key={s.label}

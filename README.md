@@ -29,7 +29,7 @@
 
 - **Minimal Core** — Under 3,000 lines of code
 - **Modular** — Install only what you need
-- **Fast** — #3 overall vs Fastify / Hono / Koa / Express on a parity-validated suite
+- **Fast** — benchmarked against Fastify / Hono / Koa / Express on a parity-validated suite (figures below are being re-measured under a stricter harness)
   (~85–92% of raw Node on like-for-like scenarios) — see [Performance](#performance)
 - **Type-Safe** — Full TypeScript with zero `any`
 - **ESM-only, permanently** — No package ever publishes a `require` condition; CommonJS output
@@ -120,9 +120,15 @@ packages** — install only what you use.
 
 ## Performance
 
-NextRush ranks **#3 overall** among popular Node frameworks in our parity-validated suite —
-ahead of Hono, Koa, and Express; behind Fastify and a raw Node.js baseline (the zero-framework
-yardstick). Serialization-heavy routes sit at **~90–92% of baseline**.
+> [!WARNING]
+> **The figures in this section are stale and should not be cited.** They come from run
+> `2026-07-31T18-15-15`, recorded before the harness publishability gate was tightened
+> (host load, build freshness and parity are now required evidence, and a missing reading fails
+> the gate). That run has not been repeated under the new gate, and the points/medal scoring
+> below is being replaced by a ratio to the runtime baseline with confidence intervals. This
+> section will be regenerated from a clean `--publish` run.
+
+Run `pnpm --filter nextrush-benchmark describe` for the current harness contract.
 
 ### Headline scoreboard
 
@@ -156,7 +162,7 @@ Send Object 90% · POST 75% (body-parser safety work differs per framework).
 
 > **Full interactive dashboard** (heatmap, scenario explorer, scaling charts, methodology):
 > **[Benchmarks on the docs site](https://0xtanzim.github.io/nextRush/docs/getting-started/benchmarking)** ·
-> [suite source](./apps/benchmark) · [latest report](./apps/benchmark/results/latest/REPORT.md)
+> [suite source](./apps/benchmark) · [suite README](./apps/benchmark/README.md)
 
 <details>
 <summary><strong>Measurement environment (this run)</strong></summary>
@@ -193,7 +199,7 @@ hardware** — re-run the suite on your box before capacity planning.
   (query/body parser safety differs). Middleware, error handling, and static file are
   **idiomatic** (per-framework mechanism) and excluded from the 108-point headline.
 - **Process isolation** — wrk does not share the server’s event loop (autocannon is the optional
-  in-process fallback for quick local checks).
+  child-process fallback for quick local checks and is never publishable).
 
 Full methodology: [`apps/benchmark/README.md`](./apps/benchmark/README.md).
 
@@ -210,7 +216,7 @@ pnpm install
 pnpm bench:validate   # abort if any server breaks parity
 # Multi-run compare (CPU pin when you have cores to spare)
 node scripts/run.js --compare --profile standard --runs 6 --pin 2-7 --client-pin 0-1
-pnpm report           # regenerate REPORT.md + tables from results.json
+pnpm report:generate  # regenerate REPORT.md + tables from results.json
 ```
 
 | Profile | Duration | Connections | Runs | Notes |
@@ -557,7 +563,7 @@ pnpm build
 pnpm test
 
 # Run benchmarks
-cd apps/benchmark && pnpm benchmark
+cd apps/benchmark && pnpm bench
 
 # Type check
 pnpm typecheck

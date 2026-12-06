@@ -33,8 +33,8 @@ pnpm --filter nextrush-benchmark bench:dev:bun
 pnpm --filter nextrush-benchmark bench:dev:node
 
 # 4. Run a fast publishable core comparison (rotated, SMT-pinned)
-pnpm --filter nextrush-benchmark bench:modern:bun   # ~22.8 min (Bun)
-pnpm --filter nextrush-benchmark bench:modern       # ~45.6 min (Node)
+pnpm --filter nextrush-benchmark bench:modern:bun   # Bun
+pnpm --filter nextrush-benchmark bench:modern       # Node (preview first: node apps/benchmark/scripts/run.js --plan --profile modern --suite core)
 ```
 
 ---
@@ -47,7 +47,7 @@ pnpm --filter nextrush-benchmark bench:modern       # ~45.6 min (Node)
 | `smoke-test` | Verify all 15 scenarios across Node + Bun servers |
 | `bench:validate` / `bench:validate:bun` | Run fairness parity gate (Node / Bun) |
 | `bench:modern` / `bench:modern:bun` | Fast publishable core-suite comparison (`--profile modern --rotate --suite core`) |
-| `bench:quick` / `bench:standard` / `bench:full` | Run `quick` (~10m), `standard` (~2.26h), or `full` (~7.49h) sweeps |
+| `bench:quick` / `bench:standard` / `bench:full` | Run the `quick`, `standard` or `full` profile sweeps (preview the estimate with `run.js --plan`) |
 | `bench:wrk` / `bench:oha` / `bench:k6` / `bench:autocannon` | Run with a specific load-generator driver |
 | `bench:perf` | Run verification sweep with Linux `perf stat` PMU counters attached |
 | `bench:dev:node` / `bench:dev:bun` | Deterministic CI source gates (`bundle`, `cold`, `inproc`, `wire`, `probe`) |

@@ -10,19 +10,21 @@ Complete usage manual for developers and AI agents: choosing the right command, 
 |---|---|---:|---|
 | **Agent discovers schema (AX)** | `pnpm --filter nextrush-benchmark describe` | `< 0.2s` | — |
 | **Print CLI cheatsheet** | `node apps/benchmark/scripts/run.js --help` | `< 0.1s` | — |
+| **Preview a run without starting it** | `node apps/benchmark/scripts/run.js --plan --profile modern --suite core` | `< 1s` | — |
+| **Publication run (strict)** | `node apps/benchmark/scripts/run.js --publish --suite core --rotate` | run `--plan` | Yes* |
 | **Fast dev sanity (Bun)** | `pnpm --filter nextrush-benchmark bench:dev:bun` | `~16s` | CI Gate |
 | **Fast dev sanity (Node)** | `pnpm --filter nextrush-benchmark bench:dev:node` | `~25s` | CI Gate |
 | **Verify all 15 routes work** | `pnpm --dir apps/benchmark smoke-test` | `~1.5s` | Sanity |
 | **Check parity before timing** | `pnpm --dir apps/benchmark bench:validate` (or `:bun`, `--frameworks all`) | `~2.3s` | Gate |
 | **Compare 2 frameworks quickly** | `node apps/benchmark/scripts/run.js --frameworks nextrush-v4,hono --suite core --time 5s --runs 1 --connections 64` | `~1.5 min` | No |
 | **Compare Bun frameworks (1 route)** | `node apps/benchmark/scripts/run.js --frameworks nextrush-bun,hono-bun,elysia-bun --scenario hello-world --time 3s --runs 3 --connections 64 --rotate` | `~2 min` | No (`1c`) |
-| **Publishable core compare (Bun)** | `pnpm --filter nextrush-benchmark bench:modern:bun` | `~22.8 min` | Yes* |
-| **Publishable core compare (Node)** | `pnpm --filter nextrush-benchmark bench:modern` | `~45.6 min` | Yes* |
-| **Standard CI compare (Node)** | `pnpm --filter nextrush-benchmark bench:standard` | `~2.26 hrs` | Yes* |
-| **Full release compare (Node)** | `pnpm --filter nextrush-benchmark bench:full` | `~7.49 hrs` | Yes* |
+| **Publishable core compare (Bun)** | `pnpm --filter nextrush-benchmark bench:modern:bun` | run `--plan` | Yes* |
+| **Publishable core compare (Node)** | `pnpm --filter nextrush-benchmark bench:modern` | run `--plan` | Yes* |
+| **Standard CI compare (Node)** | `pnpm --filter nextrush-benchmark bench:standard` | run `--plan` | Yes* |
+| **Full release compare (Node)** | `pnpm --filter nextrush-benchmark bench:full` | run `--plan` | Yes* |
 | **Hardware PMU (`perf`) + `oha`** | `node apps/benchmark/scripts/run.js --framework nextrush-v4 --scenario hello-world --tool oha --perf --time 5s --runs 1 --connections 64` | `~15s` | Diagnostic |
 | **V8 CPU/Heap/ELU profile** | `node apps/benchmark/scripts/profile.js --scenario route-params --duration 15s` | `~25s` | Diagnostic |
-| **Check V8 allocations** | `pnpm --filter nextrush-benchmark bench:alloc:router` | `~5s` | Micro-gate |
+| **Check V8 allocations** | `pnpm --filter nextrush-benchmark bench:alloc:native-hello` | seconds | Micro-gate |
 
 *\*A run is stamped `publishable: true` only when `runs >= 3`, `connections.length >= 2`, `duration >= 10s`, `positionControl === 'rotated'` (for multi-framework runs), parity validated, zero socket timeouts, and 1m host load average `< 1.0` at start.*
 
@@ -39,7 +41,7 @@ Complete usage manual for developers and AI agents: choosing the right command, 
 | `full` | `15s` | `1, 64, 256, 512` | `5` | `5s` / `2s` | `1500ms` / `500ms` | Yes |
 | `stress` | `20s` | `256, 512, 1024` | `3` | `5s` / `2s` | `1500ms` / `500ms` | No |
 
-All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environment variables (`config/benchmark.config.js`), and `run.js` prints `Est. runtime: ~X.X min` upfront before starting.
+All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environment variables (`config/benchmark.config.js`), and `run.js --plan` prints the resolved configuration and an estimated runtime as JSON without starting anything.
 
 ---
 
