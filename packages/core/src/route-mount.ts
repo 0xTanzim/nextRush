@@ -10,33 +10,52 @@ const ROUTE_PREFIX = Symbol.for('nextrush.routePrefix');
 function restoreMountedPath(
   ctx: Context,
   currentPath: string,
-  state: Record<symbol, unknown>
+  state: Record<symbol, unknown>,
+  outerOriginal: unknown,
+  outerPrefix: unknown
 ): void {
   (ctx as { path: string }).path = currentPath;
-  state[ORIGINAL_PATH] = undefined;
-  state[ROUTE_PREFIX] = undefined;
+  state[ORIGINAL_PATH] = outerOriginal;
+  state[ROUTE_PREFIX] = outerPrefix;
 }
 
 async function awaitMountedRouter(
   pending: PromiseLike<void>,
   ctx: Context,
   currentPath: string,
-  state: Record<symbol, unknown>
+  state: Record<symbol, unknown>,
+  outerOriginal: unknown,
+  outerPrefix: unknown
 ): Promise<void> {
   try {
     await pending;
   } finally {
-    restoreMountedPath(ctx, currentPath, state);
+    restoreMountedPath(ctx, currentPath, state, outerOriginal, outerPrefix);
   }
 }
 
-async function awaitAndRestorePath(
+function reenterMount(
+  ctx: Context,
+  adjustedPath: string,
+  currentPath: string,
+  normalizedPrefix: string,
+  state: Record<symbol, unknown>
+): void {
+  (ctx as { path: string }).path = adjustedPath;
+  state[ORIGINAL_PATH] = currentPath;
+  state[ROUTE_PREFIX] = normalizedPrefix;
+}
+
+async function awaitAndReenter(
   pending: PromiseLike<void>,
   ctx: Context,
-  adjustedPath: string
+  adjustedPath: string,
+  currentPath: string,
+  normalizedPrefix: string,
+  state: Record<symbol, unknown>
 ): Promise<void> {
   await pending;
-  (ctx as { path: string }).path = adjustedPath;
+  reenterMount(ctx, adjustedPath, currentPath, normalizedPrefix, state);
 }
 
 function resolveMountedPath(
@@ -80,28 +99,46 @@ export function createPrefixMount(
 
     (ctx as { path: string }).path = adjustedPath;
     const state = ctx.state as Record<symbol, unknown>;
+    const outerOriginal = state[ORIGINAL_PATH];
+    const outerPrefix = state[ROUTE_PREFIX];
     state[ORIGINAL_PATH] = currentPath;
     state[ROUTE_PREFIX] = normalizedPrefix;
 
     const restoreNext = (): Promise<void> => {
       (ctx as { path: string }).path = currentPath;
+      state[ORIGINAL_PATH] = outerOriginal;
+      state[ROUTE_PREFIX] = outerPrefix;
       const nextRes = next() as unknown;
       if (nextRes === RESOLVED_PROMISE || nextRes === undefined) {
-        (ctx as { path: string }).path = adjustedPath;
+        reenterMount(ctx, adjustedPath, currentPath, normalizedPrefix, state);
         return RESOLVED_PROMISE;
       }
-      return awaitAndRestorePath(nextRes as PromiseLike<void>, ctx, adjustedPath);
+      return awaitAndReenter(
+        nextRes as PromiseLike<void>,
+        ctx,
+        adjustedPath,
+        currentPath,
+        normalizedPrefix,
+        state
+      );
     };
 
     try {
       const res = routerMiddleware(ctx, restoreNext) as unknown;
       if (res === RESOLVED_PROMISE || res === undefined) {
-        restoreMountedPath(ctx, currentPath, state);
+        restoreMountedPath(ctx, currentPath, state, outerOriginal, outerPrefix);
         return RESOLVED_PROMISE;
       }
-      return awaitMountedRouter(res as PromiseLike<void>, ctx, currentPath, state);
+      return awaitMountedRouter(
+        res as PromiseLike<void>,
+        ctx,
+        currentPath,
+        state,
+        outerOriginal,
+        outerPrefix
+      );
     } catch (err: unknown) {
-      restoreMountedPath(ctx, currentPath, state);
+      restoreMountedPath(ctx, currentPath, state, outerOriginal, outerPrefix);
       return rejectSyncError(err);
     }
   };
