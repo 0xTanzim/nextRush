@@ -1,14 +1,3 @@
-/**
- * @nextrush/dev - `nextrush dev` HTTP liveness integration test (task 2.1)
- *
- * Spawns the REAL built CLI binary against `examples/dev-cli-fixture` and asserts an
- * actual HTTP response from the served port — not just the startup banner text.
- * `cli-dev-integration.test.ts` proves the process starts without `ERR_MODULE_NOT_FOUND`;
- * this test proves the server it starts is actually reachable and answering requests,
- * which is the literal behavior a developer running `nextrush dev` depends on.
- *
- */
-
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -58,8 +47,6 @@ describe('nextrush dev — real HTTP liveness (task 2.1)', () => {
       });
 
       const res = await waitForHttp(`http://127.0.0.1:${PORT}/`, STARTUP_TIMEOUT_MS);
-      // Any real HTTP response (not a connection failure) proves the fixture app is
-      // actually listening and answering — the literal liveness claim task 2.1 asks for.
       expect(res.status).toBeLessThan(600);
     },
     STARTUP_TIMEOUT_MS + 5_000

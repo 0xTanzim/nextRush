@@ -1,27 +1,14 @@
-/**
- * Dependency-free request validation for the conference-room fixture.
- *
- * Both validators return a discriminated result and never throw: the route
- * handlers decide the HTTP status, keeping this module pure and testable
- * without a server.
- */
-
 import type { RoomInput } from './rooms';
 
-/** Smallest accepted room capacity. */
 const MIN_CAPACITY = 1;
-/** Largest accepted room capacity, so one client cannot store absurd values. */
 const MAX_CAPACITY = 1_000;
-/** Longest accepted room name. */
 const MAX_NAME_LENGTH = 80;
 
-/** One reason a submitted body was rejected. */
 export interface ValidationIssue {
   readonly field: 'body' | 'name' | 'capacity';
   readonly message: string;
 }
 
-/** A validated value or the complete list of issues found. */
 export type ValidationResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly issues: ValidationIssue[] };
@@ -69,7 +56,6 @@ function readCapacity(value: unknown, issues: ValidationIssue[]): number | undef
   return value;
 }
 
-/** Validate a full create/replace body. */
 export function validateRoomInput(input: unknown): ValidationResult<RoomInput> {
   if (!isJsonObject(input)) {
     return { ok: false, issues: [{ field: 'body', message: 'body must be a JSON object' }] };
@@ -85,7 +71,6 @@ export function validateRoomInput(input: unknown): ValidationResult<RoomInput> {
   return { ok: true, value: { name, capacity } };
 }
 
-/** Validate a partial update body; at least one known field must be present. */
 export function validateRoomPatch(input: unknown): ValidationResult<Partial<RoomInput>> {
   if (!isJsonObject(input)) {
     return { ok: false, issues: [{ field: 'body', message: 'body must be a JSON object' }] };

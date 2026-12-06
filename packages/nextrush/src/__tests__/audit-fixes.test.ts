@@ -1,10 +1,3 @@
-/**
- * nextrush - Public API Audit Remediation Tests (N-4)
- *
- * The SDK must expose the error-model capabilities its own model provides:
- * the code registry, codeForStatus, and ValidationError.
- */
-
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES, HttpError, ValidationError, codeForStatus } from '../index';
 

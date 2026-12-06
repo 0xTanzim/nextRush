@@ -50,7 +50,6 @@ describe('Wave 4 leak gate — timer/AbortSignal WeakRef & active resource stabi
     });
     const baseUrl = `http://127.0.0.1:${activeServer.port}`;
 
-    // 500 real requests exercising async settle + DeadlineScheduler + ctx.signal + loadShedder
     for (let batch = 0; batch < 10; batch++) {
       const jobs: Promise<Response>[] = [];
       for (let i = 0; i < 50; i++) {
@@ -66,7 +65,6 @@ describe('Wave 4 leak gate — timer/AbortSignal WeakRef & active resource stabi
     await activeServer.close();
     activeServer = undefined;
 
-    // Also test stand-alone createNodeContext signal references in an isolated helper frame
     const createStandalone = (): void => {
       for (let i = 0; i < 20; i++) {
         const req = { method: 'GET', url: '/ok', headers: {}, socket: {}, on: () => req } as never;
@@ -87,7 +85,6 @@ describe('Wave 4 leak gate — timer/AbortSignal WeakRef & active resource stabi
     };
     createStandalone();
 
-    // Multiple GC passes across microtask/macrotask turns
     for (let cycle = 0; cycle < 6; cycle++) {
       await new Promise((r) => setTimeout(r, 15));
       runGc();

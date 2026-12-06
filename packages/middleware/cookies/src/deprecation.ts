@@ -1,6 +1,5 @@
 let decodeWarned = false;
 
-/** @internal */
 export function warnCookieDecodeFailedOnce(cookieName: string): void {
   if (decodeWarned) return;
   decodeWarned = true;
@@ -10,7 +9,6 @@ export function warnCookieDecodeFailedOnce(cookieName: string): void {
   );
 }
 
-/** @internal */
 export function resetCookieDecodeWarning(): void {
   decodeWarned = false;
 }

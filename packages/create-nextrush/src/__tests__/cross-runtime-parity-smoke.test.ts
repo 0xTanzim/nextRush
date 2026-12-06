@@ -10,29 +10,9 @@ import type { ProjectOptions } from '../types.js';
 import { writeFiles } from '../utils.js';
 import { seedAllPackageVersions } from './test-helpers.js';
 
-/**
- * Wave 3 cross-runtime parity smoke (task 4.4).
- *
- * A generated FUNCTIONAL project boots and answers identically on every available
- * runtime — the only intended per-runtime difference is the adapter import
- * (`@nextrush/adapter-bun`/`@nextrush/adapter-deno` vs the Node built-in). This asserts
- * the same response body/status from `/health` on Node (always available in this suite);
- * Bun/Deno boot parity is covered by the generate-then-install CI matrix (task 2.1/7.3),
- * which runs a real install against publish versions on every runtime present in CI.
- *
- * The child is spawned through `@nextrush/dev`'s swc-loader (`--import`) — the same
- * mechanism the `nextrush dev` toolchain uses to run TypeScript — so the generated
- * project boots exactly as emitted (relative `.js` specifiers resolve back to `.ts`).
- * CI builds the fixture's workspace deps (incl. `@nextrush/dev`) before this suite runs.
- */
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const WORKSPACE_ROOT = resolve(__dirname, '../../../../');
-// A workspace package that already declares `nextrush` as a direct dependency — pnpm only
-// symlinks a workspace package's OWN direct deps into ITS `node_modules`, not the monorepo
-// root's, so this fixture's already-resolved node_modules is what a generated project's
-// symlinked-in dependency graph should mirror.
 const FIXTURE_NODE_MODULES = join(WORKSPACE_ROOT, 'examples', 'dev-cli-fixture', 'node_modules');
 const SWC_LOADER = join(WORKSPACE_ROOT, 'packages', 'dev', 'dist', 'loaders', 'swc-loader.mjs');
 
@@ -57,7 +37,6 @@ async function waitForHealth(port: number, timeoutMs: number): Promise<{ status:
       const body = (await res.json().catch(() => null)) as { status: string } | null;
       if (body?.status) return body;
     } catch {
-      // not up yet — retry until the deadline
     }
     await new Promise((r) => setTimeout(r, 200));
   }

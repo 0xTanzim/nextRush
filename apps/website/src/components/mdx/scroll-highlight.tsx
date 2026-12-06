@@ -2,12 +2,6 @@
 
 import { useEffect } from 'react';
 
-/**
- * When a mental-model concept stop (an in-page anchor) is clicked, briefly
- * flash-highlights the target section so the jump is obvious. Uses a document
- * click listener (delegation) so it works regardless of mount order, and is
- * disabled entirely for reduced-motion users.
- */
 export function ScrollHighlight() {
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;

@@ -1,8 +1,3 @@
-/**
- * Smoke test: starts every framework server in batches and exercises every scenario.
- * Confirms no 404/500/empty-static surprises before a long benchmark run.
- */
-
 import { FRAMEWORKS } from '../config/frameworks.js';
 import { SCENARIOS } from '../config/scenarios.js';
 import { mapConcurrent, pickPort, probeHttp, resolveFrameworkTargets } from './lib/http-probe.js';

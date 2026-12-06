@@ -1,11 +1,3 @@
-/**
- * Hono benchmark server — all scenarios via @hono/node-server.
- *
- * Fairness notes:
- * - Response bodies come from the shared payload module.
- * - `app.onError` is idiomatic and fires only on error (no per-request cost).
- */
-
 import { createAdaptorServer } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';

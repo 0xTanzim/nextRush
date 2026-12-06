@@ -48,10 +48,10 @@ const features = [
 
 export function Features() {
   return (
-    /* First soft band — rare full-width wash, not every other section */
+
     <section aria-labelledby="framework-capabilities" className="relative bg-surface-band-soft py-16 md:py-24">
       <div className="container mx-auto px-4">
-        {/* Diagram first, then heading — breaks heading→cards monotony */}
+
         <div className="mx-auto mb-10 max-w-4xl home-card rounded-2xl px-4 py-6 sm:px-6">
           <p className="mb-4 text-center text-xs font-medium uppercase tracking-[0.1em] text-fd-muted-foreground/70">
             Request lifecycle

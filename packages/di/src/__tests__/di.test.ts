@@ -94,7 +94,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
       readonly traceId = `trace-${++reqCtxCount}`;
     }
 
-    // Declared singleton, but depends on request-scoped RequestContext -> must bubble!
     @Service({ scope: 'singleton' })
     class AuditService {
       static readonly inject = [RequestContext] as const;
@@ -122,7 +121,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     const auditA2 = compiled.resolveInRequest(AuditService, scopeA);
     const auditB = compiled.resolveInRequest(AuditService, scopeB);
 
-    // Same instance within one request, completely isolated across requests.
     assert.equal(auditA1, auditA2);
     assert.notEqual(auditA1, auditB);
     assert.equal(auditA1.reqCtx.traceId, 'trace-1');
@@ -322,10 +320,9 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     const authModule: ModuleVisibilityNode = {
       name: 'AuthModule',
       providers: [SecretCrypto, PublicAuth],
-      exports: [PublicAuth], // SecretCrypto is intentionally private!
+      exports: [PublicAuth],
     };
 
-    // Valid: ConsumerValid imports AuthModule and only uses exported PublicAuth.
     const validAppModule: ModuleVisibilityNode = {
       name: 'AppModule',
       imports: [authModule],
@@ -340,7 +337,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     const compiled = c1.compile({ modules: [validAppModule] });
     assert.ok(compiled.getSingleton(ConsumerValid).auth instanceof PublicAuth);
 
-    // Invalid: ConsumerIllegalPrivate tries to inject unexported SecretCrypto!
     const badAppModule: ModuleVisibilityNode = {
       name: 'AppModule',
       imports: [authModule],
@@ -390,7 +386,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
       ok = true;
     }
     class ClassicService {
-      // No static inject, no @inject — relies purely on Reflect.getMetadata('design:paramtypes', ...)
       constructor(readonly repo: ReflectedRepo) {}
     }
 
@@ -474,7 +469,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
       onShutdown() {
         events.push('shutdown:worker-hangs');
         return new Promise<void>(() => {
-          // intentionally never resolves
         });
       }
     }
@@ -490,14 +484,13 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     assert.equal(isOnShutdown(compiled.getSingleton(HungWorker)), true);
 
     await compiled.init();
-    await compiled.init(); // idempotent!
+    await compiled.init();
     assert.deepEqual(events, ['init:db', 'init:cache']);
 
     const errors = await compiled.shutdown({ timeout: 30 });
     assert.equal(errors.length, 2);
     assert.equal(errors[0] instanceof TeardownTimeoutError, true);
     assert.equal(errors[1]?.message, 'cache disconnect failed');
-    // Database MUST still shut down even after HungWorker timed out and BrokenCache threw!
     assert.deepEqual(events, [
       'init:db',
       'init:cache',
@@ -523,8 +516,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
       constructor(readonly req: ReqCtx) {}
     }
 
-    // Singleton depending on transient->request must bubble to 'request',
-    // while TransientLogger stays 'transient' (2 fresh instances per consumer!).
     @Service({ scope: 'singleton' })
     class ServiceA {
       static readonly inject = [TransientLogger] as const;
@@ -552,13 +543,11 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     const scope = compiled.createRequestScope();
     const a = compiled.resolveInRequest(ServiceA, scope);
     const b = compiled.resolveInRequest(ServiceB, scope);
-    // Same request context, DIFFERENT transient logger instances!
     assert.equal(a.log.req, b.log.req);
     assert.notEqual(a.log, b.log);
     assert.equal(a.log.loggerId, 1);
     assert.equal(b.log.loggerId, 2);
 
-    // strictScopes='error' must still reject singleton -> transient -> request!
     assert.throws(
       () => c.compile({ strictScopes: 'error' }),
       (err: unknown) => err instanceof InvalidProviderError,
@@ -609,7 +598,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     c.register(DiamondGuard, { useClass: DiamondGuard });
     c.register(DiamondCtrl, { useClass: DiamondCtrl });
 
-    // Add 25 unrelated request-scoped services to simulate a large app!
     for (let i = 0; i < 25; i++) {
       c.register(`UNRELATED_REQ_${i}`, { useValue: i }, { scope: 'request' });
     }
@@ -617,12 +605,10 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     const compiled = c.compile();
     assert.ok(compiled.requestSlotCount >= 30);
 
-    // 1. Pure singleton plan -> mode: 'none', 0 slots
     const nonePlan = compiled.compileRoutePlan([SharedSingleton]);
     assert.equal(nonePlan.mode, 'none');
     assert.equal(nonePlan.slotCount, 0);
 
-    // 2. Tree request graph -> mode: 'tree', 0 slots (ZERO heap slot array!), ctx passed in register!
     const treePlan = compiled.compileRoutePlan([TreeCtrl], { contextToken: CTX_TOK });
     assert.equal(treePlan.mode, 'tree');
     assert.equal(treePlan.slotCount, 0);
@@ -630,7 +616,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     assert.equal(treeCtrl.s.ok, true);
     assert.equal(treeCtrl.leaf.ctx.tenant, 'acme');
 
-    // 3. Diamond request graph -> mode: 'compact', slotCount: 1 (NOT 30!)
     const diamondPlan = compiled.compileRoutePlan([DiamondCtrl, DiamondGuard], { contextToken: CTX_TOK });
     assert.equal(diamondPlan.mode, 'compact');
     assert.equal(diamondPlan.slotCount, 1);
@@ -639,11 +624,11 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     assert.equal(slots1.length, 1);
     const g1 = diamondPlan.getResolver<DiamondGuard>(DiamondGuard)(slots1);
     const c1 = diamondPlan.getResolver<DiamondCtrl>(DiamondCtrl)(slots1);
-    assert.equal(g1.user, c1.user); // Same SharedReqUser within 1 request!
+    assert.equal(g1.user, c1.user);
 
     const slots2 = diamondPlan.createSlots();
     const c2 = diamondPlan.getResolver<DiamondCtrl>(DiamondCtrl)(slots2);
-    assert.notEqual(c1.user, c2.user); // Isolated across requests!
+    assert.notEqual(c1.user, c2.user);
   });
 
   it('guards request-scoped delay() cycles against eager constructor recursion (NestJS #5778/#18181)', () => {
@@ -673,7 +658,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     assert.equal(a.callB(), 'A->B');
     assert.equal(a.b.callA(), 'B->A');
 
-    // Eager access inside constructor must throw CircularDependencyError instead of stack overflow!
     class EagerReqA {
       static readonly inject = [delay(() => EagerReqB)] as const;
       constructor(readonly b: EagerReqB) {
@@ -704,7 +688,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     const DB = Symbol('DB');
 
     const c = createContainer();
-    // Register DB BEFORE CONFIG intentionally to prove topological async bootstrap ordering!
     c.register(DB, {
       inject: [CONFIG],
       useFactory: async (cfg) => {
@@ -726,7 +709,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
       connected: true,
     });
 
-    // Dynamic resolve() must also forward FactoryProvider.inject arguments!
     const cDyn = createContainer();
     cDyn.register('BASE', { useValue: 10 });
     cDyn.register('DOUBLED', {
@@ -741,12 +723,12 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     const vaultMod: ModuleVisibilityNode = {
       name: 'VaultModule',
       providers: [SecretVault],
-      exports: [], // private!
+      exports: [],
     };
     const smugglerMod: ModuleVisibilityNode = {
       name: 'SmugglerModule',
       imports: [vaultMod],
-      exports: [SecretVault], // illegal re-export!
+      exports: [SecretVault],
     };
 
     const c = createContainer();
@@ -790,14 +772,12 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     const scope = compiled.createRequestScope();
     compiled.resolveInRequest(TxUnitOfWork, scope);
 
-    // Still runs DbConn after TxUnitOfWork throws, and surfaces disposal error when no observer is provided.
     assert.throws(
       () => compiled.disposeRequestScope(scope),
       (err: unknown) => err instanceof Error && err.message === 'tx rollback warning',
     );
     assert.deepEqual(events, ['dispose:tx-throws', 'dispose:db']);
 
-    // With onDisposalError observer, error is reported non-fatally and sync fast path returns undefined.
     const observed: Error[] = [];
     const compiledWithObserver = c.compile({
       onDisposalError: (err) => observed.push(err),
@@ -846,18 +826,17 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     const compiled = c.compile();
 
     const plan = compiled.compileRoutePlan([CheckoutCtrl]);
-    // Single-root 1-shared-node diamond compiles to Plan B-SSA: zero slots[] array!
     assert.equal(plan.mode, 'tree');
     assert.equal(plan.slotCount, 0);
 
     const resolveCtrl = plan.getResolver<CheckoutCtrl>(CheckoutCtrl);
     const r1 = resolveCtrl(undefined);
-    assert.equal(r1.orders.auth, r1.audit.auth); // Shared within 1 request!
+    assert.equal(r1.orders.auth, r1.audit.auth);
     assert.equal(authCreated, 1);
 
     const r2 = resolveCtrl(undefined);
     assert.equal(r2.orders.auth, r2.audit.auth);
-    assert.notEqual(r1.orders.auth, r2.orders.auth); // Isolated across requests!
+    assert.notEqual(r1.orders.auth, r2.orders.auth);
     assert.equal(authCreated, 2);
   });
 
@@ -892,12 +871,12 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     const compiled = c.compile();
 
     const plan = compiled.compileRoutePlan([DualTransientCtrl]);
-    assert.equal(plan.mode, 'tree'); // SSA hoisted!
+    assert.equal(plan.mode, 'tree');
     assert.equal(plan.slotCount, 0);
 
     const ctrl = plan.getResolver<DualTransientCtrl>(DualTransientCtrl)(undefined);
-    assert.notEqual(ctrl.h1, ctrl.h2); // Transient constructed TWICE!
-    assert.equal(ctrl.h1.session, ctrl.h2.session); // Request service constructed ONCE!
+    assert.notEqual(ctrl.h1, ctrl.h2);
+    assert.equal(ctrl.h1.session, ctrl.h2.session);
     assert.equal(transCreated, 2);
     assert.equal(reqCreated, 1);
   });
@@ -915,17 +894,14 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
       constructor(readonly dep: unknown) {}
     }
 
-    // 1. Subclass with NO own constructor inherits BaseSvc's dependencies cleanly.
     class ImplicitChild extends BaseSvc {}
 
-    // 2. Subclass with OWN @inject overrides BaseSvc's static inject cleanly.
     class OverrideChild extends BaseSvc {
       constructor(@inject(DepB) depB: DepB) {
         super(depB);
       }
     }
 
-    // 3. Subclass with OWN params and NO own metadata must fail fast!
     class BrokenChild extends BaseSvc {
       constructor(depA: DepA, _extra: DepB) {
         super(depA);
@@ -1085,7 +1061,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
       await using compiled = c.compile();
       assert.equal(compiled.hasRequestDisposers, true);
 
-      // 1. `await using scope` runs reverse-topo [Symbol.asyncDispose] -> [Symbol.dispose] & clears all slots!
       let escapedScope: ReturnType<typeof compiled.createRequestScope>;
       {
         await using scope = compiled.createRequestScope();
@@ -1095,16 +1070,13 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
         assert.equal(scope.has(connSlot), true);
       }
       assert.deepEqual(log, ['async-dispose', 'sync-dispose']);
-      // All slot references were cleared to UNINITIALIZED (zero retention for GC/RSS)!
       assert.equal(escapedScope.has(compiled.getSlotId(SyncDisposableConn)!), false);
       assert.equal(escapedScope.has(compiled.getSlotId(AsyncDisposableTx)!), false);
 
-      // 2. Second disposeRequestScope call is 100% idempotent (never double-disposes)!
       await compiled.disposeRequestScope(escapedScope);
       assert.deepEqual(log, ['async-dispose', 'sync-dispose']);
     }
 
-    // Exiting `await using compiled` automatically triggered singleton OnShutdown!
     assert.deepEqual(log, ['async-dispose', 'sync-dispose', 'pool-shutdown']);
   });
 
@@ -1160,7 +1132,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     const compiled = c.compile();
     const plan = compiled.compileRoutePlan([DualDiamondCtrl]);
 
-    // Both shared diamonds hoisted onto stack registers (reg0, reg1) -> ZERO slots[] heap array!
     assert.equal(plan.mode, 'tree');
     assert.equal(plan.slotCount, 0);
 
@@ -1172,7 +1143,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     assert.equal(authInst, 1);
     assert.equal(loggerInst, 1);
 
-    // Next request gets fresh isolated instances without mutating previous request!
     const r2 = resolve();
     assert.notEqual(r2.orders.auth, r1.orders.auth);
     assert.notEqual(r2.orders.logger, r1.orders.logger);
@@ -1300,7 +1270,6 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
       (err: unknown) => err instanceof CircularDependencyError,
     );
 
-    // Request delay(): stable bound method reference + post-disposal guard for both proxy & CONTAINER view
     class ReqNodeA {
       static readonly inject = [delay(() => ReqNodeB)] as const;
       constructor(readonly b: ReqNodeB) {}
@@ -1395,7 +1364,4 @@ describe('@nextrush/di v4 — compiled zero-dependency container', () => {
     await plan.disposeSlots(slots);
   });
 });
-
-
-
 

@@ -37,7 +37,6 @@ describe('adapter-bun reusePort & CoDel load shedding', () => {
       else ctx.json({ ok: true });
     });
 
-    // Warm global Request (Undici) before starting the load-shedder event-loop timer.
     const baselineReq = new Request('http://localhost/');
 
     activeServer = await serve(app, {

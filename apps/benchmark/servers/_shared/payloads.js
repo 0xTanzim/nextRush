@@ -1,34 +1,11 @@
-/**
- * Canonical response payloads shared by every benchmark server.
- *
- * WHY THIS FILE EXISTS
- * --------------------
- * Fairness requires that all frameworks return byte-identical response bodies
- * for a given scenario. Hand-copying payload literals into six servers lets
- * them drift silently. Every server imports these builders so the response
- * DATA is guaranteed identical; only the framework wiring differs.
- *
- * Determinism note: `postUserResponse` intentionally contains a random id and a
- * timestamp, and the middleware `X-Timestamp` header is dynamic. The parity
- * validator normalizes those fields before comparing (see scripts/validate-parity.js).
- */
-
-/** GET /empty — 204 No Content, zero serialization (no payload needed). */
-
-/** GET /send-object — plain-object dispatch through each framework's own response helper. */
 export const SEND_OBJECT_BODY = Object.freeze({ dispatched: 'object', ok: true });
 
-/** GET /static/bench.txt — served from apps/benchmark/public/bench.txt by every server. */
-
-/** POST /large-post — echoes only the received item count, never the ≥1MB payload back. */
 export function largePostResponse(itemCount) {
   return { received: true, itemCount };
 }
 
-/** GET / — baseline hello world. */
 export const HELLO_WORLD = Object.freeze({ message: 'Hello World' });
 
-/** GET /json — moderate (~200 byte) object. */
 export const JSON_USER = Object.freeze({
   id: 1,
   name: 'John Doe',
@@ -37,7 +14,6 @@ export const JSON_USER = Object.freeze({
   active: true,
 });
 
-/** GET /large-json — ~5KB array. Built once at module load (immutable). */
 export const LARGE_JSON = Object.freeze(
   Array.from({ length: 50 }, (_, i) => ({
     id: i + 1,

@@ -1,12 +1,3 @@
-/**
- * @nextrush/types - Adapter context contract tests (F-13)
- *
- * Models the adapter-internal surface that currently leaks off the concrete
- * context classes (`markResponded`, `getResponse`, `waitUntil`, `env`). These
- * are additive: `AdapterContext`/`FetchContext` extend `Context`, they never
- * weaken it.
- */
-
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { AdapterContext, FetchContext } from '../adapter-context';
 import type { Context } from '../context';
@@ -29,8 +20,6 @@ describe('FetchContext', () => {
   });
 
   it('is satisfiable by a minimal fetch-context stub (markResponded + getResponse)', () => {
-    // Only assert the additive members here; Context members are covered by the
-    // concrete adapter context tests. This proves the additive surface is real.
     const partial: Pick<FetchContext, 'markResponded' | 'getResponse'> = {
       markResponded: () => undefined,
       getResponse: () => new Response('ok'),

@@ -1,11 +1,3 @@
-/**
- * @nextrush/health - Middleware
- *
- * Liveness and readiness endpoints for orchestrator probes.
- *
- * @packageDocumentation
- */
-
 import { RESOLVED_PROMISE, type Context, type Middleware, type Next } from '@nextrush/types';
 
 import {
@@ -62,37 +54,6 @@ async function runAllChecks(
   return results;
 }
 
-/**
- * Creates the health middleware plus its check registry.
- *
- * Mount the returned `middleware` with `app.use()`. It responds directly to
- * `livezPath` and `readyzPath` and calls `next()` for every other path.
- *
- * @param options - Configuration options.
- * @returns A {@link HealthInstance} — `{ middleware, registerCheck }`.
- *
- * @example Basic usage
- * ```ts
- * import { health } from '@nextrush/health';
- *
- * const { middleware, registerCheck } = health();
- * app.use(middleware);
- *
- * registerCheck('database', async () => {
- *   await db.ping();
- *   return true;
- * });
- * ```
- *
- * @example Custom paths and check timeout
- * ```ts
- * const { middleware, registerCheck } = health({
- *   livezPath: '/health/live',
- *   readyzPath: '/health/ready',
- *   checkTimeoutMs: 2000,
- * });
- * ```
- */
 export function health(options: HealthOptions = {}): HealthInstance {
   const {
     livezPath = DEFAULT_LIVEZ_PATH,

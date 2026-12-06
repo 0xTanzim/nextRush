@@ -1,14 +1,3 @@
-/**
- * @nextrush/core - the default error body's `code` is the client-error contract
- *
- * A parser error carries a machine-readable code (`INVALID_JSON`,
- * `UNSUPPORTED_CONTENT_TYPE`, `ENTITY_TOO_LARGE`, …) and the default handler
- * used to discard it, labelling every non-`NextRushError` as `INTERNAL_ERROR` —
- * so a 400 read to a client like a server fault and no client could branch on
- * the failure. A 5xx body must stay exactly as it was: the code and the message
- * of an internal failure are not for clients.
- */
-
 import { createError } from '@nextrush/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { writeDefaultErrorResponse } from '../error-handler';

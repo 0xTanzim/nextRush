@@ -1,10 +1,3 @@
-/**
- * @nextrush/errors — CapabilityNotInitializedError diagnostic snapshots
- *
- * Locks the exact WHAT / WHY / HOW / WHERE message shape so a future edit
- * cannot silently degrade the developer-facing diagnostic.
- */
-
 import { describe, expect, it } from 'vitest';
 import { CapabilityNotInitializedError } from '../capability';
 

@@ -1,11 +1,3 @@
-/**
- * @nextrush/body-parser - URL-Encoded Parser
- *
- * Parse URL-encoded request bodies.
- *
- * @packageDocumentation
- */
-
 import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
 import {
@@ -29,22 +21,12 @@ import { readBody, readBodyTextMapped } from './reader.js';
 
 const EMPTY_URLENCODED: Record<string, unknown> = Object.freeze(createUrlEncodedBag());
 
-/**
- * The URL-encoded parser's halves: middleware, single-hop deliver, and bare read.
- *
- * @internal
- */
 export interface UrlEncodedParserParts {
   readonly middleware: Middleware;
   readonly read: (ctx: BodyParserContext) => Promise<unknown>;
   readonly deliver: (ctx: BodyParserContext, next?: () => Promise<void>) => Promise<void>;
 }
 
-/**
- * Create the URL-encoded parser's middleware and its read/deliver helpers.
- *
- * @internal
- */
 export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEncodedParserParts {
   assertOptionKeys(options, ALLOWED_URLENCODED_KEYS, 'urlencoded');
   const {
@@ -138,37 +120,6 @@ export function createUrlEncodedParser(options: UrlEncodedOptions = {}): UrlEnco
   return { middleware, read, deliver };
 }
 
-/**
- * Create URL-encoded body parser middleware.
- *
- * Parses incoming requests with `application/x-www-form-urlencoded`
- * content type and sets `ctx.body` to the parsed object.
- *
- * @param options - Parser configuration
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { urlencoded } from '@nextrush/body-parser';
- *
- * const app = createApp();
- *
- * // Parse URL-encoded bodies
- * app.use(urlencoded());
- *
- * // With extended parsing for nested objects
- * app.use(urlencoded({
- *   extended: true,
- *   limit: '100kb',
- *   depth: 5,
- * }));
- *
- * app.post('/login', async (ctx) => {
- *   const { username, password } = ctx.body;
- * });
- * ```
- */
 export function urlencoded(options: UrlEncodedOptions = {}): Middleware {
   return createUrlEncodedParser(options).middleware;
 }

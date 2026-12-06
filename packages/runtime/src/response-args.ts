@@ -1,23 +1,9 @@
-/**
- * @nextrush/runtime - per-call response arguments (RFC-048)
- *
- * One resolver for the second argument `ctx.json()`, `ctx.html()` and `ctx.send()`
- * accept: a numeric status or a `ResponseOptions` object. Both adapter families
- * (the Web builder contexts and the Node context) call it, so the precedence and
- * rejection rules are identical by construction.
- *
- * @packageDocumentation
- */
-
 import type { ResponseHeaders, ResponseOptions } from '@nextrush/types';
 import { isHeaderField } from './outgoing-headers';
 
-/** Lowest status every shipped adapter can answer. */
 const MIN_STATUS = 200;
-/** Highest status every shipped adapter can answer (platform `Response` limit). */
 const MAX_STATUS = 599;
 
-/** The minimal write surface needed to apply supplied headers to a response. */
 export interface HeaderWriter {
   set(field: string, value: string | number | string[]): void;
 }

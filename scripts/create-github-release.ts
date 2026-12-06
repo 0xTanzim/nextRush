@@ -1,33 +1,5 @@
 /// <reference types="node" />
 
-/**
- * Creates the ONE canonical GitHub Release for a publish cycle.
- *
- * Run by `.github/workflows/release.yml` immediately after `changesets/action` publishes.
- * The action's own `createGithubReleases` is disabled, so with this step the release page
- * shows exactly one entry per cycle — `NextRush vX.Y.Z` — instead of one per package.
- *
- * Rules (the invariant this repo intentionally enforces):
- *
- *   1. A canonical release is created ONLY when the `nextrush` meta-package was published.
- *      A package-only wave (e.g. just `@nextrush/openapi` + `@nextrush/dev`) publishes to
- *      npm, writes changelogs, and creates `@<pkg>@<version>` git tags — but NO GitHub
- *      Release. GitHub Releases mean exactly one thing: a version of the NextRush product.
- *   2. Per-package git tags remain untouched (they're provenance, not Release-page noise).
- *   3. The release tag is `v<version>`, the title is `NextRush v<version>`, targeted at the
- *      version-merge commit (`HEAD` at publish time — `gh` resolves refs server-side).
- *   4. Idempotent with respect to the RELEASE, not the tag: an existing `v<version>` release
- *      is left alone, and a `v<version>` tag that has no release (a create that failed after
- *      `gh` pushed the tag ref) is completed by attaching the release to that tag. Existing
- *      tags are never moved.
- *
- * Environment:
- *   PUBLISHED_PACKAGES  the `changesets/action` output JSON (`[{name, version}]`)
- *   GITHUB_REPOSITORY   `owner/repo` (set automatically on GitHub runners)
- *   GH_TOKEN            GitHub token with `contents: write` (pass `secrets.GITHUB_TOKEN`)
- *   DRY_RUN=true        or `--dry-run` — render the body and exit without any API call
- */
-
 import { access, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -46,7 +18,6 @@ const execFileAsync = promisify(execFile);
 const REPO = process.env.GITHUB_REPOSITORY ?? '0xTanzim/nextrush';
 const REPO_ROOT = process.cwd();
 
-/** Mirrors the workspace globs in `pnpm-workspace.yaml` (and `verify-release-state.ts`). */
 const WORKSPACE_PACKAGE_DIRS = [
   'packages',
   'packages/middleware',
@@ -71,11 +42,6 @@ function cap(text: string): string {
   return text.length > MAX_ERROR_DETAIL ? `${text.slice(0, MAX_ERROR_DETAIL)}…` : text;
 }
 
-/**
- * `gh` and `git` write the actual reason for a failure to stderr; the `Error.message` from
- * `execFile` only carries the command line and exit code. Swallowing stderr made the v4.1.0
- * `gh release create` failure undebuggable from the workflow log.
- */
 function describeExecFailure(err: unknown, command: readonly string[]): string {
   const head = `${command[0]} ${command[1] ?? ''} failed`.trim();
   if (err instanceof Error) {
@@ -107,16 +73,6 @@ async function runGit(args: string[]): Promise<string> {
   }
 }
 
-/**
- * Resolves the commit the canonical release tag should point at.
- *
- * `gh release create --target` sends `target_commitish` verbatim to the GitHub API, which
- * rejects the literal string `HEAD` ("Release.target_commitish is invalid"). Resolve the
- * working-tree HEAD to its full SHA first. On a runner this is the version state the
- * workflow checked out, which is also pushed (the publish path never leaves an unpushed
- * HEAD), so the SHA is guaranteed to exist server-side. Falls back to `GITHUB_SHA` (the
- * workflow dispatch SHA) when git resolution is unavailable.
- */
 async function resolveTargetCommit(): Promise<string> {
   try {
     return await runGit(['rev-parse', 'HEAD']);
@@ -127,7 +83,6 @@ async function resolveTargetCommit(): Promise<string> {
   }
 }
 
-/** Finds the CHANGELOG.md for a published package by walking the workspace manifests. */
 async function findChangelogPath(packageName: string): Promise<string | null> {
   for (const glob of WORKSPACE_PACKAGE_DIRS) {
     const dir = path.join(REPO_ROOT, glob);
@@ -151,7 +106,6 @@ async function findChangelogPath(packageName: string): Promise<string | null> {
           return null;
         }
       } catch {
-        // Not a directory with a parseable package.json — keep scanning.
       }
     }
   }
@@ -177,21 +131,11 @@ async function releaseExists(tag: string): Promise<boolean> {
 }
 
 export interface ReleaseCreationDecision {
-  /** `create` runs `gh release create`; `skip` leaves GitHub untouched. */
   readonly action: 'create' | 'skip';
-  /** Extra `gh release create` arguments. `--target` is only valid when the tag is being made. */
   readonly ghArgs: readonly string[];
   readonly reason: string;
 }
 
-/**
- * Decides what a run should do, given the current GitHub state.
- *
- * The tag, not the release, is the fragile half: `gh release create` writes the tag ref before
- * the release, so v4.1.0 was left as a tag with no release when the release call failed.
- * `--target` only picks the commit for a tag being created, so an existing tag has to be used
- * as-is. Planning on the release makes the step idempotent without ever moving a tag.
- */
 export function planReleaseCreation(input: {
   tag: string;
   title: string;
@@ -311,7 +255,6 @@ async function main(): Promise<void> {
   }
 }
 
-// Only run when executed directly (not imported for testing).
 const isMainModule = process.argv[1]?.endsWith('create-github-release.ts');
 if (isMainModule) {
   main().catch((err: unknown) => {

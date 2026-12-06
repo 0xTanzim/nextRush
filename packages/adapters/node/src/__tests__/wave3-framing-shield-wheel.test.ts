@@ -1,8 +1,3 @@
-/**
- * @nextrush/adapter-node — Wave 3 HTTP framing, APM writeHead isolation, F-05 drain,
- * readonly method invariant, and single-hop NodeBodySource contract.
- */
-
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createServer, request as httpRequest, type OutgoingHttpHeaders } from 'node:http';
@@ -183,7 +178,6 @@ describe('Wave 3 Node adapter hardening and fast paths', () => {
       return stream as unknown as ConstructorParameters<typeof NodeBodySource>[0];
     };
 
-    // Fast path: honest Content-Length <= limit
     const fastSrc = new NodeBodySource(
       makeStreamReq('{"n":42}', { 'content-length': '8' })
     );
@@ -191,7 +185,6 @@ describe('Wave 3 Node adapter hardening and fast paths', () => {
       fastSrc.readTextMappedWithin(1024, (text) => JSON.parse(text) as { n: number })
     ).resolves.toEqual({ n: 42 });
 
-    // Declined path: chunked (no Content-Length) invokes onDeclined
     const chunkedSrc = new NodeBodySource(makeStreamReq('{"chunked":true}', {}));
     await expect(
       chunkedSrc.readTextMappedWithin(
@@ -202,7 +195,6 @@ describe('Wave 3 Node adapter hardening and fast paths', () => {
       )
     ).resolves.toBe('declined-fallback');
 
-    // Downstream transform error must bypass onReadError cleanly
     let readErrCalled = false;
     const errSrc = new NodeBodySource(
       makeStreamReq('{"ok":true}', { 'content-length': '11' })

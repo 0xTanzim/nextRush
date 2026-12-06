@@ -1,21 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-/**
- * Wave 2 verifier backstop (task 2.3 — RFC-021 / ADR-0011 / design decision 4).
- *
- * `--offline` MUST be explicit: it skips all registry probes and resolves every emitted
- * dependency from the embedded per-package fallback map. The result (JSON + human)
- * MUST state that the generated ranges are offline fallback ranges.
- *
- * This is RED against the current API, which only exposes `resolveVersions(packageNames)`
- * with no offline path and whose success result carries no offline annotation.
- */
-
 describe('explicit offline resolution (task 2.3)', () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
-    // A registry that would answer — if offline mode probes it even once, that's a violation.
     globalThis.fetch = vi.fn((input: string | URL | Request) => {
       const url = typeof input === 'string' ? input : input.toString();
       const match = /\/([^/]+(?:%2F[^/]+)?|@[^/]+\/[^/]+)\/latest$/.exec(url);
@@ -36,7 +24,6 @@ describe('explicit offline resolution (task 2.3)', () => {
 
     const { versions } = await resolveVersions(['nextrush', '@nextrush/dev'], { offline: true });
 
-    // The stub registry would have answered 99.0.0; offline must never ask.
     expect(globalThis.fetch).not.toHaveBeenCalled();
     expect(versions.get('nextrush')).toBeDefined();
     expect(versions.get('nextrush')).not.toBe('^99.0.0');
@@ -71,13 +58,10 @@ describe('explicit offline resolution (task 2.3)', () => {
     await expect(resolveVersions(['no-such-package-xyz'], { offline: true })).rejects.toThrow(
       /no fallback entry exists/
     );
-    // The failure must not have been caused by (or hidden by) a registry probe.
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it('online mode throws when the probe fails and no fallback entry exists', async () => {
-    // The default stub answers 200 for everything; make the registry 404 (probe fails → '')
-    // for a name that also has no fallback entry.
     globalThis.fetch = vi.fn(() =>
       Promise.resolve(new Response('not found', { status: 404 }))
     ) as unknown as typeof fetch;

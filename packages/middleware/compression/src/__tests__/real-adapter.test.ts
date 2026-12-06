@@ -1,16 +1,3 @@
-/**
- * @nextrush/compression - behaviour through real adapters
- *
- * `compression.test.ts` drives the middleware against a mock context. These
- * tests pin what it does against a real Node listener and a real Web request,
- * because compression only has a body to rewrite when the adapter still holds
- * the response after the handler ran.
- *
- * RFC-041 made that true on every adapter: a response method records into the
- * shared outgoing response and the adapter flushes it once the middleware chain
- * unwinds, so a post-handler rewrite reaches the client on both families. The
- * contract below is identical for both, which is the point.
- */
 import { createFetchHandler } from '@nextrush/adapter-edge';
 import { listen } from '@nextrush/adapter-node';
 import { bodyParser } from '@nextrush/body-parser';
@@ -42,7 +29,6 @@ function bigPayload(): string {
 }
 
 interface AppOptions {
-  /** Response-size floor compression applies, in bytes. */
   threshold?: number;
 }
 
@@ -52,8 +38,6 @@ function buildApp({ threshold = 0 }: AppOptions = {}): TestApp {
 
   router.get(BIG_ROUTE, (ctx) => ctx.json({ data: bigPayload() }));
   router.get(SMALL_ROUTE, (ctx) => ctx.send('tiny'));
-  // The response deliberately differs from the request body, so a test can tell
-  // the two apart after decompression.
   router.post(ECHO_ROUTE, (ctx) => ctx.json({ received: ctx.body, marker: 'response-only' }));
 
   app.use(bodyParser());
@@ -66,9 +50,6 @@ function buildApp({ threshold = 0 }: AppOptions = {}): TestApp {
 async function startNode(app: TestApp): Promise<Harness> {
   const server = await listen(app, 0);
   return {
-    // A raw request, not `fetch`: undici transparently decodes `content-encoding`
-    // while leaving the headers in place, which would hide whether the server
-    // encoded the body at all — and would make the length assertion meaningless.
     request: (path, init) =>
       new Promise<Response>((resolve, reject) => {
         const request = httpRequest(
@@ -121,7 +102,6 @@ const ADAPTERS: ReadonlyArray<{
   { name: 'web adapter', start: startWeb },
 ];
 
-/** Decode a gzip response body into its JSON value. */
 async function gzipJson(res: Response): Promise<unknown> {
   const bytes = Buffer.from(await res.arrayBuffer());
   return JSON.parse(gunzipSync(bytes).toString('utf8')) as unknown;
@@ -143,7 +123,6 @@ for (const adapter of ADAPTERS) {
       warnSpy.mockRestore();
     });
 
-    /** Warnings this package emitted (other packages may warn in the same test). */
     function packageWarnings(): string[] {
       return warnSpy.mock.calls
         .map((call) => String(call[0]))
@@ -175,7 +154,6 @@ for (const adapter of ADAPTERS) {
       const wire = Buffer.from(await res.arrayBuffer());
 
       expect(Number(res.headers.get('content-length'))).toBe(wire.byteLength);
-      // A stale length would truncate or over-read; decompressing proves it agrees.
       expect(JSON.parse(gunzipSync(wire).toString('utf8'))).toEqual({ data: bigPayload() });
     });
 

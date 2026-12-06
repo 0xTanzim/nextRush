@@ -1,21 +1,7 @@
-/**
- * @nextrush/router - Middleware pipeline edge cases
- *
- * Exercises per-route middleware (compiled by `compileExecutor`) across both
- * calling styles — traditional `(ctx, next)` and modern `ctx.next()` — and every
- * pipeline edge case: onion ordering, short-circuit, async ordering, error
- * propagation, state sharing, chain sizes, mixed styles, sync throws, and the
- * double-next() guard.
- */
-
 import type { Context, Middleware, RouteHandler } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
 
-/**
- * Context mock whose setNext/next behave like a real adapter context:
- * setNext stores the wired next; ctx.next() invokes it.
- */
 function createCtx(overrides: Partial<Context> = {}): Context {
   let stored: () => Promise<void> = () => Promise.resolve();
   return {
@@ -55,7 +41,6 @@ describe.each([
     router = createRouter();
   });
 
-  /** Build a middleware in the style under test that runs `before`, awaits, then `after`. */
   const layer = (before: (ctx: Context) => void, after?: (ctx: Context) => void): Middleware =>
     modern
       ? (async (ctx: Context) => {
@@ -285,7 +270,7 @@ describe('per-route middleware pipeline — cross-cutting', () => {
       }) as Middleware,
       (async (ctx: Context) => {
         reached = true;
-        await ctx.next(); // handler calling next() must not throw or re-run anything
+        await ctx.next();
       }) as RouteHandler
     );
 
@@ -297,7 +282,7 @@ describe('per-route middleware pipeline — cross-cutting', () => {
     let called = false;
     router.get('/', (async (_ctx: Context, next: () => Promise<void>) => {
       called = true;
-      await next(); // no middleware — next is NOOP
+      await next();
     }) as RouteHandler);
 
     await expect(run(router, createCtx())).resolves.toBeUndefined();

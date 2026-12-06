@@ -1,9 +1,3 @@
-/**
- * @nextrush/logger - Request logging middleware wrapping `@nextrush/log`.
- *
- * @packageDocumentation
- */
-
 export {
   addGlobalTransport,
   configure,

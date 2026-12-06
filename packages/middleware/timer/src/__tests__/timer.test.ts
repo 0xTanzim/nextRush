@@ -205,7 +205,7 @@ describe('@nextrush/timer', () => {
     it('should clamp precision to MAX_PRECISION', async () => {
       let time = 0;
       const middleware = timer({
-        precision: 10, // Exceeds MAX_PRECISION of 6
+        precision: 10,
         exposeHeader: true,
         now: () => {
           time += 123.456789123456;
@@ -413,10 +413,8 @@ describe('@nextrush/timer', () => {
       await middleware(ctx);
 
       const header = ctx._responseHeaders.get('server-timing');
-      // CRLF sequences must be removed - this is the actual security vulnerability
       expect(header).not.toContain('\r');
       expect(header).not.toContain('\n');
-      // Colons and spaces are removed per RFC 7230 token rules
       expect(header).not.toContain(':');
       expect(header).not.toContain(' ');
     });
@@ -462,10 +460,8 @@ describe('@nextrush/timer', () => {
       await middleware(ctx);
 
       const header = ctx._responseHeaders.get('server-timing');
-      // CRLF sequences must be removed - this prevents HTTP header splitting
       expect(header).not.toMatch(/\r/);
       expect(header).not.toMatch(/\n/);
-      // Colons must be stripped from metric names
       expect(header).not.toContain(':');
     });
 
@@ -560,8 +556,6 @@ describe('@nextrush/timer', () => {
 
   describe('multi-runtime compatibility', () => {
     it('should not use any Node.js-specific APIs', () => {
-      // Verify that module doesn't import from 'node:' or Node-specific modules
-      // Timer uses only performance.now() which is universal
       expect(defaultTimeGetter).toBeDefined();
       expect(typeof defaultTimeGetter()).toBe('number');
     });

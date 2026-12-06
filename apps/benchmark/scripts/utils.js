@@ -1,12 +1,3 @@
-/**
- * Barrel for the benchmark's shared utilities.
- *
- * The implementation lives in focused modules under `scripts/lib/` (logging,
- * args, time, system, fsx, server, metrics, stats, tools/*). This file only
- * re-exports their public surface so existing `./utils.js` importers keep
- * working while no single file exceeds the size ceiling (audit F-M03).
- */
-
 export { ROOT_DIR, SERVERS_DIR, RESULTS_DIR, WRK_DIR } from './lib/paths.js';
 export { log, logError, logWarn, logStep, logResult, logHeader } from './lib/logging.js';
 export { parseArgs } from './lib/args.js';

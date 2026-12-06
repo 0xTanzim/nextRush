@@ -1,15 +1,3 @@
-/**
- * @nextrush/adapter-serverless - Vercel Serverless (Tier 1 handler).
- *
- * Provides universal execution for Vercel:
- * - Vercel Node.js Serverless runtime (Fluid Compute) via (req, res)
- * - Vercel Web Standard Fetch API via (request: Request)
- * - Vercel Route Handlers via method exports (GET, POST, etc.)
- * - Standalone local dev runner (listenIfStandalone)
- *
- * @packageDocumentation
- */
-
 import type { Application } from '@nextrush/core';
 import { createFetchHandler as createEdgeFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
 import { resolveGlobalWaitUntilContext } from '@nextrush/runtime';
@@ -27,9 +15,6 @@ function firstHeaderValue(value: string | string[] | undefined): string | undefi
   return Array.isArray(value) ? value[0] : value;
 }
 
-/**
- * Bridge a Node.js / Vercel Serverless HTTP request into a standard Web Request.
- */
 export function toVercelWebRequest(req: VercelIncomingMessageLike): Request {
   const method = (req.method ?? 'GET').toUpperCase();
   const headers = new Headers();
@@ -137,10 +122,6 @@ async function pumpVercelBody(
   }
 }
 
-/**
- * Stream a standard Web Response into a Node.js / Vercel ServerResponse.
- * Handles chunked streaming, backpressure via 'drain', and client disconnection via 'close'.
- */
 export function writeVercelWebResponse(
   res: VercelServerResponseLike,
   response: Response
@@ -168,9 +149,6 @@ export function writeVercelWebResponse(
   }
 }
 
-/**
- * Determine whether the current process is running inside a serverless / managed cloud environment.
- */
 export function isServerlessEnvironment(): boolean {
   if (typeof process === 'undefined') return false;
   const env = process.env;
@@ -186,17 +164,10 @@ export function isServerlessEnvironment(): boolean {
   );
 }
 
-/**
- * Determine whether the current process is running in standalone mode (local dev, CLI, Docker).
- */
 export function isStandaloneEnvironment(): boolean {
   return !isServerlessEnvironment();
 }
 
-/**
- * Start a local HTTP server when running standalone (local dev / Docker),
- * and automatically no-op when running inside a serverless platform.
- */
 export async function listenIfStandalone(
   appOrHandler: AppSource<Application> | VercelHandler,
   options: VercelListenOptions = {}
@@ -215,7 +186,6 @@ export async function listenIfStandalone(
     options.port ?? (envPort ? parseInt(envPort, 10) : 3000);
   const host = options.host ?? '0.0.0.0';
 
-  // Bun runtime
   if (typeof (globalThis as unknown as { Bun?: { serve: (opts: unknown) => unknown } }).Bun !== 'undefined') {
     const bun = (globalThis as unknown as { Bun: { serve: (opts: unknown) => unknown } }).Bun;
     const server = bun.serve({
@@ -227,7 +197,6 @@ export async function listenIfStandalone(
     return server;
   }
 
-  // Deno runtime
   if (typeof (globalThis as unknown as { Deno?: { serve: (opts: unknown, h: unknown) => unknown } }).Deno?.serve === 'function') {
     const deno = (globalThis as unknown as { Deno: { serve: (opts: unknown, h: unknown) => unknown } }).Deno;
     return deno.serve(
@@ -240,7 +209,6 @@ export async function listenIfStandalone(
     );
   }
 
-  // Node runtime (default fallback)
   const http = await import('node:http');
   const server = http.createServer((req, res) => {
     void handler(req, res);
@@ -265,36 +233,6 @@ function isNodeInvocation(
   );
 }
 
-/**
- * Create a universal Vercel handler for a NextRush app.
- *
- * Supports:
- * - Vercel Node.js Serverless runtime (Fluid Compute) via `(req, res)`
- * - Web Standard Fetch API via `(request: Request)`
- * - Named route handler exports (`GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`)
- * - Standalone local dev runner (`listenIfStandalone`)
- *
- * @param app - The NextRush application instance.
- * @param options - Tuning options (timeout, onError, proxy, platform).
- * @returns A universal callable handler set.
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { createVercelHandler } from '@nextrush/adapter-serverless';
- *
- * const app = createApp();
- * app.get('/api/health', (ctx) => ctx.json({ status: 'ok' }));
- *
- * const handler = createVercelHandler(app);
- *
- * export default handler;
- * export const { GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS } = handler;
- * export { handler as fetch };
- *
- * handler.listenIfStandalone({ port: 3000 });
- * ```
- */
 export function createVercelHandler(
   appSource: AppSource<Application>,
   options: VercelHandlerOptions = {}

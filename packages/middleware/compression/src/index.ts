@@ -1,38 +1,3 @@
-/**
- * @nextrush/compression
- *
- * High-performance, multi-runtime response compression middleware for NextRush.
- * Supports Gzip, Deflate, and Brotli with automatic content negotiation.
- *
- * Features:
- * - Web Compression Streams API for runtime compatibility
- * - Automatic content negotiation via Accept-Encoding
- * - Content-type based filtering
- * - Size threshold to skip small responses
- * - BREACH attack mitigation option
- * - Works in Node.js, Bun, Deno, and Edge runtimes
- *
- * @packageDocumentation
- *
- * @example Basic Usage
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { compression } from '@nextrush/compression';
- *
- * const app = createApp();
- * app.use(compression());
- * ```
- *
- * @example With Options
- * ```typescript
- * app.use(compression({
- *   level: 9,        // Maximum compression
- *   threshold: 512,  // Compress responses > 512 bytes
- *   brotli: true,    // Enable Brotli (where supported)
- * }));
- * ```
- */
-
 export {
   brotli,
   compression,

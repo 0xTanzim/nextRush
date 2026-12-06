@@ -1,8 +1,3 @@
-// One server exposing every endpoint the correctness probes drive: routes for the
-// path/param/wildcard shape, endpoints that hand `ctx.json` a value it cannot
-// serialize, an echo endpoint for the body-parser and error-shape probes, and a
-// large response for the compression probe. The probe registry that consumes these
-// endpoints lives in `check.mjs`.
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { bodyParser } from '@nextrush/body-parser';

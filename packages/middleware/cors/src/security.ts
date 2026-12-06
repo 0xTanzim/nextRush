@@ -1,13 +1,4 @@
 /**
- * @nextrush/cors - Security utilities
- *
- * Security-focused utilities for origin validation and threat detection.
- * Implements OWASP recommendations for CORS security.
- *
- * @packageDocumentation
- */
-
-/**
  * Validate that an origin looks like a valid URL origin.
  *
  * @param origin - Origin string to validate

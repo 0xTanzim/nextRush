@@ -1,15 +1,3 @@
-/**
- * @nextrush/cookies - ValidationResult-returning API surface tests
- *
- * `validatePath`, `validateDomain`, `validatePrefixes`, `validateSecurePrefix`,
- * `validateHostPrefix`, `validateSameSiteSecure`, `validateMaxAge`,
- * `validateExpires`, `validateCookie`, and `sanitizeForLogging` are exported
- * from the barrel but were previously exercised only indirectly (or not at
- * all) — this file gives each its own direct RED->GREEN coverage per task
- * 6.10's coverage gate. Pre-existing gap found during WS-D, not introduced
- * by this workstream; see the WS-D decisions log in the remediation index.
- */
-
 import { describe, expect, it } from 'vitest';
 import { validatePath } from '../path-validation.js';
 import { validateDomain } from '../domain-validation.js';
@@ -239,9 +227,6 @@ describe('validateCookie (whole-cookie aggregator)', () => {
 
 describe('sanitizeForLogging', () => {
   it('strips the first CRLF-class character for safe logging', () => {
-    // CRLF_CHARS is a non-global regex, so replace() removes only the first
-    // \r or \n match — documenting the current single-pass behavior rather
-    // than asserting a global strip this function does not perform.
     expect(sanitizeForLogging('line1\rline2')).toBe('line1line2');
     expect(sanitizeForLogging('line1\nline2')).toBe('line1line2');
   });

@@ -1,14 +1,5 @@
 /// <reference types="node" />
 
-/**
- * pre-commit gate. Runs `verify-release-state` ONLY when the staged diff
- * touches a file that can actually break release state — a `package.json`
- * (any package's version could have changed) or anything under
- * `.changeset/` (config, or a new/edited changeset). Everything else
- * commits at normal speed; there's no reason to pay this check's cost on a
- * commit that only touches source files.
- */
-
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 

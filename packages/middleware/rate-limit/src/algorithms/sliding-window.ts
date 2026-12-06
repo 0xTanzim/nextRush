@@ -1,30 +1,6 @@
 import type { Algorithm, RateLimitInfo, RateLimitStore } from '../types';
 import type { MemoryStore } from '../stores';
 
-/**
- * Sliding Window Counter Algorithm
- *
- * Best for: Strict, accurate rate limiting
- *
- * How it works:
- * 1. Tracks request count in current and previous windows
- * 2. Uses weighted average based on position in current window
- * 3. Provides smoother limiting than fixed window
- *
- * Advantages:
- * - Prevents boundary burst attacks
- * - More accurate than fixed window
- * - Memory efficient (only stores counts)
- *
- * Formula:
- * effectiveCount = prevCount * (1 - elapsedRatio) + currentCount
- *
- * Example:
- * - Previous window: 80 requests
- * - Current window: 30 requests
- * - 70% through current window
- * - Effective: 80 * 0.3 + 30 = 54 requests
- */
 export class SlidingWindowAlgorithm implements Algorithm {
   readonly name = 'sliding-window' as const;
 

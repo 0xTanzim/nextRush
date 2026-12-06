@@ -1,18 +1,3 @@
-/**
- * @nextrush/cookies - Comprehensive Edge Case Tests
- *
- * Tests all RFC-0009 fixes and production edge cases:
- * - COOKIES-001: Documented catch blocks
- * - COOKIES-002: Set-Cookie header accumulation (no overwrite)
- * - COOKIES-003: No unsafe type assertions
- * - COOKIES-004: Prototype-safe cookie parsing
- * - COOKIES-005: Dead option fields removed
- * - COOKIES-006: Post-decode CRLF re-sanitization
- * - COOKIES-008/010: Cookie count limits (DoS prevention)
- * - COOKIES-009: CryptoKey cache with bounded eviction
- * - COOKIES-011: Deduped helper functions
- */
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
 import { MAX_COOKIES_PER_DOMAIN } from '../constants.js';
@@ -62,7 +47,6 @@ function createMockContext(cookieHeader?: string) {
     assert: vi.fn(),
     set: vi.fn((field: string, value: string | number | string[]) => {
       const key = field.toLowerCase();
-      // Mirror the real ctx.set Set-Cookie contract: strings append, arrays replace.
       if (key === 'set-cookie' && !Array.isArray(value)) {
         const existing = responseHeaders[key];
         if (existing === undefined) {
@@ -84,7 +68,6 @@ function createMockContext(cookieHeader?: string) {
   };
 }
 
-/** Create a mock context without raw.res (for ctx.set fallback path) */
 function createMockContextWithoutRaw(cookieHeader?: string) {
   const responseHeaders: Record<string, string | string[]> = {};
   const state: Record<string, unknown> = {};
@@ -110,7 +93,6 @@ function createMockContextWithoutRaw(cookieHeader?: string) {
     assert: vi.fn(),
     set: vi.fn((field: string, value: string | number | string[]) => {
       const key = field.toLowerCase();
-      // Mirror the real ctx.set Set-Cookie contract: strings append, arrays replace.
       if (key === 'set-cookie' && !Array.isArray(value)) {
         const existing = responseHeaders[key];
         if (existing === undefined) {
@@ -137,10 +119,6 @@ const createNext = () => vi.fn(async () => {});
 describe('prototype-safe parsing (COOKIES-004)', () => {
   it('should not inherit Object.prototype properties', () => {
     const result = parseCookies('name=value');
-    // The invariant is that Object.prototype is unreachable (ADR-0021), not
-    // that the immediate prototype is literally `null` — the container
-    // derives from a shared null-prototype base so V8 keeps it in
-    // fast-property mode.
     let proto: unknown = Object.getPrototypeOf(result);
     let hops = 0;
     while (proto !== null) {
@@ -155,7 +133,6 @@ describe('prototype-safe parsing (COOKIES-004)', () => {
   it('should safely handle __proto__ cookie name', () => {
     const result = parseCookies('__proto__=malicious');
     expect(result.__proto__).toBe('malicious');
-    // Must not pollute Object.prototype
     expect(({} as Record<string, unknown>).__proto__).not.toBe('malicious');
   });
 
@@ -234,15 +211,13 @@ describe('cookie count limit (COOKIES-008/010)', () => {
 
 describe('parser error handling (COOKIES-001)', () => {
   it('should handle malformed percent-encoding gracefully', () => {
-    const result = parseCookies('name=%E0%A4%A'); // truncated sequence
+    const result = parseCookies('name=%E0%A4%A');
     expect(result.name).toBeDefined();
-    // Value should be the raw string since decodeURIComponent fails
     expect(result.name).toBe('%E0%A4%A');
   });
 
   it('should handle double-encoded percent values', () => {
     const result = parseCookies('name=%2520test');
-    // decodeURIComponent('%2520test') → '%20test'
     expect(result.name).toBe('%20test');
   });
 
@@ -301,7 +276,6 @@ describe('post-decode CRLF sanitization (COOKIES-006)', () => {
 
     const cookieApi = ctx.cookies as CookieContext;
     const value = cookieApi.get('target');
-    // CRLF characters must be stripped — the header injection vector is neutralized
     expect(value).not.toContain('\r');
     expect(value).not.toContain('\n');
   });
@@ -340,11 +314,9 @@ describe('post-decode CRLF sanitization (COOKIES-006)', () => {
     const middleware = cookies({ decode: brokenDecode });
     const ctx = createMockContext('name=value');
 
-    // Should not throw — fallback to parser-sanitized value
     await middleware(ctx as never, createNext());
 
     const cookieApi = ctx.cookies as CookieContext;
-    // Value comes from parser (already sanitized)
     expect(cookieApi.get('name')).toBeDefined();
   });
 });
@@ -373,7 +345,6 @@ describe('Set-Cookie header accumulation (COOKIES-002)', () => {
   it('should append to existing Set-Cookie headers', async () => {
     const middleware = cookies();
     const ctx = createMockContext();
-    // Simulate pre-existing Set-Cookie from another middleware
     ctx._responseHeaders['set-cookie'] = ['existing=cookie'];
 
     const next = vi.fn(async () => {
@@ -392,7 +363,6 @@ describe('Set-Cookie header accumulation (COOKIES-002)', () => {
   it('should append when existing Set-Cookie is a single string', async () => {
     const middleware = cookies();
     const ctx = createMockContext();
-    // Simulate single string header
     ctx._responseHeaders['set-cookie'] = 'legacy=single';
 
     const next = vi.fn(async () => {
@@ -458,7 +428,6 @@ describe('CryptoKey cache (COOKIES-009)', () => {
   });
 
   it('should handle many different secrets without error', async () => {
-    // Exceed the cache capacity
     for (let i = 0; i < 15; i++) {
       const signed = await signCookie('name', 'value', `secret-${i}`);
       const result = await unsignCookie('name', signed, `secret-${i}`);
@@ -581,7 +550,6 @@ describe('middleware has() prototype safety', () => {
 
     const api = ctx.cookies as CookieContext;
     expect(api.has('real')).toBe(true);
-    // These should NOT show up as cookies even though they exist on Object.prototype
     expect(api.has('toString')).toBe(false);
     expect(api.has('valueOf')).toBe(false);
     expect(api.has('hasOwnProperty')).toBe(false);
@@ -602,7 +570,6 @@ describe('middleware set/delete interaction', () => {
     await middleware(ctx as never, next);
 
     const setCookie = ctx._responseHeaders['set-cookie'] as string[];
-    // Both the set and delete should be present (delete wins for browser)
     expect(setCookie).toHaveLength(2);
     expect(setCookie[1]).toContain('Max-Age=0');
   });
@@ -658,8 +625,6 @@ describe('secureOptions helper', () => {
   });
 
   it('should override sameSite from options', () => {
-    // The spread order is { ...options, httpOnly, secure, sameSite, path }
-    // So sameSite='strict' always wins
     const opts = secureOptions({ sameSite: 'lax' });
     expect(opts.sameSite).toBe('strict');
   });

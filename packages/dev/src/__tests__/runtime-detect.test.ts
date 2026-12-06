@@ -23,7 +23,6 @@ describe('Runtime Detection', () => {
 
   describe('detectRuntime', () => {
     it('should detect node runtime by default', () => {
-      // In Node.js test environment, Bun and Deno should not exist
       delete (globalThis as Record<string, unknown>).Bun;
       delete (globalThis as Record<string, unknown>).Deno;
 

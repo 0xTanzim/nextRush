@@ -1,11 +1,3 @@
-/**
- * @nextrush/runtime - Headers Utilities
- *
- * Shared header conversion for web-platform adapters (Bun, Deno, Edge).
- *
- * @packageDocumentation
- */
-
 import type { IncomingHeaders, ProxyTrust } from '@nextrush/types';
 import { createNullProtoBag } from './null-proto';
 import {
@@ -16,23 +8,10 @@ import {
   resolveByPeerList,
 } from './proxy-trust';
 
-/**
- * Convert a Web API Headers object to a plain record.
- *
- * The result exposes no inherited `Object.prototype` members, so a malicious
- * header name cannot resolve to one. Multi-value headers are stored as
- * `string[]`.
- *
- * @param headers - Web API Headers instance
- * @returns Record matching IncomingHeaders, exposing no inherited members
- */
 export function headersToRecord(headers: Headers): IncomingHeaders {
   const record = createNullProtoBag();
 
-  // `Headers.getSetCookie()` returns each Set-Cookie header separately; the
-  // spec folds every other multi-valued header into a single comma-joined
-  // string. Handle set-cookie out of band so multiple cookies survive as an
-  // array instead of being collapsed (audit R-10).
+  // Handle set-cookie out of band because Headers.forEach folds multi-valued headers.
   const getSetCookie = (headers as { getSetCookie?: () => string[] }).getSetCookie;
   const hasSetCookieApi = typeof getSetCookie === 'function';
 

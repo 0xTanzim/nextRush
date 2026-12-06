@@ -43,7 +43,7 @@
     "directory": "packages/middleware/logger"
   },
   "dependencies": {
-    "@nextrush/log": "^0.3.0",
+    "@nextrush/log": "^1.0.0",
     "@nextrush/types": "workspace:^"
   },
   "devDependencies": {

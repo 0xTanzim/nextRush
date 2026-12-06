@@ -1,18 +1,3 @@
-/**
- * @nextrush/dev - Generator Templates
- *
- * Pure functions that produce file content for each generator type.
- * No I/O — all string generation for testability.
- *
- * @packageDocumentation
- */
-
-/**
- * Convert a kebab-case or lowercase name to PascalCase.
- *
- * @example toPascalCase('user') => 'User'
- * @example toPascalCase('user-profile') => 'UserProfile'
- */
 export function toPascalCase(name: string): string {
   return name
     .split('-')
@@ -20,12 +5,6 @@ export function toPascalCase(name: string): string {
     .join('');
 }
 
-/**
- * Convert a name to camelCase.
- *
- * @example toCamelCase('user') => 'user'
- * @example toCamelCase('user-profile') => 'userProfile'
- */
 export function toCamelCase(name: string): string {
   const pascal = toPascalCase(name);
   return pascal.charAt(0).toLowerCase() + pascal.slice(1);

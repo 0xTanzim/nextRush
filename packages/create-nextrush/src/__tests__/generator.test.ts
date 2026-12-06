@@ -198,8 +198,6 @@ describe('generateProject', () => {
     });
 
     it('does not include @nextrush/class in dependencies (optional peer, functional-only)', () => {
-      // nextrush declares @nextrush/class as an OPTIONAL peer dependency (framework-composition
-      // integrity, task 5.6/5.1) — a functional project must not scaffold it.
       const files = generateProject(createOptions({ style: 'functional' }));
       const pkg = JSON.parse(files.get('package.json')!);
       expect(pkg.dependencies['@nextrush/class']).toBeUndefined();
@@ -352,9 +350,6 @@ describe('generateProject', () => {
     });
 
     it('includes @nextrush/class in dependencies (required optional peer for the class subpath)', () => {
-      // nextrush declares @nextrush/class as an OPTIONAL peer dependency (framework-composition
-      // integrity, task 5.6) — class-based/full scaffolds must add it explicitly or
-      // `nextrush/class` fails to resolve for a generated project.
       const files = generateProject(createOptions({ style: 'class-based' }));
       const pkg = JSON.parse(files.get('package.json')!);
       expect(pkg.dependencies['@nextrush/class']).toBeDefined();
@@ -517,7 +512,6 @@ describe('generateProject', () => {
 
       expect(pkg.scripts.dev).toContain('npm:nextrush dev');
       expect(pkg.scripts.build).toContain('npm:nextrush build');
-      // start loads .env via --env-file, scoped permissions, no -A
       expect(pkg.scripts.start).toBe(
         'deno run --allow-net --allow-read --allow-env --env-file=.env dist/index.js'
       );
@@ -540,9 +534,6 @@ describe('generateProject', () => {
       expect(files.has('deno.json')).toBe(true);
       expect(denoJson.compilerOptions.lib).toContain('deno.window');
       expect(denoJson.compilerOptions.experimentalDecorators).toBeUndefined();
-      // Native Deno tooling (deno check/test/LSP) must resolve the `.js`-specifier
-      // relative imports and bare `@nextrush/*` specifiers — config, not just the
-      // hand-written npm scripts (Deno-first fix).
       expect(denoJson.unstable).toEqual(['sloppy-imports']);
       expect(denoJson.nodeModulesDir).toBe('auto');
     });
@@ -596,32 +587,16 @@ describe('generateProject', () => {
   describe('file counts', () => {
     it('functional minimal generates correct number of files', () => {
       const files = generateProject(createOptions({ style: 'functional', middleware: 'minimal' }));
-      // tsconfig, package.json, README, .gitignore, .env, .env.example, env.d.ts,
-      // src/index.ts, config/index.ts, lib/types.ts, middleware/logger.ts,
-      // routes/health.routes.ts, routes/todos.routes.ts,
-      // services/health.service.ts, services/todos.service.ts,
-      // services/__tests__/health.service.test.ts, services/__tests__/todos.service.test.ts,
-      // repositories/todos.repository.ts, repositories/__tests__/todos.repository.test.ts
       expect(files.size).toBe(19);
     });
 
     it('class-based generates correct number of files', () => {
       const files = generateProject(createOptions({ style: 'class-based', middleware: 'minimal' }));
-      // tsconfig, package.json, README, .gitignore, .env, .env.example, env.d.ts,
-      // src/index.ts, src/config/index.ts, src/app.module.ts,
-      // modules/health/{health.module,health.controller,health.service}.ts,
-      // modules/todos/{todos.module,todos.controller,todos.service,todos.repository}.ts,
-      // modules/todos/__tests__/{todos.service,todos.controller}.test.ts
       expect(files.size).toBe(19);
     });
 
     it('full generates correct number of files', () => {
       const files = generateProject(createOptions({ style: 'full', middleware: 'minimal' }));
-      // tsconfig, package.json, README, .gitignore, .env, .env.example, env.d.ts,
-      // src/index.ts, src/config/index.ts, src/app.module.ts,
-      // modules/hello/hello.module.ts, modules/hello/hello.controller.ts,
-      // modules/hello/hello.service.ts, modules/hello/__tests__/hello.service.test.ts,
-      // routes/health.ts, middleware/error-handler.ts
       expect(files.size).toBe(16);
     });
 

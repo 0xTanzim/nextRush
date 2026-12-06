@@ -1,11 +1,3 @@
-/**
- * @nextrush/cookies - Context-bound signature tests (SEC-07, RFC-031)
- *
- * RED tests for tasks 6.1-6.5: name-bound signing, embedded expiry, legacy
- * rotation, and separator round-tripping. Written before any implementation
- * change — see openspec/changes/harden-security-boundaries/tasks.md §6.
- */
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clearKeyCache,
@@ -95,9 +87,6 @@ describe('SEC-07: separator round-trip', () => {
 
 describe('SEC-07: legacy value-only signature rejection', () => {
   it('rejects a legacy (bare-value HMAC) signature by default', async () => {
-    // Simulate a cookie signed under the pre-RFC-031 format: HMAC(value) with
-    // no name/issuedAt binding. We reconstruct it via the crypto primitives
-    // directly to avoid depending on removed code.
     const legacySigned = await legacySignForTest('hello', 'secret');
     const result = await unsignCookie('session', legacySigned, 'secret');
     expect(result).toBeUndefined();
@@ -121,12 +110,6 @@ describe('SEC-07: key rotation', () => {
   });
 });
 
-/**
- * Reconstructs a pre-RFC-031 legacy signature (`value.signature`, HMAC over
- * the bare value only) using the same primitives the old `signCookie`
- * implementation used, so tests do not depend on retaining the removed code
- * path in the module under test.
- */
 async function legacySignForTest(value: string, secret: string): Promise<string> {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(

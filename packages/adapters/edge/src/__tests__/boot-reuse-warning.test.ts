@@ -1,17 +1,3 @@
-/**
- * P1-3a (report/dx-review-serverless-edge-adapters.md): warn, once per
- * process/isolate, when a SECOND distinct `Application` instance boots
- * through this module's request runner — the mechanical signature of the
- * #1 documented cold-start mistake (calling `createApp()`/`createFetchHandler()`
- * inside the exported handler instead of at module scope, which rebuilds and
- * reboots the app on every invocation).
- *
- * Uses `vi.resetModules()` + dynamic re-import per test so each test gets a
- * fresh copy of `adapter.ts`'s module-level tracking state, since the whole
- * point of this feature is that the state persists ACROSS `createFetchHandler`
- * calls within one module instance.
- */
-
 import { createApp } from '@nextrush/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { createFetchHandler as CreateFetchHandler } from '../adapter';

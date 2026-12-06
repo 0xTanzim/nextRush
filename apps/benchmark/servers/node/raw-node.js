@@ -1,16 +1,3 @@
-/**
- * Raw Node.js HTTP server — zero-framework baseline.
- *
- * Serves every benchmark scenario using only `node:http`. It is the absolute
- * performance ceiling: overhead above this number IS framework overhead.
- *
- * Fairness notes:
- * - Response bodies come from the shared payload module (identical across servers).
- * - The middleware scenario runs a REAL function chain (not inline setHeader), so
- *   raw-node pays a comparable per-layer dispatch cost to the frameworks.
- * - Content-Type includes `charset=utf-8` to match the frameworks' JSON headers.
- */
-
 import {
   KEEP_ALIVE_TIMEOUT_MS,
   LISTEN_BACKLOG,

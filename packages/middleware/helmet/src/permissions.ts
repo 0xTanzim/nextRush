@@ -1,31 +1,6 @@
-/**
- * @nextrush/helmet - Permissions Policy Builder
- *
- * Build Permissions-Policy headers with type-safe feature names.
- *
- * @packageDocumentation
- */
-
 import type { PermissionsPolicyAllowlist, PermissionsPolicyDirectives, PermissionsPolicyFeature } from './types.js';
 import { sanitizeHeaderValue } from './validation.js';
 
-/**
- * Build Permissions-Policy header value from directives.
- *
- * @param directives - Permissions-Policy directives
- * @returns Formatted header value
- *
- * @example
- * ```typescript
- * const policy = buildPermissionsPolicyHeader({
- *   camera: [],
- *   microphone: [],
- *   geolocation: ['self'],
- *   fullscreen: ['self', 'https://example.com']
- * });
- * // "camera=(), microphone=(), geolocation=(self), fullscreen=(self "https://example.com")"
- * ```
- */
 export function buildPermissionsPolicyHeader(directives: PermissionsPolicyDirectives): string {
   const parts: string[] = [];
 
@@ -51,18 +26,6 @@ export function buildPermissionsPolicyHeader(directives: PermissionsPolicyDirect
   return parts.join(', ');
 }
 
-/**
- * Permissions-Policy builder with fluent API.
- *
- * @example
- * ```typescript
- * const policy = new PermissionsPolicyBuilder()
- *   .disable('camera', 'microphone', 'geolocation')
- *   .allow('fullscreen', 'self')
- *   .allow('payment', 'self', 'https://payment.example.com')
- *   .build();
- * ```
- */
 export class PermissionsPolicyBuilder {
   private directives: PermissionsPolicyDirectives = {};
 
@@ -146,10 +109,6 @@ export function createPermissionsPolicyBuilder(): PermissionsPolicyBuilder {
   return new PermissionsPolicyBuilder();
 }
 
-/**
- * Restrictive Permissions-Policy preset.
- * Disables most powerful features by default.
- */
 export function restrictivePermissionsPolicy(): PermissionsPolicyDirectives {
   return {
     accelerometer: [],

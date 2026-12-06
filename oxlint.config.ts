@@ -1,22 +1,5 @@
 import { defineConfig } from 'oxlint';
 
-/**
- * Oxlint — the repository's lint gate (RFC-037).
- *
- * Replaced the ESLint flat config, which could not move to TypeScript 7:
- * `typescript-eslint` pins `peerDependencies.typescript: ">=4.8.4 <6.1.0"`, so the
- * typed-rule set and the TS 7 compiler could not coexist. Oxlint runs the same
- * type-aware rules through `oxlint-tsgolint` (built on `typescript-go`).
- *
- * Provenance: rule set translated mechanically from `eslint.config.mjs` with
- * `@oxlint/migrate --type-aware --details`, so severities and rule options are the
- * ones the previous config produced (`eslint --print-config` reported 135 enabled
- * rules; see `openspec/changes/adopt-ts7-oxlint-toolchain/evidence.md`).
- *
- * The rule list is INTENTIONALLY explicit and `categories.correctness` is off: the
- * effective rule set is pinned by this file, exactly as the ESLint preset lists were,
- * so a new Oxc release cannot silently start enforcing something new on this repo.
- */
 export default defineConfig({
   plugins: ['typescript', 'unicorn'],
 
@@ -28,9 +11,6 @@ export default defineConfig({
 
   env: { builtin: true },
 
-  // The repo's own rule (ADR-R6): capability decisions must query RuntimeCapabilities,
-  // never runtime identity. Loaded as a JS plugin in ESLint-plugin shape, so the rule ID
-  // and every existing `eslint-disable` directive keep working unchanged.
   jsPlugins: [
     { name: 'nextrush', specifier: './tools/eslint-rules/no-runtime-identity-capability.mjs' },
   ],
@@ -226,13 +206,6 @@ export default defineConfig({
     },
 
     {
-      // Capability negotiation (ADR-R6): a capability decision must query
-      // RuntimeCapabilities, not runtime identity — so an unknown-but-capable runtime
-      // works with no code change. Genuine detection/optimization sites carry a
-      // `// capability-exempt: <reason>` annotation, which the rule honours.
-      //
-      // Test files are excluded: tests may compare runtime names freely, and this mirrors
-      // the previous config's `ignores` for this block.
       files: ['packages/**/src/**/*.ts'],
       excludeFiles: ['**/__tests__/**', '**/*.test.ts'],
       rules: {

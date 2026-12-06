@@ -2,14 +2,7 @@ import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// resolveAfter() caches its result at module scope for the process lifetime
-// (RFC-024 §8.3 — "resolved once"), so each scenario needs a fresh module
-// registry: vi.resetModules() + a dynamic re-import of the code under test,
-// rather than relying on whatever `next` happens to be on disk in this
-// monorepo (apps/website pulls in a real `next`, making ambient-absence tests
-// non-deterministic).
 describe('handle() — ctx.waitUntil / after() capability probe', () => {
-  /** Every real Next.js invocation always supplies a context. */
   const NO_PARAMS = { params: Promise.resolve({}) };
 
   beforeEach(() => {
@@ -84,9 +77,6 @@ describe('handle() — ctx.waitUntil / after() capability probe', () => {
   });
 
   it('does not propagate a synchronous throw from `after()` itself', async () => {
-    // Mirrors Next's real behaviour when `after()` is called outside a
-    // request scope — ctx.waitUntil must still not throw (RFC-024 §8.3;
-    // EdgeContext's own waitUntil is documented never to throw).
     const after = vi.fn(() => {
       throw new Error('`after` was called outside a request scope');
     });

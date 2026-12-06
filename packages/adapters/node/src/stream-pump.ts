@@ -1,13 +1,3 @@
-/**
- * @nextrush/adapter-node - Stream Drain & Pump Helpers
- *
- * Extracted from `context.ts` to keep `NodeContext` cohesive while preserving
- * abort-safe backpressure handling on disconnect.
- *
- * @packageDocumentation
- * @internal
- */
-
 import { StreamAbortedError } from '@nextrush/stream';
 import { RESOLVED_PROMISE } from '@nextrush/types';
 import type { ServerResponse } from 'node:http';
@@ -16,7 +6,6 @@ function toNodeError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err), { cause: err });
 }
 
-/** Wait for `res` to drain, settling early on socket disconnect or error. */
 function waitForDrainOrDisconnect(res: ServerResponse): Promise<void> {
   if (!res.writableNeedDrain && !res.destroyed) {
     return RESOLVED_PROMISE;
@@ -55,7 +44,6 @@ export interface NodeStreamSink {
   drive(run: () => Promise<void>, onCancel: () => void): Promise<void>;
 }
 
-/** Create a direct `ServerResponse` push sink bypassing Web `ReadableStream` overhead. */
 export function createNodeStreamSink(
   res: ServerResponse,
   applyHead: () => void
@@ -111,7 +99,6 @@ export function createNodeStreamSink(
   };
 }
 
-/** Pump a Web `ReadableStream` into a Node `ServerResponse` with backpressure and cancel-on-close. */
 export async function pumpWebStreamToRes(
   res: ServerResponse,
   reader: ReadableStreamDefaultReader<Uint8Array>

@@ -1,9 +1,3 @@
-/**
- * @nextrush/runtime - Shared waitUntil dispatch & tracked promise utilities
- *
- * @packageDocumentation
- */
-
 export const EMPTY_WAIT_UNTIL_PROMISES: readonly Promise<unknown>[] = /*#__PURE__*/ Object.freeze([]);
 
 type GlobalRequestContextStore = Record<

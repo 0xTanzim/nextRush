@@ -1,9 +1,3 @@
-/**
- * @nextrush/runtime - Bounded cached TextDecoder helper
- *
- * @packageDocumentation
- */
-
 let utf8Decoder: TextDecoder | undefined;
 let lastEncoding = '';
 let lastDecoder: TextDecoder | undefined;

@@ -53,7 +53,6 @@ describe('Wave 4 stress — 2,000 concurrent connections across 500 Zipfian rout
     activeServer = await serve(app, { port: 0, timeout: 15_000 });
     const port = activeServer.port;
 
-    // Zipfian cumulative distribution over 500 routes
     const cdf: number[] = [];
     let sum = 0;
     for (let r = 1; r <= paths.length; r++) {

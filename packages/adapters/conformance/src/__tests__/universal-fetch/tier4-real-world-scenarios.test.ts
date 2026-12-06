@@ -1,14 +1,3 @@
-/**
- * E2E Conformance Suite - Tier 4: Real-World Application Scenarios
- *
- * Requirements Tested:
- * - TC-4.1: Production API Gateway with Multi-Version Routing (/api, /v1, /v2, /internal)
- * - TC-4.2: Cloudflare Workers Microservice Export Pattern (export default app;)
- * - TC-4.3: Bun High-Performance Edge Service Export Pattern (export default app;)
- * - TC-4.4: Vercel Edge Serverless Function Export Pattern (export default app;)
- * - TC-4.5: Multi-Tenant SaaS Routing Ingress across multiple aliases (/app, /tenant, /workspace)
- */
-
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { Router } from '@nextrush/router';
@@ -25,7 +14,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
   it('TC-4.1: Production API Gateway with Multi-Version Routing (/api, /v1, /v2, /internal)', async () => {
     const app = createApp();
 
-    // 1. Shared V1 Router (legacy & default API) mounted at ['/api', '/v1']
     const v1Router = new Router();
     v1Router.get('/users/:id', (ctx) => {
       return ctx.json({
@@ -36,7 +24,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       });
     });
 
-    // 2. V2 Router (modern API) mounted at ['/v2']
     const v2Router = new Router();
     v2Router.get('/users/:id', (ctx) => {
       return ctx.json({
@@ -47,7 +34,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       });
     });
 
-    // 3. Internal Ops Router mounted at ['/internal', '/_ops'] with API token guard
     const opsRouter = new Router();
     opsRouter.use(async (ctx, next) => {
       const token = ctx.get('x-internal-token');
@@ -108,9 +94,8 @@ describe('Tier 4: Real-World Application Scenarios', () => {
   });
 
   it('TC-4.2: Cloudflare Workers Microservice Export Pattern (export default app;)', async () => {
-    // Standard NextRush Cloudflare Worker app definition
     const app = createUniversalApp({
-      proxy: 1, // Trust Cloudflare edge proxy
+      proxy: 1,
     });
 
     const kvStore = new Map<string, string>();
@@ -130,7 +115,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
         return;
       }
 
-      // Schedule asynchronous metrics emission
       ctx.waitUntil(
         (async () => {
           metricsFlushed.push(`session_validated_for_${token}_from_${ctx.ip}`);
@@ -140,7 +124,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       ctx.json({ session: JSON.parse(sessionJson), clientIp: ctx.ip });
     });
 
-    // Simulate Cloudflare Workers runtime invocation: export default app;
     const workerModule = { default: app };
 
     const { env, ctx } = createMockCloudflareContext({
@@ -149,7 +132,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       },
     });
 
-    // Request from Cloudflare edge with cf-connecting-ip
     const req = createRequest('/auth/session', {
       headers: {
         authorization: 'Bearer tok_123',
@@ -182,14 +164,12 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       });
     });
 
-    // Emulate export default app; in Bun server
     const bunApp = { default: app };
     const bunServer = createMockBunServer('172.16.0.45');
 
     const req = createRequest('/api/lookup/ABC-999');
     const syncRes = bunApp.default.fetch(req, bunServer);
 
-    // Fast-path assertion: must be synchronous Response instance
     expect(syncRes).toBeInstanceOf(Response);
 
     const unwrapped = await unwrapResponse(syncRes);
@@ -209,7 +189,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       const productId = ctx.params.id;
       const country = ctx.get('x-vercel-ip-country') ?? 'US';
 
-      // Revalidate cache in background via ctx.waitUntil
       ctx.waitUntil(
         (async () => {
           cacheRevalidations.push(`revalidated_product_${productId}_country_${country}`);
@@ -224,7 +203,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       });
     });
 
-    // Emulate export default app; on Vercel Edge (req, ctx)
     const vercelHandler = app.fetch;
     const vercelCtx = createMockVercelContext();
 

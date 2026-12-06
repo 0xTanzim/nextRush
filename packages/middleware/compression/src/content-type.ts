@@ -1,36 +1,8 @@
-/**
- * @nextrush/compression - Content Type Detection
- *
- * Determines whether a response should be compressed based on content type.
- *
- * @packageDocumentation
- */
-
 import {
     DEFAULT_COMPRESSIBLE_TYPES,
     DEFAULT_EXCLUDED_TYPES,
 } from './constants.js';
 
-/**
- * Match a content type against a pattern.
- *
- * Supports:
- * - Exact matches: 'application/json'
- * - Prefix wildcards: 'text/*'
- * - Suffix wildcards: '* /json' (without space)
- *
- * @example
- * ```typescript
- * matchesPattern('text/html', 'text/*');     // true
- * matchesPattern('image/png', 'image/*');    // true
- * matchesPattern('text/html', 'text/html');  // true
- * matchesPattern('text/html', 'text/plain'); // false
- * ```
- *
- * @param contentType - Content type to check
- * @param pattern - Pattern to match against
- * @returns Whether the content type matches the pattern
- */
 export function matchesPattern(
   contentType: string,
   pattern: string
@@ -52,13 +24,6 @@ export function matchesPattern(
   return false;
 }
 
-/**
- * Check if a content type matches any pattern in a list.
- *
- * @param contentType - Content type to check
- * @param patterns - Patterns to match against
- * @returns Whether any pattern matches
- */
 export function matchesAnyPattern(
   contentType: string,
   patterns: readonly string[]
@@ -71,20 +36,6 @@ export function matchesAnyPattern(
   return false;
 }
 
-/**
- * Extract the MIME type from a Content-Type header value.
- *
- * Strips charset and other parameters.
- *
- * @example
- * ```typescript
- * extractMimeType('application/json; charset=utf-8');
- * // 'application/json'
- * ```
- *
- * @param contentType - Content-Type header value
- * @returns MIME type without parameters
- */
 export function extractMimeType(
   contentType: string | null | undefined
 ): string | null {
@@ -96,24 +47,6 @@ export function extractMimeType(
   return mimeType?.trim().toLowerCase() || null;
 }
 
-/**
- * Check if a content type is compressible.
- *
- * A content type is compressible if:
- * 1. It matches the include patterns (or defaults)
- * 2. It doesn't match the exclude patterns (or defaults)
- *
- * @example
- * ```typescript
- * isCompressible('application/json');  // true
- * isCompressible('image/png');         // false (already compressed)
- * isCompressible('text/html');         // true
- * ```
- *
- * @param contentType - Content-Type header value
- * @param options - Optional configuration
- * @returns Whether the content type should be compressed
- */
 export function isCompressible(
   contentType: string | null | undefined,
   options: {
@@ -166,9 +99,6 @@ function matchCompiled(mime: string, list: CompiledMimeList): boolean {
   return false;
 }
 
-/**
- * Compile include/exclude MIME patterns into a zero-allocation per-request predicate (`@internal`).
- */
 export function compileContentTypeMatcher(
   contentTypes: readonly string[],
   exclude: readonly string[]
@@ -195,12 +125,6 @@ export function compileContentTypeMatcher(
   };
 }
 
-/**
- * Check if a content type represents already-compressed content.
- *
- * @param contentType - Content-Type header value
- * @returns Whether the content is already compressed
- */
 export function isAlreadyCompressed(
   contentType: string | null | undefined
 ): boolean {
@@ -213,12 +137,6 @@ export function isAlreadyCompressed(
   return matchesAnyPattern(mimeType, DEFAULT_EXCLUDED_TYPES);
 }
 
-/**
- * Check if a content type is text-based.
- *
- * @param contentType - Content-Type header value
- * @returns Whether the content is text-based
- */
 export function isTextContent(
   contentType: string | null | undefined
 ): boolean {
@@ -238,12 +156,6 @@ export function isTextContent(
   );
 }
 
-/**
- * Check if a content type is binary.
- *
- * @param contentType - Content-Type header value
- * @returns Whether the content is binary
- */
 export function isBinaryContent(
   contentType: string | null | undefined
 ): boolean {
@@ -265,12 +177,6 @@ export function isBinaryContent(
   );
 }
 
-/**
- * Get compression recommendation for a content type.
- *
- * @param contentType - Content-Type header value
- * @returns Recommendation object
- */
 export function getCompressionRecommendation(
   contentType: string | null | undefined
 ): {
@@ -298,7 +204,7 @@ export function getCompressionRecommendation(
     return {
       shouldCompress: true,
       reason: 'Text content compresses well',
-      estimatedRatio: 0.3, // Text typically compresses to ~30% of original
+      estimatedRatio: 0.3,
     };
   }
 

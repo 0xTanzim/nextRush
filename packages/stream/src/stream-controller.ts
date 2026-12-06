@@ -1,16 +1,3 @@
-/**
- * @nextrush/stream - StreamController
- *
- * The single internal component that owns streaming lifecycle: abort tracking,
- * enqueue, cooperative backpressure, source normalization, and close/cleanup.
- * The protocol writers ({@link TextWriter}/{@link SSEWriter}/{@link NDJSONWriter})
- * are thin formatting wrappers over this — they never touch lifecycle directly.
- *
- * See docs/RFC/request-data/003-stream.md §5.
- *
- * @packageDocumentation
- */
-
 import { StreamAbortedError } from './errors';
 
 const TEXT_ENCODER = new TextEncoder();
@@ -63,7 +50,6 @@ export class StreamController {
     }
   }
 
-  /** Fires when the client disconnects or the consumer cancels the stream. */
   get signal(): AbortSignal {
     if (!this._aborted && !this._closed) {
       this._attachBaseListener();
@@ -78,7 +64,6 @@ export class StreamController {
     return this._signalCtrl.signal;
   }
 
-  /** `true` once the client has disconnected. */
   get aborted(): boolean {
     return this._aborted || this._baseSignal.aborted;
   }
@@ -89,39 +74,22 @@ export class StreamController {
     this._baseSignal.addEventListener('abort', this._onAbort, { once: true });
   }
 
-  /**
-   * @internal Wire the underlying `ReadableStream` controller. Called once from
-   * the stream's `start()`.
-   */
   attach(controller: ReadableStreamDefaultController<Uint8Array>): void {
     this._rsController = controller;
   }
 
-  /**
-   * @internal Wire a native adapter push sink (`L2` capability).
-   */
   attachSink(sink: StreamSink): void {
     this._sink = sink;
   }
 
-  /**
-   * @internal Release a pending backpressure wait. Called from the stream's
-   * `pull()` when the consumer is ready for more data.
-   */
   onPull(): void {
     this._resolvePull();
   }
 
-  /**
-   * @internal Register a one-shot hook invoked synchronously on the first write.
-   */
   setOnFirstWrite(fn: (() => void) | null): void {
     this._onFirstWrite = fn;
   }
 
-  /**
-   * @internal Start an idle-resetting heartbeat timer for long-lived SSE streams.
-   */
   startHeartbeat(intervalMs: number, emit: () => Promise<void>): void {
     if (!(intervalMs > 0) || !Number.isFinite(intervalMs)) return;
     this._heartbeatMs = intervalMs;
@@ -180,9 +148,6 @@ export class StreamController {
     return true;
   }
 
-  /**
-   * @internal Called when the consumer cancels the read side (e.g. client disconnect).
-   */
   onCancel(_reason?: unknown): void {
     if (!this._closeState()) return;
     this._onAbort();
@@ -261,14 +226,6 @@ export class StreamController {
     return view;
   }
 
-  /**
-   * Normalize any accepted source shape to a single async-iterator.
-   *
-   * @remarks
-   * The one and only place that branches on source type. `AsyncIterable`
-   * (including Node `Readable`, which implements `Symbol.asyncIterator`) is used
-   * directly; a bare Web `ReadableStream` is adapted via its reader.
-   */
   normalize<T>(source: AsyncIterable<T> | ReadableStream<T>): AsyncIterator<T> {
     if (Symbol.asyncIterator in source) {
       return (source as AsyncIterable<T>)[Symbol.asyncIterator]();
@@ -315,12 +272,10 @@ export class StreamController {
     }
   }
 
-  /** Close the underlying stream cleanly. Idempotent. */
   close(): void {
     this._finishStream(false);
   }
 
-  /** Error the underlying stream. Idempotent. */
   error(err: unknown): void {
     this._finishStream(true, err);
   }

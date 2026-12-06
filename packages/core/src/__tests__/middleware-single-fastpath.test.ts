@@ -1,22 +1,3 @@
-/**
- * @nextrush/core - Single-middleware fast-path contract
- *
- * OpenSpec change: core-single-middleware-fastpath.
- *
- * `compose()` gains a dedicated `len === 1` execution path that avoids the
- * recursive `dispatch` closure of the general path. These tests are the
- * regression contract for that path: they pin every observable middleware
- * semantic (next()-call-count detection across 0/1/2/3/n and mixed surfaces,
- * error propagation/wrapping, the double-response warning, setNext wiring, and
- * per-request isolation under concurrency) and assert byte-for-byte parity with
- * the general (`len >= 2`) path.
- *
- * They characterize behavior that must hold identically before and after the
- * fast path is added — a naive fast path that drops the multiple-next() guard,
- * hoists the guard across requests, or diverges the rejection/warning text
- * fails this suite.
- */
-
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { compose } from '../middleware';
@@ -24,11 +5,6 @@ import { createMockContext } from './_shared/create-mock-context';
 
 const MULTIPLE_NEXT_MESSAGE = 'next() called multiple times';
 
-/**
- * Mock context whose `setNext` stores the wired thunk and whose `ctx.next()`
- * invokes exactly that stored thunk — mirroring the real Context so that the
- * "same guarded thunk on both surfaces" contract (design D3) is observable.
- */
 function nextAwareContext(overrides: Partial<Context> = {}): Context {
   let stored: Next = () => Promise.resolve();
   return createMockContext({
@@ -40,9 +16,6 @@ function nextAwareContext(overrides: Partial<Context> = {}): Context {
   });
 }
 
-/** A transparent passthrough middleware — used to force the general path with
- * the real middleware still at index 0 (so the double-response warning's
- * index-0 reference is identical on both paths). */
 const passthrough: Middleware = (_ctx, next) => (next ? next() : Promise.resolve());
 
 describe('compose: single-middleware fast path — §2 next() call-count', () => {
@@ -65,7 +38,6 @@ describe('compose: single-middleware fast path — §2 next() call-count', () =>
   it('2.2 next() called zero times settles without invoking the tail', async () => {
     const tail = vi.fn<Next>().mockResolvedValue(undefined);
     const mw: Middleware = async () => {
-      // responds, never calls next()
     };
 
     const composed = compose([mw]);
@@ -192,7 +164,6 @@ describe('compose: single-middleware fast path — §3 surface, errors, warning'
 
   it('3.3 a context without setNext runs via the argument and does not throw', async () => {
     const order: string[] = [];
-    // Default mock has no setNext.
     const ctx = createMockContext();
     expect(ctx.setNext).toBeUndefined();
 
@@ -332,10 +303,9 @@ describe('compose: single-middleware fast path — §4 concurrency isolation', (
     const mw: Middleware = async (ctx, next) => {
       await next();
       if ((ctx.state as { double?: boolean }).double) {
-        await next(); // second call — should reject only for these
+        await next();
       }
     };
-    // Fast path: a single composed function reused across all invocations.
     const composed = compose([mw]);
 
     const results = await Promise.allSettled(
@@ -376,9 +346,8 @@ describe('compose: single-middleware fast path — §4 concurrency isolation', (
       aState.push('A-done');
     });
 
-    // B runs to completion while A is parked on the slow tail.
     await composed(nextAwareContext(), () => Promise.resolve());
-    expect(aState).toEqual([]); // A still parked
+    expect(aState).toEqual([]);
 
     releaseSlow();
     await aPromise;
@@ -387,8 +356,6 @@ describe('compose: single-middleware fast path — §4 concurrency isolation', (
 });
 
 describe('compose: general-vs-fast parity harness — §4.4', () => {
-  /** Run a behavior through the fast path (1 entry) and the general path
-   * (mw at index 0 + trailing transparent passthrough → len 2). */
   async function runBothPaths(
     mw: Middleware,
     tail?: Next,
@@ -461,10 +428,6 @@ describe('compose: general-vs-fast parity harness — §4.4', () => {
     const { fastWarnings, generalWarnings } = await runBothPaths(mw, () => Promise.resolve(), {
       warnDoubleResponse: true,
     });
-    // The fast path emits exactly one warning (for the middleware at index 0).
-    // In the general harness the trailing transparent passthrough legitimately
-    // adds its OWN index-1 warning (it too calls next() after responded), so we
-    // compare the behavior-under-test warning: the index-0 entry on both paths.
     expect(fastWarnings).toHaveLength(1);
     expect(generalWarnings.length).toBeGreaterThanOrEqual(1);
     expect(fastWarnings[0]).toEqual(generalWarnings[0]);

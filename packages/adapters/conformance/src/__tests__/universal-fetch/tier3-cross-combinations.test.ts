@@ -1,17 +1,3 @@
-/**
- * E2E Conformance Suite - Tier 3: Cross-Feature Combinations
- *
- * Requirements Tested:
- * - TC-3.1: Multi-prefix mounting combined with universal app.fetch (query, params, body)
- * - TC-3.2: Multi-prefix routes with Cloudflare (req, env, ctx) accessing ctx.env and ctx.waitUntil
- * - TC-3.3: Multi-prefix routes with Bun/Deno resolving ctx.ip across multiple mounted prefixes
- * - TC-3.4: Multi-prefix routes with synchronous response bypass returning bare Response synchronously
- * - TC-3.5: Multi-prefix routes with custom fetch.onError error boundary
- * - TC-3.6: Multi-prefix routes with per-invocation timeout and cancellation
- * - TC-3.7: Multiple distinct routers mounted on distinct and overlapping prefix arrays without cross-talk
- * - TC-3.8: Multi-prefix router with global application middleware pipeline (auth, tracing headers)
- */
-
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { Router } from '@nextrush/router';

@@ -1,14 +1,3 @@
-/**
- * @nextrush/runtime - The framework's last-resort error response body
- *
- * When the error path itself fails to produce a response, both adapter families
- * answer through this one envelope, so the last resort cannot drift between
- * them: Node's response finalizer and the Web response builder emit
- * byte-identical bodies, matching the 404/500 bodies the adapters already write.
- *
- * @packageDocumentation
- */
-
 import { getHttpStatusMessage } from '@nextrush/errors';
 
 /**

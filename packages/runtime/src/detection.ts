@@ -1,42 +1,5 @@
-/**
- * @nextrush/runtime - Runtime Detection
- *
- * Detect the current JavaScript runtime environment.
- *
- * @packageDocumentation
- */
-
 import type { PlatformId, Runtime, RuntimeCapabilities, RuntimeInfo } from '@nextrush/types';
 
-/**
- * Detect the current JavaScript runtime
- *
- * @remarks
- * Detection order matters - more specific runtimes are checked first:
- * 1. Bun (has global `Bun` object)
- * 2. Deno Deploy (has global `Deno` + `DENO_DEPLOYMENT_ID` env var)
- * 3. Deno (has global `Deno` object)
- * 4. Cloudflare Workers (has `navigator.userAgent` with 'Cloudflare-Workers')
- * 5. Node.js (has `process.versions.node`)
- * 6. Vercel Edge (has `process.env.VERCEL_REGION` but NOT `process.versions.node`)
- * 7. Generic Edge (has `Request` but no Node.js process)
- * 8. Unknown
- *
- * @returns The detected runtime identifier
- *
- * @example
- * ```typescript
- * import { detectRuntime } from '@nextrush/runtime';
- *
- * const runtime = detectRuntime();
- *
- * if (runtime === 'bun') {
- *   console.log('Running on Bun!');
- * } else if (runtime === 'node') {
- *   console.log('Running on Node.js');
- * }
- * ```
- */
 function isCloudflareWorkers(): boolean {
   return (
     typeof navigator !== 'undefined' &&
@@ -70,7 +33,6 @@ export function detectRuntime(): Runtime {
 
   if (isCloudflareWorkers()) return 'cloudflare-workers';
 
-  // Node.js - Check for process.versions.node (before Vercel Edge to avoid misclassification)
   if (typeof process !== 'undefined' && typeof process.versions.node === 'string') {
     return 'node';
   }
@@ -86,55 +48,17 @@ export function detectRuntime(): Runtime {
 
 let cachedRuntime: Runtime | undefined;
 
-// Cache for edge detection (computed once). Declared alongside cachedRuntime so
-// resetRuntimeCache() does not forward-reference a later `let` (audit R-5).
 let cachedEdgeInfo: EdgeRuntimeInfo | undefined;
 
 let cachedPlatformInfo: PlatformInfo | undefined;
 
-// Paired runtime + platform tuple for hot-path request context construction.
 let cachedRuntimePlatform: readonly [Runtime, PlatformId | undefined] | undefined;
 
-/**
- * Get the current runtime (cached)
- *
- * @remarks
- * This function caches the result of `detectRuntime()` for performance.
- * Use this in production code where runtime detection happens frequently.
- *
- * @returns The cached runtime identifier
- *
- * @example
- * ```typescript
- * import { getRuntime } from '@nextrush/runtime';
- *
- * // First call detects and caches
- * const runtime1 = getRuntime();
- *
- * // Subsequent calls return cached value
- * const runtime2 = getRuntime(); // Same as runtime1, no re-detection
- * ```
- */
 export function getRuntime(): Runtime {
   cachedRuntime ??= detectRuntime();
   return cachedRuntime;
 }
 
-/**
- * Get the runtime version string
- *
- * @returns Version string or undefined if not available
- *
- * @example
- * ```typescript
- * import { getRuntimeVersion } from '@nextrush/runtime';
- *
- * console.log(getRuntimeVersion());
- * // Node.js: '20.10.0'
- * // Bun: '1.0.0'
- * // Deno: '1.38.0'
- * ```
- */
 export function getRuntimeVersion(): string | undefined {
   const runtime = getRuntime();
 
@@ -159,30 +83,6 @@ export function getRuntimeVersion(): string | undefined {
   }
 }
 
-/**
- * Get runtime capabilities
- *
- * @remarks
- * Different runtimes support different features. Use this to check
- * what's available before using runtime-specific APIs.
- *
- * @returns Object describing runtime capabilities
- *
- * @example
- * ```typescript
- * import { getRuntimeCapabilities } from '@nextrush/runtime';
- *
- * const caps = getRuntimeCapabilities();
- *
- * if (caps.fileSystem) {
- *   // Safe to use fs operations
- * }
- *
- * if (caps.webStreams) {
- *   // Safe to use ReadableStream
- * }
- * ```
- */
 export function getRuntimeCapabilities(): RuntimeCapabilities {
   return capabilitiesFor(getRuntime());
 }
@@ -274,24 +174,6 @@ export function capabilitiesFor(runtime: Runtime): RuntimeCapabilities {
   }
 }
 
-/**
- * Get complete runtime information
- *
- * @returns Object with runtime, version, and capabilities
- *
- * @example
- * ```typescript
- * import { getRuntimeInfo } from '@nextrush/runtime';
- *
- * const info = getRuntimeInfo();
- * console.log(info);
- * // {
- * //   runtime: 'node',
- * //   version: '20.10.0',
- * //   capabilities: { nodeStreams: true, webStreams: true, ... }
- * // }
- * ```
- */
 export function getRuntimeInfo(): RuntimeInfo {
   return {
     runtime: getRuntime(),
@@ -300,21 +182,6 @@ export function getRuntimeInfo(): RuntimeInfo {
   };
 }
 
-/**
- * Check if running on a specific runtime
- *
- * @param runtime - Runtime to check for
- * @returns True if running on the specified runtime
- *
- * @example
- * ```typescript
- * import { isRuntime } from '@nextrush/runtime';
- *
- * if (isRuntime('bun')) {
- *   // Bun-specific code
- * }
- * ```
- */
 export function isRuntime(runtime: Runtime): boolean {
   return getRuntime() === runtime;
 }
@@ -354,7 +221,6 @@ export function resetRuntimeCache(): void {
   cachedRuntimePlatform = undefined;
 }
 
-/** @internal Single cached read of both runtime and named platform for request constructors. */
 export function getRuntimePlatform(): readonly [Runtime, PlatformId | undefined] {
   return (cachedRuntimePlatform ??= [getRuntime(), detectPlatform().platform]);
 }

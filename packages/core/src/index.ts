@@ -1,15 +1,3 @@
-/**
- * @nextrush/core - NextRush Core Package
- *
- * The core package provides the fundamental building blocks:
- * - Application class for managing middleware and plugins
- * - Middleware composition
- * - Error handling
- *
- * @packageDocumentation
- * @module @nextrush/core
- */
-
 export { Application, createApp } from './application';
 export type {
   ApplicationOptions,

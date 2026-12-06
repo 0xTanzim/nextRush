@@ -1,18 +1,3 @@
-/**
- * @nextrush/static - Static File Serving Middleware
- *
- * High-performance static file middleware with:
- * - Path traversal protection
- * - ETag/Last-Modified caching
- * - Range request support
- * - Dotfile handling
- * - Extension fallbacks
- * - Directory index serving
- *
- * @packageDocumentation
- * @module @nextrush/static
- */
-
 import type { Middleware, Next } from '@nextrush/types';
 import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import { join, resolve } from 'node:path';
@@ -52,9 +37,6 @@ export {
 
 export { sendFile } from './send-file';
 
-/**
- * Default options for static middleware
- */
 const DEFAULT_OPTIONS: Omit<NormalizedStaticOptions, 'root'> = {
   prefix: '',
   index: 'index.html',
@@ -68,11 +50,11 @@ const DEFAULT_OPTIONS: Omit<NormalizedStaticOptions, 'root'> = {
   etag: true,
   lastModified: true,
   acceptRanges: true,
-  highWaterMark: 1048576, // 1MB
-  followSymlinks: false, // Security: don't follow symlinks by default
-  xContentTypeOptions: true, // Security: prevent MIME sniffing
+  highWaterMark: 1048576,
+  followSymlinks: false,
+  xContentTypeOptions: true,
   untrusted: false,
-  streamTimeout: 30000, // 30 seconds default timeout
+  streamTimeout: 30000,
 };
 
 function normalizeOptions(options: StaticOptions): NormalizedStaticOptions {
@@ -84,10 +66,6 @@ function normalizeOptions(options: StaticOptions): NormalizedStaticOptions {
   const maxAge = Math.max(0, options.maxAge ?? 0);
   const immutable = options.immutable ?? DEFAULT_OPTIONS.immutable;
 
-  // Precomputed once here rather than rebuilt on every request in
-  // send-file.ts: maxAge and immutable are both fixed once the middleware is
-  // created, so the array-build + join() this used to do per-request was pure
-  // waste (F-2, static-metadata-cache).
   const cacheControlValue =
     maxAge > 0
       ? ['public', `max-age=${String(maxAge)}`, ...(immutable ? ['immutable'] : [])].join(', ')
@@ -119,47 +97,6 @@ async function failOrNext(
   ctx.json({ error: message });
 }
 
-/**
- * Create static file serving middleware
- *
- * @param options - Configuration options
- * @returns Middleware function
- *
- * @example Basic usage
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { serveStatic } from '@nextrush/static';
- *
- * const app = createApp();
- *
- * // Serve files from 'public' directory at root
- * app.use(serveStatic({ root: './public' }));
- *
- * // Serve at /static prefix
- * app.use(serveStatic({
- *   root: './public',
- *   prefix: '/static',
- *   maxAge: 86400, // 1 day
- * }));
- * ```
- *
- * @example With caching
- * ```typescript
- * app.use(serveStatic({
- *   root: './public',
- *   maxAge: 31536000, // 1 year
- *   immutable: true,  // For fingerprinted assets
- * }));
- * ```
- *
- * @example SPA fallback
- * ```typescript
- * app.use(serveStatic({
- *   root: './dist',
- *   fallthrough: true, // Let 404s fall through to app routes
- * }));
- * ```
- */
 export function serveStatic(options: StaticOptions): Middleware {
   const opts = normalizeOptions(options);
   const { root, prefix, fallthrough, followSymlinks } = opts;
@@ -184,7 +121,6 @@ export function serveStatic(options: StaticOptions): Middleware {
       return failOrNext(ctx, next, 400, 'Bad Request', fallthrough);
     }
 
-    // Early traversal detection
     if (
       decodedPath.includes('..') ||
       decodedPath.includes('\0') ||
@@ -258,10 +194,6 @@ export function serveStatic(options: StaticOptions): Middleware {
     return sendFile(ctx, finalPath, stat, opts);
   };
 
-  /**
-   * Boot-time verdict for `dotfiles: 'allow'` (task 8.1): a legitimate choice
-   * for some apps (serving `.well-known/`), so this warns rather than throws.
-   */
   function auditVerdict(): SecurityAuditVerdict {
     if (opts.dotfiles === 'allow') {
       return {
@@ -283,26 +215,8 @@ export function serveStatic(options: StaticOptions): Middleware {
   return staticMiddleware as Middleware;
 }
 
-/**
- * Alias for serveStatic (Express-style naming)
- */
 export const staticFiles = serveStatic;
 
-/**
- * Create a simple send-file helper
- * Useful for serving specific files in route handlers
- *
- * @example
- * ```typescript
- * import { createSendFile } from '@nextrush/static';
- *
- * const sendPublicFile = createSendFile({ root: './public' });
- *
- * app.get('/download/:file', async (ctx) => {
- *   await sendPublicFile(ctx, ctx.params.file);
- * });
- * ```
- */
 export function createSendFile(options: Omit<StaticOptions, 'prefix'>) {
   const opts = normalizeOptions({ ...options, prefix: '' });
   const { followSymlinks, root } = opts;

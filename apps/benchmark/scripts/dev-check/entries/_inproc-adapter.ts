@@ -1,11 +1,3 @@
-// Which adapter an in-proc row exercises.
-//
-// The in-proc rows must exercise the adapter for the runtime under test. On Node
-// the Web runner is a different code path from `createHandler`/node:http, so a row
-// labelled for the runtime must not quietly measure the Web adapter there — a
-// number produced by the wrong adapter answers a question nobody asked. Each row
-// prints the adapter and runtime it exercised, and `check.mjs` reports that line,
-// so the table cannot imply otherwise.
 import { createHandler as createBunHandler } from '@nextrush/adapter-bun';
 import { createHandler as createDenoHandler } from '@nextrush/adapter-deno';
 import { createHandler as createNodeHandler } from '@nextrush/adapter-node';

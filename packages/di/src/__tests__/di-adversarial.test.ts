@@ -122,7 +122,6 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
 
       await plan.disposeSlots(slots1);
       expect(() => a1.b.c.d.a.id).toThrow(DIError);
-      // Request 2 must still be completely alive after Request 1 is disposed!
       expect(a2.ping()).toBe(`A#${a2.id}->B->C->D->A#${a2.id}`);
       await plan.disposeSlots(slots2);
       expect(disposed).toEqual([`A#${a1.id}`, `A#${a2.id}`]);
@@ -274,7 +273,6 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
         const slots = plan.createSlots();
         try {
           const facade = plan.getResolver(OrderFacade)(slots, ctxObj);
-          // Interleave async yields in non-monotonic order
           await new Promise((r) => setTimeout(r, (50 - idx) % 11));
           expect(facade.tx.auth.tenantId).toBe(tenantId);
           expect(facade.t1).not.toBe(facade.t2);
@@ -291,7 +289,6 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
       expect(singletonConstructs).toBe(1);
       expect(transientConstructs).toBe(100);
       for (let t = 1; t <= 50; t++) {
-        // Strict reverse topological disposal: ReqTx depends on ReqAuth, so ReqTx MUST dispose BEFORE ReqAuth!
         expect(disposalOrderByReq.get(t)).toEqual(['ReqTx', 'ReqAuth']);
       }
     });
@@ -326,7 +323,6 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
         constructor(readonly base: BaseDep) {}
       }
       class BrokenChildSvc extends BaseSvc {
-        // Forgot static readonly inject = [BaseDep, ChildDep] as const!
         constructor(
           base: BaseDep,
           readonly extra: ChildDep,
@@ -619,7 +615,6 @@ describe('@nextrush/di — Hard Adversarial & Complex-Cycle Torture Suite', () =
       expect(bubbledEntry.bubbled).toBe(true);
       expect(bubbledEntry.bubbledFrom).toBe('ReqTrace');
 
-      // Global module MUST NOT be allowed to smuggle an unexported private token from another module
       const cBad = createContainer();
       cBad.register(SECRET_PRIV, { useValue: 'top-secret' });
       const privMod = { name: 'PrivMod', providers: [SECRET_PRIV], exports: [] };

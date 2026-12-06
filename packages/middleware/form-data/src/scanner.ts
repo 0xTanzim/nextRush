@@ -1,15 +1,4 @@
 /**
- * @nextrush/form-data - Boundary Scanner
- *
- * Boyer-Moore-Horspool-based byte sequence scanner for finding
- * multipart boundaries in binary data streams.
- *
- * Works exclusively with Uint8Array — no Node.js dependencies.
- *
- * @packageDocumentation
- */
-
-/**
  * Result of a boundary search within a chunk.
  */
 export interface ScanResult {

@@ -1,7 +1,3 @@
-/**
- * @nextrush/express-bridge — `compat()` arity + wrapping tests
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import type { Context } from '@nextrush/types';
 import { compat } from '../compat';

@@ -2,6 +2,8 @@
 
 NextRush is a TypeScript-first, multi-runtime backend framework. Its goal: **developers write less code, configure less, and understand more, while the framework stays correct, portable, secure, maintainable, and measurably fast.**
 
+> **Mandatory AX-First Standard (Agent-Friendly by Default):** Every new API, error, CLI, doc, and architecture MUST be **AX-first (Agent Experience / Agent-Friendly)** alongside DX-first—preferring flat, predictable contracts, machine-readable diagnostics with actionable one-shot fixes, deterministic introspection, and zero hidden magic. Existing packages and subsystems MUST be upgraded progressively toward this AX-first standard whenever touched or refactored.
+
 This is the project-wide entry point for coding agents. It defines stable constraints and tells agents where to find detailed procedures. Do not turn it into a duplicate of every skill or document. Read only what the task needs. A nested `AGENTS.md` adds more specific rules for its directory and takes precedence there when applicable.
 
 ---
@@ -110,16 +112,18 @@ A feature is not portable merely because it compiles on multiple runtimes. Its b
 ### Strict Source Code Comment Policy
 
 - **No unnecessary comments.** Prefer self-explanatory code, clear names, types, contracts, and tests.
-- **No code narration.** Do not write comments that repeat obvious implementation details, explain what code already expresses, or duplicate type information.
-- **No decorative or obsolete comments.** Remove section banners, commented-out code, historical notes, and stale TODO/FIXME comments.
-- **No redundant documentation.** Keep general architecture, usage instructions, and design explanations in external documentation rather than duplicating them in source files.
-- **Preserve meaningful WHY comments.** Allow concise comments for non-obvious invariants, security constraints, concurrency, resource lifecycles, compatibility requirements, runtime quirks, and correctness conditions.
-- **Public API documentation is allowed** when JSDoc/TSDoc communicates meaningful information not already clear from types and signatures.
-- **Preserve mandatory directives.** Keep required compiler/linter directives, suppression annotations, shebangs, generated-file notices, and legal/copyright notices. Never remove them without verifying their purpose.
+- **Zero-tolerance comment policy (default = delete).** Source code must stay clean and uncluttered. Keep ONLY comments that are 100% mandatory—meaning the code, compiler, linter, or public API contract would break or lose critical safety without them:
+  1. Compiler/linter directives, suppression annotations, shebangs, generated-file notices, and legal/copyright notices.
+  2. JSDoc `@type` annotations in plain `.mjs`/`.js` files needed for type-checking and type-aware linting.
+  3. Public API JSDoc/TSDoc ONLY when types/signatures alone cannot express a critical contract, constraint, or usage requirement (never repeat parameter or return types).
+  4. Concise WHY comments ONLY for non-obvious security, concurrency, resource-lifecycle, or runtime invariants where removing the comment would risk a real bug.
+- **Everything else is forbidden and MUST be deleted:** No file-header summaries, no internal/unexported JSDoc, no code narration (`// Handle...`, `// Ensure...`, `// Note:...`, `// Return...`), no branch/step labels (`// Fast Path 1: ...`, `// Step 1: ...`, `// Collect ...`), no inline RFC/version citations (`// Bridge RFC-009 / RFC-022...`), no section banners, no commented-out code, no historical notes, and no stale TODO/FIXME comments.
+- **No redundant documentation.** Keep architecture, usage instructions, and design explanations in external docs, never duplicated in source files.
 - **Comments are not ground truth.** Verify relevant comments against implementation, types, contracts, and tests. Never blindly trust potentially outdated or misleading explanations.
-- **Mandatory cleanup.** Whenever an agent creates, modifies, reviews, or refactors a source file, it MUST inspect affected code and remove unnecessary, redundant, outdated, or misleading comments. Do not expand cleanup into unrelated files.
+- **Mandatory full-file cleanup on touch & diff gate.** Whenever an agent creates, opens for editing, modifies, reviews, or refactors ANY source file, it MUST sweep the entire touched file and delete ALL existing non-mandatory, ugly, or clutter comments (not only its own diff), then inspect `git diff` before finishing so zero non-mandatory comments remain. Do not expand cleanup into unrelated files.
 - **No comment accumulation.** Never introduce unnecessary comments or reintroduce previously removed ones. Keep retained comments accurate when implementation changes.
 - **Verification.** Comment cleanup MUST NOT unintentionally change runtime behavior, public API contracts, or tooling behavior. Run relevant checks after modifications.
+
 ---
 
 ## 6. Performance engineering
@@ -161,6 +165,10 @@ Use production builds unless development behavior is the subject. Record runtime
 
 Hardware counters may be unavailable or misleading in containers/VMs; disclose that limitation. Audits are read-only unless implementation is explicitly requested. Never change code, dependencies, budgets, lockfiles, or known-failure registries just to make an audit pass, and never erase audit history.
 
+### Bundle budgets vs. verified performance
+
+Bundle-size caps in `budgets.json` are guardrails against accidental bloat, not a reason to downgrade verified performance optimizations. Try recovering the bytes cleanly elsewhere first; if a verified, high-value optimization still exceeds a bundle cap, prioritize real performance and explicitly update the budget with measured justification (separate from read-only audits, where budgets stay untouched).
+
 Detailed cost models, runtime-specific profiler flags, measurement procedures, and optimization patterns belong in the performance skills and repository tooling, not duplicated here.
 
 ---
@@ -177,6 +185,19 @@ Find the repository's real scripts and conventions first. Run the narrowest usef
 - For input/security changes, consider malformed input, resource exhaustion, abuse cases, and information leakage.
 
 A support claim must be backed by tests and documented capability claims. Report exact commands and actual outcomes. If a check cannot run, explain why and what remains unverified. Never claim success before inspecting the result.
+
+### Hard Adversarial Testing & TDD Standard
+
+Soft tests that merely confirm the happy path or inflate line-coverage numbers are forbidden. Write tests designed to **break the implementation** under real production stress:
+
+- **Strict Red-Green-Refactor TDD:** For every bug fix or edge-case hardening, write the failing adversarial test first and observe it fail for the exact defect before modifying production code. Never weaken, skip, or relax an assertion to make a suite turn green.
+- **Assert exact invariants, never weak checks:** Verify exact HTTP status codes, error classes and `.code` values, execution-order traces, disposal counts, and instance identity (`toBe` / `not.toBe`) — never rely on `toBeDefined()` or `not.toThrow()` alone.
+- **Mandatory adversarial coverage categories (apply all that fit the subsystem):**
+  1. **Complex graphs & cycles:** Multi-node cycles (3–5+ hops), intersecting figure-8 cycles, diamond + cycle hybrids, one-sided vs mutual `delay()`, eager constructor property access, and circular module imports.
+  2. **Concurrency & async interleaving:** Run 20–50+ concurrent `Promise.all` requests with non-monotonic async delays to prove zero cross-request state bleed, zero race conditions, and exact reverse-topological cleanup.
+  3. **Execution order & compound failures:** Verify strict stage ordering (`middleware -> guard -> validator -> interceptors -> handler -> filters -> onRequestEnd`), post-handler throws, non-Error thrown primitives (`throw 'str'`), `SuppressedError` when both handler and disposal fail, and shutdown partial-failure isolation + timeouts.
+  4. **Encapsulation, inheritance & abuse cases:** Test prototype-pollution keys (`__proto__`, `constructor`, `prototype`, `toString`), cross-module private token collisions/smuggling, sibling subclass metadata bleed, duplicate routes, and malformed inputs.
+  5. **Real-world ecosystem failure parity:** Mirror documented production bugs and tricky edge cases from mature frameworks (e.g., NestJS, Spring Boot, Fastify, Hono) rather than toy unit mocks.
 
 ---
 
@@ -282,36 +303,42 @@ Do not call work complete while required verification or documentation remains o
 NextRush succeeds when developers spend less time learning the framework and more time building their applications.
 
 
+<!-- NEXT RUSH ENGINEERING PLAYBOOK ROUTING — START -->
 
-<!-- NEXTRUSH PLAYBOOK ENTRYPOINT — AUTO-ROUTED FROM ROOT AGENTS.md -->
+# NextRush — Engineering Playbook Entry Point
 
-# NextRush Systems Engineering Playbook — Agent Hub (`v6.0`)
+**Version:** 7.0.0  
+**Status:** Active  
+**Authority:** Private NextRush Engineering Playbook
 
-This file is the **routing index** for the `playbook/` folder. The full engineering rules live verbatim in **4 phase-aligned files** below so you only load the **1 file** needed for the current task.
+## Purpose
+
+This file is the entry point for AI coding agents working in the NextRush repository.
+
+The complete engineering and agent-governance standard is maintained in:
+
+`.playbook/PLAYBOOK.md`
 
 ## Mandatory Execution Protocol
-1. Check `playbook/playbook.manifest.yaml` (or the tables below) to pick the **1 matching domain file** for your task.
-2. Read that domain file **before** editing hot-path, router, parser, concurrency, OS-adapter, or security code.
-3. For global policy (`DOC-00` 8-Level Precedence, `L1`–`L4` boundaries, `S0→S14` workflow, Safe Git, Adaptive Reasoning), read `§00` in `playbook/01-foundation-core-and-parsers.md`.
-4. Before finishing any `STANDARD`/`DEEP` task, satisfy the required Proof Gates (`PG-01`–`PG-14`) listed in `playbook/playbook.manifest.yaml` (full gate specs in `playbook/04-proof-forensics-gates-and-release.md §28`).
 
-## 4-File Domain Map
+1. Consult `.playbook/PLAYBOOK.md` before performing engineering work that falls under its scope.
+2. Identify and follow the applicable engineering principles, technical requirements, implementation constraints and verification procedures.
+3. Search the master document for relevant module headings and requirements rather than relying on outdated module filenames or routing maps.
+4. Follow applicable proof gates before declaring engineering work complete.
+5. Verify implementation claims with actual tests, measurements and observable evidence. Never report unverified results as proven.
+6. Follow repository-specific instructions in `AGENTS.md`, `CLAUDE.md` and relevant project documentation alongside the engineering playbook.
+7. If project instructions conflict with the playbook, identify the conflict and resolve it explicitly. Never silently ignore security, correctness or safety requirements.
 
-| File | Phases & Modules | Load When Working On | Key Gates |
-| :--- | :--- | :--- | :--- |
-| `playbook/01-foundation-core-and-parsers.md` | `DOC-00` + Phase 1–2 (`00`–`07`) | Global policy, WinterTC (`L1`), Router, Middleware, DI, Schema, Bitwise/LUT, Buffers, Parsers, Binary/WebSockets | `PG-01`, `PG-02`, `PG-06`, `PG-07`, `PG-08`, `PG-13` |
-| `playbook/02-silicon-jit-and-accel.md` | Phase 3 (`08`–`12`) | CPU/ASM, Cache/Topology, V8/JSC/GC, DOP, SIMD, WebAssembly 3.0, WASI, Native Acceleration | `PG-01`, `PG-03`, `PG-04`, `PG-05`, `PG-08` |
-| `playbook/03-flow-os-wire-security-and-resilience.md` | Phase 4 (`13`–`22`) | Event Loop, Backpressure/Queues, Multi-Core/SAB, Linux `EEVDF`/`io_uring`, NVMe/Static, HTTP/1.1–3/TLS/Cache, Security, Crypto/Auth, Resilience, K8s Shutdown | `PG-03`, `PG-06`, `PG-09`, `PG-10`, `PG-11`, `PG-12` |
-| `playbook/04-proof-forensics-gates-and-release.md` | Phase 5 (`23`–`29`) | 4 Benchmark Workloads, Power/Cost, Fuzzing/Conformance, Observability, `perf`/`bpftrace` Forensics, 14 Proof Gates, CI/Release, 83 Verified URLs | `PG-01`–`PG-14` |
+## Playbook Management
 
-## Complete 30-Module Section Lookup (`§XX` → File)
+- The project-local playbook is a version-pinned reference.
+- Do not directly modify it to introduce project-specific engineering rules.
+- Project-specific requirements belong in the appropriate repository documentation.
+- Playbook upgrades must be intentionally sourced from the private engineering playbook and reviewed before adoption.
+- Do not expect the project repository to contain the private playbook generator, source modules, registries or build scripts.
 
-* **`playbook/01-foundation-core-and-parsers.md`:** `DOC-00` Precedence & Boundaries | `§00` Global Policy & Agent OS | `§01` WinterTC/Web Standards | `§02` 12-Stage Lifecycle & Segment Router | `§03` Boot-Compiled DI & Standard Schema | `§04` Bitwise & LUT Science | `§05` Buffers & Ownership | `§06` Tokenizers & HTTP Body Parsers | `§07` Binary Codecs & WebSocket Frames
-* **`playbook/02-silicon-jit-and-accel.md`:** `§08` CPU Registers & Pipeline Physics | `§09` CPU Topology & Cache Coherence | `§10` 3-Engine JIT & GC | `§11` Data-Oriented Programming (DOP) | `§12` SIMD, WASM 3.0 & Native Accel
-* **`playbook/03-flow-os-wire-security-and-resilience.md`:** `§13` Event Loop & Async Scheduling | `§14` Backpressure & Bounded Queues | `§15` Multi-Core & Lock-Free SAB | `§16` Linux `EEVDF`, NIC & Zero-Copy I/O | `§17` NVMe & Static File Engine | `§18` HTTP/1.1–3, TLS, SSE & Caching | `§19` Security Gauntlet | `§20` Crypto & Auth | `§21` Resilience & Overload Control | `§22` Graceful Shutdown & K8s Probes
-* **`playbook/04-proof-forensics-gates-and-release.md`:** `§23` 4 Benchmark Workloads | `§24` Power, Thermal & Cloud Cost | `§25` Testing, Conformance & Fuzzing | `§26` Zero-Cost Observability | `§27` Bare-Metal Profiling & Leak Forensics | `§28` DX/AX & 14 Proof Gates | `§29` Multi-Arch CI, Release & 83 Verified URLs
+## Core Rule
 
-## Hard Floor Rules (Always Active)
-* **L1 Purity:** Zero `node:*`, `Bun.*`, `Deno.*`, `eval`, or `new Function` in portable core; OS/runtime optimizations live behind `L2`/`L3` adapters.
-* **Safe Git:** Never run `git reset --hard`, `git checkout -- .`, or `git clean -fd` without explicit user approval.
-* **Proof-Driven:** Measure before/after on target runtime; never claim zero-alloc or universal speedups without verification.
+**Use the engineering playbook as the engineering authority, use repository documentation as the project-specific authority, and support every important engineering claim with evidence.**
+
+<!-- NEXT RUSH ENGINEERING PLAYBOOK ROUTING — END -->

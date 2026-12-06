@@ -25,11 +25,6 @@ interface PackageCatalogProps {
   readonly packages: readonly PackageEntry[];
 }
 
-/**
- * Client-side filterable/searchable grid over the full package registry.
- * All filtering happens in-memory against the registry entries passed in
- * from the server component — no network round-trip needed at this scale.
- */
 export function PackageCatalog({ packages }: PackageCatalogProps) {
   const [category, setCategory] = useState<PackageCategory | 'All'>('All');
   const [type, setType] = useState<PackageTypeBadge | 'All'>('All');

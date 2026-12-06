@@ -1,12 +1,7 @@
-/**
- * @nextrush/events - Comprehensive Test Suite
- */
-
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createEvents, EventEmitter, events, MAX_EVENT_NAME_LENGTH, VALID_PROPERTY_NAME } from '../index';
 
-// Test events interface - use [key: string] for EventMap compatibility
 type TestEvents = {
   'user:created': { id: string; name: string };
   'user:updated': { id: string; changes: Record<string, unknown> };
@@ -239,7 +234,6 @@ describe('EventEmitter', () => {
         throw new Error('Original error');
       });
 
-      // Should not throw - error in onError is swallowed
       await expect(
         errorEmitter.emit('user:created', { id: '1', name: 'Alice' })
       ).resolves.not.toThrow();
@@ -403,7 +397,6 @@ describe('createEvents()', () => {
 });
 
 describe('events() extension', () => {
-  /** Minimal fake ExtensionContext capturing decorate() calls. */
   function fakeCtx() {
     const decorate = vi.fn();
     return { ctx: { decorate } as unknown as Parameters<ReturnType<typeof events>['setup']>[0], decorate };
@@ -509,8 +502,6 @@ describe('Edge Cases', () => {
 
     expect(handler1).toHaveBeenCalledOnce();
 
-    // Note: handler2 may or may not be called depending on iteration order
-    // The important thing is no crash occurs
   });
 
   it('should handle different data types', async () => {
@@ -826,11 +817,9 @@ describe('Security and Edge Cases', () => {
   it('should handle prototype pollution attempts safely', async () => {
     const emitter = createEvents<TestEvents>();
 
-    // These should work as normal event names (they're valid strings)
     emitter.on('constructor' as string, vi.fn());
     emitter.on('toString' as string, vi.fn());
 
-    // The emitter's prototype should not be affected
     expect(typeof emitter.on).toBe('function');
     expect(typeof emitter.emit).toBe('function');
   });
@@ -914,8 +903,6 @@ describe('Security and Edge Cases', () => {
 
     await emitter.emit('user:created', { id: '1', name: 'Alice' });
 
-    // The later handler should NOT be called during this emit
-    // because we take a snapshot before iterating
     expect(laterHandler).not.toHaveBeenCalled();
 
     await emitter.emit('user:created', { id: '2', name: 'Bob' });
@@ -932,7 +919,6 @@ describe('Pattern Matching Edge Cases', () => {
 
     await emitter.emit('user:created', { id: '1', name: 'Alice' });
 
-    // 'user' should NOT match 'user:created' without :*
     expect(handler).not.toHaveBeenCalled();
   });
 

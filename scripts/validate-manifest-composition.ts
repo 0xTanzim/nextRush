@@ -1,21 +1,5 @@
 /// <reference types="node" />
 
-/**
- * Enforces the canonical publishable-package manifest shape
- * (openspec/changes/framework-composition-integrity — capability: framework-composition).
- *
- * A publishable NextRush package manifest MUST NOT:
- *   - declare the same package in both `dependencies` and required `peerDependencies`
- *     (ambiguous intent — declare it as a hard dependency, or as an OPTIONAL peer, never both);
- *   - declare an `install` / `preinstall` / `postinstall` lifecycle script (install-time code
- *     execution is a supply-chain anti-pattern; see docs/RFC/framework-composition/020-...).
- *
- * This does not (yet) enforce `module`-field consistency or the bundler target/`engines` alignment —
- * those are single, targeted manifest edits (tasks 2.3, 2.4) verified by direct inspection rather
- * than a generic cross-package rule, since they are not yet violated by more than the one or two
- * packages this change corrects.
- */
-
 import { readFile, readdir } from 'node:fs/promises';
 import { access } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
@@ -75,13 +59,6 @@ export async function listPackageJsonFiles(rootDir: string): Promise<string[]> {
   return results;
 }
 
-/**
- * A package listed as both a `dependency` and a required (non-optional) `peerDependency` is an
- * ambiguous, contradictory declaration: is it bundled, or deduped against the consumer's copy?
- * Flag it unless the peer is explicitly marked optional in `peerDependenciesMeta` (an optional
- * peer alongside a hard dependency is not a contradiction it's just redundant, and out of scope
- * for this check).
- */
 export function findDependencyPeerConflicts(pkg: PackageJson): string[] {
   const deps = pkg.dependencies ?? {};
   const peers = pkg.peerDependencies ?? {};
@@ -156,7 +133,6 @@ async function main(): Promise<void> {
   console.log(`✅ Canonical manifest shape check passed (${packageJsonFiles.length} packages)`);
 }
 
-// Only run when executed directly (not imported for testing).
 const isMainModule = process.argv[1]?.endsWith('validate-manifest-composition.ts');
 if (isMainModule) {
   main().catch((err: unknown) => {

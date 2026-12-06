@@ -1,11 +1,3 @@
-/**
- * @nextrush/runtime - Audit Remediation Tests
- *
- * Covers audit findings R-2 (detection dedup), R-3 (capability probing for
- * unknown/future runtimes), R-4 (ServerStartError joins the error hierarchy),
- * and R-6 (1xx guard in the response builder).
- */
-
 import { NextRushError } from '@nextrush/errors';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -23,7 +15,6 @@ describe('R-2: detectEdgeRuntime keeps its edge-platform contract (no drift)', (
 
   it('defaults to generic edge with all platform flags off in a plain env', () => {
     const info = detectEdgeRuntime();
-    // No edge markers in the test env → generic edge, not a contradiction.
     expect(info.runtime).toBe('edge');
     expect(info.isCloudflare).toBe(false);
     expect(info.isVercel).toBe(false);
@@ -32,14 +23,12 @@ describe('R-2: detectEdgeRuntime keeps its edge-platform contract (no drift)', (
   });
 
   it('detectRuntime still reports the underlying JS engine (node in tests)', () => {
-    // The two functions answer different questions and may differ by design.
     expect(detectRuntime()).toBe('node');
   });
 });
 
 describe('R-3: capabilitiesFor probes real globals for unknown runtimes', () => {
   it('reports fetch/webStreams for an unknown runtime when the globals exist', () => {
-    // The Node test env has global fetch + ReadableStream + crypto.subtle.
     const caps = capabilitiesFor('unknown');
     expect(caps.fetch).toBe(true);
     expect(caps.webStreams).toBe(true);

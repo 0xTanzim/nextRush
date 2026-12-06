@@ -1,22 +1,3 @@
-/**
- * @nextrush/csrf - Middleware
- *
- * Signed Double-Submit Cookie CSRF protection middleware.
- *
- * Pattern (OWASP recommended):
- *   1. Server generates HMAC-signed token → sets cookie (NOT httpOnly)
- *   2. Client reads cookie → sends token back via header/body
- *   3. Server validates: token HMAC is authentic AND cookie matches submitted token
- *
- * Why this is secure:
- *   - Attacker cannot read cross-origin cookies (SameSite + Secure)
- *   - Attacker cannot forge tokens without the HMAC secret
- *   - Session binding prevents cookie injection from subdomains
- *   - Constant-time comparison prevents timing attacks
- *
- * @packageDocumentation
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import {

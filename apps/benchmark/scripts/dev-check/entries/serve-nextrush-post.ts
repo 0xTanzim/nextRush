@@ -1,6 +1,3 @@
-// Wire-benchmark server for a parsed 1 KB JSON POST. Env: PORT.
-// Mirrors `serve-nextrush` so the GET and POST rows share one adapter path, and
-// mirrors `inproc-nextrush-post` so the socket and in-process rows share one shape.
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { bodyParser } from '@nextrush/body-parser';

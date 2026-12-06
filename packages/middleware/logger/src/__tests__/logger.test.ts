@@ -1019,9 +1019,7 @@ describe('Correlation ID Generation', () => {
     expect(correlationId).toBeDefined();
     expect(correlationId!.length).toBeGreaterThan(0);
 
-    // UUID format: 8-4-4-4-12 hex characters
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    // Fallback format: timestamp(base36)-random(base36)
     const fallbackRegex = /^[0-9a-z]+-[0-9a-z]+$/i;
 
     const isValidFormat = uuidRegex.test(correlationId!) || fallbackRegex.test(correlationId!);
@@ -1186,7 +1184,6 @@ describe('Integration with @nextrush/log Features', () => {
       await new Promise(resolve => setTimeout(resolve, 10));
 
       const elapsed = timer.elapsed();
-      // setTimeout(10) is not guaranteed to run after >=10ms wall time (timer quantization / load).
       expect(elapsed).toBeGreaterThan(0);
       expect(elapsed).toBeGreaterThanOrEqual(8);
 

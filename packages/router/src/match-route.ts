@@ -1,10 +1,3 @@
-/**
- * @nextrush/router - Route Matching & Lazy Prefix-Partitioned DOD Dispatch
- *
- * @packageDocumentation
- * @internal
- */
-
 import type { Context, HttpMethod, Middleware, RouteMatch } from '@nextrush/types';
 import { EMPTY_PARAMS } from './constants';
 import { SEG_ENDS, SEG_STARTS, type CanonicalPaths } from './canonicalize';

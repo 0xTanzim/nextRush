@@ -1,8 +1,3 @@
-/**
- * @nextrush/security - Public API surface test
- *
- * Locks the exported symbol set from `src/index.ts`.
- */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as securityApi from '../index';
 import type { SecurityPresetOptions } from '../index';

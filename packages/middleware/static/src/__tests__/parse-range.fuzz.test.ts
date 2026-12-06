@@ -1,9 +1,3 @@
-/**
- * @nextrush/static - Property/fuzz suite for parseRange (task 8.4)
- *
- * Invariants: never an unhandled throw, bounded time/allocation, and a
- * returned range (when non-null) always lies within `[0, size)`.
- */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parseRange } from '../utils';

@@ -1,21 +1,3 @@
-/**
- * @nextrush/adapter-serverless - Azure Functions (Tier 1 handler).
- *
- * ```typescript
- * import { createAzureHandler } from '@nextrush/adapter-serverless';
- * import { app as functions } from '@azure/functions';
- *
- * functions.http('api', { handler: createAzureHandler(app) });
- * ```
- *
- * True drop-in (RFC-027): `createAzureHandler` accepts Azure Functions v4's
- * real `HttpRequest` and returns an `HttpResponseInit`-shaped result — no
- * user-written field mapping. Use {@link createAzureEventHandler} for the
- * struct-based path (fixture testing, custom bridges, non-standard hosts).
- *
- * @packageDocumentation
- */
-
 import type { Application } from '@nextrush/core';
 import { decodeTextBytes } from '@nextrush/runtime';
 import { createServerlessAdapter } from './adapter';
@@ -24,14 +6,6 @@ import { TEXT_CONTENT_TYPE, base64ToBytes, bytesToBase64 } from './mappers/_v2';
 import type { AzureHttpRequestLike, AzureHttpResponseLike } from './platform-shapes';
 import type { AppSource, ServerlessHandler, ServerlessHandlerOptions } from './types';
 
-/**
- * Bridge an Azure Functions v4 request into an {@link AzureEvent}.
- *
- * @remarks
- * Pure and independently testable (RFC-027 §8.2). Reads the body via the v4
- * `arrayBuffer()` contract — always available, unlike GCF's optional
- * `rawBody` — so there is no lossy/parsed-body fallback path on this side.
- */
 export async function toAzureEvent(req: AzureHttpRequestLike): Promise<AzureEvent> {
   const headers: Record<string, string | undefined> = {};
   for (const [name, value] of req.headers) headers[name] = value;
@@ -60,13 +34,6 @@ export async function toAzureEvent(req: AzureHttpRequestLike): Promise<AzureEven
   };
 }
 
-/**
- * Parse a raw `Set-Cookie` line into Azure Functions v4 structured cookie object.
- *
- * @remarks
- * Preserves security attributes (`SameSite`, `Secure`, `HttpOnly`, `Path`, `Domain`, `Max-Age`, `Expires`)
- * so session and auth cookies retain their security guarantees on Azure Functions.
- */
 function parseSetCookie(line: string): {
   name: string;
   value: string;
@@ -130,14 +97,6 @@ function parseSetCookie(line: string): {
   return cookie;
 }
 
-/**
- * Map an {@link AzureResult} into an Azure v4 `HttpResponseInit`-assignable
- * result.
- *
- * @remarks
- * Decodes a base64 result body back to bytes — the fix for the binary-
- * response corruption in the previous hand-written bridge (RFC-027 §3.2.2).
- */
 export function toAzureResponse(result: AzureResult): AzureHttpResponseLike {
   return {
     status: result.status,

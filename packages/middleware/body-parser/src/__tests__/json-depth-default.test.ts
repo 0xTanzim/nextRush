@@ -1,10 +1,3 @@
-/**
- * @nextrush/body-parser - JSON default depth guard (BP-6)
- *
- * JSON parsing must reject pathologically deep nesting by default so a small
- * payload of `[[[...]]]` cannot be used as a cheap DoS.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { json } from '../parsers/json.js';
 import { DEFAULT_JSON_MAX_DEPTH } from '../constants.js';
@@ -52,7 +45,7 @@ describe('JSON default depth guard (BP-6)', () => {
 
   it('lets an explicit maxDepth override the default', async () => {
     const next = vi.fn().mockResolvedValue(undefined);
-    const body = '{"a":{"b":{"c":1}}}'; // depth 3
+    const body = '{"a":{"b":{"c":1}}}';
     await expect(json({ maxDepth: 2 })(ctxWith(body), next)).rejects.toMatchObject({
       code: 'JSON_DEPTH_EXCEEDED',
     });

@@ -1,11 +1,3 @@
-/**
- * @nextrush/csrf - Type Definitions
- *
- * CSRF middleware types for the Signed Double-Submit Cookie pattern.
- *
- * @packageDocumentation
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 
 /**

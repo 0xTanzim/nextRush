@@ -1,10 +1,3 @@
-/**
- * @nextrush/openapi - Document generator
- *
- * Pure transform: RouteDefinition[] -> OpenAPI 3.1 document. No I/O, no router
- * coupling — the middleware (middleware.ts) feeds it getRoutes() and caches the result.
- */
-
 import type { RouteDefinition, StandardSchemaV1 } from '@nextrush/types';
 import { resolveConverter } from './json-schema.js';
 import type { OpenApiDocument, OpenApiOptions, SchemaConverter } from './types.js';
@@ -70,14 +63,6 @@ const STATUS_TEXT: Readonly<Record<number, string>> = {
   500: 'Internal Server Error',
 };
 
-/**
- * Every OpenAPI-representable HTTP method key, in a stable rendering order —
- * used to expand a single `isAnyMethod` route (T016) into one operation per
- * verb, matching how `@All()`/`router.all()` actually registers the route
- * (one handler answering every standard method) rather than the single
- * placeholder `method` value the row's `RouteDefinition.method` field carries
- * for structural compatibility with ordinary single-method rows.
- */
 const ALL_OPENAPI_VERBS = ['get', 'post', 'put', 'delete', 'patch', 'head', 'options'] as const;
 
 function deriveOperationId(route: RouteDefinition, verb: string): string {
@@ -188,10 +173,6 @@ export async function generateDocument(
     const oaPath = toOpenApiPath(route.path);
     const pathItem = (paths[oaPath] ??= {});
 
-    // An isAnyMethod row (T016) represents one handler answering every
-    // standard HTTP method — expand it into an operation per verb rather
-    // than keying off its single placeholder `.method` value, which would
-    // silently drop the other 6 methods from the generated spec.
     const verbs = route.isAnyMethod ? ALL_OPENAPI_VERBS : [route.method.toLowerCase()];
     for (const verb of verbs) {
       pathItem[verb] = await buildOperation(route, verb, convert);

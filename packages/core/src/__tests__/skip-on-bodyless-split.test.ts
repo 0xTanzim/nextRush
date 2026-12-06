@@ -1,13 +1,3 @@
-/**
- * @nextrush/core — Wave 3 `[SKIP_ON_BODYLESS]` pipeline split contract.
- *
- * Verifies that marking middlewares (like `bodyParser()`) with
- * `Symbol.for('nextrush.skipOnBodyless')` lets `app.callback()` pre-compile
- * a separate `bodylessRunner` for `GET`/`HEAD`/`OPTIONS`/`TRACE` (including
- * `ROUTER_DIRECT_DISPATCH` when the mounted router is the sole remaining middleware),
- * while body-bearing requests (`POST`/`DELETE`) run the full middleware stack.
- */
-
 import { RESOLVED_PROMISE, type Context, type HttpMethod, type Middleware } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';

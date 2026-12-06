@@ -59,7 +59,6 @@ describe('Challenger Stress & Boundary Suite: Milestone 2 Iteration 2', () => {
 
       const app = createMockApp((ctx) => {
         handledCount += 1;
-        // Verify path, query, and IP resolution during execution
         const clientIp = ctx.ip;
         ctx.json({
           handled: handledCount,
@@ -84,16 +83,13 @@ describe('Challenger Stress & Boundary Suite: Milestone 2 Iteration 2', () => {
         });
 
         if (style === 0) {
-          // Cloudflare Workers (3-arg: req, env, ctx)
           const env = { KV_STORE: `kv-${iStr}`, DB: `d1-${iStr}` };
           const execCtx = { waitUntil: vi.fn() };
           promises.push(Promise.resolve(fetch(req, env, execCtx)));
         } else if (style === 1) {
-          // Vercel Edge (2-arg: req, ctx with waitUntil)
           const execCtx = { waitUntil: vi.fn() };
           promises.push(Promise.resolve(fetch(req, execCtx)));
         } else if (style === 2) {
-          // Bun (2-arg: req, server with requestIP)
           const ipIndex = String((i % 250) + 1);
           const server = {
             requestIP: (_r: Request) => ({
@@ -104,7 +100,6 @@ describe('Challenger Stress & Boundary Suite: Milestone 2 Iteration 2', () => {
           };
           promises.push(Promise.resolve(fetch(req, server)));
         } else if (style === 3) {
-          // Deno (2-arg: req, info with remoteAddr)
           const ipIndex = String((i % 250) + 1);
           const info = {
             remoteAddr: {
@@ -115,7 +110,6 @@ describe('Challenger Stress & Boundary Suite: Milestone 2 Iteration 2', () => {
           };
           promises.push(Promise.resolve(fetch(req, info)));
         } else {
-          // Standard 1-arg: req
           promises.push(Promise.resolve(fetch(req)));
         }
       }
@@ -163,13 +157,12 @@ describe('Challenger Stress & Boundary Suite: Milestone 2 Iteration 2', () => {
         },
         {
           isReady: false,
-          bootDelayMs: 40, // 40ms simulated cold-start delay
+          bootDelayMs: 40,
         }
       );
 
       const fetch = createUniversalFetchHandler(app);
 
-      // Fire 250 requests of cycling styles simultaneously before boot resolves
       const batch: Promise<Response>[] = Array.from({ length: CONCURRENCY }, (_, i) => {
         const iStr = String(i);
         const req = new Request(`http://localhost/cold-start/${iStr}`);
@@ -280,7 +273,6 @@ describe('Challenger Stress & Boundary Suite: Milestone 2 Iteration 2', () => {
         throw new Error('Failure requiring thenable');
       });
 
-      // Custom thenable that is NOT an instanceof Promise
       const customThenable = {
         then(onFulfilled: (res: Response) => void, _onRejected?: (err: unknown) => void) {
           const customResponse = new Response(
@@ -351,7 +343,6 @@ describe('Challenger Stress & Boundary Suite: Milestone 2 Iteration 2', () => {
     it('verifies stream runners return the shared singleton RESOLVED_VOID promise without allocating new promises', () => {
       const ctx = new UniversalWebContext(new Request('http://localhost/stream-test'));
 
-      // Invoke stream runners multiple times across different methods
       const noop = (): Promise<void> => Promise.resolve();
       const pText1 = ctx.stream(noop);
       const pText2 = ctx.stream(noop);
@@ -360,22 +351,18 @@ describe('Challenger Stress & Boundary Suite: Milestone 2 Iteration 2', () => {
       const pNDJSON1 = ctx.ndjson(noop);
       const pNDJSON2 = ctx.ndjson(noop);
 
-      // All returned promises must be the exact same object reference (===)
       expect(pText1).toBe(pText2);
       expect(pSSE1).toBe(pSSE2);
       expect(pNDJSON1).toBe(pNDJSON2);
       expect(pText1).toBe(pSSE1);
       expect(pText1).toBe(pNDJSON1);
 
-      // Verify across a second context instance as well: shared module-level singleton
       const ctx2 = new UniversalWebContext(new Request('http://localhost/stream-test-2'));
       const pOtherCtx = ctx2.stream(noop);
       expect(pOtherCtx).toBe(pText1);
     });
 
     it('proves that a naive async () => undefined runner would allocate distinct promises', async () => {
-      // Counter-example oracle: prove that if someone had used async () => undefined,
-      // the test would fail because each call allocates a new Promise instance
       const allocatingRunner = {
         runTextStream: () => Promise.resolve(undefined),
         runSSEStream: () => Promise.resolve(undefined),

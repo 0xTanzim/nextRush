@@ -1,4 +1,3 @@
-// Bundle entry for the Deno adapter: what a Deno app ships, no server started.
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createHandler } from '@nextrush/adapter-deno';

@@ -1,22 +1,3 @@
-/**
- * @nextrush/runtime - Universal Fetch Runner (RFC-052)
- *
- * Request dispatch engine powering instance-bound `app.fetch` across Web Platform runtimes
- * (Cloudflare Workers, Vercel Edge, Bun, Deno, and standard 1-arg fetch).
- *
- * @remarks
- * Architectural guarantees:
- * 1. Zero per-request wrapper allocations: consumes 3 explicit arguments directly.
- * 2. Deferred boot barrier: invokes `app.ready()` on first call, steady-state calls read `handler` synchronously.
- * 3. Synchronous bypass: returns bare `Response` synchronously when `syncDispatchSafe === true`
- *    and `[DISPATCH_SETTLED_SYNC] === true`.
- * 4. Microtask settle turns: bodyless requests settle within 4 microtasks without arming any timer.
- * 5. Robust error boundary: returns RFC 7807/JSON 500 on uncaught exceptions, 504 on uncommitted timeouts,
- *    and preserves committed responses.
- *
- * @packageDocumentation
- */
-
 import type {
   PlatformId,
   ProxyTrust,

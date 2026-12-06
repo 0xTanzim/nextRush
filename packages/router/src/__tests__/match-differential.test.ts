@@ -1,20 +1,3 @@
-/**
- * @nextrush/router - Differential / characterization harness
- *
- * Golden-master regression contract for `router-match-path-allocation-trim`.
- * `match-golden.json` was captured from the PRE-CHANGE matcher; this asserts
- * the current matcher reproduces it byte-for-byte across the broad corpus in
- * `helpers/differential-corpus.ts`. Any behavioral drift on a preserved case
- * (route resolution, own-param entries/values, executor presence) fails here.
- *
- * Regenerate intentionally (only when a delta is understood and approved):
- *   GEN_GOLDEN=1 pnpm --filter @nextrush/router test match-differential
- *
- * Intentional deltas (null-prototype params; `__proto__`/`constructor`/
- * `prototype` param names) are covered by dedicated forward scenarios, NOT by
- * regenerating this golden — see `match-safety.test.ts`.
- */
-
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';

@@ -1,15 +1,3 @@
-/**
- * @nextrush/form-data - Tests
- *
- * Comprehensive tests for all form-data modules:
- * - Utility functions (sanitize, mime, limit)
- * - Storage strategies (memory, disk)
- * - Parser (zero-dep Web API parser)
- * - Middleware factory
- * - Error handling
- * - Boundary scanner
- */
-
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -167,7 +155,6 @@ describe('sanitizeFilename', () => {
   });
 
   it('handles filenames with only unsafe characters', () => {
-    // Unsafe chars become underscores, may collapse to a short result
     const result = sanitizeFilename('<>:"/\\|?*');
     expect(result).toBeTruthy();
     expect(result).not.toContain('<');
@@ -214,7 +201,6 @@ describe('isAllowedType', () => {
   });
 
   it('returns false when no types are specified (empty array)', () => {
-    // Empty array means no patterns match — the parser skips the check when allowedTypes is undefined
     expect(isAllowedType('anything/here', [])).toBe(false);
   });
 });
@@ -285,7 +271,7 @@ describe('MemoryStorage', () => {
 
   it('handles large binary content', async () => {
     const storage = new MemoryStorage();
-    const content = new Uint8Array(1024 * 100).fill(0xff); // 100KB
+    const content = new Uint8Array(1024 * 100).fill(0xff);
     const stream = uint8ArrayToReadableStream(content);
 
     const result = await storage.handle(stream, {
@@ -315,7 +301,6 @@ describe('DiskStorage', () => {
     try {
       rmSync(tmpDir, { recursive: true, force: true });
     } catch {
-      // Ignore cleanup errors
     }
   });
 
@@ -840,7 +825,6 @@ describe('BoundaryScanner', () => {
       { name: 'x', content: 'hello' },
     ]);
 
-    // find \r\n--BOUNDARY in the body (after first part)
     const idx = scanner.indexOf(body, 0);
     expect(idx).toBeGreaterThan(0);
   });
@@ -871,7 +855,6 @@ describe('BoundaryScanner', () => {
 
   it('reports correct length', () => {
     const scanner = new BoundaryScanner('abc');
-    // Pattern is \r\n--abc → length 7
     expect(scanner.length).toBe(7);
   });
 });

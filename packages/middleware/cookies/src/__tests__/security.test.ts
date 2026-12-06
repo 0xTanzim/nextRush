@@ -1,9 +1,3 @@
-/**
- * @nextrush/cookies - Security Tests
- *
- * Tests for security edge cases and attack prevention.
- */
-
 import { describe, expect, it } from 'vitest';
 import {
     parseCookies,
@@ -61,12 +55,6 @@ describe('Cookie Tampering Prevention', () => {
     const secret = 'super-secret-key-123';
     const signed = await signCookie('session', 'user:admin', secret);
 
-    // Tamper with a mid-signature character. Only the final base64url char
-    // carries unused low bits (32-byte HMAC → 43 chars, last char has 4
-    // ignorable bits), so swapping it can decode to identical bytes and
-    // legitimately verify (X/Y/Q-Z all share top bits 01). Any char at
-    // index <= 41 spans only significant bits, so the decoded HMAC always
-    // differs.
     const parts = signed.split('.');
     const signature = parts[2];
     const original = signature[10];
@@ -84,7 +72,6 @@ describe('Cookie Tampering Prevention', () => {
     const secret = 'super-secret-key-123';
     const signed = await signCookie('session', 'user:admin', secret);
 
-    // Modify the value but keep signature (wire: value.issuedAt.signature)
     const parts = signed.split('.');
     parts[0] = 'user:hacker';
     const tampered = parts.join('.');

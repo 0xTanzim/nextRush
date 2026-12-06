@@ -1,13 +1,4 @@
 /* eslint-disable nextrush/no-runtime-identity-capability -- the dev CLI's own runtime detection helper; runtime identity is the subject here, not a capability gate */
-/**
- * @nextrush/dev - Runtime Detection
- *
- * Detects the current JavaScript runtime environment.
- * Supports Node.js, Bun, and Deno.
- *
- * @packageDocumentation
- */
-
 import { getDenoGlobal, getBunGlobal } from './runtime-globals.js';
 
 export type Runtime = 'node' | 'bun' | 'deno';
@@ -20,14 +11,6 @@ export interface RuntimeInfo {
   needsSwc: boolean;
 }
 
-/**
- * Detect the current JavaScript runtime
- *
- * Detection order:
- * 1. Bun (has `Bun` global)
- * 2. Deno (has `Deno` global)
- * 3. Node.js (default fallback)
- */
 export function detectRuntime(): Runtime {
   if (typeof globalThis !== 'undefined' && 'Bun' in globalThis) {
     return 'bun';
@@ -40,9 +23,6 @@ export function detectRuntime(): Runtime {
   return 'node';
 }
 
-/**
- * Get detailed runtime information
- */
 export function getRuntimeInfo(): RuntimeInfo {
   const runtime = detectRuntime();
 
@@ -51,18 +31,18 @@ export function getRuntimeInfo(): RuntimeInfo {
       return {
         runtime: 'bun',
         version: getBunVersion(),
-        supportsTypeScript: true, // Bun has native TS support
+        supportsTypeScript: true,
         supportsWatch: true,
-        needsSwc: false, // Bun handles decorators natively
+        needsSwc: false,
       };
 
     case 'deno':
       return {
         runtime: 'deno',
         version: getDenoVersion(),
-        supportsTypeScript: true, // Deno has native TS support
+        supportsTypeScript: true,
         supportsWatch: true,
-        needsSwc: false, // Deno handles decorators with config
+        needsSwc: false,
       };
 
     case 'node':
@@ -70,9 +50,9 @@ export function getRuntimeInfo(): RuntimeInfo {
       return {
         runtime: 'node',
         version: getNodeVersion(),
-        supportsTypeScript: false, // Node.js needs transpilation
-        supportsWatch: true, // Node.js 22+ has --watch
-        needsSwc: true, // Need SWC for decorator metadata
+        supportsTypeScript: false,
+        supportsWatch: true,
+        needsSwc: true,
       };
   }
 }
@@ -127,9 +107,6 @@ function getDenoVersion(): string {
   }
 }
 
-/**
- * Exit the process in a cross-runtime way
- */
 export function exitProcess(code: number): never {
   const runtime = detectRuntime();
 
@@ -140,9 +117,6 @@ export function exitProcess(code: number): never {
   process.exit(code);
 }
 
-/**
- * Get an environment variable in a cross-runtime way
- */
 export function getEnv(name: string): string | undefined {
   const runtime = detectRuntime();
 
@@ -157,9 +131,6 @@ export function getEnv(name: string): string | undefined {
   return process.env[name];
 }
 
-/**
- * Register a process signal handler in a cross-runtime way
- */
 export function onSignal(signal: string, handler: () => void): void {
   const runtime = detectRuntime();
 

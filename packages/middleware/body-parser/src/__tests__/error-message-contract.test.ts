@@ -1,13 +1,3 @@
-/**
- * @nextrush/body-parser - the response-visible failure message is a constant
- *
- * The parsers embedded the JS engine's own parse text in the message
- * (`"Invalid JSON: Expected property name or '}' in JSON at position 1"`),
- * which leaked internals and produced a different body per runtime for the same
- * request. The engine text is still worth keeping — server-side, in a `cause`
- * that is never serialized.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { BodyParserError, Errors, json, type BodyParserContext } from '../index';
 

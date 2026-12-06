@@ -1,9 +1,3 @@
-/**
- * @nextrush/cookies - Validation Tests
- *
- * Tests for security validation functions.
- */
-
 import { describe, expect, it } from 'vitest';
 import {
     SecurityError,
@@ -81,7 +75,7 @@ describe('isValidCookieValue', () => {
     expect(isValidCookieValue('abc123')).toBe(true);
     expect(isValidCookieValue('hello-world')).toBe(true);
     expect(isValidCookieValue('data_value')).toBe(true);
-    expect(isValidCookieValue('')).toBe(true); // Empty is valid
+    expect(isValidCookieValue('')).toBe(true);
   });
 
   it('should accept URL-safe characters', () => {
@@ -89,7 +83,6 @@ describe('isValidCookieValue', () => {
     expect(isValidCookieValue('a+b=c')).toBe(true);
   });
 
-  // The implementation allows semicolons in values (they get URL encoded)
   it('should accept values with semicolons (will be encoded)', () => {
     expect(isValidCookieValue('value;test')).toBe(true);
   });
@@ -100,11 +93,8 @@ describe('isValidCookieValue', () => {
     expect(isValidCookieValue('value\n')).toBe(false);
   });
 
-  // Note: The implementation allows control chars but sanitizeCookieValue removes them
   it('should handle values with control characters', () => {
-    // validateCookieValue checks for CRLF, not all control chars
-    // Control chars are handled by sanitizeCookieValue
-    expect(isValidCookieValue('value\x00')).toBe(true); // Will be sanitized
+    expect(isValidCookieValue('value\x00')).toBe(true);
   });
 });
 

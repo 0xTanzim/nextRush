@@ -56,12 +56,6 @@ const RESOLVING = Symbol('nextrush:di:resolving');
 const EMPTY_SLOTS_FACTORY = (): unknown[] => [];
 const NOOP_DISPOSE = (): void => undefined;
 
-/**
- * Builds an inline exact-size packed slot array creator for small counts (0..4)
- * to avoid `Array.prototype.slice()` C++ builtin overhead on the hot path.
- * Note: Fresh young-generation literals avoid V8 Old-Space remembered-set write
- * barriers that object pooling introduces when storing newly allocated request services.
- */
 function buildSlotCreator(slotCount: number, uniqueZeroHandle = false): () => unknown[] {
   switch (slotCount) {
     case 0:
@@ -182,12 +176,6 @@ function wrapSlotMemo(
   };
 }
 
-/**
- * Boot-time DI compiler orchestrator (v4.5):
- * Delegates graph analysis, thunk specialization, and per-route SSA/compact
- * planning to single-responsibility internal modules while exposing an
- * immutable, zero-reflection `CompiledContainer`.
- */
 export function compileContainerGraph(
   sourceRecords: ReadonlyMap<Token, ProviderRecord>,
   bootstrappedValues: ReadonlyMap<Token, unknown>,
@@ -208,16 +196,13 @@ export function compileContainerGraph(
     }
   }
 
-  // Step 1: Boot-time @Module.exports encapsulation check.
   if (options.modules && options.modules.length > 0) {
     validateModuleVisibility(options.modules, records);
   }
 
-  // Step 2 & 3: Topological sort, cycle detection, and transitive scope bubbling.
   const graph = analyzeDependencyGraph(records, options.strictScopes);
   const { topoOrder, depsByToken, delayedTargets, effectiveScopes, usesRequestScope } = graph;
 
-  // Step 4: Dense integer slot IDs + reverse-topo disposable slot table.
   const slotIds = new Map<Token, number>();
   const fullDisposableSlotIds: number[] = [];
   const fullDisposableKinds: ('onRequestEnd' | 'asyncDispose' | 'dispose' | 'dynamic')[] = [];
@@ -259,7 +244,6 @@ export function compileContainerGraph(
     hasGraphTransientDisposers,
   );
 
-  // Step 5: Compile full-container raw-slot resolvers & eagerly instantiate singletons in topo order.
   const singletons = new Map<Token, unknown>();
   const orderedSingletonInstances: unknown[] = [];
   const rawResolvers = new Map<Token, RawResolverFn>();

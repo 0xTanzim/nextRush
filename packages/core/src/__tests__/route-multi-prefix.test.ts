@@ -1,11 +1,3 @@
-/**
- * @nextrush/core - Multi-Prefix Router Mounting Tests
- *
- * Tests for mounting routers across multiple path prefixes simultaneously
- * (app.route(['/api', '/v1'], router)), validating array inputs, prefix
- * normalization, root mounts, state recovery, and segment boundary isolation.
- */
-
 import type { Middleware } from '@nextrush/types';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Application, Routable } from '../application';

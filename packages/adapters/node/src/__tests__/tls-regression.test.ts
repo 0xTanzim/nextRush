@@ -1,13 +1,3 @@
-/**
- * @nextrush/adapter-node - TLS regression pin (task 3.1)
- *
- * Proves `serve()` with no `tls` option is byte-identical to the pre-change
- * adapter — a regression pin written BEFORE the TLS/HTTP2 work landed, so any
- * accidental behavior change on the existing plain-HTTP path is caught.
- *
- * @packageDocumentation
- */
-
 import { createApp } from '@nextrush/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { serve } from '../adapter';
@@ -31,7 +21,6 @@ describe('serve() without tls (regression pin)', () => {
 
     instance = await serve(app, { port: 0 });
 
-    // Regression pin: server is a plain node:http.Server, not an https/http2 server.
     expect(instance.server.constructor.name).toBe('Server');
   });
 

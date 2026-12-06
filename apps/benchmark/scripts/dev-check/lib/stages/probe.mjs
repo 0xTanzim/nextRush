@@ -1,9 +1,3 @@
-// Correctness-probe stage. Every probe runs against one real server, so the
-// probes observe the same thing a client would; a probe that fails is a FAIL
-// unless its bug id is a declared exemption for this runtime, in which case it is
-// reported as KNOWN with the observation intact (the defect stays visible, the
-// build stays green until it is fixed).
-
 import { rawRequest } from '../raw-http.mjs';
 import { findStaleExemptions } from '../known-failures.mjs';
 import { PROBES, registry } from '../probe-registry.mjs';

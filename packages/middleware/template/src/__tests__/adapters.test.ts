@@ -1,10 +1,3 @@
-/**
- * @nextrush/template - Adapter Tests
- *
- * Tests for the template engine adapter system.
- * Tests the unified adapter API and built-in adapter functionality.
- */
-
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -176,7 +169,6 @@ describe('Template Adapters', () => {
       try {
         await rm(TEST_VIEWS_DIR, { recursive: true, force: true });
       } catch {
-        // Ignore cleanup errors
       }
     });
 
@@ -216,7 +208,6 @@ describe('Template Adapters', () => {
       try {
         await rm(TEST_VIEWS_DIR, { recursive: true, force: true });
       } catch {
-        // Ignore cleanup errors
       }
     });
 
@@ -235,7 +226,6 @@ describe('Template Adapters', () => {
       });
 
       it('should reject encoded path traversal attempts', async () => {
-        // Normalized paths should still be caught
         await expect(adapter.renderFile('subdir/../../../etc/passwd', {})).rejects.toThrow(/Path traversal detected/);
       });
 

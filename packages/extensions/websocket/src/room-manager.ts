@@ -1,20 +1,9 @@
-/**
- * @nextrush/websocket - Room Manager
- *
- * Manages WebSocket rooms/channels for organized message broadcasting.
- *
- * @packageDocumentation
- */
-
 import {
     DEFAULT_MAX_ROOMS_PER_CONNECTION,
     validateRoomName,
     type WSConnection,
 } from './types';
 
-/**
- * Error thrown when a connection tries to join too many rooms
- */
 export class MaxRoomsExceededError extends Error {
   constructor(maxRooms: number) {
     super(`Connection cannot join more than ${maxRooms} rooms`);
@@ -22,31 +11,17 @@ export class MaxRoomsExceededError extends Error {
   }
 }
 
-/**
- * Room manager for WebSocket connections
- *
- * Provides channel/room functionality for organized messaging:
- * - Join/leave rooms
- * - Broadcast to rooms
- * - Room membership tracking
- */
 export class RoomManager {
   private rooms = new Map<string, Set<WSConnection>>();
 
   private connectionRooms = new Map<WSConnection, Set<string>>();
 
-  /** Maximum rooms per connection (0 = unlimited) */
   private maxRoomsPerConnection: number;
 
   constructor(maxRoomsPerConnection = DEFAULT_MAX_ROOMS_PER_CONNECTION) {
     this.maxRoomsPerConnection = maxRoomsPerConnection;
   }
 
-  /**
-   * Add a connection to a room
-   * @throws TypeError if room name is invalid
-   * @throws MaxRoomsExceededError if connection is in too many rooms
-   */
   join(connection: WSConnection, room: string): void {
     validateRoomName(room);
 
@@ -55,7 +30,7 @@ export class RoomManager {
       this.maxRoomsPerConnection > 0 &&
       connRooms &&
       connRooms.size >= this.maxRoomsPerConnection &&
-      !connRooms.has(room) // Allow rejoining same room
+      !connRooms.has(room)
     ) {
       throw new MaxRoomsExceededError(this.maxRoomsPerConnection);
     }

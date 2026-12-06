@@ -1,43 +1,9 @@
-/**
- * @nextrush/cors - Preset configurations
- *
- * Pre-configured CORS middleware for common use cases.
- * Provides secure defaults while maintaining ease of use.
- *
- * @packageDocumentation
- */
-
 import type { Middleware } from '@nextrush/types';
 import { DEFAULT_MAX_AGE, DEFAULT_METHODS } from './constants.js';
 import { cors } from './middleware.js';
 import { securityWarning } from './security.js';
 import type { CorsOptions, OriginValidator } from './types.js';
 
-/**
- * Permissive CORS preset for development or public APIs.
- *
- * @warning DO NOT use in production with sensitive data.
- * Allows any origin with all standard methods.
- *
- * @returns Middleware function
- *
- * @security This preset:
- * - Allows any origin (`*`)
- * - Does NOT allow credentials
- * - Blocks null origins
- * - Is suitable only for truly public APIs
- *
- * @example
- * ```typescript
- * // Development server
- * if (process.env.NODE_ENV === 'development') {
- *   app.use(simpleCors());
- * }
- *
- * // Public API with no auth
- * app.use('/public', simpleCors());
- * ```
- */
 export function simpleCors(): Middleware {
   if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') {
     securityWarning(
@@ -54,40 +20,6 @@ export function simpleCors(): Middleware {
   });
 }
 
-/**
- * Strict CORS preset for authenticated APIs.
- *
- * Requires explicit origin configuration and enables credentials.
- * Use for APIs that handle user sessions or sensitive data.
- *
- * @param origin - Allowed origin(s) - REQUIRED
- * @param options - Additional CORS options
- * @returns Middleware function
- *
- * @security This preset:
- * - Requires explicit origin (no wildcards)
- * - Enables credentials by default
- * - Always blocks null origins
- * - Caches preflight for 24 hours by default
- *
- * @example
- * ```typescript
- * // Single origin
- * app.use(strictCors('https://app.example.com'));
- *
- * // Multiple origins
- * app.use(strictCors([
- *   'https://app.example.com',
- *   'https://admin.example.com'
- * ]));
- *
- * // With additional options
- * app.use(strictCors('https://app.example.com', {
- *   exposedHeaders: ['X-Request-Id'],
- *   maxAge: 86400
- * }));
- * ```
- */
 export function strictCors(
   origin: string | string[] | OriginValidator,
   options: Omit<CorsOptions, 'origin' | 'credentials'> = {}

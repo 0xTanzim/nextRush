@@ -1,77 +1,27 @@
-/**
- * @nextrush/runtime - the recorded outgoing response
- *
- * One response model for both adapter families. A response method records the
- * status, headers and serialized body here; the adapter flushes the record once
- * after the middleware chain settles. Nothing reaches a transport before that
- * flush, so middleware that runs after the handler can still add a header or
- * replace the body — the capability that used to depend on which adapter ran.
- *
- * Two lifecycle flags, deliberately distinct:
- *
- * - {@link OutgoingResponse.committed} — a response method has recorded the
- *   status and body. A further response method is a no-op, but headers remain
- *   writable: this is the window post-handler middleware writes in.
- * - {@link OutgoingResponse.flushed} — the adapter has handed the record to its
- *   transport. The record is frozen; a later write is discarded and reported
- *   once per process rather than thrown, so a late write cannot unwind the
- *   remaining middleware chain.
- *
- * The record owns the HTTP-independent parts only: header semantics, body
- * length derivation, and the flush lifecycle. Turning the record into a
- * `Response` or into `writeHead`/`write`/`end` calls stays in the adapter.
- *
- * A record is per-request. It must never be retained past the flush that ends
- * the request, and it is not safe to share between requests.
- *
- * @packageDocumentation
- */
-
 import { assertHeaderSafe } from './header-guards';
 import { HeaderList, isHeaderField, type OutgoingHeaderEntry } from './outgoing-headers';
 import { warnDiscardedWriteOnce } from './outgoing-warnings';
 
-/** The serialized response body the record holds. A stream is never recorded. */
 export type OutgoingBody = string | Uint8Array | null;
 
 export type { OutgoingHeaderEntry };
 
-/** Shared empty list so a header-less response allocates no header map. */
 const NO_HEADERS: readonly OutgoingHeaderEntry[] = Object.freeze([]);
 
 const CONTENT_TYPE = 'content-type';
 const LOWERCASE_C = 0x63;
 
-/** 31-bit Smi bitmask flags packing OutgoingResponse lifecycle state into 4 bytes. */
 const F_COMMITTED = 1 << 0;
 const F_FLUSHED = 1 << 1;
 const F_FLUSHING = 1 << 2;
 
-/** Reused only for measuring and materializing string bodies. */
 const UTF8_ENCODER = new TextEncoder();
 
 const NO_STRINGS: readonly string[] = Object.freeze([]);
 
-/**
- * A recorded outgoing response.
- *
- * @example
- * ```typescript
- * const record = new OutgoingResponse();
- * record.setBody(serializeJson(data), 'application/json');
- * record.set('X-Trace-Id', traceId);
- * // The adapter flushes once, after the middleware chain settles:
- * record.flush((flushed) => writeToTransport(flushed));
- * ```
- */
 export class OutgoingResponse {
-  /** The status the adapter flushes. Set from the context's `status`. */
   status = 200;
 
-  /**
-   * Packed lifecycle state bitmask (`F_COMMITTED | F_FLUSHED | F_FLUSHING`).
-   * Keeps all three flags in one unboxed 31-bit Smi slot (L1 cache line 0).
-   */
   private _flags = 0;
 
   /**

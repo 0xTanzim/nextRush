@@ -1,7 +1,3 @@
-/**
- * @nextrush/adapter-deno - Body Source Tests
- */
-
 import { BodyConsumedError, BodyTooLargeError, EmptyBodySource as RuntimeEmptyBodySource } from '@nextrush/runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createEmptyBodySource, EmptyBodySource } from '../body-source';

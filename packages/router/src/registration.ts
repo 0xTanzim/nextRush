@@ -1,23 +1,3 @@
-/**
- * @nextrush/router - Route Registration
- *
- * Trie-insertion logic extracted from the `Router` class (T014, design.md D2 —
- * D2 keeps HTTP-verb shortcuts (`get`/`post`/etc.) on `Router` itself, but
- * explicitly permits extracting their shared internal, `addRoute`, "if
- * `addRoute` itself is large enough to warrant it." At 116 lines and the
- * highest cyclomatic/cognitive complexity in the file, it is.
- *
- * `addRoute` touches five pieces of `Router` instance state (the trie root,
- * `caseSensitive`, the `hasParamRoutes` flag, the static-route hash map, and
- * the introspection registry) as both reads and writes. All five are threaded
- * explicitly rather than read/written through an implicit `this`, so this
- * function has no hidden dependency on `Router` beyond what's passed in —
- * same principle as the matching-engine extraction (design.md D1).
- *
- * @packageDocumentation
- * @internal
- */
-
 import { HTTP_METHODS } from '@nextrush/types';
 import type {
   HttpMethod,
@@ -52,18 +32,6 @@ export interface RegistrationState {
   hasUnsafeStaticKey?: boolean;
 }
 
-/**
- * Normalize a route path at registration time: join the router prefix,
- * collapse duplicate slashes, drop a trailing slash in non-strict mode, and
- * guarantee a leading slash.
- *
- * @remarks
- * This is registration-time normalization — it joins the router `prefix` and
- * never case-folds (case handling belongs to trie insertion / matching). It is
- * a distinct concern from `normalizePathForMatch` in `matching.ts`, which
- * normalizes an *incoming request* path for lookup; both were extracted from
- * `Router` to keep each single-definition (design.md D2/D3).
- */
 export function normalizeRegistrationPath(path: string, prefix: string, strict: boolean): string {
   let joinedPrefix = prefix;
   if (joinedPrefix.endsWith('/') && path.startsWith('/')) {
@@ -72,7 +40,6 @@ export function normalizeRegistrationPath(path: string, prefix: string, strict: 
 
   let normalized = joinedPrefix + path;
 
-  // Fast-path: skip regex when no double slashes (99%+ of requests)
   if (normalized.includes('//')) {
     normalized = normalized.replace(/\/+/g, '/');
   }
@@ -127,30 +94,6 @@ function collectUriAliases(
   }
 }
 
-/**
- * Insert one route into the segment trie, updating every side structure
- * (static-route fast-path map, introspection registry) that
- * `Router.match`/`Router.getRoutes` depend on.
- *
- * @param normalized - Already-normalized path (caller applies `Router`'s own
- *   prefix/strict-mode normalization before calling this — normalization
- *   itself stays a `Router` method since it only touches `opts`, not the trie).
- * @param recordIntrospection - When `false`, skips pushing this call's row
- *   into `state.routeDefinitions` while still inserting the concrete
- *   per-method trie handler (matching is completely unaffected either way).
- *   `Router.all()` (T016) sets this to `false` on each of its 7 per-method
- *   `addRoute` calls, then pushes exactly one consolidated
- *   `isAnyMethod: true` row itself — so an any-method route yields a single
- *   `getRoutes()` entry instead of one row per enumerated method, without
- *   touching how any individual method is matched. Every other call site
- *   (`get`/`post`/etc., `redirect`, sub-router mounting) omits this parameter
- *   and keeps the original one-row-per-call behavior unchanged.
- * @returns `true` if the registered route has a param or wildcard segment —
- *   the caller (`Router.addRoute`) uses this to flip its own `hasParamRoutes`
- *   flag. Returned rather than mutated through `state` because it's a
- *   primitive: a struct field can't carry a boolean mutation back to the
- *   caller by reference the way `root`/`staticRoutes`/`routeDefinitions` do.
- */
 export function addRoute(
   method: HttpMethod,
   normalized: string,
@@ -283,24 +226,8 @@ export function addRoute(
   return hasParams;
 }
 
-/**
- * Callback signature matching `Router['addRoute']` (the validating/
- * normalizing wrapper, not the extracted `addRoute` above) — injected so
- * `registerRedirect` doesn't need `Router` instance access, same pattern as
- * `copyRoutes`'s `AddRouteFn` in `composition.ts`.
- */
 export type RegisterRouteFn = (method: HttpMethod, path: string, entries: RouteEntry[]) => void;
 
-/**
- * Register a redirect route from one path to another across every HTTP
- * method the target status code requires (GET/HEAD always; POST/PUT/PATCH/
- * DELETE additionally for 307/308, which must preserve the original method).
- *
- * Extracted from `Router.redirect()` — thematically closer to "register N
- * routes for one call" than to composition or matching, and, like
- * `copyRoutes`, only needs `addRoute` injected rather than full `Router`
- * instance access.
- */
 export function registerRedirect(
   from: string,
   to: string,
@@ -309,8 +236,6 @@ export function registerRedirect(
 ): void {
   const redirectHandler = createRedirectHandler(to, status);
 
-  // Register for common methods. 307/308 preserve the original method,
-  // so register all standard methods for those status codes.
   addRoute('GET', from, [redirectHandler]);
   addRoute('HEAD', from, [redirectHandler]);
   if (status === 307 || status === 308) {
@@ -321,20 +246,6 @@ export function registerRedirect(
   }
 }
 
-/**
- * Push a single consolidated any-method (`isAnyMethod: true`) introspection
- * row (T016) into the registry.
- *
- * @remarks
- * `Router.all()` / `GroupRouter.all()` insert one concrete per-method trie
- * handler each (so every method still matches) with `recordIntrospection`
- * off, then call this exactly once — so `getRoutes()` yields a single row per
- * `.all()`/`@All()` route instead of one row per enumerated HTTP method,
- * without changing how any individual method is matched.
- *
- * @param routeDefinitions - The router's introspection registry to append to.
- * @param normalized - The already-normalized route path.
- */
 export function pushAnyMethodDefinition(
   routeDefinitions: RouteDefinition[],
   normalized: string

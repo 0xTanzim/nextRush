@@ -87,7 +87,6 @@ describe('Vercel Serverless (Node.js) waitUntil support (Issue #76)', () => {
 
     await handler(req, res);
     expect(res.statusCode).toBe(200);
-    // When no Vercel global context exists, createVercelHandler safely settled the task
     expect(taskCompleted).toBe(true);
   });
 });

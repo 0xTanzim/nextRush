@@ -1,19 +1,3 @@
-/**
- * @nextrush/router - HP-11 safety & critical-flow contract (task 5.2)
- *
- * Forward-looking scenarios for the param-walk rewrite (design.md D4/D8/D9/D10):
- * null-prototype params, `__proto__`-name binding without pollution,
- * encoded-slash/dot never re-segmenting the path, concurrency isolation,
- * deep-path DoS safety (iterative walk), the clean-null miss / 405 flow, the
- * compiled-executor invariant, and the removal of the `Object.keys` post-loop
- * and backtrack `Reflect.deleteProperty` (deterministic spies).
- *
- * The 5.1 core matching invariants (precedence, backtracking, casing, decode,
- * wildcard, param+wildcard, empty-param, trailing-slash, param-less→EMPTY_PARAMS)
- * are pinned by the 66-probe differential golden in `match-differential.test.ts`;
- * this file adds only what the golden cannot express.
- */
-
 import type { RouteHandler } from '@nextrush/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_PARAMS } from '../constants';
@@ -32,10 +16,6 @@ describe('HP-11 — params expose no Object.prototype (D8)', () => {
     const match = router.match('GET', '/users/42');
     expect(match?.params).toEqual({ id: '42' });
 
-    // The requirement is that `Object.prototype` is unreachable, NOT that the
-    // immediate prototype is literally `null` — params are built on a shared
-    // null-prototype base so V8 keeps them in fast-property mode. Walk the whole
-    // chain: it must terminate, and never pass through `Object.prototype`.
     let proto: unknown = Object.getPrototypeOf(match?.params);
     let hops = 0;
     while (proto !== null) {
@@ -47,11 +27,6 @@ describe('HP-11 — params expose no Object.prototype (D8)', () => {
   });
 
   it('keeps the params container in V8 fast-property mode', () => {
-    // %HasFastProperties needs --allow-natives-syntax, which vitest's threads
-    // pool cannot enable; the enforced gate is
-    // apps/benchmark/scripts/alloc/params-shape-gate.mjs. This asserts the
-    // structural precondition that gate depends on: params derive from a shared
-    // base object, not from `null`.
     const router = createRouter();
     router.get('/a/:x', noop);
     router.get('/b/:y', noop);
@@ -136,15 +111,13 @@ describe('HP-11 — concurrency isolation (D10)', () => {
     results.forEach((m, i) => {
       expect(m?.params).toEqual({ id: `u${i}` });
     });
-    // Distinct param objects per match (no shared mutable scratch reused).
     expect(results[0]?.params).not.toBe(results[1]?.params);
   });
 
   it('shares only the frozen EMPTY_PARAMS for param-less matches', () => {
     const router = createRouter();
-    router.get('/a/*', noop); // wildcard keeps hasParamRoutes true; /health walks & binds nothing
+    router.get('/a/*', noop);
     router.get('/health', noop);
-    // A static-through-trie param-less match returns the shared sentinel.
     const m1 = router.match('GET', '/health');
     expect(m1?.params).toBe(EMPTY_PARAMS);
   });
@@ -154,7 +127,6 @@ describe('HP-11 — deep-path DoS safety (iterative walk)', () => {
   it('resolves a very deep matching path without a stack overflow', () => {
     const depth = 60000;
     const router = createRouter();
-    // A deep param chain forces the walk to descend `depth` levels.
     router.get('/' + Array.from({ length: depth }, () => ':p').join('/'), noop);
     const path = '/' + Array.from({ length: depth }, (_, i) => `x${i}`).join('/');
     expect(() => router.match('GET', path)).not.toThrow();
@@ -187,8 +159,6 @@ describe('HP-11 — miss / 405 / executor critical flow', () => {
   it('returns null for a wildcard path requested with an unregistered method', () => {
     const router = createRouter();
     router.get('/w/*', noop);
-    // Wildcard child exists but has no POST handler → the walk pops the deferred
-    // '*' bind and backtracks to a clean null (not a spurious match).
     expect(router.match('POST', '/w/a/b')).toBeNull();
   });
 
@@ -214,8 +184,6 @@ describe('HP-11/HP-13 — allocation mechanism removed (deterministic spies)', (
     router.get('/a/:x/c', noop);
     router.get('/a/b/d', noop);
     const spy = vi.spyOn(Reflect, 'deleteProperty');
-    // /a/b/c: static `b` tried, fails at `c`, backtracks to param :x — the exact
-    // path that used to call Reflect.deleteProperty on backtrack.
     const match = router.match('GET', '/a/b/c');
     expect(match?.params).toEqual({ x: 'b' });
     expect(spy).not.toHaveBeenCalled();

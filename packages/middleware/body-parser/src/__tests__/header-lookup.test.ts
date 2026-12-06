@@ -1,11 +1,3 @@
-/**
- * The parser must read one header without materializing the whole record.
- *
- * `ctx.headers` is a lazily built record: the first read walks every request header.
- * A parser that only needs `content-type` and `content-length` should not pay for that
- * walk, so it reads through `ctx.get(name)` when the context offers it. This test
- * makes the rule falsifiable instead of a comment: the header record throws if touched.
- */
 import { describe, expect, it, vi } from 'vitest';
 import { bodyParser, getContentLength, getContentType, json, type BodyParserContext } from '../index';
 

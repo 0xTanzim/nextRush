@@ -61,8 +61,6 @@ describe('controllerTemplate', () => {
 
   it('does not import class-based decorators from the bare nextrush root', () => {
     const output = controllerTemplate('user');
-    // Controller/Get/Post/Body/Param live in the 'nextrush/class' subpath,
-    // not the functional root entry — importing from 'nextrush' fails to compile.
     expect(output).not.toContain("from 'nextrush'");
   });
 
@@ -112,7 +110,6 @@ describe('serviceTemplate', () => {
 
   it('does not import Service from the bare nextrush root', () => {
     const output = serviceTemplate('user');
-    // @Service is a DI decorator re-exported from 'nextrush/class', not the root.
     expect(output).not.toContain("Service } from 'nextrush'");
     expect(output).toContain("import { Service } from 'nextrush/class'");
   });
@@ -197,7 +194,6 @@ describe('guardTemplate', () => {
 
   it('does not import GuardFn from the bare nextrush root', () => {
     const output = guardTemplate('auth');
-    // GuardFn is a decorator/type re-exported from 'nextrush/class', not the root.
     expect(output).not.toContain("from 'nextrush'");
   });
 

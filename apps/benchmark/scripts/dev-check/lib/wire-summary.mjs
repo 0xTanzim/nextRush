@@ -1,10 +1,3 @@
-// Summary for repeated wire runs.
-//
-// A single wrk number moves several percent between runs on a shared machine, so
-// the stage reports the median and the observed range instead of one sample. The
-// row is informational: `wire` measures real listeners, and a slow run is not
-// evidence of a code regression the way an in-process ratio is.
-
 export function summarizeWire(runs) {
   if (!Array.isArray(runs) || runs.length === 0) {
     throw new TypeError('summarizeWire requires at least one run');

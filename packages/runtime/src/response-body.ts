@@ -1,15 +1,3 @@
-/**
- * @nextrush/runtime - Resolving a response body before committing it
- *
- * Splitting body classification out of the response builder is what lets a body
- * method resolve its bytes *first* and commit *after*: the resolution is a pure
- * function of the value and the headers already set, so it can throw (an
- * unserializable object) without leaving the builder half-committed — no status,
- * no `Content-Type`, no responded flag.
- *
- * @packageDocumentation
- */
-
 import type { NodeStreamLike, ResponseBody } from '@nextrush/types';
 import { utf8ByteLength } from './body-size-guard';
 import { serializeJson } from './serialize-json';

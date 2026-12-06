@@ -1,11 +1,3 @@
-/**
- * @nextrush/template - Test Suite
- *
- * Tests for parser, compiler, helpers, and engine.
- *
- * @packageDocumentation
- */
-
 import { describe, expect, it } from 'vitest';
 import { compile } from '../compiler';
 import { createEngine } from '../engine';
@@ -761,7 +753,6 @@ describe('Template Engine', () => {
     it('should clear cache', () => {
       const engine = createEngine({ cache: true });
       engine.clearCache();
-      // Should not throw
     });
   });
 });
@@ -1088,7 +1079,7 @@ describe('Security', () => {
     it('should prevent infinite partial recursion', () => {
       const template = compile('{{>recursive}}', {
         partials: {
-          recursive: '{{>recursive}}' // Self-referencing partial
+          recursive: '{{>recursive}}'
         }
       });
 
@@ -1099,7 +1090,7 @@ describe('Security', () => {
       const template = compile('{{>a}}', {
         partials: {
           a: '{{>b}}',
-          b: '{{>a}}' // Mutual recursion
+          b: '{{>a}}'
         }
       });
 
@@ -1122,7 +1113,6 @@ describe('Security', () => {
   describe('Injection Prevention', () => {
     it('should not execute JavaScript in templates', () => {
       const template = compile('{{constructor.constructor("return this")()}}');
-      // Should not throw or execute code
       expect(() => template.render({})).not.toThrow();
     });
 

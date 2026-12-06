@@ -1,13 +1,3 @@
-/**
- * Handlebars Template Adapter
- *
- * Adapter for the Handlebars template engine.
- * Requires: npm install handlebars
- *
- * @packageDocumentation
- * @module @nextrush/template/adapters/handlebars
- */
-
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import type { AdapterConfig, AdapterRenderOptions, TemplateAdapter, TemplateData } from './types';
@@ -153,7 +143,6 @@ export function createHandlebarsAdapter(config: HandlebarsConfig = {}): Template
 
     registerHelper(name: string, fn: (...args: unknown[]) => unknown): void {
       customHelpers[name] = fn;
-      // Also register immediately if Handlebars is loaded
       if (hbsModule) {
         hbsModule.registerHelper(name, fn);
       }

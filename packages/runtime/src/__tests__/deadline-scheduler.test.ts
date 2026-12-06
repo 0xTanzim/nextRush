@@ -1,17 +1,3 @@
-/**
- * @nextrush/runtime — the shared deadline scheduler.
- *
- * @remarks
- * The scheduler replaces one `setTimeout` per pending request with one timer
- * that serves every pending deadline. These cases pin the two properties that
- * matter: a deadline still fires when it is due, and a cancelled deadline
- * never fires — and that the shared timer is actually shared, and actually
- * released.
- *
- * The clock is injected so the deadlines are deterministic under fake timers
- * without depending on how a runtime's `performance.now()` interacts with them.
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeadlineScheduler } from '../deadline-scheduler';
 
@@ -24,7 +10,6 @@ describe('DeadlineScheduler', () => {
     vi.useRealTimers();
   });
 
-  /** A scheduler whose clock is the fake-timer wall clock. */
   function makeScheduler(): DeadlineScheduler {
     return new DeadlineScheduler({ now: () => Date.now() });
   }
@@ -72,7 +57,6 @@ describe('DeadlineScheduler', () => {
     scheduler.register(1_000, first);
     scheduler.register(2_000, second);
 
-    // One timer, not one per registration.
     expect(vi.getTimerCount()).toBe(1);
 
     vi.advanceTimersByTime(1_000);
@@ -122,8 +106,6 @@ describe('DeadlineScheduler', () => {
     first.cancel();
     second.cancel();
 
-    // The timer is not cancelled per request — that would make every request
-    // re-arm it. The sweep releases it once it finds nothing pending.
     expect(vi.getTimerCount()).toBe(1);
     vi.advanceTimersByTime(500);
     expect(vi.getTimerCount()).toBe(0);
@@ -134,7 +116,6 @@ describe('DeadlineScheduler', () => {
 
     for (let i = 0; i < 50; i += 1) scheduler.register(30_000, vi.fn());
 
-    // One timer for fifty pending deadlines, not fifty timers.
     expect(vi.getTimerCount()).toBe(1);
   });
 
@@ -146,8 +127,6 @@ describe('DeadlineScheduler', () => {
       scheduler.register(500, later);
     });
 
-    // The sweep reads the pending deadlines after the callbacks ran, so the
-    // deadline the callback added is served on its own schedule.
     vi.advanceTimersByTime(2_000);
     expect(later).toHaveBeenCalledTimes(1);
   });
@@ -176,11 +155,9 @@ describe('DeadlineScheduler', () => {
     const first = scheduler.registerArg(1_000, (tag: string) => received.push(tag), 'first');
     scheduler.cancelId(first);
 
-    // Next registration reuses slot 0 with generation incremented by 1.
     const second = scheduler.registerArg(1_000, (tag: string) => received.push(tag), 'second');
     expect(second).not.toBe(first);
 
-    // Cancelling the stale first handle must NOT affect the live second handle.
     scheduler.cancelId(first);
     vi.advanceTimersByTime(1_000);
     expect(received).toEqual(['second']);

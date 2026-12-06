@@ -1,22 +1,7 @@
-/**
- * @nextrush/router - Route Groups
- *
- * A route group applies a shared path prefix and middleware to a set of routes
- * registered inside a callback. Extracted from `router.ts` (audit RT-3) and
- * given a real public type (audit RT-6): `router.group()` callbacks receive a
- * {@link RouteGroup}, not a mis-cast `Router`.
- *
- * @packageDocumentation
- */
-
 import { HTTP_METHODS, type HttpMethod, type Middleware, type RouteEntry, type RouteHandler } from '@nextrush/types';
 import { type RedirectStatus } from './redirect';
 import { registerRedirect } from './registration';
 
-/**
- * Shared HTTP verb shortcut methods inherited by both {@link Router} and {@link GroupRouter}.
- * @internal
- */
 export abstract class RoutableBase {
   protected abstract _verbRoute(method: HttpMethod, path: string, entries: RouteEntry[]): this;
 
@@ -49,14 +34,6 @@ export abstract class RoutableBase {
   }
 }
 
-/**
- * The subset of the parent router a group needs to register routes into.
- *
- * @remarks
- * Declared as an interface (rather than importing `Router`) so `group-router.ts`
- * and `router.ts` don't form an import cycle. `Router` satisfies it structurally
- * via its `_addGroupRoute` method.
- */
 export interface GroupRouterHost {
   _addGroupRoute(
     method: HttpMethod,
@@ -65,18 +42,9 @@ export interface GroupRouterHost {
     groupMiddleware: Middleware[],
     recordIntrospection?: boolean
   ): void;
-  /** Record a single any-method introspection row (T016) — see `Router._pushAnyMethodRouteDefinition`. */
   _pushAnyMethodRouteDefinition(path: string): void;
 }
 
-/**
- * The object passed to a `router.group(prefix, callback)` callback.
- *
- * @remarks
- * Exposes only the route-registration surface that is valid inside a group —
- * intentionally NOT the full {@link Router} (no `mount`/`use`/`reset`), which is
- * why the previous `as unknown as Router` cast was a lie (audit RT-6).
- */
 export interface RouteGroup {
   get(path: string, ...handlers: RouteHandler[]): this;
   post(path: string, ...handlers: RouteHandler[]): this;
@@ -94,10 +62,6 @@ export interface RouteGroup {
   ): this;
 }
 
-/**
- * Collects routes under a shared prefix + middleware and forwards them to the
- * parent router. Implements {@link RouteGroup}.
- */
 export class GroupRouter extends RoutableBase implements RouteGroup {
   private readonly parent: GroupRouterHost;
   private readonly prefix: string;
@@ -132,10 +96,6 @@ export class GroupRouter extends RoutableBase implements RouteGroup {
     return this;
   }
 
-  /**
-   * Register a redirect within the group (uses the shared redirect handler,
-   * audit RT-4 — no more naive replaceAll param substitution).
-   */
   redirect(from: string, to: string, status: RedirectStatus = 301): this {
     registerRedirect(from, to, status, (method, _from, entries) => {
       this._verbRoute(method, from, entries);
@@ -143,10 +103,6 @@ export class GroupRouter extends RoutableBase implements RouteGroup {
     return this;
   }
 
-  /**
-   * Nested group support — combines this group's prefix + middleware with the
-   * nested group's.
-   */
   group(
     prefix: string,
     middlewareOrCallback: Middleware[] | ((router: RouteGroup) => void),
@@ -163,22 +119,6 @@ export class GroupRouter extends RoutableBase implements RouteGroup {
   }
 }
 
-/**
- * Resolve a `group()` call's `(middleware[], callback)` | `(callback)` overload
- * and run the callback against a fresh {@link GroupRouter} bound to `host`.
- *
- * @remarks
- * Shared by `Router.group()` and the nested `GroupRouter.group()` so the
- * overload handling and the "throw when a middleware array has no callback"
- * guard have a single definition.
- *
- * @param host - Parent router the group registers routes into.
- * @param prefix - Fully-resolved path prefix for the group.
- * @param middlewareOrCallback - Either the group middleware array or the callback.
- * @param callback - The callback, required when a middleware array is passed.
- * @param inheritedMiddleware - Middleware from an enclosing group, prepended
- *   ahead of this group's own (empty for a top-level `Router.group()`).
- */
 export function runRouteGroup(
   host: GroupRouterHost,
   prefix: string,

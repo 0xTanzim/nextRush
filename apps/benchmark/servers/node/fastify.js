@@ -1,13 +1,3 @@
-/**
- * Fastify 5 benchmark server — all scenarios. Logger disabled.
- *
- * Fairness notes:
- * - Response bodies come from the shared payload module.
- * - The middleware scenario uses 5 `onRequest` hooks — Fastify's idiomatic
- *   equivalent of a middleware chain (Fastify has no Koa-style middleware).
- * - `setErrorHandler` fires only on error (no per-request cost).
- */
-
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_BACKLOG, LISTEN_HOST, MAX_LARGE_BODY_BYTES } from '../../config/constants.js';

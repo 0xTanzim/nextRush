@@ -18,7 +18,6 @@ afterEach(async () => {
     try {
       await activeServer.close();
     } catch {
-      // ignore already-closed server
     }
     activeServer = undefined;
   }
@@ -111,7 +110,6 @@ describe('adapter-node protocol hardening & reusePort', () => {
     try {
       activeServer = await serve(app, { port: 0, reusePort: true });
     } catch {
-      // Some kernels/sandboxes reject SO_REUSEPORT; verify call shape either way.
     }
 
     expect(listenSpy).toHaveBeenCalledTimes(1);
@@ -159,13 +157,12 @@ describe('adapter-node protocol hardening & reusePort', () => {
       const req = abusive.request({ ':path': '/slow', ':method': 'GET' });
       req.on('error', () => {});
       req.end();
-      req.close(8); // NGHTTP2_CANCEL (RST_STREAM)
+      req.close(8);
     }
 
     await sessionClosed;
     expect(abusive.closed || abusive.destroyed).toBe(true);
 
-    // Clean session continues serving normally
     const healthy = connectH2(url, { rejectUnauthorized: false });
     const status = await new Promise<number>((resolve, reject) => {
       let code = 0;

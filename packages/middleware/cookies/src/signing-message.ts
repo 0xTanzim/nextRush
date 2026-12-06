@@ -1,6 +1,5 @@
 import { SIGNATURE_SEPARATOR } from './constants.js';
 
-/** Length-prefixed `<len>!name!<len>!value!<len>!issuedAt` so separator characters cannot collide. */
 export function buildSignedMessage(name: string, value: string, issuedAt: number): string {
   const issuedAtStr = String(issuedAt);
   return (
@@ -10,7 +9,6 @@ export function buildSignedMessage(name: string, value: string, issuedAt: number
   );
 }
 
-/** Split `value.issuedAt.signature` from the right so values containing `.` still parse unambiguously. */
 export function splitNewFormat(
   signedValue: string
 ): { value: string; issuedAt: string; signature: string } | undefined {

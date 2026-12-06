@@ -1,28 +1,3 @@
-/**
- * E2E Conformance Suite - Tier 2: Boundary & Corner Cases
- *
- * Requirements Tested:
- * - Feature A: Multi-Prefix Boundary & Corner Cases
- *   * Empty prefix array guard: app.route([], router) throws descriptive Error
- *   * Invalid prefix type guard: non-string elements throw TypeError
- *   * Root prefix within array: ['/api', '/'] cleanly matches root and prefixed paths
- *   * Segment boundary collision: /api does not match /apigateway or /api_v2
- *   * Slashes normalization: prefixes with/without leading and trailing slashes
- *   * State isolation and recovery: ctx.path rewritten for sub-router and restored in finally
- *   * Lifecycle mutation guard: app.route() rejected after boot via assertConfigurable
- *
- * - Feature B: Universal app.fetch Boundary & Corner Cases
- *   * Synchronous dispatch fast-path: returns bare Response synchronously
- *   * Deferred boot barrier: concurrent cold-start requests share single boot execution
- *   * Boot failure recovery: failed boot resets promise so subsequent requests can retry
- *   * Per-invocation timeout barrier: produces 504 Gateway Timeout and aborts ctx.signal
- *   * Response commitment protection: committed 200 response delivered even if slow task outlives timeout
- *   * Timeout disabled: timeout: 0 disables framework timeout barrier
- *   * Error boundary finalizer: catches sync/async exceptions and returns 500 JSON
- *   * Custom onError override: custom error formatter produces custom status/body
- *   * Zero overhead for listen(): fetch runner remains uninstantiated
- */
-
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { Router } from '@nextrush/router';
@@ -84,12 +59,10 @@ describe('Tier 2: Boundary & Corner Cases', () => {
       expect(resSub.status).toBe(200);
       expect(resSub.json()).toEqual({ status: 'matched_sub' });
 
-      // Request to /apigateway should NOT match /api mount; it must match root handler
       const resRoot = await unwrapResponse(app.fetch(createRequest('/apigateway')));
       expect(resRoot.status).toBe(200);
       expect(resRoot.json()).toEqual({ status: 'matched_root' });
 
-      // Request to /apigateway/other should 404, not match /api
       const res404 = await unwrapResponse(app.fetch(createRequest('/apigateway/other')));
       expect(res404.status).toBe(404);
     });
@@ -99,7 +72,6 @@ describe('Tier 2: Boundary & Corner Cases', () => {
       const subRouter = new Router();
       subRouter.get('/items', (ctx) => ctx.json({ count: 10 }));
 
-      // 'api/' has trailing slash and missing leading slash; 'v1/' has trailing slash
       app.route(['api/', '/v1/'], subRouter);
 
       const resApi = await unwrapResponse(app.fetch(createRequest('/api/items')));
@@ -120,7 +92,6 @@ describe('Tier 2: Boundary & Corner Cases', () => {
         throw new Error('Explosion inside sub-router');
       });
 
-      // App-level middleware tracking path after sub-router execution
       app.use(async (ctx, next) => {
         try {
           await next();
@@ -135,7 +106,6 @@ describe('Tier 2: Boundary & Corner Cases', () => {
 
       const res = await unwrapResponse(app.fetch(createRequest('/api/explode')));
       expect(res.status).toBe(500);
-      // Path must be restored to original incoming path '/api/explode', NOT '/explode'
       expect(pathInErrorHandler).toBe('/api/explode');
       expect(res.json()).toEqual({
         error: 'Explosion inside sub-router',
@@ -147,7 +117,6 @@ describe('Tier 2: Boundary & Corner Cases', () => {
       const app = createUniversalApp();
       app.get('/init', (ctx) => ctx.send('ok'));
 
-      // Boot application by calling app.ready() or first fetch
       await unwrapResponse(app.fetch(createRequest('/init')));
 
       const lateRouter = new Router();
@@ -168,7 +137,6 @@ describe('Tier 2: Boundary & Corner Cases', () => {
 
       const res = app.fetch(createRequest('/sync-endpoint'));
 
-      // In the synchronous fast-path, res must be an instance of Response, NOT a Promise
       expect(res).toBeInstanceOf(Response);
       expect((res as Response).status).toBe(200);
     });
@@ -177,7 +145,6 @@ describe('Tier 2: Boundary & Corner Cases', () => {
       let bootCount = 0;
       const app = createUniversalApp();
 
-      // Register an extension or hook that tracks boot execution
       app.extend({
         name: 'test-boot-counter',
         setup: () => {
@@ -239,7 +206,6 @@ describe('Tier 2: Boundary & Corner Cases', () => {
           signalAborted = true;
         });
 
-        // Delay longer than 40ms timeout without committing response
         await new Promise((resolve) => setTimeout(resolve, 100));
         ctx.json({ ok: false });
       });
@@ -260,13 +226,11 @@ describe('Tier 2: Boundary & Corner Cases', () => {
       app.get('/slow-committed', async (ctx) => {
         ctx.json({ committed: true });
 
-        // Simulate subsequent async work exceeding timeout
         await new Promise((resolve) => setTimeout(resolve, 80));
       });
 
       const res = await unwrapResponse(app.fetch(createRequest('/slow-committed')));
 
-      // Committed response must be delivered to client, NOT overwritten with 504
       expect(res.status).toBe(200);
       expect(res.json()).toEqual({ committed: true });
     });
@@ -333,7 +297,6 @@ describe('Tier 2: Boundary & Corner Cases', () => {
 
     it('TC-2.16: listen() server incurs zero overhead from app.fetch', () => {
       const app = createApp();
-      // Internal property check: _fetchRunner should remain undefined when app is created and never fetched
       const internalApp = app as unknown as { _fetchRunner?: unknown };
       expect(internalApp._fetchRunner).toBeUndefined();
     });

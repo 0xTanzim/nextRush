@@ -9,12 +9,6 @@ import { scanAddedCommentTokens } from '../hygiene.mjs';
 
 const DEFAULT_COMMITTED = 'export const committed = 1;\n';
 
-/**
- * A throwaway git repo so the scanner's diff/ls-files paths run for real.
- *
- * `base` is committed first, then `changed` is written on top, so a test can
- * distinguish a line the working tree added from one it inherited.
- */
 function withRepo({ base = DEFAULT_COMMITTED, changed = {} }, body) {
   const root = mkdtempSync(join(tmpdir(), 'dev-check-hygiene-'));
   try {

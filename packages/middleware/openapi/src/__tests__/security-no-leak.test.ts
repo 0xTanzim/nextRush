@@ -1,14 +1,3 @@
-/**
- * @nextrush/openapi - Security: internal-detail leakage in the generated document
- *
- * Part of the `audit-unreviewed-security-surface` investigation (task 6.1/6.2).
- * Confirms the generated OpenAPI document is built exclusively from
- * `RouteDefinition` (developer-declared path/method/metadata) and the Standard
- * Schema conversion — never from `process.env`, `__dirname`/`cwd()`, or any
- * other filesystem/environment-specific source that could leak an internal
- * detail to a public API consumer.
- */
-
 import type { RouteDefinition } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { generateDocument } from '../generate.js';
@@ -40,22 +29,14 @@ describe('generateDocument — no internal-detail leakage (audit-unreviewed-secu
       {}
     );
     const serialized = JSON.stringify(doc);
-    // A leaked internal path would show up as a POSIX-style absolute path
-    // (starting with '/' + at least two more path segments) or a Windows
-    // drive-letter path — neither should ever appear; the document's own
-    // route paths (e.g. "/users/{id}") are single-segment-ish API routes,
-    // not filesystem paths, so this check does not false-positive on them.
-    expect(serialized).not.toMatch(/[A-Za-z]:\\\\/); // Windows absolute path
-    expect(process.cwd()).not.toBe('/'); // sanity: cwd is a real, checkable path
+    expect(serialized).not.toMatch(/[A-Za-z]:\\\\/);
+    expect(process.cwd()).not.toBe('/');
     expect(serialized).not.toContain(process.cwd());
   });
 
   it('only route.path, route.metadata, and the schema conversion output ever reach the document — an unexpected RouteDefinition field is never surfaced', async () => {
     const routeWithExtraField = {
       ...route({ method: 'GET', path: '/x' }),
-      // Simulates a hypothetical future RouteDefinition field carrying
-      // something environment-specific (e.g. a resolved handler file path) —
-      // generateDocument must not reach for arbitrary route fields by name.
       __internalHandlerFilePath: '/home/ci-runner/app/src/routes/x.ts',
     } as unknown as RouteDefinition;
 

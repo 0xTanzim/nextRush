@@ -95,7 +95,6 @@ describe('TestModule', () => {
       expect(service.getUser('1')).toEqual({ id: '1', name: 'Bob (Fake)' });
 
       const response = await ref.request('GET', '/users/123');
-      // The controller calls getUser('123'), which comes from the route params
       expect(response.body).toEqual({ id: '123', name: 'Bob (Fake)' });
 
       await ref.close();
@@ -237,7 +236,7 @@ describe('TestModule', () => {
       counter1.increment();
 
       expect(counter1.count).toBe(2);
-      expect(counter2.count).toBe(0); // Isolated, not affected by module1
+      expect(counter2.count).toBe(0);
 
       await ref1.close();
       await ref2.close();
@@ -256,7 +255,6 @@ describe('TestModule', () => {
       const response1 = await ref.request('GET', '/users/info');
       const response2 = await ref.request('GET', '/users/info');
 
-      // Each request gets a fresh RequestIdService instance
       const body1 = response1.body as { requestId: number };
       const body2 = response2.body as { requestId: number };
 

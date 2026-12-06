@@ -1,24 +1,5 @@
-/**
- * @nextrush/runtime - Request Target Derivation
- *
- * A context needs the path, the query offset, and `path + search`. `new URL()`
- * resolves dot segments (`.`, `..`, `%2e`) and re-encodes characters before
- * the router ever sees them. This single-pass scanner extracts path/url/query
- * offsets verbatim without constructing `URL`.
- *
- * @packageDocumentation
- */
-
-/**
- * The path and query string of a request target, as they arrived.
- */
 export interface RequestTarget {
-  /**
-   * Path portion, including a trailing slash and any dot segment; `/` when the
-   * target carries no path at all.
-   */
   readonly path: string;
-  /** Query string including its leading `?`, or `''` when the target has none. */
   readonly search: string;
 }
 

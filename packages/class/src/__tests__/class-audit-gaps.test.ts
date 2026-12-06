@@ -148,7 +148,6 @@ describe('Audit Gaps — @Validate({ headers }), Cross-Paradigm Duplicate Routes
 
     registerControllers(app, [HeadersController]);
 
-    // 1. Missing/invalid header -> 400 short-circuit with target: 'headers'
     const badCtx = makeCtx({ headers: { 'x-api-key': 'bad' } });
     await routes.get('GET /headers-test/sync')!(badCtx);
     expect(badCtx._jsonCalls[0]?.status).toBe(400);
@@ -157,14 +156,12 @@ describe('Audit Gaps — @Validate({ headers }), Cross-Paradigm Duplicate Routes
       target: 'headers',
     });
 
-    // 2. Valid headers (including uppercase key normalization) -> coerced @Validated('headers')
     const okCtx = makeCtx({ headers: { 'X-API-Key': 'nr_secret', 'X-Version': '2' } });
     await routes.get('GET /headers-test/sync')!(okCtx);
     expect(okCtx.status).toBe(200);
     expect(okCtx._jsonCalls[0]?.body).toEqual({ key: 'nr_secret', version: 2 });
     expect(validated(okCtx).headers).toEqual({ 'x-api-key': 'nr_secret', 'x-version': 2 });
 
-    // 3. Async header schema failure & success
     const asyncBad = makeCtx({ headers: {} });
     await routes.get('GET /headers-test/async')!(asyncBad);
     expect(asyncBad._jsonCalls[0]?.status).toBe(400);
@@ -174,7 +171,6 @@ describe('Audit Gaps — @Validate({ headers }), Cross-Paradigm Duplicate Routes
     expect(asyncOk.status).toBe(200);
     expect(asyncOk._jsonCalls[0]?.body).toEqual({ tenant: 'acme' });
 
-    // 4. Multi-target body + headers under 20 concurrent requests
     const multiBadHeader = makeCtx({
       method: 'POST',
       body: { name: 'Ada' },

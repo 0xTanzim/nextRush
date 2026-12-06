@@ -1,13 +1,3 @@
-/**
- * @nextrush/errors - `errorHandler()` and the shared code derivation
- *
- * `errorHandler()` used to build the code from the error type alone: anything
- * that was not an `HttpError`/`NextRushError` became `INTERNAL_ERROR`, and a
- * plain error carrying a `status` was reported as 500. Both surfaces now go
- * through `resolveErrorCode` + `getErrorStatus`, so this asserts the middleware
- * agrees with the shared derivation rather than repeating today's behavior.
- */
-
 import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { resolveErrorCode } from '../codes';

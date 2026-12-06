@@ -1,15 +1,3 @@
-/**
- * @nextrush/runtime - Runtime Detection and Cross-Runtime Abstractions
- *
- * This package provides:
- * - Runtime detection for Node.js, Bun, Deno, and Edge environments
- * - BodySource abstraction for cross-runtime body parsing
- * - Runtime capability detection
- *
- * @packageDocumentation
- * @module @nextrush/runtime
- */
-
 export type {
   BodySource,
   BodySourceOptions,
@@ -38,7 +26,6 @@ export {
 
 export type { EdgeRuntimeInfo, PlatformInfo } from './detection';
 
-// Named Capability Profiles (documented view of capabilitiesFor)
 
 export {
   BunProfile,
@@ -74,7 +61,6 @@ export type { ClientIpOptions, HeaderLookup } from './headers';
 export { isTrustedPeer, resolveByHopCount, resolveByPeerList } from './proxy-trust';
 export type { ProxyTrust } from '@nextrush/types';
 
-// Request Signal (timeout ↔ ctx.signal combiner)
 
 export { combineAbortSignal, deriveDeadlineSignal } from './request-signal';
 export type { CombinedAbort } from './request-signal';
@@ -82,16 +68,13 @@ export type { CombinedAbort } from './request-signal';
 export { normalizeStartupError, ServerStartError } from './server-error';
 export type { ServerStartErrorCode } from './server-error';
 
-// Uninitialized Capability Stubs (RFC-034)
 
 export { UNINITIALIZED_COOKIES, UNINITIALIZED_SIGNED_COOKIES } from './capabilities';
 
-// Recorded Outgoing Response (one response model for both adapter families)
 
 export { OutgoingResponse } from './outgoing-response';
 export type { OutgoingBody, OutgoingHeaderEntry } from './outgoing-response';
 
-// Web Response Builder (shared Fetch-API response logic for Bun/Deno/Edge)
 
 export { jsonErrorResponse, WebResponseBuilder } from './response-builder';
 export { assertHeaderSafe, isBodylessResponse } from './header-guards';
@@ -107,7 +90,6 @@ export {
 } from './response-args';
 export type { HeaderWriter, ResolvedResponseArgs } from './response-args';
 
-// Boot Gate (one boot barrier for every adapter entry point)
 
 export { createBootGate } from './boot-gate';
 export type { BootableApp, BootGate, BootGateOptions } from './boot-gate';
@@ -119,7 +101,6 @@ export type {
   WebRunnerOptions,
 } from './web-runner';
 
-// Shared Web Context Base (F-08, ADR-0010)
 
 export { WebContextBase } from './web-context-base';
 export type { WebRawHttp, WebStreamRunners } from './web-context-base';
@@ -136,7 +117,6 @@ export {
   createWebBodySource,
 } from './body-source';
 
-// Universal Web Context & Fetch Runner (RFC-052)
 
 export {
   createUniversalFetchHandler,

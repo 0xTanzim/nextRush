@@ -71,7 +71,6 @@ describe('Wave 2: Two-stage pre-parse JSON depth shield', () => {
   });
 
   it('handles escaped quotes and even/odd backslashes inside string literals accurately', async () => {
-    // Nested 2 levels, but string contains 70 '[' with escaped quotes and backslashes
     const trick = JSON.stringify({
       ok: {
         s: String.raw`\"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\\`,

@@ -1,19 +1,8 @@
-/**
- * @nextrush/websocket - Connection Wrapper
- *
- * Wraps the ws library WebSocket with a clean, simple API.
- *
- * @packageDocumentation
- */
-
 const randomUUID = (): string => crypto.randomUUID();
 import type { IncomingMessage } from 'node:http';
 import type { RoomManager } from './room-manager';
 import { WS_READY_STATE_OPEN, type WSConnection } from './types';
 
-/**
- * Internal ws instance interface (avoids external type dependency)
- */
 interface WsInstance {
   readyState: number;
   send(data: string | Buffer): void;
@@ -29,15 +18,6 @@ type CloseHandler = (code: number, reason: string) => void;
 type ErrorHandler = (error: Error) => void;
 type PingPongHandler = (data: Buffer) => void;
 
-/**
- * WebSocket connection wrapper
- *
- * Provides a clean API over the ws library WebSocket:
- * - Simplified send/receive
- * - Room support via RoomManager
- * - JSON helpers
- * - Event handling
- */
 export class Connection implements WSConnection {
   readonly id: string;
   readonly url: string;

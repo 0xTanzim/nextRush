@@ -8,16 +8,6 @@ import { cn } from '../lib/cn';
 type Vote = 'yes' | 'no';
 type Status = 'idle' | 'voted' | 'sent' | 'unavailable';
 
-/**
- * "Was this helpful?" feedback widget (T21).
- *
- * Submits to `/api/feedback` (`apps/website/src/app/api/feedback/route.ts`), which is a real
- * `POST` handler that logs to the server console — but only in `next dev`. This site builds
- * as a static export (`output: 'export'`), which has no server at runtime, so that endpoint
- * does not exist in the deployed site. Rather than silently swallowing the failed request or
- * pretending it succeeded, this component surfaces that honestly (`unavailable` state) so a
- * reader is never told their feedback was recorded when it wasn't.
- */
 export function FeedbackWidget() {
   const pathname = usePathname();
   const [vote, setVote] = useState<Vote | null>(null);

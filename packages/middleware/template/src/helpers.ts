@@ -1,12 +1,3 @@
-/**
- * @nextrush/template - Built-in Helpers
- *
- * Comprehensive set of helpers for string manipulation, number formatting,
- * date formatting, arrays, objects, comparisons, and more.
- *
- * @packageDocumentation
- */
-
 import type { HelperFn, ValueHelper } from './template.types';
 
 export const upper: ValueHelper = (value) => {
@@ -35,11 +26,6 @@ export const trim: ValueHelper = (value) => {
   return String(value).trim();
 };
 
-/**
- * Truncate string to specified length
- * @remarks If the suffix length is greater than or equal to the target length,
- * the result will be clamped to prevent negative slice lengths.
- */
 export const truncate: ValueHelper = (value, length = 50, suffix = '...') => {
   if (value === null || value === undefined) return '';
   const str = String(value);
@@ -48,7 +34,6 @@ export const truncate: ValueHelper = (value, length = 50, suffix = '...') => {
 
   if (str.length <= len) return str;
 
-  // Clamp to ensure we don't get negative length
   const maxLength = Math.max(0, len - suf.length);
   return str.slice(0, maxLength) + suf;
 };
@@ -355,10 +340,6 @@ export const indexOf: ValueHelper = (value, item) => {
   return -1;
 };
 
-/**
- * Properties blocked from object access to prevent prototype pollution.
- * Based on CVE-2021-23369 (Handlebars) and similar vulnerabilities.
- */
 const BLOCKED_PROPERTIES = new Set([
   '__proto__',
   'constructor',
@@ -384,10 +365,6 @@ export const entries: ValueHelper = (value) => {
   return Object.entries(value);
 };
 
-/**
- * Get property from object by path.
- * @remarks Blocks access to dangerous prototype properties to prevent prototype pollution.
- */
 export const get: ValueHelper = (value, path, defaultValue = undefined) => {
   if (value === null || value === undefined) return defaultValue;
 
@@ -395,7 +372,6 @@ export const get: ValueHelper = (value, path, defaultValue = undefined) => {
   let current: unknown = value;
 
   for (const part of parts) {
-    // Security: Block access to dangerous prototype properties
     if (BLOCKED_PROPERTIES.has(part)) {
       return defaultValue;
     }
@@ -494,7 +470,6 @@ export const conditional: ValueHelper = (value, ifTrue = '', ifFalse = '') => {
 };
 
 export const builtinHelpers: Record<string, HelperFn | ValueHelper> = {
-  // String
   upper,
   lower,
   capitalize,
@@ -510,7 +485,6 @@ export const builtinHelpers: Record<string, HelperFn | ValueHelper> = {
   reverse,
   length,
 
-  // Number
   formatNumber,
   currency,
   percent,
@@ -524,7 +498,6 @@ export const builtinHelpers: Record<string, HelperFn | ValueHelper> = {
   divide,
   mod,
 
-  // Date
   formatDate,
   timeAgo,
   now,
@@ -532,7 +505,6 @@ export const builtinHelpers: Record<string, HelperFn | ValueHelper> = {
   month,
   day,
 
-  // Array
   first,
   last,
   at,
@@ -544,13 +516,11 @@ export const builtinHelpers: Record<string, HelperFn | ValueHelper> = {
   includes,
   indexOf,
 
-  // Object
   keys,
   values,
   entries,
   get,
 
-  // Comparison
   eq,
   ne,
   lt,
@@ -561,14 +531,12 @@ export const builtinHelpers: Record<string, HelperFn | ValueHelper> = {
   or,
   not,
 
-  // Type
   isArray,
   isObject,
   isString,
   isNumber,
   isEmpty,
 
-  // Output
   json,
   safe,
   default: defaultValue,

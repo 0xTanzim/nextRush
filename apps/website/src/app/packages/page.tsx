@@ -12,13 +12,6 @@ export const metadata: Metadata = {
   },
 };
 
-/**
- * Real top-level Packages/Ecosystem directory (T13, Phase 2,
- * docs/documentation-rebuild/PLAN.md). Renders every entry in the
- * package registry (the same registry the Docs Hub's featured-packages
- * section reads from) so this catalog can never drift from the real 35
- * published packages.
- */
 export default function PackagesPage() {
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6">

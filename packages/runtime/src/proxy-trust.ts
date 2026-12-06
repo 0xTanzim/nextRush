@@ -1,14 +1,3 @@
-/**
- * @nextrush/runtime - Typed proxy-trust boundary (RFC-030, SEC-01)
- *
- * CIDR matching and the trust-gated `X-Forwarded-For` chain walk that
- * {@link resolveClientIp} in `./headers.ts` delegates to. Relocated here
- * (rather than duplicated in `@nextrush/rate-limit`) so the trust policy and
- * `ctx.ip` resolution share exactly one implementation.
- *
- * @packageDocumentation
- */
-
 import { isValidClientIp } from './headers';
 
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
@@ -19,7 +8,6 @@ function normalizeForCidr(ip: string): string {
   return ip.replace(IPV4_MAPPED_PREFIX, '');
 }
 
-/** Parse dotted-decimal IPv4 into unsigned 32-bit int, or `undefined` if malformed. */
 export function parseIpv4Int(value: string): number | undefined {
   const m = IPV4_RE.exec(value);
   if (!m) return undefined;

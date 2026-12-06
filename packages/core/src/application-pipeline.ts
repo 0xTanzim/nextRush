@@ -1,14 +1,3 @@
-/**
- * @nextrush/core - Request Pipeline Compilation & Error Boundary
- *
- * Compiles the application's middleware stack (with bodyless method splits and
- * terminal `ROUTER_DIRECT_DISPATCH` specialization) and isolates the async/sync
- * error boundary out of hot request closures.
- *
- * @packageDocumentation
- * @internal
- */
-
 import { RESOLVED_PROMISE, type Context, type Logger, type Middleware } from '@nextrush/types';
 import type { ApplicationOptions, ErrorHandler } from './application-types';
 import { writeDefaultErrorResponse, type DefaultErrorOptions } from './error-handler';
@@ -17,11 +6,6 @@ import { composePipeline } from './middleware';
 export const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
 export const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');
 
-/**
- * Minimal pipeline state needed by compiled request callbacks and error handlers.
- *
- * @internal
- */
 export interface ApplicationPipelineState {
   readonly logger: Logger;
   readonly options: ApplicationOptions;
@@ -48,11 +32,6 @@ function finishErrorResponse(
   return RESOLVED_PROMISE;
 }
 
-/**
- * Handle an uncaught error from request dispatch synchronously when `onError` is sync.
- *
- * @internal
- */
 export function handleApplicationError(
   state: ApplicationPipelineState,
   error: unknown,
@@ -140,11 +119,6 @@ function compileSingleStack(
   };
 }
 
-/**
- * Build the compiled request handler callback for `Application.callback()`.
- *
- * @internal
- */
 export function compileApplicationCallback(
   middlewareStack: Middleware[],
   rootRoutesMiddleware: Middleware | undefined,

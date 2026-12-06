@@ -1,14 +1,3 @@
-/**
- * @nextrush/express-bridge — unused-path import-graph gate
- *
- * Reads workspace `package.json` dependency edges and fails if core, router,
- * types, runtime, any adapter, or the `nextrush` meta-package lists
- * `@nextrush/express-bridge` as a dependency/peerDependency/import.
- *
- * This is the P2 hard gate for "the bridge introduces no reverse dependency
- * into the native path" — no dependency-cruiser toolchain, just a tiny reader.
- */
-
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,9 +36,7 @@ function listsExpressBridge(pkg: PackageJson): boolean {
   return false;
 }
 
-// The package root is src/__tests__/../..  (two levels up from this file).
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-// The monorepo root is three levels up from the package root.
 const monorepoRoot = join(packageRoot, '..', '..', '..');
 
 describe('unused-path import graph', () => {
@@ -60,7 +47,7 @@ describe('unused-path import graph', () => {
       try {
         pkg = readPackageJson(join(monorepoRoot, dir));
       } catch {
-        continue; // package not present in this checkout — nothing to assert
+        continue;
       }
       expect(listsExpressBridge(pkg), `${name} must not depend on @nextrush/express-bridge`).toBe(false);
     }

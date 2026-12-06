@@ -1,15 +1,3 @@
-/**
- * NextRush v4 benchmark server — all scenarios.
- *
- * Fairness notes:
- * - Response bodies come from the shared payload module.
- * - Error handling uses `app.setErrorHandler` (fires only on error, zero
- *   per-request overhead) — matching Fastify/Express/Hono's dedicated handlers
- *   instead of a per-request try/catch middleware (audit FAIR-04).
- * - The body parser is attached only to the POST route.
- * - Emits canonical `Content-Type: application/json` per RFC 8259 §8.1 / ADR-0034.
- */
-
 import { serve } from '@nextrush/adapter-node';
 import { json } from '@nextrush/body-parser';
 import { createApp } from '@nextrush/core';

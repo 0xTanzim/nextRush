@@ -1,11 +1,3 @@
-/**
- * Environment-independent benchmark constants.
- *
- * Centralizes values that were previously hardcoded across run.js, utils.js,
- * smoke-test.js, and the servers (audit ARCH-06).
- */
-
-/** Port every benchmark server binds to (overridable via PORT env). */
 export const PORT = 8080;
 
 /**
@@ -25,7 +17,6 @@ export const PORT = 8080;
  */
 export const LISTEN_HOST = '127.0.0.1';
 
-/** Base URL for the local benchmark target. */
 export const BASE_URL = `http://${LISTEN_HOST}:${PORT}`;
 
 /**

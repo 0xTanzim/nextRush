@@ -1,28 +1,10 @@
-/**
- * @nextrush/body-parser - Body Reader
- *
- * Core functionality for reading request body streams.
- * Supports all runtimes: Node.js, Bun, Deno, Edge.
- *
- * @packageDocumentation
- */
-
 import { Errors } from '../errors.js';
 import type { BodyParserContext } from '../types.js';
 import { parseContentLength } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 
-/** Shared utf-8 decoder: `decode()` without `{ stream: true }` is stateless. */
 const UTF8_DECODER = new TextDecoder('utf-8');
 
-/**
- * Structural probe for a body source that can read text directly.
- *
- * @remarks
- * Probed rather than imported so this package keeps its only dependency on
- * `@nextrush/types` instead of gaining a runtime dependency for one optional
- * capability.
- */
 interface TextCapableBodySource {
   readTextIfProvenWithin?: (limit: number) => Promise<string | undefined>;
   readTextMappedWithin?: <T = string>(
@@ -66,26 +48,6 @@ function resolveContentLength(
   return parseContentLength(readHeader(ctx, 'content-length'));
 }
 
-/**
- * Read body from request using cross-runtime BodySource API.
- *
- * Features:
- * - Cross-runtime support (Node.js, Bun, Deno, Edge)
- * - Size limit enforcement (pre-check and post-read validation)
- * - Proper error handling with descriptive messages
- *
- * @param ctx - Request context
- * @param limit - Maximum body size in bytes
- * @returns Promise resolving to body buffer
- * @throws BodyParserError on size limit, abort, or stream error
- *
- * @example
- * ```typescript
- * // Works on any runtime
- * const buffer = await readBody(ctx, 1024 * 1024); // 1MB limit
- * const text = buffer.toString('utf-8');
- * ```
- */
 const MAX_CACHED_ERROR_MAPPERS = 64;
 const ERROR_MAPPERS = new Map<number, (err: unknown) => never>();
 const LIMIT_CHECKERS = new Map<number, (uint8Array: Uint8Array) => Uint8Array>();
@@ -122,7 +84,6 @@ function getOnReadError(limit: number): (err: unknown) => never {
 export function readBody(ctx: BodyParserContext, limit: number): Promise<Uint8Array> {
   const bodySource = ctx.bodySource;
 
-  // No body source available (modern adapters always provide one) — empty body.
   if (!bodySource) {
     return RESOLVED_EMPTY_BYTES;
   }
@@ -139,26 +100,8 @@ export function readBody(ctx: BodyParserContext, limit: number): Promise<Uint8Ar
   }
 }
 
-/**
- * Read the body as a decoded string, preferring a bounded native text read.
- *
- * @param ctx - Request context.
- * @param limit - Maximum body size in bytes.
- * @returns Decoded body.
- * @throws BodyParserError on size limit, abort, or stream error.
- *
- * @remarks
- * The text path is taken only when the body source can prove the body fits —
- * a declared `Content-Length` within `limit`. Everything else falls back to
- * {@link readBody}, which enforces the limit incrementally while reading, so an
- * unprovable length is never materialised just to be checked afterwards.
- */
 const IDENTITY_TEXT = (text: string): string => text;
 
-/**
- * Read the body as a decoded string and pass it through `transform` in a single
- * microtask hop (`@internal` fast path avoiding chained `.then()` allocations).
- */
 export function readBodyTextMapped<T>(
   ctx: BodyParserContext,
   limit: number,

@@ -1,15 +1,3 @@
-/**
- * @nextrush/core - Single-middleware fast-path boundary guards (§6.2)
- *
- * OpenSpec change: core-single-middleware-fastpath.
- *
- * The `len === 1` fast path is purely additive (design D5): `len === 0` keeps
- * its empty path and `len >= 2` keeps the general `dispatch` path. These tests
- * pin the boundary — a two-middleware stack must still run the general path —
- * and confirm the fast path applies to ANY lone middleware, not only the
- * router (spec: "the single middleware need not be the router").
- */
-
 import type { Middleware } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { compose } from '../middleware';
@@ -31,7 +19,6 @@ describe('compose: fast-path boundary (§6.2)', () => {
       order.push('tail');
     });
 
-    // Full onion ordering across both layers proves the general path ran.
     expect(order).toEqual(['1-before', '2-before', 'tail', '2-after', '1-after']);
   });
 

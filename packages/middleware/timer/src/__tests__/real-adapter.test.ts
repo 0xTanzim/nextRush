@@ -1,13 +1,3 @@
-/**
- * @nextrush/timer - behaviour through real adapters
- *
- * The timer always records the duration in `ctx.state`; the response header is
- * opt-in through `exposeHeader`. The header is written after `ctx.next()`
- * resolves, and every shipped adapter now flushes the recorded response after
- * the middleware chain unwinds (RFC-041), so the header lands on both families.
- * These tests pin that against a real Node listener and a real Web request
- * instead of trusting a mock context.
- */
 import { createFetchHandler } from '@nextrush/adapter-edge';
 import { listen } from '@nextrush/adapter-node';
 import { createApp } from '@nextrush/core';
@@ -38,7 +28,6 @@ interface Chain {
   arrive: () => void;
 }
 
-/** Resolves once the middleware chain has unwound. */
 function createChain(): Chain {
   let arrive!: () => void;
   const settled = new Promise<void>((resolve) => {

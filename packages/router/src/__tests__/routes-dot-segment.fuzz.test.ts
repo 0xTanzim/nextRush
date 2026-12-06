@@ -48,7 +48,6 @@ describe('Wave 4 property fuzz — mixed routes, wildcards & %XX dot smuggling',
       expect(matched).toBe(false);
     }
 
-    // Valid encoded non-dot wildcard segments stay routable
     let fileParam: string | undefined;
     const okCtx = {
       method: 'GET',

@@ -1,16 +1,3 @@
-/**
- * @nextrush/router - Adversarial Multi-Prefix Sub-Router Mounting Suite
- *
- * Empirical challenger harness for Milestone 1 (Feature 7: Router.mount() Symmetry).
- * Systematically stress-tests:
- * 1. Trie compilation and route inheritance across multiple prefixes.
- * 2. Parameter binding and wildcard resolution on all mounted prefixes.
- * 3. Middleware composition order across parent, sub-router, and route-level middlewares.
- * 4. HEAD auto-registration and allowedMethods introspection on multi-prefix mounts.
- * 5. High-volume route matching performance and allocation hygiene.
- * 6. Edge case prefix normalization and boundary isolation.
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
@@ -173,11 +160,11 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
       sub2.get('/test2', vi.fn());
 
       router.mount(mutablePrefixes, sub2);
-      mutablePrefixes.push('/z'); // mutate caller array after mount
+      mutablePrefixes.push('/z');
 
       expect(router.match('GET', '/x/test2')).not.toBeNull();
       expect(router.match('GET', '/y/test2')).not.toBeNull();
-      expect(router.match('GET', '/z/test2')).toBeNull(); // /z was not mounted
+      expect(router.match('GET', '/z/test2')).toBeNull();
     });
 
     it('rejects arrays with non-string elements with exact error messages', () => {
@@ -205,7 +192,6 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
       router.mount(['/api/v1', '/api/v2', '/internal'], sub);
 
-      // Warm up JIT
       for (let i = 0; i < 1000; i++) {
         router.match('GET', '/api/v2/users/99/posts/555');
       }
@@ -221,7 +207,6 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
       const totalMs = performance.now() - start;
       const avgNsPerOp = (totalMs * 1_000_000) / ITERATIONS;
 
-      // In-memory trie match should be well under 50,000 ns (50 µs) per op even under heavy multi-package CI CPU contention
       expect(avgNsPerOp).toBeLessThan(50_000);
     });
   });

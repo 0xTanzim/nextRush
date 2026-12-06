@@ -15,17 +15,16 @@ describe('Incremental build cache (M1 — cache)', () => {
   let cacheFile: string;
 
   beforeEach(async () => {
-    const path = await import(/* @vite-ignore */ NODE_PATH);
+    const path = await import( NODE_PATH);
     const os = await import('node:os');
     cacheFile = path.join(os.tmpdir(), 'nextrush-cache-' + Date.now() + '.json');
   });
 
   afterEach(async () => {
-    const fs = await import(/* @vite-ignore */ NODE_FS_PROMISES);
+    const fs = await import( NODE_FS_PROMISES);
     try {
       await fs.unlink(cacheFile);
     } catch {
-      // Ignore
     }
   });
 
@@ -37,7 +36,7 @@ describe('Incremental build cache (M1 — cache)', () => {
     const hash2 = hashSourceAndOptions(content, options);
 
     expect(hash1).toBe(hash2);
-    expect(hash1).toMatch(/^[a-f0-9]+$/); // stable hex content fingerprint
+    expect(hash1).toMatch(/^[a-f0-9]+$/);
   });
 
   it('should invalidate hash on content change', () => {

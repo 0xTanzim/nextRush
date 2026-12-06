@@ -1,19 +1,6 @@
-/**
- * @nextrush/runtime - Shared graceful-shutdown signal wiring
- *
- * @packageDocumentation
- */
-
 export interface GracefulShutdownOptions {
-  /**
-   * Signals that trigger the drain-and-exit sequence.
-   * @default ['SIGTERM', 'SIGINT']
-   */
   signals?: readonly NodeJS.Signals[];
 
-  /**
-   * Drain timeout in milliseconds for the signal-triggered path.
-   */
   timeout?: number;
 }
 

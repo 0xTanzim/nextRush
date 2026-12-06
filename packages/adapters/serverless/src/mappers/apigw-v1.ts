@@ -1,16 +1,6 @@
-/**
- * @nextrush/adapter-serverless - AWS API Gateway v1 (REST API) mapper.
- *
- * Payload format 1.0: single- and multi-value query params + headers, base64
- * bodies. Distinct from v2 (which is what Function URL / HTTP API use).
- *
- * @packageDocumentation
- */
-
 import type { EventMapper } from '../types';
 import { base64ToBytes, collectResponseHeaders, readResponsePayload } from './_v2';
 
-/** API Gateway v1 (REST API) event (payload format 1.0) and ALB event. */
 export interface ApiGatewayV1Event {
   httpMethod: string;
   path?: string;
@@ -26,7 +16,6 @@ export interface ApiGatewayV1Event {
   } | null;
 }
 
-/** API Gateway v1 (REST API) and ALB result (payload format 1.0). */
 export interface ApiGatewayV1Result {
   statusCode: number;
   statusDescription?: string;

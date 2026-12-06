@@ -1,12 +1,3 @@
-/**
- * @nextrush/form-data - Type Definitions
- *
- * All interfaces and types for multipart file upload handling.
- * Uses Web APIs exclusively — works on Node.js, Bun, Deno, and Edge.
- *
- * @packageDocumentation
- */
-
 export type FormDataErrorCode =
   | 'FILE_TOO_LARGE'
   | 'FILES_LIMIT_EXCEEDED'

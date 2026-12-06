@@ -1,16 +1,3 @@
-/**
- * @nextrush/router - Reused walk-frame pool (F-02, `reduce-router-match-allocations`)
- *
- * Split out of `matching.ts` once the pool implementation pushed it over the
- * 300-line file cap — same reasoning `match-route.ts`'s own extraction used.
- * Holds the pooled scratch structure and its indexed-cursor variant of the
- * tree walk; `matching.ts`'s `matchNodeIndexed` delegates here when a pool is
- * supplied and keeps its own fresh-allocation behavior otherwise.
- *
- * @packageDocumentation
- * @internal
- */
-
 import type { HttpMethod } from '@nextrush/types';
 import { BIT_DEEP, BIT_WILDCARD, type HandlerEntry, type TrieNode } from './segment-trie';
 import { decodeParam, foldSegment } from './matching';
@@ -24,7 +11,6 @@ export interface WalkFrame {
   bound: boolean;
 }
 
-/** Pre-sized reusable WalkFrame stack eliminating per-request frame allocations. */
 export interface WalkPool {
   frames: WalkFrame[];
   bindNames: string[];

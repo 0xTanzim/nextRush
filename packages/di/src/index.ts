@@ -1,9 +1,3 @@
-/**
- * @nextrush/di v4.2 — Zero-dependency, Data-Oriented boot-compiled DI container
- * with zero-slot tree request graphs, compact per-route slot tables, boot-time
- * module visibility enforcement, and RFC-009 / RFC-022 / OnRequestEnd lifecycles.
- */
-
 export { container, createContainer, registerClass } from './container.js';
 export { createToken, isToken } from './token.js';
 

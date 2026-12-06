@@ -1,14 +1,3 @@
-/**
- * @nextrush/form-data - Filename Sanitization
- *
- * Multi-step pipeline to make client-supplied filenames safe for filesystem use.
- * Prevents path traversal, null byte injection, and platform-specific issues.
- *
- * Uses Web Crypto API (globalThis.crypto) — works on all runtimes.
- *
- * @packageDocumentation
- */
-
 import { MAX_FILENAME_LENGTH, UNSAFE_FILENAME_CHARS } from '../constants.js';
 
 /**

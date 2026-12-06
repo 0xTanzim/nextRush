@@ -1,14 +1,3 @@
-/**
- * @nextrush/cookies - Remaining branch coverage (task 6.10 gate)
- *
- * Closes coverage gaps left after the main SEC-07/SEC-08/SEC-18 test files:
- * `normalizeSameSite`'s boolean branches, `isTransportEncrypted`'s
- * `req.encrypted` fallback and array-header forwarded-proto parsing,
- * `splitNewFormat`/`splitLegacyFormat`'s malformed-input branches, and the
- * signed-cookie middleware's array-valued Cookie header path (mirroring the
- * plain `cookies()` middleware's CK-9 coverage).
- */
-
 import { describe, expect, it } from 'vitest';
 import type { Context, Middleware } from '@nextrush/types';
 import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
@@ -96,23 +85,17 @@ describe('signedCookies middleware: array-valued Cookie header (CK-9 parity)', (
       method: 'GET',
       headers: { cookie: ['a=1', 'b=2'] },
       state,
-      // RFC-034: signedCookies() requires an activated ctx.cookies parent.
       cookies: UNINITIALIZED_COOKIES,
       get: () => undefined,
       set: () => undefined,
     } as unknown as Context;
 
-    // Activate the parent capability the way the real chain does.
     await cookiesMiddleware()(ctx, async () => {
-      /* no-op next */
     });
     await middleware(ctx, async () => {
-      /* no-op next */
     });
 
     const api = ctx.cookies.signed as SignedCookieContext;
-    // Neither value is a valid signed format, so both resolve to undefined —
-    // this exercises the array-join parse path, not signature verification.
     await expect(api.get('a')).resolves.toBeUndefined();
     await expect(api.get('b')).resolves.toBeUndefined();
   });

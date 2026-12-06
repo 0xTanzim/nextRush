@@ -1,12 +1,3 @@
-/**
- * @nextrush/core - Application Public & Internal Types
- *
- * Extracted from `application.ts` to keep modules modular and agent-friendly
- * while preserving the exact public `@nextrush/core` type surface.
- *
- * @packageDocumentation
- */
-
 import type { UniversalFetchOptions } from '@nextrush/runtime';
 import type { Container, Context, Logger, Middleware, ProxyTrust, Router } from '@nextrush/types';
 

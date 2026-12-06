@@ -1,11 +1,3 @@
-/**
- * @nextrush/stream - Tests
- *
- * Exercises the full runtime-agnostic streaming path through a mock context that
- * consumes the ReadableStream like a real web runtime (driving pull/backpressure),
- * plus focused unit tests for SSE formatting, normalization, and abort behavior.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { StreamAbortedError } from '../errors';
 import {
@@ -17,7 +9,6 @@ import {
 import { formatSSE, formatSSEComment } from '../sse-format';
 import { StreamController } from '../stream-controller';
 
-/** A mock context that consumes the stream to completion, like a web runtime. */
 function createMockCtx(): StreamCapableContext & {
   readonly headers: Record<string, string>;
   collected(): Promise<string>;
@@ -129,7 +120,7 @@ describe('ctx.stream() — text', () => {
   it('writes raw bytes', async () => {
     const ctx = createMockCtx();
     await runTextStream(ctx, async (w) => {
-      await w.write(new Uint8Array([0x68, 0x69])); // "hi"
+      await w.write(new Uint8Array([0x68, 0x69]));
     });
     expect(await ctx.collected()).toBe('hi');
   });
@@ -214,14 +205,12 @@ describe('cancellation', () => {
         await w.write('after');
       } catch (err) {
         caught = err;
-        throw err; // propagate — run boundary must swallow StreamAbortedError
+        throw err;
       }
     });
 
     expect(caught).toBeInstanceOf(StreamAbortedError);
     expect(onAbortSpy).toHaveBeenCalledTimes(1);
-    // "before" may or may not have flushed depending on timing, but the stream
-    // must have closed cleanly (no throw out of runTextStream).
   });
 
   it('onAbort fires immediately if already aborted', () => {
@@ -259,7 +248,6 @@ describe('cancellation', () => {
     await runTextStream(ctx, async (w) => {
       w.onAbort(abortSpy);
       await w.write('chunk-1');
-      // Wait slightly so test reader can cancel
       await new Promise((resolve) => setTimeout(resolve, 10));
       try {
         await w.write('chunk-2');
@@ -275,7 +263,6 @@ describe('cancellation', () => {
 
     await reader.cancel('client disconnected');
 
-    // Wait for the detached run loop to finish
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(abortSpy).toHaveBeenCalledTimes(1);
@@ -343,7 +330,6 @@ describe('StreamController lifecycle', () => {
   function attachedController() {
     const sc = new StreamController(new AbortController().signal);
     let rsc!: ReadableStreamDefaultController<Uint8Array>;
-    // Constructing the stream synchronously invokes start(), capturing the controller.
     void new ReadableStream<Uint8Array>({
       start(c) {
         rsc = c;
@@ -356,7 +342,7 @@ describe('StreamController lifecycle', () => {
   it('error() then close() is idempotent (close is a no-op after error)', () => {
     const sc = attachedController();
     expect(() => sc.error(new Error('x'))).not.toThrow();
-    expect(() => sc.close()).not.toThrow(); // already closed via error()
+    expect(() => sc.close()).not.toThrow();
   });
 
   it('close() twice is idempotent', () => {
@@ -403,13 +389,12 @@ describe('consumer cancellation', () => {
     const ctx: StreamCapableContext = {
       signal: ac.signal,
       set() {
-        /* no-op */
       },
       sendStream(rs) {
         return (async () => {
           const reader = rs.getReader();
-          await reader.read(); // pull first chunk → start()/pull()
-          await reader.cancel(); // → run.ts cancel() → controller.onPull()
+          await reader.read();
+          await reader.cancel();
           cancelled = true;
         })();
       },
@@ -418,9 +403,8 @@ describe('consumer cancellation', () => {
     await runTextStream(ctx, async (w) => {
       await w.write('a');
       try {
-        await w.write('b'); // may throw once the stream is cancelled
+        await w.write('b');
       } catch {
-        /* expected after cancel */
       }
     });
 
@@ -438,7 +422,7 @@ describe('edge cases', () => {
 
   it('a client already gone before streaming starts: first write throws and is swallowed', async () => {
     const ctx = createMockCtx();
-    ctx.abort(); // client disconnected before the handler streams anything
+    ctx.abort();
     let threw = false;
     await runTextStream(ctx, async (w) => {
       try {
@@ -645,7 +629,6 @@ describe('RFC-053: Edge DX & Stream v2 semantics', () => {
     const sendStream = vi.fn(async (rs: ReadableStream<Uint8Array>) => {
       const reader = rs.getReader();
       while (!(await reader.read()).done) {
-        // drain
       }
     });
     const ctx: StreamCapableContext = {

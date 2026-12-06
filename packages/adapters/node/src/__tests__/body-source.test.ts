@@ -1,7 +1,3 @@
-/**
- * @nextrush/adapter-node - BodySource Tests
- */
-
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
@@ -12,8 +8,6 @@ function createMockReq(
   body: string | Buffer = '',
   headers: Record<string, string> = {}
 ): IncomingMessage {
-  // A Readable that emits the body via real `data`/`end` events, matching how
-  // NodeBodySource.buffer() consumes the request (event listeners, not async iterator).
   const readable = new Readable({ read() {} });
   const req = readable as unknown as IncomingMessage;
   req.headers = headers;
@@ -81,7 +75,7 @@ describe('NodeBodySource', () => {
 
       setImmediate(() => {
         readable.push(Buffer.from('partial'));
-        readable.emit('close'); // client disconnected before 'end'
+        readable.emit('close');
       });
 
       await expect(source.buffer()).rejects.toBeInstanceOf(RequestAbortedError);
@@ -92,12 +86,10 @@ describe('NodeBodySource', () => {
       const req = readable as unknown as IncomingMessage;
       req.headers = { 'content-type': 'application/json' };
       readable.push(Buffer.from('{"a":1}'));
-      readable.destroy(); // client gone before the application asked for the body
+      readable.destroy();
 
       const source = new NodeBodySource(req);
 
-      // Lazy mode can start the read long after the request arrived, so the
-      // `data`/`end`/`close` events this would wait for have already fired.
       await expect(source.buffer()).rejects.toBeInstanceOf(RequestAbortedError);
     });
   });

@@ -1,15 +1,3 @@
-/**
- * @nextrush/stream - Run orchestration
- *
- * Wires a protocol writer to a Web `ReadableStream` and ships it through the
- * adapter's `ctx.sendStream()` primitive. Runtime-agnostic: identical code path
- * on Node (eager pump) and Bun/Deno/Edge (lazy Response body).
- *
- * See docs/RFC/request-data/003-stream.md §5, §6.
- *
- * @packageDocumentation
- */
-
 import type {
   NDJSONStreamWriter,
   SSEStreamOptions,
@@ -166,7 +154,6 @@ function runStream<W>(
   }).then(() => sendPromise);
 }
 
-/** Implements `ctx.stream()`. */
 export function runTextStream(
   ctx: StreamCapableContext,
   run: StreamRun<TextStreamWriter>,
@@ -175,7 +162,6 @@ export function runTextStream(
   return runStream(ctx, CONTENT_TYPE.text, (c) => new TextWriter(c), run, false, options);
 }
 
-/** Implements `ctx.sse()`. */
 export function runSSEStream(
   ctx: StreamCapableContext,
   run: StreamRun<SSEStreamWriter>,
@@ -191,7 +177,6 @@ export function runSSEStream(
   );
 }
 
-/** Implements `ctx.ndjson()`. */
 export function runNDJSONStream(
   ctx: StreamCapableContext,
   run: StreamRun<NDJSONStreamWriter>,

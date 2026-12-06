@@ -1,9 +1,3 @@
-// Edge leg: run the correctness probes against the real `workerd` runtime.
-//
-// Opt-in and probe-only. The Edge adapter cannot run under Bun/Node/Deno, so this
-// stage starts `workerd` with a generated config and reuses the same probe
-// registry. Passing rows are INFO rather than PASS because Edge has no budget in
-// this change; a failure outside a declared exemption still fails the run.
 import { existsSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { appendTail, killProcessGroup, spawnDetached } from '../../../lib/process-supervisor.js';

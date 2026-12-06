@@ -1,6 +1,3 @@
-// Per-request cost of a parsed JSON POST on Hono, NO network.
-// Mirrors `inproc-nextrush-post`: same request bytes, same count, same warmup.
-// Env: N (iterations), HEADERS (0|4|12 request headers), BODY_BYTES (payload size).
 import { Hono } from 'hono';
 import { runInproc } from './_inproc-adapter';
 

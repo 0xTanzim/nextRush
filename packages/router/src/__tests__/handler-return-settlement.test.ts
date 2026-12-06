@@ -1,18 +1,3 @@
-/**
- * @nextrush/router — handler return-value settlement contract (RFC-050).
- *
- * A matched handler's resolved value is settled into the response: `Response`
- * adoption, binary/stream forwarding, text, JSON for arrays and objects, JSON
- * `null`, and the string form for other primitives. `undefined` keeps today's
- * empty-response fast path, and middleware returns settle nothing.
- *
- * The context is a recording double of the real one: it mirrors the runtime's
- * content-type rules (`application/json`, `text/plain;charset=UTF-8`,
- * `application/octet-stream`) so the table is asserted as status + type + body.
- * The real runtime wiring is proven end-to-end by the conformance suite and the
- * Next.js real-server integration, not here.
- */
-
 import type { Context, Middleware, Next, RouteHandler } from '@nextrush/types';
 import {
   DISPATCH_SETTLED_SYNC,
@@ -48,11 +33,6 @@ const isNodeReadable = (value: unknown): boolean =>
   value !== null &&
   typeof (value as { pipe?: unknown }).pipe === 'function';
 
-/**
- * Context double recording what the executor asked the real context to send.
- * `responded` flips on the first commit, and an explicit `Content-Type` (from
- * `set`, e.g. Response-header adoption) wins over the body method's default.
- */
 function createCtx(overrides: Partial<Context> = {}): RecordingContext {
   const recorded: Recorded = {
     status: 200,
@@ -126,7 +106,6 @@ function createCtx(overrides: Partial<Context> = {}): RecordingContext {
   return ctx;
 }
 
-/** A handler that returns a value, which the public `RouteHandler` type disallows. */
 const returning = (fn: (ctx: Context, next: Next) => unknown): RouteHandler =>
   fn as unknown as RouteHandler;
 
@@ -204,7 +183,6 @@ describe('return settlement — value table', () => {
     const readable = {
       pipe: () => undefined,
       async *[Symbol.asyncIterator]() {
-        // no chunks
       },
     };
     const ctx = createCtx();
@@ -291,8 +269,6 @@ describe('return settlement — value table', () => {
 
     await run(compileExecutor(returning(() => fn), []), ctx);
 
-    // Delegated to the JSON path, whose serializer turns a function into an
-    // actionable error; `String(fn)` would have sent the source to the client.
     expect(ctx.recorded.calls).toEqual([{ method: 'json', value: fn }]);
   });
 

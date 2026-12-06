@@ -1,11 +1,3 @@
-/**
- * @nextrush/body-parser - Raw Parser
- *
- * Parse raw binary request bodies.
- *
- * @packageDocumentation
- */
-
 import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
 import {
@@ -24,28 +16,18 @@ import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
 import { readBody } from './reader.js';
 
-/**
- * The raw parser's halves: middleware, deliver, and bare read.
- *
- * @internal
- */
 export interface RawParserParts {
   readonly middleware: Middleware;
   readonly read: (ctx: BodyParserContext) => Promise<unknown>;
   readonly deliver: (ctx: BodyParserContext, next?: () => Promise<void>) => Promise<void>;
 }
 
-/**
- * Create the raw parser's middleware and its read/deliver helpers.
- *
- * @internal
- */
 export function createRawParser(options: RawOptions = {}): RawParserParts {
   assertOptionKeys(options, ALLOWED_RAW_KEYS, 'raw');
   const {
     limit = DEFAULT_LIMITS.RAW,
     type = DEFAULT_CONTENT_TYPES.RAW,
-    rawBody: _rawBody = false, // Raw parser always returns buffer, option kept for consistency
+    rawBody: _rawBody = false,
     verify,
     lazy = false,
   } = options;
@@ -94,37 +76,6 @@ export function createRawParser(options: RawOptions = {}): RawParserParts {
   return { middleware, read, deliver };
 }
 
-/**
- * Create raw body parser middleware.
- *
- * Parses incoming requests with `application/octet-stream` content type
- * and sets `ctx.body` to the raw Buffer.
- *
- * @param options - Parser configuration
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { raw } from '@nextrush/body-parser';
- *
- * const app = createApp();
- *
- * // Parse binary data
- * app.use(raw());
- *
- * // Parse with custom types
- * app.use(raw({
- *   type: ['application/octet-stream', 'image/*'],
- *   limit: '50mb',
- * }));
- *
- * app.post('/upload', async (ctx) => {
- *   const buffer = ctx.body; // Buffer
- *   // Process binary data...
- * });
- * ```
- */
 export function raw(options: RawOptions = {}): Middleware {
   return createRawParser(options).middleware;
 }

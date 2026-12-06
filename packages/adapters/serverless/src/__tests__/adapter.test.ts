@@ -1,7 +1,3 @@
-/**
- * @nextrush/adapter-serverless - Adapter tests (spec: serverless-adapter).
- */
-
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { createServerlessAdapter, lambdaFunctionUrl } from '../index';
@@ -111,7 +107,6 @@ describe('mapper selection', () => {
     app.use((ctx) => {
       ctx.json({ path: ctx.path });
     });
-    // `detectAll` is first and would match, but the explicit provider forces lambda.
     const handler = createServerlessAdapter({
       mappers: [detectAll, lambdaFunctionUrl],
       provider: 'lambda-function-url',
@@ -119,7 +114,7 @@ describe('mapper selection', () => {
 
     const res = await handler(event({ rawPath: '/right' }));
     const body = JSON.parse(res.body) as { path: string };
-    expect(body.path).toBe('/right'); // proves lambda mapper (not detectAll) was used
+    expect(body.path).toBe('/right');
   });
 
   it('falls back to detect() when no provider is set', async () => {
@@ -156,8 +151,6 @@ describe('no global registry (adapter-scoped)', () => {
     const resA = await a(event({ rawPath: '/a' }));
     expect((JSON.parse(resA.body) as { path: string }).path).toBe('/a');
 
-    // `b` has no mappers, so it cannot resolve — proving its registry is its own,
-    // not a shared global that `a` populated.
     await expect(b(event({ rawPath: '/b' }))).rejects.toThrow(/No EventMapper matched/);
   });
 });
@@ -166,7 +159,6 @@ describe('execution model', () => {
   it('per-invocation timeout returns 504 and aborts the handler', async () => {
     const app = createApp();
     app.use(async (ctx) => {
-      // Resolve only when the timeout aborts the request (avoids a hanging promise).
       await new Promise<void>((resolve) => {
         ctx.signal.addEventListener('abort', () => {
           resolve();

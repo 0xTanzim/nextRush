@@ -50,7 +50,6 @@ describe('Vercel Edge waitUntil support (Issue #76)', () => {
     const handler = createFetchHandler(app);
     const req = new Request('http://localhost/test');
 
-    // No context parameter passed to handler
     const res = await handler(req);
     expect(res.status).toBe(200);
 

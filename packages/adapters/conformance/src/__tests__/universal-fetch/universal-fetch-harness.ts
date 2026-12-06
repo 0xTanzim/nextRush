@@ -1,27 +1,14 @@
-/**
- * Test harness and runtime mock utilities for Universal Fetch (`app.fetch`)
- * and Multi-Prefix Router Mounting (`app.route(['/api', '/v1'], router)`).
- *
- * Provides typed mocks for Cloudflare Workers, Vercel Edge, Bun, and Deno runtime environments,
- * along with declaration merging to verify contract conformance.
- */
-
 import { createApp, Application, type ApplicationOptions } from '@nextrush/core';
 import { Router } from '@nextrush/router';
 import '@nextrush/core';
 
 declare module '@nextrush/types' {
   interface Context {
-    /** Runtime environment bindings (Cloudflare KV, D1, etc.) */
     readonly env?: unknown;
-    /** Extend request lifetime for background work */
     waitUntil(promise: Promise<unknown>): void;
   }
 }
 
-/**
- * Creates an Application pre-configured with a router (matching batteries-included `nextrush` entrypoint)
- */
 export function createUniversalApp(options?: ApplicationOptions): Application {
   return createApp({
     router: new Router(),
@@ -46,7 +33,6 @@ export function createMockCloudflareContext(envBindings: Record<string, unknown>
       scheduledPromises.push(promise);
     },
     passThroughOnException() {
-      // no-op
     },
   };
   return { env: envBindings, ctx };
@@ -116,9 +102,6 @@ export function createRequest(
   return new Request(fullUrl, init);
 }
 
-/**
- * Helper to extract response text or JSON, handling both sync Response and Promise<Response>
- */
 export async function unwrapResponse(
   resOrPromise: Response | Promise<Response>
 ): Promise<{

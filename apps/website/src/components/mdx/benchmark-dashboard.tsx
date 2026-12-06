@@ -1,16 +1,6 @@
 'use client';
 
-/**
- * Interactive performance dashboard for the production benchmarking page.
- * Pure React + SVG (no chart library) so the docs bundle stays light while
- * still offering column, leaderboard, heatmap, scaling, and explorer views.
- *
- * Data source: apps/benchmark/results/latest (run 2026-07-31T18-15-15).
- */
-
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-
-// ─── Types ───────────────────────────────────────────────────────────────────
 
 export type FrameworkId =
   | 'raw-node'
@@ -25,9 +15,9 @@ type FrameworkMeta = {
   name: string;
   short: string;
   role: 'baseline' | 'target' | 'comparison';
-  /** Solid fill for SVG / CSS (Okabe–Ito, matches REPORT.md). */
+
   color: string;
-  /** Tailwind-ish utility for dots (kept as inline style via color). */
+
 };
 
 type RankRow = {
@@ -47,12 +37,10 @@ type ScenarioMeta = {
   why: string;
   fairness: 'like-for-like' | 'idiomatic';
   bottlenecks: Array<{ label: string; level: 'low' | 'mid' | 'high' }>;
-  /** Stars 1–5 for NextRush relative strength in this scenario. */
+
   nextrushStars: number;
   insight?: string;
 };
-
-// ─── Palette & static data ───────────────────────────────────────────────────
 
 const FRAMEWORKS: FrameworkMeta[] = [
   { id: 'raw-node', name: 'Raw Node.js', short: 'Raw', role: 'baseline', color: '#E69F00' },
@@ -74,7 +62,6 @@ const OVERALL_SCORE: Array<{ id: FrameworkId; points: number; wins: number; max:
   { id: 'express', points: 20, wins: 0, max: 108 },
 ];
 
-/** RPS @ 256c — primary throughput regime. */
 const RPS_256: Record<string, RankRow[]> = {
   'hello-world': [
     { id: 'raw-node', rps: 35503, cv: 1.59, p50: '6.86ms', p99: '10.95ms', rank: 1 },
@@ -174,7 +161,6 @@ const RPS_256: Record<string, RankRow[]> = {
   ],
 };
 
-/** Concurrency scaling for hello-world (representative baseline scenario). */
 const SCALING_HELLO: Record<FrameworkId, [number, number, number]> = {
   'raw-node': [26803, 36184, 35503],
   'nextrush-v3': [24302, 31707, 31343],
@@ -371,8 +357,6 @@ const RUN_META = {
   connections: '1 · 64 · 256',
 };
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
 function fmt(n: number): string {
   return n.toLocaleString();
 }
@@ -383,7 +367,7 @@ function pctOf(value: number, base: number): number {
 }
 
 function heatColor(pctOfBest: number): string {
-  // Green ≥92, lime ≥85, amber ≥75, orange ≥65, rose <65
+
   if (pctOfBest >= 92) return 'bg-emerald-500/85 text-white';
   if (pctOfBest >= 85) return 'bg-lime-500/70 text-slate-900 dark:text-white';
   if (pctOfBest >= 75) return 'bg-amber-400/75 text-slate-900';
@@ -401,15 +385,13 @@ function filterRows(rows: RankRow[], visible: Set<FrameworkId>): RankRow[] {
   return rows.filter((r) => visible.has(r.id));
 }
 
-// ─── Shell primitives ────────────────────────────────────────────────────────
-
 function Panel({
   title,
   description,
   action,
   children,
   className = '',
-  /** Drop body padding — used when children own their own chrome (e.g. explorer). */
+
   flush = false,
 }: {
   title?: string;
@@ -467,8 +449,6 @@ function Pill({ children, active = false, onClick }: { children: ReactNode; acti
     </Comp>
   );
 }
-
-// ─── Chart: vertical columns ─────────────────────────────────────────────────
 
 function ColumnChart({
   rows,
@@ -533,8 +513,6 @@ function ColumnChart({
   );
 }
 
-// ─── Chart: ranked horizontal bars ───────────────────────────────────────────
-
 function RankedBars({ rows, suffix = ' RPS' }: { rows: RankRow[]; suffix?: string }) {
   const max = Math.max(...rows.map((r) => r.rps), 1);
   return (
@@ -583,11 +561,9 @@ function RankedBars({ rows, suffix = ' RPS' }: { rows: RankRow[]; suffix?: strin
   );
 }
 
-// ─── Chart: leaderboard podium ───────────────────────────────────────────────
-
 function Leaderboard({ scores }: { scores: typeof OVERALL_SCORE }) {
   const top = scores.slice(0, 3);
-  // Podium visual order: 2nd, 1st, 3rd
+
   const podiumOrder = [top[1], top[0], top[2]].filter(Boolean);
   const heights = [72, 100, 56];
 
@@ -680,8 +656,6 @@ function Leaderboard({ scores }: { scores: typeof OVERALL_SCORE }) {
   );
 }
 
-// ─── Chart: heatmap ──────────────────────────────────────────────────────────
-
 function Heatmap({ visible }: { visible: Set<FrameworkId> }) {
   const frameworks = FRAMEWORKS.filter((f) => visible.has(f.id));
   const scenarios = HEATMAP_SCENARIOS.map((id) => SCENARIOS.find((s) => s.id === id)!).filter(Boolean);
@@ -747,8 +721,6 @@ function Heatmap({ visible }: { visible: Set<FrameworkId> }) {
   );
 }
 
-// ─── Chart: scaling lines (SVG) ──────────────────────────────────────────────
-
 function ScalingChart({ visible }: { visible: Set<FrameworkId> }) {
   const levels = [1, 64, 256];
   const pad = { t: 16, r: 12, b: 32, l: 48 };
@@ -776,7 +748,7 @@ function ScalingChart({ visible }: { visible: Set<FrameworkId> }) {
         className="h-auto w-full"
         aria-hidden="true"
       >
-        {/* grid */}
+
         {ticks.map((t) => (
           <g key={t}>
             <line
@@ -859,13 +831,6 @@ function ScalingChart({ visible }: { visible: Set<FrameworkId> }) {
   );
 }
 
-// ─── Scenario explorer ───────────────────────────────────────────────────────
-
-/**
- * Clean master–detail explorer. Intentionally minimal: quiet list, clear
- * selected row, detail pane carries the data. No rainbow chips, mini-bars,
- * or decorative chrome competing with the chart.
- */
 function ScenarioExplorer({ visible }: { visible: Set<FrameworkId> }) {
   const [activeId, setActiveId] = useState('hello-world');
   const [view, setView] = useState<'columns' | 'ranked'>('columns');
@@ -884,7 +849,7 @@ function ScenarioExplorer({ visible }: { visible: Set<FrameworkId> }) {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-8">
-      {/* Sidebar — simple list, one clear selected state */}
+
       <nav
         className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0"
         aria-label="Benchmark scenarios"
@@ -917,7 +882,6 @@ function ScenarioExplorer({ visible }: { visible: Set<FrameworkId> }) {
         })}
       </nav>
 
-      {/* Detail */}
       <div className="min-w-0 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -1079,8 +1043,6 @@ function ScenarioExplorer({ visible }: { visible: Set<FrameworkId> }) {
   );
 }
 
-// ─── Insights ────────────────────────────────────────────────────────────────
-
 function Insights() {
   const items: Array<{ tone: 'good' | 'warn' | 'note'; title: string; body: string }> = [
     {
@@ -1142,8 +1104,6 @@ function Insights() {
   );
 }
 
-// ─── Trust / methodology strip ───────────────────────────────────────────────
-
 function TrustStrip() {
   const checks = [
     'CPU pinned (server 2–7 · client 0–1)',
@@ -1171,8 +1131,6 @@ function TrustStrip() {
     </ul>
   );
 }
-
-// ─── Framework filter ────────────────────────────────────────────────────────
 
 function FrameworkFilter({
   visible,
@@ -1226,8 +1184,6 @@ function FrameworkFilter({
   );
 }
 
-// ─── Main dashboard ──────────────────────────────────────────────────────────
-
 export function BenchmarkDashboard() {
   const [visibleList, setVisibleList] = useState<FrameworkId[]>(DEFAULT_VISIBLE);
   const visible = useMemo(() => new Set(visibleList), [visibleList]);
@@ -1235,7 +1191,7 @@ export function BenchmarkDashboard() {
   const toggle = (id: FrameworkId) => {
     setVisibleList((prev) => {
       if (prev.includes(id)) {
-        // Keep at least two frameworks so charts remain meaningful.
+
         if (prev.length <= 2) return prev;
         return prev.filter((x) => x !== id);
       }
@@ -1250,7 +1206,7 @@ export function BenchmarkDashboard() {
 
   return (
     <div className="not-prose my-8 space-y-8">
-      {/* ── Hero ─────────────────────────────────────────────────────────── */}
+
       <section
         className="relative overflow-hidden rounded-2xl border border-[var(--color-fd-border)] p-6 md:p-8"
         style={{
@@ -1325,7 +1281,6 @@ export function BenchmarkDashboard() {
         </p>
       </section>
 
-      {/* ── Filters ──────────────────────────────────────────────────────── */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
           Compare frameworks
@@ -1333,7 +1288,6 @@ export function BenchmarkDashboard() {
         <FrameworkFilter visible={visible} onToggle={toggle} onReset={reset} />
       </div>
 
-      {/* ── Overall leaderboard ──────────────────────────────────────────── */}
       <Panel
         title="Overall ranking"
         description="Like-for-like scenarios only — 9 scenarios × 2 concurrency levels × 6 frameworks = 108 points. A win is worth 6 points, last place 1. Ties inside noise split points."
@@ -1341,7 +1295,6 @@ export function BenchmarkDashboard() {
         <Leaderboard scores={filteredOverall} />
       </Panel>
 
-      {/* ── At-a-glance columns (hello world) ────────────────────────────── */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel
           title="Hello World @ 256c"
@@ -1357,7 +1310,6 @@ export function BenchmarkDashboard() {
         </Panel>
       </div>
 
-      {/* ── Heatmap ──────────────────────────────────────────────────────── */}
       <Panel
         title="Scenario heatmap"
         description="One glance across every like-for-like scenario. Each cell is % of the fastest framework in that row."
@@ -1365,7 +1317,6 @@ export function BenchmarkDashboard() {
         <Heatmap visible={visible} />
       </Panel>
 
-      {/* ── Scenario explorer ────────────────────────────────────────────── */}
       <Panel
         title="Scenario explorer"
         description="Pick a scenario to see purpose, story metrics, charts, and latency."
@@ -1373,7 +1324,6 @@ export function BenchmarkDashboard() {
         <ScenarioExplorer visible={visible} />
       </Panel>
 
-      {/* ── Scaling ──────────────────────────────────────────────────────── */}
       <Panel
         title="Concurrency scaling"
         description="Hello World RPS at 1 · 64 · 256 connections. Line color matches the framework legend."
@@ -1381,7 +1331,6 @@ export function BenchmarkDashboard() {
         <ScalingChart visible={visible} />
       </Panel>
 
-      {/* ── Insights ─────────────────────────────────────────────────────── */}
       <Panel
         title="What the numbers mean"
         description="Takeaways a reader should remember — not just the raw RPS table."
@@ -1389,7 +1338,6 @@ export function BenchmarkDashboard() {
         <Insights />
       </Panel>
 
-      {/* ── Trust ────────────────────────────────────────────────────────── */}
       <Panel
         title="Trust these numbers"
         description="Mechanical fairness guarantees from the parity-validated suite. Full detail in Methodology below."

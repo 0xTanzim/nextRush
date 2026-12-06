@@ -1,21 +1,9 @@
-/**
- * @nextrush/body-parser — the JSON parser's body-read selection.
- *
- * @remarks
- * The parser may skip the byte buffer only when the body source proves the body
- * fits and nobody asked for bytes. `rawBody` and `verify` always force the byte
- * path, because both hand the raw payload to caller code. These cases pin that
- * selection, the fallback when a source offers no text capability, and the
- * behaviour the parser still owes on the text path (empty bodies, depth limits,
- * malformed JSON, size limits).
- */
 import { describe, expect, it, vi } from 'vitest';
 import { json } from '../parsers/json';
 import type { BodyParserContext } from '../types';
 
 type Source = NonNullable<BodyParserContext['bodySource']>;
 
-/** Test double: the parser only reads these fields off the context. */
 function contextWith(source: Source): BodyParserContext {
   return {
     method: 'POST',
@@ -30,10 +18,6 @@ interface CapableOptions {
   text: string;
 }
 
-/**
- * A source that advertises the text capability. Call assertions prove the
- * parser took the text path rather than reading bytes first.
- */
 function textCapable({ contentLength, text }: CapableOptions): Source {
   const bytes = new TextEncoder().encode(text);
   return {
@@ -47,7 +31,6 @@ function textCapable({ contentLength, text }: CapableOptions): Source {
   } as unknown as Source;
 }
 
-/** A source without the capability: the pre-existing shape every adapter can rely on. */
 function bytesOnly(text: string): Source {
   const bytes = new TextEncoder().encode(text);
   return {

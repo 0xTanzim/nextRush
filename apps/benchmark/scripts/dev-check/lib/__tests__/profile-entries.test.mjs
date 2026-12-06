@@ -1,11 +1,3 @@
-/**
- * Guards the profiling entry set.
- *
- * A profile is only as trustworthy as the app it profiles: an entry that does not
- * bundle, does not answer, or measures a different shape than its README row claims
- * produces a confident wrong answer. These checks are deliberately cheap — they run
- * the entry with a small iteration count, not a profiler.
- */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';

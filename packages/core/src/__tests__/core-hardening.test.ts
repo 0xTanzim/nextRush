@@ -1,11 +1,3 @@
-/**
- * @nextrush/core - Hardening Tests (deep re-audit)
- *
- * H-1: ready() must be safe under concurrent calls (not just sequential).
- * H-2: a throwing default error path must settle the request, not reject it.
- * H-3: close() must be safe under concurrent calls.
- */
-
 import type { Context, ExtensionContext } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
@@ -15,7 +7,6 @@ describe('H-1: ready() is safe under concurrent calls', () => {
   it('runs each extension setup() exactly once even when awaited concurrently', async () => {
     const app = createApp();
     const setup = vi.fn((ctx: ExtensionContext) => {
-      // Decorating twice throws — so a double setup() surfaces as a rejection.
       ctx.decorate('svc', { ok: true });
     });
     app.extend({ name: 'svc-ext', setup });

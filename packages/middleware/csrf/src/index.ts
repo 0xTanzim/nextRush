@@ -1,12 +1,3 @@
-/**
- * @nextrush/csrf
- *
- * CSRF protection middleware using the Signed Double-Submit Cookie pattern.
- * Implements OWASP recommended approach with HMAC-SHA256 token signing.
- *
- * @packageDocumentation
- */
-
 export { csrf } from './middleware.js';
 
 export type {

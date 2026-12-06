@@ -1,13 +1,3 @@
-/**
- * @nextrush/cors - Boot-time security audit contribution (task 8.1/8.2)
- *
- * `cors()` tags its returned middleware with a {@link SECURITY_AUDIT} check so
- * `Application.ready()` can throw, in production, on `origin: true` combined
- * with `credentials: true` — the reflected-origin-plus-credentials
- * misconfiguration this package's own `securityWarning()` could previously
- * only log (silenced in production, where it matters most). This test
- * exercises the contribution directly, without needing a running `Application`.
- */
 import { describe, expect, it } from 'vitest';
 import { SECURITY_AUDIT, type SecurityAuditCheck } from '@nextrush/types';
 import { cors } from '../middleware';

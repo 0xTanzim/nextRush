@@ -176,7 +176,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       missing: undefined,
     });
 
-    // Guard with explicit ctx.get
     const ctxWithGet = makeCtx({
       get(n) {
         return n === 'x-custom' ? 'via-get' : undefined;
@@ -275,10 +274,8 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
 
     registerControllers(app, [ValidationController]);
 
-    // Empty validated()
     expect(validated(makeCtx())).toEqual({ body: undefined, query: undefined, params: undefined });
 
-    // Query sync pass & short-circuit fail
     const cQs = makeCtx({ query: { page: '3' } });
     await routes.get('GET /val/q-sync')!(cQs);
     expect(cQs.sentBody).toEqual({
@@ -289,7 +286,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('GET /val/q-sync')!(cQsFail);
     expect(cQsFail.sentStatus).toBe(400);
 
-    // Query async pass & fail
     const cQa = makeCtx({ query: { ok: '1' } });
     await routes.get('GET /val/q-async')!(cQa);
     expect(cQa.sentBody).toEqual({ body: undefined, query: { ok: true }, params: undefined });
@@ -297,7 +293,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('GET /val/q-async')!(cQaFail);
     expect(cQaFail.sentStatus).toBe(400);
 
-    // Params sync & async pass & fail
     const cPs = makeCtx({ params: { id: '42' } });
     await routes.get('GET /val/p-sync/:id')!(cPs);
     expect(cPs.sentBody).toEqual({ id: 42 });
@@ -312,7 +307,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('GET /val/p-async/:id')!(cPaFail);
     expect(cPaFail.sentStatus).toBe(400);
 
-    // Multi-target readBody + async body + query + params (coercion + assignCtxBody getter fallback!)
     const getterOnlyCtx = makeCtx({
       params: { id: '42' },
       query: { page: '5' },
@@ -327,7 +321,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('POST /val/multi-rb/:id')!(getterOnlyCtx);
     expect((getterOnlyCtx.sentBody as { bag: { body: unknown } }).bag.body).toEqual({ name: 'COERCED' });
 
-    // Multi-target failure on readBody -> query/params stages
     const multiFailBody = makeCtx({ params: { id: '42' }, query: { page: '5' }, body: { name: 'bad' } });
     await routes.get('POST /val/multi-rb/:id')!(multiFailBody);
     expect(multiFailBody.sentStatus).toBe(400);
@@ -340,7 +333,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('POST /val/multi-p/:id')!(multiPOk);
     expect(multiPOk.sentBody).toEqual({ body: undefined, query: { page: 2 }, params: { id: 7 } });
 
-    // Validation errors on construction
     expect(() => Validate({} as never)).toThrow();
     class BadStatusCtrl {
       m() {}
@@ -529,7 +521,7 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     class AsyncNullFilter implements ExceptionFilter {
       async catch() {
         await Promise.resolve();
-        return undefined; // falls through!
+        return undefined;
       }
     }
 
@@ -729,32 +721,26 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
 
     registerControllers(app, [DispAsyncCtrl], { providers: [AsyncDisposerSvc, AsyncHandleErrFilter] });
 
-    // Unfiltered sync clean + async disposer clean (waitDisposeAndReturn)
     const okSync = makeCtx({});
     await routes.get('GET /disp-async/sync')!(okSync);
     expect(okSync.sentBody).toEqual({ ok: true });
 
-    // Unfiltered sync throw + async disposer reject (waitDisposeAndThrow)
     await expect(
       routes.get('GET /disp-async/sync')!(makeCtx({ query: { fail: '1', rejectDisp: '1' } })),
     ).rejects.toThrow();
 
-    // Unfiltered async clean + async disposer clean (settleAsyncWithDispose)
     const okAsync = makeCtx({});
     await routes.get('GET /disp-async/async')!(okAsync);
     expect(okAsync.sentBody).toEqual({ ok: 'async' });
 
-    // Unfiltered async throw + async disposer reject (settleAsyncWithDispose catch+finally)
     await expect(
       routes.get('GET /disp-async/async')!(makeCtx({ query: { fail: '1', rejectDisp: '1' } })),
     ).rejects.toThrow();
 
-    // Filtered sync throw -> async filter -> async disposer (awaitAndDispose)
     const fSync = makeCtx({ query: { sync: '1' } });
     await routes.get('GET /disp-async/filtered')!(fSync);
     expect(fSync.sentBody).toEqual({ caughtAsync: 'sync-filtered' });
 
-    // Filtered async reject -> async filter -> async disposer (settleAsyncWithErrorAndDispose)
     const fAsync = makeCtx({});
     await routes.get('GET /disp-async/filtered')!(fAsync);
     expect(fAsync.sentBody).toEqual({ caughtAsync: 'async-filtered' });
@@ -763,7 +749,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
   it('covers Stage 3 decorator paths, deferred/non-deferred slot plans, all response-settler & param-invoker matrices', async () => {
     const { app, routes } = createRouterHarness();
 
-    // 1. Stage 3 decorators & invalid-target throws
     expect(() => Controller()({} as never)).toThrow(ClassError);
     expect(() => Controller()((class {}) as never, { kind: 'method', name: 'x' } as never)).toThrow(ClassError);
     expect(() => Catch()({} as never)).toThrow(ClassError);
@@ -802,7 +787,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     registerControllers(app, [Stage3Ctrl]);
     expect(routes.has('GET /s3-base/s3')).toBe(true);
 
-    // 2. Response settler types + Redirect fallback + 2-interceptor singleton/fn matrix
     @Service()
     class SingletonIc implements Interceptor {
       intercept(_c: RouteContext, n: () => unknown) {
@@ -900,7 +884,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       }
     }
 
-    // Deferred compact routes (guard + shared req node, with & without disposer, with & without filter)
     @Controller('/def')
     class DeferredCtrl {
       static readonly inject = [ReqNode, ReqNode] as const;
@@ -954,7 +937,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       }
     }
 
-    // Request-scoped arities & FULL slot table with filters & without disposers
     @Controller('/req-arity')
     class ReqArityCtrl {
       static readonly inject = [ReqNode] as const;
@@ -981,7 +963,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       }
     }
 
-    // FULL slot table WITHOUT disposer + WITH filter
     @Controller('/full-nodisp')
     @UseFilter(SingletonFilter)
     class FullNoDispCtrl {
@@ -1043,7 +1024,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     );
     await routes.get('GET /full-nodisp/plain')!(makeCtx({}));
 
-    // App without .route() or .get() throws CLASS_UNSUPPORTED_APP
     expect(() => registerControllers({} as AppLike, [MatrixCtrl], { providers: [ReqNode] })).toThrow(
       ClassError,
     );
@@ -1109,7 +1089,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       n = 2;
     }
 
-    // Singleton controller covering EVERY buildFusedPlainHandler fast path
     @Controller('/fused-s')
     class FusedSingletonCtrl {
       @Get('/ctx')
@@ -1191,7 +1170,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       }
     }
 
-    // Request-scoped controller hitting Tier 2 buildFusedPlainHandler & pipeline permutations
     @Controller('/fused-r')
     class FusedReqCtrl {
       static readonly inject = [ReqNode] as const;
@@ -1238,7 +1216,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       }
     }
 
-    // Full slot table WITHOUT disposer + @HttpCode(201) + no error boundary
     @Controller('/full-plain-st')
     class FullPlainStatusCtrl {
       static readonly inject = [CONTAINER, SvcNode] as const;
@@ -1261,7 +1238,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('GET /fused-s/pbad/:id')!(makeCtx({ params: { id: '1' } }));
     await routes.get('GET /fused-s/qall')!(makeCtx({ query: { a: '1' } }));
 
-    // Async body schema via readBody + ctx.body
     const ba1 = makeCtx({ readBody: async () => ({ ok: true }) });
     await routes.get('POST /fused-s/body-async')!(ba1);
     expect(ba1.sentBody).toEqual({ ok: true, coerced: 1 });
@@ -1269,7 +1245,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('POST /fused-s/body-async')!(ba2);
     expect(ba2.sentStatus).toBe(400);
 
-    // Sync schema + async readBody (hits readAndValidateBodyAsync -> validateRawBody!)
     const bsr = makeCtx({ readBody: async () => ({ name: '  ada  ' }) });
     await routes.get('POST /fused-s/body-sync-rb')!(bsr);
     expect(bsr.sentBody).toEqual({ name: 'ada' });
@@ -1277,7 +1252,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('POST /fused-s/body-sync-rb')!(bsrBad);
     expect(bsrBad.sentStatus).toBe(400);
 
-    // Body() sync & async 1-param and 2-param
     await routes.get('POST /fused-s/body-plain')!(makeCtx({ body: { x: 1 } }));
     await routes.get('POST /fused-s/body-plain')!(makeCtx({ readBody: async () => ({ x: 2 }) }));
     await routes.get('POST /fused-s/body-plain')!(makeCtx({}));
@@ -1285,12 +1259,10 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('POST /fused-s/body2-rb/:id')!(makeCtx({ params: { id: '9' } }));
     await routes.get('POST /fused-s/body2-val/:id')!(makeCtx({ params: { id: '9' }, body: { name: 'ada' } }));
 
-    // Already responded object bypasses json serialization
     const respDone = makeCtx({});
     await routes.get('GET /fused-s/responded')!(respDone);
     expect(respDone.sentBody).toEqual({ direct: true });
 
-    // Multi sync body + async query -> resume stage 'query'
     const mqa = makeCtx({ params: { id: '1' }, query: { q: 'a' }, body: { name: '  x ' } });
     await routes.get('POST /fused-s/multi-sync-qasync/:id')!(mqa);
     expect((mqa.sentBody as { query: unknown }).query).toEqual({ q: 'async' });
@@ -1298,16 +1270,13 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('POST /fused-s/multi-sync-qasync/:id')!(mqFail);
     expect(mqFail.sentStatus).toBe(400);
 
-    // Multi all sync (with body coerced update + without)
     const masOk = makeCtx({ query: { q: '1' }, body: { name: ' ok ' } });
     await routes.get('POST /fused-s/multi-all-sync')!(masOk);
     expect((masOk.sentBody as { body: unknown }).body).toEqual({ name: 'ok' });
 
-    // Stacked 2 validators (1st sync pass/fail, 2nd async pass/fail)
     await routes.get('GET /fused-s/stack-val')!(makeCtx({ query: { q: 'bad' } }));
     await routes.get('GET /fused-s/stack-val')!(makeCtx({ query: { q: '1' } }));
 
-    // Request-scoped fused + pipeline routes
     await routes.get('GET /fused-r/zero')!(makeCtx({}));
     await routes.get('GET /fused-r/p1/:id')!(makeCtx({ params: { id: '7' } }));
     await routes.get('GET /fused-r/ic-single')!(makeCtx({}));
@@ -1323,7 +1292,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('GET /full-plain-st/ok')!(fps);
     expect(fps.sentStatus).toBe(201);
 
-    // Inherited controller with tags/middlewares/guards merge + defineController guards/interceptors/filters/headers
     @Controller('/base-inh')
     @Tags('base-tag')
     @UseMiddleware((_c, n) => n())
@@ -1414,7 +1382,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
 
     const noopIc = (_c: RouteContext, n: () => unknown) => n();
 
-    // Every single route below has @UseInterceptor(noopIc) so buildMethodInvoker handles param extraction!
     @Controller('/mi')
     @UseInterceptor(noopIc)
     class MethodInvokerCtrl {
@@ -1444,7 +1411,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       }
     }
 
-    // Response settler edge values & route-compiler Tier 3 combinations
     @Controller('/rc')
     class RouteCompilerCtrl {
       @Get('/fn-then')
@@ -1523,7 +1489,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       }
     }
 
-    // Compact shared RShared (no disposer) + @UseMiddleware (no defer) + @HttpCode(201) / filters
     @Controller('/cmp-nodisp')
     class CompactNoDispCtrl {
       static readonly inject = [RShared, RShared] as const;
@@ -1564,7 +1529,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       }
     }
 
-    // Full slot table WITHOUT disposer + filter
     @Controller('/full-cov')
     @UseFilter(ThrowFilter)
     class FullCovCtrl {
@@ -1579,7 +1543,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       }
     }
 
-    // Deferred compact controller WITH disposer + guard + ThrowFilter for rethrow & disposal rejection
     @Controller('/def-disp-cov')
     class DefDispCovCtrl {
       static readonly inject = [RDisposer, RDisposer] as const;
@@ -1679,7 +1642,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     const r3Res = await routes.get('GET /def-disp-cov/handled-reject-disp')!(makeCtx({}));
     expect(r3Res).toEqual({ handled: 'disp-boom' });
 
-    // SuppressedError fallback in response-settler
     vi.stubGlobal('SuppressedError', undefined);
     try {
       const { combineWithPrimaryError } = await import('../response-settler.js');
@@ -1717,7 +1679,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       }
     }
 
-    // 1. Real diamond compact (two branches sharing LeafReq -> compact plan with fullCtxSlotId === undefined)
     @Controller('/true-cmp')
     class TrueCompactCtrl {
       static readonly inject = [BranchA, BranchB] as const;
@@ -1751,7 +1712,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       }
     }
 
-    // 2. Full plan WITH ROUTE_CONTEXT + CONTAINER + @UseFilter + without disposer (hits fullCtxSlotId !== undefined!)
     @Controller('/full-ctx')
     class FullCtxCtrl {
       static readonly inject = [CONTAINER, ROUTE_CONTEXT] as const;
@@ -1771,7 +1731,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       }
     }
 
-    // 3. Deferred compact WITH disposer + guard + filter (no error-boundary inner catch rethrow)
     @Service({ scope: 'request' })
     class ReqDispCov implements OnRequestEnd {
       fail = false;
@@ -1827,7 +1786,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       routes.get('GET /def-edge/run')!(makeCtx({ query: { f: '1', d: '1' } })),
     ).rejects.toThrow();
 
-    // 4. Multi-target async schema failure in all stages + existing ctx.state.validated
     const bAsyncSchema = makeSchema((v) =>
       (v as Record<string, unknown>).ok === true ? { value: { ok: true } } : { issues: [{ message: 'b' }] },
       true,
@@ -1873,7 +1831,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       makeCtx({ state: { validated: { body: 0, query: 0, params: 0 } }, body: { raw: 1 }, query: {} }),
     );
 
-    // 5. module-bootstrap app.get/router.options + extend().destroy() single & aggregate shutdown errors + onClose fallback
     const mountedPaths: string[] = [];
     const registeredExtensions: Array<{ setup(): unknown; destroy?: () => Promise<void> }> = [];
     const customApp: AppLike = {
@@ -1931,7 +1888,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     registerControllers(aggApp, [MbCtrl], { providers: [FailShut1, FailShut2] });
     await expect(aggExtensions[0]!.destroy!()).rejects.toThrow(AggregateError);
 
-    // 6. Decorator Stage 3 invalid target for method decorators
     expect(() => Get()((class {}) as never, { kind: 'class', name: 'X' } as never)).toThrow(ClassError);
     expect(() => SetHeader('a', 'b')((() => {}) as never, { kind: 'getter', name: 'x' } as never)).toThrow(ClassError);
   });
@@ -2078,7 +2034,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('GET /rs2/async-date')!(makeCtx({}));
     await routes.get('GET /rs2/err-date')!(makeCtx({}));
 
-    // Hits remaining Tier-1 buildFusedPlainHandler (632,648-650,656-658), response-settler non-fn `.then`, Stage3 @Tags
     @Controller('/final-cov')
     class FinalCovCtrl {
       @Get('/implicit-ctx')
@@ -2131,7 +2086,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     await routes.get('GET /final-cov/nonfn-then-status')!(makeCtx({ query: { d: '1' } }));
     await routes.get('GET /final-cov/nonfn-then-status')!(makeCtx({ query: { d: '2' } }));
 
-    // Stage3 @Tags class & method
     class S3Tagged {
       m() {}
     }
@@ -2139,7 +2093,6 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
     Tags('m1')(S3Tagged.prototype.m, { kind: 'method', name: 'm', metadata: s3Meta });
     Tags('c1')(S3Tagged, { kind: 'class', name: 'S3Tagged', metadata: s3Meta });
 
-    // Multi-target body coercion on pre-populated validated bag + 3-param sync body
     @Controller('/b-tail')
     class BTailCtrl {
       @Post('/coerce-bag')

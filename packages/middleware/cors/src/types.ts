@@ -1,12 +1,3 @@
-/**
- * @nextrush/cors - Type definitions
- *
- * Comprehensive type definitions for CORS middleware.
- * All types are designed with security-first defaults and explicit contracts.
- *
- * @packageDocumentation
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 
 /**

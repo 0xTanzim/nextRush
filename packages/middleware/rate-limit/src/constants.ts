@@ -1,17 +1,5 @@
-/**
- * @nextrush/rate-limit - Constants
- *
- * Centralized configuration defaults and magic values.
- *
- * @packageDocumentation
- */
-
 import type { RateLimitAlgorithm } from './types';
 
-/**
- * Default rate limiting algorithm
- * Token bucket allows controlled bursts while maintaining average rate
- */
 export const DEFAULT_ALGORITHM: RateLimitAlgorithm = 'token-bucket';
 
 export const DEFAULT_MAX = 100;
@@ -20,55 +8,31 @@ export const DEFAULT_WINDOW = '1m';
 
 export const DEFAULT_WINDOW_MS = 60_000;
 
-/**
- * HTTP status code for rate-limited responses
- * 429 Too Many Requests (RFC 6585)
- */
 export const DEFAULT_STATUS_CODE = 429;
 
 export const DEFAULT_MESSAGE = 'Too many requests, please try again later.';
 
-/**
- * Default multiplier for blacklisted IPs
- * 0.5 means blacklisted IPs get half the normal limit
- */
 export const DEFAULT_BLACKLIST_MULTIPLIER = 0.5;
 
 export const DEFAULT_CLEANUP_INTERVAL = 60_000;
 
-/**
- * Default maximum entries in memory store
- * Prevents DoS via key exhaustion
- */
 export const DEFAULT_MAX_ENTRIES = 100_000;
 
-/**
- * Maximum info cache entries in rateLimit middleware
- * Prevents unbounded memory growth from unique client keys
- */
 export const INFO_CACHE_MAX = 10_000;
 
 export const DEFAULT_KEY_PREFIX = 'rl:';
 
-/**
- * Headers to check for real client IP (in order of preference)
- * Order matters: CDN-specific headers are checked first
- */
 export const PROXY_HEADERS = [
-  'cf-connecting-ip', // Cloudflare
-  'x-real-ip', // Nginx
-  'x-forwarded-for', // Standard proxy header
-  'x-client-ip', // Apache
-  'true-client-ip', // Akamai
-  'x-cluster-client-ip', // Rackspace
-  'forwarded-for', // Variation
-  'forwarded', // RFC 7239
+  'cf-connecting-ip',
+  'x-real-ip',
+  'x-forwarded-for',
+  'x-client-ip',
+  'true-client-ip',
+  'x-cluster-client-ip',
+  'forwarded-for',
+  'forwarded',
 ] as const;
 
-/**
- * Standard IETF RateLimit header names
- * @see https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/
- */
 export const STANDARD_HEADERS = {
   LIMIT: 'RateLimit-Limit',
   REMAINING: 'RateLimit-Remaining',
@@ -111,9 +75,6 @@ export const IPV4_MAX_OCTET = 255;
 
 export const IPV4_MAPPED_PREFIX = '::ffff:';
 
-/**
- * IPv6 validation pattern (simplified but comprehensive)
- */
 export const IPV6_PATTERN =
   /^([0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}$|^::1$|^::$|^::ffff:\d+\.\d+\.\d+\.\d+$/;
 

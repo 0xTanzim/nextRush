@@ -1,15 +1,3 @@
-/**
- * @nextrush/form-data - Disk Storage
- *
- * Streams uploaded files directly to the filesystem.
- * Suitable for large files that shouldn't be held in memory.
- *
- * Note: This storage strategy requires filesystem access and is only
- * available on Node.js, Bun, and Deno. Not available on Edge runtimes.
- *
- * @packageDocumentation
- */
-
 import { createWriteStream } from 'node:fs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';

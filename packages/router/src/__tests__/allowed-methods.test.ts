@@ -1,15 +1,3 @@
-/**
- * @nextrush/router - allowedMethods() middleware characterization
- *
- * `allowedMethods()` (public) wraps `findAllowedMethods()` -> `findNode()`
- * (both private, matching-engine cluster). Before the T014 split moves this
- * cluster into `matching.ts`, this file characterizes its CURRENT end-to-end
- * behavior through the only legitimate entry point — the public middleware —
- * closing a real coverage gap: previously only `typeof middleware ===
- * 'function'` was asserted, and `findNode`'s static/param/wildcard branches
- * were never exercised via any public code path.
- */
-
 import type { Context } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
@@ -79,8 +67,6 @@ describe('allowedMethods() middleware — end-to-end characterization', () => {
     const middleware = router.allowedMethods();
     await middleware(ctx, async () => {});
 
-    // No node found for the path at all -> findAllowedMethods returns [] ->
-    // early return, status stays 404 (whatever routes() already set).
     expect(ctx.status).toBe(404);
     expect(ctx.set).not.toHaveBeenCalled();
   });
@@ -133,8 +119,6 @@ describe('allowedMethods() middleware — end-to-end characterization', () => {
   it('keeps a matched GET handler 404 instead of rewriting it to 405', async () => {
     router.get('/rooms/:id', vi.fn());
 
-    // The handler ran, found no rooms/<id>, and set 404 itself. GET is in the
-    // path's Allow set, so answering 405 would contradict that header.
     const ctx = createMockContext({ method: 'GET', path: '/rooms/missing', status: 404 });
     await router.allowedMethods()(ctx, async () => {});
 

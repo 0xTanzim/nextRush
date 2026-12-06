@@ -1,13 +1,3 @@
-/**
- * Real-server proof for the Next.js 16 fixture.
- *
- * Builds nothing itself: `pnpm --filter nextjs-app-16 test:integration` runs
- * `next build` first, then `node --test test/integration.test.mjs`. This file
- * starts `next start` on a free loopback port, waits for it to serve requests,
- * and drives the conference-room API over real HTTP. Child stderr is captured
- * so a failed boot produces a diagnostic instead of a hang.
- */
-
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -363,8 +353,6 @@ describe('rooms API failure matrix', () => {
       headRes.headers.get('content-type'),
       getRes.headers.get('content-type')
     );
-    // GET streams chunked (no Content-Length); HEAD advertises the byte length
-    // of the body GET would have sent.
     assert.equal(
       headRes.headers.get('content-length'),
       String(new TextEncoder().encode(getBody).length)

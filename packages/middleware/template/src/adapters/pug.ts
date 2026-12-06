@@ -1,13 +1,3 @@
-/**
- * Pug Template Adapter
- *
- * Adapter for the Pug template engine.
- * Requires: npm install pug
- *
- * @packageDocumentation
- * @module @nextrush/template/adapters/pug
- */
-
 import { extname, join } from 'node:path';
 import type { AdapterConfig, AdapterRenderOptions, TemplateAdapter, TemplateData } from './types';
 

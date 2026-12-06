@@ -51,10 +51,6 @@ export interface TestResponse<TBody = unknown> {
   response: Response;
 }
 
-/**
- * Test module reference — compiled, isolated production-parity test environment
- * backed by `CompiledContainer` and real `Application.fetch(Request)`.
- */
 export class TestModuleRef {
   readonly compiled: CompiledContainer;
 
@@ -66,10 +62,6 @@ export class TestModuleRef {
     this.compiled = registered.compiled;
   }
 
-  /**
-   * Resolve a token using the compiled container's singleton cache when available,
-   * preserving strict singleton identity with controllers under test.
-   */
   get<T>(token: Token<T>): T {
     if (this.compiled.has(token) && this.compiled.effectiveScopeOf(token) === 'singleton') {
       return this.compiled.getSingleton<T>(token);
@@ -77,11 +69,6 @@ export class TestModuleRef {
     return this.container.resolve<T>(token);
   }
 
-  /**
-   * Drive a full Web Standard `Request` through `Application.fetch()` so routing,
-   * middlewares, request-scoped DI, guards, validation, interceptors, and error filters
-   * match production runtime behavior identically across Node, Bun, and Deno.
-   */
   async request<TBody = unknown>(
     method: string,
     path: string,
@@ -153,9 +140,6 @@ export class TestModuleRef {
     };
   }
 
-  /**
-   * Close the application and trigger `OnShutdown` hooks cleanly.
-   */
   async close(): Promise<void> {
     await this.app.close();
   }
@@ -169,9 +153,6 @@ export class TestModuleBuilder {
     this.config = config;
   }
 
-  /**
-   * Override a token with a custom value, class, or factory.
-   */
   override(token: Token): OverrideBuilder {
     return {
       useValue: (value: unknown): TestModuleBuilder => {
@@ -191,9 +172,6 @@ export class TestModuleBuilder {
     };
   }
 
-  /**
-   * Compile the test module into an isolated, production-parity `TestModuleRef`.
-   */
   async compile(): Promise<TestModuleRef> {
     const container = createContainer();
 

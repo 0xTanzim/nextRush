@@ -1,7 +1,3 @@
-/**
- * @nextrush/errors - Base Error Tests
- */
-
 import { describe, expect, it } from 'vitest';
 import { HttpError, NextRushError } from '../base';
 
@@ -25,7 +21,7 @@ describe('NextRushError', () => {
     it('should accept custom status', () => {
       const error = new NextRushError('Bad request', { status: 400 });
       expect(error.status).toBe(400);
-      expect(error.expose).toBe(true); // 4xx errors are exposed by default
+      expect(error.expose).toBe(true);
     });
 
     it('should accept custom code', () => {

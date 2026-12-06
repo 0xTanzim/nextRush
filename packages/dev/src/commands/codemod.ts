@@ -1,15 +1,3 @@
-/**
- * @nextrush/dev - Codemod Command
- *
- * Automated code transformations for NextRush projects.
- *
- * Usage:
- *   nextrush codemod consolidate-imports <glob>
- *   nextrush codemod consolidate-imports src/**\/*.ts
- *
- * @packageDocumentation
- */
-
 import { consolidateImports } from '../codemods/consolidate-imports.js';
 import { getCwd, exitProcess, readFile, writeFile } from '../runtime/index.js';
 import { getNodeFs } from '../runtime/node-modules.js';
@@ -41,21 +29,12 @@ export function parseCodemodArgs(args: string[]): {
   return { name, pattern, dryRun };
 }
 
-/**
- * Run consolidate-imports codemod on files matching glob pattern
- *
- * @param cwd - Directory to resolve the glob and files against. Defaults to the process
- *   cwd; injectable so callers (and tests) don't need `process.chdir()`, which vitest's
- *   thread-pool workers don't support.
- */
 export async function runConsolidateImports(
   pattern: string,
   options?: { dryRun?: boolean },
   cwd: string = getCwd(),
 ): Promise<{ changed: number; files: string[] }> {
   const { globSync } = await getNodeFs();
-  // Normalize to forward slashes: glob returns OS-specific separators on Windows,
-  // but callers (CLI output, tests) expect repo-relative POSIX paths.
   const files = globSync(pattern, { cwd }).map((file) => file.replace(/\\/g, '/'));
 
   if (files.length === 0) {

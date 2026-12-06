@@ -1,7 +1,3 @@
-// Per-request cost of serializing and returning a fixed 400-object payload, NO
-// network. The body is consumed so response serialization is part of the
-// measurement rather than deferred until after `runInproc` returns.
-// Env: N (iterations).
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { prepare, runInproc } from './_inproc-adapter';

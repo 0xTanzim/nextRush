@@ -1,18 +1,3 @@
-/**
- * @nextrush/runtime - Uninitialized Cookie Capability Stubs (RFC-034)
- *
- * `Context.cookies` always exists; before the `cookies()` middleware runs it
- * references these frozen, process-shared stubs. Reading or inspecting the
- * property is safe — invoking any operation throws
- * `CapabilityNotInitializedError` with a WHAT / WHY / HOW / WHERE diagnostic.
- *
- * The stubs live here, not in `@nextrush/cookies`, so no package in the
- * core/runtime/adapter layers ever imports middleware code. Activation is a
- * plain reference swap performed by the middleware: `ctx.cookies = store`.
- *
- * @packageDocumentation
- */
-
 import { CapabilityNotInitializedError } from '@nextrush/errors';
 import type { CookieCapability, SignedCookieCapability } from '@nextrush/types';
 

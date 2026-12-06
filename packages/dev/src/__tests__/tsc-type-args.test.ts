@@ -1,14 +1,3 @@
-/**
- * @nextrush/dev - resolveDeclarationTypePackage tests (issue #40)
- *
- * TypeScript >= 6 no longer auto-includes `@types/*` packages when the project
- * tsconfig omits `compilerOptions.types`, so a scaffolded NextRush project's
- * `.d.ts` generation fails with TS2591 ("Cannot find name 'process'"). The helper
- * must inject the runtime's type package on the tsc command line — but only when
- * the project does NOT pin its own types list, and only when the package is
- * actually installed.
- */
-
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -1,10 +1,3 @@
-/**
- * @nextrush/adapter-edge - Public API surface test
- *
- * Locks the exported symbol set from `src/index.ts`. If this test fails, the
- * public API has changed. Intentional changes require an explicit update to
- * the expected list below, plus a changeset for a published package.
- */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as adapterEdgeApi from '../index';
 import type {
@@ -25,9 +18,7 @@ describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
     const actualExports = Object.keys(adapterEdgeApi).sort();
 
-    // SEALED: intentional public runtime API surface.
     const expectedRuntime = [
-      // Main adapter functions
       'createCloudflareHandler',
       'createFetchHandler',
       'createHandler',
@@ -35,24 +26,19 @@ describe('Public API surface (runtime exports)', () => {
       'createVercelHandler',
       'DEFAULT_EDGE_TIMEOUT_MS',
 
-      // Context
       'EdgeContext',
       'createEdgeContext',
 
-      // HttpError re-export (uniform across all adapters — audit F-10)
       'HttpError',
 
-      // Body source
       'createEmptyBodySource',
       'createWebBodySource',
       'EmptyBodySource',
       'WebBodySource',
 
-      // Shared error classes (parity with node/bun/deno — audit F-10)
       'BodyConsumedError',
       'BodyTooLargeError',
 
-      // Utility exports
       'detectEdgeRuntime',
     ].sort();
 
@@ -62,8 +48,6 @@ describe('Public API surface (runtime exports)', () => {
 
 describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
-    // Compile-time only: removing/renaming any of these in src/index.ts fails
-    // this file to type-check.
     type Surface = [
       CloudflareFetchHandler,
       FetchHandler,

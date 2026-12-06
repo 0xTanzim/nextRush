@@ -1,22 +1,3 @@
-/**
- * @nextrush/errors - Central Error Code Registry
- *
- * Single source of truth mapping HTTP status codes to their canonical,
- * machine-readable error codes (audit E-4). Both the typed error classes and
- * the {@link createError} factory resolve codes through this registry, so a
- * given status maps to exactly one code regardless of construction path.
- *
- * @packageDocumentation
- */
-
-/**
- * Canonical error code for each supported HTTP status.
- *
- * @remarks
- * Keep this in sync with the typed classes in `http-errors.ts`. The
- * `audit-fixes` test suite asserts `createError(status).code === ERROR_CODES[status]`
- * for every entry, so drift between a class and this registry fails CI.
- */
 export const ERROR_CODES: Readonly<Record<number, string>> = Object.freeze({
   400: 'BAD_REQUEST',
   401: 'UNAUTHORIZED',
@@ -59,36 +40,12 @@ export const ERROR_CODES: Readonly<Record<number, string>> = Object.freeze({
   511: 'NETWORK_AUTH_REQUIRED',
 });
 
-/**
- * Resolve the canonical error code for an HTTP status.
- *
- * @param status - HTTP status code.
- * @returns The registered canonical code, or `HTTP_<status>` for statuses with
- *   no dedicated class.
- */
 export function codeForStatus(status: number): string {
   return ERROR_CODES[status] ?? `HTTP_${status}`;
 }
 
-/** Generic internal-error code used when no status-specific code applies. */
 export const GENERIC_ERROR_CODE = 'INTERNAL_ERROR';
 
-/**
- * Resolve the code a client sees for an error that is not a `NextRushError`.
- *
- * @remarks
- * The single derivation behind both `@nextrush/core`'s default error response
- * and this package's `errorHandler()`. An error's own machine-readable code wins
- * — that is what lets a client branch on `INVALID_JSON` versus
- * `UNSUPPORTED_CONTENT_TYPE` instead of reading every 4xx as a server fault —
- * but only below 500: the code of an internal failure describes the server's own
- * condition and is not for clients, so a 5xx stays `INTERNAL_ERROR` whatever the
- * error carries.
- *
- * @param error - The thrown value; only a non-empty string `code` is used.
- * @param status - The status the caller resolved for this error.
- * @returns The error's own code, or the status's canonical code.
- */
 export function resolveErrorCode(error: unknown, status: number): string {
   if (status >= 500) {
     return GENERIC_ERROR_CODE;

@@ -1,7 +1,3 @@
-/**
- * @nextrush/cookies - Middleware Tests
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
 import { cookies, secureOptions, sessionOptions, signedCookies } from '../middleware';
@@ -40,7 +36,6 @@ function createMockContext(cookieHeader?: string) {
     assert: vi.fn(),
     set: vi.fn((field: string, value: string | number | string[]) => {
       const key = field.toLowerCase();
-      // Mirror the real ctx.set Set-Cookie contract: strings append, arrays replace.
       if (key === 'set-cookie' && !Array.isArray(value)) {
         const existing = responseHeaders[key];
         if (Array.isArray(existing)) {
@@ -338,9 +333,6 @@ describe('CK-1: eager Set-Cookie write (Node immediate-commit safety)', () => {
     const next = vi.fn(async () => {
       const api = ctx.cookies as CookieContext;
       api.set('session', 'abc123');
-      // Before next() resolves (i.e. before any deferred/after-next flush and
-      // before the handler would commit the response) the header must already
-      // be present. Under the old deferred model this array is still undefined.
       const setCookie = ctx._responseHeaders['set-cookie'] as string[] | undefined;
       expect(setCookie).toBeDefined();
       expect(setCookie?.some((c) => c.includes('session=abc123'))).toBe(true);
@@ -392,7 +384,6 @@ describe('CK-9: multiple Cookie request headers', () => {
   it('parses cookies when the Cookie header arrives as an array', async () => {
     const middleware = cookies();
     const state: Record<string, unknown> = {};
-    // Some proxies / HTTP/2 stacks surface repeated Cookie headers as an array.
     const ctx = {
       method: 'GET',
       headers: { cookie: ['a=1', 'b=2'] },

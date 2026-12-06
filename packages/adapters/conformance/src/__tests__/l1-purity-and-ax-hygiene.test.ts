@@ -1,14 +1,3 @@
-/**
- * Maintainer AX Gate: L1 Import Purity & Single-Source Symbol Contract.
- *
- * Mechanically enforces:
- * 1. Zero static `node:*` imports in `L1` portable packages (`core`, `router`,
- *    `stream`, and Edge-safe middlewares).
- * 2. Zero duplicate `Symbol.for('nr.th')` or `function hdrBit(` definitions
- *    outside `packages/types/src/trusted-headers.ts`.
- * 3. Positive-control self-tests proving the scanner catches real violations.
- */
-
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

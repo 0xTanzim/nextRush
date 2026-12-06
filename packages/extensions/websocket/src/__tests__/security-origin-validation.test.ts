@@ -1,20 +1,3 @@
-/**
- * @nextrush/websocket - Security: Origin validation on upgrade (CSWSH surface)
- *
- * Part of the `audit-unreviewed-security-surface` investigation (task 6.1/6.2).
- * Confirms the *actual, observed* behavior of `WebSocketServer`'s upgrade path
- * when a cross-site page's `Origin` header is presented, with `allowedOrigins`
- * left at its documented default (`[]`) — the configuration most real
- * deployments start from unless they explicitly opt into a check.
- *
- * Drives a real `net.Socket` HTTP/1.1 upgrade handshake against a real
- * `http.Server` + `WebSocketServer.attach()`, following the same raw-socket
- * driving pattern as
- * `packages/adapters/node/src/__tests__/raw-socket-malformed-request.test.ts`
- * (`http.request()`/`fetch()` both normalize headers a raw socket lets through
- * untouched, and an `Origin` check is exactly the kind of behavior that must be
- * observed at the wire level, not asserted from reading the source).
- */
 import { createServer, type Server } from 'node:http';
 import { connect, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -30,7 +13,6 @@ afterEach(async () => {
   wss = undefined;
 });
 
-/** A minimal, spec-valid WebSocket upgrade request with a caller-supplied Origin. */
 function upgradeRequest(port: number, origin: string | undefined, path = '/'): string {
   const lines = [
     `GET ${path} HTTP/1.1`,
@@ -44,7 +26,6 @@ function upgradeRequest(port: number, origin: string | undefined, path = '/'): s
   return lines.join('\r\n') + '\r\n\r\n';
 }
 
-/** Send a raw upgrade handshake over a real socket; resolve with the status line. */
 function rawUpgrade(port: number, raw: string): Promise<{ statusLine: string; closed: boolean }> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
@@ -65,8 +46,6 @@ function rawUpgrade(port: number, raw: string): Promise<{ statusLine: string; cl
     socket.on('connect', () => socket.write(raw));
     socket.on('data', (chunk: Buffer) => {
       chunks.push(chunk);
-      // The status line is the first line of the response — enough to
-      // distinguish a 101 handshake accept from a 403/404 rejection.
       if (Buffer.concat(chunks).includes('\r\n')) {
         clearTimeout(timer);
         const data = Buffer.concat(chunks).toString('utf8');
@@ -89,7 +68,6 @@ async function startServer(wssInstance: WebSocketServer): Promise<number> {
   httpServer = createServer();
   wss = wssInstance;
   wss.on('/', () => {
-    /* no-op handler — only the handshake outcome is under test */
   });
   await wss.attach(httpServer);
   return new Promise((resolve) => {
@@ -106,13 +84,6 @@ describe('WebSocketServer upgrade — Origin validation (audit-unreviewed-securi
 
     const { statusLine } = await rawUpgrade(port, upgradeRequest(port, 'https://evil.attacker.example'));
 
-    // This is the finding: an arbitrary, attacker-controlled cross-site Origin
-    // is accepted exactly like a same-site Origin, because the default
-    // allowedOrigins: [] means "skip the check entirely" (see verifyOrigin()
-    // in server.ts: `if (this.resolvedOptions.allowedOrigins.length === 0) return true;`).
-    // Compare @nextrush/cors, which requires an explicit, defensive posture
-    // (isOriginSecure + isValidOriginFormat) even before consulting the
-    // allowlist — @nextrush/websocket applies none of that by default.
     expect(statusLine).toContain('101');
   });
 

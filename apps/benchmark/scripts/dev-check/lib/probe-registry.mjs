@@ -1,8 +1,3 @@
-// The correctness probes: one raw HTTP request each, asserting a behaviour that
-// is supposed to hold end-to-end. Data plus one small predicate per probe, kept
-// separate from the stage that runs them so the gate's bookkeeping check can read
-// the registry without starting a server.
-
 import { rawRequest } from './raw-http.mjs';
 
 const parseJson = (r) => {

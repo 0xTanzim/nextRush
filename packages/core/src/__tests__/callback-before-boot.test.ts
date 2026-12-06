@@ -1,16 +1,3 @@
-/**
- * @nextrush/core — calling the request entry point before boot.
- *
- * @remarks
- * `callback()` snapshots the middleware stack, so calling it before `ready()`
- * used to silently omit everything boot contributes: the extension-registered
- * middleware AND the application's own router. Silence is what made the trap
- * invisible — the resulting handler answers 404 for every declared route. These
- * tests pin the two halves of the fix: an application that owns an unmounted
- * router fails loudly and actionably, while an explicitly mounted router (the
- * bring-your-own path) still dispatches without boot.
- */
-
 import type { Context, Router } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
@@ -20,7 +7,6 @@ const routeHandler = (ctx: Context): void => {
   ctx.json({ ok: true });
 };
 
-/** Only `routes()` is reached on this path; the rest of `Router` is irrelevant here. */
 function fakeRouter(): Router {
   return { routes: () => routeHandler } as unknown as Router;
 }

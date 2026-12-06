@@ -1,12 +1,3 @@
-/**
- * @nextrush/helmet - Core middleware implementation
- *
- * Enterprise-grade security headers middleware for NextRush v4.
- * Sets comprehensive HTTP security headers following OWASP recommendations.
- *
- * @packageDocumentation
- */
-
 import { hdrBit, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, type Middleware as NexrushMiddleware } from '@nextrush/types';
 
 import { DEFAULT_CSP_DIRECTIVES, DEFAULT_HSTS_MAX_AGE, HEADERS } from './constants.js';
@@ -49,37 +40,6 @@ function buildClearSiteDataHeader(values: ClearSiteDataValue[]): string {
   return values.map((v) => sanitizeHeaderValue(v)).join(', ');
 }
 
-/**
- * Create Helmet middleware with comprehensive security headers.
- *
- * @param options - Helmet configuration
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { helmet } from '@nextrush/helmet';
- *
- * const app = createApp();
- *
- * // Use default settings
- * app.use(helmet());
- *
- * // Custom configuration
- * app.use(helmet({
- *   contentSecurityPolicy: {
- *     directives: {
- *       'script-src': ["'self'", 'cdn.example.com'],
- *     },
- *   },
- *   hsts: {
- *     maxAge: 31536000,
- *     includeSubDomains: true,
- *     preload: true,
- *   },
- * }));
- * ```
- */
 let cachedDefaultCspHeader: string | undefined;
 
 const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;

@@ -1,4 +1,3 @@
-// Floor: no framework. Deno.serve / Bun.serve / node:http.
 import http from 'node:http';
 const port = Number(process.env.PORT);
 const D = (globalThis as { Deno?: { serve: (o: unknown) => unknown } }).Deno;

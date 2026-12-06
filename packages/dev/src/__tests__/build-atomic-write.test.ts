@@ -6,25 +6,24 @@ describe('Atomic file writes (M4)', () => {
   let testDir: string;
 
   beforeEach(async () => {
-    const fs = await import(/* @vite-ignore */ NODE_FS_PROMISES);
-    const path = await import(/* @vite-ignore */ NODE_PATH);
+    const fs = await import( NODE_FS_PROMISES);
+    const path = await import( NODE_PATH);
 
     testDir = path.join('/tmp', 'nextrush-atomic-' + Date.now());
     await fs.mkdir(testDir, { recursive: true });
   });
 
   afterEach(async () => {
-    const fs = await import(/* @vite-ignore */ NODE_FS_PROMISES);
+    const fs = await import( NODE_FS_PROMISES);
     try {
       await fs.rm(testDir, { recursive: true, force: true });
     } catch {
-      // Ignore
     }
   });
 
   it('should write a file atomically', async () => {
-    const fs = await import(/* @vite-ignore */ NODE_FS_PROMISES);
-    const path = await import(/* @vite-ignore */ NODE_PATH);
+    const fs = await import( NODE_FS_PROMISES);
+    const path = await import( NODE_PATH);
 
     const filePath = path.join(testDir, 'test.txt');
     const content = 'Hello, World!';
@@ -36,8 +35,8 @@ describe('Atomic file writes (M4)', () => {
   });
 
   it('should not leave temp files on success', async () => {
-    const fs = await import(/* @vite-ignore */ NODE_FS_PROMISES);
-    const path = await import(/* @vite-ignore */ NODE_PATH);
+    const fs = await import( NODE_FS_PROMISES);
+    const path = await import( NODE_PATH);
 
     const filePath = path.join(testDir, 'output.js');
     const content = 'console.log("test");';
@@ -50,8 +49,8 @@ describe('Atomic file writes (M4)', () => {
   });
 
   it('should overwrite existing files', async () => {
-    const fs = await import(/* @vite-ignore */ NODE_FS_PROMISES);
-    const path = await import(/* @vite-ignore */ NODE_PATH);
+    const fs = await import( NODE_FS_PROMISES);
+    const path = await import( NODE_PATH);
 
     const filePath = path.join(testDir, 'data.json');
 
@@ -64,14 +63,11 @@ describe('Atomic file writes (M4)', () => {
   });
 
   it('should handle nested directories', async () => {
-    const fs = await import(/* @vite-ignore */ NODE_FS_PROMISES);
-    const path = await import(/* @vite-ignore */ NODE_PATH);
+    const fs = await import( NODE_FS_PROMISES);
+    const path = await import( NODE_PATH);
 
     const nestedPath = path.join(testDir, 'deep', 'nested', 'file.txt');
 
-    // Should NOT fail due to missing directories
-    // (atomic-write doesn't create dirs — caller must)
-    // This test documents the behavior
     const parentDir = path.dirname(nestedPath);
     await fs.mkdir(parentDir, { recursive: true });
 
@@ -82,8 +78,8 @@ describe('Atomic file writes (M4)', () => {
   });
 
   it('should maintain consistency on concurrent writes to different files', async () => {
-    const fs = await import(/* @vite-ignore */ NODE_FS_PROMISES);
-    const path = await import(/* @vite-ignore */ NODE_PATH);
+    const fs = await import( NODE_FS_PROMISES);
+    const path = await import( NODE_PATH);
 
     const file1 = path.join(testDir, 'file1.txt');
     const file2 = path.join(testDir, 'file2.txt');
@@ -101,11 +97,9 @@ describe('Atomic file writes (M4)', () => {
   });
 
   it('should clean up temp files on write error', async () => {
-    const fs = await import(/* @vite-ignore */ NODE_FS_PROMISES);
-    const path = await import(/* @vite-ignore */ NODE_PATH);
+    const fs = await import( NODE_FS_PROMISES);
+    const path = await import( NODE_PATH);
 
-    // Try to write to a path that doesn't have a parent directory
-    // This should fail during write or rename
     const invalidPath = path.join(testDir, 'nonexistent', 'dir', 'file.txt');
 
     try {

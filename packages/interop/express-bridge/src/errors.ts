@@ -1,16 +1,5 @@
-/**
- * @nextrush/express-bridge - Bridge error classes
- *
- * Every bridge failure is a {@link NextRushError} subclass with a stable
- * `code`, `status: 500`, and `expose: false` — install/fix text is a
- * developer aid and must never serialize to a client response.
- *
- * @packageDocumentation
- */
-
 import { NextRushError } from '@nextrush/errors';
 
-/** The docs anchor for the compatibility surface. */
 const SURFACE_DOCS = 'https://nextrush.dev/docs/reference/express-bridge#surface';
 
 /**

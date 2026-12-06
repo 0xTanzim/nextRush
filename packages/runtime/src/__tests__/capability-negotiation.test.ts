@@ -1,25 +1,12 @@
-/**
- * @nextrush/runtime - Capability Negotiation Tests (runtime-capability-negotiation)
- *
- * The negotiation contract: capability code queries `RuntimeCapabilities` and
- * either uses a capability, degrades, or refuses. Unknown runtimes are answered
- * by feature-probing, never a blanket all-false matrix.
- *
- */
-
 import { describe, expect, it } from 'vitest';
 import { capabilitiesFor } from '../detection.js';
 
 describe('unknown-runtime probing (2.4)', () => {
   it('probes Web-platform globals rather than reporting all-false', () => {
     const caps = capabilitiesFor('unknown');
-    // In the Node test env the Web globals exist, so fetch/webStreams/crypto
-    // probe true — proving the fallback feature-detects instead of disabling
-    // everything on an unrecognized-but-capable runtime.
     expect(caps.fetch).toBe(true);
     expect(caps.webStreams).toBe(true);
     expect(caps.cryptoSubtle).toBe(true);
-    // Cannot be probed without importing node:*, so stay conservative-false.
     expect(caps.nodeStreams).toBe(false);
     expect(caps.fileSystem).toBe(false);
   });
@@ -41,7 +28,6 @@ describe('transport capability flags are present (secureServing, http2)', () => 
     expect(edgeCaps.http2).toBe(false);
     expect(edgeCaps.secureServing).toBe(false);
 
-    // Node now reports true after TLS/HTTP2 implementation.
     const nodeCaps = capabilitiesFor('node');
     expect(nodeCaps.secureServing).toBe(true);
     expect(nodeCaps.http2).toBe(true);

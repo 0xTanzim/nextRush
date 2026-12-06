@@ -1,28 +1,11 @@
-/**
- * @nextrush/websocket - Type Definitions
- *
- * Clean, minimal types for WebSocket functionality.
- *
- * @packageDocumentation
- */
-
 import type { IncomingMessage } from 'node:http';
 
-/**
- * Maximum room name length to prevent memory exhaustion attacks
- */
 export const MAX_ROOM_NAME_LENGTH = 256;
 
 export const DEFAULT_MAX_ROOMS_PER_CONNECTION = 100;
 
-/**
- * WebSocket ready state: OPEN
- */
 export const WS_READY_STATE_OPEN = 1;
 
-/**
- * WebSocket connection representing a single client
- */
 export interface WSConnection {
   readonly id: string;
 
@@ -30,12 +13,10 @@ export interface WSConnection {
 
   readonly isOpen: boolean;
 
-  /** Original HTTP request that initiated the upgrade */
   readonly request: IncomingMessage;
 
   send(data: string | Buffer): void;
 
-  /** Send JSON data (automatically stringified) */
   json(data: unknown): void;
 
   close(code?: number, reason?: string): void;
@@ -48,10 +29,8 @@ export interface WSConnection {
 
   getRooms(): string[];
 
-  /** Broadcast to a room (excluding self) */
   broadcast(room: string, data: string | Buffer): void;
 
-  /** Broadcast JSON to a room (excluding self) */
   broadcastJson(room: string, data: unknown): void;
 
   on(event: 'message', handler: (data: string | Buffer) => void): void;

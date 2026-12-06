@@ -1,11 +1,3 @@
-/**
- * True Lambda Function URL response-streaming tests (5a.1).
- *
- * Proves the streaming handler writes chunks INCREMENTALLY (one write per
- * produced chunk, not one buffered blob) and sends status/headers via
- * `awslambda.HttpResponseStream.from`, using a mock `awslambda` global.
- */
-
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import {
@@ -65,10 +57,9 @@ describe('createLambdaStreamingHandler (5a.1 true streaming)', () => {
     const handler = createLambdaStreamingHandler(app);
     await handler(v2('/stream'), responseStream);
 
-    expect(streamifyUsed).toBe(true); // wrapped with streamifyResponse when the global is present
+    expect(streamifyUsed).toBe(true);
     expect(meta?.statusCode).toBe(200);
     expect(meta?.headers?.['content-type']).toContain('text/plain');
-    // Two separate writes prove incremental streaming — a buffered path would be one blob.
     expect(chunks).toEqual(['alpha', 'beta']);
     expect(ended).toBe(true);
   });

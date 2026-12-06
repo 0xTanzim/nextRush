@@ -39,9 +39,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
           {page.data.package}
         </code>
       ) : null}
-      {/* Page actions live top-right beside the title — one toolbar, anchored to what
-          it acts on (this page). A second copy at the page foot read as duplicated and
-          left readers asking "what am I copying, and why twice?" (proximity + recognition). */}
+
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <DocsTitle>{page.data.title}</DocsTitle>
         <div className="not-prose flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-[var(--color-fd-border)] bg-[color-mix(in_srgb,var(--color-fd-muted)_45%,var(--color-fd-card))] p-0.5">
@@ -61,7 +59,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
       <DocsBody>
         <MDX
           components={getMDXComponents({
-            // this allows you to link to other pages with relative file paths
+
             a: createRelativeLink(source, page),
           })}
         />
@@ -86,11 +84,7 @@ export async function generateMetadata(props: PageProps<'/docs/[[...slug]]'>): P
     title: page.data.title,
     description: page.data.description,
     alternates: {
-      // English is the only shipped locale today (design.md D8 — i18n-ready, not
-      // i18n-complete); `en` + `x-default` is the correct minimal hreflang baseline
-      // for a single-locale site, and the shape a future locale extends rather than
-      // introduces from scratch. hideLocale: 'default-locale' in lib/i18n.ts means
-      // this canonical path never gains an /en prefix.
+
       canonical: toAbsoluteUrl(canonicalPath),
       languages: {
         en: toAbsoluteUrl(canonicalPath),

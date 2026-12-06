@@ -1,19 +1,3 @@
-/**
- * @nextrush/helmet - Security Headers Middleware
- *
- * Enterprise-grade security headers middleware for NextRush v4.
- * Sets comprehensive HTTP headers following OWASP recommendations.
- *
- * @security Features:
- * - Content Security Policy with nonce support
- * - HSTS with preload validation
- * - Permissions-Policy with type-safe features
- * - Input validation and sanitization
- * - Header injection prevention
- *
- * @packageDocumentation
- */
-
 export { helmet } from './middleware.js';
 export default helmet;
 import { helmet } from './middleware.js';

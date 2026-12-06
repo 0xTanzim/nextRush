@@ -1,12 +1,3 @@
-/**
- * @nextrush/core - Adversarial Deep Nesting & Route Conflicts Verification
- *
- * Empirical challenger test suite verifying:
- * 1. Deep Nesting: Multi-prefix sub-routers nested across multiple levels in Application.
- * 2. Parameter Extraction & Wildcards: Parameter binding and path scoping across all mounted prefixes.
- * 3. Route Conflicts & Guards: Validation guards, false-conflict resistance, and prefix deduplication.
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Application, Routable } from '../application';
@@ -89,7 +80,6 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
 
   describe('1. Deep Nesting with Multi-Prefix Mounting in Application', () => {
     it('dispatches requests across 3-level deep hierarchy where all levels use multi-prefixes', async () => {
-      // Level 3 (leaf)
       const leafRouter = createNestedRouter();
       const handlerCalls: string[] = [];
 
@@ -98,15 +88,12 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
         ctx.json({ ok: true, scopedPath: ctx.path });
       });
 
-      // Level 2 (child) - mounts leaf at 2 prefixes
       const childRouter = createNestedRouter();
       childRouter.mount(['/sub1', '/sub2'], leafRouter);
 
-      // Level 1 (parent) - mounts child at 2 prefixes
       const parentRouter = createNestedRouter();
       parentRouter.mount(['/tenantA', '/tenantB'], childRouter);
 
-      // Level 0 (app) - mounts parent at 2 prefixes
       app.route(['/api', '/v1'], parentRouter);
 
       const dispatch = app.callback();
@@ -124,13 +111,11 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
             await dispatch(ctx);
 
             expect(ctx.json).toHaveBeenCalledWith({ ok: true, scopedPath: '/action' });
-            // Path must be restored to original full path after dispatch completes
             expect(ctx.path).toBe(fullPath);
           }
         }
       }
 
-      // Total 8 combinations dispatched
       expect(handlerCalls).toHaveLength(8);
       for (const call of handlerCalls) {
         expect(call).toBe('/action');
@@ -155,12 +140,10 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
       const fullPath = '/api/p1/c2/crash';
       const ctx = createMockContext({ path: fullPath, url: fullPath });
 
-      // app.callback() catches error, writes default 500 response, and settles
       await dispatch(ctx);
 
       expect(ctx.status).toBe(500);
 
-      // Crucial invariant: finally block must restore ctx.path back to fullPath even on error
       expect(ctx.path).toBe(fullPath);
     });
 
@@ -191,11 +174,9 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
 
   describe('2. Parameter Extraction & Path Scoping across Multi-Prefixes', () => {
     it('correctly isolates scoped path and binds extracted parameters across multi-prefix mounts', async () => {
-      // Create a router that simulates parameter extraction
       const paramRouter: Routable = {
         routes(): Middleware {
           return async (ctx, next) => {
-            // Path incoming is scoped (e.g. /users/42)
             const match = /^\/users\/([^/]+)$/.exec(ctx.path);
             if (match && match[1]) {
               ctx.params = { ...ctx.params, id: match[1] };
@@ -320,7 +301,6 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
           },
         };
 
-        // All of these normalize to '/api'
         app.route(['/api', '/api/', '//api', '/api//', 'api'], router);
 
         const dispatch = app.callback();
@@ -328,7 +308,6 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
 
         await dispatch(ctx);
 
-        // Due to deduplication in app.route, the prefix middleware must only run once
         expect(handlerCallCount).toBe(1);
       });
 

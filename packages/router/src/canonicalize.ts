@@ -1,88 +1,30 @@
-/**
- * @nextrush/router - Canonical Request Path
- *
- * The single normalization owner (RFC-029): every consumer that needs to know
- * "what path does the router treat this request as" — the router's own match,
- * a mounted-router prefix test, a CSRF exclude-path match, an adapter's
- * published `ctx.path` — calls {@link canonicalizePath} instead of hand-rolling
- * its own fold/collapse/strip, so there is exactly one definition of "the same
- * path" across the framework (SEC-02, SEC-09, SEC-15).
- *
- * @see docs/RFC/request-data/029-canonical-request-path.md
- * @packageDocumentation
- */
-
 import { collapseAndStrip, isProvablyLowerAscii } from './matching';
 
-/**
- * The two strings one canonicalization pass yields.
- *
- * A request path answers two different questions — "which route is this?" and
- * "what values did the client write?" — and folding case is only correct for
- * the first. Folding the second changes the data a handler acts on, so both
- * strings come from the same pass: a matching decision and a bound value can
- * never describe different requests.
- */
 export interface CanonicalPaths {
-  /**
-   * The canonical path: query-stripped, dot-segment-free, case-folded (unless
-   * `caseSensitive`), slash-collapsed, trailing-slash-stripped per `strict`.
-   * This is the string matching and every path-policy decision use.
-   */
   readonly path: string;
-  /**
-   * The same query-stripped, slash-collapsed, trailing-slash-stripped path with
-   * the request's own casing preserved — the string parameter and wildcard
-   * values are extracted from. The identical segment and separator structure as
-   * {@link path}, so segment N of one is segment N of the other.
-   *
-   * It is the same string value as {@link path} whenever no folding occurred, so
-   * the common all-lowercase request allocates no second path.
-   */
   readonly valuePath: string;
 }
 
-/** Result of {@link canonicalizePath}. */
 export interface CanonicalPathResult extends CanonicalPaths {
-  /**
-   * `true` when the path contains a `.`/`..` segment, in any percent-encoded
-   * spelling of one. A dot segment is rejected outright (400), never resolved —
-   * resolving it locally would diverge from how a front-end proxy already
-   * resolved (or didn't resolve) the same segment before forwarding, reopening
-   * the desync this RFC closes.
-   */
   readonly rejected: boolean;
 }
 
-const DOT = 0x2e; // '.'
-const SLASH = 0x2f; // '/'
-const PERCENT = 0x25; // '%'
-const HEX_TWO = 0x32; // '2'
-const LOWER_E = 0x65; // 'e'
-const UPPER_E = 0x45; // 'E'
+const DOT = 0x2e;
+const SLASH = 0x2f;
+const PERCENT = 0x25;
+const HEX_TWO = 0x32;
+const LOWER_E = 0x65;
+const UPPER_E = 0x45;
 
-/** Maximum segment depth handled by the stack-free 1-pass fast classifier. */
 export const MAX_FAST_SEGMENTS = 32;
 
-/**
- * Module-level scratch segment offset tables populated by {@link classifyAndSplit}.
- * @internal
- */
 export const SEG_STARTS = new Int32Array(MAX_FAST_SEGMENTS);
 export const SEG_ENDS = new Int32Array(MAX_FAST_SEGMENTS);
 
-/**
- * Guarded 1-pass ASCII path classifier and segment splitter returning packed Smi
- * `(segCount << 2) | cls`:
- * - `cls === 0`: fall back to `canonicalizePath`
- * - `cls === 1`: exact lowercase/caseSensitive ASCII (including `_` and `-`)
- * - `cls === 2`: `!caseSensitive` printable-safe ASCII containing `[A-Z]`
- * @internal
- */
 export function classifyAndSplit(path: string, caseSensitive: boolean): number {
   const len = path.length;
   if (len === 0 || path.charCodeAt(0) !== SLASH) return 0;
-  if (len === 1) return 1; // segCount = 0, cls = 1
+  if (len === 1) return 1;
   if (path.charCodeAt(len - 1) === SLASH) return 0;
 
   let segCount = 0;
@@ -125,11 +67,6 @@ export function classifyAndSplit(path: string, caseSensitive: boolean): number {
   return (segCount << 2) | cls;
 }
 
-/**
- * Populate {@link SEG_STARTS}/{@link SEG_ENDS} for an already-canonicalized path so
- * slow-path canonical dispatch still enters DOD lookup. Returns `-1` if bounds overflow.
- * @internal
- */
 export function splitCanonicalSegments(path: string): number {
   const len = path.length;
   if (len <= 1) return len === 1 && path.charCodeAt(0) === SLASH ? 0 : -1;
@@ -151,18 +88,8 @@ export function splitCanonicalSegments(path: string): number {
   return -1;
 }
 
-/** The longest spelling of a dot segment is `%2e%2e`; anything longer is content. */
 const MAX_DOT_SEGMENT_LENGTH = 6;
 
-/**
- * True when one component decodes to exactly one or two dots.
- *
- * `%2e`/`%2E` is the only escape decoded. `%2f`/`%5c` are deliberately left
- * alone: treating them as separators would invent a component boundary the
- * receiving stack never had, and a double-encoded `%252e` is the literal text
- * of a file name rather than a dot. Any other character means the component is
- * content, so the scan stops there.
- */
 function isDotComponent(path: string, start: number, end: number): boolean {
   let dots = 0;
   let i = start;
@@ -190,21 +117,6 @@ function isDotComponent(path: string, start: number, end: number): boolean {
   return dots === 1 || dots === 2;
 }
 
-/**
- * True when `path` (already query-stripped) contains a `.` or `..` segment — a
- * component that decodes to exactly `.` or `..` between slash boundaries (or at
- * the start/end of the string). A single linear scan, no backtracking regex
- * (task 3.5): each character is visited at most once, so a pathological input
- * cannot degrade to worse than O(n).
- *
- * Every spelling is matched, not just the literal one. A client can write the
- * same component as `.`, `%2e`, `.%2e`, `%2e.` or `%2e%2e`, and a receiving
- * stack above the router may well decode one of them; matching only the literal
- * form would leave the rejection bypassable by re-spelling the path.
- *
- * A dot as filename content (`archive.tar.gz`, `..hidden.txt`) is NOT a dot
- * segment — only a component whose entire decoded text is `.` or `..` counts.
- */
 export function hasDotSegment(path: string): boolean {
   const len = path.length;
   let segStart = 0;
@@ -230,55 +142,11 @@ export function hasDotSegment(path: string): boolean {
   return false;
 }
 
-/**
- * Single-entry memo for {@link canonicalizePath}.
- *
- * Exists because a request falling through N prefix mounts asks for the
- * canonical form of the *same* path N times, once per mount — the O(mounts)
- * term that made a 10-module app spend most of its dispatch time deciding which
- * mount to enter. Each call also allocated its own result object, so the memo
- * removes an allocation as well as three string scans.
- *
- * Safe to share the result across callers: {@link CanonicalPathResult} declares
- * every field `readonly`, and no caller mutates it (verified across all three
- * call sites — the mount test, the router's own dispatch, and the adapter).
- * Keyed on all three inputs, so two routers with different `caseSensitive` or
- * `strict` options can never read each other's answer. A single entry means
- * interleaved requests simply miss rather than getting a wrong answer.
- *
- * This is a pure-function memo, not shared state: it cannot make
- * `canonicalizePath` return anything other than what recomputing would return.
- */
 let memoTarget: string | undefined = undefined;
 let memoCaseSensitive = false;
 let memoStrict = false;
 let memoResult: CanonicalPathResult = { rejected: false, path: '/', valuePath: '/' };
 
-/**
- * Canonicalize a raw request target into the one path value every consumer
- * (router match, mount-prefix test, CSRF exclude match, published `ctx.path`)
- * treats as "this request's path" (RFC-029).
- *
- * Order: strip the query string, reject a dot segment before any further
- * normalization (a dot segment is a request-shape violation, not something to
- * fold case on first), then fold case (unless `caseSensitive`) and collapse
- * structure exactly as {@link import('./matching').normalizePathForMatch} does
- * — this function IS that normalization, extended with dot-segment rejection
- * and made a public, adapter-facing entry point.
- *
- * Callers receive both forms of the path ({@link CanonicalPaths}): `path` for
- * matching and path-policy decisions, `valuePath` for the values a handler is
- * given. A caller that publishes `ctx.path` publishes `path`; a caller that
- * matches supplies both, so the matcher never has to re-derive either.
- *
- * The most recent result is memoized; see the note above the memo fields for
- * why that is sound. Treat the returned object as immutable.
- *
- * @param rawTarget - The raw request target, may include a query string.
- * @param caseSensitive - Router case-sensitivity option.
- * @param strict - Router strict-trailing-slash option.
- */
-/** Decode safe non-reserved `%XX` in a segment (preserving `.`, `..`, `/`, `\`). @internal */
 export function safeDecodeSegmentAlias(seg: string): string | undefined {
   if (!seg.includes('%')) return undefined;
   try {
@@ -295,7 +163,6 @@ export function safeDecodeSegmentAlias(seg: string): string | undefined {
   }
 }
 
-/** Issue #82: derive primary encodeURI/decoded alias for a static segment or path. @internal */
 export function uriAliasFor(value: string, caseSensitive: boolean): string | undefined {
   for (let i = 0; i < value.length; i++) {
     if (value.charCodeAt(i) > 0x7f) {
@@ -332,10 +199,6 @@ export function canonicalizePath(
     const queryIdx = rawTarget.indexOf('?');
     const path = queryIdx === -1 ? rawTarget : rawTarget.slice(0, queryIdx);
 
-    // One fold decision, at most two structural passes: when `path` is provably
-    // case-stable the folded and preserved forms are the same string, so the value
-    // path costs nothing — the common all-lowercase request allocates no second
-    // path, which is what makes this affordable on every request.
     const caseStable = caseSensitive || isProvablyLowerAscii(path);
     const canonicalPath = caseStable
       ? collapseAndStrip(path, strict)

@@ -1,11 +1,3 @@
-/**
- * @nextrush/dev - Runtime Module Exports
- *
- * Re-exports all runtime detection and cross-runtime utilities.
- *
- * @packageDocumentation
- */
-
 export {
   detectRuntime,
   exitProcess,
@@ -35,7 +27,6 @@ export {
   writeFile,
 } from './fs.js';
 
-// Node.js module constants for Deno compatibility
 export {
   NODE_CHILD_PROCESS,
   NODE_FS,

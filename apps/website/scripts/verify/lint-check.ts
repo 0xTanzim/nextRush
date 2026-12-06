@@ -1,24 +1,3 @@
-/**
- * Check 3 — Lint check.
- *
- * Three independent rules, all sourced from
- * `.kiro/steering/docs-standards.instructions.md`:
- *
- *  1. forbidden-words   — marketing/hedge words banned in prose (code blocks
- *                          and inline code are excluded before scanning).
- *  2. heading-intent     — generic, structure-not-intent H2/H3 headings
- *                          ("Details", "Overview", "More Information", ...).
- *  3. import-style       — code examples importing from the deprecated
- *                          `@nextrush/decorators` / `@nextrush/controllers`
- *                          packages instead of the consolidated `nextrush/class`.
- *
- * LIMITATION: import-style only flags import STATEMENTS textually — it does
- * not resolve whether the import is inside a "before" side of a migration
- * guide's before/after comparison (where showing the deprecated import is the
- * point). Migration/deprecation pages should expect findings here; that is
- * signal to be reviewed by a human, not a hard gate for those specific pages.
- */
-
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractCodeBlocks, readMdxDocs, stripCode, type MdxDoc } from './lib/fs-walk.js';
@@ -29,10 +8,6 @@ export interface LintFinding {
   rule: 'forbidden-words' | 'heading-intent' | 'import-style';
   message: string;
 }
-
-// ---------------------------------------------------------------------------
-// Rule 1 — forbidden words
-// ---------------------------------------------------------------------------
 
 export const FORBIDDEN_WORDS = [
   'simply',
@@ -73,10 +48,6 @@ function checkForbiddenWords(doc: MdxDoc): LintFinding[] {
   return findings;
 }
 
-// ---------------------------------------------------------------------------
-// Rule 2 — heading intent
-// ---------------------------------------------------------------------------
-
 const GENERIC_HEADINGS = new Set(
   [
     'details',
@@ -111,10 +82,6 @@ function checkHeadingIntent(doc: MdxDoc): LintFinding[] {
   return findings;
 }
 
-// ---------------------------------------------------------------------------
-// Rule 3 — import style (deprecated packages)
-// ---------------------------------------------------------------------------
-
 const DEPRECATED_IMPORT_RE = /from\s+['"](@nextrush\/(?:decorators|controllers))['"]/g;
 
 function checkImportStyle(doc: MdxDoc): LintFinding[] {
@@ -135,10 +102,6 @@ function checkImportStyle(doc: MdxDoc): LintFinding[] {
   }
   return findings;
 }
-
-// ---------------------------------------------------------------------------
-// Orchestration
-// ---------------------------------------------------------------------------
 
 export function checkLint(contentRoot: string, docs: MdxDoc[] = readMdxDocs(contentRoot)): LintFinding[] {
   const findings: LintFinding[] = [];

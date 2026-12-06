@@ -27,11 +27,6 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
     };
   }
 
-  /**
-   * Validate an event name.
-   * @throws {TypeError} If event name is invalid
-   * @throws {RangeError} If event name exceeds maximum length
-   */
   private validateEventName(event: string): void {
     if (typeof event !== 'string' || event.length === 0) {
       throw new TypeError('Event name must be a non-empty string');
@@ -43,83 +38,22 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
     }
   }
 
-  /**
-   * Subscribe to an event.
-   *
-   * @param event - Event name
-   * @param handler - Handler function
-   * @returns Unsubscribe function
-   *
-   * @example
-   * ```typescript
-   * const unsubscribe = events.on('user:created', (data) => {
-   *   console.log('User created:', data);
-   * });
-   *
-   * // Later: unsubscribe
-   * unsubscribe();
-   * ```
-   */
   on<K extends EventNames<T>>(event: K, handler: EventHandler<T[K]>): Unsubscribe {
     return this.addHandler(event, handler, false, false);
   }
 
-  /**
-   * Subscribe to an event once (auto-unsubscribes after first call).
-   *
-   * @param event - Event name
-   * @param handler - Handler function
-   * @returns Unsubscribe function
-   *
-   * @example
-   * ```typescript
-   * events.once('app:ready', () => {
-   *   console.log('App is ready!');
-   * });
-   * ```
-   */
   once<K extends EventNames<T>>(event: K, handler: EventHandler<T[K]>): Unsubscribe {
     return this.addHandler(event, handler, true, false);
   }
 
-  /**
-   * Subscribe to an event, prepending to the handler list.
-   * The handler will be called before other handlers.
-   *
-   * @param event - Event name
-   * @param handler - Handler function
-   * @returns Unsubscribe function
-   */
   prepend<K extends EventNames<T>>(event: K, handler: EventHandler<T[K]>): Unsubscribe {
     return this.addHandler(event, handler, false, true);
   }
 
-  /**
-   * Subscribe to an event once, prepending to the handler list.
-   *
-   * @param event - Event name
-   * @param handler - Handler function
-   * @returns Unsubscribe function
-   */
   prependOnce<K extends EventNames<T>>(event: K, handler: EventHandler<T[K]>): Unsubscribe {
     return this.addHandler(event, handler, true, true);
   }
 
-  /**
-   * Unsubscribe a handler from an event.
-   *
-   * @param event - Event name
-   * @param handler - Handler function to remove
-   *
-   * @example
-   * ```typescript
-   * const handler = (data) => console.log(data);
-   * events.on('user:created', handler);
-   *
-   * // Later: unsubscribe
-   * events.off('user:created', handler);
-   * ```
-   */
   off<K extends EventNames<T>>(event: K, handler: EventHandler<T[K]>): void {
     const handlers = this.handlers.get(event);
     if (!handlers) return;
@@ -327,12 +261,6 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
     }
   }
 
-  /**
-   * Get the number of listeners for an event.
-   *
-   * @param event - Event name (optional, returns total if omitted)
-   * @returns Listener count
-   */
   listenerCount(event?: string): number {
     if (event !== undefined) {
       return this.handlers.get(event)?.size ?? 0;
@@ -345,11 +273,6 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
     return total;
   }
 
-  /**
-   * Remove all listeners for an event or all events.
-   *
-   * @param event - Event name (optional, clears all if omitted)
-   */
   clear(event?: string): void {
     if (event !== undefined) {
       if (this.handlers.delete(event)) {
@@ -373,12 +296,6 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
     return Array.from(handlers).map((entry) => entry.handler as EventHandler<T[K]>);
   }
 
-  /**
-   * Check if an event has listeners.
-   *
-   * @param event - Event name (optional, checks any if omitted)
-   * @returns True if listeners exist
-   */
   hasListeners(event?: string): boolean {
     if (event !== undefined) {
       return (this.handlers.get(event)?.size ?? 0) > 0;
@@ -386,13 +303,6 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
     return this.handlers.size > 0;
   }
 
-  /**
-   * Set the maximum number of listeners per event before warning.
-   *
-   * @param n - Maximum listeners (0 = unlimited, no warnings)
-   * @returns This emitter for chaining
-   * @throws {RangeError} If n is not a non-negative integer
-   */
   setMaxListeners(n: number): this {
     if (!Number.isInteger(n) || n < 0) {
       throw new RangeError('maxListeners must be a non-negative integer');
@@ -425,7 +335,6 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
     const entry: HandlerEntry<D> = { handler, once };
 
     if (prepend) {
-      // Create new Set with entry first, then existing handlers
       const newHandlers = new Set<HandlerEntry>();
       newHandlers.add(entry as HandlerEntry);
       for (const existing of handlers) {
@@ -483,26 +392,21 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
           console.error(`[nextrush/events] Handler error for '${event}':`, err);
         }
       } else {
-        // Collect errors for AggregateError
         errors.push(err);
       }
     }
   }
 
-  /**
-   * Check if an event name matches a pattern.
-   * Supports wildcards at the end (e.g., 'user:*').
-   */
   private matchesPattern(event: string, pattern: string): boolean {
     if (pattern === event || pattern === WILDCARD) {
-      return false; // Already handled
+      return false;
     }
 
     if (!pattern.endsWith(':*')) {
       return false;
     }
 
-    const prefix = pattern.slice(0, -1); // Remove trailing '*'
+    const prefix = pattern.slice(0, -1);
     return event.startsWith(prefix);
   }
 }

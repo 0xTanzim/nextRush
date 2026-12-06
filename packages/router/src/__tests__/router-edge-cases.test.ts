@@ -1,10 +1,3 @@
-/**
- * @nextrush/router - Edge Case Tests
- *
- * Comprehensive tests for edge cases, special characters,
- * unicode, overlapping routes, and performance scenarios.
- */
-
 import type { Context, RouteHandler } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
@@ -206,7 +199,6 @@ describe('Router Edge Cases', () => {
       router.get('/api/*', apiHandler);
       router.get('/*', catchAllHandler);
 
-      // More specific wildcard wins
       expect(router.match('GET', '/api/anything')?.handler).toBe(apiHandler);
       expect(router.match('GET', '/other/path')?.handler).toBe(catchAllHandler);
     });
@@ -225,8 +217,6 @@ describe('Router Edge Cases', () => {
 
     it('should normalize multiple slashes', () => {
       router.get('/api/users', vi.fn());
-      // Double slashes are normalized - this is the correct behavior
-      // Most web servers normalize //api//users to /api/users
       expect(router.match('GET', '/api//users')).not.toBeNull();
     });
 

@@ -1,23 +1,4 @@
 #!/usr/bin/env node
-/**
- * NextRush docs verification harness — `pnpm docs:verify`.
- *
- * Runs all 4 checks (see README section "Verification harness" for the full
- * writeup of what each one does and its limitations) and prints one
- * consolidated report. Exit code is 0 only if every check has zero findings;
- * this is what CI should gate a docs PR on (PLAN.md T2 / T22).
- *
- * Checks:
- *   1. link-check        — internal /docs/* links resolve to a real page
- *   2. compile-check      — sampled ts/typescript code blocks typecheck for real
- *   3. lint-check          — forbidden words, generic headings, deprecated imports
- *   4. reference-match    — hand-written signatures exist in source (name-only, static)
- *   5. i18n-freshness      — localized pages older than their English source (stub until
- *                            a non-default locale is configured — see design.md D8)
- *   6. token-check         — no raw hex in components, no hand-set --color-fd-*, no blue rush
- *   7. token-values        — live global.css token values match DESIGN/TOKENS.md (orange spec)
- */
-
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkLinks } from './link-check.js';

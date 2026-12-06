@@ -1,38 +1,6 @@
-/**
- * @nextrush/adapter-bun - Context Implementation
- *
- * Bun-specific Context implementation using Web Request/Response APIs.
- *
- * @remarks
- * Extends the shared {@link WebContextBase} (F-08, ADR-0010), which owns the
- * response-building logic (json/send/html/redirect/set/getResponse and body
- * suppression, composed from {@link WebResponseBuilder}), the lazy `raw`/
- * `signal`/`triggerTimeout`, the streaming methods, and
- * `get`/`next`/`throw`/`assert` — defined once across the Web adapters rather
- * than copy-pasted per runtime. This file supplies only what is genuinely
- * Bun-specific: resolving `ip` from `server.requestIP()`.
- *
- * @packageDocumentation
- */
-
 import { getClientIp, getRuntime, WebContextBase, type WebStreamRunners } from '@nextrush/runtime';
 import type { ProxyTrust } from '@nextrush/types';
 
-/**
- * Bun Context implementation
- *
- * @remarks
- * Uses Bun's native Web Request/Response APIs for optimal performance.
- * The response is built internally (via the inherited {@link WebResponseBuilder}
- * composition) and returned via `getResponse()`.
- *
- * @example
- * ```typescript
- * const ctx = new BunContext(request);
- * ctx.json({ message: 'Hello from Bun!' });
- * const response = ctx.getResponse();
- * ```
- */
 let cachedBunStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;
 const BUN_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
   (cachedBunStreams ??= import('@nextrush/stream').then(
@@ -195,9 +163,7 @@ export class BunContext extends WebContextBase {
         }
         try {
           ctrl?.close();
-        } catch {
-          // Already closed by consumer.
-        }
+        } catch {}
         resolveFinish?.();
       },
       error: (err: unknown): void => {
@@ -209,9 +175,7 @@ export class BunContext extends WebContextBase {
         }
         try {
           ctrl?.close(err);
-        } catch {
-          // Already closed by consumer.
-        }
+        } catch {}
         resolveFinish?.();
       },
       drive: async (run: () => Promise<void>, onCancel: () => void): Promise<void> => {
@@ -229,16 +193,6 @@ export class BunContext extends WebContextBase {
   }
 }
 
-/**
- * Create a new BunContext
- *
- * @param request - Web API Request object
- * @param clientIp - The client address, or a resolver called on the first `ctx.ip` read
- * @param proxy - Proxy-trust policy for client-address resolution
- * @param server - Platform server reference; when supplied (and `clientIp` is not),
- *   `ctx.ip` resolves from `server.requestIP` on the first read with no per-request closure
- * @returns BunContext instance
- */
 export function createBunContext(
   request: Request,
   clientIp?: string | (() => string),

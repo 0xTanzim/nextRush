@@ -360,7 +360,6 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
         ping() { return { ok: true }; }
       }
 
-      // Mutually referencing modules via late metadata wiring (simulating circular imports)
       class ModA {}
       class ModB {}
       Module({ imports: [ModB], providers: [ModASvc], exports: [ModASvc] })(ModA);
@@ -703,7 +702,6 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
       class RootMod {}
 
       const { app } = createHarness();
-      // Must NOT silently overwrite ModA's private DB_URL with ModB's!
       expect(() => registerModule(app, RootMod)).toThrow();
     });
 
@@ -805,7 +803,6 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
       });
       expect(reg.container.resolveAll(PLUGINS)).toEqual(['p1', 'p2']);
 
-      // Legacy nested `{ provide, provider: { useValue } }` MUST be hard-rejected
       const { app: badApp1 } = createHarness();
       expect(() =>
         registerControllers(badApp1, [], {
@@ -820,7 +817,6 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
         expect((err as ClassError).code).toBe('CLASS_INVALID_PROVIDER');
       }
 
-      // Malformed provider with both useValue and useClass MUST be rejected
       const { app: badApp2 } = createHarness();
       try {
         registerControllers(badApp2, [], {
@@ -886,7 +882,6 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
         );
       };
 
-      // Also test defineController with metadata + createParamDecorator
       const CurrentTenant = createParamDecorator<string>((headerName, ctx) =>
         ctx.get?.(headerName) ?? 'none',
       );
@@ -922,13 +917,11 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
         guards: [],
       });
 
-      // Verify compiled metadataKeys exposed for introspection
       const secretRoute = reg.graph.routes.find((r) => r.key === 'GET /admin-rbac/secret')!;
       expect(secretRoute.metadataKeys).toContain('__proto__');
       expect(secretRoute.metadataKeys).toContain('constructor');
       expect(({} as Record<string, unknown>)['safe-proto-val']).toBeUndefined();
 
-      // Verify sibling inheritance did NOT bleed AdminRbacCtrl's 'admin' role into GuestRbacCtrl
       const results = await Promise.all(
         Array.from({ length: 30 }, async (_, i) => {
           const isAdmin = i % 3 === 0;
@@ -966,14 +959,12 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
         expect(r.defStatus).toBe(r.expectedDef);
       }
 
-      // Direct verification of prototype-pollution keys inside guard context
       const { app: pApp, routes: pRoutes } = createHarness();
       registerControllers(pApp, [AdminRbacCtrl], { guards: [protoGuard] });
       const pCtx = makeCtx({ headers: { 'x-role': 'admin' } });
       await pRoutes.get('GET /admin-rbac/secret')!(pCtx);
       expect(pCtx._jsonCalls[0]).toEqual({ status: 200, body: { secret: true } });
 
-      // Stage 3 decorator metadata flow + Map metadata in defineController
       const s3Meta: Record<PropertyKey, unknown> = {};
       class Stage3MetaCtrl {
         ping() {
@@ -1099,7 +1090,6 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
       expect(ctxA._jsonCalls[0]?.body).toEqual({ id: 1 });
       expect(ctxB._jsonCalls[0]?.body).toEqual({ id: 1 });
 
-      // Cross-call duplicate route on the same app MUST throw DuplicateRouteError!
       expect(() => registerControllers(app, [DupCtrl])).toThrow(DuplicateRouteError);
     });
   });

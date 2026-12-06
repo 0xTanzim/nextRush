@@ -10,22 +10,6 @@ interface TypeTableProps {
   types: Record<string, TypeDefinition>;
 }
 
-/**
- * TypeTable - Display API type definitions in a readable table format
- *
- * @example
- * ```mdx
- * <TypeTable
- *   title="Context Properties"
- *   types={{
- *     method: { type: 'HttpMethod', description: 'HTTP request method' },
- *     path: { type: 'string', description: 'Request path' },
- *     params: { type: 'Record<string, string>', description: 'Route parameters', optional: true },
- *     query: { type: 'Record<string, string>', description: 'Query parameters', default: '{}' },
- *   }}
- * />
- * ```
- */
 export function TypeTable({ title, types }: TypeTableProps) {
   const entries = Object.entries(types);
 

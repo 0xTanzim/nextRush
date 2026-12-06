@@ -1,10 +1,3 @@
-/**
- * Unified, declarative Benchmark Configuration & AX Self-Description Schema.
- *
- * Precedence: CLI flags > NR_BENCH_* environment variables > PROFILES[profile] > defaults.
- * Both humans and AI coding agents can inspect all capabilities via `node scripts/run.js --describe`.
- */
-
 import { DEFAULT_PERF_EVENTS } from '../scripts/lib/perf-stat.js';
 import { connectionsForScenario } from '../scripts/lib/scenario-connections.js';
 import { parseDuration } from '../scripts/lib/time.js';

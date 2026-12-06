@@ -1,17 +1,6 @@
-/**
- * @nextrush/adapter-serverless - Google Cloud Functions (HTTP) mapper.
- *
- * Models the functions-framework HTTP request essentials (an Express-style
- * `req`). The user adapts the real `req`/`res` to this shape at the boundary;
- * the mapper itself is a pure, fixture-testable transform.
- *
- * @packageDocumentation
- */
-
 import type { EventMapper } from '../types';
 import { base64ToBytes, collectResponseHeaders, readResponsePayload } from './_v2';
 
-/** Google Cloud Functions HTTP request essentials. */
 export interface GcfEvent {
   method: string;
   path?: string;
@@ -21,7 +10,6 @@ export interface GcfEvent {
   isBase64Encoded?: boolean;
 }
 
-/** Google Cloud Functions HTTP result. */
 export interface GcfResult {
   statusCode: number;
   headers: Record<string, string>;
@@ -84,7 +72,6 @@ async function fromResponse(response: Response): Promise<GcfResult> {
   };
 }
 
-/** Google Cloud Functions (HTTP) EventMapper. */
 export const gcf: EventMapper<GcfEvent, GcfResult> = {
   name: 'gcf',
   toRequest,

@@ -1,12 +1,3 @@
-/**
- * Express 5 benchmark server — all scenarios.
- *
- * Fairness notes:
- * - Response bodies come from the shared payload module.
- * - Body parser is attached only to the POST route.
- * - Error-handling middleware (4-arg) fires only on error (no per-request cost).
- */
-
 import express from 'express';
 import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_BACKLOG, LISTEN_HOST } from '../../config/constants.js';
 import { fileURLToPath } from 'node:url';

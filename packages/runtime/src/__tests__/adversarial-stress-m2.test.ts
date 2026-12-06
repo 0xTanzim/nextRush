@@ -98,7 +98,7 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
         12345,
         false,
         Symbol('ctx-sym'),
-        {}, // Object without waitUntil
+        {},
         { waitUntil: 'not-a-function' },
       ];
 
@@ -116,7 +116,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
           if (badCtx === null || typeof badCtx !== 'object') {
             expect(ctx.executionContext).toBeUndefined();
           }
-          // Standalone waitUntil handles tracking safely
           const p = Promise.resolve('ok');
           ctx.waitUntil(p);
           expect(ctx.pendingWaitUntils).toContain(p);
@@ -187,7 +186,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
       };
 
       const app = createMockApp((ctx) => {
-        // Accessing ctx.ip triggers the throwing server.requestIP
         ctx.json({ ip: ctx.ip });
       });
       const fetch = createUniversalFetchHandler(app);
@@ -210,7 +208,7 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
         },
         {
           isReady: false,
-          bootDelayMs: 30, // 30ms artificial cold-start boot delay
+          bootDelayMs: 30,
         }
       );
 
@@ -289,7 +287,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
       expect(recoveryRes.status).toBe(200);
       expect(await recoveryRes.json()).toEqual({ recovered: true, path: '/retry' });
 
-      // Request 102 should use steady-state handler without calling ready() again
       const steadyRes = await fetch(new Request('http://localhost/steady'));
       expect(readyCalls).toBe(2);
       expect(steadyRes.status).toBe(200);
@@ -325,7 +322,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
           abortReason = ctx.signal.reason;
         });
 
-        // Sleep longer than the 25ms timeout
         await new Promise((resolve) => setTimeout(resolve, 80));
         ctx.json({ late: true });
       });
@@ -342,11 +338,9 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
 
     it('protects committed response when handler commits headers before timeout expires', async () => {
       const app = createMockApp(async (ctx) => {
-        // Commit headers and body early
         ctx.status = 200;
         ctx.json({ committed: true, step: 'done' });
 
-        // Continue running long async work after commit
         await new Promise((resolve) => setTimeout(resolve, 80));
       });
 
@@ -359,7 +353,7 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
 
     it('returns 504 when handler sets status but does not commit a body before timeout', async () => {
       const app = createMockApp(async (ctx) => {
-        ctx.status = 202; // Sets status code but ctx.responded remains false!
+        ctx.status = 202;
         await new Promise((resolve) => setTimeout(resolve, 80));
       });
 
@@ -423,10 +417,8 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
 
       expect(res.status).toBe(504);
 
-      // Wait long enough for the background task to explode
       await new Promise((resolve) => setTimeout(resolve, 60));
       expect(lateRejectionOccurred).toBe(true);
-      // If dispatch.then had not handled the rejection, Node would emit unhandledRejection
     });
   });
 
@@ -571,7 +563,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
       ctx.waitUntil(failingPromise);
       expect(ctx.pendingWaitUntils).toHaveLength(1);
 
-      // Drain must await settlement without throwing or letting unhandled rejection escape
       await ctx.drainWaitUntil();
       expect(rejectionHandled).toBe(true);
     });
@@ -640,7 +631,7 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
       ctx.waitUntil(p);
 
       expect(hostWaitUntilSpy).toHaveBeenCalledWith(p);
-      expect(ctx.pendingWaitUntils).toHaveLength(0); // Host owns tracking
+      expect(ctx.pendingWaitUntils).toHaveLength(0);
     });
 
     it('propagates host executionContext.waitUntil synchronous errors directly', () => {
@@ -674,7 +665,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
       ctx.waitUntil(Promise.resolve());
       expect(warnSpy).toHaveBeenCalledTimes(1);
 
-      // Second call does not duplicate warning
       ctx.waitUntil(Promise.resolve());
       expect(warnSpy).toHaveBeenCalledTimes(1);
 

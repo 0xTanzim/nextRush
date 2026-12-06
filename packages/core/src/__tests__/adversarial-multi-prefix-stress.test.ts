@@ -1,14 +1,3 @@
-/**
- * @nextrush/core - Adversarial Multi-Prefix Router Mounting Stress Tests
- *
- * Empirical challenger tests verifying:
- * 1. Combinatorial Prefix Fuzzing (10, 50, 100 prefixes mounted simultaneously)
- * 2. Deep Path & Sibling Prefix Collisions (['/api/v1', '/api/v2', '/api'])
- * 3. Prefix Normalization Edge Cases (['api//', '//api///', '///', '/api//v1/'])
- * 4. Error Injection & Mutation Atomicity ([], [null], [123], [''])
- * 5. High-Concurrency & Asynchronous State Isolation
- */
-
 import type { Middleware } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Application, Routable } from '../application';
@@ -45,7 +34,6 @@ function createMockRouter(hasMatchesMountPrefix = false): Routable & {
 
   if (hasMatchesMountPrefix) {
     router.matchesMountPrefix = (path: string, prefix: string) => {
-      // Basic normalizer matching the router specification
       const normPrefix = prefix.replace(/\/+/g, '/').replace(/\/+$/, '') || '/';
       const normPath = path.replace(/\/+/g, '/');
       if (normPrefix === '/') return normPath;
@@ -130,11 +118,9 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
           index: '/data',
           stateOriginal: fullPath,
         });
-        // Original path must be restored in ctx after handler completes
         expect(ctx.path).toBe(fullPath);
       }
 
-      // Downstream execution check when none of the 100 prefixes match
       let downstreamHit = false;
       app.use(async (ctx) => {
         downstreamHit = true;
@@ -182,13 +168,10 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
         ctx.json({ matched: true, path: ctx.path });
       });
 
-      // Shorter prefix first
       app.route(['/api', '/api/v1', '/api/v2'], subRouter);
 
       const handler = app.callback();
 
-      // /api/v1/users: Mount 1 (/api) strips to /v1/users. Subrouter doesn't have /v1/users, calls next().
-      // Mount 1 restores path to /api/v1/users. Mount 2 (/api/v1) matches, strips to /users, succeeds!
       const ctxV1 = createMockContext({ path: '/api/v1/users' });
       await handler(ctxV1);
       expect(ctxV1.json).toHaveBeenCalledWith({ matched: true, path: '/users' });
@@ -212,7 +195,6 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
       await handler(ctxA);
       expect(ctxA.json).toHaveBeenCalledWith({ router: 'A' });
 
-      // /api/v1/endpoint -> Router B (Router A gets /v1/endpoint which doesn't match, calls next())
       const ctxB = createMockContext({ path: '/api/v1/endpoint' });
       await handler(ctxB);
       expect(ctxB.json).toHaveBeenCalledWith({ router: 'B' });
@@ -258,7 +240,6 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
     });
 
     it('normalizes "//api///" on default fallback Routable', async () => {
-      // Test with plain Routable without matchesMountPrefix
       const plainRouter = createMockRouter(false);
       plainRouter.addRoute('/ping', async (ctx) => ctx.json({ pong: true }));
 
@@ -324,12 +305,10 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
 
       const handler = app.callback();
 
-      // /valid1/users must NOT have been mounted!
       const ctx1 = createMockContext({ path: '/valid1/users' });
       await handler(ctx1);
       expect(ctx1.json).not.toHaveBeenCalled();
 
-      // /valid2/users must NOT have been mounted!
       const ctx2 = createMockContext({ path: '/valid2/users' });
       await handler(ctx2);
       expect(ctx2.json).not.toHaveBeenCalled();
@@ -393,7 +372,6 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
         await handler(ctxDeep);
         expect(ctxDeep.json).toHaveBeenCalledWith({ matched: true, path: '/ping' });
 
-        // Negative segment boundary checks
         const ctxNeg1 = createMockContext({ path: '/apigateway/ping' });
         await handler(ctxNeg1);
         expect(ctxNeg1.json).not.toHaveBeenCalled();
@@ -422,7 +400,6 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
         await handler(ctxDeep);
         expect(ctxDeep.json).toHaveBeenCalledWith({ fallback: true, path: '/ping' });
 
-        // Segment isolation check on fallback router
         const ctxNeg = createMockContext({ path: '/apigateway/ping' });
         await handler(ctxNeg);
         expect(ctxNeg.json).not.toHaveBeenCalled();
@@ -442,7 +419,6 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
 
         app.route(['/api', '/api', 'api', '//api/'], router);
 
-        // Deduplication must register exactly 1 prefix mount middleware, not 4
         const newCount = (app as unknown as { middlewareStack: unknown[] }).middlewareStack.length;
         expect(newCount - initialCount).toBe(1);
 
@@ -503,7 +479,6 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
           app.route(['/api', ''], router);
         }).toThrow(new TypeError('Route path prefix must be a non-empty string'));
 
-        // Verify /api/test was NOT mounted
         const handler = app.callback();
         const ctx = createMockContext({ path: '/api/test' });
         await handler(ctx);
@@ -568,11 +543,9 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
           await handler(ctx);
           expect(ctx.json).toHaveBeenCalledWith({ handled: true });
           expect(seenPathInHandler).toBe('/action');
-          // Path restored after handler completes
           expect(ctx.path).toBe(reqPath);
         }
 
-        // Boundary check: /svc-1beta/action must NOT match
         const negCtx = createMockContext({ path: '/svc-1beta/action' });
         await handler(negCtx);
         expect(negCtx.json).not.toHaveBeenCalled();
@@ -645,13 +618,11 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
 
         const handler = app.callback();
 
-        // 1. Matched route: does NOT hit downstream middleware because handler does not call next()
         order.length = 0;
         const ctxMatch = createMockContext({ path: '/tier1/item' });
         await handler(ctxMatch);
         expect(order).toEqual(['upstream:before', 'router:handler', 'upstream:after']);
 
-        // 2. Unmatched route: passes through upstream and reaches downstream
         order.length = 0;
         const ctxUnmatch = createMockContext({ path: '/tier1/unmatched' });
         await handler(ctxUnmatch);
@@ -682,11 +653,8 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
         const ctx = createMockContext({ path: '/v1/delegate' });
         await handler(ctx);
 
-        // When delegating downstream, ctx.path must be the full original path:
         expect(downstreamObservedPath).toBe('/v1/delegate');
-        // When unwinding back inside sub-router handler, ctx.path is re-adjusted:
         expect(postNextObservedPath).toBe('/delegate');
-        // Final ctx.path after full app dispatch is restored:
         expect(ctx.path).toBe('/v1/delegate');
       });
 
@@ -711,7 +679,6 @@ describe('Empirical Challenger: Multi-Prefix Stress & Boundary Verification', ()
         await handler(ctx2);
         expect(ctx2.json).toHaveBeenCalledWith({ source: 'routerRoot' });
 
-        // Route not in routerV1, falls through to routerRoot
         const ctx3 = createMockContext({ path: '/api/v1/legacy' });
         await handler(ctx3);
         expect(ctx3.json).toHaveBeenCalledWith({ source: 'routerRootLegacy' });

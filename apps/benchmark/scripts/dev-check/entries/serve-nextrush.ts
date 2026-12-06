@@ -1,4 +1,3 @@
-// Wire-benchmark server. Env: PORT, TIMEOUT (0 disables the handler race).
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { serve as serveBun } from '@nextrush/adapter-bun';

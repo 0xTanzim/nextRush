@@ -1,24 +1,5 @@
 /// <reference types="node" />
 
-/**
- * Verifies that documentation links point at things that exist.
- *
- * The ADRs moved from a flat `docs/adr/` layout into `docs/adr/<group>/`, and every
- * package README / ARCHITECTURE / RFC links into those files. A stale path is a
- * silent 404 on GitHub and on the docs site, so this check fails on:
- *   - a relative link whose target file or directory does not exist,
- *   - a `github.com/0xTanzim/nextRush/{blob,tree,raw}/main/...` link whose path does
- *     not exist in this checkout,
- *   - a `file://` link (non-portable; use a repository-relative path),
- *   - an absolute docs-site route with no matching `apps/website/content` page or
- *     `apps/website/src/app` route.
- *
- * External http(s) links are not fetched here: network availability is not a
- * deterministic build input, and checking every third-party URL would make the
- * gate flaky. The scope is repository-owned links, which are the ones a layout
- * change can break.
- */
-
 import { execFile } from 'node:child_process';
 import { access, readFile, readdir } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';

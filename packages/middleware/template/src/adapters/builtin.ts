@@ -1,13 +1,3 @@
-/**
- * Built-in Template Adapter
- *
- * Adapter for the built-in Mustache-like template engine.
- * This is the default adapter used when no engine is specified.
- *
- * @packageDocumentation
- * @module @nextrush/template/adapters/builtin
- */
-
 import { readFile } from 'node:fs/promises';
 import { extname, normalize, resolve, sep } from 'node:path';
 import { compile } from '../compiler';
@@ -30,9 +20,6 @@ interface BuiltinConfig extends AdapterConfig {
 const DEFAULT_EXT = '.html';
 const DEFAULT_ROOT = './views';
 
-/**
- * Maximum nesting depth for layouts to prevent infinite recursion.
- */
 const MAX_LAYOUT_DEPTH = 10;
 
 export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapter {
@@ -45,10 +32,6 @@ export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapte
     ...config.helpers,
   };
 
-  /**
-   * Resolve and validate template path to prevent path traversal attacks.
-   * @throws Error if path attempts to escape the root directory
-   */
   function resolvePath(filename: string): string {
     const normalizedFilename = normalize(filename);
 

@@ -9,9 +9,6 @@ import {
   IPV4_OCTET_COUNT,
 } from '../constants';
 
-/**
- * Check if string is valid IPv4
- */
 export function isValidIpv4(ip: string): boolean {
   const parts = ip.split('.');
   if (parts.length !== IPV4_OCTET_COUNT) return false;
@@ -22,9 +19,6 @@ export function isValidIpv4(ip: string): boolean {
   });
 }
 
-/**
- * Check if string is valid IPv6
- */
 export function isValidIpv6(ip: string): boolean {
   let cleanIp = ip.replace(/^\[|\]$/g, '');
 
@@ -64,12 +58,6 @@ function isValidIpv6Segments(ip: string): boolean {
   return groups.every((seg) => seg.length >= 1 && seg.length <= 4);
 }
 
-/**
- * Normalize IP address for consistent key generation
- * - Removes port numbers
- * - Handles IPv6 brackets
- * - Converts IPv4-mapped IPv6 to IPv4
- */
 const IPV4_MAPPED_REGEX = new RegExp(`^${IPV4_MAPPED_PREFIX}(\\d+\\.\\d+\\.\\d+\\.\\d+)$`, 'i');
 
 function isCleanLowerNoPortOrZone(ip: string): boolean {
@@ -110,7 +98,6 @@ export function normalizeIp(ip: string): string {
 
   normalized = normalized.replace(/^\[|\]$/g, '');
 
-  // Strip IPv6 zone ID (e.g., %eth0)
   const zoneIdx = normalized.indexOf('%');
   if (zoneIdx !== -1) {
     normalized = normalized.slice(0, zoneIdx);
@@ -143,9 +130,6 @@ export function defaultKeyGenerator(ctx: Context): string {
   return `${DEFAULT_KEY_PREFIX}${normalizeIp(ctx.ip || '127.0.0.1')}`;
 }
 
-/**
- * Convert IPv4 address to 32-bit integer for CIDR matching without array allocations.
- */
 export function ipv4ToInt(ip: string): number {
   let acc = 0;
   let octet = 0;
@@ -162,16 +146,10 @@ export function ipv4ToInt(ip: string): number {
   return ((acc << 8) + octet) >>> 0;
 }
 
-/**
- * Check if IPv4 is in precompiled CIDR range
- */
 export function isIpv4IntInCidr(ipInt: number, networkInt: number, mask: number): boolean {
   return ((ipInt & mask) >>> 0) === networkInt;
 }
 
-/**
- * Check if IPv4 is in CIDR range
- */
 function isIpv4InCidr(ip: string, cidr: string, prefix: number): boolean {
   const ipInt = ipv4ToInt(ip);
   const cidrInt = ipv4ToInt(cidr);
@@ -180,11 +158,7 @@ function isIpv4InCidr(ip: string, cidr: string, prefix: number): boolean {
   return (ipInt & mask) === (cidrInt & mask);
 }
 
-/**
- * Expand an IPv6 address to an array of 8 uint16 groups
- */
 export function expandIpv6(ip: string): number[] {
-  // Handle IPv4-mapped IPv6
   if (ip.toLowerCase().startsWith('::ffff:') && ip.includes('.')) {
     const v4Parts = ip.slice(7).split('.').map(Number);
     if (v4Parts.length !== 4) return [];
@@ -212,9 +186,6 @@ export function expandIpv6(ip: string): number[] {
   return groups;
 }
 
-/**
- * Check if IPv6 is in precompiled CIDR range
- */
 export function isIpv6InCompiledCidr(ip: string, cidrGroups: readonly number[], prefix: number): boolean {
   const ipGroups = expandIpv6(ip);
   if (ipGroups.length !== 8 || cidrGroups.length !== 8) return false;
@@ -229,9 +200,6 @@ export function isIpv6InCompiledCidr(ip: string, cidrGroups: readonly number[], 
   return true;
 }
 
-/**
- * Check if IPv6 is in CIDR range
- */
 function isIpv6InCidr(ip: string, cidr: string, prefix: number): boolean {
   const ipGroups = expandIpv6(ip);
   const cidrGroups = expandIpv6(cidr);
@@ -248,9 +216,6 @@ function isIpv6InCidr(ip: string, cidr: string, prefix: number): boolean {
   return true;
 }
 
-/**
- * Parse CIDR notation and extract IP and prefix
- */
 export function parseCidr(entry: string): { ip: string; prefix: number } | null {
   const match = entry.match(CIDR_PATTERN);
   if (!match?.[1] || !match[2]) return null;
@@ -285,7 +250,6 @@ export function isIpInList(ip: string, list: string[]): boolean {
   const normalizedIp = normalizeIp(ip);
 
   return list.some((entry) => {
-    // Check for CIDR notation
     const cidr = parseCidr(entry);
     if (cidr) {
       if (isValidIpv4(normalizedIp) && isValidIpv4(cidr.ip)) {
@@ -297,7 +261,6 @@ export function isIpInList(ip: string, list: string[]): boolean {
       return false;
     }
 
-    // Exact match
     return normalizeIp(entry) === normalizedIp;
   });
 }

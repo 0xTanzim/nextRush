@@ -1,21 +1,3 @@
-/**
- * @nextrush/adapter-serverless - Google Cloud Functions (Tier 1 handler).
- *
- * ```typescript
- * import { createGoogleHandler } from '@nextrush/adapter-serverless';
- * import * as functions from '@google-cloud/functions-framework';
- *
- * functions.http('api', createGoogleHandler(app));
- * ```
- *
- * True drop-in (RFC-027): `createGoogleHandler` accepts functions-framework's
- * real `(req, res)` and writes the response itself — no user-written field
- * mapping. Use {@link createGoogleEventHandler} for the struct-based path
- * (fixture testing, custom bridges, non-standard hosts).
- *
- * @packageDocumentation
- */
-
 import type { Application } from '@nextrush/core';
 import { decodeTextBytes } from '@nextrush/runtime';
 import { createServerlessAdapter } from './adapter';
@@ -24,17 +6,6 @@ import { TEXT_CONTENT_TYPE, base64ToBytes, bytesToBase64 } from './mappers/_v2';
 import type { GcfHttpRequest, GcfHttpResponse } from './platform-shapes';
 import type { AppSource, ServerlessHandler, ServerlessHandlerOptions } from './types';
 
-/**
- * Bridge a functions-framework request into a {@link GcfEvent}.
- *
- * @remarks
- * Pure and independently testable (RFC-027 §8.2). Prefers `rawBody` (raw
- * bytes, preserved exactly) over `body` (functions-framework's parsed body,
- * a lossy source for anything but plain-text/JSON debugging). When neither is
- * usable, the body is omitted and a named `[nextrush/serverless]` warning
- * names `rawBody` as the missing capability — never a silent
- * `"[object Object]"`.
- */
 export function toGcfEvent(req: GcfHttpRequest): GcfEvent {
   const method = req.method;
   const path = req.path ?? req.originalUrl ?? req.url ?? '/';
@@ -77,15 +48,6 @@ function firstHeaderValue(value: string | string[] | undefined): string | undefi
   return Array.isArray(value) ? value[0] : value;
 }
 
-/**
- * Write a {@link GcfResult} to a functions-framework response.
- *
- * @remarks
- * Decodes a base64 result body back to bytes before `send()` — the fix for
- * the binary-response corruption in the previous hand-written bridge
- * (RFC-027 §3.2.2). Multiple `Set-Cookie` values are written as one
- * array-valued header call, which Express supports.
- */
 export function writeGcfResult(res: GcfHttpResponse, result: GcfResult): void {
   res.status(result.statusCode);
   const hdrs = result.headers;
@@ -99,22 +61,6 @@ export function writeGcfResult(res: GcfHttpResponse, result: GcfResult): void {
   res.send(result.isBase64Encoded ? base64ToBytes(result.body) : result.body);
 }
 
-/**
- * Create a Google Cloud Functions HTTP handler for a NextRush app — a true
- * drop-in for functions-framework's `(req, res)` handler signature.
- *
- * @param app - The NextRush application.
- * @param options - Optional Tier-2 tuning ({@link ServerlessHandlerOptions}).
- * @returns A handler `(req, res) => Promise<void>` for `functions.http('api', handler)`.
- *
- * @see {@link createGoogleEventHandler} for the struct-based path (fixture
- * testing, custom bridges, non-standard hosts).
- *
- * @example
- * ```typescript
- * functions.http('api', createGoogleHandler(app));
- * ```
- */
 export function createGoogleHandler(
   app: AppSource<Application>,
   options: ServerlessHandlerOptions = {}

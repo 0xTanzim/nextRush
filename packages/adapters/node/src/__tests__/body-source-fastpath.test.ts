@@ -1,13 +1,3 @@
-/**
- * @nextrush/adapter-node - NodeBodySource.buffer() fast-path behavior contract
- *
- * Change: node-body-read-fastpath (HP-16). Pins the observable contract of
- * `buffer()`/`text()`/`json()` — bytes, error types, limits, cache/consumed
- * semantics, all chunk types, and the stream-lifecycle edge cases the
- * `for await…of` form handled implicitly — so the event-listener rewrite is
- * proven byte-identical and never hangs or double-settles.
- */
-
 import { BadRequestError } from '@nextrush/errors';
 import { BodyConsumedError, BodyTooLargeError } from '@nextrush/runtime';
 import type { IncomingMessage } from 'node:http';
@@ -19,15 +9,9 @@ type RawChunk = Buffer | string | Uint8Array | ArrayBuffer;
 
 interface MockReqOptions {
   headers?: Record<string, string>;
-  /** objectMode lets us emit non-Buffer chunk types (string/Uint8Array/ArrayBuffer) verbatim. */
   objectMode?: boolean;
 }
 
-/**
- * Build a Readable cast as IncomingMessage that emits the given chunks then ends.
- * Emission is deferred to the next tick so `buffer()` attaches its listeners first
- * (mirroring Node keeping the request paused until a consumer attaches).
- */
 function makeReq(chunks: RawChunk[], options: MockReqOptions = {}): IncomingMessage {
   const readable = new Readable({ objectMode: options.objectMode ?? false, read() {} });
   const req = readable as unknown as IncomingMessage;
@@ -41,7 +25,6 @@ function makeReq(chunks: RawChunk[], options: MockReqOptions = {}): IncomingMess
   return req;
 }
 
-/** A req whose stream is already fully consumed (readableEnded === true) before buffer(). */
 async function makeEndedReq(
   chunks: RawChunk[],
   headers: Record<string, string> = {}
@@ -53,7 +36,6 @@ async function makeEndedReq(
     readable.push(chunk as Buffer);
   }
   readable.push(null);
-  // Drain to end so readableEnded flips true.
   await new Promise<void>((resolve) => {
     readable.on('end', () => resolve());
     readable.resume();
@@ -61,7 +43,6 @@ async function makeEndedReq(
   return req;
 }
 
-// --- Reference (legacy) reader: mirrors the pre-change for-await…of implementation. ---
 const DEFAULT_LIMIT = 1024 * 1024;
 
 function refChunkToBuffer(raw: unknown): Buffer {
@@ -124,7 +105,6 @@ describe('NodeBodySource.buffer() — behavior matrix (§2)', () => {
     const req = makeReq(['x'.repeat(200)], { headers: { 'content-length': '200' } });
     const source = new NodeBodySource(req, { limit: 50 });
     await expect(source.buffer()).rejects.toBeInstanceOf(BodyTooLargeError);
-    // No listeners attached — the pre-check threw synchronously before reading.
     expect(req.listenerCount('data')).toBe(0);
   });
 
@@ -132,7 +112,6 @@ describe('NodeBodySource.buffer() — behavior matrix (§2)', () => {
     const req = makeReq(['x'.repeat(30), 'y'.repeat(30)]);
     const source = new NodeBodySource(req, { limit: 40 });
     await expect(source.buffer()).rejects.toBeInstanceOf(BodyTooLargeError);
-    // BP-K: reject without destroying the socket (an immediate destroy raced the 413).
     expect(req.destroyed).toBe(false);
   });
 
@@ -140,7 +119,6 @@ describe('NodeBodySource.buffer() — behavior matrix (§2)', () => {
     const req = makeReq(['abc']);
     const source = new NodeBodySource(req);
     await source.buffer();
-    // Force the un-cached consumed state: a fresh source over a consumed stream.
     const source2 = new NodeBodySource(makeReq(['abc']));
     // @ts-expect-error — drive the consumed-without-cache branch directly.
     source2._consumed = true;
@@ -152,7 +130,7 @@ describe('NodeBodySource.buffer() — behavior matrix (§2)', () => {
     const source = new NodeBodySource(req);
     const first = await source.buffer();
     const second = await source.buffer();
-    expect(second).toBe(first); // same reference — served from cache
+    expect(second).toBe(first);
     expect(req.listenerCount('data')).toBe(0);
   });
 
@@ -160,8 +138,6 @@ describe('NodeBodySource.buffer() — behavior matrix (§2)', () => {
     const chunk = Buffer.alloc(16 * 1024, 0x61);
     const source = new NodeBodySource(makeReq([chunk]));
     const buf = await source.buffer();
-    // Node's HTTP parser hands each `data` chunk its own exact-size backing
-    // buffer, so retaining it pins no pool slab — no copy is needed.
     expect(buf).toBe(chunk);
   });
 
@@ -179,11 +155,11 @@ describe('NodeBodySource.buffer() — behavior matrix (§2)', () => {
 
   it('2.5 all chunk types (Buffer/string/Uint8Array/ArrayBuffer) concatenate correctly', async () => {
     const ab = new ArrayBuffer(2);
-    new Uint8Array(ab).set([0x21, 0x21]); // "!!"
+    new Uint8Array(ab).set([0x21, 0x21]);
     const chunks: RawChunk[] = [
       Buffer.from('A'),
       'B',
-      new Uint8Array([0x43]), // "C"
+      new Uint8Array([0x43]),
       ab,
     ];
     const source = new NodeBodySource(makeReq(chunks, { objectMode: true }));
@@ -220,7 +196,7 @@ describe('NodeBodySource.buffer() — stream-lifecycle edge cases (§3)', () => 
     req.headers = {};
     setImmediate(() => {
       readable.push('partial body');
-      readable.destroy(); // close with no error and no end
+      readable.destroy();
     });
     const source = new NodeBodySource(req);
     await expect(source.buffer()).rejects.toBeInstanceOf(Error);
@@ -231,8 +207,8 @@ describe('NodeBodySource.buffer() — stream-lifecycle edge cases (§3)', () => 
     const req = readable as unknown as IncomingMessage;
     req.headers = {};
     setImmediate(() => {
-      readable.push('x'.repeat(100)); // over limit
-      readable.push(null); // end races the breach
+      readable.push('x'.repeat(100));
+      readable.push(null);
     });
     const source = new NodeBodySource(req, { limit: 10 });
     await expect(source.buffer()).rejects.toBeInstanceOf(BodyTooLargeError);
@@ -256,11 +232,10 @@ describe('NodeBodySource.buffer() — stream-lifecycle edge cases (§3)', () => 
     expect(req.listenerCount('end')).toBe(0);
     expect(req.listenerCount('error')).toBe(0);
     expect(req.listenerCount('close')).toBe(0);
-    expect(req.destroyed).toBe(false); // BP-K: graceful stop, not a socket teardown
+    expect(req.destroyed).toBe(false);
   });
 
   it('3.x unexpected chunk type → rejects (TypeError) and destroys the stream', async () => {
-    // objectMode lets a non-Buffer/string/typed-array chunk reach chunkToBuffer.
     const req = makeReq([42 as unknown as RawChunk], { objectMode: true });
     const source = new NodeBodySource(req);
     await expect(source.buffer()).rejects.toBeInstanceOf(TypeError);

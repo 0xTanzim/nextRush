@@ -1,20 +1,8 @@
-/**
- * @nextrush/core - Empirical Adversarial Challenge Suite: Milestone 3
- *
- * Focus Areas:
- * 1. Zero-Cost Invariant on Traditional Node.js Server Lifecycle
- * 2. Synchronous Fast-Path & Zero Microtask Queue Hop Verification
- * 3. Timeout & AbortSignal Adversarial Stress (Hanging handlers, slow streams, client abort, response commitment protection)
- * 4. Teardown & Re-boot Stress (Resource cleanup, leak detection, decoration rollback)
- * 5. Error Boundary & options.fetch.onError Edge Cases
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Context, Extension, Middleware, RouteEntry, RouteHandler } from '@nextrush/types';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE } from '@nextrush/types';
 import { Application, createApp } from '../application';
 
-/** Minimal in-memory router double for core adversarial testing */
 function createTestRouter() {
   const routes: Array<{ method: string; path: string; handler: RouteHandler }> = [];
 
@@ -78,7 +66,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     }
   });
 
-  // 1. ZERO-COST INVARIANT ON TRADITIONAL NODE.JS SERVER LIFECYCLE
   describe('1. Zero-Cost Invariant on Traditional Node.js Server Lifecycle', () => {
     it('EMP-ZERO-01: traditional Node server lifecycle leaves _fetchRunner strictly undefined', async () => {
       const serverApp = createApp();
@@ -115,7 +102,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
         await handler(fakeCtx);
         expect(responded).toBe(true);
         expect(body).toBe('node-pipeline');
-        // Invariant holds per request
         expect(internal._fetchRunner).toBeUndefined();
       }
 
@@ -150,7 +136,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
         await handler(fakeCtx);
       }
 
-      // No timers must have been scheduled by the fetch subsystem
       expect(setTimeoutSpy.mock.calls.length).toBe(initialTimerCount);
 
       setTimeoutSpy.mockRestore();
@@ -158,7 +143,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     });
   });
 
-  // 2. SYNCHRONOUS FAST-PATH & ZERO MICROTASK QUEUE HOPS
   describe('2. Synchronous Fast-Path & Zero Microtask Queue Hop Verification', () => {
     it('EMP-SYNC-01: synchronous route returns bare Response synchronously with 0 microtask hops', () => {
       app.get('/instant-sync', (ctx) => {
@@ -170,16 +154,12 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
         microtaskRan = true;
       });
 
-      // Synchronous execution on cold app (deferred sync boot)
       const res = app.fetch(req('/instant-sync'));
 
-      // 1. res must be an instance of Response immediately
       expect(res).toBeInstanceOf(Response);
 
-      // 2. res must NOT be a Promise (typeof res.then === 'undefined')
       expect(typeof (res as { then?: unknown }).then).toBe('undefined');
 
-      // 3. Execution did NOT wait for any microtask turn
       expect(microtaskRan).toBe(false);
 
       expect((res as Response).status).toBe(200);
@@ -216,7 +196,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     });
   });
 
-  // 3. TIMEOUT & ABORTSIGNAL ADVERSARIAL STRESS
   describe('3. Timeout & AbortSignal Adversarial Stress', () => {
     it('EMP-TIMEOUT-01: hanging route triggers 504 Gateway Timeout and aborts ctx.signal', async () => {
       let aborted = false;
@@ -232,7 +211,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
           aborted = true;
           abortReason = ctx.signal.reason;
         });
-        // Hang indefinitely
         await new Promise(() => {});
       });
 
@@ -253,12 +231,10 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
 
       timeoutApp.get('/committed-slow', async (ctx) => {
         ctx.json({ acknowledged: true, task: 'background' });
-        // Handler already committed response; now slow task exceeds timeout
         await new Promise((resolve) => setTimeout(resolve, 80));
       });
 
       const res = await timeoutApp.fetch(req('/committed-slow'));
-      // Must deliver the committed 200 response, NOT a 504
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ acknowledged: true, task: 'background' });
 
@@ -305,7 +281,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     });
   });
 
-  // 4. TEARDOWN & RE-BOOT STRESS
   describe('4. Teardown & Re-boot Stress Cycles', () => {
     it('EMP-REBOOT-01: 25 consecutive cycles of fetch -> close -> fetch maintain clean isolation', async () => {
       for (let cycle = 0; cycle < 25; cycle++) {
@@ -339,7 +314,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
         },
       };
 
-      // Cycle 1
       app.extend(dynamicExt);
       app.get('/decor', (ctx) => {
         ctx.send((app as unknown as { decoratedValue: string }).decoratedValue);
@@ -352,10 +326,8 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
 
       await app.close();
       expect(destroyCalls).toBe(1);
-      // Decoration must be cleanly deleted from app instance
       expect((app as unknown as Record<string, unknown>).decoratedValue).toBeUndefined();
 
-      // Cycle 2: Re-register extension on un-frozen app
       app.extend(dynamicExt);
       const res2 = await app.fetch(req('/decor'));
       expect(await res2.text()).toBe('decor-2');
@@ -367,7 +339,6 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
     });
   });
 
-  // 5. ERROR BOUNDARIES & CUSTOM ONERROR HOOKS
   describe('5. Error Boundaries & Custom onError Hook Routing', () => {
     it('EMP-ERR-01: custom options.fetch.onError transforms uncaught sync exception into custom status', async () => {
       const errorApp = createApp({

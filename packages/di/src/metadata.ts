@@ -10,9 +10,6 @@ import type {
   Token,
 } from './types.js';
 
-/**
- * Canonical metadata key symbols exported for introspection and compatibility.
- */
 export const METADATA_KEYS = Object.freeze({
   SERVICE_TYPE: Symbol.for('nextrush:di:serviceType'),
   SERVICE_SCOPE: Symbol.for('nextrush:di:serviceScope'),
@@ -29,14 +26,6 @@ interface ServiceMetaRecord {
   injectable: boolean;
 }
 
-/**
- * Single isolated metadata & optional reflection boundary (ADR-0004).
- *
- * Uses WeakMaps so `@nextrush/di` works natively with ZERO `reflect-metadata`
- * in Node native TS stripping, tsx, esbuild, Bun, Deno, and Edge Workers.
- * If legacy `Reflect.getMetadata('design:paramtypes', target)` IS available in
- * the host runtime, it is read strictly here as a fallback.
- */
 const serviceMetaStore = new WeakMap<object, ServiceMetaRecord>();
 const explicitInjectStore = new WeakMap<object, Map<number, Token | DelayedToken>>();
 const optionalParamStore = new WeakMap<object, Set<number>>();
@@ -147,12 +136,6 @@ export function normalizeDependencySpec(spec: DependencySpec): InjectionDescript
   };
 }
 
-/**
- * Isolated optional Reflect metadata probe (never throws if reflect-metadata
- * is absent; never called on the request hot path).
- * Uses `getOwnMetadata` when available to avoid inheriting a parent class's
- * constructor parameter types onto a subclass that defines its own constructor.
- */
 function readLegacyDesignParamTypes(target: object): readonly unknown[] | undefined {
   const reflectWithMetadata = Reflect as unknown as {
     getOwnMetadata?: (key: string, target: object) => unknown;
@@ -224,7 +207,6 @@ function readOwnExplicitDependencies(target: Constructor): readonly InjectionDes
     if (token !== undefined) {
       descriptors.push({ token, optional });
     } else if (optional) {
-      // Optional parameter with no resolvable token resolves cleanly to undefined.
       descriptors.push({ token: UNRESOLVED_OPTIONAL_TOKEN, optional: true });
     } else {
       descriptors.push({
@@ -237,22 +219,12 @@ function readOwnExplicitDependencies(target: Constructor): readonly InjectionDes
   return descriptors;
 }
 
-/**
- * Resolves constructor dependencies for a class in deterministic priority order:
- *  1. Own `static readonly inject = [...]` (zero-reflection, fastest, bundler-safe)
- *  2. Own `@inject(Token)` + `@Optional()` WeakMap parameter metadata
- *  3. Own `Reflect.getOwnMetadata('design:paramtypes', target)` fallback
- *  4. Inherited base-class metadata ONLY when subclass declares no own metadata
- *     and has `target.length === 0` (implicit `constructor(...args) { super(...args) }`).
- */
 export function readDependencies(target: Constructor): readonly InjectionDescriptor[] {
   const own = readOwnExplicitDependencies(target);
   if (own !== undefined) {
     return own;
   }
 
-  // If subclass has own constructor params (> 0) with no metadata, fail fast immediately
-  // rather than silently inheriting a mismatched base class's dependency list!
   if (target.length > 0) {
     throw new MissingDependencyMetadataError(
       target.name || '<AnonymousClass>',
@@ -260,7 +232,6 @@ export function readDependencies(target: Constructor): readonly InjectionDescrip
     );
   }
 
-  // Walk prototype chain for implicit inherited constructors (`class Child extends Base {}`).
   let parent: unknown = Object.getPrototypeOf(target);
   while (typeof parent === 'function' && parent !== Function.prototype && parent !== Object) {
     const inherited = readOwnExplicitDependencies(parent as Constructor);
@@ -283,7 +254,6 @@ const UNRESOLVED_OPTIONAL_TOKEN = Symbol('nextrush:di:unresolvedOptional');
 
 function isValidReflectedToken(value: unknown): value is Token {
   if (typeof value !== 'function') return false;
-  // Built-in JS primitives emitted by emitDecoratorMetadata cannot be auto-injected.
   if (
     value === Object ||
     value === String ||

@@ -1,12 +1,3 @@
-/**
- * @nextrush/router - Multi-Prefix Sub-Router Mounting Tests
- *
- * Tests for mounting sub-routers across multiple path prefixes simultaneously
- * (router.mount(['/api', '/v1'], subRouter)), validating input arrays,
- * prefix normalization, root mounts, route parameter preservation,
- * and segment boundary isolation.
- */
-
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
 

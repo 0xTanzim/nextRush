@@ -1,14 +1,3 @@
-/**
- * @nextrush/express-bridge - Request proxy
- *
- * A per-request `Proxy` over the real `IncomingMessage`. Implements the
- * four-bucket get/set algorithm: Express overlay / known-unsupported Express /
- * Node pass-through / ad-hoc `ctx.state`. The target is the real object, so
- * streams, `on`, `pipe`, `socket`, and `===` identity keep working.
- *
- * @packageDocumentation
- */
-
 import type { Context } from '@nextrush/types';
 import { UnsupportedExpressApiError } from './errors';
 import { isUnsupportedRequestApi, REQUEST_OVERLAY } from './surface';
@@ -36,9 +25,6 @@ function protocol(req: NodeReq): 'http' | 'https' {
 export function createRequestProxy(ctx: Context, rawReq: NodeReq): unknown {
   const target = rawReq as Record<string | symbol, unknown>;
 
-  // Bucket-1 stable closure, created ONCE per request. Dynamic value reads
-  // (method/url/path/query/...) are answered inline in the get trap — no
-  // per-access closure or `{found, value}` wrapper allocation.
   const reqGet = (field: string): string | undefined => ctx.get(field);
 
   return new Proxy(target, {

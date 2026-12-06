@@ -1,36 +1,3 @@
-/**
- * In-repo SWC hooks for `nextrush dev` (Node.js).
- *
- * Transforms `.ts` / `.tsx` / `.mts` / `.cts` sources with `@swc/core`, emitting
- * `design:paramtypes` decorator metadata so constructor-injection DI resolves at
- * runtime — the exact behavior the legacy third-party loader used to provide.
- *
- * WHY this exists (finish-ts7-toolchain-migration, D3): the legacy loader package
- * (v1.12.1) declares `peerDependencies.typescript: ">= 4.3 < 7"` and imports the TypeScript
- * compiler's JavaScript API (~21 root APIs), which TypeScript 7 removed from its main
- * entry. This module imports NO TypeScript compiler API at all — only `@swc/core`
- * (already a pinned dependency) plus Node builtins — so the dev loader works unchanged
- * on any installed TypeScript major.
- *
- * SWC OPTION PROVENANCE (D5): the parser/decorator constants below
- * (`syntax: 'typescript'`, `decorators: true`, `legacyDecorator: true`,
- * `decoratorMetadata: true`, `keepClassNames: true`) intentionally mirror
- * `packages/dev/src/commands/build/swc-transform-options.ts`, the single source of
- * truth the Node/Deno builders share. This file is plain `.mjs` (no TS syntax) so Node
- * can load it directly as a hook module from BOTH `src/` (tests, src-context spawns)
- * and `dist/` (copied verbatim by tsdown's `onSuccess`, exactly like its sibling
- * `swc-loader.mjs`) — importing the TS seam at runtime is impossible here without a
- * build step, and bundling this file would couple loader availability to the build and
- * risk inlining the native `@swc/core` binding. Drift between the two is guarded by
- * `src/__tests__/swc-hooks-loader.test.ts`, whose `design:paramtypes` assertions fail
- * the moment either side stops emitting decorator metadata.
- *
- * SCOPE: Node-only dev path. Files under `node_modules/` and declaration files are
- * passed through to the next loader untouched (they are already runnable / never
- * executed). `.cts` maps to CommonJS, everything else to ESM — matching the module
- * system Node itself would assign those extensions.
- */
-
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -95,7 +62,6 @@ function transformWithCache(filename, format) {
       return cached.slice(stamp.length);
     }
   } catch {
-    // Cache miss
   }
   const source = readFileSync(filename, 'utf-8');
   const code = transformSource(source, filename);
@@ -106,15 +72,12 @@ function transformWithCache(filename, format) {
     }
     writeFileSync(cachePath, stamp + code, 'utf-8');
   } catch {
-    // Best-effort cache write
   }
   return code;
 }
 
-/** Extensions this hook transforms. Declaration files are excluded in `load`. */
 const TRANSFORMABLE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts']);
 
-/** Suffixes that are never transformed, even though they end in `.ts`. */
 const PASSTHROUGH_SUFFIXES = ['.d.ts', '.d.mts', '.d.cts'];
 
 /**
@@ -342,8 +305,6 @@ export function loadSync(url, context, nextLoad) {
     return nextLoad(url, context);
   }
   const filename = fileURLToPath(url);
-  // Already-runnable third-party code is never transformed (parity with the previous
-  // loader, and avoids breaking shipped output or paying transform cost per import).
   if (/[/\\]node_modules[/\\]/.test(filename)) {
     return nextLoad(url, context);
   }

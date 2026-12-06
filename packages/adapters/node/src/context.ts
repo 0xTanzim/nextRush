@@ -1,12 +1,3 @@
-/**
- * @nextrush/adapter-node - Context Implementation
- *
- * Node.js-specific Context implementation that wraps
- * IncomingMessage and ServerResponse.
- *
- * @packageDocumentation
- */
-
 import {
   createNullProtoBag,
   getRuntime,
@@ -46,11 +37,6 @@ import { createNodeStreamSink, pumpWebStreamToRes, type NodeStreamSink } from '.
 type NodeRawHttp = RawHttp<IncomingMessage, ServerResponse>;
 
 export interface NodeContextOptions {
-  /**
-   * Proxy-trust specification for `ctx.ip` resolution (RFC-030).
-   * When `false`, IP is always read from the socket.
-   * @default false
-   */
   proxy?: ProxyTrust;
 }
 
@@ -84,7 +70,6 @@ const SHARED_JSON_HEAD = Object.assign(createNullProtoBag(), {
   'Content-Length': '0',
 }) as OutgoingHttpHeaders;
 
-/** Node res state flags aligned with WebContextBase (`1:COMMITTED, 2:FLUSHED, 4:BODYLESS_METHOD, 32:KIND_JSON, 96:KIND_MASK, 1024:FLUSHING`). */
 const NODE_RES_COMMITTED = 1 << 0;
 const NODE_RES_FLUSHED = 1 << 1;
 const NODE_RES_BODYLESS_METHOD = 1 << 2;
@@ -92,10 +77,7 @@ const NODE_RES_KIND_JSON = 1 << 5;
 const NODE_RES_KIND_MASK = 3 << 5;
 const NODE_RES_FLUSHING = 1 << 10;
 
-/** The content types the Node response methods record. JSON carries no charset:
- * RFC 8259 defines none, and the Web adapters emit the same bare value. */
 const JSON_CONTENT_TYPE = 'application/json';
-/** Matches the Web adapters' value, which Deno's static-response fast path requires. */
 const TEXT_CONTENT_TYPE = 'text/plain;charset=UTF-8';
 const BINARY_CONTENT_TYPE = 'application/octet-stream';
 
@@ -105,10 +87,6 @@ function toNodeError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
-/**
- * Exact UTF-8 byte length without invoking Node's native `Buffer.byteLength` binding
- * on short ASCII payloads (threshold `18` aligns with Node 26 V8 string-encoding crossover).
- */
 function utf8ByteLength(str: string): number {
   const len = str.length;
   if (len > 18) return Buffer.byteLength(str);
@@ -127,18 +105,11 @@ function isNativeWriteHead(res: ServerResponse): boolean {
   );
 }
 
-/**
- * Node.js Context implementation sharing lazy state/query/middleware core via {@link WebContextBase}.
- */
 export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse> implements AdapterContext {
   declare private readonly _res: ServerResponse;
   declare private readonly _drain: DrainStateRef | undefined;
   private _fastHdrMask = 0;
 
-  /**
-   * The runtime environment identifier. Keep dynamic via `getRuntime()` for
-   * tests that reset cached runtime detection.
-   */
   override get runtime(): Runtime {
     return getRuntime();
   }
@@ -188,12 +159,10 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
         : new NodeBodySource(this._req as unknown as IncomingMessage, undefined, this._res));
   }
 
-  /** Node uses `NodeBodySource`; opt out of Web `Request.text()` fast path. */
   override _readTextFastWithin(): undefined {
     return undefined;
   }
 
-  /** Node flushes via `ServerResponse`; opt out of Web `Response` pass-through. */
   override _adoptWebResponse(): boolean {
     return false;
   }
@@ -293,25 +262,12 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     if (!this._res.headersSent) super.redirect(url, status);
   }
 
-  /**
-   * Flush the recorded response to the socket exactly once.
-   *
-   * @remarks
-   * Called by the adapter's request handler after the middleware chain settles.
-   * A response nothing recorded is still answered: an error status gets the
-   * framework's envelope, a success status the documented empty `text/plain`
-   * response. This is the adapter finalizer of the three redundant layers that
-   * keep a request from going unanswered.
-   *
-   * @internal
-   */
+  /** @internal */
   private commitDefaultUnanswered(record: OutgoingResponse): void {
     record.status = this.status;
     if (this.status >= LAST_RESORT_ERROR_STATUS) {
       record.setBody(JSON.stringify(unansweredErrorBody(this.status)), JSON_CONTENT_TYPE);
     } else if (!isBodylessResponse('', this.status)) {
-      // F-09: a handler that resolves without responding must still carry an
-      // explicit Content-Type. text/plain is the honest default: no body.
       record.set('Content-Type', TEXT_CONTENT_TYPE);
       record.commit();
     } else {
@@ -405,16 +361,6 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     }
   }
 
-  /**
-   * Apply the recorded head to the socket and freeze the record, for a path
-   * that writes its body itself.
-   *
-   * @remarks
-   * Unlike {@link flushResponse} this does not call `writeHead`: the headers go
-   * on through `setHeader` and Node sends them with the first body write. That
-   * keeps the pre-existing behaviour where a stream that errors before its
-   * first chunk can still be answered with a 500 instead of a destroyed socket.
-   */
   private applyRecordHead(): void {
     const res = this._res;
     const out = this._ensureRecord();
@@ -443,16 +389,6 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     });
   }
 
-  /**
-   * The recorded headers in the shape `writeHead` accepts.
-   *
-   * @remarks
-   * `Content-Length` is derived from the body actually written, so a rewrite can
-   * never flush a length that disagrees with the bytes. It stays absent for an
-   * unmeasurable body, which keeps chunked encoding. A string body is measured
-   * with `utf8ByteLength` (exact length scan on short ASCII, `Buffer.byteLength`
-   * otherwise) rather than encoding a copy.
-   */
   private nodeHeaders(
     record: OutgoingResponse,
     body: string | Uint8Array | null,
@@ -538,15 +474,6 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     });
   }
 
-  // Response Streaming (see docs/RFC/request-data/003-stream.md)
-
-  /**
-   * Abort signal that fires when the client disconnects.
-   *
-   * @remarks
-   * Lazily synthesized: the `AbortController` and its listeners are only created
-   * on first access, keeping the non-streaming hot path allocation-free.
-   */
   override get signal(): AbortSignal {
     const cold = this._ensureCold();
     let controller = cold[9];

@@ -26,7 +26,7 @@ function routeSlugToPageSlugs(routeSlugs: string[]): string[] | undefined {
 }
 
 function estimateTokens(text: string): number {
-  // Rough token estimate: ~1.3 tokens per word for technical English
+
   const words = text.split(/\s+/).filter(Boolean).length;
   return Math.ceil(words * 1.3);
 }
@@ -57,8 +57,6 @@ export async function GET(_req: Request, { params }: { params: Promise<{ slug: s
     return new Response('Page not found', { status: 404 });
   }
 
-  // Skills collection uses defineCollections which doesn't include
-  // includeProcessedMarkdown — fall through to raw markdown directly.
   const body = await page.data.getText('raw');
   const text = `# ${page.data.title}\n\n${body}`;
   const tokens = estimateTokens(text);

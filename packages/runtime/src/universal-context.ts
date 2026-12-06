@@ -1,20 +1,3 @@
-/**
- * @nextrush/runtime - Universal Web Context Implementation (RFC-052)
- *
- * Universal Web Context supporting zero-boilerplate exports (`export default app;`)
- * across Cloudflare Workers, Vercel Edge, Bun, Deno, and standard 1-arg fetch.
- *
- * @remarks
- * Extends {@link WebContextBase} (F-08, ADR-0010), sharing response-building,
- * lazy `raw`/`signal`/`query`, and streaming primitives.
- *
- * Employs RFC-044 getter override for `ctx.ip` to eliminate per-request closure
- * allocations on the hot path, and provides `waitUntil` delegation with
- * unhandled rejection protection and deterministic promise tracking.
- *
- * @packageDocumentation
- */
-
 import type { PlatformId, ProxyTrust } from '@nextrush/types';
 import { getRuntimePlatform } from './detection';
 import { getClientIp, getEdgeClientIp } from './headers';

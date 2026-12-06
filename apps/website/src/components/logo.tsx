@@ -3,10 +3,6 @@ import type { SVGProps } from 'react';
 const BRAND_ORANGE = '#f16913';
 const BRAND_CREAM = '#fee6ce';
 
-/**
- * NextRush brand mark — orange square with a cream speed swoosh.
- * Inline SVG so it renders identically on light and dark surfaces without a network request.
- */
 export function Logo({ className, ...props }: SVGProps<SVGSVGElement>) {
   return (
     <svg

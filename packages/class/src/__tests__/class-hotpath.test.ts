@@ -241,8 +241,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     assert.equal(registered.graph.requestSlotCount, 0);
     assert.equal(Object.isFrozen(registered.graph), true);
 
-    // Run 500 requests — singleton controller MUST NOT be constructed again,
-    // and sync fast path returns non-Promise directly!
     for (let i = 0; i < 500; i++) {
       const { ctx, res } = createMockCtx({ params: { id: String(i) } });
       const returned = mock.dispatch('GET', '/users/:id', ctx);
@@ -251,12 +249,10 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     }
     assert.equal(controllerConstructs, 1);
 
-    // 0-param sync route
     const pingCall = createMockCtx();
     assert.equal(mock.dispatch('GET', '/users/ping', pingCall.ctx) instanceof Promise, false);
     assert.equal(pingCall.res.body, 'pong');
 
-    // 3-param specialized route (header uses lazy ctx.get!)
     const threeCall = createMockCtx({
       params: { id: '7' },
       query: { tab: 'posts' },
@@ -266,7 +262,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     mock.dispatch('GET', '/users/:id/search', threeCall.ctx);
     assert.deepEqual(threeCall.res.body, { id: '7', tab: 'posts', auth: 'tok-1' });
 
-    // 4-param fallback route
     const fourCall = createMockCtx({
       path: '/users/7/four',
       params: { id: '7' },
@@ -303,7 +298,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     const mock = createMockApp();
     registerControllers(mock.app, [SecureController]);
 
-    // Allowed request: headers/query/body getters would THROW if touched!
     const ok = createMockCtx({
       headersMap: { 'x-api-key': 'secret-123' },
       throwOnLazyHeaders: true,
@@ -486,7 +480,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     });
 
     assert.equal(reg.graph.routes[0]?.effectiveScope, 'request');
-    assert.equal(reg.graph.requestSlotCount, 2); // RequestTracker + bubbled ConcurrentController
+    assert.equal(reg.graph.requestSlotCount, 2);
     assert.equal(sharedConstructs, 1);
 
     const call1 = createMockCtx({ query: { delay: '20' } });
@@ -582,7 +576,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     assert.deepEqual(call.res.body, { msg: 'public-summary' });
     assert.deepEqual(reg.graph.modules, ['GoodAppModule', 'UsersModule']);
 
-    // Now test a controller attempting to bypass UsersModule exports:
     @Controller('/leak')
     class BadController {
       static readonly inject = [InternalSecretRepo] as const;
@@ -747,7 +740,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     const mock = createMockApp();
     const reg = registerControllers(mock.app, [ArticlesController]);
 
-    // Check RFC-002 ROUTE_METADATA on compiled handler & ApplicationGraph
     const route = reg.graph.routes[0]!;
     assert.equal(route.hasValidation, true);
     assert.equal(route.metadata?.summary, 'Create article');
@@ -757,7 +749,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     assert.equal(route.metadata?.request?.body, bodySchema);
     assert.equal(route.handler[ROUTE_METADATA], route.metadata);
 
-    // Valid input executes synchronously, coerces query in validated(ctx) while keeping raw ctx.query, and overwrites ctx.body
     const ok = createMockCtx({
       method: 'POST',
       query: { page: '3' },
@@ -811,7 +802,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     const reg = registerControllers(mock.app, [TenantController], {
       providers: [TenantService],
     });
-    assert.equal(reg.graph.requestSlotCount, 3); // ROUTE_CONTEXT + TenantService + TenantController
+    assert.equal(reg.graph.requestSlotCount, 3);
 
     const c1 = createMockCtx({ headersMap: { 'x-tenant': 'acme' } });
     const c2 = createMockCtx({ headersMap: { 'x-tenant': 'beta' } });
@@ -859,7 +850,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
       registeredExtensions.push(ext);
     };
 
-    // 1. Hook-free app registers ZERO extensions
     @Controller('/plain')
     class PlainCtrl {
       @Get('/')
@@ -871,7 +861,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     assert.equal(rPlain.graph.hasLifecycleHooks, false);
     assert.equal(registeredExtensions.length, 0);
 
-    // 2. Service with OnInit/OnShutdown registers exactly 1 lifecycle extension
     @Service()
     class Pool implements OnInit, OnShutdown {
       onInit() {
@@ -973,7 +962,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
       }
     }
 
-    // Register 20 unrelated request-scoped providers alongside the 2 controllers.
     const extraProviders = Array.from({ length: 20 }, (_, i) => ({
       provide: `EXTRA_REQ_${i}`,
       useValue: i,
@@ -992,7 +980,7 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     assert.equal(treeRoute.allocationPlan, 'tree');
     assert.equal(treeRoute.localSlotCount, 0);
     assert.equal(diamondRoute.allocationPlan, 'compact');
-    assert.equal(diamondRoute.localSlotCount, 1); // ONLY RequestUser, NOT 24 app slots!
+    assert.equal(diamondRoute.localSlotCount, 1);
 
     const c1 = createMockCtx({ path: '/diamond' });
     const c2 = createMockCtx({ path: '/diamond' });
@@ -1074,25 +1062,21 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
 
     assert.equal(reg.graph.routes[0]?.hasRequestDisposers, true);
 
-    // 1. Sync return -> 0 Promise allocation + reverse-topo disposal!
     trace.length = 0;
     const rSync = mock.dispatch('GET', '/disposable/sync', createMockCtx().ctx);
     assert.equal(rSync instanceof Promise, false);
     assert.deepEqual(trace, ['handler:sync', 'close:span', 'close:session']);
 
-    // 2. Async resolve -> disposes after resolve!
     trace.length = 0;
     await mock.dispatch('GET', '/disposable/async', createMockCtx().ctx);
     assert.deepEqual(trace, ['handler:async', 'close:span', 'close:session']);
 
-    // 3. Filtered throw -> filter runs inside request scope, THEN disposes!
     trace.length = 0;
     const fCall = createMockCtx();
     mock.dispatch('GET', '/disposable/filtered-throw', fCall.ctx);
     assert.deepEqual(fCall.res.body, { recovered: true });
     assert.deepEqual(trace, ['handler:throw', 'filter:caught', 'close:span', 'close:session']);
 
-    // 4. Unhandled async rejection -> disposes before rejecting!
     trace.length = 0;
     await assert.rejects(
       async () => mock.dispatch('GET', '/disposable/async-reject', createMockCtx().ctx),
@@ -1170,7 +1154,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
       }
     }
 
-    // Apply @Validate programmatically via defineController or decorator:
     const Wired = defineController({
       target: MixedValCtrl,
       prefix: '/mixed-val',
@@ -1229,7 +1212,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
       }
     }
 
-    // True mutual circular @Module imports (ModA <-> ModB) must never infinite-loop or OOM (NestJS #10548).
     class ModA {}
     @Module({ imports: [ModA] })
     class ModB {}
@@ -1251,7 +1233,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     mock.dispatch('GET', '/products/:id', childCall.ctx);
     assert.deepEqual(childCall.res.body, { childProductId: 'p-9' });
 
-    // Guard inherited from BaseCrudController rejects non-admin with 403!
     const denied = createMockCtx({ headersMap: { 'x-role': 'guest' } });
     mock.dispatch('GET', '/products/health', denied.ctx);
     assert.equal(denied.res.status, 403);
@@ -1294,7 +1275,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     const mock = createMockApp();
     registerControllers(mock.app, [SettleErrCtrl], { providers: [SyncResource] });
 
-    // 1. Synchronous throw inside ctx.json() (e.g. BigInt / circular JSON) MUST still dispose SyncResource!
     const throwingCtx = createMockCtx().ctx;
     throwingCtx.json = () => {
       throw new TypeError('Do not know how to serialize a BigInt');
@@ -1305,7 +1285,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     );
     assert.equal(disposedCount, 1);
 
-    // 2. Async ExceptionFilter with OnRequestEnd settles ONCE and disposes cleanly!
     let jsonCalls = 0;
     const asyncCall = createMockCtx();
     const origJson = asyncCall.ctx.json.bind(asyncCall.ctx);
@@ -1343,7 +1322,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     assert.equal(call.res.status, 422);
     assert.deepEqual(call.res.body, { owner: 'child' });
 
-    // Stacked/inherited @Tags merge with deduplication!
     assert.deepEqual(reg.graph.routes[0]!.metadata?.tags, ['base', 'shared', 'child']);
   });
 
@@ -1403,12 +1381,10 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     assert.equal(respCall.res.headers['x-powered-by'], 'NextRush-v43');
     assert.equal(new TextDecoder().decode(respCall.res.body as Uint8Array), 'hello-web');
 
-    // Sync body prototype isolation
     const syncProto = createMockCtx({ method: 'POST', body: { name: 'Ada' } });
     mock.dispatch('POST', '/web-sec/proto', syncProto.ctx);
     assert.deepEqual(syncProto.res.body, { bad: null, good: 'Ada' });
 
-    // Async readBody() prototype isolation
     const asyncProto = createMockCtx({
       method: 'POST',
       readBody: async () => ({ name: 'Grace' }),
@@ -1459,14 +1435,12 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     const mock = createMockApp();
     registerControllers(mock.app, [ValShortCircuitCtrl]);
 
-    // 1. Unfiltered invalid input -> sync 400 JSON short-circuit (0 Error.captureStackTrace!)
     const badFast = createMockCtx({ method: 'POST', body: { count: 'nope' } });
     const out1 = mock.dispatch('POST', '/val-sc/fast', badFast.ctx);
     assert.equal(out1 instanceof Promise, false);
     assert.equal(badFast.res.status, 400);
     assert.equal((badFast.res.body as { code: string }).code, 'VALIDATION_ERROR');
 
-    // 2. Filtered invalid input -> still constructs ValidationError and invokes @Catch(ValidationError)!
     const badFiltered = createMockCtx({ method: 'POST', body: { count: 'nope' } });
     mock.dispatch('POST', '/val-sc/filtered', badFiltered.ctx);
     assert.equal(badFiltered.res.status, 422);
@@ -1526,14 +1500,12 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
       });
       assert.equal(app.graph.routes.length, 4);
 
-      // 1. POST @HttpCode(201) + @Body() (sync)
       const c1 = createMockCtx({ method: 'POST', body: { name: 'Alpha' } });
       const r1 = mock.dispatch('POST', '/items', c1.ctx);
       assert.equal(r1 instanceof Promise, false);
       assert.equal(c1.res.status, 201);
       assert.deepEqual(c1.res.body, { created: 'Alpha' });
 
-      // 2. PATCH 2-param (@Param, @Body) sync + async readBody
       const c2 = createMockCtx({ method: 'POST', params: { id: '7' }, body: { name: 'Beta' } });
       const r2 = mock.dispatch('POST', '/items/patch/:id', c2.ctx);
       assert.equal(r2 instanceof Promise, false);
@@ -1547,7 +1519,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
       await mock.dispatch('POST', '/items/patch/:id', c2Async.ctx);
       assert.deepEqual(c2Async.res.body, { id: '8', patched: 'BetaAsync' });
 
-      // 3. PUT 3-param (@Param, @Body('name'), @Header) sync + async readBody
       const c3 = createMockCtx({
         method: 'POST',
         params: { id: '9' },
@@ -1567,7 +1538,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
       await mock.dispatch('POST', '/items/put/:id', c3Async.ctx);
       assert.deepEqual(c3Async.res.body, { id: '10', name: 'GammaAsync', reqId: 'req-10' });
 
-      // 4. GET 4-param (@Param, @Query, @Header, @Ctx)
       const c4 = createMockCtx({
         method: 'GET',
         params: { id: '11' },
@@ -1579,7 +1549,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
       assert.deepEqual(c4.res.body, { id: '11', tab: 'metrics', reqId: 'req-11', method: 'GET' });
     }
 
-    // Exiting `await using app` automatically invoked OnShutdown!
     assert.deepEqual(lifecycleLog, ['shutdown-ok']);
   });
 
@@ -1604,7 +1573,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     mock.dispatch('GET', '/custom-param', call.ctx);
     assert.deepEqual(call.res.body, { role: 'admin' });
 
-    // v3 { root } object error gives actionable migration guidance + typed ClassError.code
     assert.throws(
       () => registerControllers(mock.app, { root: CustomParamCtrl } as unknown as never),
       (err: unknown) =>
@@ -1613,7 +1581,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
         err.message.includes('registerModule'),
     );
 
-    // Stage 3 invalid target guard on @Module and @Catch
     assert.throws(
       () =>
         (Module({}) as unknown as (t: unknown, c: unknown) => void)(() => {}, {
@@ -1657,7 +1624,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
       (err: unknown) => err instanceof ModuleCollisionError && err.moduleName === 'SharedMod',
     );
 
-    // @Catch no-op logger returns undefined without writing a response -> falls through to fallback/rethrow
     const seen: string[] = [];
 
     @Catch()
@@ -1747,7 +1713,6 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     mock.dispatch('GET', '/sec-keys/param-proto/:p', c2.ctx);
     assert.deepEqual(c2.res.body, { val: undefined });
 
-    // SuppressedError preservation when route throws AND OnRequestEnd throws
     @Service({ scope: 'request' })
     class BrokenDisposable {
       onRequestEnd() {
@@ -1818,6 +1783,4 @@ describe('@nextrush/class v4 — boot-compiled hot path', () => {
     assert.equal(reqInstantiations, 1);
   });
 });
-
-
 

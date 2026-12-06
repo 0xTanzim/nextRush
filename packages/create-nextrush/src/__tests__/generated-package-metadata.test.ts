@@ -4,13 +4,6 @@ import { generateProject } from '../generator.js';
 import type { ProjectOptions } from '../types.js';
 import { seedAllPackageVersions } from './test-helpers.js';
 
-/**
- * Wave 4 generated-config correctness (task 5.2 — F-08).
- *
- * Asserts a generated `package.json` declares `engines.node` (>= the framework floor) and a
- * `packageManager` entry for a non-npm manager (npm stays unset to avoid tripping users who
- * don't have Corepack enabled — see design.md's risk mitigation).
- */
 function createOptions(overrides: Partial<ProjectOptions>): ProjectOptions {
   return {
     name: 'metadata-app',
@@ -73,7 +66,6 @@ describe('generated package.json carries production-ready metadata (task 5.2)', 
       const pkg = JSON.parse(files.get('package.json')!) as {
         dependencies: Record<string, string>;
       };
-      // dotenv single-sources from create-nextrush's own devDependencies (manifest toolchain policy)
       expect(pkg.dependencies['dotenv']).toBe('^17.4.2');
     }
   });

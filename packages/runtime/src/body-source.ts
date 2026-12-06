@@ -1,24 +1,9 @@
-/**
- * @nextrush/runtime - BodySource Abstractions
- *
- * Cross-runtime body reading abstraction for body parsers.
- *
- * @packageDocumentation
- */
-
 import { BadRequestError, PayloadTooLargeError } from '@nextrush/errors';
 import type { BodySource, BodySourceOptions, NodeStreamLike, WebStreamLike } from '@nextrush/types';
 import { exceedsUtf8Limit, utf8ByteLength } from './body-size-guard';
 
-/**
- * Default body size limit (1MB)
- */
 export const DEFAULT_BODY_LIMIT = 1024 * 1024;
 
-/**
- * Shared utf-8 decoder: `decode()` without `{ stream: true }` is stateless, and
- * constructing a decoder per body read costs ~0.16 µs of pure overhead.
- */
 import { decodeTextBytes } from './text-decoder';
 
 const UTF8_ENCODER = new TextEncoder();
@@ -46,7 +31,6 @@ export class BodyTooLargeError extends PayloadTooLargeError {
   }
 }
 
-/** Throw `BodyTooLargeError` when `text` exceeds `limit` UTF-8 bytes (`@internal`). */
 export function assertTextWithinUtf8Limit(
   text: string,
   limit: number,
@@ -59,15 +43,6 @@ export function assertTextWithinUtf8Limit(
   }
 }
 
-/**
- * Error thrown when the request stream closes before the body has been fully
- * read — a client disconnect/abort mid-body, not a server fault.
- *
- * @remarks
- * F-10 (reliability hardening): classified as a client-side (4xx) condition
- * distinct from a generic `Error`, so logs/metrics do not misattribute a
- * client disconnect as a server (5xx) error.
- */
 export class RequestAbortedError extends BadRequestError {
   constructor() {
     super('Request stream closed before the body was fully read (client disconnected)', {
@@ -77,45 +52,9 @@ export class RequestAbortedError extends BadRequestError {
   }
 }
 
-/**
- * Abstract base class for BodySource implementations
- *
- * @remarks
- * Adapter packages extend this class to provide runtime-specific
- * body reading functionality:
- * - `NodeBodySource` in `@nextrush/adapter-node`
- * - `BunBodySource` in `@nextrush/adapter-bun`
- * - `WebBodySource` in `@nextrush/adapter-deno` and `@nextrush/adapter-edge`
- *
- * @example
- * ```typescript
- * // In @nextrush/adapter-node
- * export class NodeBodySource extends AbstractBodySource {
- *   constructor(private req: IncomingMessage) {
- *     super(req.headers['content-length'], req.headers['content-type']);
- *   }
- *
- *   protected async _buffer(): Promise<Uint8Array> {
- *     const chunks: Buffer[] = [];
- *     for await (const chunk of this.req) {
- *       chunks.push(chunk);
- *     }
- *     return Buffer.concat(chunks);
- *   }
- *
- *   protected _stream(): NodeStreamLike {
- *     return this.req;
- *   }
- * }
- * ```
- */
 export abstract class AbstractBodySource implements BodySource {
   protected _consumed = false;
   protected _cachedBuffer: Uint8Array | undefined;
-  /**
-   * Body decoded as text by a text-first read. `buffer()` encodes it on demand
-   * so a later byte read still observes the same body.
-   */
   protected _cachedText: string | undefined;
 
   readonly contentLength: number | undefined;
@@ -219,7 +158,6 @@ export abstract class AbstractBodySource implements BodySource {
   }
 
   json<T = unknown>(): Promise<T> {
-    // Reject clearly wrong Content-Types before parsing
     if (this._enforceJsonContentType && this.contentType && !this.isJsonContentType(this.contentType)) {
       return Promise.reject(
         new BadRequestError(`Expected JSON content type, received: ${this.contentType}`, {
@@ -243,7 +181,6 @@ export abstract class AbstractBodySource implements BodySource {
     return this.text().then(parseJsonBodyText) as Promise<T>;
   }
 
-  /** Check if Content-Type indicates JSON with zero-alloc common ASCII fast check. */
   private isJsonContentType(contentType: string): boolean {
     if (contentType.startsWith('application/json')) return true;
     const ct = contentType.toLowerCase();
@@ -258,19 +195,13 @@ export abstract class AbstractBodySource implements BodySource {
 
     const raw = this._stream();
 
-    // Wrap web ReadableStream with size enforcement
     if (raw instanceof ReadableStream) {
       return this.wrapWithSizeLimit(raw as ReadableStream<Uint8Array>);
     }
 
-    // Node-style streams returned as-is (Node adapter handles its own enforcement)
     return raw;
   }
 
-  /**
-   * Wrap a ReadableStream with a TransformStream that enforces the body size limit.
-   * Aborts the stream with BodyTooLargeError if the limit is exceeded.
-   */
   private wrapWithSizeLimit(stream: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
     const limit = this._limit;
     let totalBytes = 0;
@@ -290,27 +221,6 @@ export abstract class AbstractBodySource implements BodySource {
   }
 }
 
-/**
- * Web API BodySource implementation
- *
- * @remarks
- * Works with any runtime that supports the Web Fetch API Request object:
- * - Bun
- * - Deno
- * - Cloudflare Workers
- * - Vercel Edge
- *
- * @example
- * ```typescript
- * const request = new Request('http://example.com', {
- *   method: 'POST',
- *   body: JSON.stringify({ hello: 'world' })
- * });
- *
- * const bodySource = new WebBodySource(request);
- * const data = await bodySource.json();
- * ```
- */
 function hasForbiddenKey(root: unknown): boolean {
   const stack: unknown[] = [root];
   while (stack.length > 0) {
@@ -381,7 +291,6 @@ export function emptyReadableStream(): ReadableStream<Uint8Array> {
 
 export class WebBodySource extends AbstractBodySource {
   private readonly request: Request;
-  /** @internal */
   readonly _parsedContentLength = true;
   private _lazyContentType: string | null | undefined = undefined;
 
@@ -397,32 +306,10 @@ export class WebBodySource extends AbstractBodySource {
     return this._lazyContentType ?? undefined;
   }
 
-  /**
-   * Read the body as text when the transport proves it fits the limit.
-   *
-   * @param limit - Byte limit to enforce.
-   * @returns The decoded body, or `undefined` when the read is not provably
-   * bounded and the caller must fall back to the incremental byte reader.
-   *
-   * @remarks
-   * A declared `Content-Length` at or below the limit bounds the body: HTTP
-   * framing truncates the body to that length, so the read cannot exceed the
-   * limit on any runtime (verified on Bun 1.4.3 — an understated length yields
-   * exactly the declared bytes). A chunked or absent length carries no such
-   * proof, and Deno and edge runtimes do not cap the body server-side, so those
-   * bodies must not take this path.
-   *
-   * @internal
-   */
   readTextIfProvenWithin(limit: number): Promise<string | undefined> {
     return this.readTextMappedWithin(limit);
   }
 
-  /**
-   * Bounded single-promise native `request.text()` read (+ optional transform &
-   * read-only error mapper), skipping extra `.then()` hops while keeping
-   * downstream transform/handler errors unwrapped (`@internal`).
-   */
   readTextMappedWithin<T = string>(
     limit: number,
     transform?: (text: string) => T | PromiseLike<T>,
@@ -443,17 +330,11 @@ export class WebBodySource extends AbstractBodySource {
     );
   }
 
-  /** @internal Mark an already-consumed request body without re-reading. */
   _markConsumed(): void {
     this._consumed = true;
   }
 
   protected async _buffer(limit: number): Promise<Uint8Array> {
-    // RFC-043: an honest Content-Length at or below the effective limit proves
-    // the whole body fits, so one native read cannot violate the configured
-    // memory bound. Every unprovable body (chunked, absent, understated, or
-    // over-limit — the last already rejected by `buffer()`) keeps the
-    // incremental reader below, which cancels as soon as the total exceeds it.
     if (!this.request.body || (this.contentLength !== undefined && this.contentLength <= limit)) {
       const arrayBuffer = await this.request.arrayBuffer();
       return new Uint8Array(arrayBuffer);
@@ -467,12 +348,6 @@ export class WebBodySource extends AbstractBodySource {
   }
 }
 
-/**
- * Empty BodySource for requests without a body
- *
- * @remarks
- * Used for GET, HEAD, OPTIONS requests that typically don't have a body.
- */
 export class EmptyBodySource implements BodySource {
   readonly consumed = false;
   readonly contentLength = 0;
@@ -501,25 +376,12 @@ export class EmptyBodySource implements BodySource {
 
 const EMPTY_BUFFER = new Uint8Array(0);
 
-/** Singleton empty body source — stateless, safe to share */
 const EMPTY_BODY_SOURCE: BodySource = new EmptyBodySource();
 
-/**
- * Create an empty body source (returns shared singleton)
- *
- * @returns A shared EmptyBodySource instance
- */
 export function createEmptyBodySource(): BodySource {
   return EMPTY_BODY_SOURCE;
 }
 
-/**
- * Create a Web API body source from a Request
- *
- * @param request - Web API Request object
- * @param options - Body source options
- * @returns A WebBodySource instance
- */
 export function createWebBodySource(request: Request, options?: BodySourceOptions): BodySource {
   return new WebBodySource(request, options);
 }

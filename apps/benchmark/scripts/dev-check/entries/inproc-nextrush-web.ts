@@ -1,10 +1,3 @@
-// Control row: the Web runner, on whatever runtime executes this file.
-//
-// The runtime-selected rows answer "what does this runtime's adapter cost". This
-// one deliberately keeps the Web runner everywhere, so a Node run can show both
-// adapters side by side on the same machine: the difference is the adapter, not
-// the hardware. It is reported as INFO and never gated.
-// Env: N (iterations), HEADERS (0|4|12 request headers).
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createHandler } from '@nextrush/adapter-bun';

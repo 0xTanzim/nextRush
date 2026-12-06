@@ -1,12 +1,3 @@
-/**
- * @nextrush/router - walk pool sizing tracks maxDepth (`reduce-router-match-allocations`)
- *
- * `Router.addRoute` rebuilds `state.walkPool` whenever a newly registered
- * route's depth exceeds the current pool's size, so the pool is never too
- * small for the deepest route actually registered — never guessed, never
- * left stale after a deeper route is added later.
- */
-
 import type { RouteHandler } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '../router';
@@ -18,8 +9,6 @@ describe('walk pool sizing follows registered route depth', () => {
     const router = createRouter();
     router.get('/a', noop);
     router.get('/b', noop);
-    // No param/wildcard route registered — matches still work via the static
-    // fast path, and there is nothing for a pool to help with.
     expect(router.match('GET', '/a')?.handler).toBe(noop);
   });
 
@@ -33,15 +22,12 @@ describe('walk pool sizing follows registered route depth', () => {
   it('matches correctly after a deeper route is registered later, growing the pool', () => {
     const router = createRouter();
     router.get('/users/:id', noop);
-    // First match at the shallower depth, pool sized to depth 2.
     expect(router.match('GET', '/users/1')?.params).toEqual({ id: '1' });
 
-    // Register a much deeper route — the pool must grow to cover it.
     router.get('/orgs/:o/teams/:t/members/:m/roles/:r', noop);
     const deep = router.match('GET', '/orgs/1/teams/2/members/3/roles/4');
     expect(deep?.params).toEqual({ o: '1', t: '2', m: '3', r: '4' });
 
-    // The original shallow route still matches correctly after the pool grew.
     expect(router.match('GET', '/users/2')?.params).toEqual({ id: '2' });
   });
 

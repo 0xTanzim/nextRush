@@ -4,13 +4,6 @@ import { generateProject } from '../generator.js';
 import type { ProjectOptions, Runtime, Style } from '../types.js';
 import { seedAllPackageVersions } from './test-helpers.js';
 
-/**
- * Wave 3 runtime-honesty test (task 4.2 — F-02).
- *
- * Asserts NO generated script pins a transient `@latest` toolchain reference, and Deno
- * scripts request a scoped permission set rather than a blanket `-A`, across every runtime
- * this scaffolder offers.
- */
 seedAllPackageVersions('^0.0.0');
 
 function createOptions(overrides: Partial<ProjectOptions>): ProjectOptions {
@@ -62,8 +55,6 @@ describe('generated scripts avoid transient and over-broad flags (task 4.2)', ()
         expect(script).toMatch(/--allow-net/);
         expect(script).toMatch(/--allow-read/);
         expect(script).toMatch(/--allow-env/);
-        // --allow-sys: SWC's native binding under Deno >= 2.9 performs an `Object.uid`
-        // os check during build; without it `nextrush build` fails with NotCapable.
         expect(script).toMatch(/--allow-sys/);
       }
     });

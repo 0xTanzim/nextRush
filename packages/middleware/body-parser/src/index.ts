@@ -1,29 +1,3 @@
-/**
- * @nextrush/body-parser - Body Parsing Middleware
- *
- * Parse incoming request bodies in middleware before your handlers.
- * Supports JSON, URL-encoded, text, and raw binary bodies.
- *
- * @packageDocumentation
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { bodyParser, json, urlencoded, text, raw } from '@nextrush/body-parser';
- *
- * const app = createApp();
- *
- * // Use combined parser (recommended)
- * app.use(bodyParser());
- *
- * // Or use individual parsers
- * app.use(json({ limit: '10mb', strict: true }));
- * app.use(urlencoded({ extended: true, depth: 5 }));
- * app.use(text({ type: ['text/plain', 'text/html'] }));
- * app.use(raw({ type: 'application/octet-stream' }));
- * ```
- */
-
 export type {
   BodyParserContext,
   BodyParserErrorCode,

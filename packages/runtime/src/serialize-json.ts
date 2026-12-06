@@ -1,23 +1,3 @@
-/**
- * @nextrush/runtime - JSON body serialization
- *
- * One helper produces the JSON body for every JSON response method on both
- * adapter families, so a value with no JSON representation fails the same way
- * everywhere: a typed error naming the offending value class, thrown before the
- * response is touched (see `response-builder.ts` and the Node context).
- *
- * @packageDocumentation
- */
-
-/**
- * Name a value's class for the failure message.
- *
- * @remarks
- * Only the classes that make `JSON.stringify` return no text are named here.
- * Every other unrepresentable value makes it *throw*, and the engine's own
- * message names the class (a BigInt, a circular structure) — see
- * {@link unrepresentableMessage}.
- */
 function describeValue(value: unknown): string {
   if (value === undefined) return 'undefined';
   if (typeof value === 'function') return 'a function';

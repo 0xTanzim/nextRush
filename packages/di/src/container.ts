@@ -27,13 +27,6 @@ import {
   type Token,
 } from './types.js';
 
-/**
- * Isolated, zero-dependency DI container implementation.
- *
- * Supports both:
- *  - Dynamic/testing API (`register`, `resolve`, `resolveAll`, `createChild`, `bootstrap`)
- *  - Hot-path boot compilation (`compile()` -> frozen `CompiledContainer` with Data-Oriented plans)
- */
 class NextRushContainer implements Container {
   private readonly records = new Map<Token, ProviderRecord>();
   private readonly multiRecords = new Map<Token, ProviderRecord[]>();
@@ -115,11 +108,6 @@ class NextRushContainer implements Container {
     return new NextRushContainer(this);
   }
 
-  /**
-   * Resolves all singleton `useFactory` providers in topological dependency order,
-   * forwarding resolved `inject: [...]` dependencies so async factories can depend
-   * on other async factories cleanly.
-   */
   async bootstrap(): Promise<void> {
     const merged = this.collectAllRecords();
     const state = new Map<Token, 0 | 1 | 2>();
@@ -328,17 +316,10 @@ class NextRushContainer implements Container {
   }
 }
 
-/**
- * Creates a brand-new, completely isolated DI container.
- * Preferred over the deprecated global `container` singleton.
- */
 export function createContainer(): Container {
   return new NextRushContainer();
 }
 
-/**
- * Convenience helper to register a constructable class under its own token.
- */
 export function registerClass<T>(
   target: Container,
   ctor: Constructor<T>,
@@ -347,8 +328,4 @@ export function registerClass<T>(
   return target.register(ctor, { useClass: ctor }, options);
 }
 
-/**
- * Legacy compatibility singleton container.
- * Prefer `createContainer()` for per-app isolation (RFC-051); decorators NEVER mutate this instance.
- */
 export const container: Container = createContainer();

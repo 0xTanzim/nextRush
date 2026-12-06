@@ -1,11 +1,3 @@
-/**
- * @nextrush/dev - Commands Module Exports
- *
- * Re-exports all CLI commands.
- *
- * @packageDocumentation
- */
-
 export { dev, type DevOptions } from './dev.js';
 export { devCli, devHelp } from './dev-cli.js';
 

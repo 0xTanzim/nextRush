@@ -35,9 +35,6 @@ export interface AnalyzedDependencyGraph {
   readonly usesRequestScope: ReadonlyMap<Token, boolean>;
 }
 
-/**
- * Validates that provider object has exactly one of useClass, useValue, or useFactory.
- */
 export function validateProvider(token: Token, provider: unknown): void {
   if (!provider || typeof provider !== 'object') {
     throw new InvalidProviderError(token, 'provider must be an object');
@@ -62,9 +59,6 @@ export function validateProvider(token: Token, provider: unknown): void {
   }
 }
 
-/**
- * Extracts normalized dependency descriptors for any registered provider record.
- */
 export function getProviderDependencies(record: ProviderRecord): readonly InjectionDescriptor[] {
   const { provider } = record;
   if ('useClass' in provider) {
@@ -76,11 +70,6 @@ export function getProviderDependencies(record: ProviderRecord): readonly Inject
   return [];
 }
 
-/**
- * Enforces `@Module({ imports, providers, exports, controllers })` encapsulation
- * once at boot time (0 ns hot-path overhead), including preventing modules from
- * smuggling/re-exporting unexported private tokens from other modules.
- */
 export function validateModuleVisibility(
   modules: readonly ModuleVisibilityNode[],
   records: ReadonlyMap<Token, ProviderRecord>,
@@ -183,10 +172,6 @@ export function validateModuleVisibility(
   }
 }
 
-/**
- * Runs boot-time topological sort, structural cycle detection, missing-token
- * validation, and transitive request-scope bubbling (preserving transient semantics).
- */
 export function analyzeDependencyGraph(
   records: ReadonlyMap<Token, ProviderRecord>,
   strictScopes: 'bubble' | 'error' = 'bubble',

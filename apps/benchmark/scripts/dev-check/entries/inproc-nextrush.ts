@@ -1,7 +1,3 @@
-// Per-request framework cost, NO network: call the adapter's handler in a loop.
-// The row exercises the adapter this runtime ships; the printed ADAPTER/RUNTIME
-// line reports which one, so a Node row is never a Web-runner number in disguise.
-// Env: N (iterations), HEADERS (0|4|12 request headers), TIMEOUT (0 disables the race).
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { prepare, runInproc } from './_inproc-adapter';

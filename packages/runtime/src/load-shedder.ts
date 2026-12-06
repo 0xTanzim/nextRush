@@ -1,9 +1,3 @@
-/**
- * @nextrush/runtime - CoDel-style adaptive load shedder (L1 portable)
- *
- * @packageDocumentation
- */
-
 export interface LoadSheddingOptions {
   /** Event-loop delay threshold in milliseconds before shedding with 503. @default 50 */
   maxEventLoopDelayMs?: number;

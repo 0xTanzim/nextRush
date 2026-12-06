@@ -1,12 +1,3 @@
-/**
- * @nextrush/helmet - Security presets
- *
- * Pre-configured security header configurations for common use cases.
- * Choose a preset that matches your application's security requirements.
- *
- * @packageDocumentation
- */
-
 import type { Middleware } from '@nextrush/types';
 
 import { STRICT_CSP_DIRECTIVES } from './constants.js';
@@ -18,22 +9,6 @@ import type {
   StrictTransportSecurityOptions,
 } from './types.js';
 
-/**
- * Content Security Policy only middleware.
- *
- * @param options - CSP options
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * app.use(contentSecurityPolicy({
- *   directives: {
- *     'default-src': ["'self'"],
- *     'script-src': ["'self'", 'cdn.example.com'],
- *   }
- * }));
- * ```
- */
 export function contentSecurityPolicy(options: ContentSecurityPolicyOptions = {}): Middleware {
   return helmet({
     contentSecurityPolicy: options,
@@ -52,21 +27,6 @@ export function contentSecurityPolicy(options: ContentSecurityPolicyOptions = {}
   });
 }
 
-/**
- * HSTS only middleware.
- *
- * @param options - HSTS options
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * app.use(hsts({
- *   maxAge: 31536000,
- *   includeSubDomains: true,
- *   preload: true
- * }));
- * ```
- */
 export function hsts(options: StrictTransportSecurityOptions = {}): Middleware {
   return helmet({
     contentSecurityPolicy: false,
@@ -85,11 +45,6 @@ export function hsts(options: StrictTransportSecurityOptions = {}): Middleware {
   });
 }
 
-/**
- * X-Content-Type-Options only middleware.
- *
- * @returns Middleware function
- */
 export function noSniff(): Middleware {
   return helmet({
     contentSecurityPolicy: false,
@@ -108,12 +63,6 @@ export function noSniff(): Middleware {
   });
 }
 
-/**
- * Referrer-Policy only middleware.
- *
- * @param policy - Referrer policy value(s)
- * @returns Middleware function
- */
 export function referrerPolicy(
   policy: HelmetOptions['referrerPolicy'] = 'no-referrer'
 ): Middleware {
@@ -134,27 +83,6 @@ export function referrerPolicy(
   });
 }
 
-/**
- * Strict security preset - maximum protection.
- *
- * Use for applications handling sensitive data or requiring high security.
- *
- * @param overrides - Optional overrides for specific headers
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * // Maximum security for banking app
- * app.use(strictHelmet());
- *
- * // With overrides
- * app.use(strictHelmet({
- *   contentSecurityPolicy: {
- *     directives: { 'script-src': ["'self'"] }
- *   }
- * }));
- * ```
- */
 export function strictHelmet(overrides: Partial<HelmetOptions> = {}): Middleware {
   const strictOptions: HelmetOptions = {
     contentSecurityPolicy: {
@@ -166,7 +94,7 @@ export function strictHelmet(overrides: Partial<HelmetOptions> = {}): Middleware
     crossOriginResourcePolicy: 'same-origin',
     dnsPrefetchControl: 'off',
     hsts: {
-      maxAge: 31536000, // 1 year
+      maxAge: 31536000,
       includeSubDomains: true,
       preload: true,
     },
@@ -182,23 +110,10 @@ export function strictHelmet(overrides: Partial<HelmetOptions> = {}): Middleware
   return helmet({ ...strictOptions, ...overrides });
 }
 
-/**
- * API security preset - optimized for JSON APIs.
- *
- * Use for REST/GraphQL APIs that don't serve HTML.
- *
- * @param overrides - Optional overrides
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * app.use(apiHelmet());
- * ```
- */
 export function apiHelmet(overrides: Partial<HelmetOptions> = {}): Middleware {
   const apiOptions: HelmetOptions = {
-    contentSecurityPolicy: false, // Not needed for APIs
-    crossOriginEmbedderPolicy: false, // Can cause issues with API responses
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false,
     crossOriginOpenerPolicy: 'same-origin',
     crossOriginResourcePolicy: 'same-origin',
     dnsPrefetchControl: 'off',
@@ -218,20 +133,6 @@ export function apiHelmet(overrides: Partial<HelmetOptions> = {}): Middleware {
   return helmet({ ...apiOptions, ...overrides });
 }
 
-/**
- * Development preset - relaxed for local development.
- *
- * @warning DO NOT use in production!
- *
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * if (process.env.NODE_ENV === 'development') {
- *   app.use(devHelmet());
- * }
- * ```
- */
 export function devHelmet(): Middleware {
   if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') {
     console.warn(
@@ -241,13 +142,13 @@ export function devHelmet(): Middleware {
   }
 
   return helmet({
-    contentSecurityPolicy: false, // Allow inline scripts for HMR
+    contentSecurityPolicy: false,
     crossOriginEmbedderPolicy: false,
     crossOriginOpenerPolicy: false,
     crossOriginResourcePolicy: false,
     dnsPrefetchControl: false,
-    hsts: false, // Don't force HTTPS in dev
-    noSniff: true, // Keep this
+    hsts: false,
+    noSniff: true,
     originAgentCluster: false,
     referrerPolicy: 'no-referrer-when-downgrade',
     xssFilter: false,
@@ -256,17 +157,6 @@ export function devHelmet(): Middleware {
   });
 }
 
-/**
- * Static assets preset - optimized for serving static files.
- *
- * @param overrides - Optional overrides
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * app.use('/static', staticHelmet());
- * ```
- */
 export function staticHelmet(overrides: Partial<HelmetOptions> = {}): Middleware {
   const staticOptions: HelmetOptions = {
     contentSecurityPolicy: {
@@ -280,7 +170,7 @@ export function staticHelmet(overrides: Partial<HelmetOptions> = {}): Middleware
     },
     crossOriginEmbedderPolicy: false,
     crossOriginOpenerPolicy: false,
-    crossOriginResourcePolicy: 'cross-origin', // Allow cross-origin resource loading
+    crossOriginResourcePolicy: 'cross-origin',
     dnsPrefetchControl: 'off',
     hsts: {
       maxAge: 31536000,
@@ -297,22 +187,6 @@ export function staticHelmet(overrides: Partial<HelmetOptions> = {}): Middleware
   return helmet({ ...staticOptions, ...overrides });
 }
 
-/**
- * Logout endpoint preset - clears browser data.
- *
- * Use for logout or session termination endpoints.
- *
- * @param clearData - Data types to clear
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * app.post('/logout', logoutHelmet(), async (ctx) => {
- *   // Logout logic
- *   ctx.json({ success: true });
- * });
- * ```
- */
 export function logoutHelmet(
   clearData: HelmetOptions['clearSiteData'] = ['"cache"', '"cookies"', '"storage"']
 ): Middleware {
@@ -334,18 +208,6 @@ export function logoutHelmet(
   });
 }
 
-/**
- * Hide X-Powered-By header only middleware.
- *
- * Removes the X-Powered-By header to prevent framework fingerprinting.
- *
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * app.use(hidePoweredBy());
- * ```
- */
 export function hidePoweredBy(): Middleware {
   return helmet({
     contentSecurityPolicy: false,

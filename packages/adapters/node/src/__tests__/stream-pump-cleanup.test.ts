@@ -61,7 +61,6 @@ describe('stream-pump listener cleanup', () => {
     const stream = new ReadableStream<Uint8Array>({
       pull() {
         return new Promise(() => {
-          // Intentionally pending until disconnect cancels reader
         });
       },
       cancel() {

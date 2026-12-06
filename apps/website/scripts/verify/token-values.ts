@@ -1,17 +1,3 @@
-/**
- * Token-value check — asserts `global.css` defines the orange design-system
- * values from `DESIGN/TOKENS.md` §3–§4 (the re-themed spec, commit 7b952738).
- *
- * This is the verification gate for the CSS re-theme: it fails while the live
- * site still carries the blue Electric Rush values, and passes only when the
- * Foundation + Semantic layers match the spec. Values below are the spec's
- * single source of truth — do not edit them here; edit TOKENS.md first.
- *
- * The check reads the *definitions* of each token inside `global.css`
- * (`--token: value;`) and flags any that differ from the spec, are missing,
- * or still point at a retired blue hex.
- */
-
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +9,6 @@ export interface TokenValueFinding {
   message: string;
 }
 
-/** Expected Foundation values (theme-independent), from TOKENS.md §3. */
 const FOUNDATION: Record<string, string> = {
   '--brand-50': '#FFF2E6',
   '--brand-100': '#FFE0C2',
@@ -37,7 +22,7 @@ const FOUNDATION: Record<string, string> = {
   '--ink-card': '#161B22',
   '--ink-elevated': '#1B2432',
   '--ink-code': '#0A0F1C',
-  // Learning hues — application moved to brand orange (§5).
+
   '--hue-learning-application-light': '#F16913',
   '--hue-learning-application-dark': '#FF8A34',
   '--hue-learning-middleware-light': '#7C3AED',
@@ -48,7 +33,6 @@ const FOUNDATION: Record<string, string> = {
   '--hue-learning-context-dark': '#22D3EE',
 };
 
-/** Expected Semantic values per theme, from TOKENS.md §4. */
 const LIGHT_SEMANTIC: Record<string, string> = {
   '--surface-page': '#FFFCF8',
   '--surface-sidebar': '#FFFCF9',
@@ -89,18 +73,13 @@ const DARK_SEMANTIC: Record<string, string> = {
   '--brand-focus': '#F16913',
 };
 
-/** Normalize a CSS value: lowercase hex, strip whitespace, drop trailing ; */
 function norm(v: string): string {
   return v.replace(/;\s*$/, '').trim().replace(/#([0-9a-f]{6})/gi, '#$1').toLowerCase();
 }
 
-/**
- * Extract `--token: value;` pairs from a CSS block (given a block name like
- * `:root`, `.light`, `.dark`). Returns a map of token → {value, line}.
- */
 function extractBlock(raw: string, blockSelector: string): Map<string, { value: string; line: number }> {
   const out = new Map<string, { value: string; line: number }>();
-  // Match `selector { ... }` — naive but fine for the flat token blocks here.
+
   const re = new RegExp(`${blockSelector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([\\s\\S]*?)\\}`, 'g');
   let blockMatch: RegExpExecArray | null;
   while ((blockMatch = re.exec(raw)) !== null) {

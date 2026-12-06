@@ -4,18 +4,6 @@ import type { CSSProperties, ReactNode } from 'react';
 
 export type StageStep = { label: string; accent?: boolean };
 
-/**
- * Visible "you are here" marker for the One-Page guide's core concept
- * sections (Application / Middleware / Router / Context). Replaces the ad-hoc
- * `<p>📍 We are here —</p>` lines so every section communicates its position
- * on the request flow with the same shape and the same small diagram of the
- * stops — context the reader is meant to hold while reading the prose below.
- *
- * Feedback (one_page.md #9): "Code examples feel isolated — I don't know
- * where am I in the request flow" — surfacing the stage label above the code
- * keeps every section anchored to the page's recurring motif instead of
- * becoming a floating API tour.
- */
 export function StageLabel({
   active,
   steps,
@@ -55,18 +43,6 @@ export function StageLabel({
   );
 }
 
-/**
- * Visible end-of-act recap. Promotes the One-Page guide's three collapsed
- * `<details>You now understand — Act X checklist</details>` blocks into a
- * real checkpoint surface so a reader consolidates the act they just finished
- * before moving on, instead of the recap being hidden behind a disclosure.
- *
- * Feedback (one_page.md "Missing Recap moments"): the act ends had everything
- * a recap needs, but it was collapsed — the very readers who'd benefit most
- * from retrieval practice were the ones least likely to click it open. This
- * is the same content, surfaced. Each `item` is a one-sentence take-away; the
- * `act` prop labels which act just ended.
- */
 export function RecapCheckpoint({ act, items }: { act: string; items: string[] }) {
   return (
     <section className="recap-checkpoint not-prose" aria-label={`What you now understand — ${act}`}>
@@ -87,28 +63,14 @@ export function RecapCheckpoint({ act, items }: { act: string; items: string[] }
 }
 
 export type ActNavItem = {
-  /** Fragment anchor on the page, e.g. `act-how`. */
+
   href: string;
-  /** Act index shown as a number badge. */
+
   n: number | string;
-  /** Display label, e.g. `How`. */
+
   label: string;
 };
 
-/**
- * Sticky five-act strip for the One-Page guide. The page teaches the whole
- * framework in five acts (Why / How / Building / Running / Learning) but once
- * a reader scrolls past the second mental-model flow at the top, the page
- * offers nothing persistent to keep the "one big story" in view — feedback
- * (one_page.md "Missing a persistent 'big picture'"): "a small progress
- * strip at the top … then each section highlights its position."
- *
- * This is the no-scroll-spy version of that: five pill links that stay visible
- * while the relevant section is on screen and let a reader jump to any act.
- * Active-act highlighting requires IntersectionObserver; that's a separate
- * change, deliberately not bundled here (process: ship the persistent nav
- * first, add scroll-spy once the IA contract holds).
- */
 export function ActNav({ acts }: { acts: ActNavItem[] }) {
   return (
     <nav className="act-nav not-prose" aria-label="Acts on this page">
@@ -136,12 +98,6 @@ const highlightIcons: Record<string, LucideIcon> = {
   puzzle: Puzzle,
 };
 
-/**
- * Hero band for key docs pages. Documentation Mode allows at most one
- * near-invisible brand wash behind a hero (DESIGN.md "Acceptable gradient
- * usage") — not the two full-saturation blur blobs Brand Mode uses; those
- * are removed here (Phase 3 of docs-design-system-rollout).
- */
 export function DocHero({ eyebrow, children }: { eyebrow?: string; children: ReactNode }) {
   return (
     <div className="doc-hero not-prose relative mb-10 overflow-hidden rounded-2xl border border-[var(--color-fd-border)] bg-[var(--surface-feature)] px-4 py-6 sm:px-6 sm:py-8 md:px-8 md:py-10">
@@ -163,11 +119,6 @@ export function DocHero({ eyebrow, children }: { eyebrow?: string; children: Rea
   );
 }
 
-/**
- * Inline metadata pill for a hero — requirements, runtime support, reading
- * time. Deliberately not an alert/callout: this is page metadata a reader
- * scans in passing, not a warning that demands attention.
- */
 export function DocHeroPill({ children }: { children: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-fd-border)] bg-[color-mix(in_srgb,var(--color-fd-muted)_55%,transparent)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)]">
@@ -202,11 +153,6 @@ export function DocStatStrip({ children, className }: { children: ReactNode; cla
   );
 }
 
-/**
- * Colorblind-safe framework palette (Okabe–Ito), matching apps/benchmark REPORT.md
- * scaling charts. Prefer `framework` over generic `accent` when labeling real
- * frameworks so every chart on the site shares one visual language.
- */
 export type BenchmarkFrameworkId =
   | 'raw-node'
   | 'nextrush'
@@ -220,29 +166,27 @@ export type BenchmarkBarItem = {
   label: string;
   value: number;
   detail?: string;
-  /** @deprecated Prefer `framework` for consistent multi-chart coloring. */
+
   accent?: 'blue' | 'cyan' | 'purple' | 'green' | 'muted' | 'amber' | 'orange' | 'rose';
-  /** Stable framework identity — drives bar color + optional highlight. */
+
   framework?: BenchmarkFrameworkId;
-  /** Force highlight ring (defaults true for `nextrush`). */
+
   highlight?: boolean;
-  /** Rank badge (1-based). Auto-inferred from sort order when omitted. */
+
   rank?: number;
 };
 
 type BenchmarkTone = {
-  /** Tailwind gradient classes for the bar fill. */
+
   bar: string;
-  /** Solid swatch for legends / rank dots. */
+
   swatch: string;
-  /** Soft glow under the bar. */
+
   glow: string;
 };
 
 const FRAMEWORK_TONE: Record<BenchmarkFrameworkId, BenchmarkTone> = {
-  // Okabe–Ito + brand: #E69F00 amber baseline, #56B4E9 sky target, #009E73
-  // bluish-green Fastify, #D55E00 vermillion Hono, #CC79A7 reddish-purple Koa,
-  // #0072B2 blue Express.
+
   'raw-node': {
     bar: 'from-amber-400 to-yellow-300',
     swatch: 'bg-amber-400',
@@ -294,7 +238,7 @@ const LEGACY_ACCENT: Record<NonNullable<BenchmarkBarItem['accent']>, BenchmarkTo
 function resolveBenchmarkTone(item: BenchmarkBarItem): BenchmarkTone {
   if (item.framework) return FRAMEWORK_TONE[item.framework];
   if (item.accent) return LEGACY_ACCENT[item.accent];
-  // Heuristic from label so existing pages still color correctly.
+
   const l = item.label.toLowerCase();
   if (l.includes('nextrush')) return FRAMEWORK_TONE.nextrush;
   if (l.includes('raw') || l.includes('baseline')) return FRAMEWORK_TONE['raw-node'];
@@ -313,7 +257,7 @@ function isHighlighted(item: BenchmarkBarItem): boolean {
 
 function formatBenchmarkValue(value: number): string {
   if (Number.isInteger(value)) return value.toLocaleString();
-  // Keep one decimal for scores like 68.1 without trailing noise.
+
   return value.toLocaleString(undefined, { maximumFractionDigits: 1 });
 }
 
@@ -330,11 +274,11 @@ export function BenchmarkBars({
   description?: string;
   items: BenchmarkBarItem[];
   suffix?: string;
-  /** Shown upper-right; defaults depend on `suffix` (RPS vs relative %). */
+
   legend?: string;
-  /** Show "% of leader" chip next to each value. Default true for RPS charts. */
+
   showRelative?: boolean;
-  /** Tighter vertical rhythm for tabbed / multi-chart sections. */
+
   compact?: boolean;
 }) {
   const max = Math.max(...items.map((item) => item.value), 1);
@@ -377,7 +321,7 @@ export function BenchmarkBars({
       <ul className={compact ? 'space-y-3' : 'space-y-3.5'} aria-label={title}>
         {items.map((item, index) => {
           const pctOfMax = (item.value / max) * 100;
-          // Floor at 4% so tiny bars stay visible; cap so 100% fills cleanly.
+
           const width = `${Math.min(Math.max(pctOfMax, 4), 100)}%`;
           const style = { '--benchmark-width': width } as CSSProperties;
           const tone = resolveBenchmarkTone(item);
@@ -453,7 +397,6 @@ export function BenchmarkBars({
   );
 }
 
-/** Compact color key for the six frameworks used across benchmark charts. */
 export function BenchmarkLegend({
   items = [
     { framework: 'raw-node', label: 'Raw Node.js' },
@@ -488,7 +431,7 @@ export type BenchmarkCardItem = {
   label: string;
   value: string;
   detail: string;
-  /** Optional tone for the top accent rail. */
+
   tone?: 'nextrush' | 'baseline' | 'neutral' | 'warn';
 };
 
@@ -534,9 +477,7 @@ export function BenchmarkCardGrid({ items }: { items: BenchmarkCardItem[] }) {
 }
 
 export function CompareGrid({ children }: { children: ReactNode }) {
-  // gap-4 (was gap-3) + my-10 (was my-8): breathing room per feedback
-  // start1.md #5 "comparison cards feel cramped" — denser cards compete with
-  // each other; the grid itself needed more space between members.
+
   return (
     <div className="not-prose my-10 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
       {children}
@@ -550,16 +491,13 @@ export function CompareItem({
   tradeoff,
 }: {
   name: string;
-  /** The one scenario this framework is the strongest pick for. */
+
   bestFor: string;
-  /** The main cost you take on by choosing it, relative to NextRush. */
+
   tradeoff: string;
 }) {
   return (
-    // No hover-border, no elevated cursor: these cards are NOT clickable
-    // (feedback start1.md #6 — "Cards don't feel clickable"; making hover
-    // stronger implies a route that doesn't exist, so we make the rest of
-    // the surface flatter instead). p-5 (was p-4) addresses "cramped" (#5).
+
     <div className="flex flex-col gap-3 rounded-xl border border-[var(--color-fd-border)] bg-[var(--color-fd-card)] p-5">
       <h3 className="text-sm font-semibold text-[var(--text-primary)]">{name}</h3>
       <dl className="flex flex-col gap-3 text-sm leading-snug">
@@ -627,9 +565,6 @@ const docTableInner =
   '[&_tbody_tr:hover]:bg-[color-mix(in_srgb,var(--color-fd-muted)_35%,transparent)] [&_code]:rounded [&_code]:bg-[color-mix(in_srgb,var(--color-fd-muted)_80%,transparent)] [&_code]:px-1 [&_code]:py-px [&_code]:text-[0.85em] ' +
   '[&_a]:font-medium [&_a]:text-[var(--brand-doc-link)] [&_a]:underline [&_a]:decoration-[color-mix(in_srgb,var(--brand-doc-link)_40%,transparent)] [&_a]:underline-offset-2 hover:[&_a]:text-[var(--brand-hover)]';
 
-/**
- * Wraps markdown tables: visible grid lines, header row, hover on body rows, link styling.
- */
 export function DocTableWrap({ children }: { children: ReactNode }) {
   return <div className={`${docTableShell} ${docTableInner}`}>{children}</div>;
 }
@@ -640,9 +575,6 @@ export type DocPageOutlineItem = {
   description: string;
 };
 
-/**
- * In-page section map with real links (replaces plain markdown tables for “on this page” lists).
- */
 export function DocPageOutline({ items }: { items: DocPageOutlineItem[] }) {
   return (
     <nav aria-label="Sections on this page" className="not-prose my-8">
@@ -673,17 +605,6 @@ export function DocPageOutline({ items }: { items: DocPageOutlineItem[] }) {
   );
 }
 
-/**
- * Small uppercase label placed directly above a heading to signal it's
- * subordinate to the section above (supporting detail, not a new primary
- * topic) without dropping the heading level itself — semantic heading
- * structure (h2/h3) stays intact for a11y/outline purposes; this only
- * changes the visual weight a reader perceives before they reach the text.
- *
- * `id` is opt-in: passing it attaches a fragment anchor to the eyebrow so the
- * One-Page guide can link its sticky Act nav strip to each Act's eyebrow
- * (#act-why, #act-how, …). Without `id`, behavior is unchanged.
- */
 export function DocSectionEyebrow({ id, children }: { id?: string; children: ReactNode }) {
   return (
     <p
@@ -697,9 +618,6 @@ export function DocSectionEyebrow({ id, children }: { id?: string; children: Rea
 
 export type DocPrerequisiteItem = { label: string; value: string };
 
-/**
- * Compact prerequisite strip (replaces two-column prerequisite tables).
- */
 export function DocPrerequisiteGrid({ items }: { items: DocPrerequisiteItem[] }) {
   return (
     <div className="not-prose my-8 grid grid-cols-1 gap-3 sm:grid-cols-3">

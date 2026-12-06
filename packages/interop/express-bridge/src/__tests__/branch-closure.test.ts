@@ -1,7 +1,3 @@
-/**
- * @nextrush/express-bridge — branch-coverage closure tests
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import type { Context } from '@nextrush/types';
 import { createContinuation } from '../continuation';

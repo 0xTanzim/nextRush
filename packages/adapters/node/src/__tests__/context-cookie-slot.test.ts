@@ -1,12 +1,3 @@
-/**
- * @nextrush/adapter-node — `ctx.cookies` slot wiring contract (RFC-034)
- *
- * `NodeContext` constructs with the shared uninitialized cookie stub — never
- * `undefined` — and the slot is an eager own field (a declared class field,
- * not an accessor) so the cookies middleware's activation is a value write to
- * an existing slot, not a hidden-class transition.
- */
-
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';

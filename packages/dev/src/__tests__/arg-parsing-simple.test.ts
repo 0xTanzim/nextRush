@@ -1,10 +1,3 @@
-/**
- * @nextrush/dev - Simple Arg Parsing Tests
- *
- * Test that --flag=value syntax is supported and unknown flags are rejected.
- *
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import * as runtime from '../runtime/index.js';
 
@@ -18,7 +11,6 @@ describe('Arg Parsing Simple Tests', () => {
 
       let didFail = false;
       try {
-        // Dynamic require to avoid module cache issues
         delete (require.cache as unknown as Record<string, unknown>)[require.resolve('../commands/dev.js')];
         const { devCli } = require('../commands/dev.js');
         devCli(['--unknown-flag']);
@@ -26,7 +18,6 @@ describe('Arg Parsing Simple Tests', () => {
         didFail = true;
       }
 
-      // Either it fails or exitProcess is called
       expect(didFail || exitSpy.mock.calls.length > 0).toBe(true);
 
       if (exitSpy.mock.calls.length > 0) {

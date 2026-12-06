@@ -1,10 +1,3 @@
-/**
- * @nextrush/dev - `nextrush build --serverless` integration test
- *
- * Verifies that running `nextrush build --serverless` emits companion package.json
- * and dual-entry .mjs bridge, and that findEntry() discovers .mts entrypoints.
- */
-
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

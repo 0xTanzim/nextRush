@@ -1,21 +1,9 @@
-/**
- * @nextrush/errors
- *
- * Standardized error handling for NextRush framework.
- *
- * @packageDocumentation
- */
-
-// Base classes
 export { HttpError, NextRushError, getHttpStatusMessage } from './base';
 
-// Capability diagnostics
 export { CapabilityNotInitializedError } from './capability';
 
-// Header validation
 export { HeaderValidationError } from './header-validation';
 
-// Central error-code registry
 export {
   ERROR_CODES,
   GENERIC_ERROR_CODE,
@@ -24,7 +12,6 @@ export {
   resolveErrorCode,
 } from './codes';
 
-// HTTP errors - 4xx
 export {
   BadRequestError,
   ConflictError,
@@ -57,7 +44,6 @@ export {
   type HttpErrorOptions,
 } from './http-errors';
 
-// HTTP errors - 5xx
 export {
   BadGatewayError,
   GatewayTimeoutError,
@@ -72,7 +58,6 @@ export {
   VariantAlsoNegotiatesError,
 } from './http-errors';
 
-// Validation errors
 export {
   InvalidEmailError,
   InvalidUrlError,
@@ -85,7 +70,6 @@ export {
   type ValidationIssue,
 } from './validation';
 
-// Factory functions
 export {
   badGateway,
   badRequest,
@@ -105,5 +89,4 @@ export {
   unprocessableEntity,
 } from './factory';
 
-// Middleware
 export { errorHandler, notFoundHandler, type ErrorHandlerOptions } from './middleware';

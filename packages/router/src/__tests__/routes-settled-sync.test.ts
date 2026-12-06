@@ -1,12 +1,3 @@
-/**
- * @nextrush/router — the routes middleware synchronous-settlement marker on misses.
- *
- * @remarks
- * Asserts that a miss or rejection that finishes synchronously marks
- * `DISPATCH_SETTLED_SYNC` so Web adapters (Bun/Deno/Edge) can answer with a bare
- * Response rather than an unnecessary async turn.
- */
-
 import { describe, expect, it } from 'vitest';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type Context, type DispatchMarkerCarrier } from '@nextrush/types';
 import { createRoutesMiddleware } from '../dispatch';

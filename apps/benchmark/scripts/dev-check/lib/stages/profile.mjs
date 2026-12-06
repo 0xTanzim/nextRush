@@ -1,13 +1,4 @@
-// Profile stage: where does the per-request time actually go?
-//
-// `node check.mjs profile [--entry inproc-nextrush]` bundles any
-// `entries/<name>.ts` unminified, runs it under the runtime's own CPU profiler,
-// and prints the top self-time rows as a table. Look at NextRush's own frames;
-// `Request`/`Response`/`Headers` rows are the platform and the harness.
-//
-// Slow on purpose and never part of the default stage set — it answers "what
-// should I change next", not "is this change safe", which is what the budgeted
-// stages are for.
+
 
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';

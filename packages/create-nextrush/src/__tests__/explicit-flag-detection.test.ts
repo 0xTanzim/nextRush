@@ -2,14 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { parseArgs } from '../cli.js';
 
-/**
- * Wave 5 conventions (task 6.5 — F-13, F-14, F-15, F-18).
- *
- * F-13: explicit `--install`/`--git` are distinguished from the unset default via
- * `installExplicit`/`gitExplicit`, so `runPrompts` can correctly skip re-asking only when
- * the user actually passed the flag (the previous `!args.install` check couldn't tell "user
- * said yes" apart from "user said nothing" since both are `true`).
- */
 describe('explicit install/git flags are distinguishable from their defaults (task 6.5 / F-13)', () => {
   it('marks installExplicit=false when --install/--no-install was never passed', () => {
     const result = parseArgs(['node', 'create-nextrush']);

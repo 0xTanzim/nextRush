@@ -1,12 +1,3 @@
-// wrk invocation and output parsing.
-//
-// Kept as pure functions so the stage can be tested without a socket: the argv
-// shape and the POST script are what decide whether a run measures the intended
-// request, and a typo there produces a plausible number for the wrong workload.
-// Standalone rather than importing `scripts/lib/tools/wrk.js`: that module owns the
-// legacy runner's config and logging, which dev-check deliberately does not depend on.
-
-/** 1024-byte JSON body shared by the POST script and the pre-benchmark probe. */
 export const WIRE_POST_BODY = `{"name":"${'x'.repeat(1013)}"}`;
 
 /**

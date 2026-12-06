@@ -1,24 +1,12 @@
-/**
- * @nextrush/form-data
- *
- * Zero-dependency multipart/form-data middleware for NextRush.
- * Uses Web Streams API — works on Node.js, Bun, Deno, and Edge runtimes.
- *
- * @packageDocumentation
- */
-
 export { formData } from './middleware.js';
 
-// Storage strategies
 export { DiskStorage } from './storage/disk.js';
 export type { DiskStorageOptions } from './storage/disk.js';
 export { MemoryStorage } from './storage/memory.js';
 
-// Parser (for advanced usage)
 export { parseMultipart } from './parser.js';
 export type { ParsedResult } from './parser.js';
 
-// Scanner (for advanced/custom parsing)
 export { BoundaryScanner } from './scanner.js';
 export type { ScanResult } from './scanner.js';
 

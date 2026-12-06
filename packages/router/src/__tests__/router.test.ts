@@ -1,7 +1,3 @@
-/**
- * @nextrush/router - Router Tests
- */
-
 import type { Context, HttpMethod, RouteHandler } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
@@ -31,11 +27,6 @@ function createMockContext(overrides: Partial<Context> = {}): Context {
   } as Context;
 }
 
-/**
- * Mock context whose setNext/next behave like a real adapter context:
- * `setNext` stores the next fn and `ctx.next()` invokes it. Used to exercise the
- * modern `ctx.next()` middleware syntax through the router executor.
- */
 function createNextAwareContext(overrides: Partial<Context> = {}): Context {
   let stored: () => Promise<void> = () => Promise.resolve();
   return createMockContext({
@@ -125,11 +116,6 @@ describe('Router', () => {
       const routes = router.getRoutes();
       const anyRoutes = routes.filter((r) => r.path === '/any');
 
-      // The introspection registry (getRoutes()) must show exactly ONE entry
-      // for an .all() route, not one row per HTTP method — this is the
-      // observable, spec-mandated behavior change (T016). Matching behavior
-      // (every method still dispatches correctly) is covered separately by
-      // 'should register all methods with .all()' above and is unaffected.
       expect(anyRoutes).toHaveLength(1);
       expect(anyRoutes[0]?.isAnyMethod).toBe(true);
     });
@@ -261,9 +247,6 @@ describe('Router', () => {
       const r = createRouter({ strict: true });
       r.get('/users', vi.fn());
 
-      // In strict mode, trailing slash handling is preserved
-      // Both with and without trailing slash should match since
-      // the path normalization removes trailing slashes during split
       expect(r.match('GET', '/users')).not.toBeNull();
       expect(r.match('GET', '/users/')).not.toBeNull();
     });
@@ -574,10 +557,6 @@ describe('Router', () => {
     });
 
     it('should register a group\'s .all() as a single route-table entry, not one per method (T016)', () => {
-      // GroupRouter.all() forwards through _addGroupRoute rather than
-      // Router.all() directly — a second, independent call site for the same
-      // 7-registrations bug, found during T016's own implementation (not a
-      // pre-planned test) and fixed alongside Router.all() itself.
       router.group('/api', (r) => {
         r.all('/any', vi.fn());
       });

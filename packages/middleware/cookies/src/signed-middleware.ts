@@ -1,9 +1,3 @@
-/**
- * @nextrush/cookies - Signed Cookie Middleware
- *
- * @packageDocumentation
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 import type { SignedCookieContext, SignedCookieMiddlewareOptions } from './middleware-types.js';
 import { CapabilityNotInitializedError } from '@nextrush/errors';

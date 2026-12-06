@@ -1,7 +1,3 @@
-/**
- * @nextrush/body-parser — Adversarial DoS & Small/Large Payload Regression Suite
- */
-
 import { describe, expect, it } from 'vitest';
 import { bodyParser, urlencoded } from '../index.js';
 import { BodyParserError } from '../errors.js';

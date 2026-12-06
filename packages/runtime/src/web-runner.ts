@@ -1,21 +1,3 @@
-/**
- * @nextrush/runtime — the shared per-request runner for Web adapters.
- *
- * @remarks
- * Bun, Deno, and Edge each used to own a copy of the same request flow: read the
- * booted handler behind the boot gate, dispatch through the context, race the
- * dispatch against a timeout, write the not-found body when nothing responded,
- * and answer a thrown error. Three copies of that flow is three places for the
- * next fix to miss — the timeout fix had to be made three times, and the
- * header-preserving finalize twice.
- *
- * The runner takes the only genuinely adapter-specific pieces as parameters:
- * how to build the context (which decides how the client address is resolved)
- * and which platform extras that context needs. Everything else lives here once.
- *
- * @packageDocumentation
- */
-
 import type { FetchContext, Logger } from '@nextrush/types';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } from '@nextrush/types';
 import { createBootGate, type BootableApp } from './boot-gate';

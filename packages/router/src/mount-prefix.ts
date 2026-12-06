@@ -1,13 +1,3 @@
-/**
- * @nextrush/router - Mount Prefix Matcher & Single-Entry Memo
- *
- * Extracted from `Router` so mount-boundary canonicalization and prefix memoization
- * stay decoupled from the public `Router` facade.
- *
- * @packageDocumentation
- * @internal
- */
-
 import { canonicalizePath, uriAliasFor } from './canonicalize';
 
 const SLASH_CHAR_CODE = 0x2f;
@@ -47,12 +37,6 @@ function remainderAfterSeparators(path: string, separators: number): string | un
   return path.slice(idx);
 }
 
-/**
- * Test whether `path` falls under `prefix` using the router's exact canonicalization
- * options and return the case-preserved remainder past `prefix`.
- *
- * @internal
- */
 export function resolveRouterMountPrefix(
   memo: PrefixMountMemo,
   path: string,

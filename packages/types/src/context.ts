@@ -1,17 +1,3 @@
-/**
- * @nextrush/types - Context Type Definitions
- *
- * The Context object is the heart of NextRush's request/response handling.
- * It provides a unified interface for accessing request data and sending responses.
- *
- * Design Philosophy:
- * - ctx.body = request body (INPUT)
- * - ctx.json() = send JSON response (OUTPUT)
- * - ctx.next() = call next middleware
- *
- * @packageDocumentation
- */
-
 import type { HttpMethod, IncomingHeaders, RawHttp, ResponseBody, ResponseOptions } from './http';
 import { OUTGOING_RESPONSE, type OutgoingResponseHandle } from './outgoing-response';
 import type { CookieCapability } from './cookies';
@@ -25,122 +11,30 @@ import type {
   TextStreamWriter,
 } from './stream';
 
-/**
- * Route parameters extracted from URL path
- * Example: /users/:id -> { id: '123' }
- */
 export type RouteParams = Record<string, string>;
 
-/**
- * Query string parameters
- * Example: ?page=1&limit=10 -> { page: '1', limit: '10' }
- */
 export type QueryParams = Record<string, string | string[] | undefined>;
 
-/**
- * Request-scoped state object
- * Use this to pass data between middleware
- */
 export type ContextState = Record<string | symbol, unknown>;
 
-/**
- * The Context interface - core of NextRush request handling
- *
- * @example
- * ```typescript
- * app.get('/users/:id', async (ctx) => {
- *   // Request data (input)
- *   const { id } = ctx.params;
- *   const { name } = ctx.body;
- *
- *   // Response (output)
- *   ctx.status = 200;
- *   ctx.json({ id, name });
- * });
- * ```
- */
 export interface Context {
-  // REQUEST - Input (Read-only properties)
-
-  /**
-   * HTTP method (GET, POST, PUT, DELETE, etc.)
-   * @readonly
-   */
   readonly method: HttpMethod;
 
-  /**
-   * Full request URL including query string
-   * @example '/users/123?include=posts'
-   * @readonly
-   */
   readonly url: string;
 
-  /**
-   * Request path without query string, canonicalized by the router (case
-   * folded per `caseSensitive`, structurally normalized) — the value the
-   * router actually matched on, and the one path-based policy middleware
-   * should compare against instead of hand-rolling its own normalization
-   * (RFC-029). See {@link originalPath} for the untouched raw target.
-   * @example '/users/123'
-   * @readonly
-   */
+  /** Canonicalized by the router; prefer over `originalPath` for policy/routing comparisons. */
   readonly path: string;
 
-  /**
-   * The raw request target as received, before router canonicalization —
-   * still query-string-free, but not case-folded or structurally normalized.
-   * Optional: populated once the router's dispatch middleware runs; absent
-   * (or equal to {@link path}) when no router has run yet, or when a caller
-   * constructs a `Context` directly (e.g. a test double) without one. Prefer
-   * `path` for any security- or routing-relevant comparison (RFC-029).
-   * @example '/Users/123' when a request for '/USERS/123' matched '/users/:id'
-   * @readonly
-   */
+  /** Raw request target before router canonicalization; populated once router dispatch runs. */
   readonly originalPath?: string;
 
-  /**
-   * Parsed query string parameters
-   * @example { include: 'posts', limit: '10' }
-   * @readonly
-   */
   readonly query: QueryParams;
 
-  /**
-   * Request headers (read-only)
-   * Use ctx.get() for case-insensitive access
-   * @readonly
-   */
   readonly headers: IncomingHeaders;
 
-  /**
-   * Client IP address
-   * @readonly
-   */
   readonly ip: string;
 
-  // REQUEST BODY - Input (Populated by body parser middleware)
-
-  /**
-   * Parsed request body (input).
-   *
-   * Populated by body-parser middleware (json, urlencoded, multipart).
-   * This is the **request body**, not the response body.
-   * Use `ctx.json()`, `ctx.send()`, or `ctx.html()` to set response output.
-   *
-   * @remarks
-   * With `bodyParser({ lazy: true })` the body is not parsed until
-   * {@link readBody} is called, and reading this property before then throws a
-   * `BodyParserError` (`BODY_NOT_READ`) instead of returning `undefined` — a
-   * silent `undefined` would be indistinguishable from "no body". Prefer
-   * `await ctx.readBody()` in handler code that must work in both modes.
-   *
-   * @example
-   * ```typescript
-   * app.post('/users', async (ctx) => {
-   *   const { name, email } = ctx.body as CreateUserDto;
-   * });
-   * ```
-   */
+  /** Throws `BodyParserError` (`BODY_NOT_READ`) if accessed before `readBody()` in lazy mode. */
   body: unknown;
 
   /**
@@ -173,8 +67,6 @@ export interface Context {
    * @see RFC-047
    */
   readBody<T = unknown>(): Promise<T>;
-
-  // ROUTE PARAMS - Input (Set by router)
 
   /**
    * Route parameters from URL path
@@ -254,144 +146,25 @@ export interface Context {
    */
   html(content: string, statusOrOptions?: number | ResponseOptions): void;
 
-  /**
-   * Redirect to another URL
-   *
-   * @param url - Target URL
-   * @param status - HTTP status code (default: 302)
-   *
-   * @example
-   * ```typescript
-   * ctx.redirect('/login');
-   * ctx.redirect('/new-page', 301); // Permanent redirect
-   * ```
-   */
   redirect(url: string, status?: number): void;
 
-  /**
-   * Throw an HTTP error - stops execution and triggers error handler
-   *
-   * @param status - HTTP status code
-   * @param message - Error message (optional)
-   * @throws HttpError
-   *
-   * @example
-   * ```typescript
-   * ctx.throw(404, 'User not found');
-   * ctx.throw(401); // Uses default message "Unauthorized"
-   * ```
-   */
   throw(status: number, message?: string): never;
 
-  /**
-   * Assert a condition, throw if falsy
-   *
-   * @param condition - Condition to check
-   * @param status - HTTP status code if assertion fails
-   * @param message - Error message (optional)
-   * @throws HttpError if condition is falsy
-   *
-   * @example
-   * ```typescript
-   * ctx.assert(user, 404, 'User not found');
-   * ctx.assert(user.isAdmin, 403, 'Admin access required');
-   * ctx.assert(ctx.body, 400); // Uses default "Bad Request"
-   * ```
-   */
   assert(condition: unknown, status: number, message?: string): asserts condition;
 
-  /**
-   * Set response header
-   *
-   * @param field - Header name
-   * @param value - Header value (string, number, or array for multi-value headers like Set-Cookie)
-   *
-   * @example
-   * ```typescript
-   * ctx.set('X-Request-Id', '123');
-   * ctx.set('Cache-Control', 'no-cache');
-   * ctx.set('Set-Cookie', ['a=1; Path=/', 'b=2; Path=/']);
-   * ```
-   */
   set(field: string, value: string | number | string[]): void;
 
-  /**
-   * Get request header (case-insensitive)
-   *
-   * @param field - Header name
-   * @returns Header value or undefined
-   *
-   * @example
-   * ```typescript
-   * const auth = ctx.get('Authorization');
-   * const contentType = ctx.get('content-type');
-   * ```
-   */
   get(field: string): string | undefined;
 
-  /**
-   * Call the next middleware in the chain
-   * Modern syntax: ctx.next() instead of next()
-   *
-   * @example
-   * ```typescript
-   * app.use(async (ctx) => {
-   *   console.log('Before');
-   *   await ctx.next();
-   *   console.log('After');
-   * });
-   * ```
-   */
   next(): Promise<void>;
 
-  /**
-   * Set the next middleware function
-   * @internal Used by middleware compose to wire up ctx.next()
-   */
   setNext?(fn: Next): void;
 
-  /**
-   * Whether a response has already been sent
-   *
-   * @remarks
-   * Useful for middleware that needs to check if downstream
-   * middleware has already sent a response.
-   */
   readonly responded: boolean;
 
-  /**
-   * The recorded outgoing response an adapter will flush, available to
-   * middleware that runs after the handler.
-   *
-   * @remarks
-   * Symbol-keyed and optional: `@nextrush/runtime` owns the implementation, and
-   * a hand-written context (a test double, a minimal adapter) is not required to
-   * expose one. A middleware that needs the body — compression, ETag — reads it
-   * from here and never from {@link body}, which is the parsed *request* body.
-   *
-   * Use {@link OUTGOING_RESPONSE} to read it; it is `@internal` and carries no
-   * semver guarantee.
-   */
+  /** @internal */
   readonly [OUTGOING_RESPONSE]?: OutgoingResponseHandle;
 
-  /**
-   * Request-scoped state object
-   * Use to pass data between middleware
-   *
-   * @example
-   * ```typescript
-   * // Auth middleware
-   * app.use(async (ctx) => {
-   *   ctx.state.user = await validateToken(ctx.get('Authorization'));
-   *   await ctx.next();
-   * });
-   *
-   * // Route handler
-   * app.get('/profile', (ctx) => {
-   *   const user = ctx.state.user;
-   * });
-   * ```
-   */
   state: ContextState;
 
   /**
@@ -486,9 +259,6 @@ export interface Context {
    */
   readonly bodySource: BodySource;
 
-  // RESPONSE STREAMING (text / SSE / NDJSON)
-  // See docs/RFC/request-data/003-stream.md
-
   /**
    * Abort signal that fires when the client disconnects mid-response.
    *
@@ -523,79 +293,19 @@ export interface Context {
    *
    * @example
    * ```typescript
-   * await ctx.stream(async (writer) => {
-   *   await writer.write('Loading...\n');
-   *   await writer.write('Done.\n');
-   * });
-   * ```
-   */
   stream(run: StreamRun<TextStreamWriter>, options?: StreamOptions): Promise<void>;
 
-  /**
-   * Stream a Server-Sent Events (`text/event-stream`) response.
-   *
-   * @param run - Callback that receives an {@link SSEStreamWriter}.
-   * @param options - Optional stream and heartbeat configuration.
-   *
-   * @example
-   * ```typescript
-   * await ctx.sse(async (writer) => {
-   *   for await (const token of llm) await writer.write({ data: token });
-   * });
-   * ```
-   */
   sse(run: StreamRun<SSEStreamWriter>, options?: SSEStreamOptions): Promise<void>;
 
-  /**
-   * Stream a newline-delimited JSON (`application/x-ndjson`) response.
-   *
-   * @param run - Callback that receives an {@link NDJSONStreamWriter}.
-   * @param options - Optional stream configuration.
-   *
-   * @example
-   * ```typescript
-   * await ctx.ndjson(async (writer) => {
-   *   await writer.write({ step: 'search' });
-   *   await writer.write({ step: 'done' });
-   * });
-   * ```
-   */
   ndjson(run: StreamRun<NDJSONStreamWriter>, options?: StreamOptions): Promise<void>;
 }
 
-/**
- * Next function type (traditional Koa-style)
- */
 export type Next = () => Promise<void>;
 
-/**
- * Middleware function type
- * Supports both modern and traditional syntax
- *
- * Modern syntax (ctx.next()):
- * ```typescript
- * app.use(async (ctx) => {
- *   await ctx.next();
- * });
- * ```
- *
- * Traditional syntax (next parameter):
- * ```typescript
- * app.use(async (ctx, next) => {
- *   await next();
- * });
- * ```
- */
 export type Middleware = (ctx: Context, next: Next) => void | Promise<void>;
 
-/**
- * Route handler type (alias for middleware)
- */
 export type RouteHandler = Middleware;
 
-/**
- * Options for creating a new context
- */
 export interface ContextOptions {
   method: HttpMethod;
   url: string;

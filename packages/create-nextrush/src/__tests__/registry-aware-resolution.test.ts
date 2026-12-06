@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-/**
- * Wave 4 generated-config correctness (task 5.4 — F-09).
- *
- * Asserts version resolution honors `npm_config_registry` before defaulting to
- * `registry.npmjs.org`, so the CLI works behind a private registry/proxy.
- */
 describe('version resolution honors the configured registry (task 5.4)', () => {
   const originalFetch = globalThis.fetch;
   const originalRegistryEnv = process.env['npm_config_registry'];

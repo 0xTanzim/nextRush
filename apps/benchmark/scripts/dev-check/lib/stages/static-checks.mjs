@@ -1,7 +1,3 @@
-// Static stages: no server, no timing, so they answer the same way every run and
-// can be their own CI step. They guard the two artefacts around the gate itself —
-// the exemption bookkeeping and the change's own comment hygiene.
-
 import {
   RUNTIMES,
   flattenRules,

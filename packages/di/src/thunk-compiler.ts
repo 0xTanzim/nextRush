@@ -21,21 +21,12 @@ import {
   type Token,
 } from './types.js';
 
-/**
- * Internal resolver signature passing up to 3 values directly in CPU registers:
- * - `slotsOrReg0`: compact/full `slots[]` array OR SSA-hoisted shared diamond #0 (`reg0`)
- * - `ctxValue`: live `ROUTE_CONTEXT` passed directly without consuming a heap slot
- * - `reg1`: SSA-hoisted shared diamond #1 (`reg1`, Plan B-SSA-2)
- */
 export type RawResolverFn = (
   slotsOrReg0?: unknown,
   ctxValue?: unknown,
   reg1?: unknown,
 ) => unknown;
 
-/**
- * Shared module-level register readers (1 copy in L1 I-cache across all routes).
- */
 export const CTX_RESOLVER: RawResolverFn = (_slots, ctxValue) => ctxValue;
 export const REG0_RESOLVER: RawResolverFn = (reg0) => reg0;
 export const REG1_RESOLVER: RawResolverFn = (_reg0, _ctx, reg1) => reg1;
@@ -61,9 +52,6 @@ export function invalidateScopedView(slots: unknown[]): void {
   }
 }
 
-/**
- * Monomorphic container view for request-scoped `FactoryProvider`s declaring `inject: [CONTAINER]`.
- */
 export class ScopedContainerView implements Container {
   private readonly _base: Container;
   private readonly _compiledSingletons: ReadonlyMap<Token, unknown>;
@@ -165,9 +153,6 @@ export function getOrCreateScopedView(
   return view;
 }
 
-/**
- * Creates a leak-free lazy forwarding Proxy for `delay(() => Target)` circular references.
- */
 export function createDelayedProxy(
   resolveTarget: () => object,
   slotsToCheck?: unknown[],
@@ -228,10 +213,6 @@ function bindingToConst(b: ArgBinding): unknown {
   return b.kind === 'const' ? b.value : undefined;
 }
 
-/**
- * Builds flat `ArgBinding[]` descriptors for a provider's dependencies, folding
- * singletons to constants and mapping `contextToken` / SSA-hoisted tokens to CPU registers.
- */
 export function buildArgBindings(
   deps: readonly InjectionDescriptor[],
   records: ReadonlyMap<Token, ProviderRecord>,
@@ -323,15 +304,6 @@ export function buildArgBindings(
   });
 }
 
-/**
- * Compiles an arity-specialized class constructor thunk using Data-Oriented
- * flat closure slots (ZERO `ArgBinding` heap objects retained past boot,
- * direct CPU register passing for `ctxValue` and SSA-hoisted `reg0`/`reg1`).
- *
- * Uses strict 2-argument `(s, ctx)` closures by default (matching `resolve(slots, ctx)`
- * with ZERO JSC/V8 arity-mismatch padding!), and switches to 3-argument `(s, ctx, r1)`
- * ONLY when Plan B-SSA-2 hoists a second diamond dependency into `reg1`.
- */
 export function buildClassThunk(
   Ctor: Constructor,
   bindings: readonly ArgBinding[],
@@ -617,10 +589,6 @@ function rejectAsyncNonSingletonResult(token: Token, value: unknown): unknown {
   return value;
 }
 
-/**
- * Compiles a FactoryProvider thunk passing `inject: [...]` dependencies directly
- * (`useFactory(...deps)`). Includes `CONTAINER` bindings when explicitly requested.
- */
 export function buildFactoryThunk(
   token: Token,
   factory: (...deps: unknown[]) => unknown,

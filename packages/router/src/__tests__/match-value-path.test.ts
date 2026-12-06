@@ -1,17 +1,3 @@
-/**
- * @nextrush/router — Request-path value integrity
- *
- * Matching a request path is case-insensitive by default, but the VALUES bound
- * from that path are data the application acts on (an identifier, a filename, a
- * token) — folding them silently changes what the handler receives. So the
- * request yields two strings: the folded one matching and policy decisions use,
- * and the case-preserved one parameter and wildcard values come from.
- *
- * These are DISPATCH-level tests: they run `router.routes()`, the middleware the
- * application actually mounts, so a value path that only works through the
- * standalone `Router.match()` API is not mistaken for a fix.
- */
-
 import type { Context, RouteHandler } from '@nextrush/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { canonicalizePath } from '../canonicalize';
@@ -41,7 +27,6 @@ describe('Dispatch: bound values keep the casing the request wrote', () => {
     const ctx = await dispatch(router, '/Users/ABC123');
 
     expect(ctx.params.id).toBe('ABC123');
-    // Matching stays case-insensitive: the published path is the folded one.
     expect(ctx.path).toBe('/users/abc123');
   });
 
@@ -86,10 +71,6 @@ describe('Dispatch: bound values keep the casing the request wrote', () => {
     const router = createRouter();
     router.get('/users/:first/:second', noop);
 
-    // U+0130 lowercases to two code points, so a matcher that indexes the
-    // folded string while slicing out of the original reads every later value
-    // from the wrong offset — and a value read from the wrong offset is worse
-    // than a folded one, because it is silently wrong.
     const ctx = await dispatch(router, '/Users/\u0130/XYZ');
 
     expect(ctx.params.first).toBe('\u0130');
@@ -147,8 +128,6 @@ describe('Router.match: the public two-argument entry point is unchanged', () =>
   });
 
   it('still takes exactly two arguments', () => {
-    // The case-preserved value path is supplied by the dispatch path only; a
-    // caller that does not supply one keeps today's behaviour.
     expect(createRouter().match.length).toBe(2);
   });
 
@@ -168,7 +147,6 @@ describe('canonicalizePath: the case-preserved value path', () => {
 
     expect(result.path).toBe('/users/abc');
     expect(result.valuePath).toBe('/users/abc');
-    // No fold ran, so no second path string was produced either.
     expect(spy).not.toHaveBeenCalled();
   });
 

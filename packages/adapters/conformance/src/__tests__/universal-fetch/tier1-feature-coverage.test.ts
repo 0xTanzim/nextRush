@@ -1,24 +1,3 @@
-/**
- * E2E Conformance Suite - Tier 1: Feature Coverage
- *
- * Requirements Tested:
- * - Feature A: Multi-Prefix Router Mounting (app.route(prefixes, router))
- *   * Dual prefix mounting (['/api', '/v1'])
- *   * Multiple prefix mounting (['/a', '/b', '/c'])
- *   * Multi-method routing (GET, POST, PUT, DELETE, PATCH)
- *   * Parameter extraction (:id) across prefixes
- *   * Sub-router middleware chain across prefixes
- *   * Nested multi-prefix router mounting
- *
- * - Feature B: Universal app.fetch Invocation Ergonomics
- *   * Standard 1-arg invocation: (request)
- *   * Cloudflare Workers 3-arg invocation: (request, env, ctx) with ctx.env and ctx.waitUntil
- *   * Vercel Edge 2-arg invocation: (request, ctx) with ctx.waitUntil
- *   * Bun 2-arg invocation: (request, server) with server.requestIP
- *   * Deno 2-arg invocation: (request, info) with info.remoteAddr
- *   * Instance-bound property destructuring safety ({ fetch } = app)
- */
-
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { Router } from '@nextrush/router';
@@ -273,7 +252,6 @@ describe('Tier 1: Feature Coverage', () => {
       const app = createUniversalApp();
       app.get('/destructured', (ctx) => ctx.json({ success: true }));
 
-      // Destructure fetch directly (standard export default { fetch: app.fetch } pattern)
       const { fetch } = app;
       const res = await unwrapResponse(fetch(createRequest('/destructured')));
 

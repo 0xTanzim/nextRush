@@ -1,13 +1,3 @@
-/**
- * @nextrush/runtime - WebResponseBuilder tests (F-04b)
- *
- * The shared, composable Web response collaborator. It owns the response
- * builder state (status/headers/body), the response methods
- * (json/send/html/redirect/getResponse/sendStream), HEAD/204/304/1xx body
- * suppression, and CRLF-guarded header setting — so the Bun/Deno/Edge contexts
- * compose it instead of copy-pasting ~200 lines each.
- */
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HeaderValidationError } from '@nextrush/errors';
 import { jsonErrorResponse, WebResponseBuilder } from '../response-builder.js';
@@ -46,7 +36,6 @@ describe('assertHeaderSafe', () => {
     expect(() => assertHeaderSafe('X-Count', 42)).not.toThrow();
   });
 
-  // SEC-12: full RFC 9110 field-name token grammar, not just CR/LF.
   describe('field-name token grammar (SEC-12)', () => {
     it.each([
       ['a space in the name', 'X Foo'],
@@ -69,8 +58,6 @@ describe('assertHeaderSafe', () => {
     });
   });
 
-  // SEC-12: field-value grammar — control chars, NUL, leading/trailing
-  // whitespace (obs-fold precursor), not only CR/LF.
   describe('field-value grammar (SEC-12)', () => {
     it.each([
       ['a NUL byte', 'X\u0000Y'],
@@ -103,10 +90,6 @@ describe('assertHeaderSafe', () => {
       expect(() => assertHeaderSafe('Set-Cookie', ['a=1', 'b=2'])).not.toThrow();
     });
 
-    // 7.10 edge case: the grammar validates character classes, not length —
-    // a value at Node's default maxHeaderSize (16KB) boundary must be
-    // accepted on grammar grounds alone; any length-based rejection is the
-    // HTTP server's own concern, not assertHeaderSafe()'s.
     it('accepts a valid value at the platform header size limit (16KB) without a length-based rejection', () => {
       const valueAtLimit = 'a'.repeat(16384);
       expect(() => assertHeaderSafe('X-Large', valueAtLimit)).not.toThrow();
@@ -127,9 +110,6 @@ describe('assertHeaderSafe', () => {
 });
 
 describe('WebResponseBuilder', () => {
-  // The content type a response method chooses is part of the wire contract:
-  // every adapter emits these exact strings, and the record must not change
-  // them as it moves the header out of the builder's private map.
   it('pins the exact default content type of every body method', () => {
     const json = new WebResponseBuilder('GET');
     json.json({ ok: true }, 200);
@@ -289,12 +269,9 @@ describe('WebResponseBuilder', () => {
     expect(await rb.getResponse(200).text()).toBe('chunk');
   });
 
-  // F-12: a Node-style Readable (has `.pipe` + is async-iterable) must stream,
-  // not get JSON.stringify'd into `{}`.
   it('send() adapts a Node Readable stream instead of serializing it to {}', async () => {
     const nodeReadable = {
       pipe(): void {
-        /* Node Readable surface — unused by the Web adapter */
       },
       async *[Symbol.asyncIterator](): AsyncGenerator<Uint8Array> {
         yield new TextEncoder().encode('node-');
@@ -309,9 +286,6 @@ describe('WebResponseBuilder', () => {
     expect(await res.text()).toBe('node-stream');
   });
 
-  // F-18: string/json/html bodies must NOT carry a builder-set Content-Length;
-  // the runtime derives it from the BodyInit at serialization time. Before the
-  // fix the builder eagerly encoded the body to set this header (present).
   it('does not set Content-Length for string/json/html bodies', () => {
     const multibyte = 'héllo-😀';
 
@@ -332,21 +306,12 @@ describe('WebResponseBuilder', () => {
     expect(o.getResponse(200).headers.get('Content-Length')).toBeNull();
   });
 
-  // F-18: binary bodies keep an explicit Content-Length (free from .length).
   it('keeps explicit Content-Length for Uint8Array/ArrayBuffer bodies', () => {
     const u = new WebResponseBuilder('GET');
     u.send(new Uint8Array([1, 2, 3, 4]), 200);
     expect(u.getResponse(200).headers.get('Content-Length')).toBe('4');
   });
 });
-
-// HP-15-web — set-cookie detection gated behind a constant-time pre-check
-//
-// OpenSpec change `web-adapters-context-response-microtrims`: `set()` must
-// detect `set-cookie` (case-insensitively, all casings) via a cheap length +
-// first-char pre-check BEFORE `field.toLowerCase()`, so a non-cookie header
-// allocates no lowercased string. `assertHeaderSafe` and the array-value
-// delete+append branch are unchanged.
 
 describe('WebResponseBuilder.set — HP-15-web set-cookie pre-check', () => {
   afterEach(() => {
@@ -365,8 +330,6 @@ describe('WebResponseBuilder.set — HP-15-web set-cookie pre-check', () => {
   });
 
   it('[trim] set-cookie detection never lowercases the field', () => {
-    // The map compares field names case-insensitively per character, so no
-    // field — cookie, near-cookie or ordinary — allocates a lower-cased copy.
     const original = String.prototype.toLowerCase;
     let calls = 0;
     vi.spyOn(String.prototype, 'toLowerCase').mockImplementation(function (this: string) {
@@ -376,19 +339,16 @@ describe('WebResponseBuilder.set — HP-15-web set-cookie pre-check', () => {
 
     const rb = new WebResponseBuilder('GET');
     calls = 0;
-    rb.set('sxxxxxxxxx', 'v'); // 10 chars, first char 's' — could be set-cookie
+    rb.set('sxxxxxxxxx', 'v');
     rb.set('Set-Cookie', 'a=1');
     rb.set('X-Custom', 'v');
     expect(calls).toBe(0);
 
-    // Neither near-cookie field is a cookie → both set as normal headers.
     expect(rb.getResponse(200).headers.get('sxxxxxxxxx')).toBe('v');
     expect(rb.getResponse(200).headers.getSetCookie()).toEqual(['a=1']);
   });
 
   it('a 10-char non-cookie header starting with s is replaced, not accumulated', () => {
-    // Guards the fallback compare: length===10 + first-char 's' alone must NOT
-    // be treated as set-cookie — the full `=== 'set-cookie'` check still decides.
     const rb = new WebResponseBuilder('GET');
     rb.set('sec-fetch1', 'first');
     rb.set('sec-fetch1', 'second');
@@ -420,8 +380,6 @@ describe('RFC-041: a replaced body invalidates its recorded length', () => {
     const replacement = JSON.stringify({ rewritten: true });
     rb.record.setBody(replacement);
 
-    // The stale value described the body that was replaced. Dropping it leaves
-    // the new body's length to the transport, which measures the bytes it sends.
     expect(rb.getResponse(200).headers.has('content-length')).toBe(false);
     return expect(rb.getResponse(200).text()).resolves.toBe(replacement);
   });
@@ -485,8 +443,6 @@ describe('F-03: HEAD Content-Length by body type', () => {  it('a string body (v
   it('GET is unaffected — no Content-Length is force-set for a string body', () => {
     const rb = new WebResponseBuilder('GET');
     rb.send('hello', 200);
-    // F-18: the runtime derives Content-Length from the string body; this
-    // builder never sets it explicitly for GET.
     expect(rb.getResponse(200).headers.has('content-length')).toBe(false);
   });
 });

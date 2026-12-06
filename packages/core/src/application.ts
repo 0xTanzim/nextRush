@@ -1,14 +1,3 @@
-/**
- * @nextrush/core - Application Class
- *
- * The Application class is the main entry point for NextRush.
- * It manages middleware registration, routing delegation, and lifecycle orchestration.
- *
- * See docs/RFC/class-runtime/005-plugin-system.md for the extension model.
- *
- * @packageDocumentation
- */
-
 import type {
   Container,
   Context,
@@ -54,24 +43,6 @@ export {
   type Routable,
 };
 
-/**
- * The Application class
- *
- * @example
- * ```typescript
- * const app = createApp();
- *
- * app.use(async (ctx) => {
- *   ctx.json({ message: 'Hello World' });
- * });
- *
- * // Extensions (rare — long-lived services) are booted at ready(), which
- * // adapters call automatically before start().
- * app.extend(events());
- *
- * listen(app, { port: 8080 });
- * ```
- */
 export class Application {
   private readonly middlewareStack: Middleware[] = [];
   private readonly securityAudits: SecurityAuditCheck[] = [];
@@ -123,7 +94,6 @@ export class Application {
     return (this._flags & 8) !== 0;
   }
 
-  /** Check if app has been booted via ready() */
   get isReady(): boolean {
     return (this._flags & 2) !== 0;
   }
@@ -152,12 +122,6 @@ export class Application {
     }
   }
 
-  /**
-   * Register middleware function(s)
-   *
-   * @param middleware - Middleware function(s)
-   * @returns this for chaining
-   */
   use(...middleware: Middleware[]): this {
     this.assertConfigurable('use');
     for (const mw of middleware) {
@@ -175,13 +139,6 @@ export class Application {
     return this;
   }
 
-  /**
-   * Mount a router at one or more path prefixes.
-   *
-   * @param path - A single path prefix or an array of prefixes (e.g. `['/api', '/v1']`).
-   * @param router - Routable instance to mount.
-   * @returns this for chaining.
-   */
   route(path: string | readonly string[], router: Routable): this {
     this.assertConfigurable('route');
     const rootMiddleware = mountRouterToStack(this.middlewareStack, path, router);
@@ -243,9 +200,6 @@ export class Application {
     return this._verb('all', path, entries);
   }
 
-  /**
-   * Set the application error handler. Replaces any previously set handler.
-   */
   setErrorHandler(handler: ErrorHandler): this {
     this.assertConfigurable('setErrorHandler');
     this._errorHandler = handler;
@@ -311,9 +265,6 @@ export class Application {
     );
   };
 
-  /**
-   * Whether a decoration already occupies `name`.
-   */
   hasDecorator(name: string): boolean {
     return this.decorations.has(name);
   }
@@ -340,9 +291,6 @@ export class Application {
     return compileApplicationCallback(this.middlewareStack, this._rootRoutesMiddleware, this);
   }
 
-  /**
-   * Mark app as running and freeze configuration.
-   */
   start(): void {
     this._flags |= 1;
   }

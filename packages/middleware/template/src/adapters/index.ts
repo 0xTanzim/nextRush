@@ -1,13 +1,3 @@
-/**
- * Template Engine Adapters
- *
- * This module provides adapters for popular template engines.
- * Each adapter implements the TemplateAdapter interface for a unified API.
- *
- * @packageDocumentation
- * @module @nextrush/template/adapters
- */
-
 import type {
     AdapterConfig,
     AdapterFactory,
@@ -31,25 +21,6 @@ const adapterRegistry: Map<EngineName, AdapterFactory> = new Map([
   ['eta', createEtaAdapter],
 ]);
 
-/**
- * Create a template adapter for the specified engine
- *
- * @param engine - Template engine name
- * @param config - Engine configuration
- * @returns Template adapter instance
- *
- * @example
- * ```typescript
- * // Create EJS adapter
- * const adapter = createAdapter('ejs', { root: './views' });
- *
- * // Create Handlebars adapter
- * const adapter = createAdapter('handlebars', { ext: '.hbs' });
- *
- * // Use built-in adapter (default)
- * const adapter = createAdapter('builtin');
- * ```
- */
 export function createAdapter(
   engine: EngineName = 'builtin',
   config: AdapterConfig = {}
@@ -66,25 +37,6 @@ export function createAdapter(
   return factory(config);
 }
 
-/**
- * Register a custom template adapter
- *
- * @param name - Engine name
- * @param factory - Adapter factory function
- *
- * @example
- * ```typescript
- * // Register custom adapter
- * registerAdapter('myEngine', (config) => ({
- *   name: 'myEngine',
- *   render: (source, data) => myEngine.render(source, data),
- *   // ... implement other methods
- * }));
- *
- * // Use custom adapter
- * app.use(template('myEngine', { root: './views' }));
- * ```
- */
 export function registerAdapter(name: string, factory: AdapterFactory): void {
   adapterRegistry.set(name as EngineName, factory);
 }

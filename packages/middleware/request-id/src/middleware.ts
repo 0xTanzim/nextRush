@@ -1,11 +1,3 @@
-/**
- * @nextrush/request-id - Middleware
- *
- * Request ID middleware implementations.
- *
- * @packageDocumentation
- */
-
 import { hdrBit, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
 
 import {
@@ -59,58 +51,10 @@ function validateStateKey(key: string): void {
   }
 }
 
-/**
- * Creates request ID middleware for request tracking and correlation.
- *
- * Generates unique identifiers for each request using crypto.randomUUID().
- * Supports trusting incoming IDs from upstream services with validation.
- *
- * @param options - Configuration options
- * @returns Middleware function
- *
- * @example Basic usage
- * ```ts
- * import { requestId } from '@nextrush/request-id';
- *
- * app.use(requestId());
- * // Request: (no header)
- * // Response: X-Request-Id: 550e8400-e29b-41d4-a716-446655440000
- * ```
- *
- * @example Trusting upstream IDs
- * ```ts
- * app.use(requestId({ trustIncoming: true }));
- * // Request: X-Request-Id: upstream-id-123
- * // Response: X-Request-Id: upstream-id-123 (validated and passed through)
- * ```
- *
- * @example Custom generator
- * ```ts
- * app.use(requestId({
- *   generator: () => `req-${Date.now()}-${Math.random().toString(36).slice(2)}`
- * }));
- * ```
- *
- * @example Access in handlers
- * ```ts
- * app.use(requestId());
- *
- * app.get('/api/data', (ctx) => {
- *   const id = ctx.state.requestId;
- *   console.log(`Processing request ${id}`);
- *   ctx.json({ requestId: id });
- * });
- * ```
- */
 export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
   const {
     header = DEFAULT_HEADER,
     generator = defaultGenerator,
-    /**
-     * When `true`, the middleware accepts valid incoming request IDs from
-     * the client header. Defaults to `false` for secure-by-default behavior.
-     * Enable for internal services behind trusted proxies.
-     */
     trustIncoming = false,
     validator = defaultValidator,
     maxLength = DEFAULT_MAX_LENGTH,
@@ -118,7 +62,6 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
     exposeHeader = true,
   } = options;
 
-  // One-time config validation (not per-request)
   validateHeaderName(header);
   validateStateKey(stateKey);
 
@@ -200,30 +143,6 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
   }) as unknown as NextrushMiddleware;
 }
 
-/**
- * Correlation ID middleware for distributed tracing.
- *
- * Uses `X-Correlation-Id` header and stores in `ctx.state.correlationId`.
- * Useful for correlating requests across microservices.
- *
- * @param options - Configuration options
- * @returns Middleware function
- *
- * @example
- * ```ts
- * import { correlationId } from '@nextrush/request-id';
- *
- * app.use(correlationId());
- *
- * app.get('/api/data', (ctx) => {
- *   // Forward to downstream services
- *   const correlation = ctx.state.correlationId;
- *   await fetch(downstreamUrl, {
- *     headers: { 'X-Correlation-Id': correlation }
- *   });
- * });
- * ```
- */
 export function correlationId(options: CorrelationIdOptions = {}): NextrushMiddleware {
   return requestId({
     ...options,
@@ -232,27 +151,6 @@ export function correlationId(options: CorrelationIdOptions = {}): NextrushMiddl
   });
 }
 
-/**
- * Trace ID middleware for distributed tracing.
- *
- * Uses `X-Trace-Id` header and stores in `ctx.state.traceId`.
- * Compatible with OpenTelemetry and other tracing systems.
- *
- * @param options - Configuration options
- * @returns Middleware function
- *
- * @example
- * ```ts
- * import { traceId } from '@nextrush/request-id';
- *
- * app.use(traceId());
- *
- * app.get('/api/data', (ctx) => {
- *   // Use trace ID for logging
- *   logger.info('Processing request', { traceId: ctx.state.traceId });
- * });
- * ```
- */
 export function traceId(options: TraceIdOptions = {}): NextrushMiddleware {
   return requestId({
     ...options,

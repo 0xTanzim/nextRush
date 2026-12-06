@@ -1,11 +1,3 @@
-/**
- * @nextrush/websocket - WebSocket Server
- *
- * Core WebSocket server implementation using the ws library.
- *
- * @packageDocumentation
- */
-
 import type { IncomingMessage, Server } from 'node:http';
 import type { Socket } from 'node:net';
 import { Connection } from './connection';
@@ -19,9 +11,6 @@ import {
     type WSMiddleware,
 } from './types';
 
-/**
- * ws library types (minimal interface for dynamic import)
- */
 interface WsServerInstance {
   handleUpgrade(
     request: IncomingMessage,
@@ -63,11 +52,6 @@ async function loadWsLibrary(): Promise<WsModule> {
   }
 }
 
-/**
- * WebSocket Server implementation
- *
- * Internal class that manages WebSocket connections using the ws library.
- */
 export class WebSocketServer {
   private wss: WsServerInstance | null = null;
   private readonly connections = new Map<WSConnection, { isAlive: boolean }>();
@@ -118,45 +102,16 @@ export class WebSocketServer {
     this.roomManager = new RoomManager(this.resolvedOptions.maxRoomsPerConnection);
   }
 
-  /**
-   * Register a WebSocket route handler
-   *
-   * @example
-   * ```typescript
-   * wss.on('/chat', (conn) => {
-   *   conn.on('message', (msg) => conn.send(msg));
-   * });
-   * ```
-   */
   on(path: string, handler: WSHandler): this {
     this.routes.set(path, handler);
     return this;
   }
 
-  /**
-   * Register WebSocket middleware
-   *
-   * @example
-   * ```typescript
-   * wss.use((conn, req, next) => {
-   *   console.log('New connection:', conn.id);
-   *   next();
-   * });
-   * ```
-   */
   use(middleware: WSMiddleware): this {
     this.middlewares.push(middleware);
     return this;
   }
 
-  /**
-   * Create upgrade middleware for NextRush app
-   *
-   * @example
-   * ```typescript
-   * app.use(wss.upgrade());
-   * ```
-   */
   upgrade(): (ctx: unknown, next: () => Promise<void>) => Promise<void> {
     return (_ctx: unknown, next: () => Promise<void>) => next();
   }
@@ -384,10 +339,6 @@ export class WebSocketServer {
     next();
   }
 
-  /**
-   * Start heartbeat timer
-   * Pings all connections and terminates those that don't respond
-   */
   private startHeartbeat(): void {
     this.heartbeatTimer = setInterval(() => {
       for (const [conn, state] of this.connections) {
@@ -398,14 +349,12 @@ export class WebSocketServer {
           continue;
         }
 
-        // If connection didn't respond to previous ping, terminate it
         if (!state.isAlive) {
           connection.close(1001, 'Connection timeout');
           this.connections.delete(conn);
           continue;
         }
 
-        // Mark as not alive until pong received
         state.isAlive = false;
         connection.ping();
       }

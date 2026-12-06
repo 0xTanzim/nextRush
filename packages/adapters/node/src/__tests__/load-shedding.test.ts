@@ -25,27 +25,22 @@ describe('adapter-node CoDel load shedding', () => {
     });
     const base = `http://127.0.0.1:${activeServer.port}`;
 
-    // Healthy baseline
     const ok = await fetch(`${base}/`);
     expect(ok.status).toBe(200);
 
-    // Stall event loop past threshold
     const start = performance.now();
     while (performance.now() - start < 35) {
-      // synchronous spin
     }
 
     const shed = await fetch(`${base}/`);
     expect(shed.status).toBe(503);
     expect(shed.headers.get('retry-after')).toBe('1');
 
-    // Health probes bypass even during overload
     const live = await fetch(`${base}/livez?probe=1`);
     expect(live.status).toBe(200);
     const ready = await fetch(`${base}/readyz`);
     expect(ready.status).toBe(200);
 
-    // Allow interval tick to observe healthy event loop again -> recovers
     await new Promise((r) => setTimeout(r, 40));
     const recovered = await fetch(`${base}/`);
     expect(recovered.status).toBe(200);

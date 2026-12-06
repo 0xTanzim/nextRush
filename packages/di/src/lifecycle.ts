@@ -19,10 +19,6 @@ function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
-/**
- * Thrown (and collected in `shutdown()`'s returned `Error[]`) when a service's
- * `onShutdown()` hook exceeds the configured `ShutdownOptions.timeout` budget (RFC-022).
- */
 export class TeardownTimeoutError extends DIError {
   readonly serviceName: string;
   readonly timeoutMs: number;
@@ -38,9 +34,6 @@ export class TeardownTimeoutError extends DIError {
   }
 }
 
-/**
- * Duck-typed runtime guard for `OnInit` (RFC-009).
- */
 export function isOnInit(value: unknown): value is OnInit {
   return (
     value !== null &&
@@ -49,9 +42,6 @@ export function isOnInit(value: unknown): value is OnInit {
   );
 }
 
-/**
- * Duck-typed runtime guard for `OnShutdown` (RFC-009).
- */
 export function isOnShutdown(value: unknown): value is OnShutdown {
   return (
     value !== null &&
@@ -60,9 +50,6 @@ export function isOnShutdown(value: unknown): value is OnShutdown {
   );
 }
 
-/**
- * Duck-typed runtime guard for `OnRequestEnd` (v4.2).
- */
 export function isOnRequestEnd(value: unknown): value is OnRequestEnd {
   return (
     value !== null &&
@@ -71,11 +58,6 @@ export function isOnRequestEnd(value: unknown): value is OnRequestEnd {
   );
 }
 
-/**
- * Boot-time prototype check for `OnRequestEnd` OR ES2025/2026 `[Symbol.dispose]` /
- * `[Symbol.asyncDispose]` so routes with zero disposable request-scoped classes
- * pay 0 ns hot-path overhead.
- */
 export function hasPrototypeOnRequestEnd(ctor: Constructor): boolean {
   const proto = (ctor as { prototype?: Record<PropertyKey, unknown> | undefined }).prototype;
   if (proto === undefined) return false;
@@ -85,10 +67,6 @@ export function hasPrototypeOnRequestEnd(ctor: Constructor): boolean {
   return false;
 }
 
-/**
- * Boot-time classification of a class prototype's exact disposal method
- * so the 1-disposer fast path invokes the exact method with zero runtime sniffing.
- */
 export function getPrototypeDisposerKind(
   ctor: Constructor,
 ): 'onRequestEnd' | 'asyncDispose' | 'dispose' | 'none' {
@@ -353,12 +331,6 @@ async function continueDisposeAsync(
   finalizeDisposalErrors(errors, onDisposalError);
 }
 
-/**
- * Sync-first, zero-allocation reverse-topological request-slot disposer.
- * Iterates a precomputed flat packed `Int32Array` (16 slot IDs per 64-byte L1 cache line),
- * clears each disposed slot (`slots[id] = uninitializedSentinel`) for idempotency and
- * immediate GC/RSS reclamation, and supports `OnRequestEnd`, `[Symbol.dispose]`, and `[Symbol.asyncDispose]`.
- */
 export function disposeSlotsInOrder(
   slots: unknown[],
   disposableSlotIds: ArrayLike<number>,
@@ -404,13 +376,6 @@ export function disposeSlotsInOrder(
 
 const NOOP_DISPOSER = (): void => undefined;
 
-/**
- * Boot-specializes request-slot disposal for 0, 1, 2, or N disposers:
- * - 0 disposers: shared `NOOP_DISPOSER`
- * - 1 disposer: zero loop, zero array indirection, idempotent slot clearing on the same L1 cache line
- * - 2 disposers: unrolled reverse-topo pair, zero loop, idempotent slot clearing
- * - 3+ disposers: dense `Int32Array` (16 slot IDs per 64-byte L1 cache line)
- */
 export function compileSlotDisposer(
   disposableSlotIds: readonly number[],
   disposableKinds: readonly ('onRequestEnd' | 'asyncDispose' | 'dispose' | 'dynamic')[],
@@ -577,9 +542,6 @@ function describeInstance(instance: unknown): string {
   return '<AnonymousService>';
 }
 
-/**
- * Runs `onInit()` hooks in strict topological dependency order (deduplicated).
- */
 export async function runInitHooks(orderedSingletons: readonly unknown[]): Promise<void> {
   const seen = new Set<unknown>();
   for (const instance of orderedSingletons) {
@@ -596,11 +558,6 @@ interface TimerGlobals {
   readonly clearTimeout?: (id: unknown) => void;
 }
 
-/**
- * Runs `onShutdown()` hooks in reverse topological order with per-hook error
- * isolation and optional bounded timeout racing (RFC-022).
- * Never aborts remaining hooks when one throws or hangs.
- */
 export async function runShutdownHooks(
   orderedSingletons: readonly unknown[],
   options?: ShutdownOptions,

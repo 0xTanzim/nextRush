@@ -1,12 +1,3 @@
-/**
- * @nextrush/runtime - per-call response arguments
- *
- * The resolver is the single source of truth for the second argument accepted by
- * `ctx.json()`, `ctx.html()` and `ctx.send()`: a numeric status or a
- * `ResponseOptions` object. Both adapter families call it, so these tests pin the
- * precedence and rejection rules the conformance suite then checks end to end.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import {
   applyResponseHeaders,

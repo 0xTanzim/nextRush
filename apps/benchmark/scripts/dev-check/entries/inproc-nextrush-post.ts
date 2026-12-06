@@ -1,8 +1,3 @@
-// Per-request cost of a POST with a parsed JSON body, NO network.
-// The row exercises the adapter this runtime ships (printed as ADAPTER/RUNTIME);
-// on the Web arm the constructed requests are pre-built because platform
-// construction is not framework work.
-// Env: N (iterations), HEADERS (0|4|12 request headers), BODY_BYTES (payload size).
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { bodyParser } from '@nextrush/body-parser';

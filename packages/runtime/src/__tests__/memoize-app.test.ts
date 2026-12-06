@@ -41,16 +41,13 @@ describe('memoizeAppSource', () => {
 
     const getApp = memoizeAppSource(flakyFactory);
 
-    // Call 1 fails
     await expect(getApp()).rejects.toThrow('Transient boot failure');
     expect(flakyFactory).toHaveBeenCalledTimes(1);
 
-    // Call 2 retries and succeeds
     const app = await getApp();
     expect(flakyFactory).toHaveBeenCalledTimes(2);
     expect(app).toEqual({ name: 'recovered-app' });
 
-    // Call 3 uses the cached success
     const appCached = await getApp();
     expect(flakyFactory).toHaveBeenCalledTimes(2);
     expect(appCached).toBe(app);

@@ -1,11 +1,3 @@
-/**
- * @nextrush/compression - Content Negotiation
- *
- * Accept-Encoding header parsing and encoding negotiation.
- *
- * @packageDocumentation
- */
-
 import { ENCODING_PRIORITY } from './constants.js';
 import type {
   AcceptEncodingEntry,
@@ -14,22 +6,6 @@ import type {
   NegotiationResult,
 } from './types.js';
 
-/**
- * Parse Accept-Encoding header into a list of encodings with quality values.
- *
- * @example
- * ```typescript
- * parseAcceptEncoding('gzip, deflate;q=0.5, br;q=0.9');
- * // [
- * //   { encoding: 'gzip', quality: 1 },
- * //   { encoding: 'br', quality: 0.9 },
- * //   { encoding: 'deflate', quality: 0.5 }
- * // ]
- * ```
- *
- * @param header - Accept-Encoding header value
- * @returns Sorted list of encodings with quality values (highest first)
- */
 export function parseAcceptEncoding(header: string | null | undefined): AcceptEncodingEntry[] {
   if (!header) {
     return [];
@@ -58,32 +34,21 @@ export function parseAcceptEncoding(header: string | null | undefined): AcceptEn
       }
     }
 
-    // Skip encodings with q=0 (explicitly rejected)
     if (quality > 0) {
       entries.push({ encoding: encodingName, quality });
     }
   }
 
-  // Sort by quality (descending), then by encoding priority (higher index = higher priority)
   return entries.sort((a, b) => {
     if (b.quality !== a.quality) {
       return b.quality - a.quality;
     }
-    // Same quality — use encoding priority.
-    // indexOf returns -1 for unknown encodings; treat them as lowest priority.
     const aPriority = ENCODING_PRIORITY.indexOf(a.encoding);
     const bPriority = ENCODING_PRIORITY.indexOf(b.encoding);
     return (bPriority === -1 ? -Infinity : bPriority) - (aPriority === -1 ? -Infinity : aPriority);
   });
 }
 
-/**
- * Check if an encoding is accepted by the client.
- *
- * @param header - Accept-Encoding header value
- * @param encoding - Encoding to check
- * @returns Whether the encoding is accepted
- */
 export function isEncodingAccepted(header: string | null | undefined, encoding: string): boolean {
   if (!header) return false;
 
@@ -93,13 +58,6 @@ export function isEncodingAccepted(header: string | null | undefined, encoding: 
   return entries.some((entry) => entry.encoding === normalizedEncoding || entry.encoding === '*');
 }
 
-/**
- * Get the quality value for a specific encoding.
- *
- * @param header - Accept-Encoding header value
- * @param encoding - Encoding to check
- * @returns Quality value (0-1), or 0 if not accepted
- */
 export function getEncodingQuality(header: string | null | undefined, encoding: string): number {
   if (!header) return 0;
 
@@ -115,31 +73,6 @@ export function getEncodingQuality(header: string | null | undefined, encoding: 
   return 0;
 }
 
-/**
- * Negotiate the best compression encoding based on client preferences
- * and server capabilities.
- *
- * @example
- * ```typescript
- * const result = negotiateEncoding('gzip, br;q=0.9', {
- *   brotli: true,
- *   gzip: true,
- *   deflate: true
- * });
- * // { encoding: 'gzip', accepted: [...] }
- *
- * // Brotli disabled on server
- * const result2 = negotiateEncoding('br, gzip;q=0.5', {
- *   brotli: false,
- *   gzip: true
- * });
- * // { encoding: 'gzip', accepted: [...] }
- * ```
- *
- * @param acceptEncoding - Accept-Encoding header value
- * @param options - Compression options with enabled encodings
- * @returns Negotiation result with selected encoding
- */
 export function negotiateEncoding(
   acceptEncoding: string | null | undefined,
   options: Pick<CompressionOptions, 'brotli' | 'gzip' | 'deflate'>
@@ -155,7 +88,6 @@ export function negotiateEncoding(
   if (options.gzip !== false) serverSupported.add('gzip');
   if (options.deflate !== false) serverSupported.add('deflate');
 
-  // Find first client-preferred encoding that server supports
   for (const entry of accepted) {
     if (serverSupported.has(entry.encoding)) {
       return {
@@ -164,9 +96,7 @@ export function negotiateEncoding(
       };
     }
 
-    // Handle wildcard - return highest priority server encoding
     if (entry.encoding === '*') {
-      // Return based on priority: br > gzip > deflate
       if (serverSupported.has('br')) {
         return { encoding: 'br', accepted };
       }
@@ -182,13 +112,6 @@ export function negotiateEncoding(
   return { encoding: null, accepted };
 }
 
-/**
- * Simple encoding negotiation - returns just the encoding name.
- *
- * @param acceptEncoding - Accept-Encoding header value
- * @param options - Compression options with enabled encodings
- * @returns Selected encoding or null
- */
 const SELECT_CACHE_MAX = 64;
 const SELECT_CACHES: readonly Map<string, CompressionEncoding | null>[] = Array.from(
   { length: 8 },
@@ -240,12 +163,6 @@ export function selectEncoding(
   return resolved;
 }
 
-/**
- * Check if the client accepts any compression.
- *
- * @param header - Accept-Encoding header value
- * @returns Whether compression is acceptable
- */
 export function acceptsCompression(header: string | null | undefined): boolean {
   if (!header) return false;
 
@@ -260,12 +177,6 @@ export function acceptsCompression(header: string | null | undefined): boolean {
   );
 }
 
-/**
- * Get all accepted compression encodings.
- *
- * @param header - Accept-Encoding header value
- * @returns List of accepted compression encodings
- */
 export function getAcceptedEncodings(header: string | null | undefined): CompressionEncoding[] {
   if (!header) return [];
 
@@ -276,7 +187,6 @@ export function getAcceptedEncodings(header: string | null | undefined): Compres
     if (entry.encoding === 'gzip' || entry.encoding === 'deflate' || entry.encoding === 'br') {
       compressionEncodings.push(entry.encoding);
     } else if (entry.encoding === '*') {
-      // Wildcard accepts all - return all in priority order
       return ['br', 'gzip', 'deflate'];
     }
   }

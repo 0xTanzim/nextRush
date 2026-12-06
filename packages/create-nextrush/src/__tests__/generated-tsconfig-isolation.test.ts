@@ -11,30 +11,10 @@ import type { ProjectOptions } from '../types.js';
 import { writeFiles } from '../utils.js';
 import { seedAllPackageVersions } from './test-helpers.js';
 
-/**
- * Wave 4 generated-config correctness (task 5.1 — F-06).
- *
- * Asserts the generated `tsconfig.json` carries `isolatedModules` + `verbatimModuleSyntax`
- * (the guards a per-file SWC transpiler needs — see templates/tsconfig.ts), pins
- * `types: ["node"]` (TS >= 6 no longer auto-includes `@types/*` — issue #40), and that a
- * type-only re-export mistake SWC would mistranspile is caught by `tsc --noEmit` against
- * the generated config.
- */
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const WORKSPACE_ROOT = resolve(__dirname, '../../../../');
 
-/**
- * Build a self-contained `node_modules` for a temp smoke project: typescript,
- * `@types/node`, and (optionally) `nextrush` via symlinked realpaths.
- *
- * A real dir (not a symlink to `examples/dev-cli-fixture/node_modules`) is deliberate:
- * the fixture has no `@types/` at all, and writing through a fixture symlink would
- * pollute the shared fixture. Raw package-dir symlinks do not populate
- * `node_modules/.bin`, so `npx tsc` cannot find the compiler — the smokes run
- * `node node_modules/typescript/bin/tsc` directly instead.
- */
 function installSmokeToolchain(projectDir: string, opts: { withNextrush?: boolean } = {}): void {
   const nm = join(projectDir, 'node_modules');
   mkdirSync(nm, { recursive: true });
@@ -50,7 +30,6 @@ function installSmokeToolchain(projectDir: string, opts: { withNextrush?: boolea
   }
 }
 
-/** Run the smoke project's own tsc in `--noEmit` mode; returns captured stdout or null on success. */
 function runTsc(projectDir: string): string | null {
   const tscBin = join(projectDir, 'node_modules', 'typescript', 'bin', 'tsc');
   try {
@@ -110,9 +89,6 @@ describe('generated tsconfig is safe for a per-file transpiler (task 5.1)', () =
     writeFileSync(join(projectDir, 'package.json'), '{ "name": "smoke", "private": true, "type": "module" }\n');
     writeFileSync(join(projectDir, 'tsconfig.json'), generateTsconfig(createOptions({})));
     mkdirSync(join(projectDir, 'src'));
-    // A `process`-using canary. TS >= 6 with no `types` pin fails this with TS2591 even
-    // though @types/node is installed (issue #40), so the Node/Bun `types: ['node']` pin is
-    // what keeps this green. (Deno projects pin no node types — they use Deno's own.)
     writeFileSync(
       join(projectDir, 'src', 'index.ts'),
       "export function uptime(): number { return process.uptime(); }\n"
@@ -130,8 +106,6 @@ describe('generated tsconfig is safe for a per-file transpiler (task 5.1)', () =
     writeFiles(projectDir, files);
     installSmokeToolchain(projectDir, { withNextrush: true });
 
-    // A construct SWC would mistranspile: re-exporting a type without `export type`.
-    // Under `verbatimModuleSyntax`, `tsc` rejects this at type-check time.
     writeFileSync(join(projectDir, 'src', 'types.ts'), 'export interface Widget { id: string }\n');
     writeFileSync(
       join(projectDir, 'src', 'bad-reexport.ts'),

@@ -1,12 +1,3 @@
-/**
- * @nextrush/adapter-edge - Adapter behavior tests
- *
- * Regression guards for:
- *  - F-02: headers set via ctx.set() survive an implicit/empty (and 404) response.
- *  - F-03: Cloudflare `env` bindings are threaded onto ctx.env.
- *  - F-14: app.isRunning becomes true after the first request boots the app.
- */
-
 import { createApp } from '@nextrush/core';
 import { describe, expect, it } from 'vitest';
 import { createCloudflareHandler, createFetchHandler } from '../adapter';

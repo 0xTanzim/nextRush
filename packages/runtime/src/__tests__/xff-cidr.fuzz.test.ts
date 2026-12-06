@@ -11,7 +11,6 @@ describe('Wave 4 property fuzz — spoofed X-Forwarded-For & CIDR peer trust', (
     };
 
     for (let i = 0; i < 500; i++) {
-      // Non-RFC1918 untrusted peers (e.g. 198.51.100.x, 203.0.113.x)
       const untrustedPeer = i % 2 === 0 ? `198.51.100.${(nextByte() % 250) + 1}` : `203.0.113.${(nextByte() % 250) + 1}`;
       const forgedXff = `1.2.3.4, 10.1.2.3, ${untrustedPeer}`;
       const ip = resolveClientIp(
@@ -20,7 +19,6 @@ describe('Wave 4 property fuzz — spoofed X-Forwarded-For & CIDR peer trust', (
       );
       expect(ip).toBe(untrustedPeer);
 
-      // Trusted CIDR peer walking right-to-left stops at first untrusted hop (ignoring leftmost spoof)
       const clientIp = `198.51.100.${(nextByte() % 250) + 1}`;
       const proxyIp = `10.${nextByte()}.${nextByte()}.${(nextByte() % 250) + 1}`;
       const spoofAndReal = `9.9.9.9, ${clientIp}, ${proxyIp}`;

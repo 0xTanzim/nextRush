@@ -1,12 +1,3 @@
-/**
- * @nextrush/compression - Compressor
- *
- * Multi-runtime compression implementation using Web Compression Streams API
- * with fallback to Node.js zlib for Brotli support.
- *
- * @packageDocumentation
- */
-
 import {
   DEFAULT_COMPRESSION_LEVEL,
   MAX_BROTLI_LEVEL,
@@ -87,19 +78,10 @@ function hasGlobal(name: string): boolean {
 
 let cachedCapabilities: RuntimeCapabilities | null = null;
 
-/**
- * Reset cached runtime capabilities.
- * Useful for testing or when runtime environment changes.
- */
 export function resetCapabilities(): void {
   cachedCapabilities = null;
 }
 
-/**
- * Detect runtime compression capabilities.
- *
- * @returns Runtime capabilities object
- */
 export function detectCapabilities(): RuntimeCapabilities {
   if (cachedCapabilities) {
     return cachedCapabilities;

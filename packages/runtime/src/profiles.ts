@@ -1,30 +1,8 @@
-/**
- * @nextrush/runtime - Named Capability Profiles
- *
- * A named, documented view of {@link capabilitiesFor} for the known runtimes.
- * Profiles are capability *data* — for defaults, documentation, and debugging
- * ("why is streaming off here?"). They are derived from the single source of
- * truth ({@link capabilitiesFor}), never a hand-maintained duplicate.
- *
- * @remarks
- * A profile is NOT a licence to branch capability *decisions* on runtime
- * identity. Capability decisions stay governed by `getRuntimeCapabilities()`
- * (see RFC/ADR-R6). Reading a profile for display/defaults is fine; using it to
- * fork behavior by runtime name is the anti-pattern the negotiation contract
- * forbids.
- *
- * @packageDocumentation
- */
-
 import type { Runtime, RuntimeCapabilities } from '@nextrush/types';
 import { capabilitiesFor } from './detection';
 
-/**
- * A named capability profile: a runtime paired with its capability matrix.
- */
 export interface CapabilityProfile {
   readonly runtime: Runtime;
-  /** The capability matrix, derived from {@link capabilitiesFor}. */
   readonly capabilities: RuntimeCapabilities;
 }
 

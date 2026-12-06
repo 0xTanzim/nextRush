@@ -1,4 +1,3 @@
-// Floor: a bare fetch-style function returning Response.json (plus Request construction).
 const N = Number(process.env.N ?? 300000);
 const f = (_r: Request) => Response.json({ hello: 'world' });
 const all: Record<string, string> = { host: 'localhost:3000', 'user-agent': 'curl/8', accept: '*/*', connection: 'keep-alive',

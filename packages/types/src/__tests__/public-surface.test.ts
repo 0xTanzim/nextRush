@@ -1,29 +1,8 @@
-/**
- * @nextrush/types - Public API surface test (type-level)
- *
- * `@nextrush/types` is (almost) entirely `export type` — those don't appear in
- * `Object.keys()`, so the runtime-export-list pattern used by
- * `packages/class/src/__tests__/public-surface.test.ts` can't lock this
- * package's surface. This test locks the TYPE surface instead: every name
- * listed below must remain importable from the barrel with its current kind
- * (value vs type-only). If a name is removed or renamed, this file fails to
- * type-check — the same protection, at the type layer.
- *
- * Task 1a.2 (openspec/changes/harden-runtime-edge-serverless): the repo-wide
- * surface-snapshot harness (roadmap T005) doesn't exist yet — it's a separate,
- * larger change (T005 -> T053 -> T060, the v1.0 freeze gate). This file covers
- * 1a.2's actual ask now, for this package, using the pattern already
- * established by `@nextrush/class`; when T005 lands repo-wide, it can either
- * subsume this file or import from it.
- */
-
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as typesApi from '../index';
 
-// Runtime (value) exports — the only ones Object.keys() can see.
 import { BODY_READER, ContentType, HTTP_METHODS, HttpStatus, OUTGOING_RESPONSE, ROUTE_METADATA, SECURITY_AUDIT, DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, hdrBit } from '../index';
 
-// Type-only exports — locked by assignability, not Object.keys().
 import type {
   AdapterContext,
   AdapterContextFactory,
@@ -111,7 +90,6 @@ describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
     const actualExports = Object.keys(typesApi).sort();
 
-    // SEALED: everything else in the barrel is `export type` and invisible here.
     const expectedRuntime = [
       'ContentType',
       'HTTP_METHODS',
@@ -119,21 +97,14 @@ describe('Public API surface (runtime exports)', () => {
       'ROUTE_METADATA',
       'OUTGOING_RESPONSE',
       'SECURITY_AUDIT',
-      // Internal protocol marker between the router's executor and the Web
-      // runner (synchronous dispatch). Exported so both packages can share one
-      // symbol identity without a runtime dependency between them.
       'DISPATCH_SETTLED_SYNC',
       'RESOLVED_PROMISE',
-      // RFC-047: the slot a lazy body parser installs on the context. Exported
-      // so `@nextrush/body-parser`, `@nextrush/runtime` and the Node adapter
-      // share one symbol identity without a runtime dependency between them.
       'BODY_READER',
       'SET_TRUSTED_HEADERS',
       'hdrBit',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
-    // Reference the imports so an accidental removal is a compile error too.
     expect(typeof ContentType).toBe('object');
     expect(typeof HttpStatus).toBe('object');
     expect(Array.isArray(HTTP_METHODS)).toBe(true);
@@ -150,8 +121,6 @@ describe('Public API surface (runtime exports)', () => {
 
 describe('Public API surface (type-only exports, incl. runtime-adapter-contract)', () => {
   it('the adapter contract triad stays importable from the barrel', () => {
-    // The three types this change (openspec/changes/harden-runtime-edge-serverless,
-    // task group 1) promoted to an enforced public contract, plus UniversalFetchHandler (Milestone 2).
     expectTypeOf<ServerAdapter<object, object>>().not.toBeNever();
     expectTypeOf<FetchAdapter<object>>().not.toBeNever();
     expectTypeOf<AdapterContextFactory<readonly unknown[]>>().not.toBeNever();
@@ -159,9 +128,6 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
   });
 
   it('every other listed type-only export remains importable from the barrel', () => {
-    // A compile-time-only check: if any name above is removed/renamed from
-    // `packages/types/src/index.ts`, the import block fails to type-check and
-    // this whole test file fails to compile — the surface-lock signal.
     type Surface = [
       AdapterContext,
       AuditableMiddleware,

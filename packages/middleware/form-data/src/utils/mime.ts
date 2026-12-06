@@ -1,12 +1,4 @@
 /**
- * @nextrush/form-data - MIME Type Validation
- *
- * Utilities for matching MIME types against allowlists with wildcard support.
- *
- * @packageDocumentation
- */
-
-/**
  * Check if a MIME type matches any of the allowed type patterns.
  *
  * Supports exact matches and wildcard patterns:

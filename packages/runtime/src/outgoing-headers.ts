@@ -1,27 +1,5 @@
-/**
- * @nextrush/runtime - the ordered header map of a recorded response
- *
- * One implementation of the header semantics every adapter exposes through
- * `ctx.set()`: case-insensitive lookup, write-order preservation, multi-value
- * fields, accumulated `Set-Cookie`, and array values that replace a field before
- * contributing each element.
- *
- * The list is allocated on the first write, so a response whose only header is
- * the body method's content type never allocates one. Case-insensitive compares
- * never lower-case the field: a header name is an ASCII token, so a length check
- * plus a per-character fold is both allocation-free and cheap.
- *
- * @packageDocumentation
- */
-
-/**
- * One header value as it will be flushed: the writing caller's field casing and
- * a single value. A multi-value field is repeated, one entry per value, so
- * `set-cookie` never has to be joined and re-split.
- */
 export type OutgoingHeaderEntry = readonly [name: string, value: string];
 
-/** Writable entry storage; {@link HeaderList.entries} narrows it to readonly. */
 type MutableHeaderEntry = [name: string, value: string];
 
 const SET_COOKIE = 'set-cookie';
@@ -30,7 +8,6 @@ const CONTENT_TYPE = 'content-type';
 const LOWERCASE_C = 0x63;
 const LOWERCASE_S = 0x73;
 
-/** Packed Smi bitmask flags on HeaderList for O(1) flush and removal checks. */
 const HL_CONTENT_LENGTH = 1 << 0;
 const HL_CONTENT_TYPE = 1 << 1;
 const HL_MULTI = 1 << 2;

@@ -1,12 +1,3 @@
-/**
- * @nextrush/template - Template Compiler
- *
- * Compiles parsed AST into render functions for fast template execution.
- * Supports synchronous and asynchronous rendering.
- *
- * @packageDocumentation
- */
-
 import { createHelperRegistry } from './helpers';
 import { parse } from './parser';
 import type {
@@ -48,10 +39,6 @@ function escapeHtml(str: string): string {
   return str.replace(HTML_ESCAPE_REGEX, char => HTML_ENTITIES[char] ?? char);
 }
 
-/**
- * Properties that are blocked from template access to prevent prototype pollution attacks.
- * Based on CVE-2021-23369 (Handlebars) and similar vulnerabilities.
- */
 const BLOCKED_PROPERTIES = new Set([
   '__proto__',
   'constructor',
@@ -114,7 +101,6 @@ function resolveValue(
     return getNestedValue(root, name.slice(6));
   }
 
-  // Handle @index, @key, @first, @last - stored directly in context with @ prefix
   if (name.startsWith('@')) {
     return data[name];
   }
@@ -210,7 +196,6 @@ interface RenderContext {
   partials: Map<string, string | CompiledTemplate>;
   options: Required<CompileOptions>;
   renderOptions: RenderOptions;
-  /** Current recursion depth for partial/layout rendering */
   depth: number;
 }
 
@@ -686,20 +671,6 @@ function toObject(value: unknown): Record<string, unknown> {
   return { this: value };
 }
 
-/**
- * Compile a template string into a reusable template function
- *
- * @param source - Template source string
- * @param options - Compile options
- * @returns Compiled template with render methods
- *
- * @example
- * ```typescript
- * const template = compile('Hello {{name}}!');
- * const result = template.render({ name: 'World' });
- * // => 'Hello World!'
- * ```
- */
 export function compile(source: string, options: CompileOptions = {}): CompiledTemplate {
   const opts: Required<CompileOptions> = { ...DEFAULT_COMPILE_OPTIONS, ...options };
   const ast = parse(source, opts);

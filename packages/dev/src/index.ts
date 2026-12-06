@@ -1,34 +1,3 @@
-/**
- * @nextrush/dev - Development Tools for NextRush
- *
- * Development server and build tools with multi-runtime support.
- * Works across Node.js, Bun, and Deno.
- *
- * @packageDocumentation
- *
- * @example CLI Usage
- * ```bash
- * # Start development server
- * nextrush dev
- * nextrush dev ./src/app.ts --port 4000
- *
- * # Build for production
- * nextrush build
- * nextrush build --minify --outDir dist
- * ```
- *
- * @example Programmatic Usage
- * ```typescript
- * import { dev, build } from '@nextrush/dev';
- *
- * // Start dev server
- * await dev('./src/index.ts', { port: 8080 });
- *
- * // Build for production
- * await build('./src/index.ts', { outDir: 'dist', minify: true });
- * ```
- */
-
 export { cli, legacyDevCli } from './cli.js';
 
 export {
@@ -69,7 +38,6 @@ export {
     type GeneratorType
 } from './generators/index.js';
 
-// Serverless Static Checks (Issue #75)
 export {
     detectTopLevelAwait,
     formatTopLevelAwaitWarning,

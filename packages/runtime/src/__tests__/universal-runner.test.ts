@@ -57,7 +57,6 @@ describe('createUniversalFetchHandler', () => {
 
     const fetch = createUniversalFetchHandler(app, { proxy: 1 });
 
-    // 1-argument: standard fetch (Node 22+, Deno, tests)
     const r1 = await fetch(new Request('http://localhost/api/items'));
     expect(r1.status).toBe(200);
     expect(await r1.json()).toEqual({
@@ -68,7 +67,6 @@ describe('createUniversalFetchHandler', () => {
       hasExecutionCtx: false,
     });
 
-    // 3-argument: Cloudflare Workers (req, env, ctx)
     const r2 = await fetch(
       new Request('http://localhost/api/cf', {
         headers: { 'cf-connecting-ip': '203.0.113.88' },
@@ -85,7 +83,6 @@ describe('createUniversalFetchHandler', () => {
       hasExecutionCtx: true,
     });
 
-    // 2-argument: Vercel Edge (req, ctx)
     const r3 = await fetch(
       new Request('http://localhost/api/edge'),
       { waitUntil() {} }
@@ -99,7 +96,6 @@ describe('createUniversalFetchHandler', () => {
       hasExecutionCtx: true,
     });
 
-    // 2-argument: Bun (req, server)
     const r4 = await fetch(
       new Request('http://localhost/api/bun'),
       { requestIP: () => ({ address: '127.0.0.1' }) }
@@ -113,7 +109,6 @@ describe('createUniversalFetchHandler', () => {
       hasExecutionCtx: false,
     });
 
-    // 2-argument: Deno (req, info)
     const r5 = await fetch(
       new Request('http://localhost/api/deno'),
       { remoteAddr: { hostname: '10.1.1.1' } }
@@ -164,7 +159,6 @@ describe('createUniversalFetchHandler', () => {
         expect(await res.json()).toEqual({ booted: true });
       }
 
-      // Subsequent requests do not trigger app.ready() again
       const p6 = await fetch(new Request('http://localhost/6'));
       expect(p6.status).toBe(200);
       expect(readyCount).toBe(1);
@@ -186,12 +180,10 @@ describe('createUniversalFetchHandler', () => {
 
       const fetch = createUniversalFetchHandler(app);
 
-      // First request fails with 500 error envelope
       const res1 = await fetch(new Request('http://localhost/retry'));
       expect(res1.status).toBe(500);
       expect(await res1.json()).toEqual({ error: 'Internal Server Error' });
 
-      // Second request retries app.ready() and succeeds
       const res2 = await fetch(new Request('http://localhost/retry'));
       expect(res2.status).toBe(200);
       expect(await res2.json()).toEqual({ ok: true });
@@ -206,7 +198,6 @@ describe('createUniversalFetchHandler', () => {
         (ctx as unknown as Record<symbol, unknown>)[DISPATCH_SETTLED_SYNC] = true;
       }, true);
 
-      // Mark ready at creation so handler is resolved immediately
       (app as { isReady: boolean }).isReady = true;
 
       const fetch = createUniversalFetchHandler(app);
@@ -238,7 +229,7 @@ describe('createUniversalFetchHandler', () => {
       let contextCaptured: UniversalWebContext | undefined;
       const app = createMockApp((ctx) => {
         contextCaptured = ctx;
-        return new Promise(() => {}); // Never settles
+        return new Promise(() => {});
       });
 
       const fetch = createUniversalFetchHandler(app, { timeout: 25 });
@@ -252,7 +243,6 @@ describe('createUniversalFetchHandler', () => {
     it('preserves committed response if response was committed before timeout deadline', async () => {
       const app = createMockApp(async (ctx) => {
         ctx.json({ committed: true });
-        // Hang after committing response
         await new Promise(() => {});
       });
 
@@ -361,10 +351,9 @@ describe('createUniversalFetchHandler', () => {
       });
 
       const fetch = createUniversalFetchHandler(app, {
-        proxy: ['10.0.0.1'], // CIDR proxy trust
+        proxy: ['10.0.0.1'],
       });
 
-      // Passing 3 arguments simulates EdgeHeaders mode with CIDR proxy trust, which throws in constructor
       const res = await fetch(
         new Request('http://localhost/cidr-fail'),
         { KV: {} },
@@ -379,7 +368,6 @@ describe('createUniversalFetchHandler', () => {
   describe('Implicit 404 handler', () => {
     it('returns 404 JSON envelope if route produces no response', async () => {
       const app = createMockApp((_ctx) => {
-        // Did not call ctx.json or ctx.send, default status is 404 when unhandled
         _ctx.status = 404;
       });
 

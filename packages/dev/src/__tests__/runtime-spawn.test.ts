@@ -2,11 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { buildDevArgs, toDenoStdio } from '../runtime/spawn.js';
 
 describe('toDenoStdio', () => {
-  // Regression coverage for the bug found fixing this file's ESLint `any`-typing debt:
-  // this package's own `SpawnOptions.stdio` vocabulary (`inherit`/`pipe`/`ignore`,
-  // matching Node's `child_process`) was passed straight through to Deno's `Command`,
-  // which uses different literals (`inherit`/`piped`/`null`). `'pipe'` is not a valid
-  // Deno stdio value — this went undetected while `globalThis.Deno` was typed `any`.
   it('maps this package\'s "pipe" to Deno\'s "piped"', () => {
     expect(toDenoStdio('pipe')).toBe('piped');
   });
@@ -43,7 +38,6 @@ describe('Process Spawning', () => {
       const loaderPath = result.args[importIndex + 1];
       expect(loaderPath).toBeDefined();
 
-      // Always a file:// URL now: dist entry in production, src hooks module in src context.
       if (loaderPath) {
         expect(loaderPath.startsWith('file://')).toBe(true);
       }
@@ -92,7 +86,6 @@ describe('Process Spawning', () => {
       expect(result.args).toContain('run');
       expect(result.args).toContain('--watch');
       expect(result.args).toContain('--allow-net');
-      // Resolve `.js` → `.ts` relative ESM specifiers, matching the framework's conformance runner
       expect(result.args).toContain('--unstable-sloppy-imports');
       expect(result.args).toContain('src/index.ts');
     });

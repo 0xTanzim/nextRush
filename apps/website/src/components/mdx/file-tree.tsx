@@ -3,11 +3,11 @@
 import { FileCode, Folder, FolderOpen, Star } from 'lucide-react';
 
 interface FileTreeProps {
-  /** Root folder name (e.g. "my-api") */
+
   root: string;
-  /** File paths relative to root, forward-slash separated */
+
   files: string[];
-  /** File or folder names to highlight with a star */
+
   highlight?: string[];
 }
 
@@ -93,31 +93,18 @@ function TreeEntry({
   );
 }
 
-/**
- * FileTree — renders a VSCode-style file tree from a flat list of paths.
- *
- * @example
- * ```mdx
- * <FileTree
- *   root="my-api"
- *   files={['src/index.ts', 'src/routes/health.ts', 'package.json']}
- *   highlight={['index.ts', 'routes']}
- * />
- * ```
- */
 export function FileTree({ root, files, highlight = [] }: FileTreeProps) {
   const tree = buildTree(files);
   const highlighted = new Set(highlight);
 
   return (
     <div className="not-prose my-4 rounded-lg overflow-hidden border border-[var(--bg-border)] bg-zinc-900 dark:bg-[var(--bg-card)]">
-      {/* Title bar */}
+
       <div className="flex items-center gap-2 px-3 py-1.5 border-b border-[var(--bg-border)] bg-zinc-800/80 dark:bg-zinc-800/40">
         <FolderOpen className="size-3.5 text-[var(--learning-context)]" />
         <span className="text-[13px] font-medium text-zinc-200">{root}</span>
       </div>
 
-      {/* Tree */}
       <div className="py-1">
         {tree.map((node) => (
           <TreeEntry

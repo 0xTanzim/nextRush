@@ -8,16 +8,6 @@ import { generateProject } from '../generator.js';
 import type { ProjectOptions } from '../types.js';
 import { seedAllPackageVersions } from './test-helpers.js';
 
-/**
- * Wave 2 verifier backstop (task 4.3 / 4.5 — design decision 6).
- *
- * Workspace mode: detect a supported workspace layout and report the resolved
- * destination (path + package name + policy) before writing; unsupported layouts
- * fail with actionable guidance. Examples: a governed `--example` composes through
- * the same template path and adds task-oriented files + docs.
- *
- * RED against the current code — no workspace or example support exists.
- */
 function createOptions(overrides: Partial<ProjectOptions> = {}): ProjectOptions {
   return {
     name: 'ws-app',

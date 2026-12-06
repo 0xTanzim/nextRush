@@ -1,9 +1,3 @@
-/**
- * @nextrush/runtime — shared hashed timing wheel deadline scheduler.
- *
- * @packageDocumentation
- */
-
 const TICK_MS = 10;
 const WHEEL_SIZE = 1024;
 const WHEEL_MASK = WHEEL_SIZE - 1;
@@ -35,12 +29,6 @@ const W_BUCKET = 1;
 const W_PREV = 2;
 const W_NEXT = 3;
 
-/**
- * Shared O(1) hashed timing wheel scheduler for Web request deadlines.
- * Uses intrusive doubly-linked wheel buckets in a stride-4 `Int32Array` plus a
- * 128-byte occupancy bitmap so cancellation is O(1) and 31-bit Smi safe.
- * @internal
- */
 export class DeadlineScheduler {
   private readonly _nw: () => number;
   private readonly _bh = new Int32Array(WHEEL_SIZE).fill(-1);

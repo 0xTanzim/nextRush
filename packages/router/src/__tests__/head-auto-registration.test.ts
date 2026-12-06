@@ -1,14 +1,3 @@
-/**
- * @nextrush/router - HEAD-on-GET auto-registration (RFC 9110 §9.3.2)
- *
- * A `GET` route must also answer `HEAD`. Fastify, Express, Koa and Hono all do
- * this; before this suite NextRush returned 404 for `HEAD` on every `GET` route,
- * making conditional-request revalidation, CDN HEAD probes and HEAD-configured
- * health checks fail.
- *
- * @see reports/investigations/2026-07-31-measured-floor-params-compliance/04-http-compliance-head.md
- */
-
 import type { HttpMethod } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createRouter, Router } from '../router';
@@ -131,7 +120,6 @@ describe('HEAD auto-registration for GET routes', () => {
     for (const method of methods) {
       expect(router.match(method, '/any'), `expected ${method} to match`).not.toBeNull();
     }
-    // .all() still consolidates to a single introspection row
     expect(router.getRoutes()).toHaveLength(1);
   });
 
@@ -155,7 +143,6 @@ describe('HEAD auto-registration for GET routes', () => {
     expect(parent.match('HEAD', '/users/list')).not.toBeNull();
     expect(parent.match('HEAD', '/users/7')).not.toBeNull();
 
-    // one row per copied GET route, no HEAD rows
     const rows = parent.getRoutes();
     expect(rows.filter((r) => r.method === 'HEAD')).toHaveLength(0);
     expect(rows.filter((r) => r.method === 'GET')).toHaveLength(2);
@@ -165,11 +152,9 @@ describe('HEAD auto-registration for GET routes', () => {
     const router = createRouter();
     router.get('/only-get', noop);
 
-    // allowedMethods() walks the trie; HEAD is now a registered method there.
     const middleware = router.allowedMethods();
     expect(typeof middleware).toBe('function');
 
-    // Direct trie assertion via match(), which is the observable contract.
     expect(router.match('HEAD', '/only-get')).not.toBeNull();
   });
 
@@ -182,7 +167,6 @@ describe('HEAD auto-registration for GET routes', () => {
     expect(router.match('GET', '/x')).toBeNull();
     expect(router.match('HEAD', '/x')).toBeNull();
 
-    // re-registering after reset must not report a conflict
     expect(() => router.get('/x', noop)).not.toThrow();
     expect(router.match('HEAD', '/x')).not.toBeNull();
   });

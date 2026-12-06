@@ -1,24 +1,12 @@
-/**
- * @nextrush/core - Router Prefix Mount
- *
- * Builds the middleware that mounts a router at a path prefix, rewriting
- * `ctx.path` for the duration of the sub-router and restoring it afterward.
- * Extracted from `Application.route()` (audit C-5).
- *
- * @packageDocumentation
- */
-
 import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 import type { Routable } from './application-types';
 import { rejectSyncError } from './middleware-fastpaths';
 
-const SLASH_CHAR_CODE = 0x2f; // '/'.charCodeAt(0)
+const SLASH_CHAR_CODE = 0x2f;
 
-/** @internal Symbol keys for mount state — avoids polluting the user's ctx.state namespace */
 const ORIGINAL_PATH = Symbol.for('nextrush.originalPath');
 const ROUTE_PREFIX = Symbol.for('nextrush.routePrefix');
 
-/** Cold outlined async continuation when mounted router or post-mount middleware awaits. */
 function restoreMountedPath(
   ctx: Context,
   currentPath: string,
@@ -51,15 +39,6 @@ async function awaitAndRestorePath(
   (ctx as { path: string }).path = adjustedPath;
 }
 
-/**
- * Test whether `currentPath` falls under `normalizedPrefix`, delegating to
- * the mounted router's own `matchesMountPrefix` when it implements one
- * (RFC-029, task 3.8) so the mount boundary uses the SAME case-folding and
- * structural normalization the router's own dispatch does — never a rule of
- * its own. A `Routable` with no such method (e.g. a minimal test double)
- * falls back to the literal, case-sensitive prefix + boundary check this
- * function previously did inline.
- */
 function resolveMountedPath(
   currentPath: string,
   normalizedPrefix: string,
@@ -81,14 +60,6 @@ function resolveMountedPath(
   return currentPath.slice(prefixLen) || '/';
 }
 
-/**
- * Normalize a route mount path prefix:
- * - Collapses consecutive slashes (e.g. `//api///` -> `/api`, `/api//v1` -> `/api/v1`)
- * - Strips trailing slashes (except for root `/`)
- * - Ensures a leading slash
- *
- * @internal
- */
 export function normalizeMountPrefix(path: string): string {
   let n = path.includes('//') ? path.replace(/\/+/g, '/') : path;
   let end = n.length;
@@ -97,16 +68,6 @@ export function normalizeMountPrefix(path: string): string {
   return n.length === 0 || n.charCodeAt(0) !== SLASH_CHAR_CODE ? '/' + n : n;
 }
 
-/**
- * Create a middleware that mounts `routerMiddleware` at `normalizedPrefix`.
- *
- * @remarks
- * On a matching request it strips the prefix from `ctx.path`, runs the mounted
- * middleware, and restores the original path in a `finally` — including across
- * the downstream `next()` boundary, so middleware after the mount sees the
- * original path. Callers pass an already-normalized prefix (leading `/`, no
- * trailing `/`).
- */
 export function createPrefixMount(
   normalizedPrefix: string,
   routerMiddleware: Middleware,
@@ -156,12 +117,6 @@ function assertValidPrefix(p: unknown, nonStringMsg: string): string {
   return p;
 }
 
-/**
- * Validate and mount a `Routable` onto an application's middleware stack for one or
- * more path prefixes, returning the mounted root middleware when mounted at `/`.
- *
- * @internal
- */
 export function mountRouterToStack(
   middlewareStack: Middleware[],
   path: string | readonly string[],

@@ -1,16 +1,3 @@
-/**
- * @nextrush/dev - CLI Entry Point
- *
- * Unified CLI for NextRush development and build tools.
- *
- * Commands:
- * - nextrush dev      - Start development server
- * - nextrush build    - Build for production
- * - nextrush generate - Generate controllers, services, middleware, guards, routes
- *
- * @packageDocumentation
- */
-
 import {
   buildCli,
   buildHelp,
@@ -26,29 +13,17 @@ import { exitProcess, getRuntimeInfo } from './runtime/index.js';
 import { getDenoGlobal } from './runtime/runtime-globals.js';
 import { error } from './utils/logger.js';
 
-// Version injected at build time via tsdown define
 declare const __VERSION__: string;
 const VERSION: string = typeof __VERSION__ !== 'undefined' ? __VERSION__ : '0.0.0';
 
-/**
- * Get CLI arguments in a cross-runtime way
- */
 function getCliArgs(): string[] {
   if ('Deno' in globalThis) {
     return [...getDenoGlobal().args];
   }
 
-  // Node.js and Bun both use process.argv
   return process.argv.slice(2);
 }
 
-/**
- * Main CLI entry point
- *
- * Async: the returned promise settles once the routed command's async work has
- * completed (dev server exited, build/generate/codemod finished), so the bin
- * wrapper and the `nextrush` launcher never exit over in-flight work (issue #40).
- */
 export async function cli(): Promise<void> {
   const args = getCliArgs();
   const command = args[0];
@@ -160,5 +135,4 @@ function printVersion(): void {
   console.log(`runtime: ${runtimeInfo.runtime} v${runtimeInfo.version}`);
 }
 
-// Legacy CLI support (for nextrush-dev command)
 export { devCli as legacyDevCli };

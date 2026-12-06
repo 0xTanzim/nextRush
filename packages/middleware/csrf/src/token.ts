@@ -1,20 +1,3 @@
-/**
- * @nextrush/csrf - Token Engine
- *
- * HMAC-SHA256 based CSRF token generation and validation.
- * Uses Web Crypto API exclusively for cross-runtime compatibility.
- *
- * Token format: `<hmac-hex>.<random-hex>`
- *
- * HMAC message payload (OWASP recommended):
- *   `<sessionId.length>!<sessionId>!<random.length>!<randomHex>`
- *
- * When no session identifier is available:
- *   `<random.length>!<randomHex>`
- *
- * @packageDocumentation
- */
-
 import {
   DEFAULT_TOKEN_SIZE,
   HASH_ALGORITHM,
@@ -73,10 +56,6 @@ function importKey(secret: string): CryptoKey | Promise<CryptoKey> {
   return pending;
 }
 
-/**
- * Clear the internal CryptoKey cache. Exposed for testing.
- * @internal
- */
 export function clearKeyCache(): void {
   KEY_CACHE.clear();
 }
@@ -105,10 +84,6 @@ function getBlindingKey(): Promise<CryptoKey> {
   return blindingKeyPromise;
 }
 
-/**
- * Reset the cached blinding key. Exposed for testing.
- * @internal
- */
 export function clearBlindingKeyCache(): void {
   blindingKeyPromise = undefined;
 }
@@ -160,11 +135,6 @@ function fromHexChecked(hex: string): Uint8Array | null {
   return out;
 }
 
-/**
- * Branchless constant-time ASCII string comparison for fixed-shape CSRF tokens
- * (`isValidTokenShape` already verified both inputs before calling).
- * @internal
- */
 export function constantTimeTokenEqual(a: string, b: string): boolean {
   const aLen = a.length;
   const bLen = b.length;

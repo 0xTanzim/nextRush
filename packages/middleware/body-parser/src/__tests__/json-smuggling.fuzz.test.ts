@@ -45,7 +45,6 @@ describe('Wave 4 fuzz — JSON \\u005f prototype pollution smuggling', () => {
           for (let i = 0; i < depth; i++) {
             payload = i % 2 === 0 ? `{"nested":${payload}}` : `[${payload}]`;
           }
-          // Prepend an innocuous escaped key too if depth === 0
           if (depth === 0 && safeVal.length > 0) {
             payload = payload.replace('{', `{"safe":${JSON.stringify(safeVal)},`);
           }

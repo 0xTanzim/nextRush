@@ -7,7 +7,6 @@ describe('swaggerUiHtml', () => {
 
     expect(html).toContain('<div id="swagger-ui"></div>');
     expect(html).toContain('swagger-ui-bundle.js');
-    // spec URL is a JS string literal inside the <script>
     expect(html).toContain('url: "/openapi.json"');
     expect(html).toContain('My API');
   });
@@ -22,7 +21,6 @@ describe('swaggerUiHtml', () => {
   it('preserves & in the spec URL (JS-string context, not HTML-escaped)', () => {
     const html = swaggerUiHtml('/openapi.json?v=1&flavor=full', 'API');
 
-    // JSON.stringify keeps the raw URL; HTML-escaping would corrupt it to &amp;
     expect(html).toContain('url: "/openapi.json?v=1&flavor=full"');
     expect(html).not.toContain('&amp;flavor');
   });

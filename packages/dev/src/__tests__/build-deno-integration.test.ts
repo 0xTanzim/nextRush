@@ -1,17 +1,3 @@
-/**
- * @nextrush/dev - Deno `nextrush build` integration test (task 2.3, F-01 regression guard)
- *
- * F-01 was `deno-builder.ts` passing `TypeScriptFile` OBJECTS where `node:path` APIs
- * expected string paths — every mapped output was empty/wrong. This test spawns the REAL
- * `deno` binary running the shipped CLI against `examples/dev-cli-fixture` and asserts
- * the mapped `.js` output is actually non-empty content, not just that a file exists
- * (an empty file would satisfy `existsSync` while still reproducing the original bug).
- *
- * Skipped (not failed) when `deno` is unavailable on the runner — see task 7.3: an
- * uncovered runtime must be documented, not silently asserted "stable" with no proof.
- *
- */
-
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -51,8 +37,6 @@ describe.skipIf(!hasDeno)('nextrush build (Deno) — non-empty mapped output (ta
       expect(existsSync(OUTPUT_JS)).toBe(true);
 
       const content = readFileSync(OUTPUT_JS, 'utf-8');
-      // The exact F-01 regression: an object-as-path bug produced a zero-length or
-      // garbage file at this path rather than a real transformed module.
       expect(content.length).toBeGreaterThan(0);
       expect(content).toContain('createApp');
     },
@@ -88,11 +72,8 @@ describe.skipIf(!hasDeno)('nextrush build (Deno) — non-empty mapped output (ta
         );
 
         expect(result.status, `Deno build failed; stderr:\n${result.stderr}`).toBe(0);
-        // .d.ts must not leak from the declaration pass
         expect(existsSync(join(projectDir, 'dist', 'routes', '__tests__', 'health-status.test.d.ts'))).toBe(false);
-        // .js must not leak from the SWC transform (already excluded, regression guard)
         expect(existsSync(join(projectDir, 'dist', 'routes', '__tests__', 'health-status.test.js'))).toBe(false);
-        // the real source still gets declarations
         expect(existsSync(join(projectDir, 'dist', 'index.d.ts'))).toBe(true);
       } finally {
         rmSync(projectDir, { recursive: true, force: true });

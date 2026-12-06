@@ -1,11 +1,3 @@
-/**
- * @nextrush/openapi - Docs UI
- *
- * Minimal Swagger UI page loaded from a CDN, pointed at the JSON spec route.
- * Kept tiny and dependency-free; swap for Scalar or a self-hosted bundle later.
- */
-
-/** Escape a string for safe interpolation into an HTML attribute/text node. */
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -14,7 +6,6 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-/** Render a Swagger UI HTML page for the given spec URL. */
 export function swaggerUiHtml(specUrl: string, title: string): string {
   const safeTitle = escapeHtml(title);
   // specUrl is injected into a <script> as a JS string literal — JSON.stringify

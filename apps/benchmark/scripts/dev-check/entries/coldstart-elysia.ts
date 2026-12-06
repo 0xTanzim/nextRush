@@ -1,5 +1,3 @@
-// Cold start for the Elysia reference arm: register N routes, boot, serve one
-// request in-process. Bun-only. Env: N (routes, default 25).
 import { Elysia } from 'elysia';
 const N = Number(process.env.N ?? 25);
 const app = new Elysia();

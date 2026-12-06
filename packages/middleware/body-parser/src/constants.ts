@@ -1,11 +1,3 @@
-/**
- * @nextrush/body-parser - Constants
- *
- * Default values, limits, and patterns for body parsing.
- *
- * @packageDocumentation
- */
-
 import type { Middleware } from '@nextrush/types';
 
 export const DEFAULT_LIMITS = {
@@ -20,13 +12,6 @@ export const DEFAULT_PARAMETER_LIMITS = {
   MAX_DEPTH: 20,
 } as const;
 
-/**
- * Default maximum JSON nesting depth (BP-6).
- *
- * Generous enough that legitimate API payloads never hit it, but low enough
- * that a small `[[[…]]]` payload cannot be used as a cheap DoS. Override per
- * call via `json({ maxDepth })`, or disable with `maxDepth: Infinity`.
- */
 export const DEFAULT_JSON_MAX_DEPTH = 64;
 
 export const DEFAULT_CONTENT_TYPES = {
@@ -36,22 +21,9 @@ export const DEFAULT_CONTENT_TYPES = {
   RAW: ['application/octet-stream'] as readonly string[],
 } as const;
 
-/**
- * HTTP methods that do not carry a request body.
- *
- * Aligned with the runtime's canonical `METHODS_WITHOUT_BODY` policy
- * (`@nextrush/runtime`): DELETE is intentionally **excluded** — RFC 7231 §4.3.5
- * permits a body on DELETE, so a DELETE with a matching Content-Type is parsed.
- * TRACE is included — RFC 7231 §4.3.8 forbids a body on TRACE. The value is
- * duplicated here (not imported) to keep body-parser free of a runtime dependency;
- * the runtime constant is the source of truth for the policy (BP-H).
- */
+// DELETE is excluded (permits a body); duplicated from @nextrush/runtime to avoid a runtime dependency.
 export const BODYLESS_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
 
-/**
- * Zero-hash inlineable check matching {@link BODYLESS_METHODS} on hot middleware guards.
- * @internal
- */
 export function isBodylessMethod(method: string): boolean {
   return method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
 }
@@ -77,9 +49,6 @@ export const SUPPORTED_CHARSETS = new Set([
   'utf-16le',
 ]);
 
-/**
- * Forbidden keys for prototype pollution prevention
- */
 export const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export const PATTERNS = {
@@ -90,13 +59,8 @@ export const PATTERNS = {
   NESTED_NOTATION: /\[|\]/,
 } as const;
 
-/**
- * Capability marker symbol tagging middlewares safely skippable on bodyless
- * HTTP methods (`GET`, `HEAD`, `OPTIONS`, `TRACE`) at app boot (`@internal`).
- */
 export const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');
 
-/** Tag a parser middleware with `[SKIP_ON_BODYLESS] = true` (`@internal`). */
 export function markSkipOnBodyless(mw: Middleware): Middleware {
   (mw as unknown as Record<symbol, boolean>)[SKIP_ON_BODYLESS] = true;
   return mw;
@@ -104,14 +68,12 @@ export function markSkipOnBodyless(mw: Middleware): Middleware {
 
 const BASE_KEYS = 'limit,type,rawBody,verify,lazy';
 
-/** Allowed option key lists for construction-time validation (`@internal`). */
 export const ALLOWED_BODY_PARSER_KEYS = ',limit,json,urlencoded,text,raw,onUnsupportedContentType,lazy,';
 export const ALLOWED_JSON_KEYS = `,${BASE_KEYS},reviver,strict,maxDepth,`;
 export const ALLOWED_URLENCODED_KEYS = `,${BASE_KEYS},extended,parameterLimit,depth,`;
 export const ALLOWED_TEXT_KEYS = `,${BASE_KEYS},defaultCharset,`;
 export const ALLOWED_RAW_KEYS = `,${BASE_KEYS},`;
 
-/** Validate parser option object keys at construction time (`0 ns` runtime cost) (`@internal`). */
 export function assertOptionKeys(
   options: unknown,
   allowed: string,

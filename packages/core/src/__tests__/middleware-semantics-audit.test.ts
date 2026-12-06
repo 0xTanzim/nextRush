@@ -227,7 +227,6 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     const fn = compose([
       () => {
         order.push('first');
-        // no next()
       },
       () => {
         order.push('second');

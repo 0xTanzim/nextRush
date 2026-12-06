@@ -1,7 +1,3 @@
-/**
- * NextRush v4 benchmark server on Bun native HTTP (`@nextrush/adapter-bun`).
- */
-
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

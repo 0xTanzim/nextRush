@@ -279,23 +279,20 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     comp1Async.resolveInRequest(AsyncSymDisp, s1Async);
     await expect(comp1Async.disposeRequestScope(s1Async)).rejects.toThrow('sym async dispose err');
 
-    // Invalid and disposed RequestScope guards
     expect(() => comp1Async.resolveInRequest(AsyncSymDisp, null as never)).toThrow(InvalidProviderError);
     expect(() => comp1Async.resolveInRequest(AsyncSymDisp, s1Async)).toThrow(InvalidProviderError);
     expect(comp1Async.disposeRequestScope(s1Async)).toBeUndefined();
     expect(comp1Async.disposeRequestScope(null as never)).toBeUndefined();
 
-    // Sync Symbol.dispose via scope
     const cSyncDisp = createContainer();
     cSyncDisp.register(SymDisp, { useClass: SymDisp }, { scope: 'request' });
     const compSyncDisp = cSyncDisp.compile({ onDisposalError: observer });
     const scopeSync = compSyncDisp.createRequestScope();
     compSyncDisp.resolveInRequest(SymDisp, scopeSync);
     scopeSync[Symbol.dispose]();
-    scopeSync[Symbol.dispose](); // idempotent second call
+    scopeSync[Symbol.dispose]();
     await scopeSync[Symbol.asyncDispose]();
 
-    // 2-disposer path with both async/sync errors -> AggregateError
     const c2 = createContainer();
     c2.register(D1, { useClass: D1 }, { scope: 'request' });
     c2.register(D2, { useClass: D2 }, { scope: 'request' });
@@ -306,7 +303,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     plan2.getResolver(D2)(slots2);
     await expect(plan2.disposeSlots(slots2)).rejects.toThrow(AggregateError);
 
-    // 2-disposer path where second rejects with first clean (1st async, 2nd sync)
     class AsyncFirst implements OnRequestEnd {
       async onRequestEnd() {
         await Promise.resolve();
@@ -327,7 +323,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     comp2b.resolveInRequest(SyncSecond, scope2b);
     await expect(comp2b.disposeRequestScope(scope2b)).rejects.toThrow(AggregateError);
 
-    // Transient async & failing disposers drained on disposal
     const transientCleaned: string[] = [];
     class TransDisp implements OnRequestEnd {
       onRequestEnd() {
@@ -354,7 +349,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     await expect(planTrans.disposeSlots(slotsTrans)).rejects.toThrow(AggregateError);
     expect(transientCleaned).toContain('async');
 
-    // Request-scoped delay proxy traps (`set`, `has`, `ownKeys`, `getOwnPropertyDescriptor`, `getPrototypeOf`)
     class NodeA {
       static readonly inject = [delay(() => NodeB)] as const;
       val = 10;
@@ -380,14 +374,13 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(Reflect.getPrototypeOf(nodeA.b)).toBe(NodeB.prototype);
     compCycle.disposeRequestScope({ slots: cycleSlots, get: () => undefined, set: () => {}, has: () => false, [Symbol.dispose]: () => {}, [Symbol.asyncDispose]: async () => {} });
 
-    // Singleton OnInit / OnShutdown timeout -> TeardownTimeoutError & Symbol.asyncDispose
     class SlowShutdown implements OnInit, OnShutdown {
       inited = false;
       onInit() {
         this.inited = true;
       }
       onShutdown() {
-        return new Promise<void>(() => {}); // never resolves
+        return new Promise<void>(() => {});
       }
     }
     class FailingShutdown implements OnShutdown {
@@ -493,7 +486,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     for (const cls of [RLeafA, RLeafB, RWithConst, RConstCtx, RCtxConst, RConstReg0, RReg0Const, R7Deps, RRootSsa2]) {
       c.register(cls, { useClass: cls }, { scope: 'request' });
     }
-    // Singletons & request factories of various arities
     c.register('F0', { useFactory: () => 0 });
     c.register('F1', { useFactory: (a: unknown) => a, inject: ['S1'] });
     c.register('F2', { useFactory: (a: unknown, b: unknown) => [a, b], inject: ['S1', 'S2'] });
@@ -515,12 +507,10 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(ssaInst.wc.ctx).toBe('live-ctx');
     expect(ssaInst.x7.e).toBe('s2');
 
-    // Plan A unknown token check
     const planA = compiled.compileRoutePlan([PlanAToken]);
     expect(planA.mode).toBe('none');
     expect(() => planA.getResolver('MISSING_TOK')).toThrow(DependencyResolutionError);
 
-    // getResolver & getRawResolver checks
     expect(() => compiled.getResolver('MISSING_TOK')).toThrow(DependencyResolutionError);
     expect(() => compiled.getRawResolver('MISSING_TOK')).toThrow(DependencyResolutionError);
     expect(compiled.getResolver('F0')()).toBe(0);
@@ -530,7 +520,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     const reqScope = compiled.createRequestScope();
     expect((reqResolver(reqScope) as unknown[]).length).toBe(5);
 
-    // 3+ disposers where 1st is async rejecting and later slots also fail, plus 1-disposer clean Symbol.dispose
     class A1 implements OnRequestEnd {
       async onRequestEnd() {
         await Promise.resolve();
@@ -561,10 +550,8 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     compM.resolveInRequest(A1, sm);
     compM.resolveInRequest(A2, sm);
     compM.resolveInRequest(A3, sm);
-    // Intentionally leave UnusedDisposer uninitialized in slot to hit continue branches!
     await expect(compM.disposeRequestScope(sm)).rejects.toThrow(AggregateError);
 
-    // Dynamic factory disposer (1-disposer fallback branch when kind0 === 'dynamic')
     const dynDisposed: boolean[] = [];
     const cd = createContainer();
     cd.register('DYN_DISP', {
@@ -582,7 +569,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     await planDyn.disposeSlots(dynSlots);
     expect(dynDisposed).toEqual([true]);
 
-    // CompiledContainer Symbol.asyncDispose
     await compM[Symbol.asyncDispose]();
     await compM[Symbol.asyncDispose]();
   });
@@ -590,7 +576,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
   it('covers 1-disposer onRequestEnd/dispose/asyncDispose, 2-disposer async finish, buildFactoryThunk branches, and bound method caching', async () => {
     const observer = vi.fn();
 
-    // 1-disposer: onRequestEnd (clean sync, clean async, throwing sync + observer, uninitialized slot)
     class SyncReqEnd implements OnRequestEnd {
       disposed = false;
       onRequestEnd() {
@@ -641,7 +626,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
       ci.register(Cls as never, { useClass: Cls as never }, { scope: 'request' });
       const comp = ci.compile(opts);
       const scEmpty = comp.createRequestScope();
-      await comp.disposeRequestScope(scEmpty); // uninitialized slot fast return!
+      await comp.disposeRequestScope(scEmpty);
       const scFull = comp.createRequestScope();
       const inst = comp.resolveInRequest(Cls as never, scFull) as { disposed?: boolean };
       await comp.disposeRequestScope(scFull);
@@ -649,7 +634,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     }
     expect(observer).toHaveBeenCalledTimes(2);
 
-    // 2-disposer where 1st is sync clean and 2nd is async clean
     const c2clean = createContainer();
     c2clean.register(SyncReqEnd, { useClass: SyncReqEnd }, { scope: 'request' });
     c2clean.register(AsyncReqEnd, { useClass: AsyncReqEnd }, { scope: 'request' });
@@ -660,7 +644,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     await comp2clean.disposeRequestScope(s2clean);
     expect(i1.disposed && i2.disposed).toBe(true);
 
-    // 3+ disposers where 1st is async AND transient disposables exist (`drainTransientAsync` from `continueDisposeAsync`)
     class TransReqEnd implements OnRequestEnd {
       disposed = false;
       onRequestEnd() {
@@ -680,7 +663,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     await planMix.disposeSlots(slotsMix);
     expect(mA.disposed && mS.disposed && mT.disposed).toBe(true);
 
-    // Run shutdown without timeout where a fast hook succeeds and another rejects
     class FastShut implements OnShutdown {
       done = false;
       async onShutdown() {
@@ -701,7 +683,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(errsNoTo).toHaveLength(1);
     expect(compNoTo.getSingleton(FastShut).done).toBe(true);
 
-    // buildFactoryThunk all arity combinations (0, 1 const/ctx/fn, 2 const+const/fn+const/const+fn/fn+fn, 3 const/fn, 4+)
     const cf = createContainer();
     cf.register('A', { useValue: 'a' });
     cf.register('B', { useValue: 'b' });
@@ -729,7 +710,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(planF.getResolver('F_CTX')(slotsF, 'cVal')).toBe('cVal');
     await planF.disposeSlots(slotsF);
 
-    // Bound method caching & post-dispose throw on request delay() proxy
     class GreetB {
       static readonly inject = [delay(() => HostA)] as const;
       constructor(public a: HostA) {}
@@ -755,7 +735,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     compDm.disposeRequestScope(sDm);
     expect(() => hInst.b.greet()).toThrow(DIError);
 
-    // Also test Plan B request delay() guard
     class ReentrantA {
       static readonly inject = [delay(() => ReentrantA)] as const;
       tag = 'r';
@@ -864,7 +843,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(plan.getResolver('T_FACT_DISP')(slots)).toBeTruthy();
     await plan.disposeSlots(slots);
 
-    // Non-SSA delay proxy resolving to primitive throws InvalidProviderError
     class BadDelayHost {
       static readonly inject = [delay(() => 'PRIM' as never)] as const;
       constructor(public prim: Record<string, unknown>) {}
@@ -877,7 +855,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     const hostBad = compBad.resolveInRequest(BadDelayHost, sBad);
     expect(() => hostBad.prim.foo).toThrow(InvalidProviderError);
 
-    // Dynamic delay proxy property traps & bound cache hit
     class DynB {
       flag = true;
       ping() {
@@ -895,7 +872,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(pDyn.flag).toBe(false);
     expect('flag' in pDyn).toBe(true);
 
-    // 1-disposer asyncDispose & dynamic throwing synchronously + SuppressedError fallback
     class SyncThrowAsyncDispose implements AsyncDisposable {
       [Symbol.asyncDispose]() {
         throw new Error('sync throw in asyncDispose');
@@ -924,7 +900,7 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     const compDynErr = cdSyncThrow.compile({ onDisposalError: dynObs });
     const planDynErr = compDynErr.compileRoutePlan(['DYN_SYNC_ERR']);
     const sDyn = planDynErr.createSlots();
-    await planDynErr.disposeSlots(sDyn); // uninitialized dynamic slot
+    await planDynErr.disposeSlots(sDyn);
     const sDyn2 = planDynErr.createSlots();
     planDynErr.getResolver('DYN_SYNC_ERR')(sDyn2);
     await planDynErr.disposeSlots(sDyn2);
@@ -932,7 +908,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
   });
 
   it('covers remaining branches in metadata, lifecycle 1/2/SuppressedError fallback, and 2-arg SSA combos', async () => {
-    // 1. Metadata optional & Reflect.getMetadata fallback branches
     class PlainClass {}
     expect(getOptionalParams(PlainClass)).toEqual([]);
     class OptNoToken {
@@ -943,7 +918,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     cOpt.register(OptNoToken, { useClass: OptNoToken });
     expect(cOpt.compile().getSingleton(OptNoToken).missingOpt).toBeUndefined();
 
-    // Temporarily expose Reflect.getMetadata without getOwnMetadata to exercise fallback
     const R = Reflect as unknown as {
       getMetadata?: (k: string, t: object) => unknown;
       getOwnMetadata?: (k: string, t: object) => unknown;
@@ -960,14 +934,12 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
       const cr = createContainer();
       cr.register(PlainClass, { useClass: PlainClass });
       cr.register(ReflTarget, { useClass: ReflTarget });
-      // Parameter 1 is String (primitive) without metadata -> throws MissingDependencyMetadataError or resolves failed
       expect(() => cr.compile()).toThrow();
     } finally {
       R.getMetadata = origGetMeta;
       R.getOwnMetadata = origGetOwn;
     }
 
-    // 2. Lifecycle: 1-disposer throw without observer, 2-disposer sync+async and sync+sync without observer, transient throw
     class SThrow implements OnRequestEnd {
       onRequestEnd() {
         throw new Error('st');
@@ -990,7 +962,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     comp1.resolveInRequest(SThrow, s1);
     expect(() => comp1.disposeRequestScope(s1)).toThrow('st');
 
-    // 2-disposer: 1st clean + 2nd async reject (hits line 540)
     const c2a = createContainer();
     c2a.register(SClean, { useClass: SClean }, { scope: 'request' });
     c2a.register(AThrow, { useClass: AThrow }, { scope: 'request' });
@@ -1000,7 +971,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     comp2a.resolveInRequest(AThrow, s2a);
     await expect(comp2a.disposeRequestScope(s2a)).rejects.toThrow('at');
 
-    // 2-disposer: 1st sync throw + 2nd sync throw (hits line 552 -> AggregateError)
     const c2b = createContainer();
     c2b.register(SThrow, { useClass: SThrow }, { scope: 'request' });
     c2b.register(SThrow, { useClass: SThrow }, { scope: 'request' });
@@ -1018,7 +988,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     comp2b.resolveInRequest(SThrow2, s2b);
     expect(() => comp2b.disposeRequestScope(s2b)).toThrow(AggregateError);
 
-    // 2-disposer: 1st async + 2nd async (hits line 246)
     class AThrow2 implements OnRequestEnd {
       async onRequestEnd() {
         await Promise.resolve();
@@ -1034,7 +1003,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     comp2c.resolveInRequest(AThrow2, s2c);
     await expect(comp2c.disposeRequestScope(s2c)).rejects.toThrow(AggregateError);
 
-    // Transient sync throw (hits line 304)
     const ct = createContainer();
     ct.register(SThrow, { useClass: SThrow }, { scope: 'transient' });
     const compt = ct.compile();
@@ -1043,7 +1011,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     plant.getResolver(SThrow)(st);
     expect(() => plant.disposeSlots(st)).toThrow('st');
 
-    // SuppressedError fallback when globalThis.SuppressedError is absent
     const { combineWithPrimaryError } = await import('../lifecycle.js');
     vi.stubGlobal('SuppressedError', undefined);
     try {
@@ -1056,7 +1023,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
       vi.unstubAllGlobals();
     }
 
-    // 3. Plan B-SSA-2 fallback 2-arg bindings (`const+reg1`, `ctx+reg0`, `const+const` under SSA)
     const cs = createContainer();
     cs.register('S1', { useValue: 'v1' });
     cs.register('CTX', { useValue: 'ctx' }, { scope: 'request' });
@@ -1105,7 +1071,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
     expect(sOut.e.h1.h0).toBe(sOut.a);
     expect(sOut.f.s1).toBe('v1');
 
-    // 4. Child container multi-records, inherited singletons, transient dynamic resolve, and CONTAINER dynamic inject
     const cp = createContainer();
     class ParentSvc {
       id = 42;
@@ -1210,7 +1175,6 @@ describe('@nextrush/di comprehensive edge & branch coverage', () => {
 
     expect(disposedCount).toBe(2);
 
-    // Delayed request cycle with async & throwing disposer -> hits DISPOSED_SLOT_ARRAYS branches
     const c2 = createContainer();
     @Service({ scope: 'request' })
     class CycA {

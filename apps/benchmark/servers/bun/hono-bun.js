@@ -1,7 +1,3 @@
-/**
- * Hono benchmark server on Bun (`Bun.serve`).
- */
-
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

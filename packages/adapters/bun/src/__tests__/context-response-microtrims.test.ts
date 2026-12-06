@@ -1,15 +1,3 @@
-/**
- * @nextrush/adapter-bun — HP-5-web lazy `ctx.raw` regression contract
- *
- * OpenSpec change `web-adapters-context-response-microtrims` (HP-5-web): the
- * `{ req, res }` wrapper is built lazily by a memoized getter, with `req` held
- * in a private field used by the `signal` getter and `triggerTimeout`. These
- * are behavior-preserving characterization tests pinning the observable
- * contract of `ctx.raw`, `ctx.signal`, and timeout across the refactor. The
- * "no wrapper allocated when unread" proof is the allocation micro-bench
- * (`apps/benchmark/scripts/web-context-alloc.js`, task 5.2), not a unit test.
- */
-
 import { describe, expect, it } from 'vitest';
 import { BunContext } from '../context';
 

@@ -1,5 +1,3 @@
-/** @nextrush/runtime - Runtime Detection Tests */
-
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   detectRuntime,
@@ -50,7 +48,6 @@ describe('Runtime Detection', () => {
       const version = getRuntimeVersion();
       expect(version).toBeDefined();
       expect(typeof version).toBe('string');
-      // Node.js version format: major.minor.patch
       expect(version).toMatch(/^\d+\.\d+\.\d+/);
     });
   });
@@ -175,14 +172,11 @@ describe('Vercel Edge Detection Order', () => {
   });
 
   it('should detect Node.js even when VERCEL_REGION is set', () => {
-    // Simulate Node.js on Vercel (serverless functions)
-    // process.versions.node exists AND VERCEL_REGION is set
     const originalRegion = process.env['VERCEL_REGION'];
     process.env['VERCEL_REGION'] = 'iad1';
 
     try {
       const runtime = detectRuntime();
-      // Must be 'node', NOT 'vercel-edge', because process.versions.node exists
       expect(runtime).toBe('node');
     } finally {
       if (originalRegion === undefined) {

@@ -1,8 +1,3 @@
-/**
- * Declarative Target Registry for benchmarking (Node, Bun, and future compiled native binaries).
- * Adding a new target requires only 1 entry here (or calling `registerTarget(...)`) + 1 server file.
- */
-
 export const FRAMEWORKS = {
   'raw-node': {
     name: 'Raw Node.js',

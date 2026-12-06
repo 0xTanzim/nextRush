@@ -1,22 +1,3 @@
-/**
- * TLS/HTTP2 transport-parity conformance (RFC-028 §10, tasks 7.1/7.2).
- *
- * @remarks
- * Proves the extended `runtime-adapter-contract` requirement: where an adapter
- * reports the `http2` capability, routing, middleware, streaming, request
- * bodies, and error handling must be byte-identical across HTTP/1.1, HTTPS/1.1,
- * and negotiated HTTP/2. Only the Node adapter currently reports `http2: true`
- * (confirmed empirically — Bun does not, Deno does but its native TLS/ALPN path
- * cannot run under this vitest/Node harness the same way Node's own adapter
- * can). This deliberately runs as its own scenario rather than forcing TLS
- * through the shared `ConformanceDriver`/`DispatchInit` contract (which speaks
- * plain HTTP only across all four adapters today) — extending that shared
- * contract to carry TLS/protocol options is a separate, larger design change
- * than this RFC's scope, tracked as follow-up (RFC-028 §17).
- *
- * @packageDocumentation
- */
-
 import { execSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { request as httpsRequest } from 'node:https';

@@ -1,10 +1,3 @@
-/**
- * P2-5 (report/dx-review-serverless-edge-adapters.md): each mapper's
- * `toRequest` currently dereferences untrusted event fields with no guard,
- * so a malformed event throws a raw `TypeError` from framework internals
- * instead of a named, actionable error. These tests assert the new guard.
- */
-
 import { describe, expect, it } from 'vitest';
 import { apigwV1, apigwV2, azure, gcf } from '../index';
 

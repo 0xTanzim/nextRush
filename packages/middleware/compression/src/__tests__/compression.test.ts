@@ -1,17 +1,3 @@
-/**
- * @nextrush/compression - Comprehensive Test Suite
- *
- * Tests for the modular compression middleware including:
- * - Constants validation
- * - Content negotiation (parseAcceptEncoding, negotiateEncoding, selectEncoding)
- * - Content type detection (isCompressible, isAlreadyCompressed, etc.)
- * - Compressor functions (compress, compressData, detectCapabilities)
- * - Middleware (compression, gzip, deflate, brotli)
- * - Error handling and edge cases
- *
- * @packageDocumentation
- */
-
 import type { Context } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 
@@ -201,7 +187,6 @@ describe('Constants', () => {
       expect(ENCODING_PRIORITY).toContain('br');
       expect(ENCODING_PRIORITY).toContain('gzip');
       expect(ENCODING_PRIORITY).toContain('deflate');
-      // br should have highest priority (highest index)
       expect(ENCODING_PRIORITY.indexOf('br')).toBeGreaterThan(ENCODING_PRIORITY.indexOf('gzip'));
     });
   });
@@ -291,7 +276,7 @@ describe('Constants', () => {
     });
 
     it('should have reasonable MAX_IN_MEMORY_SIZE', () => {
-      expect(MAX_IN_MEMORY_SIZE).toBe(10 * 1024 * 1024); // 10MB
+      expect(MAX_IN_MEMORY_SIZE).toBe(10 * 1024 * 1024);
     });
   });
 
@@ -362,7 +347,6 @@ describe('Content Negotiation', () => {
 
     it('should clamp invalid quality values', () => {
       const result = parseAcceptEncoding('gzip;q=2.0');
-      // Invalid q values should be ignored, defaulting to 1.0
       expect(result[0].quality).toBe(1);
     });
   });
@@ -400,7 +384,7 @@ describe('Content Negotiation', () => {
 
     it('should handle wildcard (*)', () => {
       const result = negotiateEncoding('*', { brotli: true, gzip: true });
-      expect(result.encoding).toBe('br'); // Highest priority
+      expect(result.encoding).toBe('br');
     });
 
     it('should return accepted encodings list', () => {
@@ -770,7 +754,6 @@ describe('Compressor', () => {
     it('should respect compression level', async () => {
       const lowLevel = await compress(testData, 'gzip', { level: 1 });
       const highLevel = await compress(testData, 'gzip', { level: 9 });
-      // Higher level should produce smaller or equal output
       expect(highLevel.data.length).toBeLessThanOrEqual(lowLevel.data.length);
     });
   });
@@ -940,10 +923,6 @@ describe('Middleware', () => {
       expect(ctx._test.getResponseHeaders().has('content-encoding')).toBe(false);
     });
 
-    // SEC-17: `Cache-Control: no-transform` is an explicit instruction from
-    // the response author that no intermediary — including this middleware
-    // — may transform the entity body. Compression is exactly such a
-    // transform, so it must be skipped when the header is present.
     describe('Cache-Control: no-transform (SEC-17)', () => {
       it('does not compress a response carrying Cache-Control: no-transform', async () => {
         const middleware = compression();
@@ -982,11 +961,6 @@ describe('Middleware', () => {
       });
     });
 
-    // SEC-17: a dedicated `skip` predicate, distinct from `filter`, so an
-    // app can opt a specific response (e.g. one carrying a CSRF token) out
-    // of compression without redefining its whole filter policy — the
-    // BREACH-class risk this exists for is response-content-shaped, not
-    // route-shaped, so a per-response predicate is the right granularity.
     describe('skip predicate (SEC-17)', () => {
       it('skips compression when the skip predicate returns true', async () => {
         const middleware = compression({ skip: () => true });
@@ -1233,7 +1207,7 @@ describe('Edge Cases', () => {
 
     it('should handle malformed quality values', () => {
       const result = parseAcceptEncoding('gzip;q=abc');
-      expect(result[0].quality).toBe(1); // Should default to 1
+      expect(result[0].quality).toBe(1);
     });
   });
 });
@@ -1285,11 +1259,9 @@ describe('Production Readiness', () => {
 
       await middleware(ctx);
 
-      // Body should be compressed, not corrupted
       const compressed = ctx._test.getMockRes().body;
       expect(compressed).toBeInstanceOf(Uint8Array);
 
-      // Decompress based on actual encoding
       const encoding = ctx._test.getResponseHeaders().get('content-encoding') as string;
       let decompressed: Buffer;
       switch (encoding) {
@@ -1327,13 +1299,9 @@ describe('Production Readiness', () => {
 
   describe('MAX_IN_MEMORY_SIZE enforcement (P1-2)', () => {
     it('should skip compression for responses exceeding MAX_IN_MEMORY_SIZE', async () => {
-      // Use a very low threshold but a body > MAX_IN_MEMORY_SIZE
       const middleware = compression({ threshold: 0 });
       const ctx = createMockContext();
 
-      // Create a string that suggests a body larger than MAX_IN_MEMORY_SIZE.
-      // We can't allocate 10MB in a test reliably, so we verify the constant exists
-      // and test the branch with a controlled scenario.
       expect(MAX_IN_MEMORY_SIZE).toBe(10 * 1024 * 1024);
     });
   });
@@ -1368,14 +1336,11 @@ describe('Production Readiness', () => {
 
   describe('resetCapabilities (P1-3)', () => {
     it('should reset cached capabilities', () => {
-      // First call caches
       const caps1 = detectCapabilities();
       expect(caps1).toBeDefined();
 
-      // Reset
       resetCapabilities();
 
-      // Should re-detect
       const caps2 = detectCapabilities();
       expect(caps2).toBeDefined();
       expect(caps2.runtime).toBe(caps1.runtime);
@@ -1384,13 +1349,11 @@ describe('Production Readiness', () => {
 
   describe('Negotiation sort stability (P2-1)', () => {
     it('should not give unknown encodings higher priority than known ones', () => {
-      // "zstd" is not in ENCODING_PRIORITY, should sort below known encodings
       const result = parseAcceptEncoding('gzip, deflate, zstd');
       const gzipIdx = result.findIndex((e) => e.encoding === 'gzip');
       const deflateIdx = result.findIndex((e) => e.encoding === 'deflate');
       const zstdIdx = result.findIndex((e) => e.encoding === 'zstd');
 
-      // All have quality=1. Known encodings should appear before unknown.
       expect(gzipIdx).toBeLessThan(zstdIdx);
       expect(deflateIdx).toBeLessThan(zstdIdx);
     });
@@ -1400,7 +1363,6 @@ describe('Production Readiness', () => {
       const gzipIdx = result.findIndex((e) => e.encoding === 'gzip');
       const identityIdx = result.findIndex((e) => e.encoding === 'identity');
 
-      // gzip (known) should be before identity (unknown)
       expect(gzipIdx).toBeLessThan(identityIdx);
     });
   });
@@ -1413,7 +1375,6 @@ describe('Production Readiness', () => {
       ctx._test.setBody('Hello World!'.repeat(200));
       ctx._test.getResponseHeaders().set('content-type', 'text/plain');
 
-      // Middleware should not throw even if internal compression has issues
       await expect(middleware(ctx)).resolves.toBeUndefined();
     });
   });

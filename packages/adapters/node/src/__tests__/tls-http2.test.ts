@@ -1,11 +1,3 @@
-/**
- * @nextrush/adapter-node - TLS + HTTP/2 Integration Tests
- *
- * Tests for the new `tls` option and ALPN-negotiated HTTP/2 support.
- *
- * @packageDocumentation
- */
-
 import { execSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,7 +19,6 @@ beforeAll(async () => {
   certPath = join(tmpDir, 'cert.pem');
   keyPath = join(tmpDir, 'key.pem');
 
-  // Generate self-signed cert for tests.
   execSync(
     `openssl req -x509 -newkey rsa:2048 -keyout ${keyPath} -out ${certPath} ` +
       `-days ${CERT_VALIDITY_DAYS} -nodes -subj "/CN=localhost"`,
@@ -40,7 +31,6 @@ afterEach(async () => {
     try {
       await instance.close();
     } catch {
-      // Server may already be closed or in a broken state.
     }
     instance = undefined as unknown as ServerInstance;
   }
@@ -76,7 +66,6 @@ describe('serve() with tls option', () => {
 
     instance = await serve(app, { port: 0, tls: { cert, key } });
 
-    // Server should be an http2 secure server, not plain http.
     const server = instance.server;
     expect(server.constructor.name).toBe('Http2SecureServer');
   });
@@ -271,10 +260,6 @@ describe('HTTP/2 negotiated requests', () => {
     });
 
     const parsed = JSON.parse(body);
-    // On a loopback connection this must be a real, non-empty local address
-    // (127.0.0.1 or ::1) — an empty string means req.socket.remoteAddress
-    // did not resolve through the HTTP/2 compat layer the way it does on
-    // plain http.IncomingMessage, which is the exact D4/RFC-028 risk.
     expect(typeof parsed.ip).toBe('string');
     expect(parsed.ip.length).toBeGreaterThan(0);
     expect(['127.0.0.1', '::1', '::ffff:127.0.0.1']).toContain(parsed.ip);
@@ -325,14 +310,8 @@ describe('serve() with tls — graceful close()', () => {
       req.end();
     });
 
-    // Wait for the handler to actually be running before draining, so this
-    // genuinely exercises "close() while a request is in flight" rather than
-    // racing request dispatch against server.close().
     await handlerEnteredPromise;
 
-    // Start closing while the request is in flight. No new connections are
-    // attempted after this point — the existing client session stays open
-    // for its one in-flight request, matching a real drain.
     const closePromise = instance.close();
     releaseHandler?.();
 
@@ -341,21 +320,15 @@ describe('serve() with tls — graceful close()', () => {
     const parsed = JSON.parse(body);
     expect(parsed).toEqual({ status: 'done' });
 
-    // instance.close() must not have thrown/hung — awaiting it above already
-    // proves this, but assert explicitly for a clear failure message.
     await expect(closePromise).resolves.toBeUndefined();
 
-    // Mark drained so the outer afterEach doesn't try to close it again.
     instance = undefined as unknown as ServerInstance;
   });
 
   it('force-closes remaining TLS connections when the drain timeout elapses', async () => {
     const app = createApp();
-    // A handler that never resolves — forces the drain to hit its timeout
-    // and exercise safeCloseAllConnections() on the Http2SecureServer path.
     app.use(async () => {
       await new Promise<void>(() => {
-        // Deliberately never resolves.
       });
     });
 
@@ -374,14 +347,10 @@ describe('serve() with tls — graceful close()', () => {
       client.once('error', reject);
     });
 
-    // Fire a request that will hang forever in the handler.
     const req = client.request({ ':path': '/', ':method': 'GET' });
-    req.on('error', () => undefined); // expected once the connection is force-closed
+    req.on('error', () => undefined);
     req.end();
 
-    // close() must still resolve within/around the configured shutdownTimeout,
-    // proving the force-close branch (safeCloseAllConnections) runs on the
-    // Http2SecureServer path rather than hanging forever.
     await expect(instance.close()).resolves.toBeUndefined();
 
     client.close();
@@ -391,12 +360,6 @@ describe('serve() with tls — graceful close()', () => {
 
 describe('serve() with tls — HTTP/2 session drain', () => {
   it('close() resolves while an idle HTTP/2 session is still open', async () => {
-    // Regression: `Http2SecureServer.close()` does NOT resolve while any h2 session
-    // is open, even one with zero in-flight streams. Before the session-tracking fix
-    // in tls-server.ts, this hung for the full shutdown timeout (30s by default) and
-    // only resolved via the force-close branch — a real hang on every HTTP/2 shutdown,
-    // not just in tests. `shutdownTimeout` is deliberately far above the assertion
-    // window so a regression fails fast instead of waiting out the real default.
     const app = createApp();
     app.use(async (ctx) => {
       ctx.json({ ok: true });
@@ -417,7 +380,6 @@ describe('serve() with tls — HTTP/2 session drain', () => {
       client.once('error', reject);
     });
 
-    // Complete one request so the session is established and idle — no streams open.
     await new Promise<void>((resolve, reject) => {
       const req = client.request({ ':path': '/', ':method': 'GET' });
       req.on('data', () => undefined);
@@ -430,8 +392,6 @@ describe('serve() with tls — HTTP/2 session drain', () => {
     await expect(instance.close()).resolves.toBeUndefined();
     const elapsed = Date.now() - startedAt;
 
-    // Well under the 20s shutdownTimeout: proves the drain ended the session rather
-    // than falling through to the force-close timer.
     expect(elapsed).toBeLessThan(5000);
 
     client.close();

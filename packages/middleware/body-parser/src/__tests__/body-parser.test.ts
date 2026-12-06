@@ -20,9 +20,6 @@ import {
 } from '../index';
 import { isCharsetSupported } from '../utils/content-type.js';
 
-/**
- * Build a synchronous BodyParserBodySource mock backed by an in-memory buffer.
- */
 function createBodySource(body?: string | Buffer): BodyParserContext['bodySource'] {
   let consumed = false;
   const buf =
@@ -753,16 +750,13 @@ describe('Security: Prototype Pollution Prevention', () => {
 
   describe('JSON prototype pollution', () => {
     it('should parse JSON with __proto__ as data (JSON.parse behavior)', async () => {
-      // Note: JSON.parse does NOT cause prototype pollution
-      // The key is parsed as a regular property
       const ctx = createMockContext('POST', 'application/json', '{"__proto__":{"polluted":true}}');
 
       await json()(ctx, next);
 
-      // JSON.parse creates a property named __proto__, not prototype chain access
       expect(ctx.body).toBeDefined();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      expect(({} as any).polluted).toBeUndefined(); // Object.prototype not affected
+      expect(({} as any).polluted).toBeUndefined();
     });
   });
 });
@@ -1226,9 +1220,6 @@ describe('Large Payload Handling', () => {
   });
 });
 
-/**
- * Create a mock BodyParserBodySource for testing the modern cross-runtime path.
- */
 function createBodySourceMock(
   body?: string | Buffer,
   options?: {
@@ -1285,9 +1276,6 @@ function createBodySourceMock(
   };
 }
 
-/**
- * Create a mock context that uses bodySource instead of raw.req.
- */
 function createMockContextWithBodySource(
   method: string,
   contentType: string | undefined,
@@ -1371,8 +1359,6 @@ describe('BodySource path (modern cross-runtime)', () => {
 
       const error = (await json()(ctx, next).catch((err: unknown) => err)) as Error;
 
-      // The client-visible message is a framework constant; the body source's own
-      // text stays on the cause, which is never serialized into a response.
       expect(error.message).toBe('Error reading request body');
       expect(String((error as { cause?: unknown }).cause)).toContain('already been consumed');
     });
@@ -1382,7 +1368,7 @@ describe('BodySource path (modern cross-runtime)', () => {
         'POST',
         'application/json',
         '{"x":1}',
-        999999999 // Declared content-length exceeds limit
+        999999999
       );
 
       await expect(json({ limit: 100 })(ctx, next)).rejects.toThrow('too large');
@@ -1480,7 +1466,7 @@ describe('JSON maxDepth', () => {
   });
 
   it('should accept JSON within depth limit', async () => {
-    const data = { a: { b: { c: 'ok' } } }; // depth 3
+    const data = { a: { b: { c: 'ok' } } };
     const ctx = createMockContext('POST', 'application/json', JSON.stringify(data));
     await json({ maxDepth: 5 })(ctx, next);
 
@@ -1488,7 +1474,7 @@ describe('JSON maxDepth', () => {
   });
 
   it('should reject JSON exceeding depth limit', async () => {
-    const data = { a: { b: { c: { d: { e: { f: 'deep' } } } } } }; // depth 6
+    const data = { a: { b: { c: { d: { e: { f: 'deep' } } } } } };
     const ctx = createMockContext('POST', 'application/json', JSON.stringify(data));
 
     await expect(json({ maxDepth: 3 })(ctx, next)).rejects.toThrow('depth exceeded');
@@ -1506,14 +1492,14 @@ describe('JSON maxDepth', () => {
   });
 
   it('should check depth in arrays', async () => {
-    const data = [[[['too deep']]]]; // array depth 4
+    const data = [[[['too deep']]]];
     const ctx = createMockContext('POST', 'application/json', JSON.stringify(data));
 
     await expect(json({ maxDepth: 2, strict: false })(ctx, next)).rejects.toThrow('depth exceeded');
   });
 
   it('should handle flat arrays within depth limit', async () => {
-    const data = [1, 2, 3, 4, 5]; // depth 1
+    const data = [1, 2, 3, 4, 5];
     const ctx = createMockContext('POST', 'application/json', JSON.stringify(data));
 
     await json({ maxDepth: 1 })(ctx, next);
@@ -1657,11 +1643,6 @@ describe('Null-prototype objects (URL-encoded)', () => {
 
     const body = ctx.body as Record<string, unknown>;
     expect(body).toHaveProperty('key', 'value');
-    // The invariant is that Object.prototype is unreachable (ADR-0021), not
-    // that the immediate prototype is literally `null` — the container
-    // derives from a shared null-prototype base so V8 keeps it in
-    // fast-property mode. Walk the chain: it must terminate, and never pass
-    // through Object.prototype.
     let proto: unknown = Object.getPrototypeOf(body);
     let hops = 0;
     while (proto !== null) {
@@ -2156,14 +2137,11 @@ describe('Body re-parsing guard', () => {
   });
 
   it('should still parse if body is null (explicitly cleared)', async () => {
-    // null !== undefined, so the re-parsing guard triggers.
-    // The guard protects against ANY truthy/falsy body that isn't undefined.
     const ctx = createMockContext('POST', 'application/json', '{"data":"fresh"}');
     ctx.body = null;
 
     await json()(ctx, next);
 
-    // null !== undefined → guard fires → body stays null (not re-parsed)
     expect(ctx.body).toBeNull();
   });
 });
@@ -2225,10 +2203,6 @@ describe('JSON BOM handling', () => {
   });
 
   it('strips a leading UTF-8 BOM so BOM-prefixed JSON parses (runtime-agnostic decode)', async () => {
-    // TextDecoder (the runtime-agnostic decode path, BP-1) strips a leading
-    // UTF-8 BOM by default — consistent across Node/Bun/Deno/edge — so a client
-    // that prepends a BOM no longer produces an INVALID_JSON error. (Node's old
-    // Buffer.toString path kept the BOM and rejected; edge would have differed.)
     const jsonStr = '{"name":"John"}';
     const bom = '\uFEFF';
     const bodyWithBom = bom + jsonStr;
@@ -2352,7 +2326,6 @@ describe('Negative Content-Length bypass prevention', () => {
     const largeBody = 'x'.repeat(100);
     const ctx = createMockContext('POST', 'application/json', largeBody, -1);
 
-    // The negative Content-Length must not bypass the streaming size check.
     await expect(json({ limit: 10 })(ctx, next)).rejects.toThrow();
   });
 });
@@ -2386,7 +2359,7 @@ describe('Chunked transfer without Content-Length', () => {
           return false;
         },
         get contentLength() {
-          return undefined; // Unknown — chunked transfer
+          return undefined;
         },
         get contentType() {
           return 'application/json';
@@ -2409,7 +2382,6 @@ describe('Concurrent body reading', () => {
     await json()(ctx, next);
     expect(ctx.body).toEqual({ a: 1 });
 
-    // Second parse on the same context with body already set must skip.
     await json()(ctx, next);
     expect(ctx.body).toEqual({ a: 1 });
   });

@@ -1,12 +1,4 @@
 /* eslint-disable nextrush/no-runtime-identity-capability -- dev CLI selects runtime-specific build/bundling; platform optimization, not a request-path capability decision */
-/**
- * @nextrush/dev - Build Command
- *
- * Production build with SWC / Bun / Deno.
- *
- * @packageDocumentation
- */
-
 import {
   detectRuntime,
   existsSync,
@@ -30,26 +22,8 @@ import {
   type BuildOptions,
 } from './build/index.js';
 
-/**
- * Build the application with SWC
- *
- * Uses SWC to compile TypeScript with fast AST transforms and optional
- * `static readonly inject` synthesis for zero-reflection DI.
- *
- * @example
- * ```typescript
- * import { build } from '@nextrush/dev';
- *
- * // Simple usage
- * await build();
- *
- * // With options
- * await build('./src/index.ts', { outDir: 'dist', minify: true });
- * ```
- */
 export type { BuildOptions };
 export async function build(entry?: string, options: BuildOptions = {}): Promise<void> {
-  // Initialize fs module for sync operations (required in ESM context)
   await initFsSync();
 
   const startTime = Date.now();
@@ -86,9 +60,6 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
     warn('No tsconfig.json found, using default settings');
   }
 
-  // Fail fast on a decorator-metadata toolchain misconfiguration (mismatched
-  // experimentalDecorators/emitDecoratorMetadata) — a broken build should not
-  // ship silently, unlike `nextrush dev`'s warn-and-continue path.
   try {
     validateDecoratorConfig({ throwOnMismatch: true });
   } catch (err) {
@@ -230,9 +201,6 @@ export async function buildCli(args: string[]): Promise<void> {
     }
   }
 
-  // Run build and await completion — the CLI must not return before the build
-  // finished, or the `nextrush` launcher's process.exit(0) would kill it midway
-  // (issue #40).
   try {
     await build(entry, options);
   } catch (err: unknown) {

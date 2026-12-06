@@ -52,16 +52,6 @@ export interface RoutePlannerContext {
   ) => RawResolverFn;
 }
 
-/**
- * Data-Oriented per-route DI subgraph planner (v4.5):
- * - Plan A (`none`): 0 slots when only singletons/pure transients are reachable.
- * - Plan B (`tree`): 0 heap slots for tree-shaped request graphs (pure stack construction).
- * - Plan B-SSA-1 / Plan B-SSA-2 (`tree`, 0 slots!): hoists 1 OR 2 shared diamond
- *   request dependencies directly into local stack variables / CPU registers (`reg0`, `reg1`)!
- * - Plan C (`compact`): contiguous local slot array `0..K-1` for multi-root sharing
- *   (Guard + Controller) or `OnRequestEnd` / `Symbol.dispose` cleanup.
- * - Plan D (`full`): full container slot table fallback for dynamic `useFactory(container)`.
- */
 export function compileRoutePlanForGraph(
   pctx: RoutePlannerContext,
   rootTokens: readonly Token[],
@@ -202,7 +192,6 @@ export function compileRoutePlanForGraph(
     visitReachable(root);
   }
 
-  // Plan A: No request-scoped tokens or disposers reachable at all (0 slots, 0 disposers).
   if (!state.anyUsesRequest && !state.hasRouteTransientDisposers) {
     return Object.freeze<CompiledRoutePlan>({
       mode: 'none',
@@ -220,7 +209,6 @@ export function compileRoutePlanForGraph(
     });
   }
 
-  // Plan D: Explicit `CONTAINER` injection in request/transient factory -> full slot table.
   if (state.hasDynamicContainer) {
     const ctxSlot =
       contextToken !== undefined && records.has(contextToken)
@@ -242,7 +230,6 @@ export function compileRoutePlanForGraph(
     });
   }
 
-  // Identify reachable request-scoped tokens that need deduplication or disposal.
   const sharedTokens: Token[] = [];
   for (const token of localTopoOrder) {
     if (effectiveScopes.get(token) !== 'request') continue;
@@ -256,7 +243,6 @@ export function compileRoutePlanForGraph(
     }
   }
 
-  // Plan B-SSA-1 / Plan B-SSA-2 (v4.5): Single-root 1-or-2 diamond SSA Register Hoisting!
   if (
     state.requestRootCount === 1 &&
     state.singleRequestRoot !== undefined &&
@@ -267,7 +253,7 @@ export function compileRoutePlanForGraph(
     sharedTokens[1] !== state.singleRequestRoot
   ) {
     const hoisted0 = sharedTokens[0]!;
-    const hoisted1 = sharedTokens[1]; // undefined for SSA-1, defined for SSA-2 (topologically after hoisted0)
+    const hoisted1 = sharedTokens[1];
     const localResolvers = new Map<Token, RawResolverFn>();
     let makeHoisted0: RawResolverFn | undefined;
     let makeHoisted1: RawResolverFn | undefined;
@@ -375,7 +361,6 @@ export function compileRoutePlanForGraph(
     });
   }
 
-  // Plan B / C: Tree (0 slots) or Compact contiguous per-route slot table (1..K slots).
   const localSlotIds = new Map<Token, number>();
   let localNextSlot = 0;
   for (const token of sharedTokens) {

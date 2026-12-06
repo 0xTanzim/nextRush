@@ -1,8 +1,5 @@
 import type { Token } from './types.js';
 
-/**
- * Formats a DI token into a concise human-readable label for diagnostics.
- */
 export function formatToken(token: unknown): string {
   if (typeof token === 'string') return JSON.stringify(token);
   if (typeof token === 'symbol') return token.toString();
@@ -25,10 +22,6 @@ export function formatToken(token: unknown): string {
   return String(token);
 }
 
-/**
- * Base error for all `@nextrush/di` failures.
- * Always carries a stable machine-readable `.code` and actionable remediation steps.
- */
 export class DIError extends Error {
   readonly code: string;
 
@@ -40,9 +33,6 @@ export class DIError extends Error {
   }
 }
 
-/**
- * Thrown when a required dependency token is not registered in the container.
- */
 export class DependencyResolutionError extends DIError {
   readonly missingDependency: string;
   readonly chain: readonly string[];
@@ -66,9 +56,6 @@ export class DependencyResolutionError extends DIError {
   }
 }
 
-/**
- * Thrown when the dependency graph contains an unbroken cycle.
- */
 export class CircularDependencyError extends DIError {
   readonly cycle: readonly string[];
 
@@ -87,9 +74,6 @@ export class CircularDependencyError extends DIError {
   }
 }
 
-/**
- * Thrown when a provider definition or scope configuration is invalid.
- */
 export class InvalidProviderError extends DIError {
   readonly token: string;
 
@@ -108,10 +92,6 @@ export class InvalidProviderError extends DIError {
   }
 }
 
-/**
- * Thrown at boot time when a module attempts to inject a provider owned by
- * another module that was not exported or imported.
- */
 export class ModuleVisibilityError extends DIError {
   readonly consumerModule: string;
   readonly providerModule: string;
@@ -154,11 +134,6 @@ export class ModuleVisibilityError extends DIError {
   }
 }
 
-/**
- * Thrown at boot time when a class constructor expects required parameters
- * (`Ctor.length > 0`) but has no dependency metadata (`static inject`, `@inject`,
- * or `reflect-metadata` `design:paramtypes`). Prevents silent `undefined` injection!
- */
 export class MissingDependencyMetadataError extends DIError {
   readonly targetName: string;
   readonly expectedParamCount: number;

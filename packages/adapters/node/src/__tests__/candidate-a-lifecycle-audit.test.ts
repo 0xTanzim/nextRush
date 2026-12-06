@@ -1,7 +1,3 @@
-/**
- * Exhaustive adversarial audit of Candidate A lifecycle and settlement semantics.
- */
-
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { notFoundHandler } from '@nextrush/errors';

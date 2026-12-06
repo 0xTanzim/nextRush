@@ -2,29 +2,11 @@ import { DEFAULT_CLEANUP_INTERVAL, DEFAULT_MAX_ENTRIES } from '../constants';
 import type { RateLimitStore, StoreEntry } from '../types';
 
 export interface MemoryStoreOptions {
-  /** Cleanup interval in milliseconds (default: 60000) */
   cleanupInterval?: number;
   disableCleanup?: boolean;
-  /** Maximum number of entries to prevent DoS (default: 100000) */
   maxEntries?: number;
 }
 
-/**
- * In-memory rate limit store
- *
- * Features:
- * - Automatic cleanup of expired entries
- * - O(1) operations for get/set/increment
- * - Maximum entries limit to prevent DoS
- * - Suitable for single-server deployments
- *
- * Limitations:
- * - Not shared across server instances
- * - Lost on server restart
- * - Memory grows with unique keys (capped by maxEntries)
- *
- * For distributed systems, use Redis store.
- */
 export class MemoryStore implements RateLimitStore {
   private readonly entries = new Map<string, StoreEntry & { expiresAt: number }>();
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
@@ -91,9 +73,7 @@ export class MemoryStore implements RateLimitStore {
   }
 
   async set(key: string, entry: StoreEntry, ttlMs: number): Promise<void> {
-    // Enforce max entries limit to prevent DoS
     if (!this.entries.has(key) && this.entries.size >= this.maxEntries) {
-      // Evict oldest entry (first in Map iteration order)
       const oldestKey = this.entries.keys().next().value;
       if (oldestKey) {
         this.entries.delete(oldestKey);
@@ -111,7 +91,6 @@ export class MemoryStore implements RateLimitStore {
     const entry = this.entries.get(key);
 
     if (!entry || now > entry.expiresAt) {
-      // Enforce max entries limit to prevent DoS
       if (!this.entries.has(key) && this.entries.size >= this.maxEntries) {
         const oldestKey = this.entries.keys().next().value;
         if (oldestKey) {

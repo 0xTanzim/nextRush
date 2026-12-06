@@ -1,34 +1,12 @@
-/**
- * @nextrush/cookies - Constants
- *
- * Default values and configuration constants.
- *
- * @packageDocumentation
- */
-
 import type { CookieOptions } from './types.js';
 
-/**
- * Invalid characters for cookie names per RFC 6265.
- * token = 1*<any CHAR except CTLs or separators>
- * separators = "(" | ")" | "<" | ">" | "@" | "," | ";" | ":" | "\" | <"> | "/" | "[" | "]" | "?" | "=" | "{" | "}" | SP | HT
- */
 // eslint-disable-next-line no-control-regex
 export const INVALID_NAME_CHARS = /[\x00-\x1F\x7F\s"(),/:;<=>?@[\\\]{}]/;
 
-/**
- * Control characters and CRLF for header injection prevention.
- */
 export const CRLF_CHARS = /[\r\n]/;
 
-/**
- * Characters that need encoding in cookie values.
- */
 export const CHARS_TO_ENCODE = /[,;\s"\\]/;
 
-/**
- * Dangerous patterns for security validation.
- */
 /* eslint-disable no-control-regex */
 export const DANGEROUS_PATTERNS = {
   CRLF: /\r\n|\r|\n/,
@@ -38,62 +16,27 @@ export const DANGEROUS_PATTERNS = {
 } as const;
 /* eslint-enable no-control-regex */
 
-/**
- * __Secure- prefix requirements:
- * - Must be set with Secure flag
- * - Must be set over HTTPS
- */
 export const SECURE_PREFIX = '__Secure-';
 
-/**
- * __Host- prefix requirements:
- * - Must be set with Secure flag
- * - Must not have Domain attribute
- * - Path must be "/"
- */
 export const HOST_PREFIX = '__Host-';
 
-/**
- * Cookie prefix constants.
- */
 export const COOKIE_PREFIXES = {
   SECURE: SECURE_PREFIX,
   HOST: HOST_PREFIX,
 } as const;
 
-/**
- * Default path for cookies.
- */
 export const DEFAULT_PATH = '/';
 
-/**
- * Default SameSite value.
- */
 export const DEFAULT_SAME_SITE = 'lax';
 
-/**
- * Maximum cookie name length.
- */
 export const MAX_NAME_LENGTH = 256;
 
-/**
- * Maximum cookie value length.
- */
 export const MAX_VALUE_LENGTH = 4096;
 
-/**
- * Maximum total cookie size (name + value + attributes).
- */
 export const MAX_COOKIE_SIZE = 4096;
 
-/**
- * Maximum number of cookies per domain.
- */
 export const MAX_COOKIES_PER_DOMAIN = 50;
 
-/**
- * Default options for secure session cookies.
- */
 export const SECURE_DEFAULTS: CookieOptions = {
   httpOnly: true,
   secure: true,

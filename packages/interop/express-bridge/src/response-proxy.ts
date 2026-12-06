@@ -1,13 +1,3 @@
-/**
- * @nextrush/express-bridge - Response proxy
- *
- * A per-request `Proxy` over the real `ServerResponse`. Implements the same
- * four-bucket algorithm as the request proxy, plus the captured-`origWriteHead`
- * header-safety wrap that avoids `on-headers` recursion.
- *
- * @packageDocumentation
- */
-
 import type { Context, ResponseBody } from '@nextrush/types';
 import { assertHeaderSafe } from '@nextrush/runtime';
 import { UnsupportedExpressApiError } from './errors';
@@ -30,20 +20,9 @@ interface NodeRes {
 interface ResponseProxyDeps {
   ctx: Context;
   rawRes: NodeRes;
-  /** Notified when the response becomes terminal (marks continuation terminated). */
   onTerminal: () => void;
 }
 
-/**
- * Build the captured-`origWriteHead` header-safety wrap.
- *
- * At proxy creation we capture `origWriteHead = target.writeHead` (bound to the
- * real response); the assert-wrap never looks up the current `target.writeHead`
- * at call time — that is what recurses once `on-headers` assigns an own
- * `writeHead`. Node's `writeHead(status, message?, headers?)` overloads are
- * parsed only to validate header values; the original arguments are forwarded
- * unchanged.
- */
 function buildWriteHeadWrap(origWriteHead: (...args: unknown[]) => unknown): (...args: unknown[]) => unknown {
   return function writeHeadWrap(this: unknown, ...args: unknown[]): unknown {
     const maybeHeaders = typeof args[1] === 'object' && args[1] !== null
@@ -66,7 +45,7 @@ export function createResponseProxy(deps: ResponseProxyDeps): unknown {
   const target = rawRes as Record<string | symbol, unknown>;
 
   // Capture the prototype method UNBOUND; the assert-wrap applies it with the
-  // caller's `this` at call time (D2). Binding here would break the
+  // caller's `this` at call time. Binding here would break the
   // `own !== origWriteHead` identity check in `resolveWriteHead`.
   const origWriteHead = typeof rawRes.writeHead === 'function'
     ? rawRes.writeHead
@@ -75,12 +54,8 @@ export function createResponseProxy(deps: ResponseProxyDeps): unknown {
       };
   const assertWriteHead = buildWriteHeadWrap(origWriteHead);
 
-  // Per-request, null-prototype locals (Express `res.locals`), not `ctx.state`.
   const locals = Object.create(null) as Record<string, unknown>;
 
-  // Bucket-1 stable closures, created ONCE per request. Reading an overlay
-  // property returns a pre-allocated closure (or an inline value) instead of
-  // allocating a fresh closure + a `{found, value}` wrapper on every access.
   const holder: { value: unknown } = { value: undefined };
 
   function resolveWriteHead(): unknown {
@@ -121,7 +96,6 @@ export function createResponseProxy(deps: ResponseProxyDeps): unknown {
     return result;
   };
   const resRedirect = (a: unknown, b?: unknown): unknown => {
-    // Three Express overloads: (status, url) | (url, status?) | (url).
     if (typeof a === 'number') {
       ctx.redirect(String(b), a);
     } else {

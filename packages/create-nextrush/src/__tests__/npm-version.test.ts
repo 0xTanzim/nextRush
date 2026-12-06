@@ -1,18 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-/**
- * Wave 1 verifier backstop (task 2.2 — RFC-021 / ADR-0011).
- *
- * Unit-tests the per-package resolver with a STUB registry where `nextrush`/`@nextrush/cors`
- * are on the `3.x` line but `@nextrush/dev`, `@nextrush/rate-limit`, and
- * `@nextrush/adapter-deno` are on the `1.x` line — exactly the real-world split the review
- * documented. Asserts each emitted range equals its OWN package's resolved version, and
- * specifically that `@nextrush/dev` is NEVER given `nextrush`'s range.
- *
- * This is RED against the current `resolveVersions()` (npm-version.ts), which returns only
- * `{ core, mw }` — two scalars — with no per-package resolution at all.
- */
-
 const STUB_REGISTRY: Record<string, string> = {
   nextrush: '3.1.0',
   '@nextrush/cors': '3.1.0',
@@ -69,8 +56,6 @@ describe('per-package version resolution (task 2.2)', () => {
     expect(versions.get('@nextrush/rate-limit')).toBe('^1.0.0');
     expect(versions.get('@nextrush/adapter-deno')).toBe('^1.0.0');
 
-    // The specific regression this test exists to catch: @nextrush/dev must NEVER
-    // be assigned nextrush's (or any other package's) version.
     expect(versions.get('@nextrush/dev')).not.toBe(versions.get('nextrush'));
   });
 

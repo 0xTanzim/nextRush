@@ -1,4 +1,3 @@
-// What a Cloudflare Worker ships: the edge adapter's handler, no server.
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { bodyParser } from '@nextrush/body-parser';

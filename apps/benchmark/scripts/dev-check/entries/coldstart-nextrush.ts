@@ -1,5 +1,3 @@
-// Cold start: register N routes, boot, serve ONE request in-process. Prints T (ms since
-// process start, includes runtime boot) and RSS. Env: N (routes, default 25).
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createHandler as createBunHandler } from '@nextrush/adapter-bun';

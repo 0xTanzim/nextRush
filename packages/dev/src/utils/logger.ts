@@ -1,11 +1,3 @@
-/**
- * @nextrush/dev - CLI Logger Utilities
- *
- * Pretty terminal output for the NextRush CLI.
- *
- * @packageDocumentation
- */
-
 const colors = {
   reset: '\x1b[0m',
   bold: '\x1b[1m',
@@ -53,9 +45,6 @@ export function banner(title: string): void {
   console.log(`\n${colors.cyan}⚡ NextRush ${title}${colors.reset}\n`);
 }
 
-/**
- * Print a key-value pair
- */
 export function info(key: string, value: string): void {
   console.log(`  ${colors.dim}${key}:${colors.reset} ${value}`);
 }
@@ -68,9 +57,6 @@ export function clear(): void {
   console.clear();
 }
 
-/**
- * Write raw text to stdout (cross-runtime)
- */
 function writeStdout(text: string): void {
   if ('Deno' in globalThis) {
     const encoder = new TextEncoder();
@@ -84,9 +70,6 @@ function writeStdout(text: string): void {
   process.stdout.write(text);
 }
 
-/**
- * Create a spinner (simple text-based for cross-runtime compatibility)
- */
 export function spinner(message: string): {
   stop: (finalMessage?: string) => void;
   update: (newMessage: string) => void;

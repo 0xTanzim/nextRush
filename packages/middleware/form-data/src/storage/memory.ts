@@ -1,14 +1,3 @@
-/**
- * @nextrush/form-data - Memory Storage
- *
- * Stores uploaded files in memory as Uint8Array.
- * Suitable for small files or when files are processed immediately.
- *
- * Works on all runtimes: Node.js, Bun, Deno, Edge.
- *
- * @packageDocumentation
- */
-
 import { Errors } from '../errors.js';
 import type { FileInfo, StorageResult, StorageStrategy } from '../types.js';
 

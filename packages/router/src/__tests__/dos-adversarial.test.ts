@@ -1,7 +1,3 @@
-/**
- * @nextrush/router — Adversarial DoS, High-Params, Dynamic Fan-out & Unicode Suite
- */
-
 import type { Context, HttpMethod } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '../router';

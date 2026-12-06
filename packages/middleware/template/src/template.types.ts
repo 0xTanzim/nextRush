@@ -1,45 +1,19 @@
-/**
- * @nextrush/template - Type Definitions
- *
- * Comprehensive types for the template engine including helpers, blocks,
- * partials, layouts, and compilation options.
- *
- * @packageDocumentation
- */
-
 export interface HelperContext {
-  /** Current data scope */
   readonly data: Record<string, unknown>;
-  /** Root data object */
   readonly root: Record<string, unknown>;
-  /** Parent data scope (for nested blocks) */
   readonly parent: Record<string, unknown> | null;
-  /** Current iteration index (in each blocks) */
   readonly index?: number;
-  /** First item in iteration */
   readonly first?: boolean;
-  /** Last item in iteration */
   readonly last?: boolean;
-  /** Current iteration key (for object iteration) */
   readonly key?: string;
-  /** Render the inner block content */
   fn: (data?: Record<string, unknown>) => string;
-  /** Render the inverse block content (else) */
   inverse: (data?: Record<string, unknown>) => string;
 }
 
-/**
- * Helper function signature
- * Helpers transform values or provide block logic
- */
 export type HelperFn = (
   ...args: [...unknown[], HelperContext]
 ) => string | number | boolean | null | undefined | Promise<string | number | boolean | null | undefined>;
 
-/**
- * Simple value helper (non-block)
- * Can return primitives, arrays, or unknown values for flexible transformations
- */
 export type ValueHelper = (value: unknown, ...args: unknown[]) => unknown;
 
 export type BlockHelper = (
@@ -58,7 +32,6 @@ export interface TextNode extends BaseNode {
   value: string;
 }
 
-/** Variable interpolation node {{variable}} */
 export interface VariableNode extends BaseNode {
   type: 'variable';
   name: string;
@@ -71,14 +44,12 @@ export interface HelperCall {
   args: ExpressionArg[];
 }
 
-/** Expression argument (string, number, boolean, or path) */
 export type ExpressionArg =
   | { type: 'string'; value: string }
   | { type: 'number'; value: number }
   | { type: 'boolean'; value: boolean }
   | { type: 'path'; value: string };
 
-/** Block node {{#block}}...{{/block}} */
 export interface BlockNode extends BaseNode {
   type: 'block';
   name: string;
@@ -88,7 +59,6 @@ export interface BlockNode extends BaseNode {
   inverse: ASTNode[];
 }
 
-/** Partial node {{> partial}} */
 export interface PartialNode extends BaseNode {
   type: 'partial';
   name: string;
@@ -96,13 +66,11 @@ export interface PartialNode extends BaseNode {
   hash: Record<string, ExpressionArg>;
 }
 
-/** Comment node {{! comment }} */
 export interface CommentNode extends BaseNode {
   type: 'comment';
   value: string;
 }
 
-/** Raw block node {{{raw}}} or {{& raw}} */
 export interface RawNode extends BaseNode {
   type: 'raw';
   name: string;
@@ -123,61 +91,35 @@ export interface AST {
 }
 
 export interface CompileOptions {
-  /** Escape HTML entities by default (default: true) */
   escape?: boolean;
-  /** Strict mode - throw on missing variables (default: false) */
   strict?: boolean;
-  /** Enable async helper support (default: false) */
   async?: boolean;
-  /** Custom delimiters [open, close] (default: ['{{', '}}']) */
   delimiters?: [string, string];
-  /** Helpers available during compilation/rendering */
   helpers?: Record<string, HelperFn | ValueHelper>;
-  /** Partials available during compilation/rendering */
   partials?: Record<string, string | CompiledTemplate>;
 }
 
 export interface RenderOptions {
-  /** Additional data to merge with context */
   data?: Record<string, unknown>;
-  /** Partials available during rendering */
   partials?: Record<string, string | CompiledTemplate>;
-  /** Helpers available during rendering */
   helpers?: Record<string, HelperFn | ValueHelper>;
-  /** Layout template to wrap content */
   layout?: string;
-  /** Layout data */
   layoutData?: Record<string, unknown>;
-  /**
-   * Internal: Current recursion depth for partial/layout rendering.
-   * Used to prevent infinite recursion attacks.
-   * @internal
-   */
+  /** @internal */
   _depth?: number;
 }
 
 export interface EngineOptions {
-  /** Root directory for template files */
   root?: string;
-  /** Default file extension (default: '.html') */
   ext?: string;
-  /** Enable template caching (default: true in production) */
   cache?: boolean;
-  /** Default layout template */
   layout?: string;
-  /** Directory for partial templates */
   partialsDir?: string;
-  /** Global helpers available to all templates */
   helpers?: Record<string, HelperFn | ValueHelper>;
-  /** Global partials */
   partials?: Record<string, string>;
-  /** Compilation options */
   compile?: CompileOptions;
 }
 
-/**
- * Normalized engine options with defaults applied
- */
 export interface NormalizedEngineOptions {
   root: string;
   ext: string;
@@ -190,13 +132,9 @@ export interface NormalizedEngineOptions {
 }
 
 export interface CompiledTemplate {
-  /** Render the template with data */
   render(data?: Record<string, unknown>, options?: RenderOptions): string;
-  /** Render the template asynchronously */
   renderAsync(data?: Record<string, unknown>, options?: RenderOptions): Promise<string>;
-  /** The original template source */
   source: string;
-  /** The parsed AST */
   ast: AST;
 }
 

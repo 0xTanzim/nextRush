@@ -1,16 +1,3 @@
-/**
- * Koa 3 benchmark server — all scenarios.
- *
- * Fairness notes:
- * - Body parser is attached ONLY to the POST route (koa-router per-route
- *   middleware), not a global method-gated middleware that ran on every request
- *   (audit FAIR-04).
- * - Error handling relies on Koa's built-in 500 behavior with logging silenced
- *   (`app.silent`). Koa has no dedicated error-handler hook; its idiomatic form
- *   is either built-in handling or a per-request try/catch — the former is used
- *   so GET routes carry no per-request error-handling overhead.
- */
-
 import Koa from 'koa';
 import bodyParser from 'koa-bodyparser';
 import Router from 'koa-router';

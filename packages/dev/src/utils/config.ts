@@ -1,16 +1,5 @@
-/**
- * @nextrush/dev - Configuration Utilities
- *
- * Configuration loading and defaults for the NextRush CLI.
- *
- * @packageDocumentation
- */
-
 import { existsSync, getCwd, joinPath, readFileSync, resolvePath } from '../runtime/index.js';
 
-/**
- * Default entry file candidates (checks .mts for serverless ESM and standard .ts)
- */
 const DEFAULT_ENTRIES = [
   'src/index.mts',
   'src/index.ts',
@@ -44,7 +33,6 @@ export function findEntry(customCwd?: string): string {
           return main;
         }
 
-        // If it's a .mjs file in dist, try to find corresponding .mts or .ts in src
         if (main.endsWith('.mjs')) {
           const mtsEntry = main.replace('dist/', 'src/').replace('.mjs', '.mts');
           if (existsSync(resolvePath(cwd, mtsEntry))) {
@@ -56,7 +44,6 @@ export function findEntry(customCwd?: string): string {
           }
         }
 
-        // If it's a .js file in dist, try to find corresponding .mts or .ts in src
         if (main.endsWith('.js')) {
           const mtsEntry = main.replace('dist/', 'src/').replace('.js', '.mts');
           if (existsSync(resolvePath(cwd, mtsEntry))) {
@@ -70,7 +57,6 @@ export function findEntry(customCwd?: string): string {
       }
     }
   } catch {
-    // Ignore errors, try defaults
   }
 
   for (const entry of DEFAULT_ENTRIES) {
@@ -82,9 +68,6 @@ export function findEntry(customCwd?: string): string {
   return 'src/index.ts';
 }
 
-/**
- * Deno-specific configuration for `nextrush dev`/`nextrush build`.
- */
 export interface DenoConfig {
   /**
    * Extra Deno permission flags (e.g. `"--allow-write"`, `"--allow-read=./data"`,
@@ -126,13 +109,9 @@ export async function loadConfig(): Promise<NextRushConfig> {
 
   if (existsSync(configPath)) {
     try {
-      // Dynamic import for config file — its shape is genuinely unknowable at compile time
-      // (an arbitrary user-authored file), so `unknown` + a narrow default-export check is
-      // the correct type, not `any`.
       const config = (await import(configPath)) as { default?: unknown } & Record<string, unknown>;
       return config.default ?? config;
     } catch {
-      // Ignore import errors, use defaults
     }
   }
 
@@ -145,7 +124,6 @@ export async function loadConfig(): Promise<NextRushConfig> {
       }
     }
   } catch {
-    // Ignore errors
   }
 
   return {};
@@ -155,9 +133,6 @@ function isTruthyCompilerFlag(value: unknown): boolean {
   return value === true;
 }
 
-/**
- * Options controlling {@link validateDecoratorConfig}'s failure mode.
- */
 export interface ValidateDecoratorConfigOptions {
   /**
    * When `true`, throw an `Error` (instead of returning warnings) as soon as
@@ -190,7 +165,6 @@ export function validateDecoratorConfig(options: ValidateDecoratorConfigOptions 
 
   try {
     const raw = readFileSync(tsconfigPath);
-    // Strip single-line comments for JSON parsing
     const stripped = raw.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
     const tsconfig = JSON.parse(stripped) as { compilerOptions?: Record<string, unknown> };
     const co = tsconfig.compilerOptions ?? {};
@@ -205,7 +179,6 @@ export function validateDecoratorConfig(options: ValidateDecoratorConfigOptions 
       );
     }
   } catch {
-    // tsconfig exists but couldn't be parsed; SWC reads it natively via typescript API
   }
 
   if (throwOnMismatch && warnings.length > 0) {

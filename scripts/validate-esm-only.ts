@@ -1,22 +1,5 @@
 /// <reference types="node" />
 
-/**
- * Enforces the ratified ESM-only module-format policy
- * (openspec/changes/archive/module-format-policy — decision: ESM-only, permanent).
- *
- * NextRush publishes ESM only. This is a locked architectural decision, not a
- * default that can silently drift. This script fails the build if any published
- * package's `package.json`:
- *   - is missing `"type": "module"`, or
- *   - declares a `"require"` condition anywhere in its `exports` map.
- *
- * Dual-publish (ESM + CommonJS) was evaluated and explicitly rejected — see
- * design.md D2/D3 for the rationale (dual-package hazard on the DI/decorator-
- * metadata path, doubled publishing pipeline, Node >=22 already covering the
- * strongest CJS-interop case). Overturning this requires a new OpenSpec change,
- * not an edit to a package's `package.json`.
- */
-
 import { readFile, readdir } from 'node:fs/promises';
 import { access } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
@@ -76,12 +59,6 @@ async function listPackageJsonFiles(rootDir: string): Promise<string[]> {
   return results;
 }
 
-/**
- * Recursively search an `exports` map (or nested condition object) for a
- * `"require"` key at any depth — the ESM-only policy bans it everywhere, not
- * just at the top level (e.g. `exports['.'].require` is just as much a
- * violation as a top-level `exports.require`).
- */
 function findRequireConditionPaths(
   node: unknown,
   currentPath: string
@@ -108,8 +85,6 @@ async function validateOnePackage(pkgJsonPath: string): Promise<string[]> {
   const packageName = pkg.name ?? '(unknown)';
   const problems: string[] = [];
 
-  // Private, non-published packages (internal tooling fixtures, etc.) are out
-  // of scope for a *publishing* policy — but only skip if explicitly private.
   if (pkg.private === true) {
     return problems;
   }

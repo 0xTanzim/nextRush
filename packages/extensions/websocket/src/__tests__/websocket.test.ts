@@ -1,7 +1,3 @@
-/**
- * @nextrush/websocket - Tests
- */
-
 import { createServer, type Server } from 'node:http';
 import type { ExtensionContext } from '@nextrush/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +13,6 @@ import {
     WS_READY_STATE_OPEN,
 } from '../types';
 
-/** Minimal view of `WebSocketServer`'s private heartbeat timer, for observable-state assertions. */
 interface WithHeartbeatTimer {
   heartbeatTimer: (NodeJS.Timeout & { hasRef?: () => boolean }) | null;
 }
@@ -326,7 +321,6 @@ describe('createWebSocket', () => {
     const handler = vi.fn();
     wss.on('/chat', handler);
 
-    // Route is registered internally (can't easily test without full server)
     expect(wss).toBeDefined();
   });
 
@@ -465,8 +459,6 @@ describe('WebSocketServer heartbeat unref (F-04a, D4a)', () => {
     const { heartbeatTimer } = wss as unknown as WithHeartbeatTimer;
 
     expect(heartbeatTimer).not.toBeNull();
-    // Node's Timeout#hasRef() reports whether the handle is still keeping the
-    // event loop alive — false means unref() was called on it.
     expect(heartbeatTimer?.hasRef?.()).toBe(false);
 
     wss.close();
@@ -495,7 +487,6 @@ describe('createWebSocketExtension (F-04b, D4b)', () => {
     httpServer.close();
   });
 
-  /** Minimal fake ExtensionContext capturing decorate() calls — same pattern as @nextrush/events. */
   function fakeCtx() {
     const decorate = vi.fn();
     return { ctx: { decorate } as unknown as ExtensionContext, decorate };
@@ -530,7 +521,6 @@ describe('createWebSocketExtension (F-04b, D4b)', () => {
     await ext.destroy?.();
 
     expect(closeSpy).toHaveBeenCalledTimes(1);
-    // close() nulls out the private heartbeat timer field it cleared.
     expect((wss as unknown as WithHeartbeatTimer).heartbeatTimer).toBeNull();
   });
 
@@ -539,7 +529,6 @@ describe('createWebSocketExtension (F-04b, D4b)', () => {
     const wss = createWebSocket();
 
     expect(wss).toBeInstanceOf(WebSocketServer);
-    // Plain factory output is not an Extension — no `setup`/`destroy`/`name` contract.
     expect((wss as unknown as { setup?: unknown }).setup).toBeUndefined();
     expect((wss as unknown as { name?: unknown }).name).toBeUndefined();
   });

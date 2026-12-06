@@ -1,10 +1,3 @@
-/**
- * Raw Bun HTTP server — zero-framework baseline for Bun benchmarks.
- *
- * Serves every benchmark scenario using only `Bun.serve()`. Overhead above
- * this server measures framework overhead on Bun.
- */
-
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

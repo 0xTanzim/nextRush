@@ -1,12 +1,3 @@
-/**
- * @nextrush/template - Template Engine
- *
- * High-level template engine with file loading, caching, layouts, and partials.
- * This is the main interface for file-based template rendering.
- *
- * @packageDocumentation
- */
-
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { compile } from './compiler';
@@ -22,22 +13,6 @@ import type {
   ValueHelper,
 } from './template.types';
 
-/**
- * Template Engine class
- *
- * Provides file-based template loading, caching, and rendering.
- *
- * @example
- * ```typescript
- * const engine = createEngine({
- *   root: './views',
- *   ext: '.html',
- *   cache: true,
- * });
- *
- * const html = await engine.render('home', { title: 'Hello' });
- * ```
- */
 const MAX_STRING_CACHE = 256;
 const MAX_CACHED_STRING_LEN = 16384;
 
@@ -52,14 +27,6 @@ export class TemplateEngine {
     this.stringCache = new Map();
   }
 
-  /**
-   * Render a template file
-   *
-   * @param name - Template file name (without extension)
-   * @param data - Template data
-   * @param options - Render options
-   * @returns Rendered HTML string
-   */
   async render(
     name: string,
     data: TemplateData = {},
@@ -80,14 +47,6 @@ export class TemplateEngine {
     return result;
   }
 
-  /**
-   * Render a template string
-   *
-   * @param source - Template source string
-   * @param data - Template data
-   * @param options - Render options
-   * @returns Rendered HTML string
-   */
   private getOrCompileString(source: string): CompiledTemplate {
     if (!this.options.cache || source.length > MAX_CACHED_STRING_LEN) {
       return compile(source, this.options.compile);
@@ -119,69 +78,35 @@ export class TemplateEngine {
     return template.renderAsync(data, renderOptions);
   }
 
-  /**
-   * Compile a template string
-   *
-   * @param source - Template source string
-   * @returns Compiled template
-   */
   compile(source: string): CompiledTemplate {
     return compile(source, this.options.compile);
   }
 
-  /**
-   * Register a helper function
-   *
-   * @param name - Helper name
-   * @param fn - Helper function
-   */
   registerHelper(name: string, fn: HelperFn | ValueHelper): void {
     this.options.helpers.set(name, fn);
   }
 
-  /**
-   * Register multiple helpers
-   *
-   * @param helpers - Object of helper functions
-   */
   registerHelpers(helpers: Record<string, HelperFn | ValueHelper>): void {
     for (const [name, fn] of Object.entries(helpers)) {
       this.options.helpers.set(name, fn);
     }
   }
 
-  /**
-   * Register a partial template
-   *
-   * @param name - Partial name
-   * @param source - Partial template source
-   */
   registerPartial(name: string, source: string): void {
     this.options.partials.set(name, source);
   }
 
-  /**
-   * Register multiple partials
-   *
-   * @param partials - Object of partial templates
-   */
   registerPartials(partials: Record<string, string>): void {
     for (const [name, source] of Object.entries(partials)) {
       this.options.partials.set(name, source);
     }
   }
 
-  /**
-   * Clear the template cache
-   */
   clearCache(): void {
     this.cache.clear();
     this.stringCache.clear();
   }
 
-  /**
-   * Get compiled template, loading from file if needed
-   */
   private async getTemplate(name: string): Promise<CompiledTemplate> {
     const cacheKey = name;
 
@@ -199,9 +124,6 @@ export class TemplateEngine {
     return template;
   }
 
-  /**
-   * Load template source from file
-   */
   private async loadTemplate(name: string): Promise<string> {
     const ext = extname(name) || this.options.ext;
     const filename = extname(name) ? name : `${name}${ext}`;
@@ -220,9 +142,6 @@ export class TemplateEngine {
     }
   }
 
-  /**
-   * Load partials from directory
-   */
   async loadPartials(): Promise<void> {
     if (!this.options.partialsDir) return;
 
@@ -246,13 +165,9 @@ export class TemplateEngine {
         }
       }
     } catch {
-      // Directory doesn't exist or can't be read - ignore
     }
   }
 
-  /**
-   * Build render options with defaults
-   */
   private buildRenderOptions(options: RenderOptions): RenderOptions {
     const helpers: Record<string, HelperFn | ValueHelper> = {};
     for (const [name, fn] of this.options.helpers) {
@@ -277,16 +192,10 @@ export class TemplateEngine {
     };
   }
 
-  /**
-   * Get the root directory
-   */
   get root(): string {
     return this.options.root;
   }
 
-  /**
-   * Get the default extension
-   */
   get ext(): string {
     return this.options.ext;
   }
@@ -335,46 +244,10 @@ function normalizeOptions(options: EngineOptions): NormalizedEngineOptions {
   };
 }
 
-/**
- * Create a new template engine instance
- *
- * @param options - Engine options
- * @returns Template engine instance
- *
- * @example
- * ```typescript
- * const engine = createEngine({
- *   root: './views',
- *   ext: '.html',
- *   cache: true,
- *   layout: 'layouts/main',
- *   helpers: {
- *     formatPrice: (value) => `$${value.toFixed(2)}`,
- *   },
- * });
- * ```
- */
 export function createEngine(options: EngineOptions = {}): TemplateEngine {
   return new TemplateEngine(options);
 }
 
-/**
- * Create an Express-compatible view engine
- *
- * @param options - Engine options
- * @returns Express view engine function
- *
- * @example
- * ```typescript
- * import express from 'express';
- * import { createViewEngine } from '@nextrush/template';
- *
- * const app = express();
- * app.engine('html', createViewEngine({ cache: true }));
- * app.set('view engine', 'html');
- * app.set('views', './views');
- * ```
- */
 export function createViewEngine(
   options: EngineOptions = {}
 ): (

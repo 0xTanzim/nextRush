@@ -1,12 +1,3 @@
-/**
- * @nextrush/runtime - Typed proxy-trust boundary tests (RFC-030, SEC-01)
- *
- * `resolveClientIp()`'s `trust` option replaces the boolean `trustProxy` with
- * `false | number | string[]` (hop count or trusted-peer CIDR list) and walks
- * `X-Forwarded-For` right-to-left, trust-gated, instead of trusting the
- * leftmost (client-authored) entry.
- */
-
 import { describe, expect, it } from 'vitest';
 import { resolveClientIp } from '../headers.js';
 
@@ -77,9 +68,6 @@ describe('resolveClientIp — typed proxy trust (RFC-030)', () => {
         lookup({ 'x-forwarded-for': '2001:db8::1:8080, 10.0.0.5' }),
         { trust: 1, directIp: '10.0.0.5', peerIp: '10.0.0.5' }
       );
-      // '2001:db8::1:8080' is not a well-formed IPv6 literal (the trailing
-      // ':8080' is an unbracketed port, not part of the address) — it must
-      // never be trusted as-is.
       expect(ip).not.toBe('2001:db8::1:8080');
     });
 

@@ -1,13 +1,3 @@
-/**
- * Nunjucks Template Adapter
- *
- * Adapter for the Nunjucks template engine.
- * Requires: npm install nunjucks
- *
- * @packageDocumentation
- * @module @nextrush/template/adapters/nunjucks
- */
-
 import { extname } from 'node:path';
 import type { AdapterConfig, AdapterRenderOptions, TemplateAdapter, TemplateData } from './types';
 
@@ -141,7 +131,6 @@ export function createNunjucksAdapter(config: NunjucksConfig = {}): TemplateAdap
     },
 
     clearCache(): void {
-      // Nunjucks manages its own cache, recreate environment
       env = null;
     },
   };

@@ -1,41 +1,5 @@
 /// <reference types="node" />
 
-/**
- * Comprehensive release-state guard. Extends `validate-changeset-baselines.ts`
- * (which only checks packages a PENDING changeset names) to catch problems
- * that show up with zero changesets pending — which is exactly the state
- * this repo was in on 2026-07-24 when `@nextrush/class` sat at a hardcoded
- * `4.0.0-beta.0` in its `package.json`, wrong (it's never been published;
- * the correct number was `1.0.0-beta.0`), and no changeset-scoped check
- * could have flagged it because no changeset named that package.
- *
- * Four independent checks, each closing one real gap hit this session:
- *
- * 1. Fixed-group consistency — every package in `.changeset/config.json`'s
- *    `fixed` array must carry the IDENTICAL version string right now. A
- *    lockstep group with one member out of sync is not a future risk, it's
- *    already a bug sitting in the working tree.
- * 2. Never-published version sanity — a package with zero npm history
- *    should never carry a version that looks like it was computed from a
- *    real prior release (a `major`/`minor`-shaped jump with nothing behind
- *    it). Catches the exact `@nextrush/class` mistake independent of
- *    whether a changeset currently names it.
- * 3. Ignore-vs-dependency-graph conflict — replicates Changesets' own
- *    `pre exit` / `version` validation (a publishing package can't depend
- *    on an `ignore`d one) BEFORE those commands run, not as a surprise
- *    error after `pre exit` has already started tearing down prerelease
- *    state.
- * 4. Stale `.changeset/pre.json` detection — `changeset pre enter <tag>` is
- *    a no-op on the `initialVersions` snapshot if `pre.json` already
- *    exists. Running it twice after manually correcting versions mid-window
- *    leaves the snapshot pointing at the old, wrong baseline. This check
- *    warns the moment that drift exists, instead of leaving it to be
- *    discovered when `changeset version` computes something confusing.
- *
- * Run via `pnpm verify:release-state`. Also chained into `pnpm run version`
- * and the `pre-commit` / `pre-push` git hooks (see `scripts/git-hooks/`).
- */
-
 import { readFile, readdir, access } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
@@ -72,7 +36,6 @@ async function pathExists(filePath: string): Promise<boolean> {
   }
 }
 
-/** Finds every `package.json` under the workspace globs declared in `pnpm-workspace.yaml`. */
 async function discoverWorkspacePackages(): Promise<WorkspacePackage[]> {
   const globs = ['packages', 'packages/middleware', 'packages/extensions', 'packages/adapters', 'apps', 'examples'];
   const found: WorkspacePackage[] = [];
@@ -106,13 +69,6 @@ async function hasPublishedHistory(packageName: string): Promise<boolean> {
   }
 }
 
-/**
- * True if `version` looks like it was computed relative to a real prior
- * release rather than hand-set as a genuine first release. A first release
- * should be `1.0.0(-tag.N)?` — anything with a major of 0 pre-1.0 work, or
- * exactly `1.0.0`, is fine. A major >= 2, or a minor/patch on a 1.x that
- * implies an earlier 1.x existed, is the shape this check flags.
- */
 function looksInflatedForFirstRelease(version: string): boolean {
   const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
   if (!match) return false;
@@ -180,8 +136,8 @@ async function checkIgnoreVsDependencyGraph(
   if (ignored.size === 0) return problems;
 
   for (const { manifest } of packages) {
-    if (manifest.private) continue; // private packages never publish; Changesets' own rule exempts them too
-    if (ignored.has(manifest.name)) continue; // an ignored package depending on another ignored one is fine
+    if (manifest.private) continue;
+    if (ignored.has(manifest.name)) continue;
     const allDeps = { ...manifest.dependencies, ...manifest.peerDependencies };
     for (const depName of Object.keys(allDeps ?? {})) {
       if (ignored.has(depName)) {
@@ -212,11 +168,6 @@ async function checkStalePreJson(packages: WorkspacePackage[]): Promise<string[]
   const drifted: string[] = [];
   for (const [name, snapshotVersion] of Object.entries(initialVersions)) {
     const current = byName.get(name);
-    // A version already carrying the prerelease suffix is expected drift
-    // (that's what `changeset version` is supposed to do inside the
-    // window) — only flag a STABLE current version disagreeing with the
-    // snapshot, which means something was corrected by hand after
-    // `pre enter` already ran once.
     if (current && !current.includes('-') && current !== snapshotVersion) {
       drifted.push(`${name}: pre.json snapshot says "${snapshotVersion}", current package.json says "${current}"`);
     }

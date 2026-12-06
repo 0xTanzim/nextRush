@@ -1,10 +1,3 @@
-/**
- * Guards the wire POST entries.
- *
- * `wrk` counts whatever the server answers, so an entry that 404s or throws
- * produces a fast, plausible, meaningless number. These checks start each entry
- * and send the same 1 KB JSON POST the load script sends.
- */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';

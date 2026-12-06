@@ -1,13 +1,3 @@
-/**
- * @nextrush/runtime - Client IP policy tests (F-11)
- *
- * One shared precedence + validation policy so Node/Bun/Deno/Edge resolve
- * `ctx.ip` identically for a given header set. Typed proxy-trust selection
- * matrix (hop count / CIDR peer list) lives in `proxy-trust.test.ts`
- * (RFC-030) — this file covers the base lookup/validation primitives and
- * the `trust: false` / single-hop precedence paths.
- */
-
 import { describe, expect, it } from 'vitest';
 import { getClientIp, getEdgeClientIp, isValidClientIp, resolveClientIp } from '../headers.js';
 

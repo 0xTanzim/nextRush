@@ -1,12 +1,3 @@
-/**
- * @nextrush/cors - Core middleware implementation
- *
- * Enterprise-grade CORS middleware with comprehensive security features.
- * Implements all OWASP recommendations and modern security standards.
- *
- * @packageDocumentation
- */
-
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { hdrBit, RESOLVED_PROMISE, SECURITY_AUDIT, SET_TRUSTED_HEADERS, type SecurityAuditVerdict } from '@nextrush/types';
 import {

@@ -13,9 +13,6 @@ import { cva } from 'class-variance-authority';
 import type { ReactNode } from 'react';
 import type * as PageTree from 'fumadocs-core/page-tree';
 
-// `isActive` isn't part of fumadocs-ui's public export map (it's an
-// internal utils/urls.ts helper) — reproduced here rather than reaching
-// into an unpublished dist path.
 function normalizePath(path: string): string {
   return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
 }
@@ -24,13 +21,6 @@ function isLinkActive(href: string, pathname: string): boolean {
   return normalizePath(href) === normalizePath(pathname);
 }
 
-// Fumadocs' styled row classes (fumadocs-ui/layouts/docs/slots/sidebar.tsx)
-// are never exported publicly — only the unstyled base primitives are. This
-// reproduces them exactly (same class list, same `getItemOffset` indent
-// formula) so a folder rendered through our override is pixel-identical to
-// one rendered through Fumadocs' own `Sidebar` — a single flex row with the
-// label and chevron on one baseline, not the unstyled fallback which
-// rendered as a bare `<button>` with the chevron wrapping onto its own line.
 const itemVariants = cva(
   'relative flex flex-row items-center gap-2 rounded-lg p-2 text-start text-fd-muted-foreground wrap-anywhere [&_svg]:size-4 [&_svg]:shrink-0',
   {
@@ -52,21 +42,6 @@ function getItemOffset(depth: number): string {
   return `calc(${2 + 3 * depth} * var(--spacing))`;
 }
 
-/**
- * Sidebar folder renderer that treats "contains the active page" as an
- * initial hint, not a permanent lock.
- *
- * Fumadocs' default folder computes `defaultOpen = active || ...` fresh on
- * every render and force-syncs `open` back to `true` whenever that flips
- * true (page-tree.js + base.js's `SidebarFolder`) — so collapsing a folder
- * while reading one of its pages snaps back open on the very next
- * navigation or reload. We still want the *first* visit to a page inside a
- * folder to reveal it open (that part is good UX), so `containsActivePath`
- * always wins when true; a folder's own `defaultOpen: false` in meta.json
- * only sets the fallback for when it does *not* contain the active page —
- * after mount, the folder is an ordinary uncontrolled collapsible and only
- * the user's own click changes it.
- */
 export function CollapsePreservingFolder({
   item,
   children,
@@ -152,7 +127,6 @@ function StyledFolderContent({ children }: { children: ReactNode }) {
   );
 }
 
-/** True if any descendant page/index URL under this folder matches the current path. */
 function usePathContainsFolder(item: PageTree.Folder, pathname: string): boolean {
   const normalized = normalizePath(pathname);
 

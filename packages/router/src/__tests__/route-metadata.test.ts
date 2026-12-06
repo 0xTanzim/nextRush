@@ -1,11 +1,3 @@
-/**
- * @nextrush/router - Route Metadata System Tests
- *
- * Covers endpoint() markers, the ROUTE_METADATA contribution protocol,
- * getRoutes() introspection, contribution merge semantics, and the guarantee
- * that pure-metadata markers never enter the executed handler chain.
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 import { ROUTE_METADATA, type MetadataContribution } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -34,7 +26,6 @@ function createMockContext(overrides: Partial<Context> = {}): Context {
   } as Context;
 }
 
-/** Simulate a metadata-contributing middleware (like validate()): a real function carrying the symbol. */
 function contributingMiddleware(contribution: MetadataContribution): Middleware {
   const mw: Middleware = async (ctx, next) => {
     await next();
@@ -132,9 +123,9 @@ describe('contribution merge semantics', () => {
       vi.fn()
     );
     const [route] = router.getRoutes();
-    expect(route?.metadata?.summary).toBe('second'); // last wins
-    expect(route?.metadata?.tags).toEqual(['b']); // last wins
-    expect(route?.metadata?.responses).toEqual({ 200: a, 404: b }); // per-key merge
+    expect(route?.metadata?.summary).toBe('second');
+    expect(route?.metadata?.tags).toEqual(['b']);
+    expect(route?.metadata?.responses).toEqual({ 200: a, 404: b });
   });
 });
 
@@ -147,8 +138,6 @@ describe('markers never enter the executed chain', () => {
     const ctx = createMockContext({ method: 'GET', path: '/x' });
     await router.routes()(ctx, async () => {});
 
-    // Handler ran; the marker was filtered out (a non-function marker in the
-    // chain would throw when invoked).
     expect(handler).toHaveBeenCalledOnce();
   });
 

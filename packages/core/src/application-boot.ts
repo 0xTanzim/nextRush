@@ -1,13 +1,3 @@
-/**
- * @nextrush/core - Application Boot, Decoration & Shutdown Orchestration
- *
- * Extracted from `application.ts` to keep core modules cohesive (<= 300 LOC)
- * and isolate boot/teardown lifecycle complexity from request dispatch.
- *
- * @packageDocumentation
- * @internal
- */
-
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
 import type {
   Container,
@@ -23,12 +13,6 @@ import type {
 import type { ApplicationOptions } from './application-types';
 import { runTeardownUnit, validateExtensionNeedsExist, type CloseOptions, type TeardownUnit } from './lifecycle';
 
-/**
- * Internal structural view of `Application` needed by boot and teardown helpers.
- * Avoids duplicating state while keeping field ownership on `Application`.
- *
- * @internal
- */
 export interface ApplicationBootTarget extends ExtensionHost {
   readonly logger: Logger;
   readonly options: ApplicationOptions;
@@ -49,11 +33,6 @@ export interface ApplicationBootTarget extends ExtensionHost {
   callback(): (ctx: never) => Promise<void>;
 }
 
-/**
- * Attach a value to `target` under `name` while checking collision invariants.
- *
- * @internal
- */
 export function applyApplicationDecoration(
   target: ApplicationBootTarget,
   name: string,
@@ -69,7 +48,7 @@ export function applyApplicationDecoration(
     value,
     enumerable: true,
     writable: false,
-    configurable: true, // allow close() to clean up
+    configurable: true,
   });
   target.decorations.add(name);
 }
@@ -87,11 +66,6 @@ function runSecurityAudits(target: ApplicationBootTarget): void {
   }
 }
 
-/**
- * Finalize boot: mount app router last, run production security audits, mark ready.
- *
- * @internal
- */
 export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   if (target.router && (target._flags & 4) === 0) {
     const rootMiddleware = target.router.routes();
@@ -105,11 +79,6 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   target._flags |= 2;
 }
 
-/**
- * Execute extension setup sequence once with full decoration rollback on failure.
- *
- * @internal
- */
 export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
   target: TApp
 ): Promise<TApp> {
@@ -165,11 +134,6 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
   }
 }
 
-/**
- * Lazily initialize and return the universal Web Fetch handler for `app.fetch`.
- *
- * @internal
- */
 let cachedCoreStreams: WebStreamRunners | undefined;
 let loadingCoreStreams: Promise<WebStreamRunners> | undefined;
 
@@ -201,11 +165,6 @@ export function getOrCreateFetchRunner(target: ApplicationBootTarget): Universal
   ));
 }
 
-/**
- * Execute graceful shutdown across extensions and onClose hooks in reverse registration order.
- *
- * @internal
- */
 export async function runApplicationShutdown(
   target: ApplicationBootTarget,
   options?: CloseOptions

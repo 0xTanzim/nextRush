@@ -1,20 +1,5 @@
-/**
- * @nextrush/dev - Adapter scaffold templates (Adapter Development Kit, group 11).
- *
- * Pure functions producing the files for `nextrush generate adapter <name>` — a
- * contract-conformant starting point wired to the shared conformance suite, so a
- * third-party runtime adapter is *certifiable from day one*. No I/O here.
- *
- * @packageDocumentation
- */
-
 import { toPascalCase } from './templates.js';
 
-/**
- * The adapter source: a working, contract-conformant `createFetchHandler` that
- * delegates to the Web-standard edge engine as a baseline (most new runtimes are
- * fetch-based), plus the compile-time `satisfies`-style `FetchAdapter` guard.
- */
 export function adapterSourceTemplate(name: string): string {
   return `/**
  * @nextrush/adapter-${name}
@@ -56,11 +41,6 @@ void _conformance;
 `;
 }
 
-/**
- * The conformance test: a {@link ConformanceDriver} for the generated adapter
- * (driving its real `createFetchHandler`) plus the shared suite. Passes out of
- * the box; keeps passing as you customize — or tells you exactly what diverged.
- */
 export function adapterConformanceTestTemplate(name: string): string {
   return `/**
  * Conformance for the ${name} adapter — runs the SAME cross-adapter behavioral
@@ -144,7 +124,6 @@ describe('${name} adapter conformance', () => {
 `;
 }
 
-/** A sample golden fixture the author expands per platform. */
 export function adapterFixtureTemplate(): string {
   return `${JSON.stringify(
     {
@@ -157,7 +136,6 @@ export function adapterFixtureTemplate(): string {
   )}\n`;
 }
 
-/** README explaining how to certify and customize the adapter. */
 export function adapterReadmeTemplate(name: string): string {
   return `# @nextrush/adapter-${name}
 
@@ -194,7 +172,6 @@ suite on every push.
 `;
 }
 
-/** A ready-to-use CI snippet running the conformance suite. */
 export function adapterCiSnippetTemplate(name: string): string {
   return `# Drop into .github/workflows/ — certifies the ${name} adapter on every push.
 name: ${name} adapter conformance
@@ -214,7 +191,6 @@ jobs:
 `;
 }
 
-/** All files the adapter scaffold emits, keyed by path relative to the adapter dir. */
 export function adapterFiles(name: string): Record<string, string> {
   return {
     'src/adapter.ts': adapterSourceTemplate(name),

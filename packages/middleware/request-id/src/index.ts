@@ -1,18 +1,3 @@
-/**
- * @nextrush/request-id
- *
- * Request ID middleware for distributed tracing and request correlation.
- * Generates unique identifiers using crypto.randomUUID() for each request.
- *
- * Features:
- * - Cryptographically secure UUID generation
- * - Incoming ID validation to prevent header injection
- * - Correlation and Trace ID variants
- * - Multi-runtime: Node.js, Bun, Deno, Cloudflare Workers
- *
- * @packageDocumentation
- */
-
 export type {
     CorrelationIdOptions,
     IdGenerator,

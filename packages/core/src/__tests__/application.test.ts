@@ -1,13 +1,8 @@
-/**
- * @nextrush/core - Application Tests
- */
-
 import type { Container, Extension, ExtensionContext, Middleware, Router } from '@nextrush/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Application, createApp } from '../application';
 import { createMockContext } from './_shared/create-mock-context';
 
-/** Build a minimal valid extension for tests. */
 function makeExtension(name: string, over: Partial<Extension> = {}): Extension {
   return { name, setup: vi.fn(), ...over };
 }
@@ -56,8 +51,6 @@ describe('Application', () => {
       expect(() => createApp({ proxy: 0 })).toThrow(/proxy: false/);
     });
   });
-
-  // Boot-time production security audit (task 8.1/8.2, security-boundaries)
 
   describe('ready() — production security audit', () => {
     function taggedMiddleware(
@@ -156,8 +149,6 @@ describe('Application', () => {
     });
   });
 
-  // Extension model
-
   describe('extend()', () => {
     it('should register an extension and return this for chaining', () => {
       const ext = makeExtension('a');
@@ -184,9 +175,6 @@ describe('Application', () => {
     });
 
     it('should infer the decorated property on app WITHOUT a cast, from a generic Extension<T>', async () => {
-      // A typed extension declares what it decorates via Extension<T>'s type
-      // parameter. extend()'s return type merges T into `this` — no
-      // `declare module` augmentation, no manual cast, required.
       interface Bus {
         emit(event: string): void;
       }
@@ -199,7 +187,6 @@ describe('Application', () => {
       const extended = app.extend(typedExt);
       await extended.ready();
 
-      // No cast: `extended.bus` must be statically known as `Bus`.
       extended.bus.emit('probe');
       expect(bus.emit).toHaveBeenCalledWith('probe');
     });
@@ -274,10 +261,6 @@ describe('Application', () => {
     });
 
     it('should throw a distinct error when needs references a name that is never registered at all', async () => {
-      // 'ghost' is never registered as any extension's name anywhere — this is a
-      // genuinely missing dependency, not just an ordering mistake, and should be
-      // diagnosable as such rather than reusing the "wasn't registered before it"
-      // wording that also covers the (recoverable) wrong-order case.
       app.extend(makeExtension('db', { needs: ['ghost'] }));
 
       await expect(app.ready()).rejects.toThrow(
@@ -287,7 +270,7 @@ describe('Application', () => {
 
     it('should assert declared needs are registered before the dependent', async () => {
       app.extend(makeExtension('db', { needs: ['events'] }));
-      app.extend(makeExtension('events')); // registered, but too late — after "db"
+      app.extend(makeExtension('events'));
 
       await expect(app.ready()).rejects.toThrow(
         'Extension "db" needs "events", but "events" was not registered before it.'
@@ -306,7 +289,6 @@ describe('Application', () => {
     });
 
     it('should satisfy a diamond dependency (two extensions sharing one prerequisite)', async () => {
-      // A (base) <- B needs [A], C needs [A] <- D needs [B, C]
       const order: string[] = [];
       app.extend(makeExtension('a', { setup: () => void order.push('a') }));
       app.extend(makeExtension('b', { needs: ['a'], setup: () => void order.push('b') }));
@@ -320,15 +302,11 @@ describe('Application', () => {
     });
 
     it('should throw on the specific unmet dependency in a diamond when order is wrong', async () => {
-      // c registered before its shared dependency a — must fail on "a", not silently pass
       app.extend(makeExtension('a', {}));
       app.extend(makeExtension('c', { needs: ['a'] }));
       app.extend(makeExtension('b', { needs: ['x'] }));
-      app.extend(makeExtension('x')); // registered, but too late — after "b" needs it
+      app.extend(makeExtension('x'));
 
-      // c's needs are satisfied (a is registered first); b's are not (x registers
-      // after b, not before) — the thrown message must name the actual unmet
-      // dependency, not just the first extension in the array.
       await expect(app.ready()).rejects.toThrow(
         'Extension "b" needs "x", but "x" was not registered before it.'
       );
@@ -403,7 +381,6 @@ describe('Application', () => {
       });
       loggedApp.extend(makeExtension('forgotten'));
 
-      // Deliberately skip ready() — this is the bug: setup() never runs.
       loggedApp.callback();
 
       expect(warnSpy).toHaveBeenCalledWith(
@@ -472,10 +449,6 @@ describe('Application', () => {
     });
 
     it('routes a synchronously-thrown handler error to the error handler without an async wrapper (F-07)', async () => {
-      // callback()'s returned function must not be an async function itself —
-      // compose() already converts every synchronous middleware throw into a
-      // rejected promise, so callback() only needs to attach a rejection
-      // handler, not wrap the call in its own try/catch.
       const errorSpy = vi.fn();
       const loggedApp = createApp({
         logger: { info: vi.fn(), warn: vi.fn(), error: errorSpy, debug: vi.fn() },
@@ -589,9 +562,6 @@ describe('Application', () => {
       });
       loggedApp.extend(makeExtension('never-booted', { destroy: destroySpy }));
 
-      // Deliberately skip ready() — setup() never ran, but close() still
-      // destroys the extension. This is the close()/callback() lifecycle
-      // asymmetry the audit flagged: only callback() warned before this.
       await loggedApp.close();
 
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('ready()'));
@@ -638,7 +608,6 @@ describe('Application', () => {
 
       await app.close();
 
-      // reverse registration order: c before a; b threw
       expect(order).toEqual(['c', 'a']);
     });
 
@@ -651,13 +620,10 @@ describe('Application', () => {
     });
   });
 
-  // Bounded teardown budget (F-02, D1, RFC-022 / ADR-0012)
-
   describe('close({ timeout }) — bounded teardown budget', () => {
     it('should resolve within the budget when an extension destroy() never resolves, and report it', async () => {
       app.extend(
         makeExtension('hung', {
-          // Never resolves within the test's lifetime — forces the timeout race.
           destroy: () => new Promise<void>(() => undefined),
         })
       );
@@ -667,7 +633,7 @@ describe('Application', () => {
       const errors = await app.close({ timeout: 50 });
       const elapsed = Date.now() - start;
 
-      expect(elapsed).toBeLessThan(1000); // well under an unbounded hang
+      expect(elapsed).toBeLessThan(1000);
       expect(errors).toHaveLength(1);
       expect(errors[0]?.message).toContain('hung');
     });
@@ -681,7 +647,7 @@ describe('Application', () => {
       const errors = await app.close({ timeout: 5000 });
       const elapsed = Date.now() - start;
 
-      expect(elapsed).toBeLessThan(200); // did not wait out the 5s budget
+      expect(elapsed).toBeLessThan(200);
       expect(errors).toEqual([]);
       expect(destroy).toHaveBeenCalled();
     });
@@ -710,9 +676,6 @@ describe('Application', () => {
       expect(destroy).toHaveBeenCalled();
     });
   });
-
-  // Shutdown observability (F-12, RFC-022): a draining state transition and
-  // the teardown outcome must be surfaced, not silent.
 
   describe('shutdown observability (F-12)', () => {
     it('isDraining is false before close() and true once it starts', async () => {
@@ -763,8 +726,6 @@ describe('Application', () => {
     });
   });
 
-  // app.onClose(hook) teardown-registration API (F-07, D3, RFC-022 / ADR-0012)
-
   describe('onClose(hook)', () => {
     it('should run a registered hook during close()', async () => {
       const hook = vi.fn().mockResolvedValue(undefined);
@@ -799,14 +760,11 @@ describe('Application', () => {
 
       const errors = await app.close();
 
-      // reverse of registration order: ext (last registered) first, then
-      // hook-c, then hook-b (throws, isolated), then hook-a — none stranded.
       expect(order).toEqual(['ext', 'hook-c', 'hook-a']);
       expect(errors.some((e) => e.message === 'hook-b boom')).toBe(true);
     });
 
     it('should bound a never-resolving hook by the same close({ timeout }) budget', async () => {
-      // Never resolves within the test's lifetime — forces the timeout race.
       app.onClose(() => new Promise<void>(() => undefined));
       await app.ready();
 
@@ -839,10 +797,6 @@ describe('Application', () => {
 
       await app.close();
 
-      // Registration order was: ext-1, hook-1, ext-2, hook-2. Reverse of that
-      // combined order is: hook-2, ext-2, hook-1, ext-1 — both hooks AND
-      // extensions run under one uniform reverse-of-registration sequence
-      // (RFC-022 §7.3's "flat list of independently-isolated units").
       expect(order).toEqual(['hook-2', 'ext-2', 'hook-1', 'ext-1']);
     });
 
@@ -851,9 +805,6 @@ describe('Application', () => {
       const closePromise = app.close();
       const hook = vi.fn();
 
-      // Registering after close() has already begun is documented as
-      // "not run in that shutdown" (RFC-022 §8.6) — no throw, just a no-op
-      // for the in-flight shutdown.
       expect(() => {
         app.onClose(hook);
       }).not.toThrow();

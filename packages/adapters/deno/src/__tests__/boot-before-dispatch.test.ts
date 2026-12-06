@@ -1,16 +1,3 @@
-/**
- * @nextrush/adapter-deno — the entry point boots before it dispatches.
- *
- * @remarks
- * `Deno.serve({ handler: createHandler(app) })` is the documented Web form with
- * no explicit boot, but `createHandler` used to snapshot the middleware stack at
- * construction time. Anything boot contributes — the application's own router
- * and extension-registered middleware — was therefore missing, so every declared
- * route answered an empty 200. These tests drive the handler directly, without a
- * prior `ready()`, and assert both halves: the request routes, and boot happens
- * exactly once, on the first request only.
- */
-
 import { createApp, type Application } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import type { ExtensionContext } from '@nextrush/types';
@@ -23,17 +10,14 @@ function makeRequest(path = '/'): Request {
   return new Request(`http://localhost${path}`);
 }
 
-/** An application with one declared route and no prior `ready()`. */
 function appWithDeclaredRoute(): { app: Application; ready: ReturnType<typeof vi.spyOn> } {
   const app = createApp({ router: createRouter() });
   app.get('/', (ctx) => {
     ctx.json({ ok: 1 });
   });
-  // Observes the real boot without replacing it.
   return { app, ready: vi.spyOn(app, 'ready') };
 }
 
-/** An application whose only responder comes from an extension — that is, from boot. */
 function appWithBootRoute(): { app: Application; setup: ReturnType<typeof vi.fn> } {
   const app = createApp();
   const setup = vi.fn((ctx: ExtensionContext) => {
@@ -109,7 +93,6 @@ describe('deno createHandler without an explicit ready()', () => {
 
     expect((await handler(makeRequest(), info)).status).toBe(200);
 
-    // A second boot attempt would reject; a steady-state request must not make one.
     vi.spyOn(app, 'ready').mockRejectedValue(new Error('ready() must not be called again'));
 
     expect((await handler(makeRequest(), info)).status).toBe(200);

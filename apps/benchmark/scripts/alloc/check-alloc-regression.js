@@ -1,19 +1,5 @@
 #!/usr/bin/env node
 
-/**
- * Tight allocation-regression gate — compares freshly-measured `*-alloc.js`
- * harness output against a committed baseline and fails (exit 1) if any
- * metric's mean increased beyond a near-zero tolerance (design.md: bytes-
- * per-request has `cv≈0`, so any real increase is a genuine regression, not
- * CI-runner noise — the counterpart to `check-regression.js`'s loose
- * throughput gate).
- *
- * Usage:
- *   node scripts/alloc/check-alloc-regression.js --harness handler-alloc
- *   node scripts/alloc/check-alloc-regression.js --harness handler-alloc --tolerance 0.03
- *   node scripts/alloc/check-alloc-regression.js --baseline-file <path> --latest-file <path>
- */
-
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 

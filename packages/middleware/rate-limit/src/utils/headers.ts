@@ -1,10 +1,6 @@
 import { hdrBit, SET_TRUSTED_HEADERS, type Context } from '@nextrush/types';
 import type { RateLimitInfo } from '../types';
 
-/**
- * Standard RateLimit header names (IETF draft)
- * @see https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/
- */
 export const STANDARD_HEADERS = {
   LIMIT: 'RateLimit-Limit',
   REMAINING: 'RateLimit-Remaining',
@@ -12,9 +8,6 @@ export const STANDARD_HEADERS = {
   POLICY: 'RateLimit-Policy',
 } as const;
 
-/**
- * Legacy X-RateLimit header names (widely used)
- */
 export const LEGACY_HEADERS = {
   LIMIT: 'X-RateLimit-Limit',
   REMAINING: 'X-RateLimit-Remaining',

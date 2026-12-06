@@ -1,15 +1,3 @@
-/**
- * @nextrush/form-data - Streaming Multipart Parser
- *
- * Zero-dependency multipart/form-data parser built on Web Streams API.
- * Works on Node.js, Bun, Deno, and Edge runtimes.
- *
- * Implements RFC 7578 boundary parsing using Boyer-Moore-Horspool
- * byte scanning on Uint8Array — no Node.js-specific APIs.
- *
- * @packageDocumentation
- */
-
 import {
   DEFAULT_MAX_BODY_SIZE,
   DEFAULT_MAX_FIELD_NAME_SIZE,

@@ -1,30 +1,15 @@
-/**
- * @nextrush/csrf - Constants
- *
- * @packageDocumentation
- */
-
-
-/** Default cookie name. Uses __Host- prefix for origin-locked security. */
 export const DEFAULT_COOKIE_NAME = '__Host-csrf';
 
-/** Default random value size in bytes (256 bits of entropy). */
 export const DEFAULT_TOKEN_SIZE = 32;
 
-/** Default HTTP methods exempt from CSRF protection. */
 export const DEFAULT_IGNORED_METHODS = ['GET', 'HEAD', 'OPTIONS', 'TRACE'] as const;
 
-/** Separator between HMAC hash and random value in the token string. */
 export const TOKEN_SEPARATOR = '.';
 
-
-/** Default header name for CSRF token submission. */
 export const CSRF_HEADER = 'x-csrf-token';
 
-/** Alternative header name (Angular convention). */
 export const XSRF_HEADER = 'x-xsrf-token';
 
-/** Default body/query field name for CSRF token. */
 export const CSRF_FIELD = '_csrf';
 
 

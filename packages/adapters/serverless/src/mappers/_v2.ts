@@ -1,15 +1,3 @@
-/**
- * @nextrush/adapter-serverless - Shared API Gateway v2 payload-format core.
- *
- * AWS Lambda Function URL and API Gateway v2 (HTTP API) both use payload
- * format 2.0. The event↔Request/Response translation is identical; only the
- * mapper `name` differs. This module owns that shared logic so the two mappers
- * cannot drift.
- *
- * @packageDocumentation
- */
-
-/** API Gateway v2 / Lambda Function URL event (payload format 2.0). */
 export interface ApiGatewayV2Event {
   version?: string;
   rawPath?: string;
@@ -21,7 +9,6 @@ export interface ApiGatewayV2Event {
   isBase64Encoded?: boolean;
 }
 
-/** API Gateway v2 / Lambda Function URL result (payload format 2.0). */
 export interface ApiGatewayV2Result {
   statusCode: number;
   headers: Record<string, string>;

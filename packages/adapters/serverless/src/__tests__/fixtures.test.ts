@@ -1,14 +1,3 @@
-/**
- * Full-chain golden-fixture conformance (spec: serverless-adapter — end-to-end
- * platform integration fixtures).
- *
- * For each provider: load `fixtures/<provider>/event.json`, run it through the
- * real mapper + a canonical app, and assert the produced platform result matches
- * `fixtures/<provider>/expected-result.json`. Exercises the full chain
- * `Platform Event → mapper → app.callback() → Response → mapper → result`, not
- * just an isolated Request→Response unit.
- */
-
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +32,6 @@ function readFixture(provider: string, name: string): Record<string, unknown> {
   return JSON.parse(readFileSync(join(fixturesDir, provider, name), 'utf8')) as Record<string, unknown>;
 }
 
-/** Canonical app: echoes the mapped method/path/query so the chain is observable. */
 function canonicalApp(): ReturnType<typeof createApp> {
   const app = createApp();
   app.use((ctx) => {

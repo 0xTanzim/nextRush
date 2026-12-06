@@ -1,10 +1,3 @@
-/**
- * @nextrush/errors - Audit Remediation Tests
- *
- * Covers audit findings E-2 (cause serialization), E-3/E-4 (factory↔class code
- * consistency + central registry), and E-6 (immutability).
- */
-
 import { describe, expect, it } from 'vitest';
 import { HttpError, NextRushError } from '../base';
 import { ERROR_CODES, codeForStatus } from '../codes';
@@ -38,7 +31,6 @@ describe('E-3: createError returns the correctly-coded typed class', () => {
   it('createError(status).code equals the direct class code for every registry status', () => {
     for (const key of Object.keys(ERROR_CODES)) {
       const status = Number(key);
-      // 405 has a divergent constructor signature; asserted separately.
       if (status === 405) continue;
       expect(createError(status).code).toBe(ERROR_CODES[status]);
     }
@@ -76,7 +68,6 @@ describe('E-2: cause is serialized for exposed errors', () => {
   it('propagates cause to the native Error so runtime tooling sees the chain', () => {
     const cause = new Error('root');
     const error = new BadRequestError('bad', { cause });
-    // Native Error.cause must be the same reference.
     expect((error as Error).cause).toBe(cause);
   });
 

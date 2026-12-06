@@ -1,16 +1,3 @@
-/**
- * NextRush v3 Middleware Integration Tests
- *
- * Tests for middleware packages working together:
- * - Body Parser + Router
- * - CORS + Application
- * - Helmet + Application
- * - Compression + Router
- * - Multiple middleware composition
- *
- * @packageDocumentation
- */
-
 import type {
     BodySource,
     Context,
@@ -31,7 +18,6 @@ import { compression, deflate, gzip } from '@nextrush/compression';
 import { cors, devCors, strictCors } from '@nextrush/cors';
 import { errorHandler, notFoundHandler } from '@nextrush/errors';
 import { devHelmet, helmet, strictHelmet } from '@nextrush/helmet';
-
 
 interface MockContextOptions {
   method?: string;
@@ -104,8 +90,6 @@ function createMockContext(options: MockContextOptions = {}): Context & {
   const mockBodySource = createMockBodySource(body, bodyText);
   const mockRaw: RawHttp = { req: {} as never, res: {} as never };
 
-  // Inert cookies capability — the tests here never touch cookies; the real
-  // context carries UNINITIALIZED_COOKIES until the `cookies()` middleware runs.
   const mockCookies: CookieCapability = {
     get: () => undefined,
     set: () => {},
@@ -213,7 +197,6 @@ function createMockContext(options: MockContextOptions = {}): Context & {
   };
 }
 
-
 describe('Body Parser Middleware Integration', () => {
   describe('JSON Parser', () => {
     it('should parse JSON body and make it available to route handler', async () => {
@@ -286,7 +269,6 @@ describe('Body Parser Middleware Integration', () => {
   });
 });
 
-
 describe('CORS Middleware Integration', () => {
   describe('Basic CORS', () => {
     it('should add CORS headers to response', async () => {
@@ -355,7 +337,6 @@ describe('CORS Middleware Integration', () => {
   });
 });
 
-
 describe('Helmet Middleware Integration', () => {
   describe('Basic Helmet', () => {
     it('should add security headers', async () => {
@@ -400,7 +381,6 @@ describe('Helmet Middleware Integration', () => {
   });
 });
 
-
 describe('Compression Middleware Integration', () => {
   describe('Basic Compression', () => {
     it('should create compression middleware', async () => {
@@ -422,7 +402,7 @@ describe('Compression Middleware Integration', () => {
   describe('Compression Options', () => {
     it('should respect threshold option', async () => {
       const compressionMiddleware = compression({
-        threshold: 1024, // Only compress responses > 1KB
+        threshold: 1024,
       });
 
       expect(typeof compressionMiddleware).toBe('function');
@@ -430,14 +410,13 @@ describe('Compression Middleware Integration', () => {
 
     it('should respect level option', async () => {
       const compressionMiddleware = compression({
-        level: 9, // Maximum compression
+        level: 9,
       });
 
       expect(typeof compressionMiddleware).toBe('function');
     });
   });
 });
-
 
 describe('Error Handler Middleware Integration', () => {
   describe('errorHandler', () => {
@@ -486,7 +465,6 @@ describe('Error Handler Middleware Integration', () => {
   });
 
 });
-
 
 describe('Full Middleware Stack Integration', () => {
   it('should execute middleware in correct order', async () => {
@@ -652,7 +630,6 @@ describe('Full Middleware Stack Integration', () => {
   });
 });
 
-
 describe('Performance Integration', () => {
   it('should handle many concurrent requests', async () => {
     const app = createApp();
@@ -701,7 +678,6 @@ describe('Performance Integration', () => {
 
     const duration = Date.now() - start;
 
-    // Throughput varies by machine; this only guards against hangs/regressions that explode latency.
     expect(duration).toBeLessThan(60_000);
   });
 });

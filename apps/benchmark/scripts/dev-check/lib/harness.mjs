@@ -1,11 +1,3 @@
-// Shared harness for the dev-check stages.
-//
-// Extracted from `check.mjs` so that (a) the orchestrator is a dispatcher rather
-// than the owner of every stage body, and (b) a stage receives one context object
-// instead of reaching into script-level mutable state. The result table, the
-// budget gate, the bundler step, and the child-process helpers all live here;
-// each stage module owns only its own measurement.
-
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

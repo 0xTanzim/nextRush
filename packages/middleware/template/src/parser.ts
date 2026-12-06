@@ -1,22 +1,3 @@
-/**
- * @nextrush/template - Template Parser
- *
- * Tokenizes and parses template strings into an AST for compilation.
- * Supports variables, blocks, partials, comments, and raw output.
- *
- * Syntax:
- * - {{variable}} - Escaped variable
- * - {{{variable}}} or {{& variable}} - Raw (unescaped) variable
- * - {{variable | helper}} - Variable with helper
- * - {{#block}}...{{/block}} - Block helper
- * - {{#if condition}}...{{else}}...{{/if}} - Conditional
- * - {{#each items}}...{{/each}} - Iteration
- * - {{> partial}} - Partial inclusion
- * - {{! comment }} - Comment
- *
- * @packageDocumentation
- */
-
 import type {
   AST,
   ASTNode,
@@ -600,26 +581,12 @@ function parseComment(state: ParserState): CommentNode {
   };
 }
 
-/**
- * Parse a template string into an AST
- *
- * @param source - Template source string
- * @param options - Compile options
- * @returns Parsed AST
- */
 export function parse(source: string, options: CompileOptions = {}): AST {
   const delimiters = options.delimiters ?? [DEFAULT_OPEN, DEFAULT_CLOSE];
   const tokens = tokenize(source, delimiters);
   return parseAST(tokens, source);
 }
 
-/**
- * Validate a template string without fully parsing
- *
- * @param source - Template source string
- * @param options - Compile options
- * @returns True if valid, throws TemplateParseError if invalid
- */
 export function validate(source: string, options: CompileOptions = {}): boolean {
   parse(source, options);
   return true;

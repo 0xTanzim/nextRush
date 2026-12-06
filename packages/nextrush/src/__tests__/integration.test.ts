@@ -1,17 +1,3 @@
-/**
- * NextRush v3 Integration Tests
- *
- * Comprehensive integration tests verifying the full stack:
- * - Core Application + Router
- * - Middleware chain composition
- * - Body parsing + Routing + Response
- * - Security middleware (CORS, Helmet)
- * - Error handling across the stack
- * - State propagation through middleware
- *
- * @packageDocumentation
- */
-
 import type {
     BodySource,
     Context,
@@ -35,7 +21,6 @@ import {
 } from '@nextrush/core';
 import { createRouter, Router } from '@nextrush/router';
 
-
 interface MockContextOptions {
   method?: string;
   path?: string;
@@ -47,9 +32,6 @@ interface MockContextOptions {
   ip?: string;
 }
 
-/**
- * Create a mock BodySource for testing
- */
 function createMockBodySource(body: unknown): BodySource {
   let consumed = false;
 
@@ -84,10 +66,6 @@ function createMockBodySource(body: unknown): BodySource {
   };
 }
 
-/**
- * Create a comprehensive mock Context for testing
- * Implements the full Context interface from @nextrush/types
- */
 function createMockContext(options: MockContextOptions = {}): Context {
   const {
     method = 'GET',
@@ -112,8 +90,6 @@ function createMockContext(options: MockContextOptions = {}): Context {
     res: {} as never,
   };
 
-  // Inert cookies capability — the tests here never touch cookies; the real
-  // context carries UNINITIALIZED_COOKIES until the `cookies()` middleware runs.
   const mockCookies: CookieCapability = {
     get: () => undefined,
     set: () => {},
@@ -218,7 +194,6 @@ interface MockableContext extends Context {
   _getResponseBody: () => unknown;
   _getResponseHeaders: () => Record<string, string>;
 }
-
 
 describe('Core + Router Integration', () => {
   let app: Application;
@@ -370,7 +345,6 @@ describe('Core + Router Integration', () => {
   });
 });
 
-
 describe('Middleware Chain Composition', () => {
   it('should execute middleware in order', async () => {
     const order: number[] = [];
@@ -423,7 +397,7 @@ describe('Middleware Chain Composition', () => {
       if (!ctx.get('authorization')) {
         ctx.status = 401;
         ctx.json({ error: 'Unauthorized' });
-        return; // Short-circuit - don't call next()
+        return;
       }
       await next();
       order.push('auth-end');
@@ -515,7 +489,6 @@ describe('Middleware Chain Composition', () => {
     expect(ctx.json).toHaveBeenCalledWith({ error: 'Something went wrong' });
   });
 });
-
 
 describe('Application Integration', () => {
   let app: Application;
@@ -656,7 +629,6 @@ describe('Application Integration', () => {
   });
 });
 
-
 describe('Full Stack Integration', () => {
   it('should handle complete request/response cycle', async () => {
     const app = createApp();
@@ -698,7 +670,6 @@ describe('Full Stack Integration', () => {
 
     const ctx1 = createMockContext({ method: 'GET', path: '/api/users' });
 
-    // Manually simulate router matching since we're testing app.callback()
     const match1 = router.match('GET', '/api/users');
     if (match1) {
       ctx1.params = match1.params;
@@ -730,10 +701,7 @@ describe('Full Stack Integration', () => {
     const app = createApp();
     const router = createRouter();
 
-    // Simulated body parser middleware
     const bodyParserMiddleware: Middleware = async (_ctx, next) => {
-      // In real scenario, body is parsed from ctx.bodySource
-      // For this test, body is already set in mock
       await next();
     };
 
@@ -794,7 +762,6 @@ describe('Full Stack Integration', () => {
     const app = createApp();
     const router = createRouter();
 
-    // In-memory store for testing
     const store = new Map<string, { id: string; name: string }>();
 
     router.get('/items', (ctx) => {
@@ -901,7 +868,6 @@ describe('Full Stack Integration', () => {
   });
 });
 
-
 describe('Error Handling Integration', () => {
   it('should handle HttpError through the stack', async () => {
     const app = createApp();
@@ -993,8 +959,6 @@ describe('Error Handling Integration', () => {
     await callback(ctx);
 
     expect(ctx.status).toBe(500);
-    // Unified error shape (audit C-1): coded body, but the internal message
-    // ("Database connection failed") is never exposed in production.
     expect(ctx.json).toHaveBeenCalledWith(
       expect.objectContaining({
         message: 'Internal Server Error',
@@ -1008,7 +972,6 @@ describe('Error Handling Integration', () => {
     consoleSpy.mockRestore();
   });
 });
-
 
 describe('State Management', () => {
   it('should isolate state between requests', async () => {
@@ -1073,7 +1036,6 @@ describe('State Management', () => {
   });
 });
 
-
 describe('Response Methods Integration', () => {
   it('should set correct content-type for json()', async () => {
     const app = createApp();
@@ -1124,7 +1086,6 @@ describe('Response Methods Integration', () => {
     expect(headers.location).toBe('/new-location');
   });
 });
-
 
 describe('Concurrent Request Handling', () => {
   it('should handle multiple concurrent requests', async () => {

@@ -1,19 +1,6 @@
-/**
- * @nextrush/core - Shared mock Context factory for tests
- *
- * Consolidates what were 3 independently hand-rolled createMockContext()
- * implementations (application.test.ts, route.test.ts, middleware.test.ts)
- * into one source of truth. They had already drifted apart once this
- * session — missing the signal/sendStream/stream/sse/ndjson members added
- * by a later Context revision — and only a forced full-graph typecheck
- * caught it. A single factory means a future Context change needs fixing
- * in one place, not silently re-diverging across files again.
- */
-
 import type { Context } from '@nextrush/types';
 import { vi } from 'vitest';
 
-/** Build a minimal, fully Context-shaped mock for unit tests. */
 export function createMockContext(overrides: Partial<Context> = {}): Context {
   return {
     method: 'GET',

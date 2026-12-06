@@ -1,12 +1,3 @@
-/**
- * P1-3b (report/dx-review-serverless-edge-adapters.md): when the framework's
- * own timeout fires (a 504), the error log should name the effective timeout
- * value AND its source (an explicit `options.timeout` vs. the
- * `DEFAULT_EDGE_TIMEOUT_MS` fallback) — today a 504 gives no indication of
- * which timeout fired or why, forcing a developer to go read the adapter's
- * source to find out.
- */
-
 import { createApp } from '@nextrush/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFetchHandler, DEFAULT_EDGE_TIMEOUT_MS } from '../adapter';
@@ -33,7 +24,7 @@ describe('timeout attribution on the 504 path (P1-3b)', () => {
   it('logs the effective value and "default" as the source when no explicit timeout was passed', async () => {
     const app = neverSettlingApp();
     const warnSpy = vi.spyOn(app.logger, 'warn').mockImplementation(() => undefined);
-    const handler = createFetchHandler(app, {}); // no explicit timeout -> DEFAULT_EDGE_TIMEOUT_MS
+    const handler = createFetchHandler(app, {});
 
     const resPromise = handler(new Request('http://localhost/'));
     await vi.advanceTimersByTimeAsync(DEFAULT_EDGE_TIMEOUT_MS);

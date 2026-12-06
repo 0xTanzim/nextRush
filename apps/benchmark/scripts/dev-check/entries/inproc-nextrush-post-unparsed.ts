@@ -1,8 +1,3 @@
-// Per-request cost of a POST whose body is consumed but not parsed, NO network.
-// The parser-cost counterpart of `inproc-nextrush-post`: same request bytes,
-// same response, same body read — the only difference is the missing parse.
-// The row exercises the adapter this runtime ships (printed as ADAPTER/RUNTIME).
-// Env: N (iterations), HEADERS (0|4|12 request headers), BODY_BYTES (payload size).
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { prepare, runInproc, statusOf } from './_inproc-adapter';

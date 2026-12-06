@@ -1,27 +1,10 @@
-/**
- * @nextrush/router - Segment Trie Node
- *
- * Internal segment trie implementation for high-performance route matching.
- * Segments are split by `/` and matched one trie level per segment for O(k)
- * lookups where k is path length.
- *
- * @packageDocumentation
- * @internal
- */
-
 import type { Context, HttpMethod, Middleware, RouteHandler, RouteMetadata } from '@nextrush/types';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } from '@nextrush/types';
 import { settleHandlerReturn } from './settle';
 
-/**
- * Node type constants (Smi-safe plain object instead of `const enum` for portable bundling).
- */
 export const NodeType = {
-  /** Static path segment: /users */
   STATIC: 0,
-  /** Named parameter: /:id */
   PARAM: 1,
-  /** Wildcard: /* */
   WILDCARD: 2,
 } as const;
 
@@ -58,66 +41,29 @@ export function methodToId(method: string): number {
 export interface TrieNode {
   segment: string;
   type: NodeType;
-  /** Static child nodes keyed by whole path segment (e.g. `users`), not the first character */
   children: Map<string, TrieNode>;
-  /** Parameter name if this is a param node */
   paramName?: string;
-  /** Handlers keyed by HTTP method */
   handlers: Map<HttpMethod, HandlerEntry>;
-  /** Direct monomorphic GET slot avoiding Map lookup on the 90% route path. */
   getEntry?: HandlerEntry;
-  /** Direct monomorphic POST slot avoiding Map lookup on POST param/trie routes. */
   postEntry?: HandlerEntry;
   wildcardChild?: TrieNode;
   paramChild?: TrieNode;
-  /** Subtree remaining-depth bitmask (bits 0..27 exact, BIT_WILDCARD, BIT_DEEP). -1 disables pruning. */
   depthMask?: number;
 }
 
-/**
- * Handler entry with middleware and pre-compiled executor
- */
 export interface HandlerEntry {
   handler: RouteHandler;
   middleware: Middleware[];
-  /** Pre-compiled executor for fast dispatch (no closure per request) */
   executor?: (ctx: Context) => Promise<void>;
-  /** Direct zero-middleware route executor skipping `setNext` when no downstream next exists (`@internal`). */
   directSyncHandler?: RouteHandler;
-  /**
-   * `true` only for a `HEAD` entry derived from a `GET` registration
-   * (RFC 9110 §9.3.2). A derived entry is replaced by an explicit `HEAD`
-   * registration instead of reporting a route conflict, is absent from
-   * `getRoutes()`, and is skipped when copying routes into a parent router —
-   * which re-derives it from the `GET` it copies.
-   */
   autoHead: boolean;
-  /**
-   * Merged route metadata (from `validate()`, `endpoint()`, etc.), retained on
-   * the entry so a parent router's `copyRoutes()` can re-emit it when this
-   * route is copied by `mount()`. Registration-time state only — request
-   * dispatch never reads it. `undefined` for metadata-free routes.
-   */
   metadata?: RouteMetadata;
 }
 
-/**
- * Method-nested static-route fast-path map (HP-9): the OUTER map selects an
- * inner map by HTTP method, the INNER map probes by the trailing-slash-
- * normalized path. This replaces the former `Map<"METHOD path", HandlerEntry>`
- * so a static lookup no longer builds a `` `${method} ${path}` `` key string per
- * request — it selects the inner map by `method` and probes by the raw path.
- */
 export type StaticRouteMap = Map<HttpMethod, Map<string, HandlerEntry>>;
 
-/**
- * No-op next function - reusable, zero allocation
- * Reuses the canonical resolved Promise from @nextrush/types to avoid per-call allocation
- * @internal
- */
 export const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
 
-/** Invoke a matched route's compiled executor or raw handler. */
 export function invokeRouteEntry(
   ctx: Context,
   entry: Pick<HandlerEntry, 'executor' | 'handler' | 'directSyncHandler'>,
@@ -174,23 +120,16 @@ function invokeRouteHandler(
   }
 }
 
-/**
- * Compile an executor for a route handler with middleware
- * This creates the executor ONCE at registration time, not per-request
- * @internal
- */
 export function compileExecutor(
   handler: RouteHandler,
   middleware: Middleware[]
 ): (ctx: Context) => Promise<void> {
   const len = middleware.length;
 
-  // FAST PATH: No middleware — direct handler call, no extra async frame (NF-1).
   if (len === 0) {
     return (ctx: Context): Promise<void> => invokeRouteHandler(ctx, handler, true);
   }
 
-  // Flat single-cursor executor for len >= 1 (one closure per request instead of N+1 closures).
   const mws = [...middleware];
   return function compiledRouteExecutor(ctx: Context): Promise<void> {
     let idx = 0;
@@ -227,7 +166,6 @@ export function compileExecutor(
   };
 }
 
-/** A Promise or a non-Promise thenable — both must be awaited before settlement. */
 function isThenable(value: unknown): value is PromiseLike<unknown> {
   return (
     typeof value === 'object' &&
@@ -250,11 +188,6 @@ export function createNode(
   };
 }
 
-/**
- * Reset a trie node to its empty state — clears children/handlers and drops the
- * param/wildcard branches. Used by `Router.reset()` for test isolation and
- * hot-reload re-registration.
- */
 export function clearNode(node: TrieNode): void {
   node.children.clear();
   node.handlers.clear();
@@ -265,13 +198,6 @@ export function clearNode(node: TrieNode): void {
   node.depthMask = -1;
 }
 
-/**
- * Parse path segments
- * Splits path into segments and identifies param/wildcard types
- *
- * @param path - Route path to parse
- * @param caseSensitive - If false, lowercase static segments for case-insensitive matching
- */
 export function parseSegments(path: string, caseSensitive = true): ParsedSegment[] {
   const normalized = path.startsWith('/') ? path.slice(1) : path;
   if (normalized === '') return [];
@@ -283,7 +209,7 @@ export function parseSegments(path: string, caseSensitive = true): ParsedSegment
     if (part.startsWith(':')) {
       const paramName = part.slice(1);
       segments.push({
-        segment: part, // Preserve original case — param nodes match any segment
+        segment: part,
         type: NodeType.PARAM,
         paramName,
       });
@@ -292,7 +218,7 @@ export function parseSegments(path: string, caseSensitive = true): ParsedSegment
         segment: '*',
         type: NodeType.WILDCARD,
       });
-      break; // Wildcard must be last
+      break;
     } else {
       segments.push({
         segment: caseSensitive ? part : part.toLowerCase(),

@@ -1,7 +1,3 @@
-/**
- * @nextrush/errors - Validation Error Tests
- */
-
 import { describe, expect, it } from 'vitest';
 import { NextRushError } from '../base';
 import {

@@ -1,18 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
-/**
- * Install-graph test (openspec/changes/framework-composition-integrity, capability:
- * framework-composition, requirement "The advertised functional footprint matches the
- * functional install graph").
- *
- * A functional-only `pnpm add nextrush` must not resolve the class/DI stack, nor
- * `@nextrush/adapter-nextjs`/`next` (RFC-024 §4.1 G8). The `.` entry's runtime import graph
- * never loads any of these (see create-app-container.test.ts's "does not statically import
- * @nextrush/di" assertion) — this test locks the MANIFEST side of that promise: every one of
- * these must be an optional peer dependency, never a hard dependency, so a functional install's
- * resolved tree excludes them.
- */
 describe('functional install footprint (manifest-level)', () => {
   it('does not declare @nextrush/class, @nextrush/di, @nextrush/adapter-nextjs, or reflect-metadata as hard dependencies', async () => {
     const pkgJsonUrl = new URL('../../package.json', import.meta.url);

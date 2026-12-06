@@ -1,12 +1,3 @@
-/**
- * @nextrush/csrf - Boot-time security audit contribution (task 8.1/8.2)
- *
- * `csrf()` tags its `protect` middleware with a {@link SECURITY_AUDIT} check
- * so `Application.ready()` warns, in production, when `cookie.secure: false`
- * is explicitly configured — the one CSRF cookie attribute that is a static,
- * boot-inspectable boolean (unlike `@nextrush/cookies`' per-request
- * `secure: 'auto'` resolution, which has nothing static to audit).
- */
 import { describe, expect, it } from 'vitest';
 import { SECURITY_AUDIT, type SecurityAuditCheck } from '@nextrush/types';
 import { csrf } from '../middleware';

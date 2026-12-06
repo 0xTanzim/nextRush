@@ -1,9 +1,3 @@
-/**
- * @nextrush/stream - Server-Sent Events wire formatting
- *
- * @packageDocumentation
- */
-
 import type { SSEEvent } from '@nextrush/types';
 
 /**

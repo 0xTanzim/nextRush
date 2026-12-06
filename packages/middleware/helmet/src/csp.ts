@@ -1,12 +1,3 @@
-/**
- * @nextrush/helmet - CSP Header Builder
- *
- * Build Content Security Policy headers with validation and sanitization.
- * Supports nonce generation, hash-based integrity, and security analysis.
- *
- * @packageDocumentation
- */
-
 import { DEFAULT_CSP_DIRECTIVES, STRICT_CSP_DIRECTIVES } from './constants.js';
 import { generateNonce } from './nonce.js';
 import type {
@@ -17,22 +8,6 @@ import type {
 } from './types.js';
 import { analyzeCspSecurity, sanitizeCspValue } from './validation.js';
 
-/**
- * Build a CSP header value from directives.
- *
- * @param directives - CSP directives object
- * @returns Formatted CSP header string
- *
- * @example
- * ```typescript
- * const csp = buildCspHeader({
- *   'default-src': ["'self'"],
- *   'script-src': ["'self'", 'cdn.example.com'],
- *   'upgrade-insecure-requests': true
- * });
- * // "default-src 'self'; script-src 'self' cdn.example.com; upgrade-insecure-requests"
- * ```
- */
 export function buildCspHeader(directives: ContentSecurityPolicyDirectives): string {
   const parts: string[] = [];
 
@@ -62,20 +37,6 @@ export function buildCspHeader(directives: ContentSecurityPolicyDirectives): str
   return parts.join('; ');
 }
 
-/**
- * CSP header builder with fluent API.
- *
- * @example
- * ```typescript
- * const csp = new CspBuilder()
- *   .defaultSrc("'self'")
- *   .scriptSrc("'self'", 'cdn.example.com')
- *   .styleSrc("'self'", "'unsafe-inline'")
- *   .imgSrc("'self'", 'data:', 'https:')
- *   .upgradeInsecureRequests()
- *   .build();
- * ```
- */
 export class CspBuilder {
   private directives: ContentSecurityPolicyDirectives = {};
   private _reportOnly = false;
@@ -245,13 +206,6 @@ export function createCspBuilder(): CspBuilder {
   return new CspBuilder();
 }
 
-/**
- * Build CSP options with nonce support.
- *
- * @param options - CSP options with nonce configuration
- * @param requestNonce - Pre-generated nonce for this request (optional)
- * @returns Built CSP options and nonce value
- */
 export function buildCspWithNonce(
   options: CspWithNonceOptions,
   requestNonce?: string

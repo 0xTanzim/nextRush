@@ -1,11 +1,3 @@
-/**
- * @nextrush/body-parser - Text Parser
- *
- * Parse plain text request bodies.
- *
- * @packageDocumentation
- */
-
 import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
 import {
@@ -28,11 +20,6 @@ import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
 import { readBody, readBodyText, readBodyTextMapped } from './reader.js';
 
-/**
- * The text parser's halves: middleware, single-hop deliver, and bare read.
- *
- * @internal
- */
 export interface TextParserParts {
   readonly middleware: Middleware;
   readonly read: (
@@ -46,11 +33,6 @@ export interface TextParserParts {
   ) => Promise<void>;
 }
 
-/**
- * Create the text parser's middleware and its read/deliver helpers.
- *
- * @internal
- */
 export function createTextParser(options: TextOptions = {}): TextParserParts {
   assertOptionKeys(options, ALLOWED_TEXT_KEYS, 'text');
   const {
@@ -134,36 +116,6 @@ export function createTextParser(options: TextOptions = {}): TextParserParts {
   return { middleware, read, deliver };
 }
 
-/**
- * Create text body parser middleware.
- *
- * Parses incoming requests with `text/*` content type
- * and sets `ctx.body` to the parsed string.
- *
- * @param options - Parser configuration
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { text } from '@nextrush/body-parser';
- *
- * const app = createApp();
- *
- * // Parse plain text
- * app.use(text());
- *
- * // Parse with custom types
- * app.use(text({
- *   type: ['text/plain', 'text/html', 'text/xml'],
- *   limit: '5mb',
- * }));
- *
- * app.post('/webhook', async (ctx) => {
- *   const payload = ctx.body; // string
- * });
- * ```
- */
 export function text(options: TextOptions = {}): Middleware {
   return createTextParser(options).middleware;
 }

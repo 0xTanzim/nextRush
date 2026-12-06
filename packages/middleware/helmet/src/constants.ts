@@ -1,16 +1,5 @@
-/**
- * @nextrush/helmet - Constants
- *
- * Header names, default values, and security constants.
- *
- * @packageDocumentation
- */
-
 import type { ContentSecurityPolicyDirectives, CspDirectiveName } from './types.js';
 
-/**
- * Security header names used by Helmet.
- */
 export const HEADERS = {
   CSP: 'Content-Security-Policy',
   CSP_REPORT_ONLY: 'Content-Security-Policy-Report-Only',
@@ -32,25 +21,12 @@ export const HEADERS = {
   X_POWERED_BY: 'X-Powered-By',
 } as const;
 
-/**
- * Default HSTS max-age in seconds (180 days).
- */
 export const DEFAULT_HSTS_MAX_AGE = 15552000;
 
-/**
- * Recommended HSTS max-age for production (1 year).
- */
 export const RECOMMENDED_HSTS_MAX_AGE = 31536000;
 
-/**
- * Minimum HSTS max-age for preload eligibility (1 year).
- */
 export const MIN_HSTS_PRELOAD_MAX_AGE = 31536000;
 
-/**
- * Default Content Security Policy directives.
- * Follows OWASP recommendations with secure defaults.
- */
 export const DEFAULT_CSP_DIRECTIVES: ContentSecurityPolicyDirectives = {
   'default-src': ["'self'"],
   'base-uri': ["'self'"],
@@ -65,9 +41,6 @@ export const DEFAULT_CSP_DIRECTIVES: ContentSecurityPolicyDirectives = {
   'upgrade-insecure-requests': true,
 };
 
-/**
- * Strict CSP directives for maximum security.
- */
 export const STRICT_CSP_DIRECTIVES: ContentSecurityPolicyDirectives = {
   'default-src': ["'none'"],
   'base-uri': ["'self'"],
@@ -84,9 +57,6 @@ export const STRICT_CSP_DIRECTIVES: ContentSecurityPolicyDirectives = {
   'block-all-mixed-content': true,
 };
 
-/**
- * All valid CSP directive names.
- */
 export const VALID_CSP_DIRECTIVES: readonly CspDirectiveName[] = [
   'default-src',
   'script-src',
@@ -118,17 +88,11 @@ export const VALID_CSP_DIRECTIVES: readonly CspDirectiveName[] = [
   'report-to',
 ];
 
-/**
- * CSP directives that are boolean (no value list).
- */
 export const BOOLEAN_CSP_DIRECTIVES = [
   'block-all-mixed-content',
   'upgrade-insecure-requests',
 ] as const;
 
-/**
- * Unsafe CSP values that should trigger warnings.
- */
 export const UNSAFE_CSP_VALUES = [
   "'unsafe-inline'",
   "'unsafe-eval'",
@@ -136,17 +100,8 @@ export const UNSAFE_CSP_VALUES = [
   '*',
 ] as const;
 
-/**
- * Characters that are not allowed in CSP values (prevent header injection).
- */
 export const CSP_FORBIDDEN_CHARS = /[;\n\r]/;
 
-/**
- * Pattern for valid nonce format.
- */
 export const NONCE_PATTERN = /^[A-Za-z0-9+/]+=*$/;
 
-/**
- * Pattern for valid hash format.
- */
 export const HASH_PATTERN = /^'sha(256|384|512)-[A-Za-z0-9+/]+=*'$/;

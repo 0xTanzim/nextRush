@@ -1,5 +1,3 @@
-/** @nextrush/runtime - BodySource Tests */
-
 import { describe, expect, it, vi } from 'vitest';
 import {
   BodyConsumedError,
@@ -122,7 +120,6 @@ describe('BodySource', () => {
       });
 
       const source = new WebBodySource(request);
-      // Note: Content-Length may or may not be set depending on Request implementation
       expect(source.contentLength === undefined || typeof source.contentLength === 'number').toBe(
         true
       );
@@ -150,10 +147,8 @@ describe('BodySource', () => {
 
       const source = new WebBodySource(request);
 
-      // First read
       const buffer1 = await source.buffer();
 
-      // Second read should return cached value
       const buffer2 = await source.buffer();
 
       expect(buffer1).toEqual(buffer2);
@@ -167,7 +162,6 @@ describe('BodySource', () => {
 
       const source = new WebBodySource(request);
 
-      // Consume via stream (no cache)
       source.stream();
 
       await expect(source.buffer()).rejects.toThrow(BodyConsumedError);
@@ -347,7 +341,6 @@ describe('BodySource', () => {
     });
 
     it('should reject body without Content-Length that exceeds limit during streaming', async () => {
-      // Simulate a streamed body without Content-Length pre-check
       const chunks = ['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee'];
       const stream = new ReadableStream({
         start(controller) {
@@ -391,7 +384,6 @@ interface FakeRequestOptions {
   arrayBuffer?: () => Promise<ArrayBuffer>;
 }
 
-/** Minimal Request stand-in: only the surfaces `WebBodySource` touches. */
 function fakeRequest(options: FakeRequestOptions = {}): Request {
   return {
     headers: new Headers(options.headers ?? {}),
@@ -404,7 +396,6 @@ function fakeRequest(options: FakeRequestOptions = {}): Request {
   } as unknown as Request;
 }
 
-/** A reader whose `read()` yields the given chunks once, then completes. */
 function chunkedBody(chunks: string[]): unknown {
   let index = 0;
   return {

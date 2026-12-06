@@ -1,13 +1,3 @@
-/**
- * @nextrush/body-parser - the unparsed-content-type policy
- *
- * An unmatched `Content-Type` used to be ignored silently: a `POST` with
- * `Content-Type: application/xml` answered 200 with `ctx.body === undefined`, so
- * a handler that forgot to check, or a validator downstream, reported the wrong
- * problem. `multipart/*` already rejected; the policy makes the rest of that
- * behaviour explicit without changing today's default.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { bodyParser, type BodyParserContext } from '../index';
 

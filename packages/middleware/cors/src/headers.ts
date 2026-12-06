@@ -1,58 +1,15 @@
-/**
- * @nextrush/cors - Header utilities
- *
- * Utilities for manipulating CORS-related HTTP headers.
- * Handles header normalization, Vary management, and header construction.
- *
- * @packageDocumentation
- */
-
 import type { Context } from '@nextrush/types';
 import { VARY_HEADER } from './constants.js';
 
-/**
- * Per-context tracker for Vary header values.
- * Uses WeakMap so context objects can be garbage collected normally.
- * This avoids reading response headers via ctx.get() (which reads request headers).
- */
 export const VARY_SLOT = Symbol('nextrush.vary');
 const PREFLIGHT_VARY_VALUE = 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers';
 type VaryCarrier = Context & { [VARY_SLOT]?: string | Set<string> };
 
-/**
- * Normalize header list to comma-separated string.
- *
- * @param headers - Header(s) to normalize
- * @returns Comma-separated string or undefined
- *
- * @example
- * ```typescript
- * normalizeHeaders(['Content-Type', 'Authorization']) // 'Content-Type,Authorization'
- * normalizeHeaders('Content-Type') // 'Content-Type'
- * normalizeHeaders(undefined) // undefined
- * ```
- */
 export function normalizeHeaders(headers: string | string[] | undefined): string | undefined {
   if (!headers) return undefined;
   return Array.isArray(headers) ? headers.join(',') : headers;
 }
 
-/**
- * Append value to Vary header without duplicates.
- *
- * Uses a per-context WeakMap to track accumulated values, since ctx.get()
- * reads request headers and cannot see previously set response headers.
- *
- * @param ctx - Request context
- * @param header - Header name to add to Vary
- *
- * @example
- * ```typescript
- * appendVary(ctx, 'Origin');
- * appendVary(ctx, 'Access-Control-Request-Method');
- * // Vary: Origin, Access-Control-Request-Method
- * ```
- */
 export function appendVary(ctx: Context, header: string): void {
   const carrier = ctx as VaryCarrier;
   const tracked = carrier[VARY_SLOT];
@@ -93,7 +50,6 @@ export function appendVary(ctx: Context, header: string): void {
     return;
   }
 
-  // Check for wildcard
   if (tracked.has('*')) return;
 
   const lower = header.toLowerCase();
@@ -141,7 +97,6 @@ export function setVaryHeaders(ctx: Context, headers: string[]): void {
  * // 'Content-Type'
  * ```
  */
-/** @internal Fast preflight Vary emission avoiding 2 redundant Set/join calls when only Origin was tracked. */
 export function appendPreflightVary(ctx: Context): void {
   const carrier = ctx as VaryCarrier;
   if (carrier[VARY_SLOT] === 'Origin') {

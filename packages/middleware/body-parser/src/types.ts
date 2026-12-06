@@ -1,25 +1,7 @@
-/**
- * @nextrush/body-parser - Type Definitions
- *
- * All interfaces and types for body parsing middleware.
- *
- * @packageDocumentation
- */
-
-/**
- * HTTP methods that do not carry a request body (aligned with the runtime
- * `METHODS_WITHOUT_BODY` policy — DELETE excluded, TRACE included; see BP-H).
- */
 export type BodylessMethod = 'GET' | 'HEAD' | 'OPTIONS' | 'TRACE';
 
-/**
- * HTTP methods that may carry a request body (DELETE may per RFC 7231 §4.3.5).
- */
 export type BodyMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-/**
- * Supported buffer encodings for text parsing
- */
 export type SupportedCharset =
   | 'utf8'
   | 'utf-8'
@@ -33,87 +15,36 @@ export type SupportedCharset =
   | 'utf16le'
   | 'utf-16le';
 
-/**
- * Body source interface for cross-runtime body reading
- *
- * @remarks
- * This interface is a minimal version of BodySource from @nextrush/types.
- * It allows body-parser to work independently without importing types package.
- */
 export interface BodyParserBodySource {
-  /** Read the body as a UTF-8 string */
   text(): Promise<string>;
 
-  /**
-   * Read the body as a Uint8Array buffer.
-   *
-   * @param limit - Optional per-read byte limit enforced incrementally by the
-   *   adapter (RFC 017). When omitted, the source's construction-time limit governs.
-   */
   buffer(limit?: number): Promise<Uint8Array>;
 
-  /** Read the body as JSON */
   json<T = unknown>(): Promise<T>;
 
-  /** Whether the body has been consumed */
   readonly consumed: boolean;
 
-  /** Content length from headers (if available) */
   readonly contentLength: number | undefined;
 
-  /** Content type from headers (if available) */
   readonly contentType: string | undefined;
 }
 
-/**
- * Minimal context interface for body-parser middleware
- *
- * This interface defines the minimum requirements for a context object
- * to work with body-parser middleware. It is designed to be compatible
- * with NextRush Context while remaining decoupled from core.
- *
- * @remarks
- * Requires `ctx.bodySource` for cross-runtime body reading (Node, Bun, Deno,
- * Edge adapters all provide this).
- */
 export interface BodyParserContext {
-  /** HTTP method (GET, POST, etc.) */
   readonly method: string;
 
-  /** Request path */
   readonly path: string;
 
-  /** Request headers (lowercase keys) */
   readonly headers: Readonly<Record<string, string | string[] | undefined>>;
 
-  /**
-   * Single-name header lookup, when the context provides one.
-   *
-   * @remarks
-   * Preferred over `headers` by the parsers: reading `headers` materializes the
-   * whole record, while `get(name)` reads one value. Optional so narrow test
-   * doubles that only implement `headers` keep working.
-   */
   get?(name: string): string | undefined;
 
-  /**
-   * Body source for cross-runtime body reading
-   *
-   * @remarks
-   * Modern adapters (Node, Bun, Deno, Edge) provide this for unified body reading.
-   */
   readonly bodySource?: BodyParserBodySource;
 
-  /** Parsed request body (set by body-parser) */
   body?: unknown;
 
-  /** Raw request body buffer (optional, when rawBody option is true) */
   rawBody?: Buffer | Uint8Array;
 }
 
-/**
- * JSON reviver function for custom parsing
- */
 export type JsonReviver = (key: string, value: unknown) => unknown;
 
 /**
@@ -359,9 +290,6 @@ export interface BodyParserOptions {
   readonly lazy?: boolean;
 }
 
-/**
- * Error codes for body parser errors
- */
 export type BodyParserErrorCode =
   | 'ENTITY_TOO_LARGE'
   | 'INVALID_JSON'
@@ -379,23 +307,12 @@ export type BodyParserErrorCode =
   | 'UNSUPPORTED_CHARSET'
   | 'BODY_NOT_READ';
 
-/**
- * Result of reading a request body
- */
 export interface ReadBodyResult {
-  /** The body bytes */
   readonly buffer: Uint8Array;
 
-  /** Number of bytes received */
   readonly length: number;
 }
 
-/**
- * Parsed URL-encoded data
- */
 export type ParsedUrlEncoded = Record<string, unknown>;
 
-/**
- * Parsed JSON data
- */
 export type ParsedJson = Record<string, unknown> | unknown[];

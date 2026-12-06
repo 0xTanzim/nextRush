@@ -1,14 +1,3 @@
-/**
- * @nextrush/runtime — the Web runner's synchronous answer path.
- *
- * @remarks
- * Bun, Deno and edge runtimes all accept a handler that returns either a
- * `Response` or a `Promise<Response>`. Returning the `Response` directly avoids a
- * promise hop per request, which is measurable on Bun (~8 % of request CPU at
- * 64 connections). The runner may only do that when the dispatch proved it had
- * already finished, so these tests pin both the win and its guard.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@nextrush/types';
 import { DISPATCH_SETTLED_SYNC } from '@nextrush/types';

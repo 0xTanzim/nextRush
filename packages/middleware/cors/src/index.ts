@@ -1,19 +1,3 @@
-/**
- * @nextrush/cors - Enterprise-grade CORS middleware
- *
- * A security-hardened, spec-compliant CORS middleware for NextRush v4.
- * Implements all OWASP recommendations and modern security features.
- *
- * @security
- * - Null origin attack protection
- * - Regex ReDoS mitigation
- * - Credential+wildcard validation
- * - Private Network Access (PNA) support
- * - Origin format validation
- *
- * @packageDocumentation
- */
-
 export { cors, CorsOptionsBuilder, createCorsOptions } from './middleware.js';
 
 export {

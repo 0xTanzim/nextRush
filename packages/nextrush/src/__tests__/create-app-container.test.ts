@@ -1,18 +1,3 @@
-/**
- * nextrush meta-package — createApp() container ownership
- *
- * The functional `nextrush` entry is DI-free: `createApp()` must NOT eagerly
- * import or attach a `@nextrush/di` container, otherwise importing `nextrush`
- * transitively loads `reflect-metadata` + tsyringe and defeats the
- * `nextrush` vs `nextrush/class` split (functional users pay a cost they never
- * asked for). See NEW-1 in docs/audits/class-based-master-audit.md.
- *
- * Container is bring-your-own via `options.container`. The class-based flow
- * (`registerControllers`) supplies the global `@nextrush/di` container fallback
- * itself (`options.container ?? app.container ?? globalContainer`), so class
- * users — who import `nextrush/class` — are unaffected.
- */
-
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createContainer } from '@nextrush/di';

@@ -1,17 +1,5 @@
-/**
- * @nextrush/runtime - Server Startup Errors
- *
- * A single typed error for server bind/startup failures so every server
- * adapter (node/bun/deno) surfaces the same shape and message for the same
- * failure — most importantly `EADDRINUSE` (audit F-15). Previously Node
- * rejected the raw error, Bun rewrote the message, and Deno did neither.
- *
- * @packageDocumentation
- */
-
 import { NextRushError } from '@nextrush/errors';
 
-/** Known, normalized startup failure codes. */
 export type ServerStartErrorCode =
   | 'EADDRINUSE'
   | 'EACCES'

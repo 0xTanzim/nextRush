@@ -1,17 +1,3 @@
-/**
- * @nextrush/static - Comprehensive Tests
- *
- * Tests for static file serving middleware covering:
- * - Basic file serving
- * - Path traversal protection
- * - Caching (ETag, Last-Modified)
- * - Range requests
- * - Dotfiles handling
- * - Extension fallbacks
- * - Directory index serving
- * - Error handling
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,10 +19,6 @@ import {
     stripPrefix,
 } from '../index';
 
-// SEC-13: mock only `open` on `node:fs/promises`, keeping every other export
-// (readFile, lstat, stat, realpath, ...) as the real implementation, so the
-// TOCTOU test can deterministically interleave a file swap between the
-// descriptor open() call sendFile() makes and its subsequent fstat/read.
 vi.mock('node:fs/promises', async () => {
   const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
   return { ...actual, open: vi.fn(actual.open) };
@@ -52,7 +34,7 @@ beforeAll(() => {
   writeFileSync(join(tempDir, 'app.js'), 'console.log("hello")', 'utf8');
   writeFileSync(join(tempDir, 'data.json'), '{"ok":true}', 'utf8');
   writeFileSync(join(tempDir, 'image.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-  writeFileSync(join(tempDir, 'large.txt'), 'x'.repeat(2 * 1024 * 1024)); // 2MB file
+  writeFileSync(join(tempDir, 'large.txt'), 'x'.repeat(2 * 1024 * 1024));
   writeFileSync(join(tempDir, '.hidden'), 'secret', 'utf8');
   writeFileSync(join(tempDir, '.gitignore'), 'node_modules', 'utf8');
   writeFileSync(join(tempDir, 'test.txt'), 'hello world', 'utf8');
@@ -202,7 +184,6 @@ function createMockContext(opts: MockContextOptions = {}): TestContext {
 
   return ctx;
 }
-
 
 describe('Utility Functions', () => {
   describe('stripPrefix', () => {
@@ -358,8 +339,8 @@ describe('Utility Functions', () => {
     });
 
     it('should return null for unsatisfiable ranges', () => {
-      expect(parseRange('bytes=1000-1099', fileSize)).toBeNull(); // start >= size
-      expect(parseRange('bytes=600-500', fileSize)).toBeNull(); // start > end
+      expect(parseRange('bytes=1000-1099', fileSize)).toBeNull();
+      expect(parseRange('bytes=600-500', fileSize)).toBeNull();
     });
 
     it('should return null for multi-range (not supported)', () => {
@@ -443,10 +424,6 @@ describe('serveStatic Middleware', () => {
       expect(next).not.toHaveBeenCalled();
     });
 
-    // The headers this middleware records only reach the socket on the adapter's
-    // single flush. Writing the body straight to `raw.res` delivers the bytes and
-    // silently drops every header set above — no Content-Type, ETag, or
-    // Cache-Control on the wire.
     it('writes the body through the context so the recorded headers reach the wire', async () => {
       const ctx = createMockContext({ path: '/test.txt' }) as TestContext;
 
@@ -762,8 +739,6 @@ describe('serveStatic Middleware', () => {
       await middleware(ctx2, vi.fn());
 
       expect(ctx2.status).toBe(304);
-      // The status only reaches the socket when the response goes through the
-      // adapter's flush; a direct `raw.res.end()` would send 200.
       expect(ctx2._test.viaSend).toBe(true);
     });
 
@@ -915,10 +890,6 @@ describe('serveStatic Middleware', () => {
       expect(ctx._test.responseHeaders['Content-Length']).toBe(2 * 1024 * 1024);
     });
 
-    // Pre-existing streamTimeout branch in streamToResponse(), found
-    // uncovered while verifying WS-E's package coverage target — not a
-    // SEC-10-17 behavior change, closing a gap discovered in a file this
-    // workstream already touches (send-file.ts).
     it('ends the response with 504 when streaming exceeds streamTimeout', async () => {
       const middleware = serveStatic({
         root: tempDir,
@@ -928,27 +899,17 @@ describe('serveStatic Middleware', () => {
       const ctx = createMockContext({ path: '/large.txt' }) as TestContext;
       const next = vi.fn();
 
-      // The read stream stays open past the 1ms timeout (nothing artificially
-      // finishes it first), so streamToResponse's timeout branch fires and
-      // rejects — sendFile() itself does not swallow that rejection.
       await expect(middleware(ctx, next)).rejects.toThrow('Stream timeout');
       expect(ctx._test.statusCode).toBe(504);
     });
   });
 });
 
-
-// ============================================================================
-// ============================================================================
-
 describe('staticFiles alias', () => {
   it('should be an alias for serveStatic', () => {
     expect(staticFiles).toBe(serveStatic);
   });
 });
-
-// ============================================================================
-// ============================================================================
 
 describe('createSendFile', () => {
   it('should create a send file function', async () => {
@@ -997,9 +958,6 @@ describe('createSendFile', () => {
     expect(result).toBe(false);
   });
 });
-
-// ============================================================================
-// ============================================================================
 
 describe('Edge Cases', () => {
   it('should handle root path', async () => {
@@ -1069,13 +1027,8 @@ describe('Edge Cases', () => {
   });
 });
 
-// ============================================================================
-// ============================================================================
-
 describe('Security', () => {
   describe('Symlink Protection', () => {
-    // Note: These tests require ability to create symlinks
-    // On some systems (Windows without admin), symlink creation may fail
 
     it('should block symlinks by default (followSymlinks=false)', async () => {
       const symlinkPath = join(tempDir, 'link-to-test');
@@ -1083,7 +1036,7 @@ describe('Security', () => {
 
       try {
         const { symlinkSync, unlinkSync } = await import('node:fs');
-        try { unlinkSync(symlinkPath); } catch { /* ignore */ }
+        try { unlinkSync(symlinkPath); } catch { }
         symlinkSync(targetPath, symlinkPath);
 
         const middleware = serveStatic({ root: tempDir, followSymlinks: false });
@@ -1106,7 +1059,7 @@ describe('Security', () => {
 
       try {
         const { symlinkSync, unlinkSync } = await import('node:fs');
-        try { unlinkSync(symlinkPath); } catch { /* ignore */ }
+        try { unlinkSync(symlinkPath); } catch { }
         symlinkSync(targetPath, symlinkPath);
 
         const middleware = serveStatic({ root: tempDir, followSymlinks: true });
@@ -1128,7 +1081,7 @@ describe('Security', () => {
 
       try {
         const { symlinkSync, unlinkSync } = await import('node:fs');
-        try { unlinkSync(symlinkPath); } catch { /* ignore */ }
+        try { unlinkSync(symlinkPath); } catch { }
         symlinkSync('/tmp', symlinkPath);
 
         const middleware = serveStatic({ root: tempDir, followSymlinks: true });
@@ -1176,10 +1129,8 @@ describe('Security', () => {
     });
 
     it('should handle ranges at MAX_SAFE_INTEGER boundary', () => {
-      // Values at the boundary should still work if file is large enough
-      // but for practical file sizes, they should be clamped
       const result = parseRange('bytes=0-1000', 1000);
-      expect(result).toEqual({ start: 0, end: 999 }); // Clamped to size-1
+      expect(result).toEqual({ start: 0, end: 999 });
     });
 
     it('should reject negative suffix larger than safe integer', () => {
@@ -1247,7 +1198,7 @@ describe('Security', () => {
 
       try {
         const { symlinkSync, unlinkSync } = await import('node:fs');
-        try { unlinkSync(symlinkPath); } catch { /* ignore */ }
+        try { unlinkSync(symlinkPath); } catch { }
         symlinkSync(targetPath, symlinkPath);
 
         const stat = await statSafe(symlinkPath, false);
@@ -1265,7 +1216,7 @@ describe('Security', () => {
 
       try {
         const { symlinkSync, unlinkSync } = await import('node:fs');
-        try { unlinkSync(symlinkPath); } catch { /* ignore */ }
+        try { unlinkSync(symlinkPath); } catch { }
         symlinkSync(targetPath, symlinkPath);
 
         const stat = await statSafe(symlinkPath, true, tempDir);
@@ -1279,7 +1230,6 @@ describe('Security', () => {
     });
   });
 
-  // SEC-11: untrusted mode neutralizes script-capable content types
   describe('untrusted mode (SEC-11)', () => {
     beforeAll(() => {
       writeFileSync(
@@ -1374,9 +1324,6 @@ describe('Security', () => {
       expect(ctx._test.responseHeaders['Content-Security-Policy']).toBeUndefined();
     });
 
-    // 7.10 edge case: a zero-byte file is still a real file resolution — the
-    // untrusted-mode headers must apply the same as any other size, since
-    // an empty upload is not a signal that the content is safe.
     it('applies neutralizing headers to a zero-byte untrusted file', async () => {
       writeFileSync(join(tempDir, 'empty.svg'), '', 'utf8');
       const middleware = serveStatic({ root: tempDir, untrusted: true });
@@ -1388,14 +1335,6 @@ describe('Security', () => {
       expect(ctx._test.responseHeaders['Content-Length']).toBe(0);
     });
 
-    // 7.10 edge case: a file with no extension is never script-capable by
-    // extension (isScriptCapable() only matches by extension), but
-    // untrusted mode's Content-Disposition/CSP still apply uniformly
-    // regardless of type — only the Content-Type downgrade is
-    // extension-gated. getMimeType() already falls back to
-    // application/octet-stream for an unrecognized extension independent of
-    // untrusted mode, so the type itself is not a useful signal here; the
-    // headers unconditional on untrusted are.
     it('applies the attachment/CSP headers unconditionally to an extensionless untrusted file', async () => {
       const middleware = serveStatic({ root: tempDir, untrusted: true });
       const ctx = createMockContext({ path: '/page' }) as TestContext;
@@ -1407,10 +1346,6 @@ describe('Security', () => {
       );
     });
 
-    // 7.10 edge case: a Range request against an untrusted resource must
-    // still carry the neutralizing headers on the 206 response — the range
-    // machinery and the untrusted-mode header logic are independent and
-    // must not disable each other.
     it('keeps neutralizing headers on a 206 partial-content response for an untrusted file', async () => {
       const middleware = serveStatic({ root: tempDir, untrusted: true });
       const ctx = createMockContext({
@@ -1428,17 +1363,8 @@ describe('Security', () => {
     });
   });
 
-  // SEC-13: sendFile() must not re-resolve the path between the safety check
-  // and the read — open a descriptor, fstat that descriptor, stream from it.
   describe('static file TOCTOU safety (SEC-13)', () => {
     it('serves the descriptor opened for the request even if the path is swapped for a symlink right after open() resolves', async () => {
-      // Deterministic TOCTOU proof (a real filesystem race is inherently
-      // flaky in CI): swap the on-disk entry for a symlink to an
-      // outside-root secret the instant fsp.open() resolves, before
-      // sendFile's next await (fstat/read) runs. A by-descriptor
-      // implementation is unaffected because the descriptor already
-      // references the original inode; a by-name re-resolution would follow
-      // the new symlink.
       const fsp = await import('node:fs/promises');
       const { symlinkSync, unlinkSync, writeFileSync: write } = await import('node:fs');
       const racePath = join(tempDir, 'race-target-2.txt');
@@ -1464,10 +1390,6 @@ describe('Security', () => {
         const ctx = createMockContext({ path: '/race-target-2.txt' }) as TestContext;
         await middleware(ctx, vi.fn());
 
-        // The swap must actually have happened via fsp.open() for this test
-        // to prove anything — if sendFile() never calls fsp.open() (the
-        // pre-fix by-name read/stream path), this guard fails loudly instead
-        // of silently passing because the race never got a chance to fire.
         expect(swapped).toBe(true);
 
         const served = Buffer.concat(ctx._test.chunks).toString('utf8');
@@ -1475,8 +1397,8 @@ describe('Security', () => {
         expect(served).not.toContain('SECRET-OUTSIDE-ROOT');
       } finally {
         openMock.mockImplementation(realOpen!);
-        try { unlinkSync(racePath); } catch { /* ignore */ }
-        try { unlinkSync(outsidePath); } catch { /* ignore */ }
+        try { unlinkSync(racePath); } catch { }
+        try { unlinkSync(outsidePath); } catch { }
       }
     });
 
@@ -1492,19 +1414,14 @@ describe('Security', () => {
     it('terminates cleanly without an unhandled rejection when the file is unlinked mid-stream', async () => {
       const { writeFileSync: write, unlinkSync } = await import('node:fs');
       const midReadPath = join(tempDir, 'mid-read-unlink.txt');
-      write(midReadPath, 'x'.repeat(2 * 1024 * 1024), 'utf8'); // large enough to stream
+      write(midReadPath, 'x'.repeat(2 * 1024 * 1024), 'utf8');
 
       const middleware = serveStatic({ root: tempDir });
       const ctx = createMockContext({ path: '/mid-read-unlink.txt' }) as TestContext;
 
       const donePromise = middleware(ctx, vi.fn());
-      // Unlink only after sendFile's own fsp.open() has resolved and the
-      // stream has started — an already-open fd keeps the inode alive on
-      // POSIX even after unlink, so this must not throw/reject the request.
-      // A microtask alone races the open() syscall itself; give the event
-      // loop a real turn first.
       await new Promise((resolve) => setTimeout(resolve, 10));
-      try { unlinkSync(midReadPath); } catch { /* ignore */ }
+      try { unlinkSync(midReadPath); } catch { }
 
       await expect(donePromise).resolves.not.toThrow();
     });

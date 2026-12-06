@@ -1,7 +1,3 @@
-/**
- * @nextrush/openapi - Public options & types
- */
-
 import type { Router, StandardSchemaV1 } from '@nextrush/types';
 
 /** Converts a Standard Schema to a JSON Schema object. May return a Promise. */

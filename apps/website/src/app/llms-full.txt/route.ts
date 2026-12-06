@@ -16,7 +16,7 @@ export async function GET() {
     .toSorted((a, b) => a.url.localeCompare(b.url) || a.data.title.localeCompare(b.data.title));
 
   const scanned: string[] = [];
-  // Process sequentially so build-time static generation keeps peak heap flat across 160+ pages.
+
   for (const page of pages) {
     try {
       scanned.push(await getLLMText(page));

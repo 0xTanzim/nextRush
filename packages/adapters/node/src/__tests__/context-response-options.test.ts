@@ -1,13 +1,3 @@
-/**
- * @nextrush/adapter-node - per-call response arguments (RFC-048).
- *
- * The Node context is the second implementation of the shared Contract; the
- * conformance suite proves parity, and these unit tests pin the Node-specific
- * paths the Web builder does not have: `send()`'s object delegation to `json()`
- * and a bodyless status on a stream (which must not pipe bytes or strand the
- * producer).
- */
-
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { Readable } from 'node:stream';

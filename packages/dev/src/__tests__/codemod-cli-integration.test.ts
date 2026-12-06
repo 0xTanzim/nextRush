@@ -1,12 +1,3 @@
-/**
- * @nextrush/dev - `codemod.ts` in-process integration tests
- *
- * Calls `runConsolidateImports` / `parseCodemodArgs` directly (same vitest process) against
- * REAL temp files on disk — no fs mocking. The existing e2e/CLI tests prove the shipped
- * binary works but run in a separate child process, so v8 coverage never credits them for
- * this module (task 7.1 gap). These tests close that specific gap for `codemod.ts`.
- */
-
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

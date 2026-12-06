@@ -1,16 +1,3 @@
-/**
- * @nextrush/runtime - Shared Web Context Base (F-08, ADR-0010)
- *
- * @remarks
- * Hot fields are ordered first inside `WebContextBase` so V8/JSC pack them
- * into Cache Line 0 (~14 slots on the hot path), while infrequently used slots
- * (`_record`, `_inHeaders`, `_bodySource`, `_cachedIp`, `_state`, `_abort`,
- * `_raw`, `_resStream`, `cookies`, `body`, `query`) materialize lazily via
- * `_cold` or prototype accessors.
- *
- * @packageDocumentation
- */
-
 import { HttpError } from '@nextrush/errors';
 import { BODY_READER, DISPATCH_SETTLED_SYNC, OUTGOING_RESPONSE, SET_TRUSTED_HEADERS } from '@nextrush/types';
 import type {

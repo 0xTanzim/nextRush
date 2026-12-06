@@ -1,5 +1,3 @@
-// Summarise a V8 `.cpuprofile` (node --cpu-prof) as a self-time table, like Bun's --cpu-prof-md.
-// Usage: node lib/cpuprofile-top.mjs <file.cpuprofile> [rows=15]
 import { readFileSync } from 'node:fs';
 
 const [file, rowsArg] = process.argv.slice(2);

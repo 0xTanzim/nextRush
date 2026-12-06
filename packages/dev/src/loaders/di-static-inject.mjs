@@ -1,11 +1,3 @@
-/**
- * AST-based `static readonly inject` synthesis & E-8 constructor diagnostics
- * shared cleanly between `swc-hooks.mjs` (`nextrush dev`), `swc-builder.ts`,
- * `bun-builder.ts`, and `deno-builder.ts`.
- *
- * @packageDocumentation
- */
-
 const DECORATOR_HINT_RE =
   /@(?:Service|Repository|Config|Injectable|Controller)\b/;
 

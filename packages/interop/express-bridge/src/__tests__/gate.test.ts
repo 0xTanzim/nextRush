@@ -1,7 +1,3 @@
-/**
- * @nextrush/express-bridge — Node-shaped raw-HTTP gate tests
- */
-
 import { describe, expect, it } from 'vitest';
 import { assertNodeShapedRaw, isNodeShapedRaw } from '../gate';
 import { ExpressBridgeCapabilityError } from '../errors';

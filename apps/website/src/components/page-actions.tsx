@@ -9,9 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 const cache = new Map<string, string>();
 
 export function LLMCopyButton({
-  /**
-   * A URL to fetch the raw Markdown/MDX content of page
-   */
+
   markdownUrl,
 }: {
   markdownUrl: string;
@@ -62,19 +60,11 @@ export function ViewOptions({
   githubUrl,
   llmsUrl,
 }: {
-  /**
-   * A URL to the raw Markdown/MDX content of page
-   */
+
   markdownUrl: string;
 
-  /**
-   * Source file URL on GitHub
-   */
   githubUrl: string;
 
-  /**
-   * llms.txt URL (can include basePath in static hosting)
-   */
   llmsUrl: string;
 }) {
   const items = useMemo(() => {

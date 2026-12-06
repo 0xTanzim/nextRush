@@ -1,10 +1,3 @@
-/**
- * @nextrush/express-bridge — proxy branch-coverage tests
- *
- * Exercises every overlay/pass-through/ad-hoc branch of the four-bucket
- * request and response proxies so the package holds its 90% coverage gate.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import type { Context } from '@nextrush/types';
 import { createRequestProxy } from '../request-proxy';

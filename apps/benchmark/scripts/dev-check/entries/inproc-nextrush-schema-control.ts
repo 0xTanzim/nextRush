@@ -1,7 +1,3 @@
-// Control for `inproc-nextrush-schema-post`: same bodyParser + validate
-// middleware count, identity Standard Schema, same request shape. The difference
-// isolates the schema library and the validation wrapper.
-// Env: N (iterations), BODY_BYTES (payload size).
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { bodyParser } from '@nextrush/body-parser';

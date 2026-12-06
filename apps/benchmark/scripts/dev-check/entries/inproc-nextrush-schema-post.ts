@@ -1,7 +1,3 @@
-// Per-request cost of bodyParser + zod validation, NO network. The control entry
-// runs the same middleware with an identity Standard Schema, so the difference
-// is the schema library plus its wrapper, not the request shape.
-// Env: N (iterations), BODY_BYTES (payload size).
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { bodyParser } from '@nextrush/body-parser';

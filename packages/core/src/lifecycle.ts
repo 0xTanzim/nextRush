@@ -1,15 +1,5 @@
-/**
- * @nextrush/core - Application Lifecycle & Teardown Helpers
- *
- * Extracted from `application.ts` so the hot request-dispatch core stays compact
- * and boot/shutdown utilities live in their own focused module.
- *
- * @packageDocumentation
- */
-
 import type { Extension, Logger, ProxyTrust } from '@nextrush/types';
 
-/** No-op logger — default when no logger is configured */
 export const NOOP_LOGGER: Logger = {
   error(..._args) {
     void _args;
@@ -25,11 +15,6 @@ export const NOOP_LOGGER: Logger = {
   },
 };
 
-/**
- * Verify every extension's declared dependencies match a registered extension
- * name before any `setup()` executes, giving a distinct error for typos/missing
- * registrations vs out-of-order registrations.
- */
 export function validateExtensionNeedsExist(extensions: readonly Extension<unknown>[]): void {
   const allNames = new Set(extensions.map((e) => e.name));
   for (const extension of extensions) {
@@ -45,12 +30,6 @@ export function validateExtensionNeedsExist(extensions: readonly Extension<unkno
   }
 }
 
-/**
- * Rejects the two unsafe `proxy` configurations at boot (RFC-030 §8.5):
- * `true` (equivalent to "trust everything," the SEC-01 vulnerability this
- * type exists to close) and `0` (a hop count that can never be satisfied,
- * so it always falls back — almost certainly not what was intended).
- */
 export function validateProxyTrust(proxy: ProxyTrust): ProxyTrust {
   if ((proxy as unknown) === true) {
     throw new Error(
@@ -63,11 +42,6 @@ export function validateProxyTrust(proxy: ProxyTrust): ProxyTrust {
   return proxy;
 }
 
-/**
- * Options for {@link Application.close}.
- *
- * @see RFC-022 (`docs/RFC/class-runtime/022-bounded-teardown-lifecycle.md`) / ADR-0012.
- */
 export interface CloseOptions {
   /**
    * Bound, in milliseconds, on total teardown time. Every teardown unit
@@ -81,12 +55,6 @@ export interface CloseOptions {
   timeout?: number;
 }
 
-/**
- * Reported when a teardown unit (extension `destroy()`) does not settle
- * within the budget passed to {@link Application.close}. Named by the unit
- * so operators can see exactly which extension leaked past the shutdown
- * window (RFC-022 §8.5).
- */
 export class TeardownTimeoutError extends Error {
   constructor(unitName: string, timeoutMs: number) {
     super(`Teardown unit "${unitName}" did not complete within ${String(timeoutMs)}ms`);
@@ -94,23 +62,11 @@ export class TeardownTimeoutError extends Error {
   }
 }
 
-/**
- * One named, independently-runnable teardown unit — the uniform shape shared
- * by extension `destroy()`, class `onShutdown()` (bridged externally), and
- * `onClose` hooks (RFC-022 §7.3: "teardown becomes a flat list of
- * independently-isolated, budget-raced units").
- */
 export interface TeardownUnit {
   readonly name: string;
   run(options?: CloseOptions): void | Promise<void>;
 }
 
-/**
- * Run one teardown unit, isolated from every other unit's failure, optionally
- * racing it against `timeoutMs`. Resolves to `null` on success or an `Error`
- * describing the failure/timeout — never throws and never leaves the caller
- * waiting past the budget.
- */
 export async function runTeardownUnit(unit: TeardownUnit, timeoutMs?: number): Promise<Error | null> {
   const unitOptions = timeoutMs !== undefined ? { timeout: timeoutMs } : undefined;
   const settle = Promise.resolve()

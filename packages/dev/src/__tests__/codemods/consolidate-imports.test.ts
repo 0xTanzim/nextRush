@@ -37,7 +37,6 @@ import { registerControllers } from '@nextrush/controllers';`;
     const input = `import { Controller } from '@nextrush/decorators';
 import type { CanActivate } from '@nextrush/decorators';`;
     const output = consolidateImports(input);
-    // Value imports become regular import, type imports as import type
     expect(output).toContain('import {');
     expect(output).toContain('Controller');
     expect(output).toContain('nextrush/class');
@@ -156,7 +155,6 @@ import { Controller } from '@nextrush/controllers';
 
 export class X {}`;
     const output = consolidateImports(input);
-    // Header stays at the very top — not relocated below the consolidated import.
     expect(output.startsWith('/* @license MIT */')).toBe(true);
     expect(output).toContain(`from 'nextrush/class'`);
     expect(output).not.toContain('@nextrush/decorators');

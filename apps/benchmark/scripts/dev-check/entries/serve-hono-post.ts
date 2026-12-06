@@ -1,5 +1,3 @@
-// Wire-benchmark server for a parsed 1 KB JSON POST on Hono. Env: PORT.
-// Mirrors `serve-hono` and `inproc-hono-post` so every POST row describes one shape.
 import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
 const app = new Hono();

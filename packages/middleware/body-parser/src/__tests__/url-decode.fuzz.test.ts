@@ -1,16 +1,8 @@
-/**
- * @nextrush/body-parser - Property/fuzz suite for parseUrlEncoded /
- * setNestedValue (task 8.4)
- *
- * Invariants: never an unhandled throw (only the typed `BodyParserError`),
- * `Object.prototype` unmodified, and bounded time/allocation.
- */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { BodyParserError } from '../errors';
 import { parseUrlEncoded, setNestedValue } from '../utils/url-decode';
 
-/** Fails the test unless the thrown value is the one framework error type. */
 function expectOnlyTypedThrow(fn: () => void): void {
   try {
     fn();

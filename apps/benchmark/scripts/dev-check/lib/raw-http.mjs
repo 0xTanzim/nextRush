@@ -1,6 +1,3 @@
-// Minimal raw HTTP/1.1 client. `fetch` and `curl` normalize the request target (dot segments,
-// encoded dots) BEFORE sending, which hides exactly what we want to test. This writes the
-// request target byte-for-byte and never follows redirects.
 import net from 'node:net';
 
 /**

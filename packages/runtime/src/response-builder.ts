@@ -1,29 +1,3 @@
-/**
- * @nextrush/runtime - Web Response Builder
- *
- * A composable collaborator that owns the Web (Fetch API) response-building
- * logic shared by the Bun, Deno, and Edge contexts (audit F-04b). Each
- * per-runtime context composes one `WebResponseBuilder` instead of copy-pasting
- * ~200 lines of `json`/`send`/`html`/`redirect`/`set`/`getResponse` logic.
- *
- * The builder records into the shared {@link OutgoingResponse} rather than
- * holding private state, so middleware that runs after the handler reaches the
- * same record the adapter flushes. A `Response` is materialised only by
- * {@link WebResponseBuilder.getResponse}, once, after the chain settles.
- *
- * Two guarantees hold for every body method:
- *
- * 1. **A body is resolved before the response is committed.** The record is
- *    marked committed only once the bytes to write exist, so a value that cannot
- *    be serialized throws with the response untouched and the application error
- *    handler can still answer (see `serializeJson`).
- * 2. **Finalization never returns an unanswered error.** An error status that
- *    nothing wrote is answered with the framework's error envelope rather than
- *    returned as an empty response (see `unansweredErrorBody`).
- *
- * @packageDocumentation
- */
-
 import type { ResponseBody } from '@nextrush/types';
 import { isBodylessResponse } from './header-guards';
 import { OutgoingResponse } from './outgoing-response';

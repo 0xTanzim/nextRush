@@ -33,7 +33,7 @@ const principles = [
 
 export function Principles() {
   return (
-    /* Same canvas — cards create separation, not a full-width wash */
+
     <section aria-labelledby="framework-principles" className="relative bg-transparent py-16 md:py-20">
       <div className="container mx-auto px-4">
         <div className="mx-auto mb-10 max-w-2xl text-center md:mb-12">

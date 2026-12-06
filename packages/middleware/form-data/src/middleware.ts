@@ -1,14 +1,3 @@
-/**
- * @nextrush/form-data - Middleware Factory
- *
- * Creates a Koa-style async middleware that parses multipart/form-data
- * requests and populates ctx.state with uploaded files and fields.
- *
- * Zero dependencies — works on Node.js, Bun, Deno, and Edge runtimes.
- *
- * @packageDocumentation
- */
-
 import type { Context, Middleware, Next } from '@nextrush/types';
 
 import { BODYLESS_METHODS, FORM_DATA_CONTENT_TYPE, extractBoundary } from './constants.js';

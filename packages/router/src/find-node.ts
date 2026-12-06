@@ -1,30 +1,7 @@
-/**
- * @nextrush/router - Method-agnostic trie walk (allowed-methods / 405 path)
- *
- * `findNode` + `findAllowedMethods` were split out of `matching.ts` when the
- * iterative rewrite of `findNode` (HP-17, OpenSpec change
- * `router-context-final-cleanup`) pushed that file past the 300-line ceiling.
- * They form one cohesive concern — resolving the *node* for a path regardless
- * of HTTP method, to answer OPTIONS/405 — distinct from `matching.ts`'s
- * method-aware handler match (`matchNodeIndexed`) and its normalization
- * primitives, which are reused here via import (`segmentAt`,
- * `normalizePathForMatch`).
- *
- * @packageDocumentation
- * @internal
- */
-
 import type { HttpMethod } from '@nextrush/types';
 import { normalizePathForMatch, segmentAt } from './matching';
 import type { TrieNode } from './segment-trie';
 
-/**
- * One node in {@link findNode}'s explicit-stack walk. `stage` is a small state
- * machine (0 = extract segment + try static, 1 = try param, 2 = try
- * wildcard/backtrack) so a single frame can be revisited on backtrack without
- * recursion. `next` is the start position of the following segment, captured
- * once in stage 0 and reused when descending into the param branch.
- */
 interface FindFrame {
   node: TrieNode;
   pos: number;
@@ -32,23 +9,6 @@ interface FindFrame {
   next: number;
 }
 
-/**
- * Walk the trie to find the node matching a path (ignoring HTTP method), the
- * method-agnostic walker used by {@link findAllowedMethods} for the 405/OPTIONS
- * path (design.md D3 / HP-17).
- *
- * Walks with an EXPLICIT stack instead of recursion — mirroring
- * `matchNodeIndexed` — so a pathological segment count cannot overflow the call
- * stack (the same DoS class HP-11 closed for the match path). Behavior is
- * byte-identical to the former recursive walker: precedence is static > param >
- * wildcard at each node, a partially-matching branch backtracks cleanly, the
- * wildcard child is a terminal (it captures the remainder), and the first
- * accepted terminal wins. The scalar {@link segmentAt} scan is reused so the
- * traversal shares one segment-extraction helper rather than duplicating it.
- *
- * `path` is the already-normalized lookup path; `startPos` skips the leading
- * `/` (callers pass `1`, matching `matchNodeIndexed`).
- */
 export function findNode(root: TrieNode, path: string, startPos: number): TrieNode | null {
   const stack: FindFrame[] = [{ node: root, pos: startPos, stage: 0, next: 0 }];
 
@@ -69,7 +29,6 @@ export function findNode(root: TrieNode, path: string, startPos: number): TrieNo
       continue;
     }
 
-    // Stage 1 — static child (if any) failed: try the param child.
     if (frame.stage === 1) {
       frame.stage = 2;
       if (frame.node.paramChild) {
@@ -78,8 +37,6 @@ export function findNode(root: TrieNode, path: string, startPos: number): TrieNo
       continue;
     }
 
-    // Stage 2 — static and param branches exhausted: the wildcard child is a
-    // terminal (matches the remainder). Otherwise this branch fails; backtrack.
     if (frame.node.wildcardChild) {
       return frame.node.wildcardChild;
     }
@@ -89,11 +46,6 @@ export function findNode(root: TrieNode, path: string, startPos: number): TrieNo
   return null;
 }
 
-/**
- * Find all HTTP methods registered for a given path via a single tree walk.
- * `caseSensitive`/`strict` (formerly `this.opts.*`) and `root` (formerly
- * `this.root`) are threaded explicitly.
- */
 export function findAllowedMethods(
   path: string,
   root: TrieNode,
@@ -102,8 +54,6 @@ export function findAllowedMethods(
 ): HttpMethod[] {
   const normalized = normalizePathForMatch(path, caseSensitive, strict);
 
-  // Fast exit: if root has no parameter or wildcard child, an unmatched top-level
-  // segment cannot match any route in the trie regardless of HTTP method.
   if (root.paramChild === undefined && root.wildcardChild === undefined) {
     const slashIdx = normalized.indexOf('/', 1);
     const firstSeg = slashIdx === -1 ? normalized.slice(1) : normalized.slice(1, slashIdx);
@@ -113,9 +63,6 @@ export function findAllowedMethods(
     if (!root.children.has(firstSeg)) return [];
   }
 
-  // Walk from position 1 to skip the leading '/', matching `matchNodeIndexed`'s
-  // start offset. The iterative `findNode` scans segments off the path in place,
-  // so no `split('/')` array is allocated here.
   const node = findNode(root, normalized, 1);
   if (!node || node.handlers.size === 0) return [];
 

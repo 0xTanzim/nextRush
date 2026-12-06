@@ -1,7 +1,3 @@
-/**
- * @nextrush/core - Middleware Composition Tests
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { compose, flattenMiddleware, isMiddleware } from '../middleware';
@@ -190,7 +186,6 @@ describe('compose', () => {
       const middleware: Middleware[] = [
         async (_ctx, _next) => {
           order.push('first');
-          // Not calling next()
         },
         async (_ctx, next) => {
           order.push('second');
@@ -277,7 +272,6 @@ describe('compose: double-response warning', () => {
         await next();
       },
       async () => {
-        // downstream no-op
       },
     ];
 
@@ -299,7 +293,6 @@ describe('compose: double-response warning', () => {
     const middleware: Middleware[] = [
       async (c) => {
         (c as { responded: boolean }).responded = true;
-        // Does NOT call next() — correct pattern
       },
     ];
 

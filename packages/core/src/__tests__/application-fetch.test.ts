@@ -1,17 +1,8 @@
-/**
- * @nextrush/core - Application Universal Fetch Unit Tests
- *
- * Verifies first-class instance-bound `app.fetch`, deferred boot barrier,
- * runtime export signatures, zero-overhead Node.js server invariants,
- * teardown resets, error boundaries, and per-request timeouts.
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Context, Extension, Middleware, RouteEntry, RouteHandler } from '@nextrush/types';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE } from '@nextrush/types';
 import { Application, createApp } from '../application';
 
-/** Minimal in-memory router double for core package unit testing */
 function createTestRouter() {
   const routes: Array<{ method: string; path: string; handler: RouteHandler }> = [];
 
@@ -47,7 +38,6 @@ function createTestRouter() {
   return router;
 }
 
-/** Helper to construct standard Web Requests */
 function req(urlOrPath: string, init?: RequestInit): Request {
   const url = urlOrPath.startsWith('http')
     ? urlOrPath
@@ -69,14 +59,12 @@ describe('Application.prototype.fetch', () => {
     }
   });
 
-  // 1. Instance-Bound Destructuring Invariant
   describe('Instance-Bound Property & Destructuring Safety', () => {
     it('UNIT-FETCH-01: destructuring const { fetch } = app preserves this without .bind(app)', async () => {
       app.get('/ping', (ctx) => {
         ctx.send('pong');
       });
 
-      // Destructure fetch directly (zero-boilerplate export pattern: export default { fetch: app.fetch })
       const { fetch } = app;
       const res = await fetch(req('/ping'));
 
@@ -106,7 +94,6 @@ describe('Application.prototype.fetch', () => {
     });
   });
 
-  // 2. Multi-Runtime Direct Export Signatures
   describe('Direct Export Signatures Across Runtimes', () => {
     it('UNIT-FETCH-03: standard 1-argument invocation fetch(req) executes without adapter imports', async () => {
       app.get('/health', (ctx) => {
@@ -213,7 +200,6 @@ describe('Application.prototype.fetch', () => {
     });
   });
 
-  // 3. Deferred Boot Barrier & Concurrent Booting
   describe('Deferred Boot Barrier Integration', () => {
     it('UNIT-FETCH-08: cold request automatically boots application without calling app.ready() or listen()', async () => {
       let extensionBooted = false;
@@ -290,7 +276,6 @@ describe('Application.prototype.fetch', () => {
     });
   });
 
-  // 4. Zero-Overhead Invariant for Node.js listen()
   describe('Zero-Overhead Invariant for Traditional Servers', () => {
     it('UNIT-FETCH-11: _fetchRunner remains strictly undefined when app is booted or used for listen()', async () => {
       const serverApp = createApp();
@@ -298,12 +283,10 @@ describe('Application.prototype.fetch', () => {
         ctx.send('node-http');
       });
 
-      // Simulate Node.js server lifecycle: ready() followed by callback()
       await serverApp.ready();
       const nodeHandler = serverApp.callback();
       expect(typeof nodeHandler).toBe('function');
 
-      // Verify internal zero-overhead property: _fetchRunner must NOT exist
       const internal = serverApp as unknown as { _fetchRunner?: unknown };
       expect(internal._fetchRunner).toBeUndefined();
 
@@ -322,7 +305,6 @@ describe('Application.prototype.fetch', () => {
     });
   });
 
-  // 5. Teardown Lifecycle & Clean Re-Booting
   describe('Shutdown Lifecycle & Re-Booting Isolation', () => {
     it('UNIT-FETCH-13: app.close() resets _fetchRunner to undefined and isReady to false', async () => {
       app.get('/lifecycle', (ctx) => ctx.send('ok'));
@@ -355,26 +337,21 @@ describe('Application.prototype.fetch', () => {
       app.extend(ext);
       app.get('/reboot-test', (ctx) => ctx.json({ setupCount, destroyCount }));
 
-      // Phase 1: Initial boot via fetch
       const res1 = await app.fetch(req('/reboot-test'));
       expect(res1.status).toBe(200);
       expect(await res1.json()).toEqual({ setupCount: 1, destroyCount: 0 });
 
-      // Phase 2: Close application
       await app.close();
       expect(destroyCount).toBe(1);
 
-      // Re-register extension on un-frozen app
       app.extend(ext);
 
-      // Phase 3: Re-boot via second fetch
       const res2 = await app.fetch(req('/reboot-test'));
       expect(res2.status).toBe(200);
       expect(await res2.json()).toEqual({ setupCount: 2, destroyCount: 1 });
     });
   });
 
-  // 6. Error & Timeout Handling (options.fetch Configuration)
   describe('Error Boundaries & Timeout Handling', () => {
     it('UNIT-FETCH-15: options.fetch.timeout triggers 504 Gateway Timeout and aborts ctx.signal', async () => {
       let signalAborted = false;
@@ -503,7 +480,6 @@ describe('Application.prototype.fetch', () => {
     });
   });
 
-  // 7. Fast Path & Default Routing
   describe('Synchronous Dispatch Fast Path & Default Envelopes', () => {
     it('UNIT-FETCH-21: synchronous handler with syncDispatchSafe returns bare Response synchronously', async () => {
       const syncApp = createApp({ router: createTestRouter() as never });

@@ -1,11 +1,3 @@
-/**
- * @nextrush/adapter-node - Node.js Body Source
- *
- * BodySource implementation for Node.js IncomingMessage streams.
- *
- * @packageDocumentation
- */
-
 import {
   AbstractBodySource,
   BodyTooLargeError,
@@ -38,9 +30,6 @@ function chunkToBuffer(raw: unknown): Buffer {
   throw new TypeError('Unexpected body chunk type');
 }
 
-/**
- * Node.js BodySource implementation backed by `IncomingMessage`.
- */
 export class NodeBodySource extends AbstractBodySource {
   private readonly req: IncomingMessage;
   private readonly res?: ServerResponse;
@@ -95,9 +84,6 @@ export class NodeBodySource extends AbstractBodySource {
 
     const req = this.req;
 
-    // Already-ended guard (D3): if the stream was fully consumed before buffer() was
-    // called, an `end` listener would never fire and the read would hang. The
-    // `for await…of` form handled this implicitly; the event form must not.
     if (req.readableEnded) {
       this._cachedBuffer = EMPTY_NODE_BUFFER;
       if (!asText) return RESOLVED_EMPTY_NODE_BUFFER as unknown as Promise<T>;
@@ -110,11 +96,6 @@ export class NodeBodySource extends AbstractBodySource {
       }
     }
 
-    // RFC-047: a deferred read can start long after the request arrived, so the
-    // client may already be gone. In that state no `data`/`end`/`close` event can
-    // still arrive, and listeners attached below would never fire. Eager parsing
-    // never sees this (it subscribes while the request is live); without the
-    // check a lazy read would hang until the dispatch deadline.
     if (req.readableAborted || req.destroyed) {
       return Promise.reject(rejectMapped(new RequestAbortedError(), onReadError));
     }
@@ -199,21 +180,12 @@ export class NodeBodySource extends AbstractBodySource {
     });
   }
 
-  /**
-   * Read the body as text when Content-Length proves it fits within `limit`.
-   * Decodes directly inside the stream settlement promise with zero chained `.then()` hop.
-   * @internal
-   */
+  /** @internal */
   readTextIfProvenWithin(limit: number): Promise<string | undefined> {
     return this.readTextMappedWithin(limit);
   }
 
-  /**
-   * Single-hop stream read + optional transform when Content-Length proves UTF-8 fits within `limit`.
-   * Resolves `transform(text)` inside `onEnd` so hot JSON routes skip the intermediate Promise hop,
-   * while keeping stream read failures isolated from downstream `transform` / `next()` errors.
-   * @internal
-   */
+  /** @internal */
   readTextMappedWithin<T = string>(
     limit: number,
     transform?: (text: string) => T | PromiseLike<T>,
@@ -251,9 +223,6 @@ export function createNodeBodySource(
   return new NodeBodySource(req, options);
 }
 
-/**
- * Empty body source for requests without a body
- */
 export class EmptyBodySource extends RuntimeEmptyBodySource {
   override buffer(): Promise<Uint8Array> {
     return RESOLVED_EMPTY_NODE_BUFFER;
@@ -264,12 +233,8 @@ export class EmptyBodySource extends RuntimeEmptyBodySource {
   }
 }
 
-/** Singleton empty body source — stateless, safe to share across requests */
 const EMPTY_BODY_SOURCE: BodySource = new EmptyBodySource();
 
-/**
- * Create an empty body source (returns shared singleton)
- */
 export function createEmptyBodySource(): BodySource {
   return EMPTY_BODY_SOURCE;
 }

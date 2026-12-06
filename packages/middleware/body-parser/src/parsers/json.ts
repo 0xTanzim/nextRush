@@ -1,11 +1,3 @@
-/**
- * @nextrush/body-parser - JSON Parser
- *
- * Parse JSON request bodies.
- *
- * @packageDocumentation
- */
-
 import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
 import {
@@ -28,12 +20,6 @@ import { readBody, readBodyTextMapped } from './reader.js';
 const DEPTH_RECURSION_CAP = 128;
 const SAFE_PARSE_DEPTH_CHARS = 4000;
 
-/**
- * Stage 1 SIMD bracket gate: counts `{` + `[` via native `indexOf` (memchr).
- * Returns `true` when total container-opening tokens `<= maxDepth`, proving no
- * nesting deeper than `maxDepth` exists (provided JSON is syntactically valid;
- * invalid syntax fails inside `JSON.parse()` with `INVALID_JSON`).
- */
 function countBracketsSimdWithin(str: string, maxDepth: number): boolean {
   let count = 0;
   let pos = 0;
@@ -51,12 +37,6 @@ function countBracketsSimdWithin(str: string, maxDepth: number): boolean {
   return true;
 }
 
-/**
- * Stage 2 string-aware pre-parse depth shield: runs only when raw `{` + `[`
- * exceeds `maxDepth`, skipping string literals via SIMD `indexOf('"')` so deep
- * `[[[...` DoS payloads reject before `JSON.parse()` without penalizing
- * bracket-heavy strings or wide shallow arrays.
- */
 function preScanTight(str: string, maxDepth: number): void {
   let depth = 0;
   const len = str.length;
@@ -135,10 +115,6 @@ function checkJsonDepthIterative(value: unknown, startDepth: number, maxDepth: n
   }
 }
 
-/**
- * Post-parse JSON depth check retained solely for custom `reviver` functions
- * that can synthesize or reshape nested objects during parsing.
- */
 function checkJsonDepth(value: unknown, maxDepth: number, depth = 1): void {
   if (depth > maxDepth) {
     throw Errors.jsonDepthExceeded(depth, maxDepth);
@@ -198,7 +174,6 @@ function parseAndCheckJson(
     return undefined;
   }
 
-  // Single-char backslash gate avoids scanning for `\u` and proto keys on clean JSON payloads.
   const bs = str.indexOf('\\');
   const hasEscapeOrProto =
     bs !== -1 &&
@@ -246,22 +221,12 @@ function parseAndCheckJson(
   return parsed;
 }
 
-/**
- * The JSON parser's halves: middleware, eager single-hop deliver, and bare read.
- *
- * @internal
- */
 export interface JsonParserParts {
   readonly middleware: Middleware;
   readonly read: (ctx: BodyParserContext) => Promise<unknown>;
   readonly deliver: (ctx: BodyParserContext, next?: () => Promise<void>) => Promise<void>;
 }
 
-/**
- * Create the JSON parser's middleware and its read/deliver helpers.
- *
- * @internal
- */
 export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
   assertOptionKeys(options, ALLOWED_JSON_KEYS, 'json');
   const {
@@ -284,7 +249,6 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
   const limitBytes = parseLimit(limit, DEFAULT_LIMITS.JSON);
   const types = Array.isArray(type) ? type : [type];
 
-  // Optimize for default case (single 'application/json' type)
   const useSimpleCheck = types.length === 1 && types[0] === 'application/json';
 
   const needsBytes = rawBody || verify !== undefined;
@@ -348,7 +312,6 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
       return next ? next() : RESOLVED_PROMISE;
     }
 
-    // Lazy mode installs the reader and continues synchronously (RFC-047).
     if (lazy) {
       installLazyReader(ctx, () => read(ctx));
       return next ? next() : RESOLVED_PROMISE;
@@ -360,37 +323,6 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
   return { middleware, read, deliver };
 }
 
-/**
- * Create JSON body parser middleware.
- *
- * Parses incoming requests with JSON payloads and sets `ctx.body`
- * to the parsed JSON object.
- *
- * @param options - Parser configuration
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { json } from '@nextrush/body-parser';
- *
- * const app = createApp();
- *
- * // Parse JSON bodies up to 1MB
- * app.use(json());
- *
- * // Custom configuration
- * app.use(json({
- *   limit: '5mb',
- *   strict: true,
- *   rawBody: true,
- * }));
- *
- * app.post('/api/users', async (ctx) => {
- *   console.log(ctx.body); // Parsed JSON object
- * });
- * ```
- */
 export function json(options: JsonOptions = {}): Middleware {
   return createJsonParser(options).middleware;
 }

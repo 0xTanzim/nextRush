@@ -1,12 +1,3 @@
-/**
- * @nextrush/cors - Origin validation
- *
- * Core origin validation logic implementing spec-compliant CORS checks.
- * All validation paths are explicit and defensive.
- *
- * @packageDocumentation
- */
-
 import { isOriginSecure, isRegexSafe, isValidOriginFormat, securityWarning } from './security.js';
 import type { CorsContext, CorsOptions } from './types.js';
 
@@ -34,11 +25,6 @@ import type { CorsContext, CorsOptions } from './types.js';
  * // result: 'https://example.com'
  * ```
  */
-/**
- * Synchronous static origin validation (for non-function `origin` configurations).
- *
- * @internal
- */
 export function isOriginAllowedSync(
   origin: string,
   allowed: Exclude<CorsOptions['origin'], (...args: never[]) => unknown>,
@@ -51,7 +37,6 @@ export function isOriginAllowedSync(
     return false;
   }
 
-  // Handle null origin (security-sensitive)
   if (origin === 'null' && blockNullOrigin) {
     return false;
   }
@@ -116,7 +101,6 @@ export async function isOriginAllowed(
     return false;
   }
 
-  // Handle null origin (security-sensitive)
   if (origin === 'null' && blockNullOrigin) {
     return false;
   }

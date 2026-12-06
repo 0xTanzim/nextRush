@@ -1,15 +1,3 @@
-/**
- * @nextrush/cors - Enterprise-grade CORS Middleware Tests
- *
- * Comprehensive test suite covering:
- * - Basic functionality
- * - Origin validation (string, array, regex, function)
- * - Security features (null origin, ReDoS, credentials)
- * - Preflight handling
- * - Private Network Access (PNA)
- * - Edge cases
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { cors, simpleCors, strictCors } from '../index';
 import { securityWarning } from '../security';
@@ -51,7 +39,6 @@ function createMockContext(overrides: Partial<MockContext> = {}): MockContext {
     ...overrides,
   };
 }
-
 
 describe('cors middleware', () => {
   describe('basic functionality', () => {
@@ -98,7 +85,6 @@ describe('cors middleware', () => {
       expect(ctx.set).toHaveBeenCalledWith('Access-Control-Allow-Origin', '*');
     });
   });
-
 
   describe('origin option', () => {
     it('should allow wildcard origin', async () => {
@@ -250,7 +236,6 @@ describe('cors middleware', () => {
     });
   });
 
-
   describe('credentials option', () => {
     it('should not set credentials header by default', async () => {
       const middleware = cors({ origin: '*' });
@@ -280,7 +265,6 @@ describe('cors middleware', () => {
     });
   });
 
-
   describe('exposedHeaders option', () => {
     it('should set exposed headers as string', async () => {
       const middleware = cors({ origin: '*', exposedHeaders: 'X-Custom-Header' });
@@ -308,7 +292,6 @@ describe('cors middleware', () => {
       );
     });
   });
-
 
   describe('preflight requests (OPTIONS)', () => {
     it('should handle preflight request', async () => {
@@ -387,10 +370,6 @@ describe('cors middleware', () => {
       );
     });
 
-    // SEC-10: a default-options preflight must never echo back whatever the
-    // client asked for — that turns Access-Control-Allow-Headers from an
-    // allowlist into an attacker-influenced passthrough (report/security-review.md
-    // SEC-10). The conservative default allowlist intersects the request instead.
     it('does not echo an unlisted requested header under default options (SEC-10)', async () => {
       const middleware = cors({ origin: '*' });
       const ctx = createMockContext({
@@ -553,7 +532,6 @@ describe('cors middleware', () => {
     });
   });
 
-
   describe('Vary header', () => {
     it('should always set Vary: Origin', async () => {
       const middleware = cors({ origin: '*' });
@@ -585,7 +563,6 @@ describe('cors middleware', () => {
       );
     });
   });
-
 
   describe('security features', () => {
     describe('null origin protection', () => {
@@ -688,7 +665,6 @@ describe('cors middleware', () => {
     });
   });
 
-
   describe('Private Network Access (PNA)', () => {
     it('should set PNA header when enabled and requested', async () => {
       const middleware = cors({ origin: '*', privateNetworkAccess: true });
@@ -753,7 +729,6 @@ describe('cors middleware', () => {
   });
 });
 
-
 describe('simpleCors', () => {
   it('should allow all origins', async () => {
     const middleware = simpleCors();
@@ -775,7 +750,6 @@ describe('simpleCors', () => {
     expect(ctx.set).not.toHaveBeenCalledWith('Access-Control-Allow-Credentials', expect.anything());
   });
 });
-
 
 describe('strictCors', () => {
   it('should set credentials by default', async () => {
@@ -853,7 +827,6 @@ describe('strictCors', () => {
     expect(ctx.set).not.toHaveBeenCalledWith('Access-Control-Allow-Origin', 'null');
   });
 });
-
 
 describe('edge cases', () => {
   it('should handle missing next function by using ctx.next()', async () => {
@@ -935,7 +908,6 @@ describe('edge cases', () => {
     expect(ctx.status).not.toBe(204);
   });
 });
-
 
 describe('production readiness', () => {
   describe('maxAge validation', () => {

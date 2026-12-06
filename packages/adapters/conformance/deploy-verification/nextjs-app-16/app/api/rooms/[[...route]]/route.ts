@@ -1,12 +1,3 @@
-/**
- * Conference-room CRUD surface for the Next.js real-server proof.
- *
- * One catch-all module on purpose: Next compiles each route file as its own
- * bundle, so splitting `/rooms` and `/rooms/:id` into two modules would give
- * each its own copy of the in-memory store. Keeping one module graph keeps one
- * store per server process, which the sequential-state test depends on.
- */
-
 import { createApp, createRouter } from 'nextrush';
 import { bodyParser } from '@nextrush/body-parser';
 import { handle } from '@nextrush/adapter-nextjs';
@@ -94,8 +85,6 @@ api.delete('/rooms/:id', (ctx) => {
 });
 
 router.mount('/api', api);
-// Registered before the router mounts at ready(): it awaits the router, then
-// turns an unmatched method on a known path into 405/OPTIONS with `Allow`.
 app.use(router.allowedMethods());
 
 export const GET = handle(app);

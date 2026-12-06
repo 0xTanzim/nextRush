@@ -1,9 +1,3 @@
-/**
- * @nextrush/cookies - Parser Tests
- *
- * Tests for cookie parsing functionality.
- */
-
 import { describe, expect, it } from 'vitest';
 import { getCookie, getCookieNames, hasCookie, parseCookies } from '../parser.js';
 

@@ -1,11 +1,3 @@
-/**
- * @nextrush/body-parser - Combined Parser
- *
- * Combined body parser that handles multiple content types.
- *
- * @packageDocumentation
- */
-
 import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
 import {
@@ -35,47 +27,12 @@ function withDefaultLimit<T extends { readonly limit?: number | string }>(
   return { ...subOptions, limit: defaultLimitBytes };
 }
 
-/**
- * Create combined body parser middleware.
- *
- * This middleware automatically detects the content type and applies
- * the appropriate parser. By default, it handles JSON and URL-encoded bodies.
- * Text and raw parsing must be explicitly enabled.
- *
- * @param options - Parser configuration
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { bodyParser } from '@nextrush/body-parser';
- *
- * const app = createApp();
- *
- * // Use combined parser (JSON + URL-encoded by default)
- * app.use(bodyParser());
- *
- * // Enable text and raw parsing
- * app.use(bodyParser({
- *   json: { limit: '10mb', strict: true },
- *   urlencoded: { extended: true, depth: 5 },
- *   text: { limit: '5mb' },    // Enable text parsing
- *   raw: { limit: '10mb' },    // Enable raw parsing
- * }));
- *
- * app.post('/api/data', async (ctx) => {
- *   // ctx.body is automatically parsed based on content-type
- *   console.log(ctx.body);
- * });
- * ```
- */
 export function bodyParser(options: BodyParserOptions = {}): Middleware {
   assertOptionKeys(options, ALLOWED_BODY_PARSER_KEYS, 'bodyParser');
   const {
     limit,
     json: jsonOptions = {},
     urlencoded: urlencodedOptions = {},
-    // Text and raw disabled by default for backward compatibility
     text: textOptions,
     raw: rawOptions,
     onUnsupportedContentType = 'ignore',
@@ -102,7 +59,6 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
     return [...optionType];
   };
 
-  // Validate & build sub-parsers before normalizing types (zero silent invalid sub-objects)
   const jsonParser: JsonParserParts | null =
     jsonOptions !== false ? createJsonParser(withDefaultLimit(jsonOptions, defaultLimitBytes)) : null;
   const urlencodedParser: UrlEncodedParserParts | null =
@@ -204,7 +160,6 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
       return rawParser.deliver(ctx, next);
     }
 
-    // Multipart stub: media-type rejection (sync check -> rejected promise cleanly)
     if (contentType && contentType.startsWith('multipart/')) {
       return Promise.reject(
         Errors.unsupportedContentType(

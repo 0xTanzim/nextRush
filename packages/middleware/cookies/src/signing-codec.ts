@@ -1,13 +1,3 @@
-/**
- * @nextrush/cookies - Base64url encoding and HMAC verification helpers
- *
- * Split out of `signing.ts` to keep it under the file-size ceiling; these
- * are pure encoding/crypto-plumbing helpers with no context-bound-signature
- * policy of their own.
- *
- * @packageDocumentation
- */
-
 import { HASH_ALGORITHM, HMAC_ALGORITHM } from './constants.js';
 
 const UTF8_ENCODER = new TextEncoder();
@@ -27,7 +17,6 @@ const HAS_NATIVE_BASE64URL =
   typeof (Uint8Array.prototype as Base64Uint8Array).toBase64 === 'function' &&
   typeof (Uint8Array as unknown as Base64Uint8ArrayCtor).fromBase64 === 'function';
 
-/** Encode bytes to URL-safe base64. */
 export function toBase64Url(bytes: Uint8Array): string {
   if (HAS_NATIVE_BASE64URL) {
     return (bytes as Base64Uint8Array).toBase64!({ alphabet: 'base64url', omitPadding: true });
@@ -39,7 +28,6 @@ export function toBase64Url(bytes: Uint8Array): string {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** Decode URL-safe base64 to bytes. */
 export function fromBase64Url(str: string): Uint8Array {
   if (HAS_NATIVE_BASE64URL) {
     return (Uint8Array as unknown as Base64Uint8ArrayCtor).fromBase64!(str, {
@@ -57,7 +45,6 @@ export function fromBase64Url(str: string): Uint8Array {
   return bytes;
 }
 
-/** Import a secret key for HMAC operations (uncached — callers cache). */
 export async function importHmacKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     'raw',
@@ -68,11 +55,6 @@ export async function importHmacKey(secret: string): Promise<CryptoKey> {
   );
 }
 
-/**
- * Verifies a base64url-encoded HMAC signature against `message` using an
- * already-imported key. Returns `false` (never throws) on malformed base64
- * or a corrupted signature — indistinguishable from a wrong signature.
- */
 export async function verifyHmac(
   message: string,
   signatureBase64: string,

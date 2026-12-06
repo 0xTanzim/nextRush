@@ -1,73 +1,18 @@
-/**
- * @nextrush/cookies - Cookie Parsing
- *
- * RFC 6265 compliant cookie parsing with security hardening.
- *
- * @packageDocumentation
- */
-
 import { MAX_COOKIES_PER_DOMAIN } from './constants.js';
 import { sanitizeCookieValue } from './validation.js';
 
-/**
- * Prototype for the per-request `ParsedCookies` container.
- *
- * `Object.create(null)` satisfies the same prototype-pollution requirement —
- * `Object.prototype` unreachable, so a cookie named `__proto__` binds as an
- * own key — but it additionally puts the object into V8 dictionary mode,
- * where property loads cannot be inline-cached. Deriving from a
- * null-prototype base instead keeps fast properties with identical safety.
- *
- * Carries its own copy rather than depending on `@nextrush/runtime`: no
- * `@nextrush/middleware/*` package currently depends on `runtime`, and one
- * leaf constant does not justify adding that edge.
- *
- * @see docs/adr/request-data/ADR-0021-fast-property-request-containers.md
- */
 const NULL_PROTO: object = Object.create(null) as object;
 
-/**
- * Parsed cookies as key-value pairs.
- */
 export type ParsedCookies = Record<string, string>;
 
-/**
- * Cookie parsing options.
- */
 export interface ParseOptions {
-  /**
-   * Decode cookie values.
-   * @default true
-   */
   decode?: boolean;
 
-  /**
-   * Sanitize cookie values (remove control characters).
-   * @default true
-   */
   sanitize?: boolean;
 
-  /**
-   * Maximum number of cookies to parse.
-   * Limits processing to defend against large Cookie headers.
-   * @default 50
-   */
   maxCookies?: number;
 }
 
-/**
- * Parse a Cookie header string into key-value pairs.
- *
- * @param cookieHeader - Cookie header string (e.g., "name=value; name2=value2")
- * @param options - Parsing options
- * @returns Parsed cookies object
- *
- * @example
- * ```typescript
- * const cookies = parseCookies('session=abc123; theme=dark');
- * // { session: 'abc123', theme: 'dark' }
- * ```
- */
 function isTrimSpace(code: number): boolean {
   return code === 0x20 || code === 0x09 || code <= 0x1f || code === 0xa0;
 }

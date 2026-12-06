@@ -1,8 +1,3 @@
-// Measurement stages: cost the request path in the three ways that map onto the
-// three ways a user feels it — bytes shipped (bundle), time before the first
-// request is served (cold), and per-request cost in the steady state (inproc),
-// plus real requests per second over a socket (wire).
-
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

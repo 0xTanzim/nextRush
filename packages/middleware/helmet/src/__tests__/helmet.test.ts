@@ -133,7 +133,7 @@ describe('helmet middleware', () => {
 
       const csp = ctx.headers.get('Content-Security-Policy');
       expect(csp).toContain("script-src 'self' cdn.example.com");
-      expect(csp).toContain("object-src 'none'"); // From defaults
+      expect(csp).toContain("object-src 'none'");
     });
 
     it('should support report-only mode', async () => {
@@ -647,7 +647,7 @@ describe('edge cases', () => {
       originAgentCluster: false,
       permissionsPolicy: false,
       referrerPolicy: false,
-      xssFilter: false, // xssFilter=false means don't set anything (unlike default which sets '0')
+      xssFilter: false,
       ieNoOpen: false,
       permittedCrossDomainPolicies: false,
     });
@@ -922,7 +922,6 @@ describe('hidePoweredBy', () => {
       status: 200,
       headers,
       set: (name: string, value: string) => headers.set(name, value),
-      // no remove method
     };
     const middleware = helmet();
     await middleware(ctx, vi.fn().mockResolvedValue(undefined));

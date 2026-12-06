@@ -1,28 +1,14 @@
-/**
- * @nextrush/runtime - Secure Query String Parser
- *
- * Hardened query string parser safe for all runtimes.
- * Protects against prototype pollution, parameter flooding, and malformed URIs.
- *
- * @packageDocumentation
- */
-
 import type { QueryParams } from '@nextrush/types';
 import { createNullProtoBag } from './null-proto';
 
 const MAX_QUERY_PARAMS = 256;
 
-/** Maximum raw query string length in characters */
 const MAX_QUERY_LENGTH = 2048;
 
-/** Reject prototype-pollution query keys; V8/JSC short-circuit on length mismatch before chars. */
 function isDeniedKey(key: string): boolean {
   return key === '__proto__' || key === 'constructor' || key === 'prototype';
 }
 
-/**
- * Shared frozen empty query returned for empty or over-limit inputs (`@internal`).
- */
 export const EMPTY_QUERY: QueryParams = Object.freeze(createNullProtoBag());
 
 /**

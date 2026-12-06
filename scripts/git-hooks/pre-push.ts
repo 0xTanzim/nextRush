@@ -1,43 +1,12 @@
 /// <reference types="node" />
 
-/**
- * pre-push gate — the final checkpoint before anything reaches origin.
- *
- * Two layers:
- *
- * 1. Release-state guard (always): a bad release state reaching a shared
- *    branch is worse than a slightly slower push.
- * 2. Local verification (only when the push touches turbo-relevant files):
- *    `turbo run build test typecheck lint` — the same tasks CI's `verify`
- *    runs — capped to a low concurrency so the run never saturates the
- *    machine's CPUs and freezes other work. When a turbo remote cache is
- *    configured (`TURBO_TOKEN`), the resulting artifacts upload to the
- *    remote cache, so CI pulls them instead of re-running — cutting runner
- *    minutes and CI cost. Without a token the check still runs (local cache
- *    only) and CI runs cold, but broken code never reaches origin.
- *
- * Escapes:
- * - `SKIP_SIMPLE_GIT_HOOKS=1` bypasses this hook entirely (simple-git-hooks).
- * - `CI=true` (GitHub Actions) bypasses the whole hook — CI runs its own
- *   verification, and the release workflow's version-commit push must not be
- *   gated by a dev-machine check.
- * - `NEXTRUSH_PRE_PUSH_CONCURRENCY=N` overrides the turbo concurrency cap
- *   (default 2 — enough to keep pushes snappy without pegging all cores).
- *
- * Docs-only pushes (markdown, `.changeset/`, `.github/`, `.kiro/`) skip the
- * heavy check — turbo task inputs can't change, so there is nothing to
- * verify or cache.
- */
-
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-/** Cap turbo's parallelism so a push doesn't starve the rest of the machine. */
 const DEFAULT_CONCURRENCY = 2;
 
-/** Files that can never change a turbo build/lint/typecheck/test task hash. */
 const SKIP_HEAVY_CHECK = /\.(md|mdx)$|(^|\/)\.changeset\/|(^|\/)\.github\/|(^|\/)\.kiro\//;
 
 const ZERO_OID = '0000000000000000000000000000000000000000';
@@ -67,11 +36,7 @@ async function getPushedRefs(): Promise<PushedRef[]> {
 }
 
 async function getChangedFiles(push: PushedRef): Promise<string[]> {
-  // All-zeros remote oid means the branch does not exist remotely yet (first
-  // push) — no remote base to diff against; verification runs unconditionally
-  // (see shouldVerify).
   if (push.remoteOid === ZERO_OID) return [];
-  // All-zeros local oid means the ref was deleted — nothing to verify.
   if (push.localOid === ZERO_OID) return [];
   const { stdout } = await execFileAsync('git', [
     'diff',
@@ -83,7 +48,6 @@ async function getChangedFiles(push: PushedRef): Promise<string[]> {
 }
 
 function shouldVerify(pushed: readonly PushedRef[], changed: readonly string[]): boolean {
-  // A new branch has no remote base to diff against — verify the whole branch.
   if (pushed.some((p) => p.remoteOid === ZERO_OID)) return true;
   return changed.some((file) => !SKIP_HEAVY_CHECK.test(file));
 }
@@ -156,10 +120,6 @@ async function runLocalVerification(includeWebsite: boolean): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  // CI machines (GitHub Actions sets CI=true) never run the dev-machine hook:
-  // the `ci` job runs the full verify itself, and the `release` job pushes the
-  // version commit through changesets/action — running build/test/typecheck/lint
-  // again there would double the work and can fail on the version-bumped state.
   if (process.env.CI) {
     // eslint-disable-next-line no-console
     console.log('ℹ pre-push: CI detected — skipping hook (CI runs its own verification).');

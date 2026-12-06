@@ -1,9 +1,3 @@
-/**
- * @nextrush/cookies - Serializer Tests
- *
- * Tests for cookie serialization functionality.
- */
-
 import { describe, expect, it } from 'vitest';
 import { secureOptions, sessionOptions } from '../middleware.js';
 import {
@@ -104,8 +98,6 @@ describe('serializeCookie', () => {
       sameSite: false,
       secure: true,
     });
-    // When sameSite is false, it maps to 'None' but we need to verify it has None
-    // Actually the normalizeSameSite returns 'None' for false
     expect(cookie).toContain('Secure');
   });
 

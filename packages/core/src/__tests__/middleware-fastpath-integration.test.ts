@@ -1,29 +1,8 @@
-/**
- * @nextrush/core - Single-middleware fast-path integration (§8.1)
- *
- * OpenSpec change: core-single-middleware-fastpath.
- *
- * `app.route('/', router)` produces a single-middleware stack
- * (`[router.routes()]`), so `Application.callback()` composes it through the
- * `len === 1` fast path. This suite drives that path end-to-end through the
- * real `Application` + `compose()` + a router-shaped middleware (the same
- * match-or-`next()` contract the real router's `routes()` returns), covering
- * every route outcome and the 404 fall-through where the lone tail `next()`
- * resolves with no tail present at the app root.
- *
- * The router package sits above core in the layer graph, so this uses a
- * router-shaped middleware rather than importing `@nextrush/router` — the
- * fast-path behavior under test (single-entry dispatch + fall-through) is
- * identical, and cross-adapter/real-router parity is covered by the existing
- * router and adapter-conformance suites (§8.2/§8.3).
- */
-
 import type { Middleware } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { createMockContext } from './_shared/create-mock-context';
 
-/** A router-shaped middleware: match on method+path, else fall through via next(). */
 function routerRoutes(): Middleware {
   return async (ctx, next) => {
     if (ctx.method === 'GET' && ctx.path === '/hello') {
@@ -45,7 +24,6 @@ function routerRoutes(): Middleware {
       ctx.json({ created: true });
       return;
     }
-    // No match — fall through so the app root (or adapter) can finalize a 404.
     if (next) {
       await next();
     }
@@ -96,8 +74,6 @@ describe('single-middleware fast path: app integration (§8.1)', () => {
     const handler = app.callback();
 
     const ctx = createMockContext({ method: 'GET', path: '/nope' });
-    // The single tail next() resolves (no tail at app root) → no throw, nothing
-    // committed a response, so the adapter would finalize a 404.
     await expect(handler(ctx)).resolves.toBeUndefined();
     expect(ctx.responded).toBe(false);
     expect(ctx.json).not.toHaveBeenCalled();

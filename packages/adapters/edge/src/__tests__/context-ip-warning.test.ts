@@ -1,12 +1,3 @@
-/**
- * @nextrush/adapter-edge - ctx.ip empty-string dev-mode warning (P2-3).
- *
- * When `proxy` is `false` (default), `ctx.ip` is `''` on Edge (no
- * socket to fall back to). Outside production, the first *read* of `ctx.ip`
- * in that state warns once per context — a silent empty string is otherwise
- * indistinguishable from "IP resolution succeeded and it's empty."
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EdgeContext } from '../context';
 
@@ -34,7 +25,6 @@ describe('EdgeContext ctx.ip dev-mode warning (P2-3)', () => {
     expect(warnSpy.mock.calls[0]?.[0]).toContain('ctx.ip');
     expect(warnSpy.mock.calls[0]?.[0]).toContain('proxy');
 
-    // Reading it again on the same context does not warn a second time.
     expect(ctx.ip).toBe('');
     expect(warnSpy).toHaveBeenCalledTimes(1);
   });

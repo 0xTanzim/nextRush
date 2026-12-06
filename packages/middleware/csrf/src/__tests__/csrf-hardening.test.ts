@@ -1,10 +1,3 @@
-/**
- * @nextrush/csrf - Security hardening tests (harden-security-boundaries, WS-C)
- *
- * Covers SEC-03, SEC-04, SEC-05, SEC-06, SEC-15, SEC-19 per
- * openspec/changes/harden-security-boundaries/tasks.md §5 (5.1-5.11).
- * Each describe block corresponds to one numbered task.
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CSRF_FIELD, CSRF_HEADER, DEFAULT_COOKIE_NAME } from '../constants.js';
 import { csrf } from '../middleware.js';
@@ -45,7 +38,6 @@ function createMockContext(
     url: overrides.path ?? '/',
     status: 200,
     body: overrides.body,
-    // RFC-047: no stream in the mock, so the captured request body is the read.
     readBody: async <T = unknown>() => overrides.body as T,
     query: overrides.query ?? {},
     state: overrides.state ?? {},
@@ -67,7 +59,6 @@ const ALLOWED_ORIGIN = 'https://app.example.com';
 beforeEach(() => {
   clearKeyCache();
 });
-
 
 describe('5.1 default-options round trip', () => {
   it('issues a token on GET, then validates it on a subsequent POST', async () => {
@@ -100,7 +91,6 @@ describe('5.1 default-options round trip', () => {
     expect(postCtx.status).toBe(200);
   });
 });
-
 
 describe('5.2-5.3 cookie Max-Age contract', () => {
   it('omits Max-Age and Expires when cookie.maxAge is not configured', async () => {
@@ -161,7 +151,6 @@ describe('5.2-5.3 cookie Max-Age contract', () => {
     expect(ctx.responseHeaders['Set-Cookie']).toContain('Max-Age=3600');
   });
 });
-
 
 describe('5.4-5.5 origin validation', () => {
   it('rejects a forged Host + Origin pair not in the allowlist', async () => {
@@ -292,7 +281,6 @@ describe('5.4-5.5 origin validation', () => {
   });
 });
 
-
 describe('5.6 session binding is an explicit decision', () => {
   it('throws when neither getSessionIdentifier nor sessionBinding is supplied', () => {
     expect(() => csrf({ secret: TEST_SECRET })).toThrow(
@@ -352,15 +340,10 @@ describe('5.6 session binding is an explicit decision', () => {
   });
 });
 
-
 describe('5.7 constant-time comparison blinding key', () => {
   it('is not derived from a compile-time literal string', async () => {
-    // Two independent module states would each mint a different random key;
-    // within one process the key stays stable, so this asserts the property
-    // observable from userland: the comparison result must not depend on any
-    // string the source code exposes.
     const equal = await constantTimeEqual('csrf-compare', 'csrf-compare');
-    expect(equal).toBe(true); // sanity: equal strings still compare equal
+    expect(equal).toBe(true);
   });
 
   it('imports the blinding key at most once across many comparisons', async () => {
@@ -373,7 +356,6 @@ describe('5.7 constant-time comparison blinding key', () => {
     importSpy.mockRestore();
   });
 });
-
 
 describe('5.8 shape checks run before crypto', () => {
   it('performs zero crypto.subtle operations when the submitted token has invalid hex', async () => {
@@ -437,7 +419,6 @@ describe('5.8 shape checks run before crypto', () => {
   });
 });
 
-
 describe('5.9 excludePaths wildcard depth semantics', () => {
   it('does not match /* against a deeper path (fixes the any-depth bug)', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
@@ -492,7 +473,6 @@ describe('5.9 excludePaths wildcard depth semantics', () => {
   });
 });
 
-
 describe('5.10 default extractor drops the query-string fallback', () => {
   it('does not accept a token supplied only via ?_csrf=', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
@@ -530,11 +510,10 @@ describe('5.10 default extractor drops the query-string fallback', () => {
   });
 });
 
-
 describe('5.11 edge cases', () => {
   it('round-trips a cookie value containing the token separator byte-for-byte', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-    const token = await generateToken(TEST_SECRET); // always contains '.'
+    const token = await generateToken(TEST_SECRET);
     expect(token).toContain('.');
     const protect = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
     const ctx = createMockContext({
@@ -552,7 +531,7 @@ describe('5.11 edge cases', () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const token = await generateToken(TEST_SECRET);
     const [, random] = token.split('.');
-    const wrongLengthHmac = 'ab'.repeat(10); // valid hex, wrong length for SHA-256
+    const wrongLengthHmac = 'ab'.repeat(10);
     const tampered = `${wrongLengthHmac}.${random ?? ''}`;
     const protect = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
     const ctx = createMockContext({

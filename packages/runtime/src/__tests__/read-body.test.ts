@@ -1,19 +1,8 @@
-/**
- * @nextrush/runtime — `WebContextBase.readBody()` (RFC-047) unit tests.
- *
- * @remarks
- * `readBody()` is the portable body API: it must resolve from the eagerly parsed
- * body when no parser installed a reader, delegate when one did, and allocate
- * nothing itself — an eager request must not pay for a lazy-mode feature it
- * never opted into.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { BODY_READER, type BodyReaderCarrier, type DeferredBodyReader } from '@nextrush/types';
 import { WebContextBase } from '../web-context-base';
 import type { WebStreamRunners } from '../web-context-base';
 
-/** Minimal concrete subclass — a real subclass, not a mock of the base itself. */
 class TestContext extends WebContextBase {
   constructor(request: Request) {
     super(request, '', 'bun', {
@@ -28,12 +17,10 @@ function makeContext(init?: RequestInit): TestContext {
   return new TestContext(new Request('http://localhost/path', init));
 }
 
-/** Read the installed reader, if any, without tripping an absent-slot error. */
 function readerOf(ctx: TestContext): DeferredBodyReader | undefined {
   return (ctx as BodyReaderCarrier)[BODY_READER];
 }
 
-/** Install a reader the way a lazy body parser does — on this context only. */
 function installReader(ctx: TestContext, reader: DeferredBodyReader): void {
   Object.defineProperty(ctx, BODY_READER, { value: reader, configurable: true });
 }
@@ -79,7 +66,6 @@ describe('WebContextBase.readBody — no reader installed (eager parsing)', () =
     expect(ctx.bodySource).toBe(bodySource);
     expect(Object.getOwnPropertyNames(ctx)).toEqual(before);
     expect(Object.getOwnPropertyDescriptor(ctx, 'body')).toEqual(bodyDescriptorBefore);
-    // Still a plain data property — not the throwing accessor lazy mode installs.
     expect(Object.getOwnPropertyDescriptor(ctx, 'body')?.value).toEqual({ parsed: true });
   });
 });

@@ -1,26 +1,7 @@
-/**
- * @nextrush/adapter-serverless - Adapter
- *
- * `createServerlessAdapter({ mappers, provider?, timeout? })` returns a handler
- * factory. The execution model (per-invocation, stateless, timeout→504, warm
- * `ready()` reuse) is delegated to the edge adapter's fetch engine; this module
- * owns only mapper resolution and the event↔Request/Response translation.
- *
- * @packageDocumentation
- */
-
 import type { Application } from '@nextrush/core';
 import { createFetchHandler as createEdgeFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
 import type { AppSource, EventMapper, ServerlessAdapterOptions, ServerlessHandler } from './types';
 
-/**
- * Resolve the mapper for an invocation.
- *
- * @remarks
- * Explicit-first: a configured `provider` wins and is resolved once. Otherwise
- * `detect(event)` runs per invocation and the first match is used. Throws a
- * clear configuration error when neither yields a mapper.
- */
 function resolveMapper<Event, Result, Ctx>(
   mappers: readonly EventMapper<Event, Result, Ctx>[],
   provider: string | undefined,
@@ -105,25 +86,6 @@ function finishServerlessResult<Event, Result, Ctx>(
     : drainTrackedWaitUntils(out, tasks, platformCtx);
 }
 
-/**
- * Create a serverless adapter over an immutable, adapter-scoped mapper registry.
- *
- * @advanced **Runtime authors only (Tier 3).** Application developers should use a
- * Tier-1 handler — {@link createLambdaHandler}, `createGoogleHandler`,
- * `createAzureHandler` — which wires the right mapper(s) for you. Reach for this
- * only to support a platform NextRush doesn't ship (Oracle, Fly.io, OpenFaaS).
- *
- * @param options - The mappers, optional explicit provider, and per-invocation timeout.
- * @returns A `{ createHandler(app) }` factory producing an event→result handler.
- *
- * @example
- * ```typescript
- * import { createServerlessAdapter, type EventMapper } from '@nextrush/adapter-serverless';
- *
- * const adapter = createServerlessAdapter({ mappers: [myOracleMapper] });
- * export const handler = adapter.createHandler(app);
- * ```
- */
 export function createServerlessAdapter<Event, Result, Ctx = unknown>(
   options: ServerlessAdapterOptions<Event, Result, Ctx>
 ): { createHandler(appSource: AppSource<Application>): ServerlessHandler<Event, Result, Ctx> } {

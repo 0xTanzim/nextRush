@@ -1,27 +1,6 @@
 import type { Algorithm, RateLimitInfo, RateLimitStore } from '../types';
 import type { MemoryStore } from '../stores';
 
-/**
- * Fixed Window Counter Algorithm
- *
- * Best for: Simple use cases, internal APIs
- *
- * How it works:
- * 1. Divides time into fixed windows (e.g., every minute)
- * 2. Counts requests in current window
- * 3. Resets count when window expires
- *
- * Advantages:
- * - Simplest to implement and understand
- * - Lowest memory and CPU overhead
- * - Predictable behavior
- *
- * Disadvantages:
- * - Boundary burst problem: 2x limit at window boundaries
- *   (e.g., 100 at 0:59, 100 at 1:00 = 200 in 2 seconds)
- *
- * Use sliding-window if you need to prevent boundary bursts.
- */
 export class FixedWindowAlgorithm implements Algorithm {
   readonly name = 'fixed-window' as const;
 

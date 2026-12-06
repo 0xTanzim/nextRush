@@ -1,11 +1,3 @@
-/**
- * @nextrush/body-parser - Runtime-agnostic byte layer (BP-1 / BP-4)
- *
- * The decode/concat layer must operate on plain Uint8Array via Web-standard
- * TextDecoder — no Node Buffer or node:string_decoder — so the package loads
- * and runs on edge runtimes (Workers / Vercel Edge / Netlify Edge).
- */
-
 import { describe, expect, it } from 'vitest';
 import { bufferToString, concatBuffers } from '../utils/buffer.js';
 
@@ -17,7 +9,7 @@ describe('bufferToString — runtime-agnostic decode', () => {
   });
 
   it('decodes a large (>1KB) multi-byte UTF-8 Uint8Array correctly', () => {
-    const original = 'あ'.repeat(2000); // 3-byte chars, well over the 1KB threshold
+    const original = 'あ'.repeat(2000);
     expect(bufferToString(enc(original))).toBe(original);
   });
 
@@ -26,7 +18,7 @@ describe('bufferToString — runtime-agnostic decode', () => {
   });
 
   it('honors dashed charset aliases without throwing (BP-4)', () => {
-    const bytes = new Uint8Array(new Uint16Array([0x68, 0x69]).buffer); // "hi" in UTF-16LE
+    const bytes = new Uint8Array(new Uint16Array([0x68, 0x69]).buffer);
     expect(bufferToString(bytes, 'utf-16le')).toBe('hi');
     expect(bufferToString(bytes, 'ucs-2')).toBe('hi');
   });

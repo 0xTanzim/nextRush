@@ -1,19 +1,3 @@
-/**
- * @nextrush/timer
- *
- * Response time middleware for measuring request duration.
- * Uses high-resolution time (performance.now()) for accurate measurements.
- *
- * Features:
- * - Sub-millisecond precision timing
- * - X-Response-Time header support
- * - Server-Timing header for DevTools integration
- * - Detailed timing data with start/end timestamps
- * - Multi-runtime: Node.js, Bun, Deno, Cloudflare Workers
- *
- * @packageDocumentation
- */
-
 export type {
     DetailedTimerOptions,
     Middleware,

@@ -1,28 +1,6 @@
 import type { Algorithm, RateLimitInfo, RateLimitStore } from '../types';
 import type { MemoryStore } from '../stores';
 
-/**
- * Token Bucket Algorithm
- *
- * Best for: APIs where controlled bursts are acceptable
- *
- * How it works:
- * 1. Bucket has a maximum capacity (burstLimit)
- * 2. Tokens are added at a fixed rate (limit / window)
- * 3. Each request consumes one token
- * 4. If no tokens available, request is rejected
- *
- * Advantages:
- * - Allows short bursts of traffic
- * - Smooth rate limiting over time
- * - Industry standard (AWS, Google APIs)
- *
- * Example:
- * - limit: 100, window: 1min, burstLimit: 20
- * - Adds ~1.67 tokens/second
- * - Allows burst of 20 requests instantly
- * - Sustains 100 req/min average
- */
 export class TokenBucketAlgorithm implements Algorithm {
   readonly name = 'token-bucket' as const;
 

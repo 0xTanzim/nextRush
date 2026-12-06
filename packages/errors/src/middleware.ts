@@ -1,11 +1,3 @@
-/**
- * @nextrush/errors - Error Handler Middleware
- *
- * Middleware for handling errors in NextRush applications.
- *
- * @packageDocumentation
- */
-
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import { HttpError, NextRushError, getHttpStatusMessage } from './base';
@@ -13,50 +5,20 @@ import { GENERIC_ERROR_CODE, resolveErrorCode } from './codes';
 import { getErrorStatus } from './factory';
 import { ValidationError } from './validation';
 
-/**
- * Error handler options
- */
 export interface ErrorHandlerOptions {
-  /** Include stack trace in development */
   includeStack?: boolean;
 
-  /**
-   * HTTP status to emit for {@link ValidationError} instances that carry the default status 400.
-   *
-   * @remarks
-   * Useful when an API specification mandates `422 Unprocessable Entity` for validation
-   * failures across the entire application without configuring `errorStatus: 422` on every route.
-   */
   validationErrorStatus?: number;
 
-  /**
-   * Whether the application is running in production (SEC-14).
-   *
-   * @remarks
-   * `@nextrush/errors` has no access to `app.isProduction` on its own — the
-   * caller threads it through explicitly, mirroring `@nextrush/core`'s
-   * `writeDefaultErrorResponse(opts.isProduction)`. When `true`, a truthy
-   * `includeStack` is ignored (fail closed) and a single warning is logged
-   * once per process, rather than once per request. Defaults to `false` so
-   * existing callers that don't pass this option keep today's behavior.
-   *
-   * @default false
-   */
   isProduction?: boolean;
 
-  /** Custom error logger */
   logger?: (error: Error, ctx: Context) => void;
 
-  /** Custom error transformer */
   transform?: (error: Error, ctx: Context) => Record<string, unknown>;
 
-  /** Handle specific error types */
   handlers?: Map<new (...args: unknown[]) => Error, (error: Error, ctx: Context) => void>;
 }
 
-/**
- * Default error logger
- */
 function defaultLogger(error: Error, ctx: Context): void {
   const status = error instanceof HttpError ? error.status : 500;
 
@@ -67,20 +29,6 @@ function defaultLogger(error: Error, ctx: Context): void {
   }
 }
 
-/**
- * Create error handler middleware
- *
- * @example
- * ```typescript
- * const app = createApp();
- *
- * // Add error handler first
- * app.use(errorHandler({
- *   includeStack: process.env.NODE_ENV !== 'production',
- *   logger: (err, ctx) => myLogger.error(err),
- * }));
- * ```
- */
 export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
   const { includeStack = false, isProduction = false, logger = defaultLogger, transform, handlers, validationErrorStatus } = options;
 
@@ -92,9 +40,7 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
     }
   }
 
-  // SEC-14: warn once per process, not once per request — a per-request
-  // warning on a hot error path floods logs for no added value once the
-  // misconfiguration is known.
+  // Warn once per process rather than flooding logs on every request.
   let warnedIncludeStackInProduction = false;
 
   const handler: Middleware = async (ctx: Context, next: Next): Promise<void> => {
@@ -114,7 +60,6 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
         }
       }
 
-      // Determine status code
       let status = 500;
       let expose = false;
       let code: string = GENERIC_ERROR_CODE;
@@ -134,10 +79,6 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
           status = validationErrorStatus;
         }
       } else {
-        // One contract with `@nextrush/core`'s default error response: a plain
-        // error that carries a status is reported with that status, and its code
-        // comes from the shared derivation rather than being relabelled
-        // INTERNAL_ERROR (or, for a 4xx, described as a server fault).
         status = getErrorStatus(err);
         expose = status < 500;
         code = resolveErrorCode(err, status);
@@ -150,10 +91,6 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
       if (transform) {
         body = transform(err, ctx);
       } else if (err instanceof NextRushError) {
-        // Delegate to the error's own toJSON() — this is the single source of
-        // truth for what a given error type serializes to (e.g. ValidationError
-        // adds `issues` while stripping `received`). Duplicating that shape here
-        // would silently drift out of sync with subclass overrides.
         body = err.toJSON();
         if (err instanceof ValidationError && status !== err.status) {
           body = { ...body, status };
@@ -172,9 +109,7 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
       }
 
       if (includeStack && err.stack) {
-        // SEC-14: fail closed — a stack trace is ignored in production
-        // regardless of the caller's configuration, since it maps internal
-        // paths, package layout, and dependency versions for the client.
+        // Fail closed: never emit stack traces in production.
         if (isProduction) {
           if (!warnedIncludeStackInProduction) {
             warnedIncludeStackInProduction = true;
@@ -192,13 +127,6 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
     }
   };
 
-  /**
-   * Boot-time verdict for `includeStack: true` (task 8.1): the per-request
-   * guard (SEC-14, line ~140 above) only fires when `isProduction` is
-   * explicitly passed to this call — an app that never threads
-   * `app.options.env` through never gets that guard's warning even in a real
-   * production deployment. This is the gap the boot audit closes.
-   */
   function auditVerdict(): SecurityAuditVerdict {
     if (includeStack && !isProduction) {
       return {
@@ -221,15 +149,6 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
   return handler;
 }
 
-/**
- * Not found handler middleware - catches unhandled requests
- *
- * @example
- * ```typescript
- * // Add at the end of middleware chain
- * app.use(notFoundHandler());
- * ```
- */
 export function notFoundHandler(message = 'Not Found'): Middleware {
   return async (ctx: Context, next: Next): Promise<void> => {
     await next();

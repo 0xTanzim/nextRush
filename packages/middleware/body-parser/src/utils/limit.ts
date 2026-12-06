@@ -1,32 +1,5 @@
-/**
- * @nextrush/body-parser - Size Limit Utilities
- *
- * Parse and validate size limits.
- *
- * @packageDocumentation
- */
-
 import { PATTERNS, SIZE_UNITS } from '../constants.js';
 
-/**
- * Parse a size limit string to bytes.
- *
- * Supports formats:
- * - Number: `1048576` (bytes)
- * - String with unit: `'1mb'`, `'100kb'`, `'1gb'`
- *
- * @param limit - Size limit (number or string)
- * @param defaultLimit - Default value if parsing fails
- * @returns Size in bytes
- *
- * @example
- * ```typescript
- * parseLimit('1mb', 0);      // 1048576
- * parseLimit('100kb', 0);    // 102400
- * parseLimit(1024, 0);       // 1024
- * parseLimit(undefined, 100); // 100
- * ```
- */
 function badLimit(limit: unknown): never {
   throw new TypeError(
     `Invalid body-parser size limit: ${String(limit)}. Expected finite non-negative number or b/kb/mb/gb string.`
@@ -60,12 +33,6 @@ export function parseLimit(
   return bytes;
 }
 
-/**
- * Format bytes to human-readable string.
- *
- * @param bytes - Size in bytes
- * @returns Formatted string (e.g., '1.5 MB')
- */
 export function formatBytes(bytes: number): string {
   if (bytes === 0) {
     return '0 B';

@@ -1,12 +1,3 @@
-/**
- * @nextrush/router - Comprehensive correctness & edge-case audit
- *
- * Proves routing correctness by exhaustive assertion, not assumption. Organized
- * by audit phase. Tests that assert *actual* behavior of an unsupported feature
- * (brace syntax, regex constraints, param decoding) are marked CHARACTERIZATION
- * and documented in the audit report as limitations, not bugs.
- */
-
 import type { HttpMethod, RouteHandler } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
@@ -34,7 +25,7 @@ describe('Router audit', () => {
 
     it('CHARACTERIZATION: regex constraint /:id(\\d+) is NOT a regex — the param is literally named "id(\\d+)"', () => {
       router.get('/n/:id(\\d+)', h());
-      const m = router.match('GET', '/n/abc'); // matches any segment (no regex enforcement)
+      const m = router.match('GET', '/n/abc');
       expect(m).not.toBeNull();
       expect(m?.params).toHaveProperty('id(\\d+)');
       expect(m?.params['id']).toBeUndefined();
@@ -126,7 +117,6 @@ describe('Router audit', () => {
       const idPosts = h();
       router.get('/users/me/profile', meProfile);
       router.get('/users/:id/posts', idPosts);
-      // /users/me/posts must fall back to the :id branch (me is not a dead end)
       expect(router.match('GET', '/users/me/posts')?.handler).toBe(idPosts);
       expect(router.match('GET', '/users/me/profile')?.handler).toBe(meProfile);
     });
@@ -280,14 +270,13 @@ describe('Router audit', () => {
     it('does not confuse a param value with a similarly-named static route', () => {
       router.get('/search', h());
       router.get('/:term', h());
-      expect(router.match('GET', '/search')?.params).toEqual({}); // static wins
+      expect(router.match('GET', '/search')?.params).toEqual({});
       expect(router.match('GET', '/anything')?.params).toEqual({ term: 'anything' });
     });
 
     it('does not leak params across non-matching branches (backtracking cleanup)', () => {
       router.get('/a/:x/b', h());
       router.get('/a/fixed', h());
-      // /a/fixed matches the static branch and must NOT carry an :x param
       expect(router.match('GET', '/a/fixed')?.params).toEqual({});
     });
 

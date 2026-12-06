@@ -23,8 +23,6 @@ export default async function BlogPostPage(props: PageProps<'/blog/[slug]'>) {
   const canonicalUrl = toAbsoluteUrl(`/blog/${page.slugs[0]}`);
   const ogImageUrl = toAbsoluteUrl(appConfig.og.defaultImage);
 
-  /** Per-post `BlogPosting` structured data — Google highlights this over generic
-   *  organization/website JSON-LD for article pages (headline, date, author, image). */
   const blogPosting = {
     '@context': 'https://schema.org',
     '@type': 'BlogPosting',
@@ -100,7 +98,7 @@ export default async function BlogPostPage(props: PageProps<'/blog/[slug]'>) {
         <article
           className="prose dark:prose-invert prose-lg max-w-none prose-headings:scroll-mt-24 prose-headings:font-semibold prose-p:leading-relaxed prose-a:text-fd-primary prose-code:rounded-md prose-code:bg-fd-muted/80 prose-code:px-1 prose-code:py-0.5 prose-code:before:content-none prose-code:after:content-none prose-pre:bg-[var(--code-bg)] prose-pre:border prose-pre:border-[var(--code-border)]"
         >
-          <MDX components={getMDXComponents({})} />
+          <MDX components={getMDXComponents()} />
         </article>
 
         <div className="mt-14 border-t border-fd-border pt-8">

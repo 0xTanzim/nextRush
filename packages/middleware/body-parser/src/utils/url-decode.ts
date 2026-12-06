@@ -1,24 +1,8 @@
-/**
- * @nextrush/body-parser - URL Decode Utilities
- *
- * URL-encoded string parsing with security guards.
- *
- * @packageDocumentation
- */
-
 import { DEFAULT_PARAMETER_LIMITS } from '../constants.js';
 import { Errors } from '../errors.js';
 import type { ParsedUrlEncoded } from '../types.js';
 
-/**
- * Prototype for every per-request key/value container this parser builds.
- *
- * `Object.create(null)` puts the object into V8 dictionary mode; inheriting a
- * null-prototype base via a monomorphic constructor keeps fast properties and
- * identical prototype-pollution isolation.
- *
- * @see docs/adr/request-data/ADR-0021-fast-property-request-containers.md
- */
+// Inherit a null-prototype base via a monomorphic constructor to keep fast properties while preventing prototype pollution.
 const NULL_PROTO: object = Object.create(null) as object;
 
 function UrlEncodedBagFn(): void {
@@ -26,25 +10,15 @@ function UrlEncodedBagFn(): void {
 }
 UrlEncodedBagFn.prototype = NULL_PROTO;
 
-/** Allocate a fast-property container inheriting {@link NULL_PROTO} (`@internal`). */
 export function createUrlEncodedBag(): Record<string, unknown> {
   return new (UrlEncodedBagFn as unknown as new () => Record<string, unknown>)();
 }
 
-/**
- * Safely decode a URI component.
- *
- * Returns original string on decode failure instead of throwing.
- *
- * @param str - String to decode
- * @returns Decoded string
- */
 export function safeDecodeURIComponent(str: string): string {
   if (!str.includes('%') && !str.includes('+')) {
     return str;
   }
   try {
-    // Replace + with space before decoding (skip regex when no + present)
     const decoded = str.includes('+') ? str.replace(/\+/g, ' ') : str;
     return decodeURIComponent(decoded);
   } catch {
@@ -93,42 +67,22 @@ function isForbiddenKey(key: string): boolean {
   return key === '__proto__' || key === 'constructor' || key === 'prototype';
 }
 
-/**
- * Set a nested value in an object using bracket notation.
- *
- * Handles patterns like:
- * - `user[name]` -> `{ user: { name: value } }`
- * - `users[0]` -> `{ users: [value] }`
- * - `user[profile][name]` -> `{ user: { profile: { name: value } } }`
- *
- * @param obj - Target object
- * @param key - Key with bracket notation
- * @param value - Value to set
- * @param maxDepth - Maximum nesting depth
- * @throws BodyParserError on prototype pollution attempt or depth exceeded
- */
 export function setNestedValue(
   obj: Record<string, unknown>,
   key: string,
   value: string,
   maxDepth: number = DEFAULT_PARAMETER_LIMITS.MAX_DEPTH
 ): void {
-  // `key[]` is append-to-array notation. Strip the trailing `[]` and remember
-  // to push rather than assign (BP-3).
   const isArrayPush = key.endsWith('[]');
   const cleanKey = isArrayPush ? key.slice(0, -2) : key;
 
-  // Split key into parts: 'user[profile][name]' -> ['user', 'profile', 'name']
-  // Enforces bracket depth before full traversal so empty `[]` chains cannot bypass maxDepth.
   const parts = extractBracketParts(cleanKey, maxDepth, isArrayPush);
 
-  // Check depth limit (an array push adds one implicit level)
   const effectiveDepth = parts.length + (isArrayPush ? 1 : 0);
   if (effectiveDepth > maxDepth) {
     throw Errors.depthExceeded(effectiveDepth, maxDepth);
   }
 
-  // Validate all parts for prototype pollution
   for (const part of parts) {
     if (isForbiddenKey(part)) {
       throw Errors.invalidParameter(part);
@@ -182,7 +136,6 @@ export function setNestedValue(
   if (Array.isArray(current)) {
     const index = parseInt(lastPart, 10);
     if (!Number.isNaN(index) && index >= 0 && index < 1000) {
-      // Limit array index to prevent sparse array memory abuse
       (current as unknown[])[index] = value;
     }
   } else {
@@ -190,16 +143,6 @@ export function setNestedValue(
   }
 }
 
-/**
- * Parse URL-encoded string to object.
- *
- * @param str - URL-encoded string
- * @param extended - Enable nested object parsing
- * @param parameterLimit - Maximum number of parameters
- * @param depth - Maximum nesting depth
- * @returns Parsed object
- * @throws BodyParserError on limit exceeded or invalid input
- */
 export function parseUrlEncoded(
   str: string,
   extended = true,
@@ -213,7 +156,6 @@ export function parseUrlEncoded(
     return result;
   }
 
-  // Flat-ASCII fast path: no '%', '+', or '[' means no decoding and no nested brackets.
   if (!str.includes('%') && !str.includes('+') && (!extended || !str.includes('['))) {
     let pos = 0;
     let paramCount = 0;
@@ -263,7 +205,6 @@ export function parseUrlEncoded(
     const end = amp === -1 ? len : amp;
     paramCount++;
     if (paramCount > parameterLimit) {
-      // Count remaining `&` segments only for exact count in diagnostic error
       let total = paramCount;
       let scan = amp;
       while (scan !== -1) {

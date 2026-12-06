@@ -1,11 +1,3 @@
-/**
- * @nextrush/router - Param decoding & the `decode` option
- *
- * By default the router percent-decodes param and wildcard values (like Express,
- * Koa, Hono, find-my-way). `decode: false` opts out and preserves raw values.
- * Malformed encoding never throws — the raw value is returned.
- */
-
 import type { RouteHandler } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';

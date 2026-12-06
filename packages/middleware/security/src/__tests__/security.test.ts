@@ -1,11 +1,3 @@
-/**
- * @nextrush/security - security() composite preset (task 8.3)
- *
- * Applies helmet + strict cookies + CSRF + rate limit in one call, with
- * production-safe defaults, so the secure configuration is the shortest
- * path (`security-boundaries` capability, spec: "A composite security
- * preset exists").
- */
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { listen } from '@nextrush/adapter-node';

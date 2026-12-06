@@ -9,8 +9,6 @@ describe('parseArgs', () => {
   });
 
   it('accepts the `--` end-of-options separator passed by npm/pnpm create wrappers', () => {
-    // The canonical `npm create nextrush my-app -- --yes` form may forward a bare `--`.
-    // It is a separator, not an unknown option (task 5.4 matrix finding).
     const result = parseArgs(['node', 'create-nextrush', 'my-app', '--', '--yes']);
     expect(result.directory).toBe('my-app');
     expect(result.yes).toBe(true);

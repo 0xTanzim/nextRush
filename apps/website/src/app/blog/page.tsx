@@ -20,12 +20,6 @@ function formatDate(date: string): string {
   });
 }
 
-/**
- * Real Fumadocs blog listing (T20, Phase 4, docs/documentation-rebuild/PLAN.md) — reads
- * every post from the `blog` collection (see source.config.ts / lib/source.ts), so this
- * page can never drift from what's actually published under content/blog/. Replaces the
- * Phase 1 nav-shell placeholder that lived at this same route.
- */
 export default function BlogPage() {
   const pages = blogSource
     .getPages()

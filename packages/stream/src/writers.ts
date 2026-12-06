@@ -1,16 +1,3 @@
-/**
- * @nextrush/stream - Protocol writers
- *
- * Thin formatting wrappers over {@link StreamController}. Each writer differs
- * only in how `write()` encodes its protocol's native unit and how `consume()`
- * maps a raw chunk. All lifecycle (abort, backpressure, close) lives in the
- * controller — not here.
- *
- * See docs/RFC/request-data/003-stream.md §5, §7.
- *
- * @packageDocumentation
- */
-
 import type {
   NDJSONStreamWriter,
   SSEConsumeOptions,
@@ -25,11 +12,6 @@ import type { StreamController } from './stream-controller';
 
 const RESOLVED_VOID: Promise<void> = Promise.resolve();
 
-/**
- * Shared base: exposes the controller's abort surface and drives `consume()`.
- *
- * @typeParam T - The unit type each source chunk is mapped to before `write()`.
- */
 abstract class BaseWriter<T> {
   protected readonly controller: StreamController;
 
@@ -49,20 +31,14 @@ abstract class BaseWriter<T> {
     this.controller.onAbort(fn);
   }
 
-  /** Protocol-specific write of one native unit. */
   abstract write(value: T): Promise<void>;
 
-  /** Map one raw source chunk to this protocol's native unit. */
   protected abstract mapChunk(chunk: unknown): T;
 
   protected onEnd(): Promise<void> | void {
     return undefined;
   }
 
-  /**
-   * Consume an existing producer into this response. Single normalization path;
-   * stops and throws `StreamAbortedError` if the client disconnects mid-consume.
-   */
   async consume(source: StreamSource<unknown>): Promise<void> {
     const iterator = this.controller.normalize(source);
     let completed = false;
@@ -85,7 +61,6 @@ abstract class BaseWriter<T> {
   }
 }
 
-/** Raw text/byte writer for `ctx.stream()`. */
 export class TextWriter
   extends BaseWriter<string | Uint8Array>
   implements TextStreamWriter
@@ -101,7 +76,6 @@ export class TextWriter
   }
 }
 
-/** Server-Sent Events writer for `ctx.sse()`. */
 export class SSEWriter extends BaseWriter<SSEEvent> implements SSEStreamWriter {
   readonly lastEventId: string | undefined;
   private _decoder: TextDecoder | undefined;
@@ -171,7 +145,6 @@ export class SSEWriter extends BaseWriter<SSEEvent> implements SSEStreamWriter {
   }
 }
 
-/** Newline-delimited JSON writer for `ctx.ndjson()`. */
 export class NDJSONWriter extends BaseWriter<unknown> implements NDJSONStreamWriter {
   write(value: unknown): Promise<void> {
     return this.controller.enqueueText(`${JSON.stringify(value)}\n`);

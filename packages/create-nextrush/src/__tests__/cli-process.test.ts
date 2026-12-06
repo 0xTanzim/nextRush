@@ -138,8 +138,6 @@ describe('CLI process input contract', () => {
   });
 
   it('--offline succeeds with an unreachable registry and reports offline fallback ranges', () => {
-    // The registry env points at an unroutable address; the embedded fallback map must
-    // still resolve every emitted package so generation succeeds without any probe.
     const result = runCli([
       'offline-app',
       '--yes',
@@ -188,8 +186,6 @@ describe('CLI process input contract', () => {
   });
 
   it('--skip-runtime-check suppresses the missing-runtime preflight and still scaffolds (F-08)', () => {
-    // The check is skipped entirely, so generation succeeds even though a local 'bun'
-    // binary is not guaranteed on PATH here — and no preflight guidance is emitted.
     const result = runCli([
       'skip-runtime-app',
       '--yes',

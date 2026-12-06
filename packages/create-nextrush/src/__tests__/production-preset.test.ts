@@ -4,17 +4,6 @@ import { generateProject } from '../generator.js';
 import type { ProjectOptions } from '../types.js';
 import { seedAllPackageVersions } from './test-helpers.js';
 
-/**
- * Group 4 RED (task 4.1) — generated-project lint gate acceptance.
- *
- * The production preset currently emits `eslint.config.mjs` importing `@eslint/js` +
- * `typescript-eslint`, neither of which the generated manifest declares — the emitted
- * lint gate cannot run on a fresh install. These four tests pin the target contract:
- * (a) every package the emitted lint config imports is declared in the generated
- *     manifest; (b) the emitted editor recommendation names the configured linter;
- * (c) the emitted compiler range is on the framework's current compiler major;
- * (d) the file map carries the Oxlint config, not the ESLint one.
- */
 function createOptions(overrides: Partial<ProjectOptions> = {}): ProjectOptions {
   return {
     name: 'prod-app',
@@ -97,8 +86,6 @@ describe('generated lint gate (task 4.1 — RED against the ESLint emitter)', ()
     };
     const config = files.get('.oxlintrc.json')!;
 
-    // The emitted JSON config must be dependency-free (no imports at all), so the
-    // generated lint script can run with `oxlint` alone — no undeclared package.
     const bareImports = [...config.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
     expect(bareImports).toEqual([]);
     expect(pkg.devDependencies['oxlint']).toMatch(/^\^?\d+\.\d+\.\d+/);
@@ -132,15 +119,10 @@ describe('generated lint gate (task 4.1 — RED against the ESLint emitter)', ()
       scripts: Record<string, string>;
     };
 
-    // The documented command must exist and invoke the configured linter — the
-    // generated docs reference `npm run <script>`, so the script name is contract.
     expect(pkg.scripts['lint']).toMatch(/oxlint/);
   });
 
   it('(task 4.4) the offline fallback path stays on the framework compiler major (7)', () => {
-    // Dev-mode (no build-time injection) IS the offline-fallback shape: the
-    // `__TYPESCRIPT_RANGE__` define is absent under vitest, so getToolchainRange
-    // returns its hardcoded fallback — it must never be a stale older line.
     seedAllPackageVersions('^0.0.0');
     const files = generateProject(createOptions({ preset: 'production' }));
     const pkg = JSON.parse(files.get('package.json')!) as {

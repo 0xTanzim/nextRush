@@ -11,23 +11,12 @@ export const metadata: Metadata = {
   },
 };
 
-/**
- * Showcase directory (T20, Phase 4, docs/documentation-rebuild/PLAN.md — optional,
- * lower priority than the blog). NextRush is a genuinely new framework with no public
- * production users to list yet, so this page states that honestly instead of inventing
- * company names or testimonials to fill the grid. When a real project wants to be
- * listed, add an entry to `entries` below with a name, URL, and one-sentence
- * description that can be verified (e.g. a public repo using `nextrush` as a
- * dependency) — never a name that can't be checked against a real source.
- */
 type ShowcaseEntry = {
   readonly name: string;
   readonly url: string;
   readonly description: string;
 };
 
-// Intentionally empty: no fabricated projects. Populate only with verifiable public
-// projects (real repo/site, real name) as they appear.
 const entries: readonly ShowcaseEntry[] = [];
 
 export default function ShowcasePage() {
