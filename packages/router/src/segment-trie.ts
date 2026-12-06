@@ -85,8 +85,16 @@ export function rejectMultipleNext(): Promise<void> {
   return Promise.reject(new Error(MULTIPLE_NEXT_MSG));
 }
 
+function describeThrown(value: unknown): string {
+  try {
+    return String(value);
+  } catch {
+    return 'Non-Error value thrown (not convertible to string)';
+  }
+}
+
 function rejectSyncError(err: unknown): Promise<void> {
-  return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+  return Promise.reject(err instanceof Error ? err : new Error(describeThrown(err), { cause: err }));
 }
 
 function settleNonEmptyReturn(ctx: Context, result: unknown, markSync: boolean): Promise<void> {

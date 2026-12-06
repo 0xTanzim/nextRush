@@ -189,3 +189,16 @@ describe('upstream double next() after a route miss', () => {
     }
   }
 });
+
+describe('handlers that throw hostile non-Error values still answer the client', () => {
+  it('turns a null-prototype throw into a 500 instead of crashing dispatch', async () => {
+    const router = createRouter();
+    router.get('/', () => {
+      throw Object.create(null);
+    });
+    const app = createApp({ router, env: 'production' });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/'));
+    expect(res.status).toBe(500);
+  });
+});
