@@ -1,139 +1,82 @@
-import { METRICS_INTERVAL_MS } from '../config/constants.js';
 import {
   aggregateLatency,
-  analyzeCpuSamples,
-  analyzeGcEvents,
-  analyzeMemorySamples,
-  analyzeSampleCoverage,
   computeStats,
   filterValidRuns,
-  isInvalidRun,
   log,
-  logError,
   logResult,
   logStep,
-  logWarn,
   sleep,
-  startMetricsSampling,
-  startServer,
-  stopServer,
 } from './utils.js';
-import { buildUrl, cleanupWrkScripts, finalizeSessionMetrics, runBenchmark, warmup, warmupScenario } from './bench-exec.js';
-import { startPerfStat } from './lib/perf-stat.js';
+import { warmupScenario } from './bench-exec.js';
+import { measureRun, runFrameworkSession } from './lib/measure-session.js';
 import { connectionsForScenario } from './lib/scenario-connections.js';
 
 export async function benchmarkFramework(tool, framework, opts) {
-  const { frameworkId, port, scenarios, connections, runs, duration, threads, profile, pinCores, clientPinCores, traceGc, runId, enablePerf, perfEvents } =
-    opts;
+  const { frameworkId, scenarios, connections, runs, profile, clientPinCores, runId, port } = opts;
   const results = { framework: framework.name, frameworkId, scenarios: {} };
 
-  const warmupFailures = [];
-  let serverHandle;
-  let metrics;
-  try {
-    logStep(`Starting ${framework.name} server...`);
-    serverHandle = await startServer(framework.file, port, { traceGc, pinCores, runtime: framework.runtime ?? 'node' });
-    logStep(`Server started (PID: ${serverHandle.child.pid})`);
+  return runFrameworkSession(
+    tool,
+    framework,
+    opts,
+    results,
+    async ({ serverPid, warmupFailures }) => {
+      const session = { ...opts, serverPid };
 
-    logStep(`Warming up framework (${profile.warmupDuration})...`);
-    await warmup(tool, profile.warmupDuration, port, warmupFailures, clientPinCores, runId);
+      for (const scenario of scenarios) {
+        logStep(`Scenario: ${scenario.name}`);
 
-    metrics = startMetricsSampling(serverHandle.child.pid, METRICS_INTERVAL_MS);
+        const scenarioResults = { scenario: scenario.name, scenarioId: scenario.id, concurrencyResults: {} };
 
-    for (const scenario of scenarios) {
-      logStep(`Scenario: ${scenario.name}`);
+        for (const conn of connectionsForScenario(scenario, connections)) {
+          log(`  Connections: ${conn}`);
+          const warmup = await warmupScenario(tool, scenario, profile.scenarioWarmupDuration, port, runId, warmupFailures, clientPinCores, { connections: conn });
+          const runResults = [];
 
-      const scenarioResults = { scenario: scenario.name, scenarioId: scenario.id, concurrencyResults: {} };
-
-      for (const conn of connectionsForScenario(scenario, connections)) {
-        log(`  Connections: ${conn}`);
-        const warmup = await warmupScenario(tool, scenario, profile.scenarioWarmupDuration, port, runId, warmupFailures, clientPinCores, { connections: conn });
-        const runResults = [];
-
-        for (let run = 0; run < runs; run++) {
-          log(`    Run ${run + 1}/${runs}...`, 'dim');
-          const perfHandle = enablePerf ? startPerfStat(serverHandle.child.pid, { events: perfEvents }) : null;
-          let result;
-          try {
-            result = await runBenchmark(tool, {
-              url: buildUrl(scenario, port),
-              connections: conn,
-              threads,
-              duration,
-              scenario,
-              clientPinCores,
-              runId,
-            });
-          } finally {
-            if (perfHandle) {
-              const perf = await perfHandle.stop(result?.requests ?? 0);
-              if (perf && result) result.perf = perf;
-            }
+          for (let run = 0; run < runs; run++) {
+            log(`    Run ${run + 1}/${runs}...`, 'dim');
+            runResults.push(await measureRun(tool, scenario, conn, session));
+            if (runs > 1 && run < runs - 1) await sleep(profile.pauseBetweenTestsMs);
           }
-          if (isInvalidRun(scenario, result)) {
-            logWarn(`    Non-2xx (${result.errors.nonOk}) in a success scenario — run excluded from stats.`);
+
+          const { valid, anyInvalid, allInvalid } = filterValidRuns(scenario, runResults);
+          const measured = valid.length ? valid : runResults;
+          const stats = computeStats(measured.map((r) => r.rps));
+          const latency = aggregateLatency(measured);
+
+          scenarioResults.concurrencyResults[conn] = {
+            connections: conn,
+            warmup,
+            runs: runResults,
+            validRuns: valid.length,
+            stats,
+            latency,
+            invalid: anyInvalid,
+            allInvalid,
+            summary: {
+              rpsMean: stats.mean,
+              rpsStddev: stats.stddev,
+              rpsMin: stats.min,
+              rpsMax: stats.max,
+              cv: stats.cv,
+            },
+          };
+
+          if (runs > 1) {
+            logResult(
+              '    Mean RPS',
+              `${Math.round(stats.mean).toLocaleString()} ± ${Math.round(stats.stddev).toLocaleString()}`,
+              `(CV: ${stats.cv}%)${anyInvalid ? ` ⚠ ${valid.length}/${runResults.length} valid` : ''}`
+            );
           }
-          runResults.push(result);
-          logResult('    RPS', Math.round(result.rps).toLocaleString());
-          logResult('    Latency p50', result.latency.p50 || 'N/A');
-          logResult('    Latency p99', result.latency.p99 || 'N/A');
-          if (result.perf) {
-            logResult('    Perf', `${result.perf.ipc ?? '—'} IPC · ${result.perf.cyclesPerReq ?? '—'} cycles/req`);
-          }
-          if (runs > 1 && run < runs - 1) await sleep(profile.pauseBetweenTestsMs);
         }
 
-        const { valid, anyInvalid, allInvalid } = filterValidRuns(scenario, runResults);
-        const measured = valid.length ? valid : runResults;
-        const stats = computeStats(measured.map((r) => r.rps));
-        const latency = aggregateLatency(measured);
-
-        scenarioResults.concurrencyResults[conn] = {
-          connections: conn,
-          warmup,
-          runs: runResults,
-          validRuns: valid.length,
-          stats,
-          latency,
-          invalid: anyInvalid,
-          allInvalid,
-          summary: {
-            rpsMean: stats.mean,
-            rpsStddev: stats.stddev,
-            rpsMin: stats.min,
-            rpsMax: stats.max,
-            cv: stats.cv,
-          },
-        };
-
-        if (runs > 1) {
-          logResult(
-            '    Mean RPS',
-            `${Math.round(stats.mean).toLocaleString()} ± ${Math.round(stats.stddev).toLocaleString()}`,
-            `(CV: ${stats.cv}%)${anyInvalid ? ` ⚠️ ${valid.length}/${runResults.length} valid` : ''}`
-          );
+        results.scenarios[scenario.id] = scenarioResults;
+        if (scenario !== scenarios[scenarios.length - 1] && profile.pauseBetweenTestsMs > 0) {
+          await sleep(profile.pauseBetweenTestsMs);
         }
       }
-
-      results.scenarios[scenario.id] = scenarioResults;
-      if (scenario !== scenarios[scenarios.length - 1] && profile.pauseBetweenTestsMs > 0) {
-        await sleep(profile.pauseBetweenTestsMs);
-      }
-    }
-
-    if (warmupFailures.length > 0) results.warmupFailures = warmupFailures;
-    Object.assign(results, finalizeSessionMetrics(metrics, serverHandle));
-  } catch (err) {
-    logError(`Failed benchmarking ${framework.name}: ${err.message}`);
-    results.error = err.message;
-  } finally {
-    metrics?.stop();
-    if (serverHandle) {
-      logStep(`Stopping ${framework.name} server...`);
-      await stopServer(serverHandle);
-    }
-    if (runId) cleanupWrkScripts(runId);
-  }
-
-  return results;
+    },
+    { warnOnStarved: true, cleanupScripts: true }
+  );
 }
