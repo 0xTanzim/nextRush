@@ -5,9 +5,6 @@
 '@nextrush/core': minor
 '@nextrush/class': minor
 '@nextrush/stream': minor
-'@nextrush/telemetry': minor
-'@nextrush/otel': minor
-'@nextrush/profiler': minor
 'nextrush': minor
 '@nextrush/adapter-node': patch
 '@nextrush/adapter-bun': patch
