@@ -1,16 +1,5 @@
-/**
- * Minimal Chrome DevTools Protocol (CDP) client over the built-in global
- * `WebSocket` (Node >= 21) — connects to a spawned server's `--inspect` port
- * to trigger `HeapProfiler.takeHeapSnapshot` externally, with zero code
- * added to the profiled server file.
- */
-
 const CDP_TIMEOUT_MS = 15_000;
 
-/**
- * @param {number} inspectPort
- * @returns {Promise<string>} the ws:// debugger URL for the target's single page
- */
 async function resolveDebuggerUrl(inspectPort) {
   const res = await fetch(`http://127.0.0.1:${inspectPort}/json/list`, {
     signal: AbortSignal.timeout(5000),
@@ -22,13 +11,6 @@ async function resolveDebuggerUrl(inspectPort) {
   return targets[0].webSocketDebuggerUrl;
 }
 
-/**
- * Opens one CDP session, takes a heap snapshot, and closes the session.
- * Each call opens a fresh connection so before/after snapshots cannot leak
- * event listeners or chunk buffers between calls.
- * @param {number} inspectPort
- * @returns {Promise<string>} the reassembled heap snapshot JSON
- */
 export async function takeHeapSnapshot(inspectPort) {
   const url = await resolveDebuggerUrl(inspectPort);
   const ws = new WebSocket(url);
@@ -76,7 +58,6 @@ export async function takeHeapSnapshot(inspectPort) {
     try {
       ws.close();
     } catch {
-      // ignore close errors on failed socket
     }
   }
 }

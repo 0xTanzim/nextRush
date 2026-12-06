@@ -1,9 +1,3 @@
-/**
- * Regression test for check-regression.js's missing-baseline behavior
- * (fix-benchmark-measurement-integrity task 7.5): the gate must fail loudly
- * — a nonzero, distinguishable exit code and an explicit error message — not
- * silently pass, when no baseline exists to compare against.
- */
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,19 +27,10 @@ test('check-regression.js exits nonzero with an explicit error when the baseline
   }
 });
 
-/**
- * fix-benchmark-harness-integrity (D5): a stored report's `publishable` field
- * can be stale (written before a later fix to the publishability criteria).
- * check-regression.js must warn based on the RECOMPUTED verdict, not the
- * value stored at measurement time.
- */
 test('check-regression.js warns about non-publishable data using the recomputed verdict, not the stale stored field', () => {
   const baselineDir = mkdtempSync(join(tmpdir(), 'bench-baseline-'));
   const latestDir = mkdtempSync(join(tmpdir(), 'bench-latest-'));
 
-  // Stored as publishable:true, but its OWN configuration/results fail the
-  // current criteria (1 run, 1 concurrency level) — a stale flag from before
-  // a stricter check existed, or from a version mismatch.
   const staleBaseline = {
     publishable: true,
     configuration: { runs: 1, connections: [256], duration: '5s' },

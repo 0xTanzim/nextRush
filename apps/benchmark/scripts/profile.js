@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-
-/**
- * CPU/allocation profiling entry point — captures a CPU profile, before/after
- * heap snapshots, a GC-event summary, and an event-loop-utilization sample
- * for one named scenario against one running benchmark server.
- *
- * Distinct from run.js's six-server throughput comparison (design.md D1):
- * this profiles ONE server on ONE scenario in depth, rather than comparing
- * many servers' throughput. Diagnostic-only — never wired into CI.
- *
- * Usage:
- *   node scripts/profile.js --scenario hello-world
- *   node scripts/profile.js --scenario route-params --duration 30s
- *   node scripts/profile.js --scenario post-json --server nextrush-v4.js
- */
-
 import { readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -37,7 +21,6 @@ import { timestamp } from '../src/core/time.js';
 const INSPECT_PORT = 9339;
 const ELU_POLL_INTERVAL_MS = 1000;
 
-/** Polls the diagnostic /__elu-sample route until stopped, returning an ELU summary. */
 function pollElu(baseUrl) {
   const samples = [];
   let inFlight = false;
@@ -185,7 +168,6 @@ async function main() {
   }
 }
 
-/** Node's --cpu-prof writes a generated filename; rename it to the scenario id for discoverability. */
 function renameCpuProfile(profileDir, scenarioId) {
   const files = readdirSync(profileDir).filter((f) => f.endsWith('.cpuprofile'));
   if (files.length === 0) return;

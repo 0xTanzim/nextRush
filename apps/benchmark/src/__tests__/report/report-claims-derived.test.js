@@ -1,9 +1,3 @@
-/**
- * fix-benchmark-harness-integrity (P1-005/D8): a generated report's
- * methodology/metadata claims must be derived from the reported run's own
- * recorded state, never asserted as a fixed literal regardless of what the
- * run actually did.
- */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -89,7 +83,7 @@ test('methodologySection states parity was validated when the run recorded succe
 });
 
 test('methodologySection derives the scenario-fairness count from the run\'s own like-for-like scenarios, not a fixed "8"', () => {
-  const report = baseReport(); // 1 like-for-like (hello-world) + 1 idiomatic (middleware-stack)
+  const report = baseReport();
   const sb = buildScoreboard(report);
 
   const lines = methodologySection(sb, { singleRun: true });
@@ -133,8 +127,6 @@ test('efficiencySection discloses that CPU/RSS are a whole-run aggregate, not sc
   const report = baseReport();
   report.results['raw-node'].memory = { rssPeak: '50.0 MB', rssAvg: '40.0 MB', samples: 30 };
   report.results['raw-node'].cpu = { cpuAvgPct: 80, cpuMaxPct: 95, samples: 30 };
-  // A sampler that demonstrably covered its window; without this the section is
-  // suppressed as unverified instead of rendering a ratio (audit F-19).
   report.results['raw-node'].sampleCoverage = { coveragePct: 97, starved: false };
   const sb = buildScoreboard(report);
 

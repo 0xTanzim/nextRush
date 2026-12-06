@@ -3,7 +3,6 @@ import { test } from 'node:test';
 
 import { buildScoreboard, rankEntries } from '../../report/scoreboard.js';
 
-/** Minimal concurrency-result shape matching what bench-exec.js persists. */
 function spread(rps) {
   return [rps * 0.99, rps, rps * 1.01];
 }
@@ -25,10 +24,6 @@ function scenario(id, name, cells) {
   return { scenario: name, scenarioId: id, concurrencyResults: cells };
 }
 
-/**
- * Fixture: 3 frameworks x 2 scenarios x 2 concurrency levels.
- * hello-world is like-for-like; middleware-stack is NOT (identicalOutput: false).
- */
 function fixture() {
   return {
     runId: 'test-run',

@@ -1,11 +1,3 @@
-/**
- * Regressions for the measurement-validity fixes (audit F-19, F-21, F-25).
- *
- * Each test pins a defect that produced a plausible-looking but wrong number
- * rather than an error, which is why none of them were caught by the existing
- * suite.
- */
-
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -25,9 +17,6 @@ test('F-19: a continuously-firing sampler reports full coverage and is not starv
 });
 
 test('F-19: a sampler that only fired in idle gaps is reported starved, not averaged silently', () => {
-  // 65 samples spread across a ~1,185s window is what the blocking-execSync
-  // runner actually produced: the sampler could only fire during the 2s pauses
-  // between tests, so every CPU/RSS figure described an idle server.
   const starved = [];
   for (let i = 0; i < 65; i += 1) starved.push({ timestamp: 1_000_000 + i * 18_000 });
 
@@ -55,9 +44,6 @@ test('F-21: the real error scenario is exempt from non-2xx invalidation', () => 
 });
 
 test('F-21: an id-only scenario stand-in silently loses the exemption', () => {
-  // This is the exact defect: bench-rotation.js rebuilt the scenario as
-  // `{ id }`, so `expectStatus` was absent and every expected 500 counted as a
-  // failure. Pinned so a future refactor cannot reintroduce it unnoticed.
   assert.equal(
     isInvalidRun({ id: 'error-handling' }, { errors: { nonOk: 1 } }),
     true,

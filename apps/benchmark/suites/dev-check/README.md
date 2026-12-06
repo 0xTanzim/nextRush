@@ -24,6 +24,10 @@ Anything not listed here is rejected with exit code 2.
 
 Prerequisites: `bun` (bundler and default runtime), Node 22 or newer, `wrk` (only for `wire`), `taskset` optional.
 
+## Shared code
+
+`dev-check` imports the harness primitives it needs from `src/core/` (`args`, `binary`, `stats`), `src/exec/` (`process-supervisor`, `pinning`, `system`, `built-outputs`) and nothing else from `src/`. Import the concrete file; there are no barrels.
+
 ## Budgets
 
 `budgets.json` holds every gate. A rule declares the stage it applies to and the runtimes it applies to, and the gate refuses to evaluate a rule on a runtime it does not list. `bookkeeping` fails a run when an applicable rule was never evaluated by a stage that ran, and when a rule has no `measured` evidence (median, max, at least 5 runs, date, commit) and a `reason`, has a `max` below its own measurements, or has a `max` more than 1.5x above them. `inproc` ratios are gated on Bun only: the Node stage compares arms with different request models and reports "not gated". `wire` reports a median and range as INFO rather than gating a noisy socket result.

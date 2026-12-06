@@ -112,12 +112,43 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 
 ### C. Add a New Scenario
 1. Add the scenario definition to `SCENARIOS` in `catalog/scenarios.js`.
-2. Add matching route handlers across `servers/{node,bun}/*.js`.
+2. Add matching route handlers across `catalog/servers/{node,bun}/*.js`.
 3. Verify parity with `pnpm --filter nextrush-benchmark bench:validate` and `:bun`.
 
 ---
 
-## 6. Fairness, CPU Pinning & Troubleshooting
+## 6. Source Layout & Tests (`src/`)
+
+`src/` has no loose files. Each file lives in one of nine domain folders, and `src/__tests__/` mirrors the same folders. Scripts and suites import the concrete file (`../src/gates/publishable.js`); there are no `index.js` barrels, and `src/drivers/index.js` is the driver registry.
+
+| I need to change... | Look in | Tests in |
+|---|---|---|
+| Arg parsing, error shape, exit codes, paths, time, stats, logging | `src/core/` | `src/__tests__/core/` |
+| `--help`, `--describe`, `--plan`, run options, profile args, scenario connection caps | `src/cli/` | `src/__tests__/cli/` |
+| Server spawn, process teardown, CPU pinning, host info, build freshness | `src/exec/` | `src/__tests__/exec/` |
+| `wrk`, `oha`, `k6`, `autocannon` drivers and the registry | `src/drivers/` | `src/__tests__/drivers/` |
+| Measurement session, `/proc` metrics, `perf stat`, parity, provenance | `src/measure/` | `src/__tests__/measure/` |
+| Publishability, `--publish` blockers, regression gates, run comparison | `src/gates/` | `src/__tests__/gates/` |
+| `doctor` diagnosis and live probes | `src/doctor/` | `src/__tests__/doctor/` |
+| AWS runner plan, lifecycle, remote scripts | `src/cloud/` | `src/__tests__/cloud/` |
+| Markdown, CSV, charts, scoreboard, stored-report validation | `src/report/` | `src/__tests__/report/` |
+
+```bash
+pnpm --filter nextrush-benchmark test                          # every unit test (src/__tests__/** and dev-check)
+cd apps/benchmark && node --test 'src/__tests__/gates/*.test.js'   # one domain
+cd apps/benchmark && node --test src/__tests__/core/layout.test.js # layout and import-direction guard
+```
+
+**Import direction is enforced.** A domain may import only the domains in the table in [`ARCHITECTURE.md`](./ARCHITECTURE.md#source-domains) (`LAYERS` in `src/core/layout-check.js`). `layout.test.js` fails with the offending file and import when a file imports upward, when a new file lands at the `src/` root, or when a folder outside the nine appears.
+
+**Adding a module:**
+1. Put the file in the domain that owns its responsibility and put its test in the same-named folder under `src/__tests__/`.
+2. Import only from domains that domain may import. If you need an upward import, move the shared piece down to a lower domain instead of widening `LAYERS`.
+3. Run `pnpm --filter nextrush-benchmark test` and `pnpm --filter nextrush-benchmark lint`.
+
+---
+
+## 7. Fairness, CPU Pinning & Troubleshooting
 
 - **SMT-Disjoint Pinning (`src/exec/system.js`):** On this 4C/8T CPU, pairs `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}` share physical cores. Auto-pinning places the server on `CPU 0` and the load generator on `CPUs 1,2,3` so client and server never contend on L1/L2 caches or SMT siblings.
 - **CPU Governor Warning:** If `powersave` + Turbo Boost are active, `run.js` emits a pre-flight warning. For lowest variance on publishable sweeps, set `cpupower frequency-set -g performance` when root access is available.

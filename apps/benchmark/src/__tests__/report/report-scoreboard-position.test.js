@@ -3,7 +3,6 @@ import { test } from 'node:test';
 
 import { scoreboardSection } from '../../report/sections-scoreboard.js';
 
-/** Minimal scoreboard shape scoreboardSection reads from. */
 function scoreboardFixture({ frameworkCount = 2, positionControl, order } = {}) {
   const frameworks = Array.from({ length: frameworkCount }, (_, i) => ({ id: `fw${i}`, name: `FW ${i}` }));
   const cells = Object.fromEntries(frameworks.map((f) => [f.id, { 'hello-world': { 64: null } }]));

@@ -1,5 +1,3 @@
-/** Filesystem helpers for writing benchmark output. */
-
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

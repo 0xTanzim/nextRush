@@ -1,11 +1,3 @@
-/**
- * fix-benchmark-harness-integrity (P1-004): `static-file` was declared
- * `identicalOutput: true` but each framework's own static-serving mechanism
- * emits a different response header set (163-292 bytes measured across the
- * six default servers) — a divergence the fairness pre-flight does not check
- * for. It is reclassified as idiomatic, scored separately, until full-header
- * parity is added to validate-parity.js.
- */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

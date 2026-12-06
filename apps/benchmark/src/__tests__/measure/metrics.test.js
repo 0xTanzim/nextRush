@@ -1,5 +1,3 @@
-/** Unit tests for lib/metrics.js analyzers — run via `node --test`. */
-
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -34,12 +32,12 @@ test('analyzeCpuSamples: 100 ticks over 1s at hz=100 is 100%', () => {
 test('analyzeCpuSamples: half a core over the window', () => {
   const samples = [
     { timestamp: 0, cpuTicks: 0 },
-    { timestamp: 1000, cpuTicks: 50 }, // 50%
-    { timestamp: 2000, cpuTicks: 150 }, // 100%
+    { timestamp: 1000, cpuTicks: 50 },
+    { timestamp: 2000, cpuTicks: 150 },
   ];
   const r = analyzeCpuSamples(samples, 100);
   assert.equal(r.cpuMaxPct, 100);
-  assert.equal(r.cpuAvgPct, 75); // mean of 50 and 100
+  assert.equal(r.cpuAvgPct, 75);
 });
 
 test('analyzeMemorySamples: empty yields zeros', () => {

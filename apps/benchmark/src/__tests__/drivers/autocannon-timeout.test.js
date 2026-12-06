@@ -1,21 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-// autocannon itself is not invoked here — we stub its default export via the
-// module cache is not practical for a dynamic `import('autocannon')` call, so
-// this test exercises runAutocannon's SHAPING logic directly by constructing
-// the equivalent of what the real library callback receives and checking the
-// documented transformation. A full integration test would require a live
-// server; that is covered by bench:validate elsewhere.
 import { runAutocannonIsolated } from '../../drivers/autocannon-worker.js';
 
 test('runAutocannonIsolated result exposes errors.timeout (singular) equal to errors.timeouts (plural)', async () => {
-  // Exercise the real worker-isolated driver against a server that never responds, forcing
-  // a fast connect/read timeout within a very short duration — deterministic
-  // enough to assert the error SHAPE without depending on exact counts.
   const { createServer } = await import('node:net');
   const server = createServer((socket) => {
-    // Accept the connection but never write a response — guarantees a client-side timeout.
     socket.on('error', () => {});
   });
   await new Promise((resolve) => server.listen(0, resolve));

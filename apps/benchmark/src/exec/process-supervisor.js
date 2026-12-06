@@ -1,15 +1,3 @@
-/**
- * ProcessSupervisor — deadlock-free, zero-orphan subprocess lifecycle manager.
- *
- * Guarantees:
- * 1. Pre-spawn TCP occupancy check (`isPortListening`) prevents zombie port hijacking.
- * 2. Detached process groups (`detached: true`) + global PGID registry ensure
- *    SIGINT/SIGTERM/exit reaps every server, taskset wrapper, and load driver.
- * 3. `raceReady` aborts readiness polling immediately on early child exit.
- * 4. Bounded 64 KB stdout/stderr tail capture prevents pipe/memory bloat.
- * 5. Fast bounded teardown (`SIGTERM` -> `SIGKILL` after 800 ms) avoids 5s keep-alive stalls.
- */
-
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import { sleep } from '../core/time.js';
@@ -26,7 +14,6 @@ export function reapAllProcessGroups() {
       try {
         process.kill(pgid, 'SIGKILL');
       } catch {
-        // already dead
       }
     }
     activePgids.delete(pgid);
@@ -132,7 +119,6 @@ export function killProcessGroup(child, graceMs = 800) {
         try {
           child.kill('SIGKILL');
         } catch {
-          // already dead
         }
       }
       finish();
@@ -165,7 +151,6 @@ export async function raceReady({ child, url, timeoutMs = 20_000, pollIntervalMs
         await fetch(url, { signal: AbortSignal.timeout(1000) });
         return { ok: true };
       } catch {
-        // not ready yet
       }
       await sleep(pollIntervalMs);
     }
@@ -185,10 +170,6 @@ export function getActiveProcessGroupCount() {
   return activePgids.size;
 }
 
-/**
- * Execute a short-lived command in a detached process group with strict stdout/stderr
- * caps and guaranteed PGID reaping on timeout or parent signal.
- */
 export function execDetached(command, args, { timeoutMs = 60_000, maxBuffer = 16 * 1024 * 1024, env } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawnDetached(command, args, {

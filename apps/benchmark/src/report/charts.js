@@ -1,15 +1,3 @@
-/**
- * Mermaid chart builders for benchmark reports (mermaid 11 — xychart-beta and
- * radar-beta both render on GitHub and the docs site).
- *
- * Pure string builders: no I/O, no scoreboard mutation. Every builder returns ''
- * when the requested slice has no data, so a caller can concatenate freely
- * without guarding each call.
- *
- * Mermaid's parser has no escape sequence for a double quote inside a quoted
- * label, so labels normalize `"` to `'` rather than emitting unparseable output.
- */
-
 import { parseLatencyToMs } from '../core/stats.js';
 
 const FENCE_OPEN = '```mermaid';
@@ -24,7 +12,6 @@ function rankedCells(scoreboard, scenarioId, connection) {
   return scoreboard.rankings[scenarioId]?.[connection] || [];
 }
 
-/** Horizontal RPS bars for one scenario at one concurrency level, fastest first. */
 export function scenarioRpsChart(scoreboard, scenarioId, connection) {
   const ranked = rankedCells(scoreboard, scenarioId, connection);
   if (ranked.length === 0) return '';
@@ -47,7 +34,6 @@ export function scenarioRpsChart(scoreboard, scenarioId, connection) {
   ]);
 }
 
-/** Horizontal p99 latency bars for one scenario, lowest (best) first. */
 export function latencyChart(scoreboard, scenarioId, connection) {
   const entries = rankedCells(scoreboard, scenarioId, connection)
     .map((r) => ({ name: r.name, ms: parseLatencyToMs(r.p99) }))
@@ -72,12 +58,6 @@ export function latencyChart(scoreboard, scenarioId, connection) {
   ]);
 }
 
-/**
- * A fixed, colorblind-distinguishable palette (Okabe-Ito) so up to 8 lines stay
- * visually distinct — mermaid's default theme palette repeats/blends past 3-4
- * series (observed: framework 1 and 4, and 2 and 5, rendered as nearly the same
- * hue in this run's 6-line chart).
- */
 export const LINE_PALETTE = [
   '#E69F00',
   '#56B4E9',
@@ -89,7 +69,6 @@ export const LINE_PALETTE = [
   '#000000',
 ];
 
-/** One line per framework showing how RPS scales across concurrency levels. */
 export function concurrencyScalingChart(scoreboard, scenarioId) {
   const { connections, frameworks } = scoreboard;
   const series = frameworks
@@ -126,9 +105,6 @@ export function concurrencyScalingChart(scoreboard, scenarioId) {
     `    title ${label(`${scenario?.name || scenarioId} — concurrency scaling`)}`,
     `    x-axis ${label('Concurrent connections')} [${connections.map((c) => label(c)).join(', ')}]`,
     `    y-axis ${label('Requests/sec')} 0 --> ${headroom(peak)}`,
-    // Mermaid's line-end labels collide when series converge and clip at the
-    // plot boundary. Keep attribution in the stable legend table emitted next
-    // to the chart instead of placing text inside the data area.
     ...series.map((s) => {
       const points = s.values.filter((v) => v !== null).map((v) => Math.round(v));
       return `    line [${points.join(', ')}]`;
@@ -144,11 +120,6 @@ export function concurrencyScalingChart(scoreboard, scenarioId) {
   return `${chart}${caption}`;
 }
 
-/**
- * Multi-dimensional shape comparison: each like-for-like scenario is one axis,
- * normalized to percent of that scenario's fastest framework, so a framework's
- * strengths and weaknesses read at a glance instead of as ten separate tables.
- */
 export function scenarioProfileRadar(scoreboard, connection = scoreboard.primaryConnection) {
   const axes = scoreboard.scenarios.filter(
     (s) => s.identicalOutput && rankedCells(scoreboard, s.id, connection).length > 0
@@ -205,7 +176,6 @@ export function scenarioProfileRadar(scoreboard, connection = scoreboard.primary
   ].join('');
 }
 
-/** Overall like-for-like geometric-mean throughput ratio to the runtime baseline. */
 export function overallRatioChart(scoreboard) {
   const { rows, scenarioCount, connectionCount } = scoreboard.overall.likeForLike;
   const ranked = rows.filter((r) => r.ratio !== null);
@@ -228,14 +198,6 @@ export function overallRatioChart(scoreboard) {
   ]);
 }
 
-/**
- * Throughput against p99 latency at one concurrency level.
- *
- * A framework can buy throughput with latency (deeper queueing) or the reverse,
- * and a bar chart of either metric alone hides that trade. Both axes are
- * normalized to the run's own min/max because quadrant coordinates must be 0..1 —
- * so positions are relative to the frameworks in this run, not absolute.
- */
 export function throughputLatencyQuadrant(scoreboard, scenarioId, connection) {
   const points = rankedCells(scoreboard, scenarioId, connection)
     .map((entry) => ({ name: entry.name, rps: entry.rps, ms: parseLatencyToMs(entry.p99) }))
@@ -272,7 +234,6 @@ export function throughputLatencyQuadrant(scoreboard, scenarioId, connection) {
   ]);
 }
 
-/** Historical trend of a single metric across runs. */
 export function trendChart(
   points,
   { title = 'Trend across runs', yTitle = 'Value', digits = 2, yMax = null } = {}

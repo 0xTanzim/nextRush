@@ -1,12 +1,3 @@
-/**
- * Read which framework versions are installed right now.
- *
- * Split from the pure `report/versions.js` so the resolution logic stays
- * unit-testable and callers stay explicit about provenance: a run records this at
- * measurement time, while report regeneration reads it later and must label it as
- * such — the two are not the same claim.
- */
-
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

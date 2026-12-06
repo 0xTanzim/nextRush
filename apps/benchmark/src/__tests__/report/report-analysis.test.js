@@ -60,7 +60,6 @@ const SIX = (rps) => ({
 test('history excludes a run with a different framework set from the trend lines', () => {
   const md = buildHistory([
     run('2026-01-01', SIX(30000)),
-    // Single-framework run: NextRush trivially scores 100% — not comparable.
     run('2026-01-02', { 'nextrush-v4': { name: 'NextRush v4', rps: 30000 } }),
     run('2026-01-03', SIX(31000)),
   ]);
@@ -115,7 +114,6 @@ test('throughputLatencyQuadrant normalizes both axes into the 0-1 range', () => 
     assert.ok(Number(x) >= 0 && Number(x) <= 1, `x out of range: ${x}`);
     assert.ok(Number(y) >= 0 && Number(y) <= 1, `y out of range: ${y}`);
   }
-  // Fastest with the lowest latency lands in the top-right quadrant.
   assert.match(chart, /Raw Node.js: \[0\.9\d*, 0\.9\d*\]/);
 });
 
@@ -133,9 +131,6 @@ test('efficiency table reports throughput per CPU percent and per megabyte of RS
         rps: 30000,
         memory: { rssPeak: '100.0 MB', rssAvg: '90.0 MB', samples: 30 },
         cpu: { cpuAvgPct: 200, cpuMaxPct: 250, samples: 30 },
-        // Verified coverage: without it the CPU/efficiency sections are suppressed as
-        // unverified, which is the point of audit F-19 — these fixtures exist to
-        // exercise the rendering, so they declare a sampler that covered its window.
         sampleCoverage: { samples: 30, spanMs: 15000, expectedSamples: 31, coveragePct: 96.8, starved: false },
       },
       'nextrush-v4': {
@@ -143,9 +138,6 @@ test('efficiency table reports throughput per CPU percent and per megabyte of RS
         rps: 15000,
         memory: { rssPeak: '150.0 MB', rssAvg: '140.0 MB', samples: 30 },
         cpu: { cpuAvgPct: 150, cpuMaxPct: 200, samples: 30 },
-        // Verified coverage: without it the CPU/efficiency sections are suppressed as
-        // unverified, which is the point of audit F-19 — these fixtures exist to
-        // exercise the rendering, so they declare a sampler that covered its window.
         sampleCoverage: { samples: 30, spanMs: 15000, expectedSamples: 31, coveragePct: 96.8, starved: false },
       },
     })

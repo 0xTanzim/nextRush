@@ -32,7 +32,7 @@ test('every item occupies every position exactly once across N repeats when N is
   const frameworks = ['a', 'b', 'c'];
   const positionCounts = new Map(frameworks.map((f) => [f, new Array(frameworks.length).fill(0)]));
 
-  const repeats = 6; // multiple of 3
+  const repeats = 6;
   for (let r = 0; r < repeats; r++) {
     const order = rotate(frameworks, r);
     order.forEach((fw, position) => positionCounts.get(fw)[position]++);
@@ -49,7 +49,7 @@ test('position balance stays within ±1 across repeats when the repeat count is 
   const frameworks = ['a', 'b', 'c'];
   const positionCounts = new Map(frameworks.map((f) => [f, new Array(frameworks.length).fill(0)]));
 
-  const repeats = 5; // not a multiple of 3
+  const repeats = 5;
   for (let r = 0; r < repeats; r++) {
     const order = rotate(frameworks, r);
     order.forEach((fw, position) => positionCounts.get(fw)[position]++);
@@ -65,7 +65,7 @@ test('averageMetric merges warmupFailures across passes (unique, concatenated)',
   const passes = [
     { warmupFailures: ['fw-a: connection refused'] },
     { warmupFailures: ['fw-a: connection refused', 'fw-b: timeout'] },
-    { error: 'failed' },  // errored pass has no warmupFailures
+    { error: 'failed' },
     {},
   ];
   const failures = passes

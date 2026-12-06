@@ -1,7 +1,3 @@
-/**
- * Shared HTTP probing and concurrency helpers for `validate-parity.js` and `smoke-test.js`.
- */
-
 import http from 'node:http';
 
 import { parseArgs } from '../core/args.js';
@@ -9,7 +5,6 @@ import { getFreePort } from './process-supervisor.js';
 
 export const pickPort = () => getFreePort('127.0.0.1');
 
-/** Issue one HTTP/1.1 request against 127.0.0.1:port for a benchmark scenario. */
 export function probeHttp(port, scenario, { timeoutMs = 5000 } = {}) {
   return new Promise((resolve, reject) => {
     const headers = { ...(scenario.headers || {}) };
@@ -48,7 +43,6 @@ export function probeHttp(port, scenario, { timeoutMs = 5000 } = {}) {
   });
 }
 
-/** Run `fn(item, index)` across `items` with bounded concurrency `limit`. */
 export async function mapConcurrent(items, limit, fn) {
   const results = new Array(items.length);
   let cursor = 0;
@@ -62,7 +56,6 @@ export async function mapConcurrent(items, limit, fn) {
   return results;
 }
 
-/** Resolve target framework IDs from `--frameworks <csv|all>` or positional args. */
 export function resolveFrameworkTargets(argv, frameworks, fallbackIds) {
   const parsed = parseArgs(argv);
   const positional = argv.filter((a) => !a.startsWith('-'));

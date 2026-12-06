@@ -14,7 +14,6 @@ function cell(rps) {
   };
 }
 
-/** Two frameworks whose ranking flips between concurrency levels. */
 function fixture() {
   const scenarios = (low, high) => ({
     'hello-world': {
@@ -51,9 +50,6 @@ function fixture() {
         scenarios: scenarios(1000, 9000),
         memory: { rssPeak: '50 MB', rssAvg: '40 MB', samples: 30 },
         cpu: { cpuAvgPct: 80, cpuMaxPct: 95, samples: 30 },
-        // Verified coverage: without it the CPU/efficiency sections are suppressed as
-        // unverified, which is the point of audit F-19 — these fixtures exist to
-        // exercise the rendering, so they declare a sampler that covered its window.
         sampleCoverage: { samples: 30, spanMs: 15000, expectedSamples: 31, coveragePct: 96.8, starved: false },
         gc: { count: 5, totalPauseMs: '1.00', maxPauseMs: '0.50' },
       },
@@ -86,7 +82,6 @@ test('report exposes the winner at every concurrency level, not just the headlin
   const md = generateMarkdownReport(fixture());
 
   assert.match(md, /### Winners by concurrency level/);
-  // NextRush leads at 1 connection, Raw Node.js at 64 — both must be visible.
   const matrix = md.slice(md.indexOf('### Winners by concurrency level'));
   const helloRow = matrix.split('\n').find((line) => line.startsWith('| Hello World'));
   assert.match(helloRow, /NextRush v4/);

@@ -103,7 +103,6 @@ test('mixed-runtime header and backlog parity group transport checks by runtime 
     []
   );
 
-  // Within-runtime divergence still fails loudly
   const badBacklog = checkBacklogParity(
     { 'raw-node': 1024, 'nextrush-v4': 511, 'raw-bun': 512, 'nextrush-bun': 512 },
     { runtimeById }

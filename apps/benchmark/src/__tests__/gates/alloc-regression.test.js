@@ -24,7 +24,7 @@ test('flags a regression when latest mean exceeds baseline by more than toleranc
 
 test('tolerates a small increase within the tight tolerance (measurement jitter)', () => {
   const baseline = { lazy: { mean: 8.0, cv: 0.1 } };
-  const latest = { lazy: { mean: 8.2, cv: 0.1 } }; // +2.5%
+  const latest = { lazy: { mean: 8.2, cv: 0.1 } };
 
   assert.deepEqual(findAllocRegressions(baseline, latest, { tolerance: 0.05 }), []);
 });

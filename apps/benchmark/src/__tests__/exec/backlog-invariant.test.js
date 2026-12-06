@@ -1,14 +1,3 @@
-/**
- * fix-benchmark-harness-integrity (secondary item, audit P2-001): NextRush's
- * benchmark servers rely on `@nextrush/adapter-node`'s own default accept-
- * queue backlog happening to equal the harness's `LISTEN_BACKLOG` constant,
- * rather than passing it explicitly — two independently-maintained literals
- * with no compile-time link. Changing `@nextrush/adapter-node`'s default is
- * a cross-package, RFC-gated public-API change out of this benchmark-only
- * change's scope; this test instead pins the CURRENTLY-TRUE equality so a
- * future divergence between the two constants fails a fast unit test rather
- * than surfacing only as a live `bench:validate` backlog-parity mismatch.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

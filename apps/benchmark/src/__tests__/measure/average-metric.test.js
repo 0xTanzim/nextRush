@@ -1,10 +1,3 @@
-/**
- * fix-benchmark-harness-integrity (P1-006): a "peak" resource value combined
- * across multiple rotation passes must be the true maximum across those
- * passes, not the arithmetic mean of each pass's own maximum — averaging
- * maxima is internally inconsistent with what "peak" means. `rssPeak` is
- * stored as a `formatBytes()` string ("150.0 MB"), not a raw number.
- */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

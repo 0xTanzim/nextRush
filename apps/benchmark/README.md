@@ -42,6 +42,26 @@ pnpm --filter nextrush-benchmark bench:modern       # Node (preview first: node 
 
 ---
 
+## Source Layout
+
+`apps/benchmark/src/` is organised into nine domain folders so any concern is one directory listing away. `src/__tests__/` mirrors them.
+
+| Folder | What lives there |
+|---|---|
+| `src/core/` | Leaf primitives: argument parser, `CliError`/`UsageError`, exit codes, paths, time, stats, logging, `layout-check` |
+| `src/cli/` | `--help`/`--describe`/`--plan`, run options, profile args, framework selection, scenario connection caps |
+| `src/exec/` | `ProcessSupervisor`, server start/stop, CPU pinning, host info, build freshness, HTTP probe |
+| `src/drivers/` | `wrk`, `oha`, `k6` and `autocannon` drivers plus the driver registry |
+| `src/measure/` | Measurement session, `/proc` metrics, `perf stat`, parity, provenance, load model |
+| `src/gates/` | `derivePublishable`, `--publish` blockers, regression gates, run comparison |
+| `src/doctor/` | Read-only host diagnosis and live probes |
+| `src/cloud/` | Budget-capped AWS runner: plan, lifecycle, remote scripts |
+| `src/report/` | Markdown, CSV, Mermaid charts, scoreboard, stored-report validation |
+
+Outside `src/`: `scripts/` (CLI entry points), `catalog/` (frameworks, scenarios, profiles, servers), `suites/` (`dev-check`, `alloc`, `integration`). Import direction between the `src/` folders is checked by `src/__tests__/core/layout.test.js`.
+
+---
+
 ## Package Scripts Summary
 
 | Script | Purpose |
@@ -60,11 +80,14 @@ pnpm --filter nextrush-benchmark bench:modern       # Node (preview first: node 
 | `bench:alloc:*` / `bench:alloc:check` / `bench:gate:shape` | Deterministic V8 allocation, regression, and fast-property shape gates |
 | `bench:check` | Check latest run against `results/baseline` for regressions |
 | `report:generate` / `report:history` | Regenerate Markdown/CSV/Mermaid reports from `results.json` |
-| `test` | Run the benchmark harness, parity, and supervisor test suite |
+| `test` | Run every unit test: `src/__tests__/<domain>/*.test.js` and the `dev-check` tests. One domain: `node --test 'src/__tests__/gates/*.test.js'` from `apps/benchmark` |
+| `test:integration` | End-to-end CLI runs in `suites/integration/` |
+| `lint` | `oxlint` over `scripts`, `src`, `suites`, `catalog` |
 
 ---
 
 ## Documentation Map
 
 - **[GUIDE.md](./GUIDE.md)** — Complete human (DX) & agent (AX) operational manual: decision matrix, every CLI flag & env var, `perf`/profiling workflows, and step-by-step plugin guides (adding Rust/C++/Node/Bun targets, custom drivers, and scenarios).
-- **[ARCHITECTURE.md](./ARCHITECTURE.md)** — layers, data flow, CPU placement, ownership, and known limits of the harness as it is today.
+- **[ARCHITECTURE.md](./ARCHITECTURE.md)** — layers, source domains and the enforced import direction, data flow, CPU placement, ownership, and known limits of the harness as it is today.
+- **[suites/dev-check/README.md](./suites/dev-check/README.md)** — the fast CI source gates: stages, arguments, budgets, exit codes.

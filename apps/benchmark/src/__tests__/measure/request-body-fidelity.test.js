@@ -15,8 +15,6 @@ test('checkRequestBodyFidelity fails when the response itemCount is smaller than
     id: 'large-post',
     body: JSON.stringify({ items: Array.from({ length: 500 }, (_, i) => ({ id: i })) }),
   };
-  // Simulates the P0-001 bug: server received a small placeholder body instead
-  // of the declared ~500-item body, so itemCount is 0.
   const responseBody = JSON.stringify({ received: true, itemCount: 0 });
   const problems = checkRequestBodyFidelity(scenario, responseBody);
   assert.equal(problems.length, 1);
