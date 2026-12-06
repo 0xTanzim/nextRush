@@ -1,0 +1,166 @@
+import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../catalog/frameworks.js';
+import { DEFAULT_PROFILE, PROFILES } from '../catalog/profiles.js';
+import { CORE_SCENARIOS, QUICK_SCENARIOS, SCENARIOS } from '../catalog/scenarios.js';
+import { estimateRuntimeMinutes, resolvePerfConfig, resolveTimingOverrides } from '../catalog/benchmark.config.js';
+import { UsageError, unknownNameMessage } from './args.js';
+import { selectFrameworkIds } from './framework-selection.js';
+import {
+  PUBLISH_DEFAULT_PROFILE,
+  assertPublishInvocation,
+  invocationBlockers,
+  publishBlockers,
+} from './publish-mode.js';
+import {
+  getRequestedTool,
+  parseConnectionsOverride,
+  parseDurationOverride,
+  parseRateOverride,
+  parseRunsOverride,
+  resolveToolName,
+} from './run-options.js';
+import { EXIT } from './exit-codes.js';
+import { loadModelFor } from './load-model.js';
+import { hasBinary } from './binary.js';
+import { allocateDisjointPins, hasTaskset, pinsSharePhysicalCore } from './system.js';
+
+export const PLAN_SCHEMA_VERSION = 'nextrush-benchmark-plan/v1';
+
+export function wrkInstalled() {
+  return hasBinary('wrk');
+}
+
+export function resolvePinning(args, { platform = process.platform } = {}) {
+  let pinCores = typeof args.pin === 'string' ? args.pin : null;
+  let clientPinCores = typeof args['client-pin'] === 'string' ? args['client-pin'] : null;
+  if (args['no-pin'] !== true && !pinCores && !clientPinCores && platform === 'linux' && hasTaskset()) {
+    const autoPins = allocateDisjointPins();
+    pinCores = autoPins.serverPin;
+    clientPinCores = autoPins.clientPin;
+  }
+  const sharesPhysicalCore = Boolean(pinCores && clientPinCores && pinsSharePhysicalCore(pinCores, clientPinCores));
+  return { pinCores, clientPinCores, sharesPhysicalCore };
+}
+
+export function resolveRunInvocation(args, { wrkAvailable = wrkInstalled } = {}) {
+  const publish = args.publish === true;
+  const profileName = args.profile || (publish ? PUBLISH_DEFAULT_PROFILE : DEFAULT_PROFILE);
+  const baseProfile = PROFILES[profileName];
+  if (!baseProfile) {
+    throw new UsageError(unknownNameMessage('profile', profileName, Object.keys(PROFILES)), {
+      code: 'E_UNKNOWN_PROFILE',
+      fix: `Use one of: ${Object.keys(PROFILES).join(', ')}.`,
+    });
+  }
+  if (publish) assertPublishInvocation(args, { profileName, baseProfile });
+
+  const profile = resolveTimingOverrides(baseProfile, args);
+  const perfConfig = resolvePerfConfig(args);
+
+  const requestedTool = getRequestedTool(args);
+  const toolName = resolveToolName(requestedTool, () => (wrkAvailable() ? 'wrk' : 'autocannon'));
+  const connectionsOverride = parseConnectionsOverride(args.connections);
+  const durationOverride = parseDurationOverride(args);
+  const runsOverride = parseRunsOverride(args.runs);
+  const rate = parseRateOverride(args.rate);
+  if (rate && toolName !== 'oha') {
+    throw new UsageError(`--rate needs oha, but the load tool is ${toolName}`, {
+      code: 'E_RATE_NEEDS_OHA',
+      fix: 'Add --tool oha: only oha can pace requests and correct latency for coordinated omission.',
+    });
+  }
+
+  const frameworkIds = selectFrameworkIds({
+    args,
+    profileName,
+    frameworks: FRAMEWORKS,
+    defaultFrameworks: DEFAULT_FRAMEWORKS,
+  });
+
+  const suiteMode = typeof args.suite === 'string' ? args.suite : null;
+  let scenarios;
+  if (args.scenario) {
+    const found = SCENARIOS.find((s) => s.id === args.scenario);
+    if (!found) {
+      throw new UsageError(unknownNameMessage('scenario', args.scenario, SCENARIOS.map((s) => s.id)), {
+        code: 'E_UNKNOWN_SCENARIO',
+        fix: 'Run --describe and pick an id from suites.all.',
+      });
+    }
+    scenarios = [found];
+  } else if (suiteMode === 'core') {
+    scenarios = SCENARIOS.filter((s) => CORE_SCENARIOS.includes(s.id));
+  } else if (profileName === 'quick') {
+    scenarios = SCENARIOS.filter((s) => QUICK_SCENARIOS.includes(s.id));
+  } else {
+    scenarios = [...SCENARIOS];
+  }
+
+  const connections = connectionsOverride || profile.connections;
+  const duration = durationOverride || profile.duration;
+  const baseRuns = runsOverride || profile.runs;
+  const runs =
+    profile.publishable && frameworkIds.length > 1 && !runsOverride && baseRuns % frameworkIds.length !== 0
+      ? Math.ceil(baseRuns / frameworkIds.length) * frameworkIds.length
+      : baseRuns;
+  const rotated = frameworkIds.length > 1 && runs > 1 && (args.rotate === true || profile.publishable);
+
+  return {
+    publish,
+    profileName,
+    baseProfile,
+    profile,
+    perfConfig,
+    requestedTool,
+    toolName,
+    connections,
+    duration,
+    runsOverride,
+    rate,
+    baseRuns,
+    runs,
+    rotated,
+    frameworkIds,
+    scenarios,
+    suiteMode,
+  };
+}
+
+export function buildRunPlan(invocation, { args, pins, environmentStart, buildFreshness }) {
+  const { profileName, baseProfile, profile, scenarios, connections, frameworkIds, runs, rotated, toolName } = invocation;
+  const blockers = [
+    ...invocationBlockers({ ...args, publish: true }, { profileName, baseProfile }),
+    ...publishBlockers({ toolName, buildFreshness, environmentStart }),
+  ];
+  const requested = invocation.publish;
+  const wouldExit = requested && blockers.length > 0 ? blockers[0].exitCode : EXIT.PASS;
+
+  return {
+    profile: profileName,
+    profilePublishable: baseProfile.publishable === true,
+    tool: toolName,
+    loadModel: loadModelFor(toolName, invocation.rate),
+    duration: invocation.duration,
+    warmupDuration: profile.warmupDuration,
+    scenarioWarmupDuration: profile.scenarioWarmupDuration,
+    connections,
+    runs,
+    suite: invocation.suiteMode,
+    scenarios: scenarios.map((scenario) => scenario.id),
+    frameworks: frameworkIds,
+    positionControl: rotated ? 'rotated' : args.shuffle === true ? 'shuffled' : 'fixed',
+    parityCheck: args['no-validate'] !== true && frameworkIds.length > 1,
+    pinning: { server: pins.pinCores, client: pins.clientPinCores },
+    perf: invocation.perfConfig.enabled,
+    estimatedMinutes: Number(
+      estimateRuntimeMinutes({
+        effectiveProfile: { ...profile, duration: invocation.duration },
+        scenarios,
+        connections,
+        frameworkCount: frameworkIds.length,
+        runs,
+        rotated,
+      }).toFixed(1)
+    ),
+    publish: { requested, eligible: blockers.length === 0, blockers, wouldExit },
+  };
+}

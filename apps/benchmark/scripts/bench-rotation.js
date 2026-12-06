@@ -1,11 +1,11 @@
-import { getScenario } from '../config/scenarios.js';
-import { aggregateLatency, computeStats, filterValidRuns } from './lib/stats.js';
-import { MIN_SAMPLE_COVERAGE_PCT } from './lib/metrics.js';
-import { log, logHeader, logStep } from './lib/logging.js';
-import { sleep } from './lib/time.js';
+import { getScenario } from '../catalog/scenarios.js';
+import { aggregateLatency, computeStats, filterValidRuns } from '../src/stats.js';
+import { MIN_SAMPLE_COVERAGE_PCT } from '../src/metrics.js';
+import { log, logHeader, logStep } from '../src/logging.js';
+import { sleep } from '../src/time.js';
 import { cleanupWrkScripts, warmupScenario } from './bench-exec.js';
-import { measureRun, runFrameworkSession } from './lib/measure-session.js';
-import { connectionsForScenario } from './lib/scenario-connections.js';
+import { measureRun, runFrameworkSession } from '../src/measure-session.js';
+import { connectionsForScenario } from '../src/scenario-connections.js';
 
 async function benchmarkFrameworkOnePass(tool, framework, opts) {
   const { port, scenarios, connections, profile, clientPinCores, runId } = opts;

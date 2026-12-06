@@ -3,12 +3,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { REGRESSION_TOLERANCE } from '../config/constants.js';
-import { UsageError, parseArgsOrExit } from './lib/args.js';
-import { withRecomputedPublishable } from './lib/publishable.js';
-import { EXIT, diffFingerprints, formatMismatches, parseTolerance, throughputFingerprint } from './lib/regression-gate.js';
-import { RESULTS_DIR } from './lib/paths.js';
-import { log, logError, logHeader, logWarn } from './lib/logging.js';
+import { REGRESSION_TOLERANCE } from '../catalog/constants.js';
+import { UsageError, parseArgsOrExit } from '../src/args.js';
+import { withRecomputedPublishable } from '../src/publishable.js';
+import { EXIT, diffFingerprints, formatMismatches, parseTolerance, throughputFingerprint } from '../src/regression-gate.js';
+import { RESULTS_DIR } from '../src/paths.js';
+import { log, logError, logHeader, logWarn } from '../src/logging.js';
 
 const args = parseArgsOrExit({
   values: ['baseline', 'latest', 'tolerance'],

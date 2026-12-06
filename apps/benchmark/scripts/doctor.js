@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 
-import { parseArgs } from './lib/args.js';
-import { exitWithError } from './lib/cli-error.js';
-import { diagnose } from './lib/doctor.js';
-import { readLiveProbes } from './lib/doctor-probes.js';
-import { EXIT } from './lib/exit-codes.js';
+import { parseArgs } from '../src/args.js';
+import { exitWithError } from '../src/cli-error.js';
+import { diagnose } from '../src/doctor.js';
+import { readLiveProbes } from '../src/doctor-probes.js';
+import { EXIT } from '../src/exit-codes.js';
 
 const FLAGS = { values: [], booleans: ['json', 'publish', 'help'] };
 

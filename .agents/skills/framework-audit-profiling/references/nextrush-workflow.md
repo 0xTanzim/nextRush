@@ -7,11 +7,11 @@ This reference is derived from the supplied `framework-profiling` skill. It is u
 Main runner described in the source guide:
 
 ```bash
-node apps/benchmark/scripts/dev-check/check.mjs
-node apps/benchmark/scripts/dev-check/check.mjs probe
-node apps/benchmark/scripts/dev-check/check.mjs probe --rt node
-node apps/benchmark/scripts/dev-check/check.mjs inproc
-node apps/benchmark/scripts/dev-check/check.mjs profile
+node apps/benchmark/suites/dev-check/check.mjs
+node apps/benchmark/suites/dev-check/check.mjs probe
+node apps/benchmark/suites/dev-check/check.mjs probe --rt node
+node apps/benchmark/suites/dev-check/check.mjs inproc
+node apps/benchmark/suites/dev-check/check.mjs profile
 ```
 
 Named stages in that guide:
@@ -41,10 +41,10 @@ A missing stage argument reportedly runs all stages except `profile`; verify the
 The source guide documents these patterns; verify them before running:
 
 ```bash
-node apps/benchmark/scripts/dev-check/check.mjs profile
-node apps/benchmark/scripts/dev-check/check.mjs profile --entry inproc-hono
-node apps/benchmark/scripts/dev-check/check.mjs profile --rt node
-HEADERS=12 node apps/benchmark/scripts/dev-check/check.mjs profile
+node apps/benchmark/suites/dev-check/check.mjs profile
+node apps/benchmark/suites/dev-check/check.mjs profile --entry inproc-hono
+node apps/benchmark/suites/dev-check/check.mjs profile --rt node
+HEADERS=12 node apps/benchmark/suites/dev-check/check.mjs profile
 ```
 
 Look for actual framework functions taking meaningful CPU, not just native runtime APIs or profiler harness overhead. A profile showing a hot function does not by itself prove that removing it will improve end-to-end latency; measure the resulting change.

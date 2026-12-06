@@ -4,13 +4,13 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { join } from 'node:path';
 
 import { generateArtifacts } from './report-md.js';
-import { readInstalledFrameworkVersions } from './lib/installed-versions.js';
-import { withRecomputedPublishable } from './lib/publishable.js';
-import { buildHistory } from './lib/report/history.js';
-import { RESULTS_DIR } from './lib/paths.js';
-import { ensureDir } from './lib/fsx.js';
-import { log, logError, logHeader, logStep } from './lib/logging.js';
-import { parseArgs } from './lib/args.js';
+import { readInstalledFrameworkVersions } from '../src/installed-versions.js';
+import { withRecomputedPublishable } from '../src/publishable.js';
+import { buildHistory } from '../src/report/history.js';
+import { RESULTS_DIR } from '../src/paths.js';
+import { ensureDir } from '../src/fsx.js';
+import { log, logError, logHeader, logStep } from '../src/logging.js';
+import { parseArgs } from '../src/args.js';
 
 const args = parseArgs();
 

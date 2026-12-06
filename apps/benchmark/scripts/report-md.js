@@ -1,15 +1,15 @@
-import { getScenario } from '../config/scenarios.js';
-import { log, logHeader } from './lib/logging.js';
-import { toCsv } from './lib/report/csv.js';
-import { buildReadmeTables } from './lib/report/readme-tables.js';
-import { buildScoreboard } from './lib/report/scoreboard.js';
+import { getScenario } from '../catalog/scenarios.js';
+import { log, logHeader } from '../src/logging.js';
+import { toCsv } from '../src/report/csv.js';
+import { buildReadmeTables } from '../src/report/readme-tables.js';
+import { buildScoreboard } from '../src/report/scoreboard.js';
 import {
   efficiencySection,
   headerSection,
   methodologySection,
   rawResultsSection,
   resourcesSection,
-} from './lib/report/sections-detail.js';
+} from '../src/report/sections-detail.js';
 import {
   deviationsSection,
   workManifestSection,
@@ -18,13 +18,13 @@ import {
   scenariosSection,
   singleFrameworkNotice,
   systemSection,
-} from './lib/report/sections-metadata.js';
+} from '../src/report/sections-metadata.js';
 import {
   latencySection,
   perScenarioSections,
-} from './lib/report/sections-per-scenario.js';
-import { scoreboardSection } from './lib/report/sections-scoreboard.js';
-import { winnersSection } from './lib/report/sections-winners.js';
+} from '../src/report/sections-per-scenario.js';
+import { scoreboardSection } from '../src/report/sections-scoreboard.js';
+import { winnersSection } from '../src/report/sections-winners.js';
 
 export function generateMarkdownReport(report, options = {}) {
   const scoreboard = buildScoreboard(report, options);

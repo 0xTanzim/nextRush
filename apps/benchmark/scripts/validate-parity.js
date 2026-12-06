@@ -1,8 +1,8 @@
 import { pathToFileURL } from 'node:url';
 
-import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../config/frameworks.js';
-import { SCENARIOS } from '../config/scenarios.js';
-import { mapConcurrent, pickPort, probeHttp, resolveFrameworkTargets } from './lib/http-probe.js';
+import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../catalog/frameworks.js';
+import { SCENARIOS } from '../catalog/scenarios.js';
+import { mapConcurrent, pickPort, probeHttp, resolveFrameworkTargets } from '../src/http-probe.js';
 import {
   checkBacklogParity,
   checkFramingParity,
@@ -10,9 +10,9 @@ import {
   checkRequestBodyFidelity,
   normalizeContentType,
   readListenBacklog,
-} from './lib/parity.js';
-import { log, logError, logHeader, logStep } from './lib/logging.js';
-import { startServer, stopServer } from './lib/server.js';
+} from '../src/parity.js';
+import { log, logError, logHeader, logStep } from '../src/logging.js';
+import { startServer, stopServer } from '../src/server.js';
 
 const PROBE_CONCURRENCY = 4;
 

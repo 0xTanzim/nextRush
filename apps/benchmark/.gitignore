@@ -11,4 +11,4 @@ node_modules/
 /scripts/results/
 
 # dev-check state (last-run.<rt>.json)
-/scripts/dev-check/.out/
+/suites/dev-check/.out/

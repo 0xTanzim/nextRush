@@ -41,7 +41,7 @@ Complete usage manual for developers and AI agents: choosing the right command, 
 | `full` | `15s` | `1, 64, 256, 512` | `5` | `5s` / `2s` | `1500ms` / `500ms` | Yes |
 | `stress` | `20s` | `256, 512, 1024` | `3` | `5s` / `2s` | `1500ms` / `500ms` | No |
 
-All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environment variables (`config/benchmark.config.js`), and `run.js --plan` prints the resolved configuration and an estimated runtime as JSON without starting anything.
+All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environment variables (`catalog/benchmark.config.js`), and `run.js --plan` prints the resolved configuration and an estimated runtime as JSON without starting anything.
 
 ---
 
@@ -77,10 +77,10 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 
 ## 4. Using Load Drivers & Linux `perf`
 
-- **`wrk` (`4.2.0`):** Default high-throughput C `epoll` driver. Automatically generates run-scoped Lua scripts for `POST` scenarios from `config/scenarios.js`.
+- **`wrk` (`4.2.0`):** Default high-throughput C `epoll` driver. Automatically generates run-scoped Lua scripts for `POST` scenarios from `catalog/scenarios.js`.
 - **`oha` (`1.17.0`):** Rust HTTP generator using `--no-tui --output-format json` and `-t 10s` per-request timeout. Supports `--latency-correction` internally.
 - **`k6` (`v2.4.0`):** Scriptable Go load engine generating ephemeral run scripts with `--summary-export` percentile telemetry (`avg`, `p50`, `p90`, `p95`, `p99`, `max`).
-- **`autocannon` (`8.0.0`):** Executes in a separate `taskset`-pinned Node child process (`scripts/lib/drivers/autocannon-worker.js`) with hard abort deadlines so it never blocks `/proc` sampling or hangs the orchestrator.
+- **`autocannon` (`8.0.0`):** Executes in a separate `taskset`-pinned Node child process (`src/drivers/autocannon-worker.js`) with hard abort deadlines so it never blocks `/proc` sampling or hangs the orchestrator.
 - **Linux `perf stat` (`7.3.6`):** `--perf` attaches `perf stat -p <serverPid> -x ,` during load only, reporting `ipc`, `cyclesPerReq`, `instructionsPerReq`, `cacheMissPct`, `branchMissPct`, `contextSwitches`, and `pageFaults`. Requires Linux with `perf_event_paranoid <= 2` (or degrades gracefully with a warning).
 
 ---
@@ -88,10 +88,10 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 ## 5. Plugin & Scaling Guide (Adding Targets, Drivers, Scenarios)
 
 ### A. Add a New Server Target (Node or Bun)
-1. Implement the canonical routes from `servers/_shared/payloads.js` listening on `process.env.PORT` (`127.0.0.1`):
-   - Node server -> `apps/benchmark/servers/node/<id>.js` (set `KEEP_ALIVE_TIMEOUT_MS = 5000`, `LISTEN_BACKLOG = 1024`)
-   - Bun server -> `apps/benchmark/servers/bun/<id>.js`
-2. Add 1 entry in `apps/benchmark/config/frameworks.js`, one in `config/work-manifest.js`, and a `config/deviations.js` entry for anything that departs from the framework defaults:
+1. Implement the canonical routes from `catalog/servers/_shared/payloads.js` listening on `process.env.PORT` (`127.0.0.1`):
+   - Node server -> `apps/benchmark/catalog/servers/node/<id>.js` (set `KEEP_ALIVE_TIMEOUT_MS = 5000`, `LISTEN_BACKLOG = 1024`)
+   - Bun server -> `apps/benchmark/catalog/servers/bun/<id>.js`
+2. Add 1 entry in `apps/benchmark/catalog/frameworks.js`, one in `catalog/work-manifest.js`, and a `catalog/deviations.js` entry for anything that departs from the framework defaults:
    ```js
    'my-framework': {
      name: 'My Framework',
@@ -107,11 +107,11 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
    ```
 
 ### B. Add a Custom Load Driver
-1. Implement `{ id, binary, isAvailable, getVersion, run }` returning the normalized driver result (see `scripts/lib/drivers/oha.js`).
-2. Register it in `scripts/lib/drivers/index.js` (`registerDriver(...)`) and add its `id` to `KNOWN_TOOLS` in `scripts/lib/run-options.js`.
+1. Implement `{ id, binary, isAvailable, getVersion, run }` returning the normalized driver result (see `src/drivers/oha.js`).
+2. Register it in `src/drivers/index.js` (`registerDriver(...)`) and add its `id` to `KNOWN_TOOLS` in `src/run-options.js`.
 
 ### C. Add a New Scenario
-1. Add the scenario definition to `SCENARIOS` in `config/scenarios.js`.
+1. Add the scenario definition to `SCENARIOS` in `catalog/scenarios.js`.
 2. Add matching route handlers across `servers/{node,bun}/*.js`.
 3. Verify parity with `pnpm --filter nextrush-benchmark bench:validate` and `:bun`.
 
@@ -119,7 +119,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 
 ## 6. Fairness, CPU Pinning & Troubleshooting
 
-- **SMT-Disjoint Pinning (`scripts/lib/system.js`):** On this 4C/8T CPU, pairs `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}` share physical cores. Auto-pinning places the server on `CPU 0` and the load generator on `CPUs 1,2,3` so client and server never contend on L1/L2 caches or SMT siblings.
+- **SMT-Disjoint Pinning (`src/system.js`):** On this 4C/8T CPU, pairs `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}` share physical cores. Auto-pinning places the server on `CPU 0` and the load generator on `CPUs 1,2,3` so client and server never contend on L1/L2 caches or SMT siblings.
 - **CPU Governor Warning:** If `powersave` + Turbo Boost are active, `run.js` emits a pre-flight warning. For lowest variance on publishable sweeps, set `cpupower frequency-set -g performance` when root access is available.
 - **Port Busy / Zombie Protection:** `ProcessSupervisor` refuses to start if `127.0.0.1:PORT` is already accepting TCP connections, preventing silent zombie hijacking.
 - **IDE Memory Safety (`dev-check`):** `dev-check` writes all ephemeral `.js` bundles to `os.tmpdir()` and deletes them on exit so IDE file watchers never index 70k+ lines of bundled artifacts.

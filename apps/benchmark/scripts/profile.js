@@ -18,21 +18,21 @@
 import { readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { SCENARIOS } from '../config/scenarios.js';
-import { BASE_URL, LISTEN_HOST, PORT } from '../config/constants.js';
-import { getDriver } from './lib/drivers/index.js';
-import { summarizeGcEvents } from './lib/gc-summary.js';
-import { takeHeapSnapshot } from './lib/inspector-client.js';
-import { parseArgs } from './lib/args.js';
-import { startPerfStat } from './lib/perf-stat.js';
-import { parseProfileArgs } from './lib/profile-args.js';
-import { captureGitProvenance, captureNextRushEffectiveOptions } from './lib/provenance.js';
-import { ensureDir, saveResults } from './lib/fsx.js';
-import { logError, logHeader, logResult, logStep, log } from './lib/logging.js';
-import { RESULTS_DIR } from './lib/paths.js';
-import { startServer, stopServer } from './lib/server.js';
-import { allocateDisjointPins, resolveClientThreads } from './lib/system.js';
-import { timestamp } from './lib/time.js';
+import { SCENARIOS } from '../catalog/scenarios.js';
+import { BASE_URL, LISTEN_HOST, PORT } from '../catalog/constants.js';
+import { getDriver } from '../src/drivers/index.js';
+import { summarizeGcEvents } from '../src/gc-summary.js';
+import { takeHeapSnapshot } from '../src/inspector-client.js';
+import { parseArgs } from '../src/args.js';
+import { startPerfStat } from '../src/perf-stat.js';
+import { parseProfileArgs } from '../src/profile-args.js';
+import { captureGitProvenance, captureNextRushEffectiveOptions } from '../src/provenance.js';
+import { ensureDir, saveResults } from '../src/fsx.js';
+import { logError, logHeader, logResult, logStep, log } from '../src/logging.js';
+import { RESULTS_DIR } from '../src/paths.js';
+import { startServer, stopServer } from '../src/server.js';
+import { allocateDisjointPins, resolveClientThreads } from '../src/system.js';
+import { timestamp } from '../src/time.js';
 
 const INSPECT_PORT = 9339;
 const ELU_POLL_INTERVAL_MS = 1000;

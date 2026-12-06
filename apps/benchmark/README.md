@@ -14,7 +14,7 @@ A deterministic, process-isolated, multi-runtime HTTP benchmarking, profiling, a
 - **Deadlock-Free `ProcessSupervisor`:** Pre-spawn TCP port checks (prevents zombie hijack), `detached: true` PGID tracking, `SIGINT`/`SIGTERM` reaping, crash-fast readiness racing, `64 KB` bounded log tails, and `800 ms` `SIGTERM -> SIGKILL` teardown.
 - **SMT-Disjoint CPU Pinning:** Automatically reads Linux `thread_siblings_list` (`allocateDisjointPins()`) to isolate the server (`cores 0`) from the load generator (`cores 1,2,3`), avoiding hyper-threading sibling contention.
 - **Strict Fairness & Statistical Rigor:** Intra-runtime parity gates (status, `HEAD`, body bytes, `Content-Type`, framing, TCP backlog), counterbalanced rotation (`--rotate`), Bessel stddev/CV%, host-load checks, and `derivePublishable`.
-- **AX-First CLI & CI Gates:** Machine-readable `--describe` capability schema, `--json` output, V8 transient allocation suites (`scripts/alloc/`), regression checks (`check-regression.js`), and fast CI source gates (`dev-check`).
+- **AX-First CLI & CI Gates:** Machine-readable `--describe` capability schema, `--json` output, V8 transient allocation suites (`suites/alloc/`), regression checks (`check-regression.js`), and fast CI source gates (`dev-check`).
 
 ---
 

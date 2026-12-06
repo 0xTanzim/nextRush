@@ -3,11 +3,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 
-import { parseArgs } from './lib/args.js';
-import { UsageError, exitWithError } from './lib/cli-error.js';
-import { compareRuns } from './lib/compare-runs.js';
-import { EXIT } from './lib/exit-codes.js';
-import { RESULTS_DIR } from './lib/paths.js';
+import { parseArgs } from '../src/args.js';
+import { UsageError, exitWithError } from '../src/cli-error.js';
+import { compareRuns } from '../src/compare-runs.js';
+import { EXIT } from '../src/exit-codes.js';
+import { RESULTS_DIR } from '../src/paths.js';
 
 const FLAGS = { values: ['a', 'b', 'results-dir'], booleans: ['json', 'fail-on-slower', 'help'] };
 

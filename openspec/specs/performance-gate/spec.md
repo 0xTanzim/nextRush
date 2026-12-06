@@ -203,7 +203,7 @@ requiring any instrumentation to be added to the server file under profile.
   load run, openable in a standard CPU-profile viewer
 
 #### Scenario: No benchmark server file requires added instrumentation
-- **WHEN** any benchmark server file (`apps/benchmark/servers/*.js`) is inspected, excluding the
+- **WHEN** any benchmark server file (`apps/benchmark/catalog/servers/*.js`) is inspected, excluding the
   one diagnostic-only route described below
 - **THEN** none of them contain CPU-profiling-specific code; profiling is achieved entirely from
   the external profiling entry point
@@ -250,7 +250,7 @@ event loop, which would not measure the server under test.
   process itself, not on the process running the profiling entry point
 
 #### Scenario: The event-loop utilization sampling route is excluded from fairness comparisons
-- **WHEN** `apps/benchmark/config/scenarios.js` and `apps/benchmark/scripts/validate-parity.js`
+- **WHEN** `apps/benchmark/catalog/scenarios.js` and `apps/benchmark/scripts/validate-parity.js`
   are inspected
 - **THEN** neither includes the diagnostic event-loop-utilization sampling route as a scenario or
   a parity-checked endpoint

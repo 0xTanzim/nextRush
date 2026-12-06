@@ -97,7 +97,7 @@ jobs:
   # stages (bundle, cold start, in-process per-request cost, correctness probes)
   # straight from source — no `pnpm build` and no multi-minute profile — and exits
   # non-zero when a committed maximum in
-  # `apps/benchmark/scripts/dev-check/budgets.json` is exceeded. Without this job a
+  # `apps/benchmark/suites/dev-check/budgets.json` is exceeded. Without this job a
   # change that doubles the Web request path's framework tax (or re-introduces a
   # fixed defect covered by a probe) merges green.
   #
@@ -121,12 +121,12 @@ jobs:
           bun-version: 1.4.5
 
       - name: Request-cost gate (Bun)
-        run: node apps/benchmark/scripts/dev-check/check.mjs bundle cold inproc probe --rt bun
+        run: node apps/benchmark/suites/dev-check/check.mjs bundle cold inproc probe --rt bun
 
       # The Node runtime is the other supported target; its ratios and probes are
       # measured separately because the two runtimes have different fast paths.
       - name: Request-cost gate (Node)
-        run: node apps/benchmark/scripts/dev-check/check.mjs bundle cold inproc probe --rt node
+        run: node apps/benchmark/suites/dev-check/check.mjs bundle cold inproc probe --rt node
 
       # Deno is a first-class target but not a gate: its rows are INFO and the
       # probes use the same per-runtime known-failure lookup as Bun/Node.
@@ -135,10 +135,10 @@ jobs:
           deno-version: 2.9.3
 
       - name: Request-cost gate (Deno)
-        run: node apps/benchmark/scripts/dev-check/check.mjs bundle cold inproc probe bookkeeping --rt deno
+        run: node apps/benchmark/suites/dev-check/check.mjs bundle cold inproc probe bookkeeping --rt deno
 
       - name: Bookkeeping — every known-failure id maps to a probe
-        run: node apps/benchmark/scripts/dev-check/check.mjs bookkeeping
+        run: node apps/benchmark/suites/dev-check/check.mjs bookkeeping
 
   # Cross-adapter parity is PROVEN, not assumed (framework constitution §7): each
   # runner below executes the SAME shared `defineConformanceSuite` the in-process
