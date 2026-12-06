@@ -55,7 +55,8 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
     clients.delete(client);
     try {
       client.controller.close();
-    } catch {
+    } catch (err) {
+      void err;
     }
   };
 

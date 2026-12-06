@@ -54,7 +54,7 @@ function runBoundedTelemetryShutdown(shutdownFn: () => Promise<void>): Promise<v
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeoutPromise = new Promise<void>((resolve) => {
     timer = setTimeout(resolve, TELEMETRY_SHUTDOWN_TIMEOUT_MS);
-    if (typeof timer === 'object' && timer !== null && typeof (timer as { unref?: () => void }).unref === 'function') {
+    if (typeof timer === 'object' && typeof (timer as { unref?: () => void }).unref === 'function') {
       (timer as { unref: () => void }).unref();
     }
   });
@@ -170,14 +170,15 @@ export class Application {
   }
 
   private _attachTelemetry(attachment: TelemetryAttachment): void {
-    if ('observer' in attachment && attachment.observer !== undefined) {
+    if ('observer' in attachment) {
       this.setTelemetryObserver(attachment.observer);
-      if (typeof attachment.shutdown === 'function') {
-        this._wireTelemetryShutdown(() => attachment.shutdown!());
+      const shutdownFn = attachment.shutdown;
+      if (typeof shutdownFn === 'function') {
+        this._wireTelemetryShutdown(() => shutdownFn());
       }
       return;
     }
-    this.setTelemetryObserver(attachment as TelemetryObserver);
+    this.setTelemetryObserver(attachment);
   }
 
   get extensionCount(): number {

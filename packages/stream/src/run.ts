@@ -144,7 +144,7 @@ function runStream<W>(
       if (err instanceof StreamAbortedError) {
         ensureStarted();
         controller.close();
-      } else if (!started) {
+      } else if (sendPromise === undefined) {
         started = true;
         controller.close();
         rejectReady?.(err);
@@ -154,8 +154,8 @@ function runStream<W>(
     }
   })();
 
-  if (started) {
-    return sendPromise!;
+  if (sendPromise !== undefined) {
+    return sendPromise;
   }
 
   return new Promise<void>((resolve, reject) => {
