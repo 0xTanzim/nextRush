@@ -36,7 +36,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { builtContext, createHarness, printSummary, readJsonIfPresent } from './lib/harness.mjs';
 import { UsageError, USAGE_EXIT_CODE } from '../lib/args.js';
-import { assertBuiltOutputs } from './lib/built-outputs.mjs';
+import { assertBuiltOutputs } from '../lib/built-outputs.js';
 import { parseCheckArgv } from './lib/check-argv.mjs';
 import { stageBundle, stageCold, stageInproc, stageWire } from './lib/stages/measure.mjs';
 import { stageEdge } from './lib/stages/edge.mjs';

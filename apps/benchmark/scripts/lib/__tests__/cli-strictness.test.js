@@ -58,6 +58,25 @@ test('suggestClosest returns the nearest candidate within two edits, else null',
   assert.equal(suggestClosest('qqqqqq', ['profile', 'scenario']), null);
 });
 
+test('G7: run.js exits 2 on a misspelled flag instead of silently running the default profile', () => {
+  const result = run('scripts/run.js', ['--profle', 'full']);
+  assert.equal(result.status, 2, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
+  assert.match(result.stderr, /--profle/);
+  assert.match(result.stderr, /--profile/);
+  assert.doesNotMatch(result.stdout, /NextRush Professional Benchmark/, 'no measurement may start');
+});
+
+test('G7: run.js exits 2 on a value flag with no value and on a stray argument', () => {
+  assert.equal(run('scripts/run.js', ['--time']).status, 2);
+  assert.equal(run('scripts/run.js', ['--rotate', 'extra']).status, 2);
+});
+
+test('G7: run.js --help still exits 0', () => {
+  const result = run('scripts/run.js', ['--help']);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /--results-dir/);
+});
+
 test('G7: dev-check exits 2 on a misspelled stage instead of reporting an empty pass', () => {
   const result = run('scripts/dev-check/check.mjs', ['inprc']);
   assert.equal(result.status, 2, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`);
@@ -70,4 +89,30 @@ test('G7: dev-check exits 2 on an unknown flag, a bad runtime, and a flag missin
   assert.equal(run('scripts/dev-check/check.mjs', ['inproc', '--bult']).status, 2);
   assert.equal(run('scripts/dev-check/check.mjs', ['inproc', '--rt', 'bunn']).status, 2);
   assert.equal(run('scripts/dev-check/check.mjs', ['inproc', '--rt']).status, 2);
+});
+
+test('G2: run.js exits 2 on a duration wrk cannot run, before any server starts', () => {
+  for (const args of [['--time', '1.5s'], ['--warmup', '500ms'], ['--scenario-warmup', 'abc']]) {
+    const result = run('scripts/run.js', args);
+    assert.equal(result.status, 2, `${args.join(' ')}\n${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, new RegExp(args[0]));
+    assert.doesNotMatch(result.stdout, /NextRush Professional Benchmark/);
+  }
+});
+
+test('G7: run.js reports every bad value as a usage error (exit 2), never as a gate failure (exit 1)', () => {
+  const cases = [
+    ['--profile', 'nope'],
+    ['--scenario', 'nope'],
+    ['--runs', 'abc'],
+    ['--connections', '64,abc'],
+    ['--tool', 'wkr'],
+    ['--frameworks', 'not-a-framework'],
+    ['--time', 'abc'],
+  ];
+  for (const args of cases) {
+    const result = run('scripts/run.js', args);
+    assert.equal(result.status, 2, `${args.join(' ')} -> exit ${result.status}\n${result.stdout}${result.stderr}`);
+    assert.doesNotMatch(result.stdout, /NextRush Professional Benchmark/);
+  }
 });

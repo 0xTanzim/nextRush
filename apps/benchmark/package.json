@@ -44,7 +44,8 @@
     "report:regenerate-all": "node scripts/generate-report.js --all --history",
     "report:history": "node scripts/generate-report.js --history",
     "clean": "node -e \"const fs=require('fs'),os=require('os'),p=require('path'); for(const e of fs.readdirSync('results')){if(e!=='baseline')fs.rmSync(p.join('results',e),{recursive:true,force:true});} fs.rmSync('scripts/dev-check/.out',{recursive:true,force:true}); for(const e of fs.readdirSync(os.tmpdir())){if(e.startsWith('nextrush-bench-')||e.startsWith('nextrush-devcheck-'))fs.rmSync(p.join(os.tmpdir(),e),{recursive:true,force:true});}\"",
-    "bench:mount-scaling": "node scripts/alloc/mount-scaling.js"
+    "bench:mount-scaling": "node scripts/alloc/mount-scaling.js",
+    "test:integration": "node --test scripts/integration/*.test.js"
   },
   "devDependencies": {
     "@fastify/static": "10.1.2",

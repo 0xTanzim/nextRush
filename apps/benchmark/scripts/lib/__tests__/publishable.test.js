@@ -2,33 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { derivePublishable, withRecomputedPublishable } from '../publishable.js';
-
-const MIN_RUNS = 3;
-const MIN_CONCURRENCY_LEVELS = 2;
-const MIN_DURATION_SECONDS = 10;
-
-function makeConfig(overrides = {}) {
-  return {
-    runs: MIN_RUNS,
-    connections: [64, 256],
-    duration: `${MIN_DURATION_SECONDS}s`,
-    ...overrides,
-  };
-}
-
-function resultsWithTimeouts(timeoutCount) {
-  return {
-    'raw-node': {
-      scenarios: {
-        'hello-world': {
-          concurrencyResults: {
-            64: { runs: [{ errors: { timeout: timeoutCount } }] },
-          },
-        },
-      },
-    },
-  };
-}
+import { makePublishableConfig as makeConfig, multiFrameworkResults, resultsWithTimeouts } from './publishable-fixtures.js';
 
 test('a single-run, single-concurrency-level run with socket timeouts is not publishable', () => {
   const config = makeConfig({ runs: 1, connections: [512], duration: '5s' });
@@ -131,21 +105,6 @@ test('withRecomputedPublishable passes through a malformed report with no config
 
   assert.deepEqual(withRecomputedPublishable(report), report);
 });
-
-function multiFrameworkResults(timeoutCount = 0) {
-  return {
-    'raw-node': {
-      scenarios: {
-        'hello-world': { concurrencyResults: { 64: { runs: [{ errors: { timeout: timeoutCount } }] } } },
-      },
-    },
-    'nextrush-v4': {
-      scenarios: {
-        'hello-world': { concurrencyResults: { 64: { runs: [{ errors: { timeout: timeoutCount } }] } } },
-      },
-    },
-  };
-}
 
 test('a fixed-order multi-framework run is rejected on position control', () => {
   const config = makeConfig({ positionControl: 'fixed' });

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { derivePublishable } from '../publishable.js';
 import { normalizeDurationArg, parseDuration } from '../time.js';
+import { makePublishableConfig } from './publishable-fixtures.js';
 
 test('parseDuration converts every supported unit to seconds', () => {
   assert.equal(parseDuration('500ms'), 0.5);
@@ -24,6 +26,24 @@ test('normalizeDurationArg appends seconds to a unitless positive integer and pa
   assert.equal(normalizeDurationArg('3s'), '3s');
   assert.equal(normalizeDurationArg('2m'), '2m');
   assert.equal(normalizeDurationArg('1h'), '1h');
+});
+
+test('publishable gate shares the duration parser: an hour-long run is not rejected as "below the minimum"', () => {
+  const outcome = derivePublishable(makePublishableConfig({ duration: '1h' }), {});
+  assert.doesNotMatch(String(outcome.reason), /below the 10s minimum/);
+});
+
+test('publishable gate understands millisecond durations instead of treating them as unparseable', () => {
+  const outcome = derivePublishable(makePublishableConfig({ duration: '500ms' }), {});
+  assert.equal(outcome.publishable, false);
+  assert.match(outcome.reason, /500ms/);
+  assert.match(outcome.reason, /below the 10s minimum/);
+});
+
+test('publishable gate reports an unparseable duration as such instead of a misleading shortfall', () => {
+  const outcome = derivePublishable(makePublishableConfig({ duration: 'ten seconds' }), {});
+  assert.equal(outcome.publishable, false);
+  assert.match(outcome.reason, /not a valid duration/);
 });
 
 test('validateDriverDuration accepts only what wrk -d accepts: whole numbers with s, m or h', async () => {

@@ -106,6 +106,17 @@ export function hostLoadAverage() {
     : null;
 }
 
+/** Host state at one instant. Taken before the first server starts and again after the last one stops. */
+export function captureEnvironmentSnapshot() {
+  const { governors, turboDisabled } = checkCpuGovernorAndTurbo();
+  return {
+    capturedAt: new Date().toISOString(),
+    hostLoadAvg: hostLoadAverage(),
+    governors,
+    turboDisabled,
+  };
+}
+
 /** Expand a Linux CPU list (`0,4` or `0-3`) into sorted numeric CPU IDs. */
 export function expandCpuList(spec) {
   if (typeof spec !== 'string' || spec.trim() === '') return [];

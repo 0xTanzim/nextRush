@@ -1,57 +1,8 @@
 #!/usr/bin/env node
 
-/**
- * NextRush benchmark orchestrator.
- *
- * Usage:
- *   node scripts/run.js                          # quick, NextRush only, wrk
- *   node scripts/run.js --compare                # all frameworks
- *   node scripts/run.js --profile full           # publishable profile
- *   node scripts/run.js --tool wrk|autocannon        # explicit tool (validated)
- *   node scripts/run.js --tools autocannon           # alias for --tool
- *   node scripts/run.js --framework fastify      # specific framework
- *   node scripts/run.js --frameworks nextrush-v4,nextrush-v4-class  # explicit set (targeted comparison / CI gate)
- *   node scripts/run.js --scenario hello-world   # specific scenario
- *
- *   # --connections works with EVERY profile (quick, standard, full, stress) —
- *   # replaces just that profile's connection ladder, everything else (duration,
- *   # runs, threads) stays as the profile declares it.
- *   node scripts/run.js --connections 256              # one custom level, e.g. dev checking 256c
- *   node scripts/run.js --connections 512              # or 512c — any positive integer
- *   node scripts/run.js --profile standard --connections 256   # standard profile, only 256c
- *   node scripts/run.js --compare --connections 64,256,512     # comma list, several custom levels
- *
- *   # --duration and --time are the same flag; --time is the more discoverable
- *   # alias. Combine with --runs for a fast but still multi-run measurement.
- *   node scripts/run.js --time 5 --runs 3        # 5s per run, 3 runs — fast checkup
- *   node scripts/run.js --duration 3 --runs 3    # equivalent, --duration spelling
- *
- *   node scripts/run.js --pin 0-3                # pin servers to CPU cores (taskset)
- *   node scripts/run.js --pin 2-7 --client-pin 0-1  # ALSO pin the wrk client to a
- *                                                  # disjoint core set — isolates server
- *                                                  # CPU from client/loopback contention
- *                                                  # on one machine (router-highload-
- *                                                  # harness-fixes, performance-gate)
- *   node scripts/run.js --no-validate            # skip the parity pre-flight (not advised)
- *   node scripts/run.js --rotate                 # force position-bias counterbalancing (on by
- *                                                 # default for publishable, multi-run, multi-
- *                                                 # framework comparisons — see fix-benchmark-
- *                                                 # position-bias). Restarts every framework's
- *                                                 # server once per repeat, rotating who goes
- *                                                 # first, so no framework's mean absorbs the
- *                                                 # whole first-measured-in-the-invocation penalty.
- *   node scripts/run.js --stress --diagnostic-saturation  # explicit opt-in for adversarial-load
- *                                                  # runs — forces publishable:false regardless
- *                                                  # of run size, never masquerades as a comparison
- *
- * Quick dev/AI-agent checkup (seconds, not the full multi-hour suite):
- *   node scripts/run.js --compare --connections 256 --time 5 --runs 1
- *   node scripts/generate-report.js --stdout     # inspect the resulting report immediately
- */
-
 import { execSync } from 'node:child_process';
 import { cpSync, existsSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { LISTEN_HOST, PORT } from '../config/constants.js';
 import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../config/frameworks.js';
@@ -63,6 +14,8 @@ import {
   resolvePerfConfig,
   resolveTimingOverrides,
 } from '../config/benchmark.config.js';
+import { USAGE_EXIT_CODE, parseArgsOrExit } from './lib/args.js';
+import { collectBuildFreshness, workspaceDependencyNames } from './lib/built-outputs.js';
 import { listDrivers } from './lib/drivers/index.js';
 import { benchmarkFramework } from './bench-exec-single.js';
 import { runRotatedComparison } from './bench-rotation.js';
@@ -70,8 +23,10 @@ import { generateArtifacts, printSummaryTable } from './report-md.js';
 import { readInstalledFrameworkVersions as readFrameworkVersions } from './lib/installed-versions.js';
 import { derivePublishable } from './lib/publishable.js';
 import { captureGitProvenance, captureNextRushEffectiveOptions } from './lib/provenance.js';
+import { REPO_ROOT, ROOT_DIR } from './lib/paths.js';
 import { checkRunIdCollision } from './lib/run-collision.js';
 import { connectionsForScenario } from './lib/scenario-connections.js';
+import { captureEnvironmentSnapshot } from './lib/system.js';
 import { runParityCheck } from './validate-parity.js';
 import { selectFrameworkIds } from './lib/framework-selection.js';
 import {
@@ -81,14 +36,12 @@ import {
   getSystemInfo,
   getToolVersion,
   hasTaskset,
-  hostLoadAverage,
   log,
   logError,
   logHeader,
   logResult,
   logStep,
   logWarn,
-  parseArgs,
   parseDuration,
   pinsSharePhysicalCore,
   RESULTS_DIR,
@@ -107,7 +60,19 @@ import {
   resolveToolName,
 } from './lib/run-options.js';
 
-const args = parseArgs();
+const RUN_FLAGS = {
+  values: [
+    'profile', 'suite', 'scenario', 'rt', 'framework', 'frameworks', 'tool', 'tools', 'time', 'duration',
+    'runs', 'connections', 'warmup', 'scenario-warmup', 'cooldown', 'pause', 'perf-events', 'pin',
+    'client-pin', 'results-dir',
+  ],
+  booleans: [
+    'rotate', 'perf', 'no-pin', 'no-validate', 'describe', 'json', 'help', 'h', 'shuffle', 'trace-gc',
+    'diagnostic-saturation', 'compare',
+  ],
+};
+const args = parseArgsOrExit(RUN_FLAGS);
+const resultsRoot = typeof args['results-dir'] === 'string' ? resolve(args['results-dir']) : RESULTS_DIR;
 
 if (args.help === true || args.h === true) {
   console.log(`NextRush Benchmark Runner (nextrush-benchmark)
@@ -136,6 +101,9 @@ Flags:
   --rotate                      --perf                  --perf-events <csv>
   --pin <cpus>                  --client-pin <cpus>     --no-pin
   --no-validate                 --describe              --json
+  --shuffle                     --trace-gc              --compare
+  --diagnostic-saturation       --results-dir <path>    --help
+  --duration <5s>               --framework <id>        --tools <name>
 `);
   process.exit(0);
 }
@@ -161,9 +129,15 @@ const profileName = args.profile || DEFAULT_PROFILE;
 const baseProfile = PROFILES[profileName];
 if (!baseProfile) {
   logError(`Unknown profile: ${profileName}. Available: ${Object.keys(PROFILES).join(', ')}`);
-  process.exit(1);
+  process.exit(USAGE_EXIT_CODE);
 }
-const profile = resolveTimingOverrides(baseProfile, args);
+let profile;
+try {
+  profile = resolveTimingOverrides(baseProfile, args);
+} catch (error) {
+  logError(`${error.message}.`);
+  process.exit(USAGE_EXIT_CODE);
+}
 const perfConfig = resolvePerfConfig(args);
 
 function detectWrk() {
@@ -181,7 +155,7 @@ try {
   toolName = resolveToolName(requestedTool, detectWrk);
 } catch (error) {
   logError(`${error.message}.`);
-  process.exit(1);
+  process.exit(USAGE_EXIT_CODE);
 }
 
 let pinCores = typeof args.pin === 'string' ? args.pin : null;
@@ -207,7 +181,7 @@ try {
   connectionsOverride = parseConnectionsOverride(args.connections);
 } catch (error) {
   logError(`${error.message}.`);
-  process.exit(1);
+  process.exit(USAGE_EXIT_CODE);
 }
 
 const durationOverride = (() => {
@@ -215,7 +189,7 @@ const durationOverride = (() => {
     return parseDurationOverride(args);
   } catch (error) {
     logError(`${error.message}.`);
-    process.exit(1);
+    process.exit(USAGE_EXIT_CODE);
   }
 })();
 
@@ -224,7 +198,7 @@ const runsOverride = (() => {
     return parseRunsOverride(args.runs);
   } catch (error) {
     logError(`${error.message}.`);
-    process.exit(1);
+    process.exit(USAGE_EXIT_CODE);
   }
 })();
 
@@ -238,7 +212,7 @@ try {
   });
 } catch (error) {
   logError(`${error.message}.`);
-  process.exit(1);
+  process.exit(USAGE_EXIT_CODE);
 }
 
 // F-L06 / fix-benchmark-position-bias: `--shuffle` randomizes the STARTING
@@ -264,7 +238,7 @@ if (args.scenario) {
   const found = SCENARIOS.find((s) => s.id === args.scenario);
   if (!found) {
     logError(`Unknown scenario: ${args.scenario}. Available: ${SCENARIOS.map((s) => s.id).join(', ')}`);
-    process.exit(1);
+    process.exit(USAGE_EXIT_CODE);
   }
   scenarios = [found];
 } else if (suiteMode === 'core') {
@@ -293,9 +267,22 @@ function resolveTool() {
 
 async function main() {
   const runId = timestamp();
-  const resultsDir = join(RESULTS_DIR, runId);
+  const resultsDir = join(resultsRoot, runId);
 
   const activeTool = resolveTool();
+
+  const environmentStart = captureEnvironmentSnapshot();
+  const buildFreshness = collectBuildFreshness(REPO_ROOT, {
+    entries: workspaceDependencyNames(join(ROOT_DIR, 'package.json')),
+  });
+  if (!buildFreshness.checked) {
+    logWarn(`Build freshness could not be verified: ${buildFreshness.error}`);
+  } else if (buildFreshness.staleCount > 0) {
+    logWarn(
+      `${buildFreshness.staleCount} package build(s) are older than their source (${buildFreshness.stale.join(', ')}) — ` +
+        'this run would measure stale code. Run `pnpm build`.'
+    );
+  }
 
   logHeader('NextRush Professional Benchmark');
   log(`Profile:      ${profileName} — ${profile.description}`);
@@ -338,10 +325,11 @@ async function main() {
   // Fairness integrity gate: servers must return identical bodies/statuses first.
   let parityOutcome;
   if (skipValidate) {
-    parityOutcome = { validated: false, skippedReason: '--no-validate was passed', failures: [], backlog: null };
+    parityOutcome = { validated: false, passed: false, skippedReason: '--no-validate was passed', failures: [], backlog: null };
   } else if (frameworkIds.length <= 1) {
     parityOutcome = {
       validated: false,
+      passed: false,
       skippedReason: 'single-framework run — cross-server parity does not apply',
       failures: [],
       backlog: null,
@@ -353,7 +341,7 @@ async function main() {
       logError('Fix the mismatches (or re-run with --no-validate to bypass, not advised).');
       process.exit(1);
     }
-    parityOutcome = { validated: true, skippedReason: null, failures: [], backlog };
+    parityOutcome = { validated: true, passed: true, skippedReason: null, failures: [], backlog };
   }
 
   logHeader('System Information');
@@ -448,8 +436,17 @@ async function main() {
     }
   }
 
+  const environmentEnd = captureEnvironmentSnapshot();
+
   logHeader('Generating Report');
   const runConfiguration = {
+    profile: profileName,
+    profilePublishable: baseProfile.publishable === true,
+    tool: activeTool,
+    diagnosticSaturation,
+    environmentStart,
+    environmentEnd,
+    buildFreshness,
     duration: durationOverride || profile.duration,
     connections,
     runs,
@@ -458,7 +455,7 @@ async function main() {
     clientPinnedCpus: pinnedCpus,
     // Recorded so `derivePublishable` can refuse a comparison measured on a busy
     // host, and so a reader can judge the run's conditions (audit F-20).
-    hostLoadAvgAtStart: hostLoadAverage(),
+    hostLoadAvgAtStart: environmentStart.hostLoadAvg,
     warmupDuration: profile.warmupDuration,
     scenarioWarmupDuration: profile.scenarioWarmupDuration,
     cooldownMs: profile.cooldownMs,
@@ -479,7 +476,7 @@ async function main() {
     frameworkVersions: readFrameworkVersions(),
     nextrushEffectiveOptions: captureNextRushEffectiveOptions({ host: LISTEN_HOST }),
   };
-  const publishableOutcome = derivePublishable(runConfiguration, allResults, { diagnosticSaturation });
+  const publishableOutcome = derivePublishable(runConfiguration, allResults);
   if (!publishableOutcome.publishable) {
     logWarn(`Not publishable: ${publishableOutcome.reason}`);
   }
@@ -497,7 +494,7 @@ async function main() {
     results: allResults,
   };
 
-  const collision = checkRunIdCollision(RESULTS_DIR, runId, report);
+  const collision = checkRunIdCollision(resultsRoot, runId, report);
   if (collision.collision && !collision.identical) {
     logError(
       `Run ID "${runId}" collides with existing directory "${collision.existingDir}" (different content). ` +
@@ -522,7 +519,7 @@ async function main() {
     saveReport(resultsDir, filename, contents);
   }
 
-  const latestDir = join(RESULTS_DIR, 'latest');
+  const latestDir = join(resultsRoot, 'latest');
   if (existsSync(latestDir)) rmSync(latestDir, { recursive: true });
   cpSync(resultsDir, latestDir, { recursive: true });
 

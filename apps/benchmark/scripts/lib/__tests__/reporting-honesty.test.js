@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 
 import { buildScoreboard, measurementPositions, unresolvedRanking } from '../report/scoreboard.js';
 import { derivePublishable } from '../publishable.js';
+import { makePublishableConfig } from './publishable-fixtures.js';
 import { FRAMEWORK_DEVIATIONS, deviationsFor } from '../../../config/deviations.js';
 import { FRAMEWORKS } from '../../../config/frameworks.js';
 import { SERVERS_DIR } from '../paths.js';
@@ -127,7 +128,7 @@ test('F-22: position is balanced when runs is a multiple of the framework count'
 test('F-22: publishability rejects a ranking whose rotation cannot balance position', () => {
   const results = { a: { scenarios: {} }, b: { scenarios: {} }, c: { scenarios: {} } };
   const outcome = derivePublishable(
-    { runs: 4, connections: [64, 256], duration: '30s', positionControl: 'rotated' },
+    makePublishableConfig({ runs: 4, duration: '30s', positionControl: 'rotated' }),
     results
   );
   assert.equal(outcome.publishable, false);
@@ -137,14 +138,14 @@ test('F-22: publishability rejects a ranking whose rotation cannot balance posit
 test('F-22: a run whose runs divide evenly by framework count still passes', () => {
   const results = { a: { scenarios: {} }, b: { scenarios: {} }, c: { scenarios: {} } };
   const outcome = derivePublishable(
-    { runs: 3, connections: [64, 256], duration: '30s', positionControl: 'rotated' },
+    makePublishableConfig({ runs: 3, duration: '30s', positionControl: 'rotated' }),
     results
   );
   assert.equal(outcome.publishable, true, outcome.reason ?? '');
 });
 
 test('F-20: a busy host cannot back a publishable run', () => {
-  const base = { runs: 3, connections: [64, 256], duration: '30s', positionControl: 'rotated' };
+  const base = makePublishableConfig({ runs: 3, duration: '30s', positionControl: 'rotated' });
   const results = { a: { scenarios: {} }, b: { scenarios: {} }, c: { scenarios: {} } };
 
   const busy = derivePublishable({ ...base, hostLoadAvgAtStart: 3.5 }, results);
@@ -157,7 +158,7 @@ test('F-20: a busy host cannot back a publishable run', () => {
 
 test('F-19: a starved sampler blocks publishability', () => {
   const outcome = derivePublishable(
-    { runs: 4, connections: [64, 256], duration: '30s', positionControl: 'rotated' },
+    makePublishableConfig({ runs: 4, duration: '30s', positionControl: 'rotated' }),
     {
       a: { scenarios: {}, sampleCoverage: { coveragePct: 3.2, starved: true } },
       b: { scenarios: {}, sampleCoverage: { coveragePct: 99, starved: false } },
