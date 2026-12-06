@@ -8,7 +8,28 @@ export const TRACESTATE_MAX_BYTES = 512;
 export const DEFAULT_BAGGAGE_MAX_BYTES = 1024;
 export const DEFAULT_BAGGAGE_MAX_ENTRIES = 8;
 
-const HEX_CHARS = '0123456789abcdef';
+const HEX_BYTES: readonly string[] = Array.from({ length: 256 }, (_, i) =>
+  i.toString(16).padStart(2, '0'),
+);
+
+const CSPRNG_POOL_BYTES = 4096;
+const csprngPool = new Uint8Array(CSPRNG_POOL_BYTES);
+let csprngOffset = CSPRNG_POOL_BYTES;
+
+function ensurePoolBytes(byteLength: number): number {
+  const hasCrypto =
+    typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function';
+  if (!hasCrypto || byteLength > CSPRNG_POOL_BYTES) {
+    return -1;
+  }
+  if (csprngOffset + byteLength > CSPRNG_POOL_BYTES) {
+    globalThis.crypto.getRandomValues(csprngPool);
+    csprngOffset = 0;
+  }
+  const start = csprngOffset;
+  csprngOffset += byteLength;
+  return start;
+}
 
 function isLowerHexRange(str: string, start: number, end: number): { valid: boolean; allZero: boolean } {
   let allZero = true;
@@ -84,6 +105,80 @@ export function formatTraceparent(traceId: string, spanId: string, sampled: bool
 }
 
 export function randomHexBytes(byteLength: number): string {
+  const poolStart = ensurePoolBytes(byteLength);
+  if (poolStart >= 0) {
+    if (byteLength === 16) {
+      const b0 = csprngPool[poolStart] ?? 0;
+      const b1 = csprngPool[poolStart + 1] ?? 0;
+      const b2 = csprngPool[poolStart + 2] ?? 0;
+      const b3 = csprngPool[poolStart + 3] ?? 0;
+      const b4 = csprngPool[poolStart + 4] ?? 0;
+      const b5 = csprngPool[poolStart + 5] ?? 0;
+      const b6 = csprngPool[poolStart + 6] ?? 0;
+      const b7 = csprngPool[poolStart + 7] ?? 0;
+      const b8 = csprngPool[poolStart + 8] ?? 0;
+      const b9 = csprngPool[poolStart + 9] ?? 0;
+      const b10 = csprngPool[poolStart + 10] ?? 0;
+      const b11 = csprngPool[poolStart + 11] ?? 0;
+      const b12 = csprngPool[poolStart + 12] ?? 0;
+      const b13 = csprngPool[poolStart + 13] ?? 0;
+      const b14 = csprngPool[poolStart + 14] ?? 0;
+      const b15 = csprngPool[poolStart + 15] ?? 0;
+      if ((b0 | b1 | b2 | b3 | b4 | b5 | b6 | b7 | b8 | b9 | b10 | b11 | b12 | b13 | b14 | b15) === 0) {
+        return '00000000000000000000000000000001';
+      }
+      return (
+        (HEX_BYTES[b0] ?? '00') +
+        (HEX_BYTES[b1] ?? '00') +
+        (HEX_BYTES[b2] ?? '00') +
+        (HEX_BYTES[b3] ?? '00') +
+        (HEX_BYTES[b4] ?? '00') +
+        (HEX_BYTES[b5] ?? '00') +
+        (HEX_BYTES[b6] ?? '00') +
+        (HEX_BYTES[b7] ?? '00') +
+        (HEX_BYTES[b8] ?? '00') +
+        (HEX_BYTES[b9] ?? '00') +
+        (HEX_BYTES[b10] ?? '00') +
+        (HEX_BYTES[b11] ?? '00') +
+        (HEX_BYTES[b12] ?? '00') +
+        (HEX_BYTES[b13] ?? '00') +
+        (HEX_BYTES[b14] ?? '00') +
+        (HEX_BYTES[b15] ?? '00')
+      );
+    }
+    if (byteLength === 8) {
+      const b0 = csprngPool[poolStart] ?? 0;
+      const b1 = csprngPool[poolStart + 1] ?? 0;
+      const b2 = csprngPool[poolStart + 2] ?? 0;
+      const b3 = csprngPool[poolStart + 3] ?? 0;
+      const b4 = csprngPool[poolStart + 4] ?? 0;
+      const b5 = csprngPool[poolStart + 5] ?? 0;
+      const b6 = csprngPool[poolStart + 6] ?? 0;
+      const b7 = csprngPool[poolStart + 7] ?? 0;
+      if ((b0 | b1 | b2 | b3 | b4 | b5 | b6 | b7) === 0) {
+        return '0000000000000001';
+      }
+      return (
+        (HEX_BYTES[b0] ?? '00') +
+        (HEX_BYTES[b1] ?? '00') +
+        (HEX_BYTES[b2] ?? '00') +
+        (HEX_BYTES[b3] ?? '00') +
+        (HEX_BYTES[b4] ?? '00') +
+        (HEX_BYTES[b5] ?? '00') +
+        (HEX_BYTES[b6] ?? '00') +
+        (HEX_BYTES[b7] ?? '00')
+      );
+    }
+    let allZero = true;
+    let out = '';
+    for (let i = 0; i < byteLength; i++) {
+      const b = csprngPool[poolStart + i] ?? 0;
+      if (b !== 0) allZero = false;
+      out += HEX_BYTES[b] ?? '00';
+    }
+    return allZero && out.length > 0 ? `${out.slice(0, -1)}1` : out;
+  }
+
   const bytes = new Uint8Array(byteLength);
   if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
     globalThis.crypto.getRandomValues(bytes);
@@ -97,12 +192,41 @@ export function randomHexBytes(byteLength: number): string {
   for (let i = 0; i < byteLength; i++) {
     const b = bytes[i] ?? 0;
     if (b !== 0) allZero = false;
-    out += (HEX_CHARS[b >>> 4] ?? '0') + (HEX_CHARS[b & 0x0f] ?? '0');
+    out += HEX_BYTES[b] ?? '00';
   }
-  if (allZero) {
+  if (allZero && out.length > 0) {
     return `${out.slice(0, -1)}1`;
   }
   return out;
+}
+
+export class LazyTraceContext implements TraceContext {
+  private _traceId: string | undefined;
+  private _spanId: string | undefined;
+  readonly traceFlags: number;
+  readonly sampled: boolean;
+
+  constructor(traceFlags: number, sampled: boolean) {
+    this.traceFlags = traceFlags;
+    this.sampled = sampled;
+  }
+
+  get traceId(): string {
+    return (this._traceId ??= generateTraceId());
+  }
+
+  get spanId(): string {
+    return (this._spanId ??= generateSpanId());
+  }
+
+  materialize(): TraceContext {
+    return {
+      traceId: this.traceId,
+      spanId: this.spanId,
+      traceFlags: this.traceFlags,
+      sampled: this.sampled,
+    };
+  }
 }
 
 export function generateTraceId(): string {

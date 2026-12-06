@@ -38,9 +38,16 @@ import {
   type TraceContext,
 } from './types';
 import {
-  extractTraceContextFromHeaders,
+  LazyTraceContext,
+  generateSpanId,
+  generateTraceId,
+  parseBaggage,
+  parseTraceparent,
+  parseTracestate,
   validateBaggagePolicy,
 } from './w3c-codec';
+
+const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 
 const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
@@ -172,13 +179,19 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   let droppedSpans = 0;
   let isShutdown = false;
 
+  const acceptBaggage = options.baggage?.acceptInbound === true;
+  const exposeTraceIdHeader = options.exposeTraceIdHeader === true;
+  const tierResolver = options.cardinality?.resolveTenantTier;
+  const hasTierResolver = typeof tierResolver === 'function';
+
   const slotIndexFor = (routeId: number, statusIdx: number, tierIdx: number): number => {
     const safeRouteId = routeId >= 0 && routeId < maxRoutes ? routeId : DYNAMIC_OVERFLOW_ROUTE_ID;
     return (safeRouteId * tierNames.length + tierIdx) * STATUS_CLASSES.length + statusIdx;
   };
 
   const resolveTierName = (ctx: Context): string => {
-    const raw = options.cardinality?.resolveTenantTier?.(ctx);
+    if (!tierResolver) return 'default';
+    const raw = tierResolver(ctx);
     if (raw !== undefined && tierIndexMap.has(raw)) {
       return raw;
     }
@@ -210,7 +223,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
     const durationMs = Math.max(0, monotonicNowMs() - token.startMs);
     const sIdx = statusClassIndex(statusCode, aborted);
-    const tIdx = tierIndexMap.get(token.tier) ?? 0;
+    const tIdx = token.tier === 'default' ? 0 : (tierIndexMap.get(token.tier) ?? 0);
     const slot = slotIndexFor(token.routeId, sIdx, tIdx);
     const isError = statusCode >= 500 || aborted || error !== undefined;
 
@@ -222,14 +235,11 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     });
 
     activeRouteIds.add(token.routeId >= 0 && token.routeId < maxRoutes ? token.routeId : DYNAMIC_OVERFLOW_ROUTE_ID);
-    bank.record(
-      slot,
-      durationMs,
-      reqBytes,
-      resBytes,
-      decision.sampled ? token.traceCtx.traceId : undefined,
-      decision.sampled ? token.traceCtx.spanId : undefined,
-    );
+    if (decision.sampled) {
+      bank.record(slot, durationMs, reqBytes, resBytes, token.traceCtx.traceId, token.traceCtx.spanId);
+    } else {
+      bank.record(slot, durationMs, reqBytes, resBytes);
+    }
     hdr?.recordMs(durationMs);
 
     if (decision.sampled && (sinks.length > 0 || traceStream.clientCount > 0)) {
@@ -276,25 +286,44 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       inFlight += 1;
       const startMs = startNs > 0 ? startNs / 1_000_000 : monotonicNowMs();
       const wallStartMs = Date.now();
-      const tier = resolveTierName(ctx);
-      let traceCtx = extractTraceContextFromHeaders(
-        ctx.get('traceparent'),
-        ctx.get('tracestate'),
-        ctx.get('baggage'),
-        options.baggage,
-        ctx,
+      const tier = hasTierResolver ? resolveTierName(ctx) : 'default';
+      const traceparentHeader = ctx.get('traceparent');
+      const parsed = traceparentHeader !== undefined ? parseTraceparent(traceparentHeader) : undefined;
+      const headDecision = sampler.shouldSampleHead(
+        {
+          sampled: parsed !== undefined ? parsed.sampled : false,
+          ...(parsed !== undefined ? { parentSpanId: parsed.parentId } : {}),
+        } as TraceContext,
+        tier !== 'default' ? tier : undefined,
       );
-      const headDecision = sampler.shouldSampleHead(traceCtx, tier !== 'default' ? tier : undefined);
-      if (headDecision.sampled !== traceCtx.sampled) {
+      const baggage = acceptBaggage
+        ? parseBaggage(ctx.get('baggage'), options.baggage, ctx)
+        : undefined;
+
+      let traceCtx: TraceContext;
+      if (!headDecision.sampled && !exposeTraceIdHeader && parsed === undefined && baggage === undefined) {
+        traceCtx = new LazyTraceContext(0, false);
+      } else {
+        const traceState =
+          parsed !== undefined || headDecision.sampled
+            ? parseTracestate(ctx.get('tracestate'))
+            : undefined;
+        const traceFlags = headDecision.sampled
+          ? (parsed !== undefined ? parsed.traceFlags : 0x01) | 0x01
+          : (parsed !== undefined ? parsed.traceFlags : 0x00) & ~0x01;
         traceCtx = {
-          ...traceCtx,
+          traceId: parsed !== undefined ? parsed.traceId : generateTraceId(),
+          spanId: generateSpanId(),
+          traceFlags,
           sampled: headDecision.sampled,
-          traceFlags: headDecision.sampled ? traceCtx.traceFlags | 0x01 : traceCtx.traceFlags & ~0x01,
+          ...(parsed !== undefined ? { parentSpanId: parsed.parentId } : {}),
+          ...(traceState !== undefined ? { traceState } : {}),
+          ...(baggage !== undefined ? { baggage } : {}),
         };
       }
       setTraceContext(ctx, traceCtx);
 
-      if (options.exposeTraceIdHeader) {
+      if (exposeTraceIdHeader) {
         ctx.set('X-Trace-Id', traceCtx.traceId);
       }
 
@@ -425,9 +454,8 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
     middleware(): Middleware {
       const mw = ((ctx: Context, next?: () => Promise<void>): Promise<void> => {
-        const carrier = (ctx as unknown as Record<symbol, { readonly observer?: unknown; readonly token?: RequestToken } | undefined>)[
-          TELEMETRY_CONTEXT_KEY
-        ];
+        const rec = ctx as unknown as Record<symbol, { readonly observer?: unknown; readonly token?: RequestToken } | undefined>;
+        const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
         const managedByCore = carrier?.observer === observer;
         const token = managedByCore
           ? carrier.token!

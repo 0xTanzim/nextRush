@@ -29,6 +29,24 @@ export interface StreamTelemetryBridge {
 }
 
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+
+class StreamBridgeImpl implements StreamTelemetryBridge {
+  readonly observer: TelemetryObserver;
+  readonly token: unknown;
+  readonly startMs: number;
+  owned = false;
+
+  constructor(observer: TelemetryObserver, token: unknown, startMs: number) {
+    this.observer = observer;
+    this.token = token;
+    this.startMs = startMs;
+  }
+
+  claimOwnership(): void {
+    this.owned = true;
+  }
+}
 
 function nowMs(): number {
   if (typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function') {
@@ -37,22 +55,9 @@ function nowMs(): number {
   return Date.now();
 }
 
-function attachTelemetryCarrier(
-  ctx: Context,
-  observer: TelemetryObserver,
-  token: unknown,
-  bridge: StreamTelemetryBridge
-): void {
+function attachTelemetryCarrier(ctx: Context, bridge: StreamTelemetryBridge): void {
   const rec = ctx as unknown as Record<symbol, unknown>;
-  const existing = rec[TELEMETRY_CONTEXT_KEY];
-  if (existing !== null && typeof existing === 'object') {
-    Object.defineProperties(existing, {
-      observer: { value: observer, writable: true, configurable: true, enumerable: false },
-      token: { value: token, writable: true, configurable: true, enumerable: false },
-    });
-  } else {
-    rec[TELEMETRY_CONTEXT_KEY] = { observer, token };
-  }
+  rec[TELEMETRY_CARRIER_KEY] = bridge;
   rec[STREAM_OBSERVER_KEY] = bridge;
 }
 
@@ -77,7 +82,8 @@ function wrapMiddlewareForTelemetry(
     return mw;
   }
   return (ctx: Context, next: () => Promise<void>): Promise<void> => {
-    const carrier = (ctx as unknown as Record<symbol, unknown>)[TELEMETRY_CONTEXT_KEY] as
+    const rec = ctx as unknown as Record<symbol, unknown>;
+    const carrier = (rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY]) as
       | { readonly token?: unknown }
       | undefined;
     const reqToken = carrier?.token ?? carrier;
@@ -156,25 +162,17 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
     const ingressMs = (ctx as unknown as Partial<Record<symbol, number>>)[INGRESS_TIME_KEY];
     const startMs = typeof ingressMs === 'number' ? ingressMs : nowMs();
     const token = observer.onRequestStart(ctx, startMs * 1_000_000);
-    const bridge: StreamTelemetryBridge = {
-      observer,
-      token,
-      startMs,
-      owned: false,
-      claimOwnership() {
-        this.owned = true;
-      },
-    };
-    attachTelemetryCarrier(ctx, observer, token, bridge);
+    const bridge = new StreamBridgeImpl(observer, token, startMs);
+    attachTelemetryCarrier(ctx, bridge);
 
     let finalized = false;
-    const signal = ctx.signal;
+    let signal: AbortSignal | undefined;
     let abortAttached = false;
 
     const finalizeOnce = (aborted: boolean, error?: unknown): void => {
       if (finalized) return;
       finalized = true;
-      if (abortAttached) {
+      if (abortAttached && signal !== undefined) {
         signal.removeEventListener('abort', onAbort);
       }
       if (bridge.owned && !aborted && error === undefined) {
@@ -197,10 +195,13 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
         res === undefined ||
         typeof (res as PromiseLike<void>).then !== 'function'
       ) {
-        finalizeOnce(signal.aborted);
+        // capability-exempt: NodeContext lazily allocates AbortController and socket listeners inside ctx.signal
+        const syncAborted = (ctx as { readonly runtime?: string }).runtime === 'node' ? false : ctx.signal.aborted;
+        finalizeOnce(syncAborted);
         return RESOLVED_PROMISE;
       }
 
+      signal = ctx.signal;
       if (signal.aborted) {
         onAbort();
       } else {

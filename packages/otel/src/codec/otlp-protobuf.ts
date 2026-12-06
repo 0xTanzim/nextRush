@@ -14,7 +14,7 @@ import {
   type SpanKindIR,
   type SpanStatusCodeIR,
 } from '../ir/types';
-import { ProtoSlabPool, WIRE_LEN, type ProtoWriter } from './proto-writer';
+import { ProtoSlabPool, ProtoWriter, WIRE_LEN } from './proto-writer';
 import type { EncodedPayload, TelemetryWireCodec } from './types';
 
 const SPAN_KIND_NUM: Readonly<Record<SpanKindIR, number>> = {
@@ -44,7 +44,7 @@ function writeKeyValue(w: ProtoWriter, fieldNumber: number, kv: KeyValueIR): voi
   } else if (typeof kv.value === 'boolean') {
     w.writeBool(2, kv.value);
   } else if (Number.isInteger(kv.value) && Number.isSafeInteger(kv.value)) {
-    w.writeInt64(3, BigInt(kv.value));
+    w.writeInt53(3, kv.value);
   } else {
     w.writeDouble(4, kv.value);
   }
@@ -52,21 +52,41 @@ function writeKeyValue(w: ProtoWriter, fieldNumber: number, kv: KeyValueIR): voi
   w.endMessage();
 }
 
-function writeResource(w: ProtoWriter, fieldNumber: number, resource: ResourceIR): void {
-  w.beginMessage(fieldNumber);
+const resourceBytesCache = new WeakMap<ResourceIR, Uint8Array>();
+const scopeBytesCache = new WeakMap<ScopeIR, Uint8Array>();
+const scratchHeaderWriter = new ProtoWriter({ initialBytes: 1024 });
+
+function getEncodedResourceBytes(resource: ResourceIR): Uint8Array {
+  let cached = resourceBytesCache.get(resource);
+  if (cached !== undefined) return cached;
+  scratchHeaderWriter.reset();
   for (const attr of resource.attributes) {
-    writeKeyValue(w, 1, attr);
+    writeKeyValue(scratchHeaderWriter, 1, attr);
   }
-  w.endMessage();
+  cached = scratchHeaderWriter.toBorrowedUint8Array().slice();
+  resourceBytesCache.set(resource, cached);
+  return cached;
+}
+
+function getEncodedScopeBytes(scope: ScopeIR): Uint8Array {
+  let cached = scopeBytesCache.get(scope);
+  if (cached !== undefined) return cached;
+  scratchHeaderWriter.reset();
+  scratchHeaderWriter.writeString(1, scope.name);
+  if (scope.version !== undefined && scope.version.length > 0) {
+    scratchHeaderWriter.writeString(2, scope.version);
+  }
+  cached = scratchHeaderWriter.toBorrowedUint8Array().slice();
+  scopeBytesCache.set(scope, cached);
+  return cached;
+}
+
+function writeResource(w: ProtoWriter, fieldNumber: number, resource: ResourceIR): void {
+  w.writeBytes(fieldNumber, getEncodedResourceBytes(resource));
 }
 
 function writeScope(w: ProtoWriter, fieldNumber: number, scope: ScopeIR): void {
-  w.beginMessage(fieldNumber);
-  w.writeString(1, scope.name);
-  if (scope.version !== undefined && scope.version.length > 0) {
-    w.writeString(2, scope.version);
-  }
-  w.endMessage();
+  w.writeBytes(fieldNumber, getEncodedScopeBytes(scope));
 }
 
 function writeSpan(w: ProtoWriter, fieldNumber: number, span: SpanIR): void {
@@ -162,13 +182,13 @@ function writeHistogramDataPoint(
   }
   w.writeFixed64(2, dp.startTimeUnixNano);
   w.writeFixed64(3, dp.timeUnixNano);
-  w.writeFixed64(4, BigInt(dp.count));
+  w.writeFixed64SafeInt(4, dp.count);
   w.writeDouble(5, dp.sum);
   if (dp.bucketCounts.length > 0) {
     w.writeTag(6, WIRE_LEN);
     w.writeVarint32(dp.bucketCounts.length * 8);
     for (const c of dp.bucketCounts) {
-      w.writeRawFixed64(BigInt(c));
+      w.writeRawFixed64SafeInt(c);
     }
   }
   if (dp.explicitBounds.length > 0) {

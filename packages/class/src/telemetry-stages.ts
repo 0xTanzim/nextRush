@@ -44,11 +44,14 @@ interface TelemetryCarrier {
   readonly token?: unknown;
 }
 
+const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+
 function getActiveTelemetry(
   ctx: RouteContext,
   fallbackObserver: TelemetryObserver,
 ): { readonly observer: TelemetryObserver; readonly token: unknown } {
-  const carrier = (ctx as unknown as Partial<Record<symbol, TelemetryCarrier>>)[TELEMETRY_CONTEXT_KEY];
+  const rec = ctx as unknown as Partial<Record<symbol, TelemetryCarrier>>;
+  const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
   if (carrier?.observer !== undefined) {
     return { observer: carrier.observer, token: carrier.token };
   }
@@ -69,7 +72,13 @@ function runWithStage<T>(
   name: string,
   fn: () => T,
 ): T {
+  if (observer.onStageStart === undefined && observer.onStageEnd === undefined) {
+    return fn();
+  }
   const stageToken = observer.onStageStart?.(token, stage, name);
+  if (stageToken === undefined && observer.onStageEnd === undefined) {
+    return fn();
+  }
   try {
     const res = fn();
     if (isPromiseLike(res)) {
@@ -116,6 +125,68 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
   const metricMeta = routeMetadata.get(METRIC_METADATA_KEY) as MetricMetadata | undefined;
   const handlerLabel = spanMeta?.name ?? `${controllerName}.${String(handlerName)}`;
   const metricLabel = metricMeta?.name;
+
+  if (
+    compiledMiddlewares.length === 0 &&
+    compiledGuards.length === 0 &&
+    compiledValidators.length === 0 &&
+    compiledInterceptors.length === 0 &&
+    compiledFilters.length === 0 &&
+    !hasDisposers
+  ) {
+    return (ctx: RouteContext): unknown => {
+      const rec = ctx as unknown as Partial<Record<symbol, TelemetryCarrier>>;
+      const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
+      const hasCarrier = carrier?.observer !== undefined;
+      const observer = carrier?.observer ?? compileTimeObserver;
+      const token = hasCarrier ? carrier.token : undefined;
+      const slots = needsSlotArray ? createSlots() : undefined;
+      if (slots !== undefined && fullCtxSlotId !== undefined) {
+        slots[fullCtxSlotId] = ctx;
+      }
+
+      const sampled =
+        (observer.onStageStart !== undefined || observer.onStageEnd !== undefined) &&
+        (token === undefined ||
+          (token as { readonly traceCtx?: { readonly sampled?: boolean } }).traceCtx?.sampled !== false);
+
+      if (!sampled) {
+        const raw = runAction(ctx, slots);
+        if (isPromiseLike(raw)) {
+          return Promise.resolve(raw).then((resolved) => settle(ctx, resolved));
+        }
+        return settle(ctx, raw);
+      }
+
+      const metricToken =
+        metricLabel !== undefined ? observer.onStageStart?.(token, 'handler', `metric:${metricLabel}`) : undefined;
+      const stageToken = observer.onStageStart?.(token, 'handler', handlerLabel);
+      try {
+        const raw = runAction(ctx, slots);
+        if (isPromiseLike(raw)) {
+          return Promise.resolve(raw).then(
+            (resolved) => {
+              observer.onStageEnd?.(token, stageToken);
+              if (metricToken !== undefined) observer.onStageEnd?.(token, metricToken);
+              return settle(ctx, resolved);
+            },
+            (err: unknown) => {
+              observer.onStageEnd?.(token, stageToken, err);
+              if (metricToken !== undefined) observer.onStageEnd?.(token, metricToken, err);
+              throw err;
+            },
+          );
+        }
+        observer.onStageEnd?.(token, stageToken);
+        if (metricToken !== undefined) observer.onStageEnd?.(token, metricToken);
+        return settle(ctx, raw);
+      } catch (err: unknown) {
+        observer.onStageEnd?.(token, stageToken, err);
+        if (metricToken !== undefined) observer.onStageEnd?.(token, metricToken, err);
+        throw err;
+      }
+    };
+  }
 
   return async (ctx: RouteContext): Promise<unknown> => {
     const { observer, token } = getActiveTelemetry(ctx, compileTimeObserver);

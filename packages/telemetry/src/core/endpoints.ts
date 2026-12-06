@@ -15,7 +15,17 @@ import { formatTraceparent, generateSpanId, generateTraceId, serializeBaggage } 
 
 export function getTraceContext(ctx: Context | undefined): TraceContext | undefined {
   if (!ctx) return undefined;
-  return (ctx as unknown as Record<symbol, TraceContext | undefined>)[TELEMETRY_CONTEXT_KEY];
+  const rec = ctx as unknown as Record<symbol, TraceContext | undefined>;
+  const tc = rec[TELEMETRY_CONTEXT_KEY];
+  if (tc !== undefined) {
+    const lazy = tc as unknown as { readonly materialize?: () => TraceContext };
+    if (typeof lazy.materialize === 'function') {
+      const materialized = lazy.materialize();
+      rec[TELEMETRY_CONTEXT_KEY] = materialized;
+      return materialized;
+    }
+  }
+  return tc;
 }
 
 export function setTraceContext(ctx: Context, traceCtx: TraceContext): void {

@@ -43,6 +43,7 @@ export class SpscRingBuffer {
   private readonly flushBatchSize: number;
   private readonly i32: Int32Array;
   private readonly dataU8: Uint8Array;
+  private readonly dataU32: Uint32Array;
 
   private readonly writePosIdx = 0;
   private readonly enqueuedItemsIdx = 1;
@@ -110,6 +111,7 @@ export class SpscRingBuffer {
 
     this.i32 = new Int32Array(this.buffer, 0, this.headerBytes >>> 2);
     this.dataU8 = new Uint8Array(this.buffer, this.headerBytes, capacityBytes);
+    this.dataU32 = new Uint32Array(this.buffer, this.headerBytes, capacityBytes >>> 2);
 
     if (options.buffer) {
       this.localWritePos = Atomics.load(this.i32, this.writePosIdx) >>> 0;
@@ -145,8 +147,7 @@ export class SpscRingBuffer {
     }
 
     const startOffset = this.localWritePos & this.mask;
-    const u32Header = new Uint32Array(this.buffer, this.headerBytes + startOffset, 1);
-    u32Header[0] = len >>> 0;
+    this.dataU32[startOffset >>> 2] = len >>> 0;
 
     const payloadOffset = (startOffset + 4) & this.mask;
     const firstChunk = Math.min(len, this.capacityBytes - payloadOffset);
@@ -260,8 +261,7 @@ export class SpscRingBuffer {
 
   private readFrameAt(readPos: number): Uint8Array {
     const startOffset = readPos & this.mask;
-    const u32Header = new Uint32Array(this.buffer, this.headerBytes + startOffset, 1);
-    const len = u32Header[0] ?? 0;
+    const len = this.dataU32[startOffset >>> 2] ?? 0;
 
     const out = new Uint8Array(len);
     if (len === 0) {

@@ -2,6 +2,7 @@ import type { ExemplarRecord } from './histogram-bank';
 import type { PrometheusFormatOptions, RouteMetricSnapshot, TelemetrySnapshot } from './types';
 
 function escapePromLabelValue(val: string): string {
+  if (!/[\\"\n]/.test(val)) return val;
   return val.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/"/g, '\\"');
 }
 
@@ -53,19 +54,23 @@ export function formatPrometheusText(input: FormatPrometheusInput): string {
 
   const sortedRoutes = [...snapshot.routes].sort(compareRoutes);
   const bounds = snapshot.bucketBoundsMs;
+  const boundLabels: string[] = new Array<string>(bounds.length);
+  for (let b = 0; b < bounds.length; b++) {
+    const bound = bounds[b] ?? Number.POSITIVE_INFINITY;
+    boundLabels[b] = bound === Number.POSITIVE_INFINITY ? '+Inf' : String(bound);
+  }
 
   for (const route of sortedRoutes) {
     const baseLabels = `route="${escapePromLabelValue(route.routePattern)}",status_class="${route.statusClass}",tier="${escapePromLabelValue(route.tier)}"`;
+    const bucketPrefix = `${durationName}_bucket{${baseLabels},le="`;
     const exemplars = includeExemplars && getExemplars ? getExemplars(route) : [];
 
     let cumulative = 0;
     for (let b = 0; b < bounds.length; b++) {
-      const bound = bounds[b] ?? Number.POSITIVE_INFINITY;
-      const le = bound === Number.POSITIVE_INFINITY ? '+Inf' : String(bound);
       const bucketCount = route.buckets[b] ?? 0;
       cumulative = b === bounds.length - 1 ? route.count : cumulative + bucketCount;
 
-      let line = `${durationName}_bucket{${baseLabels},le="${le}"} ${String(cumulative)}`;
+      let line = `${bucketPrefix}${boundLabels[b] ?? '+Inf'}"} ${String(cumulative)}`;
       if (includeExemplars && exemplars.length > 0 && b === bounds.length - 1) {
         const ex = exemplars[exemplars.length - 1];
         if (ex !== undefined) {

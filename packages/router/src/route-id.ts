@@ -32,12 +32,15 @@ export function resetRouteIdTable(table: RouteIdTable | undefined): void {
   if (table !== undefined) table.nextId = 2;
 }
 
+const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+
 export function notifyRouteMatched(
   ctx: Context,
   entry: HandlerEntry,
   method: HttpMethod
 ): void {
-  const carrier = (ctx as unknown as Partial<Record<symbol, unknown>>)[TELEMETRY_CONTEXT_KEY] as
+  const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
+  const carrier = (rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY]) as
     | { readonly observer?: TelemetryObserver; readonly token?: unknown }
     | undefined;
   if (carrier === undefined) return;

@@ -115,14 +115,45 @@ export class ProtoWriter {
     this.writeVarint64(value);
   }
 
+  writeInt53(fieldNumber: number, value: number): void {
+    this.writeTag(fieldNumber, WIRE_VARINT);
+    if (value >= 0 && value < 0x8000_0000) {
+      this.writeVarint32(value);
+      return;
+    }
+    let lo = value >>> 0;
+    let hi = Math.floor(value / 0x1_0000_0000) >>> 0;
+    this.ensureCapacity(10);
+    while (hi !== 0 || lo >= 0x80) {
+      this.buf[this.pos++] = (lo & 0x7f) | 0x80;
+      lo = ((lo >>> 7) | (hi << 25)) >>> 0;
+      hi = hi >>> 7;
+    }
+    this.buf[this.pos++] = lo;
+  }
+
   writeFixed64(fieldNumber: number, value: bigint): void {
     this.writeTag(fieldNumber, WIRE_FIXED64);
     this.writeRawFixed64(value);
   }
 
+  writeFixed64SafeInt(fieldNumber: number, value: number): void {
+    this.writeTag(fieldNumber, WIRE_FIXED64);
+    this.writeRawFixed64SafeInt(value);
+  }
+
   writeRawFixed64(value: bigint): void {
     this.ensureCapacity(8);
     this.view.setBigUint64(this.pos, BigInt.asUintN(64, value), true);
+    this.pos += 8;
+  }
+
+  writeRawFixed64SafeInt(value: number): void {
+    const lo = value >>> 0;
+    const hi = Math.floor(value / 0x1_0000_0000) >>> 0;
+    this.ensureCapacity(8);
+    this.view.setUint32(this.pos, lo, true);
+    this.view.setUint32(this.pos + 4, hi, true);
     this.pos += 8;
   }
 
