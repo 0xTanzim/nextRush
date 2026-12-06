@@ -146,7 +146,7 @@ below for how this splits further as the API grows.
 
 **Capabilities**
 
-- **Callable, destructurable handler set** — `handle(app)` returns a function that also carries `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS` as properties, so both export styles work
+- **Callable, destructurable handler set** — `handle(app)` returns a function that also carries `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS` as properties, so both export styles work (Next.js App Router rejects unknown named exports such as HTTP `QUERY`)
 - **One engine per route module** — repeated `handle(app)` calls with the same app and equivalent options share one initialized engine, matched by `timeout` value and `onError` identity
 - **Class/DI support** — pass a factory (`() => Application | Promise<Application>`) for apps needing `await registerModule(...)` before use
 - **Background work** — `ctx.waitUntil()` is wired to Next's `after()` when available, and never throws even if `after()` itself does

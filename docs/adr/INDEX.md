@@ -11,10 +11,10 @@ where the record lives for browsing. Repository references and GitHub links use 
 - Every ADR declares exactly one `Primary group` in its metadata, lives in the matching `docs/adr/<group>/` folder, and appears once under that heading here. Optional secondary tags may help search across domains, but never create a second index entry or a second folder.
 - Each decision appears once, under its primary group. Cross-domain relationships belong in the ADR `Related` field; do not duplicate rows across groups.
 - Never renumber or delete an accepted ADR. A changed decision gets a new ADR that supersedes the old one; the old file stays for history.
-- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0040**; concurrent changes may reserve it first.
+- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0041**; concurrent changes may reserve it first.
 - The ADR file is the source of truth for status. If the index and an ADR disagree, fix the index — never edit an accepted ADR's meaning to match the index.
 
-**Current catalogue:** 39 ADRs · 13 registered groups (11 with records) · IDs remain global.
+**Current catalogue:** 40 ADRs · 13 registered groups (11 with records) · IDs remain global.
 
 **Writing a new ADR?** Copy [`TEMPLATE.md`](TEMPLATE.md) — the vNext format (metadata table with a
 required `Primary group`, numbered sections, adoption progress, compliance/enforcement). The RFC
@@ -31,7 +31,7 @@ single domain can reasonably own it; it is not a general-purpose miscellaneous b
 | --- | --- | ---: |
 | `class-runtime` | Decorators, class runtime, application graph, reflection, lifecycle and class-based execution | 4 |
 | `request-data` | Request paths, context data, cookies, sessions, body parsing and request-scoped data structures | 6 |
-| `runtime-adapters` | Runtime/platform adapters, transport, serverless, request execution, adapter parity and runtime hot paths | 17 |
+| `runtime-adapters` | Runtime/platform adapters, transport, serverless, request execution, adapter parity and runtime hot paths | 18 |
 | `framework-composition` | Extension model, framework composition and functional/class installation boundaries | 2 |
 | `package-governance` | Package tiers, public-surface policy, export boundaries and package lifecycle/deprecation policy | 1 |
 | `scaffolding` | Project generation, scaffolder contracts, generated environment and package-version resolution | 3 |
@@ -129,6 +129,7 @@ The following sections mirror the folder layout. Each ADR file lives in its grou
 | [ADR-0037](runtime-adapters/ADR-0037-nextjs-callable-handler-set.md) | Callable Next.js route-handler set with a shared engine per app and options | Accepted | `docs/RFC/runtime-adapters/049-nextjs-callable-handler.md` |
 | [ADR-0038](runtime-adapters/ADR-0038-handler-return-settlement.md) | Settle a handler's returned value into the response through one shared table | Accepted | `docs/RFC/runtime-adapters/050-handler-return-settlement.md` |
 | [ADR-0039](runtime-adapters/ADR-0039-vercel-serverless-adapter.md) | First-class Vercel Serverless Function adapter with dual-protocol invocation and standalone runner | Accepted | — |
+| [ADR-0040](runtime-adapters/ADR-0040-http-query-method.md) | First-class HTTP `QUERY` method (RFC 10008), `@HttpQuery` separation, and conditional OpenAPI 3.2.0 upgrade | Accepted · Shipped | `docs/RFC/runtime-adapters/054-http-query-method.md` |
 
 ## `framework-composition`
 

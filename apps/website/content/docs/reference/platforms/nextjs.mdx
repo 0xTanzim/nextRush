@@ -275,6 +275,15 @@ app.use(async (ctx) => {
   [Request Paths and Dot Segments](/docs/guides/security/security#request-paths-and-dot-segments).
 </Callout>
 
+<Callout type="warn" title="App Router exports seven fixed methods (no native HTTP QUERY)">
+  Next.js App Router `route.ts` files only recognize `GET`, `POST`, `PUT`, `PATCH`, `DELETE`,
+  `HEAD`, and `OPTIONS`. Because Next.js cannot export a `QUERY` named handler,
+  `@nextrush/adapter-nextjs` intentionally omits `QUERY` (`supportsQuery: false` in the conformance
+  driver). Serve RFC 10008 `QUERY` endpoints directly from `@nextrush/adapter-node`,
+  `@nextrush/adapter-bun`, `@nextrush/adapter-deno`, `@nextrush/adapter-edge`, or
+  `@nextrush/adapter-serverless`.
+</Callout>
+
 ---
 
 ## Rejected alternatives

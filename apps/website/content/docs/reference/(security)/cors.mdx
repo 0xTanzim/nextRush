@@ -53,7 +53,7 @@ app.use(
     methods: {
       type: 'string | string[]',
       description: 'Allowed HTTP methods for preflight requests.',
-      default: "'GET,HEAD,PUT,PATCH,POST,DELETE'",
+      default: "'GET,HEAD,PUT,PATCH,POST,DELETE,QUERY'",
     },
     allowedHeaders: {
       type: 'string | string[]',
@@ -63,7 +63,8 @@ app.use(
     },
     exposedHeaders: {
       type: 'string | string[]',
-      description: 'Response headers the browser can access from JavaScript.',
+      description:
+        "Response headers the browser can access from JavaScript. Include 'Accept-Query' when browser clients read HTTP QUERY media-type discovery headers cross-origin.",
       optional: true,
     },
     credentials: {

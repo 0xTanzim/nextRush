@@ -102,7 +102,7 @@ app.post('/api/transfer', (ctx) => {
 listen(app, 8080);
 ```
 
-`protect` runs on every request: it lets `GET`/`HEAD`/`OPTIONS`/`TRACE` through unconditionally, and validates the token, origin, and session binding on everything else. `tokenProvider` attaches the same `ctx.state.csrf.generateToken()` helper without enforcing protection, for the route that hands a fresh token to the client.
+`protect` runs on every request: it lets safe methods (`GET`/`HEAD`/`OPTIONS`/`TRACE`/`QUERY`) through unconditionally, and validates the token, origin, and session binding on everything else. `tokenProvider` attaches the same `ctx.state.csrf.generateToken()` helper without enforcing protection, for the route that hands a fresh token to the client.
 
 ## Capabilities
 
@@ -214,7 +214,7 @@ csrf({
 | `cookie.sameSite` | `'strict' \| 'lax' \| 'none'` | No | `'strict'` | ⚠️ | `'none'` requires `secure: true` |
 | `excludePaths` | `string[]` | No | `[]` | ⚠️ | `/*` matches one remaining segment, `/**` any depth |
 | `getTokenFromRequest` | `TokenExtractor` | No | header/body extractor, no query string | ⚠️ | Custom extractors may opt back into query-string reads |
-| `ignoredMethods` | `string[]` | No | `['GET','HEAD','OPTIONS','TRACE']` | — | Methods exempt from validation |
+| `ignoredMethods` | `string[]` | No | `['GET','HEAD','OPTIONS','TRACE','QUERY']` | — | Methods exempt from validation |
 | `tokenSize` | `number` | No | `32` | — | Random-value size in bytes |
 | `onError` | `(ctx, reason) => void \| Promise<void>` | No | 403 JSON response | — | Custom validation-failure handler |
 

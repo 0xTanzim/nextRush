@@ -118,7 +118,7 @@ listen(app, 8080);
 - **Middleware registration** — `app.use(...mw)`, chainable, validated (a non-function throws)
 - **Multi-prefix router mounting** — `app.route(prefix | prefixes[], router)` mounts a feature router under one or multiple prefixes with deduplication and slash normalization
 - **Universal Web fetch** — `app.fetch(request, ...args)` is instance-bound for direct zero-boilerplate export across Bun (`export default app;`), Cloudflare Workers, Vercel Edge, Deno, and fetch tests, with zero overhead on traditional `listen()` servers
-- **Route shortcuts** — `app.get/post/put/patch/delete/head/all(...)` delegate to the app-owned router
+- **Route shortcuts** — `app.get/post/put/patch/delete/query/head/all(...)` delegate to the app-owned router (`query` is HTTP `QUERY`, RFC 10008)
 - **Frozen-after-boot lifecycle** — `ready()` -> `start()` -> `close()`, with config frozen once booted
 
 **Middleware pipeline**
@@ -301,7 +301,7 @@ The sealed public surface (ADR-0005).
 | ------ | --------- | ----------- |
 | `use` | `(...middleware: Middleware[]) => this` | Register middleware. Throws after boot; a non-function throws `TypeError`. |
 | `route` | `(path: string, router: Routable) => this` | Mount anything with a `routes()` method at a prefix (`/` = root mount). |
-| `get` / `post` / `put` / `patch` / `delete` / `head` / `all` | `(path, ...entries: RouteEntry[]) => this` | Delegate to the app-owned router. Requires a router (see FAQ). No `options()` verb — use `all()`. |
+| `get` / `post` / `put` / `patch` / `delete` / `query` / `head` / `all` | `(path, ...entries: RouteEntry[]) => this` | Delegate to the app-owned router. Requires a router (see FAQ). No `options()` verb — use `all()`. |
 | `setErrorHandler` | `(handler: ErrorHandler) => this` | Replace the default error handler. |
 | `extend` | `<TDecorated>(extension: Extension<TDecorated>) => this & TDecorated` | Queue an extension; `setup()` runs at `ready()`. |
 | `ready` | `() => Promise<this>` | Boot: run each extension's `setup()`, mount the router last, freeze config. Idempotent. |
