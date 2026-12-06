@@ -30,7 +30,7 @@
     "bench:alloc:native-hello": "node scripts/alloc/native-hello-alloc.js",
     "bench:alloc:bun-request-path": "node scripts/alloc/bun-request-path-alloc.js",
     "bench:alloc:response-construction": "node scripts/alloc/response-construction-alloc.js",
-    "bench:alloc:check": "node scripts/alloc/check-alloc-regression.js",
+    "bench:alloc:check": "node scripts/alloc/check-alloc-regression.js --harness native-hello-alloc",
     "bench:gate:shape": "node --allow-natives-syntax scripts/alloc/params-shape-gate.mjs",
     "bench:validate": "node scripts/validate-parity.js",
     "bench:validate:bun": "node scripts/validate-parity.js raw-bun nextrush-bun hono-bun elysia-bun",

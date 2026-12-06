@@ -1,63 +1,100 @@
 #!/usr/bin/env node
 
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-import { findAllocRegressions } from '../lib/alloc-regression.js';
-import { logError, logHeader, log, parseArgs } from '../utils.js';
+import { UsageError, parseArgsOrExit } from '../lib/args.js';
+import { compareAllocReports, resolveLatestHarnessFile } from '../lib/alloc-regression.js';
 import { RESULTS_DIR } from '../lib/paths.js';
+import { EXIT, allocFingerprint, diffFingerprints, formatMismatches, parseTolerance } from '../lib/regression-gate.js';
+import { logError, logHeader, logWarn, log } from '../utils.js';
 
-const args = parseArgs();
-const tolerance = args.tolerance ? parseFloat(args.tolerance) : 0.05;
+const DEFAULT_ALLOC_TOLERANCE = 0.05;
+
+const args = parseArgsOrExit({
+  values: ['harness', 'baseline-file', 'latest-file', 'tolerance', 'results-dir'],
+  booleans: ['allow-mismatch'],
+});
+
+function usageExit(message) {
+  logError(message);
+  process.exit(EXIT.USAGE);
+}
 
 function loadJson(path) {
-  if (!existsSync(path)) {
-    logError(`Not found: ${path}`);
-    return null;
-  }
+  if (!existsSync(path)) usageExit(`Not found: ${path}`);
   try {
     return JSON.parse(readFileSync(path, 'utf-8'));
   } catch (err) {
-    logError(`Failed to parse ${path}: ${err.message}`);
-    return null;
+    return usageExit(`Failed to parse ${path}: ${err.message}`);
   }
 }
 
 function main() {
-  const harnessName = args.harness ? String(args.harness) : null;
-  const baselineFile = args['baseline-file']
-    ? String(args['baseline-file'])
-    : join(RESULTS_DIR, 'baseline', `${harnessName}.json`);
-  const latestFile = args['latest-file'] ? String(args['latest-file']) : join(RESULTS_DIR, `${harnessName}.json`);
-
-  if (!harnessName && !args['baseline-file']) {
-    logError('Provide --harness <name> or explicit --baseline-file/--latest-file.');
-    process.exit(2);
+  let tolerance;
+  try {
+    tolerance = parseTolerance(args.tolerance, DEFAULT_ALLOC_TOLERANCE);
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    usageExit(error.message);
   }
 
+  const harnessName = args.harness ? String(args.harness) : null;
+  if (!harnessName && !(args['baseline-file'] && args['latest-file'])) {
+    usageExit('Provide --harness <name>, or both --baseline-file and --latest-file.');
+  }
+
+  const resultsDir = args['results-dir'] ? resolve(args['results-dir']) : RESULTS_DIR;
+  const baselineFile = args['baseline-file']
+    ? String(args['baseline-file'])
+    : join(resultsDir, 'baseline', `${harnessName}.json`);
+
   if (!existsSync(baselineFile)) {
-    logError(
-      `No committed allocation baseline at ${baselineFile}. A pinned baseline is required — see ` +
-        'apps/benchmark/README.md for how to seed one.'
+    usageExit(
+      `No committed allocation baseline at ${baselineFile}. A pinned baseline is required — re-run the harness ` +
+        'and copy its output there.'
     );
-    process.exit(2);
+  }
+
+  let latestFile;
+  try {
+    latestFile = args['latest-file'] ? String(args['latest-file']) : resolveLatestHarnessFile(resultsDir, harnessName);
+  } catch (error) {
+    usageExit(error.message);
   }
 
   const baseline = loadJson(baselineFile);
   const latest = loadJson(latestFile);
-  if (!baseline || !latest) process.exit(2);
+
+  const mismatches = diffFingerprints(allocFingerprint(baseline), allocFingerprint(latest));
+  if (mismatches.length > 0) {
+    const detail = `baseline and latest were not measured under the same conditions:\n${formatMismatches(mismatches)}`;
+    if (args['allow-mismatch'] !== true) {
+      logError(`${detail}\nRe-baseline on this runtime, or pass --allow-mismatch for a diagnostic-only comparison.`);
+      process.exit(EXIT.ENVIRONMENT_MISMATCH);
+    }
+    logWarn(`--allow-mismatch: ${detail}`);
+  }
 
   logHeader(`Allocation Regression Check — ${harnessName ?? baselineFile} (tolerance ${(tolerance * 100).toFixed(0)}%)`);
+  log(`baseline: ${baselineFile}`);
+  log(`latest:   ${latestFile}`);
 
-  const regressions = findAllocRegressions(baseline, latest, { tolerance });
+  const { regressions, compared } = compareAllocReports(baseline, latest, { tolerance });
+  log(`Compared ${compared} metric(s).`);
+  if (compared === 0) {
+    logError('No metrics in common between baseline and latest. An empty comparison proves nothing.');
+    process.exit(EXIT.REGRESSION);
+  }
+
   if (regressions.length === 0) {
     log('✓ No allocation regressions beyond tolerance.');
-    process.exit(0);
+    process.exit(EXIT.PASS);
   }
 
   logError(`${regressions.length} allocation regression(s) detected:`);
   for (const r of regressions) log(`  ✗ ${r}`);
-  process.exit(1);
+  process.exit(EXIT.REGRESSION);
 }
 
 main();
