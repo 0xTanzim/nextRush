@@ -33,6 +33,7 @@ export type {
 export {
   defineConformanceSuite,
   defineCookieConformance,
+  defineObservabilityConformance,
   defineRequestConformance,
   defineResponseConformance,
   defineRuntimeConformance,

@@ -32,8 +32,11 @@
     "@nextrush/cookies": "workspace:^",
     "@nextrush/core": "workspace:^",
     "@nextrush/errors": "workspace:^",
+    "@nextrush/profiler": "workspace:^",
     "@nextrush/router": "workspace:^",
     "@nextrush/runtime": "workspace:^",
+    "@nextrush/stream": "workspace:^",
+    "@nextrush/telemetry": "workspace:^",
     "@nextrush/types": "workspace:^",
     "@types/bun": "catalog:node",
     "vitest": "catalog:testing"

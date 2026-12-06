@@ -59,6 +59,33 @@ export const packageRegistryDataPart2: readonly PackageEntry[] = [
     summary: 'Liveness/readiness health check endpoints for orchestrator probes (Kubernetes, PM2, systemd).',
     sinceVersion: '1.0.0',
   },
+  {
+    name: '@nextrush/telemetry',
+    category: 'Observability',
+    type: 'Middleware',
+    status: 'New',
+    summary:
+      'Zero-dependency, pure-Web L1 telemetry, low-cardinality metrics, W3C trace context, and timing middleware.',
+    sinceVersion: '1.0.0',
+  },
+  {
+    name: '@nextrush/otel',
+    category: 'Observability',
+    type: 'Extension',
+    status: 'New',
+    summary:
+      'Zero-dep hybrid OTLP/HTTP (Protobuf & JSON) wire codec, exporter transport, and Deno/OTel-API bridge.',
+    sinceVersion: '1.0.0',
+  },
+  {
+    name: '@nextrush/profiler',
+    category: 'Observability',
+    type: 'Extension',
+    status: 'New',
+    summary:
+      'Capability-negotiated multi-runtime CPU/heap profiler, memory leak watchdog, and guarded profile endpoint.',
+    sinceVersion: '1.0.0',
+  },
 
   {
     name: '@nextrush/events',

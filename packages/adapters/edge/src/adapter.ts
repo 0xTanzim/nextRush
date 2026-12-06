@@ -110,14 +110,15 @@ function createEdgeRunner(
 
   return (request: Request, extras: EdgeExtras): Response | Promise<Response> => {
     const res = runner(request, extras);
-    if (extras.executionContext && typeof extras.executionContext.waitUntil === 'function') {
+    const execCtx = extras.executionContext;
+    if (execCtx && typeof execCtx.waitUntil === 'function') {
       if (res instanceof Promise) {
         return res.then((r) => {
-          extras.executionContext!.waitUntil(flushFn());
+          execCtx.waitUntil(flushFn());
           return r;
         });
       }
-      extras.executionContext.waitUntil(flushFn());
+      execCtx.waitUntil(flushFn());
     }
     return res;
   };

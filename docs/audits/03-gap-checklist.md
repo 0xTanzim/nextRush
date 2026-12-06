@@ -476,8 +476,9 @@ required for T060's own acceptance criteria.
 
 ## Tasks
 
-### ☐ T025 · New package `@nextrush/otel`
-- **Domain:** Observability · **Packages:** **NEW** `@nextrush/otel` · **Priority:** P1 · **Effort:** L · **Difficulty:** Hard · **Runtime Impact:** Medium · **Breaking:** No · **Status:** □ Not Started
+### ☑ T025 · New package `@nextrush/otel`
+- **Domain:** Observability · **Packages:** **NEW** `@nextrush/otel` · **Priority:** P1 · **Effort:** L · **Difficulty:** Hard · **Runtime Impact:** Medium · **Breaking:** No · **Status:** ☑ Completed (`RFC-055`, `ADR-0041`)
+- **Verified (2026-12-06):** Implemented per `RFC-055` and `ADR-0041` as `@nextrush/otel` (zero-dependency hybrid OTLP/HTTP Protobuf & JSON wire codecs, `gzip` compression, `OTEL_DENO=true` enrich bridge, and lazy `@opentelemetry/api` bridge) consuming `@nextrush/telemetry` spans and metrics.
 - **Dependencies:** T026
 - **Description:** OpenTelemetry HTTP server spans, W3C `traceparent` extract/inject, span attributes from route metadata (`endpoint()`). Verified absent (01/R-4).
 - **Why it matters:** Enterprises mandate distributed tracing; none ships.
@@ -485,8 +486,9 @@ required for T060's own acceptance criteria.
 - **Acceptance Criteria:** Spans emitted per request with correct parent context; exporter-agnostic; documented.
 - **Validation Steps:** Run with an OTLP collector → spans show correct trace/parent IDs across a two-service call.
 
-### ☐ T026 · Context-propagation ADR + seam (AsyncLocalStorage vs explicit) — **UNLOCKER**
-- **Domain:** Core / Observability · **Packages:** `@nextrush/core`, `@nextrush/types` · **Priority:** P1 · **Effort:** M · **Difficulty:** Hard · **Runtime Impact:** Medium · **Breaking:** No · **Status:** □ Not Started
+### ☑ T026 · Context-propagation ADR + seam (AsyncLocalStorage vs explicit) — **UNLOCKER**
+- **Domain:** Core / Observability · **Packages:** `@nextrush/core`, `@nextrush/types`, `@nextrush/telemetry`, `@nextrush/cls` · **Priority:** P1 · **Effort:** M · **Difficulty:** Hard · **Runtime Impact:** Medium · **Breaking:** No · **Status:** ☑ Completed (`RFC-055`, `ADR-0041`)
+- **Verified (2026-12-06):** `ADR-0041` and `RFC-055` lock the two-layer context model: L1 `@nextrush/telemetry` stores `TraceContext` on `ctx[TELEMETRY_CONTEXT_KEY]` (zero `node:*` imports, portable to `workerd`/Edge), while `@nextrush/telemetry/cls` bridges ambient `AsyncLocalStorage` propagation via `@nextrush/cls` (`clsMiddleware.slotted()`). Verified by `@nextrush/telemetry` tests and cross-adapter conformance scenarios `#56` and `#57`.
 - **Dependencies:** —
 - **Description:** Decide ambient context strategy — `AsyncLocalStorage` (available Node/Bun/Deno/Workers) vs explicit ctx-threading — and provide the seam. No ALS is used today (01/§4.8); tracing/correlation needs a decision first.
 - **Why it matters:** OTel, metrics correlation, and pipeline hooks all depend on this seam.
@@ -494,8 +496,9 @@ required for T060's own acceptance criteria.
 - **Acceptance Criteria:** ADR published; a context accessor exists with documented runtime cost/trade-off.
 - **Validation Steps:** Set a correlation value in middleware → readable in a nested async handler without threading.
 
-### ☐ T027 · New package `@nextrush/metrics`
-- **Domain:** Observability · **Packages:** **NEW** `@nextrush/metrics` · **Priority:** P1 · **Effort:** M · **Difficulty:** Medium · **Runtime Impact:** Low · **Breaking:** No · **Status:** □ Not Started
+### ☑ T027 · New package `@nextrush/telemetry` (replaces `@nextrush/metrics`)
+- **Domain:** Observability · **Packages:** **NEW** `@nextrush/telemetry`, **NEW** `@nextrush/profiler` · **Priority:** P1 · **Effort:** M · **Difficulty:** Medium · **Runtime Impact:** Low · **Breaking:** No · **Status:** ☑ Completed (`RFC-055`, `ADR-0041`)
+- **Verified (2026-12-06):** Delivered as `@nextrush/telemetry` (pure-Web L1 `HistogramBank` + optional `HdrHistogram`, `CardinalityGuard` with `maxSeries: 1000` default and `UNMATCHED` 404 normalization, Prometheus/OpenMetrics/JSON `/_nextrush/metrics`, plus L2 `./worker` SPSC `SharedArrayBuffer` ring and `N:1` shared worker hub) and `@nextrush/profiler` (capability-negotiated multi-runtime CPU/heap profiler & leak watchdog). Verified by `@nextrush/telemetry` unit/adversarial suites, `@nextrush/profiler` suites, and conformance scenario `#54` and `#59`.
 - **Dependencies:** T026
 - **Description:** Prometheus/OpenMetrics endpoint + RED metrics (rate/errors/duration) with low-cardinality route labels from route metadata (01/R-4).
 - **Why it matters:** Standard ops signal; none ships.
@@ -503,8 +506,9 @@ required for T060's own acceptance criteria.
 - **Acceptance Criteria:** `/metrics` exposes RED metrics with bounded label cardinality; documented.
 - **Validation Steps:** Drive traffic → metrics reflect rate/errors/duration; labels don't explode per-path-param.
 
-### ☐ T028 · Request-pipeline observability hooks
-- **Domain:** Observability / Class · **Packages:** `@nextrush/class` · **Priority:** P2 · **Effort:** M · **Difficulty:** Medium · **Runtime Impact:** Low · **Breaking:** No · **Status:** □ Not Started
+### ☑ T028 · Request-pipeline observability hooks
+- **Domain:** Observability / Class · **Packages:** `@nextrush/class`, `@nextrush/core`, `@nextrush/stream`, `@nextrush/telemetry` · **Priority:** P2 · **Effort:** M · **Difficulty:** Medium · **Runtime Impact:** Low · **Breaking:** No · **Status:** ☑ Completed (`RFC-055`, `ADR-0041`)
+- **Verified (2026-12-06):** Implemented `TelemetryObserver` compile-time seam in `@nextrush/core` (`setTelemetryObserver()`, `telemetry-wrapper.ts`), 11-stage instrumentation + `@Span`/`@Metric` decorators + `CLASS_REBIND_KEY` in `@nextrush/class`, streaming TTFT/token/abort ownership in `@nextrush/stream`, and adapter `waitUntil` / `onShed` hooks. Verified across `core`, `class`, `stream`, and conformance scenarios `#55` and `#58`.
 - **Dependencies:** T026
 - **Description:** Expose timing/trace hooks around guard→interceptor→handler→filter so metrics/tracing can instrument the class pipeline (production-readiness M1; strategic M1).
 - **Why it matters:** Enterprises want per-stage visibility; diagnostics are dev-time only today.

@@ -50,6 +50,9 @@ export const packageLinks: Readonly<Record<string, PackageLinks>> = {
   '@nextrush/logger': { reference: '/docs/reference/logger' },
   '@nextrush/request-id': { reference: '/docs/reference/request-id' },
   '@nextrush/health': { reference: '/docs/reference/health' },
+  '@nextrush/telemetry': { reference: '/docs/reference/telemetry' },
+  '@nextrush/otel': { reference: '/docs/reference/otel' },
+  '@nextrush/profiler': { reference: '/docs/reference/profiler' },
 
   '@nextrush/events': { reference: '/docs/reference/events' },
   '@nextrush/websocket': {
