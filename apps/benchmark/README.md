@@ -48,6 +48,7 @@ pnpm --filter nextrush-benchmark bench:modern       # Node (preview first: node 
 |---|---|
 | `describe` | Print machine-readable JSON capability schema (`--describe`) |
 | `bench:compare:runs` | Compare two stored runs per cell: ratio B/A, 95% bootstrap interval, verdict (`--a <run> --b <run>`, `--fail-on-slower`, `--json`) |
+| `bench:cloud` | Run on a short-lived tagged AWS instance: `plan`, `up --confirm`, `start`, `status`, `fetch`, `down`, `sweep`. Capped at 30 USD, default 10 |
 | `doctor` | Read-only host and setup check; `--json` for agents, `--publish` to gate on publish readiness |
 | `smoke-test` | Verify every scenario across Node + Bun servers |
 | `bench:validate` / `bench:validate:bun` | Run fairness parity gate (Node / Bun) |
