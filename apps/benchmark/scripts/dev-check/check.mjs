@@ -35,7 +35,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { builtContext, createHarness, printSummary, readJsonIfPresent } from './lib/harness.mjs';
+import { UsageError, USAGE_EXIT_CODE } from '../lib/args.js';
 import { assertBuiltOutputs } from './lib/built-outputs.mjs';
+import { parseCheckArgv } from './lib/check-argv.mjs';
 import { stageBundle, stageCold, stageInproc, stageWire } from './lib/stages/measure.mjs';
 import { stageEdge } from './lib/stages/edge.mjs';
 import { stageProbe } from './lib/stages/probe.mjs';
@@ -45,12 +47,15 @@ import { stageProfile } from './lib/stages/profile.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
 
-// `--rt node` and any bare stage name share one flat argv, so the runtime name is
-// excluded from stage selection rather than consumed positionally.
-const stages = argv.filter((a) => !a.startsWith('--') && !['bun', 'node', 'deno'].includes(a));
-const rt = argv.includes('--rt') ? argv[argv.indexOf('--rt') + 1] : 'bun';
-if (!['bun', 'node', 'deno'].includes(rt)) throw new Error(`--rt must be bun, node, or deno, got ${rt}`);
-const built = argv.includes('--built');
+let parsed;
+try {
+  parsed = parseCheckArgv(argv);
+} catch (error) {
+  if (!(error instanceof UsageError)) throw error;
+  console.error(`\u2716 ERROR: ${error.message}`);
+  process.exit(USAGE_EXIT_CODE);
+}
+const { stages, rt, built } = parsed;
 
 /** `profile` and `edge` are opt-in: both answer questions the default run does not. */
 const want = (s) =>
