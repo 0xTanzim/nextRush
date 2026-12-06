@@ -26,5 +26,5 @@ NextRush currently lacks support for the standardized **HTTP `QUERY` method (RFC
 
 ## Impact
 
-- **Governing RFC:** [RFC-054](../../docs/RFC/runtime-adapters/054-http-query-method.md)
+- **Governing RFC:** [RFC-054](../../../docs/RFC/runtime-adapters/054-http-query-method.md)
 - **Non-goals:** Body-hashing HTTP cache middleware and default `X-HTTP-Method-Override` shim middleware are deferred to future RFCs. `@nextrush/adapter-nextjs` will not export `QUERY` (unsupported by Next.js App Router).
