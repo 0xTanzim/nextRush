@@ -65,7 +65,6 @@ scripts/run.js ──► src/run-cli.js      option table: parser spec, --help, 
 ## Known limits
 
 - `catalog/benchmark.config.js` imports `src/{time,scenario-connections,perf-stat}.js`, so `catalog/` is not dependency-free. The OpenSpec design places that file in `catalog/`; moving it would change that design.
-- `generate-report.js` still reads reports leniently.
 - The in-process dev-check gates take the minimum of three runs, not the median: the budgets were calibrated on that noise floor. Medians elsewhere share one implementation (`src/stats.js`).
 - GC pauses are recorded only for Node with `--trace-gc`; Bun and Deno runs report none.
 - Every driver is closed-loop; `--rate` with `--tool oha` gives an open-loop latency view that is never publishable throughput.
