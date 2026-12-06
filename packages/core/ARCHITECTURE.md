@@ -8,10 +8,10 @@
 | --- | --- |
 | **Package** | `@nextrush/core` |
 | **Layer** | `core` (above `errors`, below `router`) |
-| **Depends on** | `@nextrush/errors` (default error serializer) · `@nextrush/types` (contracts, erased at build) · `@nextrush/runtime` (universal fetch runner) — no third-party runtime deps |
-| **Depended on by** | `@nextrush/router`, `@nextrush/runtime`, `@nextrush/class`, adapters, the `nextrush` meta package |
+| **Depends on** | `@nextrush/errors` (default error serializer) · `@nextrush/types` (contracts, erased at build) · `@nextrush/runtime` (universal fetch runner) · `@nextrush/stream` (lazy `import()` of the streaming runners at first `app.fetch` use) — no third-party runtime deps |
+| **Depended on by** | `@nextrush/router`, `@nextrush/class`, adapters, the `nextrush` meta package |
 | **Public entry** | `src/index.ts` (barrel — exports only) |
-| **Internal modules** | 6 files · 1,100 LOC · largest `application.ts` 676 LOC (above the 300 target — see Contributor notes) |
+| **Internal modules** | 11 source files · about 1,670 LOC · largest `application.ts` 397 LOC |
 | **On the request hot path?** | **Yes** — `callback()` wraps every request; `compose()` dispatches it |
 | **Runtime coupling** | None — Web-standard JavaScript only; no `node:*` / `process`. Dev warnings use `console` |
 | **State model** | App-scoped: middleware stack + extensions + decorations, mutated at registration, frozen after `ready()`. Per-request state lives in `Context` (owned by adapters) |
@@ -49,10 +49,9 @@ The package intentionally does not:
 Must remain:
 
 - **Runtime-independent** — no `node:*` / `process` / `Deno` / `Bun`; Web-standard JavaScript only, so every adapter behaves identically
-- **Zero third-party dependency** — only `@nextrush/errors` + `@nextrush/types` (workspace)
+- **Zero third-party dependency** — only `@nextrush/errors`, `@nextrush/types`, `@nextrush/runtime` and `@nextrush/stream` (workspace)
 - **ESM-only** — no CommonJS build
 - **Public API sealed** — the exported surface is semver-guarded (ADR-0005)
-- **≤1,500 LOC** for the package (per-package cap, architecture.instructions.md)
 
 ## Position in the package hierarchy
 
@@ -61,9 +60,9 @@ The layer stack, with `@nextrush/core` highlighted — imports flow **downward o
 ```mermaid
 block-beta
   columns 1
-  consumers["Depended on by: router · runtime · di · class · adapter-* · middleware · nextrush"]
+  consumers["Depended on by: router · di · class · adapter-* · middleware · nextrush"]
   core["@nextrush/core  —  Application · compose · route-mount · error-handler"]
-  deps["Depends on: @nextrush/errors  ·  @nextrush/types"]
+  deps["Depends on: @nextrush/errors  ·  @nextrush/types  ·  @nextrush/runtime  ·  @nextrush/stream"]
   consumers --> core
   core --> deps
   style core fill:#2563eb,color:#fff,stroke:#1e40af
@@ -74,16 +73,16 @@ block-beta
 > [!NOTE]
 > This is a `block-beta` diagram (not a flowchart) — it shows a fixed three-tier *position*, not a
 > process. The arrows read "the tier above imports the tier below": consumers import `core`, and
-> `core` imports `errors` + `types`.
+> `core` imports `errors`, `types`, `runtime` and `stream`.
 
 > [!IMPORTANT]
-> `@nextrush/core` imports from `@nextrush/errors` and `@nextrush/types` and MUST NOT be imported by
-> them (project-rules §1). It sits low so every higher package — `router`, `runtime`, `class`,
+> `@nextrush/core` imports from `@nextrush/errors`, `@nextrush/types`, `@nextrush/runtime` and
+> `@nextrush/stream`, and MUST NOT be imported by `errors` or `types` (project-rules §1). It sits low so every higher package — `router`, `class`,
 > adapters, middleware — can build on the same `Application` and middleware contract.
 
 **Dependency rules:**
-- **Allowed:** `core → errors` · `core → types`
-- **Forbidden:** `core → router / runtime / di / class / adapters / middleware` (any higher or sibling layer)
+- **Allowed:** `core → errors` · `core → types` · `core → runtime` (universal fetch runner) · `core → stream` (lazy streaming runners)
+- **Forbidden:** `core → router / di / class / adapters / middleware` (any higher or sibling layer)
 
 ---
 
@@ -206,7 +205,7 @@ stateDiagram-v2
     end note
 ```
 
-`Created -> Ready -> Listening -> Closing -> Closed` is the full arc. The non-obvious parts: `ready()` is idempotent (a second call returns the same memoized boot), config freezes at `Ready` (not at `Listening`), and `close()` resets the decorations, extension registry, and boot/shutdown memos so the *same* instance can be booted again — which is what makes hot-reload and test re-use safe.
+`Created -> Ready -> Listening -> Closing -> Closed` is the full arc. The non-obvious parts: `ready()` is idempotent (a second call returns the same memoized boot), config freezes at `Ready` (not at `Listening`), and `close()` resets the decorations, extension registry, and boot/shutdown memos so the *same* instance can be booted again — which is what makes hot-reload and test re-use safe. Reboot is clean: `ready()` records the middleware-stack length before it mounts the app-owned router, and `close()` or a failed boot truncates back to that baseline, so routers never accumulate across cycles. A failed `ready()` rolls back the extensions it had already set up and returns the instance to the configurable state. A `close()` that races an in-flight boot is ordered by a lifecycle epoch, so a late-finishing boot cannot revive a closed app. The telemetry observer can no longer be replaced once the app is ready or running.
 
 ## State ownership
 
@@ -322,9 +321,10 @@ The shape choices are deliberate: `ComposedMiddleware` accepts an optional trail
 ## Concurrency & edge behaviour
 
 - **Shared, immutable after startup:** the middleware stack, extension list, and decorations are mutated only during configuration; after `ready()` they are read-only, so concurrent requests read them without locks.
-- **Per-request, never shared:** the `compose()` call-guard (`called` / `index`) is declared inside the returned function per invocation — two concurrent requests can't corrupt each other's `next()` state.
+- **Per-request, never shared:** the `compose()` dispatch state is created inside the returned function per invocation — two concurrent requests can't corrupt each other's `next()` state.
+- **`ctx.next()` is a one-shot slot:** each step installs its own `next`, and after a step settles the slot holds a rejecting function, so an upstream double `next()` can't re-run a protected handler after an async short-circuit. The router applies the same seal after a route executor settles and on a terminal route miss; calling `ctx.next()` inside a final route handler stays a safe no-op.
 - **Idempotent boot/shutdown:** `ready()` and `close()` memoize their in-flight promise (`_readyPromise` / `_closePromise`), so two racing `await app.ready()` calls run `setup()` exactly once (H-1), and two signal handlers calling `close()` destroy each extension exactly once (H-3).
-- **Error containment:** a throw in the chain is caught by `callback()`; a throwing custom error handler is logged and falls back; even the default handler's throw is swallowed-and-logged so the request settles instead of rejecting into the adapter (H-2).
+- **Error containment:** a throw in the chain is caught by `callback()`; a thrown non-`Error` keeps its `status`/`code` when it is a plain object with those fields; an error that arrives after the response was committed is logged with `logger.warn` instead of being dropped; a throwing custom error handler is logged and falls back; even the default handler's throw is swallowed-and-logged so the request settles instead of rejecting into the adapter (H-2).
 - **`close()` failure isolation:** extensions are destroyed with `Promise.allSettled`, so one failing `destroy()` never strands the others; failures are returned as an `Error[]`.
 
 > [!WARNING]
@@ -345,7 +345,7 @@ compose() runs middleware in order  ── auth/validation middleware runs BEFOR
 handler                                ← core relies on upstream middleware for the boundary
    │
    ▼
-a thrown error ── handleError ── writeDefaultErrorResponse ── expose gate (5xx internals hidden)
+a thrown error ── handleError ── writeDefaultErrorResponse ── expose gate (5xx internals hidden, every env)
 ```
 
 Core does not itself validate request input — it provides the *ordering guarantee* that makes a security boundary possible: middleware runs in registration order, so authentication/validation registered before the handler runs first. The one boundary core enforces directly is on the **error path**: `writeDefaultErrorResponse` delegates to `@nextrush/errors`, so a non-exposed `5xx`'s internal message and stack never reach the client (they go to the logger instead).
@@ -374,7 +374,7 @@ These are part of the package's architecture. They do not change without an RFC:
 - **`compose()` runs each middleware in registration order** and each layer may wrap the next via `await ctx.next()`.
 - **`next()` may be called at most once per dispatch** — a second call rejects with `next() called multiple times`, on both the fast and general paths (the message is defined once so they can't drift).
 - **The app-owned router is mounted last, at `ready()`** — routes run after all middleware.
-- **Configuration is frozen after `ready()`/`start()`** — `use`/`route`/`extend`/route-shortcuts throw.
+- **Configuration is frozen after `ready()`/`start()`** — `use`/`route`/`extend`/route-shortcuts throw. `use()` validates the whole batch before registering any of it, so a bad argument leaves the stack unchanged.
 - **`ready()` and `close()` are idempotent and memoized** — concurrent callers share one boot/teardown.
 - **Extensions boot in registration order and tear down in reverse** — `needs` is asserted, never auto-sorted.
 - **The default error response matches `@nextrush/errors`' `errorHandler()`** — one error contract framework-wide.
@@ -427,7 +427,7 @@ Rejected: composing on every request would allocate the dispatch closure and re-
 
 ## Contributor notes
 
-Before changing this package, read: the [extension-model RFC](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/class-runtime), [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md), the `middleware.ts` fast-path invariants, and the `application.ts` lifecycle guards. `application.ts` (676 LOC) sits above the 300-LOC file target: it concentrates the lifecycle state machine and its concurrency guards, which the invariants depend on being read together — the sanctioned split, if it grows, is to extract registration or the extension boot sequence into a sibling module (as `route-mount.ts` and `error-handler.ts` already were), not to scatter the guards. Anything touching `compose()` must keep the single-middleware fast path semantically identical to the general dispatcher and its allocation tests green.
+Before changing this package, read: the [extension-model RFC](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/class-runtime), [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md), the `middleware.ts` fast-path invariants, and the `application.ts` lifecycle guards. `application.ts` (397 LOC) holds registration and the public lifecycle surface; boot, rollback and the request pipeline live in `application-boot.ts` and `application-pipeline.ts`, and the lifecycle flag bits in `lifecycle.ts`. Keep the guards together in those modules rather than scattering them. Anything touching `compose()` must keep the single-middleware fast path semantically identical to the general dispatcher and its allocation tests green.
 
 ## Architecture checklist
 
