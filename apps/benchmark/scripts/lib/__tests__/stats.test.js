@@ -116,3 +116,26 @@ test('M8: a success scenario is still invalid on any non-2xx, with or without a 
   assert.equal(isInvalidRun({ expectStatus: 200 }, { requests: 10, errors: {}, statusCodes: { 200: 9, 503: 1 } }), true);
   assert.equal(isInvalidRun({ expectStatus: 200 }, { requests: 10, errors: {}, statusCodes: { 200: 10 } }), false);
 });
+
+import { median } from '../stats.js';
+import { median as harnessMedian } from '../../dev-check/lib/harness.mjs';
+import { summarizeWire } from '../../dev-check/lib/wire-summary.mjs';
+
+test('FA6: median of an even count is the mean of the two middle values, not the upper one', () => {
+  assert.equal(median([4, 1, 3, 2]), 2.5);
+  assert.equal(median([10, 20]), 15);
+  assert.equal(median([5, 1, 9]), 5);
+  assert.equal(median([7]), 7);
+  assert.equal(median([]), null);
+});
+
+test('FA6: median does not reorder its input', () => {
+  const input = [3, 1, 2];
+  median(input);
+  assert.deepEqual(input, [3, 1, 2]);
+});
+
+test('FA6: dev-check and the report use the same median as the harness', () => {
+  assert.equal(harnessMedian, median);
+  assert.equal(summarizeWire([4, 1, 3, 2]).median, median([4, 1, 3, 2]));
+});

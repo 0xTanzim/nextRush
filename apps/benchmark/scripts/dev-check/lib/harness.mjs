@@ -10,7 +10,7 @@ import { allocateDisjointPins } from '../../lib/system.js';
 import { appendTail, isPortListening, killProcessGroup, raceReady, spawnDetached } from '../../lib/process-supervisor.js';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-export const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+export { median } from '../../lib/stats.js';
 export const has = hasBinary;
 
 export function runtimeArgs(rt, file) {

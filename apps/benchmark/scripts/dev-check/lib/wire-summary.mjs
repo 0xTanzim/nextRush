@@ -1,3 +1,5 @@
+import { median as medianOf } from '../../lib/stats.js';
+
 export function summarizeWire(runs) {
   if (!Array.isArray(runs) || runs.length === 0) {
     throw new TypeError('summarizeWire requires at least one run');
@@ -8,9 +10,7 @@ export function summarizeWire(runs) {
   }
 
   const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  const median =
-    sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  const median = medianOf(sorted);
   const min = sorted[0];
   const max = sorted[sorted.length - 1];
 

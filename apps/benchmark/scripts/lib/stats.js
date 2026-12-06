@@ -43,7 +43,7 @@ export function filterValidRuns(scenario, runResults) {
   };
 }
 
-const median = (nums) => {
+export const median = (nums) => {
   if (nums.length === 0) return null;
   const sorted = [...nums].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
