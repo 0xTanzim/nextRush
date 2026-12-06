@@ -170,7 +170,6 @@ Reusable middleware packages. All middleware depends only on `@nextrush/types`.
 | `@nextrush/compression` | Response compression                |
 | `@nextrush/rate-limit`  | Rate limiting                       |
 | `@nextrush/request-id`  | Request ID generation               |
-| `@nextrush/timer`       | Response time tracking              |
 | `@nextrush/cookies`     | Cookie parsing and setting          |
 | `@nextrush/validation`  | Standard Schema request validation |
 
@@ -347,7 +346,6 @@ graph LR
     stream["stream"]
     template["template"]
     testing["testing"]
-    timer["timer"]
     types["types"]
     validation["validation"]
     websocket["websocket"]
@@ -433,6 +431,7 @@ graph LR
     testing --> di
     testing --> router
     testing --> types
+    types["types"]
     timer --> types
     validation --> errors
     validation --> types
@@ -510,7 +509,6 @@ diagram, since a hand-arranged diagram can hide exactly this kind of detail:
 - **@nextrush/stream** `1.0.2` → @nextrush/types
 - **@nextrush/template** `1.0.1` → @nextrush/types
 - **@nextrush/testing** `1.0.2` → @nextrush/class, @nextrush/core, @nextrush/di, @nextrush/router, @nextrush/types
-- **@nextrush/timer** `1.0.1` → @nextrush/types
 - **@nextrush/types** `4.0.2` → (none)
 - **@nextrush/validation** `1.0.2` → @nextrush/errors, @nextrush/types
 - **@nextrush/websocket** `1.0.1` → @nextrush/types

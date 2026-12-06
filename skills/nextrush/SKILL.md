@@ -276,7 +276,7 @@ import { cookies } from '@nextrush/cookies';
 import { csrf } from '@nextrush/csrf';
 import { logger } from '@nextrush/logger';
 import { requestId } from '@nextrush/request-id';
-import { timer } from '@nextrush/timer';
+import { responseTime } from '@nextrush/telemetry';
 import { health } from '@nextrush/health';
 import { openapi } from '@nextrush/openapi';
 import { staticMiddleware } from '@nextrush/static';
@@ -284,7 +284,7 @@ import { z } from 'zod';
 
 app.use(errorHandler({ validationErrorStatus: 422 })); // optional: remap default 400 validation errors to 422
 app.use(requestId());
-app.use(timer());
+app.use(responseTime());
 app.use(logger());
 app.use(helmet());
 app.use(cors());

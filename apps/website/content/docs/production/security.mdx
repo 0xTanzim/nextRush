@@ -160,13 +160,11 @@ Reference: [`@nextrush/health`](/docs/reference/health)
 
 ## Response-timing headers
 
-- [ ] `@nextrush/timer`'s `X-Response-Time`/`Server-Timing` headers are disabled or
+- [ ] `@nextrush/telemetry`'s `X-Response-Time`/`Server-Timing` headers (`responseTime()` / `serverTiming()`) are disabled or
       stripped on routes where response latency itself is sensitive (e.g.
       authentication endpoints) — precise timing can let an attacker distinguish
       code paths (a valid vs. invalid username, a cache hit vs. miss) by latency
       alone, independent of the response body or status code.
-
-Reference: [`@nextrush/timer`](/docs/reference/timer)
 
 ---
 

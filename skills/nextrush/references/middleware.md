@@ -213,12 +213,13 @@ app.use(logger({
 }));
 ```
 
-## timer — `@nextrush/timer`
+## responseTime & serverTiming — `@nextrush/telemetry`
 
 ```typescript
-import { timer } from '@nextrush/timer';
+import { responseTime, serverTiming } from '@nextrush/telemetry';
 
-app.use(timer());  // adds X-Response-Time header
+app.use(responseTime());  // adds X-Response-Time header
+app.use(serverTiming());  // adds Server-Timing header
 ```
 
 ## request-id — `@nextrush/request-id`

@@ -52,14 +52,6 @@ export const packageRegistryDataPart2: readonly PackageEntry[] = [
     sinceVersion: '1.0.0',
   },
   {
-    name: '@nextrush/timer',
-    category: 'Observability',
-    type: 'Middleware',
-    status: 'Stable',
-    summary: 'Response time tracking middleware.',
-    sinceVersion: '1.0.0',
-  },
-  {
     name: '@nextrush/health',
     category: 'Observability',
     type: 'Middleware',

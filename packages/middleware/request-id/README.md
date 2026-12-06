@@ -67,7 +67,7 @@ app.use(async (ctx, next) => {
 **Reach for something else if:**
 
 - You want the ID request-scoped inside a structured logger with redaction and formatting built in -- see [`@nextrush/logger`](../logger); it reads/writes the same `x-request-id` header by default and can be used together with this package or on its own
-- You want response-time headers, not an identifier -- see [`@nextrush/timer`](../timer)
+- You want response-time headers, not an identifier -- see `@nextrush/telemetry` (`responseTime()` / `serverTiming()`)
 
 ---
 
@@ -345,7 +345,7 @@ Yes, identically -- the package uses only the global `crypto.randomUUID()`, avai
 
 - **Depends on:** [`@nextrush/types`](../../types) -- the `Middleware` type, re-exported for compatibility.
 - **Often used with:** [`@nextrush/logger`](../logger) -- reads/writes the same `x-request-id` header by default, for correlating log lines to the ID this package generates.
-- **Usually used next:** [`@nextrush/timer`](../timer) -- response-time headers, commonly mounted alongside a request ID for the same observability pipeline.
+- **Usually used next:** `@nextrush/telemetry` -- response-time headers (`responseTime()` / `serverTiming()`), commonly mounted alongside a request ID for the same observability pipeline.
 - **Alternative:** none within NextRush for standalone ID generation/propagation -- `@nextrush/logger`'s built-in correlation-ID handling covers the same header if you only need it inside a structured logger, without installing this package separately.
 
 ## Architecture

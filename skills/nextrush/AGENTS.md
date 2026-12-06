@@ -243,7 +243,7 @@ create-nextrush
 
 @nextrush/cors @nextrush/helmet @nextrush/body-parser @nextrush/form-data
 @nextrush/validation @nextrush/rate-limit @nextrush/compression @nextrush/cookies
-@nextrush/csrf @nextrush/static @nextrush/template @nextrush/logger @nextrush/timer
+@nextrush/csrf @nextrush/static @nextrush/template @nextrush/logger @nextrush/telemetry
 @nextrush/request-id @nextrush/health @nextrush/openapi
 
 @nextrush/websocket @nextrush/events

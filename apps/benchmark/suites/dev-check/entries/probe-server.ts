@@ -2,7 +2,7 @@ import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { bodyParser } from '@nextrush/body-parser';
 import { compression } from '@nextrush/compression';
-import { timer, serverTiming } from '@nextrush/timer';
+import { responseTime as timer, serverTiming } from '@nextrush/telemetry';
 import { serve as serveBun } from '@nextrush/adapter-bun';
 import { serve as serveDeno } from '@nextrush/adapter-deno';
 import { serve as serveNode } from '@nextrush/adapter-node';

@@ -4,10 +4,9 @@ description: Request IDs, response timing, middleware ordering, and a bring-your
 keywords: [nextrush, observability, production, request, tracing, tracking]
 ---
 
-`@nextrush/request-id` and `@nextrush/timer` are independent of `@nextrush/logger` — you can use
-either without the other. This page covers both, why middleware registration order changes what
-they can see, and how to wire standard metrics/tracing tooling into NextRush since the framework
-does not ship its own metrics or tracing package.
+`@nextrush/request-id` and `@nextrush/telemetry` are independent of `@nextrush/logger` — you can use
+either without the other. This page covers request IDs, response timing, why middleware registration order changes what
+they can see, and how to wire standard metrics/tracing tooling into NextRush.
 
 ## `@nextrush/request-id`
 
@@ -44,18 +43,16 @@ when a downstream service already uses one of those header names. See the
   both packages for the same header.
 </Callout>
 
-## `@nextrush/timer`
+## `@nextrush/telemetry` (`responseTime` & `serverTiming`)
 
 Measures request duration with `performance.now()` and stores it in `ctx.state`.
 
-Verified against `packages/middleware/timer/src/middleware.ts`:
-
 ```ts
 import { createApp } from 'nextrush';
-import { timer } from '@nextrush/timer';
+import { responseTime } from '@nextrush/telemetry';
 
 const app = createApp();
-app.use(timer());
+app.use(responseTime());
 
 app.use(async (ctx, next) => {
   await next();
@@ -65,8 +62,6 @@ app.use(async (ctx, next) => {
 
 `exposeHeader` (default `false`) opts into setting an `X-Response-Time` response header;
 `serverTiming()` sets the standard `Server-Timing` header instead, visible in browser DevTools.
-See the [reference page](/docs/reference/timer) for `detailedTimer()` and the full
-options for all three functions.
 
 ## Middleware order controls what a middleware can observe
 
@@ -75,33 +70,33 @@ for the same rule applied to throughput): the middleware registered **first** wr
 registered after it, so its code after `await next()` runs **last** — after every downstream
 middleware and the route handler have already finished.
 
-This matters concretely for `timer()`: it sets `ctx.state.responseTime` in a `finally` block
+This matters concretely for `responseTime()`: it sets `ctx.state.responseTime` in a `finally` block
 that runs after its own `next()` resolves. Anything that wants to read that value must be
-registered **before** `timer()`, so it is further outside and its own post-`next()` code runs
-after timer's `finally` has already executed.
+registered **before** `responseTime()`, so it is further outside and its own post-`next()` code runs
+after `responseTime()`'s `finally` has already executed.
 
 ```ts
-// ✅ Correct — the reader is OUTSIDE timer(), so it runs after timer's finally block
+// ✅ Correct — the reader is OUTSIDE responseTime(), so it runs after its finally block
 app.use(async (ctx, next) => {
   await next();
   console.log(ctx.state['responseTime']); // a number
 });
-app.use(timer());
+app.use(responseTime());
 ```
 
 ```ts
-// ❌ Wrong — the reader is INSIDE timer(), so it runs before timer's finally block
-app.use(timer());
+// ❌ Wrong — the reader is INSIDE responseTime(), so it runs before its finally block
+app.use(responseTime());
 app.use(async (ctx, next) => {
   await next();
   console.log(ctx.state['responseTime']); // undefined
 });
 ```
 
-This was confirmed by running both orderings against the built packages: the "wrong" ordering
+This was confirmed by running both orderings: the "wrong" ordering
 above logs `undefined` for `ctx.state.responseTime` every time, and the "correct" ordering logs
 the real measured duration every time. It is standard onion-model behavior, not a defect in
-`timer()` — but it runs backwards from what intuition suggests, since you might expect a middleware
+`responseTime()` — but it runs backwards from what intuition suggests, since you might expect a middleware
 registered "after" the timer to see the timer's result immediately.
 
 ## Metrics & tracing (integration pattern, not a NextRush package)
@@ -110,7 +105,7 @@ registered "after" the timer to see the timer's result immediately.
   NextRush does not ship a `@nextrush/metrics` or `@nextrush/tracing` package. This section
   shows the pattern for wiring a standard library — OpenTelemetry, in this example — into
   NextRush as ordinary middleware. Everything above this section (`@nextrush/logger`,
-  `@nextrush/request-id`, `@nextrush/timer`) is a real, first-party NextRush package; this
+  `@nextrush/request-id`, `@nextrush/telemetry`) is a real, first-party NextRush package; this
   section is not.
 </Callout>
 
@@ -187,8 +182,7 @@ required or provided.
 
 ## Related
 
-- [Observability overview](/docs/production/observability) — the logger + request-id + timer correlation walkthrough
+- [Observability overview](/docs/production/observability) — the logger + request-id + responseTime correlation walkthrough
 - [Logging](/docs/production/observability/logging) — `@nextrush/logger` in depth
 - [`@nextrush/request-id` reference](/docs/reference/request-id)
-- [`@nextrush/timer` reference](/docs/reference/timer)
 - [Performance Tuning](/docs/production/performance-tuning) — middleware ordering for throughput

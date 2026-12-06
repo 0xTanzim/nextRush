@@ -12,7 +12,7 @@ const L1_PORTABLE_DIRS = [
   'packages/stream/src',
   'packages/middleware/cors/src',
   'packages/middleware/helmet/src',
-  'packages/middleware/timer/src',
+  'packages/telemetry/src/core',
   'packages/middleware/request-id/src',
   'packages/middleware/rate-limit/src',
   'packages/middleware/validation/src',
@@ -29,7 +29,7 @@ const SYMBOL_SCAN_DIRS = [
   'packages/adapters/edge/src',
   'packages/middleware/cors/src',
   'packages/middleware/helmet/src',
-  'packages/middleware/timer/src',
+  'packages/telemetry/src/core',
   'packages/middleware/request-id/src',
   'packages/middleware/rate-limit/src',
 ] as const;

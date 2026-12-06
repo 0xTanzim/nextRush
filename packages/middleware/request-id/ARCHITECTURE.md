@@ -30,7 +30,7 @@
 
 - ✗ Forwarding the ID to downstream HTTP calls → the application's own handler code does this (see the README's Common tasks)
 - ✗ Structured logging or attaching a logger to `ctx` → [`@nextrush/logger`](../logger)
-- ✗ Response-time measurement → [`@nextrush/timer`](../timer)
+- ✗ Response-time measurement → `@nextrush/telemetry` (`responseTime()` / `serverTiming()`)
 - ✗ The middleware execution engine (`compose`, `ctx.next()`) → `@nextrush/core`
 
 ## Non-goals

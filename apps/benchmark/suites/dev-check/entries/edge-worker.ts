@@ -2,7 +2,7 @@ import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { bodyParser } from '@nextrush/body-parser';
 import { compression } from '@nextrush/compression';
-import { timer, serverTiming } from '@nextrush/timer';
+import { responseTime as timer, serverTiming } from '@nextrush/telemetry';
 import { createCloudflareHandler } from '@nextrush/adapter-edge';
 
 const app = createApp({ router: createRouter() });

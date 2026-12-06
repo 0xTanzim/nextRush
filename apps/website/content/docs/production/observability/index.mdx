@@ -5,8 +5,9 @@ keywords: [index, nextrush, observability, production]
 ---
 
 A production incident with no logs, no request IDs, and no timing data is a guess, not a
-diagnosis. NextRush ships three focused middleware packages for this — [`@nextrush/logger`](/docs/reference/logger),
-[`@nextrush/request-id`](/docs/reference/request-id), and [`@nextrush/timer`](/docs/reference/timer)
+diagnosis. NextRush ships focused middleware packages for this — [`@nextrush/logger`](/docs/reference/logger)
+and [`@nextrush/request-id`](/docs/reference/request-id) (alongside `@nextrush/telemetry` for
+response-timing headers and metrics)
 — and this page shows how they compose so every log line for a request carries the same
 correlation ID.
 
@@ -21,7 +22,7 @@ correlation ID.
 | --- | --- | --- |
 | `@nextrush/logger` | Structured request logging, attaches `ctx.log`, owns correlation IDs by default | [Logging](/docs/production/observability/logging) |
 | `@nextrush/request-id` | Generates/validates a distinct request ID, independent of logging | [Request tracking & tracing](/docs/production/observability/request-tracing) |
-| `@nextrush/timer` | Measures request duration with `performance.now()` precision | [Request tracking & tracing](/docs/production/observability/request-tracing) |
+| `@nextrush/telemetry` | Measures request duration (`responseTime()` / `serverTiming()`) and exports telemetry | [Request tracking & tracing](/docs/production/observability/request-tracing) |
 
 ## Correlating every log line for a request
 
@@ -48,7 +49,7 @@ if (correlationId) {
 
 <Callout type="warn" title="Middleware order changes what a middleware can see">
   NextRush runs middleware in the onion model: a middleware registered earlier wraps everything
-  registered after it, so its post-`next()` code runs last. Register `timer()` before `logger()`
+  registered after it, so its post-`next()` code runs last. Register `responseTime()` before `logger()`
   so its duration measurement covers the logger and the route handler — see
   [Request tracking & tracing](/docs/production/observability/request-tracing) for the full
   explanation and a broken-order example.
@@ -58,11 +59,11 @@ if (correlationId) {
 import { createApp } from 'nextrush';
 import { listen } from '@nextrush/adapter-node';
 import { logger } from '@nextrush/logger';
-import { timer } from '@nextrush/timer';
+import { responseTime } from '@nextrush/telemetry';
 
 const app = createApp();
 
-app.use(timer({ stateKey: 'responseTime' }));
+app.use(responseTime({ stateKey: 'responseTime' }));
 app.use(logger());
 
 app.get('/hello', (ctx) => {
@@ -127,4 +128,4 @@ No two requests share an ID, and no request's log lines mix IDs from another req
 ## Next steps
 
 - [Logging](/docs/production/observability/logging) — `@nextrush/logger` in depth: levels, `ctx.log`, production vs. development defaults
-- [Request tracking & tracing](/docs/production/observability/request-tracing) — `@nextrush/request-id`, `@nextrush/timer`, middleware ordering, and a bring-your-own OpenTelemetry integration pattern
+- [Request tracking & tracing](/docs/production/observability/request-tracing) — `@nextrush/request-id`, `@nextrush/telemetry` (`responseTime`), middleware ordering, and a bring-your-own OpenTelemetry integration pattern
