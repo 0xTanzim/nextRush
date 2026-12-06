@@ -43,3 +43,11 @@ test('the parity scan finds commands at all, so an empty result cannot pass sile
   const total = DOCS.flatMap(documentedScripts).length;
   assert.ok(total >= 10, `expected to scan at least 10 documented commands, found ${total}`);
 });
+
+test('FA14: no package script points a load tool at localhost, which can resolve to the wrong address family', () => {
+  const offenders = Object.entries(scripts)
+    .filter(([, command]) => /localhost/.test(command))
+    .map(([name]) => name);
+  assert.deepEqual(offenders, []);
+  assert.ok(!('bench:mixed' in scripts), 'bench:mixed had no parity check or report and was removed');
+});

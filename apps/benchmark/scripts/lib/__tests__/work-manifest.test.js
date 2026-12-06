@@ -71,3 +71,26 @@ test('the report discloses per-server work for the measured frameworks and says 
 test('the report section is empty when no framework was measured', () => {
   assert.deepEqual(workManifestSection({ frameworks: [], failed: [] }), []);
 });
+
+const declares = (id, pattern) => FRAMEWORK_DEVIATIONS[id].some((d) => pattern.test(d.setting));
+
+test('FA13: the NextRush Node targets disclose the per-request deadline and socket timeouts the adapter adds', () => {
+  for (const id of ['nextrush-v4', 'nextrush-v4-class']) {
+    assert.ok(declares(id, /per-request deadline/i), id);
+    const entry = FRAMEWORK_DEVIATIONS[id].find((d) => /per-request deadline/i.test(d.setting));
+    assert.equal(entry.direction, 'costs');
+    assert.match(entry.to, /requestTimeout/);
+  }
+});
+
+test('FA13: Bun servers that guard /users disclose that the 1 MB guard reads Content-Length only', () => {
+  for (const id of ['raw-bun', 'hono-bun', 'elysia-bun']) {
+    assert.ok(declares(id, /1 MB body guard/i), id);
+  }
+});
+
+test('FA13: the Bun body-guard disclosure is true: those servers read the Content-Length header', () => {
+  for (const id of ['raw-bun', 'hono-bun', 'elysia-bun']) {
+    assert.match(source(id), /content-length/i, id);
+  }
+});

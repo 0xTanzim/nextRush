@@ -89,6 +89,13 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       direction: 'neutral',
       why: 'polled only by scripts/profile.js; disabled during throughput runs so the router trie carries zero extra routes',
     }),
+    Object.freeze({
+      setting: 'Per-request deadline and socket timeouts',
+      from: 'raw `node:http` has no per-request deadline and leaves server timeouts at Node defaults',
+      to: 'the adapter schedules a per-request deadline (effective value recorded in the report) and sets `server.timeout`, `requestTimeout` and `headersTimeout` itself',
+      direction: 'costs',
+      why: 'a production NextRush application gets this by default, so it stays on and its cost is disclosed instead of being switched off for the benchmark; a healthy run never reaches the deadline',
+    }),
   ]),
 
   'nextrush-v4-class': Object.freeze([
@@ -106,6 +113,13 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       direction: 'neutral',
       why: 'polled only by scripts/profile.js; disabled during throughput runs so the router trie carries zero extra routes',
     }),
+    Object.freeze({
+      setting: 'Per-request deadline and socket timeouts',
+      from: 'raw `node:http` has no per-request deadline and leaves server timeouts at Node defaults',
+      to: 'the adapter schedules a per-request deadline (effective value recorded in the report) and sets `server.timeout`, `requestTimeout` and `headersTimeout` itself',
+      direction: 'costs',
+      why: 'a production NextRush application gets this by default, so it stays on and its cost is disclosed instead of being switched off for the benchmark; a healthy run never reaches the deadline',
+    }),
   ]),
 
   'raw-bun': Object.freeze([
@@ -115,6 +129,13 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       to: 'exact-match `/static/bench.txt` serving preloaded buffer; `idleTimeout: 5 s`, `maxRequestBodySize: 5 MB` (1 MB check on `/users`)',
       direction: 'favours',
       why: 'implements no traversal-safe static resolver so `static-file` is not like-for-like, while matching the 5 s idle-socket window and 1 MB / 5 MB body limits used across the suite',
+    }),
+    Object.freeze({
+      setting: '1 MB body guard on /users',
+      from: 'the body-parsing middleware of the framework counts the bytes it reads',
+      to: 'the handler compares the `Content-Length` header with 1 MB; a chunked body without that header is bounded only by `maxRequestBodySize` (5 MB)',
+      direction: 'favours',
+      why: 'the guard keeps the 1 MB limit identical for the declared-length requests the benchmark sends at the cost of one header read, which is cheaper than counting streamed bytes; it does not enforce 1 MB on a chunked upload',
     }),
   ]),
 
@@ -136,6 +157,13 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       direction: 'neutral',
       why: 'matches the suite’s 5 s idle-socket window and 1 MB / 5 MB body limits while keeping Hono’s native `c.json()` serializer',
     }),
+    Object.freeze({
+      setting: '1 MB body guard on /users',
+      from: 'the body-parsing middleware of the framework counts the bytes it reads',
+      to: 'the handler compares the `Content-Length` header with 1 MB; a chunked body without that header is bounded only by `maxRequestBodySize` (5 MB)',
+      direction: 'favours',
+      why: 'the guard keeps the 1 MB limit identical for the declared-length requests the benchmark sends at the cost of one header read, which is cheaper than counting streamed bytes; it does not enforce 1 MB on a chunked upload',
+    }),
   ]),
 
   'elysia-bun': Object.freeze([
@@ -145,6 +173,13 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       to: '`idleTimeout: 5 s`, `maxRequestBodySize: 5 MB` via `serve` options, and 1 MB guard on `/users`',
       direction: 'neutral',
       why: 'matches the suite’s 5 s idle-socket window and bounds request buffering comparably to `nextrush-bun`, `hono-bun`, and `raw-bun`',
+    }),
+    Object.freeze({
+      setting: '1 MB body guard on /users',
+      from: 'the body-parsing middleware of the framework counts the bytes it reads',
+      to: 'the handler compares the `Content-Length` header with 1 MB; a chunked body without that header is bounded only by `maxRequestBodySize` (5 MB)',
+      direction: 'favours',
+      why: 'the guard keeps the 1 MB limit identical for the declared-length requests the benchmark sends at the cost of one header read, which is cheaper than counting streamed bytes; it does not enforce 1 MB on a chunked upload',
     }),
   ]),
 });
