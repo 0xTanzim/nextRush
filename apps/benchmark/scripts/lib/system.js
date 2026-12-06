@@ -130,33 +130,42 @@ export function readPhysicalCoreGroups() {
   return [...groups.values()].sort((a, b) => a[0] - b[0]);
 }
 
-export function allocateDisjointPins({ serverCount = 1 } = {}) {
-  const groups = readPhysicalCoreGroups();
+const byNumber = (x, y) => x - y;
+
+export function allocateDisjointPins({
+  serverCount = 1,
+  groups = readPhysicalCoreGroups(),
+  logicalCpus = os.cpus().length,
+} = {}) {
   if (groups.length >= serverCount + 1) {
-    const serverCpus = groups.slice(0, serverCount).map((g) => g[0]);
-    const clientCpus = groups.slice(serverCount).map((g) => g[0]);
+    const reserveForOs = groups.length >= serverCount + 3;
+    const serverGroups = groups.slice(groups.length - serverCount);
+    const remaining = groups.slice(0, groups.length - serverCount);
+    const reservedGroup = reserveForOs ? remaining[0] : null;
+    const clientGroups = reserveForOs ? remaining.slice(1) : remaining;
     return {
-      serverPin: serverCpus.join(','),
-      clientPin: clientCpus.join(','),
+      serverPin: serverGroups.flat().sort(byNumber).join(','),
+      clientPin: clientGroups.map((g) => g[0]).join(','),
+      reservedPin: reservedGroup ? [...reservedGroup].sort(byNumber).join(',') : null,
       physicalCores: groups.length,
       logicalCpus: groups.reduce((acc, g) => acc + g.length, 0),
     };
   }
 
-  const logical = os.cpus().length;
-  if (logical >= 2) {
+  if (logicalCpus >= 2) {
     return {
       serverPin: '0',
-      clientPin: logical > 2 ? `1-${logical - 1}` : '1',
-      physicalCores: logical,
-      logicalCpus: logical,
+      clientPin: logicalCpus > 2 ? `1-${logicalCpus - 1}` : '1',
+      reservedPin: null,
+      physicalCores: groups.length || logicalCpus,
+      logicalCpus,
     };
   }
 
-  return { serverPin: null, clientPin: null, physicalCores: logical, logicalCpus: logical };
+  return { serverPin: null, clientPin: null, reservedPin: null, physicalCores: logicalCpus, logicalCpus };
 }
 
-export function pinsSharePhysicalCore(pinA, pinB) {
+export function pinsSharePhysicalCore(pinA, pinB, { groups = readPhysicalCoreGroups() } = {}) {
   const cpusA = new Set(expandCpuList(pinA));
   const cpusB = new Set(expandCpuList(pinB));
   if (cpusA.size === 0 || cpusB.size === 0) return false;
@@ -165,7 +174,6 @@ export function pinsSharePhysicalCore(pinA, pinB) {
     if (cpusB.has(c)) return true;
   }
 
-  const groups = readPhysicalCoreGroups();
   for (const group of groups) {
     const hasA = group.some((c) => cpusA.has(c));
     const hasB = group.some((c) => cpusB.has(c));

@@ -52,7 +52,7 @@ Canonical reference of installed performance, tracing, HTTP load-testing, and bi
 ## Empirically Verified Tool Traps (Fedora Workstation, `i5-8300H`)
 
 - **`perf stat`:** Outputs CSV (`-x ,`) on **`stderr`**, not `stdout`. Requires `:u` user-space suffix under `perf_event_paranoid = 2` (`Task/process -p <pid>` verified working cleanly on active Node/Bun/Deno processes at `100.00%` mux scaling).
-- **`oha`:** Requires explicit duration unit (`-z 3s`); combine `-q <rate>` + `--worker-threads 3` + `--stats-success-breakdown` + `--output-format json` with `taskset -c 1,2,3` disjoint from server (`-c 0`).
+- **`oha`:** Requires explicit duration unit (`-z 3s`); combine `-q <rate>` + `--worker-threads 2` + `--stats-success-breakdown` + `--output-format json` with `taskset -c 1,2` disjoint from the server (`-c 3,7`).
 - **Process `/proc` CPU:** Read `/proc/<pid>/stat` (it already counts every thread, including exited ones; summing `task/*/stat` would drop exited threads), parsing strictly after `lastIndexOf(')') + 2` (`utime = fields[11]`, `stime = fields[12]`).
 - **`perf record` & `bpftrace`:** Both verified runnable without `sudo` for user-space probes (`perf record -e cycles:u`, `bpftrace -e 'BEGIN { ... }'`), strictly diagnostic-only (never inside timed RPS runs).
 - **Bundle minification vs profiling:** Always pass `--no-minify` when capturing `--cpu-prof` or Bun `node:inspector` `Profiler` traces so symbol names remain intact, while keeping `--built` minified for clean throughput/bundle runs.
