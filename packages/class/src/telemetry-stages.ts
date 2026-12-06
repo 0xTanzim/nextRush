@@ -286,7 +286,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
         }
       };
 
-      const result = await dispatchInterceptors(0);
+      const result = compiledInterceptors.length > 0 ? await dispatchInterceptors(0) : await invokeHandler();
       return await settle(ctx, result);
     };
 
@@ -319,8 +319,10 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
     };
 
     try {
-      const out = await runWithMiddlewares(0);
-      await runDisposal(false, undefined);
+      const out = compiledMiddlewares.length > 0 ? await runWithMiddlewares(0) : await executePipeline();
+      if (hasDisposers && slots !== undefined) {
+        await runDisposal(false, undefined);
+      }
       return out;
     } catch (err: unknown) {
       if (compiledFilters.length > 0) {
@@ -336,14 +338,20 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
             }
             throw err;
           });
-          await runDisposal(false, undefined);
+          if (hasDisposers && slots !== undefined) {
+            await runDisposal(false, undefined);
+          }
           return filtered;
         } catch (filterErr: unknown) {
-          await runDisposal(true, filterErr);
+          if (hasDisposers && slots !== undefined) {
+            await runDisposal(true, filterErr);
+          }
           throw filterErr;
         }
       }
-      await runDisposal(true, err);
+      if (hasDisposers && slots !== undefined) {
+        await runDisposal(true, err);
+      }
       throw err;
     }
   };

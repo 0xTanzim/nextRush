@@ -9,7 +9,7 @@ import { HdrHistogram } from './hdr-histogram';
 import { DEFAULT_HISTOGRAM_BOUNDS_MS, HistogramBank } from './histogram-bank';
 import { createRedactor } from './redactor';
 import { createSampler } from './sampler';
-import { buildSpanRecord, executeWithSpan } from './span-record';
+import { buildSpanRecord, executeWithSpan, type ActiveSpanContextRef } from './span-record';
 import { formatTimingMs, sanitizeTimingMetricName } from './timing-headers';
 import { createTraceStreamHub } from './trace-stream';
 import {
@@ -48,8 +48,28 @@ import {
 } from './w3c-codec';
 
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+const TELEMETRY_RUN_IN_CONTEXT_KEY = Symbol.for('nr.telemetryRunInContext');
 const UNSAMPLED_HEAD_PROBE = { sampled: false } as TraceContext;
 const DROPPED_TAIL_DECISION = { sampled: false, reason: 'dropped' } as const;
+
+interface ActiveClsStore {
+  get(): ActiveSpanContextRef | undefined;
+  run<R>(value: ActiveSpanContextRef, fn: () => R): R;
+}
+
+let sampledClsStore: ActiveClsStore | undefined;
+try {
+  const mod = await import('@nextrush/cls');
+  if (typeof mod.createClsStore === 'function') {
+    const store = mod.createClsStore<{ activeSpan: ActiveSpanContextRef }>();
+    sampledClsStore = {
+      get: () => store.get('activeSpan'),
+      run: (value, fn) => store.run({ activeSpan: value }, fn),
+    };
+  }
+} catch {
+  sampledClsStore = undefined;
+}
 
 const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
@@ -62,6 +82,8 @@ interface StageToken {
   readonly stage: PipelineStage;
   readonly name: string;
   readonly startMs: number;
+  readonly spanId: string;
+  readonly parentSpanId: string;
 }
 
 interface RequestToken {
@@ -77,6 +99,7 @@ interface RequestToken {
   ttftMs: number | undefined;
   streamTokens: number;
   ended: boolean;
+  activeSpanIds: string[] | undefined;
 }
 
 interface CounterEntry {
@@ -201,7 +224,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   };
 
   const emitSpan = (span: ReturnType<typeof buildSpanRecord>): void => {
-    traceStream.push(span);
+    traceStream.push(span, true);
     for (const sink of sinks) {
       try {
         sink.onSpan?.(span);
@@ -210,6 +233,8 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       }
     }
   };
+
+  let nextStageSpanSeq = 1;
 
   const finalizeRequest = (
     token: RequestToken,
@@ -350,6 +375,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         ttftMs: undefined,
         streamTokens: 0,
         ended: false,
+        activeSpanIds: undefined,
       };
     },
 
@@ -389,16 +415,26 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       token.routeId = boundedId;
       token.routePattern = routePattern;
       token.methodId = methodId;
-      routePatterns.set(boundedId, routePattern);
+      if (routePatterns.get(boundedId) !== routePattern) {
+        routePatterns.set(boundedId, routePattern);
+      }
     },
 
     onStageStart(rawToken: unknown, stage: PipelineStage, name: string): StageToken | undefined {
       const token = rawToken as RequestToken | undefined;
       if (!token || !token.traceCtx.sampled) return undefined;
+      if (sinks.length === 0 && traceStream.clientCount === 0) return undefined;
+      const stack = (token.activeSpanIds ??= []);
+      const parentSpanId = stack.length > 0 ? (stack[stack.length - 1] ?? token.traceCtx.spanId) : token.traceCtx.spanId;
+      const seqHex = ((nextStageSpanSeq++) >>> 0).toString(16).padStart(8, '0');
+      const spanId = `${token.traceCtx.spanId.slice(0, 8)}${seqHex}`;
+      stack.push(spanId);
       return {
         stage,
         name,
         startMs: monotonicNowMs(),
+        spanId,
+        parentSpanId,
       };
     },
 
@@ -406,6 +442,15 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       const token = rawToken as RequestToken | undefined;
       const stageToken = rawStageToken as StageToken | undefined;
       if (!token || !stageToken || !token.traceCtx.sampled) return;
+      const stack = token.activeSpanIds;
+      if (stack !== undefined && stack.length > 0) {
+        if (stack[stack.length - 1] === stageToken.spanId) {
+          stack.pop();
+        } else {
+          const idx = stack.lastIndexOf(stageToken.spanId);
+          if (idx !== -1) stack.splice(idx, 1);
+        }
+      }
       if (sinks.length === 0 && traceStream.clientCount === 0) return;
       const durationMs = Math.max(0, monotonicNowMs() - stageToken.startMs);
       const attrs: Record<string, string | number | boolean> = {
@@ -417,8 +462,8 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       }
       const span = buildSpanRecord({
         traceId: token.traceCtx.traceId,
-        spanId: `${token.traceCtx.spanId.slice(0, 8)}${Math.floor(stageToken.startMs * 1000).toString(16).slice(-8).padStart(8, '0')}`,
-        parentSpanId: token.traceCtx.spanId,
+        spanId: stageToken.spanId,
+        parentSpanId: stageToken.parentSpanId,
         name: `${stageToken.stage}:${stageToken.name}`,
         kind: 'INTERNAL',
         startTimeMs: Date.now() - durationMs,
@@ -455,6 +500,26 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       if (!token) return;
       finalizeRequest(token, statusCode, reqBytes, resBytes, aborted, error);
     },
+  };
+
+  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_RUN_IN_CONTEXT_KEY] = (
+    rawToken: unknown,
+    run: () => unknown,
+  ): unknown => {
+    const token = rawToken as RequestToken | undefined;
+    if (sampledClsStore === undefined || !token || !token.traceCtx.sampled) {
+      return run();
+    }
+    const stack = (token.activeSpanIds ??= []);
+    return sampledClsStore.run(
+      {
+        traceId: token.traceCtx.traceId,
+        spanId: token.traceCtx.spanId,
+        sampled: true,
+        activeSpanIds: stack,
+      },
+      run,
+    );
   };
 
   const instance: TelemetryInstance = {
@@ -646,11 +711,13 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         captureSampledCpuTime: captureCpuTime,
         readCpuTimeUs,
         onSpan: (span) => {
-          traceStream.push(span);
+          traceStream.push(span, true);
         },
         onDrop: () => {
           droppedSpans += 1;
         },
+        getActiveContext: () => sampledClsStore?.get(),
+        runWithActiveSpan: (ref, run) => (sampledClsStore !== undefined ? sampledClsStore.run(ref, run) : run()),
       });
     },
 

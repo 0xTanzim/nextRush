@@ -30,6 +30,7 @@ export interface StreamTelemetryBridge {
 
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+const TELEMETRY_RUN_IN_CONTEXT_KEY = Symbol.for('nr.telemetryRunInContext');
 
 class StreamBridgeImpl implements StreamTelemetryBridge {
   readonly observer: TelemetryObserver;
@@ -166,7 +167,12 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
     attachTelemetryCarrier(ctx, bridge);
 
     try {
-      const res = fn(ctx) as unknown;
+      const runInCtx = (observer as unknown as Partial<Record<symbol, (token: unknown, run: () => unknown) => unknown>>)[
+        TELEMETRY_RUN_IN_CONTEXT_KEY
+      ];
+      const sampled = (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)?.traceCtx?.sampled === true;
+      const res =
+        sampled && typeof runInCtx === 'function' ? runInCtx(token, () => fn(ctx)) : (fn(ctx) as unknown);
       if (
         res === RESOLVED_PROMISE ||
         res === undefined ||

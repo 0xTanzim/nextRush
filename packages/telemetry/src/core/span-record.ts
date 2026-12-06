@@ -1,7 +1,16 @@
 import { getTraceContext } from './endpoints';
 import type { Redactor } from './redactor';
-import type { ActiveSpan, SpanExportRecord, SpanOptions, TelemetrySink } from './types';
+import { TELEMETRY_CONTEXT_KEY, type ActiveSpan, type SpanExportRecord, type SpanOptions, type TelemetrySink } from './types';
 import { generateSpanId, generateTraceId } from './w3c-codec';
+
+const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+
+export interface ActiveSpanContextRef {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly sampled: boolean;
+  readonly activeSpanIds?: string[];
+}
 
 export type CpuTimeReader = () => number | undefined;
 
@@ -43,6 +52,8 @@ export interface WithSpanRuntime {
   readonly readCpuTimeUs?: CpuTimeReader;
   readonly onSpan?: (span: SpanExportRecord) => void;
   readonly onDrop?: () => void;
+  readonly getActiveContext?: () => ActiveSpanContextRef | undefined;
+  readonly runWithActiveSpan?: <R>(ref: ActiveSpanContextRef, fn: () => R) => R;
 }
 
 export async function executeWithSpan<T>(
@@ -51,12 +62,28 @@ export async function executeWithSpan<T>(
   spanOptions: SpanOptions | undefined,
   runtime: WithSpanRuntime,
 ): Promise<T> {
-  const parent = getTraceContext(spanOptions?.ctx);
-  const traceId = parent?.traceId ?? generateTraceId();
+  const ctx = spanOptions?.ctx;
+  const ctxParent = getTraceContext(ctx);
+  const ambientParent = ctxParent === undefined ? runtime.getActiveContext?.() : undefined;
+  const traceId = ctxParent?.traceId ?? ambientParent?.traceId ?? generateTraceId();
   const spanId = generateSpanId();
+  const sampled = ctxParent?.sampled ?? ambientParent?.sampled ?? true;
+
+  let activeStack: string[] | undefined;
+  if (ctx !== undefined) {
+    const rec = ctx as unknown as Partial<Record<symbol, { readonly token?: { activeSpanIds?: string[] } }>>;
+    const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
+    activeStack = carrier?.token?.activeSpanIds;
+  } else if (ambientParent?.activeSpanIds !== undefined) {
+    activeStack = ambientParent.activeSpanIds;
+  }
+  const parentSpanId =
+    activeStack !== undefined && activeStack.length > 0
+      ? activeStack[activeStack.length - 1]
+      : (ctxParent?.spanId ?? ambientParent?.spanId);
+
   const startMono = runtime.nowMs();
   const startWall = Date.now();
-  const sampled = parent?.sampled ?? true;
   const cpuStartUs = sampled && runtime.captureSampledCpuTime ? runtime.readCpuTimeUs?.() : undefined;
 
   const attrs: Record<string, string | number | boolean> = { ...(spanOptions?.attributes ?? {}) };
@@ -88,7 +115,7 @@ export async function executeWithSpan<T>(
         const record = buildSpanRecord({
           traceId,
           spanId,
-          parentSpanId: parent?.spanId,
+          parentSpanId,
           name,
           kind: spanOptions?.kind ?? 'INTERNAL',
           startTimeMs: startWall,
@@ -110,12 +137,26 @@ export async function executeWithSpan<T>(
     },
   };
 
+  if (activeStack !== undefined) {
+    activeStack.push(spanId);
+  }
+  const runBody = (): T | Promise<T> => fn(span);
   try {
-    return await fn(span);
+    if (runtime.runWithActiveSpan !== undefined && sampled) {
+      return await runtime.runWithActiveSpan(
+        { traceId, spanId, sampled, ...(activeStack !== undefined ? { activeSpanIds: activeStack } : {}) },
+        runBody,
+      );
+    }
+    return await runBody();
   } catch (err) {
     span.recordException(err);
     throw err;
   } finally {
+    if (activeStack !== undefined) {
+      const idx = activeStack.lastIndexOf(spanId);
+      if (idx !== -1) activeStack.splice(idx, 1);
+    }
     span.end();
   }
 }

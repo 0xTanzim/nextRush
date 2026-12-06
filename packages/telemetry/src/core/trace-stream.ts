@@ -16,7 +16,7 @@ export interface TraceStreamOptions {
 export interface TraceStreamHub {
   readonly clientCount: number;
   readonly bufferedCount: number;
-  push(span: SpanExportRecord): void;
+  push(span: SpanExportRecord, alreadyRedacted?: boolean): void;
   recent(): readonly SpanExportRecord[];
   handler(authOptions?: EndpointAuthOptions): RouteHandler;
   closeAll(): void;
@@ -69,8 +69,8 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
       return ring.length;
     },
 
-    push(span: SpanExportRecord): void {
-      const safeSpan = sanitizeSpan(span);
+    push(span: SpanExportRecord, alreadyRedacted = false): void {
+      const safeSpan = alreadyRedacted ? span : sanitizeSpan(span);
       if (ring.length >= ringSize) {
         ring.shift();
       }

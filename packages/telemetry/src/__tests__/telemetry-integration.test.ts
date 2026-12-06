@@ -125,4 +125,57 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
     const elapsed = performance.now() - t0;
     expect(elapsed).toBeLessThan(3500);
   });
+
+  it('nests middleware -> withSpan(ctx) -> withSpan(no-ctx) under one traceId with unique spanIds', async () => {
+    const spans: { name: string; traceId: string; spanId: string; parentSpanId?: string }[] = [];
+    const tel = createTelemetry({
+      serviceName: 'nested-tree-test',
+      sampling: { ratio: 1.0 },
+      worker: { enabled: false },
+      sinks: [
+        {
+          onSpan(span) {
+            spans.push(span);
+          },
+        },
+      ],
+    });
+    const app = createApp({ router: createRouter(), telemetry: tel });
+    app.use(async (_ctx, next) => {
+      await next();
+    });
+    app.get('/items', async (ctx) => {
+      await tel.withSpan(
+        'db.outer',
+        async () => {
+          await tel.withSpan('db.inner.no_ctx', async () => 'ok');
+        },
+        { ctx },
+      );
+      ctx.send('ok');
+    });
+    await app.ready();
+
+    const res = await app.fetch(new Request('http://localhost/items'));
+    expect(res.status).toBe(200);
+    await app.close();
+
+    const root = spans.find((s) => s.name === '/items');
+    const mw = spans.find((s) => s.name.startsWith('middleware:'));
+    const outer = spans.find((s) => s.name === 'db.outer');
+    const inner = spans.find((s) => s.name === 'db.inner.no_ctx');
+
+    expect(root).toBeDefined();
+    expect(mw).toBeDefined();
+    expect(outer).toBeDefined();
+    expect(inner).toBeDefined();
+
+    const traceIds = new Set(spans.map((s) => s.traceId));
+    expect(traceIds.size).toBe(1);
+    expect(new Set(spans.map((s) => s.spanId)).size).toBe(spans.length);
+
+    expect(mw!.parentSpanId).toBe(root!.spanId);
+    expect(outer!.parentSpanId).toBe(mw!.spanId);
+    expect(inner!.parentSpanId).toBe(outer!.spanId);
+  });
 });
