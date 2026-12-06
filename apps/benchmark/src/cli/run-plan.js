@@ -1,7 +1,7 @@
 import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../../catalog/frameworks.js';
 import { DEFAULT_PROFILE, PROFILES } from '../../catalog/profiles.js';
 import { SCENARIOS, SUITE_ALL, scenariosInSuite, suiteNames } from '../../catalog/scenarios.js';
-import { estimateRuntimeMinutes, resolvePerfConfig, resolveTimingOverrides } from './benchmark-config.js';
+import { describeEstimate, estimateRuntime, resolvePerfConfig, resolveTimingOverrides } from './benchmark-config.js';
 import { UsageError, unknownNameMessage } from '../core/args.js';
 import { selectFrameworkIds } from './framework-selection.js';
 import { RUN_OPTIONS } from './run-cli.js';
@@ -141,6 +141,18 @@ export function buildRunPlan(invocation, { args, pins, environmentStart, buildFr
     ...invocationBlockers({ ...args, publish: true }, { profileName, baseProfile, options: RUN_OPTIONS }),
     ...publishBlockers({ toolName, buildFreshness, environmentStart }),
   ];
+  const parityCheck = args['no-validate'] !== true && frameworkIds.length > 1;
+  const estimate = describeEstimate(
+    estimateRuntime({
+      effectiveProfile: { ...profile, duration: invocation.duration },
+      scenarios,
+      connections,
+      frameworkCount: frameworkIds.length,
+      runs,
+      rotated,
+      parity: parityCheck,
+    })
+  );
   const requested = invocation.publish;
   const wouldExit = requested && blockers.length > 0 ? blockers[0].exitCode : EXIT.PASS;
 
@@ -158,19 +170,11 @@ export function buildRunPlan(invocation, { args, pins, environmentStart, buildFr
     scenarios: scenarios.map((scenario) => scenario.id),
     frameworks: frameworkIds,
     positionControl: rotated ? 'rotated' : args.shuffle === true ? 'shuffled' : 'fixed',
-    parityCheck: args['no-validate'] !== true && frameworkIds.length > 1,
+    parityCheck,
     pinning: { server: pins.pinCores, client: pins.clientPinCores },
     perf: invocation.perfConfig.enabled,
-    estimatedMinutes: Number(
-      estimateRuntimeMinutes({
-        effectiveProfile: { ...profile, duration: invocation.duration },
-        scenarios,
-        connections,
-        frameworkCount: frameworkIds.length,
-        runs,
-        rotated,
-      }).toFixed(1)
-    ),
+    estimatedMinutes: estimate.totalMinutes,
+    estimate,
     publish: { requested, eligible: blockers.length === 0, blockers, wouldExit },
   };
 }

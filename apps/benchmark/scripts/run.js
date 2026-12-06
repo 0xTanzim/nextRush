@@ -7,7 +7,7 @@ import { LISTEN_HOST, PORT } from '../catalog/constants.js';
 import { FRAMEWORKS } from '../catalog/frameworks.js';
 import { PROFILES } from '../catalog/profiles.js';
 import { CORE_SCENARIOS, SCENARIOS, describeSuites } from '../catalog/scenarios.js';
-import { describeBenchmarkSchema, estimateRuntimeMinutes } from '../src/cli/benchmark-config.js';
+import { describeBenchmarkSchema, describeEstimate, estimateRuntime } from '../src/cli/benchmark-config.js';
 import { parseArgs } from '../src/core/args.js';
 import { collectBuildFreshness, workspaceDependencyNames } from '../src/exec/built-outputs.js';
 import { CliError, exitWithError } from '../src/core/cli-error.js';
@@ -170,14 +170,15 @@ async function main() {
   log(`Tool:         ${activeTool}`);
   log(`Duration:     ${durationValue} per test`);
   log(`Connections:  ${connections.join(', ')}`);
-  const estMin = estimateRuntimeMinutes({
+  const estimate = describeEstimate(estimateRuntime({
     effectiveProfile: { ...profile, duration: durationValue },
     scenarios,
     connections,
     frameworkCount: frameworkIds.length,
     runs: effectiveRuns,
     rotated: useRotation,
-  });
+    parity: !skipValidate && frameworkIds.length > 1,
+  }));
 
   log(`Runs:         ${effectiveRuns} per configuration`);
   log(`Scenarios:    ${scenarios.length}${suiteMode ? ` (suite: ${suiteMode})` : ''}`);
@@ -185,11 +186,11 @@ async function main() {
   log(`CPU pinning:  ${pinCores ? `cores ${pinCores}` : 'off'}`);
   log(`Client pin:   ${clientPinCores ? `cores ${clientPinCores}` : 'off'}`);
   log(`Perf stats:   ${perfConfig.enabled ? 'on (perf stat)' : 'off'}`);
-  log(`Est. runtime: ~${estMin.toFixed(1)} min`);
+  log(`Est. runtime: ~${estimate.totalMinutes} min (measuring ${estimate.measureMinutes}, warmup ${estimate.warmupMinutes}, pauses ${estimate.pauseAndCooldownMinutes}, harness ${estimate.harnessOverheadMinutes})`);
   log(`Run ID:       ${runId}`);
 
-  if (estMin > 30) {
-    logWarn(`Estimated runtime is ~${Math.round(estMin)} min. Narrow it with --suite core or --scenario <id>; --plan previews the estimate without running.`);
+  if (estimate.totalMinutes > 30) {
+    logWarn(`Estimated runtime is ~${Math.round(estimate.totalMinutes)} min. Narrow it with --suite core or --scenario <id>; --plan previews the estimate without running.`);
   }
 
   if (!profile.publishable) {

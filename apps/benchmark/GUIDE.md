@@ -21,7 +21,8 @@ Complete usage manual for developers and AI agents: choosing the right command, 
 | **Publishable core compare (Bun)** | `pnpm --filter nextrush-benchmark bench:modern:bun` | run `--plan` | Yes* |
 | **Publishable core compare (Node)** | `pnpm --filter nextrush-benchmark bench:modern` | run `--plan` | Yes* |
 | **Standard CI compare (Node)** | `pnpm --filter nextrush-benchmark bench:standard` | run `--plan` | Yes* |
-| **Full release compare (Node)** | `pnpm --filter nextrush-benchmark bench:full` | run `--plan` | Yes* |
+| **Full release compare, core suite (Node)** | `pnpm --filter nextrush-benchmark bench:full` | run `--plan` (about 5 h) | Yes* |
+| **Full release sweep, every scenario (Node)** | `pnpm --filter nextrush-benchmark bench:full:all` | run `--plan` (about 10.6 h) | Yes* |
 | **Hardware PMU (`perf`) + `oha`** | `node apps/benchmark/scripts/run.js --framework nextrush-v4 --scenario hello-world --tool oha --perf --time 5s --runs 1 --connections 64` | `~15s` | Diagnostic |
 | **V8 CPU/Heap/ELU profile** | `node apps/benchmark/scripts/profile.js --scenario route-params --duration 15s` | `~25s` | Diagnostic |
 | **Check V8 allocations** | `pnpm --filter nextrush-benchmark bench:alloc:native-hello` | seconds | Micro-gate |
@@ -42,6 +43,8 @@ Complete usage manual for developers and AI agents: choosing the right command, 
 | `stress` | `20s` | `256, 512, 1024` | `3` | `5s` / `2s` | `1500ms` / `500ms` | No |
 
 Comparison profiles (`modern`, `standard`, `full`, `stress`) default to the whole comparison set, so `runs` is rounded up to a multiple of the framework count to balance measurement positions (`*`: `modern` plans 6 runs for 6 frameworks). Under `--publish`, only options tagged `publishSafe` in `--describe` are accepted.
+
+`run.js --plan` and the run banner split the estimate into measuring, warmup, pauses and cooldown, and harness overhead (server start and stop, parity, and per-cell driver set-up). Measured against eight real runs from 5 s to 330 s, the estimate was within 5%. Measuring dominates: for `bench:full:all` it is 549 of 638 minutes, so the levers are suite, concurrency levels, `--time` and framework count.
 
 All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environment variables (`src/cli/benchmark-config.js`), and `run.js --plan` prints the resolved configuration and an estimated runtime as JSON without starting anything.
 

@@ -74,7 +74,8 @@ Outside `src/`: `scripts/` (CLI entry points), `catalog/` (frameworks, scenarios
 | `bench:validate` / `bench:validate:bun` | Run fairness parity gate (Node / Bun): bodies, headers, multibyte UTF-8, wire size |
 | `bench:catalog` | Check the catalog (frameworks, scenarios, deviations, profiles, work manifest); `--json` for agents |
 | `bench:modern` / `bench:modern:bun` | Fast publishable core-suite comparison (`--profile modern --rotate --suite core`) |
-| `bench:quick` / `bench:standard` / `bench:full` | Run the `quick`, `standard` or `full` profile sweeps (preview the estimate with `run.js --plan`) |
+| `bench:quick` / `bench:standard` / `bench:full` | Run the `quick`, `standard` or `full` profile sweeps (`bench:full` runs the core suite; preview the estimate with `run.js --plan`) |
+| `bench:full:all` | The `full` profile over every scenario (about 10.6 h; prefer `bench:cloud` or an overnight host) |
 | `bench:wrk` / `bench:oha` / `bench:k6` / `bench:autocannon` | Run with a specific load-generator driver |
 | `bench:perf` | Run verification sweep with Linux `perf stat` PMU counters attached |
 | `bench:dev:node` / `bench:dev:bun` | Deterministic CI source gates (`bundle`, `cold`, `inproc`, `wire`, `probe`) |

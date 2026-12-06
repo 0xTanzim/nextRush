@@ -51,3 +51,8 @@ test('FA14: no package script points a load tool at localhost, which can resolve
   assert.deepEqual(offenders, []);
   assert.ok(!('bench:mixed' in scripts), 'bench:mixed had no parity check or report and was removed');
 });
+
+test('bench:full runs the core suite by default and bench:full:all keeps the exhaustive sweep', () => {
+  assert.match(scripts['bench:full'], /--profile full --suite core/);
+  assert.match(scripts['bench:full:all'], /--profile full(?!.*--suite)/);
+});

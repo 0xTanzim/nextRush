@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { estimateRuntimeMinutes } from '../../cli/benchmark-config.js';
+import { estimateRuntime } from '../../cli/benchmark-config.js';
 import { mergePassResults } from '../../../scripts/bench-rotation.js';
 import { warmupScenario } from '../../measure/bench-exec.js';
 import { DRIVER_REGISTRY, registerDriver } from '../../drivers/index.js';
@@ -72,10 +72,12 @@ test('rotation keeps each cell\'s warmup record when it merges passes', () => {
 test('the runtime estimate charges one scenario warmup per cell, not per scenario', () => {
   const profile = { duration: '10s', warmupDuration: '0s', scenarioWarmupDuration: '2s', pauseBetweenTestsMs: 0, cooldownMs: 0 };
   const scenarios = [{ id: 'a' }, { id: 'b' }];
-  const oneLevel = estimateRuntimeMinutes({ effectiveProfile: profile, scenarios, connections: [64], frameworkCount: 1, runs: 1 });
-  const twoLevels = estimateRuntimeMinutes({ effectiveProfile: profile, scenarios, connections: [64, 256], frameworkCount: 1, runs: 1 });
-  assert.equal(Math.round(oneLevel * 60), 2 * 2 + 2 * 10);
-  assert.equal(Math.round(twoLevels * 60), 4 * 2 + 4 * 10);
+  const oneLevel = estimateRuntime({ effectiveProfile: profile, scenarios, connections: [64], frameworkCount: 1, runs: 1 });
+  const twoLevels = estimateRuntime({ effectiveProfile: profile, scenarios, connections: [64, 256], frameworkCount: 1, runs: 1 });
+  assert.equal(oneLevel.warmupSec, 2 * 2);
+  assert.equal(oneLevel.measureSec, 2 * 10);
+  assert.equal(twoLevels.warmupSec, 4 * 2);
+  assert.equal(twoLevels.measureSec, 4 * 10);
 });
 
 test.after(() => {

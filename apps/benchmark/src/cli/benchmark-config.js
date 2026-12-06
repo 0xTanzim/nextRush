@@ -63,40 +63,65 @@ export function resolveTimingOverrides(profile, args = {}, env = process.env) {
   };
 }
 
-export function estimateRuntimeMinutes({
+export const ESTIMATE_OVERHEAD_SEC = Object.freeze({
+  perServerPass: 0.9,
+  perCell: 0.2,
+  perParityFramework: 0.23,
+});
+
+export function estimateRuntime({
   effectiveProfile,
   scenarios,
   connections,
   frameworkCount,
   runs,
   rotated = false,
+  parity = false,
 }) {
   const durSec = parseDuration(effectiveProfile.duration);
   const fwWarmSec = parseDuration(effectiveProfile.warmupDuration || '0s');
   const scWarmSec = parseDuration(effectiveProfile.scenarioWarmupDuration || '0s');
   const pauseSec = (effectiveProfile.pauseBetweenTestsMs || 0) / 1000;
   const cooldownSec = (effectiveProfile.cooldownMs || 0) / 1000;
-  const cellCountPerPass = scenarios.reduce(
-    (acc, s) => acc + connectionsForScenario(s, connections).length,
-    0
-  );
-  const trailingPauses = Math.max(0, scenarios.length - 1) * pauseSec;
-  if (rotated) {
-    const passSec =
-      fwWarmSec +
-      cellCountPerPass * scWarmSec +
-      trailingPauses +
-      cellCountPerPass * durSec +
-      cooldownSec;
-    return (passSec * frameworkCount * runs) / 60;
-  }
-  const perFrameworkSec =
-    fwWarmSec +
-    cellCountPerPass * scWarmSec +
-    trailingPauses +
-    cellCountPerPass * durSec * runs +
-    cooldownSec;
-  return (perFrameworkSec * frameworkCount) / 60;
+  const cellsPerPass = scenarios.reduce((acc, s) => acc + connectionsForScenario(s, connections).length, 0);
+  const passes = rotated ? frameworkCount * runs : frameworkCount;
+  const cellMeasurements = cellsPerPass * runs * frameworkCount;
+  const scenarioWarmups = rotated ? cellsPerPass * passes : cellsPerPass * frameworkCount;
+
+  const measureSec = cellMeasurements * durSec;
+  const warmupSec = fwWarmSec * passes + scenarioWarmups * scWarmSec;
+  const idleSec = (Math.max(0, scenarios.length - 1) * pauseSec + cooldownSec) * passes;
+  const overheadSec =
+    passes * ESTIMATE_OVERHEAD_SEC.perServerPass +
+    cellMeasurements * ESTIMATE_OVERHEAD_SEC.perCell +
+    (parity ? frameworkCount * ESTIMATE_OVERHEAD_SEC.perParityFramework : 0);
+
+  return {
+    passes,
+    cellMeasurements,
+    measureSec,
+    warmupSec,
+    idleSec,
+    overheadSec,
+    totalSec: measureSec + warmupSec + idleSec + overheadSec,
+  };
+}
+
+export function estimateRuntimeMinutes(input) {
+  return estimateRuntime(input).totalSec / 60;
+}
+
+export function describeEstimate(estimate) {
+  const minutes = (seconds) => Number((seconds / 60).toFixed(1));
+  return {
+    totalMinutes: minutes(estimate.totalSec),
+    measureMinutes: minutes(estimate.measureSec),
+    warmupMinutes: minutes(estimate.warmupSec),
+    pauseAndCooldownMinutes: minutes(estimate.idleSec),
+    harnessOverheadMinutes: minutes(estimate.overheadSec),
+    serverPasses: estimate.passes,
+    cellMeasurements: estimate.cellMeasurements,
+  };
 }
 
 export function resolvePerfConfig(args = {}, env = process.env) {
