@@ -108,7 +108,7 @@ test('--plan still rejects what a real run would reject', () => {
 
 test('NO_COLOR keeps ANSI escapes out of both streams', () => {
   const result = runCli(['--profle', 'full']);
-  assert.doesNotMatch(result.stderr, /\x1b\[/);
+  assert.equal(result.stderr.includes(String.fromCharCode(27)), false);
 });
 
 test('a missing load driver exits 4 with E_TOOL_MISSING and says how to fix it', () => {

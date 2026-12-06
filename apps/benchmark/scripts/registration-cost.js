@@ -1,28 +1,11 @@
 #!/usr/bin/env node
 
-/**
- * Registration-cost benchmark — measures `registerControllers()` boot time at
- * multiple controller-count scales (design.md D2), to reveal whether
- * registration cost scales linearly or worse (e.g. a hidden O(n²) that only
- * shows up at 1000+ controllers — the checklist's own "why it matters" risk).
- *
- * Each (scale × run) boots in its own child process (registration-cost-child.js)
- * so one scale's V8 JIT/GC warmth never leaks into the next, matching the
- * per-run process-isolation the rest of this harness already relies on
- * (scripts/lib/server.js spawns a fresh server process per benchmark run).
- *
- * Usage:
- *   node scripts/registration-cost.js                       # default scales, 5 runs
- *   node scripts/registration-cost.js --scales 1,10,100,1000
- *   node scripts/registration-cost.js --runs 3
- */
-
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
 import { computeStats } from './lib/stats.js';
 import { RESULTS_DIR } from './lib/paths.js';
-import { logError, logHeader, logResult, logStep, parseArgs } from './utils.js';
+import { logHeader, logResult, logStep, parseArgs } from './utils.js';
 import { ensureDir, saveResults } from './lib/fsx.js';
 import { timestamp } from './lib/time.js';
 
@@ -66,9 +49,6 @@ function main() {
     logResult(`N=${n}`, `${stats.mean}ms ± ${stats.stddev}ms`, `(cv ${stats.cv}%)`);
   }
 
-  // Simple scaling signal: ratio of (mean at largest N)/(mean at smallest N)
-  // vs the ratio of N itself. A ratio far above the N-ratio suggests
-  // super-linear (e.g. O(n²)) registration cost, not just constant overhead.
   const sortedScales = [...scales].sort((a, b) => a - b);
   const smallest = sortedScales[0];
   const largest = sortedScales[sortedScales.length - 1];

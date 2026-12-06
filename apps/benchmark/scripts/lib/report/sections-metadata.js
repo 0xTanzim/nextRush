@@ -90,7 +90,7 @@ export function loadConfigurationSection(scoreboard) {
 
   const git = scoreboard.git || { commit: null, dirty: null };
   lines.push(
-    `**Commit:** ${git.commit ? '\`' + git.commit + '\`' : NOT_RECORDED}` +
+    `**Commit:** ${git.commit ? '`' + git.commit + '`' : NOT_RECORDED}` +
       (git.dirty === true ? ' — **dirty working tree at measurement time**' : git.dirty === false ? ' (clean)' : '')
   );
   lines.push('');

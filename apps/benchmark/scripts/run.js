@@ -222,6 +222,7 @@ async function main() {
     const { ok, failures, backlog } = await runParityCheck(frameworkIds);
     if (!ok) {
       logError('Parity validation failed — servers are not doing identical work. Aborting.');
+      for (const failure of failures) logError(failure);
       logError('Fix the mismatches (or re-run with --no-validate to bypass, not advised).');
       process.exit(EXIT.FAILURE);
     }

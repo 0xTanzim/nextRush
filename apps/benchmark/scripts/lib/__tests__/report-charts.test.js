@@ -80,8 +80,6 @@ test('concurrencyScalingChart plots one unnamed line per framework across connec
   const chart = concurrencyScalingChart(buildScoreboard(fixture()), 'hello-world');
 
   assert.match(chart, /x-axis "Concurrent connections" \["1", "64"\]/);
-  // Attribution is provided by the stable legend table below each chart; labels
-  // inside the plot collide when series converge and clip at the right boundary.
   assert.match(chart, /line \[1000, 9000\]/);
   assert.match(chart, /line \[1200, 8000\]/);
   assert.doesNotMatch(chart, /"Raw Node\.js"\]/, 'framework names must not be endpoint labels');
@@ -90,25 +88,19 @@ test('concurrencyScalingChart plots one unnamed line per framework across connec
 
 test('concurrencyScalingChart omits a null data point instead of emitting 0', () => {
   const report = fixture();
-  // Add a third connection level, leave express with no data there
   report.configuration.connections = [1, 64, 256];
   report.results['raw-node'].scenarios['hello-world'].concurrencyResults[256] = cell(18000);
   report.results['nextrush-v4'].scenarios['hello-world'].concurrencyResults[256] = cell(16000);
-  // express intentionally omitted for c256
 
   const chart = concurrencyScalingChart(buildScoreboard(report), 'hello-world');
 
-  // raw-node and nextrush-v4 have full 3-value lines
   assert.match(chart, /line \[1000, 9000, 18000\]/);
   assert.match(chart, /line \[1200, 8000, 16000\]/);
-  // express has only 2 values (c256 is null — omitted from the series)
   const lines = chart.match(/line \[([^\]]+)\]/g);
   const expressLine = lines.find((l) => l.includes(', 3000'));
   assert.equal(expressLine, 'line [800, 3000]');
-  // raw-node and nextrush-v4 have all 3 values
   assert.ok(lines.some((l) => l.includes(', 18000')));
   assert.ok(lines.some((l) => l.includes(', 16000')));
-  // No line contains a zero for a missing cell
   assert.doesNotMatch(chart, /line .*?\b0\b/);
 });
 
@@ -123,14 +115,6 @@ test('concurrencyScalingChart assigns a fixed, visually distinct color per frame
 
 test('scenarioProfileRadar omits a null axis value instead of emitting 0', () => {
   const report = fixture();
-  // Make express missing for middleware-stack at primary connection
-  delete report.results.express.scenarios['middleware-stack'].concurrencyResults[64];
-
-  const radar = scenarioProfileRadar(buildScoreboard(report));
-
-  // middleware-stack is NOT like-for-like so it's filtered by axes anyway...
-  // Make one like-for-like axis have a null for one framework
-  // Add a 3rd like-for-like scenario via the fixture, leave express missing
   const id = 'json-serialize';
   report.results['raw-node'].scenarios[id] = {
     scenario: 'JSON Serialize',
@@ -142,12 +126,9 @@ test('scenarioProfileRadar omits a null axis value instead of emitting 0', () =>
     scenarioId: id,
     concurrencyResults: { 64: cell(14000) },
   };
-  // express omitted for json-serialize
   report.configuration.scenarios.push(id);
 
   const chart = scenarioProfileRadar(buildScoreboard(report));
-  // The omitted framework's curve should not have extra values for the missing axis
-  // Match the express curve — it should not contain a trailing 0
   const expressCurve = chart.match(/curve express[^}]*\{([^}]+)\}/)?.[1];
   if (expressCurve) {
     const values = expressCurve.split(',').map(Number);
@@ -170,7 +151,6 @@ test('overallPointsChart plots the like-for-like points total per framework (hea
   const chart = overallPointsChart(buildScoreboard(fixture()));
 
   assert.match(chart, /xychart-beta horizontal/);
-  // With c1 excluded, only c64 contributes: raw-node wins with 3, nextrush-v4 gets 2, express gets 1.
   assert.match(chart, /bar \[3, 2, 1\]/);
 });
 
@@ -195,7 +175,6 @@ test('toCsv emits one row per framework/scenario/connection with rank and points
   assert.equal(lines[0].split(',')[0], 'run_id');
   assert.ok(lines[0].includes('rps_mean'));
   assert.ok(lines[0].includes('points'));
-  // 3 frameworks x 2 scenarios x 2 connections
   assert.equal(lines.length - 1, 12);
 
   const rawHello64 = lines.find((l) => l.includes('raw-node,Raw Node.js,hello-world') && l.endsWith(',1,3'));
