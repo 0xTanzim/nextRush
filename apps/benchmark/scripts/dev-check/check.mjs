@@ -1,35 +1,4 @@
 #!/usr/bin/env node
-// NextRush dev-mode check: compare NextRush against Hono (and a raw floor) in
-// SECONDS, straight from source — no `pnpm build`, no 30-minute benchmark profile.
-//
-//   node scripts/dev-check/check.mjs                 # every stage except profile
-//   node scripts/dev-check/check.mjs probe           # only correctness probes
-//   node scripts/dev-check/check.mjs cold inproc
-//   node scripts/dev-check/check.mjs all --rt node   # run the runtime stages on Node instead of Bun
-//   node scripts/dev-check/check.mjs bundle inproc --built  # also measure the published dist/
-//
-// `--built` resolves package `dist/` output and prefixes its rows with `built.`. Source
-// remains the gate; a stale output prints `WARN built.stale` and says to run `pnpm build`.//
-// `bundle cold inproc probe` measures ~16 s on Bun and ~25 s on Node; `wire` adds
-// ~65 s on Bun and ~56 s on Node. `profile` is minutes and is excluded from the
-// default stage set.
-//
-// Stages: bundle | cold | inproc | wire | probe | bookkeeping | hygiene | edge | profile
-// Flags:  --rt bun|node|deno (default bun), --built (adds INFO `built.*` rows), --entry <name> (profile only)
-// Prereqs: bun (bundler + default runtime), node >= 22, wrk (only for `wire`), taskset optional.
-//
-// Every budget rule declares the runtimes and the stage it applies to. `bookkeeping`
-// fails a run when an applicable rule was never gated in a stage that ran, and `wire`
-// reports a median and range as INFO rather than gating a noisy socket result.
-//
-// Results are saved to .out/last-run.<runtime>.json; the next run prints the delta
-// vs the previous run, so "before my change / after my change" is just running the
-// command twice.
-//
-// Exit code 1 = a budget FAILED, a probe FAILED that is not a declared exemption
-// for this runtime, an exemption that no longer covers anything, or an added
-// source comment that points at a planning artifact instead of explaining itself.
-// See README.md for the stages, the ratios, and how to read a run.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -57,7 +26,6 @@ try {
 }
 const { stages, rt, built } = parsed;
 
-/** `profile` and `edge` are opt-in: both answer questions the default run does not. */
 const want = (s) =>
   stages.length === 0 || stages.includes('all')
     ? !['profile', 'edge'].includes(s)

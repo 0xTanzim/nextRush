@@ -70,12 +70,6 @@ function checkRecordedEvidence(config, measuredFrameworks) {
   return null;
 }
 
-/**
- * @param {object} config The run's recorded configuration, never the profile's declared defaults.
- * @param {Record<string, unknown>} results The run's raw per-framework results.
- * @param {{ diagnosticSaturation?: boolean }} [options]
- * @returns {{ publishable: boolean, reason: string | null }}
- */
 export function derivePublishable(config, results, options = {}) {
   if (options.diagnosticSaturation || config.diagnosticSaturation === true) {
     return fail('diagnostic-saturation run — never publishable by definition');
@@ -124,7 +118,6 @@ export function derivePublishable(config, results, options = {}) {
     );
   }
 
-  // Rotation balances position exactly only when runs is a multiple of the framework count.
   if (measuredFrameworks > 1 && (config.runs ?? 0) % measuredFrameworks !== 0) {
     return fail(
       `${config.runs} run(s) across ${measuredFrameworks} frameworks does not balance measurement ` +
@@ -161,11 +154,6 @@ export function derivePublishable(config, results, options = {}) {
   return { publishable: true, reason: null };
 }
 
-/**
- * Re-derive `publishable`/`publishableReason` from the report's own recorded configuration so a stale
- * stored flag cannot survive regeneration. Top-level `profile` and `tool` backfill reports whose
- * configuration predates those fields. Reports with no configuration/results pass through unchanged.
- */
 export function withRecomputedPublishable(report) {
   if (!report.configuration || !report.results) return report;
   const configuration = {

@@ -1,9 +1,3 @@
-/**
- * Out-of-process isolated `autocannon` driver — spawns a dedicated Node child
- * process (optionally pinned via `taskset`) with a hard deadline so it never
- * blocks the orchestrator event loop or starves `/proc` telemetry sampling.
- */
-
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 

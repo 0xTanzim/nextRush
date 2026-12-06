@@ -1,5 +1,3 @@
-/** System information and byte formatting. */
-
 import { execSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
@@ -36,7 +34,6 @@ export function getSystemInfo() {
   };
 }
 
-/** Whether the `taskset` binary is available (Linux CPU pinning). */
 export function hasTaskset() {
   try {
     execSync('command -v taskset', { stdio: 'ignore' });
@@ -46,14 +43,6 @@ export function hasTaskset() {
   }
 }
 
-/**
- * Count the logical CPUs a `taskset -c` spec selects.
- *
- * Accepts the same forms taskset does: `2`, `0-3`, `0,2,4`, `0-1,4-5`.
- *
- * @param {string | null | undefined} spec
- * @returns {number | null} the CPU count, or null when the spec is absent/unparseable
- */
 export function countPinnedCpus(spec) {
   if (typeof spec !== 'string' || spec.trim() === '') return null;
 
@@ -71,20 +60,6 @@ export function countPinnedCpus(spec) {
   return total > 0 ? total : null;
 }
 
-/**
- * Load-generator thread count, capped to the CPUs it is actually pinned to.
- *
- * Thread count (a profile setting) and client pinning (a CLI flag) were chosen
- * independently, so a `standard` run pinned wrk's 4 threads onto 2 logical CPUs.
- * Measured on one unchanged raw-node process at 256 connections: 4 threads on
- * cores 0-1 gave 27,381 and 28,391 RPS, while a SINGLE thread on core 0 gave
- * 29,384 — the measuring instrument was contending with itself and adding
- * variance to every cell (audit F-25).
- *
- * @param {number} requested The profile's declared thread count.
- * @param {string | null} clientPinCores The `--client-pin` spec, if any.
- * @returns {{ threads: number, capped: boolean, pinnedCpus: number | null }}
- */
 export function resolveClientThreads(requested, clientPinCores) {
   const pinnedCpus = countPinnedCpus(clientPinCores);
   if (pinnedCpus === null || requested <= pinnedCpus) {
@@ -93,12 +68,6 @@ export function resolveClientThreads(requested, clientPinCores) {
   return { threads: pinnedCpus, capped: true, pinnedCpus };
 }
 
-/**
- * Host 1-minute load average at a point in time, or null off Linux/macOS.
- *
- * Recorded at run start so `derivePublishable` can refuse to stamp a comparison
- * publishable when it was measured on a busy machine (audit F-20).
- */
 export function hostLoadAverage() {
   const [oneMinute] = os.loadavg();
   return typeof oneMinute === 'number' && Number.isFinite(oneMinute)
@@ -106,7 +75,6 @@ export function hostLoadAverage() {
     : null;
 }
 
-/** Host state at one instant. Taken before the first server starts and again after the last one stops. */
 export function captureEnvironmentSnapshot() {
   const { governors, turboDisabled } = checkCpuGovernorAndTurbo();
   return {
@@ -117,7 +85,6 @@ export function captureEnvironmentSnapshot() {
   };
 }
 
-/** Expand a Linux CPU list (`0,4` or `0-3`) into sorted numeric CPU IDs. */
 export function expandCpuList(spec) {
   if (typeof spec !== 'string' || spec.trim() === '') return [];
   const cpus = new Set();
@@ -134,10 +101,6 @@ export function expandCpuList(spec) {
   return [...cpus].sort((a, b) => a - b);
 }
 
-/**
- * Group logical CPUs by physical core using Linux sysfs `thread_siblings_list`.
- * Returns an array of physical core groups (each sorted ascending by CPU ID).
- */
 export function readPhysicalCoreGroups() {
   if (process.platform !== 'linux') return [];
   const cpuDir = '/sys/devices/system/cpu';
@@ -161,18 +124,12 @@ export function readPhysicalCoreGroups() {
       const key = list.join(',');
       if (!groups.has(key)) groups.set(key, list);
     } catch {
-      // ignore offline or unreadable CPU
     }
   }
 
   return [...groups.values()].sort((a, b) => a[0] - b[0]);
 }
 
-/**
- * Allocate SMT-disjoint CPU pins: picks the primary logical CPU of distinct
- * physical cores for the server and the remaining physical cores for the client.
- * Never assigns SMT siblings of the same physical core to both sides.
- */
 export function allocateDisjointPins({ serverCount = 1 } = {}) {
   const groups = readPhysicalCoreGroups();
   if (groups.length >= serverCount + 1) {
@@ -199,7 +156,6 @@ export function allocateDisjointPins({ serverCount = 1 } = {}) {
   return { serverPin: null, clientPin: null, physicalCores: logical, logicalCpus: logical };
 }
 
-/** Check whether two CPU pin specs share any physical core (including SMT siblings). */
 export function pinsSharePhysicalCore(pinA, pinB) {
   const cpusA = new Set(expandCpuList(pinA));
   const cpusB = new Set(expandCpuList(pinB));
@@ -218,10 +174,6 @@ export function pinsSharePhysicalCore(pinA, pinB) {
   return false;
 }
 
-/**
- * Read Linux CPU scaling governor and Intel Turbo Boost status (zero sudo).
- * Returns pre-flight diagnostics so variance sources are always visible.
- */
 export function checkCpuGovernorAndTurbo() {
   const warnings = [];
   if (process.platform !== 'linux') {
@@ -239,7 +191,6 @@ export function checkCpuGovernorAndTurbo() {
       }
     }
   } catch {
-    // ignore
   }
 
   const governors = [...govSet];
@@ -259,7 +210,6 @@ export function checkCpuGovernorAndTurbo() {
         warnings.push('Intel Turbo Boost is active alongside powersave — thermal throttling may occur on sustained multi-run sweeps.');
       }
     } catch {
-      // ignore
     }
   }
 

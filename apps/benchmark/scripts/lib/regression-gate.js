@@ -28,17 +28,14 @@ function fingerprint(source, specs) {
   return result;
 }
 
-/** What must be identical for two throughput reports to be comparable. */
 export function throughputFingerprint(report) {
   return fingerprint({ ...(report.system ?? {}), tool: report.tool }, THROUGHPUT_FIELDS);
 }
 
-/** What must be identical for two allocation reports to be comparable. */
 export function allocFingerprint(report) {
   return fingerprint(report, ALLOC_FIELDS);
 }
 
-/** Every field that differs between two fingerprints, or is unrecorded where it is required. */
 export function diffFingerprints(baseline, latest) {
   const specs = FIELD_SPECS.get(baseline) ?? FIELD_SPECS.get(latest) ?? [];
   const mismatches = [];
@@ -58,7 +55,6 @@ export function formatMismatches(mismatches) {
   return mismatches.map((m) => `  ${m.field}: baseline ${m.baseline}, latest ${m.latest}`).join('\n');
 }
 
-/** A fraction in [0, 1]. Anything else throws, because NaN would make every `drop > tolerance` comparison false. */
 export function parseTolerance(raw, fallback) {
   if (raw === undefined) return fallback;
   const value = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN;

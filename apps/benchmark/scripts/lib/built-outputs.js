@@ -35,7 +35,6 @@ function findPackages(root) {
   return packages.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Newest mtime among files that ship in a build; tests and docs do not. */
 function newestSource(dir) {
   let newest = { path: '', mtime: 0 };
   for (const entry of readdirSync(dir)) {
@@ -52,7 +51,6 @@ function newestSource(dir) {
   return newest;
 }
 
-/** Packages whose source changed after their built entry point was written. */
 export function findStaleOutputs(packages) {
   const stale = [];
   for (const pkg of packages) {
@@ -64,7 +62,6 @@ export function findStaleOutputs(packages) {
   return stale;
 }
 
-/** Names declared as `workspace:` dependencies in a package manifest. */
 export function workspaceDependencyNames(manifestPath) {
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   return DEPENDENCY_FIELDS.flatMap((field) =>
@@ -74,7 +71,6 @@ export function workspaceDependencyNames(manifestPath) {
   );
 }
 
-/** Built workspace packages among `entryNames`, plus every built workspace package they depend on, transitively. */
 export function workspaceClosure(root, entryNames) {
   const byName = new Map(findPackages(root).map((pkg) => [pkg.name, pkg]));
   const closure = new Set();
@@ -91,11 +87,6 @@ export function workspaceClosure(root, entryNames) {
   return closure;
 }
 
-/**
- * Resolve built workspace packages and fail when one has no output. `only` restricts the check to
- * the named packages (and throws on a name that matches none, so a typo cannot check nothing).
- * A stale output is returned, not thrown: the caller decides whether it blocks.
- */
 export function assertBuiltOutputs(root, { only } = {}) {
   let packages = findPackages(root);
   if (only) {
@@ -119,10 +110,6 @@ export function assertBuiltOutputs(root, { only } = {}) {
   return { packages, stale: findStaleOutputs(packages) };
 }
 
-/**
- * The record a run stores to prove (or fail to prove) that the `dist/` it measured matches source.
- * Never throws: a missing build is recorded as `checked: false` so the publishable gate rejects it.
- */
 export function collectBuildFreshness(root, { entries } = {}) {
   try {
     const only = entries ? [...workspaceClosure(root, entries)] : undefined;

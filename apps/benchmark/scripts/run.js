@@ -215,14 +215,6 @@ try {
   process.exit(USAGE_EXIT_CODE);
 }
 
-// F-L06 / fix-benchmark-position-bias: `--shuffle` randomizes the STARTING
-// rotation offset once per invocation — it varies which absolute position
-// each framework begins in across separate runs, but does NOT by itself
-// counterbalance position within one reported comparison (a direct A/B
-// showed the framework measured first in an invocation scores materially
-// lower than the same framework measured later). `useRotation` below is what
-// actually counterbalances; `--rotate` forces it, and it defaults on for any
-// publishable, multi-run, multi-framework comparison.
 const shuffleOrder = args.shuffle === true;
 const diagnosticSaturation = args['diagnostic-saturation'] === true;
 if (shuffleOrder && frameworkIds.length > 1) {
@@ -322,7 +314,6 @@ async function main() {
     logWarn('This profile is NOT publishable — use --profile full for numbers that leave the repo.');
   }
 
-  // Fairness integrity gate: servers must return identical bodies/statuses first.
   let parityOutcome;
   if (skipValidate) {
     parityOutcome = { validated: false, passed: false, skippedReason: '--no-validate was passed', failures: [], backlog: null };
@@ -357,10 +348,6 @@ async function main() {
     log(`ℹ Aligning runs ${profile.runs} → ${runs} for exact position balance across ${frameworkIds.length} frameworks.`, 'dim');
   }
 
-  // F-25: thread count is a profile setting and client pinning is a CLI flag, so
-  // they were chosen independently and a `standard` run put wrk's 4 threads on 2
-  // pinned CPUs. Oversubscribing the measuring instrument adds variance to every
-  // cell — measured: 1 thread on 1 core beat 4 threads on 2.
   const { threads: clientThreads, capped: threadsCapped, pinnedCpus } = resolveClientThreads(
     profile.threads,
     clientPinCores
@@ -373,13 +360,6 @@ async function main() {
     );
   }
 
-  // `fix-benchmark-position-bias`: a direct A/B showed the framework measured
-  // FIRST in an invocation scores materially lower than the same framework
-  // measured later, reversible by swapping which one goes first. A fixed
-  // order therefore cannot back a cross-framework ranking. Rotation
-  // counterbalances it by restarting every framework once per repeat and
-  // rotating who goes first — the correct default whenever a result might be
-  // read as a ranking (more than one framework, more than one repeat).
   const rotationRequested = args.rotate === true;
   const useRotation = frameworkIds.length > 1 && runs > 1 && (rotationRequested || profile.publishable);
   log(
@@ -453,8 +433,6 @@ async function main() {
     threads: clientThreads,
     threadsRequested: profile.threads,
     clientPinnedCpus: pinnedCpus,
-    // Recorded so `derivePublishable` can refuse a comparison measured on a busy
-    // host, and so a reader can judge the run's conditions (audit F-20).
     hostLoadAvgAtStart: environmentStart.hostLoadAvg,
     warmupDuration: profile.warmupDuration,
     scenarioWarmupDuration: profile.scenarioWarmupDuration,
@@ -468,8 +446,6 @@ async function main() {
     order: shuffleOrder ? 'shuffled' : 'fixed',
     parity: parityOutcome,
     scenarios: scenarios.map((s) => s.id),
-    // A scenario measured below the declared ladder (see maxConnections) must say
-    // so in the artifact — otherwise a missing cell reads as a failed measurement.
     scenarioConnectionCaps: Object.fromEntries(
       scenarios.filter((s) => typeof s.maxConnections === 'number').map((s) => [s.id, s.maxConnections])
     ),

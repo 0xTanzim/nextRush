@@ -1,5 +1,3 @@
-/** Shared fixtures for the publishable-gate tests. Not a test file: the runner globs `*.test.js` only. */
-
 export const COMPLIANT_EVIDENCE = Object.freeze({
   profile: 'full',
   profilePublishable: true,
@@ -9,7 +7,6 @@ export const COMPLIANT_EVIDENCE = Object.freeze({
   buildFreshness: Object.freeze({ checked: true, packageCount: 10, staleCount: 0, stale: Object.freeze([]) }),
 });
 
-/** A configuration that satisfies every publishability criterion; override one field to break one rule. */
 export function makePublishableConfig(overrides = {}) {
   return {
     runs: 3,

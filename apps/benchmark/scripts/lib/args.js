@@ -22,7 +22,6 @@ function editDistance(a, b) {
   return previous[b.length];
 }
 
-/** The candidate within two edits of `input`, or null when nothing is close enough to be a typo. */
 export function suggestClosest(input, candidates) {
   let best = null;
   let bestDistance = MAX_SUGGESTION_DISTANCE + 1;
@@ -98,15 +97,10 @@ function parseStrict(argv, { values = [], booleans = [] }) {
   return args;
 }
 
-/**
- * Without `spec` the parser is lenient (legacy scripts). With `spec = { values, booleans }` every flag
- * must be declared: unknown flags, missing values, values on switches and stray arguments throw.
- */
 export function parseArgs(argv = process.argv.slice(2), spec) {
   return spec ? parseStrict(argv, spec) : parseLenient(argv);
 }
 
-/** Strict parse for a CLI entry point: a usage error prints one line to stderr and exits 2 before any work starts. */
 export function parseArgsOrExit(spec, argv = process.argv.slice(2)) {
   try {
     return parseArgs(argv, spec);

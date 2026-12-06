@@ -1,5 +1,3 @@
-/** Unit tests for lib/stats.js — run via `node --test`. */
-
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -23,13 +21,12 @@ test('computeStats: single value has zero stddev and cv', () => {
 });
 
 test('computeStats: known sample stddev (Bessel-corrected)', () => {
-  // values 10,20,30 → mean 20, sample stddev = 10
   const s = computeStats([10, 20, 30]);
   assert.equal(s.mean, 20);
   assert.equal(s.stddev, 10);
   assert.equal(s.min, 10);
   assert.equal(s.max, 30);
-  assert.equal(s.cv, 50); // 10/20 * 100
+  assert.equal(s.cv, 50);
 });
 
 test('isInvalidRun: success scenario with non-2xx is invalid', () => {
@@ -48,7 +45,7 @@ test('filterValidRuns: excludes invalid runs and flags state', () => {
   const scenario = { expectStatus: 200 };
   const runs = [
     { rps: 100, errors: { nonOk: 0 } },
-    { rps: 999, errors: { nonOk: 3 } }, // invalid — must be excluded
+    { rps: 999, errors: { nonOk: 3 } },
     { rps: 110, errors: { nonOk: 0 } },
   ];
   const { valid, anyInvalid, allInvalid } = filterValidRuns(scenario, runs);

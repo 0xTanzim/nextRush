@@ -1,8 +1,3 @@
-/**
- * `k6` (Grafana k6 load testing engine) driver — generates a run-scoped script,
- * executes under `taskset` with a hard timeout, and parses `--summary-export` JSON.
- */
-
 import { execSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -154,7 +149,6 @@ export async function runK6({
     try {
       if (readdirSync(genDir).length === 0) rmSync(genDir, { recursive: true, force: true });
     } catch {
-      // ignore cleanup race
     }
   }
 }

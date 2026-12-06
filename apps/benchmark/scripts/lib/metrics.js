@@ -1,20 +1,13 @@
-/**
- * Process metrics: RSS + CPU sampling from /proc (Linux), and pure analyzers.
- * The pure analyzers (memory/gc/cpu) are unit-tested in __tests__/metrics.test.js.
- */
-
 import { readFile } from 'node:fs/promises';
 
 import { logWarn } from './logging.js';
 import { formatBytes } from './system.js';
 
-/** Linux USER_HZ — clock ticks per second for /proc utime+stime accounting. */
 const USER_HZ = 100;
 
 const UTIME_FIELD_AFTER_COMM = 11;
 const STIME_FIELD_AFTER_COMM = 12;
 
-/** utime and stime ticks from `/proc/<pid>/stat`, or null when malformed. The name is the only field that can hold spaces or parentheses, so split after the last `)`. */
 export function parseProcStatTicks(statText) {
   const closeParen = statText.lastIndexOf(')');
   if (closeParen < 0) return null;
@@ -51,7 +44,6 @@ export function startMetricsSampling(pid, intervalMs = 1000) {
 
       samples.push({ timestamp: Date.now(), rss, cpuTicks: parsed.ticks });
     } catch {
-      // Process may have died between samples.
     } finally {
       inFlight = false;
     }
@@ -82,10 +74,6 @@ export function analyzeMemorySamples(samples) {
   };
 }
 
-/**
- * Derive CPU utilization (%) from consecutive tick samples (audit F-L01).
- * pct = (Δticks / USER_HZ) / Δseconds * 100. Reported avg + peak across the window.
- */
 export function analyzeCpuSamples(samples, hz = USER_HZ) {
   if (samples.length < 2) return { cpuAvgPct: 0, cpuMaxPct: 0, samples: samples.length };
 
@@ -119,29 +107,8 @@ export function analyzeGcEvents(events) {
   };
 }
 
-/**
- * Minimum share of the sampling window that must actually be covered before
- * CPU/RSS aggregates are treated as describing the load rather than the gaps
- * between it.
- */
 export const MIN_SAMPLE_COVERAGE_PCT = 80;
 
-/**
- * How much of its own wall-clock window the sampler actually observed.
- *
- * A `setInterval` sampler in a process that also runs a blocking child cannot
- * fire while that child runs. Before `runWrk` became async, the sampler only ever
- * fired during the idle pauses between tests — 65 samples where ~2,370 were due —
- * so every reported CPU/RSS figure described an idle server while looking exactly
- * like a valid measurement (audit F-19). Coverage is self-contained: it compares
- * the samples actually taken against the number the observed span should have
- * produced, so it needs no external clock and catches the failure whatever its
- * cause (blocking child, event-loop stall, process stopped early).
- *
- * @param {Array<{ timestamp: number }>} samples
- * @param {number} intervalMs The interval the sampler was configured with.
- * @returns {{ samples: number, spanMs: number, expectedSamples: number, coveragePct: number, starved: boolean }}
- */
 export function analyzeSampleCoverage(samples, intervalMs) {
   if (samples.length < 2 || !(intervalMs > 0)) {
     return { samples: samples.length, spanMs: 0, expectedSamples: 0, coveragePct: 0, starved: true };

@@ -1,7 +1,3 @@
-/**
- * Regressions for the reporting-honesty fixes (audit F-20, F-21b, F-22, F-23).
- */
-
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -13,7 +9,6 @@ import { FRAMEWORK_DEVIATIONS, deviationsFor } from '../../../config/deviations.
 import { FRAMEWORKS } from '../../../config/frameworks.js';
 import { SERVERS_DIR } from '../paths.js';
 
-/** One cell's worth of persisted stats. */
 const cell = (mean, stddev = 0) => ({
   connections: 0,
   runs: [{ rps: mean, errors: {}, latency: { p50: '1ms', p99: '2ms' } }],
@@ -22,10 +17,6 @@ const cell = (mean, stddev = 0) => ({
   latency: { p50: '1ms', p99: '2ms' },
 });
 
-/**
- * A report where `large-post` exists only at 1c — the shape that made the
- * denominator count points no framework could score.
- */
 function reportWithCappedScenario() {
   const frameworks = ['raw-node', 'nextrush-v4'];
   const results = {};
@@ -71,8 +62,6 @@ test('F-21b: maxPoints counts only cells that exist, not declared cardinality', 
   const scoreboard = buildScoreboard(reportWithCappedScenario());
   const { likeForLike } = scoreboard.overall;
 
-  // Headline levels are 64 and 256; large-post has neither, so 1 scenario x
-  // 2 levels x 2 frameworks = 4 points, NOT 2 x 2 x 2 = 8.
   assert.equal(likeForLike.maxPoints, 4);
   assert.equal(likeForLike.scenarioCount, 1);
   assert.equal(likeForLike.declaredScenarioCount, 2);
@@ -103,9 +92,6 @@ test('F-22: measurement position is reported and flagged unbalanced when runs ar
 
   assert.equal(unbalanced.balanced, false);
   assert.equal(unbalanced.frameworkCount, 6);
-  // The published run's real shape: 'c' rotates into positions 2,1,0 (mean 1.0)
-  // while 'f' sits at 5,4,3 (mean 4.0) — a 3-slot spread, not the ±1 the old
-  // docstring claimed.
   assert.equal(unbalanced.spread, 3);
   assert.equal(unbalanced.rows.find((r) => r.fwId === 'c').meanPosition, 1);
   assert.equal(unbalanced.rows.find((r) => r.fwId === 'f').meanPosition, 4);
@@ -185,8 +171,6 @@ test('F-20: adjacent orderings inside combined stddev are reported as unresolved
 
 test('F-23: every framework under test has a deviation declaration', () => {
   for (const id of Object.keys(FRAMEWORKS)) {
-    // A stock server legitimately declares none; the key must still be a known
-    // shape so a new server cannot be added with no disclosure decision made.
     assert.ok(Array.isArray(deviationsFor(id)), `${id} must resolve to a deviation list`);
   }
 });
@@ -207,8 +191,6 @@ test('F-23: declared deviations carry a direction and a reason', () => {
 });
 
 test('F-23: known server-side deviations are actually declared', () => {
-  // Guards the disclosure against drifting behind the servers: each pattern below
-  // is a real deviation present in a server file, and must have a declaration.
   const expectations = [
     ['express', "app.set('etag', false)", /etag/i],
     ['express', "app.disable('x-powered-by')", /x-powered-by/i],

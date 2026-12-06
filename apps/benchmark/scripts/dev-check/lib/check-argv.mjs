@@ -5,7 +5,6 @@ export const RUNTIMES = ['bun', 'node', 'deno'];
 
 const FLAGS = { values: ['rt', 'entry'], booleans: ['built'] };
 
-/** Split argv into stage names and flags, rejecting anything unknown. Throws UsageError. */
 export function parseCheckArgv(argv) {
   const stages = [];
   const flagTokens = [];

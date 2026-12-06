@@ -5,12 +5,6 @@ function isMetricLeaf(value) {
   return value !== null && typeof value === 'object' && typeof value.mean === 'number';
 }
 
-/**
- * @param {object} baseline
- * @param {object} latest
- * @param {{ tolerance: number }} options Fractional tolerance (0.05 = 5%).
- * @returns {{ regressions: string[], compared: number }} `compared` counts the metric leaves present on both sides.
- */
 export function compareAllocReports(baseline, latest, { tolerance }) {
   const regressions = [];
   let compared = 0;
@@ -43,7 +37,6 @@ export function findAllocRegressions(baseline, latest, options) {
   return compareAllocReports(baseline, latest, options).regressions;
 }
 
-/** Newest `<resultsDir>/<harness>-<timestamp>/<harness>.json`, the layout the alloc harnesses write. */
 export function resolveLatestHarnessFile(resultsDir, harness) {
   const prefix = `${harness}-`;
   const candidates = existsSync(resultsDir)

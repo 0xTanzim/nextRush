@@ -1,8 +1,3 @@
-/**
- * `oha` (Rust HTTP load generator) driver — executes out-of-process with
- * `--no-tui --output-format json` and normalizes into DriverResult.
- */
-
 import { execSync } from 'node:child_process';
 
 import { execDetached } from '../process-supervisor.js';

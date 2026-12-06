@@ -115,7 +115,7 @@ test('a fixed-order multi-framework run is rejected on position control', () => 
 });
 
 test('a multi-framework run with no recorded position control is rejected, not silently passed', () => {
-  const config = makeConfig(); // no positionControl field at all
+  const config = makeConfig();
   const outcome = derivePublishable(config, multiFrameworkResults());
 
   assert.equal(outcome.publishable, false);
@@ -123,9 +123,6 @@ test('a multi-framework run with no recorded position control is rejected, not s
 });
 
 test('a rotated multi-framework run is not rejected on position control', () => {
-  // `runs` must be a multiple of the measured framework count (2 here), otherwise
-  // rotation cannot balance measurement position and the run is rejected on that
-  // separate criterion instead — see the position-balance test below (audit F-22).
   const config = makeConfig({ positionControl: 'rotated', runs: 4 });
   const outcome = derivePublishable(config, multiFrameworkResults());
 
@@ -154,15 +151,11 @@ test('a framework entry with .error does not count toward the multi-framework th
     fastify: { error: 'failed to start' },
   };
   const outcome = derivePublishable(config, results);
-  // Only one framework actually measured -> exempt from position-control.
   assert.equal(outcome.publishable, true);
 });
 
 test('countSocketTimeouts correctly sums timeouts from an autocannon-shaped results tree (errors.timeout, singular)', () => {
   const config = makeConfig();
-  // autocannon's adapter mirrors `timeouts` (plural) into `timeout` (singular)
-  // — this fixture exercises the reader against that mirrored shape directly,
-  // rather than only the wrk shape resultsWithTimeouts() already produces.
   const results = {
     'raw-node': {
       scenarios: {

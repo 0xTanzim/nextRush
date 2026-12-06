@@ -1,9 +1,3 @@
-/**
- * Live-run integration test: spawns run.js against a real server and asserts the recorded
- * configuration. Never part of `pnpm test` (CI runs that) because it starts a real benchmark;
- * run it with `pnpm test:integration`. All output goes to a throwaway --results-dir, and the
- * test fails if the real results/ directory changed.
- */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';

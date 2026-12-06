@@ -1,5 +1,3 @@
-/** Per-scenario podium tables, charts, and the cross-scenario latency view. */
-
 import {
   LINE_PALETTE,
   concurrencyScalingChart,
@@ -9,14 +7,6 @@ import {
 } from './charts.js';
 import { delta, fairnessTag, int, medal, rps, table } from './format.js';
 
-/**
- * Text-table legend for `concurrencyScalingChart`, in the palette's own order.
- *
- * The chart intentionally contains no in-plot framework labels: labels collide
- * when series converge and clip at the plot boundary. This table is the
- * guaranteed-visible mapping from color to framework, including viewers that
- * do not render Mermaid.
- */
 function scalingLegend(scoreboard, scenarioId) {
   const series = scoreboard.frameworks.filter((fw) =>
     scoreboard.connections.some((conn) => scoreboard.cells[fw.id]?.[scenarioId]?.[conn])
