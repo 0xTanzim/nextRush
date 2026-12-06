@@ -148,7 +148,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 049 | [`@nextrush/adapter-nextjs` — callable-and-destructurable route-handler set, one shared engine per app + options](runtime-adapters/049-nextjs-callable-handler.md) | Approved |
 | 050 | [Route handlers and class controllers settle their returned value into the response](runtime-adapters/050-handler-return-settlement.md) | Approved |
 | 054 | [First-Class HTTP `QUERY` Method (RFC 10008) Support](runtime-adapters/054-http-query-method.md) | Implemented — see ADR-0040 |
-| 055 | [Multi-Runtime Telemetry, OpenTelemetry & Sampled Profiling](runtime-adapters/055-telemetry-otel-and-multi-runtime-profiling.md) | Approved — see ADR-0041 |
+| 055 | [Multi-Runtime Telemetry, OpenTelemetry & Sampled Profiling](runtime-adapters/055-telemetry-otel-and-multi-runtime-profiling.md) | Approved — M-01..M-05 implemented, M-06 in progress (see ADR-0041) |
 
 ### Developer tooling
 

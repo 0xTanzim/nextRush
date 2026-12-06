@@ -10,44 +10,26 @@ import { methodToId, type HandlerEntry } from './segment-trie';
 
 export const MAX_DENSE_ROUTE_ID = 65534;
 
-export interface RouteDescriptor {
-  readonly id: number;
-  readonly method: HttpMethod;
-  readonly pattern: string;
-}
-
 export interface RouteIdTable {
   nextId: number;
-  readonly entries: RouteDescriptor[];
 }
 
 export function createRouteIdTable(): RouteIdTable {
-  return {
-    nextId: 2,
-    entries: [],
-  };
+  return { nextId: 2 };
 }
 
 export function allocRouteId(
   table: RouteIdTable | undefined,
-  method: HttpMethod,
-  pattern: string
+  _method: HttpMethod,
+  _pattern: string
 ): number {
-  if (table === undefined) {
-    return UNMATCHED_ROUTE_ID;
-  }
-  if (table.nextId > MAX_DENSE_ROUTE_ID) {
-    return DYNAMIC_OVERFLOW_ROUTE_ID;
-  }
-  const id = table.nextId++;
-  table.entries.push({ id, method, pattern });
-  return id;
+  if (table === undefined) return UNMATCHED_ROUTE_ID;
+  if (table.nextId > MAX_DENSE_ROUTE_ID) return DYNAMIC_OVERFLOW_ROUTE_ID;
+  return table.nextId++;
 }
 
 export function resetRouteIdTable(table: RouteIdTable | undefined): void {
-  if (table === undefined) return;
-  table.nextId = 2;
-  table.entries.length = 0;
+  if (table !== undefined) table.nextId = 2;
 }
 
 export function notifyRouteMatched(

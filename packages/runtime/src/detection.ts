@@ -144,28 +144,6 @@ function probeCapabilities(): RuntimeCapabilities {
  * @param runtime - The runtime to describe.
  * @returns The capability matrix for that runtime.
  */
-interface ExtraCaps {
-  sharedArrayBuffer: boolean;
-  diagnosticsChannel: boolean;
-  eventLoopDelay: boolean;
-  v8Profiler: boolean;
-  jscProfiler: boolean;
-  denoMemory: boolean;
-  nativeOtelEnv: boolean;
-  highResMonotonicClock: boolean;
-}
-
-const EDGE_EXTRA_CAPS: ExtraCaps = {
-  sharedArrayBuffer: false,
-  diagnosticsChannel: false,
-  eventLoopDelay: false,
-  v8Profiler: false,
-  jscProfiler: false,
-  denoMemory: false,
-  nativeOtelEnv: false,
-  highResMonotonicClock: false,
-};
-
 function buildCaps(
   nodeStreams: boolean,
   fileSystem: boolean,
@@ -173,7 +151,7 @@ function buildCaps(
   secureServing: boolean,
   http2: boolean,
   rawRequestTarget: boolean,
-  extra: ExtraCaps
+  mask: number
 ): RuntimeCapabilities {
   return {
     nodeStreams,
@@ -186,61 +164,31 @@ function buildCaps(
     secureServing,
     http2,
     rawRequestTarget,
-    sharedArrayBuffer: extra.sharedArrayBuffer,
-    diagnosticsChannel: extra.diagnosticsChannel,
-    eventLoopDelay: extra.eventLoopDelay,
-    v8Profiler: extra.v8Profiler,
-    jscProfiler: extra.jscProfiler,
-    denoMemory: extra.denoMemory,
-    nativeOtelEnv: extra.nativeOtelEnv,
-    highResMonotonicClock: extra.highResMonotonicClock,
+    sharedArrayBuffer: (mask & 1) !== 0,
+    diagnosticsChannel: (mask & 2) !== 0,
+    eventLoopDelay: (mask & 4) !== 0,
+    v8Profiler: (mask & 8) !== 0,
+    jscProfiler: (mask & 16) !== 0,
+    denoMemory: (mask & 32) !== 0,
+    nativeOtelEnv: (mask & 64) !== 0,
+    highResMonotonicClock: (mask & 128) !== 0,
   };
 }
 
 export function capabilitiesFor(runtime: Runtime): RuntimeCapabilities {
   switch (runtime) {
     case 'node':
-      return buildCaps(true, true, true, true, true, true, {
-        sharedArrayBuffer: true,
-        diagnosticsChannel: true,
-        eventLoopDelay: true,
-        v8Profiler: true,
-        jscProfiler: false,
-        denoMemory: false,
-        nativeOtelEnv: false,
-        highResMonotonicClock: true,
-      });
+      return buildCaps(true, true, true, true, true, true, 1 | 2 | 4 | 8 | 128);
     case 'bun':
-      return buildCaps(true, true, true, true, false, false, {
-        sharedArrayBuffer: true,
-        diagnosticsChannel: true,
-        eventLoopDelay: false,
-        v8Profiler: false,
-        jscProfiler: true,
-        denoMemory: false,
-        nativeOtelEnv: false,
-        highResMonotonicClock: true,
-      });
+      return buildCaps(true, true, true, true, false, false, 1 | 2 | 16 | 128);
     case 'deno':
-      return buildCaps(false, true, true, true, true, true, {
-        sharedArrayBuffer: true,
-        diagnosticsChannel: true,
-        eventLoopDelay: false,
-        v8Profiler: true,
-        jscProfiler: false,
-        denoMemory: true,
-        nativeOtelEnv: true,
-        highResMonotonicClock: true,
-      });
+      return buildCaps(false, true, true, true, true, true, 1 | 2 | 8 | 32 | 64 | 128);
     case 'deno-deploy':
-      return buildCaps(false, false, false, false, false, false, {
-        ...EDGE_EXTRA_CAPS,
-        nativeOtelEnv: true,
-      });
+      return buildCaps(false, false, false, false, false, false, 64);
     case 'cloudflare-workers':
     case 'vercel-edge':
     case 'edge':
-      return buildCaps(false, false, false, false, false, false, EDGE_EXTRA_CAPS);
+      return buildCaps(false, false, false, false, false, false, 0);
     default:
       return probeCapabilities();
   }

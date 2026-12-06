@@ -7,9 +7,18 @@ import {
   type Middleware,
   type TelemetryObserver,
 } from '@nextrush/types';
-import type { ApplicationPipelineState } from './application-pipeline';
-import { composePipeline } from './middleware';
-import { rejectSyncError } from './middleware-fastpaths';
+
+export interface CoreCompilerHelpers<TState extends { readonly isProduction: boolean }> {
+  readonly skipOnBodylessSymbol: symbol;
+  readonly handleError: (state: TState, error: unknown, ctx: Context) => Promise<void>;
+  readonly isDirectRouter: (mw: Middleware | undefined) => boolean;
+  readonly composePipeline: (
+    middleware: Middleware[],
+    warnDoubleResponse: boolean,
+    terminalLast: boolean
+  ) => (ctx: Context) => Promise<void>;
+  readonly rejectSyncError: (error: unknown) => Promise<never>;
+}
 
 export interface StreamTelemetryBridge {
   readonly observer: TelemetryObserver;
@@ -61,7 +70,8 @@ function resolveMiddlewareName(mw: Middleware, index: number): string {
 function wrapMiddlewareForTelemetry(
   mw: Middleware,
   name: string,
-  observer: TelemetryObserver
+  observer: TelemetryObserver,
+  rejectSyncError: (error: unknown) => Promise<never>
 ): Middleware {
   if (observer.onStageStart === undefined && observer.onStageEnd === undefined) {
     return mw;
@@ -104,7 +114,8 @@ function wrapMiddlewareForTelemetry(
 function instrumentStack(
   stack: Middleware[],
   root: Middleware | undefined,
-  observer: TelemetryObserver
+  observer: TelemetryObserver,
+  rejectSyncError: (error: unknown) => Promise<never>
 ): Middleware[] {
   if (observer.onStageStart === undefined && observer.onStageEnd === undefined) {
     return stack;
@@ -112,32 +123,34 @@ function instrumentStack(
   const out: Middleware[] = new Array<Middleware>(stack.length);
   for (let i = 0; i < stack.length; i++) {
     const mw = stack[i];
-    if (mw === undefined || mw === root) {
-      out[i] = mw!;
+    if (mw === undefined) {
+      continue;
+    }
+    if (mw === root) {
+      out[i] = mw;
     } else {
-      out[i] = wrapMiddlewareForTelemetry(mw, resolveMiddlewareName(mw, i), observer);
+      out[i] = wrapMiddlewareForTelemetry(mw, resolveMiddlewareName(mw, i), observer, rejectSyncError);
     }
   }
   return out;
 }
 
-function compileInstrumentedStack(
+function compileInstrumentedStack<TState extends { readonly isProduction: boolean }>(
   stack: Middleware[],
   root: Middleware | undefined,
   warnDoubleResponse: boolean,
-  state: ApplicationPipelineState,
+  state: TState,
   observer: TelemetryObserver,
-  handleError: (state: ApplicationPipelineState, error: unknown, ctx: Context) => Promise<void>,
-  isDirectRouter: (mw: Middleware | undefined) => boolean
+  helpers: CoreCompilerHelpers<TState>
 ): (ctx: Context) => Promise<void> {
-  const wrappedStack = instrumentStack(stack, root, observer);
+  const wrappedStack = instrumentStack(stack, root, observer, helpers.rejectSyncError);
   const terminalLast =
     root !== undefined &&
     wrappedStack.length > 0 &&
     wrappedStack[wrappedStack.length - 1] === root &&
-    isDirectRouter(root);
+    helpers.isDirectRouter(root);
 
-  const fn = composePipeline(wrappedStack, warnDoubleResponse, terminalLast);
+  const fn = helpers.composePipeline(wrappedStack, warnDoubleResponse, terminalLast);
 
   return (ctx: Context): Promise<void> => {
     const ingressMs = (ctx as unknown as Partial<Record<symbol, number>>)[INGRESS_TIME_KEY];
@@ -156,15 +169,14 @@ function compileInstrumentedStack(
 
     let finalized = false;
     const signal = ctx.signal;
-
-    const cleanupSignal = (): void => {
-      signal.removeEventListener('abort', onAbort);
-    };
+    let abortAttached = false;
 
     const finalizeOnce = (aborted: boolean, error?: unknown): void => {
       if (finalized) return;
       finalized = true;
-      cleanupSignal();
+      if (abortAttached) {
+        signal.removeEventListener('abort', onAbort);
+      }
       if (bridge.owned && !aborted && error === undefined) {
         return;
       }
@@ -178,12 +190,6 @@ function compileInstrumentedStack(
       }
     };
 
-    if (signal.aborted) {
-      onAbort();
-    } else {
-      signal.addEventListener('abort', onAbort, { once: true });
-    }
-
     try {
       const res = fn(ctx) as unknown;
       if (
@@ -191,8 +197,15 @@ function compileInstrumentedStack(
         res === undefined ||
         typeof (res as PromiseLike<void>).then !== 'function'
       ) {
-        finalizeOnce(false);
+        finalizeOnce(signal.aborted);
         return RESOLVED_PROMISE;
+      }
+
+      if (signal.aborted) {
+        onAbort();
+      } else {
+        abortAttached = true;
+        signal.addEventListener('abort', onAbort, { once: true });
       }
 
       return (res as Promise<void>).then(
@@ -200,43 +213,41 @@ function compileInstrumentedStack(
           finalizeOnce(false);
         },
         (err: unknown) => {
-          return handleError(state, err, ctx).then(
+          return helpers.handleError(state, err, ctx).then(
             () => {
               finalizeOnce(false, err);
             },
             (rethrowErr: unknown) => {
               finalizeOnce(false, rethrowErr);
-              return rejectSyncError(rethrowErr);
+              return helpers.rejectSyncError(rethrowErr);
             }
           );
         }
       );
     } catch (err: unknown) {
-      return handleError(state, err, ctx).then(
+      return helpers.handleError(state, err, ctx).then(
         () => {
           finalizeOnce(false, err);
         },
         (rethrowErr: unknown) => {
           finalizeOnce(false, rethrowErr);
-          return rejectSyncError(rethrowErr);
+          return helpers.rejectSyncError(rethrowErr);
         }
       );
     }
   };
 }
 
-export function compileInstrumentedApplicationCallback(
+export function compileInstrumentedApplicationCallback<TState extends { readonly isProduction: boolean }>(
   middlewareStack: Middleware[],
   rootRoutesMiddleware: Middleware | undefined,
-  state: ApplicationPipelineState,
+  state: TState,
   observer: TelemetryObserver,
-  skipOnBodylessSymbol: symbol,
-  handleError: (state: ApplicationPipelineState, error: unknown, ctx: Context) => Promise<void>,
-  isDirectRouter: (mw: Middleware | undefined) => boolean
+  helpers: CoreCompilerHelpers<TState>
 ): (ctx: Context) => Promise<void> {
   const warnDoubleResponse = !state.isProduction;
   const bodylessStack = middlewareStack.filter(
-    (mw) => (mw as unknown as Record<symbol, boolean | undefined>)[skipOnBodylessSymbol] !== true
+    (mw) => (mw as unknown as Record<symbol, boolean | undefined>)[helpers.skipOnBodylessSymbol] !== true
   );
 
   const fullRunner = compileInstrumentedStack(
@@ -245,8 +256,7 @@ export function compileInstrumentedApplicationCallback(
     warnDoubleResponse,
     state,
     observer,
-    handleError,
-    isDirectRouter
+    helpers
   );
   if (bodylessStack.length === middlewareStack.length) {
     return fullRunner;
@@ -258,8 +268,7 @@ export function compileInstrumentedApplicationCallback(
     warnDoubleResponse,
     state,
     observer,
-    handleError,
-    isDirectRouter
+    helpers
   );
   return (ctx: Context): Promise<void> => {
     const m = ctx.method;

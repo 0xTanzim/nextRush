@@ -48,7 +48,10 @@
     }
   },
   "devDependencies": {
+    "@nextrush/class": "workspace:*",
     "@nextrush/cls": "workspace:*",
+    "@nextrush/core": "workspace:*",
+    "@nextrush/router": "workspace:*",
     "@types/node": "catalog:node",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"

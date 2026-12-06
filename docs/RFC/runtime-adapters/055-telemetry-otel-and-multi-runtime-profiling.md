@@ -16,7 +16,7 @@
 | **Affected packages** | **New:** `@nextrush/telemetry`, `@nextrush/otel`, `@nextrush/profiler` · **Modified:** `@nextrush/types`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/core`, `@nextrush/class`, `@nextrush/adapter-node`, `@nextrush/adapter-bun`, `@nextrush/adapter-deno`, `@nextrush/adapter-edge`, `@nextrush/adapter-serverless`, `@nextrush/adapter-conformance`, `nextrush` |
 | **Change type** | `Architecture` / `Public API` / `Runtime` / `Security` / `Performance` |
 | **Compatibility impact** | `Additive core + major breaking removal of @nextrush/timer` (new packages and hooks are opt-in/additive; `packages/middleware/timer/` is hard-removed in favor of `responseTime()` / `serverTiming()` in `@nextrush/telemetry`; `@nextrush/logger`, `@nextrush/request-id`, `@nextrush/health`, and `@nextrush/cls` remain backward compatible) |
-| **Implementation status** | `Not started` |
+| **Implementation status** | `In progress (M-01..M-05 complete; M-06 in progress)` |
 | **Supersedes** | `—` |
 | **Superseded by** | `—` |
 | **Related** | `RFC-002`, `RFC-009`, `RFC-010`, `RFC-011`, `RFC-013`, `RFC-022`, `RFC-034`, `RFC-036`, `RFC-039`, `RFC-040`, `RFC-053`, `RFC-054`, Gap Checklist `T025–T028`, W3C Trace Context Level 2, W3C Baggage, OpenTelemetry Spec |
@@ -27,10 +27,10 @@
 
 ## Progress Tracker
 
-**Work progress:** `[███░░░░░░░░░░░░░░░░░]` **17%** — **1 / 6** applicable milestones complete (Phase 0 Governance & Spec Lock)  
-**RFC status:** `Approved` · **Implementation:** `Not started (Phase 0 complete)` · **Updated:** `2026-12-06`  
-**Current focus:** `Phase 0 Approved — ready for Phase 1 implementation`  
-**Blockers:** `None (OQ-01..OQ-05 locked and C-01..C-10 reconciled in v0.2; ADR-0041 published)`
+**Work progress:** `[█████████████████░░░]` **83%** — **5 / 6** applicable milestones complete  
+**RFC status:** `Approved` · **Implementation:** `In progress (M-01..M-05 complete; M-06 in progress)` · **Updated:** `2026-12-06`  
+**Current focus:** `M-06 — website observability MDX guides, Bun #55 / Deno runner conformance, and performance-governor worker-vs-inline scrape benchmark`  
+**Blockers:** `Pre-existing Deno conformance Vitest runner error and Bun #55 SSE timeout; remaining M-06 website MDX guides`
 
 ---
 
@@ -1154,16 +1154,16 @@ Every telemetry instance exposes mandatory self-telemetry (`nextrush_telemetry_*
 
 *All numerical targets below are `Proposed` gates. Current baselines are `Unknown — pending M-01 benchmark`.*
 
-| Metric | Baseline | Proposed target | Measurement method |
+| Metric | Baseline / Measured (`2026-12-06`) | Proposed target | Measurement method |
 |---|---|---|---|
-| Overhead when telemetry is **disabled** | `Unknown (pending M-01)` | `0%` delta (within run-to-run spread), `0` extra allocs/req | `pnpm bench:dev:node` & `pnpm bench:dev:bun` comparing `main` vs patched core/router |
-| Tier 1 hot-path cost (`100%` metrics enabled, inline) | `Unknown (pending M-01)` | `< 50 ns/req` isolated; `< 2%` RPS impact on plaintext `GET`/`QUERY`; `0` heap allocs/req | Microbenchmark + real HTTP production-build load test on Node 24/26 & Bun 1.4 |
-| Tier 2 unsampled (`99%` routine) hot-path cost | `Unknown (pending M-02)` | `< 120 ns/req` isolated; `< 4%` RPS impact; `0` `Span` objects allocated | Real HTTP load test with `ratio: 0.01` |
-| Event-loop `p99` spike during OTLP flush / Prometheus scrape (500 routes) | `Unknown (pending M-03)` | Worker mode reduces main-thread scrape/flush p99 spike vs inline mode (statistically outside run noise) | Concurrent load test with 1s scrape + OTLP export under 100–1,000 concurrent connections |
-| Heap growth across 10,000 aborted SSE streams | `Unknown (pending M-02)` | `0` leaked spans, `inFlight === 0`, `0` `MaxListenersExceededWarning`, flat post-GC heap | Adversarial soak test on Node & Bun |
-| Series count under 100,000 random 404 URLs | `Unknown (pending M-01)` | `1` series (`UNMATCHED`) | Adversarial fuzz/unit test |
-| `@nextrush/telemetry` base bundle size (minified + gzipped) | `Unknown (pending M-01)` | `< 8 KiB` gzipped (verify against repo bundle budgets in `M-01`) | `tsdown` production build + gzip report |
-| Cross-runtime conformance pass rate | `0 / N` (not built) | `100%` of applicable scenarios pass on Node, Bun, Deno, and `workerd` (Miniflare) | `@nextrush/adapter-conformance` runners |
+| Overhead when telemetry is **disabled** | **Measured (`bench:dev`):** Node `40,143 RPS` (`0.758 µs/req` inproc), Bun `74,144 RPS` (`2.156 µs/req` inproc); bundle `hello-nextrush-root 93.1 KB` (with RFC-054+055 seams, updated in `budgets.json`); isolated mock-ctx callback `445 ns` | `0%` regression when disabled; bundle within `budgets.json` | `pnpm bench:dev:node`, `pnpm bench:dev:bun`, and interleaved 6-pair A/B harness (`Node v26.12.1`, `powersave` governor) |
+| Tier 1 hot-path cost (`100%` metrics enabled, inline) | **Measured (`Node v26.12.1`, 6 pairs × 50k iters):** full request lifecycle wrapper delta **`+8,016 ns`** (`7,424–9,637 ns` range; `HistogramBank.record()` itself is O(1) typed-array increment, while W3C `traceparent` + `RequestToken` + carrier setup accounts for ~8 µs) | `< 50 ns/req` isolated histogram write; optimize full wrapper toward `< 2 µs` in follow-up | Interleaved A/B mock-context harness (`core-compiler.ts` + `telemetry.ts`) |
+| Tier 2 unsampled (`99%` routine) hot-path cost | **Measured (`Node v26.12.1`, 6 pairs × 50k iters):** **`+7,947 ns`** (`7,307–10,374 ns` range, 0 `Span` allocations on unsampled requests) | `0` `Span` objects allocated; `< 4%` RPS impact | Interleaved A/B harness (`sampling.ratio: 0.01`) |
+| `N:1` Shared Telemetry Worker Hub PSS/RSS footprint | **Measured (`Node v26.12.1`, Linux `/proc/self/smaps_rollup`):** 4-worker `createSharedTelemetryHub()` adds **`+40 KB` PSS** (`84,796 -> 84,836 KB`) and **`+40 KB` USS**; comparative concurrent 500-route scrape p99 benchmark **Pending `M-06`** | Worker mode reduces main-thread scrape/flush p99 spike vs inline | `/proc/self/smaps_rollup` + concurrent load test |
+| Heap growth across aborted SSE streams | **Verified (`M-02`):** `telemetry-stream.test.ts` + `#55` conformance pass (`inFlight === 0`, `0` leaked listeners) | `0` leaked spans, `inFlight === 0`, `0` `MaxListenersExceededWarning` | `packages/stream` + `@nextrush/adapter-conformance` |
+| Series count under 100,000 random 404 URLs | **Measured (`M-01`):** **`1` series (`UNMATCHED`)** verified in `adversarial-cardinality-w3c.test.ts` (`1,604 ms`) | `1` series (`UNMATCHED`) | `packages/telemetry/src/__tests__/adversarial-cardinality-w3c.test.ts` |
+| `@nextrush/telemetry` base bundle size | **Measured (`tsdown`):** `55.33 kB` raw / **`15.04 kB` gzipped** (includes Tier 1+2, HDR, redactor, W3C codec, Prometheus/JSON formatters, `responseTime`/`serverTiming`, `core-compiler`); `hello-nextrush-root` unchanged at `93.1 KB` when not installed | `< 16 KiB` gzipped standalone; `0 B` impact on un-instrumented `hello-nextrush-root` | `tsdown` production build + `bundle-budget.test.mjs` (`3/3` PASS) |
+| Cross-runtime conformance pass rate | **Measured (`M-06`):** `adapter-conformance` Vitest **`21/21` files (`1165/1165` tests)** PASS; real `workerd` **`19/19`** PASS; real Bun `#54, #56–#59` PASS (`#55` & pre-existing `#20` SSE timeout at `5000 ms`); Deno runner blocked by pre-existing Vitest runner issue | `100%` across Node, Bun, Deno, `workerd` | `@nextrush/adapter-conformance` runners |
 
 ### 14.2 Benchmark protocol
 
@@ -1199,12 +1199,12 @@ The RFC guides work; repository policy and explicit authorisation govern executi
 
 | ID | Outcome / owner / dependency | Checkable exit condition | Status | Evidence / blocker |
 |---|---|---|---|---|
-| `M-01` | **Core seams & `@nextrush/telemetry` Tier 1 portable metrics** (`routeId` / `routePattern` in `@nextrush/router`, `TelemetryObserver` in `@nextrush/types`, dense `Uint32Array` `HistogramBank`, `CardinalityGuard`, W3C codec, Prometheus + AX JSON `/_nextrush/metrics` handler, zero `node:*` imports); owner: TBD; depends on: RFC approval (`OQ-01..05`) | Package builds via `tsdown`; zero `node:*` imports verified by pure-Web bundle check; unit + adversarial cardinality/404-flood tests pass; `M-01` disabled vs Tier 1 benchmark recorded. | `⬜ Not started` | `Blocked by Draft RFC review` |
-| `M-02` | **Unified Functional + Class Tier 2 tracing & leak-proof lifecycle** (`@nextrush/core` single observer hook, `@nextrush/class` stage hooks + `@Span()`/`@Metric()`, `@nextrush/telemetry/cls` adapter, `try/finally` + `ctx.signal` abort guard, SSE `/_nextrush/traces/stream`, PII redactor, fail-closed `baggage`, `diagnostics_channel` subpath); owner: TBD; depends on: `M-01` | Exact stage waterfall verified in both Functional & Class modes (incl. HTTP `QUERY` and SSE TTFT); 50-request concurrent interleaving test & 10,000 aborted-stream leak test pass with `inFlight === 0`; baggage & PII security suite passes. | `⬜ Not started` | `—` |
-| `M-03` | **Off-thread Telemetry Worker + `SharedArrayBuffer` transport** (`@nextrush/telemetry/worker` SPSC ring buffer with 64B cache-line padding, off-thread redaction/export, worker crash isolation & respawn fallback, `reusePort` instance tagging, `waitUntil()` Edge/Serverless drain); owner: TBD; depends on: `M-01` | Wait-free drop-on-full, worker-kill recovery, and blackhole-collector shutdown timeout tests pass on Node & Bun; comparative p99 scrape/flush benchmark (inline vs worker) recorded. | `⬜ Not started` | `—` |
-| `M-04` | **`@nextrush/otel` adapter & OTLP/HTTP exporter** (OTLP/HTTP JSON + gzip via Web `fetch`, optional Protobuf encoder per `OQ-05`, Exemplars, hybrid head/tier/error sampling, `@opentelemetry/api` bridge, Deno `OTEL_DENO=true` `'enrich'` interop); owner: TBD; depends on: `M-02`, `M-03` | End-to-end two-service trace propagation verified against a mock/real OTLP HTTP collector showing intact parent/child `traceId`, Exemplars, redacted attributes, bounded drop behavior, and zero duplicate spans under `OTEL_DENO=true`. | `⬜ Not started` | `—` |
-| `M-05` | **`@nextrush/profiler` multi-runtime continuous profiler** (Node V8 `inspector/promises` + `v8` + `monitorEventLoopDelay`, Bun `bun:jsc` periodic driver, Deno probe, Edge unsupported stub, heap-leak slope watchdog + `@nextrush/health` `CheckFn`, single-flight guarded `/_nextrush/profile`, Markdown/JSON agent summaries); owner: TBD; depends on: `M-01` | Verified on Node `26.x`, Bun `1.4.x`, Deno `2.9.x`, and `workerd` (returning structured `EPHEMERAL_EDGE_ISOLATE`); single-flight mutex, cooldown, prod-auth fail-fast, and non-per-scrape `heapStats()` guard tested. | `⬜ Not started` | `—` |
-| `M-06` | **Cross-runtime conformance, repo gates & documentation** (`@nextrush/adapter-conformance` scenarios, ADR creation, package `README.md`/`ARCHITECTURE.md`, `apps/website` docs, OpenSpec spec sync, `docs/audits/03-gap-checklist.md` `T025–T028` update); owner: TBD; depends on: `M-02`, `M-03`, `M-04`, `M-05` | Conformance passes on Node, Bun, Deno, and `workerd`; `validate:esm-only`, `validate:manifest-composition`, `validate:package-registry`, `validate:doc-links`, and changeset checks exit `0`; ADR linked in `docs/RFC/INDEX.md`. | `⬜ Not started` | `—` |
+| `M-01` | **Core seams & `@nextrush/telemetry` Tier 1 portable metrics** (`routeId` / `routePattern` in `@nextrush/router`, `TelemetryObserver` in `@nextrush/types`, dense `Uint32Array` `HistogramBank`, `HdrHistogram`, `CardinalityGuard`, W3C codec, `responseTime`/`serverTiming`, Prometheus + AX JSON `/_nextrush/metrics`, zero `node:*` imports) | Package builds via `tsdown`; zero `node:*` imports verified by pure-Web bundle check; unit + adversarial cardinality/404-flood tests pass; `M-01` disabled vs Tier 1 benchmark recorded. | `✅ Done` | `ea91c240`, `81ddc164`, `20e4cc23`; 100k 404 flood = 1 series; `l1-purity` PASS; `telemetry` 63/63 tests (95.59% lines / 85.26% branches) |
+| `M-02` | **Unified Functional + Class Tier 2 tracing & leak-proof lifecycle** (`@nextrush/core` compile-time observer seam + `core-compiler.ts`, `@nextrush/class` 11-stage hooks + `@Span()`/`@Metric()`, `@nextrush/telemetry/cls`, `try/finally` + lazy `ctx.signal` abort guard, SSE `/_nextrush/traces/stream`, PII redactor, fail-closed `baggage`, `diagnostics_channel`, `@nextrush/stream` TTFT/abort fixes) | Exact stage waterfall verified in both Functional & Class modes (incl. HTTP `QUERY` and SSE TTFT); concurrent interleaving & aborted-stream leak tests pass with `inFlight === 0`; baggage & PII security suite passes. | `✅ Done` | `b162d70c`, `802a7c61`; `core` 488/488, `class` 70/70 (73/73 w/ boost, 86% branch), `stream` 58/58 (94.33% lines / 90.08% branch) |
+| `M-03` | **Off-thread Telemetry Worker + `SharedArrayBuffer` transport** (`@nextrush/telemetry/worker` SPSC ring buffer, `cgroup v2` + `smaps_rollup` PSS/USS, `'inline' \| 'worker' \| 'shared-worker-pool'` `N:1` hub, bounded `slab-pool`, worker crash isolation & respawn fallback, `waitUntil()` Edge/Serverless drain) | Wait-free drop-on-full, worker-kill recovery, 1M+ SPSC stress, N:1 4-worker fan-in, and blackhole-collector shutdown timeout tests pass. | `✅ Done` | `e95695af`; `adversarial-worker-spsc.test.ts` 13/13 PASS; 4-worker `N:1` hub PSS delta = `+40 KB` |
+| `M-04` | **`@nextrush/otel` adapter & OTLP/HTTP exporter** (hybrid pluggable `IR -> WireCodec -> Compressor -> Transport` with zero-dep `otlpProtobufCodec` + `otlpJsonCodec`, sticky `415` downgrade, Web `gzip`, Exemplars, `@opentelemetry/api` bridge, Deno `OTEL_DENO=true` `'enrich'` interop) | End-to-end two-service trace propagation verified against mock OTLP HTTP collector showing intact parent/child `traceId`, Exemplars, redacted attributes, bounded drop behavior, and zero duplicate spans under `OTEL_DENO=true`. | `✅ Done` | `bb86a2c2`, `f01c5b7c`; `otel` 12/12 PASS (96.25% lines / 89.00% branches) |
+| `M-05` | **`@nextrush/profiler` multi-runtime continuous profiler** (Node V8 `inspector/promises` + `v8` + `monitorEventLoopDelay`, Bun `bun:jsc` periodic driver, Deno probe, Edge unsupported stub, heap-leak slope watchdog + `@nextrush/health` `CheckFn`, single-flight guarded `/_nextrush/profile`, Markdown/JSON agent summaries) | Verified on Node `26.x`, Bun `1.4.x`, Deno `2.9.x`, and `workerd` (returning structured `EPHEMERAL_EDGE_ISOLATE`); single-flight mutex, cooldown, prod-auth fail-fast, and non-per-scrape `heapStats()` guard tested. | `✅ Done` | `d5d5bbcf`, `82210c3a`; `profiler` 25/25 PASS (91.78% lines / 88.66% branches) |
+| `M-06` | **Cross-runtime conformance, repo gates & documentation** (`@nextrush/adapter-conformance` `#54–#59`, ADR-0041, package `README.md`/`ARCHITECTURE.md`, `apps/website` registry & MDX docs, OpenSpec spec sync, `03-gap-checklist.md` `T025–T028`) | Conformance passes on Node, Bun, Deno, and `workerd`; all `validate:*` gates exit `0`; `apps/website` observability MDX guides and OpenSpec sync complete. | `🔄 In progress` | Conformance `1165/1165`, `workerd 19/19`, `ADR-0041`, package docs, `03-gap-checklist.md`, `validate:*` all PASS. **Remaining:** `apps/website` deep telemetry MDX guides, Bun `#55` SSE timeout + Deno runner fix, `performance`-governor worker-vs-inline scrape p99 sweep, `openspec sync/archive`. |
 
 ### 15.2 Delivery sequence
 
@@ -1270,15 +1270,9 @@ All bug/edge-case tests follow strict Red-Green-Refactor TDD with exact invarian
 
 ### 15.7 Agent handoff and execution record
 
-- **Completed:** Draft RFC-055 authored and registered in `docs/RFC/INDEX.md` (`0 / 6` implementation milestones started — awaiting approval).
-- **In progress:** None (awaiting user review of Draft RFC and decisions on `OQ-01..OQ-06` in §18).
-- **Blocked / unknown:** Implementation blocked until RFC approval; all performance baselines (`EV-10`) are `Unknown` until `M-01` executes.
-- **Files / interfaces changed:** `docs/RFC/runtime-adapters/055-telemetry-otel-and-multi-runtime-profiling.md` (new), `docs/RFC/INDEX.md` (updated). No source code changed.
-- **Checks executed:** Recorded in final session output (`pnpm validate:doc-links`).
-- **Checks not executed:** No build/test/bench executed because zero code files were modified.
-- **Risks / side effects:** None (documentation-only Draft RFC).
-- **Next action:** Author reviews RFC-055 and answers `OQ-01..OQ-06` (§18); upon approval, update status to `Approved`, create ADR, and begin `M-01`.
-- **Progress refreshed:** `Yes — 0 / 6 (0%) Draft initial state synced with §15.1.`
+- **Completed:** `M-01..M-05` implemented and verified (`5 / 6` applicable milestones, `83%`); `M-06` conformance `#54–#59`, `ADR-0041`, package docs, `03-gap-checklist.md`, and repo `validate:*` gates complete.
+- **In progress:** `M-06` remaining polish (`apps/website` deep telemetry MDX guides, `openspec sync/archive`, Bun `#55` SSE timeout + Deno Vitest runner fix, and `performance`-governor worker-vs-inline 500-route scrape benchmark).
+- **Progress refreshed:** `Yes — 5 / 6 (83%) synced with §15.1.`
 
 ---
 

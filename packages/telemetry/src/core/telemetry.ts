@@ -1,6 +1,7 @@
 import { RESOLVED_PROMISE, type Context, type Middleware, type RouteHandler } from '@nextrush/types';
 
 import { CardinalityGuard } from './cardinality-guard';
+import { compileInstrumentedApplicationCallback } from './core-compiler';
 import { createMetricsHandler, setTraceContext } from './endpoints';
 import { TelemetryConfigError } from './errors';
 import { formatPrometheusText } from './formatters';
@@ -44,6 +45,8 @@ import {
 const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
 const TELEMETRY_FLUSH_KEY = Symbol.for('nr.telemetryFlush');
+const TELEMETRY_COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
+const ROUTE_PREFIX_KEY = Symbol.for('nextrush.routePrefix');
 type StatusClass = (typeof STATUS_CLASSES)[number];
 
 interface StageToken {
@@ -53,6 +56,7 @@ interface StageToken {
 }
 
 interface RequestToken {
+  readonly ctx: Context;
   readonly startMs: number;
   readonly wallStartMs: number;
   readonly cpuStartUs: number | undefined;
@@ -141,6 +145,8 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   });
 
   const routePatterns = new Map<number, string>();
+  const prefixedRouteIds = new Map<string, number>();
+  let nextSubRouteId = Math.max(2, Math.floor(maxRoutes / 2));
   routePatterns.set(UNMATCHED_ROUTE_ID, UNMATCHED_ROUTE_PATTERN);
   routePatterns.set(DYNAMIC_OVERFLOW_ROUTE_ID, 'DYNAMIC_OVERFLOW');
   const activeRouteIds = new Set<number>();
@@ -295,6 +301,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       const cpuStartUs = traceCtx.sampled && captureCpuTime ? readCpuTimeUs?.() : undefined;
 
       return {
+        ctx,
         startMs,
         wallStartMs,
         cpuStartUs,
@@ -318,10 +325,30 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       const token = rawToken as RequestToken | undefined;
       if (!token) return;
       const routeId = typeof routeIdOrMeta === 'number' ? routeIdOrMeta : routeIdOrMeta.routeId;
-      const routePattern =
+      const rawPattern =
         typeof routeIdOrMeta === 'number' ? (routePatternArg ?? UNMATCHED_ROUTE_PATTERN) : routeIdOrMeta.routePattern;
+      const prefix = (token.ctx.state as unknown as Partial<Record<symbol, unknown>>)[ROUTE_PREFIX_KEY];
+      const hasPrefix =
+        typeof prefix === 'string' && prefix.length > 0 && rawPattern !== UNMATCHED_ROUTE_PATTERN;
+      const routePattern = hasPrefix
+        ? rawPattern === '/'
+          ? prefix
+          : `${prefix}${rawPattern}`
+        : rawPattern;
       const methodId = typeof routeIdOrMeta === 'number' ? (methodIdArg ?? 0) : routeIdOrMeta.methodId;
-      const boundedId = routeId >= 0 && routeId < maxRoutes ? routeId : DYNAMIC_OVERFLOW_ROUTE_ID;
+      let boundedId = routeId >= 0 && routeId < maxRoutes ? routeId : DYNAMIC_OVERFLOW_ROUTE_ID;
+      if (hasPrefix) {
+        const cacheKey = `${String(methodId)}:${routePattern}`;
+        let mapped = prefixedRouteIds.get(cacheKey);
+        if (mapped === undefined) {
+          while (nextSubRouteId < maxRoutes && routePatterns.has(nextSubRouteId)) {
+            nextSubRouteId++;
+          }
+          mapped = nextSubRouteId < maxRoutes ? nextSubRouteId++ : DYNAMIC_OVERFLOW_ROUTE_ID;
+          prefixedRouteIds.set(cacheKey, mapped);
+        }
+        boundedId = mapped;
+      }
       token.routeId = boundedId;
       token.routePattern = routePattern;
       token.methodId = methodId;
@@ -453,6 +480,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       }) as unknown as Middleware;
 
       (mw as unknown as Record<symbol, unknown>)[TELEMETRY_OBSERVER_KEY] = observer;
+      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_COMPILER_KEY] = compileInstrumentedApplicationCallback;
       (mw as unknown as Record<symbol, unknown>)[TELEMETRY_SHUTDOWN_KEY] = () => instance.shutdown();
       return mw;
     },
@@ -690,10 +718,21 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       traceStream.closeAll();
       for (const sink of sinks) {
         if (typeof sink.shutdown === 'function') {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const timeoutPromise = new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 2500);
+            if (typeof timer === 'object' && typeof (timer as { unref?: () => void }).unref === 'function') {
+              (timer as { unref: () => void }).unref();
+            }
+          });
           try {
-            await sink.shutdown(2500);
-          } catch {
-            // Shutdown must isolate sink errors so remaining sinks still terminate.
+            await Promise.race([Promise.resolve().then(() => sink.shutdown?.(2500)), timeoutPromise]);
+          } catch (err) {
+            void err;
+          } finally {
+            if (timer !== undefined) {
+              clearTimeout(timer);
+            }
           }
         }
       }
@@ -701,6 +740,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   };
 
   (observer as unknown as Record<symbol, unknown>)[TELEMETRY_FLUSH_KEY] = () => instance.flush();
+  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_COMPILER_KEY] = compileInstrumentedApplicationCallback;
 
   return instance;
 }

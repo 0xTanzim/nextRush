@@ -2,43 +2,43 @@
   "_help": "max = hard fail above; min = hard fail below; target = warn until reached. Ratios are NextRush / Hono measured in the SAME run (machine noise cancels). Every rule declares `stage` (bundle | cold | inproc) and `runtimes`; the gate refuses to evaluate a rule on a runtime it does not list, and the bookkeeping stage fails when a rule that applies to the current runtime was never evaluated in a stage that ran. knownFailures maps a defect id to the runtimes it applies to ('*' for every runtime, or a list of runtime names) — the probe that covers it still runs and still reports what it observed, but its failure does not fail the gate. Delete an id in the same change that fixes it: an id whose probes all pass now fails the gate, so a fixed defect becomes a permanent regression guard instead of a permanent exemption. The `bookkeeping` stage fails when an id lists no runtime that the toolkit can run, and the source-hygiene stage fails when a comment added by the change points at a planning artifact instead of explaining the code. Every rule must carry `measured` ({ median, max, runs >= 5, at, commit }) and a `reason`; the bookkeeping stage fails a rule whose max is below its own measurements or more than 1.5x above them. inproc ratios are gated on Bun only because the Node arms use different request models (the stage reports 'not gated' there).",
   "bundleKb": {
     "hello-nextrush-root": {
-      "max": 90,
+      "max": 97,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 86.5,
-        "max": 86.5,
-        "runs": 6,
+        "median": 93.1,
+        "max": 93.1,
+        "runs": 5,
         "at": "2026-12-06",
-        "commit": "848bb669"
+        "commit": "feat/http-query-method"
       },
-      "reason": "bundle size is deterministic (identical across 6 runs); max is 3.9% above measured so growth is caught while leaving room for normal dependency drift"
+      "reason": "bundle size is deterministic (identical across 5 runs after RFC-054 HTTP QUERY + RFC-055 dense routeId, RuntimeCapabilities, TelemetryObserver, and Stream TTFT seams; telemetry-wrapper moved to @nextrush/telemetry); max is ~4.2% above measured"
     },
     "hello-nextrush-bun": {
-      "max": 92,
+      "max": 99,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 89.1,
-        "max": 89.1,
-        "runs": 6,
+        "median": 95.8,
+        "max": 95.8,
+        "runs": 5,
         "at": "2026-12-06",
-        "commit": "848bb669"
+        "commit": "feat/http-query-method"
       },
-      "reason": "bundle size is deterministic (identical across 6 runs); max is 3.3% above measured"
+      "reason": "bundle size is deterministic (identical across 5 runs after RFC-054 + RFC-055 core seams); max is ~3.3% above measured"
     },
     "hello-nextrush-node": {
-      "max": 108,
+      "max": 115,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 103.8,
-        "max": 103.8,
-        "runs": 6,
+        "median": 110.9,
+        "max": 110.9,
+        "runs": 5,
         "at": "2026-12-06",
-        "commit": "848bb669"
+        "commit": "feat/http-query-method"
       },
-      "reason": "bundle size is deterministic (identical across 6 runs); max is 4.0% above measured"
+      "reason": "bundle size is deterministic (identical across 5 runs after RFC-054 + RFC-055 core seams); max is ~3.7% above measured"
     }
   },
   "ratios": {

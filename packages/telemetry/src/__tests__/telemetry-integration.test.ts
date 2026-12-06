@@ -1,7 +1,7 @@
-import { createRouter } from '../../../router/src/index';
-import { createTelemetry, nameMiddleware, type SpanExportRecord } from '../../../telemetry/src/index';
+import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../application';
+import { createTelemetry, nameMiddleware, type SpanExportRecord } from '../index';
 
 describe('Phase 2: Core TelemetryObserver Integration', () => {
   it('supports createApp({ telemetry }), middleware auto-detect, and throws TELEMETRY_ALREADY_SEALED after ready()', async () => {

@@ -19,6 +19,7 @@ import {
 } from './application-boot';
 import {
   compileApplicationCallback,
+  type TelemetryCompilerFn,
 } from './application-pipeline';
 import type {
   ApplicationOptions,
@@ -47,26 +48,8 @@ export {
 };
 
 const TELEMETRY_OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
+const TELEMETRY_COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
-const TELEMETRY_SHUTDOWN_TIMEOUT_MS = 2500;
-
-function runBoundedTelemetryShutdown(shutdownFn: () => Promise<void>): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, TELEMETRY_SHUTDOWN_TIMEOUT_MS);
-    if (typeof timer === 'object' && typeof (timer as { unref?: () => void }).unref === 'function') {
-      (timer as { unref: () => void }).unref();
-    }
-  });
-  return Promise.race([
-    Promise.resolve().then(() => shutdownFn()),
-    timeoutPromise,
-  ]).finally(() => {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-  });
-}
 
 export class Application {
   private readonly middlewareStack: Middleware[] = [];
@@ -79,6 +62,8 @@ export class Application {
   _errorHandler: ErrorHandler | null = null;
   /** @internal */
   _telemetryObserver: TelemetryObserver | undefined;
+  /** @internal */
+  _telemetryCompiler: TelemetryCompilerFn | undefined;
   private _telemetryShutdownRegistered = false;
 
   readonly logger: Logger;
@@ -158,6 +143,11 @@ export class Application {
       throw err;
     }
     this._telemetryObserver = observer;
+    const obsSym = observer as unknown as Partial<Record<symbol, unknown>>;
+    const compiler = obsSym[TELEMETRY_COMPILER_KEY] as TelemetryCompilerFn | undefined;
+    if (typeof compiler === 'function') {
+      this._telemetryCompiler = compiler;
+    }
     return this;
   }
 
@@ -166,7 +156,7 @@ export class Application {
       return;
     }
     this._telemetryShutdownRegistered = true;
-    this.onClose(() => runBoundedTelemetryShutdown(shutdownFn));
+    this.onClose(shutdownFn);
   }
 
   private _attachTelemetry(attachment: TelemetryAttachment): void {
@@ -203,6 +193,10 @@ export class Application {
       const mwSym = mw as unknown as Partial<Record<symbol, unknown>>;
       const detectedObserver = mwSym[TELEMETRY_OBSERVER_KEY] as TelemetryObserver | undefined;
       if (detectedObserver !== undefined && this._telemetryObserver === undefined) {
+        const compiler = mwSym[TELEMETRY_COMPILER_KEY] as TelemetryCompilerFn | undefined;
+        if (typeof compiler === 'function') {
+          this._telemetryCompiler = compiler;
+        }
         this.setTelemetryObserver(detectedObserver);
       }
       const detectedShutdown = mwSym[TELEMETRY_SHUTDOWN_KEY] as (() => Promise<void>) | undefined;

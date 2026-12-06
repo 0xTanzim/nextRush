@@ -8,7 +8,21 @@ import {
 import type { ApplicationOptions, ErrorHandler } from './application-types';
 import { writeDefaultErrorResponse, type DefaultErrorOptions } from './error-handler';
 import { composePipeline } from './middleware';
-import { compileInstrumentedApplicationCallback } from './telemetry-wrapper';
+import { rejectSyncError } from './middleware-fastpaths';
+
+export type TelemetryCompilerFn = (
+  middlewareStack: Middleware[],
+  rootRoutesMiddleware: Middleware | undefined,
+  state: ApplicationPipelineState,
+  observer: TelemetryObserver,
+  helpers: {
+    readonly skipOnBodylessSymbol: symbol;
+    readonly handleError: (state: ApplicationPipelineState, error: unknown, ctx: Context) => Promise<void>;
+    readonly isDirectRouter: (mw: Middleware | undefined) => boolean;
+    readonly composePipeline: typeof composePipeline;
+    readonly rejectSyncError: typeof rejectSyncError;
+  }
+) => (ctx: Context) => Promise<void>;
 
 export const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
 export const SKIP_ON_BODYLESS = Symbol.for('nextrush.skipOnBodyless');
@@ -19,6 +33,7 @@ export interface ApplicationPipelineState {
   readonly isProduction: boolean;
   readonly _errorHandler: ErrorHandler | null;
   readonly _telemetryObserver?: TelemetryObserver;
+  readonly _telemetryCompiler?: TelemetryCompilerFn;
   _defaultErrorOpts?: DefaultErrorOptions;
 }
 
@@ -132,15 +147,19 @@ export function compileApplicationCallback(
   rootRoutesMiddleware: Middleware | undefined,
   state: ApplicationPipelineState
 ): (ctx: Context) => Promise<void> {
-  if (state._telemetryObserver !== undefined) {
-    return compileInstrumentedApplicationCallback(
+  if (state._telemetryObserver !== undefined && state._telemetryCompiler !== undefined) {
+    return state._telemetryCompiler(
       middlewareStack,
       rootRoutesMiddleware,
       state,
       state._telemetryObserver,
-      SKIP_ON_BODYLESS,
-      handleApplicationError,
-      isDirectRouterMiddleware
+      {
+        skipOnBodylessSymbol: SKIP_ON_BODYLESS,
+        handleError: handleApplicationError,
+        isDirectRouter: isDirectRouterMiddleware,
+        composePipeline,
+        rejectSyncError,
+      }
     );
   }
 
