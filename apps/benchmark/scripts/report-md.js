@@ -75,7 +75,14 @@ function toScoreboardJson(scoreboard) {
     frameworks: scoreboard.frameworks.map((f) => ({ id: f.id, name: f.name })),
     likeForLikeScenarioIds: scoreboard.likeForLikeScenarioIds,
     overall: scoreboard.overall,
-    pointsPerConnection: scoreboard.pointsPerConnection,
+    scoring: {
+      metric: 'geometric mean of per-cell mean-throughput ratio to the runtime baseline',
+      interval: '95% percentile bootstrap over per-run throughput',
+      resamples: 2000,
+      tie: 'intervals overlap, or fewer than two runs per cell',
+    },
+    ratios: scoreboard.ratios,
+    ratioPerConnection: scoreboard.ratioPerConnection,
     positions: scoreboard.positions,
     resolution: scoreboard.resolution,
     winners: Object.fromEntries(

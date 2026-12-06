@@ -7,10 +7,10 @@
  * saturated throughput test, or vice versa.
  */
 
-import { fairnessTag, int, medal, table } from './format.js';
+import { fairnessTag, int, table } from './format.js';
 
 const NOISE_NOTE =
-  "`≈` marks a gap smaller than the two frameworks' combined standard deviation — " +
+  '`≈` marks a gap whose 95% bootstrap interval for the throughput ratio includes 1.0 — ' +
   'the ordering there is not statistically meaningful.';
 
 export function winnersSection(scoreboard) {
@@ -27,10 +27,10 @@ export function winnersSection(scoreboard) {
       scenario.name,
       `\`${scenario.category}\``,
       fairnessTag(scenario.identicalOutput),
-      first ? `${medal(1)} **${first.name}**` : '—',
+      first ? `**${first.name}**` : '—',
       first ? int(first.rps) : '—',
       second ? second.name : '—',
-      first?.withinNoiseOfNext ? `≈ ${lead}` : lead,
+      first?.tiedWithNext ? `≈ ${lead}` : lead,
     ];
   });
 
@@ -67,7 +67,7 @@ export function winnersByLevelSection(scoreboard) {
     ...connections.map((conn) => {
       const top = scoreboard.rankings[scenario.id][conn]?.[0];
       if (!top) return '—';
-      return `${top.name}${top.withinNoiseOfNext ? ' ≈' : ''}`;
+      return `${top.name}${top.tiedWithNext ? ' ≈' : ''}`;
     }),
   ]);
 

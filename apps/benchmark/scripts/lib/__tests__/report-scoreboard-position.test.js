@@ -16,10 +16,10 @@ function scoreboardFixture({ frameworkCount = 2, positionControl, order } = {}) 
     cells,
     rankings: { 'hello-world': { 64: [] } },
     overall: {
-      likeForLike: { rows: [], maxPoints: 0, scenarioCount: 1, connectionCount: 1 },
-      all: { rows: [], maxPoints: 0, scenarioCount: 1 },
+      likeForLike: { rows: [], cellCount: 0, scenarioCount: 1, connectionCount: 1 },
+      all: { rows: [], cellCount: 0, scenarioCount: 1 },
     },
-    pointsPerConnection: { 64: { rows: [] } },
+    ratioPerConnection: { 64: { rows: [] } },
     primaryConnection: 64,
   };
 }

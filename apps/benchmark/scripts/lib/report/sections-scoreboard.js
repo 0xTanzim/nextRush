@@ -7,27 +7,28 @@
  * get a separate, labelled table.
  */
 
-import { overallPointsChart, scenarioProfileRadar } from './charts.js';
-import { medal, table } from './format.js';
+import { overallRatioChart, scenarioProfileRadar } from './charts.js';
+import { intervalText, rankLabel, ratioText, sharesRank, table } from './format.js';
 
 function overallTable(overall, scoreboard, { perConnection = false } = {}) {
   const conns = scoreboard.connections;
-  const header = ['Rank', 'Framework', 'Points', 'of max', 'Scenario wins', 'Avg rank'];
+  const header = ['Rank', 'Framework', 'Ratio', '95% CI', 'Wins', 'Shared leads', 'Avg rank'];
   if (perConnection) header.push(...conns.map((c) => `@${c}c`));
 
   const rows = overall.rows.map((row) => {
     const cells = [
-      medal(row.rank),
+      rankLabel(row.rank, sharesRank(overall.rows, row)),
       row.fwId === scoreboard.baselineId ? `${row.name} *(baseline)*` : row.name,
-      `**${row.points}**`,
-      overall.maxPoints,
+      `**${ratioText(row)}**`,
+      intervalText(row),
       row.wins,
+      row.sharedLeads,
       row.avgRank ?? '—',
     ];
     if (perConnection) {
       for (const conn of conns) {
-        const perConn = scoreboard.pointsPerConnection[conn].rows.find((r) => r.fwId === row.fwId);
-        cells.push(perConn ? perConn.points : '—');
+        const perConn = scoreboard.ratioPerConnection[conn].rows.find((r) => r.fwId === row.fwId);
+        cells.push(perConn ? ratioText(perConn) : '—');
       }
     }
     return cells;
@@ -38,34 +39,47 @@ function overallTable(overall, scoreboard, { perConnection = false } = {}) {
 
 function headline(scoreboard) {
   const { likeForLike } = scoreboard.overall;
-  const winner = likeForLike.rows[0];
+  const leaders = likeForLike.rows.filter((r) => r.rank === 1);
   const target = likeForLike.rows.find((r) => r.fwId.startsWith('nextrush'));
   const lines = [];
 
-  if (winner) {
+  if (leaders.length === 1) {
+    const [winner] = leaders;
     lines.push(
-      `- **Overall (like-for-like): ${medal(1)} ${winner.name}** — ` +
-        `${winner.points}/${likeForLike.maxPoints} pts, ${winner.wins} scenario win(s)`
+      `- **Overall (like-for-like): ${winner.name}** — ratio ${ratioText(winner)} ` +
+        `(95% CI ${intervalText(winner)}), ${winner.wins} outright cell win(s)`
+    );
+  } else if (leaders.length > 1) {
+    lines.push(
+      `- **Overall (like-for-like): ${leaders.length}-way tie at rank 1** — ` +
+        `${leaders.map((r) => r.name).join(', ')}. Their 95% intervals overlap, or there were too ` +
+        'few runs per cell to separate them, so no single leader is claimed.'
     );
   }
-  if (target && target.fwId !== winner?.fwId) {
+  if (target && target.rank !== null && !leaders.some((r) => r.fwId === target.fwId)) {
     lines.push(
-      `- **NextRush: #${target.rank}** — ${target.points}/${likeForLike.maxPoints} pts, ` +
-        `${target.wins} scenario win(s), average rank ${target.avgRank}`
+      `- **NextRush: rank ${target.rank}** — ratio ${ratioText(target)} ` +
+        `(95% CI ${intervalText(target)}), average cell rank ${target.avgRank}`
     );
   }
   lines.push(
     `- **Scored on:** ${likeForLike.scenarioCount} like-for-like scenarios × ` +
       `${likeForLike.connectionCount} concurrency levels × ${scoreboard.frameworks.length} frameworks ` +
-      `= ${likeForLike.maxPoints} points available`
+      `(${likeForLike.cellCount} ranked cells)`
   );
+  if (likeForLike.baselineMissing) {
+    lines.push(
+      '- **No baseline for some frameworks:** a framework needs the raw baseline of its own runtime ' +
+        'in the same run to get a ratio; those rows show `—` and are unranked.'
+    );
+  }
   const unscored = likeForLike.unscoredScenarioIds ?? [];
   if (unscored.length > 0) {
     lines.push(
       `- **Not scored:** \`${unscored.join('`, `')}\` — like-for-like, but ` +
         'measured only below the headline concurrency levels (see the per-scenario connection caps), ' +
-        'so it contributes no ranked cells and is excluded from the points total rather than counted ' +
-        'as points nobody could score'
+        'so it contributes no ranked cells and is excluded from the score rather than counted ' +
+        'as a cell nobody could be ranked in'
     );
   }
   return lines;
@@ -115,9 +129,9 @@ function resolutionLines(scoreboard) {
 
   const lines = ['### Orderings this run could not resolve', ''];
   lines.push(
-    `${resolution.count} adjacent headline comparison(s) have a gap smaller than the two ` +
-      "frameworks' combined standard deviation. Those orderings reflect measurement noise, not " +
-      'performance — they are scored as the ties they are, and must not be cited as a ranking.'
+    `${resolution.count} adjacent headline comparison(s) have a 95% bootstrap interval for the ` +
+      'throughput ratio that includes 1.0, or too few runs to build one. Those orderings reflect ' +
+      'measurement noise, not performance — they share a rank and must not be cited as a ranking.'
   );
   lines.push('');
   lines.push(
@@ -159,10 +173,12 @@ export function scoreboardSection(scoreboard) {
   const lines = ['## Scoreboard', ''];
 
   lines.push(
-    `Every framework is ranked in **each of the ${scoreboard.scenarios.length} scenarios at each ` +
+    `Every framework is measured in **each of the ${scoreboard.scenarios.length} scenarios at each ` +
       `of the ${scoreboard.connections.length} concurrency levels** ` +
-      `(${scoreboard.connections.join('c, ')}c). A win is worth ${scoreboard.frameworks.length} ` +
-      'points, last place 1 point.'
+      `(${scoreboard.connections.join('c, ')}c). The score is the geometric mean of each framework's ` +
+      'throughput relative to the baseline of its own runtime (Raw Node.js or Raw Bun = 1.000), ' +
+      'with a 95% percentile-bootstrap interval over the per-run results (2000 seeded resamples). ' +
+      'Frameworks whose intervals overlap share a rank.'
   );
   lines.push('');
   lines.push(...headline(scoreboard));
@@ -176,7 +192,7 @@ export function scoreboardSection(scoreboard) {
   lines.push(...resolutionLines(scoreboard));
   lines.push(...positionBalanceLines(scoreboard));
 
-  const chart = overallPointsChart(scoreboard);
+  const chart = overallRatioChart(scoreboard);
   if (chart) {
     lines.push(chart, '');
   }

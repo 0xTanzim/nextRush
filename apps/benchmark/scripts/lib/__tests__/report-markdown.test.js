@@ -7,7 +7,7 @@ function cell(rps) {
   return {
     runs: [{ errors: {} }],
     validRuns: 3,
-    stats: { mean: rps, stddev: 10, min: rps, max: rps, cv: 1, values: [rps] },
+    stats: { mean: rps, stddev: 10, min: rps, max: rps, cv: 1, values: [rps * 0.99, rps, rps * 1.01] },
     latency: { p50: '1.00ms', p99: '2.00ms' },
     invalid: false,
     summary: { rpsMean: rps, rpsStddev: 10, cv: 1 },
@@ -74,7 +74,7 @@ test('report ranks every scenario, not only hello-world', () => {
   assert.match(md, /### 2\. Middleware Stack — `middleware-stack` · ⚠️ idiomatic/);
 });
 
-test('report carries a scenario-winners table and an overall points ranking', () => {
+test('report carries a scenario-winners table and an overall ratio ranking', () => {
   const md = generateMarkdownReport(fixture());
 
   assert.match(md, /## Scenario winners @ 64 connections/);
@@ -128,5 +128,8 @@ test('generateArtifacts emits the report, README tables, CSV and scoreboard', ()
     'scoreboard.json',
   ]);
   assert.doesNotMatch(artifacts['README-TABLES.md'], /```mermaid/, 'npm renders no Mermaid');
-  assert.equal(typeof JSON.parse(artifacts['scoreboard.json']).overall.likeForLike.maxPoints, 'number');
+  const json = JSON.parse(artifacts['scoreboard.json']);
+  assert.equal(typeof json.overall.likeForLike.cellCount, 'number');
+  assert.equal(json.scoring.resamples, 2000);
+  assert.equal(json.ratios['hello-world'][64]['nextrush-v4'].baselineId, 'raw-node');
 });

@@ -13,7 +13,12 @@ const cell = (mean, stddev = 0) => ({
   connections: 0,
   runs: [{ rps: mean, errors: {}, latency: { p50: '1ms', p99: '2ms' } }],
   validRuns: 1,
-  stats: { mean, stddev, cv: mean ? (stddev / mean) * 100 : 0 },
+  stats: {
+    mean,
+    stddev,
+    cv: mean ? (stddev / mean) * 100 : 0,
+    values: [mean * 0.99, mean, mean * 1.01],
+  },
   latency: { p50: '1ms', p99: '2ms' },
 });
 
@@ -58,24 +63,21 @@ function reportWithCappedScenario() {
   };
 }
 
-test('F-21b: maxPoints counts only cells that exist, not declared cardinality', () => {
+test('F-21b: the score counts only cells that exist, not declared cardinality', () => {
   const scoreboard = buildScoreboard(reportWithCappedScenario());
   const { likeForLike } = scoreboard.overall;
 
-  assert.equal(likeForLike.maxPoints, 4);
+  assert.equal(likeForLike.cellCount, 2);
   assert.equal(likeForLike.scenarioCount, 1);
   assert.equal(likeForLike.declaredScenarioCount, 2);
   assert.deepEqual(likeForLike.unscoredScenarioIds, ['large-post']);
 });
 
-test('F-21b: the winner of every ranked cell reaches exactly maxPoints', () => {
+test('F-21b: the winner of every ranked cell is credited with every counted cell', () => {
   const scoreboard = buildScoreboard(reportWithCappedScenario());
   const winner = scoreboard.overall.likeForLike.rows[0];
-  assert.equal(
-    winner.points,
-    scoreboard.overall.likeForLike.maxPoints,
-    'a clean sweep must read as 100% of the maximum, not a fraction of an unreachable one'
-  );
+  assert.equal(winner.wins, scoreboard.overall.likeForLike.cellCount);
+  assert.equal(winner.cells, scoreboard.overall.likeForLike.cellCount);
 });
 
 test('F-22: measurement position is reported and flagged unbalanced when runs are not a multiple', () => {
@@ -154,13 +156,13 @@ test('F-19: a starved sampler blocks publishability', () => {
   assert.match(outcome.reason, /sampling was starved/);
 });
 
-test('F-20: adjacent orderings inside combined stddev are reported as unresolved', () => {
+test('F-20: adjacent orderings whose ratio interval crosses 1.0 are reported as unresolved', () => {
   const rankings = {
     'hello-world': {
       256: [
-        { fwId: 'a', rps: 30000, withinNoiseOfNext: true },
-        { fwId: 'b', rps: 29900, withinNoiseOfNext: false },
-        { fwId: 'c', rps: 20000, withinNoiseOfNext: false },
+        { fwId: 'a', rps: 30000, tiedWithNext: true },
+        { fwId: 'b', rps: 29900, tiedWithNext: false },
+        { fwId: 'c', rps: 20000, tiedWithNext: false },
       ],
     },
   };

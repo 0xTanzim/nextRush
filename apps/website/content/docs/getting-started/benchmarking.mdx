@@ -7,7 +7,7 @@ keywords: [benchmarking, nextrush, performance, rps, throughput, fastify, expres
 NextRush is built for production throughput without sacrificing safety. This page is a **performance dashboard** for the last parity-validated suite run — not a wall of anonymous bar charts. Every figure comes from [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) and the same `results.json` you can regenerate yourself.
 
 <Callout type="warn" title="These figures are stale">
-  They come from run `2026-07-31T18-15-15`, recorded before the harness publishability gate was tightened (host load, build freshness and parity are now required evidence). The run has not been repeated under the new gate, so do not cite the ranking. This page will be regenerated from a clean `--publish` run.
+  They come from run `2026-07-31T18-15-15`, recorded before the harness publishability gate was tightened (host load, build freshness and parity are now required evidence). The run has not been repeated under the new gate, so do not cite the ranking. The scoring method has also changed: the harness now reports a geometric-mean throughput ratio to the raw baseline of each runtime with a 95% bootstrap interval, replacing the points total described below. This page will be regenerated from a clean `--publish` run.
 </Callout>
 
 <BenchmarkDashboard />

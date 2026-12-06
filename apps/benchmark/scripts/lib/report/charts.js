@@ -205,10 +205,13 @@ export function scenarioProfileRadar(scoreboard, connection = scoreboard.primary
   ].join('');
 }
 
-/** Overall like-for-like points total per framework. */
-export function overallPointsChart(scoreboard) {
-  const rows = scoreboard.overall.likeForLike.rows;
-  if (rows.length === 0) return '';
+/** Overall like-for-like geometric-mean throughput ratio to the runtime baseline. */
+export function overallRatioChart(scoreboard) {
+  const { rows, scenarioCount, connectionCount } = scoreboard.overall.likeForLike;
+  const ranked = rows.filter((r) => r.ratio !== null);
+  if (ranked.length === 0) return '';
+
+  const top = Math.max(1, Math.ceil(Math.max(...ranked.map((r) => r.ratio)) * 10) / 10);
 
   return fence([
     '---',
@@ -218,10 +221,10 @@ export function overallPointsChart(scoreboard) {
     '    width: 900',
     '---',
     'xychart-beta horizontal',
-    `    title ${label(`Overall score — ${scoreboard.overall.likeForLike.scenarioCount} like-for-like scenarios x ${scoreboard.overall.likeForLike.connectionCount} concurrency levels`)}`,
-    `    x-axis [${rows.map((r) => label(r.name)).join(', ')}]`,
-    `    y-axis ${label('Points')} 0 --> ${scoreboard.overall.likeForLike.maxPoints}`,
-    `    bar [${rows.map((r) => r.points).join(', ')}]`,
+    `    title ${label(`Throughput ratio to runtime baseline — ${scenarioCount} like-for-like scenarios x ${connectionCount} concurrency levels`)}`,
+    `    x-axis [${ranked.map((r) => label(r.name)).join(', ')}]`,
+    `    y-axis ${label('Ratio (baseline = 1)')} 0 --> ${top}`,
+    `    bar [${ranked.map((r) => Math.round(r.ratio * 1000) / 1000).join(', ')}]`,
   ]);
 }
 
@@ -270,8 +273,15 @@ export function throughputLatencyQuadrant(scoreboard, scenarioId, connection) {
 }
 
 /** Historical trend of a single metric across runs. */
-export function trendChart(points, { title = 'Trend across runs', yTitle = 'Value' } = {}) {  const usable = points.filter((p) => typeof p.value === 'number');
+export function trendChart(
+  points,
+  { title = 'Trend across runs', yTitle = 'Value', digits = 2, yMax = null } = {}
+) {
+  const usable = points.filter((p) => typeof p.value === 'number');
   if (usable.length < 2) return '';
+
+  const scale = 10 ** digits;
+  const top = yMax ?? headroom(Math.max(...usable.map((p) => p.value)));
 
   return fence([
     '---',
@@ -282,7 +292,7 @@ export function trendChart(points, { title = 'Trend across runs', yTitle = 'Valu
     'xychart-beta',
     `    title ${label(title)}`,
     `    x-axis [${usable.map((p) => label(p.runId)).join(', ')}]`,
-    `    y-axis ${label(yTitle)} 0 --> ${headroom(Math.max(...usable.map((p) => p.value)))}`,
-    `    line [${usable.map((p) => Math.round(p.value * 100) / 100).join(', ')}]`,
+    `    y-axis ${label(yTitle)} 0 --> ${top}`,
+    `    line [${usable.map((p) => Math.round(p.value * scale) / scale).join(', ')}]`,
   ]);
 }

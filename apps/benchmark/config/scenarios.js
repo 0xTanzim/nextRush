@@ -207,7 +207,7 @@ export const SCENARIOS = [
     workNotes:
       'Same body-parser asymmetry as `post-json`. Additionally, `maxConnections` below caps this ' +
       'scenario to the lowest declared concurrency level, so it contributes no cells at the headline ' +
-      'levels and is excluded from the points total rather than counted as unreachable points.',
+      'levels and is excluded from the score rather than counted as a cell nobody could be ranked in.',
     maxConnections: 8,
   },
   {

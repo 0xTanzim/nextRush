@@ -1,8 +1,19 @@
 /** Presentation helpers shared by the report section builders. */
 
-const MEDALS = ['🥇', '🥈', '🥉'];
+export const rankLabel = (rank, shared = false) => (rank === null ? '—' : `${shared ? '=' : ''}${rank}`);
 
-export const medal = (rank) => MEDALS[rank - 1] || `${rank}`;
+export const sharesRank = (rows, row) => rows.filter((r) => r.rank === row.rank).length > 1;
+
+export function ratioText(ci) {
+  if (!ci || ci.ratio === null || ci.ratio === undefined) return '—';
+  return ci.ratio.toFixed(3);
+}
+
+export function intervalText(ci) {
+  if (!ci || ci.ratio === null || ci.ratio === undefined) return '—';
+  if (!ci.resolved) return 'n/a (needs ≥2 runs per cell)';
+  return `${ci.lo.toFixed(3)}–${ci.hi.toFixed(3)}`;
+}
 
 export const int = (n) => (typeof n === 'number' ? Math.round(n).toLocaleString('en-US') : 'N/A');
 

@@ -10,7 +10,7 @@ function cell(rps, p99 = '5.00ms') {
   return {
     runs: [{ errors: {} }],
     validRuns: 3,
-    stats: { mean: rps, stddev: 10, min: rps, max: rps, cv: 1, values: [rps] },
+    stats: { mean: rps, stddev: 10, min: rps, max: rps, cv: 1, values: [rps * 0.99, rps, rps * 1.01] },
     latency: { p50: '1.00ms', p99 },
     invalid: false,
     summary: { rpsMean: rps, rpsStddev: 10, cv: 1 },
@@ -65,10 +65,10 @@ test('history excludes a run with a different framework set from the trend lines
     run('2026-01-03', SIX(31000)),
   ]);
 
-  assert.match(md, /## Overall score trend/);
-  const chart = md.slice(md.indexOf('## Overall score trend'));
+  assert.match(md, /## Throughput ratio trend/);
+  const chart = md.slice(md.indexOf('## Throughput ratio trend'));
   const line = chart.split('\n').find((l) => l.trim().startsWith('line ['));
-  assert.equal(line.trim(), 'line [50, 50]', 'only the two comparable runs may be plotted');
+  assert.equal(line.trim(), 'line [0.938, 0.939]', 'only the two comparable runs may be plotted');
   assert.match(md, /2026-01-02.*different framework set/s);
 });
 

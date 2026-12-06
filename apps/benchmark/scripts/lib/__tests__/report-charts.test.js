@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import {
   concurrencyScalingChart,
   latencyChart,
-  overallPointsChart,
+  overallRatioChart,
   scenarioRpsChart,
   scenarioProfileRadar,
   trendChart,
@@ -16,7 +16,7 @@ function cell(rps, { stddev = 10, p50 = '1.00ms', p99 = '2.00ms' } = {}) {
   return {
     runs: [{ errors: {} }],
     validRuns: 3,
-    stats: { mean: rps, stddev, min: rps, max: rps, cv: 1, values: [rps] },
+    stats: { mean: rps, stddev, min: rps, max: rps, cv: 1, values: [rps * 0.99, rps, rps * 1.01] },
     latency: { p50, p99 },
     invalid: false,
     summary: { rpsMean: rps, rpsStddev: stddev, cv: 1 },
@@ -147,11 +147,20 @@ test('scenarioProfileRadar normalizes each like-for-like scenario to percent of 
   assert.match(radar, /max 100/);
 });
 
-test('overallPointsChart plots the like-for-like points total per framework (headline excludes c1)', () => {
-  const chart = overallPointsChart(buildScoreboard(fixture()));
+test('overallRatioChart plots the like-for-like ratio to baseline per framework (headline excludes c1)', () => {
+  const chart = overallRatioChart(buildScoreboard(fixture()));
 
   assert.match(chart, /xychart-beta horizontal/);
-  assert.match(chart, /bar \[3, 2, 1\]/);
+  assert.match(chart, /x-axis \["Raw Node.js", "NextRush v4", "Express 'quoted'"\]/);
+  assert.match(chart, /bar \[1, 0.889, 0.333\]/);
+  assert.match(chart, /y-axis "Ratio \(baseline = 1\)" 0 --> 1/);
+});
+
+test('overallRatioChart is empty when no framework has a baseline to compare against', () => {
+  const report = fixture();
+  delete report.results['raw-node'];
+
+  assert.equal(overallRatioChart(buildScoreboard(report)), '');
 });
 
 test('trendChart plots one point per historical run', () => {
@@ -168,17 +177,28 @@ test('trendChart needs at least two points to be meaningful', () => {
   assert.equal(trendChart([{ runId: 'r1', value: 1 }]), '');
 });
 
-test('toCsv emits one row per framework/scenario/connection with rank and points', () => {
+test('toCsv emits one row per framework/scenario/connection with rank and ratio', () => {
   const csv = toCsv(buildScoreboard(fixture()));
   const lines = csv.trim().split('\n');
 
   assert.equal(lines[0].split(',')[0], 'run_id');
   assert.ok(lines[0].includes('rps_mean'));
-  assert.ok(lines[0].includes('points'));
+  for (const column of ['tied_with_next', 'ratio_to_baseline', 'ratio_lo', 'ratio_hi']) {
+    assert.ok(lines[0].includes(column), column);
+  }
+  assert.ok(!lines[0].includes('points'));
   assert.equal(lines.length - 1, 12);
 
-  const rawHello64 = lines.find((l) => l.includes('raw-node,Raw Node.js,hello-world') && l.endsWith(',1,3'));
-  assert.ok(rawHello64, 'expected the raw-node hello-world winner row to carry rank 1 and 3 points');
+  const header = lines[0].split(',');
+  const row = lines
+    .map((l) => l.split(','))
+    .find((f) => f[3] === 'raw-node' && f[5] === 'hello-world' && f[8] === '64');
+  assert.equal(row[header.indexOf('rank')], '1');
+  assert.equal(row[header.indexOf('ratio_to_baseline')], '1');
+  const nextrush = lines
+    .map((l) => l.split(','))
+    .find((f) => f[3] === 'nextrush-v4' && f[5] === 'hello-world' && f[8] === '64');
+  assert.ok(Math.abs(Number(nextrush[header.indexOf('ratio_to_baseline')]) - 8000 / 9000) < 1e-3);
 });
 
 test('toCsv quotes a field containing a comma or quote', () => {

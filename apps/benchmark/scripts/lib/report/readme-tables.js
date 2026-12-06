@@ -5,7 +5,7 @@
  * charts live in REPORT.md (GitHub) and the docs site.
  */
 
-import { fairnessTag, int, medal, table } from './format.js';
+import { fairnessTag, int, intervalText, rankLabel, ratioText, sharesRank, table } from './format.js';
 
 export function buildReadmeTables(scoreboard) {
   const lines = [];
@@ -18,17 +18,19 @@ export function buildReadmeTables(scoreboard) {
   lines.push('');
   lines.push(
     `${likeForLike.scenarioCount} like-for-like scenarios × ${likeForLike.connectionCount} ` +
-      `concurrency levels × ${scoreboard.frameworks.length} frameworks. A scenario win is worth ` +
-      `${scoreboard.frameworks.length} points, last place 1 point.`
+      `concurrency levels × ${scoreboard.frameworks.length} frameworks. Score is the geometric mean ` +
+      'of throughput relative to the baseline of the same runtime (baseline = 1.000), with a 95% ' +
+      'bootstrap interval. Entries with overlapping intervals share a rank.'
   );
   lines.push('');
   lines.push(
     ...table(
-      ['Rank', 'Framework', 'Score', 'Wins'],
+      ['Rank', 'Framework', 'Ratio', '95% CI', 'Wins'],
       likeForLike.rows.map((row) => [
-        medal(row.rank),
+        rankLabel(row.rank, sharesRank(likeForLike.rows, row)),
         row.name,
-        `${row.points} / ${likeForLike.maxPoints}`,
+        ratioText(row),
+        intervalText(row),
         row.wins,
       ])
     )
@@ -44,7 +46,7 @@ export function buildReadmeTables(scoreboard) {
         const top = scoreboard.rankings[scenario.id][scoreboard.primaryConnection]?.[0];
         return [
           scenario.name,
-          top ? `${medal(1)} ${top.name}` : '—',
+          top ? top.name : '—',
           top ? int(top.rps) : '—',
           fairnessTag(scenario.identicalOutput),
         ];

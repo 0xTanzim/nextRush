@@ -33,6 +33,15 @@ run.js ──► lib/run-cli.js      option table: parser spec, --help, --descri
 3. For each framework (rotated across repeats when comparing), `lib/server.js` starts the server under CPU pinning, the loop warms and measures each scenario at each concurrency level through a driver, and `lib/metrics.js` samples the server's `/proc` data.
 4. `derivePublishable` stamps the report; `report-md.js` writes `results.json`, `REPORT.md` and the tables.
 
+## Scoring
+
+`lib/report/scoreboard.js` ranks each cell by mean throughput and reports a ratio to the raw baseline of the framework's own runtime (`raw-node` for Node frameworks, `raw-bun` for Bun).
+
+- Per cell: ratio of mean rps with a 95% percentile-bootstrap interval over the per-run values (`lib/report/ratio.js`, 2000 resamples, seed derived from the cell so a report regenerates identically).
+- Overall: geometric mean of the per-cell ratios over the like-for-like scenarios at the headline concurrency levels, with a bootstrap interval from the same resamples.
+- A tie is an interval that includes 1.0, or a cell with fewer than two runs. Ties share a rank; ranks compare against the group leader, so a chain of near-ties cannot lift a clearly slower framework.
+- There is no points total and no medal. `scoreboard.json` carries a `scoring` block describing the method.
+
 ## CPU placement
 
 `allocateDisjointPins` gives the server every sibling of one physical core, the client the first logical CPU of each middle core, and keeps the first core for the OS. On the 4C/8T host that is server `3,7`, client `1,2`, OS `0,4`.

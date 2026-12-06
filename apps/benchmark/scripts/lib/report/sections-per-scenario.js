@@ -5,7 +5,7 @@ import {
   scenarioRpsChart,
   throughputLatencyQuadrant,
 } from './charts.js';
-import { delta, fairnessTag, int, medal, rps, table } from './format.js';
+import { delta, fairnessTag, int, intervalText, rankLabel, ratioText, rps, sharesRank, table } from './format.js';
 
 function scalingLegend(scoreboard, scenarioId) {
   const series = scoreboard.frameworks.filter((fw) =>
@@ -23,8 +23,7 @@ function scenarioMatrix(scoreboard, scenario, singleRun) {
   const rows = scoreboard.frameworks.map((fw) => {
     const cells = scoreboard.connections.map((conn) => {
       const cell = scoreboard.cells[fw.id][scenario.id][conn];
-      const ranked = scoreboard.rankings[scenario.id][conn]?.find((r) => r.fwId === fw.id);
-      return `${rps(cell, singleRun)}${ranked?.rank === 1 ? ' 🥇' : ''}${cell?.invalid ? ' ⚠️' : ''}`;
+      return `${rps(cell, singleRun)}${cell?.invalid ? ' ⚠️' : ''}`;
     });
     const nonOk = scoreboard.connections.reduce(
       (n, conn) => n + (scoreboard.cells[fw.id][scenario.id][conn]?.nonOk || 0),
@@ -39,18 +38,20 @@ function scenarioMatrix(scoreboard, scenario, singleRun) {
 function podium(scoreboard, scenario, singleRun) {
   const ranked = scoreboard.rankings[scenario.id][scoreboard.primaryConnection];
   const overhead = scoreboard.overhead[scenario.id][scoreboard.primaryConnection];
+  const ratios = scoreboard.ratios[scenario.id][scoreboard.primaryConnection];
 
   return table(
-    ['Rank', 'Framework', 'RPS', 'CV%', 'p50', 'p99', scoreboard.baselineName ? `vs ${scoreboard.baselineName}` : 'vs baseline', 'Pts'],
+    ['Rank', 'Framework', 'RPS', 'CV%', 'p50', 'p99', scoreboard.baselineName ? `vs ${scoreboard.baselineName}` : 'vs baseline', 'Ratio', '95% CI'],
     ranked.map((entry) => [
-      `${medal(entry.rank)}${entry.withinNoiseOfNext ? ' ≈' : ''}`,
+      `${rankLabel(entry.rank, sharesRank(ranked, entry))}${entry.tiedWithNext ? ' ≈' : ''}`,
       entry.fwId === scoreboard.baselineId ? `${entry.name} *(baseline)*` : entry.name,
       rps(entry, singleRun),
       `${entry.cv}%`,
       entry.p50,
       entry.p99,
       delta(overhead[entry.fwId]),
-      entry.points,
+      ratioText(ratios[entry.fwId]),
+      intervalText(ratios[entry.fwId]),
     ])
   );
 }

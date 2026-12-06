@@ -1,7 +1,7 @@
 /**
  * Flat CSV export of a scoreboard — one row per framework/scenario/connection,
  * so a run can be loaded into a spreadsheet or a plotting tool without anyone
- * re-deriving ranks and points from the nested JSON.
+ * re-deriving ranks and ratios from the nested JSON.
  */
 
 const COLUMNS = [
@@ -24,7 +24,10 @@ const COLUMNS = [
   'perf_ipc',
   'perf_cycles_per_req',
   'rank',
-  'points',
+  'tied_with_next',
+  'ratio_to_baseline',
+  'ratio_lo',
+  'ratio_hi',
 ];
 
 function escapeField(value) {
@@ -42,6 +45,7 @@ export function toCsv(scoreboard) {
         const cell = scoreboard.cells[fw.id]?.[scenario.id]?.[conn];
         if (!cell) continue;
         const ranked = scoreboard.rankings[scenario.id]?.[conn]?.find((r) => r.fwId === fw.id);
+        const ratio = scoreboard.ratios[scenario.id]?.[conn]?.[fw.id];
 
         rows.push(
           [
@@ -64,7 +68,10 @@ export function toCsv(scoreboard) {
             cell.perf?.ipc ?? '',
             cell.perf?.cyclesPerReq ?? '',
             ranked?.rank ?? '',
-            ranked?.points ?? '',
+            ranked?.tiedWithNext ?? '',
+            ratio?.ratio === null || ratio === undefined ? '' : Math.round(ratio.ratio * 10000) / 10000,
+            ratio?.lo === null || ratio === undefined ? '' : Math.round(ratio.lo * 10000) / 10000,
+            ratio?.hi === null || ratio === undefined ? '' : Math.round(ratio.hi * 10000) / 10000,
           ]
             .map(escapeField)
             .join(',')

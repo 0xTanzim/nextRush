@@ -1,49 +1,38 @@
 import { FRAMEWORKS } from '../../../config/frameworks.js';
 import { SCENARIOS, getScenario } from '../../../config/scenarios.js';
-
-export const POINTS_FOR_LAST_PLACE = 1;
+import { bootstrapGeomean, bootstrapRatio, crossesOne, hashSeed } from './ratio.js';
 
 const round1 = (n) => Math.round(n * 10) / 10;
 
-export function pointsForRank(rank, count) {
-  return count - (rank - 1) + (POINTS_FOR_LAST_PLACE - 1);
-}
+const baselineOf = (fwId, frameworks) => {
+  const runtime = FRAMEWORKS[fwId]?.runtime;
+  if (!runtime) return null;
+  return (
+    frameworks.find((fw) => FRAMEWORKS[fw.id]?.isBaseline && FRAMEWORKS[fw.id].runtime === runtime)?.id ??
+    null
+  );
+};
 
-export function rankEntries(entries) {
+export function rankEntries(entries, { seedKey = '' } = {}) {
   const sorted = [...entries].sort((a, b) => b.rps - a.rps);
-  const count = sorted.length;
-  const ranks = new Map();
 
-  const initial = sorted.map((entry, index) => {
-    const prev = sorted[index - 1];
+  const tied = (higher, lower) =>
+    crossesOne(
+      bootstrapRatio(higher.values ?? [], lower.values ?? [], {
+        seed: hashSeed(`${seedKey}|${higher.fwId}|${lower.fwId}`),
+      })
+    );
+
+  let leader = null;
+  let rank = 0;
+  return sorted.map((entry, index) => {
+    if (!leader || !tied(leader, entry)) {
+      leader = entry;
+      rank = index + 1;
+    }
     const next = sorted[index + 1];
-    const rank = prev && prev.rps === entry.rps ? ranks.get(prev) : index + 1;
-    ranks.set(entry, rank);
-
-    return {
-      ...entry,
-      rank,
-      points: pointsForRank(rank, count),
-      withinNoiseOfNext: next
-        ? entry.rps - next.rps < (entry.stddev || 0) + (next.stddev || 0)
-        : false,
-    };
+    return { ...entry, rank, tiedWithNext: next ? tied(entry, next) : false };
   });
-
-  for (let index = 0; index < initial.length - 1; index += 1) {
-    const entry = initial[index];
-    const next = initial[index + 1];
-    if (!entry.withinNoiseOfNext || entry.rank === next.rank) continue;
-
-    const sharedRank = entry.rank;
-    const sharedPoints = round1((entry.points + next.points) / 2);
-    entry.rank = sharedRank;
-    entry.points = sharedPoints;
-    next.rank = sharedRank;
-    next.points = sharedPoints;
-  }
-
-  return initial;
 }
 
 function readCell(fwResult, scenarioId, conn) {
@@ -63,6 +52,7 @@ function readCell(fwResult, scenarioId, conn) {
 
   return {
     rps: result.stats.mean,
+    values: Array.isArray(result.stats.values) ? result.stats.values : [],
     stddev: result.stats.stddev || 0,
     cv: result.stats.cv || 0,
     p50: result.latency?.p50 || runs[0]?.latency?.p50 || 'N/A',
@@ -154,62 +144,128 @@ function collectScenarios(report, frameworks) {
   });
 }
 
-function sumPoints(rankings, scenarioIds, connections) {
-  const totals = new Map();
-  const wins = new Map();
-  const ranks = new Map();
-
-  for (const scenarioId of scenarioIds) {
+function buildRatios(cells, scenarios, connections, frameworks) {
+  const ratios = {};
+  for (const scenario of scenarios) {
+    ratios[scenario.id] = {};
     for (const conn of connections) {
-      for (const entry of rankings[scenarioId]?.[conn] || []) {
-        totals.set(entry.fwId, (totals.get(entry.fwId) || 0) + entry.points);
-        if (entry.rank === 1) wins.set(entry.fwId, (wins.get(entry.fwId) || 0) + 1);
-        const seen = ranks.get(entry.fwId) || [];
-        seen.push(entry.rank);
-        ranks.set(entry.fwId, seen);
+      const perFramework = {};
+      for (const fw of frameworks) {
+        const cell = cells[fw.id][scenario.id][conn];
+        if (!cell) continue;
+        const baselineId = baselineOf(fw.id, frameworks);
+        const baseCell = baselineId ? cells[baselineId][scenario.id][conn] : null;
+
+        if (baselineId === fw.id) {
+          perFramework[fw.id] = { ratio: 1, lo: 1, hi: 1, resolved: true, tie: true, baselineId };
+        } else if (baseCell) {
+          const ci = bootstrapRatio(cell.values, baseCell.values, {
+            seed: hashSeed(`${scenario.id}|${conn}|${fw.id}|${baselineId}`),
+          });
+          perFramework[fw.id] = { ...ci, tie: crossesOne(ci), baselineId };
+        } else {
+          perFramework[fw.id] = {
+            ratio: null,
+            lo: null,
+            hi: null,
+            resolved: false,
+            tie: null,
+            baselineId,
+          };
+        }
       }
+      ratios[scenario.id][conn] = perFramework;
     }
   }
-  return { totals, wins, ranks };
+  return ratios;
 }
 
-function buildOverall(rankings, scenarioIds, connections, frameworks) {
-  const { totals, wins, ranks } = sumPoints(rankings, scenarioIds, connections);
+const intervalsTie = (leader, row) =>
+  !row.resolved || !leader.resolved || (row.hi >= leader.lo && row.lo <= leader.hi);
 
-  let maxPoints = 0;
+function frameworkRatio(fwId, cells, scenarioIds, connections, frameworks) {
+  const baselineId = baselineOf(fwId, frameworks);
+  const pairs = [];
+  for (const scenarioId of scenarioIds) {
+    for (const conn of connections) {
+      const cell = cells[fwId][scenarioId][conn];
+      const baseCell = baselineId ? cells[baselineId][scenarioId][conn] : null;
+      if (cell && baseCell) pairs.push({ num: cell.values, den: baseCell.values });
+    }
+  }
+  if (pairs.length === 0) return { ratio: null, lo: null, hi: null, resolved: false, cells: 0 };
+  if (baselineId === fwId) return { ratio: 1, lo: 1, hi: 1, resolved: true, cells: pairs.length };
+  return bootstrapGeomean(pairs, {
+    seed: hashSeed(`${fwId}|${baselineId}|${connections.join(',')}|${scenarioIds.join(',')}`),
+  });
+}
+
+function buildOverall(rankings, cells, scenarioIds, connections, frameworks) {
+  const wins = new Map();
+  const sharedLeads = new Map();
+  const ranks = new Map();
+  const present = new Set();
   const scenariosScored = new Set();
+  let cellCount = 0;
+
   for (const scenarioId of scenarioIds) {
     for (const conn of connections) {
       const entries = rankings[scenarioId]?.[conn] || [];
       if (entries.length === 0) continue;
-      maxPoints += entries.length;
+      cellCount += 1;
       scenariosScored.add(scenarioId);
+      const leaders = entries.filter((entry) => entry.rank === 1);
+      for (const entry of entries) {
+        present.add(entry.fwId);
+        const seen = ranks.get(entry.fwId) || [];
+        seen.push(entry.rank);
+        ranks.set(entry.fwId, seen);
+        if (entry.rank !== 1) continue;
+        const bucket = leaders.length === 1 ? wins : sharedLeads;
+        bucket.set(entry.fwId, (bucket.get(entry.fwId) || 0) + 1);
+      }
     }
   }
 
   const rows = frameworks
-    .filter((fw) => totals.has(fw.id))
+    .filter((fw) => present.has(fw.id))
     .map((fw) => {
       const seen = ranks.get(fw.id) || [];
       return {
         fwId: fw.id,
         name: fw.name,
-        points: totals.get(fw.id) || 0,
+        ...frameworkRatio(fw.id, cells, scenarioIds, connections, frameworks),
         wins: wins.get(fw.id) || 0,
+        sharedLeads: sharedLeads.get(fw.id) || 0,
         avgRank: seen.length ? round1(seen.reduce((a, b) => a + b, 0) / seen.length) : null,
         measurements: seen.length,
       };
     })
-    .sort((a, b) => b.points - a.points || b.wins - a.wins || a.avgRank - b.avgRank);
+    .sort((a, b) => {
+      if (a.ratio === null || b.ratio === null) return (a.ratio === null) - (b.ratio === null);
+      return b.ratio - a.ratio || a.name.localeCompare(b.name);
+    });
 
-  rows.forEach((row, index) => {
-    const prev = rows[index - 1];
-    row.rank = prev && prev.points === row.points ? prev.rank : index + 1;
-  });
+  let leader = null;
+  let rank = 0;
+  let position = 0;
+  for (const row of rows) {
+    if (row.ratio === null) {
+      row.rank = null;
+      continue;
+    }
+    position += 1;
+    if (!leader || !intervalsTie(leader, row)) {
+      leader = row;
+      rank = position;
+    }
+    row.rank = rank;
+  }
 
   return {
     rows,
-    maxPoints,
+    cellCount,
+    baselineMissing: rows.some((row) => row.ratio === null),
     scenarioCount: scenariosScored.size,
     declaredScenarioCount: scenarioIds.length,
     unscoredScenarioIds: scenarioIds.filter((id) => !scenariosScored.has(id)),
@@ -251,7 +307,7 @@ export function unresolvedRanking(rankings, scenarioIds, connections) {
     for (const conn of connections) {
       const entries = rankings[scenarioId]?.[conn] || [];
       for (let i = 0; i < entries.length - 1; i += 1) {
-        if (entries[i].withinNoiseOfNext) {
+        if (entries[i].tiedWithNext) {
           pairs.push({ scenarioId, connection: conn, a: entries[i].fwId, b: entries[i + 1].fwId });
         }
       }
@@ -312,7 +368,7 @@ export function buildScoreboard(report, options = {}) {
           return cell ? { fwId: fw.id, name: fw.name, ...cell } : null;
         })
         .filter(Boolean);
-      rankings[scenario.id][conn] = rankEntries(entries);
+      rankings[scenario.id][conn] = rankEntries(entries, { seedKey: `${scenario.id}|${conn}` });
     }
   }
 
@@ -338,6 +394,7 @@ export function buildScoreboard(report, options = {}) {
     }
   }
 
+  const ratios = buildRatios(cells, scenarios, connections, frameworks);
   const likeForLikeScenarioIds = scenarios.filter((s) => s.identicalOutput).map((s) => s.id);
   const allScenarioIds = scenarios.map((s) => s.id);
   const headlineConnections = connections.filter((c) => c > 1);
@@ -364,15 +421,16 @@ export function buildScoreboard(report, options = {}) {
     rankings,
     winners,
     overhead,
-    pointsPerConnection: Object.fromEntries(
+    ratios,
+    ratioPerConnection: Object.fromEntries(
       connections.map((conn) => [
         conn,
-        buildOverall(rankings, likeForLikeScenarioIds, [conn], frameworks),
+        buildOverall(rankings, cells, likeForLikeScenarioIds, [conn], frameworks),
       ])
     ),
     overall: {
-      likeForLike: buildOverall(rankings, likeForLikeScenarioIds, headlineConnections, frameworks),
-      all: buildOverall(rankings, allScenarioIds, headlineConnections, frameworks),
+      likeForLike: buildOverall(rankings, cells, likeForLikeScenarioIds, headlineConnections, frameworks),
+      all: buildOverall(rankings, cells, allScenarioIds, headlineConnections, frameworks),
     },
     positions: measurementPositions(report),
     resolution: unresolvedRanking(rankings, likeForLikeScenarioIds, headlineConnections),
