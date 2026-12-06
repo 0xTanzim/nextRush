@@ -57,6 +57,7 @@ run.js ──► lib/run-cli.js      option table: parser spec, --help, --descri
 - `config/benchmark.config.js` imports `scripts/lib/{time,scenario-connections,perf-stat}.js`, so `config/` is not dependency-free. The OpenSpec design places that file in `config/`; moving it would change that design.
 - `generate-report.js` still reads reports leniently.
 - The in-process dev-check gates take the minimum of three runs, not the median: the budgets were calibrated on that noise floor. Medians elsewhere share one implementation (`scripts/lib/stats.js`).
+- GC pauses are recorded only for Node with `--trace-gc`; Bun and Deno runs report none.
 - Every driver is closed-loop; `--rate` with `--tool oha` gives an open-loop latency view that is never publishable throughput.
 - Scripts import their dependencies directly from `scripts/lib/*`; there is no re-export barrel.
 - Lint (`pnpm --filter nextrush-benchmark lint`) covers unused and undefined names only; there is no type checking of the JavaScript.

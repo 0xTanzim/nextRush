@@ -7,7 +7,7 @@ import {
   warmup,
 } from '../bench-exec.js';
 import { logError, logResult, logStep, logWarn } from './logging.js';
-import { startMetricsSampling } from './metrics.js';
+import { startMetricsSampling, summarizeWindow } from './metrics.js';
 import { startPerfStat } from './perf-stat.js';
 import { startServer, stopServer } from './server.js';
 import { isInvalidRun } from './stats.js';
@@ -15,6 +15,7 @@ import { isInvalidRun } from './stats.js';
 export async function measureRun(tool, scenario, conn, session) {
   const { port, duration, threads, clientPinCores, runId, enablePerf, perfEvents, serverPid, rate } = session;
   const perfHandle = enablePerf ? startPerfStat(serverPid, { events: perfEvents }) : null;
+  const windowSampler = startMetricsSampling(serverPid, METRICS_INTERVAL_MS);
   let result;
   try {
     result = await runBenchmark(tool, {
@@ -28,6 +29,8 @@ export async function measureRun(tool, scenario, conn, session) {
       rate,
     });
   } finally {
+    const windowSamples = windowSampler.stop();
+    if (result) result.resources = summarizeWindow(windowSamples, METRICS_INTERVAL_MS);
     if (perfHandle) {
       const perf = await perfHandle.stop(result?.requests ?? 0);
       if (perf && result) result.perf = perf;

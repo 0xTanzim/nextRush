@@ -163,3 +163,52 @@ test('efficiency table is omitted when no resource samples were collected', () =
 
   assert.deepEqual(efficiencySection(scoreboard), []);
 });
+
+function cellResources(cpuAvgPct, rssPeakBytes, extra = {}) {
+  return { cpuAvgPct, rssPeakBytes, samples: 8, starved: false, ...extra };
+}
+
+function withCellResources(scoreboardInput, perFramework) {
+  for (const [id, resources] of Object.entries(perFramework)) {
+    const cell = scoreboardInput.results[id].scenarios['hello-world'].concurrencyResults[64];
+    cell.runs = resources.map((r) => ({ errors: {}, resources: r }));
+  }
+  return scoreboardInput;
+}
+
+test('FA8: efficiency uses the resources measured during the scenario cell itself when they exist', () => {
+  const input = withCellResources(
+    run('e', {
+      'raw-node': { name: 'Raw Node.js', rps: 30000, memory: { rssPeak: '999.0 MB', samples: 30 }, cpu: { cpuAvgPct: 999, samples: 30 }, sampleCoverage: { starved: false, coveragePct: 97 } },
+      'nextrush-v4': { name: 'NextRush v4', rps: 15000, memory: { rssPeak: '999.0 MB', samples: 30 }, cpu: { cpuAvgPct: 999, samples: 30 }, sampleCoverage: { starved: false, coveragePct: 97 } },
+    }),
+    {
+      'raw-node': [cellResources(100, 100 * 1024 * 1024), cellResources(300, 100 * 1024 * 1024), cellResources(200, 100 * 1024 * 1024)],
+      'nextrush-v4': [cellResources(150, 150 * 1024 * 1024), cellResources(150, 150 * 1024 * 1024)],
+    }
+  );
+  const md = efficiencySection(buildScoreboard(input)).join('\n');
+
+  assert.match(md, /measured during this scenario's own runs/);
+  assert.match(md, /\| Raw Node.js \| 30,000 \| 200% \| 150 \| 100.0 MB \| 300 \|/);
+  assert.match(md, /\| NextRush v4 \| 15,000 \| 150% \| 100 \| 150.0 MB \| 100 \|/);
+  assert.doesNotMatch(md, /999/);
+  assert.doesNotMatch(md, /whole-run aggregate/);
+});
+
+test('FA8: starved run windows are ignored, and a cell with none falls back to the disclosed whole-run figure', () => {
+  const input = withCellResources(
+    run('e', {
+      'raw-node': { name: 'Raw Node.js', rps: 30000, memory: { rssPeak: '100.0 MB', samples: 30 }, cpu: { cpuAvgPct: 200, samples: 30 }, sampleCoverage: { starved: false, coveragePct: 97 } },
+      'nextrush-v4': { name: 'NextRush v4', rps: 15000, memory: { rssPeak: '150.0 MB', samples: 30 }, cpu: { cpuAvgPct: 150, samples: 30 }, sampleCoverage: { starved: false, coveragePct: 97 } },
+    }),
+    {
+      'raw-node': [cellResources(null, null, { starved: true }), cellResources(null, null, { starved: true })],
+      'nextrush-v4': [cellResources(10, 1024, { starved: true })],
+    }
+  );
+  const md = efficiencySection(buildScoreboard(input)).join('\n');
+
+  assert.match(md, /whole-run aggregate/);
+  assert.match(md, /\| Raw Node.js \| 30,000 \| 200% \|/);
+});

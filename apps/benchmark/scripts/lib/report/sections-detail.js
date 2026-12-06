@@ -207,25 +207,35 @@ export function efficiencySection(scoreboard) {
     ];
   }
 
-  const rows = measurable
-    .map((fw) => {
-      const rps = scoreboard.cells[fw.id]?.[scenarioId]?.[conn]?.rps;
-      const cpuPct = fw.cpu?.samples > 1 ? fw.cpu.cpuAvgPct : null;
-      const rssMb = parseMegabytes(fw.memory?.rssPeak);
-      return {
-        name: fw.name,
-        rps,
-        cpuPct,
-        rssPeak: fw.memory?.rssPeak || '—',
-        perCpu: rps && cpuPct ? Math.round(rps / cpuPct) : null,
-        perMb: rps && rssMb ? Math.round(rps / rssMb) : null,
-      };
-    })
-    .filter((row) => row.rps);
+  const rowFor = (fw, cell, mode) => {
+    const rps = cell?.rps;
+    const resources = mode === 'cell' ? cell?.resources : null;
+    const cpuPct = mode === 'cell' ? resources?.cpuAvgPct ?? null : fw.cpu?.samples > 1 ? fw.cpu.cpuAvgPct : null;
+    const rssMb =
+      mode === 'cell' ? (resources?.rssPeakBytes ? resources.rssPeakBytes / 1048576 : null) : parseMegabytes(fw.memory?.rssPeak);
+    return {
+      name: fw.name,
+      rps,
+      cpuPct,
+      rssPeak: rssMb ? `${rssMb.toFixed(1)} MB` : mode === 'cell' ? '—' : fw.memory?.rssPeak || '—',
+      perCpu: rps && cpuPct ? Math.round(rps / cpuPct) : null,
+      perMb: rps && rssMb ? Math.round(rps / rssMb) : null,
+    };
+  };
+
+  const cellOf = (fw) => scoreboard.cells[fw.id]?.[scenarioId]?.[conn];
+  const withRps = scoreboard.frameworks.filter((fw) => cellOf(fw)?.rps);
+  const cellMode = withRps.length > 0 && withRps.every((fw) => cellOf(fw)?.resources);
+  const rows = (cellMode ? withRps : measurable).map((fw) => rowFor(fw, cellOf(fw), cellMode ? 'cell' : 'run')).filter((row) => row.rps);
   if (rows.length === 0) return [];
 
   const scenarioName = scoreboard.scenarios[0]?.name || scenarioId;
-  const lines = [`## Efficiency — ${scenarioName} throughput vs. whole-run CPU/RSS`, ''];
+  const lines = [
+    cellMode
+      ? `## Efficiency — ${scenarioName} throughput vs. its own CPU/RSS`
+      : `## Efficiency — ${scenarioName} throughput vs. whole-run CPU/RSS`,
+    '',
+  ];
   lines.push(
     ...table(
       ['Framework', 'RPS', 'CPU avg', 'RPS per CPU%', 'RSS peak', 'RPS per MB'],
@@ -241,12 +251,16 @@ export function efficiencySection(scoreboard) {
   );
   lines.push('');
   lines.push(
-    `RPS is ${scenarioName}'s figure at ${conn} connections; CPU and RSS are a **whole-run aggregate** ` +
-      'from the `/proc` sampler, covering only the share of the run reported as *Sample coverage* in ' +
-      '**Resource Usage** — not scoped to this one scenario, and not necessarily continuous. CPU can ' +
-      'exceed 100% — it is summed across cores. RSS peak includes heap V8 has not yet reclaimed. ' +
-      'Treat both ratio columns as an order-of-magnitude comparison across mismatched measurement ' +
-      'windows, not a precise per-scenario cost model.'
+    cellMode
+      ? `RPS and resources are ${scenarioName} at ${conn} connections, with CPU and RSS measured during this ` +
+          "scenario's own runs (median across runs whose sampler covered its window). CPU can exceed 100% " +
+          '— it is summed across cores. RSS peak includes heap V8 has not yet reclaimed.'
+      : `RPS is ${scenarioName}'s figure at ${conn} connections; CPU and RSS are a **whole-run aggregate** ` +
+          'from the `/proc` sampler, covering only the share of the run reported as *Sample coverage* in ' +
+          '**Resource Usage** — not scoped to this one scenario, and not necessarily continuous. CPU can ' +
+          'exceed 100% — it is summed across cores. RSS peak includes heap V8 has not yet reclaimed. ' +
+          'Treat both ratio columns as an order-of-magnitude comparison across mismatched measurement ' +
+          'windows, not a precise per-scenario cost model.'
   );
   lines.push('');
   return lines;

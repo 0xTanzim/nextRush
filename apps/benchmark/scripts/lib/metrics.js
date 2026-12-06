@@ -1,9 +1,30 @@
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 
 import { logWarn } from './logging.js';
 import { formatBytes } from './system.js';
 
-const USER_HZ = 100;
+const ASSUMED_CLOCK_TICKS = 100;
+
+export function parseClockTicks(text) {
+  const value = String(text ?? '').trim();
+  if (!/^[1-9]\d*$/.test(value)) return null;
+  return Number(value);
+}
+
+const readClockTicks = () => execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8', timeout: 3000 });
+
+export function clockTicksPerSecond({ read = readClockTicks } = {}) {
+  try {
+    const hz = parseClockTicks(read());
+    if (hz) return { hz, source: 'getconf CLK_TCK' };
+  } catch {
+  }
+  return { hz: ASSUMED_CLOCK_TICKS, source: 'assumed (getconf CLK_TCK unavailable)' };
+}
+
+let cachedClockTicks = null;
+const defaultClockTicks = () => (cachedClockTicks ??= clockTicksPerSecond().hz);
 
 const UTIME_FIELD_AFTER_COMM = 11;
 const STIME_FIELD_AFTER_COMM = 12;
@@ -74,7 +95,7 @@ export function analyzeMemorySamples(samples) {
   };
 }
 
-export function analyzeCpuSamples(samples, hz = USER_HZ) {
+export function analyzeCpuSamples(samples, hz = defaultClockTicks()) {
   if (samples.length < 2) return { cpuAvgPct: 0, cpuMaxPct: 0, samples: samples.length };
 
   const pcts = [];
@@ -124,5 +145,25 @@ export function analyzeSampleCoverage(samples, intervalMs) {
     expectedSamples,
     coveragePct,
     starved: coveragePct < MIN_SAMPLE_COVERAGE_PCT,
+  };
+}
+
+export function summarizeWindow(samples, intervalMs, hz = defaultClockTicks()) {
+  const coverage = analyzeSampleCoverage(samples, intervalMs);
+  if (coverage.starved) {
+    return {
+      cpuAvgPct: null,
+      rssPeakBytes: null,
+      samples: coverage.samples,
+      coveragePct: coverage.coveragePct,
+      starved: true,
+    };
+  }
+  return {
+    cpuAvgPct: analyzeCpuSamples(samples, hz).cpuAvgPct,
+    rssPeakBytes: Math.max(...samples.map((sample) => sample.rss)),
+    samples: coverage.samples,
+    coveragePct: coverage.coveragePct,
+    starved: false,
   };
 }

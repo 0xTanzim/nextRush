@@ -1,5 +1,6 @@
 import { FRAMEWORKS } from '../../../config/frameworks.js';
 import { SCENARIOS, getScenario } from '../../../config/scenarios.js';
+import { median } from '../stats.js';
 import { bootstrapGeomean, bootstrapRatio, crossesOne, hashSeed } from './ratio.js';
 
 const round1 = (n) => Math.round(n * 10) / 10;
@@ -35,6 +36,16 @@ export function rankEntries(entries, { seedKey = '' } = {}) {
   });
 }
 
+function cellResources(runs) {
+  const usable = runs.map((r) => r.resources).filter((r) => r && r.starved === false);
+  if (usable.length === 0) return null;
+  return {
+    cpuAvgPct: Math.round(median(usable.map((r) => r.cpuAvgPct)) * 10) / 10,
+    rssPeakBytes: median(usable.map((r) => r.rssPeakBytes)),
+    runs: usable.length,
+  };
+}
+
 function readCell(fwResult, scenarioId, conn) {
   const result = fwResult.scenarios?.[scenarioId]?.concurrencyResults?.[conn];
   if (!result || typeof result.stats?.mean !== 'number') return null;
@@ -60,6 +71,7 @@ function readCell(fwResult, scenarioId, conn) {
     nonOk: runs.reduce((n, r) => n + (r.errors?.nonOk || 0), 0),
     validRuns: result.validRuns ?? runs.length,
     invalid: Boolean(result.invalid),
+    resources: cellResources(runs),
     ...(perf ? { perf } : {}),
   };
 }
