@@ -7,6 +7,8 @@
  * `256` with no warning, which is the actual bug this fixes.
  */
 
+import { normalizeDurationArg, validateDriverDuration } from './time.js';
+
 const KNOWN_TOOLS = ['wrk', 'oha', 'k6', 'autocannon'];
 
 /**
@@ -37,19 +39,10 @@ export function getRequestedTool({ tool, tools } = {}) {
   return tool ?? tools;
 }
 
-/**
- * `--duration <n|n<unit>>` or `--time <n|n<unit>>` — `--time` is the more
- * discoverable alias devs and agents reach for first; it wins if both are given.
- * A bare integer is normalized to seconds so `parseDuration`/wrk accept it.
- */
 export function parseDurationOverride({ duration, time } = {}) {
   const raw = time ?? duration;
   if (raw === undefined || raw === null || raw === '') return null;
-  const value = String(raw);
-  if (!/^[1-9]\d*(s|m|h)?$/.test(value)) {
-    throw new Error(`invalid duration value: "${value}" (expected a positive integer with optional s, m, or h)`);
-  }
-  return /^\d+$/.test(value) ? `${value}s` : value;
+  return validateDriverDuration(normalizeDurationArg(raw), { flag: 'duration', shown: String(raw) });
 }
 
 /** Validate the number of measured repetitions before any server starts. */

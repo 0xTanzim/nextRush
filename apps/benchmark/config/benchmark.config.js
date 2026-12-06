@@ -1,24 +1,39 @@
 import { DEFAULT_PERF_EVENTS } from '../scripts/lib/perf-stat.js';
 import { connectionsForScenario } from '../scripts/lib/scenario-connections.js';
-import { parseDuration } from '../scripts/lib/time.js';
+import { normalizeDurationArg, parseDuration, validateDriverDuration } from '../scripts/lib/time.js';
+
+function resolveDuration({ cli, cliFlag, env, envName, fallback, allowZero = false }) {
+  if (cli !== undefined) return validateDriverDuration(normalizeDurationArg(cli), { flag: cliFlag, allowZero, shown: cli });
+  if (env) return validateDriverDuration(normalizeDurationArg(env), { flag: envName, allowZero, shown: env });
+  return fallback;
+}
 
 export function resolveTimingOverrides(profile, args = {}, env = process.env) {
-  const duration =
-    args.time !== undefined
-      ? (/^\d+$/.test(String(args.time)) ? `${args.time}s` : String(args.time))
-      : args.duration !== undefined
-        ? (/^\d+$/.test(String(args.duration)) ? `${args.duration}s` : String(args.duration))
-        : env.NR_BENCH_TIME || profile.duration;
+  const duration = resolveDuration({
+    cli: args.time ?? args.duration,
+    cliFlag: args.time !== undefined ? '--time' : '--duration',
+    env: env.NR_BENCH_TIME,
+    envName: 'NR_BENCH_TIME',
+    fallback: profile.duration,
+  });
 
-  const warmupDuration =
-    typeof args.warmup === 'string'
-      ? args.warmup
-      : env.NR_BENCH_WARMUP || profile.warmupDuration;
+  const warmupDuration = resolveDuration({
+    cli: args.warmup,
+    cliFlag: '--warmup',
+    env: env.NR_BENCH_WARMUP,
+    envName: 'NR_BENCH_WARMUP',
+    fallback: profile.warmupDuration,
+    allowZero: true,
+  });
 
-  const scenarioWarmupDuration =
-    typeof args['scenario-warmup'] === 'string'
-      ? args['scenario-warmup']
-      : env.NR_BENCH_SCENARIO_WARMUP || profile.scenarioWarmupDuration;
+  const scenarioWarmupDuration = resolveDuration({
+    cli: args['scenario-warmup'],
+    cliFlag: '--scenario-warmup',
+    env: env.NR_BENCH_SCENARIO_WARMUP,
+    envName: 'NR_BENCH_SCENARIO_WARMUP',
+    fallback: profile.scenarioWarmupDuration,
+    allowZero: true,
+  });
 
   const cooldownMs =
     args.cooldown !== undefined
