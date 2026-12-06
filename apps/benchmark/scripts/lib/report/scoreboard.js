@@ -180,6 +180,30 @@ function buildRatios(cells, scenarios, connections, frameworks) {
   return ratios;
 }
 
+function findAboveBaseline(ratios, scenarios, connections, frameworks) {
+  const found = [];
+  for (const scenario of scenarios) {
+    for (const conn of connections) {
+      for (const fw of frameworks) {
+        const ci = ratios[scenario.id]?.[conn]?.[fw.id];
+        if (!ci || ci.baselineId === fw.id || !ci.resolved || !(ci.lo > 1)) continue;
+        found.push({
+          fwId: fw.id,
+          name: fw.name,
+          scenarioId: scenario.id,
+          scenarioName: scenario.name,
+          connection: conn,
+          baselineId: ci.baselineId,
+          ratio: ci.ratio,
+          lo: ci.lo,
+          hi: ci.hi,
+        });
+      }
+    }
+  }
+  return found;
+}
+
 const intervalsTie = (leader, row) =>
   !row.resolved || !leader.resolved || (row.hi >= leader.lo && row.lo <= leader.hi);
 
@@ -422,6 +446,7 @@ export function buildScoreboard(report, options = {}) {
     winners,
     overhead,
     ratios,
+    aboveBaseline: findAboveBaseline(ratios, scenarios, connections, frameworks),
     ratioPerConnection: Object.fromEntries(
       connections.map((conn) => [
         conn,

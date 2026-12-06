@@ -396,3 +396,39 @@ test('buildScoreboard surfaces non-2xx counts and latency per cell', () => {
   assert.equal(c.p50, '3.00ms');
   assert.equal(c.p99, '9.00ms');
 });
+
+function withoutAboveBaselineCells(report) {
+  report.results['nextrush-v4'].scenarios['hello-world'].concurrencyResults[1] = cell(900);
+  report.results['nextrush-v4'].scenarios['middleware-stack'].concurrencyResults[64] = cell(3000);
+  return report;
+}
+
+test('FA6: a framework whose whole interval sits above its own raw baseline is listed as a suspect cell', () => {
+  const report = withoutAboveBaselineCells(fixture());
+  report.results['nextrush-v4'].scenarios['hello-world'].concurrencyResults[64] = cell(11000, {
+    values: [10900, 11000, 11100],
+  });
+  report.results['raw-node'].scenarios['hello-world'].concurrencyResults[64] = cell(9000, {
+    values: [8900, 9000, 9100],
+  });
+
+  const sb = buildScoreboard(report);
+
+  assert.deepEqual(
+    sb.aboveBaseline.map((c) => [c.fwId, c.scenarioId, c.connection, c.baselineId]),
+    [['nextrush-v4', 'hello-world', 64, 'raw-node']]
+  );
+  assert.ok(sb.aboveBaseline[0].lo > 1);
+});
+
+test('FA6: no suspect cell when intervals cross the baseline or the framework is slower', () => {
+  assert.deepEqual(buildScoreboard(withoutAboveBaselineCells(fixture())).aboveBaseline, []);
+  assert.deepEqual(
+    buildScoreboard(fixture()).aboveBaseline.map((c) => [c.fwId, c.scenarioId, c.connection]),
+    [
+      ['nextrush-v4', 'hello-world', 1],
+      ['nextrush-v4', 'middleware-stack', 64],
+    ],
+    'the shared fixture has NextRush faster than raw in two cells, which is exactly what this check exists to surface'
+  );
+});

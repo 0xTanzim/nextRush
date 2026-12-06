@@ -144,6 +144,33 @@ function resolutionLines(scoreboard) {
   return lines;
 }
 
+function aboveBaselineLines(scoreboard) {
+  const cells = scoreboard.aboveBaseline ?? [];
+  if (cells.length === 0) return [];
+  const lines = ['### Frameworks above their own baseline', ''];
+  lines.push(
+    'A framework built on the raw runtime should not outrun the runtime it is built on. Each cell below has a ' +
+      '95% interval entirely above the baseline, so either the baseline does extra work in that scenario or ' +
+      'something other than the framework (noise, host load, ordering) moved the result. Check these before ' +
+      'trusting any ranking.'
+  );
+  lines.push('');
+  lines.push(
+    ...table(
+      ['Framework', 'Scenario', 'Connections', 'Ratio', '95% CI'],
+      cells.map((c) => [
+        c.name,
+        c.scenarioName,
+        `${c.connection}c`,
+        ratioText(c),
+        intervalText(c),
+      ])
+    )
+  );
+  lines.push('');
+  return lines;
+}
+
 export function scoreboardSection(scoreboard) {
   const positionControl = scoreboard.configuration?.positionControl ?? scoreboard.configuration?.order;
 
@@ -189,6 +216,7 @@ export function scoreboardSection(scoreboard) {
   lines.push(...overallTable(likeForLike, scoreboard, { perConnection: true }));
   lines.push('');
 
+  lines.push(...aboveBaselineLines(scoreboard));
   lines.push(...resolutionLines(scoreboard));
   lines.push(...positionBalanceLines(scoreboard));
 

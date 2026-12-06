@@ -70,3 +70,15 @@ test('a one-run report never claims a leader or an interval it cannot compute', 
   assert.match(md, /n\/a \(needs ≥2 runs per cell\)/);
   assert.doesNotMatch(md, /Overall \(like-for-like\): Raw/);
 });
+
+test('FA6: the report names a framework that beats its own raw baseline beyond its interval', () => {
+  const faster = report((rps) => [rps * 0.99, rps, rps * 1.01]);
+  faster.results['nextrush-v4'].scenarios['hello-world'].concurrencyResults[64] = cell(12000, [11900, 12000, 12100]);
+
+  const md = generateMarkdownReport(faster);
+
+  assert.match(md, /### Frameworks above their own baseline/);
+  assert.match(md, /NextRush v4.*Hello World.*64c/s);
+  assert.match(md, /should not outrun the runtime it is built on/);
+  assert.doesNotMatch(generateMarkdownReport(report((rps) => [rps * 0.99, rps, rps * 1.01])), /above their own baseline/);
+});
