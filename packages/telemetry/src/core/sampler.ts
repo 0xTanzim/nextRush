@@ -67,6 +67,14 @@ class TokenBucket {
   }
 }
 
+const DECISION_HEAD: SamplingDecision = { sampled: true, reason: 'head' };
+const DECISION_PARENT: SamplingDecision = { sampled: true, reason: 'parent' };
+const DECISION_TIER: SamplingDecision = { sampled: true, reason: 'tier' };
+const DECISION_ERROR: SamplingDecision = { sampled: true, reason: 'error' };
+const DECISION_SLOW: SamplingDecision = { sampled: true, reason: 'slow' };
+const DECISION_THROTTLED: SamplingDecision = { sampled: false, reason: 'throttled' };
+const DECISION_DROPPED: SamplingDecision = { sampled: false, reason: 'dropped' };
+
 function clampRatio(value: number | undefined, fallback: number): number {
   if (value === undefined || !Number.isFinite(value)) return fallback;
   if (value <= 0) return 0;
@@ -120,44 +128,43 @@ export function createSampler(options: SamplerOptions = {}): Sampler {
 
     shouldSampleHead(traceCtx: TraceContext, tier?: TenantTier): SamplingDecision {
       if (tier !== undefined && alwaysTiers.has(tier)) {
-        return { sampled: true, reason: 'tier' };
+        return DECISION_TIER;
       }
       if (traceCtx.parentSpanId !== undefined) {
-        return { sampled: traceCtx.sampled, reason: traceCtx.sampled ? 'parent' : 'dropped' };
+        return traceCtx.sampled ? DECISION_PARENT : DECISION_DROPPED;
       }
       if (ratio >= 1) {
-        return { sampled: true, reason: 'head' };
+        return DECISION_HEAD;
       }
       if (ratio <= 0) {
-        return { sampled: false, reason: 'dropped' };
+        return DECISION_DROPPED;
       }
-      const sampled = randomFn() < ratio;
-      return { sampled, reason: sampled ? 'head' : 'dropped' };
+      return randomFn() < ratio ? DECISION_HEAD : DECISION_DROPPED;
     },
 
     shouldPromoteTail(params): SamplingDecision {
       if (params.alreadySampled) {
-        return { sampled: true, reason: 'head' };
+        return DECISION_HEAD;
       }
       if (params.tier !== undefined && alwaysTiers.has(params.tier)) {
-        return { sampled: true, reason: 'tier' };
+        return DECISION_TIER;
       }
       if (params.isError && alwaysSampleErrors) {
         const now = nowFn();
         const tierBucket = params.tier !== undefined ? tierBuckets.get(params.tier) : undefined;
         if (tierBucket?.tryConsume(now)) {
-          return { sampled: true, reason: 'error' };
+          return DECISION_ERROR;
         }
         if (sharedBucket.tryConsume(now)) {
-          return { sampled: true, reason: 'error' };
+          return DECISION_ERROR;
         }
         throttledCount += 1;
-        return { sampled: false, reason: 'throttled' };
+        return DECISION_THROTTLED;
       }
       if (params.durationMs >= slowRequestThresholdMs) {
-        return { sampled: true, reason: 'slow' };
+        return DECISION_SLOW;
       }
-      return { sampled: false, reason: 'dropped' };
+      return DECISION_DROPPED;
     },
 
     reset(): void {

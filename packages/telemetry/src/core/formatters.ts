@@ -36,6 +36,58 @@ function compareRoutes(a: RouteMetricSnapshot, b: RouteMetricSnapshot): number {
   return a.routeId - b.routeId;
 }
 
+interface CachedRouteFormat {
+  readonly bucketPrefixes: readonly string[];
+  readonly sumPrefix: string;
+  readonly countPrefix: string;
+}
+
+const MAX_PROM_ROUTE_CACHE = 4096;
+const routeFormatCache = new Map<string, CachedRouteFormat>();
+const boundLabelsCache = new Map<readonly number[], readonly string[]>();
+
+function getBoundLabels(bounds: readonly number[]): readonly string[] {
+  const cached = boundLabelsCache.get(bounds);
+  if (cached !== undefined) return cached;
+  const labels = new Array<string>(bounds.length);
+  for (let b = 0; b < bounds.length; b++) {
+    const bound = bounds[b] ?? Number.POSITIVE_INFINITY;
+    labels[b] = bound === Number.POSITIVE_INFINITY ? '+Inf' : String(bound);
+  }
+  if (boundLabelsCache.size < 32) {
+    boundLabelsCache.set(bounds, labels);
+  }
+  return labels;
+}
+
+function getCachedRouteFormat(
+  durationName: string,
+  route: RouteMetricSnapshot,
+  boundLabels: readonly string[],
+): CachedRouteFormat {
+  const key = `${route.routePattern}\0${route.statusClass}\0${route.tier}`;
+  const cached = routeFormatCache.get(key);
+  if (cached !== undefined && cached.bucketPrefixes.length === boundLabels.length) {
+    return cached;
+  }
+  const baseLabels = `route="${escapePromLabelValue(route.routePattern)}",status_class="${route.statusClass}",tier="${escapePromLabelValue(route.tier)}"`;
+  const bucketPrefixes = new Array<string>(boundLabels.length);
+  const prefix = `${durationName}_bucket{${baseLabels},le="`;
+  for (let b = 0; b < boundLabels.length; b++) {
+    bucketPrefixes[b] = `${prefix}${boundLabels[b] ?? '+Inf'}"} `;
+  }
+  const entry: CachedRouteFormat = {
+    bucketPrefixes,
+    sumPrefix: `${durationName}_sum{${baseLabels}} `,
+    countPrefix: `${durationName}_count{${baseLabels}} `,
+  };
+  if (routeFormatCache.size >= MAX_PROM_ROUTE_CACHE) {
+    routeFormatCache.clear();
+  }
+  routeFormatCache.set(key, entry);
+  return entry;
+}
+
 export interface FormatPrometheusInput {
   readonly snapshot: TelemetrySnapshot;
   readonly getExemplars?: (route: RouteMetricSnapshot) => readonly ExemplarRecord[];
@@ -54,15 +106,10 @@ export function formatPrometheusText(input: FormatPrometheusInput): string {
 
   const sortedRoutes = [...snapshot.routes].sort(compareRoutes);
   const bounds = snapshot.bucketBoundsMs;
-  const boundLabels: string[] = new Array<string>(bounds.length);
-  for (let b = 0; b < bounds.length; b++) {
-    const bound = bounds[b] ?? Number.POSITIVE_INFINITY;
-    boundLabels[b] = bound === Number.POSITIVE_INFINITY ? '+Inf' : String(bound);
-  }
+  const boundLabels = getBoundLabels(bounds);
 
   for (const route of sortedRoutes) {
-    const baseLabels = `route="${escapePromLabelValue(route.routePattern)}",status_class="${route.statusClass}",tier="${escapePromLabelValue(route.tier)}"`;
-    const bucketPrefix = `${durationName}_bucket{${baseLabels},le="`;
+    const fmt = getCachedRouteFormat(durationName, route, boundLabels);
     const exemplars = includeExemplars && getExemplars ? getExemplars(route) : [];
 
     let cumulative = 0;
@@ -70,7 +117,7 @@ export function formatPrometheusText(input: FormatPrometheusInput): string {
       const bucketCount = route.buckets[b] ?? 0;
       cumulative = b === bounds.length - 1 ? route.count : cumulative + bucketCount;
 
-      let line = `${bucketPrefix}${boundLabels[b] ?? '+Inf'}"} ${String(cumulative)}`;
+      let line = `${fmt.bucketPrefixes[b] ?? ''}${String(cumulative)}`;
       if (includeExemplars && exemplars.length > 0 && b === bounds.length - 1) {
         const ex = exemplars[exemplars.length - 1];
         if (ex !== undefined) {
@@ -81,8 +128,8 @@ export function formatPrometheusText(input: FormatPrometheusInput): string {
       lines.push(line);
     }
 
-    lines.push(`${durationName}_sum{${baseLabels}} ${String(route.sumMs)}`);
-    lines.push(`${durationName}_count{${baseLabels}} ${String(route.count)}`);
+    lines.push(`${fmt.sumPrefix}${String(route.sumMs)}`);
+    lines.push(`${fmt.countPrefix}${String(route.count)}`);
   }
 
   lines.push('# HELP nextrush_http_requests_in_flight Current in-flight HTTP requests');

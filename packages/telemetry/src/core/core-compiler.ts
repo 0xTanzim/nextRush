@@ -165,29 +165,6 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
     const bridge = new StreamBridgeImpl(observer, token, startMs);
     attachTelemetryCarrier(ctx, bridge);
 
-    let finalized = false;
-    let signal: AbortSignal | undefined;
-    let abortAttached = false;
-
-    const finalizeOnce = (aborted: boolean, error?: unknown): void => {
-      if (finalized) return;
-      finalized = true;
-      if (abortAttached && signal !== undefined) {
-        signal.removeEventListener('abort', onAbort);
-      }
-      if (bridge.owned && !aborted && error === undefined) {
-        return;
-      }
-      const status = ctx.status || (error !== undefined ? 500 : 200);
-      observer.onRequestEnd(token, status, 0, 0, aborted, error);
-    };
-
-    const onAbort = (): void => {
-      if (!bridge.owned) {
-        finalizeOnce(true);
-      }
-    };
-
     try {
       const res = fn(ctx) as unknown;
       if (
@@ -197,11 +174,35 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
       ) {
         // capability-exempt: NodeContext lazily allocates AbortController and socket listeners inside ctx.signal
         const syncAborted = (ctx as { readonly runtime?: string }).runtime === 'node' ? false : ctx.signal.aborted;
-        finalizeOnce(syncAborted);
+        if (!bridge.owned || syncAborted) {
+          observer.onRequestEnd(token, ctx.status || 200, 0, 0, syncAborted, undefined);
+        }
         return RESOLVED_PROMISE;
       }
 
-      signal = ctx.signal;
+      let finalized = false;
+      const signal = ctx.signal;
+      let abortAttached = false;
+
+      const finalizeOnce = (aborted: boolean, error?: unknown): void => {
+        if (finalized) return;
+        finalized = true;
+        if (abortAttached) {
+          signal.removeEventListener('abort', onAbort);
+        }
+        if (bridge.owned && !aborted && error === undefined) {
+          return;
+        }
+        const status = ctx.status || (error !== undefined ? 500 : 200);
+        observer.onRequestEnd(token, status, 0, 0, aborted, error);
+      };
+
+      const onAbort = (): void => {
+        if (!bridge.owned) {
+          finalizeOnce(true);
+        }
+      };
+
       if (signal.aborted) {
         onAbort();
       } else {
@@ -228,10 +229,10 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
     } catch (err: unknown) {
       return helpers.handleError(state, err, ctx).then(
         () => {
-          finalizeOnce(false, err);
+          observer.onRequestEnd(token, ctx.status || 500, 0, 0, false, err);
         },
         (rethrowErr: unknown) => {
-          finalizeOnce(false, rethrowErr);
+          observer.onRequestEnd(token, ctx.status || 500, 0, 0, false, rethrowErr);
           return helpers.rejectSyncError(rethrowErr);
         }
       );

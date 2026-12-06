@@ -48,6 +48,8 @@ import {
 } from './w3c-codec';
 
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+const UNSAMPLED_HEAD_PROBE = { sampled: false } as TraceContext;
+const DROPPED_TAIL_DECISION = { sampled: false, reason: 'dropped' } as const;
 
 const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
@@ -226,13 +228,20 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     const tIdx = token.tier === 'default' ? 0 : (tierIndexMap.get(token.tier) ?? 0);
     const slot = slotIndexFor(token.routeId, sIdx, tIdx);
     const isError = statusCode >= 500 || aborted || error !== undefined;
+    const fastUnsampled =
+      !token.traceCtx.sampled &&
+      !isError &&
+      durationMs < sampler.slowRequestThresholdMs &&
+      token.tier === 'default';
 
-    const decision = sampler.shouldPromoteTail({
-      alreadySampled: token.traceCtx.sampled,
-      isError,
-      durationMs,
-      tier: token.tier !== 'default' ? token.tier : undefined,
-    });
+    const decision = fastUnsampled
+      ? DROPPED_TAIL_DECISION
+      : sampler.shouldPromoteTail({
+          alreadySampled: token.traceCtx.sampled,
+          isError,
+          durationMs,
+          tier: token.tier !== 'default' ? token.tier : undefined,
+        });
 
     activeRouteIds.add(token.routeId >= 0 && token.routeId < maxRoutes ? token.routeId : DYNAMIC_OVERFLOW_ROUTE_ID);
     if (decision.sampled) {
@@ -270,7 +279,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         parentSpanId: token.traceCtx.parentSpanId,
         name: token.routePattern,
         kind: 'SERVER',
-        startTimeMs: token.wallStartMs,
+        startTimeMs: token.wallStartMs > 0 ? token.wallStartMs : Math.max(0, Date.now() - durationMs),
         durationMs,
         statusCode,
         error: isError,
@@ -284,18 +293,17 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   const observer: TelemetryObserver = {
     onRequestStart(ctx: Context, startNs: number): RequestToken {
       inFlight += 1;
-      const startMs = startNs > 0 ? startNs / 1_000_000 : monotonicNowMs();
-      const wallStartMs = Date.now();
+      const startMs = startNs > 0 ? startNs * 1e-6 : monotonicNowMs();
       const tier = hasTierResolver ? resolveTierName(ctx) : 'default';
       const traceparentHeader = ctx.get('traceparent');
       const parsed = traceparentHeader !== undefined ? parseTraceparent(traceparentHeader) : undefined;
       const headDecision = sampler.shouldSampleHead(
-        {
-          sampled: parsed !== undefined ? parsed.sampled : false,
-          ...(parsed !== undefined ? { parentSpanId: parsed.parentId } : {}),
-        } as TraceContext,
+        parsed === undefined
+          ? UNSAMPLED_HEAD_PROBE
+          : ({ sampled: parsed.sampled, parentSpanId: parsed.parentId } as TraceContext),
         tier !== 'default' ? tier : undefined,
       );
+      const wallStartMs = headDecision.sampled ? Date.now() : 0;
       const baggage = acceptBaggage
         ? parseBaggage(ctx.get('baggage'), options.baggage, ctx)
         : undefined;
