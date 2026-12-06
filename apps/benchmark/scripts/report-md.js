@@ -1,11 +1,3 @@
-/**
- * Markdown report composition.
- *
- * A benchmark run costs hours; a report costs milliseconds. `results.json` is the
- * source of truth and every artifact here is a pure derivation of it, so any view
- * can be regenerated or added without re-measuring (`scripts/generate-report.js`).
- */
-
 import { getScenario } from '../config/scenarios.js';
 import { log, logHeader } from './utils.js';
 import { toCsv } from './lib/report/csv.js';
@@ -20,6 +12,7 @@ import {
 } from './lib/report/sections-detail.js';
 import {
   deviationsSection,
+  workManifestSection,
   frameworksSection,
   loadConfigurationSection,
   scenariosSection,
@@ -33,16 +26,6 @@ import {
 import { scoreboardSection } from './lib/report/sections-scoreboard.js';
 import { winnersSection } from './lib/report/sections-winners.js';
 
-/**
- * Render the full Markdown report for a persisted run.
- *
- * @param {object} report Parsed `results.json`.
- * @param {{ rankAt?: number, frameworkVersions?: Record<string,string>,
- *   versionSource?: string }} [options] `rankAt` picks the headline concurrency
- *   level (default: the highest in the run). `frameworkVersions`/`versionSource`
- *   are passed in rather than read from disk so the report never implies the
- *   current environment was the measured one.
- */
 export function generateMarkdownReport(report, options = {}) {
   const scoreboard = buildScoreboard(report, options);
   const context = { singleRun: (report.configuration?.runs ?? 1) < 2 };
@@ -54,6 +37,7 @@ export function generateMarkdownReport(report, options = {}) {
     ...loadConfigurationSection(scoreboard),
     ...frameworksSection(scoreboard, options),
     ...deviationsSection(scoreboard),
+    ...workManifestSection(scoreboard),
     ...scenariosSection(scoreboard),
     ...(ranked ? scoreboardSection(scoreboard) : singleFrameworkNotice(scoreboard)),
     ...(ranked ? winnersSection(scoreboard) : []),
@@ -68,11 +52,6 @@ export function generateMarkdownReport(report, options = {}) {
   return lines.join('\n');
 }
 
-/**
- * Every artifact derivable from one run, keyed by filename.
- *
- * @returns {Record<string, string>} filename → file contents.
- */
 export function generateArtifacts(report, options = {}) {
   const scoreboard = buildScoreboard(report, options);
 
@@ -84,7 +63,6 @@ export function generateArtifacts(report, options = {}) {
   };
 }
 
-/** Machine-readable ranking summary — the input for CI gates and trend charts. */
 function toScoreboardJson(scoreboard) {
   return {
     runId: scoreboard.runId,

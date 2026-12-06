@@ -1,24 +1,12 @@
-/**
- * Run metadata: the device, the load configuration, the frameworks, the scenarios.
- *
- * These are visible top-level sections, never collapsed. A benchmark number means
- * nothing without the machine and the load parameters that produced it, so a
- * reader must not have to expand anything to see them.
- *
- * Anything the run did not persist is reported as "not recorded in this run"
- * rather than substituted from the current environment — a value read months
- * later is not evidence about what was measured.
- */
-
 import { FRAMEWORKS } from '../../../config/frameworks.js';
 import { deviationsFor } from '../../../config/deviations.js';
+import { IDIOMATIC_SCENARIOS, STATIC_ACCESS, WORK_MANIFEST } from '../../../config/work-manifest.js';
 import { getScenario } from '../../../config/scenarios.js';
 import { fairnessTag, table } from './format.js';
 
 const NOT_RECORDED = 'not recorded in this run';
 const BACKLOG_NOT_VERIFIED = 'not verified for this run';
 
-/** How a deviation's direction of effect reads in the generated table. */
 const DIRECTION_LABEL = Object.freeze({
   favours: '↑ favours this server',
   costs: '↓ costs this server',
@@ -28,7 +16,6 @@ const DIRECTION_LABEL = Object.freeze({
 const seconds = (ms) => (typeof ms === 'number' ? `${ms / 1000}s` : NOT_RECORDED);
 const orNotRecorded = (value) => (value === null || value === undefined || value === '' ? NOT_RECORDED : value);
 
-/** States the effective accept-queue backlog only when the parity gate actually read it back. */
 function backlogRow(parity) {
   if (parity?.validated && parity.mixedRuntimes && parity.backlogs) {
     const detail = Object.entries(parity.backlogs)
@@ -48,7 +35,6 @@ function backlogRow(parity) {
   return ['Accept-queue backlog', BACKLOG_NOT_VERIFIED];
 }
 
-/** `wrk` + `wrk 4.2.0` must read as "wrk 4.2.0", not "wrk wrk 4.2.0". */
 function toolLabel(scoreboard) {
   const version = scoreboard.system.toolVersion;
   if (!version) return scoreboard.tool;
@@ -183,15 +169,6 @@ export function frameworksSection(scoreboard, { frameworkVersions = null, versio
   return lines;
 }
 
-/**
- * Every place a server departs from its framework's own defaults.
- *
- * The fairness reasoning for each deviation lived only in server source comments,
- * so a reader of this report saw "logger disabled, default config" for a server
- * running without its headline serialization feature, and "minimal middleware"
- * for one with two defaults changed in its favour (audit F-23). Generated from
- * `config/deviations.js` so the disclosure cannot drift from the servers.
- */
 export function deviationsSection(scoreboard) {
   const measured = [...scoreboard.frameworks, ...scoreboard.failed];
   const rows = measured.flatMap((fw) =>
@@ -219,6 +196,32 @@ export function deviationsSection(scoreboard) {
   );
   lines.push('');
   return lines;
+}
+
+export function workManifestSection(scoreboard) {
+  const measured = [...scoreboard.frameworks, ...scoreboard.failed].filter((fw) => WORK_MANIFEST[fw.id]);
+  if (measured.length === 0) return [];
+
+  const rows = measured.map((fw) => {
+    const manifest = WORK_MANIFEST[fw.id];
+    return [
+      fw.id,
+      ...IDIOMATIC_SCENARIOS.map((scenario) => manifest[scenario]),
+      manifest.staticAccess === STATIC_ACCESS.PRELOADED ? 'preloaded at startup' : 'read per request',
+    ];
+  });
+
+  return [
+    '## Work performed in idiomatic scenarios',
+    '',
+    'The `middleware-stack`, `error-handling` and `static-file` scenarios use each framework\'s own ' +
+      'mechanism, so they are not like-for-like and are excluded from the headline score. Every ' +
+      'server runs the same number of middleware layers; the mechanism and the static-file access ' +
+      'strategy are declared in `config/work-manifest.js` and checked against the server source.',
+    '',
+    ...table(['Server', 'Middleware stack', 'Error handling', 'Static file', 'Static file access'], rows),
+    '',
+  ];
 }
 
 export function scenariosSection(scoreboard) {
@@ -266,7 +269,6 @@ export function scenariosSection(scoreboard) {
   return lines;
 }
 
-/** Explains an absent ranking instead of leaving a hole where one would be. */
 export function singleFrameworkNotice(scoreboard) {
   const [only] = scoreboard.frameworks;
   return [

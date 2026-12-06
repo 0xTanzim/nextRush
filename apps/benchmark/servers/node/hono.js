@@ -25,15 +25,7 @@ import {
 const PORT = parseInt(process.env.PORT || '8080', 10);
 const app = new Hono();
 
-// Fairness: Hono's `c.json()` emits `application/json` (no charset) while every
-// other server emits `application/json; charset=utf-8`. The content type is
-// overridden via c.json's own headers argument rather than hand-rolling a
-// `c.body(JSON.stringify(...))` replacement, so Hono's REAL serialization helper
-// is what gets measured — a hand-written stand-in would make the `send-object`
-// scenario (whose stated purpose is dispatching through each framework's own
-// response helper) measure benchmark code instead of Hono (audit F-06/F-M02).
-const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
-const jsonRes = (c, obj, status = 200) => c.json(obj, status, JSON_HEADERS);
+const jsonRes = (c, obj, status = 200) => c.json(obj, status);
 
 app.get('/', (c) => jsonRes(c, HELLO_WORLD));
 app.get('/json', (c) => jsonRes(c, JSON_USER));
@@ -63,10 +55,7 @@ app.post('/large-post', async (c) => {
 
 app.use('/static/*', serveStatic({ root: fileURLToPath(new URL('../../public', import.meta.url)) }));
 
-// 5-layer middleware stack — one header per layer.
 for (const header of MIDDLEWARE_HEADERS) {
-  // Sync layer returning next() — see the koa/fastify notes: the async form
-  // costs a promise per layer per request that the sync servers do not pay.
   app.use('/middleware', (c, next) => {
     c.header(header.name, mwHeaderValue(header));
     return next();
@@ -82,9 +71,6 @@ app.get('/empty', (c) => c.newResponse(null, 204));
 
 app.onError((_err, c) => jsonRes(c, ERROR_BODY, 500));
 
-// `serve()` has no backlog option, so the server is created without listening
-// and `listen` is called directly — the only way to give Hono the same
-// accept-queue depth as the other five servers.
 const server = createAdaptorServer({ fetch: app.fetch });
 server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
 server.listen({ port: PORT, host: LISTEN_HOST, backlog: LISTEN_BACKLOG }, () => {

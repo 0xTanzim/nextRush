@@ -75,12 +75,10 @@ app.post('/large-post', ({ body }) => {
   return largePostResponse(Array.isArray(items) ? items.length : 0);
 });
 app.get('/static/bench.txt', () => new Response(STATIC_BENCH_BYTES, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } }));
-app.get('/middleware', ({ set }) => {
-  for (const header of MIDDLEWARE_HEADERS) {
-    set.headers[header.name] = mwHeaderValue(header);
-  }
-  return MIDDLEWARE_BODY;
+const middlewareHooks = MIDDLEWARE_HEADERS.map((header) => ({ set }) => {
+  set.headers[header.name] = mwHeaderValue(header);
 });
+app.get('/middleware', { beforeHandle: middlewareHooks }, () => MIDDLEWARE_BODY);
 app.get('/error', () => {
   throw new Error(ERROR_MESSAGE);
 });

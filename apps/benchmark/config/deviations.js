@@ -1,35 +1,3 @@
-/**
- * Every place a benchmark server departs from its framework's own defaults.
- *
- * WHY THIS FILE EXISTS
- * --------------------
- * The fairness reasoning behind each deviation was recorded only in server
- * source comments, so a reader of the generated report saw Fastify described as
- * "logger disabled, default config" while it in fact ran with no response
- * schema (its headline serialization feature) and an overridden keep-alive, and
- * saw Express described as "minimal middleware" while two of its defaults had
- * been changed in its favour (audit F-23).
- *
- * Declared here rather than hand-written into the report so the disclosure can
- * never drift from the servers: a deviation that is added to a server and not
- * declared here fails `deviations-disclosure.test.js`.
- *
- * `direction` states who the deviation helps, judged honestly:
- *   'favours'  — plausibly helps this framework's measured number
- *   'costs'    — plausibly hurts it
- *   'neutral'  — no measurable effect established either way
- */
-
-/**
- * @typedef {object} Deviation
- * @property {string} setting     What was changed, in the framework's own terms.
- * @property {string} from        The framework's default.
- * @property {string} to          The value this suite uses.
- * @property {'favours' | 'costs' | 'neutral'} direction
- * @property {string} why         The fairness reason, one sentence.
- */
-
-/** @type {Readonly<Record<string, readonly Deviation[]>>} */
 export const FRAMEWORK_DEVIATIONS = Object.freeze({
   'raw-node': Object.freeze([
     Object.freeze({
@@ -69,16 +37,6 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       to: '5 MB',
       direction: 'neutral',
       why: 'the scenario body is ~1.5 MB by design, so every server raises its parser limit for that route rather than riding the boundary of a default',
-    }),
-  ]),
-
-  hono: Object.freeze([
-    Object.freeze({
-      setting: '`c.json()` content type',
-      from: '`application/json` (no charset)',
-      to: '`application/json; charset=utf-8` via c.json\u2019s own headers argument',
-      direction: 'costs',
-      why: 'the parity gate requires identical content types; passing headers to the real helper costs Hono a small per-request headers object, but hand-rolling `c.body(JSON.stringify(...))` would measure benchmark code instead of Hono\u2019s serializer',
     }),
   ]),
 
@@ -191,11 +149,6 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
   ]),
 });
 
-/**
- * Deviations for one framework, or an empty list when it runs stock.
- * @param {string} frameworkId
- * @returns {readonly Deviation[]}
- */
 export function deviationsFor(frameworkId) {
   return FRAMEWORK_DEVIATIONS[frameworkId] ?? [];
 }
