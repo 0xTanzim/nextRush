@@ -1,24 +1,24 @@
 {
-  "timestamp": "2026-08-21T08:01:43.415Z",
+  "timestamp": "2026-12-06T08:22:47.755Z",
   "method": "gross-allocation (no mid-loop GC; heapUsed delta / N)",
-  "node": "v26.7.0",
+  "node": "v26.12.1",
   "runs": 5,
   "requestsPerRun": 50000,
   "maxSemiSpaceSizeMB": 256,
   "variants": {
     "native-hello": {
       "label": "native hello-world (no express-bridge import)",
-      "mean": 568.41,
-      "stddev": 14.62,
-      "min": 551.96528,
-      "max": 583.34224,
-      "cv": 2.57,
+      "mean": 461.58,
+      "stddev": 0.57,
+      "min": 461.01248,
+      "max": 462.21168,
+      "cv": 0.12,
       "values": [
-        567.75392,
-        551.96528,
-        582.88832,
-        556.11568,
-        583.34224
+        461.22688,
+        462.21168,
+        462.18,
+        461.28336,
+        461.01248
       ],
       "rejectedRuns": 0
     }

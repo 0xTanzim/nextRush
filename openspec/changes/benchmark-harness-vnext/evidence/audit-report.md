@@ -12,8 +12,8 @@ Matrix run 2026-12-06 with `/tmp/matrix.sh` (commands below). Outcomes are exit 
 | `check.mjs bookkeeping` | pass |
 | `validate-parity.js raw-bun nextrush-bun hono-bun elysia-bun` | pass |
 | `check.mjs bundle cold inproc probe bookkeeping --rt deno` | 1 FAIL: `knownFailures.FB-03: no probe failed on this runtime` (pre-existing; the entry should be deleted in the change that owns it) |
-| `validate-parity.js` (Node) and `smoke-test.js` | static-file 404 for `nextrush-v4*` only. Cause: `@nextrush/static` `createSendFile` applies `isDotfile` to the absolute path, so any root under a dot-directory (here `.worktrees`) 404s. Product bug, not fixed here; the checks pass outside a dot-directory path. |
-| `check-alloc-regression.js --harness native-hello-alloc` | refused: baseline was recorded on Node v26.7.0, latest on v26.12.1. Needs a re-baseline on this runtime (decision recorded, not done). |
+| `validate-parity.js` (Node) and `smoke-test.js` | static-file 404 for `nextrush-v4*` only. Cause: `@nextrush/static` `createSendFile` applies `isDotfile` to the absolute path, so any root under a dot-directory (here `.worktrees`) 404s. Fixed afterwards in `@nextrush/static` (judge dotfiles relative to root); both checks pass again (parity OK, smoke 16/16). |
+| `check-alloc-regression.js --harness native-hello-alloc` | refused on a Node v26.7.0 vs v26.12.1 mismatch. Re-baselined on v26.12.1; the gate passes. |
 
 ## Not verified
 - No publishable run: host load 1.2-2.6 exceeds the 1.0 ceiling, governor `powersave`, turbo on. Task 9.2 stays open.

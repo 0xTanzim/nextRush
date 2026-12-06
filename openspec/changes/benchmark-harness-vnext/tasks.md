@@ -71,7 +71,7 @@
 - [x] 10.3 Phase 3: dead code removed, shared measurement session, oxlint gate, one binary lookup, barrel removed.
 - [x] 10.4 Phase 4: ratio-to-runtime-baseline scoreboard with 95% bootstrap intervals (points and medals removed); read-only `doctor`; `compare-runs` per-cell verdicts.
 - [ ] 10.5 Publishable `--publish` run, then replace README/website figures. Blocked on a quiet host.
-- [ ] 10.6 Re-baseline `native-hello-alloc` on Node v26.12.1.
+- [x] 10.6 Re-baseline `native-hello-alloc` on Node v26.12.1 (3 runs spread 0.14% on the measured values; tolerance kept at 5%).
 
 ## Workflow follow-up
 
