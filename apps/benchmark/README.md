@@ -44,7 +44,7 @@ pnpm --filter nextrush-benchmark bench:modern       # Node (preview first: node 
 | Script | Purpose |
 |---|---|
 | `describe` | Print machine-readable JSON capability schema (`--describe`) |
-| `smoke-test` | Verify all 15 scenarios across Node + Bun servers |
+| `smoke-test` | Verify every scenario across Node + Bun servers |
 | `bench:validate` / `bench:validate:bun` | Run fairness parity gate (Node / Bun) |
 | `bench:modern` / `bench:modern:bun` | Fast publishable core-suite comparison (`--profile modern --rotate --suite core`) |
 | `bench:quick` / `bench:standard` / `bench:full` | Run the `quick`, `standard` or `full` profile sweeps (preview the estimate with `run.js --plan`) |

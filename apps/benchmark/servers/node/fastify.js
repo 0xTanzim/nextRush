@@ -14,6 +14,7 @@ import {
   MIDDLEWARE_HEADERS,
   SEND_OBJECT_BODY,
   deepRoute,
+  headersResponse,
   largePostResponse,
   mwHeaderValue,
   postUserResponse,
@@ -24,9 +25,6 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const PORT = parseInt(process.env.PORT || '8080', 10);
-// Fairness: Fastify's own default `keepAliveTimeout` is 72_000 ms while every
-// other server in this suite runs Node's/NextRush's 5_000 ms. Passed explicitly
-// so the idle-socket window is a controlled variable — see KEEP_ALIVE_TIMEOUT_MS.
 const fastify = Fastify({ logger: false, keepAliveTimeout: KEEP_ALIVE_TIMEOUT_MS });
 
 fastify.get('/', () => HELLO_WORLD);
@@ -41,6 +39,7 @@ fastify.get('/hp/:p0/:p1/:p2/:p3/:p4/:p5/:p6/:p7', (req) => ({
 }));
 fastify.get('/users/🚀/বাংলা/:id', (req) => userById(req.params.id));
 
+fastify.get('/headers', (req) => headersResponse(req.headers['x-request-id'], req.headers['user-agent']));
 fastify.get('/search', (req) => searchResponse(req.query.q, req.query.limit));
 
 fastify.get('/api/v1/orgs/:orgId/teams/:teamId/members/:memberId', (req) =>
@@ -51,8 +50,6 @@ fastify.post('/users', (req) => postUserResponse(req.body));
 
 fastify.get('/send-object', () => SEND_OBJECT_BODY);
 
-// bodyLimit raised past the default (default is exactly 1MB — the scenario
-// body is ~1.5MB by design so it never rides the boundary of a default).
 fastify.post(
   '/large-post',
   { bodyLimit: MAX_LARGE_BODY_BYTES },
@@ -63,12 +60,8 @@ fastify.register(fastifyStatic, {
   root: join(__dirname, '..', '..', 'public'),
 });
 
-// 5-layer middleware stack — one onRequest hook per layer, scoped to /middleware.
 fastify.register(async (instance) => {
   for (const header of MIDDLEWARE_HEADERS) {
-    // Sync `done`-callback hook form, matching every other server's sync
-    // middleware layer — an `async` hook would allocate a promise per layer
-    // per request that no other server pays.
     instance.addHook('onRequest', (_req, reply, done) => {
       reply.header(header.name, mwHeaderValue(header));
       done();
@@ -85,9 +78,6 @@ fastify.get('/empty', (_req, reply) => {
   reply.code(204).send();
 });
 
-// Sync, not `async`: the handler awaits nothing, and an async form would allocate
-// a promise per error request that no other server's handler pays — the same
-// per-layer-allocation rule the middleware hooks above already follow (audit F-26).
 fastify.setErrorHandler((_error, _req, reply) => {
   reply.code(500).send(ERROR_BODY);
 });

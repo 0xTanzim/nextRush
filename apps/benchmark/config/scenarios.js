@@ -1,42 +1,12 @@
-/**
- * Test scenario definitions.
- *
- * Each scenario targets a specific framework capability. All servers implement
- * every endpoint and (except where noted) return byte-identical response bodies
- * built from servers/_shared/payloads.js.
- *
- * `expectStatus` drives non-2xx handling in the runner: for a success scenario,
- * any non-2xx response invalidates the run; the error scenario expects 500.
- *
- * `identicalOutput` — NOT `identicalWork`. The parity gate boots every server and
- * proves the RESPONSE is identical (status, body bytes, content type, framing,
- * full header set). It cannot prove the work performed to produce that response is
- * equivalent, and in three scenarios it demonstrably is not: the JSON body parsers
- * and query parsers differ in the safety work they do. The field was named
- * `identicalWork`, which promised more than the gate delivers (audit F-24). Where
- * a known asymmetry exists it is named in `workNotes` and rendered in the report,
- * so a reader can see which direction it favours instead of inferring equality
- * from a field name.
- */
-
-/**
- * A request body at or above 1MB for the `large-post` scenario, built once at
- * module load (same pattern as `LARGE_JSON` below) rather than per-request —
- * a fixed JSON array of small objects, sized comfortably past the 1MB floor
- * (target ~1.5MB) so the scenario isn't a coin-flip against a parser's exact
- * default limit (`@nextrush/body-parser`'s default JSON limit is exactly
- * 1MB — every server's route for this scenario configures a higher limit
- * explicitly rather than relying on a default sized right at the boundary).
- */
 function buildLargePostBody() {
   const items = [];
   let size = 0;
   let i = 0;
-  const target = 1_572_864; // 1.5 MiB
+  const target = 1_572_864;
   while (size < target) {
     const item = { id: i, name: `item-${i}`, value: 'x'.repeat(50) };
     items.push(item);
-    size += JSON.stringify(item).length + 1; // +1 for the array separator
+    size += JSON.stringify(item).length + 1;
     i++;
   }
   return JSON.stringify({ items });
@@ -100,16 +70,12 @@ export const SCENARIOS = [
     expectStatus: 200,
     description: 'Request body parsing + JSON response',
     category: 'parsing',
-    // Body contains a random id + timestamp — bodies are equal after normalization.
     identicalOutput: true,
     workNotes:
       'JSON body parsers are not equivalent: Fastify parses with secure-json-parse (prototype- and ' +
       'constructor-poisoning checks on by default), NextRush uses JSON.parse plus a nesting-depth ' +
       'check, and raw-node uses bare JSON.parse with no protection. Fastify does the most work here ' +
       'and raw-node the least, so this cell rewards the least protected parser.',
-    // The random id's digit count varies (1-4 digits), so byte-identical work does
-    // not guarantee byte-identical Content-Length — only the framing MECHANISM
-    // (fixed-length vs. chunked) is checked for parity, not the exact byte count.
     variableLength: true,
   },
   {
@@ -120,6 +86,30 @@ export const SCENARIOS = [
     expectStatus: 200,
     description: 'Deep parameterized route',
     category: 'routing',
+    identicalOutput: true,
+  },
+  {
+    id: 'header-heavy',
+    name: 'Header Heavy',
+    method: 'GET',
+    path: '/headers',
+    headers: {
+      Accept: 'application/json, text/plain, */*',
+      'Accept-Encoding': 'identity',
+      'Accept-Language': 'en-US,en;q=0.9',
+      Authorization: 'Bearer bench-token',
+      'Cache-Control': 'no-cache',
+      Cookie: 'session=abc123; theme=dark',
+      Referer: 'http://localhost/',
+      'Sec-Fetch-Mode': 'cors',
+      'User-Agent': 'nextrush-bench/1.0',
+      'X-Forwarded-For': '203.0.113.7',
+      'X-Forwarded-Proto': 'http',
+      'X-Request-Id': 'bench-0001',
+    },
+    expectStatus: 200,
+    description: 'Request header access with a realistic 12-header request; the handler reads two of them',
+    category: 'headers',
     identicalOutput: true,
   },
   {
@@ -134,7 +124,6 @@ export const SCENARIOS = [
       'Fastify onRequest hooks, raw-node a manual function chain) — this measures each ' +
       "framework's own 5-layer dispatch cost, NOT an identical mechanism.",
     category: 'middleware',
-    // Mechanisms differ by design — this is per-framework idiomatic, not like-for-like.
     identicalOutput: false,
   },
   {
@@ -219,12 +208,6 @@ export const SCENARIOS = [
       'Same body-parser asymmetry as `post-json`. Additionally, `maxConnections` below caps this ' +
       'scenario to the lowest declared concurrency level, so it contributes no cells at the headline ' +
       'levels and is excluded from the points total rather than counted as unreachable points.',
-    // A 1.5MiB body queues past wrk's 2s default socket timeout well below a
-    // publishable profile's top concurrency (measured: 17-25 timeouts in 5s at
-    // 64 connections on EVERY framework), and one socket timeout makes the whole
-    // run non-publishable. At this size the cell is bandwidth/JSON.parse-bound
-    // anyway — ~230 MB/s of loopback ingest, where framework dispatch is noise —
-    // so measuring it at high concurrency buys nothing and costs the gate.
     maxConnections: 8,
   },
   {
@@ -249,10 +232,8 @@ export const SCENARIOS = [
   },
 ];
 
-/** Subset for the quick profile. */
 export const QUICK_SCENARIOS = ['hello-world', 'route-params', 'post-json', 'middleware-stack'];
 
-/** Representative core subset for fast publishable sweeps (`--suite core`). */
 export const CORE_SCENARIOS = [
   'hello-world',
   'json-serialize',
@@ -263,7 +244,6 @@ export const CORE_SCENARIOS = [
   'high-params',
 ];
 
-/** Get scenario by ID. */
 export function getScenario(id) {
   return SCENARIOS.find((s) => s.id === id);
 }

@@ -24,15 +24,12 @@ export const LARGE_JSON = Object.freeze(
   }))
 );
 
-/** GET /middleware — response body after the 5-layer stack. */
 export const MIDDLEWARE_BODY = Object.freeze({ middleware: true, layers: 5 });
 
-/** GET /users/:id — route param extraction. */
 export function userById(id) {
   return { id, name: `User ${id}`, email: `user${id}@example.com` };
 }
 
-/** GET /search — query parsing. Limit is clamped to 10 for a bounded payload. */
 export function searchResponse(q, rawLimit) {
   const limit = Math.min(parseInt(rawLimit ?? '10', 10) || 0, 10);
   return {
@@ -45,15 +42,14 @@ export function searchResponse(q, rawLimit) {
   };
 }
 
-/** GET /api/v1/orgs/:orgId/teams/:teamId/members/:memberId — deep route. */
+export function headersResponse(requestId, userAgent) {
+  return { requestId: requestId ?? '', userAgent: userAgent ?? '' };
+}
+
 export function deepRoute(orgId, teamId, memberId) {
   return { orgId, teamId, memberId };
 }
 
-/**
- * POST /users — echoes the parsed body inside a wrapper.
- * Contains a random id and an ISO timestamp (normalized by the parity check).
- */
 export function postUserResponse(data) {
   return {
     success: true,
@@ -65,15 +61,6 @@ export function postUserResponse(data) {
   };
 }
 
-/**
- * The 5 middleware-layer headers, IDENTICAL across every framework so the
- * on-the-wire byte cost of the middleware scenario is the same everywhere.
- * `value: null` means "compute Date.now() at request time" (one dynamic layer,
- * same 13-char format in all frameworks).
- *
- * X-Framework is a constant ('bench'), NOT the framework name — a per-framework
- * value would make header bytes differ and quietly bias the middleware scenario.
- */
 export const MIDDLEWARE_HEADERS = Object.freeze([
   Object.freeze({ name: 'X-Request-Id', value: '12345' }),
   Object.freeze({ name: 'X-Timestamp', value: null }),
@@ -82,13 +69,10 @@ export const MIDDLEWARE_HEADERS = Object.freeze([
   Object.freeze({ name: 'X-Processed', value: 'true' }),
 ]);
 
-/** Resolve a middleware header's value (dynamic timestamp or static string). */
 export function mwHeaderValue(header) {
   return header.value === null ? Date.now().toString() : header.value;
 }
 
-/** Error scenario body — identical shape across frameworks that customize it. */
 export const ERROR_BODY = Object.freeze({ error: 'Internal Server Error' });
 
-/** The message thrown by the /error route in every server. */
 export const ERROR_MESSAGE = 'Benchmark error';

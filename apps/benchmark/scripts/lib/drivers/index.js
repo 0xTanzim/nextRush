@@ -1,11 +1,6 @@
-/**
- * Pluggable Load-Driver Registry — uniform out-of-process interface across
- * `wrk`, `oha`, `k6`, worker-isolated `autocannon`, and extensible native drivers.
- */
-
 import { execSync } from 'node:child_process';
 
-import { readWrkVersion, runWrk, writeGeneratedScript } from '../tools/wrk.js';
+import { needsGeneratedScript, readWrkVersion, runWrk, writeGeneratedScript } from '../tools/wrk.js';
 import { readAutocannonVersion, runAutocannonIsolated } from './autocannon-worker.js';
 import { hasK6, readK6Version, runK6 } from './k6.js';
 import { hasOha, readOhaVersion, runOha } from './oha.js';
@@ -34,7 +29,7 @@ export const DRIVER_REGISTRY = {
         latency: true,
         pinCores: opts.pinCores ?? null,
       };
-      if (opts.scenario?.method === 'POST' && opts.runId) {
+      if (opts.runId && needsGeneratedScript(opts.scenario)) {
         wrkOpts.scriptPath = writeGeneratedScript(opts.scenario, opts.runId);
       }
       const res = await runWrk(wrkOpts);

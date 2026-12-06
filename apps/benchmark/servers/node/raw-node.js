@@ -19,6 +19,7 @@ import {
   MIDDLEWARE_HEADERS,
   SEND_OBJECT_BODY,
   deepRoute,
+  headersResponse,
   largePostResponse,
   mwHeaderValue,
   postUserResponse,
@@ -37,9 +38,6 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
-// Genuine 5-layer middleware chain — each layer is a function that sets one
-// header then calls next(). This mirrors the frameworks' dispatch cost instead
-// of collapsing to five inline setHeader calls.
 const middlewareChain = MIDDLEWARE_HEADERS.map((header) => (req, res, next) => {
   res.setHeader(header.name, mwHeaderValue(header));
   next();
@@ -64,6 +62,10 @@ const server = createServer((req, res) => {
     if (url === '/json') return void sendJson(res, 200, JSON_USER);
     if (url === '/large-json') return void sendJson(res, 200, LARGE_JSON);
 
+    if (url === '/headers') {
+      return void sendJson(res, 200, headersResponse(req.headers['x-request-id'], req.headers['user-agent']));
+    }
+
     if (url === '/empty') {
       res.writeHead(204);
       res.end();
@@ -76,7 +78,6 @@ const server = createServer((req, res) => {
     }
 
     if (url === '/error') {
-      // raw-node has no error pipeline — a local catch is its idiomatic form.
       try {
         throw new Error(ERROR_MESSAGE);
       } catch {
@@ -85,13 +86,11 @@ const server = createServer((req, res) => {
       return;
     }
 
-    // /users/🚀/বাংলা/:id
     const unicodePrefix = '/users/%F0%9F%9A%80/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE/';
     if (url.startsWith(unicodePrefix)) {
       return void sendJson(res, 200, userById(decodeURIComponent(url.slice(unicodePrefix.length))));
     }
 
-    // /hp/:p0/:p1/:p2/:p3/:p4/:p5/:p6/:p7
     if (url.startsWith('/hp/')) {
       const parts = url.split('/');
       if (parts.length === 10) {
@@ -99,7 +98,6 @@ const server = createServer((req, res) => {
       }
     }
 
-    // /users/:id
     if (url.startsWith('/users/') && url.indexOf('/', 7) === -1) {
       return void sendJson(res, 200, userById(url.slice(7)));
     }
@@ -108,11 +106,6 @@ const server = createServer((req, res) => {
       return void sendJson(res, 200, SEND_OBJECT_BODY);
     }
 
-    // /static/bench.txt — the one fixture file this benchmark serves; no
-    // general traversal-safe resolver is implemented here (raw-node is the
-    // zero-framework baseline, not a security-hardened static server), so
-    // this deliberately matches only the exact known fixture path rather
-    // than accepting an arbitrary decoded path.
     if (url === '/static/bench.txt') {
       readFile(STATIC_ROOT + '/static/bench.txt')
         .then((data) => {
@@ -128,14 +121,12 @@ const server = createServer((req, res) => {
       return;
     }
 
-    // /search?...
     if (url.startsWith('/search')) {
       const qIdx = url.indexOf('?');
       const params = qIdx !== -1 ? new URLSearchParams(url.slice(qIdx + 1)) : new URLSearchParams();
       return void sendJson(res, 200, searchResponse(params.get('q'), params.get('limit')));
     }
 
-    // /api/v1/orgs/:orgId/teams/:teamId/members/:memberId
     if (url.startsWith('/api/v1/orgs/')) {
       const parts = url.split('/');
       if (parts.length === 9 && parts[5] === 'teams' && parts[7] === 'members') {
@@ -144,7 +135,6 @@ const server = createServer((req, res) => {
     }
   }
 
-  // POST /users
   if (method === 'POST' && url === '/users') {
     let body = '';
     let size = 0;
@@ -152,8 +142,6 @@ const server = createServer((req, res) => {
     req.on('data', (chunk) => {
       if (aborted) return;
       size += chunk.length;
-      // Cap request body to match framework parser defaults and avoid unbounded
-      // buffering (audit F-L08). Benchmark bodies are a few dozen bytes.
       if (size > MAX_BODY_BYTES) {
         aborted = true;
         sendJson(res, 413, { error: 'Payload Too Large' });
@@ -173,9 +161,6 @@ const server = createServer((req, res) => {
     return;
   }
 
-  // POST /large-post — same shape as /users but with a raised cap, since the
-  // scenario body is ~1.5MB by design (past the default 1MB floor other
-  // frameworks' parsers also had to raise for this route).
   if (method === 'POST' && url === '/large-post') {
     let body = '';
     let size = 0;

@@ -19,6 +19,7 @@ import {
   MIDDLEWARE_HEADERS,
   SEND_OBJECT_BODY,
   deepRoute,
+  headersResponse,
   largePostResponse,
   mwHeaderValue,
   postUserResponse,
@@ -57,6 +58,7 @@ app.get('/hp/:p0/:p1/:p2/:p3/:p4/:p5/:p6/:p7', ({ params }) => ({
   count: 8,
 }));
 app.get('/users/🚀/বাংলা/:id', ({ params }) => userById(params.id));
+app.get('/headers', ({ headers }) => headersResponse(headers['x-request-id'], headers['user-agent']));
 app.get('/search', ({ query }) => searchResponse(query.q, query.limit));
 app.get('/api/v1/orgs/:orgId/teams/:teamId/members/:memberId', ({ params }) =>
   deepRoute(params.orgId, params.teamId, params.memberId)

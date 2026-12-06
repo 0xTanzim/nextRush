@@ -18,6 +18,7 @@ import {
   MIDDLEWARE_HEADERS,
   SEND_OBJECT_BODY,
   deepRoute,
+  headersResponse,
   largePostResponse,
   mwHeaderValue,
   postUserResponse,
@@ -73,6 +74,9 @@ const server = Bun.serve({
       if (path === '/large-json') return jsonResponse(LARGE_JSON);
       if (path === '/send-object') return jsonResponse(SEND_OBJECT_BODY);
       if (path === '/empty') return new Response(null, { status: 204 });
+      if (path === '/headers') {
+        return jsonResponse(headersResponse(req.headers.get('x-request-id'), req.headers.get('user-agent')));
+      }
       if (path === '/static/bench.txt') {
         return new Response(STATIC_BENCH_BYTES, {
           status: 200,

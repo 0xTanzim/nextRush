@@ -18,6 +18,7 @@ import {
   MIDDLEWARE_HEADERS,
   SEND_OBJECT_BODY,
   deepRoute,
+  headersResponse,
   largePostResponse,
   mwHeaderValue,
   postUserResponse,
@@ -41,6 +42,10 @@ router.get('/hp/:p0/:p1/:p2/:p3/:p4/:p5/:p6/:p7', (ctx) =>
   ctx.json({ p0: ctx.params.p0, p7: ctx.params.p7, count: 8 })
 );
 router.get('/users/🚀/বাংলা/:id', (ctx) => ctx.json(userById(ctx.params.id)));
+
+router.get('/headers', (ctx) =>
+  ctx.json(headersResponse(ctx.headers['x-request-id'], ctx.headers['user-agent']))
+);
 
 router.get('/search', (ctx) => ctx.json(searchResponse(ctx.query.q, ctx.query.limit)));
 router.get('/api/v1/orgs/:orgId/teams/:teamId/members/:memberId', (ctx) =>
