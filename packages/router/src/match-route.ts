@@ -19,6 +19,7 @@ import {
   type StaticRouteMap,
   type TrieNode,
 } from './segment-trie';
+import { notifyRouteMatched } from './route-id';
 
 function resolveFromPool(
   root: TrieNode,
@@ -97,6 +98,8 @@ export function matchRoute(
         params: EMPTY_PARAMS,
         middleware: routerMiddleware,
         executor: staticEntry.executor,
+        routeId: staticEntry.routeId,
+        routePattern: staticEntry.routePattern,
       };
     }
   }
@@ -111,6 +114,8 @@ export function matchRoute(
     params: resolved.params,
     middleware: routerMiddleware,
     executor: resolved.entry.executor,
+    routeId: resolved.entry.routeId,
+    routePattern: resolved.entry.routePattern,
   };
 }
 
@@ -207,6 +212,7 @@ function dispatchTrieFallback(
   if (!resolved) return null;
 
   ctx.params = resolved.params;
+  notifyRouteMatched(ctx, resolved.entry, method);
   return invokeRouteEntry(ctx, resolved.entry, (flags & 4) !== 0);
 }
 
@@ -221,7 +227,10 @@ export function dispatchParamRoute(
 ): Promise<void> | null {
   const hit = probeDodDispatch(state, method, lookupPath, valuePath, segCount, flags, ctx);
   if (hit === undefined) return null;
-  if (hit !== DOD_FALLBACK) return invokeRouteEntry(ctx, hit, flags > 3);
+  if (hit !== DOD_FALLBACK) {
+    notifyRouteMatched(ctx, hit, method);
+    return invokeRouteEntry(ctx, hit, flags > 3);
+  }
   return dispatchTrieFallback(state, method, valuePath, segCount, flags, ctx);
 }
 

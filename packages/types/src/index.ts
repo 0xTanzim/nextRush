@@ -150,3 +150,14 @@ export { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } f
 
 export { SET_TRUSTED_HEADERS, hdrBit } from './trusted-headers';
 
+export {
+  DYNAMIC_OVERFLOW_ROUTE_ID,
+  MIDDLEWARE_NAME_KEY,
+  STREAM_OBSERVER_KEY,
+  TELEMETRY_CONTEXT_KEY,
+  UNMATCHED_ROUTE_ID,
+  type PipelineStage,
+  type RouteTelemetryMeta,
+  type TelemetryObserver,
+} from './telemetry';
+

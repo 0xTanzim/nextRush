@@ -17,6 +17,7 @@ import {
 import { dispatchParamRoute, type MatchState } from './match-route';
 import { findAllowedRouteInfo } from './find-node';
 import { canonicalizePath, classifyAndSplit, splitCanonicalSegments } from './canonicalize';
+import { notifyRouteMatched } from './route-id';
 
 const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
 
@@ -58,6 +59,7 @@ function lookupStaticOrParam(
     const staticEntry = methodMap.get(staticKey);
     if (staticEntry !== undefined) {
       ctx.params = EMPTY_PARAMS;
+      notifyRouteMatched(ctx, staticEntry, method);
       return invokeRouteEntry(ctx, staticEntry, next !== undefined);
     }
   }
@@ -206,6 +208,7 @@ export function createRoutesMiddleware(
           (ctx as { originalPath: string }).originalPath = originalPath;
         }
         ctx.params = EMPTY_PARAMS;
+        notifyRouteMatched(ctx, entry, m);
         return invokeRouteEntry(ctx, entry, next !== undefined);
       }
     }

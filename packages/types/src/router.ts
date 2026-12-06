@@ -14,6 +14,8 @@ export interface RouteMatch {
   params: Record<string, string>;
   middleware: Middleware[];
   executor?: (ctx: Context) => Promise<void>;
+  routeId?: number;
+  routePattern?: string;
 }
 
 export interface Router {

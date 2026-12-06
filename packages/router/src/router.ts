@@ -28,6 +28,7 @@ import {
   resolveRouterMountPrefix,
   type PrefixMountMemo,
 } from './mount-prefix';
+import { resetRouteIdTable } from './route-id';
 
 export { endpoint } from './route-metadata';
 
@@ -223,6 +224,7 @@ export class Router extends RoutableBase {
     this.state.maxDepth = 0;
     this.state.walkPool = undefined;
     this.state.dodTable = undefined;
+    resetRouteIdTable(this.state.routeIds);
     this._sealed = false;
   }
 

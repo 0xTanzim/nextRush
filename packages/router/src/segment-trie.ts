@@ -60,6 +60,8 @@ export interface HandlerEntry {
   directSyncHandler?: RouteHandler;
   autoHead: boolean;
   metadata?: RouteMetadata;
+  routeId: number;
+  routePattern: string;
 }
 
 export type StaticRouteMap = Map<HttpMethod, Map<string, HandlerEntry>>;

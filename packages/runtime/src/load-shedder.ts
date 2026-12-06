@@ -5,6 +5,7 @@ export interface LoadSheddingOptions {
   maxRssRatio?: number;
   /** Request paths always allowed through during overload. @default ['/livez', '/readyz', '/startupz'] */
   bypassPaths?: readonly string[];
+  onShed?: (rawUrl: string, reason: 'eld' | 'rss') => void;
 }
 
 export interface LoadShedder {
@@ -36,6 +37,7 @@ export function createLoadShedder(
   const maxDelay = opts.maxEventLoopDelayMs ?? 50;
   const bypass = new Set(opts.bypassPaths ?? ['/livez', '/readyz', '/startupz']);
   const memCap = opts.maxRssRatio && totalMemBytes ? totalMemBytes * opts.maxRssRatio : 0;
+  const onShed = opts.onShed;
 
   let expectedAt = performance.now() + 25;
   let overloaded = false;
@@ -55,8 +57,15 @@ export function createLoadShedder(
     sheds(rawUrl: string): boolean {
       const q = rawUrl.indexOf('?');
       if (bypass.has(q === -1 ? rawUrl : rawUrl.slice(0, q))) return false;
-      if (overloaded || performance.now() - expectedAt > maxDelay) return true;
-      return memCap > 0 && (proc?.memoryUsage?.().rss ?? 0) > memCap;
+      if (overloaded || performance.now() - expectedAt > maxDelay) {
+        onShed?.(rawUrl, 'eld');
+        return true;
+      }
+      if (memCap > 0 && (proc?.memoryUsage?.().rss ?? 0) > memCap) {
+        onShed?.(rawUrl, 'rss');
+        return true;
+      }
+      return false;
     },
   };
 }

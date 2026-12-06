@@ -53,4 +53,32 @@ describe('capability data supports degrade-vs-refuse decisions (2.5)', () => {
     expect(capabilitiesFor('deno').nodeStreams).toBe(false);
     expect(capabilitiesFor('edge').nodeStreams).toBe(false);
   });
+
+  it('exposes telemetry and profiler capability flags per runtime', () => {
+    const node = capabilitiesFor('node');
+    expect(node.sharedArrayBuffer).toBe(true);
+    expect(node.diagnosticsChannel).toBe(true);
+    expect(node.eventLoopDelay).toBe(true);
+    expect(node.v8Profiler).toBe(true);
+    expect(node.jscProfiler).toBe(false);
+    expect(node.denoMemory).toBe(false);
+    expect(node.nativeOtelEnv).toBe(false);
+    expect(node.highResMonotonicClock).toBe(true);
+
+    const bun = capabilitiesFor('bun');
+    expect(bun.jscProfiler).toBe(true);
+    expect(bun.v8Profiler).toBe(false);
+    expect(bun.highResMonotonicClock).toBe(true);
+
+    const deno = capabilitiesFor('deno');
+    expect(deno.denoMemory).toBe(true);
+    expect(deno.nativeOtelEnv).toBe(true);
+    expect(deno.v8Profiler).toBe(true);
+
+    const cf = capabilitiesFor('cloudflare-workers');
+    expect(cf.sharedArrayBuffer).toBe(false);
+    expect(cf.highResMonotonicClock).toBe(false);
+    expect(cf.v8Profiler).toBe(false);
+    expect(cf.nativeOtelEnv).toBe(false);
+  });
 });

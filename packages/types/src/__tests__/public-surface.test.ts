@@ -1,7 +1,24 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as typesApi from '../index';
 
-import { BODY_READER, ContentType, HTTP_METHODS, HttpStatus, OUTGOING_RESPONSE, ROUTE_METADATA, SECURITY_AUDIT, DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, hdrBit } from '../index';
+import {
+  BODY_READER,
+  ContentType,
+  DISPATCH_SETTLED_SYNC,
+  DYNAMIC_OVERFLOW_ROUTE_ID,
+  HTTP_METHODS,
+  HttpStatus,
+  MIDDLEWARE_NAME_KEY,
+  OUTGOING_RESPONSE,
+  RESOLVED_PROMISE,
+  ROUTE_METADATA,
+  SECURITY_AUDIT,
+  SET_TRUSTED_HEADERS,
+  STREAM_OBSERVER_KEY,
+  TELEMETRY_CONTEXT_KEY,
+  UNMATCHED_ROUTE_ID,
+  hdrBit,
+} from '../index';
 
 import type {
   AdapterContext,
@@ -40,6 +57,7 @@ import type {
   OutgoingHeaders,
   OutgoingResponseHandle,
   ParsedBody,
+  PipelineStage,
   Provider,
   QueryParams,
   RawHttp,
@@ -57,6 +75,7 @@ import type {
   RouteParam,
   RouteParams,
   RoutePattern,
+  RouteTelemetryMeta,
   Router,
   RouterOptions,
   Runtime,
@@ -79,6 +98,7 @@ import type {
   StandardSchemaV1,
   StreamRun,
   StreamSource,
+  TelemetryObserver,
   TextStreamWriter,
   Token,
   UniversalFetchHandler,
@@ -102,6 +122,11 @@ describe('Public API surface (runtime exports)', () => {
       'BODY_READER',
       'SET_TRUSTED_HEADERS',
       'hdrBit',
+      'UNMATCHED_ROUTE_ID',
+      'DYNAMIC_OVERFLOW_ROUTE_ID',
+      'TELEMETRY_CONTEXT_KEY',
+      'MIDDLEWARE_NAME_KEY',
+      'STREAM_OBSERVER_KEY',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
@@ -121,6 +146,11 @@ describe('Public API surface (runtime exports)', () => {
     expect(typeof BODY_READER).toBe('symbol');
     expect(typeof SET_TRUSTED_HEADERS).toBe('symbol');
     expect(typeof hdrBit).toBe('function');
+    expect(UNMATCHED_ROUTE_ID).toBe(0);
+    expect(DYNAMIC_OVERFLOW_ROUTE_ID).toBe(1);
+    expect(TELEMETRY_CONTEXT_KEY).toBe(Symbol.for('nr.telemetry'));
+    expect(MIDDLEWARE_NAME_KEY).toBe(Symbol.for('nr.mwName'));
+    expect(STREAM_OBSERVER_KEY).toBe(Symbol.for('nr.streamObs'));
   });
 });
 
@@ -168,6 +198,7 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       OutgoingHeaders,
       OutgoingResponseHandle,
       ParsedBody,
+      PipelineStage,
       Provider<object>,
       QueryParams,
       RawHttp,
@@ -185,6 +216,7 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       RouteParam,
       RouteParams,
       RoutePattern,
+      RouteTelemetryMeta,
       Router,
       RouterOptions,
       Runtime,
@@ -206,6 +238,7 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       StandardSchemaV1,
       StreamRun<BaseStreamWriter>,
       StreamSource<unknown>,
+      TelemetryObserver,
       TextStreamWriter,
       Token,
       UniversalFetchHandler,

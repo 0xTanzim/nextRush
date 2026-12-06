@@ -2,6 +2,7 @@ import type { Middleware, RouteDefinition, RouterOptions } from '@nextrush/types
 import type { HandlerEntry, StaticRouteMap, TrieNode } from './segment-trie';
 import type { RegistrationState } from './registration';
 import type { MatchState } from './match-route';
+import { createRouteIdTable } from './route-id';
 
 export function resolveRouterOptions(options: RouterOptions): Required<RouterOptions> {
   return {
@@ -31,5 +32,6 @@ export function createRouterState(
     decode: opts.decode,
     routerMiddleware,
     maxDepth: 0,
+    routeIds: createRouteIdTable(),
   };
 }

@@ -104,6 +104,8 @@ function probeCapabilities(): RuntimeCapabilities {
     WebSocket?: unknown;
     crypto?: { subtle?: unknown } | null;
     Worker?: unknown;
+    SharedArrayBuffer?: unknown;
+    performance?: { now?: unknown } | null;
   };
   return {
     nodeStreams: false,
@@ -113,11 +115,20 @@ function probeCapabilities(): RuntimeCapabilities {
     fetch: typeof g.fetch === 'function',
     cryptoSubtle: typeof g.crypto === 'object' && g.crypto !== null && 'subtle' in g.crypto,
     workers: typeof g.Worker !== 'undefined',
-    secureServing: false, // Cannot be probed — requires server-construction API
-    http2: false, // Cannot be probed — requires server-construction API
-    // Cannot be probed either: whether the front end preserved the request
-    // target is a property of its HTTP parser, not of a global.
+    secureServing: false,
+    http2: false,
     rawRequestTarget: false,
+    sharedArrayBuffer: typeof g.SharedArrayBuffer === 'function',
+    diagnosticsChannel: false,
+    eventLoopDelay: false,
+    v8Profiler: false,
+    jscProfiler: false,
+    denoMemory: false,
+    nativeOtelEnv: false,
+    highResMonotonicClock:
+      typeof g.performance === 'object' &&
+      g.performance !== null &&
+      typeof g.performance.now === 'function',
   };
 }
 
@@ -133,13 +144,36 @@ function probeCapabilities(): RuntimeCapabilities {
  * @param runtime - The runtime to describe.
  * @returns The capability matrix for that runtime.
  */
+interface ExtraCaps {
+  sharedArrayBuffer: boolean;
+  diagnosticsChannel: boolean;
+  eventLoopDelay: boolean;
+  v8Profiler: boolean;
+  jscProfiler: boolean;
+  denoMemory: boolean;
+  nativeOtelEnv: boolean;
+  highResMonotonicClock: boolean;
+}
+
+const EDGE_EXTRA_CAPS: ExtraCaps = {
+  sharedArrayBuffer: false,
+  diagnosticsChannel: false,
+  eventLoopDelay: false,
+  v8Profiler: false,
+  jscProfiler: false,
+  denoMemory: false,
+  nativeOtelEnv: false,
+  highResMonotonicClock: false,
+};
+
 function buildCaps(
   nodeStreams: boolean,
   fileSystem: boolean,
   workers: boolean,
   secureServing: boolean,
   http2: boolean,
-  rawRequestTarget: boolean
+  rawRequestTarget: boolean,
+  extra: ExtraCaps
 ): RuntimeCapabilities {
   return {
     nodeStreams,
@@ -152,23 +186,61 @@ function buildCaps(
     secureServing,
     http2,
     rawRequestTarget,
+    sharedArrayBuffer: extra.sharedArrayBuffer,
+    diagnosticsChannel: extra.diagnosticsChannel,
+    eventLoopDelay: extra.eventLoopDelay,
+    v8Profiler: extra.v8Profiler,
+    jscProfiler: extra.jscProfiler,
+    denoMemory: extra.denoMemory,
+    nativeOtelEnv: extra.nativeOtelEnv,
+    highResMonotonicClock: extra.highResMonotonicClock,
   };
 }
 
 export function capabilitiesFor(runtime: Runtime): RuntimeCapabilities {
   switch (runtime) {
     case 'node':
-      return buildCaps(true, true, true, true, true, true);
+      return buildCaps(true, true, true, true, true, true, {
+        sharedArrayBuffer: true,
+        diagnosticsChannel: true,
+        eventLoopDelay: true,
+        v8Profiler: true,
+        jscProfiler: false,
+        denoMemory: false,
+        nativeOtelEnv: false,
+        highResMonotonicClock: true,
+      });
     case 'bun':
-      // Bun.serve() resolves dot-segments before handlers run and doesn't negotiate h2 via ALPN
-      return buildCaps(true, true, true, true, false, false);
+      return buildCaps(true, true, true, true, false, false, {
+        sharedArrayBuffer: true,
+        diagnosticsChannel: true,
+        eventLoopDelay: false,
+        v8Profiler: false,
+        jscProfiler: true,
+        denoMemory: false,
+        nativeOtelEnv: false,
+        highResMonotonicClock: true,
+      });
     case 'deno':
-      return buildCaps(false, true, true, true, true, true);
+      return buildCaps(false, true, true, true, true, true, {
+        sharedArrayBuffer: true,
+        diagnosticsChannel: true,
+        eventLoopDelay: false,
+        v8Profiler: true,
+        jscProfiler: false,
+        denoMemory: true,
+        nativeOtelEnv: true,
+        highResMonotonicClock: true,
+      });
     case 'deno-deploy':
+      return buildCaps(false, false, false, false, false, false, {
+        ...EDGE_EXTRA_CAPS,
+        nativeOtelEnv: true,
+      });
     case 'cloudflare-workers':
     case 'vercel-edge':
     case 'edge':
-      return buildCaps(false, false, false, false, false, false);
+      return buildCaps(false, false, false, false, false, false, EDGE_EXTRA_CAPS);
     default:
       return probeCapabilities();
   }

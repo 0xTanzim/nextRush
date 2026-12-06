@@ -25,6 +25,7 @@ import {
 import { mergeContributions, readContribution } from './route-metadata';
 import { createRedirectHandler, type RedirectStatus } from './redirect';
 import { hasDotSegment, uriAliasFor } from './canonicalize';
+import { allocRouteId, type RouteIdTable } from './route-id';
 
 export interface RegistrationState {
   readonly root: TrieNode;
@@ -33,6 +34,7 @@ export interface RegistrationState {
   readonly staticGet?: Map<string, HandlerEntry>;
   readonly staticPost?: Map<string, HandlerEntry>;
   readonly routeDefinitions: RouteDefinition[];
+  readonly routeIds?: RouteIdTable;
   maxDepth: number;
   dodTable?: unknown;
   hasUnsafeStaticKey?: boolean;
@@ -228,6 +230,14 @@ export function addRoute(
 
   const executor = compileExecutor(finalHandler, combinedMiddleware);
 
+  const existing = node.handlers.get(method);
+  if (existing && !(method === 'HEAD' && existing.autoHead)) {
+    throw new Error(`Route conflict: ${method} ${normalized} is already registered.`);
+  }
+
+  const routeId =
+    existing !== undefined ? existing.routeId : allocRouteId(state.routeIds, method, normalized);
+
   const handlerEntry: HandlerEntry = {
     handler: finalHandler,
     middleware: combinedMiddleware,
@@ -235,12 +245,9 @@ export function addRoute(
     directSyncHandler: combinedMiddleware.length === 0 ? finalHandler : undefined,
     autoHead: false,
     metadata: mergedMetadata,
+    routeId,
+    routePattern: normalized,
   };
-
-  const existing = node.handlers.get(method);
-  if (existing && !(method === 'HEAD' && existing.autoHead)) {
-    throw new Error(`Route conflict: ${method} ${normalized} is already registered.`);
-  }
 
   node.handlers.set(method, handlerEntry);
   if (method === 'GET') node.getEntry = handlerEntry;
@@ -255,7 +262,12 @@ export function addRoute(
 
   let derivedHead: HandlerEntry | undefined;
   if (method === 'GET' && !node.handlers.has('HEAD')) {
-    derivedHead = { ...handlerEntry, autoHead: true, metadata: undefined };
+    derivedHead = {
+      ...handlerEntry,
+      autoHead: true,
+      metadata: undefined,
+      routeId: allocRouteId(state.routeIds, 'HEAD', normalized),
+    };
     node.handlers.set('HEAD', derivedHead);
   }
 
