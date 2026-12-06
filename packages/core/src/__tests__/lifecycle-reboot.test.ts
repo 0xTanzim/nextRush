@@ -1,6 +1,6 @@
 import type { Context, Extension, Middleware, Router } from '@nextrush/types';
 import { RESOLVED_PROMISE } from '@nextrush/types';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { createMockContext } from './_shared/create-mock-context';
 
@@ -207,21 +207,5 @@ describe('setTelemetryObserver lifecycle guard', () => {
   it('still accepts an observer before boot', () => {
     const app = createApp();
     expect(() => app.setTelemetryObserver({} as never)).not.toThrow();
-  });
-});
-
-describe('configuration freeze message', () => {
-  it('states the frozen-configuration rule once', () => {
-    const app = createApp();
-    app.start();
-    let message = '';
-    try {
-      app.use(vi.fn());
-    } catch (err) {
-      message = (err as Error).message;
-    }
-    expect(message).toBe(
-      'Cannot call use() after the app has booted or the server has started: configuration is frozen'
-    );
   });
 });

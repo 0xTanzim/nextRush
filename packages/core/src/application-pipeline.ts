@@ -6,7 +6,7 @@ import {
   type TelemetryObserver,
 } from '@nextrush/types';
 import type { ApplicationOptions, ErrorHandler } from './application-types';
-import { writeDefaultErrorResponse, type DefaultErrorOptions } from './error-handler';
+import { toError, writeDefaultErrorResponse, type DefaultErrorOptions } from './error-handler';
 import { composePipeline } from './middleware';
 import { rejectSyncError } from './middleware-fastpaths';
 
@@ -42,7 +42,10 @@ function finishErrorResponse(
   err: Error,
   ctx: Context
 ): Promise<void> {
-  if (ctx.responded) return RESOLVED_PROMISE;
+  if (ctx.responded) {
+    state.logger.warn('Error thrown after the response was committed:', err);
+    return RESOLVED_PROMISE;
+  }
   try {
     const opts = (state._defaultErrorOpts ??= Object.freeze({
       logger: state.logger,
@@ -60,7 +63,7 @@ export function handleApplicationError(
   error: unknown,
   ctx: Context
 ): Promise<void> {
-  const err = error instanceof Error ? error : new Error(String(error));
+  const err = toError(error);
 
   if (state._errorHandler) {
     try {
@@ -92,8 +95,6 @@ export function handleApplicationError(
   return finishErrorResponse(state, err, ctx);
 }
 
-// WHY: Outlining `.then` rejection wiring keeps hot dispatch wrappers tiny (~50B bytecode)
-// and avoids allocating the rejection closure on synchronous RESOLVED_PROMISE requests.
 function attachErrorHandler(
   pending: Promise<void>,
   ctx: Context,
@@ -126,9 +127,6 @@ function compileSingleStack(
     };
   }
 
-  // WHY: When the terminal middleware at the end of an app callback is the router's
-  // direct-dispatch middleware, no downstream middleware exists; omitting the dummy `next`
-  // lets `@nextrush/router` keep `entry.directSyncHandler` active even with global middleware.
   const terminalLast =
     root !== undefined &&
     stack.length > 0 &&

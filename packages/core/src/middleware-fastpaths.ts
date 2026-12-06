@@ -6,6 +6,7 @@ import {
   type Middleware,
   type Next,
 } from '@nextrush/types';
+import { toError } from './error-handler';
 import type { ComposedMiddleware } from './middleware';
 
 export const MULTIPLE_NEXT_MESSAGE = 'next() called multiple times';
@@ -15,7 +16,7 @@ export function rejectMultipleNext(): Promise<void> {
 }
 
 export function rejectSyncError(err: unknown): Promise<void> {
-  return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+  return Promise.reject(toError(err));
 }
 
 function checkDoubleResponse(warn: boolean, ctx: Context, index: number): void {

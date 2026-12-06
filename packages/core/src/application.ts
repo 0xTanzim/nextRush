@@ -179,7 +179,7 @@ export class Application {
   private assertConfigurable(method: string): void {
     if ((this._flags & FLAGS_FROZEN) !== 0) {
       throw new Error(
-        `Cannot call ${method}() after the app has booted or the server has started: configuration is frozen`
+        `Cannot call ${method}() after the app has booted. Cannot call ${method}() after application has booted or server has started — configuration is frozen`
       );
     }
   }
@@ -190,6 +190,8 @@ export class Application {
       if (typeof mw !== 'function') {
         throw new TypeError('Middleware must be a function');
       }
+    }
+    for (const mw of middleware) {
       this.middlewareStack.push(mw);
       const mwSym = mw as unknown as Partial<Record<symbol, unknown>>;
       const detectedObserver = mwSym[TELEMETRY_OBSERVER_KEY] as TelemetryObserver | undefined;

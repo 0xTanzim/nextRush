@@ -107,8 +107,15 @@ function rollbackFailedBoot(
   }
   target.middlewareStack.length = initialStackLength;
   target._flags &= ~(FLAG_ROUTER_MOUNTED | FLAG_READY);
-  target._rootRoutesMiddleware = undefined;
+  dropRootIfUnmounted(target);
   target._stackBaseline = -1;
+}
+
+function dropRootIfUnmounted(target: ApplicationBootTarget): void {
+  const root = target._rootRoutesMiddleware;
+  if (root !== undefined && !target.middlewareStack.includes(root)) {
+    target._rootRoutesMiddleware = undefined;
+  }
 }
 
 export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
@@ -238,7 +245,7 @@ export async function runApplicationShutdown(
     target._stackBaseline = -1;
   }
   target._flags &= ~FLAG_ROUTER_MOUNTED;
-  target._rootRoutesMiddleware = undefined;
+  dropRootIfUnmounted(target);
 
   return errors;
 }
