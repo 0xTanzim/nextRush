@@ -1,4 +1,6 @@
 import { EXIT } from '../core/exit-codes.js';
+import { doctorDriverSpecs } from '../drivers/index.js';
+import { doctorRuntimeSpecs } from '../exec/runtimes.js';
 import { MAX_HOST_LOAD_AVG_AT_START } from '../gates/publishable.js';
 
 export const DOCTOR_SCHEMA = 'nextrush-benchmark-doctor/v1';
@@ -121,16 +123,25 @@ function pinningCheck(probes) {
   return check('pinning.plan', 'pass', plan);
 }
 
-export function diagnose(probes, { publish = false } = {}) {
+function driverToolCheck(probes, spec) {
+  const id = `tool.${spec.id}`;
+  return spec.role === 'required'
+    ? requiredTool(probes, spec.binary, { id, install: spec.install })
+    : optionalTool(probes, spec.binary, { id, purpose: spec.purpose });
+}
+
+export function diagnose(
+  probes,
+  { publish = false, driverSpecs = doctorDriverSpecs(), runtimeSpecs = doctorRuntimeSpecs() } = {}
+) {
   const checks = [
-    requiredTool(probes, 'wrk', { id: 'tool.wrk', install: 'Install wrk (apt/dnf/brew install wrk).' }),
-    optionalTool(probes, 'oha', { id: 'tool.oha', purpose: 'open-loop cross-check driver' }),
-    optionalTool(probes, 'k6', { id: 'tool.k6', purpose: 'scripted load driver' }),
+    ...driverSpecs.map((spec) => driverToolCheck(probes, spec)),
     tasksetCheck(probes),
     optionalTool(probes, 'perf', { id: 'tool.perf', purpose: '--perf counters' }),
     check('runtime.node', 'pass', `Node.js ${probes.nodeVersion}`),
-    optionalTool(probes, 'bun', { id: 'runtime.bun', purpose: 'Bun targets' }),
-    optionalTool(probes, 'deno', { id: 'runtime.deno', purpose: 'Deno targets' }),
+    ...runtimeSpecs.map((spec) =>
+      optionalTool(probes, spec.binary, { id: `runtime.${spec.id}`, purpose: spec.purpose })
+    ),
     loadCheck(probes),
     governorCheck(probes),
     turboCheck(probes),

@@ -1,6 +1,7 @@
-import { DEFAULT_PERF_EVENTS } from '../src/measure/perf-stat.js';
-import { connectionsForScenario } from '../src/cli/scenario-connections.js';
-import { normalizeDurationArg, parseDuration, validateDriverDuration } from '../src/core/time.js';
+import { DEFAULT_PERF_EVENTS } from '../measure/perf-stat.js';
+import { connectionsForScenario } from '../measure/scenario-connections.js';
+import { runtimeOf } from '../exec/runtimes.js';
+import { normalizeDurationArg, parseDuration, validateDriverDuration } from '../core/time.js';
 
 function resolveDuration({ cli, cliFlag, env, envName, fallback, allowZero = false }) {
   if (cli !== undefined) return validateDriverDuration(normalizeDurationArg(cli), { flag: cliFlag, allowZero, shown: cli });
@@ -111,6 +112,7 @@ export function describeBenchmarkSchema({
   profiles,
   scenarios,
   coreScenarios,
+  suites = null,
   frameworks,
   drivers,
   options,
@@ -133,14 +135,14 @@ export function describeBenchmarkSchema({
         },
       ])
     ),
-    suites: {
+    suites: suites ?? {
       all: scenarios.map((s) => s.id),
       core: coreScenarios,
     },
     targets: Object.fromEntries(
       Object.entries(frameworks).map(([id, f]) => [
         id,
-        { name: f.name, runtime: f.runtime ?? 'node', file: f.file, description: f.description },
+        { name: f.name, runtime: runtimeOf(f), file: f.file, description: f.description },
       ])
     ),
     drivers,

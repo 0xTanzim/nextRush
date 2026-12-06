@@ -81,12 +81,10 @@ router.get('/empty', (ctx) => {
   ctx.send();
 });
 
-const app = createApp({
-  router,
-  onError: (_err, ctx) => {
-    ctx.status = 500;
-    ctx.json(ERROR_BODY);
-  },
+const app = createApp({ router });
+app.setErrorHandler((_err, ctx) => {
+  ctx.status = 500;
+  ctx.json(ERROR_BODY);
 });
 
 const server = await serve(app, {

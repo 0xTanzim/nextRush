@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { runBenchmark } from '../../../scripts/bench-exec.js';
+import { runBenchmark } from '../../measure/bench-exec.js';
 import { MAX_CLIENT_CPU_BUSY_PCT, cpuBusyPct, parseProcStatCpus, startCpuWindow } from '../../measure/cpu-busy.js';
 import { DRIVER_REGISTRY, registerDriver } from '../../drivers/index.js';
 import { derivePublishable } from '../../gates/publishable.js';
@@ -50,7 +50,7 @@ test('the saturation ceiling is the repo guideline value', () => {
 });
 
 function registerFake(result) {
-  registerDriver({ id: 'fake-sat', isAvailable: () => true, getVersion: () => 't', async run() { return { ...result }; } });
+  registerDriver({ id: 'fake-sat', isAvailable: () => true, getVersion: () => 't', async run() { return { ...result }; } }, { replace: true });
 }
 
 test('runBenchmark attaches the client CPU window when the client is pinned', async () => {

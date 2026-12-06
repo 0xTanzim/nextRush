@@ -2,6 +2,7 @@ import { FRAMEWORKS } from '../catalog/frameworks.js';
 import { SCENARIOS } from '../catalog/scenarios.js';
 import { mapConcurrent, pickPort, probeHttp, resolveFrameworkTargets } from '../src/exec/http-probe.js';
 import { log, logError } from '../src/core/logging.js';
+import { runtimeOf } from '../src/exec/runtimes.js';
 import { startServer, stopServer } from '../src/exec/server.js';
 
 const SMOKE_CONCURRENCY = 4;
@@ -11,7 +12,7 @@ async function smokeTestFramework(frameworkId) {
   if (!fw) throw new Error(`Unknown framework: ${frameworkId}`);
 
   const port = await pickPort();
-  const runtime = fw.runtime ?? 'node';
+  const runtime = runtimeOf(fw);
   const handle = await startServer(fw.file, port, { runtime });
 
   try {

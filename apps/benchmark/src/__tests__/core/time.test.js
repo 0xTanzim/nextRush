@@ -65,7 +65,7 @@ test('normalizeDurationArg turns a unitless zero into 0s so "--warmup 0" can mea
 });
 
 test('resolveTimingOverrides rejects a warmup wrk cannot run instead of letting warmup fail silently', async () => {
-  const { resolveTimingOverrides } = await import('../../../catalog/benchmark.config.js');
+  const { resolveTimingOverrides } = await import('../../cli/benchmark-config.js');
   const { PROFILES } = await import('../../../catalog/profiles.js');
   const { UsageError } = await import('../../core/args.js');
   for (const flag of ['warmup', 'scenario-warmup', 'time']) {
@@ -78,7 +78,7 @@ test('resolveTimingOverrides rejects a warmup wrk cannot run instead of letting 
 });
 
 test('resolveTimingOverrides normalizes unitless values and allows warmup 0', async () => {
-  const { resolveTimingOverrides } = await import('../../../catalog/benchmark.config.js');
+  const { resolveTimingOverrides } = await import('../../cli/benchmark-config.js');
   const { PROFILES } = await import('../../../catalog/profiles.js');
   const profile = resolveTimingOverrides(PROFILES.quick, { time: '7', warmup: '0', 'scenario-warmup': '2' }, {});
   assert.equal(profile.duration, '7s');

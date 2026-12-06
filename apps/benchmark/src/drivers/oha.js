@@ -5,6 +5,7 @@ import { execDetached } from '../exec/process-supervisor.js';
 import { wrapWithTaskset } from '../exec/pinning.js';
 import { formatBytes } from '../exec/system.js';
 import { parseDuration } from '../core/time.js';
+import { describeRequest } from './contract.js';
 
 export function hasOha() {
   return hasBinary('oha');
@@ -125,3 +126,16 @@ export async function runOha({ pinCores = null, ...options }) {
   });
   return parseOhaJson(stdout);
 }
+
+export const ohaDriver = Object.freeze({
+  id: 'oha',
+  loadModel: 'closed-loop',
+  binary: 'oha',
+  capabilities: Object.freeze({ publishable: true, openLoop: true, defaultRank: null }),
+  doctor: Object.freeze({ role: 'optional', purpose: 'open-loop cross-check driver' }),
+  isAvailable: hasOha,
+  getVersion: readOhaVersion,
+  async run(opts) {
+    return runOha({ ...describeRequest(opts), rate: opts.rate ?? null });
+  },
+});

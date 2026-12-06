@@ -41,7 +41,7 @@ Complete usage manual for developers and AI agents: choosing the right command, 
 | `full` | `15s` | `1, 64, 256, 512` | `5` | `5s` / `2s` | `1500ms` / `500ms` | Yes |
 | `stress` | `20s` | `256, 512, 1024` | `3` | `5s` / `2s` | `1500ms` / `500ms` | No |
 
-All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environment variables (`catalog/benchmark.config.js`), and `run.js --plan` prints the resolved configuration and an estimated runtime as JSON without starting anything.
+All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environment variables (`src/cli/benchmark-config.js`), and `run.js --plan` prints the resolved configuration and an estimated runtime as JSON without starting anything.
 
 ---
 
@@ -107,8 +107,25 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
    ```
 
 ### B. Add a Custom Load Driver
-1. Implement `{ id, binary, isAvailable, getVersion, run }` returning the normalized driver result (see `src/drivers/oha.js`).
-2. Register it in `src/drivers/index.js` (`registerDriver(...)`) and add its `id` to `KNOWN_TOOLS` in `src/cli/run-options.js`.
+1. Export one descriptor from a new `src/drivers/<name>.js` (see `ohaDriver` in `src/drivers/oha.js`):
+   ```js
+   export const bombardierDriver = Object.freeze({
+     id: 'bombardier',
+     binary: 'bombardier',
+     capabilities: { publishable: true, openLoop: false, defaultRank: null },
+     doctor: { role: 'optional', purpose: 'extra generator' },
+     isAvailable: () => hasBinary('bombardier'),
+     getVersion: readBombardierVersion,
+     async run(opts) { /* return the normalized driver result */ },
+   });
+   ```
+   `capabilities.publishable: false` bars the driver from `--publish` and from a publishable report; `openLoop: true` allows `--rate`; a number in `defaultRank` makes it eligible to be the default (lowest available rank wins; `wrk` is 10, the `autocannon` fallback 100). `doctor.role` is `required`, `optional` or `none`.
+2. Add it to the list in `src/drivers/index.js`. `--tool`, `--help`, the default driver, `doctor` and `--describe` read the descriptor; no other file changes. Run `pnpm --filter nextrush-benchmark test`.
+
+### B2. Add a Runtime, a Suite or a Report Section
+- **Runtime:** a descriptor in `src/exec/runtimes.js` (`id`, `launch(serverPath, options)`), servers under `catalog/servers/<id>/`, and `runtime: '<id>'` on the catalog entries (one must be `isBaseline`).
+- **Suite:** add `suites: ['smoke']` to the scenarios that belong to it; `--suite smoke` works and an unknown name is rejected with the valid list.
+- **Report section:** `registerReportSection({ id, build, when }, { after: 'winners' })` from `src/report/report-registry.js`.
 
 ### C. Add a New Scenario
 1. Add the scenario definition to `SCENARIOS` in `catalog/scenarios.js`.
@@ -124,14 +141,14 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | I need to change... | Look in | Tests in |
 |---|---|---|
 | Arg parsing, error shape, exit codes, paths, time, stats, logging | `src/core/` | `src/__tests__/core/` |
-| `--help`, `--describe`, `--plan`, run options, profile args, scenario connection caps | `src/cli/` | `src/__tests__/cli/` |
-| Server spawn, process teardown, CPU pinning, host info, build freshness | `src/exec/` | `src/__tests__/exec/` |
+| `--help`, `--describe`, `--plan`, run options, run configuration, profile args | `src/cli/` | `src/__tests__/cli/` |
+| Server spawn, runtimes, process teardown, CPU pinning, host info, build freshness | `src/exec/` | `src/__tests__/exec/` |
 | `wrk`, `oha`, `k6`, `autocannon` drivers and the registry | `src/drivers/` | `src/__tests__/drivers/` |
-| Measurement session, `/proc` metrics, `perf stat`, parity, provenance | `src/measure/` | `src/__tests__/measure/` |
+| Measurement loop, `/proc` metrics, `perf stat`, scenario connection caps, parity checks, provenance | `src/measure/` | `src/__tests__/measure/` |
 | Publishability, `--publish` blockers, regression gates, run comparison | `src/gates/` | `src/__tests__/gates/` |
 | `doctor` diagnosis and live probes | `src/doctor/` | `src/__tests__/doctor/` |
 | AWS runner plan, lifecycle, remote scripts | `src/cloud/` | `src/__tests__/cloud/` |
-| Markdown, CSV, charts, scoreboard, stored-report validation | `src/report/` | `src/__tests__/report/` |
+| Report sections and artifacts, Markdown, CSV, charts, scoreboard, stored-report schema | `src/report/` | `src/__tests__/report/` |
 
 ```bash
 pnpm --filter nextrush-benchmark test                          # every unit test (src/__tests__/** and dev-check)

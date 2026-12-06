@@ -7,48 +7,44 @@
  * report then says "not recorded" instead of implying a value it does not have.
  */
 
-/** Benchmark server id → the npm package whose version defines it. */
-const PACKAGE_BY_FRAMEWORK = {
-  fastify: 'fastify',
-  hono: 'hono',
-  koa: 'koa',
-  express: 'express',
-  'hono-bun': 'hono',
-  'elysia-bun': 'elysia',
-};
+import { FRAMEWORKS } from '../../catalog/frameworks.js';
 
-/** Servers built on this repo rather than a published dependency. */
-const WORKSPACE_FRAMEWORKS = [
-  'nextrush-v4',
-  'nextrush-v4-class',
-  'nextrush-bun',
-];
+const declared = (spec) => spec && !String(spec).startsWith('catalog:') && !String(spec).startsWith('workspace:');
+
+export function versionPackagesOf(frameworks = FRAMEWORKS) {
+  return [
+    ...new Set(
+      Object.values(frameworks)
+        .map((framework) => framework.version?.package)
+        .filter(Boolean)
+    ),
+  ];
+}
 
 export function resolveFrameworkVersions({
+  frameworks = FRAMEWORKS,
   devDependencies = {},
   installedVersions = {},
+  runtimeVersions = {},
   nodeVersion = null,
   bunVersion = null,
   nextrushVersion = null,
 } = {}) {
   const versions = {};
+  const runtimeVersionOf = { node: nodeVersion, bun: bunVersion, ...runtimeVersions };
 
-  for (const [frameworkId, packageName] of Object.entries(PACKAGE_BY_FRAMEWORK)) {
-    const resolved = installedVersions[packageName];
-    if (resolved) {
-      versions[frameworkId] = String(resolved);
-      continue;
-    }
-    const declared = devDependencies[packageName];
-    if (declared && !String(declared).startsWith('catalog:') && !String(declared).startsWith('workspace:')) {
-      versions[frameworkId] = String(declared).replace(/^[\^~]/, '');
-    }
-  }
+  for (const [frameworkId, framework] of Object.entries(frameworks)) {
+    const source = framework.version ?? {};
 
-  if (nodeVersion) versions['raw-node'] = `Node ${nodeVersion}`;
-  if (bunVersion) versions['raw-bun'] = `Bun v${String(bunVersion).replace(/^v/, '')}`;
-  if (nextrushVersion) {
-    for (const frameworkId of WORKSPACE_FRAMEWORKS) {
+    if (source.package) {
+      const resolved = installedVersions[source.package];
+      const spec = devDependencies[source.package];
+      if (resolved) versions[frameworkId] = String(resolved);
+      else if (declared(spec)) versions[frameworkId] = String(spec).replace(/^[\^~]/, '');
+    } else if (source.runtime) {
+      const resolved = runtimeVersionOf[source.runtime];
+      if (resolved) versions[frameworkId] = `${source.label ?? source.runtime} v${String(resolved).replace(/^v/, '')}`;
+    } else if (source.workspace && nextrushVersion) {
       versions[frameworkId] = `${nextrushVersion} (workspace)`;
     }
   }

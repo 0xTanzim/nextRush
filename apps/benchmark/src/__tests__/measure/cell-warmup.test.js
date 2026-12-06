@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { estimateRuntimeMinutes } from '../../../catalog/benchmark.config.js';
+import { estimateRuntimeMinutes } from '../../cli/benchmark-config.js';
 import { mergePassResults } from '../../../scripts/bench-rotation.js';
-import { warmupScenario } from '../../../scripts/bench-exec.js';
+import { warmupScenario } from '../../measure/bench-exec.js';
 import { DRIVER_REGISTRY, registerDriver } from '../../drivers/index.js';
 
 function fakeDriver() {
@@ -16,7 +16,7 @@ function fakeDriver() {
       calls.push(opts);
       return { rps: 1 };
     },
-  });
+  }, { replace: true });
   return calls;
 }
 

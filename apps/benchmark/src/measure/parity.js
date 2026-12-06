@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
 
+import { DEFAULT_RUNTIME } from '../exec/runtimes.js';
+
 export function checkRequestBodyFidelity(scenario, responseBodyText) {
   if (!scenario.body) return [];
 
@@ -92,7 +94,7 @@ export function checkHeaderSetParity(headersById, { ignore = [], strictLength = 
   if (!strictLength) ignored.add('content-length');
 
   const distinctRuntimes = runtimeById
-    ? new Set(ids.map((id) => runtimeById[id] ?? 'node'))
+    ? new Set(ids.map((id) => runtimeById[id] ?? DEFAULT_RUNTIME))
     : new Set(['single']);
   const isMixedRuntime = distinctRuntimes.size > 1;
 
@@ -138,7 +140,7 @@ export function checkHeaderSetParity(headersById, { ignore = [], strictLength = 
 
   const problems = checkGroup(ids, (name) => !TRANSPORT_ONLY_HEADERS.has(name));
   for (const rt of distinctRuntimes) {
-    const rtIds = ids.filter((id) => (runtimeById[id] ?? 'node') === rt);
+    const rtIds = ids.filter((id) => (runtimeById[id] ?? DEFAULT_RUNTIME) === rt);
     if (rtIds.length >= 2) {
       problems.push(...checkGroup(rtIds, (name) => TRANSPORT_ONLY_HEADERS.has(name)));
     }
@@ -180,7 +182,7 @@ export function checkBacklogParity(backlogById, { runtimeById = null } = {}) {
   }
 
   const distinctRuntimes = runtimeById
-    ? new Set(readable.map(([id]) => runtimeById[id] ?? 'node'))
+    ? new Set(readable.map(([id]) => runtimeById[id] ?? DEFAULT_RUNTIME))
     : new Set(['single']);
 
   if (distinctRuntimes.size <= 1) {
@@ -194,7 +196,7 @@ export function checkBacklogParity(backlogById, { runtimeById = null } = {}) {
     }
   } else {
     for (const rt of distinctRuntimes) {
-      const group = readable.filter(([id]) => (runtimeById[id] ?? 'node') === rt);
+      const group = readable.filter(([id]) => (runtimeById[id] ?? DEFAULT_RUNTIME) === rt);
       if (group.length < 2) continue;
       const values = [...new Set(group.map(([, v]) => v))];
       if (values.length > 1) {
@@ -208,5 +210,64 @@ export function checkBacklogParity(backlogById, { runtimeById = null } = {}) {
   if (unreadable.length > 0) {
     problems.push(`backlog unreadable for: ${unreadable.join(', ')} — not verified for those`);
   }
+  return problems;
+}
+
+function getPath(object, path) {
+  return path.split('.').reduce((value, key) => (value !== null && typeof value === 'object' ? value[key] : undefined), object);
+}
+
+function setPath(object, path, replacement) {
+  const keys = path.split('.');
+  const last = keys.pop();
+  const parent = keys.reduce((value, key) => (value !== null && typeof value === 'object' ? value[key] : undefined), object);
+  if (parent !== null && typeof parent === 'object' && Object.hasOwn(parent, last)) parent[last] = replacement;
+}
+
+export function normalizeVolatile(scenario, bodyText) {
+  if (!scenario.volatileFields?.length) return bodyText;
+  let parsed;
+  try {
+    parsed = JSON.parse(bodyText);
+  } catch {
+    return bodyText;
+  }
+  for (const path of scenario.volatileFields) {
+    if (getPath(parsed, path) !== undefined) setPath(parsed, path, '<volatile>');
+  }
+  return JSON.stringify(parsed);
+}
+
+function sameJson(bodyText, expected) {
+  try {
+    return JSON.stringify(JSON.parse(bodyText)) === JSON.stringify(expected);
+  } catch {
+    return false;
+  }
+}
+
+export function checkDeclaredResponse(frameworkId, scenario, response) {
+  const problems = [];
+  const label = `${frameworkId} \u00b7 ${scenario.id}`;
+
+  if (scenario.expectedBody !== undefined && !sameJson(response.body, scenario.expectedBody)) {
+    problems.push(
+      `${label}: body ${JSON.stringify(response.body)} is not the declared body ${JSON.stringify(scenario.expectedBody)}`
+    );
+  }
+
+  for (const { name, value } of scenario.expectedHeaders ?? []) {
+    const actual = response.headers[name];
+    if (actual === undefined) {
+      problems.push(`${label}: response header ${name} is missing`);
+    } else if (value !== null && actual !== value) {
+      problems.push(`${label}: response header ${name} is "${actual}", expected "${value}"`);
+    }
+  }
+
+  if (scenario.nonEmptyBody === true && response.body.length === 0) {
+    problems.push(`${label}: the response body is empty`);
+  }
+
   return problems;
 }

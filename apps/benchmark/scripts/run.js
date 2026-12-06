@@ -6,8 +6,8 @@ import { join, resolve } from 'node:path';
 import { LISTEN_HOST, PORT } from '../catalog/constants.js';
 import { FRAMEWORKS } from '../catalog/frameworks.js';
 import { PROFILES } from '../catalog/profiles.js';
-import { CORE_SCENARIOS, SCENARIOS } from '../catalog/scenarios.js';
-import { describeBenchmarkSchema, estimateRuntimeMinutes } from '../catalog/benchmark.config.js';
+import { CORE_SCENARIOS, SCENARIOS, describeSuites } from '../catalog/scenarios.js';
+import { describeBenchmarkSchema, estimateRuntimeMinutes } from '../src/cli/benchmark-config.js';
 import { parseArgs } from '../src/core/args.js';
 import { collectBuildFreshness, workspaceDependencyNames } from '../src/exec/built-outputs.js';
 import { CliError, exitWithError } from '../src/core/cli-error.js';
@@ -17,6 +17,7 @@ import { loadModelFor } from '../src/measure/load-model.js';
 import { benchmarkFramework } from './bench-exec-single.js';
 import { runRotatedComparison } from './bench-rotation.js';
 import { generateArtifacts, printSummaryTable } from './report-md.js';
+import { STORED_REPORT_SCHEMA } from '../src/report/report-validation.js';
 import { readInstalledFrameworkVersions as readFrameworkVersions } from '../src/exec/installed-versions.js';
 import { logError, routeLogsToStderr, log, logHeader, logResult, logStep, logWarn } from '../src/core/logging.js';
 import { derivePublishable } from '../src/gates/publishable.js';
@@ -72,6 +73,7 @@ try {
         profiles: PROFILES,
         scenarios: SCENARIOS,
         coreScenarios: CORE_SCENARIOS,
+        suites: describeSuites(),
         frameworks: FRAMEWORKS,
         drivers: listDrivers(),
         options: describeCliOptions(),
@@ -340,6 +342,7 @@ async function main() {
   }
 
   const report = {
+    schemaVersion: STORED_REPORT_SCHEMA,
     runId,
     timestamp: new Date().toISOString(),
     profile: profileName,

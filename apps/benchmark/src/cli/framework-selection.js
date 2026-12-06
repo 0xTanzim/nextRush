@@ -1,4 +1,5 @@
 import { UsageError } from '../core/cli-error.js';
+import { runtimeOf } from '../exec/runtimes.js';
 
 const COMPARISON_PROFILES = new Set(['standard', 'full', 'stress']);
 
@@ -34,19 +35,17 @@ export function selectFrameworkIds({ args, profileName, frameworks, defaultFrame
   if (typeof args.rt === 'string' && args.rt.length > 0) {
     const targetRt = args.rt.trim();
     const matched = Object.entries(frameworks)
-      .filter(([, fw]) => (fw.runtime ?? 'node') === targetRt)
+      .filter(([, fw]) => runtimeOf(fw) === targetRt)
       .map(([id]) => id);
     if (matched.length === 0) {
-      const runtimes = [...new Set(Object.values(frameworks).map((fw) => fw.runtime ?? 'node'))];
+      const runtimes = [...new Set(Object.values(frameworks).map(runtimeOf))];
       throw new UsageError(`No registered targets for --rt ${targetRt}. Available runtimes: ${runtimes.join(', ')}`, {
         code: 'E_UNKNOWN_RUNTIME',
         fix: `Use --rt with one of: ${runtimes.join(', ')}.`,
       });
     }
-    if (targetRt === 'node' && defaultFrameworks.length > 0) {
-      const defaults = defaultFrameworks.filter((id) => matched.includes(id));
-      if (defaults.length > 0) return defaults;
-    }
+    const defaults = defaultFrameworks.filter((id) => matched.includes(id));
+    if (defaults.length > 0) return defaults;
     return matched;
   }
 
@@ -54,6 +53,6 @@ export function selectFrameworkIds({ args, profileName, frameworks, defaultFrame
     return [...defaultFrameworks];
   }
 
-  if (frameworks['nextrush-v4']) return ['nextrush-v4'];
-  return [Object.keys(frameworks)[0]].filter(Boolean);
+  const target = Object.entries(frameworks).find(([, framework]) => framework.isTarget === true)?.[0];
+  return [target ?? Object.keys(frameworks)[0]].filter(Boolean);
 }

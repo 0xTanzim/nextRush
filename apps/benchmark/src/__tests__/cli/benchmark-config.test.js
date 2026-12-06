@@ -6,7 +6,7 @@ import {
   estimateRuntimeMinutes,
   resolvePerfConfig,
   resolveTimingOverrides,
-} from '../../../catalog/benchmark.config.js';
+} from '../../cli/benchmark-config.js';
 import { FRAMEWORKS } from '../../../catalog/frameworks.js';
 import { PROFILES } from '../../../catalog/profiles.js';
 import { CORE_SCENARIOS, SCENARIOS } from '../../../catalog/scenarios.js';

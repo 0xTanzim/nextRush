@@ -14,6 +14,7 @@ import { captureGitProvenance, captureNextRushEffectiveOptions } from '../src/me
 import { ensureDir, saveResults } from '../src/core/fsx.js';
 import { logError, logHeader, logResult, logStep, log } from '../src/core/logging.js';
 import { RESULTS_DIR } from '../src/core/paths.js';
+import { runtimeCapabilities, runtimeForServerFile } from '../src/exec/runtimes.js';
 import { startServer, stopServer } from '../src/exec/server.js';
 import { allocateDisjointPins, resolveClientThreads } from '../src/exec/system.js';
 import { timestamp } from '../src/core/time.js';
@@ -73,15 +74,16 @@ async function main() {
   const profileDir = join(RESULTS_DIR, runId, 'profile');
   ensureDir(profileDir);
 
-  const runtime = profileArgs.server.startsWith('bun/') ? 'bun' : 'node';
-  const useInspect = runtime === 'node' && profileArgs.heapSnapshot;
-  const useCpuProf = runtime === 'node' && profileArgs.cpuProf;
+  const runtime = runtimeForServerFile(profileArgs.server);
+  const runtimeFeatures = runtimeCapabilities(runtime);
+  const useInspect = runtimeFeatures.inspect && profileArgs.heapSnapshot;
+  const useCpuProf = runtimeFeatures.cpuProfile && profileArgs.cpuProf;
 
   const pins = allocateDisjointPins();
   logStep(`Starting server (${runtime})...`);
   const handle = await startServer(profileArgs.server, PORT, {
     runtime,
-    traceGc: runtime === 'node',
+    traceGc: runtimeFeatures.traceGc,
     pinCores: pins.serverPin,
     inspectPort: useInspect ? INSPECT_PORT : null,
     cpuProfDir: useCpuProf ? profileDir : null,

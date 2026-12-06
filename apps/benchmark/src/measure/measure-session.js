@@ -5,10 +5,11 @@ import {
   finalizeSessionMetrics,
   runBenchmark,
   warmup,
-} from '../../scripts/bench-exec.js';
+} from './bench-exec.js';
 import { logError, logResult, logStep, logWarn } from '../core/logging.js';
 import { startMetricsSampling, summarizeWindow } from './metrics.js';
 import { startPerfStat } from './perf-stat.js';
+import { runtimeOf } from '../exec/runtimes.js';
 import { startServer, stopServer } from '../exec/server.js';
 import { isInvalidRun } from '../core/stats.js';
 
@@ -55,7 +56,7 @@ export async function runFrameworkSession(tool, framework, opts, results, body, 
   let metrics;
   try {
     logStep(`Starting ${framework.name} server...`);
-    serverHandle = await startServer(framework.file, port, { traceGc, pinCores, runtime: framework.runtime ?? 'node' });
+    serverHandle = await startServer(framework.file, port, { traceGc, pinCores, runtime: runtimeOf(framework) });
     logStep(`Server started (PID: ${serverHandle.child.pid})`);
 
     logStep(`Warming up framework (${profile.warmupDuration})...`);

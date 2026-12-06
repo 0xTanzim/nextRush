@@ -9,15 +9,14 @@
  * the newest publishable run's shape feed the charts.
  */
 
+import { isTargetFramework } from '../../catalog/frameworks.js';
 import { trendChart } from './charts.js';
 import { int, intervalText, table } from './format.js';
 import { buildScoreboard } from './scoreboard.js';
 
-const TARGET_PREFIX = 'nextrush';
-
 function summarize(report) {
   const scoreboard = buildScoreboard(report);
-  const target = scoreboard.overall.likeForLike.rows.find((r) => r.fwId.startsWith(TARGET_PREFIX));
+  const target = scoreboard.overall.likeForLike.rows.find((r) => isTargetFramework(r.fwId));
   const targetRps = target
     ? scoreboard.cells[target.fwId]?.['hello-world']?.[scoreboard.primaryConnection]?.rps ?? null
     : null;

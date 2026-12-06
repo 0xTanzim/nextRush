@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { ROOT_DIR } from '../core/paths.js';
-import { resolveFrameworkVersions } from '../report/versions.js';
+import { resolveFrameworkVersions, versionPackagesOf } from '../report/versions.js';
 
 function readJson(path) {
   if (!existsSync(path)) return null;
@@ -38,7 +38,7 @@ export function readInstalledFrameworkVersions() {
   const benchmarkPackage = readJson(join(ROOT_DIR, 'package.json')) || {};
   const corePackage = readJson(resolve(ROOT_DIR, '..', '..', 'packages', 'core', 'package.json'));
   const installedVersions = {};
-  for (const pkgName of ['fastify', 'hono', 'koa', 'express', 'elysia']) {
+  for (const pkgName of versionPackagesOf()) {
     const v = readInstalledPkgVersion(pkgName);
     if (v) installedVersions[pkgName] = v;
   }

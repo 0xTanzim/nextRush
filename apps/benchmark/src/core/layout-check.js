@@ -35,13 +35,14 @@ export const LAYERS = Object.freeze({
   exec: Object.freeze(['core', 'report', 'catalog']),
   drivers: Object.freeze(['core', 'exec']),
   measure: Object.freeze(['core', 'exec', 'drivers', 'catalog']),
-  gates: Object.freeze(['core', 'report', 'exec', 'measure', 'catalog']),
+  gates: Object.freeze(['core', 'report', 'exec', 'drivers', 'measure', 'catalog']),
   cli: Object.freeze(['core', 'exec', 'drivers', 'measure', 'gates', 'catalog']),
   doctor: Object.freeze(['core', 'cli', 'exec', 'drivers', 'gates', 'catalog']),
   cloud: Object.freeze(['core', 'cli', 'exec']),
 });
 
 const TESTS_DIR = '__tests__';
+const ENTRY_LAYERS = Object.freeze(['catalog', 'scripts', 'suites']);
 
 function isSource(entry) {
   return /\.(js|mjs)$/.test(entry);
@@ -76,17 +77,29 @@ function domainSources(srcDir, layers) {
     .flatMap((dir) => listSources(dir));
 }
 
-export function findLayerViolations(rootDir, layers = LAYERS) {
+function sourcesToScan(rootDir, layers) {
   const srcDir = join(rootDir, 'src');
+  const catalogDir = join(rootDir, 'catalog');
+  const catalog = existsSync(catalogDir) ? listSources(catalogDir) : [];
+  return [...domainSources(srcDir, layers), ...catalog];
+}
+
+function domainOf(rootDir, file) {
+  const [top, second] = relative(rootDir, file).split(sep);
+  return top === 'src' ? second : top;
+}
+
+export function findLayerViolations(rootDir, layers = LAYERS) {
   const violations = [];
-  for (const file of domainSources(srcDir, layers)) {
-    const from = relative(srcDir, file).split(sep)[0];
+  for (const file of sourcesToScan(rootDir, layers)) {
+    const from = domainOf(rootDir, file);
+    const allowed = from === 'catalog' ? [] : layers[from];
     const source = readFileSync(file, 'utf8');
     for (const match of source.matchAll(SPECIFIER)) {
       const [target, ...rest] = relative(rootDir, resolve(dirname(file), match[2])).split(sep);
-      const to = target === 'src' ? rest[0] : target === 'catalog' ? 'catalog' : null;
+      const to = target === 'src' ? rest[0] : ENTRY_LAYERS.includes(target) ? target : null;
       if (to === null || to === from) continue;
-      if (!layers[from].includes(to)) {
+      if (!allowed.includes(to)) {
         violations.push({ file: relative(rootDir, file).split(sep).join('/'), from, to, specifier: match[2] });
       }
     }
@@ -94,4 +107,4 @@ export function findLayerViolations(rootDir, layers = LAYERS) {
   return violations;
 }
 
-findLayerViolations.scanned = (rootDir, layers = LAYERS) => domainSources(join(rootDir, 'src'), layers).length;
+findLayerViolations.scanned = (rootDir, layers = LAYERS) => sourcesToScan(rootDir, layers).length;

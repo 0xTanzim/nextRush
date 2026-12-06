@@ -2,68 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { generateArtifacts, generateMarkdownReport } from '../../../scripts/report-md.js';
-
-function cell(rps) {
-  return {
-    runs: [{ errors: {} }],
-    validRuns: 3,
-    stats: { mean: rps, stddev: 10, min: rps, max: rps, cv: 1, values: [rps * 0.99, rps, rps * 1.01] },
-    latency: { p50: '1.00ms', p99: '2.00ms' },
-    invalid: false,
-    summary: { rpsMean: rps, rpsStddev: 10, cv: 1 },
-  };
-}
-
-function fixture() {
-  const scenarios = (low, high) => ({
-    'hello-world': {
-      scenario: 'Hello World',
-      scenarioId: 'hello-world',
-      concurrencyResults: { 1: cell(low), 64: cell(high) },
-    },
-    'middleware-stack': {
-      scenario: 'Middleware Stack',
-      scenarioId: 'middleware-stack',
-      concurrencyResults: { 1: cell(low / 2), 64: cell(high / 2) },
-    },
-  });
-
-  return {
-    runId: 'compose-run',
-    timestamp: '2026-01-01T00:00:00.000Z',
-    profile: 'standard',
-    publishable: true,
-    tool: 'wrk',
-    system: { cpuModel: 'Test CPU', nodeVersion: 'v26.0.0' },
-    configuration: {
-      duration: '30s',
-      connections: [1, 64],
-      runs: 3,
-      threads: 4,
-      scenarios: ['hello-world', 'middleware-stack'],
-      positionControl: 'rotated',
-    },
-    results: {
-      'raw-node': {
-        framework: 'Raw Node.js',
-        frameworkId: 'raw-node',
-        scenarios: scenarios(1000, 9000),
-        memory: { rssPeak: '50 MB', rssAvg: '40 MB', samples: 30 },
-        cpu: { cpuAvgPct: 80, cpuMaxPct: 95, samples: 30 },
-        sampleCoverage: { samples: 30, spanMs: 15000, expectedSamples: 31, coveragePct: 96.8, starved: false },
-        gc: { count: 5, totalPauseMs: '1.00', maxPauseMs: '0.50' },
-      },
-      'nextrush-v4': {
-        framework: 'NextRush v4',
-        frameworkId: 'nextrush-v4',
-        scenarios: scenarios(1200, 8000),
-      },
-    },
-  };
-}
+import { composedReport } from './report-fixtures.js';
 
 test('report ranks every scenario, not only hello-world', () => {
-  const md = generateMarkdownReport(fixture());
+  const md = generateMarkdownReport(composedReport());
 
   assert.match(md, /## Per-scenario rankings/);
   assert.match(md, /### 1\. Hello World — `hello-world` · like-for-like/);
@@ -71,7 +13,7 @@ test('report ranks every scenario, not only hello-world', () => {
 });
 
 test('report carries a scenario-winners table and an overall ratio ranking', () => {
-  const md = generateMarkdownReport(fixture());
+  const md = generateMarkdownReport(composedReport());
 
   assert.match(md, /## Scenario winners @ 64 connections/);
   assert.match(md, /### Overall ranking — like-for-like scenarios only/);
@@ -79,7 +21,7 @@ test('report carries a scenario-winners table and an overall ratio ranking', () 
 });
 
 test('report exposes the winner at every concurrency level, not just the headline one', () => {
-  const md = generateMarkdownReport(fixture());
+  const md = generateMarkdownReport(composedReport());
 
   assert.match(md, /### Winners by concurrency level/);
   const matrix = md.slice(md.indexOf('### Winners by concurrency level'));
@@ -89,7 +31,7 @@ test('report exposes the winner at every concurrency level, not just the headlin
 });
 
 test('report includes charts, resources and methodology', () => {
-  const md = generateMarkdownReport(fixture());
+  const md = generateMarkdownReport(composedReport());
 
   assert.ok((md.match(/```mermaid/g) || []).length >= 4, 'expected at least four charts');
   assert.match(md, /## Resource Usage/);
@@ -99,12 +41,12 @@ test('report includes charts, resources and methodology', () => {
 });
 
 test('report ranks at the highest concurrency level by default and honours an override', () => {
-  assert.match(generateMarkdownReport(fixture()), /Ranked at \*\*64 connections\*\*/);
-  assert.match(generateMarkdownReport(fixture(), { rankAt: 1 }), /Ranked at \*\*1 connections\*\*/);
+  assert.match(generateMarkdownReport(composedReport()), /Ranked at \*\*64 connections\*\*/);
+  assert.match(generateMarkdownReport(composedReport(), { rankAt: 1 }), /Ranked at \*\*1 connections\*\*/);
 });
 
 test('report warns when the profile is not publishable', () => {
-  const report = fixture();
+  const report = composedReport();
   report.publishable = false;
   report.configuration.runs = 1;
 
@@ -114,7 +56,7 @@ test('report warns when the profile is not publishable', () => {
 });
 
 test('generateArtifacts emits the report, README tables, CSV and scoreboard', () => {
-  const artifacts = generateArtifacts(fixture());
+  const artifacts = generateArtifacts(composedReport());
 
   assert.deepEqual(Object.keys(artifacts).sort(), [
     'README-TABLES.md',

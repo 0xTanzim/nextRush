@@ -5,27 +5,19 @@ import { SCENARIOS } from '../catalog/scenarios.js';
 import { mapConcurrent, pickPort, probeHttp, resolveFrameworkTargets } from '../src/exec/http-probe.js';
 import {
   checkBacklogParity,
+  checkDeclaredResponse,
   checkFramingParity,
   checkHeaderSetParity,
   checkRequestBodyFidelity,
   normalizeContentType,
+  normalizeVolatile,
   readListenBacklog,
 } from '../src/measure/parity.js';
 import { log, logError, logHeader, logStep } from '../src/core/logging.js';
+import { runtimeOf } from '../src/exec/runtimes.js';
 import { startServer, stopServer } from '../src/exec/server.js';
 
 const PROBE_CONCURRENCY = 4;
-
-function normalizeBody(scenario, text) {
-  if (scenario.id === 'post-json') {
-    const parsed = JSON.parse(text);
-    if (parsed?.user) {
-      parsed.user = { ...parsed.user, id: '<id>', createdAt: '<ts>' };
-    }
-    return JSON.stringify(parsed);
-  }
-  return text;
-}
 
 async function probeFramework(id) {
   const fw = FRAMEWORKS[id];
@@ -33,13 +25,13 @@ async function probeFramework(id) {
 
   logStep(`Probing ${fw.name}...`);
   const port = await pickPort();
-  const handle = await startServer(fw.file, port, { runtime: fw.runtime ?? 'node' });
+  const handle = await startServer(fw.file, port, { runtime: runtimeOf(fw) });
   try {
     const backlog = readListenBacklog(port);
     const entries = await Promise.all(
       SCENARIOS.map(async (scenario) => [scenario.id, await probeHttp(port, scenario)])
     );
-    return { responses: Object.fromEntries(entries), backlog, runtime: fw.runtime ?? 'node' };
+    return { responses: Object.fromEntries(entries), backlog, runtime: runtimeOf(fw) };
   } finally {
     await stopServer(handle);
   }
@@ -68,7 +60,7 @@ export async function runParityCheck(frameworkIds = DEFAULT_FRAMEWORKS) {
 
   for (const scenario of SCENARIOS) {
     const ref = probed[refId][scenario.id];
-    const refBody = scenario.identicalOutput ? normalizeBody(scenario, ref.body) : null;
+    const refBody = scenario.identicalOutput ? normalizeVolatile(scenario, ref.body) : null;
     const refType = normalizeContentType(ref.headers['content-type']);
 
     for (const id of frameworkIds) {
@@ -78,10 +70,11 @@ export async function runParityCheck(frameworkIds = DEFAULT_FRAMEWORKS) {
       }
 
       failures.push(...checkRequestBodyFidelity(scenario, res.body));
+      failures.push(...checkDeclaredResponse(id, scenario, res));
 
       if (!scenario.identicalOutput) continue;
 
-      const body = normalizeBody(scenario, res.body);
+      const body = normalizeVolatile(scenario, res.body);
       if (body !== refBody) {
         failures.push(`${id} · ${scenario.id}: body differs from ${refId}\n    ${id}: ${body}\n    ref: ${refBody}`);
       }

@@ -49,14 +49,14 @@ pnpm --filter nextrush-benchmark bench:modern       # Node (preview first: node 
 | Folder | What lives there |
 |---|---|
 | `src/core/` | Leaf primitives: argument parser, `CliError`/`UsageError`, exit codes, paths, time, stats, logging, `layout-check` |
-| `src/cli/` | `--help`/`--describe`/`--plan`, run options, profile args, framework selection, scenario connection caps |
-| `src/exec/` | `ProcessSupervisor`, server start/stop, CPU pinning, host info, build freshness, HTTP probe |
-| `src/drivers/` | `wrk`, `oha`, `k6` and `autocannon` drivers plus the driver registry |
-| `src/measure/` | Measurement session, `/proc` metrics, `perf stat`, parity, provenance, load model |
+| `src/cli/` | `--help`/`--describe`/`--plan`, run options, run configuration, profile args, framework selection |
+| `src/exec/` | `ProcessSupervisor`, server start/stop, runtime registry, CPU pinning, host info, build freshness, HTTP probe |
+| `src/drivers/` | `wrk`, `oha`, `k6` and `autocannon` drivers plus the driver registry and its contract |
+| `src/measure/` | Measurement loop and session, `/proc` metrics, `perf stat`, scenario connection caps, parity, provenance, load model |
 | `src/gates/` | `derivePublishable`, `--publish` blockers, regression gates, run comparison |
 | `src/doctor/` | Read-only host diagnosis and live probes |
 | `src/cloud/` | Budget-capped AWS runner: plan, lifecycle, remote scripts |
-| `src/report/` | Markdown, CSV, Mermaid charts, scoreboard, stored-report validation |
+| `src/report/` | Section and artifact registry, Markdown, CSV, Mermaid charts, scoreboard, stored-report schema |
 
 Outside `src/`: `scripts/` (CLI entry points), `catalog/` (frameworks, scenarios, profiles, servers), `suites/` (`dev-check`, `alloc`, `integration`). Import direction between the `src/` folders is checked by `src/__tests__/core/layout.test.js`.
 

@@ -3,7 +3,6 @@ import { join } from 'node:path';
 
 import {
   LISTEN_HOST,
-  NODE_SERVER_FLAGS,
   SERVER_POLL_INTERVAL_MS,
   SERVER_START_TIMEOUT_MS,
 } from '../../catalog/constants.js';
@@ -16,6 +15,7 @@ import {
   spawnDetached,
 } from './process-supervisor.js';
 import { wrapWithTaskset } from './pinning.js';
+import { DEFAULT_RUNTIME, getRuntime } from './runtimes.js';
 
 const MAX_GC_EVENTS = 50_000;
 
@@ -43,7 +43,7 @@ export async function startServer(
     pinCores = null,
     inspectPort = null,
     cpuProfDir = null,
-    runtime = 'node',
+    runtime = DEFAULT_RUNTIME,
     env = {},
   } = {}
 ) {
@@ -58,25 +58,8 @@ export async function startServer(
     );
   }
 
-  let runtimeBin;
-  let runtimeArgs;
-  if (runtime === 'binary') {
-    runtimeBin = serverPath;
-    runtimeArgs = [];
-  } else if (runtime === 'bun') {
-    runtimeBin = 'bun';
-    runtimeArgs = ['run', serverPath];
-  } else {
-    runtimeBin = 'node';
-    const nodeArgs = [...NODE_SERVER_FLAGS];
-    if (traceGc) nodeArgs.push('--trace-gc');
-    if (inspectPort) nodeArgs.push(`--inspect=${inspectPort}`);
-    if (cpuProfDir) nodeArgs.push('--cpu-prof', `--cpu-prof-dir=${cpuProfDir}`);
-    nodeArgs.push(serverPath);
-    runtimeArgs = nodeArgs;
-  }
-
-  const { command, args: commandArgs } = wrapWithTaskset(runtimeBin, runtimeArgs, pinCores, { label: 'Server' });
+  const launched = getRuntime(runtime).launch(serverPath, { traceGc, inspectPort, cpuProfDir });
+  const { command, args: commandArgs } = wrapWithTaskset(launched.command, launched.args, pinCores, { label: 'Server' });
 
   const child = spawnDetached(command, commandArgs, {
     env: { ...process.env, PORT: String(port), NODE_ENV: 'production', ...env },

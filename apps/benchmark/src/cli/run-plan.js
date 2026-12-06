@@ -1,7 +1,7 @@
 import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../../catalog/frameworks.js';
 import { DEFAULT_PROFILE, PROFILES } from '../../catalog/profiles.js';
-import { CORE_SCENARIOS, QUICK_SCENARIOS, SCENARIOS } from '../../catalog/scenarios.js';
-import { estimateRuntimeMinutes, resolvePerfConfig, resolveTimingOverrides } from '../../catalog/benchmark.config.js';
+import { SCENARIOS, SUITE_ALL, scenariosInSuite, suiteNames } from '../../catalog/scenarios.js';
+import { estimateRuntimeMinutes, resolvePerfConfig, resolveTimingOverrides } from './benchmark-config.js';
 import { UsageError, unknownNameMessage } from '../core/args.js';
 import { selectFrameworkIds } from './framework-selection.js';
 import {
@@ -20,13 +20,13 @@ import {
 } from './run-options.js';
 import { EXIT } from '../core/exit-codes.js';
 import { loadModelFor } from '../measure/load-model.js';
-import { hasBinary } from '../core/binary.js';
+import { DRIVER_REGISTRY, driverCapabilities, driverIds, selectDefaultDriverId } from '../drivers/index.js';
 import { allocateDisjointPins, hasTaskset, pinsSharePhysicalCore } from '../exec/system.js';
 
 export const PLAN_SCHEMA_VERSION = 'nextrush-benchmark-plan/v1';
 
-export function wrkInstalled() {
-  return hasBinary('wrk');
+export function driverInstalled(id) {
+  return DRIVER_REGISTRY[id].isAvailable();
 }
 
 export function resolvePinning(args, { platform = process.platform } = {}) {
@@ -41,7 +41,7 @@ export function resolvePinning(args, { platform = process.platform } = {}) {
   return { pinCores, clientPinCores, sharesPhysicalCore };
 }
 
-export function resolveRunInvocation(args, { wrkAvailable = wrkInstalled } = {}) {
+export function resolveRunInvocation(args, { driverAvailable = driverInstalled } = {}) {
   const publish = args.publish === true;
   const profileName = args.profile || (publish ? PUBLISH_DEFAULT_PROFILE : DEFAULT_PROFILE);
   const baseProfile = PROFILES[profileName];
@@ -57,15 +57,17 @@ export function resolveRunInvocation(args, { wrkAvailable = wrkInstalled } = {})
   const perfConfig = resolvePerfConfig(args);
 
   const requestedTool = getRequestedTool(args);
-  const toolName = resolveToolName(requestedTool, () => (wrkAvailable() ? 'wrk' : 'autocannon'));
+  const toolName = resolveToolName(requestedTool, () => selectDefaultDriverId(driverAvailable));
   const connectionsOverride = parseConnectionsOverride(args.connections);
   const durationOverride = parseDurationOverride(args);
   const runsOverride = parseRunsOverride(args.runs);
   const rate = parseRateOverride(args.rate);
-  if (rate && toolName !== 'oha') {
-    throw new UsageError(`--rate needs oha, but the load tool is ${toolName}`, {
+  if (rate && !driverCapabilities(toolName).openLoop) {
+    const openLoop = driverIds().filter((id) => driverCapabilities(id).openLoop);
+    const names = openLoop.join(', ') || 'none registered';
+    throw new UsageError(`--rate needs an open-loop driver (${names}), but the load tool is ${toolName}`, {
       code: 'E_RATE_NEEDS_OHA',
-      fix: 'Add --tool oha: only oha can pace requests and correct latency for coordinated omission.',
+      fix: `Add --tool ${openLoop[0] ?? 'oha'}: only an open-loop driver can pace requests and correct latency for coordinated omission.`,
     });
   }
 
@@ -77,6 +79,13 @@ export function resolveRunInvocation(args, { wrkAvailable = wrkInstalled } = {})
   });
 
   const suiteMode = typeof args.suite === 'string' ? args.suite : null;
+  if (suiteMode !== null && !suiteNames().includes(suiteMode)) {
+    const names = suiteNames();
+    throw new UsageError(unknownNameMessage('suite', suiteMode, names), {
+      code: 'E_UNKNOWN_SUITE',
+      fix: `Use one of: ${names.join(', ')}.`,
+    });
+  }
   let scenarios;
   if (args.scenario) {
     const found = SCENARIOS.find((s) => s.id === args.scenario);
@@ -87,12 +96,12 @@ export function resolveRunInvocation(args, { wrkAvailable = wrkInstalled } = {})
       });
     }
     scenarios = [found];
-  } else if (suiteMode === 'core') {
-    scenarios = SCENARIOS.filter((s) => CORE_SCENARIOS.includes(s.id));
+  } else if (suiteMode !== null) {
+    scenarios = scenariosInSuite(suiteMode);
   } else if (profileName === 'quick') {
-    scenarios = SCENARIOS.filter((s) => QUICK_SCENARIOS.includes(s.id));
+    scenarios = scenariosInSuite('quick');
   } else {
-    scenarios = [...SCENARIOS];
+    scenarios = scenariosInSuite(SUITE_ALL);
   }
 
   const connections = connectionsOverride || profile.connections;

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { connectionsForScenario } from '../../cli/scenario-connections.js';
-import { warmupConnectionsForScenario } from '../../cli/scenario-connections.js';
+import { connectionsForScenario } from '../../measure/scenario-connections.js';
+import { warmupConnectionsForScenario } from '../../measure/scenario-connections.js';
 
 test('a scenario with no cap is measured at every declared level', () => {
   assert.deepEqual(connectionsForScenario({ id: 'hello-world' }, [1, 64, 256]), [1, 64, 256]);

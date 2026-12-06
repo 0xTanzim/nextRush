@@ -1,18 +1,18 @@
-import { LISTEN_HOST, METRICS_INTERVAL_MS, WARMUP_CONNECTIONS, WARMUP_THREADS } from '../catalog/constants.js';
-import { getDriver } from '../src/drivers/index.js';
+import { LISTEN_HOST, METRICS_INTERVAL_MS, WARMUP_CONNECTIONS, WARMUP_THREADS } from '../../catalog/constants.js';
+import { getDriver } from '../drivers/index.js';
 import {
   analyzeCpuSamples,
   analyzeGcEvents,
   analyzeMemorySamples,
   analyzeSampleCoverage,
   MIN_SAMPLE_COVERAGE_PCT,
-} from '../src/measure/metrics.js';
-import { MAX_CLIENT_CPU_BUSY_PCT, startCpuWindow } from '../src/measure/cpu-busy.js';
-import { expandCpuList, resolveClientThreads } from '../src/exec/system.js';
-import { cleanupGeneratedScripts } from '../src/drivers/wrk.js';
-import { logWarn } from '../src/core/logging.js';
-import { parseDuration, sleep } from '../src/core/time.js';
-import { warmupConnectionsForScenario } from '../src/cli/scenario-connections.js';
+} from './metrics.js';
+import { MAX_CLIENT_CPU_BUSY_PCT, startCpuWindow } from './cpu-busy.js';
+import { expandCpuList, resolveClientThreads } from '../exec/system.js';
+import { cleanupGeneratedScripts } from '../drivers/wrk.js';
+import { logWarn } from '../core/logging.js';
+import { parseDuration, sleep } from '../core/time.js';
+import { warmupConnectionsForScenario } from './scenario-connections.js';
 
 export function buildUrl(scenario, port) {
   return `http://${LISTEN_HOST}:${port}${scenario.path}`;

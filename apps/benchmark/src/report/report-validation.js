@@ -1,3 +1,6 @@
+export const STORED_REPORT_SCHEMA = 'nextrush-benchmark-results/v1';
+export const SUPPORTED_STORED_REPORT_SCHEMAS = Object.freeze([STORED_REPORT_SCHEMA]);
+
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const problem = (field, message, fix) => ({ field, message, fix });
@@ -8,6 +11,15 @@ export function validateStoredReport(report) {
   }
 
   const problems = [];
+  if (report.schemaVersion !== undefined && !SUPPORTED_STORED_REPORT_SCHEMAS.includes(report.schemaVersion)) {
+    problems.push(
+      problem(
+        'schemaVersion',
+        `unsupported results schema ${JSON.stringify(report.schemaVersion)}`,
+        `This build reads: ${SUPPORTED_STORED_REPORT_SCHEMAS.join(', ')}. Update the harness, or regenerate the report with the build that wrote it.`
+      )
+    );
+  }
   if (typeof report.runId !== 'string' || report.runId === '') {
     problems.push(problem('runId', 'missing runId', 'Use a results.json written by scripts/run.js.'));
   }

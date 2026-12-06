@@ -1,7 +1,6 @@
 import { UsageError } from '../core/cli-error.js';
 import { normalizeDurationArg, validateDriverDuration } from '../core/time.js';
-
-const KNOWN_TOOLS = ['wrk', 'oha', 'k6', 'autocannon'];
+import { driverIds } from '../drivers/index.js';
 
 export function parseConnectionsOverride(raw) {
   if (raw === undefined || raw === null || raw === '') return null;
@@ -60,10 +59,11 @@ export function parseRunsOverride(raw) {
 
 export function resolveToolName(requested, detectDefault) {
   if (requested === undefined || requested === null || requested === '') return detectDefault();
-  if (!KNOWN_TOOLS.includes(requested)) {
-    throw new UsageError(`unknown --tool "${requested}" (expected one of: ${KNOWN_TOOLS.join(', ')})`, {
+  const known = driverIds();
+  if (!known.includes(requested)) {
+    throw new UsageError(`unknown --tool "${requested}" (expected one of: ${known.join(', ')})`, {
       code: 'E_UNKNOWN_TOOL',
-      fix: `Use one of: ${KNOWN_TOOLS.join(', ')}.`,
+      fix: `Use one of: ${known.join(', ')}.`,
     });
   }
   return requested;

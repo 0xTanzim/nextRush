@@ -5,7 +5,7 @@ import { selectFrameworkIds } from '../../cli/framework-selection.js';
 
 const frameworks = {
   'raw-node': { name: 'Raw Node.js' },
-  'nextrush-v4': { name: 'NextRush v4' },
+  'nextrush-v4': { name: 'NextRush v4', isTarget: true },
   fastify: { name: 'Fastify' },
 };
 const defaultFrameworks = ['raw-node', 'nextrush-v4', 'fastify'];
@@ -36,6 +36,12 @@ test('quick profile remains NextRush-only when no framework is specified', () =>
     selectFrameworkIds({ args: {}, profileName: 'quick', frameworks, defaultFrameworks }),
     ['nextrush-v4']
   );
+});
+
+test('the quick default is whichever entry the catalog flags as the target, not a hard-coded id', () => {
+  const custom = { baseline: { name: 'Base' }, mine: { name: 'Mine', isTarget: true } };
+  assert.deepEqual(selectFrameworkIds({ args: {}, profileName: 'quick', frameworks: custom }), ['mine']);
+  assert.deepEqual(selectFrameworkIds({ args: {}, profileName: 'quick', frameworks: { only: {} } }), ['only']);
 });
 
 test('explicit framework set stays targeted and ordered', () => {

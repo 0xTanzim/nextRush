@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import {
+  ERROR_BODY,
   ERROR_MESSAGE,
   HELLO_WORLD,
   JSON_USER,
@@ -86,7 +87,15 @@ router.get('/middleware', ...middleware, (ctx) => {
   ctx.body = MIDDLEWARE_BODY;
 });
 
-router.get('/error', () => {
+const errorBoundary = async (ctx, next) => {
+  try {
+    await next();
+  } catch {
+    ctx.status = 500;
+    ctx.body = ERROR_BODY;
+  }
+};
+router.get('/error', errorBoundary, () => {
   throw new Error(ERROR_MESSAGE);
 });
 

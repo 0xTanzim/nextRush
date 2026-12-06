@@ -5,6 +5,7 @@ import { execDetached } from '../exec/process-supervisor.js';
 import { wrapWithTaskset } from '../exec/pinning.js';
 import { formatBytes } from '../exec/system.js';
 import { parseDuration } from '../core/time.js';
+import { describeRequest } from './contract.js';
 
 const CHILD_SCRIPT = fileURLToPath(new URL('./autocannon-worker-thread.mjs', import.meta.url));
 
@@ -70,3 +71,16 @@ export function readAutocannonVersion() {
     return 'autocannon (version unknown)';
   }
 }
+
+export const autocannonDriver = Object.freeze({
+  id: 'autocannon',
+  loadModel: 'closed-loop',
+  binary: 'autocannon',
+  capabilities: Object.freeze({ publishable: false, openLoop: false, defaultRank: 100 }),
+  doctor: Object.freeze({ role: 'none' }),
+  isAvailable: () => true,
+  getVersion: readAutocannonVersion,
+  async run(opts) {
+    return runAutocannonIsolated({ ...describeRequest(opts), pipelining: 1 });
+  },
+});

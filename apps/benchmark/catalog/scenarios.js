@@ -1,3 +1,5 @@
+import { ERROR_BODY, MIDDLEWARE_BODY, MIDDLEWARE_HEADERS } from './servers/_shared/payloads.js';
+
 function buildLargePostBody() {
   const items = [];
   let size = 0;
@@ -17,6 +19,7 @@ const LARGE_POST_BODY = buildLargePostBody();
 export const SCENARIOS = [
   {
     id: 'hello-world',
+    suites: ['core', 'quick'],
     name: 'Hello World',
     method: 'GET',
     path: '/',
@@ -27,6 +30,7 @@ export const SCENARIOS = [
   },
   {
     id: 'json-serialize',
+    suites: ['core'],
     name: 'JSON Serialization',
     method: 'GET',
     path: '/json',
@@ -37,6 +41,7 @@ export const SCENARIOS = [
   },
   {
     id: 'route-params',
+    suites: ['core', 'quick'],
     name: 'Route Parameters',
     method: 'GET',
     path: '/users/12345',
@@ -47,6 +52,7 @@ export const SCENARIOS = [
   },
   {
     id: 'query-string',
+    suites: ['core'],
     name: 'Query Strings',
     method: 'GET',
     path: '/search?q=benchmark&limit=10',
@@ -62,6 +68,7 @@ export const SCENARIOS = [
   },
   {
     id: 'post-json',
+    suites: ['core', 'quick'],
     name: 'POST JSON',
     method: 'POST',
     path: '/users',
@@ -71,6 +78,7 @@ export const SCENARIOS = [
     description: 'Request body parsing + JSON response',
     category: 'parsing',
     identicalOutput: true,
+    volatileFields: ['user.id', 'user.createdAt'],
     workNotes:
       'JSON body parsers are not equivalent: Fastify parses with secure-json-parse (prototype- and ' +
       'constructor-poisoning checks on by default), NextRush uses JSON.parse plus a nesting-depth ' +
@@ -114,6 +122,7 @@ export const SCENARIOS = [
   },
   {
     id: 'middleware-stack',
+    suites: ['core', 'quick'],
     name: 'Middleware Stack',
     method: 'GET',
     path: '/middleware',
@@ -125,6 +134,8 @@ export const SCENARIOS = [
       "framework's own 5-layer dispatch cost, NOT an identical mechanism.",
     category: 'middleware',
     identicalOutput: false,
+    expectedBody: MIDDLEWARE_BODY,
+    expectedHeaders: MIDDLEWARE_HEADERS.map(({ name, value }) => ({ name: name.toLowerCase(), value })),
   },
   {
     id: 'error-handling',
@@ -137,6 +148,7 @@ export const SCENARIOS = [
       'uses a local catch — it has no pipeline). Returns 500. Mechanisms differ.',
     category: 'error',
     identicalOutput: false,
+    expectedBody: ERROR_BODY,
   },
   {
     id: 'large-json',
@@ -185,6 +197,7 @@ export const SCENARIOS = [
       '`error-handling`, it is scored separately rather than folded into the headline score.',
     category: 'static',
     identicalOutput: false,
+    nonEmptyBody: true,
     workNotes:
       'raw-node matches only the one literal fixture path and implements no traversal-safe resolver, ' +
       'so the baseline does strictly less work than every framework here — this cell is a mechanism ' +
@@ -212,6 +225,7 @@ export const SCENARIOS = [
   },
   {
     id: 'high-params',
+    suites: ['core'],
     name: 'High Params (8)',
     method: 'GET',
     path: '/hp/a0/a1/a2/a3/a4/a5/a6/a7',
@@ -232,17 +246,25 @@ export const SCENARIOS = [
   },
 ];
 
-export const QUICK_SCENARIOS = ['hello-world', 'route-params', 'post-json', 'middleware-stack'];
+export const SUITE_ALL = 'all';
 
-export const CORE_SCENARIOS = [
-  'hello-world',
-  'json-serialize',
-  'route-params',
-  'query-string',
-  'post-json',
-  'middleware-stack',
-  'high-params',
-];
+export function suiteNames(scenarios = SCENARIOS) {
+  const tags = new Set(scenarios.flatMap((scenario) => scenario.suites ?? []));
+  return [SUITE_ALL, ...[...tags].sort()];
+}
+
+export function scenariosInSuite(name, scenarios = SCENARIOS) {
+  if (name === SUITE_ALL) return [...scenarios];
+  return scenarios.filter((scenario) => scenario.suites?.includes(name));
+}
+
+export function describeSuites(scenarios = SCENARIOS) {
+  return Object.fromEntries(suiteNames(scenarios).map((name) => [name, scenariosInSuite(name, scenarios).map((s) => s.id)]));
+}
+
+export const QUICK_SCENARIOS = scenariosInSuite('quick').map((s) => s.id);
+
+export const CORE_SCENARIOS = scenariosInSuite('core').map((s) => s.id);
 
 export function getScenario(id) {
   return SCENARIOS.find((s) => s.id === id);

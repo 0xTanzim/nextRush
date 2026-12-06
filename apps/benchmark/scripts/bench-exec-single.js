@@ -1,9 +1,9 @@
 import { aggregateLatency, computeStats, filterValidRuns } from '../src/core/stats.js';
 import { log, logResult, logStep } from '../src/core/logging.js';
 import { sleep } from '../src/core/time.js';
-import { warmupScenario } from './bench-exec.js';
+import { warmupScenario } from '../src/measure/bench-exec.js';
 import { measureRun, runFrameworkSession } from '../src/measure/measure-session.js';
-import { connectionsForScenario } from '../src/cli/scenario-connections.js';
+import { connectionsForScenario } from '../src/measure/scenario-connections.js';
 
 export async function benchmarkFramework(tool, framework, opts) {
   const { frameworkId, scenarios, connections, runs, profile, clientPinCores, runId, port } = opts;

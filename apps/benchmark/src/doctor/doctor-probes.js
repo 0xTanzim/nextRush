@@ -2,13 +2,13 @@ import { spawnSync } from 'node:child_process';
 
 import { hasBinary } from '../core/binary.js';
 import { collectBuildFreshness } from '../exec/built-outputs.js';
-import { DRIVER_REGISTRY } from '../drivers/index.js';
+import { doctorRuntimeSpecs } from '../exec/runtimes.js';
+import { DRIVER_REGISTRY, doctorDriverSpecs } from '../drivers/index.js';
 import { REPO_ROOT } from '../core/paths.js';
 import { resolvePinning } from '../cli/run-plan.js';
 import { allocateDisjointPins, checkCpuGovernorAndTurbo, hostLoadAverage, readPhysicalCoreGroups } from '../exec/system.js';
 
-const BINARIES = ['wrk', 'oha', 'k6', 'taskset', 'perf', 'bun', 'deno'];
-const DRIVER_BINARIES = ['wrk', 'oha', 'k6'];
+const HOST_BINARIES = ['perf', 'taskset'];
 
 function readRuntimeVersion(binary) {
   const result = spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: 3000 });
@@ -17,13 +17,16 @@ function readRuntimeVersion(binary) {
 }
 
 export function readLiveProbes() {
-  const installed = new Set(BINARIES.filter((name) => hasBinary(name)));
+  const driverSpecs = doctorDriverSpecs();
+  const runtimeSpecs = doctorRuntimeSpecs();
+  const binaries = [...driverSpecs.map((spec) => spec.binary), ...HOST_BINARIES, ...runtimeSpecs.map((spec) => spec.binary)];
+  const installed = new Set(binaries.filter((name) => hasBinary(name)));
   const versions = {};
-  for (const name of DRIVER_BINARIES) {
-    if (installed.has(name)) versions[name] = DRIVER_REGISTRY[name].getVersion();
+  for (const spec of driverSpecs) {
+    if (installed.has(spec.binary)) versions[spec.binary] = DRIVER_REGISTRY[spec.id].getVersion();
   }
-  for (const name of ['bun', 'deno']) {
-    if (installed.has(name)) versions[name] = readRuntimeVersion(name);
+  for (const spec of runtimeSpecs) {
+    if (installed.has(spec.binary)) versions[spec.binary] = readRuntimeVersion(spec.binary);
   }
 
   const { governors, turboDisabled } = checkCpuGovernorAndTurbo();

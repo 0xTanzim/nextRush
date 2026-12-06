@@ -1,12 +1,12 @@
 import { MAX_CLIENT_CPU_BUSY_PCT } from '../measure/cpu-busy.js';
 import { parseDuration } from '../core/time.js';
+import { driverCapabilities, publishableDriverIds } from '../drivers/index.js';
 
 const MIN_RUNS = 3;
 const MIN_CONCURRENCY_LEVELS = 2;
 const MIN_DURATION_SECONDS = 10;
 const MIN_WARMUP_SECONDS = 1;
 export const MAX_HOST_LOAD_AVG_AT_START = 1.0;
-const NON_PUBLISHABLE_TOOLS = new Set(['autocannon']);
 
 const fail = (reason) => ({ publishable: false, reason });
 
@@ -70,8 +70,9 @@ function checkRecordedEvidence(config, measuredFrameworks) {
   if (typeof config.tool !== 'string' || config.tool === '') {
     return fail('no load-generator tool recorded — a publishable run must record which tool measured it');
   }
-  if (NON_PUBLISHABLE_TOOLS.has(config.tool)) {
-    return fail(`${config.tool} is a fallback load generator and cannot back a publishable run — install wrk or use --tool oha`);
+  if (!driverCapabilities(config.tool).publishable) {
+    const alternatives = publishableDriverIds().join(', ');
+    return fail(`${config.tool} is a fallback load generator and cannot back a publishable run — use one of: ${alternatives}`);
   }
 
   if (measuredFrameworks > 1) {

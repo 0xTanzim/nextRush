@@ -6,6 +6,7 @@ import { WRK_GENERATED_DIR } from '../core/paths.js';
 import { parseDuration } from '../core/time.js';
 import { wrapWithTaskset } from '../exec/pinning.js';
 import { execDetached } from '../exec/process-supervisor.js';
+import { hasBinary } from '../core/binary.js';
 
 function escapeLuaString(value) {
   return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
@@ -116,3 +117,28 @@ export function readWrkVersion() {
     return 'wrk (version unknown)';
   }
 }
+
+export const wrkDriver = Object.freeze({
+  id: 'wrk',
+  loadModel: 'closed-loop',
+  binary: 'wrk',
+  capabilities: Object.freeze({ publishable: true, openLoop: false, defaultRank: 10 }),
+  doctor: Object.freeze({ role: 'required', install: 'Install wrk (apt/dnf/brew install wrk).' }),
+  isAvailable: () => hasBinary('wrk'),
+  getVersion: readWrkVersion,
+  async run(opts) {
+    const wrkOpts = {
+      url: opts.url,
+      connections: opts.connections,
+      threads: opts.threads,
+      duration: opts.duration,
+      latency: true,
+      pinCores: opts.pinCores ?? null,
+    };
+    if (opts.runId && needsGeneratedScript(opts.scenario)) {
+      wrkOpts.scriptPath = writeGeneratedScript(opts.scenario, opts.runId);
+    }
+    const res = await runWrk(wrkOpts);
+    return { driver: 'wrk', ...res };
+  },
+});

@@ -1,4 +1,6 @@
-export const IDIOMATIC_SCENARIOS = Object.freeze(['middleware-stack', 'error-handling', 'static-file']);
+import { SCENARIOS } from './scenarios.js';
+
+export const IDIOMATIC_SCENARIOS = Object.freeze(SCENARIOS.filter((scenario) => !scenario.identicalOutput).map((scenario) => scenario.id));
 
 export const STATIC_ACCESS = Object.freeze({
   PER_REQUEST_FS: 'per-request-fs',
@@ -40,7 +42,7 @@ export const WORK_MANIFEST = Object.freeze({
   }),
   koa: entry({
     'middleware-stack': '5 router middleware functions on the route, each calling next()',
-    'error-handling': 'default context error handling with app.silent set',
+    'error-handling': 'route-scoped try/catch middleware; Koa has no error-handler hook, and app.silent is set',
     'static-file': '`koa-static` mounted on the route',
     staticAccess: STATIC_ACCESS.PER_REQUEST_FS,
   }),
@@ -58,7 +60,7 @@ export const WORK_MANIFEST = Object.freeze({
   }),
   'nextrush-bun': entry({
     'middleware-stack': '5 route-level handlers chained on the route, each setting one header',
-    'error-handling': 'adapter onError option',
+    'error-handling': 'app.setErrorHandler',
     'static-file': 'route serving a buffer loaded once at startup; @nextrush/static is not exercised',
     staticAccess: STATIC_ACCESS.PRELOADED,
   }),

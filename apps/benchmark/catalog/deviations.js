@@ -40,6 +40,16 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
     }),
   ]),
 
+  hono: Object.freeze([
+    Object.freeze({
+      setting: 'JSON `Content-Type` value',
+      from: '`application/json; charset=utf-8` (raw-node, fastify, koa, express)',
+      to: '`application/json` (this framework\u2019s own default, RFC 8259)',
+      direction: 'favours',
+      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed rather than hidden; an A/B on raw-node with and without the charset (three clean 6 s pairs, wrk, 64 connections, shared host) could not resolve an effect (-1.3% to +4.3%)',
+    }),
+  ]),
+
   koa: Object.freeze([
     Object.freeze({
       setting: '`router.allowedMethods()`',
@@ -53,7 +63,7 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       from: 'false (errors logged to stderr)',
       to: 'true',
       direction: 'neutral',
-      why: 'no server in this suite logs; Koa has no dedicated error-handler hook, so silencing its built-in handling is the equivalent of the others\u2019 error handlers',
+      why: 'no server in this suite logs; Koa has no dedicated error-handler hook, so `/error` is answered by a route-scoped try/catch middleware and silencing the built-in handler removes the only logging left',
     }),
   ]),
 
@@ -75,6 +85,13 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
   ]),
 
   'nextrush-v4': Object.freeze([
+    Object.freeze({
+      setting: 'JSON `Content-Type` value',
+      from: '`application/json; charset=utf-8` (raw-node, fastify, koa, express)',
+      to: '`application/json` (this framework\u2019s own default, RFC 8259)',
+      direction: 'favours',
+      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed rather than hidden; an A/B on raw-node with and without the charset (three clean 6 s pairs, wrk, 64 connections, shared host) could not resolve an effect (-1.3% to +4.3%)',
+    }),
     Object.freeze({
       setting: 'Static serving registration',
       from: '`app.use()` middleware is the general form',
@@ -99,6 +116,13 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
   ]),
 
   'nextrush-v4-class': Object.freeze([
+    Object.freeze({
+      setting: 'JSON `Content-Type` value',
+      from: '`application/json; charset=utf-8` (raw-node, fastify, koa, express)',
+      to: '`application/json` (this framework\u2019s own default, RFC 8259)',
+      direction: 'favours',
+      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed rather than hidden; an A/B on raw-node with and without the charset (three clean 6 s pairs, wrk, 64 connections, shared host) could not resolve an effect (-1.3% to +4.3%)',
+    }),
     Object.freeze({
       setting: 'Static serving registration',
       from: '`app.use()` middleware is the general form',
@@ -141,6 +165,13 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
 
   'nextrush-bun': Object.freeze([
     Object.freeze({
+      setting: 'JSON `Content-Type` value',
+      from: '`application/json; charset=utf-8` (raw-bun) and `application/json;charset=utf-8` (elysia-bun)',
+      to: '`application/json` (this framework\u2019s own default, RFC 8259)',
+      direction: 'favours',
+      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed rather than hidden; an A/B on raw-node with and without the charset (three clean 6 s pairs, wrk, 64 connections, shared host) could not resolve an effect (-1.3% to +4.3%)',
+    }),
+    Object.freeze({
       setting: 'Static file serving, idleTimeout & maxRequestBodySize',
       from: 'default `maxRequestBodySize` is 1 MB on `@nextrush/adapter-bun`; Bun default `idleTimeout` is 10 s',
       to: '`idleTimeout: 5 s`, `maxRequestBodySize: 5 MB` globally with `json()` (1 MB) on `/users` and `json({ limit: "5mb" })` on `/large-post`; preloaded static buffer on `/static/bench.txt`',
@@ -150,6 +181,13 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
   ]),
 
   'hono-bun': Object.freeze([
+    Object.freeze({
+      setting: 'JSON `Content-Type` value',
+      from: '`application/json; charset=utf-8` (raw-bun) and `application/json;charset=utf-8` (elysia-bun)',
+      to: '`application/json` (this framework\u2019s own default, RFC 8259)',
+      direction: 'favours',
+      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed rather than hidden; an A/B on raw-node with and without the charset (three clean 6 s pairs, wrk, 64 connections, shared host) could not resolve an effect (-1.3% to +4.3%)',
+    }),
     Object.freeze({
       setting: 'idleTimeout & body limit',
       from: 'Bun default `idleTimeout` is 10 s and `maxRequestBodySize` is 128 MB',

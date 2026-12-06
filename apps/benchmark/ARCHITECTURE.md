@@ -8,7 +8,7 @@
 |---|---|---|
 | `scripts/` | Command-line entry points (`run.js`, `doctor.js`, `compare-runs.js`, `check-regression.js`, `validate-parity.js`, `generate-report.js`) | Thin: parse flags, call `src/`. Script names in `package.json` do not change. |
 | `src/` | The harness library, split into nine domain folders (see [Source domains](#source-domains)), and its unit tests in `src/__tests__/<domain>/` | No framework servers here. No loose files at the `src/` root. |
-| `catalog/` | What is measured: `frameworks.js`, `scenarios.js`, `profiles.js`, `deviations.js`, `work-manifest.js`, constants, and `servers/` (one file per target) | Data about targets and scenarios; `servers/` files are the code under test. |
+| `catalog/` | What is measured: `frameworks.js`, `scenarios.js`, `profiles.js`, `deviations.js`, `work-manifest.js`, constants, and `servers/` (one file per target) | Data about targets and scenarios; `servers/` files are the code under test. Imports nothing from `src/`, `scripts/` or `suites/` (checked). |
 | `suites/` | Check suites that run on their own: `dev-check/` (CI source gates), `alloc/` (allocation gate), `integration/` (end-to-end CLI tests) | Each has its own entry point and README or header. |
 | `results/baseline/` | Committed baselines | Everything else under `results/` is generated and ignored. |
 
@@ -19,7 +19,7 @@ scripts/run.js ──► src/cli/run-cli.js         option table: parser spec, -
        ──► src/cli/run-plan.js        resolveRunInvocation, buildRunPlan (--plan), pinning
        ──► src/gates/publish-mode.js  --publish preconditions and blockers
        ──► bench-rotation.js / bench-exec-single.js   measurement loops
-               └─► bench-exec.js ─► src/drivers/*  (wrk, oha, k6, autocannon worker)
+               └─► src/measure/bench-exec.js ─► src/drivers/*  (wrk, oha, k6, autocannon worker)
                └─► src/exec/server.js ─► src/exec/process-supervisor.js (spawn, readiness, teardown)
        ──► report-md.js               REPORT.md from results.json (src/report/*)
        ──► src/gates/publishable.js   derivePublishable: the gate every report passes through
@@ -28,10 +28,10 @@ scripts/run.js ──► src/cli/run-cli.js         option table: parser spec, -
 | Concern | Files | Notes |
 |---|---|---|
 | Command line | `src/core/args.js`, `src/cli/run-cli.js`, `src/core/cli-error.js`, `src/core/exit-codes.js` | Strict parser. Errors carry `{code, message, fix, docs}`. Exit codes: 0 pass, 1 failure, 2 usage, 3 environment, 4 missing tool. |
-| Run resolution | `src/cli/run-plan.js`, `src/cli/run-options.js`, `catalog/benchmark.config.js`, `catalog/profiles.js` | `--plan` prints the resolved run and starts nothing. |
+| Run resolution | `src/cli/run-plan.js`, `src/cli/run-options.js`, `src/cli/benchmark-config.js`, `catalog/profiles.js` | `--plan` prints the resolved run and starts nothing. |
 | Publication | `src/gates/publishable.js`, `src/gates/publish-mode.js`, `src/exec/built-outputs.js`, `src/exec/system.js` | Missing evidence fails closed. `captureEnvironmentSnapshot` is taken before and after every run. |
 | Fairness | `catalog/servers/*/*.js`, `catalog/servers/_shared/payloads.js`, `src/measure/parity.js`, `validate-parity.js`, `catalog/deviations.js`, `catalog/work-manifest.js` | Parity proves identical responses, not identical work; the manifest and deviations disclose the difference. |
-| Measurement | `bench-exec.js`, `bench-exec-single.js`, `bench-rotation.js`, `src/measure/metrics.js`, `src/measure/cpu-busy.js`, `src/measure/perf-stat.js` | One warmup per measured cell. Client CPU is recorded for pinned clients. |
+| Measurement | `src/measure/bench-exec.js`, `bench-exec-single.js`, `bench-rotation.js`, `src/measure/metrics.js`, `src/measure/cpu-busy.js`, `src/measure/perf-stat.js` | One warmup per measured cell. Client CPU is recorded for pinned clients. |
 | Regression gates | `check-regression.js`, `suites/alloc/check-alloc-regression.js`, `src/gates/regression-gate.js`, `src/gates/alloc-regression.js` | Refuse to compare runs with different environment fingerprints (exit 3). |
 | CI source gates | `suites/dev-check/` | Per-runtime budgets in `suites/dev-check/budgets.json`, each with recorded measurements. |
 | Reporting | `report-md.js`, `generate-report.js`, `src/report/*` | Generated from `results.json` only. |
@@ -45,16 +45,16 @@ Every file in `src/` lives in one domain folder, and `src/__tests__/` mirrors th
 | Domain | Holds |
 |---|---|
 | `core/` | Leaf primitives: `args`, `cli-error`, `exit-codes`, `binary`, `fsx`, `logging`, `paths`, `stats`, `time`, `layout-check` |
-| `report/` | Markdown, CSV, charts, scoreboard, ratio, versions, and `report-validation` |
-| `exec/` | Processes and the host: `process-supervisor`, `server`, `pinning`, `system`, `http-probe`, `built-outputs`, `installed-versions`, `inspector-client` |
-| `drivers/` | Load generators and the driver registry (`index.js`): `wrk`, `oha`, `k6`, `autocannon-worker`, `version` |
-| `measure/` | Measurement session and telemetry: `measure-session`, `metrics`, `perf-stat`, `cpu-busy`, `gc-summary`, `load-model`, `parity`, `provenance`, `run-collision` |
+| `report/` | Markdown, CSV, charts, scoreboard, ratio, versions, `report-registry` (sections and artifacts), and `report-validation` (stored-report schema) |
+| `exec/` | Processes and the host: `process-supervisor`, `server`, `runtimes` (runtime registry), `pinning`, `system`, `http-probe`, `built-outputs`, `installed-versions`, `inspector-client` |
+| `drivers/` | Load generators and the driver registry (`index.js`, `contract.js`): `wrk`, `oha`, `k6`, `autocannon-worker`, `version` |
+| `measure/` | Measurement session and telemetry: `bench-exec`, `measure-session`, `metrics`, `perf-stat`, `cpu-busy`, `gc-summary`, `load-model`, `scenario-connections`, `parity`, `provenance`, `run-collision` |
 | `gates/` | Publishability and regression: `publishable`, `publish-mode`, `regression-gate`, `alloc-regression`, `compare-runs` |
-| `cli/` | Run resolution: `run-cli`, `run-plan`, `run-options`, `profile-args`, `framework-selection`, `scenario-connections` |
+| `cli/` | Run resolution: `run-cli`, `run-plan`, `run-options`, `benchmark-config`, `profile-args`, `framework-selection` |
 | `doctor/` | Host readiness: `doctor`, `doctor-probes` |
 | `cloud/` | AWS runner: `cloud-lifecycle`, `cloud-plan`, `cloud-remote` |
 
-A domain may import only the domains listed for it. The table is `LAYERS` in `src/core/layout-check.js`, and `src/__tests__/core/layout.test.js` fails on any other import, on a loose file at the `src/` root, and on a layer cycle.
+A domain may import only the domains listed for it. The table is `LAYERS` in `src/core/layout-check.js`, and `src/__tests__/core/layout.test.js` fails on any other import, on a loose file at the `src/` root, on a layer cycle, on any `src/` import of `scripts/` or `suites/`, and on any `catalog/` import of `src/`, `scripts/` or `suites/`.
 
 | Domain | May import |
 |---|---|
@@ -63,7 +63,7 @@ A domain may import only the domains listed for it. The table is `LAYERS` in `sr
 | `exec` | `core`, `report`, `catalog` |
 | `drivers` | `core`, `exec` |
 | `measure` | `core`, `exec`, `drivers`, `catalog` |
-| `gates` | `core`, `report`, `exec`, `measure`, `catalog` |
+| `gates` | `core`, `report`, `exec`, `drivers`, `measure`, `catalog` |
 | `cli` | `core`, `exec`, `drivers`, `measure`, `gates`, `catalog` |
 | `doctor` | `core`, `cli`, `exec`, `drivers`, `gates`, `catalog` |
 | `cloud` | `core`, `cli`, `exec` |
@@ -94,14 +94,17 @@ A domain may import only the domains listed for it. The table is `LAYERS` in `sr
 
 - **Server target:** add the file under `catalog/servers/node` or `catalog/servers/bun`, one entry in `catalog/frameworks.js`, an entry in `catalog/work-manifest.js` and, if it departs from the framework defaults, in `catalog/deviations.js`. `bench:validate` must pass.
 - **Scenario:** add it to `catalog/scenarios.js`, give every server the route, and keep it out of `CORE_SCENARIOS` unless it should change the publishable sweep.
-- **Load driver:** register it in `src/drivers/index.js` and add its id to `KNOWN_TOOLS` in `src/cli/run-options.js`.
+- **Load driver:** add a module in `src/drivers/` that exports one descriptor (`id`, `binary`, `isAvailable`, `getVersion`, `run`, `capabilities`, `doctor`) and add it to the list in `src/drivers/index.js`. Nothing else changes: `--tool` validation, `--help`, the default-driver choice, `--rate` and `--publish` rules, the doctor and `--describe` all read the descriptor. A plug-in can call `registerDriver(descriptor)` instead.
+- **Runtime:** add a descriptor to `src/exec/runtimes.js` (`id`, `launch(serverPath, options)`, optional `capabilities`, `doctor`), put its servers under `catalog/servers/<runtime>/`, and give the catalog entries `runtime: '<id>'` plus one `isBaseline` target. `--rt`, `--help`, the doctor, profiling and server start-up follow.
+- **Suite:** tag scenarios with `suites: ['name']` in `catalog/scenarios.js`. `--suite`, `--help` and `--describe` pick the new name up, and an unknown `--suite` is rejected.
+- **Report section or artifact:** `registerReportSection({ id, build, when }, { after })` and `registerReportArtifact({ file, build })` in `src/report/report-registry.js`; the built-in sections are registered the same way.
+- **Version source for a framework:** the catalog entry's `version` field (`{ package }`, `{ workspace: true }` or `{ runtime, label }`).
 
 ## Known limits
 
-- `catalog/benchmark.config.js` imports `src/core/time.js`, `src/cli/scenario-connections.js` and `src/measure/perf-stat.js`, so `catalog/` is not dependency-free. The OpenSpec design places that file in `catalog/`; moving it would change that design.
+- The OpenSpec design placed the run-configuration resolver in the catalog. It now lives at `src/cli/benchmark-config.js` so that `catalog/` stays data with no dependency on `src/`.
 - The in-process dev-check gates take the minimum of three runs, not the median: the budgets were calibrated on that noise floor. Medians elsewhere share one implementation (`src/core/stats.js`).
 - GC pauses are recorded only for Node with `--trace-gc`; Bun and Deno runs report none.
 - Every driver is closed-loop; `--rate` with `--tool oha` gives an open-loop latency view that is never publishable throughput.
 - Scripts import their dependencies directly from `src/<domain>/<file>.js`; there is no re-export barrel.
-- `src/measure/measure-session.js` imports `scripts/bench-exec.js`, an edge from `src/` to `scripts/`. The layer check covers `src/` domains and `catalog/` only, so it does not report this edge.
 - Lint (`pnpm --filter nextrush-benchmark lint`) covers unused and undefined names only; there is no type checking of the JavaScript.

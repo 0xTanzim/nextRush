@@ -7,6 +7,7 @@
  * get a separate, labelled table.
  */
 
+import { isTargetFramework } from '../../catalog/frameworks.js';
 import { overallRatioChart, scenarioProfileRadar } from './charts.js';
 import { intervalText, rankLabel, ratioText, sharesRank, table } from './format.js';
 
@@ -40,7 +41,7 @@ function overallTable(overall, scoreboard, { perConnection = false } = {}) {
 function headline(scoreboard) {
   const { likeForLike } = scoreboard.overall;
   const leaders = likeForLike.rows.filter((r) => r.rank === 1);
-  const target = likeForLike.rows.find((r) => r.fwId.startsWith('nextrush'));
+  const target = likeForLike.rows.find((r) => isTargetFramework(r.fwId));
   const lines = [];
 
   if (leaders.length === 1) {

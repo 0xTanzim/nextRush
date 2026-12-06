@@ -1,5 +1,6 @@
 import { UsageError, CliError } from '../core/cli-error.js';
 import { EXIT } from '../core/exit-codes.js';
+import { driverCapabilities, publishableDriverIds } from '../drivers/index.js';
 import { MAX_HOST_LOAD_AVG_AT_START } from './publishable.js';
 
 export const PUBLISH_FORBIDDEN_FLAGS = Object.freeze([
@@ -41,11 +42,12 @@ export function assertPublishInvocation(args, context) {
 export function publishBlockers({ toolName, buildFreshness, environmentStart }) {
   const blockers = [];
 
-  if (toolName === 'autocannon') {
+  if (!driverCapabilities(toolName).publishable) {
+    const [preferred, ...others] = publishableDriverIds();
     blockers.push({
       code: 'E_PUBLISH_TOOL',
-      message: 'autocannon is the in-repo fallback load driver and cannot back a published number',
-      fix: 'Install wrk (or pass --tool oha) and re-run.',
+      message: `${toolName} is a fallback load driver and cannot back a published number`,
+      fix: `Install ${preferred}${others.length > 0 ? ` (or pass --tool ${others.join('|')})` : ''} and re-run.`,
       exitCode: EXIT.MISSING_TOOL,
     });
   }

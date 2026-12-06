@@ -1,14 +1,20 @@
+import { PROFILES } from '../../catalog/profiles.js';
+import { suiteNames } from '../../catalog/scenarios.js';
 import { EXIT, EXIT_MEANING } from '../core/exit-codes.js';
+import { driverIds } from '../drivers/index.js';
+import { runtimeIds } from '../exec/runtimes.js';
+
+const choices = (list) => () => list().join('|');
 
 export const RUN_OPTIONS = Object.freeze([
-  { name: 'profile', type: 'value', metavar: 'quick|verify|modern|standard|full|stress', group: 'selection', description: 'Run profile; sets duration, connections, runs and publishability.' },
-  { name: 'suite', type: 'value', metavar: 'core|all', group: 'selection', description: 'Scenario suite to run.' },
+  { name: 'profile', type: 'value', metavar: choices(() => Object.keys(PROFILES)), group: 'selection', description: 'Run profile; sets duration, connections, runs and publishability.' },
+  { name: 'suite', type: 'value', metavar: choices(() => [...suiteNames().slice(1), 'all']), group: 'selection', description: 'Scenario suite to run.' },
   { name: 'scenario', type: 'value', metavar: 'id', group: 'selection', description: 'Run one scenario id (see --describe, suites.all).' },
-  { name: 'rt', type: 'value', metavar: 'node|bun|binary', group: 'selection', description: 'Select every registered target for one runtime.' },
+  { name: 'rt', type: 'value', metavar: choices(runtimeIds), group: 'selection', description: 'Select every registered target for one runtime.' },
   { name: 'frameworks', type: 'value', metavar: 'id1,id2', group: 'selection', description: 'Comma-separated target ids (see --describe, targets).' },
   { name: 'framework', type: 'value', metavar: 'id', group: 'selection', description: 'Single target id; same as --frameworks with one id.' },
   { name: 'compare', type: 'boolean', group: 'selection', description: 'Use the default comparison set of targets.' },
-  { name: 'tool', type: 'value', metavar: 'wrk|oha|k6|autocannon', group: 'driver', description: 'Load generator. Defaults to wrk when installed.' },
+  { name: 'tool', type: 'value', metavar: choices(driverIds), group: 'driver', description: 'Load generator. Defaults to the highest-ranked installed driver (wrk when installed).' },
   { name: 'tools', type: 'value', metavar: 'name', group: 'driver', description: 'Alias of --tool.' },
   { name: 'time', type: 'value', metavar: '5s', group: 'timing', description: 'Per-cell measurement duration; whole number with s, m or h (a bare integer means seconds).' },
   { name: 'duration', type: 'value', metavar: '5s', group: 'timing', description: 'Alias of --time; --time wins if both are given.' },
@@ -42,11 +48,13 @@ export const RUN_FLAGS = Object.freeze({
   booleans: RUN_OPTIONS.filter((option) => option.type === 'boolean').flatMap((option) => [option.name, ...(option.aliases ?? [])]),
 });
 
+const metavarOf = (option) => (typeof option.metavar === 'function' ? option.metavar() : (option.metavar ?? null));
+
 export function describeCliOptions() {
-  return RUN_OPTIONS.map(({ name, type, metavar = null, aliases = [], group, description }) => ({
+  return RUN_OPTIONS.map(({ name, type, aliases = [], group, description, ...option }) => ({
     name,
     type,
-    metavar,
+    metavar: metavarOf(option),
     aliases,
     group,
     description,
@@ -60,7 +68,7 @@ export function describeExitCodes() {
 export const ERROR_SHAPE = Object.freeze(['code', 'message', 'fix', 'docs']);
 
 function formatOptionLine(option) {
-  const flag = option.type === 'value' ? `--${option.name} <${option.metavar}>` : `--${option.name}`;
+  const flag = option.type === 'value' ? `--${option.name} <${metavarOf(option)}>` : `--${option.name}`;
   return `  ${flag.padEnd(46)} ${option.description}`;
 }
 

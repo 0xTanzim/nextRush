@@ -8,6 +8,7 @@ import { execDetached } from '../exec/process-supervisor.js';
 import { wrapWithTaskset } from '../exec/pinning.js';
 import { formatBytes } from '../exec/system.js';
 import { parseDuration } from '../core/time.js';
+import { describeRequest } from './contract.js';
 
 export function hasK6() {
   return hasBinary('k6');
@@ -144,3 +145,20 @@ export async function runK6({
     }
   }
 }
+
+export const k6Driver = Object.freeze({
+  id: 'k6',
+  loadModel: 'closed-loop',
+  binary: 'k6',
+  capabilities: Object.freeze({ publishable: true, openLoop: false, defaultRank: null }),
+  doctor: Object.freeze({ role: 'optional', purpose: 'scripted load driver' }),
+  isAvailable: hasK6,
+  getVersion: readK6Version,
+  async run(opts) {
+    return runK6({
+      ...describeRequest(opts),
+      runId: opts.runId ?? 'adhoc',
+      scenarioId: opts.scenario?.id ?? 'default',
+    });
+  },
+});

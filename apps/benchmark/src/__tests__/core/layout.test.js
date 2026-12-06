@@ -128,6 +128,38 @@ test('the layer scanner reports core importing gates and an import of the catalo
   );
 });
 
+test('no domain may import from scripts or suites, which sit above src', () => {
+  const root = freshRoot('layers-entry');
+  plant(root, {
+    'src/measure/m.js': importFrom('run', '../../scripts/bench-exec.js') + 'export const m = run;\n',
+    'src/exec/e.js': importFrom('check', '../../suites/dev-check/check.mjs') + 'export const e = check;\n',
+    'scripts/bench-exec.js': 'export const run = 1;\n',
+    'suites/dev-check/check.mjs': 'export const check = 1;\n',
+  });
+
+  assert.deepEqual(
+    findLayerViolations(root).map((v) => `${v.file} ${v.from}->${v.to}`).sort(),
+    ['src/exec/e.js exec->suites', 'src/measure/m.js measure->scripts']
+  );
+});
+
+test('catalog is data: it may not import anything from src, scripts or suites', () => {
+  const root = freshRoot('layers-catalog');
+  plant(root, {
+    'catalog/config.js': importFrom('t', '../src/core/time.js') + 'export const c = t;\n',
+    'catalog/ok.js': importFrom('k', './constants.js') + 'export const o = k;\n',
+    'catalog/constants.js': 'export const k = 1;\n',
+    'catalog/servers/node/s.js': importFrom('p', '../../../scripts/run.js') + 'export const s = p;\n',
+    'src/core/time.js': 'export const t = 1;\n',
+    'scripts/run.js': 'export const p = 1;\n',
+  });
+
+  assert.deepEqual(
+    findLayerViolations(root).map((v) => `${v.file} ${v.from}->${v.to}`).sort(),
+    ['catalog/config.js catalog->core', 'catalog/servers/node/s.js catalog->scripts']
+  );
+});
+
 test('the layer scanner follows dynamic imports and re-exports, and skips the tests folder', () => {
   const root = freshRoot('layers-dynamic');
   plant(root, {
