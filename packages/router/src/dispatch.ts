@@ -9,7 +9,7 @@ import {
 import { EMPTY_PARAMS } from './constants';
 import {
   invokeRouteEntry,
-  NOOP_NEXT,
+  rejectMultipleNext,
   type HandlerEntry,
   type StaticRouteMap,
   type TrieNode,
@@ -31,7 +31,7 @@ function rejectDotSegment(ctx: Context, originalPath: string): Promise<void> {
 function finishRouteMiss(ctx: Context, next?: () => Promise<void>): Promise<void> {
   ctx.status = 404;
   if (!next) {
-    if (ctx.setNext) ctx.setNext(NOOP_NEXT);
+    if (ctx.setNext) ctx.setNext(rejectMultipleNext);
     (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
     return RESOLVED;
   }

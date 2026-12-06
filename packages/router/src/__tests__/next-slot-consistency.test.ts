@@ -156,3 +156,36 @@ describe('ctx.next() inside a route handler or route middleware stays a safe no-
     });
   }
 });
+
+describe('upstream double next() after a route miss', () => {
+  for (const style of ['ctx.next()', 'next param'] as const) {
+    for (let userMw = 1; userMw <= 6; userMw++) {
+      it(`rejects: style=${style} stackLen=${String(userMw + 1)}`, async () => {
+        const router = createRouter();
+        router.get('/', (ctx: Context) => {
+          ctx.json({ ok: true });
+        });
+        const app = createApp({ router, env: 'production' });
+        for (let i = 0; i < userMw - 1; i++) {
+          app.use(async (_ctx, next) => {
+            await next();
+          });
+        }
+        let second = 'not-run';
+        app.use(async (ctx, next) => {
+          await next();
+          try {
+            await (style === 'ctx.next()' ? ctx.next() : next());
+            second = 'resolved';
+          } catch (err) {
+            second = err instanceof Error ? err.message : String(err);
+          }
+        });
+        await app.ready();
+        const res = await app.fetch(new Request('http://localhost/missing'));
+        expect(res.status).toBe(404);
+        expect(second).toBe(MULTIPLE_NEXT);
+      });
+    }
+  }
+});

@@ -81,7 +81,7 @@ export function invokeRouteEntry(
 
 const MULTIPLE_NEXT_MSG = 'next() called multiple times';
 
-function rejectMultipleNext(): Promise<void> {
+export function rejectMultipleNext(): Promise<void> {
   return Promise.reject(new Error(MULTIPLE_NEXT_MSG));
 }
 
