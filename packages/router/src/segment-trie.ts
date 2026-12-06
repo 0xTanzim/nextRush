@@ -166,8 +166,26 @@ export function compileExecutor(
       if (idx >= len) return rejectMultipleNext();
       return runStep(++idx);
     };
-    return runStep(0);
+    const result = runStep(0);
+    if (ctx.setNext === undefined) return result;
+    if (result === RESOLVED_PROMISE) {
+      ctx.setNext(rejectMultipleNext);
+      return result;
+    }
+    return sealNextAfter(result, ctx);
   };
+}
+
+function sealNextAfter(pending: Promise<void>, ctx: Context): Promise<void> {
+  return pending.then(
+    () => {
+      ctx.setNext!(rejectMultipleNext);
+    },
+    (err: unknown) => {
+      ctx.setNext!(rejectMultipleNext);
+      throw err;
+    }
+  );
 }
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {
