@@ -1427,3 +1427,76 @@ describe('Security', () => {
     });
   });
 });
+
+describe('a root that sits under a dot-directory', () => {
+  let base: string;
+  let root: string;
+
+  beforeAll(() => {
+    base = mkdtempSync(join(tmpdir(), 'nextrush-static-dotroot-'));
+    root = join(base, '.worktrees', '.cache', 'public');
+    mkdirSync(join(root, 'sub', '.private'), { recursive: true });
+    writeFileSync(join(root, 'bench.txt'), 'visible', 'utf8');
+    writeFileSync(join(root, '.secret'), 'secret', 'utf8');
+    writeFileSync(join(root, 'sub', 'file.txt'), 'nested', 'utf8');
+    writeFileSync(join(root, 'sub', '.private', 'key.txt'), 'private', 'utf8');
+    writeFileSync(join(root, 'sub', 'index.html'), '<h1>sub</h1>', 'utf8');
+  });
+
+  afterAll(() => {
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  it('serveStatic serves an ordinary file instead of calling the whole root hidden', async () => {
+    const ctx = createMockContext({ path: '/bench.txt' }) as TestContext;
+    const next = vi.fn();
+
+    await serveStatic({ root })(ctx, next);
+
+    expect(ctx.status).toBe(200);
+    expect(next).not.toHaveBeenCalled();
+    expect(Buffer.concat(ctx._test.chunks).toString()).toBe('visible');
+  });
+
+  it('serveStatic serves a directory index under the dot-directory root', async () => {
+    const ctx = createMockContext({ path: '/sub/' }) as TestContext;
+
+    await serveStatic({ root })(ctx, vi.fn());
+
+    expect(ctx.status).toBe(200);
+    expect(Buffer.concat(ctx._test.chunks).toString()).toBe('<h1>sub</h1>');
+  });
+
+  it('serveStatic still hides a dotfile inside the root (404 by default, 403 on deny)', async () => {
+    const hidden = createMockContext({ path: '/.secret' }) as TestContext;
+    await serveStatic({ root })(hidden, vi.fn());
+    expect(hidden.status).toBe(404);
+
+    const denied = createMockContext({ path: '/.secret' }) as TestContext;
+    await serveStatic({ root, dotfiles: 'deny' })(denied, vi.fn());
+    expect(denied.status).toBe(403);
+  });
+
+  it('serveStatic still hides a file inside a dot-directory below the root', async () => {
+    const ctx = createMockContext({ path: '/sub/.private/key.txt' }) as TestContext;
+
+    await serveStatic({ root, dotfiles: 'deny' })(ctx, vi.fn());
+
+    expect(ctx.status).toBe(403);
+  });
+
+  it('createSendFile serves ordinary files and refuses dotfiles under the same root', async () => {
+    const send = createSendFile({ root });
+
+    expect(await send(createMockContext({ path: '/' }), 'bench.txt')).toBe(true);
+    expect(await send(createMockContext({ path: '/' }), 'sub/file.txt')).toBe(true);
+    expect(await send(createMockContext({ path: '/' }), '.secret')).toBe(false);
+    expect(await send(createMockContext({ path: '/' }), 'sub/.private/key.txt')).toBe(false);
+  });
+
+  it('createSendFile with dotfiles=allow serves the dotfile', async () => {
+    const send = createSendFile({ root, dotfiles: 'allow' });
+
+    expect(await send(createMockContext({ path: '/' }), '.secret')).toBe(true);
+  });
+});

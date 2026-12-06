@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { sendFile } from './send-file';
 import type { NodeContext, NodeMiddleware, NormalizedStaticOptions, StaticOptions } from './static.types';
 import {
-    isDotfile,
+    isDotfileWithin,
     normalizePrefix,
     safeJoin,
     statSafe,
@@ -162,7 +162,7 @@ export function serveStatic(options: StaticOptions): Middleware {
         const indexPath = join(finalPath, opts.index);
         const indexStat = await statSafe(indexPath, followSymlinks, root);
         if (indexStat?.isFile()) {
-          if (isDotfile(indexPath) && opts.dotfiles !== 'allow') {
+          if (isDotfileWithin(root, indexPath) && opts.dotfiles !== 'allow') {
             return failOrNext(
               ctx,
               next,
@@ -182,7 +182,7 @@ export function serveStatic(options: StaticOptions): Middleware {
       return failOrNext(ctx, next, 404, 'Not Found', fallthrough);
     }
 
-    if (isDotfile(finalPath)) {
+    if (isDotfileWithin(root, finalPath)) {
       if (opts.dotfiles === 'deny') {
         return failOrNext(ctx, next, 403, 'Forbidden', fallthrough);
       }
@@ -232,7 +232,7 @@ export function createSendFile(options: Omit<StaticOptions, 'prefix'>) {
       return false;
     }
 
-    if (isDotfile(absolutePath) && opts.dotfiles !== 'allow') {
+    if (isDotfileWithin(root, absolutePath) && opts.dotfiles !== 'allow') {
       return false;
     }
 

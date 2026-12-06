@@ -1,6 +1,6 @@
 import type { Context } from '@nextrush/types';
 import { promises as fsp } from 'node:fs';
-import { extname, normalize, resolve, sep } from 'node:path';
+import { extname, normalize, relative, resolve, sep } from 'node:path';
 import type { RangeResult, StatsLike } from './static.types';
 
 const MAX_RANGE_VALUE = Number.MAX_SAFE_INTEGER;
@@ -247,6 +247,10 @@ export function isScriptCapable(filePath: string): boolean {
 export function isDotfile(filePath: string): boolean {
   const parts = filePath.split(sep);
   return parts.some((part) => part.startsWith('.') && part !== '.' && part !== '..');
+}
+
+export function isDotfileWithin(root: string, filePath: string): boolean {
+  return isDotfile(relative(root, filePath));
 }
 
 export function normalizePrefix(prefix: string | undefined): string {
