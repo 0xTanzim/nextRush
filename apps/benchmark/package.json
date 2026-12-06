@@ -36,6 +36,7 @@
     "bench:check": "node scripts/check-regression.js",
     "smoke-test": "node scripts/smoke-test.js",
     "describe": "node scripts/run.js --describe",
+    "doctor": "node scripts/doctor.js",
     "test": "node --test scripts/lib/__tests__/*.test.js scripts/dev-check/lib/__tests__/*.test.mjs",
     "report:generate": "node scripts/generate-report.js",
     "report:regenerate-all": "node scripts/generate-report.js --all --history",

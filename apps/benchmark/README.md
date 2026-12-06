@@ -24,6 +24,9 @@ A deterministic, process-isolated, multi-runtime HTTP benchmarking, profiling, a
 # 1. Inspect available profiles, targets, scenarios, and drivers (AX JSON)
 pnpm --filter nextrush-benchmark describe
 
+# 1b. Check this host and setup, read-only (add --json for agents, --publish to gate)
+pnpm --filter nextrush-benchmark doctor
+
 # 2. Validate response, header, framing, and backlog parity
 pnpm --filter nextrush-benchmark bench:validate
 pnpm --filter nextrush-benchmark bench:validate:bun
@@ -44,6 +47,7 @@ pnpm --filter nextrush-benchmark bench:modern       # Node (preview first: node 
 | Script | Purpose |
 |---|---|
 | `describe` | Print machine-readable JSON capability schema (`--describe`) |
+| `doctor` | Read-only host and setup check; `--json` for agents, `--publish` to gate on publish readiness |
 | `smoke-test` | Verify every scenario across Node + Bun servers |
 | `bench:validate` / `bench:validate:bun` | Run fairness parity gate (Node / Bun) |
 | `bench:modern` / `bench:modern:bun` | Fast publishable core-suite comparison (`--profile modern --rotate --suite core`) |

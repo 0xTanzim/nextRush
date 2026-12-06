@@ -14,7 +14,7 @@ const DOCS = [
   'docs/engineering/tools-preference.md',
 ];
 
-const BENCHMARK_SCRIPT = /pnpm (?:--filter nextrush-benchmark |--dir apps\/benchmark )?((?:bench|report|smoke|describe|dev-check|test:integration|benchmark)[\w:.-]*)/g;
+const BENCHMARK_SCRIPT = /pnpm (?:--filter nextrush-benchmark |--dir apps\/benchmark )?((?:bench|report|smoke|describe|doctor|dev-check|test:integration|benchmark)[\w:.-]*)/g;
 
 const { scripts } = JSON.parse(readFileSync(join(ROOT_DIR, 'package.json'), 'utf8'));
 
