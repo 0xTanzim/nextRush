@@ -70,6 +70,8 @@
 - [x] 10.2 Phase 2: SMT-disjoint pinning, work manifest, evidence-backed budgets, cold-start entries, per-cell warmup, client saturation gate, `header-heavy` scenario.
 - [x] 10.3 Phase 3: dead code removed, shared measurement session, oxlint gate, one binary lookup, barrel removed.
 - [x] 10.4 Phase 4: ratio-to-runtime-baseline scoreboard with 95% bootstrap intervals (points and medals removed); read-only `doctor`; `compare-runs` per-cell verdicts.
+- [x] 10.7 Audit findings FA5 (load model disclosed, open-loop `--rate`), FA6 (one median, above-baseline flag), FA8 (per-run CPU/RSS windows, kernel tick rate), FA11 (build fingerprint in every report), FA13 (adapter deadline and Bun body-guard deviations), FA14 (no `localhost` scripts; `bench:mixed` removed).
+- [x] 10.8 Folder move to `catalog/`, `src/`, `suites/` with `scripts/` as entry points only; layout guard test; `generate-report` strict; fixed Deno `FB-03` exemption deleted.
 - [ ] 10.5 Publishable `--publish` run, then replace README/website figures. Blocked on a quiet host.
 - [x] 10.6 Re-baseline `native-hello-alloc` on Node v26.12.1 (3 runs spread 0.14% on the measured values; tolerance kept at 5%).
 

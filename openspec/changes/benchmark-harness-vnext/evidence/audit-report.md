@@ -15,6 +15,10 @@ Matrix run 2026-12-06 with `/tmp/matrix.sh` (commands below). Outcomes are exit 
 | `validate-parity.js` (Node) and `smoke-test.js` | static-file 404 for `nextrush-v4*` only. Cause: `@nextrush/static` `createSendFile` applies `isDotfile` to the absolute path, so any root under a dot-directory (here `.worktrees`) 404s. Fixed afterwards in `@nextrush/static` (judge dotfiles relative to root); both checks pass again (parity OK, smoke 16/16). |
 | `check-alloc-regression.js --harness native-hello-alloc` | refused on a Node v26.7.0 vs v26.12.1 mismatch. Re-baselined on v26.12.1; the gate passes. |
 
+## After the layout move (`perf/bench-phase6-layout`)
+
+Re-run from the new paths with `/tmp/matrix2.sh`: unit (626 tests), integration, lint, dev-check on Bun, Node and Deno, bookkeeping, smoke-test, parity on Node and Bun, alloc check, `describe`, `doctor`, `--plan` all exit 0. The Deno `FB-03` exemption was deleted because every FB-03 probe now passes on Deno.
+
 ## Not verified
 - No publishable run: host load 1.2-2.6 exceeds the 1.0 ceiling, governor `powersave`, turbo on. Task 9.2 stays open.
 - wrk2/oha open-loop calibration spike: needs a quiet host.
