@@ -74,10 +74,14 @@ async function lookupPrice() {
   return parsePricePerHour(JSON.parse(stdout).PriceList);
 }
 
-async function publicCidr() {
-  if (args['ssh-cidr']) return String(args['ssh-cidr']);
-  const response = await fetch('https://checkip.amazonaws.com', { signal: AbortSignal.timeout(8000) });
-  return `${(await response.text()).trim()}/32`;
+async function publicCidrs() {
+  if (args['ssh-cidr']) return String(args['ssh-cidr']).split(',').map((c) => c.trim());
+  const seen = new Set();
+  for (let i = 0; i < 10; i += 1) {
+    const response = await fetch('https://checkip.amazonaws.com', { signal: AbortSignal.timeout(5000) }).catch(() => null);
+    if (response?.ok) seen.add(`${(await response.text()).trim()}/32`);
+  }
+  return [...seen];
 }
 
 const stamp = () => new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
@@ -88,9 +92,8 @@ const requireRun = () => {
   return args.run;
 };
 
-const sshBase = (ip, runId) => [
-  '-i', keyPath(runId), '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ServerAliveInterval=30', `ubuntu@${ip}`,
-];
+const SSH_OPTIONS = ['-o', 'StrictHostKeyChecking=accept-new', '-o', 'ConnectTimeout=8', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=30'];
+const sshBase = (ip, runId) => ['-i', keyPath(runId), ...SSH_OPTIONS, `ubuntu@${ip}`];
 const sshRun = (ip, runId, remote, options = {}) =>
   spawnSync('ssh', [...sshBase(ip, runId), remote], { encoding: 'utf8', stdio: options.inherit ? 'inherit' : 'pipe' });
 
@@ -118,7 +121,7 @@ async function main() {
   if (command === 'plan' || command === 'up') {
     const price = await lookupPrice();
     const runId = typeof args.run === 'string' ? args.run : `nb-${stamp()}`;
-    const plan = buildCloudPlan({ region, instanceType, pricePerHour: price, maxHours, maxUsd, runId, now: new Date(), sshCidr: await publicCidr() });
+    const plan = buildCloudPlan({ region, instanceType, pricePerHour: price, maxHours, maxUsd, runId, now: new Date(), sshCidrs: await publicCidrs() });
     if (command === 'plan') {
       print(plan, `Run ${plan.runId}: ${plan.instanceType} in ${plan.region}, at most ${plan.maxHours} h = ${plan.estimatedMaxUsd} USD (cap ${plan.maxUsd}). Expires ${plan.expiresAt}. Nothing was created.`);
       return EXIT.PASS;
@@ -161,8 +164,8 @@ async function main() {
   if (command === 'fetch') {
     const dest = join(ROOT_DIR, 'results', `cloud-${runId}`);
     mkdirSync(dest, { recursive: true });
-    const result = spawnSync('scp', ['-r', '-i', keyPath(runId), '-o', 'StrictHostKeyChecking=accept-new', `ubuntu@${instance.ip}:nextrush/apps/benchmark/results/.`, dest, ], { stdio: 'inherit' });
-    spawnSync('scp', ['-i', keyPath(runId), `ubuntu@${instance.ip}:doctor.json`, `ubuntu@${instance.ip}:run.log`, dest], { stdio: 'ignore' });
+    const result = spawnSync('scp', ['-r', '-i', keyPath(runId), ...SSH_OPTIONS, `ubuntu@${instance.ip}:nextrush/apps/benchmark/results/.`, dest, ], { stdio: 'inherit' });
+    spawnSync('scp', ['-i', keyPath(runId), ...SSH_OPTIONS, `ubuntu@${instance.ip}:doctor.json`, `ubuntu@${instance.ip}:run.log`, dest], { stdio: 'ignore' });
     print({ dest }, `Fetched to ${dest}`);
     return result.status === 0 ? EXIT.PASS : EXIT.FAILURE;
   }
@@ -178,12 +181,12 @@ async function main() {
       spawnSync('tar', ['-C', scratch, '-czf', join(scratch, 'repo.tgz'), 'nextrush']);
       writeFileSync(join(scratch, 'setup.sh'), setupScript());
       writeFileSync(join(scratch, 'run.sh'), buildAndRunScript({ benchArgs: String(args['bench-args'] ?? '--publish --suite core --rt node') }));
-      const upload = spawnSync('scp', ['-i', keyPath(runId), '-o', 'StrictHostKeyChecking=accept-new', join(scratch, 'repo.tgz'), join(scratch, 'setup.sh'), join(scratch, 'run.sh'), `ubuntu@${instance.ip}:`], { stdio: 'inherit' });
+      const upload = spawnSync('scp', ['-i', keyPath(runId), ...SSH_OPTIONS, join(scratch, 'repo.tgz'), join(scratch, 'setup.sh'), join(scratch, 'run.sh'), `ubuntu@${instance.ip}:`], { stdio: 'inherit' });
       if (upload.status !== 0) throw new CliError({ code: 'E_CLOUD_UPLOAD', message: 'upload failed', fix: 'Check `status`, then retry `start`.', exitCode: EXIT.ENVIRONMENT });
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
-    const remote = 'tar -xzf repo.tgz && nohup bash -c "bash setup.sh && bash run.sh" > run.log 2>&1 &';
+    const remote = 'tar -xzf repo.tgz && (setsid nohup bash -c "bash setup.sh && bash run.sh" > run.log 2>&1 < /dev/null &) ; sleep 1; echo launched';
     sshRun(instance.ip, runId, remote);
     print({ runId, started: true }, `Started on ${instance.ip}. Poll with: status --run ${runId}`);
     return EXIT.PASS;

@@ -79,7 +79,7 @@ const plan = buildCloudPlan({
   maxUsd: 10,
   runId: 'nb-test',
   now: new Date('2026-12-06T09:00:00.000Z'),
-  sshCidr: '203.0.113.5/32',
+  sshCidrs: ['203.0.113.5/32', '203.0.113.6/32'],
 });
 const options = { imageId: 'ami-1', keyFile: () => {}, sleep: async () => {} };
 
@@ -98,8 +98,7 @@ test('bringUp creates every tagged resource and an instance that terminates on s
   assert.equal(launch[launch.indexOf('--metadata-options') + 1], 'HttpTokens=required');
 
   const ingress = fake.calls.filter((c) => c[1] === 'authorize-security-group-ingress');
-  assert.equal(ingress.length, 1);
-  assert.ok(ingress[0].includes('203.0.113.5/32'));
+  assert.deepEqual(ingress.map((call) => call[call.indexOf('--cidr') + 1]), ['203.0.113.5/32', '203.0.113.6/32']);
 });
 
 test('a failure part-way through leaves nothing behind and reports the cleanup', async () => {

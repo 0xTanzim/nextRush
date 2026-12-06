@@ -149,8 +149,9 @@ export async function bringUp(aws, plan, { imageId, keyFile, sleep, rootGb = 30 
         '--vpc-id', vpc, '--tag-specifications', tagSpec('security-group', tags),
       ])
     ).GroupId;
-    const [{ cidr }] = plan.securityGroup.ingress;
-    await aws(['ec2', 'authorize-security-group-ingress', '--group-id', group, '--protocol', 'tcp', '--port', '22', '--cidr', cidr]);
+    for (const { cidr } of plan.securityGroup.ingress) {
+      await aws(['ec2', 'authorize-security-group-ingress', '--group-id', group, '--protocol', 'tcp', '--port', '22', '--cidr', cidr]);
+    }
 
     const key = await aws(['ec2', 'create-key-pair', '--key-name', `nb-${runId}`, '--key-type', 'ed25519', '--tag-specifications', tagSpec('key-pair', tags)]);
     keyFile(key.KeyMaterial, runId);

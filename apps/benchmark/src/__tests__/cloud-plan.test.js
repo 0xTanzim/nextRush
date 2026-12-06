@@ -11,7 +11,7 @@ const base = {
   maxUsd: 10,
   runId: 'nb-20261206-0900',
   now: new Date('2026-12-06T09:00:00.000Z'),
-  sshCidr: '103.73.225.222/32',
+  sshCidrs: ['103.73.225.222/32', '103.73.225.223/32'],
 };
 
 test('a plan states the worst-case cost and the exact resources it will create', () => {
@@ -29,8 +29,7 @@ test('a plan states the worst-case cost and the exact resources it will create',
     'key-pair',
     'instance',
   ]);
-  assert.equal(plan.securityGroup.ingress[0].cidr, '103.73.225.222/32');
-  assert.equal(plan.securityGroup.ingress.length, 1);
+  assert.deepEqual(plan.securityGroup.ingress.map((rule) => rule.cidr), ['103.73.225.222/32', '103.73.225.223/32']);
 });
 
 test('a plan that could cost more than the cap is refused before anything is created', () => {
@@ -51,10 +50,21 @@ test('a missing or non-positive price is refused instead of guessed', () => {
   }
 });
 
-test('an SSH rule open to the world is refused', () => {
-  for (const cidr of ['0.0.0.0/0', '::/0', '10.0.0.0/8', 'anywhere']) {
-    assert.throws(() => buildCloudPlan({ ...base, sshCidr: cidr }), (e) => e.code === 'E_CLOUD_SSH_CIDR', cidr);
+test('an SSH rule open to the world, to a range, or to nothing is refused', () => {
+  for (const cidr of ['0.0.0.0/0', '::/0', '10.0.0.0/8', 'anywhere', '103.73.225.0/24']) {
+    assert.throws(() => buildCloudPlan({ ...base, sshCidrs: ['103.73.225.222/32', cidr] }), (e) => e.code === 'E_CLOUD_SSH_CIDR', cidr);
   }
+});
+
+test('no SSH address, or more than eight, is refused so the rule list stays reviewable', () => {
+  assert.throws(() => buildCloudPlan({ ...base, sshCidrs: [] }), (e) => e.code === 'E_CLOUD_SSH_CIDR');
+  const many = Array.from({ length: 9 }, (_, i) => `203.0.113.${i + 1}/32`);
+  assert.throws(() => buildCloudPlan({ ...base, sshCidrs: many }), (e) => e.code === 'E_CLOUD_SSH_CIDR');
+});
+
+test('duplicate SSH addresses are collapsed', () => {
+  const plan = buildCloudPlan({ ...base, sshCidrs: ['203.0.113.5/32', '203.0.113.5/32'] });
+  assert.equal(plan.securityGroup.ingress.length, 1);
 });
 
 test('every resource carries the run tag and an expiry so a sweep can find it', () => {
