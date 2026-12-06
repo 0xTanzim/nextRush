@@ -7,7 +7,8 @@ import {
   analyzeSampleCoverage,
   MIN_SAMPLE_COVERAGE_PCT,
 } from './lib/metrics.js';
-import { resolveClientThreads } from './lib/system.js';
+import { MAX_CLIENT_CPU_BUSY_PCT, startCpuWindow } from './lib/cpu-busy.js';
+import { expandCpuList, resolveClientThreads } from './lib/system.js';
 import { cleanupGeneratedScripts, logWarn, parseDuration, sleep } from './utils.js';
 import { warmupConnectionsForScenario } from './lib/scenario-connections.js';
 
@@ -17,7 +18,9 @@ export function buildUrl(scenario, port) {
 
 export async function runBenchmark(tool, opts) {
   const driver = getDriver(tool);
-  return driver.run({
+  const clientCpus = opts.clientPinCores ? expandCpuList(opts.clientPinCores) : [];
+  const window = clientCpus.length > 0 ? startCpuWindow(clientCpus, opts.readCpuStat ? { read: opts.readCpuStat } : undefined) : null;
+  const result = await driver.run({
     url: opts.url,
     scenario: opts.scenario,
     connections: opts.connections,
@@ -27,6 +30,12 @@ export async function runBenchmark(tool, opts) {
     runId: opts.runId,
     latencyCorrection: opts.latencyCorrection ?? false,
   });
+  const clientCpu = window?.stop() ?? null;
+  if (!clientCpu) return result;
+  if (clientCpu.busyPct > MAX_CLIENT_CPU_BUSY_PCT) {
+    logWarn(`Load generator used ${clientCpu.busyPct}% of its pinned CPUs (limit ${MAX_CLIENT_CPU_BUSY_PCT}%) — the client may be the bottleneck.`);
+  }
+  return { ...result, clientCpu };
 }
 
 async function warmupUrl(

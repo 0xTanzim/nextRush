@@ -1,3 +1,4 @@
+import { MAX_CLIENT_CPU_BUSY_PCT } from './cpu-busy.js';
 import { parseDuration } from './time.js';
 
 const MIN_RUNS = 3;
@@ -29,6 +30,30 @@ function countSocketTimeouts(results) {
     }
   }
   return total;
+}
+
+function findClientCpuProblem(results) {
+  const unrecorded = [];
+  const saturated = [];
+  for (const [frameworkId, framework] of Object.entries(results)) {
+    for (const [scenarioId, scenario] of Object.entries(framework.scenarios ?? {})) {
+      for (const [connections, cell] of Object.entries(scenario.concurrencyResults ?? {})) {
+        for (const run of cell.runs ?? []) {
+          const where = `${frameworkId}/${scenarioId}@${connections}`;
+          const busyPct = run.clientCpu?.busyPct;
+          if (typeof busyPct !== 'number') unrecorded.push(where);
+          else if (busyPct > MAX_CLIENT_CPU_BUSY_PCT) saturated.push(`${where} (${busyPct}%)`);
+        }
+      }
+    }
+  }
+  if (saturated.length > 0) {
+    return `client CPU exceeded ${MAX_CLIENT_CPU_BUSY_PCT}% of its pinned cores in ${saturated.length} run(s), e.g. ${saturated[0]} — the load generator may have been the bottleneck`;
+  }
+  if (unrecorded.length > 0) {
+    return `client CPU was not recorded for ${unrecorded.length} run(s) of a pinned client, e.g. ${unrecorded[0]} — saturation cannot be ruled out`;
+  }
+  return null;
 }
 
 function countMeasuredFrameworks(results) {
@@ -149,6 +174,11 @@ export function derivePublishable(config, results, options = {}) {
   const timeouts = countSocketTimeouts(results);
   if (timeouts > 0) {
     return fail(`${timeouts} socket timeout(s) recorded across cells — a saturated run is not a fair comparison`);
+  }
+
+  if (typeof config.clientPinCores === 'string' && config.clientPinCores !== '') {
+    const clientProblem = findClientCpuProblem(results);
+    if (clientProblem) return fail(clientProblem);
   }
 
   return { publishable: true, reason: null };

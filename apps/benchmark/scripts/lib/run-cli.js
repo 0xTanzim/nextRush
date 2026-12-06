@@ -27,7 +27,7 @@ export const RUN_OPTIONS = Object.freeze([
   { name: 'perf', type: 'boolean', group: 'diagnostics', description: 'Attach Linux perf stat during load.' },
   { name: 'perf-events', type: 'value', metavar: 'csv', group: 'diagnostics', description: 'perf stat event list.' },
   { name: 'trace-gc', type: 'boolean', group: 'diagnostics', description: 'Record garbage-collection traces for the server.' },
-  { name: 'diagnostic-saturation', type: 'boolean', group: 'diagnostics', description: 'Record client and server CPU saturation diagnostics.' },
+  { name: 'diagnostic-saturation', type: 'boolean', group: 'diagnostics', description: 'Diagnostic run at saturating load; the run is never publishable.' },
   { name: 'results-dir', type: 'value', metavar: 'path', group: 'output', description: 'Write results here instead of the package results directory.' },
   { name: 'json', type: 'boolean', group: 'output', description: 'Machine mode: stdout carries exactly one JSON document, all human output goes to stderr.' },
   { name: 'plan', type: 'boolean', group: 'output', description: 'Resolve everything a run would do, print it as JSON, start nothing, exit 0.' },
