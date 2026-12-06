@@ -15,6 +15,8 @@
 
 ---
 
+> **Reproduction note (2026-12-06).** The harness now lives in `apps/benchmark/suites/dev-check/` (it was `apps/benchmark/scripts/dev-check/`), and the experiment entries named here such as `inproc-nextrush-schema-*` and `inproc-nextrush-large-response` no longer exist. Recover them from Git history to repeat these measurements; the figures below are the record of what was measured then.
+
 ## Progress Tracker
 
 **Overall:** `[██████████░░░░░░░░░░]` 50% — RFC written, measurement complete; no implementation phase · Doc status: `Rejected`
