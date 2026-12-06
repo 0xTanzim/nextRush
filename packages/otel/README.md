@@ -1,0 +1,64 @@
+# @nextrush/otel
+
+Zero-dependency hybrid OTLP Protobuf/JSON wire-codec, HTTP exporter transport,
+lazy `@opentelemetry/api` bridge, and Deno `OTEL_DENO=true` native interop for
+NextRush.
+
+## Features
+
+- **Zero third-party runtime dependencies:** Hand-written bounded proto3 encoder
+  (`ProtoWriter`) over a pooled `Uint8Array` scratch slab using
+  `TextEncoder.encodeInto()`.
+- **Hybrid `protocol: 'auto'`:** Encodes `application/x-protobuf` in production
+  and `application/json` in development, with one-time sticky HTTP `415`
+  downgrade from `http/protobuf` to `http/json`.
+- **Pluggable pipeline:** Swap `TelemetryWireCodec`, `TelemetryCompressor`
+  (`gzipCompressor` via Web `CompressionStream('gzip')` or `identityCompressor`),
+  and `TelemetryExporterTransport` (`createOtlpHttpTransport` via Web `fetch` +
+  `AbortSignal.timeout`).
+- **Pinned OTel SemConv `1.31.0`:** Emits `http.server.request.duration`,
+  `http.server.active_requests`, `http.server.request.body.size`, and
+  `http.server.response.body.size` with Exemplars.
+- **Optional `@opentelemetry/api` & Deno interop:** Lazy `@opentelemetry/api`
+  context sync and permission-safe `OTEL_DENO=true` `'enrich'` mode.
+
+## Installation
+
+```bash
+pnpm add @nextrush/otel @nextrush/telemetry
+```
+
+Optional peer dependency for 3rd-party OTel instrumentation parenting:
+
+```bash
+pnpm add @opentelemetry/api
+```
+
+## Quick Start
+
+```typescript
+import { createTelemetry } from '@nextrush/telemetry';
+import { createOtelSink } from '@nextrush/otel';
+
+const otelSink = createOtelSink({
+  serviceName: 'billing-api',
+  serviceVersion: '1.0.0',
+  environment: 'production',
+  endpoint: 'http://localhost:4318',
+  protocol: 'auto',
+  compression: 'gzip',
+});
+
+const tel = createTelemetry({
+  serviceName: 'billing-api',
+  sinks: [otelSink],
+});
+
+// Export metrics snapshot on a schedule or shutdown
+await otelSink.exportMetrics(tel.snapshot());
+await otelSink.shutdown(3000);
+```
+
+## License
+
+MIT

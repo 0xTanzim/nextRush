@@ -1,0 +1,19 @@
+import { defineConfig } from 'tsdown';
+import { keepClassNames } from '../../tools/tsdown/keep-class-names.mjs';
+
+export default defineConfig({
+  plugins: [keepClassNames()],
+  entry: {
+    index: 'src/index.ts',
+  },
+  format: ['esm'],
+  dts: true,
+  clean: true,
+  sourcemap: true,
+  minify: false,
+  target: 'es2025',
+  outDir: 'dist',
+  outExtensions: () => ({ js: '.js', dts: '.d.ts' }),
+  splitting: false,
+  treeshake: true,
+});
