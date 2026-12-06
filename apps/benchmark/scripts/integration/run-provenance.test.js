@@ -100,3 +100,8 @@ test('G4: tool, parity outcome and build freshness are recorded as evidence', ()
   assert.equal(typeof configuration.buildFreshness.staleCount, 'number');
   assert.equal(configuration.diagnosticSaturation, false);
 });
+
+test('FA9: each measured cell records the concurrency its warmup ran at', () => {
+  const cell = outcome.report.results['raw-node'].scenarios['hello-world'].concurrencyResults['64'];
+  assert.deepEqual(cell.warmup, { connections: 64, duration: '1s' });
+});

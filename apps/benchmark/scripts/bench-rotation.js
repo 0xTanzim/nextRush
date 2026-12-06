@@ -1,17 +1,3 @@
-/**
- * Counterbalanced (rotated) cross-framework measurement — split out of
- * `bench-exec.js` to keep that file under the repo's 300-line cap
- * (`fix-benchmark-position-bias`).
- *
- * A direct A/B on this harness showed the framework measured FIRST in an
- * invocation scores materially lower than the same framework measured later
- * — reversible by swapping which framework goes first. `runRotatedComparison`
- * counterbalances this: every framework's server restarts once per repeat,
- * and which framework occupies which position rotates across repeats, so the
- * position effect lands equally on every framework's mean instead of being
- * concentrated on whichever framework a fixed order always starts first.
- */
-
 import { METRICS_INTERVAL_MS } from '../config/constants.js';
 import { getScenario } from '../config/scenarios.js';
 import {
@@ -39,12 +25,6 @@ import { buildUrl, cleanupWrkScripts, finalizeSessionMetrics, runBenchmark, warm
 import { startPerfStat } from './lib/perf-stat.js';
 import { connectionsForScenario } from './lib/scenario-connections.js';
 
-/**
- * Run ONE measurement pass for one framework: start -> warm -> per-scenario
- * per-concurrency SINGLE run -> memory/GC -> stop. A pass restarts the server
- * process every call, deliberately — this is what lets rotation counterbalance
- * measurement position (see module doc comment).
- */
 async function benchmarkFrameworkOnePass(tool, framework, opts) {
   const { port, scenarios, connections, duration, threads, profile, pinCores, clientPinCores, traceGc, runId, enablePerf, perfEvents } = opts;
   const results = { framework: framework.name, scenarios: {} };
@@ -64,12 +44,12 @@ async function benchmarkFrameworkOnePass(tool, framework, opts) {
 
     for (const scenario of scenarios) {
       logStep(`Scenario: ${scenario.name}`);
-      await warmupScenario(tool, scenario, profile.scenarioWarmupDuration, port, runId, warmupFailures, clientPinCores);
 
       const scenarioResults = { scenario: scenario.name, scenarioId: scenario.id, concurrencyResults: {} };
 
       for (const conn of connectionsForScenario(scenario, connections)) {
         log(`  Connections: ${conn}`);
+        const warmup = await warmupScenario(tool, scenario, profile.scenarioWarmupDuration, port, runId, warmupFailures, clientPinCores, { connections: conn });
         const perfHandle = enablePerf ? startPerfStat(serverHandle.child.pid, { events: perfEvents }) : null;
         let result;
         try {
@@ -98,7 +78,7 @@ async function benchmarkFrameworkOnePass(tool, framework, opts) {
           logResult('    Perf', `${result.perf.ipc ?? '—'} IPC · ${result.perf.cyclesPerReq ?? '—'} cycles/req`);
         }
 
-        scenarioResults.concurrencyResults[conn] = { connections: conn, run: result };
+        scenarioResults.concurrencyResults[conn] = { connections: conn, warmup, run: result };
       }
 
       results.scenarios[scenario.id] = scenarioResults;
@@ -123,13 +103,7 @@ async function benchmarkFrameworkOnePass(tool, framework, opts) {
   return results;
 }
 
-/**
- * Merge `runs` single-pass results into the shape the report generator
- * already expects. Stat computation (mean/stddev/CV, invalid-run exclusion,
- * latency aggregation) is IDENTICAL to the pre-rotation code — only WHERE the
- * repeats come from changed, not how they are combined.
- */
-function mergePassResults(passResults, framework, frameworkId) {
+export function mergePassResults(passResults, framework, frameworkId) {
   const merged = { framework: framework.name, frameworkId, scenarios: {} };
   const first = passResults[0];
   if (!first || first.error) {
@@ -141,11 +115,6 @@ function mergePassResults(passResults, framework, frameworkId) {
     const scenarioResults = { scenario: scenarioMeta.scenario, scenarioId, concurrencyResults: {} };
 
     for (const conn of Object.keys(scenarioMeta.concurrencyResults)) {
-      // The REAL scenario object, not a `{ id }` stand-in. `isInvalidRun` exempts
-      // error scenarios by reading `expectStatus`, so a reconstructed object
-      // without it counted every expected 500 as a non-2xx failure and marked
-      // every `error-handling` cell `allInvalid` — in rotation mode only, which
-      // is the mode publishable comparisons use (audit F-21).
       const scenario = getScenario(scenarioId) ?? { id: scenarioId };
       const runResults = passResults
         .filter((p) => !p.error)
@@ -157,8 +126,11 @@ function mergePassResults(passResults, framework, frameworkId) {
       const stats = computeStats(measured.map((r) => r.rps));
       const latency = aggregateLatency(measured);
 
+      const warmup =
+        passResults.map((p) => p.scenarios?.[scenarioId]?.concurrencyResults?.[conn]?.warmup).find(Boolean) ?? null;
       scenarioResults.concurrencyResults[conn] = {
         connections: Number(conn),
+        warmup,
         runs: runResults,
         validRuns: valid.length,
         stats,
@@ -178,14 +150,10 @@ function mergePassResults(passResults, framework, frameworkId) {
     merged.scenarios[scenarioId] = scenarioResults;
   }
 
-  // Memory/CPU/GC: average the per-pass summaries rather than re-deriving
-  // from raw samples, since each pass sampled its own independent process.
   const passesWithMetrics = passResults.filter((p) => !p.error && p.memory);
   merged.memory = averageMetric(passesWithMetrics, 'memory');
   merged.cpu = averageMetric(passesWithMetrics, 'cpu');
   merged.gc = averageMetric(passesWithMetrics, 'gc');
-  // Coverage is averaged like the rest, then `starved` re-derived from the
-  // averaged percentage — a boolean cannot be meaningfully averaged.
   const coverage = averageMetric(
     passResults.filter((p) => !p.error && p.sampleCoverage),
     'sampleCoverage'
@@ -197,7 +165,6 @@ function mergePassResults(passResults, framework, frameworkId) {
     };
   }
 
-  // Warmup failures: collect unique failures across passes
   const allFailures = passResults
     .filter((p) => !p.error && p.warmupFailures)
     .flatMap((p) => p.warmupFailures);
@@ -210,23 +177,12 @@ function mergePassResults(passResults, framework, frameworkId) {
 
 const BYTE_UNIT_FACTOR = { B: 1, KB: 1024, MB: 1048576, GB: 1073741824 };
 
-/** Parse a `formatBytes()` string ("150.0 MB") back into a byte count for comparison. */
 function parseFormattedBytes(text) {
   const match = /^([\d.]+)\s*(B|KB|MB|GB)$/.exec(String(text ?? '').trim());
   if (!match) return null;
   return parseFloat(match[1]) * BYTE_UNIT_FACTOR[match[2]];
 }
 
-/**
- * Average a named per-pass metric object's numeric fields across passes.
- *
- * `rssPeak` is special-cased to the maximum across passes rather than their
- * mean — "peak" means the highest value observed, and averaging per-pass
- * maxima together produces a number that is neither a mean nor a maximum.
- * `rssPeak` is stored as a formatted string ("150.0 MB"), not a raw number,
- * so it is compared by parsed byte magnitude and the winning pass's own
- * formatted string is kept (never re-formatted or numerically merged).
- */
 export function averageMetric(passes, key) {
   if (passes.length === 0) return undefined;
   const keys = Object.keys(passes[0][key] ?? {});
@@ -247,20 +203,6 @@ export function averageMetric(passes, key) {
   return out;
 }
 
-/**
- * Round-robin left-rotation: `rotate([a,b,c], 1) === [b,c,a]`.
- *
- * Chosen over reshuffling randomly every repeat because rotation guarantees
- * EXACT position balance when `runs` is a multiple of the framework count.
- *
- * It does NOT give near-balance otherwise, which an earlier version of this
- * comment claimed: with 6 frameworks and `runs: 3` each framework visits only 3
- * of the 6 positions, and mean position spreads across a 3-slot range (measured
- * on run 2026-07-30T18-14-52: fastify 1.0, nextrush 2.0, hono 2.0, raw-node 3.0,
- * koa 3.0, express 4.0). `derivePublishable` therefore refuses to stamp a
- * cross-framework ranking publishable unless `runs % frameworkCount === 0`
- * (audit F-22).
- */
 export function rotate(items, offset) {
   const n = items.length;
   if (n === 0) return [];
@@ -268,14 +210,6 @@ export function rotate(items, offset) {
   return [...items.slice(shift), ...items.slice(0, shift)];
 }
 
-/**
- * Run a full counterbalanced comparison: `runs` repeats, each restarting
- * every framework's server, with framework order rotated per repeat so every
- * framework occupies every measurement position an equal (±1) number of
- * times across the full set of repeats.
- *
- * @returns {Promise<{ resultsByFramework: Record<string, object>, positionLog: Array<{ repeat: number, order: string[] }> }>}
- */
 export async function runRotatedComparison(tool, frameworksById, frameworkIds, opts) {
   const { runs, ...passOpts } = opts;
   const passesByFramework = {};

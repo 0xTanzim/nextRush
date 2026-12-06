@@ -1,14 +1,3 @@
-/**
- * Single-framework, internally-repeating measurement loop — split out of
- * `bench-exec.js` to keep that file under the repo's 300-line cap once
- * rotation support (`fix-benchmark-position-bias`) was added there.
- *
- * Used only when a caller measures ONE framework with no cross-framework
- * ranking, so there is no position bias to counterbalance and no reason to
- * pay rotation's per-repeat server-restart cost. A comparison across multiple
- * frameworks uses `runRotatedComparison` in `bench-exec.js` instead.
- */
-
 import { METRICS_INTERVAL_MS } from '../config/constants.js';
 import {
   aggregateLatency,
@@ -53,12 +42,12 @@ export async function benchmarkFramework(tool, framework, opts) {
 
     for (const scenario of scenarios) {
       logStep(`Scenario: ${scenario.name}`);
-      await warmupScenario(tool, scenario, profile.scenarioWarmupDuration, port, runId, warmupFailures, clientPinCores);
 
       const scenarioResults = { scenario: scenario.name, scenarioId: scenario.id, concurrencyResults: {} };
 
       for (const conn of connectionsForScenario(scenario, connections)) {
         log(`  Connections: ${conn}`);
+        const warmup = await warmupScenario(tool, scenario, profile.scenarioWarmupDuration, port, runId, warmupFailures, clientPinCores, { connections: conn });
         const runResults = [];
 
         for (let run = 0; run < runs; run++) {
@@ -94,16 +83,14 @@ export async function benchmarkFramework(tool, framework, opts) {
           if (runs > 1 && run < runs - 1) await sleep(profile.pauseBetweenTestsMs);
         }
 
-        // Invalid runs (non-2xx in a success scenario) are EXCLUDED from the mean
-        // so fast errors never inflate RPS (audit F-H01). If every run was invalid,
-        // fall back to the raw set so the point still reports a (flagged) number.
         const { valid, anyInvalid, allInvalid } = filterValidRuns(scenario, runResults);
         const measured = valid.length ? valid : runResults;
         const stats = computeStats(measured.map((r) => r.rps));
-        const latency = aggregateLatency(measured); // median across runs (audit F-M04)
+        const latency = aggregateLatency(measured);
 
         scenarioResults.concurrencyResults[conn] = {
           connections: conn,
+          warmup,
           runs: runResults,
           validRuns: valid.length,
           stats,

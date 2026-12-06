@@ -83,7 +83,7 @@ export function estimateRuntimeMinutes({
   if (rotated) {
     const passSec =
       fwWarmSec +
-      scenarios.length * scWarmSec +
+      cellCountPerPass * scWarmSec +
       trailingPauses +
       cellCountPerPass * durSec +
       cooldownSec;
@@ -91,7 +91,7 @@ export function estimateRuntimeMinutes({
   }
   const perFrameworkSec =
     fwWarmSec +
-    scenarios.length * scWarmSec +
+    cellCountPerPass * scWarmSec +
     trailingPauses +
     cellCountPerPass * durSec * runs +
     cooldownSec;
