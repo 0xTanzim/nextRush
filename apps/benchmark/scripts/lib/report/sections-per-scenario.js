@@ -51,7 +51,7 @@ function podium(scoreboard, scenario, singleRun) {
   const overhead = scoreboard.overhead[scenario.id][scoreboard.primaryConnection];
 
   return table(
-    ['Rank', 'Framework', 'RPS', 'CV%', 'p50', 'p99', 'vs Raw Node.js', 'Pts'],
+    ['Rank', 'Framework', 'RPS', 'CV%', 'p50', 'p99', scoreboard.baselineName ? `vs ${scoreboard.baselineName}` : 'vs baseline', 'Pts'],
     ranked.map((entry) => [
       `${medal(entry.rank)}${entry.withinNoiseOfNext ? ' ≈' : ''}`,
       entry.fwId === scoreboard.baselineId ? `${entry.name} *(baseline)*` : entry.name,

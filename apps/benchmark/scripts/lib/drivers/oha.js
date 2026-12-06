@@ -68,7 +68,7 @@ export function parseOhaJson(jsonText) {
       p75: fmtSecAsMs(pct.p75),
       p90: fmtSecAsMs(pct.p90),
       p99: fmtSecAsMs(pct.p99),
-      p999: fmtSecAsMs(pct['p99.9'] ?? pct.p99_9 ?? pct.p99),
+      p999: fmtSecAsMs(pct['p99.9']),
       max: fmtSecAsMs(summary.slowest),
     },
     errors: {
@@ -77,6 +77,7 @@ export function parseOhaJson(jsonText) {
       timeouts: timeoutErrors,
       nonOk,
     },
+    statusCodes: Object.fromEntries(Object.entries(statusDist).map(([code, count]) => [code, Number(count) || 0])),
     raw: data,
   };
 }

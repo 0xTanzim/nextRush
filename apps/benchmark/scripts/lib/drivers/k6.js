@@ -33,6 +33,25 @@ function fmtMs(val) {
   return typeof val === 'number' && Number.isFinite(val) ? `${val.toFixed(2)}ms` : null;
 }
 
+const K6_TREND_STATS = 'avg,min,med,max,p(75),p(90),p(95),p(99),p(99.9)';
+
+export function buildK6Args({ connections, durationSec, summaryPath, scriptPath }) {
+  return [
+    'run',
+    '--quiet',
+    '--no-color',
+    '--summary-trend-stats',
+    K6_TREND_STATS,
+    '--vus',
+    String(connections),
+    '--duration',
+    `${durationSec}s`,
+    '--summary-export',
+    summaryPath,
+    scriptPath,
+  ];
+}
+
 export function parseK6Summary(summary, durationSec = 10) {
   const metrics = summary?.metrics ?? {};
   const reqs = metrics.http_reqs?.values ?? metrics.http_reqs ?? {};
@@ -54,10 +73,10 @@ export function parseK6Summary(summary, durationSec = 10) {
     latency: {
       avg: fmtMs(dur.avg),
       p50: fmtMs(dur.med ?? dur['p(50)']),
-      p75: fmtMs(dur['p(75)'] ?? dur['p(90)']),
+      p75: fmtMs(dur['p(75)']),
       p90: fmtMs(dur['p(90)']),
-      p99: fmtMs(dur['p(99)'] ?? dur['p(95)']),
-      p999: fmtMs(dur['p(99.9)'] ?? dur['p(99)'] ?? dur.max),
+      p99: fmtMs(dur['p(99)']),
+      p999: fmtMs(dur['p(99.9)']),
       max: fmtMs(dur.max),
     },
     errors: {
@@ -107,20 +126,7 @@ export async function runK6({
   const summaryPath = join(genDir, `k6-${scenarioId}-${Date.now()}.summary.json`);
 
   writeFileSync(scriptPath, buildK6Script({ url, method, headers, body }));
-  const args = [
-    'run',
-    '--quiet',
-    '--no-color',
-    '--summary-trend-stats',
-    'avg,min,med,max,p(90),p(95),p(99)',
-    '--vus',
-    String(connections),
-    '--duration',
-    `${durSec}s`,
-    '--summary-export',
-    summaryPath,
-    scriptPath,
-  ];
+  const args = buildK6Args({ connections, durationSec: durSec, summaryPath, scriptPath });
 
   let command = 'k6';
   let commandArgs = args;

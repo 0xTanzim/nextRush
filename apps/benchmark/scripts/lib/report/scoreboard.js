@@ -11,6 +11,7 @@
  * scored separately from the like-for-like headline score rather than blended in.
  */
 
+import { FRAMEWORKS } from '../../../config/frameworks.js';
 import { SCENARIOS, getScenario } from '../../../config/scenarios.js';
 
 /** Points awarded to the slowest framework in a scenario; each rank above adds one. */
@@ -325,6 +326,14 @@ export function unresolvedRanking(rankings, scenarioIds, connections) {
   };
 }
 
+/** The measured framework flagged `isBaseline`, preferring the one on the same runtime as the target under test. */
+function selectBaseline(frameworks) {
+  const baselines = frameworks.filter((fw) => FRAMEWORKS[fw.id]?.isBaseline);
+  if (baselines.length <= 1) return baselines[0] ?? null;
+  const target = frameworks.find((fw) => FRAMEWORKS[fw.id]?.isTarget);
+  return baselines.find((fw) => FRAMEWORKS[fw.id].runtime === FRAMEWORKS[target?.id]?.runtime) ?? baselines[0];
+}
+
 /**
  * Derive every ranking view from one persisted report.
  *
@@ -375,7 +384,7 @@ export function buildScoreboard(report, options = {}) {
     if (top) winners[scenario.id] = { ...top, connection: primaryConnection };
   }
 
-  const baseline = frameworks.find((fw) => fw.id === 'raw-node');
+  const baseline = selectBaseline(frameworks);
   const overhead = {};
   for (const scenario of scenarios) {
     overhead[scenario.id] = {};
@@ -410,6 +419,7 @@ export function buildScoreboard(report, options = {}) {
     frameworks,
     failed,
     baselineId: baseline?.id || null,
+    baselineName: baseline?.name || null,
     connections,
     primaryConnection,
     scenarios,

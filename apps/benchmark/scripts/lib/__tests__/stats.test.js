@@ -40,7 +40,7 @@ test('isInvalidRun: success scenario with no non-2xx is valid', () => {
   assert.equal(isInvalidRun({ expectStatus: 200 }, { errors: { nonOk: 0 } }), false);
 });
 
-test('isInvalidRun: error scenario (>=400) is never invalid on non-2xx', () => {
+test('isInvalidRun: error scenario (>=400) is valid when its responses are the expected errors', () => {
   assert.equal(isInvalidRun({ expectStatus: 500 }, { errors: { nonOk: 999 } }), false);
 });
 
@@ -90,4 +90,32 @@ test('aggregateLatency: medians each percentile across runs', () => {
 
 test('aggregateLatency: no parseable latency yields N/A', () => {
   assert.deepEqual(aggregateLatency([{ latency: {} }]), { p50: 'N/A', p99: 'N/A' });
+});
+
+test('M8: an error scenario is invalid when the route answered 200 (no non-2xx at all)', () => {
+  assert.equal(isInvalidRun({ expectStatus: 500 }, { requests: 1000, errors: {} }), true);
+  assert.equal(isInvalidRun({ expectStatus: 500 }, { requests: 1000, errors: { nonOk: 0 } }), true);
+});
+
+test('M8: an error scenario is invalid when only some responses were errors', () => {
+  assert.equal(isInvalidRun({ expectStatus: 500 }, { requests: 1000, errors: { nonOk: 600 } }), true);
+});
+
+test('M8: an error scenario is valid when every response was an error', () => {
+  assert.equal(isInvalidRun({ expectStatus: 500 }, { requests: 1000, errors: { nonOk: 1000 } }), false);
+  assert.equal(isInvalidRun({ expectStatus: 500 }, { errors: { nonOk: 999 } }), false, 'no request total: nonOk > 0 is all the evidence there is');
+});
+
+test('M8: with an exact status distribution, an error scenario needs every response to carry the expected status', () => {
+  const scenario = { expectStatus: 500 };
+  assert.equal(isInvalidRun(scenario, { requests: 10, errors: { nonOk: 10 }, statusCodes: { 500: 10 } }), false);
+  assert.equal(isInvalidRun(scenario, { requests: 10, errors: { nonOk: 10 }, statusCodes: { 404: 10 } }), true, 'a 404 is not the expected 500');
+  assert.equal(isInvalidRun(scenario, { requests: 10, errors: { nonOk: 9 }, statusCodes: { 500: 9, 200: 1 } }), true);
+  assert.equal(isInvalidRun(scenario, { requests: 0, errors: {}, statusCodes: {} }), true, 'no responses is not a pass');
+});
+
+test('M8: a success scenario is still invalid on any non-2xx, with or without a distribution', () => {
+  assert.equal(isInvalidRun({ expectStatus: 200 }, { requests: 10, errors: { nonOk: 1 } }), true);
+  assert.equal(isInvalidRun({ expectStatus: 200 }, { requests: 10, errors: {}, statusCodes: { 200: 9, 503: 1 } }), true);
+  assert.equal(isInvalidRun({ expectStatus: 200 }, { requests: 10, errors: {}, statusCodes: { 200: 10 } }), false);
 });

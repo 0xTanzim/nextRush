@@ -22,14 +22,28 @@ export function computeStats(values) {
   };
 }
 
+const isSuccessStatus = (code) => code >= 200 && code < 400;
+
 /**
- * A run is invalid when a success scenario (expectStatus < 400) returned any
- * non-2xx/3xx response. Error scenarios (expectStatus >= 400) are never invalid
- * on non-2xx — that IS their expected outcome (audit F-H01).
+ * A run is invalid when its responses are not what the scenario expects: a success scenario must see
+ * only 2xx/3xx; an error scenario (expectStatus >= 400) must see only that status. An exact
+ * `statusCodes` distribution decides when the driver reports one (oha); otherwise wrk's non-2xx
+ * count must cover every response.
  */
 export function isInvalidRun(scenario, result) {
-  if (scenario.expectStatus && scenario.expectStatus >= 400) return false;
-  return (result.errors?.nonOk || 0) > 0;
+  const expected = scenario.expectStatus;
+  const expectsError = Boolean(expected) && expected >= 400;
+  const nonOk = result.errors?.nonOk || 0;
+
+  if (result.statusCodes) {
+    const observed = Object.entries(result.statusCodes).filter(([, count]) => count > 0);
+    if (observed.length === 0) return true;
+    return observed.some(([code]) => (expectsError ? Number(code) !== expected : !isSuccessStatus(Number(code))));
+  }
+
+  if (!expectsError) return nonOk > 0;
+  if (nonOk === 0) return true;
+  return typeof result.requests === 'number' && result.requests > 0 && nonOk < result.requests;
 }
 
 /**

@@ -25,7 +25,7 @@ export function normalizeAutocannonResult(result) {
       p75: `${result.latency.p75}ms`,
       p90: `${result.latency.p90}ms`,
       p99: `${result.latency.p99}ms`,
-      p999: `${result.latency.p99_9 || result.latency.p99}ms`,
+      p999: typeof result.latency.p99_9 === 'number' ? `${result.latency.p99_9}ms` : null,
       max: `${result.latency.max}ms`,
     },
     errors: {

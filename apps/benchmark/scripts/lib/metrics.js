@@ -11,6 +11,20 @@ import { formatBytes } from './system.js';
 /** Linux USER_HZ — clock ticks per second for /proc utime+stime accounting. */
 const USER_HZ = 100;
 
+const UTIME_FIELD_AFTER_COMM = 11;
+const STIME_FIELD_AFTER_COMM = 12;
+
+/** utime and stime ticks from `/proc/<pid>/stat`, or null when malformed. The name is the only field that can hold spaces or parentheses, so split after the last `)`. */
+export function parseProcStatTicks(statText) {
+  const closeParen = statText.lastIndexOf(')');
+  if (closeParen < 0) return null;
+  const fields = statText.slice(closeParen + 2).trim().split(' ');
+  const utime = Number(fields[UTIME_FIELD_AFTER_COMM]);
+  const stime = Number(fields[STIME_FIELD_AFTER_COMM]);
+  if (!Number.isInteger(utime) || !Number.isInteger(stime)) return null;
+  return { utime, stime, ticks: utime + stime };
+}
+
 export function startMetricsSampling(pid, intervalMs = 1000) {
   if (process.platform !== 'linux') {
     logWarn(
@@ -32,11 +46,10 @@ export function startMetricsSampling(pid, intervalMs = 1000) {
       const rssMatch = status.match(/VmRSS:\s+(\d+)\s+kB/);
       const rss = rssMatch ? parseInt(rssMatch[1], 10) * 1024 : 0;
 
-      const fields = procStat.split(' ');
-      const utime = parseInt(fields[13], 10);
-      const stime = parseInt(fields[14], 10);
+      const parsed = parseProcStatTicks(procStat);
+      if (!parsed) return;
 
-      samples.push({ timestamp: Date.now(), rss, cpuTicks: utime + stime });
+      samples.push({ timestamp: Date.now(), rss, cpuTicks: parsed.ticks });
     } catch {
       // Process may have died between samples.
     } finally {
