@@ -2,7 +2,7 @@ export const DEFAULT_COOKIE_NAME = '__Host-csrf';
 
 export const DEFAULT_TOKEN_SIZE = 32;
 
-export const DEFAULT_IGNORED_METHODS = ['GET', 'HEAD', 'OPTIONS', 'TRACE'] as const;
+export const DEFAULT_IGNORED_METHODS = ['GET', 'HEAD', 'OPTIONS', 'TRACE', 'QUERY'] as const;
 
 export const TOKEN_SEPARATOR = '.';
 

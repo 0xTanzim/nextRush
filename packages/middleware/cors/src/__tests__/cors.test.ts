@@ -312,7 +312,7 @@ describe('cors middleware', () => {
       expect(ctx.body).toBe('');
       expect(ctx.set).toHaveBeenCalledWith(
         'Access-Control-Allow-Methods',
-        'GET,HEAD,PUT,PATCH,POST,DELETE'
+        'GET,HEAD,PUT,PATCH,POST,DELETE,QUERY'
       );
     });
 
@@ -1057,6 +1057,66 @@ describe('production readiness', () => {
       await middleware(ctx as any, next);
 
       expect(ctx.set).not.toHaveBeenCalledWith('Access-Control-Allow-Origin', expect.anything());
+    });
+  });
+
+  describe('HTTP QUERY preflight support (RFC 10008)', () => {
+    it('allows Access-Control-Request-Method: QUERY by default across cors() and presets', async () => {
+      const { simpleCors, strictCors, devCors, internalCors } = await import('../presets.js');
+      const middlewares = [
+        cors({ origin: 'https://app.example.com' }),
+        simpleCors(),
+        strictCors(['https://app.example.com']),
+        devCors(['https://app.example.com']),
+        internalCors(['https://app.example.com']),
+      ];
+
+      for (const mw of middlewares) {
+        const ctx = createMockContext({
+          method: 'OPTIONS',
+          get: vi.fn((name) => {
+            const k = name.toLowerCase();
+            if (k === 'origin') return 'https://app.example.com';
+            if (k === 'access-control-request-method') return 'QUERY';
+            return undefined;
+          }),
+        });
+        await mw(ctx as any, vi.fn());
+        expect(ctx.status).toBe(204);
+        expect(ctx.set).toHaveBeenCalledWith(
+          'Access-Control-Allow-Methods',
+          expect.stringContaining('QUERY')
+        );
+      }
+    });
+
+    it('still blocks disallowed origins on QUERY preflight', async () => {
+      const mw = cors({ origin: ['https://allowed.example.com'] });
+      const ctx = createMockContext({
+        method: 'OPTIONS',
+        get: vi.fn((name) => {
+          const k = name.toLowerCase();
+          if (k === 'origin') return 'https://evil.example.com';
+          if (k === 'access-control-request-method') return 'QUERY';
+          return undefined;
+        }),
+      });
+      await mw(ctx as any, vi.fn());
+      expect(ctx.set).not.toHaveBeenCalledWith('Access-Control-Allow-Origin', expect.anything());
+    });
+
+    it('exposes Accept-Query across CORS responses when configured via exposedHeaders', async () => {
+      const mw = cors({
+        origin: 'https://app.example.com',
+        exposedHeaders: ['Accept-Query'],
+      });
+      const ctx = createMockContext({
+        method: 'QUERY',
+        get: vi.fn((name) => (name.toLowerCase() === 'origin' ? 'https://app.example.com' : undefined)),
+      });
+      await mw(ctx as any, vi.fn());
+      expect(ctx.set).toHaveBeenCalledWith('Access-Control-Allow-Origin', 'https://app.example.com');
+      expect(ctx.set).toHaveBeenCalledWith('Access-Control-Expose-Headers', 'Accept-Query');
     });
   });
 });

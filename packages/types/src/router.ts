@@ -27,6 +27,8 @@ export interface Router {
 
   patch(path: string, ...entries: RouteEntry[]): this;
 
+  query(path: string, ...entries: RouteEntry[]): this;
+
   head(path: string, ...entries: RouteEntry[]): this;
 
   options(path: string, ...entries: RouteEntry[]): this;

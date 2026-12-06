@@ -1,7 +1,7 @@
 import { Errors } from '../errors.js';
 import type { BodyParserContext } from '../types.js';
 import { parseContentLength } from '../utils/content-type.js';
-import { readHeader } from '../utils/header-value.js';
+import { getUnsupportedContentEncodingError, readHeader } from '../utils/header-value.js';
 
 const UTF8_DECODER = new TextDecoder('utf-8');
 
@@ -82,6 +82,11 @@ function getOnReadError(limit: number): (err: unknown) => never {
 }
 
 export function readBody(ctx: BodyParserContext, limit: number): Promise<Uint8Array> {
+  const encodingError = getUnsupportedContentEncodingError(ctx);
+  if (encodingError !== undefined) {
+    return Promise.reject(encodingError);
+  }
+
   const bodySource = ctx.bodySource;
 
   if (!bodySource) {
@@ -107,6 +112,11 @@ export function readBodyTextMapped<T>(
   limit: number,
   transform: (text: string) => T | PromiseLike<T>
 ): Promise<T> {
+  const encodingError = getUnsupportedContentEncodingError(ctx);
+  if (encodingError !== undefined) {
+    return Promise.reject(encodingError);
+  }
+
   const onReadError = getOnReadError(limit);
   const fastCtx = ctx as {
     _readTextFastWithin?: (

@@ -86,6 +86,7 @@ function toRequest(event: ApiGatewayV1Event): Request {
     event.httpMethod === 'PUT' ||
     event.httpMethod === 'DELETE' ||
     event.httpMethod === 'PATCH' ||
+    event.httpMethod === 'QUERY' ||
     event.httpMethod === 'HEAD' ||
     event.httpMethod === 'OPTIONS'
       ? event.httpMethod

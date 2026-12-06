@@ -4,12 +4,13 @@ export type HttpMethod =
   | 'PUT'
   | 'DELETE'
   | 'PATCH'
+  | 'QUERY'
   | 'HEAD'
   | 'OPTIONS'
   | 'TRACE'
   | 'CONNECT';
 
-export type CommonHttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
+export type CommonHttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'QUERY';
 
 // TRACE (XST risk) and CONNECT (tunneling) are excluded from default routing.
 export const HTTP_METHODS = [
@@ -18,6 +19,7 @@ export const HTTP_METHODS = [
   'PUT',
   'DELETE',
   'PATCH',
+  'QUERY',
   'HEAD',
   'OPTIONS',
 ] as const satisfies readonly HttpMethod[];

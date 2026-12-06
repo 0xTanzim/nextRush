@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { openapi } from '../../../middleware/openapi/dist/index.js';
 import { createApp } from '../index.js';
 import {
+  AcceptQuery,
   Body,
   Controller,
   Delete,
   HttpCode,
+  HttpQuery,
   Module,
   Post,
   Returns,
@@ -13,6 +15,7 @@ import {
   Tags,
   Validate,
   registerModule,
+  type AppLike,
   type StandardSchemaV1,
 } from '../class.js';
 
@@ -83,10 +86,11 @@ describe('P2.2 — FastAPI-Grade Automated OpenAPI 3.1 Inference (@Validate + @R
       openapi({
         router: app.router!,
         info: { title: 'Orders API', version: '2.0.0' },
-        toJsonSchema: (s) => (s as { toJSONSchema(): Record<string, unknown> }).toJSONSchema(),
+        toJsonSchema: (s) =>
+          (s as unknown as { toJSONSchema(): Record<string, unknown> }).toJSONSchema(),
       }),
     );
-    registerModule(app, OrdersModule);
+    registerModule(app as unknown as AppLike, OrdersModule);
     await app.ready();
 
     const res = await app.fetch(new Request('http://localhost/openapi.json'));
@@ -127,5 +131,74 @@ describe('P2.2 — FastAPI-Grade Automated OpenAPI 3.1 Inference (@Validate + @R
     };
     expect(delOp.tags).toEqual(['Orders']);
     expect(delOp.responses['204']?.description).toBe('No Content');
+  });
+
+  it('auto-upgrades to OpenAPI 3.2.0 and emits paths[p].query for @HttpQuery + @AcceptQuery', async () => {
+    const SearchBody = makeJsonSchema({
+      type: 'object',
+      properties: { status: { type: 'string' } },
+      required: ['status'],
+    });
+    const SearchResult = makeJsonSchema({
+      type: 'object',
+      properties: { count: { type: 'integer' } },
+      required: ['count'],
+    });
+
+    @Controller('/orders')
+    @Tags('Orders')
+    class QueryOrdersController {
+      @HttpQuery('/search')
+      @AcceptQuery('application/json', 'application/sql')
+      @Summary('Query orders')
+      @Validate({ body: SearchBody })
+      @Returns(200, SearchResult, { description: 'Matching orders' })
+      search(@Body() body: { status: string }) {
+        return { count: body.status.length };
+      }
+    }
+
+    @Module({ controllers: [QueryOrdersController] })
+    class QueryOrdersModule {}
+
+    const app = createApp();
+    app.use(
+      openapi({
+        router: app.router!,
+        info: { title: 'Orders Query API', version: '2.0.0' },
+        toJsonSchema: (s) =>
+          (s as unknown as { toJSONSchema(): Record<string, unknown> }).toJSONSchema(),
+      }),
+    );
+    registerModule(app as unknown as AppLike, QueryOrdersModule);
+    await app.ready();
+
+    const res = await app.fetch(new Request('http://localhost/openapi.json'));
+    expect(res.status).toBe(200);
+    const doc = (await res.json()) as {
+      openapi: string;
+      paths: Record<
+        string,
+        Record<
+          string,
+          {
+            summary?: string;
+            tags?: string[];
+            requestBody?: { content: Record<string, { schema: Record<string, unknown> }> };
+            responses?: Record<string, { description: string }>;
+          }
+        >
+      >;
+    };
+
+    expect(doc.openapi).toBe('3.2.0');
+    const queryOp = doc.paths['/orders/search']?.query;
+    expect(queryOp?.summary).toBe('Query orders');
+    expect(queryOp?.tags).toEqual(['Orders']);
+    expect(Object.keys(queryOp?.requestBody?.content ?? {})).toEqual([
+      'application/json',
+      'application/sql',
+    ]);
+    expect(queryOp?.responses?.['200']?.description).toBe('Matching orders');
   });
 });

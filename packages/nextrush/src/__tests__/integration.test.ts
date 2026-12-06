@@ -732,6 +732,7 @@ describe('Full Stack Integration', () => {
     const ctx1 = createMockContext({
       method: 'POST',
       path: '/api/users',
+      body: { name: 'Alice' },
     });
 
     await callback(ctx1);

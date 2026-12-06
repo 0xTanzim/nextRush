@@ -15,7 +15,7 @@ import {
   type TrieNode,
 } from './segment-trie';
 import { dispatchParamRoute, type MatchState } from './match-route';
-import { findAllowedMethods } from './find-node';
+import { findAllowedRouteInfo } from './find-node';
 import { canonicalizePath, classifyAndSplit, splitCanonicalSegments } from './canonicalize';
 
 const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
@@ -228,13 +228,16 @@ export function createAllowedMethodsMiddleware(
 
     if (ctx.status !== 404) return;
 
-    const allowed = findAllowedMethods(ctx.path, root, caseSensitive, strict);
+    const { allowed, acceptQuery } = findAllowedRouteInfo(ctx.path, root, caseSensitive, strict);
 
     if (allowed.length === 0) return;
 
     if (allowed.includes(ctx.method)) return;
 
     ctx.set('Allow', allowed.join(', '));
+    if (acceptQuery !== undefined && acceptQuery.length > 0) {
+      ctx.set('Accept-Query', acceptQuery.join(', '));
+    }
     if (ctx.method === 'OPTIONS') {
       ctx.status = 200;
       ctx.body = '';

@@ -89,7 +89,7 @@ export interface CorsOptions {
   /**
    * Allowed HTTP methods for preflight requests.
    *
-   * @default 'GET,HEAD,PUT,PATCH,POST,DELETE'
+   * @default 'GET,HEAD,PUT,PATCH,POST,DELETE,QUERY'
    *
    * @example
    * ```typescript

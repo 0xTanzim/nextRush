@@ -336,7 +336,14 @@ class LazyCsrfContext implements CsrfContext {
 }
 
 function normalizeMethodFast(raw: string): string {
-  if (raw === 'GET' || raw === 'POST' || raw === 'HEAD' || raw === 'OPTIONS' || raw === 'TRACE') {
+  if (
+    raw === 'GET' ||
+    raw === 'POST' ||
+    raw === 'HEAD' ||
+    raw === 'OPTIONS' ||
+    raw === 'TRACE' ||
+    raw === 'QUERY'
+  ) {
     return raw;
   }
   return raw.toUpperCase();

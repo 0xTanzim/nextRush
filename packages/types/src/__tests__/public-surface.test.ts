@@ -108,6 +108,11 @@ describe('Public API surface (runtime exports)', () => {
     expect(typeof ContentType).toBe('object');
     expect(typeof HttpStatus).toBe('object');
     expect(Array.isArray(HTTP_METHODS)).toBe(true);
+    expect(HTTP_METHODS).toContain('QUERY');
+    expectTypeOf<'QUERY'>().toExtend<HttpMethod>();
+    expectTypeOf<'QUERY'>().toExtend<CommonHttpMethod>();
+    expectTypeOf<Router['query']>().toBeFunction();
+    expectTypeOf<RouteMetadata['acceptQuery']>().toEqualTypeOf<readonly string[] | undefined>();
     expect(typeof ROUTE_METADATA).toBe('symbol');
     expect(typeof OUTGOING_RESPONSE).toBe('symbol');
     expect(typeof DISPATCH_SETTLED_SYNC).toBe('symbol');

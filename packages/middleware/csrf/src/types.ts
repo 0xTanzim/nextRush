@@ -161,7 +161,7 @@ export interface CsrfOptions {
    * Safe methods (GET, HEAD, OPTIONS) should not cause state changes
    * and are exempt by default per OWASP guidelines.
    *
-   * @default ['GET', 'HEAD', 'OPTIONS', 'TRACE']
+   * @default ['GET', 'HEAD', 'OPTIONS', 'TRACE', 'QUERY']
    */
   ignoredMethods?: string[];
 

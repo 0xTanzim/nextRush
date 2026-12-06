@@ -62,6 +62,7 @@ export type {
   ValueProvider,
 } from '@nextrush/di';
 
+export const AcceptQuery = cls.AcceptQuery;
 export const All = cls.All;
 export const Body = cls.Body;
 export const Catch = cls.Catch;
@@ -86,6 +87,7 @@ export const GuardForbiddenError = cls.GuardForbiddenError;
 export const Head = cls.Head;
 export const Header = cls.Header;
 export const HttpCode = cls.HttpCode;
+export const HttpQuery = cls.HttpQuery;
 export const isStandardSchema = cls.isStandardSchema;
 export const LazyGuardContext = cls.LazyGuardContext;
 export const normalizePath = cls.normalizePath;

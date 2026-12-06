@@ -139,4 +139,12 @@ export const Errors = {
       : `Unsupported content type: "${contentType}"`;
     return new BodyParserError(message, 415, 'UNSUPPORTED_CONTENT_TYPE');
   },
+
+  unsupportedContentEncoding(encoding: string): BodyParserError {
+    return new BodyParserError(
+      `Unsupported content encoding: "${encoding}". Only "identity" is supported for request bodies.`,
+      415,
+      'UNSUPPORTED_CONTENT_ENCODING'
+    );
+  },
 } as const;

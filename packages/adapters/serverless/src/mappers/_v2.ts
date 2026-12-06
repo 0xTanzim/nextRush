@@ -107,6 +107,7 @@ export function v2ToRequest(event: ApiGatewayV2Event): Request {
     rawMethod === 'PUT' ||
     rawMethod === 'DELETE' ||
     rawMethod === 'PATCH' ||
+    rawMethod === 'QUERY' ||
     rawMethod === 'HEAD' ||
     rawMethod === 'OPTIONS'
       ? rawMethod

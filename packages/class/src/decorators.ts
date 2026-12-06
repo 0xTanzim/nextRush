@@ -1,29 +1,31 @@
 import type { Constructor } from '@nextrush/di';
+import { acceptQuery } from '@nextrush/router';
 import { ClassError } from './errors.js';
 import { normalizeValidationSpec } from './validation.js';
-import type {
-  ControllerDefinitionInput,
-  ControllerMetadata,
-  DualClassAndMethodDecorator,
-  DualClassDecorator,
-  DualMethodDecorator,
-  ErrorConstructor,
-  FilterInput,
-  GuardInput,
-  HttpMethod,
-  InterceptorInput,
-  MiddlewareFn,
-  ModuleMetadata,
-  ParamDescriptor,
-  ParamSource,
-  RedirectMetadata,
-  RouteContext,
-  RouteDocMetadata,
-  RouteMetadata,
-  RouteValidationConfig,
-  StandardSchemaV1,
-  ValidateOptions,
-  ValidationInput,
+import {
+  ROUTE_METADATA,
+  type ControllerDefinitionInput,
+  type ControllerMetadata,
+  type DualClassAndMethodDecorator,
+  type DualClassDecorator,
+  type DualMethodDecorator,
+  type ErrorConstructor,
+  type FilterInput,
+  type GuardInput,
+  type HttpMethod,
+  type InterceptorInput,
+  type MiddlewareFn,
+  type ModuleMetadata,
+  type ParamDescriptor,
+  type ParamSource,
+  type RedirectMetadata,
+  type RouteContext,
+  type RouteDocMetadata,
+  type RouteMetadata,
+  type RouteValidationConfig,
+  type StandardSchemaV1,
+  type ValidateOptions,
+  type ValidationInput,
 } from './types.js';
 
 const EMPTY_ARRAY: readonly never[] = Object.freeze([]);
@@ -130,6 +132,7 @@ function mergeRouteDoc(
     tags: mergeTags(base.tags, next.tags),
     deprecated: next.deprecated ?? base.deprecated,
     visibility: next.visibility ?? base.visibility,
+    acceptQuery: mergeTags(base.acceptQuery, next.acceptQuery),
     request:
       base.request || next.request
         ? { ...base.request, ...next.request }
@@ -306,6 +309,7 @@ export const Post = createMethodDecorator('POST');
 export const Put = createMethodDecorator('PUT');
 export const Patch = createMethodDecorator('PATCH');
 export const Delete = createMethodDecorator('DELETE');
+export const HttpQuery = createMethodDecorator('QUERY');
 export const Head = createMethodDecorator('HEAD');
 export const Options = createMethodDecorator('OPTIONS');
 export const All = createMethodDecorator('ALL');
@@ -412,6 +416,16 @@ export function Summary(summary: string): DualMethodDecorator {
 
 export function Deprecated(): DualMethodDecorator {
   return Endpoint({ deprecated: true });
+}
+
+export function AcceptQuery(...mediaTypes: string[]): DualMethodDecorator {
+  const mw = acceptQuery(mediaTypes);
+  const meta = (mw as unknown as Record<symbol, { acceptQuery?: readonly string[] }>)[ROUTE_METADATA];
+  const normalized = meta?.acceptQuery;
+  return (target: object, propertyKey: string | symbol | Stage3DecoratorContext): undefined => {
+    const route = resolveMethodRouteTarget(target, propertyKey);
+    route.doc = mergeRouteDoc(route.doc, { acceptQuery: normalized });
+  };
 }
 
 export function Tags(...tags: string[]): DualClassAndMethodDecorator {

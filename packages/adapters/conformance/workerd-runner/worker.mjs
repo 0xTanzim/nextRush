@@ -7,7 +7,7 @@
  */
 
 import { createApp } from '@nextrush/core';
-import { createRouter } from '@nextrush/router';
+import { acceptQuery, createRouter } from '@nextrush/router';
 import { createFetchHandler } from '@nextrush/adapter-edge';
 import { bodyParser } from '@nextrush/body-parser';
 
@@ -40,6 +40,16 @@ app.route('/API', router);
 // route is the proof that the entry point booted before it dispatched.
 app.get('/booted', (ctx) => {
   ctx.json({ booted: true });
+});
+
+app.query('/query-search/:tenantId', acceptQuery(['application/json']), (ctx) => {
+  ctx.set('Content-Location', `/results/${ctx.params.tenantId}`);
+  ctx.json({
+    method: ctx.method,
+    tenantId: ctx.params.tenantId,
+    page: ctx.query.page,
+    body: ctx.body ?? null,
+  });
 });
 
 // RFC-050: a handler's return value settles the response. Both routes return
@@ -110,7 +120,8 @@ app.use(async (ctx) => {
     ctx.path === '/booted' ||
     ctx.path === '/unrouted' ||
     ctx.path === '/returned-array' ||
-    ctx.path === '/returned-response'
+    ctx.path === '/returned-response' ||
+    ctx.path.startsWith('/query-search/')
   ) {
     // Handed off explicitly to the router boot mounted: `/booted` must be reached
     // through it, and `/unrouted` must end as the framework 404 rather than as an
