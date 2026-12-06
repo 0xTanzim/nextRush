@@ -44,24 +44,20 @@ function finishUnrolledChain(ctx: Context, next?: Next): Promise<void> {
   return next();
 }
 
-function awaitRestoreNext(
-  promise: Promise<void>,
-  ctx: Context,
-  restoreNext: Next
-): Promise<void> {
+function awaitSpentNext(promise: Promise<void>, ctx: Context): Promise<void> {
   return promise.then(
     (v) => {
-      ctx.setNext!(restoreNext);
+      ctx.setNext!(rejectMultipleNext);
       return v;
     },
     (err: unknown) => {
-      ctx.setNext!(restoreNext);
+      ctx.setNext!(rejectMultipleNext);
       throw err;
     }
   );
 }
 
-function invokeTerminalStep(mw: Middleware, ctx: Context): Promise<void> {
+export function invokeTerminalStep(mw: Middleware, ctx: Context): Promise<void> {
   try {
     const result = (mw as (ctx: Context, next?: Next) => Promise<void> | void)(ctx, undefined);
     if (result === RESOLVED || result === undefined) {
@@ -77,23 +73,23 @@ export function invokeUnrolledStep(
   mw: Middleware,
   ctx: Context,
   stepNext: Next | undefined,
-  restoreNext?: Next
+  spendOnSettle: boolean
 ): Promise<void> {
   const hasSetNext = ctx.setNext !== undefined;
   if (hasSetNext && stepNext !== undefined) {
     ctx.setNext!(stepNext);
   }
-  const canRestore = hasSetNext && restoreNext !== undefined;
+  const spend = hasSetNext && spendOnSettle;
   try {
     const result = (mw as (ctx: Context, next?: Next) => Promise<void> | void)(ctx, stepNext);
     if (result === RESOLVED || result === undefined) {
-      if (canRestore) ctx.setNext!(restoreNext);
+      if (spend) ctx.setNext!(rejectMultipleNext);
       return RESOLVED;
     }
     const promise = Promise.resolve(result);
-    return canRestore ? awaitRestoreNext(promise, ctx, restoreNext) : promise;
+    return spend ? awaitSpentNext(promise, ctx) : promise;
   } catch (err: unknown) {
-    if (canRestore) ctx.setNext!(restoreNext);
+    if (spend) ctx.setNext!(rejectMultipleNext);
     return rejectSyncError(err);
   }
 }
@@ -170,7 +166,7 @@ export function createTwoMiddlewareRunner(
         checkDoubleResponse(warnDoubleResponse, ctx, 1);
         return finishUnrolledChain(ctx, next);
       };
-      return invokeUnrolledStep(second, ctx, next1, next0);
+      return invokeUnrolledStep(second, ctx, next1, true);
     };
 
     return invokeEntryStep(first, ctx, next0);
@@ -212,10 +208,10 @@ export function createThreeMiddlewareRunner(
           checkDoubleResponse(warnDoubleResponse, ctx, 2);
           return finishUnrolledChain(ctx, next);
         };
-        return invokeUnrolledStep(third, ctx, next2, next1);
+        return invokeUnrolledStep(third, ctx, next2, true);
       };
 
-      return invokeUnrolledStep(second, ctx, next1, next0);
+      return invokeUnrolledStep(second, ctx, next1, true);
     };
 
     return invokeEntryStep(first, ctx, next0);

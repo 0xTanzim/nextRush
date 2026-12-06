@@ -12,6 +12,7 @@ import {
   createThreeMiddlewareRunner,
   createTwoMiddlewareRunner,
   emitDoubleResponseWarning,
+  invokeTerminalStep,
   invokeUnrolledStep,
   rejectMultipleNext,
 } from './middleware-fastpaths';
@@ -72,39 +73,52 @@ export function composePipeline(
     }
   }
 
+  const plan: DispatchPlan = { stack, len, warnDoubleResponse, terminalLast };
   return function composedMiddleware(ctx: Context, next?: Next): Promise<void> {
-    let index = -1;
+    return dispatchStep({ plan, ctx, outer: next, index: 0 }, 0);
+  };
+}
 
-    function dispatch(i: number, prevNext?: Next): Promise<void> {
-      if (i <= index) {
-        return rejectMultipleNext();
-      }
-      index = i;
+interface DispatchPlan {
+  readonly stack: readonly Middleware[];
+  readonly len: number;
+  readonly warnDoubleResponse: boolean;
+  readonly terminalLast: boolean;
+}
 
-      // WHY: Omit trailing nextFn/dispatch(len) so terminal directSyncHandler stays active.
-      if (terminalLast && i === len - 1 && next === undefined) {
-        return invokeUnrolledStep(stack[i]!, ctx, undefined, prevNext);
-      }
+interface DispatchState {
+  readonly plan: DispatchPlan;
+  readonly ctx: Context;
+  readonly outer: Next | undefined;
+  index: number;
+}
 
-      const fn = i < len ? stack[i] : i === len ? next : undefined;
-      if (fn === undefined) {
-        if (!next) {
-          (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-        }
-        return RESOLVED;
-      }
+function dispatchStep(state: DispatchState, i: number): Promise<void> {
+  state.index = i;
+  const ctx = state.ctx;
+  const plan = state.plan;
+  const len = plan.len;
 
-      const nextFn = (): Promise<void> => {
-        if (warnDoubleResponse && ctx.responded) {
-          emitDoubleResponseWarning(i);
-        }
-        return dispatch(i + 1, nextFn);
-      };
+  if (plan.terminalLast && i === len - 1 && state.outer === undefined) {
+    return invokeTerminalStep(plan.stack[i]!, ctx);
+  }
 
-      return invokeUnrolledStep(fn, ctx, nextFn, prevNext);
+  const fn = i < len ? plan.stack[i] : i === len ? state.outer : undefined;
+  if (fn === undefined) {
+    if (state.outer === undefined) {
+      (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
     }
+    return RESOLVED;
+  }
 
-    return dispatch(0);
+  return invokeUnrolledStep(fn, ctx, createNext(state, i), i !== 0);
+}
+
+function createNext(state: DispatchState, i: number): Next {
+  return (): Promise<void> => {
+    if (state.index > i) return rejectMultipleNext();
+    if (state.plan.warnDoubleResponse && state.ctx.responded) emitDoubleResponseWarning(i);
+    return dispatchStep(state, i + 1);
   };
 }
 

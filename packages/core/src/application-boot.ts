@@ -172,9 +172,9 @@ const loadCoreStreams = (): WebStreamRunners | Promise<WebStreamRunners> => {
   if (loadingCoreStreams !== undefined) return loadingCoreStreams;
   loadingCoreStreams = import('@nextrush/stream').then((m) => {
     cachedCoreStreams = {
-      runTextStream: m.runTextStream as WebStreamRunners['runTextStream'],
-      runSSEStream: m.runSSEStream as WebStreamRunners['runSSEStream'],
-      runNDJSONStream: m.runNDJSONStream as WebStreamRunners['runNDJSONStream'],
+      runTextStream: m.runTextStream,
+      runSSEStream: m.runSSEStream,
+      runNDJSONStream: m.runNDJSONStream,
     };
     return cachedCoreStreams;
   });
