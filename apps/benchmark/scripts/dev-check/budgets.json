@@ -47,26 +47,26 @@
       "stage": "cold",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 1.43,
-        "max": 1.58,
-        "runs": 7,
+        "median": 1.41,
+        "max": 1.48,
+        "runs": 6,
         "at": "2026-12-06",
-        "commit": "848bb669"
+        "commit": "b0da7b6c"
       },
-      "reason": "cold-start ratio is noisy (observed 1.37 to 1.58 across 7 runs); kept at 1.6 because tightening below the observed maximum would make the gate flaky, not stricter"
+      "reason": "after splitting the cold entry per runtime: Bun observed 1.38 to 1.48 over 6 runs, Node 1.06 to 1.19; kept at 1.6, 8% above the Bun maximum, because this ratio is a single start-up sample and a tighter limit would flake"
     },
     "cold.n1000.vs_hono": {
       "max": 0.95,
       "stage": "cold",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 0.67,
-        "max": 0.72,
-        "runs": 6,
+        "median": 0.69,
+        "max": 0.76,
+        "runs": 12,
         "at": "2026-12-06",
-        "commit": "848bb669"
+        "commit": "b0da7b6c"
       },
-      "reason": "observed max 0.72 across 6 runs on Bun (0.74 on Node) with a 30% margin, rounded up to 0.05; was 1.2"
+      "reason": "after splitting the cold entry per runtime: 12 runs (6 Bun 0.62 to 0.69, 6 Node 0.62 to 0.76), max 0.76 plus a 25% margin, rounded up to 0.05; was 1.2"
     },
     "inproc.nextrush.vs_hono": {
       "max": 1.2,

@@ -7,7 +7,6 @@ import { summarizeWire } from '../wire-summary.mjs';
 import { WIRE_POST_BODY, parseWrkRps, wrkArgs, wrkPostScript } from '../wrk.mjs';
 import { allocateDisjointPins, checkCpuGovernorAndTurbo } from '../../../lib/system.js';
 
-/** Bundle size per entry, in KB, as the bundler produces it. */
 export function stageBundle(ctx) {
   const deno = ctx.rt === 'deno';
   const entries = deno
@@ -34,7 +33,6 @@ export function stageBundle(ctx) {
   if (deno) ctx.row('WARN', 'bundle.hello-fastify.kb', 'skipped', 'Fastify has no Deno target');
 }
 
-/** Start the app N times in a fresh process; report the median of T and RSS. */
 function runN(ctx, file, env, n) {
   const T = [];
   const R = [];
@@ -50,12 +48,8 @@ function runN(ctx, file, env, n) {
   return { t: median(T), rss: median(R) };
 }
 
-/**
- * Cold start at two route counts: 25 is an app, 1000 is where registration work
- * becomes visible in the startup time.
- */
 export function stageCold(ctx) {
-  const nr = ctx.build('coldstart-nextrush', ctx.target).out;
+  const nr = ctx.build(ctx.rt === 'deno' ? 'coldstart-nextrush-deno' : 'coldstart-nextrush-bun', ctx.target).out;
   const hono = ctx.build('coldstart-hono', ctx.target).out;
   const elysia = ctx.rt === 'bun' ? ctx.build('coldstart-elysia', 'bun').out : null;
   for (const n of [25, 1000]) {
@@ -73,7 +67,6 @@ export function stageCold(ctx) {
   }
 }
 
-/** Microseconds per request from a fixed request count in-process. */
 function inprocUs(ctx, file, env) {
   const r = spawnSync(ctx.rt, runtimeArgs(ctx.rt, file), {
     env: { ...process.env, N: '100000', HEADERS: '4', ...env },
@@ -101,9 +94,6 @@ export function stageInproc(ctx) {
     post: ctx.build('inproc-nextrush-post', ctx.target).out,
     postHono: ctx.build('inproc-hono-post', ctx.target).out,
   };
-  // Best of three: a single run can eat a GC pause or a scheduling hiccup
-  // unrelated to the code under test, and the ratio this feeds is a gate — two
-  // samples leaves a 40% spread on a loaded machine, three halves it.
   const best = (f, env) => {
     const runs = [inprocUs(ctx, f, env), inprocUs(ctx, f, env), inprocUs(ctx, f, env)];
     return {
@@ -129,12 +119,6 @@ export function stageInproc(ctx) {
   if (ctx.rt === 'bun') {
     ctx.gate('inproc.nextrush.vs_hono', ratio, ctx.budgets.ratios?.['inproc.nextrush.vs_hono']);
   } else {
-    // Not a gate on Node: the NextRush arm now drives the Node adapter's own
-    // handler, which takes node:http objects, while Hono's arm still builds a
-    // `Request` per iteration. That platform cost dominates both the raw floor
-    // and Hono, so the ratio would measure the harness difference, not the
-    // frameworks. Compare NextRush to itself over time here, and use `wire` for
-    // a cross-framework number on Node.
     ctx.row('INFO', 'inproc.nextrush.vs_hono', `${ratio} (not gated: arms use different request models — see inproc.*.web.us)`);
   }
 
@@ -165,8 +149,6 @@ export function stageInproc(ctx) {
 }
 
 function wrkRps(port, options = {}) {
-  // Pin to physical cores disjoint from the server's core (including SMT
-  // siblings) so client & server never contend on the same physical core.
   const { clientPin } = allocateDisjointPins();
   const pin = clientPin && process.platform === 'linux' && has('taskset') ? ['taskset', '-c', clientPin] : [];
   const cmd = [...pin, 'wrk', ...wrkArgs({ url: `http://127.0.0.1:${port}/`, ...options })];
@@ -177,12 +159,10 @@ function wrkRps(port, options = {}) {
   return parseWrkRps(r.stdout);
 }
 
-/** Three runs per case: one socket sample moves several percent on a shared machine. */
 function threeRuns(port, options) {
   return [wrkRps(port, options), wrkRps(port, options), wrkRps(port, options)];
 }
 
-/** Fail loudly when a POST entry answers the wrong thing; wrk would count an error loop. */
 async function assertPostAnswers(port, entry) {
   const probe = await rawRequest(port, {
     method: 'POST',
@@ -200,7 +180,6 @@ async function assertPostAnswers(port, entry) {
   if (parsed?.ok !== true) throw new Error(`wire POST ${entry} answered ${probe.body.slice(0, 80)}`);
 }
 
-/** Requests per second through a real listener, median of three runs per case. */
 export async function stageWire(ctx) {
   if (!has('wrk')) return ctx.row('WARN', 'wire', 'skipped', 'wrk not installed');
   const pins = allocateDisjointPins();
