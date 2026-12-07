@@ -43,7 +43,9 @@ export function isExpired(expires, now) {
 const PUBLIC_OR_WIDE = /^(0\.0\.0\.0|::)\//;
 const SINGLE_HOST = /^(\d{1,3}\.){3}\d{1,3}\/32$/;
 
-export function buildCloudPlan({ region, instanceType, pricePerHour, maxHours, maxUsd, runId, now, sshCidrs }) {
+const S3_BUCKET_NAME = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
+
+export function buildCloudPlan({ region, instanceType, pricePerHour, maxHours, maxUsd, runId, now, sshCidrs, s3Bucket, iamInstanceProfile }) {
   if (!(Number.isFinite(pricePerHour) && pricePerHour > 0)) {
     throw fail('E_CLOUD_PRICE', `no usable price for ${instanceType} in ${region}`, 'Pass --price-per-hour from the AWS pricing page, or retry when the pricing API answers.');
   }
@@ -69,6 +71,10 @@ export function buildCloudPlan({ region, instanceType, pricePerHour, maxHours, m
     );
   }
 
+  if (s3Bucket !== undefined && s3Bucket !== null && !S3_BUCKET_NAME.test(String(s3Bucket))) {
+    throw fail('E_CLOUD_S3_BUCKET', `invalid S3 bucket name "${s3Bucket}"`, 'Pass a valid bucket name via --s3-bucket or use --no-s3.');
+  }
+
   const tags = cloudTags({ runId, now, maxHours });
   return {
     schema: CLOUD_PLAN_SCHEMA,
@@ -81,6 +87,16 @@ export function buildCloudPlan({ region, instanceType, pricePerHour, maxHours, m
     estimatedMaxUsd,
     expiresAt: tags[`${TAG_KEY}:expires`],
     tags,
+    ...(s3Bucket
+      ? {
+          s3: {
+            bucket: s3Bucket,
+            prefix: `runs/${runId}`,
+            uri: `s3://${s3Bucket}/runs/${runId}`,
+            iamInstanceProfile: iamInstanceProfile ?? 'nextrush-bench-s3-uploader',
+          },
+        }
+      : {}),
     securityGroup: { ingress: cidrs.map((cidr) => ({ protocol: 'tcp', port: 22, cidr })) },
     resources: ['vpc', 'subnet', 'internet-gateway', 'route', 'security-group', 'key-pair', 'instance'].map((type) => ({ type })),
     teardown: 'terminate the instance, then delete key pair, security group, internet gateway, subnet and VPC; the instance also powers off at expiry',

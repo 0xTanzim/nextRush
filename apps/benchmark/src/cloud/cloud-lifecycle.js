@@ -56,7 +56,7 @@ async function withRetries(sleep, action) {
       return await action();
     } catch (error) {
       last = error;
-      if (!/DependencyViolation|IncorrectState|InvalidGroup\.InUse/.test(String(error.message))) throw error;
+      if (!/DependencyViolation|IncorrectState|InvalidGroup\.InUse|Invalid IAM Instance Profile/.test(String(error.message))) throw error;
       await sleep(RETRY_DELAY_MS);
     }
   }
@@ -156,14 +156,17 @@ export async function bringUp(aws, plan, { imageId, keyFile, sleep, rootGb = 30 
     const key = await aws(['ec2', 'create-key-pair', '--key-name', `nb-${runId}`, '--key-type', 'ed25519', '--tag-specifications', tagSpec('key-pair', tags)]);
     keyFile(key.KeyMaterial, runId);
 
-    const launched = await aws([
+    const iamProfile = plan.s3?.iamInstanceProfile;
+    const runArgs = [
       'ec2', 'run-instances', '--image-id', imageId, '--instance-type', plan.instanceType, '--count', '1',
       '--key-name', key.KeyName ?? `nb-${runId}`, '--subnet-id', subnet, '--security-group-ids', group,
+      ...(iamProfile ? ['--iam-instance-profile', `Name=${iamProfile}`] : []),
       '--instance-initiated-shutdown-behavior', 'terminate', '--metadata-options', 'HttpTokens=required',
       '--block-device-mappings', `DeviceName=/dev/sda1,Ebs={VolumeSize=${rootGb},VolumeType=gp3,DeleteOnTermination=true}`,
       '--user-data', userDataFor({ ttlMinutes }),
       '--tag-specifications', tagSpec('instance', tags), tagSpec('volume', tags),
-    ]);
+    ];
+    const launched = await withRetries(sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))), () => aws(runArgs));
     const instanceId = launched.Instances[0].InstanceId;
     await aws(['ec2', 'wait', 'instance-running', '--instance-ids', instanceId]);
     const described = await aws(['ec2', 'describe-instances', '--instance-ids', instanceId]);
