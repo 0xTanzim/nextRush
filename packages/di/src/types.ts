@@ -105,11 +105,24 @@ export interface ContainerInspection {
   readonly providers: readonly ProviderInspection[];
 }
 
+export interface InstanceDecoratorMeta {
+  readonly token: Token;
+  readonly scope: Scope;
+  readonly providerKind: 'class' | 'factory' | 'value';
+  readonly target?: Constructor;
+}
+
+export interface InstanceVisitor {
+  readonly match?: (meta: InstanceDecoratorMeta) => boolean;
+  visit<T>(instance: T, meta: InstanceDecoratorMeta): T;
+}
+
 export interface CompileOptions {
   readonly modules?: readonly ModuleVisibilityNode[];
   readonly strictScopes?: 'bubble' | 'error';
   readonly entryTokens?: readonly Token[];
   readonly onDisposalError?: (error: Error) => void;
+  readonly instanceVisitor?: InstanceVisitor;
 }
 
 export interface RequestScope {

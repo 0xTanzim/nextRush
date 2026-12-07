@@ -29,6 +29,7 @@ export interface RouteMetadata {
   readonly deprecated?: boolean;
   readonly visibility?: 'public' | 'internal';
   readonly acceptQuery?: readonly string[];
+  readonly trace?: false | string;
 }
 
 export interface RouteDefinition {

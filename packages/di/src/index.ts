@@ -59,6 +59,8 @@ export type {
   DependencySpec,
   FactoryProvider,
   InjectionDescriptor,
+  InstanceDecoratorMeta,
+  InstanceVisitor,
   ModuleVisibilityNode,
   OnInit,
   OnRequestEnd,

@@ -56,6 +56,13 @@ function nowMs(): number {
   return Date.now();
 }
 
+function readNumericHeader(ctx: Context, name: string): number {
+  const raw = ctx.get(name);
+  if (raw === undefined || raw.length === 0) return 0;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 function attachTelemetryCarrier(ctx: Context, bridge: StreamTelemetryBridge): void {
   const rec = ctx as unknown as Record<symbol, unknown>;
   rec[TELEMETRY_CARRIER_KEY] = bridge;
@@ -181,7 +188,14 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
         // capability-exempt: NodeContext lazily allocates AbortController and socket listeners inside ctx.signal
         const syncAborted = (ctx as { readonly runtime?: string }).runtime === 'node' ? false : ctx.signal.aborted;
         if (!bridge.owned || syncAborted) {
-          observer.onRequestEnd(token, ctx.status || 200, 0, 0, syncAborted, undefined);
+          observer.onRequestEnd(
+            token,
+            ctx.status || 200,
+            readNumericHeader(ctx, 'content-length'),
+            0,
+            syncAborted,
+            undefined
+          );
         }
         return RESOLVED_PROMISE;
       }
@@ -200,7 +214,14 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
           return;
         }
         const status = ctx.status || (error !== undefined ? 500 : 200);
-        observer.onRequestEnd(token, status, 0, 0, aborted, error);
+        observer.onRequestEnd(
+          token,
+          status,
+          readNumericHeader(ctx, 'content-length'),
+          0,
+          aborted,
+          error
+        );
       };
 
       const onAbort = (): void => {
@@ -235,10 +256,10 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
     } catch (err: unknown) {
       return helpers.handleError(state, err, ctx).then(
         () => {
-          observer.onRequestEnd(token, ctx.status || 500, 0, 0, false, err);
+          observer.onRequestEnd(token, ctx.status || 500, readNumericHeader(ctx, 'content-length'), 0, false, err);
         },
         (rethrowErr: unknown) => {
-          observer.onRequestEnd(token, ctx.status || 500, 0, 0, false, rethrowErr);
+          observer.onRequestEnd(token, ctx.status || 500, readNumericHeader(ctx, 'content-length'), 0, false, rethrowErr);
           return helpers.rejectSyncError(rethrowErr);
         }
       );

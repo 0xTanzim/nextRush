@@ -31,6 +31,13 @@ export interface SpanEventIR {
   readonly attributes?: readonly KeyValueIR[];
 }
 
+export interface SpanLinkIR {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly traceState?: string;
+  readonly attributes?: readonly KeyValueIR[];
+}
+
 export interface SpanStatusIR {
   readonly code: SpanStatusCodeIR;
   readonly message?: string;
@@ -47,8 +54,10 @@ export interface SpanIR {
   readonly endTimeUnixNano: bigint;
   readonly attributes: readonly KeyValueIR[];
   readonly events?: readonly SpanEventIR[];
+  readonly links?: readonly SpanLinkIR[];
   readonly status: SpanStatusIR;
   readonly droppedAttributesCount?: number;
+  readonly droppedEventsCount?: number;
 }
 
 export interface SpanBatchIR {

@@ -17,6 +17,11 @@ import { getControllerMetadata, getModuleMetadata } from './decorators.js';
 import { ClassError, ModuleCollisionError } from './errors.js';
 import { buildApplicationInspection } from './inspect.js';
 import {
+  createServiceTracingVisitor,
+  resolveTraceServicesOption,
+  visitServiceInstance,
+} from './provider-tracing.js';
+import {
   compileRoute,
   isFilterClass,
   isGuardClass,
@@ -385,11 +390,68 @@ async function resolveAsyncModuleTree(
   return { ...resolved, imports: resolvedImports };
 }
 
+const OBSERVE_MODULE_HANDLE_KEY = Symbol.for('nr.observeModuleHandle');
+const OBSERVE_TRACER_CLASS_KEY = Symbol.for('nr.observeTracerClass');
+const OBSERVE_TRACER_TOKEN = Symbol.for('nr.observeTracer');
+const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
+
+interface ObserveHandleLike {
+  readonly observer: NonNullable<AppLike['telemetryObserver']>;
+  readonly shutdown?: () => Promise<void>;
+  readonly [OBSERVE_TRACER_CLASS_KEY]?: Token;
+}
+
+function attachObserveHandleToApp(app: AppLike, handle: ObserveHandleLike): void {
+  const appRec = app as unknown as {
+    setTelemetryObserver?: (obs: NonNullable<AppLike['telemetryObserver']>) => unknown;
+    onClose?: (fn: () => void | Promise<void>) => unknown;
+  };
+  if (app.telemetryObserver === undefined && typeof appRec.setTelemetryObserver === 'function') {
+    appRec.setTelemetryObserver(handle.observer);
+    if (typeof handle.shutdown === 'function' && typeof appRec.onClose === 'function') {
+      appRec.onClose(() => handle.shutdown?.());
+    }
+  }
+}
+
+function findObserveHandleInModule(input: ModuleInput, seen = new WeakSet<object>()): ObserveHandleLike | undefined {
+  if (isDynamicModule(input)) {
+    const modRec = input as unknown as Partial<Record<symbol, ObserveHandleLike>>;
+    if (modRec[OBSERVE_MODULE_HANDLE_KEY] !== undefined) {
+      return modRec[OBSERVE_MODULE_HANDLE_KEY];
+    }
+    if (seen.has(input)) return undefined;
+    seen.add(input);
+    for (const imp of input.imports ?? []) {
+      const found = findObserveHandleInModule(imp, seen);
+      if (found) return found;
+    }
+    const staticMeta = getModuleMetadata(input.module);
+    for (const imp of staticMeta?.imports ?? []) {
+      const found = findObserveHandleInModule(imp, seen);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (seen.has(input)) return undefined;
+  seen.add(input);
+  const meta = getModuleMetadata(input);
+  for (const imp of meta?.imports ?? []) {
+    const found = findObserveHandleInModule(imp, seen);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 export function registerModule(
   app: AppLike,
   rootModule: ModuleInput,
   options: RegisterOptions = {},
 ): RegisteredApplication {
+  const modHandle = findObserveHandleInModule(rootModule);
+  if (modHandle !== undefined) {
+    attachObserveHandleToApp(app, modHandle);
+  }
   const container = options.container ?? app.container ?? createContainer();
   const discoveredClasses = new Set<Constructor>();
   const discoveredFactoryInjects: DependencySpec[] = [];
@@ -423,6 +485,10 @@ export async function registerModuleAsync(
   options: RegisterOptions = {},
 ): Promise<RegisteredApplication> {
   const syncRoot = await resolveAsyncModuleTree(rootModule);
+  const modHandle = findObserveHandleInModule(syncRoot);
+  if (modHandle !== undefined) {
+    attachObserveHandleToApp(app, modHandle);
+  }
   const container = options.container ?? app.container ?? createContainer();
   const discoveredClasses = new Set<Constructor>();
   const discoveredFactoryInjects: DependencySpec[] = [];
@@ -543,9 +609,28 @@ function finalizeRegistration(
     container.register(ROUTE_CONTEXT, { useValue: undefined }, { scope: 'request' });
   }
 
+  const obsRef = app.telemetryObserver;
+  const attachedHandle = (obsRef as unknown as Partial<Record<symbol, ObserveHandleLike>> | undefined)?.[
+    OBSERVE_HANDLE_KEY
+  ];
+  if (attachedHandle !== undefined) {
+    const tracerClass = attachedHandle[OBSERVE_TRACER_CLASS_KEY];
+    if (tracerClass !== undefined && !container.isRegistered(tracerClass)) {
+      container.register(tracerClass, { useValue: attachedHandle });
+    }
+    if (!container.isRegistered(OBSERVE_TRACER_TOKEN)) {
+      container.register(OBSERVE_TRACER_TOKEN, { useValue: attachedHandle });
+    }
+  }
+
+  const traceServicesOpt = resolveTraceServicesOption(obsRef);
+  const instanceVisitor =
+    obsRef !== undefined ? createServiceTracingVisitor(obsRef, traceServicesOpt) : undefined;
+
   const compiled = container.compile({
     modules: modules.length > 0 ? modules : undefined,
     strictScopes: options.strictScopes,
+    ...(instanceVisitor !== undefined ? { instanceVisitor } : {}),
   });
 
   let seenRoutes = appMountedRoutes.get(app);
@@ -627,6 +712,23 @@ const CLASS_REBIND_KEY = Symbol.for('nr.classRebind');
           ...entry.compileInput,
           telemetryObserver: obs,
         }).handler;
+      }
+      const lateOpt = resolveTraceServicesOption(obs);
+      const lateVisitor = createServiceTracingVisitor(obs, lateOpt);
+      if (lateVisitor !== undefined) {
+        for (const clsCtor of discoveredClasses) {
+          if (compiled.has(clsCtor) && compiled.effectiveScopeOf(clsCtor) === 'singleton') {
+            const meta = {
+              token: clsCtor,
+              scope: 'singleton' as const,
+              providerKind: 'class' as const,
+              target: clsCtor,
+            };
+            if (lateVisitor.match === undefined || lateVisitor.match(meta)) {
+              visitServiceInstance(compiled.getSingleton(clsCtor), clsCtor, obs);
+            }
+          }
+        }
       }
     };
   }

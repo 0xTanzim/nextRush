@@ -23,6 +23,7 @@ export interface Sampler {
   readonly ratio: number;
   readonly errorSampleCapPerSec: number;
   readonly slowRequestThresholdMs: number;
+  readonly paused: boolean;
   readonly errorStormThrottled: number;
   shouldSampleHead(traceCtx: TraceContext, tier?: TenantTier): SamplingDecision;
   shouldPromoteTail(params: {
@@ -31,6 +32,11 @@ export interface Sampler {
     readonly durationMs: number;
     readonly tier?: TenantTier;
   }): SamplingDecision;
+  updateConfig(patch: {
+    readonly ratio?: number;
+    readonly slowRequestThresholdMs?: number;
+    readonly paused?: boolean;
+  }): void;
   reset(): void;
 }
 
@@ -82,18 +88,31 @@ function clampRatio(value: number | undefined, fallback: number): number {
   return value;
 }
 
+const MAX_52_BIT = 0x10000000000000;
+
+export function traceIdRatioSample(traceId: string, ratio: number): boolean {
+  if (ratio >= 1) return true;
+  if (ratio <= 0) return false;
+  if (traceId.length < 13) return false;
+  const tailHex = traceId.slice(traceId.length - 13);
+  const val = Number.parseInt(tailHex, 16);
+  if (!Number.isFinite(val)) return false;
+  return val < ratio * MAX_52_BIT;
+}
+
 export function createSampler(options: SamplerOptions = {}): Sampler {
   const isProd = isProductionEnvironment(options.environment);
-  const ratio = clampRatio(options.ratio, isProd ? DEFAULT_PROD_SAMPLING_RATIO : DEFAULT_DEV_SAMPLING_RATIO);
+  let ratio = clampRatio(options.ratio, isProd ? DEFAULT_PROD_SAMPLING_RATIO : DEFAULT_DEV_SAMPLING_RATIO);
   const alwaysSampleErrors = options.alwaysSampleErrors ?? true;
   const errorSampleCapPerSec = Math.max(
     0,
     Math.floor(options.errorSampleCapPerSec ?? DEFAULT_ERROR_SAMPLE_CAP_PER_SEC),
   );
-  const slowRequestThresholdMs = Math.max(
+  let slowRequestThresholdMs = Math.max(
     0,
     options.slowRequestThresholdMs ?? DEFAULT_SLOW_REQUEST_THRESHOLD_MS,
   );
+  let paused = false;
   const alwaysTiers = new Set<TenantTier>(options.alwaysSampleTiers ?? []);
   const nowFn =
     options.nowMs ??
@@ -101,7 +120,7 @@ export function createSampler(options: SamplerOptions = {}): Sampler {
       typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function'
         ? globalThis.performance.now()
         : Date.now());
-  const randomFn = options.random ?? Math.random;
+  const customRandomFn = options.random;
 
   const hasReservedTiers = alwaysTiers.size > 0;
   const tierSliceRatio = hasReservedTiers ? 0.2 : 0;
@@ -119,14 +138,24 @@ export function createSampler(options: SamplerOptions = {}): Sampler {
   let throttledCount = 0;
 
   return {
-    ratio,
+    get ratio(): number {
+      return ratio;
+    },
     errorSampleCapPerSec,
-    slowRequestThresholdMs,
+    get slowRequestThresholdMs(): number {
+      return slowRequestThresholdMs;
+    },
+    get paused(): boolean {
+      return paused;
+    },
     get errorStormThrottled(): number {
       return throttledCount;
     },
 
     shouldSampleHead(traceCtx: TraceContext, tier?: TenantTier): SamplingDecision {
+      if (paused) {
+        return DECISION_DROPPED;
+      }
       if (tier !== undefined && alwaysTiers.has(tier)) {
         return DECISION_TIER;
       }
@@ -139,10 +168,20 @@ export function createSampler(options: SamplerOptions = {}): Sampler {
       if (ratio <= 0) {
         return DECISION_DROPPED;
       }
-      return randomFn() < ratio ? DECISION_HEAD : DECISION_DROPPED;
+      if (customRandomFn !== undefined) {
+        return customRandomFn() < ratio ? DECISION_HEAD : DECISION_DROPPED;
+      }
+      const tid = traceCtx.traceId;
+      if (typeof tid === 'string' && tid.length >= 13) {
+        return traceIdRatioSample(tid, ratio) ? DECISION_HEAD : DECISION_DROPPED;
+      }
+      return Math.random() < ratio ? DECISION_HEAD : DECISION_DROPPED;
     },
 
     shouldPromoteTail(params): SamplingDecision {
+      if (paused) {
+        return DECISION_DROPPED;
+      }
       if (params.alreadySampled) {
         return DECISION_HEAD;
       }
@@ -165,6 +204,18 @@ export function createSampler(options: SamplerOptions = {}): Sampler {
         return DECISION_SLOW;
       }
       return DECISION_DROPPED;
+    },
+
+    updateConfig(patch): void {
+      if (patch.ratio !== undefined) {
+        ratio = clampRatio(patch.ratio, ratio);
+      }
+      if (patch.slowRequestThresholdMs !== undefined && Number.isFinite(patch.slowRequestThresholdMs)) {
+        slowRequestThresholdMs = Math.max(0, patch.slowRequestThresholdMs);
+      }
+      if (patch.paused !== undefined) {
+        paused = patch.paused;
+      }
     },
 
     reset(): void {

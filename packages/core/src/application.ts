@@ -54,6 +54,7 @@ export {
 const TELEMETRY_OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
 const TELEMETRY_COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
+const TELEMETRY_MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
 
 export class Application {
   private readonly middlewareStack: Middleware[] = [];
@@ -148,6 +149,10 @@ export class Application {
     const compiler = obsSym[TELEMETRY_COMPILER_KEY] as TelemetryCompilerFn | undefined;
     if (typeof compiler === 'function') {
       this._telemetryCompiler = compiler;
+    }
+    const mountEndpoints = obsSym[TELEMETRY_MOUNT_ENDPOINTS_KEY] as ((app: Application) => void) | undefined;
+    if (typeof mountEndpoints === 'function') {
+      mountEndpoints(this);
     }
     return this;
   }

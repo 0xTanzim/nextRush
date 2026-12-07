@@ -30,16 +30,52 @@ function clampString(val: string): string {
   return `${val.slice(0, MAX_ATTRIBUTE_LENGTH - 3)}...`;
 }
 
-function toAttributePrimitive(value: unknown): AttributeValue | undefined {
+const SECRET_PREFIXES = ['sk_live_', 'sk_test_', 'ghp_', 'xoxb-'] as const;
+
+function looksLikeJwt(value: string): boolean {
+  if (!value.startsWith('eyJ')) return false;
+  const firstDot = value.indexOf('.');
+  if (firstDot <= 3) return false;
+  const secondDot = value.indexOf('.', firstDot + 1);
+  return secondDot > firstDot + 4 && value.slice(firstDot + 1, firstDot + 4) === 'eyJ';
+}
+
+function scrubSecretString(value: string): string {
+  if (value.length < 8) return value;
+  const lower = value.toLowerCase();
+  if (lower.startsWith('bearer ')) {
+    return `Bearer ${REDACTED_VALUE}`;
+  }
+  if (looksLikeJwt(value)) {
+    return REDACTED_VALUE;
+  }
+  for (let i = 0; i < SECRET_PREFIXES.length; i++) {
+    const prefix = SECRET_PREFIXES[i]!;
+    if (value.includes(prefix)) {
+      return REDACTED_VALUE;
+    }
+  }
+  const bearerIdx = lower.indexOf('bearer ');
+  if (bearerIdx > 0) {
+    return `${value.slice(0, bearerIdx)}Bearer ${REDACTED_VALUE}`;
+  }
+  return value;
+}
+
+function toAttributePrimitive(value: unknown, scrubSecrets: boolean): AttributeValue | undefined {
   if (value === null || value === undefined) return undefined;
-  if (typeof value === 'string') return clampString(value);
+  if (typeof value === 'string') {
+    const safe = scrubSecrets ? scrubSecretString(value) : value;
+    return clampString(safe);
+  }
   if (typeof value === 'number') return Number.isFinite(value) ? value : String(value);
   if (typeof value === 'boolean') return value;
   if (typeof value === 'symbol' || typeof value === 'bigint' || typeof value === 'function') {
     return clampString(value.toString());
   }
   try {
-    return clampString(JSON.stringify(value));
+    const serialized = JSON.stringify(value);
+    return clampString(scrubSecrets ? scrubSecretString(serialized) : serialized);
   } catch {
     return REDACTED_ERROR_VALUE;
   }
@@ -53,6 +89,7 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
     }
   }
   const captureQueryString = options.captureQueryString === true;
+  const scrubSecrets = options.scrubSecrets !== false;
   const customRedact = options.redactAttribute;
 
   const redactAttr = (key: string, value: unknown): AttributeValue | undefined => {
@@ -73,13 +110,13 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
     if (customRedact) {
       try {
         const result = customRedact(key, value);
-        return toAttributePrimitive(result);
+        return toAttributePrimitive(result, scrubSecrets);
       } catch {
         return REDACTED_ERROR_VALUE;
       }
     }
 
-    return toAttributePrimitive(value);
+    return toAttributePrimitive(value, scrubSecrets);
   };
 
   return {

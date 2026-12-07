@@ -103,6 +103,7 @@ export const SetHeader = cls.SetHeader;
 export const SetMetadata = cls.SetMetadata;
 export const Span = cls.Span;
 export const Metric = cls.Metric;
+export const NoTrace = cls.NoTrace;
 export const Summary = cls.Summary;
 export const Tags = cls.Tags;
 export const UseGuard = cls.UseGuard;

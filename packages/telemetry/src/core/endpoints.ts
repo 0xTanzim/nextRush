@@ -79,6 +79,33 @@ export function injectTraceHeaders(
   return headers;
 }
 
+function parseFetchTarget(rawUrl: string): {
+  readonly redactedUrl: string;
+  readonly hostname?: string;
+  readonly port?: number;
+} {
+  const qIdx = rawUrl.indexOf('?');
+  const redactedUrl = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx);
+  try {
+    const parsed = new URL(rawUrl);
+    const port =
+      parsed.port.length > 0
+        ? Number.parseInt(parsed.port, 10)
+        : parsed.protocol === 'https:'
+          ? 443
+          : parsed.protocol === 'http:'
+            ? 80
+            : undefined;
+    return {
+      redactedUrl: `${parsed.origin}${parsed.pathname}`,
+      hostname: parsed.hostname || undefined,
+      port: port !== undefined && Number.isFinite(port) ? port : undefined,
+    };
+  } catch {
+    return { redactedUrl };
+  }
+}
+
 export function createTracedFetch(
   baseFetch?: FetchLike,
   defaultOptions: TracedFetchOptions = {},
@@ -98,23 +125,61 @@ export function createTracedFetch(
     const mergedHeaders = new Headers(init?.headers);
     const ctx = defaultOptions.ctx;
     const tel = defaultOptions.telemetry;
-
-    const executeFetch = async (): Promise<Response> => {
-      injectTraceHeaders(mergedHeaders, ctx);
-      return fetchFn(input, { ...init, headers: mergedHeaders });
-    };
+    const method = (init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : undefined) ?? 'GET').toUpperCase();
 
     if (tel) {
       const targetUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      const spanName = defaultOptions.spanName ?? `HTTP ${init?.method ?? 'GET'} ${targetUrl}`;
-      return tel.withSpan(spanName, () => executeFetch(), {
-        kind: 'CLIENT',
-        ctx,
-        attributes: { 'http.url': targetUrl, 'http.method': init?.method ?? 'GET' },
-      });
+      const parsed = parseFetchTarget(targetUrl);
+      const spanName =
+        defaultOptions.spanName ??
+        (parsed.hostname !== undefined ? `${method} ${parsed.hostname}` : method);
+      const baseAttrs: Record<string, string | number | boolean> = {
+        'http.request.method': method,
+        'url.full': parsed.redactedUrl,
+      };
+      if (parsed.hostname !== undefined) {
+        baseAttrs['server.address'] = parsed.hostname;
+      }
+      if (parsed.port !== undefined) {
+        baseAttrs['server.port'] = parsed.port;
+      }
+
+      return tel.withSpan(
+        spanName,
+        async (span) => {
+          const parentCtx = getTraceContext(ctx);
+          const activeTraceId = span?.traceId ?? parentCtx?.traceId ?? generateTraceId();
+          const activeSpanId = span?.spanId ?? parentCtx?.spanId ?? generateSpanId();
+          mergedHeaders.set('traceparent', formatTraceparent(activeTraceId, activeSpanId, true));
+          if (parentCtx?.traceState) {
+            mergedHeaders.set('tracestate', parentCtx.traceState);
+          }
+          if (parentCtx?.baggage) {
+            const serialized = serializeBaggage(parentCtx.baggage);
+            if (serialized !== undefined) {
+              mergedHeaders.set('baggage', serialized);
+            }
+          }
+          const res = await fetchFn(input, { ...init, headers: mergedHeaders });
+          span?.setAttribute?.('http.response.status_code', res.status);
+          if (res.status >= 400) {
+            span?.setAttribute?.('error.type', String(res.status));
+            span?.setStatus?.(res.status, true);
+          } else {
+            span?.setStatus?.(res.status, false);
+          }
+          return res;
+        },
+        {
+          kind: 'CLIENT',
+          ctx,
+          attributes: baseAttrs,
+        },
+      );
     }
 
-    return executeFetch();
+    injectTraceHeaders(mergedHeaders, ctx);
+    return fetchFn(input, { ...init, headers: mergedHeaders });
   };
 }
 

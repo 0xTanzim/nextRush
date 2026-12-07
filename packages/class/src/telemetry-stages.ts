@@ -1,6 +1,7 @@
 import {
   TELEMETRY_CONTEXT_KEY,
   type PipelineStage,
+  type StageStartOptions,
   type TelemetryObserver,
 } from '@nextrush/types';
 import { LazyGuardContext } from './guard-context.js';
@@ -13,6 +14,7 @@ import {
 import { isPromiseLike } from './response-settler.js';
 import {
   METRIC_METADATA_KEY,
+  NO_TRACE_METADATA_KEY,
   SPAN_METADATA_KEY,
   type MetricMetadata,
   type SpanMetadata,
@@ -45,6 +47,18 @@ interface TelemetryCarrier {
 }
 
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+const CLASS_OBSERVED_KEY = Symbol.for('nr.classObserved');
+
+function nowMs(): number {
+  return typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function'
+    ? globalThis.performance.now()
+    : Date.now();
+}
+
+function tagClassObserved(handler: RouteHandler): RouteHandler {
+  (handler as unknown as Record<symbol, boolean>)[CLASS_OBSERVED_KEY] = true;
+  return handler;
+}
 
 function getActiveTelemetry(
   ctx: RouteContext,
@@ -71,11 +85,12 @@ function runWithStage<T>(
   stage: PipelineStage,
   name: string,
   fn: () => T,
+  stageOptions?: StageStartOptions,
 ): T {
   if (observer.onStageStart === undefined && observer.onStageEnd === undefined) {
     return fn();
   }
-  const stageToken = observer.onStageStart?.(token, stage, name);
+  const stageToken = observer.onStageStart?.(token, stage, name, stageOptions);
   if (stageToken === undefined && observer.onStageEnd === undefined) {
     return fn();
   }
@@ -123,8 +138,26 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
 
   const spanMeta = routeMetadata.get(SPAN_METADATA_KEY) as SpanMetadata | undefined;
   const metricMeta = routeMetadata.get(METRIC_METADATA_KEY) as MetricMetadata | undefined;
+  const noTrace = routeMetadata.get(NO_TRACE_METADATA_KEY) === true;
   const handlerLabel = spanMeta?.name ?? `${controllerName}.${String(handlerName)}`;
-  const metricLabel = metricMeta?.name;
+  const metricKind = metricMeta?.options?.kind ?? 'histogram';
+  const handlerStageOpts: StageStartOptions = {
+    ...(spanMeta?.options?.kind !== undefined ? { kind: spanMeta.options.kind } : {}),
+    attributes: {
+      ...(spanMeta?.options?.attributes ?? {}),
+      'code.namespace': controllerName,
+      'code.function.name': String(handlerName),
+    },
+  };
+
+  const recordRouteMetric = (observer: TelemetryObserver, startMs: number): void => {
+    if (metricMeta === undefined || observer.onMetricRecord === undefined) return;
+    const val = metricKind === 'counter' ? 1 : Math.max(0, nowMs() - startMs);
+    observer.onMetricRecord(metricMeta.name, val, metricKind, metricMeta.options?.labels, {
+      unit: metricMeta.options?.unit,
+      description: metricMeta.options?.description,
+    });
+  };
 
   if (
     compiledMiddlewares.length === 0 &&
@@ -134,7 +167,7 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
     compiledFilters.length === 0 &&
     !hasDisposers
   ) {
-    return (ctx: RouteContext): unknown => {
+    return tagClassObserved((ctx: RouteContext): unknown => {
       const rec = ctx as unknown as Partial<Record<symbol, TelemetryCarrier>>;
       const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
       const hasCarrier = carrier?.observer !== undefined;
@@ -145,12 +178,14 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
         slots[fullCtxSlotId] = ctx;
       }
 
+      const hasMetric = metricMeta !== undefined && observer.onMetricRecord !== undefined;
       const sampled =
+        !noTrace &&
         (observer.onStageStart !== undefined || observer.onStageEnd !== undefined) &&
         (token === undefined ||
           (token as { readonly traceCtx?: { readonly sampled?: boolean } }).traceCtx?.sampled !== false);
 
-      if (!sampled) {
+      if (!sampled && !hasMetric) {
         const raw = runAction(ctx, slots);
         if (isPromiseLike(raw)) {
           return Promise.resolve(raw).then((resolved) => settle(ctx, resolved));
@@ -158,86 +193,101 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
         return settle(ctx, raw);
       }
 
-      const metricToken =
-        metricLabel !== undefined ? observer.onStageStart?.(token, 'handler', `metric:${metricLabel}`) : undefined;
-      const stageToken = observer.onStageStart?.(token, 'handler', handlerLabel);
+      const metricStart = hasMetric && metricKind === 'histogram' ? nowMs() : 0;
+      const stageToken = sampled
+        ? observer.onStageStart?.(token, 'handler', handlerLabel, handlerStageOpts)
+        : undefined;
       try {
         const raw = runAction(ctx, slots);
         if (isPromiseLike(raw)) {
           return Promise.resolve(raw).then(
             (resolved) => {
-              observer.onStageEnd?.(token, stageToken);
-              if (metricToken !== undefined) observer.onStageEnd?.(token, metricToken);
+              if (sampled) observer.onStageEnd?.(token, stageToken);
+              recordRouteMetric(observer, metricStart);
               return settle(ctx, resolved);
             },
             (err: unknown) => {
-              observer.onStageEnd?.(token, stageToken, err);
-              if (metricToken !== undefined) observer.onStageEnd?.(token, metricToken, err);
+              if (sampled) observer.onStageEnd?.(token, stageToken, err);
+              recordRouteMetric(observer, metricStart);
               throw err;
             },
           );
         }
-        observer.onStageEnd?.(token, stageToken);
-        if (metricToken !== undefined) observer.onStageEnd?.(token, metricToken);
+        if (sampled) observer.onStageEnd?.(token, stageToken);
+        recordRouteMetric(observer, metricStart);
         return settle(ctx, raw);
       } catch (err: unknown) {
-        observer.onStageEnd?.(token, stageToken, err);
-        if (metricToken !== undefined) observer.onStageEnd?.(token, metricToken, err);
+        if (sampled) observer.onStageEnd?.(token, stageToken, err);
+        recordRouteMetric(observer, metricStart);
         throw err;
       }
-    };
+    });
   }
 
-  return async (ctx: RouteContext): Promise<unknown> => {
+  return tagClassObserved(async (ctx: RouteContext): Promise<unknown> => {
     const { observer, token } = getActiveTelemetry(ctx, compileTimeObserver);
     const slots = needsSlotArray ? createSlots() : undefined;
     if (slots !== undefined && fullCtxSlotId !== undefined) {
       slots[fullCtxSlotId] = ctx;
     }
+    const sampled =
+      !noTrace &&
+      (observer.onStageStart !== undefined || observer.onStageEnd !== undefined) &&
+      (token === undefined ||
+        (token as { readonly traceCtx?: { readonly sampled?: boolean } }).traceCtx?.sampled !== false);
 
     const executePipeline = async (): Promise<unknown> => {
       if (compiledGuards.length > 0) {
-        const guardOk = await runWithStage(observer, token, 'class.guard', controllerName, async () => {
-          const guardCtx = new LazyGuardContext(ctx, routeMetadata);
-          for (const g of compiledGuards) {
-            const allowed = await g.fn(guardCtx, slots, ctx);
-            if (!allowed) return false;
+        const guardCtx = new LazyGuardContext(ctx, routeMetadata);
+        let guardOk = true;
+        for (const g of compiledGuards) {
+          const allowed = sampled
+            ? await runWithStage(observer, token, 'class.guard', g.name, () =>
+                g.fn(guardCtx, slots, ctx),
+              )
+            : await g.fn(guardCtx, slots, ctx);
+          if (!allowed) {
+            guardOk = false;
+            break;
           }
-          return true;
-        });
+        }
         if (!guardOk) {
           return ctx.json(DEFAULT_FORBIDDEN_BODY, 403);
         }
       }
 
       if (compiledValidators.length > 0) {
-        const valid = await runWithStage(observer, token, 'class.validate', controllerName, async () => {
+        const runValidators = async (): Promise<boolean> => {
           for (const validate of compiledValidators) {
             const outcome = await validate(ctx);
             if (outcome === VALIDATION_ABORTED) return false;
           }
           return true;
-        });
+        };
+        const valid = sampled
+          ? await runWithStage(observer, token, 'class.validate', controllerName, runValidators)
+          : await runValidators();
         if (!valid) return undefined;
       }
 
       const invokeHandler = async (): Promise<unknown> => {
-        const metricToken =
-          metricLabel !== undefined
-            ? observer.onStageStart?.(token, 'handler', `metric:${metricLabel}`)
-            : undefined;
+        const metricStart =
+          metricMeta !== undefined && metricKind === 'histogram' ? nowMs() : 0;
         try {
-          const raw = await runWithStage(observer, token, 'handler', handlerLabel, () =>
-            runAction(ctx, slots),
-          );
-          if (metricToken !== undefined) {
-            observer.onStageEnd?.(token, metricToken);
-          }
+          const raw = sampled
+            ? await runWithStage(
+                observer,
+                token,
+                'handler',
+                handlerLabel,
+                () => runAction(ctx, slots),
+                handlerStageOpts,
+              )
+            : await runAction(ctx, slots);
+          recordRouteMetric(observer, metricStart);
           return raw;
         } catch (err: unknown) {
-          if (metricToken !== undefined) {
-            observer.onStageEnd?.(token, metricToken, err);
-          }
+          recordRouteMetric(observer, metricStart);
           throw err;
         }
       };
@@ -250,7 +300,10 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
         if (!ic) {
           return invokeHandler();
         }
-        const icName = `interceptor#${String(idx)}`;
+        if (!sampled) {
+          return ic.fn(ctx, () => dispatchInterceptors(idx + 1), slots);
+        }
+        const icName = ic.name || `interceptor#${String(idx)}`;
         const beforeToken = observer.onStageStart?.(token, 'class.interceptor.before', icName);
         let nextCalled = false;
         let afterToken: unknown;
@@ -298,6 +351,9 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
       if (!mw) {
         return executePipeline();
       }
+      if (!sampled) {
+        return mw(ctx, () => runWithMiddlewares(idx + 1));
+      }
       return runWithStage(observer, token, 'middleware', mw.name || `middleware#${String(idx)}`, () =>
         mw(ctx, () => runWithMiddlewares(idx + 1)),
       );
@@ -305,6 +361,17 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
 
     const runDisposal = async (hasPrimary: boolean, primary: unknown): Promise<void> => {
       if (slots === undefined || !hasDisposers) return;
+      if (!sampled) {
+        try {
+          await disposeSlots(slots);
+        } catch (disposalErr: unknown) {
+          if (hasPrimary) {
+            throw combineSuppressed(primary, disposalErr);
+          }
+          throw disposalErr;
+        }
+        return;
+      }
       const endToken = observer.onStageStart?.(token, 'class.onRequestEnd', controllerName);
       try {
         await disposeSlots(slots);
@@ -327,17 +394,22 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
     } catch (err: unknown) {
       if (compiledFilters.length > 0) {
         try {
-          const filtered = await runWithStage(observer, token, 'class.filter', controllerName, async () => {
+          const runFilters = async (): Promise<unknown> => {
             for (const filter of compiledFilters) {
               const matches =
                 filter.catchTypes.length === 0 ||
                 filter.catchTypes.some((Ctor) => err instanceof Ctor);
               if (matches) {
-                return await filter.invoke(err, ctx, slots);
+                return sampled
+                  ? await runWithStage(observer, token, 'class.filter', filter.name || controllerName, () =>
+                      filter.invoke(err, ctx, slots),
+                    )
+                  : await filter.invoke(err, ctx, slots);
               }
             }
             throw err;
-          });
+          };
+          const filtered = await runFilters();
           if (hasDisposers && slots !== undefined) {
             await runDisposal(false, undefined);
           }
@@ -354,5 +426,5 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
       }
       throw err;
     }
-  };
+  });
 }

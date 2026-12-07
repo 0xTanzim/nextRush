@@ -4,6 +4,8 @@ import {
   type ExemplarIR,
   type HistogramDataPointIR,
   type KeyValueIR,
+  type LogBatchIR,
+  type LogRecordIR,
   type MetricBatchIR,
   type MetricIR,
   type NumberDataPointIR,
@@ -86,6 +88,37 @@ function mapSpanJson(span: SpanIR): Record<string, unknown> {
       attributes: ev.attributes?.map(mapKeyValueJson) ?? [],
     }));
   }
+  if (span.droppedEventsCount !== undefined && span.droppedEventsCount > 0) {
+    out.droppedEventsCount = span.droppedEventsCount;
+  }
+  if (span.links !== undefined && span.links.length > 0) {
+    out.links = span.links.map((lk) => ({
+      traceId: lk.traceId,
+      spanId: lk.spanId,
+      ...(lk.traceState !== undefined && lk.traceState.length > 0 ? { traceState: lk.traceState } : {}),
+      attributes: lk.attributes?.map(mapKeyValueJson) ?? [],
+    }));
+  }
+  return out;
+}
+
+function mapLogRecordJson(log: LogRecordIR): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    timeUnixNano: log.timeUnixNano.toString(),
+    body:
+      typeof log.body === 'string'
+        ? { stringValue: log.body }
+        : typeof log.body === 'boolean'
+          ? { boolValue: log.body }
+          : { doubleValue: log.body },
+  };
+  if (log.severityNumber !== undefined) out.severityNumber = log.severityNumber;
+  if (log.severityText !== undefined) out.severityText = log.severityText;
+  if (log.attributes !== undefined && log.attributes.length > 0) {
+    out.attributes = log.attributes.map(mapKeyValueJson);
+  }
+  if (log.traceId !== undefined && log.traceId.length > 0) out.traceId = log.traceId;
+  if (log.spanId !== undefined && log.spanId.length > 0) out.spanId = log.spanId;
   return out;
 }
 
@@ -215,6 +248,31 @@ export const otlpJsonCodec: TelemetryWireCodec = {
       resourceMetricsEntry.schemaUrl = batch.resource.schemaUrl;
     }
     const json = JSON.stringify({ resourceMetrics: [resourceMetricsEntry] });
+    return {
+      bytes: TEXT_ENCODER.encode(json),
+      contentType: 'application/json',
+      release: NOOP_RELEASE,
+    };
+  },
+
+  encodeLogs(batch: LogBatchIR): EncodedPayload {
+    const scopeLogsEntry: Record<string, unknown> = {
+      scope: mapScopeJson(batch.scope),
+      logRecords: batch.logs.map(mapLogRecordJson),
+    };
+    if (batch.scope.schemaUrl !== undefined) {
+      scopeLogsEntry.schemaUrl = batch.scope.schemaUrl;
+    }
+    const resourceLogsEntry: Record<string, unknown> = {
+      resource: {
+        attributes: batch.resource.attributes.map(mapKeyValueJson),
+      },
+      scopeLogs: [scopeLogsEntry],
+    };
+    if (batch.resource.schemaUrl !== undefined) {
+      resourceLogsEntry.schemaUrl = batch.resource.schemaUrl;
+    }
+    const json = JSON.stringify({ resourceLogs: [resourceLogsEntry] });
     return {
       bytes: TEXT_ENCODER.encode(json),
       contentType: 'application/json',

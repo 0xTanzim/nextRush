@@ -22,6 +22,7 @@ export type PipelineStage =
   | 'class.guard'
   | 'class.validate'
   | 'class.interceptor.before'
+  | 'class.service'
   | 'handler'
   | 'class.interceptor.after'
   | 'class.filter'
@@ -29,11 +30,28 @@ export type PipelineStage =
   | 'stream.firstChunk'
   | 'adapter.flush';
 
+export interface StageStartOptions {
+  readonly kind?: 'INTERNAL' | 'SERVER' | 'CLIENT';
+  readonly attributes?: Readonly<Record<string, string | number | boolean>>;
+}
+
 export interface TelemetryObserver {
   onRequestStart(ctx: Context, startNs: number): unknown;
   onRouteMatched?(token: unknown, routeId: number, routePattern: string, methodId: number): void;
-  onStageStart?(token: unknown, stage: PipelineStage, name: string): unknown;
+  onStageStart?(
+    token: unknown,
+    stage: PipelineStage,
+    name: string,
+    options?: StageStartOptions,
+  ): unknown;
   onStageEnd?(token: unknown, stageToken: unknown, error?: unknown): void;
+  onMetricRecord?(
+    name: string,
+    value: number,
+    kind: 'counter' | 'histogram',
+    labels?: Readonly<Record<string, string | number | boolean>>,
+    meta?: { readonly unit?: string; readonly description?: string },
+  ): void;
   onStreamFirstToken?(token: unknown, ttftMs: number): void;
   onStreamTokens?(token: unknown, count: number): void;
   onRequestEnd(
@@ -75,6 +93,8 @@ export interface BaggagePolicy {
 export interface RedactionOptions {
   readonly denyHeaders?: readonly string[];
   readonly captureQueryString?: boolean;
+  readonly scrubSecrets?: boolean;
+  readonly hashUserId?: boolean;
   readonly redactAttribute?: (key: string, value: unknown) => unknown;
 }
 
@@ -105,9 +125,90 @@ export interface TransportOptions {
   readonly ringBufferBytes?: number;
 }
 
+export interface SpanEventRecord {
+  readonly name: string;
+  readonly timeMs: number;
+  readonly attributes?: Readonly<Record<string, string | number | boolean>>;
+}
+
+export interface SpanLinkRecord {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly traceState?: string;
+  readonly attributes?: Readonly<Record<string, string | number | boolean>>;
+}
+
+export interface CorrelatedLogRecord {
+  readonly timeMs: number;
+  readonly severityNumber: number;
+  readonly severityText: 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR' | 'FATAL';
+  readonly body: string;
+  readonly traceId?: string;
+  readonly spanId?: string;
+  readonly traceFlags?: number;
+  readonly attributes?: Readonly<Record<string, string | number | boolean>>;
+}
+
+export interface CanonicalWideEvent {
+  readonly schema: 'nextrush.event.v1';
+  readonly timeMs: number;
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly method: string;
+  readonly route: string;
+  readonly statusCode: number;
+  readonly durationMs: number;
+  readonly selfTimeMs: number;
+  readonly spanCount: number;
+  readonly dbSpanCount: number;
+  readonly httpSpanCount: number;
+  readonly slowestSpanName?: string;
+  readonly slowestSpanMs?: number;
+  readonly nPlusOne: boolean;
+  readonly stageTimings?: Readonly<Record<string, number>>;
+  readonly errorType?: string;
+  readonly errorFingerprint?: string;
+  readonly errorHandled?: boolean;
+  readonly userId?: string;
+  readonly tenantId?: string;
+  readonly tenantTier?: string;
+  readonly attributes: Readonly<Record<string, string | number | boolean>>;
+}
+
+export interface TraceTimelineFrame {
+  readonly traceId: string;
+  readonly startedAtMs: number;
+  readonly rootSpanName?: string;
+  readonly statusCode?: number;
+  readonly durationMs?: number;
+  readonly spans: readonly SpanExportRecord[];
+}
+
+export interface RequestUserContext {
+  readonly userId?: string;
+  readonly tenantId?: string;
+  readonly tier?: TenantTier;
+  readonly attributes?: Readonly<Record<string, string | number | boolean>>;
+}
+
+export interface ObserveRuntimePatch {
+  readonly sample?: number;
+  readonly slowMs?: number;
+  readonly paused?: boolean;
+}
+
+export interface SpanLimitsOptions {
+  readonly maxSpansPerTrace?: number;
+  readonly maxEventsPerSpan?: number;
+  readonly maxAttributesPerSpan?: number;
+}
+
+export type IgnoreRule = string | RegExp | ((ctx: Context) => boolean);
+
 export interface TelemetrySink {
   readonly id?: string;
   onSpan?(span: SpanExportRecord): void;
+  onLog?(record: CorrelatedLogRecord): void;
   flush?(timeoutMs?: number): Promise<void>;
   shutdown?(timeoutMs?: number): Promise<void>;
 }
@@ -116,6 +217,7 @@ export interface SpanExportRecord {
   readonly traceId: string;
   readonly spanId: string;
   readonly parentSpanId?: string;
+  readonly traceState?: string;
   readonly name: string;
   readonly kind: 'SERVER' | 'CLIENT' | 'INTERNAL';
   readonly startTimeMs: number;
@@ -123,11 +225,18 @@ export interface SpanExportRecord {
   readonly statusCode: number;
   readonly error?: boolean;
   readonly attributes?: Readonly<Record<string, string | number | boolean>>;
+  readonly events?: readonly SpanEventRecord[];
+  readonly links?: readonly SpanLinkRecord[];
+  readonly droppedAttributesCount?: number;
+  readonly droppedEventsCount?: number;
 }
 
 export interface TelemetryOptions {
   readonly serviceName: string;
+  readonly serviceNamespace?: string;
   readonly serviceVersion?: string;
+  readonly commitSha?: string;
+  readonly instanceId?: string;
   readonly environment?: string;
   readonly maxRoutes?: number;
   readonly bucketsMs?: readonly number[];
@@ -136,6 +245,10 @@ export interface TelemetryOptions {
   readonly traceMiddleware?: boolean;
   readonly serverTiming?: boolean;
   readonly exposeTraceIdHeader?: boolean;
+  readonly ignore?: readonly IgnoreRule[];
+  readonly limits?: SpanLimitsOptions;
+  readonly wideEvents?: 'sampled' | 'errors' | 'all' | false;
+  readonly replayBufferSize?: number;
   readonly cardinality?: CardinalityOptions;
   readonly sampling?: SamplingOptions;
   readonly baggage?: BaggagePolicy;
@@ -176,6 +289,8 @@ export interface ActiveSpan {
   readonly traceId: string;
   readonly spanId: string;
   setAttribute(key: string, value: string | number | boolean): void;
+  addEvent?(name: string, attributes?: Readonly<Record<string, string | number | boolean>>): void;
+  setStatus?(statusCode: number, error?: boolean): void;
   recordException(err: unknown): void;
   end(): void;
 }
@@ -183,6 +298,7 @@ export interface ActiveSpan {
 export interface SpanOptions {
   readonly kind?: 'INTERNAL' | 'CLIENT' | 'SERVER';
   readonly attributes?: Readonly<Record<string, string | number | boolean>>;
+  readonly links?: readonly SpanLinkRecord[];
   readonly ctx?: Context;
 }
 

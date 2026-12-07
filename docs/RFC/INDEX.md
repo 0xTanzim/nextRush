@@ -26,7 +26,7 @@ Use the group that best describes the **primary engineering concern**. A proposa
 | --- | --- | ---: |
 | [`class-runtime/`](class-runtime/) | Decorators, dependency injection, modules, extensions, request scope and lifecycle | 10 |
 | [`request-data/`](request-data/) | Route metadata, validation, request bodies, cookies, logging and response data | 11 |
-| [`runtime-adapters/`](runtime-adapters/) | Runtime/platform adapters, transport, serverless execution, routing and request-path performance | 21 |
+| [`runtime-adapters/`](runtime-adapters/) | Runtime/platform adapters, transport, serverless execution, routing and request-path performance | 22 |
 | [`dev-tooling/`](dev-tooling/) | Shipped `@nextrush/dev` capabilities, developer workflows, loaders and diagnostics | 3 |
 | [`framework-composition/`](framework-composition/) | Package composition, install boundaries, public naming and framework manifests | 1 |
 | [`scaffolding/`](scaffolding/) | `create-nextrush`, generated projects, version resolution and generated-project guarantees | 1 |
@@ -149,6 +149,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | 050 | [Route handlers and class controllers settle their returned value into the response](runtime-adapters/050-handler-return-settlement.md) | Approved |
 | 054 | [First-Class HTTP `QUERY` Method (RFC 10008) Support](runtime-adapters/054-http-query-method.md) | Implemented — see ADR-0040 |
 | 055 | [Multi-Runtime Telemetry, OpenTelemetry & Sampled Profiling](runtime-adapters/055-telemetry-otel-and-multi-runtime-profiling.md) | Approved — M-01..M-05 implemented, M-06 in progress (see ADR-0041) |
+| 056 | [Unified `observe()` DX, DI `InstanceVisitor`, Dual-Paradigm Parity & Canonical Wide Events](runtime-adapters/056-unified-observe-dx-di-visitor-and-wide-events.md) | Approved — amends RFC-055 |
 
 ### Developer tooling
 

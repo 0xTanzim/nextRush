@@ -1,5 +1,6 @@
 import {
   isProductionEnvironment,
+  type CorrelatedLogRecord,
   type ExemplarRecord,
   type FetchLike,
   type SpanExportRecord,
@@ -18,6 +19,7 @@ import type {
 import { gzipCompressor, identityCompressor } from './compress/gzip';
 import {
   createResourceIR,
+  mapLogRecordsToBatchIR,
   mapSpansToBatchIR,
   mapTelemetrySnapshotToMetricBatchIR,
 } from './ir/mapper';
@@ -32,12 +34,17 @@ export type OtlpProtocol = 'auto' | 'http/protobuf' | 'http/json';
 
 export interface OtelSinkOptions {
   readonly serviceName: string;
+  readonly serviceNamespace?: string;
   readonly serviceVersion?: string;
+  readonly serviceInstanceId?: string;
+  readonly commitSha?: string;
+  readonly sdkLanguage?: 'nodejs' | 'webjs' | 'js';
   readonly environment?: string;
   readonly resourceAttributes?: Readonly<Record<string, AttributePrimitive>>;
   readonly endpoint?: string;
   readonly tracesUrl?: string;
   readonly metricsUrl?: string;
+  readonly logsUrl?: string;
   readonly protocol?: OtlpProtocol;
   readonly compression?: 'gzip' | 'none';
   readonly headers?: Readonly<Record<string, string>>;
@@ -71,6 +78,7 @@ export interface OtelSink extends TelemetrySink {
     snapshot: TelemetrySnapshot,
     exemplars?: readonly ExemplarRecord[],
   ): Promise<boolean>;
+  exportLogs(records: readonly CorrelatedLogRecord[]): Promise<boolean>;
   stats(): OtelSinkStats;
 }
 
@@ -118,6 +126,7 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
       endpoint: options.endpoint ?? 'http://localhost:4318',
       tracesUrl: options.tracesUrl,
       metricsUrl: options.metricsUrl,
+      logsUrl: options.logsUrl,
       headers: options.headers,
       timeoutMs: options.timeoutMs,
       fetch: options.fetch,
@@ -125,12 +134,17 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
 
   const resource = createResourceIR({
     serviceName: options.serviceName,
+    serviceNamespace: options.serviceNamespace,
     serviceVersion: options.serviceVersion,
+    serviceInstanceId: options.serviceInstanceId,
+    commitSha: options.commitSha,
+    sdkLanguage: options.sdkLanguage,
     environment: options.environment,
     attributes: options.resourceAttributes,
   });
 
   const spanQueue: SpanExportRecord[] = [];
+  const logQueue: CorrelatedLogRecord[] = [];
   let downgradedToJson = false;
   let exportedSpans = 0;
   let exportedBatches = 0;
@@ -219,7 +233,7 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
   }
 
   async function flushQueue(timeoutMs = options.timeoutMs ?? 10_000): Promise<void> {
-    if (spanQueue.length === 0) return;
+    if (spanQueue.length === 0 && logQueue.length === 0) return;
 
     const controller = new AbortController();
     const timer = setTimeout(() => {
@@ -238,6 +252,15 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
         if (ok) {
           exportedSpans += slice.length;
         }
+      }
+      while (logQueue.length > 0 && !controller.signal.aborted) {
+        const slice = logQueue.splice(0, maxBatchSize);
+        const batch = mapLogRecordsToBatchIR(slice, resource);
+        await sendEncoded(
+          'logs',
+          (codec) => (codec.encodeLogs ? codec.encodeLogs(batch) : otlpJsonCodec.encodeLogs!(batch)),
+          controller.signal,
+        );
       }
     } finally {
       clearTimeout(timer);
@@ -259,6 +282,13 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
       spanQueue.push(span);
     },
 
+    onLog(record: CorrelatedLogRecord): void {
+      if (closed || logQueue.length >= maxQueueSize) {
+        return;
+      }
+      logQueue.push(record);
+    },
+
     async exportMetrics(
       snapshot: TelemetrySnapshot,
       exemplars?: readonly ExemplarRecord[],
@@ -266,6 +296,17 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
       const batch = mapTelemetrySnapshotToMetricBatchIR(snapshot, resource, { exemplars });
       const controller = new AbortController();
       return sendEncoded('metrics', (codec) => codec.encodeMetrics(batch), controller.signal);
+    },
+
+    async exportLogs(records: readonly CorrelatedLogRecord[]): Promise<boolean> {
+      if (records.length === 0) return true;
+      const batch = mapLogRecordsToBatchIR(records, resource);
+      const controller = new AbortController();
+      return sendEncoded(
+        'logs',
+        (codec) => (codec.encodeLogs ? codec.encodeLogs(batch) : otlpJsonCodec.encodeLogs!(batch)),
+        controller.signal,
+      );
     },
 
     flush: flushQueue,

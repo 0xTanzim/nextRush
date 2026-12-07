@@ -1399,6 +1399,9 @@ importers:
       '@nextrush/helmet':
         specifier: workspace:*
         version: link:../middleware/helmet
+      '@nextrush/telemetry':
+        specifier: workspace:*
+        version: link:../telemetry
       tsdown:
         specifier: catalog:tooling
         version: 0.23.7(tsx@4.23.15)(typescript@7.0.2)

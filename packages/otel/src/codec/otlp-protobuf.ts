@@ -4,6 +4,8 @@ import {
   type ExemplarIR,
   type HistogramDataPointIR,
   type KeyValueIR,
+  type LogBatchIR,
+  type LogRecordIR,
   type MetricBatchIR,
   type MetricIR,
   type NumberDataPointIR,
@@ -121,6 +123,29 @@ function writeSpan(w: ProtoWriter, fieldNumber: number, span: SpanIR): void {
       if (ev.attributes !== undefined) {
         for (const attr of ev.attributes) {
           writeKeyValue(w, 3, attr);
+        }
+      }
+      w.endMessage();
+    }
+  }
+  if (span.droppedEventsCount !== undefined && span.droppedEventsCount > 0) {
+    w.writeUint32(12, span.droppedEventsCount);
+  }
+  if (span.links !== undefined) {
+    for (const lk of span.links) {
+      w.beginMessage(14);
+      if (lk.traceId.length === 32) {
+        w.writeHexBytes(1, lk.traceId, 16);
+      }
+      if (lk.spanId.length === 16) {
+        w.writeHexBytes(2, lk.spanId, 8);
+      }
+      if (lk.traceState !== undefined && lk.traceState.length > 0) {
+        w.writeString(3, lk.traceState);
+      }
+      if (lk.attributes !== undefined) {
+        for (const attr of lk.attributes) {
+          writeKeyValue(w, 4, attr);
         }
       }
       w.endMessage();
@@ -246,6 +271,38 @@ function writeMetric(w: ProtoWriter, fieldNumber: number, metric: MetricIR): voi
   w.endMessage();
 }
 
+function writeLogRecord(w: ProtoWriter, fieldNumber: number, log: LogRecordIR): void {
+  w.beginMessage(fieldNumber);
+  w.writeFixed64(1, log.timeUnixNano);
+  if (log.severityNumber !== undefined && log.severityNumber > 0) {
+    w.writeUint32(2, log.severityNumber);
+  }
+  if (log.severityText !== undefined && log.severityText.length > 0) {
+    w.writeString(3, log.severityText);
+  }
+  w.beginMessage(5);
+  if (typeof log.body === 'string') {
+    w.writeString(1, log.body);
+  } else if (typeof log.body === 'boolean') {
+    w.writeBool(2, log.body);
+  } else {
+    w.writeDouble(4, log.body);
+  }
+  w.endMessage();
+  if (log.attributes !== undefined) {
+    for (const attr of log.attributes) {
+      writeKeyValue(w, 6, attr);
+    }
+  }
+  if (log.traceId !== undefined && log.traceId.length === 32) {
+    w.writeHexBytes(9, log.traceId, 16);
+  }
+  if (log.spanId !== undefined && log.spanId.length === 16) {
+    w.writeHexBytes(10, log.spanId, 8);
+  }
+  w.endMessage();
+}
+
 export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWireCodec {
   const contentType = 'application/x-protobuf';
 
@@ -301,6 +358,31 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
         writeScope(w, 1, batch.scope);
         for (const metric of batch.metrics) {
           writeMetric(w, 2, metric);
+        }
+        if (batch.scope.schemaUrl !== undefined) {
+          w.writeString(3, batch.scope.schemaUrl);
+        }
+        w.endMessage();
+        if (batch.resource.schemaUrl !== undefined) {
+          w.writeString(3, batch.resource.schemaUrl);
+        }
+        w.endMessage();
+        return finalize(w);
+      } catch (err) {
+        pool.release(w);
+        throw err;
+      }
+    },
+
+    encodeLogs(batch: LogBatchIR): EncodedPayload {
+      const w = pool.acquire();
+      try {
+        w.beginMessage(1);
+        writeResource(w, 1, batch.resource);
+        w.beginMessage(2);
+        writeScope(w, 1, batch.scope);
+        for (const log of batch.logs) {
+          writeLogRecord(w, 2, log);
         }
         if (batch.scope.schemaUrl !== undefined) {
           w.writeString(3, batch.scope.schemaUrl);

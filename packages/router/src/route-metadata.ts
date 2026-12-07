@@ -24,6 +24,7 @@ export function mergeContributions(
     if (c.deprecated !== undefined) meta.deprecated = c.deprecated;
     if (c.visibility !== undefined) meta.visibility = c.visibility;
     if (c.tags !== undefined) meta.tags = c.tags;
+    if (c.trace !== undefined) meta.trace = c.trace;
     if (c.acceptQuery !== undefined) {
       const merged = meta.acceptQuery ? [...meta.acceptQuery] : [];
       for (const mediaType of c.acceptQuery) {

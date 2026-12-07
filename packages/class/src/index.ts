@@ -112,13 +112,19 @@ export {
 export {
   Metric,
   METRIC_METADATA_KEY,
+  NoTrace,
+  NO_TRACE_METADATA_KEY,
   Span,
   SPAN_METADATA_KEY,
+  getProviderTelemetryMetadata,
+  type MethodTelemetryMeta,
   type MetricDecoratorOptions,
   type MetricMetadata,
+  type ProviderTelemetryMeta,
   type SpanDecoratorOptions,
   type SpanMetadata,
 } from './telemetry-decorators.js';
+export type { TraceServicesOption } from './provider-tracing.js';
 export { ROUTE_CONTEXT, ROUTE_METADATA } from './types.js';
 
 export type {

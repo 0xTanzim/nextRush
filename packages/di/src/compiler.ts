@@ -319,6 +319,24 @@ export function compileContainerGraph(
       );
     }
 
+    const visitor = options.instanceVisitor;
+    if (visitor !== undefined) {
+      const meta = {
+        token,
+        scope: scopeKind,
+        providerKind: ('useClass' in record.provider
+          ? 'class'
+          : 'useFactory' in record.provider
+            ? 'factory'
+            : 'value') as 'class' | 'factory' | 'value',
+        ...('useClass' in record.provider ? { target: record.provider.useClass } : {}),
+      };
+      if (visitor.match === undefined || visitor.match(meta)) {
+        const innerFactory = rawFactory;
+        rawFactory = (slots, ctxValue) => visitor.visit(innerFactory(slots, ctxValue), meta);
+      }
+    }
+
     if (scopeKind === 'singleton') {
       resolvingSingletonChain.push(token);
       let instance: unknown;
@@ -380,6 +398,7 @@ export function compileContainerGraph(
     emptySlotsFactory: EMPTY_SLOTS_FACTORY,
     noopDispose: NOOP_DISPOSE,
     onDisposalError: options.onDisposalError,
+    instanceVisitor: options.instanceVisitor,
     buildSlotCreator,
     wrapSlotMemo,
   };

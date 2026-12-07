@@ -9,7 +9,7 @@ import { HdrHistogram } from './hdr-histogram';
 import { DEFAULT_HISTOGRAM_BOUNDS_MS, HistogramBank } from './histogram-bank';
 import { createRedactor } from './redactor';
 import { createSampler } from './sampler';
-import { buildSpanRecord, executeWithSpan, type ActiveSpanContextRef } from './span-record';
+import { buildSpanRecord, executeWithSpan, executeWithSpanSync, type ActiveSpanContextRef } from './span-record';
 import { formatTimingMs, sanitizeTimingMetricName } from './timing-headers';
 import { createTraceStreamHub } from './trace-stream';
 import {
@@ -22,20 +22,29 @@ import {
   type BoundedCounter,
   type BoundedGauge,
   type BoundedHistogram,
+  type CorrelatedLogRecord,
   type CustomMetricOptions,
   type EndpointAuthOptions,
   type FlushResult,
+  type IgnoreRule,
   type MetricLabels,
+  type ObserveRuntimePatch,
   type PipelineStage,
   type PrometheusFormatOptions,
+  type RequestUserContext,
   type RouteMetricSnapshot,
   type RouteTelemetryMeta,
+  type SpanEventRecord,
+  type SpanExportRecord,
   type SpanOptions,
+  type StageStartOptions,
   type TelemetryInstance,
   type TelemetryObserver,
   type TelemetryOptions,
+  type TelemetrySink,
   type TelemetrySnapshot,
   type TraceContext,
+  type TraceTimelineFrame,
 } from './types';
 import {
   LazyTraceContext,
@@ -71,6 +80,124 @@ try {
   sampledClsStore = undefined;
 }
 
+export const TELEMETRY_INTERNAL_KEY = Symbol.for('nr.telemetryInternal');
+
+let activeSampledTraceCount = 0;
+
+export function isSampledTraceActive(): boolean {
+  if (activeSampledTraceCount === 0) return false;
+  return sampledClsStore?.get()?.sampled === true;
+}
+
+export function getActiveSpanRef(): ActiveSpanContextRef | undefined {
+  if (activeSampledTraceCount === 0) return undefined;
+  return sampledClsStore?.get();
+}
+
+export function getAmbientObserveHandle(): unknown {
+  if (activeSampledTraceCount === 0) return undefined;
+  return sampledClsStore?.get()?.observeHandle;
+}
+
+export function incrementSampledTraceCount(): void {
+  activeSampledTraceCount += 1;
+}
+
+export function decrementSampledTraceCount(): void {
+  if (activeSampledTraceCount > 0) {
+    activeSampledTraceCount -= 1;
+  }
+}
+
+export function runInAmbientSpanContext<R>(ref: ActiveSpanContextRef, fn: () => R): R {
+  if (sampledClsStore === undefined) return fn();
+  return sampledClsStore.run(ref, fn);
+}
+
+export function computeErrorFingerprint(error: unknown, routePattern = ''): string {
+  const name = error instanceof Error ? error.name : typeof error;
+  const msg = error instanceof Error ? error.message : String(error);
+  const firstFrame =
+    error instanceof Error && typeof error.stack === 'string'
+      ? (error.stack.split('\n')[1]?.trim() ?? '')
+      : '';
+  const input = `${name}|${routePattern}|${msg.slice(0, 120)}|${firstFrame.slice(0, 120)}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `err_${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function hashUserIdSync(userId: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < userId.length; i++) {
+    const ch = userId.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193);
+    h2 = Math.imul(h2 ^ ch, 0x85ebca6b);
+  }
+  return `usr_${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function compileIgnoreMatcher(
+  rules: readonly IgnoreRule[] | undefined,
+): ((ctx: Context) => boolean) | undefined {
+  if (!rules || rules.length === 0) return undefined;
+  const exactPaths = new Set<string>();
+  const prefixes: string[] = [];
+  const regexes: RegExp[] = [];
+  const predicates: ((ctx: Context) => boolean)[] = [];
+
+  for (const rule of rules) {
+    if (typeof rule === 'string') {
+      if (rule.endsWith('*')) {
+        prefixes.push(rule.slice(0, -1));
+      } else {
+        exactPaths.add(rule);
+      }
+    } else if (rule instanceof RegExp) {
+      regexes.push(rule);
+    } else if (typeof rule === 'function') {
+      predicates.push(rule);
+    }
+  }
+
+  return (ctx: Context): boolean => {
+    const p = ctx.path;
+    if (exactPaths.has(p)) return true;
+    for (const prefix of prefixes) {
+      if (p.startsWith(prefix)) return true;
+    }
+    for (const re of regexes) {
+      if (re.test(p)) return true;
+    }
+    for (const pred of predicates) {
+      try {
+        if (pred(ctx)) return true;
+      } catch {
+        continue;
+      }
+    }
+    return false;
+  };
+}
+
+export interface TelemetryInternalApi {
+  addSink(sink: TelemetrySink): void;
+  setObserveHandle(handle: unknown): void;
+  configure(patch: ObserveRuntimePatch): void;
+  withSpanSync<T>(name: string, fn: (span: ActiveSpan) => T, options?: SpanOptions): T;
+  emitLog(record: CorrelatedLogRecord): void;
+  setUserContext(ctxData: RequestUserContext): void;
+  captureError(error: unknown, tags?: Readonly<Record<string, string | number | boolean>>): string;
+  getRecentTraces(limit?: number): readonly TraceTimelineFrame[];
+  getTraceById(traceId: string): TraceTimelineFrame | undefined;
+  recentTracesHandler(authOptions?: EndpointAuthOptions): RouteHandler;
+  traceByIdHandler(authOptions?: EndpointAuthOptions): RouteHandler;
+}
+
 const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
 const TELEMETRY_FLUSH_KEY = Symbol.for('nr.telemetryFlush');
@@ -84,6 +211,8 @@ interface StageToken {
   readonly startMs: number;
   readonly spanId: string;
   readonly parentSpanId: string;
+  readonly kind: 'INTERNAL' | 'SERVER' | 'CLIENT';
+  readonly attributes?: Readonly<Record<string, string | number | boolean>>;
 }
 
 interface RequestToken {
@@ -99,6 +228,17 @@ interface RequestToken {
   ttftMs: number | undefined;
   streamTokens: number;
   ended: boolean;
+  ignored: boolean;
+  sampledTracked: boolean;
+  spanCount: number;
+  childDurationMs: number;
+  dbSpanCount: number;
+  httpSpanCount: number;
+  slowestSpanName: string | undefined;
+  slowestSpanMs: number;
+  childNameCounts: Map<string, number> | undefined;
+  stageTimings: Record<string, number> | undefined;
+  userContext: RequestUserContext | undefined;
   activeSpanIds: string[] | undefined;
 }
 
@@ -187,14 +327,25 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   const gauges = new Map<string, Map<string, GaugeEntry>>();
   const customHistograms = new Map<string, Map<string, HistogramEntry>>();
 
-  const sinks = options.sinks ?? [];
+  const sinks = options.sinks ? [...options.sinks] : [];
   const sampler = createSampler({
     ...options.sampling,
     environment: options.environment,
     nowMs: monotonicNowMs,
   });
   const redactor = createRedactor(options.redaction);
-  const traceStream = createTraceStreamHub({ redactor });
+  const traceStream = createTraceStreamHub({
+    redactor,
+    replayBufferSize: options.replayBufferSize,
+  });
+  const ignoreMatcher = compileIgnoreMatcher(options.ignore);
+  const maxSpansPerTrace = Math.max(1, Math.floor(options.limits?.maxSpansPerTrace ?? 128));
+  const maxEventsPerSpan = Math.max(1, Math.floor(options.limits?.maxEventsPerSpan ?? 32));
+  const maxAttributesPerSpan = Math.max(1, Math.floor(options.limits?.maxAttributesPerSpan ?? 64));
+  const wideEventsMode = options.wideEvents ?? 'sampled';
+  const hashUserId = options.redaction?.hashUserId === true;
+  let observeHandleRef: unknown;
+  const activeTokensByTraceId = new Map<string, RequestToken>();
   const captureCpuTime = options.sampling?.captureSampledCpuTime === true;
   const readCpuTimeUs = options.sampling?.readCpuTimeUs;
   const startWallMs = Date.now();
@@ -236,6 +387,50 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
   let nextStageSpanSeq = 1;
 
+  const emitLogRecord = (record: CorrelatedLogRecord): void => {
+    for (const sink of sinks) {
+      try {
+        sink.onLog?.(record);
+      } catch {
+        droppedSpans += 1;
+      }
+    }
+  };
+
+  const trackChildSpan = (
+    token: RequestToken | undefined,
+    spanName: string,
+    stage: string | undefined,
+    durationMs: number,
+    kind: 'SERVER' | 'CLIENT' | 'INTERNAL',
+  ): void => {
+    if (!token) return;
+    token.spanCount += 1;
+    token.childDurationMs += durationMs;
+    if (
+      kind === 'CLIENT' ||
+      spanName.startsWith('GET ') ||
+      spanName.startsWith('POST ') ||
+      spanName.startsWith('PUT ') ||
+      spanName.startsWith('DELETE ')
+    ) {
+      token.httpSpanCount += 1;
+    }
+    if (spanName.startsWith('db.') || spanName.includes('Repository.') || spanName.includes('Repo.')) {
+      token.dbSpanCount += 1;
+    }
+    if (durationMs > token.slowestSpanMs) {
+      token.slowestSpanMs = durationMs;
+      token.slowestSpanName = spanName;
+    }
+    if (stage !== undefined) {
+      const timings = (token.stageTimings ??= {});
+      timings[stage] = Math.round(((timings[stage] ?? 0) + durationMs) * 100) / 100;
+    }
+    const counts: Map<string, number> = (token.childNameCounts ??= new Map<string, number>());
+    counts.set(spanName, (counts.get(spanName) ?? 0) + 1);
+  };
+
   const finalizeRequest = (
     token: RequestToken,
     statusCode: number,
@@ -247,12 +442,22 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     if (token.ended) return;
     token.ended = true;
     inFlight = Math.max(0, inFlight - 1);
+    if (token.sampledTracked) {
+      token.sampledTracked = false;
+      decrementSampledTraceCount();
+      activeTokensByTraceId.delete(token.traceCtx.traceId);
+    }
 
     const durationMs = Math.max(0, monotonicNowMs() - token.startMs);
     const sIdx = statusClassIndex(statusCode, aborted);
     const tIdx = token.tier === 'default' ? 0 : (tierIndexMap.get(token.tier) ?? 0);
     const slot = slotIndexFor(token.routeId, sIdx, tIdx);
     const isError = statusCode >= 500 || aborted || error !== undefined;
+
+    if (token.ignored) {
+      return;
+    }
+
     const fastUnsampled =
       !token.traceCtx.sampled &&
       !isError &&
@@ -276,17 +481,29 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     }
     hdr?.recordMs(durationMs);
 
-    if (decision.sampled && (sinks.length > 0 || traceStream.clientCount > 0)) {
+    const shouldEmitWideEvent =
+      wideEventsMode === 'all' ||
+      (wideEventsMode === 'sampled' && decision.sampled) ||
+      (wideEventsMode === 'errors' && isError);
+
+    if ((decision.sampled || shouldEmitWideEvent) && (sinks.length > 0 || traceStream.clientCount > 0 || decision.sampled)) {
       const attrs: Record<string, string | number | boolean> = {
+        'nextrush.schema.version': '1',
+        'http.request.method': token.ctx.method,
         'http.route': token.routePattern,
         'http.response.status_code': statusCode,
         'nextrush.sampling.reason': decision.reason,
       };
+      if (reqBytes > 0) attrs['http.request.body.size'] = reqBytes;
+      if (resBytes > 0) attrs['http.response.body.size'] = resBytes;
       if (token.ttftMs !== undefined) {
         attrs['nextrush.stream.ttft_ms'] = token.ttftMs;
       }
       if (token.streamTokens > 0) {
         attrs['nextrush.stream.tokens'] = token.streamTokens;
+        if (durationMs > 0) {
+          attrs['nextrush.stream.tokens_per_sec'] = Math.round((token.streamTokens / (durationMs / 1000)) * 100) / 100;
+        }
       }
       if (token.cpuStartUs !== undefined) {
         const cpuEndUs = readCpuTimeUs?.();
@@ -294,24 +511,107 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           attrs['thread.cpu_time_us'] = Math.round(cpuEndUs - token.cpuStartUs);
         }
       }
-      if (error !== undefined) {
-        attrs['exception.message'] =
-          error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown error';
+
+      const selfTimeMs = Math.max(0, Math.round((durationMs - token.childDurationMs) * 100) / 100);
+      let nPlusOne = false;
+      if (token.childNameCounts !== undefined) {
+        for (const count of token.childNameCounts.values()) {
+          if (count >= 5) {
+            nPlusOne = true;
+            break;
+          }
+        }
       }
-      const span = buildSpanRecord({
-        traceId: token.traceCtx.traceId,
-        spanId: token.traceCtx.spanId,
-        parentSpanId: token.traceCtx.parentSpanId,
-        name: token.routePattern,
-        kind: 'SERVER',
-        startTimeMs: token.wallStartMs > 0 ? token.wallStartMs : Math.max(0, Date.now() - durationMs),
-        durationMs,
-        statusCode,
-        error: isError,
-        attributes: attrs,
-        redactor,
-      });
-      emitSpan(span);
+      if (decision.sampled) {
+        attrs['nextrush.diag.self_time_ms'] = selfTimeMs;
+        attrs['nextrush.diag.span_count'] = token.spanCount + 1;
+        attrs['nextrush.diag.db_span_count'] = token.dbSpanCount;
+        attrs['nextrush.diag.http_span_count'] = token.httpSpanCount;
+        if (token.slowestSpanName !== undefined) {
+          attrs['nextrush.diag.slowest_span'] = token.slowestSpanName;
+          attrs['nextrush.diag.slowest_span_ms'] = Math.round(token.slowestSpanMs * 100) / 100;
+        }
+        if (nPlusOne) {
+          attrs['nextrush.diag.n_plus_one'] = true;
+        }
+        if (token.stageTimings !== undefined) {
+          attrs['nextrush.diag.stage_timings'] = JSON.stringify(token.stageTimings);
+        }
+      }
+
+      if (token.userContext !== undefined) {
+        if (token.userContext.userId !== undefined) {
+          attrs['enduser.id'] = hashUserId ? hashUserIdSync(token.userContext.userId) : token.userContext.userId;
+        }
+        if (token.userContext.tenantId !== undefined) {
+          attrs['nextrush.tenant.id'] = token.userContext.tenantId;
+        }
+        if (token.userContext.tier !== undefined) {
+          attrs['nextrush.tenant.tier'] = token.userContext.tier;
+        }
+        if (token.userContext.attributes !== undefined) {
+          for (const [k, v] of Object.entries(token.userContext.attributes)) {
+            attrs[k] = v;
+          }
+        }
+      }
+
+      const events: SpanEventRecord[] = [];
+      if (error !== undefined) {
+        const errType = error instanceof Error ? error.name : typeof error;
+        const errMsg = error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown error';
+        const fp = computeErrorFingerprint(error, token.routePattern);
+        attrs['error.type'] = errType;
+        attrs['error.handled'] = false;
+        attrs['nextrush.error.fingerprint'] = fp;
+        attrs['exception.message'] = errMsg;
+        events.push({
+          name: 'exception',
+          timeMs: Date.now(),
+          attributes: {
+            'exception.type': errType,
+            'exception.message': errMsg,
+            ...(error instanceof Error && error.stack ? { 'exception.stacktrace': error.stack } : {}),
+          },
+        });
+      }
+
+      if (decision.sampled) {
+        const span = buildSpanRecord({
+          traceId: token.traceCtx.traceId,
+          spanId: token.traceCtx.spanId,
+          parentSpanId: token.traceCtx.parentSpanId,
+          traceState: token.traceCtx.traceState,
+          name: token.routePattern,
+          kind: 'SERVER',
+          startTimeMs: token.wallStartMs > 0 ? token.wallStartMs : Math.max(0, Date.now() - durationMs),
+          durationMs,
+          statusCode,
+          error: isError,
+          attributes: attrs,
+          events,
+          redactor,
+        });
+        emitSpan(span);
+      }
+
+      if (shouldEmitWideEvent && sinks.length > 0) {
+        const redactedAttrs = redactor.redactAttributes(attrs) ?? {};
+        emitLogRecord({
+          timeMs: Date.now(),
+          severityNumber: isError ? 17 : 9,
+          severityText: isError ? 'ERROR' : 'INFO',
+          body: 'nextrush.event.v1',
+          traceId: token.traceCtx.traceId,
+          spanId: token.traceCtx.spanId,
+          traceFlags: token.traceCtx.traceFlags,
+          attributes: {
+            ...redactedAttrs,
+            'nextrush.event.schema': 'nextrush.event.v1',
+            duration_ms: Math.round(durationMs * 100) / 100,
+          },
+        });
+      }
     }
   };
 
@@ -319,22 +619,24 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     onRequestStart(ctx: Context, startNs: number): RequestToken {
       inFlight += 1;
       const startMs = startNs > 0 ? startNs * 1e-6 : monotonicNowMs();
-      const tier = hasTierResolver ? resolveTierName(ctx) : 'default';
-      const traceparentHeader = ctx.get('traceparent');
+      const ignored = ignoreMatcher?.(ctx) === true;
+      const tier = !ignored && hasTierResolver ? resolveTierName(ctx) : 'default';
+      const traceparentHeader = ignored ? undefined : ctx.get('traceparent');
       const parsed = traceparentHeader !== undefined ? parseTraceparent(traceparentHeader) : undefined;
-      const headDecision = sampler.shouldSampleHead(
-        parsed === undefined
-          ? UNSAMPLED_HEAD_PROBE
-          : ({ sampled: parsed.sampled, parentSpanId: parsed.parentId } as TraceContext),
-        tier !== 'default' ? tier : undefined,
-      );
+      const headDecision = ignored
+        ? DROPPED_TAIL_DECISION
+        : sampler.shouldSampleHead(
+            parsed === undefined
+              ? UNSAMPLED_HEAD_PROBE
+              : ({ sampled: parsed.sampled, parentSpanId: parsed.parentId, traceId: parsed.traceId } as TraceContext),
+            tier !== 'default' ? tier : undefined,
+          );
       const wallStartMs = headDecision.sampled ? Date.now() : 0;
-      const baggage = acceptBaggage
-        ? parseBaggage(ctx.get('baggage'), options.baggage, ctx)
-        : undefined;
+      const baggage =
+        !ignored && acceptBaggage ? parseBaggage(ctx.get('baggage'), options.baggage, ctx) : undefined;
 
       let traceCtx: TraceContext;
-      if (!headDecision.sampled && !exposeTraceIdHeader && parsed === undefined && baggage === undefined) {
+      if (ignored || (!headDecision.sampled && !exposeTraceIdHeader && parsed === undefined && baggage === undefined)) {
         traceCtx = new LazyTraceContext(0, false);
       } else {
         const traceState =
@@ -356,13 +658,13 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       }
       setTraceContext(ctx, traceCtx);
 
-      if (exposeTraceIdHeader) {
+      if (exposeTraceIdHeader && !ignored) {
         ctx.set('X-Trace-Id', traceCtx.traceId);
       }
 
       const cpuStartUs = traceCtx.sampled && captureCpuTime ? readCpuTimeUs?.() : undefined;
 
-      return {
+      const token: RequestToken = {
         ctx,
         startMs,
         wallStartMs,
@@ -375,8 +677,25 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         ttftMs: undefined,
         streamTokens: 0,
         ended: false,
+        ignored,
+        sampledTracked: false,
+        spanCount: 0,
+        childDurationMs: 0,
+        dbSpanCount: 0,
+        httpSpanCount: 0,
+        slowestSpanName: undefined,
+        slowestSpanMs: 0,
+        childNameCounts: undefined,
+        stageTimings: undefined,
+        userContext: undefined,
         activeSpanIds: undefined,
       };
+      if (traceCtx.sampled && !ignored) {
+        token.sampledTracked = true;
+        incrementSampledTraceCount();
+        activeTokensByTraceId.set(traceCtx.traceId, token);
+      }
+      return token;
     },
 
     onRouteMatched(
@@ -420,10 +739,18 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       }
     },
 
-    onStageStart(rawToken: unknown, stage: PipelineStage, name: string): StageToken | undefined {
+    onStageStart(
+      rawToken: unknown,
+      stage: PipelineStage,
+      name: string,
+      stageOpts?: StageStartOptions,
+    ): StageToken | undefined {
       const token = rawToken as RequestToken | undefined;
-      if (!token || !token.traceCtx.sampled) return undefined;
-      if (sinks.length === 0 && traceStream.clientCount === 0) return undefined;
+      if (!token || !token.traceCtx.sampled || token.ignored) return undefined;
+      if (token.spanCount >= maxSpansPerTrace) {
+        droppedSpans += 1;
+        return undefined;
+      }
       const stack = (token.activeSpanIds ??= []);
       const parentSpanId = stack.length > 0 ? (stack[stack.length - 1] ?? token.traceCtx.spanId) : token.traceCtx.spanId;
       const seqHex = ((nextStageSpanSeq++) >>> 0).toString(16).padStart(8, '0');
@@ -435,13 +762,15 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         startMs: monotonicNowMs(),
         spanId,
         parentSpanId,
+        kind: stageOpts?.kind ?? 'INTERNAL',
+        attributes: stageOpts?.attributes,
       };
     },
 
     onStageEnd(rawToken: unknown, rawStageToken: unknown, error?: unknown): void {
       const token = rawToken as RequestToken | undefined;
       const stageToken = rawStageToken as StageToken | undefined;
-      if (!token || !stageToken || !token.traceCtx.sampled) return;
+      if (!token || !stageToken || !token.traceCtx.sampled || token.ignored) return;
       const stack = token.activeSpanIds;
       if (stack !== undefined && stack.length > 0) {
         if (stack[stack.length - 1] === stageToken.spanId) {
@@ -451,12 +780,15 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           if (idx !== -1) stack.splice(idx, 1);
         }
       }
-      if (sinks.length === 0 && traceStream.clientCount === 0) return;
       const durationMs = Math.max(0, monotonicNowMs() - stageToken.startMs);
+      const fullName = `${stageToken.stage}:${stageToken.name}`;
+      trackChildSpan(token, fullName, stageToken.stage, durationMs, stageToken.kind);
       const attrs: Record<string, string | number | boolean> = {
+        ...(stageToken.attributes ?? {}),
         'nextrush.stage': stageToken.stage,
       };
       if (error !== undefined) {
+        attrs['error.type'] = error instanceof Error ? error.name : typeof error;
         attrs['exception.message'] =
           error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown error';
       }
@@ -464,8 +796,9 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         traceId: token.traceCtx.traceId,
         spanId: stageToken.spanId,
         parentSpanId: stageToken.parentSpanId,
-        name: `${stageToken.stage}:${stageToken.name}`,
-        kind: 'INTERNAL',
+        traceState: token.traceCtx.traceState,
+        name: fullName,
+        kind: stageToken.kind,
         startTimeMs: Date.now() - durationMs,
         durationMs,
         statusCode: error !== undefined ? 500 : 200,
@@ -474,6 +807,20 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         redactor,
       });
       emitSpan(span);
+    },
+
+    onMetricRecord(
+      name: string,
+      value: number,
+      kind: 'counter' | 'histogram',
+      labels?: Readonly<Record<string, string | number | boolean>>,
+      meta?: { readonly unit?: string; readonly description?: string },
+    ): void {
+      if (kind === 'counter') {
+        instance.counter(name, meta).inc(value, labels);
+      } else {
+        instance.histogram(name, meta).observe(value, labels);
+      }
     },
 
     onStreamFirstToken(rawToken: unknown, ttftMs: number): void {
@@ -516,7 +863,9 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         traceId: token.traceCtx.traceId,
         spanId: token.traceCtx.spanId,
         sampled: true,
+        ...(token.traceCtx.traceState !== undefined ? { traceState: token.traceCtx.traceState } : {}),
         activeSpanIds: stack,
+        ...(observeHandleRef !== undefined ? { observeHandle: observeHandleRef } : {}),
       },
       run,
     );
@@ -842,8 +1191,137 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     },
   };
 
+  const makeWithSpanRuntime = () => ({
+    sinks,
+    redactor,
+    nowMs: monotonicNowMs,
+    captureSampledCpuTime: captureCpuTime,
+    readCpuTimeUs,
+    maxEventsPerSpan,
+    maxAttributesPerSpan,
+    onSpan: (span: SpanExportRecord) => {
+      const activeTok = activeTokensByTraceId.get(span.traceId);
+      if (activeTok !== undefined) {
+        if (activeTok.spanCount >= maxSpansPerTrace) {
+          droppedSpans += 1;
+          return;
+        }
+        trackChildSpan(activeTok, span.name, undefined, span.durationMs, span.kind);
+      }
+      traceStream.push(span, true);
+    },
+    onDrop: () => {
+      droppedSpans += 1;
+    },
+    getActiveContext: () => sampledClsStore?.get(),
+    runWithActiveSpan: <R>(ref: ActiveSpanContextRef, run: () => R): R =>
+      sampledClsStore !== undefined ? sampledClsStore.run(ref, run) : run(),
+  });
+
+  const internalApi: TelemetryInternalApi = {
+    addSink(sink: TelemetrySink): void {
+      sinks.push(sink);
+    },
+    setObserveHandle(handle: unknown): void {
+      observeHandleRef = handle;
+    },
+    configure(patch: ObserveRuntimePatch): void {
+      sampler.updateConfig({
+        ratio: patch.sample,
+        slowRequestThresholdMs: patch.slowMs,
+        paused: patch.paused,
+      });
+    },
+    withSpanSync<T>(name: string, fn: (span: ActiveSpan) => T, spanOptions?: SpanOptions): T {
+      return executeWithSpanSync(name, fn, spanOptions, makeWithSpanRuntime());
+    },
+    emitLog(record: CorrelatedLogRecord): void {
+      emitLogRecord(record);
+    },
+    setUserContext(ctxData: RequestUserContext): void {
+      const active = sampledClsStore?.get();
+      if (!active) return;
+      const tok = activeTokensByTraceId.get(active.traceId);
+      if (!tok) return;
+      tok.userContext = {
+        ...tok.userContext,
+        ...ctxData,
+        ...(ctxData.attributes !== undefined || tok.userContext?.attributes !== undefined
+          ? { attributes: { ...(tok.userContext?.attributes ?? {}), ...(ctxData.attributes ?? {}) } }
+          : {}),
+      };
+    },
+    captureError(
+      error: unknown,
+      tags?: Readonly<Record<string, string | number | boolean>>,
+    ): string {
+      const active = sampledClsStore?.get();
+      const tok = active ? activeTokensByTraceId.get(active.traceId) : undefined;
+      const route = tok?.routePattern ?? '';
+      const fp = computeErrorFingerprint(error, route);
+      const errType = error instanceof Error ? error.name : typeof error;
+      const errMsg = error instanceof Error ? error.message : String(error);
+      const now = Date.now();
+      const safeTags = tags ? redactor.redactAttributes(tags) : undefined;
+      const span = buildSpanRecord({
+        traceId: active?.traceId ?? generateTraceId(),
+        spanId: generateSpanId(),
+        parentSpanId:
+          active?.activeSpanIds && active.activeSpanIds.length > 0
+            ? active.activeSpanIds[active.activeSpanIds.length - 1]
+            : active?.spanId,
+        name: `error:${errType}`,
+        kind: 'INTERNAL',
+        startTimeMs: now,
+        durationMs: 0,
+        statusCode: 500,
+        error: true,
+        attributes: {
+          ...(safeTags ?? {}),
+          'error.type': errType,
+          'error.handled': true,
+          'nextrush.error.fingerprint': fp,
+          'exception.message': errMsg,
+        },
+        events: [
+          {
+            name: 'exception',
+            timeMs: now,
+            attributes: {
+              'exception.type': errType,
+              'exception.message': errMsg,
+              ...(error instanceof Error && error.stack ? { 'exception.stacktrace': error.stack } : {}),
+            },
+          },
+        ],
+        redactor,
+      });
+      emitSpan(span);
+      return fp;
+    },
+    getRecentTraces(limit?: number): readonly TraceTimelineFrame[] {
+      return traceStream.getRecentTraces(limit);
+    },
+    getTraceById(traceId: string): TraceTimelineFrame | undefined {
+      return traceStream.getTraceById(traceId);
+    },
+    recentTracesHandler(authOptions?: EndpointAuthOptions): RouteHandler {
+      return traceStream.recentTracesHandler({
+        environment: options.environment,
+        ...authOptions,
+      });
+    },
+    traceByIdHandler(authOptions?: EndpointAuthOptions): RouteHandler {
+      return traceStream.traceByIdHandler({
+        environment: options.environment,
+        ...authOptions,
+      });
+    },
+  };
+
   (observer as unknown as Record<symbol, unknown>)[TELEMETRY_FLUSH_KEY] = () => instance.flush();
   (observer as unknown as Record<symbol, unknown>)[TELEMETRY_COMPILER_KEY] = compileInstrumentedApplicationCallback;
+  (instance as unknown as Record<symbol, unknown>)[TELEMETRY_INTERNAL_KEY] = internalApi;
 
   return instance;
 }

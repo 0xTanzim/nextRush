@@ -19,6 +19,7 @@ import {
   CONTAINER,
   type CompiledRoutePlan,
   type Container,
+  type InstanceVisitor,
   type RouteAllocationPlan,
   type RoutePlanOptions,
   type RouteScopedResolver,
@@ -43,6 +44,7 @@ export interface RoutePlannerContext {
   readonly emptySlotsFactory: () => unknown[];
   readonly noopDispose: () => void;
   readonly onDisposalError?: (error: Error) => void;
+  readonly instanceVisitor?: InstanceVisitor;
   readonly buildSlotCreator: (slotCount: number, uniqueZeroHandle?: boolean) => () => unknown[];
   readonly wrapSlotMemo: (
     token: Token,
@@ -73,6 +75,7 @@ export function compileRoutePlanForGraph(
     emptySlotsFactory,
     noopDispose,
     onDisposalError,
+    instanceVisitor,
     buildSlotCreator,
     wrapSlotMemo,
   } = pctx;
@@ -314,6 +317,22 @@ export function compileRoutePlanForGraph(
           true,
         );
       }
+      if (instanceVisitor !== undefined) {
+        const meta = {
+          token,
+          scope: scopeKind,
+          providerKind: ('useClass' in record.provider
+            ? 'class'
+            : 'useFactory' in record.provider
+              ? 'factory'
+              : 'value') as 'class' | 'factory' | 'value',
+          ...('useClass' in record.provider ? { target: record.provider.useClass } : {}),
+        };
+        if (instanceVisitor.match === undefined || instanceVisitor.match(meta)) {
+          const inner = rawFactory;
+          rawFactory = (slots, ctxValue) => instanceVisitor.visit(inner(slots, ctxValue), meta);
+        }
+      }
       if (scopeKind === 'transient' && isTokenPotentiallyDisposable(record)) {
         rawFactory = wrapTransientDisposable(rawFactory, !('useClass' in record.provider));
       }
@@ -439,6 +458,23 @@ export function compileRoutePlanForGraph(
         true,
         true,
       );
+    }
+
+    if (instanceVisitor !== undefined) {
+      const meta = {
+        token,
+        scope: scopeKind,
+        providerKind: ('useClass' in record.provider
+          ? 'class'
+          : 'useFactory' in record.provider
+            ? 'factory'
+            : 'value') as 'class' | 'factory' | 'value',
+        ...('useClass' in record.provider ? { target: record.provider.useClass } : {}),
+      };
+      if (instanceVisitor.match === undefined || instanceVisitor.match(meta)) {
+        const inner = rawFactory;
+        rawFactory = (slots, ctxValue) => instanceVisitor.visit(inner(slots, ctxValue), meta);
+      }
     }
 
     const localSlot = localSlotIds.get(token);

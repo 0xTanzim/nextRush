@@ -107,7 +107,10 @@ describe('Phase 2: @nextrush/class Telemetry Decorators & 11-Stage Tracing', () 
     expect(names.some((n) => n.startsWith('class.guard:'))).toBe(true);
     expect(names.some((n) => n.startsWith('class.interceptor.before:'))).toBe(true);
     expect(names.some((n) => n === 'handler:orders.getById')).toBe(true);
-    expect(names.some((n) => n === 'handler:metric:orders_get_duration')).toBe(true);
+    const getOneSpan = spans.find((s) => s.name === 'handler:orders.getById');
+    expect(getOneSpan?.attributes?.['orders.version']).toBe(2);
+    expect(getOneSpan?.attributes?.['code.namespace']).toBe('OrdersController');
+    expect(tel.snapshot().customMetrics.histograms.orders_get_duration?.length).toBeGreaterThan(0);
     expect(names.some((n) => n.startsWith('class.interceptor.after:'))).toBe(true);
     expect(names.some((n) => n === 'handler:OrdersController.list')).toBe(true);
     await app.close();
@@ -228,8 +231,7 @@ describe('Phase 2: @nextrush/class Telemetry Decorators & 11-Stage Tracing', () 
 
     const names = spans.map((s) => s.name);
     expect(names).toContain('middleware:customMw');
-    expect(names).toContain('handler:metric:failing_metric');
-    expect(spans.some((s) => s.name === 'handler:metric:failing_metric' && s.statusCode === 500)).toBe(true);
+    expect(tel.snapshot().customMetrics.histograms.failing_metric?.length).toBeGreaterThan(0);
     expect(spans.some((s) => s.name.startsWith('class.guard:') && s.statusCode === 500)).toBe(true);
     expect(spans.some((s) => s.name.startsWith('class.validate:') && s.statusCode === 500)).toBe(true);
     expect(spans.some((s) => s.name.startsWith('class.interceptor.before:') && s.statusCode === 500)).toBe(true);
@@ -322,7 +324,7 @@ describe('Phase 2: @nextrush/class Telemetry Decorators & 11-Stage Tracing', () 
     expect(disposeErrOnFail.status).toBe(500);
 
     const names = spans.map((s) => s.name);
-    expect(names).toContain('class.filter:DisposalController');
+    expect(names).toContain('class.filter:DomainFilter');
     expect(names).toContain('class.onRequestEnd:DisposalController');
     expect(spans.some((s) => s.name === 'class.onRequestEnd:DisposalController' && s.statusCode === 500)).toBe(
       true,

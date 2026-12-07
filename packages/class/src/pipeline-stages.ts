@@ -54,6 +54,7 @@ export type CompiledInterceptor = (
 ) => unknown;
 
 export interface CompiledGuardEntry {
+  readonly name: string;
   readonly fn: CompiledGuard;
   readonly singleton?: CanActivate;
   readonly resolver?: RouteScopedResolver<CanActivate>;
@@ -61,12 +62,14 @@ export interface CompiledGuardEntry {
 }
 
 export interface CompiledInterceptorEntry {
+  readonly name: string;
   readonly fn: CompiledInterceptor;
   readonly singleton?: Interceptor;
   readonly needsSlots: boolean;
 }
 
 export interface CompiledFilter {
+  readonly name: string;
   readonly catchTypes: readonly ErrorConstructor[];
   readonly invoke: (error: unknown, ctx: RouteContext, slots?: unknown[]) => unknown;
   readonly needsSlots: boolean;
@@ -98,23 +101,31 @@ export function compileGuards(
   compiled: CompiledContainer,
   plan: CompiledRoutePlan,
 ): CompiledGuardEntry[] {
-  return rawGuards.map((g): CompiledGuardEntry => {
+  return rawGuards.map((g, idx): CompiledGuardEntry => {
     if (isGuardClass(g)) {
+      const name = g.name || `guard#${String(idx)}`;
       if (compiled.effectiveScopeOf(g) === 'singleton') {
         const inst = compiled.getSingleton<CanActivate>(g);
-        return { fn: (guardCtx) => inst.canActivate(guardCtx), singleton: inst, needsSlots: false };
+        return { name, fn: (guardCtx) => inst.canActivate(guardCtx), singleton: inst, needsSlots: false };
       }
       const resolver = plan.getResolver<CanActivate>(g);
       return {
+        name,
         fn: (guardCtx, slots, ctx) => resolver(slots, ctx).canActivate(guardCtx),
         resolver,
         needsSlots: true,
       };
     }
     if (typeof g === 'function') {
-      return { fn: g, needsSlots: false };
+      return { name: g.name || `guard#${String(idx)}`, fn: g, needsSlots: false };
     }
-    return { fn: (guardCtx) => g.canActivate(guardCtx), singleton: g, needsSlots: false };
+    const instName = g.constructor?.name;
+    return {
+      name: instName && instName !== 'Object' ? instName : `guard#${String(idx)}`,
+      fn: (guardCtx) => g.canActivate(guardCtx),
+      singleton: g,
+      needsSlots: false,
+    };
   });
 }
 
@@ -123,22 +134,30 @@ export function compileInterceptors(
   compiled: CompiledContainer,
   plan: CompiledRoutePlan,
 ): CompiledInterceptorEntry[] {
-  return rawInterceptors.map((ic): CompiledInterceptorEntry => {
+  return rawInterceptors.map((ic, idx): CompiledInterceptorEntry => {
     if (isInterceptorClass(ic)) {
+      const name = ic.name || `interceptor#${String(idx)}`;
       if (compiled.effectiveScopeOf(ic) === 'singleton') {
         const inst = compiled.getSingleton<Interceptor>(ic);
-        return { fn: (ctx, next) => inst.intercept(ctx, next), singleton: inst, needsSlots: false };
+        return { name, fn: (ctx, next) => inst.intercept(ctx, next), singleton: inst, needsSlots: false };
       }
       const resolver = plan.getResolver<Interceptor>(ic);
       return {
+        name,
         fn: (ctx, next, slots) => resolver(slots, ctx).intercept(ctx, next),
         needsSlots: true,
       };
     }
     if (typeof ic === 'function') {
-      return { fn: ic, needsSlots: false };
+      return { name: ic.name || `interceptor#${String(idx)}`, fn: ic, needsSlots: false };
     }
-    return { fn: (ctx, next) => ic.intercept(ctx, next), singleton: ic, needsSlots: false };
+    const instName = ic.constructor?.name;
+    return {
+      name: instName && instName !== 'Object' ? instName : `interceptor#${String(idx)}`,
+      fn: (ctx, next) => ic.intercept(ctx, next),
+      singleton: ic,
+      needsSlots: false,
+    };
   });
 }
 
@@ -147,21 +166,25 @@ export function compileFilters(
   compiled: CompiledContainer,
   plan: CompiledRoutePlan,
 ): CompiledFilter[] {
-  return rawFilters.map((f): CompiledFilter => {
+  return rawFilters.map((f, idx): CompiledFilter => {
     if (isFilterClass(f)) {
+      const name = f.name || `filter#${String(idx)}`;
       const catchTypes = getCatchErrors(f);
       if (compiled.effectiveScopeOf(f) === 'singleton') {
         const inst = compiled.getSingleton<ExceptionFilter>(f);
-        return { catchTypes, invoke: (err, ctx) => inst.catch(err, ctx), needsSlots: false };
+        return { name, catchTypes, invoke: (err, ctx) => inst.catch(err, ctx), needsSlots: false };
       }
       const resolver = plan.getResolver<ExceptionFilter>(f);
       return {
+        name,
         catchTypes,
         invoke: (err, ctx, slots) => resolver(slots, ctx).catch(err, ctx),
         needsSlots: true,
       };
     }
+    const instName = f.constructor?.name;
     return {
+      name: instName && instName !== 'Object' ? instName : `filter#${String(idx)}`,
       catchTypes: getCatchErrors(f.constructor),
       invoke: (err, ctx) => f.catch(err, ctx),
       needsSlots: false,

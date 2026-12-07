@@ -19,7 +19,7 @@ import {
   type StaticRouteMap,
   type TrieNode,
 } from './segment-trie';
-import { notifyRouteMatched } from './route-id';
+import { dispatchObservedFunctionalRoute, notifyRouteMatched } from './route-id';
 
 function resolveFromPool(
   root: TrieNode,
@@ -213,7 +213,9 @@ function dispatchTrieFallback(
 
   ctx.params = resolved.params;
   notifyRouteMatched(ctx, resolved.entry, method);
-  return invokeRouteEntry(ctx, resolved.entry, (flags & 4) !== 0);
+  return dispatchObservedFunctionalRoute(ctx, resolved.entry, () =>
+    invokeRouteEntry(ctx, resolved.entry, (flags & 4) !== 0)
+  );
 }
 
 export function dispatchParamRoute(
@@ -229,7 +231,9 @@ export function dispatchParamRoute(
   if (hit === undefined) return null;
   if (hit !== DOD_FALLBACK) {
     notifyRouteMatched(ctx, hit, method);
-    return invokeRouteEntry(ctx, hit, flags > 3);
+    return dispatchObservedFunctionalRoute(ctx, hit, () =>
+      invokeRouteEntry(ctx, hit, flags > 3)
+    );
   }
   return dispatchTrieFallback(state, method, valuePath, segCount, flags, ctx);
 }

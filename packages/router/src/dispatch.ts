@@ -17,7 +17,7 @@ import {
 import { dispatchParamRoute, type MatchState } from './match-route';
 import { findAllowedRouteInfo } from './find-node';
 import { canonicalizePath, classifyAndSplit, splitCanonicalSegments } from './canonicalize';
-import { notifyRouteMatched } from './route-id';
+import { dispatchObservedFunctionalRoute, notifyRouteMatched } from './route-id';
 
 const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
 
@@ -60,7 +60,9 @@ function lookupStaticOrParam(
     if (staticEntry !== undefined) {
       ctx.params = EMPTY_PARAMS;
       notifyRouteMatched(ctx, staticEntry, method);
-      return invokeRouteEntry(ctx, staticEntry, next !== undefined);
+      return dispatchObservedFunctionalRoute(ctx, staticEntry, () =>
+        invokeRouteEntry(ctx, staticEntry, next !== undefined)
+      );
     }
   }
   if (matchState.hasParamRoutes) {
