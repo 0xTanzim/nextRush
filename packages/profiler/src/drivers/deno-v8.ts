@@ -46,7 +46,8 @@ function defaultGetDeno(): DenoGlobalLike | undefined {
 
 async function defaultCreateInspectorSession(): Promise<NodeInspectorSessionLike | undefined> {
   try {
-    const inspector = await import('node:inspector/promises');
+    const modName = 'node:inspector/promises';
+    const inspector = (await import(/* @vite-ignore */ modName)) as { Session: new () => unknown };
     return new inspector.Session() as unknown as NodeInspectorSessionLike;
   } catch {
     return undefined;
@@ -118,6 +119,8 @@ export function createDenoV8Driver(runtime: string, deps: DenoV8DriverDeps = {})
           durationMs: elapsedMs,
           topN: options.topN,
           heap,
+          traceId: options.traceId,
+          spanId: options.spanId,
         });
 
         const markdown = format === 'markdown' ? formatProfileMarkdown(summary) : undefined;
@@ -132,8 +135,14 @@ export function createDenoV8Driver(runtime: string, deps: DenoV8DriverDeps = {})
           summary,
           ...(markdown !== undefined ? { markdown } : {}),
           ...(heap ? { heap } : {}),
+          ...(options.traceId ? { traceId: options.traceId } : {}),
+          ...(options.spanId ? { spanId: options.spanId } : {}),
         };
-      } catch {
+      } catch (err) {
+        const errorCode =
+          typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code: unknown }).code === 'string'
+            ? (err as { code: string }).code
+            : undefined;
         return {
           supported: false,
           reason: 'PROFILER_UNAVAILABLE',
@@ -141,6 +150,8 @@ export function createDenoV8Driver(runtime: string, deps: DenoV8DriverDeps = {})
           driver: 'none',
           recommendation:
             'Deno inspector session failed or lacked permissions. Run with --inspect or use watchdog() for Deno.memoryUsage().',
+          cause: err,
+          ...(errorCode !== undefined ? { errorCode } : {}),
         };
       } finally {
         await session.post('Profiler.disable').catch(() => undefined);

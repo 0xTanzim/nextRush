@@ -52,7 +52,7 @@ export function composePipeline(
   if (len === 1) {
     const only = stack[0];
     if (only) {
-      return createSingleMiddlewareRunner(only, warnDoubleResponse);
+      return createSingleMiddlewareRunner(only, warnDoubleResponse, terminalLast);
     }
   }
 

@@ -32,28 +32,24 @@ export interface HistogramBankOptions {
 }
 
 export function bucketIndexForMs(durationMs: number): number {
-  if (!(durationMs > 0.5)) {
-    return 0;
-  }
-  if (durationMs >= 60000) {
-    return 23;
-  }
-  const scaled = Math.floor(durationMs * 2);
-  if (scaled <= 1) return 0;
-  if (scaled <= 2) return 1;
-  if (scaled <= 4) return 2;
-  if (scaled <= 8) return 3;
-  const lz = Math.clz32(scaled);
-  const msb = 31 - lz;
-  if (msb < 3) return msb;
-  if (msb === 3) return (scaled & 4) === 0 ? 4 : 5;
-  if (msb === 4) return (scaled & 8) === 0 ? 6 : 7;
-  if (msb === 5) return (scaled & 16) === 0 ? 8 : 9;
-  if (msb === 6) return (scaled & 32) === 0 ? 10 : 11;
-  if (msb <= 15) return msb + 5;
-  if (scaled < 49152) return 20;
-  if (scaled < 60000) return 21;
+  if (!(durationMs > 0.5)) return 0;
+  if (durationMs <= 1) return 1;
+  if (durationMs <= 2) return 2;
+  if (durationMs <= 4) return 3;
+  if (durationMs > 60000) return 23;
+  const n = (Math.ceil(durationMs) - 1) | 0;
+  const msb = 31 - Math.clz32(n);
+  if (msb === 2) return 4;
+  if (msb <= 6) return (msb << 1) - 1 + ((n >>> (msb - 1)) & 1);
+  if (msb <= 13) return msb + 6;
+  if (durationMs <= 24576) return 20;
+  if (durationMs <= 30000) return 21;
   return 22;
+}
+
+function nextPow2(n: number): number {
+  if (n <= 1) return 1;
+  return 1 << (32 - Math.clz32(n - 1));
 }
 
 export class HistogramBank {
@@ -64,8 +60,13 @@ export class HistogramBank {
 
   private readonly u32: Uint32Array;
   private readonly f64: Float64Array;
-  private readonly exemplars: (ExemplarRecord | undefined)[];
-  private readonly maxExemplars: number;
+  private readonly exemplarCap: number;
+  private readonly exemplarMask: number;
+  private readonly exemplarSlots: Int32Array;
+  private readonly exemplarValues: Float64Array;
+  private readonly exemplarTimestamps: Float64Array;
+  private readonly exemplarTraceIds: (string | undefined)[];
+  private readonly exemplarSpanIds: (string | undefined)[];
   private exemplarCursor = 0;
 
   constructor(options: HistogramBankOptions) {
@@ -87,8 +88,16 @@ export class HistogramBank {
 
     this.u32 = new Uint32Array(this.buffer, this.byteOffset, slotCount * HISTOGRAM_SLOT_U32_STRIDE);
     this.f64 = new Float64Array(this.buffer, this.byteOffset, slotCount * (HISTOGRAM_SLOT_BYTES / 8));
-    this.maxExemplars = Math.max(0, options.maxExemplars ?? 256);
-    this.exemplars = this.maxExemplars > 0 ? new Array<ExemplarRecord | undefined>(this.maxExemplars) : [];
+
+    const requestedExemplars = Math.max(0, Math.floor(options.maxExemplars ?? 256));
+    this.exemplarCap = requestedExemplars > 0 ? nextPow2(requestedExemplars) : 0;
+    this.exemplarMask = this.exemplarCap > 0 ? this.exemplarCap - 1 : 0;
+    this.exemplarSlots = new Int32Array(this.exemplarCap);
+    this.exemplarSlots.fill(-1);
+    this.exemplarValues = new Float64Array(this.exemplarCap);
+    this.exemplarTimestamps = new Float64Array(this.exemplarCap);
+    this.exemplarTraceIds = new Array<string | undefined>(this.exemplarCap);
+    this.exemplarSpanIds = new Array<string | undefined>(this.exemplarCap);
   }
 
   record(
@@ -100,43 +109,47 @@ export class HistogramBank {
     spanId?: string,
     timestampMs?: number,
   ): void {
-    if (slotIndex < 0 || slotIndex >= this.slotCount) {
+    const slot = slotIndex | 0;
+    if (slot < 0 || slot >= this.slotCount) {
       return;
     }
     const safeDuration = durationMs >= 0 && Number.isFinite(durationMs) ? durationMs : 0;
     const bucket = bucketIndexForMs(safeDuration);
-    const u32Base = slotIndex * HISTOGRAM_SLOT_U32_STRIDE;
+    const u32Base = slot * HISTOGRAM_SLOT_U32_STRIDE;
 
-    this.u32[u32Base + bucket] = ((this.u32[u32Base + bucket] ?? 0) + 1) >>> 0;
-    this.u32[u32Base + 23] =
-      bucket === 23 ? (this.u32[u32Base + 23] ?? 0) : ((this.u32[u32Base + 23] ?? 0) + 1) >>> 0;
+    const bucketIdx = u32Base + bucket;
+    this.u32[bucketIdx] = (this.u32[bucketIdx]! + 1) >>> 0;
+    if (bucket !== 23) {
+      const countIdx = u32Base + 23;
+      this.u32[countIdx] = (this.u32[countIdx]! + 1) >>> 0;
+    }
 
-    const f64Base = slotIndex * 16 + 12;
-    this.f64[f64Base] = (this.f64[f64Base] ?? 0) + safeDuration;
-    if (safeDuration > (this.f64[f64Base + 1] ?? 0)) {
+    const f64Base = slot * 16 + 12;
+    this.f64[f64Base] = this.f64[f64Base]! + safeDuration;
+    if (safeDuration > this.f64[f64Base + 1]!) {
       this.f64[f64Base + 1] = safeDuration;
     }
     if (reqBytes > 0 && Number.isFinite(reqBytes)) {
-      this.f64[f64Base + 2] = (this.f64[f64Base + 2] ?? 0) + reqBytes;
+      this.f64[f64Base + 2] = this.f64[f64Base + 2]! + reqBytes;
     }
     if (resBytes > 0 && Number.isFinite(resBytes)) {
-      this.f64[f64Base + 3] = (this.f64[f64Base + 3] ?? 0) + resBytes;
+      this.f64[f64Base + 3] = this.f64[f64Base + 3]! + resBytes;
     }
 
-    if (this.maxExemplars > 0 && traceId && spanId) {
-      this.exemplars[this.exemplarCursor] = {
-        slotIndex,
-        traceId,
-        spanId,
-        valueMs: safeDuration,
-        timestampMs: timestampMs ?? Date.now(),
-      };
-      this.exemplarCursor = (this.exemplarCursor + 1) % this.maxExemplars;
+    if (this.exemplarCap > 0 && traceId && spanId) {
+      const idx = this.exemplarCursor;
+      this.exemplarSlots[idx] = slot;
+      this.exemplarValues[idx] = safeDuration;
+      this.exemplarTimestamps[idx] = timestampMs ?? Date.now();
+      this.exemplarTraceIds[idx] = traceId;
+      this.exemplarSpanIds[idx] = spanId;
+      this.exemplarCursor = (idx + 1) & this.exemplarMask;
     }
   }
 
   readSlot(slotIndex: number): HistogramSlotData {
-    if (slotIndex < 0 || slotIndex >= this.slotCount) {
+    const slot = slotIndex | 0;
+    if (slot < 0 || slot >= this.slotCount) {
       return {
         buckets: new Uint32Array(HISTOGRAM_BUCKET_COUNT),
         count: 0,
@@ -146,24 +159,35 @@ export class HistogramBank {
         resBytes: 0,
       };
     }
-    const u32Base = slotIndex * HISTOGRAM_SLOT_U32_STRIDE;
+    const u32Base = slot * HISTOGRAM_SLOT_U32_STRIDE;
     const buckets = this.u32.slice(u32Base, u32Base + HISTOGRAM_BUCKET_COUNT);
-    const f64Base = slotIndex * 16 + 12;
+    const f64Base = slot * 16 + 12;
     return {
       buckets,
-      count: buckets[23] ?? 0,
-      sumMs: this.f64[f64Base] ?? 0,
-      maxMs: this.f64[f64Base + 1] ?? 0,
-      reqBytes: this.f64[f64Base + 2] ?? 0,
-      resBytes: this.f64[f64Base + 3] ?? 0,
+      count: buckets[23]!,
+      sumMs: this.f64[f64Base]!,
+      maxMs: this.f64[f64Base + 1]!,
+      reqBytes: this.f64[f64Base + 2]!,
+      resBytes: this.f64[f64Base + 3]!,
     };
   }
 
   getExemplarsForSlot(slotIndex: number): ExemplarRecord[] {
+    const slot = slotIndex | 0;
     const out: ExemplarRecord[] = [];
-    for (const ex of this.exemplars) {
-      if (ex?.slotIndex === slotIndex) {
-        out.push(ex);
+    for (let i = 0; i < this.exemplarCap; i++) {
+      if (this.exemplarSlots[i] === slot) {
+        const traceId = this.exemplarTraceIds[i];
+        const spanId = this.exemplarSpanIds[i];
+        if (traceId !== undefined && spanId !== undefined) {
+          out.push({
+            slotIndex: slot,
+            traceId,
+            spanId,
+            valueMs: this.exemplarValues[i]!,
+            timestampMs: this.exemplarTimestamps[i]!,
+          });
+        }
       }
     }
     return out;
@@ -171,7 +195,11 @@ export class HistogramBank {
 
   reset(): void {
     this.u32.fill(0);
-    this.exemplars.fill(undefined);
+    this.exemplarSlots.fill(-1);
+    this.exemplarValues.fill(0);
+    this.exemplarTimestamps.fill(0);
+    this.exemplarTraceIds.fill(undefined);
+    this.exemplarSpanIds.fill(undefined);
     this.exemplarCursor = 0;
   }
 }

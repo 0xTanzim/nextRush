@@ -1,5 +1,12 @@
 import { HttpError } from '@nextrush/errors';
-import { BODY_READER, DISPATCH_SETTLED_SYNC, OUTGOING_RESPONSE, SET_TRUSTED_HEADERS } from '@nextrush/types';
+import {
+  BODY_READER,
+  DISPATCH_SETTLED_SYNC,
+  OUTGOING_RESPONSE,
+  SET_TRUSTED_HEADERS,
+  STREAM_OBSERVER_KEY,
+  TELEMETRY_CONTEXT_KEY,
+} from '@nextrush/types';
 import type {
   BaseStreamWriter,
   BodyReaderCarrier,
@@ -70,6 +77,10 @@ const RES_ADOPTED_RESPONSE = 1 << 8;
 const RES_BODY_CONSUMED = 1 << 9;
 const RES_FLUSHING = 1 << 10;
 const TRY_SKIP_UNCOMPRESSED = Symbol.for('nr.skipZ');
+const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
+const RAW_SIGNAL_KEY = Symbol.for('nr.rawSignal');
 
 function kindContentType(flags: number): string {
   const k = (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT;
@@ -137,8 +148,6 @@ function initMetaSlow(
   return cold;
 }
 
-// Tuple layout for lazy cold fields (single-letter minified array index access).
-// [0:bodySource, 1:inHeaders, 2:cachedIp, 3:_reserved, 4:cookies, 5:record, 6:resStream, 7:query, 8:state, 9:abort, 10:raw, 11:metaOverride, 12:originalPathOverride, 13:fastHeaders]
 type WebContextCold = [
   bodySource?: BodySource,
   inHeaders?: IncomingHeaders,
@@ -164,7 +173,6 @@ function rejectMapped<T>(err: Error, onReadError: (err: unknown) => never): Prom
  * Shared Context shell for every Fetch-API adapter (Bun, Deno, Edge).
  */
 export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> implements FetchContext {
-  // Hot fields packed inside L1D Cache Line 0 (slots 0..5); remaining inline slots follow.
   declare protected _resFlags: number;
   declare protected readonly _req: Request;
   declare protected readonly _method: HttpMethod;
@@ -177,6 +185,10 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   declare protected _next: (() => Promise<void>) | null;
   declare body: unknown;
   declare protected readonly _ipSource: unknown;
+  declare protected _telCarrier: unknown;
+  declare protected _telStreamObs: unknown;
+  declare protected _telCtx: unknown;
+  declare protected _ingressMs: number;
 
   protected constructor(
     request: Request,
@@ -210,6 +222,10 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     this._next = null;
     this.body = undefined;
     this._ipSource = ip;
+    this._telCarrier = undefined;
+    this._telStreamObs = undefined;
+    this._telCtx = undefined;
+    this._ingressMs = -1;
   }
 
   protected _ensureCold(): WebContextCold {
@@ -236,6 +252,57 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   set [DISPATCH_SETTLED_SYNC](value: boolean | undefined) {
     if (value) this._resFlags |= RES_SETTLED_SYNC;
     else this._resFlags &= ~RES_SETTLED_SYNC;
+  }
+
+  get [TELEMETRY_CARRIER_KEY](): unknown {
+    return this._telCarrier;
+  }
+
+  set [TELEMETRY_CARRIER_KEY](value: unknown) {
+    this._telCarrier = value;
+  }
+
+  get [STREAM_OBSERVER_KEY](): unknown {
+    return this._telStreamObs;
+  }
+
+  set [STREAM_OBSERVER_KEY](value: unknown) {
+    this._telStreamObs = value;
+  }
+
+  get [TELEMETRY_CONTEXT_KEY](): unknown {
+    return this._telCtx;
+  }
+
+  set [TELEMETRY_CONTEXT_KEY](value: unknown) {
+    this._telCtx = value;
+  }
+
+  get [INGRESS_TIME_KEY](): number | undefined {
+    return this._ingressMs >= 0 ? this._ingressMs : undefined;
+  }
+
+  set [INGRESS_TIME_KEY](value: number) {
+    this._ingressMs = value;
+  }
+
+  /** @internal */
+  isAbortedWithoutAlloc(): boolean {
+    return this._cold?.[9]?.signal.aborted ?? this._req.signal?.aborted ?? false;
+  }
+
+  /** @internal */
+  get [RAW_ABORTED_KEY](): boolean {
+    return this.isAbortedWithoutAlloc();
+  }
+
+  /** @internal */
+  get [RAW_SIGNAL_KEY](): AbortSignal | undefined {
+    return this._cold?.[9]?.signal ?? this._req.signal;
+  }
+
+  _peekState(): ContextState | undefined {
+    return this._cold?.[8];
   }
 
   /** Readonly HTTP method (Web Standards Fetch `Request.method` semantics). */

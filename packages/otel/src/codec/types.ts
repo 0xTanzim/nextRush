@@ -22,6 +22,10 @@ export interface TelemetryWireCodec {
   encodeMetrics(batch: MetricBatchIR): EncodedPayload;
   encodeLogs?(batch: LogBatchIR): EncodedPayload;
   encodeProfiles?(batch: ProfileBatchIR): EncodedPayload;
+  decodeTraces?(bytes: Uint8Array): SpanBatchIR;
+  decodeMetrics?(bytes: Uint8Array): MetricBatchIR;
+  decodeLogs?(bytes: Uint8Array): LogBatchIR;
+  decodeProfiles?(bytes: Uint8Array): ProfileBatchIR;
 }
 
 export interface TelemetryCompressor {
@@ -29,9 +33,18 @@ export interface TelemetryCompressor {
   compress(input: Uint8Array): Promise<Uint8Array>;
 }
 
+export interface PartialSuccessSummary {
+  readonly rejectedSpans?: number;
+  readonly rejectedLogs?: number;
+  readonly rejectedDataPoints?: number;
+  readonly errorMessage?: string;
+}
+
 export interface TransportResponse {
   readonly status: number;
   readonly retryAfterMs?: number;
+  readonly errorBody?: string;
+  readonly partialSuccess?: PartialSuccessSummary;
 }
 
 export interface TelemetryExporterTransport {

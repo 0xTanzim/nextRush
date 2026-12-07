@@ -321,14 +321,15 @@ export function compileContainerGraph(
 
     const visitor = options.instanceVisitor;
     if (visitor !== undefined) {
+      const providerKind: 'class' | 'factory' | 'value' = 'useClass' in record.provider
+        ? 'class'
+        : 'useFactory' in record.provider
+          ? 'factory'
+          : 'value';
       const meta = {
         token,
         scope: scopeKind,
-        providerKind: ('useClass' in record.provider
-          ? 'class'
-          : 'useFactory' in record.provider
-            ? 'factory'
-            : 'value') as 'class' | 'factory' | 'value',
+        providerKind,
         ...('useClass' in record.provider ? { target: record.provider.useClass } : {}),
       };
       if (visitor.match === undefined || visitor.match(meta)) {
@@ -558,7 +559,7 @@ export function compileContainerGraph(
         const singletonInst = singletons.get(token);
         const hasInit = singletonInst !== undefined && isOnInit(singletonInst);
         const hasShutdown = singletonInst !== undefined && isOnShutdown(singletonInst);
-        const hasRequestEnd = getRecordDisposerKind(record) !== undefined;
+        const hasRequestEnd = isTokenPotentiallyDisposable(record);
         providers.push(
           Object.freeze({
             token: formatToken(token),

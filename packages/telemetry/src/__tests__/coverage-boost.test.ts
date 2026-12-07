@@ -672,7 +672,7 @@ describe('endpoints coverage', () => {
 
     const freshHeaders = new Headers();
     injectTraceHeaders(freshHeaders);
-    expect(freshHeaders.get('traceparent')).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    expect(freshHeaders.get('traceparent')).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-00$/);
 
     // createTracedFetch throws when no fetch exists
     (globalThis as unknown as Record<string, unknown>).fetch = undefined;

@@ -30,6 +30,8 @@ export interface SupervisorStatus {
   readonly restartCount: number;
   readonly degradedToInline: boolean;
   readonly lastHeartbeatMs: number;
+  readonly lastWorkerError?: string;
+  readonly exitCode?: number;
 }
 
 interface PendingAck {
@@ -61,6 +63,8 @@ export class TelemetryWorkerSupervisor {
   private degradedToInline = false;
   private shuttingDown = false;
   private lastHeartbeatMs = 0;
+  private lastWorkerError: string | undefined;
+  private exitCode: number | undefined;
   private nextRequestId = 1;
   private respawnTimer: ReturnType<typeof setTimeout> | undefined;
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
@@ -120,9 +124,6 @@ export class TelemetryWorkerSupervisor {
       requestId,
       timeoutMs,
     );
-    if (!ack) {
-      return { flushed: false, processed: 0, errors: [`Flush timed out after ${String(timeoutMs)}ms`] };
-    }
     return {
       flushed: ack.flushed === true,
       processed: typeof ack.processed === 'number' ? ack.processed : 0,
@@ -162,19 +163,21 @@ export class TelemetryWorkerSupervisor {
       restartCount: this.restartTimestamps.length,
       degradedToInline: this.degradedToInline,
       lastHeartbeatMs: this.lastHeartbeatMs,
+      lastWorkerError: this.lastWorkerError,
+      exitCode: this.exitCode,
     };
   }
 
   private spawnWorker(): void {
     const w = this.workerFactory();
     this.worker = w;
-    this.lastHeartbeatMs = Date.now();
+    this.lastHeartbeatMs = performance.now();
 
     w.on('message', (raw) => {
       if (!raw || typeof raw !== 'object') return;
       const msg = raw as Record<string, unknown>;
       if (msg.type === 'heartbeat') {
-        this.lastHeartbeatMs = typeof msg.timestampMs === 'number' ? msg.timestampMs : Date.now();
+        this.lastHeartbeatMs = performance.now();
         return;
       }
       if (typeof msg.requestId === 'number') {
@@ -187,12 +190,13 @@ export class TelemetryWorkerSupervisor {
       }
     });
 
-    w.on('error', () => {
-      this.handleWorkerExit(-1);
+    w.on('error', (err) => {
+      this.lastWorkerError = err instanceof Error ? err.message : String(err);
+      this.handleWorkerExit(-1, w);
     });
 
     w.on('exit', (code) => {
-      this.handleWorkerExit(code);
+      this.handleWorkerExit(code, w);
     });
 
     for (const reg of this.registrations.values()) {
@@ -200,17 +204,18 @@ export class TelemetryWorkerSupervisor {
     }
   }
 
-  private handleWorkerExit(code: number): void {
+  private handleWorkerExit(code: number, exitedWorker?: WorkerLike): void {
     if (this.shuttingDown || this.degradedToInline) {
       return;
     }
-    if (!this.worker) {
+    if (!this.worker || (exitedWorker !== undefined && this.worker !== exitedWorker)) {
       return;
     }
+    this.exitCode = code;
     this.worker = undefined;
-    this.rejectAllPending();
+    this.rejectAllPending(`Worker exited (code ${String(code)}) before acknowledging request`);
 
-    const now = Date.now();
+    const now = performance.now();
     const cutoff = now - this.restartWindowMs;
     while (this.restartTimestamps.length > 0 && (this.restartTimestamps[0] ?? 0) < cutoff) {
       this.restartTimestamps.shift();
@@ -222,8 +227,9 @@ export class TelemetryWorkerSupervisor {
         clearInterval(this.heartbeatTimer);
         this.heartbeatTimer = undefined;
       }
+      const errorSuffix = this.lastWorkerError ? ` (last error: ${this.lastWorkerError})` : '';
       this.onDegradeToInline?.(
-        `Worker exited (code ${String(code)}) and exceeded ${String(this.maxRestarts)} restarts within ${String(this.restartWindowMs)}ms`,
+        `Worker exited (code ${String(code)}) and exceeded ${String(this.maxRestarts)} restarts within ${String(this.restartWindowMs)}ms${errorSuffix}`,
       );
       return;
     }
@@ -253,10 +259,10 @@ export class TelemetryWorkerSupervisor {
       if (this.shuttingDown || this.degradedToInline || !this.worker) {
         return;
       }
-      if (Date.now() - this.lastHeartbeatMs > this.heartbeatTimeoutMs) {
+      if (performance.now() - this.lastHeartbeatMs > this.heartbeatTimeoutMs) {
         const stalled = this.worker;
         void stalled.terminate().catch(() => undefined);
-        this.handleWorkerExit(-2);
+        this.handleWorkerExit(-2, stalled);
       }
     }, Math.max(50, Math.floor(this.heartbeatTimeoutMs / 2)));
 
@@ -269,16 +275,20 @@ export class TelemetryWorkerSupervisor {
     msg: WorkerControlMessage,
     requestId: number,
     timeoutMs: number,
-  ): Promise<Record<string, unknown> | undefined> {
+  ): Promise<Record<string, unknown>> {
     const activeWorker = this.worker;
     if (!activeWorker) {
-      return Promise.resolve(undefined);
+      return Promise.resolve({ flushed: false, errors: ['Worker is not running'] });
     }
 
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pendingAcks.delete(requestId);
-        resolve(undefined);
+        resolve({
+          timedOut: true,
+          flushed: false,
+          errors: [`Request ${msg.type} timed out after ${String(timeoutMs)}ms`],
+        });
       }, timeoutMs);
 
       if (typeof timer === 'object' && 'unref' in timer) {
@@ -288,18 +298,23 @@ export class TelemetryWorkerSupervisor {
       this.pendingAcks.set(requestId, { resolve, timer });
       try {
         activeWorker.postMessage(msg);
-      } catch {
+      } catch (err: unknown) {
         this.pendingAcks.delete(requestId);
         clearTimeout(timer);
-        resolve(undefined);
+        const errMsg = err instanceof Error ? err.message : String(err);
+        resolve({
+          postFailed: true,
+          flushed: false,
+          errors: [`postMessage failed for ${msg.type}: ${errMsg}`],
+        });
       }
     });
   }
 
-  private rejectAllPending(): void {
+  private rejectAllPending(reason = 'Worker exited before acknowledging request'): void {
     for (const [id, pending] of this.pendingAcks) {
       clearTimeout(pending.timer);
-      pending.resolve({ timedOut: true });
+      pending.resolve({ timedOut: true, flushed: false, errors: [reason] });
       this.pendingAcks.delete(id);
     }
   }

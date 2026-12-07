@@ -13,13 +13,12 @@ import {
 } from './dod-table';
 import type { WalkPool } from './walk-pool';
 import {
-  invokeRouteEntry,
   methodToId,
   type HandlerEntry,
   type StaticRouteMap,
   type TrieNode,
 } from './segment-trie';
-import { dispatchObservedFunctionalRoute, notifyRouteMatched } from './route-id';
+import { dispatchMatchedRoute } from './route-id';
 
 function resolveFromPool(
   root: TrieNode,
@@ -212,10 +211,7 @@ function dispatchTrieFallback(
   if (!resolved) return null;
 
   ctx.params = resolved.params;
-  notifyRouteMatched(ctx, resolved.entry, method);
-  return dispatchObservedFunctionalRoute(ctx, resolved.entry, () =>
-    invokeRouteEntry(ctx, resolved.entry, (flags & 4) !== 0)
-  );
+  return dispatchMatchedRoute(ctx, resolved.entry, method, (flags & 4) !== 0);
 }
 
 export function dispatchParamRoute(
@@ -230,10 +226,7 @@ export function dispatchParamRoute(
   const hit = probeDodDispatch(state, method, lookupPath, valuePath, segCount, flags, ctx);
   if (hit === undefined) return null;
   if (hit !== DOD_FALLBACK) {
-    notifyRouteMatched(ctx, hit, method);
-    return dispatchObservedFunctionalRoute(ctx, hit, () =>
-      invokeRouteEntry(ctx, hit, flags > 3)
-    );
+    return dispatchMatchedRoute(ctx, hit, method, flags > 3);
   }
   return dispatchTrieFallback(state, method, valuePath, segCount, flags, ctx);
 }

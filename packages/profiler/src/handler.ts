@@ -9,11 +9,12 @@ import {
 } from './types';
 
 function isProductionEnv(explicitEnvironment?: string): boolean {
-  if (explicitEnvironment !== undefined) {
-    return explicitEnvironment === 'production';
-  }
-  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
-  return proc?.env?.NODE_ENV === 'production';
+  const env =
+    explicitEnvironment !== undefined
+      ? explicitEnvironment
+      : (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+          ?.NODE_ENV;
+  return env !== 'development' && env !== 'test';
 }
 
 const VALID_FORMATS = new Set<ProfilerFormat>(['cpuprofile', 'summary-json', 'markdown']);
@@ -25,7 +26,11 @@ interface RawCaptureParams {
   topN?: unknown;
 }
 
-async function extractRequestParams(ctx: Context): Promise<RawCaptureParams> {
+type ExtractParamsResult =
+  | { readonly ok: true; readonly params: RawCaptureParams }
+  | { readonly ok: false; readonly message: string };
+
+async function extractRequestParams(ctx: Context): Promise<ExtractParamsResult> {
   const fromQuery: RawCaptureParams = {
     durationMs: ctx.query.durationMs,
     samplingIntervalUs: ctx.query.samplingIntervalUs,
@@ -34,24 +39,55 @@ async function extractRequestParams(ctx: Context): Promise<RawCaptureParams> {
   };
 
   if (typeof ctx.readBody !== 'function') {
-    return fromQuery;
+    return { ok: true, params: fromQuery };
   }
 
+  let body: unknown;
   try {
-    const body = await ctx.readBody<Record<string, unknown> | undefined>();
-    if (body && typeof body === 'object') {
-      return {
-        durationMs: body.durationMs ?? fromQuery.durationMs,
-        samplingIntervalUs: body.samplingIntervalUs ?? fromQuery.samplingIntervalUs,
-        format: body.format ?? fromQuery.format,
-        topN: body.topN ?? fromQuery.topN,
-      };
-    }
-  } catch {
-    return fromQuery;
+    body = await ctx.readBody<unknown>();
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? `Invalid JSON body: ${err.message}` : 'Invalid JSON body',
+    };
   }
 
-  return fromQuery;
+  if (body === undefined) {
+    return { ok: true, params: fromQuery };
+  }
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, message: 'Request body must be a JSON object' };
+  }
+
+  const record = body as Record<string, unknown>;
+  return {
+    ok: true,
+    params: {
+      durationMs: record.durationMs ?? fromQuery.durationMs,
+      samplingIntervalUs: record.samplingIntervalUs ?? fromQuery.samplingIntervalUs,
+      format: record.format ?? fromQuery.format,
+      topN: record.topN ?? fromQuery.topN,
+    },
+  };
+}
+
+function sendAxError(
+  ctx: Context,
+  status: number,
+  code: string,
+  message: string,
+  fix: string,
+): void {
+  ctx.json(
+    {
+      schema: 'nextrush.error.v1',
+      code,
+      message,
+      fix,
+      retryable: false,
+    },
+    status,
+  );
 }
 
 export function createProfileHandler(
@@ -76,6 +112,19 @@ export function createProfileHandler(
   let lastCompletedAt = 0;
 
   return async (ctx: Context): Promise<void> => {
+    const method = typeof ctx.method === 'string' ? ctx.method.toUpperCase() : undefined;
+    if (method !== undefined && method !== 'POST') {
+      ctx.set('Allow', 'POST');
+      sendAxError(
+        ctx,
+        405,
+        'METHOD_NOT_ALLOWED',
+        `Method ${method} is not allowed on the profiler endpoint.`,
+        'Send a POST request to trigger a CPU profile capture.',
+      );
+      return;
+    }
+
     if (isProd && !allowInProduction) {
       ctx.json(
         {
@@ -128,42 +177,95 @@ export function createProfileHandler(
     inFlight = true;
     let captureStarted = false;
     try {
-      const raw = await extractRequestParams(ctx);
+      const extracted = await extractRequestParams(ctx);
+      if (!extracted.ok) {
+        sendAxError(
+          ctx,
+          400,
+          'INVALID_JSON_BODY',
+          extracted.message,
+          'Send a valid JSON object body or omit the body to use defaults.',
+        );
+        return;
+      }
+      const raw = extracted.params;
+
       let durationMs = 1000;
       if (raw.durationMs !== undefined) {
         const parsed = Number(raw.durationMs);
         if (!Number.isFinite(parsed) || parsed <= 0) {
-          ctx.json(
-            { error: 'Invalid durationMs parameter', code: 'PROFILER_INVALID_CONFIG' },
+          sendAxError(
+            ctx,
             400,
+            'INVALID_PROFILE_PARAM',
+            'Invalid durationMs parameter: must be a positive finite number.',
+            'Provide a positive finite durationMs in milliseconds.',
           );
           return;
         }
         durationMs = Math.min(parsed, maxCaptureDurationMs);
       }
 
-      const format: ProfilerFormat =
-        typeof raw.format === 'string' && VALID_FORMATS.has(raw.format as ProfilerFormat)
-          ? (raw.format as ProfilerFormat)
-          : 'summary-json';
+      let format: ProfilerFormat = 'summary-json';
+      if (raw.format !== undefined) {
+        if (typeof raw.format !== 'string' || !VALID_FORMATS.has(raw.format as ProfilerFormat)) {
+          sendAxError(
+            ctx,
+            400,
+            'INVALID_PROFILE_PARAM',
+            'Invalid format parameter: expected "cpuprofile", "summary-json", or "markdown".',
+            'Set format to one of: cpuprofile, summary-json, markdown.',
+          );
+          return;
+        }
+        format = raw.format as ProfilerFormat;
+      }
+
+      let samplingIntervalUs: number | undefined;
+      if (raw.samplingIntervalUs !== undefined) {
+        const parsed = Number(raw.samplingIntervalUs);
+        if (!Number.isFinite(parsed) || parsed < 50) {
+          sendAxError(
+            ctx,
+            400,
+            'INVALID_PROFILE_PARAM',
+            'Invalid samplingIntervalUs parameter: must be a finite number >= 50.',
+            'Provide a finite samplingIntervalUs >= 50 (microseconds).',
+          );
+          return;
+        }
+        samplingIntervalUs = parsed;
+      }
+
+      let topN: number | undefined;
+      if (raw.topN !== undefined) {
+        const parsed = Number(raw.topN);
+        if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 1) {
+          sendAxError(
+            ctx,
+            400,
+            'INVALID_PROFILE_PARAM',
+            'Invalid topN parameter: must be a positive integer >= 1.',
+            'Provide an integer topN >= 1.',
+          );
+          return;
+        }
+        topN = parsed;
+      }
 
       const captureOpts: ProfileCaptureOptions = {
         durationMs,
         format,
-        ...(raw.samplingIntervalUs !== undefined && Number.isFinite(Number(raw.samplingIntervalUs))
-          ? { samplingIntervalUs: Math.max(50, Number(raw.samplingIntervalUs)) }
-          : {}),
-        ...(raw.topN !== undefined && Number.isFinite(Number(raw.topN))
-          ? { topN: Math.max(1, Math.floor(Number(raw.topN))) }
-          : {}),
+        ...(samplingIntervalUs !== undefined ? { samplingIntervalUs } : {}),
+        ...(topN !== undefined ? { topN } : {}),
       };
 
-      captureStarted = true;
       const result = await profiler.capture(captureOpts);
       if (!result.supported) {
         ctx.json(result, 501);
         return;
       }
+      captureStarted = true;
       if (format === 'markdown') {
         ctx.set('Content-Type', 'text/markdown; charset=utf-8');
         ctx.send(result.markdown ?? '', 200);

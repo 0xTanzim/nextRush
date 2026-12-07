@@ -5,6 +5,7 @@ import {
   TELEMETRY_CONTEXT_KEY,
   type Context,
   type Middleware,
+  type RouteHandler,
   type TelemetryObserver,
 } from '@nextrush/types';
 
@@ -31,21 +32,153 @@ export interface StreamTelemetryBridge {
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 const TELEMETRY_RUN_IN_CONTEXT_KEY = Symbol.for('nr.telemetryRunInContext');
+const CLASS_OBSERVED_KEY = Symbol.for('nr.classObserved');
+const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
+const RAW_SIGNAL_KEY = Symbol.for('nr.rawSignal');
+const RAW_CLOSE_TARGET_KEY = Symbol.for('nr.rawCloseTarget');
+
+interface CloseTarget {
+  once(event: 'close', fn: () => void): void;
+  off?(event: 'close', fn: () => void): void;
+  removeListener?(event: 'close', fn: () => void): void;
+}
+
+interface ObservedEntryLike {
+  readonly handler: RouteHandler;
+  readonly middleware: Middleware[];
+  readonly metadata?: { readonly trace?: false | string };
+  readonly routePattern: string;
+}
+
+type FunctionalRouteDispatcher = (
+  ctx: Context,
+  entry: ObservedEntryLike,
+  invokeEntry: (ctx: Context, entry: ObservedEntryLike, hasOuterNext: boolean) => Promise<void>,
+  invokeHandler: (ctx: Context, handler: RouteHandler, markSync: boolean) => Promise<void>,
+  hasOuterNext: boolean
+) => Promise<void>;
+
+function createFunctionalRouteDispatcher(observer: TelemetryObserver): FunctionalRouteDispatcher | undefined {
+  if (observer.onStageStart === undefined) return undefined;
+  return (ctx, entry, invokeEntry, invokeHandler, hasOuterNext): Promise<void> => {
+    const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
+    const carrier = (rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY]) as
+      | { readonly token?: unknown }
+      | undefined;
+    const token = carrier?.token;
+    if ((token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)?.traceCtx?.sampled !== true) {
+      return invokeEntry(ctx, entry, hasOuterNext);
+    }
+    if ((entry.handler as unknown as Partial<Record<symbol, boolean>>)[CLASS_OBSERVED_KEY] === true) {
+      return invokeEntry(ctx, entry, hasOuterNext);
+    }
+    const traceMeta = entry.metadata?.trace;
+    if (traceMeta === false) {
+      return invokeEntry(ctx, entry, hasOuterNext);
+    }
+
+    const mws = entry.middleware;
+    const handlerLabel =
+      typeof traceMeta === 'string' && traceMeta.length > 0
+        ? traceMeta
+        : entry.handler.name || entry.routePattern;
+
+    const runStage = (stage: 'middleware' | 'handler', name: string, fn: () => unknown): Promise<void> => {
+      const st = observer.onStageStart?.(token, stage, name);
+      try {
+        const out = fn();
+        if (out !== RESOLVED_PROMISE && out !== null && typeof out === 'object' && typeof (out as PromiseLike<void>).then === 'function') {
+          return Promise.resolve(out as PromiseLike<void>).then(
+            () => {
+              observer.onStageEnd?.(token, st);
+            },
+            (err: unknown) => {
+              observer.onStageEnd?.(token, st, err);
+              throw err;
+            }
+          );
+        }
+        observer.onStageEnd?.(token, st);
+        return RESOLVED_PROMISE;
+      } catch (err: unknown) {
+        observer.onStageEnd?.(token, st, err);
+        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    };
+
+    if (mws.length === 0) {
+      return runStage('handler', handlerLabel, () => invokeEntry(ctx, entry, hasOuterNext));
+    }
+
+    let idx = 0;
+    const dispatchAt = (): Promise<void> => {
+      if (idx >= mws.length) {
+        return runStage('handler', handlerLabel, () => invokeHandler(ctx, entry.handler, false));
+      }
+      const mw = mws[idx++];
+      if (mw === undefined) return dispatchAt();
+      const customName = (mw as unknown as Partial<Record<symbol, string>>)[MIDDLEWARE_NAME_KEY];
+      const mwName = customName ?? (mw.name || `middleware#${String(idx - 1)}`);
+      return runStage('middleware', mwName, () => mw(ctx, dispatchAt));
+    };
+    return dispatchAt();
+  };
+}
 
 class StreamBridgeImpl implements StreamTelemetryBridge {
-  readonly observer: TelemetryObserver;
-  readonly token: unknown;
-  readonly startMs: number;
+  observer: TelemetryObserver;
+  token: unknown;
+  startMs: number;
+  dispatchRoute: FunctionalRouteDispatcher | undefined;
   owned = false;
 
-  constructor(observer: TelemetryObserver, token: unknown, startMs: number) {
+  constructor(
+    observer: TelemetryObserver,
+    token: unknown,
+    startMs: number,
+    dispatchRoute: FunctionalRouteDispatcher | undefined
+  ) {
     this.observer = observer;
     this.token = token;
     this.startMs = startMs;
+    this.dispatchRoute = dispatchRoute;
   }
 
   claimOwnership(): void {
     this.owned = true;
+  }
+}
+
+const MAX_BRIDGE_POOL = 64;
+const BRIDGE_POOL: StreamBridgeImpl[] = [];
+
+function acquireBridge(
+  observer: TelemetryObserver,
+  token: unknown,
+  startMs: number,
+  dispatchRoute: FunctionalRouteDispatcher | undefined
+): StreamBridgeImpl {
+  const b = BRIDGE_POOL.pop();
+  if (b !== undefined) {
+    b.observer = observer;
+    b.token = token;
+    b.startMs = startMs;
+    b.dispatchRoute = dispatchRoute;
+    b.owned = false;
+    return b;
+  }
+  return new StreamBridgeImpl(observer, token, startMs, dispatchRoute);
+}
+
+function releaseBridge(ctx: Context, bridge: StreamBridgeImpl): void {
+  if (bridge.owned) return;
+  const rec = ctx as unknown as Record<symbol, unknown>;
+  rec[TELEMETRY_CARRIER_KEY] = undefined;
+  rec[STREAM_OBSERVER_KEY] = undefined;
+  bridge.token = undefined;
+  bridge.dispatchRoute = undefined;
+  if (BRIDGE_POOL.length < MAX_BRIDGE_POOL) {
+    BRIDGE_POOL.push(bridge);
   }
 }
 
@@ -63,6 +196,12 @@ function readNumericHeader(ctx: Context, name: string): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+function readReqContentLength(ctx: Context): number {
+  const fastLen = (ctx as { readonly bodyLength?: number }).bodyLength;
+  if (typeof fastLen === 'number') return fastLen;
+  if ('bodyLength' in ctx) return 0;
+  return readNumericHeader(ctx, 'content-length');
+}
 function attachTelemetryCarrier(ctx: Context, bridge: StreamTelemetryBridge): void {
   const rec = ctx as unknown as Record<symbol, unknown>;
   rec[TELEMETRY_CARRIER_KEY] = bridge;
@@ -94,7 +233,13 @@ function wrapMiddlewareForTelemetry(
     const carrier = (rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY]) as
       | { readonly token?: unknown }
       | undefined;
-    const reqToken = carrier?.token ?? carrier;
+    const reqToken = carrier?.token;
+    if (
+      reqToken === undefined ||
+      (reqToken as { readonly traceCtx?: { readonly sampled?: boolean } }).traceCtx?.sampled === false
+    ) {
+      return mw(ctx, next) as Promise<void>;
+    }
     const stageToken = observer.onStageStart?.(reqToken, 'middleware', name);
     let settled = false;
     const endStage = (err?: unknown): void => {
@@ -164,20 +309,31 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
     wrappedStack[wrappedStack.length - 1] === root &&
     helpers.isDirectRouter(root);
 
-  const fn = helpers.composePipeline(wrappedStack, warnDoubleResponse, terminalLast);
+  const fn =
+    wrappedStack.length === 1 && terminalLast && root !== undefined
+      ? (ctx: Context): Promise<void> => root(ctx, undefined as never) as Promise<void>
+      : helpers.composePipeline(wrappedStack, warnDoubleResponse, terminalLast);
+  const dispatchRoute = createFunctionalRouteDispatcher(observer);
 
   return (ctx: Context): Promise<void> => {
-    const ingressMs = (ctx as unknown as Partial<Record<symbol, number>>)[INGRESS_TIME_KEY];
-    const startMs = typeof ingressMs === 'number' ? ingressMs : nowMs();
+    const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
+    const ingressMs = rec[INGRESS_TIME_KEY];
+    const startMs = typeof ingressMs === 'number' && ingressMs >= 0 ? ingressMs : nowMs();
     const token = observer.onRequestStart(ctx, startMs * 1_000_000);
-    const bridge = new StreamBridgeImpl(observer, token, startMs);
-    attachTelemetryCarrier(ctx, bridge);
+    const traceSampled = (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)?.traceCtx?.sampled;
+    const sampled = traceSampled === true;
+    const unsampled = traceSampled === false;
+    const bridge = unsampled
+      ? undefined
+      : acquireBridge(observer, token, startMs, sampled ? dispatchRoute : undefined);
+    if (bridge !== undefined) {
+      attachTelemetryCarrier(ctx, bridge);
+    }
 
     try {
       const runInCtx = (observer as unknown as Partial<Record<symbol, (token: unknown, run: () => unknown) => unknown>>)[
         TELEMETRY_RUN_IN_CONTEXT_KEY
       ];
-      const sampled = (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)?.traceCtx?.sampled === true;
       const res =
         sampled && typeof runInCtx === 'function' ? runInCtx(token, () => fn(ctx)) : (fn(ctx) as unknown);
       if (
@@ -185,56 +341,154 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
         res === undefined ||
         typeof (res as PromiseLike<void>).then !== 'function'
       ) {
-        // capability-exempt: NodeContext lazily allocates AbortController and socket listeners inside ctx.signal
-        const syncAborted = (ctx as { readonly runtime?: string }).runtime === 'node' ? false : ctx.signal.aborted;
-        if (!bridge.owned || syncAborted) {
+        let syncAborted = false;
+        if (!unsampled && (ctx as { readonly runtime?: string }).runtime !== 'node') {
+          const rawAborted = rec[RAW_ABORTED_KEY];
+          syncAborted =
+            typeof rawAborted === 'boolean'
+              ? rawAborted
+              : ((rec[RAW_SIGNAL_KEY] as AbortSignal | undefined)?.aborted ?? false);
+        }
+        if (bridge === undefined || !bridge.owned || syncAborted) {
           observer.onRequestEnd(
             token,
-            ctx.status || 200,
-            readNumericHeader(ctx, 'content-length'),
+            syncAborted && (!ctx.status || ctx.status === 200) ? 499 : ctx.status || 200,
+            readReqContentLength(ctx),
             0,
             syncAborted,
             undefined
           );
         }
+        if (bridge !== undefined) {
+          releaseBridge(ctx, bridge);
+        }
         return RESOLVED_PROMISE;
       }
 
+      if (unsampled) {
+        return (res as Promise<void>).then(
+          () => {
+            observer.onRequestEnd(
+              token,
+              ctx.status || 200,
+              readReqContentLength(ctx),
+              0,
+              false,
+              undefined
+            );
+          },
+          (err: unknown) => {
+            return helpers.handleError(state, err, ctx).then(
+              () => {
+                observer.onRequestEnd(
+                  token,
+                  ctx.status || 500,
+                  readReqContentLength(ctx),
+                  0,
+                  false,
+                  err
+                );
+              },
+              (rethrowErr: unknown) => {
+                observer.onRequestEnd(
+                  token,
+                  ctx.status || 500,
+                  readReqContentLength(ctx),
+                  0,
+                  false,
+                  rethrowErr
+                );
+                return helpers.rejectSyncError(rethrowErr);
+              }
+            );
+          }
+        );
+      }
+
       let finalized = false;
-      const signal = ctx.signal;
-      let abortAttached = false;
+      const hasRawClose = RAW_CLOSE_TARGET_KEY in rec;
+      const hasRawSignal = RAW_SIGNAL_KEY in rec;
+      const rawCloseTarget = hasRawClose ? (rec[RAW_CLOSE_TARGET_KEY] as CloseTarget | undefined) : undefined;
+      const rawSignal =
+        rawCloseTarget === undefined
+          ? hasRawSignal
+            ? (rec[RAW_SIGNAL_KEY] as AbortSignal | undefined)
+            : (ctx as { readonly signal?: AbortSignal }).signal
+          : undefined;
+      const initialAborted =
+        typeof rec[RAW_ABORTED_KEY] === 'boolean'
+          ? (rec[RAW_ABORTED_KEY] as boolean)
+          : (rawSignal?.aborted ?? false);
+      let listenerKind: 0 | 1 | 2 = 0;
+
+      const detachDisconnect = (): void => {
+        if (listenerKind === 1 && rawCloseTarget !== undefined) {
+          if (typeof rawCloseTarget.off === 'function') {
+            rawCloseTarget.off('close', onAbort);
+          } else {
+            rawCloseTarget.removeListener?.('close', onAbort);
+          }
+        } else if (listenerKind === 2 && rawSignal !== undefined) {
+          rawSignal.removeEventListener('abort', onAbort);
+        }
+        listenerKind = 0;
+      };
 
       const finalizeOnce = (aborted: boolean, error?: unknown): void => {
-        if (finalized) return;
-        finalized = true;
-        if (abortAttached) {
-          signal.removeEventListener('abort', onAbort);
-        }
-        if (bridge.owned && !aborted && error === undefined) {
+        if (finalized) {
+          if (!aborted && error !== undefined) {
+            observer.onRequestEnd(
+              token,
+              ctx.status && ctx.status !== 200 ? ctx.status : 499,
+              readReqContentLength(ctx),
+              0,
+              true,
+              error
+            );
+          }
           return;
         }
-        const status = ctx.status || (error !== undefined ? 500 : 200);
+        finalized = true;
+        detachDisconnect();
+        if (bridge !== undefined && bridge.owned && !aborted && error === undefined) {
+          return;
+        }
+        let status = ctx.status;
+        if (aborted) {
+          if (!status || status === 200) {
+            status = 499;
+            ctx.status = 499;
+          }
+        } else if (!status) {
+          status = error !== undefined ? 500 : 200;
+        }
         observer.onRequestEnd(
           token,
           status,
-          readNumericHeader(ctx, 'content-length'),
+          readReqContentLength(ctx),
           0,
           aborted,
           error
         );
+        if (bridge !== undefined) {
+          releaseBridge(ctx, bridge);
+        }
       };
 
       const onAbort = (): void => {
-        if (!bridge.owned) {
+        if (bridge === undefined || !bridge.owned) {
           finalizeOnce(true);
         }
       };
 
-      if (signal.aborted) {
+      if (initialAborted) {
         onAbort();
-      } else {
-        abortAttached = true;
-        signal.addEventListener('abort', onAbort, { once: true });
+      } else if (rawCloseTarget !== undefined) {
+        listenerKind = 1;
+        rawCloseTarget.once('close', onAbort);
+      } else if (rawSignal !== undefined) {
+        listenerKind = 2;
+        rawSignal.addEventListener('abort', onAbort, { once: true });
       }
 
       return (res as Promise<void>).then(
@@ -256,10 +510,16 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
     } catch (err: unknown) {
       return helpers.handleError(state, err, ctx).then(
         () => {
-          observer.onRequestEnd(token, ctx.status || 500, readNumericHeader(ctx, 'content-length'), 0, false, err);
+          observer.onRequestEnd(token, ctx.status || 500, readReqContentLength(ctx), 0, false, err);
+          if (bridge !== undefined) {
+            releaseBridge(ctx, bridge);
+          }
         },
         (rethrowErr: unknown) => {
-          observer.onRequestEnd(token, ctx.status || 500, readNumericHeader(ctx, 'content-length'), 0, false, rethrowErr);
+          observer.onRequestEnd(token, ctx.status || 500, readReqContentLength(ctx), 0, false, rethrowErr);
+          if (bridge !== undefined) {
+            releaseBridge(ctx, bridge);
+          }
           return helpers.rejectSyncError(rethrowErr);
         }
       );

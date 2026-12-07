@@ -3,7 +3,7 @@ import { keepClassNames } from '../../tools/tsdown/keep-class-names.mjs';
 
 export default defineConfig({
   plugins: [keepClassNames()],
-  entry: ['src/index.ts'],
+  entry: ['src/index.ts', 'src/edge.ts'],
   format: ['esm'],
   dts: true,
   clean: true,

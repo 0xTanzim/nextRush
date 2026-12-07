@@ -42,6 +42,8 @@ abstract class BaseWriter<T> {
   async consume(source: StreamSource<unknown>): Promise<void> {
     const iterator = this.controller.normalize(source);
     let completed = false;
+    let bodyError: unknown;
+    let hasBodyError = false;
     try {
       for (;;) {
         const result: IteratorResult<unknown> = await iterator.next();
@@ -52,11 +54,41 @@ abstract class BaseWriter<T> {
         const p = this.write(this.mapChunk(result.value));
         if (p !== RESOLVED_VOID) await p;
       }
+    } catch (err) {
+      bodyError = err;
+      hasBodyError = true;
     } finally {
+      let cleanupError: unknown;
+      let hasCleanupError = false;
       if (completed) {
-        await this.onEnd();
+        try {
+          await this.onEnd();
+        } catch (err) {
+          cleanupError = err;
+          hasCleanupError = true;
+        }
       }
-      await iterator.return?.(undefined);
+      if (iterator.return !== undefined) {
+        try {
+          await iterator.return(undefined);
+        } catch (err) {
+          if (hasCleanupError) {
+            cleanupError = new SuppressedError(err, cleanupError, 'Multiple cleanup errors during stream consume');
+          } else {
+            cleanupError = err;
+            hasCleanupError = true;
+          }
+        }
+      }
+      if (hasBodyError) {
+        if (hasCleanupError) {
+          throw new SuppressedError(cleanupError, bodyError, 'Stream cleanup failed after body error');
+        }
+        throw bodyError;
+      }
+      if (hasCleanupError) {
+        throw cleanupError;
+      }
     }
   }
 }

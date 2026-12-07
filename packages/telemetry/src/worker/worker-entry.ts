@@ -103,10 +103,16 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: 
   }
 }
 
+export interface WorkerStats {
+  readonly decodeErrors: number;
+  readonly workerSinkErrors: number;
+}
+
 export interface TelemetryWorkerRuntime {
   handleMessage(msg: WorkerControlMessage): Promise<void>;
   drainAll(): number;
   aggregateSlot(slotIndex: number): HistogramSlotData | undefined;
+  stats(): WorkerStats;
   stop(): void;
 }
 
@@ -118,22 +124,42 @@ export function createTelemetryWorkerRuntime(
   const sinks = options.sinks ?? [];
   const drainBatchSize = Math.max(1, options.drainBatchSize ?? 256);
   const heartbeatIntervalMs = Math.max(50, options.heartbeatIntervalMs ?? 1000);
+  let decodeErrors = 0;
+  let workerSinkErrors = 0;
+
+  const stats = (): WorkerStats => ({
+    decodeErrors,
+    workerSinkErrors,
+  });
 
   const drainAll = (): number => {
     let total = 0;
     for (const entry of entries.values()) {
-      const drained = entry.ring.drain(drainBatchSize, (payload) => {
-        options.onSpanDecoded?.(entry.workerId, payload);
-        if (sinks.length > 0) {
-          const span = decodeSpanRecord(payload);
-          if (span) {
-            for (const sink of sinks) {
-              sink.onSpan?.(span);
+      for (let round = 0; round < 16; round++) {
+        const drained = entry.ring.drain(drainBatchSize, (payload) => {
+          try {
+            options.onSpanDecoded?.(entry.workerId, payload);
+            if (sinks.length > 0) {
+              const span = decodeSpanRecord(payload);
+              if (span) {
+                for (const sink of sinks) {
+                  try {
+                    sink.onSpan?.(span);
+                  } catch {
+                    workerSinkErrors++;
+                  }
+                }
+              } else {
+                decodeErrors++;
+              }
             }
+          } catch {
+            decodeErrors++;
           }
-        }
-      });
-      total += drained;
+        });
+        total += drained;
+        if (drained < drainBatchSize) break;
+      }
     }
     return total;
   };
@@ -212,7 +238,9 @@ export function createTelemetryWorkerRuntime(
           workerId: e.workerId,
           ...e.ring.stats(),
         }));
-        const raw = textEncoder.encode(JSON.stringify({ rings: ringStats }));
+        const raw = textEncoder.encode(
+          JSON.stringify({ rings: ringStats, workerStats: stats() }),
+        );
         const payload = msg.compressGzip ? new Uint8Array(gzipSync(raw)) : raw;
         postPayloadWithTransfer(port, payload, {
           type: 'metrics-response',
@@ -282,6 +310,7 @@ export function createTelemetryWorkerRuntime(
     handleMessage,
     drainAll,
     aggregateSlot,
+    stats,
     stop,
   };
 }
@@ -299,6 +328,11 @@ if (!isMainThread && parentPort !== null) {
   });
 
   port.on('message', (msg: WorkerControlMessage) => {
-    void runtime.handleMessage(msg);
+    runtime.handleMessage(msg).catch((err: unknown) => {
+      port.postMessage({
+        type: 'worker-error',
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
   });
 }

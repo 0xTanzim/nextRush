@@ -19,7 +19,7 @@
 | **Implementation status** | `In progress (M-01..M-05 complete; M-06 in progress)` |
 | **Supersedes** | `—` |
 | **Superseded by** | `—` |
-| **Related** | `RFC-002`, `RFC-009`, `RFC-010`, `RFC-011`, `RFC-013`, `RFC-022`, `RFC-034`, `RFC-036`, `RFC-039`, `RFC-040`, `RFC-053`, `RFC-054`, Gap Checklist `T025–T028`, W3C Trace Context Level 2, W3C Baggage, OpenTelemetry Spec |
+| **Related** | `RFC-002`, `RFC-009`, `RFC-010`, `RFC-011`, `RFC-013`, `RFC-022`, `RFC-034`, `RFC-036`, `RFC-039`, `RFC-040`, `RFC-053`, `RFC-054`, `RFC-056` (`docs/RFC/runtime-adapters/056-observability-dx-redesign.md`), Gap Checklist `T025–T028`, W3C Trace Context Level 2, W3C Baggage, OpenTelemetry Spec |
 
 **Profile rationale:** Introduces three new public packages, cross-cutting core/router/class lifecycle seams, multi-threaded worker export via `SharedArrayBuffer`, multi-runtime profiling capability negotiation across V8, JavaScriptCore, Deno, and ephemeral edge isolates, and strict security/cardinality guardrails targeting 10M–100M user multi-tenant SaaS and ERP workloads.
 

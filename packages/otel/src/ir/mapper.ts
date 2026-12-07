@@ -16,7 +16,6 @@ import {
   type LogRecordIR,
   type MetricBatchIR,
   type MetricIR,
-  type NumberDataPointIR,
   type ResourceIR,
   type ScopeIR,
   type SpanBatchIR,
@@ -43,30 +42,59 @@ export interface MetricMapperOptions {
   readonly timeUnixNano?: bigint;
   readonly exemplars?: readonly ExemplarRecord[];
   readonly scope?: ScopeIR;
+  readonly tierNames?: readonly string[];
+  readonly semconvStability?: 'http' | 'http/dup';
+  readonly urlScheme?: string;
+  readonly serverAddress?: string;
+  readonly serverPort?: number;
+  readonly networkProtocolVersion?: string;
 }
 
 const MS_TO_NS = 1_000_000;
+const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
+const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'TRACE', 'CONNECT', 'QUERY']);
 
 export function msToUnixNano(ms: number): bigint {
   if (!Number.isFinite(ms) || ms <= 0) return 0n;
   return BigInt(Math.round(ms * MS_TO_NS));
 }
 
+const DEFAULT_SCOPE: ScopeIR = {
+  name: OTEL_INSTRUMENTATION_SCOPE_NAME,
+  version: OTEL_INSTRUMENTATION_SCOPE_VERSION,
+  schemaUrl: OTEL_SEMCONV_SCHEMA_URL,
+};
+
 export function createDefaultScope(scope?: ScopeIR): ScopeIR {
-  return (
-    scope ?? {
-      name: OTEL_INSTRUMENTATION_SCOPE_NAME,
-      version: OTEL_INSTRUMENTATION_SCOPE_VERSION,
-      schemaUrl: OTEL_SEMCONV_SCHEMA_URL,
-    }
-  );
+  return scope ?? DEFAULT_SCOPE;
+}
+
+function detectDefaultSdkLanguage(): string {
+  const g = globalThis as unknown as {
+    readonly process?: { readonly versions?: { readonly node?: unknown } };
+  };
+  return g.process?.versions?.node !== undefined ? 'nodejs' : 'webjs';
+}
+
+function readEnvVar(name: string): string | undefined {
+  const g = globalThis as unknown as {
+    readonly process?: { readonly env?: Readonly<Record<string, string | undefined>> };
+    readonly Deno?: { readonly env?: { readonly get?: (key: string) => string | undefined } };
+  };
+  const procVal = g.process?.env?.[name];
+  if (procVal !== undefined) return procVal;
+  try {
+    return g.Deno?.env?.get?.(name);
+  } catch {
+    return undefined;
+  }
 }
 
 export function createResourceIR(options: ResourceMapperOptions): ResourceIR {
   const attrs: KeyValueIR[] = [
     { key: 'service.name', value: options.serviceName },
     { key: 'telemetry.sdk.name', value: 'nextrush' },
-    { key: 'telemetry.sdk.language', value: options.sdkLanguage ?? 'js' },
+    { key: 'telemetry.sdk.language', value: options.sdkLanguage ?? detectDefaultSdkLanguage() },
     { key: 'telemetry.sdk.version', value: OTEL_INSTRUMENTATION_SCOPE_VERSION },
   ];
   if (options.serviceNamespace !== undefined && options.serviceNamespace.length > 0) {
@@ -230,6 +258,42 @@ function mapExemplars(
   return out.length > 0 ? out : undefined;
 }
 
+function resolveRouteMethod(routePattern: string, explicitMethod?: string): string {
+  if (explicitMethod !== undefined && explicitMethod.length > 0) {
+    return explicitMethod.toUpperCase();
+  }
+  const spaceIdx = routePattern.indexOf(' ');
+  if (spaceIdx > 0) {
+    const prefix = routePattern.slice(0, spaceIdx).toUpperCase();
+    if (HTTP_METHODS.has(prefix)) return prefix;
+  }
+  return '_OTHER';
+}
+
+function statusClassToCode(statusClass: string): number {
+  if (statusClass === '2xx') return 200;
+  if (statusClass === '3xx') return 300;
+  if (statusClass === '4xx') return 400;
+  if (statusClass === '5xx') return 500;
+  return 499;
+}
+
+function resolveTierNames(
+  snapshot: TelemetrySnapshot,
+  explicitTiers: readonly string[] | undefined,
+): readonly string[] {
+  if (explicitTiers !== undefined && explicitTiers.length > 0) {
+    return explicitTiers;
+  }
+  const tiers: string[] = ['default'];
+  for (const route of snapshot.routes) {
+    if (!tiers.includes(route.tier)) {
+      tiers.push(route.tier);
+    }
+  }
+  return tiers;
+}
+
 export function mapTelemetrySnapshotToMetricBatchIR(
   snapshot: TelemetrySnapshot,
   resource: ResourceIR,
@@ -242,22 +306,62 @@ export function mapTelemetrySnapshotToMetricBatchIR(
   const startTimeUnixNano =
     options.startTimeUnixNano ?? (timeUnixNano > uptimeNs ? timeUnixNano - uptimeNs : 0n);
 
-  const explicitBoundsSec = snapshot.bucketBoundsMs.map((ms) => ms / 1000);
+  const stabilityOptIn = options.semconvStability ?? readEnvVar('OTEL_SEMCONV_STABILITY_OPT_IN');
+  const dupLegacy = stabilityOptIn === 'http/dup';
+  const tierNames = resolveTierNames(snapshot, options.tierNames);
+  const tierCount = tierNames.length;
+
+  const explicitBoundsSec: number[] = [];
+  for (let i = 0; i < snapshot.bucketBoundsMs.length; i++) {
+    const b = snapshot.bucketBoundsMs[i];
+    if (b !== undefined && Number.isFinite(b)) {
+      explicitBoundsSec.push(b / 1000);
+    }
+  }
   const durationPoints: HistogramDataPointIR[] = [];
-  const reqBodyPoints: NumberDataPointIR[] = [];
-  const resBodyPoints: NumberDataPointIR[] = [];
+  const reqBodyPoints: HistogramDataPointIR[] = [];
+  const resBodyPoints: HistogramDataPointIR[] = [];
 
   for (const route of snapshot.routes) {
+    const ext = route as { readonly method?: string; readonly scheme?: string; readonly statusCode?: number };
+    const method = resolveRouteMethod(route.routePattern, ext.method);
+    const scheme = ext.scheme ?? options.urlScheme ?? 'http';
+    const statusCode = ext.statusCode ?? statusClassToCode(route.statusClass);
+
     const attrs: KeyValueIR[] = [
+      { key: 'http.request.method', value: method },
+      { key: 'url.scheme', value: scheme },
+      { key: 'http.response.status_code', value: statusCode },
       { key: 'http.route', value: route.routePattern },
-      { key: 'http.response.status_class', value: route.statusClass },
       { key: 'nextrush.tenant.tier', value: route.tier },
     ];
+    if (options.serverAddress !== undefined && options.serverAddress.length > 0) {
+      attrs.push({ key: 'server.address', value: options.serverAddress });
+    }
+    if (options.serverPort !== undefined && Number.isFinite(options.serverPort)) {
+      attrs.push({ key: 'server.port', value: options.serverPort });
+    }
+    if (options.networkProtocolVersion !== undefined && options.networkProtocolVersion.length > 0) {
+      attrs.push({ key: 'network.protocol.version', value: options.networkProtocolVersion });
+    }
+    if (dupLegacy) {
+      attrs.push(
+        { key: 'http.method', value: method },
+        { key: 'http.scheme', value: scheme },
+        { key: 'http.status_code', value: statusCode },
+        { key: 'http.response.status_class', value: route.statusClass },
+      );
+    }
 
-    const bucketCounts = toExplicitBucketCounts(route.buckets, explicitBoundsSec.length + 1);
+    const tIdx = Math.max(0, tierNames.indexOf(route.tier));
+    const sIdxRaw = STATUS_CLASSES.indexOf(route.statusClass);
+    const sIdx = sIdxRaw >= 0 ? sIdxRaw : 0;
+    const slotIndex = (route.routeId * tierCount + tIdx) * STATUS_CLASSES.length + sIdx;
+
+    const bucketCounts = toExplicitBucketCounts(route.buckets, route.count, explicitBoundsSec.length);
     const exemplars = mapExemplars(
       options.exemplars,
-      route.routeId,
+      slotIndex,
       route.routePattern,
       timeUnixNano,
     );
@@ -268,7 +372,6 @@ export function mapTelemetrySnapshotToMetricBatchIR(
       timeUnixNano,
       count: route.count,
       sum: route.sumMs / 1000,
-      min: route.count > 0 ? 0 : undefined,
       max: route.count > 0 ? route.maxMs / 1000 : undefined,
       bucketCounts,
       explicitBounds: explicitBoundsSec,
@@ -279,16 +382,20 @@ export function mapTelemetrySnapshotToMetricBatchIR(
       attributes: attrs,
       startTimeUnixNano,
       timeUnixNano,
-      value: route.reqBytes,
-      isInt: true,
+      count: route.count,
+      sum: route.reqBytes,
+      bucketCounts: [route.count],
+      explicitBounds: [],
     });
 
     resBodyPoints.push({
       attributes: attrs,
       startTimeUnixNano,
       timeUnixNano,
-      value: route.resBytes,
-      isInt: true,
+      count: route.count,
+      sum: route.resBytes,
+      bucketCounts: [route.count],
+      explicitBounds: [],
     });
   }
 
@@ -320,21 +427,19 @@ export function mapTelemetrySnapshotToMetricBatchIR(
     },
     {
       name: 'http.server.request.body.size',
-      description: 'Total size of HTTP server request bodies.',
+      description: 'Size of HTTP server request bodies.',
       unit: 'By',
-      type: 'sum',
+      type: 'histogram',
       aggregationTemporality: 'CUMULATIVE',
-      isMonotonic: true,
-      numberPoints: reqBodyPoints,
+      histogramPoints: reqBodyPoints,
     },
     {
       name: 'http.server.response.body.size',
-      description: 'Total size of HTTP server response bodies.',
+      description: 'Size of HTTP server response bodies.',
       unit: 'By',
-      type: 'sum',
+      type: 'histogram',
       aggregationTemporality: 'CUMULATIVE',
-      isMonotonic: true,
-      numberPoints: resBodyPoints,
+      histogramPoints: resBodyPoints,
     },
   ];
 
@@ -366,6 +471,24 @@ export function mapTelemetrySnapshotToMetricBatchIR(
     });
   }
 
+  for (const [name, entries] of Object.entries(snapshot.customMetrics.histograms)) {
+    metrics.push({
+      name,
+      type: 'histogram',
+      aggregationTemporality: 'CUMULATIVE',
+      histogramPoints: entries.map((e) => ({
+        attributes: mapLabels(e.labels),
+        startTimeUnixNano,
+        timeUnixNano,
+        count: e.count,
+        sum: e.sum,
+        max: e.count > 0 ? e.max : undefined,
+        bucketCounts: [e.count],
+        explicitBounds: [],
+      })),
+    });
+  }
+
   return {
     resource,
     scope: createDefaultScope(options.scope),
@@ -381,15 +504,19 @@ function mapLabels(labels: Readonly<Record<string, string>>): KeyValueIR[] {
   return out;
 }
 
-// HistogramBank stores cumulative bucket counts; OTLP explicit_bounds histogram expects per-bucket deltas.
-function toExplicitBucketCounts(cumulative: readonly number[], targetLen: number): number[] {
-  const out = new Array<number>(targetLen).fill(0);
-  let prev = 0;
-  const limit = Math.min(cumulative.length, targetLen);
-  for (let i = 0; i < limit; i++) {
-    const cur = cumulative[i] ?? prev;
-    out[i] = cur >= prev ? cur - prev : 0;
-    prev = cur;
+function toExplicitBucketCounts(
+  perBucket: readonly number[],
+  totalCount: number,
+  finiteBoundsCount: number,
+): number[] {
+  const out = new Array<number>(finiteBoundsCount + 1).fill(0);
+  let finiteSum = 0;
+  for (let i = 0; i < finiteBoundsCount; i++) {
+    const val = perBucket[i] ?? 0;
+    const clamped = val > 0 ? val : 0;
+    out[i] = clamped;
+    finiteSum += clamped;
   }
+  out[finiteBoundsCount] = Math.max(0, totalCount - finiteSum);
   return out;
 }

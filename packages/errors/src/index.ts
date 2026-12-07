@@ -1,4 +1,6 @@
-export { HttpError, NextRushError, getHttpStatusMessage } from './base';
+export { HttpError, NextRushError, getHttpStatusMessage, type ErrorSeverity } from './base';
+
+export { describeThrown, toError, unwrapErrorChain, type ErrorChainEntry } from './coerce';
 
 export { CapabilityNotInitializedError } from './capability';
 

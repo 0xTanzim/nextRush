@@ -8,6 +8,14 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "workerd": {
+        "types": "./dist/edge.d.ts",
+        "import": "./dist/edge.js"
+      },
+      "edge-light": {
+        "types": "./dist/edge.d.ts",
+        "import": "./dist/edge.js"
+      },
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }

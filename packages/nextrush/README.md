@@ -24,8 +24,8 @@
 ## Highlights
 
 - [x] **Zero runtime dependencies on the functional path** - `createApp`/`createRouter`/`listen` pull in no third-party package
-- [x] **`@nextrush/class`, `@nextrush/di`, and `@nextrush/cls` are optional peers** - a plain `pnpm add nextrush` never resolves them onto disk
-- [x] **ESM-only**, tree-shakable; `nextrush/class` and `nextrush/cls` are peer-guarded subpaths (zero `reflect-metadata`)
+- [x] **`@nextrush/class`, `@nextrush/di`, `@nextrush/cls`, and `@nextrush/telemetry` are optional peers** - a plain `pnpm add nextrush` never resolves them onto disk
+- [x] **ESM-only**, tree-shakable; `nextrush/class`, `nextrush/cls`, and `nextrush/observe` are peer-guarded subpaths (zero `reflect-metadata`)
 - **Bundle:** the functional entry re-exports five workspace packages with no added weight of its own
 
 <details>
@@ -118,6 +118,15 @@ router.get('/', (ctx) => {
 app.route('/', router);
 
 listen(app, 8080);
+```
+
+Want traces, metrics, and OTLP export in one line? Install `@nextrush/telemetry` (and optionally `@nextrush/otel`) and pass `observe('my-api')` from `nextrush/observe`:
+
+```ts
+import { createApp } from 'nextrush';
+import { observe } from 'nextrush/observe';
+
+const app = createApp({ telemetry: observe('my-api') });
 ```
 
 `createApp()` here wraps `@nextrush/core`'s `createApp` and injects a default router, so

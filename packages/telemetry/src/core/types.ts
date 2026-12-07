@@ -54,6 +54,8 @@ export interface TelemetryObserver {
   ): void;
   onStreamFirstToken?(token: unknown, ttftMs: number): void;
   onStreamTokens?(token: unknown, count: number): void;
+  onMetricSnapshot?(snapshot: TelemetrySnapshot): void;
+  onProfile?(profile: unknown): void;
   onRequestEnd(
     token: unknown,
     statusCode: number,
@@ -96,6 +98,7 @@ export interface RedactionOptions {
   readonly scrubSecrets?: boolean;
   readonly hashUserId?: boolean;
   readonly redactAttribute?: (key: string, value: unknown) => unknown;
+  readonly capturePromptContent?: boolean;
 }
 
 export interface CardinalityOptions {
@@ -113,6 +116,7 @@ export interface SamplingOptions {
   readonly alwaysSampleTiers?: readonly TenantTier[];
   readonly captureSampledCpuTime?: boolean;
   readonly readCpuTimeUs?: () => number | undefined;
+  readonly trustParentSampling?: boolean;
 }
 
 export interface TransportOptions {
@@ -211,6 +215,7 @@ export interface TelemetrySink {
   onLog?(record: CorrelatedLogRecord): void;
   flush?(timeoutMs?: number): Promise<void>;
   shutdown?(timeoutMs?: number): Promise<void>;
+  stats?(): Readonly<Record<string, unknown>>;
 }
 
 export interface SpanExportRecord {
@@ -254,7 +259,9 @@ export interface TelemetryOptions {
   readonly baggage?: BaggagePolicy;
   readonly redaction?: RedactionOptions;
   readonly transport?: TransportOptions;
+  readonly sourceContext?: false | ((stack: string) => Readonly<Record<string, string | number | boolean>> | undefined);
   readonly sinks?: readonly TelemetrySink[];
+  readonly childStageSpans?: 'middleware-and-async' | 'all' | 'none';
 }
 
 export interface EndpointAuthOptions {
@@ -334,11 +341,33 @@ export interface HdrSnapshot {
 
 export interface SelfTelemetrySnapshot {
   readonly droppedSpans: number;
+  readonly droppedLogs?: number;
+  readonly sinkErrors?: number;
   readonly errorStormThrottled: number;
   readonly cardinalityOverflows: number;
   readonly activeSeries: number;
   readonly maxSeries: number;
   readonly activeRoutes: number;
+  readonly lastOtelInitError?: string;
+  readonly otelStats?: {
+    readonly codecFallbacks?: number;
+    readonly downgradedToJson?: number;
+    readonly failedBatches?: number;
+    readonly circuitState?: string;
+    readonly lastError?: string;
+    readonly lastHttpStatus?: number;
+    readonly rejectedSpans?: number;
+    readonly rejectedMetrics?: number;
+    readonly rejectedLogs?: number;
+  };
+  readonly workerStats?: {
+    readonly workerRingDroppedBytes?: number;
+    readonly decodeErrors?: number;
+    readonly workerSinkErrors?: number;
+    readonly degradedToInline?: boolean;
+    readonly lastWorkerError?: string;
+    readonly exitCode?: number;
+  };
 }
 
 export interface TelemetrySnapshot {

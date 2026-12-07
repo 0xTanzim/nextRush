@@ -44,7 +44,7 @@ export function createDiagnosticsBridge(prefix = 'nextrush.http'): DiagnosticsBr
     stageChannel,
 
     wrapObserver(inner: TelemetryObserver): TelemetryObserver {
-      return {
+      const wrapped: TelemetryObserver = {
         onRequestStart(ctx: Context, startNs: number): unknown {
           const token = inner.onRequestStart(ctx, startNs);
           if (requestChannel.hasSubscribers) {
@@ -60,10 +60,10 @@ export function createDiagnosticsBridge(prefix = 'nextrush.http'): DiagnosticsBr
           }
         },
 
-        onStageStart(token: unknown, stage, name: string): unknown {
-          const stageToken = inner.onStageStart?.(token, stage, name);
+        onStageStart(token: unknown, stage, name: string, stageOptions): unknown {
+          const stageToken = inner.onStageStart?.(token, stage, name, stageOptions);
           if (stageChannel.hasSubscribers) {
-            stageChannel.publish({ phase: 'start', token, stage, name, stageToken });
+            stageChannel.publish({ phase: 'start', token, stage, name, stageOptions, stageToken });
           }
           return stageToken;
         },
@@ -82,6 +82,8 @@ export function createDiagnosticsBridge(prefix = 'nextrush.http'): DiagnosticsBr
         onStreamTokens(token: unknown, count: number): void {
           inner.onStreamTokens?.(token, count);
         },
+
+        onMetricRecord: inner.onMetricRecord?.bind(inner),
 
         onRequestEnd(
           token: unknown,
@@ -105,6 +107,12 @@ export function createDiagnosticsBridge(prefix = 'nextrush.http'): DiagnosticsBr
           }
         },
       };
+      const wrappedRec = wrapped as unknown as Record<symbol, unknown>;
+      const innerRec = inner as unknown as Record<symbol, unknown>;
+      for (const sym of Object.getOwnPropertySymbols(inner)) {
+        wrappedRec[sym] = innerRec[sym];
+      }
+      return wrapped;
     },
   };
 }

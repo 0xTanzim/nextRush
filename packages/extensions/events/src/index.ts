@@ -39,8 +39,15 @@ export function events<T extends EventMap = EventMap>(
   const { propertyName = 'events', ...emitterOptions } = options;
 
   if (!VALID_PROPERTY_NAME.test(propertyName)) {
-    throw new TypeError(
-      `Invalid property name '${propertyName}'. Must be a valid JavaScript identifier.`
+    throw Object.assign(
+      new TypeError(
+        `Invalid property name '${propertyName}'. Must be a valid JavaScript identifier.`
+      ),
+      {
+        code: 'EVENTS_INVALID_PROPERTY_NAME',
+        status: 400,
+        fix: 'Use a valid JavaScript identifier for propertyName (e.g. "events" or "appEvents").',
+      }
     );
   }
 

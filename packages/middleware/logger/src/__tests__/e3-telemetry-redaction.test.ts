@@ -1,0 +1,173 @@
+import type { Context } from '@nextrush/types';
+import { describe, expect, it, vi } from 'vitest';
+import { logger, type LogEntry, type LoggerMiddlewareOptions } from '../index';
+
+function createMockContext(overrides: Partial<Context> = {}): Context {
+  const headers: Record<string, string | string[] | undefined> = {};
+  const responseHeaders: Record<string, string> = {};
+  return {
+    method: 'GET',
+    url: '/users',
+    path: '/users',
+    query: {},
+    params: {},
+    headers,
+    ip: '127.0.0.1',
+    body: undefined,
+    status: 200,
+    state: {},
+    raw: { req: {} as never, res: {} as never },
+    json: vi.fn(),
+    send: vi.fn(),
+    html: vi.fn(),
+    redirect: vi.fn(),
+    set: vi.fn((key: string, value: string) => {
+      responseHeaders[key.toLowerCase()] = value;
+    }),
+    get: vi.fn((key: string) => headers[key.toLowerCase()]),
+    next: vi.fn(),
+    ...overrides,
+  } as Context;
+}
+
+async function runWithCapturedLogs(
+  options: LoggerMiddlewareOptions,
+  fn: (mw: ReturnType<typeof logger>) => Promise<void>,
+): Promise<LogEntry[]> {
+  const entries: LogEntry[] = [];
+  const mw = logger({
+    ...options,
+    transports: [
+      (entry: LogEntry) => {
+        entries.push(entry);
+      },
+    ],
+  });
+  await fn(mw);
+  return entries;
+}
+
+describe('E3 @nextrush/logger telemetry, redaction, and error containment', () => {
+  it('propagates trace_id, span_id, and trace_flags from telemetryContext into log entries', async () => {
+    const ctx = createMockContext();
+    (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.telemetryContext')] = {
+      traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+      spanId: '00f067aa0ba902b7',
+      traceFlags: 1,
+    };
+
+    const entries = await runWithCapturedLogs({ logRequestStart: false }, async (mw) => {
+      await mw(ctx, async () => {
+        ctx.status = 200;
+      });
+    });
+
+    expect(entries.length).toBeGreaterThanOrEqual(1);
+    const completion = entries[entries.length - 1]!;
+    expect(completion.data?.trace_id).toBe('4bf92f3577b34da6a3ce929d0e0e4736');
+    expect(completion.data?.span_id).toBe('00f067aa0ba902b7');
+    expect(completion.data?.trace_flags).toBe('01');
+  });
+
+  it('propagates trace context from active observeHandle CLS logContext when ctx has no symbol', async () => {
+    const g = globalThis as unknown as Record<symbol, unknown>;
+    const prev = g[Symbol.for('nr.observeHandle')];
+    g[Symbol.for('nr.observeHandle')] = {
+      logContext: () => ({
+        trace_id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        span_id: 'bbbbbbbbbbbbbbbb',
+        trace_flags: '01',
+      }),
+    };
+
+    try {
+      const ctx = createMockContext();
+      const entries = await runWithCapturedLogs({ logRequestStart: false }, async (mw) => {
+        await mw(ctx, async () => {
+          ctx.status = 201;
+        });
+      });
+      const completion = entries[entries.length - 1]!;
+      expect(completion.data?.trace_id).toBe('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+      expect(completion.data?.span_id).toBe('bbbbbbbbbbbbbbbb');
+      expect(completion.data?.trace_flags).toBe('01');
+    } finally {
+      if (prev === undefined) delete g[Symbol.for('nr.observeHandle')];
+      else g[Symbol.for('nr.observeHandle')] = prev;
+    }
+  });
+
+  it('redacts sensitive query parameters without mutating ctx.query', async () => {
+    const originalQuery = {
+      page: '2',
+      token: 'secret-tok-123',
+      api_key: 'my-key',
+      password: 'hunter2password',
+      bearer: 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig',
+    };
+    const ctx = createMockContext({
+      url: '/users?page=2&token=secret-tok-123',
+      query: { ...originalQuery },
+    });
+
+    const entries = await runWithCapturedLogs({ logRequestStart: true, level: 'debug' }, async (mw) => {
+      await mw(ctx, async () => {
+        ctx.status = 200;
+      });
+    });
+
+    expect(ctx.query).toEqual(originalQuery);
+    const completion = entries[entries.length - 1]!;
+    const loggedQuery = completion.data?.query as Record<string, unknown>;
+    expect(loggedQuery).toBeDefined();
+    expect(loggedQuery.page).toBe('2');
+    expect(loggedQuery.token).toBe('[REDACTED]');
+    expect(loggedQuery.api_key).toBe('[REDACTED]');
+    expect(loggedQuery.password).toBe('[REDACTED]');
+    expect(loggedQuery.bearer).toBe('[REDACTED]');
+  });
+
+  it('captures accurate error status (err.status ?? 500) and survives unprintable thrown objects', async () => {
+    const ctx = createMockContext({ status: 200 });
+    const unprintable = Object.create(null) as Record<string, unknown>;
+    unprintable.toString = () => {
+      throw new Error('cannot stringify');
+    };
+    unprintable.status = 422;
+
+    let caught: unknown;
+    const entries = await runWithCapturedLogs({ logRequestStart: false }, async (mw) => {
+      try {
+        await mw(ctx, async () => {
+          throw unprintable;
+        });
+      } catch (err) {
+        caught = err;
+      }
+    });
+
+    expect(caught).toBe(unprintable);
+    const completion = entries[entries.length - 1]!;
+    expect(completion.data?.status).toBe(422);
+    expect(completion.error).toBeDefined();
+  });
+
+  it('forwards logs to optional nr.telemetryObserver emitLog hook without crashing on hook error', async () => {
+    const emitLog = vi.fn(() => {
+      throw new Error('sink failure');
+    });
+    const ctx = createMockContext();
+    (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.telemetryObserver')] = {
+      emitLog,
+    };
+
+    const mw = logger({ logRequestStart: false });
+    await expect(
+      mw(ctx, async () => {
+        ctx.status = 200;
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(emitLog).toHaveBeenCalledTimes(1);
+  });
+});

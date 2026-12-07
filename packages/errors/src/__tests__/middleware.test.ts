@@ -54,6 +54,7 @@ describe('errorHandler', () => {
 
       expect(ctx.status).toBe(404);
       expect(ctx.json).toHaveBeenCalledWith({
+        schema: 'nextrush.error.v1',
         error: 'NotFoundError',
         message: 'User not found',
         code: 'NOT_FOUND',

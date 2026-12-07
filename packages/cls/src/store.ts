@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Token } from '@nextrush/di';
 import { ClsContextNotActiveError, ClsError, ClsUnsupportedRuntimeError } from './errors.js';
 
@@ -143,6 +142,7 @@ function inactiveError(op: 'getOrThrow' | 'set'): ClsContextNotActiveError {
 
 function resolveStorage<TStore>(
   storageOption: AsyncStorageLike | AsyncStorageLike<unknown> | null | undefined,
+  defaultCtor?: new <S>() => AsyncStorageLike<S>,
 ): AsyncStorageLike<TStore> {
   if (storageOption !== undefined) {
     if (
@@ -154,10 +154,10 @@ function resolveStorage<TStore>(
     }
     return storageOption;
   }
-  if (typeof AsyncLocalStorage !== 'function') {
+  if (typeof defaultCtor !== 'function') {
     throw new ClsUnsupportedRuntimeError();
   }
-  return new AsyncLocalStorage<TStore>();
+  return new defaultCtor<TStore>();
 }
 
 function createDynamicStore<T extends Record<string, unknown>>(
@@ -363,6 +363,18 @@ function createSlottedStore<T extends Record<string, unknown>>(
   };
 
   const buildSlotsFromInitial = (initial: NullRecord): unknown[] => {
+    if (slotCount === 1 && typeof k0 === 'string' && k0 !== '__proto__') {
+      const ownKeys = Object.keys(initial);
+      const ownSyms = Object.getOwnPropertySymbols(initial);
+      if (ownSyms.length === 0) {
+        if (ownKeys.length === 0) {
+          return [UNSET, undefined];
+        }
+        if (ownKeys.length === 1 && ownKeys[0] === k0) {
+          return [initial[k0], undefined];
+        }
+      }
+    }
     const slots = allocEmptySlots();
     for (const k of Object.keys(initial)) {
       assignInitialEntry(slots, k, initial[k]);
@@ -604,19 +616,55 @@ function createSlottedStore<T extends Record<string, unknown>>(
   return store;
 }
 
-export function createClsStore<T extends Record<string, unknown> = Record<string, unknown>>(
-  options?: CreateClsStoreOptions<T>,
-): ClsStore<T> {
-  const keys = options?.keys;
-  if (keys !== undefined && keys.length > 0) {
-    const als = resolveStorage<unknown[]>(options?.storage);
-    return createSlottedStore<T>(als, keys);
-  }
-  const als = resolveStorage<NullRecord>(options?.storage);
-  return createDynamicStore<T>(als);
+export const CLS_STORE = Symbol('@nextrush/cls/CLS_STORE') as Token<ClsStore>;
+
+export interface ClsModuleOptions<T extends Record<string, unknown>> {
+  readonly store?: ClsStore<T>;
+  readonly global?: boolean;
 }
 
-export const CLS_STORE = Symbol('@nextrush/cls/CLS_STORE') as Token<ClsStore>;
+export function createClsRuntime(defaultCtor?: new <S>() => AsyncStorageLike<S>) {
+  function isClsSupported(): boolean {
+    return typeof defaultCtor === 'function';
+  }
+
+  function createClsStore<T extends Record<string, unknown> = Record<string, unknown>>(
+    options?: CreateClsStoreOptions<T>,
+  ): ClsStore<T> {
+    const keys = options?.keys;
+    if (keys !== undefined && keys.length > 0) {
+      const als = resolveStorage<unknown[]>(options?.storage, defaultCtor);
+      return createSlottedStore<T>(als, keys);
+    }
+    const als = resolveStorage<NullRecord>(options?.storage, defaultCtor);
+    return createDynamicStore<T>(als);
+  }
+
+  class ClsModule {
+    static forRoot<T extends Record<string, unknown> = Record<string, unknown>>(
+      options: ClsModuleOptions<T> = {},
+    ) {
+      const store = options.store ?? createClsStore<T>();
+      return {
+        module: ClsModule,
+        global: options.global ?? true,
+        providers: [
+          {
+            provide: CLS_STORE,
+            useValue: store,
+          },
+        ],
+        exports: [CLS_STORE],
+      };
+    }
+  }
+
+  return {
+    isClsSupported,
+    createClsStore,
+    ClsModule,
+  };
+}
 
 export const clsMiddleware: ClsMiddlewareFactory = Object.assign(
   function clsMiddleware<
@@ -727,28 +775,4 @@ export function createClsDecorator<
       }
       factory(() => store.all())()(target, propertyKey, parameterIndex);
     };
-}
-
-export interface ClsModuleOptions<T extends Record<string, unknown>> {
-  readonly store?: ClsStore<T>;
-  readonly global?: boolean;
-}
-
-export class ClsModule {
-  static forRoot<T extends Record<string, unknown> = Record<string, unknown>>(
-    options: ClsModuleOptions<T> = {},
-  ) {
-    const store = options.store ?? createClsStore<T>();
-    return {
-      module: ClsModule,
-      global: options.global ?? true,
-      providers: [
-        {
-          provide: CLS_STORE,
-          useValue: store,
-        },
-      ],
-      exports: [CLS_STORE],
-    };
-  }
 }

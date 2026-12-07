@@ -8,7 +8,6 @@ import {
 } from '@nextrush/types';
 import { EMPTY_PARAMS } from './constants';
 import {
-  invokeRouteEntry,
   rejectMultipleNext,
   type HandlerEntry,
   type StaticRouteMap,
@@ -17,7 +16,7 @@ import {
 import { dispatchParamRoute, type MatchState } from './match-route';
 import { findAllowedRouteInfo } from './find-node';
 import { canonicalizePath, classifyAndSplit, splitCanonicalSegments } from './canonicalize';
-import { dispatchObservedFunctionalRoute, notifyRouteMatched } from './route-id';
+import { dispatchMatchedRoute } from './route-id';
 
 const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
 
@@ -59,10 +58,7 @@ function lookupStaticOrParam(
     const staticEntry = methodMap.get(staticKey);
     if (staticEntry !== undefined) {
       ctx.params = EMPTY_PARAMS;
-      notifyRouteMatched(ctx, staticEntry, method);
-      return dispatchObservedFunctionalRoute(ctx, staticEntry, () =>
-        invokeRouteEntry(ctx, staticEntry, next !== undefined)
-      );
+      return dispatchMatchedRoute(ctx, staticEntry, method, next !== undefined);
     }
   }
   if (matchState.hasParamRoutes) {
@@ -210,8 +206,7 @@ export function createRoutesMiddleware(
           (ctx as { originalPath: string }).originalPath = originalPath;
         }
         ctx.params = EMPTY_PARAMS;
-        notifyRouteMatched(ctx, entry, m);
-        return invokeRouteEntry(ctx, entry, next !== undefined);
+        return dispatchMatchedRoute(ctx, entry, m, next !== undefined);
       }
     }
     return dispatchNonStatic(ctx, next, originalPath, matchState);

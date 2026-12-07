@@ -1,5 +1,5 @@
-import { getRuntime, getRuntimeCapabilities } from '@nextrush/runtime';
-import type { RuntimeCapabilities } from '@nextrush/types';
+import { capabilitiesFor, getRuntime, getRuntimeCapabilities } from '@nextrush/runtime';
+import type { Runtime, RuntimeCapabilities } from '@nextrush/types';
 
 import { createBunJscDriver } from './drivers/bun-jsc';
 import { createDenoV8Driver } from './drivers/deno-v8';
@@ -13,8 +13,10 @@ export interface RegistryOptions {
 }
 
 export function selectProfilerDriver(options: RegistryOptions = {}): ProfilerDriver {
-  const caps = options.capabilities ?? getRuntimeCapabilities();
   const runtime = options.runtime ?? getRuntime();
+  const caps =
+    options.capabilities ??
+    (options.runtime !== undefined ? capabilitiesFor(options.runtime as Runtime) : getRuntimeCapabilities());
 
   if (caps.denoMemory) {
     return createDenoV8Driver(runtime);

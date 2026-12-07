@@ -424,7 +424,7 @@ describe('OTLP E2E collector, retry, sticky downgrade & bridges', () => {
 
     expect(errors.length).toBeGreaterThanOrEqual(1);
     expect(sink.stats().failedBatches).toBe(1);
-    expect(sink.stats().droppedSpans).toBe(1);
+    expect(sink.stats().droppedSpans).toBe(2);
 
     const prevEnv = process.env.OTEL_DENO;
     process.env.OTEL_DENO = 'true';

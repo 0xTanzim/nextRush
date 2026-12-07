@@ -2,8 +2,23 @@ import type { ExemplarRecord } from './histogram-bank';
 import type { PrometheusFormatOptions, RouteMetricSnapshot, TelemetrySnapshot } from './types';
 
 function escapePromLabelValue(val: string): string {
-  if (!/[\\"\n]/.test(val)) return val;
-  return val.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/"/g, '\\"');
+  if (!/[\\"\n\r]/.test(val)) return val;
+  return val
+    .replace(/\\/g, '\\\\')
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/"/g, '\\"');
+}
+
+const PROM_LABEL_KEY_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+
+function sanitizePromLabelKey(key: string): string {
+  if (PROM_LABEL_KEY_RE.test(key)) return key;
+  const cleaned = key.replace(/[^a-zA-Z0-9_]/g, '_');
+  if (cleaned.length === 0) return '_';
+  const c0 = cleaned.charCodeAt(0);
+  if (c0 >= 48 && c0 <= 57) return `_${cleaned}`;
+  return cleaned;
 }
 
 function formatLabels(labels: Readonly<Record<string, string>>): string {
@@ -13,7 +28,7 @@ function formatLabels(labels: Readonly<Record<string, string>>): string {
   for (const k of keys) {
     const v = labels[k];
     if (v !== undefined) {
-      parts.push(`${k}="${escapePromLabelValue(v)}"`);
+      parts.push(`${sanitizePromLabelKey(k)}="${escapePromLabelValue(v)}"`);
     }
   }
   return `{${parts.join(',')}}`;
@@ -88,6 +103,15 @@ function getCachedRouteFormat(
   return entry;
 }
 
+function findExemplarBucketIndex(valueMs: number, bounds: readonly number[]): number {
+  for (let b = 0; b < bounds.length; b++) {
+    if (valueMs <= (bounds[b] ?? Number.POSITIVE_INFINITY)) {
+      return b;
+    }
+  }
+  return Math.max(0, bounds.length - 1);
+}
+
 export interface FormatPrometheusInput {
   readonly snapshot: TelemetrySnapshot;
   readonly getExemplars?: (route: RouteMetricSnapshot) => readonly ExemplarRecord[];
@@ -112,18 +136,27 @@ export function formatPrometheusText(input: FormatPrometheusInput): string {
     const fmt = getCachedRouteFormat(durationName, route, boundLabels);
     const exemplars = includeExemplars && getExemplars ? getExemplars(route) : [];
 
+    let bucketExemplars: (ExemplarRecord | undefined)[] | undefined;
+    if (includeExemplars && exemplars.length > 0) {
+      bucketExemplars = new Array<ExemplarRecord | undefined>(bounds.length);
+      for (let i = 0; i < exemplars.length; i++) {
+        const ex = exemplars[i];
+        if (ex !== undefined) {
+          bucketExemplars[findExemplarBucketIndex(ex.valueMs, bounds)] = ex;
+        }
+      }
+    }
+
     let cumulative = 0;
     for (let b = 0; b < bounds.length; b++) {
       const bucketCount = route.buckets[b] ?? 0;
       cumulative = b === bounds.length - 1 ? route.count : cumulative + bucketCount;
 
       let line = `${fmt.bucketPrefixes[b] ?? ''}${String(cumulative)}`;
-      if (includeExemplars && exemplars.length > 0 && b === bounds.length - 1) {
-        const ex = exemplars[exemplars.length - 1];
-        if (ex !== undefined) {
-          const tsSec = (ex.timestampMs / 1000).toFixed(3);
-          line += ` # {trace_id="${ex.traceId}",span_id="${ex.spanId}"} ${ex.valueMs.toFixed(3)} ${tsSec}`;
-        }
+      const ex = bucketExemplars?.[b];
+      if (ex !== undefined) {
+        const tsSec = (ex.timestampMs / 1000).toFixed(3);
+        line += ` # {trace_id="${ex.traceId}",span_id="${ex.spanId}"} ${ex.valueMs.toFixed(3)} ${tsSec}`;
       }
       lines.push(line);
     }
@@ -140,13 +173,51 @@ export function formatPrometheusText(input: FormatPrometheusInput): string {
   lines.push('# TYPE nextrush_telemetry_dropped_spans_total counter');
   lines.push(`nextrush_telemetry_dropped_spans_total ${String(snapshot.selfTelemetry.droppedSpans)}`);
 
+  if (snapshot.selfTelemetry.droppedLogs !== undefined) {
+    lines.push('# HELP nextrush_telemetry_dropped_logs_total Dropped logs due to queue bounds');
+    lines.push('# TYPE nextrush_telemetry_dropped_logs_total counter');
+    lines.push(`nextrush_telemetry_dropped_logs_total ${String(snapshot.selfTelemetry.droppedLogs)}`);
+  }
+
+  if (snapshot.selfTelemetry.sinkErrors !== undefined) {
+    lines.push('# HELP nextrush_telemetry_sink_errors_total Sink errors observed during telemetry export');
+    lines.push('# TYPE nextrush_telemetry_sink_errors_total counter');
+    lines.push(`nextrush_telemetry_sink_errors_total ${String(snapshot.selfTelemetry.sinkErrors)}`);
+  }
+
   lines.push('# HELP nextrush_telemetry_error_storm_throttled_total Error spans throttled by error storm cap');
   lines.push('# TYPE nextrush_telemetry_error_storm_throttled_total counter');
   lines.push(`nextrush_telemetry_error_storm_throttled_total ${String(snapshot.selfTelemetry.errorStormThrottled)}`);
 
-  lines.push('# HELP nextrush_telemetry_cardinality_overflows_total Metric series routed to overflow bucket');
-  lines.push('# TYPE nextrush_telemetry_cardinality_overflows_total counter');
-  lines.push(`nextrush_telemetry_cardinality_overflows_total ${String(snapshot.selfTelemetry.cardinalityOverflows)}`);
+  lines.push('# HELP nextrush_telemetry_cardinality_overflow_total Metric series routed to overflow bucket');
+  lines.push('# TYPE nextrush_telemetry_cardinality_overflow_total counter');
+  lines.push(`nextrush_telemetry_cardinality_overflow_total ${String(snapshot.selfTelemetry.cardinalityOverflows)}`);
+
+  const otelStats = snapshot.selfTelemetry.otelStats;
+  if (otelStats !== undefined) {
+    if (otelStats.codecFallbacks !== undefined) {
+      lines.push('# HELP nextrush_otel_codec_fallbacks_total OTLP codec fallback count');
+      lines.push('# TYPE nextrush_otel_codec_fallbacks_total counter');
+      lines.push(`nextrush_otel_codec_fallbacks_total ${String(otelStats.codecFallbacks)}`);
+    }
+    if (otelStats.downgradedToJson !== undefined) {
+      lines.push('# HELP nextrush_otel_downgraded_to_json_total OTLP batches downgraded from Protobuf to JSON');
+      lines.push('# TYPE nextrush_otel_downgraded_to_json_total counter');
+      lines.push(`nextrush_otel_downgraded_to_json_total ${String(otelStats.downgradedToJson)}`);
+    }
+    if (otelStats.failedBatches !== undefined) {
+      lines.push('# HELP nextrush_otel_failed_batches_total OTLP export batches failed');
+      lines.push('# TYPE nextrush_otel_failed_batches_total counter');
+      lines.push(`nextrush_otel_failed_batches_total ${String(otelStats.failedBatches)}`);
+    }
+  }
+
+  const workerStats = snapshot.selfTelemetry.workerStats;
+  if (workerStats?.workerRingDroppedBytes !== undefined) {
+    lines.push('# HELP nextrush_worker_ring_dropped_bytes_total Bytes dropped in SPSC worker ring buffer');
+    lines.push('# TYPE nextrush_worker_ring_dropped_bytes_total counter');
+    lines.push(`nextrush_worker_ring_dropped_bytes_total ${String(workerStats.workerRingDroppedBytes)}`);
+  }
 
   const counterNames = Object.keys(snapshot.customMetrics.counters).sort();
   for (const rawName of counterNames) {

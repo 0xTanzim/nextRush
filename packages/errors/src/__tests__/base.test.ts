@@ -83,6 +83,7 @@ describe('NextRushError', () => {
       const json = error.toJSON();
 
       expect(json).toEqual({
+        schema: 'nextrush.error.v1',
         error: 'NextRushError',
         message: 'Bad request',
         code: 'BAD_REQUEST',

@@ -34,7 +34,20 @@ Optional peer dependency for 3rd-party OTel instrumentation parenting:
 pnpm add @opentelemetry/api
 ```
 
-## Quick Start
+## Recommended: Zero-Config with `nextrush/observe`
+
+For most NextRush apps, you never call `@nextrush/otel` directly. Install `@nextrush/otel` alongside `@nextrush/telemetry` and `observe()` auto-detects it and exports Traces, Metrics, and Logs via `OTEL_EXPORTER_OTLP_ENDPOINT` or `exportTo`:
+
+```ts
+import { createApp } from 'nextrush';
+import { observe } from 'nextrush/observe';
+
+const app = createApp({
+  telemetry: observe({ service: 'billing-api', exportTo: 'http://localhost:4318' }),
+});
+```
+
+## Standalone Quick Start (Level 2)
 
 ```typescript
 import { createTelemetry } from '@nextrush/telemetry';

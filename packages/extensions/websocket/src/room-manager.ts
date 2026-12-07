@@ -1,12 +1,17 @@
+import { NextRushError, toError } from '@nextrush/errors';
 import {
     DEFAULT_MAX_ROOMS_PER_CONNECTION,
     validateRoomName,
     type WSConnection,
 } from './types';
 
-export class MaxRoomsExceededError extends Error {
+export class MaxRoomsExceededError extends NextRushError {
   constructor(maxRooms: number) {
-    super(`Connection cannot join more than ${maxRooms} rooms`);
+    super(`Connection cannot join more than ${maxRooms} rooms`, {
+      status: 400,
+      code: 'WS_MAX_ROOMS_EXCEEDED',
+      fix: 'Leave an existing room before joining a new one, or increase maxRoomsPerConnection.',
+    });
     this.name = 'MaxRoomsExceededError';
   }
 }
@@ -18,8 +23,14 @@ export class RoomManager {
 
   private maxRoomsPerConnection: number;
 
-  constructor(maxRoomsPerConnection = DEFAULT_MAX_ROOMS_PER_CONNECTION) {
+  private onError?: (error: Error, connection?: WSConnection) => void;
+
+  constructor(
+    maxRoomsPerConnection = DEFAULT_MAX_ROOMS_PER_CONNECTION,
+    onError?: (error: Error, connection?: WSConnection) => void,
+  ) {
     this.maxRoomsPerConnection = maxRoomsPerConnection;
+    this.onError = onError;
   }
 
   join(connection: WSConnection, room: string): void {
@@ -120,8 +131,8 @@ export class RoomManager {
       if (exclude && conn === exclude) continue;
       try {
         conn.send(data);
-      } catch {
-        // Connection may be closed, ignore errors
+      } catch (err) {
+        this.onError?.(toError(err), conn);
       }
     }
   }
@@ -129,9 +140,8 @@ export class RoomManager {
   broadcastJson(room: string, data: unknown, exclude?: WSConnection): void {
     try {
       this.broadcast(room, JSON.stringify(data), exclude);
-    } catch {
-      // JSON.stringify can fail on circular references or BigInt
-      // Silently ignore to prevent crashing the server
+    } catch (err) {
+      this.onError?.(toError(err));
     }
   }
 

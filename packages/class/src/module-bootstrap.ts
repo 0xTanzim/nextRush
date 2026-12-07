@@ -391,6 +391,7 @@ async function resolveAsyncModuleTree(
 }
 
 const OBSERVE_MODULE_HANDLE_KEY = Symbol.for('nr.observeModuleHandle');
+const OBSERVE_ASYNC_FACTORY_KEY = Symbol.for('nr.observeAsyncFactory');
 const OBSERVE_TRACER_CLASS_KEY = Symbol.for('nr.observeTracerClass');
 const OBSERVE_TRACER_TOKEN = Symbol.for('nr.observeTracer');
 const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
@@ -412,6 +413,44 @@ function attachObserveHandleToApp(app: AppLike, handle: ObserveHandleLike): void
       appRec.onClose(() => handle.shutdown?.());
     }
   }
+}
+
+interface ObserveAsyncFactoryDescriptor {
+  readonly inject: readonly unknown[];
+  readonly useFactory: (...deps: unknown[]) => unknown;
+  readonly createHandle: (opts?: unknown) => ObserveHandleLike;
+}
+
+function findObserveAsyncFactoryInModule(
+  input: ModuleInput,
+  seen = new WeakSet<object>(),
+): ObserveAsyncFactoryDescriptor | undefined {
+  if (isDynamicModule(input)) {
+    const modRec = input as unknown as Partial<Record<symbol, ObserveAsyncFactoryDescriptor>>;
+    if (modRec[OBSERVE_ASYNC_FACTORY_KEY] !== undefined) {
+      return modRec[OBSERVE_ASYNC_FACTORY_KEY];
+    }
+    if (seen.has(input)) return undefined;
+    seen.add(input);
+    for (const imp of input.imports ?? []) {
+      const found = findObserveAsyncFactoryInModule(imp, seen);
+      if (found) return found;
+    }
+    const staticMeta = getModuleMetadata(input.module);
+    for (const imp of staticMeta?.imports ?? []) {
+      const found = findObserveAsyncFactoryInModule(imp, seen);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (seen.has(input)) return undefined;
+  seen.add(input);
+  const meta = getModuleMetadata(input);
+  for (const imp of meta?.imports ?? []) {
+    const found = findObserveAsyncFactoryInModule(imp, seen);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 function findObserveHandleInModule(input: ModuleInput, seen = new WeakSet<object>()): ObserveHandleLike | undefined {
@@ -505,6 +544,18 @@ export async function registerModuleAsync(
     discoveredFactoryInjects,
   );
   await container.bootstrap();
+  if (app.telemetryObserver === undefined) {
+    const asyncFactory = findObserveAsyncFactoryInModule(syncRoot);
+    if (asyncFactory !== undefined) {
+      const deps: unknown[] = [];
+      for (const token of asyncFactory.inject) {
+        deps.push(await container.resolve(token as never));
+      }
+      const resolvedOpts = await asyncFactory.useFactory(...deps);
+      const createdHandle = asyncFactory.createHandle(resolvedOpts);
+      attachObserveHandleToApp(app, createdHandle);
+    }
+  }
   return finalizeRegistration(
     app,
     container,
@@ -690,6 +741,7 @@ function finalizeRegistration(
         if (compiledRoute.handler[ROUTE_METADATA] !== undefined) {
           rebindHandler[ROUTE_METADATA] = compiledRoute.handler[ROUTE_METADATA];
         }
+        (rebindHandler as unknown as Record<symbol, boolean>)[Symbol.for('nr.classObserved')] = true;
         mountRoute(app, compiledRoute.method, compiledRoute.path, rebindHandler);
       } else {
         mountRoute(app, compiledRoute.method, compiledRoute.path, compiledRoute.handler);

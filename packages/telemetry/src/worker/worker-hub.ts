@@ -1,4 +1,5 @@
 import { HISTOGRAM_SLOT_BYTES, HistogramBank, type HistogramSlotData } from '../core/histogram-bank';
+import type { SpanExportRecord, TelemetrySink } from '../core/types';
 import {
   SpscRingBuffer,
   computeSpscHeaderBytes,
@@ -18,6 +19,8 @@ export interface SharedTelemetryHubOptions extends SupervisorOptions {
   readonly defaultMaxQueueSize?: number;
   readonly defaultMaxQueueBytes?: number;
   readonly defaultSlotCount?: number;
+  readonly sinks?: readonly TelemetrySink[];
+  readonly onSpanDecoded?: (workerId: number, payload: Uint8Array) => void;
 }
 
 export interface RegisteredWorkerChannel {
@@ -49,12 +52,71 @@ export interface SharedTelemetryHub {
   stats(): SharedTelemetryHubStats;
 }
 
+const textDecoder = new TextDecoder();
+
+function decodeSpanRecord(payload: Uint8Array): SpanExportRecord | undefined {
+  try {
+    const parsed = JSON.parse(textDecoder.decode(payload)) as Partial<SpanExportRecord>;
+    if (
+      typeof parsed.traceId === 'string' &&
+      typeof parsed.spanId === 'string' &&
+      typeof parsed.name === 'string'
+    ) {
+      return parsed as SpanExportRecord;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createSharedTelemetryHub(
   options: SharedTelemetryHubOptions = {},
 ): SharedTelemetryHub {
-  const supervisor = new TelemetryWorkerSupervisor(options);
   const channels = new Map<number, RegisteredWorkerChannel>();
+  const sinks = options.sinks ?? [];
   let nextWorkerId = 1;
+
+  const inlineDrainAll = (): { processed: number; errors: string[] } => {
+    let processed = 0;
+    const errors: string[] = [];
+    for (const ch of channels.values()) {
+      for (let round = 0; round < 16; round++) {
+        const drained = ch.ring.drain(256, (payload) => {
+          try {
+            options.onSpanDecoded?.(ch.workerId, payload);
+            if (sinks.length > 0) {
+              const span = decodeSpanRecord(payload);
+              if (span) {
+                for (const sink of sinks) {
+                  try {
+                    sink.onSpan?.(span);
+                  } catch (err: unknown) {
+                    errors.push(err instanceof Error ? err.message : String(err));
+                  }
+                }
+              } else {
+                errors.push(`Worker ${String(ch.workerId)}: failed to decode span payload`);
+              }
+            }
+          } catch (err: unknown) {
+            errors.push(err instanceof Error ? err.message : String(err));
+          }
+        });
+        processed += drained;
+        if (drained < 256) break;
+      }
+    }
+    return { processed, errors };
+  };
+
+  const supervisor = new TelemetryWorkerSupervisor({
+    ...options,
+    onDegradeToInline: (reason) => {
+      inlineDrainAll();
+      options.onDegradeToInline?.(reason);
+    },
+  });
 
   const start = (): void => {
     supervisor.start();
@@ -76,6 +138,16 @@ export function createSharedTelemetryHub(
 
     let ringBuffer = ringOpts.buffer;
     if (!ringBuffer && capacityBytes !== undefined) {
+      if (
+        !Number.isInteger(capacityBytes) ||
+        capacityBytes < 64 ||
+        capacityBytes > 0x2000_0000 ||
+        (capacityBytes & (capacityBytes - 1)) !== 0
+      ) {
+        throw new RangeError(
+          `SpscRingBuffer capacityBytes must be a power of 2 between 64 and 512 MiB, got ${String(capacityBytes)}`,
+        );
+      }
       const headerBytes = computeSpscHeaderBytes(paddingBytes);
       ringBuffer = new SharedArrayBuffer(headerBytes + capacityBytes);
     }
@@ -157,8 +229,31 @@ export function createSharedTelemetryHub(
     start,
     registerWorker,
     aggregateSlot,
-    flush: (timeoutMs) => supervisor.flush(timeoutMs),
+    flush: async (timeoutMs = 2000) => {
+      if (supervisor.status().degradedToInline) {
+        const { processed, errors } = inlineDrainAll();
+        let flushed = true;
+        if (sinks.length > 0) {
+          const results = await Promise.all(
+            sinks.map((sink) =>
+              sink.flush
+                ? sink.flush(timeoutMs).then(() => true).catch((err: unknown) => {
+                    errors.push(err instanceof Error ? err.message : String(err));
+                    return false;
+                  })
+                : Promise.resolve(true),
+            ),
+          );
+          flushed = results.every(Boolean);
+        }
+        return { flushed, processed, errors };
+      }
+      return supervisor.flush(timeoutMs);
+    },
     shutdown: async (timeoutMs) => {
+      if (supervisor.status().degradedToInline) {
+        inlineDrainAll();
+      }
       await supervisor.shutdown(timeoutMs);
       channels.clear();
     },

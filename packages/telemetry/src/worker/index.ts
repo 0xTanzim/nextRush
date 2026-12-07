@@ -47,6 +47,7 @@ export {
   type TelemetryWorkerRuntimeOptions,
   type UnregisterRingMessage,
   type WorkerControlMessage,
+  type WorkerStats,
 } from './worker-entry';
 
 export {

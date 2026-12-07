@@ -13,12 +13,19 @@ export interface ProtoWriterOptions {
   readonly maxDepth?: number;
 }
 
+const HEX_NIB_LUT = new Int8Array(128);
+HEX_NIB_LUT.fill(-1);
+for (let c = 48; c <= 57; c++) HEX_NIB_LUT[c] = c - 48;
+for (let c = 65; c <= 70; c++) HEX_NIB_LUT[c] = c - 55;
+for (let c = 97; c <= 102; c++) HEX_NIB_LUT[c] = c - 87;
+
+const VARINT_LEN_BY_LZ = new Uint8Array(32);
+for (let lz = 0; lz < 32; lz++) {
+  VARINT_LEN_BY_LZ[lz] = (((31 - lz) / 7) | 0) + 1;
+}
+
 function varintByteLength(n: number): number {
-  if (n < 128) return 1;
-  if (n < 16_384) return 2;
-  if (n < 2_097_152) return 3;
-  if (n < 268_435_456) return 4;
-  return 5;
+  return VARINT_LEN_BY_LZ[Math.clz32(n | 1)] ?? 5;
 }
 
 export class ProtoWriter {
@@ -52,7 +59,7 @@ export class ProtoWriter {
     return this.buf.subarray(0, this.pos);
   }
 
-  private ensureCapacity(extra: number): void {
+  ensureCapacity(extra: number): void {
     const needed = this.pos + extra;
     if (needed <= this.buf.length) return;
     if (needed > this.maxBytes) {
@@ -87,9 +94,29 @@ export class ProtoWriter {
     this.buf[this.pos++] = v;
   }
 
+  writeRawVarint32(value: number): void {
+    let v = value >>> 0;
+    while (v >= 0x80) {
+      this.buf[this.pos++] = (v & 0x7f) | 0x80;
+      v >>>= 7;
+    }
+    this.buf[this.pos++] = v;
+  }
+
   writeVarint64(value: bigint): void {
     let v = BigInt.asUintN(64, value);
     this.ensureCapacity(10);
+    let count = 0;
+    while (v >= 0x80n && count < 10) {
+      this.buf[this.pos++] = Number(v & 0x7fn) | 0x80;
+      v >>= 7n;
+      count++;
+    }
+    this.buf[this.pos++] = Number(v & 0x7fn);
+  }
+
+  writeRawVarint64(value: bigint): void {
+    let v = BigInt.asUintN(64, value);
     let count = 0;
     while (v >= 0x80n && count < 10) {
       this.buf[this.pos++] = Number(v & 0x7fn) | 0x80;
@@ -157,6 +184,22 @@ export class ProtoWriter {
     this.pos += 8;
   }
 
+  writeRawFixed64SafeIntArray(values: readonly number[]): void {
+    const len = values.length;
+    if (len === 0) return;
+    this.ensureCapacity(len * 8);
+    let p = this.pos;
+    for (let i = 0; i < len; i++) {
+      const value = values[i] ?? 0;
+      const lo = value >>> 0;
+      const hi = Math.floor(value / 0x1_0000_0000) >>> 0;
+      this.view.setUint32(p, lo, true);
+      this.view.setUint32(p + 4, hi, true);
+      p += 8;
+    }
+    this.pos = p;
+  }
+
   writeSfixed64(fieldNumber: number, value: bigint): void {
     this.writeTag(fieldNumber, WIRE_FIXED64);
     this.ensureCapacity(8);
@@ -175,6 +218,18 @@ export class ProtoWriter {
     this.pos += 8;
   }
 
+  writeRawDoubleArray(values: readonly number[]): void {
+    const len = values.length;
+    if (len === 0) return;
+    this.ensureCapacity(len * 8);
+    let p = this.pos;
+    for (let i = 0; i < len; i++) {
+      this.view.setFloat64(p, values[i] ?? 0, true);
+      p += 8;
+    }
+    this.pos = p;
+  }
+
   writeBytes(fieldNumber: number, bytes: Uint8Array): void {
     this.writeTag(fieldNumber, WIRE_LEN);
     this.writeVarint32(bytes.length);
@@ -187,21 +242,50 @@ export class ProtoWriter {
     this.writeTag(fieldNumber, WIRE_LEN);
     this.writeVarint32(expectedBytes);
     this.ensureCapacity(expectedBytes);
+    let p = this.pos;
     for (let i = 0; i < expectedBytes; i++) {
-      const hi = hexNibble(hex.charCodeAt(i * 2));
-      const lo = hexNibble(hex.charCodeAt(i * 2 + 1));
-      this.buf[this.pos++] = (hi << 4) | lo;
+      const c0 = hex.charCodeAt(i * 2);
+      const c1 = hex.charCodeAt(i * 2 + 1);
+      const hi = c0 < 128 ? (HEX_NIB_LUT[c0] ?? -1) : -1;
+      const lo = c1 < 128 ? (HEX_NIB_LUT[c1] ?? -1) : -1;
+      this.buf[p++] = ((hi < 0 ? 0 : hi) << 4) | (lo < 0 ? 0 : lo);
     }
+    this.pos = p;
   }
 
   writeString(fieldNumber: number, value: string): void {
-    if (value.length === 0) {
+    const len = value.length;
+    if (len === 0) {
       this.writeTag(fieldNumber, WIRE_LEN);
       this.writeVarint32(0);
       return;
     }
     this.writeTag(fieldNumber, WIRE_LEN);
-    const maxUtf8 = value.length * 3;
+    if (len <= 42) {
+      this.ensureCapacity(1 + len * 3);
+      const lenPos = this.pos;
+      const start = lenPos + 1;
+      let isAscii = true;
+      for (let i = 0; i < len; i++) {
+        const code = value.charCodeAt(i);
+        if (code >= 0x80) {
+          isAscii = false;
+          break;
+        }
+        this.buf[start + i] = code;
+      }
+      if (isAscii) {
+        this.buf[lenPos] = len;
+        this.pos = start + len;
+        return;
+      }
+      const result = TEXT_ENCODER.encodeInto(value, this.buf.subarray(start));
+      this.buf[lenPos] = result.written;
+      this.pos = start + result.written;
+      return;
+    }
+
+    const maxUtf8 = len * 3;
     const lenBytes = varintByteLength(maxUtf8);
     this.ensureCapacity(lenBytes + maxUtf8);
     const lenPos = this.pos;
@@ -254,13 +338,6 @@ export class ProtoWriter {
   }
 }
 
-function hexNibble(code: number): number {
-  if (code >= 48 && code <= 57) return code - 48;
-  if (code >= 97 && code <= 102) return code - 87;
-  if (code >= 65 && code <= 70) return code - 55;
-  return 0;
-}
-
 export class ProtoSlabPool {
   private readonly pool: ProtoWriter[] = [];
   private readonly maxPooled: number;
@@ -282,6 +359,9 @@ export class ProtoSlabPool {
 
   release(writer: ProtoWriter): void {
     writer.reset();
+    if ((writer as unknown as { buf?: Uint8Array }).buf && (writer as unknown as { buf: Uint8Array }).buf.byteLength > 262_144) {
+      return;
+    }
     if (this.pool.length < this.maxPooled) {
       this.pool.push(writer);
     }

@@ -10,9 +10,10 @@ function isCloudflareWorkers(): boolean {
 
 function isVercelEdge(): boolean {
   return (
-    typeof process !== 'undefined' &&
-    typeof process.env === 'object' &&
-    process.env.VERCEL_REGION !== undefined
+    typeof (globalThis as { EdgeRuntime?: unknown }).EdgeRuntime !== 'undefined' ||
+    (typeof process !== 'undefined' &&
+      typeof process.env === 'object' &&
+      process.env.VERCEL_REGION !== undefined)
   );
 }
 
@@ -26,12 +27,15 @@ export function detectRuntime(): Runtime {
       ).Deno;
       if (deno?.env?.get?.('DENO_DEPLOYMENT_ID')) return 'deno-deploy';
     } catch {
-      // Env access may throw in sandboxed contexts — fall through to 'deno'
     }
     return 'deno';
   }
 
   if (isCloudflareWorkers()) return 'cloudflare-workers';
+
+  if (typeof (globalThis as { EdgeRuntime?: unknown }).EdgeRuntime !== 'undefined') {
+    return 'vercel-edge';
+  }
 
   if (typeof process !== 'undefined' && typeof process.versions.node === 'string') {
     return 'node';

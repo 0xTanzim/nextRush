@@ -119,7 +119,7 @@ export function compileGuards(
     if (typeof g === 'function') {
       return { name: g.name || `guard#${String(idx)}`, fn: g, needsSlots: false };
     }
-    const instName = g.constructor?.name;
+    const instName = g.constructor.name;
     return {
       name: instName && instName !== 'Object' ? instName : `guard#${String(idx)}`,
       fn: (guardCtx) => g.canActivate(guardCtx),
@@ -151,7 +151,7 @@ export function compileInterceptors(
     if (typeof ic === 'function') {
       return { name: ic.name || `interceptor#${String(idx)}`, fn: ic, needsSlots: false };
     }
-    const instName = ic.constructor?.name;
+    const instName = ic.constructor.name;
     return {
       name: instName && instName !== 'Object' ? instName : `interceptor#${String(idx)}`,
       fn: (ctx, next) => ic.intercept(ctx, next),
@@ -182,7 +182,7 @@ export function compileFilters(
         needsSlots: true,
       };
     }
-    const instName = f.constructor?.name;
+    const instName = f.constructor.name;
     return {
       name: instName && instName !== 'Object' ? instName : `filter#${String(idx)}`,
       catchTypes: getCatchErrors(f.constructor),

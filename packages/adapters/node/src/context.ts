@@ -16,6 +16,9 @@ const NODE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
   ));
 
 const STREAM_SINK_KEY = Symbol.for('nr.streamSink');
+const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
+const RAW_SIGNAL_KEY = Symbol.for('nr.rawSignal');
+const RAW_CLOSE_TARGET_KEY = Symbol.for('nr.rawCloseTarget');
 import {
   hdrBit,
   type AdapterContext,
@@ -108,7 +111,7 @@ function isNativeWriteHead(res: ServerResponse): boolean {
 export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse> implements AdapterContext {
   declare private readonly _res: ServerResponse;
   declare private readonly _drain: DrainStateRef | undefined;
-  private _fastHdrMask = 0;
+  declare private _fastHdrMask: number;
 
   override get runtime(): Runtime {
     return getRuntime();
@@ -127,6 +130,7 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     this._drain = options
       ? (options as unknown as Record<symbol, DrainStateRef | undefined>)[DRAIN_STATE_KEY]
       : undefined;
+    this._fastHdrMask = 0;
     const proxy = options?.proxy;
     if (proxy !== undefined && proxy !== false) {
       this._setCachedIp(this.getClientIp(req, proxy));
@@ -472,6 +476,29 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
       this.writeStreamError(res, err, withJson);
       if (rethrow) throw toNodeError(err);
     });
+  }
+
+  /** @internal */
+  override isAbortedWithoutAlloc(): boolean {
+    const ctrl = this._cold?.[9] as AbortController | undefined;
+    if (ctrl !== undefined) return ctrl.signal.aborted;
+    const req = this._req as unknown as IncomingMessage;
+    return (this._res.destroyed && !this._res.writableFinished) || (req.destroyed && !req.complete);
+  }
+
+  /** @internal */
+  get [RAW_ABORTED_KEY](): boolean {
+    return this.isAbortedWithoutAlloc();
+  }
+
+  /** @internal */
+  get [RAW_SIGNAL_KEY](): AbortSignal | undefined {
+    return (this._cold?.[9] as AbortController | undefined)?.signal;
+  }
+
+  /** @internal */
+  get [RAW_CLOSE_TARGET_KEY](): ServerResponse {
+    return this._res;
   }
 
   override get signal(): AbortSignal {

@@ -16,11 +16,6 @@ import {
 } from './stream-controller';
 import { NDJSONWriter, SSEWriter, TextWriter } from './writers';
 
-/**
- * Minimal Context surface `@nextrush/stream` needs. The concrete adapter
- * `Context` satisfies this structurally; kept narrow so unit tests can supply a
- * lightweight fake.
- */
 export interface StreamCapableContext {
   readonly signal: AbortSignal;
   get?(field: string): string | undefined;
@@ -146,7 +141,7 @@ function runStream<W>(
         controller.close();
       } else if (sendPromise === undefined) {
         started = true;
-        controller.close();
+        controller.discard();
         rejectReady?.(err);
       } else {
         controller.error(err);

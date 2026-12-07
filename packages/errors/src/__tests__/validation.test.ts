@@ -173,6 +173,7 @@ describe('ValidationError', () => {
       const json = error.toJSON();
 
       expect(json).toEqual({
+        schema: 'nextrush.error.v1',
         error: 'ValidationError',
         message: 'Validation failed',
         code: 'VALIDATION_ERROR',

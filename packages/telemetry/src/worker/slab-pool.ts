@@ -215,10 +215,12 @@ export function postPayloadWithTransfer(
 
     const standalone = new Uint8Array(payload.byteLength);
     standalone.set(payload);
+    lease?.release();
     port.postMessage({ ...meta, payload: standalone }, [standalone.buffer]);
     return true;
   }
 
   port.postMessage({ ...meta, payload });
+  lease?.release();
   return false;
 }

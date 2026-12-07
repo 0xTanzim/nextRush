@@ -55,7 +55,7 @@ export function injectTraceHeaders(
   const traceCtx = getTraceContext(ctx);
   const traceId = traceCtx?.traceId ?? generateTraceId();
   const spanId = traceCtx?.spanId ?? generateSpanId();
-  const sampled = traceCtx?.sampled ?? true;
+  const sampled = traceCtx?.sampled ?? false;
   const traceparent = formatTraceparent(traceId, spanId, sampled);
 
   const setHeader = (name: string, value: string): void => {
@@ -79,13 +79,57 @@ export function injectTraceHeaders(
   return headers;
 }
 
+function isPrivateOrMetadataHost(rawHost: string | undefined): boolean {
+  if (!rawHost) return false;
+  const host = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1).toLowerCase() : rawHost.toLowerCase();
+  if (host === 'localhost' || host.endsWith('.localhost') || host === '0.0.0.0' || host === '::1' || host === '::') {
+    return true;
+  }
+  if (host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('::ffff:127.') || host.startsWith('::ffff:169.254.') || host.startsWith('::ffff:10.') || host.startsWith('::ffff:192.168.')) {
+    return true;
+  }
+  const parts = host.split('.');
+  if (parts.length === 4) {
+    const a = Number(parts[0]);
+    const b = Number(parts[1]);
+    const c = Number(parts[2]);
+    const d = Number(parts[3]);
+    if (
+      Number.isInteger(a) && a >= 0 && a <= 255 &&
+      Number.isInteger(b) && b >= 0 && b <= 255 &&
+      Number.isInteger(c) && c >= 0 && c <= 255 &&
+      Number.isInteger(d) && d >= 0 && d <= 255
+    ) {
+      if (a === 127 || a === 10 || a === 0) return true;
+      if (a === 169 && b === 254) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+    }
+  }
+  return false;
+}
+
+function mergeRequestHeaders(input: RequestInfo | URL, init?: RequestInit): Headers {
+  const merged = new Headers(typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined);
+  if (init?.headers !== undefined) {
+    new Headers(init.headers).forEach((v, k) => {
+      merged.set(k, v);
+    });
+  }
+  return merged;
+}
+
 function parseFetchTarget(rawUrl: string): {
   readonly redactedUrl: string;
   readonly hostname?: string;
   readonly port?: number;
 } {
+  let cut = rawUrl.length;
   const qIdx = rawUrl.indexOf('?');
-  const redactedUrl = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx);
+  if (qIdx !== -1 && qIdx < cut) cut = qIdx;
+  const hIdx = rawUrl.indexOf('#');
+  if (hIdx !== -1 && hIdx < cut) cut = hIdx;
+  const redactedUrl = cut === rawUrl.length ? rawUrl : rawUrl.slice(0, cut);
   try {
     const parsed = new URL(rawUrl);
     const port =
@@ -108,7 +152,7 @@ function parseFetchTarget(rawUrl: string): {
 
 export function createTracedFetch(
   baseFetch?: FetchLike,
-  defaultOptions: TracedFetchOptions = {},
+  defaultOptions: TracedFetchOptions & { readonly allowPrivateTargets?: boolean } = {},
 ): FetchLike {
   const fetchFn: FetchLike | undefined =
     baseFetch ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : undefined);
@@ -121,15 +165,24 @@ export function createTracedFetch(
     );
   }
 
+  const allowPrivate = defaultOptions.allowPrivateTargets === true;
+
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const mergedHeaders = new Headers(init?.headers);
     const ctx = defaultOptions.ctx;
     const tel = defaultOptions.telemetry;
-    const method = (init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : undefined) ?? 'GET').toUpperCase();
+    const targetUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const parsed = parseFetchTarget(targetUrl);
+
+    if (!allowPrivate && isPrivateOrMetadataHost(parsed.hostname)) {
+      throw new TelemetryConfigError(
+        'TELEMETRY_INVALID_CONFIG',
+        `SSRF guard blocked private/metadata fetch target "${parsed.hostname}".`,
+        'Pass { allowPrivateTargets: true } to createTracedFetch() only for trusted internal/loopback calls.',
+      );
+    }
 
     if (tel) {
-      const targetUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      const parsed = parseFetchTarget(targetUrl);
+      const method = (init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : undefined) ?? 'GET').toUpperCase();
       const spanName =
         defaultOptions.spanName ??
         (parsed.hostname !== undefined ? `${method} ${parsed.hostname}` : method);
@@ -147,10 +200,13 @@ export function createTracedFetch(
       return tel.withSpan(
         spanName,
         async (span) => {
+          const maybeSpan = span as Partial<typeof span> | undefined;
           const parentCtx = getTraceContext(ctx);
-          const activeTraceId = span?.traceId ?? parentCtx?.traceId ?? generateTraceId();
-          const activeSpanId = span?.spanId ?? parentCtx?.spanId ?? generateSpanId();
-          mergedHeaders.set('traceparent', formatTraceparent(activeTraceId, activeSpanId, true));
+          const mergedHeaders = mergeRequestHeaders(input, init);
+          const activeTraceId = maybeSpan?.traceId ?? parentCtx?.traceId ?? generateTraceId();
+          const activeSpanId = maybeSpan?.spanId ?? parentCtx?.spanId ?? generateSpanId();
+          const activeSampled = parentCtx?.sampled ?? (maybeSpan as { readonly sampled?: boolean } | undefined)?.sampled ?? true;
+          mergedHeaders.set('traceparent', formatTraceparent(activeTraceId, activeSpanId, activeSampled));
           if (parentCtx?.traceState) {
             mergedHeaders.set('tracestate', parentCtx.traceState);
           }
@@ -160,13 +216,13 @@ export function createTracedFetch(
               mergedHeaders.set('baggage', serialized);
             }
           }
-          const res = await fetchFn(input, { ...init, headers: mergedHeaders });
-          span?.setAttribute?.('http.response.status_code', res.status);
+          const res = await fetchFn(input, { ...init, redirect: init?.redirect ?? 'manual', headers: mergedHeaders });
+          maybeSpan?.setAttribute?.('http.response.status_code', res.status);
           if (res.status >= 400) {
-            span?.setAttribute?.('error.type', String(res.status));
-            span?.setStatus?.(res.status, true);
+            maybeSpan?.setAttribute?.('error.type', String(res.status));
+            maybeSpan?.setStatus?.(res.status, true);
           } else {
-            span?.setStatus?.(res.status, false);
+            maybeSpan?.setStatus?.(res.status, false);
           }
           return res;
         },
@@ -178,8 +234,12 @@ export function createTracedFetch(
       );
     }
 
+    if (getTraceContext(ctx) === undefined) {
+      return fetchFn(input, { ...init, redirect: init?.redirect ?? 'manual', headers: mergeRequestHeaders(input, init) });
+    }
+    const mergedHeaders = mergeRequestHeaders(input, init);
     injectTraceHeaders(mergedHeaders, ctx);
-    return fetchFn(input, { ...init, headers: mergedHeaders });
+    return fetchFn(input, { ...init, redirect: init?.redirect ?? 'manual', headers: mergedHeaders });
   };
 }
 

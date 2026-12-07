@@ -110,3 +110,17 @@ In development (`endpoints: 'dev'`), `observe()` auto-mounts:
 - `GET /_nextrush/traces/recent` and `GET /_nextrush/traces/:traceId` (bounded 50-trace playback ring)
 
 In production, endpoints are disabled unless `authorize(ctx)` or `allowUnauthenticatedInProduction: true` is configured.
+
+## Choosing Your Level (Low Cognitive Load)
+
+| Level | Entrypoint | When to use |
+| --- | --- | --- |
+| Level 0 (Default) | `observe('orders-api')` / `ObserveModule.forRoot('orders-api')` | 95% of apps: auto-tracing, metrics, wide events, OTLP env vars |
+| Level 1 (Daily App) | `trace`, `wrap`, `tracedFetch`, `captureError`, `@Span`, `@Metric` | Custom business spans, DB/cache wrappers, outbound trace propagation |
+| Level 2 (Advanced) | `createTelemetry()`, `@nextrush/telemetry/worker`, `/cls`, `/diagnostics` | Custom sinks, SAB SPSC worker offload, custom sampling/redaction |
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for internal ring-buffer, SPSC worker, and cardinality design.
+
+## License
+
+MIT

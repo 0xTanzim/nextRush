@@ -7,6 +7,7 @@ export const DEFAULT_EDGE_TIMEOUT_MS = 24_000;
 
 export interface FetchHandlerOptions {
   onError?: (error: Error, ctx: EdgeContext) => Response | Promise<Response>;
+  onFlushError?: (error: unknown) => void;
   timeout?: number;
   platform?: PlatformId;
 }
@@ -66,6 +67,33 @@ interface EdgeExtras {
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
 const TELEMETRY_FLUSH_KEY = Symbol.for('nr.telemetryFlush');
 
+function reportFlushError(err: unknown, onFlushError?: (error: unknown) => void): void {
+  if (onFlushError !== undefined) {
+    onFlushError(err);
+    return;
+  }
+  console.error('[nextrush/edge] Telemetry flush failed:', err);
+}
+
+function scheduleFlush(
+  execCtx: EdgeExecutionContext,
+  flushFn: () => Promise<unknown>,
+  onFlushError?: (error: unknown) => void
+): void {
+  let pending: Promise<unknown>;
+  try {
+    pending = Promise.resolve(flushFn());
+  } catch (err: unknown) {
+    reportFlushError(err, onFlushError);
+    return;
+  }
+  execCtx.waitUntil(
+    pending.catch((err: unknown) => {
+      reportFlushError(err, onFlushError);
+    })
+  );
+}
+
 function createEdgeRunner(
   app: Application,
   options: FetchHandlerOptions
@@ -109,18 +137,23 @@ function createEdgeRunner(
   }
 
   return (request: Request, extras: EdgeExtras): Response | Promise<Response> => {
-    const res = runner(request, extras);
     const execCtx = extras.executionContext;
-    if (execCtx && typeof execCtx.waitUntil === 'function') {
+    if (!execCtx || typeof execCtx.waitUntil !== 'function') {
+      return runner(request, extras);
+    }
+    try {
+      const res = runner(request, extras);
       if (res instanceof Promise) {
-        return res.then((r) => {
-          execCtx.waitUntil(flushFn());
-          return r;
+        return res.finally(() => {
+          scheduleFlush(execCtx, flushFn, options.onFlushError);
         });
       }
-      execCtx.waitUntil(flushFn());
+      scheduleFlush(execCtx, flushFn, options.onFlushError);
+      return res;
+    } catch (err: unknown) {
+      scheduleFlush(execCtx, flushFn, options.onFlushError);
+      throw err;
     }
-    return res;
   };
 }
 

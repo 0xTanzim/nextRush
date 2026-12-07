@@ -122,15 +122,36 @@ export function createBunJscDriver(runtime: string, deps: BunJscDriverDeps = {})
     supported: true,
 
     async sampleHeapStats(): Promise<HeapStatsSnapshot | undefined> {
-      const jsc = await loadJsc();
-      if (!jsc || typeof jsc.heapStats !== 'function') {
+      try {
+        const jsc = await loadJsc();
+        if (!jsc || typeof jsc.heapStats !== 'function') {
+          return undefined;
+        }
+        return toHeapStatsSnapshot(jsc.heapStats());
+      } catch {
         return undefined;
       }
-      return toHeapStatsSnapshot(jsc.heapStats());
     },
 
     async captureCpuProfile(options: ProfileCaptureOptions = {}): Promise<ProfileCaptureResult> {
-      const jsc = await loadJsc();
+      let jsc: BunJscModuleLike | undefined;
+      try {
+        jsc = await loadJsc();
+      } catch (err) {
+        const errorCode =
+          typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code: unknown }).code === 'string'
+            ? (err as { code: string }).code
+            : undefined;
+        return {
+          supported: false,
+          reason: 'PROFILER_UNAVAILABLE',
+          runtime,
+          driver: 'none',
+          recommendation: 'bun:jsc module failed to load in this environment.',
+          cause: err,
+          ...(errorCode !== undefined ? { errorCode } : {}),
+        };
+      }
       if (!jsc) {
         return {
           supported: false,
@@ -145,42 +166,63 @@ export function createBunJscDriver(runtime: string, deps: BunJscDriverDeps = {})
       const format = options.format ?? 'summary-json';
       const startUs = Date.now() * 1000;
 
-      if (typeof jsc.startSamplingProfiler === 'function') {
-        jsc.startSamplingProfiler();
+      try {
+        if (typeof jsc.startSamplingProfiler === 'function') {
+          jsc.startSamplingProfiler();
+        }
+
+        await waitWithSignal(durationMs, options.signal);
+
+        const traces =
+          typeof jsc.samplingProfilerStackTraces === 'function'
+            ? jsc.samplingProfilerStackTraces()
+            : [];
+        const endUs = Date.now() * 1000;
+        const elapsedMs = Math.max(1, Math.round((endUs - startUs) / 1000));
+        const heap =
+          typeof jsc.heapStats === 'function' ? toHeapStatsSnapshot(jsc.heapStats()) : undefined;
+        const profile = tracesToCpuProfile(traces, startUs, endUs);
+
+        const summary = summarizeCpuProfile(profile, {
+          driver: 'bun-jsc',
+          runtime,
+          durationMs: elapsedMs,
+          topN: options.topN,
+          heap,
+          traceId: options.traceId,
+          spanId: options.spanId,
+        });
+
+        const markdown = format === 'markdown' ? formatProfileMarkdown(summary) : undefined;
+
+        return {
+          supported: true,
+          driver: 'bun-jsc',
+          runtime,
+          durationMs: elapsedMs,
+          format,
+          ...(format === 'cpuprofile' ? { profile } : {}),
+          summary,
+          ...(markdown !== undefined ? { markdown } : {}),
+          ...(heap ? { heap } : {}),
+          ...(options.traceId ? { traceId: options.traceId } : {}),
+          ...(options.spanId ? { spanId: options.spanId } : {}),
+        };
+      } catch (err) {
+        const errorCode =
+          typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code: unknown }).code === 'string'
+            ? (err as { code: string }).code
+            : undefined;
+        return {
+          supported: false,
+          reason: 'PROFILER_UNAVAILABLE',
+          runtime,
+          driver: 'none',
+          recommendation: 'bun:jsc sampling profiler failed during capture.',
+          cause: err,
+          ...(errorCode !== undefined ? { errorCode } : {}),
+        };
       }
-
-      await waitWithSignal(durationMs, options.signal);
-
-      const traces =
-        typeof jsc.samplingProfilerStackTraces === 'function'
-          ? jsc.samplingProfilerStackTraces()
-          : [];
-      const endUs = Date.now() * 1000;
-      const elapsedMs = Math.max(1, Math.round((endUs - startUs) / 1000));
-      const heap = typeof jsc.heapStats === 'function' ? toHeapStatsSnapshot(jsc.heapStats()) : undefined;
-      const profile = tracesToCpuProfile(traces, startUs, endUs);
-
-      const summary = summarizeCpuProfile(profile, {
-        driver: 'bun-jsc',
-        runtime,
-        durationMs: elapsedMs,
-        topN: options.topN,
-        heap,
-      });
-
-      const markdown = format === 'markdown' ? formatProfileMarkdown(summary) : undefined;
-
-      return {
-        supported: true,
-        driver: 'bun-jsc',
-        runtime,
-        durationMs: elapsedMs,
-        format,
-        ...(format === 'cpuprofile' ? { profile } : {}),
-        summary,
-        ...(markdown !== undefined ? { markdown } : {}),
-        ...(heap ? { heap } : {}),
-      };
     },
   };
 }

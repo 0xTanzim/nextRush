@@ -17,7 +17,6 @@ export class ValidationError extends NextRushError {
       code: 'VALIDATION_ERROR',
       expose: true,
     });
-    // Freeze a snapshot so issues are immutable after construction.
     this.issues = Object.freeze([...issues]) as ValidationIssue[];
   }
 
@@ -57,11 +56,7 @@ export class ValidationError extends NextRushError {
 
   override toJSON(): Record<string, unknown> {
     return {
-      error: this.name,
-      message: this.message,
-      code: this.code,
-      status: this.status,
-      // Strip `received` to prevent leaking sensitive input values (passwords, tokens)
+      ...super.toJSON(),
       issues: this.issues.map(({ path, message, rule, expected }) => ({
         path,
         message,

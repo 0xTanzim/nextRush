@@ -40,7 +40,10 @@ export function parseSmapsRollup(raw: string): SmapsRollup | undefined {
 
 async function defaultReadSmapsRollup(): Promise<SmapsRollup | undefined> {
   try {
-    const fs = await import('node:fs/promises');
+    const modName = 'node:fs/promises';
+    const fs = (await import(/* @vite-ignore */ modName)) as {
+      readFile(path: string, enc: string): Promise<string>;
+    };
     const raw = await fs.readFile('/proc/self/smaps_rollup', 'utf8');
     return parseSmapsRollup(raw);
   } catch {
@@ -156,16 +159,7 @@ export function createWatchdog(options: WatchdogOptions = {}): WatchdogInstance 
 
   const samples: MemorySample[] = [];
   let timer: ReturnType<typeof setInterval> | undefined;
-
-  const recordSample = async (): Promise<MemorySample | undefined> => {
-    const s = await sampleFn();
-    if (!s) return undefined;
-    samples.push(s);
-    if (samples.length > maxSamples) {
-      samples.splice(0, samples.length - maxSamples);
-    }
-    return s;
-  };
+  let wasHealthy = true;
 
   const heapSlopeReport = (): HeapSlopeReport => {
     const latest = samples[samples.length - 1];
@@ -216,10 +210,48 @@ export function createWatchdog(options: WatchdogOptions = {}): WatchdogInstance 
     };
   };
 
+  const recordSample = async (): Promise<MemorySample | undefined> => {
+    const raw = await sampleFn();
+    if (!raw) return undefined;
+    const traceCtx = options.getTraceContext?.();
+    const s: MemorySample =
+      traceCtx && (raw.traceId === undefined || raw.spanId === undefined)
+        ? {
+            ...raw,
+            ...(raw.traceId !== undefined
+              ? { traceId: raw.traceId }
+              : traceCtx.traceId !== undefined
+                ? { traceId: traceCtx.traceId }
+                : {}),
+            ...(raw.spanId !== undefined
+              ? { spanId: raw.spanId }
+              : traceCtx.spanId !== undefined
+                ? { spanId: traceCtx.spanId }
+                : {}),
+          }
+        : raw;
+    samples.push(s);
+    if (samples.length > maxSamples) {
+      samples.splice(0, samples.length - maxSamples);
+    }
+    const report = heapSlopeReport();
+    if (wasHealthy && !report.healthy) {
+      wasHealthy = false;
+      if (options.onProfileTrigger) {
+        Promise.resolve(options.onProfileTrigger(report)).catch(() => undefined);
+      }
+    } else if (report.healthy) {
+      wasHealthy = true;
+    }
+    return s;
+  };
+
   const start = (): void => {
     if (timer !== undefined) return;
     timer = setInterval(() => {
-      void recordSample();
+      void recordSample().catch((err) => {
+        options.onSampleError?.(err);
+      });
     }, sampleIntervalMs);
     (timer as { unref?: () => void }).unref?.();
   };

@@ -134,7 +134,7 @@ function markSettledSync(ctx: Context): Promise<void> {
   return RESOLVED_PROMISE;
 }
 
-function invokeRouteHandler(
+export function invokeRouteHandler(
   ctx: Context,
   handler: RouteHandler,
   markSync: boolean,

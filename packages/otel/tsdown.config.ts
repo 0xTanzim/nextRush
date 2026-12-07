@@ -5,6 +5,7 @@ export default defineConfig({
   plugins: [keepClassNames()],
   entry: {
     index: 'src/index.ts',
+    edge: 'src/edge.ts',
   },
   format: ['esm'],
   dts: true,

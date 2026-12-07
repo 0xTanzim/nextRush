@@ -162,11 +162,13 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
 
     const root = spans.find((s) => s.name === '/items');
     const mw = spans.find((s) => s.name.startsWith('middleware:'));
+    const handler = spans.find((s) => s.name.startsWith('handler:'));
     const outer = spans.find((s) => s.name === 'db.outer');
     const inner = spans.find((s) => s.name === 'db.inner.no_ctx');
 
     expect(root).toBeDefined();
     expect(mw).toBeDefined();
+    expect(handler).toBeDefined();
     expect(outer).toBeDefined();
     expect(inner).toBeDefined();
 
@@ -175,7 +177,8 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
     expect(new Set(spans.map((s) => s.spanId)).size).toBe(spans.length);
 
     expect(mw!.parentSpanId).toBe(root!.spanId);
-    expect(outer!.parentSpanId).toBe(mw!.spanId);
+    expect(handler!.parentSpanId).toBe(mw!.spanId);
+    expect(outer!.parentSpanId).toBe(handler!.spanId);
     expect(inner!.parentSpanId).toBe(outer!.spanId);
   });
 });

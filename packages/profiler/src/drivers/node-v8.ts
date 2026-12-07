@@ -48,13 +48,22 @@ function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 async function defaultCreateSession(): Promise<NodeInspectorSessionLike> {
-  const inspector = await import('node:inspector/promises');
+  const modName = 'node:inspector/promises';
+  const inspector = (await import(/* @vite-ignore */ modName)) as { Session: new () => unknown };
   return new inspector.Session() as unknown as NodeInspectorSessionLike;
 }
 
 async function defaultGetHeapStatistics(): Promise<HeapStatsSnapshot | undefined> {
   try {
-    const v8 = await import('node:v8');
+    const modName = 'node:v8';
+    const v8 = (await import(/* @vite-ignore */ modName)) as {
+      getHeapStatistics(): {
+        used_heap_size: number;
+        total_heap_size: number;
+        heap_size_limit: number;
+        malloced_memory: number;
+      };
+    };
     const stats = v8.getHeapStatistics();
     const procMem =
       typeof process !== 'undefined' && typeof process.memoryUsage === 'function'
@@ -84,11 +93,17 @@ async function defaultMonitorEventLoopDelay(
   durationMs: number,
 ): Promise<EventLoopDelaySnapshot | undefined> {
   try {
-    const perfHooks = await import('node:perf_hooks');
+    const modName = 'node:perf_hooks';
+    const perfHooks = (await import(/* @vite-ignore */ modName)) as {
+      monitorEventLoopDelay(opts: { resolution: number }): unknown;
+    };
     const eld = perfHooks.monitorEventLoopDelay({ resolution: 10 }) as unknown as NodeEldHistogramLike;
     eld.enable();
-    await waitWithSignal(Math.min(Math.max(durationMs, 10), 50));
-    eld.disable();
+    try {
+      await waitWithSignal(Math.min(Math.max(durationMs, 10), 50));
+    } finally {
+      eld.disable();
+    }
     const nsToMs = 1 / 1_000_000;
     return {
       minMs: Number.isFinite(eld.min) ? eld.min * nsToMs : 0,
@@ -127,13 +142,19 @@ export function createNodeV8Driver(runtime: string, deps: NodeV8DriverDeps = {})
       let session: NodeInspectorSessionLike;
       try {
         session = await createSession();
-      } catch {
+      } catch (err) {
+        const errorCode =
+          typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code: unknown }).code === 'string'
+            ? (err as { code: string }).code
+            : undefined;
         return {
           supported: false,
           reason: 'PROFILER_UNAVAILABLE',
           runtime,
           driver: 'none',
           recommendation: 'node:inspector/promises is unavailable in this environment.',
+          cause: err,
+          ...(errorCode !== undefined ? { errorCode } : {}),
         };
       }
 
@@ -161,6 +182,8 @@ export function createNodeV8Driver(runtime: string, deps: NodeV8DriverDeps = {})
           topN: options.topN,
           heap,
           eventLoopDelayMs: eld,
+          traceId: options.traceId,
+          spanId: options.spanId,
         });
 
         const markdown = format === 'markdown' ? formatProfileMarkdown(summary) : undefined;
@@ -176,6 +199,8 @@ export function createNodeV8Driver(runtime: string, deps: NodeV8DriverDeps = {})
           ...(markdown !== undefined ? { markdown } : {}),
           ...(heap ? { heap } : {}),
           ...(eld ? { eventLoopDelayMs: eld } : {}),
+          ...(options.traceId ? { traceId: options.traceId } : {}),
+          ...(options.spanId ? { spanId: options.spanId } : {}),
         };
       } finally {
         await session.post('Profiler.disable').catch(() => undefined);

@@ -158,6 +158,7 @@ export {
   UNMATCHED_ROUTE_ID,
   type PipelineStage,
   type RouteTelemetryMeta,
+  type StageStartOptions,
   type TelemetryObserver,
 } from './telemetry';
 

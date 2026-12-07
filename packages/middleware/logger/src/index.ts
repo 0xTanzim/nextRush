@@ -31,8 +31,201 @@ export {
   type Timer,
 } from '@nextrush/log';
 
+import { describeThrown, toError } from '@nextrush/errors';
 import { createLogger, type ILogger, type LoggerOptions, type LogLevel } from '@nextrush/log';
 import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
+
+const TELEMETRY_CONTEXT_KEY = Symbol.for('nr.telemetryContext');
+const TELEMETRY_KEY = Symbol.for('nr.telemetry');
+const TELEMETRY_OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
+const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
+const REDACTED = '[REDACTED]';
+
+const SENSITIVE_QUERY_KEYS = new Set([
+  'password',
+  'passwd',
+  'secret',
+  'token',
+  'api_key',
+  'apikey',
+  'private_key',
+  'access_key',
+  'credential',
+  'auth',
+  'authorization',
+  'jwt',
+  'session',
+  'cookie',
+]);
+
+interface TraceCorrelationFields {
+  readonly trace_id: string;
+  readonly span_id: string;
+  readonly trace_flags: string;
+}
+
+function isSensitiveQueryKey(key: string): boolean {
+  const lower = key.toLowerCase();
+  if (SENSITIVE_QUERY_KEYS.has(lower)) return true;
+  return (
+    lower.endsWith('_token') ||
+    lower.endsWith('-token') ||
+    lower.endsWith('.token') ||
+    lower.endsWith('_secret') ||
+    lower.endsWith('-secret') ||
+    lower.endsWith('_key') ||
+    lower.endsWith('-key')
+  );
+}
+
+function isSensitiveQueryValue(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  if (
+    val.startsWith('Bearer ') ||
+    val.startsWith('bearer ') ||
+    val.startsWith('sk_live_') ||
+    val.startsWith('sk_test_') ||
+    val.startsWith('ghp_') ||
+    val.startsWith('xoxb-') ||
+    val.includes('-----BEGIN ')
+  ) {
+    return true;
+  }
+  if (/AKIA[0-9A-Z]{16}/.test(val)) return true;
+  if (val.startsWith('eyJ')) {
+    const firstDot = val.indexOf('.');
+    const secondDot = firstDot > 3 ? val.indexOf('.', firstDot + 1) : -1;
+    if (secondDot > firstDot + 4 && val.slice(firstDot + 1, firstDot + 4) === 'eyJ') {
+      return true;
+    }
+  }
+  return false;
+}
+
+function redactQuery(query: unknown): Record<string, unknown> {
+  if (typeof query !== 'object' || query === null) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(query as Record<string, unknown>)) {
+    if (isSensitiveQueryKey(k)) {
+      out[k] = REDACTED;
+    } else if (Array.isArray(v)) {
+      out[k] = v.map((item) => (isSensitiveQueryValue(item) ? REDACTED : item));
+    } else if (isSensitiveQueryValue(v)) {
+      out[k] = REDACTED;
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function formatTraceFlags(raw: unknown): string {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return (raw & 0xff).toString(16).padStart(2, '0');
+  }
+  if (typeof raw === 'string' && raw.length > 0) {
+    return raw;
+  }
+  return '01';
+}
+
+function readTraceCorrelation(ctx: Context): TraceCorrelationFields | undefined {
+  const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
+  let raw = rec[TELEMETRY_CONTEXT_KEY] ?? rec[TELEMETRY_KEY];
+  if (typeof raw === 'object' && raw !== null) {
+    const materialize = (raw as { materialize?: () => unknown }).materialize;
+    if (typeof materialize === 'function') {
+      raw = materialize.call(raw);
+    }
+  }
+  if (typeof raw === 'object' && raw !== null) {
+    const tc = raw as {
+      traceId?: unknown;
+      spanId?: unknown;
+      traceFlags?: unknown;
+      trace_id?: unknown;
+      span_id?: unknown;
+      trace_flags?: unknown;
+    };
+    const traceId = typeof tc.traceId === 'string' ? tc.traceId : typeof tc.trace_id === 'string' ? tc.trace_id : undefined;
+    const spanId = typeof tc.spanId === 'string' ? tc.spanId : typeof tc.span_id === 'string' ? tc.span_id : undefined;
+    if (traceId && spanId) {
+      return {
+        trace_id: traceId,
+        span_id: spanId,
+        trace_flags: formatTraceFlags(tc.traceFlags ?? tc.trace_flags),
+      };
+    }
+  }
+
+  try {
+    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY] as
+      | { logContext?: () => TraceCorrelationFields | undefined }
+      | undefined;
+    const lc = handle?.logContext?.();
+    if (lc && typeof lc.trace_id === 'string' && typeof lc.span_id === 'string') {
+      return {
+        trace_id: lc.trace_id,
+        span_id: lc.span_id,
+        trace_flags: formatTraceFlags(lc.trace_flags),
+      };
+    }
+  } catch {
+  }
+  return undefined;
+}
+
+function readErrorStatus(err: unknown): number | undefined {
+  if (typeof err !== 'object' || err === null) return undefined;
+  try {
+    const rec = err as { status?: unknown; statusCode?: unknown };
+    if (typeof rec.status === 'number' && Number.isFinite(rec.status)) return rec.status;
+    if (typeof rec.statusCode === 'number' && Number.isFinite(rec.statusCode)) return rec.statusCode;
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+const LOG_TO_OTEL_SEVERITY: Record<LogLevel, string> = {
+  trace: 'TRACE',
+  debug: 'DEBUG',
+  info: 'INFO',
+  warn: 'WARN',
+  error: 'ERROR',
+  fatal: 'FATAL',
+};
+
+function forwardToTelemetryLogSink(
+  ctx: Context,
+  level: LogLevel,
+  message: string,
+  attrs: Record<string, unknown>,
+  err?: unknown,
+): void {
+  try {
+    const obs = (ctx as unknown as Partial<Record<symbol, unknown>>)[TELEMETRY_OBSERVER_KEY] as
+      | { emitLog?: (level: string, message: string, attrs?: Record<string, string | number | boolean>) => void }
+      | undefined;
+    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY] as
+      | { emitLog?: (level: string, message: string, attrs?: Record<string, string | number | boolean>) => void }
+      | undefined;
+    const sink = typeof obs?.emitLog === 'function' ? obs : typeof handle?.emitLog === 'function' ? handle : undefined;
+    if (!sink?.emitLog) return;
+
+    const cleanAttrs: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(attrs)) {
+      if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+        cleanAttrs[k] = v;
+      }
+    }
+    if (err !== undefined) {
+      cleanAttrs['error.message'] = describeThrown(err);
+    }
+    sink.emitLog(LOG_TO_OTEL_SEVERITY[level], message, cleanAttrs);
+  } catch {
+  }
+}
 
 export interface LoggerContext extends Context {
   log: ILogger;
@@ -59,7 +252,6 @@ function generateCorrelationId(): string {
 }
 
 function getCorrelationId(ctx: Context, lowerHeader: string): string | undefined {
-  // Prefer ctx.get() so Web adapters avoid materializing the full ctx.headers Record.
   if (typeof ctx.get === 'function') {
     const val = ctx.get(lowerHeader);
     if (typeof val === 'string' && val.length > 0) return val;
@@ -142,17 +334,23 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
       ctx.set(correlationIdHeader, correlationId);
     }
 
+    const traceCorrelation = readTraceCorrelation(ctx);
+
     if (logRequestStart && baseLogger.isLevelEnabled('debug')) {
       resolveLogger().debug('Request started', {
         method: ctx.method,
         path: ctx.path,
-        query: hasQueryParams(ctx) ? ctx.query : undefined,
+        query: hasQueryParams(ctx) ? redactQuery(ctx.query) : undefined,
         ip: ctx.ip,
+        ...traceCorrelation,
       });
     }
 
     const emitCompletion = (err: unknown): void => {
-      const status = ctx.status || 200;
+      const status =
+        err !== undefined
+          ? (readErrorStatus(err) ?? (typeof ctx.status === 'number' && ctx.status >= 400 ? ctx.status : 500))
+          : ctx.status || 200;
       const level =
         status >= 500 ? serverErrorLevel : status >= 400 ? clientErrorLevel : successLevel;
 
@@ -162,22 +360,27 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
 
       const duration = Date.now() - start;
       const message = formatMessage !== undefined ? formatMessage(ctx, duration) : `${ctx.method} ${ctx.path}`;
+      const activeTrace = readTraceCorrelation(ctx) ?? traceCorrelation;
       const logData: Record<string, unknown> = {
         method: ctx.method,
         path: ctx.path,
         status,
         duration,
+        ...activeTrace,
       };
       if (hasQueryParams(ctx)) {
-        logData.query = ctx.query;
+        logData.query = redactQuery(ctx.query);
       }
 
       const activeLogger = resolveLogger();
       if (err !== undefined) {
-        const errorObj = err instanceof Error ? err : new Error(String(err));
+        const errorObj = toError(err);
         activeLogger.error(message, errorObj, logData);
+        forwardToTelemetryLogSink(ctx, 'error', message, logData, err);
         return;
       }
+
+      forwardToTelemetryLogSink(ctx, level, message, logData);
 
       switch (level) {
         case 'trace':

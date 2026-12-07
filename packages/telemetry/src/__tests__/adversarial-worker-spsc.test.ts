@@ -189,7 +189,7 @@ describe('SpscRingBuffer adversarial & stress tests', () => {
           }
           expectedSeq++;
           const alignedLen = (4 + len + 3) & ~3;
-          localReadPos = (localReadPos + alignedLen) >>> 0;
+          localReadPos = (localReadPos + alignedLen) & (capacityBytes * 2 - 1);
           localDequeued = (localDequeued + 1) >>> 0;
           batch++;
         }

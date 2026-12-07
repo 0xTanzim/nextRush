@@ -1,4 +1,4 @@
-import { HttpError } from './base';
+import { HttpError, type ErrorSeverity } from './base';
 
 export interface HttpErrorOptions {
   code?: string;
@@ -8,6 +8,11 @@ export interface HttpErrorOptions {
   requestId?: string;
   traceId?: string;
   timestamp?: string;
+  fix?: string;
+  hint?: string;
+  severity?: ErrorSeverity;
+  retryable?: boolean;
+  docs?: string;
 }
 
 export class BadRequestError extends HttpError {

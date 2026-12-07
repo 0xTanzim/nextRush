@@ -1,4 +1,7 @@
 import { codeForStatus } from './codes';
+import { unwrapErrorChain } from './coerce';
+
+export type ErrorSeverity = 'fatal' | 'error' | 'warn' | 'info';
 
 interface HydrateOptions {
   status?: number;
@@ -7,6 +10,11 @@ interface HydrateOptions {
   requestId?: string;
   traceId?: string;
   timestamp?: string;
+  fix?: string;
+  hint?: string;
+  severity?: ErrorSeverity;
+  retryable?: boolean;
+  docs?: string;
 }
 
 const V8Error = Error as ErrorConstructor & {
@@ -50,6 +58,16 @@ export class NextRushError extends Error {
 
   readonly timestamp?: string;
 
+  readonly fix?: string;
+
+  readonly hint?: string;
+
+  readonly severity?: ErrorSeverity;
+
+  readonly retryable?: boolean;
+
+  readonly docs?: string;
+
   constructor(
     message: string,
     options: {
@@ -61,6 +79,11 @@ export class NextRushError extends Error {
       requestId?: string;
       traceId?: string;
       timestamp?: string;
+      fix?: string;
+      hint?: string;
+      severity?: ErrorSeverity;
+      retryable?: boolean;
+      docs?: string;
     } = {}
   ) {
     super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
@@ -68,14 +91,17 @@ export class NextRushError extends Error {
     this.status = options.status ?? 500;
     this.code = options.code ?? 'INTERNAL_ERROR';
     this.expose = options.expose ?? this.status < 500;
-    // Freeze a shallow snapshot so caller's object cannot be mutated through the error.
     this.details = options.details ? Object.freeze({ ...options.details }) : undefined;
     this.cause = options.cause;
     this.requestId = options.requestId;
     this.traceId = options.traceId;
     this.timestamp = options.timestamp;
+    this.fix = options.fix;
+    this.hint = options.hint;
+    this.severity = options.severity;
+    this.retryable = options.retryable;
+    this.docs = options.docs;
 
-    // Skip stack trace capture for expected 4xx client errors to reduce overhead.
     if (V8Error.captureStackTrace && !(this.expose && this.status < 500)) {
       V8Error.captureStackTrace(this, this.constructor);
     }
@@ -83,23 +109,32 @@ export class NextRushError extends Error {
 
   toJSON(): Record<string, unknown> {
     const json: Record<string, unknown> = {
+      schema: 'nextrush.error.v1',
       error: this.name,
       message: this.expose ? this.message : 'Internal Server Error',
       code: this.code,
       status: this.status,
     };
 
-    if (this.expose && this.details) {
-      json.details = this.details;
-    }
-
-    // Only surface cause on exposed errors so non-exposed 5xx causes do not leak internal detail.
-    if (this.expose && this.cause !== undefined) {
-      const serialized = serializeCause(this.cause, new Set(), 0);
-      if (serialized !== undefined) {
-        json.cause = serialized;
+    if (this.expose) {
+      if (this.details) json.details = this.details;
+      if (this.fix !== undefined) json.fix = this.fix;
+      if (this.hint !== undefined) json.hint = this.hint;
+      if (this.docs !== undefined) json.docs = this.docs;
+      if (this.cause !== undefined) {
+        const serialized = serializeCause(this.cause, new Set(), 0);
+        if (serialized !== undefined) {
+          json.cause = serialized;
+        }
+        const causeChain = unwrapErrorChain(this.cause);
+        if (causeChain.length > 0) {
+          json.causeChain = causeChain;
+        }
       }
     }
+
+    if (this.severity !== undefined) json.severity = this.severity;
+    if (this.retryable !== undefined) json.retryable = this.retryable;
 
     for (const k of ['requestId', 'traceId', 'timestamp'] as const) {
       if (this[k] !== undefined) json[k] = this[k];
@@ -118,6 +153,9 @@ export class NextRushError extends Error {
   ): T {
     const s = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
     const status = typeof json.status === 'number' ? json.status : 500;
+    const sev = json.severity;
+    const severity =
+      sev === 'fatal' || sev === 'error' || sev === 'warn' || sev === 'info' ? sev : undefined;
     return build(s(json.message) ?? getHttpStatusMessage(status), {
       status,
       code: s(json.code),
@@ -128,6 +166,11 @@ export class NextRushError extends Error {
       requestId: s(json.requestId),
       traceId: s(json.traceId),
       timestamp: s(json.timestamp),
+      fix: s(json.fix),
+      hint: s(json.hint),
+      severity,
+      retryable: typeof json.retryable === 'boolean' ? json.retryable : undefined,
+      docs: s(json.docs),
     });
   }
 
@@ -197,6 +240,11 @@ export class HttpError extends NextRushError {
       requestId?: string;
       traceId?: string;
       timestamp?: string;
+      fix?: string;
+      hint?: string;
+      severity?: ErrorSeverity;
+      retryable?: boolean;
+      docs?: string;
     } = {}
   ) {
     super(message ?? getHttpStatusMessage(status), {
@@ -208,6 +256,11 @@ export class HttpError extends NextRushError {
       requestId: options.requestId,
       traceId: options.traceId,
       timestamp: options.timestamp,
+      fix: options.fix,
+      hint: options.hint,
+      severity: options.severity,
+      retryable: options.retryable,
+      docs: options.docs,
     });
   }
 

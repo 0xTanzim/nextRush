@@ -55,7 +55,10 @@ class TokenBucket {
 
   tryConsume(nowMs: number): boolean {
     if (this.capacity <= 0) return false;
-    const elapsed = Math.max(0, nowMs - this.lastRefillMs);
+    if (nowMs < this.lastRefillMs) {
+      this.lastRefillMs = nowMs;
+    }
+    const elapsed = nowMs - this.lastRefillMs;
     if (elapsed > 0) {
       this.tokens = Math.min(this.capacity, this.tokens + elapsed * this.refillPerMs);
       this.lastRefillMs = nowMs;
@@ -124,9 +127,10 @@ export function createSampler(options: SamplerOptions = {}): Sampler {
 
   const hasReservedTiers = alwaysTiers.size > 0;
   const tierSliceRatio = hasReservedTiers ? 0.2 : 0;
-  const reservedPerTierCap = hasReservedTiers
-    ? Math.max(1, Math.floor((errorSampleCapPerSec * tierSliceRatio) / alwaysTiers.size))
-    : 0;
+  const reservedPerTierCap =
+    hasReservedTiers && errorSampleCapPerSec > 0
+      ? Math.max(1, Math.floor((errorSampleCapPerSec * tierSliceRatio) / alwaysTiers.size))
+      : 0;
   const sharedCap = Math.max(0, errorSampleCapPerSec - reservedPerTierCap * alwaysTiers.size);
 
   const sharedBucket = new TokenBucket(sharedCap, nowFn());

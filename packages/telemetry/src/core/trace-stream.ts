@@ -9,6 +9,7 @@ export const DEFAULT_TRACE_STREAM_RING_SIZE = 64;
 export const DEFAULT_REPLAY_BUFFER_SIZE = 50;
 
 export interface TraceStreamOptions {
+  readonly enabled?: boolean;
   readonly maxClients?: number;
   readonly ringSize?: number;
   readonly replayBufferSize?: number;
@@ -18,10 +19,10 @@ export interface TraceStreamOptions {
 export interface TraceStreamHub {
   readonly clientCount: number;
   readonly bufferedCount: number;
-  push(span: SpanExportRecord, alreadyRedacted?: boolean): void;
+  push(span: SpanExportRecord, alreadyRedacted?: boolean, localTraceKey?: string): void;
   recent(): readonly SpanExportRecord[];
   getRecentTraces(limit?: number): readonly TraceTimelineFrame[];
-  getTraceById(traceId: string): TraceTimelineFrame | undefined;
+  getTraceById(traceId: string, localTraceKey?: string): TraceTimelineFrame | undefined;
   handler(authOptions?: EndpointAuthOptions): RouteHandler;
   recentTracesHandler(authOptions?: EndpointAuthOptions): RouteHandler;
   traceByIdHandler(authOptions?: EndpointAuthOptions): RouteHandler;
@@ -33,27 +34,131 @@ interface TraceStreamClient {
   closed: boolean;
 }
 
-export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStreamHub {
-  const maxClients = Math.max(1, Math.floor(options.maxClients ?? DEFAULT_TRACE_STREAM_MAX_CLIENTS));
-  const ringSize = Math.max(1, Math.floor(options.ringSize ?? DEFAULT_TRACE_STREAM_RING_SIZE));
-  const replayBufferSize = Math.max(
-    1,
-    Math.floor(options.replayBufferSize ?? DEFAULT_REPLAY_BUFFER_SIZE),
+interface TraceMapEntry {
+  readonly traceId: string;
+  readonly startedAtMs: number;
+  rootSpanName?: string;
+  statusCode?: number;
+  durationMs?: number;
+  readonly spans: SpanExportRecord[];
+}
+
+function sendAxError(
+  ctx: Context,
+  status: number,
+  code: string,
+  error: string,
+  message: string,
+  fix: string,
+  retryable = false,
+  extra?: Record<string, unknown>,
+): void {
+  ctx.status = status;
+  ctx.json(
+    {
+      schema: 'nextrush.error.v1',
+      code,
+      error,
+      message,
+      fix,
+      severity: 'error',
+      retryable,
+      ...extra,
+    },
+    status,
   );
+}
+
+function enforceTraceEndpointSecurity(ctx: Context): boolean {
+  ctx.set('X-Content-Type-Options', 'nosniff');
+
+  const secFetchSite = ctx.get('sec-fetch-site')?.toLowerCase();
+  if (secFetchSite === 'cross-site') {
+    sendAxError(
+      ctx,
+      403,
+      'TELEMETRY_CROSS_ORIGIN_FORBIDDEN',
+      'Forbidden',
+      'Cross-site requests to trace endpoints are rejected.',
+      'Access trace endpoints from the same origin or via an authenticated server-side proxy.',
+    );
+    return false;
+  }
+
+  const origin = ctx.get('origin');
+  if (origin !== undefined && origin.length > 0) {
+    const host = ctx.get('x-forwarded-host') ?? ctx.get('host');
+    let originHost: string | undefined;
+    try {
+      originHost = new URL(origin).host;
+    } catch {
+      originHost = undefined;
+    }
+    if (originHost === undefined || (host !== undefined && host.length > 0 && originHost !== host)) {
+      sendAxError(
+        ctx,
+        403,
+        'TELEMETRY_CROSS_ORIGIN_FORBIDDEN',
+        'Forbidden',
+        'Origin header does not match target host.',
+        'Send requests from a matching same-origin Origin or omit Origin for non-browser clients.',
+      );
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStreamHub {
+  const enabled = options.enabled !== false;
+  const maxClients = Math.max(1, Math.floor(options.maxClients ?? DEFAULT_TRACE_STREAM_MAX_CLIENTS));
+  const ringSize =
+    options.ringSize !== undefined
+      ? Math.max(0, Math.floor(options.ringSize))
+      : DEFAULT_TRACE_STREAM_RING_SIZE;
+  const replayBufferSize =
+    options.replayBufferSize !== undefined
+      ? Math.max(0, Math.floor(options.replayBufferSize))
+      : DEFAULT_REPLAY_BUFFER_SIZE;
   const redactor = options.redactor;
   const encoder = new TextEncoder();
 
-  const ring: SpanExportRecord[] = [];
-  const traceMap = new Map<string, { startedAtMs: number; rootSpanName?: string; statusCode?: number; durationMs?: number; spans: SpanExportRecord[] }>();
-  const traceOrder: string[] = [];
+  const ringBuf: (SpanExportRecord | undefined)[] = ringSize > 0 ? new Array(ringSize) : [];
+  let ringHead = 0;
+  let ringCount = 0;
+
+  const traceMap = new Map<string, TraceMapEntry>();
   const clients = new Set<TraceStreamClient>();
+
+  const pushToRing = (span: SpanExportRecord): void => {
+    if (ringSize === 0) return;
+    if (ringCount < ringSize) {
+      ringBuf[(ringHead + ringCount) % ringSize] = span;
+      ringCount++;
+    } else {
+      ringBuf[ringHead] = span;
+      ringHead = (ringHead + 1) % ringSize;
+    }
+  };
+
+  const readRing = (limit: number): SpanExportRecord[] => {
+    if (ringCount === 0 || limit <= 0) return [];
+    const count = Math.min(limit, ringCount);
+    const startOffset = ringCount - count;
+    const out = new Array<SpanExportRecord>(count);
+    for (let i = 0; i < count; i++) {
+      out[i] = ringBuf[(ringHead + startOffset + i) % ringSize]!;
+    }
+    return out;
+  };
 
   const sanitizeSpan = (span: SpanExportRecord): SpanExportRecord => {
     if (!redactor || !span.attributes) return span;
     const redactedAttrs = redactor.redactAttributes(span.attributes);
     return {
       ...span,
-      ...(redactedAttrs ? { attributes: redactedAttrs } : { attributes: undefined }),
+      attributes: redactedAttrs,
     };
   };
 
@@ -78,33 +183,41 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
     },
 
     get bufferedCount(): number {
-      return ring.length;
+      return ringCount;
     },
 
-    push(span: SpanExportRecord, alreadyRedacted = false): void {
-      const safeSpan = alreadyRedacted ? span : sanitizeSpan(span);
-      if (ring.length >= ringSize) {
-        ring.shift();
-      }
-      ring.push(safeSpan);
+    push(span: SpanExportRecord, alreadyRedacted = false, localTraceKey?: string): void {
+      if (!enabled) return;
+      if (clients.size === 0 && ringSize === 0 && replayBufferSize === 0) return;
 
-      let entry = traceMap.get(safeSpan.traceId);
-      if (entry === undefined) {
-        if (traceOrder.length >= replayBufferSize) {
-          const oldest = traceOrder.shift();
-          if (oldest !== undefined) traceMap.delete(oldest);
+      const safeSpan = alreadyRedacted ? span : sanitizeSpan(span);
+      if (ringSize > 0) {
+        pushToRing(safeSpan);
+      }
+
+      if (replayBufferSize > 0) {
+        const mapKey = localTraceKey ?? safeSpan.traceId;
+        let entry = traceMap.get(mapKey);
+        if (entry === undefined) {
+          if (traceMap.size >= replayBufferSize) {
+            const oldest = traceMap.keys().next().value;
+            if (oldest !== undefined) traceMap.delete(oldest);
+          }
+          entry = {
+            traceId: safeSpan.traceId,
+            startedAtMs: safeSpan.startTimeMs,
+            spans: [],
+          };
+          traceMap.set(mapKey, entry);
         }
-        entry = { startedAtMs: safeSpan.startTimeMs, spans: [] };
-        traceMap.set(safeSpan.traceId, entry);
-        traceOrder.push(safeSpan.traceId);
-      }
-      if (entry.spans.length < 256) {
-        entry.spans.push(safeSpan);
-      }
-      if (safeSpan.kind === 'SERVER' && safeSpan.parentSpanId === undefined) {
-        entry.rootSpanName = safeSpan.name;
-        entry.statusCode = safeSpan.statusCode;
-        entry.durationMs = safeSpan.durationMs;
+        if (entry.spans.length < 256) {
+          entry.spans.push(safeSpan);
+        }
+        if (safeSpan.kind === 'SERVER' && safeSpan.parentSpanId === undefined) {
+          entry.rootSpanName = safeSpan.name;
+          entry.statusCode = safeSpan.statusCode;
+          entry.durationMs = safeSpan.durationMs;
+        }
       }
 
       if (clients.size === 0) return;
@@ -112,6 +225,10 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
       for (const client of clients) {
         if (client.closed) {
           clients.delete(client);
+          continue;
+        }
+        const desired = client.controller.desiredSize;
+        if (desired !== null && desired <= 0) {
           continue;
         }
         try {
@@ -123,18 +240,19 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
     },
 
     recent(): readonly SpanExportRecord[] {
-      return [...ring];
+      return readRing(ringCount);
     },
 
     getRecentTraces(limit = replayBufferSize): readonly TraceTimelineFrame[] {
-      const capped = Math.max(0, Math.min(Math.floor(limit), traceOrder.length));
+      if (replayBufferSize === 0 || traceMap.size === 0) return [];
+      const capped = Math.max(0, Math.min(Math.floor(limit), traceMap.size));
+      const skip = traceMap.size - capped;
       const out: TraceTimelineFrame[] = [];
-      for (let i = traceOrder.length - capped; i < traceOrder.length; i++) {
-        const tid = traceOrder[i]!;
-        const entry = traceMap.get(tid);
-        if (!entry) continue;
+      let idx = 0;
+      for (const entry of traceMap.values()) {
+        if (idx++ < skip) continue;
         out.push({
-          traceId: tid,
+          traceId: entry.traceId,
           startedAtMs: entry.startedAtMs,
           ...(entry.rootSpanName !== undefined ? { rootSpanName: entry.rootSpanName } : {}),
           ...(entry.statusCode !== undefined ? { statusCode: entry.statusCode } : {}),
@@ -145,11 +263,11 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
       return out;
     },
 
-    getTraceById(traceId: string): TraceTimelineFrame | undefined {
-      const entry = traceMap.get(traceId);
+    getTraceById(traceId: string, localTraceKey?: string): TraceTimelineFrame | undefined {
+      const entry = traceMap.get(localTraceKey ?? traceId);
       if (!entry) return undefined;
       return {
-        traceId,
+        traceId: entry.traceId,
         startedAtMs: entry.startedAtMs,
         ...(entry.rootSpanName !== undefined ? { rootSpanName: entry.rootSpanName } : {}),
         ...(entry.statusCode !== undefined ? { statusCode: entry.statusCode } : {}),
@@ -162,6 +280,8 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
       assertEndpointAuth('/_nextrush/traces/stream', authOptions);
 
       return async (ctx: Context): Promise<void> => {
+        if (!enforceTraceEndpointSecurity(ctx)) return;
+
         if (authOptions.authorize) {
           const allowed = await authOptions.authorize(ctx);
           if (!allowed) {
@@ -187,44 +307,55 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
         const replayParam = ctx.query.replay;
         const replayRaw = Array.isArray(replayParam) ? replayParam[0] : replayParam;
         const replayCount =
-          replayRaw !== undefined ? Math.max(0, Math.min(ring.length, Number.parseInt(replayRaw, 10) || 0)) : ring.length;
-        const initialSpans = replayCount === ring.length ? ring : ring.slice(ring.length - replayCount);
+          replayRaw !== undefined ? Math.max(0, Math.min(ringCount, Number.parseInt(replayRaw, 10) || 0)) : ringCount;
+        const initialSpans = readRing(replayCount);
 
         let activeClient: TraceStreamClient | undefined;
-        const stream = new ReadableStream<Uint8Array>({
-          start(controller) {
-            const client: TraceStreamClient = { controller, closed: false };
-            activeClient = client;
-            clients.add(client);
+        let abortSignalRef: AbortSignal | undefined;
+        let onAbortRef: (() => void) | undefined;
+        const cleanupClient = (client: TraceStreamClient): void => {
+          if (abortSignalRef !== undefined && onAbortRef !== undefined) {
+            abortSignalRef.removeEventListener('abort', onAbortRef);
+            abortSignalRef = undefined;
+            onAbortRef = undefined;
+          }
+          removeClient(client);
+        };
+        const stream = new ReadableStream<Uint8Array>(
+          {
+            start(controller) {
+              const client: TraceStreamClient = { controller, closed: false };
+              activeClient = client;
+              clients.add(client);
 
-            for (const buffered of initialSpans) {
-              try {
-                controller.enqueue(formatSseFrame(buffered));
-              } catch {
-                removeClient(client);
-                return;
+              for (const buffered of initialSpans) {
+                try {
+                  controller.enqueue(formatSseFrame(buffered));
+                } catch {
+                  cleanupClient(client);
+                  return;
+                }
               }
-            }
 
-            const sig = ctx.signal;
-            if (sig.aborted) {
-              removeClient(client);
-            } else {
-              sig.addEventListener(
-                'abort',
-                () => {
-                  removeClient(client);
-                },
-                { once: true },
-              );
-            }
+              const sig = ctx.signal;
+              if (sig.aborted) {
+                cleanupClient(client);
+              } else {
+                abortSignalRef = sig;
+                onAbortRef = (): void => {
+                  cleanupClient(client);
+                };
+                sig.addEventListener('abort', onAbortRef, { once: true });
+              }
+            },
+            cancel() {
+              if (activeClient) {
+                cleanupClient(activeClient);
+              }
+            },
           },
-          cancel() {
-            if (activeClient) {
-              removeClient(activeClient);
-            }
-          },
-        });
+          { highWaterMark: Math.max(32, ringSize) },
+        );
 
         ctx.status = 200;
         ctx.set('Content-Type', 'text/event-stream; charset=utf-8');
@@ -237,6 +368,8 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
     recentTracesHandler(authOptions: EndpointAuthOptions = {}): RouteHandler {
       assertEndpointAuth('/_nextrush/traces/recent', authOptions);
       return async (ctx: Context): Promise<void> => {
+        if (!enforceTraceEndpointSecurity(ctx)) return;
+
         if (authOptions.authorize) {
           const allowed = await authOptions.authorize(ctx);
           if (!allowed) {
@@ -254,6 +387,8 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
     traceByIdHandler(authOptions: EndpointAuthOptions = {}): RouteHandler {
       assertEndpointAuth('/_nextrush/traces/:traceId', authOptions);
       return async (ctx: Context): Promise<void> => {
+        if (!enforceTraceEndpointSecurity(ctx)) return;
+
         if (authOptions.authorize) {
           const allowed = await authOptions.authorize(ctx);
           if (!allowed) {
@@ -265,7 +400,16 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
         const traceId = ctx.params.traceId ?? '';
         const found = this.getTraceById(traceId);
         if (!found) {
-          ctx.json({ error: 'Trace not found', traceId }, 404);
+          sendAxError(
+            ctx,
+            404,
+            'TELEMETRY_TRACE_NOT_FOUND',
+            'Trace not found',
+            `Trace "${traceId}" was not found in the replay buffer.`,
+            'Verify the traceId or increase replayBufferSize if the trace was evicted.',
+            false,
+            { traceId },
+          );
           return;
         }
         ctx.json(found, 200);

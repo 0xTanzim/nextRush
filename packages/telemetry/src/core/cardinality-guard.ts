@@ -70,8 +70,10 @@ export class CardinalityGuard {
   private readonly isProd: boolean;
   private readonly onWarn?: (code: 'TELEMETRY_CARDINALITY_SUSPECT_KEY', message: string) => void;
   private readonly activeSeries = new Map<string, Readonly<Record<string, string>>>();
+  private readonly refCache = new WeakMap<MetricLabels, Map<string, SanitizedSeries>>();
   private readonly warnedKeys = new Set<string>();
   private _overflowCount = 0;
+  private static readonly EMPTY_LABELS: Readonly<Record<string, string>> = Object.freeze(Object.create(null));
 
   constructor(options: CardinalityGuardOptions = {}) {
     const maxSeries = options.maxSeries ?? DEFAULT_MAX_SERIES;
@@ -90,21 +92,42 @@ export class CardinalityGuard {
   }
 
   resolve(metricName: string, labels?: MetricLabels): SanitizedSeries {
-    const cleanLabels = Object.create(null) as Record<string, string>;
-    let key = metricName;
+    const safeMetric = isForbiddenProtoKey(metricName) ? '__invalid_metric__' : metricName;
 
     if (labels !== undefined) {
-      const keys = Object.keys(labels).sort();
-      for (const rawKey of keys) {
+      const byMetric = this.refCache.get(labels);
+      if (byMetric !== undefined) {
+        const cached = byMetric.get(safeMetric);
+        if (cached !== undefined) {
+          if (cached.overflowed) this._overflowCount += 1;
+          return cached;
+        }
+      }
+    } else {
+      const existingEmpty = this.activeSeries.get(safeMetric);
+      if (existingEmpty !== undefined) {
+        return { key: safeMetric, labels: existingEmpty, overflowed: false };
+      }
+    }
+
+    let key = safeMetric;
+    let cleanLabels: Record<string, string> | undefined;
+
+    if (labels !== undefined) {
+      const keys = Object.keys(labels);
+      if (keys.length > 1) keys.sort();
+      for (let i = 0; i < keys.length; i++) {
+        const rawKey = keys[i]!;
         if (isForbiddenProtoKey(rawKey)) {
           continue;
         }
         if (this.warnHighCardinalityKeys && !this.isProd && isSuspectHighCardinalityKey(rawKey)) {
-          this.emitSuspectKeyWarning(rawKey, metricName);
+          this.emitSuspectKeyWarning(rawKey, safeMetric);
         }
         const rawVal = labels[rawKey];
         if (rawVal === undefined) continue;
         const val = String(rawVal);
+        cleanLabels ??= Object.create(null) as Record<string, string>;
         cleanLabels[rawKey] = val;
         key += `\0${rawKey}=${val}`;
       }
@@ -112,24 +135,45 @@ export class CardinalityGuard {
 
     const existing = this.activeSeries.get(key);
     if (existing !== undefined) {
-      return { key, labels: existing, overflowed: false };
+      const res: SanitizedSeries = { key, labels: existing, overflowed: false };
+      if (labels !== undefined) {
+        let byMetric = this.refCache.get(labels);
+        if (byMetric === undefined) {
+          byMetric = new Map<string, SanitizedSeries>();
+          this.refCache.set(labels, byMetric);
+        }
+        byMetric.set(safeMetric, res);
+      }
+      return res;
     }
 
     if (this.activeSeries.size >= this.maxSeries) {
       this._overflowCount += 1;
-      const overflowKey = `${metricName}\0${OVERFLOW_SERIES_KEY}=true`;
-      let overflowLabels = this.activeSeries.get(overflowKey);
-      if (overflowLabels === undefined) {
-        const obj = Object.create(null) as Record<string, string>;
-        obj[OVERFLOW_SERIES_KEY] = 'true';
-        overflowLabels = obj;
-        this.activeSeries.set(overflowKey, overflowLabels);
+      const overflowKey = `${safeMetric}\0${OVERFLOW_SERIES_KEY}=true`;
+      const existingOv = this.activeSeries.get(overflowKey);
+      if (existingOv !== undefined) {
+        return { key: overflowKey, labels: existingOv, overflowed: true };
       }
-      return { key: overflowKey, labels: overflowLabels, overflowed: true };
+      const obj = Object.create(null) as Record<string, string>;
+      obj[OVERFLOW_SERIES_KEY] = 'true';
+      if (this.activeSeries.size === this.maxSeries) {
+        this.activeSeries.set(overflowKey, obj);
+      }
+      return { key: overflowKey, labels: obj, overflowed: true };
     }
 
-    this.activeSeries.set(key, cleanLabels);
-    return { key, labels: cleanLabels, overflowed: false };
+    const finalLabels = cleanLabels ?? CardinalityGuard.EMPTY_LABELS;
+    this.activeSeries.set(key, finalLabels);
+    const res: SanitizedSeries = { key, labels: finalLabels, overflowed: false };
+    if (labels !== undefined) {
+      let byMetric = this.refCache.get(labels);
+      if (byMetric === undefined) {
+        byMetric = new Map<string, SanitizedSeries>();
+        this.refCache.set(labels, byMetric);
+      }
+      byMetric.set(safeMetric, res);
+    }
+    return res;
   }
 
   reset(): void {

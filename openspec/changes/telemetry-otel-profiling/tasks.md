@@ -18,7 +18,7 @@
 ## 3. Phase 3 — Memory-Optimal Worker + SAB SPSC Transport (`Inline` / `1:1` / `N:1`)
 
 - [x] 3.1 Implement `packages/telemetry/src/worker/` (`cgroup.ts`, `topology.ts`, `spsc-ring.ts`, `slab-pool.ts`, `worker-entry.ts`, `worker-hub.ts`, `supervisor.ts`) supporting `'inline'`, `'worker'` (`1:1`), and `'shared-worker-pool'` (`N:1` fan-in) with dual `2048` / `4 MiB` queue bounds and crash-recovery fallback.
-- [ ] 3.2 Run `adversarial-worker-spsc.test.ts` (1M+ SPSC stress, dual drop-on-full, mid-traffic `worker.terminate()` recovery, `N:1` 4-worker RSS/PSS test, blackholed-collector `shutdown()` timeout — **done**, 13/13 PASS) and benchmark `0` vs `64` vs `128` B cache-line padding sweep (**pending**).
+- [x] 3.2 Run `adversarial-worker-spsc.test.ts` (1M+ SPSC stress, dual drop-on-full, mid-traffic `worker.terminate()` recovery, `N:1` 4-worker RSS/PSS test, blackholed-collector `shutdown()` timeout — 13/13 PASS) and benchmark `0` vs `64` vs `128` B cache-line padding sweep (`Node v26.12.1`, 500k msgs: `0B=100.91ms / 4.95 Mops/s`, `64B=83.77ms / 5.97 Mops/s`, `128B=90.89ms / 5.50 Mops/s`; `64B` wins by +20.6%).
 
 ## 4. Phase 4 — `@nextrush/otel` Hybrid Wire Codec & Deno Interop
 
@@ -31,3 +31,9 @@
 - [ ] 5.2 Add conformance scenarios `#54–#59` in `packages/adapters/conformance/src/suite.ts`, update `certification.ts`, and run conformance + bundle-budget checks across Node, Bun, Deno, and `workerd`.
 - [ ] 5.3 Run Evidence-First `G0 -> G5` benchmarks (`inline` vs `1:1 worker` vs `N:1 shared-worker-pool` RSS/PSS/latency) and verify all Playbook Proof Gates `PG-01..PG-16`.
 - [ ] 5.4 Write package `README.md` + `ARCHITECTURE.md` for all 3 new packages, update `apps/website` docs & `docs/audits/03-gap-checklist.md` (`T025–T028`), add `.changeset/telemetry-otel-profiling.md`, and run all repo gates (`pnpm validate:*`, `pnpm check:coverage`, `oxlint`, `typecheck`).
+
+## 6. Phase 6 — RFC-056 Observability DX Redesign & v3.1 Gap Closure
+
+- [x] 6.1 Implement `observe()` / `ObserveModule` (`forRoot` / `forRootAsync` with DI `inject`) / `nextrush/observe` subpath, `trace()` / `wrap()` / `tracedFetch()` / `captureError()` / `setContext()` / `logContext()` / `emitLog()` / `count()` / `timing()` / `runBackground()` / `toAgentReport()`, startup OTLP buffer, and `profiler` + `sourceContext` wiring.
+- [x] 6.2 Implement zero-cost functional route stage tracing via `StreamBridgeImpl.dispatchRoute` (`core-compiler.ts`) + lean `dispatchMatchedRoute` (`@nextrush/router`), preserving RFC-050 return settlement and static `GET`/`POST` fast paths.
+- [x] 6.3 Export `SpanLinkIR` + `mapLogRecordsToBatchIR` in `@nextrush/otel`, auto-detect `sdkLanguage`, encode `SpanLink` (`field 14`) & OTLP `/v1/logs`, and verify adversarial test suites across `@nextrush/{router,telemetry,otel,class,nextrush}`.

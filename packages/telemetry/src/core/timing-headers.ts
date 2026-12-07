@@ -152,7 +152,7 @@ export function responseTime(options: ResponseTimeOptions = {}): Middleware {
 
   const recordTiming = exposeHeader
     ? (ctx: Context, start: number): void => {
-        const duration = now() - start;
+        const duration = Math.max(0, now() - start);
         const rounded = roundDuration(duration, factor);
         ctx.state[stateKey] = rounded;
         const formatted = `${formatTimingMs(rounded, safePrecision)}${suffix}`;
@@ -168,7 +168,7 @@ export function responseTime(options: ResponseTimeOptions = {}): Middleware {
         ctx.set(header, formatted);
       }
     : (ctx: Context, start: number): void => {
-        ctx.state[stateKey] = roundDuration(now() - start, factor);
+        ctx.state[stateKey] = roundDuration(Math.max(0, now() - start), factor);
       };
 
   return (ctx: Context, next?: () => Promise<void>): Promise<void> =>
@@ -193,7 +193,7 @@ export function serverTiming(options: ServerTimingOptions = {}): Middleware {
 
   const recordServerTiming = exposeHeader
     ? (ctx: Context, start: number): void => {
-        const duration = now() - start;
+        const duration = Math.max(0, now() - start);
         const rounded = roundDuration(duration, factor);
         ctx.state[stateKey] = rounded;
         const newValue = `${safeMetric};dur=${formatTimingMs(rounded, safePrecision)}${descPart}`;
@@ -201,7 +201,7 @@ export function serverTiming(options: ServerTimingOptions = {}): Middleware {
         ctx.set(SERVER_TIMING_HEADER, existing ? `${existing}, ${newValue}` : newValue);
       }
     : (ctx: Context, start: number): void => {
-        ctx.state[stateKey] = roundDuration(now() - start, factor);
+        ctx.state[stateKey] = roundDuration(Math.max(0, now() - start), factor);
       };
 
   return (ctx: Context, next?: () => Promise<void>): Promise<void> =>

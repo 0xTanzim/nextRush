@@ -86,7 +86,7 @@ function shouldTraceConstructor(ctor: Constructor, option: TraceServicesOption):
 
   if (!isTraceableKind) return false;
 
-  if (typeof option === 'object' && option !== null) {
+  if (typeof option === 'object') {
     if (option.exclude && matchesPattern(ctor, option.exclude)) return false;
     if (option.include && !matchesPattern(ctor, option.include)) return false;
   }
@@ -165,7 +165,7 @@ function compileMethodWrappers(
 
       const start = hasMetric && metricKind === 'histogram' ? nowMs() : 0;
       const recordMetric = (): void => {
-        if (!hasMetric || !metricMeta) return;
+        if (!hasMetric) return;
         const val = metricKind === 'counter' ? 1 : Math.max(0, nowMs() - start);
         observer.onMetricRecord?.(metricMeta.name, val, metricKind, metricMeta.options?.labels, {
           unit: metricMeta.options?.unit,
@@ -220,7 +220,7 @@ function compileMethodWrappers(
 export function resolveTraceServicesOption(observer: TelemetryObserver | undefined): TraceServicesOption {
   if (!observer) return false;
   const opt = (observer as unknown as Partial<Record<symbol, TraceServicesOption>>)[OBSERVE_TRACE_SERVICES_KEY];
-  return opt !== undefined ? opt : false;
+  return opt ?? false;
 }
 
 export function visitServiceInstance<T>(
@@ -229,12 +229,11 @@ export function visitServiceInstance<T>(
   observer: TelemetryObserver,
 ): T {
   if (instance === null || typeof instance !== 'object') return instance;
-  if (wrappedInstances.has(instance as object)) return instance;
-  wrappedInstances.add(instance as object);
+  if (wrappedInstances.has(instance)) return instance;
+  wrappedInstances.add(instance);
 
   const wrappers = compileMethodWrappers(ctor, observer);
-  for (let i = 0; i < wrappers.length; i++) {
-    const w = wrappers[i]!;
+  for (const w of wrappers) {
     Object.defineProperty(instance, w.key, {
       value: w.fn,
       writable: true,

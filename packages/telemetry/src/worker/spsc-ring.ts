@@ -27,8 +27,8 @@ function isPowerOfTwo(n: number): boolean {
 }
 
 export function computeSpscHeaderBytes(paddingBytes: CachePaddingStride): number {
-  const laneBytes = paddingBytes === 0 ? 20 : paddingBytes;
-  return Math.max(64, laneBytes * 2);
+  const laneBytes = paddingBytes === 0 ? 64 : paddingBytes;
+  return Math.max(192, laneBytes * 3);
 }
 
 export class SpscRingBuffer {
@@ -40,10 +40,12 @@ export class SpscRingBuffer {
   readonly headerBytes: number;
 
   private readonly mask: number;
+  private readonly twoCapMask: number;
   private readonly flushBatchSize: number;
   private readonly i32: Int32Array;
   private readonly dataU8: Uint8Array;
   private readonly dataU32: Uint32Array;
+  private scratch = new Uint8Array(0);
 
   private readonly writePosIdx = 0;
   private readonly enqueuedItemsIdx = 1;
@@ -54,6 +56,7 @@ export class SpscRingBuffer {
   private readonly readPosIdx: number;
   private readonly dequeuedItemsIdx: number;
   private readonly notifyIdx: number;
+  private readonly waiterStateIdx: number;
 
   private localWritePos = 0;
   private localEnqueuedItems = 0;
@@ -66,9 +69,9 @@ export class SpscRingBuffer {
 
   constructor(options: SpscRingOptions = {}) {
     const capacityBytes = options.capacityBytes ?? DEFAULT_SPSC_RING_BYTES;
-    if (!isPowerOfTwo(capacityBytes) || capacityBytes > 0x4000_0000) {
+    if (!isPowerOfTwo(capacityBytes) || capacityBytes > 0x2000_0000) {
       throw new RangeError(
-        `SpscRingBuffer capacityBytes must be a power of 2 between 64 and 1 GiB, got ${String(capacityBytes)}`,
+        `SpscRingBuffer capacityBytes must be a power of 2 between 64 and 512 MiB, got ${String(capacityBytes)}`,
       );
     }
 
@@ -82,6 +85,7 @@ export class SpscRingBuffer {
 
     this.capacityBytes = capacityBytes;
     this.mask = capacityBytes - 1;
+    this.twoCapMask = capacityBytes * 2 - 1;
     this.paddingBytes = paddingBytes;
     this.maxQueueSize = Math.max(1, options.maxQueueSize ?? DEFAULT_MAX_QUEUE_SIZE);
     this.maxQueueBytes = Math.min(
@@ -90,12 +94,14 @@ export class SpscRingBuffer {
     );
     this.flushBatchSize = Math.max(1, options.flushBatchSize ?? 1);
 
-    const laneBytes = paddingBytes === 0 ? 20 : paddingBytes;
+    const laneBytes = paddingBytes === 0 ? 64 : paddingBytes;
     this.headerBytes = computeSpscHeaderBytes(paddingBytes);
 
     this.readPosIdx = laneBytes >>> 2;
     this.dequeuedItemsIdx = this.readPosIdx + 1;
-    this.notifyIdx = this.readPosIdx + 2;
+    const notifyByteOffset = Math.max(128, laneBytes * 2);
+    this.notifyIdx = notifyByteOffset >>> 2;
+    this.waiterStateIdx = this.notifyIdx + 1;
 
     const requiredBytes = this.headerBytes + capacityBytes;
     if (options.buffer) {
@@ -114,9 +120,9 @@ export class SpscRingBuffer {
     this.dataU32 = new Uint32Array(this.buffer, this.headerBytes, capacityBytes >>> 2);
 
     if (options.buffer) {
-      this.localWritePos = Atomics.load(this.i32, this.writePosIdx) >>> 0;
+      this.localWritePos = (Atomics.load(this.i32, this.writePosIdx) >>> 0) & this.twoCapMask;
       this.localEnqueuedItems = Atomics.load(this.i32, this.enqueuedItemsIdx) >>> 0;
-      this.cachedReadPos = Atomics.load(this.i32, this.readPosIdx) >>> 0;
+      this.cachedReadPos = (Atomics.load(this.i32, this.readPosIdx) >>> 0) & this.twoCapMask;
       this.cachedDequeuedItems = Atomics.load(this.i32, this.dequeuedItemsIdx) >>> 0;
       this.localReadPos = this.cachedReadPos;
       this.localDequeuedItems = this.cachedDequeuedItems;
@@ -131,13 +137,13 @@ export class SpscRingBuffer {
       return false;
     }
 
-    let usedBytes = (this.localWritePos - this.cachedReadPos) >>> 0;
+    let usedBytes = (this.localWritePos - this.cachedReadPos) & this.twoCapMask;
     let queuedItems = (this.localEnqueuedItems - this.cachedDequeuedItems) >>> 0;
 
     if (usedBytes + alignedLen > this.maxQueueBytes || queuedItems + 1 > this.maxQueueSize) {
-      this.cachedReadPos = Atomics.load(this.i32, this.readPosIdx) >>> 0;
+      this.cachedReadPos = (Atomics.load(this.i32, this.readPosIdx) >>> 0) & this.twoCapMask;
       this.cachedDequeuedItems = Atomics.load(this.i32, this.dequeuedItemsIdx) >>> 0;
-      usedBytes = (this.localWritePos - this.cachedReadPos) >>> 0;
+      usedBytes = (this.localWritePos - this.cachedReadPos) & this.twoCapMask;
       queuedItems = (this.localEnqueuedItems - this.cachedDequeuedItems) >>> 0;
 
       if (usedBytes + alignedLen > this.maxQueueBytes || queuedItems + 1 > this.maxQueueSize) {
@@ -151,14 +157,16 @@ export class SpscRingBuffer {
 
     const payloadOffset = (startOffset + 4) & this.mask;
     const firstChunk = Math.min(len, this.capacityBytes - payloadOffset);
-    if (firstChunk > 0) {
-      this.dataU8.set(payload.subarray(0, firstChunk), payloadOffset);
-    }
-    if (firstChunk < len) {
+    if (firstChunk === len) {
+      this.dataU8.set(payload, payloadOffset);
+    } else {
+      if (firstChunk > 0) {
+        this.dataU8.set(payload.subarray(0, firstChunk), payloadOffset);
+      }
       this.dataU8.set(payload.subarray(firstChunk), 0);
     }
 
-    this.localWritePos = (this.localWritePos + alignedLen) >>> 0;
+    this.localWritePos = (this.localWritePos + alignedLen) & this.twoCapMask;
     this.localEnqueuedItems = (this.localEnqueuedItems + 1) >>> 0;
     this.unflushedCount++;
 
@@ -175,8 +183,10 @@ export class SpscRingBuffer {
     }
     Atomics.store(this.i32, this.writePosIdx, this.localWritePos | 0);
     Atomics.store(this.i32, this.enqueuedItemsIdx, this.localEnqueuedItems | 0);
-    Atomics.add(this.i32, this.notifyIdx, 1);
-    Atomics.notify(this.i32, this.notifyIdx, 1);
+    if (Atomics.load(this.i32, this.waiterStateIdx) !== 0) {
+      Atomics.add(this.i32, this.notifyIdx, 1);
+      Atomics.notify(this.i32, this.notifyIdx, 1);
+    }
     this.unflushedCount = 0;
   }
 
@@ -188,7 +198,7 @@ export class SpscRingBuffer {
 
     const frame = this.readFrameAt(this.localReadPos);
     const alignedLen = (4 + frame.byteLength + 3) & ~3;
-    this.localReadPos = (this.localReadPos + alignedLen) >>> 0;
+    this.localReadPos = (this.localReadPos + alignedLen) & this.twoCapMask;
     this.localDequeuedItems = (this.localDequeuedItems + 1) >>> 0;
 
     Atomics.store(this.i32, this.readPosIdx, this.localReadPos | 0);
@@ -201,43 +211,104 @@ export class SpscRingBuffer {
     const writePos = Atomics.load(this.i32, this.writePosIdx) >>> 0;
     let count = 0;
 
-    while (this.localReadPos !== writePos && count < maxItems) {
-      const frame = this.readFrameAt(this.localReadPos);
-      const alignedLen = (4 + frame.byteLength + 3) & ~3;
-      this.localReadPos = (this.localReadPos + alignedLen) >>> 0;
-      this.localDequeuedItems = (this.localDequeuedItems + 1) >>> 0;
-      count++;
-      onMessage(frame);
-    }
-
-    if (count > 0) {
-      Atomics.store(this.i32, this.readPosIdx, this.localReadPos | 0);
-      Atomics.store(this.i32, this.dequeuedItemsIdx, this.localDequeuedItems | 0);
+    try {
+      while (this.localReadPos !== writePos && count < maxItems) {
+        const frame = this.readFrameAt(this.localReadPos);
+        const alignedLen = (4 + frame.byteLength + 3) & ~3;
+        this.localReadPos = (this.localReadPos + alignedLen) & this.twoCapMask;
+        this.localDequeuedItems = (this.localDequeuedItems + 1) >>> 0;
+        count++;
+        onMessage(frame);
+      }
+    } finally {
+      if (count > 0) {
+        Atomics.store(this.i32, this.readPosIdx, this.localReadPos | 0);
+        Atomics.store(this.i32, this.dequeuedItemsIdx, this.localDequeuedItems | 0);
+      }
     }
 
     return count;
   }
 
-  async waitForDataAsync(timeoutMs?: number): Promise<'ok' | 'not-equal' | 'timed-out'> {
+  drainDirectSlice(
+    maxItems: number,
+    fn: (buf: Uint8Array, offset: number, len: number) => void,
+  ): number {
     const writePos = Atomics.load(this.i32, this.writePosIdx) >>> 0;
-    if (this.localReadPos !== writePos) {
+    let count = 0;
+
+    try {
+      while (this.localReadPos !== writePos && count < maxItems) {
+        const startOffset = this.localReadPos & this.mask;
+        const len = this.dataU32[startOffset >>> 2] ?? 0;
+        const alignedLen = (4 + len + 3) & ~3;
+        this.localReadPos = (this.localReadPos + alignedLen) & this.twoCapMask;
+        this.localDequeuedItems = (this.localDequeuedItems + 1) >>> 0;
+        count++;
+
+        const payloadOffset = (startOffset + 4) & this.mask;
+        const firstChunk = Math.min(len, this.capacityBytes - payloadOffset);
+        if (firstChunk === len) {
+          fn(this.dataU8, payloadOffset, len);
+        } else {
+          const scratch = this.ensureScratch(len);
+          if (firstChunk > 0) {
+            scratch.set(this.dataU8.subarray(payloadOffset, payloadOffset + firstChunk), 0);
+          }
+          scratch.set(this.dataU8.subarray(0, len - firstChunk), firstChunk);
+          fn(scratch, 0, len);
+        }
+      }
+    } finally {
+      if (count > 0) {
+        Atomics.store(this.i32, this.readPosIdx, this.localReadPos | 0);
+        Atomics.store(this.i32, this.dequeuedItemsIdx, this.localDequeuedItems | 0);
+      }
+    }
+
+    return count;
+  }
+
+  drainBorrowed(maxItems: number, fn: (view: Uint8Array) => void): number {
+    return this.drainDirectSlice(maxItems, (buf, offset, len) => {
+      fn(buf.subarray(offset, offset + len));
+    });
+  }
+
+  async waitForDataAsync(timeoutMs?: number): Promise<'ok' | 'not-equal' | 'timed-out'> {
+    if (this.localReadPos !== (Atomics.load(this.i32, this.writePosIdx) >>> 0)) {
       return 'ok';
     }
-    const seq = Atomics.load(this.i32, this.notifyIdx);
-    const result = Atomics.waitAsync(this.i32, this.notifyIdx, seq, timeoutMs);
-    if (!result.async) {
-      return result.value;
+    Atomics.store(this.i32, this.waiterStateIdx, 1);
+    try {
+      const seq = Atomics.load(this.i32, this.notifyIdx);
+      if (this.localReadPos !== (Atomics.load(this.i32, this.writePosIdx) >>> 0)) {
+        return 'ok';
+      }
+      const result = Atomics.waitAsync(this.i32, this.notifyIdx, seq, timeoutMs);
+      if (!result.async) {
+        return result.value;
+      }
+      return await result.value;
+    } finally {
+      Atomics.store(this.i32, this.waiterStateIdx, 0);
     }
-    return result.value;
   }
 
   waitForDataBlocking(timeoutMs?: number): 'ok' | 'not-equal' | 'timed-out' {
-    const writePos = Atomics.load(this.i32, this.writePosIdx) >>> 0;
-    if (this.localReadPos !== writePos) {
+    if (this.localReadPos !== (Atomics.load(this.i32, this.writePosIdx) >>> 0)) {
       return 'ok';
     }
-    const seq = Atomics.load(this.i32, this.notifyIdx);
-    return Atomics.wait(this.i32, this.notifyIdx, seq, timeoutMs);
+    Atomics.store(this.i32, this.waiterStateIdx, 1);
+    try {
+      const seq = Atomics.load(this.i32, this.notifyIdx);
+      if (this.localReadPos !== (Atomics.load(this.i32, this.writePosIdx) >>> 0)) {
+        return 'ok';
+      }
+      return Atomics.wait(this.i32, this.notifyIdx, seq, timeoutMs);
+    } finally {
+      Atomics.store(this.i32, this.waiterStateIdx, 0);
+    }
   }
 
   stats(): SpscRingStats {
@@ -253,10 +324,17 @@ export class SpscRingBuffer {
       capacityBytes: this.capacityBytes,
       paddingBytes: this.paddingBytes,
       queuedItems: (enqueued - dequeued) >>> 0,
-      usedBytes: (writePos - readPos) >>> 0,
+      usedBytes: (writePos - readPos) & this.twoCapMask,
       droppedSpansTotal,
       droppedBytesTotal: hi * 0x1_0000_0000 + lo,
     };
+  }
+
+  private ensureScratch(len: number): Uint8Array {
+    if (this.scratch.byteLength < len) {
+      this.scratch = new Uint8Array(len);
+    }
+    return this.scratch;
   }
 
   private readFrameAt(readPos: number): Uint8Array {

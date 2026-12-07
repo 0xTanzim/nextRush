@@ -1,30 +1,41 @@
-import { getErrorStatus, getHttpStatusMessage, NextRushError, resolveErrorCode } from '@nextrush/errors';
+import {
+  getErrorStatus,
+  getHttpStatusMessage,
+  NextRushError,
+  resolveErrorCode,
+  toError,
+  unwrapErrorChain,
+} from '@nextrush/errors';
 import type { Context, Logger } from '@nextrush/types';
+
+export { toError };
 
 export interface DefaultErrorOptions {
   logger: Logger;
   isProduction: boolean;
 }
 
-function describeThrown(value: unknown): string {
-  try {
-    return String(value);
-  } catch {
-    return 'Non-Error value thrown (not convertible to string)';
-  }
-}
+const TELEMETRY_CONTEXT_KEY = Symbol.for('nr.telemetryContext');
 
-export function toError(value: unknown): Error {
-  if (value instanceof Error) return value;
-  if (typeof value !== 'object' || value === null) {
-    return new Error(describeThrown(value), { cause: value });
+function readActiveTraceId(ctx: Context): string | undefined {
+  const raw = (ctx as unknown as Partial<Record<symbol, unknown>>)[TELEMETRY_CONTEXT_KEY];
+  if (raw === null || typeof raw !== 'object') return undefined;
+  const direct = (raw as { traceId?: unknown }).traceId;
+  if (typeof direct === 'string' && direct.length > 0) return direct;
+  const materialize = (raw as { materialize?: () => { traceId?: unknown } | undefined }).materialize;
+  if (typeof materialize === 'function') {
+    const materialized = materialize.call(raw);
+    if (
+      materialized !== null &&
+      materialized !== undefined &&
+      typeof materialized === 'object' &&
+      typeof materialized.traceId === 'string' &&
+      materialized.traceId.length > 0
+    ) {
+      return materialized.traceId;
+    }
   }
-  const record = value as { message?: unknown; status?: unknown; code?: unknown };
-  const message = typeof record.message === 'string' ? record.message : describeThrown(value);
-  const error = new Error(message, { cause: value }) as Error & { status?: number; code?: string };
-  if (typeof record.status === 'number') error.status = record.status;
-  if (typeof record.code === 'string') error.code = record.code;
-  return error;
+  return undefined;
 }
 
 export function writeDefaultErrorResponse(
@@ -39,17 +50,32 @@ export function writeDefaultErrorResponse(
   }
 
   ctx.status = status;
+  const traceId = readActiveTraceId(ctx);
 
   if (error instanceof NextRushError) {
-    ctx.json(error.toJSON());
+    const body = error.toJSON();
+    if (traceId !== undefined && body.traceId === undefined) {
+      body.traceId = traceId;
+    }
+    ctx.json(body);
     return;
   }
 
   const expose = status < 500;
-  ctx.json({
+  const body: Record<string, unknown> = {
     error: expose ? error.name : getHttpStatusMessage(status),
     message: expose ? error.message : 'Internal Server Error',
     code: resolveErrorCode(error, status),
     status,
-  });
+  };
+  if (traceId !== undefined) {
+    body.traceId = traceId;
+  }
+  if (expose && error.cause !== undefined) {
+    const causeChain = unwrapErrorChain(error.cause);
+    if (causeChain.length > 0) {
+      body.causeChain = causeChain;
+    }
+  }
+  ctx.json(body);
 }

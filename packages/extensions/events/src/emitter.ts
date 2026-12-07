@@ -1,3 +1,4 @@
+import { toError } from '@nextrush/errors';
 import type {
     EventEmitterOptions,
     EventHandler,
@@ -11,6 +12,33 @@ import { DEFAULT_EMITTER_OPTIONS, MAX_EVENT_NAME_LENGTH } from './types';
 
 const WILDCARD = '*';
 const RESOLVED_VOID: Promise<void> = Promise.resolve();
+const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
+
+interface ObserveTraceHandle {
+  trace?: <R>(
+    name: string,
+    fn: (span: unknown) => R,
+    options?: {
+      kind?: 'INTERNAL' | 'SERVER' | 'CLIENT' | 'PRODUCER' | 'CONSUMER';
+      attributes?: Record<string, string | number | boolean>;
+    }
+  ) => R;
+}
+
+function getObserveHandle(): ObserveTraceHandle | undefined {
+  try {
+    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY];
+    if (typeof handle === 'object' && handle !== null && typeof (handle as ObserveTraceHandle).trace === 'function') {
+      return handle as ObserveTraceHandle;
+    }
+  } catch {
+  }
+  return undefined;
+}
+
+function withAxError<E extends Error>(err: E, code: string, fix: string): E & { code: string; status: number; fix: string } {
+  return Object.assign(err, { code, status: 400, fix });
+}
 
 export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEmitter<T> {
   private readonly handlers = new Map<string, Set<HandlerEntry>>();
@@ -29,11 +57,19 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
 
   private validateEventName(event: string): void {
     if (typeof event !== 'string' || event.length === 0) {
-      throw new TypeError('Event name must be a non-empty string');
+      throw withAxError(
+        new TypeError('Event name must be a non-empty string'),
+        'EVENTS_INVALID_NAME',
+        'Pass a non-empty string event name (e.g. "user.created").'
+      );
     }
     if (event.length > MAX_EVENT_NAME_LENGTH) {
-      throw new RangeError(
-        `Event name exceeds maximum length of ${String(MAX_EVENT_NAME_LENGTH)} characters`
+      throw withAxError(
+        new RangeError(
+          `Event name exceeds maximum length of ${String(MAX_EVENT_NAME_LENGTH)} characters`
+        ),
+        'EVENTS_NAME_TOO_LONG',
+        `Shorten the event name to at most ${String(MAX_EVENT_NAME_LENGTH)} characters.`
       );
     }
   }
@@ -74,24 +110,53 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
 
   emit<K extends EventNames<T>>(event: K, data: T[K]): Promise<void> {
     const directHandlers = this.handlers.get(event);
+    const handle = getObserveHandle();
 
-    if (!this.hasWildcard && this.patternCount === 0) {
-      if (directHandlers === undefined || directHandlers.size === 0) {
-        return RESOLVED_VOID;
+    const runEmit = (): Promise<void> => {
+      if (!this.hasWildcard && this.patternCount === 0) {
+        if (directHandlers === undefined || directHandlers.size === 0) {
+          return RESOLVED_VOID;
+        }
+        return this.emitDirectSync(event, directHandlers, data, handle);
       }
-      return this.emitDirectSync(event, directHandlers, data);
+
+      return this.emitWithPatterns(event, directHandlers, data, handle);
+    };
+
+    if (handle?.trace !== undefined) {
+      return handle.trace(`event.emit ${event}`, runEmit, {
+        kind: 'PRODUCER',
+        attributes: {
+          'messaging.system': 'nextrush.events',
+          'messaging.destination.name': event,
+        },
+      });
     }
 
-    return this.emitWithPatterns(event, directHandlers, data);
+    return runEmit();
   }
 
   private emitDirectSync(
     event: string,
     directHandlers: Set<HandlerEntry>,
-    data: unknown
+    data: unknown,
+    handle: ObserveTraceHandle | undefined
   ): Promise<void> {
     let promises: Promise<void>[] | undefined;
     let errors: Error[] | undefined;
+
+    const invokeEntry = (entry: HandlerEntry): unknown => {
+      if (handle?.trace !== undefined) {
+        return handle.trace(`event.process ${event}`, () => entry.handler(data), {
+          kind: 'CONSUMER',
+          attributes: {
+            'messaging.system': 'nextrush.events',
+            'messaging.destination.name': event,
+          },
+        });
+      }
+      return entry.handler(data);
+    };
 
     if (directHandlers.size === 1) {
       const entry = directHandlers.values().next().value!;
@@ -100,7 +165,7 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
         this.handlers.delete(event);
       }
       try {
-        const result = entry.handler(data) as unknown;
+        const result = invokeEntry(entry);
         if (result !== undefined && result !== null && typeof (result as Promise<void>).then === 'function') {
           promises = [
             (result as Promise<void>).catch((error: unknown) => {
@@ -123,7 +188,7 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
         }
 
         try {
-          const result = entry.handler(data) as unknown;
+          const result = invokeEntry(entry);
           if (result !== undefined && result !== null && typeof (result as Promise<void>).then === 'function') {
             promises ??= [];
             promises.push(
@@ -162,14 +227,13 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
   }
 
   private handleExecutionError(event: string, error: unknown, errors: Error[]): void {
-    const err = error instanceof Error ? error : new Error(String(error));
+    const err = toError(error);
 
     if (this.options.errorIsolation) {
       if (this.options.onError) {
         try {
           this.options.onError(err, event);
         } catch {
-          // Ignore errors in error handler to prevent infinite loops
         }
       } else if (
         /* eslint-disable-next-line @typescript-eslint/prefer-optional-chain -- process global may not exist in non-Node environments */
@@ -185,7 +249,8 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
   private async emitWithPatterns(
     event: string,
     directHandlers: Set<HandlerEntry> | undefined,
-    data: unknown
+    data: unknown,
+    handle: ObserveTraceHandle | undefined
   ): Promise<void> {
     const promises: Promise<void>[] = [];
     const errors: Error[] = [];
@@ -248,7 +313,7 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
     }
 
     for (const { eventKey, entry, payload } of handlersToExecute) {
-      promises.push(this.executeHandler(eventKey, entry, payload, errors));
+      promises.push(this.executeHandler(eventKey, entry, payload, errors, handle));
     }
 
     await Promise.allSettled(promises);
@@ -305,7 +370,11 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
 
   setMaxListeners(n: number): this {
     if (!Number.isInteger(n) || n < 0) {
-      throw new RangeError('maxListeners must be a non-negative integer');
+      throw withAxError(
+        new RangeError('maxListeners must be a non-negative integer'),
+        'EVENTS_INVALID_MAX_LISTENERS',
+        'Pass a non-negative integer (0 disables the listener limit).'
+      );
     }
     this.options.maxListeners = n;
     return this;
@@ -371,19 +440,29 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
     event: string,
     entry: HandlerEntry,
     data: unknown,
-    errors: Error[]
+    errors: Error[],
+    handle: ObserveTraceHandle | undefined
   ): Promise<void> {
     try {
-      await entry.handler(data);
+      if (handle?.trace !== undefined) {
+        await handle.trace(`event.process ${event}`, () => entry.handler(data), {
+          kind: 'CONSUMER',
+          attributes: {
+            'messaging.system': 'nextrush.events',
+            'messaging.destination.name': event,
+          },
+        });
+      } else {
+        await entry.handler(data);
+      }
     } catch (error) {
-      const err = error instanceof Error ? error : new Error(String(error));
+      const err = toError(error);
 
       if (this.options.errorIsolation) {
         if (this.options.onError) {
           try {
             this.options.onError(err, event);
           } catch {
-            // Ignore errors in error handler to prevent infinite loops
           }
         } else if (
           /* eslint-disable-next-line @typescript-eslint/prefer-optional-chain -- process global may not exist in non-Node environments */

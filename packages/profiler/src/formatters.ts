@@ -15,60 +15,89 @@ export interface SummarizeProfileMeta {
   readonly topN?: number;
   readonly heap?: HeapStatsSnapshot;
   readonly eventLoopDelayMs?: EventLoopDelaySnapshot;
+  readonly traceId?: string;
+  readonly spanId?: string;
 }
 
 export function formatCpuProfileJson(profile: CpuProfile): string {
   return JSON.stringify(profile);
 }
 
-function buildParentMap(nodes: readonly CpuProfileNode[]): Map<number, number> {
-  const parentOf = new Map<number, number>();
-  for (const node of nodes) {
-    if (!node.children) continue;
+function buildIndexAndParents(nodes: readonly CpuProfileNode[]): {
+  nodeIndex: Map<number, number>;
+  parentIdx: Int32Array;
+} {
+  const nodeIndex = new Map<number, number>();
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (node) {
+      nodeIndex.set(node.id, i);
+    }
+  }
+  const parentIdx = new Int32Array(nodes.length);
+  parentIdx.fill(-1);
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (!node?.children) continue;
     for (const childId of node.children) {
-      if (!parentOf.has(childId)) {
-        parentOf.set(childId, node.id);
+      const cIdx = nodeIndex.get(childId);
+      if (cIdx !== undefined && parentIdx[cIdx] === -1) {
+        parentIdx[cIdx] = i;
       }
     }
   }
-  return parentOf;
+  return { nodeIndex, parentIdx };
 }
 
 function accumulateHits(
   profile: CpuProfile,
-  nodeMap: Map<number, CpuProfileNode>,
-  parentOf: Map<number, number>,
-): { selfHits: Map<number, number>; totalHits: Map<number, number>; totalSamples: number } {
-  const selfHits = new Map<number, number>();
-  const totalHits = new Map<number, number>();
+  nodeIndex: Map<number, number>,
+  parentIdx: Int32Array,
+): { selfHits: Int32Array; totalHits: Int32Array; totalSamples: number } {
+  const len = profile.nodes.length;
+  const selfHits = new Int32Array(len);
+  const totalHits = new Int32Array(len);
+  const visitedEpoch = new Int32Array(len);
+  let epoch = 0;
   let totalSamples = 0;
 
   if (profile.samples && profile.samples.length > 0) {
     for (const sampleNodeId of profile.samples) {
       totalSamples++;
-      selfHits.set(sampleNodeId, (selfHits.get(sampleNodeId) ?? 0) + 1);
-      const visited = new Set<number>();
-      let cur: number | undefined = sampleNodeId;
-      while (cur !== undefined && !visited.has(cur)) {
-        visited.add(cur);
-        totalHits.set(cur, (totalHits.get(cur) ?? 0) + 1);
-        cur = parentOf.get(cur);
+      const startIdx = nodeIndex.get(sampleNodeId);
+      if (startIdx === undefined) continue;
+      selfHits[startIdx] = (selfHits[startIdx] ?? 0) + 1;
+      epoch++;
+      if (epoch === 0x7fffffff) {
+        visitedEpoch.fill(0);
+        epoch = 1;
+      }
+      let cur = startIdx;
+      while (cur !== -1 && visitedEpoch[cur] !== epoch) {
+        visitedEpoch[cur] = epoch;
+        totalHits[cur] = (totalHits[cur] ?? 0) + 1;
+        cur = parentIdx[cur] ?? -1;
       }
     }
     return { selfHits, totalHits, totalSamples };
   }
 
-  for (const node of profile.nodes) {
-    const hits = node.hitCount ?? 0;
+  for (let i = 0; i < len; i++) {
+    const node = profile.nodes[i];
+    const hits = node?.hitCount ?? 0;
     if (hits <= 0) continue;
     totalSamples += hits;
-    selfHits.set(node.id, (selfHits.get(node.id) ?? 0) + hits);
-    const visited = new Set<number>();
-    let cur: number | undefined = node.id;
-    while (cur !== undefined && !visited.has(cur) && nodeMap.has(cur)) {
-      visited.add(cur);
-      totalHits.set(cur, (totalHits.get(cur) ?? 0) + hits);
-      cur = parentOf.get(cur);
+    selfHits[i] = (selfHits[i] ?? 0) + hits;
+    epoch++;
+    if (epoch === 0x7fffffff) {
+      visitedEpoch.fill(0);
+      epoch = 1;
+    }
+    let cur = i;
+    while (cur !== -1 && visitedEpoch[cur] !== epoch) {
+      visitedEpoch[cur] = epoch;
+      totalHits[cur] = (totalHits[cur] ?? 0) + hits;
+      cur = parentIdx[cur] ?? -1;
     }
   }
 
@@ -99,18 +128,15 @@ export function summarizeCpuProfile(
   meta: SummarizeProfileMeta,
 ): ProfileSummary {
   const topN = Math.max(1, meta.topN ?? 15);
-  const nodeMap = new Map<number, CpuProfileNode>();
-  for (const node of profile.nodes) {
-    nodeMap.set(node.id, node);
-  }
-
-  const parentOf = buildParentMap(profile.nodes);
-  const { selfHits, totalHits, totalSamples } = accumulateHits(profile, nodeMap, parentOf);
+  const { nodeIndex, parentIdx } = buildIndexAndParents(profile.nodes);
+  const { selfHits, totalHits, totalSamples } = accumulateHits(profile, nodeIndex, parentIdx);
 
   const frames: ProfileHotFrame[] = [];
-  for (const node of profile.nodes) {
-    const self = selfHits.get(node.id) ?? 0;
-    const total = totalHits.get(node.id) ?? 0;
+  for (let i = 0; i < profile.nodes.length; i++) {
+    const node = profile.nodes[i];
+    if (!node) continue;
+    const self = selfHits[i] ?? 0;
+    const total = totalHits[i] ?? 0;
     if (self === 0 && total === 0) continue;
     frames.push(toHotFrame(node, self, total, totalSamples));
   }
@@ -135,6 +161,8 @@ export function summarizeCpuProfile(
     topTotalFrames,
     ...(meta.heap ? { heap: meta.heap } : {}),
     ...(meta.eventLoopDelayMs ? { eventLoopDelayMs: meta.eventLoopDelayMs } : {}),
+    ...(meta.traceId ? { traceId: meta.traceId } : {}),
+    ...(meta.spanId ? { spanId: meta.spanId } : {}),
   };
 }
 

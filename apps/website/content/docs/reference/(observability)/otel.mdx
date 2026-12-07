@@ -1,0 +1,55 @@
+---
+title: 'OpenTelemetry (OTLP)'
+package: '@nextrush/otel'
+description: 'Zero-dependency hybrid OTLP Protobuf/JSON wire codec, HTTP transport, and Deno native interop.'
+keywords: [nextrush, otel, opentelemetry, otlp, protobuf, reference]
+---
+
+`@nextrush/otel` exports traces, metrics, and correlated logs over OTLP (`http/protobuf` and `http/json`) with zero third-party runtime dependencies. When installed alongside `@nextrush/telemetry`, `observe()` loads and wires it automatically.
+
+<Callout type="info" title="Source & internals">
+  [README](https://github.com/0xTanzim/nextRush/blob/main/packages/otel/README.md) ·
+  [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/otel/ARCHITECTURE.md)
+</Callout>
+
+---
+
+## Installation
+
+<PackageInstall packages={['@nextrush/otel', '@nextrush/telemetry']} />
+
+## Recommended Usage (`nextrush/observe`)
+
+```ts
+import { createApp } from 'nextrush';
+import { observe } from 'nextrush/observe';
+
+const app = createApp({
+  telemetry: observe({ service: 'billing-api', exportTo: 'http://localhost:4318' }),
+});
+```
+
+## Standalone Usage (`createOtelSink`)
+
+```ts
+import { createTelemetry } from '@nextrush/telemetry';
+import { createOtelSink } from '@nextrush/otel';
+
+const otelSink = createOtelSink({
+  serviceName: 'billing-api',
+  serviceVersion: '1.0.0',
+  environment: 'production',
+  endpoint: 'http://localhost:4318',
+  protocol: 'auto',
+  compression: 'gzip',
+});
+
+const tel = createTelemetry({ serviceName: 'billing-api', sinks: [otelSink] });
+```
+
+## Key Capabilities
+
+- **Hybrid `protocol: 'auto'`**: Uses `application/x-protobuf` in production and `application/json` in development, with sticky `415` fallback to JSON.
+- **Signals**: Exports `/v1/traces` (including `SpanLink` field 14), `/v1/metrics` (SemConv `1.31.0` histograms with Exemplars), and `/v1/logs` (`nextrush.event.v1` + `emitLog()`).
+- **Resilience**: `429 Retry-After` honors retry delays, bounded exponential backoff, and Web `CompressionStream('gzip')` compression.
+- **Interop**: Optional `@opentelemetry/api` context bridge and permission-safe `OTEL_DENO=true` `'enrich'` mode.

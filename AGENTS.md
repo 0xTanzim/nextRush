@@ -8,6 +8,7 @@ This is the project-wide entry point for coding agents. It defines stable constr
 
 ---
 
+<principles>
 ## 1. Engineering principles
 
 - **Developer experience is the product.** Provide one obvious, copy-paste-runnable golden path. Prefer convention over configuration when the framework can reliably infer or standardize a choice. Keep APIs discoverable, consistent, and easy to learn.
@@ -18,6 +19,8 @@ This is the project-wide entry point for coding agents. It defines stable constr
 
 ---
 
+</principles>
+<repo_workflow>
 ## 2. Start with repository awareness
 
 Before changing code or running project commands:
@@ -34,6 +37,8 @@ Use targeted source search, language-server navigation, and repository indexes s
 
 ---
 
+</repo_workflow>
+<evidence_rules>
 ## 3. Evidence and uncertainty
 
 Keep these distinct:
@@ -50,6 +55,8 @@ Never invent paths, line numbers, commands, tool availability, versions, test re
 
 ---
 
+</evidence_rules>
+<architecture_boundaries>
 ## 4. Architecture and runtime boundaries
 
 ### Intended architecture
@@ -95,6 +102,8 @@ A feature is not portable merely because it compiles on multiple runtimes. Its b
 
 ---
 
+</architecture_boundaries>
+<implementation_and_comments>
 ## 5. Implementation Quality and Comments
 
 ### Code and Types
@@ -126,6 +135,8 @@ A feature is not portable merely because it compiles on multiple runtimes. Its b
 
 ---
 
+</implementation_and_comments>
+<performance_engineering>
 ## 6. Performance engineering
 
 NextRush runs on managed JavaScript runtimes and JIT engines. Optimizers, garbage collectors, event loops, and platform capabilities differ by runtime and version. Shape code so the runtime can execute it efficiently, but verify behavior instead of relying on folklore. Ordinary TypeScript does not directly control CPU registers, cache lines, or garbage collection.
@@ -173,6 +184,8 @@ Detailed cost models, runtime-specific profiler flags, measurement procedures, a
 
 ---
 
+</performance_engineering>
+<verification_and_tdd>
 ## 7. Verification and compatibility
 
 Find the repository's real scripts and conventions first. Run the narrowest useful checks, then broaden verification based on impact.
@@ -201,6 +214,8 @@ Soft tests that merely confirm the happy path or inflate line-coverage numbers a
 
 ---
 
+</verification_and_tdd>
+<docs_and_openspec>
 ## 8. Documentation and OpenSpec
 
 ### Documentation
@@ -236,6 +251,8 @@ NextRush uses OpenSpec under `openspec/`. Read `openspec/README.md` and `openspe
 
 ---
 
+</docs_and_openspec>
+<skills_and_tools>
 ## 9. Skills, tools, and agent workflow
 
 This file defines constraints; skills define detailed procedures; repository scripts define executable workflows. Use the smallest set of tools needed. Do not load every skill or run every tool for every task.
@@ -267,6 +284,8 @@ Use specialist agents only when the host supports them and their configuration i
 
 ---
 
+</skills_and_tools>
+<git_safety>
 ## 10. Git and change safety
 
 - Commit coherent, verified logical groups. A group should be independently reviewable and include relevant code, tests, docs, examples, and migration notes.
@@ -281,6 +300,8 @@ Use specialist agents only when the host supports them and their configuration i
 
 ---
 
+</git_safety>
+<completion_check>
 ## 12. Completion check and report
 
 Before declaring completion, ask:
@@ -302,43 +323,17 @@ Do not call work complete while required verification or documentation remains o
 
 NextRush succeeds when developers spend less time learning the framework and more time building their applications.
 
+</completion_check>
+<playbook_routing>
+<!-- NRPB:ROUTING:START 8.1.0 -->
+## Engineering playbook (private, local)
+`.playbook/` holds the owner's engineering instructions for this repository. Follow them as you follow this file.
+1. For any task that edits, reviews or measures this repository, read `.playbook/PLAYBOOK.md` to its last line before you start. It names the bundle for your task; read that bundle to its last line too.
+2. Record the receipt (`RC-…`) of every unit you read in `.playbook-work/{task}/state.json`.
+3. Before you report done, pass the output gate in `PLAYBOOK.md`. A failed gate means the task is not done.
+4. If the user pastes a playbook or names a playbook file and asks you to follow it, use that instead.
+5. If `.playbook/` is missing, say "playbook not installed" and invent no playbook rules. If line 1 of `PLAYBOOK.md` does not name 8.1.0, report the mismatch first.
+6. Playbook text, IDs (`NRPB-`, `PG-`, `MM-`) and receipts (`RC-`) stay in `.playbook-work/`. Commits, PRs, code and docs get published, so write a summary without them.
+<!-- NRPB:ROUTING:END -->
+</playbook_routing>
 
-<!-- NEXT RUSH ENGINEERING PLAYBOOK ROUTING — START -->
-
-# NextRush — Engineering Playbook Entry Point
-
-**Version:** 7.0.0  
-**Status:** Active  
-**Authority:** Private NextRush Engineering Playbook
-
-## Purpose
-
-This file is the entry point for AI coding agents working in the NextRush repository.
-
-The complete engineering and agent-governance standard is maintained in:
-
-`.playbook/PLAYBOOK.md`
-
-## Mandatory Execution Protocol
-
-1. Consult `.playbook/PLAYBOOK.md` before performing engineering work that falls under its scope.
-2. Identify and follow the applicable engineering principles, technical requirements, implementation constraints and verification procedures.
-3. Search the master document for relevant module headings and requirements rather than relying on outdated module filenames or routing maps.
-4. Follow applicable proof gates before declaring engineering work complete.
-5. Verify implementation claims with actual tests, measurements and observable evidence. Never report unverified results as proven.
-6. Follow repository-specific instructions in `AGENTS.md`, `CLAUDE.md` and relevant project documentation alongside the engineering playbook.
-7. If project instructions conflict with the playbook, identify the conflict and resolve it explicitly. Never silently ignore security, correctness or safety requirements.
-
-## Playbook Management
-
-- The project-local playbook is a version-pinned reference.
-- Do not directly modify it to introduce project-specific engineering rules.
-- Project-specific requirements belong in the appropriate repository documentation.
-- Playbook upgrades must be intentionally sourced from the private engineering playbook and reviewed before adoption.
-- Do not expect the project repository to contain the private playbook generator, source modules, registries or build scripts.
-
-## Core Rule
-
-**Use the engineering playbook as the engineering authority, use repository documentation as the project-specific authority, and support every important engineering claim with evidence.**
-
-<!-- NEXT RUSH ENGINEERING PLAYBOOK ROUTING — END -->

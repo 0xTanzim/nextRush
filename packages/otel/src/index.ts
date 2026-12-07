@@ -31,6 +31,7 @@ export {
 
 export type {
   EncodedPayload,
+  PartialSuccessSummary,
   TelemetryCompressor,
   TelemetryExporterTransport,
   TelemetrySignal,
@@ -43,6 +44,7 @@ export { gzipCompressor, identityCompressor } from './compress/gzip';
 export {
   createDefaultScope,
   createResourceIR,
+  mapLogRecordsToBatchIR,
   mapSpanRecordToIR,
   mapSpansToBatchIR,
   mapTelemetrySnapshotToMetricBatchIR,
@@ -67,22 +69,30 @@ export {
   type MetricTypeIR,
   type NumberDataPointIR,
   type ProfileBatchIR,
+  type ProfileFunctionIR,
+  type ProfileLineIR,
+  type ProfileLocationIR,
+  type ProfileSampleIR,
+  type ProfileValueTypeIR,
   type ResourceIR,
   type ScopeIR,
   type SpanBatchIR,
   type SpanEventIR,
   type SpanIR,
   type SpanKindIR,
+  type SpanLinkIR,
   type SpanStatusCodeIR,
   type SpanStatusIR,
 } from './ir/types';
 
 export {
   createOtelSink,
+  type CircuitBreakerState,
   type OtelSink,
   type OtelSinkOptions,
   type OtelSinkStats,
   type OtlpProtocol,
+  type ProfileExportInput,
 } from './sink';
 
 export {

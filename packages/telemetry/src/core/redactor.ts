@@ -31,6 +31,20 @@ function clampString(val: string): string {
 }
 
 const SECRET_PREFIXES = ['sk_live_', 'sk_test_', 'ghp_', 'xoxb-'] as const;
+const SENSITIVE_KEY_SUBSTRINGS = [
+  'password',
+  'passwd',
+  'secret',
+  'api_key',
+  'apikey',
+  'private_key',
+  'access_key',
+  'credential',
+  'db.statement',
+] as const;
+
+const AKIA_RE = /AKIA[0-9A-Z]{16}/;
+const URL_USERINFO_RE = /:\/\/[^/\s:@]+:[^/\s@]+@/g;
 
 function looksLikeJwt(value: string): boolean {
   if (!value.startsWith('eyJ')) return false;
@@ -40,26 +54,85 @@ function looksLikeJwt(value: string): boolean {
   return secondDot > firstDot + 4 && value.slice(firstDot + 1, firstDot + 4) === 'eyJ';
 }
 
-function scrubSecretString(value: string): string {
-  if (value.length < 8) return value;
-  const lower = value.toLowerCase();
-  if (lower.startsWith('bearer ')) {
-    return `Bearer ${REDACTED_VALUE}`;
-  }
-  if (looksLikeJwt(value)) {
-    return REDACTED_VALUE;
-  }
-  for (let i = 0; i < SECRET_PREFIXES.length; i++) {
-    const prefix = SECRET_PREFIXES[i]!;
-    if (value.includes(prefix)) {
-      return REDACTED_VALUE;
+function hasTokenSegment(lowerKey: string): boolean {
+  return (
+    lowerKey.endsWith('_token') ||
+    lowerKey.endsWith('.token') ||
+    lowerKey.endsWith('-token')
+  );
+}
+
+function isSensitiveAttributeKey(lowerKey: string): boolean {
+  if (hasTokenSegment(lowerKey)) return true;
+  for (let i = 0; i < SENSITIVE_KEY_SUBSTRINGS.length; i++) {
+    if (lowerKey.includes(SENSITIVE_KEY_SUBSTRINGS[i]!)) {
+      return true;
     }
   }
-  const bearerIdx = lower.indexOf('bearer ');
-  if (bearerIdx > 0) {
-    return `${value.slice(0, bearerIdx)}Bearer ${REDACTED_VALUE}`;
+  return false;
+}
+
+export function scrubSecretString(value: string): string {
+  const len = value.length;
+  if (len < 8) return value;
+
+  let mask = 0;
+  for (let i = 0; i < len; i++) {
+    const c = value.charCodeAt(i);
+    if (c === 0x20) mask |= 1;
+    else if (c === 0x5f) mask |= 2;
+    else if (c === 0x2d) mask |= 4;
+    else if (c === 0x2e) mask |= 8;
+    else if (c === 0x41) mask |= 16;
+    else if (c === 0x3a) mask |= 32;
+    else if (c === 0x40) mask |= 64;
   }
-  return value;
+
+  if (mask === 0) return value;
+
+  let out = value;
+
+  if ((mask & 4) !== 0 && out.includes('-----BEGIN ')) {
+    return REDACTED_VALUE;
+  }
+  if ((mask & 16) !== 0 && AKIA_RE.test(out)) {
+    return REDACTED_VALUE;
+  }
+  if ((mask & 8) !== 0 && looksLikeJwt(out)) {
+    return REDACTED_VALUE;
+  }
+  if ((mask & 2) !== 0) {
+    for (let i = 0; i < 3; i++) {
+      if (out.includes(SECRET_PREFIXES[i]!)) {
+        return REDACTED_VALUE;
+      }
+    }
+  }
+  if ((mask & 4) !== 0 && out.includes('xoxb-')) {
+    return REDACTED_VALUE;
+  }
+  if ((mask & 96) === 96 && URL_USERINFO_RE.test(out)) {
+    out = out.replace(URL_USERINFO_RE, `://${REDACTED_VALUE}@`);
+  }
+  if ((mask & 1) !== 0) {
+    const lower = out.toLowerCase();
+    if (lower.startsWith('bearer ')) {
+      return `Bearer ${REDACTED_VALUE}`;
+    }
+    if (lower.startsWith('basic ')) {
+      return REDACTED_VALUE;
+    }
+    const bearerIdx = lower.indexOf('bearer ');
+    if (bearerIdx > 0) {
+      return `${out.slice(0, bearerIdx)}Bearer ${REDACTED_VALUE}`;
+    }
+    const basicIdx = lower.indexOf('basic ');
+    if (basicIdx > 0) {
+      return `${out.slice(0, basicIdx)}Basic ${REDACTED_VALUE}`;
+    }
+  }
+
+  return out;
 }
 
 function toAttributePrimitive(value: unknown, scrubSecrets: boolean): AttributeValue | undefined {
@@ -90,20 +163,39 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
   }
   const captureQueryString = options.captureQueryString === true;
   const scrubSecrets = options.scrubSecrets !== false;
+  const capturePromptContent = options.capturePromptContent === true;
   const customRedact = options.redactAttribute;
 
   const redactAttr = (key: string, value: unknown): AttributeValue | undefined => {
+    const c0 = key.charCodeAt(0) | 0x20;
     const lowerKey = key.toLowerCase();
-    if (lowerKey.startsWith('http.request.header.') || lowerKey.startsWith('http.response.header.')) {
-      const headerName = lowerKey.slice(lowerKey.lastIndexOf('.') + 1);
-      if (deniedSet.has(headerName)) {
+
+    if (c0 === 0x68) {
+      if (lowerKey.startsWith('http.request.header.') || lowerKey.startsWith('http.response.header.')) {
+        const headerName = lowerKey.slice(lowerKey.lastIndexOf('.') + 1);
+        if (deniedSet.has(headerName)) {
+          return REDACTED_VALUE;
+        }
+      }
+      if (lowerKey === 'http.request.body' && value !== undefined) {
+        return REDACTED_VALUE;
+      }
+    } else if (c0 === 0x75) {
+      if (lowerKey === 'url.query' && !captureQueryString) {
+        return REDACTED_VALUE;
+      }
+    } else if (c0 === 0x67 && !capturePromptContent) {
+      if (
+        lowerKey === 'gen_ai.prompt' ||
+        lowerKey === 'gen_ai.completion' ||
+        lowerKey === 'gen_ai.input.messages' ||
+        lowerKey === 'gen_ai.output.messages'
+      ) {
         return REDACTED_VALUE;
       }
     }
-    if (lowerKey === 'url.query' && !captureQueryString) {
-      return REDACTED_VALUE;
-    }
-    if (lowerKey === 'http.request.body' && value !== undefined) {
+
+    if (isSensitiveAttributeKey(lowerKey)) {
       return REDACTED_VALUE;
     }
 
@@ -135,16 +227,21 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
       if (deniedSet.has(name.toLowerCase())) {
         return REDACTED_VALUE;
       }
-      return clampString(value);
+      return clampString(scrubSecrets ? scrubSecretString(value) : value);
     },
 
     redactHeaders(headers: Readonly<Record<string, string | undefined>>): Record<string, string> {
-      const out: Record<string, string> = {};
-      for (const key of Object.keys(headers)) {
+      const out: Record<string, string> = Object.create(null) as Record<string, string>;
+      for (const key in headers) {
+        if (!Object.hasOwn(headers, key)) continue;
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
         const val = headers[key];
         if (val === undefined) continue;
         const lower = key.toLowerCase();
-        out[lower] = deniedSet.has(lower) ? REDACTED_VALUE : clampString(val);
+        if (lower === '__proto__' || lower === 'constructor' || lower === 'prototype') continue;
+        out[lower] = deniedSet.has(lower)
+          ? REDACTED_VALUE
+          : clampString(scrubSecrets ? scrubSecretString(val) : val);
       }
       return out;
     },
@@ -153,9 +250,11 @@ export function createRedactor(options: RedactionOptions = {}): Redactor {
 
     redactAttributes(attrs: Readonly<Record<string, unknown>> | undefined): Record<string, AttributeValue> | undefined {
       if (!attrs) return undefined;
-      const out: Record<string, AttributeValue> = {};
+      const out: Record<string, AttributeValue> = Object.create(null) as Record<string, AttributeValue>;
       let hasKeys = false;
-      for (const key of Object.keys(attrs)) {
+      for (const key in attrs) {
+        if (!Object.hasOwn(attrs, key)) continue;
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
         const redacted = redactAttr(key, attrs[key]);
         if (redacted !== undefined) {
           out[key] = redacted;

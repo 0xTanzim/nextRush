@@ -4,7 +4,6 @@ import { StreamAbortedError } from './errors';
 const TEXT_ENCODER = new TextEncoder();
 const RESOLVED_VOID: Promise<void> = Promise.resolve();
 const rejectAborted = (): Promise<never> => Promise.reject(new StreamAbortedError());
-// V8's TextEncoder.encode() crosses JS->C++ per call; Bun's Zig SIMD encoder is faster natively.
 const PREFER_ENCODE_SLAB = typeof (globalThis as { Bun?: unknown }).Bun === 'undefined';
 const SLAB_BYTES = 4096;
 const SLAB_MAX_TEXT_BYTES = 2048;
@@ -38,12 +37,6 @@ export interface StreamSink {
   drive(run: () => Promise<void>, onCancel: () => void): Promise<void>;
 }
 
-/**
- * Owns the underlying `ReadableStream` controller and all streaming lifecycle.
- *
- * @remarks
- * One instance per streaming response, shared by exactly one writer.
- */
 export class StreamController {
   private readonly _baseSignal: AbortSignal;
   private _signalCtrl: AbortController | null = null;
@@ -154,7 +147,13 @@ export class StreamController {
         return;
       }
       this._lastWriteMs = Date.now();
-      void this._heartbeatEmit().catch(() => undefined);
+      void this._heartbeatEmit().catch((err: unknown) => {
+        if (err instanceof StreamAbortedError || this._closed || this._aborted) {
+          this._closeState();
+          return;
+        }
+        this.error(err);
+      });
       this._scheduleHeartbeat(this._heartbeatMs);
     }, delayMs);
   }
@@ -209,10 +208,6 @@ export class StreamController {
     this._finalizeTelemetry(true);
   }
 
-  /**
-   * Register a cleanup callback invoked once when the client disconnects.
-   * Invoked immediately if already aborted.
-   */
   onAbort(fn: () => void): void {
     if (this.aborted) {
       fn();
@@ -222,23 +217,23 @@ export class StreamController {
     this._abortCallbacks.push(fn);
   }
 
-  /**
-   * Enqueue raw bytes, applying cooperative backpressure.
-   *
-   * @throws StreamAbortedError if the client has disconnected.
-   */
   enqueue(chunk: Uint8Array): Promise<void> {
     if (this._closed || this._aborted || this._baseSignal.aborted) return rejectAborted();
     this._notifyWrite(false, 1, this._streamObs !== undefined ? chunk.byteLength : 0);
     if (this._sink !== null) return this._sink.writeBytes(chunk);
     const controller = this._rsController;
     if (!controller) return Promise.reject(new Error('StreamController is not attached to a stream.'));
+    const wasOpen = controller.desiredSize !== null;
     try {
       controller.enqueue(chunk);
-    } catch {
-      this._closed = true;
-      this._aborted = true;
-      return rejectAborted();
+    } catch (err) {
+      if (!wasOpen || this._closed || this._aborted || this._baseSignal.aborted) {
+        this._closed = true;
+        this._aborted = true;
+        return rejectAborted();
+      }
+      this._finishStream(true, err);
+      return Promise.reject(err);
     }
     if ((controller.desiredSize ?? 1) > 0) return RESOLVED_VOID;
     return this._waitForPull().then(() => {
@@ -257,12 +252,17 @@ export class StreamController {
     if (!controller) return Promise.reject(new Error('StreamController is not attached to a stream.'));
     const encoded = this._encodeText(text);
     this._notifyWrite(isHeartbeat, itemCount, this._streamObs !== undefined ? encoded.byteLength : 0);
+    const wasOpen = controller.desiredSize !== null;
     try {
       controller.enqueue(encoded);
-    } catch {
-      this._closed = true;
-      this._aborted = true;
-      return rejectAborted();
+    } catch (err) {
+      if (!wasOpen || this._closed || this._aborted || this._baseSignal.aborted) {
+        this._closed = true;
+        this._aborted = true;
+        return rejectAborted();
+      }
+      this._finishStream(true, err);
+      return Promise.reject(err);
     }
     if ((controller.desiredSize ?? 1) > 0) return RESOLVED_VOID;
     return this._waitForPull().then(() => {
@@ -330,12 +330,23 @@ export class StreamController {
       if (errored) this._rsController.error(err);
       else this._rsController.close();
     } catch {
-      // Already closed or errored by the consumer.
     }
   }
 
   close(): void {
     this._finishStream(false);
+  }
+
+  discard(): void {
+    this._streamObs = undefined;
+    this._abortCallbacks = [];
+    if (!this._closeState()) return;
+    if (this._rsController !== null) {
+      try {
+        this._rsController.close();
+      } catch {
+      }
+    }
   }
 
   error(err: unknown): void {
@@ -355,7 +366,6 @@ export class StreamController {
       try {
         cb();
       } catch {
-        // Cleanup callbacks must not break the abort path.
       }
     }
   };

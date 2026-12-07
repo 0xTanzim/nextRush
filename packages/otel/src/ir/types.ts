@@ -132,6 +132,39 @@ export interface LogBatchIR {
   readonly logs: readonly LogRecordIR[];
 }
 
+export interface ProfileValueTypeIR {
+  readonly type: string;
+  readonly unit: string;
+}
+
+export interface ProfileFunctionIR {
+  readonly name: string;
+  readonly systemName?: string;
+  readonly filename?: string;
+  readonly startLine?: number;
+}
+
+export interface ProfileLineIR {
+  readonly functionIndex: number;
+  readonly line?: number;
+  readonly column?: number;
+}
+
+export interface ProfileLocationIR {
+  readonly mappingIndex?: number;
+  readonly address?: bigint;
+  readonly lines?: readonly ProfileLineIR[];
+}
+
+export interface ProfileSampleIR {
+  readonly locationIndices: readonly number[];
+  readonly values: readonly number[];
+  readonly attributes?: readonly KeyValueIR[];
+  readonly traceId?: string;
+  readonly spanId?: string;
+  readonly timestampsUnixNano?: readonly bigint[];
+}
+
 export interface ProfileBatchIR {
   readonly resource: ResourceIR;
   readonly scope: ScopeIR;
@@ -139,4 +172,12 @@ export interface ProfileBatchIR {
   readonly payload: Uint8Array;
   readonly startTimeUnixNano: bigint;
   readonly endTimeUnixNano: bigint;
+  readonly durationUnixNano?: bigint;
+  readonly sampleType?: readonly ProfileValueTypeIR[];
+  readonly samples?: readonly ProfileSampleIR[];
+  readonly locations?: readonly ProfileLocationIR[];
+  readonly functions?: readonly ProfileFunctionIR[];
+  readonly stringTable?: readonly string[];
+  readonly attributes?: readonly KeyValueIR[];
+  readonly profileId?: string;
 }

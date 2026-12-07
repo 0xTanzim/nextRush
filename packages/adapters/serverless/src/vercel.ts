@@ -267,10 +267,13 @@ export function createVercelHandler(
             globalContext.waitUntil(task);
           }
         } else {
-          await Promise.race([
-            Promise.allSettled(trackedTasks),
-            new Promise((resolve) => setTimeout(resolve, options.waitUntilTimeout ?? 5000)),
-          ]);
+          let timerId: ReturnType<typeof setTimeout> | undefined;
+          const timeoutPromise = new Promise((resolve) => {
+            timerId = setTimeout(resolve, options.waitUntilTimeout ?? 5000);
+          });
+          await Promise.race([Promise.allSettled(trackedTasks), timeoutPromise]).finally(() => {
+            if (timerId !== undefined) clearTimeout(timerId);
+          });
         }
       }
       return undefined;

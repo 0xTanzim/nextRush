@@ -1,5 +1,5 @@
 import { getTraceContext } from './endpoints';
-import type { Redactor } from './redactor';
+import { scrubSecretString, type Redactor } from './redactor';
 import {
   TELEMETRY_CONTEXT_KEY,
   type ActiveSpan,
@@ -14,6 +14,126 @@ import { generateSpanId, generateTraceId } from './w3c-codec';
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 const DEFAULT_MAX_EVENTS_PER_SPAN = 32;
 const DEFAULT_MAX_ATTRIBUTES_PER_SPAN = 64;
+
+export interface DescribedThrown {
+  readonly name: string;
+  readonly message: string;
+  readonly stack?: string;
+  readonly status?: number;
+  readonly code?: string;
+}
+
+function safeReadStringProp(obj: unknown, key: string): string | undefined {
+  try {
+    const val = (obj as Record<string, unknown>)[key];
+    return typeof val === 'string' ? val : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function safeReadNumberProp(obj: unknown, key: string): number | undefined {
+  try {
+    const val = (obj as Record<string, unknown>)[key];
+    return typeof val === 'number' && Number.isFinite(val) ? val : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function safeToString(err: unknown): string {
+  if (typeof err === 'string') return err;
+  if (typeof err === 'symbol') return err.toString();
+  if (err === null) return 'null';
+  if (err === undefined) return 'undefined';
+  try {
+    return String(err);
+  } catch {
+    return '[Unprintable thrown value]';
+  }
+}
+
+export function describeThrown(err: unknown): DescribedThrown {
+  if (err instanceof Error) {
+    const name = safeReadStringProp(err, 'name') ?? 'Error';
+    const message = safeReadStringProp(err, 'message') ?? safeToString(err);
+    const stack = safeReadStringProp(err, 'stack');
+    const status = safeReadNumberProp(err, 'status') ?? safeReadNumberProp(err, 'statusCode');
+    const code = safeReadStringProp(err, 'code');
+    return { name, message, stack, status, code };
+  }
+  if (typeof err === 'object' && err !== null) {
+    const name = safeReadStringProp(err, 'name') ?? 'NonErrorObject';
+    const message = safeReadStringProp(err, 'message') ?? safeToString(err);
+    const stack = safeReadStringProp(err, 'stack');
+    const status = safeReadNumberProp(err, 'status') ?? safeReadNumberProp(err, 'statusCode');
+    const code = safeReadStringProp(err, 'code');
+    return { name, message, stack, status, code };
+  }
+  return {
+    name: typeof err,
+    message: safeToString(err),
+  };
+}
+
+export function toError(err: unknown): Error {
+  if (err instanceof Error) return err;
+  const described = describeThrown(err);
+  const cause = typeof err === 'object' && err !== null ? (err as { cause?: unknown }).cause : undefined;
+  const wrapped = new Error(described.message, cause !== undefined ? { cause } : undefined);
+  wrapped.name = described.name;
+  if (described.code !== undefined) {
+    (wrapped as Error & { code?: string }).code = described.code;
+  }
+  if (described.status !== undefined) {
+    (wrapped as Error & { status?: number }).status = described.status;
+  }
+  return wrapped;
+}
+
+export function unwrapErrorChain(root: unknown, maxDepth = 5): readonly Error[] {
+  if (root === undefined || root === null) return [];
+  const cap = Math.max(1, Math.min(maxDepth, 16));
+  const seen = new Set<unknown>();
+  const out: Error[] = [];
+  const queue: Array<{ readonly node: unknown; readonly depth: number }> = [{ node: root, depth: 0 }];
+
+  while (queue.length > 0 && out.length < 16) {
+    const current = queue.shift()!;
+    const node = current.node;
+    if (node === null || node === undefined) continue;
+    if (typeof node === 'object') {
+      if (seen.has(node)) continue;
+      seen.add(node);
+    }
+    out.push(toError(node));
+    if (current.depth >= cap) continue;
+
+    if (typeof node === 'object') {
+      const rec = node as {
+        name?: unknown;
+        error?: unknown;
+        suppressed?: unknown;
+        errors?: unknown;
+        cause?: unknown;
+      };
+      if (rec.error !== undefined || rec.suppressed !== undefined) {
+        if (rec.error !== undefined) queue.push({ node: rec.error, depth: current.depth + 1 });
+        if (rec.suppressed !== undefined) queue.push({ node: rec.suppressed, depth: current.depth + 1 });
+      }
+      if (Array.isArray(rec.errors)) {
+        for (let i = 0; i < rec.errors.length && i < 8; i++) {
+          queue.push({ node: rec.errors[i], depth: current.depth + 1 });
+        }
+      }
+      if (rec.cause !== undefined) {
+        queue.push({ node: rec.cause, depth: current.depth + 1 });
+      }
+    }
+  }
+
+  return out;
+}
 
 export interface ActiveSpanContextRef {
   readonly traceId: string;
@@ -38,35 +158,80 @@ export interface SpanRecordBuildInput {
   readonly statusCode: number;
   readonly error?: boolean;
   readonly attributes?: Readonly<Record<string, string | number | boolean>>;
+  readonly trustedStaticAttrs?: boolean;
   readonly events?: readonly SpanEventRecord[];
   readonly links?: readonly SpanLinkRecord[];
   readonly droppedAttributesCount?: number;
   readonly droppedEventsCount?: number;
+  readonly maxAttributesPerSpan?: number;
+  readonly maxEventsPerSpan?: number;
   readonly redactor?: Redactor;
 }
 
 export function buildSpanRecord(input: SpanRecordBuildInput): SpanExportRecord {
-  const attrs = input.redactor ? input.redactor.redactAttributes(input.attributes) : input.attributes;
+  let attrs =
+    input.trustedStaticAttrs === true || input.redactor === undefined
+      ? input.attributes
+      : input.redactor.redactAttributes(input.attributes);
+  let droppedAttributesCount = input.droppedAttributesCount ?? 0;
+  if (attrs !== undefined && input.maxAttributesPerSpan !== undefined && input.maxAttributesPerSpan > 0) {
+    const keys = Object.keys(attrs);
+    if (keys.length > input.maxAttributesPerSpan) {
+      const capped: Record<string, string | number | boolean> = {};
+      for (let i = 0; i < input.maxAttributesPerSpan; i++) {
+        const k = keys[i];
+        if (k === undefined) continue;
+        const v = attrs[k];
+        if (v !== undefined) capped[k] = v;
+      }
+      droppedAttributesCount += keys.length - input.maxAttributesPerSpan;
+      attrs = capped;
+    }
+  }
+
+  let events = input.events;
+  let droppedEventsCount = input.droppedEventsCount ?? 0;
+  if (events !== undefined && input.maxEventsPerSpan !== undefined && input.maxEventsPerSpan > 0) {
+    if (events.length > input.maxEventsPerSpan) {
+      droppedEventsCount += events.length - input.maxEventsPerSpan;
+      events = events.slice(0, input.maxEventsPerSpan);
+    }
+  }
+  if (events !== undefined && input.redactor !== undefined) {
+    const redactor = input.redactor;
+    events = events.map((ev) =>
+      ev.attributes !== undefined
+        ? { ...ev, attributes: redactor.redactAttributes(ev.attributes) }
+        : ev,
+    );
+  }
+
+  let links = input.links;
+  if (links !== undefined && links.length > 0 && input.redactor !== undefined) {
+    const redactor = input.redactor;
+    links = links.map((link) =>
+      link.attributes !== undefined
+        ? { ...link, attributes: redactor.redactAttributes(link.attributes) }
+        : link,
+    );
+  }
+
   return {
     traceId: input.traceId,
     spanId: input.spanId,
-    ...(input.parentSpanId ? { parentSpanId: input.parentSpanId } : {}),
-    ...(input.traceState ? { traceState: input.traceState } : {}),
+    parentSpanId: input.parentSpanId,
+    traceState: input.traceState,
     name: input.name,
     kind: input.kind,
     startTimeMs: input.startTimeMs,
     durationMs: input.durationMs,
     statusCode: input.statusCode,
-    ...(input.error !== undefined ? { error: input.error } : {}),
-    ...(attrs !== undefined ? { attributes: attrs } : {}),
-    ...(input.events !== undefined && input.events.length > 0 ? { events: input.events } : {}),
-    ...(input.links !== undefined && input.links.length > 0 ? { links: input.links } : {}),
-    ...(input.droppedAttributesCount !== undefined && input.droppedAttributesCount > 0
-      ? { droppedAttributesCount: input.droppedAttributesCount }
-      : {}),
-    ...(input.droppedEventsCount !== undefined && input.droppedEventsCount > 0
-      ? { droppedEventsCount: input.droppedEventsCount }
-      : {}),
+    error: input.error,
+    attributes: attrs,
+    events: events !== undefined && events.length > 0 ? events : undefined,
+    links: links !== undefined && links.length > 0 ? links : undefined,
+    droppedAttributesCount: droppedAttributesCount > 0 ? droppedAttributesCount : undefined,
+    droppedEventsCount: droppedEventsCount > 0 ? droppedEventsCount : undefined,
   };
 }
 
@@ -114,10 +279,13 @@ export function executeWithSpanSync<T>(
   } else if (ambientParent?.activeSpanIds !== undefined) {
     activeStack = ambientParent.activeSpanIds;
   }
+  const useClsFrame = runtime.runWithActiveSpan !== undefined && sampled;
   const parentSpanId =
-    activeStack !== undefined && activeStack.length > 0
-      ? activeStack[activeStack.length - 1]
-      : (ctxParent?.spanId ?? ambientParent?.spanId);
+    ambientParent?.spanId !== undefined
+      ? ambientParent.spanId
+      : activeStack !== undefined && activeStack.length > 0
+        ? activeStack[activeStack.length - 1]
+        : ctxParent?.spanId;
 
   const startMono = runtime.nowMs();
   const startWall = Date.now();
@@ -125,7 +293,10 @@ export function executeWithSpanSync<T>(
 
   const maxAttrs = runtime.maxAttributesPerSpan ?? DEFAULT_MAX_ATTRIBUTES_PER_SPAN;
   const maxEvents = runtime.maxEventsPerSpan ?? DEFAULT_MAX_EVENTS_PER_SPAN;
-  const attrs: Record<string, string | number | boolean> = {};
+  const attrs: Record<string, string | number | boolean> = Object.create(null) as Record<
+    string,
+    string | number | boolean
+  >;
   let attrCount = 0;
   let droppedAttributesCount = 0;
   const events: SpanEventRecord[] = [];
@@ -135,7 +306,8 @@ export function executeWithSpanSync<T>(
   let ended = false;
 
   const setBoundedAttr = (key: string, value: string | number | boolean): void => {
-    if (key in attrs) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') return;
+    if (Object.hasOwn(attrs, key)) {
       attrs[key] = value;
       return;
     }
@@ -187,16 +359,27 @@ export function executeWithSpanSync<T>(
     },
     recordException(err) {
       hasError = true;
-      const errType = err instanceof Error ? err.name : typeof err;
-      const errMsg = err instanceof Error ? err.message : String(err);
-      const errStack = err instanceof Error ? err.stack : undefined;
-      setBoundedAttr('error.type', errType);
-      setBoundedAttr('exception.message', errMsg);
-      pushEvent('exception', {
-        'exception.type': errType,
-        'exception.message': errMsg,
-        ...(errStack !== undefined ? { 'exception.stacktrace': errStack } : {}),
-      });
+      const primary = describeThrown(err);
+      const safePrimaryMsg = runtime.redactor ? scrubSecretString(primary.message) : primary.message;
+      setBoundedAttr('error.type', primary.name);
+      setBoundedAttr('exception.message', safePrimaryMsg);
+
+      const chain = unwrapErrorChain(err, 5);
+      for (let i = 0; i < chain.length; i++) {
+        const node = chain[i]!;
+        const safeMsg = runtime.redactor ? scrubSecretString(node.message) : node.message;
+        const safeStack =
+          node.stack !== undefined
+            ? runtime.redactor
+              ? scrubSecretString(node.stack)
+              : node.stack
+            : undefined;
+        pushEvent('exception', {
+          'exception.type': node.name,
+          'exception.message': safeMsg,
+          ...(safeStack !== undefined ? { 'exception.stacktrace': safeStack } : {}),
+        });
+      }
     },
     end() {
       if (ended) return;
@@ -240,28 +423,28 @@ export function executeWithSpanSync<T>(
     },
   };
 
+  const pushToStack = !useClsFrame && activeStack !== undefined;
   const cleanupStackAndEnd = (): void => {
-    if (activeStack !== undefined) {
+    if (pushToStack && activeStack !== undefined) {
       const idx = activeStack.lastIndexOf(spanId);
       if (idx !== -1) activeStack.splice(idx, 1);
     }
     span.end();
   };
 
-  if (activeStack !== undefined) {
+  if (pushToStack && activeStack !== undefined) {
     activeStack.push(spanId);
   }
   const runBody = (): T => fn(span);
   try {
     const result =
-      runtime.runWithActiveSpan !== undefined && sampled
+      useClsFrame && runtime.runWithActiveSpan !== undefined
         ? runtime.runWithActiveSpan(
             {
               traceId,
               spanId,
               sampled,
               ...(traceState !== undefined ? { traceState } : {}),
-              ...(activeStack !== undefined ? { activeSpanIds: activeStack } : {}),
               ...(ambientParent?.observeHandle !== undefined
                 ? { observeHandle: ambientParent.observeHandle }
                 : {}),

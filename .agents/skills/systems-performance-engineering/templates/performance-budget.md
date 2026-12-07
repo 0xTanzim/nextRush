@@ -1,41 +1,19 @@
-# Performance Budget
-
-**Name:**  
-**Owner:**  
-**Review date:**  
-**Status:** Observe / Warn / Block
-
-## Contract
-
-- Metric and direction:
-- Workload and input distribution:
-- Arrival model/concurrency/connections:
-- Correctness/security requirements:
-- SLO/product requirement linked to:
-
-## Environment and method
-
-- Machine/container class and CPU/ISA:
-- OS/kernel/cgroup:
-- Runtime/compiler/build/dependencies:
-- Tool/version and exact method:
-- Warm-up/duration/repetitions:
-- Sample count/histogram/statistics:
-- Baseline and observed variance:
-
-## Threshold
-
-- Baseline:
-- Target/limit:
-- Tolerance/noise band:
-- Hard safety limit (if any):
-- Guardrail metrics:
-- Consequence and owner on violation:
-
-## Governance
-
-- Historical artifact location:
-- Re-baseline approval authority:
-- Review date:
-- Rollback/escalation:
-- Known limitations:
+<template id="performance-budget" version="4.0.0" playbook_equiv="apps/benchmark/suites/dev-check/budgets.json">
+<schema>
+Defines quantitative regression gates (`Observe | Warn | Block`) and statistical noise tolerances.
+</schema>
+<fields>
+```json
+{
+  "name": "<budget_id>",
+  "status": "Observe|Warn|Block",
+  "metric": "<latency_p99_us|throughput_rps|rss_mb|bundle_kb|cold_start_ms>",
+  "direction": "lower_is_better|higher_is_better",
+  "workload_and_runtime": {"workload": "", "runtime": "", "affinity": ""},
+  "method": {"tool": "", "warmup_s": 20, "steady_s": 60, "paired_runs": 5},
+  "thresholds": {"baseline": "", "target_limit": "", "noise_band_pct": "", "hard_safety_limit": ""},
+  "on_violation": {"action": "block_merge|alert|revert", "escalation": ""}
+}
+```
+</fields>
+</template>

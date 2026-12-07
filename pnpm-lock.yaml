@@ -980,6 +980,10 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/extensions/events:
+    dependencies:
+      '@nextrush/errors':
+        specifier: workspace:^
+        version: link:../../errors
     devDependencies:
       '@nextrush/core':
         specifier: workspace:*
@@ -993,6 +997,9 @@ importers:
 
   packages/extensions/websocket:
     dependencies:
+      '@nextrush/errors':
+        specifier: workspace:^
+        version: link:../../errors
       '@nextrush/types':
         specifier: workspace:^
         version: link:../../types
@@ -1195,6 +1202,9 @@ importers:
 
   packages/middleware/logger:
     dependencies:
+      '@nextrush/errors':
+        specifier: workspace:^
+        version: link:../../errors
       '@nextrush/log':
         specifier: ^1.0.0
         version: 1.0.0(react@19.3.1)

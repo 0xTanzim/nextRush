@@ -10,14 +10,40 @@ export type ProfilerErrorCode =
   | 'PROFILER_INVALID_CONFIG';
 
 export class ProfilerConfigError extends Error {
+  readonly schema = 'nextrush.error.v1' as const;
   readonly code: ProfilerErrorCode;
   readonly fix: string;
+  readonly severity = 'fatal' as const;
+  readonly retryable = false as const;
+  readonly docs = 'https://nextrush.dev/docs/packages/profiler#errors';
 
   constructor(code: ProfilerErrorCode, message: string, fix: string) {
     super(`${code}: ${message}\nFix: ${fix}`);
     this.name = 'ProfilerConfigError';
     this.code = code;
     this.fix = fix;
+  }
+
+  toJSON(): {
+    schema: 'nextrush.error.v1';
+    name: string;
+    code: ProfilerErrorCode;
+    message: string;
+    fix: string;
+    severity: 'fatal';
+    retryable: false;
+    docs: string;
+  } {
+    return {
+      schema: this.schema,
+      name: this.name,
+      code: this.code,
+      message: this.message,
+      fix: this.fix,
+      severity: this.severity,
+      retryable: this.retryable,
+      docs: this.docs,
+    };
   }
 }
 
@@ -86,6 +112,8 @@ export interface ProfileSummary {
   readonly topTotalFrames: readonly ProfileHotFrame[];
   readonly heap?: HeapStatsSnapshot;
   readonly eventLoopDelayMs?: EventLoopDelaySnapshot;
+  readonly traceId?: string;
+  readonly spanId?: string;
 }
 
 export interface UnsupportedProfileResult {
@@ -94,6 +122,8 @@ export interface UnsupportedProfileResult {
   readonly runtime: string;
   readonly driver: 'none';
   readonly recommendation: string;
+  readonly cause?: unknown;
+  readonly errorCode?: string;
 }
 
 export interface SupportedProfileResult {
@@ -107,6 +137,8 @@ export interface SupportedProfileResult {
   readonly markdown?: string;
   readonly heap?: HeapStatsSnapshot;
   readonly eventLoopDelayMs?: EventLoopDelaySnapshot;
+  readonly traceId?: string;
+  readonly spanId?: string;
 }
 
 export type ProfileCaptureResult = SupportedProfileResult | UnsupportedProfileResult;
@@ -117,6 +149,8 @@ export interface ProfileCaptureOptions {
   readonly format?: ProfilerFormat;
   readonly topN?: number;
   readonly signal?: AbortSignal;
+  readonly traceId?: string;
+  readonly spanId?: string;
 }
 
 export interface ProfilerDriver {
@@ -143,6 +177,8 @@ export interface MemorySample {
   readonly pssBytes?: number;
   readonly privateDirtyBytes?: number;
   readonly sharedCleanBytes?: number;
+  readonly traceId?: string;
+  readonly spanId?: string;
 }
 
 export type MemoryDiagnosis =
@@ -169,6 +205,9 @@ export interface WatchdogOptions {
   readonly sampleFn?: () => Promise<MemorySample | undefined> | MemorySample | undefined;
   readonly readSmapsRollup?: () => Promise<SmapsRollup | undefined> | SmapsRollup | undefined;
   readonly autoStart?: boolean;
+  readonly onProfileTrigger?: (report: HeapSlopeReport) => void | Promise<void>;
+  readonly getTraceContext?: () => { readonly traceId?: string; readonly spanId?: string } | undefined;
+  readonly onSampleError?: (err: unknown) => void;
 }
 
 export type CheckFn = (signal?: AbortSignal) => boolean | Promise<boolean>;

@@ -1,6 +1,6 @@
 import type { Context } from '@nextrush/types';
 
-import { TelemetryConfigError, isProductionEnvironment } from './errors';
+import { TelemetryConfigError } from './errors';
 import type { BaggagePolicy, TraceContext } from './types';
 
 export const TRACEPARENT_LENGTH = 55;
@@ -8,13 +8,61 @@ export const TRACESTATE_MAX_BYTES = 512;
 export const DEFAULT_BAGGAGE_MAX_BYTES = 1024;
 export const DEFAULT_BAGGAGE_MAX_ENTRIES = 8;
 
-const HEX_BYTES: readonly string[] = Array.from({ length: 256 }, (_, i) =>
-  i.toString(16).padStart(2, '0'),
-);
+const HEX_U8 = new Uint8Array(512);
+for (let i = 0; i < 256; i++) {
+  const hi = (i >>> 4) & 0xf;
+  const lo = i & 0xf;
+  HEX_U8[i << 1] = hi < 10 ? 48 + hi : 87 + hi;
+  HEX_U8[(i << 1) + 1] = lo < 10 ? 48 + lo : 87 + lo;
+}
+
+const HEX_LUT = new Int8Array(128);
+HEX_LUT.fill(-1);
+for (let c = 48; c <= 57; c++) HEX_LUT[c] = c - 48;
+for (let c = 97; c <= 102; c++) HEX_LUT[c] = c - 87;
+
+const TCHAR_LUT = new Uint8Array(128);
+const TCHAR_EXTRA = "!#$%&'*+-.^_`|~";
+for (let i = 0; i < TCHAR_EXTRA.length; i++) TCHAR_LUT[TCHAR_EXTRA.charCodeAt(i)] = 1;
+for (let c = 48; c <= 57; c++) TCHAR_LUT[c] = 1;
+for (let c = 65; c <= 90; c++) TCHAR_LUT[c] = 1;
+for (let c = 97; c <= 122; c++) TCHAR_LUT[c] = 1;
 
 const CSPRNG_POOL_BYTES = 4096;
 const csprngPool = new Uint8Array(CSPRNG_POOL_BYTES);
+const csprngU32 = new Uint32Array(csprngPool.buffer);
+const views16: readonly Uint8Array[] = Array.from({ length: 256 }, (_, i) =>
+  csprngPool.subarray(i << 4, (i << 4) + 16),
+);
+const views8: readonly Uint8Array[] = Array.from({ length: 512 }, (_, i) =>
+  csprngPool.subarray(i << 3, (i << 3) + 8),
+);
 let csprngOffset = CSPRNG_POOL_BYTES;
+
+const HAS_TO_HEX = typeof (Uint8Array.prototype as { toHex?: () => string }).toHex === 'function';
+
+const allowKeysCache = new WeakMap<readonly string[], Set<string>>();
+
+function getAllowKeysSet(allowKeys: readonly string[] | undefined): Set<string> | undefined {
+  if (!allowKeys || allowKeys.length === 0) return undefined;
+  let cached = allowKeysCache.get(allowKeys);
+  if (cached === undefined) {
+    cached = new Set(allowKeys);
+    allowKeysCache.set(allowKeys, cached);
+  }
+  return cached;
+}
+
+function formatBytesFallback(buf: Uint8Array, start: number, byteLength: number): string {
+  const codes = new Array<number>(byteLength << 1);
+  for (let i = 0; i < byteLength; i++) {
+    const b = buf[start + i]!;
+    const h = b << 1;
+    codes[i << 1] = HEX_U8[h]!;
+    codes[(i << 1) + 1] = HEX_U8[h + 1]!;
+  }
+  return String.fromCharCode(...codes);
+}
 
 function ensurePoolBytes(byteLength: number): number {
   const hasCrypto =
@@ -22,37 +70,48 @@ function ensurePoolBytes(byteLength: number): number {
   if (!hasCrypto || byteLength > CSPRNG_POOL_BYTES) {
     return -1;
   }
-  if (csprngOffset + byteLength > CSPRNG_POOL_BYTES) {
+  const alignMask = byteLength === 16 ? 15 : byteLength === 8 ? 7 : 0;
+  const aligned = alignMask > 0 ? (csprngOffset + alignMask) & ~alignMask : csprngOffset;
+  if (aligned + byteLength > CSPRNG_POOL_BYTES) {
     globalThis.crypto.getRandomValues(csprngPool);
-    csprngOffset = 0;
+    csprngOffset = byteLength;
+    return 0;
   }
-  const start = csprngOffset;
-  csprngOffset += byteLength;
-  return start;
+  csprngOffset = aligned + byteLength;
+  return aligned;
 }
 
-function isLowerHexRange(str: string, start: number, end: number): { valid: boolean; allZero: boolean } {
-  let allZero = true;
+function checkLowerHexRange(str: string, start: number, end: number): number {
+  let nz = 0;
   for (let i = start; i < end; i++) {
     const c = str.charCodeAt(i);
-    const isDigit = c >= 48 && c <= 57;
-    const isLowerHex = c >= 97 && c <= 102;
-    if (!isDigit && !isLowerHex) {
-      return { valid: false, allZero: false };
+    if (c >= 128 || HEX_LUT[c]! < 0) {
+      return 0;
     }
-    if (c !== 48) {
-      allZero = false;
-    }
+    nz |= c ^ 0x30;
   }
-  return { valid: true, allZero };
+  return nz === 0 ? 1 : 2;
 }
 
 function parseHexByte(str: string, index: number): number {
-  const hi = str.charCodeAt(index);
-  const lo = str.charCodeAt(index + 1);
-  const hVal = hi >= 97 ? hi - 87 : hi - 48;
-  const lVal = lo >= 97 ? lo - 87 : lo - 48;
-  return (hVal << 4) | lVal;
+  return (HEX_LUT[str.charCodeAt(index)]! << 4) | HEX_LUT[str.charCodeAt(index + 1)]!;
+}
+
+function hasControlChars(str: string): boolean {
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) return true;
+  }
+  return false;
+}
+
+function isValidTcharKey(key: string): boolean {
+  if (key.length === 0) return false;
+  for (let i = 0; i < key.length; i++) {
+    const c = key.charCodeAt(i);
+    if (c >= 128 || TCHAR_LUT[c] === 0) return false;
+  }
+  return true;
 }
 
 export interface ParsedTraceparent {
@@ -65,35 +124,37 @@ export interface ParsedTraceparent {
 
 export function parseTraceparent(header: string | undefined): ParsedTraceparent | undefined {
   if (typeof header !== 'string') return undefined;
-  const trimmed = header.trim();
-  if (trimmed.length !== TRACEPARENT_LENGTH) return undefined;
+  let candidate = header;
   if (
-    trimmed.charCodeAt(2) !== 45 ||
-    trimmed.charCodeAt(35) !== 45 ||
-    trimmed.charCodeAt(52) !== 45
+    header.length !== TRACEPARENT_LENGTH ||
+    header.charCodeAt(0) <= 0x20 ||
+    header.charCodeAt(TRACEPARENT_LENGTH - 1) <= 0x20
+  ) {
+    candidate = header.trim();
+    if (candidate.length !== TRACEPARENT_LENGTH) return undefined;
+  }
+
+  if (
+    candidate.charCodeAt(2) !== 45 ||
+    candidate.charCodeAt(35) !== 45 ||
+    candidate.charCodeAt(52) !== 45
   ) {
     return undefined;
   }
 
-  const ver = isLowerHexRange(trimmed, 0, 2);
-  if (!ver.valid) return undefined;
-  const version = trimmed.slice(0, 2);
+  if (checkLowerHexRange(candidate, 0, 2) === 0) return undefined;
+  const version = candidate.slice(0, 2);
   if (version === 'ff') return undefined;
 
-  const tid = isLowerHexRange(trimmed, 3, 35);
-  if (!tid.valid || tid.allZero) return undefined;
+  if (checkLowerHexRange(candidate, 3, 35) !== 2) return undefined;
+  if (checkLowerHexRange(candidate, 36, 52) !== 2) return undefined;
+  if (checkLowerHexRange(candidate, 53, 55) === 0) return undefined;
 
-  const pid = isLowerHexRange(trimmed, 36, 52);
-  if (!pid.valid || pid.allZero) return undefined;
-
-  const flagsCheck = isLowerHexRange(trimmed, 53, 55);
-  if (!flagsCheck.valid) return undefined;
-
-  const traceFlags = parseHexByte(trimmed, 53);
+  const traceFlags = parseHexByte(candidate, 53);
   return {
     version,
-    traceId: trimmed.slice(3, 35),
-    parentId: trimmed.slice(36, 52),
+    traceId: candidate.slice(3, 35),
+    parentId: candidate.slice(36, 52),
     traceFlags,
     sampled: (traceFlags & 0x01) === 0x01,
   };
@@ -108,74 +169,33 @@ export function randomHexBytes(byteLength: number): string {
   const poolStart = ensurePoolBytes(byteLength);
   if (poolStart >= 0) {
     if (byteLength === 16) {
-      const b0 = csprngPool[poolStart] ?? 0;
-      const b1 = csprngPool[poolStart + 1] ?? 0;
-      const b2 = csprngPool[poolStart + 2] ?? 0;
-      const b3 = csprngPool[poolStart + 3] ?? 0;
-      const b4 = csprngPool[poolStart + 4] ?? 0;
-      const b5 = csprngPool[poolStart + 5] ?? 0;
-      const b6 = csprngPool[poolStart + 6] ?? 0;
-      const b7 = csprngPool[poolStart + 7] ?? 0;
-      const b8 = csprngPool[poolStart + 8] ?? 0;
-      const b9 = csprngPool[poolStart + 9] ?? 0;
-      const b10 = csprngPool[poolStart + 10] ?? 0;
-      const b11 = csprngPool[poolStart + 11] ?? 0;
-      const b12 = csprngPool[poolStart + 12] ?? 0;
-      const b13 = csprngPool[poolStart + 13] ?? 0;
-      const b14 = csprngPool[poolStart + 14] ?? 0;
-      const b15 = csprngPool[poolStart + 15] ?? 0;
-      if ((b0 | b1 | b2 | b3 | b4 | b5 | b6 | b7 | b8 | b9 | b10 | b11 | b12 | b13 | b14 | b15) === 0) {
+      const u32Idx = poolStart >>> 2;
+      if ((csprngU32[u32Idx]! | csprngU32[u32Idx + 1]! | csprngU32[u32Idx + 2]! | csprngU32[u32Idx + 3]!) === 0) {
         return '00000000000000000000000000000001';
       }
-      return (
-        (HEX_BYTES[b0] ?? '00') +
-        (HEX_BYTES[b1] ?? '00') +
-        (HEX_BYTES[b2] ?? '00') +
-        (HEX_BYTES[b3] ?? '00') +
-        (HEX_BYTES[b4] ?? '00') +
-        (HEX_BYTES[b5] ?? '00') +
-        (HEX_BYTES[b6] ?? '00') +
-        (HEX_BYTES[b7] ?? '00') +
-        (HEX_BYTES[b8] ?? '00') +
-        (HEX_BYTES[b9] ?? '00') +
-        (HEX_BYTES[b10] ?? '00') +
-        (HEX_BYTES[b11] ?? '00') +
-        (HEX_BYTES[b12] ?? '00') +
-        (HEX_BYTES[b13] ?? '00') +
-        (HEX_BYTES[b14] ?? '00') +
-        (HEX_BYTES[b15] ?? '00')
-      );
+      if (HAS_TO_HEX) {
+        return (views16[poolStart >>> 4] as Uint8Array & { toHex(): string }).toHex();
+      }
+      return formatBytesFallback(csprngPool, poolStart, 16);
     }
     if (byteLength === 8) {
-      const b0 = csprngPool[poolStart] ?? 0;
-      const b1 = csprngPool[poolStart + 1] ?? 0;
-      const b2 = csprngPool[poolStart + 2] ?? 0;
-      const b3 = csprngPool[poolStart + 3] ?? 0;
-      const b4 = csprngPool[poolStart + 4] ?? 0;
-      const b5 = csprngPool[poolStart + 5] ?? 0;
-      const b6 = csprngPool[poolStart + 6] ?? 0;
-      const b7 = csprngPool[poolStart + 7] ?? 0;
-      if ((b0 | b1 | b2 | b3 | b4 | b5 | b6 | b7) === 0) {
+      const u32Idx = poolStart >>> 2;
+      if ((csprngU32[u32Idx]! | csprngU32[u32Idx + 1]!) === 0) {
         return '0000000000000001';
       }
-      return (
-        (HEX_BYTES[b0] ?? '00') +
-        (HEX_BYTES[b1] ?? '00') +
-        (HEX_BYTES[b2] ?? '00') +
-        (HEX_BYTES[b3] ?? '00') +
-        (HEX_BYTES[b4] ?? '00') +
-        (HEX_BYTES[b5] ?? '00') +
-        (HEX_BYTES[b6] ?? '00') +
-        (HEX_BYTES[b7] ?? '00')
-      );
+      if (HAS_TO_HEX) {
+        return (views8[poolStart >>> 3] as Uint8Array & { toHex(): string }).toHex();
+      }
+      return formatBytesFallback(csprngPool, poolStart, 8);
     }
     let allZero = true;
-    let out = '';
     for (let i = 0; i < byteLength; i++) {
-      const b = csprngPool[poolStart + i] ?? 0;
-      if (b !== 0) allZero = false;
-      out += HEX_BYTES[b] ?? '00';
+      if (csprngPool[poolStart + i]! !== 0) {
+        allZero = false;
+        break;
+      }
     }
+    const out = formatBytesFallback(csprngPool, poolStart, byteLength);
     return allZero && out.length > 0 ? `${out.slice(0, -1)}1` : out;
   }
 
@@ -188,16 +208,16 @@ export function randomHexBytes(byteLength: number): string {
     }
   }
   let allZero = true;
-  let out = '';
   for (let i = 0; i < byteLength; i++) {
-    const b = bytes[i] ?? 0;
-    if (b !== 0) allZero = false;
-    out += HEX_BYTES[b] ?? '00';
+    if (bytes[i]! !== 0) {
+      allZero = false;
+      break;
+    }
   }
-  if (allZero && out.length > 0) {
-    return `${out.slice(0, -1)}1`;
-  }
-  return out;
+  const out = HAS_TO_HEX
+    ? (bytes as Uint8Array & { toHex(): string }).toHex()
+    : formatBytesFallback(bytes, 0, byteLength);
+  return allZero && out.length > 0 ? `${out.slice(0, -1)}1` : out;
 }
 
 export class LazyTraceContext implements TraceContext {
@@ -239,6 +259,12 @@ export function generateSpanId(): string {
 
 export function parseTracestate(header: string | undefined, maxBytes = TRACESTATE_MAX_BYTES): string | undefined {
   if (typeof header !== 'string') return undefined;
+  for (let i = 0; i < header.length; i++) {
+    const c = header.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f || c > 0x7e) {
+      return undefined;
+    }
+  }
   const trimmed = header.trim();
   if (trimmed.length === 0) return undefined;
   if (trimmed.length > maxBytes) {
@@ -247,18 +273,16 @@ export function parseTracestate(header: string | undefined, maxBytes = TRACESTAT
   return trimmed;
 }
 
-export function validateBaggagePolicy(policy: BaggagePolicy | undefined, environment?: string): void {
+export function validateBaggagePolicy(policy: BaggagePolicy | undefined, _environment?: string): void {
   if (policy?.acceptInbound !== true) return;
-  if (isProductionEnvironment(environment)) {
-    const hasTrust = typeof policy.isTrustedRequest === 'function';
-    const hasAllowKeys = Array.isArray(policy.allowKeys) && policy.allowKeys.length > 0;
-    if (!hasTrust && !hasAllowKeys) {
-      throw new TelemetryConfigError(
-        'TELEMETRY_UNSAFE_BAGGAGE',
-        'baggage.acceptInbound=true in production without isTrustedRequest or allowKeys risks header-injection and memory abuse.',
-        'Set baggage.acceptInbound: false (default), or provide baggage.isTrustedRequest(ctx) and/or a non-empty baggage.allowKeys allowlist.',
-      );
-    }
+  const hasTrust = typeof policy.isTrustedRequest === 'function';
+  const hasAllowKeys = Array.isArray(policy.allowKeys) && policy.allowKeys.length > 0;
+  if (!hasTrust && !hasAllowKeys) {
+    throw new TelemetryConfigError(
+      'TELEMETRY_UNSAFE_BAGGAGE',
+      'baggage.acceptInbound=true without isTrustedRequest or allowKeys risks header-injection and memory abuse.',
+      'Set baggage.acceptInbound: false (default), or provide baggage.isTrustedRequest(ctx) and/or a non-empty baggage.allowKeys allowlist.',
+    );
   }
 }
 
@@ -283,9 +307,12 @@ export function parseBaggage(
   if (header.length > maxBytes) {
     return undefined;
   }
+  if (hasControlChars(header)) {
+    return undefined;
+  }
 
   const maxEntries = policy.maxEntries ?? DEFAULT_BAGGAGE_MAX_ENTRIES;
-  const allowSet = policy.allowKeys && policy.allowKeys.length > 0 ? new Set(policy.allowKeys) : undefined;
+  const allowSet = getAllowKeysSet(policy.allowKeys);
   const out = new Map<string, string>();
 
   const parts = header.split(',');
@@ -301,14 +328,17 @@ export function parseBaggage(
 
     const key = kv.slice(0, eq).trim();
     const val = kv.slice(eq + 1).trim();
-    if (key.length === 0) continue;
+    if (!isValidTcharKey(key)) continue;
     if (allowSet !== undefined && !allowSet.has(key)) continue;
 
+    let decoded = val;
     try {
-      out.set(key, decodeURIComponent(val));
+      decoded = decodeURIComponent(val);
     } catch {
-      out.set(key, val);
+      decoded = val;
     }
+    if (hasControlChars(decoded)) continue;
+    out.set(key, decoded);
   }
 
   return out.size > 0 ? out : undefined;
@@ -320,7 +350,7 @@ export function serializeBaggage(
   maxBytes = DEFAULT_BAGGAGE_MAX_BYTES,
 ): string | undefined {
   if (!baggage || baggage.size === 0) return undefined;
-  const allowSet = allowKeys && allowKeys.length > 0 ? new Set(allowKeys) : undefined;
+  const allowSet = getAllowKeysSet(allowKeys);
   const parts: string[] = [];
   let totalLen = 0;
 

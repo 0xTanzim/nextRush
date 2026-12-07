@@ -28,13 +28,11 @@ class ServerlessWaitTracker implements EdgeExecutionContext {
   tracked: Promise<unknown>[] | undefined = undefined;
 
   waitUntil(promise: Promise<unknown>): void {
-    promise.catch(ignoreRejection);
-    (this.tracked ??= []).push(promise);
+    const guarded = promise.catch((err: unknown) => {
+      console.error('[nextrush/serverless] waitUntil task rejected:', err);
+    });
+    (this.tracked ??= []).push(guarded);
   }
-}
-
-function ignoreRejection(): undefined {
-  return undefined;
 }
 
 async function drainTrackedWaitUntils<Result>(

@@ -164,41 +164,55 @@ export interface WSServer {
   closeAll(code?: number, reason?: string): void;
 }
 
+export interface EdgeWebSocketLike {
+  readonly readyState: number;
+  accept?(): void;
+  send(data: string | ArrayBuffer | ArrayBufferView): void;
+  close(code?: number, reason?: string): void;
+  addEventListener(type: string, listener: (event: unknown) => void): void;
+  removeEventListener(type: string, listener: (event: unknown) => void): void;
+}
+
 export const DEFAULT_WS_OPTIONS: Required<
   Omit<WebSocketOptions, 'verifyClient' | 'onConnection' | 'onClose' | 'onError'>
 > = {
   path: ['/'],
-  maxPayload: 1048576, // 1MB
-  heartbeatInterval: 30000, // 30 seconds
-  clientTimeout: 60000, // 60 seconds
-  maxConnections: 0, // unlimited
-  maxRoomsPerConnection: 100, // default limit
-  allowedOrigins: [], // allow all
+  maxPayload: 1048576,
+  heartbeatInterval: 30000,
+  clientTimeout: 60000,
+  maxConnections: 0,
+  maxRoomsPerConnection: 100,
+  allowedOrigins: [],
   perMessageDeflate: false,
 };
 
-/**
- * Escape special regex characters in a string
- * Used for origin pattern matching
- */
 export function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * Validate a room name
- * @throws TypeError if invalid
- */
 export function validateRoomName(room: string): void {
   if (typeof room !== 'string') {
-    throw new TypeError('Room name must be a string');
+    throw Object.assign(new TypeError('Room name must be a string'), {
+      code: 'WS_INVALID_ROOM_NAME',
+      status: 400,
+      fix: 'Pass a non-empty string room name (1-256 characters).',
+    });
   }
   if (room.length === 0) {
-    throw new TypeError('Room name cannot be empty');
+    throw Object.assign(new TypeError('Room name cannot be empty'), {
+      code: 'WS_INVALID_ROOM_NAME',
+      status: 400,
+      fix: 'Pass a non-empty string room name (1-256 characters).',
+    });
   }
   if (room.length > MAX_ROOM_NAME_LENGTH) {
-    throw new TypeError(
-      `Room name exceeds maximum length of ${MAX_ROOM_NAME_LENGTH} characters`
+    throw Object.assign(
+      new TypeError(`Room name exceeds maximum length of ${MAX_ROOM_NAME_LENGTH} characters`),
+      {
+        code: 'WS_INVALID_ROOM_NAME',
+        status: 400,
+        fix: `Shorten the room name to at most ${MAX_ROOM_NAME_LENGTH} characters.`,
+      },
     );
   }
 }

@@ -109,8 +109,29 @@ export function createEmptyMiddlewareRunner(): ComposedMiddleware {
 
 export function createSingleMiddlewareRunner(
   only: Middleware,
-  warnDoubleResponse: boolean
+  warnDoubleResponse: boolean,
+  terminalLast = false
 ): ComposedMiddleware {
+  if (terminalLast) {
+    return function composedSingleTerminal(ctx: Context, next?: Next): Promise<void> {
+      if (next === undefined) {
+        return invokeTerminalStep(only, ctx);
+      }
+      let called = false;
+
+      const nextFn = (): Promise<void> => {
+        if (called) {
+          return rejectMultipleNext();
+        }
+        called = true;
+        checkDoubleResponse(warnDoubleResponse, ctx, 0);
+        return finishUnrolledChain(ctx, next);
+      };
+
+      return invokeEntryStep(only, ctx, nextFn);
+    };
+  }
+
   return function composedSingle(ctx: Context, next?: Next): Promise<void> {
     let called = false;
 

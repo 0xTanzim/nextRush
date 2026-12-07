@@ -318,14 +318,15 @@ export function compileRoutePlanForGraph(
         );
       }
       if (instanceVisitor !== undefined) {
+        const providerKind: 'class' | 'factory' | 'value' = 'useClass' in record.provider
+          ? 'class'
+          : 'useFactory' in record.provider
+            ? 'factory'
+            : 'value';
         const meta = {
           token,
           scope: scopeKind,
-          providerKind: ('useClass' in record.provider
-            ? 'class'
-            : 'useFactory' in record.provider
-              ? 'factory'
-              : 'value') as 'class' | 'factory' | 'value',
+          providerKind,
           ...('useClass' in record.provider ? { target: record.provider.useClass } : {}),
         };
         if (instanceVisitor.match === undefined || instanceVisitor.match(meta)) {
@@ -461,14 +462,15 @@ export function compileRoutePlanForGraph(
     }
 
     if (instanceVisitor !== undefined) {
+      const providerKind: 'class' | 'factory' | 'value' = 'useClass' in record.provider
+        ? 'class'
+        : 'useFactory' in record.provider
+          ? 'factory'
+          : 'value';
       const meta = {
         token,
         scope: scopeKind,
-        providerKind: ('useClass' in record.provider
-          ? 'class'
-          : 'useFactory' in record.provider
-            ? 'factory'
-            : 'value') as 'class' | 'factory' | 'value',
+        providerKind,
         ...('useClass' in record.provider ? { target: record.provider.useClass } : {}),
       };
       if (instanceVisitor.match === undefined || instanceVisitor.match(meta)) {
