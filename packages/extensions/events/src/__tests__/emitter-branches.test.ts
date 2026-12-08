@@ -246,3 +246,75 @@ describe('observe integration', () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('listener snapshot isolation', () => {
+  it('keeps the emit-time snapshot when a handler unsubscribes a sibling mid-emit', async () => {
+    const emitter = new EventEmitter();
+    const sync: string[] = [];
+    const offs: { b?: () => void } = {};
+    emitter.on('snap', () => {
+      sync.push('a');
+      offs.b?.();
+    });
+    offs.b = emitter.on('snap', () => {
+      sync.push('b');
+    });
+    emitter.on('snap', () => {
+      sync.push('c');
+    });
+
+    await emitter.emit('snap', null);
+    expect(sync).toEqual(['a', 'b', 'c']);
+
+    await emitter.emit('snap', null);
+    expect(sync).toEqual(['a', 'b', 'c', 'a', 'c']);
+
+    const async: string[] = [];
+    const asyncOffs: { d?: () => void } = {};
+    emitter.on('snap-async', async () => {
+      async.push('a');
+      await Promise.resolve();
+      asyncOffs.d?.();
+    });
+    asyncOffs.d = emitter.on('snap-async', () => {
+      async.push('d');
+    });
+    emitter.on('snap-async', () => {
+      async.push('c');
+    });
+
+    await emitter.emit('snap-async', null);
+    expect(async).toEqual(['a', 'd', 'c']);
+
+    await emitter.emit('snap-async', null);
+    expect(async).toEqual(['a', 'd', 'c', 'a', 'c']);
+  });
+
+  it('runs the remaining listener when an earlier one throws and another rejects', async () => {
+    const onError = vi.fn();
+    const emitter = new EventEmitter({ onError });
+    const order: string[] = [];
+
+    emitter.on('mixed', () => {
+      order.push('throw');
+      throw new Error('sync failure');
+    });
+    emitter.on('mixed', async () => {
+      order.push('reject');
+      throw new Error('async failure');
+    });
+    emitter.on('mixed', () => {
+      order.push('survivor');
+    });
+
+    await expect(emitter.emit('mixed', null)).resolves.toBeUndefined();
+
+    expect(order).toEqual(['throw', 'reject', 'survivor']);
+    expect(onError).toHaveBeenCalledTimes(2);
+    expect(onError.mock.calls.map((call): string => (call[0] as Error).message)).toEqual([
+      'sync failure',
+      'async failure',
+    ]);
+    expect(onError.mock.calls.map((call): unknown => call[1])).toEqual(['mixed', 'mixed']);
+  });
+});
