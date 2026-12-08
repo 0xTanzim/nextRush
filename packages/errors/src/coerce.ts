@@ -35,6 +35,16 @@ function safeReadNumber(record: Record<string, unknown>, key: string): number | 
   }
 }
 
+export function getErrorStatus(error: unknown): number {
+  if (error !== null && typeof error === 'object') {
+    const status = safeReadNumber(error as Record<string, unknown>, 'status');
+    if (status !== undefined && Number.isInteger(status) && status >= 400 && status < 600) {
+      return status;
+    }
+  }
+  return 500;
+}
+
 export function toError(value: unknown): Error {
   if (value instanceof Error) return value;
   if (typeof value !== 'object' || value === null) {
@@ -70,12 +80,15 @@ function pushChainNode(
   const name = safeReadString(rec, 'name');
   const message = safeReadString(rec, 'message') ?? describeThrown(node);
   const code = safeReadString(rec, 'code');
-  out.push({
-    ...(name !== undefined ? { name } : {}),
-    message,
-    ...(code !== undefined ? { code } : {}),
-    relation,
-  });
+  const entry: {
+    name?: string;
+    message: string;
+    code?: string;
+    relation: ErrorChainEntry['relation'];
+  } = { message, relation };
+  if (name !== undefined) entry.name = name;
+  if (code !== undefined) entry.code = code;
+  out.push(entry);
 
   if (depth === maxDepth) return;
 

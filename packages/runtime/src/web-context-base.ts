@@ -76,6 +76,9 @@ const RES_EAGER_RESPONSE = 1 << 7;
 const RES_ADOPTED_RESPONSE = 1 << 8;
 const RES_BODY_CONSUMED = 1 << 9;
 const RES_FLUSHING = 1 << 10;
+const RES_META_SHIFT = 11;
+const RES_META_MASK = 7 << RES_META_SHIFT;
+const RES_HAS_TELEMETRY = 1 << 14;
 const TRY_SKIP_UNCOMPRESSED = Symbol.for('nr.skipZ');
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
@@ -132,17 +135,44 @@ export type WebStreamRunnersOrLoader =
 
 type WebRuntimeMeta = readonly [Runtime, PlatformId | undefined, WebStreamRunnersOrLoader];
 
-let cachedMeta: WebRuntimeMeta | undefined;
+let cachedMeta0: WebRuntimeMeta | undefined;
+const extraMetaSlots: WebRuntimeMeta[] = [];
+
+function matchMetaSlot(
+  runtime: Runtime,
+  platform: PlatformId | undefined,
+  streamRunners: WebStreamRunnersOrLoader
+): number {
+  if (
+    cachedMeta0 !== undefined &&
+    cachedMeta0[0] === runtime &&
+    cachedMeta0[1] === platform &&
+    cachedMeta0[2] === streamRunners
+  ) {
+    return 1;
+  }
+  if (cachedMeta0 === undefined) {
+    cachedMeta0 = [runtime, platform, streamRunners];
+    return 1;
+  }
+  for (let i = 0; i < extraMetaSlots.length; i++) {
+    const m = extraMetaSlots[i]!;
+    if (m[0] === runtime && m[1] === platform && m[2] === streamRunners) {
+      return i + 2;
+    }
+  }
+  if (extraMetaSlots.length < 6) {
+    extraMetaSlots.push([runtime, platform, streamRunners]);
+    return extraMetaSlots.length + 1;
+  }
+  return 0;
+}
 
 function initMetaSlow(
   runtime: Runtime,
   platform: PlatformId | undefined,
   streamRunners: WebStreamRunnersOrLoader
-): WebContextCold | undefined {
-  if (cachedMeta === undefined) {
-    cachedMeta = [runtime, platform, streamRunners];
-    return undefined;
-  }
+): WebContextCold {
   const cold: WebContextCold = [];
   cold[11] = [runtime, platform, streamRunners];
   return cold;
@@ -163,6 +193,10 @@ type WebContextCold = [
   metaOverride?: WebRuntimeMeta,
   originalPathOverride?: string,
   fastHeaders?: unknown,
+  telCarrier?: unknown,
+  telStreamObs?: unknown,
+  telCtx?: unknown,
+  ingressMs?: number,
 ];
 
 function rejectMapped<T>(err: Error, onReadError: (err: unknown) => never): Promise<T> {
@@ -185,10 +219,6 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   declare protected _next: (() => Promise<void>) | null;
   declare body: unknown;
   declare protected readonly _ipSource: unknown;
-  declare protected _telCarrier: unknown;
-  declare protected _telStreamObs: unknown;
-  declare protected _telCtx: unknown;
-  declare protected _ingressMs: number;
 
   protected constructor(
     request: Request,
@@ -203,29 +233,21 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
       method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
     let flags = isBodyless ? RES_BODYLESS_METHOD : 0;
     if (qStart >= 0) flags |= RES_HAS_QUERY;
+    const metaSlot = matchMetaSlot(runtime, platform, streamRunners);
+    flags |= metaSlot << RES_META_SHIFT;
 
     this._resFlags = flags;
     this._req = request;
     this._method = method;
     this.path = TARGET_SLOT.path;
     this._resBody = null;
-    const meta = cachedMeta;
-    this._cold =
-      meta?.[0] === runtime &&
-      meta[1] === platform &&
-      meta[2] === streamRunners
-        ? undefined
-        : initMetaSlow(runtime, platform, streamRunners);
+    this._cold = metaSlot === 0 ? initMetaSlow(runtime, platform, streamRunners) : undefined;
     this.status = 200;
     this._contentLength = isBodyless ? 0 : -2;
     this.params = EMPTY_PARAMS;
     this._next = null;
     this.body = undefined;
     this._ipSource = ip;
-    this._telCarrier = undefined;
-    this._telStreamObs = undefined;
-    this._telCtx = undefined;
-    this._ingressMs = -1;
   }
 
   protected _ensureCold(): WebContextCold {
@@ -233,7 +255,13 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   }
 
   private _getMeta(): WebRuntimeMeta {
-    const meta = this._cold?.[11] ?? cachedMeta;
+    const slot = (this._resFlags & RES_META_MASK) >>> RES_META_SHIFT;
+    const meta =
+      slot === 1
+        ? cachedMeta0
+        : slot > 1
+          ? extraMetaSlots[slot - 2]
+          : this._cold?.[11];
     if (meta === undefined) {
       throw new Error('uninit');
     }
@@ -254,36 +282,47 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     else this._resFlags &= ~RES_SETTLED_SYNC;
   }
 
+  /** @internal */
+  get _telActive(): boolean {
+    return (this._resFlags & RES_HAS_TELEMETRY) !== 0;
+  }
+
   get [TELEMETRY_CARRIER_KEY](): unknown {
-    return this._telCarrier;
+    return (this._resFlags & RES_HAS_TELEMETRY) !== 0 ? this._cold?.[14] : undefined;
   }
 
   set [TELEMETRY_CARRIER_KEY](value: unknown) {
-    this._telCarrier = value;
+    this._resFlags |= RES_HAS_TELEMETRY;
+    this._ensureCold()[14] = value;
   }
 
   get [STREAM_OBSERVER_KEY](): unknown {
-    return this._telStreamObs;
+    return (this._resFlags & RES_HAS_TELEMETRY) !== 0 ? this._cold?.[15] : undefined;
   }
 
   set [STREAM_OBSERVER_KEY](value: unknown) {
-    this._telStreamObs = value;
+    this._resFlags |= RES_HAS_TELEMETRY;
+    this._ensureCold()[15] = value;
   }
 
   get [TELEMETRY_CONTEXT_KEY](): unknown {
-    return this._telCtx;
+    return (this._resFlags & RES_HAS_TELEMETRY) !== 0 ? this._cold?.[16] : undefined;
   }
 
   set [TELEMETRY_CONTEXT_KEY](value: unknown) {
-    this._telCtx = value;
+    this._resFlags |= RES_HAS_TELEMETRY;
+    this._ensureCold()[16] = value;
   }
 
   get [INGRESS_TIME_KEY](): number | undefined {
-    return this._ingressMs >= 0 ? this._ingressMs : undefined;
+    if ((this._resFlags & RES_HAS_TELEMETRY) === 0) return undefined;
+    const ms = this._cold?.[17];
+    return ms !== undefined && ms >= 0 ? ms : undefined;
   }
 
   set [INGRESS_TIME_KEY](value: number) {
-    this._ingressMs = value;
+    this._resFlags |= RES_HAS_TELEMETRY;
+    this._ensureCold()[17] = value;
   }
 
   /** @internal */

@@ -1,4 +1,4 @@
-export const NULL_PROTO: object = Object.create(null) as object;
+export const NULL_PROTO: object = Object.freeze(Object.create(null) as object);
 
 function NullProtoParams(this: Record<string, string>): void {
   return;

@@ -7,6 +7,7 @@ import {
   buildParams,
   DOD_FALLBACK,
   probeDodList,
+  probeDodSplit,
   type DodDepthBucket,
   type DodRoute,
   type DodRouteTable,
@@ -139,19 +140,29 @@ function probeDodBucket(
       for (let i = 0; i < small.length; i += 2) {
         const key = small[i] as string;
         if (segLen === key.length && lookupPath.startsWith(key, s0)) {
-          hit =
-            tainted?.has(key)
-              ? DOD_FALLBACK
-              : probeDodList(small[i + 1] as readonly DodRoute[], 1, lookupPath, valuePath, ctx, decodeVals);
+          if (tainted?.has(key)) {
+            hit = DOD_FALLBACK;
+          } else {
+            const split = bucket[3]?.get(key);
+            hit =
+              split !== undefined
+                ? probeDodSplit(split, 1, lookupPath, valuePath, ctx, decodeVals)
+                : probeDodList(small[i + 1] as readonly DodRoute[], 1, lookupPath, valuePath, ctx, decodeVals);
+          }
           break;
         }
       }
     } else if (bucket[0] !== undefined) {
       firstSeg = lookupPath.slice(s0, e0);
-      hit =
-        tainted?.has(firstSeg)
-          ? DOD_FALLBACK
-          : probeDodList(bucket[0].get(firstSeg), 1, lookupPath, valuePath, ctx, decodeVals);
+      if (tainted?.has(firstSeg)) {
+        hit = DOD_FALLBACK;
+      } else {
+        const split = bucket[3]?.get(firstSeg);
+        hit =
+          split !== undefined
+            ? probeDodSplit(split, 1, lookupPath, valuePath, ctx, decodeVals)
+            : probeDodList(bucket[0].get(firstSeg), 1, lookupPath, valuePath, ctx, decodeVals);
+      }
     }
   }
   if (hit === undefined && bucket[1] !== undefined) {

@@ -31,9 +31,9 @@ function serializeCause(cause: unknown, seen: Set<unknown>, depth: number): unkn
 
   const err = cause as { name?: unknown; message?: unknown; code?: unknown; cause?: unknown };
   const out: Record<string, unknown> = {};
-  for (const k of ['name', 'message', 'code'] as const) {
-    if (typeof err[k] === 'string') out[k] = err[k];
-  }
+  if (typeof err.name === 'string') out.name = err.name;
+  if (typeof err.message === 'string') out.message = err.message;
+  if (typeof err.code === 'string') out.code = err.code;
 
   const nested = serializeCause(err.cause, seen, depth + 1);
   if (nested !== undefined) out.cause = nested;
@@ -84,13 +84,28 @@ export class NextRushError extends Error {
       severity?: ErrorSeverity;
       retryable?: boolean;
       docs?: string;
-    } = {}
+    } = {},
+    _status?: number,
+    _code?: string
   ) {
-    super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
+    const status = _status ?? options.status ?? 500;
+    const expose = options.expose ?? status < 500;
+    const skipStack = expose && status < 500;
+    if (skipStack) {
+      const prevLimit = Error.stackTraceLimit;
+      Error.stackTraceLimit = 0;
+      try {
+        super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
+      } finally {
+        Error.stackTraceLimit = prevLimit;
+      }
+    } else {
+      super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
+    }
     this.name = this.constructor.name;
-    this.status = options.status ?? 500;
-    this.code = options.code ?? 'INTERNAL_ERROR';
-    this.expose = options.expose ?? this.status < 500;
+    this.status = status;
+    this.code = _code ?? options.code ?? 'INTERNAL_ERROR';
+    this.expose = expose;
     this.details = options.details ? Object.freeze({ ...options.details }) : undefined;
     this.cause = options.cause;
     this.requestId = options.requestId;
@@ -102,7 +117,11 @@ export class NextRushError extends Error {
     this.retryable = options.retryable;
     this.docs = options.docs;
 
-    if (V8Error.captureStackTrace && !(this.expose && this.status < 500)) {
+    if (skipStack) {
+      if (this.stack === undefined) {
+        this.stack = `${this.name}: ${message}`;
+      }
+    } else if (V8Error.captureStackTrace) {
       V8Error.captureStackTrace(this, this.constructor);
     }
   }
@@ -135,10 +154,9 @@ export class NextRushError extends Error {
 
     if (this.severity !== undefined) json.severity = this.severity;
     if (this.retryable !== undefined) json.retryable = this.retryable;
-
-    for (const k of ['requestId', 'traceId', 'timestamp'] as const) {
-      if (this[k] !== undefined) json[k] = this[k];
-    }
+    if (this.requestId !== undefined) json.requestId = this.requestId;
+    if (this.traceId !== undefined) json.traceId = this.traceId;
+    if (this.timestamp !== undefined) json.timestamp = this.timestamp;
 
     return json;
   }
@@ -247,21 +265,12 @@ export class HttpError extends NextRushError {
       docs?: string;
     } = {}
   ) {
-    super(message ?? getHttpStatusMessage(status), {
+    super(
+      message ?? getHttpStatusMessage(status),
+      options,
       status,
-      code: options.code ?? codeForStatus(status),
-      expose: options.expose ?? status < 500,
-      details: options.details,
-      cause: options.cause,
-      requestId: options.requestId,
-      traceId: options.traceId,
-      timestamp: options.timestamp,
-      fix: options.fix,
-      hint: options.hint,
-      severity: options.severity,
-      retryable: options.retryable,
-      docs: options.docs,
-    });
+      options.code ?? codeForStatus(status)
+    );
   }
 
   static override fromJSON(json: Record<string, unknown>): HttpError {

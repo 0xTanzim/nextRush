@@ -1,9 +1,5 @@
 import type { BodyParserErrorCode } from './types.js';
 
-const V8Error = Error as ErrorConstructor & {
-  captureStackTrace?: (targetObject: object, constructorOpt?: Function) => void;
-};
-
 export class BodyParserError extends Error {
   public readonly status: number;
 
@@ -12,15 +8,22 @@ export class BodyParserError extends Error {
   public readonly expose: boolean;
 
   constructor(message: string, status: number, code: BodyParserErrorCode, cause?: unknown) {
-    super(message, cause === undefined ? undefined : { cause });
+    const expose = status < 500;
+    if (expose) {
+      const prevLimit = Error.stackTraceLimit;
+      Error.stackTraceLimit = 0;
+      try {
+        super(message, cause === undefined ? undefined : { cause });
+      } finally {
+        Error.stackTraceLimit = prevLimit;
+      }
+    } else {
+      super(message, cause === undefined ? undefined : { cause });
+    }
     this.name = 'BodyParserError';
     this.status = status;
     this.code = code;
-    this.expose = status < 500;
-
-    if (V8Error.captureStackTrace) {
-      V8Error.captureStackTrace(this, BodyParserError);
-    }
+    this.expose = expose;
   }
 
   toJSON(): {

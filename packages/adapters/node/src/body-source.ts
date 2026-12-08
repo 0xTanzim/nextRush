@@ -44,6 +44,11 @@ export class NodeBodySource extends AbstractBodySource {
     this.res = res;
   }
 
+  /** @internal */
+  _markConsumed(): void {
+    this._consumed = true;
+  }
+
   override get contentType(): string | undefined {
     if (this._lazyContentType === undefined) {
       const rawContentType = this.req.headers['content-type'];
@@ -137,6 +142,16 @@ export class NodeBodySource extends AbstractBodySource {
         if (totalLength > limit_) {
           onAbort(this._oversizedError(limit_, totalLength));
           req.pause();
+          const res = this.res;
+          if (res !== undefined) {
+            if (!res.writableEnded) {
+              res.once('finish', () => {
+                if (!req.destroyed) req.destroy();
+              });
+            } else if (!req.destroyed) {
+              req.destroy();
+            }
+          }
           return;
         }
         if (extraChunks !== undefined) extraChunks.push(chunk);
@@ -174,9 +189,9 @@ export class NodeBodySource extends AbstractBodySource {
       };
 
       req.on('data', onData);
-      req.once('end', onEnd);
-      req.once('error', onAbort);
-      req.once('close', onAbort);
+      req.on('end', onEnd);
+      req.on('error', onAbort);
+      req.on('close', onAbort);
     });
   }
 

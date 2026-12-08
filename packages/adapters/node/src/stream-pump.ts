@@ -1,6 +1,11 @@
-import { StreamAbortedError } from '@nextrush/stream';
 import { RESOLVED_PROMISE } from '@nextrush/types';
 import type { ServerResponse } from 'node:http';
+
+function createStreamAbortedError(): Error {
+  const err = new Error('Cannot write to stream: client has disconnected.');
+  err.name = 'StreamAbortedError';
+  return err;
+}
 
 function toNodeError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err), { cause: err });
@@ -17,7 +22,7 @@ function waitForDrainOrDisconnect(res: ServerResponse): Promise<void> {
     };
     const onDisconnect = (): void => {
       settle(() => {
-        reject(new StreamAbortedError());
+        reject(createStreamAbortedError());
       });
     };
 
@@ -59,7 +64,7 @@ export function createNodeStreamSink(
 
   const write = (chunk: Uint8Array | string): Promise<void> => {
     if (res.destroyed || res.writableEnded) {
-      return Promise.reject(new StreamAbortedError());
+      return Promise.reject(createStreamAbortedError());
     }
     ensureHead();
     return res.write(chunk) ? RESOLVED_PROMISE : waitForDrainOrDisconnect(res);

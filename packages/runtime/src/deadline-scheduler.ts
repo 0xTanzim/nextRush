@@ -29,12 +29,17 @@ const W_BUCKET = 1;
 const W_PREV = 2;
 const W_NEXT = 3;
 
+function unrefTimer(h: TimerHandle): void {
+  const u = (h as unknown as { unref?: () => void }).unref;
+  if (typeof u === 'function') u.call(h);
+}
+
 export class DeadlineScheduler {
   private readonly _nw: () => number;
-  private readonly _bh = new Int32Array(WHEEL_SIZE).fill(-1);
+  private _bh: Int32Array | undefined = undefined;
   private _cap = INIT_CAP;
-  private _w32 = new Int32Array(INIT_CAP << 2);
-  private _d = new Float64Array(INIT_CAP);
+  private _w32: Int32Array | undefined = undefined;
+  private _d: Float64Array | undefined = undefined;
   private readonly _c: (DeadlineCallback | undefined)[] = [];
   private readonly _a: unknown[] = [];
   private readonly _fq: unknown[] = [];
@@ -53,20 +58,27 @@ export class DeadlineScheduler {
     this._nw = options.now ?? defaultClock;
   }
 
+  private _ensureWheel(): void {
+    this._bh = new Int32Array(WHEEL_SIZE).fill(-1);
+    this._w32 = new Int32Array(INIT_CAP << 2);
+    this._d = new Float64Array(INIT_CAP);
+  }
+
   private _growSlots(): void {
     if (this._cap >= MAX_SLOTS) throw new RangeError('Deadline capacity exceeded');
     const nextCap = this._cap << 1;
     const w32 = new Int32Array(nextCap << 2);
-    w32.set(this._w32);
+    w32.set(this._w32!);
     this._w32 = w32;
     const d = new Float64Array(nextCap);
-    d.set(this._d);
+    d.set(this._d!);
     this._d = d;
     this._cap = nextCap;
   }
 
   private _releaseSlot(slot: number): void {
-    const w32 = this._w32;
+    const w32 = this._w32!;
+    const bh = this._bh!;
     const bOff = slot << 2;
     const bIdx = w32[bOff + W_BUCKET]!;
     if (bIdx >= 0) {
@@ -75,7 +87,7 @@ export class DeadlineScheduler {
       if (pv !== -1) {
         w32[(pv << 2) + W_NEXT] = nx;
       } else {
-        this._bh[bIdx] = nx;
+        bh[bIdx] = nx;
       }
       if (nx !== -1) w32[(nx << 2) + W_PREV] = pv;
       w32[bOff + W_BUCKET] = -1;
@@ -94,7 +106,7 @@ export class DeadlineScheduler {
     const win = delayMs < IDLE_WINDOW_MS ? (delayMs > 0 ? delayMs : 0) : IDLE_WINDOW_MS;
     this._au = nowMs + win;
     const h = setTimeout(this._ot, win);
-    (h as unknown as { unref?: () => void }).unref?.();
+    unrefTimer(h);
     this._tm = h;
   }
 
@@ -103,6 +115,10 @@ export class DeadlineScheduler {
     const bh = this._bh;
     const w32 = this._w32;
     const dueMs = this._d;
+    if (bh === undefined || w32 === undefined || dueMs === undefined) {
+      this._au = 0;
+      return;
+    }
     const cbs = this._c;
     const args = this._a;
     const fireQ = this._fq;
@@ -165,6 +181,9 @@ export class DeadlineScheduler {
   }
 
   registerArg<T>(delayMs: number, onDeadline: (arg: T) => void, arg: T): number {
+    if (this._bh === undefined) this._ensureWheel();
+    const w32 = this._w32!;
+    const bh = this._bh!;
     const ts = this._nw();
     if (this._ac === 0) {
       this._ep = ts;
@@ -178,37 +197,37 @@ export class DeadlineScheduler {
 
     let slot = this._freeHead;
     if (slot !== -1) {
-      this._freeHead = this._w32[(slot << 2) + W_NEXT]!;
+      this._freeHead = w32[(slot << 2) + W_NEXT]!;
     } else {
       slot = this._ns;
       if (slot >= this._cap) this._growSlots();
       this._ns = slot + 1;
     }
 
+    const w32After = this._w32!;
     const bOff = slot << 2;
-    const w32 = this._w32;
-    const g = ((-w32[bOff + W_HANDLE]! + 1) & GEN_MASK) || 1;
+    const g = ((-w32After[bOff + W_HANDLE]! + 1) & GEN_MASK) || 1;
     const handle = (g << SLOT_BITS) | slot;
     const bIdx = dueTick & WHEEL_MASK;
-    const prevHead = this._bh[bIdx]!;
-    w32[bOff + W_HANDLE] = handle;
-    w32[bOff + W_BUCKET] = bIdx;
-    w32[bOff + W_PREV] = -1;
-    w32[bOff + W_NEXT] = prevHead;
-    this._d[slot] = due;
+    const prevHead = bh[bIdx]!;
+    w32After[bOff + W_HANDLE] = handle;
+    w32After[bOff + W_BUCKET] = bIdx;
+    w32After[bOff + W_PREV] = -1;
+    w32After[bOff + W_NEXT] = prevHead;
+    this._d![slot] = due;
     this._c[slot] = onDeadline as DeadlineCallback;
     this._a[slot] = arg;
     this._ac += 1;
 
-    if (prevHead !== -1) w32[(prevHead << 2) + W_PREV] = slot;
-    this._bh[bIdx] = slot;
+    if (prevHead !== -1) w32After[(prevHead << 2) + W_PREV] = slot;
+    bh[bIdx] = slot;
 
     this._maybeArm(due, safeDelay, ts);
     return handle;
   }
 
   cancelId(handle: number): void {
-    if (handle <= 0) return;
+    if (handle <= 0 || this._w32 === undefined) return;
     const slot = handle & SLOT_MASK;
     if (slot >= this._ns || this._w32[(slot << 2) + W_HANDLE] !== handle) return;
     this._releaseSlot(slot);

@@ -127,7 +127,11 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
 
     if (
       jsonParser &&
-      (useSimpleJsonCheck ? isJsonContentType(contentType) : matchContentType(contentType, jsonTypes))
+      (useSimpleJsonCheck
+        ? contentType === 'application/json' ||
+          contentType === 'application/json; charset=utf-8' ||
+          isJsonContentType(contentType)
+        : matchContentType(contentType, jsonTypes))
     ) {
       if (lazy) {
         installLazyReader(ctx, () => jsonParser.read(ctx));

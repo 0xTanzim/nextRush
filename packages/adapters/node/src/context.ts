@@ -1,9 +1,12 @@
 import {
+  BodyConsumedError,
+  BodyTooLargeError,
   createNullProtoBag,
   getRuntime,
   isBodylessResponse,
   LAST_RESORT_ERROR_STATUS,
   OutgoingResponse,
+  RequestAbortedError,
   resolveClientIp,
   unansweredErrorBody,
   WebContextBase,
@@ -78,6 +81,7 @@ const NODE_RES_FLUSHED = 1 << 1;
 const NODE_RES_BODYLESS_METHOD = 1 << 2;
 const NODE_RES_KIND_JSON = 1 << 5;
 const NODE_RES_KIND_MASK = 3 << 5;
+const NODE_RES_BODY_CONSUMED = 1 << 9;
 const NODE_RES_FLUSHING = 1 << 10;
 
 const JSON_CONTENT_TYPE = 'application/json';
@@ -157,14 +161,153 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
 
   override get bodySource(): BodySource {
     const cold = this._ensureCold();
-    return (cold[0] ??=
-      (this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0
-        ? createEmptyBodySource()
-        : new NodeBodySource(this._req as unknown as IncomingMessage, undefined, this._res));
+    if (cold[0] !== undefined) return cold[0];
+    if ((this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0) {
+      return (cold[0] = createEmptyBodySource());
+    }
+    const src = new NodeBodySource(this._req as unknown as IncomingMessage, undefined, this._res);
+    if ((this._resFlags & NODE_RES_BODY_CONSUMED) !== 0) {
+      src._markConsumed();
+    }
+    return (cold[0] = src);
   }
 
-  override _readTextFastWithin(): undefined {
-    return undefined;
+  override _readTextFastWithin<T>(
+    limit: number,
+    transform: (text: string) => T | PromiseLike<T>,
+    onReadError: (err: unknown) => never
+  ): Promise<T> | undefined {
+    if (this._cold?.[0] !== undefined || (this._resFlags & NODE_RES_BODYLESS_METHOD) !== 0) {
+      return undefined;
+    }
+    if ((this._resFlags & NODE_RES_BODY_CONSUMED) !== 0) {
+      try {
+        onReadError(new BodyConsumedError());
+      } catch (mapped: unknown) {
+        return Promise.reject(mapped);
+      }
+    }
+    const req = this._req as unknown as IncomingMessage;
+    const rawCl = req.headers['content-length'];
+    if (typeof rawCl !== 'string' || rawCl.length === 0) return undefined;
+    let cl = 0;
+    for (let i = 0; i < rawCl.length; i++) {
+      const code = rawCl.charCodeAt(i);
+      if (code < 0x30 || code > 0x39) return undefined;
+      cl = cl * 10 + (code - 0x30);
+    }
+    if (cl > limit) {
+      try {
+        onReadError(new BodyTooLargeError(limit, cl));
+      } catch (mapped: unknown) {
+        return Promise.reject(mapped);
+      }
+    }
+    if (req.readableAborted || req.destroyed) {
+      try {
+        onReadError(new RequestAbortedError());
+      } catch (mapped: unknown) {
+        return Promise.reject(mapped);
+      }
+    }
+    this._resFlags |= NODE_RES_BODY_CONSUMED;
+    if (req.readableEnded) {
+      try {
+        return Promise.resolve(transform(''));
+      } catch (err: unknown) {
+        try {
+          onReadError(err);
+        } catch (mapped: unknown) {
+          return Promise.reject(mapped);
+        }
+      }
+    }
+
+    const res = this._res;
+    return new Promise<T>((resolve, reject) => {
+      let firstChunk: Buffer | undefined;
+      let extraChunks: Buffer[] | undefined;
+      let totalLength = 0;
+      let settled = false;
+
+      const cleanup = (): boolean => {
+        if (settled) return false;
+        settled = true;
+        req.off('data', onData);
+        req.off('end', onEnd);
+        req.off('error', onAbort);
+        req.off('close', onAbort);
+        return true;
+      };
+
+      const fail = (err: unknown): void => {
+        try {
+          onReadError(err);
+        } catch (mapped: unknown) {
+          reject(mapped);
+          return;
+        }
+        reject(err instanceof Error ? err : new Error(String(err)));
+      };
+
+      const onAbort = (err?: Error): void => {
+        if (cleanup()) fail(err ?? new RequestAbortedError());
+      };
+
+      const onData = (rawChunk: unknown): void => {
+        let chunk: Buffer;
+        if (Buffer.isBuffer(rawChunk)) {
+          chunk = rawChunk;
+        } else if (typeof rawChunk === 'string') {
+          chunk = Buffer.from(rawChunk, 'utf8');
+        } else if (rawChunk instanceof Uint8Array) {
+          chunk = Buffer.from(rawChunk.buffer, rawChunk.byteOffset, rawChunk.byteLength);
+        } else {
+          if (cleanup()) fail(new TypeError('Unexpected body chunk type'));
+          req.destroy();
+          return;
+        }
+        totalLength += chunk.length;
+        if (totalLength > limit) {
+          if (cleanup()) {
+            if (!res.headersSent) res.setHeader('Connection', 'close');
+            fail(new BodyTooLargeError(limit, totalLength));
+          }
+          req.pause();
+          if (!res.writableEnded) {
+            res.once('finish', () => {
+              if (!req.destroyed) req.destroy();
+            });
+          } else if (!req.destroyed) {
+            req.destroy();
+          }
+          return;
+        }
+        if (extraChunks !== undefined) extraChunks.push(chunk);
+        else if (firstChunk === undefined) firstChunk = chunk;
+        else extraChunks = [firstChunk, chunk];
+      };
+
+      const onEnd = (): void => {
+        if (!cleanup()) return;
+        const text =
+          extraChunks !== undefined
+            ? Buffer.concat(extraChunks).toString('utf8')
+            : firstChunk !== undefined
+              ? firstChunk.toString('utf8')
+              : '';
+        try {
+          resolve(transform(text));
+        } catch (err: unknown) {
+          fail(err);
+        }
+      };
+
+      req.on('data', onData);
+      req.on('end', onEnd);
+      req.on('error', onAbort);
+      req.on('close', onAbort);
+    });
   }
 
   override _adoptWebResponse(): boolean {
@@ -605,7 +748,11 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
 
   override get(field: string): string | undefined {
     const headers = (this._req as unknown as IncomingMessage).headers;
-    const value = headers[field] ?? headers[field.toLowerCase()];
+    let value = headers[field];
+    if (value === undefined) {
+      const lower = field.toLowerCase();
+      if (lower !== field) value = headers[lower];
+    }
     return Array.isArray(value) ? value[0] : value;
   }
 }

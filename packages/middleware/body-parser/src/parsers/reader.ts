@@ -81,12 +81,7 @@ function getOnReadError(limit: number): (err: unknown) => never {
   return fn;
 }
 
-export function readBody(ctx: BodyParserContext, limit: number): Promise<Uint8Array> {
-  const encodingError = getUnsupportedContentEncodingError(ctx);
-  if (encodingError !== undefined) {
-    return Promise.reject(encodingError);
-  }
-
+function readBodyChecked(ctx: BodyParserContext, limit: number): Promise<Uint8Array> {
   const bodySource = ctx.bodySource;
 
   if (!bodySource) {
@@ -103,6 +98,15 @@ export function readBody(ctx: BodyParserContext, limit: number): Promise<Uint8Ar
   } catch (err) {
     return Promise.reject(mapBodyReadError(err, limit));
   }
+}
+
+export function readBody(ctx: BodyParserContext, limit: number): Promise<Uint8Array> {
+  const encodingError = getUnsupportedContentEncodingError(ctx);
+  if (encodingError !== undefined) {
+    return Promise.reject(encodingError);
+  }
+
+  return readBodyChecked(ctx, limit);
 }
 
 const IDENTITY_TEXT = (text: string): string => text;
@@ -162,12 +166,12 @@ export function readBodyTextMapped<T>(
       return capable.readTextIfProvenWithin(limit).then(
         (text) => {
           if (text !== undefined) return transform(text);
-          return readBody(ctx, limit).then((buf) => transform(UTF8_DECODER.decode(buf)));
+          return readBodyChecked(ctx, limit).then((buf) => transform(UTF8_DECODER.decode(buf)));
         },
         onReadError
       );
     }
-    return readBody(ctx, limit).then((buf) => transform(UTF8_DECODER.decode(buf)));
+    return readBodyChecked(ctx, limit).then((buf) => transform(UTF8_DECODER.decode(buf)));
   } catch (err) {
     return Promise.reject(mapBodyReadError(err, limit));
   }

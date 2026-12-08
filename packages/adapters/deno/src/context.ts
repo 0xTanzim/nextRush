@@ -9,7 +9,7 @@ type DenoIpState = [proxy: ProxyTrust, connInfo: DenoConnInfo];
 const IS_DENO = typeof (globalThis as { Deno?: unknown }).Deno !== 'undefined';
 
 function denoResponseJson(payload: unknown, init: ResponseInit): Response {
-  return Response.json(payload, init);
+  return new Response(serializeJson(payload), init);
 }
 
 let cachedDenoStreams: WebStreamRunners | Promise<WebStreamRunners> | undefined;

@@ -78,7 +78,10 @@ function runStream<W>(
           await run(writer);
           controller.close();
         } catch (err) {
-          if (err instanceof StreamAbortedError) {
+          if (
+            err instanceof StreamAbortedError ||
+            (err instanceof Error && err.name === 'StreamAbortedError')
+          ) {
             controller.close();
           } else {
             controller.error(err);
@@ -136,7 +139,10 @@ function runStream<W>(
       ensureStarted();
       controller.close();
     } catch (err) {
-      if (err instanceof StreamAbortedError) {
+      if (
+        err instanceof StreamAbortedError ||
+        (err instanceof Error && err.name === 'StreamAbortedError')
+      ) {
         ensureStarted();
         controller.close();
       } else if (sendPromise === undefined) {

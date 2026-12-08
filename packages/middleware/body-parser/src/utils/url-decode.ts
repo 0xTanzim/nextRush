@@ -3,7 +3,7 @@ import { Errors } from '../errors.js';
 import type { ParsedUrlEncoded } from '../types.js';
 
 // Inherit a null-prototype base via a monomorphic constructor to keep fast properties while preventing prototype pollution.
-const NULL_PROTO: object = Object.create(null) as object;
+const NULL_PROTO: object = Object.freeze(Object.create(null) as object);
 
 function UrlEncodedBagFn(): void {
   return;

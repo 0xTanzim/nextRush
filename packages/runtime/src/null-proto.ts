@@ -1,5 +1,5 @@
 // Null-prototype base keeps Object.prototype unreachable while preserving V8 fast properties.
-export const NULL_PROTO: object = Object.create(null) as object;
+export const NULL_PROTO: object = Object.freeze(Object.create(null) as object);
 
 function NullProtoBagFn(): void {
   return;

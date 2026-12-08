@@ -18,7 +18,6 @@ import { parseLimit } from '../utils/limit.js';
 import { readBody, readBodyTextMapped } from './reader.js';
 
 const DEPTH_RECURSION_CAP = 128;
-const SAFE_PARSE_DEPTH_CHARS = 4000;
 
 function countBracketsSimdWithin(str: string, maxDepth: number): boolean {
   let count = 0;
@@ -185,7 +184,7 @@ function parseAndCheckJson(
 
   const checkDepth =
     maxDepth !== undefined && maxDepth < Infinity && str.length >= 2 * (maxDepth + 1);
-  if (checkDepth && reviver === undefined && str.length > SAFE_PARSE_DEPTH_CHARS) {
+  if (checkDepth && reviver === undefined) {
     if (!countBracketsSimdWithin(str, maxDepth)) {
       preScanTight(str, maxDepth);
     }
@@ -195,9 +194,6 @@ function parseAndCheckJson(
   try {
     parsed = reviver !== undefined ? JSON.parse(str, reviver) : JSON.parse(str);
   } catch (err) {
-    if (checkDepth && reviver === undefined && str.length <= SAFE_PARSE_DEPTH_CHARS) {
-      preScanTight(str, maxDepth);
-    }
     throw Errors.invalidJson((err as Error).message);
   }
 
@@ -211,7 +207,7 @@ function parseAndCheckJson(
 
   if (
     checkDepth &&
-    (reviver !== undefined || str.length <= SAFE_PARSE_DEPTH_CHARS) &&
+    reviver !== undefined &&
     typeof parsed === 'object' &&
     parsed !== null
   ) {

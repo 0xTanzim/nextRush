@@ -54,6 +54,7 @@ export function notifyRouteMatched(
   entry: HandlerEntry,
   method: HttpMethod
 ): FunctionalRouteDispatcher | undefined {
+  if ((ctx as unknown as { _telActive?: boolean })._telActive === false) return undefined;
   const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
   const carrier = (rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY]) as CarrierRef | undefined;
   if (carrier === undefined) return undefined;

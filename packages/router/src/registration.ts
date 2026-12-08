@@ -102,6 +102,8 @@ function collectUriAliases(
   }
 }
 
+const EMPTY_MIDDLEWARE: Middleware[] = [];
+
 export function addRoute(
   method: HttpMethod,
   normalized: string,
@@ -117,8 +119,17 @@ export function addRoute(
   let hasParams = false;
   let isWildcard = false;
 
-  for (const part of normalized.split('/')) {
-    if (part === '') continue;
+  const normLen = normalized.length;
+  let pos = 0;
+  while (pos < normLen) {
+    if (normalized.charCodeAt(pos) === 0x2f) {
+      pos++;
+      continue;
+    }
+    let nextSlash = normalized.indexOf('/', pos);
+    if (nextSlash === -1) nextSlash = normLen;
+    const part = normalized.slice(pos, nextSlash);
+    pos = nextSlash + 1;
     segCount++;
 
     if (part.charCodeAt(0) === 0x3a) {
@@ -204,7 +215,8 @@ export function addRoute(
     }
   }
 
-  const mergedMetadata = Object.freeze(mergeContributions(contributions));
+  const mergedMetadata =
+    contributions.length === 0 ? undefined : Object.freeze(mergeContributions(contributions));
   const finalHandler = functions.pop();
   if (!finalHandler) {
     throw new Error('At least one handler is required');
@@ -226,7 +238,11 @@ export function addRoute(
   }
 
   const combinedMiddleware =
-    functions.length > 0 ? baseMiddleware.concat(functions) : baseMiddleware.slice();
+    functions.length > 0
+      ? baseMiddleware.concat(functions)
+      : baseMiddleware.length > 0
+        ? baseMiddleware.slice()
+        : EMPTY_MIDDLEWARE;
 
   const executor = compileExecutor(finalHandler, combinedMiddleware);
 

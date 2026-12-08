@@ -1,4 +1,5 @@
 import { HttpError, NextRushError } from './base';
+import { getErrorStatus as coerceErrorStatus } from './coerce';
 import {
   BadGatewayError,
   BadRequestError,
@@ -170,16 +171,7 @@ export function getErrorStatus(error: unknown): number {
   if (error instanceof NextRushError) {
     return error.status;
   }
-  if (
-    error != null &&
-    typeof error === 'object' &&
-    'status' in error &&
-    typeof (error as { status: unknown }).status === 'number'
-  ) {
-    const status = (error as { status: number }).status;
-    return status >= 400 && status < 600 ? status : 500;
-  }
-  return 500;
+  return coerceErrorStatus(error);
 }
 
 export function getSafeErrorMessage(error: unknown): string {
