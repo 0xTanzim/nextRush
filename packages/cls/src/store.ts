@@ -294,7 +294,7 @@ function createDynamicStore<T extends Record<string, unknown>>(
       fn: () => R,
     ): R {
       const rec = new ClsNullRecord();
-      fill(ctx, new DynamicScope(rec) as { set(key: PropertyKey, value: unknown): void });
+      fill(ctx, new DynamicScope(rec));
       return als.run(rec, fn);
     },
   });
@@ -641,6 +641,8 @@ export function createClsRuntime(defaultCtor?: new <S>() => AsyncStorageLike<S>)
   }
 
   class ClsModule {
+    readonly moduleName = 'ClsModule';
+
     static forRoot<T extends Record<string, unknown> = Record<string, unknown>>(
       options: ClsModuleOptions<T> = {},
     ) {

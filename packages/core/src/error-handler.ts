@@ -37,6 +37,51 @@ function readActiveTraceId(ctx: Context): string | undefined {
   return undefined;
 }
 
+const MAX_JSON_SAFE_DEPTH = 8;
+
+function toJsonSafe(
+  value: unknown,
+  seen = new WeakSet<object>(),
+  depth = 0,
+): unknown {
+  if (typeof value === 'bigint') return value.toString();
+  if (value === null) return null;
+  const kind = typeof value;
+  if (kind === 'string' || kind === 'boolean') return value;
+  if (kind === 'number') return Number.isFinite(value) ? value : null;
+  if (kind === 'undefined' || kind === 'function' || kind === 'symbol') return undefined;
+  if (depth >= MAX_JSON_SAFE_DEPTH) return '[MaxDepth]';
+
+  const subject = value as object;
+  if (seen.has(subject)) return '[Circular]';
+  seen.add(subject);
+  try {
+    const toJSON = (subject as { toJSON?: unknown }).toJSON;
+    if (typeof toJSON === 'function') {
+      try {
+        return toJsonSafe((toJSON as () => unknown).call(subject), seen, depth + 1);
+      } catch {
+        return '[Unserializable]';
+      }
+    }
+    if (Array.isArray(subject)) {
+      return subject.map((item) => toJsonSafe(item, seen, depth + 1) ?? null);
+    }
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(subject)) {
+      try {
+        const safe = toJsonSafe((subject as Record<string, unknown>)[key], seen, depth + 1);
+        if (safe !== undefined) out[key] = safe;
+      } catch {
+        out[key] = '[Unserializable]';
+      }
+    }
+    return out;
+  } finally {
+    seen.delete(subject);
+  }
+}
+
 export function writeDefaultErrorResponse(
   error: Error,
   ctx: Context,
@@ -56,7 +101,7 @@ export function writeDefaultErrorResponse(
     if (traceId !== undefined && body.traceId === undefined) {
       body.traceId = traceId;
     }
-    ctx.json(body);
+    ctx.json(toJsonSafe(body));
     return;
   }
 
@@ -76,5 +121,5 @@ export function writeDefaultErrorResponse(
       body.causeChain = causeChain;
     }
   }
-  ctx.json(body);
+  ctx.json(toJsonSafe(body));
 }
