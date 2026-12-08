@@ -130,59 +130,58 @@ packages** — install only what you use.
 
 Run `pnpm --filter nextrush-benchmark describe` for the current harness contract.
 
+<!-- SYNC:BENCHMARK:START -->
 ### Headline scoreboard
 
-9 like-for-like scenarios × 2 concurrency levels × 6 frameworks = **108 points**. Win = 6 pts,
-last = 1. Ties inside measurement noise split points.
+6 like-for-like scenarios × 3 concurrency levels × 6 frameworks. Geometric mean throughput ratio vs Raw Node.js baseline (1.000) with 95% bootstrap CI.
 
-| Rank | Framework | Score | Scenario wins |
-| ---- | --------- | ----- | ------------- |
-| 🥇 | **Raw Node.js** *(baseline)* | **105.5** / 108 | 18 |
-| 🥈 | **Fastify** | **90.5** / 108 | 5 |
-| 🥉 | **NextRush v4** | **68.1** / 108 | 0 |
-| 4 | Hono | 60.1 / 108 | 0 |
-| 5 | Koa | 34.0 / 108 | 0 |
-| 6 | Express | 20.0 / 108 | 0 |
+| Rank | Framework | Version | Ratio (vs Raw Node) | 95% CI |
+| ---- | --------- | ------- | ------------------- | ------ |
+| 🥇 | **Raw Node.js** | `Node v26.12.1` | **1.000** | 1.000–1.000 |
+| 🥈 | Fastify | `5.11.2` | **0.921** | 0.917–0.926 |
+| 🥉 | **NextRush v4** | `4.2.0 (workspace)` | **0.893** | 0.890–0.897 |
+| 4 | Hono | `4.13.0` | **0.837** | 0.833–0.840 |
+| 5 | Koa | `3.2.1` | **0.666** | 0.663–0.669 |
+| 6 | Express | `5.2.1` | **0.584** | 0.582–0.586 |
 
-### Throughput @ 256 connections (req/s)
+### Throughput @ 512 connections (req/s)
 
-Mean of 6 runs · **wrk** · CPU-pinned. **Bold** = fastest in row.
+Mean of 6 runs · **wrk** · CPU-pinned (cores 7,15). **Bold** = fastest framework in row.
 
-| Scenario | Raw Node | NextRush | Fastify | Hono | Express |
-| -------- | -------- | -------- | ------- | ---- | ------- |
-| Hello World | **35,503** | 31,343 | 32,703 | 31,073 | 22,508 |
-| JSON Serialization | **34,466** | 31,242 | 33,570 | 29,515 | 22,567 |
-| Route Parameters | **33,672** | 28,847 | 30,743 | 27,911 | 20,889 |
-| Large JSON | **22,589** | 20,717 | 21,748 | 19,416 | 15,558 |
-| Send Object | **35,329** | 31,751 | 31,456 | 29,849 | 21,570 |
-| POST JSON | **25,420** | 19,144 | 20,508 | 19,953 | 15,617 |
-
-**NextRush vs baseline (this run):** Hello 88% · JSON 91% · Params 86% · Large JSON **92%** ·
-Send Object 90% · POST 75% (body-parser safety work differs per framework).
+| Scenario | Raw Node | NextRush v4 | Fastify | Hono | Express |
+| -------- | -------- | ----------- | ------- | ---- | ------- |
+| Hello World | **116,308** | 106,491 | **113,473** | 105,185 | 70,802 |
+| JSON Serialization | **114,982** | 104,921 | **108,454** | 103,230 | 69,343 |
+| Route Parameters | **110,743** | 97,257 | **106,560** | 89,200 | 64,718 |
+| Query Strings | **83,260** | 76,586 | **80,527** | 76,187 | 55,040 |
+| POST JSON | **82,168** | **70,547** | 67,096 | 67,271 | 48,617 |
+| Middleware Stack † | **101,047** | 93,018 | **95,407** | 70,645 | 62,660 |
+| High Params (8) | **111,868** | 98,147 | **101,073** | 82,335 | 65,220 |
 
 > **Full interactive dashboard** (heatmap, scenario explorer, scaling charts, methodology):
 > **[Benchmarks on the docs site](https://0xtanzim.github.io/nextRush/docs/getting-started/benchmarking)** ·
 > [suite source](./apps/benchmark) · [suite README](./apps/benchmark/README.md)
 
 <details>
-<summary><strong>Measurement environment (this run)</strong></summary>
+<summary><strong>Measurement environment (2026-12-08T01-16-22)</strong></summary>
 
 <br>
 
 | | |
 | --- | --- |
-| **Run ID** | `2026-07-31T18-15-15` |
+| **Run ID** | `2026-12-08T01-16-22` |
 | **Tool** | wrk 4.2.0 (process-isolated C client) |
-| **Profile** | `standard` · 30s · 6 runs · connections 1 · 64 · 256 |
-| **Node** | v26.5.1 |
-| **CPU** | Intel Core i5-8300H · 8 logical cores · pin server 2–7 · client 0–1 |
-| **Timed cells** | 1,404 × 30s |
-| **Frameworks** | Raw Node · NextRush v4 (`4.0.0-beta.0`) · Fastify 5.10 · Hono 4.12 · Koa 3.2 · Express 5.2 |
+| **Profile** | `full` · 15s · 6 runs · connections 1 · 64 · 256 · 512 |
+| **Node** | v26.12.1 |
+| **CPU** | Intel(R) Xeon(R) 6975P-C · 16 logical cores · cores 7,15 |
+| **Timed cells** | 1008 × 15s |
+| **Frameworks** | Raw Node · NextRush v4 (`4.2.0 (workspace)`) · Fastify 5.11.2 · Hono 4.13.0 · Koa 3.2.1 · Express 5.2.1 |
+| **Note** | NextRush v4, Raw Node.js, Fastify, Hono, and Koa recorded 0 socket timeouts; Express recorded 17 socket timeouts in post-json @ 512 connections. |
 
-Absolute RPS is machine-specific (loopback, shared host). Use **relative rankings on identical
-hardware** — re-run the suite on your box before capacity planning.
+Absolute RPS is machine-specific (loopback, AWS EC2). Use **relative rankings on identical hardware** — re-run the suite on your box before capacity planning.
 
 </details>
+<!-- SYNC:BENCHMARK:END -->
 
 <details>
 <summary><strong>What the harness guarantees</strong></summary>

@@ -155,7 +155,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | Measurement loop, `/proc` metrics, `perf stat`, scenario connection caps, parity checks, provenance | `src/measure/` | `src/__tests__/measure/` |
 | Publishability, `--publish` blockers, regression gates, run comparison | `src/gates/` | `src/__tests__/gates/` |
 | `doctor` diagnosis and live probes | `src/doctor/` | `src/__tests__/doctor/` |
-| AWS runner plan, lifecycle, remote scripts | `src/cloud/` | `src/__tests__/cloud/` |
+| AWS runner plan, lifecycle, remote scripts | `src/cloud/` & [`CLOUD_RUNBOOK.md`](./CLOUD_RUNBOOK.md) | `src/__tests__/cloud/` |
 | Report sections and artifacts, Markdown, CSV, charts, scoreboard, stored-report schema | `src/report/` | `src/__tests__/report/` |
 
 ```bash

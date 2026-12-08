@@ -6,57 +6,40 @@ keywords: [benchmarking, nextrush, performance, rps, throughput, fastify, expres
 
 NextRush is built for production throughput without sacrificing safety. This page is a **performance dashboard** for the last parity-validated suite run — not a wall of anonymous bar charts. Every figure comes from [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) and the same `results.json` you can regenerate yourself.
 
-<Callout type="warn" title="These figures are stale">
-  They come from run `2026-07-31T18-15-15`, recorded before the harness publishability gate was tightened (host load, build freshness and parity are now required evidence). The run has not been repeated under the new gate, so do not cite the ranking. The scoring method has also changed: the harness now reports a geometric-mean throughput ratio to the raw baseline of each runtime with a 95% bootstrap interval, replacing the points total described below. This page will be regenerated from a clean `--publish` run.
+{/* SYNC:BENCHMARK:START */}
+<Callout type="info" title="Latest Cloud Run (2026-12-08T01-16-22 · AWS c8i.4xlarge)">
+  Measured on `Intel(R) Xeon(R) 6975P-C` (16 logical cores, Node v26.12.1, `wrk 4.2.0`). Scoring reports geometric-mean throughput ratio vs Raw Node.js baseline (`1.000`) with 95% bootstrap confidence intervals. NextRush v4, Raw Node.js, Fastify, Hono, and Koa recorded 0 socket timeouts; Express recorded 17 socket timeouts in post-json @ 512 connections.
 </Callout>
 
 <BenchmarkDashboard />
 
 ## How to read the scoreboard
 
-The headline number is **not** “wins every RPS race.” It is a **points total** over like-for-like work:
+The headline number is the **geometric mean throughput ratio** relative to the Raw Node.js baseline (`1.000`) over 6 like-for-like scenarios across 64, 256, and 512 connections:
 
-| Rule | Detail |
-| ---- | ------ |
-| Scored scenarios | 9 like-for-like scenarios (byte-identical responses across frameworks) |
-| Concurrency | Ranked at **64c** and **256c** (1c is a latency probe, not headline) |
-| Points | 6 frameworks → win = 6 pts, last = 1 pt per cell |
-| Max | 9 × 2 × 6 = **108 points** |
-| Excluded | `middleware-stack`, `error-handling`, `static-file` (idiomatic mechanisms) · `large-post` (not measured at headline concurrency) |
+| Rank | Framework | Version | Ratio (vs Raw Node) | 95% CI | Role |
+| ---- | --------- | ------- | ------------------- | ------ | ---- |
+| 🥇 | **Raw Node.js** | `Node v26.12.1` | **1.000** | 1.000–1.000 | baseline |
+| 🥈 | **Fastify** | `5.11.2` | **0.921** | 0.917–0.926 | comparison |
+| 🥉 | **NextRush v4** | `4.2.0 (workspace)` | **0.893** | 0.890–0.897 | target |
+| 4 | **Hono** | `4.13.0` | **0.837** | 0.833–0.840 | comparison |
+| 5 | **Koa** | `3.2.1` | **0.666** | 0.663–0.669 | comparison |
+| 6 | **Express** | `5.2.1` | **0.584** | 0.582–0.586 | comparison |
 
-Raw Node.js is the **zero-framework baseline**. It winning most cells is expected — it is the yardstick, not a product competitor.
+## Summary table @ 512 connections
 
-| Rank | Framework | Score | Scenario wins | Role |
-| ---- | --------- | ----- | ------------- | ---- |
-| 🥇 | **Raw Node.js** | **105.5** / 108 | 18 | baseline |
-| 🥈 | **Fastify** | **90.5** / 108 | 5 | comparison |
-| 🥉 | **NextRush v4** | **68.1** / 108 | 0 | target |
-| 4 | Hono | 60.1 / 108 | 0 | comparison |
-| 5 | Koa | 34.0 / 108 | 0 | comparison |
-| 6 | Express | 20.0 / 108 | 0 | comparison |
-
-### Story in one paragraph
-
-NextRush sits **consistently mid-pack of modern frameworks**: above Hono/Koa/Express, behind Fastify and the raw baseline. On serialization-heavy routes it reaches **~90–92% of baseline**. The main relative gap is **POST JSON (75%)**, where parsers do unequal safety work. Several NextRush ↔ Fastify / Hono orderings fall **inside measurement noise** and are scored as ties — treat those as “too close to call,” not marketing wins.
-
-## Summary table @ 256 connections
-
-Requests per second (mean of 6 runs). **Bold** = fastest in row. `†` = idiomatic (not in headline score).
+Requests per second (mean of 6 runs). **Bold** = fastest framework in row. `†` = idiomatic (not in headline score).
 
 | Scenario | Raw Node | NextRush v4 | Fastify | Hono | Koa | Express |
 | -------- | -------- | ----------- | ------- | ---- | --- | ------- |
-| Hello World | **35,503** | 31,343 | 32,703 | 31,073 | 24,779 | 22,508 |
-| JSON Serialization | **34,466** | 31,242 | 33,570 | 29,515 | 24,224 | 22,567 |
-| Route Parameters | **33,672** | 28,847 | 30,743 | 27,911 | 23,217 | 20,889 |
-| Query Strings | **27,786** | 24,652 | 26,452 | 23,542 | 19,530 | 18,395 |
-| POST JSON | **25,420** | 19,144 | 20,508 | 19,953 | 16,132 | 15,617 |
-| Deep Route | **32,669** | 28,637 | 30,776 | 28,521 | 22,844 | 21,332 |
-| Large JSON | **22,589** | 20,717 | 21,748 | 19,416 | 17,209 | 15,558 |
-| Empty Response | **44,818** | 35,778 | 39,782 | 35,714 | 30,077 | 32,730 |
-| Send Object | **35,329** | 31,751 | 31,456 | 29,849 | 24,201 | 21,570 |
-| Middleware Stack † | **30,749** | 24,188 | 30,527 | 24,273 | 21,964 | 20,180 |
-| Error Handling † | **24,971** | 19,409 | 21,534 | 20,457 | 16,763 | 15,474 |
-| Static File † | **14,759** | 9,238 | 11,000 | 7,922 | 6,556 | 10,996 |
+| Hello World | **116,308** | 106,491 | **113,473** | 105,185 | 81,934 | 70,802 |
+| JSON Serialization | **114,982** | 104,921 | **108,454** | 103,230 | 79,938 | 69,343 |
+| Route Parameters | **110,743** | 97,257 | **106,560** | 89,200 | 75,653 | 64,718 |
+| Query Strings | **83,260** | 76,586 | **80,527** | 76,187 | 62,277 | 55,040 |
+| POST JSON | **82,168** | **70,547** | 67,096 | 67,271 | 52,587 | 48,617 |
+| Middleware Stack † | **101,047** | 93,018 | **95,407** | 70,645 | 71,511 | 62,660 |
+| High Params (8) | **111,868** | 98,147 | **101,073** | 82,335 | 72,505 | 65,220 |
+{/* SYNC:BENCHMARK:END */}
 
 NextRush **vs baseline** (like-for-like only): Hello 88% · JSON 91% · Params 86% · Query 89% · POST 75% · Deep 88% · Large JSON **92%** · Empty 80% · Send Object 90%.
 

@@ -23,6 +23,8 @@
     "format": "bun fmt --ignore-pattern 'apps/benchmark/suites/alloc/params-shape-gate.mjs' --ignore-pattern 'pnpm-lock.yaml'",
     "format:check": "bun fmt --check --ignore-pattern 'apps/benchmark/suites/alloc/params-shape-gate.mjs' --ignore-pattern 'pnpm-lock.yaml'",
     "docs:validate": "pnpm --filter website docs:verify",
+    "docs:sync": "bun scripts/sync-docs.ts",
+    "docs:sync:check": "bun scripts/sync-docs.ts --check",
     "validate:bins": "bun scripts/validate-bins.ts",
     "validate:esm-only": "bun scripts/validate-esm-only.ts",
     "validate:manifest-composition": "bun scripts/validate-manifest-composition.ts",

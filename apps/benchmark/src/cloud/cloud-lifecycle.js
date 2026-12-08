@@ -131,7 +131,7 @@ export async function bringUp(aws, plan, { imageId, keyFile, sleep, rootGb = 30 
   try {
     const vpc = (await aws(['ec2', 'create-vpc', '--cidr-block', '10.77.0.0/16', '--tag-specifications', tagSpec('vpc', tags)])).Vpc.VpcId;
     const subnet = (
-      await aws(['ec2', 'create-subnet', '--vpc-id', vpc, '--cidr-block', '10.77.1.0/24', '--tag-specifications', tagSpec('subnet', tags)])
+      await aws(['ec2', 'create-subnet', '--vpc-id', vpc, '--cidr-block', '10.77.1.0/24', '--availability-zone', `${plan.region}a`, '--tag-specifications', tagSpec('subnet', tags)])
     ).Subnet.SubnetId;
     await aws(['ec2', 'modify-subnet-attribute', '--subnet-id', subnet, '--map-public-ip-on-launch']);
 

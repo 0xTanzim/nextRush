@@ -90,8 +90,59 @@ test('setupScript installs AWS CLI v2 and buildAndRunScript uploads to S3 on EXI
     s3Region: 'ap-southeast-1',
     autoShutdown: true,
   });
-  assert.match(runSh, /trap finalize EXIT/);
+  assert.match(runSh, /trap finalize EXIT INT TERM/);
+  assert.match(runSh, /bash "\$HOME\/setup\.sh"/);
+  assert.match(runSh, /Host load1m=/);
+  assert.match(runSh, /upload_progress/);
   assert.match(runSh, /aws s3 sync "\$HOME\/nextrush\/apps\/benchmark\/results" "\$S3_URI\/results"/);
   assert.match(runSh, /if upload_to_s3; then[\s\S]*sudo shutdown -h \+1/);
   assert.match(runSh, /WARNING: S3 upload failed; keeping instance until TTL expiry/);
+  assert.match(setup, /DPkg::Lock::Timeout=180/);
+  assert.match(setup, /Acquire::Retries=5/);
+  assert.match(setup, /archive\.ubuntu\.com/);
+  assert.match(setup, /--allow-scripts=pnpm pnpm@/);
+  assert.doesNotMatch(setup, /wrk --version \| head -1/);
+
+  const gated = buildAndRunScript({
+    benchArgs: '--profile full --suite core --publish',
+    runId: 'nb-smoke-gate',
+    s3Bucket: 'nextrush-bench-834296118359-ap-southeast-1',
+    s3Region: 'ap-southeast-1',
+    smokeFirst: true,
+  });
+  assert.match(gated, /STAGE="smoke_gate"/);
+  assert.match(gated, /--frameworks nextrush-v4 --scenario hello-world --time 2s --runs 1 --connections 16 --no-pin/);
+  assert.ok(gated.indexOf('STAGE="smoke_gate"') < gated.indexOf('STAGE="benchmark"'));
+});
+
+test('setupScript version banner survives wrk exiting with status 1 under set -euo pipefail', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, chmodSync, writeFileSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+
+  const dir = mkdtempSync(join(tmpdir(), 'wrk-exit1-'));
+  try {
+    const stub = (name, script) => {
+      const p = join(dir, name);
+      writeFileSync(p, `#!/bin/bash\n${script}\n`);
+      chmodSync(p, 0o755);
+    };
+    stub('node', 'echo "v26.12.1"');
+    stub('bun', 'echo "1.4.5"');
+    stub('pnpm', 'echo "12.23.0"');
+    stub('wrk', 'echo "wrk 4.2.0 [epoll]"; echo "Usage: wrk"; exit 1');
+
+    const snippet = setupScript().split('\n').slice(-4).join('\n');
+    const out = execFileSync('bash', ['-euo', 'pipefail', '-c', snippet], {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+      encoding: 'utf8',
+    });
+    assert.match(out, /v26\.12\.1/);
+    assert.match(out, /1\.4\.5/);
+    assert.match(out, /wrk 4\.2\.0 \[epoll\]/);
+    assert.match(out, /12\.23\.0/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
