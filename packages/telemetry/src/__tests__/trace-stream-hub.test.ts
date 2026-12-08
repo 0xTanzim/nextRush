@@ -187,13 +187,23 @@ describe('trace stream endpoint security', () => {
     const numericChunk = await readFirstChunk(numericStream);
     expect(numericChunk).toContain('data: ');
 
+    expect(numericChunk).toContain('"name":"r1"');
+    expect(numericChunk).not.toContain('"name":"r0"');
+
     const asArray = fakeCtx({ query: { replay: ['1'] } });
     await hub.handler({ environment: 'test' })(asArray.ctx);
-    expect(asArray.stream()).toBeDefined();
+    const arrayStream = asArray.stream();
+    if (arrayStream === undefined) throw new Error('expected a trace stream');
+    const arrayChunk = await readFirstChunk(arrayStream);
+    expect(arrayChunk).toContain('"name":"r2"');
+    expect(arrayChunk).not.toContain('"name":"r1"');
 
     const absent = fakeCtx();
     await hub.handler({ environment: 'test' })(absent.ctx);
-    expect(absent.stream()).toBeDefined();
+    const absentStream = absent.stream();
+    if (absentStream === undefined) throw new Error('expected a trace stream');
+    const absentChunk = await readFirstChunk(absentStream);
+    expect(absentChunk).toContain('"name":"r0"');
     hub.closeAll();
   });
 

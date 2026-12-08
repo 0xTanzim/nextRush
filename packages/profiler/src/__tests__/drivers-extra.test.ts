@@ -98,10 +98,11 @@ describe('node v8 driver', () => {
     expect(summary.eventLoopDelayMs).toBeUndefined();
 
     const markdown = await driver.captureCpuProfile({ durationMs: 1, format: 'markdown' });
-    expect(markdown.markdown).toBeDefined();
+    expect(markdown.markdown).toContain('# NextRush CPU Profile');
+    expect(markdown.markdown).toContain('(none)');
 
     const cpuprofile = await driver.captureCpuProfile({ durationMs: 1, format: 'cpuprofile' });
-    expect(cpuprofile.profile).toBeDefined();
+    expect(cpuprofile.profile).toEqual(EMPTY_PROFILE);
   });
 
   it('disconnects even when disabling the profiler fails', async () => {

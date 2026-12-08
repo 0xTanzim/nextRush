@@ -699,20 +699,24 @@ describe('telemetry endpoint mount matrix', () => {
 
 describe('endpoint auth and metrics handler contract', () => {
   it('assertEndpointAuth refuses to mount unprotected endpoints in production', () => {
-    expect(() =>{  assertEndpointAuth('/_nextrush/metrics', { environment: 'production' }); }).toThrow(
-      /cannot be mounted in production/,
-    );
-    expect(() =>{ 
-      assertEndpointAuth('/_nextrush/metrics', { environment: 'production', authorize: () => true }); },
-    ).not.toThrow();
-    expect(() =>{ 
+    expect(() => {
+      assertEndpointAuth('/_nextrush/metrics', { environment: 'production' });
+    }).toThrow(/cannot be mounted in production/);
+    expect(() => {
+      assertEndpointAuth('/_nextrush/metrics', { environment: 'production', authorize: () => true });
+    }).not.toThrow();
+    expect(() => {
       assertEndpointAuth('/_nextrush/metrics', {
         environment: 'production',
         allowUnauthenticatedInProduction: true,
-      }); },
-    ).not.toThrow();
-    expect(() =>{  assertEndpointAuth('/_nextrush/metrics', { environment: 'test' }); }).not.toThrow();
-    expect(() =>{  assertEndpointAuth('/_nextrush/metrics', undefined); }).not.toThrow();
+      });
+    }).not.toThrow();
+    expect(() => {
+      assertEndpointAuth('/_nextrush/metrics', { environment: 'test' });
+    }).not.toThrow();
+    expect(() => {
+      assertEndpointAuth('/_nextrush/metrics', undefined);
+    }).not.toThrow();
   });
 
   it('createMetricsHandler serves prometheus, openmetrics and json with auth', async () => {
