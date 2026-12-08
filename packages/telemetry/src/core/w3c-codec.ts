@@ -65,9 +65,7 @@ function formatBytesFallback(buf: Uint8Array, start: number, byteLength: number)
 }
 
 function ensurePoolBytes(byteLength: number): number {
-  const hasCrypto =
-    typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function';
-  if (!hasCrypto || byteLength > CSPRNG_POOL_BYTES) {
+  if (byteLength > CSPRNG_POOL_BYTES) {
     return -1;
   }
   const alignMask = byteLength === 16 ? 15 : byteLength === 8 ? 7 : 0;
@@ -200,13 +198,7 @@ export function randomHexBytes(byteLength: number): string {
   }
 
   const bytes = new Uint8Array(byteLength);
-  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < byteLength; i++) {
-      bytes[i] = (Math.random() * 256) | 0;
-    }
-  }
+  globalThis.crypto.getRandomValues(bytes);
   let allZero = true;
   for (let i = 0; i < byteLength; i++) {
     if (bytes[i]! !== 0) {
