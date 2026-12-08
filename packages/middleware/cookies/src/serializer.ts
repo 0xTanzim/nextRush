@@ -61,10 +61,10 @@ function needsUriEncode(val: string): boolean {
  * ```
  */
 export function serializeCookie(name: string, value: string, options: CookieOptions = {}): string {
-  const httpOnly = options.httpOnly !== undefined ? options.httpOnly : true;
-  const sameSite = options.sameSite !== undefined ? options.sameSite : 'lax';
-  const path = options.path !== undefined ? options.path : '/';
-  const secure = options.secure !== undefined ? options.secure : 'auto';
+  const httpOnly = options.httpOnly ?? true;
+  const sameSite = options.sameSite ?? 'lax';
+  const path = options.path ?? '/';
+  const secure = options.secure ?? 'auto';
 
   if (!isValidCookieName(name)) {
     throw new SecurityError(
@@ -119,11 +119,7 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
     cookie += '; Secure';
   }
 
-  // SameSite (checked for presence, not truthiness — `sameSite: false` is a
-  // legitimate value meaning "alias for None" and must not be dropped).
-  if (sameSite !== undefined) {
-    cookie += `; SameSite=${normalizeSameSite(sameSite)}`;
-  }
+  cookie += `; SameSite=${normalizeSameSite(sameSite)}`;
 
   if (options.priority) {
     const priority =
@@ -198,7 +194,7 @@ export function createDeleteCookie(
 
   const isHostPrefix = name.startsWith(COOKIE_PREFIXES.HOST);
   const requiresSecure = isHostPrefix || name.startsWith(COOKIE_PREFIXES.SECURE);
-  const path = isHostPrefix ? '/' : (options.path !== undefined ? options.path : '/');
+  const path = isHostPrefix ? '/' : (options.path ?? '/');
   const domain = isHostPrefix ? undefined : options.domain;
 
   const checkOpts: CookieOptions = { domain, path, secure: requiresSecure };

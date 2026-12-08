@@ -312,9 +312,8 @@ export function mapTelemetrySnapshotToMetricBatchIR(
   const tierCount = tierNames.length;
 
   const explicitBoundsSec: number[] = [];
-  for (let i = 0; i < snapshot.bucketBoundsMs.length; i++) {
-    const b = snapshot.bucketBoundsMs[i];
-    if (b !== undefined && Number.isFinite(b)) {
+  for (const b of snapshot.bucketBoundsMs) {
+    if (Number.isFinite(b)) {
       explicitBoundsSec.push(b / 1000);
     }
   }

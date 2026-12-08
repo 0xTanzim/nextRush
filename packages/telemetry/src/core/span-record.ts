@@ -47,7 +47,10 @@ function safeToString(err: unknown): string {
   if (err === null) return 'null';
   if (err === undefined) return 'undefined';
   try {
-    return String(err);
+    if (typeof err === 'object') return Object.prototype.toString.call(err);
+    if (typeof err === 'number' || typeof err === 'boolean' || typeof err === 'bigint') return String(err);
+    if (typeof err === 'function') return Function.prototype.toString.call(err);
+    return '[object]';
   } catch {
     return '[Unprintable thrown value]';
   }
@@ -96,7 +99,7 @@ export function unwrapErrorChain(root: unknown, maxDepth = 5): readonly Error[] 
   const cap = Math.max(1, Math.min(maxDepth, 16));
   const seen = new Set<unknown>();
   const out: Error[] = [];
-  const queue: Array<{ readonly node: unknown; readonly depth: number }> = [{ node: root, depth: 0 }];
+  const queue: { readonly node: unknown; readonly depth: number }[] = [{ node: root, depth: 0 }];
 
   while (queue.length > 0 && out.length < 16) {
     const current = queue.shift()!;
@@ -142,6 +145,7 @@ export interface ActiveSpanContextRef {
   readonly traceState?: string;
   readonly activeSpanIds?: string[];
   readonly observeHandle?: unknown;
+  readonly requestSeqId?: number;
 }
 
 export type CpuTimeReader = () => number | undefined;
@@ -281,11 +285,10 @@ export function executeWithSpanSync<T>(
   }
   const useClsFrame = runtime.runWithActiveSpan !== undefined && sampled;
   const parentSpanId =
-    ambientParent?.spanId !== undefined
-      ? ambientParent.spanId
-      : activeStack !== undefined && activeStack.length > 0
-        ? activeStack[activeStack.length - 1]
-        : ctxParent?.spanId;
+    ambientParent?.spanId ??
+    (activeStack !== undefined && activeStack.length > 0
+      ? activeStack[activeStack.length - 1]
+      : ctxParent?.spanId);
 
   const startMono = runtime.nowMs();
   const startWall = Date.now();
@@ -365,8 +368,7 @@ export function executeWithSpanSync<T>(
       setBoundedAttr('exception.message', safePrimaryMsg);
 
       const chain = unwrapErrorChain(err, 5);
-      for (let i = 0; i < chain.length; i++) {
-        const node = chain[i]!;
+      for (const node of chain) {
         const safeMsg = runtime.redactor ? scrubSecretString(node.message) : node.message;
         const safeStack =
           node.stack !== undefined
@@ -438,7 +440,7 @@ export function executeWithSpanSync<T>(
   const runBody = (): T => fn(span);
   try {
     const result =
-      useClsFrame && runtime.runWithActiveSpan !== undefined
+      useClsFrame
         ? runtime.runWithActiveSpan(
             {
               traceId,

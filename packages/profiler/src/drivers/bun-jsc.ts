@@ -139,7 +139,7 @@ export function createBunJscDriver(runtime: string, deps: BunJscDriverDeps = {})
         jsc = await loadJsc();
       } catch (err) {
         const errorCode =
-          typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code: unknown }).code === 'string'
+          typeof err === 'object' && err !== null && 'code' in err && typeof (err).code === 'string'
             ? (err as { code: string }).code
             : undefined;
         return {
@@ -210,7 +210,7 @@ export function createBunJscDriver(runtime: string, deps: BunJscDriverDeps = {})
         };
       } catch (err) {
         const errorCode =
-          typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code: unknown }).code === 'string'
+          typeof err === 'object' && err !== null && 'code' in err && typeof (err).code === 'string'
             ? (err as { code: string }).code
             : undefined;
         return {

@@ -124,7 +124,8 @@ export function createTraceStreamHub(options: TraceStreamOptions = {}): TraceStr
   const redactor = options.redactor;
   const encoder = new TextEncoder();
 
-  const ringBuf: (SpanExportRecord | undefined)[] = ringSize > 0 ? new Array(ringSize) : [];
+  const ringBuf: (SpanExportRecord | undefined)[] =
+    ringSize > 0 ? new Array<SpanExportRecord | undefined>(ringSize) : [];
   let ringHead = 0;
   let ringCount = 0;
 

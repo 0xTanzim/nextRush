@@ -44,12 +44,14 @@ abstract class BaseWriter<T> {
     let completed = false;
     let bodyError: unknown;
     let hasBodyError = false;
+    let cleanupError: unknown;
+    let hasCleanupError = false;
     try {
       for (;;) {
         const result: IteratorResult<unknown> = await iterator.next();
         if (result.done) {
           completed = true;
-          return;
+          break;
         }
         const p = this.write(this.mapChunk(result.value));
         if (p !== RESOLVED_VOID) await p;
@@ -58,8 +60,6 @@ abstract class BaseWriter<T> {
       bodyError = err;
       hasBodyError = true;
     } finally {
-      let cleanupError: unknown;
-      let hasCleanupError = false;
       if (completed) {
         try {
           await this.onEnd();
@@ -80,15 +80,15 @@ abstract class BaseWriter<T> {
           }
         }
       }
-      if (hasBodyError) {
-        if (hasCleanupError) {
-          throw new SuppressedError(cleanupError, bodyError, 'Stream cleanup failed after body error');
-        }
-        throw bodyError;
-      }
+    }
+    if (hasBodyError) {
       if (hasCleanupError) {
-        throw cleanupError;
+        throw new SuppressedError(cleanupError, bodyError, 'Stream cleanup failed after body error');
       }
+      throw bodyError;
+    }
+    if (hasCleanupError) {
+      throw cleanupError;
     }
   }
 }

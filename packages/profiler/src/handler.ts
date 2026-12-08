@@ -10,10 +10,8 @@ import {
 
 function isProductionEnv(explicitEnvironment?: string): boolean {
   const env =
-    explicitEnvironment !== undefined
-      ? explicitEnvironment
-      : (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
-          ?.NODE_ENV;
+    explicitEnvironment ??
+    (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.NODE_ENV;
   return env !== 'development' && env !== 'test';
 }
 
@@ -44,7 +42,7 @@ async function extractRequestParams(ctx: Context): Promise<ExtractParamsResult> 
 
   let body: unknown;
   try {
-    body = await ctx.readBody<unknown>();
+    body = await ctx.readBody();
   } catch (err) {
     return {
       ok: false,

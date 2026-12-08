@@ -22,8 +22,8 @@ export function toBase64Url(bytes: Uint8Array): string {
     return (bytes as Base64Uint8Array).toBase64!({ alphabet: 'base64url', omitPadding: true });
   }
   let bin = '';
-  for (let i = 0; i < bytes.length; i++) {
-    bin += String.fromCharCode(bytes[i]!);
+  for (const byte of bytes) {
+    bin += String.fromCharCode(byte);
   }
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }

@@ -167,7 +167,9 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
             waitUntil: (p: Promise<unknown>) => {
               try {
                 after(() => p.then(() => undefined));
-              } catch {}
+              } catch (err) {
+                void err;
+              }
             },
           }
         : undefined;

@@ -119,9 +119,9 @@ function ensureClsStoreLoaded(): void {
   if (!canAttemptClsLoad()) return;
   const clsPkgName = '@nextrush/cls';
   void import(clsPkgName)
-    .then((mod: { createClsStore?: <T extends Record<string, unknown>>(opts?: { keys?: readonly (keyof T)[] }) => { get(k: 'activeSpan'): ActiveSpanContextRef | undefined; run<R>(v: { activeSpan: ActiveSpanContextRef }, fn: () => R): R } }) => {
+    .then((mod: { createClsStore?: (opts?: { keys?: readonly string[] }) => { get(k: 'activeSpan'): ActiveSpanContextRef | undefined; run<R>(v: { activeSpan: ActiveSpanContextRef }, fn: () => R): R } }) => {
       if (typeof mod.createClsStore === 'function') {
-        const store = mod.createClsStore<{ activeSpan: ActiveSpanContextRef }>({ keys: ['activeSpan'] });
+        const store = mod.createClsStore({ keys: ['activeSpan'] });
         sampledClsStore = {
           get: () => store.get('activeSpan'),
           run: (value, fn) => store.run({ activeSpan: value }, fn),
@@ -456,9 +456,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   const startMonoMs = monotonicNowMs();
   let clockClamped: boolean | undefined;
   const getClockClamped = (): boolean => {
-    if (clockClamped === undefined) {
-      clockClamped = detectClockClamped();
-    }
+    clockClamped ??= detectClockClamped();
     return clockClamped;
   };
   let inFlight = 0;
@@ -488,7 +486,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
   const emitSpan = (span: ReturnType<typeof buildSpanRecord>, localTraceKey?: string): void => {
     if (replayEnabled || traceStream.clientCount > 0) {
-      traceStream.push(span, true, localTraceKey || undefined);
+      traceStream.push(span, true, localTraceKey === '' ? undefined : localTraceKey);
     }
     for (const sink of sinks) {
       try {
@@ -556,8 +554,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   const buildExceptionEvents = (error: unknown, timeMs: number): SpanEventRecord[] => {
     const chain = unwrapErrorChain(error, 5);
     const events: SpanEventRecord[] = [];
-    for (let i = 0; i < chain.length; i++) {
-      const node = chain[i]!;
+    for (const node of chain) {
       const described = describeThrown(node);
       events.push({
         name: 'exception',
@@ -845,7 +842,9 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           ...(baggage !== undefined ? { baggage } : {}),
         };
       }
-      setTraceContext(ctx, traceCtx);
+      if (traceCtx !== UNTRACEABLE_SENTINEL) {
+        setTraceContext(ctx, traceCtx);
+      }
 
       if (exposeTraceIdHeader && !ignored) {
         ctx.set('X-Trace-Id', traceCtx.traceId);
@@ -1438,10 +1437,10 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       for (const sink of sinks) {
         if (typeof sink.shutdown === 'function') {
           let timer: ReturnType<typeof setTimeout> | undefined;
-          let timedOut = false;
+          const timeoutState = { fired: false };
           const timeoutPromise = new Promise<void>((resolve) => {
             timer = setTimeout(() => {
-              timedOut = true;
+              timeoutState.fired = true;
               resolve();
             }, 2500);
             if (typeof timer === 'object' && typeof (timer as { unref?: () => void }).unref === 'function') {
@@ -1450,7 +1449,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           });
           try {
             await Promise.race([Promise.resolve().then(() => sink.shutdown?.(2500)), timeoutPromise]);
-            if (timedOut && !isProd) {
+            if (timeoutState.fired && !isProd) {
               console.warn(`[TELEMETRY_SINK_SHUTDOWN_TIMEOUT] Sink "${sink.id ?? 'anonymous'}" timed out during shutdown.`);
             }
           } catch (err) {
@@ -1472,7 +1471,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   };
 
   const resolveActiveToken = (traceId?: string): RequestToken | undefined => {
-    const active = sampledClsStore?.get() as (ActiveSpanContextRef & { requestSeqId?: number }) | undefined;
+    const active = sampledClsStore?.get();
     if (active?.requestSeqId !== undefined) {
       return activeTokensBySeq.get(active.requestSeqId);
     }
@@ -1500,7 +1499,8 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         trackChildSpan(activeTok, span.name, undefined, span.durationMs, span.kind);
       }
       if (replayEnabled || traceStream.clientCount > 0) {
-        traceStream.push(span, true, activeTok?.localTraceKey || undefined);
+        const localKey = activeTok?.localTraceKey;
+        traceStream.push(span, true, localKey === '' ? undefined : localKey);
       }
     },
     onDrop: () => {
@@ -1617,8 +1617,8 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           for (let s = 0; s < STATUS_CLASSES.length; s++) {
             const slot = slotIndexFor(routeId, s, t);
             const list = bank.getExemplarsForSlot(slot);
-            for (let i = 0; i < list.length; i++) {
-              out.push(list[i]!);
+            for (const item of list) {
+              out.push(item);
             }
           }
         }

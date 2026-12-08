@@ -163,7 +163,9 @@ export class BunContext extends WebContextBase {
         }
         try {
           ctrl?.close();
-        } catch {}
+        } catch (err) {
+          void err;
+        }
         resolveFinish?.();
       },
       error: (err: unknown): void => {
@@ -175,7 +177,9 @@ export class BunContext extends WebContextBase {
         }
         try {
           ctrl?.close(err);
-        } catch {}
+        } catch (err) {
+          void err;
+        }
         resolveFinish?.();
       },
       drive: async (run: () => Promise<void>, onCancel: () => void): Promise<void> => {

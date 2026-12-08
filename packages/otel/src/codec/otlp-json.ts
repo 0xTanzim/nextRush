@@ -486,15 +486,15 @@ export const otlpJsonCodec: TelemetryWireCodec = {
 
   decodeTraces(bytes: Uint8Array): SpanBatchIR {
     const parsed = JSON.parse(TEXT_DECODER.decode(bytes)) as {
-      resourceSpans?: Array<{
+      resourceSpans?: {
         resource?: Record<string, unknown>;
         schemaUrl?: string;
-        scopeSpans?: Array<{
+        scopeSpans?: {
           scope?: Record<string, unknown>;
           schemaUrl?: string;
-          spans?: Array<Record<string, unknown>>;
-        }>;
-      }>;
+          spans?: Record<string, unknown>[];
+        }[];
+      }[];
     };
     const rs = parsed.resourceSpans?.[0];
     const ss = rs?.scopeSpans?.[0];
@@ -504,7 +504,7 @@ export const otlpJsonCodec: TelemetryWireCodec = {
         ? s.events.map((ev) => {
             const e = ev as Record<string, unknown>;
             return {
-              name: String(e.name ?? ''),
+              name: typeof e.name === 'string' ? e.name : '',
               timeUnixNano: toBigInt(e.timeUnixNano),
               attributes: decodeKeyValuesJson(e.attributes),
             };
@@ -514,19 +514,19 @@ export const otlpJsonCodec: TelemetryWireCodec = {
         ? s.links.map((lk) => {
             const l = lk as Record<string, unknown>;
             return {
-              traceId: String(l.traceId ?? ''),
-              spanId: String(l.spanId ?? ''),
+              traceId: typeof l.traceId === 'string' ? l.traceId : '',
+              spanId: typeof l.spanId === 'string' ? l.spanId : '',
               ...(typeof l.traceState === 'string' ? { traceState: l.traceState } : {}),
               attributes: decodeKeyValuesJson(l.attributes),
             };
           })
         : undefined;
       return {
-        traceId: String(s.traceId ?? ''),
-        spanId: String(s.spanId ?? ''),
+        traceId: typeof s.traceId === 'string' ? s.traceId : '',
+        spanId: typeof s.spanId === 'string' ? s.spanId : '',
         ...(typeof s.parentSpanId === 'string' ? { parentSpanId: s.parentSpanId } : {}),
         ...(typeof s.traceState === 'string' ? { traceState: s.traceState } : {}),
-        name: String(s.name ?? ''),
+        name: typeof s.name === 'string' ? s.name : '',
         kind: NUM_SPAN_KIND[Number(s.kind ?? 1)] ?? 'INTERNAL',
         startTimeUnixNano: toBigInt(s.startTimeUnixNano),
         endTimeUnixNano: toBigInt(s.endTimeUnixNano),
@@ -534,7 +534,7 @@ export const otlpJsonCodec: TelemetryWireCodec = {
         ...(events !== undefined && events.length > 0 ? { events } : {}),
         ...(links !== undefined && links.length > 0 ? { links } : {}),
         status: {
-          code: NUM_SPAN_STATUS[Number(statusObj.code ?? 0)] ?? 'UNSET',
+          code: NUM_SPAN_STATUS[statusObj.code ?? 0] ?? 'UNSET',
           ...(typeof statusObj.message === 'string' ? { message: statusObj.message } : {}),
         },
         ...(typeof s.droppedAttributesCount === 'number' ? { droppedAttributesCount: s.droppedAttributesCount } : {}),
@@ -550,26 +550,26 @@ export const otlpJsonCodec: TelemetryWireCodec = {
 
   decodeMetrics(bytes: Uint8Array): MetricBatchIR {
     const parsed = JSON.parse(TEXT_DECODER.decode(bytes)) as {
-      resourceMetrics?: Array<{
+      resourceMetrics?: {
         resource?: Record<string, unknown>;
         schemaUrl?: string;
-        scopeMetrics?: Array<{
+        scopeMetrics?: {
           scope?: Record<string, unknown>;
           schemaUrl?: string;
-          metrics?: Array<Record<string, unknown>>;
-        }>;
-      }>;
+          metrics?: Record<string, unknown>[];
+        }[];
+      }[];
     };
     const rm = parsed.resourceMetrics?.[0];
     const sm = rm?.scopeMetrics?.[0];
     const metrics: MetricIR[] = (sm?.metrics ?? []).map((m) => {
       const base = {
-        name: String(m.name ?? ''),
+        name: typeof m.name === 'string' ? m.name : '',
         ...(typeof m.description === 'string' ? { description: m.description } : {}),
         ...(typeof m.unit === 'string' ? { unit: m.unit } : {}),
       };
       if (m.gauge !== undefined && typeof m.gauge === 'object' && m.gauge !== null) {
-        const g = m.gauge as { dataPoints?: Array<Record<string, unknown>> };
+        const g = m.gauge as { dataPoints?: Record<string, unknown>[] };
         return {
           ...base,
           type: 'gauge' as const,
@@ -578,7 +578,7 @@ export const otlpJsonCodec: TelemetryWireCodec = {
       }
       if (m.sum !== undefined && typeof m.sum === 'object' && m.sum !== null) {
         const s = m.sum as {
-          dataPoints?: Array<Record<string, unknown>>;
+          dataPoints?: Record<string, unknown>[];
           aggregationTemporality?: unknown;
           isMonotonic?: boolean;
         };
@@ -591,7 +591,7 @@ export const otlpJsonCodec: TelemetryWireCodec = {
         };
       }
       const h = (m.histogram ?? {}) as {
-        dataPoints?: Array<Record<string, unknown>>;
+        dataPoints?: Record<string, unknown>[];
         aggregationTemporality?: unknown;
       };
       return {
@@ -610,15 +610,15 @@ export const otlpJsonCodec: TelemetryWireCodec = {
 
   decodeLogs(bytes: Uint8Array): LogBatchIR {
     const parsed = JSON.parse(TEXT_DECODER.decode(bytes)) as {
-      resourceLogs?: Array<{
+      resourceLogs?: {
         resource?: Record<string, unknown>;
         schemaUrl?: string;
-        scopeLogs?: Array<{
+        scopeLogs?: {
           scope?: Record<string, unknown>;
           schemaUrl?: string;
-          logRecords?: Array<Record<string, unknown>>;
-        }>;
-      }>;
+          logRecords?: Record<string, unknown>[];
+        }[];
+      }[];
     };
     const rl = parsed.resourceLogs?.[0];
     const sl = rl?.scopeLogs?.[0];
@@ -640,15 +640,15 @@ export const otlpJsonCodec: TelemetryWireCodec = {
 
   decodeProfiles(bytes: Uint8Array): ProfileBatchIR {
     const parsed = JSON.parse(TEXT_DECODER.decode(bytes)) as {
-      resourceProfiles?: Array<{
+      resourceProfiles?: {
         resource?: Record<string, unknown>;
         schemaUrl?: string;
-        scopeProfiles?: Array<{
+        scopeProfiles?: {
           scope?: Record<string, unknown>;
           schemaUrl?: string;
-          profiles?: Array<Record<string, unknown>>;
-        }>;
-      }>;
+          profiles?: Record<string, unknown>[];
+        }[];
+      }[];
     };
     const rp = parsed.resourceProfiles?.[0];
     const sp = rp?.scopeProfiles?.[0];

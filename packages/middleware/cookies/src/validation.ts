@@ -231,10 +231,15 @@ export function sanitizeCookieValue(value: string): string {
   for (let i = 0; i < len; i++) {
     const code = value.charCodeAt(i);
     if (code <= 0x1f || code === 0x7f || code === 0x25) {
-      return value
+      const withoutCrlf = value
         .replace(/\r\n|\r|\n/g, '')
-        .replace(/%0[dD]%0[aA]|%0[dD]|%0[aA]/g, '')
-        .replace(/[\x00-\x1F\x7F]/g, '');
+        .replace(/%0[dD]%0[aA]|%0[dD]|%0[aA]/g, '');
+      let sanitized = '';
+      for (let j = 0; j < withoutCrlf.length; j++) {
+        const c = withoutCrlf.charCodeAt(j);
+        if (c > 0x1f && c !== 0x7f) sanitized += withoutCrlf.charAt(j);
+      }
+      return sanitized;
     }
   }
 

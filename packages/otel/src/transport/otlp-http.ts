@@ -215,8 +215,8 @@ function parsePartialSuccess(text: string): PartialSuccessSummary | undefined {
         errorMessage?: string;
       };
     };
-    const ps = parsed?.partialSuccess;
-    if (ps === undefined || typeof ps !== 'object' || ps === null) return undefined;
+    const ps = parsed.partialSuccess;
+    if (ps === undefined || typeof ps !== 'object') return undefined;
     const rejectedSpans = ps.rejectedSpans !== undefined ? Number(ps.rejectedSpans) : 0;
     const rejectedLogs = ps.rejectedLogs !== undefined ? Number(ps.rejectedLogs) : 0;
     const rejectedDataPoints = ps.rejectedDataPoints !== undefined ? Number(ps.rejectedDataPoints) : 0;
@@ -234,7 +234,8 @@ function parsePartialSuccess(text: string): PartialSuccessSummary | undefined {
         ...(errorMessage !== undefined ? { errorMessage } : {}),
       };
     }
-  } catch {
+  } catch (err) {
+    void err;
   }
   return undefined;
 }
@@ -310,7 +311,8 @@ export function createOtlpHttpTransport(
 
       try {
         await res.body?.cancel();
-      } catch {
+      } catch (err) {
+        void err;
       }
 
       return {

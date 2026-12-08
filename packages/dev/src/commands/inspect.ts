@@ -114,7 +114,7 @@ async function tryBootstrapModuleClass(
       ]);
       app = corePkg.createApp({ router: routerPkg.createRouter() });
     } catch {
-      app = { route() {} };
+      app = { route() { return undefined; } };
     }
   }
   return await classPkg.registerModuleAsync(app, candidate);
@@ -179,7 +179,9 @@ function renderMermaid(inspection: InspectionPayload): string {
 
 export async function runInspect(
   options: InspectCliOptions,
-  write: (text: string) => void = (t) => console.log(t),
+  write: (text: string) => void = (t) => {
+    console.log(t);
+  },
 ): Promise<number> {
   const entryPath = options.entry ?? 'src/index.ts';
   const absPath = resolve(process.cwd(), entryPath);

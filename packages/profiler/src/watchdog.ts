@@ -249,7 +249,7 @@ export function createWatchdog(options: WatchdogOptions = {}): WatchdogInstance 
   const start = (): void => {
     if (timer !== undefined) return;
     timer = setInterval(() => {
-      void recordSample().catch((err) => {
+      void recordSample().catch((err: unknown) => {
         options.onSampleError?.(err);
       });
     }, sampleIntervalMs);

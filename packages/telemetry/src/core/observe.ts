@@ -604,7 +604,8 @@ function isEphemeralIsolate(): boolean {
   }
   try {
     if (g.Deno?.env?.get?.('DENO_DEPLOYMENT_ID')) return true;
-  } catch {
+  } catch (err) {
+    void err;
   }
   if (g.process?.env?.AWS_LAMBDA_FUNCTION_NAME !== undefined || g.process?.env?.VERCEL_REGION !== undefined) {
     return true;
@@ -756,6 +757,7 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
         try {
           listener(record);
         } catch {
+          continue;
         }
       }
     },
@@ -1368,7 +1370,7 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
           ctx: import('@nextrush/types').Context,
           guard?: (c: import('@nextrush/types').Context) => boolean | Promise<boolean>,
         ): Promise<boolean> => {
-          const fn = guard ?? authOpts?.authorize;
+          const fn = guard ?? authOpts.authorize;
           if (fn === undefined) return true;
           const allowed = await fn(ctx);
           if (!allowed) {
@@ -1472,7 +1474,7 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
 
         if (typeof app.post === 'function') {
           const controlGuard =
-            typeof endpointsOpt === 'object' ? endpointsOpt.authorizeControl ?? authOpts?.authorize : authOpts?.authorize;
+            typeof endpointsOpt === 'object' ? endpointsOpt.authorizeControl ?? authOpts.authorize : authOpts.authorize;
           assertEndpointAuth('/_nextrush/control', {
             environment,
             authorize: controlGuard,

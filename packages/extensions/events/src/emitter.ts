@@ -29,9 +29,10 @@ function getObserveHandle(): ObserveTraceHandle | undefined {
   try {
     const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY];
     if (typeof handle === 'object' && handle !== null && typeof (handle as ObserveTraceHandle).trace === 'function') {
-      return handle as ObserveTraceHandle;
+      return handle;
     }
-  } catch {
+  } catch (err) {
+    void err;
   }
   return undefined;
 }
@@ -178,8 +179,7 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
       }
     } else {
       const snapshot = Array.from(directHandlers);
-      for (let i = 0; i < snapshot.length; i++) {
-        const entry = snapshot[i]!;
+      for (const entry of snapshot) {
         if (entry.once) {
           directHandlers.delete(entry);
           if (directHandlers.size === 0) {
@@ -233,7 +233,8 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
       if (this.options.onError) {
         try {
           this.options.onError(err, event);
-        } catch {
+        } catch (err) {
+          void err;
         }
       } else if (
         /* eslint-disable-next-line @typescript-eslint/prefer-optional-chain -- process global may not exist in non-Node environments */
@@ -462,7 +463,8 @@ export class EventEmitter<T extends EventMap = EventMap> implements TypedEventEm
         if (this.options.onError) {
           try {
             this.options.onError(err, event);
-          } catch {
+          } catch (err) {
+            void err;
           }
         } else if (
           /* eslint-disable-next-line @typescript-eslint/prefer-optional-chain -- process global may not exist in non-Node environments */

@@ -73,7 +73,9 @@ export class CardinalityGuard {
   private readonly refCache = new WeakMap<MetricLabels, Map<string, SanitizedSeries>>();
   private readonly warnedKeys = new Set<string>();
   private _overflowCount = 0;
-  private static readonly EMPTY_LABELS: Readonly<Record<string, string>> = Object.freeze(Object.create(null));
+  private static readonly EMPTY_LABELS: Readonly<Record<string, string>> = Object.freeze(
+    Object.create(null) as Record<string, string>
+  );
 
   constructor(options: CardinalityGuardOptions = {}) {
     const maxSeries = options.maxSeries ?? DEFAULT_MAX_SERIES;
@@ -116,8 +118,7 @@ export class CardinalityGuard {
     if (labels !== undefined) {
       const keys = Object.keys(labels);
       if (keys.length > 1) keys.sort();
-      for (let i = 0; i < keys.length; i++) {
-        const rawKey = keys[i]!;
+      for (const rawKey of keys) {
         if (isForbiddenProtoKey(rawKey)) {
           continue;
         }

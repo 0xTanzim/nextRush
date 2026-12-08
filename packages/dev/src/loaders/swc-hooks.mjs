@@ -61,7 +61,8 @@ function transformWithCache(filename, format) {
     if (cached.startsWith(stamp)) {
       return cached.slice(stamp.length);
     }
-  } catch {
+  } catch (err) {
+    void err;
   }
   const source = readFileSync(filename, 'utf-8');
   const code = transformSource(source, filename);
@@ -71,7 +72,8 @@ function transformWithCache(filename, format) {
       cacheDirReady = true;
     }
     writeFileSync(cachePath, stamp + code, 'utf-8');
-  } catch {
+  } catch (err) {
+    void err;
   }
   return code;
 }

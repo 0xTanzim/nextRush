@@ -23,7 +23,10 @@ describe('P1.3 — Graceful HTTP Shutdown & Boot Barrier Bridge (serve() <-> com
     @Controller('/work')
     class WorkController {
       static readonly inject = [DbPool] as const;
-      constructor(readonly db: DbPool) {}
+      readonly db: DbPool;
+      constructor(db: DbPool) {
+        this.db = db;
+      }
 
       @Get('/slow')
       async slow() {
@@ -41,7 +44,7 @@ describe('P1.3 — Graceful HTTP Shutdown & Boot Barrier Bridge (serve() <-> com
     class AppModule {}
 
     const app = createApp();
-    registerModule(app, AppModule);
+    registerModule(app as unknown as Parameters<typeof registerModule>[0], AppModule);
 
     const server = await serve(app, { port: 0, host: '127.0.0.1', shutdownTimeout: 2000 });
     expect(events).toEqual(['db:init']);
@@ -74,7 +77,10 @@ describe('P1.3 — Graceful HTTP Shutdown & Boot Barrier Bridge (serve() <-> com
     @Controller('/hang')
     class HangController {
       static readonly inject = [HangingPool] as const;
-      constructor(readonly pool: HangingPool) {}
+      readonly pool: HangingPool;
+      constructor(pool: HangingPool) {
+        this.pool = pool;
+      }
       @Get('/')
       ping() {
         return { ok: true };
@@ -85,7 +91,7 @@ describe('P1.3 — Graceful HTTP Shutdown & Boot Barrier Bridge (serve() <-> com
     class HangModule {}
 
     const app = createApp();
-    registerModule(app, HangModule);
+    registerModule(app as unknown as Parameters<typeof registerModule>[0], HangModule);
     await app.ready();
 
     const t0 = performance.now();

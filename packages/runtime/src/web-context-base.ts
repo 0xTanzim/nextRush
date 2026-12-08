@@ -144,8 +144,7 @@ function matchMetaSlot(
   streamRunners: WebStreamRunnersOrLoader
 ): number {
   if (
-    cachedMeta0 !== undefined &&
-    cachedMeta0[0] === runtime &&
+    cachedMeta0?.[0] === runtime &&
     cachedMeta0[1] === platform &&
     cachedMeta0[2] === streamRunners
   ) {
@@ -320,14 +319,14 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     return ms !== undefined && ms >= 0 ? ms : undefined;
   }
 
-  set [INGRESS_TIME_KEY](value: number) {
+  set [INGRESS_TIME_KEY](value: number | undefined) {
     this._resFlags |= RES_HAS_TELEMETRY;
     this._ensureCold()[17] = value;
   }
 
   /** @internal */
   isAbortedWithoutAlloc(): boolean {
-    return this._cold?.[9]?.signal.aborted ?? this._req.signal?.aborted ?? false;
+    return this._cold?.[9]?.signal.aborted ?? this._req.signal.aborted;
   }
 
   /** @internal */
@@ -685,10 +684,10 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     return Promise.resolve();
   }
 
-  private _stream<W extends BaseStreamWriter, O = StreamOptions>(
+  private _stream<W extends BaseStreamWriter>(
     key: keyof WebStreamRunners,
     run: StreamRun<W>,
-    options?: O
+    options?: StreamOptions
   ): Promise<void> {
     const r = this._getMeta()[2];
     const resolved = typeof r === 'function' ? r() : r;
@@ -696,7 +695,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
       const fn = (resolved as WebStreamRunners)[key] as unknown as (
         c: FetchContext,
         r: StreamRun<W>,
-        o?: O
+        o?: StreamOptions
       ) => Promise<void>;
       return options === undefined ? fn(this, run) : fn(this, run, options);
     }
@@ -704,7 +703,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
       const fn = m[key] as unknown as (
         c: FetchContext,
         r: StreamRun<W>,
-        o?: O
+        o?: StreamOptions
       ) => Promise<void>;
       return options === undefined ? fn(this, run) : fn(this, run, options);
     });

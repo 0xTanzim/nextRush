@@ -57,17 +57,16 @@ export function createLambdaStreamingHandler(
 
     if (response.body !== null) {
       const reader = response.body.getReader();
-      let failed = false;
-      let closed = false;
+      const streamState = { failed: false, closed: false };
       const onClosed = (): void => {
-        closed = true;
+        streamState.closed = true;
         void reader.cancel().catch((): undefined => undefined);
       };
       out.once?.('close', onClosed);
       out.once?.('error', onClosed);
       try {
         for (;;) {
-          if (closed) break;
+          if (streamState.closed) break;
           const { done, value } = await reader.read();
           if (done) break;
           const canContinue = out.write(value);
@@ -83,7 +82,7 @@ export function createLambdaStreamingHandler(
                 resolve();
               };
               const onAbort = (): void => {
-                closed = true;
+                streamState.closed = true;
                 finish();
               };
               out.once?.('drain', finish);
@@ -93,12 +92,12 @@ export function createLambdaStreamingHandler(
           }
         }
       } catch (err) {
-        failed = true;
+        streamState.failed = true;
         throw err;
       } finally {
         out.off?.('close', onClosed);
         out.off?.('error', onClosed);
-        if (failed || closed) {
+        if (streamState.failed || streamState.closed) {
           await reader.cancel().catch((): undefined => undefined);
         }
         reader.releaseLock();

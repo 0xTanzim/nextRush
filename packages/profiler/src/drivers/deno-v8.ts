@@ -48,7 +48,7 @@ async function defaultCreateInspectorSession(): Promise<NodeInspectorSessionLike
   try {
     const modName = 'node:inspector/promises';
     const inspector = (await import(/* @vite-ignore */ modName)) as { Session: new () => unknown };
-    return new inspector.Session() as unknown as NodeInspectorSessionLike;
+    return new inspector.Session() as NodeInspectorSessionLike;
   } catch {
     return undefined;
   }
@@ -140,7 +140,7 @@ export function createDenoV8Driver(runtime: string, deps: DenoV8DriverDeps = {})
         };
       } catch (err) {
         const errorCode =
-          typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code: unknown }).code === 'string'
+          typeof err === 'object' && err !== null && 'code' in err && typeof (err).code === 'string'
             ? (err as { code: string }).code
             : undefined;
         return {

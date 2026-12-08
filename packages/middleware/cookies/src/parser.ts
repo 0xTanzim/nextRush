@@ -19,7 +19,7 @@ function isTrimSpace(code: number): boolean {
 
 function decodeAndSanitize(raw: string, decode: boolean, sanitize: boolean): string {
   let value = raw;
-  if (decode && value.indexOf('%') !== -1) {
+  if (decode && value.includes('%')) {
     try {
       value = decodeURIComponent(value);
     } catch {
@@ -150,9 +150,7 @@ export function getCookie(
           return decodeAndSanitize(cookieHeader.slice(vStart, vEnd), decode, sanitize);
         }
 
-        if (seen === undefined) {
-          seen = new Set<string>();
-        }
+        seen ??= new Set<string>();
         if (!seen.has(curName)) {
           seen.add(curName);
           distinctCount++;

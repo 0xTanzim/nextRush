@@ -139,11 +139,8 @@ export function formatPrometheusText(input: FormatPrometheusInput): string {
     let bucketExemplars: (ExemplarRecord | undefined)[] | undefined;
     if (includeExemplars && exemplars.length > 0) {
       bucketExemplars = new Array<ExemplarRecord | undefined>(bounds.length);
-      for (let i = 0; i < exemplars.length; i++) {
-        const ex = exemplars[i];
-        if (ex !== undefined) {
-          bucketExemplars[findExemplarBucketIndex(ex.valueMs, bounds)] = ex;
-        }
+      for (const ex of exemplars) {
+        bucketExemplars[findExemplarBucketIndex(ex.valueMs, bounds)] = ex;
       }
     }
 

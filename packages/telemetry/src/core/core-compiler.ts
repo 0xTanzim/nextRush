@@ -310,7 +310,7 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
     helpers.isDirectRouter(root);
 
   const fn =
-    wrappedStack.length === 1 && terminalLast && root !== undefined
+    wrappedStack.length === 1 && terminalLast
       ? (ctx: Context): Promise<void> => root(ctx, undefined as never) as Promise<void>
       : helpers.composePipeline(wrappedStack, warnDoubleResponse, terminalLast);
   const dispatchRoute = createFunctionalRouteDispatcher(observer);
@@ -342,6 +342,7 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
         typeof (res as PromiseLike<void>).then !== 'function'
       ) {
         let syncAborted = false;
+        // capability-exempt: NodeContext lazily allocates abort state, so raw abort signals are not read on Node.
         if (!unsampled && (ctx as { readonly runtime?: string }).runtime !== 'node') {
           const rawAborted = rec[RAW_ABORTED_KEY];
           syncAborted =
@@ -417,7 +418,7 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
           : undefined;
       const initialAborted =
         typeof rec[RAW_ABORTED_KEY] === 'boolean'
-          ? (rec[RAW_ABORTED_KEY] as boolean)
+          ? (rec[RAW_ABORTED_KEY])
           : (rawSignal?.aborted ?? false);
       let listenerKind: 0 | 1 | 2 = 0;
 

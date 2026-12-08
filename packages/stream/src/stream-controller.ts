@@ -4,6 +4,11 @@ import { StreamAbortedError } from './errors';
 const TEXT_ENCODER = new TextEncoder();
 const RESOLVED_VOID: Promise<void> = Promise.resolve();
 const rejectAborted = (): Promise<never> => Promise.reject(new StreamAbortedError());
+
+function toError(err: unknown): Error {
+  if (err instanceof Error) return err;
+  return new Error(typeof err === 'string' ? err : 'Stream write failed');
+}
 const PREFER_ENCODE_SLAB = typeof (globalThis as { Bun?: unknown }).Bun === 'undefined';
 const SLAB_BYTES = 4096;
 const SLAB_MAX_TEXT_BYTES = 2048;
@@ -217,8 +222,12 @@ export class StreamController {
     this._abortCallbacks.push(fn);
   }
 
+  private _isTerminated(): boolean {
+    return this._closed || this._aborted || this._baseSignal.aborted;
+  }
+
   enqueue(chunk: Uint8Array): Promise<void> {
-    if (this._closed || this._aborted || this._baseSignal.aborted) return rejectAborted();
+    if (this._isTerminated()) return rejectAborted();
     this._notifyWrite(false, 1, this._streamObs !== undefined ? chunk.byteLength : 0);
     if (this._sink !== null) return this._sink.writeBytes(chunk);
     const controller = this._rsController;
@@ -227,13 +236,13 @@ export class StreamController {
     try {
       controller.enqueue(chunk);
     } catch (err) {
-      if (!wasOpen || this._closed || this._aborted || this._baseSignal.aborted) {
+      if (!wasOpen || this._isTerminated()) {
         this._closed = true;
         this._aborted = true;
         return rejectAborted();
       }
       this._finishStream(true, err);
-      return Promise.reject(err);
+      return Promise.reject(toError(err));
     }
     if ((controller.desiredSize ?? 1) > 0) return RESOLVED_VOID;
     return this._waitForPull().then(() => {
@@ -242,7 +251,7 @@ export class StreamController {
   }
 
   enqueueText(text: string, itemCount = 1, isHeartbeat = false): Promise<void> {
-    if (this._closed || this._aborted || this._baseSignal.aborted) return rejectAborted();
+    if (this._isTerminated()) return rejectAborted();
     if (this._sink !== null) {
       const byteLen = this._streamObs !== undefined ? utf8ByteLength(text) : 0;
       this._notifyWrite(isHeartbeat, itemCount, byteLen);
@@ -256,13 +265,13 @@ export class StreamController {
     try {
       controller.enqueue(encoded);
     } catch (err) {
-      if (!wasOpen || this._closed || this._aborted || this._baseSignal.aborted) {
+      if (!wasOpen || this._isTerminated()) {
         this._closed = true;
         this._aborted = true;
         return rejectAborted();
       }
       this._finishStream(true, err);
-      return Promise.reject(err);
+      return Promise.reject(toError(err));
     }
     if ((controller.desiredSize ?? 1) > 0) return RESOLVED_VOID;
     return this._waitForPull().then(() => {
@@ -329,7 +338,8 @@ export class StreamController {
     try {
       if (errored) this._rsController.error(err);
       else this._rsController.close();
-    } catch {
+    } catch (err) {
+      void err;
     }
   }
 
@@ -344,7 +354,8 @@ export class StreamController {
     if (this._rsController !== null) {
       try {
         this._rsController.close();
-      } catch {
+      } catch (err) {
+        void err;
       }
     }
   }
@@ -365,7 +376,8 @@ export class StreamController {
     for (const cb of callbacks) {
       try {
         cb();
-      } catch {
+      } catch (err) {
+        void err;
       }
     }
   };

@@ -832,12 +832,12 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
     it('enforces @SetMetadata & createMetadataDecorator RBAC, inheritance isolation, prototype-pollution keys & defineController under 30 concurrent requests', async () => {
       const ROLES_KEY = Symbol('roles');
       const PUBLIC_KEY = 'isPublic';
-      const Roles = createMetadataDecorator<string[], readonly string[]>(ROLES_KEY, (...r) => r);
-      const Public = createMetadataDecorator<[], boolean>(PUBLIC_KEY, () => true);
+      const Roles = createMetadataDecorator<string[]>(ROLES_KEY, (...r) => r);
+      const Public = createMetadataDecorator<[]>(PUBLIC_KEY, () => true);
 
       const rbacGuard = (gctx: GuardContext): boolean => {
-        if (gctx.getMetadata<boolean>(PUBLIC_KEY) === true) return true;
-        const required = gctx.getMetadata<readonly string[]>(ROLES_KEY);
+        if (gctx.getMetadata(PUBLIC_KEY) === true) return true;
+        const required = gctx.getMetadata(ROLES_KEY) as readonly string[] | undefined;
         if (!required || required.length === 0) return true;
         const userRole = gctx.get('x-role') ?? '';
         return required.includes(userRole);
@@ -876,8 +876,8 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
       const protoGuard = (gctx: GuardContext): boolean => {
         return (
           gctx.hasMetadata('__proto__') &&
-          gctx.getMetadata<string>('__proto__') === 'safe-proto-val' &&
-          gctx.getMetadata<string>('constructor') === 'safe-ctor-val' &&
+          gctx.getMetadata('__proto__') === 'safe-proto-val' &&
+          gctx.getMetadata('constructor') === 'safe-ctor-val' &&
           gctx.metadata.size >= 3
         );
       };

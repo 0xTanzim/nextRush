@@ -31,7 +31,8 @@ export async function defaultConvert(schema: StandardSchemaV1): Promise<unknown>
       const convert = extractFn(mod, entry.fn);
       if (convert) return convert(schema);
     }
-  } catch {
+  } catch (err) {
+    void err;
   }
 
   return {};

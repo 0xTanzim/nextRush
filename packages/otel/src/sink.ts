@@ -69,7 +69,8 @@ export interface OtelSinkOptions {
   readonly onExportError?: (error: unknown) => void;
 }
 
-export type OtelSinkStats = {
+export interface OtelSinkStats {
+  readonly [key: string]: unknown;
   readonly activeCodecId: string;
   readonly downgradedToJson: boolean;
   readonly exportedSpans: number;
@@ -84,7 +85,7 @@ export type OtelSinkStats = {
   readonly rejectedSpans: number;
   readonly rejectedLogs: number;
   readonly rejectedDataPoints: number;
-};
+}
 
 export type ProfileExportInput =
   | ProfileBatchIR
@@ -144,7 +145,8 @@ function isEphemeralRuntime(): boolean {
   }
   try {
     if (g.Deno?.env?.get?.('DENO_DEPLOYMENT_ID')) return true;
-  } catch {
+  } catch (err) {
+    void err;
   }
   return false;
 }

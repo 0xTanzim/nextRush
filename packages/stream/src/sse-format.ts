@@ -40,7 +40,7 @@ export function formatSSE(event: SSEEvent): string {
 }
 
 function formatData(data: string): string {
-  if (data.indexOf('\n') === -1 && data.indexOf('\r') === -1) {
+  if (!data.includes('\n') && !data.includes('\r')) {
     return `data: ${data}\n\n`;
   }
 
@@ -64,7 +64,7 @@ export function formatSSEComment(text = ''): string {
 
 /** Strip CR/LF so a field value cannot inject additional SSE fields or events. */
 function sanitizeField(value: string): string {
-  return value.indexOf('\r') === -1 && value.indexOf('\n') === -1
+  return !value.includes('\r') && !value.includes('\n')
     ? value
     : value.replace(/[\r\n]/g, '');
 }

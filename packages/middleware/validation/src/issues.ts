@@ -14,8 +14,7 @@ export function joinPath(
   }
 
   let out = prefix;
-  for (let i = 0; i < path.length; i++) {
-    const segment = path[i]!;
+  for (const segment of path) {
     const key = typeof segment === 'object' ? segment.key : segment;
     const rendered = String(key);
 

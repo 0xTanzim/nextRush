@@ -131,15 +131,13 @@ function compileExcludePaths(excludePaths: string[]): CompiledExcludeMatcher | u
 function isPathExcluded(path: string, matcher: CompiledExcludeMatcher): boolean {
   if (matcher.exact.has(path)) return true;
 
-  for (let i = 0; i < matcher.singleWildcardPrefixes.length; i++) {
-    const prefix = matcher.singleWildcardPrefixes[i]!;
+  for (const prefix of matcher.singleWildcardPrefixes) {
     if (path.startsWith(prefix) && path.length > prefix.length && path.charCodeAt(prefix.length) === 0x2f) {
-      if (path.indexOf('/', prefix.length + 1) === -1) return true;
+      if (!path.includes('/', prefix.length + 1)) return true;
     }
   }
 
-  for (let i = 0; i < matcher.doubleWildcardPrefixes.length; i++) {
-    const prefix = matcher.doubleWildcardPrefixes[i]!;
+  for (const prefix of matcher.doubleWildcardPrefixes) {
     if (path === prefix || (path.startsWith(prefix) && path.charCodeAt(prefix.length) === 0x2f)) {
       return true;
     }

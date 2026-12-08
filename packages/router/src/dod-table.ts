@@ -140,8 +140,8 @@ function tryBuildSplitBucket(list: readonly DodRoute[]): DodSplitBucket | undefi
   for (let idx = 1; idx < depth; idx++) {
     const counts = new Map<string, number>();
     let nullCount = 0;
-    for (let i = 0; i < list.length; i++) {
-      const seg = list[i]![0][idx];
+    for (const route of list) {
+      const seg = route[0][idx];
       if (seg === null || seg === undefined) {
         nullCount++;
       } else {
@@ -155,8 +155,7 @@ function tryBuildSplitBucket(list: readonly DodRoute[]): DodSplitBucket | undefi
       for (let i = 0; i < list.length && precedenceSafe; i++) {
         const tailRoute = list[i]!;
         if (tailRoute[0][idx] !== null) continue;
-        for (let j = 0; j < list.length; j++) {
-          const splitRoute = list[j]!;
+        for (const splitRoute of list) {
           if (splitRoute[0][idx] === null) continue;
           for (let p = 1; p < idx; p++) {
             const ts = tailRoute[0][p] !== null;
@@ -190,8 +189,7 @@ function tryBuildSplitBucket(list: readonly DodRoute[]): DodSplitBucket | undefi
 
   const splitMap = new Map<string, DodRoute[]>();
   let wildcardTail: DodRoute[] | undefined;
-  for (let i = 0; i < list.length; i++) {
-    const r = list[i]!;
+  for (const r of list) {
     const seg = r[0][bestIdx];
     if (seg === null || seg === undefined) {
       (wildcardTail ??= []).push(r);

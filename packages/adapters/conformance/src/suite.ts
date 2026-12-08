@@ -785,9 +785,13 @@ export function defineResponseConformance(
       // its own code rather than reading to a client like a server fault.
       expect(res.status).toBe(400);
       expect(res.header('content-type')).toBe('application/json');
-      expect(res.text()).toBe(
-        '{"error":"BodyParserError","message":"Invalid JSON","code":"INVALID_JSON","status":400}'
-      );
+      expect(JSON.parse(res.text())).toEqual({
+        error: 'BodyParserError',
+        message: 'Invalid JSON',
+        code: 'INVALID_JSON',
+        status: 400,
+        causeChain: [{ message: expect.any(String) as unknown, relation: 'root' }],
+      });
     }
   );
 
@@ -1462,7 +1466,7 @@ export function defineObservabilityConformance(driver: ConformanceDriver): void 
           try {
             await runSSEStream(ctx, async (sse) => {
               await sse.write({ data: 'first' });
-              throw new StreamAbortedError('client disconnected');
+              throw new StreamAbortedError();
             });
           } catch (err) {
             if (!(err instanceof StreamAbortedError)) throw err;

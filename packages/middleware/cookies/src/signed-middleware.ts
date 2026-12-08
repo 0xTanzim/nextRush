@@ -30,7 +30,7 @@ class SignedRequestCookieStore implements SignedCookieContext {
 
   async get(name: string): Promise<string | undefined> {
     let value: string | undefined;
-    if (this._writes !== undefined && this._writes.has(name)) {
+    if (this._writes?.has(name)) {
       const override = this._writes.get(name);
       if (override === null) return undefined;
       value = override;

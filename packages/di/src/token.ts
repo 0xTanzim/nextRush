@@ -8,7 +8,7 @@ export function createToken<T>(description: string): Token<T> {
       'DI_INVALID_TOKEN',
     );
   }
-  return Symbol(description) as Token<T>;
+  return Symbol(description);
 }
 
 export function isToken(value: unknown): value is Token {

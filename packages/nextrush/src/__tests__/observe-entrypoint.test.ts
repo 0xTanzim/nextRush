@@ -14,7 +14,9 @@ describe('nextrush/observe entrypoint', () => {
     });
 
     const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
-    app.get('/hello', () => trace('inner.work', () => ({ ok: true })));
+    app.get('/hello', (ctx) => {
+      ctx.json(trace('inner.work', () => ({ ok: true })));
+    });
     await app.ready();
 
     const res = await app.fetch(new Request('http://localhost/hello'));

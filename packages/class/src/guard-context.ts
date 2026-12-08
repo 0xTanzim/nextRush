@@ -59,8 +59,8 @@ export class LazyGuardContext implements GuardContext {
     return typeof v === 'string' ? v : Array.isArray(v) ? (v[0] as string | undefined) : undefined;
   }
 
-  getMetadata<T = unknown>(key: string | symbol): T | undefined {
-    return this._meta.get(key) as T | undefined;
+  getMetadata(key: string | symbol): unknown {
+    return this._meta.get(key);
   }
 
   hasMetadata(key: string | symbol): boolean {

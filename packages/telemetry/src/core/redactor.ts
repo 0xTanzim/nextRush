@@ -64,8 +64,8 @@ function hasTokenSegment(lowerKey: string): boolean {
 
 function isSensitiveAttributeKey(lowerKey: string): boolean {
   if (hasTokenSegment(lowerKey)) return true;
-  for (let i = 0; i < SENSITIVE_KEY_SUBSTRINGS.length; i++) {
-    if (lowerKey.includes(SENSITIVE_KEY_SUBSTRINGS[i]!)) {
+  for (const substring of SENSITIVE_KEY_SUBSTRINGS) {
+    if (lowerKey.includes(substring)) {
       return true;
     }
   }

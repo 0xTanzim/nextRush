@@ -365,10 +365,10 @@ function writeProfile(w: ProtoWriter, fieldNumber: number, batch: ProfileBatchIR
           writeKeyValue(w, 3, attr);
         }
       }
-      if (s.traceId !== undefined && s.traceId.length === 32) {
+      if (s.traceId?.length === 32) {
         w.writeHexBytes(4, s.traceId, 16);
       }
-      if (s.spanId !== undefined && s.spanId.length === 16) {
+      if (s.spanId?.length === 16) {
         w.writeHexBytes(5, s.spanId, 8);
       }
       if (s.timestampsUnixNano !== undefined) {
@@ -561,7 +561,7 @@ function decodeNumberDataPointProto(bytes: Uint8Array): NumberDataPointIR {
   const intF = fields.find((f) => f.fieldNumber === 6);
   const exemplars = fields
     .filter((f) => f.fieldNumber === 5 && f.bytes !== undefined)
-    .map((f) => decodeExemplarProto(f.bytes as Uint8Array));
+    .map((f) => decodeExemplarProto(f.bytes!));
   const isInt = intF?.fixed64 !== undefined;
   return {
     attributes: decodeKeyValuesProto(fields, 7),
@@ -604,7 +604,7 @@ function decodeHistogramDataPointProto(bytes: Uint8Array): HistogramDataPointIR 
   }
   const exemplars = fields
     .filter((f) => f.fieldNumber === 8 && f.bytes !== undefined)
-    .map((f) => decodeExemplarProto(f.bytes as Uint8Array));
+    .map((f) => decodeExemplarProto(f.bytes!));
 
   return {
     attributes: decodeKeyValuesProto(fields, 9),
@@ -753,7 +753,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
       const spans: SpanIR[] = ssFields
         .filter((f) => f.fieldNumber === 2 && f.bytes !== undefined)
         .map((f) => {
-          const sf = readProtoFields(f.bytes as Uint8Array);
+          const sf = readProtoFields(f.bytes!);
           const traceB = sf.find((x) => x.fieldNumber === 1)?.bytes;
           const spanB = sf.find((x) => x.fieldNumber === 2)?.bytes;
           const traceStateB = sf.find((x) => x.fieldNumber === 3)?.bytes;
@@ -769,7 +769,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
           const events: SpanEventIR[] = sf
             .filter((x) => x.fieldNumber === 11 && x.bytes !== undefined)
             .map((evF) => {
-              const ef = readProtoFields(evF.bytes as Uint8Array);
+              const ef = readProtoFields(evF.bytes!);
               const tF = ef.find((x) => x.fieldNumber === 1)?.fixed64;
               const nB = ef.find((x) => x.fieldNumber === 2)?.bytes;
               return {
@@ -782,7 +782,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
           const links: SpanLinkIR[] = sf
             .filter((x) => x.fieldNumber === 14 && x.bytes !== undefined)
             .map((lkF) => {
-              const lf = readProtoFields(lkF.bytes as Uint8Array);
+              const lf = readProtoFields(lkF.bytes!);
               const ltB = lf.find((x) => x.fieldNumber === 1)?.bytes;
               const lsB = lf.find((x) => x.fieldNumber === 2)?.bytes;
               const ltsB = lf.find((x) => x.fieldNumber === 3)?.bytes;
@@ -852,7 +852,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
       const metrics: MetricIR[] = smFields
         .filter((f) => f.fieldNumber === 2 && f.bytes !== undefined)
         .map((f) => {
-          const mf = readProtoFields(f.bytes as Uint8Array);
+          const mf = readProtoFields(f.bytes!);
           const nameB = mf.find((x) => x.fieldNumber === 1)?.bytes;
           const descB = mf.find((x) => x.fieldNumber === 2)?.bytes;
           const unitB = mf.find((x) => x.fieldNumber === 3)?.bytes;
@@ -873,7 +873,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
               type: 'gauge' as const,
               numberPoints: gf
                 .filter((x) => x.fieldNumber === 1 && x.bytes !== undefined)
-                .map((x) => decodeNumberDataPointProto(x.bytes as Uint8Array)),
+                .map((x) => decodeNumberDataPointProto(x.bytes!)),
             };
           }
           if (sumB !== undefined) {
@@ -887,7 +887,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
               isMonotonic: monoV === 1n,
               numberPoints: sf
                 .filter((x) => x.fieldNumber === 1 && x.bytes !== undefined)
-                .map((x) => decodeNumberDataPointProto(x.bytes as Uint8Array)),
+                .map((x) => decodeNumberDataPointProto(x.bytes!)),
             };
           }
           const hf = histB !== undefined ? readProtoFields(histB) : [];
@@ -898,7 +898,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
             aggregationTemporality: numToTemporality(tempV),
             histogramPoints: hf
               .filter((x) => x.fieldNumber === 1 && x.bytes !== undefined)
-              .map((x) => decodeHistogramDataPointProto(x.bytes as Uint8Array)),
+              .map((x) => decodeHistogramDataPointProto(x.bytes!)),
           };
         });
 
@@ -929,7 +929,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
       const logs: LogRecordIR[] = slFields
         .filter((f) => f.fieldNumber === 2 && f.bytes !== undefined)
         .map((f) => {
-          const lf = readProtoFields(f.bytes as Uint8Array);
+          const lf = readProtoFields(f.bytes!);
           const timeF = lf.find((x) => x.fieldNumber === 1)?.fixed64;
           const sevNumV = lf.find((x) => x.fieldNumber === 2)?.varint;
           const sevTextB = lf.find((x) => x.fieldNumber === 3)?.bytes;
@@ -977,7 +977,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
       const sampleType: ProfileValueTypeIR[] = pf
         .filter((f) => f.fieldNumber === 1 && f.bytes !== undefined)
         .map((f) => {
-          const stf = readProtoFields(f.bytes as Uint8Array);
+          const stf = readProtoFields(f.bytes!);
           const tB = stf.find((x) => x.fieldNumber === 1)?.bytes;
           const uB = stf.find((x) => x.fieldNumber === 2)?.bytes;
           return {
@@ -989,7 +989,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
       const samples: ProfileSampleIR[] = pf
         .filter((f) => f.fieldNumber === 2 && f.bytes !== undefined)
         .map((f) => {
-          const sf = readProtoFields(f.bytes as Uint8Array);
+          const sf = readProtoFields(f.bytes!);
           const locationIndices = sf
             .filter((x) => x.fieldNumber === 1 && x.varint !== undefined)
             .map((x) => Number(x.varint));
@@ -1015,12 +1015,12 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
       const locations: ProfileLocationIR[] = pf
         .filter((f) => f.fieldNumber === 3 && f.bytes !== undefined)
         .map((f) => {
-          const lf = readProtoFields(f.bytes as Uint8Array);
+          const lf = readProtoFields(f.bytes!);
           const addrF = lf.find((x) => x.fieldNumber === 1)?.fixed64;
           const lines: ProfileLineIR[] = lf
             .filter((x) => x.fieldNumber === 2 && x.bytes !== undefined)
             .map((lineF) => {
-              const lineFields = readProtoFields(lineF.bytes as Uint8Array);
+              const lineFields = readProtoFields(lineF.bytes!);
               const fnIdx = lineFields.find((x) => x.fieldNumber === 1)?.varint;
               const ln = lineFields.find((x) => x.fieldNumber === 2)?.varint;
               const col = lineFields.find((x) => x.fieldNumber === 3)?.varint;
@@ -1039,7 +1039,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
       const functions: ProfileFunctionIR[] = pf
         .filter((f) => f.fieldNumber === 4 && f.bytes !== undefined)
         .map((f) => {
-          const ff = readProtoFields(f.bytes as Uint8Array);
+          const ff = readProtoFields(f.bytes!);
           const nameB = ff.find((x) => x.fieldNumber === 1)?.bytes;
           const sysB = ff.find((x) => x.fieldNumber === 2)?.bytes;
           const fileB = ff.find((x) => x.fieldNumber === 3)?.bytes;
@@ -1054,7 +1054,7 @@ export function createOtlpProtobufCodec(pool = new ProtoSlabPool()): TelemetryWi
 
       const stringTable = pf
         .filter((f) => f.fieldNumber === 5 && f.bytes !== undefined)
-        .map((f) => TEXT_DECODER.decode(f.bytes as Uint8Array));
+        .map((f) => TEXT_DECODER.decode(f.bytes));
 
       const startTimeUnixNano = pf.find((f) => f.fieldNumber === 6)?.fixed64 ?? 0n;
       const durationUnixNano = pf.find((f) => f.fieldNumber === 7)?.fixed64 ?? 0n;

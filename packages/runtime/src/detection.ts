@@ -26,7 +26,8 @@ export function detectRuntime(): Runtime {
         globalThis as { Deno?: { env?: { get?: (key: string) => string | undefined } } }
       ).Deno;
       if (deno?.env?.get?.('DENO_DEPLOYMENT_ID')) return 'deno-deploy';
-    } catch {
+    } catch (err) {
+      void err;
     }
     return 'deno';
   }

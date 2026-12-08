@@ -47,7 +47,8 @@ export function detectProjectRuntime(cwd: string = getCwd()): Runtime {
     };
     if (deps['@nextrush/adapter-bun']) return 'bun';
     if (deps['@nextrush/adapter-deno']) return 'deno';
-  } catch {
+  } catch (err) {
+    void err;
   }
   return detectRuntime();
 }

@@ -176,7 +176,7 @@ export function createTracedFetch(
     if (!allowPrivate && isPrivateOrMetadataHost(parsed.hostname)) {
       throw new TelemetryConfigError(
         'TELEMETRY_INVALID_CONFIG',
-        `SSRF guard blocked private/metadata fetch target "${parsed.hostname}".`,
+        `SSRF guard blocked private/metadata fetch target "${parsed.hostname ?? ''}".`,
         'Pass { allowPrivateTargets: true } to createTracedFetch() only for trusted internal/loopback calls.',
       );
     }

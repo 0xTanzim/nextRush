@@ -86,14 +86,14 @@ async function drainAndClose(
 ): Promise<void> {
   stopShedder?.();
 
-  let timedOut = false;
+  const timeoutState = { fired: false };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
       server.shutdown(),
       new Promise<void>((resolve) => {
         timer = setTimeout(() => {
-          timedOut = true;
+          timeoutState.fired = true;
           resolve();
         }, shutdownTimeout);
       }),
@@ -101,7 +101,7 @@ async function drainAndClose(
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
-  if (timedOut) {
+  if (timeoutState.fired) {
     abortController.abort();
   }
   await app.close({ timeout: shutdownTimeout });

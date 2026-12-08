@@ -50,7 +50,7 @@ function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
 async function defaultCreateSession(): Promise<NodeInspectorSessionLike> {
   const modName = 'node:inspector/promises';
   const inspector = (await import(/* @vite-ignore */ modName)) as { Session: new () => unknown };
-  return new inspector.Session() as unknown as NodeInspectorSessionLike;
+  return new inspector.Session() as NodeInspectorSessionLike;
 }
 
 async function defaultGetHeapStatistics(): Promise<HeapStatsSnapshot | undefined> {
@@ -97,7 +97,7 @@ async function defaultMonitorEventLoopDelay(
     const perfHooks = (await import(/* @vite-ignore */ modName)) as {
       monitorEventLoopDelay(opts: { resolution: number }): unknown;
     };
-    const eld = perfHooks.monitorEventLoopDelay({ resolution: 10 }) as unknown as NodeEldHistogramLike;
+    const eld = perfHooks.monitorEventLoopDelay({ resolution: 10 }) as NodeEldHistogramLike;
     eld.enable();
     try {
       await waitWithSignal(Math.min(Math.max(durationMs, 10), 50));
@@ -144,7 +144,7 @@ export function createNodeV8Driver(runtime: string, deps: NodeV8DriverDeps = {})
         session = await createSession();
       } catch (err) {
         const errorCode =
-          typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code: unknown }).code === 'string'
+          typeof err === 'object' && err !== null && 'code' in err && typeof (err).code === 'string'
             ? (err as { code: string }).code
             : undefined;
         return {

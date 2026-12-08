@@ -114,8 +114,8 @@ export function isValidTokenShape(token: unknown): token is string {
 
 function toHex(bytes: Uint8Array): string {
   let hex = '';
-  for (let i = 0; i < bytes.length; i++) {
-    hex += HEX_ENCODE_LUT[bytes[i]!]!;
+  for (const byte of bytes) {
+    hex += HEX_ENCODE_LUT[byte]!;
   }
   return hex;
 }

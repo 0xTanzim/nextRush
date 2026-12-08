@@ -40,6 +40,11 @@ import { pipeline } from 'node:stream';
 import { createEmptyBodySource, NodeBodySource } from './body-source';
 import { createNodeStreamSink, pumpWebStreamToRes, type NodeStreamSink } from './stream-pump';
 
+function toError(err: unknown): Error {
+  if (err instanceof Error) return err;
+  return new Error(typeof err === 'string' ? err : 'Request body read failed');
+}
+
 type NodeRawHttp = RawHttp<IncomingMessage, ServerResponse>;
 
 export interface NodeContextOptions {
@@ -184,7 +189,7 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
       try {
         onReadError(new BodyConsumedError());
       } catch (mapped: unknown) {
-        return Promise.reject(mapped);
+        return Promise.reject(toError(mapped));
       }
     }
     const req = this._req as unknown as IncomingMessage;
@@ -200,14 +205,14 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
       try {
         onReadError(new BodyTooLargeError(limit, cl));
       } catch (mapped: unknown) {
-        return Promise.reject(mapped);
+        return Promise.reject(toError(mapped));
       }
     }
     if (req.readableAborted || req.destroyed) {
       try {
         onReadError(new RequestAbortedError());
       } catch (mapped: unknown) {
-        return Promise.reject(mapped);
+        return Promise.reject(toError(mapped));
       }
     }
     this._resFlags |= NODE_RES_BODY_CONSUMED;
@@ -218,7 +223,7 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
         try {
           onReadError(err);
         } catch (mapped: unknown) {
-          return Promise.reject(mapped);
+          return Promise.reject(toError(mapped));
         }
       }
     }
@@ -244,10 +249,10 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
         try {
           onReadError(err);
         } catch (mapped: unknown) {
-          reject(mapped);
+          reject(toError(mapped));
           return;
         }
-        reject(err instanceof Error ? err : new Error(String(err)));
+        reject(toError(err));
       };
 
       const onAbort = (err?: Error): void => {
@@ -623,7 +628,7 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
 
   /** @internal */
   override isAbortedWithoutAlloc(): boolean {
-    const ctrl = this._cold?.[9] as AbortController | undefined;
+    const ctrl = this._cold?.[9];
     if (ctrl !== undefined) return ctrl.signal.aborted;
     const req = this._req as unknown as IncomingMessage;
     return (this._res.destroyed && !this._res.writableFinished) || (req.destroyed && !req.complete);
@@ -636,7 +641,7 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
 
   /** @internal */
   get [RAW_SIGNAL_KEY](): AbortSignal | undefined {
-    return (this._cold?.[9] as AbortController | undefined)?.signal;
+    return this._cold?.[9]?.signal;
   }
 
   /** @internal */
@@ -681,7 +686,9 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
   [STREAM_SINK_KEY](): NodeStreamSink | undefined {
     if (this.sendStream !== NodeContext.prototype.sendStream) return undefined;
     if (this.responded || this._res.headersSent) return undefined;
-    return createNodeStreamSink(this._res, () => this.applyRecordHead());
+    return createNodeStreamSink(this._res, () => {
+      this.applyRecordHead();
+    });
   }
 
   protected override _setFastBatch(

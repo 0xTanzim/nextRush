@@ -79,7 +79,7 @@ describe('nextrush/class real Application integration', () => {
     const app = createApp();
     app.use(errorHandler());
     app.use(bodyParser({ lazy: true }));
-    registerControllers(app, [ItemController]);
+    registerControllers(app as unknown as Parameters<typeof registerControllers>[0], [ItemController]);
 
     const routes = app.router?.getRoutes() ?? [];
     const listRoute = routes.find((r) => r.method === 'GET' && r.path === '/items');

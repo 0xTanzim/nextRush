@@ -135,7 +135,7 @@ export interface GuardContext {
   readonly state: Record<string, unknown>;
   readonly metadata: ReadonlyMap<string | symbol, unknown>;
   get(name: string): string | undefined;
-  getMetadata<T = unknown>(key: string | symbol): T | undefined;
+  getMetadata(key: string | symbol): unknown;
   hasMetadata(key: string | symbol): boolean;
 }
 

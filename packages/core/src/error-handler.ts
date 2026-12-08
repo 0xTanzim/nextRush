@@ -26,7 +26,6 @@ function readActiveTraceId(ctx: Context): string | undefined {
   if (typeof materialize === 'function') {
     const materialized = materialize.call(raw);
     if (
-      materialized !== null &&
       materialized !== undefined &&
       typeof materialized === 'object' &&
       typeof materialized.traceId === 'string' &&
