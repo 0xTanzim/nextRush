@@ -134,3 +134,11 @@ discovery mechanism, not a meta-package barrel that re-exports every satellite p
 #### Scenario: A new publishable package appears in the catalog
 - **WHEN** a new publishable `@nextrush/*` package is added
 - **THEN** the package catalog gains an entry (name, tier, install command) and the meta README's link continues to resolve, without the package being re-exported from the meta runtime surface
+
+### Requirement: Observability packages follow canonical ESM-only composition outside core bundle
+`@nextrush/telemetry`, `@nextrush/otel`, and `@nextrush/profiler` SHALL publish as canonical ESM-only workspace packages with zero install scripts, keep `@opentelemetry/api` as an optional peer dependency on `@nextrush/otel`, remain excluded from `nextrush` root, `@nextrush/core`, and adapter default bundles, and be registered in the maintained package catalog.
+
+#### Scenario: Core bundle footprint remains within budget
+- **GIVEN** `nextrush`, `@nextrush/core`, and `@nextrush/telemetry`, `@nextrush/otel`, `@nextrush/profiler`
+- **WHEN** `pnpm validate:esm-only`, `pnpm validate:manifest-composition`, `pnpm validate:package-registry`, and `bundle-budget` checks run
+- **THEN** all three new packages SHALL pass manifest/ESM/registry checks and `hello-nextrush-*` bundles SHALL contain zero static imports from `@nextrush/{telemetry,otel,profiler}`

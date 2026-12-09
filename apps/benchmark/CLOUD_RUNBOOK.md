@@ -56,3 +56,14 @@ Every failure mode below was observed on real EC2 runs and fixed in code:
 Run directly on the EC2 host by default (`--network=host` is native kernel TCP with zero veth/bridge NAT overhead, keeping `--publish` measurements unskewed). If packaging into a Docker container in the future to skip `setup.sh`:
 - Always run with `--network=host --pid=host` and zero CPU/memory cgroup throttling so all EC2 vCPUs and NIC queues remain available.
 - Launch EC2 with `--metadata-options HttpTokens=required,HttpPutResponseHopLimit=2` so containers can still fetch IMDSv2 IAM credentials for S3 uploads.
+
+## 5. Next-Run Rigor Checklist (Peer-Review Gaps)
+
+Every publishable cloud run and public report should address these 4 items surfaced by external peer review of run `2026-12-08T01-16-22`:
+
+| Gap | Current State in `cloud-bench.js` | Required Next-Step Fix |
+|---|---|---|
+| **1. Open-loop latency-vs-RPS curve** | `wrk` is closed-loop (hides queueing delay / coordinated omission at saturation); `oha` driver exists in `src/drivers/oha.js`, but `setup.sh` does not install `oha` on EC2 | Install `oha` in `setup.sh` and add a rate-sweep mode (`oha -q <rps>`) across fixed target rates to plot true latency-vs-RPS curves without coordinated omission |
+| **2. GC pause telemetry at saturation** | Runner supports `--trace-gc` (`bench-exec.js`), but `cloud-bench` runs left `traceGc: false` | Run a dedicated saturation cell (`512c`) with `--trace-gc` enabled so scavenge / mark-compact counts and `maxPauseMs` are recorded |
+| **3. Separate load-generator VM** | Single 16-vCPU EC2 host with `taskset` core pinning (`server 7,15`, `client 1–6`, `OS 0,8`); loopback avoids NIC variance but shares L3 cache and memory bandwidth | Support optional 2-instance VPC placement-group topology (dedicated client EC2 -> server EC2) for true network-stack and cache isolation |
+| **4. Public table & chart completeness** | Fixed in `scripts/sync-docs.ts`: `README.md` and `benchmarking.mdx` now co-report `p99 @ 512c`, warm-up (`5s + 2s`), `taskset` pinning split, load model, and `traceGc` status | Keep `p99` + warm-up + pinning + framework versions visible in every exported screenshot and social post |

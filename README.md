@@ -146,7 +146,7 @@ Run `pnpm --filter nextrush-benchmark describe` for the current harness contract
 
 ### Throughput @ 512 connections (req/s)
 
-Mean of 6 runs · **wrk** · CPU-pinned (cores 7,15). **Bold** = fastest framework in row.
+Mean of 6 runs · **wrk** · 5s+2s warm-up · CPU-pinned (server `7,15`, client `1,2,3,4,5,6`). **Bold** = fastest framework in row.
 
 | Scenario | Raw Node | NextRush v4 | Fastify | Hono | Express |
 | -------- | -------- | ----------- | ------- | ---- | ------- |
@@ -157,6 +157,20 @@ Mean of 6 runs · **wrk** · CPU-pinned (cores 7,15). **Bold** = fastest framewo
 | POST JSON | **82,168** | **70,547** | 67,096 | 67,271 | 48,617 |
 | Middleware Stack † | **101,047** | 93,018 | **95,407** | 70,645 | 62,660 |
 | High Params (8) | **111,868** | 98,147 | **101,073** | 82,335 | 65,220 |
+
+### p99 Latency @ 512 connections (ms)
+
+Median of 6 runs' p99 (closed-loop `wrk`; lower is better). **Bold** = lowest framework p99 in row.
+
+| Scenario | Raw Node | NextRush v4 | Fastify | Hono | Express |
+| -------- | -------- | ----------- | ------- | ---- | ------- |
+| Hello World | **76.24ms** | 89.97ms | **60.08ms** | 118.26ms | 390.05ms |
+| JSON Serialization | **44.69ms** | 112.23ms | **75.16ms** | 84.09ms | 348.13ms |
+| Route Parameters | **102.06ms** | 152.06ms | **117.57ms** | 211.33ms | 459.06ms |
+| Query Strings | **224.11ms** | **268.15ms** | 271.10ms | 307.11ms | 631.27ms |
+| POST JSON | **259.75ms** | **363.80ms** | 444.52ms | 402.27ms | 741.79ms |
+| Middleware Stack † | **90.38ms** | 182.27ms | **153.56ms** | 384.79ms | 474.76ms |
+| High Params (8) | **73.60ms** | **129.16ms** | 149.48ms | 223.14ms | 465.45ms |
 
 > **Full interactive dashboard** (heatmap, scenario explorer, scaling charts, methodology):
 > **[Benchmarks on the docs site](https://0xtanzim.github.io/nextRush/docs/getting-started/benchmarking)** ·
@@ -171,9 +185,12 @@ Mean of 6 runs · **wrk** · CPU-pinned (cores 7,15). **Bold** = fastest framewo
 | --- | --- |
 | **Run ID** | `2026-12-08T01-16-22` |
 | **Tool** | wrk 4.2.0 (process-isolated C client) |
-| **Profile** | `full` · 15s · 6 runs · connections 1 · 64 · 256 · 512 |
+| **Profile** | `full` · 15s · 6 runs · connections 1 · 64 · 256 · 512 · order rotated |
+| **Warm-up** | 5s framework + 2s per-scenario |
+| **Load & CPU Isolation** | Same host · taskset pinned (server 7,15, 6 wrk threads on 1,2,3,4,5,6) |
+| **Load Model & GC** | closed-loop (coordinated omission not corrected) · GC tracing off |
 | **Node** | v26.12.1 |
-| **CPU** | Intel(R) Xeon(R) 6975P-C · 16 logical cores · cores 7,15 |
+| **CPU** | Intel(R) Xeon(R) 6975P-C · 16 logical cores |
 | **Timed cells** | 1008 × 15s |
 | **Frameworks** | Raw Node · NextRush v4 (`4.2.0 (workspace)`) · Fastify 5.11.2 · Hono 4.13.0 · Koa 3.2.1 · Express 5.2.1 |
 | **Note** | NextRush v4, Raw Node.js, Fastify, Hono, and Koa recorded 0 socket timeouts; Express recorded 17 socket timeouts in post-json @ 512 connections. |

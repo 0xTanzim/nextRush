@@ -26,3 +26,7 @@ Reference for modern load-testing tools to evaluate and integrate into `src/driv
 1. Create `src/drivers/<tool>.js` exporting the driver descriptor (`id`, `publishable`, `openLoop`, `run(...)`) matching existing drivers in `src/drivers/`.
 2. Register it in `src/drivers/index.js` (`DRIVER_REGISTRY`). `--tool`, `--help`, `--describe`, and `doctor.js` pick it up automatically.
 3. Add unit tests in `src/__tests__/drivers/` and verify with `pnpm --filter nextrush-benchmark test && pnpm --filter nextrush-benchmark lint`.
+
+## 4. Open-Loop Rate-Sweep Priority (`oha`)
+
+`src/drivers/oha.js` is already implemented, but `cloud-bench.js`'s `setup.sh` does not yet install `oha` on EC2 and `run.js` does not yet have a `--rate-sweep` mode. Prioritizing `oha -q <rps>` sweeps (e.g. `20k -> 100k req/s`) will produce coordinated-omission-free **latency-vs-RPS curves** alongside closed-loop `wrk` peak throughput.

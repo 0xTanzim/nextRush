@@ -11,7 +11,9 @@ shared frozen
 (≤300-line files), internal-dedup, documentation-accuracy, and future-radix-RFC discipline that
 keep the package correct and honest. Behavior is pinned byte-identical to the pre-optimization
 matcher by a differential harness, allocation micro-benchmarks, and CPU-pinned A/Bs.
+
 ## Requirements
+
 ### Requirement: Static route lookup drops the per-request key string
 
 The static-route store SHALL be method-nested so lookup selects by method and probes by path,
@@ -236,6 +238,7 @@ extraction string.
 - **WHEN** `Router.match(method, path)` is called directly with the documented two arguments
 - **THEN** it behaves exactly as before; the case-preserved value path is supplied only by the
   dispatch path, and a caller that does not supply one gets today's behaviour
+
 ### Requirement: Dot segments in a request path are rejected, not resolved
 
 A request target whose path contains a `.` or `..` segment — literally or in any percent-encoded form
@@ -299,6 +302,7 @@ request-target capability, documented per adapter, and reflected in the conforma
 - **THEN** its negotiated capabilities report that the raw request target is unavailable, the adapter
   documents the resulting limit, and the conformance suite asserts the documented outcome rather than
   a uniform 400
+
 ### Requirement: The canonical matched path is observable, and the raw target is preserved
 
 The request Context SHALL expose the canonical path the router matched as `ctx.path`, and SHALL expose
@@ -721,7 +725,6 @@ change to this requirement, not a safe extension.
 - **THEN** the returned `RouteMatch`'s `params`, `handler`, `middleware`, and `executor` are
   identical to what an unpooled implementation would return for the same input
 
-
 ### Requirement: Path parameter and wildcard values preserve the request's original case
 
 Values bound from the request path SHALL be extracted from the case-preserved request path, not from
@@ -881,3 +884,38 @@ committed MUST win over its return value.
 - **WHEN** `app.route` or `router.mount` is called with an empty array `[]` or an array containing non-string or empty elements
 - **THEN** it immediately throws an error rejecting the invalid prefix configuration
 
+### Requirement: First-class HTTP `QUERY` route registration and DOD/trie dispatch
+
+`@nextrush/router` SHALL support `router.query(path, ...entries)` (and `group.query(...)`), `router.route('QUERY', ...)`, and `router.all(...)` matching `QUERY`, dispatching both static and parametric/wildcard `QUERY` routes through the DOD table (`methodId = 9`, `byMethod` length 10) without auto-registering `HEAD` and without regressing `GET`/`POST` dispatch paths.
+
+#### Scenario: Parametric `QUERY` routes dispatch via the DOD table
+- **WHEN** `router.query('/tenants/:tenantId/search', handler)` is registered with no wildcard fallback and `/tenants/acme/search` is requested with method `QUERY`
+- **THEN** the route matches with `params.tenantId === 'acme'` and executes `handler`
+
+#### Scenario: `router.query()` never auto-registers `HEAD`
+- **WHEN** `router.query('/search', handler)` is registered and no `HEAD` or `GET` route exists on `/search`
+- **THEN** `router.match('HEAD', '/search')` returns `null`
+
+#### Scenario: `307` and `308` redirects include `QUERY`
+- **WHEN** `router.redirect('/old-search', '/new-search', 307)` or `308` is registered
+- **THEN** a `QUERY` request to `/old-search` matches the redirect handler
+
+### Requirement: `Accept-Query` discovery and `415 Unsupported Media Type` enforcement
+
+When a route declares `RouteMetadata.acceptQuery`, `allowedMethods()` SHALL emit the `Accept-Query` response header on `OPTIONS` and `405 Method Not Allowed` responses. The `acceptQuery(mediaTypes)` middleware SHALL attach `acceptQuery` route metadata, set `Accept-Query`, and reject `QUERY` requests whose `Content-Type` does not match any declared media type with `415 Unsupported Media Type` and the `Accept-Query` header.
+
+#### Scenario: `OPTIONS` and `405` responses emit `Accept-Query` when declared
+- **WHEN** `QUERY /search` declares `acceptQuery: ['application/json', 'application/graphql']`
+- **THEN** `OPTIONS /search` and `POST /search` (`405`) via `allowedMethods()` include `Allow` containing `QUERY` and `Accept-Query: application/json, application/graphql`
+
+#### Scenario: Unsupported `Content-Type` on `QUERY` fails closed with `415`
+- **WHEN** a `QUERY` request with `Content-Type: text/plain` reaches a route guarded by `acceptQuery(['application/json'])`
+- **THEN** the response status is `415` and `Accept-Query` is set to `application/json`
+
+### Requirement: Dense routeId and routePattern metadata on matched routes
+`@nextrush/router` SHALL assign a dense `uint16` `routeId` (`0 = UNMATCHED`, `1 = DYNAMIC_OVERFLOW`, `2..65534` registered `(method, routePattern)` pairs) and `routePattern` string to every compiled `HandlerEntry` via `packages/router/src/route-id.ts` (`<= 100 LOC`), reusing `autoHead` IDs on explicit `HEAD` replacement, remapping `routeIdOffset` on mounted sub-routers, resetting cleanly on `Router.reset()`, and emitting `observer?.onRouteMatched` only when a request telemetry token is present.
+
+#### Scenario: Matched route and unmatched 404 route telemetry metadata
+- **GIVEN** a router with `GET /users/:id` and a mounted sub-router at `/v1` with `QUERY /invoices/search`
+- **WHEN** requests match `/users/42`, `/v1/invoices/search`, and an unknown `/wp-login.php`
+- **THEN** the router SHALL supply distinct non-zero `routeId`s with `'/users/:id'` and `'/v1/invoices/search'` for the matched routes and `routeId = 0` (`UNMATCHED`) for `/wp-login.php` with zero per-request string allocation

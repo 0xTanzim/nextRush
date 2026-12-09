@@ -5,7 +5,9 @@
 The requirement that runtime-varying behavior is decided by negotiated `RuntimeCapabilities`
 (never by runtime identity), including graceful degradation, explicit refusal, unknown-runtime
 probing, and named `CapabilityProfile`s per runtime.
+
 ## Requirements
+
 ### Requirement: Capability decisions use negotiated capabilities
 Runtime-varying behavior SHALL be decided by querying `RuntimeCapabilities` (via `getRuntimeCapabilities()`), never by branching on runtime identity. Runtime-identity branching for a capability decision is forbidden in every syntactic form — equality (`runtime === '<name>'` / `!==`), a `switch` on the runtime name, and prefix/membership tests (`runtime.startsWith('<name>')`, `[...].includes(runtime)`) against runtime-name literals. Branching on runtime identity is permitted ONLY for genuine platform-specific optimizations, which MUST be explicitly annotated as capability-exempt. The capability-*producing* mapping in `capabilitiesFor()` (which maps runtime names to capability data, not a runtime decision) is exempt by design.
 
@@ -123,3 +125,11 @@ runtime identity.
 - **WHEN** a `CapabilityProfile` is read for documentation or defaults
 - **THEN** it includes `rawRequestTarget`, derived from `capabilitiesFor()` and not hand-maintained
   separately
+
+### Requirement: Telemetry and profiling capabilities are negotiated via RuntimeCapabilities
+`@nextrush/types` and `@nextrush/runtime` SHALL expose additive `RuntimeCapabilities` flags (`sharedArrayBuffer`, `diagnosticsChannel`, `eventLoopDelay`, `v8Profiler`, `jscProfiler`, `denoMemory`, `nativeOtelEnv`, `highResMonotonicClock`) populated in `capabilitiesFor()` and `probeCapabilities()`, and telemetry/profiler drivers SHALL select behavior strictly from these flags without runtime-identity branching.
+
+#### Scenario: Profiler driver selection via capability flags
+- **GIVEN** a runtime environment probed via `probeCapabilities()`
+- **WHEN** `@nextrush/profiler` or `@nextrush/telemetry/worker` selects a driver or transport mode
+- **THEN** selection SHALL inspect only `RuntimeCapabilities` booleans (passing `nextrush/no-runtime-identity-capability` with zero violations) and report `clockClamped: true` when `highResMonotonicClock` is `false`

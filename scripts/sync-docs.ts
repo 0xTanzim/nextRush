@@ -129,6 +129,16 @@ function main() {
   const fwCols = ['raw-node', 'nextrush-v4', 'fastify', 'hono', 'express'];
   const rpsPrimary = generatedData.rps512;
 
+  const cfg = results.configuration ?? {};
+  const warmupSummary = `${cfg.warmupDuration ?? '5s'} framework + ${cfg.scenarioWarmupDuration ?? '2s'} per-scenario`;
+  const isolationSummary = `Same host · taskset pinned (server ${cfg.pinCores ?? sys.cpuPinning ?? 'pinned'}, ${cfg.threads ?? 6} wrk threads on ${cfg.clientPinCores ?? 'disjoint cores'})`;
+  const loadModelSummary = `${cfg.loadModel?.kind ?? 'closed-loop'} (coordinated omission ${cfg.loadModel?.coordinatedOmissionCorrected ? 'corrected' : 'not corrected'}) · GC tracing ${cfg.traceGc ? 'on' : 'off'}`;
+
+  const parseMs = (s: string) => {
+    const n = Number.parseFloat(s);
+    return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
+  };
+
   const readmeBlock = `### Headline scoreboard
 
 6 like-for-like scenarios × 3 concurrency levels × 6 frameworks. Geometric mean throughput ratio vs Raw Node.js baseline (1.000) with 95% bootstrap CI.
@@ -145,7 +155,7 @@ ${generatedData.overallScore
 
 ### Throughput @ ${primaryConn} connections (req/s)
 
-Mean of ${results.configuration?.runs ?? 6} runs · **wrk** · CPU-pinned (${sys.cpuPinning ?? 'pinned'}). **Bold** = fastest framework in row.
+Mean of ${cfg.runs ?? 6} runs · **wrk** · ${cfg.warmupDuration ?? '5s'}+${cfg.scenarioWarmupDuration ?? '2s'} warm-up · CPU-pinned (server \`${cfg.pinCores ?? sys.cpuPinning ?? 'pinned'}\`, client \`${cfg.clientPinCores ?? 'disjoint'}\`). **Bold** = fastest framework in row.
 
 | Scenario | Raw Node | NextRush v4 | Fastify | Hono | Express |
 | -------- | -------- | ----------- | ------- | ---- | ------- |
@@ -157,6 +167,25 @@ ${Object.entries(scenarioLabels)
     const cell = (c: string) => {
       const val = fmtInt(map[c] ?? 0);
       return c !== 'raw-node' && (map[c] ?? 0) === bestFw ? `**${val}**` : c === 'raw-node' ? `**${val}**` : val;
+    };
+    return `| ${label} | ${fwCols.map(cell).join(' | ')} |`;
+  })
+  .join('\n')}
+
+### p99 Latency @ ${primaryConn} connections (ms)
+
+Median of ${cfg.runs ?? 6} runs' p99 (closed-loop \`wrk\`; lower is better). **Bold** = lowest framework p99 in row.
+
+| Scenario | Raw Node | NextRush v4 | Fastify | Hono | Express |
+| -------- | -------- | ----------- | ------- | ---- | ------- |
+${Object.entries(scenarioLabels)
+  .filter(([id]) => rpsPrimary[id])
+  .map(([id, label]) => {
+    const map = Object.fromEntries((rpsPrimary[id] ?? []).map((r) => [r.id, r.p99]));
+    const bestFw = Math.min(...fwCols.filter((c) => c !== 'raw-node').map((c) => parseMs(map[c] ?? '—')));
+    const cell = (c: string) => {
+      const val = map[c] ?? '—';
+      return c !== 'raw-node' && parseMs(val) === bestFw ? `**${val}**` : c === 'raw-node' ? `**${val}**` : val;
     };
     return `| ${label} | ${fwCols.map(cell).join(' | ')} |`;
   })
@@ -175,9 +204,12 @@ ${Object.entries(scenarioLabels)
 | --- | --- |
 | **Run ID** | \`${scoreboard.runId}\` |
 | **Tool** | ${generatedData.runMeta.tool} (process-isolated C client) |
-| **Profile** | \`${scoreboard.profile}\` · ${results.configuration?.duration ?? '15s'} · ${results.configuration?.runs ?? 6} runs · connections ${conns.join(' · ')} |
+| **Profile** | \`${scoreboard.profile}\` · ${cfg.duration ?? '15s'} · ${cfg.runs ?? 6} runs · connections ${conns.join(' · ')} · order ${cfg.positionControl ?? 'rotated'} |
+| **Warm-up** | ${warmupSummary} |
+| **Load & CPU Isolation** | ${isolationSummary} |
+| **Load Model & GC** | ${loadModelSummary} |
 | **Node** | ${generatedData.runMeta.node} |
-| **CPU** | ${sys.cpuModel ?? 'Intel Xeon'} · ${sys.cpuCores ?? 16} logical cores · ${sys.cpuPinning ?? 'pinned'} |
+| **CPU** | ${sys.cpuModel ?? 'Intel Xeon'} · ${sys.cpuCores ?? 16} logical cores |
 | **Timed cells** | ${generatedData.runMeta.timedCells} |
 | **Frameworks** | Raw Node · NextRush v4 (\`${versions['nextrush-v4'] ?? 'workspace'}\`) · Fastify ${versions.fastify ?? ''} · Hono ${versions.hono ?? ''} · Koa ${versions.koa ?? ''} · Express ${versions.express ?? ''} |
 | **Note** | ${generatedData.runMeta.note} |
@@ -187,7 +219,7 @@ Absolute RPS is machine-specific (loopback, AWS EC2). Use **relative rankings on
 </details>`;
 
   const mdxCalloutAndTable = `<Callout type="info" title="Latest Cloud Run (${scoreboard.runId} · AWS c8i.4xlarge)">
-  Measured on \`${sys.cpuModel ?? 'Intel Xeon'}\` (${sys.cpuCores ?? 16} logical cores, Node ${generatedData.runMeta.node}, \`wrk 4.2.0\`). Scoring reports geometric-mean throughput ratio vs Raw Node.js baseline (\`1.000\`) with 95% bootstrap confidence intervals. ${generatedData.runMeta.note}
+  Measured on \`${sys.cpuModel ?? 'Intel Xeon'}\` (${sys.cpuCores ?? 16} logical cores, Node ${generatedData.runMeta.node}, \`wrk 4.2.0\`, ${warmupSummary}, ${isolationSummary}, ${loadModelSummary}). Scoring reports geometric-mean throughput ratio vs Raw Node.js baseline (\`1.000\`) with 95% bootstrap confidence intervals. ${generatedData.runMeta.note}
 </Callout>
 
 <BenchmarkDashboard />
@@ -221,6 +253,26 @@ ${Object.entries(scenarioLabels)
     const cell = (c: string) => {
       const val = fmtInt(map[c] ?? 0);
       return c !== 'raw-node' && (map[c] ?? 0) === bestFw ? `**${val}**` : c === 'raw-node' ? `**${val}**` : val;
+    };
+    return `| ${label} | ${cols.map(cell).join(' | ')} |`;
+  })
+  .join('\n')}
+
+## p99 Latency @ ${primaryConn} connections (ms)
+
+Median of ${cfg.runs ?? 6} runs' p99 (closed-loop \`wrk\`; lower is better). **Bold** = lowest framework p99 in row.
+
+| Scenario | Raw Node | NextRush v4 | Fastify | Hono | Koa | Express |
+| -------- | -------- | ----------- | ------- | ---- | --- | ------- |
+${Object.entries(scenarioLabels)
+  .filter(([id]) => rpsPrimary[id])
+  .map(([id, label]) => {
+    const cols = ['raw-node', 'nextrush-v4', 'fastify', 'hono', 'koa', 'express'];
+    const map = Object.fromEntries((rpsPrimary[id] ?? []).map((r) => [r.id, r.p99]));
+    const bestFw = Math.min(...cols.filter((c) => c !== 'raw-node').map((c) => parseMs(map[c] ?? '—')));
+    const cell = (c: string) => {
+      const val = map[c] ?? '—';
+      return c !== 'raw-node' && parseMs(val) === bestFw ? `**${val}**` : c === 'raw-node' ? `**${val}**` : val;
     };
     return `| ${label} | ${cols.map(cell).join(' | ')} |`;
   })

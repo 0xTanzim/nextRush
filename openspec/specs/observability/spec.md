@@ -4,7 +4,7 @@
 
 Defines NextRush's three-tier, multi-runtime observability contract spanning `@nextrush/telemetry` (Tier 1 always-on low-cardinality metrics, W3C trace propagation, PII redaction, `/_nextrush/metrics` & `/_nextrush/traces/stream` feeds, adaptive worker transport, and absorbed `responseTime()`/`serverTiming()` helpers), `@nextrush/otel` (hybrid JSON/Protobuf OTLP/HTTP export, `@opentelemetry/api` bridge, and Deno `OTEL_DENO=true` interop), and `@nextrush/profiler` (capability-negotiated CPU/heap profiling and `@nextrush/health` leak-slope watchdog).
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Portable L1 telemetry core runs without runtime-specific imports
 The base entrypoint `@nextrush/telemetry` SHALL import zero `node:*`, `Bun`, `Deno`, or `process` globals and MUST execute on Node.js, Bun, Deno, Cloudflare Workers (`workerd` without `nodejs_compat`), Vercel/Netlify Edge, and Serverless runtimes.

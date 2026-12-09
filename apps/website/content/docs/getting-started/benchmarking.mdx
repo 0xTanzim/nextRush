@@ -8,7 +8,7 @@ NextRush is built for production throughput without sacrificing safety. This pag
 
 {/* SYNC:BENCHMARK:START */}
 <Callout type="info" title="Latest Cloud Run (2026-12-08T01-16-22 · AWS c8i.4xlarge)">
-  Measured on `Intel(R) Xeon(R) 6975P-C` (16 logical cores, Node v26.12.1, `wrk 4.2.0`). Scoring reports geometric-mean throughput ratio vs Raw Node.js baseline (`1.000`) with 95% bootstrap confidence intervals. NextRush v4, Raw Node.js, Fastify, Hono, and Koa recorded 0 socket timeouts; Express recorded 17 socket timeouts in post-json @ 512 connections.
+  Measured on `Intel(R) Xeon(R) 6975P-C` (16 logical cores, Node v26.12.1, `wrk 4.2.0`, 5s framework + 2s per-scenario, Same host · taskset pinned (server 7,15, 6 wrk threads on 1,2,3,4,5,6), closed-loop (coordinated omission not corrected) · GC tracing off). Scoring reports geometric-mean throughput ratio vs Raw Node.js baseline (`1.000`) with 95% bootstrap confidence intervals. NextRush v4, Raw Node.js, Fastify, Hono, and Koa recorded 0 socket timeouts; Express recorded 17 socket timeouts in post-json @ 512 connections.
 </Callout>
 
 <BenchmarkDashboard />
@@ -39,6 +39,20 @@ Requests per second (mean of 6 runs). **Bold** = fastest framework in row. `†`
 | POST JSON | **82,168** | **70,547** | 67,096 | 67,271 | 52,587 | 48,617 |
 | Middleware Stack † | **101,047** | 93,018 | **95,407** | 70,645 | 71,511 | 62,660 |
 | High Params (8) | **111,868** | 98,147 | **101,073** | 82,335 | 72,505 | 65,220 |
+
+## p99 Latency @ 512 connections (ms)
+
+Median of 6 runs' p99 (closed-loop `wrk`; lower is better). **Bold** = lowest framework p99 in row.
+
+| Scenario | Raw Node | NextRush v4 | Fastify | Hono | Koa | Express |
+| -------- | -------- | ----------- | ------- | ---- | --- | ------- |
+| Hello World | **76.24ms** | 89.97ms | **60.08ms** | 118.26ms | 254.89ms | 390.05ms |
+| JSON Serialization | **44.69ms** | 112.23ms | **75.16ms** | 84.09ms | 222.42ms | 348.13ms |
+| Route Parameters | **102.06ms** | 152.06ms | **117.57ms** | 211.33ms | 300.56ms | 459.06ms |
+| Query Strings | **224.11ms** | **268.15ms** | 271.10ms | 307.11ms | 471.67ms | 631.27ms |
+| POST JSON | **259.75ms** | **363.80ms** | 444.52ms | 402.27ms | 665.43ms | 741.79ms |
+| Middleware Stack † | **90.38ms** | 182.27ms | **153.56ms** | 384.79ms | 370.30ms | 474.76ms |
+| High Params (8) | **73.60ms** | **129.16ms** | 149.48ms | 223.14ms | 373.52ms | 465.45ms |
 {/* SYNC:BENCHMARK:END */}
 
 NextRush **vs baseline** (like-for-like only): Hello 88% · JSON 91% · Params 86% · Query 89% · POST 75% · Deep 88% · Large JSON **92%** · Empty 80% · Send Object 90%.

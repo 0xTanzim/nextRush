@@ -838,4 +838,10 @@ In `@nextrush/adapter-edge`, `EdgeContext.prototype.waitUntil` and the handler f
 - **WHEN** `createVercelHandler` or `createFetchHandler` is initialized with an async factory function
 - **THEN** initialization runs lazily on the first request and is memoized across warm invocations
 
+### Requirement: Native HTTP `QUERY` parity on Web adapters and honest Next.js platform boundary
 
+`@nextrush/adapter-bun`, `@nextrush/adapter-deno`, and `@nextrush/adapter-edge` (`workerd`) SHALL dispatch incoming HTTP `QUERY` requests with request bodies and empty bodies identically to `@nextrush/adapter-node`. `@nextrush/adapter-nextjs` SHALL NOT export a `QUERY` named handler because Next.js App Router rejects unknown route handler exports.
+
+#### Scenario: `QUERY` with body and empty body passes cross-adapter conformance
+- **WHEN** the conformance suite runs `QUERY` requests against Node, Bun, Deno, and Edge/`workerd` drivers
+- **THEN** all four drivers dispatch static and parametric `QUERY` routes with JSON bodies, empty bodies, `303`/`304`, and `OPTIONS`/`405` `Accept-Query` headers identically

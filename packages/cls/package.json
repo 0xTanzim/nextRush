@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/cls",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Zero-bubbling AsyncLocalStorage ambient request context for NextRush (Node, Bun, Deno, Workers nodejs_compat)",
   "type": "module",
   "main": "./dist/index.js",
