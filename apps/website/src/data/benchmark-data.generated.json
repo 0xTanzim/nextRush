@@ -12,7 +12,7 @@
     "frameworksCount": "6",
     "scenariosCount": "7",
     "publishable": false,
-    "note": "NextRush v4, Raw Node.js, Fastify, Hono, and Koa recorded 0 socket timeouts; Express recorded 17 socket timeouts in post-json @ 512 connections.",
+    "note": "17 socket timeout(s) recorded across cells — a saturated run is not a fair comparison",
     "frameworkVersions": {
       "raw-node": "Node v26.12.1",
       "nextrush-v4": "4.2.0 (workspace)",
@@ -31,7 +31,7 @@
     {
       "id": "raw-node",
       "name": "Raw Node.js",
-      "short": "Raw",
+      "short": "Raw Node",
       "role": "baseline",
       "color": "#E69F00",
       "version": "Node v26.12.1"

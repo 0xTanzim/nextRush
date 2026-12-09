@@ -420,5 +420,5 @@ Before changing this package, confirm:
 
 - **README (how to use it):** [`./README.md`](./README.md)
 - **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
-- **Documentation site:** [nextRush docs](https://0xtanzim.github.io/nextRush/docs)
+- **Documentation site:** [nextRush docs](https://nextrush.dev/docs)
 - **Repository:** [`packages/errors`](https://github.com/0xTanzim/nextRush/tree/main/packages/errors)

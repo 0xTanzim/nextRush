@@ -412,7 +412,7 @@ API yourself rather than through the adapter.
 
 **Integration**
 - **Peer dependencies:** `@nextrush/class`, `@nextrush/di` - optional, needed only for `nextrush/class`.
-- **Works with:** every `@nextrush/*` middleware and extension package (installed separately - see the [package catalog](https://0xtanzim.github.io/nextRush/docs/resources/package-catalog)).
+- **Works with:** every `@nextrush/*` middleware and extension package (installed separately - see the [package catalog](https://nextrush.dev/docs/resources/package-catalog)).
 - **Incompatible with:** none.
 
 > [!IMPORTANT]
@@ -506,7 +506,7 @@ nextrush -------------------------->   @nextrush/errors, @nextrush/types
 - **Depends on:** [`@nextrush/core`](../core), [`@nextrush/router`](../router), [`@nextrush/adapter-node`](../adapters/node), [`@nextrush/errors`](../errors), [`@nextrush/types`](../types) - hard dependencies, resolved on every install.
 - **Optional peer:** [`@nextrush/class`](../class), [`@nextrush/di`](../di) - resolved only if you install them, for `nextrush/class`.
 - **Often used with:** [`create-nextrush`](https://github.com/0xTanzim/nextRush/tree/main/packages/create-nextrush) - scaffolds a project that already depends on `nextrush` correctly configured.
-- **Usually used next:** any middleware package (`@nextrush/cors`, `@nextrush/body-parser`, `@nextrush/helmet`, ...) - see the [package catalog](https://0xtanzim.github.io/nextRush/docs/resources/package-catalog).
+- **Usually used next:** any middleware package (`@nextrush/cors`, `@nextrush/body-parser`, `@nextrush/helmet`, ...) - see the [package catalog](https://nextrush.dev/docs/resources/package-catalog).
 - **Alternative:** [`@nextrush/core`](../core) directly, if you're building your own meta-package or adapter and don't want the pre-wired router.
 
 ## Architecture
@@ -521,7 +521,7 @@ instance guarantee, and the decisions and trade-offs behind them (with diagrams)
 
 ## Resources
 
-- **Learn** - [Documentation](https://0xtanzim.github.io/nextRush/docs) | [Getting started](https://0xtanzim.github.io/nextRush/docs/getting-started) | [Architecture](./ARCHITECTURE.md) | [RFCs](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC)
+- **Learn** - [Documentation](https://nextrush.dev/docs) | [Getting started](https://nextrush.dev/docs/getting-started) | [Architecture](./ARCHITECTURE.md) | [RFCs](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC)
 - **Changelog** - [CHANGELOG.md](./CHANGELOG.md)
 - **Migration** - [Framework composition migration guide](https://github.com/0xTanzim/nextRush/blob/main/docs/guides/migration-framework-composition.md)
 - **Examples** - [create-nextrush templates](https://github.com/0xTanzim/nextRush/tree/main/packages/create-nextrush)

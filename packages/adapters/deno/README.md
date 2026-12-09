@@ -307,7 +307,7 @@ request lifecycle, shutdown sequencing -- is in **[`ARCHITECTURE.md`](./ARCHITEC
 
 ## Resources
 
-- Learn -- [Documentation](https://0xtanzim.github.io/nextRush/docs) --
+- Learn -- [Documentation](https://nextrush.dev/docs) --
   [Architecture](./ARCHITECTURE.md) -- [RFCs](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC)
 - Changelog -- [CHANGELOG.md](./CHANGELOG.md)
 - Report an issue -- [GitHub Issues](https://github.com/0xTanzim/nextRush/issues)

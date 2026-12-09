@@ -403,7 +403,7 @@ require an RFC to change, and the decisions and trade-offs behind them (with dia
 
 ## Resources
 
-- Learn -- [Documentation](https://0xtanzim.github.io/nextRush/docs) . [Architecture](./ARCHITECTURE.md) . [RFCs](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC)
+- Learn -- [Documentation](https://nextrush.dev/docs) . [Architecture](./ARCHITECTURE.md) . [RFCs](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC)
 - Changelog -- [CHANGELOG.md](./CHANGELOG.md)
 - Report an issue -- [GitHub Issues](https://github.com/0xTanzim/nextRush/issues)
 - Contribute -- [CONTRIBUTING.md](https://github.com/0xTanzim/nextRush/blob/main/CONTRIBUTING.md)

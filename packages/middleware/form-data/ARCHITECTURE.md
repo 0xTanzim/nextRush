@@ -623,5 +623,5 @@ Before changing this package, confirm:
 - **README (how to use it):** [`./README.md`](./README.md)
 - **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Security boundary reference:** `.kiro/steering/project-rules.instructions.md` §4 (request body parsing must enforce size limits — this package's `streamToUint8Array()`/per-part checks are that enforcement point for multipart bodies)
-- **Documentation site:** [nextRush docs](https://0xtanzim.github.io/nextRush/docs)
+- **Documentation site:** [nextRush docs](https://nextrush.dev/docs)
 - **Repository:** [`packages/middleware/form-data`](https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/form-data)

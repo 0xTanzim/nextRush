@@ -7,15 +7,15 @@ keywords: [benchmarking, nextrush, performance, rps, throughput, fastify, expres
 NextRush is built for production throughput without sacrificing safety. This page is a **performance dashboard** for the last parity-validated suite run — not a wall of anonymous bar charts. Every figure comes from [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark) and the same `results.json` you can regenerate yourself.
 
 {/* SYNC:BENCHMARK:START */}
-<Callout type="info" title="Latest Cloud Run (2026-12-08T01-16-22 · AWS c8i.4xlarge)">
-  Measured on `Intel(R) Xeon(R) 6975P-C` (16 logical cores, Node v26.12.1, `wrk 4.2.0`, 5s framework + 2s per-scenario, Same host · taskset pinned (server 7,15, 6 wrk threads on 1,2,3,4,5,6), closed-loop (coordinated omission not corrected) · GC tracing off). Scoring reports geometric-mean throughput ratio vs Raw Node.js baseline (`1.000`) with 95% bootstrap confidence intervals. NextRush v4, Raw Node.js, Fastify, Hono, and Koa recorded 0 socket timeouts; Express recorded 17 socket timeouts in post-json @ 512 connections.
+<Callout type="info" title="Latest Benchmark Run (2026-12-08T01-16-22 · Same host)">
+  Measured on `Intel(R) Xeon(R) 6975P-C` (16 logical cores, Node v26.12.1, `wrk 4.2.0`, 5s framework + 2s per-scenario, Same host · taskset pinned (server 7,15, 6 wrk threads on 1,2,3,4,5,6), closed-loop (coordinated omission not corrected) · GC tracing off). Scoring reports geometric-mean throughput ratio vs Raw Node.js baseline (`1.000`) with 95% bootstrap confidence intervals. 17 socket timeout(s) recorded across cells — a saturated run is not a fair comparison
 </Callout>
 
 <BenchmarkDashboard />
 
 ## How to read the scoreboard
 
-The headline number is the **geometric mean throughput ratio** relative to the Raw Node.js baseline (`1.000`) over 6 like-for-like scenarios across 64, 256, and 512 connections:
+The headline number is the **geometric mean throughput ratio** relative to the Raw Node.js baseline (`1.000`) over 6 like-for-like scenarios across 64, 256, 512 connections:
 
 | Rank | Framework | Version | Ratio (vs Raw Node) | 95% CI | Role |
 | ---- | --------- | ------- | ------------------- | ------ | ---- |
@@ -30,8 +30,8 @@ The headline number is the **geometric mean throughput ratio** relative to the R
 
 Requests per second (mean of 6 runs). **Bold** = fastest framework in row. `†` = idiomatic (not in headline score).
 
-| Scenario | Raw Node | NextRush v4 | Fastify | Hono | Koa | Express |
-| -------- | -------- | ----------- | ------- | ---- | --- | ------- |
+| Scenario | Raw Node | NextRush | Fastify | Hono | Koa | Express |
+| -------- | -------- | -------- | -------- | -------- | -------- | -------- |
 | Hello World | **116,308** | 106,491 | **113,473** | 105,185 | 81,934 | 70,802 |
 | JSON Serialization | **114,982** | 104,921 | **108,454** | 103,230 | 79,938 | 69,343 |
 | Route Parameters | **110,743** | 97,257 | **106,560** | 89,200 | 75,653 | 64,718 |
@@ -44,8 +44,8 @@ Requests per second (mean of 6 runs). **Bold** = fastest framework in row. `†`
 
 Median of 6 runs' p99 (closed-loop `wrk`; lower is better). **Bold** = lowest framework p99 in row.
 
-| Scenario | Raw Node | NextRush v4 | Fastify | Hono | Koa | Express |
-| -------- | -------- | ----------- | ------- | ---- | --- | ------- |
+| Scenario | Raw Node | NextRush | Fastify | Hono | Koa | Express |
+| -------- | -------- | -------- | -------- | -------- | -------- | -------- |
 | Hello World | **76.24ms** | 89.97ms | **60.08ms** | 118.26ms | 254.89ms | 390.05ms |
 | JSON Serialization | **44.69ms** | 112.23ms | **75.16ms** | 84.09ms | 222.42ms | 348.13ms |
 | Route Parameters | **102.06ms** | 152.06ms | **117.57ms** | 211.33ms | 300.56ms | 459.06ms |
@@ -53,37 +53,34 @@ Median of 6 runs' p99 (closed-loop `wrk`; lower is better). **Bold** = lowest fr
 | POST JSON | **259.75ms** | **363.80ms** | 444.52ms | 402.27ms | 665.43ms | 741.79ms |
 | Middleware Stack † | **90.38ms** | 182.27ms | **153.56ms** | 384.79ms | 370.30ms | 474.76ms |
 | High Params (8) | **73.60ms** | **129.16ms** | 149.48ms | 223.14ms | 373.52ms | 465.45ms |
-{/* SYNC:BENCHMARK:END */}
-
-NextRush **vs baseline** (like-for-like only): Hello 88% · JSON 91% · Params 86% · Query 89% · POST 75% · Deep 88% · Large JSON **92%** · Empty 80% · Send Object 90%.
 
 ## Measurement environment
 
 | Property | Value |
 | -------- | ----- |
-| Run ID | `2026-07-31T18-15-15` |
-| CPU | Intel Core i5-8300H @ 2.30GHz (8 logical cores) |
-| Platform | linux x64 · kernel 7.1.5 |
-| Node.js | v26.5.1 |
-| Memory | 15.46 GB total |
+| Run ID | `2026-12-08T01-16-22` |
+| CPU | Intel(R) Xeon(R) 6975P-C (16 logical cores) |
+| Runtime | Node.js v26.12.1 |
 | Load tool | wrk 4.2.0 (process-isolated) |
-| Duration | 30 s per cell |
-| Connections | 1 · 64 · 256 |
+| Profile | `full` · 15s per cell |
+| Connections | 1 · 64 · 256 · 512 |
 | Runs / config | 6 (mean ± sample stddev + CV%) |
-| CPU pinning | server cores 2–7 · client cores 0–1 |
-| Order | framework order rotated |
-| Timed cells | 1,404 × 30s |
+| Warm-up | 5s framework + 2s per-scenario |
+| Isolation | Same host · taskset pinned (server 7,15, 6 wrk threads on 1,2,3,4,5,6) |
+| Order | rotated |
+| Timed cells | 1008 × 15s |
 
 ### Framework versions (recorded at run time)
 
 | Server | Version | Role |
 | ------ | ------- | ---- |
-| Raw Node.js | Node v26.5.1 | baseline |
-| NextRush v4 | 4.0.0-beta.0 (workspace) | target |
-| Fastify | 5.10.0 | comparison |
-| Hono | 4.12.30 | comparison |
+| Raw Node.js | Node v26.12.1 | baseline |
+| Fastify | 5.11.2 | comparison |
+| NextRush v4 | 4.2.0 (workspace) | target |
+| Hono | 4.13.0 | comparison |
 | Koa | 3.2.1 | comparison |
 | Express | 5.2.1 | comparison |
+{/* SYNC:BENCHMARK:END */}
 
 ## Methodology
 

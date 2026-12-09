@@ -443,5 +443,5 @@ Before changing this package, confirm:
 - **Governing RFC:** [`RFC-031 — Context-bound signatures`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/request-data/031-context-bound-signatures.md)
 - **ADR:** [`ADR-0019 — Context-bound signatures`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/request-data/ADR-0019-context-bound-signatures.md) · [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Security boundary reference:** `.kiro/steering/project-rules.instructions.md` §4
-- **Documentation site:** [nextRush docs](https://0xtanzim.github.io/nextRush/docs)
+- **Documentation site:** [nextRush docs](https://nextrush.dev/docs)
 - **Repository:** [`packages/middleware/cookies`](https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/cookies)

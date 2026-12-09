@@ -1,9 +1,15 @@
 name: Docs (GitHub Pages)
 
 on:
-  # Cloudflare Pages is the automatic production docs deployment. Keep this
-  # workflow available for an explicit GitHub Pages build without duplicating
-  # every docs deployment and paying for two Linux runners.
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/website/**"
+      - "scripts/docs/**"
+      - "pnpm-lock.yaml"
+      - "package.json"
+      - ".github/workflows/docs-pages.yml"
   workflow_dispatch:
 
 env:

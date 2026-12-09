@@ -416,7 +416,7 @@ adapter's engine, the `EventMapper` plugin model, warm-instance reuse -- is in
 
 ## Resources
 
-- Learn -- [Documentation](https://0xtanzim.github.io/nextRush/docs) . [Architecture](./ARCHITECTURE.md)
+- Learn -- [Documentation](https://nextrush.dev/docs) . [Architecture](./ARCHITECTURE.md)
 - Report an issue -- [GitHub Issues](https://github.com/0xTanzim/nextRush/issues)
 - Contribute -- [CONTRIBUTING.md](https://github.com/0xTanzim/nextRush/blob/main/CONTRIBUTING.md)
 

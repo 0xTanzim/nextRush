@@ -435,7 +435,7 @@ history: [RFC-015 (router-radix)](https://github.com/0xTanzim/nextRush/blob/main
 
 ## Resources
 
-- 📖 **Learn** — [Documentation](https://0xtanzim.github.io/nextRush/docs) · [Routing concept](https://0xtanzim.github.io/nextRush/docs/concepts/routing) · [Architecture](./ARCHITECTURE.md) · [RFCs](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC)
+- 📖 **Learn** — [Documentation](https://nextrush.dev/docs) · [Routing concept](https://nextrush.dev/docs/concepts/routing) · [Architecture](./ARCHITECTURE.md) · [RFCs](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC)
 - 📝 **Changelog** — [CHANGELOG.md](./CHANGELOG.md)
 - 🧪 **Benchmarks** — [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark)
 - 🐛 **Report an issue** — [GitHub Issues](https://github.com/0xTanzim/nextRush/issues)

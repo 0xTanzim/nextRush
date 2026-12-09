@@ -437,5 +437,5 @@ Before changing this package, confirm:
 - **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Governing RFC:** [`docs/RFC/request-data/004-validation.md`](../../../docs/RFC/request-data/004-validation.md) — design rationale and revision history
 - **Standard Schema contract:** `packages/types/src/standard-schema.ts` — the vendored type this package imports
-- **Documentation site:** [nextRush docs](https://0xtanzim.github.io/nextRush/docs)
+- **Documentation site:** [nextRush docs](https://nextrush.dev/docs)
 - **Repository:** [`packages/middleware/validation`](https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/validation)

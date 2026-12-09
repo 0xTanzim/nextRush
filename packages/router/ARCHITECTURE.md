@@ -446,5 +446,5 @@ Before changing this package, confirm:
 - **Governing RFC:** [`docs/RFC/runtime-adapters/015-router-radix.md`](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/015-router-radix.md)
 - **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **OpenSpec capability:** [`openspec/specs/router`](https://github.com/0xTanzim/nextRush/tree/main/openspec/specs/router)
-- **Documentation site:** [nextRush docs](https://0xtanzim.github.io/nextRush/docs)
+- **Documentation site:** [nextRush docs](https://nextrush.dev/docs)
 - **Benchmarks:** [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark)

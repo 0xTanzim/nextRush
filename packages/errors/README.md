@@ -471,7 +471,7 @@ throw→response lifecycle, the architectural invariants, and the decisions and 
 
 ## Resources
 
-- 📖 **Learn** — [Documentation](https://0xtanzim.github.io/nextRush/docs) · [Error handling guide](https://0xtanzim.github.io/nextRush/docs/guides/error-handling) · [Architecture](./ARCHITECTURE.md) · [RFCs](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC)
+- 📖 **Learn** — [Documentation](https://nextrush.dev/docs) · [Error handling guide](https://nextrush.dev/docs/guides/error-handling) · [Architecture](./ARCHITECTURE.md) · [RFCs](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC)
 - 📝 **Changelog** — [CHANGELOG.md](./CHANGELOG.md)
 - 🐛 **Report an issue** — [GitHub Issues](https://github.com/0xTanzim/nextRush/issues)
 - 🤝 **Contribute** — [CONTRIBUTING.md](https://github.com/0xTanzim/nextRush/blob/main/CONTRIBUTING.md)

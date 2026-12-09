@@ -374,5 +374,5 @@ Before changing this package, confirm:
 - **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Extension contract:** `packages/types/src/extension.ts` (`Extension`, `ExtensionContext`, `ExtensionHost`)
 - **Governing RFC:** `docs/RFC/class-runtime/005-plugin-system.md` (referenced directly in `extension.ts`'s own doc comment)
-- **Documentation site:** [nextRush docs](https://0xtanzim.github.io/nextRush/docs)
+- **Documentation site:** [nextRush docs](https://nextrush.dev/docs)
 - **Repository:** [`packages/extensions/events`](https://github.com/0xTanzim/nextRush/tree/main/packages/extensions/events)

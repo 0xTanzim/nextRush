@@ -97,12 +97,9 @@ pnpm --filter @nextrush/<pkg> build    # Build a specific package
   (use `import type` for type-only imports).
 - **Naming**: `camelCase` for functions/variables, `PascalCase` for types/interfaces/classes,
   `SCREAMING_SNAKE_CASE` for constants, `kebab-case.ts` filenames, barrel exports via `index.ts`.
-- **Zero dependencies**: no external runtime dependencies beyond the three named exceptions —
-  see [Design Principles](/docs/architecture/design-principles) for the exact list
-  (`reflect-metadata`, `tsyringe`, `@clack/prompts`), which is more precise than
-  `CONTRIBUTING.md`'s own "except `reflect-metadata`" phrasing (it omits `tsyringe` and
-  `@clack/prompts`, both genuinely used per the [generated dependency
-  graph](/docs/architecture/package-hierarchy#dependency-graph-generated-from-source)).
+- **Zero third-party runtime dependencies** across the core, router, adapters, and DI/class
+  runtime (`@clack/prompts` is used only in the interactive `create-nextrush` scaffolder) —
+  see [Design Principles](/docs/architecture/design-principles).
 - Comments explain *why*, not *what* — a comment restating the line below it is noise, not documentation.
 
 ## Testing

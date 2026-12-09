@@ -124,9 +124,8 @@ Items with no implementation yet. Some are tracked in RFCs; others are aspiratio
 2. **Bundle size** — keep the core under 200KB memory footprint.
 3. **Type safety** — full TypeScript strict mode, zero `any`.
 4. **Dual paradigm** — functional routes and decorator-based controllers, usable together.
-5. **Minimal runtime dependencies** — `reflect-metadata` for decorator metadata and `tsyringe`
-   inside `@nextrush/di` are the only runtime dependencies across the core/adapter/middleware
-   line.
+5. **Zero external runtime dependencies** — both the functional core and `@nextrush/di` /
+   `@nextrush/class` run with zero third-party runtime dependencies.
 
 ### Non-goals
 
