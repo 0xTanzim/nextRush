@@ -5,8 +5,11 @@ Canonical reference of installed performance, tracing, HTTP load-testing, and bi
 ## Installed Tool Inventory & Verified Commands
 
 ### CPU Profiling & Benchmarking
+- **`@platformatic/flame`** (`1.7.0`, workspace `apps/benchmark`) — Node 26 CPU/heap `.pb` profiling via `SIGUSR2` + LLM-readable markdown call trees (`pprof-to-md`), replacing unmaintained `Clinic.js`.
+- **`0x`** (`6.0.0`, workspace `apps/benchmark`) — Interactive Node V8 flamegraphs.
 - **`perf`** (`7.3.6-200.fc44.x86_64`, `/usr/bin/perf`) — PMU sampling/counters (`cycles:u`, `instructions:u`, `L1-icache-load-misses:u`). Note: `/proc/sys/kernel/perf_event_paranoid` is `2`, so user-space `:u` counters and sampling work without `sudo`; kernel-space events remain restricted.
-- **`hyperfine`** (`1.20.0`, `/usr/bin/hyperfine`) — CLI startup, cold-start, and multi-run statistical wall-clock comparison with warmup and outlier detection.
+- **`hyperfine`** (`1.20.0`, `/usr/bin/hyperfine`) — CLI startup, cold-start (`pnpm --filter nextrush-benchmark bench:startup`), and multi-run statistical wall-clock comparison with warmup and outlier detection.
+- **5-Layer X-Ray & Loop Suites** — Sequential isolated diagnostics via `pnpm --filter nextrush-benchmark bench:xray`, `pnpm --filter nextrush-benchmark bench:xray:diff`, `pnpm --filter nextrush-benchmark bench:loop`, `pnpm --filter nextrush-benchmark bench:gc`, and `pnpm --filter nextrush-benchmark bench:rate-sweep`. Legacy `Clinic.js` and `autocannon` are removed/banned.
 
 ### Kernel & System Tracing
 - **`bpftrace`** (`v0.24.2`, `/usr/bin/bpftrace`) — eBPF uprobes/tracepoints (requires `CAP_BPF`/`CAP_PERFMON` or `sudo`).
@@ -44,7 +47,7 @@ Canonical reference of installed performance, tracing, HTTP load-testing, and bi
 
 1. **Discover before running:** Verify exact binary name, path, and permissions before invoking; do not reinstall tools already present. Confirm any unverified flag in the current session (`--help`) before use, and bound every call with a timeout — expiry means "no result", never "no difference".
 2. **Choose tool by question:** Use `hyperfine`/`perf stat` for cold start and `L1I`/`IPC`, `wrk`/`oha`/`h2load` for HTTP throughput, `pidstat`/`strace` for syscalls/scheduler stalls, and runtime profilers (`--cpu-prof`, `--print-bytecode`, Bun CPU profile) for JS/TS attribution.
-3. **Separate clean benchmarks from diagnostics:** Never mix `strace`, `perf record`, `heaptrack`, or debug flags into a reported `dev-check` / `wrk` / `oha` throughput number.
+3. **Sequential 5-Layer Isolation:** Never run `--trace-gc`, `strace`, `perf`, or CPU profilers during headline throughput/latency passes. Use `pnpm --filter nextrush-benchmark bench:xray` for sequential isolated passes and keep warmup `>=15s`, steady-state `>=30s` (`SMOKE_ONLY` if shorter).
 4. **Full provenance & reproducibility:** Always record exact command, tool version, runtime version (`node -v`, `bun -v`, `deno -V`), CPU governor (`powersave` vs `performance`), core pinning (`taskset` / disjoint physical cores), raw metrics, and limitations (`perf_event_paranoid`, Turbo Boost throttling, container/VM counters).
 5. **Version checks are not capability proof:** Only claim PMU or eBPF profiling worked if the actual probe succeeded in the current session.
 6. **Hardcore verification standard:** Follow [`agent-evidence-and-tooling-guideline.md`](./agent-evidence-and-tooling-guideline.md) (`G0 -> G5` gate chain, randomized interleaved pairs, bootstrap CI, loadgen `< 70%` CPU, and mechanical controls) for every performance investigation and claim.

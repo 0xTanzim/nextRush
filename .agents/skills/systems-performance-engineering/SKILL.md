@@ -4,15 +4,15 @@ description: >-
   AI-native cross-layer systems performance engineering across workload models, data layout,
   memory hierarchy, allocators/GC, CPU microarchitecture, SIMD, compilers, managed runtimes
   (V8, JSC, Deno, workerd), concurrency, Linux kernel/I/O, profiling, benchmarking, and capacity.
-  Delegates lifecycle and receipts to .playbook/PLAYBOOK.md (8.1.0) or framework-profiling when
+  Delegates lifecycle and receipts to .playbook/PLAYBOOK.md (8.2.0) or framework-profiling when
   present.
-compatibility: Repository file access and shell execution; profiling tools (perf, bpftrace, bun, node, wrk) discovered dynamically.
+compatibility: Repository file access and shell execution; profiling tools (perf, bpftrace, bun, node, wrk, oha, flame, hyperfine) discovered dynamically.
 allowed-tools: Read Grep Glob Bash
 metadata:
   author: nextrush-toolkit
-  version: "4.0.0"
+  version: "4.1.0"
   format: "yaml-xml-markdown"
-  playbook_sync: "8.1.0"
+  playbook_sync: "8.2.0"
   audience: "ai-agent"
 ---
 
@@ -28,19 +28,21 @@ Execute evidence-backed, cross-layer performance diagnosis, optimization, regres
 </objective>
 
 <boundaries>
-- **Do not** treat this skill as a replacement for NextRush's `.playbook/PLAYBOOK.md` (`8.1.0`), `framework-profiling`, or `framework-audit-profiling`; delegate repo lifecycle and harnesses to them when present.
+- **Do not** treat this skill as a replacement for NextRush's `.playbook/PLAYBOOK.md` (`8.2.0`), `framework-profiling`, or `framework-audit-profiling`; delegate repo lifecycle and harnesses to them when present.
 - **Do not** load all `26` references indiscriminately; route from observed symptom to targeted reference cards.
 - **Do not** modify public contracts, lockfiles, CI gates, dependencies, budgets, or host sysctls without explicit authorization.
 </boundaries>
 
 <companion_protocol>
-Instruction precedence: `repo AGENTS.md` > `.playbook/PLAYBOOK.md` (`8.1.0`) > repo-local skills (`framework-profiling`, `framework-audit-profiling`) > this skill.
+Instruction precedence: `repo AGENTS.md` > `.playbook/PLAYBOOK.md` (`8.2.0`) > repo-local skills (`framework-profiling`, `framework-audit-profiling`) > this skill.
 
 When `.playbook/PLAYBOOK.md` exists:
 1. Map `P0..P9` to Playbook states `S0..S14` (`FAST`/`STANDARD`/`DEEP`/`DECOMPOSED`) and use `.playbook/bundles/perf.md` (`NRPB-RP-01`) or `.playbook/bundles/observability.md` (`NRPB-RP-13`).
 2. Scaffold and track artifacts with `node .playbook/bin/check.mjs init|sync-receipts|report` in `.playbook-work/{task}/` instead of creating duplicate Markdown report forms.
-3. Run construct/paired helpers when applicable: `node .playbook/bin/measure_construct_costs.mjs` and `python3 .playbook/bin/analyze_paired_samples.py`.
-4. For NextRush dev-mode checks (`bundle`, `cold`, `inproc`, `wire`, `probe`, `profile`), invoke `node apps/benchmark/suites/dev-check/check.mjs` per `framework-profiling`.
+3. Read `apps/benchmark/truth/HOTPATH-MAP.tsv` and `DEAD-ENDS.tsv` before proposing edits; drive optimization rounds sequentially with `node apps/benchmark/scripts/xray.mjs` (5-layer zero-observer-effect) and `node apps/benchmark/scripts/perf-loop.mjs` (`best_patch` keep/rollback).
+4. Compete `>=2` structurally distinct candidate approaches on major bottlenecks; auto-rollback losers and record rejected mechanisms in `DEAD-ENDS.tsv`.
+5. Run construct/paired helpers when applicable: `node .playbook/bin/measure_construct_costs.mjs` and `python3 .playbook/bin/analyze_paired_samples.py`.
+6. For NextRush dev-mode checks (`bundle`, `cold`, `inproc`, `wire`, `probe`, `profile`), invoke `node apps/benchmark/suites/dev-check/check.mjs` per `framework-profiling`.
 </companion_protocol>
 
 <router>
@@ -55,8 +57,9 @@ When `.playbook/PLAYBOOK.md` exists:
 </router>
 
 <disqualification_rules>
-- **No toy baselines:** Reject `5–10s` smoke or un-warmed runs as baseline or steady-state proof (`>= 15–20s` warm-up + `>= 45–60s` steady-state required for servers).
-- **No Amdahl blindness:** Never ship `< 1%` or within-noise micro-optimizations without proving target-path share of end-to-end cost.
+- **No toy baselines:** Reject `2–10s` smoke or un-warmed runs (`SMOKE_ONLY`) as verdict evidence; require `>= 15s` warm-up + `>= 30s` steady state in dev loops (`>= 60s` for publish proof) and report full `p50`, `p95`, `p99`, `p99.9` tail latency.
+- **No legacy broken tools:** Never invoke unmaintained `Clinic.js` or `autocannon`; use `@platformatic/flame`, `bun --cpu-prof-md`, Node `monitorEventLoopDelay()`, `oha`, `wrk`, and `hyperfine`.
+- **No Amdahl blindness:** Never ship `< 1%` or within-noise micro-optimizations without proving target-path share of end-to-end cost; accept `1–2%` wins only when they pass the Engineering Value Gate (`Verified Benefit / (Complexity + Risk + Maintenance)`) on a proven hot path without blocking a larger structural redesign.
 - **No cross-engine extrapolation:** Never extrapolate Node.js (V8) results to Bun (JavaScriptCore), Deno, or Edge (`workerd`); mark untested targets `[UNMEASURED]`.
 - **No self-certification:** Require an independent verification pass and adversarial edge-case tests (`P8`) before acceptance.
 - **No guessed flags or silent skips:** Run `<tool> --help` before unfamiliar flags; check governor/cgroup/PMU limits (`powersave` requires paired A/B interleaved runs and explicit disclosure).
@@ -74,7 +77,7 @@ When `.playbook/PLAYBOOK.md` exists:
 | `P5` Hypothesize | Rank 2–4 hypotheses with mechanism, prediction, discriminating test, falsifier (`S7`) | `templates/hypothesis-experiment.md` |
 | `P6` Measure | Run least-expensive discriminating probe; cross-check complementary tools (`S4/S11`) | `templates/benchmark-plan.md` |
 | `P7` Design | Compare algorithm, layout, lifetime, compiler/runtime, concurrency candidates (`S8`) | `templates/investigation-record.md` |
-| `P8` Verify | Red-Green adversarial tests + paired comparable baseline re-runs (`S9–S12`) | `templates/optimization-acceptance.md` |
+| `P8` Verify | Red-Green adversarial tests, seeded `fast-check` property fuzzing, differential checks, mutation/injected-defect audit (`StrykerJS`) + paired comparable baseline re-runs (`S9–S12`) | `templates/optimization-acceptance.md` |
 | `P9` Decide | Accept iff contract holds, win exceeds noise, guardrails pass, fallback tested (`S13–S14`) | `templates/optimization-acceptance.md` |
 </workflow>
 

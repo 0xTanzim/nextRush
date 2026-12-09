@@ -16,13 +16,12 @@ test('reclassifying static-file did not change any other scenario\'s identicalOu
     'route-params': true,
     'query-string': true,
     'post-json': true,
-    'deep-route': true,
+    'realistic-api': true,
     'middleware-stack': false,
     'error-handling': false,
     'large-json': true,
-    'empty-response': true,
-    'send-object': true,
-    'large-post': true,
+    'high-params': true,
+    'unicode-emoji': true,
   };
   for (const [id, identicalOutput] of Object.entries(expected)) {
     const scenario = SCENARIOS.find((s) => s.id === id);

@@ -2,14 +2,14 @@
 
 A deterministic, process-isolated, multi-runtime HTTP benchmarking, profiling, and fairness-validation suite for **NextRush v4** across **Node.js**, **Bun**, and **Deno** (`dev-check`).
 
-> **Verified Host Baseline (Nov 30, 2026):** `Intel(R) Core(TM) i5-8300H` (4 physical cores / 8 threads, SMT `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}`), `15 GiB` RAM, Node `v26.12.1`, Bun `1.4.5`, `wrk 4.2.0`, `oha 1.17.0`, `k6 v2.4.0`, `perf 7.3.6-200.fc44.x86_64`, `autocannon 8.0.0`, `rustc/cargo 1.99.1`, `g++ 16.2.1`.
+> **Verified Host Baseline (Dec 9, 2026):** `Intel(R) Core(TM) i5-8300H` (4 physical cores / 8 threads, SMT `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}`), `15 GiB` RAM, Node `v26.12.1`, Bun `1.4.5`, Deno `2.9.8`, `wrk 4.2.0`, `oha 1.17.0`, `k6 v2.4.0`, `hyperfine 1.20.0`, `perf`, `samply`.
 
 ---
 
 ## Core Capabilities
 
-- **Multi-Runtime Benchmarking:** Side-by-side comparisons on **Node.js** (`raw-node`, `nextrush-v4`, `nextrush-v4-class`, `fastify`, `hono`, `koa`, `express`), **Bun** (`raw-bun`, `nextrush-bun`, `hono-bun`, `elysia-bun`), and **Deno** (`dev-check`).
-- **Pluggable Out-of-Process Load Drivers (`--tool`):** Unified driver contract across **`wrk`** (C `epoll`), **`oha`** (Rust JSON + `--latency-correction`), **`k6`** (Go summary JSON), and child-process-isolated **`autocannon`**.
+- **Multi-Runtime Benchmarking (14 Targets):** Side-by-side comparisons on **Node.js** (`raw-node`, `nextrush-v4`, `nextrush-v4-class`, `nestjs-node`, `fastify`, `hono`, `elysia-node`, `koa`, `express`), **Bun** (`raw-bun`, `nextrush-bun`, `nextrush-bun-class`, `hono-bun`, `elysia-bun`), and **Deno** (`dev-check`).
+- **Pluggable Out-of-Process Load Drivers (`--tool`):** Unified driver contract across **`wrk`** (C `epoll`), **`oha`** (Rust JSON + `--latency-correction`), and **`k6`** (Go summary JSON).
 - **Linux `perf stat` Hardware Telemetry (`--perf`):** Attaches `perf stat -p <serverPid>` strictly during active load windows (zero code changes, no `sudo` needed when `perf_event_paranoid <= 2`) to capture `cycles`, `instructions`, `IPC`, `cache-misses`, `branch-misses`, `context-switches`, and `page-faults`.
 - **Deadlock-Free `ProcessSupervisor`:** Pre-spawn TCP port checks (prevents zombie hijack), `detached: true` PGID tracking, `SIGINT`/`SIGTERM` reaping, crash-fast readiness racing, `64 KB` bounded log tails, and `800 ms` `SIGTERM -> SIGKILL` teardown.
 - **SMT-Disjoint CPU Pinning:** Automatically reads Linux `thread_siblings_list` (`allocateDisjointPins()`) to isolate the server (`cores 0`) from the load generator (`cores 1,2,3`), avoiding hyper-threading sibling contention.
@@ -51,14 +51,14 @@ pnpm --filter nextrush-benchmark bench:modern       # Node (preview first: node 
 | `src/core/` | Leaf primitives: argument parser, `CliError`/`UsageError`, exit codes, paths, time, stats, logging, `layout-check` |
 | `src/cli/` | `--help`/`--describe`/`--plan`, run options, run configuration, profile args, framework selection |
 | `src/exec/` | `ProcessSupervisor`, server start/stop, runtime registry, CPU pinning, host info, build freshness, HTTP probe |
-| `src/drivers/` | `wrk`, `oha`, `k6` and `autocannon` drivers plus the driver registry and its contract |
+| `src/drivers/` | `wrk`, `oha` and `k6` drivers plus the driver registry and its contract |
 | `src/measure/` | Measurement loop and session, `/proc` metrics, `perf stat`, scenario connection caps, parity, provenance, load model |
 | `src/gates/` | `derivePublishable`, `--publish` blockers, regression gates, run comparison |
 | `src/doctor/` | Read-only host diagnosis and live probes |
 | `src/cloud/` | Budget-capped AWS runner: plan, lifecycle, remote scripts |
 | `src/report/` | Section and artifact registry, Markdown, CSV, Mermaid charts, scoreboard, stored-report schema |
 
-Outside `src/`: `scripts/` (CLI entry points), `catalog/` (frameworks, scenarios, profiles, servers), `suites/` (`dev-check`, `alloc`, `integration`). Import direction between the `src/` folders is checked by `src/__tests__/core/layout.test.js`.
+Outside `src/`: `scripts/` (CLI entry points), `catalog/` (frameworks, scenarios, profiles, servers), `suites/` (`dev-check`, `alloc`, `integration`, `telemetry-overhead`). Import direction between the `src/` folders is checked by `src/__tests__/core/layout.test.js`.
 
 ---
 
@@ -71,13 +71,15 @@ Outside `src/`: `scripts/` (CLI entry points), `catalog/` (frameworks, scenarios
 | `bench:cloud` | Run on a short-lived tagged AWS instance: `plan`, `up --confirm`, `start`, `status`, `fetch`, `down`, `sweep`. Capped at 30 USD, default 10 |
 | `doctor` | Read-only host and setup check; `--json` for agents, `--publish` to gate on publish readiness |
 | `smoke-test` | Verify every scenario across Node + Bun servers |
-| `bench:validate` / `bench:validate:bun` | Run fairness parity gate (Node / Bun): bodies, headers, multibyte UTF-8, wire size |
+| `bench:validate` / `bench:validate:bun` / `bench:validate:class` | Run fairness parity gate (Node / Bun / Class): bodies, headers, multibyte UTF-8, wire size, TCP backlog |
 | `bench:catalog` | Check the catalog (frameworks, scenarios, deviations, profiles, work manifest); `--json` for agents |
-| `bench:modern` / `bench:modern:bun` | Fast publishable core-suite comparison (`--profile modern --rotate --suite core`) |
-| `bench:quick` / `bench:standard` / `bench:full` | Run the `quick`, `standard` or `full` profile sweeps (`bench:full` runs the core suite; preview the estimate with `run.js --plan`) |
-| `bench:full:all` | The `full` profile over every scenario (about 10.6 h; prefer `bench:cloud` or an overnight host) |
-| `bench:wrk` / `bench:oha` / `bench:k6` / `bench:autocannon` | Run with a specific load-generator driver |
-| `bench:perf` | Run verification sweep with Linux `perf stat` PMU counters attached |
+| `bench:modern` / `bench:modern:bun` / `bench:class` | Fast publishable core-suite comparisons (`modern`, rotated, 8 core scenarios) for Node, Bun, or Class/DI |
+| `bench:telemetry-overhead` | Isolated `@nextrush/telemetry` overhead measurement (never mixed into competitive framework runs) |
+| `bench:quick` / `bench:standard` / `bench:full` | Run the `quick`, `standard` or `full` profile sweeps (`bench:full` runs the 8-scenario core suite; preview with `run.js --plan`) |
+| `bench:full:all` | The `full` profile over all 13 scenarios (~11.3 h across 9 Node frameworks; prefer `bench:cloud` or `--suite core`) |
+| `bench:rate-sweep` | Open-loop `oha` latency-vs-RPS sweep (`--rate-sweep`, coordinated-omission corrected) |
+| `bench:xray` / `bench:xray:diff` / `bench:loop` | 5-layer sequential X-Ray profiling (`wrk`+`oha`, `perf`, CPU flame, GC/ELU/Mem, `hyperfine` startup) & closed-loop perf loop |
+| `bench:gc` / `bench:startup` / `bench:perf` | Isolated GC profile, `hyperfine` cold-start benchmark, and Linux `perf stat` PMU sweep |
 | `bench:dev:node` / `bench:dev:bun` | Deterministic CI source gates (`bundle`, `cold`, `inproc`, `wire`, `probe`) |
 | `bench:alloc:*` / `bench:alloc:check` / `bench:gate:shape` | Deterministic V8 allocation, regression, and fast-property shape gates |
 | `bench:check` | Check latest run against `results/baseline` for regressions |

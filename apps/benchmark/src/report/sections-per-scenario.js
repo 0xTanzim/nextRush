@@ -41,14 +41,16 @@ function podium(scoreboard, scenario, singleRun) {
   const ratios = scoreboard.ratios[scenario.id][scoreboard.primaryConnection];
 
   return table(
-    ['Rank', 'Framework', 'RPS', 'CV%', 'p50', 'p99', scoreboard.baselineName ? `vs ${scoreboard.baselineName}` : 'vs baseline', 'Ratio', '95% CI'],
+    ['Rank', 'Framework', 'RPS', 'CV%', 'p50', 'p95', 'p99', 'p99.9', scoreboard.baselineName ? `vs ${scoreboard.baselineName}` : 'vs baseline', 'Ratio', '95% CI'],
     ranked.map((entry) => [
       `${rankLabel(entry.rank, sharesRank(ranked, entry))}${entry.tiedWithNext ? ' ≈' : ''}`,
       entry.fwId === scoreboard.baselineId ? `${entry.name} *(baseline)*` : entry.name,
       rps(entry, singleRun),
       `${entry.cv}%`,
-      entry.p50,
-      entry.p99,
+      entry.p50 || 'N/A',
+      entry.p95 || 'N/A',
+      entry.p99 || 'N/A',
+      entry.p999 || 'N/A',
       delta(overhead[entry.fwId]),
       ratioText(ratios[entry.fwId]),
       intervalText(ratios[entry.fwId]),
@@ -137,6 +139,31 @@ export function latencySection(scoreboard) {
         'not that absolute performance did.'
     );
     lines.push('', quadrant, '');
+  }
+
+  if (Array.isArray(scoreboard.rateSweep) && scoreboard.rateSweep.length > 0) {
+    lines.push('### Latency vs RPS Curve (Open-Loop `--rate-sweep`)', '');
+    lines.push(
+      'Measured separately via `oha` open-loop pacing (coordinated-omission corrected) across offered rates.',
+      ''
+    );
+    lines.push(
+      ...table(
+        ['Framework', 'Scenario', 'Offered RPS', 'Achieved RPS', 'p50', 'p95', 'p99', 'p99.9', 'Non-2xx'],
+        scoreboard.rateSweep.map((row) => [
+          row.framework || row.frameworkId,
+          row.scenarioId,
+          int(row.offeredRps),
+          int(Math.round(row.achievedRps || 0)),
+          row.p50 || 'N/A',
+          row.p95 || 'N/A',
+          row.p99 || 'N/A',
+          row.p999 || 'N/A',
+          int(row.nonOk || 0),
+        ])
+      ),
+      ''
+    );
   }
   return lines;
 }

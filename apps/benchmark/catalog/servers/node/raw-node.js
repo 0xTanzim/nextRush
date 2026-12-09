@@ -3,7 +3,6 @@ import {
   LISTEN_BACKLOG,
   LISTEN_HOST,
   MAX_BODY_BYTES,
-  MAX_LARGE_BODY_BYTES,
 } from '../../constants.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -17,12 +16,11 @@ import {
   LARGE_JSON,
   MIDDLEWARE_BODY,
   MIDDLEWARE_HEADERS,
-  SEND_OBJECT_BODY,
-  deepRoute,
+  REALISTIC_MW_HEADERS,
   headersResponse,
-  largePostResponse,
   mwHeaderValue,
   postUserResponse,
+  realisticApiResponse,
   searchResponse,
   userById,
 } from '../_shared/payloads.js';
@@ -39,6 +37,11 @@ function sendJson(res, status, data) {
 }
 
 const middlewareChain = MIDDLEWARE_HEADERS.map((header) => (req, res, next) => {
+  res.setHeader(header.name, mwHeaderValue(header));
+  next();
+});
+
+const realisticChain = REALISTIC_MW_HEADERS.map((header) => (req, res, next) => {
   res.setHeader(header.name, mwHeaderValue(header));
   next();
 });
@@ -64,12 +67,6 @@ const server = createServer((req, res) => {
 
     if (url === '/headers') {
       return void sendJson(res, 200, headersResponse(req.headers['x-request-id'], req.headers['user-agent']));
-    }
-
-    if (url === '/empty') {
-      res.writeHead(204);
-      res.end();
-      return;
     }
 
     if (url === '/middleware') {
@@ -102,10 +99,6 @@ const server = createServer((req, res) => {
       return void sendJson(res, 200, userById(url.slice(7)));
     }
 
-    if (url === '/send-object') {
-      return void sendJson(res, 200, SEND_OBJECT_BODY);
-    }
-
     if (url === '/static/bench.txt') {
       readFile(STATIC_ROOT + '/static/bench.txt')
         .then((data) => {
@@ -127,10 +120,27 @@ const server = createServer((req, res) => {
       return void sendJson(res, 200, searchResponse(params.get('q'), params.get('limit')));
     }
 
-    if (url.startsWith('/api/v1/orgs/')) {
-      const parts = url.split('/');
-      if (parts.length === 9 && parts[5] === 'teams' && parts[7] === 'members') {
-        return void sendJson(res, 200, deepRoute(parts[4], parts[6], parts[8]));
+    if (url.startsWith('/api/v1/tenants/')) {
+      const qIdx = url.indexOf('?');
+      const pathPart = qIdx === -1 ? url : url.slice(0, qIdx);
+      const parts = pathPart.split('/');
+      if (parts.length === 7 && parts[5] === 'orders') {
+        const params = qIdx !== -1 ? new URLSearchParams(url.slice(qIdx + 1)) : new URLSearchParams();
+        runChain(realisticChain, req, res, () =>
+          sendJson(
+            res,
+            200,
+            realisticApiResponse(
+              parts[4],
+              parts[6],
+              params.get('include'),
+              params.get('currency'),
+              Boolean(req.headers.authorization),
+              req.headers['x-request-id']
+            )
+          )
+        );
+        return;
       }
     }
   }
@@ -154,34 +164,6 @@ const server = createServer((req, res) => {
       if (aborted) return;
       try {
         sendJson(res, 200, postUserResponse(JSON.parse(Buffer.concat(chunks).toString('utf8'))));
-      } catch {
-        sendJson(res, 400, { error: 'Invalid JSON' });
-      }
-    });
-    return;
-  }
-
-  if (method === 'POST' && url === '/large-post') {
-    const chunks = [];
-    let size = 0;
-    let aborted = false;
-    req.on('data', (chunk) => {
-      if (aborted) return;
-      size += chunk.length;
-      if (size > MAX_LARGE_BODY_BYTES) {
-        aborted = true;
-        sendJson(res, 413, { error: 'Payload Too Large' });
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => {
-      if (aborted) return;
-      try {
-        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        const items = parsed?.items;
-        sendJson(res, 200, largePostResponse(Array.isArray(items) ? items.length : 0));
       } catch {
         sendJson(res, 400, { error: 'Invalid JSON' });
       }

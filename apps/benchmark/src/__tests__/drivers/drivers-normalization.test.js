@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { getDriver } from '../../drivers/index.js';
-import { normalizeAutocannonResult } from '../../drivers/autocannon-worker.js';
 import { parseK6Summary } from '../../drivers/k6.js';
 import { parseOhaJson } from '../../drivers/oha.js';
 
@@ -42,21 +41,6 @@ test('parseK6Summary normalizes RPS, requests, latencies, and failed counts', ()
   assert.equal(out.latency.p50, '1.80ms');
   assert.equal(out.latency.p99, '7.20ms');
   assert.equal(out.errors.nonOk, 2);
-});
-
-test('normalizeAutocannonResult mirrors timeouts into errors.timeout', () => {
-  const out = normalizeAutocannonResult({
-    requests: { average: 25000, total: 250000 },
-    throughput: { average: 512000 },
-    latency: { average: 2.2, p50: 1.9, p75: 2.5, p90: 3.1, p99: 6.4, p99_9: 9.1, max: 14 },
-    errors: 5,
-    timeouts: 2,
-    non2xx: 1,
-  });
-  assert.equal(out.driver, 'autocannon');
-  assert.equal(out.errors.timeout, 2);
-  assert.equal(out.errors.timeouts, 2);
-  assert.equal(out.errors.nonOk, 1);
 });
 
 test('getDriver fails loudly with actionable message on unknown driver', () => {

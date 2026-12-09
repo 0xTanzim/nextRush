@@ -4,9 +4,11 @@ import { join } from 'node:path';
 import { has, median, runtimeArgs } from '../harness.mjs';
 import { rawRequest } from '../raw-http.mjs';
 import { summarizeWire } from '../wire-summary.mjs';
-import { WIRE_POST_BODY, parseWrkRps, wrkArgs, wrkPostScript } from '../wrk.mjs';
+import { WIRE_POST_BODY, wrkArgs, wrkPostScript } from '../wrk.mjs';
+import { parseWrkOutput } from '../../../../src/drivers/wrk.js';
+import { MAX_CLIENT_CPU_BUSY_PCT, startCpuWindow } from '../../../../src/measure/cpu-busy.js';
 import { wrapWithTaskset } from '../../../../src/exec/pinning.js';
-import { allocateDisjointPins, checkCpuGovernorAndTurbo } from '../../../../src/exec/system.js';
+import { allocateDisjointPins, checkCpuGovernorAndTurbo, expandCpuList } from '../../../../src/exec/system.js';
 
 export function stageBundle(ctx) {
   const deno = ctx.rt === 'deno';
@@ -149,18 +151,30 @@ export function stageInproc(ctx) {
   }
 }
 
-function wrkRps(port, options = {}) {
+function wrkRun(port, options = {}, clientCpus = []) {
   const { clientPin } = allocateDisjointPins();
-  const { command, args } = wrapWithTaskset('wrk', wrkArgs({ url: `http://127.0.0.1:${port}/`, ...options }), clientPin, { label: 'Client' });
+  const { command, args } = wrapWithTaskset('wrk', wrkArgs({ url: `http://127.0.0.1:${port}/`, latency: true, ...options }), clientPin, { label: 'Client' });
+  const win = clientCpus.length > 0 ? startCpuWindow(clientCpus) : null;
   const r = spawnSync(command, args, { encoding: 'utf8', timeout: 30_000 });
+  const cpu = win?.stop() ?? null;
   if (r.error || r.status !== 0) {
     throw new Error(`wrk failed (${r.error?.message || `exit ${r.status}`}): ${r.stderr || ''}`);
   }
-  return parseWrkRps(r.stdout);
+  const parsed = parseWrkOutput(r.stdout);
+  return { rps: parsed.rps, p50: parsed.latency.p50 ?? null, p99: parsed.latency.p99 ?? null, clientCpuPct: cpu?.busyPct ?? null };
 }
 
-function threeRuns(port, options) {
-  return [wrkRps(port, options), wrkRps(port, options), wrkRps(port, options)];
+function threeRuns(port, options, clientCpus) {
+  const samples = [wrkRun(port, options, clientCpus), wrkRun(port, options, clientCpus), wrkRun(port, options, clientCpus)];
+  const cpuSamples = samples.map((s) => s.clientCpuPct).filter((v) => typeof v === 'number');
+  const midIdx = Math.floor(samples.length / 2);
+  const byRps = [...samples].sort((a, b) => a.rps - b.rps);
+  return {
+    rps: samples.map((s) => s.rps),
+    p50: byRps[midIdx].p50,
+    p99: byRps[midIdx].p99,
+    maxClientCpuPct: cpuSamples.length > 0 ? Math.max(...cpuSamples) : null,
+  };
 }
 
 async function assertPostAnswers(port, entry) {
@@ -184,9 +198,11 @@ export async function stageWire(ctx) {
   if (!has('wrk')) return ctx.row('WARN', 'wire', 'skipped', 'wrk not installed');
   const pins = allocateDisjointPins();
   const gov = checkCpuGovernorAndTurbo();
+  const clientCpus = pins.clientPin ? expandCpuList(pins.clientPin) : [];
   if (pins.serverPin && pins.clientPin) {
     ctx.row('INFO', 'wire.pinning', `server=${pins.serverPin} client=${pins.clientPin} (${pins.physicalCores} physical cores)`);
   }
+  ctx.row('INFO', 'wire.scope', 'directional 3s dev-check only; use bench:xray / bench:loop (>=30s) for claims');
   for (const w of gov.warnings) ctx.row('WARN', 'wire.governor', 'powersave/turbo', w);
   const postScript = join(ctx.out, 'wrk-post.lua');
   writeFileSync(postScript, wrkPostScript());
@@ -196,8 +212,8 @@ export async function stageWire(ctx) {
     const { out } = ctx.build(entry, ctx.target);
     port += 1;
     return ctx.withServer(out, port, env, () => {
-      wrkRps(port, { duration: '1s', connections: 64, ...options });
-      return threeRuns(port, options);
+      wrkRun(port, { duration: '1s', connections: 64, ...options });
+      return threeRuns(port, options, clientCpus);
     });
   };
   const runPost = async (entry) => {
@@ -205,8 +221,8 @@ export async function stageWire(ctx) {
     port += 1;
     return ctx.withServer(out, port, {}, async () => {
       await assertPostAnswers(port, entry);
-      wrkRps(port, { duration: '1s', connections: 64, script: postScript });
-      return threeRuns(port, { script: postScript });
+      wrkRun(port, { duration: '1s', connections: 64, script: postScript });
+      return threeRuns(port, { script: postScript }, clientCpus);
     });
   };
   const cases = [
@@ -219,29 +235,41 @@ export async function stageWire(ctx) {
   for (const [key, entry, env] of cases) {
     res[key] = await run(entry, env);
   }
-  const raw = summarizeWire(res.raw);
-  const hono = summarizeWire(res.hono);
-  const nr = summarizeWire(res.nr);
-  const nr0 = summarizeWire(res.nr0);
-  ctx.row('INFO', 'wire.raw.rps', `${raw.display} (floor, client may saturate)`);
-  ctx.row('INFO', 'wire.hono.rps', hono.display);
+  const raw = summarizeWire(res.raw.rps);
+  const hono = summarizeWire(res.hono.rps);
+  const nr = summarizeWire(res.nr.rps);
+  const nr0 = summarizeWire(res.nr0.rps);
+  const clientPeaks = [res.raw, res.hono, res.nr, res.nr0].map((r) => r.maxClientCpuPct).filter((v) => typeof v === 'number');
+  ctx.row('INFO', 'wire.raw.rps', `${raw.display} p50=${res.raw.p50 ?? '-'} p99=${res.raw.p99 ?? '-'} (floor, client=${res.raw.maxClientCpuPct ?? '?'}%)`);
+  ctx.row('INFO', 'wire.hono.rps', `${hono.display} p50=${res.hono.p50 ?? '-'} p99=${res.hono.p99 ?? '-'}`);
   const nrText = ctx.record('wire.nextrush.rps', Math.round(nr.median));
-  ctx.row('INFO', 'wire.nextrush.rps', `${nrText} rps (${String(Math.round(nr.min))}–${String(Math.round(nr.max))})`);
+  ctx.row('INFO', 'wire.nextrush.rps', `${nrText} rps (${String(Math.round(nr.min))}–${String(Math.round(nr.max))}) p50=${res.nr.p50 ?? '-'} p99=${res.nr.p99 ?? '-'}`);
   ctx.row('INFO', 'wire.nextrush.no-timeout.rps', nr0.display);
   if (res.elysia) {
-    const elysia = summarizeWire(res.elysia);
-    ctx.row('INFO', 'wire.elysia.rps', `${elysia.display} (Bun-only)`);
+    const elysia = summarizeWire(res.elysia.rps);
+    ctx.row('INFO', 'wire.elysia.rps', `${elysia.display} p50=${res.elysia.p50 ?? '-'} p99=${res.elysia.p99 ?? '-'} (Bun-only)`);
   }
 
-  const postHono = summarizeWire(await runPost('serve-hono-post'));
-  const postNr = summarizeWire(await runPost('serve-nextrush-post'));
-  ctx.row('INFO', 'wire.post.hono.rps', postHono.display);
+  const postHonoRun = await runPost('serve-hono-post');
+  const postNrRun = await runPost('serve-nextrush-post');
+  const postHono = summarizeWire(postHonoRun.rps);
+  const postNr = summarizeWire(postNrRun.rps);
+  if (typeof postHonoRun.maxClientCpuPct === 'number') clientPeaks.push(postHonoRun.maxClientCpuPct);
+  if (typeof postNrRun.maxClientCpuPct === 'number') clientPeaks.push(postNrRun.maxClientCpuPct);
+  ctx.row('INFO', 'wire.post.hono.rps', `${postHono.display} p50=${postHonoRun.p50 ?? '-'} p99=${postHonoRun.p99 ?? '-'}`);
   const postNrText = ctx.record('wire.post.nextrush.rps', Math.round(postNr.median));
-  ctx.row('INFO', 'wire.post.nextrush.rps', `${postNrText} rps (${String(Math.round(postNr.min))}–${String(Math.round(postNr.max))})`);
+  ctx.row('INFO', 'wire.post.nextrush.rps', `${postNrText} rps (${String(Math.round(postNr.min))}–${String(Math.round(postNr.max))}) p50=${postNrRun.p50 ?? '-'} p99=${postNrRun.p99 ?? '-'}`);
   const postRatio = postHono.median > 0 ? Number((postNr.median / postHono.median).toFixed(2)) : 0;
   ctx.row('INFO', 'wire.post.nextrush.vs_hono', ctx.record('wire.post.nextrush.vs_hono', postRatio));
+  if (clientPeaks.length > 0) {
+    const peakClient = Math.max(...clientPeaks);
+    const recordedPeak = ctx.record('wire.client_cpu_pct', peakClient);
+    const saturated = peakClient >= MAX_CLIENT_CPU_BUSY_PCT;
+    ctx.row(saturated ? 'WARN' : 'INFO', 'wire.client_cpu_pct', `${recordedPeak}% (limit <${MAX_CLIENT_CPU_BUSY_PCT}%)`);
+  }
   if (ctx.rt === 'bun') {
-    const postElysia = summarizeWire(await runPost('serve-elysia-post'));
-    ctx.row('INFO', 'wire.post.elysia.rps', `${postElysia.display} (Bun-only)`);
+    const postElysiaRun = await runPost('serve-elysia-post');
+    const postElysia = summarizeWire(postElysiaRun.rps);
+    ctx.row('INFO', 'wire.post.elysia.rps', `${postElysia.display} p50=${postElysiaRun.p50 ?? '-'} p99=${postElysiaRun.p99 ?? '-'} (Bun-only)`);
   }
 }

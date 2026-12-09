@@ -83,6 +83,20 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
     return { out: file, kb: JSON.parse(r.stdout.trim().split('\n').pop()).kb };
   }
 
+  function assertPortOwned(port, pid) {
+    if (!has('lsof')) return;
+    const r = spawnSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fp'], { encoding: 'utf8', timeout: 3000 });
+    if (r.status !== 0) return;
+    const listeners = r.stdout
+      .split('\n')
+      .filter((line) => line.startsWith('p'))
+      .map((line) => Number(line.slice(1)))
+      .filter(Number.isFinite);
+    if (listeners.length > 0 && !listeners.includes(pid)) {
+      throw new Error(`Port 127.0.0.1:${port} is owned by PID ${listeners.join(',')} instead of spawned server PID ${pid}`);
+    }
+  }
+
   async function withServer(file, port, env, fn) {
     if (await isPortListening(port, '127.0.0.1')) {
       throw new Error(`Port 127.0.0.1:${port} is already in use before dev-check server start`);
@@ -105,7 +119,10 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
         pollIntervalMs: 80,
         getStderr: () => stderr,
       });
-      return await fn();
+      assertPortOwned(port, child.pid);
+      const outVal = await fn({ pid: child.pid });
+      assertPortOwned(port, child.pid);
+      return outVal;
     } finally {
       await killProcessGroup(child, 500);
     }

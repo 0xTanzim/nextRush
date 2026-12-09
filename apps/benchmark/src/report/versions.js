@@ -6,7 +6,7 @@ export function versionPackagesOf(frameworks = FRAMEWORKS) {
   return [
     ...new Set(
       Object.values(frameworks)
-        .map((framework) => framework.version?.package)
+        .flatMap((framework) => framework.version?.packages ?? (framework.version?.package ? [framework.version.package] : []))
         .filter(Boolean)
     ),
   ];
@@ -24,14 +24,30 @@ export function resolveFrameworkVersions({
   const versions = {};
   const runtimeVersionOf = { node: nodeVersion, bun: bunVersion, ...runtimeVersions };
 
+  const resolvePkg = (pkg) => {
+    const resolved = installedVersions[pkg];
+    if (resolved) return String(resolved);
+    const spec = devDependencies[pkg];
+    return declared(spec) ? String(spec).replace(/^[\^~]/, '') : null;
+  };
+
   for (const [frameworkId, framework] of Object.entries(frameworks)) {
     const source = framework.version ?? {};
 
-    if (source.package) {
-      const resolved = installedVersions[source.package];
-      const spec = devDependencies[source.package];
-      if (resolved) versions[frameworkId] = String(resolved);
-      else if (declared(spec)) versions[frameworkId] = String(spec).replace(/^[\^~]/, '');
+    if (Array.isArray(source.packages) && source.packages.length > 1) {
+      const resolvedPairs = source.packages
+        .map((pkg) => {
+          const v = resolvePkg(pkg);
+          return v ? { pkg, v } : null;
+        })
+        .filter(Boolean);
+      if (resolvedPairs.length === 1) versions[frameworkId] = resolvedPairs[0].v;
+      else if (resolvedPairs.length > 1) {
+        versions[frameworkId] = resolvedPairs.map(({ pkg, v }) => `${pkg}@${v}`).join(' + ');
+      }
+    } else if (source.package) {
+      const v = resolvePkg(source.package);
+      if (v) versions[frameworkId] = v;
     } else if (source.runtime) {
       const resolved = runtimeVersionOf[source.runtime];
       if (resolved) versions[frameworkId] = `${source.label ?? source.runtime} v${String(resolved).replace(/^v/, '')}`;

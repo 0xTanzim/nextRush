@@ -4,19 +4,22 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { pickPort } from '../../src/exec/http-probe.js';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 
 let resultsRoot;
 let summary;
 
-before(() => {
+before(async () => {
   resultsRoot = mkdtempSync(join(tmpdir(), 'nr-bench-rotation-'));
+  const port = await pickPort();
   const run = spawnSync(
     process.execPath,
     [
       join(ROOT, 'scripts/run.js'),
       '--results-dir', resultsRoot,
+      '--port', String(port),
       '--no-validate',
       '--json',
       '--frameworks', 'raw-node,hono',

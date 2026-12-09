@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url';
 
+import { PORT } from '../catalog/constants.js';
 import { wireDisclosedIds } from '../catalog/deviations.js';
 import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../catalog/frameworks.js';
 import { SCENARIOS } from '../catalog/scenarios.js';
@@ -23,11 +24,45 @@ import { startServer, stopServer } from '../src/exec/server.js';
 
 const PROBE_CONCURRENCY = 4;
 
+async function callRemoteAgent(path, payload) {
+  const baseUrl = process.env.REMOTE_AGENT_URL?.trim();
+  const token = process.env.NB_AGENT_TOKEN?.trim() || '';
+  const res = await fetch(`${baseUrl.replace(/\/+$/, '')}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { 'x-nb-token': token } : {}),
+    },
+    body: JSON.stringify(payload ?? {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.message || `Remote agent ${path} failed (${res.status})`);
+  }
+  return data;
+}
+
 async function probeFramework(id) {
   const fw = FRAMEWORKS[id];
   if (!fw) throw new Error(`Unknown framework: ${id}. Available: ${Object.keys(FRAMEWORKS).join(', ')}`);
 
   logStep(`Probing ${fw.name}...`);
+  const remoteAgentUrl = process.env.REMOTE_AGENT_URL?.trim();
+  if (remoteAgentUrl) {
+    const host = process.env.TARGET_HOST?.trim() || '127.0.0.1';
+    const port = PORT;
+    const started = await callRemoteAgent('/start', { frameworkId: id, port });
+    try {
+      const entries = await Promise.all(
+        SCENARIOS.map(async (scenario) => [scenario.id, await probeHttp(port, scenario, { host })])
+      );
+      const multibyte = await probeChunkedJson(port, '/users', MULTIBYTE_BODY, { host });
+      return { responses: Object.fromEntries(entries), multibyte, backlog: started.backlog ?? null, runtime: runtimeOf(fw) };
+    } finally {
+      await callRemoteAgent('/stop', {});
+    }
+  }
+
   const port = await pickPort();
   const handle = await startServer(fw.file, port, { runtime: runtimeOf(fw) });
   try {
@@ -48,7 +83,8 @@ export async function runParityCheck(frameworkIds = DEFAULT_FRAMEWORKS) {
   const runtimeById = {};
   const failures = [];
 
-  const results = await mapConcurrent(frameworkIds, PROBE_CONCURRENCY, async (id) => {
+  const concurrency = process.env.REMOTE_AGENT_URL?.trim() ? 1 : PROBE_CONCURRENCY;
+  const results = await mapConcurrent(frameworkIds, concurrency, async (id) => {
     const res = await probeFramework(id);
     return { id, ...res };
   });

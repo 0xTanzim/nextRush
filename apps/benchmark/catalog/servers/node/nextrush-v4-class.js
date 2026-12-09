@@ -5,14 +5,12 @@ import { json } from '@nextrush/body-parser';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createSendFile } from '@nextrush/static';
-import { LISTEN_HOST } from '../../constants.js';
+import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_HOST } from '../../constants.js';
 import {
   Body,
   Controller,
-  Ctx,
   Get,
   Header,
-  HttpCode,
   Param,
   Post,
   Query,
@@ -29,12 +27,11 @@ import {
   LARGE_JSON,
   MIDDLEWARE_BODY,
   MIDDLEWARE_HEADERS,
-  SEND_OBJECT_BODY,
-  deepRoute,
+  REALISTIC_MW_HEADERS,
   headersResponse,
-  largePostResponse,
   mwHeaderValue,
   postUserResponse,
+  realisticApiResponse,
   searchResponse,
   userById,
 } from '../_shared/payloads.js';
@@ -63,6 +60,7 @@ function makeHeaderInterceptor(header) {
 }
 
 const headerInterceptors = MIDDLEWARE_HEADERS.map(makeHeaderInterceptor);
+const realisticInterceptors = REALISTIC_MW_HEADERS.map(makeHeaderInterceptor);
 
 class BenchController {
   helloWorld() {
@@ -97,21 +95,12 @@ class BenchController {
     return headersResponse(requestId, userAgent);
   }
 
-  getDeepRoute(orgId, teamId, memberId) {
-    return deepRoute(orgId, teamId, memberId);
-  }
-
   createUser(data) {
     return postUserResponse(data);
   }
 
-  sendObject() {
-    return SEND_OBJECT_BODY;
-  }
-
-  largePost(body) {
-    const itemCount = Array.isArray(body?.items) ? body.items.length : 0;
-    return largePostResponse(itemCount);
+  realisticApi(tenantId, orderId, include, currency, auth, requestId) {
+    return realisticApiResponse(tenantId, orderId, include, currency, Boolean(auth), requestId);
   }
 
   middlewareStack() {
@@ -120,11 +109,6 @@ class BenchController {
 
   errorRoute() {
     throw new Error(ERROR_MESSAGE);
-  }
-
-  empty(ctx) {
-    ctx.status = 204;
-    ctx.send();
   }
 }
 
@@ -136,22 +120,10 @@ applyMethod(Get('/hp/:p0/:p1/:p2/:p3/:p4/:p5/:p6/:p7'), BenchController, 'highPa
 applyMethod(Get('/users/🚀/বাংলা/:id'), BenchController, 'getUnicodeUser');
 applyMethod(Get('/headers'), BenchController, 'headers');
 applyMethod(Get('/search'), BenchController, 'search');
-applyMethod(
-  Get('/api/v1/orgs/:orgId/teams/:teamId/members/:memberId'),
-  BenchController,
-  'getDeepRoute'
-);
 applyMethod(Post('/users', { middleware: [json()] }), BenchController, 'createUser');
-applyMethod(Get('/send-object'), BenchController, 'sendObject');
-applyMethod(
-  Post('/large-post', { middleware: [json({ limit: '5mb' })] }),
-  BenchController,
-  'largePost'
-);
+applyMethod(Get('/api/v1/tenants/:tenantId/orders/:orderId'), BenchController, 'realisticApi');
 applyMethod(Get('/middleware'), BenchController, 'middlewareStack');
 applyMethod(Get('/error'), BenchController, 'errorRoute');
-applyMethod(Get('/empty'), BenchController, 'empty');
-applyMethod(HttpCode(204), BenchController, 'empty');
 
 applyParam(Param('id'), BenchController, 'getUserById', 0);
 applyParam(Param('p0'), BenchController, 'highParams', 0);
@@ -161,13 +133,17 @@ applyParam(Header('x-request-id'), BenchController, 'headers', 0);
 applyParam(Header('user-agent'), BenchController, 'headers', 1);
 applyParam(Query('q'), BenchController, 'search', 0);
 applyParam(Query('limit'), BenchController, 'search', 1);
-applyParam(Param('orgId'), BenchController, 'getDeepRoute', 0);
-applyParam(Param('teamId'), BenchController, 'getDeepRoute', 1);
-applyParam(Param('memberId'), BenchController, 'getDeepRoute', 2);
 applyParam(Body(), BenchController, 'createUser', 0);
-applyParam(Body(), BenchController, 'largePost', 0);
-applyParam(Ctx(), BenchController, 'empty', 0);
+applyParam(Param('tenantId'), BenchController, 'realisticApi', 0);
+applyParam(Param('orderId'), BenchController, 'realisticApi', 1);
+applyParam(Query('include'), BenchController, 'realisticApi', 2);
+applyParam(Query('currency'), BenchController, 'realisticApi', 3);
+applyParam(Header('authorization'), BenchController, 'realisticApi', 4);
+applyParam(Header('x-request-id'), BenchController, 'realisticApi', 5);
 
+for (const interceptor of realisticInterceptors) {
+  applyMethod(UseInterceptor(interceptor), BenchController, 'realisticApi');
+}
 for (const interceptor of headerInterceptors) {
   applyMethod(UseInterceptor(interceptor), BenchController, 'middlewareStack');
 }
@@ -195,7 +171,7 @@ app.setErrorHandler((_err, ctx) => {
   ctx.json(ERROR_BODY);
 });
 
-const serverInstance = await serve(app, { port: PORT, host: LISTEN_HOST });
+const serverInstance = await serve(app, { port: PORT, host: LISTEN_HOST, keepAliveTimeout: KEEP_ALIVE_TIMEOUT_MS });
 console.log(`NextRush v4 (class) listening on http://${LISTEN_HOST}:${PORT}`);
 
 const shutdown = async () => {

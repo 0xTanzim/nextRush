@@ -45,9 +45,9 @@ test('resolveToolName rejects an unknown tool instead of silently falling throug
   assert.throws(() => resolveToolName('curl', () => 'wrk'), /unknown --tool "curl"/);
 });
 
-test('resolveToolName accepts wrk or autocannon explicitly', () => {
-  assert.equal(resolveToolName('wrk', () => 'autocannon'), 'wrk');
-  assert.equal(resolveToolName('autocannon', () => 'wrk'), 'autocannon');
+test('resolveToolName accepts wrk or oha explicitly', () => {
+  assert.equal(resolveToolName('wrk', () => 'oha'), 'wrk');
+  assert.equal(resolveToolName('oha', () => 'wrk'), 'oha');
 });
 
 test('resolveToolName auto-detects when not passed', () => {
@@ -71,7 +71,7 @@ test('parseRunsOverride accepts positive integers and rejects malformed values',
 
 test('getRequestedTool supports --tool and the plural --tools alias', () => {
   assert.equal(getRequestedTool({ tool: 'wrk' }), 'wrk');
-  assert.equal(getRequestedTool({ tools: 'autocannon' }), 'autocannon');
-  assert.equal(getRequestedTool({ tool: 'wrk', tools: 'autocannon' }), 'wrk');
+  assert.equal(getRequestedTool({ tools: 'oha' }), 'oha');
+  assert.equal(getRequestedTool({ tool: 'wrk', tools: 'oha' }), 'wrk');
   assert.equal(getRequestedTool({}), undefined);
 });

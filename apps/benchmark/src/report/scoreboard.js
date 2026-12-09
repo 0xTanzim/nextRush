@@ -67,7 +67,11 @@ function readCell(fwResult, scenarioId, conn) {
     stddev: result.stats.stddev || 0,
     cv: result.stats.cv || 0,
     p50: result.latency?.p50 || runs[0]?.latency?.p50 || 'N/A',
+    p75: result.latency?.p75 || runs[0]?.latency?.p75 || 'N/A',
+    p90: result.latency?.p90 || runs[0]?.latency?.p90 || 'N/A',
+    p95: result.latency?.p95 || runs[0]?.latency?.p95 || 'N/A',
     p99: result.latency?.p99 || runs[0]?.latency?.p99 || 'N/A',
+    p999: result.latency?.p999 || runs[0]?.latency?.p999 || 'N/A',
     nonOk: runs.reduce((n, r) => n + (r.errors?.nonOk || 0), 0),
     validRuns: result.validRuns ?? runs.length,
     invalid: Boolean(result.invalid),
@@ -443,6 +447,7 @@ export function buildScoreboard(report, options = {}) {
     profile: report.profile,
     publishable: Boolean(report.publishable),
     publishableReason: report.publishableReason ?? null,
+    competitorTimeouts: report.competitorTimeouts ?? null,
     git: report.git || { commit: null, dirty: null },
     tool: report.tool,
     system: report.system || {},
@@ -475,5 +480,7 @@ export function buildScoreboard(report, options = {}) {
     },
     positions: measurementPositions(report),
     resolution: unresolvedRanking(rankings, likeForLikeScenarioIds, headlineConnections),
+    rateSweep: Array.isArray(report.rateSweep) ? report.rateSweep : null,
+    gcSaturation: Array.isArray(report.gcSaturation) ? report.gcSaturation : null,
   };
 }

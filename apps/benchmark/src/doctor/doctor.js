@@ -137,7 +137,11 @@ export function diagnose(
   const checks = [
     ...driverSpecs.map((spec) => driverToolCheck(probes, spec)),
     tasksetCheck(probes),
-    optionalTool(probes, 'perf', { id: 'tool.perf', purpose: '--perf counters' }),
+    optionalTool(probes, 'perf', { id: 'tool.perf', purpose: '--perf / X-Ray Pass 2 PMU counters' }),
+    optionalTool(probes, 'hyperfine', { id: 'tool.hyperfine', purpose: 'X-Ray Pass 5 cold-start benchmark' }),
+    optionalTool(probes, 'strace', { id: 'tool.strace', purpose: 'X-Ray Pass 5 syscall breakdown' }),
+    optionalTool(probes, 'pidstat', { id: 'tool.pidstat', purpose: 'X-Ray Pass 5 scheduler/wait stats' }),
+    optionalTool(probes, 'samply', { id: 'tool.samply', purpose: 'X-Ray --native Rust/C++/JIT flamegraph' }),
     check('runtime.node', 'pass', `Node.js ${probes.nodeVersion}`),
     ...runtimeSpecs.map((spec) =>
       optionalTool(probes, spec.binary, { id: `runtime.${spec.id}`, purpose: spec.purpose })

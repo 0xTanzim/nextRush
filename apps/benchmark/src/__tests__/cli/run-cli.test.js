@@ -5,6 +5,7 @@ import { UsageError, parseArgs } from '../../core/args.js';
 import { CliError, toErrorReport } from '../../core/cli-error.js';
 import { EXIT } from '../../core/exit-codes.js';
 import { EXIT as GATE_EXIT } from '../../gates/regression-gate.js';
+import { registerDriver, unregisterDriver } from '../../drivers/index.js';
 import { MAX_HOST_LOAD_AVG_AT_START } from '../../gates/publishable.js';
 import { assertPublishInvocation, publishBlockers, publishForbiddenFlags } from '../../gates/publish-mode.js';
 import { RUN_FLAGS, RUN_OPTIONS, describeCliOptions, renderHelp } from '../../cli/run-cli.js';
@@ -145,9 +146,12 @@ test('assertPublishInvocation rejects a profile that is not publishable', () => 
   );
 });
 
-test('assertPublishInvocation accepts a clean invocation', () => {
+test('assertPublishInvocation accepts a clean invocation including isolated post-benchmark passes', () => {
   assert.doesNotThrow(() =>
-    assertPublishInvocation({ publish: true, profile: 'modern', suite: 'core', rotate: true }, { profileName: 'modern', baseProfile: { publishable: true }, options: RUN_OPTIONS })
+    assertPublishInvocation(
+      { publish: true, profile: 'modern', suite: 'core', rotate: true, 'rate-sweep': true, rates: '25,50,75', 'gc-pass': true, port: '8080' },
+      { profileName: 'modern', baseProfile: { publishable: true }, options: RUN_OPTIONS }
+    )
   );
 });
 
@@ -187,15 +191,20 @@ test('publishBlockers rejects a busy host and a missing load reading', () => {
   assert.deepEqual(unknown.map((b) => b.code), ['E_PUBLISH_HOST_LOAD']);
 });
 
-test('publishBlockers treats the autocannon fallback as a missing load driver (exit 4), listed first', () => {
-  const blockers = publishBlockers({
-    ...cleanEnvironment(),
-    toolName: 'autocannon',
-    environmentStart: { hostLoadAvg: 9 },
-  });
-  assert.equal(blockers[0].code, 'E_PUBLISH_TOOL');
-  assert.equal(blockers[0].exitCode, EXIT.MISSING_TOOL);
-  assert.equal(blockers.length, 2);
+test('publishBlockers treats a non-publishable fallback as a missing load driver (exit 4), listed first', () => {
+  registerDriver({ id: 'fallback-toy', run: async () => ({ rps: 1 }), capabilities: { publishable: false } });
+  try {
+    const blockers = publishBlockers({
+      ...cleanEnvironment(),
+      toolName: 'fallback-toy',
+      environmentStart: { hostLoadAvg: 9 },
+    });
+    assert.equal(blockers[0].code, 'E_PUBLISH_TOOL');
+    assert.equal(blockers[0].exitCode, EXIT.MISSING_TOOL);
+    assert.equal(blockers.length, 2);
+  } finally {
+    unregisterDriver('fallback-toy');
+  }
 });
 
 test('a newly added option is forbidden under --publish until it is tagged publishSafe', () => {
@@ -212,7 +221,7 @@ test('a newly added option is forbidden under --publish until it is tagged publi
 test('every selection and output option stays publish-safe and every measurement option stays forbidden', () => {
   const forbidden = new Set(publishForbiddenFlags(RUN_OPTIONS));
   for (const option of RUN_OPTIONS) {
-    if (['timing', 'fairness', 'diagnostics'].includes(option.group) && option.name !== 'rotate') {
+    if (['timing', 'fairness', 'diagnostics'].includes(option.group) && !['rotate', 'gc-pass'].includes(option.name)) {
       assert.ok(forbidden.has(option.name), `--${option.name} (${option.group}) must be forbidden with --publish`);
     }
   }

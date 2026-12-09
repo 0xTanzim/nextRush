@@ -7,7 +7,7 @@ import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { serve } from '@nextrush/adapter-bun';
 
-import { BUN_IDLE_TIMEOUT_S, LISTEN_HOST, MAX_LARGE_BODY_BYTES } from '../../constants.js';
+import { BUN_IDLE_TIMEOUT_S, LISTEN_HOST, MAX_BODY_BYTES } from '../../constants.js';
 import {
   ERROR_BODY,
   ERROR_MESSAGE,
@@ -16,12 +16,11 @@ import {
   LARGE_JSON,
   MIDDLEWARE_BODY,
   MIDDLEWARE_HEADERS,
-  SEND_OBJECT_BODY,
-  deepRoute,
+  REALISTIC_MW_HEADERS,
   headersResponse,
-  largePostResponse,
   mwHeaderValue,
   postUserResponse,
+  realisticApiResponse,
   searchResponse,
   userById,
 } from '../_shared/payloads.js';
@@ -48,18 +47,24 @@ router.get('/headers', (ctx) =>
 );
 
 router.get('/search', (ctx) => ctx.json(searchResponse(ctx.query.q, ctx.query.limit)));
-router.get('/api/v1/orgs/:orgId/teams/:teamId/members/:memberId', (ctx) =>
-  ctx.json(deepRoute(ctx.params.orgId, ctx.params.teamId, ctx.params.memberId))
-);
-
 router.post('/users', json(), (ctx) => ctx.json(postUserResponse(ctx.body)));
 
-router.get('/send-object', (ctx) => ctx.json(SEND_OBJECT_BODY));
-
-router.post('/large-post', json({ limit: '5mb' }), (ctx) => {
-  const items = ctx.body?.items;
-  return ctx.json(largePostResponse(Array.isArray(items) ? items.length : 0));
+const realisticHandlers = REALISTIC_MW_HEADERS.map((header) => (ctx) => {
+  ctx.set(header.name, mwHeaderValue(header));
+  return ctx.next();
 });
+router.get('/api/v1/tenants/:tenantId/orders/:orderId', ...realisticHandlers, (ctx) =>
+  ctx.json(
+    realisticApiResponse(
+      ctx.params.tenantId,
+      ctx.params.orderId,
+      ctx.query.include,
+      ctx.query.currency,
+      Boolean(ctx.headers.authorization),
+      ctx.headers['x-request-id']
+    )
+  )
+);
 
 router.get('/static/bench.txt', (ctx) => {
   ctx.set('Content-Type', 'text/plain; charset=utf-8');
@@ -76,11 +81,6 @@ router.get('/error', () => {
   throw new Error(ERROR_MESSAGE);
 });
 
-router.get('/empty', (ctx) => {
-  ctx.status = 204;
-  ctx.send();
-});
-
 const app = createApp({ router });
 app.setErrorHandler((_err, ctx) => {
   ctx.status = 500;
@@ -91,7 +91,7 @@ const server = await serve(app, {
   port: PORT,
   host: LISTEN_HOST,
   idleTimeout: BUN_IDLE_TIMEOUT_S,
-  maxRequestBodySize: MAX_LARGE_BODY_BYTES,
+  maxRequestBodySize: MAX_BODY_BYTES,
 });
 console.log(`NextRush (Bun) server listening on http://${LISTEN_HOST}:${PORT}`);
 

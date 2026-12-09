@@ -103,12 +103,12 @@ test('G2: run.js exits 2 on a duration wrk cannot run, before any server starts'
 test('G7: run.js reports every bad value as a usage error (exit 2), never as a gate failure (exit 1)', () => {
   const cases = [
     ['--profile', 'nope'],
-    ['--scenario', 'nope'],
-    ['--runs', 'abc'],
-    ['--connections', '64,abc'],
+    ['--tool', 'wrk', '--scenario', 'nope'],
+    ['--tool', 'wrk', '--runs', 'abc'],
+    ['--tool', 'wrk', '--connections', '64,abc'],
     ['--tool', 'wkr'],
-    ['--frameworks', 'not-a-framework'],
-    ['--time', 'abc'],
+    ['--tool', 'wrk', '--frameworks', 'not-a-framework'],
+    ['--tool', 'wrk', '--time', 'abc'],
   ];
   for (const args of cases) {
     const result = run('scripts/run.js', args);

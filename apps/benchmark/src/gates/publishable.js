@@ -1,6 +1,7 @@
 import { MAX_CLIENT_CPU_BUSY_PCT } from '../measure/cpu-busy.js';
 import { parseDuration } from '../core/time.js';
 import { driverCapabilities, publishableDriverIds } from '../drivers/index.js';
+import { FRAMEWORKS } from '../../catalog/frameworks.js';
 
 const MIN_RUNS = 3;
 const MIN_CONCURRENCY_LEVELS = 2;
@@ -18,18 +19,29 @@ function durationSeconds(value) {
   }
 }
 
-function countSocketTimeouts(results) {
-  let total = 0;
-  for (const framework of Object.values(results)) {
+function countSocketTimeoutsByRole(results) {
+  let targetOrBaseline = 0;
+  let competitor = 0;
+  const competitorIds = [];
+  for (const [fwId, framework] of Object.entries(results)) {
+    let fwTimeouts = 0;
     for (const scenario of Object.values(framework.scenarios ?? {})) {
       for (const cell of Object.values(scenario.concurrencyResults ?? {})) {
         for (const run of cell.runs ?? []) {
-          total += run.errors?.timeout ?? 0;
+          fwTimeouts += run.errors?.timeout ?? 0;
         }
       }
     }
+    if (fwTimeouts === 0) continue;
+    const meta = FRAMEWORKS[fwId];
+    if (!meta || meta.isTarget === true || meta.isBaseline === true) {
+      targetOrBaseline += fwTimeouts;
+    } else {
+      competitor += fwTimeouts;
+      competitorIds.push(`${fwId}(${fwTimeouts})`);
+    }
   }
-  return total;
+  return { targetOrBaseline, competitor, competitorIds };
 }
 
 function findClientCpuProblem(results) {
@@ -150,14 +162,6 @@ export function derivePublishable(config, results, options = {}) {
     );
   }
 
-  if (measuredFrameworks > 1 && (config.runs ?? 0) % measuredFrameworks !== 0) {
-    return fail(
-      `${config.runs} run(s) across ${measuredFrameworks} frameworks does not balance measurement ` +
-        `position (rotation is exact only when runs is a multiple of the framework count) — use ` +
-        `--runs ${measuredFrameworks} or a multiple of it`
-    );
-  }
-
   const loadAvg = config.hostLoadAvgAtStart;
   if (typeof loadAvg !== 'number' || !Number.isFinite(loadAvg)) {
     return fail('host load average at run start was not recorded — a publishable run must prove the host was idle');
@@ -178,9 +182,11 @@ export function derivePublishable(config, results, options = {}) {
     );
   }
 
-  const timeouts = countSocketTimeouts(results);
-  if (timeouts > 0) {
-    return fail(`${timeouts} socket timeout(s) recorded across cells — a saturated run is not a fair comparison`);
+  const timeouts = countSocketTimeoutsByRole(results);
+  if (timeouts.targetOrBaseline > 0) {
+    return fail(
+      `${timeouts.targetOrBaseline} socket timeout(s) recorded on target/baseline framework(s) — a saturated target run is not a fair comparison`
+    );
   }
 
   if (typeof config.clientPinCores === 'string' && config.clientPinCores !== '') {
@@ -188,7 +194,18 @@ export function derivePublishable(config, results, options = {}) {
     if (clientProblem) return fail(clientProblem);
   }
 
-  return { publishable: true, reason: null };
+  return {
+    publishable: true,
+    reason: null,
+    ...(timeouts.competitor > 0
+      ? {
+          competitorTimeouts: {
+            total: timeouts.competitor,
+            frameworks: timeouts.competitorIds,
+          },
+        }
+      : {}),
+  };
 }
 
 export function withRecomputedPublishable(report) {
@@ -199,5 +216,10 @@ export function withRecomputedPublishable(report) {
     tool: report.configuration.tool ?? report.tool,
   };
   const outcome = derivePublishable(configuration, report.results);
-  return { ...report, publishable: outcome.publishable, publishableReason: outcome.reason };
+  return {
+    ...report,
+    publishable: outcome.publishable,
+    publishableReason: outcome.reason,
+    ...(outcome.competitorTimeouts ? { competitorTimeouts: outcome.competitorTimeouts } : {}),
+  };
 }

@@ -1,21 +1,5 @@
 import { ERROR_BODY, MIDDLEWARE_BODY, MIDDLEWARE_HEADERS } from './servers/_shared/payloads.js';
 
-function buildLargePostBody() {
-  const items = [];
-  let size = 0;
-  let i = 0;
-  const target = 1_572_864;
-  while (size < target) {
-    const item = { id: i, name: `item-${i}`, value: 'x'.repeat(50) };
-    items.push(item);
-    size += JSON.stringify(item).length + 1;
-    i++;
-  }
-  return JSON.stringify({ items });
-}
-
-const LARGE_POST_BODY = buildLargePostBody();
-
 export const SCENARIOS = [
   {
     id: 'hello-world',
@@ -89,13 +73,20 @@ export const SCENARIOS = [
     variableLength: true,
   },
   {
-    id: 'deep-route',
-    name: 'Deep Route',
+    id: 'realistic-api',
+    suites: ['core'],
+    name: 'Realistic API',
     method: 'GET',
-    path: '/api/v1/orgs/123/teams/456/members/789',
+    path: '/api/v1/tenants/acme/orders/42?include=items&currency=USD',
+    headers: {
+      Authorization: 'Bearer bench-token',
+      'X-Request-Id': 'req-real-01',
+      'User-Agent': 'nextrush-bench/1.0',
+    },
     expectStatus: 200,
-    description: 'Deep parameterized route',
-    category: 'routing',
+    description:
+      'Production-style API endpoint combining 2 middleware layers, 2 route params, 2 query params, auth/request header inspection, and structured JSON serialization',
+    category: 'realistic',
     identicalOutput: true,
   },
   {
@@ -163,29 +154,6 @@ export const SCENARIOS = [
     identicalOutput: true,
   },
   {
-    id: 'empty-response',
-    name: 'Empty Response',
-    method: 'GET',
-    path: '/empty',
-    expectStatus: 204,
-    description: 'Absolute minimum — 204 No Content, zero serialization',
-    category: 'baseline',
-    identicalOutput: true,
-  },
-  {
-    id: 'send-object',
-    name: 'Send Object',
-    method: 'GET',
-    path: '/send-object',
-    expectStatus: 200,
-    description:
-      'Dispatches a plain object through each framework\'s own response-serialization ' +
-      'helper (not a pre-serialized string) — the general object-dispatch code path ' +
-      'named by the performance reconciliation report\'s Rec 11 / F-09',
-    category: 'serialization',
-    identicalOutput: true,
-  },
-  {
     id: 'static-file',
     name: 'Static File',
     method: 'GET',
@@ -204,27 +172,6 @@ export const SCENARIOS = [
       'raw-node matches only the one literal fixture path and implements no traversal-safe resolver, ' +
       'so the baseline does strictly less work than every framework here — this cell is a mechanism ' +
       'comparison, not a like-for-like one.',
-  },
-  {
-    id: 'large-post',
-    name: 'Large POST Body',
-    method: 'POST',
-    path: '/large-post',
-    headers: { 'Content-Type': 'application/json' },
-    body: LARGE_POST_BODY,
-    expectStatus: 200,
-    description:
-      'A request body at or above 1MB — measures body-parsing/response cost at a size ' +
-      'distinct from the existing smaller `post-json` scenario (Rec 11)',
-    category: 'parsing',
-    identicalOutput: true,
-    variableLength: true,
-    equalWork: false,
-    workNotes:
-      'Same body-parser asymmetry as `post-json`. Additionally, `maxConnections` below caps this ' +
-      'scenario to the lowest declared concurrency level, so it contributes no cells at the headline ' +
-      'levels and is excluded from the score rather than counted as a cell nobody could be ranked in.',
-    maxConnections: 8,
   },
   {
     id: 'high-params',

@@ -20,7 +20,7 @@ import { publishBlockers } from '../../gates/publish-mode.js';
 import { loadModelFor } from '../../measure/load-model.js';
 import { makePublishableConfig, multiFrameworkResults } from '../gates/publishable-fixtures.js';
 
-const BUILT_IN = ['wrk', 'oha', 'k6', 'autocannon'];
+const BUILT_IN = ['wrk', 'oha', 'k6'];
 const added = [];
 
 function addDriver(driver, options) {
@@ -43,7 +43,6 @@ test('every built-in driver states its capabilities and its doctor role explicit
     assert.equal(typeof driver.capabilities?.openLoop, 'boolean', `${id}.capabilities.openLoop`);
     assert.ok(['required', 'optional', 'none'].includes(driver.doctor?.role), `${id}.doctor.role`);
   }
-  assert.equal(driverCapabilities('autocannon').publishable, false);
   assert.equal(driverCapabilities('oha').openLoop, true);
   assert.equal(driverCapabilities('wrk').openLoop, false);
 });
@@ -93,7 +92,7 @@ test('--tool accepts a driver registered at runtime and names it in the error fo
 
 test('the default driver is the lowest-ranked one that is available', () => {
   assert.equal(selectDefaultDriverId(() => true), 'wrk');
-  assert.equal(selectDefaultDriverId((id) => id !== 'wrk'), 'autocannon');
+  assert.equal(selectDefaultDriverId((id) => id !== 'wrk'), 'oha');
   addDriver({ id: 'preferred', capabilities: { defaultRank: 5 } });
   assert.equal(selectDefaultDriverId(() => true), 'preferred');
   assert.equal(selectDefaultDriverId((id) => id !== 'preferred'), 'wrk');
@@ -101,8 +100,8 @@ test('the default driver is the lowest-ranked one that is available', () => {
 });
 
 test('a plan picks its default driver through the registry and honours availability', () => {
-  const plan = resolveRunInvocation({}, { driverAvailable: (id) => id === 'autocannon' });
-  assert.equal(plan.toolName, 'autocannon');
+  const plan = resolveRunInvocation({}, { driverAvailable: (id) => id === 'oha' });
+  assert.equal(plan.toolName, 'oha');
 });
 
 test('--rate is accepted by any open-loop driver and refused, with the driver names, by the rest', () => {
@@ -149,5 +148,5 @@ test('the doctor checks every driver that declares a doctor role, and only those
 
 test('listDrivers exposes capabilities so an agent can choose a driver without reading source', () => {
   const oha = listDrivers().find((d) => d.id === 'oha');
-  assert.deepEqual({ ...oha.capabilities }, { publishable: true, openLoop: true, defaultRank: null });
+  assert.deepEqual({ ...oha.capabilities }, { publishable: true, openLoop: true, defaultRank: 20 });
 });

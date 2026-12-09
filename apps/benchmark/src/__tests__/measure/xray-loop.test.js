@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  computeDifferentialHotspots,
+  parseCpuProfileMarkdown,
+  parseDeoptLog,
+  parsePidstatWait,
+  parseSmapsRollup,
+  parseStraceSummary,
+  parseTraceGcOutput,
+} from '../../measure/xray-parsers.js';
+import { buildXrayDiff, renderXrayDiffMarkdown } from '../../../scripts/xray-diff.mjs';
+import { decideVerdict, parseDevCheckProbeCounts, parseVitestSummary } from '../../../scripts/perf-loop.mjs';
+
+test('parseTraceGcOutput parses Node 26 --trace-gc-nvp JSON lines accurately', () => {
+  const stderr = [
+    '[93179:0x1e08c000:0] 33 ms: GC: {"pause":4.282,"mutator":20.253,"gc":"s","reason":"allocation failure","allocated":5049264,"promoted":0}',
+    '[93179:0x1e08c000:0] 50 ms: GC: {"pause":1.107,"mutator":5.0,"gc":"s","reason":"allocation failure","allocated":310464,"promoted":630904}',
+    '[93179:0x1e08c000:0] 95 ms: GC: {"pause":12.5,"mutator":40.0,"gc":"mc","reason":"old gen","allocated":15960,"promoted":7819384}',
+  ].join('\n');
+  const out = parseTraceGcOutput(stderr);
+  assert.equal(out.totalEvents, 3);
+  assert.equal(out.minorCount, 2);
+  assert.equal(out.majorCount, 1);
+  assert.equal(out.totalPauseMs, 17.89);
+  assert.equal(out.maxPauseMs, 12.5);
+  assert.equal(out.p50PauseMs, 4.282);
+});
+
+test('parseSmapsRollup extracts Rss, Pss, Private_Dirty in kB', () => {
+  const sample = `
+Rss:               68400 kB
+Pss:               45210 kB
+Private_Dirty:     41000 kB
+Anonymous:         41200 kB
+Swap:                  0 kB
+`;
+  assert.deepEqual(parseSmapsRollup(sample), {
+    rssKb: 68400,
+    pssKb: 45210,
+    privateDirtyKb: 41000,
+    anonymousKb: 41200,
+    swapKb: 0,
+  });
+});
+
+test('parseStraceSummary normalizes syscall calls and per-request rate', () => {
+  const sample = `
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+ 65.00    0.120000           3     40000           write
+ 35.00    0.060000           6     10000         2 futex
+------ ----------- ----------- --------- --------- ----------------
+100.00    0.180000           3     50000         2 total
+`;
+  const parsed = parseStraceSummary(sample, 10_000);
+  assert.equal(parsed.totalCalls, 50_000);
+  assert.equal(parsed.syscallsPerReq, 5);
+  assert.equal(parsed.totalErrors, 2);
+  assert.equal(parsed.top[0].syscall, 'write');
+  assert.equal(parsed.top[0].callsPerReq, 4);
+});
+
+test('parsePidstatWait reads Average context switches cleanly', () => {
+  const sample = `Average:     1000     12345    412.50     18.25  node`;
+  assert.deepEqual(parsePidstatWait(sample), { cswchPerSec: 412.5, nvcswchPerSec: 18.25 });
+});
+
+test('parseCpuProfileMarkdown handles both @platformatic/flame pprof-to-md and bun --cpu-prof-md', () => {
+  const flameMd = `
+| Rank | Function | Self% | Cum% | Location |
+|------|----------|-------|------|----------|
+| 1 | \`composePipeline\` | 18.4% | 42.1% | \`pipeline.ts:88\` |
+`;
+  const bunMd = `
+## Hot Functions (Self Time)
+| Self% | Self | Total% | Total | Function | Location |
+|------:|-----:|-------:|------:|----------|----------|
+| 21.5% | 12.0ms | 44.0% | 24.5ms | \`matchRoute\` | \`router.ts:45\` |
+`;
+  assert.deepEqual(parseCpuProfileMarkdown(flameMd), [{ name: 'composePipeline', selfPct: 18.4, totalPct: 42.1, location: 'pipeline.ts:88' }]);
+  assert.deepEqual(parseCpuProfileMarkdown(bunMd), [{ name: 'matchRoute', selfPct: 21.5, totalPct: 44.0, location: 'router.ts:45' }]);
+});
+
+test('computeDifferentialHotspots + buildXrayDiff produce Red/Blue diffs and G4 cross-metric verdict', () => {
+  const diff = buildXrayDiff(
+    {
+      runtime: 'node',
+      scenario: 'hello-world',
+      verdictClass: 'VERDICT_ELIGIBLE',
+      passes: {
+        wire: { wrk: { rps: 40000 }, oha: { latency: { p50: '1.50ms', p99: '3.20ms' }, p95Ms: 2.5 }, serverCpuUsPerReq: 22 },
+        pmu: { instructionsPerReq: 32000, cyclesPerReq: 41000, branchMissPct: 1.5 },
+        cpu: { hotspots: [{ name: 'oldSlow', location: 'a.ts:1', selfPct: 18.0 }, { name: 'router', location: 'r.ts:9', selfPct: 10.0 }] },
+      },
+    },
+    {
+      runtime: 'node',
+      scenario: 'hello-world',
+      verdictClass: 'VERDICT_ELIGIBLE',
+      passes: {
+        wire: { wrk: { rps: 46000 }, oha: { latency: { p50: '1.20ms', p99: '2.40ms' }, p95Ms: 1.9 }, serverCpuUsPerReq: 18 },
+        pmu: { instructionsPerReq: 26000, cyclesPerReq: 34000, branchMissPct: 1.1 },
+        cpu: { hotspots: [{ name: 'oldSlow', location: 'a.ts:1', selfPct: 4.0 }, { name: 'router', location: 'r.ts:9', selfPct: 14.5 }] },
+      },
+    }
+  );
+  assert.equal(diff.crossMetricAgreement, 'AGREED_WIN');
+  assert.equal(diff.metrics.closedLoopRps.pct, 15);
+  assert.equal(diff.differentialFlamegraph[0].direction, 'BLUE');
+  assert.equal(diff.differentialFlamegraph[0].deltaPct, -14);
+  const md = renderXrayDiffMarkdown(diff);
+  assert.match(md, /AGREED_WIN/);
+  assert.match(md, /oldSlow/);
+
+  const single = computeDifferentialHotspots([{ name: 'a', location: 'x', selfPct: 5 }], [{ name: 'b', location: 'y', selfPct: 9 }]);
+  assert.equal(single[0].direction, 'NEW');
+});
+
+test('parseDeoptLog captures deopts and bailouts cleanly', () => {
+  const out = parseDeoptLog('[deoptimizing (DEOPT eager): reason: wrong map]\n[bailout (kind: deopt-soft): ...]\n');
+  assert.equal(out.deoptCount, 1);
+  assert.equal(out.bailoutCount, 1);
+  assert.equal(out.topReasons[0].reason, 'wrong map');
+});
+
+test('decideVerdict enforces oracle, >=30s duration floor, and statistical noise rejection', () => {
+  assert.equal(
+    decideVerdict({ oraclePassed: true, oracleMetaValid: true, durSec: 5, warmSec: 2, ciLowPct: 5, ciHighPct: 12, medianDiffPct: 8 }),
+    'SMOKE_ONLY'
+  );
+  assert.equal(
+    decideVerdict({ oraclePassed: true, oracleMetaValid: true, durSec: 30, warmSec: 15, ciLowPct: -1.5, ciHighPct: 3.2, medianDiffPct: 1.1 }),
+    'REJECT_NOISE'
+  );
+  assert.equal(
+    decideVerdict({ oraclePassed: false, oracleMetaValid: true, durSec: 30, warmSec: 15, ciLowPct: 5, ciHighPct: 12, medianDiffPct: 8 }),
+    'REJECT_CORRECTNESS'
+  );
+  assert.equal(
+    decideVerdict({ oraclePassed: true, oracleMetaValid: true, durSec: 30, warmSec: 15, ciLowPct: 4.1, ciHighPct: 9.2, medianDiffPct: 6.5, thresholdPct: 2.0 }),
+    'ACCEPT'
+  );
+});
+
+test('parseVitestSummary and parseDevCheckProbeCounts detect skipped tests accurately', () => {
+  const v = parseVitestSummary(' Test Files  18 passed (18)\n      Tests  370 passed | 3 skipped (373)');
+  assert.deepEqual(v, { passed: 370, failed: 0, skipped: 3, executed: 370 });
+  const p = parseDevCheckProbeCounts('PASS 42 WARN 1 KNOWN 0 FAIL 0 INFO 2');
+  assert.deepEqual(p, { pass: 42, warn: 1, known: 0, fail: 0, executed: 42 });
+});

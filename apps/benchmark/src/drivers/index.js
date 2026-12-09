@@ -1,4 +1,3 @@
-import { autocannonDriver } from './autocannon-worker.js';
 import { capabilitiesOf, doctorSpecOf, validateDriver } from './contract.js';
 import { k6Driver } from './k6.js';
 import { ohaDriver } from './oha.js';
@@ -22,7 +21,7 @@ export function unregisterDriver(id) {
   delete DRIVER_REGISTRY[id];
 }
 
-for (const driver of [wrkDriver, ohaDriver, k6Driver, autocannonDriver]) {
+for (const driver of [wrkDriver, ohaDriver, k6Driver]) {
   registerDriver(driver);
 }
 

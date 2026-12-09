@@ -1,6 +1,35 @@
-export const REMOTE_TOOLCHAIN = Object.freeze({ node: '26.12.1', bun: '1.4.5', wrk: '4.2.0', pnpm: '12.23.0' });
+export const REMOTE_TOOLCHAIN = Object.freeze({ node: '26.12.1', bun: '1.4.5', wrk: '4.2.0', oha: '1.17.0', pnpm: '12.23.0' });
 
-export function setupScript(tool = REMOTE_TOOLCHAIN) {
+export function setupScript(tool = REMOTE_TOOLCHAIN, { runtime = 'all', role = 'both' } = {}) {
+  const installLoadTools = role !== 'server';
+  const installBun = runtime === 'all' || runtime === 'bun';
+  const loadToolsBlock = installLoadTools
+    ? `if ! type -P wrk >/dev/null || ! wrk --version 2>&1 | grep -q ${tool.wrk}; then
+  rm -rf /tmp/wrk && git clone --depth 1 --branch ${tool.wrk} https://github.com/wg/wrk.git /tmp/wrk
+  make -C /tmp/wrk -j"$(nproc)" && sudo install /tmp/wrk/wrk /usr/local/bin/wrk
+fi
+if ! type -P oha >/dev/null || ! oha --version 2>&1 | grep -q ${tool.oha}; then
+  arch="$(uname -m)"
+  oha_asset="oha-linux-amd64"
+  if [ "$arch" = "aarch64" ] || [ "$arch" = "arm64" ]; then oha_asset="oha-linux-arm64"; fi
+  curl -fsSL "https://github.com/hatoo/oha/releases/download/v${tool.oha}/\${oha_asset}" -o /tmp/oha
+  sudo install -m 0755 /tmp/oha /usr/local/bin/oha
+  rm -f /tmp/oha
+fi
+`
+    : '';
+  const bunBlock = installBun
+    ? `if ! type -P bun >/dev/null; then
+  curl -fsSL https://bun.sh/install | bash -s "bun-v${tool.bun}"
+  sudo ln -sf "$HOME/.bun/bin/bun" /usr/local/bin/bun
+fi
+`
+    : '';
+  const verifyParts = ['node --version'];
+  if (installBun) verifyParts.push('bun --version');
+  if (installLoadTools) verifyParts.push('printf \'%s\\n\' "${wrk_out%%$\'\\n\'*}"', 'oha --version');
+  verifyParts.push('pnpm --version');
+
   return `#!/bin/bash
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -19,20 +48,14 @@ if ! type -P aws >/dev/null; then
   sudo /tmp/aws-install/aws/install
   rm -rf /tmp/awscliv2.zip /tmp/aws-install
 fi
-if ! type -P wrk >/dev/null || ! wrk --version 2>&1 | grep -q ${tool.wrk}; then
-  rm -rf /tmp/wrk && git clone --depth 1 --branch ${tool.wrk} https://github.com/wg/wrk.git /tmp/wrk
-  make -C /tmp/wrk -j"$(nproc)" && sudo install /tmp/wrk/wrk /usr/local/bin/wrk
+${loadToolsBlock}if ! type -P node >/dev/null || [ "$(node --version)" != "v${tool.node}" ]; then
+  arch="$(uname -m)"
+  node_arch="x64"
+  if [ "$arch" = "aarch64" ] || [ "$arch" = "arm64" ]; then node_arch="arm64"; fi
+  curl -fsSL "https://nodejs.org/dist/v${tool.node}/node-v${tool.node}-linux-\${node_arch}.tar.xz" | sudo tar -xJ -C /usr/local --strip-components=1
 fi
-if ! type -P node >/dev/null || [ "$(node --version)" != "v${tool.node}" ]; then
-  curl -fsSL https://nodejs.org/dist/v${tool.node}/node-v${tool.node}-linux-x64.tar.xz | sudo tar -xJ -C /usr/local --strip-components=1
-fi
-if ! type -P bun >/dev/null; then
-  curl -fsSL https://bun.sh/install | bash -s "bun-v${tool.bun}"
-  sudo ln -sf "$HOME/.bun/bin/bun" /usr/local/bin/bun
-fi
-sudo npm install -g --allow-scripts=pnpm pnpm@${tool.pnpm}
-wrk_out="$(wrk -v 2>&1 || true)"
-node --version && bun --version && printf '%s\n' "\${wrk_out%%$'\\n'*}" && pnpm --version
+${bunBlock}sudo npm install -g --allow-scripts=pnpm pnpm@${tool.pnpm}
+${installLoadTools ? 'wrk_out="$(wrk -v 2>&1 || true)"\n' : ''}${verifyParts.join(' && ')}
 `;
 }
 
@@ -150,5 +173,50 @@ STAGE="benchmark"
 ${runId ? 'write_status "running" 0' : ''}
 ${s3Uri ? 'upload_progress' : ''}
 node scripts/run.js ${benchArgs}
+`;
+}
+
+export function buildTwoMachineClientScript({ benchArgs, runId, serverHost, agentToken = '', s3Bucket, s3Region = 'ap-southeast-1', autoShutdown = true }) {
+  const base = buildAndRunScript({ benchArgs, runId, s3Bucket, s3Region, autoShutdown, smokeFirst: false });
+  const agentUrl = `http://${serverHost}:8081`;
+  const waitSnippet = `STAGE="wait_server_agent"
+${runId ? 'write_status "running" 0' : ''}
+for attempt in $(seq 1 180); do
+  if curl -fsS ${agentToken ? `-H "x-nb-token: ${agentToken}" ` : ''}"${agentUrl}/health" >/dev/null 2>&1; then
+    break
+  fi
+  if [ "$attempt" -eq 180 ]; then
+    echo "ERROR: remote-server-agent at ${agentUrl} did not become ready within 15 minutes"
+    exit 1
+  fi
+  sleep 5
+done
+STAGE="benchmark"`;
+
+  const shutdownRemote = `  curl -fsS -X POST ${agentToken ? `-H "x-nb-token: ${agentToken}" ` : ''}"${agentUrl}/shutdown" >/dev/null 2>&1 || true`;
+
+  return base
+    .replace('STAGE="benchmark"', waitSnippet)
+    .replace(
+      'node scripts/run.js ',
+      `TARGET_HOST="${serverHost}" REMOTE_AGENT_URL="${agentUrl}" NB_AGENT_TOKEN="${agentToken}" node scripts/run.js `
+    )
+    .replace('finalize() {', `finalize() {\n${shutdownRemote}`);
+}
+
+export function buildTwoMachineServerScript({ agentToken = '', runtime = 'node', ttlMinutes = 180, autoShutdown = true } = {}) {
+  const safeTtl = Math.max(15, Math.round(Number(ttlMinutes) || 180));
+  return `#!/bin/bash
+set -euo pipefail
+${autoShutdown ? `sudo shutdown -h +${safeTtl} >/dev/null 2>&1 || true\n` : ''}finalize_server() {
+  ${autoShutdown ? 'sudo shutdown -h +1 >/dev/null 2>&1 || true' : ':'}
+}
+trap finalize_server EXIT INT TERM
+bash "$HOME/setup.sh"
+cd "$HOME/nextrush"
+pnpm install --frozen-lockfile
+pnpm turbo run build --filter="nextrush-benchmark^..."
+cd apps/benchmark
+NB_AGENT_TOKEN="${agentToken}" NB_RUNTIME_LOCK="${runtime}" node scripts/remote-server-agent.js
 `;
 }

@@ -11,12 +11,11 @@ import {
   LARGE_JSON,
   MIDDLEWARE_BODY,
   MIDDLEWARE_HEADERS,
-  SEND_OBJECT_BODY,
-  deepRoute,
+  REALISTIC_MW_HEADERS,
   headersResponse,
-  largePostResponse,
   mwHeaderValue,
   postUserResponse,
+  realisticApiResponse,
   searchResponse,
   userById,
 } from '../_shared/payloads.js';
@@ -57,21 +56,25 @@ app.get('/search', (req, res) => {
   res.json(searchResponse(req.query.q, req.query.limit));
 });
 
-app.get('/api/v1/orgs/:orgId/teams/:teamId/members/:memberId', (req, res) => {
-  res.json(deepRoute(req.params.orgId, req.params.teamId, req.params.memberId));
-});
-
 app.post('/users', jsonParser, (req, res) => {
   res.json(postUserResponse(req.body));
 });
 
-app.get('/send-object', (_req, res) => {
-  res.json(SEND_OBJECT_BODY);
+const realisticMiddleware = REALISTIC_MW_HEADERS.map((header) => (_req, res, next) => {
+  res.set(header.name, mwHeaderValue(header));
+  next();
 });
-
-const largeJsonParser = express.json({ limit: '5mb' });
-app.post('/large-post', largeJsonParser, (req, res) => {
-  res.json(largePostResponse(Array.isArray(req.body?.items) ? req.body.items.length : 0));
+app.get('/api/v1/tenants/:tenantId/orders/:orderId', ...realisticMiddleware, (req, res) => {
+  res.json(
+    realisticApiResponse(
+      req.params.tenantId,
+      req.params.orderId,
+      req.query.include,
+      req.query.currency,
+      Boolean(req.get('authorization')),
+      req.get('x-request-id')
+    )
+  );
 });
 
 app.use('/static', express.static(join(__dirname, '..', '..', '..', 'public', 'static')));
@@ -86,10 +89,6 @@ app.get('/middleware', ...middleware, (_req, res) => {
 
 app.get('/error', () => {
   throw new Error(ERROR_MESSAGE);
-});
-
-app.get('/empty', (_req, res) => {
-  res.status(204).end();
 });
 
 // eslint-disable-next-line no-unused-vars -- Express identifies error middleware by 4 args.

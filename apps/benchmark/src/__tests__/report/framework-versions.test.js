@@ -14,7 +14,17 @@ test('every catalog entry says where its version comes from, so a new framework 
 });
 
 test('the packages whose installed version is read come from the catalog, de-duplicated', () => {
-  assert.deepEqual(versionPackagesOf(FRAMEWORKS), ['fastify', 'hono', 'koa', 'express', 'elysia']);
+  assert.deepEqual(versionPackagesOf(FRAMEWORKS), [
+    '@nestjs/core',
+    '@nestjs/platform-node',
+    'fastify',
+    'hono',
+    '@hono/node-server',
+    'elysia',
+    '@elysia/node',
+    'koa',
+    'express',
+  ]);
 });
 
 test('a framework added to the catalog gets its version resolved with no change to versions.js', () => {

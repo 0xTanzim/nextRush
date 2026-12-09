@@ -131,9 +131,10 @@ test('setupScript version banner survives wrk exiting with status 1 under set -e
     stub('node', 'echo "v26.12.1"');
     stub('bun', 'echo "1.4.5"');
     stub('pnpm', 'echo "12.23.0"');
+    stub('oha', 'echo "oha 1.17.0"');
     stub('wrk', 'echo "wrk 4.2.0 [epoll]"; echo "Usage: wrk"; exit 1');
 
-    const snippet = setupScript().split('\n').slice(-4).join('\n');
+    const snippet = setupScript().split('\n').slice(-3).join('\n');
     const out = execFileSync('bash', ['-euo', 'pipefail', '-c', snippet], {
       env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
       encoding: 'utf8',
@@ -141,6 +142,7 @@ test('setupScript version banner survives wrk exiting with status 1 under set -e
     assert.match(out, /v26\.12\.1/);
     assert.match(out, /1\.4\.5/);
     assert.match(out, /wrk 4\.2\.0 \[epoll\]/);
+    assert.match(out, /oha 1\.17\.0/);
     assert.match(out, /12\.23\.0/);
   } finally {
     rmSync(dir, { recursive: true, force: true });

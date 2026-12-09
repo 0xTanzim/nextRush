@@ -1,6 +1,6 @@
 import Koa from 'koa';
-import bodyParser from 'koa-bodyparser';
-import Router from 'koa-router';
+import { bodyParser } from '@koa/bodyparser';
+import Router from '@koa/router';
 import serve from 'koa-static';
 import { KEEP_ALIVE_TIMEOUT_MS, LISTEN_BACKLOG, LISTEN_HOST } from '../../constants.js';
 import { fileURLToPath } from 'node:url';
@@ -14,12 +14,11 @@ import {
   LARGE_JSON,
   MIDDLEWARE_BODY,
   MIDDLEWARE_HEADERS,
-  SEND_OBJECT_BODY,
-  deepRoute,
+  REALISTIC_MW_HEADERS,
   headersResponse,
-  largePostResponse,
   mwHeaderValue,
   postUserResponse,
+  realisticApiResponse,
   searchResponse,
   userById,
 } from '../_shared/payloads.js';
@@ -61,22 +60,23 @@ router.get('/search', (ctx) => {
   ctx.body = searchResponse(ctx.query.q, ctx.query.limit);
 });
 
-router.get('/api/v1/orgs/:orgId/teams/:teamId/members/:memberId', (ctx) => {
-  ctx.body = deepRoute(ctx.params.orgId, ctx.params.teamId, ctx.params.memberId);
-});
-
 router.post('/users', jsonBodyParser, (ctx) => {
   ctx.body = postUserResponse(ctx.request.body);
 });
 
-router.get('/send-object', (ctx) => {
-  ctx.body = SEND_OBJECT_BODY;
+const realisticMiddleware = REALISTIC_MW_HEADERS.map((header) => (ctx, next) => {
+  ctx.set(header.name, mwHeaderValue(header));
+  return next();
 });
-
-const largeJsonParser = bodyParser({ enableTypes: ['json'], jsonLimit: '5mb' });
-router.post('/large-post', largeJsonParser, (ctx) => {
-  const items = ctx.request.body?.items;
-  ctx.body = largePostResponse(Array.isArray(items) ? items.length : 0);
+router.get('/api/v1/tenants/:tenantId/orders/:orderId', ...realisticMiddleware, (ctx) => {
+  ctx.body = realisticApiResponse(
+    ctx.params.tenantId,
+    ctx.params.orderId,
+    ctx.query.include,
+    ctx.query.currency,
+    Boolean(ctx.get('authorization')),
+    ctx.get('x-request-id')
+  );
 });
 
 const middleware = MIDDLEWARE_HEADERS.map((header) => (ctx, next) => {
@@ -97,10 +97,6 @@ const errorBoundary = async (ctx, next) => {
 };
 router.get('/error', errorBoundary, () => {
   throw new Error(ERROR_MESSAGE);
-});
-
-router.get('/empty', (ctx) => {
-  ctx.status = 204;
 });
 
 const staticServe = serve(join(__dirname, '..', '..', '..', 'public'), { defer: false });

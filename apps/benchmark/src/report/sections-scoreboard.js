@@ -229,7 +229,7 @@ export function scoreboardSection(scoreboard) {
   lines.push(`### Overall ranking — all ${all.scenarioCount} scenarios`);
   lines.push('');
   lines.push(
-    'Includes `middleware-stack` and `error-handling`, which are **not like-for-like** — each ' +
+    'Includes `middleware-stack`, `error-handling`, and `static-file`, which are **not like-for-like** — each ' +
       "framework uses its own mechanism (middleware chain vs. hook vs. manual call). Shown for " +
       'completeness, not as the headline number.'
   );

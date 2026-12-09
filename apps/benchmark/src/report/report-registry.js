@@ -87,6 +87,7 @@ export function toScoreboardJson(scoreboard) {
     timestamp: scoreboard.timestamp,
     profile: scoreboard.profile,
     publishable: scoreboard.publishable,
+    ...(scoreboard.competitorTimeouts ? { competitorTimeouts: scoreboard.competitorTimeouts } : {}),
     tool: scoreboard.tool,
     primaryConnection: scoreboard.primaryConnection,
     connections: scoreboard.connections,

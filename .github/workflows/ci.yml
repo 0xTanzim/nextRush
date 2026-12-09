@@ -93,6 +93,9 @@ jobs:
       - name: Build, test, typecheck, lint
         run: pnpm verify
 
+      - name: Validate package exports (publint + attw)
+        run: pnpm validate:package-exports
+
   # The committed request-cost gate. Runs the `dev-check` toolkit's deterministic
   # stages (bundle, cold start, in-process per-request cost, correctness probes)
   # straight from source — no `pnpm build` and no multi-minute profile — and exits

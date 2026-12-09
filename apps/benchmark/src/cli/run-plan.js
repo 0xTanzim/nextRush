@@ -3,6 +3,7 @@ import { DEFAULT_PROFILE, PROFILES } from '../../catalog/profiles.js';
 import { SCENARIOS, SUITE_ALL, scenariosInSuite, suiteNames } from '../../catalog/scenarios.js';
 import { describeEstimate, estimateRuntime, resolvePerfConfig, resolveTimingOverrides } from './benchmark-config.js';
 import { UsageError, unknownNameMessage } from '../core/args.js';
+import { CliError } from '../core/cli-error.js';
 import { selectFrameworkIds } from './framework-selection.js';
 import { RUN_OPTIONS } from './run-cli.js';
 import {
@@ -19,6 +20,7 @@ import {
   parseRunsOverride,
   resolveToolName,
 } from './run-options.js';
+import { parseRatesList } from '../measure/optional-passes.js';
 import { EXIT } from '../core/exit-codes.js';
 import { loadModelFor } from '../measure/load-model.js';
 import { DRIVER_REGISTRY, driverCapabilities, driverIds, selectDefaultDriverId } from '../drivers/index.js';
@@ -58,11 +60,32 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
   const perfConfig = resolvePerfConfig(args);
 
   const requestedTool = getRequestedTool(args);
-  const toolName = resolveToolName(requestedTool, () => selectDefaultDriverId(driverAvailable));
+  let toolName;
+  try {
+    toolName = resolveToolName(requestedTool, () => selectDefaultDriverId(driverAvailable));
+  } catch (err) {
+    if (!requestedTool && /No load driver is eligible/.test(err?.message || '')) {
+      if (args.plan === true) {
+        toolName = args.rate || args['rate-sweep'] ? 'oha' : 'wrk';
+      } else {
+        throw new CliError({
+          code: publish ? 'E_PUBLISH_TOOL' : 'E_TOOL_MISSING',
+          message: 'no default load driver (wrk or oha) is installed',
+          fix: 'Install wrk (apt/dnf/brew install wrk) or oha (cargo install oha).',
+          exitCode: EXIT.MISSING_TOOL,
+        });
+      }
+    } else {
+      throw err;
+    }
+  }
   const connectionsOverride = parseConnectionsOverride(args.connections);
   const durationOverride = parseDurationOverride(args);
   const runsOverride = parseRunsOverride(args.runs);
   const rate = parseRateOverride(args.rate);
+  const rateSweep = args['rate-sweep'] === true;
+  const sweepRates = parseRatesList(args.rates);
+  const gcPass = args['gc-pass'] === true;
   if (rate && !driverCapabilities(toolName).openLoop) {
     const openLoop = driverIds().filter((id) => driverCapabilities(id).openLoop);
     const names = openLoop.join(', ') || 'none registered';
@@ -108,10 +131,7 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
   const connections = connectionsOverride || profile.connections;
   const duration = durationOverride || profile.duration;
   const baseRuns = runsOverride || profile.runs;
-  const runs =
-    profile.publishable && frameworkIds.length > 1 && !runsOverride && baseRuns % frameworkIds.length !== 0
-      ? Math.ceil(baseRuns / frameworkIds.length) * frameworkIds.length
-      : baseRuns;
+  const runs = baseRuns;
   const rotated = frameworkIds.length > 1 && runs > 1 && (args.rotate === true || profile.publishable);
 
   return {
@@ -126,6 +146,9 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
     duration,
     runsOverride,
     rate,
+    rateSweep,
+    sweepRates,
+    gcPass,
     baseRuns,
     runs,
     rotated,
@@ -173,6 +196,9 @@ export function buildRunPlan(invocation, { args, pins, environmentStart, buildFr
     parityCheck,
     pinning: { server: pins.pinCores, client: pins.clientPinCores },
     perf: invocation.perfConfig.enabled,
+    rateSweep: invocation.rateSweep,
+    sweepRates: invocation.rateSweep ? invocation.sweepRates : null,
+    gcPass: invocation.gcPass,
     estimatedMinutes: estimate.totalMinutes,
     estimate,
     publish: { requested, eligible: blockers.length === 0, blockers, wouldExit },

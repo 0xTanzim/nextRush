@@ -5,7 +5,22 @@
  * charts live in REPORT.md (GitHub) and the docs site.
  */
 
+import { FRAMEWORKS } from '../../catalog/frameworks.js';
 import { fairnessTag, int, intervalText, rankLabel, ratioText, sharesRank, table } from './format.js';
+
+function runtimeFooterLabel(scoreboard) {
+  const runtimes = new Set(scoreboard.frameworks.map((fw) => FRAMEWORKS[fw.id]?.runtime).filter(Boolean));
+  const parts = [];
+  if (runtimes.has('bun') && !runtimes.has('node')) {
+    parts.push(`Bun ${scoreboard.system.bunVersion || '?'}`);
+  } else if (runtimes.has('bun') && runtimes.has('node')) {
+    parts.push(`Node ${scoreboard.system.nodeVersion || '?'}`);
+    parts.push(`Bun ${scoreboard.system.bunVersion || '?'}`);
+  } else {
+    parts.push(`Node ${scoreboard.system.nodeVersion || '?'}`);
+  }
+  return parts.join(' · ');
+}
 
 export function buildReadmeTables(scoreboard) {
   const lines = [];
@@ -41,13 +56,14 @@ export function buildReadmeTables(scoreboard) {
   lines.push('');
   lines.push(
     ...table(
-      ['Scenario', 'Winner', 'RPS', 'Fairness'],
+      ['Scenario', 'Winner', 'RPS', 'p99', 'Fairness'],
       scoreboard.scenarios.map((scenario) => {
         const top = scoreboard.rankings[scenario.id][scoreboard.primaryConnection]?.[0];
         return [
           scenario.name,
           top ? top.name : '—',
           top ? int(top.rps) : '—',
+          top?.p99 || '—',
           fairnessTag(scenario.identicalOutput),
         ];
       })
@@ -55,8 +71,7 @@ export function buildReadmeTables(scoreboard) {
   );
   lines.push('');
   lines.push(
-    `Measured on ${scoreboard.system.cpuModel || 'unknown CPU'} · Node ` +
-      `${scoreboard.system.nodeVersion || '?'} · ${scoreboard.tool} ` +
+    `Measured on ${scoreboard.system.cpuModel || 'unknown CPU'} · ${runtimeFooterLabel(scoreboard)} · ${scoreboard.tool} ` +
       `${scoreboard.system.toolVersion || ''} · CPU pinning ${scoreboard.system.cpuPinning || 'off'}.`
   );
   lines.push('');

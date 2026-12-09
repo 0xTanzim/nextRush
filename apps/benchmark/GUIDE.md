@@ -37,12 +37,12 @@ Complete usage manual for developers and AI agents: choosing the right command, 
 |---|---:|---|---:|---|---|---|
 | `quick` | `10s` | `64, 128` | `1` | `5s` / `2s` | `2000ms` / `1000ms` | No |
 | `verify` | `10s` | `64, 256` | `3` | `5s` / `2s` | `2000ms` / `1000ms` | No |
-| `modern` | `10s` | `64, 256` | `3`* | `3s` / `1s` | `500ms` / `200ms` | Yes |
+| `modern` | `10s` | `64, 256` | `3` | `3s` / `1s` | `500ms` / `200ms` | Yes |
 | `standard` | `10s` | `1, 64, 256` | `3` | `3s` / `1s` | `1000ms` / `250ms` | Yes |
 | `full` | `15s` | `1, 64, 256, 512` | `5` | `5s` / `2s` | `1500ms` / `500ms` | Yes |
 | `stress` | `20s` | `256, 512, 1024` | `3` | `5s` / `2s` | `1500ms` / `500ms` | No |
 
-Comparison profiles (`modern`, `standard`, `full`, `stress`) default to the whole comparison set, so `runs` is rounded up to a multiple of the framework count to balance measurement positions (`*`: `modern` plans 6 runs for 6 frameworks). Under `--publish`, only options tagged `publishSafe` in `--describe` are accepted.
+Comparison profiles (`modern`, `standard`, `full`, `stress`) use their fixed repetition counts (`3` or `5`) with rotated framework order across repeats (no forced rounding up to the framework count). Under `--publish`, only options tagged `publishSafe` in `--describe` are accepted.
 
 `run.js --plan` and the run banner split the estimate into measuring, warmup, pauses and cooldown, and harness overhead (server start and stop, parity, and per-cell driver set-up). Measured against eight real runs from 5 s to 330 s, the estimate was within 5%. Measuring dominates: for `bench:full:all` it is 549 of 638 minutes, so the levers are suite, concurrency levels, `--time` and framework count.
 
@@ -55,12 +55,15 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | Flag | Env Variable | Description & Example |
 |---|---|---|
 | `--profile <name>` | — | Profile preset (`quick`, `verify`, `modern`, `standard`, `full`, `stress`) |
-| `--suite <core\|all>` | — | `core` selects 7 key scenarios (`hello-world`, `json-serialize`, `route-params`, `query-string`, `post-json`, `middleware-stack`, `high-params`) |
+| `--suite <core\|all>` | — | `core` selects 8 key scenarios (`hello-world`, `json-serialize`, `route-params`, `query-string`, `post-json`, `realistic-api`, `middleware-stack`, `high-params`) |
 | `--scenario <id>` | — | Single scenario id (e.g. `--scenario unicode-emoji`) |
 | `--frameworks <csv>` | — | Comma-separated framework ids (e.g. `--frameworks nextrush-v4,fastify,hono`) |
 | `--framework <id>` | — | Single framework id (e.g. `--framework nextrush-bun`) |
-| `--rt <node\|bun\|binary>` | — | Select runtime peer group (`--rt bun` selects `raw-bun`, `nextrush-bun`, `hono-bun`, `elysia-bun`) |
-| `--tool <name>` | — | Load driver: `wrk` (default), `oha`, `k6`, `autocannon` |
+| `--rt <node\|bun\|binary>` | — | Select runtime peer group (`--rt bun` selects `raw-bun`, `nextrush-bun`, `nextrush-bun-class`, `hono-bun`, `elysia-bun`) |
+| `--tool <name>` | — | Load driver: `wrk` (default), `oha`, `k6` |
+| `--port <n>` | `NR_BENCH_PORT` | Server listen/target port (`8080` default; `publishSafe`) |
+| `--rate-sweep` / `--rates <csv>` | — | Isolated post-benchmark open-loop `oha` latency-vs-RPS sweep (`publishSafe`) |
+| `--gc-pass` | — | Isolated post-benchmark GC/RSS saturation pass (Node `--trace-gc`, Bun RSS; `publishSafe`) |
 | `--time <dur>` | `NR_BENCH_TIME` | Per-cell duration (`3s`, `10s`, or integer seconds `5`) |
 | `--warmup <dur>` | `NR_BENCH_WARMUP` | Framework warmup duration (`1s`, `3s`) |
 | `--scenario-warmup <dur>` | `NR_BENCH_SCENARIO_WARMUP` | Per-scenario warmup duration (`0s`, `1s`) |
@@ -85,7 +88,6 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 - **`wrk` (`4.2.0`):** Default high-throughput C `epoll` driver. Automatically generates run-scoped Lua scripts for `POST` scenarios from `catalog/scenarios.js`.
 - **`oha` (`1.17.0`):** Rust HTTP generator using `--no-tui --output-format json` and `-t 10s` per-request timeout. Supports `--latency-correction` internally.
 - **`k6` (`v2.4.0`):** Scriptable Go load engine generating ephemeral run scripts with `--summary-export` percentile telemetry (`avg`, `p50`, `p90`, `p95`, `p99`, `max`).
-- **`autocannon` (`8.0.0`):** Executes in a separate `taskset`-pinned Node child process (`src/drivers/autocannon-worker.js`) with hard abort deadlines so it never blocks `/proc` sampling or hangs the orchestrator.
 - **Linux `perf stat` (`7.3.6`):** `--perf` attaches `perf stat -p <serverPid> -x ,` during load only, reporting `ipc`, `cyclesPerReq`, `instructionsPerReq`, `cacheMissPct`, `branchMissPct`, `contextSwitches`, and `pageFaults`. Requires Linux with `perf_event_paranoid <= 2` (or degrades gracefully with a warning).
 
 ---
@@ -126,7 +128,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
      async run(opts) { /* return the normalized driver result */ },
    });
    ```
-   `capabilities.publishable: false` bars the driver from `--publish` and from a publishable report; `openLoop: true` allows `--rate`; a number in `defaultRank` makes it eligible to be the default (lowest available rank wins; `wrk` is 10, the `autocannon` fallback 100). `doctor.role` is `required`, `optional` or `none`.
+   `capabilities.publishable: false` bars the driver from `--publish` and from a publishable report; `openLoop: true` allows `--rate`; a number in `defaultRank` makes it eligible to be the default (lowest available rank wins; `wrk` is 10, `oha` is 20). `doctor.role` is `required`, `optional` or `none`.
 2. Add it to the list in `src/drivers/index.js`. `--tool`, `--help`, the default driver, `doctor` and `--describe` read the descriptor; no other file changes. Run `pnpm --filter nextrush-benchmark test`.
 
 ### B2. Add a Runtime, a Suite or a Report Section
@@ -151,7 +153,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | Arg parsing, error shape, exit codes, paths, time, stats, logging | `src/core/` | `src/__tests__/core/` |
 | `--help`, `--describe`, `--plan`, run options, run configuration, profile args | `src/cli/` | `src/__tests__/cli/` |
 | Server spawn, runtimes, process teardown, CPU pinning, host info, build freshness | `src/exec/` | `src/__tests__/exec/` |
-| `wrk`, `oha`, `k6`, `autocannon` drivers and the registry | `src/drivers/` | `src/__tests__/drivers/` |
+| `wrk`, `oha`, `k6` drivers and the registry | `src/drivers/` | `src/__tests__/drivers/` |
 | Measurement loop, `/proc` metrics, `perf stat`, scenario connection caps, parity checks, provenance | `src/measure/` | `src/__tests__/measure/` |
 | Publishability, `--publish` blockers, regression gates, run comparison | `src/gates/` | `src/__tests__/gates/` |
 | `doctor` diagnosis and live probes | `src/doctor/` | `src/__tests__/doctor/` |
@@ -175,7 +177,7 @@ cd apps/benchmark && node --test src/__tests__/core/layout.test.js # layout and 
 
 ## 7. Fairness, CPU Pinning & Troubleshooting
 
-- **SMT-Disjoint Pinning (`src/exec/system.js`):** On this 4C/8T CPU, pairs `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}` share physical cores. Auto-pinning places the server on `CPU 0` and the load generator on `CPUs 1,2,3` so client and server never contend on L1/L2 caches or SMT siblings.
+- **SMT-Disjoint Pinning (`src/exec/system.js`):** On a 4C/8T CPU with sibling pairs `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}`, `allocateDisjointPins()` places the server on `{3,7}`, the load generator on `{1,2}`, and leaves `{0,4}` for the OS so client and server never contend on L1/L2 caches or SMT siblings.
 - **CPU Governor Warning:** If `powersave` + Turbo Boost are active, `run.js` emits a pre-flight warning. For lowest variance on publishable sweeps, set `cpupower frequency-set -g performance` when root access is available.
 - **Port Busy / Zombie Protection:** `ProcessSupervisor` refuses to start if `127.0.0.1:PORT` is already accepting TCP connections, preventing silent zombie hijacking.
 - **IDE Memory Safety (`dev-check`):** `dev-check` writes all ephemeral `.js` bundles to `os.tmpdir()` and deletes them on exit so IDE file watchers never index 70k+ lines of bundled artifacts.

@@ -7,7 +7,6 @@ import {
   BUN_IDLE_TIMEOUT_S,
   LISTEN_HOST,
   MAX_BODY_BYTES,
-  MAX_LARGE_BODY_BYTES,
 } from '../../constants.js';
 import {
   ERROR_BODY,
@@ -17,12 +16,11 @@ import {
   LARGE_JSON,
   MIDDLEWARE_BODY,
   MIDDLEWARE_HEADERS,
-  SEND_OBJECT_BODY,
-  deepRoute,
+  REALISTIC_MW_HEADERS,
   headersResponse,
-  largePostResponse,
   mwHeaderValue,
   postUserResponse,
+  realisticApiResponse,
   searchResponse,
   userById,
 } from '../_shared/payloads.js';
@@ -36,7 +34,7 @@ const STATIC_BENCH_BYTES = existsSync(join(PUBLIC_DIR, 'bench.txt'))
 const app = new Elysia({
   serve: {
     idleTimeout: BUN_IDLE_TIMEOUT_S,
-    maxRequestBodySize: MAX_LARGE_BODY_BYTES,
+    maxRequestBodySize: MAX_BODY_BYTES,
   },
 })
   .onError(({ code, set }) => {
@@ -60,9 +58,6 @@ app.get('/hp/:p0/:p1/:p2/:p3/:p4/:p5/:p6/:p7', ({ params }) => ({
 app.get('/users/🚀/বাংলা/:id', ({ params }) => userById(params.id));
 app.get('/headers', ({ headers }) => headersResponse(headers['x-request-id'], headers['user-agent']));
 app.get('/search', ({ query }) => searchResponse(query.q, query.limit));
-app.get('/api/v1/orgs/:orgId/teams/:teamId/members/:memberId', ({ params }) =>
-  deepRoute(params.orgId, params.teamId, params.memberId)
-);
 app.post('/users', ({ body, request, set }) => {
   const len = Number(request.headers.get('content-length') || '0');
   if (len > MAX_BODY_BYTES) {
@@ -71,11 +66,19 @@ app.post('/users', ({ body, request, set }) => {
   }
   return postUserResponse(body);
 });
-app.get('/send-object', () => SEND_OBJECT_BODY);
-app.post('/large-post', ({ body }) => {
-  const items = body?.items;
-  return largePostResponse(Array.isArray(items) ? items.length : 0);
+const realisticHooks = REALISTIC_MW_HEADERS.map((header) => ({ set }) => {
+  set.headers[header.name] = mwHeaderValue(header);
 });
+app.get('/api/v1/tenants/:tenantId/orders/:orderId', { beforeHandle: realisticHooks }, ({ params, query, headers }) =>
+  realisticApiResponse(
+    params.tenantId,
+    params.orderId,
+    query.include,
+    query.currency,
+    Boolean(headers.authorization),
+    headers['x-request-id']
+  )
+);
 app.get('/static/bench.txt', () => new Response(STATIC_BENCH_BYTES, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } }));
 const middlewareHooks = MIDDLEWARE_HEADERS.map((header) => ({ set }) => {
   set.headers[header.name] = mwHeaderValue(header);
@@ -83,10 +86,6 @@ const middlewareHooks = MIDDLEWARE_HEADERS.map((header) => ({ set }) => {
 app.get('/middleware', { beforeHandle: middlewareHooks }, () => MIDDLEWARE_BODY);
 app.get('/error', () => {
   throw new Error(ERROR_MESSAGE);
-});
-app.get('/empty', ({ set }) => {
-  set.status = 204;
-  return '';
 });
 app.listen({ port: PORT, hostname: LISTEN_HOST });
 

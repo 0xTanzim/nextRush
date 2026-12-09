@@ -22,6 +22,7 @@ test('the core and quick suites are the same scenarios, in the same order, as be
     'route-params',
     'query-string',
     'post-json',
+    'realistic-api',
     'middleware-stack',
     'high-params',
   ]);
@@ -51,19 +52,21 @@ test('every suite tag in the catalog is a plain lowercase name and never the res
 });
 
 test('--suite rejects a name that is not a suite instead of silently running every scenario', () => {
+  const opts = { driverAvailable: () => true };
   assert.throws(
-    () => resolveRunInvocation({ suite: 'cor' }),
+    () => resolveRunInvocation({ suite: 'cor' }, opts),
     (error) =>
       error.code === 'E_UNKNOWN_SUITE' && /did you mean core\?/.test(error.message) && /all, core, quick/.test(error.fix)
   );
-  assert.equal(resolveRunInvocation({ suite: 'all' }).scenarios.length, SCENARIOS.length);
-  assert.deepEqual(resolveRunInvocation({ suite: 'core' }).scenarios.map((s) => s.id), CORE_SCENARIOS);
-  assert.deepEqual(resolveRunInvocation({ suite: 'quick' }).scenarios.map((s) => s.id), QUICK_SCENARIOS);
+  assert.equal(resolveRunInvocation({ suite: 'all' }, opts).scenarios.length, SCENARIOS.length);
+  assert.deepEqual(resolveRunInvocation({ suite: 'core' }, opts).scenarios.map((s) => s.id), CORE_SCENARIOS);
+  assert.deepEqual(resolveRunInvocation({ suite: 'quick' }, opts).scenarios.map((s) => s.id), QUICK_SCENARIOS);
 });
 
 test('the quick profile still defaults to the quick suite, and an explicit suite wins over it', () => {
-  assert.deepEqual(resolveRunInvocation({ profile: 'quick' }).scenarios.map((s) => s.id), QUICK_SCENARIOS);
-  assert.deepEqual(resolveRunInvocation({ profile: 'quick', suite: 'core' }).scenarios.map((s) => s.id), CORE_SCENARIOS);
+  const opts = { driverAvailable: () => true };
+  assert.deepEqual(resolveRunInvocation({ profile: 'quick' }, opts).scenarios.map((s) => s.id), QUICK_SCENARIOS);
+  assert.deepEqual(resolveRunInvocation({ profile: 'quick', suite: 'core' }, opts).scenarios.map((s) => s.id), CORE_SCENARIOS);
 });
 
 test('--describe lists every suite with its scenario ids', () => {

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { randomBytes } from 'node:crypto';
 import { execFile, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { get as httpsGet } from 'node:https';
@@ -7,19 +8,21 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
+import { FRAMEWORKS } from '../catalog/frameworks.js';
+import { runtimeOf } from '../src/exec/runtimes.js';
 import { parseArgsOrExit } from '../src/core/args.js';
 import { CliError, UsageError, exitWithError } from '../src/core/cli-error.js';
 import { bringUp, findExpiredRuns, tearDown } from '../src/cloud/cloud-lifecycle.js';
 import { buildCloudPlan, parsePricePerHour } from '../src/cloud/cloud-plan.js';
-import { buildAndRunScript, setupScript } from '../src/cloud/cloud-remote.js';
+import { buildAndRunScript, buildTwoMachineClientScript, buildTwoMachineServerScript, setupScript } from '../src/cloud/cloud-remote.js';
 import { EXIT } from '../src/core/exit-codes.js';
 import { REPO_ROOT, ROOT_DIR } from '../src/core/paths.js';
 
 const run = promisify(execFile);
 const COMMANDS = ['plan', 'up', 'start', 'status', 'fetch', 'down', 'sweep'];
 const FLAGS = {
-  values: ['profile', 'region', 'instance-type', 'max-hours', 'max-usd', 'price-per-hour', 'ssh-cidr', 'run', 'bench-args', 's3-bucket', 's3-region', 'iam-profile'],
-  booleans: ['confirm', 'json', 'help', 'describe', 'no-s3', 'no-auto-shutdown', 'smoke-first', 'no-smoke-first'],
+  values: ['profile', 'region', 'instance-type', 'runtime', 'max-hours', 'max-usd', 'price-per-hour', 'ssh-cidr', 'run', 'bench-args', 's3-bucket', 's3-region', 'iam-profile'],
+  booleans: ['confirm', 'json', 'help', 'describe', 'no-s3', 'no-auto-shutdown', 'smoke-first', 'no-smoke-first', 'two-machine'],
 };
 const HELP = `Usage: node scripts/cloud-bench.js <command> [flags]
 
@@ -33,10 +36,10 @@ Runs the benchmark on a short-lived AWS instance so the host is quiet and every 
   down     terminate the instance and delete everything tagged with the run
   sweep    tear down every run whose expiry tag has passed
 
-Flags: --profile <aws profile> --region <r> --instance-type <t> --max-hours <h> (default 3)
+Flags: --profile <aws profile> --region <r> --instance-type <t> --runtime <node|bun> --max-hours <h> (default 3)
        --max-usd <usd> (default 10, ceiling 30) --run <id> --bench-args "<run.js flags>"
        --s3-bucket <bucket> --s3-region <r> --iam-profile <name> --no-s3 --no-auto-shutdown
-       --smoke-first --no-smoke-first --confirm --describe --json
+       --two-machine --smoke-first --no-smoke-first --confirm --describe --json
 Every resource is tagged nextrush-bench:run and nextrush-bench:expires; the instance powers off at expiry.
 `;
 
@@ -48,6 +51,7 @@ function describeCloudSchema() {
       profile: 'nextrush-dev',
       region: 'ap-southeast-1',
       instanceType: 'c5.xlarge',
+      runtime: 'node',
       maxHours: 3,
       maxUsd: 10,
       maxUsdCeiling: 30,
@@ -55,6 +59,7 @@ function describeCloudSchema() {
       s3Region: 'ap-southeast-1',
       iamInstanceProfile: 'nextrush-bench-s3-uploader',
       autoShutdown: true,
+      twoMachine: false,
       smokeFirstWhenMinutesOver: 10,
     },
     flags: FLAGS,
@@ -67,6 +72,7 @@ function describeCloudSchema() {
       E_CLOUD_CONFIRM: '`up` requires explicit --confirm',
       E_CLOUD_NO_INSTANCE: 'No active EC2 instance for run id (check S3 fallback)',
       E_CLOUD_BENCH_ARGS: 'Invalid --bench-args rejected locally by `run.js --plan`',
+      E_CLOUD_RUNTIME_MISMATCH: 'Target frameworks in --bench-args do not match the instance runtime lock (Node and Bun must run on separate instances)',
       E_CLOUD_TTL_TOO_SHORT: 'Benchmark estimated duration + 20m setup buffer exceeds remaining instance TTL',
       E_CLOUD_SSH_TIMEOUT: 'Port 22 unreachable even after CGNAT IP reconciliation',
       E_CLOUD_BUNDLE: 'Local git clone or tar bundle creation failed',
@@ -86,6 +92,7 @@ const json = args.json === true;
 const profile = args.profile ?? process.env.AWS_PROFILE ?? 'nextrush-dev';
 const region = args.region ?? 'ap-southeast-1';
 const instanceType = args['instance-type'] ?? 'c5.xlarge';
+const runtime = args.runtime ?? 'node';
 const maxHours = Number(args['max-hours'] ?? 3);
 const maxUsd = Number(args['max-usd'] ?? 10);
 const DEFAULT_S3_BUCKET = 'nextrush-bench-834296118359-ap-southeast-1';
@@ -168,22 +175,38 @@ const sshBase = (ip, runId) => ['-i', keyPath(runId), ...SSH_OPTIONS, `ubuntu@${
 const sshRun = (ip, runId, remote, options = {}) =>
   spawnSync('ssh', [...sshBase(ip, runId), remote], { encoding: 'utf8', stdio: options.inherit ? 'inherit' : 'pipe' });
 
-async function instanceOf(runId) {
+async function instancesOf(runId) {
   const data = await awsJson([
     'ec2', 'describe-instances', '--filters', `Name=tag:nextrush-bench:run,Values=${runId}`,
     'Name=instance-state-name,Values=pending,running,stopping,stopped',
   ]);
-  const instance = data.Reservations?.[0]?.Instances?.[0];
-  if (!instance) throw new CliError({ code: 'E_CLOUD_NO_INSTANCE', message: `no live instance for run ${runId}`, fix: 'Run `up` first, or check `down` already ran.', exitCode: EXIT.FAILURE });
-  const tags = Object.fromEntries((instance.Tags ?? []).map((t) => [t.Key, t.Value]));
-  return {
-    id: instance.InstanceId,
-    ip: instance.PublicIpAddress,
-    state: instance.State.Name,
-    launchedAt: instance.LaunchTime,
-    expires: tags['nextrush-bench:expires'],
-    sgId: instance.SecurityGroups?.[0]?.GroupId ?? null,
-  };
+  const list = (data.Reservations ?? []).flatMap((r) => r.Instances ?? []);
+  if (list.length === 0) throw new CliError({ code: 'E_CLOUD_NO_INSTANCE', message: `no live instance for run ${runId}`, fix: 'Run `up` first, or check `down` already ran.', exitCode: EXIT.FAILURE });
+  return list.map((instance) => {
+    const tags = Object.fromEntries((instance.Tags ?? []).map((t) => [t.Key, t.Value]));
+    return {
+      id: instance.InstanceId,
+      ip: instance.PublicIpAddress,
+      privateIp: instance.PrivateIpAddress ?? null,
+      state: instance.State.Name,
+      launchedAt: instance.LaunchTime,
+      expires: tags['nextrush-bench:expires'],
+      role: tags['nextrush-bench:role'] ?? null,
+      runtime: tags['nextrush-bench:runtime'] ?? 'node',
+      sgId: instance.SecurityGroups?.[0]?.GroupId ?? null,
+    };
+  });
+}
+
+function resolveFleetRoles(fleet) {
+  if (fleet.length === 1) return { server: fleet[0], client: null, driver: fleet[0] };
+  const server = fleet.find((n) => n.role === 'server') ?? fleet[0];
+  const client = fleet.find((n) => n.role === 'client') ?? fleet.find((n) => n.id !== server.id) ?? null;
+  return { server, client, driver: client ?? server };
+}
+
+async function driverOf(runId) {
+  return resolveFleetRoles(await instancesOf(runId)).driver;
 }
 
 async function reconcileSshCidrs(sgId) {
@@ -240,11 +263,12 @@ async function main() {
 
   if (command === 'plan' || command === 'up') {
     const price = await lookupPrice();
-    const runId = typeof args.run === 'string' ? args.run : `nb-${stamp()}`;
-    const plan = buildCloudPlan({ region, instanceType, pricePerHour: price, maxHours, maxUsd, runId, now: new Date(), sshCidrs: await publicCidrs(), s3Bucket, iamInstanceProfile });
+    const runId = typeof args.run === 'string' ? args.run : `nb-${runtime}-${stamp()}`;
+    const twoMachine = args['two-machine'] === true;
+    const plan = buildCloudPlan({ region, instanceType, pricePerHour: price, maxHours, maxUsd, runId, now: new Date(), sshCidrs: await publicCidrs(), s3Bucket, iamInstanceProfile, twoMachine, runtime });
     if (command === 'plan') {
       const s3Note = plan.s3 ? ` Results auto-sync to ${plan.s3.uri}.` : '';
-      print(plan, `Run ${plan.runId}: ${plan.instanceType} in ${plan.region}, at most ${plan.maxHours} h = ${plan.estimatedMaxUsd} USD (cap ${plan.maxUsd}). Expires ${plan.expiresAt}.${s3Note} Nothing was created.`);
+      print(plan, `Run ${plan.runId} (${plan.runtime}, ${plan.topology}): ${plan.instanceCount}x ${plan.instanceType} in ${plan.region}, at most ${plan.maxHours} h = ${plan.estimatedMaxUsd} USD (cap ${plan.maxUsd}). Expires ${plan.expiresAt}.${s3Note} Nothing was created.`);
       return EXIT.PASS;
     }
     if (args.confirm !== true) {
@@ -275,7 +299,7 @@ async function main() {
 
   if (command === 'status') {
     try {
-      const instance = await instanceOf(runId);
+      const instance = await driverOf(runId);
       const hours = (Date.now() - Date.parse(instance.launchedAt)) / 3_600_000;
       let sshRes = sshRun(instance.ip, runId, 'tail -n 15 "$HOME/run.log" 2>/dev/null; pgrep -fa "scripts/run.js" | head -1');
       if (sshRes.status !== 0 && /timed out/i.test(sshRes.stderr || '')) {
@@ -309,7 +333,7 @@ async function main() {
     mkdirSync(dest, { recursive: true });
     let instance = null;
     try {
-      instance = await instanceOf(runId);
+      instance = await driverOf(runId);
     } catch (error) {
       if (!(s3Bucket && error instanceof CliError && error.code === 'E_CLOUD_NO_INSTANCE')) throw error;
     }
@@ -331,10 +355,13 @@ async function main() {
     return EXIT.PASS;
   }
 
-  const instance = await instanceOf(runId);
+  const fleet = await instancesOf(runId);
+  const { server: instance, client: clientInstance } = resolveFleetRoles(fleet);
+  const fleetRuntime = instance.runtime || runtime;
 
   if (command === 'start') {
-    const benchArgs = String(args['bench-args'] ?? '--publish --suite core --rt node');
+    const defaultArgs = fleetRuntime === 'bun' ? '--publish --suite core --rt bun' : '--publish --suite core --rt node';
+    const benchArgs = String(args['bench-args'] ?? defaultArgs);
     const splitArgs = benchArgs.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g)?.map((t) => t.replace(/^['"]|['"]$/g, '')) ?? [];
     const planProbe = spawnSync(process.execPath, [join(ROOT_DIR, 'scripts', 'run.js'), ...splitArgs, '--plan', '--json'], { encoding: 'utf8', stdio: 'pipe' });
     if (planProbe.status !== 0 && planProbe.status !== 3) {
@@ -346,6 +373,15 @@ async function main() {
       });
     }
     const benchPlan = planProbe.stdout.trim() ? JSON.parse(planProbe.stdout).plan : null;
+    const mismatched = (benchPlan?.frameworks ?? []).filter((id) => FRAMEWORKS[id] && runtimeOf(FRAMEWORKS[id]) !== fleetRuntime);
+    if (mismatched.length > 0) {
+      throw new CliError({
+        code: 'E_CLOUD_RUNTIME_MISMATCH',
+        message: `instance ${runId} is isolated to "${fleetRuntime}", but --bench-args includes non-${fleetRuntime} target(s): ${mismatched.join(', ')}`,
+        fix: `Provision a separate --runtime ${fleetRuntime === 'node' ? 'bun' : 'node'} instance, or pass --rt ${fleetRuntime} in --bench-args.`,
+        exitCode: EXIT.USAGE,
+      });
+    }
     const estMinutes = Number(benchPlan?.estimate?.totalMinutes ?? 0);
     const remainingMinutes = (Date.parse(instance.expires) - Date.now()) / 60_000;
     if (Number.isFinite(remainingMinutes) && estMinutes > 0 && estMinutes + 20 > remainingMinutes) {
@@ -358,7 +394,7 @@ async function main() {
       });
     }
 
-    await ensureSshReady(instance, runId);
+    for (const node of fleet) await ensureSshReady(node, runId);
     const smokeFirst = args['no-smoke-first'] === true ? false : (args['smoke-first'] === true || estMinutes > 10);
     const scratch = mkdtempSync(join(tmpdir(), 'nb-clone-'));
     try {
@@ -371,29 +407,59 @@ async function main() {
       if (tarred.status !== 0) {
         throw new CliError({ code: 'E_CLOUD_BUNDLE', message: 'tar packaging failed', fix: 'Check disk space in /tmp.', exitCode: EXIT.FAILURE });
       }
-      writeFileSync(join(scratch, 'setup.sh'), setupScript());
-      writeFileSync(
-        join(scratch, 'run.sh'),
-        buildAndRunScript({
-          benchArgs,
-          runId,
-          s3Bucket,
-          s3Region,
-          autoShutdown,
-          smokeFirst,
-        })
-      );
-      const upload = spawnSync('scp', ['-i', keyPath(runId), ...SSH_OPTIONS, join(scratch, 'repo.tgz'), join(scratch, 'setup.sh'), join(scratch, 'run.sh'), `ubuntu@${instance.ip}:`], { stdio: 'inherit' });
-      if (upload.status !== 0) throw new CliError({ code: 'E_CLOUD_UPLOAD', message: 'upload failed', fix: 'Check `status`, then retry `start`.', exitCode: EXIT.ENVIRONMENT });
+      if (clientInstance) {
+        const agentToken = randomBytes(24).toString('hex');
+        const ttlMinutes = Number.isFinite(remainingMinutes) && remainingMinutes > 0 ? Math.ceil(remainingMinutes) : Math.round(maxHours * 60);
+        writeFileSync(join(scratch, 'setup-server.sh'), setupScript(undefined, { runtime: fleetRuntime, role: 'server' }));
+        writeFileSync(join(scratch, 'setup-client.sh'), setupScript(undefined, { runtime: 'node', role: 'client' }));
+        writeFileSync(join(scratch, 'server-init.sh'), buildTwoMachineServerScript({ agentToken, runtime: fleetRuntime, ttlMinutes, autoShutdown }));
+        writeFileSync(
+          join(scratch, 'run.sh'),
+          buildTwoMachineClientScript({
+            benchArgs,
+            runId,
+            serverHost: instance.privateIp || instance.ip,
+            agentToken,
+            s3Bucket,
+            s3Region,
+            autoShutdown,
+          })
+        );
+        const srvUp = spawnSync('scp', ['-i', keyPath(runId), ...SSH_OPTIONS, join(scratch, 'repo.tgz'), join(scratch, 'setup-server.sh'), join(scratch, 'server-init.sh'), `ubuntu@${instance.ip}:`], { stdio: 'inherit' });
+        if (srvUp.status !== 0) throw new CliError({ code: 'E_CLOUD_UPLOAD', message: 'server upload failed', fix: 'Check `status`, then retry `start`.', exitCode: EXIT.ENVIRONMENT });
+        sshRun(instance.ip, runId, 'mv "$HOME/setup-server.sh" "$HOME/setup.sh"');
+        const cliUp = spawnSync('scp', ['-i', keyPath(runId), ...SSH_OPTIONS, join(scratch, 'repo.tgz'), join(scratch, 'setup-client.sh'), join(scratch, 'run.sh'), `ubuntu@${clientInstance.ip}:`], { stdio: 'inherit' });
+        if (cliUp.status !== 0) throw new CliError({ code: 'E_CLOUD_UPLOAD', message: 'client upload failed', fix: 'Check `status`, then retry `start`.', exitCode: EXIT.ENVIRONMENT });
+        sshRun(clientInstance.ip, runId, 'mv "$HOME/setup-client.sh" "$HOME/setup.sh"');
+      } else {
+        writeFileSync(join(scratch, 'setup.sh'), setupScript(undefined, { runtime: fleetRuntime, role: 'both' }));
+        writeFileSync(
+          join(scratch, 'run.sh'),
+          buildAndRunScript({
+            benchArgs,
+            runId,
+            s3Bucket,
+            s3Region,
+            autoShutdown,
+            smokeFirst,
+          })
+        );
+        const upload = spawnSync('scp', ['-i', keyPath(runId), ...SSH_OPTIONS, join(scratch, 'repo.tgz'), join(scratch, 'setup.sh'), join(scratch, 'run.sh'), `ubuntu@${instance.ip}:`], { stdio: 'inherit' });
+        if (upload.status !== 0) throw new CliError({ code: 'E_CLOUD_UPLOAD', message: 'upload failed', fix: 'Check `status`, then retry `start`.', exitCode: EXIT.ENVIRONMENT });
+      }
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
+    if (clientInstance) {
+      sshRun(instance.ip, runId, 'tar -xzf repo.tgz && (setsid nohup bash "$HOME/server-init.sh" > "$HOME/server.log" 2>&1 < /dev/null &)');
+    }
+    const driverIp = clientInstance ? clientInstance.ip : instance.ip;
     const remote = 'tar -xzf repo.tgz && (setsid nohup bash "$HOME/run.sh" > "$HOME/run.log" 2>&1 < /dev/null &) ; sleep 2 ; test -f "$HOME/status.json"';
-    const launched = sshRun(instance.ip, runId, remote);
+    const launched = sshRun(driverIp, runId, remote);
     if (launched.status !== 0) {
       throw new CliError({
         code: 'E_CLOUD_START',
-        message: `remote launch failed on ${instance.ip}: ${(launched.stderr || launched.stdout || `exit ${launched.status}`).trim()}`,
+        message: `remote launch failed on ${driverIp}: ${(launched.stderr || launched.stdout || `exit ${launched.status}`).trim()}`,
         fix: `Check remote log via status --run ${runId}.`,
         exitCode: EXIT.ENVIRONMENT,
       });
