@@ -1,16 +1,7 @@
-/**
- * Package registry data, part 1 of 2 — Core, Class Runtime, Security,
- * Request Data clusters. See package-registry-data-2.ts for the rest and
- * package-registry-data.ts for the combined export.
- *
- * See package-registry-data-2.ts header for the full provenance note
- * (parity script, private-package exclusion, sinceVersion rule).
- */
-
 import type { PackageEntry } from './package-registry-types';
 
 export const packageRegistryDataPart1: readonly PackageEntry[] = [
-  // ---- Core -----------------------------------------------------------
+
   {
     name: 'nextrush',
     category: 'Core',
@@ -68,7 +59,6 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     sinceVersion: '3.1.0',
   },
 
-  // ---- Class Runtime ----------------------------------------------------
   {
     name: '@nextrush/class',
     category: 'Class Runtime',
@@ -83,8 +73,16 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     category: 'Class Runtime',
     type: 'Core',
     status: 'Stable',
-    summary: 'Lightweight dependency injection container wrapping tsyringe.',
+    summary: 'Zero-dependency, zero-reflection boot-compiled dependency injection container.',
     sinceVersion: '3.1.0',
+  },
+  {
+    name: '@nextrush/cls',
+    category: 'Class Runtime',
+    type: 'Extension',
+    status: 'Stable',
+    summary: 'Zero-bubbling AsyncLocalStorage ambient request context for singleton services.',
+    sinceVersion: '1.0.0',
   },
   {
     name: '@nextrush/testing',
@@ -95,7 +93,6 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     sinceVersion: '1.0.0',
   },
 
-  // ---- Security -----------------------------------------------------------
   {
     name: '@nextrush/helmet',
     category: 'Security',
@@ -138,7 +135,6 @@ export const packageRegistryDataPart1: readonly PackageEntry[] = [
     sinceVersion: '1.0.1',
   },
 
-  // ---- Request Data --------------------------------------------------------
   {
     name: '@nextrush/body-parser',
     category: 'Request Data',

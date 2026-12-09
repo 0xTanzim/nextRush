@@ -133,7 +133,7 @@ describe('helmet middleware', () => {
 
       const csp = ctx.headers.get('Content-Security-Policy');
       expect(csp).toContain("script-src 'self' cdn.example.com");
-      expect(csp).toContain("object-src 'none'"); // From defaults
+      expect(csp).toContain("object-src 'none'");
     });
 
     it('should support report-only mode', async () => {
@@ -631,7 +631,6 @@ describe('edge cases', () => {
     const middleware = helmet({});
     await middleware(ctx, next);
 
-    // Should use all defaults
     expect(ctx.headers.has('Content-Security-Policy')).toBe(true);
     expect(ctx.headers.has('Strict-Transport-Security')).toBe(true);
   });
@@ -648,13 +647,12 @@ describe('edge cases', () => {
       originAgentCluster: false,
       permissionsPolicy: false,
       referrerPolicy: false,
-      xssFilter: false, // xssFilter=false means don't set anything (unlike default which sets '0')
+      xssFilter: false,
       ieNoOpen: false,
       permittedCrossDomainPolicies: false,
     });
     await middleware(ctx, next);
 
-    // All headers disabled
     expect(ctx.headers.has('Content-Security-Policy')).toBe(false);
     expect(ctx.headers.has('Cross-Origin-Embedder-Policy')).toBe(false);
     expect(ctx.headers.has('Cross-Origin-Opener-Policy')).toBe(false);
@@ -680,7 +678,6 @@ describe('edge cases', () => {
     });
     await middleware(ctx, next);
 
-    // Empty directives should not set header
     expect(ctx.headers.has('Content-Security-Policy')).toBe(false);
   });
 
@@ -690,7 +687,6 @@ describe('edge cases', () => {
     });
     await middleware(ctx, next);
 
-    // Empty policy should not set header
     expect(ctx.headers.has('Permissions-Policy')).toBe(false);
   });
 
@@ -717,10 +713,6 @@ describe('edge cases', () => {
     await expect(middleware(ctx, failingNext)).rejects.toThrow('Test error');
   });
 });
-
-// ============================================================================
-// Production Readiness Tests
-// ============================================================================
 
 describe('production readiness', () => {
   describe('securityWarning logging', () => {
@@ -901,10 +893,6 @@ describe('production readiness', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// hidePoweredBy
-// ═══════════════════════════════════════════════════════════════════════════
-
 describe('hidePoweredBy', () => {
   it('should remove X-Powered-By by default', async () => {
     const ctx = createMockContext();
@@ -934,12 +922,10 @@ describe('hidePoweredBy', () => {
       status: 200,
       headers,
       set: (name: string, value: string) => headers.set(name, value),
-      // no remove method
     };
     const middleware = helmet();
     await middleware(ctx, vi.fn().mockResolvedValue(undefined));
 
-    // Without remove(), the header stays since we can't remove it
     expect(ctx.headers.has('X-Powered-By')).toBe(true);
   });
 
@@ -950,15 +936,10 @@ describe('hidePoweredBy', () => {
     await middleware(ctx, vi.fn().mockResolvedValue(undefined));
 
     expect(ctx.headers.has('X-Powered-By')).toBe(false);
-    // Should NOT set other security headers
     expect(ctx.headers.has('X-Content-Type-Options')).toBe(false);
     expect(ctx.headers.has('X-Frame-Options')).toBe(false);
   });
 });
-
-// ═══════════════════════════════════════════════════════════════════════════
-// CspBuilder
-// ═══════════════════════════════════════════════════════════════════════════
 
 describe('CspBuilder', () => {
   it('should build basic CSP with fluent API', () => {
@@ -1047,10 +1028,6 @@ describe('CspBuilder', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// PermissionsPolicyBuilder
-// ═══════════════════════════════════════════════════════════════════════════
-
 describe('PermissionsPolicyBuilder', () => {
   it('should build basic permissions policy', () => {
     const builder = new PermissionsPolicyBuilder();
@@ -1104,10 +1081,6 @@ describe('PermissionsPolicyBuilder', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// buildCspHeader
-// ═══════════════════════════════════════════════════════════════════════════
-
 describe('buildCspHeader', () => {
   it('should build from directive object', () => {
     const header = buildCspHeader({
@@ -1138,10 +1111,6 @@ describe('buildCspHeader', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// buildCspWithNonce
-// ═══════════════════════════════════════════════════════════════════════════
-
 describe('buildCspWithNonce', () => {
   it('should add nonce to script-src and style-src', () => {
     const result = buildCspWithNonce({
@@ -1171,10 +1140,6 @@ describe('buildCspWithNonce', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// buildPermissionsPolicyHeader
-// ═══════════════════════════════════════════════════════════════════════════
-
 describe('buildPermissionsPolicyHeader', () => {
   it('should build from directive object', () => {
     const header = buildPermissionsPolicyHeader({
@@ -1195,10 +1160,6 @@ describe('buildPermissionsPolicyHeader', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// restrictivePermissionsPolicy
-// ═══════════════════════════════════════════════════════════════════════════
-
 describe('restrictivePermissionsPolicy', () => {
   it('should return a comprehensive restrictive policy', () => {
     const policy = restrictivePermissionsPolicy();
@@ -1208,10 +1169,6 @@ describe('restrictivePermissionsPolicy', () => {
     expect(policy.geolocation).toEqual([]);
   });
 });
-
-// ═══════════════════════════════════════════════════════════════════════════
-// analyzeCsp
-// ═══════════════════════════════════════════════════════════════════════════
 
 describe('analyzeCsp', () => {
   it('should return no warnings for strict CSP', () => {
@@ -1255,10 +1212,6 @@ describe('analyzeCsp', () => {
     expect(warnings.length).toBeGreaterThan(0);
   });
 });
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Nonce utilities
-// ═══════════════════════════════════════════════════════════════════════════
 
 describe('nonce utilities', () => {
   describe('generateCspNonce', () => {
@@ -1326,10 +1279,6 @@ describe('nonce utilities', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Validation utilities
-// ═══════════════════════════════════════════════════════════════════════════
-
 describe('validation utilities', () => {
   describe('isValidCspDirective', () => {
     it('should accept valid CSP directives', () => {
@@ -1391,10 +1340,6 @@ describe('validation utilities', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Security Presets
-// ═══════════════════════════════════════════════════════════════════════════
-
 describe('security presets', () => {
   describe('strictHelmet', () => {
     it('should set restrictive security headers', async () => {
@@ -1424,7 +1369,6 @@ describe('security presets', () => {
       const middleware = devHelmet();
       await middleware(ctx, vi.fn().mockResolvedValue(undefined));
 
-      // Dev should be more relaxed
       expect(ctx.headers.has('X-Content-Type-Options')).toBe(true);
     });
   });

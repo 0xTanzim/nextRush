@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '@nextrush/errors';
-import { ROUTE_METADATA } from '@nextrush/types';
+import { BODY_READER, ROUTE_METADATA } from '@nextrush/types';
 import { validate, validated, createValidate } from '../validate.js';
 import { catchErr, fake, mockCtx, tracker } from './_helpers.js';
 
@@ -33,14 +33,13 @@ describe('validate (body shorthand)', () => {
 
 describe('validate (multi-target)', () => {
   it('validates params and query but leaves them unmodified', async () => {
-    // schemas "coerce" to numbers, but validate-only must NOT write them back
     const params = fake(() => ({ value: { id: 123 } }));
     const query = fake(() => ({ value: { page: 2 } }));
     const ctx = mockCtx({ params: { id: '123' }, query: { page: '2' } });
     const t = tracker();
     await validate({ params, query })(ctx, t.next);
-    expect(ctx.params).toEqual({ id: '123' }); // unchanged — still a string
-    expect(ctx.query).toEqual({ page: '2' }); // unchanged — still a string
+    expect(ctx.params).toEqual({ id: '123' });
+    expect(ctx.query).toEqual({ page: '2' });
     expect(t.called()).toBe(true);
   });
 
@@ -67,7 +66,7 @@ describe('validate (multi-target)', () => {
     const params = fake(() => ({ issues: [{ message: 'bad id', path: ['id'] }] }));
     const ctx = mockCtx({ body: original, params: {} });
     await catchErr(validate({ body, params })(ctx, tracker().next));
-    expect(ctx.body).toBe(original); // not overwritten — params failed
+    expect(ctx.body).toBe(original);
   });
 
   it('calls next and validates nothing for an empty spec', async () => {
@@ -78,7 +77,6 @@ describe('validate (multi-target)', () => {
     expect(ctx.body).toEqual({ x: 1 });
   });
 });
-
 
 describe('validate() route metadata contribution', () => {
   it('attaches request.body under ROUTE_METADATA (body shorthand)', () => {
@@ -98,7 +96,6 @@ describe('validate() route metadata contribution', () => {
     const mw = validate(fake(() => ({ value: {} })));
     const descriptor = Object.getOwnPropertyDescriptor(mw, ROUTE_METADATA);
     expect(descriptor?.enumerable).toBe(false);
-    // The middleware still presents as a plain function to callers.
     expect(typeof mw).toBe('function');
   });
 });
@@ -111,9 +108,7 @@ describe('#69 — coerced query/params are exposed via validated()', () => {
 
     await validate({ query })(ctx, t.next);
 
-    // The coerced value is available...
     expect(validated(ctx).query).toEqual({ limit: 999 });
-    // ...and the raw context is untouched, so its declared type stays honest.
     expect(ctx.query).toEqual({ limit: '999' });
     expect(t.called()).toBe(true);
   });
@@ -182,7 +177,6 @@ describe('#70 — errorStatus overrides the failure status', () => {
       validate(schema, { errorStatus: 422 })(mockCtx({ body: {} }), tracker().next)
     );
     expect(err.status).toBe(422);
-    // The code names the kind of failure; the status names its class.
     expect(err.code).toBe('VALIDATION_ERROR');
   });
 
@@ -261,11 +255,8 @@ describe('#69 — stacking validate() on one route', () => {
 describe('#69 — body schema without a body parser', () => {
   it('names the missing body parser instead of blaming the schema', async () => {
     const schema = fake(() => ({ value: {} }));
-    // A request that clearly carries a body, but readBody() resolved nothing.
     const ctx = mockCtx({ body: undefined, headers: { 'content-length': '13' } });
 
-    // Caught manually: this throws a plain Error, and catchErr deliberately
-    // rethrows anything that is not a ValidationError.
     let err: unknown;
     try {
       await validate({ body: schema })(ctx, tracker().next);
@@ -273,8 +264,6 @@ describe('#69 — body schema without a body parser', () => {
     } catch (e) {
       err = e;
     }
-    // A plain Error, not a ValidationError: this is a misconfiguration, not a
-    // client input problem, so it must not be reported as a 400.
     expect(err).not.toBeInstanceOf(ValidationError);
     expect((err as Error).message).toMatch(/body parser/i);
     expect((err as Error).message).toMatch(/bodyParser\(\)/);
@@ -293,7 +282,6 @@ describe('#69 — body schema without a body parser', () => {
 describe('validate() rejects silent-no-op mistakes at construction', () => {
   it('rejects a misspelled target key instead of validating nothing', () => {
     const schema = fake(() => ({ value: {} }));
-    // Without this guard every request would pass through unvalidated.
     expect(() => validate({ querys: schema } as never)).toThrow(TypeError);
     expect(() => validate({ querys: schema } as never)).toThrow(/unknown schema target/);
   });
@@ -455,5 +443,78 @@ describe('createValidate() factory', () => {
     expect(t.called()).toBe(true);
     expect(bareCtx.state).toBeDefined();
     expect(validated.query(bareCtx)).toEqual({ page: 1 });
+  });
+
+  it('validates async query and params schemas cleanly after synchronous checks', async () => {
+    const querySchema = fake(async (v) => ({ value: { q: String((v as Record<string, unknown>).q) } }));
+    const paramsSchema = fake(async (v) => ({ value: { id: Number((v as Record<string, unknown>).id) } }));
+    const mw = validate({
+      body: fake((v) => ({ value: v })),
+      query: querySchema,
+      params: paramsSchema,
+    });
+    const ctx = mockCtx({ body: { ok: true }, query: { q: 'hi' }, params: { id: '42' } });
+    const t = tracker();
+
+    await mw(ctx, t.next);
+
+    expect(t.called()).toBe(true);
+    expect(validated(ctx)).toEqual({
+      body: { ok: true },
+      query: { q: 'hi' },
+      params: { id: 42 },
+    });
+  });
+
+  it('aggregates async query validation failures without invoking next', async () => {
+    const mw = validate({
+      query: fake(async () => ({ issues: [{ message: 'bad query', path: ['q'] }] })),
+      params: fake(async () => ({ issues: [{ message: 'bad param', path: ['id'] }] })),
+    });
+    const ctx = mockCtx({ query: {}, params: {} });
+    const t = tracker();
+
+    await expect(mw(ctx, t.next)).rejects.toThrow(/Validation failed/);
+    expect(t.called()).toBe(false);
+  });
+});
+
+describe('lazy BODY_READER integration (RFC-047)', () => {
+  it('reads BODY_READER before accessing ctx.body when ctx.body getter throws until settled', async () => {
+    let settled = false;
+    let stored: unknown;
+    const ctx = {
+      query: {},
+      params: {},
+      state: {},
+      get: () => undefined,
+      [BODY_READER]: {
+        async read<T = unknown>() {
+          settled = true;
+          stored = { name: 'Ada' };
+          return stored as T;
+        },
+      },
+      readBody: async <T = unknown>() => stored as T,
+    } as Record<string | symbol, unknown>;
+
+    Object.defineProperty(ctx, 'body', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        if (!settled) throw new Error('BODY_NOT_READ');
+        return stored;
+      },
+      set(v: unknown) {
+        settled = true;
+        stored = v;
+      },
+    });
+
+    const schema = fake((v) => ({ value: v }));
+    const t = tracker();
+    await validate(schema)(ctx as never, t.next);
+    expect(t.called()).toBe(true);
+    expect(ctx['body']).toEqual({ name: 'Ada' });
   });
 });

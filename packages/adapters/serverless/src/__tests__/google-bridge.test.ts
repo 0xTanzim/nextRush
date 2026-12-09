@@ -1,9 +1,3 @@
-/**
- * @nextrush/adapter-serverless - GCF bridge tests (RFC-027 P1).
- *
- * Pure transforms: real-request-shaped input → GcfEvent, GcfResult → response sink.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import type { GcfHttpRequest, GcfHttpResponse } from '../platform-shapes';
 import { toGcfEvent, writeGcfResult } from '../google';

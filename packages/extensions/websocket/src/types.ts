@@ -1,127 +1,72 @@
-/**
- * @nextrush/websocket - Type Definitions
- *
- * Clean, minimal types for WebSocket functionality.
- *
- * @packageDocumentation
- */
-
 import type { IncomingMessage } from 'node:http';
 
-/**
- * Maximum room name length to prevent memory exhaustion attacks
- */
 export const MAX_ROOM_NAME_LENGTH = 256;
 
-/**
- * Default maximum rooms a single connection can join
- */
 export const DEFAULT_MAX_ROOMS_PER_CONNECTION = 100;
 
-/**
- * WebSocket ready state: OPEN
- */
 export const WS_READY_STATE_OPEN = 1;
 
-/**
- * WebSocket connection representing a single client
- */
 export interface WSConnection {
-  /** Unique connection ID */
   readonly id: string;
 
-  /** Connection URL path */
   readonly url: string;
 
-  /** Whether the connection is open */
   readonly isOpen: boolean;
 
-  /** Original HTTP request that initiated the upgrade */
   readonly request: IncomingMessage;
 
-  /** Send a message to this connection */
   send(data: string | Buffer): void;
 
-  /** Send JSON data (automatically stringified) */
   json(data: unknown): void;
 
-  /** Close the connection */
   close(code?: number, reason?: string): void;
 
-  /** Join a room/channel */
   join(room: string): void;
 
-  /** Leave a room/channel */
   leave(room: string): void;
 
-  /** Leave all rooms */
   leaveAll(): void;
 
-  /** Get rooms this connection is in */
   getRooms(): string[];
 
-  /** Broadcast to a room (excluding self) */
   broadcast(room: string, data: string | Buffer): void;
 
-  /** Broadcast JSON to a room (excluding self) */
   broadcastJson(room: string, data: unknown): void;
 
-  /** Register message handler */
   on(event: 'message', handler: (data: string | Buffer) => void): void;
 
-  /** Register close handler */
   on(event: 'close', handler: (code: number, reason: string) => void): void;
 
-  /** Register error handler */
   on(event: 'error', handler: (error: Error) => void): void;
 
-  /** Register ping handler */
   on(event: 'ping', handler: (data: Buffer) => void): void;
 
-  /** Register pong handler */
   on(event: 'pong', handler: (data: Buffer) => void): void;
 
-  /** Remove event handler */
   off(event: string, handler: (...args: unknown[]) => void): void;
 
-  /** Send ping to client */
   ping(data?: Buffer): void;
 
-  /** Send pong to client */
   pong(data?: Buffer): void;
 }
 
-/**
- * WebSocket handler function
- */
 export type WSHandler = (
   connection: WSConnection,
   request: IncomingMessage
 ) => void | Promise<void>;
 
-/**
- * WebSocket middleware function
- */
 export type WSMiddleware = (
   connection: WSConnection,
   request: IncomingMessage,
   next: () => void | Promise<void>
 ) => void | Promise<void>;
 
-/**
- * WebSocket route definition
- */
 export interface WSRoute {
-  /** Route path pattern */
   path: string;
 
-  /** Route handler */
   handler: WSHandler;
 }
 
-/**
- * WebSocket plugin options
- */
 export interface WebSocketOptions {
   /**
    * Allowed paths for WebSocket connections
@@ -200,72 +145,74 @@ export interface WebSocketOptions {
  * WebSocket server interface
  */
 export interface WSServer {
-  /** Get all active connections */
   getConnections(): WSConnection[];
 
-  /** Get connection count */
   getConnectionCount(): number;
 
-  /** Broadcast to all connections */
   broadcast(data: string | Buffer, exclude?: WSConnection): void;
 
-  /** Broadcast JSON to all connections */
   broadcastJson(data: unknown, exclude?: WSConnection): void;
 
-  /** Broadcast to a specific room */
   broadcastToRoom(room: string, data: string | Buffer, exclude?: WSConnection): void;
 
-  /** Broadcast JSON to a specific room */
   broadcastJsonToRoom(room: string, data: unknown, exclude?: WSConnection): void;
 
-  /** Get all room names */
   getRooms(): string[];
 
-  /** Get connections in a room */
   getRoomConnections(room: string): WSConnection[];
 
-  /** Close all connections */
   closeAll(code?: number, reason?: string): void;
 }
 
-/**
- * Default WebSocket options
- */
+export interface EdgeWebSocketLike {
+  readonly readyState: number;
+  accept?(): void;
+  send(data: string | ArrayBuffer | ArrayBufferView): void;
+  close(code?: number, reason?: string): void;
+  addEventListener(type: string, listener: (event: unknown) => void): void;
+  removeEventListener(type: string, listener: (event: unknown) => void): void;
+}
+
 export const DEFAULT_WS_OPTIONS: Required<
   Omit<WebSocketOptions, 'verifyClient' | 'onConnection' | 'onClose' | 'onError'>
 > = {
   path: ['/'],
-  maxPayload: 1048576, // 1MB
-  heartbeatInterval: 30000, // 30 seconds
-  clientTimeout: 60000, // 60 seconds
-  maxConnections: 0, // unlimited
-  maxRoomsPerConnection: 100, // default limit
-  allowedOrigins: [], // allow all
+  maxPayload: 1048576,
+  heartbeatInterval: 30000,
+  clientTimeout: 60000,
+  maxConnections: 0,
+  maxRoomsPerConnection: 100,
+  allowedOrigins: [],
   perMessageDeflate: false,
 };
 
-/**
- * Escape special regex characters in a string
- * Used for origin pattern matching
- */
 export function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * Validate a room name
- * @throws TypeError if invalid
- */
 export function validateRoomName(room: string): void {
   if (typeof room !== 'string') {
-    throw new TypeError('Room name must be a string');
+    throw Object.assign(new TypeError('Room name must be a string'), {
+      code: 'WS_INVALID_ROOM_NAME',
+      status: 400,
+      fix: 'Pass a non-empty string room name (1-256 characters).',
+    });
   }
   if (room.length === 0) {
-    throw new TypeError('Room name cannot be empty');
+    throw Object.assign(new TypeError('Room name cannot be empty'), {
+      code: 'WS_INVALID_ROOM_NAME',
+      status: 400,
+      fix: 'Pass a non-empty string room name (1-256 characters).',
+    });
   }
   if (room.length > MAX_ROOM_NAME_LENGTH) {
-    throw new TypeError(
-      `Room name exceeds maximum length of ${MAX_ROOM_NAME_LENGTH} characters`
+    throw Object.assign(
+      new TypeError(`Room name exceeds maximum length of ${MAX_ROOM_NAME_LENGTH} characters`),
+      {
+        code: 'WS_INVALID_ROOM_NAME',
+        status: 400,
+        fix: `Shorten the room name to at most ${MAX_ROOM_NAME_LENGTH} characters.`,
+      },
     );
   }
 }

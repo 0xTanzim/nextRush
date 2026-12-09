@@ -1,25 +1,12 @@
-/**
- * @nextrush/runtime - Capability Negotiation Tests (runtime-capability-negotiation)
- *
- * The negotiation contract: capability code queries `RuntimeCapabilities` and
- * either uses a capability, degrades, or refuses. Unknown runtimes are answered
- * by feature-probing, never a blanket all-false matrix.
- *
- */
-
 import { describe, expect, it } from 'vitest';
 import { capabilitiesFor } from '../detection.js';
 
 describe('unknown-runtime probing (2.4)', () => {
   it('probes Web-platform globals rather than reporting all-false', () => {
     const caps = capabilitiesFor('unknown');
-    // In the Node test env the Web globals exist, so fetch/webStreams/crypto
-    // probe true — proving the fallback feature-detects instead of disabling
-    // everything on an unrecognized-but-capable runtime.
     expect(caps.fetch).toBe(true);
     expect(caps.webStreams).toBe(true);
     expect(caps.cryptoSubtle).toBe(true);
-    // Cannot be probed without importing node:*, so stay conservative-false.
     expect(caps.nodeStreams).toBe(false);
     expect(caps.fileSystem).toBe(false);
   });
@@ -41,7 +28,6 @@ describe('transport capability flags are present (secureServing, http2)', () => 
     expect(edgeCaps.http2).toBe(false);
     expect(edgeCaps.secureServing).toBe(false);
 
-    // Node now reports true after TLS/HTTP2 implementation.
     const nodeCaps = capabilitiesFor('node');
     expect(nodeCaps.secureServing).toBe(true);
     expect(nodeCaps.http2).toBe(true);
@@ -66,5 +52,33 @@ describe('capability data supports degrade-vs-refuse decisions (2.5)', () => {
     expect(capabilitiesFor('bun').nodeStreams).toBe(true);
     expect(capabilitiesFor('deno').nodeStreams).toBe(false);
     expect(capabilitiesFor('edge').nodeStreams).toBe(false);
+  });
+
+  it('exposes telemetry and profiler capability flags per runtime', () => {
+    const node = capabilitiesFor('node');
+    expect(node.sharedArrayBuffer).toBe(true);
+    expect(node.diagnosticsChannel).toBe(true);
+    expect(node.eventLoopDelay).toBe(true);
+    expect(node.v8Profiler).toBe(true);
+    expect(node.jscProfiler).toBe(false);
+    expect(node.denoMemory).toBe(false);
+    expect(node.nativeOtelEnv).toBe(false);
+    expect(node.highResMonotonicClock).toBe(true);
+
+    const bun = capabilitiesFor('bun');
+    expect(bun.jscProfiler).toBe(true);
+    expect(bun.v8Profiler).toBe(false);
+    expect(bun.highResMonotonicClock).toBe(true);
+
+    const deno = capabilitiesFor('deno');
+    expect(deno.denoMemory).toBe(true);
+    expect(deno.nativeOtelEnv).toBe(true);
+    expect(deno.v8Profiler).toBe(true);
+
+    const cf = capabilitiesFor('cloudflare-workers');
+    expect(cf.sharedArrayBuffer).toBe(false);
+    expect(cf.highResMonotonicClock).toBe(false);
+    expect(cf.v8Profiler).toBe(false);
+    expect(cf.nativeOtelEnv).toBe(false);
   });
 });

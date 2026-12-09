@@ -1,11 +1,3 @@
-/**
- * @nextrush/dev - Generators Module
- *
- * Code generators for NextRush projects.
- *
- * @packageDocumentation
- */
-
 export { generate, generateCli, generateHelp } from './generate.js';
 
 export {

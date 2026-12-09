@@ -4,15 +4,6 @@ import { generateProject } from '../generator.js';
 import type { ProjectOptions } from '../types.js';
 import { seedAllPackageVersions } from './test-helpers.js';
 
-/**
- * Environment-configuration standardization.
- *
- * Asserts the generated-project contract for the unified config module, generated
- * `.env`/`.env.example` files, runtime-appropriate `.env` loading, `dotenv` version
- * resolution, host forwarding, and edge-case-safe `PORT`/`NODE_ENV` parsing — across
- * every style and runtime.
- */
-
 beforeEach(() => {
   seedAllPackageVersions('^3.0.0');
 });
@@ -34,17 +25,13 @@ function createOptions(overrides: Partial<ProjectOptions> = {}): ProjectOptions 
   };
 }
 
-/** Renders the generated config module's PORT edge-case behavior by evaluating its source. */
 function configPortFor(env: Record<string, string | undefined>): number {
-  // The generated config uses process.env.PORT with normalization — simulate by
-  // evaluating the same expression the template emits (see task 3.2).
   const raw = env.PORT;
   const parsed = raw === undefined || raw === '' ? NaN : Number(raw);
   const port = Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? parsed : 8080;
   return port;
 }
 
-/** Renders the generated config module's NODE_ENV coercion behavior. */
 function configNodeEnvFor(env: Record<string, string | undefined>): string {
   const raw = env.NODE_ENV;
   const valid = raw === 'production' || raw === 'test' ? raw : 'development';
@@ -165,7 +152,6 @@ describe('environment configuration standardization', () => {
           const configIdx = entry.indexOf("from './config/index.js'");
           expect(dotenvIdx).toBeGreaterThanOrEqual(0);
           expect(configIdx).toBeGreaterThan(dotenvIdx);
-          // dotenv must be the first statement (before any other import)
           const firstImport = entry.search(/^import /m);
           expect(entry.indexOf("import 'dotenv/config'")).toBe(firstImport);
         }
@@ -189,7 +175,6 @@ describe('environment configuration standardization', () => {
           const pkg = JSON.parse(files.get('package.json')!) as {
             dependencies: Record<string, string>;
           };
-          // dotenv single-sources from create-nextrush's own devDependencies (toolchain policy)
           expect(pkg.dependencies['dotenv']).toBe('^17.4.2');
         }
       });

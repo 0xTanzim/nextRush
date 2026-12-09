@@ -1,7 +1,3 @@
-/**
- * @nextrush/express-bridge — public surface lock
- */
-
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as bridgeApi from '../index';
 import {

@@ -11,7 +11,7 @@
     "pruneIncludesGlobalFiles": true,
     "watchUsingTaskInputs": true
   },
-  "globalDependencies": ["tsconfig.base.json", "pnpm-lock.yaml", "oxlint.config.ts"],
+  "globalDependencies": ["tsconfig.base.json", "pnpm-workspace.yaml", "oxlint.config.ts"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

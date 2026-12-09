@@ -1,14 +1,3 @@
-/**
- * @nextrush/adapter-node - A request is never left unanswered
- *
- * Driven over a REAL server and socket, because a request that is never
- * answered is only observable there: in-process, "no response yet" and "no
- * response ever" are the same object. Every request here carries a client
- * timeout, so a regression fails the test instead of hanging the suite — the
- * measured pre-fix behaviour of a serialization failure was exactly a socket
- * that never received a byte.
- */
-
 import { createApp, type Application } from '@nextrush/core';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';

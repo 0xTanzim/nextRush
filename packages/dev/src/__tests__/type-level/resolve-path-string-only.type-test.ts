@@ -22,12 +22,9 @@ import type { TypeScriptFile } from '../../commands/build/file-scanner.js';
 declare const fakeTypeScriptFile: TypeScriptFile;
 
 // @ts-expect-error — resolvePath requires string arguments; an object (the exact shape
-// that caused F-01's object-as-path bug in deno-builder.ts) must be a compile error.
 resolvePath(fakeTypeScriptFile, 'entry.ts');
 
 // @ts-expect-error — same regression guard for a bare number argument.
 resolvePath(42, 'entry.ts');
 
-// Sanity check the positive case still compiles cleanly (proves the two errors above are
-// real type errors on the object/number arguments, not incidental unrelated failures).
 resolvePath('/some/dir', 'entry.ts');

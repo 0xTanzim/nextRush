@@ -1,20 +1,3 @@
-/**
- * @nextrush/csrf - Token Engine
- *
- * HMAC-SHA256 based CSRF token generation and validation.
- * Uses Web Crypto API exclusively for cross-runtime compatibility.
- *
- * Token format: `<hmac-hex>.<random-hex>`
- *
- * HMAC message payload (OWASP recommended):
- *   `<sessionId.length>!<sessionId>!<random.length>!<randomHex>`
- *
- * When no session identifier is available:
- *   `<random.length>!<randomHex>`
- *
- * @packageDocumentation
- */
-
 import {
   DEFAULT_TOKEN_SIZE,
   HASH_ALGORITHM,
@@ -22,48 +5,61 @@ import {
   TOKEN_SEPARATOR,
 } from './constants.js';
 
-// ============================================================================
-// Key Cache (bounded, same pattern as @nextrush/cookies)
-// ============================================================================
 
-const KEY_CACHE = new Map<string, CryptoKey>();
+const UTF8_ENCODER = new TextEncoder();
+
+const HEX_ENCODE_LUT: readonly string[] = Array.from({ length: 256 }, (_, i) =>
+  i.toString(16).padStart(2, '0')
+);
+
+// Strictly lowercase 0-9a-f matching HEX_REGEX = /^[0-9a-f]+$/.
+const HEX_DECODE_LUT = new Int16Array(128).fill(-1);
+for (let i = 0; i <= 9; i++) HEX_DECODE_LUT[48 + i] = i;
+for (let i = 0; i < 6; i++) HEX_DECODE_LUT[97 + i] = 10 + i;
+
+const KEY_CACHE = new Map<string, CryptoKey | Promise<CryptoKey>>();
 const MAX_CACHED_KEYS = 10;
 
-async function importKey(secret: string): Promise<CryptoKey> {
+function importKey(secret: string): CryptoKey | Promise<CryptoKey> {
   const cached = KEY_CACHE.get(secret);
   if (cached) return cached;
 
-  const encoder = new TextEncoder();
-  const keyData = encoder.encode(secret);
-
-  const key = await crypto.subtle.importKey(
-    'raw',
-    keyData,
-    { name: HMAC_ALGORITHM, hash: HASH_ALGORITHM },
-    false,
-    ['sign', 'verify']
-  );
+  const pending = crypto.subtle
+    .importKey(
+      'raw',
+      UTF8_ENCODER.encode(secret),
+      { name: HMAC_ALGORITHM, hash: HASH_ALGORITHM },
+      false,
+      ['sign', 'verify']
+    )
+    .then(
+      (key) => {
+        if (KEY_CACHE.get(secret) === pending) {
+          KEY_CACHE.set(secret, key);
+        }
+        return key;
+      },
+      (err: unknown) => {
+        if (KEY_CACHE.get(secret) === pending) {
+          KEY_CACHE.delete(secret);
+        }
+        throw err;
+      }
+    );
 
   if (KEY_CACHE.size >= MAX_CACHED_KEYS) {
     const firstKey = KEY_CACHE.keys().next().value;
     if (firstKey !== undefined) KEY_CACHE.delete(firstKey);
   }
 
-  KEY_CACHE.set(secret, key);
-  return key;
+  KEY_CACHE.set(secret, pending);
+  return pending;
 }
 
-/**
- * Clear the internal CryptoKey cache. Exposed for testing.
- * @internal
- */
 export function clearKeyCache(): void {
   KEY_CACHE.clear();
 }
 
-// ============================================================================
-// Blinding Key (per-process, random — never a compile-time literal)
-// ============================================================================
 
 let blindingKeyPromise: Promise<CryptoKey> | undefined;
 
@@ -88,17 +84,10 @@ function getBlindingKey(): Promise<CryptoKey> {
   return blindingKeyPromise;
 }
 
-/**
- * Reset the cached blinding key. Exposed for testing.
- * @internal
- */
 export function clearBlindingKeyCache(): void {
   blindingKeyPromise = undefined;
 }
 
-// ============================================================================
-// Token Shape Validation (runs before any crypto.subtle call)
-// ============================================================================
 
 /** Hex length of an HMAC-SHA256 digest (32 bytes). */
 const HMAC_HEX_LENGTH = 64;
@@ -122,30 +111,43 @@ export function isValidTokenShape(token: unknown): token is string {
   return isValidHex(hmacHex) && isValidHex(randomHex);
 }
 
-// ============================================================================
-// Hex Encoding
-// ============================================================================
 
 function toHex(bytes: Uint8Array): string {
   let hex = '';
   for (const byte of bytes) {
-    hex += byte.toString(16).padStart(2, '0');
+    hex += HEX_ENCODE_LUT[byte]!;
   }
   return hex;
 }
 
-function fromHex(hex: string): Uint8Array {
-  const length = hex.length / 2;
-  const bytes = new Uint8Array(length);
-  for (let i = 0; i < length; i++) {
-    bytes[i] = parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+function fromHexChecked(hex: string): Uint8Array | null {
+  const len = hex.length;
+  if (len === 0 || (len & 1) !== 0) return null;
+  const out = new Uint8Array(len >>> 1);
+  for (let i = 0, j = 0; i < out.length; i++, j += 2) {
+    const c1 = hex.charCodeAt(j);
+    const c2 = hex.charCodeAt(j + 1);
+    const hi = c1 < 128 ? HEX_DECODE_LUT[c1]! : -1;
+    const lo = c2 < 128 ? HEX_DECODE_LUT[c2]! : -1;
+    if ((hi | lo) < 0) return null;
+    out[i] = (hi << 4) | lo;
   }
-  return bytes;
+  return out;
 }
 
-// ============================================================================
-// HMAC Message Construction
-// ============================================================================
+export function constantTimeTokenEqual(a: string, b: string): boolean {
+  const aLen = a.length;
+  const bLen = b.length;
+  let diff = aLen ^ bLen;
+  const maxLen = aLen > bLen ? aLen : bLen;
+  for (let i = 0; i < maxLen; i++) {
+    const ca = i < aLen ? a.charCodeAt(i) : 0;
+    const cb = i < bLen ? b.charCodeAt(i) : 0;
+    diff |= ca ^ cb;
+  }
+  return diff === 0;
+}
+
 
 /**
  * Build the HMAC message payload following OWASP's recommended format.
@@ -160,9 +162,6 @@ function buildMessage(randomHex: string, sessionId?: string): string {
   return `${String(randomHex.length)}!${randomHex}`;
 }
 
-// ============================================================================
-// Token Generation
-// ============================================================================
 
 /**
  * Generate a CSRF token using HMAC-SHA256.
@@ -177,24 +176,18 @@ export async function generateToken(
   sessionId?: string,
   tokenSize: number = DEFAULT_TOKEN_SIZE
 ): Promise<string> {
-  // Generate cryptographically secure random bytes
   const randomBytes = new Uint8Array(tokenSize);
   crypto.getRandomValues(randomBytes);
   const randomHex = toHex(randomBytes);
 
-  // Build message and compute HMAC
   const message = buildMessage(randomHex, sessionId);
   const key = await importKey(secret);
-  const encoder = new TextEncoder();
-  const signature = await crypto.subtle.sign(HMAC_ALGORITHM, key, encoder.encode(message));
+  const signature = await crypto.subtle.sign(HMAC_ALGORITHM, key, UTF8_ENCODER.encode(message));
   const hmacHex = toHex(new Uint8Array(signature));
 
   return `${hmacHex}${TOKEN_SEPARATOR}${randomHex}`;
 }
 
-// ============================================================================
-// Token Validation
-// ============================================================================
 
 /**
  * Validate a CSRF token against its HMAC signature.
@@ -217,30 +210,22 @@ export async function validateToken(
   const hmacHex = token.substring(0, separatorIndex);
   const randomHex = token.substring(separatorIndex + 1);
 
-  // Validate hex format to prevent injection
-  if (!isValidHex(hmacHex) || !isValidHex(randomHex)) return false;
-  if (randomHex.length === 0 || hmacHex.length === 0) return false;
+  if (!isValidHex(randomHex)) return false;
+  const signatureBytes = fromHexChecked(hmacHex);
+  if (signatureBytes === null) return false;
 
-  // Rebuild the message and verify the HMAC
   const message = buildMessage(randomHex, sessionId);
   const key = await importKey(secret);
-  const encoder = new TextEncoder();
 
   // Use crypto.subtle.verify for constant-time comparison (implementation-provided)
-  const signatureBytes = fromHex(hmacHex);
-  const isValid = await crypto.subtle.verify(
+  return crypto.subtle.verify(
     HMAC_ALGORITHM,
     key,
     signatureBytes as ArrayBufferView<ArrayBuffer>,
-    encoder.encode(message)
+    UTF8_ENCODER.encode(message)
   );
-
-  return isValid;
 }
 
-// ============================================================================
-// Token Comparison (Double Submit)
-// ============================================================================
 
 /**
  * Constant-time string comparison to prevent timing attacks.
@@ -257,20 +242,16 @@ export async function constantTimeEqual(a: string, b: string): Promise<boolean> 
   if (typeof a !== 'string' || typeof b !== 'string') return false;
 
   const key = await getBlindingKey();
-  const encoder = new TextEncoder();
-
-  const sigA = await crypto.subtle.sign(HMAC_ALGORITHM, key, encoder.encode(a));
-  const isEqual = await crypto.subtle.verify(HMAC_ALGORITHM, key, sigA, encoder.encode(b));
-
-  return isEqual;
+  const sigA = await crypto.subtle.sign(HMAC_ALGORITHM, key, UTF8_ENCODER.encode(a));
+  return crypto.subtle.verify(HMAC_ALGORITHM, key, sigA, UTF8_ENCODER.encode(b));
 }
 
-// ============================================================================
-// Hex Validation
-// ============================================================================
-
-const HEX_REGEX = /^[0-9a-f]+$/;
-
 function isValidHex(str: string): boolean {
-  return HEX_REGEX.test(str);
+  const len = str.length;
+  if (len === 0) return false;
+  for (let i = 0; i < len; i++) {
+    const c = str.charCodeAt(i);
+    if (c >= 128 || HEX_DECODE_LUT[c] === -1) return false;
+  }
+  return true;
 }

@@ -1,5 +1,3 @@
-/** @nextrush/runtime - Runtime Detection Tests */
-
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   detectRuntime,
@@ -16,14 +14,12 @@ import {
 } from '../detection.js';
 
 describe('Runtime Detection', () => {
-  // Reset cache before each test
   beforeEach(() => {
     resetRuntimeCache();
   });
 
   describe('detectRuntime', () => {
     it('should detect Node.js runtime', () => {
-      // In test environment (Node.js), should return 'node'
       const runtime = detectRuntime();
       expect(runtime).toBe('node');
     });
@@ -52,7 +48,6 @@ describe('Runtime Detection', () => {
       const version = getRuntimeVersion();
       expect(version).toBeDefined();
       expect(typeof version).toBe('string');
-      // Node.js version format: major.minor.patch
       expect(version).toMatch(/^\d+\.\d+\.\d+/);
     });
   });
@@ -132,13 +127,10 @@ describe('Runtime Detection', () => {
 
   describe('resetRuntimeCache', () => {
     it('should reset cached runtime', () => {
-      // Get initial value (cached)
       const initial = getRuntime();
 
-      // Reset cache
       resetRuntimeCache();
 
-      // Should re-detect (same result in this case)
       const afterReset = getRuntime();
       expect(afterReset).toBe(initial);
     });
@@ -154,7 +146,6 @@ describe('Runtime Detection Edge Cases', () => {
     const caps1 = getRuntimeCapabilities();
     const caps2 = getRuntimeCapabilities();
 
-    // Should return equivalent capabilities
     expect(caps1.nodeStreams).toBe(caps2.nodeStreams);
     expect(caps1.webStreams).toBe(caps2.webStreams);
   });
@@ -181,14 +172,11 @@ describe('Vercel Edge Detection Order', () => {
   });
 
   it('should detect Node.js even when VERCEL_REGION is set', () => {
-    // Simulate Node.js on Vercel (serverless functions)
-    // process.versions.node exists AND VERCEL_REGION is set
     const originalRegion = process.env['VERCEL_REGION'];
     process.env['VERCEL_REGION'] = 'iad1';
 
     try {
       const runtime = detectRuntime();
-      // Must be 'node', NOT 'vercel-edge', because process.versions.node exists
       expect(runtime).toBe('node');
     } finally {
       if (originalRegion === undefined) {

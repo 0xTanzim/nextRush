@@ -1,18 +1,8 @@
-/**
- * @nextrush/runtime — WebContextBase (F-08, ADR-0010) unit tests.
- *
- * @remarks
- * Direct coverage of the shared shell in isolation (the Bun/Deno/Edge suites
- * exercise it indirectly through their own built dist, which does not count
- * toward `@nextrush/runtime`'s own coverage instrumentation).
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { HttpError } from '@nextrush/errors';
 import { WebContextBase } from '../web-context-base';
 import type { WebStreamRunners } from '../web-context-base';
 
-/** Minimal concrete subclass — a real subclass, not a mock of the base itself. */
 class TestContext extends WebContextBase {
   constructor(request: Request, ip = '', streamRunners?: Partial<WebStreamRunners>) {
     super(request, ip, 'bun', {
@@ -28,16 +18,6 @@ function makeContext(init?: RequestInit & { url?: string }): TestContext {
   return new TestContext(new Request(url, rest));
 }
 
-/**
- * A request whose `.url` carries the target verbatim, the way a runtime that does
- * not re-parse the request line delivers it (Deno, and Node's `req.url`).
- *
- * Built as a stub rather than a real `Request` on purpose: constructing a
- * `Request` from a URL resolves dot segments inside the WHATWG parser, so a real
- * `Request` can never carry one — which is why this is a unit test of the
- * context's own derivation, and why the cross-adapter assertion for it has to run
- * over a real socket (`@nextrush/adapter-conformance`).
- */
 function rawTargetRequest(target: string): Request {
   return {
     method: 'GET',
@@ -46,7 +26,6 @@ function rawTargetRequest(target: string): Request {
   } as unknown as Request;
 }
 
-/** Counts constructions of the global `URL` for the duration of `fn`. */
 function countUrlConstructions(fn: () => void): number {
   const OriginalURL = globalThis.URL;
   let count = 0;
@@ -86,9 +65,6 @@ describe('WebContextBase — the request target is read, not re-derived', () => 
     expect(ctx.url).toBe('/users/5?x=1&y=2');
     expect(ctx.query).toEqual({ x: '1', y: '2' });
 
-    // The parse is the whole reason a `URL` object existed per request; the
-    // derivation must not construct one, or the per-request cost it removes comes
-    // straight back.
     const constructions = countUrlConstructions(() => {
       new TestContext(rawTargetRequest('/users/5?x=1&y=2'));
     });
@@ -128,7 +104,6 @@ describe('WebContextBase — construction', () => {
   });
 
   it('reports the declared body length for a body-bearing request', () => {
-    // A runtime delivers the header; a client-side `Request` does not synthesize it.
     const ctx = makeContext({ method: 'POST', headers: { 'content-length': '5' }, body: 'hello' });
     expect(ctx.bodyLength).toBe(5);
   });
@@ -145,6 +120,14 @@ describe('WebContextBase — construction', () => {
     expect(ctx.params).toEqual({});
     expect(ctx.status).toBe(200);
     expect(ctx.state).toEqual({});
+  });
+
+  it('enforces readonly ctx.method at runtime (Web Request.method semantics)', () => {
+    const ctx = makeContext({ method: 'GET' });
+    expect(() => {
+      (ctx as { method: string }).method = 'POST';
+    }).toThrow(TypeError);
+    expect(ctx.method).toBe('GET');
   });
 });
 
@@ -404,6 +387,25 @@ describe('WebContextBase bodyless stream (RFC-048)', () => {
     const res = ctx.getResponse();
     expect(res.status).toBe(204);
     expect(await res.text()).toBe('');
+    expect(cancelled).toBe(true);
+  });
+
+  it('cancels sendStream() body on HEAD or 204 so detached producers never leak', async () => {
+    const ctx = makeContext({ url: 'http://localhost/sse', method: 'HEAD' });
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: 1\n\n'));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+
+    await ctx.sendStream(stream);
+    const res = ctx.getResponse();
+    expect(res.status).toBe(200);
+    expect(res.body).toBeNull();
     expect(cancelled).toBe(true);
   });
 });

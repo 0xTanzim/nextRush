@@ -2,16 +2,6 @@ import { MIDDLEWARE_IMPORTS, MIDDLEWARE_SETUP } from '../constants.js';
 import type { FileMap, ProjectOptions } from '../types.js';
 import { generateConfig, getRuntimeEntrypointImports } from './shared.js';
 
-/**
- * Generates a functional-style NextRush project — a professional, production-grade
- * layered API: routes → services → repositories, with centralized config, shared
- * domain types, and custom middleware. No classes, decorators, or DI — pure
- * factory functions throughout.
- *
- * Two features teach the idioms: a minimal health check and a full todos CRUD
- * (params, query, body, response codes, error paths) backed by a pure,
- * unit-testable in-memory repository.
- */
 export function generateFunctional(options: ProjectOptions): FileMap {
   const files: FileMap = new Map();
 

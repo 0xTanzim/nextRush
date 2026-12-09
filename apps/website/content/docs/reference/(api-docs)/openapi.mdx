@@ -65,6 +65,48 @@ Visit `http://localhost:3000/docs` for Swagger UI, or `GET /openapi.json` for th
   from `@nextrush/router` directly.
 </Callout>
 
+## Using with Class Runtime (`nextrush/class`)
+
+Controllers built with `nextrush/class` feed the same route metadata pipeline automatically — zero duplicate schema definitions. Combine `@Validate(...)`, `@Returns(...)`, `@HttpCode(...)`, and `@Tags(...)` on controller methods and pass `app.router` to `openapi({ router: app.router })`:
+
+```ts
+import { createApp, serve } from 'nextrush';
+import {
+  Controller,
+  Post,
+  Body,
+  Validate,
+  Returns,
+  HttpCode,
+  Tags,
+  registerControllers,
+} from 'nextrush/class';
+import { openapi } from '@nextrush/openapi';
+import { z } from 'zod';
+
+const CreateUser = z.object({ name: z.string().min(1), email: z.string().email() });
+const User = z.object({ id: z.string(), name: z.string(), email: z.string().email() });
+
+@Tags('Users')
+@Controller('/users')
+class UsersController {
+  @Post('/')
+  @HttpCode(201)
+  @Validate({ body: CreateUser })
+  @Returns(201, User, { description: 'Created user' })
+  create(@Body() body: z.infer<typeof CreateUser>) {
+    return { id: '1', ...body };
+  }
+}
+
+const app = createApp();
+registerControllers(app, [UsersController]);
+app.use(openapi({ router: app.router })); // OpenAPI 3.1 from decorator metadata
+serve(app, { port: 3000 });
+```
+
+`@Validate({ body, query, params, headers })` validates at runtime **and** populates OpenAPI `requestBody` / `parameters`, while `@Returns(201, User)`, `@HttpCode(201)`, and `@Tags('Users')` populate response schemas, status codes, and operation tags in the generated OpenAPI 3.1 document.
+
 ## `openapi(options)`
 
 Create the OpenAPI plugin.
@@ -84,11 +126,19 @@ function openapi(options: OpenApiOptions): Middleware;
     docs: { type: 'string | false', description: 'Path serving the docs UI. Pass false to disable.', default: "'/docs'" },
     exclude: { type: 'readonly string[]', description: 'Path prefixes to omit from the spec.', optional: true },
     enabled: { type: 'boolean', description: 'Whether the spec is served at all.', default: 'true' },
+    openapiVersion: { type: "'3.1.0' | '3.2.0'", description: "Target OpenAPI version. Auto-upgrades to '3.2.0' when active QUERY routes exist; throws if '3.1.0' is forced with QUERY routes.", optional: true, default: "auto ('3.1.0' or '3.2.0')" },
     toJsonSchema: { type: '(schema: StandardSchemaV1) => unknown', description: 'Override schema-to-JSON-Schema conversion.', optional: true },
   }}
 />
 
 **Behavior:** the document is generated lazily on the **first** request to the spec route — by which point every route and plugin has already registered, so installation order never matters — then cached in memory for the process lifetime. Route dispatch never touches the generator.
+
+<Callout type="info" title="Automatic OpenAPI 3.2.0 upgrade for HTTP QUERY routes">
+  OpenAPI added native `paths[path].query` support in **3.2.0**. When `openapiVersion` is omitted,
+  `@nextrush/openapi` emits `'3.1.0'` for standard routes and automatically upgrades to `'3.2.0'`
+  when any non-excluded route uses the HTTP `QUERY` method. Media types declared via `acceptQuery()`
+  or `@AcceptQuery(...)` populate the operation's `requestBody.content` keys automatically.
+</Callout>
 
 ## What Gets Documented
 

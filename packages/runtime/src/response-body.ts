@@ -1,16 +1,5 @@
-/**
- * @nextrush/runtime - Resolving a response body before committing it
- *
- * Splitting body classification out of the response builder is what lets a body
- * method resolve its bytes *first* and commit *after*: the resolution is a pure
- * function of the value and the headers already set, so it can throw (an
- * unserializable object) without leaving the builder half-committed — no status,
- * no `Content-Type`, no responded flag.
- *
- * @packageDocumentation
- */
-
 import type { NodeStreamLike, ResponseBody } from '@nextrush/types';
+import { utf8ByteLength } from './body-size-guard';
 import { serializeJson } from './serialize-json';
 
 /** Bare JSON: RFC 8259 defines no `charset` parameter, and Deno's static-response
@@ -111,63 +100,41 @@ export function prepareBody(data: ResponseBody, hasContentType: boolean): Prepar
   }
 
   if (typeof data === 'string') {
-    // F-18: no Content-Length — the runtime derives it from the string body, so
-    // encoding it here just to measure length is a wasted full-body encode.
     return { body: data, contentType: hasContentType ? undefined : TEXT_CONTENT_TYPE };
   }
+
+  const binCt = hasContentType ? undefined : BINARY_CONTENT_TYPE;
 
   if (data instanceof Uint8Array || data instanceof ArrayBuffer) {
     const bytes =
       data instanceof ArrayBuffer
         ? new Uint8Array(data)
         : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-    // Length is free for binary bodies (no encode needed) — keep it explicit.
     return {
       body: bytes as unknown as BodyInit,
-      contentType: hasContentType ? undefined : BINARY_CONTENT_TYPE,
+      contentType: binCt,
       contentLength: bytes.length,
     };
   }
 
-  if (data instanceof ReadableStream) {
+  if (data instanceof ReadableStream || isNodeReadable(data)) {
     return {
-      body: data as ReadableStream<Uint8Array>,
-      contentType: hasContentType ? undefined : BINARY_CONTENT_TYPE,
-    };
-  }
-
-  // F-12: a Node-style readable is adapted, not JSON.stringify'd into `{}`.
-  if (isNodeReadable(data)) {
-    return {
-      body: nodeStreamToWebStream(data),
-      contentType: hasContentType ? undefined : BINARY_CONTENT_TYPE,
+      body: (data instanceof ReadableStream
+        ? data
+        : nodeStreamToWebStream(data)) as ReadableStream<Uint8Array>,
+      contentType: binCt,
     };
   }
 
   if (typeof data === 'object') {
-    // Always JSON: an object is never sent as whatever type a middleware set —
-    // the value, not the caller, decides how it is written.
     return { body: serializeJson(data), contentType: JSON_CONTENT_TYPE };
   }
 
   return { body: String(data), contentType: TEXT_CONTENT_TYPE };
 }
 
-/** UTF-8 encoder reused for measuring string body lengths on the HEAD path. */
-const HEAD_LENGTH_ENCODER = new TextEncoder();
-
-/**
- * The byte length of a materialized response body, or `undefined` when it cannot
- * be measured (a `ReadableStream` has no known length, and `null` has none).
- *
- * @remarks
- * Used only on the HEAD/bodyless path (F-03) to emit a `Content-Length` equal to
- * what the equivalent GET would carry.
- */
 export function measureBodyLength(body: BodyInit | null): number | undefined {
-  if (body === null) return undefined;
-  if (typeof body === 'string') return HEAD_LENGTH_ENCODER.encode(body).length;
-  if (body instanceof Uint8Array) return body.byteLength;
-  if (body instanceof ArrayBuffer) return body.byteLength;
+  if (typeof body === 'string') return utf8ByteLength(body);
+  if (body instanceof Uint8Array || body instanceof ArrayBuffer) return body.byteLength;
   return undefined;
 }

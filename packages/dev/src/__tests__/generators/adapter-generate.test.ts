@@ -14,8 +14,8 @@ describe('adapter templates', () => {
     const src = adapterSourceTemplate('my-runtime');
     expect(src).toContain("import type { FetchAdapter } from '@nextrush/types'");
     expect(src).toContain('FetchAdapter<Application, EdgeExecutionContext> = { createFetchHandler }');
-    expect(src).toContain('AdapterContextFactory'); // context-factory stub TODO
-    expect(src).toContain('MyRuntimeContext'); // PascalCase applied
+    expect(src).toContain('AdapterContextFactory');
+    expect(src).toContain('MyRuntimeContext');
   });
 
   it('conformance test wires the shared suite via the testing-tier entrypoint', () => {
@@ -23,10 +23,7 @@ describe('adapter templates', () => {
     expect(test).toContain("from '@nextrush/adapter-conformance'");
     expect(test).toContain('defineConformanceSuite(');
     expect(test).toContain('ConformanceDriver');
-    // Driver var name strips hyphens to stay a valid identifier.
     expect(test).toContain('const myruntimeDriver: ConformanceDriver');
-    // Regression: the handler return is `Response | Promise<Response>`, so the
-    // abort path must wrap in Promise.resolve before `.catch` (type-safe).
     expect(test).toContain('Promise.resolve(createFetchHandler(app)(buildRequest');
   });
 

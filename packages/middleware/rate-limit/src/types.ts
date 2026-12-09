@@ -1,135 +1,49 @@
-/**
- * @nextrush/rate-limit - Type Definitions
- *
- * Production-grade rate limiting with multiple algorithms.
- *
- * @packageDocumentation
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 
-/**
- * Supported rate limiting algorithms
- *
- * - `token-bucket`: Best for APIs, allows controlled bursts (DEFAULT)
- * - `sliding-window`: Most accurate, prevents boundary attacks
- * - `fixed-window`: Simplest, lowest overhead
- */
 export type RateLimitAlgorithm = 'token-bucket' | 'sliding-window' | 'fixed-window';
 
-/**
- * Rate limit check result
- */
 export interface RateLimitInfo {
-  /** Whether the request is allowed */
   allowed: boolean;
-  /** Maximum requests allowed in the window */
   limit: number;
-  /** Remaining requests in current window */
   remaining: number;
-  /** Unix timestamp (seconds) when the window resets */
   resetTime: number;
-  /** Seconds until the window resets */
   resetIn: number;
-  /** The key used for rate limiting */
   key: string;
-  /** Number of requests made in current window */
   current: number;
 }
 
-/**
- * Rate limit store interface for custom storage implementations
- *
- * @example Redis implementation
- * ```typescript
- * const redisStore: RateLimitStore = {
- *   async get(key) {
- *     const data = await redis.get(key);
- *     return data ? JSON.parse(data) : null;
- *   },
- *   async set(key, entry, ttlMs) {
- *     await redis.set(key, JSON.stringify(entry), 'PX', ttlMs);
- *   },
- *   async increment(key, ttlMs) {
- *     // Use Redis INCR with EXPIRE
- *   },
- *   async decrement(key) {
- *     await redis.decr(key);
- *   },
- *   async reset(key) {
- *     await redis.del(key);
- *   }
- * };
- * ```
- */
 export interface RateLimitStore {
-  /** Get entry by key */
   get(key: string): Promise<StoreEntry | null>;
-  /** Set entry with TTL in milliseconds */
   set(key: string, entry: StoreEntry, ttlMs: number): Promise<void>;
-  /** Increment counter and return new value */
   increment(key: string, ttlMs: number): Promise<number>;
-  /** Decrement counter (optional, for token bucket refill) */
   decrement?(key: string): Promise<void>;
-  /** Reset/delete entry */
   reset(key: string): Promise<void>;
-  /** Cleanup expired entries (called periodically) */
   cleanup?(): Promise<void>;
-  /** Shutdown store (cleanup resources) */
   shutdown?(): Promise<void>;
 }
 
-/**
- * Store entry structure
- */
 export interface StoreEntry {
-  /** Request count or tokens */
   count: number;
-  /** Window start timestamp (ms) */
   windowStart: number;
-  /** Last update timestamp (ms) for token bucket */
   lastUpdate?: number;
-  /** Tokens available (for token bucket) */
   tokens?: number;
-  /** Previous window count (for sliding window) */
   prevCount?: number;
 }
 
-/**
- * Key generator function type
- */
 export type KeyGenerator = (ctx: Context) => string | Promise<string>;
 
-/**
- * Skip condition function type
- */
 export type SkipFunction = (ctx: Context) => boolean | Promise<boolean>;
 
-/**
- * Rate limit handler called when limit is exceeded
- */
 export type RateLimitHandler = (ctx: Context, info: RateLimitInfo) => void | Promise<void>;
 
-/**
- * Callback when rate limit is hit (for logging/monitoring)
- */
 export type OnRateLimited = (ctx: Context, info: RateLimitInfo) => void | Promise<void>;
 
-/**
- * Tier configuration for different user types
- */
 export interface TierConfig {
-  /** Maximum requests per window */
   max: number;
-  /** Window duration (e.g., '1m', '15m', '1h') */
   window: string;
-  /** Burst limit for token bucket (optional) */
   burstLimit?: number;
 }
 
-/**
- * Tier resolver function type
- */
 export type TierResolver = (ctx: Context) => string | Promise<string>;
 
 /**
@@ -149,9 +63,6 @@ export interface OnCloseHost {
   onClose(hook: () => void | Promise<void>): void;
 }
 
-/**
- * Rate limit middleware options
- */
 export interface RateLimitOptions {
   /**
    * Rate limiting algorithm
@@ -304,9 +215,6 @@ export interface RateLimitOptions {
   disableCleanup?: boolean;
 }
 
-/**
- * Tiered rate limit options for different user types
- */
 export interface TieredRateLimitOptions extends Omit<RateLimitOptions, 'max' | 'window'> {
   /**
    * Tier configurations
@@ -343,12 +251,8 @@ export interface TieredRateLimitOptions extends Omit<RateLimitOptions, 'max' | '
  * Algorithm implementation interface
  */
 export interface Algorithm {
-  /** Algorithm name */
   readonly name: RateLimitAlgorithm;
 
-  /**
-   * Check if request is allowed and consume a token/slot
-   */
   consume(
     key: string,
     limit: number,
@@ -368,9 +272,6 @@ export interface Algorithm {
   ): Promise<RateLimitInfo>;
 }
 
-/**
- * Rate limit middleware factory return type
- */
 export type RateLimitMiddleware = Middleware & {
   /** Reset rate limit for a specific key */
   reset(key: string): Promise<void>;

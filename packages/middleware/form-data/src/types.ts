@@ -1,16 +1,3 @@
-/**
- * @nextrush/form-data - Type Definitions
- *
- * All interfaces and types for multipart file upload handling.
- * Uses Web APIs exclusively — works on Node.js, Bun, Deno, and Edge.
- *
- * @packageDocumentation
- */
-
-// ---------------------------------------------------------------------------
-// Error Codes
-// ---------------------------------------------------------------------------
-
 export type FormDataErrorCode =
   | 'FILE_TOO_LARGE'
   | 'FILES_LIMIT_EXCEEDED'
@@ -24,21 +11,14 @@ export type FormDataErrorCode =
   | 'REQUEST_ABORTED'
   | 'BODY_SIZE_EXCEEDED';
 
-// ---------------------------------------------------------------------------
-// File & Field Results
-// ---------------------------------------------------------------------------
-
 /** Represents a successfully uploaded file */
 export interface UploadedFile {
-  /** Form field name */
   readonly fieldName: string;
   /** Original filename from the client (unsanitized) */
   readonly originalName: string;
   /** Sanitized filename (safe for filesystem use) */
   readonly sanitizedName: string;
-  /** Transfer encoding */
   readonly encoding: string;
-  /** MIME type from the Content-Type header */
   readonly mimeType: string;
   /** File size in bytes */
   readonly size: number;
@@ -50,7 +30,6 @@ export interface UploadedFile {
   readonly path?: string;
 }
 
-/** Represents a non-file form field */
 export interface FormDataField {
   readonly name: string;
   readonly value: string;
@@ -58,10 +37,6 @@ export interface FormDataField {
   readonly mimeType: string;
   readonly truncated: boolean;
 }
-
-// ---------------------------------------------------------------------------
-// Storage Strategy
-// ---------------------------------------------------------------------------
 
 /** Information about a file being uploaded, before storage */
 export interface FileInfo {
@@ -84,15 +59,10 @@ export interface StorageResult {
 
 /** Interface for custom storage strategies */
 export interface StorageStrategy {
-  /** Handle an incoming file stream and return the storage result */
   handle(stream: ReadableStream<Uint8Array>, info: FileInfo): Promise<StorageResult>;
   /** Optional cleanup method for removing stored files */
   remove?(result: StorageResult): Promise<void>;
 }
-
-// ---------------------------------------------------------------------------
-// Limits
-// ---------------------------------------------------------------------------
 
 export interface FormDataLimits {
   /** Maximum file size in bytes or human-readable string (e.g., '10mb'). Default: '5mb' */
@@ -113,14 +83,9 @@ export interface FormDataLimits {
   maxBodySize?: number | string;
 }
 
-// ---------------------------------------------------------------------------
-// Options
-// ---------------------------------------------------------------------------
-
 export interface FormDataOptions {
   /** Storage strategy for uploaded files. Default: MemoryStorage */
   storage?: StorageStrategy;
-  /** Upload limits */
   limits?: FormDataLimits;
   /**
    * Allowed MIME types. Supports wildcards (e.g., 'image/*').
@@ -140,14 +105,8 @@ export interface FormDataOptions {
   abortOnError?: boolean;
 }
 
-// ---------------------------------------------------------------------------
-// Context Extension
-// ---------------------------------------------------------------------------
-
 /** Shape of ctx.state after form-data middleware runs */
 export interface FormDataState {
-  /** Uploaded files */
   files: UploadedFile[];
-  /** Non-file form fields */
   fields: Record<string, string>;
 }

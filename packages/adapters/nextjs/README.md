@@ -15,7 +15,7 @@
 | **Package type**            | Adapter                                                                                                                                                    |
 | **Status**                  | Beta 🚧                                                                                                                                                    |
 | **Included in `nextrush`?** | ✅ Yes — re-exported as `nextrush/nextjs` (optional peer, functional installs skip it)                                                                     |
-| **Support tier**            | Public — stable surface once out of beta — see [ADR-0014](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0014-adapter-nextjs-prepend-only.md) |
+| **Support tier**            | Public — stable surface once out of beta — see [ADR-0014](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md) |
 | **Maintenance**             | Active                                                                                                                                                     |
 | **Runtime**                 | Universal — Node · Bun · Deno · Cloudflare (via OpenNext) — anywhere Next.js itself runs                                                                   |
 | **Requires**                | Node `>=22` · ESM-only · TypeScript `>=5.x` · Next.js `>=14.0.0` (App Router only)                                                                         |
@@ -146,7 +146,7 @@ below for how this splits further as the API grows.
 
 **Capabilities**
 
-- **Callable, destructurable handler set** — `handle(app)` returns a function that also carries `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS` as properties, so both export styles work
+- **Callable, destructurable handler set** — `handle(app)` returns a function that also carries `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS` as properties, so both export styles work (Next.js App Router rejects unknown named exports such as HTTP `QUERY`)
 - **One engine per route module** — repeated `handle(app)` calls with the same app and equivalent options share one initialized engine, matched by `timeout` value and `onError` identity
 - **Class/DI support** — pass a factory (`() => Application | Promise<Application>`) for apps needing `await registerModule(...)` before use
 - **Background work** — `ctx.waitUntil()` is wired to Next's `after()` when available, and never throws even if `after()` itself does
@@ -455,7 +455,7 @@ Maintaining or contributing to this package? The internal design — why the req
 rewritten, the mount-mismatch diagnostic, and the Pages Router non-goal — is in
 **[`ARCHITECTURE.md`](./ARCHITECTURE.md)**. Design history:
 [RFC-024](../../../docs/RFC/runtime-adapters/024-adapter-nextjs.md),
-[ADR-0014](../../../docs/adr/ADR-0014-adapter-nextjs-prepend-only.md).
+[ADR-0014](../../../docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md).
 
 ## Resources
 

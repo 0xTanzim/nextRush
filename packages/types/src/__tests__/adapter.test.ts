@@ -1,12 +1,3 @@
-/**
- * @nextrush/types - Adapter conformance contract tests (F-01)
- *
- * These tests pin the *shape* of the light adapter contract that every adapter
- * `satisfies` at export time. They are both runtime assertions (that concrete
- * implementations wire up) and compile-time assertions (that the contract is
- * satisfiable and generic over the concrete application type).
- */
-
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { AdapterContext, AdapterContextFactory } from '../adapter-context';
 import type {
@@ -226,23 +217,18 @@ describe('UniversalFetchHandler', () => {
   it('is assignable to runtime calling contracts across major platforms', () => {
     const universal: UniversalFetchHandler = (_req, _envOrServer, _ctx) => new Response('ok');
 
-    // 1-arg calling convention (Node 22+, Deno, unit tests)
     const call1Arg: (req: Request) => Response | Promise<Response> = universal;
     expectTypeOf(call1Arg).toMatchTypeOf<UniversalFetchHandler>();
 
-    // 2-arg Vercel Edge convention
     const callVercel: (req: Request, ctx: { waitUntil(p: Promise<unknown>): void }) => Response | Promise<Response> = universal;
     expectTypeOf(callVercel).toMatchTypeOf<(req: Request, ctx: { waitUntil(p: Promise<unknown>): void }) => Response | Promise<Response>>();
 
-    // 2-arg Bun convention
     const callBun: (req: Request, server: { requestIP(r: Request): unknown }) => Response | Promise<Response> = universal;
     expectTypeOf(callBun).toMatchTypeOf<(req: Request, server: { requestIP(r: Request): unknown }) => Response | Promise<Response>>();
 
-    // 2-arg Deno convention
     const callDeno: (req: Request, info: { remoteAddr: unknown }) => Response | Promise<Response> = universal;
     expectTypeOf(callDeno).toMatchTypeOf<(req: Request, info: { remoteAddr: unknown }) => Response | Promise<Response>>();
 
-    // 3-arg Cloudflare Workers convention
     const callCF: (req: Request, env: { KV: unknown }, ctx: { waitUntil(p: Promise<unknown>): void }) => Response | Promise<Response> = universal;
     expectTypeOf(callCF).toMatchTypeOf<(req: Request, env: { KV: unknown }, ctx: { waitUntil(p: Promise<unknown>): void }) => Response | Promise<Response>>();
   });

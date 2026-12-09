@@ -1,32 +1,3 @@
-/**
- * RuntimeSupport — per-runtime status row for a feature/reference page.
- *
- * Generalizes the Reference identity block's single "Runtime" row into a
- * cross-cutting badge any page can drop in, so a Bun/Deno/Edge/Serverless
- * reader gets a same-glance answer to "does this run on my platform?"
- * without hunting through prose (wave-b0-ia.md §6, wave-b0-final-review.md §2).
- *
- * Status is always icon + text label together — never color alone — per the
- * accessibility standard in EDS-017.
- *
- * @example
- * ```mdx
- * <RuntimeSupport support={{ node: 'full', bun: 'full', deno: 'partial', edge: 'none', serverless: 'partial' }} />
- * ```
- *
- * Entries can optionally link to that runtime's own page — each renders as a
- * real `<a>`, not a `div` with a click handler, so keyboard/screen-reader
- * navigation and right-click/open-in-new-tab keep working (EDS-017).
- *
- * @example
- * ```mdx
- * <RuntimeSupport
- *   support={{ node: 'full', bun: 'full', deno: 'full', edge: 'partial', serverless: 'partial' }}
- *   links={{ bun: '/docs/start/runtime/bun', deno: '/docs/start/runtime/deno' }}
- * />
- * ```
- */
-
 import Image from 'next/image';
 import Link from 'next/link';
 
@@ -39,9 +10,9 @@ export type RuntimeSupportMap = Partial<Record<RuntimeId, RuntimeSupportLevel>>;
 export type RuntimeLinkMap = Partial<Record<RuntimeId, string>>;
 
 export interface RuntimeSupportProps {
-  /** Per-runtime support level. Omitted runtimes are not rendered. */
+
   support: RuntimeSupportMap;
-  /** Optional per-runtime destination — renders that entry as a link. */
+
   links?: RuntimeLinkMap;
 }
 
@@ -66,15 +37,6 @@ const statusMeta: Record<RuntimeSupportLevel, { symbol: string; text: string; co
 
 const runtimeOrder: RuntimeId[] = ['node', 'bun', 'deno', 'edge', 'serverless'];
 
-/**
- * Compact, accessible per-runtime support row.
- *
- * Each entry renders the runtime's icon, name, and a status symbol + text
- * label (e.g. "✅ Full support") — the text label is what actually conveys
- * status, so the row remains legible without color perception or icon
- * fonts. Runtimes not present in `support` are skipped rather than shown as
- * an implicit "none", so a caller only states what it has verified.
- */
 export function RuntimeSupport({ support, links }: RuntimeSupportProps) {
   const entries = runtimeOrder.filter((id) => support[id] !== undefined);
 

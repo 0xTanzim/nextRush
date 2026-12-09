@@ -1,15 +1,3 @@
-/**
- * @nextrush/core - Adversarial Multi-Prefix Stress & Concurrency Suite
- *
- * Empirical challenger harness for Milestone 1 (Multi-Prefix Router Mounting).
- * Systematically stress-tests:
- * 1. High-concurrency race condition resistance & request isolation.
- * 2. Middleware fallthrough and exact path restoration across `await next()` boundaries.
- * 3. Exception invariance in `finally` block (sync throw, async rejection, downstream throw).
- * 4. Multi-router chaining and nested prefix resolution.
- * 5. Hot-path allocation hygiene and performance.
- */
-
 import type { Middleware } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Application, Routable } from '../application';
@@ -54,16 +42,12 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
     app = createApp({ env: 'test' });
   });
 
-  // =========================================================================
-  // 1. CONCURRENCY & RACE CONDITIONS
-  // =========================================================================
   describe('1. Concurrency and Race Condition Resistance', () => {
     it('handles 100 concurrent requests across 4 mounted prefixes with variable async jitter without path leakage', async () => {
       const router = createTestRouter();
       const prefixes = ['/api', '/v1', '/v2', '/internal'] as const;
 
       router.addRoute('/resource', async (ctx) => {
-        // Asynchronous jitter to maximize event loop interleaving
         const delay = Math.floor(Math.random() * 15) + 1;
         await new Promise((resolve) => setTimeout(resolve, delay));
 
@@ -197,9 +181,6 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
     });
   });
 
-  // =========================================================================
-  // 2. MIDDLEWARE FALLTHROUGH & NEXT() RESTORATION
-  // =========================================================================
   describe('2. Middleware Fallthrough & Next() Restoration', () => {
     it('restores original path for downstream middleware when route does not match in mounted router', async () => {
       const router = createTestRouter();
@@ -277,7 +258,6 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
 
       const handle = app.callback();
 
-      // Test auth route on both prefixes
       const ctxAuthApi = createMockContext({ path: '/api/login' });
       await handle(ctxAuthApi);
       expect(ctxAuthApi.json).toHaveBeenCalledWith({ service: 'auth' });
@@ -286,7 +266,6 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
       await handle(ctxAuthV1);
       expect(ctxAuthV1.json).toHaveBeenCalledWith({ service: 'auth' });
 
-      // Test catalog route on both prefixes (falls through authRouter seamlessly)
       const ctxCatApi = createMockContext({ path: '/api/items' });
       await handle(ctxCatApi);
       expect(ctxCatApi.json).toHaveBeenCalledWith({ service: 'catalog' });
@@ -299,14 +278,12 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
     it('restores path through nested multi-prefix sub-routers and preserves stack unwinding', async () => {
       const trace: string[] = [];
 
-      // Inner router mounted on outer router
       const innerRouter = createTestRouter();
       innerRouter.addRoute('/deep', async (ctx, next) => {
         trace.push(`inner:${ctx.path}`);
         if (next) await next();
       });
 
-      // Outer router mounted on app
       const outerRouter: Routable = {
         routes(): Middleware {
           return async (ctx, next) => {
@@ -350,9 +327,6 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
     });
   });
 
-  // =========================================================================
-  // 3. EXCEPTION INVARIANCE IN FINALLY BLOCK
-  // =========================================================================
   describe('3. Exception Invariance in finally Block', () => {
     it('restores ctx.path and cleans symbols when route handler throws synchronously', async () => {
       let caughtPath: string | undefined;
@@ -457,8 +431,6 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
       const ctx = createMockContext({ path: '/api/throw-downstream' });
       await handle(ctx);
 
-      // When downstream middleware throws, ctx.path is already at the original unstripped path
-      // and remains cleanly at the original path all the way out to the error handler.
       expect(subRouterCaughtPath).toBe('/api/throw-downstream');
       expect(outerCaughtPath).toBe('/api/throw-downstream');
       expect(ctx.path).toBe('/api/throw-downstream');
@@ -476,19 +448,16 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
       app.route(['/api', '/v1'], router);
       const handle = app.callback();
 
-      // Request 1: Crash on /api
       const ctx1 = createMockContext({ path: '/api/fragile', state: { shouldThrow: true } });
       await handle(ctx1);
       expect(ctx1.status).toBe(500);
       expect(ctx1.path).toBe('/api/fragile');
 
-      // Request 2: Success on /v1
       const ctx2 = createMockContext({ path: '/v1/fragile', state: { shouldThrow: false } });
       await handle(ctx2);
       expect(ctx2.json).toHaveBeenCalledWith({ ok: true });
       expect(ctx2.path).toBe('/v1/fragile');
 
-      // Request 3: Success on /api
       const ctx3 = createMockContext({ path: '/api/fragile', state: { shouldThrow: false } });
       await handle(ctx3);
       expect(ctx3.json).toHaveBeenCalledWith({ ok: true });
@@ -496,9 +465,6 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
     });
   });
 
-  // =========================================================================
-  // 4. ALLOCATION & HOT-PATH PERFORMANCE HYGIENE
-  // =========================================================================
   describe('4. Allocation & Performance Hygiene', () => {
     it('executes 10,000 multi-prefix route dispatches with sub-microsecond overhead', async () => {
       const router = createTestRouter();
@@ -512,7 +478,6 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
       const handle = app.callback();
       const ctx = createMockContext({ path: '/internal/api/ping' });
 
-      // Warm up JIT
       for (let i = 0; i < 1000; i++) {
         await handle(ctx);
       }
@@ -527,7 +492,6 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
       const totalMs = performance.now() - start;
       const avgNsPerOp = (totalMs * 1_000_000) / ITERATIONS;
 
-      // In Node.js / V8 environment, average in-process dispatch should be under 20 µs (20,000 ns)
       expect(avgNsPerOp).toBeLessThan(50_000);
     });
 
@@ -557,15 +521,11 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
       const totalMs = performance.now() - start;
       const avgNsPerOp = (totalMs * 1_000_000) / ITERATIONS;
 
-      // Non-matching path prefix check should be negligible (< 10 µs per dispatch)
       expect(avgNsPerOp).toBeLessThan(30_000);
       expect(ctx.path).toBe('/other/path');
     });
   });
 
-  // =========================================================================
-  // 5. ADVERSARIAL EDGE CASES & BOUNDARY CONDITIONS
-  // =========================================================================
   describe('5. Adversarial Edge Cases and Boundary Conditions', () => {
     it('handles duplicate prefixes in the array without breaking routing', async () => {
       const router = createTestRouter();
@@ -576,14 +536,12 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
         ctx.json({ count: callCount });
       });
 
-      // Call route with duplicate prefix ['/api', '/api']
       app.route(['/api', '/api'], router);
 
       const handle = app.callback();
       const ctx = createMockContext({ path: '/api/echo' });
       await handle(ctx);
 
-      // First matching prefix handles the request and does not call next()
       expect(callCount).toBe(1);
       expect(ctx.json).toHaveBeenCalledWith({ count: 1 });
     });

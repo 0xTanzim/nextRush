@@ -1,13 +1,3 @@
-/**
- * @nextrush/adapter-node — BP-K: graceful mid-stream body-limit rejection.
- *
- * When a *chunked* (no Content-Length) body exceeds the caller limit, the breach is
- * detected mid-read. The adapter must still deliver a well-formed 413 to the client
- * rather than tearing the socket down first (which surfaced as ECONNRESET / "socket
- * hang up"). Driven end-to-end through a real loopback server so the socket behavior
- * is observed exactly as a client sees it.
- */
-
 import { createApp } from '@nextrush/core';
 import { request as httpRequest } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -20,11 +10,6 @@ afterEach(async () => {
   server = undefined;
 });
 
-/**
- * POST a body with NO Content-Length (Node sends it chunked). Resolves with the
- * response status on a 'response' event, or with a transport error code if the
- * connection is reset before any response arrives.
- */
 function postChunked(
   port: number,
   body: string
@@ -43,10 +28,10 @@ function postChunked(
         port,
         method: 'POST',
         path: '/',
-        headers: { 'content-type': 'text/plain' }, // no content-length → chunked
+        headers: { 'content-type': 'text/plain' },
       },
       (res) => {
-        res.resume(); // drain the response body
+        res.resume();
         done({ status: res.statusCode ?? 0 });
       }
     );
@@ -61,7 +46,7 @@ describe('BP-K — graceful mid-stream body-limit rejection', () => {
     const app = createApp();
     app.use(async (ctx) => {
       try {
-        await ctx.bodySource.buffer(1024); // 1 KB caller limit
+        await ctx.bodySource.buffer(1024);
         ctx.status = 200;
         ctx.send('accepted');
       } catch (err) {
@@ -71,8 +56,6 @@ describe('BP-K — graceful mid-stream body-limit rejection', () => {
     });
     server = await serve(app, { port: 0 });
 
-    // 8 KB body, no Content-Length: the client sends it all, then awaits the
-    // response — the breach is detected mid-read on the server.
     const result = await postChunked(server.port, 'x'.repeat(8192));
 
     expect(result).toEqual({ status: 413 });

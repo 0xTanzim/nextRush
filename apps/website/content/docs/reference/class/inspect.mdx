@@ -1,0 +1,86 @@
+---
+title: 'Introspection & CLI (inspect)'
+package: '@nextrush/class'
+description: Deterministic boot-time inspection of DI graphs, module visibility, per-route allocation plans, and Django-style system checks via reg.inspect(), compiled.inspect(), and nextrush inspect.
+keywords: [inspect, diagnostics, allocation-plan, system-checks, cli, di, nextrush]
+---
+
+## Purpose
+
+NextRush compiles your entire DI and controller graph once at boot. Both the runtime API (`reg.inspect()`, `compiled.inspect()`) and the CLI (`nextrush inspect`) project that compiled graph into deterministic, machine-readable JSON or Mermaid diagrams — and run Django-style system checks to catch dead providers, accidental request-scope bubbling, and unwired lifecycle hooks before traffic arrives.
+
+## Programmatic API
+
+### `reg.inspect()` (`@nextrush/class`)
+
+Available on the `RegisteredApplication` returned by `registerModule()`, `registerModuleAsync()`, or `registerControllers()`:
+
+```ts
+import { createApp } from 'nextrush';
+import { registerModule, formatInspectionText, formatInspectionMermaid } from 'nextrush/class';
+
+const reg = registerModule(app, AppModule);
+const report = reg.inspect();
+
+console.log(formatInspectionText(report));
+// Or JSON for CI / AI agents:
+console.log(JSON.stringify(report, null, 2));
+// Or Mermaid flowchart:
+console.log(formatInspectionMermaid(report));
+```
+
+### `compiled.inspect()` (`@nextrush/di`)
+
+Available directly on any `CompiledContainer` from `container.compile()` when using `@nextrush/di` standalone without HTTP controllers:
+
+```ts
+const compiled = container.compile();
+const diReport = compiled.inspect();
+```
+
+## CLI Usage (`nextrush inspect`)
+
+Requires `@nextrush/dev` (or the `nextrush` CLI launcher):
+
+```bash
+nextrush inspect src/app.ts               # Human-readable text summary
+nextrush inspect src/app.ts --json        # Deterministic JSON (AX-first)
+nextrush inspect src/app.ts --mermaid     # Mermaid flowchart TD
+nextrush inspect src/app.ts --check       # Highlight boot warnings
+nextrush inspect src/app.ts --strict      # Exit code 1 on any warning (CI gate)
+```
+
+`nextrush inspect` accepts any entry module exporting:
+- A bare `@Module()` class (`export class AppModule {}` or `export default AppModule`) — auto-bootstrapped into an ephemeral app and shut down cleanly
+- A `RegisteredApplication` (`registered`, `registeredApp`, `app`, `default`)
+- A zero-arg factory returning a `RegisteredApplication`
+
+## Route Allocation Plans
+
+Each compiled route selects the lowest-cost DI allocation strategy at boot:
+
+| `allocationPlan` | Meaning | Per-Request Allocation |
+| --- | --- | --- |
+| `'none'` | Pure singleton/transient route | **0** slots, **0** allocations |
+| `'tree'` | Request-scoped tree with no shared nodes or disposers | **0** slot arrays (passed in JS registers) |
+| `'compact'` | Request-scoped DAG or `OnRequestEnd` disposers | Contiguous local array (`0..localSlotCount - 1`) |
+| `'full'` | Route dynamically injects `CONTAINER` | Full scoped container view |
+
+## System Check Codes (`NR_CHECK_*`)
+
+| Check ID | Severity | Meaning | Recommended Fix |
+| --- | --- | --- | --- |
+| `NR_CHECK_SCOPE_BUBBLED` | `warning` | A `singleton` provider bubbled to `request` scope via a request-scoped dependency | Move request context to `@nextrush/cls` or mark the provider `scope: 'request'` explicitly. |
+| `NR_CHECK_DEAD_PROVIDER` | `warning` | Registered provider is not reachable from any controller or exported token | Remove unused provider or export/inject it where needed. |
+| `NR_CHECK_UNWIRED_LIFECYCLE` | `warning` | Container has `OnInit`/`OnShutdown` hooks, but `app` lacked `extend`/`onClose` | Call `await reg.init()` and `await reg.shutdown()` manually. |
+| `NR_CHECK_MISSING_EXPORTS` | `info` | Module defines providers/imports with empty `exports` and no controllers | Export shared providers or remove redundant module wrapper. |
+| `NR_CHECK_HIGH_REQUEST_SLOTS` | `warning` | Route allocates a high number of per-request DI slots | Extract shared per-request metadata into `@nextrush/cls` or promote stateless helpers to `singleton`. |
+
+<Cards>
+  <Card title="Dev Tools CLI" href="/docs/reference/dev">
+    Full `nextrush` CLI reference (`dev`, `build`, `inspect`, `generate`).
+  </Card>
+  <Card title="DI Reference" href="/docs/reference/class/di">
+    Scopes, zero-reflection injection, and compiled containers.
+  </Card>
+</Cards>

@@ -1,7 +1,3 @@
-/**
- * @nextrush/adapter-serverless - createGcfHandler alias (P4-1).
- */
-
 import { createApp } from '@nextrush/core';
 import { describe, expect, it } from 'vitest';
 import { createGcfHandler, createGoogleHandler } from '../index';

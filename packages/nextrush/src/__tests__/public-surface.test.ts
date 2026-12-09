@@ -1,23 +1,14 @@
-/**
- * nextrush (meta package) - Public API surface test
- *
- * Locks the exported symbol set from `src/index.ts`. If this test fails, the
- * public API has changed. Intentional changes require an explicit update to
- * the expected list below, plus a changeset for a published package.
- */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as nextrushApi from '../index';
-import { Application, ContentType, HttpStatus, ERROR_CODES, codeForStatus, HttpError, NextRushError, BadRequestError, BadGatewayError, ConflictError, ForbiddenError, GatewayTimeoutError, InternalServerError, MethodNotAllowedError, NotFoundError, NotImplementedError, ServiceUnavailableError, TooManyRequestsError, UnauthorizedError, UnprocessableEntityError, ValidationError, createError, errorHandler, isHttpError, notFoundHandler, Router, compose, createApp, createRouter, endpoint, createHandler, listen, serve } from '../index';
+import { Application, ContentType, HttpStatus, ERROR_CODES, codeForStatus, HttpError, NextRushError, BadRequestError, BadGatewayError, ConflictError, ForbiddenError, GatewayTimeoutError, InternalServerError, MethodNotAllowedError, NotFoundError, NotImplementedError, ServiceUnavailableError, TooManyRequestsError, UnauthorizedError, UnprocessableEntityError, ValidationError, acceptQuery, createError, errorHandler, isHttpError, notFoundHandler, Router, compose, createApp, createRouter, endpoint, createHandler, listen, serve } from '../index';
 import type { ApplicationOptions, ComposedMiddleware, RouterOptions, ServeOptions, ServerInstance, ErrorHandlerOptions, HttpErrorOptions, ValidationIssue, Context, Extension, ExtensionContext, HttpMethod, HttpStatusCode, Middleware, Next, RouteHandler, RouteDefinition, RouteMetadata, Runtime, UniversalFetchHandler, UniversalFetchOptions, UniversalWebContext } from '../index';
 
 describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
     const actualExports = Object.keys(nextrushApi).sort();
 
-    // SEALED: intentional public runtime API surface — the functional meta
-    // entry point. Class-based API lives at the `nextrush/class` subpath,
-    // not re-exported here.
     const expectedRuntime = [
+      'acceptQuery',
       'createApp',
       'Application',
       'compose',
@@ -67,6 +58,7 @@ describe('Public API surface (runtime exports)', () => {
     expect(typeof compose).toBe('function');
     expect(typeof createRouter).toBe('function');
     expect(typeof endpoint).toBe('function');
+    expect(typeof acceptQuery).toBe('function');
     expect(typeof createHandler).toBe('function');
     expect(typeof listen).toBe('function');
     expect(typeof serve).toBe('function');
@@ -92,8 +84,6 @@ describe('Public API surface (runtime exports)', () => {
 
 describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
-    // Compile-time only: removing/renaming any of these in src/index.ts fails
-    // this file to type-check.
     type Surface = [
       ApplicationOptions,
       ComposedMiddleware,

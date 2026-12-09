@@ -16,7 +16,6 @@ function nextAwareContext(overrides: Partial<Context> = {}): Context {
 }
 
 describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
-  // 1. Synchronous middleware return
   it('1. synchronous middleware return settles to RESOLVED_PROMISE', () => {
     const fn = compose([
       (_ctx, next) => next(),
@@ -27,7 +26,6 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     expect(res).toBe(RESOLVED_PROMISE);
   });
 
-  // 2. Synchronous next() continuation
   it('2. synchronous next() continuation executes in strict FIFO then LIFO order', async () => {
     const order: number[] = [];
     const fn = compose([
@@ -46,7 +44,6 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     expect(order).toEqual([1, 3, 2]);
   });
 
-  // 3. Asynchronous middleware return
   it('3. asynchronous middleware return adopts returned promise', async () => {
     let resolved = false;
     const fn = compose([
@@ -60,7 +57,6 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     expect(resolved).toBe(true);
   });
 
-  // 4. next() awaited by middleware (Onion model)
   it('4. next() awaited by middleware preserves onion execution across 2 and 3 middleware', async () => {
     const order: string[] = [];
     const fn2 = compose([
@@ -99,7 +95,6 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     expect(order).toEqual(['1-in', '2-in', '3-in', '3-out', '2-out', '1-out']);
   });
 
-  // 5. Middleware calling next() without awaiting it
   it('5. middleware calling next() without awaiting returns valid promise', async () => {
     let downstreamDone = false;
     const fn = compose([
@@ -115,7 +110,6 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     expect(downstreamDone).toBe(true);
   });
 
-  // 6. Rejected promises before continuation
   it('6. rejected promises before continuation reject upstream immediately', async () => {
     const downstream = vi.fn();
     const fn = compose([
@@ -128,7 +122,6 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     expect(downstream).not.toHaveBeenCalled();
   });
 
-  // 7. Rejected promises after continuation
   it('7. rejected promises downstream propagate up to awaiting upstream', async () => {
     let caughtInUpstream = false;
     const fn = compose([
@@ -148,7 +141,6 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     expect(caughtInUpstream).toBe(true);
   });
 
-  // 8. Synchronous exceptions
   it('8. synchronous exceptions are converted to rejected promises', async () => {
     const fn = compose([
       () => {
@@ -158,7 +150,6 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     await expect(fn(nextAwareContext())).rejects.toThrow('sync throw');
   });
 
-  // 9. Exceptions thrown after an await
   it('9. exceptions thrown after an await bubble up properly', async () => {
     const fn = compose([
       async (_ctx, next) => {
@@ -170,7 +161,6 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     await expect(fn(nextAwareContext())).rejects.toThrow('throw after await');
   });
 
-  // 10. Multiple or repeated next() calls
   it('10. multiple next() calls reject with next() called multiple times', async () => {
     const fn = compose([
       async (_ctx, next) => {
@@ -182,7 +172,6 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     await expect(fn(nextAwareContext())).rejects.toThrow('next() called multiple times');
   });
 
-  // 11. Errors passed through framework error-handling mechanism
   it('11. errors are caught and processed by Application.handleError exactly once', async () => {
     const app = new Application();
     const errorHandlerSpy = vi.fn();
@@ -200,7 +189,6 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     expect(errorHandlerSpy.mock.calls[0]?.[0]?.message).toBe('app error');
   });
 
-  // 12. ctx.setNext wiring and nested dispatch
   it('12. ctx.setNext interoperates across nested composition boundaries', async () => {
     const order: string[] = [];
     const inner = compose([
@@ -234,13 +222,11 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     ]);
   });
 
-  // 13. Middleware short-circuiting without calling next()
   it('13. middleware short-circuiting prevents downstream execution', async () => {
     const order: string[] = [];
     const fn = compose([
       () => {
         order.push('first');
-        // no next()
       },
       () => {
         order.push('second');
@@ -256,7 +242,6 @@ describe('Phase 2 — Middleware Semantics First-Principles Audit', () => {
     expect(order).toEqual(['first']);
   });
 
-  // 14. Fallback to generic runner for len >= 4
   it('14. stacks of 4 or more middleware preserve identical semantics on generic runner', async () => {
     const order: number[] = [];
     const mw = (n: number): Middleware => async (_ctx, next) => {

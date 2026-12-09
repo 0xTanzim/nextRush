@@ -4,9 +4,6 @@
  * Limits the number of concurrent operations to prevent resource exhaustion.
  */
 
-/**
- * Pool configuration
- */
 export interface PoolOptions {
   /** Maximum concurrent tasks (default: CPU count) */
   concurrency?: number;
@@ -14,8 +11,6 @@ export interface PoolOptions {
 
 /**
  * Execute tasks with bounded concurrency
- * @param tasks Array of task functions
- * @param options Configuration
  * @returns Array of results matching task order
  */
 export async function runConcurrent<T>(
@@ -30,7 +25,6 @@ export async function runConcurrent<T>(
 
   return new Promise<T[]>((resolve, reject) => {
     function processNext(): void {
-      // If error occurred, stop processing
       if (error) {
         if (activeCount === 0) reject(error);
         return;

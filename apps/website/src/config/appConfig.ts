@@ -13,9 +13,9 @@ export const appConfig = {
   twitterHandle: '@nextrush',
   siteUrl: SITE_URL,
   repositoryUrl: 'https://github.com/0xTanzim/nextRush',
-  /** Canonical folder for Agent Skills source in the repo (`skills/<name>/SKILL.md`). */
+
   skillsSourceRootUrl: 'https://github.com/0xTanzim/nextRush/tree/main/skills',
-  /** Social-preview cards are URL-stable; crawlers cache them eagerly (§ _headers `/og/*`). */
+
   og: {
     defaultImage: '/og/og.png',
     defaultImageAbsolute: `${SITE_URL}/og/og.png`,

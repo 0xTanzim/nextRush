@@ -1,19 +1,8 @@
-/**
- * @nextrush/form-data - Middleware Factory
- *
- * Creates a Koa-style async middleware that parses multipart/form-data
- * requests and populates ctx.state with uploaded files and fields.
- *
- * Zero dependencies — works on Node.js, Bun, Deno, and Edge runtimes.
- *
- * @packageDocumentation
- */
-
 import type { Context, Middleware, Next } from '@nextrush/types';
 
 import { BODYLESS_METHODS, FORM_DATA_CONTENT_TYPE, extractBoundary } from './constants.js';
 import { Errors } from './errors.js';
-import { parseMultipart } from './parser.js';
+import { parseMultipart, precompileFormDataOptions } from './parser.js';
 import type { FormDataOptions, FormDataState } from './types.js';
 
 /**
@@ -40,14 +29,15 @@ import type { FormDataOptions, FormDataState } from './types.js';
  * ```
  */
 export function formData(options: FormDataOptions = {}): Middleware {
+  const precompiled = precompileFormDataOptions(options);
+  const maxBodySize = precompiled.limits.maxBodySize;
+
   return async (ctx: Context, next: Next): Promise<void> => {
-    // Skip non-body methods
     if (BODYLESS_METHODS.has(ctx.method)) {
       await next();
       return;
     }
 
-    // Check content type
     const rawContentType = getRawContentType(ctx.headers);
     if (!rawContentType || !rawContentType.toLowerCase().startsWith(FORM_DATA_CONTENT_TYPE)) {
       await next();
@@ -60,16 +50,13 @@ export function formData(options: FormDataOptions = {}): Middleware {
       throw Errors.parseError('Missing boundary in Content-Type header');
     }
 
-    // Get the request body as a ReadableStream or Uint8Array
-    const body = await getRequestBody(ctx);
+    const body = await getRequestBody(ctx, maxBodySize);
     if (!body) {
       throw Errors.parseError('Unable to read request body');
     }
 
-    // Parse the multipart data
-    const result = await parseMultipart(body, boundary, options);
+    const result = await parseMultipart(body, boundary, options, precompiled);
 
-    // Populate ctx.state
     const state = ctx.state as Record<string, unknown>;
     const formDataState: FormDataState = {
       files: result.files,
@@ -105,17 +92,35 @@ function getRawContentType(
  * 2. bodySource.buffer() — NextRush standard (returns Uint8Array)
  * 3. ctx.raw.req (Node.js IncomingMessage — convert to ReadableStream if available)
  */
-async function getRequestBody(ctx: Context): Promise<ReadableStream<Uint8Array> | Uint8Array | undefined> {
-  // Modern path: use bodySource
+async function getRequestBody(
+  ctx: Context,
+  maxBodySize: number
+): Promise<ReadableStream<Uint8Array> | Uint8Array | undefined> {
   if (ctx.bodySource && !ctx.bodySource.consumed) {
+    // Prefer buffer(maxBodySize) directly: parseMultipart buffers up to maxBodySize
+    // anyway, so bypassing stream() skips Transform/TransformStream wrappers and
+    // honors configured limits > DEFAULT_BODY_LIMIT (1 MB).
+    if (typeof ctx.bodySource.buffer === 'function') {
+      try {
+        return await ctx.bodySource.buffer(maxBodySize);
+      } catch (err: unknown) {
+        if (
+          err !== null &&
+          typeof err === 'object' &&
+          (err as { code?: unknown }).code === 'BODY_TOO_LARGE'
+        ) {
+          throw Errors.bodySizeExceeded(maxBodySize);
+        }
+        throw err;
+      }
+    }
+
     const stream = ctx.bodySource.stream();
 
-    // Web ReadableStream — use directly
     if (isWebReadableStream(stream)) {
       return stream as ReadableStream<Uint8Array>;
     }
 
-    // Node.js Readable — convert via async iteration
     if (isNodeReadable(stream)) {
       const streamObj = stream as unknown;
       if (
@@ -127,9 +132,7 @@ async function getRequestBody(ctx: Context): Promise<ReadableStream<Uint8Array> 
       }
     }
 
-    // Fallback to buffer
-    const buffer = await ctx.bodySource.buffer();
-    return buffer;
+    return undefined;
   }
 
   // Legacy path: raw request — try to get a Web ReadableStream

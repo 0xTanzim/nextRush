@@ -1,12 +1,3 @@
-/**
- * @nextrush/adapter-conformance - Adversarial Cross-Adapter Conformance Suite
- *
- * Runs adversarial middleware, routing, error-handling, and lifecycle scenarios
- * across every built-in adapter driver (Node, Bun, Deno, Edge, Serverless, Next.js).
- *
- * Operationalizes the project-wide mandate: "every adapter must behave identically".
- */
-
 import { describe, expect, it } from 'vitest';
 import { drivers } from '../drivers';
 import type { ConformanceDriver } from '../drivers/types';
@@ -54,7 +45,6 @@ describe.each(drivers)('adversarial cross-adapter conformance [$name]', (driver:
           ctx.status = 403;
           ctx.set('x-guard', 'blocked');
           ctx.json({ error: 'forbidden' });
-          // Short-circuit: no next()
         });
 
         app.use(() => {

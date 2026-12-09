@@ -1,7 +1,3 @@
-/**
- * @nextrush/errors - HTTP Error Tests
- */
-
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '../base';
 import {

@@ -1,7 +1,3 @@
-/**
- * Tests for incremental build cache and concurrency (M1)
- */
-
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   hashSourceAndOptions,
@@ -19,17 +15,16 @@ describe('Incremental build cache (M1 — cache)', () => {
   let cacheFile: string;
 
   beforeEach(async () => {
-    const path = await import(/* @vite-ignore */ NODE_PATH);
+    const path = await import( NODE_PATH);
     const os = await import('node:os');
     cacheFile = path.join(os.tmpdir(), 'nextrush-cache-' + Date.now() + '.json');
   });
 
   afterEach(async () => {
-    const fs = await import(/* @vite-ignore */ NODE_FS_PROMISES);
+    const fs = await import( NODE_FS_PROMISES);
     try {
       await fs.unlink(cacheFile);
     } catch {
-      // Ignore
     }
   });
 
@@ -41,7 +36,7 @@ describe('Incremental build cache (M1 — cache)', () => {
     const hash2 = hashSourceAndOptions(content, options);
 
     expect(hash1).toBe(hash2);
-    expect(hash1).toMatch(/^[a-f0-9]+$/); // stable hex content fingerprint
+    expect(hash1).toMatch(/^[a-f0-9]+$/);
   });
 
   it('should invalidate hash on content change', () => {
@@ -81,7 +76,6 @@ describe('Incremental build cache (M1 — cache)', () => {
   });
 
   it('should save and load cache', async () => {
-
     const cache: BuildCache = {
       version: 1,
       optionsHash: 'abc123',
@@ -232,13 +226,12 @@ describe('Bounded concurrency pool (M1 — concurrency)', () => {
       async () => 'ok2',
     ];
 
-    // runConcurrent should reject if any task fails
     await expect(runConcurrent(tasks)).rejects.toThrow('Task failed');
   }, 10000);
 
   it('should use reasonable default concurrency', async () => {
     const tasks = Array.from({ length: 100 }, (_, i) => async () => i);
-    const results = await runConcurrent(tasks); // No explicit concurrency
+    const results = await runConcurrent(tasks);
 
     expect(results).toHaveLength(100);
     expect(results[0]).toBe(0);

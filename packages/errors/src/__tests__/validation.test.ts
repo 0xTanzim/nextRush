@@ -1,7 +1,3 @@
-/**
- * @nextrush/errors - Validation Error Tests
- */
-
 import { describe, expect, it } from 'vitest';
 import { NextRushError } from '../base';
 import {
@@ -177,6 +173,7 @@ describe('ValidationError', () => {
       const json = error.toJSON();
 
       expect(json).toEqual({
+        schema: 'nextrush.error.v1',
         error: 'ValidationError',
         message: 'Validation failed',
         code: 'VALIDATION_ERROR',

@@ -1,7 +1,3 @@
-/**
- * Unit tests for packaging artifacts emitter in @nextrush/dev
- */
-
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -73,7 +69,6 @@ describe('emitPackagingArtifacts', () => {
       'utf8'
     );
 
-    // Call without explicit serverless flag
     const result = await emitPackagingArtifacts(testCwd, 'src/server.ts', 'dist', {});
 
     expect(result.bridgePath).toBeDefined();

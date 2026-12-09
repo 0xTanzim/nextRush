@@ -1,28 +1,10 @@
-/**
- * @nextrush/dev - Generate Command
- *
- * Code generator for NextRush projects.
- * Creates controllers, services, middleware, guards, and routes.
- *
- * Usage:
- *   nextrush generate <type> <name>
- *   nextrush g <type> <name>
- *
- * @packageDocumentation
- */
-
 import { exists, exitProcess, getCwd, joinPath, mkdir, writeFile } from '../runtime/index.js';
 import { error, success } from '../utils/logger.js';
 import { adapterFiles } from './adapter-templates.js';
 import { GENERATOR_ALIASES, GENERATOR_TYPES, GENERATORS, type GeneratorType } from './templates.js';
 
-/** Valid name pattern: lowercase letters, numbers, hyphens */
 const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 
-/**
- * Resolve a type string (or alias) to a GeneratorType.
- * Returns undefined if unrecognized.
- */
 export function resolveGeneratorType(input: string): GeneratorType | undefined {
   const lower = input.toLowerCase();
   if (GENERATOR_TYPES.includes(lower as GeneratorType)) {
@@ -31,9 +13,6 @@ export function resolveGeneratorType(input: string): GeneratorType | undefined {
   return GENERATOR_ALIASES[lower];
 }
 
-/**
- * Validate the generator name.
- */
 export function validateName(name: string): string | undefined {
   if (!name) return 'Name is required.';
   if (!NAME_PATTERN.test(name)) {
@@ -42,35 +21,13 @@ export function validateName(name: string): string | undefined {
   return undefined;
 }
 
-/**
- * Build the output file path for a generator using its default (flat) directory.
- * Module-aware placement is resolved separately by {@link resolveOutputDirectory}.
- */
 export function buildFilePath(cwd: string, type: GeneratorType, name: string): string {
   const config = GENERATORS[type];
   return joinPath(cwd, config.directory, `${name}${config.suffix}`);
 }
 
-/** Types that co-locate into a feature directory when the project uses modules. */
 const FEATURE_DIRECTORY_TYPES: readonly GeneratorType[] = ['controller', 'service'];
 
-/**
- * Resolve the output directory for a generator, matching the scaffolded project
- * structure:
- *
- * - `module` always lands in its own feature directory (`src/modules/<name>/`),
- *   the shape `create-nextrush`'s class-based template emits.
- * - `controller`/`service` in a class-based module project (a `src/modules/`
- *   directory exists) land in `src/modules/<name>/` so they co-locate with the
- *   feature's other files (module, tests).
- * - Everything else (including module-less/full-style projects) uses the
- *   generator's default flat directory (`src/controllers/`, `src/services/`, ...).
- *
- * @param cwd - Project root.
- * @param type - Generator type.
- * @param name - Scaffold name (kebab-case).
- * @returns The output directory relative to `cwd`.
- */
 export async function resolveOutputDirectory(cwd: string, type: GeneratorType, name: string): Promise<string> {
   if (type === 'module' || (FEATURE_DIRECTORY_TYPES.includes(type) && (await exists(joinPath(cwd, 'src', 'modules'))))) {
     return joinPath('src', 'modules', name);
@@ -78,9 +35,6 @@ export async function resolveOutputDirectory(cwd: string, type: GeneratorType, n
   return GENERATORS[type].directory;
 }
 
-/**
- * Run a single generator: validate, generate content, write to disk.
- */
 export async function generate(type: GeneratorType, name: string, cwd?: string): Promise<string> {
   const root = cwd ?? getCwd();
   const config = GENERATORS[type];
@@ -88,35 +42,20 @@ export async function generate(type: GeneratorType, name: string, cwd?: string):
   const filePath = joinPath(root, directory, `${name}${config.suffix}`);
   const dirPath = joinPath(root, directory);
 
-  // Check if file already exists
   if (await exists(filePath)) {
     throw new Error(`File already exists: ${filePath}`);
   }
 
-  // Create directory if needed
   if (!(await exists(dirPath))) {
     await mkdir(dirPath);
   }
 
-  // Generate and write
   const content = config.template(name);
   await writeFile(filePath, content);
 
   return filePath;
 }
 
-/**
- * Scaffold a contract-conformant adapter (Adapter Development Kit, group 11.2).
- *
- * Emits a directory `<cwd>/<name>/` with `src/adapter.ts` (the `FetchAdapter`
- * guard + context-factory TODO), `src/__tests__/conformance.test.ts` (wired to
- * the shared conformance suite), `fixtures/`, `README.md`, and a CI snippet — so
- * a new runtime adapter is certifiable from day one.
- *
- * @param name - The adapter name (kebab-case).
- * @param cwd - Base directory (defaults to the process cwd).
- * @returns The absolute paths of the files written.
- */
 export async function generateAdapter(name: string, cwd?: string): Promise<string[]> {
   const root = cwd ?? getCwd();
   const base = joinPath(root, name);
@@ -126,8 +65,6 @@ export async function generateAdapter(name: string, cwd?: string): Promise<strin
 
   const files = adapterFiles(name);
 
-  // Collect every directory needed, shallowest first, so parents exist before
-  // children even if mkdir is not recursive.
   const dirs = new Set<string>([base]);
   for (const rel of Object.keys(files)) {
     const segments = rel.split('/');
@@ -151,10 +88,6 @@ export async function generateAdapter(name: string, cwd?: string): Promise<strin
   return written;
 }
 
-/**
- * CLI entry point for `nextrush generate`.
- * Parses args, validates, runs generator, reports.
- */
 export async function generateCli(args: string[]): Promise<void> {
   const typeArg = args[0];
   const nameArg = args[1];
@@ -165,8 +98,6 @@ export async function generateCli(args: string[]): Promise<void> {
     exitProcess(1);
   }
 
-  // Adapter Development Kit — a multi-file scaffold, distinct from the
-  // single-file generators (group 11.2).
   if (typeArg.toLowerCase() === 'adapter' || typeArg.toLowerCase() === 'ad') {
     if (!nameArg) {
       error('Missing name. Usage: nextrush generate adapter <name>');
@@ -216,9 +147,6 @@ export async function generateCli(args: string[]): Promise<void> {
   }
 }
 
-/**
- * Print generate command help.
- */
 export function generateHelp(): void {
   console.log(`
 \x1b[36m⚡ NextRush Generate\x1b[0m

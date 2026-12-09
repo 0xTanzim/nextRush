@@ -1,15 +1,6 @@
-/**
- * @nextrush/cookies - Context-bound signature tests (SEC-07, RFC-031)
- *
- * RED tests for tasks 6.1-6.5: name-bound signing, embedded expiry, legacy
- * rotation, and separator round-tripping. Written before any implementation
- * change — see openspec/changes/harden-security-boundaries/tasks.md §6.
- */
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   clearKeyCache,
-  resetLegacyAcceptanceWarning,
   signCookie,
   unsignCookie,
   unsignCookieWithRotation,
@@ -17,7 +8,6 @@ import {
 
 afterEach(() => {
   clearKeyCache();
-  resetLegacyAcceptanceWarning();
 });
 
 describe('SEC-07: name-bound signatures', () => {
@@ -97,36 +87,13 @@ describe('SEC-07: separator round-trip', () => {
 
 describe('SEC-07: legacy value-only signature rejection', () => {
   it('rejects a legacy (bare-value HMAC) signature by default', async () => {
-    // Simulate a cookie signed under the pre-RFC-031 format: HMAC(value) with
-    // no name/issuedAt binding. We reconstruct it via the crypto primitives
-    // directly to avoid depending on removed code.
     const legacySigned = await legacySignForTest('hello', 'secret');
     const result = await unsignCookie('session', legacySigned, 'secret');
     expect(result).toBeUndefined();
   });
-
-  it('accepts a legacy signature only when acceptLegacySignatures is explicitly set', async () => {
-    const legacySigned = await legacySignForTest('hello', 'secret');
-    const result = await unsignCookie('session', legacySigned, 'secret', {
-      acceptLegacySignatures: true,
-    });
-    expect(result).toBe('hello');
-  });
-
-  it('logs once per process when legacy acceptance is exercised', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const legacySigned = await legacySignForTest('hello', 'secret');
-
-    await unsignCookie('session', legacySigned, 'secret', { acceptLegacySignatures: true });
-    await unsignCookie('session', legacySigned, 'secret', { acceptLegacySignatures: true });
-    await unsignCookie('session', legacySigned, 'secret', { acceptLegacySignatures: true });
-
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-    warnSpy.mockRestore();
-  });
 });
 
-describe('SEC-07: key rotation across both formats', () => {
+describe('SEC-07: key rotation', () => {
   it('verifies a new-format signature with the current key via rotation', async () => {
     const signed = await signCookie('session', 'abc', 'new-secret');
     const result = await unsignCookieWithRotation('session', signed, { current: 'new-secret' });
@@ -141,25 +108,8 @@ describe('SEC-07: key rotation across both formats', () => {
     });
     expect(result).toBe('abc');
   });
-
-  it('verifies a legacy-format signature across rotation when acceptLegacySignatures is set', async () => {
-    const legacySigned = await legacySignForTest('abc', 'old-secret');
-    const result = await unsignCookieWithRotation(
-      'session',
-      legacySigned,
-      { current: 'new-secret', previous: ['old-secret'] },
-      { acceptLegacySignatures: true }
-    );
-    expect(result).toBe('abc');
-  });
 });
 
-/**
- * Reconstructs a pre-RFC-031 legacy signature (`value.signature`, HMAC over
- * the bare value only) using the same primitives the old `signCookie`
- * implementation used, so tests do not depend on retaining the removed code
- * path in the module under test.
- */
 async function legacySignForTest(value: string, secret: string): Promise<string> {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(

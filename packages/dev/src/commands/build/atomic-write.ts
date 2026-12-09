@@ -44,7 +44,6 @@ export async function writeFileAtomic(path: string, content: string): Promise<vo
     return;
   }
 
-  // Node.js / Bun
   const fs = await getNodeFsPromises();
 
   const suffix = generateTempSuffix();
@@ -52,11 +51,9 @@ export async function writeFileAtomic(path: string, content: string): Promise<vo
 
   try {
     await fs.writeFile(tempPath, content, 'utf-8');
-    // Atomic rename
     await fs.rename(tempPath, path);
   } catch (err) {
     try {
-      // Clean up temp file on failure
       await fs.unlink(tempPath);
     } catch {
       // Ignore cleanup errors

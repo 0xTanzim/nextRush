@@ -1,14 +1,13 @@
-/**
- * @nextrush/body-parser - JSON Parser
- *
- * Parse JSON request bodies.
- *
- * @packageDocumentation
- */
+import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
-import type { Middleware } from '@nextrush/types';
-
-import { BODYLESS_METHODS, DEFAULT_CONTENT_TYPES, DEFAULT_JSON_MAX_DEPTH, DEFAULT_LIMITS } from '../constants.js';
+import {
+  ALLOWED_JSON_KEYS,
+  assertOptionKeys,
+  DEFAULT_CONTENT_TYPES,
+  DEFAULT_JSON_MAX_DEPTH,
+  DEFAULT_LIMITS,
+  markSkipOnBodyless,
+} from '../constants.js';
 import { Errors } from '../errors.js';
 import { hasResolvedBody, installLazyReader } from '../lazy.js';
 import type { BodyParserContext, JsonOptions } from '../types.js';
@@ -16,25 +15,81 @@ import { bufferToString, toRawBody } from '../utils/buffer.js';
 import { isJsonContentType, matchContentType } from '../utils/content-type.js';
 import { readHeader } from '../utils/header-value.js';
 import { parseLimit } from '../utils/limit.js';
-import { readBody, readBodyText } from './reader.js';
+import { readBody, readBodyTextMapped } from './reader.js';
 
-/**
- * Iterative JSON depth checker.
- *
- * Uses an explicit stack to avoid stack overflow on deeply nested payloads.
- *
- * @param value - Parsed JSON value to check
- * @param maxDepth - Maximum allowed nesting depth
- * @throws BodyParserError if depth exceeds limit
- */
-function checkJsonDepth(value: unknown, maxDepth: number): void {
-  // Use parallel arrays instead of object stack to reduce GC pressure
+const DEPTH_RECURSION_CAP = 128;
+
+function countBracketsSimdWithin(str: string, maxDepth: number): boolean {
+  let count = 0;
+  let pos = 0;
+  while ((pos = str.indexOf('{', pos)) !== -1) {
+    count += 1;
+    if (count > maxDepth) return false;
+    pos += 1;
+  }
+  pos = 0;
+  while ((pos = str.indexOf('[', pos)) !== -1) {
+    count += 1;
+    if (count > maxDepth) return false;
+    pos += 1;
+  }
+  return true;
+}
+
+function preScanTight(str: string, maxDepth: number): void {
+  let depth = 0;
+  const len = str.length;
+  for (let i = 0; i < len; i++) {
+    const c = str.charCodeAt(i);
+    if (c === 0x22) {
+      let j = i + 1;
+      const fastEnd = j + 16 < len ? j + 16 : len;
+      let hit = -1;
+      while (j < fastEnd) {
+        const ch = str.charCodeAt(j);
+        if (ch === 0x5c) {
+          j += 2;
+          continue;
+        }
+        if (ch === 0x22) {
+          hit = j;
+          break;
+        }
+        j += 1;
+      }
+      if (hit !== -1) {
+        i = hit;
+        continue;
+      }
+      let q = str.indexOf('"', i + 1);
+      while (q !== -1) {
+        let bs = q - 1;
+        while (bs > i && str.charCodeAt(bs) === 0x5c) bs -= 1;
+        if (((q - 1 - bs) & 1) === 0) break;
+        q = str.indexOf('"', q + 1);
+      }
+      if (q === -1) return;
+      i = q;
+      continue;
+    }
+    if (c === 0x7b || c === 0x5b) {
+      depth += 1;
+      if (depth > maxDepth) {
+        throw Errors.jsonDepthExceeded(depth, maxDepth);
+      }
+    } else if (c === 0x7d || c === 0x5d) {
+      if (depth > 0) depth -= 1;
+    }
+  }
+}
+
+function checkJsonDepthIterative(value: unknown, startDepth: number, maxDepth: number): void {
   const values: unknown[] = [value];
-  const depths: number[] = [1];
+  const depths: number[] = [startDepth];
 
   while (values.length > 0) {
     const val = values.pop();
-    const depth = depths.pop()!;
+    const depth = depths.pop() ?? startDepth;
     if (depth > maxDepth) {
       throw Errors.jsonDepthExceeded(depth, maxDepth);
     }
@@ -47,8 +102,9 @@ function checkJsonDepth(value: unknown, maxDepth: number): void {
         }
       }
     } else if (typeof val === 'object' && val !== null) {
-      for (const key of Object.keys(val as Record<string, unknown>)) {
-        const child = (val as Record<string, unknown>)[key];
+      const rec = val as Record<string, unknown>;
+      for (const key in rec) {
+        const child = rec[key];
         if (typeof child === 'object' && child !== null) {
           values.push(child);
           depths.push(depth + 1);
@@ -58,28 +114,117 @@ function checkJsonDepth(value: unknown, maxDepth: number): void {
   }
 }
 
-/**
- * The JSON parser's two halves: the middleware and the bare read.
- *
- * @internal
- *
- * @remarks
- * `read` is the eager parser's whole body without detection, assignment or
- * `next()`, so the combined parser and the lazy reader share one implementation
- * of the byte limit, `verify`, decoding, `strict` and the depth guard. Not
- * exported from the package entry point.
- */
+function checkJsonDepth(value: unknown, maxDepth: number, depth = 1): void {
+  if (depth > maxDepth) {
+    throw Errors.jsonDepthExceeded(depth, maxDepth);
+  }
+  if (depth > DEPTH_RECURSION_CAP) {
+    checkJsonDepthIterative(value, depth, maxDepth);
+    return;
+  }
+
+  if (Array.isArray(value)) {
+    for (const child of value) {
+      if (typeof child === 'object' && child !== null) {
+        checkJsonDepth(child, maxDepth, depth + 1);
+      }
+    }
+  } else if (typeof value === 'object' && value !== null) {
+    const rec = value as Record<string, unknown>;
+    for (const key in rec) {
+      const child = rec[key];
+      if (typeof child === 'object' && child !== null) {
+        checkJsonDepth(child, maxDepth, depth + 1);
+      }
+    }
+  }
+}
+
+function hasForbiddenEscapedKey(value: unknown): boolean {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (typeof cur !== 'object' || cur === null) continue;
+    if (Array.isArray(cur)) {
+      for (let i = 0; i < cur.length; i++) {
+        const item = cur[i];
+        if (typeof item === 'object' && item !== null) stack.push(item);
+      }
+      continue;
+    }
+    const keys = Object.keys(cur);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i]!;
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
+      const v = (cur as Record<string, unknown>)[k];
+      if (typeof v === 'object' && v !== null) stack.push(v);
+    }
+  }
+  return false;
+}
+
+function parseAndCheckJson(
+  str: string,
+  reviver: JsonOptions['reviver'],
+  strict: boolean,
+  maxDepth: number | undefined
+): unknown {
+  if (str.length === 0) {
+    return undefined;
+  }
+
+  const bs = str.indexOf('\\');
+  const hasEscapeOrProto =
+    bs !== -1 &&
+    str.indexOf('\\u', bs) !== -1 &&
+    (str.includes('__proto__') ||
+      str.includes('constructor') ||
+      str.includes('prototype') ||
+      str.includes('\\u00'));
+
+  const checkDepth =
+    maxDepth !== undefined && maxDepth < Infinity && str.length >= 2 * (maxDepth + 1);
+  if (checkDepth && reviver === undefined) {
+    if (!countBracketsSimdWithin(str, maxDepth)) {
+      preScanTight(str, maxDepth);
+    }
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = reviver !== undefined ? JSON.parse(str, reviver) : JSON.parse(str);
+  } catch (err) {
+    throw Errors.invalidJson((err as Error).message);
+  }
+
+  if (hasEscapeOrProto && typeof parsed === 'object' && parsed !== null && hasForbiddenEscapedKey(parsed)) {
+    throw Errors.invalidJson('Forbidden prototype key in escaped JSON property');
+  }
+
+  if (strict && (typeof parsed !== 'object' || parsed === null)) {
+    throw Errors.strictModeViolation();
+  }
+
+  if (
+    checkDepth &&
+    reviver !== undefined &&
+    typeof parsed === 'object' &&
+    parsed !== null
+  ) {
+    checkJsonDepth(parsed, maxDepth);
+  }
+
+  return parsed;
+}
+
 export interface JsonParserParts {
   readonly middleware: Middleware;
   readonly read: (ctx: BodyParserContext) => Promise<unknown>;
+  readonly deliver: (ctx: BodyParserContext, next?: () => Promise<void>) => Promise<void>;
 }
 
-/**
- * Create the JSON parser's middleware and its read function.
- *
- * @internal
- */
 export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
+  assertOptionKeys(options, ALLOWED_JSON_KEYS, 'json');
   const {
     limit = DEFAULT_LIMITS.JSON,
     reviver,
@@ -91,155 +236,89 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
     lazy = false,
   } = options;
 
-  // Pre-compute configuration
+  if (typeof maxDepth !== 'number' || Number.isNaN(maxDepth) || maxDepth < 0) {
+    throw new TypeError(
+      `json(): invalid maxDepth ${String(maxDepth)}. Expected a non-negative number or Infinity.`
+    );
+  }
+
   const limitBytes = parseLimit(limit, DEFAULT_LIMITS.JSON);
   const types = Array.isArray(type) ? type : [type];
 
-  // Optimize for default case (single 'application/json' type)
   const useSimpleCheck = types.length === 1 && types[0] === 'application/json';
 
-  const read = async (ctx: BodyParserContext): Promise<unknown> => {
-    // A caller that needs the bytes (`rawBody`, `verify`) reads them directly.
-    // Otherwise the parser only needs the decoded string, so a body source that
-    // can prove the body fits hands it over without materialising a buffer.
-    const needsBytes = rawBody || verify !== undefined;
-    let str: string;
-    let depthCheckBytes: number;
+  const needsBytes = rawBody || verify !== undefined;
+  const parseBound = (str: string): unknown => parseAndCheckJson(str, reviver, strict, maxDepth);
 
-    if (needsBytes) {
-      const buffer = await readBody(ctx, limitBytes);
+  const read = (ctx: BodyParserContext): Promise<unknown> => {
+    if (!needsBytes) {
+      return readBodyTextMapped(ctx, limitBytes, parseBound);
+    }
 
+    return readBody(ctx, limitBytes).then(async (buffer) => {
       if (rawBody) {
         ctx.rawBody = toRawBody(buffer);
       }
-
       if (buffer.length === 0) {
         return undefined;
       }
-
       if (verify) {
         await verify(ctx, toRawBody(buffer), 'utf-8');
       }
-
-      str = bufferToString(buffer);
-      depthCheckBytes = buffer.length;
-    } else {
-      str = await readBodyText(ctx, limitBytes);
-
-      if (str.length === 0) {
-        return undefined;
-      }
-
-      // Decoded length is a lower bound on the UTF-8 size; three bytes per code
-      // unit is the upper bound, which keeps the depth guard conservative for
-      // multi-byte bodies instead of skipping a walk that could matter.
-      depthCheckBytes = str.length * 3;
-    }
-
-    try {
-      const parsed: unknown = JSON.parse(str, reviver);
-
-      // Strict mode: only accept objects and arrays
-      if (strict) {
-        if (typeof parsed !== 'object' || parsed === null) {
-          throw Errors.strictModeViolation();
-        }
-      }
-
-      // Check nesting depth — but skip the traversal for payloads too small to
-      // possibly exceed maxDepth (BP-D). Representing nesting depth d requires at
-      // least 2d structural bytes (d opening + d closing brackets); keys/values only
-      // add bytes. So a body under 2*(maxDepth+1) bytes cannot reach depth maxDepth+1,
-      // and the walk (plus its two working arrays) cannot change the outcome. When
-      // maxDepth is Infinity the threshold is Infinity, so the walk is always skipped —
-      // matching "depth checking disabled".
-      if (
-        maxDepth !== undefined &&
-        typeof parsed === 'object' &&
-        parsed !== null &&
-        depthCheckBytes >= 2 * (maxDepth + 1)
-      ) {
-        checkJsonDepth(parsed, maxDepth);
-      }
-
-      return parsed;
-    } catch (err) {
-      // Re-throw BodyParserError
-      if (err instanceof Error && err.name === 'BodyParserError') {
-        throw err;
-      }
-
-      // Wrap JSON parse errors
-      throw Errors.invalidJson((err as Error).message);
-    }
+      return parseAndCheckJson(bufferToString(buffer), reviver, strict, maxDepth);
+    });
   };
 
-  const middleware = (async (
+  const deliver = (ctx: BodyParserContext, next?: () => Promise<void>): Promise<void> => {
+    if (!needsBytes) {
+      return readBodyTextMapped(ctx, limitBytes, (str) => {
+        ctx.body = parseAndCheckJson(str, reviver, strict, maxDepth);
+        return next ? next() : RESOLVED_PROMISE;
+      });
+    }
+
+    return read(ctx).then((parsed) => {
+      ctx.body = parsed;
+      return next ? next() : RESOLVED_PROMISE;
+    });
+  };
+
+  const middleware = markSkipOnBodyless(((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
-    if (BODYLESS_METHODS.has(ctx.method)) {
-      if (next) await next();
-      return;
+    const method = ctx.method;
+    if (
+      method === 'GET' ||
+      method === 'HEAD' ||
+      method === 'OPTIONS' ||
+      method === 'TRACE' ||
+      hasResolvedBody(ctx)
+    ) {
+      return next ? next() : RESOLVED_PROMISE;
     }
-    if (hasResolvedBody(ctx)) {
-      if (next) await next();
-      return;
-    }
-    const contentType = readHeader(ctx, 'content-type');
+    const contentType =
+      ctx.get !== undefined ? ctx.get('content-type') : readHeader(ctx, 'content-type');
     const isMatch = useSimpleCheck
-      ? isJsonContentType(contentType)
+      ? contentType === 'application/json' ||
+        contentType === 'application/json; charset=utf-8' ||
+        isJsonContentType(contentType)
       : matchContentType(contentType, types);
     if (!isMatch) {
-      if (next) await next();
-      return;
+      return next ? next() : RESOLVED_PROMISE;
     }
 
-    // Lazy mode installs the reader and returns; the read happens only if the
-    // application asks for the body (RFC-047).
     if (lazy) {
       installLazyReader(ctx, () => read(ctx));
-    } else {
-      ctx.body = await read(ctx);
+      return next ? next() : RESOLVED_PROMISE;
     }
 
-    if (next) await next();
-  }) as unknown as Middleware;
+    return deliver(ctx, next);
+  }) as unknown as Middleware);
 
-  return { middleware, read };
+  return { middleware, read, deliver };
 }
 
-/**
- * Create JSON body parser middleware.
- *
- * Parses incoming requests with JSON payloads and sets `ctx.body`
- * to the parsed JSON object.
- *
- * @param options - Parser configuration
- * @returns Middleware function
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { json } from '@nextrush/body-parser';
- *
- * const app = createApp();
- *
- * // Parse JSON bodies up to 1MB
- * app.use(json());
- *
- * // Custom configuration
- * app.use(json({
- *   limit: '5mb',
- *   strict: true,
- *   rawBody: true,
- * }));
- *
- * app.post('/api/users', async (ctx) => {
- *   console.log(ctx.body); // Parsed JSON object
- * });
- * ```
- */
 export function json(options: JsonOptions = {}): Middleware {
   return createJsonParser(options).middleware;
 }

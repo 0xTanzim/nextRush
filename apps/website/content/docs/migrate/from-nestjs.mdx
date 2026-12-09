@@ -6,8 +6,10 @@ keywords: [from, migrate, nestjs, nextrush]
 
 NestJS and NextRush's class runtime (`nextrush/class`) both use decorators and constructor
 injection, so the shape of a controller looks similar. The decorator *names* differ, and
-NextRush's DI container is a focused wrapper around [tsyringe](https://github.com/microsoft/tsyringe)
-rather than Nest's own Angular-style container — smaller surface, fewer concepts.
+NextRush's DI container is a zero-dependency, boot-compiled container using WeakMap metadata and
+`static readonly inject` (no `reflect-metadata`, `emitDecoratorMetadata`, or `tsyringe`) rather than
+Nest's reflection-based container — smaller surface, fewer concepts, and zero reflection on the
+request path.
 
 <Callout type="warn" title="Every import below is verified">
   Every decorator and function shown as importable from `nextrush/class` in this guide is

@@ -1,23 +1,12 @@
-/**
- * @nextrush/form-data - Disk Storage
- *
- * Streams uploaded files directly to the filesystem.
- * Suitable for large files that shouldn't be held in memory.
- *
- * Note: This storage strategy requires filesystem access and is only
- * available on Node.js, Bun, and Deno. Not available on Edge runtimes.
- *
- * @packageDocumentation
- */
-
 import { createWriteStream } from 'node:fs';
-import { mkdir, unlink } from 'node:fs/promises';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { Errors } from '../errors.js';
 import type { FileInfo, StorageResult, StorageStrategy } from '../types.js';
+import { HANDLE_BUFFER } from './memory.js';
 
 export interface DiskStorageOptions {
   /** Destination directory for uploaded files. Will be created if it doesn't exist. */
@@ -54,6 +43,26 @@ export class DiskStorage implements StorageStrategy {
     this.filenameFn = options.filename ?? DiskStorage.defaultFilename;
   }
 
+  async [HANDLE_BUFFER](data: Uint8Array, info: FileInfo): Promise<StorageResult> {
+    await this.ensureDir();
+
+    const filename = this.filenameFn(info);
+    const resolved = resolve(join(this.dest, filename));
+    if (!resolved.startsWith(this.dest)) {
+      throw Errors.storageError('Path traversal detected in generated filename');
+    }
+
+    try {
+      await writeFile(resolved, data);
+    } catch (error: unknown) {
+      await this.removeFile(resolved);
+      const message = error instanceof Error ? error.message : 'Unknown write error';
+      throw Errors.storageError(message);
+    }
+
+    return { size: data.byteLength, path: resolved };
+  }
+
   async handle(stream: ReadableStream<Uint8Array>, info: FileInfo): Promise<StorageResult> {
     await this.ensureDir();
 
@@ -69,20 +78,17 @@ export class DiskStorage implements StorageStrategy {
     let size = 0;
 
     try {
-      // Convert Web ReadableStream to Node.js Readable for filesystem piping
       const nodeStream = Readable.fromWeb(
         stream as import('node:stream/web').ReadableStream<Uint8Array>
       );
       const writeStream = createWriteStream(resolved);
 
-      // Track size as data flows through
       nodeStream.on('data', (chunk: Buffer | Uint8Array) => {
         size += chunk.length;
       });
 
       await pipeline(nodeStream, writeStream);
     } catch (error: unknown) {
-      // Cleanup partial file on error
       await this.removeFile(resolved);
       const message = error instanceof Error ? error.message : 'Unknown write error';
       throw Errors.storageError(message);

@@ -1,12 +1,7 @@
-/**
- * @nextrush/events - Comprehensive Test Suite
- */
-
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createEvents, EventEmitter, events, MAX_EVENT_NAME_LENGTH, VALID_PROPERTY_NAME } from '../index';
 
-// Test events interface - use [key: string] for EventMap compatibility
 type TestEvents = {
   'user:created': { id: string; name: string };
   'user:updated': { id: string; changes: Record<string, unknown> };
@@ -70,7 +65,7 @@ describe('EventEmitter', () => {
       unsubscribe();
 
       await emitter.emit('user:created', { id: '2', name: 'Bob' });
-      expect(handler).toHaveBeenCalledOnce(); // Still 1
+      expect(handler).toHaveBeenCalledOnce();
     });
   });
 
@@ -221,7 +216,6 @@ describe('EventEmitter', () => {
 
       strictEmitter.on('user:created', handler);
 
-      // When errorIsolation is false, errors are collected and thrown as AggregateError
       await expect(
         strictEmitter.emit('user:created', { id: '1', name: 'Alice' })
       ).rejects.toBeInstanceOf(AggregateError);
@@ -240,7 +234,6 @@ describe('EventEmitter', () => {
         throw new Error('Original error');
       });
 
-      // Should not throw - error in onError is swallowed
       await expect(
         errorEmitter.emit('user:created', { id: '1', name: 'Alice' })
       ).resolves.not.toThrow();
@@ -360,7 +353,7 @@ describe('EventEmitter', () => {
 
       limitedEmitter.on('user:created', vi.fn());
       limitedEmitter.on('user:created', vi.fn());
-      limitedEmitter.on('user:created', vi.fn()); // Third one
+      limitedEmitter.on('user:created', vi.fn());
 
       expect(warnSpy).toHaveBeenCalledOnce();
       expect(warnSpy).toHaveBeenCalledWith(
@@ -404,7 +397,6 @@ describe('createEvents()', () => {
 });
 
 describe('events() extension', () => {
-  /** Minimal fake ExtensionContext capturing decorate() calls. */
   function fakeCtx() {
     const decorate = vi.fn();
     return { ctx: { decorate } as unknown as Parameters<ReturnType<typeof events>['setup']>[0], decorate };
@@ -502,17 +494,14 @@ describe('Edge Cases', () => {
 
     emitter.on('user:created', () => {
       handler1();
-      unsubscribe2(); // Unsubscribe handler2 during execution
+      unsubscribe2();
     });
     unsubscribe2 = emitter.on('user:created', handler2);
 
     await emitter.emit('user:created', { id: '1', name: 'Alice' });
 
-    // handler1 should be called
     expect(handler1).toHaveBeenCalledOnce();
 
-    // Note: handler2 may or may not be called depending on iteration order
-    // The important thing is no crash occurs
   });
 
   it('should handle different data types', async () => {
@@ -556,10 +545,6 @@ describe('Edge Cases', () => {
   });
 });
 
-// ============================================================================
-// NEW TESTS: Event Name Validation
-// ============================================================================
-
 describe('Event Name Validation', () => {
   let emitter: EventEmitter<TestEvents>;
 
@@ -601,10 +586,6 @@ describe('Event Name Validation', () => {
   });
 });
 
-// ============================================================================
-// NEW TESTS: New Methods (listeners, hasListeners, setMaxListeners, prepend)
-// ============================================================================
-
 describe('listeners() Method', () => {
   it('should return empty array for non-existent event', () => {
     const emitter = createEvents<TestEvents>();
@@ -631,7 +612,7 @@ describe('listeners() Method', () => {
     emitter.on('user:created', handler);
 
     const listeners = emitter.listeners('user:created');
-    listeners.pop(); // Modify the returned array
+    listeners.pop();
 
     expect(emitter.listenerCount('user:created')).toBe(1);
   });
@@ -736,10 +717,6 @@ describe('prepend() / prependOnce()', () => {
   });
 });
 
-// ============================================================================
-// NEW TESTS: AggregateError for errorIsolation=false
-// ============================================================================
-
 describe('AggregateError with errorIsolation=false', () => {
   it('should throw AggregateError when handlers fail', async () => {
     const emitter = new EventEmitter<TestEvents>({ errorIsolation: false });
@@ -777,10 +754,6 @@ describe('AggregateError with errorIsolation=false', () => {
   });
 });
 
-// ============================================================================
-// NEW TESTS: Race Condition Prevention for once()
-// ============================================================================
-
 describe('Once Handler Race Condition Prevention', () => {
   it('should only call once handler once even with concurrent emits', async () => {
     const emitter = createEvents<TestEvents>();
@@ -788,14 +761,12 @@ describe('Once Handler Race Condition Prevention', () => {
 
     emitter.once('user:created', handler);
 
-    // Fire multiple emits concurrently
     await Promise.all([
       emitter.emit('user:created', { id: '1', name: 'One' }),
       emitter.emit('user:created', { id: '2', name: 'Two' }),
       emitter.emit('user:created', { id: '3', name: 'Three' }),
     ]);
 
-    // Handler should only be called once
     expect(handler).toHaveBeenCalledOnce();
   });
 
@@ -808,23 +779,16 @@ describe('Once Handler Race Condition Prevention', () => {
       calls.push(data.id);
     });
 
-    // Start first emit (slow handler)
     const emit1 = emitter.emit('user:created', { id: '1', name: 'One' });
 
-    // Immediately start second emit
     const emit2 = emitter.emit('user:created', { id: '2', name: 'Two' });
 
     await Promise.all([emit1, emit2]);
 
-    // Only first emit should have called the handler
     expect(calls).toHaveLength(1);
     expect(calls[0]).toBe('1');
   });
 });
-
-// ============================================================================
-// Property Name Validation
-// ============================================================================
 
 describe('Property Name Validation', () => {
   it('should accept valid property names', () => {
@@ -849,19 +813,13 @@ describe('Property Name Validation', () => {
   });
 });
 
-// ============================================================================
-// NEW TESTS: Edge Cases and Security
-// ============================================================================
-
 describe('Security and Edge Cases', () => {
   it('should handle prototype pollution attempts safely', async () => {
     const emitter = createEvents<TestEvents>();
 
-    // These should work as normal event names (they're valid strings)
     emitter.on('constructor' as string, vi.fn());
     emitter.on('toString' as string, vi.fn());
 
-    // The emitter's prototype should not be affected
     expect(typeof emitter.on).toBe('function');
     expect(typeof emitter.emit).toBe('function');
   });
@@ -901,7 +859,6 @@ describe('Security and Edge Cases', () => {
     await emitterWithHandler.emit('user:created', { id: '1', name: 'Alice' });
 
     expect(onError).toHaveBeenCalledTimes(3);
-    // All errors should be wrapped as Error instances
     for (const call of onError.mock.calls) {
       expect(call[0]).toBeInstanceOf(Error);
     }
@@ -930,7 +887,6 @@ describe('Security and Edge Cases', () => {
     emitter.on('user:created', handler);
     emitter.clear();
 
-    // Should be able to add handlers again
     emitter.on('user:created', handler);
     await emitter.emit('user:created', { id: '1', name: 'Alice' });
 
@@ -942,25 +898,17 @@ describe('Security and Edge Cases', () => {
     const laterHandler = vi.fn();
 
     emitter.on('user:created', () => {
-      // Add handler during emit
       emitter.on('user:created', laterHandler);
     });
 
     await emitter.emit('user:created', { id: '1', name: 'Alice' });
 
-    // The later handler should NOT be called during this emit
-    // because we take a snapshot before iterating
     expect(laterHandler).not.toHaveBeenCalled();
 
-    // But should be called on next emit
     await emitter.emit('user:created', { id: '2', name: 'Bob' });
     expect(laterHandler).toHaveBeenCalledOnce();
   });
 });
-
-// ============================================================================
-// NEW TESTS: Pattern Matching Edge Cases
-// ============================================================================
 
 describe('Pattern Matching Edge Cases', () => {
   it('should not match partial patterns without :*', async () => {
@@ -971,7 +919,6 @@ describe('Pattern Matching Edge Cases', () => {
 
     await emitter.emit('user:created', { id: '1', name: 'Alice' });
 
-    // 'user' should NOT match 'user:created' without :*
     expect(handler).not.toHaveBeenCalled();
   });
 
@@ -1013,10 +960,6 @@ describe('Pattern Matching Edge Cases', () => {
     expect(patternHandler).toHaveBeenCalledOnce();
   });
 });
-
-// ============================================================================
-// NEW TESTS: Constants Export
-// ============================================================================
 
 describe('Constants Export', () => {
   it('should export MAX_EVENT_NAME_LENGTH', () => {

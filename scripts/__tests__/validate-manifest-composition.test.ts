@@ -58,15 +58,12 @@ describe('canonical manifest shape — real workspace packages (fixed by tasks 2
   it('@nextrush/class no longer double-declares core+router as dependency and required peer', async () => {
     const pkgJsonPath = path.join(repoRoot, 'packages/class/package.json');
     const pkg = parsePackageJson(await readFile(pkgJsonPath, 'utf8'), pkgJsonPath);
-    // Fixed by task 2.2: the redundant peerDependencies entries were dropped, keeping
-    // @nextrush/core/@nextrush/router as plain (non-peer) dependencies only.
     expect(findDependencyPeerConflicts(pkg)).toEqual([]);
   });
 
   it('nextrush no longer declares a postinstall lifecycle script', async () => {
     const pkgJsonPath = path.join(repoRoot, 'packages/nextrush/package.json');
     const pkg = parsePackageJson(await readFile(pkgJsonPath, 'utf8'), pkgJsonPath);
-    // Fixed by task 3.2: the install-time hook was removed entirely.
     expect(findInstallLifecycleScripts(pkg)).toEqual([]);
   });
 
@@ -79,8 +76,6 @@ describe('canonical manifest shape — real workspace packages (fixed by tasks 2
       allProblems.push(...(await validateOnePackage(file)));
     }
 
-    // GREEN target for this whole suite (tasks 2.2, 2.6, 3.2): zero problems across every
-    // publishable package.
     expect(allProblems).toEqual([]);
   });
 });
@@ -103,14 +98,12 @@ describe('nextrush meta-package bin launcher shape (dev-cli-discoverability — 
     const binTarget = pkg.bin?.nextrush;
     expect(binTarget).toBe('./bin/nextrush.js');
 
-    // The bin's top-level directory must be shipped, or the published package has a broken bin.
     const topDir = (binTarget ?? '').replace(/^\.\//, '').split('/')[0];
     expect(pkg.files ?? []).toContain(topDir);
   });
 
   it('does not wire the bin to any install-lifecycle script (no install-time execution)', async () => {
     const pkg = await readMetaPkg();
-    // The first-ever bin field must not reopen the install-time-execution hole RFC-020 closed.
     expect(findInstallLifecycleScripts(pkg)).toEqual([]);
   });
 });

@@ -49,7 +49,6 @@ describe('deriveProductVersion — the product-version invariant', () => {
   });
 
   it('does NOT use the highest semver in the wave (a false product version)', () => {
-    // nextrush stayed at 4.0.1 while @nextrush/foo jumped to 7.0.0 — the product is still 4.0.1.
     expect(
       deriveProductVersion([
         { name: 'nextrush', version: '4.0.1' },

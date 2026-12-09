@@ -50,7 +50,7 @@ describe('explainMountMismatch', () => {
     const message = explainMountMismatch({
       pathname: '/api/health',
       params: {},
-      routeExists: () => true, // even if this WOULD match, there's nothing to strip/infer
+      routeExists: () => true,
     });
 
     expect(message).toBeUndefined();

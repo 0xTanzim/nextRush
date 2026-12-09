@@ -156,6 +156,9 @@ export interface ConformanceDriver {
    */
   readonly honorsCloudflareIp: boolean;
 
+  /** Whether the runtime dispatches HTTP `QUERY` (RFC 10008). Defaults to `true`. */
+  readonly supportsQuery?: boolean;
+
   /** Configure an app, dispatch one request, and return the normalized result. */
   dispatch(configure: Configure, init?: DispatchInit): Promise<DispatchResult>;
 

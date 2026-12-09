@@ -32,7 +32,7 @@
 
 - **v1 (`2026-09-27`)** — Initial draft.
 - **v2 (`2026-09-28`)** — Shipped. All four phases complete; durable decisions promoted to
-  `docs/adr/ADR-0027-repo-linter-and-compiler-lockstep.md`. One in-flight addition: the
+  `docs/adr/repo-tooling/ADR-0027-repo-linter-and-compiler-lockstep.md`. One in-flight addition: the
   `tsup` → `tsdown` bundler migration (design D9), required because `tsup@8.5.1`'s vendored
   `rollup-plugin-dts` reads the legacy TypeScript JS API that TS 7 no longer exports.
 

@@ -12,7 +12,6 @@ describe('Serverless AppSource Async Factory & Zero Top-Level Await (Issue #75)'
     let factoryCalled = 0;
     const factory = async () => {
       factoryCalled++;
-      // Simulate async setup (e.g. dynamic controller import, KMS secrets, DB pool init)
       await new Promise((r) => setTimeout(r, 10));
       const app = createApp();
       app.use(async (ctx) => {
@@ -22,7 +21,7 @@ describe('Serverless AppSource Async Factory & Zero Top-Level Await (Issue #75)'
     };
 
     const handler = createLambdaHandler(factory);
-    expect(factoryCalled).toBe(0); // Synchronous module evaluation: factory NOT called yet!
+    expect(factoryCalled).toBe(0);
 
     const event: ApiGatewayV2Event = {
       version: '2.0',
@@ -30,13 +29,11 @@ describe('Serverless AppSource Async Factory & Zero Top-Level Await (Issue #75)'
       requestContext: { http: { method: 'GET', path: '/items' } },
     };
 
-    // First invocation: boots lazily
     const result1 = await handler(event);
     expect(factoryCalled).toBe(1);
     expect(result1.statusCode).toBe(200);
     expect(JSON.parse(result1.body)).toEqual({ booted: true, count: 1 });
 
-    // Second invocation: warm container reuse, factory NOT called again
     const result2 = await handler(event);
     expect(factoryCalled).toBe(1);
     expect(result2.statusCode).toBe(200);
@@ -166,7 +163,6 @@ describe('Serverless AppSource Async Factory & Zero Top-Level Await (Issue #75)'
 
     const res = await handler(event);
     expect(res.statusCode).toBe(200);
-    // Crucial guarantee: Lambda handler settled the background task before returning
     expect(backgroundFinished).toBe(true);
   });
 });

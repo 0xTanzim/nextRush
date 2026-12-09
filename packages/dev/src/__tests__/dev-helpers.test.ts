@@ -1,14 +1,3 @@
-/**
- * @nextrush/dev - `dev-helpers.ts` unit tests
- *
- * `resolveDevPort` / `parsePositiveInteger` / `detectProjectRuntime` are pure
- * port/runtime-resolution logic extracted from `dev.ts` — real unit-testable business
- * logic (engineering-standards.md: "separate business logic from infrastructure"), not
- * infrastructure glue. `detectProjectRuntime` reads real temp `package.json` files rather
- * than mocking `fs` — the only true external boundary here (the filesystem) is exercised
- * directly, per tdd-workflow's "prefer real objects over mocks."
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,8 +17,6 @@ describe('parsePositiveInteger', () => {
   });
 
   it('exits with an error for a missing, non-numeric, or non-positive value', () => {
-    // exitProcess is `never` (calls process.exit) — mock it exactly like the repo's
-    // established arg-parsing test pattern so this never kills the test worker.
     const exitSpy = vi.spyOn(runtime, 'exitProcess').mockImplementation(() => {
       throw new Error('exit');
     });
@@ -85,9 +72,6 @@ describe('detectProjectRuntime (real temp package.json)', () => {
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'nextrush-runtime-detect-'));
-    // readFileSync's sync fs path requires initFsSync() to have cached the fs module —
-    // without it, detectProjectRuntime's try/catch silently swallows the throw and falls
-    // through to the runtime fallback, masking the real detection path under test here.
     await initFsSync();
   });
 
@@ -117,7 +101,6 @@ describe('detectProjectRuntime (real temp package.json)', () => {
   });
 
   it('falls back to the CLI process runtime when package.json is missing', () => {
-    // No package.json written in this temp dir at all.
     expect(detectProjectRuntime(dir)).toBe(detectRuntime());
   });
 

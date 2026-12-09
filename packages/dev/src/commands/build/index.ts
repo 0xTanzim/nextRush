@@ -1,7 +1,3 @@
-/**
- * Build command modules barrel export
- */
-
 export { VALID_TARGETS, type BuildOptions } from './types.js';
 export { parseBuildTarget, resolveBuildOptions } from './config.js';
 export { cleanDirectory } from './cleanup.js';

@@ -199,7 +199,6 @@ describe('MemoryStore', () => {
 });
 
 describe('rateLimit app.onClose wiring (N10, F-07)', () => {
-  /** Minimal fake of the structural onClose host `rateLimit()` accepts. */
   function createFakeApp(): { onClose: (hook: () => void | Promise<void>) => void; runClose: () => Promise<void> } {
     const hooks: Array<() => void | Promise<void>> = [];
     return {
@@ -220,20 +219,15 @@ describe('rateLimit app.onClose wiring (N10, F-07)', () => {
 
     const middleware = rateLimit({ max: 10, window: '1m', app });
 
-    // Simulate app.close(): the registered hook must clear the store's interval.
     await app.runClose();
 
     expect(clearIntervalSpy).toHaveBeenCalled();
 
     clearIntervalSpy.mockRestore();
-    // shutdown() was already invoked via the onClose hook; a second call must
-    // remain a safe no-op (MemoryStore.shutdown() is idempotent).
     await middleware.shutdown();
   });
 
   it('does not register anything when app is omitted (backward compatible)', async () => {
-    // No `app` passed — must behave exactly as before: no onClose call site
-    // exists, and the store's own unref'd interval is the only cleanup path.
     const middleware = rateLimit({ max: 10, window: '1m' });
     const ctx = createMockContext();
 
@@ -249,8 +243,6 @@ describe('rateLimit app.onClose wiring (N10, F-07)', () => {
 
     const middleware = rateLimit({ max: 10, window: '1m', app, store: customStore });
 
-    // Custom stores are caller-owned; rateLimit() must not silently take over
-    // their lifecycle just because `app` was passed.
     expect(onCloseSpy).not.toHaveBeenCalled();
 
     await middleware.shutdown();
@@ -663,10 +655,6 @@ describe('rateLimit Middleware', () => {
       statuses.push(await makeRequest());
     }
 
-    // Every request shares the same ctx.ip (rate-limit never reads XFF
-    // itself), so the shared key correctly rate-limits after 5 requests —
-    // unlike the pre-fix behavior, where a header the middleware scanned
-    // directly let each request mint a fresh key.
     expect(statuses.filter((s) => s === 429).length).toBeGreaterThan(0);
 
     await middleware.shutdown();
@@ -877,7 +865,7 @@ describe('CIDR Support', () => {
       max: 10,
       window: '1m',
       blacklist: ['192.168.1.0/24'],
-      blacklistMultiplier: 0.1, // 10 * 0.1 = 1
+      blacklistMultiplier: 0.1,
     });
 
     const ctx = createMockContext({ ip: '192.168.1.50' });
@@ -904,7 +892,7 @@ describe('IP Validation', () => {
       expect(isValidIpv4('1.1.1')).toBe(false);
       expect(isValidIpv4('1.1.1.1.1')).toBe(false);
       expect(isValidIpv4('not-an-ip')).toBe(false);
-      expect(isValidIpv4('01.01.01.01')).toBe(false); // Leading zeros
+      expect(isValidIpv4('01.01.01.01')).toBe(false);
     });
   });
 
@@ -1044,7 +1032,6 @@ describe('MemoryStore Max Entries', () => {
 
     expect(store.size).toBe(3);
 
-    // Adding key4 should evict key1
     await store.set('key4', { count: 1, windowStart: Date.now() }, 60000);
 
     expect(store.size).toBe(3);
@@ -1060,7 +1047,6 @@ describe('MemoryStore Max Entries', () => {
     await store.set('key1', { count: 1, windowStart: Date.now() }, 60000);
     await store.set('key2', { count: 1, windowStart: Date.now() }, 60000);
 
-    // Update key1 (should not evict)
     await store.set('key1', { count: 2, windowStart: Date.now() }, 60000);
 
     expect(store.size).toBe(2);
@@ -1070,10 +1056,6 @@ describe('MemoryStore Max Entries', () => {
     await store.shutdown();
   });
 });
-
-// ============================================================
-// P1 & P2 Audit Fix Tests
-// ============================================================
 
 describe('RL-P1-02: Window validation', () => {
   it('should reject window: 0 (number)', () => {
@@ -1125,8 +1107,6 @@ describe('RL-P1-03: InfoCache bounded', () => {
   });
 
   it('should not grow unbounded (smoke test with small limit)', async () => {
-    // We can't easily test 10k entries, but we verify the cache eviction code path
-    // by verifying the middleware handles many unique keys without error
     const middleware = rateLimit({ max: 1000, window: '1m' });
 
     const contexts = Array.from({ length: 20 }, (_, i) => createMockContext({ ip: `10.0.0.${i}` }));
@@ -1135,7 +1115,6 @@ describe('RL-P1-03: InfoCache bounded', () => {
       await middleware(ctx);
     }
 
-    // All requests should succeed (within limit)
     for (const ctx of contexts) {
       expect(getTestHelpers(ctx).wasNextCalled()).toBe(true);
     }
@@ -1154,19 +1133,15 @@ describe('RL-P1-04: Fixed-window reset', () => {
 
     const ctx = createMockContext();
 
-    // Consume 2 requests
     await middleware(ctx);
     await middleware(ctx);
 
-    // Third should be blocked
     const ctx3 = createMockContext();
     await middleware(ctx3);
     expect(ctx3.status).toBe(429);
 
-    // Reset
     await middleware.reset('rl:192.168.1.1');
 
-    // Should be allowed again
     const ctx4 = createMockContext();
     const helpers4 = getTestHelpers(ctx4);
     await middleware(ctx4);
@@ -1234,20 +1209,16 @@ describe('RL-P2-01: MemoryStore cleanup error handling', () => {
 
     const store = createMemoryStore({ disableCleanup: true });
 
-    // Override cleanup to throw
     const originalCleanup = store.cleanup.bind(store);
     store.cleanup = async () => {
       throw new Error('cleanup failed');
     };
 
-    // Simulate what the timer does
     try {
       await store.cleanup();
     } catch {
-      // The interval handler catches this and logs it
     }
 
-    // Restore and verify pattern works
     store.cleanup = originalCleanup;
     consoleErrorSpy.mockRestore();
     await store.shutdown();
@@ -1256,18 +1227,14 @@ describe('RL-P2-01: MemoryStore cleanup error handling', () => {
   it('should not crash when cleanup timer encounters an error', async () => {
     const consoleErrorSpy = vi.spyOn(globalThis.console, 'error').mockImplementation(() => {});
 
-    // Create store with very short cleanup interval
     const store = createMemoryStore({ cleanupInterval: 50 });
 
-    // Override cleanup to throw
     store.cleanup = async () => {
       throw new Error('boom');
     };
 
-    // Wait for at least one cleanup cycle
     await new Promise((r) => setTimeout(r, 100));
 
-    // Should have logged error, not crashed
     expect(consoleErrorSpy).toHaveBeenCalled();
     const firstCall = consoleErrorSpy.mock.calls[0];
     expect(firstCall?.[0]).toContain('[@nextrush/rate-limit]');
@@ -1335,17 +1302,13 @@ describe('RL-P2-05: MemoryStore TTL refresh on increment', () => {
   it('should refresh TTL when incrementing existing entry', async () => {
     const store = createMemoryStore({ disableCleanup: true });
 
-    // Create entry with short TTL
     await store.increment('key1', 100);
 
-    // Wait a bit, then increment again which should refresh TTL
     await new Promise((r) => setTimeout(r, 50));
     await store.increment('key1', 100);
 
-    // Wait past original TTL but within refreshed TTL
     await new Promise((r) => setTimeout(r, 60));
 
-    // Should still exist because TTL was refreshed
     const entry = await store.get('key1');
     expect(entry).not.toBeNull();
     expect(entry?.count).toBe(2);
@@ -1359,7 +1322,6 @@ describe('RL-P2-05: MemoryStore TTL refresh on increment', () => {
     await store.increment('key1', 50);
     await store.increment('key1', 50);
 
-    // Wait past the refreshed TTL
     await new Promise((r) => setTimeout(r, 70));
 
     const entry = await store.get('key1');

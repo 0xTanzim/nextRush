@@ -1,26 +1,3 @@
-/**
- * @nextrush/dev - `dev.ts` in-process integration tests
- *
- * `cli-dev-integration.test.ts` already proves the shipped CLI's dev server actually
- * starts and serves real HTTP against `examples/dev-cli-fixture` (spawning the built
- * `bin/nextrush.js`). This file covers the `dev()` scenario that test does NOT: the
- * synchronous "entry file not found" guard, which fires before any child is ever
- * spawned. `dev()` calls `exitProcess(1)`, which is `never` (calls `process.exit`) —
- * unsafe to trigger inside the vitest worker itself, so it's exercised out-of-process
- * via `spawnSync` against the built `dist/commands/dev.js`, matching the shipped
- * artifact rather than requiring a loader that only exists in `dist/`.
- *
- * A full in-process re-test of the happy-path liveness scenario was deliberately not
- * added here: `dev()`'s SWC-loader resolution (`resolveLoaderFromUrl`) points at
- * `src/loaders/swc-hooks.mjs` whenever `import.meta.url` has no `/dist/` segment —
- * true for every module vitest runs directly from `src/` — and the spawned fixture
- * resolves its framework imports from the FIXTURE's own `node_modules`, exercising a
- * different resolution layout than real installs (which always run the compiled
- * `dist/`, where the loader resolves to a real `dist/loaders/swc-loader.mjs` file
- * path). The happy path is instead proven by `cli-dev-integration.test.ts` and
- * `dev-loader-di-integration.test.ts` against the built artifact.
- */
-
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -57,9 +34,6 @@ describe('dev() — missing entry file (out-of-process, real dist build)', () =>
   it(
     'exits non-zero and reports an actionable error for a missing entry file',
     () => {
-      // Imports the built `dist/` output (real compiled JS, matching what the shipped
-      // CLI actually runs) via an absolute file:// URL so Node's ESM resolver isn't
-      // affected by the child's cwd. pathToFileURL handles Windows drive-letter paths.
       const devModuleUrl = pathToFileURL(resolve(__dirname, '../../dist/commands/dev.js'))
         .href;
       const result = spawnSync(

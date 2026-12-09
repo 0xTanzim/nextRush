@@ -1,17 +1,3 @@
-/**
- * @nextrush/runtime - the recorded outgoing response
- *
- * The record is the single place a response is built before an adapter flush:
- * status, an ordered case-insensitive header map with multi-value support, the
- * serialized body, and the committed/flushed lifecycle that decides whether a
- * write still lands or is discarded.
- *
- * The distinction these tests pin is the one the adapter families disagreed on:
- * committing a response (a response method recorded it) must not freeze its
- * headers, because middleware that runs after the handler still writes them.
- * Only the flush freezes the record.
- */
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OutgoingResponse, type OutgoingHeaderEntry } from '../outgoing-response.js';
 
@@ -75,8 +61,6 @@ describe('OutgoingResponse header recording', () => {
 
   it('discards a header set after the flush and reports it once per process', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    // A fresh module instance starts with a clean once-per-process flag, so this
-    // assertion does not depend on which tests ran before it.
     vi.resetModules();
     const { OutgoingResponse: FreshOutgoingResponse } = await import('../outgoing-response.js');
 
@@ -131,9 +115,6 @@ describe('OutgoingResponse header semantics', () => {
     const record = new OutgoingResponse();
     record.setBody('ok', 'text/plain; charset=utf-8');
 
-    // The default lives in its own slot, but `getHeader` is the one accessor a
-    // middleware uses — response-rewriting middleware (compression) reads the
-    // content type through it.
     expect(record.getHeader('content-type')).toBe('text/plain; charset=utf-8');
     expect(record.getHeader('Content-Type')).toBe('text/plain; charset=utf-8');
   });
@@ -192,7 +173,6 @@ describe('OutgoingResponse body', () => {
     record.setBody('hello');
     expect(record.bodyCopies).toBe(0);
 
-    // A post-handler middleware (compression) replaces the recorded body.
     record.setBody(new TextEncoder().encode('compressed'));
     expect(record.bodyCopies).toBe(1);
     expect(record.contentLength()).toBe(10);

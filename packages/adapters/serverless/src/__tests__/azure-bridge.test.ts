@@ -1,7 +1,3 @@
-/**
- * @nextrush/adapter-serverless - Azure bridge tests (RFC-027 P1).
- */
-
 import { describe, expect, it } from 'vitest';
 import type { AzureHttpRequestLike } from '../platform-shapes';
 import { toAzureEvent, toAzureResponse } from '../azure';

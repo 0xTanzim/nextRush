@@ -1,42 +1,3 @@
-/**
- * @nextrush/compression
- *
- * High-performance, multi-runtime response compression middleware for NextRush.
- * Supports Gzip, Deflate, and Brotli with automatic content negotiation.
- *
- * Features:
- * - Web Compression Streams API for runtime compatibility
- * - Automatic content negotiation via Accept-Encoding
- * - Content-type based filtering
- * - Size threshold to skip small responses
- * - BREACH attack mitigation option
- * - Works in Node.js, Bun, Deno, and Edge runtimes
- *
- * @packageDocumentation
- *
- * @example Basic Usage
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { compression } from '@nextrush/compression';
- *
- * const app = createApp();
- * app.use(compression());
- * ```
- *
- * @example With Options
- * ```typescript
- * app.use(compression({
- *   level: 9,        // Maximum compression
- *   threshold: 512,  // Compress responses > 512 bytes
- *   brotli: true,    // Enable Brotli (where supported)
- * }));
- * ```
- */
-
-// ============================================================================
-// Middleware Exports (Primary API)
-// ============================================================================
-
 export {
   brotli,
   compression,
@@ -48,10 +9,6 @@ export {
 } from './middleware.js';
 
 export { compression as default } from './middleware.js';
-
-// ============================================================================
-// Compressor Exports
-// ============================================================================
 
 export {
   compress,
@@ -65,10 +22,6 @@ export {
   resetCapabilities,
 } from './compressor.js';
 
-// ============================================================================
-// Content Negotiation Exports
-// ============================================================================
-
 export {
   acceptsCompression,
   getAcceptedEncodings,
@@ -78,10 +31,6 @@ export {
   parseAcceptEncoding,
   selectEncoding,
 } from './negotiation.js';
-
-// ============================================================================
-// Content Type Detection Exports
-// ============================================================================
 
 export {
   extractMimeType,
@@ -93,10 +42,6 @@ export {
   matchesAnyPattern,
   matchesPattern,
 } from './content-type.js';
-
-// ============================================================================
-// Constants Exports
-// ============================================================================
 
 export {
   COMPRESSION_ENCODINGS,
@@ -114,10 +59,6 @@ export {
   NO_COMPRESS_STATUS_CODES,
   VARY_HEADER,
 } from './constants.js';
-
-// ============================================================================
-// Type Exports
-// ============================================================================
 
 export type {
   AcceptEncodingEntry,

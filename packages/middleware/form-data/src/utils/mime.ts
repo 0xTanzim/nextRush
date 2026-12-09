@@ -1,12 +1,4 @@
 /**
- * @nextrush/form-data - MIME Type Validation
- *
- * Utilities for matching MIME types against allowlists with wildcard support.
- *
- * @packageDocumentation
- */
-
-/**
  * Check if a MIME type matches any of the allowed type patterns.
  *
  * Supports exact matches and wildcard patterns:
@@ -31,7 +23,6 @@ export function isAllowedType(mimeType: string, allowedTypes: string[]): boolean
  * Supports `type/*` wildcard matching.
  */
 function matchMimePattern(mimeType: string, pattern: string): boolean {
-  // Exact match
   if (mimeType === pattern) return true;
 
   // Wildcard match: 'image/*' matches 'image/png'

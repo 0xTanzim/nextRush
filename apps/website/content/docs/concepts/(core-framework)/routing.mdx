@@ -91,7 +91,7 @@ A `Router` is a self-contained bundle of routes you build in one place and mount
 The names look like they belong together, and that is exactly the trap. One is a verb you call; the other is a noun — the app's own route table.
 
 - **`app.route(prefix, router)`** mounts a router you built somewhere else. It is how you compose: build a feature router, hand it to the app, and every route lands under the prefix.
-- **`app.router`** is the router the app owns. `app.get()`, `app.post()`, and the other verb methods delegate to it, so `app.get('/health', ...)` really means `app.router.get('/health', ...)`. `createApp()` from `nextrush` gives the app one automatically.
+- **`app.router`** is the router the app owns. `app.get()`, `app.post()`, `app.query()`, and the other verb methods delegate to it, so `app.get('/health', ...)` really means `app.router.get('/health', ...)`. `createApp()` from `nextrush` gives the app one automatically.
 
 ```ts
 import { createApp, createRouter } from 'nextrush';
@@ -202,7 +202,7 @@ Routing sits at the very front of every request, so its security properties matt
 
 - **Untrusted parameters.** *Threat:* a captured `ctx.params.id` is attacker-controlled input. *Why:* the router extracts it but does not validate it. *Safe default:* check type, range, and format before using it. *Avoid:* passing a raw param into a query, file path, or redirect target.
 - **Wildcard captures.** *Threat:* a `/files/*` route hands you an attacker-controlled remainder. *Why:* `*` captures the whole rest of the URL. *Safe default:* serve files through [`@nextrush/static`](/docs/reference/static), which guards against traversal. *Avoid:* joining the captured path straight onto a filesystem path.
-- **Method surface.** *Threat:* request smuggling and tunneling via `TRACE`/`CONNECT`. *Why:* those methods carry known risk. *Safe default:* `all()` deliberately excludes them, and duplicate registrations throw at startup rather than silently shadowing. *Avoid:* hand-registering `TRACE`/`CONNECT` handlers.
+- **Method surface.** *Threat:* request smuggling and tunneling via `TRACE`/`CONNECT`. *Why:* those methods carry known risk. *Safe default:* `all()` deliberately excludes them (while including safe body-bearing `QUERY` routes), and duplicate registrations throw at startup rather than silently shadowing. *Avoid:* hand-registering `TRACE`/`CONNECT` handlers.
 
 <Callout type="warn">
   A captured parameter is untrusted input. The matcher is ReDoS-aware (it walks the trie segment

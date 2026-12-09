@@ -1,16 +1,3 @@
-/**
- * @nextrush/dev - In-repo SWC hooks loader unit tests (tasks 4.2 RED / 5.1-5.3 GREEN).
- *
- * Exercises the hooks module (`src/loaders/swc-hooks.mjs`) directly through Node's
- * `load` hook signature — no hook registration machinery needed: `load(url, context)`
- * reads the file, transforms it with `@swc/core`, and returns the runnable source.
- *
- * The load-bearing assertion in every case is `design:paramtypes`: the exact metadata
- * constructor-injection DI resolves at runtime. If a transform drops it, DI breaks —
- * which is why this file, not an output-shape snapshot, is the drift guard for the
- * shared SWC-options seam (see design.md D5).
- */
-
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,7 +24,6 @@ export class Widget {
 
 let workDir: string | undefined;
 
-/** Owned files must be transformed in-hook — delegation is a test failure. */
 const failOnDelegate = async (): Promise<never> => {
   throw new Error('load delegated to the next loader for an owned file');
 };
@@ -134,8 +120,6 @@ describe('swc-hooks — TypeScript transform (task 4.2)', () => {
     const target = writeSnippet('mapped.ts', 'export const x = 1;\n');
     const targetUrl = new URL(target);
     const parentURL = new URL('./entry.ts', targetUrl).href;
-    // Mimic Node: the '.js' file does not exist (MODULE_NOT_FOUND), the '.ts'
-    // file resolves to a path Node has no format for (UNKNOWN_EXTENSION).
     const nextResolve = async (specifier: string) => {
       if (specifier.endsWith('.ts')) {
         const err = new Error('unknown extension') as Error & { code: string };

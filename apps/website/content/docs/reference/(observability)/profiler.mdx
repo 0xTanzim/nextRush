@@ -1,0 +1,53 @@
+---
+title: 'Profiler'
+package: '@nextrush/profiler'
+description: 'Capability-negotiated multi-runtime CPU/heap profiler, memory leak watchdog, and guarded /_nextrush/profile endpoint.'
+keywords: [nextrush, profiler, cpuprofile, heap, memory, watchdog, reference]
+---
+
+`@nextrush/profiler` provides on-demand CPU profiling, 3-snapshot heap leak diffs, Linux `/proc/self/smaps_rollup` RSS/PSS diagnostics, and a fail-closed `/_nextrush/profile` endpoint across Node.js, Bun, Deno, and Edge/Serverless.
+
+<Callout type="info" title="Source & internals">
+  [README](https://github.com/0xTanzim/nextRush/blob/main/packages/profiler/README.md) ·
+  [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/profiler/ARCHITECTURE.md)
+</Callout>
+
+---
+
+## Installation
+
+<PackageInstall packages={['@nextrush/profiler']} />
+
+## Recommended Usage (`nextrush/observe`)
+
+Pass `createProfiler()` into `observe({ profiler })` to auto-mount `GET` and `POST /_nextrush/profile` with production auth and automatic shutdown:
+
+```ts
+import { createApp } from 'nextrush';
+import { observe } from 'nextrush/observe';
+import { createProfiler } from '@nextrush/profiler';
+
+const app = createApp({
+  telemetry: observe({
+    service: 'orders-api',
+    profiler: createProfiler({
+      allowInProduction: true,
+      authorize: (ctx) => ctx.get('authorization') === `Bearer ${process.env.PROFILE_TOKEN}`,
+    }),
+  }),
+});
+```
+
+## Runtime Drivers (Capability-Negotiated)
+
+| Runtime | Driver | Notes |
+| --- | --- | --- |
+| Node.js `>=24` | `node-v8` | Lazy `node:inspector/promises`, `node:v8` heap stats, `node:perf_hooks` ELD |
+| Bun | `bun-jsc` | Lazy `bun:jsc` `heapStats()` on watchdog/capture only |
+| Deno | `deno-v8` | Permission-safe `Deno.memoryUsage()` + inspector probe |
+| Edge / Serverless | `none` | Deterministic `{ supported: false, reason: 'EPHEMERAL_EDGE_ISOLATE' }` |
+
+## Output Formats & Safety
+
+- **Formats**: `cpuprofile` (Chrome DevTools `.cpuprofile`), `summary-json`, and bounded `markdown` top-N hot frames.
+- **Safety**: Production requires `allowInProduction: true` + `authorize(ctx)`; single-flight lock returns `409`; cooldown returns `429`.

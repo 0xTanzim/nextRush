@@ -15,7 +15,7 @@
 | **Package type** | Adapter |
 | **Status** | Stable (v1.0.0) |
 | **Included in `nextrush`?** | No -- standalone install, imported by its own package name |
-| **Support tier** | Public -- stable, semver-guarded. See [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public -- stable, semver-guarded. See [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Deno only |
 | **Requires** | Deno >= 2.0, NextRush core >= 3.0.0, ESM-only |

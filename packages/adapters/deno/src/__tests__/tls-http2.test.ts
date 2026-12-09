@@ -1,22 +1,7 @@
-/**
- * @nextrush/adapter-deno - TLS option wiring tests (RFC-028, tasks 5.1/5.4/5.5)
- *
- * `Deno.serve` does not exist under vitest/Node (see graceful-shutdown.test.ts's
- * header comment for the established pattern this file follows) — real ALPN/h2
- * negotiation is Deno's native TLS behavior and cannot be faked by a Node-backed
- * stub. This suite proves what IS testable under vitest: that the canonical
- * `tls` field and the deprecated flat `cert`/`key` fields both reach
- * `Deno.serve()`'s options with the correct precedence (`tls` wins). The actual
- * ALPN negotiation claim (`capabilitiesFor('deno').http2 === true`) rests on
- * Deno's own documented behavior (cited in detection.ts) plus the separate
- * real-Deno smoke check below — it is not re-derived here.
- */
-
 import { createApp } from '@nextrush/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { serve } from '../adapter';
 
-/** Minimal `Deno.serve` stand-in that records the options it was called with. */
 function installDenoServeStub(): { restore: () => void; calls: unknown[] } {
   const calls: unknown[] = [];
   const denoGlobal = (globalThis as { Deno?: unknown }).Deno;

@@ -1,11 +1,3 @@
-/**
- * @nextrush/router - Adversarial Routing & HTTP Edge-Case Suite
- *
- * Exercises route precedence, param decoding, wildcard matching, trailing slashes,
- * canonicalization, automatic HEAD handling, body-forbidden status codes, and 404
- * miss path settlement invariants.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../router';
 import {
@@ -49,7 +41,6 @@ function createMockContext(overrides: Partial<Context> = {}): Context & Dispatch
 describe('Adversarial Router & HTTP Edge-Case Suite', () => {
   describe('1. Route Precedence & Ambiguity Disambiguation', () => {
     it('prioritizes exact static routes over parameterized routes regardless of registration order', async () => {
-      // Register param route FIRST, then static route
       const router = createRouter();
       let matchedRoute = '';
 
@@ -63,12 +54,10 @@ describe('Adversarial Router & HTTP Edge-Case Suite', () => {
 
       const dispatch = router.routes();
 
-      // Hit static route
       const ctxStatic = createMockContext({ path: '/users/profile' });
       await dispatch(ctxStatic);
       expect(matchedRoute).toBe('static:profile');
 
-      // Hit param route
       const ctxParam = createMockContext({ path: '/users/12345' });
       await dispatch(ctxParam);
       expect(matchedRoute).toBe('param:12345');
@@ -88,12 +77,10 @@ describe('Adversarial Router & HTTP Edge-Case Suite', () => {
 
       const dispatch = router.routes();
 
-      // Hit single segment: should match category
       const ctx1 = createMockContext({ path: '/files/documents' });
       await dispatch(ctx1);
       expect(matched).toBe('category:documents');
 
-      // Hit multiple segments: should match wildcard
       const ctx2 = createMockContext({ path: '/files/documents/2026/report.pdf' });
       await dispatch(ctx2);
       expect(matched).toBe('wildcard:documents/2026/report.pdf');
@@ -148,7 +135,6 @@ describe('Adversarial Router & HTTP Edge-Case Suite', () => {
       });
 
       const dispatch = router.routes();
-      // %E2%9C%93 is UTF-8 checkmark ✓
       const ctx = createMockContext({ path: '/tags/%E2%9C%93' });
       await dispatch(ctx);
       expect(decodedParam).toBe('✓');

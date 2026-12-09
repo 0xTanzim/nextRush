@@ -61,10 +61,6 @@ describe('@nextrush/request-id', () => {
     vi.restoreAllMocks();
   });
 
-  // ============================================================================
-  // Constants Tests
-  // ============================================================================
-
   describe('constants', () => {
     it('should export DEFAULT_HEADER', () => {
       expect(DEFAULT_HEADER).toBe('X-Request-Id');
@@ -100,10 +96,6 @@ describe('@nextrush/request-id', () => {
     });
   });
 
-  // ============================================================================
-  // Validation Tests
-  // ============================================================================
-
   describe('validation', () => {
     describe('isValidUuid()', () => {
       it('should accept valid UUID v4', () => {
@@ -113,8 +105,8 @@ describe('@nextrush/request-id', () => {
 
       it('should reject invalid UUIDs', () => {
         expect(isValidUuid('not-a-uuid')).toBe(false);
-        expect(isValidUuid('550e8400-e29b-51d4-a716-446655440000')).toBe(false); // v5 not v4
-        expect(isValidUuid('550e8400-e29b-41d4-c716-446655440000')).toBe(false); // Invalid variant
+        expect(isValidUuid('550e8400-e29b-51d4-a716-446655440000')).toBe(false);
+        expect(isValidUuid('550e8400-e29b-41d4-c716-446655440000')).toBe(false);
         expect(isValidUuid('')).toBe(false);
       });
     });
@@ -181,15 +173,10 @@ describe('@nextrush/request-id', () => {
       it('should accept any safe ID (character check only)', () => {
         expect(permissiveValidator('my-custom-id-123')).toBe(true);
         expect(permissiveValidator('a'.repeat(128))).toBe(true);
-        // Length is no longer checked by permissiveValidator (handled by middleware)
         expect(permissiveValidator('a'.repeat(129))).toBe(true);
       });
     });
   });
-
-  // ============================================================================
-  // requestId() Middleware Tests
-  // ============================================================================
 
   describe('requestId()', () => {
     it('should generate a request ID and store in state', async () => {
@@ -358,14 +345,9 @@ describe('@nextrush/request-id', () => {
 
       await middleware(ctx);
 
-      // Long ID should be rejected
       expect(ctx.state.requestId).not.toBe(longId);
     });
   });
-
-  // ============================================================================
-  // correlationId() Middleware Tests
-  // ============================================================================
 
   describe('correlationId()', () => {
     it('should use X-Correlation-Id header', async () => {
@@ -413,10 +395,6 @@ describe('@nextrush/request-id', () => {
     });
   });
 
-  // ============================================================================
-  // traceId() Middleware Tests
-  // ============================================================================
-
   describe('traceId()', () => {
     it('should use X-Trace-Id header', async () => {
       const middleware = traceId();
@@ -453,10 +431,6 @@ describe('@nextrush/request-id', () => {
     });
   });
 
-  // ============================================================================
-  // Security Tests
-  // ============================================================================
-
   describe('security', () => {
     it('should reject CRLF injection attempts', async () => {
       const maliciousId = 'valid-part\r\nX-Injected: evil';
@@ -467,7 +441,6 @@ describe('@nextrush/request-id', () => {
 
       await middleware(ctx);
 
-      // Should reject and generate new ID
       expect(ctx.state.requestId).not.toBe(maliciousId);
       expect(ctx.state.requestId).not.toContain('\r\n');
     });
@@ -508,10 +481,6 @@ describe('@nextrush/request-id', () => {
       expect(ctx.state.requestId).not.toBe(specialId);
     });
   });
-
-  // ============================================================================
-  // Edge Cases
-  // ============================================================================
 
   describe('edge cases', () => {
     it('should handle empty incoming header', async () => {
@@ -555,10 +524,6 @@ describe('@nextrush/request-id', () => {
     });
   });
 
-  // ============================================================================
-  // Multi-Runtime Compatibility Tests
-  // ============================================================================
-
   describe('multi-runtime compatibility', () => {
     it('should use crypto.randomUUID() for ID generation', () => {
       const id = defaultGenerator();
@@ -566,20 +531,10 @@ describe('@nextrush/request-id', () => {
     });
 
     it('should not use any Node.js-specific APIs', () => {
-      // crypto.randomUUID() is available in all modern runtimes
       expect(typeof crypto.randomUUID).toBe('function');
     });
 
     it('should generate IDs via the global crypto, not node:crypto', async () => {
-      // Guards against the mechanism, not just the output shape: node:crypto's
-      // randomUUID() produces an identical-looking UUID to the global, so a
-      // shape-only assertion (above) cannot tell the two implementations
-      // apart. Scans the whole package src (excluding tests) for a `node:`
-      // import — the only way to distinguish "uses the portable global" from
-      // "happens to produce the same output via a Node-only import" on this
-      // runtime, where both are available. Doubles as the portability
-      // regression guard: fails if any future edit reintroduces a `node:`
-      // import anywhere in this edge-safe package.
       const fs = await import('node:fs');
       const path = await import('node:path');
       const srcDir = path.join(import.meta.dirname, '..');
@@ -598,10 +553,6 @@ describe('@nextrush/request-id', () => {
       expect(sourceFiles.length).toBeGreaterThan(0);
     });
   });
-
-  // ============================================================================
-  // Production Hardening Tests
-  // ============================================================================
 
   describe('production hardening', () => {
     describe('header name validation', () => {
@@ -661,7 +612,6 @@ describe('@nextrush/request-id', () => {
 
         await middleware(ctx);
 
-        // Should still have a valid UUID from fallback
         expect(ctx.state.requestId).toMatch(
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
         );
@@ -673,7 +623,6 @@ describe('@nextrush/request-id', () => {
 
         await middleware(ctx);
 
-        // Should still have a valid UUID from fallback
         expect(ctx.state.requestId).toMatch(
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
         );

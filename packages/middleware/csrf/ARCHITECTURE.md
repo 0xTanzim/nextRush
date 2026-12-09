@@ -261,11 +261,11 @@ The following are part of the package architecture. They do not change without a
 
 | Decision | Chosen | Trade-off accepted | Reference |
 | -------- | ------ | ------------------- | --------- |
-| Origin source of truth | `Origin` header against an explicit allowlist | Requires the application to enumerate `allowedOrigins`; no automatic same-origin inference | `openspec/changes/harden-security-boundaries/tasks.md` §5.4–5.5 |
-| Session binding default | Required decision (`getSessionIdentifier` or `sessionBinding: 'none'`) | A caller with no session layer yet must explicitly opt into the weaker mode, rather than getting it silently | tasks.md §5.6 |
-| `excludePaths` wildcard depth | `/*` exactly one segment, `/**` any depth | Two distinct wildcards to learn instead of one greedy pattern | tasks.md §5.9 |
-| `excludePaths` canonicalization precondition | Matches against `ctx.path` as published today | Full correctness of the exact-boundary contract is contingent on the router's canonicalization work landing (tracked cross-workstream dependency, not yet merged at time of writing) | tasks.md §5.9 note; `report/security-review-remediation-index.md` SEC-15 row |
-| Query-string token fallback | Removed from the default extractor | A caller who genuinely needs it must opt in via a custom `getTokenFromRequest` | tasks.md §5.10 |
+| Origin source of truth | `Origin` header against an explicit allowlist | Requires the application to enumerate `allowedOrigins`; no automatic same-origin inference | `openspec/specs/security-boundaries/spec.md` (origin + session-binding requirements) |
+| Session binding default | Required decision (`getSessionIdentifier` or `sessionBinding: 'none'`) | A caller with no session layer yet must explicitly opt into the weaker mode, rather than getting it silently | `openspec/specs/security-boundaries/spec.md` (CSRF session binding) |
+| `excludePaths` wildcard depth | `/*` exactly one segment, `/**` any depth | Two distinct wildcards to learn instead of one greedy pattern | `openspec/specs/security-boundaries/spec.md` |
+| `excludePaths` canonicalization precondition | Matches against `ctx.path` as published today | Full correctness of the exact-boundary contract is contingent on the router's canonicalization work landing (tracked cross-workstream dependency, not yet merged at time of writing) | `openspec/specs/security-boundaries/spec.md`; `report/security-review-remediation-index.md` SEC-15 row |
+| Query-string token fallback | Removed from the default extractor | A caller who genuinely needs it must opt in via a custom `getTokenFromRequest` | `openspec/specs/security-boundaries/spec.md` |
 
 ## Rejected alternatives
 
@@ -307,7 +307,7 @@ extraction) → future: `@nextrush/session` integration once that package exists
 
 ## Contributor notes
 
-Before changing this package, read: `openspec/changes/harden-security-boundaries/tasks.md` §5,
+Before changing this package, read: `openspec/specs/security-boundaries/spec.md`,
 `report/security-review-remediation-index.md` (SEC-03, SEC-04, SEC-05, SEC-06, SEC-15, SEC-19
 rows), and the `csrf-hardening.test.ts` suite — each `describe` block maps to one numbered task.
 
@@ -325,6 +325,6 @@ Before changing this package, confirm:
 ## References & see also
 
 - **README (how to use it):** [`./README.md`](./README.md)
-- **Governing task list:** [`openspec/changes/harden-security-boundaries/tasks.md`](../../../openspec/changes/harden-security-boundaries/tasks.md) §5
+- **Governing security spec:** [`openspec/specs/security-boundaries/spec.md`](../../../openspec/specs/security-boundaries/spec.md)
 - **Remediation index:** [`report/security-review-remediation-index.md`](../../../report/security-review-remediation-index.md)
 - **Benchmarks:** N/A — not a benchmarked package

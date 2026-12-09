@@ -3,5 +3,5 @@
   "icon": "Blocks",
   "defaultOpen": false,
   "description": "Decorators, dependency injection, modules, guards, interceptors, filters, and lifecycle hooks for nextrush/class.",
-  "pages": ["index", "decorators", "controllers", "modules", "di", "di-container", "di-errors"]
+  "pages": ["index", "decorators", "controllers", "modules", "di", "di-container", "di-errors", "cls", "inspect"]
 }

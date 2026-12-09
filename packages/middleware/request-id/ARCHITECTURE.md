@@ -30,7 +30,7 @@
 
 - ✗ Forwarding the ID to downstream HTTP calls → the application's own handler code does this (see the README's Common tasks)
 - ✗ Structured logging or attaching a logger to `ctx` → [`@nextrush/logger`](../logger)
-- ✗ Response-time measurement → [`@nextrush/timer`](../timer)
+- ✗ Response-time measurement → `@nextrush/telemetry` (`responseTime()` / `serverTiming()`)
 - ✗ The middleware execution engine (`compose`, `ctx.next()`) → `@nextrush/core`
 
 ## Non-goals
@@ -311,7 +311,7 @@ Before changing this package, confirm:
 ## References & see also
 
 - **README (how to use it):** [`./README.md`](./README.md)
-- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Security boundary reference:** `.kiro/steering/project-rules.instructions.md` §4 (header handling, no header-injection vectors)
 - **Related package:** [`@nextrush/logger`](../logger) — shares the same default header name (`x-request-id`) for correlating log lines
 - **Documentation site:** [nextRush docs](https://0xtanzim.github.io/nextRush/docs)

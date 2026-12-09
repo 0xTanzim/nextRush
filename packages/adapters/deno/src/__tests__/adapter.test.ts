@@ -1,11 +1,3 @@
-/**
- * @nextrush/adapter-deno - Adapter behavior tests
- *
- * Regression guards for:
- *  - F-02: headers set via ctx.set() survive an implicit/empty (and 404) response.
- *  - F-08: a timeout returns 504 and aborts ctx.signal.
- */
-
 import { createApp } from '@nextrush/core';
 import { ServerStartError } from '@nextrush/runtime';
 import { describe, expect, it } from 'vitest';
@@ -67,7 +59,6 @@ describe('deno adapter — runtime guarding and ergonomics', () => {
   it('throws ServerStartError with ERR_RUNTIME_NOT_DETECTED when serve() is called in non-Deno runtime', async () => {
     const originalDeno = (globalThis as unknown as { Deno?: unknown }).Deno;
     try {
-      // Ensure Deno is absent in the test execution environment
       delete (globalThis as unknown as { Deno?: unknown }).Deno;
 
       const app = createApp();
@@ -95,7 +86,6 @@ describe('deno adapter — runtime guarding and ergonomics', () => {
     });
     const handler = createHandler(app, { timeout: 0 });
 
-    // Call with ONLY the request argument (no dummy info object)
     const res = await handler(new Request('http://localhost/'));
     expect(res.status).toBe(200);
     const body = await res.json();

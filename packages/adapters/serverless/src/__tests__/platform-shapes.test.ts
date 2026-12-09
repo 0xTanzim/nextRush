@@ -1,10 +1,3 @@
-/**
- * @nextrush/adapter-serverless - Platform shapes assignability (RFC-027 P0).
- *
- * Compile-time only: asserts hand-written, SDK-shaped objects are structurally
- * assignable to the platform interfaces without importing the real SDKs.
- */
-
 import { describe, expect, it } from 'vitest';
 import type {
   AzureHttpRequestLike,

@@ -1,34 +1,9 @@
-/**
- * @nextrush/helmet - Security Headers Middleware
- *
- * Enterprise-grade security headers middleware for NextRush v4.
- * Sets comprehensive HTTP headers following OWASP recommendations.
- *
- * @security Features:
- * - Content Security Policy with nonce support
- * - HSTS with preload validation
- * - Permissions-Policy with type-safe features
- * - Input validation and sanitization
- * - Header injection prevention
- *
- * @packageDocumentation
- */
-
-// ============================================================================
-// Core Middleware
-// ============================================================================
-
 export { helmet } from './middleware.js';
 export default helmet;
 import { helmet } from './middleware.js';
 
-// ============================================================================
-// Presets
-// ============================================================================
-
 export {
   apiHelmet,
-  // Individual header middleware
   contentSecurityPolicy,
   devHelmet,
   hidePoweredBy,
@@ -37,17 +12,11 @@ export {
   noSniff,
   referrerPolicy,
   staticHelmet,
-  // Security presets
   strictHelmet,
 } from './presets.js';
 
-// ============================================================================
-// Builders
-// ============================================================================
-
 export {
   analyzeCsp,
-  // CSP
   buildCspHeader,
   buildCspWithNonce,
   createCspBuilder,
@@ -55,16 +24,11 @@ export {
 } from './csp.js';
 
 export {
-  // Permissions-Policy
   buildPermissionsPolicyHeader,
   createPermissionsPolicyBuilder,
   PermissionsPolicyBuilder,
   restrictivePermissionsPolicy,
 } from './permissions.js';
-
-// ============================================================================
-// Nonce Utilities
-// ============================================================================
 
 export {
   createNoncedScript,
@@ -75,10 +39,6 @@ export {
   generateNonce,
   validateNonce,
 } from './nonce.js';
-
-// ============================================================================
-// Validation
-// ============================================================================
 
 export {
   analyzeCspSecurity,
@@ -96,10 +56,6 @@ export {
 
 export type { HstsValidationResult } from './validation.js';
 
-// ============================================================================
-// Constants
-// ============================================================================
-
 export {
   BOOLEAN_CSP_DIRECTIVES,
   DEFAULT_CSP_DIRECTIVES,
@@ -112,38 +68,25 @@ export {
   VALID_CSP_DIRECTIVES,
 } from './constants.js';
 
-// ============================================================================
-// Types
-// ============================================================================
-
 export type {
-  // Clear Site Data
   ClearSiteDataValue,
   ContentSecurityPolicyDirectives,
   ContentSecurityPolicyOptions,
-  // Cross-Origin
   CrossOriginEmbedderPolicyValue,
   CrossOriginOpenerPolicyValue,
   CrossOriginResourcePolicyValue,
   CspDirectiveName,
   CspSandboxValue,
-  // CSP
   CspSourceValue,
   CspWithNonceOptions,
-  // Context
   HelmetContext,
   HelmetMiddleware,
-  // Main Options
   HelmetOptions,
-  // Re-exports
   Middleware,
   NonceProvider,
   PermissionsPolicyAllowlist,
   PermissionsPolicyDirectives,
-  // Permissions
   PermissionsPolicyFeature,
-  // Referrer
   ReferrerPolicyValue,
-  // HSTS
   StrictTransportSecurityOptions,
 } from './types.js';

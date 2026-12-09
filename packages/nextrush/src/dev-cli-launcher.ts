@@ -1,16 +1,3 @@
-/**
- * Thin launcher for the `nextrush` meta-package's `bin`.
- *
- * `@nextrush/dev` is an optional dev-time toolkit, not a runtime dependency of `nextrush`
- * (docs/RFC/framework-composition/020-framework-composition-integrity.md §21; ADR-0013). This
- * launcher resolves it on demand: when present it delegates to its CLI transparently; when absent
- * it prints an actionable, package-manager-aware install message and exits non-zero, instead of the
- * shell's raw "command not found". All logic lives inside the exported functions — importing this
- * module has no side effect, so it never executes at install time.
- *
- * @see docs/adr/ADR-0013-nextrush-cli-launcher-discoverability.md
- */
-
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -26,10 +13,8 @@ export interface DevCliModule {
   readonly cli: (argv?: string[]) => Promise<void> | void;
 }
 
-/** Package managers whose install command the launcher can name precisely; `null` = inconclusive. */
 export type LauncherPackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
 
-/** Injectable seams — the defaults hit the real module loader / environment; tests substitute them. */
 export interface DevCliLauncherDeps {
   readonly importDevCli?: () => Promise<DevCliModule>;
   readonly detectPackageManager?: () => LauncherPackageManager | null;
@@ -47,17 +32,11 @@ export interface DevCliLauncherDeps {
 
 const MISSING_DEV_TOOLKIT_PATTERN = /Cannot find (?:module|package) ['"]@nextrush\/dev['"]/;
 
-/**
- * True only when the error is specifically "@nextrush/dev is not installed" — not when
- * `@nextrush/dev` is present but one of ITS OWN dependencies is missing (whose message names that
- * other specifier, even though the `@nextrush/dev` path may appear in the "imported from" clause).
- */
 export function isMissingDevToolkitError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
   return MISSING_DEV_TOOLKIT_PATTERN.test(message);
 }
 
-/** The exact `-D`/`-d` install command for a package manager (design D4). */
 export function installCommand(pm: LauncherPackageManager | null): string {
   switch (pm) {
     case 'pnpm':
@@ -69,23 +48,15 @@ export function installCommand(pm: LauncherPackageManager | null): string {
     case 'npm':
       return 'npm install -D @nextrush/dev';
     default:
-      // Inconclusive detection → package-manager-agnostic phrasing (design D4 fallback).
       return 'install @nextrush/dev as a dev dependency (e.g. `npm install -D @nextrush/dev`)';
   }
 }
 
-/** The `<prefix> nextrush …` invocation to suggest re-running, matching the invoking package manager. */
 function runHint(pm: LauncherPackageManager | null, attemptedArgv: readonly string[]): string {
   const prefix = pm === 'npm' ? 'npx' : (pm ?? '');
   return [prefix, 'nextrush', ...attemptedArgv].filter(Boolean).join(' ');
 }
 
-/**
- * The actionable message shown when the toolkit is absent: brands `@nextrush/dev` as the
- * Development Toolkit, gives the exact install command for the detected package manager, a one-line
- * description of what it provides, and a "then run" hint reflecting the command the user attempted
- * (fed.md Option 1).
- */
 export function buildMissingToolkitMessage(
   pm: LauncherPackageManager | null,
   attemptedArgv: readonly string[] = []
@@ -106,7 +77,6 @@ export function buildMissingToolkitMessage(
   return lines.join('\n');
 }
 
-/** Reads the invoking package manager from `npm_config_user_agent`; `null` when inconclusive. */
 function detectPackageManagerFromEnv(): LauncherPackageManager | null {
   const userAgent = process.env.npm_config_user_agent ?? '';
   if (userAgent.startsWith('pnpm')) return 'pnpm';
@@ -153,18 +123,6 @@ function defaultWriteError(message: string): void {
   process.stderr.write(`${message}\n`);
 }
 
-/**
- * Resolve `@nextrush/dev`'s CLI and delegate; on the specific "toolkit not installed" case, print
- * an actionable message and return a non-zero exit code. Any other error propagates unchanged.
- *
- * On the success path the launcher AWAITS the delegated `cli()` — the returned promise settles only
- * once the command's async work is complete (dev server exited, build finished). The launcher's own
- * `0` therefore never races the bin's `process.exit(0)` against in-flight work (issue #40).
- *
- * @param argv - The CLI arguments (`process.argv.slice(2)`), passed through to the delegate.
- * @param deps - Injectable seams for testing; defaults use the real loader and environment.
- * @returns The exit code the launcher itself controls (non-zero when the toolkit is absent).
- */
 export async function runDevCliLauncher(argv: string[], deps: DevCliLauncherDeps = {}): Promise<number> {
   const baseDir = deps.baseDir ?? process.cwd();
   const importDevCli = deps.importDevCli ?? (() => importDevCliModule(baseDir));

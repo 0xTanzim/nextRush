@@ -1,16 +1,5 @@
-/**
- * @nextrush/express-bridge - Express-shaped cookie serializer
- *
- * Express `res.cookie` has different units and defaults from NextRush's
- * `ctx.cookies.set`, so the bridge serializes cookies itself rather than
- * passing Express option objects through. No `cookie` npm dependency.
- *
- * @packageDocumentation
- */
-
 import { UnsupportedExpressApiError } from './errors';
 
-/** Express/`cookie`-style options accepted by the bridge's `res.cookie`. */
 export interface ExpressCookieOptions {
   domain?: string;
   path?: string;

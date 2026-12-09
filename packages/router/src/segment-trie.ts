@@ -1,195 +1,221 @@
-/**
- * @nextrush/router - Segment Trie Node
- *
- * Internal segment trie implementation for high-performance route matching.
- * Segments are split by `/` and matched one trie level per segment for O(k)
- * lookups where k is path length.
- *
- * @packageDocumentation
- * @internal
- */
-
 import type { Context, HttpMethod, Middleware, RouteHandler, RouteMetadata } from '@nextrush/types';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } from '@nextrush/types';
 import { settleHandlerReturn } from './settle';
 
-/**
- * Node type enumeration
- */
-export const enum NodeType {
-  /** Static path segment: /users */
-  STATIC = 0,
-  /** Named parameter: /:id */
-  PARAM = 1,
-  /** Wildcard: /* */
-  WILDCARD = 2,
+export const NodeType = {
+  STATIC: 0,
+  PARAM: 1,
+  WILDCARD: 2,
+} as const;
+
+export type NodeType = (typeof NodeType)[keyof typeof NodeType];
+
+export const BIT_WILDCARD = 1 << 28;
+export const BIT_DEEP = 1 << 29;
+
+export function methodToId(method: string): number {
+  switch (method) {
+    case 'GET':
+      return 0;
+    case 'POST':
+      return 1;
+    case 'PUT':
+      return 2;
+    case 'DELETE':
+      return 3;
+    case 'PATCH':
+      return 4;
+    case 'HEAD':
+      return 5;
+    case 'OPTIONS':
+      return 6;
+    case 'CONNECT':
+      return 7;
+    case 'TRACE':
+      return 8;
+    case 'QUERY':
+      return 9;
+    default:
+      return -1;
+  }
 }
 
-/**
- * Segment trie node
- */
 export interface TrieNode {
-  /** Path segment for this node */
   segment: string;
-  /** Node type */
   type: NodeType;
-  /** Static child nodes keyed by whole path segment (e.g. `users`), not the first character */
   children: Map<string, TrieNode>;
-  /** Parameter name if this is a param node */
   paramName?: string;
-  /** Handlers keyed by HTTP method */
   handlers: Map<HttpMethod, HandlerEntry>;
-  /** Wildcard child if any */
+  getEntry?: HandlerEntry;
+  postEntry?: HandlerEntry;
   wildcardChild?: TrieNode;
-  /** Parameter child if any */
   paramChild?: TrieNode;
+  depthMask?: number;
 }
 
-/**
- * Handler entry with middleware and pre-compiled executor
- */
 export interface HandlerEntry {
   handler: RouteHandler;
   middleware: Middleware[];
-  /** Pre-compiled executor for fast dispatch (no closure per request) */
   executor?: (ctx: Context) => Promise<void>;
-  /**
-   * `true` only for a `HEAD` entry derived from a `GET` registration
-   * (RFC 9110 §9.3.2). A derived entry is replaced by an explicit `HEAD`
-   * registration instead of reporting a route conflict, is absent from
-   * `getRoutes()`, and is skipped when copying routes into a parent router —
-   * which re-derives it from the `GET` it copies.
-   */
+  directSyncHandler?: RouteHandler;
   autoHead: boolean;
-  /**
-   * Merged route metadata (from `validate()`, `endpoint()`, etc.), retained on
-   * the entry so a parent router's `copyRoutes()` can re-emit it when this
-   * route is copied by `mount()`. Registration-time state only — request
-   * dispatch never reads it. `undefined` for metadata-free routes.
-   */
   metadata?: RouteMetadata;
+  routeId: number;
+  routePattern: string;
 }
 
-/**
- * Method-nested static-route fast-path map (HP-9): the OUTER map selects an
- * inner map by HTTP method, the INNER map probes by the trailing-slash-
- * normalized path. This replaces the former `Map<"METHOD path", HandlerEntry>`
- * so a static lookup no longer builds a `` `${method} ${path}` `` key string per
- * request — it selects the inner map by `method` and probes by the raw path.
- */
 export type StaticRouteMap = Map<HttpMethod, Map<string, HandlerEntry>>;
 
-/**
- * No-op next function - reusable, zero allocation
- * Reuses the canonical resolved Promise from @nextrush/types to avoid per-call allocation
- * @internal
- */
 export const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
 
-/**
- * Compile an executor for a route handler with middleware
- * This creates the executor ONCE at registration time, not per-request
- * @internal
- */
+export function invokeRouteEntry(
+  ctx: Context,
+  entry: Pick<HandlerEntry, 'executor' | 'handler' | 'directSyncHandler'>,
+  hasOuterNext = true
+): Promise<void> {
+  if (!hasOuterNext && entry.directSyncHandler !== undefined) {
+    return invokeRouteHandler(ctx, entry.directSyncHandler, true, true);
+  }
+  return entry.executor ? entry.executor(ctx) : Promise.resolve(entry.handler(ctx, NOOP_NEXT));
+}
+
+const MULTIPLE_NEXT_MSG = 'next() called multiple times';
+
+export function rejectMultipleNext(): Promise<void> {
+  return Promise.reject(new Error(MULTIPLE_NEXT_MSG));
+}
+
+function describeThrown(value: unknown): string {
+  try {
+    return String(value);
+  } catch {
+    return 'Non-Error value thrown (not convertible to string)';
+  }
+}
+
+function wrapThrown(value: unknown): Error {
+  if (typeof value !== 'object' || value === null) {
+    return new Error(describeThrown(value), { cause: value });
+  }
+  let message: unknown;
+  let status: unknown;
+  let code: unknown;
+  try {
+    ({ message, status, code } = value as { message?: unknown; status?: unknown; code?: unknown });
+  } catch {
+    return new Error(describeThrown(value), { cause: value });
+  }
+  const error = new Error(typeof message === 'string' ? message : describeThrown(value), {
+    cause: value,
+  }) as Error & { status?: number; code?: string };
+  if (typeof status === 'number') error.status = status;
+  if (typeof code === 'string') error.code = code;
+  return error;
+}
+
+function rejectSyncError(err: unknown): Promise<void> {
+  return Promise.reject(err instanceof Error ? err : wrapThrown(err));
+}
+
+function settleNonEmptyReturn(ctx: Context, result: unknown, markSync: boolean): Promise<void> {
+  if (isThenable(result)) {
+    return Promise.resolve(result).then((value) => settleHandlerReturn(ctx, value));
+  }
+  const settled = settleHandlerReturn(ctx, result);
+  if (settled !== undefined) return settled;
+  if (markSync) {
+    (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+  }
+  return RESOLVED_PROMISE;
+}
+
+function markSettledSync(ctx: Context): Promise<void> {
+  (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+  return RESOLVED_PROMISE;
+}
+
+export function invokeRouteHandler(
+  ctx: Context,
+  handler: RouteHandler,
+  markSync: boolean,
+  skipResetNext = false
+): Promise<void> {
+  if (!skipResetNext && ctx.setNext) ctx.setNext(NOOP_NEXT);
+  try {
+    const result = handler(ctx, NOOP_NEXT) as unknown;
+    if (result === undefined || result === RESOLVED_PROMISE) {
+      return markSync ? markSettledSync(ctx) : RESOLVED_PROMISE;
+    }
+    return settleNonEmptyReturn(ctx, result, markSync);
+  } catch (err) {
+    return rejectSyncError(err);
+  }
+}
+
 export function compileExecutor(
   handler: RouteHandler,
   middleware: Middleware[]
 ): (ctx: Context) => Promise<void> {
   const len = middleware.length;
 
-  // FAST PATH: No middleware — direct handler call, no extra async frame (NF-1).
   if (len === 0) {
-    return (ctx: Context): Promise<void> => {
-      // `setNext(NOOP_NEXT)` is LOAD-BEARING, not redundant (NF-4a): it
-      // terminates the middleware chain at the handler so a handler that calls
-      // `ctx.next()` is a safe no-op and cannot leak into app-level middleware
-      // mounted AFTER the router (the general `compose` dispatch wires ctx._next
-      // to advance into that middleware before running the router).
-      if (ctx.setNext) ctx.setNext(NOOP_NEXT);
-      try {
-        const result = handler(ctx, NOOP_NEXT) as unknown;
-        if (result === undefined) {
-          // The route settled synchronously: no middleware exists (this is the
-          // len === 0 branch) and the handler left nothing pending. Record it so
-          // a Web adapter that accepts a bare `Response` can answer without a
-          // promise hop — it still only acts on this when the application
-          // guarantees no outer middleware can resume after `next()`
-          // (`Application.syncDispatchSafe`).
-          (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-          return RESOLVED_PROMISE;
-        }
-        // `Promise.resolve(...)` — NOT `x instanceof Promise ? x : RESOLVED` — so
-        // a non-Promise THENABLE return is adopted (its async work awaited), not
-        // dropped: byte-identical to the former `await handler(...)`, minus the
-        // async form's internal microtask hop. A native promise is returned as-is
-        // (`Promise.resolve(p) === p`).
-        if (isThenable(result)) {
-          return Promise.resolve(result).then((value) => settleHandlerReturn(ctx, value));
-        }
-        // RFC-050: a synchronous non-undefined return settles now. A returned
-        // `Response` needs its body read, so that settlement is async and the
-        // marker stays unset until it finishes.
-        const settled = settleHandlerReturn(ctx, result);
-        if (settled !== undefined) return settled;
-        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-        return RESOLVED_PROMISE;
-      } catch (err) {
-        // Self-contained "never throw synchronously" contract, identical to the
-        // len >= 1 branch: a sync throw becomes a rejection; a non-Error is wrapped.
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-      }
-    };
+    return (ctx: Context): Promise<void> => invokeRouteHandler(ctx, handler, true);
   }
 
-  // Middleware present: guarded recursive dispatch. This mirrors core `compose()`
-  // so per-route middleware behave identically to application middleware:
-  //  - `ctx.next()` (modern) and the `(ctx, next)` argument advance the SAME chain
-  //    (ctx.setNext is wired before each layer),
-  //  - a synchronous throw is turned into a rejected promise (proper propagation),
-  //  - calling next() more than once in a layer rejects with a clear error.
-  return (ctx: Context): Promise<void> => {
-    let index = -1;
-
-    const dispatch = (i: number): Promise<void> => {
-      if (i <= index) {
-        return Promise.reject(new Error('next() called multiple times'));
-      }
-      index = i;
-
-      if (i < len) {
-        const mw = middleware[i];
-        if (mw === undefined) return Promise.reject(new Error('middleware length mismatch'));
-        const next = (): Promise<void> => dispatch(i + 1);
-        if (ctx.setNext) ctx.setNext(next);
-        try {
-          return Promise.resolve(mw(ctx, next));
-        } catch (err) {
-          return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-        }
-      }
-
-      // Final handler. A handler calling next() is a safe no-op.
-      if (ctx.setNext) ctx.setNext(NOOP_NEXT);
+  const mws = [...middleware];
+  return function compiledRouteExecutor(ctx: Context): Promise<void> {
+    let idx = 0;
+    const runStep = (stepIdx: number): Promise<void> => {
+      if (stepIdx >= len) return invokeRouteHandler(ctx, handler, false);
+      const mw = mws[stepIdx]!;
+      if (ctx.setNext) ctx.setNext(next);
+      let res: unknown;
       try {
-        const result = handler(ctx, NOOP_NEXT) as unknown;
-        if (result === undefined) return Promise.resolve();
-        if (isThenable(result)) {
-          return Promise.resolve(result).then((value) => settleHandlerReturn(ctx, value));
-        }
-        // RFC-050: settle only the matched handler's value. Middleware returns
-        // (including `return next()`) stay ignored, so onion semantics are kept.
-        const settled = settleHandlerReturn(ctx, result);
-        return settled ?? RESOLVED_PROMISE;
+        res = mw(ctx, next);
       } catch (err) {
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+        idx = len + 1;
+        return rejectSyncError(err);
       }
+      if (res === undefined || res === RESOLVED_PROMISE) {
+        if (idx === stepIdx) idx = len + 1;
+        return RESOLVED_PROMISE;
+      }
+      if (isThenable(res)) {
+        return idx === stepIdx
+          ? Promise.resolve(res as PromiseLike<void>).then(() => {
+              if (idx === stepIdx) idx = len + 1;
+            })
+          : Promise.resolve(res as PromiseLike<void>);
+      }
+      if (idx === stepIdx) idx = len + 1;
+      return RESOLVED_PROMISE;
     };
-
-    return dispatch(0);
+    const next = (): Promise<void> => {
+      if (idx >= len) return rejectMultipleNext();
+      return runStep(++idx);
+    };
+    const result = runStep(0);
+    if (ctx.setNext === undefined) return result;
+    if (result === RESOLVED_PROMISE) {
+      ctx.setNext(rejectMultipleNext);
+      return result;
+    }
+    return sealNextAfter(result, ctx);
   };
 }
 
-/** A Promise or a non-Promise thenable — both must be awaited before settlement. */
+function sealNextAfter(pending: Promise<void>, ctx: Context): Promise<void> {
+  return pending.then(
+    () => {
+      ctx.setNext!(rejectMultipleNext);
+    },
+    (err: unknown) => {
+      ctx.setNext!(rejectMultipleNext);
+      throw err;
+    }
+  );
+}
+
 function isThenable(value: unknown): value is PromiseLike<unknown> {
   return (
     typeof value === 'object' &&
@@ -198,37 +224,30 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
-/**
- * Create a new segment trie node
- */
-export function createNode(segment: string, type: NodeType = NodeType.STATIC): TrieNode {
+export function createNode(
+  segment: string,
+  type: NodeType = NodeType.STATIC,
+  depthMask = -1
+): TrieNode {
   return {
     segment,
     type,
     children: new Map(),
     handlers: new Map(),
+    depthMask,
   };
 }
 
-/**
- * Reset a trie node to its empty state — clears children/handlers and drops the
- * param/wildcard branches. Used by `Router.reset()` for test isolation and
- * hot-reload re-registration.
- */
 export function clearNode(node: TrieNode): void {
   node.children.clear();
   node.handlers.clear();
+  node.getEntry = undefined;
+  node.postEntry = undefined;
   node.paramChild = undefined;
   node.wildcardChild = undefined;
+  node.depthMask = -1;
 }
 
-/**
- * Parse path segments
- * Splits path into segments and identifies param/wildcard types
- *
- * @param path - Route path to parse
- * @param caseSensitive - If false, lowercase static segments for case-insensitive matching
- */
 export function parseSegments(path: string, caseSensitive = true): ParsedSegment[] {
   const normalized = path.startsWith('/') ? path.slice(1) : path;
   if (normalized === '') return [];
@@ -238,19 +257,18 @@ export function parseSegments(path: string, caseSensitive = true): ParsedSegment
 
   for (const part of parts) {
     if (part.startsWith(':')) {
-      // Preserve the original parameter name case
       const paramName = part.slice(1);
       segments.push({
-        segment: part, // Preserve original case — param nodes match any segment
+        segment: part,
         type: NodeType.PARAM,
-        paramName, // Keep original case
+        paramName,
       });
     } else if (part === '*') {
       segments.push({
         segment: '*',
         type: NodeType.WILDCARD,
       });
-      break; // Wildcard must be last
+      break;
     } else {
       segments.push({
         segment: caseSensitive ? part : part.toLowerCase(),
@@ -262,9 +280,6 @@ export function parseSegments(path: string, caseSensitive = true): ParsedSegment
   return segments;
 }
 
-/**
- * Parsed segment structure
- */
 export interface ParsedSegment {
   segment: string;
   type: NodeType;

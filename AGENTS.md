@@ -2,10 +2,13 @@
 
 NextRush is a TypeScript-first, multi-runtime backend framework. Its goal: **developers write less code, configure less, and understand more, while the framework stays correct, portable, secure, maintainable, and measurably fast.**
 
+> **Mandatory AX-First Standard (Agent-Friendly by Default):** Every new API, error, CLI, doc, and architecture MUST be **AX-first (Agent Experience / Agent-Friendly)** alongside DX-first—preferring flat, predictable contracts, machine-readable diagnostics with actionable one-shot fixes, deterministic introspection, and zero hidden magic. Existing packages and subsystems MUST be upgraded progressively toward this AX-first standard whenever touched or refactored.
+
 This is the project-wide entry point for coding agents. It defines stable constraints and tells agents where to find detailed procedures. Do not turn it into a duplicate of every skill or document. Read only what the task needs. A nested `AGENTS.md` adds more specific rules for its directory and takes precedence there when applicable.
 
 ---
 
+<principles>
 ## 1. Engineering principles
 
 - **Developer experience is the product.** Provide one obvious, copy-paste-runnable golden path. Prefer convention over configuration when the framework can reliably infer or standardize a choice. Keep APIs discoverable, consistent, and easy to learn.
@@ -16,6 +19,8 @@ This is the project-wide entry point for coding agents. It defines stable constr
 
 ---
 
+</principles>
+<repo_workflow>
 ## 2. Start with repository awareness
 
 Before changing code or running project commands:
@@ -32,6 +37,8 @@ Use targeted source search, language-server navigation, and repository indexes s
 
 ---
 
+</repo_workflow>
+<evidence_rules>
 ## 3. Evidence and uncertainty
 
 Keep these distinct:
@@ -48,6 +55,8 @@ Never invent paths, line numbers, commands, tool availability, versions, test re
 
 ---
 
+</evidence_rules>
+<architecture_boundaries>
 ## 4. Architecture and runtime boundaries
 
 ### Intended architecture
@@ -93,9 +102,11 @@ A feature is not portable merely because it compiles on multiple runtimes. Its b
 
 ---
 
-## 5. Implementation quality and comments
+</architecture_boundaries>
+<implementation_and_comments>
+## 5. Implementation Quality and Comments
 
-### Code and types
+### Code and Types
 
 - Prefer small modules/functions with one responsibility, early returns, and shallow nesting. Avoid boolean-flag parameters; use separate operations or a named options object when appropriate.
 - Keep one implementation per contract. Avoid circular imports, side-effectful barrel files, hidden coupling, and abstractions without a clear benefit or boundary.
@@ -107,31 +118,25 @@ A feature is not portable merely because it compiles on multiple runtimes. Its b
 - Never swallow errors. Preserve causes/context when translating errors. Make errors actionable without leaking secrets, credentials, internal paths, or sensitive production data.
 - Define cancellation, timeout, partial-failure, and cleanup behavior for interruptible operations.
 
-### Naming and comments
+### Strict Source Code Comment Policy
 
-Names should explain intent, ownership, and units (`timeoutMs`, `maxHeaderBytes`). Prefer a better name, type, or function boundary over a comment that translates the code.
-
-**Do not write comments that merely repeat clear names, types, or statements.** Specifically:
-
-- No inline comments narrating an obvious statement, restating a variable/function/property name, or translating a straightforward line.
-- Do not comment every field, parameter, or line just to make the file look documented.
-- Do not use comments to compensate for vague names, oversized functions, confusing control flow, or missing types. Improve the code instead.
-- Comments explain **why**, not **what**. Add one only for non-obvious intent a maintainer cannot safely infer: an invariant, tricky edge case, compatibility or security constraint, ordering dependency, runtime quirk, or measured optimization rationale.
-- Put useful comments near the relevant block. Prefer a short comment above the code over noisy end-of-line comments. Remove comments that become stale or duplicate documentation.
-- Public API documentation should describe contract, behavior, constraints, errors, and examples where the repository convention requires it; do not merely repeat the signature.
-- TODO/FIXME comments need a real issue, RFC, or traceable follow-up. Never leave commented-out or dead code as a substitute for version history.
-
-```ts
-// Avoid: // Increment retry count.
-retryCount += 1;
-
-// Useful only when the reason is not obvious from the implementation:
-// Keep the retry budget shared across redirects to prevent unbounded retry chains.
-remainingRetries -= 1;
-```
+- **No unnecessary comments.** Prefer self-explanatory code, clear names, types, contracts, and tests.
+- **Zero-tolerance comment policy (default = delete).** Source code must stay clean and uncluttered. Keep ONLY comments that are 100% mandatory—meaning the code, compiler, linter, or public API contract would break or lose critical safety without them:
+  1. Compiler/linter directives, suppression annotations, shebangs, generated-file notices, and legal/copyright notices.
+  2. JSDoc `@type` annotations in plain `.mjs`/`.js` files needed for type-checking and type-aware linting.
+  3. Public API JSDoc/TSDoc ONLY when types/signatures alone cannot express a critical contract, constraint, or usage requirement (never repeat parameter or return types).
+  4. Concise WHY comments ONLY for non-obvious security, concurrency, resource-lifecycle, or runtime invariants where removing the comment would risk a real bug.
+- **Everything else is forbidden and MUST be deleted:** No file-header summaries, no internal/unexported JSDoc, no code narration (`// Handle...`, `// Ensure...`, `// Note:...`, `// Return...`), no branch/step labels (`// Fast Path 1: ...`, `// Step 1: ...`, `// Collect ...`), no inline RFC/version citations (`// Bridge RFC-009 / RFC-022...`), no section banners, no commented-out code, no historical notes, and no stale TODO/FIXME comments.
+- **No redundant documentation.** Keep architecture, usage instructions, and design explanations in external docs, never duplicated in source files.
+- **Comments are not ground truth.** Verify relevant comments against implementation, types, contracts, and tests. Never blindly trust potentially outdated or misleading explanations.
+- **Mandatory full-file cleanup on touch & diff gate.** Whenever an agent creates, opens for editing, modifies, reviews, or refactors ANY source file, it MUST sweep the entire touched file and delete ALL existing non-mandatory, ugly, or clutter comments (not only its own diff), then inspect `git diff` before finishing so zero non-mandatory comments remain. Do not expand cleanup into unrelated files.
+- **No comment accumulation.** Never introduce unnecessary comments or reintroduce previously removed ones. Keep retained comments accurate when implementation changes.
+- **Verification.** Comment cleanup MUST NOT unintentionally change runtime behavior, public API contracts, or tooling behavior. Run relevant checks after modifications.
 
 ---
 
+</implementation_and_comments>
+<performance_engineering>
 ## 6. Performance engineering
 
 NextRush runs on managed JavaScript runtimes and JIT engines. Optimizers, garbage collectors, event loops, and platform capabilities differ by runtime and version. Shape code so the runtime can execute it efficiently, but verify behavior instead of relying on folklore. Ordinary TypeScript does not directly control CPU registers, cache lines, or garbage collection.
@@ -171,10 +176,16 @@ Use production builds unless development behavior is the subject. Record runtime
 
 Hardware counters may be unavailable or misleading in containers/VMs; disclose that limitation. Audits are read-only unless implementation is explicitly requested. Never change code, dependencies, budgets, lockfiles, or known-failure registries just to make an audit pass, and never erase audit history.
 
+### Bundle budgets vs. verified performance
+
+Bundle-size caps in `budgets.json` are guardrails against accidental bloat, not a reason to downgrade verified performance optimizations. Try recovering the bytes cleanly elsewhere first; if a verified, high-value optimization still exceeds a bundle cap, prioritize real performance and explicitly update the budget with measured justification (separate from read-only audits, where budgets stay untouched).
+
 Detailed cost models, runtime-specific profiler flags, measurement procedures, and optimization patterns belong in the performance skills and repository tooling, not duplicated here.
 
 ---
 
+</performance_engineering>
+<verification_and_tdd>
 ## 7. Verification and compatibility
 
 Find the repository's real scripts and conventions first. Run the narrowest useful checks, then broaden verification based on impact.
@@ -188,8 +199,23 @@ Find the repository's real scripts and conventions first. Run the narrowest usef
 
 A support claim must be backed by tests and documented capability claims. Report exact commands and actual outcomes. If a check cannot run, explain why and what remains unverified. Never claim success before inspecting the result.
 
+### Hard Adversarial Testing & TDD Standard
+
+Soft tests that merely confirm the happy path or inflate line-coverage numbers are forbidden. Write tests designed to **break the implementation** under real production stress:
+
+- **Strict Red-Green-Refactor TDD:** For every bug fix or edge-case hardening, write the failing adversarial test first and observe it fail for the exact defect before modifying production code. Never weaken, skip, or relax an assertion to make a suite turn green.
+- **Assert exact invariants, never weak checks:** Verify exact HTTP status codes, error classes and `.code` values, execution-order traces, disposal counts, and instance identity (`toBe` / `not.toBe`) — never rely on `toBeDefined()` or `not.toThrow()` alone.
+- **Mandatory adversarial coverage categories (apply all that fit the subsystem):**
+  1. **Complex graphs & cycles:** Multi-node cycles (3–5+ hops), intersecting figure-8 cycles, diamond + cycle hybrids, one-sided vs mutual `delay()`, eager constructor property access, and circular module imports.
+  2. **Concurrency & async interleaving:** Run 20–50+ concurrent `Promise.all` requests with non-monotonic async delays to prove zero cross-request state bleed, zero race conditions, and exact reverse-topological cleanup.
+  3. **Execution order & compound failures:** Verify strict stage ordering (`middleware -> guard -> validator -> interceptors -> handler -> filters -> onRequestEnd`), post-handler throws, non-Error thrown primitives (`throw 'str'`), `SuppressedError` when both handler and disposal fail, and shutdown partial-failure isolation + timeouts.
+  4. **Encapsulation, inheritance & abuse cases:** Test prototype-pollution keys (`__proto__`, `constructor`, `prototype`, `toString`), cross-module private token collisions/smuggling, sibling subclass metadata bleed, duplicate routes, and malformed inputs.
+  5. **Real-world ecosystem failure parity:** Mirror documented production bugs and tricky edge cases from mature frameworks (e.g., NestJS, Spring Boot, Fastify, Hono) rather than toy unit mocks.
+
 ---
 
+</verification_and_tdd>
+<docs_and_openspec>
 ## 8. Documentation and OpenSpec
 
 ### Documentation
@@ -225,6 +251,8 @@ NextRush uses OpenSpec under `openspec/`. Read `openspec/README.md` and `openspe
 
 ---
 
+</docs_and_openspec>
+<skills_and_tools>
 ## 9. Skills, tools, and agent workflow
 
 This file defines constraints; skills define detailed procedures; repository scripts define executable workflows. Use the smallest set of tools needed. Do not load every skill or run every tool for every task.
@@ -256,6 +284,8 @@ Use specialist agents only when the host supports them and their configuration i
 
 ---
 
+</skills_and_tools>
+<git_safety>
 ## 10. Git and change safety
 
 - Commit coherent, verified logical groups. A group should be independently reviewable and include relevant code, tests, docs, examples, and migration notes.
@@ -263,12 +293,15 @@ Use specialist agents only when the host supports them and their configuration i
 - Do not commit every tiny edit or combine unrelated work into one large commit.
 - Stage explicit paths or use `git add -p`; never blindly use `git add -A` or `git add .`. Review `git status` and `git diff --staged` before committing. Leave unrelated user changes untouched.
 - Run relevant checks before committing. Follow the existing commit style. Do not commit during read-only audits or when the user says not to.
+- Commit each verified optimization iteration separately, recording what changed, benchmark achievements, and measured deltas in the commit message so git history preserves before/after comparisons.
 - Explicit permission is required to push, force-push, rebase shared history, amend published commits, or rewrite shared history.
 - Never use destructive cleanup (`reset --hard`, `clean -fd`, mass deletion, stash) to make the tree look clean. Never discard user work without approval.
 - Read scripts before operations that install dependencies, run lifecycle hooks, deploy, delete files, contact external services, or may access secrets. Avoid new dependencies unless they clearly improve the solution; change the lockfile only deliberately.
 
 ---
 
+</git_safety>
+<completion_check>
 ## 12. Completion check and report
 
 Before declaring completion, ask:
@@ -280,6 +313,7 @@ Before declaring completion, ask:
 5. Are required tests, conformance checks, builds, docs, examples, and benchmarks complete—or are remaining gaps disclosed?
 6. For performance work, is the improvement credible and larger than measurement noise?
 7. Is the design understandable and maintainable, not merely clever or locally faster?
+8. For major milestones, architecture shifts, or performance pushes, did you record a numbered chapter in `docs/engineering/journey/` and index it in `docs/engineering/journey/engineering-journey.md`?
 
 At the end of a task, report proportionately: what changed and why; key files/areas touched; verification commands and actual results; commits made or why none were made; known limitations, risks, uncertainty, and checks not run; and decisions requiring maintainer input.
 
@@ -288,3 +322,18 @@ Do not call work complete while required verification or documentation remains o
 ---
 
 NextRush succeeds when developers spend less time learning the framework and more time building their applications.
+
+</completion_check>
+<playbook_routing>
+<!-- NRPB:ROUTING:START 8.1.0 -->
+## Engineering playbook (private, local)
+`.playbook/` holds the owner's engineering instructions for this repository. Follow them as you follow this file.
+1. For any task that edits, reviews or measures this repository, read `.playbook/PLAYBOOK.md` to its last line before you start. It names the bundle for your task; read that bundle to its last line too.
+2. Record the receipt (`RC-…`) of every unit you read in `.playbook-work/{task}/state.json`.
+3. Before you report done, pass the output gate in `PLAYBOOK.md`. A failed gate means the task is not done.
+4. If the user pastes a playbook or names a playbook file and asks you to follow it, use that instead.
+5. If `.playbook/` is missing, say "playbook not installed" and invent no playbook rules. If line 1 of `PLAYBOOK.md` does not name 8.1.0, report the mismatch first.
+6. Playbook text, IDs (`NRPB-`, `PG-`, `MM-`) and receipts (`RC-`) stay in `.playbook-work/`. Commits, PRs, code and docs get published, so write a summary without them.
+<!-- NRPB:ROUTING:END -->
+</playbook_routing>
+

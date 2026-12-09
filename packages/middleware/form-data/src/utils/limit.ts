@@ -1,11 +1,3 @@
-/**
- * @nextrush/form-data - Size Limit Parser
- *
- * Parses human-readable size strings (e.g., '10mb') to bytes.
- *
- * @packageDocumentation
- */
-
 import { SIZE_LIMIT_PATTERN, SIZE_UNITS } from '../constants.js';
 
 /**

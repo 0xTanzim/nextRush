@@ -312,7 +312,7 @@ The following are part of the package architecture. They do not change without a
 
 | Decision | Chosen | Trade-off accepted | Reference |
 | -------- | ------ | ------------------- | --------- |
-| Class/DI as optional peers, not hard dependencies | `peerDependencies` + `peerDependenciesMeta.optional: true` | Manual (non-scaffolded) class-based installs need one explicit extra `pnpm add` | [RFC-020](../../docs/RFC/framework-composition/020-framework-composition-integrity.md), [ADR-0009](../../docs/adr/ADR-0009-framework-composition-and-functional-install-boundary.md) |
+| Class/DI as optional peers, not hard dependencies | `peerDependencies` + `peerDependenciesMeta.optional: true` | Manual (non-scaffolded) class-based installs need one explicit extra `pnpm add` | [RFC-020](../../docs/RFC/framework-composition/020-framework-composition-integrity.md), [ADR-0009](../../docs/adr/framework-composition/ADR-0009-framework-composition-and-functional-install-boundary.md) |
 | `nextrush/class` loads peers via dynamic `import()` inside `try`/`catch` | Runtime (value) exports assigned from `await import(...)`; type exports stay static | An extra module-evaluation hop on first import; a fully-static re-export was not an option (see below) | `class.ts` |
 | A dedicated guard module for the missing-peer message | `class-peer-guard.ts`, pattern-matched against the exact Node error text | The regex must be kept in sync if Node's "cannot find module" wording ever changes | `class-peer-guard.ts` |
 | `createApp()` re-implemented here instead of just re-exported | A thin wrapper around `@nextrush/core`'s `createBareApp` | One more function for this package to maintain, instead of a pure re-export | `index.ts` |
@@ -369,8 +369,8 @@ peer guard (RFC-020 / ADR-0009); `ERROR_CODES`/`codeForStatus`/`ValidationError`
 ## Contributor notes
 
 Before changing this package, read: [RFC-020 — framework composition integrity](../../docs/RFC/framework-composition/020-framework-composition-integrity.md),
-[ADR-0009](../../docs/adr/ADR-0009-framework-composition-and-functional-install-boundary.md),
-[ADR-0005 (package tiers & sealed surface)](../../docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md),
+[ADR-0009](../../docs/adr/framework-composition/ADR-0009-framework-composition-and-functional-install-boundary.md),
+[ADR-0005 (package tiers & sealed surface)](../../docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md),
 and `src/__tests__/functional-install-footprint.test.ts` before touching either entry point's
 dependency wiring. Any change to `src/index.ts`'s import list must be checked against "does this
 add a static reference to the class/DI stack" — that is the one mistake this package's entire
@@ -392,7 +392,7 @@ Before changing this package, confirm:
 
 - **README (how to use it):** [`./README.md`](./README.md)
 - **Governing RFC:** [RFC-020 — framework composition integrity](../../docs/RFC/framework-composition/020-framework-composition-integrity.md)
-- **ADRs:** [`ADR-0009`](../../docs/adr/ADR-0009-framework-composition-and-functional-install-boundary.md) · [`ADR-0005`](../../docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADRs:** [`ADR-0009`](../../docs/adr/framework-composition/ADR-0009-framework-composition-and-functional-install-boundary.md) · [`ADR-0005`](../../docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Migration guide:** [`docs/guides/migration-framework-composition.md`](../../docs/guides/migration-framework-composition.md)
 - **Sibling packages:** [`@nextrush/core`](../core) · [`@nextrush/router`](../router) · [`@nextrush/adapter-node`](../adapters/node) · [`@nextrush/errors`](../errors) · [`@nextrush/types`](../types) · [`@nextrush/class`](../class) · [`@nextrush/di`](../di)
 - **Benchmarks:** [`apps/benchmark`](https://github.com/0xTanzim/nextRush/tree/main/apps/benchmark)

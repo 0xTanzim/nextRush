@@ -69,7 +69,7 @@ sequenceDiagram
     participant Helmet as helmet middleware
     participant Cookies as cookies middleware
     participant RateLimit as rate-limit middleware
-    participant Csrf as csrf.protect
+    participant Csrf as csrf middleware
 
     App->>security: security({ csrf, ... })
     security->>Helmet: helmet(options.helmet)

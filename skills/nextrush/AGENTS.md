@@ -145,8 +145,8 @@ class UsersModule {}
 @Module({ imports: [UsersModule] })
 class AppModule {}
 
-await registerModule(app, AppModule);
-// or flat discovery: await registerControllers(app, { root: './src', prefix: '/api' });
+registerModule(app, AppModule);
+// or explicit controller list: registerControllers(app, [UsersController], { prefix: '/api' });
 ```
 
 ### Scaffold
@@ -243,7 +243,7 @@ create-nextrush
 
 @nextrush/cors @nextrush/helmet @nextrush/body-parser @nextrush/form-data
 @nextrush/validation @nextrush/rate-limit @nextrush/compression @nextrush/cookies
-@nextrush/csrf @nextrush/static @nextrush/template @nextrush/logger @nextrush/timer
+@nextrush/csrf @nextrush/static @nextrush/template @nextrush/logger @nextrush/telemetry
 @nextrush/request-id @nextrush/health @nextrush/openapi
 
 @nextrush/websocket @nextrush/events

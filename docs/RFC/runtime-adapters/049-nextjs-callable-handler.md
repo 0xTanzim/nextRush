@@ -476,7 +476,7 @@ Direct assignment stays a build/runtime error and the seven-engine defect stays 
 ## 20. References
 
 - `docs/RFC/runtime-adapters/024-adapter-nextjs.md`
-- `docs/adr/ADR-0014-adapter-nextjs-prepend-only.md`
+- `docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md`
 - Issue #60 — RFC: support callable and destructurable Next.js adapter handlers
 - `packages/adapters/nextjs/src/index.ts`, `packages/adapters/nextjs/src/boot.ts`
 - `openspec/specs/web-adapters/spec.md` — Next.js mount requirement

@@ -1,10 +1,3 @@
-/**
- * @nextrush/dev - Watch Paths Tests
- *
- * Tests for runtime-specific watch path handling in buildDevArgs.
- *
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { buildDevArgs } from '../runtime/spawn.js';
 

@@ -1,17 +1,7 @@
-/**
- * @nextrush/cookies — custom `decode` failure warning test
- *
- * When a custom `decode` function throws, the middleware retains the
- * parser-sanitized value and continues the request (unchanged behavior),
- * but now emits a once-per-process warning so the silently-degraded decode
- * is observable (previously written to the never-read
- * `ctx.state.cookieDecodeErrors` slot).
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
 import { cookies } from '../middleware';
-import { resetStateCookiesDeprecationWarning } from '../deprecation';
+import { resetCookieDecodeWarning } from '../deprecation';
 
 function createMockContext(cookieHeader: string) {
   return {
@@ -43,7 +33,7 @@ const createNext = () => vi.fn().mockResolvedValue(undefined);
 
 describe('cookies() custom decode failure warning', () => {
   beforeEach(() => {
-    resetStateCookiesDeprecationWarning();
+    resetCookieDecodeWarning();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
@@ -61,9 +51,7 @@ describe('cookies() custom decode failure warning', () => {
 
     await middleware(ctx as never, createNext());
 
-    // Value comes from parser (already sanitized) — unchanged fallback behavior.
     expect(ctx.cookies.get('name')).toBe('value');
-    // The failure is now observable via a one-time warning.
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining('custom decode threw for cookie "name"')
     );

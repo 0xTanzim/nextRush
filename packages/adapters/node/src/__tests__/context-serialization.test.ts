@@ -1,12 +1,3 @@
-/**
- * @nextrush/adapter-node - Serialize before commit
- *
- * A response method must not mark the response committed until it holds the
- * bytes it is going to write. Committing first is what turned an unserializable
- * value into a socket that hangs: the throw reached the error handler, which
- * then found the response already marked sent and wrote nothing.
- */
-
 import { describe, expect, it } from 'vitest';
 import { NodeContext } from '../context';
 import { createMockRequest, createMockResponse } from './_shared/mock-response';
@@ -16,7 +7,6 @@ function makeCtx() {
   return { ctx: new NodeContext(createMockRequest(), res), setHeader, end, writeHead };
 }
 
-/** Values `JSON.stringify` cannot represent, with the class its message must name. */
 const UNSERIALIZABLE: ReadonlyArray<[label: string, value: unknown, named: RegExp]> = [
   ['a BigInt', 10n, /BigInt/],
   ['undefined', undefined, /undefined/],
@@ -134,9 +124,6 @@ describe('NodeContext - serialize before commit', () => {
     ctx.flushResponse();
 
     expect(end).toHaveBeenCalled();
-    // The recorded body is written through in the form it was recorded: a string
-    // reaches `res.end` as a string (Node encodes it once, no intermediate
-    // array), and bytes reach it as bytes.
     const chunk = end.mock.calls[0]?.[0];
     const text =
       typeof chunk === 'string' ? chunk : new TextDecoder().decode(chunk as Uint8Array);

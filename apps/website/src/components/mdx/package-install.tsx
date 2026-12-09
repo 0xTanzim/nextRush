@@ -15,9 +15,6 @@ interface PackageInstallProps {
   dev?: string[];
 }
 
-// Order matches NextRush's supported-runtime priority (pnpm is the repo's
-// own package manager; bun/deno are first-class adapter targets) rather
-// than each tool's popularity ranking.
 const packageManagers = [
   { name: 'pnpm', icon: PnpmIcon, install: 'pnpm add', devFlag: '-D' },
   { name: 'bun', icon: BunIcon, install: 'bun add', devFlag: '-d' },
@@ -28,19 +25,6 @@ const packageManagers = [
 
 type PackageManager = (typeof packageManagers)[number]['name'];
 
-/**
- * PackageInstall - A tabbed package installer component for MDX
- *
- * @example
- * ```mdx
- * <PackageInstall packages={["@nextrush/core", "@nextrush/router"]} />
- *
- * <PackageInstall
- *   packages={["@nextrush/core"]}
- *   dev={["@nextrush/dev", "typescript"]}
- * />
- * ```
- */
 export function PackageInstall({ packages, dev = [] }: PackageInstallProps) {
   const [activeTab, setActiveTab] = useState<PackageManager>('pnpm');
   const [copied, setCopied] = useState(false);
@@ -60,7 +44,7 @@ export function PackageInstall({ packages, dev = [] }: PackageInstallProps) {
 
   return (
     <div className="my-6 rounded-xl overflow-hidden border border-[var(--bg-border)] bg-[var(--bg-card)]">
-      {/* Tabs */}
+
       <div className="flex border-b border-[var(--bg-border)]">
         {packageManagers.map((p) => {
           const Icon = p.icon;
@@ -81,7 +65,6 @@ export function PackageInstall({ packages, dev = [] }: PackageInstallProps) {
         })}
       </div>
 
-      {/* Command */}
       <div className="relative p-4 bg-zinc-900 dark:bg-[var(--bg-card)]">
         <pre className="font-mono text-sm overflow-x-auto">
           {mainCommand && (

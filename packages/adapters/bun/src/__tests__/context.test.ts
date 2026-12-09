@@ -1,17 +1,7 @@
-/**
- * @nextrush/adapter-bun - Context Tests
- *
- * Tests for BunContext using Web API Request/Response.
- * These tests run on both Bun and Node.js (via vitest).
- */
-
 import { HttpError } from '@nextrush/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BunContext, createBunContext } from '../context';
 
-/**
- * Create a mock Web Request
- */
 function createMockRequest(url: string = 'http://localhost/', init?: RequestInit): Request {
   return new Request(url, init);
 }
@@ -32,8 +22,6 @@ describe('BunContext', () => {
       expect(ctx.status).toBe(200);
       expect(ctx.params).toEqual({});
       expect(ctx.body).toBeUndefined();
-      // Runtime is dynamically detected - in vitest (Node.js) it will be 'node',
-      // when running under actual Bun it will be 'bun'
       expect(['node', 'bun', 'deno', 'edge', 'unknown']).toContain(ctx.runtime);
     });
 
@@ -163,7 +151,7 @@ describe('BunContext', () => {
     });
 
     it('should send Uint8Array response', () => {
-      const buffer = new Uint8Array([72, 101, 108, 108, 111]); // "Hello"
+      const buffer = new Uint8Array([72, 101, 108, 108, 111]);
       ctx.send(buffer);
 
       const response = ctx.getResponse();

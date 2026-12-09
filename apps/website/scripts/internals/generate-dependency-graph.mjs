@@ -1,20 +1,10 @@
 #!/usr/bin/env node
-/**
- * Generates the internal @nextrush/* dependency graph from real package.json
- * `dependencies` fields — not hand-drawn. Run: `node apps/website/scripts/internals/generate-dependency-graph.mjs`
- * from the repo root. Prints a Mermaid `graph LR` block and a Markdown edge table to stdout.
- *
- * Scope: internal @nextrush/* workspace edges only. External deps (tsyringe,
- * reflect-metadata, @clack/prompts, etc.) are listed separately per package, not as graph
- * nodes, since the graph's job is to show the internal package hierarchy.
- */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const REPO_ROOT = new URL('../../../../', import.meta.url).pathname;
 const PACKAGES_DIR = join(REPO_ROOT, 'packages');
 
-/** Recursively find every package.json under packages/, skipping node_modules/dist. */
 function findPackageJsonFiles(dir) {
   const results = [];
   for (const entry of readdirSync(dir)) {
@@ -49,7 +39,6 @@ for (const filePath of packageJsonPaths) {
   });
 }
 
-// --- Output 1: raw edge list (for verification) ---
 console.log('# Real @nextrush/* dependency edges (from package.json "dependencies")\n');
 console.log(`Scanned ${registry.size} package.json files under packages/.\n`);
 
@@ -61,12 +50,10 @@ for (const name of sortedNames) {
   console.log(`- **${name}** \`${info.version}\` → ${depStr}${extStr}`);
 }
 
-// --- Output 2: Mermaid graph LR ---
 console.log('\n## Mermaid (generated)\n');
 console.log('```mermaid');
 console.log('graph LR');
 
-/** Turn @nextrush/foo/bar into a mermaid-safe node id. */
 function nodeId(pkgName) {
   return pkgName.replace('@nextrush/', '').replace(/[/-]/g, '_');
 }
@@ -81,13 +68,12 @@ for (const name of sortedNames) {
   const info = registry.get(name);
   const fromId = nodeId(name);
   for (const dep of info.deps) {
-    if (!registry.has(dep)) continue; // dep not in this scan (e.g. peer-only, not in workspace)
+    if (!registry.has(dep)) continue;
     console.log(`    ${fromId} --> ${nodeId(dep)}`);
   }
 }
 console.log('```');
 
-// --- Output 3: edge count sanity check ---
 let edgeCount = 0;
 for (const info of registry.values()) edgeCount += info.deps.filter((d) => registry.has(d)).length;
 console.log(`\n<!-- ${registry.size} nodes, ${edgeCount} internal @nextrush/* edges -->`);

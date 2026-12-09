@@ -1,7 +1,3 @@
-/**
- * @nextrush/express-bridge — continuation state machine tests (RFC-035 §8.6)
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import type { Context } from '@nextrush/types';
 import { createContinuation } from '../continuation';
@@ -111,7 +107,6 @@ describe('continuation state machine', () => {
   it('non-thenable return is Express continuation (not failed)', async () => {
     const cont = createContinuation({ ctx: ctx(), downstream, rawRes: {} });
     cont.adoptReturn(undefined);
-    // Still idle; awaiting downstream would hang. Just assert state + unsettled.
     expect(cont.state).toBe('idle');
     let settled = false;
     void cont.promise.then(

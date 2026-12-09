@@ -28,7 +28,7 @@ describe('UniversalWebContext', () => {
       const bgPromise = Promise.resolve('done');
       ctx.waitUntil(bgPromise);
       expect(waitUntilFn).toHaveBeenCalledWith(bgPromise);
-      expect(ctx.pendingWaitUntils).toHaveLength(0); // Handled by host context
+      expect(ctx.pendingWaitUntils).toHaveLength(0);
     });
 
     it('normalizes Shape 2: Vercel Edge 2-arg (req, ctx)', () => {
@@ -67,17 +67,14 @@ describe('UniversalWebContext', () => {
       expect(ctx.env).toBeUndefined();
       expect(ctx.executionContext).toBeUndefined();
 
-      // Invariants: zero calls to server.requestIP before ctx.ip is read
       expect(ctx.path).toBe('/bun');
       expect(ctx.query).toEqual({ foo: 'bar' });
       expect(ctx.get('user-agent')).toBe('BunTest/1.0');
       expect(requestIPSpy).not.toHaveBeenCalled();
 
-      // First read triggers resolution
       expect(ctx.ip).toBe('192.168.1.100');
       expect(requestIPSpy).toHaveBeenCalledTimes(1);
 
-      // Second read returns memoized address
       expect(ctx.ip).toBe('192.168.1.100');
       expect(requestIPSpy).toHaveBeenCalledTimes(1);
     });
@@ -91,7 +88,6 @@ describe('UniversalWebContext', () => {
       expect(ctx.env).toBeUndefined();
       expect(ctx.executionContext).toBeUndefined();
       expect(ctx.ip).toBe('10.0.0.55');
-      // Second read memoized
       expect(ctx.ip).toBe('10.0.0.55');
     });
 
@@ -112,13 +108,11 @@ describe('UniversalWebContext', () => {
         headers: { 'x-forwarded-for': '192.0.2.1' },
       });
 
-      // Default proxy is false -> IP is empty string
       const ctxNoProxy = new UniversalWebContext(req);
       expect(ctxNoProxy.env).toBeUndefined();
       expect(ctxNoProxy.executionContext).toBeUndefined();
       expect(ctxNoProxy.ip).toBe('');
 
-      // When proxy trust is configured, standard headers are resolved
       const ctxWithProxy = new UniversalWebContext(req, undefined, undefined, { proxy: 1 });
       expect(ctxWithProxy.ip).toBe('192.0.2.1');
     });
@@ -216,7 +210,6 @@ describe('UniversalWebContext', () => {
       const failingPromise = Promise.reject(new Error('Background analytics failed'));
       ctx.waitUntil(failingPromise);
 
-      // drainWaitUntil should settle without throwing
       await expect(ctx.drainWaitUntil()).resolves.toBeUndefined();
     });
 
@@ -232,7 +225,6 @@ describe('UniversalWebContext', () => {
         expect.stringContaining('[nextrush/universal] ctx.waitUntil() was called, but the host environment provided no execution context.')
       );
 
-      // Subsequent call does not warn again on the same context
       ctx.waitUntil(Promise.resolve());
       expect(warnSpy).toHaveBeenCalledTimes(1);
 
@@ -266,7 +258,6 @@ describe('UniversalWebContext', () => {
         expect.stringContaining('[nextrush/universal] ctx.ip is an empty string because proxy is false')
       );
 
-      // Subsequent read does not warn again
       expect(ctx.ip).toBe('');
       expect(warnSpy).toHaveBeenCalledTimes(1);
 

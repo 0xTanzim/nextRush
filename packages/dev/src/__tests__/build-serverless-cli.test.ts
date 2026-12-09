@@ -1,10 +1,3 @@
-/**
- * @nextrush/dev - `nextrush build --serverless` integration test
- *
- * Verifies that running `nextrush build --serverless` emits companion package.json
- * and dual-entry .mjs bridge, and that findEntry() discovers .mts entrypoints.
- */
-
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -61,13 +54,11 @@ describe('nextrush build --serverless packaging artifacts', () => {
     const { code, stderr } = await runNextrushBuild(['build', '--serverless']);
     expect(code, `build exited non-zero; stderr:\n${stderr}`).toBe(0);
 
-    // Companion package.json must exist
     const pkgJsonPath = resolve(FIXTURE_DIST_DIR, 'package.json');
     expect(existsSync(pkgJsonPath)).toBe(true);
     const parsed = JSON.parse(readFileSync(pkgJsonPath, 'utf8')) as { type?: string };
     expect(parsed.type).toBe('module');
 
-    // Dual-entry .mjs bridge must exist
     const mjsBridgePath = resolve(FIXTURE_DIST_DIR, 'index.mjs');
     expect(existsSync(mjsBridgePath)).toBe(true);
     const bridgeContent = readFileSync(mjsBridgePath, 'utf8');

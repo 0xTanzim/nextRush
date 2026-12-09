@@ -4,14 +4,6 @@ import { generateProject } from '../generator.js';
 import type { ProjectOptions, Style } from '../types.js';
 import { seedAllPackageVersions } from './test-helpers.js';
 
-/**
- * Wave 5 conventions (task 6.3 — F-17, F-19).
- *
- * Asserts every style uses the SAME app-construction idiom (`createApp({ router })`, not
- * `createApp()` + a separately mounted router — two shapes for one concept), and that the
- * generated `tsconfig` no longer defaults to library-shaped `declaration`/`declarationMap`
- * for a `private: true` app.
- */
 function createOptions(overrides: Partial<ProjectOptions>): ProjectOptions {
   return {
     name: 'idiom-app',

@@ -28,7 +28,7 @@ export function QuickInstall() {
   ] as const;
 
   return (
-    /* Same canvas as hero — elevation comes from the floating install card only */
+
     <section aria-labelledby="install-first-app" className="relative bg-transparent py-14 md:py-16">
       <div className="container mx-auto px-4">
         <div className="mb-8 text-center">
@@ -107,7 +107,7 @@ export function QuickInstall() {
                   3
                 </span>
                 <span className="text-xs font-medium uppercase tracking-wide text-fd-muted-foreground">Visit</span>
-                <span className="text-[#057088] dark:text-[var(--learning-context)]">http://localhost:8080</span>
+                <span className="text-[#057088] dark:text-[var(--learning-context)]">http://localhost:3000</span>
                 <span className="text-[var(--code-punctuation)]" aria-hidden="true">
                   &rarr;
                 </span>

@@ -18,7 +18,7 @@ one function, zero request rewriting.
 | --- | --- |
 | **Package** | `@nextrush/adapter-nextjs` |
 | **Status** | Beta 🚧 |
-| **Support tier** | Public — stable surface once out of beta ([ADR-0014](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0014-adapter-nextjs-prepend-only.md)) |
+| **Support tier** | Public — stable surface once out of beta ([ADR-0014](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md)) |
 | **Included in `nextrush`?** | ✅ Yes — re-exported as `nextrush/nextjs` (optional peer, functional installs skip it) |
 | **Runtime** | Universal — Node · Bun · Deno · Cloudflare (via OpenNext) — anywhere Next.js itself runs |
 | **Requires** | Node `>=22` · Next.js `>=14.0.0` (App Router only) · TypeScript `>=5.x` |
@@ -86,12 +86,11 @@ apps registering modules, for example). `AppModule` is an ordinary `@Module` cla
 the [Next.js tutorial](/docs/getting-started/frameworks/nextjs) for the full, runnable version of this
 example:
 
-<Callout type="warn" title="Requires enabling legacy decorators in tsconfig.json">
-  `@nextrush/class` needs `experimentalDecorators` + `emitDecoratorMetadata` — Next.js's SWC
-  compiler supports both (reading them from `tsconfig.json`), but a fresh Next.js project doesn't
-  enable them by default. This class-based path has not yet been run through a real `next build`
-  in this project's own verification (unlike the plain functional path, verified against Next
-  14/15/16) — see the [tutorial's full caveat](/docs/getting-started/frameworks/nextjs) before relying on it.
+<Callout type="info" title="Zero-reflection decorators in Next.js">
+  `@nextrush/class` works with both Stage 3 decorators (TypeScript 5+ default) and legacy
+  `experimentalDecorators`, with **no `reflect-metadata` or `emitDecoratorMetadata` required**.
+  Declare constructor dependencies with `static readonly inject = [MyService] as const` or
+  `@inject(MyService)`. See the [Next.js tutorial](/docs/getting-started/frameworks/nextjs) for details.
 </Callout>
 
 ```typescript
@@ -276,6 +275,15 @@ app.use(async (ctx) => {
   [Request Paths and Dot Segments](/docs/guides/security/security#request-paths-and-dot-segments).
 </Callout>
 
+<Callout type="warn" title="App Router exports seven fixed methods (no native HTTP QUERY)">
+  Next.js App Router `route.ts` files only recognize `GET`, `POST`, `PUT`, `PATCH`, `DELETE`,
+  `HEAD`, and `OPTIONS`. Because Next.js cannot export a `QUERY` named handler,
+  `@nextrush/adapter-nextjs` intentionally omits `QUERY` (`supportsQuery: false` in the conformance
+  driver). Serve RFC 10008 `QUERY` endpoints directly from `@nextrush/adapter-node`,
+  `@nextrush/adapter-bun`, `@nextrush/adapter-deno`, `@nextrush/adapter-edge`, or
+  `@nextrush/adapter-serverless`.
+</Callout>
+
 ---
 
 ## Rejected alternatives
@@ -314,7 +322,7 @@ to the adapter serving it.
 </details>
 
 Full design history: [RFC-024](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/024-adapter-nextjs.md),
-[ADR-0014](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0014-adapter-nextjs-prepend-only.md).
+[ADR-0014](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md).
 
 ---
 

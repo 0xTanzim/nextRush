@@ -1,11 +1,3 @@
-/**
- * @nextrush/types - Cookie Capability Contract Tests (RFC-034)
- *
- * Compile-time contract: `Context.cookies` is a required, non-optional
- * `CookieCapability` with a nested `signed` sub-capability, and the moved
- * cookie data contracts typecheck from this package.
- */
-
 import { describe, expectTypeOf, it } from 'vitest';
 import type {
   CookieCapability,
@@ -36,15 +28,12 @@ describe('Cookie capability contract (type-level)', () => {
   it('Context.cookies is required and non-optional', () => {
     type CookiesMember = Context['cookies'];
     expectTypeOf<CookiesMember>().not.toBeNullable();
-    // Structural spot-check: the member carries the capability's methods.
     expectTypeOf<Context['cookies']>().toHaveProperty('get');
     expectTypeOf<Context['cookies']>().toHaveProperty('set');
     expectTypeOf<Context['cookies']>().toHaveProperty('signed');
   });
 
   it('Context.cookies is NOT part of ContextState (capability vs state)', () => {
-    // ContextState remains the open-ended record — cookies are a first-class
-    // member of Context itself, not a key of state.
     expectTypeOf<Context['cookies']>().toHaveProperty('get');
     expectTypeOf<Context['cookies']>().toHaveProperty('signed');
   });

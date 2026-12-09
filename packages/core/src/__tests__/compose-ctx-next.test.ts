@@ -1,17 +1,8 @@
-/**
- * @nextrush/core - compose() with the modern ctx.next() syntax
- *
- * The existing middleware.test.ts covers the traditional `(ctx, next)` form.
- * These tests prove `compose()` also drives the modern `(ctx) => ctx.next()`
- * form and that the two interoperate — matching the router's per-route executor.
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { compose } from '../middleware';
 import { createMockContext } from './_shared/create-mock-context';
 
-/** Mock context whose setNext stores the wired next and ctx.next() invokes it. */
 function nextAwareContext(overrides: Partial<Context> = {}): Context {
   let stored: () => Promise<void> = () => Promise.resolve();
   return createMockContext({
@@ -57,7 +48,6 @@ describe('compose: modern ctx.next() syntax', () => {
       },
       async () => {
         order.push('b');
-        // no next()
       },
       async (ctx) => {
         order.push('c');

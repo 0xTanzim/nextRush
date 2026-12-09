@@ -10,8 +10,6 @@ import {
   validateName,
 } from '../../generators/generate.js';
 
-// ─── resolveGeneratorType ────────────────────────────────────────────────
-
 describe('resolveGeneratorType', () => {
   it('resolves full type names', () => {
     expect(resolveGeneratorType('controller')).toBe('controller');
@@ -44,8 +42,6 @@ describe('resolveGeneratorType', () => {
     expect(resolveGeneratorType('model')).toBeUndefined();
   });
 });
-
-// ─── validateName ────────────────────────────────────────────────────────
 
 describe('validateName', () => {
   it('accepts lowercase names', () => {
@@ -93,8 +89,6 @@ describe('validateName', () => {
   });
 });
 
-// ─── buildFilePath ───────────────────────────────────────────────────────
-
 describe('buildFilePath', () => {
   it('builds controller file path', () => {
     const path = buildFilePath('/project', 'controller', 'user');
@@ -131,8 +125,6 @@ describe('buildFilePath', () => {
     expect(path).toBe('/project/src/controllers/user-profile.controller.ts');
   });
 });
-
-// ─── resolveOutputDirectory (module-aware placement) ────────────────────
 
 describe('resolveOutputDirectory', () => {
   let tempDir: string;
@@ -174,8 +166,6 @@ describe('resolveOutputDirectory', () => {
     expect(dir).toBe('src/modules/todos');
   });
 });
-
-// ─── generate() integration ─────────────────────────────────────────────
 
 describe('generate (filesystem)', () => {
   let tempDir: string;

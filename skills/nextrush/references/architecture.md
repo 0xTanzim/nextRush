@@ -52,7 +52,7 @@ Errors throw upward; outermost `errorHandler` maps to JSON status responses.
 | Routing | `router.get` / `app.get` | `@Controller` + `@Get` |
 | DI | none by default | `@Service` + constructor inject |
 | Registration | imperative | `registerControllers` / `registerModule` |
-| Cost | minimal deps | reflect-metadata + DI |
+| Cost | minimal deps | zero-dep `@nextrush/class` + `@nextrush/di` |
 
 Both can share one `Application` and one router (playground does).
 

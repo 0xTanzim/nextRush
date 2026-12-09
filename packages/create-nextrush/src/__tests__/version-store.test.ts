@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { getPackageRange, setPackageVersion, setVersionMap, setVersions } from '../version-store.js';
 
-/** Unit coverage for version-store.ts's public API (Wave 6 coverage gate). */
 describe('version-store', () => {
   afterEach(() => {
     setVersions({});

@@ -447,9 +447,9 @@ export class HealthController {
 Health lives at **`GET /api/health`** — the `/api` prefix comes from `registerModule`, not the
 controller decorator alone.
 
-Choosing `class-based` enables `experimentalDecorators` and `emitDecoratorMetadata` in
-`tsconfig.json`, and adds `reflect-metadata` plus `@nextrush/class` as explicit dependencies — same
-requirement as [Installation's TypeScript step](/docs/getting-started/installation#configure-typescript).
+Choosing `class-based` wires up `@nextrush/class` with zero-reflection DI (`static readonly inject`
+and WeakMap metadata) — works with Stage 3 or legacy decorators, with no `reflect-metadata` or
+`emitDecoratorMetadata` required.
 
   </Tab>
   <Tab value="Full">

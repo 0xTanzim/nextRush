@@ -4,15 +4,6 @@ import { generateProject } from '../generator.js';
 import type { ProjectOptions } from '../types.js';
 import { seedAllPackageVersions } from './test-helpers.js';
 
-/**
- * Wave 4 generated-config correctness (task 5.3 — F-07).
- *
- * Asserts `typescript`/`@types/node` in a generated `package.json` are resolved via the
- * scaffolder's own build-time-injected toolchain versions (single-sourced with
- * `create-nextrush`'s own `devDependencies`, not a hardcoded, independently-drifting
- * literal), and that `@types/node`'s major does not exceed the declared `engines.node`
- * floor (24).
- */
 function createOptions(overrides: Partial<ProjectOptions>): ProjectOptions {
   return {
     name: 'toolchain-app',

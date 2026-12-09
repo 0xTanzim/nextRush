@@ -1,0 +1,8 @@
+{
+  "categories": { "correctness": "error", "suspicious": "off", "pedantic": "off", "style": "off", "perf": "off", "restriction": "off", "nursery": "off" },
+  "plugins": [],
+  "rules": { "no-unused-vars": "error", "no-undef": "error" },
+  "env": { "node": true, "es2024": true },
+  "globals": { "Bun": "readonly", "Deno": "readonly" },
+  "ignorePatterns": ["**/node_modules/**", "**/.out/**", "**/.generated/**", "**/*.ts", "suites/alloc/params-shape-gate.mjs", "results/**", "public/**"]
+}

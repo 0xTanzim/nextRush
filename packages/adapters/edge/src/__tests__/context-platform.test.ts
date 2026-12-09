@@ -1,7 +1,3 @@
-/**
- * @nextrush/adapter-edge - ctx.platform Tests (RFC-026 P1)
- */
-
 import { resetRuntimeCache } from '@nextrush/runtime';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EdgeContext } from '../context';

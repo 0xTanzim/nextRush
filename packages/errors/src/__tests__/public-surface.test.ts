@@ -1,10 +1,3 @@
-/**
- * @nextrush/errors - Public API surface test
- *
- * Locks the exported symbol set from `src/index.ts`. If this test fails, the
- * public API has changed. Intentional changes require an explicit update to
- * the expected list below, plus a changeset for a published package.
- */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as errorsApi from '../index';
 import type { ErrorHandlerOptions } from '../index';
@@ -15,27 +8,21 @@ describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
     const actualExports = Object.keys(errorsApi).sort();
 
-    // SEALED: intentional public runtime API surface.
     const expectedRuntime = [
-      // Base classes + helper
       'HttpError',
       'NextRushError',
       'getHttpStatusMessage',
 
-      // Header validation
       'HeaderValidationError',
 
-      // Capability diagnostics
       'CapabilityNotInitializedError',
 
-      // Central error-code registry
       'ERROR_CODES',
       'GENERIC_ERROR_CODE',
       'VALIDATION_ERROR_CODE',
       'codeForStatus',
       'resolveErrorCode',
 
-      // HTTP errors — 4xx
       'BadRequestError',
       'ConflictError',
       'ExpectationFailedError',
@@ -65,7 +52,6 @@ describe('Public API surface (runtime exports)', () => {
       'UpgradeRequiredError',
       'UriTooLongError',
 
-      // HTTP errors — 5xx
       'BadGatewayError',
       'GatewayTimeoutError',
       'HttpVersionNotSupportedError',
@@ -78,7 +64,6 @@ describe('Public API surface (runtime exports)', () => {
       'ServiceUnavailableError',
       'VariantAlsoNegotiatesError',
 
-      // Validation errors
       'InvalidEmailError',
       'InvalidUrlError',
       'LengthError',
@@ -88,7 +73,6 @@ describe('Public API surface (runtime exports)', () => {
       'TypeMismatchError',
       'ValidationError',
 
-      // Factory functions
       'badGateway',
       'badRequest',
       'conflict',
@@ -106,9 +90,11 @@ describe('Public API surface (runtime exports)', () => {
       'unauthorized',
       'unprocessableEntity',
 
-      // Middleware
       'errorHandler',
       'notFoundHandler',
+      'describeThrown',
+      'toError',
+      'unwrapErrorChain',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
@@ -117,8 +103,6 @@ describe('Public API surface (runtime exports)', () => {
 
 describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
-    // Compile-time only: removing/renaming any of these in src/index.ts fails
-    // this file to type-check.
     type Surface = [HttpErrorOptions, ValidationIssue, ErrorHandlerOptions];
     expectTypeOf<Surface>().not.toBeNever();
   });

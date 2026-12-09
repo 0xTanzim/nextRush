@@ -14,6 +14,7 @@ import type { BuildOptions } from './types.js';
 import { findTypeScriptFiles, mapExtension, type TypeScriptFile } from './file-scanner.js';
 import { writeDeclarationTsconfig, resolveTscPath } from './declaration-builder.js';
 import { buildSwcTransformOptions } from './swc-transform-options.js';
+import { synthesizeStaticInject } from '../../loaders/di-static-inject.mjs';
 
 /**
  * Resolve the `npm:@swc/core@<version>` specifier from the version of
@@ -60,6 +61,10 @@ interface SwcCoreLike {
     source: string,
     options: ReturnType<typeof buildSwcTransformOptions>
   ) => Promise<{ code: string; map?: string }>;
+  parseSync: (
+    src: string,
+    opts?: import('@swc/core').ParseOptions
+  ) => import('@swc/core').Module;
 }
 
 export async function buildWithDeno(entry: string, outDir: string, options: BuildOptions): Promise<void> {
@@ -80,11 +85,9 @@ export async function buildWithDeno(entry: string, outDir: string, options: Buil
     const minify = options.minify ?? false;
     const decoratorMetadata = options.decoratorMetadata ?? true;
 
-    // Find all TypeScript files
     const files = await findTypeScriptFiles(cwd, entry);
     log(`Found ${String(files.length)} TypeScript file(s)`);
 
-    // Ensure output directory exists
     const fs = await getNodeFsPromises();
     const path = await getNodePath();
     const outPath = resolvePath(cwd, outDir);
@@ -93,7 +96,6 @@ export async function buildWithDeno(entry: string, outDir: string, options: Buil
     // Get source directory from entry to strip from output paths
     const srcDir = path.dirname(resolvePath(cwd, entry));
 
-    // Try to use @swc/core via npm: specifier
     try {
       // The specifier version comes from the actually-installed @swc/core (see
       // resolveSwcNpmSpecifier); the variable specifier keeps it opaque to the
@@ -111,16 +113,18 @@ export async function buildWithDeno(entry: string, outDir: string, options: Buil
         const outExt = mapExtension(file.ext);
         const outFile = path.join(outPath, relativePath).replace(/\.\w+$/, outExt);
 
-        // Ensure output directory exists
         await fs.mkdir(path.dirname(outFile), { recursive: true });
 
-        // Read source
         const source = await fs.readFile(file.path, 'utf-8');
+        const synthesized = synthesizeStaticInject(source, file.path, swc);
+        if (synthesized.diagnostics.length > 0) {
+          throw new Error(synthesized.diagnostics.map((d) => d.message).join('\n'));
+        }
 
         // Transform with SWC — options come from the shared helper (task 3.2) so this
         // path and swc-builder.ts's cannot silently diverge again.
         const result = await swc.transform(
-          source,
+          synthesized.code,
           buildSwcTransformOptions(file.path, file.ext === '.tsx', {
             target,
             decoratorMetadata,
@@ -129,10 +133,8 @@ export async function buildWithDeno(entry: string, outDir: string, options: Buil
           })
         );
 
-        // Write output
         await fs.writeFile(outFile, result.code);
 
-        // Write sourcemap
         if (sourcemap && result.map) {
           await fs.writeFile(`${outFile}.map`, result.map);
         }
@@ -145,7 +147,6 @@ export async function buildWithDeno(entry: string, outDir: string, options: Buil
 
       success(`Built ${String(files.length)} file(s) to ${outDir}/`);
 
-      // Generate declaration files
       await generateDeclarationsWithDeno(cwd, outDir, srcDir, files, Deno);
 
       return;
@@ -181,7 +182,6 @@ export async function buildWithDenoNative(
     const entryPath = resolvePath(cwd, entry);
     const outPath = resolvePath(cwd, outDir);
 
-    // Ensure output directory exists
     await globalWithDeno.Deno.mkdir(outPath, { recursive: true });
 
     warn('Copying TypeScript source directly (Deno runs TS natively)');
@@ -192,11 +192,27 @@ export async function buildWithDenoNative(
     const srcDir = path.dirname(entryPath);
     const files = await findTypeScriptFiles(cwd, entry);
 
+    const swcSpec = await resolveSwcNpmSpecifier();
+    const swc = (await import(swcSpec).catch(() =>
+      import('@swc/core').catch(() => undefined),
+    )) as unknown as {
+      parseSync: (src: string, opts?: import('@swc/core').ParseOptions) => import('@swc/core').Module;
+    } | undefined;
+
     for (const file of files) {
       const relativePath = path.relative(srcDir, file.path);
       const outFile = path.join(outPath, relativePath);
       await fs.mkdir(path.dirname(outFile), { recursive: true });
-      await fs.copyFile(file.path, outFile);
+      if (swc) {
+        const source = await fs.readFile(file.path, 'utf-8');
+        const synthesized = synthesizeStaticInject(source, file.path, swc);
+        if (synthesized.diagnostics.length > 0) {
+          throw new Error(synthesized.diagnostics.map((d) => d.message).join('\n'));
+        }
+        await fs.writeFile(outFile, synthesized.code);
+      } else {
+        await fs.copyFile(file.path, outFile);
+      }
     }
 
     success(`Copied ${String(files.length)} TypeScript file(s) to ${outDir}/`);

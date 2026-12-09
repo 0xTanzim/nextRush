@@ -6,7 +6,7 @@ const adapterSource = readFileSync(new URL('../adapter.ts', import.meta.url), 'u
 
 describe('Node adapter settle turns', () => {
   it('uses the runtime export instead of a local copy', () => {
-    expect(SETTLE_TURNS).toBe(4);
+    expect(SETTLE_TURNS).toBe(12);
     expect(adapterSource).not.toMatch(/const SETTLE_TURNS\s*=\s*\d/);
     expect(adapterSource).toMatch(/SETTLE_TURNS/);
   });

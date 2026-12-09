@@ -1,11 +1,3 @@
-/**
- * @nextrush/static - Boot-time security audit contribution (task 8.1/8.2)
- *
- * `serveStatic()` tags its returned middleware with a {@link SECURITY_AUDIT}
- * check so `Application.ready()` warns, in production, when `dotfiles: 'allow'`
- * is configured — a legitimate choice for some apps (serving `.well-known/`),
- * so it warns rather than throws, unlike the CORS reflect+credentials case.
- */
 import { describe, expect, it } from 'vitest';
 import { SECURITY_AUDIT, type SecurityAuditCheck } from '@nextrush/types';
 import { serveStatic } from '../index';

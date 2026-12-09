@@ -114,7 +114,6 @@ export function HomeExplore() {
         </div>
       </section>
 
-      {/* Second soft band — packages as one parent surface, not floating cards on stripes */}
       <section aria-labelledby="packages" className="relative bg-surface-band py-16 md:py-20">
         <div className="container mx-auto px-4">
           <div className="mx-auto mb-8 max-w-6xl text-center lg:mb-10 lg:text-left">
@@ -130,7 +129,6 @@ export function HomeExplore() {
             </p>
           </div>
 
-          {/* One ecosystem container: category rail → package cards */}
           <div className="home-panel mx-auto max-w-6xl overflow-hidden rounded-2xl">
             <div
               className="flex flex-wrap items-center justify-center gap-x-1 gap-y-2 border-b border-[color-mix(in_srgb,var(--brand-link)_8%,var(--border-subtle))] px-4 py-3 sm:justify-start sm:gap-x-0 sm:px-6"

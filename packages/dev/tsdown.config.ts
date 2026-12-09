@@ -64,7 +64,8 @@ export default defineConfig({
       mkdirSync('dist/loaders', { recursive: true });
       copyFileSync('src/loaders/swc-loader.mjs', 'dist/loaders/swc-loader.mjs');
       copyFileSync('src/loaders/swc-hooks.mjs', 'dist/loaders/swc-hooks.mjs');
-      console.log('Copied swc-loader.mjs and swc-hooks.mjs to dist/loaders/');
+      copyFileSync('src/loaders/di-static-inject.mjs', 'dist/loaders/di-static-inject.mjs');
+      console.log('Copied swc-loader.mjs, swc-hooks.mjs, and di-static-inject.mjs to dist/loaders/');
     } catch (e) {
       console.error('Failed to copy loader files:', e);
     }

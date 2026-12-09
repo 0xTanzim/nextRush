@@ -1,14 +1,3 @@
-/**
- * @nextrush/runtime — the shared boot gate.
- *
- * @remarks
- * One boot barrier, adopted by every adapter entry point that builds a request
- * handler before the application has booted. The contract pinned here: boot runs
- * before the first dispatch, concurrent first requests share a single boot, a
- * failed boot is retryable, and a steady-state request reads an already-resolved
- * handler instead of re-entering the boot path.
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBootGate, type BootableApp } from '../boot-gate';
 
@@ -25,12 +14,6 @@ interface FakeApp {
   readonly handler: Handler;
 }
 
-/**
- * Build a structural stand-in for `Application`. The gate deliberately does not
- * depend on `@nextrush/core`, so the fake is the real contract surface: a
- * `ready()` that resolves, a `callback()` that returns the handler, and a
- * `start()`.
- */
 function makeApp(override?: (calls: Calls) => Partial<BootableApp<Handler>>): FakeApp {
   const calls: Calls = { ready: 0, start: 0 };
   const handler: Handler = async () => undefined;
@@ -195,10 +178,6 @@ describe('createBootGate — running state', () => {
 });
 
 describe('createBootGate — boot-reuse warning', () => {
-  /**
-   * The warning bookkeeping is module-level (one warning per process/isolate),
-   * so each test needs its own copy of the module to observe it.
-   */
   async function freshCreateBootGate(): Promise<typeof createBootGate> {
     vi.resetModules();
     return (await import('../boot-gate')).createBootGate;

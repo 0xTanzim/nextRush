@@ -7,18 +7,12 @@ export { fixedWindow, FixedWindowAlgorithm } from './fixed-window';
 export { slidingWindow, SlidingWindowAlgorithm } from './sliding-window';
 export { tokenBucket, TokenBucketAlgorithm } from './token-bucket';
 
-/**
- * Map of algorithm names to implementations
- */
 export const algorithms: Record<RateLimitAlgorithm, Algorithm> = {
   'token-bucket': tokenBucket,
   'sliding-window': slidingWindow,
   'fixed-window': fixedWindow,
 };
 
-/**
- * Get algorithm by name
- */
 export function getAlgorithm(name: RateLimitAlgorithm): Algorithm {
   const algo = algorithms[name];
   if (!algo) {

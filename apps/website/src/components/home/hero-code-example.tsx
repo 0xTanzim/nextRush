@@ -2,10 +2,6 @@
 
 import { CopyButton } from '@/components/copy-button';
 
-/**
- * Docs-style proof — compact, request→response story.
- * Explicit architecture (createRouter + app.route). Idiomatic API is app.route, not app.use.
- */
 const codeExample = `import { createApp, createRouter, listen } from "nextrush";
 
 const app = createApp();
@@ -14,7 +10,6 @@ users.get("/", (ctx) => ctx.json({ message: "Hello NextRush!" }));
 app.route("/users", users);
 await listen(app, 8080);`;
 
-/** Soft docs highlighting — slightly less “IDE neon” than full token saturation. */
 const soft = {
   kw: 'text-[color-mix(in_srgb,var(--code-keyword)_88%,transparent)]',
   fn: 'text-[color-mix(in_srgb,var(--code-function)_88%,transparent)]',
@@ -79,15 +74,14 @@ const highlightedCode = (
   </>
 );
 
-/** Shared horizontal padding so header / code / footer share one left edge. */
 const PAD = 'px-4 sm:px-5';
 
 export function HeroCodeExample() {
   return (
     <div className="w-full animate-fade-up animate-delay-500">
-      {/* Brand tether: 2px left edge in --brand-link — not traffic lights, not success-orange */}
+
       <div className="group relative overflow-hidden rounded-[12px] border border-black/[0.08] border-l-2 border-l-[var(--brand-link)] bg-[var(--code-bg)] shadow-[0_12px_36px_-12px_rgba(0,0,0,0.22)] dark:border-white/[0.08] dark:border-l-[var(--brand-link)] dark:shadow-[0_12px_40px_-12px_rgba(0,0,0,0.55)]">
-        {/* Header: name semibold · TypeScript is quiet metadata */}
+
         <div className={`flex items-center justify-between gap-3 border-b border-black/[0.08] bg-[var(--code-bg-header)] py-1.5 dark:border-white/[0.08] ${PAD}`}>
           <div className="min-w-0 text-left">
             <p className="text-sm font-semibold leading-snug tracking-tight text-fd-foreground">
@@ -102,13 +96,11 @@ export function HeroCodeExample() {
           </span>
         </div>
 
-        {/* Code — +1px type scale, same left edge as header */}
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- tabindex=0 keeps the scrollable region keyboard-operable (WCAG 2.1.1); removing it would strand overflow content for keyboard users */}
         <pre className={`overflow-x-auto py-2 text-left leading-[1.5] sm:py-2.5 ${PAD}`} tabIndex={0}>
           <code className="text-sm font-mono">{highlightedCode}</code>
         </pre>
 
-        {/* Output = the request the example serves — completes the story */}
         <div
           className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-black/[0.08] bg-[var(--code-bg-header)] py-1.5 font-mono text-sm dark:border-white/[0.08] ${PAD}`}
           aria-label="Example response"

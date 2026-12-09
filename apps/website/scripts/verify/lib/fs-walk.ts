@@ -1,14 +1,6 @@
-/**
- * Filesystem walking utilities for the docs verification harness.
- *
- * Kept dependency-free (Node built-ins only) so the harness has no extra
- * install step beyond what apps/website already has (tsx is a root devDependency).
- */
-
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-/** Recursively collect all files matching `extension` under `dir`. */
 export function findFiles(dir: string, extension: string): string[] {
   const out: string[] = [];
   let entries: string[];
@@ -32,12 +24,10 @@ export function findFiles(dir: string, extension: string): string[] {
 
 export interface MdxDoc {
   absolutePath: string;
-  /** Path relative to content/docs, e.g. "concepts/context.mdx" */
   relativePath: string;
   raw: string;
 }
 
-/** Read every .mdx file under `contentRoot` (content/docs). */
 export function readMdxDocs(contentRoot: string): MdxDoc[] {
   return findFiles(contentRoot, '.mdx').map((absolutePath) => ({
     absolutePath,
@@ -46,14 +36,12 @@ export function readMdxDocs(contentRoot: string): MdxDoc[] {
   }));
 }
 
-/** Extract fenced code blocks of the given languages, with their starting line number (1-based). */
 export function extractCodeBlocks(
   raw: string,
   languages: readonly string[]
 ): Array<{ lang: string; code: string; startLine: number }> {
   const blocks: Array<{ lang: string; code: string; startLine: number }> = [];
   const langPattern = languages.join('|');
-  // Matches ```lang [meta] \n ... \n ``` — meta (e.g. title="x") is ignored.
   const re = new RegExp('```(' + langPattern + ')[^\\n]*\\n([\\s\\S]*?)```', 'g');
   let match: RegExpExecArray | null;
   while ((match = re.exec(raw)) !== null) {
@@ -63,7 +51,6 @@ export function extractCodeBlocks(
   return blocks;
 }
 
-/** Strip fenced code blocks and inline code from prose (used by lint checks). */
 export function stripCode(raw: string): string {
   return raw.replace(/```[\s\S]*?```/g, '').replace(/`[^`]+`/g, '');
 }

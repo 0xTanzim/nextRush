@@ -1,14 +1,3 @@
-/**
- * @nextrush/dev - Deno Permissions Tests
- *
- * Tests for configurable Deno permissions in `buildDevArgs`.
- *
- * Per spec `dev-deno-permissions` (D1): configured permissions are merged into the
- * default `--allow-net --allow-read --allow-env` set, deduplicated, and NEVER replace
- * it. The default set is unchanged when nothing is configured.
- *
- */
-
 import { describe, expect, it } from 'vitest';
 import { buildDevArgs, validateDenoPermissions } from '../runtime/spawn.js';
 
@@ -43,11 +32,9 @@ describe('buildDevArgs - Deno Permissions', () => {
     it('should merge a configured extra permission with the defaults', () => {
       const result = buildDevArgs('deno', 'src/index.ts', [], false, undefined, ['--allow-write']);
 
-      // Defaults must still be present — extend, not replace.
       expect(result.args).toContain('--allow-net');
       expect(result.args).toContain('--allow-read');
       expect(result.args).toContain('--allow-env');
-      // Plus the configured extra permission.
       expect(result.args).toContain('--allow-write');
     });
 
@@ -100,7 +87,6 @@ describe('buildDevArgs - Deno Permissions', () => {
 
       expect(result.args).toContain('--allow-ffi');
       expect(result.args).toContain('--allow-write=./dist');
-      // Defaults are still present.
       expect(result.args).toContain('--allow-net');
     });
 

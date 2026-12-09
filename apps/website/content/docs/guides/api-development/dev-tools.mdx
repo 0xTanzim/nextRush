@@ -1,20 +1,20 @@
 ---
 title: Dev Tools
-description: Set up the NextRush CLI for development with hot reload and production builds with decorator metadata
+description: Set up the NextRush CLI for development with hot reload, production builds, and DI graph inspection
 keywords: [api, dev, development, guides, nextrush, tools]
 ---
 
-Modern bundlers like esbuild and tsx strip decorator metadata that dependency injection needs. The `@nextrush/dev` CLI provides a hot-reloading dev server and a production build pipeline that preserves this metadata using SWC.
+The `@nextrush/dev` CLI provides a hot-reloading dev server, a production build pipeline, and deterministic DI graph inspection (`nextrush inspect`). NextRush DI uses zero-reflection WeakMap metadata and `static readonly inject` — it works with Stage 3 or legacy decorators without `reflect-metadata` or `emitDecoratorMetadata`, and `@nextrush/dev` can synthesize `static readonly inject` automatically during `nextrush dev` and `nextrush build`.
 
 ## What You Will Build
 
-A development workflow with a hot-reloading dev server and a production build that compiles TypeScript with SWC, preserving decorator metadata for DI.
+A development workflow with a hot-reloading dev server, a production build, and CI-ready DI graph inspection.
 
 ## Prerequisites
 
 - Node.js 24+, Bun, or Deno installed
 - An existing NextRush project (or a `src/index.ts` entry file)
-- `tsconfig.json` — for **class-based** code (`nextrush/class`, DI), enable `experimentalDecorators` and `emitDecoratorMetadata` (the **`class-based`** / **`full`** scaffolds do this automatically). **Functional** scaffolds omit them on purpose because route handlers do not use decorators.
+- `tsconfig.json` — works with standard Stage 3 decorators or `experimentalDecorators: true`; **no `emitDecoratorMetadata` or `reflect-metadata` required** for DI.
 
 ## Installation
 
@@ -54,7 +54,7 @@ A development workflow with a hot-reloading dev server and a production build th
     nextrush build
     ```
 
-    Compiles TypeScript with SWC, emitting decorator metadata that DI containers require.
+    Compiles TypeScript with SWC, outputting clean ESM bundles (and optionally synthesizing `static readonly inject` for constructor parameters).
 
   </Step>
 </Steps>
@@ -132,12 +132,25 @@ The CLI detects your runtime and adapts automatically:
 | Bun     | `bun --watch` (native)      | `Bun.build()` (native) | Emitted natively       |
 | Deno    | `deno run --watch` (native) | `npm:@swc/core`        | Emitted natively       |
 
-<Callout type="info" title="Startup tsconfig validation">
-  `nextrush dev` checks `tsconfig.json` when you use TypeScript + SWC. If **only one** of
-  `experimentalDecorators` / `emitDecoratorMetadata` is set to `true`, it warns so DI and
-  decorators do not half-fail. If **both** are omitted (typical **functional** scaffold), it stays
-  quiet — you are not using decorator metadata yet.
+<Callout type="info" title="Startup tsconfig check">
+  NextRush DI does not require `emitDecoratorMetadata` or `reflect-metadata` — both Stage 3 and legacy
+  `experimentalDecorators` work cleanly with `static readonly inject` or `@inject()`.
 </Callout>
+
+## Graph Inspection (`nextrush inspect`)
+
+Inspect your compiled DI graph, module visibility, per-route allocation plans, and system checks (`NR_CHECK_*`) without starting an HTTP server:
+
+```bash
+nextrush inspect [entry] [--json | --mermaid | --check | --strict]
+```
+
+- `--json`: Deterministic JSON output for CI or AI agents
+- `--mermaid`: Mermaid `flowchart TD` diagram of modules, providers, and routes
+- `--check`: Highlight boot warnings (dead providers, scope bubbling, unwired lifecycle hooks)
+- `--strict`: Exit with code `1` if any check emits a warning
+
+The entry file can export a `RegisteredApplication`, a zero-arg factory, or a bare `@Module()` class (which `nextrush inspect` auto-bootstraps into an ephemeral app and shuts down cleanly). See the [Introspection & CLI Reference](/docs/reference/class/inspect).
 
 ## Entry File Detection
 
@@ -189,11 +202,9 @@ You should see:
   Watching: imported files (auto)
 ```
 
-<Callout type="warn">
-  If you see "TypeInfo not known for X" at runtime while using `nextrush/class`, set both
-  `experimentalDecorators` and `emitDecoratorMetadata` to `true` in `tsconfig.json`. Import
-  `nextrush/class` (or your entry that loads it) so `reflect-metadata` runs — the `nextrush/class`
-  entry applies it for you.
+<Callout type="info">
+  If a constructor dependency cannot be resolved at boot, declare `static readonly inject = [DepA] as const`
+  or `@inject(DepA)` on the class — no `reflect-metadata` or `emitDecoratorMetadata` is needed.
 </Callout>
 
 ## Programmatic API

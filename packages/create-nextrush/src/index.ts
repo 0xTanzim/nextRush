@@ -23,12 +23,10 @@ import {
 import type { ParsedArgs, Runtime } from './types.js';
 import { setVersionMap } from './version-store.js';
 
-/** Resolves the package-manager provenance for display in the completion output (F-09). */
 function resolvePackageManagerSource(args: ParsedArgs, runtime: Runtime): PackageManagerSource {
   return resolvePackageManagerWithSource(runtime, args.packageManager).source;
 }
 
-/** Checks the running Node.js version against the framework floor (fixes F-05). */
 function assertSupportedNodeVersion(): void {
   const [majorStr] = process.versions.node.split('.');
   const major = Number(majorStr);
@@ -41,7 +39,6 @@ function assertSupportedNodeVersion(): void {
   }
 }
 
-/** Runs a captured command; on failure prints stderr + the exact manual retry command (fixes F-03). */
 function runCaptured(
   argv: readonly [string, ...string[]],
   cwd: string,
@@ -83,11 +80,6 @@ async function main(): Promise<void> {
 
   if (!args.json) p.intro('create-nextrush');
 
-  // Version probing is gated on install: a --no-install offline scaffold never uses the
-  // resolved ranges for anything but display, so skip the network round-trip entirely
-  // (fixes F-18 — Doherty Threshold: no dead wait when nothing will be installed).
-  // `--offline` (design decision 4) skips probes even when install is on; every emitted
-  // range then comes from the embedded fallback map and the result states so.
   const { versions, offline } = await resolveVersions(getAllPossiblePackageNames(), {
     offline: args.offline,
   });
@@ -144,7 +136,6 @@ async function main(): Promise<void> {
   });
 }
 
-/** Shared: warn and confirm before scaffolding into a non-empty directory. */
 async function confirmNonEmptyTargetOrExit(input: {
   directoryLabel: string;
   targetDir: string;
@@ -162,7 +153,6 @@ async function confirmNonEmptyTargetOrExit(input: {
 
   if (nonInteractive) {
     throw new CliInputError({
-      // Stable automation code (ADR-0024): machine-readable, never auto-overwrites.
       code: 'TARGET_DIRECTORY_NOT_EMPTY',
       message: `Target directory "${directoryLabel}" is not empty.`,
       remediation:
@@ -181,7 +171,6 @@ async function confirmNonEmptyTargetOrExit(input: {
   }
 }
 
-/** Shared tail: git init, dependency install, and the final "Next steps" note. */
 function finishScaffold(input: {
   targetDir: string;
   directory: string;
@@ -197,8 +186,6 @@ function finishScaffold(input: {
     input;
   const s = p.spinner();
 
-  // Provenance (F-09): state how the package manager was chosen so machine and human
-  // readers alike can tell `--pm` from an environment guess.
   console.log(`\nUsing ${packageManager} package manager (${pmSource}).\n`);
 
   if (git) {
@@ -222,9 +209,6 @@ function finishScaffold(input: {
 
   let installSkipped = false;
   if (install) {
-    // Local runtime preflight (F-08): before an install/run, a selected bun/deno runtime
-    // must be on PATH or we give actionable guidance; `--skip-runtime-check` opts out for
-    // remote/container targets.
     if (!skipRuntimeCheck) {
       const preflight = preflightRuntimeBinary(runtime);
       if (!preflight.ok && preflight.guidance) {

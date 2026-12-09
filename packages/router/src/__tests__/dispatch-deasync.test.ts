@@ -1,40 +1,12 @@
-/**
- * @nextrush/router — Dispatch de-async regression contract (NF-1)
- *
- * Executable contract for OpenSpec change
- * `hot-path-dispatch-deasync-and-lazy-state`. The router's primary dispatch
- * middleware (`createRoutesMiddleware`, dispatch.ts) and the no-middleware
- * (`len === 0`) compiled executor (`compileExecutor`, segment-trie.ts) forward
- * the route's promise directly instead of crossing an extra `async` frame,
- * while preserving every observable dispatch semantic.
- *
- * Two kinds of tests:
- *  - STRUCTURAL PROBES (RED before the change): the de-async is proven by
- *    PROMISE IDENTITY — a non-`async` `createRoutesMiddleware` returns the exact
- *    promise its executor returned, and a non-`async` `len === 0` executor
- *    returns a native handler promise unwrapped (`Promise.resolve(p) === p`).
- *    An `async` wrapper necessarily allocates a NEW promise, so these fail
- *    against the current code and pass only once the frames are removed.
- *  - BEHAVIOR CONTRACTS (guarding a *correct* de-async): sync-throw → reject,
- *    async/returned-promise rejection propagation, thenable adoption (RED
- *    against a naive `instanceof Promise` de-async that would drop it),
- *    non-`Error` wrapping, the 404 → `next()` fall-through, the load-bearing
- *    `setNext(NOOP_NEXT)` chain termination (RED against a de-async that drops
- *    the guard), and the untouched `len >= 1` chain.
- */
-
 import type { Context, RouteHandler } from '@nextrush/types';
 import { compose } from '@nextrush/core';
 import { describe, expect, it, vi } from 'vitest';
 import { createRoutesMiddleware } from '../dispatch';
+import { createNode, type HandlerEntry, type StaticRouteMap } from '../segment-trie';
+import { createRouterState, resolveRouterOptions } from '../state';
 import { compileExecutor } from '../segment-trie';
 import { createRouter, type Router } from '../router';
 
-/**
- * Context mock whose setNext/next behave like a real adapter context:
- * setNext stores the wired next; ctx.next() invokes it. Mirrors the helper in
- * middleware-pipeline.test.ts so dispatch behavior is exercised realistically.
- */
 function createCtx(overrides: Partial<Context> = {}): Context {
   let stored: () => Promise<void> = () => Promise.resolve();
   return {
@@ -65,33 +37,34 @@ function createCtx(overrides: Partial<Context> = {}): Context {
 const run = (router: Router, ctx: Context): Promise<void> =>
   router.routes()(ctx, async () => {});
 
-/** Settle a promise into its resolution or rejection reason without throwing. */
 const settle = (p: Promise<unknown>): Promise<unknown> => p.then((v) => v, (e) => e);
 
 describe('NF-1 §2.1: dispatch forwards without an extra async frame', () => {
   it('createRoutesMiddleware returns the executor promise directly (identity)', () => {
     const sentinel = Promise.resolve();
-    const match = () => ({
-      params: {},
+    const entry: HandlerEntry = {
       middleware: [],
       executor: () => sentinel,
       handler: (() => {}) as RouteHandler,
-    });
-    const mw = createRoutesMiddleware(match as never);
+      autoHead: false,
+    };
+    const staticRoutes: StaticRouteMap = new Map();
+    const state = createRouterState(
+      createNode(''),
+      resolveRouterOptions({}),
+      staticRoutes,
+      [],
+      []
+    );
+    state.staticGet?.set('/', entry);
+    const mw = createRoutesMiddleware(false, false, staticRoutes, state);
 
     const returned = mw(createCtx());
 
-    // An `async` wrapper allocates a new promise; a direct forward returns the
-    // very promise the executor produced.
     expect(returned).toBe(sentinel);
   });
 
   it('the len === 0 executor settles a handler promise and returns a promise', async () => {
-    // RFC-050: a promise-returning handler must be observed so its resolved
-    // value can settle the response, which necessarily returns a derived
-    // promise. The de-async guarantee that survives is the synchronous one —
-    // a `void` handler returns the canonical RESOLVED_PROMISE (asserted in
-    // executor-settled-sync.test.ts) — and dispatch still forwards identity.
     const rows = [{ id: 1 }];
     const p = Promise.resolve(rows as unknown as void);
     const json = vi.fn();
@@ -136,7 +109,6 @@ describe('NF-1 §2.2: a synchronous throw becomes a rejected promise', () => {
       throw new Error('kaboom');
     }) as RouteHandler);
 
-    // compose wraps the router like the app does; the rejection must surface.
     const stack = compose([router.routes()]);
     await expect(stack(createCtx({ path: '/error' }), async () => {})).rejects.toThrow('kaboom');
   });
@@ -172,8 +144,6 @@ describe('NF-1 §2.4: a thenable handler return is adopted (not dropped)', () =>
 
     await exec(createCtx());
 
-    // A naive `x instanceof Promise ? x : RESOLVED` de-async would drop the
-    // thenable and resolve immediately, leaving this false.
     expect(sideEffectRan).toBe(true);
   });
 });
@@ -202,7 +172,6 @@ describe('NF-1 §2.6: a miss sets 404 and forwards next()', () => {
     router.get('/users', ((ctx: Context) => ctx.json([])) as RouteHandler);
 
     const ctx = createCtx({ method: 'POST', path: '/users' });
-    // routes() sets 404 + forwards next; allowedMethods() (as next) turns it into 405.
     await router.routes()(ctx, () => router.allowedMethods()(ctx, async () => {}));
 
     expect(ctx.status).toBe(405);
@@ -224,7 +193,7 @@ describe('NF-1 §2.7: setNext(NOOP_NEXT) terminates the chain at the handler', (
     const router = createRouter();
     let handlerNextResolved = false;
     router.get('/', (async (ctx: Context) => {
-      await ctx.next(); // must be a safe no-op, NOT advance into appMw
+      await ctx.next();
       handlerNextResolved = true;
     }) as RouteHandler);
 
@@ -232,10 +201,6 @@ describe('NF-1 §2.7: setNext(NOOP_NEXT) terminates the chain at the handler', (
       await next();
     });
 
-    // General compose dispatch: middleware mounted AFTER the router. compose
-    // wires ctx._next to advance into appMw before running the router; the
-    // executor's setNext(NOOP_NEXT) must overwrite that so the handler's
-    // ctx.next() cannot leak into appMw.
     const stack = compose([router.routes(), appMw]);
     await stack(createCtx(), async () => {});
 

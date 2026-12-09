@@ -1,13 +1,3 @@
-/**
- * @nextrush/core - Specialized Middleware Composition Fast Paths
- *
- * Dedicated fast-path runners for zero, single, and two-middleware stacks.
- * Unrolls dispatch recursions and dynamic indexing while strictly preserving
- * every Koa-style observable invariant and error contract.
- *
- * @packageDocumentation
- */
-
 import {
   DISPATCH_SETTLED_SYNC,
   RESOLVED_PROMISE as RESOLVED,
@@ -16,257 +6,236 @@ import {
   type Middleware,
   type Next,
 } from '@nextrush/types';
+import { toError } from './error-handler';
 import type { ComposedMiddleware } from './middleware';
 
-/**
- * Rejection message shared across all composition paths.
- * Asserted by downstream tests and contracts.
- */
 export const MULTIPLE_NEXT_MESSAGE = 'next() called multiple times';
 
-/**
- * Emit the double-response warning for the middleware at `index`.
- */
-export function emitDoubleResponseWarning(index: number): void {
-  console.warn(
-    `[nextrush] Middleware at index ${String(index)} called next() after the response was already committed. ` +
-      'Downstream middleware may attempt to write to an already-finished response. ' +
-      'Either await next() to delegate downstream, or send a response without calling next().'
+export function rejectMultipleNext(): Promise<void> {
+  return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
+}
+
+export function rejectSyncError(err: unknown): Promise<void> {
+  return Promise.reject(toError(err));
+}
+
+function checkDoubleResponse(warn: boolean, ctx: Context, index: number): void {
+  if (warn && ctx.responded) {
+    emitDoubleResponseWarning(index);
+  }
+}
+
+export function invokeEntryStep(mw: Middleware, ctx: Context, nextFn: Next): Promise<void> {
+  if (ctx.setNext !== undefined) {
+    ctx.setNext(nextFn);
+  }
+  try {
+    const result = mw(ctx, nextFn);
+    return result === RESOLVED || result === undefined ? RESOLVED : Promise.resolve(result);
+  } catch (err: unknown) {
+    return rejectSyncError(err);
+  }
+}
+
+function finishUnrolledChain(ctx: Context, next?: Next): Promise<void> {
+  if (!next) {
+    (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+    return RESOLVED;
+  }
+  return next();
+}
+
+function awaitSpentNext(promise: Promise<void>, ctx: Context): Promise<void> {
+  return promise.then(
+    (v) => {
+      ctx.setNext!(rejectMultipleNext);
+      return v;
+    },
+    (err: unknown) => {
+      ctx.setNext!(rejectMultipleNext);
+      throw err;
+    }
   );
 }
 
-/**
- * Fast-path runner for zero middleware.
- */
-export function createEmptyMiddlewareRunner(): ComposedMiddleware {
-  return function composedEmpty(ctx: Context, next?: Next): Promise<void> {
-    if (!next) {
-      (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+export function invokeTerminalStep(mw: Middleware, ctx: Context): Promise<void> {
+  try {
+    const result = (mw as (ctx: Context, next?: Next) => Promise<void> | void)(ctx, undefined);
+    if (result === RESOLVED || result === undefined) {
       return RESOLVED;
     }
-    return next();
+    return Promise.resolve(result);
+  } catch (err: unknown) {
+    return rejectSyncError(err);
+  }
+}
+
+export function invokeUnrolledStep(
+  mw: Middleware,
+  ctx: Context,
+  stepNext: Next | undefined,
+  spendOnSettle: boolean
+): Promise<void> {
+  const hasSetNext = ctx.setNext !== undefined;
+  if (hasSetNext && stepNext !== undefined) {
+    ctx.setNext!(stepNext);
+  }
+  const spend = hasSetNext && spendOnSettle;
+  try {
+    const result = (mw as (ctx: Context, next?: Next) => Promise<void> | void)(ctx, stepNext);
+    if (result === RESOLVED || result === undefined) {
+      if (spend) ctx.setNext!(rejectMultipleNext);
+      return RESOLVED;
+    }
+    const promise = Promise.resolve(result);
+    return spend ? awaitSpentNext(promise, ctx) : promise;
+  } catch (err: unknown) {
+    if (spend) ctx.setNext!(rejectMultipleNext);
+    return rejectSyncError(err);
+  }
+}
+
+export function emitDoubleResponseWarning(index: number): void {
+  console.warn(
+    `[nextrush] Middleware at index ${String(index)} called next() after the response was already committed.`
+  );
+}
+
+export function createEmptyMiddlewareRunner(): ComposedMiddleware {
+  return function composedEmpty(ctx: Context, next?: Next): Promise<void> {
+    return finishUnrolledChain(ctx, next);
   };
 }
 
-/**
- * Fast-path runner for exactly one middleware.
- *
- * Avoids allocating the recursive `dispatch` closure and the per-call index
- * comparison of the general path while preserving every observable semantic:
- *   - Per-invocation double-call protection (`called`);
- *   - The same guarded thunk passed as `next` and wired to `ctx.setNext`;
- *   - Double-response warning when enabled;
- *   - Synchronous throw conversion to `Promise.reject`.
- */
 export function createSingleMiddlewareRunner(
   only: Middleware,
-  warnDoubleResponse: boolean
+  warnDoubleResponse: boolean,
+  terminalLast = false
 ): ComposedMiddleware {
+  if (terminalLast) {
+    return function composedSingleTerminal(ctx: Context, next?: Next): Promise<void> {
+      if (next === undefined) {
+        return invokeTerminalStep(only, ctx);
+      }
+      let called = false;
+
+      const nextFn = (): Promise<void> => {
+        if (called) {
+          return rejectMultipleNext();
+        }
+        called = true;
+        checkDoubleResponse(warnDoubleResponse, ctx, 0);
+        return finishUnrolledChain(ctx, next);
+      };
+
+      return invokeEntryStep(only, ctx, nextFn);
+    };
+  }
+
   return function composedSingle(ctx: Context, next?: Next): Promise<void> {
-    let called = false; // PER-INVOCATION guard
+    let called = false;
 
     const nextFn = (): Promise<void> => {
       if (called) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
+        return rejectMultipleNext();
       }
       called = true;
-      if (warnDoubleResponse && ctx.responded) {
-        emitDoubleResponseWarning(0);
-      }
-      if (!next) {
-        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-        return RESOLVED;
-      }
-      return next();
+      checkDoubleResponse(warnDoubleResponse, ctx, 0);
+      return finishUnrolledChain(ctx, next);
     };
 
-    if (ctx.setNext) {
-      ctx.setNext(nextFn);
-    }
-
-    try {
-      const result = only(ctx, nextFn);
-      return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
-    } catch (err: unknown) {
-      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-    }
+    return invokeEntryStep(only, ctx, nextFn);
   };
 }
 
-/**
- * Fast-path runner for exactly two middleware.
- *
- * Unrolls recursive `dispatch` into two direct call frames while preserving:
- *   - Per-invocation double-call protection (`called0`/`called1`);
- *   - Per-invocation double-response warning per index;
- *   - `ctx.setNext` wiring per middleware with proper restoration on unwinding;
- *   - Synchronous throw conversion to `Promise.reject`.
- */
 export function createTwoMiddlewareRunner(
   first: Middleware,
   second: Middleware,
-  warnDoubleResponse: boolean
+  warnDoubleResponse: boolean,
+  terminalLast = false
 ): ComposedMiddleware {
-  return function composedTwo(ctx: Context, next?: Next): Promise<void> {
-    let called0 = false;
-    let called1 = false;
+  if (terminalLast) {
+    return function composedTwoTerminal(ctx: Context): Promise<void> {
+      let called = false;
 
-    const next1 = (): Promise<void> => {
-      if (called1) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
-      }
-      called1 = true;
-      if (warnDoubleResponse && ctx.responded) {
-        emitDoubleResponseWarning(1);
-      }
-      if (!next) {
-        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-        return RESOLVED;
-      }
-      return next();
+      const next0 = (): Promise<void> => {
+        if (called) {
+          return rejectMultipleNext();
+        }
+        called = true;
+        checkDoubleResponse(warnDoubleResponse, ctx, 0);
+        return invokeTerminalStep(second, ctx);
+      };
+
+      return invokeEntryStep(first, ctx, next0);
     };
+  }
+
+  return function composedTwo(ctx: Context, next?: Next): Promise<void> {
+    let calledMask = 0;
 
     const next0 = (): Promise<void> => {
-      if (called0) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
+      if ((calledMask & 1) !== 0) {
+        return rejectMultipleNext();
       }
-      called0 = true;
-      if (warnDoubleResponse && ctx.responded) {
-        emitDoubleResponseWarning(0);
-      }
-      if (ctx.setNext) {
-        ctx.setNext(next1);
-      }
-      try {
-        const result = second(ctx, next1);
-        if (result === undefined || result === RESOLVED) {
-          if (ctx.setNext) {
-            ctx.setNext(next0);
-          }
-          return RESOLVED;
+      calledMask |= 1;
+      checkDoubleResponse(warnDoubleResponse, ctx, 0);
+      const next1 = (): Promise<void> => {
+        if ((calledMask & 2) !== 0) {
+          return rejectMultipleNext();
         }
-        return Promise.resolve(result);
-      } catch (err: unknown) {
-        if (ctx.setNext) {
-          ctx.setNext(next0);
-        }
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-      }
+        calledMask |= 2;
+        checkDoubleResponse(warnDoubleResponse, ctx, 1);
+        return finishUnrolledChain(ctx, next);
+      };
+      return invokeUnrolledStep(second, ctx, next1, true);
     };
 
-    if (ctx.setNext) {
-      ctx.setNext(next0);
-    }
-
-    try {
-      const result = first(ctx, next0);
-      return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
-    } catch (err: unknown) {
-      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-    }
+    return invokeEntryStep(first, ctx, next0);
   };
 }
 
-/**
- * Fast-path runner for exactly three middleware.
- *
- * Unrolls recursive `dispatch` into three direct call frames while preserving:
- *   - Per-invocation double-call protection (`called0`/`called1`/`called2`);
- *   - Per-invocation double-response warning per index;
- *   - `ctx.setNext` wiring per middleware with proper restoration on unwinding;
- *   - Synchronous throw conversion to `Promise.reject`.
- */
 export function createThreeMiddlewareRunner(
   first: Middleware,
   second: Middleware,
   third: Middleware,
-  warnDoubleResponse: boolean
+  warnDoubleResponse: boolean,
+  terminalLast = false
 ): ComposedMiddleware {
   return function composedThree(ctx: Context, next?: Next): Promise<void> {
-    let called0 = false;
-    let called1 = false;
-    let called2 = false;
-
-    const next2 = (): Promise<void> => {
-      if (called2) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
-      }
-      called2 = true;
-      if (warnDoubleResponse && ctx.responded) {
-        emitDoubleResponseWarning(2);
-      }
-      if (!next) {
-        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-        return RESOLVED;
-      }
-      return next();
-    };
-
-    const next1 = (): Promise<void> => {
-      if (called1) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
-      }
-      called1 = true;
-      if (warnDoubleResponse && ctx.responded) {
-        emitDoubleResponseWarning(1);
-      }
-      if (ctx.setNext) {
-        ctx.setNext(next2);
-      }
-      try {
-        const result = third(ctx, next2);
-        if (result === undefined || result === RESOLVED) {
-          if (ctx.setNext) {
-            ctx.setNext(next1);
-          }
-          return RESOLVED;
-        }
-        return Promise.resolve(result);
-      } catch (err: unknown) {
-        if (ctx.setNext) {
-          ctx.setNext(next1);
-        }
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-      }
-    };
+    let calledMask = 0;
 
     const next0 = (): Promise<void> => {
-      if (called0) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
+      if ((calledMask & 1) !== 0) {
+        return rejectMultipleNext();
       }
-      called0 = true;
-      if (warnDoubleResponse && ctx.responded) {
-        emitDoubleResponseWarning(0);
-      }
-      if (ctx.setNext) {
-        ctx.setNext(next1);
-      }
-      try {
-        const result = second(ctx, next1);
-        if (result === undefined || result === RESOLVED) {
-          if (ctx.setNext) {
-            ctx.setNext(next0);
+      calledMask |= 1;
+      checkDoubleResponse(warnDoubleResponse, ctx, 0);
+
+      const next1 = (): Promise<void> => {
+        if ((calledMask & 2) !== 0) {
+          return rejectMultipleNext();
+        }
+        calledMask |= 2;
+        checkDoubleResponse(warnDoubleResponse, ctx, 1);
+
+        if (terminalLast && next === undefined) {
+          return invokeTerminalStep(third, ctx);
+        }
+        const next2 = (): Promise<void> => {
+          if ((calledMask & 4) !== 0) {
+            return rejectMultipleNext();
           }
-          return RESOLVED;
-        }
-        return Promise.resolve(result);
-      } catch (err: unknown) {
-        if (ctx.setNext) {
-          ctx.setNext(next0);
-        }
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-      }
+          calledMask |= 4;
+          checkDoubleResponse(warnDoubleResponse, ctx, 2);
+          return finishUnrolledChain(ctx, next);
+        };
+        return invokeUnrolledStep(third, ctx, next2, true);
+      };
+
+      return invokeUnrolledStep(second, ctx, next1, true);
     };
 
-    if (ctx.setNext) {
-      ctx.setNext(next0);
-    }
-
-    try {
-      const result = first(ctx, next0);
-      return result === undefined || result === RESOLVED ? RESOLVED : Promise.resolve(result);
-    } catch (err: unknown) {
-      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-    }
+    return invokeEntryStep(first, ctx, next0);
   };
 }

@@ -284,7 +284,7 @@ Rejected — arity is a poor discriminator and hidden detection violates "explic
 
 ## Contributor notes
 
-Before changing this package, read: [`docs/RFC/ecosystem-interop/035-express-bridge.md`](../../docs/RFC/ecosystem-interop/035-express-bridge.md), [`docs/adr/ADR-0026-public-interop-tier.md`](../../docs/adr/ADR-0026-public-interop-tier.md), and the `import-graph` test.
+Before changing this package, read: [`docs/RFC/ecosystem-interop/035-express-bridge.md`](../../../docs/RFC/ecosystem-interop/035-express-bridge.md), [`docs/adr/ecosystem-interop/ADR-0026-public-interop-tier.md`](../../../docs/adr/ecosystem-interop/ADR-0026-public-interop-tier.md), and the `import-graph` test.
 
 ## Architecture checklist
 
@@ -300,6 +300,6 @@ Before changing this package, confirm:
 ## References & see also
 
 - **README (how to use it):** [`./README.md`](./README.md)
-- **Governing RFC(s):** [`docs/RFC/ecosystem-interop/035-express-bridge.md`](../../docs/RFC/ecosystem-interop/035-express-bridge.md)
-- **ADR(s):** [`docs/adr/ADR-0026-public-interop-tier.md`](../../docs/adr/ADR-0026-public-interop-tier.md)
-- **OpenSpec capability:** [`openspec/specs/ecosystem-interop`](../../openspec/specs/ecosystem-interop)
+- **Governing RFC(s):** [`docs/RFC/ecosystem-interop/035-express-bridge.md`](../../../docs/RFC/ecosystem-interop/035-express-bridge.md)
+- **ADR(s):** [`docs/adr/ecosystem-interop/ADR-0026-public-interop-tier.md`](../../../docs/adr/ecosystem-interop/ADR-0026-public-interop-tier.md)
+- **OpenSpec capability:** [`openspec/specs/ecosystem-interop`](../../../openspec/specs/ecosystem-interop)

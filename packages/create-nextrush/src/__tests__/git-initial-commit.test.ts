@@ -4,14 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-/**
- * Wave 5 conventions (task 6.4 — F-12).
- *
- * Asserts a git-enabled scaffold leaves an INITIAL COMMIT, not merely staged files — the
- * exact sequence `index.ts::main()` performs (`git init && git add -A && git commit`).
- * Exercises the git commands directly (the same commands `index.ts` runs) since importing
- * `index.ts` triggers its module-level `main()` side effect (see `public-surface.test.ts`).
- */
 describe('a git-enabled scaffold receives an initial commit (task 6.4)', () => {
   let projectDir: string;
 

@@ -23,9 +23,19 @@
  */
 
 import type { Application } from '@nextrush/core';
+import { createFetchHandler } from '@nextrush/adapter-edge';
 import { bodyParser, type BodyParserOptions } from '@nextrush/body-parser';
 import { cookies } from '@nextrush/cookies';
-import { createRouter } from '@nextrush/router';
+import { createProfiler } from '@nextrush/profiler';
+import { acceptQuery, createRouter } from '@nextrush/router';
+import { capabilitiesFor } from '@nextrush/runtime';
+import { StreamAbortedError, runSSEStream } from '@nextrush/stream';
+import {
+  createTelemetry,
+  getTraceContext,
+  injectTraceHeaders,
+  type SpanExportRecord,
+} from '@nextrush/telemetry';
 import { registerScenario } from './scenario';
 import { expect } from '@nextrush/adapter-conformance/test-primitives';
 import { OUTGOING_RESPONSE, type RouteHandler } from '@nextrush/types';
@@ -48,7 +58,10 @@ export interface ConformanceSuiteOptions {
 }
 
 /** Request-side behaviors (audit F-01, spec rows #1-#4, #11, #16-#18). */
-export function defineRequestConformance(driver: ConformanceDriver): void {
+export function defineRequestConformance(
+  driver: ConformanceDriver,
+  options?: ConformanceSuiteOptions
+): void {
   registerScenario(driver, '#1 request line: method upper-cased; path split from query', {}, async () => {
     const res = await driver.dispatch((app) => {
       app.use((ctx) => {
@@ -315,6 +328,168 @@ export function defineRequestConformance(driver: ConformanceDriver): void {
       }
     }
   );
+
+  if (driver.supportsQuery !== false) {
+    registerScenario(driver, '#50 HTTP QUERY (RFC 10008): static and parametric routes with JSON body and query params', {}, async () => {
+      const staticRes = await driver.dispatch(
+        (app) => {
+          app.use(bodyParser(options?.bodyParser));
+          const router = createRouter();
+          router.query('/search', async (ctx) => {
+            const body = await ctx.readBody();
+            ctx.json({ method: ctx.method, body });
+          });
+          app.route('/', router);
+        },
+        {
+          method: 'QUERY',
+          path: '/search',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ filter: 'active' }),
+        }
+      );
+      expect(staticRes.status).toBe(200);
+      expect(json<{ method: string; body: unknown }>(staticRes)).toEqual({
+        method: 'QUERY',
+        body: { filter: 'active' },
+      });
+
+      const paramRes = await driver.dispatch(
+        (app) => {
+          app.use(bodyParser(options?.bodyParser));
+          const router = createRouter();
+          router.query('/tenants/:tenantId/search', async (ctx) => {
+            const body = await ctx.readBody();
+            ctx.json({
+              tenantId: ctx.params.tenantId,
+              page: ctx.query.page,
+              body,
+            });
+          });
+          app.route('/', router);
+        },
+        {
+          method: 'QUERY',
+          path: '/tenants/acme/search?page=2',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ q: 'rust' }),
+        }
+      );
+      expect(paramRes.status).toBe(200);
+      expect(json<{ tenantId: string; page: string; body: unknown }>(paramRes)).toEqual({
+        tenantId: 'acme',
+        page: '2',
+        body: { q: 'rust' },
+      });
+    });
+
+    registerScenario(driver, '#51 HTTP QUERY (RFC 10008): empty body QUERY succeeds without hanging', {}, async () => {
+      const res = await driver.dispatch(
+        (app) => {
+          app.use(bodyParser(options?.bodyParser));
+          const router = createRouter();
+          router.query('/empty-search', async (ctx) => {
+            const body = await ctx.readBody();
+            ctx.json({ ok: true, hasBody: body !== undefined });
+          });
+          app.route('/', router);
+        },
+        {
+          method: 'QUERY',
+          path: '/empty-search',
+          headers: { 'content-type': 'application/json' },
+        }
+      );
+      expect(res.status).toBe(200);
+      expect(json<{ ok: boolean; hasBody: boolean }>(res)).toEqual({
+        ok: true,
+        hasBody: false,
+      });
+    });
+
+    registerScenario(driver, '#52 HTTP QUERY (RFC 10008): 303 redirect, Content-Location, ETag, and 304 Not Modified', {}, async () => {
+      const configure = (app: Application) => {
+        const router = createRouter();
+        router.query('/redirect-search', (ctx) => {
+          ctx.redirect('/results/1', 303);
+        });
+        router.query('/cached-search', (ctx) => {
+          if (ctx.get('if-none-match') === '"q-v1"') {
+            ctx.status = 304;
+            return;
+          }
+          ctx.set('Content-Location', '/results/q-v1');
+          ctx.set('ETag', '"q-v1"');
+          ctx.json({ items: [1, 2] });
+        });
+        app.route('/', router);
+      };
+
+      const redirectRes = await driver.dispatch(configure, {
+        method: 'QUERY',
+        path: '/redirect-search',
+      });
+      expect(redirectRes.status).toBe(303);
+      expect(redirectRes.header('location')).toBe('/results/1');
+
+      const freshRes = await driver.dispatch(configure, {
+        method: 'QUERY',
+        path: '/cached-search',
+      });
+      expect(freshRes.status).toBe(200);
+      expect(freshRes.header('content-location')).toBe('/results/q-v1');
+      expect(freshRes.header('etag')).toBe('"q-v1"');
+
+      const notModRes = await driver.dispatch(configure, {
+        method: 'QUERY',
+        path: '/cached-search',
+        headers: { 'if-none-match': '"q-v1"' },
+      });
+      expect(notModRes.status).toBe(304);
+      expect(notModRes.text()).toBe('');
+    });
+
+    registerScenario(driver, '#53 HTTP QUERY (RFC 10008): OPTIONS/405 emit Allow + Accept-Query and unsupported type returns 415', {}, async () => {
+      const configure = (app: Application) => {
+        app.use(bodyParser(options?.bodyParser));
+        const router = createRouter();
+        router.query(
+          '/discover-search',
+          acceptQuery(['application/json', 'application/graphql']),
+          (ctx) => {
+            ctx.json({ ok: true });
+          }
+        );
+        app.use(router.allowedMethods());
+        app.route('/', router);
+      };
+
+      const optRes = await driver.dispatch(configure, {
+        method: 'OPTIONS',
+        path: '/discover-search',
+      });
+      expect(optRes.status).toBe(200);
+      expect(optRes.header('allow')).toContain('QUERY');
+      expect(optRes.header('accept-query')).toBe('application/json, application/graphql');
+
+      const postRes = await driver.dispatch(configure, {
+        method: 'POST',
+        path: '/discover-search',
+      });
+      expect(postRes.status).toBe(405);
+      expect(postRes.header('allow')).toContain('QUERY');
+      expect(postRes.header('accept-query')).toBe('application/json, application/graphql');
+
+      const badCtRes = await driver.dispatch(configure, {
+        method: 'QUERY',
+        path: '/discover-search',
+        headers: { 'content-type': 'text/plain' },
+        body: 'plain',
+      });
+      expect(badCtRes.status).toBe(415);
+      expect(badCtRes.header('accept-query')).toBe('application/json, application/graphql');
+    });
+  }
 }
 
 /** Response-side behaviors (audit F-01, spec rows #5-#10, #12). */
@@ -610,9 +785,13 @@ export function defineResponseConformance(
       // its own code rather than reading to a client like a server fault.
       expect(res.status).toBe(400);
       expect(res.header('content-type')).toBe('application/json');
-      expect(res.text()).toBe(
-        '{"error":"BodyParserError","message":"Invalid JSON","code":"INVALID_JSON","status":400}'
-      );
+      expect(JSON.parse(res.text())).toEqual({
+        error: 'BodyParserError',
+        message: 'Invalid JSON',
+        code: 'INVALID_JSON',
+        status: 400,
+        causeChain: [{ message: expect.any(String) as unknown, relation: 'root' }],
+      });
     }
   );
 
@@ -696,8 +875,6 @@ export function defineResponseConformance(
       expect(json<{ ok: boolean }>(res).ok).toBe(true);
     }
   );
-
-  // ---- RFC-048: per-call response status and headers ---------------------
 
   registerScenario(driver, '#48 a numeric status applies to the response', {}, async () => {
     const res = await driver.dispatch((app) => {
@@ -1229,6 +1406,247 @@ export function defineCookieConformance(driver: ConformanceDriver): void {
 }
 
 /**
+ * Observability, telemetry, and profiler capability behaviors (RFC-055, scenarios #54-#59).
+ */
+export function defineObservabilityConformance(driver: ConformanceDriver): void {
+  registerScenario(
+    driver,
+    '#54 telemetry: route-template normalization & 404 UNMATCHED cardinality',
+    {},
+    async () => {
+      const tel = createTelemetry({
+        serviceName: 'conformance-54',
+        transport: { mode: 'inline' },
+      });
+
+      const configure = (app: Application): void => {
+        app.use(tel.middleware());
+        const router = createRouter();
+        router.get('/users/:id', (ctx) => {
+          ctx.json({ id: ctx.params.id });
+        });
+        app.use(router.routes());
+      };
+
+      const r1 = await driver.dispatch(configure, { path: '/users/101' });
+      const r2 = await driver.dispatch(configure, { path: '/users/202' });
+      const r3 = await driver.dispatch(configure, { path: '/missing-alpha' });
+      const r4 = await driver.dispatch(configure, { path: '/missing-beta' });
+
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      expect(r3.status).toBe(404);
+      expect(r4.status).toBe(404);
+
+      const snap = tel.snapshot();
+      const matched = snap.routes.filter((r) => r.routePattern === '/users/:id');
+      const unmatched = snap.routes.filter((r) => r.routePattern === 'UNMATCHED');
+      expect(matched.reduce((sum, r) => sum + r.count, 0)).toBe(2);
+      expect(unmatched.reduce((sum, r) => sum + r.count, 0)).toBe(2);
+      expect(snap.routes.some((r) => r.routePattern === '/users/101')).toBe(false);
+      expect(snap.routes.some((r) => r.routePattern === '/missing-alpha')).toBe(false);
+      await tel.shutdown();
+    }
+  );
+
+  registerScenario(
+    driver,
+    '#55 telemetry: aborted stream resets inFlight === 0',
+    {},
+    async () => {
+      const tel = createTelemetry({
+        serviceName: 'conformance-55',
+        transport: { mode: 'inline' },
+      });
+
+      const res = await driver.dispatch((app) => {
+        app.use(tel.middleware());
+        const router = createRouter();
+        router.get('/sse', async (ctx) => {
+          try {
+            await runSSEStream(ctx, async (sse) => {
+              await sse.write({ data: 'first' });
+              throw new StreamAbortedError();
+            });
+          } catch (err) {
+            if (!(err instanceof StreamAbortedError)) throw err;
+          }
+        });
+        app.use(router.routes());
+      }, { path: '/sse' });
+
+      expect(res.status).toBe(200);
+      expect(tel.snapshot().inFlight).toBe(0);
+      await tel.shutdown();
+    }
+  );
+
+  registerScenario(
+    driver,
+    '#56 telemetry: fail-closed baggage & sensitive header redaction',
+    {},
+    async () => {
+      const spans: SpanExportRecord[] = [];
+      const tel = createTelemetry({
+        serviceName: 'conformance-56',
+        transport: { mode: 'inline' },
+        sampling: { ratio: 1.0 },
+        sinks: [{ onSpan: (span) => spans.push(span) }],
+      });
+
+      const res = await driver.dispatch(
+        (app) => {
+          app.use(tel.middleware());
+          app.use((ctx) => {
+            const tc = getTraceContext(ctx);
+            ctx.json({
+              hasBaggage: tc?.baggage !== undefined && tc.baggage.size > 0,
+            });
+          });
+        },
+        {
+          path: '/redact',
+          headers: {
+            baggage: 'secret=top-secret,userId=42',
+            authorization: 'Bearer super-secret-token',
+            cookie: 'session=abc123',
+            'x-api-key': 'key-999',
+          },
+        }
+      );
+
+      expect(res.status).toBe(200);
+      expect(json<{ hasBaggage: boolean }>(res).hasBaggage).toBe(false);
+
+      await tel.flush();
+      expect(spans.length).toBeGreaterThanOrEqual(1);
+      const serialized = JSON.stringify(spans[0]);
+      expect(serialized).not.toContain('super-secret-token');
+      expect(serialized).not.toContain('session=abc123');
+      expect(serialized).not.toContain('key-999');
+      await tel.shutdown();
+    }
+  );
+
+  registerScenario(
+    driver,
+    '#57 telemetry: W3C traceparent propagation & injectTraceHeaders',
+    {},
+    async () => {
+      const incomingTraceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+      const incomingParentSpanId = '00f067aa0ba902b7';
+      const incomingTraceparent = `00-${incomingTraceId}-${incomingParentSpanId}-01`;
+
+      const tel = createTelemetry({
+        serviceName: 'conformance-57',
+        transport: { mode: 'inline' },
+        sampling: { ratio: 1.0 },
+      });
+
+      const res = await driver.dispatch(
+        (app) => {
+          app.use(tel.middleware());
+          app.use((ctx) => {
+            const tc = getTraceContext(ctx);
+            const outbound = new Headers();
+            injectTraceHeaders(outbound, ctx);
+            ctx.json({
+              traceId: tc?.traceId,
+              parentSpanId: tc?.parentSpanId,
+              sampled: tc?.sampled,
+              outboundTraceparent: outbound.get('traceparent'),
+            });
+          });
+        },
+        {
+          path: '/trace',
+          headers: {
+            traceparent: incomingTraceparent,
+          },
+        }
+      );
+
+      expect(res.status).toBe(200);
+      const body = json<{
+        traceId?: string;
+        parentSpanId?: string;
+        sampled?: boolean;
+        outboundTraceparent?: string;
+      }>(res);
+      expect(body.traceId).toBe(incomingTraceId);
+      expect(body.parentSpanId).toBe(incomingParentSpanId);
+      expect(body.sampled).toBe(true);
+      expect(body.outboundTraceparent).toMatch(
+        new RegExp(`^00-${incomingTraceId}-[0-9a-f]{16}-01$`)
+      );
+      await tel.shutdown();
+    }
+  );
+
+  registerScenario(
+    driver,
+    '#58 telemetry: waitUntil flush on Web/Edge adapters',
+    {},
+    async () => {
+      let flushedCount = 0;
+      const tel = createTelemetry({
+        serviceName: 'conformance-58',
+        transport: { mode: 'inline' },
+        sampling: { ratio: 1.0 },
+        sinks: [
+          {
+            flush: () => {
+              flushedCount += 1;
+              return Promise.resolve();
+            },
+          },
+        ],
+      });
+
+      const { createApp } = await import('@nextrush/core');
+      const app = createApp({ telemetry: tel.observer });
+      app.use((ctx) => {
+        ctx.json({ ok: true });
+      });
+      await app.ready();
+
+      const tracked: Promise<unknown>[] = [];
+      const fetchHandler = createFetchHandler(app);
+      const response = await fetchHandler(new Request('http://localhost/edge-flush'), {
+        waitUntil: (promise: Promise<unknown>) => {
+          tracked.push(promise);
+        },
+      });
+
+      expect(response.status).toBe(200);
+      expect(tracked.length).toBe(1);
+      await Promise.all(tracked);
+      expect(flushedCount).toBe(1);
+      await tel.shutdown();
+    }
+  );
+
+  registerScenario(
+    driver,
+    '#59 profiler: capability-negotiated driver returns EPHEMERAL_EDGE_ISOLATE on Edge',
+    {},
+    async () => {
+      const edgeProfiler = createProfiler({
+        capabilities: capabilitiesFor('edge'),
+        runtime: 'edge',
+      });
+      const result = await edgeProfiler.capture();
+      expect(result.supported).toBe(false);
+      if (!result.supported) {
+        expect(result.reason).toBe('EPHEMERAL_EDGE_ISOLATE');
+        expect(result.driver).toBe('none');
+      }
+      edgeProfiler.shutdown();
+    }
+  );
+}
+
+/**
  * The full cross-adapter conformance suite for one driver — request + response
  * + runtime behaviors. External adapter authors wrap this in a `describe`.
  *
@@ -1240,8 +1658,9 @@ export function defineConformanceSuite(
   driver: ConformanceDriver,
   options?: ConformanceSuiteOptions
 ): void {
-  defineRequestConformance(driver);
+  defineRequestConformance(driver, options);
   defineResponseConformance(driver, options);
   defineRuntimeConformance(driver);
   defineCookieConformance(driver);
+  defineObservabilityConformance(driver);
 }

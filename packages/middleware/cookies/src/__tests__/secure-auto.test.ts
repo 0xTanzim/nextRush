@@ -1,14 +1,3 @@
-/**
- * @nextrush/cookies - secure: 'auto' transport tests (SEC-08)
- *
- * RED tests for tasks 6.6-6.7. secure: 'auto' becomes the default: Secure is
- * emitted unless the request is demonstrably plaintext loopback; an
- * untrusted forwarded-protocol claim never talks the framework out of
- * Secure (fail closed). See openspec/changes/harden-security-boundaries/
- * tasks.md §6 and specs/security-boundaries/spec.md "Cookies default to
- * Secure outside plaintext loopback".
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { cookies } from '../middleware.js';
 import type { CookieContext } from '../middleware-types.js';
@@ -70,7 +59,7 @@ function createMockContext(options: {
 async function setAndCapture(ctx: ReturnType<typeof createMockContext>): Promise<string> {
   const middleware = cookies();
   const next = vi.fn(async () => {
-    const api = ctx.state.cookies as CookieContext;
+    const api = ctx.cookies as CookieContext;
     api.set('session', 'value');
   });
   await middleware(ctx as never, next);
@@ -93,7 +82,7 @@ describe('SEC-08: secure "auto" default', () => {
       headers: { 'x-forwarded-proto': 'https' },
     });
     const next = vi.fn(async () => {
-      const api = ctx.state.cookies as CookieContext;
+      const api = ctx.cookies as CookieContext;
       api.set('session', 'value');
     });
     await middleware(ctx as never, next);
@@ -114,7 +103,6 @@ describe('SEC-08: secure "auto" default', () => {
   });
 
   it('fails closed: emits Secure anyway when an untrusted X-Forwarded-Proto: https claim arrives on plaintext non-loopback', async () => {
-    // trustProxy is NOT set — the header must not be trusted.
     const ctx = createMockContext({
       ip: '203.0.113.5',
       encrypted: false,
@@ -134,7 +122,7 @@ describe('SEC-08: secure "auto" default', () => {
     const middleware = cookies();
     const ctx = createMockContext({ ip: '203.0.113.5', encrypted: true });
     const next = vi.fn(async () => {
-      const api = ctx.state.cookies as CookieContext;
+      const api = ctx.cookies as CookieContext;
       api.set('session', 'value', { secure: false });
     });
     await middleware(ctx as never, next);
@@ -146,7 +134,7 @@ describe('SEC-08: secure "auto" default', () => {
     const middleware = cookies();
     const ctx = createMockContext({ ip: '127.0.0.1', encrypted: false });
     const next = vi.fn(async () => {
-      const api = ctx.state.cookies as CookieContext;
+      const api = ctx.cookies as CookieContext;
       api.set('session', 'value', { secure: true });
     });
     await middleware(ctx as never, next);

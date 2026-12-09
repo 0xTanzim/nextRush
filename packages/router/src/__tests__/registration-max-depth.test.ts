@@ -1,15 +1,3 @@
-/**
- * @nextrush/router - registration-time max-depth tracking
- *
- * `addRoute` inserts each route's `:param`/static segments as a chain of trie
- * nodes. The reused walk-frame pool (`reduce-router-match-allocations`) needs
- * this chain's worst-case length known at registration time, not guessed —
- * an attacker's request path can never make the walk descend deeper than the
- * trie's own real depth (a mismatched segment backtracks, it never pushes),
- * so sizing the pool from registered-route depth preserves the walk's
- * existing recursion-depth DoS guard rather than reintroducing it.
- */
-
 import { describe, expect, it } from 'vitest';
 import { addRoute, type RegistrationState } from '../registration';
 import { createNode } from '../segment-trie';

@@ -1,25 +1,4 @@
 #!/usr/bin/env node
-/**
- * Registry parity gate.
- *
- * Discovers every real, publishable package.json under packages/** (the
- * same workspace globs as pnpm-workspace.yaml: packages/*, packages/middleware/*,
- * packages/extensions/*, packages/adapters/*) and compares that set against
- * apps/website/src/lib/package-registry.ts. Fails loudly — non-zero exit, a
- * clear diff — if the two sets disagree in either direction:
- *
- *   - a real, non-private package with no registry entry (registry is stale)
- *   - a registry entry with no matching real package (registry is fabricated
- *     or the package was removed/renamed and the registry wasn't updated)
- *
- * Usage:
- *   pnpm --filter docs docs:verify-registry
- *   tsx apps/website/scripts/verify-registry-parity.ts
- *
- * Exit codes:
- *   0 — registry and real packages match exactly
- *   1 — mismatch found (see stdout diff) or a package.json failed to parse
- */
 
 import { readFileSync } from 'node:fs';
 import { readdirSync, statSync } from 'node:fs';
@@ -31,7 +10,6 @@ import { packageRegistry } from '../src/lib/package-registry.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '../../..');
 
-/** Mirrors the workspace globs declared in pnpm-workspace.yaml. */
 const PACKAGE_GLOB_ROOTS = [
   'packages',
   'packages/middleware',
@@ -46,12 +24,6 @@ interface DiscoveredPackage {
   readonly version: string;
 }
 
-/**
- * List immediate sub-directories of `dir` that contain a package.json.
- * Non-recursive by design — matches pnpm's `packages/*` glob semantics
- * (one level deep), so it can't accidentally wander into node_modules or
- * a package's own src/ tree.
- */
 function listPackageDirs(dir: string): string[] {
   let entries: string[];
   try {
@@ -71,10 +43,6 @@ function listPackageDirs(dir: string): string[] {
     });
 }
 
-/**
- * Read and parse one package.json. Throws with the file path attached so a
- * malformed package.json fails loudly instead of being silently skipped.
- */
 function readPackageJson(packageJsonPath: string): {
   name?: string;
   version?: string;
@@ -88,10 +56,6 @@ function readPackageJson(packageJsonPath: string): {
   }
 }
 
-/**
- * Discover every real, publishable (non-private) package under the
- * workspace's package roots.
- */
 function discoverRealPackages(): DiscoveredPackage[] {
   const discovered: DiscoveredPackage[] = [];
   const seenDirs = new Set<string>();
@@ -107,8 +71,7 @@ function discoverRealPackages(): DiscoveredPackage[] {
       try {
         pkg = readPackageJson(packageJsonPath);
       } catch {
-        // No package.json at this depth (e.g. packages/middleware itself) —
-        // not a package directory, skip without failing the whole run.
+
         continue;
       }
 

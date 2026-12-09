@@ -3,9 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { validatePackageManager } from '../installer.js';
 
-// `validatePackageManager` shells out to `yarn --version` / `npm config get
-// allow-scripts`; these tests stub the external boundaries so the logic is
-// deterministic and fast.
 vi.mock('node:child_process', () => ({
   execFileSync: vi.fn(),
 }));

@@ -1,17 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-/**
- * Wave 2 verifier backstop (task 2.5 — F-08 / F-09).
- *
- * 1. Package-manager provenance: the resolved manager must be observable with its source —
- *    `explicit` (user flag), `detected` (environment), or `runtime-policy` (bun runtime).
- * 2. Runtime preflight: before a local install/run, a selected Bun/Deno runtime whose binary
- *    is absent from PATH must produce actionable guidance, with an explicit opt-out for
- *    remote/container targets.
- *
- * RED against the current code: `resolvePackageManager` returns only a `PackageManager`
- * with no source, and there is no runtime-binary preflight anywhere.
- */
 import { resolvePackageManagerWithSource } from '../utils.js';
 import { RUNTIME_BINARY, preflightRuntimeBinary } from '../installer.js';
 
@@ -70,8 +58,6 @@ describe('runtime binary preflight (task 2.5 / F-08)', () => {
 
   it('passes when the binary is present on PATH', () => {
     const result = preflightRuntimeBinary('bun');
-    // On this machine bun is either present (ok) or absent (actionable guidance) — both are
-    // acceptable, but the result must be a well-formed check, not a throw.
     expect(['ok', 'guidance']).toContain(Object.keys(result).find((k) => k === 'ok' || k === 'guidance'));
   });
 });

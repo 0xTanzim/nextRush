@@ -33,19 +33,11 @@ export {
 } from './prefix-validation.js';
 export { validateCookieOptions } from './options-validation.js';
 
-// ============================================================================
-// Types
-// ============================================================================
-
 /** Validation result with optional errors. */
 export interface ValidationResult {
   valid: boolean;
   errors: string[];
 }
-
-// ============================================================================
-// Security Error
-// ============================================================================
 
 /** Error thrown for security-related cookie issues. */
 export class SecurityError extends Error {
@@ -57,10 +49,6 @@ export class SecurityError extends Error {
     this.code = code;
   }
 }
-
-// ============================================================================
-// Cookie Name Validation
-// ============================================================================
 
 /**
  * Validate cookie name according to RFC 6265.
@@ -93,12 +81,14 @@ export function validateCookieName(name: string): ValidationResult {
 
 /** Check if cookie name is valid (simple boolean check). */
 export function isValidCookieName(name: string): boolean {
-  return validateCookieName(name).valid;
+  return (
+    typeof name === 'string' &&
+    name.length > 0 &&
+    name.length <= MAX_NAME_LENGTH &&
+    !INVALID_NAME_CHARS.test(name) &&
+    !CRLF_CHARS.test(name)
+  );
 }
-
-// ============================================================================
-// Cookie Value Validation
-// ============================================================================
 
 /**
  * Validate cookie value.
@@ -128,10 +118,6 @@ export function validateCookieValue(value: string): ValidationResult {
 export function isValidCookieValue(value: string): boolean {
   return validateCookieValue(value).valid;
 }
-
-// ============================================================================
-// Options Validation
-// ============================================================================
 
 /**
  * Validate SameSite and Secure combination.
@@ -191,10 +177,6 @@ export function validateExpires(expires: Date | number | undefined): ValidationR
   return { valid: errors.length === 0, errors };
 }
 
-// ============================================================================
-// Complete Cookie Validation
-// ============================================================================
-
 /** Validate a complete cookie (name, value, options). */
 export function validateCookie(
   name: string,
@@ -227,10 +209,6 @@ export function validateCookie(
   return { valid: allErrors.length === 0, errors: allErrors };
 }
 
-// ============================================================================
-// Sanitization
-// ============================================================================
-
 /**
  * Sanitize a string by removing CRLF characters.
  * Use for logging/error messages, NOT for cookie values.
@@ -248,9 +226,22 @@ export function sanitizeCookieValue(value: string): string {
     return '';
   }
 
-  return value
-    .replace(/\r\n|\r|\n/g, '')
-    .replace(/%0[dD]%0[aA]|%0[dD]|%0[aA]/g, '')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\x00-\x1F\x7F]/g, '');
+  // Fast ASCII scan: skip 3 global regex passes when value has no CTLs, DEL, or '%'.
+  const len = value.length;
+  for (let i = 0; i < len; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x25) {
+      const withoutCrlf = value
+        .replace(/\r\n|\r|\n/g, '')
+        .replace(/%0[dD]%0[aA]|%0[dD]|%0[aA]/g, '');
+      let sanitized = '';
+      for (let j = 0; j < withoutCrlf.length; j++) {
+        const c = withoutCrlf.charCodeAt(j);
+        if (c > 0x1f && c !== 0x7f) sanitized += withoutCrlf.charAt(j);
+      }
+      return sanitized;
+    }
+  }
+
+  return value;
 }

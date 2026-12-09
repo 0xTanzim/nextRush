@@ -1,5 +1,3 @@
-/** @nextrush/runtime - detectPlatform() Tests (RFC-026 P0) */
-
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { detectPlatform, resetRuntimeCache } from '../detection.js';
 
@@ -60,7 +58,7 @@ describe('detectPlatform', () => {
 
   it('caches its result like detectEdgeRuntime does', () => {
     const first = detectPlatform();
-    process.env.VERCEL_REGION = 'iad1'; // mutate env after first call
+    process.env.VERCEL_REGION = 'iad1';
     const second = detectPlatform();
 
     expect(second).toBe(first);

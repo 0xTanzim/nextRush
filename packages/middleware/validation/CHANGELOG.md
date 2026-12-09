@@ -1,5 +1,13 @@
 # @nextrush/validation
 
+## 1.1.1
+
+### Patch Changes
+
+- Updated dependencies [[`912323b`](https://github.com/0xTanzim/nextRush/commit/912323b8a706889dbf06b6f2e2b2562fbdfacbcc), `b155646`]:
+  - @nextrush/types@4.3.0
+  - @nextrush/errors@4.3.0
+
 ## 1.1.0
 
 ### Minor Changes
@@ -186,8 +194,8 @@
     shape to learn.
   - Zero runtime dependencies.
 
-  See the [package README](../packages/middleware/validation/README.md) for the
-  full API and [RFC 004 — Validation](../docs/RFC/request-data/004-validation.md)
+  See the [package README](./README.md) for the
+  full API and [RFC 004 — Validation](../../../docs/RFC/request-data/004-validation.md)
   for the design rationale.
 
 - 32a0db6: Add the Route Metadata System — the framework-level foundation that lets any tool (OpenAPI, and later SDK/Postman/RPC generators) read a route's request/response shapes and documentation without duplication.

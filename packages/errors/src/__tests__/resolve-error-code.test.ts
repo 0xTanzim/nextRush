@@ -1,12 +1,3 @@
-/**
- * @nextrush/errors - the client-error code contract
- *
- * One derivation, shared by `@nextrush/core`'s default error response and this
- * package's `errorHandler()`: a client error keeps its own machine-readable
- * code, an error without one gets its status's canonical code, and a server
- * error never tells the client what it was.
- */
-
 import { describe, expect, it } from 'vitest';
 import { codeForStatus, resolveErrorCode } from '../codes';
 

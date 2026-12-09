@@ -1,22 +1,3 @@
-/**
- * @nextrush/template - Template Parser
- *
- * Tokenizes and parses template strings into an AST for compilation.
- * Supports variables, blocks, partials, comments, and raw output.
- *
- * Syntax:
- * - {{variable}} - Escaped variable
- * - {{{variable}}} or {{& variable}} - Raw (unescaped) variable
- * - {{variable | helper}} - Variable with helper
- * - {{#block}}...{{/block}} - Block helper
- * - {{#if condition}}...{{else}}...{{/if}} - Conditional
- * - {{#each items}}...{{/each}} - Iteration
- * - {{> partial}} - Partial inclusion
- * - {{! comment }} - Comment
- *
- * @packageDocumentation
- */
-
 import type {
   AST,
   ASTNode,
@@ -31,10 +12,6 @@ import type {
   TextNode,
   VariableNode,
 } from './template.types';
-
-// ============================================================================
-// Token Types
-// ============================================================================
 
 type TokenType =
   | 'text'
@@ -56,10 +33,6 @@ interface Token {
   start: number;
   end: number;
 }
-
-// ============================================================================
-// Template Error
-// ============================================================================
 
 export class TemplateParseError extends Error {
   readonly code: TemplateErrorCode;
@@ -86,10 +59,6 @@ function getLineColumn(source: string, position: number): { line: number; column
     column: (lastLine?.length ?? 0) + 1,
   };
 }
-
-// ============================================================================
-// Tokenizer
-// ============================================================================
 
 const DEFAULT_OPEN = '{{';
 const DEFAULT_CLOSE = '}}';
@@ -202,10 +171,6 @@ function tokenize(
   return tokens;
 }
 
-// ============================================================================
-// Expression Parser
-// ============================================================================
-
 function parseExpression(expr: string): { name: string; helpers: HelperCall[] } {
   const parts = expr.split('|').map((p) => p.trim());
   const name = parts[0] ?? '';
@@ -237,7 +202,6 @@ function parseArgs(argsStr: string): ExpressionArg[] {
   while ((match = regex.exec(argsStr)) !== null) {
     const fullMatch = match[0];
     if (fullMatch.startsWith('"') || fullMatch.startsWith("'")) {
-      // Strip surrounding quotes
       const value = fullMatch.slice(1, -1);
       args.push({ type: 'string', value });
     } else if (match[1] !== undefined) {
@@ -301,10 +265,6 @@ function parsePartialExpression(expr: string): {
 
   return { name, context, hash };
 }
-
-// ============================================================================
-// AST Parser
-// ============================================================================
 
 interface ParserState {
   tokens: Token[];
@@ -621,30 +581,12 @@ function parseComment(state: ParserState): CommentNode {
   };
 }
 
-// ============================================================================
-// Public API
-// ============================================================================
-
-/**
- * Parse a template string into an AST
- *
- * @param source - Template source string
- * @param options - Compile options
- * @returns Parsed AST
- */
 export function parse(source: string, options: CompileOptions = {}): AST {
   const delimiters = options.delimiters ?? [DEFAULT_OPEN, DEFAULT_CLOSE];
   const tokens = tokenize(source, delimiters);
   return parseAST(tokens, source);
 }
 
-/**
- * Validate a template string without fully parsing
- *
- * @param source - Template source string
- * @param options - Compile options
- * @returns True if valid, throws TemplateParseError if invalid
- */
 export function validate(source: string, options: CompileOptions = {}): boolean {
   parse(source, options);
   return true;

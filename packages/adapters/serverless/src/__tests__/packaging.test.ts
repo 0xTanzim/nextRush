@@ -1,7 +1,3 @@
-/**
- * Standalone serverless packaging helper tests
- */
-
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -73,7 +69,6 @@ describe('prepareServerlessPackage', () => {
   });
 
   it('allows Node.js to execute the emitted .mjs bridge as native ESM in an isolated directory', async () => {
-    // Write an actual JS entrypoint that uses native ES import/export
     const jsEntry = join(testDir, 'index.js');
     writeFileSync(
       jsEntry,
@@ -85,7 +80,6 @@ export default { message: "ready" };
 
     const result = await prepareServerlessPackage({ outDir: testDir });
 
-    // Execute via node in a child process
     const script = `
 import def, { status } from './${result.bridgePath.split('/').pop()}';
 if (status !== 'ok' || def.message !== 'ready') {

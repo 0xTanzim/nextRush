@@ -1,7 +1,3 @@
-/**
- * @nextrush/express-bridge — shared-state projection tests
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import type { Context } from '@nextrush/types';
 import { projectState, readState } from '../state';

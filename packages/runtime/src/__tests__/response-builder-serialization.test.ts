@@ -1,13 +1,3 @@
-/**
- * @nextrush/runtime - WebResponseBuilder: serialize before commit, and never
- * leave an error unanswered.
- *
- * The builder is the Web family's response finalizer, so it carries two
- * guarantees: a body method that throws leaves the response uncommitted, and a
- * request that reaches finalization with an error status and no body still gets
- * an answer instead of an empty response.
- */
-
 import { describe, expect, it } from 'vitest';
 import { WebResponseBuilder } from '../response-builder.js';
 
@@ -87,7 +77,6 @@ describe('WebResponseBuilder - serialize before commit', () => {
     const res = builder.getResponse(500);
 
     expect(res.status).toBe(500);
-    // HEAD carries the length the GET would, with no body.
     expect(res.headers.get('content-length')).toBe('33');
     return expect(res.text()).resolves.toBe('');
   });
@@ -102,8 +91,6 @@ describe('WebResponseBuilder - serialize before commit', () => {
     await expect(res.json()).resolves.toEqual({ error: 'Internal Server Error' });
   });
 
-  // Audit: html/redirect/sendStream resolve nothing, so they cannot throw after
-  // the responded flag — each commits and writes its body.
   it('commits and writes html(), redirect() and sendStream()', async () => {
     const html = makeBuilder();
     html.html('<p>hi</p>', 200);

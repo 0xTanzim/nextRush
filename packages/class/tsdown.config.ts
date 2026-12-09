@@ -13,7 +13,6 @@ async function addNodePrefix() {
   const distPath = join(import.meta.dirname, 'dist', 'index.js');
   let content = await readFile(distPath, 'utf-8');
 
-  // List of Node.js built-in modules that need the prefix
   const builtins = [
     'fs/promises',
     'fs',
@@ -64,12 +63,10 @@ export default defineConfig({
   },
   deps: {
     neverBundle: [
-    '@nextrush/core',
-    '@nextrush/di',
-    '@nextrush/errors',
-    '@nextrush/router',
-    '@nextrush/types',
-    'reflect-metadata',
-  ],
+      '@nextrush/di',
+      '@nextrush/errors',
+      '@nextrush/router',
+      '@nextrush/types',
+    ],
   },
 });

@@ -1,17 +1,7 @@
-/**
- * @nextrush/adapter-deno - Context Tests
- *
- * Tests for DenoContext using Web API Request/Response.
- * These tests run with vitest (works on Node.js).
- */
-
 import { HttpError } from '@nextrush/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDenoContext, DenoContext } from '../context';
 
-/**
- * Create a mock Web Request
- */
 function createMockRequest(url: string = 'http://localhost/', init?: RequestInit): Request {
   return new Request(url, init);
 }
@@ -32,8 +22,6 @@ describe('DenoContext', () => {
       expect(ctx.status).toBe(200);
       expect(ctx.params).toEqual({});
       expect(ctx.body).toBeUndefined();
-      // Runtime is dynamically detected - in vitest (Node.js) it will be 'node',
-      // when running under actual Deno it will be 'deno'
       expect(['node', 'bun', 'deno', 'edge', 'unknown']).toContain(ctx.runtime);
     });
 

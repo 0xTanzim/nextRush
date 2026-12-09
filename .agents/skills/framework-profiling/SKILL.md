@@ -11,7 +11,7 @@ description: >
 
 # Framework profiling — the 60-second dev-mode check
 
-One script does everything: `apps/benchmark/scripts/dev-check/check.mjs`.
+One script does everything: `apps/benchmark/suites/dev-check/check.mjs`.
 It bundles NextRush **from source** (no `pnpm build`), runs Hono and a raw-runtime "floor" next to it,
 and prints PASS / WARN / KNOWN / FAIL. Use it instead of the hour-long `pnpm bench:full`.
 
@@ -27,16 +27,16 @@ wrk --version        # only for the `wire` stage (skipped with a WARN if missing
 ```
 
 Run every command from the repo root (`/home/tanzim/project/framework/nextrush`).
-Output and scratch files go to `apps/benchmark/scripts/dev-check/.out/` (git-ignored).
+Output and scratch files go to `apps/benchmark/suites/dev-check/.out/` (git-ignored).
 
 ## 1. Quick start
 
 ```bash
-node apps/benchmark/scripts/dev-check/check.mjs            # all stages, ~30-40 s on Bun
-node apps/benchmark/scripts/dev-check/check.mjs probe      # behaviour only, ~2 s (Bun) / ~8 s (Node)
-node apps/benchmark/scripts/dev-check/check.mjs probe --rt node
-node apps/benchmark/scripts/dev-check/check.mjs inproc     # per-request cost, ~15 s
-node apps/benchmark/scripts/dev-check/check.mjs profile    # where the time goes, ~2 s
+node apps/benchmark/suites/dev-check/check.mjs            # all stages, ~30-40 s on Bun
+node apps/benchmark/suites/dev-check/check.mjs probe      # behaviour only, ~2 s (Bun) / ~8 s (Node)
+node apps/benchmark/suites/dev-check/check.mjs probe --rt node
+node apps/benchmark/suites/dev-check/check.mjs inproc     # per-request cost, ~15 s
+node apps/benchmark/suites/dev-check/check.mjs profile    # where the time goes, ~2 s
 ```
 
 The next run prints `(+x% / -x% vs last run)` for each metric, so **before/after = run twice**.
@@ -46,9 +46,9 @@ Exit code `1` means a budget failed or a probe failed that is not a known bug.
 
 | Stage | Time | Question it answers | Bad result means |
 | --- | --- | --- | --- |
-| `bundle` | ~5 s | How big is a hello-world bundle (NextRush vs Hono vs Fastify)? | A new import leaked into the entry (budget `hello-nextrush-root` ≤ 40 KB) |
+| `bundle` | ~5 s | How big is a hello-world bundle (NextRush vs Hono vs Fastify)? | A new import leaked into the entry (budget `hello-nextrush-root`: see `budgets.json`) |
 | `cold` | ~8 s | Process start → first response with 25 and 1,000 routes; RSS | Registration got slower or memory grew (ratio vs Hono; today 1.03 and 0.47) |
-| `inproc` | ~15 s | Per-request framework cost with **no network** (µs/request) | Context/response/timeout work got heavier (ratio vs Hono; today ≈ 2.1, target ≤ 1.3) |
+| `inproc` | ~15 s | Per-request framework cost with **no network** (µs/request) | Context/response/timeout work got heavier (ratio vs Hono; measured 0.85 to 0.92 on 2026-12-06, see `budgets.json`) |
 | `wire` | ~15 s | Real HTTP throughput with `wrk` (needs `wrk`) | Same as above but noisy — **informational**, never trust one run |
 | `probe` | ~2-8 s | Is behaviour correct and identical on this runtime? (real sockets, byte-exact) | A bug, or a regression of a fixed bug |
 | `profile` | ~2 s | Which functions burn the CPU? (Bun `--cpu-prof-md`; Node `--cpu-prof`) | Read the table (section 5) |
@@ -108,7 +108,7 @@ that brief — it has the root cause with `file:line`, the fix steps, the tests 
 2. Write the failing test first (TDD), then the fix, as the brief says.
 3. `probe` on bun **and** node → the probe is now `PASS`.
 4. Delete the brief's id (e.g. `"FB-01"`) from `knownFailures` in
-   `apps/benchmark/scripts/dev-check/budgets.json`. Now the probe guards against regression.
+   `apps/benchmark/suites/dev-check/budgets.json`. Now the probe guards against regression.
 5. Run the package tests, `pnpm typecheck`, `pnpm lint`.
 
 ### F. "Audit a claim" (someone says X is slow / big / broken)
@@ -125,21 +125,20 @@ Always state: runtime, tool version, number of runs, and what you did **not** me
 
 ```bash
 # CPU profile as grep-friendly markdown (Bun)
-bun apps/benchmark/scripts/dev-check/lib/build.ts apps/benchmark/scripts/dev-check/entries/inproc-nextrush.ts /tmp/x.js bun --no-minify
+bun apps/benchmark/suites/dev-check/lib/build.ts apps/benchmark/suites/dev-check/entries/inproc-nextrush.ts /tmp/x.js bun --no-minify
 bun --cpu-prof-md --cpu-prof-dir=/tmp/prof /tmp/x.js
 bun --heap-prof-md --heap-prof-dir=/tmp/prof <bundle>.js        # allocations
 
 # Node
 node --cpu-prof --cpu-prof-dir=/tmp/prof <bundle>.node.js
-node apps/benchmark/scripts/dev-check/lib/cpuprofile-top.mjs /tmp/prof/<file>.cpuprofile 20
+node apps/benchmark/suites/dev-check/lib/cpuprofile-top.mjs /tmp/prof/<file>.cpuprofile 20
 
 # Deterministic allocation benches already in the repo (seconds, very low noise)
-pnpm --filter nextrush-benchmark bench:alloc:dispatch
-pnpm --filter nextrush-benchmark bench:alloc:web
-pnpm --filter nextrush-benchmark bench:alloc:router
+pnpm --filter nextrush-benchmark bench:alloc:native-hello
+pnpm --filter nextrush-benchmark bench:alloc:check
 
 # Raw load (pin cores if `taskset` exists so server and client do not fight)
-taskset -c 0-3 bun apps/benchmark/scripts/dev-check/.out/serve-nextrush.bun.js &   # needs PORT=4300
+taskset -c 0-3 bun apps/benchmark/suites/dev-check/.out/serve-nextrush.bun.js &   # needs PORT=4300
 taskset -c 4-7 wrk -t2 -c64 -d5s --latency http://127.0.0.1:4300/
 ```
 
@@ -171,7 +170,7 @@ and calls `gate(name, value, budgets.ratios[name])`.
 (or `pnpm add -D elysia@next`), mirror `entries/serve-hono.ts` and `entries/inproc-hono.ts`, and
 add one row per stage. Do not publish numbers for a beta version without saying so.
 
-**Change a budget**: edit `budgets.json`. `max`/`min` = hard fail, `target` = warn until reached.
+**Change a budget**: edit `budgets.json`. `max`/`min` = hard fail, `target` = warn until reached. Every rule carries `measured` (median, max, runs ≥ 5, date, commit) and a `reason`; `bookkeeping` rejects a max below its own measurements or more than 1.5x above them.
 Only tighten budgets in the same PR that improves the metric; never loosen one to make a red build
 green without a written reason in the PR.
 
@@ -208,17 +207,19 @@ green without a written reason in the PR.
 
 | Thing | Path |
 | --- | --- |
-| Runner | `apps/benchmark/scripts/dev-check/check.mjs` |
-| Source bundler | `apps/benchmark/scripts/dev-check/lib/build.ts` |
-| Raw HTTP client | `apps/benchmark/scripts/dev-check/lib/raw-http.mjs` |
-| Node profile summariser | `apps/benchmark/scripts/dev-check/lib/cpuprofile-top.mjs` |
-| Budgets + known failures | `apps/benchmark/scripts/dev-check/budgets.json` |
-| Entries (tiny apps) | `apps/benchmark/scripts/dev-check/entries/*.ts` |
+| Runner | `apps/benchmark/suites/dev-check/check.mjs` |
+| Source bundler | `apps/benchmark/suites/dev-check/lib/build.ts` |
+| Raw HTTP client | `apps/benchmark/suites/dev-check/lib/raw-http.mjs` |
+| Node profile summariser | `apps/benchmark/suites/dev-check/lib/cpuprofile-top.mjs` |
+| Budgets + known failures | `apps/benchmark/suites/dev-check/budgets.json` |
+| Entries (tiny apps) | `apps/benchmark/suites/dev-check/entries/*.ts` |
 | Fix briefs | `report/architecture/fix-briefs/` |
 | Why this exists | `docs/RFC/runtime-adapters/040-resource-budgets-and-request-path-footprint.md` |
 | Validation report | `report/architecture/architecture-audit-validation-followup.md` |
 
-## 10. Baseline (2026-10-18, Bun 1.4.3 / Node 26.12, shared 8-core dev box)
+## 10. Historical baseline (2026-10-18, Bun 1.4.3 / Node 26.12, shared 8-core dev box)
+
+This table is a dated record, not the current gate. The enforced numbers, with the runs and commit they were measured on, are in `budgets.json`; for example the root bundle measured 86.5 KB on 2026-12-06, not the 27.7 KB below.
 
 | Metric | NextRush | Hono |
 | --- | --- | --- |

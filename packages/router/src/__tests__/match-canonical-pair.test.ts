@@ -1,18 +1,3 @@
-/**
- * @nextrush/router — the dispatch path forwards a canonical pair
- *
- * `Router.routes()` mounts `createRoutesMiddleware`, which already
- * canonicalizes the request target with `canonicalizePath()` before resolving a
- * route. That single pass yields both strings a match needs: the folded path to
- * match on, and the case-preserved path values are bound from. The dispatching
- * closure therefore forwards the pair rather than letting `matchRoute` re-derive
- * either — and re-derivation is not merely redundant here, it is lossy: the
- * folded string no longer contains the casing a value has to keep.
- *
- * `Router.match()` — the public two-argument method, whose callers have not
- * canonicalized anything — is unaffected: it still normalizes its own input.
- */
-
 import type { RouteHandler } from '@nextrush/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveMatch, type MatchState } from '../match-route';
@@ -36,9 +21,6 @@ describe('a supplied canonical pair is used exactly as given', () => {
     const state = buildState();
     const spy = vi.spyOn(String.prototype, 'toLowerCase');
 
-    // The caller asserts "this is the canonical pair for this request". A path
-    // that a fold would normally change must still not be folded again: the two
-    // strings are the contract, not a hint to be re-derived.
     resolveMatch(state, true, 'GET', '/USERS/ID', {
       path: '/USERS/ID',
       valuePath: '/USERS/ID',
@@ -61,8 +43,6 @@ describe('a supplied canonical pair is used exactly as given', () => {
   it('binds no value from the folded path when a fold changed a length', () => {
     const state = buildState();
 
-    // U+0130 folds to two code points. The pair keeps both strings whole, so a
-    // value read out of the case-preserved one is unaffected by that.
     const match = resolveMatch(state, true, 'GET', '/users/\u0130a', {
       path: '/users/i\u0307a',
       valuePath: '/users/\u0130a',
@@ -99,8 +79,6 @@ describe('Router.routes() dispatch', () => {
     const spy = vi.spyOn(String.prototype, 'toLowerCase');
     await middleware(ctx, undefined);
 
-    // canonicalizePath's own upstream fold decision is the only fold this
-    // dispatch may perform; matching must contribute none.
     expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
   });
 });

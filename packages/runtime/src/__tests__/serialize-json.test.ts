@@ -1,12 +1,3 @@
-/**
- * @nextrush/runtime - JSON body serialization
- *
- * One helper produces the JSON body for every response method on both adapter
- * families, so a value that cannot be represented throws the same typed error
- * with a message that names the offending value class instead of leaving each
- * adapter (and each call site) to fail differently.
- */
-
 import { describe, expect, it } from 'vitest';
 import { serializeJson } from '../serialize-json.js';
 
@@ -19,8 +10,6 @@ describe('serializeJson()', () => {
   });
 
   it('keeps JSON.stringify semantics for values it can represent', () => {
-    // A property-level undefined is dropped, not rejected — only a value with no
-    // JSON representation at all is a failure.
     expect(serializeJson({ a: undefined })).toBe('{}');
     expect(serializeJson([1, undefined])).toBe('[1,null]');
     expect(serializeJson(new Map())).toBe('{}');

@@ -134,7 +134,7 @@ documentation and steering. This is a terminology and documentation change: `app
 `app.ready()` are unchanged; only the noun used to describe what you're registering changed
 from "Plugin" to "Extension." `@nextrush/class`'s `ClassRef` and internal helpers
 (`deepFreeze`, `bootstrapPipeline`) were also sealed off the package's public surface around
-the same time (see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md))
+the same time (see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md))
 — if you were importing any of those from `@nextrush/class`, they were never part of the
 supported contract and were never re-exported by the removed shims either.
 

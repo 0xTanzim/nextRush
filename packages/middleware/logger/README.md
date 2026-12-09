@@ -15,7 +15,7 @@
 | **Package type** | Middleware |
 | **Status** | Stable |
 | **Included in `nextrush`?** | No -- standalone install. Not re-exported from `nextrush` or `nextrush/class`. |
-| **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal -- Node, Bun, Deno, Edge for the middleware itself (see [Compatibility](#compatibility) for the underlying logger's per-runtime notes) |
 | **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
@@ -65,7 +65,7 @@ app.use(async (ctx, next) => {
 **Reach for something else if:**
 
 - You only need application-level logging with no request middleware or correlation-ID wiring -- install [`@nextrush/log`](https://www.npmjs.com/package/@nextrush/log) directly; this package re-exports its stable v0.3 surface but adds a request layer on top
-- You need response-time headers on the wire (`X-Response-Time`) rather than log lines -- see [`@nextrush/timer`](../timer)
+- You need response-time headers on the wire (`X-Response-Time`) rather than log lines -- see `@nextrush/telemetry` (`responseTime()` / `serverTiming()`)
 - You need the correlation ID itself generated/propagated as a header for services that don't log -- see [`@nextrush/request-id`](../request-id); the two packages solve overlapping but distinct problems and can be used together
 
 ---
@@ -281,7 +281,7 @@ Every default below is read directly from `src/index.ts` (this package) or `@nex
 **Integration**
 - **Peer dependencies:** `@nextrush/core` (optional -- only needed for the `Middleware`/`Context` types it references at compile time; the middleware itself only needs a NextRush-shaped `Context`).
 - **Depends on:** `@nextrush/log` (a separate, standalone npm package -- see [Package relationships](#package-relationships)), `@nextrush/types`.
-- **Works with:** [`@nextrush/request-id`](../request-id) for header-based correlation-ID propagation to downstream services; [`@nextrush/timer`](../timer) for response-time headers alongside logged duration.
+- **Works with:** [`@nextrush/request-id`](../request-id) for header-based correlation-ID propagation to downstream services; `@nextrush/telemetry` (`responseTime()`) for response-time headers alongside logged duration.
 - **Incompatible with:** none directly -- both packages can independently read/write the same `x-request-id`-style header if configured to use the same header name; the last one to run wins on the response header (though `logger()`'s own correlation ID is unaffected either way, since it reads before writing).
 
 > [!IMPORTANT]
@@ -343,11 +343,11 @@ Yes for the middleware itself. `@nextrush/log`'s context-propagation mechanism v
                   depends on            @nextrush/log  (the logging engine -- a separate published package)
 @nextrush/logger ------------------->
                   depends on            @nextrush/types  (Context / Middleware contracts, types only)
-                  often used with       @nextrush/request-id, @nextrush/timer
+                  often used with       @nextrush/request-id, @nextrush/telemetry
 ```
 
 - **Depends on:** [`@nextrush/log`](https://www.npmjs.com/package/@nextrush/log) -- the standalone logging engine (levels, transports, formatters, redaction, runtime detection); this package wraps it with a request middleware and re-exports its full API. [`@nextrush/types`](../../types) -- `Context`/`Middleware` contracts, types only.
-- **Often used with:** [`@nextrush/request-id`](../request-id) -- a narrower package focused specifically on generating/propagating a correlation ID header, useful when you want that behavior without pulling in the full logging engine. [`@nextrush/timer`](../timer) -- response-time headers on the wire, complementing this package's logged duration field.
+- **Often used with:** [`@nextrush/request-id`](../request-id) -- a narrower package focused specifically on generating/propagating a correlation ID header, useful when you want that behavior without pulling in the full logging engine. `@nextrush/telemetry` -- response-time headers on the wire (`responseTime()` / `serverTiming()`), complementing this package's logged duration field.
 - **Usually used next:** [`@nextrush/health`](../health) -- liveness/readiness endpoints, commonly excluded from request logging via `skip`.
 - **Alternative:** none within NextRush for structured request logging -- `@nextrush/log` alone covers application logging without the request layer.
 

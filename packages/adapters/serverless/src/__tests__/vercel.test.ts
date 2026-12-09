@@ -1,11 +1,3 @@
-/**
- * @nextrush/adapter-serverless - Vercel Serverless & Node / Edge tests.
- *
- * Exercises the universal dual-protocol invocation (Web Fetch + Node req/res),
- * callable handler set with HTTP method exports, response streaming with backpressure,
- * multi-value Set-Cookie preservation, and standalone runner detection.
- */
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '@nextrush/core';
 import type { VercelIncomingMessageLike, VercelServerResponseLike } from '../platform-shapes';
@@ -96,7 +88,6 @@ function createMockRes(options?: {
       writeCallCount++;
 
       if (options?.drainOnWriteIndex !== undefined && writeCallCount === options.drainOnWriteIndex) {
-        // Simulate socket buffer full (backpressure)
         queueMicrotask(() => {
           res.emit('drain');
         });
@@ -283,7 +274,6 @@ describe('writeVercelWebResponse', () => {
 
     const response = new Response(stream);
 
-    // Trigger close before reading finishes
     const writePromise = writeVercelWebResponse(res, response);
     res.emit('close');
     await writePromise;
@@ -394,7 +384,6 @@ describe('createVercelHandler (Universal Invocation & Callable Set)', () => {
   });
 
   it('serves LunaMission-style entrypoint with dual-dispatch and named verb exports', async () => {
-    // Simulates LunaMission apps/api/src/index.mts
     const app = createApp();
     app.use(async (ctx) => {
       ctx.json({ ok: true, platform: ctx.platform });
@@ -402,20 +391,14 @@ describe('createVercelHandler (Universal Invocation & Callable Set)', () => {
 
     const handler = createVercelHandler(app);
 
-    // LunaMission exports:
-    // export default handler;
-    // export const { GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS, fetch } = handler;
     const { GET, POST, fetch: webFetch } = handler;
 
-    // 1. Web Fetch invocation
     const fetchRes = await webFetch(new Request('https://api.luna.space/health'));
     expect(await fetchRes.json()).toEqual({ ok: true, platform: 'vercel' });
 
-    // 2. Named verb invocation
     const getRes = await GET(new Request('https://api.luna.space/health'));
     expect(await getRes.json()).toEqual({ ok: true, platform: 'vercel' });
 
-    // 3. Node.js req/res invocation
     const nodeReq = createMockReq({ method: 'POST', url: '/health' });
     const nodeRes = createMockRes();
     await handler(nodeReq, nodeRes);

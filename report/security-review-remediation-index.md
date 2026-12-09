@@ -299,7 +299,7 @@ prior session's):
   pure `export {...} from './x.js'` barrel generates no instrumentable statements), not a real
   gap; it contributes nothing to the package-wide denominator and the same pattern is present
   and unaddressed in the already-shipped `@nextrush/csrf` package. Not fixed — not a defect.
-- `docs/RFC/request-data/031-context-bound-signatures.md` and `docs/adr/ADR-0019-context-bound-signatures.md`
+- `docs/RFC/request-data/031-context-bound-signatures.md` and `docs/adr/request-data/ADR-0019-context-bound-signatures.md`
   (both read and linked from `ARCHITECTURE.md` per this session's rewrite) still show `Status:
   Draft` and a 0%-complete phase tracker, even though the implementation they govern is
   substantially complete, verified, and committed by this session. Both files are outside this

@@ -15,7 +15,7 @@
 | **Package type** | Middleware/registrar (a shared runtime layer consumed by every platform adapter, not something you `app.use()` directly) |
 | **Status** | Stable |
 | **Included in `nextrush`?** | Yes -- re-exported. `ctx.stream()` / `ctx.sse()` / `ctx.ndjson()` work out of the box with `nextrush`; install this package directly only for `StreamController` / `StreamAbortedError` / `formatSSE` advanced integrations |
-| **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal -- Node, Bun, Deno, Edge (zero `node:` imports; built only on Web-standard `ReadableStream` / `AbortSignal`) |
 | **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
@@ -249,17 +249,21 @@ The sealed public surface (ADR-0005).
 | `StreamController` | `class` | 3.1.0 | Stable | Owns abort/backpressure/enqueue/close lifecycle. Consumed by platform adapters to implement `ctx.stream()`/`ctx.sse()`/`ctx.ndjson()`; most applications never construct one directly. |
 | `StreamAbortedError` | `class extends Error` | 3.1.0 | Stable | Thrown by a writer's `write()`/`consume()` once the client has disconnected. |
 | `formatSSE` | `(event: SSEEvent) => string` | 3.1.0 | Stable | Formats one `SSEEvent` to its `text/event-stream` wire representation. |
-| `runTextStream` | `(ctx, run) => Promise<void>` | 3.1.0 | Stable | Implements `ctx.stream()`. |
-| `runSSEStream` | `(ctx, run) => Promise<void>` | 3.1.0 | Stable | Implements `ctx.sse()`. |
-| `runNDJSONStream` | `(ctx, run) => Promise<void>` | 3.1.0 | Stable | Implements `ctx.ndjson()`. |
+| `formatSSEComment` | `(text?: string) => string` | 3.2.0 | Stable | Formats an SSE comment line (`: <text>\n\n`), stripping CR/LF. |
+| `runTextStream` | `(ctx, run, options?) => Promise<void>` | 3.1.0 | Stable | Implements `ctx.stream()`. |
+| `runSSEStream` | `(ctx, run, options?) => Promise<void>` | 3.1.0 | Stable | Implements `ctx.sse()`. |
+| `runNDJSONStream` | `(ctx, run, options?) => Promise<void>` | 3.1.0 | Stable | Implements `ctx.ndjson()`. |
 | `TextWriter` | `class implements TextStreamWriter` | 3.1.0 | Stable | Raw text/byte writer. |
 | `SSEWriter` | `class implements SSEStreamWriter` | 3.1.0 | Stable | Server-Sent Events writer. |
 | `NDJSONWriter` | `class implements NDJSONStreamWriter` | 3.1.0 | Stable | Newline-delimited JSON writer. |
 | `type BaseStreamWriter` | `{ aborted, signal, onAbort(fn) }` | 3.1.0 | Stable | Capabilities shared by every writer, regardless of protocol. |
 | `type TextStreamWriter` | `extends BaseStreamWriter` | 3.1.0 | Stable | Adds `write(chunk: string \| Uint8Array)` and `consume(source: StreamSource<string \| Uint8Array>)`. |
-| `type SSEStreamWriter` | `extends BaseStreamWriter` | 3.1.0 | Stable | Adds `write(event: SSEEvent)` and `consume(source: StreamSource<string \| Uint8Array>)`. |
-| `type NDJSONStreamWriter` | `extends BaseStreamWriter` | 3.1.0 | Stable | Adds `write(value: unknown)` and `consume(source: StreamSource<unknown>)`. |
+| `type SSEStreamWriter` | `extends BaseStreamWriter` | 3.1.0 | Stable | Adds `lastEventId`, `write(event)`, `writeBatch(events)`, `comment(text?)`, and `consume(source, options?)`. |
+| `type NDJSONStreamWriter` | `extends BaseStreamWriter` | 3.1.0 | Stable | Adds `write(value)`, `writeBatch(values)`, and `consume(source)`. |
 | `type SSEEvent` | `{ data, event?, id?, retry? }` | 3.1.0 | Stable | One Server-Sent Event. |
+| `type SSEConsumeOptions` | `{ mode?: 'chunks' \| 'events' }` | 3.2.0 | Stable | Controls whether `sse.consume()` wraps chunks as `{ data }` or formats `SSEEvent` items directly. |
+| `type StreamOptions` | `{ highWaterMark?, flushHeaders? }` | 3.2.0 | Stable | Shared stream options for `ctx.stream()`, `ctx.sse()`, and `ctx.ndjson()`. |
+| `type SSEStreamOptions` | `extends StreamOptions` | 3.2.0 | Stable | Adds `heartbeatMs` and `heartbeatComment` for idle keep-alive comments. |
 | `type StreamSource<T>` | `AsyncIterable<T> \| ReadableStream<T>` | 3.1.0 | Stable | Source shapes `consume()` accepts. |
 | `type StreamRun<W>` | `(writer: W) => Promise<void>` | 3.1.0 | Stable | The callback shape passed to `ctx.stream()`/`ctx.sse()`/`ctx.ndjson()`. |
 
@@ -269,11 +273,18 @@ The sealed public surface (ADR-0005).
 > `aborted`/`signal`/`onAbort`. There is no `NodeJS.ReadableStream` member in `StreamSource<T>`;
 > it is exactly the two-member union `AsyncIterable<T> | ReadableStream<T>`.
 
-Most applications never construct `StreamController` or the writer classes directly -- they exist so platform adapters can build `ctx.stream()` / `ctx.sse()` / `ctx.ndjson()` without duplicating lifecycle logic. Set custom headers (e.g. a different `Content-Type`) with `ctx.set(...)` before calling the streaming method -- there is no options bag on the streaming methods themselves.
-
 ## Options
 
-No configuration -- `ctx.stream()` / `ctx.sse()` / `ctx.ndjson()` each take one callback and nothing else. Content-Type, cache headers, and wire-format framing are fixed per protocol; use `ctx.set(...)` before the call for anything else.
+`ctx.stream(run, options?)`, `ctx.ndjson(run, options?)`, and `ctx.sse(run, options?)` accept optional configuration:
+
+| Option | Applies to | Default | Description |
+| --- | --- | --- | --- |
+| `highWaterMark` | All | `16` | Queued chunk count before applying backpressure. |
+| `flushHeaders` | All | `false` | Send response headers immediately before the first write instead of deferring until first byte. |
+| `heartbeatMs` | `ctx.sse()` | `undefined` | Idle interval (ms) to emit an SSE comment (`: <text>\n\n`), reset on every write. |
+| `heartbeatComment` | `ctx.sse()` | `''` | Comment payload emitted by `heartbeatMs`. |
+
+Content-Type and cache headers (`Cache-Control: no-cache, no-transform` for SSE) are set per protocol; use `ctx.set(...)` before calling the streaming method to override headers.
 
 ## Compatibility
 

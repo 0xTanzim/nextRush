@@ -4,14 +4,6 @@ import { generateProject } from '../generator.js';
 import type { ProjectOptions, Style } from '../types.js';
 import { seedAllPackageVersions } from './test-helpers.js';
 
-/**
- * Wave 4 generated-config correctness (task 5.5 — F-10).
- *
- * Asserts the generated project's README "Project Structure" section is derived from the
- * ACTUAL emitted `FileMap` — so it can never list a file the generator didn't produce (the
- * `not-found.ts` drift the review found) and always matches the ACTUAL per-style layout
- * (previously every non-`functional` style still showed the functional structure).
- */
 function createOptions(overrides: Partial<ProjectOptions>): ProjectOptions {
   return {
     name: 'readme-app',
@@ -40,8 +32,6 @@ describe('generated README structure matches the emitted FileMap exactly (task 5
         expect(readme).toContain(path);
       }
 
-      // The README's structure listing also reflects root-level env files actually emitted
-      // (no phantom .env for Deno, which gets .env.example only).
       const emittedEnvFiles = [...files.keys()].filter((p) => p === '.env' || p === '.env.example');
       for (const path of emittedEnvFiles) {
         expect(readme).toContain(path);
@@ -52,8 +42,6 @@ describe('generated README structure matches the emitted FileMap exactly (task 5
         expect(readme).not.toContain('\n.env\n');
       }
 
-      // The specific regression this test exists to catch: no phantom file that was
-      // never emitted (e.g. `not-found.ts`, which the `full` style never generates).
       expect(readme).not.toContain('not-found.ts');
     });
   }

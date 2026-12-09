@@ -1,12 +1,3 @@
-/**
- * @nextrush/core - Middleware Composition
- *
- * Koa-style middleware composition with async/await support.
- * This is the heart of the middleware pipeline.
- *
- * @packageDocumentation
- */
-
 import {
   DISPATCH_SETTLED_SYNC,
   RESOLVED_PROMISE as RESOLVED,
@@ -16,49 +7,31 @@ import {
   type Next,
 } from '@nextrush/types';
 import {
-  MULTIPLE_NEXT_MESSAGE,
   createEmptyMiddlewareRunner,
   createSingleMiddlewareRunner,
-  createTwoMiddlewareRunner,
   createThreeMiddlewareRunner,
+  createTwoMiddlewareRunner,
   emitDoubleResponseWarning,
+  invokeTerminalStep,
+  invokeUnrolledStep,
+  rejectMultipleNext,
 } from './middleware-fastpaths';
 
-/**
- * Composed middleware handler - can be called with just context
- */
 export type ComposedMiddleware = (ctx: Context, next?: Next) => Promise<void>;
 
-/**
- * Options for middleware composition
- */
 export interface ComposeOptions {
-  /**
-   * Warn when a middleware sends a response AND calls next().
-   *
-   * @remarks
-   * Opt-in and defaults to `false` — `@nextrush/core` is a runtime-agnostic
-   * package and must not read `process.env` (global-rules §2, audit C-4). The
-   * `Application` enables this in non-production by passing the flag from its
-   * own `env` option.
-   *
-   * @default false
-   */
   warnDoubleResponse?: boolean;
 }
 
-/**
- * Compose multiple middleware functions into a single middleware.
- *
- * Executes middleware in order, each middleware can call `await next()`
- * to pass control to the next middleware and wait for it to complete.
- *
- * @param middleware - Array of middleware functions to compose
- * @param options - Composition options
- * @returns Single composed middleware function
- */
 export function compose(middleware: Middleware[], options?: ComposeOptions): ComposedMiddleware {
-  // Validate middleware array
+  return composePipeline(middleware, options?.warnDoubleResponse ?? false, false);
+}
+
+export function composePipeline(
+  middleware: Middleware[],
+  warnDoubleResponse: boolean,
+  terminalLast: boolean
+): ComposedMiddleware {
   if (!Array.isArray(middleware)) {
     throw new TypeError('Middleware stack must be an array');
   }
@@ -69,109 +42,90 @@ export function compose(middleware: Middleware[], options?: ComposeOptions): Com
     }
   }
 
-  const warnDoubleResponse = options?.warnDoubleResponse ?? false;
-
-  // Snapshot middleware array at compose time
   const stack = [...middleware];
   const len = stack.length;
 
-  // FAST PATH: Zero middleware
   if (len === 0) {
     return createEmptyMiddlewareRunner();
   }
 
-  // FAST PATH: Exactly one middleware
   if (len === 1) {
     const only = stack[0];
     if (only) {
-      return createSingleMiddlewareRunner(only, warnDoubleResponse);
+      return createSingleMiddlewareRunner(only, warnDoubleResponse, terminalLast);
     }
   }
 
-  // FAST PATH: Exactly two middleware
   if (len === 2) {
     const first = stack[0];
     const second = stack[1];
     if (first && second) {
-      return createTwoMiddlewareRunner(first, second, warnDoubleResponse);
+      return createTwoMiddlewareRunner(first, second, warnDoubleResponse, terminalLast);
     }
   }
 
-  // FAST PATH: Exactly three middleware
   if (len === 3) {
     const first = stack[0];
     const second = stack[1];
     const third = stack[2];
     if (first && second && third) {
-      return createThreeMiddlewareRunner(first, second, third, warnDoubleResponse);
+      return createThreeMiddlewareRunner(first, second, third, warnDoubleResponse, terminalLast);
     }
   }
 
-  /**
-   * Composed middleware function for general stacks (len >= 3).
-   * Uses index-based dispatch to avoid per-request closure chains
-   * while preserving double-next detection per call.
-   */
+  const plan: DispatchPlan = { stack, len, warnDoubleResponse, terminalLast };
   return function composedMiddleware(ctx: Context, next?: Next): Promise<void> {
-    // Per-request index tracker — only state needed
-    let index = -1;
-
-    function dispatch(i: number): Promise<void> {
-      if (i <= index) {
-        return Promise.reject(new Error(MULTIPLE_NEXT_MESSAGE));
-      }
-
-      index = i;
-
-      let fn: Middleware | Next | undefined;
-      if (i < len) {
-        fn = stack[i];
-      } else if (i === len) {
-        fn = next;
-      }
-
-      if (!fn) {
-        if (!next) {
-          (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-        }
-        return RESOLVED;
-      }
-
-      const nextFn = (): Promise<void> => {
-        if (warnDoubleResponse && ctx.responded) {
-          emitDoubleResponseWarning(i);
-        }
-        return dispatch(i + 1);
-      };
-
-      // Wire up ctx.next() if the context supports it
-      if (ctx.setNext) {
-        ctx.setNext(nextFn);
-      }
-
-      try {
-        const result = fn(ctx, nextFn);
-        return result === undefined ? RESOLVED : Promise.resolve(result);
-      } catch (err: unknown) {
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
-      }
-    }
-
-    return dispatch(0);
+    return dispatchStep({ plan, ctx, outer: next, index: 0 }, 0);
   };
 }
 
-/**
- * Check if a function is a valid middleware
- */
+interface DispatchPlan {
+  readonly stack: readonly Middleware[];
+  readonly len: number;
+  readonly warnDoubleResponse: boolean;
+  readonly terminalLast: boolean;
+}
+
+interface DispatchState {
+  readonly plan: DispatchPlan;
+  readonly ctx: Context;
+  readonly outer: Next | undefined;
+  index: number;
+}
+
+function dispatchStep(state: DispatchState, i: number): Promise<void> {
+  state.index = i;
+  const ctx = state.ctx;
+  const plan = state.plan;
+  const len = plan.len;
+
+  if (plan.terminalLast && i === len - 1 && state.outer === undefined) {
+    return invokeTerminalStep(plan.stack[i]!, ctx);
+  }
+
+  const fn = i < len ? plan.stack[i] : i === len ? state.outer : undefined;
+  if (fn === undefined) {
+    if (state.outer === undefined) {
+      (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+    }
+    return RESOLVED;
+  }
+
+  return invokeUnrolledStep(fn, ctx, createNext(state, i), i !== 0);
+}
+
+function createNext(state: DispatchState, i: number): Next {
+  return (): Promise<void> => {
+    if (state.index > i) return rejectMultipleNext();
+    if (state.plan.warnDoubleResponse && state.ctx.responded) emitDoubleResponseWarning(i);
+    return dispatchStep(state, i + 1);
+  };
+}
+
 export function isMiddleware(fn: unknown): fn is Middleware {
   return typeof fn === 'function';
 }
 
-/**
- * Flatten nested middleware arrays with type validation.
- * Uses bounded depth (10 levels) to prevent V8 deoptimization on deeply nested arrays.
- */
 export function flattenMiddleware(arr: (Middleware | Middleware[])[]): Middleware[] {
   const flattened = arr.flat(10);
   for (const fn of flattened) {

@@ -524,8 +524,8 @@ The parking threshold for group-5 comparisons is the recorded 0.05 ratio-point s
 - `docs/RFC/runtime-adapters/040-resource-budgets-and-request-path-footprint.md` — runtime-scoped budgets and measurement discipline.
 - `docs/RFC/runtime-adapters/041-recorded-response-model.md` — the shared Web request/response model.
 - `docs/RFC/runtime-adapters/043-web-native-body-read.md` — the sibling POST change; GET/wire deferred here.
-- `docs/adr/ADR-0028-precompile-tiers-measured-evidence.md`, `ADR-0029`, `ADR-0030`, `ADR-0031` — adjacent measured-evidence decisions.
-- `docs/adr/ADR-0032-bun-request-path-trims.md` — the terse decision record for this RFC.
+- `docs/adr/runtime-adapters/ADR-0028-precompile-tiers-measured-evidence.md`, `ADR-0029`, `ADR-0030`, `ADR-0031` — adjacent measured-evidence decisions.
+- `docs/adr/runtime-adapters/ADR-0032-bun-request-path-trims.md` — the terse decision record for this RFC.
 - `packages/adapters/bun/src/adapter.ts` — `serve`, `trackedHandler`, `drainAndClose`, `buildCloseWithGracefulShutdown`, `createBunRequestRunner`.
 - `packages/adapters/bun/src/context.ts` — `BunContext`, `createBunContext`.
 - `packages/runtime/src/request-inputs.ts` — `ClientAddress`, `RequestInputs` memoized `ip`.

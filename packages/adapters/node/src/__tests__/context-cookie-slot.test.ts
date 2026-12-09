@@ -1,12 +1,3 @@
-/**
- * @nextrush/adapter-node — `ctx.cookies` slot wiring contract (RFC-034)
- *
- * `NodeContext` constructs with the shared uninitialized cookie stub — never
- * `undefined` — and the slot is an eager own field (a declared class field,
- * not an accessor) so the cookies middleware's activation is a value write to
- * an existing slot, not a hidden-class transition.
- */
-
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
@@ -41,9 +32,10 @@ describe('RFC-034: NodeContext cookie slot wiring', () => {
     expect(ctx.cookies).toBe(UNINITIALIZED_COOKIES);
   });
 
-  it('is an own field on the instance (declared slot, not prototype accessor)', () => {
+  it('exposes ctx.cookies as a lazy prototype getter until assigned', () => {
     const ctx = newCtx();
-    expect(Object.hasOwn(ctx, 'cookies')).toBe(true);
+    expect(Object.hasOwn(ctx, 'cookies')).toBe(false);
+    expect('cookies' in ctx).toBe(true);
   });
 
   it('operations throw the cookies diagnostic before middleware runs', () => {

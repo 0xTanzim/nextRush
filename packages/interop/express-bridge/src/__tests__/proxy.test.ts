@@ -1,7 +1,3 @@
-/**
- * @nextrush/express-bridge — four-bucket proxy tests
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import type { Context } from '@nextrush/types';
 import { createRequestProxy } from '../request-proxy';
@@ -139,7 +135,7 @@ describe('response proxy (four buckets)', () => {
     > & { status: (n: number) => unknown; json: (b: unknown) => unknown };
     res.status(201).json({ ok: true });
     expect(c.status).toBe(201);
-    expect(c.responded).toBe(false); // ctx.json mock does not set responded; see integration test
+    expect(c.responded).toBe(false);
   });
 
   it('sets statusCode overlay', () => {

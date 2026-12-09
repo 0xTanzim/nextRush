@@ -113,15 +113,6 @@ function MobileNavMenu({ pathname, version }: { pathname: string; version: strin
   );
 }
 
-/**
- * Shared site header for home + docs + packages/blog/skills.
- *
- * Layout (CSS grid, three equal-priority zones):
- *   [ logo / sidebar ]  ·  [ primary nav centered ]  ·  [ search + tools ]
- *
- * Using `1fr · auto · 1fr` keeps the nav optically centered even when the
- * left and right zones have different widths (logo vs search cluster).
- */
 export function SiteHeader({ version }: { version: string }) {
   const pathname = usePathname();
   const { setOpenSearch } = useSearchContext();
@@ -131,15 +122,13 @@ export function SiteHeader({ version }: { version: string }) {
     <header
       className={cn(
         '[grid-area:header] sticky top-0 z-40',
-        /* Three-zone flex: brand | nav (flex-1, centered) | tools.
-           Nav centers in the *remaining* space so it never collides with
-           Search on the narrower docs content header. */
+
         'flex h-[var(--fd-nav-height)] w-full items-center gap-2 sm:gap-3',
         'overflow-x-hidden border-b border-fd-border/70 bg-[var(--surface-page)]',
         'px-3 sm:px-4 lg:px-5'
       )}
     >
-      {/* ── Zone 1: brand (start) ── */}
+
       <div className="flex shrink-0 items-center justify-start gap-1 sm:gap-1.5">
         {isDocsRoute ? (
           <SidebarTrigger
@@ -156,8 +145,7 @@ export function SiteHeader({ version }: { version: string }) {
           className="inline-flex shrink-0 items-center gap-2 rounded-lg px-0.5 py-1 text-fd-foreground transition-colors hover:bg-fd-accent sm:px-1"
         >
           <Logo className="size-5 shrink-0" aria-hidden />
-          {/* Home: always show wordmark. Docs: hide at lg+ (sidebar already brands)
-              and on the tightest phones so two menu buttons don't crush "NextRush". */}
+
           <span
             className={cn(
               'text-sm font-semibold tracking-tight text-fd-foreground',
@@ -169,7 +157,6 @@ export function SiteHeader({ version }: { version: string }) {
         </Link>
       </div>
 
-      {/* ── Zone 2: primary nav (grows, centers within free space) ── */}
       <nav
         aria-label="Site navigation"
         className="hidden h-full min-w-0 flex-1 items-stretch justify-center gap-0.5 lg:flex"
@@ -199,10 +186,8 @@ export function SiteHeader({ version }: { version: string }) {
         })}
       </nav>
 
-      {/* Spacer when desktop nav is hidden so tools stay right-aligned */}
       <div className="min-w-0 flex-1 lg:hidden" aria-hidden />
 
-      {/* ── Zone 3: tools (end) ── */}
       <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-1.5">
         <button
           type="button"
@@ -239,7 +224,6 @@ export function SiteHeader({ version }: { version: string }) {
           v{version}
         </span>
 
-        {/* Mobile / tablet site nav — with tools so brand stays clean on the left */}
         <MobileNavMenu pathname={pathname} version={version} />
       </div>
     </header>

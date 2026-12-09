@@ -375,7 +375,7 @@ Rejected: making the transport-heavy adapter shape the base would leak `markResp
 
 ## Contributor notes
 
-Before changing this package, read: [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md), `__tests__/public-surface.test.ts` (the export guard you must update deliberately, never casually), and the module DAG above (know what imports what before moving a type between files).
+Before changing this package, read: [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md), `__tests__/public-surface.test.ts` (the export guard you must update deliberately, never casually), and the module DAG above (know what imports what before moving a type between files).
 
 Note on size: the package is **2,088 LOC across 13 files** — well above the 500-LOC package target in `architecture.instructions.md`, because it has absorbed the DI, extension, route-metadata, adapter-conformance, streaming, and Standard Schema contracts since that target was set. The bulk is JSDoc and interface declarations (near-zero compiled output), but `context.ts` (535 LOC) is a genuine outlier above the 300-line file cap. It concentrates the central `Context` contract and its heavy per-member documentation; the sanctioned split, if it grows further, is to move the streaming methods and `ContextOptions` into a sibling module — do **not** fragment the `Context` interface itself across files, since consumers rely on it as one shape. Any material growth here should update this note and the `architecture.instructions.md` target in the same change (source wins).
 
@@ -394,7 +394,7 @@ Before changing this package, confirm:
 ## References & see also
 
 - **README (how to use it):** [`./README.md`](./README.md)
-- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Standard Schema:** [standard-schema/standard-schema](https://github.com/standard-schema/standard-schema) (the vendored contract's upstream)
 - **Documentation site:** [nextRush docs](https://0xtanzim.github.io/nextRush/docs)
 - **Repository:** [`packages/types`](https://github.com/0xTanzim/nextRush/tree/main/packages/types)

@@ -652,7 +652,7 @@ _Largely not applicable — this is a documentation-IA RFC with no runtime/perfo
 
 - `docs/RFC/runtime-adapters/024-adapter-nextjs.md` — the framework-integration example that
   surfaced this gap; its own §15 (P3) named the two docs deliverables this RFC's P0/P1 fulfill.
-- `docs/adr/ADR-0014-adapter-nextjs-prepend-only.md` — the ADR RFC-024 produced; unaffected by this
+- `docs/adr/runtime-adapters/ADR-0014-adapter-nextjs-prepend-only.md` — the ADR RFC-024 produced; unaffected by this
   RFC.
 - `.kiro/steering/documentation.instructions.md` — the docs-site content-map and MDX-component
   reference this RFC's decisions extend, and which should absorb §8.3's placement rule per §17.

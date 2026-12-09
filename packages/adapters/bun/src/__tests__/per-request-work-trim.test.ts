@@ -1,28 +1,6 @@
-/**
- * @nextrush/adapter-bun — per-request-work-trim regression contract
- *
- * Executable contract for OpenSpec change `web-adapters-per-request-work-trim`
- * (sibling of the archived Node `node-adapter-per-request-work-trim`). Pins the
- * byte-identical observable behavior of `ctx.ip` and `ctx.next()`
- * (characterization tests, green before and after the trims) AND proves each
- * trim actually happened (optimization-assertion tests, RED before impl):
- *
- *  - HP-1: `proxy: false` sets `ctx.ip` directly from Bun's `clientIp`
- *          without invoking the shared header-lookup policy (`getClientIp`).
- *  - HP-7: `ctx.next()` forwards the wired dispatch thunk directly (returns its
- *          exact promise) rather than wrapping it in an extra `async` frame.
- *
- * Note: HP-4 does NOT apply — the Bun context factory takes `proxy`
- * positionally, so there is no per-request options object to hoist.
- */
-
 import { createApp } from '@nextrush/core';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
-// Wrap the shared client-IP helper in a spy while preserving every other export
-// (getRuntime, headersToRecord, METHODS_WITHOUT_BODY, WebResponseBuilder, etc.).
-// vi.mock is hoisted and applies to context.ts's own import, so the call count
-// reflects reality.
 vi.mock('@nextrush/runtime', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@nextrush/runtime')>();
   return { ...actual, getClientIp: vi.fn(actual.getClientIp) };
@@ -38,7 +16,6 @@ function makeRequest(headers?: Record<string, string>): Request {
   return new Request('http://localhost/', headers ? { headers } : undefined);
 }
 
-/** A minimal Bun.Server stub — the runner only calls `server.requestIP`. */
 function makeServerStub(address: string) {
   return { requestIP: () => ({ address, family: 'IPv4', port: 0 }) };
 }
@@ -53,12 +30,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ===========================================================================
-// §2 HP-1 — ctx.ip
-// ===========================================================================
-
 describe('HP-1: Bun ctx.ip resolution', () => {
-  // ---- parity / characterization (green before and after) -----------------
 
   it('2.1 proxy: false + clientIp present → ctx.ip equals the clientIp', () => {
     const ctx = new BunContext(makeRequest(), CLIENT_IP, false);
@@ -93,8 +65,6 @@ describe('HP-1: Bun ctx.ip resolution', () => {
     expect(ctx.ip).toBe(CLIENT_IP);
   });
 
-  // ---- optimization assertion (RED before HP-1) ----------------------------
-
   it('2.6 [trim] proxy: false + clientIp present does NOT invoke getClientIp', () => {
     void new BunContext(makeRequest(), CLIENT_IP, false);
     expect(getClientIpMock).not.toHaveBeenCalled();
@@ -116,12 +86,7 @@ describe('HP-1: Bun ctx.ip resolution', () => {
   });
 });
 
-// ===========================================================================
-// §3 HP-7 — ctx.next() forwards the dispatch thunk without an extra async frame
-// ===========================================================================
-
 describe('HP-7: Bun ctx.next() thunk forwarding', () => {
-  // ---- optimization assertion (RED before HP-7) ----------------------------
 
   it('3.1 [trim] ctx.next() returns the identical promise the wired thunk returns', () => {
     const ctx = new BunContext(makeRequest());
@@ -129,8 +94,6 @@ describe('HP-7: Bun ctx.next() thunk forwarding', () => {
     ctx.setNext(() => thunkPromise);
     expect(ctx.next()).toBe(thunkPromise);
   });
-
-  // ---- parity / characterization (green before and after) ------------------
 
   it('3.2 a rejection from the wired thunk propagates out of ctx.next()', async () => {
     const ctx = new BunContext(makeRequest());
@@ -169,7 +132,7 @@ describe('HP-7: Bun ctx.next() thunk forwarding', () => {
     app.use(async (_ctx, next) => {
       await next();
       try {
-        await next(); // re-enters the same level → composer guard must reject
+        await next();
       } catch (err) {
         secondNextError = err;
       }
@@ -181,12 +144,7 @@ describe('HP-7: Bun ctx.next() thunk forwarding', () => {
   });
 });
 
-// ===========================================================================
-// §4 RFC-044 — thunk-free client-address resolution
-// ===========================================================================
-
 describe('RFC-044: Bun ctx.ip resolves from the platform server without a per-request closure', () => {
-  // ---- optimization assertions (RED before the RFC-044 trim) ---------------
 
   it('4.1 resolves from the platform server on the first ctx.ip read, never before, memoized once', () => {
     let platformCalls = 0;
@@ -240,8 +198,6 @@ describe('RFC-044: Bun ctx.ip resolves from the platform server without a per-re
     );
     expect(ctx.ip).toBe(CLIENT_IP);
   });
-
-  // ---- characterization (green before and after) ---------------------------
 
   it('4.4 legacy three-argument form keeps a function clientIp lazy and memoized', () => {
     let calls = 0;

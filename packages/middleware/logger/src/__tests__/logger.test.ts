@@ -10,10 +10,6 @@ import {
     type LoggerMiddlewareOptions,
 } from '../index';
 
-// ============================================================================
-// Test Helpers
-// ============================================================================
-
 function createMockContext(overrides: Partial<Context> = {}): Context {
   const headers: Record<string, string | string[] | undefined> = {};
   const responseHeaders: Record<string, string> = {};
@@ -46,10 +42,6 @@ function createMockContext(overrides: Partial<Context> = {}): Context {
   } as Context;
 }
 
-// ============================================================================
-// Re-exports Tests
-// ============================================================================
-
 describe('@nextrush/logger Re-exports', () => {
   it('should export createLogger from @nextrush/log', () => {
     expect(createLogger).toBeDefined();
@@ -80,10 +72,6 @@ describe('@nextrush/logger Re-exports', () => {
     expect(withId.getCorrelationId()).toBe('test-123');
   });
 });
-
-// ============================================================================
-// Logger Middleware Tests
-// ============================================================================
 
 describe('logger() middleware', () => {
   beforeEach(() => {
@@ -154,7 +142,6 @@ describe('logger() middleware', () => {
 
     await middleware(ctx, async () => {});
 
-    // Logger should not be attached when skipped
     expect((ctx as LoggerContext).log).toBeUndefined();
   });
 
@@ -224,14 +211,9 @@ describe('logger() middleware', () => {
 
     await middleware(ctx, async () => {});
 
-    // Logger is attached with custom context
     expect((ctx as LoggerContext).log).toBeDefined();
   });
 });
-
-// ============================================================================
-// Logger Middleware Options Tests
-// ============================================================================
 
 describe('logger() options', () => {
   it('should accept minLevel option', async () => {
@@ -288,10 +270,6 @@ describe('logger() options', () => {
   });
 });
 
-// ============================================================================
-// attachLogger Tests
-// ============================================================================
-
 describe('attachLogger() middleware', () => {
   it('should attach logger without request logging', async () => {
     const ctx = createMockContext();
@@ -333,10 +311,6 @@ describe('attachLogger() middleware', () => {
   });
 });
 
-// ============================================================================
-// hasLogger Tests
-// ============================================================================
-
 describe('hasLogger()', () => {
   it('should return false for context without logger', () => {
     const ctx = createMockContext();
@@ -358,10 +332,6 @@ describe('hasLogger()', () => {
     expect(hasLogger(ctx)).toBe(false);
   });
 });
-
-// ============================================================================
-// getLogger Tests
-// ============================================================================
 
 describe('getLogger()', () => {
   it('should return attached logger if present', async () => {
@@ -389,10 +359,6 @@ describe('getLogger()', () => {
     expect(log.getContext()).toBe('nextrush');
   });
 });
-
-// ============================================================================
-// Integration Tests
-// ============================================================================
 
 describe('Logger Middleware Integration', () => {
   it('should work with multiple middleware', async () => {
@@ -447,10 +413,6 @@ describe('Logger Middleware Integration', () => {
   });
 });
 
-// ============================================================================
-// Correlation ID Tests
-// ============================================================================
-
 describe('Correlation ID handling', () => {
   it('should handle array correlation ID header', async () => {
     const ctx = createMockContext({
@@ -471,7 +433,6 @@ describe('Correlation ID handling', () => {
 
     await middleware(ctx, async () => {});
 
-    // Should generate new ID since empty string
     expect((ctx as LoggerContext).log.getCorrelationId()).not.toBe('');
   });
 
@@ -491,10 +452,6 @@ describe('Correlation ID handling', () => {
     expect(ids.size).toBe(100);
   });
 });
-
-// ============================================================================
-// Edge Cases
-// ============================================================================
 
 describe('Edge Cases', () => {
   it('should handle undefined status', async () => {
@@ -561,17 +518,12 @@ describe('Edge Cases', () => {
   });
 });
 
-// ============================================================================
-// ctx.log Usage Tests - CRITICAL FUNCTIONALITY
-// ============================================================================
-
 describe('ctx.log Usage in Handlers', () => {
   it('should allow ctx.log.info() with message', async () => {
     const ctx = createMockContext();
     const middleware = logger({ silent: true });
 
     await middleware(ctx, async () => {
-      // This is what users will do in their handlers
       expect(() => (ctx as LoggerContext).log.info('Processing request')).not.toThrow();
     });
   });
@@ -581,7 +533,6 @@ describe('ctx.log Usage in Handlers', () => {
     const middleware = logger({ silent: true });
 
     await middleware(ctx, async () => {
-      // Actual user code pattern
       expect(() =>
         (ctx as LoggerContext).log.info('Processing request', { userId: ctx.params['id'] })
       ).not.toThrow();
@@ -661,7 +612,6 @@ describe('ctx.log Usage in Handlers', () => {
       expect(typeof timer.elapsed).toBe('function');
       expect(typeof timer.end).toBe('function');
 
-      // Simulate some work
       const elapsed = timer.elapsed();
       expect(typeof elapsed).toBe('number');
       expect(elapsed).toBeGreaterThanOrEqual(0);
@@ -689,7 +639,6 @@ describe('ctx.log Usage in Handlers', () => {
     await middleware(ctx, async () => {
       const log = (ctx as LoggerContext).log;
       expect(typeof log.isLevelEnabled).toBe('function');
-      // Note: actual filtering depends on @nextrush/log implementation
     });
   });
 
@@ -698,22 +647,15 @@ describe('ctx.log Usage in Handlers', () => {
     const middleware = logger({ silent: true });
 
     await middleware(ctx, async () => {
-      // First log
       (ctx as LoggerContext).log.info('Before async');
 
-      // Simulate async operation
       await new Promise(resolve => setTimeout(resolve, 10));
 
-      // ctx.log should still work
       expect(() => (ctx as LoggerContext).log.info('After async')).not.toThrow();
       expect((ctx as LoggerContext).log).toBeDefined();
     });
   });
 });
-
-// ============================================================================
-// Real-World Usage Patterns
-// ============================================================================
 
 describe('Real-World Usage Patterns', () => {
   it('should work with typical REST API handler pattern', async () => {
@@ -725,11 +667,9 @@ describe('Real-World Usage Patterns', () => {
     const middleware = logger({ silent: true });
 
     await middleware(ctx, async () => {
-      // Typical handler code
       const userId = ctx.params['id'];
       (ctx as LoggerContext).log.info('Fetching user', { userId });
 
-      // Simulate DB call
       const user = { id: userId, name: 'John Doe' };
 
       (ctx as LoggerContext).log.debug('User found', { user });
@@ -750,7 +690,6 @@ describe('Real-World Usage Patterns', () => {
       await middleware(ctx, async () => {
         (ctx as LoggerContext).log.info('Creating user');
 
-        // Simulate validation error
         const validationError = new Error('Invalid email format');
         (ctx as LoggerContext).log.warn('Validation failed', validationError, { field: 'email' });
 
@@ -768,12 +707,10 @@ describe('Real-World Usage Patterns', () => {
     const loggerMiddleware = logger({ silent: true });
     const logs: string[] = [];
 
-    // Simulate middleware chain
     await loggerMiddleware(ctx, async () => {
       logs.push('auth middleware');
       (ctx as LoggerContext).log.debug('Auth check');
 
-      // Next middleware
       logs.push('handler');
       (ctx as LoggerContext).log.info('Handler executed');
     });
@@ -809,13 +746,11 @@ describe('Real-World Usage Patterns', () => {
     await middleware(ctx, async () => {
       const log = (ctx as LoggerContext).log;
 
-      // Conditional expensive logging
       if (log.isLevelEnabled('debug')) {
         const expensiveData = { computed: 'value' };
         log.debug('Expensive debug', expensiveData);
       }
 
-      // Always log info
       log.info('Request processed');
     });
   });
@@ -837,14 +772,9 @@ describe('Real-World Usage Patterns', () => {
       await handler2();
     });
 
-    // Both handlers should have worked without error
     expect((ctx as LoggerContext).log).toBeDefined();
   });
 });
-
-// ============================================================================
-// Status Code Logging Tests
-// ============================================================================
 
 describe('Status Code Logging', () => {
   it('should use successLevel for 2xx status', async () => {
@@ -914,20 +844,14 @@ describe('Status Code Logging', () => {
   });
 });
 
-// ============================================================================
-// Header Handling Edge Cases
-// ============================================================================
-
 describe('Header Handling Edge Cases', () => {
   it('should handle undefined headers object gracefully', async () => {
     const ctx = createMockContext();
     (ctx as any).headers = undefined;
     const middleware = logger({ silent: true, generateCorrelationId: true });
 
-    // Should not throw - headers check is now safe
     await middleware(ctx, async () => {});
 
-    // Should still have a logger attached with generated correlation ID
     expect((ctx as LoggerContext).log).toBeDefined();
   });
 
@@ -949,7 +873,6 @@ describe('Header Handling Edge Cases', () => {
 
     await middleware(ctx, async () => {});
 
-    // Should find the header regardless of case
     expect((ctx as LoggerContext).log).toBeDefined();
   });
 
@@ -961,7 +884,6 @@ describe('Header Handling Edge Cases', () => {
 
     await middleware(ctx, async () => {});
 
-    // Should generate new ID since array is empty
     const correlationId = (ctx as LoggerContext).log.getCorrelationId();
     expect(correlationId).toBeDefined();
     expect(correlationId).not.toBe('');
@@ -975,7 +897,6 @@ describe('Header Handling Edge Cases', () => {
 
     await middleware(ctx, async () => {});
 
-    // Should generate new ID since null
     expect((ctx as LoggerContext).log.getCorrelationId()).toBeDefined();
   });
 
@@ -987,7 +908,6 @@ describe('Header Handling Edge Cases', () => {
 
     await middleware(ctx, async () => {});
 
-    // Should generate new ID since first element is not a string
     const correlationId = (ctx as LoggerContext).log.getCorrelationId();
     expect(correlationId).toBeDefined();
   });
@@ -1003,10 +923,6 @@ describe('Header Handling Edge Cases', () => {
   });
 });
 
-// ============================================================================
-// Performance and Memory Tests
-// ============================================================================
-
 describe('Performance and Memory', () => {
   it('should handle rapid sequential requests', async () => {
     const middleware = logger({ silent: true });
@@ -1018,7 +934,6 @@ describe('Performance and Memory', () => {
       });
     }
 
-    // Should complete without error
     expect(true).toBe(true);
   });
 
@@ -1032,7 +947,6 @@ describe('Performance and Memory', () => {
       await middleware(ctx, async () => {});
     }
 
-    // Each context should have its own logger
     const uniqueLoggers = new Set(
       contexts.map(ctx => (ctx as LoggerContext).log)
     );
@@ -1055,10 +969,6 @@ describe('Performance and Memory', () => {
   });
 });
 
-// ============================================================================
-// Type Safety Tests
-// ============================================================================
-
 describe('Type Safety', () => {
   it('should correctly type LoggerContext', async () => {
     const ctx = createMockContext();
@@ -1067,7 +977,6 @@ describe('Type Safety', () => {
     await middleware(ctx, async () => {
       const typedCtx = ctx as LoggerContext;
 
-      // These should all be properly typed
       const log = typedCtx.log;
       expect(log.info).toBeDefined();
       expect(log.error).toBeDefined();
@@ -1077,7 +986,6 @@ describe('Type Safety', () => {
   });
 
   it('should type-check middleware options', () => {
-    // These should all compile without type errors
     const _m1 = logger();
     const _m2 = logger({ silent: true });
     const _m3 = logger({ minLevel: 'info' });
@@ -1100,10 +1008,6 @@ describe('Type Safety', () => {
   });
 });
 
-// ============================================================================
-// Correlation ID Generation Tests
-// ============================================================================
-
 describe('Correlation ID Generation', () => {
   it('should generate UUID format when crypto.randomUUID is available', async () => {
     const ctx = createMockContext();
@@ -1115,12 +1019,9 @@ describe('Correlation ID Generation', () => {
     expect(correlationId).toBeDefined();
     expect(correlationId!.length).toBeGreaterThan(0);
 
-    // UUID format: 8-4-4-4-12 hex characters
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    // Fallback format: timestamp(base36)-random(base36)
     const fallbackRegex = /^[0-9a-z]+-[0-9a-z]+$/i;
 
-    // Should match either format
     const isValidFormat = uuidRegex.test(correlationId!) || fallbackRegex.test(correlationId!);
     expect(isValidFormat).toBe(true);
   });
@@ -1136,14 +1037,9 @@ describe('Correlation ID Generation', () => {
       if (id) ids.add(id);
     }
 
-    // All IDs should be unique
     expect(ids.size).toBe(1000);
   });
 });
-
-// ============================================================================
-// formatMessage Callback Tests
-// ============================================================================
 
 describe('formatMessage Callback', () => {
   it('should call formatMessage with context and duration', async () => {
@@ -1152,14 +1048,12 @@ describe('formatMessage Callback', () => {
     const middleware = logger({ silent: true, formatMessage });
 
     await middleware(ctx, async () => {
-      // Simulate some processing time
       await new Promise(resolve => setTimeout(resolve, 20));
     });
 
     expect(formatMessage).toHaveBeenCalledTimes(1);
     expect(formatMessage).toHaveBeenCalledWith(ctx, expect.any(Number));
 
-    // Duration should be a positive number (timing can vary)
     const duration = formatMessage.mock.calls[0][1];
     expect(duration).toBeGreaterThanOrEqual(0);
   });
@@ -1171,7 +1065,6 @@ describe('formatMessage Callback', () => {
     const ctx = createMockContext();
     const middleware = logger({ silent: true, formatMessage });
 
-    // Should throw the error (formatMessage errors are not caught)
     await expect(middleware(ctx, async () => {})).rejects.toThrow('Format error');
   });
 
@@ -1182,14 +1075,9 @@ describe('formatMessage Callback', () => {
 
     await middleware(ctx, async () => {});
 
-    // Should use the empty string returned by formatMessage
     expect(formatMessage).toHaveBeenCalled();
   });
 });
-
-// ============================================================================
-// @nextrush/log Re-exports Tests (v0.3-aligned surface)
-// ============================================================================
 
 describe('@nextrush/log Re-exports', () => {
   it('should export the surviving core functions', async () => {
@@ -1245,10 +1133,6 @@ describe('@nextrush/log Re-exports', () => {
   });
 });
 
-// ============================================================================
-// Integration with @nextrush/log Features
-// ============================================================================
-
 describe('Integration with @nextrush/log Features', () => {
   it('should work with custom transports', async () => {
     const transportFn = vi.fn();
@@ -1262,7 +1146,6 @@ describe('Integration with @nextrush/log Features', () => {
       (ctx as LoggerContext).log.info('Custom transport test');
     });
 
-    // Transport should have been called at least once (for the info log)
     expect(transportFn).toHaveBeenCalled();
   });
 
@@ -1275,7 +1158,6 @@ describe('Integration with @nextrush/log Features', () => {
     });
 
     await middleware(ctx, async () => {
-      // Logger should be created with redaction enabled
       expect((ctx as LoggerContext).log).toBeDefined();
     });
   });
@@ -1302,7 +1184,6 @@ describe('Integration with @nextrush/log Features', () => {
       await new Promise(resolve => setTimeout(resolve, 10));
 
       const elapsed = timer.elapsed();
-      // setTimeout(10) is not guaranteed to run after >=10ms wall time (timer quantization / load).
       expect(elapsed).toBeGreaterThan(0);
       expect(elapsed).toBeGreaterThanOrEqual(8);
 
@@ -1316,15 +1197,10 @@ describe('Integration with @nextrush/log Features', () => {
     const middleware = logger({ silent: true });
 
     await middleware(ctx, async () => {
-      // flush() should not throw even without batch transports
       await expect((ctx as LoggerContext).log.flush()).resolves.toBeUndefined();
     });
   });
 });
-
-// ============================================================================
-// Environment Detection / Production Mode Tests
-// ============================================================================
 
 describe('Environment / Production Mode', () => {
   it('should log request starts in development by default', async () => {
@@ -1334,8 +1210,6 @@ describe('Environment / Production Mode', () => {
 
     await middleware(ctx, async () => {});
 
-    // development default → logRequestStart on → requestLogger.debug called once
-    // (spy is on console, which the real logger writes to via console transport)
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
   });
@@ -1346,8 +1220,6 @@ describe('Environment / Production Mode', () => {
 
     await middleware(ctx, async () => {});
 
-    // Production default → logRequestStart off → no start log; silent logger
-    // drops everything anyway, but we assert the run completes without error.
     expect((ctx as LoggerContext).log).toBeDefined();
   });
 

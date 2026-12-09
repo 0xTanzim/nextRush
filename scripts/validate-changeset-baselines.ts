@@ -1,34 +1,5 @@
 /// <reference types="node" />
 
-/**
- * Guards against the exact publish-readiness mistake found and fixed on
- * 2026-07-24: a changeset declaring a `minor`/`major` bump against a package
- * that has never been published produces a version that falsely implies
- * prior release history (e.g. a `major` bump on an unpublished `1.0.0`
- * baseline computes `2.0.0`, as if a `1.x` line had ever existed).
- *
- * `changeset version` has no concept of "this is actually a first release" —
- * it always applies the declared bump type on top of whatever baseline it
- * finds (the real npm-published version if one exists, or the package's
- * current local `package.json` version if it has never been published). This
- * script closes that gap by checking, for every package a pending changeset
- * touches, whether it has ANY real npm release history, and rejecting a
- * `minor`/`major` bump declared against one that doesn't.
- *
- * A `patch` bump against a never-published package is also flagged: there is
- * no prior release for a patch to be relative to, so any bump type is
- * semantically meaningless there — the correct fix is to remove that
- * package from the changeset's frontmatter (Changesets publishes an
- * unreleased package at its current `package.json` version regardless of
- * declared bump type on first publish, so the bump-type line does nothing
- * useful for it and only risks silently drifting version fields like the
- * ones this script exists to catch).
- *
- * Run this BEFORE `changeset version`, not after — the mistake is in the
- * changeset's declared intent, not in what the version command computed
- * from it.
- */
-
 import { readFile, readdir } from 'node:fs/promises';
 import { access } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
@@ -53,12 +24,6 @@ async function pathExists(filePath: string): Promise<boolean> {
   }
 }
 
-/**
- * Parses a changeset's YAML-ish frontmatter (between the two `---` lines).
- * Changesets' own frontmatter format is a flat list of `"pkg-name": bumpType`
- * lines — not full YAML, so a minimal line-based parse is sufficient and
- * avoids adding a YAML dependency for this one check.
- */
 export function parseChangesetFrontmatter(
   contents: string,
   filePath: string
@@ -73,9 +38,6 @@ export function parseChangesetFrontmatter(
 
   const entries: ChangesetFrontmatter[] = [];
   for (const line of lines.slice(firstDelimiter + 1, secondDelimiter)) {
-    // Changesets accepts quoted and unquoted package keys. A bare-name-only
-    // pattern silently ignored every single-quoted changeset, which made this
-    // gate report "0 packages" while real bumps went unchecked.
     const match = /^(.+?):\s*(patch|minor|major)\s*$/.exec(line.trim());
     if (!match) continue;
     const rawName = match[1].trim();
@@ -98,19 +60,11 @@ async function listChangesetFiles(rootDir: string): Promise<string[]> {
     .map((e) => path.join(changesetDir, e.name));
 }
 
-/**
- * True if the package has ANY published version on the npm registry —
- * doesn't matter which version, only whether release history exists at all.
- */
 async function hasPublishedHistory(packageName: string): Promise<boolean> {
   try {
     await execFileAsync('npm', ['view', packageName, 'version'], { timeout: 15_000 });
     return true;
   } catch {
-    // npm view exits non-zero for a 404 (never published) — treat any
-    // failure here as "no history," since a genuine network/registry
-    // outage should fail the whole script loudly via the catch in main(),
-    // not be silently absorbed per-package.
     return false;
   }
 }
@@ -135,7 +89,6 @@ async function main(): Promise<void> {
       const existing = packageBumps.get(packageName);
       if (existing) {
         existing.files.push(file);
-        // Highest-severity bump wins for the "is this even meaningful" check.
         const severity = { patch: 0, minor: 1, major: 2 } as const;
         if (severity[bumpType] > severity[existing.bumpType]) {
           existing.bumpType = bumpType;

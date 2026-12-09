@@ -1,0 +1,289 @@
+---
+title: Continuation-Local Storage (CLS)
+description: Understand Continuation-Local Storage from scratch — why shared variables break during await, how CLS gives each request its own isolated pocket, and how to use it in plain JS, functional NextRush, and DI singletons.
+keywords: [cls, async-local-storage, request-context, trace-id, tenant-id, singleton, scope-bubbling, nextrush]
+---
+
+## What you'll learn
+
+- **See** why a normal JavaScript variable breaks when two async requests run at the same time
+- **Understand** what "Continuation-Local Storage" means in plain English (no magic, no jargon)
+- **Use** `@nextrush/cls` in 3 progressive steps: plain JavaScript, functional NextRush, and Class/DI singletons
+- **Choose** cleanly between `ctx.state`, `@nextrush/cls`, and `scope: 'request'` DI
+
+Two users — Ana and Ben — hit your API at almost the same millisecond. Deep inside your code, five helper calls away from your route handler, a `log()` function wants to print `requestId` or `userId`. How does that helper know whether it is currently running for Ana or for Ben without passing `userId` as an argument to every single function in your app?
+
+## The problem
+
+To see why this is tricky, forget frameworks, classes, and decorators for a moment. Look at this **10-line plain JavaScript** snippet:
+
+```ts title="broken-shared-variable.ts"
+let currentUser = 'nobody';
+
+async function handleRequest(user: string, delayMs: number) {
+  currentUser = user;
+  console.log(`1. Start ${user} -> currentUser is ${currentUser}`);
+  await new Promise((r) => setTimeout(r, delayMs)); // simulate DB query
+  console.log(`2. End   ${user} -> currentUser is ${currentUser}`);
+}
+
+await Promise.all([
+  handleRequest('Ana', 20), // Ana's DB query takes 20ms
+  handleRequest('Ben', 5),  // Ben's DB query takes 5ms
+]);
+```
+
+Here is what actually prints:
+
+```text
+1. Start Ana -> currentUser is Ana
+1. Start Ben -> currentUser is Ben
+2. End   Ben -> currentUser is Ben
+2. End   Ana -> currentUser is Ben   <-- BUG! Ana thinks she is Ben!
+```
+
+Why did that happen? Follow the clock:
+
+- **`t = 0ms`**: Ana starts and sets `currentUser = 'Ana'`. She hits `await` and pauses for 20ms.
+- **`t = 0ms`**: While Ana is waiting, Ben starts and overwrites `currentUser = 'Ben'`. He hits `await` and pauses for 5ms.
+- **`t = 5ms`**: Ben wakes up, logs `'Ben'`, and finishes.
+- **`t = 20ms`**: Ana wakes up after her `await` — and reads the shared variable, which is still `'Ben'`.
+
+Without CLS, developers usually fall back to two awkward workarounds:
+
+1. **Prop drilling:** Pass `(requestId, userId, tenantId)` into *every* function signature across 5 layers, even functions that never use those values themselves.
+2. **Recreating services per request (`scope: 'request'`):** Construct a brand-new `Logger`, `OrderService`, and `Controller` for every single HTTP request instead of sharing one fast singleton.
+
+## Why this matters
+
+At 1,000 requests per second, async pauses (`await db()`, `await fetch()`) overlap constantly. Mixing up a shared variable leaks one user's `tenantId` or `userId` into another user's logs or database queries, while prop drilling clutters every function in your codebase.
+
+## The solution
+
+**Continuation-Local Storage (CLS)** solves this by giving each async task its own private, isolated pocket. The name sounds intimidating, but the two words are simple: in JavaScript, everything that runs *after* an `await` is called a **continuation** (your function pauses now and continues later), and **local storage** means each request gets its own private key-value pocket that travels with that continuation automatically across every `await`, `Promise.all`, and timer.
+
+## Core idea & mental model
+
+Think of CLS like **a numbered order ticket in a busy restaurant kitchen**. One kitchen and one chef handle 50 tables at the same time. Every time an oven timer rings and the chef picks a tray back up, the ticket clipped to the tray says **Table 4** or **Table 9** — the chef never confuses two tables' orders, even though there is only one chef.
+
+```mermaid
+sequenceDiagram
+  participant Ana as Request A (Ana, 20ms)
+  participant Ben as Request B (Ben, 5ms)
+  participant CLS as Active CLS Pocket
+  participant Log as Shared log() Function
+
+  Note over Ana,CLS: t = 0ms — Ana starts
+  Ana->>CLS: store.run({ user: "Ana" })
+  Ana->>Log: log("start")
+  Log-->>Ana: reads Pocket A -> "Ana"
+  Note over Ana: pauses at await db()
+
+  Note over Ben,CLS: t = 0ms — Ben starts while Ana waits
+  Ben->>CLS: store.run({ user: "Ben" })
+  Ben->>Log: log("start")
+  Log-->>Ben: reads Pocket B -> "Ben"
+  Note over Ben: pauses at await db()
+
+  Note over Ben,CLS: t = 5ms — Ben resumes
+  Ben->>Log: log("end")
+  Log-->>Ben: reads Pocket B -> "Ben"
+
+  Note over Ana,CLS: t = 20ms — Ana resumes
+  Ana->>Log: log("end")
+  Log-->>Ana: reads Pocket A -> "Ana" (isolated!)
+```
+
+Notice there is still only **one** `log()` function in memory — CLS works because the JavaScript runtime swaps the active pocket automatically whenever a request pauses or resumes.
+
+## Quick example
+
+Let's build up from plain JavaScript to NextRush in three small steps.
+
+### Step 1: Plain JavaScript (no HTTP server, no classes)
+
+Fix the exact `Ana` / `Ben` script from earlier using `createClsStore()`:
+
+```ts title="step1-plain-js.ts"
+import { createClsStore } from '@nextrush/cls';
+
+const requestStore = createClsStore<{ user: string }>();
+
+async function handleRequest(user: string, delayMs: number) {
+  await requestStore.run({ user }, async () => {
+    console.log(`1. Start ${user} -> ${requestStore.get('user')}`);
+    await new Promise((r) => setTimeout(r, delayMs));
+    console.log(`2. End   ${user} -> ${requestStore.get('user')}`);
+  });
+}
+
+await Promise.all([
+  handleRequest('Ana', 20),
+  handleRequest('Ben', 5),
+]);
+```
+
+Now Ana prints `Ana` both before and after her `await`, and Ben prints `Ben`. Neither can see the other's store.
+
+### Step 2: Functional NextRush (`clsMiddleware`)
+
+In an HTTP server, `clsMiddleware()` runs `store.run(...)` once at the start of every request, so plain helper functions anywhere in your app can read the active request's metadata without taking `ctx` as a parameter:
+
+```ts title="step2-functional-app.ts"
+import { createApp, listen } from 'nextrush';
+import { clsMiddleware, createClsStore } from 'nextrush/cls';
+
+const requestCls = createClsStore<{ requestId: string }>();
+
+function logAudit(message: string) {
+  console.log(`[${requestCls.get('requestId')}] ${message}`);
+}
+
+const app = createApp();
+
+app.use(
+  clsMiddleware(requestCls, (ctx) => ({
+    requestId: ctx.get('x-request-id') ?? crypto.randomUUID(),
+  })),
+);
+
+app.get('/orders', () => {
+  logAudit('Listing orders'); // No ctx argument needed!
+  return { ok: true };
+});
+
+await listen(app, 3000);
+```
+
+### Step 3: Class Runtime / DI (`ClsModule.forRoot` + `CLS_STORE`)
+
+In `@nextrush/class`, `ClsModule.forRoot()` binds your store to the `CLS_STORE` DI token globally. Your `@Service()` logger reads `this.cls.get('requestId')`, so **`Logger`, `OrderService`, and `OrdersController` all stay pure singletons** (zero per-request DI instances):
+
+```ts title="step3-class-di.ts"
+import { createApp, listen } from 'nextrush';
+import { Controller, Get, Module, Service, registerModule } from 'nextrush/class';
+import { CLS_STORE, ClsModule, clsMiddleware, createClsStore, type ClsStore } from 'nextrush/cls';
+
+interface RequestCtx extends Record<string, unknown> {
+  requestId: string;
+}
+
+const store = createClsStore<RequestCtx>();
+
+@Service()
+class AppLogger {
+  static readonly inject = [CLS_STORE] as const;
+  constructor(private readonly cls: ClsStore<RequestCtx>) {}
+
+  info(message: string) {
+    console.log(`[${this.cls.get('requestId') ?? 'boot'}] ${message}`);
+  }
+}
+
+@Controller('/orders')
+class OrdersController {
+  static readonly inject = [AppLogger] as const;
+  constructor(private readonly logger: AppLogger) {}
+
+  @Get('/')
+  list() {
+    this.logger.info('Listing orders');
+    return { ok: true };
+  }
+}
+
+@Module({
+  imports: [ClsModule.forRoot({ store, global: true })],
+  providers: [AppLogger],
+  controllers: [OrdersController],
+})
+class AppModule {}
+
+const app = createApp();
+app.use(
+  clsMiddleware(store, (ctx) => ({
+    requestId: ctx.get('x-request-id') ?? crypto.randomUUID(),
+  })),
+);
+registerModule(app, AppModule);
+await listen(app, 3000);
+```
+
+## How it works
+
+Under the hood, `@nextrush/cls` wraps `AsyncLocalStorage` from `node:async_hooks` (native in Node.js 24+, Bun, Deno, and Cloudflare Workers with `nodejs_compat`). Every `Promise`, `async`/`await`, and timer created inside `store.run()` inherits the active request backing record—either a prototype-safe `null`-prototype object (default) or a pre-sized slotted array when you pass `{ keys }`—and releases it for garbage collection as soon as the request finishes.
+
+When performance matters:
+
+- Pass `{ keys: [...] }` to `createClsStore()` together with `store.accessor(key)` and `clsMiddleware.slotted(...)` for fixed request fields (`requestId`, `tenantId`, `userId`).
+- Use `store.current()` when one function reads multiple CLS keys so `AsyncLocalStorage.getStore()` runs once instead of per property.
+- Pass `{ skip: (ctx) => ctx.path === '/health' }` to avoid entering ALS on health checks or static probes.
+- Avoid stacking multiple independent `AsyncLocalStorage` wrappers per request (for example, duplicating request correlation between `@nextrush/cls` and separate logger ALS scopes); keep shared metadata in a single active CLS store.
+
+## Performance
+
+- **Zero DI cold-start drag:** Functional `nextrush/cls` imports no runtime `@nextrush/di` or `@nextrush/class` packages (`CLS_STORE` is a plain `Symbol`).
+- **Low cache churn & memory footprint:** Slotted `{ keys }` storage + `accessor()` eliminates dynamic `Map` allocation and cuts steady-state instruction-cache misses and retained heap per in-flight request.
+- **Scaling impact:** Keeps singletons (`Logger`, `Metrics`, `TenantResolver`, `@Controller()` handlers) at `allocationPlan: 'none'` with zero DI scope bubbling.
+
+## Security
+
+- **Threat: Cross-request mutation leak**
+  - **Why:** If you put a shared mutable object (like a module-level cache or config object) inside CLS and mutate its properties per request, every request sees the mutation.
+  - **Safe default:** Return a fresh plain object `{ requestId, tenantId }` from `clsMiddleware(store, (ctx) => ({ ... }))` on every request.
+  - **Avoid:** Storing shared singleton objects or raw secrets/passwords inside CLS stores that loggers inspect with `cls.all()`.
+
+## Trade-offs & decision guide
+
+| Need | Best Tool | Why |
+| --- | --- | --- |
+| Route handler or middleware already has `ctx` | **`ctx.state`** | Zero `AsyncLocalStorage` overhead; explicit and local to `ctx`. |
+| Deeply nested helpers or singleton services need `requestId`, `tenantId`, or `userId` | **`@nextrush/cls`** | Zero parameter drilling and zero DI scope bubbling. |
+| Per-request stateful service instances or `OnRequestEnd` cleanup | **`@Service({ scope: 'request' })`** | Explicit instance lifecycle and automatic LIFO disposal. |
+
+- **Choose CLS when:** You need ambient, read-mostly request metadata (`requestId`, `traceId`, `tenantId`, `userId`) inside singletons or plain utilities.
+- **Avoid CLS when:** You are already inside a handler/guard with `ctx`, or you are targeting an edge runtime without `AsyncLocalStorage` (use `ctx.state` or `ROUTE_CONTEXT` instead).
+
+## Common mistakes
+
+- **Calling `cls.getOrThrow()` or `cls.set()` outside a request**
+  - **Why:** Outside `clsMiddleware()` or `store.run()`, no pocket is active (e.g., during app boot or a cron timer).
+  - **Fix:** Use `cls.get()` (returns `undefined`) or wrap background jobs in `store.run(initial, fn)`.
+  - **Impact:** Calling `getOrThrow()` outside an active context throws `ClsContextNotActiveError` (`CLS_CONTEXT_NOT_ACTIVE`).
+
+- **Registering `clsMiddleware()` after your routes**
+  - **Why:** Middlewares run in registration order; routes registered *before* `clsMiddleware` execute outside `store.run()`.
+  - **Fix:** Call `app.use(clsMiddleware(...))` before `app.get(...)` or `registerModule(app, AppModule)`.
+  - **Impact:** `cls.get()` returns `undefined` on every request.
+
+- **Putting domain data instead of request metadata in CLS**
+  - **Why:** Treating CLS as a hidden global bag makes business logic harder to trace and test.
+  - **Fix:** Keep CLS limited to cross-cutting request context (`requestId`, `tenantId`, `userId`) and pass business inputs as explicit function arguments.
+  - **Impact:** Clearer tests and predictable service boundaries.
+
+- **Stacking multiple `AsyncLocalStorage` instances on every request**
+  - **Why:** Each active `AsyncLocalStorage` hook copies context frames on async transitions and adds lookup overhead.
+  - **Fix:** Consolidate request metadata into one `createClsStore({ keys })` instance rather than layering extra per-request ALS wrappers alongside logging (`@nextrush/log`).
+  - **Impact:** Lower per-request CPU and context-frame cloning overhead across `await` boundaries.
+
+## Key takeaways
+
+- A **continuation** is the code that runs after an `await` resumes; CLS gives each request its own pocket across every pause and resume.
+- Shared module variables break under concurrent `await`s; CLS isolates them with zero parameter drilling.
+- Start with `createClsStore()` in plain JS, add `clsMiddleware()` in functional apps, and add `ClsModule.forRoot()` when using DI singletons.
+- Singletons reading `CLS_STORE` stay singletons (`0` DI slots, no scope bubbling).
+- Use `ctx.state` when `ctx` is already in hand, `@nextrush/cls` for ambient metadata, and `scope: 'request'` when you need per-request instance disposal.
+
+## Continue learning
+
+<Cards>
+  <Card title="@nextrush/cls API Reference" href="/docs/reference/class/cls">
+    Full signatures, TypeTables, error codes, and runtime matrix.
+  </Card>
+  <Card title="Dependency Injection" href="/docs/concepts/dependency-injection">
+    Understand singleton, transient, and request scopes in NextRush DI.
+  </Card>
+  <Card title="Introspection & CLI (inspect)" href="/docs/reference/class/inspect">
+    Verify allocation plans and check for scope bubbling with nextrush inspect.
+  </Card>
+</Cards>

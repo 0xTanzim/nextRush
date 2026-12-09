@@ -1,10 +1,3 @@
-/**
- * Cross-adapter conformance — canonical request path (RFC-029, task 3.12).
- *
- * Pins that every adapter publishes the identical `ctx.path`/`ctx.originalPath`
- * pair, and rejects a dot-segment path with 400, for the same request.
- */
-
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '@nextrush/router';
 import type { Application } from '@nextrush/core';
@@ -59,12 +52,6 @@ describe.each(primarySecurityDrivers())(
       );
 
       const [{ result }] = [results[0]!];
-      // Before the fix: a case-sensitive raw startsWith() prefix-mount test
-      // never matched '/ADMIN/users' at all -> 404, empty body. After the
-      // fix: the mount test canonicalizes first, matches, and the raw-path
-      // guard (which itself still reads unfolded ctx.path pre-dispatch) may
-      // or may not fire depending on middleware order — this test only pins
-      // that the request reaches the mounted handler at all.
       expect(result.status).toBe(200);
     });
 

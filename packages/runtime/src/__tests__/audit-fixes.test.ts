@@ -1,11 +1,3 @@
-/**
- * @nextrush/runtime - Audit Remediation Tests
- *
- * Covers audit findings R-2 (detection dedup), R-3 (capability probing for
- * unknown/future runtimes), R-4 (ServerStartError joins the error hierarchy),
- * and R-6 (1xx guard in the response builder).
- */
-
 import { NextRushError } from '@nextrush/errors';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -18,16 +10,11 @@ import { WebResponseBuilder } from '../response-builder.js';
 import { ServerStartError, normalizeStartupError } from '../server-error.js';
 import { headersToRecord, isValidClientIp } from '../headers.js';
 
-// ---------------------------------------------------------------------------
-// R-2 — detectEdgeRuntime must not diverge from detectRuntime on the base string
-// ---------------------------------------------------------------------------
-
 describe('R-2: detectEdgeRuntime keeps its edge-platform contract (no drift)', () => {
   beforeEach(() => resetRuntimeCache());
 
   it('defaults to generic edge with all platform flags off in a plain env', () => {
     const info = detectEdgeRuntime();
-    // No edge markers in the test env → generic edge, not a contradiction.
     expect(info.runtime).toBe('edge');
     expect(info.isCloudflare).toBe(false);
     expect(info.isVercel).toBe(false);
@@ -36,18 +23,12 @@ describe('R-2: detectEdgeRuntime keeps its edge-platform contract (no drift)', (
   });
 
   it('detectRuntime still reports the underlying JS engine (node in tests)', () => {
-    // The two functions answer different questions and may differ by design.
     expect(detectRuntime()).toBe('node');
   });
 });
 
-// ---------------------------------------------------------------------------
-// R-3 — capabilities are probed for unknown/future runtimes, not all-false
-// ---------------------------------------------------------------------------
-
 describe('R-3: capabilitiesFor probes real globals for unknown runtimes', () => {
   it('reports fetch/webStreams for an unknown runtime when the globals exist', () => {
-    // The Node test env has global fetch + ReadableStream + crypto.subtle.
     const caps = capabilitiesFor('unknown');
     expect(caps.fetch).toBe(true);
     expect(caps.webStreams).toBe(true);
@@ -60,10 +41,6 @@ describe('R-3: capabilitiesFor probes real globals for unknown runtimes', () => 
     expect(node.fileSystem).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------
-// R-4 — ServerStartError participates in the NextRush error hierarchy
-// ---------------------------------------------------------------------------
 
 describe('R-4: ServerStartError is a NextRushError', () => {
   it('is instanceof NextRushError with a 500 status and typed code', () => {
@@ -90,10 +67,6 @@ describe('R-4: ServerStartError is a NextRushError', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// R-6 — 1xx status must be rejected with a clear error, not an opaque RangeError
-// ---------------------------------------------------------------------------
-
 describe('R-6: WebResponseBuilder guards informational (1xx) responses', () => {
   it('throws a descriptive error for a 1xx fallback status', () => {
     const builder = new WebResponseBuilder('GET');
@@ -108,10 +81,6 @@ describe('R-6: WebResponseBuilder guards informational (1xx) responses', () => {
     expect(res.status).toBe(200);
   });
 });
-
-// ---------------------------------------------------------------------------
-// R-7 — client IP validation is structural, not a charset filter
-// ---------------------------------------------------------------------------
 
 describe('R-7: isValidClientIp validates IP structure', () => {
   it('accepts valid IPv4 and IPv6 literals', () => {
@@ -129,10 +98,6 @@ describe('R-7: isValidClientIp validates IP structure', () => {
     expect(isValidClientIp('12345::6')).toBeUndefined();
   });
 });
-
-// ---------------------------------------------------------------------------
-// R-10 — multiple Set-Cookie headers must not collapse
-// ---------------------------------------------------------------------------
 
 describe('R-10: headersToRecord preserves multiple Set-Cookie values', () => {
   it('keeps multiple set-cookie values as an array', () => {

@@ -1,29 +1,3 @@
-/**
- * @nextrush/runtime - Web Response Builder
- *
- * A composable collaborator that owns the Web (Fetch API) response-building
- * logic shared by the Bun, Deno, and Edge contexts (audit F-04b). Each
- * per-runtime context composes one `WebResponseBuilder` instead of copy-pasting
- * ~200 lines of `json`/`send`/`html`/`redirect`/`set`/`getResponse` logic.
- *
- * The builder records into the shared {@link OutgoingResponse} rather than
- * holding private state, so middleware that runs after the handler reaches the
- * same record the adapter flushes. A `Response` is materialised only by
- * {@link WebResponseBuilder.getResponse}, once, after the chain settles.
- *
- * Two guarantees hold for every body method:
- *
- * 1. **A body is resolved before the response is committed.** The record is
- *    marked committed only once the bytes to write exist, so a value that cannot
- *    be serialized throws with the response untouched and the application error
- *    handler can still answer (see `serializeJson`).
- * 2. **Finalization never returns an unanswered error.** An error status that
- *    nothing wrote is answered with the framework's error envelope rather than
- *    returned as an empty response (see `unansweredErrorBody`).
- *
- * @packageDocumentation
- */
-
 import type { ResponseBody } from '@nextrush/types';
 import { isBodylessResponse } from './header-guards';
 import { OutgoingResponse } from './outgoing-response';
@@ -38,19 +12,42 @@ import { LAST_RESORT_ERROR_STATUS, unansweredErrorBody } from './unanswered-resp
  * parameterised form costs ~1µs per request there (header-list validation and a
  * native re-map) while `application/json` skips both.
  */
-const JSON_CONTENT_TYPE = 'application/json';
+export const JSON_CONTENT_TYPE = 'application/json';
 /** Deno's static-response fast-path literal for text (see `response-body.ts`). */
-const TEXT_CONTENT_TYPE = 'text/plain;charset=UTF-8';
-const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
+export const TEXT_CONTENT_TYPE = 'text/plain;charset=UTF-8';
+export const HTML_CONTENT_TYPE = 'text/html; charset=utf-8';
+
+// Lazily allocate pre-built Headers on first Web Response so Node-only apps
+// never trigger synchronous `undici` module evaluation (~35 ms) at import time.
+const CT = [JSON_CONTENT_TYPE, TEXT_CONTENT_TYPE, HTML_CONTENT_TYPE] as const;
+const _h: HeadersInit[] = [];
+const getH = (i: number): HeadersInit =>
+  (_h[i] ??= new Headers({ 'Content-Type': CT[i] ?? JSON_CONTENT_TYPE }));
+const _init200: ResponseInit[] = [];
+
+export const STATIC_JSON_404_BODY = '{"error":"Not Found"}';
+const STATIC_204_INIT: ResponseInit = { status: 204 };
+
+export function staticKindInit(status: number, kind: number): ResponseInit {
+  const idx = kind <= 1 ? 0 : kind - 1;
+  return status === 200
+    ? (_init200[idx] ??= { status: 200, headers: getH(idx) })
+    : { status, headers: getH(idx) };
+}
+
+export function staticJsonInit(status: number): ResponseInit {
+  return staticKindInit(status, 0);
+}
 
 /**
  * Owns the Web response state and the response-writing methods for the
  * Fetch-API adapters (Bun/Deno/Edge).
  *
  * @remarks
- * The owning context passes its current `status` into the response methods and
- * into {@link WebResponseBuilder.getResponse} (as the fallback used when no body
- * method has committed a specific status, e.g. a redirect).
+ * Kept as the public/testable class facade over the shared helper functions
+ * (`writeJsonResponse`, `writeSendResponse`, `writeRedirectResponse`,
+ * `finishRecordResponse`) so `WebContextBase` can allocate zero wrapper objects
+ * on the hot path while sharing identical edge-case semantics.
  */
 export class WebResponseBuilder {
   private readonly method: string;
@@ -87,69 +84,23 @@ export class WebResponseBuilder {
     this._record.commit();
   }
 
-  /** Send a JSON response. */
   json(data: unknown, status: number): void {
-    if (this._record.committed) return;
-
-    // Resolve before committing: `serializeJson` throws on a value JSON cannot
-    // represent, and it must throw before this response looks committed.
-    const body = serializeJson(data);
-
-    this._record.status = status;
-    // F-18: no Content-Length for a string body — `new Response(string)`
-    // derives it from the BodyInit, so encoding it here just to measure length
-    // is a wasted full-body encode + allocation on the hot path.
-    this._record.setBody(body, JSON_CONTENT_TYPE);
+    writeJsonResponse(this._record, data, status);
   }
 
   /** Send text/binary/stream/object response, auto-detecting the content type. */
   send(data: ResponseBody, status: number): void {
-    if (this._record.committed) return;
-
-    // Resolve first (it can throw), commit after — see `prepareBody`.
-    const prepared = prepareBody(data, this._record.hasHeader('Content-Type'));
-
-    this._record.status = status;
-
-    if (isStream(prepared.body)) {
-      if (isBodylessResponse(this.method, status)) {
-        // A bodyless status never carries the stream. Cancel it so the producer
-        // is not left running with no consumer, and record an empty body.
-        void prepared.body.cancel().catch((): undefined => undefined);
-        this._record.status = status;
-        this._record.setBody(null);
-        return;
-      }
-      this._stream = prepared.body;
-      if (prepared.contentType !== undefined) {
-        this._record.set('Content-Type', prepared.contentType);
-      }
-      this._record.commit();
-      return;
-    }
-
-    this._record.setBody(toRecordedBody(prepared.body), prepared.contentType);
-    if (prepared.contentLength !== undefined) {
-      this._record.set('Content-Length', String(prepared.contentLength));
-    }
+    const stream = writeSendResponse(this.method, this._record, data, status);
+    if (stream !== undefined) this._stream = stream;
   }
 
-  /** Send an HTML response. */
   html(content: string, status: number): void {
-    if (this._record.committed) return;
-
-    this._record.status = status;
-    // F-18: let the runtime derive Content-Length from the string body.
-    this._record.setBody(content, HTML_CONTENT_TYPE);
+    writeHtmlResponse(this._record, content, status);
   }
 
   /** Send a redirect. Body is `text/plain` to avoid HTML injection via URLs. */
   redirect(url: string, status: number): void {
-    if (this._record.committed) return;
-
-    this._record.status = status;
-    this._record.set('Location', url);
-    this._record.setBody(`Redirecting to ${url}`, TEXT_CONTENT_TYPE);
+    writeRedirectResponse(this._record, url, status);
   }
 
   /** Wire a byte stream as the response body (drained by the runtime). */
@@ -176,35 +127,98 @@ export class WebResponseBuilder {
     const cached = this._response;
     if (cached !== undefined) return cached;
 
-    if (!this._record.committed) {
-      this.synthesizeUnanswered(fallbackStatus);
+    const built = finishRecordResponse(this.method, fallbackStatus, this._record, this._stream);
+    if (this._record.flushed) this._response = built;
+    return built;
+  }
+}
+
+/** @internal Shared commit helper on an `OutgoingResponse`. */
+export function commitRecordBody(
+  record: OutgoingResponse,
+  body: string | null,
+  contentType: string,
+  status: number
+): void {
+  if (record.committed) return;
+  record.status = status;
+  record.setBody(body, contentType);
+}
+
+/** @internal Shared JSON serializer + commit on an `OutgoingResponse`. */
+function writeJsonResponse(record: OutgoingResponse, data: unknown, status: number): void {
+  if (record.committed) return;
+  commitRecordBody(record, serializeJson(data), JSON_CONTENT_TYPE, status);
+}
+
+/** @internal Shared HTML commit on an `OutgoingResponse`. */
+function writeHtmlResponse(record: OutgoingResponse, content: string, status: number): void {
+  commitRecordBody(record, content, HTML_CONTENT_TYPE, status);
+}
+
+/** @internal Shared `send()` preparation + commit; returns the stream when streaming. */
+export function writeSendResponse(
+  method: string,
+  record: OutgoingResponse,
+  data: ResponseBody,
+  status: number
+): ReadableStream<Uint8Array> | undefined {
+  if (record.committed) return undefined;
+
+  const prepared = prepareBody(data, record.hasHeader('Content-Type'));
+  record.status = status;
+
+  if (isStream(prepared.body)) {
+    if (isBodylessResponse(method, status)) {
+      void prepared.body.cancel().catch((): undefined => undefined);
+      record.setBody(null);
+      return undefined;
     }
-
-    this._record.flush(() => {
-      this._response = buildResponse(this.method, this._record, this._stream);
-    });
-
-    // `flush` invokes its writer exactly once and this method is the record's
-    // only flusher, so the materialised response is always present here.
-    return this._response!;
+    if (prepared.contentType !== undefined) {
+      record.set('Content-Type', prepared.contentType);
+    }
+    record.commit();
+    return prepared.body;
   }
 
-  /**
-   * Apply the fallback status, answering an error status that nothing wrote.
-   *
-   * @remarks
-   * This is the last of three deliberately redundant layers (the application
-   * error path and the adapter finalizers are the others). It runs only when the
-   * response is uncommitted: a success status is left as the documented empty
-   * response, while an error status gets the framework's envelope — an error the
-   * client can read beats an empty response it cannot.
-   */
-  private synthesizeUnanswered(fallbackStatus: number): void {
-    this._record.status = fallbackStatus;
+  record.setBody(toRecordedBody(prepared.body), prepared.contentType);
+  if (prepared.contentLength !== undefined) {
+    record.set('Content-Length', String(prepared.contentLength));
+  }
+  return undefined;
+}
 
-    if (fallbackStatus < LAST_RESORT_ERROR_STATUS) return;
+/** @internal Shared `redirect()` commit on an `OutgoingResponse`. */
+export function writeRedirectResponse(record: OutgoingResponse, url: string, status: number): void {
+  if (record.committed) return;
+  record.status = status;
+  record.set('Location', url);
+  record.setBody(`Redirecting to ${url}`, TEXT_CONTENT_TYPE);
+}
 
-    this._record.setBody(JSON.stringify(unansweredErrorBody(fallbackStatus)), JSON_CONTENT_TYPE);
+function commitFallbackRecord(record: OutgoingResponse, fallbackStatus: number): void {
+  record.status = fallbackStatus;
+  if (fallbackStatus >= LAST_RESORT_ERROR_STATUS) {
+    record.setBody(JSON.stringify(unansweredErrorBody(fallbackStatus)), JSON_CONTENT_TYPE);
+  }
+}
+
+/** @internal Shared finalization + flush state transition on an `OutgoingResponse`. */
+export function finishRecordResponse(
+  method: string,
+  fallbackStatus: number,
+  record: OutgoingResponse,
+  stream: ReadableStream<Uint8Array> | undefined
+): Response {
+  if (!record.committed) commitFallbackRecord(record, fallbackStatus);
+  if (!record.enterFlush()) return buildResponse(method, record, stream);
+  let succeeded = false;
+  try {
+    const built = buildResponse(method, record, stream);
+    succeeded = true;
+    return built;
+  } finally {
+    record.finishFlush(succeeded);
   }
 }
 
@@ -221,8 +235,8 @@ function toRecordedBody(body: BodyInit | null): string | Uint8Array | null {
 }
 
 /**
- * Turn the record into a `Response`, preserving every byte-level guarantee the
- * builder had before the record existed.
+ * Construct a Web `Response` from parallel header arrays when no multi-value
+ * header (`Set-Cookie` / array) is present.
  */
 function buildResponse(
   method: string,
@@ -231,23 +245,12 @@ function buildResponse(
 ): Response {
   const status = record.status;
 
-  // A 1xx informational status is not a valid final response status — the Web
-  // `Response` constructor only accepts 200–599 and would otherwise throw an
-  // opaque `RangeError`. Fail with an actionable message instead (audit R-6).
   if (status < 200) {
-    throw new RangeError(
-      `Cannot build a Response with informational (1xx) status ${String(status)}; ` +
-        `1xx responses are not valid final responses.`
-    );
+    throw new RangeError(`Cannot build Response with 1xx status ${String(status)}`);
   }
 
   const suppressBody = isBodylessResponse(method, status);
 
-  // F-03: a HEAD response SHALL carry the `Content-Length` the equivalent GET
-  // would (RFC 7231 §4.3.2). The body is suppressed, but the length is set from
-  // the would-be body when it is measurable (string / byte body; a stream has
-  // no known length). 204 and 304 legitimately omit it and are excluded, and an
-  // already-set Content-Length (binary bodies set it explicitly) is preserved.
   if (
     suppressBody &&
     method === 'HEAD' &&
@@ -261,29 +264,51 @@ function buildResponse(
     }
   }
 
+  if (suppressBody && stream !== undefined) {
+    void stream.cancel().catch((): undefined => undefined);
+  }
   const body = suppressBody ? null : (stream ?? (record.body as BodyInit | null));
-  const extraHeaders = record.extraHeaders();
+  const extraCount = record.extraHeaderCount();
   const contentType = record.contentType;
 
-  // Hot path: nothing but the body method's content type. Handing the platform a
-  // plain init record lets it build its own header list once, instead of
-  // allocating a `Headers`, validating every append, and then copying that into
-  // the response — measured at ~1.6µs per request on Deno, against ~0.1µs here.
-  // Any extra header (including a HEAD Content-Length above) takes the general
-  // path below, so multi-value fields such as `set-cookie` keep their entries.
-  if (extraHeaders.length === 0) {
-    return contentType === undefined
-      ? new Response(body, { status })
-      : new Response(body, { status, headers: { 'Content-Type': contentType } });
+  // Hot path: nothing but the body method's content type.
+  if (extraCount === 0) {
+    if (status === 200) {
+      if (contentType === JSON_CONTENT_TYPE) return new Response(body, staticJsonInit(200));
+      if (contentType === TEXT_CONTENT_TYPE) return new Response(body, staticKindInit(200, 2));
+      if (contentType === HTML_CONTENT_TYPE) return new Response(body, staticKindInit(200, 3));
+    }
+    if (contentType === undefined) {
+      return status === 204 ? new Response(null, STATIC_204_INIT) : new Response(body, { status });
+    }
+    return new Response(body, { status, headers: { 'Content-Type': contentType } });
+  }
+
+  const names = record.extraHeaderNames();
+  const values = record.extraHeaderValues();
+
+  if (!record.hasMultiHeaders()) {
+    const headerRecord: Record<string, string> = {};
+    for (let i = 0; i < extraCount; i++) {
+      const name = names[i];
+      const value = values[i];
+      if (name !== undefined && value !== undefined) headerRecord[name] = value;
+    }
+    if (contentType !== undefined && !record.hasExplicitContentType()) {
+      headerRecord['Content-Type'] = contentType;
+    }
+    return new Response(body, { status, headers: headerRecord });
   }
 
   const headers = new Headers();
-  for (const [name, value] of extraHeaders) {
-    headers.append(name, value);
+  for (let i = 0; i < extraCount; i++) {
+    const name = names[i];
+    const value = values[i];
+    if (name !== undefined && value !== undefined) {
+      headers.append(name, value);
+    }
   }
-  // The body method's content type is a fallback, so an explicit header — before
-  // or after the body method — always wins.
-  if (contentType !== undefined && !headers.has('Content-Type')) {
+  if (contentType !== undefined && !record.hasExplicitContentType()) {
     headers.set('Content-Type', contentType);
   }
 
@@ -308,8 +333,8 @@ function buildResponse(
  * @returns A Web `Response` with `Content-Type: application/json`.
  */
 export function jsonErrorResponse(status: number, message: string): Response {
-  return new Response(JSON.stringify({ error: message }), {
-    status,
-    headers: { 'Content-Type': JSON_CONTENT_TYPE },
-  });
+  if (status === 404 && message === 'Not Found') {
+    return new Response(STATIC_JSON_404_BODY, staticJsonInit(404));
+  }
+  return new Response(JSON.stringify({ error: message }), staticJsonInit(status));
 }

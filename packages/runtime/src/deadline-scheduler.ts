@@ -1,194 +1,252 @@
-/**
- * A process-local deadline scheduler: one timer serves many pending deadlines.
- *
- * @remarks
- * Arming one `setTimeout` per request is the single most expensive thing a
- * request path can do on Deno, where a `setTimeout`/`clearTimeout` pair costs
- * ~2.15 µs against Bun's ~0.16 µs — and a request that waits on I/O (a body
- * read, a database call) is still pending when the timeout window opens, so
- * the timer is armed for it. Measured on the Deno POST path, the per-request
- * timer cost 8.28 µs of server CPU per request (+29.8 %).
- *
- * This scheduler keeps the deadline semantics and removes the per-request
- * timer: a request registers a deadline, and one shared timer serves every
- * pending deadline.
- *
- * Two properties make the shared timer actually shared:
- *
- * - **The timer is never cancelled per request.** Cancelling it when the last
- *   pending deadline goes away would make every request re-arm it, which is
- *   the per-request cost wearing a different hat. The timer is released when
- *   the sweep finds nothing pending.
- * - **The timer wakes on a short window.** It is armed for at most
- *   {@link IDLE_WINDOW_MS}, so the sweep re-arms it a few times a second
- *   instead of sleeping until a far-off deadline. That keeps a process with no
- *   pending deadline from holding a timer for the whole timeout, and it costs
- *   a handful of timer operations per second rather than one per request.
- *
- * A deadline is still honoured exactly: the sweep arms the timer for the exact
- * remaining time once the deadline is within the window, so the callback runs
- * at the deadline rather than at the next window boundary.
- *
- * The clock is monotonic where the runtime provides one, matching
- * `setTimeout`'s relative-delay semantics: the deadline and the delay handed
- * to the timer are measured against the same clock, so a wall-clock change
- * cannot move a deadline.
- */
-
-/** A registration that can be cancelled before its deadline fires. */
-export interface DeadlineRegistration {
-  /** Cancel the deadline. The callback will not run. Idempotent. */
-  cancel(): void;
-}
-
-/** One pending deadline. */
-interface DeadlineEntry {
-  /** Monotonic timestamp the deadline is due at. */
-  readonly dueAt: number;
-  /** Invoked when the deadline is reached. */
-  readonly onDeadline: () => void;
-}
-
-/** Options for a {@link DeadlineScheduler}. */
-export interface DeadlineSchedulerOptions {
-  /**
-   * The clock the deadlines are measured against, in milliseconds.
-   *
-   * @default A monotonic clock where the runtime provides one, else the wall clock.
-   */
-  now?: () => number;
-}
-
-/**
- * How long the shared timer may sleep before it sweeps the pending deadlines.
- *
- * @remarks
- * The window bounds how long a process can hold the timer after its last
- * request, and how often the sweep runs. Ten sweeps a second is far below the
- * cost of the timer work it replaces.
- */
+const TICK_MS = 10;
+const WHEEL_SIZE = 1024;
+const WHEEL_MASK = WHEEL_SIZE - 1;
 const IDLE_WINDOW_MS = 100;
-
-/**
- * Monotonic clock in milliseconds.
- *
- * `performance.now()` where the runtime provides it (Node, Bun, Deno, and the
- * edge runtimes all do), falling back to the wall clock where it does not.
- */
+const SLOT_BITS = 17;
+const MAX_SLOTS = 1 << SLOT_BITS;
+const SLOT_MASK = MAX_SLOTS - 1;
+const GEN_MASK = 0xfff;
+const INIT_CAP = 256;
 const defaultClock: () => number =
   typeof performance !== 'undefined' && typeof performance.now === 'function'
     ? () => performance.now()
     : () => Date.now();
 
-/**
- * Schedules deadlines on one shared timer.
- *
- * @example
- * ```ts
- * const scheduler = new DeadlineScheduler();
- * const registration = scheduler.register(30_000, () => console.log('deadline'));
- * registration.cancel();
- * ```
- */
+export interface DeadlineRegistration {
+  cancel(): void;
+}
+
+export interface DeadlineSchedulerOptions {
+  now?: () => number;
+}
+
+type TimerHandle = ReturnType<typeof setTimeout>;
+type DeadlineCallback = (arg: unknown) => void;
+
+// Stride-4 Int32Array [handle, bucketIdx, prevSlot, nextSlot] keeps all wheel links in one cache line.
+const W_HANDLE = 0;
+const W_BUCKET = 1;
+const W_PREV = 2;
+const W_NEXT = 3;
+
+function unrefTimer(h: TimerHandle): void {
+  const u = (h as unknown as { unref?: () => void }).unref;
+  if (typeof u === 'function') u.call(h);
+}
+
 export class DeadlineScheduler {
-  /** Pending deadlines, keyed by registration id. */
-  private readonly pending = new Map<number, DeadlineEntry>();
-  /** Monotonic id for the next registration. */
-  private nextId = 1;
-  /** The shared timer, when one is armed. */
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  /** When the shared timer is currently due to fire. */
-  private armedUntil = Number.POSITIVE_INFINITY;
-  /** The clock the deadlines are measured against. */
-  private readonly clock: () => number;
+  private readonly _nw: () => number;
+  private _bh: Int32Array | undefined = undefined;
+  private _cap = INIT_CAP;
+  private _w32: Int32Array | undefined = undefined;
+  private _d: Float64Array | undefined = undefined;
+  private readonly _c: (DeadlineCallback | undefined)[] = [];
+  private readonly _a: unknown[] = [];
+  private readonly _fq: unknown[] = [];
+  private _freeHead = -1;
+  private _ns = 0;
+  private _ac = 0;
+  private _ep = 0;
+  private _ct = 0;
+  private _tm: TimerHandle | undefined = undefined;
+  private _au = 0;
+  private readonly _ot = (): void => {
+    this._tick();
+  };
 
   constructor(options: DeadlineSchedulerOptions = {}) {
-    this.clock = options.now ?? defaultClock;
+    this._nw = options.now ?? defaultClock;
   }
 
-  /**
-   * Register a deadline.
-   *
-   * @param delayMs - How long until the deadline is due.
-   * @param onDeadline - Invoked when the deadline is reached.
-   * @returns A registration that cancels the deadline.
-   */
-  register(delayMs: number, onDeadline: () => void): DeadlineRegistration {
-    const id = this.nextId;
-    this.nextId += 1;
+  private _ensureWheel(): void {
+    this._bh = new Int32Array(WHEEL_SIZE).fill(-1);
+    this._w32 = new Int32Array(INIT_CAP << 2);
+    this._d = new Float64Array(INIT_CAP);
+  }
 
-    const dueAt = this.clock() + delayMs;
-    this.pending.set(id, { dueAt, onDeadline });
+  private _growSlots(): void {
+    if (this._cap >= MAX_SLOTS) throw new RangeError('Deadline capacity exceeded');
+    const nextCap = this._cap << 1;
+    const w32 = new Int32Array(nextCap << 2);
+    w32.set(this._w32!);
+    this._w32 = w32;
+    const d = new Float64Array(nextCap);
+    d.set(this._d!);
+    this._d = d;
+    this._cap = nextCap;
+  }
 
-    // The shared timer sweeps every pending deadline, so a new registration
-    // only needs to re-arm it when its deadline is earlier than the timer's
-    // next wake-up — a uniform timeout never is.
-    if (this.timer === undefined) {
-      this.arm(dueAt);
-    } else if (dueAt < this.armedUntil) {
-      this.arm(dueAt);
+  private _releaseSlot(slot: number): void {
+    const w32 = this._w32!;
+    const bh = this._bh!;
+    const bOff = slot << 2;
+    const bIdx = w32[bOff + W_BUCKET]!;
+    if (bIdx >= 0) {
+      const pv = w32[bOff + W_PREV]!;
+      const nx = w32[bOff + W_NEXT]!;
+      if (pv !== -1) {
+        w32[(pv << 2) + W_NEXT] = nx;
+      } else {
+        bh[bIdx] = nx;
+      }
+      if (nx !== -1) w32[(nx << 2) + W_PREV] = pv;
+      w32[bOff + W_BUCKET] = -1;
     }
-
-    let cancelled = false;
-    return {
-      cancel: (): void => {
-        if (cancelled) return;
-        cancelled = true;
-        this.pending.delete(id);
-      },
-    };
+    w32[bOff + W_HANDLE] = -((w32[bOff + W_HANDLE]! >>> SLOT_BITS) & GEN_MASK);
+    this._c[slot] = undefined;
+    this._a[slot] = undefined;
+    w32[bOff + W_NEXT] = this._freeHead;
+    this._freeHead = slot;
+    this._ac -= 1;
   }
 
-  /** Arm the shared timer, at most one window ahead of a deadline. */
-  private arm(dueAt: number): void {
-    if (this.timer !== undefined) clearTimeout(this.timer);
-    const delay = Math.max(0, Math.min(dueAt - this.clock(), IDLE_WINDOW_MS));
-    this.armedUntil = this.clock() + delay;
-    this.timer = setTimeout(() => {
-      this.fire();
-    }, delay);
+  private _maybeArm(targetMs: number, delayMs: number, nowMs: number): void {
+    if (this._tm !== undefined && targetMs >= this._au) return;
+    if (this._tm !== undefined) clearTimeout(this._tm);
+    const win = delayMs < IDLE_WINDOW_MS ? (delayMs > 0 ? delayMs : 0) : IDLE_WINDOW_MS;
+    this._au = nowMs + win;
+    const h = setTimeout(this._ot, win);
+    unrefTimer(h);
+    this._tm = h;
   }
 
-  /** Fire every deadline that is due, then re-arm for the next one. */
-  private fire(): void {
-    this.timer = undefined;
-    this.armedUntil = Number.POSITIVE_INFINITY;
+  private _tick(): void {
+    this._tm = undefined;
+    const bh = this._bh;
+    const w32 = this._w32;
+    const dueMs = this._d;
+    if (bh === undefined || w32 === undefined || dueMs === undefined) {
+      this._au = 0;
+      return;
+    }
+    const cbs = this._c;
+    const args = this._a;
+    const fireQ = this._fq;
+    const nw = this._nw;
+    const nowMs = nw();
+    let targetTick = Math.floor((nowMs - this._ep) / TICK_MS);
+    if (targetTick < this._ct) targetTick = this._ct;
 
-    const at = this.clock();
-    const due: DeadlineEntry[] = [];
+    const span = targetTick - this._ct;
+    const steps = span >= WHEEL_SIZE ? WHEEL_SIZE : span + 1;
+    const start = span >= WHEEL_SIZE ? 0 : this._ct;
+    fireQ.length = 0;
 
-    for (const [id, entry] of this.pending) {
-      if (entry.dueAt <= at) {
-        this.pending.delete(id);
-        due.push(entry);
+    for (let k = 0; k < steps; k++) {
+      let s = bh[(start + k) & WHEEL_MASK]!;
+      while (s !== -1) {
+        const nx = w32[(s << 2) + W_NEXT]!;
+        if (dueMs[s]! <= nowMs) {
+          fireQ.push(cbs[s], args[s]);
+          this._releaseSlot(s);
+        }
+        s = nx;
       }
     }
+    this._ct = targetTick;
 
-    // The callbacks run outside the sweep, so one that throws cannot leave the
-    // remaining deadlines unscheduled.
+    let firstErr: unknown;
+    let hasErr = false;
+    const qLen = fireQ.length;
     try {
-      for (const entry of due) entry.onDeadline();
+      for (let i = 0; i < qLen; i += 2) {
+        try {
+          (fireQ[i] as DeadlineCallback)(fireQ[i + 1]);
+        } catch (err) {
+          if (!hasErr) {
+            firstErr = err;
+            hasErr = true;
+          }
+        }
+      }
     } finally {
-      this.armForNextPending();
+      fireQ.length = 0;
+      if (this._ac > 0) {
+        const endNow = nw();
+        let nextWake = endNow + IDLE_WINDOW_MS;
+        for (let off = 0; off <= 10; off++) {
+          let s = bh[(targetTick + off) & WHEEL_MASK]!;
+          while (s !== -1) {
+            const d = dueMs[s]!;
+            if (d < nextWake) nextWake = d;
+            s = w32[(s << 2) + W_NEXT]!;
+          }
+        }
+        this._maybeArm(nextWake, nextWake - endNow, endNow);
+      } else {
+        this._au = 0;
+      }
     }
+    if (hasErr) throw firstErr;
   }
 
-  /**
-   * Arm the shared timer for the earliest deadline still pending.
-   *
-   * @remarks
-   * The pending deadlines are read *after* the callbacks ran, so a callback
-   * that registers a deadline of its own is accounted for — the timer is armed
-   * for whichever deadline is actually earliest, not for one computed before
-   * the callback could change it.
-   */
-  private armForNextPending(): void {
-    let nextDueAt = Number.POSITIVE_INFINITY;
-    for (const entry of this.pending.values()) {
-      if (entry.dueAt < nextDueAt) nextDueAt = entry.dueAt;
+  registerArg<T>(delayMs: number, onDeadline: (arg: T) => void, arg: T): number {
+    if (this._bh === undefined) this._ensureWheel();
+    const w32 = this._w32!;
+    const bh = this._bh!;
+    const ts = this._nw();
+    if (this._ac === 0) {
+      this._ep = ts;
+      this._ct = 0;
     }
-    // Nothing pending: the timer is released, so a process with no deadline
-    // left holds no timer.
-    if (nextDueAt !== Number.POSITIVE_INFINITY) this.arm(nextDueAt);
+
+    const safeDelay = delayMs > 0 ? delayMs : 0;
+    const due = ts + safeDelay;
+    let dueTick = Math.floor((due - this._ep) / TICK_MS);
+    if (dueTick < this._ct) dueTick = this._ct;
+
+    let slot = this._freeHead;
+    if (slot !== -1) {
+      this._freeHead = w32[(slot << 2) + W_NEXT]!;
+    } else {
+      slot = this._ns;
+      if (slot >= this._cap) this._growSlots();
+      this._ns = slot + 1;
+    }
+
+    const w32After = this._w32!;
+    const bOff = slot << 2;
+    const g = ((-w32After[bOff + W_HANDLE]! + 1) & GEN_MASK) || 1;
+    const handle = (g << SLOT_BITS) | slot;
+    const bIdx = dueTick & WHEEL_MASK;
+    const prevHead = bh[bIdx]!;
+    w32After[bOff + W_HANDLE] = handle;
+    w32After[bOff + W_BUCKET] = bIdx;
+    w32After[bOff + W_PREV] = -1;
+    w32After[bOff + W_NEXT] = prevHead;
+    this._d![slot] = due;
+    this._c[slot] = onDeadline as DeadlineCallback;
+    this._a[slot] = arg;
+    this._ac += 1;
+
+    if (prevHead !== -1) w32After[(prevHead << 2) + W_PREV] = slot;
+    bh[bIdx] = slot;
+
+    this._maybeArm(due, safeDelay, ts);
+    return handle;
+  }
+
+  cancelId(handle: number): void {
+    if (handle <= 0 || this._w32 === undefined) return;
+    const slot = handle & SLOT_MASK;
+    if (slot >= this._ns || this._w32[(slot << 2) + W_HANDLE] !== handle) return;
+    this._releaseSlot(slot);
+  }
+
+  registerId(delayMs: number, onDeadline: () => void): number {
+    return this.registerArg(delayMs, onDeadline, undefined);
+  }
+
+  register(delayMs: number, onDeadline: () => void): DeadlineRegistration {
+    const id = this.registerId(delayMs, onDeadline);
+    let done = false;
+    return {
+      cancel: (): void => {
+        if (!done) {
+          done = true;
+          this.cancelId(id);
+        }
+      },
+    };
   }
 }

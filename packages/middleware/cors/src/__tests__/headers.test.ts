@@ -1,14 +1,3 @@
-/**
- * @nextrush/cors - direct unit tests for header utilities
- *
- * Most of `headers.ts` is exercised indirectly through the `cors()`
- * middleware integration tests in `cors.test.ts`. This file adds direct
- * unit coverage for the small exported utilities that middleware-level
- * integration tests never happened to hit (wildcard/dedup branches in
- * `appendVary`, `buildMethodList`, `headerContains`) — a pre-existing gap
- * found while verifying package coverage for this workstream, not a
- * SEC-10-17 behavior change.
- */
 import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { appendVary, buildMethodList, headerContains } from '../headers';

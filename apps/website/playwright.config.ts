@@ -1,9 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
 
-/**
- * Docs site smoke tests — run against `pnpm dev` (default port 3020).
- * First time: `pnpm exec playwright install chromium`
- */
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,

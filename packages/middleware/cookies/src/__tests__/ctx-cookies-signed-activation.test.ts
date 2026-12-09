@@ -1,11 +1,3 @@
-/**
- * @nextrush/cookies — `ctx.cookies.signed` activation tests (RFC-034)
- *
- * The `signedCookies()` middleware activates the `ctx.cookies.signed`
- * sub-capability, requires `cookies()` to have run first, and enforces the
- * 10-key rotation bound at configuration time.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { CapabilityNotInitializedError } from '@nextrush/errors';
 import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
@@ -74,7 +66,6 @@ describe('signedCookies() activation of ctx.cookies.signed (RFC-034)', () => {
     await ctx.cookies.signed.set('user', 'u1');
     const wire = (ctx._responseHeaders['set-cookie'] as string[])[0];
     const tampered = `${wire.replace(/^user=/, 'user=FORGED')}`;
-    // Present a corrupted value directly in a fresh request.
     const ctx2 = createMockContext(tampered.split(';')[0]);
     await cookies()(ctx2 as never, createNext());
     await signedCookies({ secret: SECRET })(ctx2 as never, createNext());
@@ -89,7 +80,6 @@ describe('signedCookies() activation of ctx.cookies.signed (RFC-034)', () => {
     await ctx.cookies.signed.set('tier', 'premium');
     const wire = (ctx._responseHeaders['set-cookie'] as string[])[0];
 
-    // Present the value signed for `tier` under the name `role`.
     const crossName = wire.replace(/^tier=/, 'role=');
     const ctx2 = createMockContext(crossName.split(';')[0]);
     await cookies()(ctx2 as never, createNext());

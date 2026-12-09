@@ -2,5 +2,5 @@
   "title": "Observability",
   "icon": "Activity",
   "defaultOpen": false,
-  "pages": ["logger", "health", "timer", "request-id"]
+  "pages": ["observe", "otel", "profiler", "logger", "health", "request-id"]
 }

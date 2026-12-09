@@ -552,8 +552,8 @@ the paired delta per pair.
 ## 20. References
 
 - `docs/RFC/runtime-adapters/041-recorded-response-model.md`
-- `docs/adr/ADR-0030-recorded-outgoing-response.md`
-- `docs/adr/ADR-0034-json-media-type-and-response-construction.md`
+- `docs/adr/runtime-adapters/ADR-0030-recorded-outgoing-response.md`
+- `docs/adr/runtime-adapters/ADR-0034-json-media-type-and-response-construction.md`
 - `openspec/changes/json-media-type-and-response-construction/`
 - `report/performance/json-media-type-and-response-construction.md`
 - `report/performance/web-response-materialization.md` (the earlier, Bun-only investigation this supersedes)

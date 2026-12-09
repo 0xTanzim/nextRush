@@ -1,12 +1,3 @@
-/**
- * @nextrush/cookies — `ctx.cookies` activation tests (RFC-034)
- *
- * The `cookies()` middleware activates the first-class `ctx.cookies`
- * capability (a per-request store) and attaches the deprecated
- * `ctx.state.cookies` alias. Parsing/serialization semantics are unchanged
- * from the pre-RFC-034 behavior; these tests assert the activation surface.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { CapabilityNotInitializedError } from '@nextrush/errors';
 import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';

@@ -1,11 +1,3 @@
-/**
- * @nextrush/security - security() composite preset (task 8.3)
- *
- * Applies helmet + strict cookies + CSRF + rate limit in one call, with
- * production-safe defaults, so the secure configuration is the shortest
- * path (`security-boundaries` capability, spec: "A composite security
- * preset exists").
- */
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { listen } from '@nextrush/adapter-node';
@@ -17,6 +9,7 @@ async function withApp(mw: ReturnType<typeof security>) {
   const router = createRouter();
   router.get('/', (ctx) => ctx.json({ ok: true }));
   router.post('/', (ctx) => ctx.json({ ok: true }));
+  router.query('/', (ctx) => ctx.json({ ok: true, method: ctx.method }));
   app.use(mw);
   app.route('/', router);
   const server = await listen(app, 0);
@@ -62,6 +55,24 @@ describe('security()', () => {
 
     const res = await fetch(baseUrl, { method: 'POST' });
     expect(res.status).toBe(403);
+  });
+
+  it('allows safe QUERY requests without a CSRF token under default security()', async () => {
+    const mw = security({ csrf: csrfConfig });
+    const { baseUrl, close } = await withApp(mw);
+    closeServer = close;
+
+    const queryRes = await fetch(baseUrl, {
+      method: 'QUERY',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ filter: 'active' }),
+    });
+    expect(queryRes.status).toBe(200);
+    expect(await queryRes.json()).toEqual({ ok: true, method: 'QUERY' });
+    expect(queryRes.headers.get('x-content-type-options')).toBe('nosniff');
+
+    const postRes = await fetch(baseUrl, { method: 'POST' });
+    expect(postRes.status).toBe(403);
   });
 
   it('honors a per-layer override without dropping other layers', async () => {

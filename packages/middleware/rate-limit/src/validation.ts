@@ -1,11 +1,3 @@
-/**
- * @nextrush/rate-limit - Validation
- *
- * Input validation for rate limit options.
- *
- * @packageDocumentation
- */
-
 import {
   DEFAULT_BLACKLIST_MULTIPLIER,
   DEFAULT_MAX,
@@ -15,9 +7,6 @@ import {
 import type { RateLimitOptions, TieredRateLimitOptions } from './types';
 import { parseWindow } from './utils/parse-window';
 
-/**
- * Validation error for rate limit options
- */
 export class RateLimitValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -25,11 +14,6 @@ export class RateLimitValidationError extends Error {
   }
 }
 
-/**
- * Validate rate limit options
- *
- * @throws {RateLimitValidationError} If options are invalid
- */
 export function validateOptions(options: RateLimitOptions): void {
   if (options.max !== undefined) {
     if (typeof options.max !== 'number' || !Number.isFinite(options.max)) {
@@ -124,11 +108,6 @@ export function validateOptions(options: RateLimitOptions): void {
   }
 }
 
-/**
- * Validate tiered rate limit options
- *
- * @throws {RateLimitValidationError} If options are invalid
- */
 export function validateTieredOptions(options: TieredRateLimitOptions): void {
   if (!options.tiers || typeof options.tiers !== 'object') {
     throw new RateLimitValidationError('tiers must be an object');
@@ -182,16 +161,10 @@ export function validateTieredOptions(options: TieredRateLimitOptions): void {
   }
 }
 
-/**
- * Validate IP address format (basic check)
- *
- * @returns true if the IP appears to be a valid format
- */
 export function isValidIpFormat(ip: string): boolean {
   const trimmed = ip.trim();
   if (!trimmed) return false;
 
-  // IPv4
   if (trimmed.includes('.')) {
     const parts = trimmed.split('.');
     if (parts.length !== 4) return false;
@@ -201,10 +174,8 @@ export function isValidIpFormat(ip: string): boolean {
     });
   }
 
-  // IPv6 (simplified check)
   if (trimmed.includes(':')) {
     const clean = trimmed.replace(/^\[|\]$/g, '');
-    // Basic IPv6 pattern check
     return (
       /^([0-9a-fA-F]{0,4}:){1,7}[0-9a-fA-F]{0,4}$|^::1$|^::$/.test(clean) ||
       /^::ffff:\d+\.\d+\.\d+\.\d+$/i.test(clean)
@@ -214,9 +185,6 @@ export function isValidIpFormat(ip: string): boolean {
   return false;
 }
 
-/**
- * Safe defaults for options
- */
 export const SAFE_DEFAULTS = {
   max: DEFAULT_MAX,
   statusCode: DEFAULT_STATUS_CODE,

@@ -1,13 +1,3 @@
-/**
- * @nextrush/adapter-node — the recorded response
- *
- * The Node adapter used to commit inside the handler: `ctx.json()` called
- * `writeHead`/`end` immediately, so by the time middleware that runs after
- * `await next()` looked at the response, it was already on the wire. These tests
- * pin the replacement contract: a response method only records, the adapter
- * flushes once after the chain settles, and a post-handler write therefore lands.
- */
-
 import { createApp } from '@nextrush/core';
 import { IncomingMessage, ServerResponse, request as httpRequest } from 'node:http';
 import { Socket } from 'node:net';
@@ -48,7 +38,6 @@ describe('a response method records instead of writing', () => {
 
     app.use(async (ctx, next) => {
       await next();
-      // After the handler: under the recorded model nothing has been written yet.
       headersSentAfterHandler = ctx.raw.res.headersSent;
     });
 

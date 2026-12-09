@@ -1,13 +1,3 @@
-/**
- * @nextrush/express-bridge - `compat()` entry point
- *
- * Wraps one Connect/Express 3-arity middleware as a NextRush `Middleware`.
- * Registration-time checks (function, arity, not-an-array) throw synchronously
- * so a mistake fails at boot, not on the first request.
- *
- * @packageDocumentation
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 import { createContinuation } from './continuation';
 import { ExpressBridgeArityError, ExpressBridgeCapabilityError } from './errors';
@@ -16,10 +6,6 @@ import { createRequestProxy } from './request-proxy';
 import { createResponseProxy } from './response-proxy';
 import type { ExpressMiddleware } from './types';
 
-/**
- * A context whose `markResponded` is duck-called when a raw `res.end()` has
- * committed the response but `ctx.responded` is still false (Node-only).
- */
 interface MarkableContext extends Context {
   markResponded?: () => void;
 }
@@ -79,7 +65,7 @@ export function compat(fn: ExpressMiddleware): Middleware {
     } finally {
       // A raw `res.end()` commits headers without setting `ctx.responded`.
       // Duck-call the Node-only `markResponded()` so `compose()` after-hooks and
-      // double-response warnings observe the committed state (D8).
+      // double-response warnings observe the committed state.
       const markable = ctx as MarkableContext;
       if (rawRes.headersSent === true && !ctx.responded && typeof markable.markResponded === 'function') {
         markable.markResponded();

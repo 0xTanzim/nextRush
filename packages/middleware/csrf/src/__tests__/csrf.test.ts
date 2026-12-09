@@ -3,10 +3,6 @@ import { CSRF_FIELD, CSRF_HEADER, DEFAULT_COOKIE_NAME, ERRORS, XSRF_HEADER } fro
 import { csrf } from '../middleware.js';
 import { clearKeyCache, constantTimeEqual, generateToken, validateToken } from '../token.js';
 
-// ============================================================================
-// Mock Context
-// ============================================================================
-
 interface MockContext {
   method: string;
   path: string;
@@ -42,7 +38,6 @@ function createMockContext(
     url: overrides.path ?? '/',
     status: 200,
     body: overrides.body,
-    // RFC-047: no stream in the mock, so the captured request body is the read.
     readBody: async <T = unknown>() => overrides.body as T,
     query: overrides.query ?? {},
     state: overrides.state ?? {},
@@ -57,10 +52,6 @@ function createMockContext(
     }),
   };
 }
-
-// ============================================================================
-// Test Constants
-// ============================================================================
 
 const TEST_SECRET = 'a-very-secure-secret-that-is-at-least-32-characters-long';
 const TEST_SESSION_ID = 'session-abc-123';
@@ -77,10 +68,6 @@ function sessionOptions() {
     originCheck: false,
   };
 }
-
-// ============================================================================
-// Token Engine Tests
-// ============================================================================
 
 describe('Token Engine', () => {
   beforeEach(() => {
@@ -117,7 +104,6 @@ describe('Token Engine', () => {
       const token64 = await generateToken(TEST_SECRET, undefined, 64);
       const [, random16] = token16.split('.');
       const [, random64] = token64.split('.');
-      // Each byte = 2 hex chars
       expect(random16.length).toBe(32);
       expect(random64.length).toBe(128);
     });
@@ -170,7 +156,6 @@ describe('Token Engine', () => {
     it('should reject a tampered HMAC', async () => {
       const token = await generateToken(TEST_SECRET);
       const [hmac, random] = token.split('.');
-      // Flip a character in the HMAC
       const tampered = (hmac[0] === 'a' ? 'b' : 'a') + hmac.slice(1);
       const isValid = await validateToken(`${tampered}.${random}`, TEST_SECRET);
       expect(isValid).toBe(false);
@@ -251,10 +236,6 @@ describe('Token Engine', () => {
   });
 });
 
-// ============================================================================
-// Middleware Tests
-// ============================================================================
-
 describe('CSRF Middleware', () => {
   let next: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
@@ -262,10 +243,6 @@ describe('CSRF Middleware', () => {
     clearKeyCache();
     next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   });
-
-  // --------------------------------------------------------------------------
-  // Options Validation
-  // --------------------------------------------------------------------------
 
   describe('options validation', () => {
     it('should throw on missing secret', () => {
@@ -345,21 +322,17 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Safe Methods (pass-through)
-  // --------------------------------------------------------------------------
-
   describe('safe methods', () => {
     for (const method of ['GET', 'HEAD', 'OPTIONS', 'TRACE']) {
       it(`should pass through ${method} requests without validation`, async () => {
-        const { protect } = csrf(defaultOptions());
+        const protect = csrf(defaultOptions());
         const ctx = createMockContext({ method });
         await protect(ctx as never, next);
         expect(next).toHaveBeenCalledOnce();
       });
 
       it(`should attach csrf context on ${method} requests`, async () => {
-        const { protect } = csrf(defaultOptions());
+        const protect = csrf(defaultOptions());
         const ctx = createMockContext({ method });
         await protect(ctx as never, next);
         expect(ctx.state.csrf).toBeDefined();
@@ -370,21 +343,17 @@ describe('CSRF Middleware', () => {
     }
 
     it('should handle lowercase method names', async () => {
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({ method: 'get' });
       await protect(ctx as never, next);
       expect(next).toHaveBeenCalledOnce();
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Unsafe Methods (require validation)
-  // --------------------------------------------------------------------------
-
   describe('unsafe methods', () => {
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
       it(`should reject ${method} without cookie`, async () => {
-        const { protect } = csrf(defaultOptions());
+        const protect = csrf(defaultOptions());
         const ctx = createMockContext({ method });
         await protect(ctx as never, next);
         expect(next).not.toHaveBeenCalled();
@@ -393,9 +362,8 @@ describe('CSRF Middleware', () => {
       });
 
       it(`should reject ${method} with cookie but no submitted token`, async () => {
-        // Generate a valid token first
         const token = await generateToken(TEST_SECRET);
-        const { protect } = csrf(defaultOptions());
+        const protect = csrf(defaultOptions());
         const ctx = createMockContext({
           method,
           headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },
@@ -407,7 +375,7 @@ describe('CSRF Middleware', () => {
 
       it(`should accept ${method} with valid cookie and header token`, async () => {
         const token = await generateToken(TEST_SECRET);
-        const { protect } = csrf(defaultOptions());
+        const protect = csrf(defaultOptions());
         const ctx = createMockContext({
           method,
           headers: {
@@ -421,14 +389,10 @@ describe('CSRF Middleware', () => {
     }
   });
 
-  // --------------------------------------------------------------------------
-  // Token Extraction
-  // --------------------------------------------------------------------------
-
   describe('token extraction', () => {
     it('should extract token from x-csrf-token header', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: {
@@ -442,7 +406,7 @@ describe('CSRF Middleware', () => {
 
     it('should extract token from x-xsrf-token header (Angular)', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: {
@@ -456,7 +420,7 @@ describe('CSRF Middleware', () => {
 
     it('should extract token from body._csrf field', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },
@@ -466,14 +430,10 @@ describe('CSRF Middleware', () => {
       expect(next).toHaveBeenCalledOnce();
     });
 
-    // The query-string fallback was removed per SEC-19 (harden-security-boundaries
-    // §5.10) — see csrf-hardening.test.ts "5.10 default extractor drops the
-    // query-string fallback" for the current, correct behavior.
-
     it('should prefer header over body over query', async () => {
       const token = await generateToken(TEST_SECRET);
       const wrongToken = 'wrong.token';
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: {
@@ -490,7 +450,7 @@ describe('CSRF Middleware', () => {
     it('should use custom token extractor', async () => {
       const token = await generateToken(TEST_SECRET);
       const customExtractor = vi.fn((ctx: MockContext) => ctx.requestHeaders['x-custom-csrf']);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         getTokenFromRequest: customExtractor as never,
       });
@@ -508,7 +468,7 @@ describe('CSRF Middleware', () => {
 
     it('should ignore non-string body._csrf values', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },
@@ -520,15 +480,11 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Token Validation
-  // --------------------------------------------------------------------------
-
   describe('token validation', () => {
     it('should reject mismatched cookie and header tokens', async () => {
       const token1 = await generateToken(TEST_SECRET);
       const token2 = await generateToken(TEST_SECRET);
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: {
@@ -547,7 +503,7 @@ describe('CSRF Middleware', () => {
       const tamperedHmac = (hmac[0] === 'a' ? 'b' : 'a') + hmac.slice(1);
       const tampered = `${tamperedHmac}.${random}`;
 
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: {
@@ -563,7 +519,7 @@ describe('CSRF Middleware', () => {
     it('should reject a token signed with a different secret', async () => {
       const otherSecret = 'another-secret-that-is-also-at-least-32-characters-long';
       const token = await generateToken(otherSecret);
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: {
@@ -577,14 +533,10 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Session Binding
-  // --------------------------------------------------------------------------
-
   describe('session binding', () => {
     it('should validate token bound to correct session', async () => {
       const token = await generateToken(TEST_SECRET, TEST_SESSION_ID);
-      const { protect } = csrf(sessionOptions() as never);
+      const protect = csrf(sessionOptions() as never);
       const ctx = createMockContext({
         method: 'POST',
         headers: {
@@ -599,7 +551,7 @@ describe('CSRF Middleware', () => {
 
     it('should reject token bound to different session', async () => {
       const token = await generateToken(TEST_SECRET, 'session-1');
-      const { protect } = csrf(sessionOptions() as never);
+      const protect = csrf(sessionOptions() as never);
       const ctx = createMockContext({
         method: 'POST',
         headers: {
@@ -615,7 +567,7 @@ describe('CSRF Middleware', () => {
 
     it('should reject unbound token when session is expected', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf(sessionOptions() as never);
+      const protect = csrf(sessionOptions() as never);
       const ctx = createMockContext({
         method: 'POST',
         headers: {
@@ -630,13 +582,9 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Path Exclusion
-  // --------------------------------------------------------------------------
-
   describe('path exclusion', () => {
     it('should skip validation for exact excluded path', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         excludePaths: ['/api/webhooks/stripe'],
       });
@@ -646,7 +594,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should not skip for non-matching path', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         excludePaths: ['/api/webhooks/stripe'],
       });
@@ -656,7 +604,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should support single wildcard pattern', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         excludePaths: ['/api/webhooks/*'],
       });
@@ -673,7 +621,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should support double wildcard pattern', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         excludePaths: ['/api/webhooks/**'],
       });
@@ -684,7 +632,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should not match wildcard across different paths', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         excludePaths: ['/api/webhooks/*'],
       });
@@ -694,13 +642,9 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Token Generation (via ctx.state.csrf)
-  // --------------------------------------------------------------------------
-
   describe('token generation', () => {
     it('should provide generateToken on ctx.state.csrf', async () => {
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({ method: 'GET' });
       await protect(ctx as never, next);
 
@@ -711,7 +655,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should set cookie when token is generated', async () => {
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({ method: 'GET' });
       await protect(ctx as never, next);
 
@@ -721,7 +665,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should include Secure flag in cookie', async () => {
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({ method: 'GET' });
       await protect(ctx as never, next);
 
@@ -730,7 +674,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should NOT include HttpOnly flag in cookie', async () => {
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({ method: 'GET' });
       await protect(ctx as never, next);
 
@@ -739,7 +683,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should include SameSite=Strict in cookie', async () => {
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({ method: 'GET' });
       await protect(ctx as never, next);
 
@@ -748,7 +692,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should set cookie only once per request', async () => {
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({ method: 'GET' });
       const setCalls: string[] = [];
       ctx.set = (name: string, value: string) => {
@@ -768,7 +712,7 @@ describe('CSRF Middleware', () => {
 
     it('should report existing cookie token via cookieToken', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'GET',
         headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },
@@ -780,7 +724,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should return undefined cookieToken when no cookie exists', async () => {
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({ method: 'GET' });
       await protect(ctx as never, next);
 
@@ -788,10 +732,6 @@ describe('CSRF Middleware', () => {
       expect(csrfCtx.cookieToken).toBeUndefined();
     });
   });
-
-  // --------------------------------------------------------------------------
-  // Token Provider Middleware
-  // --------------------------------------------------------------------------
 
   describe('tokenProvider middleware', () => {
     it('should attach csrf context without enforcing protection', async () => {
@@ -813,25 +753,20 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Custom Ignored Methods
-  // --------------------------------------------------------------------------
-
   describe('custom ignored methods', () => {
     it('should allow customizing ignored methods', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         ignoredMethods: ['GET'],
       });
 
-      // HEAD is no longer ignored
       const ctx = createMockContext({ method: 'HEAD' });
       await protect(ctx as never, next);
       expect(next).not.toHaveBeenCalled();
     });
 
     it('should handle case-insensitive method comparison', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         ignoredMethods: ['get', 'post'],
       });
@@ -842,14 +777,10 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Custom Error Handler
-  // --------------------------------------------------------------------------
-
   describe('custom error handler', () => {
     it('should call custom error handler on failure', async () => {
       const onError = vi.fn();
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         onError,
       });
@@ -863,7 +794,7 @@ describe('CSRF Middleware', () => {
     it('should pass correct reason for missing token', async () => {
       const onError = vi.fn();
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         onError,
       });
@@ -879,7 +810,7 @@ describe('CSRF Middleware', () => {
       const onError = vi.fn();
       const token1 = await generateToken(TEST_SECRET);
       const token2 = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         onError,
       });
@@ -895,14 +826,10 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Origin Check
-  // --------------------------------------------------------------------------
-
   describe('origin check', () => {
     it('should reject cross-site requests via Sec-Fetch-Site', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://example.com'],
@@ -923,7 +850,7 @@ describe('CSRF Middleware', () => {
 
     it('should allow same-origin requests whose Origin is in the allowlist', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://example.com'],
@@ -942,10 +869,8 @@ describe('CSRF Middleware', () => {
     });
 
     it('should reject Sec-Fetch-Site: same-origin when Origin is not in the allowlist', async () => {
-      // SEC-04: Sec-Fetch-Site is a reject-only signal — it never overrides
-      // the allowlist result on its own.
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://example.com'],
@@ -966,7 +891,7 @@ describe('CSRF Middleware', () => {
 
     it('should reject Sec-Fetch-Site: none when Origin is not in the allowlist', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://example.com'],
@@ -986,9 +911,8 @@ describe('CSRF Middleware', () => {
     });
 
     it('should never fall back to comparing Origin against Host', async () => {
-      // SEC-04: Host is attacker-controlled on any client-constructed request.
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://example.com'],
@@ -999,7 +923,7 @@ describe('CSRF Middleware', () => {
           cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
           [CSRF_HEADER]: token,
           origin: 'https://evil.com',
-          host: 'evil.com', // Origin matches Host but neither is allowlisted
+          host: 'evil.com',
         },
       });
       await protect(ctx as never, next);
@@ -1009,7 +933,7 @@ describe('CSRF Middleware', () => {
 
     it('should accept an Origin present in the allowlist regardless of Host', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://example.com'],
@@ -1020,7 +944,7 @@ describe('CSRF Middleware', () => {
           cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
           [CSRF_HEADER]: token,
           origin: 'https://example.com',
-          host: 'internal-service', // deliberately mismatched — must not matter
+          host: 'internal-service',
         },
       });
       await protect(ctx as never, next);
@@ -1029,7 +953,7 @@ describe('CSRF Middleware', () => {
 
     it('should allow requests from allowedOrigins', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://trusted.com'],
@@ -1049,7 +973,7 @@ describe('CSRF Middleware', () => {
 
     it('should not perform origin check when disabled', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: false,
       });
@@ -1066,14 +990,10 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Cookie Parsing
-  // --------------------------------------------------------------------------
-
   describe('cookie parsing', () => {
     it('should extract token from cookie with multiple cookies', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: {
@@ -1087,7 +1007,7 @@ describe('CSRF Middleware', () => {
 
     it('should handle cookie with leading whitespace', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: {
@@ -1101,7 +1021,7 @@ describe('CSRF Middleware', () => {
 
     it('should use custom cookie name', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         cookie: { name: 'my-csrf', secure: false },
       });
@@ -1117,13 +1037,9 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Cookie Attributes
-  // --------------------------------------------------------------------------
-
   describe('cookie attributes', () => {
     it('should set custom SameSite=Lax', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         cookie: { sameSite: 'lax' },
       });
@@ -1135,7 +1051,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should set custom cookie domain', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         cookie: { name: 'csrf', domain: 'example.com', secure: false },
       });
@@ -1147,7 +1063,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should set Max-Age when specified', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         cookie: { maxAge: 3600 },
       });
@@ -1159,15 +1075,11 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Dynamic Secret
-  // --------------------------------------------------------------------------
-
   describe('dynamic secret', () => {
     it('should call secret function on each validation', async () => {
       const secretFn = vi.fn(() => TEST_SECRET);
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         secret: secretFn,
         sessionBinding: 'none',
         originCheck: false,
@@ -1180,19 +1092,14 @@ describe('CSRF Middleware', () => {
         },
       });
       await protect(ctx as never, next);
-      // Called once during options resolution + once during validation
       expect(secretFn).toHaveBeenCalled();
       expect(next).toHaveBeenCalledOnce();
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Edge Cases
-  // --------------------------------------------------------------------------
-
   describe('edge cases', () => {
     it('should handle missing Cookie header gracefully', async () => {
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({ method: 'POST' });
       await protect(ctx as never, next);
       expect(next).not.toHaveBeenCalled();
@@ -1200,7 +1107,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should handle empty Cookie header', async () => {
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: { cookie: '' },
@@ -1210,7 +1117,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should handle cookie with no matching CSRF cookie', async () => {
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: { cookie: 'session=abc; other=value' },
@@ -1221,7 +1128,7 @@ describe('CSRF Middleware', () => {
 
     it('should handle null body gracefully', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },
@@ -1233,7 +1140,7 @@ describe('CSRF Middleware', () => {
 
     it('should handle string body gracefully', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },
@@ -1245,7 +1152,7 @@ describe('CSRF Middleware', () => {
 
     it('should handle completely empty token submission', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: {
@@ -1258,16 +1165,11 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Full Request Lifecycle
-  // --------------------------------------------------------------------------
-
   describe('full lifecycle', () => {
     it('should complete a full generate → submit → validate cycle', async () => {
       const opts = defaultOptions();
-      const { protect } = csrf(opts);
+      const protect = csrf(opts);
 
-      // Step 1: GET request to generate token
       const getCtx = createMockContext({ method: 'GET' });
       await protect(getCtx as never, next);
 
@@ -1276,7 +1178,6 @@ describe('CSRF Middleware', () => {
       ).generateToken();
       expect(generatedToken).toBeTruthy();
 
-      // Step 2: POST request with generated token
       next.mockClear();
       const postCtx = createMockContext({
         method: 'POST',
@@ -1291,9 +1192,8 @@ describe('CSRF Middleware', () => {
 
     it('should complete lifecycle with session binding', async () => {
       const opts = sessionOptions();
-      const { protect } = csrf(opts as never);
+      const protect = csrf(opts as never);
 
-      // Step 1: Generate token with session
       const getCtx = createMockContext({
         method: 'GET',
         state: { sessionId: TEST_SESSION_ID },
@@ -1303,7 +1203,6 @@ describe('CSRF Middleware', () => {
         getCtx.state.csrf as { generateToken: () => Promise<string> }
       ).generateToken();
 
-      // Step 2: Submit with same session
       next.mockClear();
       const postCtx = createMockContext({
         method: 'POST',
@@ -1319,9 +1218,8 @@ describe('CSRF Middleware', () => {
 
     it('should reject lifecycle with session mismatch', async () => {
       const opts = sessionOptions();
-      const { protect } = csrf(opts as never);
+      const protect = csrf(opts as never);
 
-      // Step 1: Generate token with session A
       const getCtx = createMockContext({
         method: 'GET',
         state: { sessionId: 'session-A' },
@@ -1331,7 +1229,6 @@ describe('CSRF Middleware', () => {
         getCtx.state.csrf as { generateToken: () => Promise<string> }
       ).generateToken();
 
-      // Step 2: Submit with session B (session fixation attack)
       next.mockClear();
       const postCtx = createMockContext({
         method: 'POST',
@@ -1347,15 +1244,10 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Key Cache Eviction (100% coverage: token.ts L48-49)
-  // --------------------------------------------------------------------------
-
   describe('key cache eviction', () => {
     it('should evict oldest key when cache exceeds MAX_CACHED_KEYS', async () => {
       clearKeyCache();
 
-      // Generate tokens with 12 unique secrets to exceed the cache limit of 10
       const secrets = Array.from(
         { length: 12 },
         (_, i) => `secret-number-${i}-that-is-at-least-32-characters-long!!`
@@ -1365,7 +1257,6 @@ describe('CSRF Middleware', () => {
         await generateToken(secret);
       }
 
-      // Validate that the most recent secret still works
       const lastSecret = secrets[11]!;
       const token = await generateToken(lastSecret);
       const isValid = await validateToken(token, lastSecret);
@@ -1373,14 +1264,10 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Malformed Origin (100% coverage: middleware.ts L128)
-  // --------------------------------------------------------------------------
-
   describe('malformed origin header', () => {
     it('should reject request with malformed origin URL', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://example.com'],
@@ -1401,7 +1288,7 @@ describe('CSRF Middleware', () => {
 
     it('should reject request when host header is missing', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://example.com'],
@@ -1420,13 +1307,9 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Double-wildcard path exact match (middleware.ts L151)
-  // --------------------------------------------------------------------------
-
   describe('double-wildcard exact prefix match', () => {
     it('should match path equal to double-wildcard prefix', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         excludePaths: ['/api/webhooks/**'],
       });
@@ -1436,13 +1319,9 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Cookie serialization branches
-  // --------------------------------------------------------------------------
-
   describe('cookie serialization edge cases', () => {
     it('should include HttpOnly when set to true', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         cookie: { name: 'csrf', httpOnly: true, secure: false },
       });
@@ -1454,7 +1333,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should omit SameSite when set to empty string', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         cookie: { name: 'csrf', sameSite: '' as 'strict', secure: false },
       });
@@ -1466,7 +1345,7 @@ describe('CSRF Middleware', () => {
     });
 
     it('should omit Path when set to empty string', async () => {
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         cookie: { name: 'csrf', path: '', secure: false },
       });
@@ -1477,10 +1356,6 @@ describe('CSRF Middleware', () => {
       expect(ctx.responseHeaders['Set-Cookie']).not.toContain('Path=');
     });
   });
-
-  // --------------------------------------------------------------------------
-  // Token validation edge branches (token.ts)
-  // --------------------------------------------------------------------------
 
   describe('token validation edge branches', () => {
     it('should reject token with empty HMAC part', async () => {
@@ -1514,14 +1389,10 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Origin check without Sec-Fetch-Site (branch coverage)
-  // --------------------------------------------------------------------------
-
   describe('origin check without Sec-Fetch-Site', () => {
     it('should reject cross-origin request via Origin without Sec-Fetch-Site', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://example.com'],
@@ -1533,7 +1404,6 @@ describe('CSRF Middleware', () => {
           [CSRF_HEADER]: token,
           origin: 'https://evil.com',
           host: 'example.com',
-          // no sec-fetch-site header
         },
       });
       await protect(ctx as never, next);
@@ -1541,11 +1411,8 @@ describe('CSRF Middleware', () => {
     });
 
     it('should reject a request with no Origin and no Sec-Fetch-Site (fail closed, SEC-04)', async () => {
-      // Superseded characterization: the pre-fix middleware treated a missing
-      // Origin as same-origin and allowed the request. The new contract fails
-      // closed — see security-boundaries spec "A missing signal is not a pass".
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://example.com'],
@@ -1556,7 +1423,6 @@ describe('CSRF Middleware', () => {
           cookie: `${DEFAULT_COOKIE_NAME}=${token}`,
           [CSRF_HEADER]: token,
           host: 'example.com',
-          // no origin, no sec-fetch-site
         },
       });
       await protect(ctx as never, next);
@@ -1566,7 +1432,7 @@ describe('CSRF Middleware', () => {
 
     it('should evaluate the allowlist on an unrecognized Sec-Fetch-Site value', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://example.com'],
@@ -1587,7 +1453,7 @@ describe('CSRF Middleware', () => {
 
     it('should allow request from allowedOrigins without Sec-Fetch-Site', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://allowed.com'],
@@ -1599,7 +1465,6 @@ describe('CSRF Middleware', () => {
           [CSRF_HEADER]: token,
           origin: 'https://allowed.com',
           host: 'api.example.com',
-          // no sec-fetch-site header
         },
       });
       await protect(ctx as never, next);
@@ -1608,7 +1473,7 @@ describe('CSRF Middleware', () => {
 
     it('should reject request not in allowedOrigins without Sec-Fetch-Site', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf({
+      const protect = csrf({
         ...defaultOptions(),
         originCheck: true,
         allowedOrigins: ['https://allowed.com'],
@@ -1620,7 +1485,6 @@ describe('CSRF Middleware', () => {
           [CSRF_HEADER]: token,
           origin: 'https://evil.com',
           host: 'api.example.com',
-          // no sec-fetch-site header
         },
       });
       await protect(ctx as never, next);
@@ -1628,14 +1492,10 @@ describe('CSRF Middleware', () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // Query-based token extraction with non-string value (branch coverage)
-  // --------------------------------------------------------------------------
-
   describe('query token extraction edge cases', () => {
     it('should not extract token from query when value is non-string', async () => {
       const token = await generateToken(TEST_SECRET);
-      const { protect } = csrf(defaultOptions());
+      const protect = csrf(defaultOptions());
       const ctx = createMockContext({
         method: 'POST',
         headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },

@@ -1,24 +1,3 @@
-/**
- * WinterCG allowed-globals assertion (runtime-proof-harness, R3 / task group 4).
- *
- * Enumerates the WinterCG Minimum Common Web Platform API surface the request
- * path may use, and scans the core request-path source for forbidden Node-only
- * globals (`process`, `Buffer`, `__dirname`, `__filename`) — real usages, not
- * incidental substring matches (comments, JSDoc, or local variables that share
- * a name like `buffer.length`).
- *
- * Scope is deliberately the REQUEST PATH, not every file in the core layer:
- * `@nextrush/runtime`'s `detection.ts` legitimately reads `process.versions`/
- * `process.env` — its entire job is one-time platform detection at startup,
- * not per-request handling, and this is a documented, guarded invariant (see
- * `07-runtime-architecture.md`'s "Runtime assumptions today" section: "process.*
- * in the core is confined to runtime detection"). Flagging it here would either
- * force a false failure on legitimate, already-reviewed code, or force an
- * overly-broad exemption that defeats the assertion's purpose. `detection.ts`
- * is excluded by file name, not by a blanket exemption comment, so the
- * exclusion itself is visible and reviewable.
- */
-
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,11 +6,6 @@ import { describe, expect, it } from 'vitest';
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..', '..', '..', '..');
 
-/**
- * WinterCG Minimum Common Web Platform API — the allowed global surface for
- * the request path. Curated snapshot (see design.md's "Open Questions": kept
- * intentionally reviewable rather than sourced from a live spec fetch).
- */
 export const WINTERCG_ALLOWED_GLOBALS = [
   'Request',
   'Response',
@@ -54,13 +28,8 @@ export const WINTERCG_ALLOWED_GLOBALS = [
   'globalThis',
 ] as const;
 
-/** Forbidden Node-only globals — real usage of these breaks on edge/WinterCG runtimes. */
 const FORBIDDEN_NODE_GLOBALS = ['process', 'Buffer', '__dirname', '__filename'] as const;
 
-/**
- * Request-path source files: the core layer's implementation files (not
- * tests, not the platform-detection module — see the file header).
- */
 const REQUEST_PATH_FILES = [
   'packages/core/src/application.ts',
   'packages/core/src/middleware.ts',
@@ -95,20 +64,10 @@ const REQUEST_PATH_FILES = [
   'packages/stream/src/sse-format.ts',
 ];
 
-/**
- * Matches a real reference to `name` as an identifier — not a substring
- * inside another word, a comment, prose inside a string/template literal
- * (e.g. "kill the process using that port" is English text, not a reference
- * to the global `process`), or a differently-named local variable (e.g. a
- * local `buffer` must not match the global `Buffer`).
- */
 function usesForbiddenGlobal(source: string, name: string): boolean {
   const withoutComments = source
-    .replace(/\/\*[\s\S]*?\*\//g, '') // block comments (incl. JSDoc)
-    .replace(/\/\/.*$/gm, ''); // line comments
-  // Strip string/template literal contents (keep the surrounding code intact
-  // so identifier positions elsewhere on the line are unaffected). Handles
-  // escaped quotes within the literal.
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '');
   const withoutStrings = withoutComments
     .replace(/`(?:\\.|[^`\\])*`/g, '``')
     .replace(/"(?:\\.|[^"\\])*"/g, '""')

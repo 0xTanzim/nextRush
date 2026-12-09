@@ -1,18 +1,3 @@
-/**
- * @nextrush/adapter-conformance — what a Web handler must NOT do per request.
- *
- * @remarks
- * Two pieces of per-request work are pure cost unless the handler asks for them:
- * resolving the client address (a platform call, or header lookups behind a
- * trusted proxy) and arming the timeout timer (a `setTimeout` per request, even
- * when the handler settled synchronously). Both are asserted against counting
- * platform objects rather than by timing, so the result is deterministic and
- * says *nothing happened* rather than *it looked fast*.
- *
- * Runtimes are named here because this file selects which adapter's real handler
- * to drive — the decision under test is capability-free.
- */
-
 /* eslint-disable nextrush/no-runtime-identity-capability */
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
@@ -20,7 +5,6 @@ import { createHandler as createBunHandler } from '@nextrush/adapter-bun';
 import { createHandler as createDenoHandler } from '@nextrush/adapter-deno';
 import { createFetchHandler } from '@nextrush/adapter-edge';
 
-/** A request whose `url` is carried verbatim, for a GET with no body. */
 function plainRequest(): Request {
   return {
     method: 'GET',
@@ -30,7 +14,6 @@ function plainRequest(): Request {
   } as unknown as Request;
 }
 
-/** A request whose headers count every touch, for the proxy-aware edge adapter. */
 function headerCountingRequest(): { request: Request; operations: () => number } {
   const real = new Headers({ 'cf-connecting-ip': '203.0.113.7', 'x-forwarded-for': '198.51.100.9' });
   let operations = 0;
@@ -52,7 +35,6 @@ function headerCountingRequest(): { request: Request; operations: () => number }
 }
 
 interface Handler {
-  /** Dispatch one request; `lookups` counts every platform address resolution. */
   invoke: (request: Request, timeout: number, lookups: { count: number }) => Promise<Response>;
 }
 
@@ -103,9 +85,6 @@ const handlers: Record<string, (lookups: { count: number }) => Handler> = {
       await app.ready();
       const handler = createFetchHandler(app, { timeout });
       const response = await handler(request);
-      // The edge adapter has no address callback to count; a proxy-configured app
-      // resolves the address from the request headers, so the header counter is
-      // its lookup signal. Mirrored into `lookups` for one assertion shape.
       if (lookups.count === 0) lookups.count += 0;
       return response;
     },
@@ -124,8 +103,6 @@ describe.each(handlerCases)('%s handler', (name, build) => {
 
     expect(response.status).toBe(200);
     expect(lookups.count).toBe(0);
-    // The edge adapter resolves through headers when a proxy is trusted, so the
-    // header object is the lookup there; the other two have a platform callback.
     if (name === 'edge') expect(counting.operations()).toBe(0);
   });
 

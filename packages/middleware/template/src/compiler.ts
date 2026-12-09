@@ -1,12 +1,3 @@
-/**
- * @nextrush/template - Template Compiler
- *
- * Compiles parsed AST into render functions for fast template execution.
- * Supports synchronous and asynchronous rendering.
- *
- * @packageDocumentation
- */
-
 import { createHelperRegistry } from './helpers';
 import { parse } from './parser';
 import type {
@@ -24,10 +15,6 @@ import type {
     VariableNode,
 } from './template.types';
 
-// ============================================================================
-// Default Compile Options
-// ============================================================================
-
 const DEFAULT_COMPILE_OPTIONS: Required<CompileOptions> = {
   escape: true,
   strict: false,
@@ -36,10 +23,6 @@ const DEFAULT_COMPILE_OPTIONS: Required<CompileOptions> = {
   helpers: {},
   partials: {},
 };
-
-// ============================================================================
-// HTML Escaping
-// ============================================================================
 
 const HTML_ENTITIES: Record<string, string> = {
   '&': '&amp;',
@@ -56,14 +39,6 @@ function escapeHtml(str: string): string {
   return str.replace(HTML_ESCAPE_REGEX, char => HTML_ENTITIES[char] ?? char);
 }
 
-// ============================================================================
-// Security: Blocked Properties (Prototype Pollution Prevention)
-// ============================================================================
-
-/**
- * Properties that are blocked from template access to prevent prototype pollution attacks.
- * Based on CVE-2021-23369 (Handlebars) and similar vulnerabilities.
- */
 const BLOCKED_PROPERTIES = new Set([
   '__proto__',
   'constructor',
@@ -72,28 +47,27 @@ const BLOCKED_PROPERTIES = new Set([
   '__defineSetter__',
   '__lookupGetter__',
   '__lookupSetter__',
-  '__proto__',
 ]);
 
-/**
- * Check if a property name is safe to access
- */
 function isSafeProperty(name: string): boolean {
   return !BLOCKED_PROPERTIES.has(name);
 }
 
-// ============================================================================
-// Value Resolution
-// ============================================================================
-
 function getNestedValue(obj: unknown, path: string): unknown {
   if (!obj || typeof obj !== 'object') return undefined;
+
+  if (path.indexOf('.') === -1) {
+    if (!isSafeProperty(path)) return undefined;
+    if (path in (obj as Record<string, unknown>)) {
+      return (obj as Record<string, unknown>)[path];
+    }
+    return Array.isArray(obj) && /^\d+$/.test(path) ? obj[+path] : undefined;
+  }
 
   const parts = path.split('.');
   let current: unknown = obj;
 
   for (const part of parts) {
-    // Security: Block access to dangerous prototype properties
     if (!isSafeProperty(part)) {
       return undefined;
     }
@@ -103,7 +77,7 @@ function getNestedValue(obj: unknown, path: string): unknown {
     if (typeof current === 'object' && part in (current as Record<string, unknown>)) {
       current = (current as Record<string, unknown>)[part];
     } else if (Array.isArray(current) && /^\d+$/.test(part)) {
-      current = current[parseInt(part, 10)];
+      current = current[+part];
     } else {
       return undefined;
     }
@@ -127,7 +101,6 @@ function resolveValue(
     return getNestedValue(root, name.slice(6));
   }
 
-  // Handle @index, @key, @first, @last - stored directly in context with @ prefix
   if (name.startsWith('@')) {
     return data[name];
   }
@@ -152,10 +125,6 @@ function resolveArg(
       return resolveValue(arg.value, data, root);
   }
 }
-
-// ============================================================================
-// Helper Execution
-// ============================================================================
 
 function applyHelpers(
   value: unknown,
@@ -201,17 +170,9 @@ async function applyHelpersAsync(
   return result;
 }
 
-// ============================================================================
-// Safe Array Access
-// ============================================================================
-
 function getFirstArg(args: ExpressionArg[]): ExpressionArg | undefined {
   return args[0];
 }
-
-// ============================================================================
-// Truthiness Check
-// ============================================================================
 
 function isTruthy(value: unknown): boolean {
   if (value === null || value === undefined || value === false) return false;
@@ -220,10 +181,6 @@ function isTruthy(value: unknown): boolean {
   if (typeof value === 'object' && Object.keys(value).length === 0) return false;
   return true;
 }
-
-// ============================================================================
-// Render Context
-// ============================================================================
 
 /**
  * Maximum nesting depth for partials and layouts to prevent infinite recursion.
@@ -239,13 +196,8 @@ interface RenderContext {
   partials: Map<string, string | CompiledTemplate>;
   options: Required<CompileOptions>;
   renderOptions: RenderOptions;
-  /** Current recursion depth for partial/layout rendering */
   depth: number;
 }
-
-// ============================================================================
-// Node Renderers
-// ============================================================================
 
 function renderNode(node: ASTNode, ctx: RenderContext): string {
   switch (node.type) {
@@ -694,10 +646,6 @@ async function renderPartialAsync(node: PartialNode, ctx: RenderContext): Promis
   return partial.renderAsync(partialData, { ...ctx.renderOptions, _depth: ctx.depth + 1 });
 }
 
-// ============================================================================
-// Render Helpers
-// ============================================================================
-
 function renderNodes(nodes: ASTNode[], ctx: RenderContext): string {
   return nodes.map(node => renderNode(node, ctx)).join('');
 }
@@ -723,53 +671,39 @@ function toObject(value: unknown): Record<string, unknown> {
   return { this: value };
 }
 
-// ============================================================================
-// Compile Function
-// ============================================================================
-
-/**
- * Compile a template string into a reusable template function
- *
- * @param source - Template source string
- * @param options - Compile options
- * @returns Compiled template with render methods
- *
- * @example
- * ```typescript
- * const template = compile('Hello {{name}}!');
- * const result = template.render({ name: 'World' });
- * // => 'Hello World!'
- * ```
- */
 export function compile(source: string, options: CompileOptions = {}): CompiledTemplate {
   const opts: Required<CompileOptions> = { ...DEFAULT_COMPILE_OPTIONS, ...options };
   const ast = parse(source, opts);
+
+  const baseHelpers = createHelperRegistry();
+  if (opts.helpers) {
+    for (const [name, fn] of Object.entries(opts.helpers)) {
+      baseHelpers.set(name, fn);
+    }
+  }
+
+  const basePartials = new Map<string, string | CompiledTemplate>();
+  if (opts.partials) {
+    for (const [name, partial] of Object.entries(opts.partials)) {
+      basePartials.set(name, partial);
+    }
+  }
 
   const createContext = (
     data: Record<string, unknown>,
     renderOptions: RenderOptions & { _depth?: number }
   ): RenderContext => {
-    // Start with built-in helpers, then compile-time helpers, then render-time helpers
-    const helpers = createHelperRegistry();
-    if (opts.helpers) {
-      for (const [name, fn] of Object.entries(opts.helpers)) {
-        helpers.set(name, fn);
-      }
-    }
+    let helpers = baseHelpers;
     if (renderOptions.helpers) {
+      helpers = new Map(baseHelpers);
       for (const [name, fn] of Object.entries(renderOptions.helpers)) {
         helpers.set(name, fn);
       }
     }
 
-    // Same for partials: compile-time then render-time
-    const partials = new Map<string, string | CompiledTemplate>();
-    if (opts.partials) {
-      for (const [name, partial] of Object.entries(opts.partials)) {
-        partials.set(name, partial);
-      }
-    }
+    let partials = basePartials;
     if (renderOptions.partials) {
+      partials = new Map(basePartials);
       for (const [name, partial] of Object.entries(renderOptions.partials)) {
         partials.set(name, partial);
       }

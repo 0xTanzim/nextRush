@@ -1,10 +1,3 @@
-/**
- * @nextrush/csrf - Public API surface test
- *
- * Locks the exported symbol set from `src/index.ts`. If this test fails, the
- * public API has changed. Intentional changes require an explicit update to
- * the expected list below, plus a changeset for a published package.
- */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as csrfApi from '../index';
 import { CSRF_FIELD, CSRF_HEADER, DEFAULT_COOKIE_NAME, DEFAULT_IGNORED_METHODS, DEFAULT_TOKEN_SIZE, ERRORS, XSRF_HEADER } from '../index';
@@ -14,7 +7,6 @@ describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
     const actualExports = Object.keys(csrfApi).sort();
 
-    // SEALED: intentional public runtime API surface.
     const expectedRuntime = [
       'csrf',
       'constantTimeEqual',
@@ -42,8 +34,6 @@ describe('Public API surface (runtime exports)', () => {
 
 describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
-    // Compile-time only: removing/renaming any of these in src/index.ts fails
-    // this file to type-check.
     type Surface = [
       CsrfContext,
       CsrfCookieOptions,

@@ -1,18 +1,3 @@
-/**
- * @nextrush/dev - `dev()` watch-argument decision unit tests (task 4.1)
- *
- * `buildDevArgs` itself (default bare `--watch` vs explicit `--watch-path`) is already
- * unit-tested directly in `spawn-watch-paths.test.ts` — those assertions were re-verified
- * this session and needed NO update, because the default/explicit split lives in `dev.ts`'s
- * CALLER logic, not in `buildDevArgs`. This file tests that caller logic: which watch
- * paths `dev()` actually passes to `buildDevArgs` for a given `DevOptions.watch`.
- *
- * `spawn()` is mocked here — it is a true external boundary (a real child process) and
- * the only way to deterministically observe what `dev()` decided without actually
- * launching a runtime binary.
- *
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dev } from '../commands/dev.js';
 import * as runtimeIndex from '../runtime/index.js';

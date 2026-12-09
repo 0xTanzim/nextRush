@@ -2,11 +2,12 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "./dist",
+    "rootDir": "./src",
     "declaration": true,
     "declarationMap": true,
     "composite": false,
     "experimentalDecorators": true,
-    "emitDecoratorMetadata": true,
+    "erasableSyntaxOnly": false,
     "lib": [
       "ES2025",
       "DOM"

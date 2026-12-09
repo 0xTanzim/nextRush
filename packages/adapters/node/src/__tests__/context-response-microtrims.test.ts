@@ -1,32 +1,9 @@
-/**
- * @nextrush/adapter-node — context-response-microtrims regression contract
- *
- * Executable contract for OpenSpec change `node-context-response-microtrims`
- * (hot-path review P3). Pins the byte-identical observable behavior of
- * `ctx.query`, `ctx.json()`, and `ctx.set()` (characterization tests, green
- * before and after the trims) AND proves each trim actually happened (the
- * optimization-assertion tests, RED before implementation):
- *
- *  - HP-2:  a query-less request assigns a shared frozen empty query object
- *           instead of allocating a fresh `{}` per request.
- *  - HP-14: `ctx.json()` writes Content-Type + Content-Length + status via a
- *           single `res.writeHead()` (one outgoing-header-map touch) rather than
- *           two `res.setHeader()` calls, merge-safe with prior `ctx.set()`.
- *  - HP-15: `ctx.set()` gates the `set-cookie` detection behind a constant-time
- *           pre-check so `field.toLowerCase()` is not allocated for non-cookie
- *           headers, while the CRLF guard still runs on every call.
- */
-
 import { createServer, type Server } from 'node:http';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Socket } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NodeContext } from '../context';
-
-// ---------------------------------------------------------------------------
-// Unit-level mocks (setHeader/end/writeHead stubbed so no real socket write)
-// ---------------------------------------------------------------------------
 
 function createMockReq(overrides: Partial<IncomingMessage> = {}): IncomingMessage {
   const socket = new Socket();
@@ -47,10 +24,6 @@ function createMockRes(): ServerResponse {
   return res;
 }
 
-// ---------------------------------------------------------------------------
-// Real-server harness (observable byte-identical parity for HP-14)
-// ---------------------------------------------------------------------------
-
 let server: Server;
 let baseUrl: string;
 
@@ -65,8 +38,6 @@ function serve(handler: (ctx: NodeContext) => void): Promise<void> {
         res.end();
       }
     }
-    // The adapter's request handler flushes the recorded response after the
-    // chain settles; this hand-rolled server plays that role.
     ctx.flushResponse();
   });
   return new Promise((resolve) => {
@@ -78,13 +49,11 @@ function serve(handler: (ctx: NodeContext) => void): Promise<void> {
   });
 }
 
-/** The header object the single `writeHead` call received. */
 function writtenHeaders(res: ServerResponse): Record<string, unknown> {
   const calls = vi.mocked(res.writeHead).mock.calls;
   return (calls[0]?.[1] ?? {}) as Record<string, unknown>;
 }
 
-/** Read a recorded header by name, ignoring the casing the caller used. */
 function headerValue(headers: Record<string, unknown>, name: string): unknown {
   const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
   return key === undefined ? undefined : headers[key];
@@ -97,12 +66,7 @@ afterEach(() => {
   });
 });
 
-// ===========================================================================
-// §2.1 HP-2 — shared frozen empty query
-// ===========================================================================
-
 describe('HP-2: query-less request uses a shared frozen empty query object', () => {
-  // ---- parity / characterization (green before and after) -----------------
 
   it('a request with no query string has an empty query', () => {
     const ctx = new NodeContext(createMockReq({ url: '/users' }), createMockRes());
@@ -118,8 +82,6 @@ describe('HP-2: query-less request uses a shared frozen empty query object', () 
     expect(ctx.path).toBe('/search');
     expect(ctx.query).toEqual({ q: 'test', limit: '10' });
   });
-
-  // ---- optimization assertion (RED before HP-2) ----------------------------
 
   it('[trim] two query-less requests share the SAME query reference (no per-request alloc)', () => {
     const a = new NodeContext(createMockReq({ url: '/a' }), createMockRes());
@@ -157,12 +119,7 @@ describe('HP-2: query-less request uses a shared frozen empty query object', () 
   });
 });
 
-// ===========================================================================
-// §2.2 HP-14 — single writeHead in json(), merge-safe
-// ===========================================================================
-
 describe('HP-14: ctx.json() writes headers with a single writeHead', () => {
-  // ---- optimization assertion (RED before HP-14) ---------------------------
 
   it('[trim] json() performs one writeHead and no Content-Type/Length setHeader', () => {
     const res = createMockRes();
@@ -175,7 +132,6 @@ describe('HP-14: ctx.json() writes headers with a single writeHead', () => {
       'Content-Type': 'application/json',
       'Content-Length': String(Buffer.byteLength('{"message":"hello"}')),
     });
-    // Content-Type / Content-Length must NOT also go through setHeader.
     const setHeaderCalls = vi.mocked(res.setHeader).mock.calls.map((c) => c[0]);
     expect(setHeaderCalls).not.toContain('Content-Type');
     expect(setHeaderCalls).not.toContain('Content-Length');
@@ -189,8 +145,6 @@ describe('HP-14: ctx.json() writes headers with a single writeHead', () => {
     ctx.flushResponse();
     expect(res.writeHead).toHaveBeenCalledWith(201, expect.any(Object));
   });
-
-  // ---- parity / characterization (green before and after, real round-trip) -
 
   it('produces a byte-identical JSON response (status/type/length/body)', async () => {
     await serve((ctx) => ctx.json({ message: 'hello' }));
@@ -221,7 +175,6 @@ describe('HP-14: ctx.json() writes headers with a single writeHead', () => {
     });
     const res = await fetch(baseUrl);
     await res.text();
-    // Undici exposes multiple Set-Cookie via getSetCookie().
     expect(res.headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2; Path=/']);
   });
 
@@ -265,12 +218,7 @@ describe('HP-14: ctx.json() writes headers with a single writeHead', () => {
   });
 });
 
-// ===========================================================================
-// §2.3 HP-15 — set-cookie pre-check before toLowerCase
-// ===========================================================================
-
 describe('HP-15: ctx.set() gates set-cookie detection behind a cheap pre-check', () => {
-  /** Record headers through `apply`, flush once, and return what `writeHead` got. */
   function flushedHeaders(apply: (ctx: NodeContext) => void): Record<string, unknown> {
     const socket = new Socket();
     const rawReq = new IncomingMessage(socket);
@@ -294,8 +242,6 @@ describe('HP-15: ctx.set() gates set-cookie detection behind a cheap pre-check',
     ctx.flushResponse();
     return captured;
   }
-
-  // ---- parity / characterization (green before and after) ------------------
 
   it.each(['Set-Cookie', 'set-cookie', 'SET-COOKIE', 'sET-cOOKIE'])(
     'detects and accumulates cookies for casing %s',
@@ -328,8 +274,6 @@ describe('HP-15: ctx.set() gates set-cookie detection behind a cheap pre-check',
     expect(() => ctx.set('X-Ok', 'bad\nvalue')).toThrow(/invalid characters/);
   });
 
-  // ---- optimization assertion (RED before HP-15) ---------------------------
-
   it('[trim] a non-cookie header does NOT allocate a lowercased field string', () => {
     const res = createMockRes();
     const ctx = new NodeContext(createMockReq(), res);
@@ -343,9 +287,7 @@ describe('HP-15: ctx.set() gates set-cookie detection behind a cheap pre-check',
 
   it('[trim] a real Set-Cookie still falls through to case-insensitive detection', () => {
     const headers = flushedHeaders((ctx) => {
-      // A length-10 's'-initial non-cookie header must NOT be misdetected.
       ctx.set('sabotage10', 'v');
-      // And a genuine mixed-case cookie is still detected + accumulates.
       ctx.set('Set-Cookie', 'x=1');
       ctx.set('sET-cOOKIE', 'y=2');
     });

@@ -2,8 +2,6 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Logo } from '@/components/logo';
 
-// Static export: the year is fixed at build time, and computing it during render
-// would make the component impure.
 const copyrightYear = new Date().getFullYear();
 
 const runtimeLinks = [

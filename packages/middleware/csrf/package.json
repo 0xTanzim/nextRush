@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/csrf",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "CSRF protection middleware for NextRush \u2014 Signed Double-Submit Cookie pattern with HMAC-SHA256",
   "type": "module",
   "main": "./dist/index.js",

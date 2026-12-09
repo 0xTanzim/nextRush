@@ -1,27 +1,7 @@
-/**
- * Package registry data, part 2 of 2 — Responses, Observability,
- * Real-time & Events, Adapters, Ecosystem, Tooling clusters.
- *
- * Provenance: this is the single source of truth for all publishable
- * NextRush packages under packages/**. Feeds the /packages catalog,
- * sidebar capability clusters, type/status badges, and the agent
- * endpoints (llms.txt, agent-spec.json). Every entry across part 1 and
- * part 2 must correspond to a real, non-private package.json — enforced
- * by `pnpm docs:verify-registry` (apps/website/scripts/verify-registry-parity.ts),
- * never by hand-checking.
- *
- * `@nextrush/adapter-conformance` is intentionally excluded — it is
- * `"private": true` (a test-only cross-adapter conformance suite, never
- * published to npm).
- *
- * Do not hand-edit `sinceVersion` — copy it from the package's own
- * package.json `version` field so it never drifts from what actually ships.
- */
-
 import type { PackageEntry } from './package-registry-types';
 
 export const packageRegistryDataPart2: readonly PackageEntry[] = [
-  // ---- Responses ------------------------------------------------------------
+
   {
     name: '@nextrush/compression',
     category: 'Responses',
@@ -55,7 +35,6 @@ export const packageRegistryDataPart2: readonly PackageEntry[] = [
     sinceVersion: '1.0.0',
   },
 
-  // ---- Observability ------------------------------------------------------
   {
     name: '@nextrush/logger',
     category: 'Observability',
@@ -73,14 +52,6 @@ export const packageRegistryDataPart2: readonly PackageEntry[] = [
     sinceVersion: '1.0.0',
   },
   {
-    name: '@nextrush/timer',
-    category: 'Observability',
-    type: 'Middleware',
-    status: 'Stable',
-    summary: 'Response time tracking middleware.',
-    sinceVersion: '1.0.0',
-  },
-  {
     name: '@nextrush/health',
     category: 'Observability',
     type: 'Middleware',
@@ -88,8 +59,34 @@ export const packageRegistryDataPart2: readonly PackageEntry[] = [
     summary: 'Liveness/readiness health check endpoints for orchestrator probes (Kubernetes, PM2, systemd).',
     sinceVersion: '1.0.0',
   },
+  {
+    name: '@nextrush/telemetry',
+    category: 'Observability',
+    type: 'Middleware',
+    status: 'New',
+    summary:
+      'Zero-dependency, pure-Web L1 telemetry, low-cardinality metrics, W3C trace context, and timing middleware.',
+    sinceVersion: '1.0.0',
+  },
+  {
+    name: '@nextrush/otel',
+    category: 'Observability',
+    type: 'Extension',
+    status: 'New',
+    summary:
+      'Zero-dep hybrid OTLP/HTTP (Protobuf & JSON) wire codec, exporter transport, and Deno/OTel-API bridge.',
+    sinceVersion: '1.0.0',
+  },
+  {
+    name: '@nextrush/profiler',
+    category: 'Observability',
+    type: 'Extension',
+    status: 'New',
+    summary:
+      'Capability-negotiated multi-runtime CPU/heap profiler, memory leak watchdog, and guarded profile endpoint.',
+    sinceVersion: '1.0.0',
+  },
 
-  // ---- Real-time & Events --------------------------------------------------
   {
     name: '@nextrush/events',
     category: 'Real-time & Events',
@@ -107,7 +104,6 @@ export const packageRegistryDataPart2: readonly PackageEntry[] = [
     sinceVersion: '1.0.0',
   },
 
-  // ---- Adapters -------------------------------------------------------------
   {
     name: '@nextrush/adapter-node',
     category: 'Adapters',
@@ -157,7 +153,6 @@ export const packageRegistryDataPart2: readonly PackageEntry[] = [
     sinceVersion: '1.1.0',
   },
 
-  // ---- Tooling ----------------------------------------------------------------
   {
     name: '@nextrush/dev',
     category: 'Tooling',
@@ -174,7 +169,7 @@ export const packageRegistryDataPart2: readonly PackageEntry[] = [
     summary: 'Interactive project scaffolder for new NextRush applications.',
     sinceVersion: '1.0.0',
   },
-// ---- Ecosystem --------------------------------------------------------------
+
   {
     name: '@nextrush/express-bridge',
     category: 'Ecosystem',

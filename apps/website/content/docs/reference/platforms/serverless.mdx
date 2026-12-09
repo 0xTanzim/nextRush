@@ -20,7 +20,7 @@ never touch the mapper plumbing underneath.
 | --- | --- |
 | **Package** | `@nextrush/adapter-serverless` |
 | **Status** | Beta |
-| **Support tier** | Internal — non-`-node` adapter until GA, may change without a major ([ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)) |
+| **Support tier** | Internal — non-`-node` adapter until GA, may change without a major ([ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)) |
 | **Included in `nextrush`?** | No — standalone install |
 | **Runtime** | AWS Lambda, Google Cloud Functions, Azure Functions, Vercel Serverless (Node.js) — built on `@nextrush/adapter-edge`'s fetch engine |
 
@@ -182,6 +182,15 @@ fallback when no provider is named.
   unwanted raw targets at API Gateway (WAF, resource policy, routing rules) if you need them
   rejected at all. See
   [Request Paths and Dot Segments](/docs/guides/security/security#request-paths-and-dot-segments).
+</Callout>
+
+<Callout type="info" title="HTTP QUERY deployment & proxy caveats">
+  `createLambdaHandler`, `createGoogleHandler`, `createAzureHandler`, and `createVercelHandler`
+  preserve HTTP `QUERY` method and request bodies across serverless runtimes. When deploying behind
+  AWS API Gateway (HTTP API v2 or REST API v1), configure the route method as `ANY` proxy so
+  API Gateway forwards `QUERY` to Lambda. When sitting behind a CDN or reverse proxy, pair cacheable
+  `QUERY` responses with `Vary: Content-Type, Content-Encoding`, and prefer `Content-Location` or a
+  `303 See Other` redirect when pointing clients to an equivalent `GET` URL.
 </Callout>
 
 ---

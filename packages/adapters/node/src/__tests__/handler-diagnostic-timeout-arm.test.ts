@@ -1,15 +1,3 @@
-/**
- * @nextrush/adapter-node — diagnostic timeout-arm control (D4).
- *
- * A benchmark/test-scoped way to disable `createHandler`'s handler-level
- * `Promise.race` timeout mechanism independently of `server.timeout`, so the
- * three-arm A/B experiment (reconciliation report recommendation 4) can
- * attribute a measured difference to a specific mechanism instead of the
- * two-variable confound `serve()`'s single `timeout` option previously
- * created. Deliberately NOT on `ServeOptions` — see `public-surface.test.ts`
- * for the type-level lock proving this stays true.
- */
-
 import { createApp } from '@nextrush/core';
 import { request as httpRequest } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -51,8 +39,6 @@ describe('diagnostic timeout-arm control', () => {
     const app = createApp();
     app.use((ctx) => ctx.json({ ok: true }));
 
-    // Two servers, same server.timeout, one with the handler race disabled —
-    // the socket-level guard's own configured value must not move either way.
     const { createServer } = await import('node:http');
     const raceEnabled = createServer(createHandler(app, { timeout: 20 }));
     const raceDisabled = createServer(createHandler(app, { timeout: 20 }, { disableHandlerTimeoutRace: true }));
@@ -64,11 +50,6 @@ describe('diagnostic timeout-arm control', () => {
   });
 
   it('with the race disabled, a handler slower than `timeout` still succeeds instead of getting a 504', async () => {
-    // Deterministic proof the race itself never runs when disabled: a
-    // handler that resolves AFTER the configured `timeout` would elapse
-    // must still succeed, because there is no Promise.race left to lose to
-    // the timer. (With the race enabled — see the first test in this file —
-    // the same shape of handler produces a 504 instead.)
     const app = createApp();
     app.use(async (ctx) => {
       await new Promise((resolve) => setTimeout(resolve, 40));
@@ -78,7 +59,7 @@ describe('diagnostic timeout-arm control', () => {
 
     const { createServer } = await import('node:http');
     const server = createServer(handler);
-    server.timeout = 0; // disable the socket guard too, so only the race matters here
+    server.timeout = 0;
     await new Promise<void>((resolve) => server.listen(0, resolve));
     const port = (server.address() as { port: number }).port;
 
@@ -92,9 +73,6 @@ describe('diagnostic timeout-arm control', () => {
   });
 
   it('createHandler exposes no new field visible to a plain object-shape check beyond logger/timeout', () => {
-    // HandlerOptions (the shared cross-adapter type) only ever had logger/timeout.
-    // This is a structural smoke check, not the authoritative lock — the
-    // authoritative lock is public-surface.test.ts's ServeOptions field list.
     const handler = createHandler(createApp(), { timeout: 0 });
     expect(typeof handler).toBe('function');
   });
@@ -106,8 +84,6 @@ describe('diagnostic timeout-arm control', () => {
 
     const res = await get(instance.port);
     expect(res.status).toBe(200);
-    // server.timeout mirrors Node's own default (disabled) when timeout: 0,
-    // per the existing pre-F-04 contract this diagnostic control must not change.
     expect(instance.server.timeout).toBe(0);
   });
 

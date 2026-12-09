@@ -1,10 +1,3 @@
-/**
- * @nextrush/csrf - Security hardening tests (harden-security-boundaries, WS-C)
- *
- * Covers SEC-03, SEC-04, SEC-05, SEC-06, SEC-15, SEC-19 per
- * openspec/changes/harden-security-boundaries/tasks.md §5 (5.1-5.11).
- * Each describe block corresponds to one numbered task.
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CSRF_FIELD, CSRF_HEADER, DEFAULT_COOKIE_NAME } from '../constants.js';
 import { csrf } from '../middleware.js';
@@ -45,7 +38,6 @@ function createMockContext(
     url: overrides.path ?? '/',
     status: 200,
     body: overrides.body,
-    // RFC-047: no stream in the mock, so the captured request body is the read.
     readBody: async <T = unknown>() => overrides.body as T,
     query: overrides.query ?? {},
     state: overrides.state ?? {},
@@ -68,14 +60,10 @@ beforeEach(() => {
   clearKeyCache();
 });
 
-// ============================================================================
-// 5.1 — Default-options GET-then-POST round trip (the SEC-03 regression test)
-// ============================================================================
-
 describe('5.1 default-options round trip', () => {
   it('issues a token on GET, then validates it on a subsequent POST', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-    const { protect } = csrf({
+    const protect = csrf({
       secret: TEST_SECRET,
       sessionBinding: 'none',
       originCheck: true,
@@ -104,14 +92,10 @@ describe('5.1 default-options round trip', () => {
   });
 });
 
-// ============================================================================
-// 5.2 / 5.3 — Cookie Max-Age/Expires only when explicitly configured
-// ============================================================================
-
 describe('5.2-5.3 cookie Max-Age contract', () => {
   it('omits Max-Age and Expires when cookie.maxAge is not configured', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-    const { protect } = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
+    const protect = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
     const ctx = createMockContext({ method: 'GET' });
     await protect(ctx as never, next);
 
@@ -155,7 +139,7 @@ describe('5.2-5.3 cookie Max-Age contract', () => {
 
   it('still emits an explicitly configured maxAge verbatim', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-    const { protect } = csrf({
+    const protect = csrf({
       secret: TEST_SECRET,
       sessionBinding: 'none',
       originCheck: false,
@@ -168,15 +152,11 @@ describe('5.2-5.3 cookie Max-Age contract', () => {
   });
 });
 
-// ============================================================================
-// 5.4 / 5.5 — Origin validation never trusts Host; Sec-Fetch-Site is reject-only
-// ============================================================================
-
 describe('5.4-5.5 origin validation', () => {
   it('rejects a forged Host + Origin pair not in the allowlist', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const token = await generateToken(TEST_SECRET);
-    const { protect } = csrf({
+    const protect = csrf({
       secret: TEST_SECRET,
       sessionBinding: 'none',
       originCheck: true,
@@ -199,7 +179,7 @@ describe('5.4-5.5 origin validation', () => {
   it('rejects a missing Origin header on an unsafe method', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const token = await generateToken(TEST_SECRET);
-    const { protect } = csrf({
+    const protect = csrf({
       secret: TEST_SECRET,
       sessionBinding: 'none',
       originCheck: true,
@@ -220,7 +200,7 @@ describe('5.4-5.5 origin validation', () => {
   it('does not let Sec-Fetch-Site: none override an allowlist rejection', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const token = await generateToken(TEST_SECRET);
-    const { protect } = csrf({
+    const protect = csrf({
       secret: TEST_SECRET,
       sessionBinding: 'none',
       originCheck: true,
@@ -244,7 +224,7 @@ describe('5.4-5.5 origin validation', () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const subtleSpy = vi.spyOn(crypto.subtle, 'verify');
     const token = await generateToken(TEST_SECRET);
-    const { protect } = csrf({
+    const protect = csrf({
       secret: TEST_SECRET,
       sessionBinding: 'none',
       originCheck: true,
@@ -281,7 +261,7 @@ describe('5.4-5.5 origin validation', () => {
   it('accepts a request whose Origin matches the allowlist even with a mismatched Host', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const token = await generateToken(TEST_SECRET);
-    const { protect } = csrf({
+    const protect = csrf({
       secret: TEST_SECRET,
       sessionBinding: 'none',
       originCheck: true,
@@ -300,10 +280,6 @@ describe('5.4-5.5 origin validation', () => {
     expect(next).toHaveBeenCalledOnce();
   });
 });
-
-// ============================================================================
-// 5.6 — Session-bound tokens require an explicit decision
-// ============================================================================
 
 describe('5.6 session binding is an explicit decision', () => {
   it('throws when neither getSessionIdentifier nor sessionBinding is supplied', () => {
@@ -335,7 +311,7 @@ describe('5.6 session binding is an explicit decision', () => {
   it('rejects a token minted for session A when submitted under session B', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const token = await generateToken(TEST_SECRET, 'session-A');
-    const { protect } = csrf({
+    const protect = csrf({
       secret: TEST_SECRET,
       getSessionIdentifier: (ctx) => (ctx.state as { sessionId?: string }).sessionId,
       originCheck: false,
@@ -354,7 +330,7 @@ describe('5.6 session binding is an explicit decision', () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const getSessionIdentifier = (): string | undefined => undefined;
     const token = await generateToken(TEST_SECRET, getSessionIdentifier());
-    const { protect } = csrf({ secret: TEST_SECRET, getSessionIdentifier, originCheck: false });
+    const protect = csrf({ secret: TEST_SECRET, getSessionIdentifier, originCheck: false });
     const ctx = createMockContext({
       method: 'POST',
       headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}`, [CSRF_HEADER]: token },
@@ -364,18 +340,10 @@ describe('5.6 session binding is an explicit decision', () => {
   });
 });
 
-// ============================================================================
-// 5.7 — HMAC blinding key is a per-process random value, cached
-// ============================================================================
-
 describe('5.7 constant-time comparison blinding key', () => {
   it('is not derived from a compile-time literal string', async () => {
-    // Two independent module states would each mint a different random key;
-    // within one process the key stays stable, so this asserts the property
-    // observable from userland: the comparison result must not depend on any
-    // string the source code exposes.
     const equal = await constantTimeEqual('csrf-compare', 'csrf-compare');
-    expect(equal).toBe(true); // sanity: equal strings still compare equal
+    expect(equal).toBe(true);
   });
 
   it('imports the blinding key at most once across many comparisons', async () => {
@@ -389,17 +357,13 @@ describe('5.7 constant-time comparison blinding key', () => {
   });
 });
 
-// ============================================================================
-// 5.8 — Shape/length checks reject before any crypto.subtle call
-// ============================================================================
-
 describe('5.8 shape checks run before crypto', () => {
   it('performs zero crypto.subtle operations when the submitted token has invalid hex', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const cookieToken = await generateToken(TEST_SECRET);
     const verifySpy = vi.spyOn(crypto.subtle, 'verify');
     const signSpy = vi.spyOn(crypto.subtle, 'sign');
-    const { protect } = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
+    const protect = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
     const ctx = createMockContext({
       method: 'POST',
       headers: {
@@ -421,7 +385,7 @@ describe('5.8 shape checks run before crypto', () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const verifySpy = vi.spyOn(crypto.subtle, 'verify');
     const signSpy = vi.spyOn(crypto.subtle, 'sign');
-    const { protect } = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
+    const protect = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
     const ctx = createMockContext({
       method: 'POST',
       headers: {
@@ -442,7 +406,7 @@ describe('5.8 shape checks run before crypto', () => {
   it('still performs crypto and validates when both tokens have valid shape', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const token = await generateToken(TEST_SECRET);
-    const { protect } = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
+    const protect = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
     const ctx = createMockContext({
       method: 'POST',
       headers: {
@@ -455,14 +419,10 @@ describe('5.8 shape checks run before crypto', () => {
   });
 });
 
-// ============================================================================
-// 5.9 — excludePaths matches canonical paths: /* one segment, /** any depth
-// ============================================================================
-
 describe('5.9 excludePaths wildcard depth semantics', () => {
   it('does not match /* against a deeper path (fixes the any-depth bug)', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-    const { protect } = csrf({
+    const protect = csrf({
       secret: TEST_SECRET,
       sessionBinding: 'none',
       originCheck: false,
@@ -475,7 +435,7 @@ describe('5.9 excludePaths wildcard depth semantics', () => {
 
   it('matches /* against exactly one remaining segment', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-    const { protect } = csrf({
+    const protect = csrf({
       secret: TEST_SECRET,
       sessionBinding: 'none',
       originCheck: false,
@@ -488,7 +448,7 @@ describe('5.9 excludePaths wildcard depth semantics', () => {
 
   it('matches /** against any depth', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-    const { protect } = csrf({
+    const protect = csrf({
       secret: TEST_SECRET,
       sessionBinding: 'none',
       originCheck: false,
@@ -501,7 +461,7 @@ describe('5.9 excludePaths wildcard depth semantics', () => {
 
   it('does not match a prefix that is not a segment boundary', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-    const { protect } = csrf({
+    const protect = csrf({
       secret: TEST_SECRET,
       sessionBinding: 'none',
       originCheck: false,
@@ -513,15 +473,11 @@ describe('5.9 excludePaths wildcard depth semantics', () => {
   });
 });
 
-// ============================================================================
-// 5.10 — The default extractor never reads the query string
-// ============================================================================
-
 describe('5.10 default extractor drops the query-string fallback', () => {
   it('does not accept a token supplied only via ?_csrf=', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const token = await generateToken(TEST_SECRET);
-    const { protect } = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
+    const protect = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
     const ctx = createMockContext({
       method: 'POST',
       headers: { cookie: `${DEFAULT_COOKIE_NAME}=${token}` },
@@ -535,7 +491,7 @@ describe('5.10 default extractor drops the query-string fallback', () => {
   it('still accepts a query-string token via an explicit custom extractor', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const token = await generateToken(TEST_SECRET);
-    const { protect } = csrf({
+    const protect = csrf({
       secret: TEST_SECRET,
       sessionBinding: 'none',
       originCheck: false,
@@ -554,16 +510,12 @@ describe('5.10 default extractor drops the query-string fallback', () => {
   });
 });
 
-// ============================================================================
-// 5.11 — Edge cases
-// ============================================================================
-
 describe('5.11 edge cases', () => {
   it('round-trips a cookie value containing the token separator byte-for-byte', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-    const token = await generateToken(TEST_SECRET); // always contains '.'
+    const token = await generateToken(TEST_SECRET);
     expect(token).toContain('.');
-    const { protect } = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
+    const protect = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
     const ctx = createMockContext({
       method: 'POST',
       headers: {
@@ -579,9 +531,9 @@ describe('5.11 edge cases', () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const token = await generateToken(TEST_SECRET);
     const [, random] = token.split('.');
-    const wrongLengthHmac = 'ab'.repeat(10); // valid hex, wrong length for SHA-256
+    const wrongLengthHmac = 'ab'.repeat(10);
     const tampered = `${wrongLengthHmac}.${random ?? ''}`;
-    const { protect } = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
+    const protect = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
     const ctx = createMockContext({
       method: 'POST',
       headers: {
@@ -596,7 +548,7 @@ describe('5.11 edge cases', () => {
 
   it('sets exactly one Set-Cookie header for concurrent generateToken() calls', async () => {
     const next = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-    const { protect } = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
+    const protect = csrf({ secret: TEST_SECRET, sessionBinding: 'none', originCheck: false });
     const ctx = createMockContext({ method: 'GET' });
     const setCalls: string[] = [];
     ctx.set = (name: string, value: string) => {

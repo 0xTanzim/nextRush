@@ -1,10 +1,3 @@
-/**
- * @nextrush/cookies - publicSuffixList injection point tests (SEC-18)
- *
- * RED tests for task 6.8: an injected suffix list is consulted; an
- * unrecognized multi-label suffix warns instead of throwing.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { isPublicSuffix, validateDomain } from '../validation.js';
 
@@ -36,7 +29,6 @@ describe('SEC-18: publicSuffixList injection point', () => {
       publicSuffixList: ['totally-unknown-suffix.example'],
     });
 
-    // A suffix that IS recognized (via injection) must not warn.
     expect(warnSpy).not.toHaveBeenCalled();
     warnSpy.mockRestore();
   });

@@ -104,7 +104,7 @@ wrong — confirmed by reading `packages/class/src/index.ts`'s DI re-export bloc
 **only** `Repository, Service, container, createContainer, inject, Container`:
 
 - `@Config`, `@Injectable`, `@Optional` — DI-only decorators/utilities, not re-exported.
-- `delay` — tsyringe's lazy-resolution helper, DI-only.
+- `delay` — lazy-resolution helper for circular dependencies, DI-only.
 - The `DIError` family — DI-only error classes.
 
 For any of these, `import { ... } from '@nextrush/di'` directly.

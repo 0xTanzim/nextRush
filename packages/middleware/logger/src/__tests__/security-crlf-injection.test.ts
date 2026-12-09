@@ -1,14 +1,3 @@
-/**
- * @nextrush/logger - Security: CRLF / log-forging surface
- *
- * Part of the `audit-unreviewed-security-surface` investigation (task 6.1/6.2).
- * Confirms whether attacker-controlled request data (`ctx.path`, `ctx.query`)
- * reaches the logger's default message/log-data unsanitized, which would let a
- * `\r\n`-bearing request forge fake log lines on a plain-text transport.
- *
- * @see report/ audit findings (this change does not remediate — see AGENTS.md §20)
- */
-
 import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { logger, type LogEntry, type LoggerContext } from '../index';
@@ -60,11 +49,6 @@ describe('logger() middleware — CRLF / log-forging surface (audit-unreviewed-s
 
     const entry = captured.find((e) => typeof e.message === 'string' && e.message.includes(forgedPath));
     expect(entry).toBeDefined();
-    // The finding: the message contains the raw, un-stripped CR/LF bytes.
-    // @nextrush/logger performs no sanitization before handing this string to
-    // the (external, out-of-scope) @nextrush/log transport — a plain-text
-    // transport would render the embedded \r\n as literal newlines, letting
-    // the request forge additional, fake-looking log lines.
     expect(entry!.message).toContain('\r\n');
     expect(entry!.message).toBe(`GET ${forgedPath}`);
   });

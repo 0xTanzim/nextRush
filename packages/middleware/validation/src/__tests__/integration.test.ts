@@ -4,11 +4,6 @@ import { ValidationError } from '@nextrush/errors';
 import { createValidate, validate, validated } from '../validate.js';
 import { catchErr, mockCtx, tracker } from './_helpers.js';
 
-/**
- * Integration tests against real Zod — proves the package works end-to-end with
- * a production Standard Schema implementation, not just the hand-written fake.
- */
-
 const User = z.object({ name: z.string().min(1), email: z.string().email() });
 
 describe('integration: real Zod', () => {
@@ -16,7 +11,7 @@ describe('integration: real Zod', () => {
     const schema = z.object({ page: z.coerce.number().int().min(1) });
     const ctx = mockCtx({ body: { page: '3' } });
     await validate(schema)(ctx, tracker().next);
-    expect(ctx.body).toEqual({ page: 3 }); // string → number, in place
+    expect(ctx.body).toEqual({ page: 3 });
   });
 
   it('rejects an invalid Zod body with the framework ValidationError', async () => {
@@ -46,7 +41,7 @@ describe('integration: real Zod', () => {
     const Query = z.object({ page: z.coerce.number() });
     const ctx = mockCtx({ query: { page: '2' } });
     await validate({ query: Query })(ctx, tracker().next);
-    expect(ctx.query).toEqual({ page: '2' }); // NOT coerced — validate-only
+    expect(ctx.query).toEqual({ page: '2' });
   });
 
   it('validates params + body together with real Zod', async () => {

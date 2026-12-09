@@ -1,17 +1,3 @@
-/**
- * @nextrush/runtime — the shared deadline scheduler.
- *
- * @remarks
- * The scheduler replaces one `setTimeout` per pending request with one timer
- * that serves every pending deadline. These cases pin the two properties that
- * matter: a deadline still fires when it is due, and a cancelled deadline
- * never fires — and that the shared timer is actually shared, and actually
- * released.
- *
- * The clock is injected so the deadlines are deterministic under fake timers
- * without depending on how a runtime's `performance.now()` interacts with them.
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeadlineScheduler } from '../deadline-scheduler';
 
@@ -24,7 +10,6 @@ describe('DeadlineScheduler', () => {
     vi.useRealTimers();
   });
 
-  /** A scheduler whose clock is the fake-timer wall clock. */
   function makeScheduler(): DeadlineScheduler {
     return new DeadlineScheduler({ now: () => Date.now() });
   }
@@ -72,7 +57,6 @@ describe('DeadlineScheduler', () => {
     scheduler.register(1_000, first);
     scheduler.register(2_000, second);
 
-    // One timer, not one per registration.
     expect(vi.getTimerCount()).toBe(1);
 
     vi.advanceTimersByTime(1_000);
@@ -122,8 +106,6 @@ describe('DeadlineScheduler', () => {
     first.cancel();
     second.cancel();
 
-    // The timer is not cancelled per request — that would make every request
-    // re-arm it. The sweep releases it once it finds nothing pending.
     expect(vi.getTimerCount()).toBe(1);
     vi.advanceTimersByTime(500);
     expect(vi.getTimerCount()).toBe(0);
@@ -134,7 +116,6 @@ describe('DeadlineScheduler', () => {
 
     for (let i = 0; i < 50; i += 1) scheduler.register(30_000, vi.fn());
 
-    // One timer for fifty pending deadlines, not fifty timers.
     expect(vi.getTimerCount()).toBe(1);
   });
 
@@ -146,8 +127,6 @@ describe('DeadlineScheduler', () => {
       scheduler.register(500, later);
     });
 
-    // The sweep reads the pending deadlines after the callbacks ran, so the
-    // deadline the callback added is served on its own schedule.
     vi.advanceTimersByTime(2_000);
     expect(later).toHaveBeenCalledTimes(1);
   });
@@ -167,5 +146,84 @@ describe('DeadlineScheduler', () => {
 
     vi.advanceTimersByTime(1_000);
     expect(later).toHaveBeenCalledTimes(1);
+  });
+
+  it('delivers arguments via registerArg without stale-handle aliasing across slot reuse', () => {
+    const scheduler = makeScheduler();
+    const received: string[] = [];
+
+    const first = scheduler.registerArg(1_000, (tag: string) => received.push(tag), 'first');
+    scheduler.cancelId(first);
+
+    const second = scheduler.registerArg(1_000, (tag: string) => received.push(tag), 'second');
+    expect(second).not.toBe(first);
+
+    scheduler.cancelId(first);
+    vi.advanceTimersByTime(1_000);
+    expect(received).toEqual(['second']);
+  });
+
+  it('handles 10k active deadlines across overflow revolutions cleanly', () => {
+    const scheduler = makeScheduler();
+    const ids: number[] = [];
+    let fired = 0;
+
+    for (let i = 0; i < 10_000; i++) {
+      ids.push(
+        scheduler.registerArg(
+          i < 9_900 ? 30_000 : 12_000 + (i - 9_900) * 10,
+          () => {
+            fired += 1;
+          },
+          i
+        )
+      );
+    }
+    for (let i = 0; i < 9_900; i++) {
+      scheduler.cancelId(ids[i]!);
+    }
+
+    vi.advanceTimersByTime(11_999);
+    expect(fired).toBe(0);
+
+    vi.advanceTimersByTime(1_500);
+    expect(fired).toBe(100);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('fires sub-10ms and adjacent same-tick deadlines at exact millisecond boundaries', () => {
+    const scheduler = makeScheduler();
+    const order: string[] = [];
+
+    scheduler.register(15, () => order.push('15'));
+    scheduler.register(12, () => order.push('12'));
+    scheduler.register(5, () => order.push('5'));
+
+    vi.advanceTimersByTime(4);
+    expect(order).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(order).toEqual(['5']);
+    vi.advanceTimersByTime(7);
+    expect(order).toEqual(['5', '12']);
+    vi.advanceTimersByTime(3);
+    expect(order).toEqual(['5', '12', '15']);
+  });
+
+  it('keeps handles within 30-bit positive Smi bounds across > 4,500 generation wraps without leaking zombies', () => {
+    const scheduler = makeScheduler();
+    const keepLive = scheduler.registerId(30_000, vi.fn());
+    for (let i = 0; i < 4_500; i += 1) {
+      const id = scheduler.registerId(30_000, vi.fn());
+      expect(id).toBeGreaterThan(0);
+      expect(id).toBeLessThan(0x40000000);
+      scheduler.cancelId(id);
+    }
+    const fired = vi.fn();
+    scheduler.registerArg(25, fired, 'wrap-ok');
+    vi.advanceTimersByTime(25);
+    expect(fired).toHaveBeenCalledWith('wrap-ok');
+    scheduler.cancelId(keepLive);
+    vi.advanceTimersByTime(500);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

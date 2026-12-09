@@ -1,11 +1,3 @@
-/**
- * @nextrush/form-data - Error Classes
- *
- * Custom error class for multipart parsing failures.
- *
- * @packageDocumentation
- */
-
 import type { FormDataErrorCode } from './types.js';
 
 const V8Error = Error as ErrorConstructor & {

@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/testing",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Testing utilities for NextRush - test module builder with DI isolation",
   "type": "module",
   "main": "./dist/index.js",
@@ -29,8 +29,7 @@
     "@nextrush/core": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/router": "workspace:*",
-    "@nextrush/types": "workspace:*",
-    "reflect-metadata": "catalog:runtime"
+    "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
     "tsdown": "catalog:tooling",

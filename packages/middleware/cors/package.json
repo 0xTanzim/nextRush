@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/cors",
-  "version": "4.0.1",
+  "version": "4.1.0",
   "description": "CORS middleware for NextRush",
   "type": "module",
   "main": "./dist/index.js",

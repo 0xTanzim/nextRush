@@ -1,45 +1,26 @@
-/**
- * @nextrush/websocket - WebSocket Server
- *
- * Core WebSocket server implementation using the ws library.
- *
- * @packageDocumentation
- */
-
+import { NextRushError, toError } from '@nextrush/errors';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Socket } from 'node:net';
-import { Connection } from './connection';
+import { Connection, type ConnectionTraceContext, type WsInstance } from './connection';
 import { RoomManager } from './room-manager';
 import {
     DEFAULT_WS_OPTIONS,
     escapeRegex,
+    type EdgeWebSocketLike,
     type WebSocketOptions,
     type WSConnection,
     type WSHandler,
     type WSMiddleware,
 } from './types';
 
-/**
- * ws library types (minimal interface for dynamic import)
- */
 interface WsServerInstance {
   handleUpgrade(
     request: IncomingMessage,
     socket: Socket,
     head: Buffer,
-    callback: (ws: WsInstance) => void
+    callback: (ws: WsInstance) => void,
   ): void;
   close(): void;
-}
-
-interface WsInstance {
-  readyState: number;
-  send(data: string | Buffer): void;
-  close(code?: number, reason?: string): void;
-  ping(data?: Buffer): void;
-  pong(data?: Buffer): void;
-  on(event: string, handler: (...args: unknown[]) => void): void;
-  off(event: string, handler: (...args: unknown[]) => void): void;
 }
 
 interface WsModule {
@@ -50,27 +31,117 @@ interface WsModule {
   }) => WsServerInstance;
 }
 
-/**
- * Load ws library dynamically
- */
+const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
+const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
+const ZERO_TRACE_ID = '00000000000000000000000000000000';
+const ZERO_SPAN_ID = '0000000000000000';
+
+interface ObserveTraceHandle {
+  trace?: <R>(
+    name: string,
+    fn: (span: unknown) => R,
+    options?: {
+      kind?: 'INTERNAL' | 'SERVER' | 'CLIENT' | 'PRODUCER' | 'CONSUMER';
+      attributes?: Record<string, string | number | boolean>;
+    },
+  ) => R;
+}
+
+function getObserveHandle(): ObserveTraceHandle | undefined {
+  try {
+    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY];
+    if (typeof handle === 'object' && handle !== null && typeof (handle as ObserveTraceHandle).trace === 'function') {
+      return handle as ObserveTraceHandle;
+    }
+  } catch {
+  }
+  return undefined;
+}
+
+function parseTraceparentHeader(header: string | undefined): ConnectionTraceContext | undefined {
+  if (typeof header !== 'string') return undefined;
+  const trimmed = header.trim().toLowerCase();
+  const match = TRACEPARENT_RE.exec(trimmed);
+  if (!match) return undefined;
+  const traceId = match[1]!;
+  const spanId = match[2]!;
+  if (traceId === ZERO_TRACE_ID || spanId === ZERO_SPAN_ID) return undefined;
+  return { traceId, spanId, traceparent: trimmed };
+}
+
+function readHeader(
+  headers: Headers | Record<string, string | string[] | undefined> | undefined,
+  name: string,
+): string | undefined {
+  if (!headers) return undefined;
+  if (typeof (headers as Headers).get === 'function') {
+    const val = (headers as Headers).get(name);
+    return val ?? undefined;
+  }
+  const rec = headers as Record<string, string | string[] | undefined>;
+  const val = rec[name] ?? rec[name.toLowerCase()];
+  if (typeof val === 'string') return val;
+  if (Array.isArray(val) && typeof val[0] === 'string') return val[0];
+  return undefined;
+}
+
+function normalizeIncomingRequest(
+  request: Request | IncomingMessage | { url?: string; headers?: Headers | Record<string, string | string[] | undefined> },
+): IncomingMessage {
+  if (typeof Request !== 'undefined' && request instanceof Request) {
+    const headersObj: Record<string, string> = {};
+    request.headers.forEach((v, k) => {
+      headersObj[k.toLowerCase()] = v;
+    });
+    return {
+      url: request.url,
+      headers: headersObj,
+      method: request.method,
+    } as unknown as IncomingMessage;
+  }
+  const req = request as { url?: string; headers?: Headers | Record<string, string | string[] | undefined> };
+  if (req.headers && typeof (req.headers as Headers).forEach === 'function') {
+    const headersObj: Record<string, string> = {};
+    (req.headers as Headers).forEach((v, k) => {
+      headersObj[k.toLowerCase()] = v;
+    });
+    return { ...req, headers: headersObj } as unknown as IncomingMessage;
+  }
+  return request as IncomingMessage;
+}
+
+function parseUpgradePath(rawUrl: string | undefined, host: string | undefined): string | null {
+  try {
+    const target = rawUrl ?? '/';
+    if (target.startsWith('http://') || target.startsWith('https://')) {
+      return new URL(target).pathname;
+    }
+    const safeHost = typeof host === 'string' && host.length > 0 ? host : 'localhost';
+    return new URL(target, `http://${safeHost}`).pathname;
+  } catch {
+    return null;
+  }
+}
+
 async function loadWsLibrary(): Promise<WsModule> {
   try {
     return (await import('ws')) as unknown as WsModule;
-  } catch {
-    throw new Error(
+  } catch (err) {
+    throw new NextRushError(
       '[@nextrush/websocket] The "ws" package is required.\n\n' +
         '  npm install ws\n' +
         '  # or with types\n' +
-        '  npm install ws @types/ws\n'
+        '  npm install ws @types/ws\n',
+      {
+        status: 500,
+        code: 'WS_MISSING_DEPENDENCY',
+        fix: 'Install ws: pnpm add ws',
+        cause: err,
+      },
     );
   }
 }
 
-/**
- * WebSocket Server implementation
- *
- * Internal class that manages WebSocket connections using the ws library.
- */
 export class WebSocketServer {
   private wss: WsServerInstance | null = null;
   private readonly connections = new Map<WSConnection, { isAlive: boolean }>();
@@ -83,6 +154,9 @@ export class WebSocketServer {
   private readonly resolvedOptions: Required<
     Omit<WebSocketOptions, 'verifyClient' | 'onConnection' | 'onClose' | 'onError'>
   >;
+  private readonly allowAllOrigins: boolean;
+  private readonly exactOrigins: Set<string>;
+  private readonly wildcardOriginRegexes: RegExp[];
   private readonly customCallbacks: Pick<
     WebSocketOptions,
     'verifyClient' | 'onConnection' | 'onClose' | 'onError'
@@ -93,66 +167,56 @@ export class WebSocketServer {
       ...DEFAULT_WS_OPTIONS,
       ...options,
     };
+    let allowAll = false;
+    const exact = new Set<string>();
+    const regexes: RegExp[] = [];
+    for (const allowed of this.resolvedOptions.allowedOrigins) {
+      if (allowed === '*') {
+        allowAll = true;
+      } else if (allowed.includes('*')) {
+        const escaped = escapeRegex(allowed).replace(/\\\*/g, '.*');
+        regexes.push(new RegExp('^' + escaped + '$'));
+      } else {
+        exact.add(allowed);
+      }
+    }
+    this.allowAllOrigins = allowAll;
+    this.exactOrigins = exact;
+    this.wildcardOriginRegexes = regexes;
     this.customCallbacks = {
       verifyClient: options.verifyClient,
       onConnection: options.onConnection,
       onClose: options.onClose,
       onError: options.onError,
     };
-    this.roomManager = new RoomManager(this.resolvedOptions.maxRoomsPerConnection);
+    this.roomManager = new RoomManager(
+      this.resolvedOptions.maxRoomsPerConnection,
+      (err, conn) => {
+        this.reportError(conn, err);
+      },
+    );
   }
 
-  /**
-   * Register a WebSocket route handler
-   *
-   * @example
-   * ```typescript
-   * wss.on('/chat', (conn) => {
-   *   conn.on('message', (msg) => conn.send(msg));
-   * });
-   * ```
-   */
+  private reportError(connection: WSConnection | undefined, err: unknown): void {
+    this.customCallbacks.onError?.(connection as WSConnection, toError(err));
+  }
+
   on(path: string, handler: WSHandler): this {
     this.routes.set(path, handler);
     return this;
   }
 
-  /**
-   * Register WebSocket middleware
-   *
-   * @example
-   * ```typescript
-   * wss.use((conn, req, next) => {
-   *   console.log('New connection:', conn.id);
-   *   next();
-   * });
-   * ```
-   */
   use(middleware: WSMiddleware): this {
     this.middlewares.push(middleware);
     return this;
   }
 
-  /**
-   * Create upgrade middleware for NextRush app
-   *
-   * @example
-   * ```typescript
-   * app.use(wss.upgrade());
-   * ```
-   */
   upgrade(): (ctx: unknown, next: () => Promise<void>) => Promise<void> {
-    return async (_ctx: unknown, next: () => Promise<void>) => {
-      await next();
-    };
+    return (_ctx: unknown, next: () => Promise<void>) => next();
   }
 
   /**
-   * Attach to the raw HTTP server and start handling WebSocket connections.
-   *
-   * Call this explicitly after starting the server (e.g.
-   * `const { server } = await listen(app, port); wss.attach(server);`) —
-   * nothing calls this automatically.
+   * Attach to a Node HTTP server and handle WebSocket upgrades.
    */
   async attach(httpServer: Server): Promise<void> {
     if (this.initialized) return;
@@ -176,16 +240,64 @@ export class WebSocketServer {
     this.initialized = true;
   }
 
-  /**
-   * Handle HTTP upgrade request
-   */
+  handleWebSocket(
+    ws: EdgeWebSocketLike,
+    request: Request | IncomingMessage | { url?: string; headers?: Headers | Record<string, string | string[] | undefined> },
+  ): void {
+    const normalized = normalizeIncomingRequest(request);
+    const path = parseUpgradePath(normalized.url, readHeader(normalized.headers, 'host')) ?? '/';
+    ws.accept?.();
+    this.onConnection(ws as unknown as WsInstance, normalized, path);
+  }
+
+  handleUpgradeWeb(request: Request): Response {
+    const path = parseUpgradePath(request.url, undefined);
+    if (path === null) {
+      return new Response('Bad Request', { status: 400 });
+    }
+    if (!this.matchPath(path)) {
+      return new Response('Not Found', { status: 404 });
+    }
+    const normalized = normalizeIncomingRequest(request);
+    if (!this.verifyOrigin(normalized)) {
+      return new Response('Forbidden', { status: 403 });
+    }
+    if (
+      this.resolvedOptions.maxConnections > 0 &&
+      this.connections.size >= this.resolvedOptions.maxConnections
+    ) {
+      return new Response('Service Unavailable', { status: 503 });
+    }
+
+    const WebSocketPairCtor = (globalThis as unknown as {
+      WebSocketPair?: new () => { 0: EdgeWebSocketLike; 1: EdgeWebSocketLike };
+    }).WebSocketPair;
+    if (typeof WebSocketPairCtor !== 'function') {
+      throw new NextRushError('WebSocketPair is not available in this runtime.', {
+        status: 500,
+        code: 'WS_UNSUPPORTED_RUNTIME',
+        fix: 'Use wss.attach(httpServer) on Node.js or run inside an Edge runtime that provides WebSocketPair.',
+      });
+    }
+
+    const pair = new WebSocketPairCtor();
+    const client = pair[0];
+    const server = pair[1];
+    this.handleWebSocket(server, request);
+    return new Response(null, { status: 101, webSocket: client } as ResponseInit & { webSocket: unknown });
+  }
+
   private handleUpgrade(
     request: IncomingMessage,
     socket: Socket,
-    head: Buffer
+    head: Buffer,
   ): void {
-    const url = new URL(request.url ?? '/', `http://${request.headers.host}`);
-    const path = url.pathname;
+    const path = parseUpgradePath(request.url, readHeader(request.headers, 'host'));
+    if (path === null) {
+      socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
+      socket.destroy();
+      return;
+    }
 
     if (!this.matchPath(path)) {
       socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
@@ -220,15 +332,13 @@ export class WebSocketServer {
           this.onConnection(ws, request, path);
         });
       })
-      .catch(() => {
+      .catch((err: unknown) => {
+        this.reportError(undefined, err);
         socket.write('HTTP/1.1 500 Internal Server Error\r\n\r\n');
         socket.destroy();
       });
   }
 
-  /**
-   * Verify client connection
-   */
   private async verifyClient(request: IncomingMessage): Promise<boolean> {
     if (this.customCallbacks.verifyClient) {
       return this.customCallbacks.verifyClient(request);
@@ -236,37 +346,21 @@ export class WebSocketServer {
     return true;
   }
 
-  /**
-   * Verify origin header
-   * When allowedOrigins is configured, requests without Origin header are denied
-   */
   private verifyOrigin(request: IncomingMessage): boolean {
-    if (this.resolvedOptions.allowedOrigins.length === 0) {
+    if (this.resolvedOptions.allowedOrigins.length === 0 || this.allowAllOrigins) {
       return true;
     }
 
     const origin = request.headers.origin;
-
-    // When origins are configured, missing Origin header is denied
-    // This prevents bypassing CORS by omitting the header
     if (!origin) return false;
+    if (this.exactOrigins.has(origin)) return true;
 
-    return this.resolvedOptions.allowedOrigins.some((allowed) => {
-      if (allowed === '*') return true;
-      if (allowed === origin) return true;
-      if (allowed.includes('*')) {
-        // Escape special regex chars EXCEPT *, then convert * to .*
-        const escaped = escapeRegex(allowed).replace(/\\\*/g, '.*');
-        const pattern = new RegExp('^' + escaped + '$');
-        return pattern.test(origin);
-      }
-      return false;
-    });
+    for (let i = 0; i < this.wildcardOriginRegexes.length; i++) {
+      if (this.wildcardOriginRegexes[i]!.test(origin)) return true;
+    }
+    return false;
   }
 
-  /**
-   * Check if path matches registered routes
-   */
   private matchPath(requestPath: string): boolean {
     for (const routePath of this.routes.keys()) {
       if (this.pathMatches(routePath, requestPath)) {
@@ -281,9 +375,6 @@ export class WebSocketServer {
     return paths.some((p) => this.pathMatches(p, requestPath));
   }
 
-  /**
-   * Check if a single path pattern matches
-   */
   private pathMatches(pattern: string, path: string): boolean {
     if (pattern === path) return true;
     if (pattern === '*' || pattern === '/*') return true;
@@ -308,51 +399,77 @@ export class WebSocketServer {
     return false;
   }
 
-  /**
-   * Handle new WebSocket connection
-   */
   private onConnection(
     ws: WsInstance,
     request: IncomingMessage,
-    path: string
+    path: string,
   ): void {
-    const connection = new Connection(ws, request, this.roomManager);
+    const traceCtx = parseTraceparentHeader(readHeader(request.headers, 'traceparent'));
+    const connection = new Connection(
+      ws,
+      request,
+      this.roomManager,
+      (conn, err) => {
+        this.reportError(conn, err);
+      },
+      traceCtx,
+    );
 
-    // Track connection with isAlive for heartbeat
-    this.connections.set(connection, { isAlive: true });
+    const establish = (): void => {
+      this.connections.set(connection, { isAlive: true });
 
-    // Track pong responses for heartbeat
-    connection.on('pong', () => {
-      const state = this.connections.get(connection);
-      if (state) {
-        state.isAlive = true;
+      connection.on('pong', () => {
+        const state = this.connections.get(connection);
+        if (state) {
+          state.isAlive = true;
+        }
+      });
+
+      connection.on('close', (code: number, reason: string) => {
+        this.connections.delete(connection);
+        this.customCallbacks.onClose?.(connection, code, reason);
+      });
+
+      connection.on('error', (error) => {
+        this.reportError(connection, error);
+      });
+
+      this.customCallbacks.onConnection?.(connection);
+
+      this.executeMiddlewares(connection, request, () => {
+        const handler = this.findHandler(path);
+        if (handler) {
+          try {
+            Promise.resolve(handler(connection, request)).catch((error: unknown) => {
+              this.reportError(connection, error);
+            });
+          } catch (error) {
+            this.reportError(connection, error);
+          }
+        }
+      });
+    };
+
+    const handle = getObserveHandle();
+    if (handle?.trace !== undefined) {
+      const attrs: Record<string, string | number | boolean> = {
+        'network.protocol.name': 'websocket',
+        'url.path': path,
+        'ws.connection.id': connection.id,
+      };
+      if (traceCtx?.traceId) {
+        attrs['trace.parent_id'] = traceCtx.traceId;
       }
-    });
+      handle.trace('ws.connect', establish, {
+        kind: 'SERVER',
+        attributes: attrs,
+      });
+      return;
+    }
 
-    connection.on('close', (code: number, reason: string) => {
-      this.connections.delete(connection);
-      this.customCallbacks.onClose?.(connection, code, reason);
-    });
-
-    connection.on('error', (error) => {
-      this.customCallbacks.onError?.(connection, error);
-    });
-
-    this.customCallbacks.onConnection?.(connection);
-
-    this.executeMiddlewares(connection, request, () => {
-      const handler = this.findHandler(path);
-      if (handler) {
-        Promise.resolve(handler(connection, request)).catch((error) => {
-          this.customCallbacks.onError?.(connection, error as Error);
-        });
-      }
-    });
+    establish();
   }
 
-  /**
-   * Find handler for path
-   */
   private findHandler(path: string): WSHandler | undefined {
     if (this.routes.has(path)) {
       return this.routes.get(path);
@@ -367,13 +484,10 @@ export class WebSocketServer {
     return undefined;
   }
 
-  /**
-   * Execute WebSocket middlewares
-   */
   private executeMiddlewares(
     connection: WSConnection,
     request: IncomingMessage,
-    done: () => void
+    done: () => void,
   ): void {
     let index = 0;
 
@@ -393,23 +507,19 @@ export class WebSocketServer {
 
       try {
         const result = middleware(connection, request, next);
-        if (result instanceof Promise) {
-          result.catch((error) => {
-            this.customCallbacks.onError?.(connection, error as Error);
+        if (result !== undefined && result !== null && typeof (result as Promise<void>).then === 'function') {
+          (result as Promise<void>).catch((error: unknown) => {
+            this.reportError(connection, error);
           });
         }
       } catch (error) {
-        this.customCallbacks.onError?.(connection, error as Error);
+        this.reportError(connection, error);
       }
     };
 
     next();
   }
 
-  /**
-   * Start heartbeat timer
-   * Pings all connections and terminates those that don't respond
-   */
   private startHeartbeat(): void {
     this.heartbeatTimer = setInterval(() => {
       for (const [conn, state] of this.connections) {
@@ -420,104 +530,71 @@ export class WebSocketServer {
           continue;
         }
 
-        // If connection didn't respond to previous ping, terminate it
         if (!state.isAlive) {
           connection.close(1001, 'Connection timeout');
           this.connections.delete(conn);
           continue;
         }
 
-        // Mark as not alive until pong received
         state.isAlive = false;
         connection.ping();
       }
     }, this.resolvedOptions.heartbeatInterval);
 
-    // Never let the heartbeat alone keep the Node event loop alive — a missed
-    // disposal (e.g. no app.close() wiring, see N9) must not hang shutdown.
-    this.heartbeatTimer.unref();
+    (this.heartbeatTimer as unknown as { unref?: () => void }).unref?.();
   }
 
-  // Public API methods
-
-  /**
-   * Get all active connections
-   */
   getConnections(): WSConnection[] {
     return Array.from(this.connections.keys());
   }
 
-  /**
-   * Get connection count
-   */
   getConnectionCount(): number {
     return this.connections.size;
   }
 
-  /**
-   * Broadcast to all connections
-   */
   broadcast(data: string | Buffer, exclude?: WSConnection): void {
     for (const conn of this.connections.keys()) {
       if (exclude && conn === exclude) continue;
       try {
         conn.send(data);
-      } catch {
-        // Ignore send errors
+      } catch (err) {
+        this.reportError(conn, err);
       }
     }
   }
 
-  /**
-   * Broadcast JSON to all connections
-   */
   broadcastJson(data: unknown, exclude?: WSConnection): void {
     try {
       this.broadcast(JSON.stringify(data), exclude);
-    } catch {
-      // JSON.stringify can fail on circular references or BigInt
+    } catch (err) {
+      this.reportError(undefined, err);
     }
   }
 
-  /**
-   * Broadcast to a specific room
-   */
   broadcastToRoom(
     room: string,
     data: string | Buffer,
-    exclude?: WSConnection
+    exclude?: WSConnection,
   ): void {
     this.roomManager.broadcast(room, data, exclude);
   }
 
-  /**
-   * Broadcast JSON to a specific room
-   */
   broadcastJsonToRoom(
     room: string,
     data: unknown,
-    exclude?: WSConnection
+    exclude?: WSConnection,
   ): void {
     this.roomManager.broadcastJson(room, data, exclude);
   }
 
-  /**
-   * Get all room names
-   */
   getRooms(): string[] {
     return this.roomManager.getAllRooms();
   }
 
-  /**
-   * Get connections in a room
-   */
   getRoomConnections(room: string): WSConnection[] {
     return this.roomManager.getConnections(room);
   }
 
-  /**
-   * Close all connections
-   */
   closeAll(code = 1000, reason = 'Server shutdown'): void {
     for (const conn of this.connections.keys()) {
       conn.close(code, reason);
@@ -525,9 +602,6 @@ export class WebSocketServer {
     this.connections.clear();
   }
 
-  /**
-   * Cleanup resources
-   */
   close(): void {
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);

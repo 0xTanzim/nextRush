@@ -1,22 +1,3 @@
-/**
- * @nextrush/adapter-node - Handler timeout: synchronous-response fast path
- *
- * A handler that has already committed its response by the time its promise is
- * returned can no longer be timed out — the 504 branch is guarded on
- * `!ctx.responded && !res.headersSent`, so arming a 30-second timer for it only
- * ever costs an allocation and a timer-list insert/remove.
- *
- * This was measured as roughly half the fixed-floor excess versus Fastify: a
- * pinned, interleaved 2x2 factorial attributed +3.36% throughput (t=2.71) to
- * removing the race, growing with concurrency because 256 in-flight requests
- * mean up to 256 live Timeout objects on the 30s list.
- *
- * The timeout contract itself (ADR-0010: clean 504 + cooperative cancel via
- * `ctx.signal`) is unchanged for every handler that has NOT already responded.
- *
- * @see reports/investigations/2026-07-31-measured-floor-params-compliance/02-floor-attribution.md
- */
-
 import { createApp, type Application } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createServer } from 'node:http';
@@ -47,11 +28,6 @@ async function listenAndGet(
 }
 
 describe('no timer is armed when the handler responds synchronously', () => {
-  /**
-   * Counts only timers armed with the handler bound itself — the in-process
-   * `fetch` client arms its own unrelated timers, so a bare "never called"
-   * assertion would be measuring undici.
-   */
   const armedWithBound = (spy: ReturnType<typeof vi.spyOn>, bound: number): number =>
     spy.mock.calls.filter((c) => c[1] === bound).length;
 
@@ -109,8 +85,8 @@ describe('no timer is armed when the handler responds synchronously', () => {
     const { status } = await listenAndGet(app, 30_000);
 
     expect(status).toBe(200);
-    // The handler awaited before responding, so the race must still cover it.
-    expect(armedWithBound(spy, 30_000)).toBe(1);
+    expect(armedWithBound(spy, 100)).toBe(1);
+    expect(armedWithBound(spy, 30_000)).toBe(0);
   });
 });
 

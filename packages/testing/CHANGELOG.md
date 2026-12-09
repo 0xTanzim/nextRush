@@ -1,5 +1,16 @@
 # @nextrush/testing
 
+## 1.0.5
+
+### Patch Changes
+
+- Updated dependencies [`faaf886`, [`912323b`](https://github.com/0xTanzim/nextRush/commit/912323b8a706889dbf06b6f2e2b2562fbdfacbcc), `b155646`]:
+  - @nextrush/core@4.3.0
+  - @nextrush/router@4.3.0
+  - @nextrush/types@4.3.0
+  - @nextrush/class@1.1.0
+  - @nextrush/di@4.3.0
+
 ## 1.0.4
 
 ### Patch Changes

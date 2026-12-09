@@ -74,9 +74,7 @@ export const metadata: Metadata = {
     title: `${appConfig.name} — TypeScript Backend Framework`,
     description:
       'TypeScript-first backend framework for building production-ready systems — modular APIs, performance, and multi-platform support.',
-    // No `images` here on purpose: Next.js derives `twitter:image` from each
-    // page's `openGraph.images`, so docs/blog keep their per-page cards instead
-    // of being forced back to the site default by this root-level metadata.
+
   },
   robots: {
     index: true,
@@ -84,7 +82,6 @@ export const metadata: Metadata = {
   },
 };
 
-/** Theme color mirrors the brand surfaces in DESIGN/TOKENS.md (`--surface-page`). */
 export const viewport: Viewport = {
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#FFFCF8' },
@@ -92,7 +89,6 @@ export const viewport: Viewport = {
   ],
 };
 
-/** JSON-LD entity graph — Organization + WebSite + founder Person (schema.org). */
 const structuredData = {
   '@context': 'https://schema.org',
   '@graph': [
@@ -132,8 +128,7 @@ export default function Layout({ children }: LayoutProps<'/'>) {
       <body className="flex flex-col min-h-screen font-sans antialiased">
         <script
           type="application/ld+json"
-          // JSON-LD goes to the DOM unparsed; unlike HTML, there is no XSS vector from
-          // app constants here, so Next is told not to bypass the hydration diff.
+
           dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
         />
         <Provider>{children}</Provider>

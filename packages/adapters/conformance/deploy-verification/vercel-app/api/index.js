@@ -1,7 +1,3 @@
-// Minimal deploy verification app for real Vercel Edge Functions.
-// Task 5.1 (openspec/changes/close-runtime-compatibility-gaps) — see
-// ../cloudflare-app/worker.mjs for the sibling Cloudflare app; this is the
-// same shape targeting a different FetchAdapter platform handler.
 import { createApp } from '@nextrush/core';
 import { createVercelHandler } from '@nextrush/adapter-edge';
 

@@ -1,21 +1,8 @@
-/**
- * @nextrush/core - Adversarial Differential & Seeded Property-Based Testing
- *
- * Implements property-based differential testing comparing NextRush's specialized
- * composition fast paths (composedEmpty, composedSingle, composedTwo, composedThree)
- * against an independent reference recursive executor.
- *
- * Uses a deterministic mulberry32 PRNG with fixed seeds to generate 50 distinct
- * middleware permutations (sync, async, short-circuit, throws, header mutations)
- * and asserts strict observable equivalence of execution traces and outcomes.
- */
-
 import { describe, expect, it } from 'vitest';
 import { compose } from '../middleware';
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { createMockContext } from './_shared/create-mock-context';
 
-/** Deterministic pseudo-random number generator (mulberry32) */
 function createPRNG(seed: number) {
   let s = seed | 0;
   return function next(): number {
@@ -26,7 +13,6 @@ function createPRNG(seed: number) {
   };
 }
 
-/** Independent, unoptimized reference Koa-style generic executor */
 function referenceCompose(middleware: Middleware[]) {
   return function referenceExecutor(ctx: Context, next?: Next): Promise<void> {
     let index = -1;
@@ -78,7 +64,6 @@ function buildMiddleware(id: number, spec: StepSpec, trace: string[]): Middlewar
     }
 
     if (!spec.isAsync) {
-      // Synchronous branch
       if (spec.shouldCallNext) {
         const p = next();
         trace.push(`m${id}:after-next-sync`);
@@ -88,7 +73,6 @@ function buildMiddleware(id: number, spec: StepSpec, trace: string[]): Middlewar
       return undefined;
     }
 
-    // Asynchronous branch
     return (async () => {
       await new Promise((r) => setTimeout(r, 1));
       if (spec.shouldThrow && !spec.throwSync) {
@@ -144,11 +128,9 @@ describe('Adversarial Differential & Seeded Property-Based Testing', () => {
   const MASTER_SEED = 20261026;
   const prng = createPRNG(MASTER_SEED);
 
-  // Generate 50 distinct random pipeline specifications across stack sizes 0, 1, 2, 3, 4
   const scenarios: { id: number; size: number; specs: StepSpec[] }[] = [];
 
   for (let s = 1; s <= 50; s++) {
-    // Distribute sizes: 0, 1, 2, 3 (fast paths) and 4 (general fallback)
     const size = s % 5;
     const specs: StepSpec[] = [];
 
@@ -167,7 +149,6 @@ describe('Adversarial Differential & Seeded Property-Based Testing', () => {
   it.each(scenarios)(
     'Scenario #$id (stack size $size): candidate matches reference executor identically',
     async ({ id, specs }) => {
-      // 1. Build identical stacks for both executors
       const traceRef: string[] = [];
       const traceCand: string[] = [];
 
@@ -177,20 +158,16 @@ describe('Adversarial Differential & Seeded Property-Based Testing', () => {
       const refExecutor = referenceCompose(stackRef);
       const candExecutor = compose(stackCand);
 
-      // 2. Execute reference
       const resultRef = await runPipeline(refExecutor, traceRef);
 
-      // 3. Execute candidate
       const resultCand = await runPipeline(candExecutor, traceCand);
 
-      // 4. Differential assertion: observable traces and outcomes must be 100% identical
       try {
         expect(resultCand.rejected).toBe(resultRef.rejected);
         expect(resultCand.errorMessage).toBe(resultRef.errorMessage);
         expect(resultCand.trace).toEqual(resultRef.trace);
         expect(resultCand.headers).toEqual(resultRef.headers);
       } catch (assertionError) {
-        // Log reproduction metadata if a differential mismatch ever occurs
         console.error(`Differential mismatch in scenario #${id} with seed ${MASTER_SEED}:`, {
           specs,
           resultRef,

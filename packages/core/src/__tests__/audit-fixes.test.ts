@@ -1,10 +1,3 @@
-/**
- * @nextrush/core - Audit Remediation Tests
- *
- * C-1 (unified error shape), C-2 (re-boot no double-mount),
- * C-4 (compose no process default), C-6 (setErrorHandler frozen after ready).
- */
-
 import type { Context, Middleware, Router } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
@@ -12,7 +5,6 @@ import { NotFoundError } from '../errors';
 import { compose } from '../middleware';
 import { createMockContext } from './_shared/create-mock-context';
 
-// A tiny in-memory router double that records how many times routes() is mounted.
 function fakeRouter(): Router & { routesCalls: number } {
   const r = {
     routesCalls: 0,

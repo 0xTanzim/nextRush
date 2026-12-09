@@ -1,18 +1,3 @@
-/**
- * @nextrush/adapter-node — Chunked trailers, keep-alive reuse, and pipelining
- * (`audit-unreviewed-security-surface`, area 1: Node request-parsing gap).
- *
- * `raw-socket-malformed-request.test.ts` (WS-F) covers header-block framing
- * ambiguity (conflicting Content-Length/Transfer-Encoding, duplicate Host).
- * This suite covers three areas that file explicitly does not: whether a
- * chunked request's trailer section can smuggle a header the framework never
- * sees on the initial pass, whether a keep-alive connection correctly starts
- * a fresh, isolated request/response cycle for its second request (no state
- * bleed from the first), and whether Node's own response-ordering guarantee
- * for pipelined requests actually holds through this adapter's `wrappedHandler`
- * (which delegates straight to `handler(req, res)` with no reordering logic
- * of its own — the claim under test, not assumed).
- */
 import { createApp } from '@nextrush/core';
 import { connect, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -66,10 +51,6 @@ describe('Chunked-encoding trailers', () => {
       collectFor(socket, 500).then(resolve);
     });
 
-    // Observed: NextRush never reads `req.trailers` anywhere in the adapter
-    // (confirmed via source read, area 1.1) — a trailer is Node's own
-    // post-body event, delivered after `ctx.get()`'s header snapshot is
-    // already built from `req.headers`. This asserts that absence holds.
     expect(sawTrailerAsHeader).toBe(false);
     expect(statusOf(data)).toBe(200);
   });
@@ -79,9 +60,6 @@ describe('Keep-alive connection reuse', () => {
   it('a second request on a reused keep-alive socket gets its own independent context, not the first request\'s state', async () => {
     const app = createApp();
     app.use(async (ctx) => {
-      // Deliberately read something request-specific (the path) so a state
-      // leak from request 1 into request 2 would be observable as a wrong
-      // path in the second response.
       ctx.json({ path: ctx.path });
     });
     server = await serve(app, { port: 0 });
@@ -102,8 +80,6 @@ describe('Keep-alive connection reuse', () => {
       collectFor(socket, 1000).then(resolve);
     });
 
-    // Both responses land on the same socket back-to-back; the second body
-    // must reflect the second request's own path, never the first's.
     const responses = data.split('HTTP/1.1').filter((s) => s.length > 0);
     expect(responses.length).toBe(2);
     expect(data).toContain('"path":"/first"');
@@ -116,9 +92,6 @@ describe('Pipelined requests (response ordering)', () => {
     const app = createApp();
     app.use(async (ctx) => {
       if (ctx.path === '/slow') {
-        // Deliberately delay the FIRST request's response so a
-        // reordering bug (second response flushed before the first)
-        // would be observable.
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       ctx.json({ path: ctx.path });
@@ -129,8 +102,6 @@ describe('Pipelined requests (response ordering)', () => {
     const data = await new Promise<string>((resolve) => {
       const socket: Socket = connect({ host: '127.0.0.1', port });
       socket.on('connect', () => {
-        // Both requests written back-to-back before either response
-        // arrives — genuine HTTP pipelining, not sequential request/response.
         socket.write(
           'GET /slow HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n' +
             'GET /fast HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n'
@@ -143,11 +114,6 @@ describe('Pipelined requests (response ordering)', () => {
     const firstFastIdx = data.indexOf('"path":"/fast"');
     expect(firstSlowIdx).toBeGreaterThanOrEqual(0);
     expect(firstFastIdx).toBeGreaterThanOrEqual(0);
-    // The /slow response (request order 1) must appear before /fast (order
-    // 2) in the byte stream, even though /fast's handler finishes first —
-    // this is Node's own pipeline queue, not something NextRush implements,
-    // and this test verifies that guarantee actually holds through this
-    // adapter's wrappedHandler rather than assuming it.
     expect(firstSlowIdx).toBeLessThan(firstFastIdx);
   });
 });

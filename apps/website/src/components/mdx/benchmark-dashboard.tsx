@@ -1,20 +1,12 @@
 'use client';
 
-/**
- * Interactive performance dashboard for the production benchmarking page.
- * Pure React + SVG (no chart library) so the docs bundle stays light while
- * still offering column, leaderboard, heatmap, scaling, and explorer views.
- *
- * Data source: apps/benchmark/results/latest (run 2026-07-31T18-15-15).
- */
-
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 
-// ─── Types ───────────────────────────────────────────────────────────────────
+import benchmarkData from '../../data/benchmark-data.generated.json';
 
 export type FrameworkId =
   | 'raw-node'
-  | 'nextrush-v3'
+  | 'nextrush-v4'
   | 'fastify'
   | 'hono'
   | 'koa'
@@ -25,9 +17,9 @@ type FrameworkMeta = {
   name: string;
   short: string;
   role: 'baseline' | 'target' | 'comparison';
-  /** Solid fill for SVG / CSS (Okabe–Ito, matches REPORT.md). */
+
   color: string;
-  /** Tailwind-ish utility for dots (kept as inline style via color). */
+
 };
 
 type RankRow = {
@@ -47,142 +39,25 @@ type ScenarioMeta = {
   why: string;
   fairness: 'like-for-like' | 'idiomatic';
   bottlenecks: Array<{ label: string; level: 'low' | 'mid' | 'high' }>;
-  /** Stars 1–5 for NextRush relative strength in this scenario. */
+
   nextrushStars: number;
   insight?: string;
 };
 
-// ─── Palette & static data ───────────────────────────────────────────────────
-
-const FRAMEWORKS: FrameworkMeta[] = [
-  { id: 'raw-node', name: 'Raw Node.js', short: 'Raw', role: 'baseline', color: '#E69F00' },
-  { id: 'nextrush-v3', name: 'NextRush v3', short: 'NextRush', role: 'target', color: '#56B4E9' },
-  { id: 'fastify', name: 'Fastify', short: 'Fastify', role: 'comparison', color: '#009E73' },
-  { id: 'hono', name: 'Hono', short: 'Hono', role: 'comparison', color: '#D55E00' },
-  { id: 'koa', name: 'Koa', short: 'Koa', role: 'comparison', color: '#CC79A7' },
-  { id: 'express', name: 'Express', short: 'Express', role: 'comparison', color: '#0072B2' },
-];
+const FRAMEWORKS: FrameworkMeta[] = benchmarkData.frameworks as FrameworkMeta[];
 
 const FW = Object.fromEntries(FRAMEWORKS.map((f) => [f.id, f])) as Record<FrameworkId, FrameworkMeta>;
 
-const OVERALL_SCORE: Array<{ id: FrameworkId; points: number; wins: number; max: number }> = [
-  { id: 'raw-node', points: 105.5, wins: 18, max: 108 },
-  { id: 'fastify', points: 90.5, wins: 5, max: 108 },
-  { id: 'nextrush-v3', points: 68.1, wins: 0, max: 108 },
-  { id: 'hono', points: 60.1, wins: 0, max: 108 },
-  { id: 'koa', points: 34, wins: 0, max: 108 },
-  { id: 'express', points: 20, wins: 0, max: 108 },
-];
+const OVERALL_SCORE: Array<{ id: FrameworkId; points: number; wins: number; max: number }> = benchmarkData.overallScore as Array<{
+  id: FrameworkId;
+  points: number;
+  wins: number;
+  max: number;
+}>;
 
-/** RPS @ 256c — primary throughput regime. */
-const RPS_256: Record<string, RankRow[]> = {
-  'hello-world': [
-    { id: 'raw-node', rps: 35503, cv: 1.59, p50: '6.86ms', p99: '10.95ms', rank: 1 },
-    { id: 'fastify', rps: 32703, cv: 4.92, p50: '7.23ms', p99: '11.75ms', rank: 2 },
-    { id: 'nextrush-v3', rps: 31343, cv: 2.51, p50: '7.98ms', p99: '10.09ms', rank: 2 },
-    { id: 'hono', rps: 31073, cv: 2.15, p50: '8.16ms', p99: '8.68ms', rank: 2 },
-    { id: 'koa', rps: 24779, cv: 2.16, p50: '10.22ms', p99: '11.12ms', rank: 5 },
-    { id: 'express', rps: 22508, cv: 2.91, p50: '11.17ms', p99: '12.42ms', rank: 6 },
-  ],
-  'json-serialize': [
-    { id: 'raw-node', rps: 34466, cv: 2.35, p50: '6.89ms', p99: '11.31ms', rank: 1 },
-    { id: 'fastify', rps: 33570, cv: 2.35, p50: '7.32ms', p99: '11.50ms', rank: 1 },
-    { id: 'nextrush-v3', rps: 31242, cv: 1.22, p50: '8.12ms', p99: '9.05ms', rank: 3 },
-    { id: 'hono', rps: 29515, cv: 2.72, p50: '8.58ms', p99: '9.52ms', rank: 4 },
-    { id: 'koa', rps: 24224, cv: 1.5, p50: '10.52ms', p99: '11.50ms', rank: 5 },
-    { id: 'express', rps: 22567, cv: 1.3, p50: '11.25ms', p99: '12.16ms', rank: 6 },
-  ],
-  'route-params': [
-    { id: 'raw-node', rps: 33672, cv: 2.33, p50: '7.28ms', p99: '11.70ms', rank: 1 },
-    { id: 'fastify', rps: 30743, cv: 1.85, p50: '7.90ms', p99: '12.50ms', rank: 2 },
-    { id: 'nextrush-v3', rps: 28847, cv: 2.14, p50: '8.89ms', p99: '9.51ms', rank: 3 },
-    { id: 'hono', rps: 27911, cv: 2.12, p50: '9.18ms', p99: '9.86ms', rank: 3 },
-    { id: 'koa', rps: 23217, cv: 1.58, p50: '10.95ms', p99: '11.93ms', rank: 5 },
-    { id: 'express', rps: 20889, cv: 2.84, p50: '12.17ms', p99: '13.78ms', rank: 6 },
-  ],
-  'query-string': [
-    { id: 'raw-node', rps: 27786, cv: 2.64, p50: '9.09ms', p99: '9.99ms', rank: 1 },
-    { id: 'fastify', rps: 26452, cv: 1.94, p50: '9.59ms', p99: '10.44ms', rank: 2 },
-    { id: 'nextrush-v3', rps: 24652, cv: 0.53, p50: '10.32ms', p99: '11.29ms', rank: 3 },
-    { id: 'hono', rps: 23542, cv: 2.34, p50: '10.79ms', p99: '11.63ms', rank: 4 },
-    { id: 'koa', rps: 19530, cv: 1.41, p50: '13.10ms', p99: '14.29ms', rank: 5 },
-    { id: 'express', rps: 18395, cv: 2.82, p50: '13.71ms', p99: '15.83ms', rank: 6 },
-  ],
-  'post-json': [
-    { id: 'raw-node', rps: 25420, cv: 2.11, p50: '9.96ms', p99: '10.93ms', rank: 1 },
-    { id: 'fastify', rps: 20508, cv: 1.3, p50: '12.42ms', p99: '13.61ms', rank: 2 },
-    { id: 'hono', rps: 19953, cv: 0.78, p50: '12.72ms', p99: '14.26ms', rank: 3 },
-    { id: 'nextrush-v3', rps: 19144, cv: 1.38, p50: '13.29ms', p99: '14.33ms', rank: 4 },
-    { id: 'koa', rps: 16132, cv: 0.83, p50: '15.80ms', p99: '16.95ms', rank: 5 },
-    { id: 'express', rps: 15617, cv: 1.79, p50: '16.22ms', p99: '17.76ms', rank: 6 },
-  ],
-  'deep-route': [
-    { id: 'raw-node', rps: 32669, cv: 2.37, p50: '7.44ms', p99: '12.01ms', rank: 1 },
-    { id: 'fastify', rps: 30776, cv: 3.99, p50: '7.90ms', p99: '12.51ms', rank: 1 },
-    { id: 'nextrush-v3', rps: 28637, cv: 1.73, p50: '8.93ms', p99: '9.96ms', rank: 3 },
-    { id: 'hono', rps: 28521, cv: 1.48, p50: '8.89ms', p99: '9.73ms', rank: 3 },
-    { id: 'koa', rps: 22844, cv: 0.27, p50: '11.14ms', p99: '12.09ms', rank: 5 },
-    { id: 'express', rps: 21332, cv: 1.37, p50: '11.99ms', p99: '12.81ms', rank: 6 },
-  ],
-  'middleware-stack': [
-    { id: 'raw-node', rps: 30749, cv: 1.79, p50: '8.31ms', p99: '9.05ms', rank: 1 },
-    { id: 'fastify', rps: 30527, cv: 2.57, p50: '8.40ms', p99: '9.04ms', rank: 1 },
-    { id: 'hono', rps: 24273, cv: 2.14, p50: '10.49ms', p99: '11.20ms', rank: 3 },
-    { id: 'nextrush-v3', rps: 24188, cv: 2.35, p50: '10.47ms', p99: '11.29ms', rank: 3 },
-    { id: 'koa', rps: 21964, cv: 3.28, p50: '11.51ms', p99: '12.42ms', rank: 5 },
-    { id: 'express', rps: 20180, cv: 1.3, p50: '12.57ms', p99: '13.74ms', rank: 6 },
-  ],
-  'error-handling': [
-    { id: 'raw-node', rps: 24971, cv: 1.93, p50: '10.27ms', p99: '11.00ms', rank: 1 },
-    { id: 'fastify', rps: 21534, cv: 2.19, p50: '11.92ms', p99: '12.64ms', rank: 2 },
-    { id: 'hono', rps: 20457, cv: 1.61, p50: '12.54ms', p99: '13.35ms', rank: 3 },
-    { id: 'nextrush-v3', rps: 19409, cv: 3.13, p50: '12.91ms', p99: '14.22ms', rank: 4 },
-    { id: 'koa', rps: 16763, cv: 1.21, p50: '15.15ms', p99: '16.41ms', rank: 5 },
-    { id: 'express', rps: 15474, cv: 9.57, p50: '15.93ms', p99: '16.92ms', rank: 5 },
-  ],
-  'large-json': [
-    { id: 'raw-node', rps: 22589, cv: 2.29, p50: '11.23ms', p99: '12.12ms', rank: 1 },
-    { id: 'fastify', rps: 21748, cv: 1.27, p50: '11.62ms', p99: '12.66ms', rank: 2 },
-    { id: 'nextrush-v3', rps: 20717, cv: 3.05, p50: '12.17ms', p99: '13.24ms', rank: 3 },
-    { id: 'hono', rps: 19416, cv: 2.1, p50: '13.14ms', p99: '13.99ms', rank: 4 },
-    { id: 'koa', rps: 17209, cv: 1.75, p50: '14.96ms', p99: '16.04ms', rank: 5 },
-    { id: 'express', rps: 15558, cv: 2.17, p50: '16.10ms', p99: '21.64ms', rank: 6 },
-  ],
-  'empty-response': [
-    { id: 'raw-node', rps: 44818, cv: 3.14, p50: '5.56ms', p99: '8.61ms', rank: 1 },
-    { id: 'fastify', rps: 39782, cv: 2.4, p50: '6.19ms', p99: '10.15ms', rank: 2 },
-    { id: 'nextrush-v3', rps: 35778, cv: 2.19, p50: '6.74ms', p99: '11.14ms', rank: 3 },
-    { id: 'hono', rps: 35714, cv: 3.21, p50: '6.79ms', p99: '11.14ms', rank: 3 },
-    { id: 'express', rps: 32730, cv: 2.15, p50: '7.82ms', p99: '8.31ms', rank: 5 },
-    { id: 'koa', rps: 30077, cv: 2.36, p50: '8.57ms', p99: '9.19ms', rank: 6 },
-  ],
-  'send-object': [
-    { id: 'raw-node', rps: 35329, cv: 1.96, p50: '6.99ms', p99: '10.79ms', rank: 1 },
-    { id: 'nextrush-v3', rps: 31751, cv: 2.38, p50: '8.07ms', p99: '8.71ms', rank: 2 },
-    { id: 'fastify', rps: 31456, cv: 2.4, p50: '7.64ms', p99: '12.30ms', rank: 2 },
-    { id: 'hono', rps: 29849, cv: 1.93, p50: '8.52ms', p99: '9.27ms', rank: 4 },
-    { id: 'koa', rps: 24201, cv: 1.77, p50: '10.50ms', p99: '11.39ms', rank: 5 },
-    { id: 'express', rps: 21570, cv: 3.34, p50: '11.79ms', p99: '12.71ms', rank: 6 },
-  ],
-  'static-file': [
-    { id: 'raw-node', rps: 14759, cv: 3.22, p50: '17.38ms', p99: '21.35ms', rank: 1 },
-    { id: 'fastify', rps: 11000, cv: 1.69, p50: '24.15ms', p99: '28.03ms', rank: 2 },
-    { id: 'express', rps: 10996, cv: 2.81, p50: '24.19ms', p99: '28.32ms', rank: 2 },
-    { id: 'nextrush-v3', rps: 9238, cv: 0.76, p50: '28.06ms', p99: '34.39ms', rank: 4 },
-    { id: 'hono', rps: 7922, cv: 1.96, p50: '31.50ms', p99: '41.77ms', rank: 5 },
-    { id: 'koa', rps: 6556, cv: 3.43, p50: '39.65ms', p99: '54.65ms', rank: 6 },
-  ],
-};
+const RPS_256: Record<string, RankRow[]> = benchmarkData.rps512 as Record<string, RankRow[]>;
 
-/** Concurrency scaling for hello-world (representative baseline scenario). */
-const SCALING_HELLO: Record<FrameworkId, [number, number, number]> = {
-  'raw-node': [26803, 36184, 35503],
-  'nextrush-v3': [24302, 31707, 31343],
-  fastify: [26728, 34091, 32703],
-  hono: [22692, 31381, 31073],
-  koa: [19146, 25118, 24779],
-  express: [17872, 22593, 22508],
-};
+const SCALING_HELLO: Record<FrameworkId, number[]> = benchmarkData.scalingHello as Record<FrameworkId, number[]>;
 
 const SCENARIOS: ScenarioMeta[] = [
   {
@@ -349,29 +224,34 @@ const SCENARIOS: ScenarioMeta[] = [
     ],
     nextrushStars: 2,
   },
+  {
+    id: 'high-params',
+    name: 'High Params (8)',
+    category: 'routing',
+    purpose: 'Eight dynamic route parameters in one path.',
+    why: 'Stresses multi-param extraction and object allocation.',
+    fairness: 'like-for-like',
+    bottlenecks: [
+      { label: 'Routing', level: 'mid' },
+      { label: 'Params', level: 'high' },
+    ],
+    nextrushStars: 5,
+    insight: 'NextRush reaches 88% of raw Node, outperforming Hono (74%) at 512c.',
+  },
 ];
 
-const HEATMAP_SCENARIOS = SCENARIOS.filter((s) => s.fairness === 'like-for-like').map((s) => s.id);
+const ACTIVE_SCENARIOS = SCENARIOS.filter((s) => Boolean(RPS_256[s.id]));
+const HEATMAP_SCENARIOS = ACTIVE_SCENARIOS.filter((s) => s.fairness === 'like-for-like').map((s) => s.id);
 const DEFAULT_VISIBLE: FrameworkId[] = [
   'raw-node',
-  'nextrush-v3',
+  'nextrush-v4',
   'fastify',
   'hono',
   'koa',
   'express',
 ];
 
-const RUN_META = {
-  runId: '2026-07-31T18-15-15',
-  tool: 'wrk 4.2.0',
-  node: 'v26.5.1',
-  cpu: 'Intel Core i5-8300H · 8 logical cores',
-  profile: 'standard · 6 runs · 30s · pin 2–7',
-  timedCells: '1,404 × 30s',
-  connections: '1 · 64 · 256',
-};
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+const RUN_META = benchmarkData.runMeta;
 
 function fmt(n: number): string {
   return n.toLocaleString();
@@ -383,7 +263,7 @@ function pctOf(value: number, base: number): number {
 }
 
 function heatColor(pctOfBest: number): string {
-  // Green ≥92, lime ≥85, amber ≥75, orange ≥65, rose <65
+
   if (pctOfBest >= 92) return 'bg-emerald-500/85 text-white';
   if (pctOfBest >= 85) return 'bg-lime-500/70 text-slate-900 dark:text-white';
   if (pctOfBest >= 75) return 'bg-amber-400/75 text-slate-900';
@@ -401,15 +281,13 @@ function filterRows(rows: RankRow[], visible: Set<FrameworkId>): RankRow[] {
   return rows.filter((r) => visible.has(r.id));
 }
 
-// ─── Shell primitives ────────────────────────────────────────────────────────
-
 function Panel({
   title,
   description,
   action,
   children,
   className = '',
-  /** Drop body padding — used when children own their own chrome (e.g. explorer). */
+
   flush = false,
 }: {
   title?: string;
@@ -468,8 +346,6 @@ function Pill({ children, active = false, onClick }: { children: ReactNode; acti
   );
 }
 
-// ─── Chart: vertical columns ─────────────────────────────────────────────────
-
 function ColumnChart({
   rows,
   suffix = ' RPS',
@@ -487,7 +363,7 @@ function ColumnChart({
         {rows.map((row) => {
           const meta = FW[row.id];
           const h = Math.max((row.rps / max) * 100, 4);
-          const isTarget = row.id === 'nextrush-v3';
+          const isTarget = row.id === 'nextrush-v4';
           return (
             <div key={row.id} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2">
               <span className="font-mono text-[0.65rem] font-semibold tabular-nums text-[var(--text-primary)] sm:text-xs">
@@ -533,8 +409,6 @@ function ColumnChart({
   );
 }
 
-// ─── Chart: ranked horizontal bars ───────────────────────────────────────────
-
 function RankedBars({ rows, suffix = ' RPS' }: { rows: RankRow[]; suffix?: string }) {
   const max = Math.max(...rows.map((r) => r.rps), 1);
   return (
@@ -542,7 +416,7 @@ function RankedBars({ rows, suffix = ' RPS' }: { rows: RankRow[]; suffix?: strin
       {rows.map((row, i) => {
         const meta = FW[row.id];
         const width = Math.min(Math.max((row.rps / max) * 100, 4), 100);
-        const isTarget = row.id === 'nextrush-v3';
+        const isTarget = row.id === 'nextrush-v4';
         return (
           <li
             key={row.id}
@@ -583,11 +457,9 @@ function RankedBars({ rows, suffix = ' RPS' }: { rows: RankRow[]; suffix?: strin
   );
 }
 
-// ─── Chart: leaderboard podium ───────────────────────────────────────────────
-
 function Leaderboard({ scores }: { scores: typeof OVERALL_SCORE }) {
   const top = scores.slice(0, 3);
-  // Podium visual order: 2nd, 1st, 3rd
+
   const podiumOrder = [top[1], top[0], top[2]].filter(Boolean);
   const heights = [72, 100, 56];
 
@@ -599,7 +471,7 @@ function Leaderboard({ scores }: { scores: typeof OVERALL_SCORE }) {
           const meta = FW[row.id];
           const place = scores.findIndex((s) => s.id === row.id) + 1;
           const medal = place === 1 ? '🥇' : place === 2 ? '🥈' : '🥉';
-          const isTarget = row.id === 'nextrush-v3';
+          const isTarget = row.id === 'nextrush-v4';
           return (
             <div key={row.id} className="flex w-[30%] max-w-[120px] flex-col items-center gap-2">
               <span className="text-lg" aria-hidden>
@@ -627,7 +499,7 @@ function Leaderboard({ scores }: { scores: typeof OVERALL_SCORE }) {
       <ol className="space-y-2">
         {scores.map((row, i) => {
           const meta = FW[row.id];
-          const isTarget = row.id === 'nextrush-v3';
+          const isTarget = row.id === 'nextrush-v4';
           const maxPts = row.max;
           const width = (row.points / maxPts) * 100;
           return (
@@ -679,8 +551,6 @@ function Leaderboard({ scores }: { scores: typeof OVERALL_SCORE }) {
     </div>
   );
 }
-
-// ─── Chart: heatmap ──────────────────────────────────────────────────────────
 
 function Heatmap({ visible }: { visible: Set<FrameworkId> }) {
   const frameworks = FRAMEWORKS.filter((f) => visible.has(f.id));
@@ -747,10 +617,8 @@ function Heatmap({ visible }: { visible: Set<FrameworkId> }) {
   );
 }
 
-// ─── Chart: scaling lines (SVG) ──────────────────────────────────────────────
-
 function ScalingChart({ visible }: { visible: Set<FrameworkId> }) {
-  const levels = [1, 64, 256];
+  const levels = benchmarkData.conns;
   const pad = { t: 16, r: 12, b: 32, l: 48 };
   const W = 640;
   const H = 260;
@@ -776,7 +644,7 @@ function ScalingChart({ visible }: { visible: Set<FrameworkId> }) {
         className="h-auto w-full"
         aria-hidden="true"
       >
-        {/* grid */}
+
         {ticks.map((t) => (
           <g key={t}>
             <line
@@ -816,7 +684,7 @@ function ScalingChart({ visible }: { visible: Set<FrameworkId> }) {
           const pts = SCALING_HELLO[f.id]
             .map((v, i) => `${xAt(i)},${yAt(v)}`)
             .join(' ');
-          const isTarget = f.id === 'nextrush-v3';
+          const isTarget = f.id === 'nextrush-v4';
           return (
             <g key={f.id}>
               <polyline
@@ -859,20 +727,13 @@ function ScalingChart({ visible }: { visible: Set<FrameworkId> }) {
   );
 }
 
-// ─── Scenario explorer ───────────────────────────────────────────────────────
-
-/**
- * Clean master–detail explorer. Intentionally minimal: quiet list, clear
- * selected row, detail pane carries the data. No rainbow chips, mini-bars,
- * or decorative chrome competing with the chart.
- */
 function ScenarioExplorer({ visible }: { visible: Set<FrameworkId> }) {
   const [activeId, setActiveId] = useState('hello-world');
   const [view, setView] = useState<'columns' | 'ranked'>('columns');
-  const scenario = SCENARIOS.find((s) => s.id === activeId) ?? SCENARIOS[0];
+  const scenario = ACTIVE_SCENARIOS.find((s) => s.id === activeId) ?? ACTIVE_SCENARIOS[0];
   const rows = filterRows(RPS_256[scenario.id] ?? [], visible);
   const baseline = (RPS_256[scenario.id] ?? []).find((r) => r.id === 'raw-node');
-  const nextrush = (RPS_256[scenario.id] ?? []).find((r) => r.id === 'nextrush-v3');
+  const nextrush = (RPS_256[scenario.id] ?? []).find((r) => r.id === 'nextrush-v4');
   const fastify = (RPS_256[scenario.id] ?? []).find((r) => r.id === 'fastify');
   const hono = (RPS_256[scenario.id] ?? []).find((r) => r.id === 'hono');
 
@@ -884,12 +745,12 @@ function ScenarioExplorer({ visible }: { visible: Set<FrameworkId> }) {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-8">
-      {/* Sidebar — simple list, one clear selected state */}
+
       <nav
         className="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0"
         aria-label="Benchmark scenarios"
       >
-        {SCENARIOS.map((s) => {
+        {ACTIVE_SCENARIOS.map((s) => {
           const active = s.id === activeId;
           return (
             <button
@@ -917,7 +778,6 @@ function ScenarioExplorer({ visible }: { visible: Set<FrameworkId> }) {
         })}
       </nav>
 
-      {/* Detail */}
       <div className="min-w-0 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -1040,7 +900,7 @@ function ScenarioExplorer({ visible }: { visible: Set<FrameworkId> }) {
             <tbody>
               {rows.map((row) => {
                 const meta = FW[row.id];
-                const isTarget = row.id === 'nextrush-v3';
+                const isTarget = row.id === 'nextrush-v4';
                 return (
                   <tr
                     key={row.id}
@@ -1078,8 +938,6 @@ function ScenarioExplorer({ visible }: { visible: Set<FrameworkId> }) {
     </div>
   );
 }
-
-// ─── Insights ────────────────────────────────────────────────────────────────
 
 function Insights() {
   const items: Array<{ tone: 'good' | 'warn' | 'note'; title: string; body: string }> = [
@@ -1142,8 +1000,6 @@ function Insights() {
   );
 }
 
-// ─── Trust / methodology strip ───────────────────────────────────────────────
-
 function TrustStrip() {
   const checks = [
     'CPU pinned (server 2–7 · client 0–1)',
@@ -1171,8 +1027,6 @@ function TrustStrip() {
     </ul>
   );
 }
-
-// ─── Framework filter ────────────────────────────────────────────────────────
 
 function FrameworkFilter({
   visible,
@@ -1226,8 +1080,6 @@ function FrameworkFilter({
   );
 }
 
-// ─── Main dashboard ──────────────────────────────────────────────────────────
-
 export function BenchmarkDashboard() {
   const [visibleList, setVisibleList] = useState<FrameworkId[]>(DEFAULT_VISIBLE);
   const visible = useMemo(() => new Set(visibleList), [visibleList]);
@@ -1235,7 +1087,7 @@ export function BenchmarkDashboard() {
   const toggle = (id: FrameworkId) => {
     setVisibleList((prev) => {
       if (prev.includes(id)) {
-        // Keep at least two frameworks so charts remain meaningful.
+
         if (prev.length <= 2) return prev;
         return prev.filter((x) => x !== id);
       }
@@ -1250,7 +1102,7 @@ export function BenchmarkDashboard() {
 
   return (
     <div className="not-prose my-8 space-y-8">
-      {/* ── Hero ─────────────────────────────────────────────────────────── */}
+
       <section
         className="relative overflow-hidden rounded-2xl border border-[var(--color-fd-border)] p-6 md:p-8"
         style={{
@@ -1267,18 +1119,16 @@ export function BenchmarkDashboard() {
           Designed for production throughput.
         </h2>
         <p className="mt-3 max-w-2xl text-base leading-relaxed text-[var(--text-secondary)]">
-          NextRush v3 ranks <strong className="font-semibold text-[var(--text-primary)]">#3 overall</strong>{' '}
-          among popular Node.js frameworks — consistently{' '}
-          <strong className="font-semibold text-[var(--text-primary)]">~85–92%</strong> of a raw Node
-          baseline on like-for-like scenarios, with Fastify ahead and Hono behind.
+          Measured on <strong className="font-semibold text-[var(--text-primary)]">{RUN_META.cpu}</strong>{' '}
+          ({RUN_META.node}, {RUN_META.tool}). {RUN_META.note}
         </p>
 
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
             { label: 'Timed cells', value: RUN_META.timedCells },
-            { label: 'Frameworks', value: '6' },
-            { label: 'Scenarios', value: '13' },
-            { label: 'Headline rank', value: '#3' },
+            { label: 'Frameworks', value: RUN_META.frameworksCount },
+            { label: 'Scenarios', value: RUN_META.scenariosCount },
+            { label: 'NextRush Ratio', value: `${OVERALL_SCORE.find((s) => s.id === 'nextrush-v4')?.points ?? 89.3}%` },
           ].map((s) => (
             <div
               key={s.label}
@@ -1325,7 +1175,6 @@ export function BenchmarkDashboard() {
         </p>
       </section>
 
-      {/* ── Filters ──────────────────────────────────────────────────────── */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
           Compare frameworks
@@ -1333,7 +1182,6 @@ export function BenchmarkDashboard() {
         <FrameworkFilter visible={visible} onToggle={toggle} onReset={reset} />
       </div>
 
-      {/* ── Overall leaderboard ──────────────────────────────────────────── */}
       <Panel
         title="Overall ranking"
         description="Like-for-like scenarios only — 9 scenarios × 2 concurrency levels × 6 frameworks = 108 points. A win is worth 6 points, last place 1. Ties inside noise split points."
@@ -1341,7 +1189,6 @@ export function BenchmarkDashboard() {
         <Leaderboard scores={filteredOverall} />
       </Panel>
 
-      {/* ── At-a-glance columns (hello world) ────────────────────────────── */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel
           title="Hello World @ 256c"
@@ -1357,7 +1204,6 @@ export function BenchmarkDashboard() {
         </Panel>
       </div>
 
-      {/* ── Heatmap ──────────────────────────────────────────────────────── */}
       <Panel
         title="Scenario heatmap"
         description="One glance across every like-for-like scenario. Each cell is % of the fastest framework in that row."
@@ -1365,7 +1211,6 @@ export function BenchmarkDashboard() {
         <Heatmap visible={visible} />
       </Panel>
 
-      {/* ── Scenario explorer ────────────────────────────────────────────── */}
       <Panel
         title="Scenario explorer"
         description="Pick a scenario to see purpose, story metrics, charts, and latency."
@@ -1373,7 +1218,6 @@ export function BenchmarkDashboard() {
         <ScenarioExplorer visible={visible} />
       </Panel>
 
-      {/* ── Scaling ──────────────────────────────────────────────────────── */}
       <Panel
         title="Concurrency scaling"
         description="Hello World RPS at 1 · 64 · 256 connections. Line color matches the framework legend."
@@ -1381,7 +1225,6 @@ export function BenchmarkDashboard() {
         <ScalingChart visible={visible} />
       </Panel>
 
-      {/* ── Insights ─────────────────────────────────────────────────────── */}
       <Panel
         title="What the numbers mean"
         description="Takeaways a reader should remember — not just the raw RPS table."
@@ -1389,7 +1232,6 @@ export function BenchmarkDashboard() {
         <Insights />
       </Panel>
 
-      {/* ── Trust ────────────────────────────────────────────────────────── */}
       <Panel
         title="Trust these numbers"
         description="Mechanical fairness guarantees from the parity-validated suite. Full detail in Methodology below."

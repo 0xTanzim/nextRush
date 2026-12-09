@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSyncExternalStore } from 'react';
 
 const DISMISS_KEY = 'nextrush-skills-promo-dismissed';
-/** Fired after writing to localStorage so this component re-reads and re-renders. */
+
 const DISMISS_EVENT = 'nextrush-skills-promo-dismiss-changed';
 
 function subscribe(onChange: () => void) {
@@ -13,14 +13,6 @@ function subscribe(onChange: () => void) {
   return () => window.removeEventListener(DISMISS_EVENT, onChange);
 }
 
-/**
- * Hydration-safe localStorage read. Reads real state only after mount (SSR always sees
- * "not dismissed" since localStorage doesn't exist server-side) — same pattern as the
- * mount-detection hook in `site-header.tsx`'s `ThemeToggle`, avoids the
- * `react-hooks/set-state-in-effect` lint rule and a real hydration mismatch. Subscribes
- * to a same-tab custom event (not the native `storage` event, which only fires in OTHER
- * tabs) so clicking dismiss re-renders this component immediately.
- */
 function useIsDismissed(): boolean {
   return useSyncExternalStore(
     subscribe,
@@ -29,16 +21,6 @@ function useIsDismissed(): boolean {
   );
 }
 
-/**
- * Dismissible Agent Skills entry in the docs sidebar footer.
- *
- * Was previously a permanent, always-rendered block regardless of how much vertical
- * space the doc tree above it needed — on any expanded section (e.g. "Concepts"), this
- * card still claimed its fixed slot at the bottom, competing with the tree for the
- * user's actual navigation task instead of yielding space to it. Now closable (persisted
- * in localStorage, not just session state) — once dismissed, this card no longer renders
- * for that user, freeing the space permanently rather than just for one page view.
- */
 export function SkillsSidebarPromo() {
   const dismissed = useIsDismissed();
 

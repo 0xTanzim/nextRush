@@ -6,7 +6,6 @@ import { getDependencies, getPackageMetadata, getRuntimeScripts } from './packag
 export { generateTsconfig } from './tsconfig.js';
 export { getDependencies };
 
-/** Generates package.json content for a new project. */
 export function generatePackageJson(options: ProjectOptions): string {
   const deps = getDependencies(options);
   const scripts = getRuntimeScripts(options.runtime);
@@ -27,7 +26,6 @@ export function generatePackageJson(options: ProjectOptions): string {
   return JSON.stringify(pkg, null, 2) + '\n';
 }
 
-/** Generates .gitignore content. */
 export function generateGitignore(): string {
   return `# Dependencies
 node_modules/
@@ -57,22 +55,8 @@ pnpm-debug.log*
 `;
 }
 
-/** Valid port range for the generated config's PORT normalization (1–65535). */
 const MAX_PORT = 65535;
 
-/**
- * Generates the centralized `src/config/index.ts` for a generated project — the single
- * source of truth for application configuration, shared across every scaffold style.
- *
- * The implementation is runtime-split (`process.env` for node/bun, `Deno.env.get` for
- * deno) behind one consistent `{ port, host, nodeEnv }` surface. PORT/NODE_ENV are
- * normalized deterministically: a malformed PORT (empty/invalid/zero/negative/overflow)
- * resolves to 8080 instead of NaN/0, and an unknown NODE_ENV coerces to 'development'
- * so error-handler behavior is never flipped by an unexpected value.
- *
- * capability-exempt: scaffolder emits a runtime-specific env-reading snippet for the
- * GENERATED project's config; not a capability decision in this CLI's own request path.
- */
 export function generateConfig(options: ProjectOptions): string {
   /* eslint-disable-next-line nextrush/no-runtime-identity-capability -- scaffolder emits a runtime-specific env-reading snippet for the GENERATED project's config; not a capability decision in this CLI's own request path */
   const isDeno = options.runtime === 'deno';
@@ -106,8 +90,6 @@ export const config = {
 `;
 }
 
-/** Generates `.env` / `.env.example` — the same layout for EVERY runtime; only the
- * loading mechanism differs (dotenv import for node/bun, `--env-file` for deno). */
 export function generateEnvFiles(): { path: string; content: string }[] {
   const example = `.env.example`;
   const exampleContent = `# Copy to .env and fill in your values — .env is gitignored.
@@ -122,29 +104,13 @@ NODE_ENV=
   ];
 }
 
-/**
- * Generates a `.yarnrc.yml` for Yarn projects.
- *
- * Yarn Berry (v4) defaults to PnP, which never materializes `node_modules` — a
- * generated project's scripts (`nextrush dev`/`build`, `vitest`) assume a classic
- * `node_modules` layout. Pinning `nodeLinker: node-modules` makes Yarn behave like
- * the other supported managers so install/build/dev work out of the box (fixes the
- * Docker-matrix Yarn failure where `yarn build` could not find `@nextrush/dev`).
- */
 export function generateYarnrc(): string {
   return `nodeLinker: node-modules
 `;
 }
 
-/**
- * Generates a README.md for the project, deriving the "Project Structure" section from
- * the given FileMap so it can never drift from what the generator actually emits (fixes
- * F-10 — the package README's `full` listing previously named a `not-found.ts` that was
- * never generated, and this per-project README always showed the `functional` layout).
- */
 export function generateReadme(options: ProjectOptions, files: FileMap): string {
   const pmRun = getRunCommand(options.packageManager);
-  // Every runtime ships a .env + .env.example; the loading mechanism differs.
   /* eslint-disable nextrush/no-runtime-identity-capability -- scaffolder emits runtime-specific docs from user choice, not a capability decision in this CLI's own request path */
   const loadingNote =
     options.runtime === 'deno'
@@ -152,7 +118,6 @@ export function generateReadme(options: ProjectOptions, files: FileMap): string 
 loads it through the dev toolchain.`
       : `The entrypoint loads \`.env\` via \`dotenv\` (first import).`;
 
-  // The loader that must not overwrite existing env (documented in the dev-precedence note).
   const loaderName = options.runtime === 'deno' ? '`--env-file`' : 'dotenv';
   /* eslint-enable nextrush/no-runtime-identity-capability */
 
@@ -220,10 +185,6 @@ ${getExampleReadmeSection(options)}
 `;
 }
 
-/** Renders a sorted, indented file tree from a generated FileMap's paths.
- *
- * Includes the root-level env files (`.env`/`.env.example`) so the structure listing
- * reflects exactly what was emitted, plus the `src/` tree. */
 function renderFileTree(files: FileMap): string {
   const envFiles = [...files.keys()]
     .filter((path) => path === '.env' || path === '.env.example')
@@ -232,16 +193,8 @@ function renderFileTree(files: FileMap): string {
   return [...envFiles, ...srcFiles].join('\n');
 }
 
-/** Generates the src/env.d.ts file for better type hints.
- *
- * Deno resolves ambient type packages from `node_modules/@types/*` itself
- * (Deno 2 `nodeModulesDir`), so the triple-slash `@nextrush/types` reference is
- * only emitted for Node/Bun — under `deno check` the reference would be an
- * unresolvable specifier error, since `@nextrush/types` is not a Deno module.
- */
 export function generateEnvDts(options: ProjectOptions): string {
-  // capability-exempt: scaffolder emits runtime-specific project files from user choice,
-  // not the executing runtime. `options.runtime` is a scaffold-time decision.
+  // capability-exempt: scaffolder emits runtime-specific project files from user choice
   if (options.runtime === 'deno') {
     return '';
   }
@@ -249,23 +202,13 @@ export function generateEnvDts(options: ProjectOptions): string {
 `;
 }
 
-/** Returns import lines for the selected runtime and server function.
- *
- * For Node/Bun, `import 'dotenv/config'` is emitted as the FIRST line so `.env` is
- * loaded before any module reads configuration (the generated application owns env-file
- * loading — it must work in dev AND production, where `@nextrush/dev` is absent). Deno
- * uses native `Deno.env`, so it gets no `dotenv` import.
- *
- * `extraNextrushImports` lets a template pull additional named exports from the
- * `nextrush` meta-package (e.g. `errorHandler`) without a second import line. */
 export function getRuntimeEntrypointImports(
   runtime: Runtime,
   serverFn: 'listen' | 'serve',
   extraNextrushImports: readonly string[] = []
 ): string[] {
   const imports: string[] = [];
-  // capability-exempt: scaffolder emits a runtime-specific template snippet for the
-  // GENERATED project; not a capability decision in this CLI's own request path.
+  // capability-exempt: scaffolder emits a runtime-specific template snippet for the generated project
   if (runtime !== 'deno') {
     imports.push("import 'dotenv/config';");
   }
@@ -286,12 +229,6 @@ export function getRuntimeEntrypointImports(
   return imports;
 }
 
-/** Returns the server-start line for the given runtime, forwarding `config.host`.
- *
- * All adapters expose a canonical `host` option, so the generated entrypoint passes
- * both `config.port` and `config.host` — a configured `HOST` is honored rather than
- * silently ignored. The `listen` helper (port-only) is replaced by `serve`-with-options
- * for host forwarding; the caller imports `serve` via `getRuntimeEntrypointImports`. */
 export function getServerStartLine(): string {
   return `await serve(app, { port: config.port, host: config.host });`;
 }

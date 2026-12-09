@@ -1,14 +1,3 @@
-/**
- * @nextrush/dev - `swc-builder.ts` in-process integration tests
- *
- * Calls `buildWithSwc` directly (same vitest process) against the real
- * `examples/dev-cli-fixture` fixture — real SWC transform, real fs writes, real cache file,
- * real `tsc` subprocess for `.d.ts`. No mocking: SWC/fs/tsc are exactly the things under
- * test, not external boundaries to fake (tdd-workflow.md). `build-e2e-integration.test.ts`
- * already proves the shipped CLI binary works, but it spawns a separate process, so v8
- * coverage never credits `swc-builder.ts` for it (the 7.1 gap this test closes).
- */
-
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -30,13 +19,7 @@ describe('buildWithSwc (in-process, real fixture)', () => {
 
   beforeEach(async () => {
     outDir = mkdtempSync(join(tmpdir(), 'nextrush-swc-out-'));
-    // `resolvePath`'s fast path requires `initFsSync()` to have cached `node:path` — without
-    // it, `resolvePath` falls back to a manual join that reads its OWN internal `getCwd()`
-    // call (a same-module self-call `vi.spyOn` cannot intercept), silently ignoring the
-    // mock below and doubling the path. `dev()`/the real CLI always call this first.
     await initFsSync();
-    // `process.chdir` is unavailable under vitest's worker-thread pool, so the fixture
-    // cwd is injected via `getCwd()` instead (same pattern as build-decorator-preflight.test.ts).
     vi.spyOn(runtime, 'getCwd').mockReturnValue(FIXTURE_DIR);
   });
 
@@ -61,7 +44,6 @@ describe('buildWithSwc (in-process, real fixture)', () => {
     const content = readFileSync(outFile, 'utf-8');
     expect(content.length).toBeGreaterThan(0);
     expect(existsSync(`${outFile}.map`)).toBe(true);
-    // Never emits an untransformed .ts copy in the output dir.
     expect(existsSync(join(outDir, 'index.ts'))).toBe(false);
   });
 
@@ -69,8 +51,6 @@ describe('buildWithSwc (in-process, real fixture)', () => {
     await buildWithSwc(FIXTURE_ENTRY, outDir, { cache: true, dts: false });
     const firstOutput = readFileSync(join(outDir, 'index.js'), 'utf-8');
 
-    // Second build against the same unmodified source should hit the cache and still
-    // produce a correct, identical output file.
     await buildWithSwc(FIXTURE_ENTRY, outDir, { cache: true, dts: false });
     const secondOutput = readFileSync(join(outDir, 'index.js'), 'utf-8');
 
@@ -83,9 +63,6 @@ describe('buildWithSwc (in-process, real fixture)', () => {
     await buildWithSwc(FIXTURE_ENTRY, outDir, { cache: true, dts: false });
     await buildWithSwc(FIXTURE_ENTRY, outDir, { cache: true, dts: false });
 
-    // The success() log line reads "Built N file(s) (M cached) to ..." once any file was
-    // skipped via the cache — the literal, user-visible proof that F-02's cache actually
-    // survived between the two builds (not just that outputs happen to match).
     const allLogLines = logSpy.mock.calls.map((call) => String(call[0])).join('\n');
     expect(allLogLines).toMatch(/\(\d+ cached\)/);
 
@@ -93,8 +70,6 @@ describe('buildWithSwc (in-process, real fixture)', () => {
   });
 
   it('emits .d.ts beside its .js for a nested source file (task 3.5, D6 --rootDir parity)', async () => {
-    // Add a nested source file alongside the fixture's top-level entry so this build
-    // exercises path parity for a subdirectory, not just the flat entry file.
     const fs = await import('node:fs');
     const nestedDir = join(FIXTURE_DIR, 'src', 'nested-3-5');
     fs.mkdirSync(nestedDir, { recursive: true });
@@ -138,9 +113,6 @@ describe('buildWithSwc (in-process, real fixture)', () => {
   }, 30_000);
 
   it('never emits .d.ts for test/spec files (declaration pass matches SWC exclusion)', async () => {
-    // The issue-2 repro: a test file under the source root must not leak a declaration
-    // into the build output. SWC already skips it; the bare-tsc declaration pass used to
-    // compile it anyway and emit an empty `export {}` module.
     const fs = await import('node:fs');
     const testsDir = join(FIXTURE_DIR, 'src', 'routes', '__tests__');
     const testFile = join(testsDir, 'health-status.test.ts');
@@ -174,8 +146,6 @@ describe('generateDeclarations (in-process, real tsc)', () => {
     'emits .d.ts mirroring the source directory layout via --rootDir',
     async () => {
       const srcDir = join(FIXTURE_DIR, 'src');
-      // Same test-filtered source set the SWC transform feeds in — generateDeclarations
-      // no longer globs the tree itself (issue2: test files must not leak as .d.ts).
       const files = await findTypeScriptFiles(FIXTURE_DIR, FIXTURE_ENTRY);
       await generateDeclarations(FIXTURE_DIR, outDir, srcDir, files);
 
@@ -192,7 +162,6 @@ describe('generateDeclarations (in-process, real tsc)', () => {
 
       const originalPath = process.env.PATH;
       try {
-        // Point PATH to an empty temporary directory so PATH has no valid tsc
         const emptyDir = mkdtempSync(join(tmpdir(), 'empty-path-'));
         process.env.PATH = emptyDir;
 

@@ -7,21 +7,6 @@ import { useState } from 'react';
 import { cn } from '../lib/cn';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 
-/**
- * "Ask AI" nav slot.
- *
- * T21 (Phase 5, docs/documentation-rebuild/PLAN.md) wires this to real docs content.
- *
- * This is genuine retrieval, not a generated chat answer: no LLM provider is configured
- * anywhere in this repo (no API key env vars, no `@ai-sdk/*` usage — confirmed by search
- * before building this), and the site is a full static export (`output: 'export'` in
- * `next.config.mjs`) with no server to call a generation API from even if a key existed.
- * Every result is a real excerpt from a real page in `apps/website/content/docs/**`, ranked by
- * Orama full-text search (`@orama/orama`, the same engine `fumadocs-core/search/server` uses
- * for the site's real search box) over `/ask-ai-index.json` (built from `getLLMText()`, the
- * same function `llms-full.txt` uses). See `apps/website/src/lib/ask-ai-search.ts` for the
- * retrieval logic and `apps/website/src/app/ask-ai-index.json/route.ts` for the index.
- */
 export function AskAiTrigger() {
   const basePath = useBasePath();
   const [query, setQuery] = useState('');
@@ -107,12 +92,6 @@ export function AskAiTrigger() {
   );
 }
 
-/**
- * Resolves the app's base path client-side from the current pathname — mirrors the
- * server-side `NEXTRUSH_DOCS_BASE_PATH` env read in `app/docs/[[...slug]]/page.tsx`, but done
- * from the rendered URL since a client component has no access to server env vars at runtime
- * in a static export.
- */
 function useBasePath(): string {
   const pathname = usePathname();
   const docsIndex = pathname.indexOf('/docs');

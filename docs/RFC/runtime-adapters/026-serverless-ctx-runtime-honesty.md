@@ -595,6 +595,6 @@ both packages.
 - `report/dx-review-serverless-edge-adapters.md` — finding P1-1 (the motivating audit).
 - `docs/RFC/runtime-adapters/013-adapter-contract.md` — the adapter contract this RFC extends additively.
 - `docs/RFC/runtime-adapters/014-adapter-serverless.md` — the original serverless adapter RFC.
-- `docs/adr/ADR-0010-cross-runtime-parity-hardening.md` — establishes `ctx.runtime`'s current meaning.
+- `docs/adr/runtime-adapters/ADR-0010-cross-runtime-parity-hardening.md` — establishes `ctx.runtime`'s current meaning.
 - `packages/adapters/edge/src/context.ts`, `packages/adapters/edge/src/adapter.ts` — the seam this RFC extends (same seam used for the `isProduction`/dev-mode-warning work landed in this session).
 - `packages/runtime/src/detection.ts` — `detectEdgeRuntime()`, the sibling function `detectPlatform()` is modeled on.

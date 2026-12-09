@@ -1,23 +1,75 @@
-/**
- * @nextrush/di - Decorators (Re-export Barrel)
- *
- * Public API combining service decorators, injection decorators, and metadata readers.
- * Internal implementations are split across focused modules for clarity and maintainability.
- */
-
-// Service decorators
-export { Config, Repository, Service } from './service-decorators.js';
-
-// Injection decorators & adapters
-export {
-  Optional,
-  delay,
-  getOptionalParams,
-  inject,
-  isParameterOptional,
+import {
   markInjectable,
-  Injectable,
-} from './injection.js';
+  markParameterOptional,
+  setInjectToken,
+  setServiceMetadata,
+} from './metadata.js';
+import type {
+  ConfigOptions,
+  Constructor,
+  DelayedToken,
+  ServiceOptions,
+  Token,
+} from './types.js';
 
-// Metadata readers
-export { getConfigPrefix, getServiceScope, getServiceType, hasServiceMetadata } from './service-metadata.js';
+type AnyClassFn = abstract new (...args: never[]) => unknown;
+
+export interface DualClassDecorator {
+  <TFunction extends AnyClassFn>(target: TFunction): TFunction | undefined;
+  <T extends AnyClassFn>(
+    target: T,
+    context: {
+      readonly kind: 'class';
+      readonly name: string | undefined;
+      readonly metadata?: Record<PropertyKey, unknown>;
+    },
+  ): T | undefined;
+}
+
+export function Service(options?: ServiceOptions): DualClassDecorator {
+  const scope = options?.scope ?? 'singleton';
+  return (target: AnyClassFn): undefined => {
+    setServiceMetadata(target, 'service', scope);
+  };
+}
+
+export function Repository(options?: ServiceOptions): DualClassDecorator {
+  const scope = options?.scope ?? 'singleton';
+  return (target: AnyClassFn): undefined => {
+    setServiceMetadata(target, 'repository', scope);
+  };
+}
+
+export function Config(options?: ConfigOptions): DualClassDecorator {
+  const scope = options?.scope ?? 'singleton';
+  return (target: AnyClassFn): undefined => {
+    setServiceMetadata(target, 'config', scope, options?.prefix);
+  };
+}
+
+export function Injectable(options?: ServiceOptions): DualClassDecorator {
+  const scope = options?.scope ?? 'singleton';
+  return (target: AnyClassFn): undefined => {
+    markInjectable(target);
+    setServiceMetadata(target, 'injectable', scope);
+  };
+}
+
+export function inject(token: Token | DelayedToken): ParameterDecorator {
+  return (target, _propertyKey, parameterIndex) => {
+    setInjectToken(target, parameterIndex, token);
+  };
+}
+
+export function Optional(): ParameterDecorator {
+  return (target, _propertyKey, parameterIndex) => {
+    markParameterOptional(target, parameterIndex);
+  };
+}
+
+export function delay<T>(forwardRef: () => Constructor<T>): DelayedToken<T> {
+  return Object.freeze({
+    __nextrushDelay: true as const,
+    forwardRef,
+  });
+}

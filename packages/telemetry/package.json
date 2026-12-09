@@ -1,0 +1,88 @@
+{
+  "name": "@nextrush/telemetry",
+  "version": "1.0.1",
+  "description": "Zero-dependency, pure-Web L1 telemetry, low-cardinality metrics, W3C trace context, and timing middleware for NextRush",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./cls": {
+      "types": "./dist/cls/index.d.ts",
+      "import": "./dist/cls/index.js"
+    },
+    "./diagnostics": {
+      "types": "./dist/diagnostics/index.d.ts",
+      "import": "./dist/diagnostics/index.js"
+    },
+    "./worker": {
+      "types": "./dist/worker/index.d.ts",
+      "import": "./dist/worker/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "typecheck": "bun check --no-script",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "clean": "rm -rf dist .turbo"
+  },
+  "dependencies": {
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {
+    "@nextrush/cls": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@nextrush/cls": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@nextrush/class": "workspace:*",
+    "@nextrush/cls": "workspace:*",
+    "@nextrush/core": "workspace:*",
+    "@nextrush/router": "workspace:*",
+    "@types/node": "catalog:node",
+    "tsdown": "catalog:tooling",
+    "vitest": "catalog:testing"
+  },
+  "keywords": [
+    "nextrush",
+    "telemetry",
+    "metrics",
+    "prometheus",
+    "openmetrics",
+    "w3c-trace-context",
+    "server-timing",
+    "observability"
+  ],
+  "author": {
+    "name": "Tanzim Hossain",
+    "email": "tanzimhossain2@gmail.com",
+    "url": "https://github.com/0xTanzim"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/telemetry#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xTanzim/nextRush.git",
+    "directory": "packages/telemetry"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "sideEffects": false
+}

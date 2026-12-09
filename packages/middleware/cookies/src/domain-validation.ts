@@ -1,42 +1,12 @@
-/**
- * @nextrush/cookies - Domain Validation
- *
- * Domain-attribute validation, including the public-suffix check and its
- * injection point (SEC-18). Split out of `validation.ts` to keep that file
- * under the file-size ceiling — see `code-structure.md`.
- *
- * @packageDocumentation
- */
-
 import { COMMON_PUBLIC_SUFFIXES, CRLF_CHARS } from './constants.js';
 import type { ValidationResult } from './validation.js';
 
-// ============================================================================
-// Public Suffix Injection Point (SEC-18)
-// ============================================================================
-
-/**
- * Options accepted by domain-validation helpers that consult a public
- * suffix list (SEC-18).
- */
 export interface PublicSuffixOptions {
-  /**
-   * Additional suffixes consulted alongside the framework's curated
-   * `COMMON_PUBLIC_SUFFIXES` set. Injected, not merged into the global
-   * default, so callers control exactly what's trusted.
-   */
   publicSuffixList?: Iterable<string>;
 }
 
 let unrecognizedSuffixWarned = false;
 
-/**
- * Warns (does not throw) that a multi-label domain's suffix is not
- * recognized by either the curated list or an injected `publicSuffixList`
- * — the framework cannot assert it is safe to scope a cookie's `Domain` to,
- * but a partial suffix list can never be exhaustive, so this is advisory.
- * Logs once per process to avoid flooding logs on repeated requests.
- */
 function warnUnrecognizedSuffixOnce(domain: string): void {
   if (unrecognizedSuffixWarned) return;
   unrecognizedSuffixWarned = true;
@@ -47,22 +17,10 @@ function warnUnrecognizedSuffixOnce(domain: string): void {
   );
 }
 
-/**
- * Resets the once-per-process unrecognized-suffix warning flag. Exposed for
- * testing only.
- * @internal
- */
 export function resetUnrecognizedSuffixWarning(): void {
   unrecognizedSuffixWarned = false;
 }
 
-/**
- * Check if a domain is a public suffix.
- *
- * @param domain - Domain to check (with or without leading dot)
- * @param options - See {@link PublicSuffixOptions}
- * @returns True if domain is a known public suffix
- */
 export function isPublicSuffix(domain: string, options: PublicSuffixOptions = {}): boolean {
   if (!domain) return false;
 
@@ -89,22 +47,6 @@ export function isPublicSuffix(domain: string, options: PublicSuffixOptions = {}
   return false;
 }
 
-// ============================================================================
-// Domain Validation
-// ============================================================================
-
-/**
- * Validate domain attribute.
- *
- * @param domain - Domain value to validate
- * @param options - See {@link PublicSuffixOptions}
- * @returns Validation result
- *
- * @security Prevents:
- * - Public suffix domain attacks (setting cookies on .com)
- * - CRLF injection
- * - Invalid domain formats
- */
 export function validateDomain(
   domain: string,
   options: PublicSuffixOptions = {}
@@ -132,7 +74,6 @@ export function validateDomain(
     }
   }
 
-  // Basic domain format validation
   if (
     !/^[a-zA-Z0-9][a-zA-Z0-9.-]*[a-zA-Z0-9]$/.test(normalizedDomain) &&
     normalizedDomain.length > 1

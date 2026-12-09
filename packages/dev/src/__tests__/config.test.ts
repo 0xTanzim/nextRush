@@ -1,10 +1,7 @@
-/** @nextrush/dev - Config Utilities Tests */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fs from '../runtime/fs.js';
 import { findEntry, getDefaultWatchPaths, validateDecoratorConfig } from '../utils/config.js';
 
-// Mock the fs module
 vi.mock('../runtime/fs.js', () => ({
   existsSync: vi.fn(),
   getCwd: vi.fn(() => '/test/cwd'),
@@ -107,7 +104,7 @@ describe('Config Utilities', () => {
       expect(validateDecoratorConfig()).toEqual([]);
     });
 
-    it('should warn when experimentalDecorators is true but emitDecoratorMetadata is missing', () => {
+    it('should allow experimentalDecorators: true without emitDecoratorMetadata (v4.2 static inject)', () => {
       vi.mocked(fs.existsSync).mockImplementation((path: string) => path.includes('tsconfig.json'));
       vi.mocked(fs.readFileSync).mockReturnValue(
         JSON.stringify({
@@ -117,9 +114,7 @@ describe('Config Utilities', () => {
         })
       );
 
-      const out = validateDecoratorConfig();
-      expect(out.length).toBeGreaterThanOrEqual(1);
-      expect(out.some((line) => line.includes('emitDecoratorMetadata'))).toBe(true);
+      expect(validateDecoratorConfig()).toEqual([]);
     });
 
     it('should warn when emitDecoratorMetadata is true but experimentalDecorators is missing', () => {
@@ -136,11 +131,10 @@ describe('Config Utilities', () => {
       expect(out.some((line) => line.includes('experimentalDecorators'))).toBe(true);
     });
 
-    it('should warn when tsconfig.json is missing', () => {
+    it('should return no warnings when tsconfig.json is missing', () => {
       vi.mocked(fs.existsSync).mockReturnValue(false);
 
-      const out = validateDecoratorConfig();
-      expect(out.some((line) => line.includes('No tsconfig.json'))).toBe(true);
+      expect(validateDecoratorConfig()).toEqual([]);
     });
   });
 });

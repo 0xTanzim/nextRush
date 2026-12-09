@@ -30,8 +30,6 @@ vi.mock('@clack/prompts', () => ({
   note: vi.fn(),
   outro: vi.fn(),
   select: vi.fn((opts: { message?: string; initialValue?: unknown; options?: { value: unknown }[] }) => {
-    // Resolve each field from its own initial value (or first option), so the
-    // customize group yields distinct style/runtime/middleware/package-manager values.
     if (opts.message?.includes('recommended')) return Promise.resolve(clackState.selectResult);
     const value = opts.initialValue ?? opts.options?.[0]?.value;
     return Promise.resolve(value);
@@ -40,12 +38,6 @@ vi.mock('@clack/prompts', () => ({
   text: vi.fn(() => Promise.resolve(clackState.textResult)),
 }));
 
-/**
- * Unit coverage for the non-interactive arg-resolution path in prompts.ts
- * (Wave 2 / task 7.1). The interactive clack flow is exercised via the
- * CLI-process suite; the pure flag-resolution and short-circuit logic is
- * covered here.
- */
 const baseArgs = (overrides: Partial<ParsedArgs> = {}): ParsedArgs => ({
   install: true,
   installExplicit: false,

@@ -1,15 +1,4 @@
 /**
- * @nextrush/form-data - Boundary Scanner
- *
- * Boyer-Moore-Horspool-based byte sequence scanner for finding
- * multipart boundaries in binary data streams.
- *
- * Works exclusively with Uint8Array — no Node.js dependencies.
- *
- * @packageDocumentation
- */
-
-/**
  * Result of a boundary search within a chunk.
  */
 export interface ScanResult {
@@ -19,26 +8,52 @@ export interface ScanResult {
   readonly isFinal: boolean;
 }
 
+interface CachedBoundaryData {
+  readonly pattern: Uint8Array;
+  readonly firstPattern: Uint8Array;
+  readonly skipTable: Uint8Array;
+}
+
+const SCANNER_ENCODER = new TextEncoder();
+const SCANNER_CACHE = new Map<string, CachedBoundaryData>();
+const MAX_CACHED_BOUNDARIES = 16;
+
+function getOrBuildBoundaryData(boundary: string): CachedBoundaryData {
+  const cached = SCANNER_CACHE.get(boundary);
+  if (cached !== undefined) return cached;
+
+  // `\r\n--<boundary>` for subsequent boundaries; subarray(2) is `--<boundary>` for the first.
+  const pattern = SCANNER_ENCODER.encode(`\r\n--${boundary}`);
+  const entry: CachedBoundaryData = {
+    pattern,
+    firstPattern: pattern.subarray(2),
+    skipTable: buildSkipTable(pattern),
+  };
+
+  if (SCANNER_CACHE.size >= MAX_CACHED_BOUNDARIES) {
+    const oldest = SCANNER_CACHE.keys().next().value;
+    if (oldest !== undefined) SCANNER_CACHE.delete(oldest);
+  }
+  SCANNER_CACHE.set(boundary, entry);
+  return entry;
+}
+
 /**
  * Finds multipart boundary markers in binary data.
  *
- * Uses the Boyer-Moore-Horspool algorithm for efficient byte pattern matching.
- * Handles boundaries split across chunk edges via a lookback buffer.
+ * Uses Boyer-Moore-Horspool with tail/head guards on Uint8Array — portable across all runtimes.
  */
 export class BoundaryScanner {
-  /** The full boundary pattern: `\r\n--<boundary>` */
   private readonly pattern: Uint8Array;
-  /** Skip table for Boyer-Moore-Horspool */
+  /** Initial boundary without leading `\r\n`: `--<boundary>` */
+  readonly firstPattern: Uint8Array;
   private readonly skipTable: Uint8Array;
-  /** Encoder for string→bytes */
-  private static readonly encoder = new TextEncoder();
 
   constructor(boundary: string) {
-    // The delimiter in the body is `\r\n--<boundary>`
-    // The first part doesn't have the leading `\r\n` — handled by the parser
-    const raw = `\r\n--${boundary}`;
-    this.pattern = BoundaryScanner.encoder.encode(raw);
-    this.skipTable = buildSkipTable(this.pattern);
+    const data = getOrBuildBoundaryData(boundary);
+    this.pattern = data.pattern;
+    this.firstPattern = data.firstPattern;
+    this.skipTable = data.skipTable;
   }
 
   /** Length of the boundary pattern */
@@ -69,22 +84,10 @@ export class BoundaryScanner {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Boyer-Moore-Horspool Implementation
-// ---------------------------------------------------------------------------
-
-/**
- * Build the skip/shift table for Boyer-Moore-Horspool.
- *
- * For each byte value, stores how far we can skip on a mismatch.
- * Default skip = pattern length. For bytes that appear in the pattern,
- * skip = distance from that byte's last occurrence to the pattern end.
- */
 function buildSkipTable(pattern: Uint8Array): Uint8Array {
   const len = pattern.length;
   const table = new Uint8Array(256).fill(len);
 
-  // Populate with the last occurrence distance (excluding the last byte)
   for (let i = 0; i < len - 1; i++) {
     table[pattern[i]!] = len - 1 - i;
   }
@@ -92,11 +95,6 @@ function buildSkipTable(pattern: Uint8Array): Uint8Array {
   return table;
 }
 
-/**
- * Boyer-Moore-Horspool search for a byte pattern in a data array.
- *
- * @returns Index of the first match, or -1 if not found.
- */
 function boyerMooreHorspool(
   data: Uint8Array,
   pattern: Uint8Array,
@@ -104,30 +102,36 @@ function boyerMooreHorspool(
   offset: number
 ): number {
   const dataLen = data.length;
-  const patternLen = pattern.length;
+  const pLen = pattern.length;
 
-  if (patternLen === 0) return offset;
-  if (dataLen - offset < patternLen) return -1;
+  if (pLen === 0) return offset;
+  if (dataLen - offset < pLen) return -1;
 
-  let i = offset + patternLen - 1; // Align to end of pattern
+  const lastIdx = pLen - 1;
+  const lastByte = pattern[lastIdx]!;
+  if (pLen === 1) {
+    for (let i = offset; i < dataLen; i++) {
+      if (data[i] === lastByte) return i;
+    }
+    return -1;
+  }
+
+  const prevByte = pattern[lastIdx - 1]!;
+  const firstByte = pattern[0]!;
+  let i = offset + lastIdx;
 
   while (i < dataLen) {
-    let j = patternLen - 1;
-    let k = i;
-
-    // Compare backwards from the end of the pattern
-    while (j >= 0 && data[k] === pattern[j]) {
-      j--;
-      k--;
+    const b = data[i]!;
+    if (b === lastByte && data[i - 1] === prevByte && data[i - lastIdx] === firstByte) {
+      let j = lastIdx - 2;
+      let k = i - 2;
+      while (j > 0 && data[k] === pattern[j]) {
+        j--;
+        k--;
+      }
+      if (j <= 0) return i - lastIdx;
     }
-
-    if (j < 0) {
-      // Full match found
-      return k + 1;
-    }
-
-    // Skip based on the mismatched byte in the data
-    i += skipTable[data[i]!]!;
+    i += skipTable[b]!;
   }
 
   return -1;

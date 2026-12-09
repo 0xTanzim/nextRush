@@ -1,56 +1,15 @@
-/**
- * @nextrush/logger - Request logging middleware for NextRush
- *
- * This package wraps @nextrush/log and provides:
- * - Re-exports of the @nextrush/log v0.3 public surface
- * - Request logging middleware for NextRush applications
- * - Automatic correlation ID handling
- * - Context-attached logger for request handlers
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { logger, createLogger } from '@nextrush/logger';
- *
- * const app = createApp();
- *
- * // Request logging middleware
- * app.use(logger());
- *
- * // Direct logging for application code
- * const log = createLogger('MyService');
- * log.info('Server starting');
- *
- * // Access logger in handlers via context
- * app.use(async (ctx) => {
- *   ctx.log.info('Processing request');
- *   ctx.json({ ok: true });
- * });
- * ```
- *
- * @packageDocumentation
- */
-
-// ============================================================================
-// Re-export the @nextrush/log v0.3 public surface
-// ============================================================================
-
 export {
-  // Core / config
   addGlobalTransport,
   configure,
   createLogger,
   disableLogging,
   log,
-  // Transports
   createBatchTransport,
   createFilteredTransport,
   createRateLimitedTransport,
-  // Async context
   createContextMiddleware,
   getAsyncContext,
   runWithContext,
-  // Types
   type AsyncLogContext,
   type BatchTransport,
   type BatchTransportOptions,
@@ -72,210 +31,271 @@ export {
   type Timer,
 } from '@nextrush/log';
 
-// ============================================================================
-// NextRush-specific Types
-// ============================================================================
-
+import { describeThrown, toError } from '@nextrush/errors';
 import { createLogger, type ILogger, type LoggerOptions, type LogLevel } from '@nextrush/log';
-import type { Context, Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 
-/**
- * Extended context with logger attached
- *
- * Use this type when you need typed access to ctx.log
- *
- * @example
- * ```typescript
- * import type { LoggerContext } from '@nextrush/logger';
- *
- * app.get('/users', async (ctx) => {
- *   (ctx as LoggerContext).log.info('Processing request');
- * });
- *
- * // Or use the hasLogger type guard
- * if (hasLogger(ctx)) {
- *   ctx.log.info('Now typed correctly');
- * }
- * ```
- */
-export interface LoggerContext extends Context {
-  /** Request-scoped logger with correlation ID */
-  log: ILogger;
+const TELEMETRY_CONTEXT_KEY = Symbol.for('nr.telemetryContext');
+const TELEMETRY_KEY = Symbol.for('nr.telemetry');
+const TELEMETRY_OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
+const OBSERVE_HANDLE_KEY = Symbol.for('nr.observeHandle');
+const REDACTED = '[REDACTED]';
+
+const SENSITIVE_QUERY_KEYS = new Set([
+  'password',
+  'passwd',
+  'secret',
+  'token',
+  'api_key',
+  'apikey',
+  'private_key',
+  'access_key',
+  'credential',
+  'auth',
+  'authorization',
+  'jwt',
+  'session',
+  'cookie',
+]);
+
+interface TraceCorrelationFields {
+  readonly trace_id: string;
+  readonly span_id: string;
+  readonly trace_flags: string;
 }
 
-/**
- * Options for the logger middleware
- */
-export interface LoggerMiddlewareOptions extends LoggerOptions {
-  /**
-   * Skip logging for certain requests
-   * @example
-   * ```typescript
-   * logger({ skip: (ctx) => ctx.path === '/health' })
-   * ```
-   */
-  skip?: (ctx: Context) => boolean;
-
-  /**
-   * Custom message formatter
-   * @default `${method} ${path}`
-   */
-  formatMessage?: (ctx: Context, duration: number) => string;
-
-  /**
-   * Log level for successful requests (2xx, 3xx)
-   * @default 'info'
-   */
-  successLevel?: LogLevel;
-
-  /**
-   * Log level for client errors (4xx)
-   * @default 'warn'
-   */
-  clientErrorLevel?: LogLevel;
-
-  /**
-   * Log level for server errors (5xx)
-   * @default 'error'
-   */
-  serverErrorLevel?: LogLevel;
-
-  /**
-   * Whether to log request start
-   * @default true in development, false in production
-   */
-  logRequestStart?: boolean;
-
-  /**
-   * Runtime environment used to derive the `logRequestStart` default
-   * (development → on, production → off). Explicit `logRequestStart` wins.
-   * A Web-standard, edge-portable signal — never reads `process.env`.
-   * @default 'development'
-   */
-  environment?: 'development' | 'production';
-
-  /**
-   * Header name for correlation ID
-   * @default 'x-request-id'
-   */
-  correlationIdHeader?: string;
-
-  /**
-   * Generate correlation ID if not present in headers
-   * @default true
-   */
-  generateCorrelationId?: boolean;
-
-  /**
-   * Logger context/name prefix
-   * @default 'nextrush'
-   */
-  context?: string;
+function isSensitiveQueryKey(key: string): boolean {
+  const lower = key.toLowerCase();
+  if (SENSITIVE_QUERY_KEYS.has(lower)) return true;
+  return (
+    lower.endsWith('_token') ||
+    lower.endsWith('-token') ||
+    lower.endsWith('.token') ||
+    lower.endsWith('_secret') ||
+    lower.endsWith('-secret') ||
+    lower.endsWith('_key') ||
+    lower.endsWith('-key')
+  );
 }
 
-// ============================================================================
-// Helper Functions
-// ============================================================================
-
-/**
- * Generate a unique correlation ID using crypto when available
- * Falls back to timestamp + random for environments without crypto
- */
-function generateCorrelationId(): string {
-  // Use crypto.randomUUID() when available (Node.js 19+, modern browsers, Deno, Bun)
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
+function isSensitiveQueryValue(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  if (
+    val.startsWith('Bearer ') ||
+    val.startsWith('bearer ') ||
+    val.startsWith('sk_live_') ||
+    val.startsWith('sk_test_') ||
+    val.startsWith('ghp_') ||
+    val.startsWith('xoxb-') ||
+    val.includes('-----BEGIN ')
+  ) {
+    return true;
   }
-
-  // Fallback: timestamp + random (sufficient for most use cases)
-  const timestamp = Date.now().toString(36);
-  const random = Math.random().toString(36).substring(2, 10);
-  return `${timestamp}-${random}`;
+  if (/AKIA[0-9A-Z]{16}/.test(val)) return true;
+  if (val.startsWith('eyJ')) {
+    const firstDot = val.indexOf('.');
+    const secondDot = firstDot > 3 ? val.indexOf('.', firstDot + 1) : -1;
+    if (secondDot > firstDot + 4 && val.slice(firstDot + 1, firstDot + 4) === 'eyJ') {
+      return true;
+    }
+  }
+  return false;
 }
 
-/**
- * Get correlation ID from request headers
- * Handles string and array header values safely
- */
-function getCorrelationIdFromHeaders(
-  ctx: Context,
-  headerName: string,
-): string | undefined {
-  // Safety check for undefined/null headers. The type says non-null, but a
-  // caller can (and a regression test does) pass null at runtime.
-  const headers = ctx.headers as unknown;
-  if (typeof headers !== 'object' || headers === null) {
-    return undefined;
+function redactQuery(query: unknown): Record<string, unknown> {
+  if (typeof query !== 'object' || query === null) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(query as Record<string, unknown>)) {
+    if (isSensitiveQueryKey(k)) {
+      out[k] = REDACTED;
+    } else if (Array.isArray(v)) {
+      out[k] = v.map((item) => (isSensitiveQueryValue(item) ? REDACTED : item));
+    } else if (isSensitiveQueryValue(v)) {
+      out[k] = REDACTED;
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function formatTraceFlags(raw: unknown): string {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return (raw & 0xff).toString(16).padStart(2, '0');
+  }
+  if (typeof raw === 'string' && raw.length > 0) {
+    return raw;
+  }
+  return '01';
+}
+
+function readTraceCorrelation(ctx: Context): TraceCorrelationFields | undefined {
+  const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
+  let raw = rec[TELEMETRY_CONTEXT_KEY] ?? rec[TELEMETRY_KEY];
+  if (typeof raw === 'object' && raw !== null) {
+    const materialize = (raw as { materialize?: () => unknown }).materialize;
+    if (typeof materialize === 'function') {
+      raw = materialize.call(raw);
+    }
+  }
+  if (typeof raw === 'object' && raw !== null) {
+    const tc = raw as {
+      traceId?: unknown;
+      spanId?: unknown;
+      traceFlags?: unknown;
+      trace_id?: unknown;
+      span_id?: unknown;
+      trace_flags?: unknown;
+    };
+    const traceId = typeof tc.traceId === 'string' ? tc.traceId : typeof tc.trace_id === 'string' ? tc.trace_id : undefined;
+    const spanId = typeof tc.spanId === 'string' ? tc.spanId : typeof tc.span_id === 'string' ? tc.span_id : undefined;
+    if (traceId && spanId) {
+      return {
+        trace_id: traceId,
+        span_id: spanId,
+        trace_flags: formatTraceFlags(tc.traceFlags ?? tc.trace_flags),
+      };
+    }
   }
 
-  const value = (headers as Record<string, string | string[] | undefined>)[headerName.toLowerCase()];
-  if (typeof value === 'string' && value.length > 0) {
-    return value;
-  }
-  if (Array.isArray(value) && value.length > 0 && typeof value[0] === 'string') {
-    return value[0];
+  try {
+    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY] as
+      | { logContext?: () => TraceCorrelationFields | undefined }
+      | undefined;
+    const lc = handle?.logContext?.();
+    if (lc && typeof lc.trace_id === 'string' && typeof lc.span_id === 'string') {
+      return {
+        trace_id: lc.trace_id,
+        span_id: lc.span_id,
+        trace_flags: formatTraceFlags(lc.trace_flags),
+      };
+    }
+  } catch {
   }
   return undefined;
 }
 
-/**
- * Determine log level based on status code
- */
-function getLogLevelForStatus(
-  status: number,
-  options: {
-    successLevel: LogLevel;
-    clientErrorLevel: LogLevel;
-    serverErrorLevel: LogLevel;
-  },
-): LogLevel {
-  if (status >= 500) {
-    return options.serverErrorLevel;
+function readErrorStatus(err: unknown): number | undefined {
+  if (typeof err !== 'object' || err === null) return undefined;
+  try {
+    const rec = err as { status?: unknown; statusCode?: unknown };
+    if (typeof rec.status === 'number' && Number.isFinite(rec.status)) return rec.status;
+    if (typeof rec.statusCode === 'number' && Number.isFinite(rec.statusCode)) return rec.statusCode;
+  } catch {
+    return undefined;
   }
-  if (status >= 400) {
-    return options.clientErrorLevel;
-  }
-  return options.successLevel;
+  return undefined;
 }
 
-// ============================================================================
-// Logger Middleware
-// ============================================================================
+const LOG_TO_OTEL_SEVERITY: Record<LogLevel, string> = {
+  trace: 'TRACE',
+  debug: 'DEBUG',
+  info: 'INFO',
+  warn: 'WARN',
+  error: 'ERROR',
+  fatal: 'FATAL',
+};
 
-/**
- * Request logging middleware for NextRush
- *
- * Features:
- * - Automatic request/response logging
- * - Correlation ID extraction/generation
- * - Attaches logger to context as `ctx.log`
- * - Duration tracking
- * - Configurable log levels per status code
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { logger } from '@nextrush/logger';
- *
- * const app = createApp();
- *
- * // Basic usage
- * app.use(logger());
- *
- * // With options
- * app.use(logger({
- *   minLevel: 'info',
- *   skip: (ctx) => ctx.path === '/health',
- *   logRequestStart: true,
- * }));
- *
- * // Access logger in handlers
- * app.use(async (ctx) => {
- *   ctx.log.info('Processing', { userId: ctx.params.id });
- *   ctx.json({ ok: true });
- * });
- * ```
- */
+function forwardToTelemetryLogSink(
+  ctx: Context,
+  level: LogLevel,
+  message: string,
+  attrs: Record<string, unknown>,
+  err?: unknown,
+): void {
+  try {
+    const obs = (ctx as unknown as Partial<Record<symbol, unknown>>)[TELEMETRY_OBSERVER_KEY] as
+      | { emitLog?: (level: string, message: string, attrs?: Record<string, string | number | boolean>) => void }
+      | undefined;
+    const handle = (globalThis as unknown as Partial<Record<symbol, unknown>>)[OBSERVE_HANDLE_KEY] as
+      | { emitLog?: (level: string, message: string, attrs?: Record<string, string | number | boolean>) => void }
+      | undefined;
+    const sink = typeof obs?.emitLog === 'function' ? obs : typeof handle?.emitLog === 'function' ? handle : undefined;
+    if (!sink?.emitLog) return;
+
+    const cleanAttrs: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(attrs)) {
+      if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+        cleanAttrs[k] = v;
+      }
+    }
+    if (err !== undefined) {
+      cleanAttrs['error.message'] = describeThrown(err);
+    }
+    sink.emitLog(LOG_TO_OTEL_SEVERITY[level], message, cleanAttrs);
+  } catch {
+  }
+}
+
+export interface LoggerContext extends Context {
+  log: ILogger;
+}
+
+export interface LoggerMiddlewareOptions extends LoggerOptions {
+  skip?: (ctx: Context) => boolean;
+  formatMessage?: (ctx: Context, duration: number) => string;
+  successLevel?: LogLevel;
+  clientErrorLevel?: LogLevel;
+  serverErrorLevel?: LogLevel;
+  logRequestStart?: boolean;
+  environment?: 'development' | 'production';
+  correlationIdHeader?: string;
+  generateCorrelationId?: boolean;
+  context?: string;
+}
+
+function generateCorrelationId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 10)}`;
+}
+
+function getCorrelationId(ctx: Context, lowerHeader: string): string | undefined {
+  if (typeof ctx.get === 'function') {
+    const val = ctx.get(lowerHeader);
+    if (typeof val === 'string' && val.length > 0) return val;
+  }
+  const headers = ctx.headers as unknown;
+  if (typeof headers !== 'object' || headers === null) return undefined;
+
+  const value = (headers as Record<string, string | string[] | undefined>)[lowerHeader];
+  if (typeof value === 'string' && value.length > 0) return value;
+  if (Array.isArray(value) && value.length > 0 && typeof value[0] === 'string') return value[0];
+  return undefined;
+}
+
+function attachLazyLogger(
+  ctx: Context,
+  baseLogger: ILogger,
+  correlationId: string | undefined,
+): () => ILogger {
+  let materialized: ILogger | undefined;
+  if (correlationId !== undefined) {
+    Object.defineProperty(ctx, 'log', {
+      configurable: true,
+      enumerable: true,
+      get(): ILogger {
+        return (materialized ??= baseLogger.withCorrelationId(correlationId));
+      },
+      set(value: ILogger) {
+        materialized = value;
+      },
+    });
+    return () => (materialized ??= baseLogger.withCorrelationId(correlationId));
+  }
+  (ctx as LoggerContext).log = baseLogger;
+  return () => materialized ?? baseLogger;
+}
+
+function hasQueryParams(ctx: Context): boolean {
+  const url = ctx.url;
+  if (typeof url === 'string' && url.indexOf('?') === -1 && !Object.hasOwn(ctx, 'query')) {
+    return false;
+  }
+  return Object.keys(ctx.query).length > 0;
+}
+
 export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
   const {
     skip,
@@ -291,127 +311,121 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
     ...loggerOptions
   } = options;
 
+  const lowerHeader = correlationIdHeader.toLowerCase();
   const baseLogger = createLogger(loggerContext, loggerOptions);
 
-  return async (ctx: Context, next: () => Promise<void>): Promise<void> => {
-    // Skip logging for certain paths
-    if (skip?.(ctx)) {
-      return next();
+  return (ctx: Context, next: () => Promise<void>): Promise<void> => {
+    if (skip !== undefined) {
+      try {
+        if (skip(ctx)) return next();
+      } catch (err) {
+        return Promise.reject(err);
+      }
     }
 
     const start = Date.now();
-
-    // Get or generate correlation ID
-    let correlationId = getCorrelationIdFromHeaders(ctx, correlationIdHeader);
-    if (!correlationId && shouldGenerateId) {
+    let correlationId = getCorrelationId(ctx, lowerHeader);
+    if (correlationId === undefined && shouldGenerateId) {
       correlationId = generateCorrelationId();
     }
 
-    // Create request-scoped logger with correlation ID
-    const requestLogger = correlationId
-      ? baseLogger.withCorrelationId(correlationId)
-      : baseLogger;
-
-    // Attach logger to context
-    (ctx as LoggerContext).log = requestLogger;
-
-    // Set correlation ID in response header
-    if (correlationId) {
+    const resolveLogger = attachLazyLogger(ctx, baseLogger, correlationId);
+    if (correlationId !== undefined) {
       ctx.set(correlationIdHeader, correlationId);
     }
 
-    // Log request start (development only by default)
-    if (logRequestStart) {
-      requestLogger.debug('Request started', {
+    const traceCorrelation = readTraceCorrelation(ctx);
+
+    if (logRequestStart && baseLogger.isLevelEnabled('debug')) {
+      resolveLogger().debug('Request started', {
         method: ctx.method,
         path: ctx.path,
-        query: Object.keys(ctx.query).length > 0 ? ctx.query : undefined,
+        query: hasQueryParams(ctx) ? redactQuery(ctx.query) : undefined,
         ip: ctx.ip,
+        ...traceCorrelation,
       });
     }
 
-    let error: Error | undefined;
+    const emitCompletion = (err: unknown): void => {
+      const status =
+        err !== undefined
+          ? (readErrorStatus(err) ?? (typeof ctx.status === 'number' && ctx.status >= 400 ? ctx.status : 500))
+          : ctx.status || 200;
+      const level =
+        status >= 500 ? serverErrorLevel : status >= 400 ? clientErrorLevel : successLevel;
 
-    try {
-      await next();
-    } catch (err) {
-      error = err instanceof Error ? err : new Error(String(err));
-      throw err;
-    } finally {
+      if (err === undefined && !baseLogger.isLevelEnabled(level)) {
+        return;
+      }
+
       const duration = Date.now() - start;
-      const status = ctx.status || 200;
-
-      // Format log message
-      const message = formatMessage?.(ctx, duration) ?? `${ctx.method} ${ctx.path}`;
-
-      // Determine log level based on status
-      const level = getLogLevelForStatus(status, {
-        successLevel,
-        clientErrorLevel,
-        serverErrorLevel,
-      });
-
-      // Build log data
+      const message = formatMessage !== undefined ? formatMessage(ctx, duration) : `${ctx.method} ${ctx.path}`;
+      const activeTrace = readTraceCorrelation(ctx) ?? traceCorrelation;
       const logData: Record<string, unknown> = {
         method: ctx.method,
         path: ctx.path,
         status,
         duration,
+        ...activeTrace,
       };
-
-      // Add query params if present
-      if (Object.keys(ctx.query).length > 0) {
-        logData.query = ctx.query;
+      if (hasQueryParams(ctx)) {
+        logData.query = redactQuery(ctx.query);
       }
 
-      // Add error if present
-      if (error) {
-        requestLogger.error(message, error, logData);
-      } else {
-        // Use the appropriate log method based on level
-        switch (level) {
-          case 'trace':
-            requestLogger.trace(message, logData);
-            break;
-          case 'debug':
-            requestLogger.debug(message, logData);
-            break;
-          case 'info':
-            requestLogger.info(message, logData);
-            break;
-          case 'warn':
-            requestLogger.warn(message, logData);
-            break;
-          case 'error':
-            requestLogger.error(message, logData);
-            break;
-          case 'fatal':
-            requestLogger.fatal(message, logData);
-            break;
-        }
+      const activeLogger = resolveLogger();
+      if (err !== undefined) {
+        const errorObj = toError(err);
+        activeLogger.error(message, errorObj, logData);
+        forwardToTelemetryLogSink(ctx, 'error', message, logData, err);
+        return;
       }
+
+      forwardToTelemetryLogSink(ctx, level, message, logData);
+
+      switch (level) {
+        case 'trace':
+          activeLogger.trace(message, logData);
+          break;
+        case 'debug':
+          activeLogger.debug(message, logData);
+          break;
+        case 'info':
+          activeLogger.info(message, logData);
+          break;
+        case 'warn':
+          activeLogger.warn(message, logData);
+          break;
+        case 'error':
+          activeLogger.error(message, logData);
+          break;
+        case 'fatal':
+          activeLogger.fatal(message, logData);
+          break;
+      }
+    };
+
+    try {
+      const res = next();
+      if (res !== undefined && typeof (res as Promise<void>).then === 'function') {
+        return res.then(
+          () => {
+            emitCompletion(undefined);
+          },
+          (err: unknown) => {
+            emitCompletion(err);
+            throw err;
+          },
+        );
+      }
+      emitCompletion(undefined);
+      return RESOLVED_PROMISE;
+    } catch (err) {
+      emitCompletion(err);
+      return Promise.reject(err);
     }
   };
 }
 
-// ============================================================================
-// Utility Middleware
-// ============================================================================
-
-/**
- * Create a middleware that attaches a logger to context without request logging
- *
- * Use this when you want `ctx.log` available but don't need request logging
- *
- * @example
- * ```typescript
- * app.use(attachLogger({ context: 'api' }));
- *
- * app.use(async (ctx) => {
- *   ctx.log.info('Handler called');
- * });
- * ```
- */
 export function attachLogger(options: LoggerMiddlewareOptions = {}): Middleware {
   const {
     correlationIdHeader = 'x-request-id',
@@ -420,43 +434,29 @@ export function attachLogger(options: LoggerMiddlewareOptions = {}): Middleware 
     ...loggerOptions
   } = options;
 
+  const lowerHeader = correlationIdHeader.toLowerCase();
   const baseLogger = createLogger(loggerContext, loggerOptions);
 
-  return async (ctx: Context, next: () => Promise<void>): Promise<void> => {
-    // Get or generate correlation ID
-    let correlationId = getCorrelationIdFromHeaders(ctx, correlationIdHeader);
-    if (!correlationId && shouldGenerateId) {
+  return (ctx: Context, next: () => Promise<void>): Promise<void> => {
+    let correlationId = getCorrelationId(ctx, lowerHeader);
+    if (correlationId === undefined && shouldGenerateId) {
       correlationId = generateCorrelationId();
     }
 
-    // Create request-scoped logger
-    const requestLogger = correlationId
-      ? baseLogger.withCorrelationId(correlationId)
-      : baseLogger;
-
-    // Attach to context
-    (ctx as LoggerContext).log = requestLogger;
-
-    // Set correlation ID in response header
-    if (correlationId) {
+    attachLazyLogger(ctx, baseLogger, correlationId);
+    if (correlationId !== undefined) {
       ctx.set(correlationIdHeader, correlationId);
     }
 
-    await next();
+    return next();
   };
 }
 
-/**
- * Type guard to check if context has logger attached
- */
 export function hasLogger(ctx: Context): ctx is LoggerContext {
-  const log = (ctx as Partial<LoggerContext>).log;
-  return typeof log?.info === 'function';
+  const logInstance = (ctx as Partial<LoggerContext>).log;
+  return typeof logInstance?.info === 'function';
 }
 
-/**
- * Get logger from context, or create a fallback
- */
 export function getLogger(ctx: Context, fallbackContext = 'nextrush'): ILogger {
   if (hasLogger(ctx)) {
     return ctx.log;

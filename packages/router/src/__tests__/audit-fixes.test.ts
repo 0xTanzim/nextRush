@@ -1,10 +1,3 @@
-/**
- * @nextrush/router - Audit Remediation Tests
- *
- * RT-1 (reset clears the introspection registry), RT-5 (param-name conflict
- * throws at registration), RT-7 (routes() is idempotent — no double-seal).
- */
-
 import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { createRouter } from '../router';
@@ -48,7 +41,7 @@ describe('RT-7: routes() is idempotent w.r.t. router middleware sealing', () => 
     });
 
     router.routes();
-    router.routes(); // second call must not re-seal
+    router.routes();
 
     const match = router.match('GET', '/x');
     expect(match).not.toBeNull();

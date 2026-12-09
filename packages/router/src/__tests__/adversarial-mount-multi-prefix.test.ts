@@ -1,16 +1,3 @@
-/**
- * @nextrush/router - Adversarial Multi-Prefix Sub-Router Mounting Suite
- *
- * Empirical challenger harness for Milestone 1 (Feature 7: Router.mount() Symmetry).
- * Systematically stress-tests:
- * 1. Trie compilation and route inheritance across multiple prefixes.
- * 2. Parameter binding and wildcard resolution on all mounted prefixes.
- * 3. Middleware composition order across parent, sub-router, and route-level middlewares.
- * 4. HEAD auto-registration and allowedMethods introspection on multi-prefix mounts.
- * 5. High-volume route matching performance and allocation hygiene.
- * 6. Edge case prefix normalization and boundary isolation.
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
@@ -39,20 +26,17 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
       const prefixes = ['/api/v1', '/api/v2', '/internal'];
 
       for (const prefix of prefixes) {
-        // Param route
         const m1 = router.match('GET', `${prefix}/users/123`);
         expect(m1).not.toBeNull();
         expect(m1?.handler).toBe(userHandler);
         expect(m1?.params.userId).toBe('123');
 
-        // Multi-param route
         const m2 = router.match('GET', `${prefix}/users/123/posts/456`);
         expect(m2).not.toBeNull();
         expect(m2?.handler).toBe(userPostHandler);
         expect(m2?.params.userId).toBe('123');
         expect(m2?.params.postId).toBe('456');
 
-        // Wildcard route
         const m3 = router.match('GET', `${prefix}/assets/css/main.css`);
         expect(m3).not.toBeNull();
         expect(m3?.handler).toBe(assetsHandler);
@@ -82,28 +66,24 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
       const executionOrder: string[] = [];
 
-      // Parent router middleware
       parentRouter.use(async (_ctx, next) => {
         executionOrder.push('parent-mw-enter');
         if (next) await next();
         executionOrder.push('parent-mw-exit');
       });
 
-      // Sub-router middleware 1
       subRouter.use(async (_ctx, next) => {
         executionOrder.push('sub-mw1-enter');
         if (next) await next();
         executionOrder.push('sub-mw1-exit');
       });
 
-      // Sub-router middleware 2
       subRouter.use(async (_ctx, next) => {
         executionOrder.push('sub-mw2-enter');
         if (next) await next();
         executionOrder.push('sub-mw2-exit');
       });
 
-      // Route-level middleware
       const routeMw: Middleware = async (_ctx, next) => {
         executionOrder.push('route-mw-enter');
         if (next) await next();
@@ -118,7 +98,6 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
       const dispatch = parentRouter.routes();
 
-      // Test execution order on /api/action
       executionOrder.length = 0;
       const ctxApi = {
         method: 'GET',
@@ -141,7 +120,6 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
         'parent-mw-exit',
       ]);
 
-      // Test execution order on /v1/action (must be identical)
       executionOrder.length = 0;
       const ctxV1 = {
         method: 'GET',
@@ -177,17 +155,16 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
       expect(router.match('GET', '/a/test')).not.toBeNull();
       expect(router.match('GET', '/b/test')).not.toBeNull();
 
-      // Mutable array test
       const mutablePrefixes = ['/x', '/y'];
       const sub2 = createRouter();
       sub2.get('/test2', vi.fn());
 
       router.mount(mutablePrefixes, sub2);
-      mutablePrefixes.push('/z'); // mutate caller array after mount
+      mutablePrefixes.push('/z');
 
       expect(router.match('GET', '/x/test2')).not.toBeNull();
       expect(router.match('GET', '/y/test2')).not.toBeNull();
-      expect(router.match('GET', '/z/test2')).toBeNull(); // /z was not mounted
+      expect(router.match('GET', '/z/test2')).toBeNull();
     });
 
     it('rejects arrays with non-string elements with exact error messages', () => {
@@ -215,7 +192,6 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
 
       router.mount(['/api/v1', '/api/v2', '/internal'], sub);
 
-      // Warm up JIT
       for (let i = 0; i < 1000; i++) {
         router.match('GET', '/api/v2/users/99/posts/555');
       }
@@ -231,7 +207,6 @@ describe('Adversarial Multi-Prefix Sub-Router Mounting (router.mount)', () => {
       const totalMs = performance.now() - start;
       const avgNsPerOp = (totalMs * 1_000_000) / ITERATIONS;
 
-      // In-memory trie match should be well under 50,000 ns (50 µs) per op even under heavy multi-package CI CPU contention
       expect(avgNsPerOp).toBeLessThan(50_000);
     });
   });

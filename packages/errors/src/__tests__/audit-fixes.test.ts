@@ -1,10 +1,3 @@
-/**
- * @nextrush/errors - Audit Remediation Tests
- *
- * Covers audit findings E-2 (cause serialization), E-3/E-4 (factory↔class code
- * consistency + central registry), and E-6 (immutability).
- */
-
 import { describe, expect, it } from 'vitest';
 import { HttpError, NextRushError } from '../base';
 import { ERROR_CODES, codeForStatus } from '../codes';
@@ -18,10 +11,6 @@ import {
   UnsupportedMediaTypeError,
 } from '../http-errors';
 import { ValidationError } from '../validation';
-
-// ---------------------------------------------------------------------------
-// E-3 / E-4 — factory returns the correctly-coded typed class; central registry
-// ---------------------------------------------------------------------------
 
 describe('E-3: createError returns the correctly-coded typed class', () => {
   it('createError(413) is a PayloadTooLargeError with code PAYLOAD_TOO_LARGE (not HTTP_413)', () => {
@@ -42,7 +31,6 @@ describe('E-3: createError returns the correctly-coded typed class', () => {
   it('createError(status).code equals the direct class code for every registry status', () => {
     for (const key of Object.keys(ERROR_CODES)) {
       const status = Number(key);
-      // 405 has a divergent constructor signature; asserted separately.
       if (status === 405) continue;
       expect(createError(status).code).toBe(ERROR_CODES[status]);
     }
@@ -69,10 +57,6 @@ describe('E-4: central code registry is the single source of truth', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// E-2 — cause chain serialization (expose-gated, depth + cycle guarded)
-// ---------------------------------------------------------------------------
-
 describe('E-2: cause is serialized for exposed errors', () => {
   it('includes a serialized cause on an exposed error', () => {
     const cause = new Error('database offline');
@@ -84,7 +68,6 @@ describe('E-2: cause is serialized for exposed errors', () => {
   it('propagates cause to the native Error so runtime tooling sees the chain', () => {
     const cause = new Error('root');
     const error = new BadRequestError('bad', { cause });
-    // Native Error.cause must be the same reference.
     expect((error as Error).cause).toBe(cause);
   });
 
@@ -114,10 +97,6 @@ describe('E-2: cause is serialized for exposed errors', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// E-6 — immutability of details and validation issues
-// ---------------------------------------------------------------------------
-
 describe('E-6: error details and validation issues are frozen', () => {
   it('freezes details at construction', () => {
     const error = new BadRequestError('x', { details: { field: 'email' } });
@@ -136,10 +115,6 @@ describe('E-6: error details and validation issues are frozen', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// E-5 — correlation / trace identity
-// ---------------------------------------------------------------------------
-
 describe('E-5: errors carry optional correlation identity', () => {
   it('stores requestId/traceId and surfaces them in toJSON when set', () => {
     const error = new BadRequestError('x', { requestId: 'req-1', traceId: 'trace-1' });
@@ -156,10 +131,6 @@ describe('E-5: errors carry optional correlation identity', () => {
     expect('traceId' in json).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// E-7 — deserialization / wire round-trip
-// ---------------------------------------------------------------------------
 
 describe('E-7: HttpError.fromJSON reconstructs across a boundary', () => {
   it('round-trips status, code, message, and details', () => {

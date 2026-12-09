@@ -15,7 +15,7 @@
 | **Package type** | Middleware |
 | **Status** | Stable |
 | **Included in `nextrush`?** | No -- standalone install. It appears only as a `workspace:*` dependency and test import inside the `nextrush` meta package itself; it is not re-exported from `nextrush` or `nextrush/class`. |
-| **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal -- Node, Bun, Deno, Edge (zero `node:` imports) |
 | **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
@@ -571,7 +571,7 @@ JSON and URL-encoded cover the overwhelming majority of API/form traffic, so the
 
 - **Depends on:** [`@nextrush/types`](../../types) -- the `Middleware` type contract, used only by the middleware signatures (types, erased at build).
 - **Often used with:** [`@nextrush/validation`](../validation) -- validate the shape of `ctx.body` once it's parsed.
-- **Usually used next:** [`@nextrush/form-data`](../multipart) -- for the file-upload traffic this package's `bodyParser()` explicitly rejects.
+- **Usually used next:** [`@nextrush/form-data`](../form-data) -- for the file-upload traffic this package's `bodyParser()` explicitly rejects.
 - **Alternative:** none for standard body parsing -- streaming the body directly is the alternative only when buffering the full body in memory isn't acceptable.
 
 ## Architecture

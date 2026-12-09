@@ -1,15 +1,3 @@
-/**
- * @nextrush/adapter-node — the entry point boots before it dispatches.
- *
- * @remarks
- * `createHandler(app)` is the node seam for building a server by hand
- * (`createServer(createHandler(app))`), and it used to snapshot the middleware
- * stack at construction time. Anything boot contributes — the application's own
- * router and extension-registered middleware — was therefore missing, so every
- * declared route answered an empty 200. Driven over a real socket: a boot that
- * never happens is only observable by the client.
- */
-
 import { createApp, type Application } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import type { ExtensionContext } from '@nextrush/types';
@@ -27,7 +15,6 @@ afterEach(async () => {
   }
 });
 
-/** Server built with no explicit `app.ready()`, exactly as a hand-rolled setup would. */
 async function startServer(app: Application): Promise<string> {
   server = createServer(createHandler(app, { timeout: 0 }));
   await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', () => resolve()));
@@ -40,17 +27,14 @@ async function get(base: string, path = '/'): Promise<{ status: number; body: st
   return { status: res.status, body: await res.text() };
 }
 
-/** An application with one declared route and no prior `ready()`. */
 function appWithDeclaredRoute(): { app: Application; ready: ReturnType<typeof vi.spyOn> } {
   const app = createApp({ router: createRouter() });
   app.get('/', (ctx) => {
     ctx.json({ ok: 1 });
   });
-  // Observes the real boot without replacing it.
   return { app, ready: vi.spyOn(app, 'ready') };
 }
 
-/** An application whose only responder comes from an extension — that is, from boot. */
 function appWithBootRoute(): { app: Application; setup: ReturnType<typeof vi.fn> } {
   const app = createApp();
   const setup = vi.fn((ctx: ExtensionContext) => {
@@ -122,7 +106,6 @@ describe('node createHandler without an explicit ready()', () => {
 
     expect((await get(base)).status).toBe(200);
 
-    // A second boot attempt would reject; a steady-state request must not make one.
     vi.spyOn(app, 'ready').mockRejectedValue(new Error('ready() must not be called again'));
 
     expect((await get(base)).status).toBe(200);

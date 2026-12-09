@@ -1,14 +1,3 @@
-/**
- * E2E Conformance Suite - Tier 4: Real-World Application Scenarios
- *
- * Requirements Tested:
- * - TC-4.1: Production API Gateway with Multi-Version Routing (/api, /v1, /v2, /internal)
- * - TC-4.2: Cloudflare Workers Microservice Export Pattern (export default app;)
- * - TC-4.3: Bun High-Performance Edge Service Export Pattern (export default app;)
- * - TC-4.4: Vercel Edge Serverless Function Export Pattern (export default app;)
- * - TC-4.5: Multi-Tenant SaaS Routing Ingress across multiple aliases (/app, /tenant, /workspace)
- */
-
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { Router } from '@nextrush/router';
@@ -25,7 +14,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
   it('TC-4.1: Production API Gateway with Multi-Version Routing (/api, /v1, /v2, /internal)', async () => {
     const app = createApp();
 
-    // 1. Shared V1 Router (legacy & default API) mounted at ['/api', '/v1']
     const v1Router = new Router();
     v1Router.get('/users/:id', (ctx) => {
       return ctx.json({
@@ -36,7 +24,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       });
     });
 
-    // 2. V2 Router (modern API) mounted at ['/v2']
     const v2Router = new Router();
     v2Router.get('/users/:id', (ctx) => {
       return ctx.json({
@@ -47,7 +34,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       });
     });
 
-    // 3. Internal Ops Router mounted at ['/internal', '/_ops'] with API token guard
     const opsRouter = new Router();
     opsRouter.use(async (ctx, next) => {
       const token = ctx.get('x-internal-token');
@@ -66,7 +52,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
     app.route('/v2', v2Router);
     app.route(['/internal', '/_ops'], opsRouter);
 
-    // Verify v1 routes on both /api and /v1
     const resApi = await unwrapResponse(app.fetch(createRequest('/api/users/u-42')));
     expect(resApi.json()).toEqual({
       version: 'v1',
@@ -83,7 +68,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       deprecated: true,
     });
 
-    // Verify v2 route on /v2
     const resV2 = await unwrapResponse(app.fetch(createRequest('/v2/users/u-42')));
     expect(resV2.json()).toEqual({
       version: 'v2',
@@ -92,12 +76,10 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       deprecated: false,
     });
 
-    // Verify internal ops unauthorized
     const resForbidden = await unwrapResponse(app.fetch(createRequest('/internal/stats')));
     expect(resForbidden.status).toBe(403);
     expect(resForbidden.json()).toEqual({ error: 'Forbidden: Internal Ops only' });
 
-    // Verify internal ops authorized on both prefixes
     for (const prefix of ['/internal', '/_ops']) {
       const resAllowed = await unwrapResponse(
         app.fetch(
@@ -112,12 +94,10 @@ describe('Tier 4: Real-World Application Scenarios', () => {
   });
 
   it('TC-4.2: Cloudflare Workers Microservice Export Pattern (export default app;)', async () => {
-    // Standard NextRush Cloudflare Worker app definition
     const app = createUniversalApp({
-      proxy: 1, // Trust Cloudflare edge proxy
+      proxy: 1,
     });
 
-    // Mock KV storage
     const kvStore = new Map<string, string>();
     kvStore.set('session:tok_123', JSON.stringify({ userId: 'usr_abc', role: 'admin' }));
 
@@ -135,7 +115,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
         return;
       }
 
-      // Schedule asynchronous metrics emission
       ctx.waitUntil(
         (async () => {
           metricsFlushed.push(`session_validated_for_${token}_from_${ctx.ip}`);
@@ -145,7 +124,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       ctx.json({ session: JSON.parse(sessionJson), clientIp: ctx.ip });
     });
 
-    // Simulate Cloudflare Workers runtime invocation: export default app;
     const workerModule = { default: app };
 
     const { env, ctx } = createMockCloudflareContext({
@@ -154,7 +132,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       },
     });
 
-    // Request from Cloudflare edge with cf-connecting-ip
     const req = createRequest('/auth/session', {
       headers: {
         authorization: 'Bearer tok_123',
@@ -169,7 +146,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       clientIp: '203.0.113.195',
     });
 
-    // Verify background telemetry flushed via ctx.waitUntil
     await Promise.all(ctx.scheduledPromises);
     expect(metricsFlushed).toEqual([
       'session_validated_for_tok_123_from_203.0.113.195',
@@ -179,7 +155,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
   it('TC-4.3: Bun High-Performance Edge Service Export Pattern (export default app;)', async () => {
     const app = createUniversalApp();
 
-    // High throughput synchronous route
     app.get('/api/lookup/:code', (ctx) => {
       const code = ctx.params.code;
       return ctx.json({
@@ -189,15 +164,12 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       });
     });
 
-    // Emulate export default app; in Bun server
     const bunApp = { default: app };
     const bunServer = createMockBunServer('172.16.0.45');
 
-    // Single synchronous fetch call
     const req = createRequest('/api/lookup/ABC-999');
     const syncRes = bunApp.default.fetch(req, bunServer);
 
-    // Fast-path assertion: must be synchronous Response instance
     expect(syncRes).toBeInstanceOf(Response);
 
     const unwrapped = await unwrapResponse(syncRes);
@@ -217,7 +189,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       const productId = ctx.params.id;
       const country = ctx.get('x-vercel-ip-country') ?? 'US';
 
-      // Revalidate cache in background via ctx.waitUntil
       ctx.waitUntil(
         (async () => {
           cacheRevalidations.push(`revalidated_product_${productId}_country_${country}`);
@@ -232,7 +203,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       });
     });
 
-    // Emulate export default app; on Vercel Edge (req, ctx)
     const vercelHandler = app.fetch;
     const vercelCtx = createMockVercelContext();
 
@@ -262,7 +232,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
     const app = createApp();
     const tenantRouter = new Router();
 
-    // Tenant scoped routes
     tenantRouter.get('/:tenantId/dashboard', (ctx) => {
       const tenantId = ctx.params.tenantId;
       return ctx.json({
@@ -282,12 +251,10 @@ describe('Tier 4: Real-World Application Scenarios', () => {
       });
     });
 
-    // Mount tenant router across 3 ingress alias paths
     app.route(['/app', '/tenant', '/workspace'], tenantRouter);
 
     const aliases = ['/app', '/tenant', '/workspace'];
     for (const alias of aliases) {
-      // 1. GET dashboard
       const getRes = await unwrapResponse(
         app.fetch(createRequest(`${alias}/acme_corp/dashboard`))
       );
@@ -298,7 +265,6 @@ describe('Tier 4: Real-World Application Scenarios', () => {
         features: ['analytics', 'billing'],
       });
 
-      // 2. POST settings
       const postRes = await unwrapResponse(
         app.fetch(
           createRequest(`${alias}/acme_corp/settings`, {

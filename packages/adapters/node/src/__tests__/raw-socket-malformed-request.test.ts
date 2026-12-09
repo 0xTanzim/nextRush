@@ -1,16 +1,3 @@
-/**
- * @nextrush/adapter-node — Raw-socket malformed-request suite (task 8.5,
- * `security-boundaries` capability: "Malformed HTTP requests are covered by
- * a raw-socket suite").
- *
- * Drives a real `net.Socket` directly against a real loopback `serve()`
- * instance — `http.request()` and `fetch()` both normalize away the very
- * malformed states this suite targets (duplicate/conflicting headers,
- * byte-at-a-time transmission), so raw bytes over a raw socket are the only
- * way to observe what Node's own HTTP parser actually does. Every assertion
- * below is against OBSERVED behavior, verified by running each scenario
- * before writing its expectation — none of it is assumed.
- */
 import { createApp } from '@nextrush/core';
 import { connect, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -32,7 +19,6 @@ async function startServer(): Promise<number> {
   return server.port;
 }
 
-/** Open a raw socket, write raw bytes, and collect the response (or a socket error/close). */
 function rawRequest(
   port: number,
   raw: string,
@@ -85,9 +71,6 @@ describe('Raw-socket malformed-request suite (task 8.5)', () => {
 
     const { data, closed } = await rawRequest(port, raw);
 
-    // Observed: Node's own HTTP/1.1 parser rejects this combination before
-    // the framework's handler ever runs — either a 400-class response or an
-    // immediate connection close, never a 200 from the echo handler above.
     const status = statusOf(data);
     if (status !== undefined) {
       expect(status).toBeGreaterThanOrEqual(400);
@@ -140,13 +123,6 @@ describe('Raw-socket malformed-request suite (task 8.5)', () => {
 
     const { data } = await rawRequest(port, raw);
 
-    // Observed (verified by running this scenario before writing this
-    // assertion, not assumed): Node's HTTP/1.1 parser does NOT reject a
-    // duplicated Host header — it dispatches the request normally, using
-    // the first occurrence. This is Node's own parser behavior, not a
-    // NextRush decision; pinning it here means a future Node version that
-    // starts rejecting duplicated Host (as some other servers already do)
-    // is caught as a deliberate, reviewed change rather than a silent one.
     expect(statusOf(data)).toBe(200);
     expect(data).toContain('"ok":true');
   });
@@ -179,7 +155,6 @@ describe('Raw-socket malformed-request suite (task 8.5)', () => {
 
   it('an oversized header block is rejected rather than dispatched (431 or connection close)', async () => {
     const port = await startServer();
-    // Node's default maxHeaderSize is 16KB; well past it forces the parser's own limit.
     const oversizedValue = 'x'.repeat(64 * 1024);
     const raw = `GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Oversized: ${oversizedValue}\r\n\r\n`;
 
@@ -187,7 +162,6 @@ describe('Raw-socket malformed-request suite (task 8.5)', () => {
 
     const status = statusOf(data);
     if (status !== undefined) {
-      // Observed: Node responds 431 Request Header Fields Too Large.
       expect(status).toBe(431);
     } else {
       expect(closed).toBe(true);
@@ -206,11 +180,10 @@ describe('Raw-socket malformed-request suite (task 8.5)', () => {
     const result = await new Promise<{ closed: boolean; elapsedMs: number }>((resolve) => {
       const start = Date.now();
       const socket: Socket = connect({ host: '127.0.0.1', port });
-      const partial = 'GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n'; // deliberately no terminating CRLF
+      const partial = 'GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n';
       socket.on('connect', () => socket.write(partial));
       socket.on('close', () => resolve({ closed: true, elapsedMs: Date.now() - start }));
       socket.on('error', () => resolve({ closed: true, elapsedMs: Date.now() - start }));
-      // Safety net so the test itself cannot hang past a generous ceiling.
       setTimeout(() => {
         socket.destroy();
         resolve({ closed: false, elapsedMs: Date.now() - start });

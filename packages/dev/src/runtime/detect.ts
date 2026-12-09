@@ -1,23 +1,8 @@
 /* eslint-disable nextrush/no-runtime-identity-capability -- the dev CLI's own runtime detection helper; runtime identity is the subject here, not a capability gate */
-/**
- * @nextrush/dev - Runtime Detection
- *
- * Detects the current JavaScript runtime environment.
- * Supports Node.js, Bun, and Deno.
- *
- * @packageDocumentation
- */
-
 import { getDenoGlobal, getBunGlobal } from './runtime-globals.js';
 
-/**
- * Supported runtime environments
- */
 export type Runtime = 'node' | 'bun' | 'deno';
 
-/**
- * Runtime information
- */
 export interface RuntimeInfo {
   runtime: Runtime;
   version: string;
@@ -26,32 +11,18 @@ export interface RuntimeInfo {
   needsSwc: boolean;
 }
 
-/**
- * Detect the current JavaScript runtime
- *
- * Detection order:
- * 1. Bun (has `Bun` global)
- * 2. Deno (has `Deno` global)
- * 3. Node.js (default fallback)
- */
 export function detectRuntime(): Runtime {
-  // Check for Bun
   if (typeof globalThis !== 'undefined' && 'Bun' in globalThis) {
     return 'bun';
   }
 
-  // Check for Deno
   if (typeof globalThis !== 'undefined' && 'Deno' in globalThis) {
     return 'deno';
   }
 
-  // Default to Node.js
   return 'node';
 }
 
-/**
- * Get detailed runtime information
- */
 export function getRuntimeInfo(): RuntimeInfo {
   const runtime = detectRuntime();
 
@@ -60,18 +31,18 @@ export function getRuntimeInfo(): RuntimeInfo {
       return {
         runtime: 'bun',
         version: getBunVersion(),
-        supportsTypeScript: true, // Bun has native TS support
+        supportsTypeScript: true,
         supportsWatch: true,
-        needsSwc: false, // Bun handles decorators natively
+        needsSwc: false,
       };
 
     case 'deno':
       return {
         runtime: 'deno',
         version: getDenoVersion(),
-        supportsTypeScript: true, // Deno has native TS support
+        supportsTypeScript: true,
         supportsWatch: true,
-        needsSwc: false, // Deno handles decorators with config
+        needsSwc: false,
       };
 
     case 'node':
@@ -79,37 +50,25 @@ export function getRuntimeInfo(): RuntimeInfo {
       return {
         runtime: 'node',
         version: getNodeVersion(),
-        supportsTypeScript: false, // Node.js needs transpilation
-        supportsWatch: true, // Node.js 22+ has --watch
-        needsSwc: true, // Need SWC for decorator metadata
+        supportsTypeScript: false,
+        supportsWatch: true,
+        needsSwc: true,
       };
   }
 }
 
-/**
- * Check if current runtime is Node.js
- */
 export function isNode(): boolean {
   return detectRuntime() === 'node';
 }
 
-/**
- * Check if current runtime is Bun
- */
 export function isBun(): boolean {
   return detectRuntime() === 'bun';
 }
 
-/**
- * Check if current runtime is Deno
- */
 export function isDeno(): boolean {
   return detectRuntime() === 'deno';
 }
 
-/**
- * Get the runtime executable name
- */
 export function getRuntimeExecutable(): string {
   const runtime = detectRuntime();
 
@@ -124,7 +83,6 @@ export function getRuntimeExecutable(): string {
   }
 }
 
-// Version helpers
 function getNodeVersion(): string {
   try {
     return process.version.replace('v', '');
@@ -149,9 +107,6 @@ function getDenoVersion(): string {
   }
 }
 
-/**
- * Exit the process in a cross-runtime way
- */
 export function exitProcess(code: number): never {
   const runtime = detectRuntime();
 
@@ -162,9 +117,6 @@ export function exitProcess(code: number): never {
   process.exit(code);
 }
 
-/**
- * Get an environment variable in a cross-runtime way
- */
 export function getEnv(name: string): string | undefined {
   const runtime = detectRuntime();
 
@@ -179,9 +131,6 @@ export function getEnv(name: string): string | undefined {
   return process.env[name];
 }
 
-/**
- * Register a process signal handler in a cross-runtime way
- */
 export function onSignal(signal: string, handler: () => void): void {
   const runtime = detectRuntime();
 

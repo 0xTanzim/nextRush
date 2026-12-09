@@ -1,15 +1,8 @@
-/**
- * @nextrush/adapter-node - Context Tests
- */
-
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NodeContext, createNodeContext } from '../context';
 
-/**
- * Create mock IncomingMessage
- */
 function createMockReq(overrides: Partial<IncomingMessage> = {}): IncomingMessage {
   const socket = new Socket();
   const req = new IncomingMessage(socket);
@@ -21,18 +14,13 @@ function createMockReq(overrides: Partial<IncomingMessage> = {}): IncomingMessag
   return req;
 }
 
-/**
- * Create mock ServerResponse
- */
 function createMockRes(): ServerResponse {
   const socket = new Socket();
   const req = new IncomingMessage(socket);
   const res = new ServerResponse(req);
 
-  // Mock response methods
   vi.spyOn(res, 'setHeader').mockImplementation(() => res);
   vi.spyOn(res, 'end').mockImplementation(() => res);
-  // Mirror writeHead's statusCode side effect so status assertions stay faithful.
   vi.spyOn(res, 'writeHead').mockImplementation((status: number) => {
     res.statusCode = status;
     return res;
@@ -41,7 +29,6 @@ function createMockRes(): ServerResponse {
   return res;
 }
 
-/** The header object the single `writeHead` call received. */
 function writtenHeaders(res: ServerResponse): Record<string, unknown> {
   const calls = vi.mocked(res.writeHead).mock.calls;
   return (calls[0]?.[1] ?? {}) as Record<string, unknown>;
@@ -111,8 +98,6 @@ describe('NodeContext', () => {
       ctx.json({ message: 'hello' });
       ctx.flushResponse();
 
-      // HP-14: Content-Type + Content-Length + status go through a single
-      // writeHead (not two setHeader calls); the body is sent from the flush.
       expect(res.writeHead).toHaveBeenCalledWith(200, {
         'Content-Type': 'application/json',
         'Content-Length': String(Buffer.byteLength('{"message":"hello"}')),
@@ -178,8 +163,6 @@ describe('NodeContext', () => {
     });
 
     it('should send object as JSON', () => {
-      // Objects should be serialized as JSON
-      // Note: This just verifies the code path works, the mock doesn't fully capture internal calls
       expect(() => ctx.send({ data: 'test' })).not.toThrow();
     });
   });
@@ -228,9 +211,6 @@ describe('NodeContext', () => {
 
     it('should set numeric header value', () => {
       ctx.set('Content-Length', 100);
-      // A recorded body derives its own length; without one the explicit value
-      // is flushed unchanged. Header values are strings on the wire, matching
-      // the Web adapters.
       ctx.flushResponse();
 
       expect(writtenHeaders(res)).toMatchObject({ 'Content-Length': '100' });
@@ -470,10 +450,8 @@ describe('runtime detection', () => {
     const res = createMockRes();
     const ctx = new NodeContext(req, res);
 
-    // Runtime should be detected dynamically, not hardcoded
     expect(ctx.runtime).toBeDefined();
     expect(typeof ctx.runtime).toBe('string');
-    // In test environment with Node.js, it should detect 'node'
     expect(['node', 'bun', 'deno', 'edge', 'unknown']).toContain(ctx.runtime);
   });
 
@@ -482,8 +460,6 @@ describe('runtime detection', () => {
     const res = createMockRes();
     const ctx = new NodeContext(req, res);
 
-    // Since we're running in Node.js (via vitest), expect 'node'
-    // Note: If running under Bun, this would be 'bun'
     if (typeof globalThis !== 'undefined' && 'Bun' in globalThis) {
       expect(ctx.runtime).toBe('bun');
     } else {
@@ -500,7 +476,6 @@ describe('runtime detection', () => {
     const res2 = createMockRes();
     const ctx2 = new NodeContext(req2, res2);
 
-    // Runtime detection should be consistent
     expect(ctx1.runtime).toBe(ctx2.runtime);
   });
 
@@ -509,14 +484,12 @@ describe('runtime detection', () => {
     const res = createMockRes();
     const ctx = new NodeContext(req, res);
 
-    // Valid runtime values as defined in @nextrush/types
     const validRuntimes = ['node', 'bun', 'deno', 'edge', 'unknown'];
     expect(validRuntimes).toContain(ctx.runtime);
   });
 });
 
 describe('NodeContext.set — Set-Cookie contract', () => {
-  /** Record headers through `apply`, flush once, and return what `writeHead` got. */
   function flushedHeaders(apply: (ctx: NodeContext) => void): Record<string, unknown> {
     const socket = new Socket();
     const rawReq = new IncomingMessage(socket);

@@ -1,26 +1,11 @@
 import type { FileMap, ProjectOptions } from '../types.js';
 
-/**
- * Governed task-oriented examples (design decision 6).
- *
- * `--example secure-api` scaffolds a task-oriented secure REST API on top of the
- * base starter: a rate-limited, authenticated `secure.routes.ts` with JWT-style
- * bearer validation (no external deps), plus a README section. It composes through
- * the same dependency/template/completion paths as the base starter.
- *
- * The example contract is versioned with the CLI: `supportedStyles`/`supportedRuntimes`
- * declare what this example maintains, and release verification exercises exactly
- * those cells.
- */
-
-/** The maintained runtime/style contract for the secure-api example. */
 export const EXAMPLE_CONTRACT = {
   id: 'secure-api' as const,
   supportedStyles: ['functional', 'class-based', 'full'] as const,
   supportedRuntimes: ['node', 'bun', 'deno'] as const,
 };
 
-/** Returns true when the example is supported for the given options. */
 export function exampleSupported(options: ProjectOptions): boolean {
   if (options.example !== 'secure-api') return false;
   return (
@@ -73,7 +58,6 @@ with the CLI and verified on the same runtime/style matrix as the base starter.
 `;
 }
 
-/** Returns the example files; empty when no example is selected. */
 export function generateExampleFiles(options: ProjectOptions): FileMap {
   const files: FileMap = new Map();
   if (!exampleSupported(options)) return files;
@@ -84,7 +68,6 @@ export function generateExampleFiles(options: ProjectOptions): FileMap {
   return files;
 }
 
-/** The README section for the example, appended by the README generator. */
 export function getExampleReadmeSection(options: ProjectOptions): string {
   return exampleSupported(options) ? secureReadmeSection() : '';
 }

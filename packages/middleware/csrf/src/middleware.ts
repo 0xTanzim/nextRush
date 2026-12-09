@@ -1,22 +1,3 @@
-/**
- * @nextrush/csrf - Middleware
- *
- * Signed Double-Submit Cookie CSRF protection middleware.
- *
- * Pattern (OWASP recommended):
- *   1. Server generates HMAC-signed token → sets cookie (NOT httpOnly)
- *   2. Client reads cookie → sends token back via header/body
- *   3. Server validates: token HMAC is authentic AND cookie matches submitted token
- *
- * Why this is secure:
- *   - Attacker cannot read cross-origin cookies (SameSite + Secure)
- *   - Attacker cannot forge tokens without the HMAC secret
- *   - Session binding prevents cookie injection from subdomains
- *   - Constant-time comparison prevents timing attacks
- *
- * @packageDocumentation
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import {
@@ -28,7 +9,12 @@ import {
   ERRORS,
   XSRF_HEADER,
 } from './constants.js';
-import { constantTimeEqual, generateToken, isValidTokenShape, validateToken } from './token.js';
+import {
+  constantTimeTokenEqual,
+  generateToken,
+  isValidTokenShape,
+  validateToken,
+} from './token.js';
 import type {
   CsrfContext,
   CsrfCookieOptions,
@@ -37,31 +23,41 @@ import type {
   TokenExtractor,
 } from './types.js';
 
-// ============================================================================
-// Cookie Parsing
-// ============================================================================
+
+function isTrimSpace(code: number): boolean {
+  return code === 0x20 || code === 0x09 || code <= 0x1f;
+}
 
 /**
- * Parse a specific cookie value from the Cookie header.
- * Avoids parsing all cookies for performance.
+ * Zero-split single-cookie scanner avoiding array allocation and V8 map transitions.
  */
 function parseCookie(cookieHeader: string, name: string): string | undefined {
-  const prefix = `${name}=`;
-  const cookies = cookieHeader.split(';');
+  const len = cookieHeader.length;
+  const nameLen = name.length;
+  let pos = 0;
 
-  for (const raw of cookies) {
-    const cookie = raw.trimStart();
-    if (cookie.startsWith(prefix)) {
-      return cookie.substring(prefix.length).trim();
+  while (pos < len) {
+    let semi = cookieHeader.indexOf(';', pos);
+    if (semi === -1) semi = len;
+
+    let start = pos;
+    while (start < semi && isTrimSpace(cookieHeader.charCodeAt(start))) start++;
+
+    const eq = start + nameLen;
+    if (eq < semi && cookieHeader.charCodeAt(eq) === 0x3d && cookieHeader.startsWith(name, start)) {
+      let vStart = eq + 1;
+      let vEnd = semi;
+      while (vStart < vEnd && isTrimSpace(cookieHeader.charCodeAt(vStart))) vStart++;
+      while (vEnd > vStart && isTrimSpace(cookieHeader.charCodeAt(vEnd - 1))) vEnd--;
+      return cookieHeader.slice(vStart, vEnd);
     }
+
+    pos = semi + 1;
   }
 
   return undefined;
 }
 
-// ============================================================================
-// Default Token Extractor
-// ============================================================================
 
 /**
  * Default token extraction strategy.
@@ -75,24 +71,19 @@ function parseCookie(cookieHeader: string, name: string): string | undefined {
  * logs, `Referer` headers, and browser history. Applications that need
  * query-string extraction supply an explicit `getTokenFromRequest`.
  */
-const defaultTokenExtractor: TokenExtractor = async (ctx) => {
+function defaultTokenExtractor(ctx: Context): string | undefined | Promise<string | undefined> {
   const headerToken = ctx.get(CSRF_HEADER) ?? ctx.get(XSRF_HEADER);
   if (headerToken) return headerToken;
 
-  // The body may be unread under lazy parsing (RFC-047); reading it here is the
-  // documented explicit consumption, not an implicit one.
-  const body = await ctx.readBody<Record<string, unknown> | undefined>();
-  if (body && typeof body === 'object' && CSRF_FIELD in body) {
-    const val = body[CSRF_FIELD];
-    if (typeof val === 'string') return val;
-  }
+  return ctx.readBody<Record<string, unknown> | undefined>().then((body) => {
+    if (body && typeof body === 'object' && CSRF_FIELD in body) {
+      const val = body[CSRF_FIELD];
+      if (typeof val === 'string') return val;
+    }
+    return undefined;
+  });
+}
 
-  return undefined;
-};
-
-// ============================================================================
-// Origin Check
-// ============================================================================
 
 /**
  * Validate the request's `Origin` against the configured allowlist.
@@ -102,50 +93,59 @@ const defaultTokenExtractor: TokenExtractor = async (ctx) => {
  * reject signal (`cross-site` fails before the allowlist is even consulted);
  * it never grants access on its own. A missing `Origin` fails closed.
  */
-function checkOrigin(ctx: Context, allowedOrigins: string[]): boolean {
+function checkOrigin(ctx: Context, allowedOriginsSet: Set<string>): boolean {
   const fetchSite = ctx.get('sec-fetch-site');
   if (fetchSite === 'cross-site') return false;
 
   const origin = ctx.get('origin');
   if (!origin) return false;
 
-  return allowedOrigins.includes(origin);
+  return allowedOriginsSet.has(origin);
 }
 
-// ============================================================================
-// Path Exclusion
-// ============================================================================
+interface CompiledExcludeMatcher {
+  exact: Set<string>;
+  singleWildcardPrefixes: string[];
+  doubleWildcardPrefixes: string[];
+}
 
-function isPathExcluded(path: string, excludePaths: string[]): boolean {
+function compileExcludePaths(excludePaths: string[]): CompiledExcludeMatcher | undefined {
+  if (excludePaths.length === 0) return undefined;
+  const exact = new Set<string>();
+  const singleWildcardPrefixes: string[] = [];
+  const doubleWildcardPrefixes: string[] = [];
+
   for (const pattern of excludePaths) {
-    if (pattern === path) return true;
-
-    // Single wildcard: /api/webhooks/* matches /api/webhooks/stripe (exactly
-    // one remaining segment) but NOT /api/webhooks/stripe/deep.
     if (pattern.endsWith('/*')) {
-      const prefix = pattern.slice(0, -2);
-      if (path.startsWith(prefix) && path.length > prefix.length && path[prefix.length] === '/') {
-        const remainder = path.slice(prefix.length + 1);
-        if (remainder.length > 0 && !remainder.includes('/')) return true;
-      }
-      continue;
+      singleWildcardPrefixes.push(pattern.slice(0, -2));
+    } else if (pattern.endsWith('/**')) {
+      doubleWildcardPrefixes.push(pattern.slice(0, -3));
+    } else {
+      exact.add(pattern);
     }
+  }
 
-    // Double wildcard: /api/webhooks/** matches any depth.
-    if (pattern.endsWith('/**')) {
-      const prefix = pattern.slice(0, -3);
-      if (path === prefix || (path.startsWith(prefix) && path[prefix.length] === '/')) {
-        return true;
-      }
+  return { exact, singleWildcardPrefixes, doubleWildcardPrefixes };
+}
+
+function isPathExcluded(path: string, matcher: CompiledExcludeMatcher): boolean {
+  if (matcher.exact.has(path)) return true;
+
+  for (const prefix of matcher.singleWildcardPrefixes) {
+    if (path.startsWith(prefix) && path.length > prefix.length && path.charCodeAt(prefix.length) === 0x2f) {
+      if (!path.includes('/', prefix.length + 1)) return true;
+    }
+  }
+
+  for (const prefix of matcher.doubleWildcardPrefixes) {
+    if (path === prefix || (path.startsWith(prefix) && path.charCodeAt(prefix.length) === 0x2f)) {
+      return true;
     }
   }
 
   return false;
 }
 
-// ============================================================================
-// Cookie Serialization
-// ============================================================================
 
 function serializeCookie(name: string, value: string, options: ResolvedCookieOptions): string {
   let cookie = `${name}=${value}`;
@@ -165,9 +165,6 @@ function serializeCookie(name: string, value: string, options: ResolvedCookieOpt
   return cookie;
 }
 
-// ============================================================================
-// Options Resolution
-// ============================================================================
 
 /**
  * Resolved cookie options. `maxAge` stays optional (unlike `Required<CsrfCookieOptions>`)
@@ -182,36 +179,16 @@ interface ResolvedOptions {
   getSessionIdentifier: ((ctx: Context) => string | undefined) | undefined;
   getTokenFromRequest: TokenExtractor;
   ignoredMethods: Set<string>;
-  excludePaths: string[];
+  excludeMatcher: CompiledExcludeMatcher | undefined;
   cookie: ResolvedCookieOptions;
   tokenSize: number;
   onError: (ctx: Context, reason: string) => void | Promise<void>;
   originCheck: boolean;
-  allowedOrigins: string[];
-}
-
-function validateMaxAge(maxAge: number): void {
-  if (!Number.isFinite(maxAge) || maxAge < 0) {
-    throw new Error(`${ERRORS.INVALID_MAX_AGE}${String(maxAge)}`);
-  }
-}
-
-function validateSessionDecision(options: CsrfOptions): void {
-  const hasIdentifier = typeof options.getSessionIdentifier === 'function';
-  const binding: unknown = options.sessionBinding;
-
-  if (binding !== undefined && binding !== 'none') {
-    throw new Error(ERRORS.INVALID_SESSION_BINDING);
-  }
-  if (!hasIdentifier && binding === undefined) {
-    throw new Error(ERRORS.MISSING_SESSION_DECISION);
-  }
+  allowedOriginsSet: Set<string>;
 }
 
 function resolveOptions(options: CsrfOptions): ResolvedOptions {
   const secret = options.secret;
-
-  // Validate secret
   if (!secret) {
     throw new Error(ERRORS.MISSING_SECRET);
   }
@@ -223,7 +200,14 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
 
   const getSecret = typeof secret === 'function' ? secret : () => secret;
 
-  validateSessionDecision(options);
+  const hasIdentifier = typeof options.getSessionIdentifier === 'function';
+  const binding: unknown = options.sessionBinding;
+  if (binding !== undefined && binding !== 'none') {
+    throw new Error(ERRORS.INVALID_SESSION_BINDING);
+  }
+  if (!hasIdentifier && binding === undefined) {
+    throw new Error(ERRORS.MISSING_SESSION_DECISION);
+  }
 
   const originCheck = options.originCheck ?? true;
   const allowedOrigins = options.allowedOrigins ?? [];
@@ -231,11 +215,11 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
     throw new Error(ERRORS.MISSING_ALLOWED_ORIGINS);
   }
 
-  if (options.cookie?.maxAge !== undefined) {
-    validateMaxAge(options.cookie.maxAge);
+  const maxAge = options.cookie?.maxAge;
+  if (maxAge !== undefined && (!Number.isFinite(maxAge) || maxAge < 0)) {
+    throw new Error(`${ERRORS.INVALID_MAX_AGE}${String(maxAge)}`);
   }
 
-  // Resolve cookie options
   const cookieName = options.cookie?.name ?? DEFAULT_COOKIE_NAME;
   const cookieOptions: ResolvedCookieOptions = {
     name: cookieName,
@@ -244,10 +228,9 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
     secure: options.cookie?.secure ?? true,
     httpOnly: options.cookie?.httpOnly ?? false,
     domain: options.cookie?.domain ?? '',
-    maxAge: options.cookie?.maxAge,
+    maxAge,
   };
 
-  // Validate __Host- prefix constraints
   if (cookieName.startsWith('__Host-')) {
     if (!cookieOptions.secure) {
       throw new Error('Cookies with __Host- prefix require secure: true');
@@ -260,12 +243,10 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
     }
   }
 
-  // Resolve ignored methods as Set for O(1) lookup
   const ignoredMethods = new Set(
     (options.ignoredMethods ?? [...DEFAULT_IGNORED_METHODS]).map((m) => m.toUpperCase())
   );
 
-  // Default error handler: 403 Forbidden JSON response
   const defaultOnError = (ctx: Context, reason: string): void => {
     ctx.status = 403;
     ctx.json({ error: 'CSRF validation failed', message: reason });
@@ -276,18 +257,15 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
     getSessionIdentifier: options.getSessionIdentifier,
     getTokenFromRequest: options.getTokenFromRequest ?? defaultTokenExtractor,
     ignoredMethods,
-    excludePaths: options.excludePaths ?? [],
+    excludeMatcher: compileExcludePaths(options.excludePaths ?? []),
     cookie: cookieOptions,
     tokenSize: options.tokenSize ?? DEFAULT_TOKEN_SIZE,
     onError: options.onError ?? defaultOnError,
     originCheck,
-    allowedOrigins,
+    allowedOriginsSet: new Set(allowedOrigins),
   };
 }
 
-// ============================================================================
-// CSRF Middleware Factory
-// ============================================================================
 
 /**
  * Create CSRF protection middleware using the Signed Double-Submit Cookie pattern.
@@ -313,96 +291,102 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
  * });
  * ```
  */
+const UNREAD_COOKIE = Symbol('unread');
+
+class LazyCsrfContext implements CsrfContext {
+  private readonly _ctx: Context;
+  private readonly _resolved: ResolvedOptions;
+  private _cookieToken: string | undefined | typeof UNREAD_COOKIE;
+  private _generated = false;
+
+  constructor(
+    ctx: Context,
+    resolved: ResolvedOptions,
+    preExtractedToken: string | undefined | typeof UNREAD_COOKIE = UNREAD_COOKIE
+  ) {
+    this._ctx = ctx;
+    this._resolved = resolved;
+    this._cookieToken = preExtractedToken;
+  }
+
+  get cookieToken(): string | undefined {
+    if (this._cookieToken === UNREAD_COOKIE) {
+      const hdr = this._ctx.get('cookie');
+      this._cookieToken = hdr ? parseCookie(hdr, this._resolved.cookie.name) : undefined;
+    }
+    return this._cookieToken;
+  }
+
+  async generateToken(): Promise<string> {
+    const resolved = this._resolved;
+    const currentSecret = resolved.getSecret();
+    const sessionId = resolved.getSessionIdentifier?.(this._ctx);
+    const token = await generateToken(currentSecret, sessionId, resolved.tokenSize);
+
+    if (!this._generated) {
+      const cookieValue = serializeCookie(resolved.cookie.name, token, resolved.cookie);
+      this._ctx.set('Set-Cookie', cookieValue);
+      this._generated = true;
+    }
+
+    return token;
+  }
+}
+
+function normalizeMethodFast(raw: string): string {
+  if (
+    raw === 'GET' ||
+    raw === 'POST' ||
+    raw === 'HEAD' ||
+    raw === 'OPTIONS' ||
+    raw === 'TRACE' ||
+    raw === 'QUERY'
+  ) {
+    return raw;
+  }
+  return raw.toUpperCase();
+}
+
+function extractCookieToken(ctx: Context, cookieName: string): string | undefined {
+  const cookieHeader = ctx.get('cookie');
+  return cookieHeader ? parseCookie(cookieHeader, cookieName) : undefined;
+}
+
 export function csrf(options: CsrfOptions): CsrfMiddleware {
   const resolved = resolveOptions(options);
 
-  /**
-   * Create the CSRF context that provides token generation utilities.
-   */
-  function createCsrfContext(ctx: Context, cookieToken: string | undefined): CsrfContext {
-    let generated = false;
-
-    return {
-      get cookieToken() {
-        return cookieToken;
-      },
-
-      async generateToken(): Promise<string> {
-        const currentSecret = resolved.getSecret();
-        const sessionId = resolved.getSessionIdentifier?.(ctx);
-        const token = await generateToken(currentSecret, sessionId, resolved.tokenSize);
-
-        // Set the cookie (only once per request)
-        if (!generated) {
-          const cookieValue = serializeCookie(resolved.cookie.name, token, resolved.cookie);
-          ctx.set('Set-Cookie', cookieValue);
-          generated = true;
-        }
-
-        return token;
-      },
-    };
-  }
-
-  /**
-   * Extract the existing cookie token from the request.
-   */
-  function extractCookieToken(ctx: Context): string | undefined {
-    const cookieHeader = ctx.get('cookie');
-    if (!cookieHeader) return undefined;
-    return parseCookie(cookieHeader, resolved.cookie.name);
-  }
-
-  /**
-   * Protection middleware — validates CSRF tokens on state-changing requests.
-   */
-  const protect: Middleware = async (ctx, next) => {
-    const method = ctx.method.toUpperCase();
-    const cookieToken = extractCookieToken(ctx);
-
-    // Attach csrf utilities to ctx.state regardless of method
-    const state = ctx.state as Record<string, unknown>;
-    state.csrf = createCsrfContext(ctx, cookieToken);
-
-    // Skip validation for safe methods
-    if (resolved.ignoredMethods.has(method)) {
-      return next();
-    }
-
-    // Skip validation for excluded paths
-    if (resolved.excludePaths.length > 0 && isPathExcluded(ctx.path, resolved.excludePaths)) {
-      return next();
-    }
-
-    // Origin check (defense-in-depth)
-    if (resolved.originCheck && !checkOrigin(ctx, resolved.allowedOrigins)) {
+  async function verifyUnsafeRequest(
+    ctx: Context,
+    next: () => Promise<void>
+  ): Promise<void> {
+    if (resolved.originCheck && !checkOrigin(ctx, resolved.allowedOriginsSet)) {
       return resolved.onError(ctx, ERRORS.ORIGIN_MISMATCH);
     }
 
-    // Require cookie token
+    const cookieToken = extractCookieToken(ctx, resolved.cookie.name);
+    (ctx.state as Record<string, unknown>).csrf = new LazyCsrfContext(ctx, resolved, cookieToken);
+
     if (!cookieToken) {
       return resolved.onError(ctx, ERRORS.MISSING_COOKIE);
     }
 
-    // Extract submitted token from header/body
-    const submittedToken = await resolved.getTokenFromRequest(ctx);
+    const rawSubmitted = resolved.getTokenFromRequest(ctx);
+    const submittedToken =
+      rawSubmitted !== null && typeof rawSubmitted === 'object' && 'then' in rawSubmitted
+        ? await rawSubmitted
+        : rawSubmitted;
     if (!submittedToken) {
       return resolved.onError(ctx, ERRORS.MISSING_TOKEN);
     }
 
-    // Structural shape check BEFORE any crypto.subtle call — a malformed
-    // token is rejected at zero cryptographic cost.
     if (!isValidTokenShape(cookieToken) || !isValidTokenShape(submittedToken)) {
       return resolved.onError(ctx, ERRORS.INVALID_TOKEN);
     }
 
-    // Verify tokens match (constant-time comparison)
-    const tokensMatch = await constantTimeEqual(cookieToken, submittedToken);
-    if (!tokensMatch) {
+    if (!constantTimeTokenEqual(cookieToken, submittedToken)) {
       return resolved.onError(ctx, ERRORS.TOKEN_MISMATCH);
     }
 
-    // Validate HMAC signature (proves token authenticity)
     const currentSecret = resolved.getSecret();
     const sessionId = resolved.getSessionIdentifier?.(ctx);
     const isValid = await validateToken(cookieToken, currentSecret, sessionId);
@@ -411,24 +395,26 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
     }
 
     return next();
+  }
+
+  const protect: Middleware = (ctx, next) => {
+    const method = normalizeMethodFast(ctx.method);
+    if (
+      resolved.ignoredMethods.has(method) ||
+      (resolved.excludeMatcher !== undefined && isPathExcluded(ctx.path, resolved.excludeMatcher))
+    ) {
+      (ctx.state as Record<string, unknown>).csrf = new LazyCsrfContext(ctx, resolved);
+      return next();
+    }
+
+    return verifyUnsafeRequest(ctx, next);
   };
 
-  /**
-   * Token provider middleware — attaches `ctx.state.csrf` without enforcing protection.
-   */
-  const tokenProvider: Middleware = async (ctx, next) => {
-    const cookieToken = extractCookieToken(ctx);
-    const state = ctx.state as Record<string, unknown>;
-    state.csrf = createCsrfContext(ctx, cookieToken);
+  const tokenProvider: Middleware = (ctx, next) => {
+    (ctx.state as Record<string, unknown>).csrf = new LazyCsrfContext(ctx, resolved);
     return next();
   };
 
-  /**
-   * Boot-time verdict for `cookie.secure: false` (task 8.1): the CSRF cookie
-   * is the double-submit token itself — serving it without `Secure` lets it
-   * be intercepted or overwritten on a shared/plaintext network. Warns
-   * rather than throws (local plaintext development is a legitimate use).
-   */
   function auditVerdict(): SecurityAuditVerdict {
     if (!resolved.cookie.secure) {
       return {
@@ -442,10 +428,15 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
     return { level: 'ok' };
   }
 
+  Object.defineProperty(protect, 'tokenProvider', {
+    value: tokenProvider,
+    enumerable: true,
+  });
+
   Object.defineProperty(protect, SECURITY_AUDIT, {
     value: auditVerdict,
     enumerable: false,
   });
 
-  return { protect, tokenProvider };
+  return protect as CsrfMiddleware;
 }

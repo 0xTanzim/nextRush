@@ -145,7 +145,6 @@ export async function generateDeclarations(
       declarationArgs.push('--types', typePackage);
     }
 
-    // Run tsc via node:child_process
     const { spawn: nodeSpawn } = await getNodeChildProcess();
 
     await new Promise<void>((resolve, reject) => {

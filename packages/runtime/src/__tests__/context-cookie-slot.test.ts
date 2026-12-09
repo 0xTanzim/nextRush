@@ -1,12 +1,3 @@
-/**
- * @nextrush/runtime — context-basis `ctx.cookies` wiring tests (RFC-034).
- *
- * Every context (the Web base and, via the Node adapter's suite, NodeContext)
- * must construct with the shared uninitialized cookie stub — never
- * `undefined` — and the slot must be reassignable so the middleware can
- * activate it.
- */
-
 import { describe, expect, it } from 'vitest';
 import { CapabilityNotInitializedError } from '@nextrush/errors';
 import { UNINITIALIZED_COOKIES } from '../capabilities';

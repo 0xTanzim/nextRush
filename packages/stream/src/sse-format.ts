@@ -1,9 +1,3 @@
-/**
- * @nextrush/stream - Server-Sent Events wire formatting
- *
- * @packageDocumentation
- */
-
 import type { SSEEvent } from '@nextrush/types';
 
 /**
@@ -24,8 +18,12 @@ import type { SSEEvent } from '@nextrush/types';
  * @returns The event as an SSE wire-format string.
  */
 export function formatSSE(event: SSEEvent): string {
-  let out = '';
+  const data = typeof event.data === 'string' ? event.data : JSON.stringify(event.data);
+  if (event.event === undefined && event.id === undefined && event.retry === undefined) {
+    return formatData(data);
+  }
 
+  let out = '';
   if (event.event !== undefined) {
     out += `event: ${sanitizeField(event.event)}\n`;
   }
@@ -33,22 +31,40 @@ export function formatSSE(event: SSEEvent): string {
     out += `id: ${sanitizeField(event.id)}\n`;
   }
   if (event.retry !== undefined) {
-    out += `retry: ${String(Math.trunc(event.retry))}\n`;
+    const retry = Math.trunc(event.retry);
+    if (Number.isFinite(retry) && retry >= 0) {
+      out += `retry: ${String(retry)}\n`;
+    }
+  }
+  return out + formatData(data);
+}
+
+function formatData(data: string): string {
+  if (!data.includes('\n') && !data.includes('\r')) {
+    return `data: ${data}\n\n`;
   }
 
-  const data = typeof event.data === 'string' ? event.data : JSON.stringify(event.data);
-  // Per SSE spec, each line of the payload is its own `data:` field.
-  // Split on \n; also strip any \r so CRLF sources don't leak a stray \r.
-  for (const line of data.split('\n')) {
-    out += `data: ${line.replace(/\r$/, '')}\n`;
+  let out = '';
+  let start = 0;
+  const len = data.length;
+  for (let i = 0; i < len; i++) {
+    const ch = data.charCodeAt(i);
+    if (ch === 10 || ch === 13) {
+      out += `data: ${data.slice(start, i)}\n`;
+      if (ch === 13 && i + 1 < len && data.charCodeAt(i + 1) === 10) i++;
+      start = i + 1;
+    }
   }
+  return `${out}data: ${data.slice(start)}\n\n`;
+}
 
-  // Blank line terminates the event.
-  out += '\n';
-  return out;
+export function formatSSEComment(text = ''): string {
+  return text.length === 0 ? ': \n\n' : `: ${sanitizeField(text)}\n\n`;
 }
 
 /** Strip CR/LF so a field value cannot inject additional SSE fields or events. */
 function sanitizeField(value: string): string {
-  return value.replace(/[\r\n]/g, '');
+  return !value.includes('\r') && !value.includes('\n')
+    ? value
+    : value.replace(/[\r\n]/g, '');
 }

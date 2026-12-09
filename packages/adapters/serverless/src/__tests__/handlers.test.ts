@@ -1,10 +1,3 @@
-/**
- * Tier-1 per-provider handler tests (spec: serverless-adapter → Tiered public API).
- *
- * These assert the *minimal DX* surface: a normal user deploys with a single
- * `createXHandler(app)` call, no `mappers`, no `provider`, no `EventMapper`.
- */
-
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import {
@@ -15,7 +8,6 @@ import {
   createLambdaHandler,
 } from '../index';
 
-/** Canonical app: echoes the mapped method/path/query so the chain is observable. */
 function echoApp(): ReturnType<typeof createApp> {
   const app = createApp();
   app.use((ctx) => {

@@ -496,9 +496,9 @@ Measurements use the `apps/benchmark/scripts/dev-check` harness on the same mach
 - `docs/RFC/runtime-adapters/040-resource-budgets-and-request-path-footprint.md` — measurement discipline and runtime-scoped budgets.
 - `docs/RFC/runtime-adapters/041-recorded-response-model.md` — the shared Web adapter context this source sits behind.
 - `docs/RFC/runtime-adapters/042-fixed-key-serializer-rejected.md` — the evidence-negative precedent for rejecting an unmeasured optimization.
-- `docs/adr/ADR-0029-runtime-scoped-budgets-deferred-aot.md` — AOT stays deferred.
-- `docs/adr/ADR-0030-recorded-outgoing-response.md` — the response model around the body source.
-- `docs/adr/ADR-0031-web-native-body-read.md` — the terse decision record for this RFC.
+- `docs/adr/runtime-adapters/ADR-0029-runtime-scoped-budgets-deferred-aot.md` — AOT stays deferred.
+- `docs/adr/runtime-adapters/ADR-0030-recorded-outgoing-response.md` — the response model around the body source.
+- `docs/adr/runtime-adapters/ADR-0031-web-native-body-read.md` — the terse decision record for this RFC.
 - `packages/runtime/src/body-source.ts` — `AbstractBodySource.buffer`, `WebBodySource._buffer`.
 - `packages/middleware/body-parser/src/parsers/reader.ts` — `readBody`.
 - `apps/benchmark/scripts/dev-check/` — Bun POST gate and profile entries.

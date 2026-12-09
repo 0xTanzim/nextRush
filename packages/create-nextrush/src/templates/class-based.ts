@@ -2,13 +2,6 @@ import { MIDDLEWARE_IMPORTS, MIDDLEWARE_SETUP } from '../constants.js';
 import type { FileMap, ProjectOptions } from '../types.js';
 import { generateConfig, getRuntimeEntrypointImports, getServerStartLine } from './shared.js';
 
-/**
- * Generates a class-based (decorators + DI + modules) NextRush project.
- *
- * Layout: feature modules co-located under `src/modules/<feature>/`. The root
- * `AppModule` composes feature modules through `@Module({ imports })` — the same
- * composition pattern `registerModule` resolves at boot (nesting, dedupe, cycles).
- */
 export function generateClassBased(options: ProjectOptions): FileMap {
   const files: FileMap = new Map();
 
@@ -56,7 +49,7 @@ function generateEntrypoint(options: ProjectOptions): string {
   }
 
   lines.push('// Wire the root module — registers the whole module graph in one call');
-  lines.push("await registerModule(app, AppModule, { prefix: '/api' });");
+  lines.push("registerModule(app, AppModule, { prefix: '/api' });");
   lines.push('');
   lines.push(serverStartLine);
   lines.push('');
@@ -97,7 +90,12 @@ import { HealthService } from './health.service.js';
 
 @Controller('/health')
 export class HealthController {
-  constructor(private readonly health: HealthService) {}
+  static readonly inject = [HealthService] as const;
+  private readonly health: HealthService;
+
+  constructor(health: HealthService) {
+    this.health = health;
+  }
 
   @Get()
   check() {
@@ -146,7 +144,12 @@ import { TodosService } from './todos.service.js';
 
 @Controller('/todos')
 export class TodosController {
-  constructor(private readonly todos: TodosService) {}
+  static readonly inject = [TodosService] as const;
+  private readonly todos: TodosService;
+
+  constructor(todos: TodosService) {
+    this.todos = todos;
+  }
 
   @Get()
   list(@Query('status') status?: string): Todo[] {
@@ -185,7 +188,12 @@ export interface CreateTodoInput {
 
 @Service()
 export class TodosService {
-  constructor(private readonly repository: TodosRepository) {}
+  static readonly inject = [TodosRepository] as const;
+  private readonly repository: TodosRepository;
+
+  constructor(repository: TodosRepository) {
+    this.repository = repository;
+  }
 
   list(status?: string): Todo[] {
     const todos = this.repository.findAll();

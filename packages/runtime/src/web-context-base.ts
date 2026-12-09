@@ -1,27 +1,14 @@
-/**
- * @nextrush/runtime - Shared Web Context Base (F-08, ADR-0010)
- *
- * @remarks
- * The Bun, Deno, and Edge contexts share the response *state machine*
- * ({@link WebResponseBuilder}) but, before this extraction, triplicated the
- * Context *shell* — field declarations, response-method delegation, the lazy
- * `raw`/`signal`/`triggerTimeout`, the streaming methods, and
- * `get`/`next`/`throw`/`assert` — as ~200 near-identical lines per adapter.
- * This class is that shell, defined once. Each adapter's context extends it
- * and supplies only its platform-specific `ip` (via the constructor) and any
- * extras (Edge's `env`/`waitUntil`/`executionContext`).
- *
- * This is a behavior-preserving extraction: every documented lazy-allocation
- * and identity guarantee (`ctx.raw === ctx.raw`, the `HP-*`/`F-*` hot-path
- * notes) and every cross-adapter behavior pinned by
- * `packages/adapters/conformance` is carried over unchanged.
- *
- * @packageDocumentation
- */
-
 import { HttpError } from '@nextrush/errors';
-import { BODY_READER, OUTGOING_RESPONSE } from '@nextrush/types';
+import {
+  BODY_READER,
+  DISPATCH_SETTLED_SYNC,
+  OUTGOING_RESPONSE,
+  SET_TRUSTED_HEADERS,
+  STREAM_OBSERVER_KEY,
+  TELEMETRY_CONTEXT_KEY,
+} from '@nextrush/types';
 import type {
+  BaseStreamWriter,
   BodyReaderCarrier,
   BodySource,
   ContextState,
@@ -38,224 +25,457 @@ import type {
   ResponseOptions,
   RouteParams,
   Runtime,
+  SSEStreamOptions,
   SSEStreamWriter,
+  StreamOptions,
   StreamRun,
   TextStreamWriter,
 } from '@nextrush/types';
 import { combineAbortSignal, type CombinedAbort } from './request-signal';
-import { requestTargetFromUrl } from './request-target';
+import { getTargetUrl, parseTargetInto, TARGET_SLOT } from './request-target';
 import { UNINITIALIZED_COOKIES } from './capabilities';
-import { createEmptyBodySource } from './body-source';
-import { WebBodySource } from './body-source';
-import { WebResponseBuilder } from './response-builder';
-import { applyResponseHeaders, resolveResponseArgs } from './response-args';
-import { METHODS_WITHOUT_BODY } from './constants';
-import { RequestInputs, type ClientAddress } from './request-inputs';
+import {
+  assertTextWithinUtf8Limit,
+  BodyConsumedError,
+  BodyTooLargeError,
+  createEmptyBodySource,
+  WebBodySource,
+} from './body-source';
+import {
+  commitRecordBody,
+  finishRecordResponse,
+  HTML_CONTENT_TYPE,
+  JSON_CONTENT_TYPE,
+  STATIC_JSON_404_BODY,
+  staticKindInit,
+  TEXT_CONTENT_TYPE,
+  writeRedirectResponse,
+  writeSendResponse,
+} from './response-builder';
+import { assertHeaderSafe, isBodylessResponse } from './header-guards';
+import { isHeaderField, specialHeaderMask } from './outgoing-headers';
+import { OutgoingResponse } from './outgoing-response';
+import { serializeJson } from './serialize-json';
+import { headersToRecord } from './headers';
+import { applyResponseHeaders, assertResponseStatus, resolveResponseArgs } from './response-args';
+export type ClientAddress = string | (() => string);
 import { NULL_PROTO } from './null-proto';
-import { parseQueryString } from './query';
+import { EMPTY_QUERY, parseQueryRange } from './query';
+
+const RES_COMMITTED = 1 << 0;
+const RES_FLUSHED = 1 << 1;
+const RES_BODYLESS_METHOD = 1 << 2;
+const RES_SETTLED_SYNC = 1 << 3;
+const RES_HAS_QUERY = 1 << 4;
+const RES_KIND_SHIFT = 5;
+const RES_KIND_JSON = 1 << RES_KIND_SHIFT;
+const RES_KIND_TEXT = 2 << RES_KIND_SHIFT;
+const RES_KIND_HTML = 3 << RES_KIND_SHIFT;
+const RES_KIND_MASK = 3 << RES_KIND_SHIFT;
+const RES_EAGER_RESPONSE = 1 << 7;
+const RES_ADOPTED_RESPONSE = 1 << 8;
+const RES_BODY_CONSUMED = 1 << 9;
+const RES_FLUSHING = 1 << 10;
+const RES_META_SHIFT = 11;
+const RES_META_MASK = 7 << RES_META_SHIFT;
+const RES_HAS_TELEMETRY = 1 << 14;
+const TRY_SKIP_UNCOMPRESSED = Symbol.for('nr.skipZ');
+const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
+const RAW_SIGNAL_KEY = Symbol.for('nr.rawSignal');
+
+function kindContentType(flags: number): string {
+  const k = (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT;
+  return k === 2 ? TEXT_CONTENT_TYPE : k === 3 ? HTML_CONTENT_TYPE : JSON_CONTENT_TYPE;
+}
 
 /**
- * Shared empty params object — avoids allocation per request (overwritten by
- * router). Built on {@link NULL_PROTO} because it is *read* on every
- * params-less request, where a dictionary-mode miss-read measured 2.2x slower.
+ * Shared empty params object built on {@link NULL_PROTO} to stay in fast-property mode.
  */
 const EMPTY_PARAMS: RouteParams = Object.freeze(Object.create(NULL_PROTO)) as RouteParams;
 
+/**
+ * O(1) fast path for uppercase `'GET'` and `'POST'`; normalizes all other methods.
+ */
+function normalizeMethod(raw: string): HttpMethod {
+  return (raw === 'GET' ? 'GET' : raw === 'POST' ? 'POST' : raw.toUpperCase()) as HttpMethod;
+}
+
 /** Shared resolved promise for `next()` when no dispatch thunk is wired (HP-7). */
-const RESOLVED_NEXT: Promise<void> = Promise.resolve();
+const RESOLVED_NEXT: Promise<void> = /* @__PURE__ */ Promise.resolve();
 
 /** The `{ req, res }` shape every Web adapter's `ctx.raw` returns (`res` is always `undefined`). */
 export type WebRawHttp = RawHttp<Request, undefined>;
 
 /**
- * The streaming/runtime primitives a concrete Web context wires in — the
- * pieces that are genuinely shared logic (`runTextStream`/`runSSEStream`/
- * `runNDJSONStream` from `@nextrush/stream`) but that `@nextrush/runtime`
- * cannot import directly without creating a `runtime` → `stream` dependency
- * edge that inverts the package hierarchy. Each adapter passes its own
- * `@nextrush/stream` imports through once, in its constructor call to `super`.
+ * Streaming primitives wired once by each concrete Web context subclass.
  */
 export interface WebStreamRunners {
-  runTextStream: (ctx: FetchContext, run: StreamRun<TextStreamWriter>) => Promise<void>;
-  runSSEStream: (ctx: FetchContext, run: StreamRun<SSEStreamWriter>) => Promise<void>;
-  runNDJSONStream: (ctx: FetchContext, run: StreamRun<NDJSONStreamWriter>) => Promise<void>;
+  runTextStream: (
+    ctx: FetchContext,
+    run: StreamRun<TextStreamWriter>,
+    options?: StreamOptions
+  ) => Promise<void>;
+  runSSEStream: (
+    ctx: FetchContext,
+    run: StreamRun<SSEStreamWriter>,
+    options?: SSEStreamOptions
+  ) => Promise<void>;
+  runNDJSONStream: (
+    ctx: FetchContext,
+    run: StreamRun<NDJSONStreamWriter>,
+    options?: StreamOptions
+  ) => Promise<void>;
+}
+
+export type WebStreamRunnersOrLoader =
+  | WebStreamRunners
+  | (() => WebStreamRunners | Promise<WebStreamRunners>);
+
+type WebRuntimeMeta = readonly [Runtime, PlatformId | undefined, WebStreamRunnersOrLoader];
+
+let cachedMeta0: WebRuntimeMeta | undefined;
+const extraMetaSlots: WebRuntimeMeta[] = [];
+
+function matchMetaSlot(
+  runtime: Runtime,
+  platform: PlatformId | undefined,
+  streamRunners: WebStreamRunnersOrLoader
+): number {
+  if (
+    cachedMeta0?.[0] === runtime &&
+    cachedMeta0[1] === platform &&
+    cachedMeta0[2] === streamRunners
+  ) {
+    return 1;
+  }
+  if (cachedMeta0 === undefined) {
+    cachedMeta0 = [runtime, platform, streamRunners];
+    return 1;
+  }
+  for (let i = 0; i < extraMetaSlots.length; i++) {
+    const m = extraMetaSlots[i]!;
+    if (m[0] === runtime && m[1] === platform && m[2] === streamRunners) {
+      return i + 2;
+    }
+  }
+  if (extraMetaSlots.length < 6) {
+    extraMetaSlots.push([runtime, platform, streamRunners]);
+    return extraMetaSlots.length + 1;
+  }
+  return 0;
+}
+
+function initMetaSlow(
+  runtime: Runtime,
+  platform: PlatformId | undefined,
+  streamRunners: WebStreamRunnersOrLoader
+): WebContextCold {
+  const cold: WebContextCold = [];
+  cold[11] = [runtime, platform, streamRunners];
+  return cold;
+}
+
+type WebContextCold = [
+  bodySource?: BodySource,
+  inHeaders?: IncomingHeaders,
+  cachedIp?: string,
+  _reservedBodyLen?: number,
+  cookies?: CookieCapability,
+  record?: OutgoingResponse,
+  resStream?: ReadableStream<Uint8Array>,
+  query?: QueryParams,
+  state?: ContextState,
+  abort?: CombinedAbort,
+  raw?: RawHttp,
+  metaOverride?: WebRuntimeMeta,
+  originalPathOverride?: string,
+  fastHeaders?: unknown,
+  telCarrier?: unknown,
+  telStreamObs?: unknown,
+  telCtx?: unknown,
+  ingressMs?: number,
+];
+
+function rejectMapped<T>(err: Error, onReadError: (err: unknown) => never): Promise<T> {
+  return Promise.reject(err).then(undefined, onReadError);
 }
 
 /**
  * Shared Context shell for every Fetch-API adapter (Bun, Deno, Edge).
- *
- * @remarks
- * Subclasses supply the resolved `ip` and `runtime` at construction time (each
- * platform's IP/runtime-detection policy differs and is genuinely adapter-
- * specific — see each adapter's own constructor) and may add platform extras
- * (Edge's `env`/`waitUntil`). Every response method, the lazy `raw`/`signal`,
- * the streaming methods, and `get`/`next`/`throw`/`assert` live here, once.
  */
-export abstract class WebContextBase implements FetchContext {
-  // `declare` on every field the constructor assigns: with
-  // `useDefineForClassFields` (ES2022) a plain `field;` declaration emits a
-  // per-instance define for `undefined` that the constructor immediately
-  // overwrites. A context is built once per request, so those defines are pure
-  // hot-path cost. Initialized fields below keep their initializer.
-  declare readonly method: HttpMethod;
-  declare readonly url: string;
-  declare readonly path: string;
-  /**
-   * Declared here, not added by the router, so dispatch's assignment is a value
-   * write to an existing slot rather than a property addition that transitions
-   * the context's hidden class on every request. Initialized to `path`, which
-   * is the documented value when no router has canonicalized the target.
-   *
-   * @see RFC-029
-   */
-  declare readonly originalPath: string;
-  /**
-   * Backing field for the lazily parsed {@link query}. Declared (not a plain
-   * field) and assigned in the constructor so every context keeps one shape;
-   * `undefined` is the "not parsed yet" sentinel.
-   */
-  declare private _query: QueryParams | undefined;
-  declare readonly runtime: Runtime;
-  declare readonly bodySource: BodySource;
-  /**
-   * The request's declared body length, read from the body source's parsed
-   * `content-length`; `undefined` when the length is unknown (chunked).
-   *
-   * @remarks
-   * Exposed for the runner's settle-window decision: a non-empty declared body
-   * means the dispatch waits on a body read (a macrotask), so the deadline can
-   * be armed immediately. Reading `request.body` for the same answer would
-   * initialise the body stream and cost ~0.8 µs on Bun before the read.
-   */
-  declare readonly bodyLength: number | undefined;
-
-  /**
-   * The lazily resolved request inputs (headers and client address).
-   *
-   * @remarks
-   * Held rather than spread across the context: building the header record walks
-   * every header and resolving the address may call the platform, so both are
-   * resolved on first read (see {@link RequestInputs}).
-   */
-  declare protected readonly _inputs: RequestInputs;
-
-  /**
-   * Named deployment platform, when known (RFC-026).
-   *
-   * @remarks
-   * Defaults to `undefined` — Bun/Deno report no named platform. Edge's
-   * subclass passes a resolved value through {@link protected constructor}'s
-   * `platform` parameter (detected, or explicitly supplied by a serverless
-   * Tier-1 handler); the field lives here, not duplicated per subclass, since
-   * every Web adapter must satisfy the same {@link Context.platform} contract.
-   */
-  declare readonly platform: PlatformId | undefined;
-
-  body: unknown = undefined;
-  params: RouteParams = EMPTY_PARAMS;
-  status = 200;
-  state: ContextState = {};
-  /**
-   * First-class cookie capability (RFC-034). Constructed as the shared
-   * uninitialized stub; the `cookies()` middleware activates it by
-   * reassigning this field to the per-request store. Reassignment is part of
-   * the activation contract, not a hidden-class hazard: the field is declared
-   * here so activation is a value write to an existing slot.
-   */
-  cookies: CookieCapability = UNINITIALIZED_COOKIES;
-
-  private _next: (() => Promise<void>) | null = null;
-  declare private readonly _response: WebResponseBuilder;
-  /** Lazily-created combiner of the request signal and the timeout signal (F-08). */
-  declare private _abort?: CombinedAbort;
-  /** The platform request, held privately so `raw` is built lazily (HP-5-web). */
+export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> implements FetchContext {
+  declare protected _resFlags: number;
   declare protected readonly _req: Request;
-  /** Memoized `{ req, res }` wrapper — built only when `ctx.raw` is read (HP-5-web). */
-  declare private _raw?: WebRawHttp;
-  declare private readonly _streamRunners: WebStreamRunners;
+  declare protected readonly _method: HttpMethod;
+  declare readonly path: string;
+  declare protected _resBody: string | Response | null;
+  declare protected _cold: WebContextCold | undefined;
+  declare status: number;
+  declare protected _contentLength: number;
+  declare params: RouteParams;
+  declare protected _next: (() => Promise<void>) | null;
+  declare body: unknown;
+  declare protected readonly _ipSource: unknown;
 
-  /**
-   * @param request - The platform Web `Request`.
-   * @param ip - The resolved client IP, per the concrete adapter's own policy.
-   * @param runtime - The resolved runtime identifier for this context.
-   * @param streamRunners - The concrete `@nextrush/stream` runner functions
-   *   (passed through by the subclass so this base never imports `@nextrush/stream`
-   *   directly, preserving the package hierarchy).
-   * @param platform - Named deployment platform, when known (RFC-026). Omitted
-   *   by Bun/Deno (always `undefined`); Edge passes its detected or
-   *   explicitly-supplied value.
-   */
   protected constructor(
     request: Request,
-    ip: ClientAddress,
+    ip: unknown,
     runtime: Runtime,
-    streamRunners: WebStreamRunners,
+    streamRunners: WebStreamRunnersOrLoader,
     platform?: PlatformId
   ) {
+    const method = normalizeMethod(request.method);
+    const qStart = parseTargetInto(request.url);
+    const isBodyless =
+      method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
+    let flags = isBodyless ? RES_BODYLESS_METHOD : 0;
+    if (qStart >= 0) flags |= RES_HAS_QUERY;
+    const metaSlot = matchMetaSlot(runtime, platform, streamRunners);
+    flags |= metaSlot << RES_META_SHIFT;
+
+    this._resFlags = flags;
     this._req = request;
-    this._streamRunners = streamRunners;
-    this.method = request.method.toUpperCase() as HttpMethod;
-    this.runtime = runtime;
-    this.platform = platform;
-    this._inputs = new RequestInputs(request, ip);
-
-    // Derive the target by scanning `request.url` instead of parsing it: WHATWG
-    // parsing resolves dot segments (every encoded spelling of one included),
-    // which would resolve a segment before the router could reject it, and it
-    // allocates a `URL` object per request to do that.
-    const target = requestTargetFromUrl(request.url);
-    this.path = target.path;
-    this.originalPath = target.path;
-    this.url = target.search === '' ? target.path : target.path + target.search;
-    this._query = undefined;
-
-    // Create body source
-    const bodySource = METHODS_WITHOUT_BODY.has(this.method)
-      ? createEmptyBodySource()
-      : new WebBodySource(request);
-    this.bodySource = bodySource;
-    this.bodyLength = bodySource.contentLength;
-
-    this._response = new WebResponseBuilder(this.method);
+    this._method = method;
+    this.path = TARGET_SLOT.path;
+    this._resBody = null;
+    this._cold = metaSlot === 0 ? initMetaSlow(runtime, platform, streamRunners) : undefined;
+    this.status = 200;
+    this._contentLength = isBodyless ? 0 : -2;
+    this.params = EMPTY_PARAMS;
+    this._next = null;
+    this.body = undefined;
+    this._ipSource = ip;
   }
 
-  /**
-   * The parsed query bag, materialized on the first read and then memoized.
-   *
-   * @remarks
-   * A query string is optional work: many requests carry one (`?utm=…`,
-   * `?limit=…`) that the handler never reads, and middleware that does read it
-   * (logging, validation) is enabled per app rather than per request. Parsing in
-   * the constructor charged every query-bearing request for a bag it discarded.
-   * The search is located in {@link url} — which already joins path and search —
-   * instead of retaining a second string. A query-less context still resolves to
-   * the shared frozen empty bag on its first read.
-   */
-  get query(): QueryParams {
-    let parsed = this._query;
-    if (parsed === undefined) {
-      const queryMark = this.url.indexOf('?');
-      parsed = parseQueryString(queryMark === -1 ? '' : this.url.slice(queryMark + 1));
-      this._query = parsed;
+  protected _ensureCold(): WebContextCold {
+    return (this._cold ??= []);
+  }
+
+  private _getMeta(): WebRuntimeMeta {
+    const slot = (this._resFlags & RES_META_MASK) >>> RES_META_SHIFT;
+    const meta =
+      slot === 1
+        ? cachedMeta0
+        : slot > 1
+          ? extraMetaSlots[slot - 2]
+          : this._cold?.[11];
+    if (meta === undefined) {
+      throw new Error('uninit');
     }
-    return parsed;
+    return meta;
   }
 
   /**
-   * The resolved client IP, per the concrete adapter's own policy.
-   *
-   * @remarks
-   * A getter (not a plain field) for two reasons: it resolves a lazily-supplied
-   * address on first read and memoizes it (a handler that never reads `ctx.ip`
-   * causes no platform lookup, and two reads cause one), and a subclass can
-   * observe a read without changing the value — see {@link EdgeContext}'s
-   * override, which warns once per context in development when this is `''`
-   * because `trustProxy` is `false` (P2-3). Bun/Deno/Node never see that
-   * override; they always return a real resolved IP here, unchanged in value or
-   * behavior.
+   * Dispatch settled synchronously marker packed into `_resFlags` (`RES_SETTLED_SYNC`)
+   * so steady-state instances pay zero extra Symbol own-property slot or constructor write.
+   * @internal
    */
+  get [DISPATCH_SETTLED_SYNC](): boolean | undefined {
+    return (this._resFlags & RES_SETTLED_SYNC) !== 0 ? true : undefined;
+  }
+
+  set [DISPATCH_SETTLED_SYNC](value: boolean | undefined) {
+    if (value) this._resFlags |= RES_SETTLED_SYNC;
+    else this._resFlags &= ~RES_SETTLED_SYNC;
+  }
+
+  /** @internal */
+  get _telActive(): boolean {
+    return (this._resFlags & RES_HAS_TELEMETRY) !== 0;
+  }
+
+  get [TELEMETRY_CARRIER_KEY](): unknown {
+    return (this._resFlags & RES_HAS_TELEMETRY) !== 0 ? this._cold?.[14] : undefined;
+  }
+
+  set [TELEMETRY_CARRIER_KEY](value: unknown) {
+    this._resFlags |= RES_HAS_TELEMETRY;
+    this._ensureCold()[14] = value;
+  }
+
+  get [STREAM_OBSERVER_KEY](): unknown {
+    return (this._resFlags & RES_HAS_TELEMETRY) !== 0 ? this._cold?.[15] : undefined;
+  }
+
+  set [STREAM_OBSERVER_KEY](value: unknown) {
+    this._resFlags |= RES_HAS_TELEMETRY;
+    this._ensureCold()[15] = value;
+  }
+
+  get [TELEMETRY_CONTEXT_KEY](): unknown {
+    return (this._resFlags & RES_HAS_TELEMETRY) !== 0 ? this._cold?.[16] : undefined;
+  }
+
+  set [TELEMETRY_CONTEXT_KEY](value: unknown) {
+    this._resFlags |= RES_HAS_TELEMETRY;
+    this._ensureCold()[16] = value;
+  }
+
+  get [INGRESS_TIME_KEY](): number | undefined {
+    if ((this._resFlags & RES_HAS_TELEMETRY) === 0) return undefined;
+    const ms = this._cold?.[17];
+    return ms !== undefined && ms >= 0 ? ms : undefined;
+  }
+
+  set [INGRESS_TIME_KEY](value: number | undefined) {
+    this._resFlags |= RES_HAS_TELEMETRY;
+    this._ensureCold()[17] = value;
+  }
+
+  /** @internal */
+  isAbortedWithoutAlloc(): boolean {
+    return this._cold?.[9]?.signal.aborted ?? this._req.signal.aborted;
+  }
+
+  /** @internal */
+  get [RAW_ABORTED_KEY](): boolean {
+    return this.isAbortedWithoutAlloc();
+  }
+
+  /** @internal */
+  get [RAW_SIGNAL_KEY](): AbortSignal | undefined {
+    return this._cold?.[9]?.signal ?? this._req.signal;
+  }
+
+  _peekState(): ContextState | undefined {
+    return this._cold?.[8];
+  }
+
+  /** Readonly HTTP method (Web Standards Fetch `Request.method` semantics). */
+  get method(): HttpMethod {
+    return this._method;
+  }
+
+  /** Active runtime identifier. */
+  get runtime(): Runtime {
+    return this._getMeta()[0];
+  }
+
+  /** Deployment platform identifier when known (RFC-026). */
+  get platform(): PlatformId | undefined {
+    return this._getMeta()[1];
+  }
+
+  /** Cookie store capability (lazy backing slot until activated). */
+  get cookies(): CookieCapability {
+    return this._cold?.[4] ?? UNINITIALIZED_COOKIES;
+  }
+
+  set cookies(value: CookieCapability) {
+    this._ensureCold()[4] = value;
+  }
+
+  get bodySource(): BodySource {
+    const cold = this._ensureCold();
+    const src = cold[0];
+    if (src !== undefined) return src;
+    if ((this._resFlags & RES_BODYLESS_METHOD) !== 0) {
+      return (cold[0] = createEmptyBodySource());
+    }
+    const webSrc = new WebBodySource(this._req);
+    if ((this._resFlags & RES_BODY_CONSUMED) !== 0) webSrc._markConsumed();
+    cold[0] = webSrc;
+    this._contentLength = webSrc.contentLength ?? -1;
+    return webSrc;
+  }
+
+  /**
+   * Direct bounded `request.text()` fast path for `body-parser` JSON reads without
+   * allocating `_cold` or `WebBodySource` on normal `Content-Length <= limit` requests.
+   * @internal
+   */
+  _readTextFastWithin<T>(
+    limit: number,
+    transform: (text: string) => T | PromiseLike<T>,
+    onReadError: (err: unknown) => never
+  ): Promise<T> | undefined {
+    const cold = this._cold;
+    if (cold?.[0] !== undefined || (this._resFlags & RES_BODYLESS_METHOD) !== 0) {
+      return undefined;
+    }
+    if ((this._resFlags & RES_BODY_CONSUMED) !== 0) {
+      return rejectMapped(new BodyConsumedError(), onReadError);
+    }
+    const cl = this.bodyLength;
+    if (cl === undefined) return undefined;
+    if (cl > limit) return rejectMapped(new BodyTooLargeError(limit, cl), onReadError);
+    this._resFlags |= RES_BODY_CONSUMED;
+    return this._req.text().then(
+      (text) => {
+        assertTextWithinUtf8Limit(text, limit, onReadError);
+        return transform(text);
+      },
+      onReadError
+    );
+  }
+
+  get bodyLength(): number | undefined {
+    const cached = this._contentLength;
+    if (cached >= -1) return cached === -1 ? undefined : cached;
+    const raw = this.get('content-length');
+    const parsed = raw ? +raw : -1;
+    const len = Number.isInteger(parsed) && parsed >= 0 ? parsed : -1;
+    this._contentLength = len;
+    return len === -1 ? undefined : len;
+  }
+
+  /** Lazily materialized per-request shared state bag. */
+  get state(): ContextState {
+    const cold = this._ensureCold();
+    return (cold[8] ??= {});
+  }
+
+  set state(value: ContextState) {
+    this._ensureCold()[8] = value;
+  }
+
+  /** Untouched incoming request path prior to router folding. */
+  get originalPath(): string {
+    return this._cold?.[12] ?? this.path;
+  }
+
+  set originalPath(value: string) {
+    this._ensureCold()[12] = value;
+  }
+
+  /** Raw request target (`path` + query string). */
+  get url(): string {
+    return getTargetUrl(this._req.url);
+  }
+
+  /** Parsed query bag, materialized from `this._req.url` on first read when `RES_HAS_QUERY` is set. */
+  get query(): QueryParams {
+    const cached = this._cold?.[7];
+    if (cached !== undefined) return cached;
+    if ((this._resFlags & RES_HAS_QUERY) === 0) return EMPTY_QUERY;
+    const raw = this._req.url;
+    const q = raw.indexOf('?');
+    if (q < 0) return EMPTY_QUERY;
+    const hash = raw.indexOf('#', q + 1);
+    return (this._ensureCold()[7] = parseQueryRange(
+      hash < 0 ? raw : raw.slice(0, hash),
+      q + 1
+    ));
+  }
+
+  /** Resolved client IP, memoized on first read. */
   get ip(): string {
-    return this._inputs.ip;
+    const cached = this._cold?.[2];
+    if (cached !== undefined) return cached;
+    const src = this._ipSource as ClientAddress;
+    return this._setCachedIp(typeof src === 'string' ? src : src());
+  }
+
+  /** @internal */
+  protected _getCachedIp(): string | undefined {
+    return this._cold?.[2];
+  }
+
+  /** @internal */
+  protected _setCachedIp(resolved: string): string {
+    return (this._ensureCold()[2] = resolved);
   }
 
   /**
@@ -266,70 +486,178 @@ export abstract class WebContextBase implements FetchContext {
     this._next = fn;
   }
 
-  // ===========================================================================
-  // Response Methods (delegated to the shared WebResponseBuilder)
-  // ===========================================================================
+  /** @internal */
+  protected _getEagerJsonBody(): string | null {
+    return null;
+  }
+
+  protected _replayFastHeaders(record: OutgoingResponse, bag: unknown): void {
+    (bag as Headers).forEach((value, key) => {
+      record.set(key, value);
+    });
+  }
+
+  protected _ensureRecord(): OutgoingResponse {
+    const cold = this._ensureCold();
+    let record = cold[5];
+    if (record !== undefined) return record;
+
+    record = new OutgoingResponse();
+    const fastHeaders = cold[13];
+    if (fastHeaders !== undefined) {
+      cold[13] = undefined;
+      this._replayFastHeaders(record, fastHeaders);
+    }
+    const flags = this._resFlags;
+    if (
+      (flags & RES_COMMITTED) !== 0 &&
+      ((flags & RES_FLUSHED) === 0 || (flags & RES_EAGER_RESPONSE) !== 0)
+    ) {
+      const eager = (flags & RES_EAGER_RESPONSE) !== 0;
+      record.status = this.status;
+      record.setBody(
+        eager
+          ? this._getEagerJsonBody()
+          : typeof this._resBody === 'string'
+            ? this._resBody
+            : null,
+        eager ? JSON_CONTENT_TYPE : kindContentType(flags)
+      );
+      if (eager) this._resFlags &= ~RES_EAGER_RESPONSE;
+    }
+    if ((flags & (RES_FLUSHING | RES_FLUSHED)) !== 0) {
+      record.enterFlush();
+      if ((flags & RES_FLUSHED) !== 0) record.finishFlush(true);
+    }
+    cold[5] = record;
+    return record;
+  }
+
+  /** @internal */
+  protected _applyStatusOrOptions(
+    statusOrOptions: number | ResponseOptions | undefined,
+    method: 'json' | 'send' | 'html'
+  ): boolean {
+    if (this.responded) return false;
+    if (statusOrOptions === undefined) return true;
+    if (typeof statusOrOptions === 'number') {
+      assertResponseStatus(statusOrOptions, method);
+      this.status = statusOrOptions;
+      return true;
+    }
+    const resolved = resolveResponseArgs(statusOrOptions, this.status, method);
+    applyResponseHeaders(this, resolved.headers);
+    this.status = resolved.status;
+    return true;
+  }
+
+  /** @internal */
+  protected _tryCommitEagerJson(
+    data: unknown,
+    build: (payload: unknown, init: ResponseInit) => Response
+  ): boolean {
+    const cold = this._cold;
+    const status = this.status;
+    if (
+      cold?.[5] !== undefined ||
+      cold?.[13] !== undefined ||
+      (this._resFlags & RES_FLUSHED) !== 0 ||
+      status < 200 ||
+      status === 204 ||
+      status === 304 ||
+      this._method === 'HEAD'
+    ) {
+      return false;
+    }
+    let res: Response;
+    try {
+      res = build(data, staticKindInit(status, 0));
+    } catch {
+      serializeJson(data);
+      throw new TypeError('Response JSON serialization failed');
+    }
+    this._resBody = res;
+    this._resFlags = (this._resFlags & ~RES_KIND_MASK) | RES_COMMITTED | RES_EAGER_RESPONSE;
+    return true;
+  }
+
+  /** @internal */
+  private _commitFastKind(body: string, kindFlag: number): boolean {
+    if (this._cold?.[5] === undefined && (this._resFlags & RES_FLUSHED) === 0) {
+      this._resBody = body;
+      this._resFlags = (this._resFlags & ~(RES_KIND_MASK | RES_EAGER_RESPONSE)) | RES_COMMITTED | kindFlag;
+      return true;
+    }
+    return false;
+  }
+
+  /** @internal */
+  protected _commitJsonFast(data: unknown): void {
+    const serialized = serializeJson(data);
+    if (this._commitFastKind(serialized, RES_KIND_JSON)) return;
+    commitRecordBody(this._ensureRecord(), serialized, JSON_CONTENT_TYPE, this.status);
+  }
 
   json(data: unknown, statusOrOptions?: number | ResponseOptions): void {
-    if (this.responded) return;
+    if (!this._applyStatusOrOptions(statusOrOptions, 'json')) return;
+    this._commitJsonFast(data);
+  }
 
-    // Resolve and validate before writing anything: a rejected status or header
-    // must leave the response uncommitted so the error handler can still answer.
-    const { status, headers } = resolveResponseArgs(statusOrOptions, this.status, 'json');
-    applyResponseHeaders(this, headers);
-    this.status = status;
+  /** @internal Zero-copy passthrough for handler-returned Web `Response`. */
+  _adoptWebResponse(response: Response): boolean {
+    const cold = this._cold;
+    if (
+      this.responded ||
+      cold?.[5] !== undefined ||
+      cold?.[13] !== undefined ||
+      (this._resFlags & RES_FLUSHED) !== 0
+    ) {
+      return false;
+    }
+    this.status = response.status;
+    this._resBody = response;
+    this._resFlags =
+      (this._resFlags & ~RES_KIND_MASK) | RES_COMMITTED | RES_EAGER_RESPONSE | RES_ADOPTED_RESPONSE;
+    return true;
+  }
 
-    this._response.json(data, status);
+  /** @internal Commit pre-encoded default 404 body without object/stringify allocation. */
+  _commitStaticNotFound(): void {
+    if (this._commitFastKind(STATIC_JSON_404_BODY, RES_KIND_JSON)) return;
+    commitRecordBody(this._ensureRecord(), STATIC_JSON_404_BODY, JSON_CONTENT_TYPE, 404);
   }
 
   send(data: ResponseBody, statusOrOptions?: number | ResponseOptions): void {
-    if (this.responded) return;
-
-    const { status, headers } = resolveResponseArgs(statusOrOptions, this.status, 'send');
-    applyResponseHeaders(this, headers);
-    this.status = status;
-
-    this._response.send(data, status);
+    if (!this._applyStatusOrOptions(statusOrOptions, 'send')) return;
+    if (typeof data === 'string' && this._commitFastKind(data, RES_KIND_TEXT)) return;
+    const stream = writeSendResponse(this._method, this._ensureRecord(), data, this.status);
+    if (stream !== undefined) this._ensureCold()[6] = stream;
   }
 
   html(content: string, statusOrOptions?: number | ResponseOptions): void {
-    if (this.responded) return;
-
-    const { status, headers } = resolveResponseArgs(statusOrOptions, this.status, 'html');
-    applyResponseHeaders(this, headers);
-    this.status = status;
-
-    this._response.html(content, status);
+    if (!this._applyStatusOrOptions(statusOrOptions, 'html')) return;
+    if (this._commitFastKind(content, RES_KIND_HTML)) return;
+    commitRecordBody(this._ensureRecord(), content, HTML_CONTENT_TYPE, this.status);
   }
 
   redirect(url: string, status = 302): void {
-    this._response.redirect(url, status);
+    writeRedirectResponse(this._ensureRecord(), url, status);
   }
 
-  // ===========================================================================
-  // Response Streaming (see docs/RFC/request-data/003-stream.md)
-  // ===========================================================================
-
-  /**
-   * Raw platform request/response handles.
-   *
-   * @remarks
-   * HP-5-web: built lazily and memoized — the `{ req, res }` wrapper is
-   * allocated only when a caller reads `ctx.raw`, which almost no handler does.
-   * `res` is always `undefined` on the Web adapters, so the shape and identity
-   * match the previous eager field exactly.
-   */
-  get raw(): WebRawHttp {
-    return (this._raw ??= { req: this._req, res: undefined });
+  /** Raw platform request/response handles, built lazily and memoized. */
+  get raw(): RawHttp<TRawReq, TRawRes> {
+    const cold = this._ensureCold();
+    return (cold[10] ??= { req: this._req, res: undefined }) as RawHttp<TRawReq, TRawRes>;
   }
 
-  /**
-   * Abort signal — combines the platform request signal (client disconnect)
-   * with an adapter-owned controller that fires on request timeout (F-08).
-   */
+  private _ensureAbort(): CombinedAbort {
+    const cold = this._ensureCold();
+    return (cold[9] ??= combineAbortSignal(this._req.signal));
+  }
+
+  /** Abort signal combining the request signal and timeout cancellation (F-08). */
   get signal(): AbortSignal {
-    this._abort ??= combineAbortSignal(this._req.signal);
-    return this._abort.signal;
+    return this._ensureAbort().signal;
   }
 
   /**
@@ -337,126 +665,232 @@ export abstract class WebContextBase implements FetchContext {
    * @internal
    */
   triggerTimeout(reason?: unknown): void {
-    this._abort ??= combineAbortSignal(this._req.signal);
-    this._abort.abort(reason ?? new Error('Request timeout'));
+    this._ensureAbort().abort(reason ?? new Error('Request timeout'));
   }
 
   /** @internal Wire a byte stream as the response body (drained by the runtime). */
   sendStream(source: ReadableStream<Uint8Array>): Promise<void> {
-    this._response.sendStream(source, this.status);
+    const cold = this._ensureCold();
+    const rec = this._ensureRecord();
+    if (!rec.committed) {
+      rec.status = this.status;
+      if (isBodylessResponse(this._method, this.status)) {
+        void source.cancel().catch((): undefined => undefined);
+      } else {
+        cold[6] = source;
+      }
+      rec.commit();
+    }
     return Promise.resolve();
   }
 
-  stream(run: StreamRun<TextStreamWriter>): Promise<void> {
-    return this._streamRunners.runTextStream(this, run);
+  private _stream<W extends BaseStreamWriter>(
+    key: keyof WebStreamRunners,
+    run: StreamRun<W>,
+    options?: StreamOptions
+  ): Promise<void> {
+    const r = this._getMeta()[2];
+    const resolved = typeof r === 'function' ? r() : r;
+    if (typeof (resolved as Promise<WebStreamRunners>).then !== 'function') {
+      const fn = (resolved as WebStreamRunners)[key] as unknown as (
+        c: FetchContext,
+        r: StreamRun<W>,
+        o?: StreamOptions
+      ) => Promise<void>;
+      return options === undefined ? fn(this, run) : fn(this, run, options);
+    }
+    return (resolved as Promise<WebStreamRunners>).then((m) => {
+      const fn = m[key] as unknown as (
+        c: FetchContext,
+        r: StreamRun<W>,
+        o?: StreamOptions
+      ) => Promise<void>;
+      return options === undefined ? fn(this, run) : fn(this, run, options);
+    });
   }
 
-  sse(run: StreamRun<SSEStreamWriter>): Promise<void> {
-    return this._streamRunners.runSSEStream(this, run);
+  stream(run: StreamRun<TextStreamWriter>, options?: StreamOptions): Promise<void> {
+    return this._stream('runTextStream', run, options);
   }
 
-  ndjson(run: StreamRun<NDJSONStreamWriter>): Promise<void> {
-    return this._streamRunners.runNDJSONStream(this, run);
+  sse(run: StreamRun<SSEStreamWriter>, options?: SSEStreamOptions): Promise<void> {
+    return this._stream('runSSEStream', run, options);
   }
 
-  /** Incoming request headers, as a record — built on first read (see {@link RequestInputs}). */
+  ndjson(run: StreamRun<NDJSONStreamWriter>, options?: StreamOptions): Promise<void> {
+    return this._stream('runNDJSONStream', run, options);
+  }
+
+  /** Incoming request headers, as a record — built on first read. */
   get headers(): IncomingHeaders {
-    return this._inputs.headers;
+    const cold = this._ensureCold();
+    return (cold[1] ??= headersToRecord(this._req.headers));
   }
 
-  // ===========================================================================
-  // Header Helpers
-  // ===========================================================================
+  [SET_TRUSTED_HEADERS](
+    names: readonly string[],
+    values: readonly string[],
+    mask = -1,
+    tpl?: unknown
+  ): void {
+    const cold = this._ensureCold();
+    const rec = cold[5];
+    if (rec !== undefined) {
+      for (let i = 0; i < names.length; i++) rec.set(names[i]!, values[i]!);
+      return;
+    }
+    this._setFastBatch(cold, names, values, mask, tpl);
+  }
+
+  protected _setFastBatch(
+    cold: unknown[],
+    names: readonly string[],
+    values: readonly string[],
+    _mask: number,
+    _tpl: unknown
+  ): void {
+    for (let i = 0; i < names.length; i++) this._setFastHeader(cold, names[i]!, values[i]!);
+  }
+
+  protected _setFastHeader(cold: unknown[], field: string, str: string): void {
+    ((cold[13] ??= new Headers()) as Headers).set(field, str);
+  }
 
   set(field: string, value: string | number | string[]): void {
-    this._response.set(field, value);
+    const cold = this._cold;
+    if (cold?.[5] !== undefined || typeof value !== 'string' || specialHeaderMask(field) !== 0) {
+      this._ensureRecord().set(field, value);
+      return;
+    }
+    assertHeaderSafe(field, value);
+    this._setFastHeader(cold ?? this._ensureCold(), field, value);
   }
 
-  /** Read one incoming header; never builds the record (see {@link RequestInputs}). */
+  /** Read one incoming header directly unless the record was already materialized. */
   get(field: string): string | undefined {
-    return this._inputs.get(field);
+    const record = this._cold?.[1];
+    if (record === undefined) {
+      const headers = this._req.headers;
+      if (isHeaderField(field, 'set-cookie', 0x73)) {
+        const getSetCookie = (headers as { getSetCookie?: () => string[] }).getSetCookie;
+        if (typeof getSetCookie === 'function') return getSetCookie.call(headers)[0];
+      }
+      return headers.get(field) ?? undefined;
+    }
+    const value = record[field.toLowerCase()];
+    return Array.isArray(value) ? value[0] : value;
   }
 
-  // ===========================================================================
-  // Request Body
-  // ===========================================================================
-
-  /**
-   * Read the request body, parsing it once and caching the result (RFC-047).
-   *
-   * @remarks
-   * Delegates to the reader a body parser installed in lazy mode; with eager
-   * parsing (the default) the body is already parsed, so this resolves from it
-   * without touching the body source.
-   *
-   * The slot is only present on contexts a lazy parser claimed, so an eager
-   * request allocates nothing and keeps the context's existing shape.
-   */
   readBody<T = unknown>(): Promise<T> {
     const reader = (this as BodyReaderCarrier)[BODY_READER];
     if (reader === undefined) return Promise.resolve(this.body as T);
     return reader.read<T>();
   }
 
-  // ===========================================================================
-  // Middleware
-  // ===========================================================================
-
-  /**
-   * Advance the middleware chain.
-   *
-   * @remarks
-   * HP-7 trim: forwards the composer's dispatch thunk directly instead of
-   * wrapping it in an extra `async` frame. The thunk always returns a promise
-   * and never throws synchronously (the composer converts sync throws to
-   * `Promise.reject`), so ordering, rejection propagation, and the
-   * `Promise<void>` contract are preserved. Unwired → a cached resolved promise.
-   */
   next(): Promise<void> {
     return this._next ? this._next() : RESOLVED_NEXT;
   }
-
-  // ===========================================================================
-  // Error Helpers
-  // ===========================================================================
 
   throw(status: number, message?: string): never {
     throw new HttpError(status, message);
   }
 
   assert(condition: unknown, status: number, message?: string): asserts condition {
-    if (!condition) {
-      throw new HttpError(status, message);
-    }
+    if (!condition) this.throw(status, message);
   }
-
-  // ===========================================================================
-  // Response Building
-  // ===========================================================================
 
   /** Whether a response has been committed. */
   get responded(): boolean {
-    return this._response.responded;
+    const rec = this._cold?.[5];
+    return rec !== undefined ? rec.committed : (this._resFlags & RES_COMMITTED) !== 0;
+  }
+
+  /** @internal */
+  [TRY_SKIP_UNCOMPRESSED](threshold: number): boolean {
+    return (
+      this._cold?.[5] === undefined &&
+      (this._resFlags & RES_COMMITTED) !== 0 &&
+      typeof this._resBody === 'string' &&
+      this._resBody.length * 3 < threshold
+    );
   }
 
   /**
-   * The response the adapter will flush, for middleware that runs after the
-   * handler and rewrites it (compression, timer).
-   *
-   * @internal Carries no semver guarantee and is not part of the documented
-   * `Context` surface; {@link OUTGOING_RESPONSE} is the only key.
+   * @internal
    */
   get [OUTGOING_RESPONSE](): OutgoingResponseHandle {
-    return this._response.record;
+    return this._ensureRecord();
   }
 
   /** Mark the response as committed (for streaming scenarios). */
   markResponded(): void {
-    this._response.markResponded();
+    this._ensureRecord().commit();
+  }
+
+  private _sealResponse(flags: number, built: Response): Response {
+    this._resFlags = flags | RES_FLUSHED;
+    this._resBody = built;
+    return built;
+  }
+
+  protected _mergeFastHeaders(merged: Headers, fastHeaders: unknown): void {
+    (fastHeaders as Headers).forEach((value, key) => {
+      merged.set(key, value);
+    });
+  }
+
+  protected _buildFastResponse(
+    bodyStr: string | null,
+    status: number,
+    contentType: string,
+    fastHeaders: unknown
+  ): Response {
+    const h = fastHeaders as Headers;
+    h.set('content-type', contentType);
+    return new Response(bodyStr, { status, headers: h });
   }
 
   /** Build the Web `Response` accumulated by the context. */
   getResponse(): Response {
-    return this._response.getResponse(this.status);
+    const flags = this._resFlags;
+    if ((flags & RES_FLUSHED) !== 0 && typeof this._resBody !== 'string' && this._resBody !== null) {
+      return this._resBody;
+    }
+
+    const cold = this._cold;
+    if (
+      cold?.[5] === undefined &&
+      (flags & RES_COMMITTED) !== 0 &&
+      !isBodylessResponse(this._method, this.status)
+    ) {
+      const status = this.status;
+      const fastHeaders = cold?.[13];
+      if ((flags & RES_EAGER_RESPONSE) !== 0 && fastHeaders === undefined) {
+        return this._sealResponse(flags, this._resBody as Response);
+      }
+      if ((flags & RES_ADOPTED_RESPONSE) !== 0 && fastHeaders !== undefined) {
+        const adopted = this._resBody as Response;
+        const merged = new Headers(adopted.headers);
+        this._mergeFastHeaders(merged, fastHeaders);
+        return this._sealResponse(flags, new Response(adopted.body, { status, headers: merged }));
+      }
+      const bodyStr =
+        (flags & RES_EAGER_RESPONSE) !== 0 ? this._getEagerJsonBody() : (this._resBody as string | null);
+      if (fastHeaders === undefined) {
+        return this._sealResponse(
+          flags,
+          new Response(bodyStr, staticKindInit(status, (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT))
+        );
+      }
+      return this._sealResponse(
+        flags,
+        this._buildFastResponse(bodyStr, status, kindContentType(flags), fastHeaders)
+      );
+    }
+
+    const guaranteed = this._ensureRecord();
+    const built = finishRecordResponse(this._method, this.status, guaranteed, cold?.[6]);
+    if (guaranteed.flushed) this._resBody = built;
+    return built;
   }
 }

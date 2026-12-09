@@ -1,14 +1,3 @@
-/**
- * @nextrush/cookies - Final coverage closure (task 6.10 gate)
- *
- * Closes the last uncovered branches: non-string/empty inputs to the
- * ValidationResult-returning `isValidPath`/`isPublicSuffix`/`isValidDomain`
- * helpers, the backslash-encoding path check, oversized name/value length
- * checks in `validateCookieName`/`validateCookieValue`, and the
- * `unsignCookie` expiry/legacy branches in `signing.ts` not already
- * exercised by `signing-context-bound.test.ts`.
- */
-
 import { describe, expect, it } from 'vitest';
 import { isValidPath } from '../path-validation.js';
 import { isPublicSuffix, isValidDomain } from '../domain-validation.js';
@@ -86,16 +75,11 @@ describe('validateCookieName / validateCookieValue length boundaries', () => {
 
 describe('unsignCookie expiry and rejection branches not covered elsewhere', () => {
   it('returns undefined for a value with no recognizable format at all', async () => {
-    // Fails splitNewFormat's lastSep <= 0 guard, and acceptLegacySignatures
-    // is off by default, so this exercises the final fall-through path.
     await expect(unsignCookie('session', 'not-a-signed-value', 'secret')).resolves.toBeUndefined();
   });
 
   it('rejects a tampered signature without throwing', async () => {
     const signed = await signCookie('session', 'value', 'secret');
-    // Tamper the signature portion from the beginning rather than the final character:
-    // the 43rd base64url character in a 32-byte HMAC has 2 unused padding bits which
-    // atob() ignores when only the lowest bit changes.
     const lastDot = signed.lastIndexOf('.');
     const sig = signed.slice(lastDot + 1);
     const tamperedSig = (sig[0] === 'a' ? 'b' : 'a') + sig.slice(1);

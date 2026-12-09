@@ -1,14 +1,3 @@
-/**
- * @nextrush/runtime — the shared Web runner, in isolation.
- *
- * @remarks
- * The adapters' suites drive this through their own handlers, but they consume the
- * package's built `dist`, so those runs never appear in this package's coverage and
- * a change here can regress the adapters without a failing test in this repository
- * location. These tests exercise the runner directly against a fake application and
- * a fake context, one behaviour per case.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@nextrush/types';
 import {
@@ -20,7 +9,6 @@ import {
 import type { WebRunnerApp } from '../web-runner';
 import { WebResponseBuilder } from '../response-builder';
 
-/** A context that records what the runner asked of it. */
 class FakeContext {
   readonly method = 'GET' as const;
   readonly path = '/';
@@ -55,7 +43,6 @@ class FakeContext {
   }
 }
 
-/** A structural application: only what the runner needs, with call counters. */
 class FakeApp implements WebRunnerApp<(ctx: TestCtx) => Promise<void>> {
   isReady = false;
   isProduction = true;
@@ -89,10 +76,6 @@ class FakeApp implements WebRunnerApp<(ctx: TestCtx) => Promise<void>> {
   }
 }
 
-/**
- * A context backed by the real response builder, so a runner test observes the
- * actual materialisation instead of a fake's shortcut.
- */
 class BuilderContext {
   readonly method = 'GET' as const;
   readonly path = '/';
@@ -147,12 +130,10 @@ function runnerFor(
 
 describe('SETTLE_TURNS', () => {
   it('is the one shared settle-turn bound', () => {
-    expect(SETTLE_TURNS).toBe(4);
+    expect(SETTLE_TURNS).toBe(12);
   });
 
   it('skips the window for a dispatch that carries a body', () => {
-    // A body read is a macrotask, so the window cannot keep it off the deadline
-    // path; it only adds turns. A bodyless dispatch keeps the window.
     expect(settleTurnsFor(true)).toBe(0);
     expect(settleTurnsFor(false)).toBe(SETTLE_TURNS);
   });
@@ -183,10 +164,6 @@ describe('createWebRunner', () => {
   });
 
   it('carries a header a middleware writes after the handler committed the response', async () => {
-    // A middleware wraps a handler: the handler commits, then the middleware's
-    // post-`next()` work writes a header. The materialised Response must carry
-    // it — this is the behaviour the recorded model exists to guarantee on every
-    // adapter, and the Web family must keep it.
     const app = new FakeApp(async (ctx) => {
       const handler = async (): Promise<void> => {
         ctx.json({ ok: true });
@@ -278,7 +255,7 @@ describe('createWebRunner', () => {
 
   it('answers 504, cancels the context, and names the timeout where a source is declared', async () => {
     const app = new FakeApp(
-      () => new Promise<void>(() => undefined) // never settles
+      () => new Promise<void>(() => undefined)
     );
 
     let ctx: TestCtx | undefined;
@@ -298,12 +275,8 @@ describe('createWebRunner', () => {
 
   it('delivers a response the handler committed before the timeout fired, instead of a 504', async () => {
     const app = new FakeApp(async (ctx) => {
-      // Commit after a microtask, so the runner's synchronous "already settled"
-      // check does not apply and a timer really is armed for this request.
       await Promise.resolve();
       ctx.json({ ok: true });
-      // Outlives the 5ms timeout: the response is already committed when the
-      // timer fires, so the 504 must not replace it.
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
 
@@ -318,16 +291,10 @@ describe('createWebRunner', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    // A timer was armed, and firing it cancelled the still-running handler.
     expect(ctx?.timeoutTriggered).toBe(1);
   });
 
   it('cuts off a handler that committed its response and then outlived the timeout', async () => {
-    // Commitment is not settlement. The response is already produced, so the
-    // committed body is delivered instead of a 504 — but the wait is bounded by
-    // the deadline, and the still-running handler is cancelled cooperatively.
-    // Awaiting this chain without a bound would hold the connection open for as
-    // long as the handler runs (or forever, if it never settles).
     const app = new FakeApp(async (ctx) => {
       ctx.json({ ok: true });
       await new Promise((resolve) => setTimeout(resolve, 200));
@@ -346,7 +313,6 @@ describe('createWebRunner', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    // Delivered at the deadline, not when the handler finally finished.
     expect(elapsed).toBeLessThan(100);
     expect(ctx?.timeoutTriggered).toBe(1);
   });
@@ -368,9 +334,6 @@ describe('createWebRunner', () => {
     }
 
     expect(response?.status).toBe(504);
-    // The deadline is served by the runner's shared scheduler, so the count is
-    // not one-per-request: a platform that fires its timer a fraction early
-    // makes the scheduler re-arm for the remaining time.
     expect(armed).toBeGreaterThanOrEqual(1);
   });
 

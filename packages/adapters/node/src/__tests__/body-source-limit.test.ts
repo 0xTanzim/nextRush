@@ -1,12 +1,3 @@
-/**
- * @nextrush/adapter-node — NodeBodySource.buffer(limit) enforcement (BP-A / RFC 017)
- *
- * The caller-supplied per-read limit takes precedence over the construction-time
- * limit for BOTH the Content-Length pre-check and the incremental streaming check,
- * so a body-parser's configured limit is enforced at read time. Passing no argument
- * preserves the construction-time behavior exactly.
- */
-
 import { BodyTooLargeError } from '@nextrush/runtime';
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
@@ -27,17 +18,15 @@ function makeReq(chunks: string[], headers: Record<string, string> = {}): Incomi
 describe('NodeBodySource.buffer(limit) — caller limit precedence (BP-A)', () => {
   it('rejects on a Content-Length over the caller limit, before reading', async () => {
     const req = makeReq(['x'.repeat(200)], { 'content-length': '200' });
-    const source = new NodeBodySource(req); // construction default = 1 MB
+    const source = new NodeBodySource(req);
     await expect(source.buffer(50)).rejects.toBeInstanceOf(BodyTooLargeError);
-    expect(req.listenerCount('data')).toBe(0); // pre-check threw synchronously
+    expect(req.listenerCount('data')).toBe(0);
   });
 
   it('rejects mid-stream over the caller limit (no Content-Length), without a socket reset (BP-K)', async () => {
-    const req = makeReq(['x'.repeat(30), 'y'.repeat(30)]); // 60 bytes, chunked
-    const source = new NodeBodySource(req); // default 1 MB
+    const req = makeReq(['x'.repeat(30), 'y'.repeat(30)]);
+    const source = new NodeBodySource(req);
     await expect(source.buffer(40)).rejects.toBeInstanceOf(BodyTooLargeError);
-    // BP-K: the stream is NOT destroyed (an immediate destroy raced the 413 response);
-    // consumption stops via listener detach + pause so the response can flush cleanly.
     expect(req.destroyed).toBe(false);
     expect(req.listenerCount('data')).toBe(0);
   });
@@ -51,9 +40,9 @@ describe('NodeBodySource.buffer(limit) — caller limit precedence (BP-A)', () =
   });
 
   it('honors a caller limit HIGHER than the construction default', async () => {
-    const req = makeReq(['z'.repeat(50)]); // 50 bytes, chunked
-    const source = new NodeBodySource(req, { limit: 10 }); // low construction limit
-    const buf = await source.buffer(100); // caller limit overrides the low default
+    const req = makeReq(['z'.repeat(50)]);
+    const source = new NodeBodySource(req, { limit: 10 });
+    const buf = await source.buffer(100);
     expect(buf.length).toBe(50);
   });
 

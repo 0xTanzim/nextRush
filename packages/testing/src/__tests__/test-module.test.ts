@@ -1,13 +1,8 @@
-import 'reflect-metadata';
-import { describe, it, expect, beforeEach } from 'vitest';
-import { Controller, Get, Service, UseGuard, inject } from '@nextrush/class';
-import { CanActivate } from '@nextrush/di';
+import { describe, it, expect } from 'vitest';
+import { Body, Controller, Get, Post, Query, Service, UseGuard, Validate, inject } from '@nextrush/class';
+import { CanActivate, createToken } from '@nextrush/di';
 import type { GuardContext } from '@nextrush/class';
 import { createTestModule } from '../index.js';
-
-// ============================================================================
-// Test Services & Controllers
-// ============================================================================
 
 @Service()
 class UserService {
@@ -64,10 +59,6 @@ class ProtectedController {
   }
 }
 
-// ============================================================================
-// Tests
-// ============================================================================
-
 describe('TestModule', () => {
   describe('(a) get() resolves a provider from the isolated container', () => {
     it('should resolve a service from the container', async () => {
@@ -92,7 +83,7 @@ describe('TestModule', () => {
       };
 
       const testModule = createTestModule({
-        providers: [UserService],
+        providers: [UserService, RequestIdService],
         controllers: [UserController],
       })
         .override(UserService)
@@ -100,13 +91,10 @@ describe('TestModule', () => {
 
       const ref = await testModule.compile();
 
-      // get() should return the fake
       const service = ref.get<typeof fakeUserService>(UserService);
       expect(service.getUser('1')).toEqual({ id: '1', name: 'Bob (Fake)' });
 
-      // controller should also receive the fake
       const response = await ref.request('GET', '/users/123');
-      // The controller calls getUser('123'), which comes from the route params
       expect(response.body).toEqual({ id: '123', name: 'Bob (Fake)' });
 
       await ref.close();
@@ -120,7 +108,7 @@ describe('TestModule', () => {
       }
 
       const testModule = createTestModule({
-        providers: [UserService],
+        providers: [UserService, RequestIdService],
         controllers: [UserController],
       })
         .override(UserService)
@@ -136,7 +124,7 @@ describe('TestModule', () => {
 
     it('should override a service with a factory', async () => {
       const testModule = createTestModule({
-        providers: [UserService],
+        providers: [UserService, RequestIdService],
         controllers: [UserController],
       })
         .override(UserService)
@@ -215,7 +203,6 @@ describe('TestModule', () => {
       const service1 = ref1.get<UserService>(UserService);
       const service2 = ref2.get<UserService>(UserService);
 
-      // They should be different instances (different containers)
       expect(service1).not.toBe(service2);
 
       await ref1.close();
@@ -249,7 +236,7 @@ describe('TestModule', () => {
       counter1.increment();
 
       expect(counter1.count).toBe(2);
-      expect(counter2.count).toBe(0); // Isolated, not affected by module1
+      expect(counter2.count).toBe(0);
 
       await ref1.close();
       await ref2.close();
@@ -259,7 +246,7 @@ describe('TestModule', () => {
   describe('(e) a request-scoped service is fresh per request() call', () => {
     it('should create a fresh instance per request', async () => {
       const testModule = createTestModule({
-        providers: [RequestIdService],
+        providers: [UserService, RequestIdService],
         controllers: [UserController],
       });
 
@@ -268,7 +255,6 @@ describe('TestModule', () => {
       const response1 = await ref.request('GET', '/users/info');
       const response2 = await ref.request('GET', '/users/info');
 
-      // Each request gets a fresh RequestIdService instance
       const body1 = response1.body as { requestId: number };
       const body2 = response2.body as { requestId: number };
 
@@ -297,7 +283,6 @@ describe('TestModule', () => {
 
       expect(service.getValue()).toBe('test');
 
-      // close should not throw
       await expect(ref.close()).resolves.toBeUndefined();
     });
   });
@@ -346,6 +331,93 @@ describe('TestModule', () => {
       expect(s1.getValue()).toBe('fake1');
       expect(s2.getValue()).toBe('fake2');
 
+      await ref.close();
+    });
+  });
+
+  describe('(g) production-parity app.fetch(), singleton identity (C-3), and POST/query/validation (C-2)', () => {
+    it('shares exact singleton identity between ref.get() and controller and validates real HTTP requests', async () => {
+      @Service()
+      class CounterSvc {
+        hits = 0;
+      }
+
+      const nameSchema = {
+        '~standard': {
+          version: 1 as const,
+          vendor: 'test',
+          validate: (val: unknown) => {
+            const obj = val as Record<string, unknown> | null;
+            if (!obj || typeof obj.name !== 'string') {
+              return { issues: [{ message: 'name must be string' }] };
+            }
+            return { value: { name: obj.name.trim() } };
+          },
+        },
+      };
+
+      @Controller('/parity')
+      class ParityController {
+        static readonly inject = [CounterSvc] as const;
+        constructor(private readonly counter: CounterSvc) {}
+
+        @Post('/items')
+        @Validate(nameSchema)
+        create(@Body() body: { name: string }, @Query('tag') tag?: string) {
+          this.counter.hits++;
+          return { name: body.name, tag: tag ?? null, hits: this.counter.hits };
+        }
+      }
+
+      const ref = await createTestModule({
+        providers: [CounterSvc],
+        controllers: [ParityController],
+      }).compile();
+
+      const singleton = ref.get(CounterSvc);
+      const ok = await ref.request('POST', '/parity/items', { name: '  nextrush  ' }, {
+        query: { tag: 'v4' },
+      });
+      expect(ok.status).toBe(200);
+      expect(ok.body).toEqual({ name: 'nextrush', tag: 'v4', hits: 1 });
+      expect(singleton.hits).toBe(1);
+
+      const bad = await ref.request('POST', '/parity/items', { name: 123 });
+      expect(bad.status).toBe(400);
+
+      await ref.close();
+    });
+
+    it('supports flat ModuleProviderInput (useValue, useClass, useFactory) and createToken()', async () => {
+      const CONFIG_TOKEN = createToken<{ env: string }>('TEST_CONFIG');
+      const GREETER_TOKEN = createToken<string>('TEST_GREETER');
+
+      @Controller('/flat')
+      class FlatController {
+        static readonly inject = [GREETER_TOKEN] as const;
+        constructor(private readonly greeting: string) {}
+
+        @Get('/hello')
+        hello() {
+          return { greeting: this.greeting };
+        }
+      }
+
+      const ref = await createTestModule({
+        providers: [
+          { provide: CONFIG_TOKEN, useValue: { env: 'staging' } },
+          {
+            provide: GREETER_TOKEN,
+            useFactory: (cfg: { env: string }) => `hello:${cfg.env}`,
+            inject: [CONFIG_TOKEN],
+          },
+        ],
+        controllers: [FlatController],
+      }).compile();
+
+      const res = await ref.request<{ greeting: string }>('GET', '/flat/hello');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ greeting: 'hello:staging' });
       await ref.close();
     });
   });

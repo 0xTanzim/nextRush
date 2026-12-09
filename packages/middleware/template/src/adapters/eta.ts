@@ -1,13 +1,3 @@
-/**
- * Eta Template Adapter
- *
- * Adapter for the Eta template engine - a fast, lightweight alternative to EJS.
- * Requires: npm install eta
- *
- * @packageDocumentation
- * @module @nextrush/template/adapters/eta
- */
-
 import { extname } from 'node:path';
 import type {
     AdapterConfig,
@@ -140,7 +130,6 @@ export function createEtaAdapter(config: EtaConfig = {}): TemplateAdapter {
     },
 
     clearCache(): void {
-      // Recreate Eta instance to clear cache
       eta = null;
     },
   };

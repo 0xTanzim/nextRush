@@ -1,37 +1,73 @@
-/**
- * @nextrush/core - Router Prefix Mount
- *
- * Builds the middleware that mounts a router at a path prefix, rewriting
- * `ctx.path` for the duration of the sub-router and restoring it afterward.
- * Extracted from `Application.route()` (audit C-5).
- *
- * @packageDocumentation
- */
+import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
+import type { Routable } from './application-types';
+import { rejectSyncError } from './middleware-fastpaths';
 
-import type { Context, Middleware } from '@nextrush/types';
+const SLASH_CHAR_CODE = 0x2f;
 
-const SLASH_CHAR_CODE = 0x2f; // '/'.charCodeAt(0)
-
-/** @internal Symbol keys for mount state — avoids polluting the user's ctx.state namespace */
 const ORIGINAL_PATH = Symbol.for('nextrush.originalPath');
 const ROUTE_PREFIX = Symbol.for('nextrush.routePrefix');
 
-/**
- * Test whether `currentPath` falls under `normalizedPrefix`, delegating to
- * the mounted router's own `matchesMountPrefix` when it implements one
- * (RFC-029, task 3.8) so the mount boundary uses the SAME case-folding and
- * structural normalization the router's own dispatch does — never a rule of
- * its own. A `Routable` with no such method (e.g. a minimal test double)
- * falls back to the literal, case-sensitive prefix + boundary check this
- * function previously did inline.
- */
+function restoreMountedPath(
+  ctx: Context,
+  currentPath: string,
+  state: Record<symbol, unknown>,
+  outerOriginal: unknown,
+  outerPrefix: unknown
+): void {
+  (ctx as { path: string }).path = currentPath;
+  state[ORIGINAL_PATH] = outerOriginal;
+  state[ROUTE_PREFIX] = outerPrefix;
+}
+
+async function awaitMountedRouter(
+  pending: PromiseLike<void>,
+  ctx: Context,
+  currentPath: string,
+  state: Record<symbol, unknown>,
+  outerOriginal: unknown,
+  outerPrefix: unknown
+): Promise<void> {
+  try {
+    await pending;
+  } finally {
+    restoreMountedPath(ctx, currentPath, state, outerOriginal, outerPrefix);
+  }
+}
+
+function reenterMount(
+  ctx: Context,
+  adjustedPath: string,
+  currentPath: string,
+  normalizedPrefix: string,
+  state: Record<symbol, unknown>
+): void {
+  (ctx as { path: string }).path = adjustedPath;
+  state[ORIGINAL_PATH] = currentPath;
+  state[ROUTE_PREFIX] = normalizedPrefix;
+}
+
+async function awaitAndReenter(
+  pending: PromiseLike<void>,
+  ctx: Context,
+  adjustedPath: string,
+  currentPath: string,
+  normalizedPrefix: string,
+  state: Record<symbol, unknown>
+): Promise<void> {
+  await pending;
+  reenterMount(ctx, adjustedPath, currentPath, normalizedPrefix, state);
+}
+
 function resolveMountedPath(
   currentPath: string,
   normalizedPrefix: string,
-  matchesMountPrefix?: (path: string, prefix: string) => string | undefined
+  routableOrMatcher?: Routable | ((path: string, prefix: string) => string | undefined)
 ): string | undefined {
-  if (matchesMountPrefix) {
-    return matchesMountPrefix(currentPath, normalizedPrefix);
+  if (typeof routableOrMatcher === 'function') {
+    return routableOrMatcher(currentPath, normalizedPrefix);
+  }
+  if (routableOrMatcher?.matchesMountPrefix !== undefined) {
+    return routableOrMatcher.matchesMountPrefix(currentPath, normalizedPrefix);
   }
 
   const prefixLen = normalizedPrefix.length;
@@ -43,52 +79,123 @@ function resolveMountedPath(
   return currentPath.slice(prefixLen) || '/';
 }
 
-/**
- * Create a middleware that mounts `routerMiddleware` at `normalizedPrefix`.
- *
- * @remarks
- * On a matching request it strips the prefix from `ctx.path`, runs the mounted
- * middleware, and restores the original path in a `finally` — including across
- * the downstream `next()` boundary, so middleware after the mount sees the
- * original path. Callers pass an already-normalized prefix (leading `/`, no
- * trailing `/`).
- *
- * @param normalizedPrefix - The mount prefix (e.g. `/api/users`).
- * @param routerMiddleware - The mounted router's `routes()` middleware.
- * @param matchesMountPrefix - The mounted router's own prefix test, when it
- *   implements {@link import('./application').Routable.matchesMountPrefix} —
- *   see {@link resolveMountedPath}.
- */
+export function normalizeMountPrefix(path: string): string {
+  let n = path.includes('//') ? path.replace(/\/+/g, '/') : path;
+  let end = n.length;
+  while (end > 1 && n.charCodeAt(end - 1) === SLASH_CHAR_CODE) end--;
+  if (end !== n.length) n = n.slice(0, end);
+  return n.length === 0 || n.charCodeAt(0) !== SLASH_CHAR_CODE ? '/' + n : n;
+}
+
 export function createPrefixMount(
   normalizedPrefix: string,
   routerMiddleware: Middleware,
-  matchesMountPrefix?: (path: string, prefix: string) => string | undefined
+  routableOrMatcher?: Routable | ((path: string, prefix: string) => string | undefined)
 ): Middleware {
-  return async (ctx: Context, next): Promise<void> => {
+  return (ctx: Context, next): Promise<void> => {
     const currentPath = ctx.path;
+    const adjustedPath = resolveMountedPath(currentPath, normalizedPrefix, routableOrMatcher);
+    if (adjustedPath === undefined) return next();
 
-    const adjustedPath = resolveMountedPath(currentPath, normalizedPrefix, matchesMountPrefix);
-    if (adjustedPath === undefined) {
-      return next();
-    }
-
-    // Direct path manipulation (no Proxy - fast!)
     (ctx as { path: string }).path = adjustedPath;
+    const state = ctx.state as Record<symbol, unknown>;
+    const outerOriginal = state[ORIGINAL_PATH];
+    const outerPrefix = state[ROUTE_PREFIX];
+    state[ORIGINAL_PATH] = currentPath;
+    state[ROUTE_PREFIX] = normalizedPrefix;
 
-    // Store original for recovery (Symbol keys avoid ctx.state pollution)
-    (ctx.state as Record<symbol, unknown>)[ORIGINAL_PATH] = currentPath;
-    (ctx.state as Record<symbol, unknown>)[ROUTE_PREFIX] = normalizedPrefix;
+    const restoreNext = (): Promise<void> => {
+      (ctx as { path: string }).path = currentPath;
+      state[ORIGINAL_PATH] = outerOriginal;
+      state[ROUTE_PREFIX] = outerPrefix;
+      const nextRes = next() as unknown;
+      if (nextRes === RESOLVED_PROMISE || nextRes === undefined) {
+        reenterMount(ctx, adjustedPath, currentPath, normalizedPrefix, state);
+        return RESOLVED_PROMISE;
+      }
+      return awaitAndReenter(
+        nextRes as PromiseLike<void>,
+        ctx,
+        adjustedPath,
+        currentPath,
+        normalizedPrefix,
+        state
+      );
+    };
 
     try {
-      await routerMiddleware(ctx, async () => {
-        (ctx as { path: string }).path = currentPath;
-        await next();
-        (ctx as { path: string }).path = adjustedPath;
-      });
-    } finally {
-      (ctx as { path: string }).path = currentPath;
-      (ctx.state as Record<symbol, unknown>)[ORIGINAL_PATH] = undefined;
-      (ctx.state as Record<symbol, unknown>)[ROUTE_PREFIX] = undefined;
+      const res = routerMiddleware(ctx, restoreNext) as unknown;
+      if (res === RESOLVED_PROMISE || res === undefined) {
+        restoreMountedPath(ctx, currentPath, state, outerOriginal, outerPrefix);
+        return RESOLVED_PROMISE;
+      }
+      return awaitMountedRouter(
+        res as PromiseLike<void>,
+        ctx,
+        currentPath,
+        state,
+        outerOriginal,
+        outerPrefix
+      );
+    } catch (err: unknown) {
+      restoreMountedPath(ctx, currentPath, state, outerOriginal, outerPrefix);
+      return rejectSyncError(err);
     }
   };
+}
+
+function assertValidPrefix(p: unknown, nonStringMsg: string): string {
+  if (typeof p !== 'string') {
+    throw new TypeError(`${nonStringMsg}, received ${p === null ? 'null' : typeof p}`);
+  }
+  if (p.length === 0) {
+    throw new TypeError('Route path prefix must be a non-empty string');
+  }
+  return p;
+}
+
+export function mountRouterToStack(
+  middlewareStack: Middleware[],
+  path: string | readonly string[],
+  router: Routable
+): Middleware | undefined {
+  if (typeof (router as unknown as { routes?: unknown } | null | undefined)?.routes !== 'function') {
+    throw new TypeError('app.route() requires a router with a routes() method');
+  }
+
+  let rootMount: Middleware | undefined;
+
+  if (Array.isArray(path)) {
+    if (path.length === 0) {
+      throw new Error('app.route() requires at least one path prefix when an array is provided');
+    }
+    const prefixes = new Set<string>();
+    for (const p of path as readonly unknown[]) {
+      prefixes.add(normalizeMountPrefix(assertValidPrefix(p, 'Route path prefix must be a string')));
+    }
+    for (const normalized of prefixes) {
+      rootMount = mountSinglePrefix(middlewareStack, normalized, router) ?? rootMount;
+    }
+    return rootMount;
+  }
+
+  return mountSinglePrefix(
+    middlewareStack,
+    normalizeMountPrefix(assertValidPrefix(path, 'Route path prefix must be a string or array of strings')),
+    router
+  );
+}
+
+function mountSinglePrefix(
+  middlewareStack: Middleware[],
+  normalizedPrefix: string,
+  router: Routable
+): Middleware | undefined {
+  const routerMiddleware = router.routes();
+  if (normalizedPrefix === '/') {
+    middlewareStack.push(routerMiddleware);
+    return routerMiddleware;
+  }
+  middlewareStack.push(createPrefixMount(normalizedPrefix, routerMiddleware, router));
+  return undefined;
 }

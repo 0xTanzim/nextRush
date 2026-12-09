@@ -1,0 +1,72 @@
+{
+  "name": "@nextrush/profiler",
+  "version": "1.0.0",
+  "description": "Multi-runtime CPU/heap profiler, memory leak watchdog, and guarded profile endpoint for NextRush",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "workerd": {
+        "types": "./dist/edge.d.ts",
+        "import": "./dist/edge.js"
+      },
+      "edge-light": {
+        "types": "./dist/edge.d.ts",
+        "import": "./dist/edge.js"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "typecheck": "bun check --no-script",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "clean": "rm -rf dist .turbo"
+  },
+  "dependencies": {
+    "@nextrush/runtime": "workspace:^",
+    "@nextrush/types": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:node",
+    "tsdown": "catalog:tooling",
+    "vitest": "catalog:testing"
+  },
+  "keywords": [
+    "nextrush",
+    "profiler",
+    "cpuprofile",
+    "heap",
+    "memory-leak",
+    "watchdog",
+    "observability"
+  ],
+  "author": {
+    "name": "Tanzim Hossain",
+    "email": "tanzimhossain2@gmail.com",
+    "url": "https://github.com/0xTanzim"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/0xTanzim/nextRush/tree/main/packages/profiler#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xTanzim/nextRush.git",
+    "directory": "packages/profiler"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "sideEffects": false
+}

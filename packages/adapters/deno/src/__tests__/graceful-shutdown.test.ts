@@ -1,22 +1,3 @@
-/**
- * @nextrush/adapter-deno — F-06 (ADR-0010): opt-in signal-wired graceful shutdown.
- *
- * Mirrors `bun/src/__tests__/graceful-shutdown.test.ts`: proves `gracefulShutdown`
- * wires `SIGTERM`/`SIGINT` to the SAME drain `close()` already performs (abort the
- * server's `AbortController`, race `server.shutdown()` against `shutdownTimeout`,
- * then `app.close()`) — installing no handler by default, and never leaking the
- * handler past one `serve()`/`close()` cycle.
- *
- * `Deno.serve` does not exist under vitest/Node (this package's other adapter
- * tests exercise `createHandler` directly for that reason). `serve()` itself —
- * the signal-wiring/drain logic under test here — needs a running "server", so
- * this file installs a minimal `globalThis.Deno.serve` stub that behaves like a
- * real HTTP server closely enough to exercise `serve()`'s actual drain/signal
- * code (not a mock of the behavior under test: the stub only replaces the
- * network transport, and `serve()`'s own `drainAndClose`/signal-wiring runs for
- * real). Real-Deno proof of the adapter lives in `deno-runner/`.
- */
-
 import { createApp } from '@nextrush/core';
 import { createServer, type Server as NodeHttpServer } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -37,18 +18,11 @@ interface StubDenoServeInit {
   onError?: (error: unknown) => Response | Promise<Response>;
 }
 
-/** Monotonic counter for deterministic test ports (avoids the async node:http `listen()` vs. Deno's synchronous-bind timing gap under `port: 0`). Seeded from the current time so repeated test runs in the same process don't collide on a port a prior run's OS-level TIME_WAIT socket still holds. */
 let stubPortCounter = 37000 + (Date.now() % 4000);
 function nextStubPort(): number {
   return stubPortCounter++;
 }
 
-/**
- * Retry a `fetch` a few times to absorb the small window between `Deno.serve()`
- * returning (synchronous in real Deno) and the stub's underlying `node:http`
- * `listen()` actually completing (asynchronous in Node) — a real connection is
- * still made; this only tolerates the stub's timing, not the adapter's.
- */
 async function fetchWithRetry(url: string, attempts = 20): Promise<Response> {
   let lastError: unknown;
   for (let i = 0; i < attempts; i++) {
@@ -62,12 +36,6 @@ async function fetchWithRetry(url: string, attempts = 20): Promise<Response> {
   throw lastError;
 }
 
-/**
- * Minimal `Deno.serve` stand-in backed by a real `node:http` server, so a real
- * TCP connection carries requests to the adapter's real handler — only the
- * underlying transport is Node's HTTP server instead of Deno's, which is the
- * one piece `serve()` itself cannot provide under vitest.
- */
 function installDenoServeStub(): { restore: () => void } {
   const g = globalThis as { Deno?: { serve: (init: StubDenoServeInit) => StubDenoServer } };
   const previous = g.Deno;
@@ -88,10 +56,6 @@ function installDenoServeStub(): { restore: () => void } {
           .then(async (response) => {
             res.statusCode = response.status;
             response.headers.forEach((v, k) => res.setHeader(k, v));
-            // Force `Connection: close` so `server.close()` (called by both the
-            // abort listener and `shutdown()`) resolves once this response
-            // flushes, instead of waiting out an HTTP/1.1 keep-alive socket that
-            // only the stub's test client would otherwise linger on.
             res.setHeader('Connection', 'close');
             const text = await response.text();
             res.end(text);
@@ -215,9 +179,6 @@ describe('F-06: Deno serve() — gracefulShutdown option', () => {
     expect(listenerCount('SIGTERM')).toBe(beforeTerm + 1);
 
     const inFlight = fetchWithRetry(`http://127.0.0.1:${String(server.port)}/`);
-    // Deterministically wait for the handler to actually start (not a fixed
-    // timeout guess, which is a real flake source under concurrent test load
-    // — the request may not have reached the handler yet).
     await handlerStartedPromise;
 
     process.emit('SIGTERM');

@@ -97,14 +97,15 @@ See [Routing](/docs/concepts/routing) and [Internals: Router](/docs/architecture
 
 ## Dependency Injection (DI)
 
-The pattern where a class declares its dependencies as constructor parameters and a container
-(`@nextrush/di`, wrapping `tsyringe`) supplies them at resolution time, instead of the class
-constructing its own dependencies. NextRush's DI supports three lifecycle **scopes**:
+The pattern where a class declares its dependencies via `static readonly inject` or `@inject()`
+and a container (`@nextrush/di`, using zero-reflection WeakMap metadata and boot-compiled slot
+thunks) supplies them at resolution time, instead of the class constructing its own dependencies.
+NextRush's DI supports three lifecycle **scopes**:
 
 - **singleton** (default) — one shared instance for the app's lifetime.
 - **transient** — a fresh instance every time it's resolved.
-- **request** — one instance per HTTP request, shared within that request, backed by a
-  per-request child container.
+- **request** — one instance per HTTP request, shared within that request (or use `nextrush/cls` /
+  `@nextrush/cls` for request-local context without bubbling DI scopes).
 
 See [Dependency Injection](/docs/concepts/dependency-injection).
 

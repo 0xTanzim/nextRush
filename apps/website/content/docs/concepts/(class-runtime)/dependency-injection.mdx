@@ -1,6 +1,6 @@
 ---
 title: Dependency Injection
-description: How NextRush resolves a class's constructor dependencies for you, and what singleton, transient, and request scope each guarantee about instance lifetime.
+description: How NextRush resolves a class's constructor dependencies with zero reflection, and what singleton, transient, and request scope each guarantee about instance lifetime.
 keywords: [class, concepts, dependency, injection, nextrush, runtime]
 ---
 
@@ -46,7 +46,7 @@ Wiring is not one-time setup — it is paid on every class you add, and every co
 
 ## The solution
 
-NextRush wraps [tsyringe](https://github.com/microsoft/tsyringe) in a small container (`@nextrush/di`, re-exported from `nextrush/class`). You declare what a class needs as constructor parameters and mark the class with `@Service()`. At resolution time the container reads each parameter's type, resolves it recursively, and constructs your class with the results. You describe *what* a class depends on; the container works out *how* to build it — and a **scope** decides how long each resolved instance lives.
+NextRush provides its own zero-dependency, boot-compiled DI container (`@nextrush/di`, re-exported from `nextrush/class`) with zero reflection required. You declare what a class needs via `static readonly inject = [...] as const` (or `@inject(Token)`) and mark the class with `@Service()`. At boot time, `container.compile()` validates the entire graph, computes each route's lowest-cost allocation plan, and wires constructor dependencies without `tsyringe`, `reflect-metadata`, or `emitDecoratorMetadata`. You describe *what* a class depends on; the container works out *how* to build it — and a **scope** decides how long each resolved instance lives.
 
 ## Core idea
 
@@ -84,7 +84,7 @@ Notice that nothing is built at decoration time — the only branch that matters
 The smallest useful graph is a controller that needs a service that needs a repository. Mark each class, declare the dependency as a constructor parameter, and register the controller — the container assembles the whole chain:
 
 ```ts title="app.ts"
-import { createApp, listen } from 'nextrush';
+import { createApp, serve } from 'nextrush';
 import { Service, Controller, Get, registerControllers } from 'nextrush/class';
 
 @Service() // singleton by default
@@ -96,6 +96,7 @@ class UserRepository {
 
 @Service()
 class UserService {
+  static readonly inject = [UserRepository] as const;
   constructor(private repo: UserRepository) {} // declared, not constructed
 
   getUsers() {
@@ -105,6 +106,7 @@ class UserService {
 
 @Controller('/users')
 class UserController {
+  static readonly inject = [UserService] as const;
   constructor(private users: UserService) {} // injected by the container
 
   @Get()
@@ -114,11 +116,11 @@ class UserController {
 }
 
 const app = createApp();
-await registerControllers(app, { controllers: [UserController] });
-listen(app, 8080);
+registerControllers(app, [UserController]);
+serve(app, { port: 8080 });
 ```
 
-Not one class writes `new`. `registerControllers()` resolves `UserController` from the container, which reads its constructor's `UserService` type and resolves that first, which in turn resolves `UserRepository` — the whole chain is built from constructor parameter types. `registerModule()` wires the same graph the same way, and either is the path a class-based app uses instead of calling `container.resolve()` by hand.
+Not one class writes `new`. `registerControllers()` compiles the container graph and resolves `UserController`, reading `UserController.inject` to resolve `UserService` first, which in turn reads `UserService.inject` to resolve `UserRepository`. `registerModule()` wires the same graph the same way, and either is the path a class-based app uses instead of calling `container.resolve()` by hand.
 
 ## How it works
 
@@ -134,6 +136,7 @@ class RequestId {
 
 @Service() // declared singleton — but see below
 class AuditLogger {
+  static readonly inject = [RequestId] as const;
   constructor(private requestId: RequestId) {}
 
   log(message: string) {
@@ -143,6 +146,7 @@ class AuditLogger {
 
 @Controller('/orders')
 class OrderController {
+  static readonly inject = [AuditLogger] as const;
   constructor(private audit: AuditLogger) {}
 
   @Get()
@@ -154,13 +158,15 @@ class OrderController {
 
 **Observation** — `AuditLogger` declares no scope, so on its own it would be a singleton. Yet each request sees a fresh `RequestId`, and `OrderController` is resolved fresh per request too — even though neither class is marked `request`.
 
-**Explanation** — NextRush computes each class's **effective** scope by walking its constructor dependency graph. A class is effectively request-scoped if it declares `scope: 'request'` *or* anything it transitively depends on does. So `AuditLogger` bubbles to request-effective through `RequestId`, and `OrderController` bubbles through `AuditLogger`. For an effectively request-scoped controller, the runtime resolves it from a fresh `container.createChild()` on each request: request-scoped dependencies are built once per child and shared within that request, while true singletons still resolve from the parent and stay shared. Without this bubbling, a singleton `AuditLogger` would capture one `RequestId` forever and stamp every request with the same stale value. The deeper mechanics live in the [DI internals](/docs/architecture/di-internals) — a concept teaches the model, not the machinery.
+**Explanation** — NextRush computes each class's **effective** scope by walking its dependency graph at boot. A class is effectively request-scoped if it declares `scope: 'request'` *or* anything it transitively depends on does. So `AuditLogger` bubbles to request-effective through `RequestId`, and `OrderController` bubbles through `AuditLogger`. For an effectively request-scoped controller, the runtime allocates a compact per-request slot array (`RequestScope`) on each request: request-scoped dependencies are built once per request and shared within it, while true singletons stay cached on the root container. Without this bubbling, a singleton `AuditLogger` would capture one `RequestId` forever and stamp every request with the same stale value. If you want per-request metadata like `requestId` or `tenantId` in singletons without request-scope bubbling, use [`@nextrush/cls`](/docs/concepts/cls) instead.
 
-<Callout type="warn" title="DI needs decorator metadata at compile time">
-  The container reads constructor parameter types from `design:paramtypes`, which TypeScript emits
-  only with `emitDecoratorMetadata` enabled. Many fast bundlers (esbuild, tsx, plain swc) skip that
-  emission, and resolution then fails with `undefined` constructor arguments. Build class-based apps
-  with `nextrush dev` / `nextrush build`, which compile with the metadata DI depends on.
+<Callout type="info" title="Zero-reflection dependency metadata">
+  NextRush stores decorator metadata in internal `WeakMap`s and `Symbol`s — no `reflect-metadata`
+  or `emitDecoratorMetadata` is required. Declare dependencies with
+  `static readonly inject = [DepA, DepB] as const` (works in bare `tsx`, `esbuild`, Bun, Deno,
+  and Node native type stripping) or `@inject(DepA)` parameter decorators. If a class has
+  constructor parameters (`Ctor.length > 0`) without metadata, boot fails loudly with
+  `MissingDependencyMetadataError` instead of silently injecting `undefined`.
 </Callout>
 
 ## Typical use cases
@@ -218,9 +224,9 @@ DI decides *how long an instance and its state live*, which makes scope a correc
 **Why constructor injection with explicit scopes** — it makes a class's dependencies visible in its signature and its lifetime a declaration rather than an accident of where `new` was called.
 
 - **Benefits** — a class declares what it needs and stays ignorant of how those are built; tests substitute a fake by resolving from a child container instead of rewriting construction; lifetime is explicit per class; a circular dependency is caught and reported with its full chain (`ServiceA → ServiceB → ServiceA`) instead of overflowing the stack.
-- **Costs** — it depends on decorator-metadata emission at compile time; it adds a resolution step at startup (and a per-request child container when request scope is in play); it is one layer of indirection over a plain `new`.
+- **Costs** — constructor dependencies must be declared explicitly via `static readonly inject` or `@inject()` (TypeScript erases parameter types at runtime); it adds a boot-time compilation step (and a per-request slot scope when request scope is in play); it is one layer of indirection over a plain `new`.
 - **Alternatives** — manual wiring is explicit and dependency-free but couples classes to constructors and scatters lifetime decisions; a global service locator decouples construction but hides what a class actually needs behind lookups.
-- **Why NextRush chose this** — constructor injection keeps dependencies in the type signature where they're discoverable and testable, and wrapping tsyringe rather than exposing it keeps the public surface small: three scopes, constructor injection, cycle detection, and child containers, and no more.
+- **Why NextRush chose this** — constructor injection keeps dependencies in the type signature where they're discoverable and testable, and a purpose-built, zero-reflection container keeps the runtime fast, portable across every JS/TS bundler and native type stripping, and small: three scopes, typed tokens via `createToken<T>(name)`, cycle detection, and boot-time compilation.
 
 ## Decision guide
 
@@ -241,7 +247,7 @@ DI decides *how long an instance and its state live*, which makes scope a correc
 
 ## Common mistakes
 
-- **Building with a bundler that drops decorator metadata.** *Why it happens:* fast bundlers (esbuild, tsx, swc) skip `emitDecoratorMetadata` by default. *Correct approach:* build class-based apps with `nextrush dev` / `nextrush build`. *If ignored:* resolution fails with `undefined` constructor arguments or a vague error, not an obvious "metadata missing" message.
+- **Forgetting `static inject` or `@inject()` on a class with constructor parameters.** *Why it happens:* TypeScript erases parameter types when stripped by `tsx`, `esbuild`, Bun, Deno, or Node's native type stripping. *Correct approach:* declare `static readonly inject = [MyDep] as const` on the class (or `@inject(MyDep)` on each parameter). *If ignored:* boot throws `MissingDependencyMetadataError` immediately with the exact class name and fix instructions instead of silently injecting `undefined`.
 - **Assuming `transient` means "fresh per request."** *Why it happens:* both sound like "a new one each time." *Correct approach:* use `scope: 'request'` when the requirement is one instance per request. *If ignored:* `transient` rebuilds on every `resolve()` — which may happen several times in one request or not at all — so per-request state is either duplicated or missing.
 - **Storing per-request state on a singleton.** *Why it happens:* a class is left at the default scope while quietly holding request data on a field. *Correct approach:* mark it `scope: 'request'`, or depend on a request-scoped class so it bubbles. *If ignored:* the state is shared across concurrent requests — a correctness and data-isolation bug.
 

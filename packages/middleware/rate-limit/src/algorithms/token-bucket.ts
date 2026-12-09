@@ -1,29 +1,77 @@
 import type { Algorithm, RateLimitInfo, RateLimitStore } from '../types';
+import type { MemoryStore } from '../stores';
 
-/**
- * Token Bucket Algorithm
- *
- * Best for: APIs where controlled bursts are acceptable
- *
- * How it works:
- * 1. Bucket has a maximum capacity (burstLimit)
- * 2. Tokens are added at a fixed rate (limit / window)
- * 3. Each request consumes one token
- * 4. If no tokens available, request is rejected
- *
- * Advantages:
- * - Allows short bursts of traffic
- * - Smooth rate limiting over time
- * - Industry standard (AWS, Google APIs)
- *
- * Example:
- * - limit: 100, window: 1min, burstLimit: 20
- * - Adds ~1.67 tokens/second
- * - Allows burst of 20 requests instantly
- * - Sustains 100 req/min average
- */
 export class TokenBucketAlgorithm implements Algorithm {
   readonly name = 'token-bucket' as const;
+
+  /** @internal */
+  consumeSync(
+    key: string,
+    limit: number,
+    windowMs: number,
+    store: MemoryStore,
+    burstLimit?: number
+  ): RateLimitInfo {
+    const now = Date.now();
+    const maxTokens = burstLimit ?? limit;
+    const refillRate = limit / windowMs;
+    const existing = store.getSync(key, now);
+
+    let tokens: number;
+    let windowStart: number;
+
+    if (existing === undefined) {
+      tokens = maxTokens - 1;
+      windowStart = now;
+    } else {
+      const elapsed = now - (existing.lastUpdate ?? existing.windowStart);
+      const refilled = elapsed * refillRate;
+      const currentTokens = existing.tokens ?? maxTokens;
+      tokens = Math.min(maxTokens, currentTokens + refilled) - 1;
+      windowStart = existing.windowStart;
+      if (now - windowStart >= windowMs) {
+        windowStart = now;
+      }
+    }
+
+    const allowed = tokens >= 0;
+    if (!allowed) {
+      tokens = existing?.tokens ?? 0;
+    }
+    const clampedTokens = Math.max(0, tokens);
+    const current = limit - Math.floor(clampedTokens);
+    const expiresAt = now + windowMs * 2;
+
+    if (existing !== undefined) {
+      existing.count = current;
+      existing.windowStart = windowStart;
+      existing.lastUpdate = now;
+      existing.tokens = clampedTokens;
+      existing.expiresAt = expiresAt;
+    } else {
+      store.setSync(key, {
+        count: current,
+        windowStart,
+        lastUpdate: now,
+        tokens: clampedTokens,
+        expiresAt,
+      });
+    }
+
+    const remaining = Math.floor(clampedTokens);
+    const resetTime = Math.ceil((windowStart + windowMs) / 1000);
+    const resetIn = Math.max(0, Math.ceil((windowStart + windowMs - now) / 1000));
+
+    return {
+      allowed,
+      limit,
+      remaining,
+      resetTime,
+      resetIn,
+      key,
+      current,
+    };
+  }
 
   async consume(
     key: string,

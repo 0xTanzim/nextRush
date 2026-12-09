@@ -1,11 +1,3 @@
-/**
- * @nextrush/stream - Tests
- *
- * Exercises the full runtime-agnostic streaming path through a mock context that
- * consumes the ReadableStream like a real web runtime (driving pull/backpressure),
- * plus focused unit tests for SSE formatting, normalization, and abort behavior.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { StreamAbortedError } from '../errors';
 import {
@@ -14,10 +6,9 @@ import {
   runTextStream,
   type StreamCapableContext,
 } from '../run';
-import { formatSSE } from '../sse-format';
+import { formatSSE, formatSSEComment } from '../sse-format';
 import { StreamController } from '../stream-controller';
 
-/** A mock context that consumes the stream to completion, like a web runtime. */
 function createMockCtx(): StreamCapableContext & {
   readonly headers: Record<string, string>;
   collected(): Promise<string>;
@@ -129,7 +120,7 @@ describe('ctx.stream() — text', () => {
   it('writes raw bytes', async () => {
     const ctx = createMockCtx();
     await runTextStream(ctx, async (w) => {
-      await w.write(new Uint8Array([0x68, 0x69])); // "hi"
+      await w.write(new Uint8Array([0x68, 0x69]));
     });
     expect(await ctx.collected()).toBe('hi');
   });
@@ -172,7 +163,7 @@ describe('ctx.sse() — Server-Sent Events', () => {
     });
     expect(await ctx.collected()).toBe('data: one\n\nevent: token\ndata: two\n\n');
     expect(ctx.headers['Content-Type']).toBe('text/event-stream; charset=utf-8');
-    expect(ctx.headers['Cache-Control']).toBe('no-cache');
+    expect(ctx.headers['Cache-Control']).toBe('no-cache, no-transform');
   });
 
   it('wraps consumed chunks as data events', async () => {
@@ -214,14 +205,12 @@ describe('cancellation', () => {
         await w.write('after');
       } catch (err) {
         caught = err;
-        throw err; // propagate — run boundary must swallow StreamAbortedError
+        throw err;
       }
     });
 
     expect(caught).toBeInstanceOf(StreamAbortedError);
     expect(onAbortSpy).toHaveBeenCalledTimes(1);
-    // "before" may or may not have flushed depending on timing, but the stream
-    // must have closed cleanly (no throw out of runTextStream).
   });
 
   it('onAbort fires immediately if already aborted', () => {
@@ -259,7 +248,6 @@ describe('cancellation', () => {
     await runTextStream(ctx, async (w) => {
       w.onAbort(abortSpy);
       await w.write('chunk-1');
-      // Wait slightly so test reader can cancel
       await new Promise((resolve) => setTimeout(resolve, 10));
       try {
         await w.write('chunk-2');
@@ -273,10 +261,8 @@ describe('cancellation', () => {
     const first = await reader.read();
     expect(new TextDecoder().decode(first.value)).toBe('chunk-1');
 
-    // Consumer cancels stream
     await reader.cancel('client disconnected');
 
-    // Wait for the detached run loop to finish
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(abortSpy).toHaveBeenCalledTimes(1);
@@ -344,7 +330,6 @@ describe('StreamController lifecycle', () => {
   function attachedController() {
     const sc = new StreamController(new AbortController().signal);
     let rsc!: ReadableStreamDefaultController<Uint8Array>;
-    // Constructing the stream synchronously invokes start(), capturing the controller.
     void new ReadableStream<Uint8Array>({
       start(c) {
         rsc = c;
@@ -357,7 +342,7 @@ describe('StreamController lifecycle', () => {
   it('error() then close() is idempotent (close is a no-op after error)', () => {
     const sc = attachedController();
     expect(() => sc.error(new Error('x'))).not.toThrow();
-    expect(() => sc.close()).not.toThrow(); // already closed via error()
+    expect(() => sc.close()).not.toThrow();
   });
 
   it('close() twice is idempotent', () => {
@@ -404,13 +389,12 @@ describe('consumer cancellation', () => {
     const ctx: StreamCapableContext = {
       signal: ac.signal,
       set() {
-        /* no-op */
       },
       sendStream(rs) {
         return (async () => {
           const reader = rs.getReader();
-          await reader.read(); // pull first chunk → start()/pull()
-          await reader.cancel(); // → run.ts cancel() → controller.onPull()
+          await reader.read();
+          await reader.cancel();
           cancelled = true;
         })();
       },
@@ -419,9 +403,8 @@ describe('consumer cancellation', () => {
     await runTextStream(ctx, async (w) => {
       await w.write('a');
       try {
-        await w.write('b'); // may throw once the stream is cancelled
+        await w.write('b');
       } catch {
-        /* expected after cancel */
       }
     });
 
@@ -433,14 +416,13 @@ describe('edge cases', () => {
   it('an empty stream (no writes) closes cleanly with an empty body', async () => {
     const ctx = createMockCtx();
     await runTextStream(ctx, async () => {
-      // writes nothing
     });
     expect(await ctx.collected()).toBe('');
   });
 
   it('a client already gone before streaming starts: first write throws and is swallowed', async () => {
     const ctx = createMockCtx();
-    ctx.abort(); // client disconnected before the handler streams anything
+    ctx.abort();
     let threw = false;
     await runTextStream(ctx, async (w) => {
       try {
@@ -481,5 +463,187 @@ describe('edge cases', () => {
       await w.write({ data: 'x', retry: 0 });
     });
     expect(await ctx.collected()).toBe('retry: 0\ndata: x\n\n');
+    expect(ctx.headers['X-Accel-Buffering']).toBe('no');
+  });
+
+  it('SSE consume decodes split multi-byte UTF-8 sequences without replacement chars', async () => {
+    const ctx = createMockCtx();
+    const bytes = new TextEncoder().encode('Hello 🚀 বাংলা');
+    async function* chunks() {
+      yield bytes.slice(0, 7);
+      yield bytes.slice(7);
+    }
+    await runSSEStream(ctx, async (w) => {
+      await w.consume(chunks());
+    });
+    const out = await ctx.collected();
+    expect(out).not.toContain('\uFFFD');
+    expect(out).toContain('🚀 বাংলা');
+  });
+
+  it('writer.signal.aborted becomes true when consumer calls reader.cancel()', async () => {
+    let capturedStream!: ReadableStream<Uint8Array>;
+    const ctx: StreamCapableContext = {
+      signal: new AbortController().signal,
+      set: () => {},
+      sendStream: async (source) => {
+        capturedStream = source;
+      },
+    };
+    let signalAborted = false;
+    let resolveCheck!: () => void;
+    const checked = new Promise<void>((r) => {
+      resolveCheck = r;
+    });
+
+    await runTextStream(ctx, async (w) => {
+      await w.write('first');
+      await new Promise((r) => setTimeout(r, 20));
+      signalAborted = w.signal.aborted;
+      resolveCheck();
+    });
+
+    const reader = capturedStream.getReader();
+    await reader.read();
+    await reader.cancel('stop');
+    await checked;
+    expect(signalAborted).toBe(true);
+  });
+
+  it('normalize() releases lock on non-iterable ReadableStream fallback', async () => {
+    const sc = new StreamController(new AbortController().signal);
+    const rs = new ReadableStream<string>({
+      start(c) {
+        c.enqueue('a');
+        c.close();
+      },
+    });
+    Object.defineProperty(rs, Symbol.asyncIterator, { value: undefined });
+    const fakeSource = {
+      getReader: () => rs.getReader(),
+    } as unknown as ReadableStream<string>;
+    const it = sc.normalize(fakeSource);
+    expect((await it.next()).value).toBe('a');
+    expect((await it.next()).done).toBe(true);
+    expect(rs.locked).toBe(false);
+  });
+});
+
+describe('RFC-053: Edge DX & Stream v2 semantics', () => {
+  it('formats SSE comments and supports w.comment()', async () => {
+    expect(formatSSEComment()).toBe(': \n\n');
+    expect(formatSSEComment('ping\nline2')).toBe(': pingline2\n\n');
+
+    const ctx = createMockCtx();
+    await runSSEStream(ctx, async (w) => {
+      await w.comment();
+      await w.comment('custom');
+      await w.write({ data: 'ok' });
+    });
+    expect(await ctx.collected()).toBe(': \n\n: custom\n\ndata: ok\n\n');
+  });
+
+  it('exposes w.lastEventId from Last-Event-ID request header', async () => {
+    let seenId: string | undefined;
+    const base = createMockCtx();
+    const ctx: StreamCapableContext = {
+      ...base,
+      get(field) {
+        return field.toLowerCase() === 'last-event-id' ? 'evt-42' : undefined;
+      },
+    };
+    await runSSEStream(ctx, async (w) => {
+      seenId = w.lastEventId;
+      await w.write({ data: seenId ?? 'none' });
+    });
+    expect(seenId).toBe('evt-42');
+    expect(await base.collected()).toBe('data: evt-42\n\n');
+  });
+
+  it('supports writeBatch on SSE and NDJSON writers', async () => {
+    const sseCtx = createMockCtx();
+    await runSSEStream(sseCtx, async (w) => {
+      await w.writeBatch([{ data: 'a' }, { data: 'b', event: 'msg', id: '2' }]);
+    });
+    expect(await sseCtx.collected()).toBe('data: a\n\nevent: msg\nid: 2\ndata: b\n\n');
+
+    const ndjsonCtx = createMockCtx();
+    await runNDJSONStream(ndjsonCtx, async (w) => {
+      await w.writeBatch([{ id: 1 }, { id: 2 }]);
+    });
+    expect(await ndjsonCtx.collected()).toBe('{"id":1}\n{"id":2}\n');
+  });
+
+  it('supports consume(events, { mode: "events" }) without double-wrapping SSEEvent', async () => {
+    const ctx = createMockCtx();
+    async function* events() {
+      yield { event: 'token', data: 'hi', id: '1' };
+      yield { event: 'done', data: { ok: true } };
+    }
+    await runSSEStream(ctx, async (w) => {
+      await w.consume(events(), { mode: 'events' });
+    });
+    expect(await ctx.collected()).toBe(
+      'event: token\nid: 1\ndata: hi\n\nevent: done\ndata: {"ok":true}\n\n'
+    );
+  });
+
+  it('emits heartbeat comments during idle periods and clears timer on close', async () => {
+    vi.useFakeTimers();
+    try {
+      const ctx = createMockCtx();
+      const done = runSSEStream(
+        ctx,
+        async (w) => {
+          await new Promise((r) => setTimeout(r, 55));
+          await w.write({ data: 'after' });
+        },
+        { heartbeatMs: 20, heartbeatComment: 'hb' }
+      );
+      await vi.advanceTimersByTimeAsync(55);
+      await done;
+      expect(await ctx.collected()).toBe(': hb\n\n: hb\n\ndata: after\n\n');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('defers sendStream until first write and rejects cleanly on pre-first-byte error', async () => {
+    const sendStream = vi.fn(() => Promise.resolve());
+    const ctx: StreamCapableContext = {
+      signal: new AbortController().signal,
+      set: vi.fn(),
+      sendStream,
+    };
+
+    await expect(
+      runSSEStream(ctx, async () => {
+        throw new Error('auth failed');
+      })
+    ).rejects.toThrow('auth failed');
+    expect(sendStream).not.toHaveBeenCalled();
+  });
+
+  it('calls sendStream immediately when flushHeaders is true', async () => {
+    const sendStream = vi.fn(async (rs: ReadableStream<Uint8Array>) => {
+      const reader = rs.getReader();
+      while (!(await reader.read()).done) {
+      }
+    });
+    const ctx: StreamCapableContext = {
+      signal: new AbortController().signal,
+      set: vi.fn(),
+      sendStream,
+    };
+
+    await runSSEStream(
+      ctx,
+      async (w) => {
+        expect(sendStream).toHaveBeenCalledTimes(1);
+        await w.write({ data: 'ok' });
+      },
+      { flushHeaders: true }
+    );
   });
 });

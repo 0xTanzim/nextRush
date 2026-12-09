@@ -1,13 +1,4 @@
 /* eslint-disable nextrush/no-runtime-identity-capability -- dev CLI selects runtime-specific build/bundling; platform optimization, not a request-path capability decision */
-/**
- * @nextrush/dev - Build Command
- *
- * Production build with SWC for decorator metadata emission.
- * Critical for DI systems that rely on emitDecoratorMetadata.
- *
- * @packageDocumentation
- */
-
 import {
   detectRuntime,
   existsSync,
@@ -31,26 +22,8 @@ import {
   type BuildOptions,
 } from './build/index.js';
 
-/**
- * Build the application with SWC
- *
- * Uses SWC to compile TypeScript with decorator metadata emission,
- * which is required for dependency injection systems like tsyringe.
- *
- * @example
- * ```typescript
- * import { build } from '@nextrush/dev';
- *
- * // Simple usage
- * await build();
- *
- * // With options
- * await build('./src/index.ts', { outDir: 'dist', minify: true });
- * ```
- */
 export type { BuildOptions };
 export async function build(entry?: string, options: BuildOptions = {}): Promise<void> {
-  // Initialize fs module for sync operations (required in ESM context)
   await initFsSync();
 
   const startTime = Date.now();
@@ -58,16 +31,13 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
   const entryOrConfig = entry ?? options.entry;
   const resolvedEntry = entryOrConfig ?? findEntry();
 
-  // Get runtime info
   const runtimeInfo = getRuntimeInfo();
   const runtime = detectRuntime();
 
-  // Show banner
   banner('Build');
   info('Runtime', `${runtimeInfo.runtime} v${runtimeInfo.version}`);
   info('Entry', resolvedEntry);
 
-  // Resolve remaining options after entry is known
   const resolved = resolveBuildOptions(options);
 
   info('Output', resolved.outDir);
@@ -77,7 +47,6 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
   info('Minify', resolved.minify ? 'enabled' : 'disabled');
   newline();
 
-  // Validate entry file exists
   const entryPath = resolvePath(cwd, resolvedEntry);
   if (!existsSync(entryPath)) {
     error(`Entry file not found: ${resolvedEntry}`);
@@ -86,15 +55,11 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
     exitProcess(1);
   }
 
-  // Check for tsconfig.json
   const tsconfigPath = joinPath(cwd, 'tsconfig.json');
   if (!existsSync(tsconfigPath)) {
     warn('No tsconfig.json found, using default settings');
   }
 
-  // Fail fast on a decorator-metadata toolchain misconfiguration (mismatched
-  // experimentalDecorators/emitDecoratorMetadata) — a broken build should not
-  // ship silently, unlike `nextrush dev`'s warn-and-continue path.
   try {
     validateDecoratorConfig({ throwOnMismatch: true });
   } catch (err) {
@@ -104,7 +69,6 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
     exitProcess(1);
   }
 
-  // Clean output directory if requested
   if (resolved.clean) {
     const outPath = resolvePath(cwd, resolved.outDir);
     if (existsSync(outPath)) {
@@ -113,7 +77,6 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
     }
   }
 
-  // Build based on runtime
   if (runtime === 'bun') {
     await buildWithBun(resolvedEntry, resolved.outDir, resolved);
   } else if (runtime === 'deno') {
@@ -122,7 +85,6 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
     await buildWithSwc(resolvedEntry, resolved.outDir, resolved);
   }
 
-  // Emit serverless & ESM packaging artifacts (dist/package.json and optional .mjs bridge)
   await emitPackagingArtifacts(cwd, resolvedEntry, resolved.outDir, resolved);
 
   const duration = Date.now() - startTime;
@@ -130,9 +92,6 @@ export async function build(entry?: string, options: BuildOptions = {}): Promise
   success(`Build completed in ${formatDuration(duration)}`);
 }
 
-/**
- * CLI entry point for build command
- */
 export async function buildCli(args: string[]): Promise<void> {
   const options: BuildOptions = {};
   let entry: string | undefined;
@@ -208,7 +167,6 @@ export async function buildCli(args: string[]): Promise<void> {
       }
       default: {
         if (arg.startsWith('--') || arg.startsWith('-')) {
-          // Handle --flag=value syntax
           if (arg.includes('=')) {
             const eqIndex = arg.indexOf('=');
             const flagPart = arg.substring(0, eqIndex);
@@ -231,7 +189,6 @@ export async function buildCli(args: string[]): Promise<void> {
               }
             }
           } else {
-            // Unknown flag without value
             error(`Unknown flag: ${arg}`);
             error('Run "nextrush build --help" for available options.');
             exitProcess(1);
@@ -244,9 +201,6 @@ export async function buildCli(args: string[]): Promise<void> {
     }
   }
 
-  // Run build and await completion — the CLI must not return before the build
-  // finished, or the `nextrush` launcher's process.exit(0) would kill it midway
-  // (issue #40).
   try {
     await build(entry, options);
   } catch (err: unknown) {
@@ -256,9 +210,6 @@ export async function buildCli(args: string[]): Promise<void> {
   }
 }
 
-/**
- * Print build command help
- */
 export function buildHelp(): void {
   log(`
 \x1b[36m⚡ NextRush Build\x1b[0m
@@ -289,12 +240,9 @@ Examples:
   nextrush build --no-cache
 
 Note:
-  This command uses SWC to compile TypeScript with decorator metadata
-  emission, which is required for dependency injection systems like
-  @nextrush/di (which uses tsyringe).
-
-  Standard bundlers like esbuild and tsup do NOT emit decorator metadata,
-  causing DI to fail at runtime. Always use 'nextrush build' for production
-  builds when using decorators.
+  NextRush DI uses zero-reflection WeakMap metadata and 'static readonly inject'
+  (no 'reflect-metadata' or 'tsyringe' required). 'nextrush build' uses SWC for
+  fast TypeScript compilation, optional 'static readonly inject' synthesis, and
+  multi-runtime production packaging.
 `);
 }

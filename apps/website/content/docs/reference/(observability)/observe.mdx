@@ -1,0 +1,62 @@
+---
+title: 'Observe & Telemetry'
+package: '@nextrush/telemetry'
+description: 'Zero-config observe(), ObserveModule, tracing helpers, bounded HDR metrics, and dev inspection endpoints.'
+keywords: [nextrush, observability, telemetry, observe, metrics, tracing, reference]
+---
+
+`nextrush/observe` (backed by `@nextrush/telemetry`) is the primary observability entry point for NextRush. It provides zero-dependency W3C Trace Context propagation, bounded HDR latency histograms (`9.5 KiB` / `68.0 KiB`), PII redaction, cardinality guards, and optional OTLP export.
+
+<Callout type="info" title="Source & internals">
+  [README](https://github.com/0xTanzim/nextRush/blob/main/packages/telemetry/README.md) ·
+  [ARCHITECTURE](https://github.com/0xTanzim/nextRush/blob/main/packages/telemetry/ARCHITECTURE.md)
+</Callout>
+
+---
+
+## Installation
+
+<PackageInstall packages={['@nextrush/telemetry']} />
+
+## Minimal Usage
+
+```ts
+import { createApp } from 'nextrush';
+import { observe } from 'nextrush/observe';
+
+const app = createApp({ telemetry: observe('orders-api') });
+```
+
+## Key `ObserveOptions`
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `service` | `OTEL_SERVICE_NAME` or `'nextrush-app'` | Logical `service.name` resource attribute |
+| `exportTo` | `OTEL_EXPORTER_OTLP_ENDPOINT` | Base OTLP endpoint (auto-loads `@nextrush/otel`) |
+| `sample` | `1` (dev) / `0.01` (prod) | Head sampling ratio (`0..1`) |
+| `slowMs` | `undefined` | Tail-promotion threshold in ms for slow requests |
+| `captureErrors` | `true` | Always sample `5xx` and unhandled exceptions (token-bucket capped) |
+| `traceServices` | `true` | Auto-trace `@Service()` / `@Repository()` methods (`boolean` or `{ include, exclude }`) |
+| `wideEvents` | `'sampled'` | Emit `nextrush.event.v1` structured wide-event logs (`'sampled' \| 'errors' \| 'all' \| false`) |
+| `endpoints` | `'dev'` | Mount `/_nextrush/{metrics,traces/*,profile}` (fail-closed in production without `authorize`) |
+| `profiler` | `undefined` | Optional `createProfiler()` instance; auto-mounts `GET`/`POST /_nextrush/profile` and shuts down on `app.close()` |
+| `sourceContext` | `undefined` | Hook `(stack) => Record<string, Primitive>` to enrich captured errors |
+
+## Environment Variables
+
+`observe()` automatically reads standard OpenTelemetry variables:
+
+- `OTEL_SERVICE_NAME`
+- `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` / `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`
+- `OTEL_EXPORTER_OTLP_HEADERS`
+- `OTEL_EXPORTER_OTLP_PROTOCOL` (`http/protobuf` | `http/json`)
+- `OTEL_RESOURCE_ATTRIBUTES`
+- `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG`
+- `OTEL_SDK_DISABLED=true`
+
+## Guarded Error Codes
+
+- `TELEMETRY_ENDPOINT_UNPROTECTED`: Production endpoints enabled without `authorize` or `allowUnauthenticatedInProduction: true`.
+- `TELEMETRY_UNSAFE_BAGGAGE`: Unsafe baggage allowlist key configured.
+- `TELEMETRY_CARDINALITY_SUSPECT_KEY`: Unbounded label key (`userId`, `requestId`, `email`, etc.) rejected in custom metrics.
+- `TELEMETRY_ALREADY_SEALED`: Attaching telemetry hooks after `app.ready()` has compiled pipelines.

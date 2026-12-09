@@ -1,13 +1,3 @@
-/**
- * @nextrush/core - A request is never left unanswered
- *
- * The application error path is the first of three deliberately redundant
- * layers that guarantee a response. A custom error handler that completes
- * without writing one — because it returned early, or because its own write
- * threw — must not leave the request unanswered, which is what a Node socket
- * observes as a hang and a Web adapter observes as an empty response.
- */
-
 import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../application';
@@ -15,11 +5,6 @@ import { createMockContext } from './_shared/create-mock-context';
 
 const silentLogger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 
-/**
- * A context whose write methods model the adapters' contract: producing a
- * response is what marks it responded. `createMockContext`'s bare `vi.fn()`
- * writes do not, which would make every handler look like it wrote nothing.
- */
 function createRespondingContext(): Context {
   const ctx = createMockContext();
   const state = ctx as { responded: boolean };
@@ -47,7 +32,6 @@ describe('the application error path answers the client', () => {
   it('supplies the default 500 when a custom error handler writes nothing', async () => {
     const app = createFailingApp();
     app.setErrorHandler(() => {
-      // Forgets to respond.
     });
     const ctx = createRespondingContext();
 

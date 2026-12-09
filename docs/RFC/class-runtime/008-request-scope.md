@@ -1,16 +1,16 @@
 # RFC: Request-Scoped Dependency Injection
 
-**Status:** ✅ Accepted — complete-all directive approval (Wave 13).
-**Date:** 2026-07-08
+**Status:** ✅ Accepted & Shipped — implemented on `@nextrush/di`'s zero-reflection Allocation Plan engine.
+**Date:** 2026-07-08 (modernized 2026-12)
 **Author:** NextRush Core Team
-**Packages:** `@nextrush/types`, `@nextrush/di`, `@nextrush/controllers`
+**Packages:** `@nextrush/types`, `@nextrush/di`, `@nextrush/class`, `@nextrush/cls`
 **Framework impact:** Additive, non-breaking. A new `'request'` value on `Scope`. `singleton`/`transient` behavior is unchanged. Per-request overhead is incurred **only** when a request scope is actually in play for a given controller.
 
 ---
 
 ## 0. Relationship to prior DI work
 
-This RFC builds on **RFC-NEXTRUSH-DI-CONTAINER-OWNERSHIP** (per-app container + opt-in `isolate`) and the eager service-graph walk shipped there. It reuses the same graph-walking primitives (`collectDependencyClasses`, `collectServiceGraph`) to compute a new *effective* scope, and the same "register the reachable graph into the app's container" seam to bind request-scoped classes to tsyringe's `ContainerScoped` lifecycle.
+This RFC builds on **RFC-NEXTRUSH-DI-CONTAINER-OWNERSHIP** (per-app container + opt-in `isolate`) and the eager service-graph walk. `@nextrush/di` is 100% in-house with zero runtime dependencies (zero `tsyringe`, zero `reflect-metadata`). Request-scoped DI compiles the reachable graph at boot into Allocation Plans (`none`, `tree`, `compact`, `full`), avoiding per-request child-container overhead for singleton paths and eliminating `tsyringe` entirely. For ambient request context without parameter bubbling, `@nextrush/cls` (and the peer-guarded `nextrush/cls` subpath) provides zero-bubbling `AsyncLocalStorage` request context.
 
 ---
 
@@ -36,34 +36,37 @@ The missing lifecycle is: **fresh per request, shared within a request.**
 
 ## 3. Design
 
-### 3.1 The `'request'` scope → tsyringe `ContainerScoped`
+### 3.1 The `'request'` scope via compiled Allocation Plans
 
-`@nextrush/di`'s `container.register(token, { useClass }, { scope: 'request' })` maps to tsyringe's `Lifecycle.ContainerScoped`. tsyringe caches a `ContainerScoped` instance **per container**: `createChildContainer()` copies each `ContainerScoped` registration into the child *without* its cached instance, so the child constructs its own instance on first resolve and reuses it for the rest of that child's lifetime. A fresh child per request therefore gives "fresh per request, shared within a request" for free; `singleton` registrations are **not** copied into children, so they delegate up to the parent and stay shared.
+`@nextrush/di` compiles the dependency graph at boot into four Allocation Plans based on effective scope and topology:
 
-`Container.createChild()` already exists and returns a wrapper around `tsyInstance.createChildContainer()` — the per-request unit.
+- **`none` (Plan A):** Singleton-only graphs; zero per-request allocation.
+- **`tree` (Plan B):** Register-only request tree for request-scoped graphs without container-view requirements.
+- **`compact` (Plan C):** Contiguous local slots for fast, low-overhead per-request resolution.
+- **`full` (Plan D):** Scoped `CONTAINER` view when full container semantics are required per request.
 
-`@Service({ scope: 'request' })` records `di:scope='request'` metadata and marks the class injectable (`tsyInjectable`) so its constructor metadata is captured, but does **not** register a singleton. Actual container registration (with `ContainerScoped`) is performed by the controllers layer, which knows the *effective* scope.
+`@Service({ scope: 'request' })` records `di:scope='request'` metadata without registering a singleton. Actual graph compilation and registration are performed at boot by `@nextrush/class`, which computes the *effective* scope.
 
 ### 3.2 Scope bubbling (effective scope)
 
-At registration time the controllers layer walks each controller's constructor dependency graph and computes an **effective scope** for every reachable class:
+At registration time `@nextrush/class` walks each controller's dependency graph and computes an **effective scope** for every reachable class:
 
 > A node's effective scope is `'request'` if its declared `di:scope` is `'request'` **or** any of its transitive dependency classes is effectively `'request'`. Otherwise it is the node's declared scope.
 
-Each node is then registered with its *effective* scope: request-effective nodes → `ContainerScoped`; others keep their declared `singleton`/`transient`. Bubbling is mandatory — without it a singleton controller depending on a request-scoped service would resolve and cache one request's instance permanently.
+Each node is then compiled into the appropriate Allocation Plan: request-effective nodes instantiate once per request and are shared across all collaborators within that request; others keep their declared `singleton`/`transient` lifecycle. Bubbling is mandatory — without it a singleton controller depending on a request-scoped service would resolve and cache one request's instance permanently.
 
-### 3.3 Per-request resolution (build-time decision)
+### 3.3 Per-request resolution (boot-time decision)
 
-The route handler decides **once, at build time**, whether its controller is effectively request-scoped:
+The route handler decides **once, at boot time**, whether its controller is effectively request-scoped:
 
-- **Yes** → on *each* request, create a per-request child (`container.createChild()`) and resolve the controller from it. Request-scoped dependencies are fresh per request and shared within it; singletons resolve from the parent and stay shared. The controller instance is **not** memoized.
-- **No** → keep the existing lazy-memoized singleton path. No child is created, so there is zero new per-request overhead.
+- **Yes** → on *each* request, resolve the controller using the compiled request Allocation Plan (`tree`, `compact`, or `full`). Request-scoped dependencies are fresh per request and shared within it; singletons remain shared across requests. The controller instance is **not** memoized.
+- **No** → keep the Plan A (`none`) lazy-memoized singleton path. Zero per-request allocation or overhead.
 
 Guards, interceptors, and filters continue to resolve from the app container (unchanged).
 
-### 3.4 Non-isolate override
+### 3.4 Isolated vs shared container wiring
 
-In the default (non-isolate) path a request-effective service that was *declared* `singleton` is already registered as a tsyringe `Singleton` by its decorator at import time. The controllers layer re-registers it with `ContainerScoped`; tsyringe's registry returns the **last** registration on resolve, so the request lifecycle wins. Note that the shared global container means this promotion is process-wide for that class — use `isolate: true` when two apps in one process need independent request-scope wiring. Under `isolate`, the fresh container has no prior registration, so request-effective nodes are registered cleanly.
+Under per-app container isolation (`isolate: true`), the fresh container has no prior registration, so request-effective nodes are registered cleanly. In shared-container mode, the class runtime registers the effective scope on the app container so the request lifecycle takes precedence.
 
 ## 4. Public API
 
@@ -78,8 +81,9 @@ class RequestContextHolder {
 
 ## 5. Alternatives considered
 
-- **tsyringe `ResolutionScoped`** — one instance per *resolution tree*, not per request; a second `resolve` in the same request (e.g. a guard resolving the controller, then the handler resolving it) would get a different instance. Rejected.
-- **Manual per-request `Map`** — reinvents `ContainerScoped` caching and bypasses tsyringe's dependency wiring. Rejected.
+- **Per-resolution-tree scoping** — one instance per *resolution tree*, not per request; a second resolve in the same request (e.g. a guard resolving the controller, then the handler resolving it) would get a different instance. Rejected.
+- **External `tsyringe` child containers** — `tsyringe` + `reflect-metadata` added runtime dependency overhead, required `emitDecoratorMetadata`, and allocated a full child container per request even for simple graphs. Replaced by `@nextrush/di`'s zero-dependency Allocation Plans (`none`, `tree`, `compact`, `full`).
+- **Manual per-request `Map` everywhere** — bypasses compiled slot/tree plans and dependency wiring. Rejected in favor of Allocation Plans (with `@nextrush/cls` `AsyncLocalStorage` available for ambient request context).
 
 ## 6. Test plan
 
@@ -88,8 +92,8 @@ class RequestContextHolder {
 3. Scope bubbling: a singleton-declared controller depending on a request-scoped service gets a fresh controller **and** service per request.
 4. A purely-singleton controller creates no per-request child (memoize path holds — resolve-once).
 5. `transient` remains fresh per resolve.
-6. DI-level: `ContainerScoped` via `createChild()` gives per-child instances.
+6. DI-level: compiled Allocation Plans (`none`, `tree`, `compact`, `full`) and scoped views provide isolated per-request instances.
 
 ## 7. Rollout
 
-`@nextrush/types` minor, `@nextrush/di` minor, `@nextrush/controllers` minor. Non-breaking; existing suites stay green.
+`@nextrush/types` minor, `@nextrush/di` minor, `@nextrush/class` minor. Non-breaking; existing suites stay green.

@@ -23,19 +23,6 @@ interface PackagesAZTableProps {
   readonly packages: readonly PackageEntry[];
 }
 
-/**
- * Filterable, category-grouped lookup for the Reference "All Packages"
- * index. Renders straight from `packageRegistry` — the same source
- * `/packages` and the sidebar clusters read from — so it can never drift
- * out of sync with the real package set the way the prior hand-authored
- * markdown table did.
- *
- * Grouped-by-category sections (rather than one flat 35-row table) give
- * the page scannable rhythm — a reader locates "Security" as a labeled
- * block instead of scanning every row's category cell (Hick's/Miller's
- * Law). Each row surfaces status, version, and both the guide + reference
- * links the registry already carries, which the prior table discarded.
- */
 export function PackagesAZTable({ packages }: PackagesAZTableProps) {
   const [category, setCategory] = useState<PackageCategory | 'All'>('All');
   const [query, setQuery] = useState('');

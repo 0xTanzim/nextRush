@@ -29,7 +29,7 @@
 
 - **Minimal Core** — Under 3,000 lines of code
 - **Modular** — Install only what you need
-- **Fast** — #3 overall vs Fastify / Hono / Koa / Express on a parity-validated suite
+- **Fast** — benchmarked against Fastify / Hono / Koa / Express on a parity-validated suite (figures below are being re-measured under a stricter harness)
   (~85–92% of raw Node on like-for-like scenarios) — see [Performance](#performance)
 - **Type-Safe** — Full TypeScript with zero `any`
 - **ESM-only, permanently** — No package ever publishes a `require` condition; CommonJS output
@@ -63,7 +63,7 @@ instances if both a CJS and an ESM copy load), at the cost of a doubled build/te
 across ~38 packages.
 
 Full rationale:
-[Module Format & Compatibility](https://github.com/0xTanzim/nextRush/blob/main/apps/website/content/docs/internals/versioning.mdx).
+[Module Format & Compatibility](https://github.com/0xTanzim/nextRush/blob/main/apps/website/content/docs/architecture/versioning.mdx).
 
 </details>
 
@@ -120,63 +120,85 @@ packages** — install only what you use.
 
 ## Performance
 
-NextRush ranks **#3 overall** among popular Node frameworks in our parity-validated suite —
-ahead of Hono, Koa, and Express; behind Fastify and a raw Node.js baseline (the zero-framework
-yardstick). Serialization-heavy routes sit at **~90–92% of baseline**.
+> [!WARNING]
+> **The figures in this section are stale and should not be cited.** They come from run
+> `2026-07-31T18-15-15`, recorded before the harness publishability gate was tightened
+> (host load, build freshness and parity are now required evidence, and a missing reading fails
+> the gate). That run has not been repeated under the new gate, and the points/medal scoring
+> below is being replaced by a ratio to the runtime baseline with confidence intervals. This
+> section will be regenerated from a clean `--publish` run.
 
+Run `pnpm --filter nextrush-benchmark describe` for the current harness contract.
+
+<!-- SYNC:BENCHMARK:START -->
 ### Headline scoreboard
 
-9 like-for-like scenarios × 2 concurrency levels × 6 frameworks = **108 points**. Win = 6 pts,
-last = 1. Ties inside measurement noise split points.
+6 like-for-like scenarios × 3 concurrency levels × 6 frameworks. Geometric mean throughput ratio vs Raw Node.js baseline (1.000) with 95% bootstrap CI.
 
-| Rank | Framework | Score | Scenario wins |
-| ---- | --------- | ----- | ------------- |
-| 🥇 | **Raw Node.js** *(baseline)* | **105.5** / 108 | 18 |
-| 🥈 | **Fastify** | **90.5** / 108 | 5 |
-| 🥉 | **NextRush v4** | **68.1** / 108 | 0 |
-| 4 | Hono | 60.1 / 108 | 0 |
-| 5 | Koa | 34.0 / 108 | 0 |
-| 6 | Express | 20.0 / 108 | 0 |
+| Rank | Framework | Version | Ratio (vs Raw Node) | 95% CI |
+| ---- | --------- | ------- | ------------------- | ------ |
+| 🥇 | **Raw Node.js** | `Node v26.12.1` | **1.000** | 1.000–1.000 |
+| 🥈 | Fastify | `5.11.2` | **0.921** | 0.917–0.926 |
+| 🥉 | **NextRush v4** | `4.2.0 (workspace)` | **0.893** | 0.890–0.897 |
+| 4 | Hono | `4.13.0` | **0.837** | 0.833–0.840 |
+| 5 | Koa | `3.2.1` | **0.666** | 0.663–0.669 |
+| 6 | Express | `5.2.1` | **0.584** | 0.582–0.586 |
 
-### Throughput @ 256 connections (req/s)
+### Throughput @ 512 connections (req/s)
 
-Mean of 6 runs · **wrk** · CPU-pinned. **Bold** = fastest in row.
+Mean of 6 runs · **wrk** · 5s+2s warm-up · CPU-pinned (server `7,15`, client `1,2,3,4,5,6`). **Bold** = fastest framework in row.
 
-| Scenario | Raw Node | NextRush | Fastify | Hono | Express |
-| -------- | -------- | -------- | ------- | ---- | ------- |
-| Hello World | **35,503** | 31,343 | 32,703 | 31,073 | 22,508 |
-| JSON Serialization | **34,466** | 31,242 | 33,570 | 29,515 | 22,567 |
-| Route Parameters | **33,672** | 28,847 | 30,743 | 27,911 | 20,889 |
-| Large JSON | **22,589** | 20,717 | 21,748 | 19,416 | 15,558 |
-| Send Object | **35,329** | 31,751 | 31,456 | 29,849 | 21,570 |
-| POST JSON | **25,420** | 19,144 | 20,508 | 19,953 | 15,617 |
+| Scenario | Raw Node | NextRush v4 | Fastify | Hono | Express |
+| -------- | -------- | ----------- | ------- | ---- | ------- |
+| Hello World | **116,308** | 106,491 | **113,473** | 105,185 | 70,802 |
+| JSON Serialization | **114,982** | 104,921 | **108,454** | 103,230 | 69,343 |
+| Route Parameters | **110,743** | 97,257 | **106,560** | 89,200 | 64,718 |
+| Query Strings | **83,260** | 76,586 | **80,527** | 76,187 | 55,040 |
+| POST JSON | **82,168** | **70,547** | 67,096 | 67,271 | 48,617 |
+| Middleware Stack † | **101,047** | 93,018 | **95,407** | 70,645 | 62,660 |
+| High Params (8) | **111,868** | 98,147 | **101,073** | 82,335 | 65,220 |
 
-**NextRush vs baseline (this run):** Hello 88% · JSON 91% · Params 86% · Large JSON **92%** ·
-Send Object 90% · POST 75% (body-parser safety work differs per framework).
+### p99 Latency @ 512 connections (ms)
+
+Median of 6 runs' p99 (closed-loop `wrk`; lower is better). **Bold** = lowest framework p99 in row.
+
+| Scenario | Raw Node | NextRush v4 | Fastify | Hono | Express |
+| -------- | -------- | ----------- | ------- | ---- | ------- |
+| Hello World | **76.24ms** | 89.97ms | **60.08ms** | 118.26ms | 390.05ms |
+| JSON Serialization | **44.69ms** | 112.23ms | **75.16ms** | 84.09ms | 348.13ms |
+| Route Parameters | **102.06ms** | 152.06ms | **117.57ms** | 211.33ms | 459.06ms |
+| Query Strings | **224.11ms** | **268.15ms** | 271.10ms | 307.11ms | 631.27ms |
+| POST JSON | **259.75ms** | **363.80ms** | 444.52ms | 402.27ms | 741.79ms |
+| Middleware Stack † | **90.38ms** | 182.27ms | **153.56ms** | 384.79ms | 474.76ms |
+| High Params (8) | **73.60ms** | **129.16ms** | 149.48ms | 223.14ms | 465.45ms |
 
 > **Full interactive dashboard** (heatmap, scenario explorer, scaling charts, methodology):
 > **[Benchmarks on the docs site](https://0xtanzim.github.io/nextRush/docs/getting-started/benchmarking)** ·
-> [suite source](./apps/benchmark) · [latest report](./apps/benchmark/results/latest/REPORT.md)
+> [suite source](./apps/benchmark) · [suite README](./apps/benchmark/README.md)
 
 <details>
-<summary><strong>Measurement environment (this run)</strong></summary>
+<summary><strong>Measurement environment (2026-12-08T01-16-22)</strong></summary>
 
 <br>
 
 | | |
 | --- | --- |
-| **Run ID** | `2026-07-31T18-15-15` |
+| **Run ID** | `2026-12-08T01-16-22` |
 | **Tool** | wrk 4.2.0 (process-isolated C client) |
-| **Profile** | `standard` · 30s · 6 runs · connections 1 · 64 · 256 |
-| **Node** | v26.5.1 |
-| **CPU** | Intel Core i5-8300H · 8 logical cores · pin server 2–7 · client 0–1 |
-| **Timed cells** | 1,404 × 30s |
-| **Frameworks** | Raw Node · NextRush v4 (`4.0.0-beta.0`) · Fastify 5.10 · Hono 4.12 · Koa 3.2 · Express 5.2 |
+| **Profile** | `full` · 15s · 6 runs · connections 1 · 64 · 256 · 512 · order rotated |
+| **Warm-up** | 5s framework + 2s per-scenario |
+| **Load & CPU Isolation** | Same host · taskset pinned (server 7,15, 6 wrk threads on 1,2,3,4,5,6) |
+| **Load Model & GC** | closed-loop (coordinated omission not corrected) · GC tracing off |
+| **Node** | v26.12.1 |
+| **CPU** | Intel(R) Xeon(R) 6975P-C · 16 logical cores |
+| **Timed cells** | 1008 × 15s |
+| **Frameworks** | Raw Node · NextRush v4 (`4.2.0 (workspace)`) · Fastify 5.11.2 · Hono 4.13.0 · Koa 3.2.1 · Express 5.2.1 |
+| **Note** | NextRush v4, Raw Node.js, Fastify, Hono, and Koa recorded 0 socket timeouts; Express recorded 17 socket timeouts in post-json @ 512 connections. |
 
-Absolute RPS is machine-specific (loopback, shared host). Use **relative rankings on identical
-hardware** — re-run the suite on your box before capacity planning.
+Absolute RPS is machine-specific (loopback, AWS EC2). Use **relative rankings on identical hardware** — re-run the suite on your box before capacity planning.
 
 </details>
+<!-- SYNC:BENCHMARK:END -->
 
 <details>
 <summary><strong>What the harness guarantees</strong></summary>
@@ -193,7 +215,7 @@ hardware** — re-run the suite on your box before capacity planning.
   (query/body parser safety differs). Middleware, error handling, and static file are
   **idiomatic** (per-framework mechanism) and excluded from the 108-point headline.
 - **Process isolation** — wrk does not share the server’s event loop (autocannon is the optional
-  in-process fallback for quick local checks).
+  child-process fallback for quick local checks and is never publishable).
 
 Full methodology: [`apps/benchmark/README.md`](./apps/benchmark/README.md).
 
@@ -210,7 +232,7 @@ pnpm install
 pnpm bench:validate   # abort if any server breaks parity
 # Multi-run compare (CPU pin when you have cores to spare)
 node scripts/run.js --compare --profile standard --runs 6 --pin 2-7 --client-pin 0-1
-pnpm report           # regenerate REPORT.md + tables from results.json
+pnpm report:generate  # regenerate REPORT.md + tables from results.json
 ```
 
 | Profile | Duration | Connections | Runs | Notes |
@@ -441,7 +463,6 @@ ctx.state; // Share data between middleware
 | `@nextrush/cookies`     | Cookie handling             |
 | `@nextrush/validation`  | Standard Schema request validation (Zod/Valibot/ArkType) |
 | `@nextrush/request-id`  | Request ID generation       |
-| `@nextrush/timer`       | Response time tracking      |
 | `@nextrush/health`      | Liveness/readiness endpoints for orchestrator probes |
 
 ### Extensions (install separately)
@@ -557,7 +578,7 @@ pnpm build
 pnpm test
 
 # Run benchmarks
-cd apps/benchmark && pnpm benchmark
+cd apps/benchmark && pnpm bench
 
 # Type check
 pnpm typecheck
@@ -588,10 +609,10 @@ nextrush/
 ## Documentation
 
 - [Docs site](https://0xtanzim.github.io/nextRush/docs) — full guides, concepts, production ops
-- [Benchmarks dashboard](https://0xtanzim.github.io/nextRush/docs/production/benchmarking) — interactive charts + methodology
+- [Benchmarks dashboard](https://0xtanzim.github.io/nextRush/docs/getting-started/benchmarking) — interactive charts + methodology
 - [Performance tuning](https://0xtanzim.github.io/nextRush/docs/production/performance-tuning)
 - [Benchmark suite](./apps/benchmark) — reproduce every number in this README
-- [GitHub Wiki](https://github.com/0xTanzim/nextRush/wiki) — concise guides (source in [`wiki/`](./wiki); publish with `./scripts/publish-github-wiki.sh`)
+- [GitHub Wiki](https://github.com/0xTanzim/nextRush/wiki) — concise guides
 
 ## Versioning
 
@@ -602,7 +623,7 @@ NextRush follows [Semantic Versioning](https://semver.org/). We use [Changesets]
 - **Patch** (0.0.x) — Bug fixes, security patches
 - **Pre-release** (`-alpha.x`, `-beta.x`) — Unstable, API may change
 
-See [CHANGELOG.md](CHANGELOG.md) for release history and [PUBLISHING.md](PUBLISHING.md) for release process.
+See [CHANGELOG.md](CHANGELOG.md) for release history and [release-process RFC](docs/RFC/release-process/001-hybrid-versioning.md) for release process.
 
 ## Contributing
 

@@ -1,18 +1,3 @@
-/**
- * @nextrush/runtime - Query container shape and safety
- *
- * `ctx.query` is built on a shared null-prototype base rather than
- * `Object.create(null)`, so V8 keeps it in fast-property mode and handler reads
- * stay inline-cacheable. These tests pin the security invariant that change had
- * to preserve, plus the enumeration behaviour application code depends on.
- *
- * The V8 fast-property assertion itself lives in
- * `apps/benchmark/scripts/alloc/params-shape-gate.mjs` — `%HasFastProperties`
- * needs `--allow-natives-syntax`, which vitest's `threads` pool cannot enable.
- *
- * @see docs/adr/ADR-0021-fast-property-request-containers.md
- */
-
 import { describe, expect, it } from 'vitest';
 import { parseQueryString } from '../query';
 

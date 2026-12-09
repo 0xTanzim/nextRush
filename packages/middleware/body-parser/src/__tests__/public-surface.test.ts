@@ -1,10 +1,3 @@
-/**
- * @nextrush/body-parser - Public API surface test
- *
- * Locks the exported symbol set from `src/index.ts`. If this test fails, the
- * public API has changed. Intentional changes require an explicit update to
- * the expected list below, plus a changeset for a published package.
- */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as bodyParserApi from '../index';
 import { BODYLESS_METHODS, DEFAULT_CONTENT_TYPES, DEFAULT_LIMITS, DEFAULT_PARAMETER_LIMITS, PATTERNS, SIZE_UNITS, SUPPORTED_CHARSETS } from '../index';
@@ -14,7 +7,6 @@ describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols (default export excluded — vitest module namespace)', () => {
     const actualExports = Object.keys(bodyParserApi).filter((k) => k !== 'default').sort();
 
-    // SEALED: intentional public runtime API surface.
     const expectedRuntime = [
       'BodyParserError',
       'Errors',
@@ -60,8 +52,6 @@ describe('Public API surface (runtime exports)', () => {
 
 describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
-    // Compile-time only: removing/renaming any of these in src/index.ts fails
-    // this file to type-check.
     type Surface = [BodyParserContext, BodyParserErrorCode, BodyParserOptions, JsonOptions, RawOptions, TextOptions, UrlEncodedOptions, VerifyCallback];
     expectTypeOf<Surface>().not.toBeNever();
   });

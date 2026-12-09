@@ -1,7 +1,3 @@
-/**
- * @nextrush/errors - Middleware Tests
- */
-
 import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 import { BadRequestError, InternalServerError, NotFoundError } from '../http-errors';
@@ -58,6 +54,7 @@ describe('errorHandler', () => {
 
       expect(ctx.status).toBe(404);
       expect(ctx.json).toHaveBeenCalledWith({
+        schema: 'nextrush.error.v1',
         error: 'NotFoundError',
         message: 'User not found',
         code: 'NOT_FOUND',
@@ -121,10 +118,6 @@ describe('errorHandler', () => {
       expect(jsonCall.stack).toBeUndefined();
     });
 
-    // SEC-14: includeStack: true must be a no-op in production, not honored
-    // unconditionally — a stack trace is a map of internal paths/dependency
-    // versions, and the previous behavior handed that map to any client the
-    // moment a deploy forgot to flip includeStack off.
     describe('production guard (SEC-14)', () => {
       it('ignores includeStack: true in production and logs exactly one warning', async () => {
         const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -137,8 +130,6 @@ describe('errorHandler', () => {
 
         const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
         expect(jsonCall.stack).toBeUndefined();
-        // The default 4xx logger also calls console.warn — isolate the
-        // SEC-14 guard's own warning by content rather than call count.
         const sec14Warnings = warnSpy.mock.calls.filter((call) =>
           String(call[0]).includes('includeStack')
         );

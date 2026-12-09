@@ -1,11 +1,3 @@
-/**
- * @nextrush/body-parser - Utilities Index
- *
- * Re-export all utility functions.
- *
- * @packageDocumentation
- */
-
 export { bufferToString, concatBuffers } from './buffer.js';
 
 export {

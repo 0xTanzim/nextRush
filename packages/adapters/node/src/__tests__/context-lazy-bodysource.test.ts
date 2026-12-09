@@ -1,12 +1,3 @@
-/**
- * @nextrush/adapter-node — Lazy `ctx.bodySource` regression contract (BP-F)
- *
- * `NodeContext` no longer builds the body source eagerly in the constructor; it
- * holds a private `_bodySource?` backing field and materializes it lazily via a
- * memoized `get bodySource()`, so a body-method request whose body is never read
- * allocates no `NodeBodySource` — mirroring the shipped lazy `raw`/`state`.
- */
-
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';

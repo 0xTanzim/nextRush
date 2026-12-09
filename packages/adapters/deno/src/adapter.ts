@@ -1,325 +1,112 @@
-/**
- * @nextrush/adapter-deno - Deno HTTP Adapter
- *
- * Connects NextRush Application to Deno.serve().
- *
- * @packageDocumentation
- */
-
 import type { Application, Logger } from '@nextrush/core';
 import {
+  createLoadShedder,
+  createServiceUnavailableResponse,
   createWebRunner,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
   jsonErrorResponse,
   normalizeStartupError,
   ServerStartError,
+  wireGracefulShutdown,
+  type GracefulShutdownOptions,
+  type LoadSheddingOptions,
 } from '@nextrush/runtime';
 import type { AdapterContextFactory, HandlerOptions, ProxyTrust, ServerAdapter } from '@nextrush/types';
 import { createDenoContext } from './context';
 import type { DenoContext } from './context';
 
-// Deno runtime types are declared ambiently in ./deno.d.ts (audit F-17).
-
-/**
- * Server options for Deno adapter
- *
- * @remarks
- * Maintains DX consistency with other NextRush adapters while
- * supporting Deno-specific features.
- */
 export interface ServeOptions {
-  /**
-   * Port to listen on
-   * @default 8080
-   */
   port?: number;
-
-  /**
-   * Host to bind to (canonical option — audit F-05).
-   *
-   * @remarks
-   * Defaults to `0.0.0.0`. Prefer `host` over `hostname`; when both are given,
-   * `host` wins.
-   *
-   * @default '0.0.0.0'
-   */
   host?: string;
-
-  /**
-   * Callback when server starts listening
-   */
   onListen?: (info: { port: number; host: string; hostname: string }) => void;
-
-  /**
-   * Custom error handler for uncaught errors
-   */
   onError?: (error: Error) => void;
-
-  /**
-   * TLS configuration (canonical shape — matches @nextrush/adapter-bun).
-   *
-   * When present, `Deno.serve()` negotiates HTTP/1.1 vs HTTP/2 via ALPN
-   * automatically. Prefer this over the deprecated flat `cert`/`key` fields.
-   */
   tls?: {
     cert: string;
     key: string;
     ca?: string;
   };
-
-  /**
-   * TLS certificate (for HTTPS)
-   *
-   * @deprecated Use `tls: { cert, key }` instead. This field will be removed in
-   *   a future minor version. See `packages/adapters/deno/README.md` for migration.
-   */
+  /** @deprecated Use `tls: { cert, key }` instead. */
   cert?: string;
-
-  /**
-   * TLS private key (for HTTPS)
-   *
-   * @deprecated Use `tls: { cert, key }` instead. This field will be removed in
-   *   a future minor version. See `packages/adapters/deno/README.md` for migration.
-   */
+  /** @deprecated Use `tls: { cert, key }` instead. */
   key?: string;
-
-  /**
-   * Grace period in milliseconds to drain in-flight requests during
-   * shutdown. Deno's native `server.shutdown()` waits for all in-flight
-   * requests but has no timeout — this guards against hanging forever.
-   * @default 30000 (30 seconds)
-   */
   shutdownTimeout?: number;
-
-  /**
-   * Request timeout in milliseconds.
-   *
-   * Deno.serve has no built-in per-request timeout.
-   * This option adds a Promise.race-based timeout at the handler
-   * level, returning 504 Gateway Timeout on expiry.
-   *
-   * Set to 0 to disable.
-   * @default 30000 (30 seconds)
-   */
   timeout?: number;
-
-  /**
-   * Logger for adapter diagnostics. Defaults to app.logger.
-   */
   logger?: Logger;
-
-  /**
-   * Opt-in: wire OS termination signals to the server's existing connection-drain
-   * `close()` logic (F-06/ADR-0010). Same shape and semantics as the Node/Bun
-   * adapters' `gracefulShutdown` option — when omitted (the default), NO signal
-   * handler is installed and process behavior is unchanged.
-   *
-   * - `true` — install handlers for the default signal set (`SIGTERM`, `SIGINT`),
-   *   using {@link ServeOptions.shutdownTimeout} as the drain timeout.
-   * - `{ signals, timeout }` — override the signal set and/or the drain timeout.
-   *   `timeout` falls back to `shutdownTimeout` when omitted.
-   *
-   * Deno 2's Node-compatibility layer provides `process.once`/`removeListener`
-   * for the signals this wires (`SIGTERM`/`SIGINT`), so the implementation
-   * matches Node/Bun exactly; the handler is removed once `close()` completes,
-   * so repeated `serve()`/`close()` cycles never accumulate duplicate listeners.
-   *
-   * @default undefined (no signal handler installed)
-   */
+  reusePort?: boolean;
+  loadShedding?: boolean | LoadSheddingOptions;
   gracefulShutdown?: boolean | GracefulShutdownOptions;
 }
 
-/**
- * Explicit override shape for {@link ServeOptions.gracefulShutdown} (F-06).
- *
- * @remarks
- * Identical shape to the Node/Bun adapters' `GracefulShutdownOptions` so an
- * operator configures shutdown the same way regardless of runtime.
- */
-export interface GracefulShutdownOptions {
-  /**
-   * Signals that trigger the drain-and-exit sequence.
-   * @default ['SIGTERM', 'SIGINT']
-   */
-  signals?: readonly NodeJS.Signals[];
+export type { GracefulShutdownOptions, LoadSheddingOptions };
 
-  /**
-   * Drain timeout in milliseconds for the signal-triggered path. Falls back to
-   * {@link ServeOptions.shutdownTimeout} when omitted.
-   */
-  timeout?: number;
-}
-
-/** Default signal set for {@link ServeOptions.gracefulShutdown} when `true`. */
-const DEFAULT_GRACEFUL_SHUTDOWN_SIGNALS: readonly NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
-
-/**
- * Server instance returned by serve()
- *
- * @remarks
- * Provides consistent interface with other adapters while
- * wrapping Deno.Server internals.
- */
 export interface ServerInstance {
-  /** Deno server instance */
   server: DenoServer;
-
-  /** Port the server is listening on */
   port: number;
-
-  /** Host the server is bound to (canonical — audit F-05). */
   host: string;
-
-  /** Close the server */
   close(): Promise<void>;
-
-  /** Address info (canonical `{ port, host }`, with `hostname` alias for compat). */
   address(): { port: number; host: string; hostname: string };
-
-  /** Promise that resolves when server finishes */
   finished: Promise<void>;
 }
 
-/**
- * Create HTTP request handler for Application
- *
- * @param app - NextRush Application instance
- * @returns Deno-compatible handler function
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { createHandler } from '@nextrush/adapter-deno';
- *
- * const app = createApp();
- * const handler = createHandler(app);
- *
- * // Use with Deno.serve
- * Deno.serve({ handler, port: 8080 });
- * ```
- */
+const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+
 export function createHandler(
   app: Application,
   options: HandlerOptions = {}
 ): (request: Request, info?: DenoServeHandlerInfo) => Response | Promise<Response> {
   const proxy = app.options.proxy ?? false;
 
-  // Boot barrier, dispatch, timeout race, not-found finalize, and error handling
-  // are the shared Web runner; only the context is Deno-specific.
   return createWebRunner(app, {
     label: 'deno',
     timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
     logger: options.logger,
-    makeContext: (request, info) => createDenoContext(request, info, proxy),
+    makeContext: (request, info) => {
+      const t0 =
+        app.telemetryObserver !== undefined
+          ? typeof performance !== 'undefined' && typeof performance.now === 'function'
+            ? performance.now()
+            : Date.now()
+          : -1;
+      const ctx = createDenoContext(request, info, proxy);
+      if (t0 >= 0) {
+        (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = t0;
+      }
+      return ctx;
+    },
   });
 }
 
-/**
- * The ONE connection-drain implementation for Deno: signal the server to stop
- * accepting new connections, wait for `server.shutdown()` (with a timeout guard
- * since it could otherwise hang on a stalled connection), then destroy app
- * extensions. Both the manually-called `close()` and the signal-triggered path
- * (via {@link buildCloseWithGracefulShutdown}) invoke this exact function (F-06,
- * mirroring the Node/Bun adapters).
- */
 async function drainAndClose(
   abortController: AbortController,
   server: DenoServer,
   app: Application,
-  shutdownTimeout: number
+  shutdownTimeout: number,
+  stopShedder?: () => void
 ): Promise<void> {
-  // Signal the server to stop accepting new connections
-  abortController.abort();
+  stopShedder?.();
 
-  // Graceful drain with timeout — Deno's shutdown() waits for
-  // in-flight requests but could hang if a connection stalls.
-  await Promise.race([
-    server.shutdown(),
-    new Promise<void>((resolve) => setTimeout(resolve, shutdownTimeout)),
-  ]);
-  // Bound teardown by the same shutdownTimeout budget so a hung extension
-  // destroy() cannot outlast the drain (F-02, D1, RFC-022/ADR-0012).
+  const timeoutState = { fired: false };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      server.shutdown(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          timeoutState.fired = true;
+          resolve();
+        }, shutdownTimeout);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+  if (timeoutState.fired) {
+    abortController.abort();
+  }
   await app.close({ timeout: shutdownTimeout });
 }
 
-/**
- * Build the `close()` returned by {@link serve}, optionally wiring OS signals to
- * invoke it per {@link ServeOptions.gracefulShutdown} (F-06, ADR-0010) — the same
- * contract as the Node/Bun adapters' `buildCloseWithGracefulShutdown`.
- *
- * When `gracefulShutdown` is omitted/falsy, this is a no-op wrapper: no signal
- * handler is installed, and `close()` behaves exactly as it did before this
- * option existed.
- */
-function buildCloseWithGracefulShutdown(params: {
-  abortController: AbortController;
-  server: DenoServer;
-  app: Application;
-  shutdownTimeout: number;
-  gracefulShutdown: ServeOptions['gracefulShutdown'];
-}): () => Promise<void> {
-  const { abortController, server, app, shutdownTimeout, gracefulShutdown } = params;
-
-  const close = (): Promise<void> => drainAndClose(abortController, server, app, shutdownTimeout);
-
-  if (!gracefulShutdown) {
-    return close;
-  }
-
-  const config = gracefulShutdown === true ? {} : gracefulShutdown;
-  const signals = config.signals ?? DEFAULT_GRACEFUL_SHUTDOWN_SIGNALS;
-  const effectiveTimeout = config.timeout ?? shutdownTimeout;
-
-  let drainPromise: Promise<void> | undefined;
-  const removeSignalHandlers = (): void => {
-    for (const signal of signals) {
-      process.removeListener(signal, onSignal);
-    }
-  };
-
-  const onSignal = (): void => {
-    void runClose();
-  };
-
-  const runClose = (): Promise<void> => {
-    drainPromise ??= drainAndClose(abortController, server, app, effectiveTimeout).finally(
-      removeSignalHandlers
-    );
-    return drainPromise;
-  };
-
-  for (const signal of signals) {
-    process.once(signal, onSignal);
-  }
-
-  return runClose;
-}
-
-/**
- * Start HTTP server for Application
- *
- * @param app - NextRush Application instance
- * @param options - Server options
- * @returns Server instance with control methods
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { serve } from '@nextrush/adapter-deno';
- *
- * const app = createApp();
- *
- * app.use(async (ctx) => {
- *   ctx.json({ message: 'Hello from Deno!' });
- * });
- *
- * const server = serve(app, {
- *   port: 8080,
- *   onListen: ({ port }) => console.log(`Server running on port ${port}`)
- * });
- * ```
- */
 export async function serve(
   app: Application,
   options: ServeOptions = {}
@@ -338,13 +125,11 @@ export async function serve(
     gracefulShutdown,
   } = options;
 
-  // Canonical `tls` takes precedence over deprecated flat fields.
   const effectiveCert = tls?.cert ?? cert;
   const effectiveKey = tls?.key ?? key;
 
   const host = options.host ?? '0.0.0.0';
 
-  // Boot extensions before building the request handler (deferred boot barrier).
   await app.ready();
 
   const denoGlobal = (globalThis as unknown as { Deno?: { serve?: unknown } }).Deno;
@@ -356,19 +141,30 @@ export async function serve(
     );
   }
 
-  const handler = createHandler(app, { timeout, logger: options.logger });
+  const baseHandler = createHandler(app, { timeout, logger: options.logger });
+  const shedder = options.loadShedding
+    ? createLoadShedder(options.loadShedding, (await import('node:os')).totalmem())
+    : undefined;
+  const handler = shedder
+    ? (req: Request, info?: DenoServeHandlerInfo) => {
+        const u = req.url;
+        const slash = u.indexOf('/', u.indexOf('://') + 3);
+        if (shedder.sheds(slash === -1 ? '/' : u.slice(slash))) {
+          return createServiceUnavailableResponse();
+        }
+        return baseHandler(req, info);
+      }
+    : baseHandler;
 
-  // AbortController for signal-based shutdown support
   const abortController = new AbortController();
 
-  // Build Deno.serve options
   const denoOptions: DenoServeInit = {
     port,
     hostname: host,
     signal: abortController.signal,
     handler,
+    ...(options.reusePort !== undefined ? { reusePort: options.reusePort } : {}),
     onListen: (params) => {
-      // Mark app as running
       app.start();
 
       if (onListen) {
@@ -386,15 +182,11 @@ export async function serve(
     },
   };
 
-  // Add TLS if configured (canonical `tls` or deprecated flat `cert`/`key`)
   if (effectiveCert && effectiveKey) {
     denoOptions.cert = effectiveCert;
     denoOptions.key = effectiveKey;
   }
 
-  // Start server
-  // F-15: normalize bind/startup failures into one shared typed error so
-  // node/bun/deno surface EADDRINUSE (etc.) identically.
   let server: DenoServer;
   try {
     server = Deno.serve(denoOptions);
@@ -411,34 +203,13 @@ export async function serve(
       host: server.addr.hostname,
       hostname: server.addr.hostname,
     }),
-    close: buildCloseWithGracefulShutdown({
-      abortController,
-      server,
-      app,
-      shutdownTimeout,
-      gracefulShutdown,
-    }),
+    close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
+      drainAndClose(abortController, server, app, effectiveTimeout, shedder ? () => { shedder.stop(); } : undefined)
+    ),
     finished: server.finished,
   };
 }
 
-/**
- * Listen shorthand - starts server and logs
- *
- * @param app - NextRush Application instance
- * @param port - Port to listen on
- * @returns Server instance
- *
- * @example
- * ```typescript
- * import { createApp } from '@nextrush/core';
- * import { listen } from '@nextrush/adapter-deno';
- *
- * const app = createApp();
- * listen(app, 8080);
- * // Output: 🚀 NextRush listening on http://localhost:8080 (Deno)
- * ```
- */
 export async function listen(app: Application, port = 8080): Promise<ServerInstance> {
   return serve(app, {
     port,
@@ -448,15 +219,12 @@ export async function listen(app: Application, port = 8080): Promise<ServerInsta
   });
 }
 
-// F-01: compile-time conformance guard against the shared server-adapter shape.
 const _denoConformance: ServerAdapter<Application, ServeOptions, ServerInstance> = {
   serve,
   createHandler,
 };
 void _denoConformance;
 
-// RFC-NEXTRUSH-ADAPTER-CONTRACT: prove the context factory produces an
-// AdapterContext over the shared Context contract.
 const _denoContextFactory: AdapterContextFactory<
   [Request, { remoteAddr?: { hostname: string } }?, ProxyTrust?],
   DenoContext

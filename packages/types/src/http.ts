@@ -1,83 +1,39 @@
-/**
- * @nextrush/types - HTTP Type Definitions
- *
- * Core HTTP types used across the NextRush framework.
- * These types provide a clean abstraction over HTTP primitives,
- * designed to work across multiple runtimes (Node.js, Bun, Deno, Edge).
- *
- * @packageDocumentation
- */
-
-// ============================================================================
-// HTTP Method Types
-// ============================================================================
-
-/**
- * Standard HTTP methods supported by NextRush
- */
 export type HttpMethod =
   | 'GET'
   | 'POST'
   | 'PUT'
   | 'DELETE'
   | 'PATCH'
+  | 'QUERY'
   | 'HEAD'
   | 'OPTIONS'
   | 'TRACE'
   | 'CONNECT';
 
-/**
- * Common HTTP methods for convenience
- */
-export type CommonHttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
+export type CommonHttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'QUERY';
 
-/**
- * HTTP methods as readonly tuple for iteration.
- *
- * Note: TRACE and CONNECT are intentionally excluded from this constant.
- * - TRACE enables Cross-Site Tracing (XST) attacks and is disabled by most servers.
- * - CONNECT is used for HTTP tunneling (proxies) and is not relevant to application routing.
- * Both remain in the `HttpMethod` type for completeness (e.g., custom proxy adapters).
- */
+// TRACE (XST risk) and CONNECT (tunneling) are excluded from default routing.
 export const HTTP_METHODS = [
   'GET',
   'POST',
   'PUT',
   'DELETE',
   'PATCH',
+  'QUERY',
   'HEAD',
   'OPTIONS',
 ] as const satisfies readonly HttpMethod[];
 
-// ============================================================================
-// HTTP Headers Types
-// ============================================================================
-
-/**
- * Incoming request headers (read-only)
- */
 export type IncomingHeaders = Readonly<Record<string, string | string[] | undefined>>;
 
-/**
- * Outgoing response headers (writable)
- */
 export type OutgoingHeaders = Record<string, string | number | string[]>;
 
-// ============================================================================
-// HTTP Status Codes
-// ============================================================================
-
-/**
- * HTTP status codes
- */
 export const HttpStatus = {
-  // 2xx Success
   OK: 200,
   CREATED: 201,
   ACCEPTED: 202,
   NO_CONTENT: 204,
 
-  // 3xx Redirection
   MOVED_PERMANENTLY: 301,
   FOUND: 302,
   SEE_OTHER: 303,
@@ -85,7 +41,6 @@ export const HttpStatus = {
   TEMPORARY_REDIRECT: 307,
   PERMANENT_REDIRECT: 308,
 
-  // 4xx Client Errors
   BAD_REQUEST: 400,
   UNAUTHORIZED: 401,
   PAYMENT_REQUIRED: 402,
@@ -115,7 +70,6 @@ export const HttpStatus = {
   REQUEST_HEADER_FIELDS_TOO_LARGE: 431,
   UNAVAILABLE_FOR_LEGAL_REASONS: 451,
 
-  // 5xx Server Errors
   INTERNAL_SERVER_ERROR: 500,
   NOT_IMPLEMENTED: 501,
   BAD_GATEWAY: 502,
@@ -131,13 +85,6 @@ export const HttpStatus = {
 
 export type HttpStatusCode = (typeof HttpStatus)[keyof typeof HttpStatus];
 
-// ============================================================================
-// Request/Response Body Types
-// ============================================================================
-
-/**
- * Supported request body types after parsing
- */
 export type ParsedBody =
   | string
   | Uint8Array
@@ -146,14 +93,6 @@ export type ParsedBody =
   | null
   | undefined;
 
-/**
- * Supported response body types
- *
- * @remarks
- * Uses structural stream interfaces to avoid coupling to any
- * specific runtime (Node.js, Bun, Deno, Edge).
- * Uint8Array and ArrayBuffer provide Web API compatibility.
- */
 export type ResponseBody =
   | string
   | Uint8Array
@@ -192,10 +131,6 @@ export interface ResponseOptions {
   headers?: ResponseHeaders;
 }
 
-// ============================================================================
-// Cross-Runtime Stream Types
-// ============================================================================
-
 /**
  * Structural interface for Node.js-compatible readable streams.
  * Matches Node.js `Readable` and `IncomingMessage` without importing `@types/node`.
@@ -204,41 +139,16 @@ export interface NodeStreamLike {
   pipe(destination: unknown): unknown;
 }
 
-/**
- * Structural interface for Web API ReadableStreams.
- * Matches the global `ReadableStream<Uint8Array>` without requiring DOM lib types.
- */
 export interface WebStreamLike {
   getReader(): unknown;
   readonly locked: boolean;
 }
 
-// ============================================================================
-// Raw HTTP Access Types
-// ============================================================================
-
-/**
- * Raw HTTP objects - generic to support multiple runtimes
- *
- * For Node.js: RawHttp<IncomingMessage, ServerResponse>
- * For Bun: RawHttp<Request, Response>
- * For Edge: RawHttp<Request, ResponseInit>
- *
- * @typeParam TReq - Raw request type for the runtime
- * @typeParam TRes - Raw response type for the runtime
- */
 export interface RawHttp<TReq = unknown, TRes = unknown> {
   readonly req: TReq;
   readonly res: TRes;
 }
 
-// ============================================================================
-// Content Type Helpers
-// ============================================================================
-
-/**
- * Common content types
- */
 export const ContentType = {
   JSON: 'application/json',
   HTML: 'text/html',

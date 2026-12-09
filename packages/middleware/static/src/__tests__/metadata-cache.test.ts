@@ -1,22 +1,3 @@
-/**
- * @nextrush/static - Derived-metadata cache (F-5)
- *
- * `setFileHeaders()` derives MIME type, `Last-Modified`, and `ETag` fresh on
- * every request, even though all three depend only on the file's `stat`
- * result, which changes only when the file itself changes. Measured on the
- * benchmark's 36-byte `bench.txt`: NextRush lost the `static-file` scenario to
- * Express, the only scenario in the comparison matrix where that happens.
- *
- * The fix caches the derived string fields keyed by `(absolutePath, size,
- * mtime)`, so a cache hit skips the `toUTCString()` call and the FNV-1a hash
- * loop while `serveStatic()`'s own `stat` call still runs on every request —
- * freshness is never trusted to the cache, only the derivation of the fields
- * a fresh stat result maps to.
- *
- * @see reports/investigations/2026-07-31-measured-floor-params-compliance/05-static-and-middleware.md §A.4
- * @see report/architecture/architecture-performance-remediation-backlog.md F-2
- */
-
 import type { Context } from '@nextrush/types';
 import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -71,8 +52,6 @@ function createMockContext(headers: Record<string, string> = {}): TestContext {
     set(name: string, value: string | number) {
       mockRes.setHeader(name, value);
     },
-    // The real adapter writes the body on its single flush; delegate so these
-    // tests observe the same bytes the middleware hands over.
     send(data: unknown) {
       mockRes.end(data);
     },
@@ -112,7 +91,6 @@ describe('getCachedFileMetadata', () => {
     if (!stat1) throw new Error('fixture missing');
     const first = getCachedFileMetadata(absolutePath, stat1);
 
-    // Same size, different mtime — a real edit that preserves length.
     const newer = new Date(stat1.mtime.getTime() + 60_000);
     utimesSync(absolutePath, newer, newer);
     const stat2 = await statSafe(absolutePath, false, tempDir);
@@ -166,9 +144,6 @@ describe('getCachedFileMetadata', () => {
       if (!stat) throw new Error('fixture missing');
       getCachedFileMetadata(p, stat);
     }
-    // The cache must not have grown unbounded — re-requesting the first path
-    // must still work correctly (whether it evicted or not is an
-    // implementation detail; correctness is what's pinned here).
     const firstStat = await statSafe(paths[0]!, false, tempDir);
     if (!firstStat) throw new Error('fixture missing');
     const refetched = getCachedFileMetadata(paths[0]!, firstStat);
@@ -226,8 +201,6 @@ describe('serveStatic() end-to-end with the metadata cache', () => {
     await middleware(before, next);
     const etagBefore = before._test.responseHeaders['ETag'];
 
-    // Force a distinguishable mtime — some filesystems have 1s mtime
-    // granularity, and a same-second edit must still be caught by size.
     writeFileSync(editablePath, 'a longer v2 body', 'utf8');
     const stat = await statSafe(editablePath, false, tempDir);
     if (stat) {

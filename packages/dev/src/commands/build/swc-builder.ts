@@ -20,6 +20,7 @@ import { writeFileAtomic } from './atomic-write.js';
 import { loadCache, saveCache, createEmptyCache, isCached, updateCacheEntry, hashSourceAndOptions, hashString } from './cache.js';
 import { runConcurrent } from './concurrency.js';
 import { buildSwcTransformOptions } from './swc-transform-options.js';
+import { synthesizeStaticInject } from '../../loaders/di-static-inject.mjs';
 
 /** Hard cap on parallel transforms — high enough to use a dev box, low enough to bound memory. */
 const MAX_BUILD_CONCURRENCY = 8;
@@ -39,7 +40,6 @@ export async function buildWithSwc(entry: string, outDir: string, options: Build
   log('Building with SWC...');
 
   try {
-    // Import SWC dynamically
     const swc = await import('@swc/core');
 
     const cwd = getCwd();
@@ -50,11 +50,9 @@ export async function buildWithSwc(entry: string, outDir: string, options: Build
     const useCache = options.cache ?? true;
     const verbose = options.verbose ?? false;
 
-    // Find all TypeScript files
     const files = await findTypeScriptFiles(cwd, entry);
     log(`Found ${String(files.length)} TypeScript file(s)`);
 
-    // Ensure output directory exists
     const fs = await getNodeFsPromises();
     const path = await getNodePath();
     const outPath = resolvePath(cwd, outDir);
@@ -63,12 +61,12 @@ export async function buildWithSwc(entry: string, outDir: string, options: Build
     // Get source directory from entry to strip from output paths
     const srcDir = path.dirname(resolvePath(cwd, entry));
 
-    // Prepare cache
     const optionsHash = hashSourceAndOptions('', {
       target,
       decoratorMetadata,
       sourcemap,
       minify,
+      diStaticInject: 1,
     });
 
     // Cache lives OUTSIDE outDir so `--clean` (which wipes outDir) and `--cache` are
@@ -76,7 +74,6 @@ export async function buildWithSwc(entry: string, outDir: string, options: Build
     const cacheFile = path.join(cwd, 'node_modules', '.cache', 'nextrush', 'build-cache.json');
     let cache = useCache ? await loadCache(cacheFile) : null;
 
-    // Invalidate cache if options changed
     if (cache && cache.optionsHash !== optionsHash) {
       if (verbose) log('Cache invalidated (options changed)');
       cache = null;
@@ -88,10 +85,8 @@ export async function buildWithSwc(entry: string, outDir: string, options: Build
     // across a closure boundary, which would otherwise require non-null assertions.
     const resolvedCache = cache;
 
-    // Build transform tasks with caching
     let skipped = 0;
     const transformTasks = files.map((file) => async () => {
-      // Check cache
       if (useCache) {
         const sourceContent = await fs.readFile(file.path, 'utf-8');
         const sourceHash = hashString(sourceContent);
@@ -104,25 +99,20 @@ export async function buildWithSwc(entry: string, outDir: string, options: Build
           return;
         }
 
-        // Not cached — transform
         await transformFile(swc, fs, path, srcDir, outPath, file, sourceContent, options);
 
-        // Update cache
         updateCacheEntry(resolvedCache, file.path, sourceHash, true);
         return;
       }
 
-      // No cache — always transform
       const sourceContent = await fs.readFile(file.path, 'utf-8');
       await transformFile(swc, fs, path, srcDir, outPath, file, sourceContent, options);
     });
 
-    // Execute transforms with CPU-scaled bounded concurrency
     const concurrency = await resolveConcurrency();
     await runConcurrent(transformTasks, { concurrency });
 
     if (useCache) {
-      // Save cache
       await fs.mkdir(path.dirname(cacheFile), { recursive: true });
       await saveCache(cacheFile, resolvedCache);
     }
@@ -144,9 +134,6 @@ export async function buildWithSwc(entry: string, outDir: string, options: Build
   }
 }
 
-/**
- * Transform a single TypeScript file
- */
 async function transformFile(
   swc: typeof import('@swc/core'),
   fs: typeof import('node:fs/promises'),
@@ -161,23 +148,24 @@ async function transformFile(
   const outExt = mapExtension(file.ext);
   const outFile = path.join(outPath, relativePath).replace(/\.\w+$/, outExt);
 
-  // Ensure output directory exists
   await fs.mkdir(path.dirname(outFile), { recursive: true });
 
-  // Determine if this is a JSX/TSX file
   const isTsx = file.ext === '.tsx';
+
+  const synthesized = synthesizeStaticInject(sourceContent, file.path, swc);
+  if (synthesized.diagnostics.length > 0) {
+    throw new Error(synthesized.diagnostics.map((d) => d.message).join('\n'));
+  }
 
   // Transform with SWC — options come from the shared helper (task 3.2) so this path
   // and deno-builder.ts's cannot silently diverge again.
   const result = await swc.transform(
-    sourceContent,
+    synthesized.code,
     buildSwcTransformOptions(file.path, isTsx, options)
   );
 
-  // Write output atomically
   await writeFileAtomic(outFile, result.code);
 
-  // Write sourcemap atomically
   if (options.sourcemap && result.map) {
     await writeFileAtomic(`${outFile}.map`, result.map);
   }

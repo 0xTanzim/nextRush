@@ -1,20 +1,3 @@
-/**
- * @nextrush/adapter-node — a post-commit response-header write must not abort the chain
- *
- * The Node adapter commits a response inside the handler (`writeHead`/`end`). A
- * middleware that writes a header *after* `await next()` therefore reaches
- * `res.setHeader()` once `headersSent` is true, which Node rejects with
- * `ERR_HTTP_HEADERS_SENT`.
- *
- * That rejection used to escape the inner middleware and unwind the rest of the
- * stack, so every outer middleware's post-`next()` work was skipped — while the
- * request still answered 200, because the error boundary returns early once the
- * response is committed. The failure was invisible: no log, no failing status.
- *
- * These tests pin the contract that replaces it: a header written after commit
- * is discarded, and the chain completes.
- */
-
 import { createApp } from '@nextrush/core';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { request as httpRequest } from 'node:http';
@@ -60,8 +43,6 @@ describe('a header written after the response is committed', () => {
 
     app.use(async (ctx, next) => {
       await next();
-      // The response is committed by the handler below; writing now must not
-      // throw, and must not stop this middleware or anything outside it.
       ctx.set('x-late', 'v');
       order.push('inner-after');
     });
@@ -100,8 +81,6 @@ describe('a header written after the response is committed', () => {
   });
 });
 
-// A mocked response keeps the header write from reaching a real socket, so the
-// warning assertion is about the report and nothing else.
 function createMockReq(): IncomingMessage {
   const socket = new Socket();
   const req = new IncomingMessage(socket);
@@ -115,8 +94,6 @@ function createMockRes(): ServerResponse {
   const socket = new Socket();
   const req = new IncomingMessage(socket);
   const res = new ServerResponse(req);
-  // A real `ServerResponse` flips `headersSent` when `writeHead` runs, and the
-  // discard guard reads exactly that field, so the stand-in has to model it.
   Object.defineProperty(res, 'headersSent', { value: false, writable: true, configurable: true });
   vi.spyOn(res, 'setHeader').mockImplementation(() => res);
   vi.spyOn(res, 'end').mockImplementation(() => res);
@@ -138,9 +115,6 @@ describe('a header written from inside writeHead', () => {
       written.push(name);
       return res;
     });
-    // Node runs `on-headers`-style listeners inside `writeHead`: the response is
-    // already committed there, while the headers can still legally be set. The
-    // compat bridge writes headers from exactly this position.
     vi.spyOn(res, 'writeHead').mockImplementation(() => {
       respondedInside = ctx.responded;
       ctx.set('x-during-headers', 'v');
@@ -169,15 +143,11 @@ describe('the header-validation guard is unchanged', () => {
 describe('the discarded write is reported', () => {
   it('warns once per process and names the field it discarded', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    // A fresh module instance starts with a clean once-per-process flag, so this
-    // assertion does not depend on which tests ran before it.
     vi.resetModules();
     const { NodeContext } = await import('../context');
 
     const ctx = new NodeContext(createMockReq(), createMockRes());
     ctx.json({ ok: true });
-    // The flush is the boundary: before it a write still lands, after it the
-    // write is discarded and reported.
     ctx.flushResponse();
     ctx.set('x-first-late', 'v');
     ctx.set('x-second-late', 'v');

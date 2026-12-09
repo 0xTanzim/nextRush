@@ -1,20 +1,3 @@
-/**
- * Build-time OpenAPI spec generator for the docs site (docs-v4-rebuild §2.2).
- *
- * Dogfoods `@nextrush/openapi`: it describes a small, representative API as the
- * framework's own `RouteDefinition[]` (the exact projection `router.getRoutes()`
- * produces) with `endpoint()`-style metadata + zod request/response schemas, then
- * runs the REAL `generateDocument(...)` transform — the same one every NextRush
- * app uses — and writes the result to `public/openapi.json`.
- *
- * The Scalar reference page renders that static file client-side. The docs site is
- * a static export, so this is a read-only interactive reference: "try it out" would
- * need a separately-deployed demo API (the spec carries no live `servers` URL).
- *
- * Runs in the docs `prebuild` step after workspace packages are built (turbo
- * enforces order). Imports `@nextrush/openapi`'s built `dist/` by relative path;
- * the docs app takes no runtime dependency on it.
- */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +8,6 @@ import { z } from 'zod';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(here, '../public/openapi.json');
 
-// --- Schemas (zod v4 implements Standard Schema; converted via z.toJSONSchema) ---
 const User = z.object({
   id: z.string().describe('Stable unique identifier'),
   name: z.string(),
@@ -39,7 +21,6 @@ const ErrorResponse = z.object({ error: z.string(), status: z.number() });
 
 const s = (schema: z.ZodType) => schema as unknown as StandardSchemaV1;
 
-/** Build a RouteDefinition — the exact shape `router.getRoutes()` yields. */
 function route(
   method: RouteDefinition['method'],
   routePath: string,
@@ -48,7 +29,6 @@ function route(
   return { key: `${method} ${routePath}`, method, path: routePath, metadata };
 }
 
-// --- A representative API (Users + Auth), as the framework's own route metadata ---
 const routes: RouteDefinition[] = [
   route('GET', '/health', {
     summary: 'Liveness probe',

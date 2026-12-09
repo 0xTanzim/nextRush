@@ -57,8 +57,8 @@ npm init -y
   dev={['@nextrush/dev', 'typescript', '@types/node']}
 />
 
-The `nextrush` meta-package includes the class runtime (`nextrush/class`) and auto-imports
-`reflect-metadata` — no separate decorator or DI packages to install.
+The `nextrush` meta-package includes the class runtime (`nextrush/class`) with zero-reflection DI
+— no separate decorator or DI packages to install.
 
 ---
 
@@ -439,7 +439,6 @@ export class UserController {
 ## Entry Point
 
 ```typescript title="src/index.ts"
-// reflect-metadata is auto-imported by the nextrush meta-package
 import { createApp, listen, errorHandler } from 'nextrush';
 import { registerControllers } from 'nextrush/class';
 import { cors } from '@nextrush/cors';

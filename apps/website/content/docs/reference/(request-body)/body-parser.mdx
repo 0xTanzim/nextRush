@@ -20,7 +20,7 @@ HTTP request bodies arrive as raw byte streams. This middleware reads, validates
 
 With default options, `bodyParser()` parses JSON and URL-encoded request bodies. Text and raw binary parsing stay off until you enable them.
 
-Bodyless HTTP methods (`GET`, `HEAD`, `DELETE`, `OPTIONS`) are skipped automatically. If the body has already been parsed by another middleware, parsing is skipped.
+Bodyless HTTP methods (`GET`, `HEAD`, `OPTIONS`, `TRACE`) are skipped automatically, while body-carrying methods including `POST`, `PUT`, `PATCH`, `DELETE`, and `QUERY` are parsed cleanly. Requests declaring a non-`identity` `Content-Encoding` (such as `gzip` or `br`) fail closed with `415 Unsupported Media Type` (`UNSUPPORTED_CONTENT_ENCODING`) rather than passing compressed bytes to a JSON or text parser. If the body has already been parsed by another middleware, parsing is skipped.
 
 ---
 

@@ -1,17 +1,3 @@
-/**
- * @nextrush/runtime — the Web runner's timeout contract.
- *
- * @remarks
- * These cases pin what the runner promises around deadlines, separately from the
- * general runner behaviour in `web-runner.test.ts`. The distinction that matters
- * here is between a *committed response* and a *settled dispatch*: a handler can
- * publish a response and then keep running, and the runner must not treat those
- * two facts as the same thing.
- *
- * Self-contained fixtures: importing the other suite would register its cases a
- * second time.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@nextrush/types';
 import { createWebRunner } from '../web-runner';
@@ -73,7 +59,6 @@ class ContractApp implements WebRunnerApp<(ctx: Ctx) => Promise<void>> {
   start(): void {}
 }
 
-/** A never-settling promise, typed so the test reads as intent rather than a cast. */
 function never(): Promise<void> {
   return new Promise<void>(() => undefined);
 }
@@ -102,19 +87,12 @@ function runWith(
   return { run: () => run(new Request('http://localhost/slow', { method: 'POST' }), undefined), contexts };
 }
 
-/**
- * `Promise.race` against a wall-clock guard so a regression fails the assertion
- * instead of hanging the suite.
- */
 async function within<T>(promise: Promise<T>, ms: number, label: string): Promise<T | string> {
   return Promise.race([promise, delay(ms).then(() => label)]);
 }
 
 describe('timeout contract — committed response vs settled dispatch', () => {
   it('answers a committed response whose dispatch never settles, at the deadline', async () => {
-    // The handler publishes its response, then blocks forever. Commitment is not
-    // settlement: without a bound, this request would hold the connection open
-    // for the lifetime of the server.
     const { run, contexts } = runWith(async (ctx) => {
       ctx.json({ ok: true });
       await never();
@@ -126,7 +104,6 @@ describe('timeout contract — committed response vs settled dispatch', () => {
     const response = settled as Response;
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    // The deadline still cancelled the handler cooperatively.
     expect(contexts[0]?.timeoutTriggered).toBe(1);
   });
 
@@ -189,8 +166,6 @@ describe('timeout contract — committed response vs settled dispatch', () => {
   });
 
   it('answers 504, not 500, when the handler rejects only after the deadline', async () => {
-    // The deadline already decided the response. A late rejection must not
-    // replace it, and must not surface as an unhandled rejection.
     const { run, contexts } = runWith(async () => {
       await delay(30);
       throw new Error('late boom');
@@ -204,8 +179,6 @@ describe('timeout contract — committed response vs settled dispatch', () => {
   });
 
   it('does not race at all when the timeout is disabled', async () => {
-    // `timeout: 0` means "no deadline": a handler that never settles keeps the
-    // request open. This case pins that the disabled mode really is disabled.
     const { run, contexts } = runWith(async (ctx) => {
       ctx.json({ ok: true });
       await never();
@@ -240,8 +213,6 @@ describe('timeout contract — committed response vs settled dispatch', () => {
   });
 
   it('arms the deadline at once for a dispatch that carries a body', async () => {
-    // A body read waits on I/O, so no microtask window can keep this dispatch
-    // off the deadline path: the deadline is registered before the first turn.
     const { run } = runWith(
       async (ctx) => {
         ctx.json({ ok: true });

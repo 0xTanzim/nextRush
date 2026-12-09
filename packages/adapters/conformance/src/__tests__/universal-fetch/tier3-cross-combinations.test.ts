@@ -1,17 +1,3 @@
-/**
- * E2E Conformance Suite - Tier 3: Cross-Feature Combinations
- *
- * Requirements Tested:
- * - TC-3.1: Multi-prefix mounting combined with universal app.fetch (query, params, body)
- * - TC-3.2: Multi-prefix routes with Cloudflare (req, env, ctx) accessing ctx.env and ctx.waitUntil
- * - TC-3.3: Multi-prefix routes with Bun/Deno resolving ctx.ip across multiple mounted prefixes
- * - TC-3.4: Multi-prefix routes with synchronous response bypass returning bare Response synchronously
- * - TC-3.5: Multi-prefix routes with custom fetch.onError error boundary
- * - TC-3.6: Multi-prefix routes with per-invocation timeout and cancellation
- * - TC-3.7: Multiple distinct routers mounted on distinct and overlapping prefix arrays without cross-talk
- * - TC-3.8: Multi-prefix router with global application middleware pipeline (auth, tracing headers)
- */
-
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { Router } from '@nextrush/router';
@@ -30,7 +16,6 @@ describe('Tier 3: Cross-Feature Combinations', () => {
     router.post('/posts/:postId/comments', async (ctx) => {
       const postId = ctx.params.postId;
       const format = ctx.query.format ?? 'full';
-      // Read body text
       const bodyText = await ctx.bodySource.text();
       return ctx.json({
         postId,
@@ -86,14 +71,12 @@ describe('Tier 3: Cross-Feature Combinations', () => {
       ORDER_QUEUE: { push: () => {} },
     });
 
-    // Test on /api prefix
     const resApi = await unwrapResponse(
       app.fetch(createRequest('/api/orders', { method: 'POST' }), env, ctx)
     );
     expect(resApi.status).toBe(200);
     expect(resApi.json()).toEqual({ status: 'created', region: 'us-east-1' });
 
-    // Test on /v2 prefix
     const resV2 = await unwrapResponse(
       app.fetch(createRequest('/v2/orders', { method: 'POST' }), env, ctx)
     );
@@ -139,12 +122,10 @@ describe('Tier 3: Cross-Feature Combinations', () => {
 
     app.route(['/fast', '/instant'], router);
 
-    // Call on /fast/fast-json
     const resFast = await unwrapResponse(app.fetch(createRequest('/fast/fast-json')));
     expect(resFast.status).toBe(200);
     expect(resFast.json()).toEqual({ speed: 'fast' });
 
-    // Call on /instant/fast-json
     const resInstant = await unwrapResponse(app.fetch(createRequest('/instant/fast-json')));
     expect(resInstant.status).toBe(200);
     expect(resInstant.json()).toEqual({ speed: 'fast' });
@@ -219,32 +200,25 @@ describe('Tier 3: Cross-Feature Combinations', () => {
     const rootRouter = new Router();
     rootRouter.get('/root-status', (ctx) => ctx.json({ audience: 'root' }));
 
-    // Mount public router on /api and /v1
     app.route(['/api', '/v1'], publicRouter);
-    // Mount admin router on /admin and /internal
     app.route(['/admin', '/internal'], adminRouter);
-    // Mount root router on / and /app
     app.route(['/', '/app'], rootRouter);
 
-    // Verify public router
     const resApi = await unwrapResponse(app.fetch(createRequest('/api/info')));
     expect(resApi.json()).toEqual({ audience: 'public' });
     const resV1 = await unwrapResponse(app.fetch(createRequest('/v1/info')));
     expect(resV1.json()).toEqual({ audience: 'public' });
 
-    // Verify admin router
     const resAdmin = await unwrapResponse(app.fetch(createRequest('/admin/info')));
     expect(resAdmin.json()).toEqual({ audience: 'admin' });
     const resInternal = await unwrapResponse(app.fetch(createRequest('/internal/info')));
     expect(resInternal.json()).toEqual({ audience: 'admin' });
 
-    // Verify root router
     const resRoot = await unwrapResponse(app.fetch(createRequest('/root-status')));
     expect(resRoot.json()).toEqual({ audience: 'root' });
     const resApp = await unwrapResponse(app.fetch(createRequest('/app/root-status')));
     expect(resApp.json()).toEqual({ audience: 'root' });
 
-    // Verify that nonexistent routes 404 cleanly
     const res404 = await unwrapResponse(app.fetch(createRequest('/api/root-status')));
     expect(res404.status).toBe(404);
   });
@@ -252,7 +226,6 @@ describe('Tier 3: Cross-Feature Combinations', () => {
   it('TC-3.8: Multi-prefix router with global application middleware pipeline sets tracing headers and enforces auth', async () => {
     const app = createApp();
 
-    // Global tracing and auth middleware
     app.use(async (ctx, next) => {
       ctx.set('x-trace-id', 'trace-global-123');
       const authHeader = ctx.get('authorization');
@@ -271,13 +244,11 @@ describe('Tier 3: Cross-Feature Combinations', () => {
     app.route(['/api', '/v1'], securedRouter);
 
     for (const prefix of ['/api', '/v1']) {
-      // 1. Unauthorized request to secured route returns 401 with trace header
       const unauthRes = await unwrapResponse(app.fetch(createRequest(`${prefix}/secure/data`)));
       expect(unauthRes.status).toBe(401);
       expect(unauthRes.headers.get('x-trace-id')).toBe('trace-global-123');
       expect(unauthRes.json()).toEqual({ error: 'Unauthorized' });
 
-      // 2. Authorized request to secured route succeeds
       const authRes = await unwrapResponse(
         app.fetch(
           createRequest(`${prefix}/secure/data`, {
@@ -289,7 +260,6 @@ describe('Tier 3: Cross-Feature Combinations', () => {
       expect(authRes.headers.get('x-trace-id')).toBe('trace-global-123');
       expect(authRes.json()).toEqual({ data: [1, 2, 3] });
 
-      // 3. Request to public route succeeds without auth
       const pubRes = await unwrapResponse(app.fetch(createRequest(`${prefix}/public/data`)));
       expect(pubRes.status).toBe(200);
       expect(pubRes.headers.get('x-trace-id')).toBe('trace-global-123');

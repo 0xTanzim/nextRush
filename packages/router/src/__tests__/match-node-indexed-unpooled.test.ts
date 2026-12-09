@@ -1,16 +1,3 @@
-/**
- * @nextrush/router - matchNodeIndexed's unpooled fallback stays correct
- * (`reduce-router-match-allocations`)
- *
- * `Router` always supplies a `WalkPool` once it has any param/wildcard route
- * (via `Router.addRoute`'s pool-rebuild hook), so the unpooled branch of
- * `matchNodeIndexed` has no reachable caller through the public API today.
- * It is kept as an explicit, documented fallback for any future direct caller
- * that doesn't have a pool — this file is that caller, proving the fallback
- * itself is still correct (same results as the pooled path) rather than
- * leaving it as untested dead code.
- */
-
 import { describe, expect, it } from 'vitest';
 import { matchNodeIndexed } from '../matching';
 import { createNode, NodeType, type HandlerEntry } from '../segment-trie';
@@ -55,7 +42,6 @@ describe('matchNodeIndexed — unpooled fallback (no WalkPool argument)', () => 
     root.handlers.set('GET', entry);
     const bindNames: string[] = [];
     const bindValues: string[] = [];
-    // Position 1 on '/' lands on an empty segment at the root itself.
     const result = matchNodeIndexed(root, '/', 1, bindNames, bindValues, 'GET', true);
     expect(result).toBe(entry);
   });
@@ -64,7 +50,6 @@ describe('matchNodeIndexed — unpooled fallback (no WalkPool argument)', () => 
     const { root, entry } = buildTrie();
     const bindNames: string[] = [];
     const bindValues: string[] = [];
-    // No 'files' segment here — falls through directly to the root's own wildcard.
     const result = matchNodeIndexed(root, '/anything/here', 1, bindNames, bindValues, 'GET', true);
     expect(result).toBe(entry);
     expect(bindNames).toEqual(['*']);

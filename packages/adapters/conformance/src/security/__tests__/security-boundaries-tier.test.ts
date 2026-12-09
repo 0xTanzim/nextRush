@@ -1,28 +1,9 @@
-/**
- * Cross-adapter security-boundaries conformance tier (task 8.8).
- *
- * Builds on the existing `securityScenario()` harness (task 2.1, already
- * landed on this integration branch) to assert cross-adapter PARITY for
- * fixes shipped by WS-A through WS-E — not to re-derive those fixes. Every
- * scenario here runs against {@link primarySecurityDrivers}, so a newly
- * registered adapter is automatically exercised by every scenario already
- * defined the moment it's added to `drivers` (`../drivers/index.ts`) — no
- * scenario file needs to change to cover it.
- *
- * @packageDocumentation
- */
-
 import { describe, expect, it } from 'vitest';
 import type { Application } from '@nextrush/core';
 import { primarySecurityDrivers, securityScenario } from '..';
 import { FORGED_FORWARDED_CHAINS, MALFORMED_HEADERS } from '..';
 import type { SecurityScenarioResult } from '..';
 
-/**
- * `securityScenario(init, [driver])` always dispatches to exactly the one
- * driver passed in, so its result array is never empty — narrows the type
- * without a repeated non-null assertion at every call site.
- */
 function single(results: readonly SecurityScenarioResult[]): SecurityScenarioResult {
   const [first] = results;
   if (!first) {
@@ -42,9 +23,6 @@ describe.each(primarySecurityDrivers())(
             app.use((ctx) => {
               let errorName = 'no-throw';
               try {
-                // MALFORMED_HEADERS.valueWithCr's value contains a bare CR —
-                // rejected by the RFC 9110 field-value grammar (task 7.5)
-                // regardless of which adapter's ctx.set() runs it.
                 ctx.set('X-Custom', MALFORMED_HEADERS.valueWithCr['x-custom']);
               } catch (err) {
                 errorName = err instanceof Error ? err.constructor.name : String(err);
@@ -57,9 +35,6 @@ describe.each(primarySecurityDrivers())(
       );
 
       const { result } = single(results);
-      // Verified against @nextrush/runtime's assertHeaderSafe (shared by
-      // every adapter's ctx.set() — packages/runtime/src/response-builder.ts)
-      // and @nextrush/errors' HeaderValidationError.
       expect(result.text()).toBe('HeaderValidationError');
     });
 
@@ -107,7 +82,7 @@ describe.each(primarySecurityDrivers())(
     });
 
     it('a vendor header (cf-connecting-ip) alongside XFF never overrides trusted-hop resolution on a non-edge adapter', async () => {
-      if (driver.name === 'edge') return; // Edge legitimately honors cf-connecting-ip (F-11) — documented, not a parity gap.
+      if (driver.name === 'edge') return;
 
       const results = await securityScenario(
         {

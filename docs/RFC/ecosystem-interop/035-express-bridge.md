@@ -1412,10 +1412,10 @@ Everything that could be decided from architecture is in §19. Remaining items a
 - `docs/RFC/class-runtime/032-session-position.md`
 - `docs/RFC/request-data/034-cookies-first-class-context-capability.md`
 - `docs/RFC/documentation/025-docs-ia-runtime-framework-platform-split.md` (docs placement)
-- `docs/adr/ADR-0002-extension-model.md` (`app.use(fn())`)
-- `docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md`
-- `docs/adr/ADR-0007-serverless-adapter-and-enforced-contract.md`
-- `docs/adr/ADR-0020-session-position.md`
+- `docs/adr/framework-composition/ADR-0002-extension-model.md` (`app.use(fn())`)
+- `docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md`
+- `docs/adr/runtime-adapters/ADR-0007-serverless-adapter-and-enforced-contract.md`
+- `docs/adr/request-data/ADR-0020-session-position.md`
 - `openspec/README.md` (the one rule; capability registry)
 - `openspec/config.yaml` (RFC gating; new capability justification)
 - `.kiro/steering/architecture.instructions.md` (package hierarchy)

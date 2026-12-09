@@ -3,10 +3,6 @@ import Link from 'next/link';
 import { Logo } from '@/components/logo';
 import { DOCS_GETTING_STARTED } from '@/lib/docs-links';
 
-/**
- * Identity layer — badge, brand, value, CTA.
- * Ends at the CTA. Proof lives in ProofSection as the hero continuation.
- */
 export function Hero() {
   return (
     <section aria-label="Why NextRush" className="relative overflow-hidden">
@@ -16,7 +12,6 @@ export function Hero() {
         <div className="absolute -bottom-20 left-1/2 size-[400px] rounded-full bg-[var(--learning-context)]/8 blur-[120px] dark:bg-[var(--learning-context)]/10" />
       </div>
 
-      {/* Final weight pass: logo +8–12%, title +4%, CTA +4%; pb for proof breathing room */}
       <div className="container mx-auto px-4 pt-6 pb-7 md:pt-7 md:pb-8">
         <div className="mx-auto flex max-w-[720px] flex-col items-center text-center">
           <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-fd-border bg-fd-card/50 px-4 py-1.5 backdrop-blur-md animate-fade-up">
@@ -34,9 +29,9 @@ export function Hero() {
               aria-hidden
               className="absolute -inset-x-8 -inset-y-5 -z-10 rounded-full bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--brand-500)_20%,transparent)_0%,transparent_68%)]"
             />
-            {/* Logo ~+10% (36→40 / 56→60) */}
+
             <Logo className="size-10 md:size-[3.75rem]" aria-hidden="true" />
-            {/* Wordmark ~+4% */}
+
             <h1 className="text-[3.15rem] font-bold leading-none text-[#F16913] md:text-[3.9rem]">NextRush</h1>
           </div>
 
@@ -54,7 +49,6 @@ export function Hero() {
             Start with a small core and scale without hidden framework behavior.
           </p>
 
-          {/* CTA ~+4% height (44→48) */}
           <div className="flex flex-col gap-3 sm:flex-row animate-fade-up animate-delay-400">
             <Link
               href={DOCS_GETTING_STARTED}

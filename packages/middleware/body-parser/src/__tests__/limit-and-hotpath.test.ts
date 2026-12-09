@@ -1,11 +1,3 @@
-/**
- * @nextrush/body-parser — limit propagation (BP-A), depth-walk gate (BP-D),
- * and method-policy alignment (BP-H).
- *
- * These pin the observable contracts introduced by
- * openspec/changes/body-parser-limit-and-hot-path-fixes.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { json } from '../parsers/json.js';
 import { bodyParser } from '../parsers/combined.js';
@@ -18,15 +10,9 @@ interface MakeCtxOptions {
   method?: string;
   body?: string;
   contentType?: string;
-  /** When set, exposed as bodySource.contentLength + a content-length header. */
   contentLength?: number;
 }
 
-/**
- * Build a mock context whose `bodySource.buffer(limit)` simulates the adapter's
- * incremental enforcement: it records the limit it was called with and throws a
- * `BodyTooLargeError`-shaped error when the body exceeds that caller limit.
- */
 function makeCtx(opts: MakeCtxOptions = {}): {
   ctx: BodyParserContext;
   calls: { bufferLimit: number | undefined };
@@ -70,7 +56,7 @@ function makeCtx(opts: MakeCtxOptions = {}): {
 
 describe('BP-A — configured limit reaches the reader', () => {
   it('honors a configured limit larger than the adapter 1MB default', async () => {
-    const big = 'a'.repeat(2 * 1024 * 1024); // 2 MB
+    const big = 'a'.repeat(2 * 1024 * 1024);
     const { ctx, calls } = makeCtx({ body: JSON.stringify({ x: big }) });
     const next = vi.fn().mockResolvedValue(undefined);
 
@@ -82,7 +68,7 @@ describe('BP-A — configured limit reaches the reader', () => {
   });
 
   it('rejects over a small configured limit and reports THAT limit', async () => {
-    const body = JSON.stringify({ x: 'a'.repeat(900 * 1024) }); // ~900 KB
+    const body = JSON.stringify({ x: 'a'.repeat(900 * 1024) });
     const { ctx, calls } = makeCtx({ body });
     const next = vi.fn();
 
@@ -92,7 +78,6 @@ describe('BP-A — configured limit reaches the reader', () => {
     expect(calls.bufferLimit).toBe(10 * 1024);
     expect(next).not.toHaveBeenCalled();
 
-    // The error message reports the configured limit that fired, not a different layer's.
     const { ctx: ctx2 } = makeCtx({ body });
     await json({ limit: '10kb' })(ctx2, vi.fn()).catch((e: Error) => {
       expect(e.message).toContain(String(10 * 1024));
@@ -108,8 +93,6 @@ describe('BP-A — configured limit reaches the reader', () => {
 
 describe('BP-D — depth-walk byte-floor gate', () => {
   it('rejects depth beyond maxDepth at the byte-floor boundary', async () => {
-    // maxDepth 2 → floor 2*(2+1)=6 bytes; "[[[]]]" is depth 3 and exactly 6 bytes,
-    // so the walk runs and rejects.
     const { ctx } = makeCtx({ body: '[[[]]]' });
     await expect(json({ maxDepth: 2 })(ctx, vi.fn())).rejects.toMatchObject({
       code: 'JSON_DEPTH_EXCEEDED',
@@ -117,7 +100,6 @@ describe('BP-D — depth-walk byte-floor gate', () => {
   });
 
   it('accepts a payload below the byte floor (walk skipped), result unchanged', async () => {
-    // "[[]]" is depth 2 and 4 bytes (< floor 6) → walk skipped → accepted.
     const { ctx } = makeCtx({ body: '[[]]' });
     const next = vi.fn().mockResolvedValue(undefined);
     await json({ maxDepth: 2 })(ctx, next);
@@ -184,18 +166,11 @@ describe('BP-E — combined parser routes once, output matches individual parser
 describe('BP-K — text path integration (parity with the byte path)', () => {
   interface TextCtxOptions {
     body: string;
-    /** Omitted → chunked transport: no declared length. */
     contentLength?: number;
-    /** Text capability result; `undefined` means "declined, read bytes instead". */
     provenText?: string;
-    /** When set, the text capability rejects with this value. */
     textThrows?: unknown;
   }
 
-  /**
-   * A source shaped like the Web adapters: it may prove the body fits, and it
-   * falls back to an incremental byte read when it cannot.
-   */
   function makeTextCtx(opts: TextCtxOptions): {
     ctx: BodyParserContext;
     calls: { bufferLimit: number | undefined; textLimit: number | undefined };
@@ -259,7 +234,6 @@ describe('BP-K — text path integration (parity with the byte path)', () => {
 
     expect(textCtx.body).toEqual(byteCtx.body);
     expect(calls.textLimit).toBe(DEFAULT_LIMITS.JSON);
-    // The text path never materialises a buffer.
     expect(calls.bufferLimit).toBeUndefined();
   });
 
@@ -281,15 +255,12 @@ describe('BP-K — text path integration (parity with the byte path)', () => {
     expect(Array.from(textCtx.rawBody as Uint8Array)).toEqual(
       Array.from(byteCtx.rawBody as Uint8Array)
     );
-    // Requesting bytes must bypass the text capability entirely.
     expect(calls.textLimit).toBeUndefined();
     expect(calls.bufferLimit).toBe(DEFAULT_LIMITS.JSON);
   });
 
   it('a chunked 900 KB body still fails a 10 KB limit through the incremental reader', async () => {
     const body = JSON.stringify({ x: 'a'.repeat(900 * 1024) });
-    // No contentLength: the text capability cannot prove the body fits, so the
-    // parser must fall through to the limit-enforcing byte read.
     const { ctx, calls } = makeTextCtx({ body, provenText: undefined });
     const next = vi.fn();
 
@@ -333,10 +304,6 @@ describe('BP-K — text path integration (parity with the byte path)', () => {
 
 describe('BP-J — BodyParserBodySource stays compatible with the canonical BodySource', () => {
   it('the canonical BodySource remains assignable to the decoupled interface', () => {
-    // Compile-time guard (checked by `tsc --noEmit`): if a future change to
-    // @nextrush/types BodySource (e.g. dropping the buffer(limit?) added in RFC 017)
-    // made it no longer structurally satisfy BodyParserBodySource, `_Assert` would
-    // become `false` and `const ok: _Assert = true` would fail to compile.
     type _Assert = BodySource extends BodyParserBodySource ? true : false;
     const ok: _Assert = true;
     expect(ok).toBe(true);

@@ -1,14 +1,3 @@
-/**
- * @nextrush/errors - Boot-time security audit contribution (task 8.1/8.2)
- *
- * `errorHandler()` tags its returned middleware with a {@link SECURITY_AUDIT}
- * check so `Application.ready()` warns, in production, when `includeStack:
- * true` was configured but `isProduction` was never wired to this instance —
- * the per-request guard (task 7.8) only fires when the caller explicitly
- * passes `isProduction: true`, so an app that forgets to thread it never
- * gets the per-request warning even in a real production deployment. The
- * boot audit catches exactly that omission.
- */
 import { describe, expect, it } from 'vitest';
 import { SECURITY_AUDIT, type SecurityAuditCheck } from '@nextrush/types';
 import { errorHandler } from '../middleware';

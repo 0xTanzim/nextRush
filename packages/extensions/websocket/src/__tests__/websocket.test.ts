@@ -1,7 +1,3 @@
-/**
- * @nextrush/websocket - Tests
- */
-
 import { createServer, type Server } from 'node:http';
 import type { ExtensionContext } from '@nextrush/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,12 +13,10 @@ import {
     WS_READY_STATE_OPEN,
 } from '../types';
 
-/** Minimal view of `WebSocketServer`'s private heartbeat timer, for observable-state assertions. */
 interface WithHeartbeatTimer {
   heartbeatTimer: (NodeJS.Timeout & { hasRef?: () => boolean }) | null;
 }
 
-// Mock connection for testing
 function createMockConnection(id: string): WSConnection {
   return {
     id,
@@ -122,7 +116,6 @@ describe('RoomManager', () => {
       manager.join(conn, 'room-2');
       manager.join(conn, 'room-3');
 
-      // Rejoining same room should not throw
       expect(() => manager.join(conn, 'room-1')).not.toThrow();
     });
 
@@ -226,11 +219,9 @@ describe('RoomManager', () => {
       const conn = createMockConnection('conn-1');
       roomManager.join(conn, 'room-1');
 
-      // Create circular reference
       const circular: Record<string, unknown> = {};
       circular.self = circular;
 
-      // Should not throw
       expect(() => roomManager.broadcastJson('room-1', circular)).not.toThrow();
       expect(conn.send).not.toHaveBeenCalled();
     });
@@ -330,7 +321,6 @@ describe('createWebSocket', () => {
     const handler = vi.fn();
     wss.on('/chat', handler);
 
-    // Route is registered internally (can't easily test without full server)
     expect(wss).toBeDefined();
   });
 
@@ -469,8 +459,6 @@ describe('WebSocketServer heartbeat unref (F-04a, D4a)', () => {
     const { heartbeatTimer } = wss as unknown as WithHeartbeatTimer;
 
     expect(heartbeatTimer).not.toBeNull();
-    // Node's Timeout#hasRef() reports whether the handle is still keeping the
-    // event loop alive — false means unref() was called on it.
     expect(heartbeatTimer?.hasRef?.()).toBe(false);
 
     wss.close();
@@ -499,7 +487,6 @@ describe('createWebSocketExtension (F-04b, D4b)', () => {
     httpServer.close();
   });
 
-  /** Minimal fake ExtensionContext capturing decorate() calls — same pattern as @nextrush/events. */
   function fakeCtx() {
     const decorate = vi.fn();
     return { ctx: { decorate } as unknown as ExtensionContext, decorate };
@@ -534,7 +521,6 @@ describe('createWebSocketExtension (F-04b, D4b)', () => {
     await ext.destroy?.();
 
     expect(closeSpy).toHaveBeenCalledTimes(1);
-    // close() nulls out the private heartbeat timer field it cleared.
     expect((wss as unknown as WithHeartbeatTimer).heartbeatTimer).toBeNull();
   });
 
@@ -543,7 +529,6 @@ describe('createWebSocketExtension (F-04b, D4b)', () => {
     const wss = createWebSocket();
 
     expect(wss).toBeInstanceOf(WebSocketServer);
-    // Plain factory output is not an Extension — no `setup`/`destroy`/`name` contract.
     expect((wss as unknown as { setup?: unknown }).setup).toBeUndefined();
     expect((wss as unknown as { name?: unknown }).name).toBeUndefined();
   });
@@ -553,17 +538,14 @@ describe('Exports', () => {
   it('should export all required types and classes', async () => {
     const exports = await import('../index');
 
-    // Factory functions
     expect(typeof exports.createWebSocket).toBe('function');
     expect(typeof exports.createWebSocketExtension).toBe('function');
 
-    // Classes
     expect(exports.WebSocketServer).toBeDefined();
     expect(exports.Connection).toBeDefined();
     expect(exports.RoomManager).toBeDefined();
     expect(exports.MaxRoomsExceededError).toBeDefined();
 
-    // Constants
     expect(exports.MAX_ROOM_NAME_LENGTH).toBe(256);
     expect(exports.DEFAULT_MAX_ROOMS_PER_CONNECTION).toBe(100);
     expect(exports.WS_READY_STATE_OPEN).toBe(1);

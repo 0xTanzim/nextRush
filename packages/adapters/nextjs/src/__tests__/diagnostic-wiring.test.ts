@@ -8,8 +8,6 @@ describe('handle() — mount-mismatch diagnostic wiring', () => {
   });
 
   function buildMismatchedApp() {
-    // The route is declared WITHOUT the /api prefix — the exact mistake the
-    // diagnostic exists to catch (RFC-024 §8.4/§3.2.5).
     const router = createRouter();
     router.get('/hello', (ctx) => ctx.json({ message: 'hello' }));
     return createApp({ router, env: 'development' });

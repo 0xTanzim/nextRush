@@ -499,5 +499,5 @@ changing case. Not viable.
 
 - `report/security-review.md` — SEC-02, SEC-09, SEC-15.
 - `openspec/changes/harden-security-boundaries/` — proposal, design, specs, tasks.
-- `docs/adr/ADR-0017-canonical-request-path.md`.
+- `docs/adr/request-data/ADR-0017-canonical-request-path.md`.
 - `packages/router/src/matching.ts`, `packages/router/src/match-route.ts` — current implementation.

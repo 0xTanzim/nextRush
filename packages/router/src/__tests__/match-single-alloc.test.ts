@@ -1,17 +1,3 @@
-/**
- * @nextrush/router - HP-10 single-allocation contract
- *
- * Pins design.md D1: a matched request produces ONE `RouteMatch` object with
- * `middleware` attached, rather than a `matchRoute` result later wrapped by
- * `resolveMatch`. Asserted at the `matchRoute` boundary — `matchRoute` now
- * returns the full `RouteMatch` shape (incl. `middleware === routerMiddleware`)
- * for both the static-map fast path and a param walk — plus at the public
- * `Router.match()` boundary (shape unchanged, middleware attached once).
- *
- * The "exactly one object" claim itself is proven by the allocation micro-bench
- * (`bench:alloc:router`); this file pins the observable single-object contract.
- */
-
 import type { Middleware, RouteHandler } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { matchRoute } from '../match-route';
@@ -48,7 +34,6 @@ describe('HP-10 — single RouteMatch allocation', () => {
     expect(match?.handler).toBe(noop);
     expect(match?.executor).toBe(executor);
     expect(match?.params).toEqual({ id: '42' });
-    // The single-object contract: middleware lives on matchRoute's own return.
     expect(match?.middleware).toBe(routerMiddleware);
   });
 

@@ -1,11 +1,3 @@
-/**
- * @nextrush/express-bridge — real-package integration tests
- *
- * Runs actual `morgan`, `passport`, and `on-headers` against a real
- * `Application` + `adapter-node` request, proving semantic compatibility
- * rather than TypeScript-shape compatibility.
- */
-
 import { createApp } from '@nextrush/core';
 import { createHandler } from '@nextrush/adapter-node';
 import type { Context } from '@nextrush/types';
@@ -70,8 +62,6 @@ describe('real package: response-time (Full registry cell)', () => {
     const result = await request(createHandler(app));
     expect(result.status).toBe(200);
     expect(result.body).toContain('"ok":true');
-    // response-time sets X-Response-Time through the on-headers surface fixture;
-    // it must reach the client response, proving a Full-registry Level-2 cell.
     expect(typeof result.headers['x-response-time']).toBe('string');
   });
 });
@@ -120,7 +110,6 @@ describe('edge refusal', () => {
     const app = createApp();
     app.use(compat(morgan('tiny')));
 
-    // Build a Web-shaped context directly rather than going through adapter-node.
     const webCtx = {
       method: 'GET',
       url: '/',

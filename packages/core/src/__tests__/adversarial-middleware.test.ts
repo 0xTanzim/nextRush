@@ -1,13 +1,3 @@
-/**
- * @nextrush/core - Adversarial Middleware & Dispatch Conformance Suite
- *
- * Exhaustive adversarial testing targeting the fundamental invariants of
- * NextRush's middleware engine across all stack sizes (0, 1, 2, 3, 4, 10).
- *
- * Verifies ordering, synchronous/asynchronous continuation, error propagation,
- * double-next guards, unawaited next, context restoration, and canonical sentinels.
- */
-
 import { describe, expect, it } from 'vitest';
 import { compose } from '../middleware';
 import { MULTIPLE_NEXT_MESSAGE } from '../middleware-fastpaths';
@@ -218,7 +208,7 @@ describe('Adversarial Middleware Suite — Core Dispatch & Boundary Invariants',
         if (i === 0) {
           stack.push(async (_ctx, next) => {
             await next();
-            await next(); // Illegal second call
+            await next();
           });
         } else {
           stack.push((_ctx, next) => next());
@@ -251,7 +241,7 @@ describe('Adversarial Middleware Suite — Core Dispatch & Boundary Invariants',
       const fn = compose([
         async (ctx, next) => {
           await next();
-          await ctx.next(); // Illegal call: downstream already exhausted next1
+          await ctx.next();
         },
         async (_ctx, next) => {
           await next();
@@ -292,8 +282,6 @@ describe('Adversarial Middleware Suite — Core Dispatch & Boundary Invariants',
       const fn = compose([
         async (ctx, next) => {
           next();
-          // After next() returns synchronously, ctx.next must point back to next0
-          // Calling ctx.next() again here must trigger the duplicate next error
           try {
             await ctx.next();
           } catch (err: unknown) {
@@ -316,7 +304,6 @@ describe('Adversarial Middleware Suite — Core Dispatch & Boundary Invariants',
           try {
             await next();
           } catch {
-            // Upon catching, ctx.next() must be guarded against multiple calls
             await expect(ctx.next()).rejects.toThrow(MULTIPLE_NEXT_MESSAGE);
             m1Restored = true;
           }

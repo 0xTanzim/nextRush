@@ -126,18 +126,16 @@ src/
 |-- index.ts          # Public API exports (barrel only, no implementation)
 |-- adapter.ts         # serve(), listen(), createHandler(), graceful shutdown
 |-- context.ts         # NodeContext -- the Node Context implementation
-|-- body-source.ts     # NodeBodySource / EmptyBodySource -- the Node BodySource implementation
-`-- utils.ts           # parseQueryString re-export + deprecated header helpers
+`-- body-source.ts     # NodeBodySource / EmptyBodySource -- the Node BodySource implementation
 ```
 
 ### Module responsibilities
 
 | Module | Responsibility (the one thing it owns) |
 | ------ | ---------------------------------------- |
-| `adapter.ts` | The `http.Server` lifecycle: listen, request-handler wiring, timeouts, graceful shutdown |
+| `adapter.ts` | The `http.Server` lifecycle: listen, request-handler wiring, timeouts via `DeadlineScheduler`, graceful shutdown |
 | `context.ts` | Translating `(IncomingMessage, ServerResponse)` into the shared `Context` contract |
-| `body-source.ts` | Streaming a request body into the shared `BodySource` contract, with a size limit |
-| `utils.ts` | Query-string parsing re-export and two deprecated header-reading helpers |
+| `body-source.ts` | Streaming a request body into the shared `BodySource` contract, with size limits and single-hop `readTextMappedWithin` |
 
 ## Component relationships
 
@@ -157,7 +155,7 @@ sequenceDiagram
     par handler settles
         App-->>Handler: resolves (ctx.responded or not)
     and timeout races
-        Handler->>Handler: setTimeout(options.timeout)
+        Handler->>Handler: DeadlineScheduler.registerArg(options.timeout)
     end
     alt handler settled first
         Handler->>Ctx: finalizeSuccess() -- ensure status + Content-Type set
@@ -334,7 +332,7 @@ The following are part of the package architecture. They do not change without a
 | Decision | Chosen | Trade-off accepted | Reference |
 | -------- | ------ | ------------------- | --------- |
 | Listen backlog | Fixed `1024`, not read from live `net.core.somaxconn` | Portable across hosts, but not tuned to any specific host's actual OS ceiling | `report/router-highload-saturation-findings.md` |
-| Handler timeout | An explicit `settled` flag races the handler against a `setTimeout`, cancelling via `ctx.signal` | Requires handlers to cooperate with `ctx.signal` to actually stop work early; a non-cooperative handler still runs to completion in the background | ADR-0010 |
+| Handler timeout | An explicit `settled` flag races async handlers against the shared O(1) `DeadlineScheduler` timing wheel (`100 ms` idle window), cancelling via `ctx.signal` | Synchronous responses arm zero timers; non-cooperative handlers continue running after timeout while their late output is ignored | ADR-0010 |
 | Graceful shutdown | Opt-in (`gracefulShutdown` option), not installed by default | No signal handler exists unless explicitly requested -- avoids silently changing process exit behavior for apps that don't ask for it | docs/RFC graceful-shutdown design notes |
 | Extension teardown timing | Bounded by the same `shutdownTimeout` budget as connection drain | A slow extension `destroy()` can consume the whole shutdown budget rather than getting an independent allowance | RFC-022 / ADR-0012 |
 

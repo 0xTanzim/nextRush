@@ -1,21 +1,3 @@
-/**
- * @nextrush/dev - `dev()` lifecycle tests: crash reporting + signal-await (task 4.3, F-04)
- *
- * Two behaviors under test, both regression guards for F-04:
- * 1. A child that exits non-zero (not via a signal-initiated shutdown) makes `dev()`
- *    print an actionable "Dev process exited with code N" error and exit with that
- *    same non-zero code — never silently swallowing a startup crash.
- * 2. `SIGINT`/`SIGTERM` signal the CHILD first (`kill('SIGTERM')`) and only exit the
- *    parent once the child has actually terminated (via its `onExit` callback) — not
- *    immediately on receiving the signal, which would leave the child (and the port it
- *    holds) dangling.
- *
- * `spawn()`/`onSignal()`/`exitProcess()` are mocked — real external process/signal
- * boundaries that cannot be safely triggered for real inside a vitest worker (a real
- * SIGINT would kill the worker; `exitProcess` is `never` for the same reason).
- *
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dev } from '../commands/dev.js';
 import * as runtime from '../runtime/index.js';
@@ -113,9 +95,7 @@ describe('dev() lifecycle — SIGINT awaits child termination (task 4.3, F-04)',
 
     sigintHandler?.();
 
-    // The child was signaled...
     expect(killSpy).toHaveBeenCalledWith('SIGTERM');
-    // ...but the parent has NOT exited yet — it is waiting for the child's onExit.
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
@@ -126,7 +106,6 @@ describe('dev() lifecycle — SIGINT awaits child termination (task 4.3, F-04)',
     sigintHandler?.();
     expect(exitSpy).not.toHaveBeenCalled();
 
-    // Child terminates in response to the SIGTERM — onExit fires.
     expect(() => exitCallback?.(0)).toThrow('exit');
     expect(exitSpy).toHaveBeenCalledWith(0);
   });

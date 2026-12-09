@@ -1,6 +1,4 @@
-/** @nextrush/runtime - BodySource Tests */
-
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   BodyConsumedError,
   BodyTooLargeError,
@@ -122,8 +120,6 @@ describe('BodySource', () => {
       });
 
       const source = new WebBodySource(request);
-      // Note: Content-Length may or may not be set depending on Request implementation
-      // Just verify it's a number or undefined
       expect(source.contentLength === undefined || typeof source.contentLength === 'number').toBe(
         true
       );
@@ -151,10 +147,8 @@ describe('BodySource', () => {
 
       const source = new WebBodySource(request);
 
-      // First read
       const buffer1 = await source.buffer();
 
-      // Second read should return cached value
       const buffer2 = await source.buffer();
 
       expect(buffer1).toEqual(buffer2);
@@ -168,10 +162,8 @@ describe('BodySource', () => {
 
       const source = new WebBodySource(request);
 
-      // Consume via stream (no cache)
       source.stream();
 
-      // Should throw on subsequent read
       await expect(source.buffer()).rejects.toThrow(BodyConsumedError);
     });
   });
@@ -244,7 +236,6 @@ describe('BodySource', () => {
         headers: { 'content-length': '100' },
       });
 
-      // Set limit to 50 bytes
       const source = new WebBodySource(request, { limit: 50 });
 
       await expect(source.buffer()).rejects.toThrow(BodyTooLargeError);
@@ -325,7 +316,6 @@ describe('BodySource', () => {
 
   describe('Streaming body size enforcement', () => {
     it('should abort stream when body exceeds limit during read', async () => {
-      // Create a body larger than the limit
       const largeBody = 'x'.repeat(200);
       const request = new Request('http://example.com', {
         method: 'POST',
@@ -351,7 +341,6 @@ describe('BodySource', () => {
     });
 
     it('should reject body without Content-Length that exceeds limit during streaming', async () => {
-      // Simulate a streamed body without Content-Length pre-check
       const chunks = ['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee'];
       const stream = new ReadableStream({
         start(controller) {
@@ -389,17 +378,12 @@ describe('BodySource', () => {
   });
 });
 
-// ===========================================================================
-// RFC-043 — native read for provable-length bodies
-// ===========================================================================
-
 interface FakeRequestOptions {
   headers?: Record<string, string>;
   body?: unknown;
   arrayBuffer?: () => Promise<ArrayBuffer>;
 }
 
-/** Minimal Request stand-in: only the surfaces `WebBodySource` touches. */
 function fakeRequest(options: FakeRequestOptions = {}): Request {
   return {
     headers: new Headers(options.headers ?? {}),
@@ -412,7 +396,6 @@ function fakeRequest(options: FakeRequestOptions = {}): Request {
   } as unknown as Request;
 }
 
-/** A reader whose `read()` yields the given chunks once, then completes. */
 function chunkedBody(chunks: string[]): unknown {
   let index = 0;
   return {
@@ -525,5 +508,35 @@ describe('RFC-043: native read for provable-length bodies', () => {
     const source = new WebBodySource(request);
     await source.buffer();
     expect(() => source.stream()).toThrow(BodyConsumedError);
+  });
+
+  it('rejects unicode-escaped prototype pollution keys (\\u005f) in WebBodySource.json() (D-05)', async () => {
+    const payload = '{"\\u005f\\u005fproto__": {"polluted": true}}';
+    const request = new Request('http://localhost/test', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(payload.length) },
+      body: payload,
+    });
+
+    const source = new WebBodySource(request);
+    await expect(source.json()).rejects.toThrow('Invalid JSON in request body');
+  });
+
+  it('normalizes deeply nested JSON RangeError into INVALID_JSON BadRequestError (D-05)', async () => {
+    const payload = '{"a":1}';
+    const request = new Request('http://localhost/test', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(payload.length) },
+      body: payload,
+    });
+    const spy = vi.spyOn(JSON, 'parse').mockImplementationOnce(() => {
+      throw new RangeError('Maximum call stack size exceeded');
+    });
+    try {
+      const source = new WebBodySource(request);
+      await expect(source.json()).rejects.toMatchObject({ code: 'INVALID_JSON' });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

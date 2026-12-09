@@ -1,0 +1,370 @@
+import type { Context } from '@nextrush/types';
+import { SEG_ENDS, SEG_STARTS } from './canonicalize';
+import {
+  createEmptyParamRecord,
+  createParam1,
+  createParam2,
+  EMPTY_PARAMS,
+} from './constants';
+import { decodeParam } from './matching';
+import { methodToId, type HandlerEntry, type TrieNode } from './segment-trie';
+
+const DOD_BUCKET_CAP = 16;
+export const DOD_FALLBACK = {} as HandlerEntry;
+
+export type DodRoute = readonly [
+  segs: readonly (string | null)[],
+  pNames: readonly string[],
+  pPos: readonly number[],
+  entry: HandlerEntry,
+  staticMask: number,
+];
+
+export type DodSplitBucket = readonly [
+  splitIdx: number,
+  splitMap: Map<string, DodRoute[]>,
+  wildcardTail: readonly DodRoute[] | undefined,
+];
+
+export type DodDepthBucket = [
+  byFirst?: Map<string, DodRoute[]>,
+  paramFirst?: DodRoute[],
+  smallFirst?: readonly (string | readonly DodRoute[])[],
+  splitByFirst?: Map<string, DodSplitBucket>,
+];
+
+export type DodRouteTable = [
+  hasAnyWildcard: boolean,
+  taintedFirstSegs: ReadonlySet<string> | undefined,
+  wildcardUnderParam: boolean,
+  byMethod: (readonly (DodDepthBucket | undefined)[] | undefined)[],
+];
+
+interface DodBuildState {
+  hasAnyWildcard: boolean;
+  wildcardUnderParam: boolean;
+  taintedFirstSegs: Set<string> | undefined;
+  readonly byMethod: ((DodDepthBucket | undefined)[] | undefined)[];
+}
+
+function cmpDod(a: DodRoute, b: DodRoute): number {
+  const sa = a[0];
+  const sb = b[0];
+  for (let i = 0; i < sa.length; i++) {
+    const ka = sa[i] === null ? 1 : 0;
+    const kb = sb[i] === null ? 1 : 0;
+    if (ka !== kb) return ka - kb;
+  }
+  return 0;
+}
+
+function computeStaticMask(segs: readonly (string | null)[]): number {
+  if (segs.length > 30) return -1;
+  let mask = 0;
+  for (let i = 0; i < segs.length; i++) {
+    if (segs[i] !== null) mask |= 1 << i;
+  }
+  return mask;
+}
+
+function collectTrieDod(
+  node: TrieNode,
+  curSegs: (string | null)[],
+  curNames: string[],
+  curPos: number[],
+  out: DodBuildState
+): void {
+  if (node.wildcardChild !== undefined) {
+    out.hasAnyWildcard = true;
+    if (curSegs.length > 0) {
+      const s0 = curSegs[0];
+      if (s0 !== null && s0 !== undefined) {
+        (out.taintedFirstSegs ??= new Set<string>()).add(s0);
+      } else {
+        out.wildcardUnderParam = true;
+      }
+    }
+  }
+
+  const depth = curSegs.length;
+  if (depth > 0 && curNames.length > 0 && node.handlers.size > 0) {
+    const segs = curSegs.slice();
+    const pNames = curNames.slice();
+    const pPos = curPos.slice();
+    const staticMask = computeStaticMask(segs);
+    const firstSeg = segs[0];
+    for (const [method, entry] of node.handlers) {
+      const mId = methodToId(method);
+      if (mId < 0) continue;
+      const depths = (out.byMethod[mId] ??= []);
+      const bucket = (depths[depth] ??= []);
+      const route: DodRoute = [segs, pNames, pPos, entry, staticMask];
+      if (firstSeg === null || firstSeg === undefined) {
+        (bucket[1] ??= []).push(route);
+      } else {
+        const m = (bucket[0] ??= new Map<string, DodRoute[]>());
+        const existing = m.get(firstSeg);
+        if (existing === undefined) m.set(firstSeg, [route]);
+        else existing.push(route);
+      }
+    }
+  }
+
+  if (node.children.size > 0) {
+    for (const [segKey, child] of node.children) {
+      curSegs.push(segKey);
+      collectTrieDod(child, curSegs, curNames, curPos, out);
+      curSegs.pop();
+    }
+  }
+
+  if (node.paramChild !== undefined) {
+    curPos.push(depth);
+    curNames.push(node.paramChild.paramName ?? '');
+    curSegs.push(null);
+    collectTrieDod(node.paramChild, curSegs, curNames, curPos, out);
+    curSegs.pop();
+    curNames.pop();
+    curPos.pop();
+  }
+}
+
+function tryBuildSplitBucket(list: readonly DodRoute[]): DodSplitBucket | undefined {
+  const depth = list[0]?.[0].length ?? 0;
+  if (depth < 2) return undefined;
+
+  let bestIdx = -1;
+  let bestDistinct = 1;
+  let bestMaxGroup = list.length;
+
+  for (let idx = 1; idx < depth; idx++) {
+    const counts = new Map<string, number>();
+    let nullCount = 0;
+    for (const route of list) {
+      const seg = route[0][idx];
+      if (seg === null || seg === undefined) {
+        nullCount++;
+      } else {
+        counts.set(seg, (counts.get(seg) ?? 0) + 1);
+      }
+    }
+    if (counts.size < 2 || nullCount > DOD_BUCKET_CAP) continue;
+
+    if (nullCount > 0) {
+      let precedenceSafe = true;
+      for (let i = 0; i < list.length && precedenceSafe; i++) {
+        const tailRoute = list[i]!;
+        if (tailRoute[0][idx] !== null) continue;
+        for (const splitRoute of list) {
+          if (splitRoute[0][idx] === null) continue;
+          for (let p = 1; p < idx; p++) {
+            const ts = tailRoute[0][p] !== null;
+            const ss = splitRoute[0][p] !== null;
+            if (ts && !ss) {
+              precedenceSafe = false;
+              break;
+            }
+          }
+          if (!precedenceSafe) break;
+        }
+      }
+      if (!precedenceSafe) continue;
+    }
+
+    let maxG = 0;
+    for (const c of counts.values()) {
+      if (c > maxG) maxG = c;
+    }
+    if (
+      counts.size > bestDistinct ||
+      (counts.size === bestDistinct && maxG < bestMaxGroup)
+    ) {
+      bestDistinct = counts.size;
+      bestMaxGroup = maxG;
+      bestIdx = idx;
+    }
+  }
+
+  if (bestIdx < 0) return undefined;
+
+  const splitMap = new Map<string, DodRoute[]>();
+  let wildcardTail: DodRoute[] | undefined;
+  for (const r of list) {
+    const seg = r[0][bestIdx];
+    if (seg === null || seg === undefined) {
+      (wildcardTail ??= []).push(r);
+    } else {
+      const bucket = splitMap.get(seg);
+      if (bucket === undefined) splitMap.set(seg, [r]);
+      else bucket.push(r);
+    }
+  }
+  for (const sub of splitMap.values()) {
+    if (sub.length > 1) sub.sort(cmpDod);
+  }
+  if (wildcardTail !== undefined && wildcardTail.length > 1) {
+    wildcardTail.sort(cmpDod);
+  }
+  return [bestIdx, splitMap, wildcardTail];
+}
+
+export function buildDodTable(root: TrieNode): DodRouteTable {
+  const out: DodBuildState = {
+    hasAnyWildcard: false,
+    wildcardUnderParam: false,
+    taintedFirstSegs: undefined,
+    byMethod: new Array(10) as ((DodDepthBucket | undefined)[] | undefined)[],
+  };
+  collectTrieDod(root, [], [], [], out);
+  for (const depths of out.byMethod) {
+    if (depths === undefined) continue;
+    for (const b of depths) {
+      if (b === undefined) continue;
+      if (b[1] && b[1].length > 1) b[1].sort(cmpDod);
+      const firstMap = b[0];
+      if (!firstMap) continue;
+      const small: (string | readonly DodRoute[])[] | undefined =
+        firstMap.size <= 10 ? [] : undefined;
+      let splitByFirst: Map<string, DodSplitBucket> | undefined;
+      for (const [k, list] of firstMap) {
+        if (list.length > 1) list.sort(cmpDod);
+        if (list.length > DOD_BUCKET_CAP) {
+          const split = tryBuildSplitBucket(list);
+          if (split !== undefined) {
+            (splitByFirst ??= new Map<string, DodSplitBucket>()).set(k, split);
+          }
+        }
+        if (small !== undefined) small.push(k, list);
+      }
+      if (small !== undefined) b[2] = small;
+      if (splitByFirst !== undefined) b[3] = splitByFirst;
+    }
+  }
+  return [out.hasAnyWildcard, out.taintedFirstSegs, out.wildcardUnderParam, out.byMethod];
+}
+
+function pickParamValue(
+  pos: readonly number[] | undefined,
+  values: readonly string[] | string,
+  index: number,
+  decodeValues: boolean
+): string {
+  const idx = pos !== undefined ? pos[index] : undefined;
+  const raw =
+    idx !== undefined
+      ? (values as string).slice(SEG_STARTS[idx], SEG_ENDS[idx])
+      : (values as readonly string[])[index];
+  if (raw === undefined) return '';
+  return decodeValues ? decodeParam(raw, true) : raw;
+}
+
+export function buildParams(
+  names: readonly string[],
+  pos: readonly number[] | undefined,
+  values: readonly string[] | string,
+  decodeValues = false
+): Record<string, string> {
+  const count = names.length;
+  if (count === 0) return EMPTY_PARAMS;
+  if (count === 1) {
+    return createParam1(names[0] ?? '', pickParamValue(pos, values, 0, decodeValues));
+  }
+  if (count === 2) {
+    return createParam2(
+      names[0] ?? '',
+      pickParamValue(pos, values, 0, decodeValues),
+      names[1] ?? '',
+      pickParamValue(pos, values, 1, decodeValues)
+    );
+  }
+  const params = createEmptyParamRecord();
+  for (let i = 0; i < count; i++) {
+    const k = names[i];
+    if (k !== undefined) params[k] = pickParamValue(pos, values, i, decodeValues);
+  }
+  return params;
+}
+
+function matchRouteMaskSegments(
+  r: DodRoute,
+  startIdx: number,
+  lookupPath: string
+): boolean {
+  const segs = r[0];
+  const mask = r[4];
+  if (mask >= 0) {
+    for (let m = startIdx === 1 ? (mask & ~1) : mask; m !== 0; m &= m - 1) {
+      const idx = 31 - Math.clz32(m & -m);
+      const exp = segs[idx]!;
+      const start = SEG_STARTS[idx] ?? 0;
+      const end = SEG_ENDS[idx] ?? 0;
+      if (end - start !== exp.length || !lookupPath.startsWith(exp, start)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  for (let idx = startIdx; idx < segs.length; idx++) {
+    const exp = segs[idx];
+    if (exp !== null && exp !== undefined) {
+      const start = SEG_STARTS[idx] ?? 0;
+      const end = SEG_ENDS[idx] ?? 0;
+      if (end - start !== exp.length || !lookupPath.startsWith(exp, start)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+export function probeDodSplit(
+  split: DodSplitBucket,
+  startIdx: number,
+  lookupPath: string,
+  valuePath: string,
+  ctx: Context,
+  decodeValues = false
+): HandlerEntry | undefined {
+  const idx = split[0];
+  const s = SEG_STARTS[idx] ?? 0;
+  const e = SEG_ENDS[idx] ?? 0;
+  const sub = split[1].get(lookupPath.slice(s, e));
+  if (sub !== undefined) {
+    if (sub.length > DOD_BUCKET_CAP) return DOD_FALLBACK;
+    for (const r of sub) {
+      if (matchRouteMaskSegments(r, startIdx, lookupPath)) {
+        ctx.params = buildParams(r[1], r[2], valuePath, decodeValues);
+        return r[3];
+      }
+    }
+  }
+  const tail = split[2];
+  if (tail !== undefined) {
+    for (const r of tail) {
+      if (matchRouteMaskSegments(r, startIdx, lookupPath)) {
+        ctx.params = buildParams(r[1], r[2], valuePath, decodeValues);
+        return r[3];
+      }
+    }
+  }
+  return undefined;
+}
+
+export function probeDodList(
+  list: readonly DodRoute[] | undefined,
+  startIdx: number,
+  lookupPath: string,
+  valuePath: string,
+  ctx: Context,
+  decodeValues = false
+): HandlerEntry | undefined {
+  if (list === undefined) return undefined;
+  if (list.length > DOD_BUCKET_CAP) return DOD_FALLBACK;
+  for (const r of list) {
+    if (matchRouteMaskSegments(r, startIdx, lookupPath)) {
+      ctx.params = buildParams(r[1], r[2], valuePath, decodeValues);
+      return r[3];
+    }
+  }
+  return undefined;
+}

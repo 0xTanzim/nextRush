@@ -1,16 +1,5 @@
 import { TIME_UNITS, WINDOW_PATTERN } from '../constants';
 
-/**
- * Parse window duration string to milliseconds
- *
- * @example
- * parseWindow('1s')  // 1000
- * parseWindow('30s') // 30000
- * parseWindow('1m')  // 60000
- * parseWindow('5m')  // 300000
- * parseWindow('1h')  // 3600000
- * parseWindow('1d')  // 86400000
- */
 export function parseWindow(window: string | number): number {
   if (typeof window === 'number') {
     return window;
@@ -35,9 +24,6 @@ export function parseWindow(window: string | number): number {
   return Math.floor(value * multiplier);
 }
 
-/**
- * Format milliseconds to human-readable duration
- */
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
   if (ms < 60_000) return `${Math.round(ms / 1000)}s`;

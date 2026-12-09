@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/class",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "description": "Class-based API for NextRush - decorators, DI, and controller registration",
   "type": "module",
   "main": "./dist/index.js",
@@ -26,12 +26,10 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
-    "@nextrush/core": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/errors": "workspace:*",
     "@nextrush/router": "workspace:*",
-    "@nextrush/types": "workspace:*",
-    "reflect-metadata": "catalog:runtime"
+    "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
     "tsdown": "catalog:tooling",

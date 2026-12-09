@@ -1,11 +1,3 @@
-/**
- * True Lambda Function URL response-streaming tests (5a.1).
- *
- * Proves the streaming handler writes chunks INCREMENTALLY (one write per
- * produced chunk, not one buffered blob) and sends status/headers via
- * `awslambda.HttpResponseStream.from`, using a mock `awslambda` global.
- */
-
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import {
@@ -65,10 +57,9 @@ describe('createLambdaStreamingHandler (5a.1 true streaming)', () => {
     const handler = createLambdaStreamingHandler(app);
     await handler(v2('/stream'), responseStream);
 
-    expect(streamifyUsed).toBe(true); // wrapped with streamifyResponse when the global is present
+    expect(streamifyUsed).toBe(true);
     expect(meta?.statusCode).toBe(200);
     expect(meta?.headers?.['content-type']).toContain('text/plain');
-    // Two separate writes prove incremental streaming — a buffered path would be one blob.
     expect(chunks).toEqual(['alpha', 'beta']);
     expect(ended).toBe(true);
   });
@@ -95,5 +86,41 @@ describe('createLambdaStreamingHandler (5a.1 true streaming)', () => {
     const handler = createLambdaStreamingHandler(app);
     await handler(v2('/s'), responseStream);
     expect(chunks).toEqual(['x']);
+  });
+
+  it('cancels the response stream reader if responseStream emits close while parked on drain', async () => {
+    const listeners = new Map<string, Set<() => void>>();
+    const responseStream: LambdaResponseStream = {
+      write: () => false,
+      end: () => undefined,
+      once: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, new Set());
+        listeners.get(ev)!.add(fn);
+      },
+      off: (ev, fn) => {
+        listeners.get(ev)?.delete(fn);
+      },
+    };
+
+    let cancelled = false;
+    const app = createApp();
+    app.use(async (ctx) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new Uint8Array([1, 2]));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+      await ctx.sendStream(stream);
+    });
+
+    const handler = createLambdaStreamingHandler(app);
+    const pending = handler(v2('/s'), responseStream);
+    await new Promise((r) => setTimeout(r, 15));
+    for (const fn of listeners.get('close') ?? []) fn();
+    await pending;
+    expect(cancelled).toBe(true);
   });
 });

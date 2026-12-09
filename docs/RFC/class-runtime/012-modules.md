@@ -1,9 +1,9 @@
 # RFC: Module System
 
-**Status:** ✅ Accepted — complete-all directive approval (Wave 14).
-**Date:** 2026-07-08
+**Status:** ✅ Accepted & Shipped — modernized for `@nextrush/class` with enforced module visibility (`ModuleVisibilityError`), `ModuleCollisionError`, `DynamicModule`, `@Module({ global: true })`, `registerModuleAsync()`, `@SetMetadata`/`createMetadataDecorator`, and `inspect()` / `nextrush inspect`.
+**Date:** 2026-07-08 (modernized 2026-12)
 **Author:** NextRush Core Team
-**Packages:** `@nextrush/decorators`, `@nextrush/controllers`
+**Packages:** `@nextrush/class`, `@nextrush/di`
 **Framework impact:** Additive, non-breaking. A new `@Module` decorator and a new `registerModule` registrar. `registerControllers` is unchanged; every existing caller keeps working.
 
 ---
@@ -47,26 +47,22 @@ modules it depends on, exposed through a single registration entry point.
   existing `registerControllers` pipeline.
 - Deterministic, safe graph traversal: duplicate/diamond imports are registered
   once, and an import cycle is guarded (no infinite loop).
-- Provider ergonomics: a provider is either a bare class (registered with its
-  declared `@Service` scope) or a provider config
-  (`{ provide, useClass | useValue | useFactory, scope }`).
+- Provider ergonomics: flat `ModuleProviderInput` (`{ provide, useValue | useClass | useFactory, inject?, scope?, multi? }`) as well as bare classes.
+- Enforced module visibility (`ModuleVisibilityError`), collision detection (`ModuleCollisionError`), global modules (`@Module({ global: true })`), dynamic modules (`DynamicModule` via `forRoot`/`forRootAsync`/`forFeature`), and async registration (`registerModuleAsync()`).
+- Custom metadata & introspection: `@SetMetadata`, `createMetadataDecorator`, `guardCtx.getMetadata()`, `reg.inspect()`, `compiled.inspect()`, and `nextrush inspect`.
 - `registerModule` honors the same options as `registerControllers` where
   sensible: `prefix`, `middleware`, `container`, `isolate`, `validate`, `debug`.
 
-**Non-goals (this wave)**
+**Non-goals (initial wave; since shipped in `@nextrush/class`)**
 
-- **True per-module encapsulation.** See §5 — this is deliberately deferred.
 - Changing `registerControllers` behavior or the functional (`nextrush`) entry.
-- Async module factories / dynamic modules (`forRoot`/`forFeature` patterns).
 
 ## 3. Design
 
 ### 3.1 `@Module` metadata
 
 `@Module(options)` stores a normalized `ModuleMetadata` record on the class
-(`imports`, `controllers`, `providers`, `exports`, each defaulted to `[]`) under a
-dedicated reflect-metadata key, and marks the class injectable for symmetry with
-`@Controller`. Two readers back it: `isModule(cls)` and `getModuleMetadata(cls)`.
+(`imports`, `controllers`, `providers`, `exports`, `global`, each defaulted appropriately) without requiring `reflect-metadata`. Two readers back it: `isModule(cls)` and `getModuleMetadata(cls)`.
 
 ```typescript
 @Module({
@@ -78,10 +74,10 @@ dedicated reflect-metadata key, and marks the class injectable for symmetry with
 class UserModule {}
 ```
 
-`ModuleProvider` is a union:
+`ModuleProviderInput` supports bare classes as well as provider configs:
 
 ```typescript
-type ModuleProvider = Function | ModuleProviderConfig;
+type ModuleProviderInput = Constructor | ModuleProviderConfig;
 
 interface ModuleProviderConfig {
   provide: Token;
@@ -90,6 +86,7 @@ interface ModuleProviderConfig {
   useFactory?: (...args: unknown[]) => unknown;
   inject?: Token[];   // deps for useFactory
   scope?: Scope;      // singleton (default) | transient | request
+  multi?: boolean;
 }
 ```
 
@@ -145,32 +142,14 @@ registerModule(app, RootModule, options)
        → validate → registerLifecycleExtension
 ```
 
-## 5. Honest scope: composition today, encapsulation later
+## 5. Shipped encapsulation, dynamic modules, and introspection
 
-**What ships now:** modules are **composition + grouping** units. `registerModule`
-is a single entry point that recursively registers a module graph's imports,
-controllers, and providers. This is the 90% value: feature-oriented wiring in one
-declaration.
+`@nextrush/di` is 100% in-house with zero runtime dependencies (zero `tsyringe`, zero `reflect-metadata`), compiling graphs at boot into Allocation Plans (`none`, `tree`, `compact`, `full`). Building on that foundation, `@nextrush/class` ships full module encapsulation and ergonomics:
 
-**What does NOT ship now — and why:** *true per-module encapsulation* — where a
-module's providers are private to that module and invisible to sibling modules
-unless listed in `exports` — is **explicitly deferred to follow-up work**. The DI
-layer (`@nextrush/di`, a tsyringe wrapper) uses a **flat/hierarchical** container:
-once a provider is registered it is resolvable by anything sharing that container.
-Enforcing hard module-private scoping requires per-module child containers, an
-export-aware resolution chain that walks only a module's own registrations plus
-its imports' `exports`, and controller resolution bound to its owning module's
-container. That is significant machinery and is **not** implemented here.
-
-Because of this, the `exports` field is **recorded in metadata now but not yet
-enforced** — every provider in the graph is currently globally visible within the
-shared container. Capturing `exports` today means the future encapsulation step
-is a pure DI-layer change: the metadata contract is already in place, so enabling
-enforcement will not require re-authoring existing `@Module` declarations.
-
-**Future direction (follow-up RFC):** per-module container hierarchy, export-gated
-resolution, and diagnostics that reject cross-module use of a non-exported
-provider.
+- **Enforced module visibility (`ModuleVisibilityError`):** A module's providers are private unless listed in `exports` (or provided by a `@Module({ global: true })` module). Cross-module access to unexported providers fails fast with `ModuleVisibilityError`.
+- **Collision detection (`ModuleCollisionError`):** Conflicting provider registrations across modules are caught deterministically at boot.
+- **Dynamic & async modules:** `DynamicModule` (`forRoot` / `forRootAsync` / `forFeature`) and `registerModuleAsync()` support async factory configuration and reusable feature modules.
+- **Metadata & introspection:** `@SetMetadata`, `createMetadataDecorator`, and `guardCtx.getMetadata()` enable declarative guard/route metadata, while `reg.inspect()`, `compiled.inspect()`, and `nextrush inspect` expose the resolved module and DI graph.
 
 ## 6. Alternatives considered
 

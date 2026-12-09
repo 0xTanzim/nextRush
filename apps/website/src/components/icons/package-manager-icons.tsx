@@ -1,11 +1,3 @@
-/**
- * Brand marks for the package managers `PackageInstall` renders tabs for.
- * Inlined as SVG (not `next/image`) so each renders as a single deterministic
- * DOM node with no network request and inherits the tab's currentColor sizing.
- * Source: feedback/icons_demo/{pnpm,bun,npm,deno}.svg (official brand assets);
- * Yarn has no downloaded asset, so its official single-color cat mark is
- * reproduced here directly (published in Yarn's brand guidelines).
- */
 import type { SVGProps } from 'react';
 
 export function PnpmIcon(props: SVGProps<SVGSVGElement>) {

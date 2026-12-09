@@ -1,43 +1,9 @@
-/**
- * @nextrush/cors - Preset configurations
- *
- * Pre-configured CORS middleware for common use cases.
- * Provides secure defaults while maintaining ease of use.
- *
- * @packageDocumentation
- */
-
 import type { Middleware } from '@nextrush/types';
 import { DEFAULT_MAX_AGE, DEFAULT_METHODS } from './constants.js';
 import { cors } from './middleware.js';
 import { securityWarning } from './security.js';
 import type { CorsOptions, OriginValidator } from './types.js';
 
-/**
- * Permissive CORS preset for development or public APIs.
- *
- * @warning DO NOT use in production with sensitive data.
- * Allows any origin with all standard methods.
- *
- * @returns Middleware function
- *
- * @security This preset:
- * - Allows any origin (`*`)
- * - Does NOT allow credentials
- * - Blocks null origins
- * - Is suitable only for truly public APIs
- *
- * @example
- * ```typescript
- * // Development server
- * if (process.env.NODE_ENV === 'development') {
- *   app.use(simpleCors());
- * }
- *
- * // Public API with no auth
- * app.use('/public', simpleCors());
- * ```
- */
 export function simpleCors(): Middleware {
   if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') {
     securityWarning(
@@ -54,40 +20,6 @@ export function simpleCors(): Middleware {
   });
 }
 
-/**
- * Strict CORS preset for authenticated APIs.
- *
- * Requires explicit origin configuration and enables credentials.
- * Use for APIs that handle user sessions or sensitive data.
- *
- * @param origin - Allowed origin(s) - REQUIRED
- * @param options - Additional CORS options
- * @returns Middleware function
- *
- * @security This preset:
- * - Requires explicit origin (no wildcards)
- * - Enables credentials by default
- * - Always blocks null origins
- * - Caches preflight for 24 hours by default
- *
- * @example
- * ```typescript
- * // Single origin
- * app.use(strictCors('https://app.example.com'));
- *
- * // Multiple origins
- * app.use(strictCors([
- *   'https://app.example.com',
- *   'https://admin.example.com'
- * ]));
- *
- * // With additional options
- * app.use(strictCors('https://app.example.com', {
- *   exposedHeaders: ['X-Request-Id'],
- *   maxAge: 86400
- * }));
- * ```
- */
 export function strictCors(
   origin: string | string[] | OriginValidator,
   options: Omit<CorsOptions, 'origin' | 'credentials'> = {}
@@ -99,7 +31,6 @@ export function strictCors(
     );
   }
 
-  // Validate that origin is not wildcard
   if (origin === '*') {
     throw new Error(
       '[@nextrush/cors] strictCors cannot use wildcard origin with credentials. ' +
@@ -111,8 +42,8 @@ export function strictCors(
     ...options,
     origin,
     credentials: true,
-    blockNullOrigin: true, // Always block null in strict mode
-    maxAge: options.maxAge ?? DEFAULT_MAX_AGE, // Default 24 hour cache
+    blockNullOrigin: true,
+    maxAge: options.maxAge ?? DEFAULT_MAX_AGE,
   });
 }
 
@@ -134,7 +65,6 @@ export function strictCors(
  * ```
  */
 export function devCors(additionalOrigins: string[] = []): Middleware {
-  // Localhost pattern for development
   const isLocalhost = (origin: string): boolean => {
     try {
       const url = new URL(origin);
@@ -150,12 +80,10 @@ export function devCors(additionalOrigins: string[] = []): Middleware {
   };
 
   const originValidator: OriginValidator = (origin) => {
-    // Allow localhost origins
     if (isLocalhost(origin)) {
       return true;
     }
 
-    // Check additional origins
     if (additionalOrigins.includes(origin)) {
       return true;
     }
@@ -167,7 +95,7 @@ export function devCors(additionalOrigins: string[] = []): Middleware {
     origin: originValidator,
     methods: DEFAULT_METHODS,
     credentials: true,
-    privateNetworkAccess: true, // Enable PNA for local dev
+    privateNetworkAccess: true,
     blockNullOrigin: false, // Allow null in dev for file:// testing
     maxAge: 0, // No caching in dev
   });
@@ -231,7 +159,7 @@ export function staticAssetsCors(origins: string | string[] = '*'): Middleware {
     origin: origins,
     methods: ['GET', 'HEAD', 'OPTIONS'],
     credentials: false,
-    maxAge: 86400 * 7, // 7 days cache
+    maxAge: 86400 * 7,
     blockNullOrigin: false, // Allow embedded assets
     exposedHeaders: [
       'Content-Length',

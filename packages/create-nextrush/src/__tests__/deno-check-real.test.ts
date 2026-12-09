@@ -9,24 +9,6 @@ import type { ProjectOptions } from '../types.js';
 import { writeFiles } from '../utils.js';
 import { seedAllPackageVersions } from './test-helpers.js';
 
-/**
- * Real-Deno verification of the generated `--runtime deno` scaffold (Deno-first fix).
- *
- * Earlier tests assert the generated deno.json/scripts STATICALLY. This suite runs
- * `deno check` against an actually-generated project — proving:
- *  - the `lib` entries (`deno.window`/`deno.ns`/`deno.unstable`) are valid for the
- *    installed Deno,
- *  - the `.js`-specifier relative imports resolve (sloppy-imports is configured in
- *    deno.json, not just passed on the npm scripts),
- *  - the generated source contains no Node-only APIs (it type-checks under Deno's
- *    own checker).
- *
- * Bare `nextrush` / `@nextrush/*` specifiers are redirected via an import map to
- * minimal local stubs (mirroring how the framework's conformance runner maps
- * `@nextrush/*` to built dist), so the check is hermetic and offline — it verifies
- * OUR generated files are Deno-clean, not that the published framework packages are
- * (that claim is owned by the install matrix / conformance runner).
- */
 function hasDeno(): boolean {
   try {
     execFileSync('deno', ['--version'], { stdio: 'ignore' });
@@ -52,13 +34,6 @@ function createOptions(overrides: Partial<ProjectOptions>): ProjectOptions {
   };
 }
 
-/** Every named export the generated templates import from each bare specifier.
- *
- * The stubs are typed to match how the generated code USES the framework (routers
- * have `.get`/`.post`, decorators take options and are usable as decorators, errors
- * extend Error), so `deno check` fails only if the GENERATED code is wrong — not
- * because a stub is too thin.
- */
 const STUB_MODULES: Record<string, string> = {
   'nextrush.ts': `export interface Context {
   params: Record<string, string>;
@@ -168,12 +143,6 @@ function writeStubs(projectDir: string, options: ProjectOptions): string {
   }
 
   const needsDecorators = options.style === 'class-based' || options.style === 'full';
-  // A scratch Deno config for the hermetic check. It mirrors the generated deno.json
-  // (sloppy-imports + compilerOptions) but redirects bare `nextrush`/`@nextrush/*`
-  // specifiers to the local stubs, and drops `nodeModulesDir: auto` — otherwise Deno
-  // resolves those specifiers as npm packages from package.json `dependencies` and
-  // tries to fetch `^0.0.0` from the registry (offline-hostile; and the real install
-  // claim is owned by the install matrix / conformance runner, not this suite).
   const checkConfig = {
     compilerOptions: {
       strict: true,
@@ -209,17 +178,10 @@ function runDenoCheck(projectDir: string): void {
   });
 }
 
-/** Pick a likely-free port (avoids fixed-port collisions across parallel runs/retries). */
 function pickFreePort(): number {
   return 40000 + Math.floor(Math.random() * 20000);
 }
 
-/** Boot the generated app under real Deno and assert it answers on the health port.
- *
- * The stub `listen` starts a real `Deno.serve` on the port, so this proves
- * the generated entrypoint actually runs under Deno (imports resolve, no Node-only
- * API is touched at startup) — not just that it type-checks.
- */
 async function runDenoBoot(projectDir: string, entry: string, port: number): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const child = spawn(
@@ -240,7 +202,6 @@ async function runDenoBoot(projectDir: string, entry: string, port: number): Pro
       reject(new Error(`deno run exited early (code ${String(code)}): ${stderr}`));
     });
 
-    // Poll the health endpoint until the server is up.
     const started = Date.now();
     const poll = (): void => {
       if (Date.now() - started > 10_000) {

@@ -1,10 +1,3 @@
-/**
- * @nextrush/health - Public API surface test
- *
- * Locks the exported symbol set from `src/index.ts`. If this test fails, the
- * public API has changed. Intentional changes require an explicit update to
- * the expected list below, plus a changeset for a published package.
- */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as healthApi from '../index';
 import {
@@ -23,7 +16,6 @@ describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
     const actualExports = Object.keys(healthApi).sort();
 
-    // SEALED: intentional public runtime API surface.
     const expectedRuntime = [
       'DEFAULT_CHECK_TIMEOUT_MS',
       'DEFAULT_LIVEZ_PATH',
@@ -49,8 +41,6 @@ describe('Public API surface (runtime exports)', () => {
 
 describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
-    // Compile-time only: removing/renaming any of these in src/index.ts fails
-    // this file to type-check.
     type Surface = [CheckFn, HealthInstance, HealthOptions, HealthResponseBody];
     expectTypeOf<Surface>().not.toBeNever();
   });

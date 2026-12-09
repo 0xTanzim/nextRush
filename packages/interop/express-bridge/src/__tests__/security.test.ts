@@ -1,7 +1,3 @@
-/**
- * @nextrush/express-bridge — header-safety and prototype-mutation security tests
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import type { Context } from '@nextrush/types';
 import { createResponseProxy } from '../response-proxy';
@@ -44,8 +40,6 @@ function ctx(): Context {
 
 describe('header safety', () => {
   it('res.setHeader with CRLF rejects via ctx.set → assertHeaderSafe', () => {
-    // ctx.set is mocked, so we assert the overlay forwards to it; the real
-    // assertHeaderSafe guard is exercised in the integration test below.
     const c = ctx();
     const res = createResponseProxy({ ctx: c, rawRes: { setHeader() {}, end() {}, headersSent: false }, onTerminal: vi.fn() }) as {
       setHeader: (f: string, v: string) => unknown;

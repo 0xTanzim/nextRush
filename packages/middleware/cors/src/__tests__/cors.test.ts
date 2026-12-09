@@ -1,22 +1,6 @@
-/**
- * @nextrush/cors - Enterprise-grade CORS Middleware Tests
- *
- * Comprehensive test suite covering:
- * - Basic functionality
- * - Origin validation (string, array, regex, function)
- * - Security features (null origin, ReDoS, credentials)
- * - Preflight handling
- * - Private Network Access (PNA)
- * - Edge cases
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { cors, simpleCors, strictCors } from '../index';
 import { securityWarning } from '../security';
-
-// ============================================================================
-// Mock Context Factory
-// ============================================================================
 
 interface MockContext {
   method: string;
@@ -56,10 +40,6 @@ function createMockContext(overrides: Partial<MockContext> = {}): MockContext {
   };
 }
 
-// ============================================================================
-// Basic Functionality Tests
-// ============================================================================
-
 describe('cors middleware', () => {
   describe('basic functionality', () => {
     it('should skip CORS for same-origin requests (no Origin header)', async () => {
@@ -72,7 +52,6 @@ describe('cors middleware', () => {
 
       await middleware(ctx as any, next);
 
-      // Should only set Vary header and call next
       expect(ctx.set).toHaveBeenCalledWith('Vary', 'Origin');
       expect(next).toHaveBeenCalled();
     });
@@ -106,10 +85,6 @@ describe('cors middleware', () => {
       expect(ctx.set).toHaveBeenCalledWith('Access-Control-Allow-Origin', '*');
     });
   });
-
-  // ============================================================================
-  // Origin Option Tests
-  // ============================================================================
 
   describe('origin option', () => {
     it('should allow wildcard origin', async () => {
@@ -261,10 +236,6 @@ describe('cors middleware', () => {
     });
   });
 
-  // ============================================================================
-  // Credentials Option Tests
-  // ============================================================================
-
   describe('credentials option', () => {
     it('should not set credentials header by default', async () => {
       const middleware = cors({ origin: '*' });
@@ -294,10 +265,6 @@ describe('cors middleware', () => {
     });
   });
 
-  // ============================================================================
-  // Exposed Headers Option Tests
-  // ============================================================================
-
   describe('exposedHeaders option', () => {
     it('should set exposed headers as string', async () => {
       const middleware = cors({ origin: '*', exposedHeaders: 'X-Custom-Header' });
@@ -326,10 +293,6 @@ describe('cors middleware', () => {
     });
   });
 
-  // ============================================================================
-  // Preflight Request Tests
-  // ============================================================================
-
   describe('preflight requests (OPTIONS)', () => {
     it('should handle preflight request', async () => {
       const middleware = cors({ origin: '*' });
@@ -349,7 +312,7 @@ describe('cors middleware', () => {
       expect(ctx.body).toBe('');
       expect(ctx.set).toHaveBeenCalledWith(
         'Access-Control-Allow-Methods',
-        'GET,HEAD,PUT,PATCH,POST,DELETE'
+        'GET,HEAD,PUT,PATCH,POST,DELETE,QUERY'
       );
     });
 
@@ -407,10 +370,6 @@ describe('cors middleware', () => {
       );
     });
 
-    // SEC-10: a default-options preflight must never echo back whatever the
-    // client asked for — that turns Access-Control-Allow-Headers from an
-    // allowlist into an attacker-influenced passthrough (report/security-review.md
-    // SEC-10). The conservative default allowlist intersects the request instead.
     it('does not echo an unlisted requested header under default options (SEC-10)', async () => {
       const middleware = cors({ origin: '*' });
       const ctx = createMockContext({
@@ -573,10 +532,6 @@ describe('cors middleware', () => {
     });
   });
 
-  // ============================================================================
-  // Vary Header Tests
-  // ============================================================================
-
   describe('Vary header', () => {
     it('should always set Vary: Origin', async () => {
       const middleware = cors({ origin: '*' });
@@ -602,17 +557,12 @@ describe('cors middleware', () => {
 
       await middleware(ctx as any, next);
 
-      // Should have accumulated Origin + preflight Vary headers without overwriting
       expect(ctx.set).toHaveBeenCalledWith(
         'Vary',
         'Origin, Access-Control-Request-Method, Access-Control-Request-Headers'
       );
     });
   });
-
-  // ============================================================================
-  // Security Tests
-  // ============================================================================
 
   describe('security features', () => {
     describe('null origin protection', () => {
@@ -709,16 +659,11 @@ describe('cors middleware', () => {
 
         await middleware(ctx as any, next);
 
-        // Should not allow origin if validator throws
         expect(ctx.set).not.toHaveBeenCalledWith('Access-Control-Allow-Origin', expect.anything());
         expect(next).toHaveBeenCalled();
       });
     });
   });
-
-  // ============================================================================
-  // Private Network Access Tests
-  // ============================================================================
 
   describe('Private Network Access (PNA)', () => {
     it('should set PNA header when enabled and requested', async () => {
@@ -784,10 +729,6 @@ describe('cors middleware', () => {
   });
 });
 
-// ============================================================================
-// simpleCors Preset Tests
-// ============================================================================
-
 describe('simpleCors', () => {
   it('should allow all origins', async () => {
     const middleware = simpleCors();
@@ -809,10 +750,6 @@ describe('simpleCors', () => {
     expect(ctx.set).not.toHaveBeenCalledWith('Access-Control-Allow-Credentials', expect.anything());
   });
 });
-
-// ============================================================================
-// strictCors Preset Tests
-// ============================================================================
 
 describe('strictCors', () => {
   it('should set credentials by default', async () => {
@@ -891,10 +828,6 @@ describe('strictCors', () => {
   });
 });
 
-// ============================================================================
-// Edge Cases Tests
-// ============================================================================
-
 describe('edge cases', () => {
   it('should handle missing next function by using ctx.next()', async () => {
     const middleware = cors({ origin: '*' });
@@ -914,7 +847,6 @@ describe('edge cases', () => {
 
     await middleware(ctx as any, next);
 
-    // Empty string is falsy, should skip CORS
     expect(next).toHaveBeenCalled();
   });
 
@@ -941,7 +873,6 @@ describe('edge cases', () => {
   it('should work with complex async origin validator', async () => {
     const middleware = cors({
       origin: async (origin) => {
-        // Simulate async database lookup
         await new Promise((resolve) => setTimeout(resolve, 1));
         return origin.endsWith('.example.com');
       },
@@ -965,7 +896,6 @@ describe('edge cases', () => {
       method: 'OPTIONS',
       get: vi.fn((name) => {
         if (name.toLowerCase() === 'origin') return 'https://example.com';
-        // No Access-Control-Request-Method header = not a preflight
         return undefined;
       }),
     });
@@ -973,16 +903,11 @@ describe('edge cases', () => {
 
     await middleware(ctx as any, next);
 
-    // Should set CORS headers but not end response (not a preflight)
     expect(ctx.set).toHaveBeenCalledWith('Access-Control-Allow-Origin', '*');
     expect(next).toHaveBeenCalled();
     expect(ctx.status).not.toBe(204);
   });
 });
-
-// ============================================================================
-// Production Readiness Tests
-// ============================================================================
 
 describe('production readiness', () => {
   describe('maxAge validation', () => {
@@ -1033,10 +958,8 @@ describe('production readiness', () => {
       const ctx = createMockContext();
       const next = vi.fn();
 
-      // Call middleware twice (simulating double-invocation)
       await middleware(ctx as any, next);
 
-      // Vary should contain Origin exactly once
       const varyCalls = (ctx.set as ReturnType<typeof vi.fn>).mock.calls.filter(
         ([name]: [string]) => name === 'Vary'
       );
@@ -1058,7 +981,6 @@ describe('production readiness', () => {
 
       await middleware(ctx as any, next);
 
-      // Final Vary should include all three values
       const varyCalls = (ctx.set as ReturnType<typeof vi.fn>).mock.calls.filter(
         ([name]: [string]) => name === 'Vary'
       );
@@ -1093,7 +1015,6 @@ describe('production readiness', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       securityWarning('test message');
       expect(warnSpy).toHaveBeenCalledWith(expect.any(String));
-      // Should be called with exactly 1 argument (no trailing empty string)
       expect(warnSpy.mock.calls[0]).toHaveLength(1);
       warnSpy.mockRestore();
     });
@@ -1136,6 +1057,66 @@ describe('production readiness', () => {
       await middleware(ctx as any, next);
 
       expect(ctx.set).not.toHaveBeenCalledWith('Access-Control-Allow-Origin', expect.anything());
+    });
+  });
+
+  describe('HTTP QUERY preflight support (RFC 10008)', () => {
+    it('allows Access-Control-Request-Method: QUERY by default across cors() and presets', async () => {
+      const { simpleCors, strictCors, devCors, internalCors } = await import('../presets.js');
+      const middlewares = [
+        cors({ origin: 'https://app.example.com' }),
+        simpleCors(),
+        strictCors(['https://app.example.com']),
+        devCors(['https://app.example.com']),
+        internalCors(['https://app.example.com']),
+      ];
+
+      for (const mw of middlewares) {
+        const ctx = createMockContext({
+          method: 'OPTIONS',
+          get: vi.fn((name) => {
+            const k = name.toLowerCase();
+            if (k === 'origin') return 'https://app.example.com';
+            if (k === 'access-control-request-method') return 'QUERY';
+            return undefined;
+          }),
+        });
+        await mw(ctx as any, vi.fn());
+        expect(ctx.status).toBe(204);
+        expect(ctx.set).toHaveBeenCalledWith(
+          'Access-Control-Allow-Methods',
+          expect.stringContaining('QUERY')
+        );
+      }
+    });
+
+    it('still blocks disallowed origins on QUERY preflight', async () => {
+      const mw = cors({ origin: ['https://allowed.example.com'] });
+      const ctx = createMockContext({
+        method: 'OPTIONS',
+        get: vi.fn((name) => {
+          const k = name.toLowerCase();
+          if (k === 'origin') return 'https://evil.example.com';
+          if (k === 'access-control-request-method') return 'QUERY';
+          return undefined;
+        }),
+      });
+      await mw(ctx as any, vi.fn());
+      expect(ctx.set).not.toHaveBeenCalledWith('Access-Control-Allow-Origin', expect.anything());
+    });
+
+    it('exposes Accept-Query across CORS responses when configured via exposedHeaders', async () => {
+      const mw = cors({
+        origin: 'https://app.example.com',
+        exposedHeaders: ['Accept-Query'],
+      });
+      const ctx = createMockContext({
+        method: 'QUERY',
+        get: vi.fn((name) => (name.toLowerCase() === 'origin' ? 'https://app.example.com' : undefined)),
+      });
+      await mw(ctx as any, vi.fn());
+      expect(ctx.set).toHaveBeenCalledWith('Access-Control-Allow-Origin', 'https://app.example.com');
+      expect(ctx.set).toHaveBeenCalledWith('Access-Control-Expose-Headers', 'Accept-Query');
     });
   });
 });

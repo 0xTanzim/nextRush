@@ -1,37 +1,18 @@
-/**
- * "Open in StackBlitz" — a real, working sandbox embed link (T21).
- *
- * Uses StackBlitz's documented "Create Project" HTTP API: a form POST to
- * `https://stackblitz.com/run` with `project[title]`, `project[template]`,
- * `project[files][<path>]`, and `project[dependencies]` fields. This is the same request
- * `@stackblitz/sdk`'s `openProject()` submits under the hood — see
- * https://developer.stackblitz.com/platform/api/javascript-sdk-api (SDK "Open Project") and
- * https://developer.stackblitz.com/platform/api/vscode-open-project-api (equivalent form
- * fields for the non-JS/static path). Using a plain `<form method="post">` means the embed
- * works with zero client-side JS and with static export (`output: 'export'`) — no server
- * round-trip, no SDK script tag needed.
- *
- * Repo workspace fixtures cannot be forked directly into StackBlitz because they depend on
- * internal packages via `workspace:*`, which only resolve inside this monorepo. So this
- * component builds a self-contained single-file project against the **published** `nextrush`
- * npm package instead, which is genuinely installable anywhere.
- */
-
 interface StackBlitzFile {
   path: string;
   content: string;
 }
 
 export interface OpenInStackBlitzProps {
-  /** Project title shown in the StackBlitz editor tab. */
+
   title: string;
-  /** package.json `dependencies` — package name to version range. */
+
   dependencies: Record<string, string>;
-  /** Files to seed the project with. Must include at least one entry. */
+
   files: StackBlitzFile[];
-  /** File to open by default in the StackBlitz editor. Defaults to the first file's path. */
+
   openFile?: string;
-  /** Action label. Defaults to "Open in StackBlitz". */
+
   label?: string;
 }
 

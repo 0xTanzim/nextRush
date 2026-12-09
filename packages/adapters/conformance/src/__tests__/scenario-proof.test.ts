@@ -1,13 +1,3 @@
-/**
- * Scenario proof-level ledger tests (task 1.4/1.5).
- *
- * The suite must be able to say, per scenario and per driver, at what level the
- * assertion was actually proven — and must never credit a driver with a pass for
- * a scenario it cannot observe. These pin the refusal path (`not satisfied at
- * real-runtime level`), the recorded level for each combination, and the built-in
- * driver set's declared transport/fidelity.
- */
-
 import { describe, expect, it } from 'vitest';
 import { drivers } from '../drivers';
 import type { ConformanceDriver, RuntimeFidelity, Transport } from '../drivers/types';
@@ -18,7 +8,6 @@ import {
   type ScenarioRecord,
 } from '../scenario';
 
-/** A driver that declares only its transport/fidelity — never actually dispatched. */
 function fakeDriver(transport: Transport, runtimeFidelity: RuntimeFidelity): ConformanceDriver {
   return {
     name: `fake-${transport}`,
@@ -27,10 +16,8 @@ function fakeDriver(transport: Transport, runtimeFidelity: RuntimeFidelity): Con
     handlerTimeout504: true,
     teardownOnShutdown: true,
     honorsCloudflareIp: false,
-    // Not dispatched by the ledger tests; declared so the driver contract stays
-    // complete where it is implemented.
     transportAbortFiresSignal: true,
-    rawRequestTarget: false, // never dispatched — only its transport/fidelity is read
+    rawRequestTarget: false,
     dispatch: () => Promise.reject(new Error('the ledger never dispatches')),
     abortFiresSignal: () => Promise.resolve(false),
     timeoutResult: () => Promise.resolve(null),
@@ -38,7 +25,6 @@ function fakeDriver(transport: Transport, runtimeFidelity: RuntimeFidelity): Con
   };
 }
 
-/** Read the single record a ledger holds, failing loudly if it holds another count. */
 function only(records: readonly ScenarioRecord[]): ScenarioRecord {
   const [record] = records;
   if (record === undefined) throw new Error('expected exactly one record');
@@ -59,7 +45,6 @@ describe('scenario proof-level ledger', () => {
       () => undefined
     );
 
-    // Not registered → it can never be counted as a pass.
     expect(accepted).toBe(false);
     expect(registered).toEqual([]);
 
@@ -128,7 +113,7 @@ describe('scenario proof-level ledger', () => {
       ledger.register(driver, '#25 real listener', { socketRequired: true }, () => undefined);
     }
 
-    expect(registered).toEqual(['#25 real listener']); // node, the only socket driver
+    expect(registered).toEqual(['#25 real listener']);
     expect(ledger.records().filter((r) => !r.satisfied).map((r) => r.driver)).toEqual([
       'bun',
       'deno',

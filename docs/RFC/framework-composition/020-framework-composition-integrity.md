@@ -59,8 +59,8 @@ type, remove the install-time script, and lock all of it with tests so it cannot
 - **Decision:**
   - _Introduce_ the `framework-composition` capability (`openspec/specs/framework-composition/`)
     and two `public-surface-lock` requirements (cross-subpath type coherence, README↔surface accuracy).
-  - _Change_ `nextrush`'s `@nextrush/class`, `@nextrush/di`, and `reflect-metadata` from hard
-    `dependencies` to optional `peerDependencies`.
+  - _Change_ `nextrush`'s `@nextrush/class`, `@nextrush/cls`, `@nextrush/di`, and `@nextrush/adapter-nextjs` from hard
+    `dependencies` to optional `peerDependencies` (with zero `reflect-metadata` or `tsyringe` anywhere in the graph).
   - _Rename_ `@nextrush/class`'s `RouteMetadata` interface to `ControllerRouteMetadata` (deprecated
     alias for one minor).
   - _Remove_ the `postinstall` script from `nextrush`.
@@ -78,7 +78,7 @@ type, remove the install-time script, and lock all of it with tests so it cannot
 ### 3.1 Current state (what exists today)
 
 ```jsonc
-// packages/nextrush/package.json — TODAY
+// packages/nextrush/package.json — BEFORE (historical)
 "dependencies": {
   "@nextrush/adapter-node": "workspace:*",
   "@nextrush/class": "workspace:*",     // ← hard dep, even for functional-only users
@@ -86,8 +86,7 @@ type, remove the install-time script, and lock all of it with tests so it cannot
   "@nextrush/di": "workspace:*",        // ← hard dep
   "@nextrush/errors": "workspace:*",
   "@nextrush/router": "workspace:*",
-  "@nextrush/types": "workspace:*",
-  "reflect-metadata": "^0.2.2"          // ← hard dep
+  "@nextrush/types": "workspace:*"
 }
 ```
 
@@ -108,9 +107,10 @@ console.log(VERSION); // '3.0.5'
 ### 3.2 The problems (enumerated)
 
 1. **Functional install carries the class/DI stack** — `pnpm add nextrush` for a purely functional
-   app resolves `@nextrush/class`, `@nextrush/di`, `tsyringe`, and `reflect-metadata` onto disk and
+   app previously resolved `@nextrush/class` and `@nextrush/di` onto disk and
    into the lockfile, even though the `.` entry's runtime import graph never loads any of them
    (verified: `src/index.ts` imports only `core`/`router`/`adapter-node`/`errors`/`types`).
+   (Note: `@nextrush/di` is 100% in-house with zero runtime dependencies — zero `tsyringe`, zero `reflect-metadata`.)
 2. **`RouteMetadata` name collision** — the renderer-facing contract (`@nextrush/types`) and the
    decorator-storage internal (`@nextrush/class`) share one name across two subpaths of the same
    package, violating "every capability has exactly one owner" and leaking implementation detail
@@ -141,8 +141,8 @@ more consumers depend on the current (accidental) shape.
 
 ### 4.1 Goals
 
-- A functional-only `nextrush` install resolves with zero class/DI/tsyringe/reflect-metadata
-  packages on disk (maps to problem 3.2.1).
+- A functional-only `nextrush` install resolves with zero class/DI/`reflect-metadata`
+  packages on disk (maps to problem 3.2.1); `nextrush/class` and `nextrush/cls` are optional peer-guarded subpaths.
 - `RouteMetadata` resolves to exactly one shape across every subpath of every package; the
   class-specific shape gets its own name (3.2.2).
 - The published README never documents an export absent from the locked surface (3.2.3).
@@ -178,7 +178,7 @@ more consumers depend on the current (accidental) shape.
 
 | # | Problem (from §3.2)                          | Solution (this RFC)                                                      |
 | - | --------------------------------------------- | -------------------------------------------------------------------------- |
-| 1 | Functional install carries class/DI          | Move `@nextrush/class`, `@nextrush/di`, `reflect-metadata` to optional peers |
+| 1 | Functional install carries class/DI          | Move `@nextrush/class`, `@nextrush/cls`, `@nextrush/di` to optional peers (zero `reflect-metadata`/`tsyringe`) |
 | 2 | `RouteMetadata` collision                     | Rename the class-side type to `ControllerRouteMetadata` + deprecated alias  |
 | 3 | README documents non-existent/removed exports | Rewrite README from template; add a README↔surface CI guard                |
 | 4 | `postinstall` script on every install         | Remove the script; move discovery to README + scaffolder + CLI message     |
@@ -199,13 +199,11 @@ caught in.
 flowchart TD
   meta["nextrush (meta)"] -->|dependency| classpkg["@nextrush/class"]
   meta -->|dependency| di["@nextrush/di"]
-  meta -->|dependency| reflect["reflect-metadata"]
   meta -->|dependency| core["@nextrush/core"]
   meta -->|dependency| router["@nextrush/router"]
   functional["Functional-only app"] -->|pnpm add nextrush| meta
   functional -.->|"never imports, but installs anyway"| classpkg
   functional -.-> di
-  functional -.-> reflect
 ```
 
 ### 7.2 After
@@ -215,8 +213,8 @@ flowchart TD
   meta["nextrush (meta)"] -->|dependency| core["@nextrush/core"]
   meta -->|dependency| router["@nextrush/router"]
   meta -.->|"optional peerDependency"| classpkg["@nextrush/class"]
+  meta -.->|"optional peerDependency"| clspkg["@nextrush/cls"]
   meta -.->|"optional peerDependency"| di["@nextrush/di"]
-  meta -.->|"optional peerDependency"| reflect["reflect-metadata"]
   functional["Functional-only app"] -->|pnpm add nextrush| meta
   classuser["Class-based app"] -->|pnpm add nextrush @nextrush/class| meta
   classuser -->|resolves peer| classpkg
@@ -240,14 +238,16 @@ hierarchy already treats `class`/`di` as sitting above `core`/`router` — this 
 ```jsonc
 // packages/nextrush/package.json — AFTER
 "peerDependencies": {
-  "@nextrush/class": "workspace:*",
-  "@nextrush/di": "workspace:*",
-  "reflect-metadata": "^0.2.2"
+  "@nextrush/adapter-nextjs": "workspace:^",
+  "@nextrush/class": "workspace:^",
+  "@nextrush/cls": "workspace:^",
+  "@nextrush/di": "workspace:^"
 },
 "peerDependenciesMeta": {
+  "@nextrush/adapter-nextjs": { "optional": true },
   "@nextrush/class": { "optional": true },
-  "@nextrush/di": { "optional": true },
-  "reflect-metadata": { "optional": true }
+  "@nextrush/cls": { "optional": true },
+  "@nextrush/di": { "optional": true }
 }
 ```
 
@@ -264,16 +264,17 @@ export interface ControllerRouteMetadata { /* unchanged fields */ }
   `@nextrush/class` directly); only the *manifest* declaration of those two packages changes
   (dependencies → optional peers). See the finding in §8.6 for why the barrel is not re-routed.
 - **`nextrush/src/index.ts` (`.` entry)** — untouched; already imports nothing from `di`/`class`.
-- **A resolution guard** in `nextrush/src/class.ts` (or a thin wrapper) that catches the
-  module-not-found case for `@nextrush/class`/`reflect-metadata` and re-throws with an actionable
+- **A resolution guard** in `nextrush/src/class.ts` and `nextrush/src/cls.ts` that catches the
+  module-not-found case for `@nextrush/class`/`@nextrush/cls` and re-throws with an actionable
   message naming the exact install command.
 
 ### 8.3 Request / execution flow
 
 ```text
-pnpm add nextrush (functional)  → resolves core+router+adapter-node+errors+types only
-pnpm add nextrush @nextrush/class (class)  → resolves the above + class + di + tsyringe + reflect-metadata
+pnpm add nextrush (functional)  → resolves core+router+adapter-node+errors+types only (zero class/DI/reflect-metadata)
+pnpm add nextrush @nextrush/class (class)  → resolves the above + class + di (zero tsyringe/reflect-metadata)
 import 'nextrush/class' (peer missing)  → actionable error naming @nextrush/class + install command
+import 'nextrush/cls' (peer missing)    → actionable error naming @nextrush/cls + install command
 ```
 
 ### 8.4 Data structures
@@ -283,16 +284,15 @@ N/A — no new runtime data structures; this is a manifest and naming change.
 ### 8.5 Error handling
 
 The `nextrush/class` resolution guard throws a standard `Error` (not an `HttpError` — this fires
-at module-load time, before any request context exists) with a message of the form:
-`"nextrush/class requires @nextrush/class (and reflect-metadata) as optional peer dependencies. Install them: pnpm add @nextrush/class reflect-metadata"`.
+at module-load time, before any request context exists) with a message naming `@nextrush/class` and the install command (`pnpm add @nextrush/class`). Similarly, `nextrush/cls` guards `@nextrush/cls`.
 
 ### 8.6 Edge cases
 
 | Scenario                                                          | Behaviour                                                            |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| `@nextrush/class`'s barrel does not re-export the full DI surface (`Config`, `delay`, `Injectable`, `Optional`, `Token`, etc. — **confirmed missing** by direct inspection of `packages/class/src/index.ts`, which re-exports only `Repository, Service, container, createContainer, inject, Container`) | **Decided (not deferred):** `nextrush` declares all three — `@nextrush/class`, `@nextrush/di`, `reflect-metadata` — as optional peers, and `class.ts` keeps importing directly from both `@nextrush/di` and `@nextrush/class` as it does today. Routing everything through `@nextrush/class`'s barrel alone would silently drop `Config`/`delay`/`Injectable`/`Optional` and the DI type exports from the public surface — an undeclared breaking change this RFC does not authorize. This resolves design Open Question 2 and the D2 fallback clause definitively. |
+| `@nextrush/class`'s barrel and `@nextrush/di` re-exports | `nextrush` declares `@nextrush/class`, `@nextrush/cls`, `@nextrush/di`, and `@nextrush/adapter-nextjs` as optional peers, and `class.ts` imports directly from `@nextrush/di` and `@nextrush/class` so the full DI surface (`Config`, `delay`, `Injectable`, `Optional`, `Token`, `createToken`, etc.) is preserved. Zero `reflect-metadata` or `tsyringe` dependency is needed. |
 | A user installs `@nextrush/di` without `@nextrush/class`           | Works: `nextrush/class`'s DI-only re-exports resolve; decorator/controller re-exports throw the resolution guard's error naming `@nextrush/class` specifically. |
-| Old lockfile from before this change is reused                     | `@nextrush/class`/`di`/`reflect-metadata` remain present (peer resolution doesn't remove already-installed packages) — no breakage; footprint only shrinks on a fresh install or explicit lockfile regeneration. |
+| Old lockfile from before this change is reused                     | `@nextrush/class`/`di` remain present (peer resolution doesn't remove already-installed packages) — no breakage; footprint only shrinks on a fresh install or explicit lockfile regeneration. |
 
 ### 8.7 Examples
 
@@ -323,7 +323,7 @@ promise worth making true rather than worth abandoning.
 ### 9.2 Do nothing
 Leave the footprint, the naming collision, and the README as-is.
 **Rejected:** every future release without this fix widens the gap between what NextRush claims
-and what it ships; the `tsyringe`/`reflect-metadata` supply-chain exposure keeps affecting
+and what it ships; unnecessary class/DI dependencies keep affecting
 functional-only users who never execute that code.
 
 ---
@@ -386,8 +386,8 @@ functional-only users who never execute that code.
 ## 13. Cross-Cutting Concerns
 
 - **Security:** removing the `postinstall` script eliminates an install-time code-execution
-  surface; the optional-peer change reduces the `tsyringe`/`reflect-metadata` supply-chain exposure
-  for functional-only installs (fewer packages resolved → smaller `npm audit` surface).
+  surface; the optional-peer change reduces the dependency exposure
+  for functional-only installs (fewer packages resolved → smaller `npm audit` surface, with zero `tsyringe` or `reflect-metadata`).
 - **Performance:** none — no runtime path changes; tree-shaking of the `.` entry is unaffected
   (it already excluded `class.js` via `sideEffects`).
 - **Runtime independence:** unaffected — this RFC does not touch adapter or runtime-detection code.
@@ -402,7 +402,7 @@ functional-only users who never execute that code.
 
 | Metric                                              | Baseline (today)                                   | Target / threshold                                          |
 | ---------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------- |
-| Packages resolved by a functional-only `nextrush` install | includes `@nextrush/class`, `@nextrush/di`, `tsyringe`, `reflect-metadata` | excludes all four |
+| Packages resolved by a functional-only `nextrush` install | previously included `@nextrush/class`, `@nextrush/di` | excludes all class/DI/`reflect-metadata` packages |
 | `RouteMetadata` name collisions across subpaths       | 1 (types vs class)                                    | 0                                                                |
 | README-documented exports absent from locked surface  | 2 (`VERSION`, `catchAsync`)                           | 0, enforced by CI                                                |
 | Publishable packages with an install-lifecycle script | 1 (`nextrush`)                                        | 0                                                                |
@@ -468,7 +468,7 @@ functional-only users who never execute that code.
 | Question                                                            | Decision                                                                 | Rationale                                                                      |
 | ----------------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Optional peers vs. keep monolithic install + soften docs claim         | Optional peers (make the promise true)                                    | The install-graph gap contradicts the framework's stated differentiator; fixing it is worth one extra install step for class users |
-| Route `nextrush/class` through `@nextrush/class`'s barrel alone, or declare 3 peers | Declare all three (`@nextrush/class`, `@nextrush/di`, `reflect-metadata`) as optional peers | `@nextrush/class`'s barrel does not re-export the full DI surface (`Config`/`delay`/`Injectable`/`Optional`/types) — routing through it alone would silently break the public surface |
+| Route `nextrush/class` through `@nextrush/class`'s barrel alone, or declare individual peers | Declare `@nextrush/class`, `@nextrush/cls`, `@nextrush/di`, `@nextrush/adapter-nextjs` as optional peers | Preserves full DI/class/CLS/Next.js surface without forcing functional users to install them |
 | Rename vs. unexport the colliding `RouteMetadata`                      | Rename to `ControllerRouteMetadata` with a one-minor deprecated alias      | Lower risk for any existing external consumer than an immediate removal            |
 | `optionalDependencies` vs optional `peerDependencies`                  | Optional `peerDependencies`                                                | `optionalDependencies` still auto-installs when resolvable — does not shrink the footprint |
 
@@ -477,11 +477,10 @@ functional-only users who never execute that code.
 ## 20. References
 
 - `report/framework/framework-composition-review.md` — the review that surfaced all five problems.
-- `docs/adr/ADR-0009-framework-composition-and-functional-install-boundary.md` — the governing ADR.
-- `docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md` — the package-tier policy this
+- `docs/adr/framework-composition/ADR-0009-framework-composition-and-functional-install-boundary.md` — the governing ADR.
+- `docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md` — the package-tier policy this
   RFC's ADR extends.
-- `docs/RFC/class-runtime/006-di-container-ownership.md` — prior art on DI container ownership,
-  relevant to why a single `reflect-metadata`/`tsyringe` instance is preserved by this change.
+- `docs/RFC/class-runtime/006-di-container-ownership.md` — prior art on DI container ownership and per-app isolation.
 - `openspec/changes/framework-composition-integrity/` — the OpenSpec change implementing this RFC.
 
 ---

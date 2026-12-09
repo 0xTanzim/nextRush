@@ -9,12 +9,6 @@ interface PackageCardProps {
   readonly referenceHref?: string;
 }
 
-/**
- * A single package's card in the /packages catalog grid. Renders "Guide"
- * and "Reference" links only when a real destination was supplied —
- * omitting a link is preferred over pointing it at a page that doesn't
- * exist yet.
- */
 export function PackageCard({ pkg, guideHref, referenceHref }: PackageCardProps) {
   const isDeprecated = pkg.status === 'Deprecated';
 

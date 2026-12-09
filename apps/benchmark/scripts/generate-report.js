@@ -1,33 +1,36 @@
 #!/usr/bin/env node
 
-/**
- * Regenerate every report artifact from a stored run — no benchmarking.
- *
- * A publishable run takes hours; `results.json` is the source of truth and every
- * view (Markdown, README tables, CSV, machine-readable scoreboard, cross-run
- * history) is a pure derivation of it. Change the report format, re-run this,
- * never re-run wrk.
- *
- * Usage:
- *   node scripts/generate-report.js                      # latest run
- *   node scripts/generate-report.js --id <run-id>        # a specific run
- *   node scripts/generate-report.js --all                # every stored run
- *   node scripts/generate-report.js --rank-at 256        # headline concurrency level
- *   node scripts/generate-report.js --out /tmp/report    # write elsewhere
- *   node scripts/generate-report.js --history            # also write results/HISTORY.md
- *   node scripts/generate-report.js --stdout             # print REPORT.md, write nothing
- */
-
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { generateArtifacts } from './report-md.js';
-import { readInstalledFrameworkVersions } from './lib/installed-versions.js';
-import { withRecomputedPublishable } from './lib/publishable.js';
-import { buildHistory } from './lib/report/history.js';
-import { RESULTS_DIR, ensureDir, log, logError, logHeader, logStep, parseArgs } from './utils.js';
+import { readInstalledFrameworkVersions } from '../src/exec/installed-versions.js';
+import { withRecomputedPublishable } from '../src/gates/publishable.js';
+import { buildHistory } from '../src/report/history.js';
+import { RESULTS_DIR as DEFAULT_RESULTS_DIR } from '../src/core/paths.js';
+import { ensureDir } from '../src/core/fsx.js';
+import { log, logError, logHeader, logStep } from '../src/core/logging.js';
+import { parseArgsOrExit } from '../src/core/args.js';
+import { EXIT } from '../src/core/exit-codes.js';
+import { validateStoredReport } from '../src/report/report-validation.js';
 
-const args = parseArgs();
+const FLAGS = {
+  values: ['id', 'out', 'rank-at', 'results-dir'],
+  booleans: ['all', 'history', 'latest', 'stdout', 'help'],
+};
+
+const HELP = `Usage: node scripts/generate-report.js [--id <run> | --all | --latest] [--history] [--stdout] [--out dir] [--results-dir dir] [--rank-at N]
+
+Re-derives REPORT.md, README-TABLES.md, results.csv and scoreboard.json from a stored results.json.
+Nothing is re-measured. Defaults to the latest run.
+`;
+
+const args = parseArgsOrExit(FLAGS);
+if (args.help === true) {
+  process.stdout.write(HELP);
+  process.exit(EXIT.PASS);
+}
+const RESULTS_DIR = typeof args['results-dir'] === 'string' ? resolve(args['results-dir']) : DEFAULT_RESULTS_DIR;
 
 function listRunDirs() {
   if (!existsSync(RESULTS_DIR)) return [];
@@ -46,18 +49,19 @@ function loadReport(runId) {
     return null;
   }
   try {
-    return withRecomputedPublishable(JSON.parse(readFileSync(file, 'utf-8')));
+    const parsed = JSON.parse(readFileSync(file, 'utf-8'));
+    const problems = validateStoredReport(parsed);
+    if (problems.length > 0) {
+      for (const p of problems) logError(`${file}: ${p.field}: ${p.message}. ${p.fix}`);
+      return null;
+    }
+    return withRecomputedPublishable(parsed);
   } catch (error) {
     logError(`Failed to parse ${file}: ${error.message}`);
     return null;
   }
 }
 
-/**
- * Versions recorded by the run are authoritative. For a run that predates version
- * recording, fall back to what is installed now and label it — a value read today
- * is not evidence about what was measured then.
- */
 function resolveOptions(report) {
   const options = args['rank-at'] ? { rankAt: Number(args['rank-at']) } : {};
   const recorded = report?.configuration?.frameworkVersions;

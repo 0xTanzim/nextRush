@@ -1,13 +1,3 @@
-/**
- * EJS Template Adapter
- *
- * Adapter for the EJS template engine.
- * Requires: npm install ejs
- *
- * @packageDocumentation
- * @module @nextrush/template/adapters/ejs
- */
-
 import { extname, join } from 'node:path';
 import type {
     AdapterConfig,
@@ -90,7 +80,6 @@ export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
     name: 'ejs',
 
     render(source: string, data: TemplateData = {}, _options: AdapterRenderOptions = {}): string {
-      // Synchronous render - must throw if ejs not loaded
       if (!ejsModule) {
         throw new Error('EJS not loaded. Call renderAsync first or ensure EJS is loaded.');
       }
@@ -114,7 +103,6 @@ export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
       const ejs = await loadEjs();
       const filepath = resolvePath(filename);
 
-      // Use cache if enabled
       if (cacheEnabled) {
         const cached = compiledCache.get(filepath);
         if (cached) {

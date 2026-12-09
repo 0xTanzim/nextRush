@@ -11,7 +11,6 @@ export default defineConfig({
     },
   },
   test: {
-    // Global tsyringe `container` is a singleton; parallel test files race on registrations + resolution tracking.
     fileParallelism: false,
     globals: true,
     environment: 'node',

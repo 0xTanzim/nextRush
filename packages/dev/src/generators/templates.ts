@@ -1,18 +1,3 @@
-/**
- * @nextrush/dev - Generator Templates
- *
- * Pure functions that produce file content for each generator type.
- * No I/O — all string generation for testability.
- *
- * @packageDocumentation
- */
-
-/**
- * Convert a kebab-case or lowercase name to PascalCase.
- *
- * @example toPascalCase('user') => 'User'
- * @example toPascalCase('user-profile') => 'UserProfile'
- */
 export function toPascalCase(name: string): string {
   return name
     .split('-')
@@ -20,18 +5,10 @@ export function toPascalCase(name: string): string {
     .join('');
 }
 
-/**
- * Convert a name to camelCase.
- *
- * @example toCamelCase('user') => 'user'
- * @example toCamelCase('user-profile') => 'userProfile'
- */
 export function toCamelCase(name: string): string {
   const pascal = toPascalCase(name);
   return pascal.charAt(0).toLowerCase() + pascal.slice(1);
 }
-
-// ─── Controller (class-based) ────────────────────────────────────────────
 
 export function controllerTemplate(name: string): string {
   const className = `${toPascalCase(name)}Controller`;
@@ -42,7 +19,12 @@ import { ${serviceName} } from './${name}.service.js';
 
 @Controller('/${name}')
 export class ${className} {
-  constructor(private readonly ${serviceRef}: ${serviceName}) {}
+  static readonly inject = [${serviceName}] as const;
+  private readonly ${serviceRef}: ${serviceName};
+
+  constructor(${serviceRef}: ${serviceName}) {
+    this.${serviceRef} = ${serviceRef};
+  }
 
   @Get()
   findAll() {
@@ -61,8 +43,6 @@ export class ${className} {
 }
 `;
 }
-
-// ─── Service (class-based) ───────────────────────────────────────────────
 
 export function serviceTemplate(name: string): string {
   const className = `${toPascalCase(name)}Service`;
@@ -88,8 +68,6 @@ export class ${className} {
 `;
 }
 
-// ─── Module (class-based feature module) ─────────────────────────────────
-
 export function moduleTemplate(name: string): string {
   const className = `${toPascalCase(name)}Module`;
   const controllerName = `${toPascalCase(name)}Controller`;
@@ -107,8 +85,6 @@ export class ${className} {}
 `;
 }
 
-// ─── Middleware ───────────────────────────────────────────────────────────
-
 export function middlewareTemplate(name: string): string {
   const fnName = toCamelCase(name);
   return `import type { Middleware } from 'nextrush';
@@ -122,8 +98,6 @@ export const ${fnName}: Middleware = async (ctx) => {
 `;
 }
 
-// ─── Guard ───────────────────────────────────────────────────────────────
-
 export function guardTemplate(name: string): string {
   const fnName = `${toCamelCase(name)}Guard`;
   return `import type { GuardFn } from 'nextrush/class';
@@ -136,8 +110,6 @@ export const ${fnName}: GuardFn = async (ctx) => {
 };
 `;
 }
-
-// ─── Route (functional) ─────────────────────────────────────────────────
 
 export function routeTemplate(name: string): string {
   const routerName = `${toCamelCase(name)}Router`;
@@ -160,8 +132,6 @@ ${routerName}.post('/', (ctx) => {
 `;
 }
 
-// ─── Template Registry ──────────────────────────────────────────────────
-
 export type GeneratorType = 'controller' | 'service' | 'middleware' | 'guard' | 'route' | 'module';
 
 export const GENERATOR_TYPES: readonly GeneratorType[] = [
@@ -173,7 +143,6 @@ export const GENERATOR_TYPES: readonly GeneratorType[] = [
   'module',
 ];
 
-/** Short aliases for generator types */
 export const GENERATOR_ALIASES: Record<string, GeneratorType> = {
   c: 'controller',
   s: 'service',
@@ -189,7 +158,6 @@ interface GeneratorConfig {
   suffix: string;
 }
 
-/** Configuration for each generator type */
 export const GENERATORS: Record<GeneratorType, GeneratorConfig> = {
   controller: {
     template: controllerTemplate,

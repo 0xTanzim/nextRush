@@ -1,53 +1,6 @@
-/**
- * NextRush Class-Based API — Decorators, DI, and Controllers
- *
- * Import from `nextrush/class` when using the class-based paradigm.
- * This entry point auto-loads `reflect-metadata` and re-exports all
- * DI, decorator, and controller APIs in a single import.
- *
- * Functional users who only need `createApp` / `createRouter` should
- * import from `nextrush` (the default entry) — no reflect-metadata overhead.
- *
- * @packageDocumentation
- * @module nextrush/class
- *
- * @example
- * ```typescript
- * import { createApp, listen } from 'nextrush';
- * import { Controller, Get, Service, registerControllers } from 'nextrush/class';
- *
- * @Service()
- * class UserService {
- *   findAll() { return [{ id: 1, name: 'Alice' }]; }
- * }
- *
- * @Controller('/users')
- * class UserController {
- *   constructor(private users: UserService) {}
- *
- *   @Get()
- *   findAll() { return this.users.findAll(); }
- * }
- *
- * const app = createApp();
- * await registerControllers(app, { root: './src' });
- * await listen(app, 8080);
- * ```
- */
-
-// ============================================
-// OPTIONAL-PEER LOADING (framework-composition-integrity)
-// ============================================
-//
-// @nextrush/class, @nextrush/di, and reflect-metadata are OPTIONAL peer dependencies of
-// `nextrush` (see docs/RFC/framework-composition/020-framework-composition-integrity.md) — a
-// functional-only install never resolves them. A STATIC `export { X } from '@nextrush/class'`
-// would fail module LINKING (before any module body runs) with an opaque Node error the moment
-// that package is unresolvable — there is no way to catch a static specifier's resolution
-// failure from inside the module. So every RUNTIME (value) export below is loaded dynamically
-// and re-exported by re-assignment, letting this try/catch convert a missing-peer failure into
-// an actionable message. `export type` declarations stay static: type-only specifiers are
-// erased before runtime and never cause a module-resolution failure, so they are unaffected.
+// @nextrush/class and @nextrush/di are optional peer dependencies of `nextrush`.
+// Dynamic imports let this try/catch surface an actionable install error instead
+// of a raw module-linking failure; type-only re-exports remain static.
 import { describeMissingClassPeerError } from './class-peer-guard.js';
 
 type DiModule = typeof import('@nextrush/di');
@@ -57,7 +10,6 @@ let di: DiModule;
 let cls: ClassModule;
 
 try {
-  await import('reflect-metadata');
   di = await import('@nextrush/di');
   cls = await import('@nextrush/class');
 } catch (err) {
@@ -65,45 +17,80 @@ try {
   throw guardedMessage ? new Error(guardedMessage, { cause: err }) : err;
 }
 
-// ============================================
-// DI: Dependency Injection Container
-// ============================================
+export const CONTAINER = di.CONTAINER;
+export const CircularDependencyError = di.CircularDependencyError;
 export const Config = di.Config;
 export const container = di.container;
 export const createContainer = di.createContainer;
+export const createToken = di.createToken;
 export const delay = di.delay;
+export const DIError = di.DIError;
+export const DependencyResolutionError = di.DependencyResolutionError;
+export const hasPrototypeOnRequestEnd = di.hasPrototypeOnRequestEnd;
 export const inject = di.inject;
 export const Injectable = di.Injectable;
+export const InvalidProviderError = di.InvalidProviderError;
+export const isToken = di.isToken;
+export const MissingDependencyMetadataError = di.MissingDependencyMetadataError;
+export const ModuleVisibilityError = di.ModuleVisibilityError;
 export const Optional = di.Optional;
 export const Repository = di.Repository;
 export const Service = di.Service;
+export const TeardownTimeoutError = di.TeardownTimeoutError;
 
 export type {
   ClassProvider,
+  CompileOptions,
+  CompiledContainer,
+  CompiledRoutePlan,
   ConfigOptions,
+  Constructor,
   Container,
+  ContainerInspection,
+  DelayedToken,
   FactoryProvider,
   Provider,
+  ProviderInspection,
+  RequestScope,
+  RouteAllocationPlan,
+  RoutePlanOptions,
+  RouteScopedResolver,
   Scope,
   ServiceOptions,
+  ShutdownOptions,
   Token,
   ValueProvider,
 } from '@nextrush/di';
 
-// ============================================
-// DECORATORS & CONTROLLERS: From @nextrush/class
-// ============================================
+export const AcceptQuery = cls.AcceptQuery;
 export const All = cls.All;
 export const Body = cls.Body;
+export const Catch = cls.Catch;
+export const ClassError = cls.ClassError;
+export const compileRoute = cls.compileRoute;
+export const compileValidator = cls.compileValidator;
 export const Controller = cls.Controller;
+export const createMetadataDecorator = cls.createMetadataDecorator;
+export const createParamDecorator = cls.createParamDecorator;
+export const defineController = cls.defineController;
 export const Module = cls.Module;
-export const createCustomParamDecorator = cls.createCustomParamDecorator;
+export const ModuleCollisionError = cls.ModuleCollisionError;
 export const Ctx = cls.Ctx;
 export const Delete = cls.Delete;
+export const Deprecated = cls.Deprecated;
+export const DuplicateRouteError = cls.DuplicateRouteError;
+export const Endpoint = cls.Endpoint;
 export const Get = cls.Get;
+export const getCatchErrors = cls.getCatchErrors;
+export const getControllerMetadata = cls.getControllerMetadata;
+export const GuardForbiddenError = cls.GuardForbiddenError;
 export const Head = cls.Head;
 export const Header = cls.Header;
 export const HttpCode = cls.HttpCode;
+export const HttpQuery = cls.HttpQuery;
+export const isStandardSchema = cls.isStandardSchema;
+export const LazyGuardContext = cls.LazyGuardContext;
+export const normalizePath = cls.normalizePath;
 export const Options = cls.Options;
 export const Param = cls.Param;
 export const Patch = cls.Patch;
@@ -111,48 +98,90 @@ export const Post = cls.Post;
 export const Put = cls.Put;
 export const Query = cls.Query;
 export const Redirect = cls.Redirect;
-export const Req = cls.Req;
-export const Res = cls.Res;
+export const Returns = cls.Returns;
 export const SetHeader = cls.SetHeader;
+export const SetMetadata = cls.SetMetadata;
+export const Span = cls.Span;
+export const Metric = cls.Metric;
+export const NoTrace = cls.NoTrace;
+export const Summary = cls.Summary;
+export const Tags = cls.Tags;
 export const UseGuard = cls.UseGuard;
-export const Catch = cls.Catch;
 export const UseFilter = cls.UseFilter;
 export const UseInterceptor = cls.UseInterceptor;
+export const UseMiddleware = cls.UseMiddleware;
+export const Validate = cls.Validate;
+export const Validated = cls.Validated;
+export const validated = cls.validated;
+export const ValidationError = cls.ValidationError;
 export const isOnInit = cls.isOnInit;
+export const isOnRequestEnd = cls.isOnRequestEnd;
 export const isOnShutdown = cls.isOnShutdown;
+export const formatInspectionMermaid = cls.formatInspectionMermaid;
+export const formatInspectionText = cls.formatInspectionText;
+export const isDynamicModule = cls.isDynamicModule;
 export const getModuleMetadata = cls.getModuleMetadata;
-export const isModule = cls.isModule;
 export const registerControllers = cls.registerControllers;
 export const registerModule = cls.registerModule;
+export const registerModuleAsync = cls.registerModuleAsync;
+export const ROUTE_CONTEXT = cls.ROUTE_CONTEXT;
+export const ROUTE_METADATA = cls.ROUTE_METADATA;
 
 export type {
-  // Decorators
-  BodyOptions,
+  AppLike,
+  ApplicationGraph,
+  ApplicationInspection,
+  AsyncModuleInput,
   CanActivate,
+  CompiledRoute,
+  ControllerDefinitionInput,
   ControllerMetadata,
-  ControllerOptions,
-  ControllerRouteMetadata,
-  CustomParamExtractor,
+  DualClassAndMethodDecorator,
+  DualClassDecorator,
+  DualMethodDecorator,
+  DynamicModule,
+  ErrorConstructor,
   ExceptionFilter,
+  ExtensionLike,
+  FilterInput,
   GuardContext,
   GuardFn,
-  HeaderOptions,
+  GuardInput,
+  HttpMethod,
+  InspectionCheck,
   Interceptor,
+  InterceptorFn,
+  InterceptorInput,
+  MetricDecoratorOptions,
+  MetricMetadata,
+  MiddlewareFn,
+  ModuleInput,
+  ModuleInspection,
   ModuleMetadata,
-  ModuleOptions,
-  ModuleProvider,
-  ModuleProviderConfig,
-  ParamMetadata,
-  ParamOptions,
+  ModuleProviderInput,
+  OnInit,
+  OnRequestEnd,
+  OnShutdown,
+  ParamDescriptor,
   ParamSource,
-  QueryOptions,
-  /** @deprecated Use ControllerRouteMetadata. Removed in the next major. */
+  ProviderRegistration,
+  RedirectMetadata,
+  RegisterOptions,
+  RegisteredApplication,
+  RouteContext,
+  RouteDefinitionInput,
+  RouteDocMetadata,
+  RouteHandler,
+  RouteInspection,
   RouteMetadata,
   RouteOptions,
-  TransformFn,
-  OnInit,
-  OnShutdown,
-  // Controllers
-  ControllersOptions,
-  ModuleRegistrationOptions,
+  RouteValidationConfig,
+  SpanDecoratorOptions,
+  SpanMetadata,
+  StandardSchemaIssue,
+  StandardSchemaResult,
+  StandardSchemaV1,
+  ValidateOptions,
+  ValidationInput,
+  ValidationTargetSpec,
 } from '@nextrush/class';

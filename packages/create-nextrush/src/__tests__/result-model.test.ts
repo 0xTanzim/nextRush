@@ -16,11 +16,6 @@ import type { ScaffoldPlan } from '../plan.js';
 import type { CliErrorPayload } from '../types.js';
 import { setVersions } from '../version-store.js';
 
-/**
- * Unit coverage for the result/plan model (Wave 2 / task 2.4 & 7.1).
- * The CLI entry runs main() at import, so the pure result/plan surface is
- * exercised here directly instead.
- */
 const requiredVersions = {
   nextrush: '^3.1.0',
   '@nextrush/dev': '^1.0.0',

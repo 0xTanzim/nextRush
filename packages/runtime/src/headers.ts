@@ -1,123 +1,46 @@
-/**
- * @nextrush/runtime - Headers Utilities
- *
- * Shared header conversion for web-platform adapters (Bun, Deno, Edge).
- *
- * @packageDocumentation
- */
-
 import type { IncomingHeaders, ProxyTrust } from '@nextrush/types';
-import { NULL_PROTO } from './null-proto';
-import { isTrustedPeer, resolveByHopCount, resolveByPeerList } from './proxy-trust';
+import { createNullProtoBag } from './null-proto';
+import {
+  isTrustedPeer,
+  parseIpv4Int,
+  parseIpv6Groups,
+  resolveByHopCount,
+  resolveByPeerList,
+} from './proxy-trust';
 
-/**
- * Convert a Web API Headers object to a plain record.
- *
- * The result exposes no inherited `Object.prototype` members, so a malicious
- * header name cannot resolve to one. Multi-value headers are stored as
- * `string[]`.
- *
- * @param headers - Web API Headers instance
- * @returns Record matching IncomingHeaders, exposing no inherited members
- */
 export function headersToRecord(headers: Headers): IncomingHeaders {
-  const record: Record<string, string | string[]> = Object.create(NULL_PROTO) as Record<
-    string,
-    string | string[]
-  >;
+  const record = createNullProtoBag();
 
-  // `Headers.getSetCookie()` returns each Set-Cookie header separately; the
-  // spec folds every other multi-valued header into a single comma-joined
-  // string. Handle set-cookie out of band so multiple cookies survive as an
-  // array instead of being collapsed (audit R-10).
+  // Handle set-cookie out of band because Headers.forEach folds multi-valued headers.
   const getSetCookie = (headers as { getSetCookie?: () => string[] }).getSetCookie;
   const hasSetCookieApi = typeof getSetCookie === 'function';
 
   headers.forEach((value, key) => {
-    if (hasSetCookieApi && key === 'set-cookie') return; // handled below
-
+    if (hasSetCookieApi && key === 'set-cookie') return;
     const existing = record[key];
-    if (existing !== undefined) {
-      if (Array.isArray(existing)) {
-        existing.push(value);
-      } else {
-        record[key] = [existing, value];
-      }
-    } else {
-      record[key] = value;
-    }
+    record[key] =
+      existing === undefined
+        ? value
+        : Array.isArray(existing)
+          ? (existing.push(value), existing)
+          : [existing, value];
   });
 
   if (hasSetCookieApi) {
     const cookies = getSetCookie.call(headers);
-    if (cookies.length > 1) {
-      record['set-cookie'] = cookies;
-    } else {
-      const only = cookies[0];
-      if (only !== undefined) record['set-cookie'] = only;
+    if (cookies.length > 0) {
+      record['set-cookie'] = cookies.length === 1 ? cookies[0]! : cookies;
     }
   }
 
   return record;
 }
 
-/** Validate a dotted-decimal IPv4 literal (four octets, each 0–255). */
-function isIPv4(value: string): boolean {
-  const parts = value.split('.');
-  if (parts.length !== 4) return false;
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return false;
-    if (Number(part) > 255) return false;
-  }
-  return true;
-}
-
-/**
- * Validate an IPv6 literal, including `::` compression and a trailing
- * IPv4-mapped group (e.g. `::ffff:192.0.2.1`).
- */
-function isIPv6(value: string): boolean {
-  const halves = value.split('::');
-  if (halves.length > 2) return false; // at most one '::'
-
-  const isHextet = (h: string): boolean => /^[\da-fA-F]{1,4}$/.test(h);
-  const groupsValid = (groups: string[], allowV4Tail: boolean): boolean =>
-    groups.every((g, i) => {
-      if (allowV4Tail && i === groups.length - 1 && g.includes('.')) return isIPv4(g);
-      return isHextet(g);
-    });
-
-  if (halves.length === 2) {
-    // Compressed form: '::' stands in for one or more zero groups.
-    const head = halves[0] ? halves[0].split(':') : [];
-    const tail = halves[1] ? halves[1].split(':') : [];
-    if (head.length + tail.length > 7) return false;
-    return groupsValid(head, false) && groupsValid(tail, true);
-  }
-
-  // Uncompressed: exactly 8 groups (or 6 + IPv4 tail).
-  const groups = value.split(':');
-  if (groups.length !== 8 && !(groups.length === 7 && value.includes('.'))) return false;
-  return groupsValid(groups, true);
-}
-
-/**
- * Structural client-IP validation.
- *
- * @remarks
- * Validates that the value is a well-formed IPv4 or IPv6 literal (audit R-7),
- * not merely a permitted character set — so injected or malformed values such
- * as `999.999.999.999`, `...`, or `::::` are rejected while real addresses pass.
- * Empty / whitespace-only values are rejected. Runtime-agnostic: no `node:net`.
- *
- * @param value - Candidate IP (may be undefined).
- * @returns The trimmed IP if well-formed, otherwise `undefined`.
- */
 export function isValidClientIp(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
-  const trimmed = value.trim();
-  if (trimmed === '') return undefined;
-  return isIPv4(trimmed) || isIPv6(trimmed) ? trimmed : undefined;
+  const trimmed = value?.trim();
+  return trimmed && (parseIpv4Int(trimmed) !== undefined || parseIpv6Groups(trimmed) !== undefined)
+    ? trimmed
+    : undefined;
 }
 
 /**
@@ -178,13 +101,12 @@ export function resolveClientIp(get: HeaderLookup, options: ClientIpOptions): st
   if (trust === false) return directIp;
 
   const peerTrusted = typeof trust === 'number' || isTrustedPeer(peerIp, trust);
+  if (!peerTrusted) return directIp;
 
-  if (cloudflare && peerTrusted) {
+  if (cloudflare) {
     const cf = isValidClientIp(get('cf-connecting-ip'));
     if (cf) return cf;
   }
-
-  if (!peerTrusted) return directIp;
 
   const forwarded = get('x-forwarded-for');
   if (forwarded) {

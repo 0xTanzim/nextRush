@@ -1,15 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-/**
- * Launcher tests (capability: framework-composition, requirement "The nextrush launcher delegates
- * transparently or explains absence actionably"; RFC-020 §21 addendum; ADR-0013).
- *
- * The launcher's one true boundary is module resolution (`import('@nextrush/dev')`), so it is
- * injected — the same "test the pure logic, don't fight the package manager" approach
- * `class-peer-guard.test.ts` uses. The real `@nextrush/dev` `cli()` reads `process.argv` and
- * self-exits, so it is never invoked here; a spy stands in for it.
- */
-
 describe('runDevCliLauncher — delegation (toolkit installed)', () => {
   it('invokes @nextrush/dev cli with the passed argv and returns 0 when cli returns', async () => {
     const { runDevCliLauncher } = await import('../dev-cli-launcher.js');
@@ -45,9 +35,6 @@ describe('runDevCliLauncher — completion-aware delegation (issue #40)', () => 
     });
 
     expect(cli).toHaveBeenCalledOnce();
-    // The launcher resolves only AFTER the delegated cli's promise settles — otherwise a
-    // fire-and-forget cli() lets the bin's `process.exit(0)` kill the CLI before its async
-    // work (dev server spawn, build, d.ts emit) has run, which is issue #40's silent-exit bug.
     expect(asyncWorkDone).toBe(true);
   });
 
@@ -85,43 +72,26 @@ describe('runDevCliLauncher — actionable message (toolkit absent)', () => {
     const output = messages.join('\n');
     expect(code).not.toBe(0);
     expect(output).toContain('@nextrush/dev');
-    // branded as the Development Toolkit (fed.md wording)
     expect(output).toMatch(/development toolkit/i);
     expect(output).toContain('pnpm add -D @nextrush/dev');
-    // one-line description of what the toolkit provides
     expect(output).toMatch(/dev server|build|generat/i);
-    // a "then run" hint that reflects the command the user actually attempted (fed.md Option 1)
     expect(output).toContain('pnpm nextrush dev --port 4000');
   });
 });
 
 describe('runDevCliLauncher — resolves relative to the consuming app, not this package', () => {
   it('resolves @nextrush/dev from the caller-provided base directory where it IS installed, even though `nextrush` itself never depends on it', async () => {
-    // Reproduces the real bug where @nextrush/dev is installed and built for the CONSUMING app,
-    // while the launcher's bare `import('@nextrush/dev')` resolves relative to dev-cli-launcher.js's
-    // OWN location inside packages/nextrush/dist/ — which deliberately has no @nextrush/dev
-    // dependency (ADR-0013) — so it always reports "not installed" regardless of what the
-    // actual invoking app has. The fix resolves from an explicit base directory (the real bin
-    // entry point passes `process.cwd()`) via `createRequire(baseDir).resolve(...)`, then
-    // dynamically imports the resolved absolute path — never a bare specifier resolved from
-    // this package's own location. This exercises the REAL default resolver (no `importDevCli`
-    // override), only `baseDir` is supplied, proving resolution itself is fixed.
     const { runDevCliLauncher } = await import('../dev-cli-launcher.js');
     const fixtureDir = new URL('../../../../examples/dev-cli-fixture/', import.meta.url).pathname;
 
     const code = await runDevCliLauncher(['--help'], { baseDir: fixtureDir });
 
-    // `@nextrush/dev`'s real cli() handles `--help` and returns without exiting the process
-    // (per its own CLI contract) — reaching code 0 here proves the module was FOUND and its
-    // real cli() ran, not that resolution was mocked away.
     expect(code).toBe(0);
   });
 
   it('reports "not installed" when resolving from a directory that genuinely lacks @nextrush/dev', async () => {
     const { runDevCliLauncher } = await import('../dev-cli-launcher.js');
     const messages: string[] = [];
-    // packages/errors has no @nextrush/dev dependency and never will — a real "absent" case,
-    // proving the fix doesn't just make every directory look installed.
     const errorsPackageDir = new URL('../../../errors/', import.meta.url).pathname;
 
     const code = await runDevCliLauncher(['build'], {
@@ -150,7 +120,6 @@ describe('buildMissingToolkitMessage — package-manager-aware install command (
     const message = buildMissingToolkitMessage(null);
 
     expect(message).toContain('@nextrush/dev');
-    // no PM-specific command is asserted as THE command; still actionable
     expect(message).toMatch(/dev dependency/i);
   });
 });
@@ -174,8 +143,6 @@ describe('runDevCliLauncher — unrelated error passthrough', () => {
   it('does not mistake a missing transitive dependency of @nextrush/dev for a missing toolkit', async () => {
     const { runDevCliLauncher } = await import('../dev-cli-launcher.js');
     const messages: string[] = [];
-    // @nextrush/dev is present, but IT fails to resolve @swc/core — the message contains the
-    // "@nextrush/dev" path but the MISSING specifier is @swc/core. Must pass through, not rewrite.
     const transitive: NodeJS.ErrnoException = new Error(
       "Cannot find package '@swc/core' imported from /app/node_modules/@nextrush/dev/dist/cli.js"
     );
@@ -233,7 +200,6 @@ describe('runDevCliLauncher — default (non-injected) seams', () => {
     process.env.npm_config_user_agent = 'pnpm/8.15.0 npm/? node/v22.0.0 linux x64';
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
-    // No detectPackageManager and no writeError injected → exercises the real defaults.
     const code = await runDevCliLauncher(['dev'], { importDevCli: () => Promise.reject(missingError()) });
 
     expect(code).toBe(1);
@@ -256,9 +222,6 @@ describe('runDevCliLauncher — default (non-injected) seams', () => {
   });
 
   it('resolves @nextrush/dev via the real default importer (absent here → actionable message)', async () => {
-    // `@nextrush/dev` is deliberately not a dependency of `nextrush`, so the real dynamic import
-    // throws ERR_MODULE_NOT_FOUND — exercising the default importer path end-to-end and proving the
-    // regex matches Node's real error shape (task 6.4's assumption, verified in-suite).
     const { runDevCliLauncher } = await import('../dev-cli-launcher.js');
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 

@@ -13,8 +13,6 @@ import {
   toPascalCase,
 } from '../../generators/templates.js';
 
-// ─── Name Casing ─────────────────────────────────────────────────────────
-
 describe('toPascalCase', () => {
   it('capitalises a single word', () => {
     expect(toPascalCase('user')).toBe('User');
@@ -43,8 +41,6 @@ describe('toCamelCase', () => {
   });
 });
 
-// ─── Controller Template ─────────────────────────────────────────────────
-
 describe('controllerTemplate', () => {
   it('generates a class with correct name', () => {
     const output = controllerTemplate('user');
@@ -65,8 +61,6 @@ describe('controllerTemplate', () => {
 
   it('does not import class-based decorators from the bare nextrush root', () => {
     const output = controllerTemplate('user');
-    // Controller/Get/Post/Body/Param live in the 'nextrush/class' subpath,
-    // not the functional root entry — importing from 'nextrush' fails to compile.
     expect(output).not.toContain("from 'nextrush'");
   });
 
@@ -80,9 +74,10 @@ describe('controllerTemplate', () => {
     expect(output).toContain('create');
   });
 
-  it('injects the matching service via constructor DI', () => {
+  it('injects the matching service via constructor DI and static readonly inject', () => {
     const output = controllerTemplate('user');
-    expect(output).toContain("constructor(private readonly userService: UserService)");
+    expect(output).toContain('static readonly inject = [UserService] as const;');
+    expect(output).toContain('constructor(userService: UserService)');
     expect(output).toContain("import { UserService } from './user.service.js'");
     expect(output).toContain('this.userService.findAll()');
     expect(output).toContain('this.userService.findOne(id)');
@@ -92,11 +87,10 @@ describe('controllerTemplate', () => {
   it('uses PascalCase for multi-word names', () => {
     const output = controllerTemplate('order-item');
     expect(output).toContain('export class OrderItemController');
-    expect(output).toContain("constructor(private readonly orderItemService: OrderItemService)");
+    expect(output).toContain('static readonly inject = [OrderItemService] as const;');
+    expect(output).toContain('constructor(orderItemService: OrderItemService)');
   });
 });
-
-// ─── Service Template ────────────────────────────────────────────────────
 
 describe('serviceTemplate', () => {
   it('generates a class with correct name', () => {
@@ -116,7 +110,6 @@ describe('serviceTemplate', () => {
 
   it('does not import Service from the bare nextrush root', () => {
     const output = serviceTemplate('user');
-    // @Service is a DI decorator re-exported from 'nextrush/class', not the root.
     expect(output).not.toContain("Service } from 'nextrush'");
     expect(output).toContain("import { Service } from 'nextrush/class'");
   });
@@ -135,8 +128,6 @@ describe('serviceTemplate', () => {
     expect(output).toContain("throw new HttpError(400, 'Invalid input')");
   });
 });
-
-// ─── Module Template ─────────────────────────────────────────────────────
 
 describe('moduleTemplate', () => {
   it('generates a class with correct name', () => {
@@ -163,8 +154,6 @@ describe('moduleTemplate', () => {
   });
 });
 
-// ─── Middleware Template ─────────────────────────────────────────────────
-
 describe('middlewareTemplate', () => {
   it('generates a named export function', () => {
     const output = middlewareTemplate('logger');
@@ -187,8 +176,6 @@ describe('middlewareTemplate', () => {
   });
 });
 
-// ─── Guard Template ──────────────────────────────────────────────────────
-
 describe('guardTemplate', () => {
   it('generates a named export with Guard suffix', () => {
     const output = guardTemplate('auth');
@@ -207,7 +194,6 @@ describe('guardTemplate', () => {
 
   it('does not import GuardFn from the bare nextrush root', () => {
     const output = guardTemplate('auth');
-    // GuardFn is a decorator/type re-exported from 'nextrush/class', not the root.
     expect(output).not.toContain("from 'nextrush'");
   });
 
@@ -216,8 +202,6 @@ describe('guardTemplate', () => {
     expect(output).toContain("ctx.get('authorization')");
   });
 });
-
-// ─── Route Template ──────────────────────────────────────────────────────
 
 describe('routeTemplate', () => {
   it('imports createRouter from nextrush', () => {
@@ -252,8 +236,6 @@ describe('routeTemplate', () => {
     expect(output).not.toContain('@Get');
   });
 });
-
-// ─── Registry ────────────────────────────────────────────────────────────
 
 describe('GENERATOR_TYPES', () => {
   it('contains all 6 types', () => {

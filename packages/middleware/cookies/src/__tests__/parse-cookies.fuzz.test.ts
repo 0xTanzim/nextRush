@@ -1,9 +1,3 @@
-/**
- * @nextrush/cookies - Property/fuzz suite for parseCookies (task 8.4)
- *
- * Invariants asserted for arbitrary input: never an unhandled throw,
- * `Object.prototype` unmodified, and bounded time/allocation.
- */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parseCookies } from '../parser';

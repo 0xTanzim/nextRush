@@ -1,61 +1,75 @@
-/**
- * @nextrush/cookies - Signed Cookie Middleware
- *
- * Split out of `middleware.ts` to keep that file under the file-size
- * ceiling. Threads the cookie name through `signCookie`/`unsignCookie` so
- * verification is always context-bound (SEC-07, RFC-031).
- *
- * @packageDocumentation
- */
-
 import type { Context, Middleware } from '@nextrush/types';
 import type { SignedCookieContext, SignedCookieMiddlewareOptions } from './middleware-types.js';
 import { CapabilityNotInitializedError } from '@nextrush/errors';
 import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
-import { parseCookies } from './parser.js';
 import { createDeleteCookie, serializeCookie } from './serializer.js';
 import { resolveSecureOption } from './secure-resolution.js';
-import { signCookie, unsignCookieWithRotation } from './signing.js';
+import { signCookie, unsignCookieWithRotation, type SigningKeys } from './signing.js';
 import type { CookieOptions } from './types.js';
 
-/**
- * Create signed cookie middleware.
- *
- * Activates the `ctx.cookies.signed` sub-capability: HMAC-signed cookies for
- * tamper detection, with key rotation support. Requires `cookies()` to be
- * registered first (RFC-034).
- *
- * @param options - Options with required secret
- * @returns Signed cookie middleware
- *
- * @example
- * ```typescript
- * import { cookies, signedCookies } from '@nextrush/cookies';
- *
- * app.use(cookies());
- * app.use(signedCookies({
- *   secret: process.env.COOKIE_SECRET!,
- *   previousSecrets: [process.env.OLD_SECRET!] // For key rotation
- * }));
- *
- * app.use(async (ctx) => {
- *   // Set a signed cookie
- *   await ctx.cookies.signed.set('user', 'john', { httpOnly: true });
- *
- *   // Get and verify a signed cookie
- *   const user = await ctx.cookies.signed.get('user');
- *   if (user === undefined) {
- *     // Cookie was tampered with, replayed under another name, expired, or
- *     // doesn't exist.
- *   }
- * });
- * ```
- */
-/** Maximum number of previous secrets accepted for rotation (RFC-034 §21). */
 const MAX_PREVIOUS_SECRETS = 10;
 
+class SignedRequestCookieStore implements SignedCookieContext {
+  private readonly _ctx: Context;
+  private readonly _keys: SigningKeys;
+  private readonly _trustProxy: boolean;
+  private readonly _maxAge: number | undefined;
+  private _writes: Map<string, string | null> | undefined = undefined;
+
+  constructor(
+    ctx: Context,
+    keys: SigningKeys,
+    trustProxy: boolean,
+    maxAge: number | undefined
+  ) {
+    this._ctx = ctx;
+    this._keys = keys;
+    this._trustProxy = trustProxy;
+    this._maxAge = maxAge;
+  }
+
+  async get(name: string): Promise<string | undefined> {
+    let value: string | undefined;
+    if (this._writes?.has(name)) {
+      const override = this._writes.get(name);
+      if (override === null) return undefined;
+      value = override;
+    } else {
+      value = this._ctx.cookies.get(name);
+    }
+    if (!value) return undefined;
+
+    return unsignCookieWithRotation(name, value, this._keys, {
+      maxAge: this._maxAge,
+    });
+  }
+
+  async set(name: string, value: string, cookieOptions: CookieOptions = {}): Promise<void> {
+    const signedValue = await signCookie(name, value, this._keys.current, {
+      maxAge: this._maxAge,
+    });
+    const secure = resolveSecureOption(this._ctx, cookieOptions, this._trustProxy);
+    const serialized = serializeCookie(name, signedValue, {
+      path: '/',
+      ...cookieOptions,
+      secure,
+    });
+    this._ctx.set('Set-Cookie', serialized);
+    (this._writes ??= new Map()).set(name, signedValue);
+  }
+
+  delete(name: string, cookieOptions: Pick<CookieOptions, 'domain' | 'path'> = {}): void {
+    const serialized = createDeleteCookie(name, {
+      path: '/',
+      ...cookieOptions,
+    });
+    this._ctx.set('Set-Cookie', serialized);
+    (this._writes ??= new Map()).set(name, null);
+  }
+}
+
 export function signedCookies(options: SignedCookieMiddlewareOptions): Middleware {
-  const { secret, previousSecrets, trustProxy = false, maxAge, acceptLegacySignatures } = options;
+  const { secret, previousSecrets, trustProxy = false, maxAge } = options;
 
   if (!secret || typeof secret !== 'string') {
     throw new TypeError('signedCookies requires a secret string');
@@ -67,72 +81,30 @@ export function signedCookies(options: SignedCookieMiddlewareOptions): Middlewar
     );
   }
 
-  return async function signedCookiesMiddleware(ctx: Context, next) {
-    // RFC-034: signed cookies are a sub-capability of ctx.cookies. Require
-    // cookies() to have activated the parent capability first — throwing the
-    // diagnostic is more actionable than "Cannot read properties of undefined".
+  const keys: SigningKeys = { current: secret, previous: previousSecrets };
+
+  return function signedCookiesMiddleware(ctx: Context, next) {
     if (ctx.cookies === UNINITIALIZED_COOKIES) {
-      throw new CapabilityNotInitializedError(
-        'cookies',
-        'signedCookies requires cookies() to be registered first:\n' +
-          '  import { cookies, signedCookies } from \'@nextrush/cookies\';\n' +
-          '  app.use(cookies());\n' +
-          '  app.use(signedCookies({ secret: process.env.COOKIE_SECRET }));'
+      return Promise.reject(
+        new CapabilityNotInitializedError(
+          'cookies',
+          'signedCookies requires cookies() to be registered first:\n' +
+            '  import { cookies, signedCookies } from \'@nextrush/cookies\';\n' +
+            '  app.use(cookies());\n' +
+            '  app.use(signedCookies({ secret: process.env.COOKIE_SECRET }));'
+        )
       );
     }
 
-    const rawCookie = ctx.get('cookie') ?? ctx.headers.cookie;
-    const cookieHeader = Array.isArray(rawCookie) ? rawCookie.join('; ') : rawCookie;
-    const parsed = parseCookies(cookieHeader);
+    const signedContext = new SignedRequestCookieStore(
+      ctx,
+      keys,
+      trustProxy,
+      maxAge
+    );
 
-    const signedContext: SignedCookieContext = {
-      async get(name: string): Promise<string | undefined> {
-        const value = parsed[name];
-        if (!value) return undefined;
-
-        // Verify signature with key rotation support. Threading `name`
-        // through closes SEC-07: verification cannot succeed without
-        // knowing which cookie the value was presented as.
-        return unsignCookieWithRotation(
-          name,
-          value,
-          { current: secret, previous: previousSecrets },
-          { maxAge, acceptLegacySignatures }
-        );
-      },
-
-      async set(name: string, value: string, cookieOptions: CookieOptions = {}): Promise<void> {
-        const signedValue = await signCookie(name, value, secret, { maxAge });
-        const secure = resolveSecureOption(ctx, cookieOptions, trustProxy);
-        const serialized = serializeCookie(name, signedValue, {
-          path: '/',
-          ...cookieOptions,
-          secure,
-        });
-        // Eager write (CK-1). Store the signed value so get() within the same
-        // request round-trips the value (CK-4 read-after-write).
-        ctx.set('Set-Cookie', serialized);
-        parsed[name] = signedValue;
-      },
-
-      delete(name: string, cookieOptions: Pick<CookieOptions, 'domain' | 'path'> = {}): void {
-        const serialized = createDeleteCookie(name, {
-          path: '/',
-          ...cookieOptions,
-        });
-        ctx.set('Set-Cookie', serialized);
-        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
-        delete parsed[name];
-      },
-    };
-
-    // Activate the signed sub-capability (RFC-034): the store's `signed`
-    // member started as the shared uninitialized stub (set by cookies()).
     ctx.cookies.signed = signedContext;
 
-    // Deprecated alias for one release cycle.
-    ctx.state.signedCookies = signedContext;
-
-    await next();
+    return next();
   };
 }

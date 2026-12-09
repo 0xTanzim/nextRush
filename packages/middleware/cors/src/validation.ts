@@ -1,12 +1,3 @@
-/**
- * @nextrush/cors - Origin validation
- *
- * Core origin validation logic implementing spec-compliant CORS checks.
- * All validation paths are explicit and defensive.
- *
- * @packageDocumentation
- */
-
 import { isOriginSecure, isRegexSafe, isValidOriginFormat, securityWarning } from './security.js';
 import type { CorsContext, CorsOptions } from './types.js';
 
@@ -34,39 +25,31 @@ import type { CorsContext, CorsOptions } from './types.js';
  * // result: 'https://example.com'
  * ```
  */
-export async function isOriginAllowed(
+export function isOriginAllowedSync(
   origin: string,
-  allowed: CorsOptions['origin'],
-  ctx: CorsContext,
-  blockNullOrigin: boolean
-): Promise<string | false> {
-  // Basic security checks
+  allowed: Exclude<CorsOptions['origin'], (...args: never[]) => unknown>,
+  blockNullOrigin: boolean,
+  allowedSet?: ReadonlySet<string>,
+  skipRegexSafetyCheck = false
+): string | false {
   if (!isOriginSecure(origin)) {
     securityWarning('Origin failed security checks', { origin });
     return false;
   }
 
-  // Handle null origin (security-sensitive)
-  if (origin === 'null') {
-    if (blockNullOrigin) {
-      return false;
-    }
-    // If explicitly allowed and null blocking is disabled
-    // Still requires explicit configuration to allow
+  if (origin === 'null' && blockNullOrigin) {
+    return false;
   }
 
-  // Validate origin format
   if (!isValidOriginFormat(origin)) {
     securityWarning('Malformed origin rejected', { origin });
     return false;
   }
 
-  // Disabled CORS (no headers added)
   if (allowed === false || allowed === undefined) {
     return false;
   }
 
-  // Reflect origin (DANGEROUS - use with caution)
   if (allowed === true) {
     securityWarning(
       'Reflecting all origins. Ensure credentials=false or use explicit whitelist.'
@@ -79,20 +62,20 @@ export async function isOriginAllowed(
     return '*';
   }
 
-  // Exact string match
   if (typeof allowed === 'string') {
-    // Case-sensitive exact match
     return allowed === origin ? origin : false;
   }
 
-  // Array of allowed origins
+  if (allowedSet !== undefined) {
+    return allowedSet.has(origin) ? origin : false;
+  }
+
   if (Array.isArray(allowed)) {
     return allowed.includes(origin) ? origin : false;
   }
 
-  // Regular expression
   if (allowed instanceof RegExp) {
-    if (!isRegexSafe(allowed)) {
+    if (!skipRegexSafetyCheck && !isRegexSafe(allowed)) {
       securityWarning('Potentially unsafe regex pattern for origin validation', {
         pattern: allowed.source,
       });
@@ -100,21 +83,43 @@ export async function isOriginAllowed(
     return allowed.test(origin) ? origin : false;
   }
 
-  // Custom validator function
-  if (typeof allowed === 'function') {
-    try {
-      const result = await allowed(origin, ctx);
-      if (typeof result === 'string') {
-        return result;
-      }
-      return result ? origin : false;
-    } catch (error) {
-      securityWarning('Origin validator threw an error', { error, origin });
-      return false;
-    }
+  return false;
+}
+
+export async function isOriginAllowed(
+  origin: string,
+  allowed: CorsOptions['origin'],
+  ctx: CorsContext,
+  blockNullOrigin: boolean
+): Promise<string | false> {
+  if (typeof allowed !== 'function') {
+    return isOriginAllowedSync(origin, allowed, blockNullOrigin);
   }
 
-  return false;
+  if (!isOriginSecure(origin)) {
+    securityWarning('Origin failed security checks', { origin });
+    return false;
+  }
+
+  if (origin === 'null' && blockNullOrigin) {
+    return false;
+  }
+
+  if (!isValidOriginFormat(origin)) {
+    securityWarning('Malformed origin rejected', { origin });
+    return false;
+  }
+
+  try {
+    const result = await allowed(origin, ctx);
+    if (typeof result === 'string') {
+      return result;
+    }
+    return result ? origin : false;
+  } catch (error) {
+    securityWarning('Origin validator threw an error', { error, origin });
+    return false;
+  }
 }
 
 /**

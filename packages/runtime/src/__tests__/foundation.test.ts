@@ -1,10 +1,3 @@
-/**
- * @nextrush/runtime - Runtime foundation tests
- *
- * Covers the shared timeout constants (F-16), the request-signal combiner
- * (F-08), and startup-error normalization (F-15).
- */
-
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_KEEP_ALIVE_TIMEOUT_MS,

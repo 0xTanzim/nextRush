@@ -15,7 +15,7 @@
 | **Package type** | Middleware |
 | **Status** | Stable |
 | **Included in `nextrush`?** | No -- standalone install; not re-exported from `nextrush` or `nextrush/class` |
-| **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node.js only -- imports `node:fs`, `node:path`, `node:http` directly; no Bun/Deno/Edge claim is made by this package |
 | **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
@@ -74,7 +74,7 @@ and skips `Range` support entirely, breaking video/audio seeking and resumable d
 
 - You're deploying behind a CDN or reverse proxy that already serves static assets (nginx, a CDN edge) -- terminating static serving in Node adds latency a dedicated static-file server or CDN avoids
 - You're on Bun/Deno/Edge and need static serving there -- this package imports `node:fs`/`node:path`/`node:http` directly and has no Edge-safe fallback
-- You need the uploaded-file storage side of a `multipart/form-data` request -- see [`@nextrush/form-data`](../multipart)
+- You need the uploaded-file storage side of a `multipart/form-data` request -- see [`@nextrush/form-data`](../form-data)
 
 ---
 

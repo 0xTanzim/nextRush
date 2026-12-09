@@ -6,18 +6,6 @@ import { generateProject } from '../generator.js';
 import type { ProjectOptions } from '../types.js';
 import { seedAllPackageVersions } from './test-helpers.js';
 
-/**
- * Wave 2 verifier backstop (task 3.3 — F-10 / F-15).
- *
- * Completion output and the generated README must:
- *  - summarize the selected starter/runtime/middleware/package manager,
- *  - name the health URL to open for the selected style,
- *  - give a concise build-and-start production validation path,
- *  - link the applicable production documentation.
- *
- * RED against the current code: the generated README has no production-validation section
- * or production-doc link, and the completion output only lists next steps.
- */
 const indexSource = readFileSync(fileURLToPath(new URL('../index.ts', import.meta.url)), 'utf-8');
 const readmeSource = readFileSync(fileURLToPath(new URL('../templates/shared.ts', import.meta.url)), 'utf-8');
 
@@ -37,8 +25,6 @@ function createOptions(overrides: Partial<ProjectOptions> = {}): ProjectOptions 
 
 describe('completion output (task 3.3 / F-15)', () => {
   it('names the selected starter/runtime/middleware and package manager in the completion summary', () => {
-    // The human completion must summarize the selections (F-15: "summarizes the selected
-    // starter/runtime/middleware/package manager").
     expect(indexSource).toMatch(/starter|style|runtime|middleware|package manager/i);
     expect(indexSource).toContain('Next steps');
   });
@@ -49,7 +35,6 @@ describe('completion output (task 3.3 / F-15)', () => {
   });
 
   it('points to a production validation path in the completion', () => {
-    // F-15: "points to a production validation path" — build && start must be present.
     expect(indexSource).toMatch(/build/);
     expect(indexSource).toMatch(/start/);
   });

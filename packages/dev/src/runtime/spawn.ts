@@ -1,19 +1,9 @@
 /* eslint-disable nextrush/no-runtime-identity-capability -- dev CLI runtime-specific process spawning (node/bun/deno binaries); platform optimization */
-/**
- * @nextrush/dev - Cross-Runtime Process Spawning
- *
- * Provides a unified API for spawning child processes across
- * Node.js, Bun, and Deno runtimes.
- *
- * @packageDocumentation
- */
-
 import { detectRuntime, type Runtime } from './detect.js';
 import { getCwd } from './fs.js';
 import { getSwcNodeRegisterPath, getNodeChildProcess } from './node-modules.js';
 import { getBunGlobal, getDenoGlobal } from './runtime-globals.js';
 
-// Memoize runtime detection to avoid repeated calls
 const memoizedRuntime: Runtime = detectRuntime();
 
 export interface SpawnOptions {
@@ -28,9 +18,6 @@ export interface SpawnResult {
   onError: (callback: (error: Error) => void) => void;
 }
 
-/**
- * Spawn a child process in a runtime-agnostic way
- */
 export async function spawn(
   command: string,
   args: string[],
@@ -47,12 +34,6 @@ export async function spawn(
   }
 }
 
-/**
- * Node.js spawn implementation
- *
- * For the 'node' command, uses process.execPath to spawn the current Node.js binary.
- * This avoids PATH resolution issues and .cmd file handling on Windows.
- */
 async function spawnNode(
   command: string,
   args: string[],
@@ -60,7 +41,6 @@ async function spawnNode(
 ): Promise<SpawnResult> {
   const { spawn: nodeSpawn } = await getNodeChildProcess();
 
-  // Use process.execPath for 'node' command to avoid PATH/.cmd issues on Windows
   const actualCommand = command === 'node' ? process.execPath : command;
 
   const child = nodeSpawn(actualCommand, args, {
@@ -85,13 +65,6 @@ async function spawnNode(
 
   return {
     kill: (signal = 'SIGTERM') => {
-      // `SpawnResult.kill`'s public contract takes a plain string (this package's
-      // cross-runtime vocabulary); Node's real `ChildProcess.kill()` wants the narrower
-      // `NodeJS.Signals` union. The cast is legitimate here — every caller of this
-      // `kill` either uses the 'SIGTERM' default or passes a real signal name — unlike
-      // the `any`-typed version before this fix, `nodeSpawn`'s return is now properly
-      // typed, so this assertion is checked against a real, specific parameter type
-      // instead of silently accepting anything.
       child.kill(signal as NodeJS.Signals);
     },
     onExit: (callback) => {
@@ -103,9 +76,6 @@ async function spawnNode(
   };
 }
 
-/**
- * Bun spawn implementation
- */
 function spawnBun(
   command: string,
   args: string[],
@@ -125,7 +95,6 @@ function spawnBun(
   const exitCallbacks: ((code: number | null) => void)[] = [];
   const errorCallbacks: ((error: Error) => void)[] = [];
 
-  // Bun's exited is a Promise
   proc.exited
     .then((code: number) => {
       exitCallbacks.forEach((cb) => {
@@ -152,14 +121,6 @@ function spawnBun(
   };
 }
 
-/**
- * Translate this package's cross-runtime `stdio` vocabulary (`inherit`/`pipe`/`ignore`,
- * matching Node's `child_process`) to Deno's own `Command` stdio literals
- * (`inherit`/`piped`/`null`) — the two runtimes name the same three semantic modes
- * differently. Passing this package's `'pipe'` straight through to Deno was a genuine
- * bug hiding behind `any` typing before {@link getDenoGlobal} existed: Deno's `Command`
- * has no `'pipe'` literal, only `'piped'`.
- */
 export function toDenoStdio(stdio: SpawnOptions['stdio']): 'inherit' | 'piped' | 'null' {
   switch (stdio) {
     case 'pipe':
@@ -172,9 +133,6 @@ export function toDenoStdio(stdio: SpawnOptions['stdio']): 'inherit' | 'piped' |
   }
 }
 
-/**
- * Deno spawn implementation
- */
 function spawnDeno(
   command: string,
   args: string[],
@@ -224,29 +182,8 @@ function spawnDeno(
   };
 }
 
-/**
- * Default Deno permission set used when no extra permissions are configured.
- *
- * These are the only permissions `nextrush dev`/`build` grant under Deno unless a
- * project explicitly opts in to more via config — see {@link validateDenoPermissions}
- * and the `dev-deno-permissions` spec (D1: extend, never replace).
- */
 const DEFAULT_DENO_PERMISSIONS = ['--allow-net', '--allow-read', '--allow-env'];
 
-/**
- * Validate that every configured Deno permission is a recognized permission flag
- * (`--allow-*` or `--deny-*`).
- *
- * Deno permission flags are pass-through strings (not modeled per-permission) so the
- * CLI stays forward-compatible with new/scoped forms (`--allow-read=./data`) — see
- * design.md D2. This validator only checks the flag *prefix*; it does not otherwise
- * interpret the value.
- *
- * @param permissions - Raw permission flag strings from project config.
- * @throws {Error} Naming the first offending value, if any permission does not begin
- *   with `--allow-` or `--deny-`. Callers should surface this as a fail-fast, non-zero
- *   exit before spawning Deno — never a warning.
- */
 export function validateDenoPermissions(permissions: string[]): void {
   for (const permission of permissions) {
     if (!permission.startsWith('--allow-') && !permission.startsWith('--deny-')) {
@@ -257,13 +194,6 @@ export function validateDenoPermissions(permissions: string[]): void {
   }
 }
 
-/**
- * Merge configured extra Deno permissions into the default set, deduplicated.
- *
- * Per `dev-deno-permissions` spec (D1), configured permissions always *extend* the
- * default set — they never replace it. A configured value already present in the
- * defaults is not duplicated in the result.
- */
 function mergeDenoPermissions(configured: string[] | undefined): string[] {
   if (!configured || configured.length === 0) {
     return [...DEFAULT_DENO_PERMISSIONS];
@@ -271,25 +201,6 @@ function mergeDenoPermissions(configured: string[] | undefined): string[] {
   return [...new Set([...DEFAULT_DENO_PERMISSIONS, ...configured])];
 }
 
-/**
- * Build runtime-specific dev command arguments
- *
- * For Node.js, we use the in-repo SWC hooks (`dist/loaders/swc-loader.mjs`,
- * registered via --import) because:
- * - SWC properly emits decorator metadata (emitDecoratorMetadata)
- * - Decorator metadata is required for DI constructor injection
- * - Node.js >= 22 has built-in --watch that auto-watches imported files
- *
- * Watch paths behavior:
- * - Node.js: uses --watch-path=<dir> for each path (repeatable); bare --watch if none given
- * - Deno: uses --watch=path1,path2 for paths; bare --watch if none given
- * - Bun: warns that custom paths unsupported (bun watches imported files); uses bare --watch
- *
- * Deno permissions: `denoPermissions` (if given) is merged into the default
- * `--allow-net --allow-read --allow-env` set, deduplicated — it never replaces the
- * defaults. Callers should validate the array with {@link validateDenoPermissions}
- * before calling this function.
- */
 export function buildDevArgs(
   runtime: Runtime,
   entry: string,
@@ -302,7 +213,6 @@ export function buildDevArgs(
 ): { command: string; args: string[] } {
   switch (runtime) {
     case 'bun': {
-      // Bun's --watch always watches imported files; custom paths not supported
       if (watchPaths.length > 0 && onWarnUnsupported) {
         onWarnUnsupported();
       }
@@ -320,14 +230,8 @@ export function buildDevArgs(
         args: [
           'run',
           watchArg,
-          // Resolve `.js` → `.ts` relative ESM specifiers (every generated project uses
-          // `.js` specifiers; node/bun handle this in their transpiler, Deno needs
-          // sloppy-imports). Same flag the framework's own conformance runner uses.
           '--unstable-sloppy-imports',
           ...permissions,
-          // Load the project's .env at process start — Deno's --env-file does
-          // NOT overwrite existing process env, so toolchain-injected PORT/NODE_ENV still
-          // win in dev, matching Node/Bun. The caller passes this only when the file exists.
           ...(denoEnvFile ? [`--env-file=${denoEnvFile}`] : []),
           ...(inspect ? [`--inspect=${String(inspectPort ?? 9229)}`] : []),
           entry,
@@ -337,7 +241,6 @@ export function buildDevArgs(
 
     case 'node':
     default: {
-      // Use SWC for TypeScript transpilation with decorator metadata support
       const swcLoaderPath = getSwcNodeRegisterPath();
       const watchArgs =
         watchPaths.length > 0 ? watchPaths.map((p) => `--watch-path=${p}`) : ['--watch'];

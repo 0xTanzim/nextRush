@@ -1,11 +1,3 @@
-/**
- * @nextrush/dev — Deno --env-file loading tests (deno-env-file-loading).
- *
- * Asserts `buildDevArgs` includes `--env-file=.env` in the Deno spawn args when a `.env`
- * file is present, and that existing process env is NOT overwritten (toolchain-injected
- * PORT/NODE_ENV still win) — matching the Node/Bun documented dev precedence.
- */
-
 import { describe, expect, it } from 'vitest';
 import { buildDevArgs } from '../runtime/spawn.js';
 

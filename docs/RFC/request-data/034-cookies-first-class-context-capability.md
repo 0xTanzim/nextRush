@@ -142,7 +142,7 @@ so every consumer must cast — the package's own tests all write
 ### 3.3 Why now
 
 The package is pre-1.0 and the framework is actively codifying its Context contract
-(`docs/RFC/request-data/029-canonical-request-path.md`, `docs/adr/ADR-0021`). Every future
+(`docs/RFC/request-data/029-canonical-request-path.md`, `docs/adr/request-data/ADR-0021`). Every future
 middleware that stores a capability in `ctx.state` entrenches the wrong pattern and makes the
 eventual migration larger. Fixing the naming now costs one deprecation cycle; fixing it after a
 `session`/`auth`/`identity` package ships costs several.
@@ -628,7 +628,7 @@ identity) either inherits the wrong pattern or forces a larger, later migration 
 
 - `feedback/cookies-rfc.md` (deleted) — the original proposal, fully consolidated into this RFC; all of its substantive content appears here.
 - `docs/RFC/request-data/031-context-bound-signatures.md` — signed-cookie format (RFC-031).
-- `docs/adr/ADR-0019-context-bound-signatures.md`, `docs/adr/ADR-0021-fast-property-request-containers.md`.
+- `docs/adr/request-data/ADR-0019-context-bound-signatures.md`, `docs/adr/request-data/ADR-0021-fast-property-request-containers.md`.
 - `docs/RFC/class-runtime/032-session-position.md` — session scope fence.
 - `packages/types/src/context.ts`, `packages/runtime/src/web-context-base.ts`,
   `packages/adapters/node/src/context.ts`, `packages/errors/src/base.ts`,

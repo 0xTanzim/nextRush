@@ -21,7 +21,6 @@ describe('TypeScript ergonomics for validated() and createValidate()', () => {
     expectTypeOf(optVal.query).toEqualTypeOf<MyQuery | undefined>();
     expectTypeOf(optVal.params).toEqualTypeOf<MyParams | undefined>();
 
-    // Test direct property access without casts:
     if (val.query) {
       expectTypeOf(val.query.limit).toEqualTypeOf<number>();
       expectTypeOf(val.query.page).toEqualTypeOf<number>();

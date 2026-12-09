@@ -11,22 +11,7 @@ import {
 } from '../icons/package-manager-icons';
 
 interface ScaffoldCommandProps {
-  /**
-   * Map of package manager name to the command string.
-   * Keys must be one of: 'pnpm', 'bun', 'npm', 'yarn'.
-   *
-   * @example
-   * ```mdx
-   * <ScaffoldCommand
-   *   commands={{
-   *     pnpm: 'pnpm create nextrush@latest my-api',
-   *     bun: 'bun create nextrush my-api',
-   *     npm: 'npm create nextrush my-api',
-   *     yarn: 'yarn create nextrush my-api',
-   *   }}
-   * />
-   * ```
-   */
+
   commands: Partial<Record<'pnpm' | 'bun' | 'npm' | 'yarn' | 'deno', string>>;
 }
 
@@ -55,7 +40,7 @@ export function ScaffoldCommand({ commands }: ScaffoldCommandProps) {
 
   return (
     <div className="my-6 rounded-xl overflow-hidden border border-[var(--bg-border)] bg-[var(--bg-card)]">
-      {/* Tabs */}
+
       <div className="flex border-b border-[var(--bg-border)]">
         {packageManagers.map((p) => {
           const Icon = p.icon;
@@ -80,7 +65,6 @@ export function ScaffoldCommand({ commands }: ScaffoldCommandProps) {
         })}
       </div>
 
-      {/* Command */}
       <div className="relative p-4 bg-zinc-900 dark:bg-[var(--bg-card)]">
         <pre className="font-mono text-sm overflow-x-auto">
           <span className="text-zinc-500">$ </span>

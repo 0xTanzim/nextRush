@@ -1,10 +1,3 @@
-/**
- * @nextrush/adapter-serverless - Public API surface test
- *
- * Locks the exported symbol set from `src/index.ts`. If this test fails, the
- * public API has changed. Intentional changes require an explicit update to
- * the expected list below, plus a changeset for a published package.
- */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as adapterServerlessApi from '../index';
 import type {
@@ -47,9 +40,7 @@ describe('Public API surface (runtime exports)', () => {
   it('exports exactly the intended runtime symbols', () => {
     const actualExports = Object.keys(adapterServerlessApi).sort();
 
-    // SEALED: intentional public runtime API surface.
     const expectedRuntime = [
-      // Tier 1: per-provider handlers (what 95% of users import)
       'createLambdaHandler',
       'createGoogleHandler',
       'createGcfHandler',
@@ -60,7 +51,6 @@ describe('Public API surface (runtime exports)', () => {
       'isStandaloneEnvironment',
       'listenIfStandalone',
 
-      // Advanced / Runtime authors only (Tier 3)
       'createServerlessAdapter',
       'createGoogleEventHandler',
       'createAzureEventHandler',
@@ -71,14 +61,12 @@ describe('Public API surface (runtime exports)', () => {
       'toVercelWebRequest',
       'writeVercelWebResponse',
 
-      // Built-in mappers (Tier 3 building blocks)
       'lambdaFunctionUrl',
       'apigwV2',
       'apigwV1',
       'gcf',
       'azure',
 
-      // Standalone Serverless Packaging Helper
       'prepareServerlessPackage',
     ].sort();
 
@@ -88,8 +76,6 @@ describe('Public API surface (runtime exports)', () => {
 
 describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
-    // Compile-time only: removing/renaming any of these in src/index.ts fails
-    // this file to type-check.
     type Surface = [
       LambdaEvent,
       LambdaResult,

@@ -28,19 +28,22 @@ grouping, and a testable architecture across a team.
 
 ## Prerequisites
 
-Class-based controllers require decorator metadata. Use the NextRush dev tools:
+Class-based controllers use zero-reflection WeakMap metadata and `static readonly inject` (no
+`reflect-metadata` or `emitDecoratorMetadata` required). Use the NextRush dev tools if you want
+automatic AST synthesis of `static readonly inject` during `nextrush dev` / `nextrush build`:
 
 ```bash
 pnpm add -D @nextrush/dev
 ```
 
-Your `tsconfig.json` must include:
+Both standard Stage 3 decorators (TypeScript 5+ default) and legacy `experimentalDecorators`
+are supported. If you prefer legacy decorators, enable `"experimentalDecorators": true` in
+`tsconfig.json` (no `emitDecoratorMetadata` needed):
 
 ```json
 {
   "compilerOptions": {
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true
+    "experimentalDecorators": true
   }
 }
 ```
@@ -50,7 +53,7 @@ Your `tsconfig.json` must include:
 <PackageInstall packages={['nextrush']} />
 
 The `nextrush` meta-package includes the class runtime (`nextrush/class`) — controllers,
-decorators, and DI — and auto-imports `reflect-metadata`. No separate packages to install.
+decorators, and zero-reflection DI — with zero external runtime dependencies.
 
 ## Minimal Usage
 
@@ -100,9 +103,11 @@ await registerControllers(app, {
 await listen(app, 8080);
 ```
 
-<Callout type="warn" title="Import Order Matters">
-  Always import `reflect-metadata` **first**, before any other imports. This ensures decorator
-  metadata is available for all classes.
+<Callout type="info" title="Zero-reflection DI">
+  NextRush DI uses WeakMap metadata + `static readonly inject` (or `@inject()`), so there is no
+  global `reflect-metadata` polyfill and no import-order requirement. When running under `nextrush dev`
+  or `nextrush build`, `@nextrush/dev` can synthesize `static readonly inject` from constructor types
+  automatically.
 </Callout>
 
 For how the registrar resolves controllers, executes guards, and builds handlers internally, see
@@ -180,7 +185,7 @@ play.
 ## Controller and Parameter Decorators
 
 `@Controller('/path')` groups routes under a common prefix. Route decorators (`@Get`, `@Post`,
-`@Put`, `@Patch`, `@Delete`, `@Head`, `@Options`, `@All`) map methods to HTTP verbs, and parameter
+`@Put`, `@Patch`, `@Delete`, `@HttpQuery`, `@Head`, `@Options`, `@All`) map methods to HTTP verbs, and parameter
 decorators (`@Body()`, `@Param()`, `@Query()`, `@Header()`, `@Ctx()`) extract request data directly
 into handler arguments:
 
@@ -541,24 +546,25 @@ decorators.
 
 ## Common Mistakes
 
-### 1. Missing reflect-metadata Import
+### 1. Missing Dependency Metadata (`static readonly inject` / `@inject`)
 
 ```typescript
-// ❌ Wrong - decorators fail silently
-import { Service } from 'nextrush/class';
-
+// ❌ Wrong - constructor dependency has no inject declaration (outside nextrush dev/build)
 @Service()
-class MyService {}
+class MyService {
+  constructor(private readonly db: DbService) {}
+}
 
-// ✅ Correct - use nextrush meta-package (auto-imports reflect-metadata)
-import { Service } from 'nextrush/class';
-
+// ✅ Correct - explicit static readonly inject (works everywhere, zero reflection)
 @Service()
-class MyService {}
+class MyService {
+  static readonly inject = [DbService] as const;
+  constructor(private readonly db: DbService) {}
+}
 ```
 
-Using individual packages instead of the meta-package requires an explicit
-`import 'reflect-metadata';` at the top of your entry file.
+You can also use `@inject(DbService)` on constructor parameters, or let `@nextrush/dev` synthesize
+`static readonly inject` automatically during `nextrush dev` / `nextrush build`.
 
 ### 2. Circular Dependencies
 

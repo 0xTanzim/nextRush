@@ -26,9 +26,7 @@ function routeSlugToPageSlugs(routeSlugs: string[]): string[] | undefined {
 }
 
 function estimateTokens(text: string): number {
-  // Rough token estimate: ~1.3 tokens per word for technical English.
-  // Used for x-markdown-tokens header — agents use this to estimate
-  // context-window consumption. Not a precise count.
+
   const words = text.split(/\s+/).filter(Boolean).length;
   return Math.ceil(words * 1.3);
 }

@@ -1,9 +1,3 @@
-/**
- * @nextrush/cookies - Security Tests
- *
- * Tests for security edge cases and attack prevention.
- */
-
 import { describe, expect, it } from 'vitest';
 import {
     parseCookies,
@@ -16,7 +10,6 @@ import {
 
 describe('HTTP Response Splitting Prevention', () => {
   it('should prevent CRLF injection in cookie values', () => {
-    // Attempt to inject headers via CRLF in value
     const maliciousValue = 'hello\r\nSet-Cookie: evil=injected';
     const cookie = serializeCookie('safe', maliciousValue);
 
@@ -33,10 +26,8 @@ describe('HTTP Response Splitting Prevention', () => {
   });
 
   it('should sanitize CRLF in parsed cookies', () => {
-    // Simulate a malicious Cookie header
     const parsed = parseCookies('name=value%0d%0aevil');
 
-    // Sanitization should remove the CRLF sequences
     expect(parsed.name).not.toContain('\r');
     expect(parsed.name).not.toContain('\n');
   });
@@ -64,12 +55,6 @@ describe('Cookie Tampering Prevention', () => {
     const secret = 'super-secret-key-123';
     const signed = await signCookie('session', 'user:admin', secret);
 
-    // Tamper with a mid-signature character. Only the final base64url char
-    // carries unused low bits (32-byte HMAC → 43 chars, last char has 4
-    // ignorable bits), so swapping it can decode to identical bytes and
-    // legitimately verify (X/Y/Q-Z all share top bits 01). Any char at
-    // index <= 41 spans only significant bits, so the decoded HMAC always
-    // differs.
     const parts = signed.split('.');
     const signature = parts[2];
     const original = signature[10];
@@ -87,7 +72,6 @@ describe('Cookie Tampering Prevention', () => {
     const secret = 'super-secret-key-123';
     const signed = await signCookie('session', 'user:admin', secret);
 
-    // Modify the value but keep signature (wire: value.issuedAt.signature)
     const parts = signed.split('.');
     parts[0] = 'user:hacker';
     const tampered = parts.join('.');
@@ -113,23 +97,19 @@ describe('Cookie Tampering Prevention', () => {
 
 describe('Cookie Prefix Enforcement', () => {
   it('should enforce __Secure- requirements', () => {
-    // Without Secure flag should throw
     expect(() => {
       serializeCookie('__Secure-token', 'value', { secure: false });
     }).toThrow(SecurityError);
 
-    // With Secure flag should work
     const cookie = serializeCookie('__Secure-token', 'value', { secure: true });
     expect(cookie).toContain('Secure');
   });
 
   it('should enforce __Host- requirements', () => {
-    // Without Secure should throw
     expect(() => {
       serializeCookie('__Host-session', 'value', { path: '/' });
     }).toThrow(SecurityError);
 
-    // With Domain should throw
     expect(() => {
       serializeCookie('__Host-session', 'value', {
         secure: true,
@@ -138,7 +118,6 @@ describe('Cookie Prefix Enforcement', () => {
       });
     }).toThrow(SecurityError);
 
-    // Without Path=/ should throw
     expect(() => {
       serializeCookie('__Host-session', 'value', {
         secure: true,
@@ -146,7 +125,6 @@ describe('Cookie Prefix Enforcement', () => {
       });
     }).toThrow(SecurityError);
 
-    // Correct options should work
     const cookie = serializeCookie('__Host-session', 'value', {
       secure: true,
       path: '/'

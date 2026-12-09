@@ -14,8 +14,6 @@ const config: NextConfig = {
   reactStrictMode: true,
   allowedDevOrigins: ['127.0.0.1', 'localhost'],
   typescript: {
-    // Typechecking runs via `pnpm --filter website typecheck` (`bun check --no-script`),
-    // avoiding a duplicate OOM-prone typecheck pass during `next build`.
     ignoreBuildErrors: true,
   },
   experimental: {

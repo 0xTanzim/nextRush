@@ -15,7 +15,7 @@
 | **Package type** | Middleware |
 | **Status** | Stable |
 | **Included in `nextrush`?** | No -- standalone install. Not re-exported from `nextrush` or `nextrush/class`. |
-| **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public -- middleware/registrar (stable) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal -- Node, Bun, Deno, Edge (zero `node:` imports; reads route metadata already collected by the router and serves JSON/HTML) |
 | **Requires** | Node >=22, ESM-only, TypeScript >=5.x |
@@ -114,12 +114,32 @@ listen(app, 8080);
 
 `GET /openapi.json` now returns an OpenAPI 3.1 document with `/users`'s `post` operation carrying the `User` schema as its request body and its `201` response -- generated from the exact same schema `validate()` enforces at runtime. `GET /docs` serves a Swagger UI page pointed at that spec.
 
+### With `nextrush/class` (`@Validate` + `@Returns` + `@HttpCode` + `@Tags`)
+
+`@nextrush/class` projects the exact same router metadata automatically:
+
+```ts
+@Tags('Users')
+@Controller('/users')
+class UsersController {
+  @Post('/')
+  @HttpCode(201)
+  @Validate({ body: User, headers: AuthHeaders })
+  @Returns(201, User)
+  create(@Body() body: typeof User._output) {
+    return body;
+  }
+}
+```
+
+`app.use(openapi({ router: app.router }))` picks up `@Validate({ body, query, params, headers })`, `@Returns(status, schema)`, `@HttpCode()`, `@Tags()`, `@Summary()`, `@Deprecated()`, and `@Endpoint()` with zero duplicate schema definitions.
+
 ## Capabilities
 
 **Document generation**
 - Reads `router.getRoutes()` -- the router's own projection of every registered route's `RouteDefinition` -- and builds one OpenAPI path item per route, one operation per HTTP method
 - A route with no `validate()`/`endpoint()` metadata still appears in the spec as an untyped operation with a default `{ description: 'Response' }` -- nothing silently vanishes for lack of annotation
-- A route registered with `router.all()` / `@All()` (an "any-method" row, flagged `isAnyMethod: true` on its `RouteDefinition`) is expanded into one operation for each of `get, post, put, delete, patch, head, options`, rather than emitting only the single method its `RouteDefinition.method` field happens to carry
+- A route registered with `router.all()` / `@All()` (an "any-method" row, flagged `isAnyMethod: true` on its `RouteDefinition`) is expanded into one operation for each of `get, post, put, delete, patch, head, options` (plus `query` when the document is generated as OpenAPI `3.2.0`, for example with `openapiVersion: '3.2.0'`), rather than emitting only the single method its `RouteDefinition.method` field happens to carry
 - `:param` path segments become OpenAPI `{param}` segments (`/users/:id` -> `/users/{id}`), and are emitted as required `in: 'path'` parameters
 - A `validate()` query schema is decomposed into individual `in: 'query'` parameters, one per top-level object property, with `required` following the schema's own `required` array
 - A route with `endpoint({ visibility: 'internal' })` is omitted from the document entirely; so is any route whose path starts with a configured `exclude` prefix
@@ -221,10 +241,10 @@ The sealed public surface (ADR-0005).
 | Export | Signature | Since | Stability | Description |
 | ------ | --------- | ----- | --------- | ----------- |
 | `openapi` | `(options: OpenApiOptions) => Middleware` | 1.0.0 | Stable | Creates the middleware. Serves the spec path and docs path, lazily generating and caching the document on first request. |
-| `generateDocument` | `(routes: readonly RouteDefinition[], options: Pick<OpenApiOptions, 'info' \| 'exclude' \| 'toJsonSchema'>) => Promise<OpenApiDocument>` | 1.0.0 | Stable | The pure generator. Takes a route list directly -- no router coupling, no I/O. |
+| `generateDocument` | `(routes: readonly RouteDefinition[], options: Pick<OpenApiOptions, 'info' \| 'exclude' \| 'toJsonSchema' \| 'openapiVersion'>) => Promise<OpenApiDocument>` | 1.0.0 | Stable | The pure generator. Takes a route list directly -- no router coupling, no I/O. |
 | `toOpenApiPath` | `(path: string) => string` | 1.0.0 | Stable | Converts a `:param` path pattern to OpenAPI's `{param}` form. |
 | `extractPathParams` | `(path: string) => string[]` | 1.0.0 | Stable | Extracts path parameter names from a `:param` pattern. |
-| `type OpenApiOptions` | `{ router, info?, path?, docs?, exclude?, enabled?, toJsonSchema? }` | 1.0.0 | Stable | Options for `openapi()`. |
+| `type OpenApiOptions` | `{ router, info?, path?, docs?, exclude?, enabled?, toJsonSchema?, openapiVersion? }` | 1.0.0 | Stable | Options for `openapi()`. Auto-upgrades `openapi` to `'3.2.0'` when active `QUERY` routes exist (otherwise `'3.1.0'`). |
 | `type OpenApiInfo` | `{ title?, version?, description? }` | 1.0.0 | Stable | The document's `info` block. |
 | `type OpenApiDocument` | `Record<string, unknown>` | 1.0.0 | Stable | A JSON-serializable OpenAPI document -- kept loose; validate with a real OpenAPI validator if you need strict conformance. |
 | `type SchemaConverter` | `(schema: StandardSchemaV1) => unknown` | 1.0.0 | Stable | The shape of a custom `toJsonSchema` converter. May return a Promise. |
@@ -241,6 +261,7 @@ Every default below is read directly from `src/middleware.ts` and `src/types.ts`
 | `docs` | `string \| false` | No | `'/docs'` | No | The exact-match path serving the Swagger UI page, or `false` to disable it entirely. |
 | `exclude` | `readonly string[]` | No | `undefined` | Yes | Path prefixes to omit from the document (prefix match via `String.startsWith`). |
 | `enabled` | `boolean` | No | `true` | Yes | When `false`, the middleware calls `next()` unconditionally for every request -- neither the spec nor the docs UI is ever served. |
+| `openapiVersion` | `'3.1.0' \| '3.2.0'` | No | Auto (`'3.1.0'`, or `'3.2.0'` when active `QUERY` routes exist) | No | Pin the OpenAPI specification version. Forcing `'3.1.0'` throws when active `QUERY` routes exist, because `paths[path].query` requires OpenAPI 3.2.0. |
 | `toJsonSchema` | `SchemaConverter` | No | vendor-dispatch (see [Schema conversion](#schema-conversion-what-actually-runs)) | No | Overrides how a Standard Schema is converted to JSON Schema. |
 
 ## Compatibility
@@ -318,9 +339,9 @@ Both `zod` and `@valibot/to-json-schema` are loaded via a *variable* dynamic-imp
 </details>
 
 <details>
-<summary><strong>An any-method route (`router.all()` / `@All()`) shows up with 7 operations I didn't explicitly define</strong></summary>
+<summary><strong>An any-method route (`router.all()` / `@All()`) shows up with 7 (or 8) operations I didn't explicitly define</strong></summary>
 
-**Cause:** this is intended -- a `RouteDefinition` with `isAnyMethod: true` represents one handler answering every standard HTTP method, so `generateDocument()` expands it into an operation for each of `get, post, put, delete, patch, head, options` rather than emitting only the single placeholder method the row's `.method` field carries. **Fix:** nothing to fix; if you want fewer methods documented, register the route with explicit per-method calls instead of `.all()`.
+**Cause:** this is intended -- a `RouteDefinition` with `isAnyMethod: true` represents one handler answering every standard HTTP method, so `generateDocument()` expands it into an operation for each of `get, post, put, delete, patch, head, options` (and `query` under OpenAPI `3.2.0`) rather than emitting only the single placeholder method the row's `.method` field carries. **Fix:** nothing to fix; if you want fewer methods documented, register the route with explicit per-method calls instead of `.all()`.
 
 </details>
 

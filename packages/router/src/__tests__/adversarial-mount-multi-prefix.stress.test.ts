@@ -1,14 +1,3 @@
-/**
- * @nextrush/router - Adversarial Multi-Prefix Sub-Router Mounting Stress Tests
- *
- * Empirical challenger tests verifying:
- * 1. Combinatorial Prefix Fuzzing (10, 50, 100 prefixes mounted simultaneously)
- * 2. Deep Path & Sibling Prefix Collisions (['/api/v1', '/api/v2', '/api'])
- * 3. Prefix Normalization Edge Cases (['api//', '//api///', '///'])
- * 4. Error Injection & Mutation Atomicity ([], [null], [123], [''])
- * 5. Multi-Level Nested Router Composition
- */
-
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRouter, Router } from '../router';
 
@@ -35,7 +24,6 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
         expect(match?.params.id).toBe(`abc-${i}`);
       }
 
-      // Negative check
       expect(router.match('GET', '/tier-ten-10/resource/xyz')).toBeNull();
       expect(router.match('GET', '/tier-ten-0')).toBeNull();
     });
@@ -60,7 +48,6 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
         expect(postMatch?.handler).toBe(postHandler);
       }
 
-      // Negative check
       expect(router.match('GET', '/svc-50/v1/items')).toBeNull();
     });
 
@@ -75,18 +62,15 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
       router.mount(prefixes, subRouter);
 
       for (let i = 0; i < 100; i++) {
-        // Static match
         const staticMatch = router.match('GET', `/zone-${i}/app/static`);
         expect(staticMatch).not.toBeNull();
         expect(staticMatch?.handler).toBe(staticHandler);
 
-        // Wildcard match
         const wildcardMatch = router.match('GET', `/zone-${i}/app/assets/images/logo.png`);
         expect(wildcardMatch).not.toBeNull();
         expect(wildcardMatch?.handler).toBe(wildcardHandler);
       }
 
-      // Negative check
       expect(router.match('GET', '/zone-100/app/static')).toBeNull();
       expect(router.match('GET', '/zone-0/static')).toBeNull();
     });
@@ -102,17 +86,14 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
 
       router.mount(['/api/v1', '/api/v2', '/api'], subRouter);
 
-      // Root routes under prefixes
       expect(router.match('GET', '/api/v1')?.handler).toBe(rootHandler);
       expect(router.match('GET', '/api/v2')?.handler).toBe(rootHandler);
       expect(router.match('GET', '/api')?.handler).toBe(rootHandler);
 
-      // Sub-routes under prefixes
       expect(router.match('GET', '/api/v1/users')?.handler).toBe(usersHandler);
       expect(router.match('GET', '/api/v2/users')?.handler).toBe(usersHandler);
       expect(router.match('GET', '/api/users')?.handler).toBe(usersHandler);
 
-      // Negative check
       expect(router.match('GET', '/api/v3/users')).toBeNull();
       expect(router.match('GET', '/apigateway/users')).toBeNull();
     });
@@ -156,9 +137,6 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
 
       router.mount(['api//', '//api///', '///'], subRouter);
 
-      // "api//" -> "/api"
-      // "//api///" -> "/api" (deduplicated or handled)
-      // "///" -> "/"
       const matchApi = router.match('GET', '/api/status');
       expect(matchApi).not.toBeNull();
       expect(matchApi?.handler).toBe(statusHandler);
@@ -243,7 +221,6 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
         router.mount(['/atomic1', '/atomic2', null as unknown as string], subRouter);
       }).toThrow();
 
-      // Neither prefix should be mounted in the trie
       expect(router.match('GET', '/atomic1/users')).toBeNull();
       expect(router.match('GET', '/atomic2/users')).toBeNull();
     });
@@ -265,7 +242,6 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
       expect(router.match('GET', '/v2/orders/details')?.handler).toBe(handler);
       expect(router.match('GET', '/v2/invoices/details')?.handler).toBe(handler);
 
-      // Negative check
       expect(router.match('GET', '/v1/details')).toBeNull();
       expect(router.match('GET', '/orders/details')).toBeNull();
     });
@@ -283,28 +259,24 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
 
         router.mount(['///', '////api////', '/api//v1///v2/'], subRouter);
 
-        // 1. Root prefix via '///'
         const matchRoot = router.match('GET', '/status');
         expect(matchRoot?.handler).toBe(statusHandler);
         const matchRootUser = router.match('GET', '/users/alice');
         expect(matchRootUser?.handler).toBe(userHandler);
         expect(matchRootUser?.params.id).toBe('alice');
 
-        // 2. /api prefix via '////api////'
         const matchApi = router.match('GET', '/api/status');
         expect(matchApi?.handler).toBe(statusHandler);
         const matchApiUser = router.match('GET', '/api/users/bob');
         expect(matchApiUser?.handler).toBe(userHandler);
         expect(matchApiUser?.params.id).toBe('bob');
 
-        // 3. /api/v1/v2 prefix via '/api//v1///v2/'
         const matchDeep = router.match('GET', '/api/v1/v2/status');
         expect(matchDeep?.handler).toBe(statusHandler);
         const matchDeepUser = router.match('GET', '/api/v1/v2/users/charlie');
         expect(matchDeepUser?.handler).toBe(userHandler);
         expect(matchDeepUser?.params.id).toBe('charlie');
 
-        // Negative boundaries
         expect(router.match('GET', '/apigateway/status')).toBeNull();
         expect(router.match('GET', '/api/v1/status')).toBeNull();
       });
@@ -371,7 +343,6 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
           router.mount(['/api', ''], subRouter);
         }).toThrow(new TypeError('Route path prefix must be a non-empty string'));
 
-        // Prefix /api/secret must NOT be present in the trie
         expect(router.match('GET', '/api/secret')).toBeNull();
       });
 
@@ -427,7 +398,6 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
 
         const dispatchMw = router.routes();
 
-        // 1. Dispatch to /v1/profile
         mwOrder.length = 0;
         const mockCtx1 = {
           method: 'GET',
@@ -440,7 +410,6 @@ describe('Empirical Challenger: Multi-Prefix Router.mount Stress & Boundary Veri
         expect(mwOrder).toEqual(['sub-mw', 'handler']);
         expect(mockCtx1.status).toBe(200);
 
-        // 2. Dispatch to /v2/profile
         mwOrder.length = 0;
         const mockCtx2 = {
           method: 'GET',

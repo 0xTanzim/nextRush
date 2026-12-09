@@ -1,15 +1,3 @@
-/**
- * @nextrush/form-data - Tests
- *
- * Comprehensive tests for all form-data modules:
- * - Utility functions (sanitize, mime, limit)
- * - Storage strategies (memory, disk)
- * - Parser (zero-dep Web API parser)
- * - Middleware factory
- * - Error handling
- * - Boundary scanner
- */
-
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,10 +13,6 @@ import type { StorageStrategy, UploadedFile } from '../types.js';
 import { parseLimit } from '../utils/limit.js';
 import { isAllowedType } from '../utils/mime.js';
 import { sanitizeFilename } from '../utils/sanitize.js';
-
-// ---------------------------------------------------------------------------
-// Test Helpers
-// ---------------------------------------------------------------------------
 
 const BOUNDARY = '----TestBoundary1234567890';
 const encoder = new TextEncoder();
@@ -66,7 +50,6 @@ function createMultipartBody(
 
   segments.push(encoder.encode(`--${BOUNDARY}--\r\n`));
 
-  // Concatenate all segments
   const totalLength = segments.reduce((acc, s) => acc + s.length, 0);
   const result = new Uint8Array(totalLength);
   let offset = 0;
@@ -130,10 +113,6 @@ function createMockContext(method: string, body: Uint8Array, contentType?: strin
   };
 }
 
-// ---------------------------------------------------------------------------
-// sanitizeFilename
-// ---------------------------------------------------------------------------
-
 describe('sanitizeFilename', () => {
   it('returns the filename unchanged for safe names', () => {
     expect(sanitizeFilename('document.pdf')).toBe('document.pdf');
@@ -176,7 +155,6 @@ describe('sanitizeFilename', () => {
   });
 
   it('handles filenames with only unsafe characters', () => {
-    // Unsafe chars become underscores, may collapse to a short result
     const result = sanitizeFilename('<>:"/\\|?*');
     expect(result).toBeTruthy();
     expect(result).not.toContain('<');
@@ -198,10 +176,6 @@ describe('sanitizeFilename', () => {
     expect(sanitizeFilename('convert.doc')).toBe('convert.doc');
   });
 });
-
-// ---------------------------------------------------------------------------
-// isAllowedType (MIME matching)
-// ---------------------------------------------------------------------------
 
 describe('isAllowedType', () => {
   it('matches exact MIME types', () => {
@@ -227,14 +201,9 @@ describe('isAllowedType', () => {
   });
 
   it('returns false when no types are specified (empty array)', () => {
-    // Empty array means no patterns match — the parser skips the check when allowedTypes is undefined
     expect(isAllowedType('anything/here', [])).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// parseLimit
-// ---------------------------------------------------------------------------
 
 describe('parseLimit', () => {
   it('returns number values directly', () => {
@@ -263,10 +232,6 @@ describe('parseLimit', () => {
     expect(parseLimit('invalid', 99)).toBe(99);
   });
 });
-
-// ---------------------------------------------------------------------------
-// MemoryStorage
-// ---------------------------------------------------------------------------
 
 describe('MemoryStorage', () => {
   it('buffers file content in memory', async () => {
@@ -306,7 +271,7 @@ describe('MemoryStorage', () => {
 
   it('handles large binary content', async () => {
     const storage = new MemoryStorage();
-    const content = new Uint8Array(1024 * 100).fill(0xff); // 100KB
+    const content = new Uint8Array(1024 * 100).fill(0xff);
     const stream = uint8ArrayToReadableStream(content);
 
     const result = await storage.handle(stream, {
@@ -318,15 +283,10 @@ describe('MemoryStorage', () => {
     });
 
     expect(result.size).toBe(1024 * 100);
-    // Compare Uint8Array contents
     expect(result.buffer!.length).toBe(content.length);
     expect(result.buffer!.every((b, i) => b === content[i])).toBe(true);
   });
 });
-
-// ---------------------------------------------------------------------------
-// DiskStorage
-// ---------------------------------------------------------------------------
 
 describe('DiskStorage', () => {
   const tmpDir = join(tmpdir(), `nextrush-multipart-test-${Date.now()}`);
@@ -341,7 +301,6 @@ describe('DiskStorage', () => {
     try {
       rmSync(tmpDir, { recursive: true, force: true });
     } catch {
-      // Ignore cleanup errors
     }
   });
 
@@ -436,10 +395,6 @@ describe('DiskStorage', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// FormDataError
-// ---------------------------------------------------------------------------
-
 describe('FormDataError', () => {
   it('has correct properties', () => {
     const error = new FormDataError('test', 400, 'PARSE_ERROR');
@@ -468,10 +423,6 @@ describe('FormDataError', () => {
     });
   });
 });
-
-// ---------------------------------------------------------------------------
-// parseMultipart (Parser)
-// ---------------------------------------------------------------------------
 
 describe('parseMultipart', () => {
   it('parses a single file upload', async () => {
@@ -637,10 +588,6 @@ describe('parseMultipart', () => {
     expect(result.fields.msg).toBe('streamed');
   });
 
-  // -----------------------------------------------------------------------
-  // Limit Enforcement Tests
-  // -----------------------------------------------------------------------
-
   it('throws when file exceeds maxFileSize', async () => {
     const largeContent = 'x'.repeat(1000);
     const body = createMultipartBody([
@@ -730,10 +677,6 @@ describe('parseMultipart', () => {
     ).rejects.toThrow('body exceeds');
   });
 });
-
-// ---------------------------------------------------------------------------
-// formData middleware
-// ---------------------------------------------------------------------------
 
 describe('formData middleware', () => {
   it('parses multipart request and populates ctx.state', async () => {
@@ -875,10 +818,6 @@ describe('formData middleware', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// BoundaryScanner
-// ---------------------------------------------------------------------------
-
 describe('BoundaryScanner', () => {
   it('finds boundary at known position', () => {
     const scanner = new BoundaryScanner(BOUNDARY);
@@ -886,7 +825,6 @@ describe('BoundaryScanner', () => {
       { name: 'x', content: 'hello' },
     ]);
 
-    // find \r\n--BOUNDARY in the body (after first part)
     const idx = scanner.indexOf(body, 0);
     expect(idx).toBeGreaterThan(0);
   });
@@ -917,7 +855,6 @@ describe('BoundaryScanner', () => {
 
   it('reports correct length', () => {
     const scanner = new BoundaryScanner('abc');
-    // Pattern is \r\n--abc → length 7
     expect(scanner.length).toBe(7);
   });
 });

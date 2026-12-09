@@ -1,13 +1,3 @@
-/**
- * @nextrush/router — the executor's synchronous-settlement marker.
- *
- * @remarks
- * The marker is the only signal a Web adapter has that a request chain finished
- * without a pending promise. It must be set for a synchronous handler, and must
- * never be set when work is still pending: a false positive would let the runner
- * answer before a middleware or an async handler had mutated the response.
- */
-
 import { describe, expect, it } from 'vitest';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type Context, type DispatchMarkerCarrier } from '@nextrush/types';
 import { compileExecutor } from '../segment-trie';
@@ -62,8 +52,6 @@ describe('route executor — synchronous settlement marker', () => {
   });
 
   it('does not mark the context when route middleware is present', () => {
-    // A middleware can resume after `next()`, so a synchronous return from the
-    // outermost layer does not prove the chain finished.
     const executor = compileExecutor((ctx) => {
       ctx.status = 200;
     }, [async (_ctx, next) => next()]);

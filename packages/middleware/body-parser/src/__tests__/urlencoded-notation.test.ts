@@ -1,11 +1,3 @@
-/**
- * @nextrush/body-parser - URL-encoded array notation (BP-3)
- *
- * Extended mode must support the `key[]` append notation documented in the
- * README (`tags[]=js&tags[]=ts` → `{ tags: ['js', 'ts'] }`), not silently
- * overwrite.
- */
-
 import { describe, expect, it } from 'vitest';
 import { parseUrlEncoded } from '../utils/url-decode.js';
 

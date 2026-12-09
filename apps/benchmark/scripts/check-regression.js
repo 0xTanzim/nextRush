@@ -1,26 +1,29 @@
 #!/usr/bin/env node
 
-/**
- * Regression gate — compares the latest run against a pinned baseline and fails
- * (exit 1) if any framework/scenario/concurrency regresses beyond tolerance
- * (audit ARCH-07). Intended for CI.
- *
- * Usage:
- *   node scripts/check-regression.js                          # latest vs results/baseline
- *   node scripts/check-regression.js --baseline <dir>         # explicit baseline dir
- *   node scripts/check-regression.js --latest <dir>           # explicit latest dir
- *   node scripts/check-regression.js --tolerance 0.15         # 15% allowed drop
- */
-
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { REGRESSION_TOLERANCE } from '../config/constants.js';
-import { withRecomputedPublishable } from './lib/publishable.js';
-import { RESULTS_DIR, log, logError, logHeader, logWarn, parseArgs } from './utils.js';
+import { REGRESSION_TOLERANCE } from '../catalog/constants.js';
+import { UsageError, parseArgsOrExit } from '../src/core/args.js';
+import { withRecomputedPublishable } from '../src/gates/publishable.js';
+import { EXIT, diffFingerprints, formatMismatches, parseTolerance, throughputFingerprint } from '../src/gates/regression-gate.js';
+import { RESULTS_DIR } from '../src/core/paths.js';
+import { log, logError, logHeader, logWarn } from '../src/core/logging.js';
 
-const args = parseArgs();
-const tolerance = args.tolerance ? parseFloat(args.tolerance) : REGRESSION_TOLERANCE;
+const args = parseArgsOrExit({
+  values: ['baseline', 'latest', 'tolerance'],
+  booleans: ['allow-mismatch'],
+});
+
+let tolerance;
+try {
+  tolerance = parseTolerance(args.tolerance, REGRESSION_TOLERANCE);
+} catch (error) {
+  if (!(error instanceof UsageError)) throw error;
+  logError(error.message);
+  process.exit(EXIT.USAGE);
+}
+
 const baselineDir = args.baseline || join(RESULTS_DIR, 'baseline');
 const latestDir = args.latest || join(RESULTS_DIR, 'latest');
 
@@ -49,15 +52,25 @@ function main() {
       'Create one from a publishable run: `pnpm bench:compare --profile full`, then ' +
         '`cp -r results/latest results/baseline`.'
     );
-    process.exit(2);
+    process.exit(EXIT.USAGE);
   }
 
   const baseline = loadReport(baselineDir);
   const latest = loadReport(latestDir);
-  if (!baseline || !latest) process.exit(2);
+  if (!baseline || !latest) process.exit(EXIT.USAGE);
 
   if (!baseline.publishable || !latest.publishable) {
-    logWarn('Baseline or latest was produced by a non-publishable (single-run) profile — comparison is advisory only.');
+    logWarn('Baseline or latest was produced by a non-publishable run — comparison is advisory only.');
+  }
+
+  const mismatches = diffFingerprints(throughputFingerprint(baseline), throughputFingerprint(latest));
+  if (mismatches.length > 0) {
+    const detail = `baseline and latest were not measured in the same environment:\n${formatMismatches(mismatches)}`;
+    if (args['allow-mismatch'] !== true) {
+      logError(`${detail}\nA throughput comparison across environments is meaningless. Re-measure the baseline here, or pass --allow-mismatch for a diagnostic-only comparison.`);
+      process.exit(EXIT.ENVIRONMENT_MISMATCH);
+    }
+    logWarn(`--allow-mismatch: ${detail}`);
   }
 
   logHeader(`Regression Check (tolerance ${(tolerance * 100).toFixed(0)}%)`);
@@ -86,14 +99,22 @@ function main() {
   }
 
   log(`Compared ${compared} data point(s).`);
+  if (compared === 0) {
+    logError(
+      'No data points in common between baseline and latest (no shared framework · scenario · connection cell). ' +
+        'An empty comparison proves nothing — run the same scenarios and connection levels as the baseline.'
+    );
+    process.exit(EXIT.REGRESSION);
+  }
+
   if (regressions.length === 0) {
     log('✓ No regressions beyond tolerance.');
-    process.exit(0);
+    process.exit(EXIT.PASS);
   }
 
   logError(`${regressions.length} regression(s) detected:`);
   for (const r of regressions) log(`  ✗ ${r}`);
-  process.exit(1);
+  process.exit(EXIT.REGRESSION);
 }
 
 main();

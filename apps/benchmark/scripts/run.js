@@ -1,180 +1,136 @@
 #!/usr/bin/env node
 
-/**
- * NextRush benchmark orchestrator.
- *
- * Usage:
- *   node scripts/run.js                          # quick, NextRush only, wrk
- *   node scripts/run.js --compare                # all frameworks
- *   node scripts/run.js --profile full           # publishable profile
- *   node scripts/run.js --tool wrk|autocannon        # explicit tool (validated)
- *   node scripts/run.js --tools autocannon           # alias for --tool
- *   node scripts/run.js --framework fastify      # specific framework
- *   node scripts/run.js --frameworks nextrush-v3,nextrush-v3-class  # explicit set (targeted comparison / CI gate)
- *   node scripts/run.js --scenario hello-world   # specific scenario
- *
- *   # --connections works with EVERY profile (quick, standard, full, stress) —
- *   # replaces just that profile's connection ladder, everything else (duration,
- *   # runs, threads) stays as the profile declares it.
- *   node scripts/run.js --connections 256              # one custom level, e.g. dev checking 256c
- *   node scripts/run.js --connections 512              # or 512c — any positive integer
- *   node scripts/run.js --profile standard --connections 256   # standard profile, only 256c
- *   node scripts/run.js --compare --connections 64,256,512     # comma list, several custom levels
- *
- *   # --duration and --time are the same flag; --time is the more discoverable
- *   # alias. Combine with --runs for a fast but still multi-run measurement.
- *   node scripts/run.js --time 5 --runs 3        # 5s per run, 3 runs — fast checkup
- *   node scripts/run.js --duration 3 --runs 3    # equivalent, --duration spelling
- *
- *   node scripts/run.js --pin 0-3                # pin servers to CPU cores (taskset)
- *   node scripts/run.js --pin 2-7 --client-pin 0-1  # ALSO pin the wrk client to a
- *                                                  # disjoint core set — isolates server
- *                                                  # CPU from client/loopback contention
- *                                                  # on one machine (router-highload-
- *                                                  # harness-fixes, performance-gate)
- *   node scripts/run.js --no-validate            # skip the parity pre-flight (not advised)
- *   node scripts/run.js --rotate                 # force position-bias counterbalancing (on by
- *                                                 # default for publishable, multi-run, multi-
- *                                                 # framework comparisons — see fix-benchmark-
- *                                                 # position-bias). Restarts every framework's
- *                                                 # server once per repeat, rotating who goes
- *                                                 # first, so no framework's mean absorbs the
- *                                                 # whole first-measured-in-the-invocation penalty.
- *   node scripts/run.js --stress --diagnostic-saturation  # explicit opt-in for adversarial-load
- *                                                  # runs — forces publishable:false regardless
- *                                                  # of run size, never masquerades as a comparison
- *
- * Quick dev/AI-agent checkup (seconds, not the full multi-hour suite):
- *   node scripts/run.js --compare --connections 256 --time 5 --runs 1
- *   node scripts/generate-report.js --stdout     # inspect the resulting report immediately
- */
-
-import { execSync } from 'node:child_process';
 import { cpSync, existsSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-import { PORT } from '../config/constants.js';
-import { DEFAULT_FRAMEWORKS, FRAMEWORKS } from '../config/frameworks.js';
-import { DEFAULT_PROFILE, PROFILES } from '../config/profiles.js';
-import { QUICK_SCENARIOS, SCENARIOS } from '../config/scenarios.js';
+import { LISTEN_HOST, PORT } from '../catalog/constants.js';
+import { FRAMEWORKS } from '../catalog/frameworks.js';
+import { PROFILES } from '../catalog/profiles.js';
+import { CORE_SCENARIOS, SCENARIOS, describeSuites } from '../catalog/scenarios.js';
+import { describeBenchmarkSchema, describeEstimate, estimateRuntime } from '../src/cli/benchmark-config.js';
+import { parseArgs } from '../src/core/args.js';
+import { collectBuildFreshness, workspaceDependencyNames } from '../src/exec/built-outputs.js';
+import { CliError, exitWithError } from '../src/core/cli-error.js';
+import { DRIVER_REGISTRY, listDrivers } from '../src/drivers/index.js';
+import { EXIT } from '../src/core/exit-codes.js';
+import { loadModelFor } from '../src/measure/load-model.js';
 import { benchmarkFramework } from './bench-exec-single.js';
 import { runRotatedComparison } from './bench-rotation.js';
 import { generateArtifacts, printSummaryTable } from './report-md.js';
-import { readInstalledFrameworkVersions as readFrameworkVersions } from './lib/installed-versions.js';
-import { derivePublishable } from './lib/publishable.js';
-import { captureGitProvenance, captureNextRushEffectiveOptions } from './lib/provenance.js';
-import { checkRunIdCollision } from './lib/run-collision.js';
+import { STORED_REPORT_SCHEMA } from '../src/report/report-validation.js';
+import { readInstalledFrameworkVersions as readFrameworkVersions } from '../src/exec/installed-versions.js';
+import { logError, routeLogsToStderr, log, logHeader, logResult, logStep, logWarn } from '../src/core/logging.js';
+import { derivePublishable } from '../src/gates/publishable.js';
+import { publishBlockedError, publishBlockers } from '../src/gates/publish-mode.js';
+import { captureGitProvenance, captureNextRushEffectiveOptions } from '../src/measure/provenance.js';
+import { REPO_ROOT, ROOT_DIR, RESULTS_DIR } from '../src/core/paths.js';
+import { checkRunIdCollision } from '../src/measure/run-collision.js';
+import { ERROR_SHAPE, RUN_FLAGS, describeCliOptions, describeExitCodes, renderHelp } from '../src/cli/run-cli.js';
+import { PLAN_SCHEMA_VERSION, buildRunPlan, resolvePinning, resolveRunInvocation } from '../src/cli/run-plan.js';
+import { captureEnvironmentSnapshot, checkCpuGovernorAndTurbo, getSystemInfo, resolveClientThreads } from '../src/exec/system.js';
 import { runParityCheck } from './validate-parity.js';
-import { selectFrameworkIds } from './lib/framework-selection.js';
-import {
-  ensureDir,
-  getSystemInfo,
-  getToolVersion,
-  hostLoadAverage,
-  log,
-  logError,
-  logHeader,
-  logResult,
-  logStep,
-  logWarn,
-  parseArgs,
-  RESULTS_DIR,
-  resolveClientThreads,
-  saveReport,
-  saveResults,
-  sleep,
-  timestamp,
-} from './utils.js';
+import { ensureDir, saveReport, saveResults } from '../src/core/fsx.js';
+import { getToolVersion } from '../src/drivers/version.js';
+import { sleep, timestamp } from '../src/core/time.js';
 
-import {
-  getRequestedTool,
-  parseConnectionsOverride,
-  parseDurationOverride,
-  parseRunsOverride,
-  resolveToolName,
-} from './lib/run-options.js';
+const argv = process.argv.slice(2);
+const jsonMode = argv.includes('--json');
+if (jsonMode) routeLogsToStderr();
 
-const args = parseArgs();
-
-const profileName = args.profile || DEFAULT_PROFILE;
-const profile = PROFILES[profileName];
-if (!profile) {
-  logError(`Unknown profile: ${profileName}. Available: ${Object.keys(PROFILES).join(', ')}`);
-  process.exit(1);
+function writeJson(payload) {
+  process.stdout.write(`${JSON.stringify(payload)}\n`);
 }
 
-function detectWrk() {
-  try {
-    execSync('command -v wrk', { stdio: 'ignore' });
-    return 'wrk';
-  } catch {
-    return 'autocannon';
+function inspectBuild() {
+  const buildFreshness = collectBuildFreshness(REPO_ROOT, {
+    entries: workspaceDependencyNames(join(ROOT_DIR, 'package.json')),
+  });
+  if (!buildFreshness.checked) {
+    logWarn(`Build freshness could not be verified: ${buildFreshness.error}`);
+  } else if (buildFreshness.staleCount > 0) {
+    logWarn(
+      `${buildFreshness.staleCount} package build(s) are older than their source (${buildFreshness.stale.join(', ')}) — ` +
+        'this run would measure stale code. Run `pnpm build`.'
+    );
   }
+  return buildFreshness;
 }
 
-const requestedTool = getRequestedTool(args);
-let toolName;
+let args;
+let invocation;
+let pins;
 try {
-  toolName = resolveToolName(requestedTool, detectWrk);
+  args = parseArgs(argv, RUN_FLAGS);
+
+  if (args.help === true || args.h === true) {
+    process.stdout.write(renderHelp());
+    process.exit(EXIT.PASS);
+  }
+
+  if (args.describe === true) {
+    writeJson(
+      describeBenchmarkSchema({
+        profiles: PROFILES,
+        scenarios: SCENARIOS,
+        coreScenarios: CORE_SCENARIOS,
+        suites: describeSuites(),
+        frameworks: FRAMEWORKS,
+        drivers: listDrivers(),
+        options: describeCliOptions(),
+        exitCodes: describeExitCodes(),
+        errorShape: ERROR_SHAPE,
+      })
+    );
+    process.exit(EXIT.PASS);
+  }
+
+  invocation = resolveRunInvocation(args);
+  pins = resolvePinning(args);
 } catch (error) {
-  logError(`${error.message}.`);
-  process.exit(1);
+  exitWithError(error, { json: jsonMode });
 }
 
-const pinCores = typeof args.pin === 'string' ? args.pin : null;
-const clientPinCores = typeof args['client-pin'] === 'string' ? args['client-pin'] : null;
+const {
+  profileName,
+  baseProfile,
+  profile,
+  perfConfig,
+  requestedTool,
+  toolName,
+  connections,
+  frameworkIds,
+  scenarios,
+  suiteMode,
+  runs: effectiveRuns,
+  rotated: useRotation,
+} = invocation;
+const resultsRoot = typeof args['results-dir'] === 'string' ? resolve(args['results-dir']) : RESULTS_DIR;
+const durationValue = invocation.duration;
+const { pinCores, clientPinCores } = pins;
 const skipValidate = args['no-validate'] === true;
 const enableTraceGc = args['trace-gc'] === true;
-
-let connectionsOverride;
-try {
-  connectionsOverride = parseConnectionsOverride(args.connections);
-} catch (error) {
-  logError(`${error.message}.`);
-  process.exit(1);
-}
-
-const durationOverride = (() => {
-  try {
-    return parseDurationOverride(args);
-  } catch (error) {
-    logError(`${error.message}.`);
-    process.exit(1);
-  }
-})();
-
-const runsOverride = (() => {
-  try {
-    return parseRunsOverride(args.runs);
-  } catch (error) {
-    logError(`${error.message}.`);
-    process.exit(1);
-  }
-})();
-
-let frameworkIds;
-try {
-  frameworkIds = selectFrameworkIds({
-    args,
-    profileName,
-    frameworks: FRAMEWORKS,
-    defaultFrameworks: DEFAULT_FRAMEWORKS,
-  });
-} catch (error) {
-  logError(`${error.message}.`);
-  process.exit(1);
-}
-
-// F-L06 / fix-benchmark-position-bias: `--shuffle` randomizes the STARTING
-// rotation offset once per invocation — it varies which absolute position
-// each framework begins in across separate runs, but does NOT by itself
-// counterbalance position within one reported comparison (a direct A/B
-// showed the framework measured first in an invocation scores materially
-// lower than the same framework measured later). `useRotation` below is what
-// actually counterbalances; `--rotate` forces it, and it defaults on for any
-// publishable, multi-run, multi-framework comparison.
 const shuffleOrder = args.shuffle === true;
 const diagnosticSaturation = args['diagnostic-saturation'] === true;
+
+if (args.plan === true) {
+  const plan = buildRunPlan(invocation, {
+    args,
+    pins,
+    environmentStart: captureEnvironmentSnapshot(),
+    buildFreshness: inspectBuild(),
+  });
+  plan.toolAvailable = DRIVER_REGISTRY[toolName]?.isAvailable() ?? false;
+  writeJson({ ok: true, schemaVersion: PLAN_SCHEMA_VERSION, plan });
+  process.exit(EXIT.PASS);
+}
+
+if (pinCores && clientPinCores && pins.sharesPhysicalCore) {
+  logWarn(`Server pin (${pinCores}) and client pin (${clientPinCores}) share a physical core (SMT sibling contention)!`);
+}
+for (const warning of checkCpuGovernorAndTurbo().warnings) {
+  logWarn(warning);
+}
+
 if (shuffleOrder && frameworkIds.length > 1) {
   for (let i = frameworkIds.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -182,67 +138,72 @@ if (shuffleOrder && frameworkIds.length > 1) {
   }
 }
 
-let scenarios;
-if (args.scenario) {
-  const found = SCENARIOS.find((s) => s.id === args.scenario);
-  if (!found) {
-    logError(`Unknown scenario: ${args.scenario}. Available: ${SCENARIOS.map((s) => s.id).join(', ')}`);
-    process.exit(1);
-  }
-  scenarios = [found];
-} else if (profileName === 'quick') {
-  scenarios = SCENARIOS.filter((s) => QUICK_SCENARIOS.includes(s.id));
-} else {
-  scenarios = [...SCENARIOS];
-}
-
-const connections = connectionsOverride || profile.connections;
-
-function resolveTool() {
-  if (toolName !== 'wrk') return toolName;
-  try {
-    execSync('command -v wrk', { stdio: 'ignore' });
-    return 'wrk';
-  } catch {
-    if (requestedTool === 'wrk') {
-      throw new Error('requested tool "wrk" is not installed; install wrk or use --tool autocannon');
-    }
-    logWarn('wrk is not installed. Falling back to autocannon...');
-    return 'autocannon';
-  }
+function assertToolAvailable() {
+  const driver = DRIVER_REGISTRY[toolName];
+  if (driver?.isAvailable()) return;
+  throw new CliError({
+    code: 'E_TOOL_MISSING',
+    message: `load driver "${toolName}"${requestedTool ? ' (requested with --tool)' : ''} is not installed`,
+    fix: `Install ${toolName}, or choose another driver with --tool (wrk, oha, k6, autocannon).`,
+    exitCode: EXIT.MISSING_TOOL,
+  });
 }
 
 async function main() {
   const runId = timestamp();
-  const resultsDir = join(RESULTS_DIR, runId);
-  ensureDir(resultsDir);
+  const resultsDir = join(resultsRoot, runId);
 
-  const activeTool = resolveTool();
+  assertToolAvailable();
+  const activeTool = toolName;
+
+  const environmentStart = captureEnvironmentSnapshot();
+  const buildFreshness = inspectBuild();
+
+  if (invocation.publish) {
+    const blockers = publishBlockers({ toolName: activeTool, buildFreshness, environmentStart });
+    if (blockers.length > 0) throw publishBlockedError(blockers);
+  }
 
   logHeader('NextRush Professional Benchmark');
   log(`Profile:      ${profileName} — ${profile.description}`);
   log(`Publishable:  ${profile.publishable ? 'yes, if this run stays compliant' : 'NO (dev/stress profile)'}`);
   log(`Tool:         ${activeTool}`);
-  log(`Duration:     ${durationOverride || profile.duration} per test`);
+  log(`Duration:     ${durationValue} per test`);
   log(`Connections:  ${connections.join(', ')}`);
-  log(`Runs:         ${runsOverride || profile.runs} per configuration`);
-  log(`Scenarios:    ${scenarios.length}`);
+  const estimate = describeEstimate(estimateRuntime({
+    effectiveProfile: { ...profile, duration: durationValue },
+    scenarios,
+    connections,
+    frameworkCount: frameworkIds.length,
+    runs: effectiveRuns,
+    rotated: useRotation,
+    parity: !skipValidate && frameworkIds.length > 1,
+  }));
+
+  log(`Runs:         ${effectiveRuns} per configuration`);
+  log(`Scenarios:    ${scenarios.length}${suiteMode ? ` (suite: ${suiteMode})` : ''}`);
   log(`Frameworks:   ${frameworkIds.map((id) => FRAMEWORKS[id].name).join(', ')}`);
   log(`CPU pinning:  ${pinCores ? `cores ${pinCores}` : 'off'}`);
   log(`Client pin:   ${clientPinCores ? `cores ${clientPinCores}` : 'off'}`);
+  log(`Perf stats:   ${perfConfig.enabled ? 'on (perf stat)' : 'off'}`);
+  log(`Est. runtime: ~${estimate.totalMinutes} min (measuring ${estimate.measureMinutes}, warmup ${estimate.warmupMinutes}, pauses ${estimate.pauseAndCooldownMinutes}, harness ${estimate.harnessOverheadMinutes})`);
   log(`Run ID:       ${runId}`);
+
+  if (estimate.totalMinutes > 30) {
+    logWarn(`Estimated runtime is ~${Math.round(estimate.totalMinutes)} min. Narrow it with --suite core or --scenario <id>; --plan previews the estimate without running.`);
+  }
 
   if (!profile.publishable) {
     logWarn('This profile is NOT publishable — use --profile full for numbers that leave the repo.');
   }
 
-  // Fairness integrity gate: servers must return identical bodies/statuses first.
   let parityOutcome;
   if (skipValidate) {
-    parityOutcome = { validated: false, skippedReason: '--no-validate was passed', failures: [], backlog: null };
+    parityOutcome = { validated: false, passed: false, skippedReason: '--no-validate was passed', failures: [], backlog: null };
   } else if (frameworkIds.length <= 1) {
     parityOutcome = {
       validated: false,
+      passed: false,
       skippedReason: 'single-framework run — cross-server parity does not apply',
       failures: [],
       backlog: null,
@@ -251,10 +212,11 @@ async function main() {
     const { ok, failures, backlog } = await runParityCheck(frameworkIds);
     if (!ok) {
       logError('Parity validation failed — servers are not doing identical work. Aborting.');
+      for (const failure of failures) logError(failure);
       logError('Fix the mismatches (or re-run with --no-validate to bypass, not advised).');
-      process.exit(1);
+      process.exit(EXIT.FAILURE);
     }
-    parityOutcome = { validated: true, skippedReason: null, failures: [], backlog };
+    parityOutcome = { validated: true, passed: true, skippedReason: null, failures: [], backlog };
   }
 
   logHeader('System Information');
@@ -265,12 +227,11 @@ async function main() {
   };
   for (const [key, val] of Object.entries(sysInfo)) logResult(key, val);
 
-  const runs = runsOverride || profile.runs;
+  const runs = effectiveRuns;
+  if (runs !== invocation.baseRuns) {
+    log(`ℹ Aligning runs ${profile.runs} → ${runs} for exact position balance across ${frameworkIds.length} frameworks.`, 'dim');
+  }
 
-  // F-25: thread count is a profile setting and client pinning is a CLI flag, so
-  // they were chosen independently and a `standard` run put wrk's 4 threads on 2
-  // pinned CPUs. Oversubscribing the measuring instrument adds variance to every
-  // cell — measured: 1 thread on 1 core beat 4 threads on 2.
   const { threads: clientThreads, capped: threadsCapped, pinnedCpus } = resolveClientThreads(
     profile.threads,
     clientPinCores
@@ -283,31 +244,26 @@ async function main() {
     );
   }
 
-  // `fix-benchmark-position-bias`: a direct A/B showed the framework measured
-  // FIRST in an invocation scores materially lower than the same framework
-  // measured later, reversible by swapping which one goes first. A fixed
-  // order therefore cannot back a cross-framework ranking. Rotation
-  // counterbalances it by restarting every framework once per repeat and
-  // rotating who goes first — the correct default whenever a result might be
-  // read as a ranking (more than one framework, more than one repeat).
-  const rotationRequested = args.rotate === true;
-  const useRotation = frameworkIds.length > 1 && runs > 1 && (rotationRequested || profile.publishable);
   log(
     `Position control: ${useRotation ? 'rotated (counterbalanced across repeats)' : shuffleOrder ? 'shuffled (one-shot, not counterbalanced)' : 'fixed — NOT publishable as a ranking'}`
   );
 
   const allResults = {};
+  ensureDir(resultsDir);
   const passOpts = {
     port: PORT,
     scenarios,
     connections,
-    duration: durationOverride || profile.duration,
+    duration: durationValue,
     threads: clientThreads,
     profile,
     pinCores,
     clientPinCores,
     traceGc: enableTraceGc,
+    enablePerf: perfConfig.enabled,
+    perfEvents: perfConfig.events,
     runId,
+    rate: invocation.rate,
   };
 
   let positionLog = null;
@@ -343,17 +299,26 @@ async function main() {
     }
   }
 
+  const environmentEnd = captureEnvironmentSnapshot();
+
   logHeader('Generating Report');
   const runConfiguration = {
-    duration: durationOverride || profile.duration,
+    profile: profileName,
+    profilePublishable: baseProfile.publishable === true,
+    tool: activeTool,
+    loadModel: loadModelFor(activeTool, invocation.rate),
+    offeredRate: invocation.rate,
+    diagnosticSaturation,
+    environmentStart,
+    environmentEnd,
+    buildFreshness,
+    duration: durationValue,
     connections,
     runs,
     threads: clientThreads,
     threadsRequested: profile.threads,
     clientPinnedCpus: pinnedCpus,
-    // Recorded so `derivePublishable` can refuse a comparison measured on a busy
-    // host, and so a reader can judge the run's conditions (audit F-20).
-    hostLoadAvgAtStart: hostLoadAverage(),
+    hostLoadAvgAtStart: environmentStart.hostLoadAvg,
     warmupDuration: profile.warmupDuration,
     scenarioWarmupDuration: profile.scenarioWarmupDuration,
     cooldownMs: profile.cooldownMs,
@@ -366,20 +331,19 @@ async function main() {
     order: shuffleOrder ? 'shuffled' : 'fixed',
     parity: parityOutcome,
     scenarios: scenarios.map((s) => s.id),
-    // A scenario measured below the declared ladder (see maxConnections) must say
-    // so in the artifact — otherwise a missing cell reads as a failed measurement.
     scenarioConnectionCaps: Object.fromEntries(
       scenarios.filter((s) => typeof s.maxConnections === 'number').map((s) => [s.id, s.maxConnections])
     ),
     frameworkVersions: readFrameworkVersions(),
-    nextrushEffectiveOptions: captureNextRushEffectiveOptions({}),
+    nextrushEffectiveOptions: captureNextRushEffectiveOptions({ host: LISTEN_HOST }),
   };
-  const publishableOutcome = derivePublishable(runConfiguration, allResults, { diagnosticSaturation });
+  const publishableOutcome = derivePublishable(runConfiguration, allResults);
   if (!publishableOutcome.publishable) {
     logWarn(`Not publishable: ${publishableOutcome.reason}`);
   }
 
   const report = {
+    schemaVersion: STORED_REPORT_SCHEMA,
     runId,
     timestamp: new Date().toISOString(),
     profile: profileName,
@@ -392,19 +356,19 @@ async function main() {
     results: allResults,
   };
 
-  const collision = checkRunIdCollision(RESULTS_DIR, runId, report);
+  const collision = checkRunIdCollision(resultsRoot, runId, report);
   if (collision.collision && !collision.identical) {
     logError(
       `Run ID "${runId}" collides with existing directory "${collision.existingDir}" (different content). ` +
         'Refusing to overwrite or duplicate — this is the exact defect that produced ' +
         '2026-07-27T15-42-22/15-42-50 as two directories embedding the same run_id.'
     );
-    process.exit(1);
+    process.exit(EXIT.FAILURE);
   }
   if (collision.collision && collision.identical) {
     logWarn(`Run ID "${runId}" already exists as "${collision.existingDir}" with identical content — not duplicating.`);
     rmSync(resultsDir, { recursive: true, force: true });
-    process.exit(0);
+    process.exit(EXIT.PASS);
   }
 
   saveResults(resultsDir, 'results.json', report);
@@ -417,7 +381,7 @@ async function main() {
     saveReport(resultsDir, filename, contents);
   }
 
-  const latestDir = join(RESULTS_DIR, 'latest');
+  const latestDir = join(resultsRoot, 'latest');
   if (existsSync(latestDir)) rmSync(latestDir, { recursive: true });
   cpSync(resultsDir, latestDir, { recursive: true });
 
@@ -425,10 +389,32 @@ async function main() {
   log(`Results: ${resultsDir}`);
   log(`Report:  ${join(resultsDir, 'REPORT.md')}`);
   printSummaryTable(allResults);
+
+  if (invocation.publish && !publishableOutcome.publishable) {
+    throw new CliError({
+      code: 'E_NOT_PUBLISHABLE',
+      message: `run completed but is not publishable: ${publishableOutcome.reason}`,
+      fix: 'Resolve the stated reason and re-run; the results were still written for inspection.',
+      exitCode: EXIT.FAILURE,
+      details: { runId, resultsDir },
+    });
+  }
+
+  if (jsonMode) {
+    writeJson({
+      ok: true,
+      runId,
+      profile: profileName,
+      tool: activeTool,
+      publishable: publishableOutcome.publishable,
+      publishableReason: publishableOutcome.reason,
+      resultsDir,
+      results: allResults,
+    });
+  }
 }
 
 main().catch((err) => {
-  logError(`Benchmark failed: ${err.message}`);
-  console.error(err.stack);
-  process.exit(1);
+  if (!(err instanceof CliError)) console.error(err.stack);
+  exitWithError(err, { json: jsonMode });
 });

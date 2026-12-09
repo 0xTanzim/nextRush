@@ -44,6 +44,7 @@ NextRush is a **runtime-independent, web-standards-first** TypeScript backend fr
 | AWS Lambda / GCF / Azure Functions | `@nextrush/adapter-serverless` |
 | Mount inside Next.js App Router | `nextrush/nextjs` → `handle(app)` |
 | Controllers + DI | `nextrush/class` |
+| Zero-bubbling ambient context | `@nextrush/cls` (`ClsModule.forRoot`, `clsMiddleware`, `CLS_STORE`) |
 | SSE / NDJSON / text stream | `ctx.sse` / `ctx.ndjson` / `ctx.stream` (`@nextrush/stream`) |
 | Bidirectional realtime (Node only) | `@nextrush/websocket` |
 | Typed app events | `@nextrush/events` |
@@ -72,6 +73,7 @@ Dev toolkit (`@nextrush/dev`):
 nextrush dev                 # multi-runtime dev server
 nextrush build               # production build
 nextrush g controller user   # also: service, middleware, guard, route
+nextrush inspect --json      # boot DI graph, allocation plans & checks
 ```
 
 ## Functional Quickstart
@@ -129,7 +131,12 @@ class UserService {
 
 @Controller('/users')
 class UserController {
-  constructor(private users: UserService) {}
+  static readonly inject = [UserService] as const;
+  private readonly users: UserService;
+
+  constructor(users: UserService) {
+    this.users = users;
+  }
 
   @Get('/:id')
   findById(@Param('id', { transform: Number }) id: number) {
@@ -147,11 +154,15 @@ class UserController {
 const app = createApp();
 app.use(errorHandler());
 app.use(bodyParser());
-await registerControllers(app, { root: './src', prefix: '/api' });
+registerControllers(app, [UserController], { prefix: '/api' });
 await serve(app, { port: 8080 });
 ```
 
-Class exports live under `nextrush/class` (or `@nextrush/class`). Functional entry does **not** pull DI/`reflect-metadata`.
+Class exports live under `nextrush/class` (or `@nextrush/class`). Functional entry does **not** pull DI (`@nextrush/class` / `@nextrush/di`). Zero `reflect-metadata` required.
+
+- **Flat providers & typed tokens:** `{ provide: DB, useValue | useClass | useFactory, inject?, scope?, multi? }` with `createToken<T>('DB')` (no nested `{ provider }` wrapper).
+- **Declarative metadata & OpenAPI:** `@SetMetadata(k, v)` / `createMetadataDecorator(...)` (read via `guardCtx.getMetadata(k)`), plus `@Returns(status, schema)` + `@Validate` + controller `@Tags` + `@HttpCode` for OpenAPI 3.1.
+- **Dynamic & global modules + introspection:** `DynamicModule` (`forRoot`/`forFeature`/`global: true`), `registerModuleAsync()`, and `reg.inspect()` / `nextrush inspect`.
 
 ## Context (accurate surface)
 
@@ -265,7 +276,7 @@ import { cookies } from '@nextrush/cookies';
 import { csrf } from '@nextrush/csrf';
 import { logger } from '@nextrush/logger';
 import { requestId } from '@nextrush/request-id';
-import { timer } from '@nextrush/timer';
+import { responseTime } from '@nextrush/telemetry';
 import { health } from '@nextrush/health';
 import { openapi } from '@nextrush/openapi';
 import { staticMiddleware } from '@nextrush/static';
@@ -273,7 +284,7 @@ import { z } from 'zod';
 
 app.use(errorHandler({ validationErrorStatus: 422 })); // optional: remap default 400 validation errors to 422
 app.use(requestId());
-app.use(timer());
+app.use(responseTime());
 app.use(logger());
 app.use(helmet());
 app.use(cors());
@@ -307,13 +318,18 @@ Order rule: **errorHandler outermost**; bodyParser before anything reading `ctx.
 | In-process typed pub/sub | `@nextrush/events` Extension |
 
 ```typescript
-// SSE
+// SSE (Node, Bun, Deno, Cloudflare Workers / app.fetch)
 app.post('/chat', async (ctx) => {
-  await ctx.sse(async (writer) => {
-    for await (const token of tokens) {
-      await writer.write({ data: token });
-    }
-  });
+  await ctx.sse(
+    async (writer) => {
+      if (writer.lastEventId) await writer.comment(`resume:${writer.lastEventId}`);
+      for await (const token of tokens) {
+        await writer.write({ data: token });
+      }
+      // Also available: writer.writeBatch(events), writer.consume(events, { mode: 'events' })
+    },
+    { heartbeatMs: 15_000, flushHeaders: false }
+  );
 });
 
 // WebSocket (Node)
@@ -453,14 +469,14 @@ extensions: @nextrush/websocket  @nextrush/events
 1. `errorHandler` must be outermost.
 2. `ctx.body` empty without body-parser (or multipart for uploads).
 3. Route order: `/users/list` before `/users/:id`.
-4. `registerControllers({ root })` is cwd-relative.
+4. `registerControllers(app, [ControllerA, ...], options?)` and `registerModule(app, AppModule, options?)` are synchronous — call before `serve()` / `listen()`.
 5. Functional `createApp` is DI-free by design — class path uses `nextrush/class`.
 6. Serverless: never `createApp()` inside the exported handler.
 7. `ctx.runtime === 'node'` false on Lambda/edge adapters — use `ctx.platform`.
 8. Next.js mount mismatch: routes registered without the `/api` prefix the URL has (or vice versa) → 404 + dev warning from `handle()`.
 9. WebSocket needs both `app.use(wss.upgrade())` **and** `wss.attach(server)`.
 10. `validate()` throws `ValidationError` (400 by default, overridable with `errorStatus: 422`, `createValidate({ errorStatus })`, or `errorHandler({ validationErrorStatus: 422 })`) — needs `errorHandler`.
-11. Do not double-import `reflect-metadata` (class package already loads it).
+11. Zero `reflect-metadata` or `emitDecoratorMetadata` needed: declare DI dependencies with `static readonly inject = [...] as const`, `@inject(Token)`, or `@nextrush/dev` AST synthesis.
 12. Edge: no filesystem, no long sockets; prefer SSE over WS.
 
 ## When to load references

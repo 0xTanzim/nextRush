@@ -1,6 +1,6 @@
 {
   "name": "nextrush",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "description": "Minimal, modular, blazing fast Node.js framework",
   "type": "module",
   "main": "./dist/index.js",
@@ -15,9 +15,17 @@
       "types": "./dist/class.d.ts",
       "import": "./dist/class.js"
     },
+    "./cls": {
+      "types": "./dist/cls.d.ts",
+      "import": "./dist/cls.js"
+    },
     "./nextjs": {
       "types": "./dist/nextjs.d.ts",
       "import": "./dist/nextjs.js"
+    },
+    "./observe": {
+      "types": "./dist/observe.d.ts",
+      "import": "./dist/observe.js"
     }
   },
   "files": [
@@ -71,7 +79,8 @@
     "access": "public"
   },
   "sideEffects": [
-    "./dist/class.js"
+    "./dist/class.js",
+    "./dist/cls.js"
   ],
   "dependencies": {
     "@nextrush/adapter-node": "workspace:*",
@@ -83,8 +92,9 @@
   "peerDependencies": {
     "@nextrush/adapter-nextjs": "workspace:^",
     "@nextrush/class": "workspace:^",
+    "@nextrush/cls": "workspace:^",
     "@nextrush/di": "workspace:^",
-    "reflect-metadata": "catalog:runtime"
+    "@nextrush/telemetry": "workspace:^"
   },
   "peerDependenciesMeta": {
     "@nextrush/adapter-nextjs": {
@@ -93,10 +103,13 @@
     "@nextrush/class": {
       "optional": true
     },
+    "@nextrush/cls": {
+      "optional": true
+    },
     "@nextrush/di": {
       "optional": true
     },
-    "reflect-metadata": {
+    "@nextrush/telemetry": {
       "optional": true
     }
   },
@@ -104,11 +117,12 @@
     "@nextrush/adapter-nextjs": "workspace:*",
     "@nextrush/body-parser": "workspace:*",
     "@nextrush/class": "workspace:*",
+    "@nextrush/cls": "workspace:*",
     "@nextrush/compression": "workspace:*",
     "@nextrush/cors": "workspace:*",
     "@nextrush/di": "workspace:*",
     "@nextrush/helmet": "workspace:*",
-    "reflect-metadata": "catalog:runtime",
+    "@nextrush/telemetry": "workspace:*",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   }

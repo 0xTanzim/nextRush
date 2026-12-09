@@ -1,0 +1,115 @@
+{
+  "_help": "max = hard fail above; min = hard fail below; target = warn until reached. Ratios are NextRush / Hono measured in the SAME run (machine noise cancels). Every rule declares `stage` (bundle | cold | inproc) and `runtimes`; the gate refuses to evaluate a rule on a runtime it does not list, and the bookkeeping stage fails when a rule that applies to the current runtime was never evaluated in a stage that ran. knownFailures maps a defect id to the runtimes it applies to ('*' for every runtime, or a list of runtime names) — the probe that covers it still runs and still reports what it observed, but its failure does not fail the gate. Delete an id in the same change that fixes it: an id whose probes all pass now fails the gate, so a fixed defect becomes a permanent regression guard instead of a permanent exemption. The `bookkeeping` stage fails when an id lists no runtime that the toolkit can run, and the source-hygiene stage fails when a comment added by the change points at a planning artifact instead of explaining the code. Every rule must carry `measured` ({ median, max, runs >= 5, at, commit }) and a `reason`; the bookkeeping stage fails a rule whose max is below its own measurements or more than 1.5x above them. inproc ratios are gated on Bun only because the Node arms use different request models (the stage reports 'not gated' there).",
+  "bundleKb": {
+    "hello-nextrush-root": {
+      "max": 106,
+      "stage": "bundle",
+      "runtimes": ["bun", "node"],
+      "measured": {
+        "median": 101.9,
+        "max": 101.9,
+        "runs": 5,
+        "at": "2026-12-09",
+        "commit": "feat/http-query-method"
+      },
+      "reason": "bundle size is deterministic after v4 hot-path optimizations (unrolled pipeline, bitwise router, zero-overhead telemetry); max is ~4% above measured"
+    },
+    "hello-nextrush-bun": {
+      "max": 109,
+      "stage": "bundle",
+      "runtimes": ["bun", "node"],
+      "measured": {
+        "median": 104.7,
+        "max": 104.7,
+        "runs": 5,
+        "at": "2026-12-09",
+        "commit": "feat/http-query-method"
+      },
+      "reason": "bundle size is deterministic after v4 hot-path optimizations; max is ~4.1% above measured"
+    },
+    "hello-nextrush-node": {
+      "max": 127,
+      "stage": "bundle",
+      "runtimes": ["bun", "node"],
+      "measured": {
+        "median": 122.2,
+        "max": 122.2,
+        "runs": 5,
+        "at": "2026-12-09",
+        "commit": "feat/http-query-method"
+      },
+      "reason": "bundle size is deterministic after v4 hot-path optimizations; max is ~3.9% above measured"
+    }
+  },
+  "ratios": {
+    "cold.n25.vs_hono": {
+      "max": 2.15,
+      "stage": "cold",
+      "runtimes": ["bun", "node"],
+      "measured": {
+        "median": 1.59,
+        "max": 1.99,
+        "runs": 6,
+        "at": "2026-12-09",
+        "commit": "feat/http-query-method"
+      },
+      "reason": "after splitting the cold entry per runtime: local Bun observed 1.59 and shared GitHub runner observed up to 1.99 (single start-up sample); max 2.15 (~8% above observed CI peak, within 1.5x of median)"
+    },
+    "cold.n1000.vs_hono": {
+      "max": 0.95,
+      "stage": "cold",
+      "runtimes": ["bun", "node"],
+      "measured": {
+        "median": 0.69,
+        "max": 0.76,
+        "runs": 12,
+        "at": "2026-12-06",
+        "commit": "b0da7b6c"
+      },
+      "reason": "after splitting the cold entry per runtime: 12 runs (6 Bun 0.62 to 0.69, 6 Node 0.62 to 0.76), max 0.76 plus a 25% margin, rounded up to 0.05; was 1.2"
+    },
+    "inproc.nextrush.vs_hono": {
+      "max": 1.2,
+      "target": 1.0,
+      "stage": "inproc",
+      "runtimes": ["bun"],
+      "measured": {
+        "median": 0.87,
+        "max": 0.92,
+        "runs": 6,
+        "at": "2026-12-06",
+        "commit": "848bb669"
+      },
+      "reason": "observed max 0.92 across 6 runs with a 30% margin, rounded up to 0.05; was 1.9, which let a doubling pass"
+    },
+    "inproc.nextrush.vs_hono.h12": {
+      "max": 1.25,
+      "target": 1.05,
+      "stage": "inproc",
+      "runtimes": ["bun"],
+      "measured": {
+        "median": 0.91,
+        "max": 0.95,
+        "runs": 6,
+        "at": "2026-12-06",
+        "commit": "848bb669"
+      },
+      "reason": "observed max 0.95 across 6 runs with a 30% margin, rounded up to 0.05; was 2.0"
+    },
+    "inproc.post.nextrush.vs_hono": {
+      "max": 1.7,
+      "target": 1.5,
+      "stage": "inproc",
+      "runtimes": ["bun"],
+      "measured": {
+        "median": 1.25,
+        "max": 1.31,
+        "runs": 6,
+        "at": "2026-12-06",
+        "commit": "848bb669"
+      },
+      "reason": "observed 1.05 to 1.31 across 6 runs (noisy) with a 30% margin, rounded up to 0.05; was 3.5, nearly 3x the measured value"
+    }
+  },
+  "knownFailures": {}
+}

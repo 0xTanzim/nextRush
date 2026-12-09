@@ -1,12 +1,3 @@
-/**
- * @nextrush/dev - Dev command helpers
- *
- * Pure port- and runtime-resolution helpers extracted from the dev command so
- * `commands/dev.ts` stays within the file-size ceiling.
- *
- * @packageDocumentation
- */
-
 import {
     detectRuntime,
     exitProcess,
@@ -18,13 +9,8 @@ import {
 } from '../runtime/index.js';
 import { error } from '../utils/logger.js';
 
-/** Default port the dev server binds to when none is provided. */
 export const DEFAULT_DEV_PORT = 8080;
 
-/**
- * Parse a CLI flag value as a positive integer, exiting with an error when it
- * is missing or not a positive integer.
- */
 export function parsePositiveInteger(value: string | undefined, flag: string): number {
   const parsed = Number(value);
 
@@ -36,10 +22,6 @@ export function parsePositiveInteger(value: string | undefined, flag: string): n
   return parsed;
 }
 
-/**
- * Resolve the dev server port: explicit option first, then the `PORT` env var,
- * then the default.
- */
 export function resolveDevPort(explicitPort: number | undefined): number {
   if (explicitPort !== undefined) {
     return explicitPort;
@@ -54,14 +36,6 @@ export function resolveDevPort(explicitPort: number | undefined): number {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_DEV_PORT;
 }
 
-/**
- * Detect the project's target runtime from its package.json adapter dependency.
- * Falls back to the CLI process's runtime when not found or on error.
- *
- * @param cwd - Directory to read `package.json` from. Defaults to the process cwd;
- *   injectable so callers (and tests) don't need `process.chdir()`, which vitest's
- *   thread-pool workers don't support.
- */
 export function detectProjectRuntime(cwd: string = getCwd()): Runtime {
   try {
     const pkgPath = resolvePath(cwd, 'package.json');
@@ -73,8 +47,8 @@ export function detectProjectRuntime(cwd: string = getCwd()): Runtime {
     };
     if (deps['@nextrush/adapter-bun']) return 'bun';
     if (deps['@nextrush/adapter-deno']) return 'deno';
-  } catch {
-    // package.json may not exist yet; fall through to process runtime
+  } catch (err) {
+    void err;
   }
   return detectRuntime();
 }

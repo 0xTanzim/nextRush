@@ -1,12 +1,3 @@
-/**
- * @nextrush/cookies - Signing Tests
- *
- * Tests for cookie signing and verification with the context-bound
- * (name + value + issuedAt) construction (RFC-031, SEC-07). Cross-name
- * replay, expiry, and legacy-rotation coverage lives in
- * `signing-context-bound.test.ts`.
- */
-
 import { afterEach, describe, expect, it } from 'vitest';
 import {
     clearKeyCache,

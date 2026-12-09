@@ -246,8 +246,8 @@ build-cache.json`). `TypeScriptFile` (`{ path, ext }`) is now consumed correctly
 
 A crashed child surfaces via a new `onExit` handler with an actionable message and a mirrored
 non-zero exit code. A missing target runtime maps `ENOENT` to a message naming the runtime and the
-fix. No internal paths/stack traces leak in these messages (project-rules §3–§4). `nextrush build`
-retains its fail-fast decorator-config preflight.
+fix. No internal paths/stack traces leak in these messages (project-rules §3–§4). `@nextrush/dev`
+performs SWC AST synthesis for DI tokens without requiring `emitDecoratorMetadata` or `reflect-metadata`.
 
 ### 8.6 Edge cases
 
@@ -392,8 +392,7 @@ package every user touches.
 
 - [ ] Minimum Node version where Linux `--watch-path` is supported — determines whether the D4
   fallback is permanent or the `engines` floor is raised.
-- [ ] Does Bun guarantee `emitDecoratorMetadata`-equivalent output across all supported versions —
-  determines keep-vs-soften for the Bun "verified" claim.
+- [x] _Bun decorator metadata compatibility_ — **Resolved**: `@nextrush/di` and `@nextrush/class` are 100% in-house and zero-reflection; `emitDecoratorMetadata` is not required (dependencies use `static readonly inject`, `@inject(token)`, `createToken<T>()`, or `@nextrush/dev` SWC AST synthesis, and both TC39 Stage 3 and legacy `experimentalDecorators` work without `emitDecoratorMetadata`).
 
 ---
 
@@ -412,6 +411,6 @@ package every user touches.
 
 - `report/dev/dev-tooling-review.md` — the source review (findings F-01…F-16).
 - `openspec/changes/dev-tooling-reliability/` — the OpenSpec change this RFC governs (proposal/design/specs/tasks).
-- `docs/adr/ADR-0008-dev-tooling-capability-and-verification-first.md` — the terse decision record.
-- `docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md` — public-surface lock this respects.
+- `docs/adr/dev-tooling/ADR-0008-dev-tooling-capability-and-verification-first.md` — the terse decision record.
+- `docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md` — public-surface lock this respects.
 - Node.js CLI docs — `--watch` / `--watch-path` (platform-support caveat, verified empirically).

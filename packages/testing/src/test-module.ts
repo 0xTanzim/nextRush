@@ -1,19 +1,20 @@
-import 'reflect-metadata';
 import { Application } from '@nextrush/core';
 import { Router } from '@nextrush/router';
 import { createContainer } from '@nextrush/di';
-import type { Container, Constructor, Token } from '@nextrush/di';
-import { registerControllers, MemorySource } from '@nextrush/class';
-import type { ModuleProvider } from '@nextrush/class';
-import type { Context } from '@nextrush/types';
-import { vi } from 'vitest';
+import type { CompiledContainer, Container, Constructor, Token } from '@nextrush/di';
+import { registerControllers } from '@nextrush/class';
+import type {
+  FilterInput,
+  GuardInput,
+  InterceptorInput,
+  MiddlewareFn,
+  ModuleProviderInput,
+  RegisteredApplication,
+} from '@nextrush/class';
+import { BODY_READER, type BodyReaderCarrier, type Container as CoreContainer } from '@nextrush/types';
 
-/** A factory function compatible with the DI container's FactoryProvider. */
 type FactoryFn = (...args: unknown[]) => unknown;
 
-/**
- * A provider override recorded via `.override(token)`.
- */
 interface OverrideConfig {
   token: Token;
   useValue?: unknown;
@@ -22,231 +23,239 @@ interface OverrideConfig {
   useFactoryInjects?: Token[];
 }
 
-/**
- * Builder returned by `.override(token)` to set the override strategy.
- */
 interface OverrideBuilder {
   useValue(value: unknown): TestModuleBuilder;
   useClass(cls: Constructor): TestModuleBuilder;
   useFactory(fn: FactoryFn, inject?: Token[]): TestModuleBuilder;
 }
 
-/**
- * Configuration for creating a test module.
- */
 export interface TestModuleConfig {
-  controllers?: Function[];
-  providers?: ModuleProvider[];
+  controllers?: Constructor[];
+  providers?: ModuleProviderInput[];
+  prefix?: string;
+  guards?: GuardInput[];
+  interceptors?: InterceptorInput[];
+  middlewares?: MiddlewareFn[];
+  filters?: FilterInput[];
 }
 
-/**
- * Test module reference — the compiled, isolated test environment.
- */
-export class TestModuleRef {
-  constructor(
-    private app: Application,
-    private router: Router,
-    private container: Container
-  ) {}
+export interface TestRequestOptions {
+  headers?: Record<string, string>;
+  query?: Record<string, string | string[]>;
+}
 
-  /**
-   * Resolve a token from the isolated container with full type safety.
-   */
+export interface TestResponse<TBody = unknown> {
+  status: number;
+  body: TBody;
+  headers: Headers;
+  response: Response;
+}
+
+export class TestModuleRef {
+  readonly compiled: CompiledContainer;
+
+  constructor(
+    private readonly app: Application,
+    private readonly container: Container,
+    registered: RegisteredApplication,
+  ) {
+    this.compiled = registered.compiled;
+  }
+
   get<T>(token: Token<T>): T {
+    if (this.compiled.has(token) && this.compiled.effectiveScopeOf(token) === 'singleton') {
+      return this.compiled.getSingleton<T>(token);
+    }
     return this.container.resolve<T>(token);
   }
 
-  /**
-   * Drive a request through the matched route handler and capture the response.
-   */
-  async request(
+  async request<TBody = unknown>(
     method: string,
     path: string,
-    body?: unknown
-  ): Promise<{ status: number; body: unknown }> {
-    const httpMethod = method.toUpperCase() as
-      | 'GET'
-      | 'POST'
-      | 'PUT'
-      | 'DELETE'
-      | 'PATCH'
-      | 'HEAD'
-      | 'OPTIONS';
-    const match = this.router.match(httpMethod, path);
-    if (!match) {
-      throw new Error(`No route matched: ${method} ${path}`);
+    body?: unknown,
+    options?: TestRequestOptions,
+  ): Promise<TestResponse<TBody>> {
+    const upperMethod = method.toUpperCase();
+    const url = path.startsWith('http://') || path.startsWith('https://')
+      ? new URL(path)
+      : new URL(path.startsWith('/') ? path : `/${path}`, 'http://localhost');
+
+    if (options?.query) {
+      for (const [k, v] of Object.entries(options.query)) {
+        if (Array.isArray(v)) {
+          for (const item of v) url.searchParams.append(k, item);
+        } else {
+          url.searchParams.set(k, v);
+        }
+      }
     }
 
-    const ctx = this.createCapturingContext(method, path, body);
-    const noOpNext = async (): Promise<void> => {};
-    // The router stores handlers as loosely-typed middleware; narrow at the call boundary.
-    const handler = match.handler as unknown as (
-      ctx: Context,
-      next: () => Promise<void>
-    ) => Promise<void>;
-    await handler(ctx, noOpNext);
+    const headers = new Headers(options?.headers);
+    let initBody: BodyInit | undefined;
+    if (body !== undefined && upperMethod !== 'GET' && upperMethod !== 'HEAD') {
+      if (
+        typeof body === 'string' ||
+        body instanceof Uint8Array ||
+        body instanceof ArrayBuffer ||
+        body instanceof ReadableStream ||
+        body instanceof FormData ||
+        body instanceof URLSearchParams
+      ) {
+        initBody = body as BodyInit;
+      } else {
+        if (!headers.has('content-type')) {
+          headers.set('content-type', 'application/json');
+        }
+        initBody = JSON.stringify(body);
+      }
+    }
+
+    const req = new Request(url.toString(), {
+      method: upperMethod,
+      headers,
+      body: initBody,
+    });
+    const response = await this.app.fetch(req);
+
+    const contentType = response.headers.get('content-type') ?? '';
+    const rawText = await response.text();
+    let parsedBody: unknown;
+    if (rawText.length === 0) {
+      parsedBody = undefined;
+    } else if (contentType.includes('application/json') || contentType.includes('+json')) {
+      try {
+        parsedBody = JSON.parse(rawText);
+      } catch {
+        parsedBody = rawText;
+      }
+    } else {
+      parsedBody = rawText;
+    }
 
     return {
-      status: ctx.status,
-      body: ctx.responseBody,
+      status: response.status,
+      body: parsedBody as TBody,
+      headers: response.headers,
+      response,
     };
   }
 
-  /**
-   * Close the application and trigger OnShutdown hooks.
-   */
   async close(): Promise<void> {
     await this.app.close();
   }
-
-  /**
-   * Create a minimal in-memory Context that captures responses.
-   */
-  private createCapturingContext(
-    method: string,
-    path: string,
-    body?: unknown
-  ): Context & { status: number; responseBody: unknown } {
-    let responseBody: unknown;
-    let requestBody = body;
-
-    const ctx = {
-      method: method.toUpperCase() as Context['method'],
-      url: path,
-      path,
-      query: {},
-      headers: {},
-      ip: '127.0.0.1',
-      get body() {
-        return requestBody;
-      },
-      set body(value: unknown) {
-        requestBody = value;
-      },
-      // Mirrors the real contract: a write to `ctx.body` (a validation coercion,
-      // a terminal framework write) is what a later read returns.
-      readBody: async <T = unknown>() => requestBody as T,
-      params: {},
-      status: 200,
-      state: {},
-      responded: false,
-      json: (data: unknown) => {
-        responseBody = data;
-      },
-      send: (data: unknown) => {
-        responseBody = data;
-      },
-      html: (data: string) => {
-        responseBody = data;
-      },
-      redirect: vi.fn(),
-      set: vi.fn(),
-      get: vi.fn(),
-      next: async () => {},
-      raw: { req: {}, res: { writableEnded: false } },
-      responseBody: undefined,
-    } as unknown as Context & { status: number; responseBody: unknown };
-
-    // Expose the captured payload after json/send calls.
-    Object.defineProperty(ctx, 'responseBody', {
-      get: () => responseBody,
-      configurable: true,
-    });
-
-    return ctx;
-  }
 }
 
-/**
- * Builder for creating and configuring a test module.
- */
 export class TestModuleBuilder {
-  private overrides: Map<Token, OverrideConfig> = new Map();
-  private config: TestModuleConfig;
+  private readonly overrides = new Map<Token, OverrideConfig>();
+  private readonly config: TestModuleConfig;
 
   constructor(config: TestModuleConfig = {}) {
     this.config = config;
   }
 
-  /**
-   * Override a token with a custom value, class, or factory.
-   */
   override(token: Token): OverrideBuilder {
-    const self = this;
-
     return {
-      useValue(value: unknown): TestModuleBuilder {
-        self.overrides.set(token, { token, useValue: value });
-        return self;
+      useValue: (value: unknown): TestModuleBuilder => {
+        this.overrides.set(token, { token, useValue: value });
+        return this;
       },
 
-      useClass(cls: Constructor): TestModuleBuilder {
-        self.overrides.set(token, { token, useClass: cls });
-        return self;
+      useClass: (cls: Constructor): TestModuleBuilder => {
+        this.overrides.set(token, { token, useClass: cls });
+        return this;
       },
 
-      useFactory(fn: FactoryFn, inject?: Token[]): TestModuleBuilder {
-        self.overrides.set(token, { token, useFactory: fn, useFactoryInjects: inject });
-        return self;
+      useFactory: (fn: FactoryFn, inject?: Token[]): TestModuleBuilder => {
+        this.overrides.set(token, { token, useFactory: fn, useFactoryInjects: inject });
+        return this;
       },
     };
   }
 
-  /**
-   * Compile the test module into an isolated, ready-to-test TestModuleRef.
-   */
   async compile(): Promise<TestModuleRef> {
-    // Fresh, isolated container per compiled module.
     const container = createContainer();
 
     for (const provider of this.config.providers ?? []) {
       registerProvider(provider, container);
     }
 
-    // Overrides win over any real provider registration above.
     for (const override of this.overrides.values()) {
       registerOverride(override, container);
     }
 
+    await container.bootstrap();
+
     const router = new Router();
-    const app = new Application({ router, container });
+    const app = new Application({ router, container: container as unknown as CoreContainer });
 
-    const source = new MemorySource(this.config.controllers ?? []);
-    await registerControllers(app, { source, container });
+    app.use(async (ctx, next) => {
+      if (
+        ctx.body === undefined &&
+        (ctx as BodyReaderCarrier)[BODY_READER] === undefined &&
+        ctx.method !== 'GET' &&
+        ctx.method !== 'HEAD'
+      ) {
+        const ct = ctx.get('content-type') ?? '';
+        if (ct.includes('application/json') || ct.includes('+json')) {
+          ctx.body = await ctx.bodySource.json();
+        } else if (ct.startsWith('text/')) {
+          ctx.body = await ctx.bodySource.text();
+        }
+      }
+      await next();
+    });
 
-    return new TestModuleRef(app, router, container);
+    const registered = registerControllers(
+      app as unknown as Parameters<typeof registerControllers>[0],
+      this.config.controllers ?? [],
+      {
+        container,
+        prefix: this.config.prefix,
+        guards: this.config.guards,
+        interceptors: this.config.interceptors,
+        middlewares: this.config.middlewares,
+        filters: this.config.filters,
+      },
+    );
+
+    await registered.init();
+
+    return new TestModuleRef(app, container, registered);
   }
 }
 
-/** Register a module provider (bare class or provider config) into the container. */
-function registerProvider(provider: ModuleProvider, container: Container): void {
+function registerProvider(provider: ModuleProviderInput, container: Container): void {
   if (typeof provider === 'function') {
-    const cls = provider as Constructor;
-    container.register(cls, { useClass: cls });
+    container.register(provider, { useClass: provider });
     return;
   }
 
-  const scope = provider.scope;
-  const options = scope ? { scope } : undefined;
+  const options =
+    provider.scope !== undefined || provider.multi !== undefined
+      ? {
+          ...(provider.scope !== undefined ? { scope: provider.scope } : {}),
+          ...(provider.multi !== undefined ? { multi: provider.multi } : {}),
+        }
+      : undefined;
 
   if ('useValue' in provider) {
-    container.register(provider.provide, { useValue: provider.useValue });
+    container.register(provider.provide, { useValue: provider.useValue }, options);
     return;
   }
-  if (provider.useFactory) {
-    container.register(
-      provider.provide,
-      { useFactory: provider.useFactory, inject: provider.inject },
-      options
-    );
-    return;
-  }
-  if (provider.useClass) {
+  if ('useClass' in provider) {
     container.register(provider.provide, { useClass: provider.useClass }, options);
+    return;
   }
+  container.register(
+    provider.provide,
+    {
+      useFactory: provider.useFactory as (...deps: unknown[]) => unknown,
+      ...(provider.inject !== undefined ? { inject: provider.inject } : {}),
+    },
+    options,
+  );
 }
 
-/** Register a recorded override into the container. */
 function registerOverride(override: OverrideConfig, container: Container): void {
   if (override.useValue !== undefined) {
     container.register(override.token, { useValue: override.useValue });
@@ -264,9 +273,6 @@ function registerOverride(override: OverrideConfig, container: Container): void 
   }
 }
 
-/**
- * Create a test module builder with the given configuration.
- */
 export function createTestModule(config: TestModuleConfig = {}): TestModuleBuilder {
   return new TestModuleBuilder(config);
 }

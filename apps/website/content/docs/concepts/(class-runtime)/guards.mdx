@@ -76,7 +76,7 @@ sequenceDiagram
     Runner->>Auth: run guard (returns boolean / may throw)
     activate Auth
     alt returns false
-        Auth-->>Client: 403 GuardRejectionError — handler never runs
+        Auth-->>Client: 403 GuardForbiddenError — handler never runs
     else throws (e.g. UnauthorizedError)
         Auth-->>Client: the thrown error propagates unchanged (e.g. 401)
     else returns true
@@ -103,7 +103,7 @@ Read the diagram as a checkpoint chain, not parallel checks: the runner awaits e
 The smallest guard is a function that reads the request and returns a boolean. Attach it with `@UseGuard`, and every route on the controller is protected:
 
 ```ts title="app.ts"
-import { createApp, listen } from 'nextrush';
+import { createApp, serve } from 'nextrush';
 import { Controller, Get, UseGuard, registerControllers } from 'nextrush/class';
 import type { GuardFn } from 'nextrush/class';
 
@@ -122,8 +122,8 @@ class UserController {
 }
 
 const app = createApp();
-await registerControllers(app, { controllers: [UserController] });
-listen(app, 8080);
+registerControllers(app, [UserController]);
+serve(app, { port: 8080 });
 ```
 
 No `if`/`return` preamble sits in the handler. `AuthGuard` runs first; a request with no `Authorization` header is rejected before `list()` is ever called.
@@ -174,7 +174,7 @@ class AdminController {
 **Explanation** — a few rules govern that behavior, all of them from the guard runner:
 
 - **Two contracts, one pipeline.** A `GuardFn` receives a `GuardContext` and returns `boolean | Promise<boolean>`. A class implementing `CanActivate` does the same through a `canActivate(ctx)` method, and the runner resolves it from the DI container per request — so a class guard can declare its collaborators as constructor parameters (`constructor(private auth: AuthService) {}`) and the container injects them, exactly as it does for a [service](/docs/concepts/dependency-injection).
-- **`GuardContext` is a read-only snapshot with one live channel.** Guards see `method`, `path`, `params`, `query`, `headers`, `body`, and `get(name)` captured when guards begin; they cannot send a response. The exception is `ctx.state`, which is the *live* state bag — the supported way for a guard to pass a verified user forward to later guards and the handler.
+- **`GuardContext` is a read-only snapshot with route metadata and one live channel.** Guards see `method`, `path`, `params`, `query`, `headers`, `body`, and `get(name)` captured when guards begin, plus route/controller metadata via `ctx.getMetadata(key)`, `ctx.hasMetadata(key)`, and `ctx.metadata` (set with `@SetMetadata` or `createMetadataDecorator`); they cannot send a response. The exception is `ctx.state`, which is the *live* state bag — the supported way for a guard to pass a verified user forward to later guards and the handler.
 - **Order is class-then-method, and the chain short-circuits.** Guards on the `@Controller` class run before guards on the method, and within a single `@UseGuard(A, B, C)` call they run left to right. The runner awaits each and stops at the first that fails, so a rejected request never reaches controller resolution, parameter injection, or the handler.
 
 The exact resolution and snapshotting live in the [`@nextrush/class` reference](/docs/reference/class/decorators) — a concept teaches the model, not every field.
@@ -218,7 +218,38 @@ class PostController {
 }
 ```
 
-When a guard needs to be parameterized — a required role, a rate limit — write a **guard factory**: a function that takes the options and returns a `GuardFn` closing over them, as `RoleGuard('admin')` does above. That is the intended way to configure guard behavior; there is no global guard-config surface.
+When a guard needs per-route configuration — required roles, feature flags, public opt-outs — pair `@SetMetadata(key, value)` or `createMetadataDecorator(key)` with `ctx.getMetadata(key)` / `ctx.hasMetadata(key)`:
+
+```ts title="metadata-guard.ts"
+import {
+  Controller,
+  Get,
+  UseGuard,
+  createMetadataDecorator,
+  type GuardFn,
+} from 'nextrush/class';
+
+const Roles = createMetadataDecorator<string[]>('roles');
+
+const RoleGuard: GuardFn = (ctx) => {
+  if (!ctx.hasMetadata('roles')) return true;
+  const required = ctx.getMetadata<string[]>('roles') ?? [];
+  const user = ctx.state.user as { role: string } | undefined;
+  return user !== undefined && required.includes(user.role);
+};
+
+@UseGuard(RoleGuard)
+@Controller('/reports')
+class ReportController {
+  @Roles('admin', 'auditor')
+  @Get()
+  list() {
+    return [];
+  }
+}
+```
+
+You can also write a **guard factory** — a function that takes options and returns a `GuardFn` closing over them, as `RoleGuard('admin')` does above. That works well for static guards; `@SetMetadata` / `createMetadataDecorator` works better when one shared guard reads per-route policy from `GuardContext`.
 
 ## Performance
 
@@ -232,7 +263,7 @@ Guards *are* the access boundary for controller routes, so how they fail and wha
 
 - **Unverified input.** *Threat:* a guard trusts a header or `ctx.state` value that was never validated. *Why:* `GuardContext` carries client-supplied data verbatim, and `ctx.state` is only as trustworthy as whatever wrote to it. *Safe default:* verify tokens cryptographically and attach a user to `ctx.state` only *after* a successful check. *Avoid:* returning `true` on the mere presence of a header, or reading a role from an unverified `ctx.state`.
 - **Ordering.** *Threat:* a `RoleGuard` that reads `ctx.state.user` runs before the `AuthGuard` that sets it. *Why:* guards run in a defined order and share state through it. *Safe default:* put the guard that establishes identity before any guard that reads it, in a single `@UseGuard` call. *Avoid:* relying on stacked-decorator order for a security-critical sequence.
-- **Leaked failure detail.** *Threat:* a rejection response exposes the guard name or internal message. *Why:* `GuardRejectionError` records the `guardName` for diagnostics. *Safe default:* let your error boundary map rejections to a clean 403 in production. *Avoid:* returning the raw error body to clients — see [exception filters](/docs/concepts/exception-filters).
+- **Leaked failure detail.** *Threat:* a rejection response exposes the guard name or internal message. *Why:* `GuardForbiddenError` records the `guardName` for diagnostics. *Safe default:* let your error boundary map rejections to a clean 403 in production. *Avoid:* returning the raw error body to clients — see [exception filters](/docs/concepts/exception-filters).
 
 <Callout type="warn">
   A guard's `state` field is the live `ctx.state` — the one writable surface it has. Attach a user to
@@ -273,7 +304,7 @@ Guards *are* the access boundary for controller routes, so how they fail and wha
 
 - A guard runs before the handler and answers one question — allow or deny — so access checks stop living at the top of every handler.
 - Two shapes share one pipeline: a `GuardFn` function, and a `CanActivate` class resolved from the DI container with its dependencies injected.
-- `return true` lets the request through; `return false` throws a `GuardRejectionError` (403); a *thrown* error propagates unchanged, so throwing `UnauthorizedError` yields a 401.
+- `return true` lets the request through; `return false` throws a `GuardForbiddenError` (403); a *thrown* error propagates unchanged, so throwing `UnauthorizedError` yields a 401.
 - Guards run in order — class guards before method guards, left-to-right within one `@UseGuard` call — and the chain stops at the first failure.
 - `GuardContext` is a read-only snapshot except for `ctx.state`, the live channel a guard uses to pass a verified user forward.
 - Guards are for yes/no access only; use middleware or an interceptor when the job is to transform the request or response.

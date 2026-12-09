@@ -1,20 +1,8 @@
-/**
- * @nextrush/core - Adversarial Empirical Stress & Concurrency Suite for Milestone 3
- *
- * Empirical challenger harness testing:
- * 1. Concurrency Stress (100+ simultaneous requests on cold unbooted Application)
- * 2. Destructuring & Isolation Safety (const { fetch } = app across async/promise boundaries)
- * 3. Cold Boot Failure & Retry Recovery (error envelope 500, gate reset, un-wedged retry)
- * 4. Zero-Cost Invariant on traditional listen() servers
- * 5. Edge cases: Extension decoration collisions during boot retry, mixed HTTP methods
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import type { Context, Middleware, RouteEntry, RouteHandler } from '@nextrush/types';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE } from '@nextrush/types';
 import { createApp } from '../application';
 
-/** Minimal in-memory router double for core package empirical stress testing */
 function createTestRouter() {
   const routes: Array<{ method: string; path: string; handler: RouteHandler }> = [];
 
@@ -73,9 +61,6 @@ function req(urlOrPath: string, init?: RequestInit): Request {
 }
 
 describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Deferred Boot)', () => {
-  // =========================================================================
-  // 1. CONCURRENCY STRESS ON COLD UNBOOTED APPLICATION
-  // =========================================================================
   describe('1. High Concurrency Stress on Cold Unbooted Application', () => {
     it('EMP-STRESS-01: 150 concurrent requests hitting a cold unbooted application execute exactly 1 boot cycle', async () => {
       let bootCalls = 0;
@@ -87,7 +72,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
         name: 'stress-async-boot-ext',
         setup: async () => {
           bootCalls += 1;
-          // Artificial async boot latency to widen the race window
           await new Promise((resolve) => setTimeout(resolve, 25));
           setupDelayCompleted = true;
         },
@@ -196,9 +180,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
     });
   });
 
-  // =========================================================================
-  // 2. DESTRUCTURING & ISOLATION STRESS
-  // =========================================================================
   describe('2. Destructuring & Multi-Application Isolation Safety', () => {
     it('EMP-DESTRUCT-01: const { fetch } = app survives setTimeout, microtask queues, and unbound references', async () => {
       const app = createApp({ router: createTestRouter() as never });
@@ -206,12 +187,10 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       const { fetch } = app;
 
-      // 1. Plain unbound call
       const res1 = await fetch(req('/destructure'));
       expect(res1.status).toBe(200);
       expect(await res1.text()).toBe('unbound-ok');
 
-      // 2. Across setTimeout boundary
       const res2 = await new Promise<Response>((resolve) => {
         setTimeout(() => {
           resolve(fetch(req('/destructure')));
@@ -220,7 +199,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
       expect(res2.status).toBe(200);
       expect(await res2.text()).toBe('unbound-ok');
 
-      // 3. Across queueMicrotask boundary
       const res3 = await new Promise<Response>((resolve) => {
         queueMicrotask(() => {
           resolve(fetch(req('/destructure')));
@@ -229,7 +207,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
       expect(res3.status).toBe(200);
       expect(await res3.text()).toBe('unbound-ok');
 
-      // 4. Stored as an unbound property on an unrelated object
       const containerObj = { runner: fetch };
       const res4 = await containerObj.runner(req('/destructure'));
       expect(res4.status).toBe(200);
@@ -248,7 +225,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
         return { id: `tenant-${index}`, app: a, fetch: a.fetch };
       });
 
-      // Interleave all requests in a single Promise.all
       const taskList: Array<{ expectedId: string; promise: Promise<Response> }> = [];
 
       for (let reqIndex = 0; reqIndex < REQS_PER_APP; reqIndex++) {
@@ -290,26 +266,22 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       const { fetch } = app;
 
-      // 1. Cloudflare Workers style (req, env, ctx)
       const cfPromise = fetch(
         req('/env-check'),
         { TARGET: 'cf-isolate' },
         { waitUntil: vi.fn() }
       );
 
-      // 2. Bun style (req, server)
       const bunServer = {
         requestIP: () => ({ address: '192.0.2.1', port: 1234, family: 'IPv4' }),
       };
       const bunPromise = fetch(req('/env-check'), bunServer);
 
-      // 3. Deno style (req, info)
       const denoInfo = {
         remoteAddr: { hostname: '198.51.100.99', port: 5678, transport: 'tcp' },
       };
       const denoPromise = fetch(req('/env-check'), denoInfo);
 
-      // 4. Standard 1-arg
       const stdPromise = fetch(req('/env-check'));
 
       const [cfRes, bunRes, denoRes, stdRes] = await Promise.all([
@@ -328,9 +300,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
     });
   });
 
-  // =========================================================================
-  // 3. COLD BOOT FAILURE & RETRY RECOVERY
-  // =========================================================================
   describe('3. Cold Boot Failure & Recovery Invariants', () => {
     it('EMP-BOOT-FAIL-01: cold boot extension failure returns HTTP 500 error envelope, clears boot gate, and retries cleanly', async () => {
       let attempts = 0;
@@ -348,7 +317,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       app.get('/protected-route', (ctx) => ctx.send('service-alive'));
 
-      // First call: Boot fails
       expect(app.isReady).toBe(false);
       const res1 = await app.fetch(req('/protected-route'));
 
@@ -356,14 +324,12 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
       expect(app.isReady).toBe(false);
       expect(attempts).toBe(1);
 
-      // Second call: Boot retries and succeeds
       const res2 = await app.fetch(req('/protected-route'));
       expect(res2.status).toBe(200);
       expect(await res2.text()).toBe('service-alive');
       expect(app.isReady).toBe(true);
       expect(attempts).toBe(2);
 
-      // Third call: Steady-state does not re-run boot
       const res3 = await app.fetch(req('/protected-route'));
       expect(res3.status).toBe(200);
       expect(attempts).toBe(2);
@@ -390,7 +356,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       app.get('/batch-target', (ctx) => ctx.send('recovered'));
 
-      // 50 concurrent requests when boot will fail
       const failedBatch = await Promise.all(
         Array.from({ length: 50 }, () => app.fetch(req('/batch-target')))
       );
@@ -402,7 +367,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
       expect(app.isReady).toBe(false);
       expect(bootAttempts).toBe(1);
 
-      // Fix failure condition and verify retry works
       shouldFail = false;
       const recoveredBatch = await Promise.all(
         Array.from({ length: 10 }, () => app.fetch(req('/batch-target')))
@@ -434,7 +398,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
 
       app.get('/multi-retry', (ctx) => ctx.send(`success-after-${attempts}`));
 
-      // Attempts 1, 2, 3 must all fail with 500
       for (let i = 1; i <= 3; i++) {
         const res = await app.fetch(req('/multi-retry'));
         expect(res.status).toBe(500);
@@ -442,7 +405,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
         expect(attempts).toBe(i);
       }
 
-      // Attempt 4 succeeds
       const res4 = await app.fetch(req('/multi-retry'));
       expect(res4.status).toBe(200);
       expect(await res4.text()).toBe('success-after-4');
@@ -467,7 +429,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
         },
       });
 
-      // Extension 1 decorates app with a property
       app.extend({
         name: 'ext-decorator',
         setup: (ctx) => {
@@ -476,7 +437,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
         },
       });
 
-      // Extension 2 throws on first attempt
       app.extend({
         name: 'ext-failing-downstream',
         setup: () => {
@@ -492,15 +452,12 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
         ctx.json({ serviceId: svc?.id });
       });
 
-      // Request 1: Boot fails in Extension 2 (after Extension 1 called ctx.decorate)
       const res1 = await app.fetch(req('/check-decorate'));
       expect(res1.status).toBe(500);
       expect(app.isReady).toBe(false);
       expect(ext1SetupCount).toBe(1);
       expect(ext2SetupCount).toBe(1);
 
-      // Request 2: Retry boot!
-      // Because _boot() rolls back decorations on failure, retry succeeds cleanly!
       const res2 = await app.fetch(req('/check-decorate'));
       expect(res2.status).toBe(200);
       expect(app.isReady).toBe(true);
@@ -534,9 +491,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
     });
   });
 
-  // =========================================================================
-  // 4. ZERO-COST INVARIANT FOR TRADITIONAL LISTEN() SERVERS
-  // =========================================================================
   describe('4. Zero-Cost Invariant on app.listen() Servers', () => {
     it('EMP-ZERO-01: app.ready() and app.callback() for Node.js listen() allocate zero fetch runners and arm zero timers', async () => {
       const serverApp = createApp();
@@ -544,18 +498,14 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
         ctx.send('node-http');
       });
 
-      // Simulate standard listen() startup phase
       await serverApp.ready();
       const handler = serverApp.callback();
 
       expect(typeof handler).toBe('function');
 
-      // Internal inspection: _fetchRunner MUST be undefined
       const internal = serverApp as unknown as { _fetchRunner?: unknown };
       expect(internal._fetchRunner).toBeUndefined();
 
-      // Ensure no dangling timers or deadline schedulers were created
-      // Close without error
       await serverApp.close();
     });
 
@@ -571,11 +521,9 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
       expect(internal._fetchRunner).toBeDefined();
       const firstRunner = internal._fetchRunner;
 
-      // Second request reuses the exact same runner
       await app.fetch(req('/test-lazy'));
       expect(internal._fetchRunner).toBe(firstRunner);
 
-      // close() clears the runner
       await app.close();
       expect(internal._fetchRunner).toBeUndefined();
     });

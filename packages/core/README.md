@@ -15,7 +15,7 @@
 | **Package type** | Core |
 | **Status** | Stable ✅ |
 | **Included in `nextrush`?** | ✅ Yes — `createApp`, `compose`, and the common error classes are re-exported. The `nextrush` meta-package's `createApp` wraps this one and auto-injects a router. |
-| **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public — core (stable, semver-guarded) — see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Universal — Node · Bun · Deno · Edge |
 | **Requires** | Node `>=22` · ESM-only · TypeScript `>=5.x` |
@@ -23,7 +23,7 @@
 
 ## Highlights
 
-- ✅ **No third-party dependencies** — depends only on `@nextrush/errors` and `@nextrush/types`
+- ✅ **No third-party dependencies** — only workspace packages: `@nextrush/errors`, `@nextrush/types`, `@nextrush/runtime` and `@nextrush/stream`
 - ✅ **ESM-only**, tree-shakable, side-effect-free (`"sideEffects": false`)
 - ✅ **Fully typed** — strict TypeScript, zero `any`; extension shapes inferred through `extend()`
 - ✅ **Runtime-independent** — no `node:*` / `process` / runtime globals; the same code runs on every adapter
@@ -118,7 +118,7 @@ listen(app, 8080);
 - **Middleware registration** — `app.use(...mw)`, chainable, validated (a non-function throws)
 - **Multi-prefix router mounting** — `app.route(prefix | prefixes[], router)` mounts a feature router under one or multiple prefixes with deduplication and slash normalization
 - **Universal Web fetch** — `app.fetch(request, ...args)` is instance-bound for direct zero-boilerplate export across Bun (`export default app;`), Cloudflare Workers, Vercel Edge, Deno, and fetch tests, with zero overhead on traditional `listen()` servers
-- **Route shortcuts** — `app.get/post/put/patch/delete/head/all(...)` delegate to the app-owned router
+- **Route shortcuts** — `app.get/post/put/patch/delete/query/head/all(...)` delegate to the app-owned router (`query` is HTTP `QUERY`, RFC 10008)
 - **Frozen-after-boot lifecycle** — `ready()` -> `start()` -> `close()`, with config frozen once booted
 
 **Middleware pipeline**
@@ -301,7 +301,7 @@ The sealed public surface (ADR-0005).
 | ------ | --------- | ----------- |
 | `use` | `(...middleware: Middleware[]) => this` | Register middleware. Throws after boot; a non-function throws `TypeError`. |
 | `route` | `(path: string, router: Routable) => this` | Mount anything with a `routes()` method at a prefix (`/` = root mount). |
-| `get` / `post` / `put` / `patch` / `delete` / `head` / `all` | `(path, ...entries: RouteEntry[]) => this` | Delegate to the app-owned router. Requires a router (see FAQ). No `options()` verb — use `all()`. |
+| `get` / `post` / `put` / `patch` / `delete` / `query` / `head` / `all` | `(path, ...entries: RouteEntry[]) => this` | Delegate to the app-owned router. Requires a router (see FAQ). No `options()` verb — use `all()`. |
 | `setErrorHandler` | `(handler: ErrorHandler) => this` | Replace the default error handler. |
 | `extend` | `<TDecorated>(extension: Extension<TDecorated>) => this & TDecorated` | Queue an extension; `setup()` runs at `ready()`. |
 | `ready` | `() => Promise<this>` | Boot: run each extension's `setup()`, mount the router last, freeze config. Idempotent. |
@@ -319,7 +319,7 @@ The sealed public surface (ADR-0005).
 
 | Option | Type | Required | Default | Security-sensitive | Description |
 | ------ | ---- | -------- | ------- | ------------------ | ----------- |
-| `env` | `'development' \| 'production' \| 'test'` | No | `'development'` | — | Environment mode. `production` hides dev warnings and error internals. |
+| `env` | `'development' \| 'production' \| 'test'` | No | `'development'` | — | Environment mode. `production` hides dev warnings and skips logging of 4xx errors. 5xx messages and stacks are never sent to the client in any env. |
 | `proxy` | `boolean` | No | `false` | ⚠️ | Whether to trust proxy headers (`X-Forwarded-For`, etc.). Enable only behind a trusted proxy. |
 | `logger` | `Logger` | No | no-op (silent) | — | Structured logger. Pass `console` for dev; a real logger (`@nextrush/logger`, pino) for prod. |
 | `router` | `Router` | No | `undefined` | — | The app-owned router `app.get(...)` delegates to. The `nextrush` `createApp` injects one. |
@@ -359,7 +359,7 @@ Core is on the request hot path — `callback()` wraps every request and `compos
 | Bun / Deno / Edge | ✅ / ✅ / ✅ | Uses only Web-standard JavaScript; no `node:*` API. Parity held by `@nextrush/adapter-*` |
 
 **Integration**
-- **Peer dependencies:** none — depends on `@nextrush/errors` (default error shape) and `@nextrush/types` (contracts; types erased at build).
+- **Peer dependencies:** none — depends on `@nextrush/errors` (default error shape), `@nextrush/types` (contracts; types erased at build), `@nextrush/runtime` (universal fetch runner) and `@nextrush/stream` (loaded lazily).
 - **Works with:** [`@nextrush/router`](../router) (mounted via `app.route()`), [`@nextrush/runtime`](../runtime) (`listen`), `@nextrush/adapter-*` (build the `Context`), any `@nextrush/*` middleware/extension.
 - **Incompatible with:** none.
 
@@ -388,7 +388,7 @@ const app = createApp({ router: createRouter() });
 </details>
 
 <details>
-<summary><strong><code>Cannot call use() after the app has booted ... configuration is frozen</code></strong></summary>
+<summary><strong><code>Cannot call use() after the app has booted or the server has started — configuration is frozen</code></strong></summary>
 
 **Cause:** `use` / `route` / `extend` / `get` were called after `ready()` or `start()` — configuration is frozen once the app boots. **Fix:** register everything before `await app.ready()` (and adapters call `ready()` for you inside `listen`).
 
@@ -469,12 +469,14 @@ Yes. Core uses only Web-standard JavaScript — no `node:*` APIs, no `process` �
 ```text
                 depends on          @nextrush/errors  (default error response shape)
 @nextrush/core ─────────────▶       @nextrush/types   (Context / Middleware / Extension contracts)
+                                    @nextrush/runtime (universal fetch runner)
+                                    @nextrush/stream  (streaming runners, lazy import)
 
                 often used with     @nextrush/router  (mounted via app.route())
                 usually used next   @nextrush/runtime (listen) · @nextrush/adapter-* (build Context)
 ```
 
-- **Depends on:** [`@nextrush/errors`](../errors) — the default error path reuses its serializer · [`@nextrush/types`](../types) — the shared `Context` / `Middleware` / `Extension` contracts (types erased at build).
+- **Depends on:** [`@nextrush/errors`](../errors) — the default error path reuses its serializer · [`@nextrush/types`](../types) — the shared `Context` / `Middleware` / `Extension` contracts (types erased at build) · [`@nextrush/runtime`](../runtime) — `app.fetch` runner · [`@nextrush/stream`](../stream) — streaming runners, imported lazily.
 - **Often used with:** [`@nextrush/router`](../router) — the router `app.route()` mounts and `app.get(...)` delegates to.
 - **Usually used next:** [`@nextrush/runtime`](../runtime) — `listen(app, port)` boots and starts the app · `@nextrush/adapter-*` — build the concrete `Context` from a platform request.
 - **Alternative:** none — `Application` and `compose` are the framework's composition core.
@@ -485,7 +487,7 @@ Maintaining or contributing to this package? The internal design — the `Applic
 `compose()` dispatcher and its fast paths, prefix mounting, the extension boot/teardown model, the
 default error path, the architectural invariants, and the decisions and trade-offs behind them
 (with diagrams) — is in **[`ARCHITECTURE.md`](./ARCHITECTURE.md)**. Design history:
-[extension model RFC](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/class-runtime), [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md).
+[extension model RFC](https://github.com/0xTanzim/nextRush/tree/main/docs/RFC/class-runtime), [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md).
 
 ## Resources
 

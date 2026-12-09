@@ -8,12 +8,12 @@
 | --- | --- |
 | **Package** | `@nextrush/testing` |
 | **Layer** | tooling (sits above `core`/`router`/`di`/`class`, consumed only by test files) |
-| **Depends on** | `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`, `@nextrush/types`, `reflect-metadata` |
+| **Depends on** | `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`, `@nextrush/types` |
 | **Depended on by** | nothing in the framework — a leaf package imported only from `*.test.ts` files in application code |
 | **Public entry** | `src/index.ts` (barrel — exports only) |
 | **Internal modules** | 1 file (`test-module.ts`) · ~230 LOC |
 | **On the request hot path?** | no — test-only, never runs in production |
-| **Runtime coupling** | Node-only in practice (imports `vitest`'s `vi.fn()` for stub methods); the compiled `Application`/`Router`/container it builds are runtime-independent |
+| **Runtime coupling** | Zero runtime dependencies — drives real `app.fetch()` using Web `Request`/`Response` and works across test runners |
 | **State model** | one fresh container + router per `.compile()` call — nothing shared across compiles |
 
 ## Responsibilities
@@ -22,11 +22,11 @@
 - ✓ Building an isolated `Container` + `Router` + `Application` triple per test module
 - ✓ Recording provider overrides and applying them after real providers, so overrides always win
 - ✓ Driving a single request through the compiled router with a capturing `Context`
-- ✓ Delegating controller registration to the real `registerControllers` pipeline (via `MemorySource`)
+- ✓ Delegating controller registration to the real `registerControllers` pipeline
 
 **This package does NOT own:**
 - ✗ DI container semantics (scopes, resolution, request-scope bubbling) — owned by `@nextrush/di`
-- ✗ Controller/route wiring or discovery — owned by `@nextrush/class` (`registerControllers`, `MemorySource`)
+- ✗ Controller/route wiring or bootstrap — owned by `@nextrush/class` (`registerControllers`, `registerModule`)
 - ✗ HTTP transport, sockets, or adapter behavior — owned by `@nextrush/adapter-*`
 - ✗ Cross-adapter parity — owned by `packages/adapters/conformance`
 
@@ -155,18 +155,13 @@ sequenceDiagram
         note over DI: overrides register after real providers,<br/>so the last registration for a token wins
     end
     Builder->>Builder: new Router(), new Application({ router, container })
-    Builder->>Class: registerControllers(app, { source: MemorySource(controllers), container })
+    Builder->>Class: registerControllers(app, controllers, { container })
     Class-->>Builder: routes registered on Router
     Builder-->>Test: new TestModuleRef(app, router, container)
     Test->>Ref: .get(Token) / .request(method, path, body?) / .close()
     alt .request(...)
-        Ref->>Ref: router.match(method, path)
-        alt no match
-            Ref-->>Test: throw Error("No route matched: ...")
-        else matched
-            Ref->>Ref: build capturing Context, invoke matched handler
-            Ref-->>Test: { status, body }
-        end
+        Ref->>Ref: app.fetch(new Request(...))
+        Ref-->>Test: { status, body }
     else .close()
         Ref->>Test: app.close() runs registered OnShutdown hooks
     end
@@ -273,5 +268,5 @@ Before changing this package, confirm:
 ## References & see also
 
 - **README (how to use it):** [`./README.md`](./README.md)
-- **ADR:** [ADR-0005 — Package tiers & sealed-surface deprecation](../../docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADR:** [ADR-0005 — Package tiers & sealed-surface deprecation](../../docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Benchmarks:** not applicable — this package is not on any request hot path

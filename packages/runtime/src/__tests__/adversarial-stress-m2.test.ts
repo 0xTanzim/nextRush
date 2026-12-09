@@ -62,9 +62,6 @@ function createMockApp(
 }
 
 describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner', () => {
-  // =========================================================================
-  // Dimension 1: Extreme Calling Conventions & Boundary Inputs
-  // =========================================================================
   describe('Dimension 1: Extreme Calling Conventions', () => {
     it('handles malformed env types (primitives, null, arrays, symbols, circular objects)', () => {
       const circularEnv: Record<string, unknown> = { key: 'value' };
@@ -101,7 +98,7 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
         12345,
         false,
         Symbol('ctx-sym'),
-        {}, // Object without waitUntil
+        {},
         { waitUntil: 'not-a-function' },
       ];
 
@@ -116,11 +113,9 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
         if (badCtx && typeof badCtx === 'object' && typeof (badCtx as { waitUntil?: unknown }).waitUntil === 'function') {
           expect(ctx.executionContext).toBeDefined();
         } else {
-          // If executionCtx is null or not an object, executionContext is undefined
           if (badCtx === null || typeof badCtx !== 'object') {
             expect(ctx.executionContext).toBeUndefined();
           }
-          // Standalone waitUntil handles tracking safely
           const p = Promise.resolve('ok');
           ctx.waitUntil(p);
           expect(ctx.pendingWaitUntils).toContain(p);
@@ -134,17 +129,14 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
       });
       const fetch = createUniversalFetchHandler(app);
 
-      // 0 arguments passed
       const r0 = await (fetch as unknown as () => Promise<Response>)();
       expect(r0.status).toBe(500);
       expect(await r0.json()).toEqual({ error: 'Internal Server Error' });
 
-      // null passed as request
       const rNull = await (fetch as unknown as (r: unknown) => Promise<Response>)(null);
       expect(rNull.status).toBe(500);
       expect(await rNull.json()).toEqual({ error: 'Internal Server Error' });
 
-      // Plain object passed instead of Request
       const rObj = await (fetch as unknown as (r: unknown) => Promise<Response>)({ url: 'http://localhost/' });
       expect(rObj.status).toBe(500);
       expect(await rObj.json()).toEqual({ error: 'Internal Server Error' });
@@ -177,7 +169,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
         proxy: ['10.0.0.0/8'],
       });
 
-      // Edge 3-arg invocation with CIDR proxy must be intercepted and return 500
       const res = await fetch(
         new Request('http://localhost/edge-cidr'),
         { KV: {} },
@@ -195,7 +186,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
       };
 
       const app = createMockApp((ctx) => {
-        // Accessing ctx.ip triggers the throwing server.requestIP
         ctx.json({ ip: ctx.ip });
       });
       const fetch = createUniversalFetchHandler(app);
@@ -206,9 +196,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
     });
   });
 
-  // =========================================================================
-  // Dimension 2: High Concurrency Under Cold-Start Boot Barrier
-  // =========================================================================
   describe('Dimension 2: Cold-Start Boot Barrier Under Concurrency', () => {
     it('executes app.ready() exactly once under 100 concurrent requests with boot delay', async () => {
       const CONCURRENCY = 100;
@@ -221,20 +208,18 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
         },
         {
           isReady: false,
-          bootDelayMs: 30, // 30ms artificial cold-start boot delay
+          bootDelayMs: 30,
         }
       );
 
       const fetch = createUniversalFetchHandler(app);
 
-      // Fire 100 concurrent requests before boot resolves
       const requests = Array.from({ length: CONCURRENCY }, (_, i) =>
         fetch(new Request(`http://localhost/req/${i}`))
       );
 
       const responses = await Promise.all(requests);
 
-      // Verify app.ready() was invoked exactly once
       expect(app.readyCalls).toBe(1);
       expect(responses).toHaveLength(CONCURRENCY);
 
@@ -283,30 +268,25 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
 
       const fetch = createUniversalFetchHandler(app);
 
-      // Burst of 100 concurrent requests during boot failure
       const failingBatch = Array.from({ length: CONCURRENCY }, (_, i) =>
         fetch(new Request(`http://localhost/burst/${i}`))
       );
 
       const failingResponses = await Promise.all(failingBatch);
 
-      // Verify boot was attempted once for this burst
       expect(readyCalls).toBe(1);
       for (const res of failingResponses) {
         expect(res.status).toBe(500);
         expect(await res.json()).toEqual({ error: 'Internal Server Error' });
       }
 
-      // Now resolve the underlying issue
       shouldFail = false;
 
-      // Request 101 should trigger retry of ready() and succeed
       const recoveryRes = await fetch(new Request('http://localhost/retry'));
       expect(readyCalls).toBe(2);
       expect(recoveryRes.status).toBe(200);
       expect(await recoveryRes.json()).toEqual({ recovered: true, path: '/retry' });
 
-      // Request 102 should use steady-state handler without calling ready() again
       const steadyRes = await fetch(new Request('http://localhost/steady'));
       expect(readyCalls).toBe(2);
       expect(steadyRes.status).toBe(200);
@@ -331,9 +311,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
     });
   });
 
-  // =========================================================================
-  // Dimension 3: Timeout Boundary Stress & Response Commitment
-  // =========================================================================
   describe('Dimension 3: Timeout Boundary Stress', () => {
     it('returns 504 Gateway Timeout and aborts ctx.signal when slow async handler exceeds deadline', async () => {
       let abortedObserved = false;
@@ -345,7 +322,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
           abortReason = ctx.signal.reason;
         });
 
-        // Sleep longer than the 25ms timeout
         await new Promise((resolve) => setTimeout(resolve, 80));
         ctx.json({ late: true });
       });
@@ -362,25 +338,22 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
 
     it('protects committed response when handler commits headers before timeout expires', async () => {
       const app = createMockApp(async (ctx) => {
-        // Commit headers and body early
         ctx.status = 200;
         ctx.json({ committed: true, step: 'done' });
 
-        // Continue running long async work after commit
         await new Promise((resolve) => setTimeout(resolve, 80));
       });
 
       const fetch = createUniversalFetchHandler(app, { timeout: 25 });
       const res = await fetch(new Request('http://localhost/timeout-committed'));
 
-      // Commitment protection: 200 delivered instead of 504
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ committed: true, step: 'done' });
     });
 
     it('returns 504 when handler sets status but does not commit a body before timeout', async () => {
       const app = createMockApp(async (ctx) => {
-        ctx.status = 202; // Sets status code but ctx.responded remains false!
+        ctx.status = 202;
         await new Promise((resolve) => setTimeout(resolve, 80));
       });
 
@@ -444,16 +417,11 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
 
       expect(res.status).toBe(504);
 
-      // Wait long enough for the background task to explode
       await new Promise((resolve) => setTimeout(resolve, 60));
       expect(lateRejectionOccurred).toBe(true);
-      // If dispatch.then had not handled the rejection, Node would emit unhandledRejection
     });
   });
 
-  // =========================================================================
-  // Dimension 4: Unhandled Exception Injection & Custom onError Shielding
-  // =========================================================================
   describe('Dimension 4: Unhandled Exception Injection', () => {
     it('catches non-Error thrown objects (primitives, null, undefined, plain objects)', async () => {
       const throwValues = [
@@ -575,9 +543,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
     });
   });
 
-  // =========================================================================
-  // Dimension 5: waitUntil Promise Tracking & Drain Verification
-  // =========================================================================
   describe('Dimension 5: waitUntil Tracking & Drain Verification', () => {
     it('catches unhandled rejections inside standalone waitUntil and tracks them for drain', async () => {
       const ctx = new UniversalWebContext(
@@ -598,7 +563,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
       ctx.waitUntil(failingPromise);
       expect(ctx.pendingWaitUntils).toHaveLength(1);
 
-      // Drain must await settlement without throwing or letting unhandled rejection escape
       await ctx.drainWaitUntil();
       expect(rejectionHandled).toBe(true);
     });
@@ -667,7 +631,7 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
       ctx.waitUntil(p);
 
       expect(hostWaitUntilSpy).toHaveBeenCalledWith(p);
-      expect(ctx.pendingWaitUntils).toHaveLength(0); // Host owns tracking
+      expect(ctx.pendingWaitUntils).toHaveLength(0);
     });
 
     it('propagates host executionContext.waitUntil synchronous errors directly', () => {
@@ -701,7 +665,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
       ctx.waitUntil(Promise.resolve());
       expect(warnSpy).toHaveBeenCalledTimes(1);
 
-      // Second call does not duplicate warning
       ctx.waitUntil(Promise.resolve());
       expect(warnSpy).toHaveBeenCalledTimes(1);
 
@@ -709,9 +672,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
     });
   });
 
-  // =========================================================================
-  // Dimension 6: Memory Leaks, Resource Cleanup & State Isolation Stress
-  // =========================================================================
   describe('Dimension 6: Resource Cleanup & State Isolation', () => {
     it('executes 1,000 requests without timer or state leakage', async () => {
       const ITERATIONS = 1000;
@@ -724,7 +684,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
 
       const fetch = createUniversalFetchHandler(app, { timeout: 5000 });
 
-      // Run 1,000 requests in batches of 100
       for (let batch = 0; batch < 10; batch++) {
         const batchPromises = Array.from({ length: 100 }, (_, i) =>
           fetch(new Request(`http://localhost/churn/${batch * 100 + i}`))
@@ -760,7 +719,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
 
       const fetch = createUniversalFetchHandler(app);
 
-      // Synchronous return
       const res = fetch(new Request('http://localhost/fast-sync-waituntil'));
       expect(res).toBeInstanceOf(Response);
       expect(res instanceof Promise).toBe(false);
@@ -770,7 +728,6 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
       expect(capturedCtx!.pendingWaitUntils).toHaveLength(1);
       expect(bgSettled).toBe(false);
 
-      // Drain the background task
       await capturedCtx!.drainWaitUntil();
       expect(bgSettled).toBe(true);
     });
@@ -789,10 +746,8 @@ describe('Empirical Adversarial Stress Suite: UniversalWebContext & Fetch Runner
 
       const fetch = createUniversalFetchHandler(app);
 
-      // Lowercase get with query parameters and hash fragment
       await fetch(new Request('http://localhost/api/test?foo=bar&baz=1#fragment', { method: 'get' }));
 
-      // Custom patch method with encoded parameters
       await fetch(new Request('http://localhost/api/resource?filter=%20special%20', { method: 'patch' }));
 
       expect(captured).toHaveLength(2);

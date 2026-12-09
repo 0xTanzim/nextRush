@@ -1,24 +1,3 @@
-/**
- * E2E Conformance Suite - Tier 1: Feature Coverage
- *
- * Requirements Tested:
- * - Feature A: Multi-Prefix Router Mounting (app.route(prefixes, router))
- *   * Dual prefix mounting (['/api', '/v1'])
- *   * Multiple prefix mounting (['/a', '/b', '/c'])
- *   * Multi-method routing (GET, POST, PUT, DELETE, PATCH)
- *   * Parameter extraction (:id) across prefixes
- *   * Sub-router middleware chain across prefixes
- *   * Nested multi-prefix router mounting
- *
- * - Feature B: Universal app.fetch Invocation Ergonomics
- *   * Standard 1-arg invocation: (request)
- *   * Cloudflare Workers 3-arg invocation: (request, env, ctx) with ctx.env and ctx.waitUntil
- *   * Vercel Edge 2-arg invocation: (request, ctx) with ctx.waitUntil
- *   * Bun 2-arg invocation: (request, server) with server.requestIP
- *   * Deno 2-arg invocation: (request, info) with info.remoteAddr
- *   * Instance-bound property destructuring safety ({ fetch } = app)
- */
-
 import { describe, expect, it } from 'vitest';
 import { createApp } from '@nextrush/core';
 import { Router } from '@nextrush/router';
@@ -43,12 +22,10 @@ describe('Tier 1: Feature Coverage', () => {
 
       app.route(['/api', '/v1'], subRouter);
 
-      // Verify prefix 1: /api/users
       const resApi = await unwrapResponse(app.fetch(createRequest('/api/users')));
       expect(resApi.status).toBe(200);
       expect(resApi.json()).toEqual({ users: ['alice', 'bob'] });
 
-      // Verify prefix 2: /v1/users
       const resV1 = await unwrapResponse(app.fetch(createRequest('/v1/users')));
       expect(resV1.status).toBe(200);
       expect(resV1.json()).toEqual({ users: ['alice', 'bob'] });
@@ -127,10 +104,8 @@ describe('Tier 1: Feature Coverage', () => {
 
       leafRouter.get('/metrics', (ctx) => ctx.json({ status: 'ok', active: true }));
 
-      // Mount leafRouter on adminRouter under dual prefixes
       adminRouter.mount(['/admin', '/internal'], leafRouter);
 
-      // Mount adminRouter on app under dual prefixes
       app.route(['/api', '/v1'], adminRouter);
 
       const validPaths = [
@@ -213,7 +188,6 @@ describe('Tier 1: Feature Coverage', () => {
       expect(res.json()).toEqual({ secret: 'cf-secret-xyz', kvVal: 'value_for_hello' });
       expect(ctx.scheduledPromises.length).toBe(1);
 
-      // Await the scheduled promise in the mock execution context
       await Promise.all(ctx.scheduledPromises);
       expect(backgroundExecuted).toBe(true);
     });
@@ -278,7 +252,6 @@ describe('Tier 1: Feature Coverage', () => {
       const app = createUniversalApp();
       app.get('/destructured', (ctx) => ctx.json({ success: true }));
 
-      // Destructure fetch directly (standard export default { fetch: app.fetch } pattern)
       const { fetch } = app;
       const res = await unwrapResponse(fetch(createRequest('/destructured')));
 

@@ -1,10 +1,3 @@
-/**
- * @nextrush/express-bridge — proxy branch-coverage tests
- *
- * Exercises every overlay/pass-through/ad-hoc branch of the four-bucket
- * request and response proxies so the package holds its 90% coverage gate.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import type { Context } from '@nextrush/types';
 import { createRequestProxy } from '../request-proxy';
@@ -123,6 +116,13 @@ describe('request proxy branch coverage', () => {
     const req = createRequestProxy(c, reqTarget()) as Record<string, unknown>;
     req.cookies = { b: '2' };
     expect(c.state.cookies).toEqual({ b: '2' });
+  });
+
+  it('overlay cookies falls back to ctx.cookies.all() when state.cookies is unset', () => {
+    const c = ctx();
+    c.cookies = { all: () => ({ sid: 'xyz' }) } as never;
+    const req = createRequestProxy(c, reqTarget()) as Record<string, unknown>;
+    expect(req.cookies).toEqual({ sid: 'xyz' });
   });
 
   it('has returns true for overlay, target, and state keys', () => {

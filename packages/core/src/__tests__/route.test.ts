@@ -1,9 +1,3 @@
-/**
- * @nextrush/core - app.route() Tests
- *
- * Tests for the modular router mounting API (`app.route`)
- */
-
 import type { Middleware } from '@nextrush/types';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Application, Routable } from '../application';

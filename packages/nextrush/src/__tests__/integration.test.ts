@@ -1,17 +1,3 @@
-/**
- * NextRush v3 Integration Tests
- *
- * Comprehensive integration tests verifying the full stack:
- * - Core Application + Router
- * - Middleware chain composition
- * - Body parsing + Routing + Response
- * - Security middleware (CORS, Helmet)
- * - Error handling across the stack
- * - State propagation through middleware
- *
- * @packageDocumentation
- */
-
 import type {
     BodySource,
     Context,
@@ -35,10 +21,6 @@ import {
 } from '@nextrush/core';
 import { createRouter, Router } from '@nextrush/router';
 
-// ============================================================================
-// Test Utilities - Mock Context Factory
-// ============================================================================
-
 interface MockContextOptions {
   method?: string;
   path?: string;
@@ -50,9 +32,6 @@ interface MockContextOptions {
   ip?: string;
 }
 
-/**
- * Create a mock BodySource for testing
- */
 function createMockBodySource(body: unknown): BodySource {
   let consumed = false;
 
@@ -87,10 +66,6 @@ function createMockBodySource(body: unknown): BodySource {
   };
 }
 
-/**
- * Create a comprehensive mock Context for testing
- * Implements the full Context interface from @nextrush/types
- */
 function createMockContext(options: MockContextOptions = {}): Context {
   const {
     method = 'GET',
@@ -115,8 +90,6 @@ function createMockContext(options: MockContextOptions = {}): Context {
     res: {} as never,
   };
 
-  // Inert cookies capability — the tests here never touch cookies; the real
-  // context carries UNINITIALIZED_COOKIES until the `cookies()` middleware runs.
   const mockCookies: CookieCapability = {
     get: () => undefined,
     set: () => {},
@@ -127,7 +100,6 @@ function createMockContext(options: MockContextOptions = {}): Context {
   };
 
   const ctx: Context = {
-    // Request - Read-only
     method: method.toUpperCase() as Context['method'],
     url,
     path: pathValue,
@@ -136,12 +108,10 @@ function createMockContext(options: MockContextOptions = {}): Context {
     ip,
     cookies: mockCookies,
 
-    // Request body
     body,
     readBody: async <T = unknown>() => body as T,
     params,
 
-    // Response
     get status() {
       return responseStatus;
     },
@@ -168,7 +138,6 @@ function createMockContext(options: MockContextOptions = {}): Context {
       responseHeaders['location'] = redirectUrl;
     }),
 
-    // Error helpers
     throw: vi.fn((status: number, message?: string): never => {
       const error = new HttpError(status, message ?? 'Error');
       throw error;
@@ -181,7 +150,6 @@ function createMockContext(options: MockContextOptions = {}): Context {
       }
     }),
 
-    // Header helpers
     set: vi.fn((field: string, value: string | number) => {
       responseHeaders[field.toLowerCase()] = String(value);
     }),
@@ -190,20 +158,16 @@ function createMockContext(options: MockContextOptions = {}): Context {
       return headers[field.toLowerCase()];
     }),
 
-    // Middleware
     next: vi.fn(async () => {
       if (nextFn) {
         await nextFn();
       }
     }),
 
-    // State
     state: {} as ContextState,
 
-    // Response state
     responded: false,
 
-    // Raw access
     raw: mockRaw,
     runtime: 'node' as Runtime,
     platform: undefined,
@@ -215,12 +179,10 @@ function createMockContext(options: MockContextOptions = {}): Context {
     ndjson: async () => {},
   };
 
-  // Add ability to set nextFn for testing
   (ctx as MockableContext)._setNextFn = (fn: () => Promise<void>) => {
     nextFn = fn;
   };
 
-  // Add ability to read response for assertions
   (ctx as MockableContext)._getResponseBody = () => responseBody;
   (ctx as MockableContext)._getResponseHeaders = () => responseHeaders;
 
@@ -232,10 +194,6 @@ interface MockableContext extends Context {
   _getResponseBody: () => unknown;
   _getResponseHeaders: () => Record<string, string>;
 }
-
-// ============================================================================
-// Core + Router Integration Tests
-// ============================================================================
 
 describe('Core + Router Integration', () => {
   let app: Application;
@@ -256,7 +214,6 @@ describe('Core + Router Integration', () => {
 
       const ctx = createMockContext({ method: 'GET', path: '/users' });
 
-      // Simulate router matching and handler execution
       const match = router.match('GET', '/users');
       expect(match).not.toBeNull();
       expect(match?.handler).toBeDefined();
@@ -318,7 +275,6 @@ describe('Core + Router Integration', () => {
 
       const match = router.match('GET', '/users/1/posts/42');
       expect(match).not.toBeNull();
-      // Router preserves original param name case
       expect(match?.params).toEqual({ userId: '1', postId: '42' });
     });
 
@@ -389,10 +345,6 @@ describe('Core + Router Integration', () => {
   });
 });
 
-// ============================================================================
-// Middleware Chain Tests
-// ============================================================================
-
 describe('Middleware Chain Composition', () => {
   it('should execute middleware in order', async () => {
     const order: number[] = [];
@@ -445,7 +397,7 @@ describe('Middleware Chain Composition', () => {
       if (!ctx.get('authorization')) {
         ctx.status = 401;
         ctx.json({ error: 'Unauthorized' });
-        return; // Short-circuit - don't call next()
+        return;
       }
       await next();
       order.push('auth-end');
@@ -458,7 +410,6 @@ describe('Middleware Chain Composition', () => {
 
     const composed = compose([authMiddleware, handlerMiddleware]);
 
-    // Test without authorization
     const ctx1 = createMockContext();
     await composed(ctx1);
 
@@ -466,10 +417,8 @@ describe('Middleware Chain Composition', () => {
     expect(ctx1.status).toBe(401);
     expect(ctx1.json).toHaveBeenCalledWith({ error: 'Unauthorized' });
 
-    // Reset order
     order.length = 0;
 
-    // Test with authorization
     const ctx2 = createMockContext({ headers: { authorization: 'Bearer token' } });
     await composed(ctx2);
 
@@ -540,10 +489,6 @@ describe('Middleware Chain Composition', () => {
     expect(ctx.json).toHaveBeenCalledWith({ error: 'Something went wrong' });
   });
 });
-
-// ============================================================================
-// Application Integration Tests
-// ============================================================================
 
 describe('Application Integration', () => {
   let app: Application;
@@ -684,23 +629,17 @@ describe('Application Integration', () => {
   });
 });
 
-// ============================================================================
-// Full Stack Integration Tests
-// ============================================================================
-
 describe('Full Stack Integration', () => {
   it('should handle complete request/response cycle', async () => {
     const app = createApp();
     const router = createRouter();
 
-    // Logging middleware
     const logMiddleware: Middleware = async (ctx, next) => {
       ctx.state.startTime = Date.now();
       await next();
       ctx.state.duration = Date.now() - (ctx.state.startTime as number);
     };
 
-    // Auth middleware
     const authMiddleware: Middleware = async (ctx, next) => {
       const token = ctx.get('authorization');
       if (token === 'Bearer valid-token') {
@@ -709,7 +648,6 @@ describe('Full Stack Integration', () => {
       await next();
     };
 
-    // Routes
     router.get('/api/users', (ctx) => {
       const user = ctx.state.user as { id: number; role: string } | undefined;
       if (!user) {
@@ -730,10 +668,8 @@ describe('Full Stack Integration', () => {
 
     const callback = app.callback();
 
-    // Test unauthenticated request
     const ctx1 = createMockContext({ method: 'GET', path: '/api/users' });
 
-    // Manually simulate router matching since we're testing app.callback()
     const match1 = router.match('GET', '/api/users');
     if (match1) {
       ctx1.params = match1.params;
@@ -744,7 +680,6 @@ describe('Full Stack Integration', () => {
     expect(ctx1.status).toBe(401);
     expect(ctx1.json).toHaveBeenCalledWith({ error: 'Unauthorized' });
 
-    // Test authenticated request
     const ctx2 = createMockContext({
       method: 'GET',
       path: '/api/users',
@@ -766,10 +701,7 @@ describe('Full Stack Integration', () => {
     const app = createApp();
     const router = createRouter();
 
-    // Simulated body parser middleware
     const bodyParserMiddleware: Middleware = async (_ctx, next) => {
-      // In real scenario, body is parsed from ctx.bodySource
-      // For this test, body is already set in mock
       await next();
     };
 
@@ -797,11 +729,10 @@ describe('Full Stack Integration', () => {
 
     const callback = app.callback();
 
-    // Test invalid body
     const ctx1 = createMockContext({
       method: 'POST',
       path: '/api/users',
-      body: { name: 'Alice' }, // Missing email
+      body: { name: 'Alice' },
     });
 
     await callback(ctx1);
@@ -809,7 +740,6 @@ describe('Full Stack Integration', () => {
     expect(ctx1.status).toBe(400);
     expect(ctx1.json).toHaveBeenCalledWith({ error: 'Name and email are required' });
 
-    // Test valid body
     const ctx2 = createMockContext({
       method: 'POST',
       path: '/api/users',
@@ -833,7 +763,6 @@ describe('Full Stack Integration', () => {
     const app = createApp();
     const router = createRouter();
 
-    // In-memory store for testing
     const store = new Map<string, { id: string; name: string }>();
 
     router.get('/items', (ctx) => {
@@ -888,7 +817,6 @@ describe('Full Stack Integration', () => {
     app.use(router.routes());
     const callback = app.callback();
 
-    // CREATE
     const createCtx = createMockContext({
       method: 'POST',
       path: '/items',
@@ -897,13 +825,11 @@ describe('Full Stack Integration', () => {
     await callback(createCtx);
     expect(createCtx.status).toBe(201);
 
-    // Get the created item id from the mock
     const createCall = (createCtx.json as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
       | { item: { id: string } }
       | undefined;
     const itemId = createCall?.item.id ?? '';
 
-    // READ
     const readCtx = createMockContext({
       method: 'GET',
       path: `/items/${itemId}`,
@@ -914,7 +840,6 @@ describe('Full Stack Integration', () => {
       item: { id: itemId, name: 'Test Item' },
     });
 
-    // UPDATE
     const updateCtx = createMockContext({
       method: 'PUT',
       path: `/items/${itemId}`,
@@ -926,7 +851,6 @@ describe('Full Stack Integration', () => {
       item: { id: itemId, name: 'Updated Item' },
     });
 
-    // DELETE
     const deleteCtx = createMockContext({
       method: 'DELETE',
       path: `/items/${itemId}`,
@@ -935,7 +859,6 @@ describe('Full Stack Integration', () => {
     await callback(deleteCtx);
     expect(deleteCtx.status).toBe(204);
 
-    // Verify deleted
     const verifyCtx = createMockContext({
       method: 'GET',
       path: `/items/${itemId}`,
@@ -945,10 +868,6 @@ describe('Full Stack Integration', () => {
     expect(verifyCtx.status).toBe(404);
   });
 });
-
-// ============================================================================
-// Error Handling Integration Tests
-// ============================================================================
 
 describe('Error Handling Integration', () => {
   it('should handle HttpError through the stack', async () => {
@@ -1011,7 +930,6 @@ describe('Error Handling Integration', () => {
 
     const callback = app.callback();
 
-    // Invalid email
     const ctx1 = createMockContext({ body: { email: 'invalid' } });
     await callback(ctx1);
 
@@ -1021,7 +939,6 @@ describe('Error Handling Integration', () => {
       message: 'Invalid email format',
     });
 
-    // Valid email
     const ctx2 = createMockContext({ body: { email: 'test@example.com' } });
     await callback(ctx2);
 
@@ -1038,14 +955,11 @@ describe('Error Handling Integration', () => {
     const callback = app.callback();
     const ctx = createMockContext();
 
-    // Suppress console.error during test
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     await callback(ctx);
 
     expect(ctx.status).toBe(500);
-    // Unified error shape (audit C-1): coded body, but the internal message
-    // ("Database connection failed") is never exposed in production.
     expect(ctx.json).toHaveBeenCalledWith(
       expect.objectContaining({
         message: 'Internal Server Error',
@@ -1059,10 +973,6 @@ describe('Error Handling Integration', () => {
     consoleSpy.mockRestore();
   });
 });
-
-// ============================================================================
-// State Management Tests
-// ============================================================================
 
 describe('State Management', () => {
   it('should isolate state between requests', async () => {
@@ -1127,10 +1037,6 @@ describe('State Management', () => {
   });
 });
 
-// ============================================================================
-// Response Methods Tests
-// ============================================================================
-
 describe('Response Methods Integration', () => {
   it('should set correct content-type for json()', async () => {
     const app = createApp();
@@ -1182,10 +1088,6 @@ describe('Response Methods Integration', () => {
   });
 });
 
-// ============================================================================
-// Concurrent Request Handling Tests
-// ============================================================================
-
 describe('Concurrent Request Handling', () => {
   it('should handle multiple concurrent requests', async () => {
     const app = createApp();
@@ -1206,10 +1108,8 @@ describe('Concurrent Request Handling', () => {
     const slowCtx = createMockContext({ path: '/slow' });
     const fastCtx = createMockContext({ path: '/fast' });
 
-    // Start both requests concurrently
     await Promise.all([callback(slowCtx), callback(fastCtx)]);
 
-    // Both should complete successfully
     expect(slowCtx.json).toHaveBeenCalled();
     expect(fastCtx.json).toHaveBeenCalled();
   });

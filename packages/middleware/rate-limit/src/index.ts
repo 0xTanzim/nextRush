@@ -1,64 +1,7 @@
-/**
- * @nextrush/rate-limit
- *
- * Production-grade rate limiting middleware with multiple algorithms.
- *
- * Features:
- * - 3 algorithms: Token Bucket (default), Sliding Window, Fixed Window
- * - Tiered rate limits (anonymous, authenticated, premium)
- * - Shared IP handling (proxies, corporate NAT)
- * - IETF-compliant headers
- * - CIDR notation for whitelist/blacklist
- * - Zero dependencies
- *
- * @example Simple usage
- * ```typescript
- * import { rateLimit } from '@nextrush/rate-limit';
- *
- * // Zero-config (100 req/min per IP)
- * app.use(rateLimit());
- *
- * // Custom limits
- * app.use(rateLimit({ max: 1000, window: '15m' }));
- * ```
- *
- * @example Algorithm choice
- * ```typescript
- * // Token bucket (allows bursts)
- * app.use(rateLimit({ algorithm: 'token-bucket', max: 100, window: '1m' }));
- *
- * // Sliding window (strict, accurate)
- * app.use(rateLimit({ algorithm: 'sliding-window', max: 100, window: '1m' }));
- *
- * // Fixed window (simple, lightweight)
- * app.use(rateLimit({ algorithm: 'fixed-window', max: 100, window: '1m' }));
- * ```
- *
- * @example Tiered limits
- * ```typescript
- * app.use(tieredRateLimit({
- *   tiers: {
- *     anonymous: { max: 60, window: '1m' },
- *     authenticated: { max: 1000, window: '1m' },
- *     premium: { max: 10000, window: '1m' }
- *   },
- *   tierResolver: (ctx) => ctx.state.user?.tier || 'anonymous'
- * }));
- * ```
- *
- * @example CIDR whitelist
- * ```typescript
- * app.use(rateLimit({
- *   whitelist: ['192.168.0.0/16', '10.0.0.0/8', '127.0.0.1'],
- * }));
- * ```
- *
- * @packageDocumentation
- */
-
-import type { Context, Middleware } from '@nextrush/types';
+import { RESOLVED_PROMISE, type Context, type Middleware, type Next } from '@nextrush/types';
 import { getAlgorithm } from './algorithms';
 import {
+  CIDR_MAX_IPV4,
   DEFAULT_ALGORITHM,
   DEFAULT_BLACKLIST_MULTIPLIER,
   DEFAULT_CLEANUP_INTERVAL,
@@ -69,7 +12,7 @@ import {
   DEFAULT_WINDOW,
   INFO_CACHE_MAX,
 } from './constants';
-import { createMemoryStore } from './stores';
+import { createMemoryStore, MemoryStore } from './stores';
 import type {
   RateLimitInfo,
   RateLimitMiddleware,
@@ -85,6 +28,15 @@ import {
   parseWindow,
   setRateLimitHeaders,
 } from './utils';
+import { createRateLimitHeaderWriter } from './utils/headers';
+import {
+  expandIpv6,
+  ipv4ToInt,
+  isIpv4IntInCidr,
+  isIpv6InCompiledCidr,
+  isValidIpv4,
+  isValidIpv6,
+} from './utils/key-generator';
 import { validateOptions, validateTieredOptions } from './validation';
 
 export type {
@@ -155,23 +107,51 @@ export {
   validateTieredOptions,
 } from './validation';
 
-type CompiledListEntry =
-  | { type: 'cidr'; ip: string; prefix: number }
-  | { type: 'exact'; ip: string };
+type CompiledCidr4 = { network: number; mask: number };
+type CompiledCidr6 = { groups: number[]; prefix: number };
+interface CompiledIpList {
+  exact: Set<string>;
+  cidr4: CompiledCidr4[];
+  cidr6: CompiledCidr6[];
+}
 
-/**
- * Check if IP is in a precompiled list (parsed once at construction time)
- */
-function isIpInCompiledList(ip: string, list: CompiledListEntry[]): boolean {
-  const normalized = normalizeIp(ip);
-
-  return list.some((entry) => {
-    if (entry.type === 'exact') {
-      return entry.ip === normalized;
+function compileIpList(entries: string[] | undefined): CompiledIpList | undefined {
+  if (!entries || entries.length === 0) return undefined;
+  const exact = new Set<string>();
+  const cidr4: CompiledCidr4[] = [];
+  const cidr6: CompiledCidr6[] = [];
+  for (const entry of entries) {
+    const cidr = parseCidr(entry);
+    if (cidr) {
+      if (isValidIpv4(cidr.ip)) {
+        const mask = cidr.prefix === 0 ? 0 : (~0 << (CIDR_MAX_IPV4 - cidr.prefix)) >>> 0;
+        cidr4.push({ network: (ipv4ToInt(cidr.ip) & mask) >>> 0, mask });
+      } else if (isValidIpv6(cidr.ip)) {
+        cidr6.push({ groups: expandIpv6(cidr.ip), prefix: cidr.prefix });
+      }
+    } else {
+      exact.add(normalizeIp(entry));
     }
-    // CIDR match - use isIpInList for the actual CIDR comparison
-    return isIpInList(normalized, [`${entry.ip}/${entry.prefix}`]);
-  });
+  }
+  return { exact, cidr4, cidr6 };
+}
+
+function isNormalizedIpInCompiledList(normalized: string, list: CompiledIpList): boolean {
+  if (list.exact.has(normalized)) return true;
+  if (list.cidr4.length > 0 && isValidIpv4(normalized)) {
+    const ipInt = ipv4ToInt(normalized);
+    for (let i = 0; i < list.cidr4.length; i++) {
+      const c = list.cidr4[i]!;
+      if (isIpv4IntInCidr(ipInt, c.network, c.mask)) return true;
+    }
+  }
+  if (list.cidr6.length > 0 && isValidIpv6(normalized)) {
+    for (let i = 0; i < list.cidr6.length; i++) {
+      const c = list.cidr6[i]!;
+      if (isIpv6InCompiledCidr(normalized, c.groups, c.prefix)) return true;
+    }
+  }
+  return false;
 }
 
 const DEFAULT_OPTIONS: Required<
@@ -240,14 +220,13 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
       disableCleanup: config.disableCleanup,
     });
 
-  // N10 / F-07 wiring: when the caller passes `app` and did not supply their
-  // own store, register the default MemoryStore's cleanup interval via
-  // app.onClose so app.close() deterministically clears it (RFC-022 §7.3).
-  // A caller-supplied store's lifecycle stays the caller's responsibility.
+  // When the caller passes `app` without a custom store, register the default
+  // MemoryStore's cleanup interval on app.onClose so app.close() clears it.
   if (options.app && usingDefaultStore) {
     options.app.onClose(() => store.shutdown?.());
   }
 
+  const hasCustomKeyGen = config.keyGenerator !== undefined;
   const keyGenerator =
     config.keyGenerator ??
     ((ctx: Context) => defaultKeyGenerator(ctx));
@@ -262,83 +241,155 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
 
   const handler = config.handler ?? defaultHandler;
 
-  // RL-P2-03: Precompile whitelist/blacklist at construction time
-  const compiledWhitelist = config.whitelist?.map((entry) => {
-    const cidr = parseCidr(entry);
-    return cidr
-      ? { type: 'cidr' as const, ...cidr }
-      : { type: 'exact' as const, ip: normalizeIp(entry) };
+  const compiledWhitelist = compileIpList(config.whitelist);
+  const compiledBlacklist = compileIpList(config.blacklist);
+  const hasIpLists = compiledWhitelist !== undefined || compiledBlacklist !== undefined;
+  const blacklistedLimit = Math.floor(config.max * config.blacklistMultiplier);
+
+  const writeHeaders = createRateLimitHeaderWriter({
+    standardHeaders: config.standardHeaders,
+    legacyHeaders: config.legacyHeaders,
+    includeRetryAfter: config.includeRetryAfter,
+    draftIetfHeaders: config.draftIetfHeaders,
+    windowMs,
+    defaultLimit: config.max,
   });
-  const compiledBlacklist = config.blacklist?.map((entry) => {
-    const cidr = parseCidr(entry);
-    return cidr
-      ? { type: 'cidr' as const, ...cidr }
-      : { type: 'exact' as const, ip: normalizeIp(entry) };
-  });
 
-  let infoCache = new Map<string, RateLimitInfo>();
+  const INFO_GEN_MAX = Math.max(1, INFO_CACHE_MAX >> 1);
+  let currInfoCache = new Map<string, RateLimitInfo>();
+  let prevInfoCache = new Map<string, RateLimitInfo>();
 
-  const middleware: Middleware = async (ctx: Context) => {
-    if (config.skip && (await config.skip(ctx))) {
-      return ctx.next();
+  const IP_CACHE_MAX = 1024;
+  interface CachedIpMeta {
+    key: string;
+    whitelisted: boolean;
+    effectiveLimit: number;
+  }
+  let currIpCache = new Map<string, CachedIpMeta>();
+  let prevIpCache = new Map<string, CachedIpMeta>();
+
+  function resolveIpMeta(rawIp: string): CachedIpMeta {
+    let hit = currIpCache.get(rawIp) ?? prevIpCache.get(rawIp);
+    if (hit !== undefined) return hit;
+
+    const normalized = normalizeIp(rawIp);
+    const whitelisted =
+      compiledWhitelist !== undefined && isNormalizedIpInCompiledList(normalized, compiledWhitelist);
+    const effectiveLimit =
+      !whitelisted &&
+      compiledBlacklist !== undefined &&
+      isNormalizedIpInCompiledList(normalized, compiledBlacklist)
+        ? blacklistedLimit
+        : config.max;
+    hit = {
+      key: `${DEFAULT_KEY_PREFIX}${normalized}`,
+      whitelisted,
+      effectiveLimit,
+    };
+    if (currIpCache.size >= IP_CACHE_MAX) {
+      prevIpCache = currIpCache;
+      currIpCache = new Map<string, CachedIpMeta>();
     }
+    currIpCache.set(rawIp, hit);
+    return hit;
+  }
 
-    const clientIp = normalizeIp(ctx.ip || '127.0.0.1');
+  const syncCandidate = algorithm as {
+    consumeSync?: (
+      key: string,
+      limit: number,
+      windowMs: number,
+      store: MemoryStore,
+      burstLimit?: number
+    ) => RateLimitInfo;
+  };
+  const syncConsume =
+    store instanceof MemoryStore && typeof syncCandidate.consumeSync === 'function'
+      ? syncCandidate.consumeSync.bind(algorithm)
+      : undefined;
 
-    if (compiledWhitelist && isIpInCompiledList(clientIp, compiledWhitelist)) {
-      return ctx.next();
+  function finishRateLimit(
+    ctx: Context,
+    key: string,
+    info: RateLimitInfo,
+    next?: Next
+  ): Promise<void> {
+    if (currInfoCache.size >= INFO_GEN_MAX) {
+      prevInfoCache = currInfoCache;
+      currInfoCache = new Map<string, RateLimitInfo>();
     }
+    currInfoCache.set(key, info);
 
-    const key = await keyGenerator(ctx);
-
-    let effectiveLimit = config.max;
-    if (compiledBlacklist && isIpInCompiledList(clientIp, compiledBlacklist)) {
-      effectiveLimit = Math.floor(config.max * config.blacklistMultiplier);
-    }
-
-    const info = await algorithm.consume(key, effectiveLimit, windowMs, store, config.burstLimit);
-
-    // RL-P1-03: Cap infoCache to prevent unbounded memory growth
-    if (infoCache.size >= INFO_CACHE_MAX) {
-      const firstKey = infoCache.keys().next().value;
-      if (firstKey !== undefined) infoCache.delete(firstKey);
-    }
-    infoCache.set(key, info);
-
-    setRateLimitHeaders(ctx, info, {
-      standardHeaders: config.standardHeaders,
-      legacyHeaders: config.legacyHeaders,
-      includeRetryAfter: config.includeRetryAfter,
-      draftIetfHeaders: config.draftIetfHeaders,
-      windowMs,
-    });
+    writeHeaders(ctx, info.limit, info.remaining, info.resetTime, info.resetIn, info.allowed);
 
     if (!info.allowed) {
       if (config.onRateLimited) {
-        await config.onRateLimited(ctx, info);
+        return Promise.resolve(config.onRateLimited(ctx, info)).then(() => handler(ctx, info));
       }
-      await handler(ctx, info);
-      return;
+      return Promise.resolve(handler(ctx, info));
     }
 
-    return ctx.next();
+    return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
+  }
+
+  async function continueAsync(ctx: Context, next?: Next): Promise<void> {
+    if (config.skip && (await config.skip(ctx))) {
+      return next ? next() : ctx.next();
+    }
+
+    const rawIp = ctx.ip || '127.0.0.1';
+    const meta = hasIpLists || !hasCustomKeyGen ? resolveIpMeta(rawIp) : undefined;
+
+    if (meta?.whitelisted) {
+      return next ? next() : ctx.next();
+    }
+
+    const key = hasCustomKeyGen ? await keyGenerator(ctx) : meta!.key;
+    const effectiveLimit = meta !== undefined ? meta.effectiveLimit : config.max;
+
+    const info = syncConsume
+      ? syncConsume(key, effectiveLimit, windowMs, store as MemoryStore, config.burstLimit)
+      : await algorithm.consume(key, effectiveLimit, windowMs, store, config.burstLimit);
+
+    return finishRateLimit(ctx, key, info, next);
+  }
+
+  const middleware: Middleware = (ctx: Context, next?: Next): Promise<void> => {
+    if (config.skip !== undefined || hasCustomKeyGen || syncConsume === undefined) {
+      return continueAsync(ctx, next);
+    }
+
+    const meta = resolveIpMeta(ctx.ip || '127.0.0.1');
+    if (meta.whitelisted) {
+      return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
+    }
+
+    const info = syncConsume(
+      meta.key,
+      meta.effectiveLimit,
+      windowMs,
+      store as MemoryStore,
+      config.burstLimit
+    );
+    return finishRateLimit(ctx, meta.key, info, next);
   };
 
   const rateLimitMiddleware = middleware as RateLimitMiddleware;
 
   rateLimitMiddleware.reset = async (targetKey: string): Promise<void> => {
-    // RL-P1-04: Fixed-window stores entries under `${key}:${windowStart}`, not just `key`
+    // Fixed-window stores entries under `${key}:${windowStart}`, not just `key`.
     if (algorithm.name === 'fixed-window') {
       const now = Date.now();
       const windowStart = Math.floor(now / windowMs) * windowMs;
       await store.reset(`${targetKey}:${windowStart}`);
     }
     await store.reset(targetKey);
-    infoCache.delete(targetKey);
+    currInfoCache.delete(targetKey);
+    prevInfoCache.delete(targetKey);
   };
 
   rateLimitMiddleware.getInfo = async (key: string): Promise<RateLimitInfo | null> => {
-    const cached = infoCache.get(key);
+    const cached = currInfoCache.get(key) ?? prevInfoCache.get(key);
     if (cached) return cached;
 
     if (algorithm.peek) {
@@ -351,7 +402,10 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
     if (store.shutdown) {
       await store.shutdown();
     }
-    infoCache.clear();
+    currInfoCache.clear();
+    prevInfoCache.clear();
+    currIpCache.clear();
+    prevIpCache.clear();
   };
 
   return rateLimitMiddleware;
@@ -480,7 +534,6 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
   const rateLimitMiddleware = middleware as RateLimitMiddleware;
 
   rateLimitMiddleware.reset = async (key: string): Promise<void> => {
-    // RL-P1-05: Deduplicate stores - shared stores should only be called once
     const uniqueStores = new Set(tierStores.values());
     for (const store of uniqueStores) {
       await store.reset(key);
@@ -492,7 +545,6 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
   };
 
   rateLimitMiddleware.shutdown = async (): Promise<void> => {
-    // RL-P1-05: Deduplicate stores - shared stores should only be shut down once
     const uniqueStores = new Set(tierStores.values());
     const shutdownPromises = [...uniqueStores]
       .filter((s) => typeof s.shutdown === 'function')

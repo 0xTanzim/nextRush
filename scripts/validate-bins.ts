@@ -141,7 +141,6 @@ async function validateOnePackage(pkgJsonPath: string): Promise<string[]> {
       continue;
     }
 
-    // Basic sanity: JS bins should be executable via shebang.
     if (absolute.endsWith('.js')) {
       const firstLine = (await readFile(absolute, 'utf8')).split('\n')[0] ?? '';
       if (!firstLine.startsWith('#!')) {

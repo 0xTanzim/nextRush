@@ -23,7 +23,6 @@
  * @module @nextrush/adapter-conformance
  */
 
-// Driver contract (implement this for your adapter)
 export type {
   ConformanceDriver,
   Configure,
@@ -31,10 +30,10 @@ export type {
   DispatchResult,
 } from './drivers/types';
 
-// The reusable suite (run these against your driver)
 export {
   defineConformanceSuite,
   defineCookieConformance,
+  defineObservabilityConformance,
   defineRequestConformance,
   defineResponseConformance,
   defineRuntimeConformance,
@@ -57,7 +56,6 @@ export {
 } from './scenario';
 export type { RuntimeFidelity, Transport } from './drivers/types';
 
-// The built-in drivers + certification matrix (for reference/inspection)
 export { drivers } from './drivers';
 export { buildConformanceApp } from './drivers/app-shape';
 export {
@@ -71,7 +69,6 @@ export {
   type Support,
 } from './certification';
 
-// Security-boundaries harness (tasks 2.1-2.2) and conformance tier (task 8.8)
 export {
   CLIENT_IP_FIXTURES,
   DOT_SEGMENT_PATHS,

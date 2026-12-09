@@ -1,7 +1,3 @@
-/**
- * @nextrush/express-bridge — cookie serializer tests
- */
-
 import { describe, expect, it } from 'vitest';
 import { serializeCookie } from '../cookie-serialize';
 import { UnsupportedExpressApiError } from '../errors';

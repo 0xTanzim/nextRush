@@ -1,22 +1,3 @@
-/**
- * @nextrush/router - reused walk-frame pool safety (`reduce-router-match-allocations`)
- *
- * `matchNodeIndexed`'s `WalkFrame[]` stack and `matchRoute`'s `bindNames`/
- * `bindValues` arrays are pooled per-router-instance to avoid a fresh
- * allocation on every call (F-02). Pinned here, per the new `router`
- * capability requirement ("Reused internal walk state is never shared across
- * concurrent in-flight matches"): pooling must never let one match observe or
- * corrupt another's in-progress walk, and the walk must stay fully
- * synchronous end-to-end for that guarantee to hold.
- *
- * `match-safety.test.ts`'s existing "concurrency isolation (D10)" describe
- * block already proves the returned `params` object is never shared across
- * matches — that stays true unchanged by this pool, since `params` is still
- * materialized fresh via `Object.create(null)` regardless of pooling. This
- * file adds the pool-specific contract the existing suite doesn't cover:
- * sequential reuse safety and synchronous-only execution.
- */
-
 import type { RouteHandler } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createRouter } from '../router';
@@ -95,8 +76,6 @@ describe('reused walk state — the walk never suspends mid-frame', () => {
       sawMicrotask = true;
     });
     const result = router.match('GET', path);
-    // If the walk had suspended on a promise, the queued microtask above
-    // would have had a chance to run before match() returned.
     expect(sawMicrotask).toBe(false);
     expect(result).not.toBeNull();
   });

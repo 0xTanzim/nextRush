@@ -268,7 +268,7 @@ There is no app-scoped mutable state beyond the closed-over, immutable-after-con
 // The full configuration surface (types.ts). Every field has a security-conscious default.
 interface CorsOptions {
   origin?: boolean | string | string[] | RegExp | OriginValidator; // default: false
-  methods?: string | string[];               // default: 'GET,HEAD,PUT,PATCH,POST,DELETE'
+  methods?: string | string[];               // default: 'GET,HEAD,PUT,PATCH,POST,DELETE,QUERY'
   allowedHeaders?: string | string[];         // default: intersects the requested headers against a conservative allowlist (SEC-10)
   exposedHeaders?: string | string[];         // default: none sent
   credentials?: boolean;                      // default: false
@@ -418,7 +418,7 @@ Before changing this package, confirm:
 ## References & see also
 
 - **README (how to use it):** [`./README.md`](./README.md)
-- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)
+- **ADR:** [`ADR-0005 — package tiers & sealed surface`](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)
 - **Security boundary reference:** `.kiro/steering/project-rules.instructions.md` §4 (CORS never defaults to wildcard in production — confirmed above: `origin` defaults to `false`, and `'*'`+`credentials` is a hard error)
 - **Documentation site:** [nextRush docs](https://0xtanzim.github.io/nextRush/docs)
 - **Repository:** [`packages/middleware/cors`](https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/cors)

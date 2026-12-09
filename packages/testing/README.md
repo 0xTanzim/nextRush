@@ -15,7 +15,7 @@
 | **Package type** | Tooling |
 | **Status** | Stable |
 | **Included in `nextrush`?** | No -- standalone install (dev dependency) |
-| **Support tier** | Public -- stable (sealed public API) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
+| **Support tier** | Public -- stable (sealed public API) -- see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md) |
 | **Maintenance** | Active |
 | **Runtime** | Node.js (test runner) -- exercises the same `@nextrush/core`/`@nextrush/class` code path apps run on any adapter |
 | **Requires** | Node `>=22` * ESM-only * TypeScript `>=5.x` |
@@ -23,7 +23,9 @@
 
 ## Highlights
 
-- Peer-depends on `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`, `@nextrush/types`, and `reflect-metadata` -- not zero-dependency
+- Zero runtime dependencies (`vitest` and `reflect-metadata` are NOT required; works in any ESM test runner)
+- Supports flat `ModuleProviderInput` (`{ provide, useValue | useClass | useFactory, inject?, scope? }`) and typed `createToken<T>()` tokens
+- Peer-depends on `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`, `@nextrush/types`
 - ESM-only, fully typed, zero `any`
 - Each `.compile()` call produces a brand-new container and router -- no shared singletons across tests
 
@@ -32,13 +34,13 @@
 Testing a `@Controller` class the honest way means either booting a real HTTP server per test (slow, port conflicts, teardown bugs) or hand-rolling a fake `Context` and manually resolving the DI graph -- a construction that drifts from how `registerControllers` actually wires things in production the moment either one changes. Neither approach gives a clean way to swap one `@Service` for a fake without also faking everything around it.
 
 ```ts
-// TODAY, without this package -- the manual construction that drifts from production wiring:
+// Manually constructing a container + router + app:
 const container = createContainer();
 container.register(UserService, { useClass: UserService });
 const router = new Router();
 const app = new Application({ router, container });
-await registerControllers(app, { source: new MemorySource([UserController]), container });
-// ...then hand-build a fake Context object to invoke the matched route handler.
+registerControllers(app, [UserController], { container });
+// ...then manually build Web Request objects and parse responses.
 ```
 
 ## When to use
@@ -81,6 +83,7 @@ class UserService {
 
 @Controller('/users')
 class UserController {
+  static readonly inject = [UserService] as const;
   constructor(private users: UserService) {}
 
   @Get('/:id')
@@ -216,7 +219,7 @@ ref1.get<UserService>(UserService) !== ref2.get<UserService>(UserService); // tr
 
 | Option | Type | Required | Default | Security-sensitive | Description |
 | ------ | ---- | -------- | ------- | ------------------- | ----------- |
-| `controllers` | `Function[]` | No | `[]` | -- | `@Controller` classes registered through `MemorySource` |
+| `controllers` | `Function[]` | No | `[]` | -- | `@Controller` classes passed directly to `registerControllers` |
 | `providers` | `ModuleProvider[]` | No | `[]` | -- | Bare classes or `{ provide, useClass \| useValue \| useFactory, inject?, scope? }` configs, same shape `@Module` accepts |
 
 ## Compatibility
@@ -237,7 +240,7 @@ ref1.get<UserService>(UserService) !== ref2.get<UserService>(UserService); // tr
 | Bun / Deno / Edge | Not applicable | This package is a test harness, not an app runtime target; test the code your app runs on those runtimes through the normal cross-adapter conformance suite instead |
 
 **Integration**
-- **Peer dependencies:** `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`, `@nextrush/types`, `reflect-metadata`
+- **Peer dependencies:** `@nextrush/core`, `@nextrush/router`, `@nextrush/di`, `@nextrush/class`, `@nextrush/types`
 - **Works with:** any test runner that can `await` a Promise (Vitest, in this repo's own test suite)
 - **Incompatible with:** none
 

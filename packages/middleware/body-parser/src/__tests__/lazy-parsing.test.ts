@@ -1,15 +1,3 @@
-/**
- * @nextrush/body-parser - Lazy parsing (RFC-047)
- *
- * Pins the contract that justifies the option: an unread request performs no
- * read, no parse, no depth walk and no `verify`; an explicit `readBody()` does
- * the eager path's work exactly once and caches both success and failure.
- *
- * The mock context delegates `readBody()` through the same {@link BODY_READER}
- * slot the real contexts use, so these tests fail if the install protocol and
- * the accessor disagree.
- */
-
 import { BODY_READER, type BodyReaderCarrier } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -84,7 +72,6 @@ function createContext(
   return ctx;
 }
 
-/** Read `ctx.body` and return whatever it throws, or the value. */
 function readBodyProperty(ctx: TestContext): { value?: unknown; error?: unknown } {
   try {
     return { value: ctx.body };
@@ -362,7 +349,6 @@ describe('lazy mode — writes and reads agree on one body', () => {
     const ctx = createContext(source, { contentType: JSON_TYPE });
     await bodyParser({ lazy: true })(ctx as never, async () => {});
 
-    // A validation coercion or any other middleware write.
     ctx.body = { coerced: true };
 
     await expect(ctx.readBody()).resolves.toEqual({ coerced: true });
@@ -407,7 +393,6 @@ describe('lazy mode — writes and reads agree on one body', () => {
     ctx.body = { written: true };
     release();
 
-    // The caller that already awaited gets its read; the later state is the write.
     await expect(pending).resolves.toEqual({ a: 1 });
     expect(ctx.body).toEqual({ written: true });
     await expect(ctx.readBody()).resolves.toEqual({ written: true });
@@ -426,8 +411,6 @@ describe('lazy mode — writes and reads agree on one body', () => {
   });
 
   it('maps a body that only exceeds the limit while streaming to the eager 413', async () => {
-    // No Content-Length: the source discovers the size mid-read, exactly as the
-    // adapter's incremental limit does.
     const source = {
       async buffer() {
         const error = new Error('body too large');

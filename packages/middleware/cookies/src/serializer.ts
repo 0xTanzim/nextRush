@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import { COOKIE_PREFIXES, DEFAULT_COOKIE_OPTIONS, MAX_COOKIE_SIZE } from './constants.js';
+import { COOKIE_PREFIXES, MAX_COOKIE_SIZE } from './constants.js';
 import type { CookieOptions, SameSiteValue } from './types.js';
 import {
   isValidCookieName,
@@ -16,9 +16,20 @@ import {
   validateCookiePrefix,
 } from './validation.js';
 
-// ============================================================================
-// Cookie Serialization
-// ============================================================================
+// Exact unescaped ASCII set for ECMAScript encodeURIComponent: A-Z a-z 0-9 - _ . ! ~ * ' ( )
+const URI_UNESCAPED = new Uint8Array(128);
+for (let c = 48; c <= 57; c++) URI_UNESCAPED[c] = 1;
+for (let c = 65; c <= 90; c++) URI_UNESCAPED[c] = 1;
+for (let c = 97; c <= 122; c++) URI_UNESCAPED[c] = 1;
+for (const ch of "-_.!~*'()") URI_UNESCAPED[ch.charCodeAt(0)] = 1;
+
+function needsUriEncode(val: string): boolean {
+  for (let i = 0; i < val.length; i++) {
+    const code = val.charCodeAt(i);
+    if (code >= 128 || URI_UNESCAPED[code] === 0) return true;
+  }
+  return false;
+}
 
 /**
  * Serialize a cookie to Set-Cookie header format.
@@ -50,10 +61,11 @@ import {
  * ```
  */
 export function serializeCookie(name: string, value: string, options: CookieOptions = {}): string {
-  // Merge with secure defaults
-  const opts = { ...DEFAULT_COOKIE_OPTIONS, ...options };
+  const httpOnly = options.httpOnly ?? true;
+  const sameSite = options.sameSite ?? 'lax';
+  const path = options.path ?? '/';
+  const secure = options.secure ?? 'auto';
 
-  // Validate cookie name
   if (!isValidCookieName(name)) {
     throw new SecurityError(
       `Invalid cookie name: "${name}". Cookie names must be RFC 6265 tokens.`,
@@ -61,78 +73,64 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
     );
   }
 
-  // Validate prefix requirements
-  validateCookiePrefix(name, opts);
+  // Validate prefix/options against resolved attributes without spreading a new object.
+  const resolvedCheck: CookieOptions =
+    options.secure === secure && options.path === path && options.sameSite === sameSite
+      ? options
+      : { domain: options.domain, path, sameSite, secure };
 
-  // Validate options (domain, path)
-  validateCookieOptions(opts);
+  validateCookiePrefix(name, resolvedCheck);
+  validateCookieOptions(resolvedCheck);
 
-  // Sanitize value (remove CRLF, control characters)
   const sanitizedValue = sanitizeCookieValue(value);
+  const encodedValue = needsUriEncode(sanitizedValue)
+    ? encodeURIComponent(sanitizedValue)
+    : sanitizedValue;
 
-  // Build cookie string
-  const parts: string[] = [];
+  let cookie = `${name}=${encodedValue}`;
 
-  // Name=Value (URL encode value for safety)
-  const encodedValue = encodeURIComponent(sanitizedValue);
-  parts.push(`${name}=${encodedValue}`);
-
-  // Domain
-  if (opts.domain) {
-    parts.push(`Domain=${opts.domain}`);
+  if (options.domain) {
+    cookie += `; Domain=${options.domain}`;
   }
 
-  // Path
-  if (opts.path) {
-    parts.push(`Path=${opts.path}`);
+  if (path) {
+    cookie += `; Path=${path}`;
   }
 
-  // Expires
-  if (opts.expires) {
-    const expiresDate = opts.expires instanceof Date ? opts.expires : new Date(opts.expires);
-    parts.push(`Expires=${expiresDate.toUTCString()}`);
+  if (options.expires) {
+    const expiresDate =
+      options.expires instanceof Date ? options.expires : new Date(options.expires);
+    cookie += `; Expires=${expiresDate.toUTCString()}`;
   }
 
-  // Max-Age
-  if (opts.maxAge !== undefined) {
-    const maxAge = Math.floor(opts.maxAge);
+  if (options.maxAge !== undefined) {
+    const maxAge = Math.floor(options.maxAge);
     if (maxAge < 0) {
       throw new RangeError('maxAge must be a non-negative number');
     }
-    parts.push(`Max-Age=${String(maxAge)}`);
+    cookie += `; Max-Age=${String(maxAge)}`;
   }
 
-  // HttpOnly
-  if (opts.httpOnly) {
-    parts.push('HttpOnly');
+  if (httpOnly) {
+    cookie += '; HttpOnly';
   }
 
-  // Secure
-  if (opts.secure) {
-    parts.push('Secure');
+  if (secure) {
+    cookie += '; Secure';
   }
 
-  // SameSite (checked for presence, not truthiness — `sameSite: false` is a
-  // legitimate value meaning "alias for None" and must not be dropped).
-  if (opts.sameSite !== undefined) {
-    const sameSiteValue = normalizeSameSite(opts.sameSite);
-    parts.push(`SameSite=${sameSiteValue}`);
+  cookie += `; SameSite=${normalizeSameSite(sameSite)}`;
+
+  if (options.priority) {
+    const priority =
+      options.priority.charAt(0).toUpperCase() + options.priority.slice(1).toLowerCase();
+    cookie += `; Priority=${priority}`;
   }
 
-  // Priority (Chrome extension)
-  if (opts.priority) {
-    const priority = opts.priority.charAt(0).toUpperCase() + opts.priority.slice(1).toLowerCase();
-    parts.push(`Priority=${priority}`);
+  if (options.partitioned) {
+    cookie += '; Partitioned';
   }
 
-  // Partitioned (CHIPS)
-  if (opts.partitioned) {
-    parts.push('Partitioned');
-  }
-
-  const cookie = parts.join('; ');
-
-  // Enforce size limit
   if (cookie.length > MAX_COOKIE_SIZE) {
     throw new RangeError(
       `Cookie "${name}" exceeds maximum size of ${String(MAX_COOKIE_SIZE)} bytes (got ${String(cookie.length)})`
@@ -161,13 +159,9 @@ function normalizeSameSite(sameSite: SameSiteValue): string {
     case 'none':
       return 'None';
     default:
-      return 'Lax'; // Safe default
+      return 'Lax';
   }
 }
-
-// ============================================================================
-// Cookie Deletion
-// ============================================================================
 
 /**
  * Create a Set-Cookie header to delete a cookie.
@@ -182,38 +176,45 @@ function normalizeSameSite(sameSite: SameSiteValue): string {
  * // 'session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0'
  * ```
  */
+const EPOCH_UTC_STRING = 'Thu, 01 Jan 1970 00:00:00 GMT';
+
 export function createDeleteCookie(
   name: string,
   options: Pick<CookieOptions, 'domain' | 'path'> = {}
 ): string {
   // Prefixed cookies (__Secure-/__Host-) require Secure — and __Host- also
   // requires Path=/ and no Domain. A deletion cookie must satisfy the same
-  // prefix rules or serializeCookie would reject it (CK-2). Preserve those
-  // constraints instead of forcing secure:false.
-  const isSecurePrefix = name.startsWith(COOKIE_PREFIXES.SECURE);
-  const isHostPrefix = name.startsWith(COOKIE_PREFIXES.HOST);
-  const requiresSecure = isSecurePrefix || isHostPrefix;
-
-  const deleteOptions: CookieOptions = {
-    ...options,
-    expires: new Date(0),
-    maxAge: 0,
-    httpOnly: false, // Deletion matches on name/path/domain, not on HttpOnly
-    secure: requiresSecure,
-    sameSite: undefined,
-  };
-
-  if (isHostPrefix) {
-    deleteOptions.path = '/';
-    deleteOptions.domain = undefined;
+  // prefix rules or serializeCookie would reject it (CK-2).
+  if (!isValidCookieName(name)) {
+    throw new SecurityError(
+      `Invalid cookie name: "${name}". Cookie names must be RFC 6265 tokens.`,
+      'INVALID_COOKIE_NAME'
+    );
   }
 
-  return serializeCookie(name, '', deleteOptions);
-}
+  const isHostPrefix = name.startsWith(COOKIE_PREFIXES.HOST);
+  const requiresSecure = isHostPrefix || name.startsWith(COOKIE_PREFIXES.SECURE);
+  const path = isHostPrefix ? '/' : (options.path ?? '/');
+  const domain = isHostPrefix ? undefined : options.domain;
 
-// ============================================================================
-// Prefix Cookie Helpers
-// ============================================================================
+  const checkOpts: CookieOptions = { domain, path, secure: requiresSecure };
+  validateCookiePrefix(name, checkOpts);
+  validateCookieOptions(checkOpts);
+
+  let cookie = `${name}=`;
+  if (domain) cookie += `; Domain=${domain}`;
+  if (path) cookie += `; Path=${path}`;
+  cookie += `; Expires=${EPOCH_UTC_STRING}; Max-Age=0`;
+  if (requiresSecure) cookie += '; Secure';
+
+  if (cookie.length > MAX_COOKIE_SIZE) {
+    throw new RangeError(
+      `Cookie "${name}" exceeds maximum size of ${String(MAX_COOKIE_SIZE)} bytes (got ${String(cookie.length)})`
+    );
+  }
+
+  return cookie;
+}
 
 /**
  * Create a __Secure- prefixed cookie.

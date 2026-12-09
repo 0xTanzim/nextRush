@@ -4,14 +4,11 @@
 !/results/
 !/results/baseline/
 
-# The latest published run is committed so the website dashboard has a stable source.
-!/results/2026-07-31T18-15-15/
-!/results/2026-07-31T18-15-15/**
 /wrk/.generated/
 node_modules/
 
 # Stray profiler output from manual `scripts/profile.js` invocations.
 /scripts/results/
 
-# dev-check scratch (bundles, profiles, last-run.json)
-/scripts/dev-check/.out/
+# dev-check state (last-run.<rt>.json)
+/suites/dev-check/.out/

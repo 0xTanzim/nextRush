@@ -18,11 +18,6 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-/**
- * Icons referenced by `icon` in Reference capability-folder meta.json files. Only the
- * icons actually used are imported (not the whole set) to keep the server bundle small.
- * An `icon` value with no entry here renders no icon rather than leaking its name as text.
- */
 const REFERENCE_ICONS: Record<string, LucideIcon> = {
   Boxes,
   Inbox,
@@ -37,7 +32,6 @@ const REFERENCE_ICONS: Record<string, LucideIcon> = {
   Wrench,
 };
 
-// See https://fumadocs.dev/docs/headless/source-api for more info
 export const source = loader({
   baseUrl: '/docs',
   source: docs.toFumadocsSource(),
@@ -62,7 +56,7 @@ function sanitizeLLMMarkdown(markdown: string): string {
   const segments = markdown.split(/(```[\s\S]*?```)/g);
 
   const sanitized = segments.map((segment, index) => {
-    // Keep code fences untouched
+
     if (index % 2 === 1 && segment.startsWith('```')) {
       return segment;
     }

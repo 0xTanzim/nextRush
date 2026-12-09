@@ -1,14 +1,3 @@
-/**
- * @nextrush/dev - Build-time decorator-metadata preflight tests
- *
- * `nextrush build` must fail fast when a project's tsconfig has a mismatched
- * decorator-metadata configuration (one of `experimentalDecorators` /
- * `emitDecoratorMetadata` set without the other), instead of silently
- * shipping a metadata-broken artifact. Decorator-free and correctly
- * configured projects must be unaffected (regression guards).
- *
- */
-
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,9 +15,6 @@ describe('nextrush build — decorator-metadata preflight', () => {
     mkdirSync(join(fixtureDir, 'src'), { recursive: true });
     writeFileSync(join(fixtureDir, 'src', 'index.ts'), 'export const noop = () => {};\n');
 
-    // `process.chdir` is unavailable under vitest's worker-thread pool, so the
-    // fixture cwd is injected via `getCwd()` instead — same real-fs approach,
-    // just without relying on process-global cwd mutation.
     vi.spyOn(runtime, 'getCwd').mockReturnValue(fixtureDir);
 
     exitSpy = vi.spyOn(runtime, 'exitProcess').mockImplementation(() => {
@@ -39,8 +25,6 @@ describe('nextrush build — decorator-metadata preflight', () => {
       errorLines.push(String(message));
     });
 
-    // Stub the actual compilation step — this suite tests the preflight gate,
-    // not the SWC pipeline itself.
     vi.spyOn(buildSteps, 'buildWithSwc').mockResolvedValue(undefined);
   });
 
@@ -56,15 +40,24 @@ describe('nextrush build — decorator-metadata preflight', () => {
     );
   }
 
-  it('fails the build with remediation text when experimentalDecorators is true but emitDecoratorMetadata is missing', async () => {
+  it('allows experimentalDecorators: true without emitDecoratorMetadata (NextRush v4.2 AST / static inject mode)', async () => {
     writeTsconfig({ experimentalDecorators: true });
+
+    const { build } = await import('../commands/build.js');
+
+    await expect(build()).resolves.toBeUndefined();
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it('fails the build when emitDecoratorMetadata is true without experimentalDecorators', async () => {
+    writeTsconfig({ emitDecoratorMetadata: true });
 
     const { build } = await import('../commands/build.js');
 
     await expect(build()).rejects.toThrow('exit');
 
     expect(exitSpy).toHaveBeenCalledWith(1);
-    expect(errorLines.join('\n')).toContain('emitDecoratorMetadata');
+    expect(errorLines.join('\n')).toContain('experimentalDecorators');
   });
 
   it('completes successfully with no error for a decorator-free project (neither flag set)', async () => {

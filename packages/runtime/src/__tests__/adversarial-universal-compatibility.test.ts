@@ -53,14 +53,12 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
       const CONCURRENCY = 2000;
       const results: (Response | Promise<Response>)[] = new Array(CONCURRENCY);
 
-      // Fire 2,000 requests in rapid succession
       for (let i = 0; i < CONCURRENCY; i++) {
         results[i] = fetch(new Request(`http://localhost/sync/${i}`));
       }
 
       expect(invocationCount).toBe(CONCURRENCY);
 
-      // Verify every single return value is a bare Response without a Promise wrapper
       for (let i = 0; i < CONCURRENCY; i++) {
         const res = results[i];
         expect(res).toBeInstanceOf(Response);
@@ -81,14 +79,12 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
           return;
         }
 
-        // Asynchronous handler
         await Promise.resolve();
         ctx.json({ type: 'async', path: ctx.path });
       }, true);
 
       const fetch = createUniversalFetchHandler(app);
 
-      // Generate interleaved work items
       const operations: { isSync: boolean; path: string }[] = [];
       for (let i = 0; i < SYNC_TOTAL; i++) {
         operations.push({ isSync: true, path: `/sync/${i}` });
@@ -97,7 +93,6 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
         operations.push({ isSync: false, path: `/async/${i}` });
       }
 
-      // Shuffle deterministically
       for (let i = operations.length - 1; i > 0; i--) {
         const j = (i * 31 + 7) % (i + 1);
         const temp = operations[i]!;
@@ -124,7 +119,6 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
       expect(syncResponses).toHaveLength(SYNC_TOTAL);
       expect(asyncPromises).toHaveLength(ASYNC_TOTAL);
 
-      // Settle all async promises
       const asyncResponses = await Promise.all(asyncPromises);
       for (const res of asyncResponses) {
         expect(res.status).toBe(200);
@@ -153,12 +147,10 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
       const fetch = createUniversalFetchHandler(app);
       const res = fetch(new Request('http://localhost/immediate'));
 
-      // Microtask has NOT run yet
       expect(microtaskExecuted).toBe(false);
       expect(res).toBeInstanceOf(Response);
       expect(res.status).toBe(200);
 
-      // Drain microtask
       await Promise.resolve();
       expect(microtaskExecuted).toBe(true);
     });
@@ -179,7 +171,6 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
 
       const res = fetch(new Request('http://localhost/throw-sync'));
 
-      // Should return bare Response synchronously
       expect(res).toBeInstanceOf(Response);
       expect(res instanceof Promise).toBe(false);
       expect(res.status).toBe(500);
@@ -232,7 +223,6 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
           { proxy: 1 }
         );
 
-        // bad cf-connecting-ip must be bypassed, resolving x-forwarded-for
         expect(ctx.ip).toBe('203.0.113.50');
       }
     });
@@ -244,19 +234,15 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
         },
       });
 
-      // Hop 1 (rightmost)
       const ctxHop1 = new UniversalWebContext(req, { KV: {} }, { waitUntil() {} }, { proxy: 1 });
       expect(ctxHop1.ip).toBe('203.0.113.3');
 
-      // Hop 2 (second from right)
       const ctxHop2 = new UniversalWebContext(req, { KV: {} }, { waitUntil() {} }, { proxy: 2 });
       expect(ctxHop2.ip).toBe('198.51.100.2');
 
-      // Hop 3 (third from right)
       const ctxHop3 = new UniversalWebContext(req, { KV: {} }, { waitUntil() {} }, { proxy: 3 });
       expect(ctxHop3.ip).toBe('192.0.2.1');
 
-      // Hop count exceeded (fallback to direct / empty for edge)
       const ctxHop99 = new UniversalWebContext(req, { KV: {} }, { waitUntil() {} }, { proxy: 99 });
       expect(ctxHop99.ip).toBe('');
     });
@@ -295,12 +281,10 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
 
       expect(requestIPSpy).not.toHaveBeenCalled();
 
-      // Read ctx.ip 50 times
       for (let i = 0; i < 50; i++) {
         expect(ctx.ip).toBe('172.16.0.42');
       }
 
-      // Must be called exactly once
       expect(requestIPSpy).toHaveBeenCalledTimes(1);
     });
 
@@ -313,11 +297,9 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
         mockServer
       );
 
-      // First read: requestIP returns null -> ctx.ip is ''
       expect(ctx.ip).toBe('');
       expect(requestIPSpy).toHaveBeenCalledTimes(1);
 
-      // Second read: should read cached '' without calling requestIP again!
       expect(ctx.ip).toBe('');
       expect(requestIPSpy).toHaveBeenCalledTimes(1);
     });
@@ -428,7 +410,6 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
       expect(ctx.ip).toBe('');
       expect(warnSpy).toHaveBeenCalledTimes(1);
 
-      // Repeated read does not duplicate warning
       expect(ctx.ip).toBe('');
       expect(warnSpy).toHaveBeenCalledTimes(1);
 
@@ -436,21 +417,18 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
     });
 
     it('resolves x-forwarded-for and x-real-ip when proxy hop count is configured', () => {
-      // With x-forwarded-for
       const reqForwarded = new Request('http://localhost/standard-proxy', {
         headers: { 'x-forwarded-for': '203.0.113.123' },
       });
       const ctx1 = new UniversalWebContext(reqForwarded, undefined, undefined, { proxy: 1 });
       expect(ctx1.ip).toBe('203.0.113.123');
 
-      // With x-real-ip fallback
       const reqReal = new Request('http://localhost/standard-real', {
         headers: { 'x-real-ip': '203.0.113.234' },
       });
       const ctx2 = new UniversalWebContext(reqReal, undefined, undefined, { proxy: 1 });
       expect(ctx2.ip).toBe('203.0.113.234');
 
-      // No headers with proxy: 1 returns empty direct address
       const reqEmpty = new Request('http://localhost/standard-none');
       const ctx3 = new UniversalWebContext(reqEmpty, undefined, undefined, { proxy: 1 });
       expect(ctx3.ip).toBe('');
@@ -459,7 +437,6 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
 
   describe('UniversalFetchHandler Type Signature Invariants', () => {
     it('verifies createUniversalFetchHandler satisfies UniversalFetchHandler for async and sync routes', async () => {
-      // Async route without sync marker
       const appAsync = createMockApp((ctx) => {
         ctx.json({ ok: true });
       });
@@ -467,22 +444,18 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
       const asyncHandler: UniversalFetchHandler = createUniversalFetchHandler(appAsync);
       expect(typeof asyncHandler).toBe('function');
 
-      // 1 arg
       const r1 = asyncHandler(new Request('http://localhost/1'));
       expect(typeof (r1 as Promise<Response>).then).toBe('function');
       expect((await r1).status).toBe(200);
 
-      // 2 args
       const r2 = asyncHandler(new Request('http://localhost/2'), { waitUntil() {} });
       expect(typeof (r2 as Promise<Response>).then).toBe('function');
       expect((await r2).status).toBe(200);
 
-      // 3 args
       const r3 = asyncHandler(new Request('http://localhost/3'), {}, {});
       expect(typeof (r3 as Promise<Response>).then).toBe('function');
       expect((await r3).status).toBe(200);
 
-      // Sync route with DISPATCH_SETTLED_SYNC marker
       const appSync = createMockApp((ctx) => {
         ctx.json({ ok: true });
         (ctx as unknown as Record<symbol, unknown>)[DISPATCH_SETTLED_SYNC] = true;
@@ -490,7 +463,6 @@ describe('Adversarial Universal Compatibility & Edge Cases', () => {
 
       const syncHandler: UniversalFetchHandler = createUniversalFetchHandler(appSync);
 
-      // Bare Response synchronously
       const s1 = syncHandler(new Request('http://localhost/sync1'));
       expect(s1).toBeInstanceOf(Response);
       expect(s1 instanceof Promise).toBe(false);

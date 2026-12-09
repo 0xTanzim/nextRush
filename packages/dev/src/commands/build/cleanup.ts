@@ -19,7 +19,6 @@ export async function cleanDirectory(dir: string, cwd?: string): Promise<void> {
   const workingDir = cwd ?? getCwd();
   const resolvedDir = path.resolve(workingDir, dir);
 
-  // Guard 1: Refuse special paths early
   if (dir === '.' || dir === '') {
     throw new Error(
       `Refusing to clean special path: ${dir}\n` +
@@ -27,7 +26,6 @@ export async function cleanDirectory(dir: string, cwd?: string): Promise<void> {
     );
   }
 
-  // Guard 2: Refuse to delete cwd itself
   if (path.normalize(resolvedDir) === path.normalize(workingDir)) {
     throw new Error(
       `Refusing to clean cwd: ${resolvedDir}\n` +
@@ -35,7 +33,6 @@ export async function cleanDirectory(dir: string, cwd?: string): Promise<void> {
     );
   }
 
-  // Guard 3: Refuse to delete parent of cwd or outside cwd
   const relative = path.relative(workingDir, resolvedDir);
   if (relative === '' || relative.startsWith('..')) {
     throw new Error(
@@ -45,7 +42,6 @@ export async function cleanDirectory(dir: string, cwd?: string): Promise<void> {
     );
   }
 
-  // Guard 4: All checks passed — safe to delete
   try {
     await fs.rm(resolvedDir, { recursive: true, force: true });
   } catch (err) {

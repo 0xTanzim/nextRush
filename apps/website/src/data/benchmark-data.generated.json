@@ -1,0 +1,902 @@
+{
+  "runMeta": {
+    "runId": "2026-12-08T01-16-22",
+    "timestamp": "2026-12-08T06:13:32.432Z",
+    "tool": "wrk 4.2.0",
+    "node": "v26.12.1",
+    "bun": "v1.4.5",
+    "cpu": "Intel(R) Xeon(R) 6975P-C · 16 logical cores",
+    "profile": "full · 6 runs · 15s · cores 7,15",
+    "timedCells": "1008 × 15s",
+    "connections": "1 · 64 · 256 · 512",
+    "frameworksCount": "6",
+    "scenariosCount": "7",
+    "publishable": false,
+    "note": "NextRush v4, Raw Node.js, Fastify, Hono, and Koa recorded 0 socket timeouts; Express recorded 17 socket timeouts in post-json @ 512 connections.",
+    "frameworkVersions": {
+      "raw-node": "Node v26.12.1",
+      "nextrush-v4": "4.2.0 (workspace)",
+      "nextrush-v4-class": "4.2.0 (workspace)",
+      "fastify": "5.11.2",
+      "hono": "4.13.0",
+      "koa": "3.2.1",
+      "express": "5.2.1",
+      "raw-bun": "Bun v1.4.5",
+      "nextrush-bun": "4.2.0 (workspace)",
+      "hono-bun": "4.13.0",
+      "elysia-bun": "2.0.0-rc.6"
+    }
+  },
+  "frameworks": [
+    {
+      "id": "raw-node",
+      "name": "Raw Node.js",
+      "short": "Raw",
+      "role": "baseline",
+      "color": "#E69F00",
+      "version": "Node v26.12.1"
+    },
+    {
+      "id": "nextrush-v4",
+      "name": "NextRush v4",
+      "short": "NextRush",
+      "role": "target",
+      "color": "#56B4E9",
+      "version": "4.2.0 (workspace)"
+    },
+    {
+      "id": "fastify",
+      "name": "Fastify",
+      "short": "Fastify",
+      "role": "comparison",
+      "color": "#009E73",
+      "version": "5.11.2"
+    },
+    {
+      "id": "hono",
+      "name": "Hono",
+      "short": "Hono",
+      "role": "comparison",
+      "color": "#D55E00",
+      "version": "4.13.0"
+    },
+    {
+      "id": "koa",
+      "name": "Koa",
+      "short": "Koa",
+      "role": "comparison",
+      "color": "#CC79A7",
+      "version": "3.2.1"
+    },
+    {
+      "id": "express",
+      "name": "Express",
+      "short": "Express",
+      "role": "comparison",
+      "color": "#0072B2",
+      "version": "5.2.1"
+    }
+  ],
+  "overallScore": [
+    {
+      "id": "raw-node",
+      "name": "Raw Node.js",
+      "ratio": 1,
+      "lo": 1,
+      "hi": 1,
+      "points": 100,
+      "max": 100,
+      "wins": 17,
+      "avgRank": 1,
+      "rank": 1
+    },
+    {
+      "id": "fastify",
+      "name": "Fastify",
+      "ratio": 0.921,
+      "lo": 0.917,
+      "hi": 0.926,
+      "points": 92.1,
+      "max": 100,
+      "wins": 0,
+      "avgRank": 2.1,
+      "rank": 2
+    },
+    {
+      "id": "nextrush-v4",
+      "name": "NextRush v4",
+      "ratio": 0.893,
+      "lo": 0.89,
+      "hi": 0.897,
+      "points": 89.3,
+      "max": 100,
+      "wins": 0,
+      "avgRank": 2.8,
+      "rank": 3
+    },
+    {
+      "id": "hono",
+      "name": "Hono",
+      "ratio": 0.837,
+      "lo": 0.833,
+      "hi": 0.84,
+      "points": 83.7,
+      "max": 100,
+      "wins": 0,
+      "avgRank": 3.6,
+      "rank": 4
+    },
+    {
+      "id": "koa",
+      "name": "Koa",
+      "ratio": 0.666,
+      "lo": 0.663,
+      "hi": 0.669,
+      "points": 66.6,
+      "max": 100,
+      "wins": 0,
+      "avgRank": 5,
+      "rank": 5
+    },
+    {
+      "id": "express",
+      "name": "Express",
+      "ratio": 0.584,
+      "lo": 0.582,
+      "hi": 0.586,
+      "points": 58.4,
+      "max": 100,
+      "wins": 0,
+      "avgRank": 6,
+      "rank": 6
+    }
+  ],
+  "conns": [
+    1,
+    64,
+    256,
+    512
+  ],
+  "rps256": {
+    "hello-world": [
+      {
+        "id": "raw-node",
+        "rps": 116992,
+        "cv": 0.64,
+        "p50": "2.14ms",
+        "p99": "2.32ms",
+        "rank": 1
+      },
+      {
+        "id": "fastify",
+        "rps": 114012,
+        "cv": 2.04,
+        "p50": "2.20ms",
+        "p99": "2.38ms",
+        "rank": 2
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 108783,
+        "cv": 1.3,
+        "p50": "2.32ms",
+        "p99": "3.10ms",
+        "rank": 3
+      },
+      {
+        "id": "hono",
+        "rps": 106646,
+        "cv": 1.74,
+        "p50": "2.34ms",
+        "p99": "2.62ms",
+        "rank": 4
+      },
+      {
+        "id": "koa",
+        "rps": 82488,
+        "cv": 1.95,
+        "p50": "3.04ms",
+        "p99": "3.25ms",
+        "rank": 5
+      },
+      {
+        "id": "express",
+        "rps": 70149,
+        "cv": 1.24,
+        "p50": "3.57ms",
+        "p99": "4.49ms",
+        "rank": 6
+      }
+    ],
+    "json-serialize": [
+      {
+        "id": "raw-node",
+        "rps": 117353,
+        "cv": 1,
+        "p50": "2.14ms",
+        "p99": "2.34ms",
+        "rank": 1
+      },
+      {
+        "id": "fastify",
+        "rps": 111249,
+        "cv": 1.23,
+        "p50": "2.25ms",
+        "p99": "2.47ms",
+        "rank": 2
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 105365,
+        "cv": 0.96,
+        "p50": "2.40ms",
+        "p99": "3.00ms",
+        "rank": 3
+      },
+      {
+        "id": "hono",
+        "rps": 103443,
+        "cv": 2.39,
+        "p50": "2.42ms",
+        "p99": "2.65ms",
+        "rank": 4
+      },
+      {
+        "id": "koa",
+        "rps": 81741,
+        "cv": 2.7,
+        "p50": "3.07ms",
+        "p99": "3.33ms",
+        "rank": 5
+      },
+      {
+        "id": "express",
+        "rps": 69567,
+        "cv": 1.58,
+        "p50": "3.61ms",
+        "p99": "4.21ms",
+        "rank": 6
+      }
+    ],
+    "route-params": [
+      {
+        "id": "raw-node",
+        "rps": 110766,
+        "cv": 1.22,
+        "p50": "2.26ms",
+        "p99": "2.46ms",
+        "rank": 1
+      },
+      {
+        "id": "fastify",
+        "rps": 105691,
+        "cv": 1.54,
+        "p50": "2.38ms",
+        "p99": "2.60ms",
+        "rank": 2
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 100883,
+        "cv": 1.97,
+        "p50": "2.50ms",
+        "p99": "3.18ms",
+        "rank": 3
+      },
+      {
+        "id": "hono",
+        "rps": 90088,
+        "cv": 2.13,
+        "p50": "2.78ms",
+        "p99": "3.09ms",
+        "rank": 4
+      },
+      {
+        "id": "koa",
+        "rps": 75241,
+        "cv": 1.61,
+        "p50": "3.34ms",
+        "p99": "3.58ms",
+        "rank": 5
+      },
+      {
+        "id": "express",
+        "rps": 64223,
+        "cv": 0.71,
+        "p50": "3.89ms",
+        "p99": "5.65ms",
+        "rank": 6
+      }
+    ],
+    "query-string": [
+      {
+        "id": "raw-node",
+        "rps": 83173,
+        "cv": 1.6,
+        "p50": "3.04ms",
+        "p99": "3.28ms",
+        "rank": 1
+      },
+      {
+        "id": "fastify",
+        "rps": 80893,
+        "cv": 1.58,
+        "p50": "3.10ms",
+        "p99": "3.33ms",
+        "rank": 2
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 77957,
+        "cv": 0.57,
+        "p50": "3.22ms",
+        "p99": "3.93ms",
+        "rank": 3
+      },
+      {
+        "id": "hono",
+        "rps": 76003,
+        "cv": 1.8,
+        "p50": "3.31ms",
+        "p99": "3.56ms",
+        "rank": 4
+      },
+      {
+        "id": "koa",
+        "rps": 61456,
+        "cv": 0.75,
+        "p50": "4.07ms",
+        "p99": "4.42ms",
+        "rank": 5
+      },
+      {
+        "id": "express",
+        "rps": 54840,
+        "cv": 2.46,
+        "p50": "4.53ms",
+        "p99": "5.33ms",
+        "rank": 6
+      }
+    ],
+    "post-json": [
+      {
+        "id": "raw-node",
+        "rps": 81946,
+        "cv": 1.93,
+        "p50": "3.02ms",
+        "p99": "3.40ms",
+        "rank": 1
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 69622,
+        "cv": 1.6,
+        "p50": "3.58ms",
+        "p99": "4.71ms",
+        "rank": 2
+      },
+      {
+        "id": "hono",
+        "rps": 67364,
+        "cv": 1.28,
+        "p50": "3.71ms",
+        "p99": "4.19ms",
+        "rank": 3
+      },
+      {
+        "id": "fastify",
+        "rps": 66825,
+        "cv": 1.44,
+        "p50": "3.74ms",
+        "p99": "4.41ms",
+        "rank": 3
+      },
+      {
+        "id": "koa",
+        "rps": 52683,
+        "cv": 1.33,
+        "p50": "4.75ms",
+        "p99": "5.85ms",
+        "rank": 5
+      },
+      {
+        "id": "express",
+        "rps": 48117,
+        "cv": 1.67,
+        "p50": "5.16ms",
+        "p99": "10.10ms",
+        "rank": 6
+      }
+    ],
+    "middleware-stack": [
+      {
+        "id": "raw-node",
+        "rps": 101113,
+        "cv": 1.39,
+        "p50": "2.50ms",
+        "p99": "2.72ms",
+        "rank": 1
+      },
+      {
+        "id": "fastify",
+        "rps": 94918,
+        "cv": 2.81,
+        "p50": "2.63ms",
+        "p99": "2.87ms",
+        "rank": 2
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 91750,
+        "cv": 1.64,
+        "p50": "2.73ms",
+        "p99": "3.64ms",
+        "rank": 3
+      },
+      {
+        "id": "koa",
+        "rps": 71243,
+        "cv": 1.77,
+        "p50": "3.52ms",
+        "p99": "3.83ms",
+        "rank": 4
+      },
+      {
+        "id": "hono",
+        "rps": 70816,
+        "cv": 1.85,
+        "p50": "3.54ms",
+        "p99": "3.86ms",
+        "rank": 4
+      },
+      {
+        "id": "express",
+        "rps": 61810,
+        "cv": 1.89,
+        "p50": "4.02ms",
+        "p99": "6.26ms",
+        "rank": 6
+      }
+    ],
+    "high-params": [
+      {
+        "id": "raw-node",
+        "rps": 111852,
+        "cv": 1.26,
+        "p50": "2.25ms",
+        "p99": "2.45ms",
+        "rank": 1
+      },
+      {
+        "id": "fastify",
+        "rps": 103680,
+        "cv": 2.53,
+        "p50": "2.44ms",
+        "p99": "2.68ms",
+        "rank": 2
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 100386,
+        "cv": 1.42,
+        "p50": "2.49ms",
+        "p99": "3.39ms",
+        "rank": 3
+      },
+      {
+        "id": "hono",
+        "rps": 82742,
+        "cv": 0.99,
+        "p50": "3.01ms",
+        "p99": "3.27ms",
+        "rank": 4
+      },
+      {
+        "id": "koa",
+        "rps": 71547,
+        "cv": 1.01,
+        "p50": "3.50ms",
+        "p99": "3.76ms",
+        "rank": 5
+      },
+      {
+        "id": "express",
+        "rps": 63082,
+        "cv": 0.75,
+        "p50": "3.97ms",
+        "p99": "4.79ms",
+        "rank": 6
+      }
+    ]
+  },
+  "rps512": {
+    "hello-world": [
+      {
+        "id": "raw-node",
+        "rps": 116308,
+        "cv": 2.08,
+        "p50": "4.37ms",
+        "p99": "76.24ms",
+        "rank": 1
+      },
+      {
+        "id": "fastify",
+        "rps": 113473,
+        "cv": 4.59,
+        "p50": "4.47ms",
+        "p99": "60.08ms",
+        "rank": 1
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 106491,
+        "cv": 1.27,
+        "p50": "4.73ms",
+        "p99": "89.97ms",
+        "rank": 3
+      },
+      {
+        "id": "hono",
+        "rps": 105185,
+        "cv": 1.99,
+        "p50": "4.86ms",
+        "p99": "118.26ms",
+        "rank": 3
+      },
+      {
+        "id": "koa",
+        "rps": 81934,
+        "cv": 2.28,
+        "p50": "6.16ms",
+        "p99": "254.89ms",
+        "rank": 5
+      },
+      {
+        "id": "express",
+        "rps": 70802,
+        "cv": 1.09,
+        "p50": "7.13ms",
+        "p99": "390.05ms",
+        "rank": 6
+      }
+    ],
+    "json-serialize": [
+      {
+        "id": "raw-node",
+        "rps": 114982,
+        "cv": 1.13,
+        "p50": "4.42ms",
+        "p99": "44.69ms",
+        "rank": 1
+      },
+      {
+        "id": "fastify",
+        "rps": 108454,
+        "cv": 2.32,
+        "p50": "4.69ms",
+        "p99": "75.16ms",
+        "rank": 2
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 104921,
+        "cv": 2.11,
+        "p50": "4.83ms",
+        "p99": "112.23ms",
+        "rank": 3
+      },
+      {
+        "id": "hono",
+        "rps": 103230,
+        "cv": 0.84,
+        "p50": "4.94ms",
+        "p99": "84.09ms",
+        "rank": 3
+      },
+      {
+        "id": "koa",
+        "rps": 79938,
+        "cv": 2.96,
+        "p50": "6.38ms",
+        "p99": "222.42ms",
+        "rank": 5
+      },
+      {
+        "id": "express",
+        "rps": 69343,
+        "cv": 0.48,
+        "p50": "7.30ms",
+        "p99": "348.13ms",
+        "rank": 6
+      }
+    ],
+    "route-params": [
+      {
+        "id": "raw-node",
+        "rps": 110743,
+        "cv": 1.08,
+        "p50": "4.57ms",
+        "p99": "102.06ms",
+        "rank": 1
+      },
+      {
+        "id": "fastify",
+        "rps": 106560,
+        "cv": 2.13,
+        "p50": "4.76ms",
+        "p99": "117.57ms",
+        "rank": 2
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 97257,
+        "cv": 0.8,
+        "p50": "5.20ms",
+        "p99": "152.06ms",
+        "rank": 3
+      },
+      {
+        "id": "hono",
+        "rps": 89200,
+        "cv": 1.91,
+        "p50": "5.67ms",
+        "p99": "211.33ms",
+        "rank": 4
+      },
+      {
+        "id": "koa",
+        "rps": 75653,
+        "cv": 1.15,
+        "p50": "6.72ms",
+        "p99": "300.56ms",
+        "rank": 5
+      },
+      {
+        "id": "express",
+        "rps": 64718,
+        "cv": 1.22,
+        "p50": "7.76ms",
+        "p99": "459.06ms",
+        "rank": 6
+      }
+    ],
+    "query-string": [
+      {
+        "id": "raw-node",
+        "rps": 83260,
+        "cv": 1.03,
+        "p50": "6.11ms",
+        "p99": "224.11ms",
+        "rank": 1
+      },
+      {
+        "id": "fastify",
+        "rps": 80527,
+        "cv": 2.27,
+        "p50": "6.31ms",
+        "p99": "271.10ms",
+        "rank": 2
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 76586,
+        "cv": 1.32,
+        "p50": "6.55ms",
+        "p99": "268.15ms",
+        "rank": 3
+      },
+      {
+        "id": "hono",
+        "rps": 76187,
+        "cv": 0.74,
+        "p50": "6.64ms",
+        "p99": "307.11ms",
+        "rank": 3
+      },
+      {
+        "id": "koa",
+        "rps": 62277,
+        "cv": 2.31,
+        "p50": "8.07ms",
+        "p99": "471.67ms",
+        "rank": 5
+      },
+      {
+        "id": "express",
+        "rps": 55040,
+        "cv": 0.88,
+        "p50": "9.15ms",
+        "p99": "631.27ms",
+        "rank": 6
+      }
+    ],
+    "post-json": [
+      {
+        "id": "raw-node",
+        "rps": 82168,
+        "cv": 1.48,
+        "p50": "6.14ms",
+        "p99": "259.75ms",
+        "rank": 1
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 70547,
+        "cv": 1.5,
+        "p50": "7.14ms",
+        "p99": "363.80ms",
+        "rank": 2
+      },
+      {
+        "id": "hono",
+        "rps": 67271,
+        "cv": 1.88,
+        "p50": "7.49ms",
+        "p99": "402.27ms",
+        "rank": 3
+      },
+      {
+        "id": "fastify",
+        "rps": 67096,
+        "cv": 2.04,
+        "p50": "7.58ms",
+        "p99": "444.52ms",
+        "rank": 3
+      },
+      {
+        "id": "koa",
+        "rps": 52587,
+        "cv": 1.58,
+        "p50": "9.61ms",
+        "p99": "665.43ms",
+        "rank": 5
+      },
+      {
+        "id": "express",
+        "rps": 48617,
+        "cv": 1.42,
+        "p50": "10.36ms",
+        "p99": "741.79ms",
+        "rank": 6
+      }
+    ],
+    "middleware-stack": [
+      {
+        "id": "raw-node",
+        "rps": 101047,
+        "cv": 1.74,
+        "p50": "5.05ms",
+        "p99": "90.38ms",
+        "rank": 1
+      },
+      {
+        "id": "fastify",
+        "rps": 95407,
+        "cv": 2.2,
+        "p50": "5.34ms",
+        "p99": "153.56ms",
+        "rank": 2
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 93018,
+        "cv": 1.35,
+        "p50": "5.40ms",
+        "p99": "182.27ms",
+        "rank": 3
+      },
+      {
+        "id": "koa",
+        "rps": 71511,
+        "cv": 1.61,
+        "p50": "7.07ms",
+        "p99": "370.30ms",
+        "rank": 4
+      },
+      {
+        "id": "hono",
+        "rps": 70645,
+        "cv": 1.96,
+        "p50": "7.18ms",
+        "p99": "384.79ms",
+        "rank": 4
+      },
+      {
+        "id": "express",
+        "rps": 62660,
+        "cv": 1.33,
+        "p50": "8.04ms",
+        "p99": "474.76ms",
+        "rank": 6
+      }
+    ],
+    "high-params": [
+      {
+        "id": "raw-node",
+        "rps": 111868,
+        "cv": 1.87,
+        "p50": "4.59ms",
+        "p99": "73.60ms",
+        "rank": 1
+      },
+      {
+        "id": "fastify",
+        "rps": 101073,
+        "cv": 1.39,
+        "p50": "5.03ms",
+        "p99": "149.48ms",
+        "rank": 2
+      },
+      {
+        "id": "nextrush-v4",
+        "rps": 98147,
+        "cv": 1.53,
+        "p50": "5.16ms",
+        "p99": "129.16ms",
+        "rank": 3
+      },
+      {
+        "id": "hono",
+        "rps": 82335,
+        "cv": 0.79,
+        "p50": "6.15ms",
+        "p99": "223.14ms",
+        "rank": 4
+      },
+      {
+        "id": "koa",
+        "rps": 72505,
+        "cv": 1.07,
+        "p50": "7.00ms",
+        "p99": "373.52ms",
+        "rank": 5
+      },
+      {
+        "id": "express",
+        "rps": 65220,
+        "cv": 1.42,
+        "p50": "7.70ms",
+        "p99": "465.45ms",
+        "rank": 6
+      }
+    ]
+  },
+  "scalingHello": {
+    "raw-node": [
+      26619,
+      133643,
+      116992,
+      116308
+    ],
+    "nextrush-v4": [
+      26283,
+      119918,
+      108783,
+      106491
+    ],
+    "fastify": [
+      26287,
+      127294,
+      114012,
+      113473
+    ],
+    "hono": [
+      25883,
+      118028,
+      106646,
+      105185
+    ],
+    "koa": [
+      23931,
+      86271,
+      82488,
+      81934
+    ],
+    "express": [
+      22982,
+      73338,
+      70149,
+      70802
+    ]
+  }
+}

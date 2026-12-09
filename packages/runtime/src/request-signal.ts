@@ -1,20 +1,5 @@
-/**
- * @nextrush/runtime - Request Signal Combiner
- *
- * Shared helper that lets a per-request timeout cooperatively cancel the
- * handler through `ctx.signal` (audit F-08). A web adapter combines the
- * platform `Request.signal` (client disconnect) with an adapter-owned
- * controller (timeout) so a cooperative handler/stream can stop when either
- * fires.
- *
- * @packageDocumentation
- */
-
-/** A combined abort signal plus the handle to fire the adapter-owned side. */
 export interface CombinedAbort {
-  /** The signal to expose as `ctx.signal` — aborts when base OR timeout fires. */
   readonly signal: AbortSignal;
-  /** Abort the adapter-owned side (e.g. on request timeout). Idempotent. */
   abort(reason?: unknown): void;
 }
 

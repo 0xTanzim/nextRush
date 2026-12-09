@@ -1,16 +1,3 @@
-/**
- * @nextrush/runtime - the record's header-map allocation guarantee
- *
- * The common response is a body method's content type and nothing else. That
- * path must not allocate a header map: on a per-request hot path it would be a
- * new allocation for every response that carries only its default
- * `Content-Type`.
- *
- * The check observes the map's constructor directly rather than sampling the
- * heap, so it is deterministic: `HeaderList` is replaced with a counting
- * subclass for this file only, and every behaviour it inherits is the real one.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 
 const constructions = vi.hoisted(() => ({ count: 0 }));

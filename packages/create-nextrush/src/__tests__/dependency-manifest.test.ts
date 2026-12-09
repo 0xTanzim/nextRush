@@ -7,16 +7,6 @@ import { getAllPossiblePackageNames, getDependencies } from '../templates/packag
 import type { ProjectOptions } from '../types.js';
 import { seedAllPackageVersions } from './test-helpers.js';
 
-/**
- * Dependency manifest system.
- *
- * Asserts the scaffolder's dependency model is declarative: the probed package-name set
- * and the generated dependency sets both derive from the dependency manifest, third-party
- * and workspace packages resolve through the same path, and the generated `engines.node`
- * floor + `@types/node` cap derive from a single runtime policy. Generated `package.json`
- * output must be byte-for-byte unchanged by the refactor.
- */
-
 beforeEach(() => {
   seedAllPackageVersions('^3.0.0');
 });
@@ -43,20 +33,13 @@ describe('dependency manifest system', () => {
   describe('package-name set derives from the manifest', () => {
     it('getAllPossiblePackageNames contains every manifest key that resolves via the registry', () => {
       const names = getAllPossiblePackageNames();
-      // Every manifest key with a registry-resolved policy must be probed.
       for (const key of getManifestPackageNames()) {
-        // toolchain-sourced (typescript/vitest/@types/node/dotenv/oxlint) and pinned-literal
-        // (reflect-metadata) entries are resolved by the manifest, never probed — skip.
         if (['typescript', 'vitest', '@types/node', 'dotenv', 'oxlint', 'reflect-metadata'].includes(key)) continue;
         expect(names).toContain(key);
       }
     });
 
     it('adding a manifest key automatically adds it to the probed set (no separate list)', () => {
-      // The manifest is the single source — a new registry-resolved entry must appear in
-      // the probed set without editing getAllPossiblePackageNames. The subset check above
-      // pins the derivation; this test additionally pins that no probed package is unknown
-      // to the manifest or the preset/adapter sets (a manual-list regression would drift).
       const names = getAllPossiblePackageNames();
       const manifestKeys = getManifestPackageNames();
       const known = new Set([
@@ -72,35 +55,28 @@ describe('dependency manifest system', () => {
 
   describe('getDependencies derives from the manifest', () => {
     it('produces the same dependency sets as the previous if-branch model for every combination', () => {
-      // Byte-for-byte output guard: for every {style, runtime, middleware}, the generated
-      // package.json dependencies/devDependencies are IDENTICAL to the pre-refactor model.
-      // The expected sets below encode the documented behavior(framework-composition).
       for (const style of STYLES) {
         for (const runtime of RUNTIMES) {
           for (const middleware of MIDDLEWARE) {
             const deps = getDependencies(createOptions({ style, runtime, middleware }));
 
-            // nextrush always present
             expect(deps.dependencies['nextrush']).toBe('^3.0.0');
 
-            // dotenv for node/bun only — toolchain-sourced (^17.2.0 dev literal)
             if (runtime === 'deno') {
               expect(deps.dependencies['dotenv']).toBeUndefined();
             } else {
               expect(deps.dependencies['dotenv']).toBe('^17.4.2');
             }
 
-            // class/full: reflect-metadata + @nextrush/class
             const isClass = style === 'class-based' || style === 'full';
             if (isClass) {
-              expect(deps.dependencies['reflect-metadata']).toBe('>=0.2.0');
+              expect(deps.dependencies['reflect-metadata']).toBeUndefined();
               expect(deps.dependencies['@nextrush/class']).toBe('^3.0.0');
             } else {
               expect(deps.dependencies['reflect-metadata']).toBeUndefined();
               expect(deps.dependencies['@nextrush/class']).toBeUndefined();
             }
 
-            // devDeps: @nextrush/dev, @nextrush/types, typescript, vitest always; @types/node for node/bun
             expect(deps.devDependencies['@nextrush/dev']).toBe('^3.0.0');
             expect(deps.devDependencies['@nextrush/types']).toBe('^3.0.0');
             expect(deps.devDependencies['typescript']).toBeDefined();
@@ -128,13 +104,9 @@ describe('dependency manifest system', () => {
 
   describe('third-party and workspace packages resolve identically', () => {
     it('dotenv is toolchain-sourced (not probed), and workspace packages fall back per-package', async () => {
-      // dotenv uses the manifest `toolchain` policy — it is NOT probed by the resolver
-      // (no special-case THIRD_PARTY_FALLBACKS map; it single-sources from create-nextrush's
-      // own devDependencies). Workspace packages still fall back per-package offline.
       const names = getAllPossiblePackageNames();
       expect(names).not.toContain('dotenv');
 
-      // Simulate total registry unavailability, then resolve two workspace packages.
       const originalFetch = globalThis.fetch;
       globalThis.fetch = (() => Promise.reject(new Error('network unreachable'))) as unknown as typeof fetch;
       try {
@@ -142,7 +114,6 @@ describe('dependency manifest system', () => {
         const { versions } = await resolveVersions(['nextrush', '@nextrush/dev']);
         expect(versions.get('nextrush')).toBeDefined();
         expect(versions.get('@nextrush/dev')).toBeDefined();
-        // Per-package fallback — never a shared scalar.
         expect(versions.get('@nextrush/dev')).not.toBe(versions.get('nextrush'));
       } finally {
         globalThis.fetch = originalFetch;

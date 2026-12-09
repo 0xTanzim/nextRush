@@ -1,25 +1,11 @@
-/**
- * @nextrush/adapter-edge - Context Tests
- *
- * Tests for EdgeContext using Web API Request/Response.
- * Edge runtimes (Cloudflare Workers, Vercel Edge, Netlify Edge) all use
- * standard Web APIs, so we can test with Node.js/vitest.
- */
-
 import { HttpError } from '@nextrush/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EdgeContext, createEdgeContext, type EdgeExecutionContext } from '../context';
 
-/**
- * Create a mock Web Request
- */
 function createMockRequest(url: string = 'http://localhost/', init?: RequestInit): Request {
   return new Request(url, init);
 }
 
-/**
- * Create a mock execution context (like Cloudflare Workers)
- */
 function createMockExecutionContext(): EdgeExecutionContext {
   return {
     waitUntil: vi.fn(),
@@ -436,7 +422,7 @@ describe('EdgeContext', () => {
 
     it('does not warn by default (isProduction defaults to true — safe/silent unless explicitly told otherwise)', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      ctx = new EdgeContext(request); // no isProduction arg — matches every existing direct-construction call site
+      ctx = new EdgeContext(request);
 
       ctx.waitUntil(Promise.resolve());
 

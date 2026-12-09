@@ -1,15 +1,5 @@
 import type { ReactNode } from 'react';
 
-/**
- * Tutorial-only presentational helpers.
- *
- * DESIGN.md Documentation Mode: content first, calm surfaces, typography before
- * color. These exist to create *learning rhythm* (chapter → goal → change →
- * why → verify) — not marketing chrome. Prefer fewer, stronger markers over
- * stacking borders/cards.
- */
-
-/** Progress strip — once near the top of a multi-part tutorial. */
 export function TutorialProgress({
   title = 'Task API Tutorial',
   part,
@@ -17,7 +7,7 @@ export function TutorialProgress({
   label,
 }: {
   title?: string;
-  /** 1-based current part. 0 = overview. */
+
   part: number;
   total?: number;
   label?: string;
@@ -46,20 +36,15 @@ export function TutorialProgress({
   );
 }
 
-/**
- * Chapter band under a markdown H2 — marks a new phase without stealing the
- * heading (TOC stays driven by ## headings). Typography + left rule + surface;
- * no gradient, no nested cards.
- */
 export function TutorialChapter({
   tagline,
   focus,
 }: {
   part: number;
   total?: number;
-  /** One sentence: why this part matters now. */
+
   tagline: string;
-  /** Short focus chips, e.g. "Request body", "Middleware". */
+
   focus?: string[];
 }) {
   return (
@@ -83,14 +68,6 @@ export function TutorialChapter({
   );
 }
 
-/**
- * Pipeline that highlights the *new* stage and dims only stages not unlocked yet.
- * Prefer this over a full Mermaid flowchart for progressive teaching.
- *
- * - `active` — index of the stage introduced in this part (gets a "New" badge)
- * - `unlocked` — last index the reader has (or will have) after this part
- *   Stages after `unlocked` render dashed/muted so the diagram grows over time.
- */
 export function TutorialPipeline({
   steps,
   active,
@@ -98,9 +75,9 @@ export function TutorialPipeline({
   label,
 }: {
   steps: string[];
-  /** Index of the stage introduced in this part (0-based). */
+
   active?: number;
-  /** Last unlocked index inclusive. Defaults to all unlocked. */
+
   unlocked?: number;
   label?: string;
 }) {
@@ -151,7 +128,6 @@ export function TutorialPipeline({
   );
 }
 
-/** Product-demo style endpoint preview for the finished API. */
 export function ApiDemo({ children }: { children: ReactNode }) {
   return (
     <div className="not-prose my-6 overflow-hidden rounded-xl bg-[var(--color-fd-card)] ring-1 ring-[color-mix(in_srgb,var(--color-fd-border)_75%,transparent)]">
@@ -207,7 +183,6 @@ export function ApiDemoRow({
   );
 }
 
-/** Compact "you'll understand" list at the start of a part. */
 export function LearningGoals({ children }: { children: ReactNode }) {
   return (
     <div className="not-prose my-5">
@@ -232,9 +207,6 @@ export function LearningGoal({ children }: { children: ReactNode }) {
   );
 }
 
-/**
- * Architecture delta after a step — one mental model each side, not full code.
- */
 export function WhatChanged({
   before,
   after,
@@ -277,9 +249,6 @@ export function WhatChanged({
   );
 }
 
-/**
- * Distinct "why this works" band — scannable bullets, not another prose block.
- */
 export function WhyItWorks({
   title = 'Why it works',
   children,
@@ -308,7 +277,6 @@ export function WhyItem({ children }: { children: ReactNode }) {
   );
 }
 
-/** Celebratory part checkpoint with momentum into the next part. */
 export function TutorialCheckpoint({
   title,
   next,
@@ -345,7 +313,6 @@ export function CheckpointItem({ children }: { children: ReactNode }) {
   );
 }
 
-/** Graduation band for the finished project. */
 export function TutorialGraduation({
   title,
   children,
@@ -377,7 +344,6 @@ export function GraduationItem({ children }: { children: ReactNode }) {
   );
 }
 
-/** Elevated reflection questions — differentiates from plain bullets. */
 export function ArchitectChallenge({ children }: { children: ReactNode }) {
   return (
     <div className="not-prose my-6">
@@ -411,7 +377,6 @@ export function ArchitectQuestion({
   );
 }
 
-/** Difficulty-tiered exercise list for "Try it yourself". */
 export function ChallengeList({ children }: { children: ReactNode }) {
   return <div className="not-prose my-5 grid gap-3">{children}</div>;
 }
@@ -422,10 +387,10 @@ export function Challenge({
   time,
   children,
 }: {
-  /** Avoid marketing hedge words banned by docs:verify (e.g. "easy"). */
+
   level: 'Starter' | 'Intermediate' | 'Advanced' | 'Expert';
   title: string;
-  /** Estimated effort, e.g. "~5 min". */
+
   time?: string;
   children?: ReactNode;
 }) {
@@ -461,7 +426,6 @@ export function Challenge({
   );
 }
 
-/** Severity-tagged common mistake — fix is the scannable payoff. */
 export function MistakeList({ children }: { children: ReactNode }) {
   return <div className="not-prose my-5 flex flex-col gap-2">{children}</div>;
 }

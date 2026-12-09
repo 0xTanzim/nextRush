@@ -1,20 +1,6 @@
-/**
- * @nextrush/cookies - Path Attribute Validation
- *
- * Split out of `validation.ts` to keep that file under the file-size
- * ceiling.
- *
- * @packageDocumentation
- */
-
 import { CRLF_CHARS } from './constants.js';
 import type { ValidationResult } from './validation.js';
 
-/**
- * Validate path attribute.
- *
- * @security Prevents CRLF injection and path traversal patterns.
- */
 export function validatePath(path: string): ValidationResult {
   const errors: string[] = [];
 
@@ -37,7 +23,6 @@ export function validatePath(path: string): ValidationResult {
   return { valid: errors.length === 0, errors };
 }
 
-/** Check if a path is valid. */
 export function isValidPath(path: string): boolean {
   if (!path || typeof path !== 'string') {
     return false;

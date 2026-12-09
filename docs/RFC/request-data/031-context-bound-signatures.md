@@ -406,6 +406,6 @@ review remediation.
 
 - `report/security-review.md` — SEC-07.
 - `openspec/changes/harden-security-boundaries/` — proposal, design, specs, tasks.
-- `docs/adr/ADR-0019-context-bound-signatures.md`.
+- `docs/adr/request-data/ADR-0019-context-bound-signatures.md`.
 - `packages/middleware/csrf/src/token.ts` (`buildMessage`) — the construction this RFC reuses.
 - `packages/middleware/cookies/src/signing.ts` — current implementation.

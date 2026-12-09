@@ -1,34 +1,5 @@
-/**
- * @nextrush/runtime - Request Target Derivation
- *
- * A context needs three things out of `request.url`: the path, the query string,
- * and the two concatenated. `new URL()` answers all three — and also *reshapes*
- * the path, because WHATWG parsing resolves `.`/`..` segments including every
- * percent-encoded spelling of one (`%2e`, `.%2e`, `%2e%2e`). Whether a front
- * proxy already did the same before forwarding is exactly what the router's
- * dot-segment rejection exists to detect, and a segment resolved here can never
- * be rejected there.
- *
- * So the derivation is a scan of the target string. For an ordinary target it
- * agrees with `URL` character for character; for a target carrying a dot segment
- * it returns the bytes the client wrote; for a byte `URL` would have
- * percent-encoded it returns that byte, because the target is reported as the
- * platform delivered it rather than reshaped on the way through. It also removes
- * the single largest allocation a Web request used to make before its handler ran.
- *
- * @packageDocumentation
- */
-
-/**
- * The path and query string of a request target, as they arrived.
- */
 export interface RequestTarget {
-  /**
-   * Path portion, including a trailing slash and any dot segment; `/` when the
-   * target carries no path at all.
-   */
   readonly path: string;
-  /** Query string including its leading `?`, or `''` when the target has none. */
   readonly search: string;
 }
 
@@ -38,70 +9,115 @@ const QUERY_MARK = 0x3f; // '?'
 const FRAGMENT_MARK = 0x23; // '#'
 
 /**
- * Derive the path and query string of a request URL without constructing `URL`.
- *
- * @remarks
- * The scan is linear and allocation-free apart from the two returned slices:
- *
- *   - Everything up to `://` is the scheme; without one, the target starts at the
- *     first character (a relative-form target).
- *   - The authority ends at the first `/`, `?` or `#`. A target with no `/` has
- *     the path `/`, which is what `URL` reports for the same input.
- *   - The path ends at the first `?` or `#`; a fragment is never part of the path
- *     or the search, so `#frag` in the middle of a query is dropped the way
- *     `URL.search` drops it.
- *
- * No percent-decoding happens here, and no dot segment is resolved: those bytes
- * are the request's own, and the router is the layer that decides what they mean.
- * Bytes that `URL.pathname`/`URL.search` would re-encode are likewise published
- * as they arrived — the derivation reports the target the platform delivered, it
- * does not reshape it.
- *
- * @param url - The request URL (the `Request.url` string, or a raw target).
- * @returns The path and query string as the client wrote them.
+ * Scratch target slot populated synchronously by {@link parseTargetInto}.
+ * @internal
  */
-export function requestTargetFromUrl(url: string): RequestTarget {
-  const length = url.length;
-  const schemeEnd = url.indexOf(SCHEME_SEPARATOR);
-  const scanFrom = schemeEnd === -1 ? 0 : schemeEnd + SCHEME_SEPARATOR.length;
+export interface ParsedTargetSlot {
+  path: string;
+  url: string;
+}
+
+/** Module-level synchronous out-slot avoiding per-request wrapper allocations. */
+export const TARGET_SLOT: ParsedTargetSlot = { path: '/', url: '/' };
+
+function parseTargetSlow(rawUrl: string): number {
+  const length = rawUrl.length;
+  let scanFrom = 0;
+  const schemeEnd = rawUrl.indexOf(SCHEME_SEPARATOR);
+  if (schemeEnd !== -1) scanFrom = schemeEnd + 3;
 
   let pathStart = -1;
-  let authorityMark = -1;
+  let queryMark = -1;
+  let fragmentMark = -1;
+
   for (let i = scanFrom; i < length; i++) {
-    const code = url.charCodeAt(i);
+    const code = rawUrl.charCodeAt(i);
     if (code === SLASH) {
-      pathStart = i;
-      break;
-    }
-    if (code === QUERY_MARK || code === FRAGMENT_MARK) {
-      authorityMark = i;
+      if (pathStart === -1 && queryMark === -1 && fragmentMark === -1) {
+        pathStart = i;
+      }
+    } else if (code === QUERY_MARK) {
+      if (queryMark === -1) queryMark = i;
+    } else if (code === FRAGMENT_MARK) {
+      fragmentMark = i;
       break;
     }
   }
 
   if (pathStart === -1) {
-    const hasQuery = authorityMark !== -1 && url.charCodeAt(authorityMark) === QUERY_MARK;
-    return { path: '/', search: hasQuery ? url.slice(authorityMark) : '' };
+    TARGET_SLOT.path = '/';
+    if (queryMark !== -1) {
+      const queryEnd = fragmentMark === -1 ? length : fragmentMark;
+      TARGET_SLOT.url = `/${rawUrl.slice(queryMark, queryEnd)}`;
+      return 1;
+    }
+    TARGET_SLOT.url = '/';
+    return -1;
   }
 
-  let pathEnd = length;
-  let queryMark = -1;
-  for (let i = pathStart; i < length; i++) {
-    const code = url.charCodeAt(i);
-    if (code === QUERY_MARK) {
-      pathEnd = i;
-      queryMark = i;
-      break;
-    }
-    if (code === FRAGMENT_MARK) {
-      pathEnd = i;
-      break;
-    }
+  const endLimit = fragmentMark === -1 ? length : fragmentMark;
+  if (queryMark === -1) {
+    const path =
+      pathStart === endLimit - 1
+        ? '/'
+        : pathStart === 0 && fragmentMark === -1
+          ? rawUrl
+          : rawUrl.slice(pathStart, endLimit);
+    TARGET_SLOT.path = path;
+    TARGET_SLOT.url = path;
+    return -1;
   }
 
-  if (queryMark === -1) return { path: url.slice(pathStart, pathEnd), search: '' };
+  TARGET_SLOT.path = rawUrl.slice(pathStart, queryMark);
+  TARGET_SLOT.url = pathStart === 0 && fragmentMark === -1 ? rawUrl : rawUrl.slice(pathStart, endLimit);
+  return queryMark - pathStart;
+}
 
-  const fragmentMark = url.indexOf('#', queryMark);
-  const queryEnd = fragmentMark === -1 ? length : fragmentMark;
-  return { path: url.slice(pathStart, pathEnd), search: url.slice(queryMark, queryEnd) };
+export function parseTargetInto(rawUrl: string): number {
+  const len = rawUrl.length;
+  if (rawUrl.charCodeAt(0) === SLASH && !rawUrl.includes('#', 1)) {
+    const q = rawUrl.indexOf('?', 1);
+    TARGET_SLOT.path = q === -1 ? rawUrl : rawUrl.slice(0, q);
+    TARGET_SLOT.url = rawUrl;
+    return q;
+  }
+  const c4 = len > 7 ? rawUrl.charCodeAt(4) : 0;
+  const scanFrom =
+    c4 === 0x3a && rawUrl.startsWith('http://')
+      ? 7
+      : c4 === 0x73 && rawUrl.startsWith('https://')
+        ? 8
+        : 0;
+  if (scanFrom === 0) return parseTargetSlow(rawUrl);
+
+  const pathStart = rawUrl.indexOf('/', scanFrom);
+  if (pathStart === -1 || rawUrl.includes('#', scanFrom)) return parseTargetSlow(rawUrl);
+  const q = rawUrl.indexOf('?', scanFrom);
+  if (q === -1) {
+    const p = pathStart === len - 1 ? '/' : rawUrl.slice(pathStart);
+    TARGET_SLOT.path = p;
+    TARGET_SLOT.url = p;
+    return -1;
+  }
+  if (q < pathStart) return parseTargetSlow(rawUrl);
+  TARGET_SLOT.path = rawUrl.slice(pathStart, q);
+  TARGET_SLOT.url = rawUrl.slice(pathStart);
+  return q - pathStart;
+}
+
+/**
+ * Derive the path and query string of a request URL without constructing `URL`.
+ */
+export function requestTargetFromUrl(url: string): RequestTarget {
+  const qStart = parseTargetInto(url);
+  return {
+    path: TARGET_SLOT.path,
+    search: qStart === -1 ? '' : TARGET_SLOT.url.slice(qStart),
+  };
+}
+
+/** @internal Read target path+query without allocating a `{ path, search }` pair. */
+export function getTargetUrl(url: string): string {
+  parseTargetInto(url);
+  return TARGET_SLOT.url;
 }

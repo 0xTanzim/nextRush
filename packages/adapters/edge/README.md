@@ -16,7 +16,7 @@
 | **Package type** | Adapter |
 | **Status** | Stable (implementation) -- but see Support tier below |
 | **Included in `nextrush`?** | No -- standalone install |
-| **Support tier** | Internal -- non-`-node` adapter until GA, may change without a major (see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md)) |
+| **Support tier** | Internal -- non-`-node` adapter until GA, may change without a major (see [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md)) |
 | **Maintenance** | Active |
 | **Runtime** | Edge -- any runtime implementing the Fetch API (Cloudflare Workers, Vercel Edge, Netlify Edge) |
 | **Requires** | Node `>=22` for local tooling/build -- ESM-only -- TypeScript `>=5.x` |
@@ -72,7 +72,7 @@ exposes a thin, platform-shaped wrapper per target.
 
 > [!TIP]
 > Still unsure which of `adapter-edge` vs. `adapter-serverless` a given platform needs? See the
-> [full "which package do I install?" table](https://github.com/0xTanzim/nextRush/blob/main/apps/website/content/docs/start/runtime/decision-guide.mdx) --
+> [full "which package do I install?" table](https://github.com/0xTanzim/nextRush/blob/main/apps/website/content/docs/getting-started/runtime/decision-guide.mdx) --
 > one shared answer instead of re-deriving it per package.
 
 ## Installation
@@ -436,7 +436,7 @@ serverless's Tier-1 handlers set explicitly (`'lambda'`, `'gcf'`, `'azure'`), to
 provider.
 
 **Why is this package tier "Internal" instead of "Public"?**
-Per [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0005-package-tiers-sealed-surface-deprecation.md),
+Per [ADR-0005](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md),
 non-`-node` adapters (bun, deno, edge, serverless) stay Internal until each is declared GA;
 `@nextrush/adapter-node` is the only adapter in the Public-core tier today.
 
@@ -475,7 +475,7 @@ Maintaining or contributing to this package? The internal design -- the shared r
 context construction, and the compile-time adapter-contract guards -- is in
 [`ARCHITECTURE.md`](./ARCHITECTURE.md). Design history:
 [RFC-013 (adapter contract)](https://github.com/0xTanzim/nextRush/blob/main/docs/RFC/runtime-adapters/013-adapter-contract.md),
-[ADR-0010 (cross-runtime parity hardening)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/ADR-0010-cross-runtime-parity-hardening.md).
+[ADR-0010 (cross-runtime parity hardening)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/runtime-adapters/ADR-0010-cross-runtime-parity-hardening.md).
 
 ## Resources
 
