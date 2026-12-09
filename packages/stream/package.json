@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/stream",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Runtime-agnostic response streaming (text/SSE/NDJSON) for NextRush \u2014 built for AI/agentic apps",
   "type": "module",
   "main": "./dist/index.js",

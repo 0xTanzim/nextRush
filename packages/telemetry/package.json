@@ -1,6 +1,6 @@
 {
   "name": "@nextrush/telemetry",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Zero-dependency, pure-Web L1 telemetry, low-cardinality metrics, W3C trace context, and timing middleware for NextRush",
   "type": "module",
   "main": "./dist/index.js",

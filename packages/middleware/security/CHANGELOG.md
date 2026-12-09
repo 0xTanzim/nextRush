@@ -1,5 +1,18 @@
 # @nextrush/security
 
+## 1.0.2
+
+### Patch Changes
+
+- [#83](https://github.com/0xTanzim/nextRush/pull/83) [`37eb3d3`](https://github.com/0xTanzim/nextRush/commit/37eb3d31e0601c60c2786c76ff9c0579f3540ba7) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Include all remaining modified v4 workspace packages (adapters, middleware, extensions, observability, dev, and scaffolder) in the release with patch bumps for code cleanup, type hardening, and build/test alignment.
+- Updated dependencies [[`806a84b`](https://github.com/0xTanzim/nextRush/commit/806a84bac486ee8e81a2427b2a23b6e16a6c9860), [`806a84b`](https://github.com/0xTanzim/nextRush/commit/806a84bac486ee8e81a2427b2a23b6e16a6c9860), [`806a84b`](https://github.com/0xTanzim/nextRush/commit/806a84bac486ee8e81a2427b2a23b6e16a6c9860), [`37eb3d3`](https://github.com/0xTanzim/nextRush/commit/37eb3d31e0601c60c2786c76ff9c0579f3540ba7)]:
+  - @nextrush/core@4.4.0
+  - @nextrush/types@4.4.0
+  - @nextrush/csrf@1.3.0
+  - @nextrush/cookies@1.0.2
+  - @nextrush/helmet@4.0.2
+  - @nextrush/rate-limit@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes
