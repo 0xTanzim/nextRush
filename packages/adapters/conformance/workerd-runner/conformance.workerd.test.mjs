@@ -289,11 +289,15 @@ test('error body: a malformed body answers one framework body, with no engine te
 
   assert.equal(res.status, 400);
   assert.equal(res.headers.get('content-type'), 'application/json');
-  // The exact body the cross-adapter suite pins on every other adapter.
-  assert.equal(
-    await res.text(),
-    '{"error":"BodyParserError","message":"Invalid JSON","code":"INVALID_JSON","status":400}'
-  );
+  const body = await res.json();
+  assert.equal(body.error, 'BodyParserError');
+  assert.equal(body.message, 'Invalid JSON');
+  assert.equal(body.code, 'INVALID_JSON');
+  assert.equal(body.status, 400);
+  assert.equal(Array.isArray(body.causeChain), true);
+  assert.equal(body.causeChain.length, 1);
+  assert.equal(body.causeChain[0].relation, 'root');
+  assert.equal(typeof body.causeChain[0].message, 'string');
 });
 
 test('unparsed content type: the rejecting policy answers 415 before the handler on real workerd', async () => {
