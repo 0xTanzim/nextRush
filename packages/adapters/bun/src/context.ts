@@ -86,37 +86,43 @@ export class BunContext extends WebContextBase {
     let closed = false;
     let started = false;
     let sendPromise: Promise<void> | undefined;
-    let pullPromise: Promise<BunDirectController | undefined> | undefined;
-    let resolvePull: ((c: BunDirectController | undefined) => void) | undefined;
+    const pendingChunks: Uint8Array[] = [];
     let resolveFinish: (() => void) | undefined;
     const finishPromise = new Promise<void>((r) => {
       resolveFinish = r;
     });
     let onCancelFn: (() => void) | undefined;
 
-    const ensureStarted = (): Promise<BunDirectController | undefined> | undefined => {
+    const ensureStarted = (): void => {
       if (!started) {
         started = true;
-        pullPromise = new Promise<BunDirectController | undefined>((r) => {
-          resolvePull = r;
-        });
         const rs = new ReadableStream({
           type: 'direct',
           pull(directCtrl: BunDirectController) {
             ctrl = directCtrl;
-            resolvePull?.(directCtrl);
+            while (pendingChunks.length > 0) {
+              directCtrl.write(pendingChunks.shift()!);
+            }
+            if (closed) {
+              try {
+                directCtrl.close();
+              } catch (err) {
+                void err;
+              }
+              resolveFinish?.();
+              return;
+            }
             return finishPromise;
           },
           cancel() {
             closed = true;
-            resolvePull?.(undefined);
+            pendingChunks.length = 0;
             resolveFinish?.();
             onCancelFn?.();
           },
         } as unknown as UnderlyingSource<Uint8Array>);
         sendPromise = this.sendStream(rs);
       }
-      return ctrl !== undefined ? undefined : pullPromise;
     };
 
     const write = (bytes: Uint8Array): Promise<void> => {
@@ -126,20 +132,11 @@ export class BunContext extends WebContextBase {
         return Promise.reject(err);
       }
       if (ctrl === undefined) {
-        const waitPull = ensureStarted();
-        if (waitPull !== undefined) {
-          return waitPull.then((directCtrl) => {
-            if (closed || directCtrl === undefined) {
-              const err = new Error('Cannot write to stream: client has disconnected.');
-              err.name = 'StreamAbortedError';
-              return Promise.reject(err);
-            }
-            const res = directCtrl.write(bytes);
-            return res instanceof Promise ? res.then(() => undefined) : BUN_RESOLVED_VOID;
-          });
-        }
+        ensureStarted();
+        pendingChunks.push(bytes);
+        return BUN_RESOLVED_VOID;
       }
-      const res = ctrl!.write(bytes);
+      const res = ctrl.write(bytes);
       return res instanceof Promise ? res.then(() => undefined) : BUN_RESOLVED_VOID;
     };
 
