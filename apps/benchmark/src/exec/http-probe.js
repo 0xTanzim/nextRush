@@ -17,7 +17,7 @@ function collect(res, resolve) {
   });
 }
 
-function send({ port, path, method, headers, body, timeoutMs, chunked }) {
+function send({ host = '127.0.0.1', port, path, method, headers, body, timeoutMs, chunked }) {
   return new Promise((resolve, reject) => {
     const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
     const settle = (fn) => (value) => {
@@ -25,7 +25,7 @@ function send({ port, path, method, headers, body, timeoutMs, chunked }) {
       fn(value);
     };
     const req = http.request(
-      { hostname: '127.0.0.1', port, path, method, headers, agent, timeout: timeoutMs },
+      { hostname: host, port, path, method, headers, agent, timeout: timeoutMs },
       (res) => collect(res, settle(resolve))
     );
     req.on('error', settle(reject));
@@ -51,17 +51,17 @@ function send({ port, path, method, headers, body, timeoutMs, chunked }) {
   });
 }
 
-export function probeHttp(port, scenario, { timeoutMs = 5000 } = {}) {
+export function probeHttp(port, scenario, { timeoutMs = 5000, host = '127.0.0.1' } = {}) {
   const headers = { ...(scenario.headers || {}) };
   if (scenario.body && headers['Content-Length'] === undefined) {
     headers['Content-Length'] = Buffer.byteLength(scenario.body);
   }
-  return send({ port, path: scenario.path, method: scenario.method, headers, body: scenario.body, timeoutMs, chunked: false });
+  return send({ host, port, path: scenario.path, method: scenario.method, headers, body: scenario.body, timeoutMs, chunked: false });
 }
 
-export function probeChunkedJson(port, path, body, { timeoutMs = 5000 } = {}) {
+export function probeChunkedJson(port, path, body, { timeoutMs = 5000, host = '127.0.0.1' } = {}) {
   const headers = { 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked' };
-  return send({ port, path, method: 'POST', headers, body, timeoutMs, chunked: true });
+  return send({ host, port, path, method: 'POST', headers, body, timeoutMs, chunked: true });
 }
 
 export async function mapConcurrent(items, limit, fn) {

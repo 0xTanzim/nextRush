@@ -20,7 +20,7 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
     Object.freeze({
       setting: 'keepAliveTimeout',
       from: '72000 ms',
-      to: '5000 ms (Node\u2019s own default, used by all six servers)',
+      to: '5000 ms (Node\u2019s own default, used by all Node servers)',
       direction: 'neutral',
       why: 'a 14x deeper idle-socket window is an uncontrolled variable; measured inert under sustained load (native 72 s: 16,953 RPS vs 5 s: 17,347 — inside noise) because sockets are never idle for 5 s while wrk is running',
     }),
@@ -30,13 +30,6 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       to: 'false (noop logger)',
       direction: 'favours',
       why: 'no server in this suite logs per request; with `logger: false` Fastify also skips per-request child-logger creation entirely',
-    }),
-    Object.freeze({
-      setting: 'bodyLimit (large-post route only)',
-      from: '1 MB',
-      to: '5 MB',
-      direction: 'neutral',
-      why: 'the scenario body is ~1.5 MB by design, so every server raises its parser limit for that route rather than riding the boundary of a default',
     }),
   ]),
 
@@ -149,20 +142,49 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
     }),
   ]),
 
+  'nestjs-node': Object.freeze([
+    Object.freeze({
+      setting: 'JSON `Content-Type` value',
+      from: '`application/json; charset=utf-8` (raw-node, fastify, koa, express)',
+      to: '`application/json` (NodeAdapter default, RFC 8259)',
+      direction: 'favours',
+      affectsWire: true,
+      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than raw-node when charset is omitted by @nestjs/platform-node NodeAdapter',
+    }),
+    Object.freeze({
+      setting: 'HTTP adapter & logger',
+      from: 'default ExpressAdapter + Nest logger enabled',
+      to: '`NodeAdapter` (`@nestjs/platform-node`) with `logger: false`',
+      direction: 'favours',
+      why: 'bypasses Express overhead for fair node:http comparison against NextRush Class; no server in this suite logs per request',
+    }),
+  ]),
+
+  'elysia-node': Object.freeze([
+    Object.freeze({
+      setting: 'JSON `Content-Type` value',
+      from: '`application/json; charset=utf-8` (raw-node, fastify, koa, express)',
+      to: '`application/json;charset=utf-8` (elysia default, no space)',
+      direction: 'favours',
+      affectsWire: true,
+      why: 'measured on the wire: 1 fewer response-header byte per JSON response than raw-node; disclosed so the wire-size parity gate has no unexplained difference',
+    }),
+  ]),
+
   'raw-bun': Object.freeze([
     Object.freeze({
       setting: 'Static file resolution, idleTimeout & body limits',
       from: 'n/a — no static middleware exists in bare Bun.serve; Bun default idleTimeout is 10 s and maxRequestBodySize is 128 MB',
-      to: 'exact-match `/static/bench.txt` serving preloaded buffer; `idleTimeout: 5 s`, `maxRequestBodySize: 5 MB` (1 MB check on `/users`)',
+      to: 'exact-match `/static/bench.txt` serving preloaded buffer; `idleTimeout: 5 s`, `maxRequestBodySize: 1 MB` (`MAX_BODY_BYTES`)',
       direction: 'favours',
-      why: 'implements no traversal-safe static resolver so `static-file` is not like-for-like, while matching the 5 s idle-socket window and 1 MB / 5 MB body limits used across the suite',
+      why: 'implements no traversal-safe static resolver so `static-file` is not like-for-like, while matching the 5 s idle-socket window and 1 MB body limit used across the suite',
     }),
     Object.freeze({
       setting: '1 MB body guard on /users',
       from: 'the body-parsing middleware of the framework counts the bytes it reads',
-      to: 'the handler compares the `Content-Length` header with 1 MB; a chunked body without that header is bounded only by `maxRequestBodySize` (5 MB)',
+      to: 'the handler compares the `Content-Length` header with 1 MB; chunked bodies are bounded by `maxRequestBodySize` (1 MB)',
       direction: 'favours',
-      why: 'the guard keeps the 1 MB limit identical for the declared-length requests the benchmark sends at the cost of one header read, which is cheaper than counting streamed bytes; it does not enforce 1 MB on a chunked upload',
+      why: 'the guard keeps the 1 MB limit identical for declared-length requests at the cost of one header read',
     }),
   ]),
 
@@ -173,14 +195,32 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
       to: '`application/json` (this framework\u2019s own default, RFC 8259)',
       direction: 'favours',
       affectsWire: true,
-      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed and the parity gate fails on any other unexplained header-byte difference. A throughput A/B could not resolve its effect: ten alternating raw-node pairs on this shared host ranged from 13k to 46k rps between identical runs',
+      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset. Parity treats the two values as equivalent JSON, so the gap is disclosed and the parity gate fails on any other unexplained header-byte difference.',
     }),
     Object.freeze({
       setting: 'Static file serving, idleTimeout & maxRequestBodySize',
-      from: 'default `maxRequestBodySize` is 1 MB on `@nextrush/adapter-bun`; Bun default `idleTimeout` is 10 s',
-      to: '`idleTimeout: 5 s`, `maxRequestBodySize: 5 MB` globally with `json()` (1 MB) on `/users` and `json({ limit: "5mb" })` on `/large-post`; preloaded static buffer on `/static/bench.txt`',
+      from: 'Bun default `idleTimeout` is 10 s and `maxRequestBodySize` is 128 MB',
+      to: '`idleTimeout: 5 s`, `maxRequestBodySize: 1 MB` (`MAX_BODY_BYTES`); preloaded static buffer on `/static/bench.txt` matching other Bun servers',
       direction: 'neutral',
-      why: 'matches Node’s 5 s idle-socket window and lets `/large-post` send ~1.5 MB while `/users` keeps the 1 MB default limit',
+      why: 'matches Node’s 5 s idle-socket window and 1 MB body limit while keeping Bun static serving apples-to-apples across raw-bun, hono-bun, and elysia-bun',
+    }),
+  ]),
+
+  'nextrush-bun-class': Object.freeze([
+    Object.freeze({
+      setting: 'JSON `Content-Type` value',
+      from: '`application/json; charset=utf-8` (raw-bun) and `application/json;charset=utf-8` (elysia-bun)',
+      to: '`application/json` (this framework\u2019s own default, RFC 8259)',
+      direction: 'favours',
+      affectsWire: true,
+      why: 'measured on the wire: 15 fewer response-header bytes per JSON response than the servers that append the charset',
+    }),
+    Object.freeze({
+      setting: 'Static file serving, idleTimeout & maxRequestBodySize',
+      from: 'Bun default `idleTimeout` is 10 s and `maxRequestBodySize` is 128 MB',
+      to: '`idleTimeout: 5 s`, `maxRequestBodySize: 1 MB` (`MAX_BODY_BYTES`); preloaded static buffer on `/static/bench.txt` matching other Bun servers',
+      direction: 'neutral',
+      why: 'matches Node’s 5 s idle-socket window and 1 MB body limit while keeping Bun static serving apples-to-apples',
     }),
   ]),
 
@@ -196,16 +236,16 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
     Object.freeze({
       setting: 'idleTimeout & body limit',
       from: 'Bun default `idleTimeout` is 10 s and `maxRequestBodySize` is 128 MB',
-      to: '`idleTimeout: 5 s`, `maxRequestBodySize: 5 MB`, and 1 MB guard on `/users` (stock `c.json()` without extra header allocation)',
+      to: '`idleTimeout: 5 s`, `maxRequestBodySize: 1 MB` (`MAX_BODY_BYTES`), and 1 MB guard on `/users` (stock `c.json()` without extra header allocation)',
       direction: 'neutral',
-      why: 'matches the suite’s 5 s idle-socket window and 1 MB / 5 MB body limits while keeping Hono’s native `c.json()` serializer',
+      why: 'matches the suite’s 5 s idle-socket window and 1 MB body limit while keeping Hono’s native `c.json()` serializer',
     }),
     Object.freeze({
       setting: '1 MB body guard on /users',
       from: 'the body-parsing middleware of the framework counts the bytes it reads',
-      to: 'the handler compares the `Content-Length` header with 1 MB; a chunked body without that header is bounded only by `maxRequestBodySize` (5 MB)',
+      to: 'the handler compares the `Content-Length` header with 1 MB; chunked bodies are bounded by `maxRequestBodySize` (1 MB)',
       direction: 'favours',
-      why: 'the guard keeps the 1 MB limit identical for the declared-length requests the benchmark sends at the cost of one header read, which is cheaper than counting streamed bytes; it does not enforce 1 MB on a chunked upload',
+      why: 'the guard keeps the 1 MB limit identical for declared-length requests at the cost of one header read',
     }),
   ]),
 
@@ -221,16 +261,16 @@ export const FRAMEWORK_DEVIATIONS = Object.freeze({
     Object.freeze({
       setting: 'idleTimeout & maxRequestBodySize',
       from: 'Bun default `idleTimeout` is 10 s and `maxRequestBodySize` is 128 MB',
-      to: '`idleTimeout: 5 s`, `maxRequestBodySize: 5 MB` via `serve` options, and 1 MB guard on `/users`',
+      to: '`idleTimeout: 5 s`, `maxRequestBodySize: 1 MB` (`MAX_BODY_BYTES`) via `serve` options, and 1 MB guard on `/users`',
       direction: 'neutral',
       why: 'matches the suite’s 5 s idle-socket window and bounds request buffering comparably to `nextrush-bun`, `hono-bun`, and `raw-bun`',
     }),
     Object.freeze({
       setting: '1 MB body guard on /users',
       from: 'the body-parsing middleware of the framework counts the bytes it reads',
-      to: 'the handler compares the `Content-Length` header with 1 MB; a chunked body without that header is bounded only by `maxRequestBodySize` (5 MB)',
+      to: 'the handler compares the `Content-Length` header with 1 MB; chunked bodies are bounded by `maxRequestBodySize` (1 MB)',
       direction: 'favours',
-      why: 'the guard keeps the 1 MB limit identical for the declared-length requests the benchmark sends at the cost of one header read, which is cheaper than counting streamed bytes; it does not enforce 1 MB on a chunked upload',
+      why: 'the guard keeps the 1 MB limit identical for declared-length requests at the cost of one header read',
     }),
   ]),
 });

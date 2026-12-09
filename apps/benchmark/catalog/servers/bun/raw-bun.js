@@ -6,7 +6,6 @@ import {
   BUN_IDLE_TIMEOUT_S,
   LISTEN_HOST,
   MAX_BODY_BYTES,
-  MAX_LARGE_BODY_BYTES,
 } from '../../constants.js';
 import {
   ERROR_BODY,
@@ -16,12 +15,11 @@ import {
   LARGE_JSON,
   MIDDLEWARE_BODY,
   MIDDLEWARE_HEADERS,
-  SEND_OBJECT_BODY,
-  deepRoute,
+  REALISTIC_MW_HEADERS,
   headersResponse,
-  largePostResponse,
   mwHeaderValue,
   postUserResponse,
+  realisticApiResponse,
   searchResponse,
   userById,
 } from '../_shared/payloads.js';
@@ -44,6 +42,11 @@ const middlewareChain = MIDDLEWARE_HEADERS.map((header) => (headers, next) => {
   return next();
 });
 
+const realisticChain = REALISTIC_MW_HEADERS.map((header) => (headers, next) => {
+  headers[header.name] = mwHeaderValue(header);
+  return next();
+});
+
 function runChain(chain, headers, done) {
   let index = 0;
   const next = () => {
@@ -60,7 +63,7 @@ const server = Bun.serve({
   port: PORT,
   hostname: LISTEN_HOST,
   idleTimeout: BUN_IDLE_TIMEOUT_S,
-  maxRequestBodySize: MAX_LARGE_BODY_BYTES,
+  maxRequestBodySize: MAX_BODY_BYTES,
   async fetch(req) {
     const method = req.method;
     const rawUrl = req.url;
@@ -72,8 +75,6 @@ const server = Bun.serve({
       if (path === '/') return jsonResponse(HELLO_WORLD);
       if (path === '/json') return jsonResponse(JSON_USER);
       if (path === '/large-json') return jsonResponse(LARGE_JSON);
-      if (path === '/send-object') return jsonResponse(SEND_OBJECT_BODY);
-      if (path === '/empty') return new Response(null, { status: 204 });
       if (path === '/headers') {
         return jsonResponse(headersResponse(req.headers.get('x-request-id'), req.headers.get('user-agent')));
       }
@@ -112,10 +113,25 @@ const server = Bun.serve({
           return jsonResponse({ p0: parts[0], p7: parts[7], count: 8 });
         }
       }
-      if (path.startsWith('/api/v1/orgs/')) {
-        const parts = path.slice('/api/v1/orgs/'.length).split('/');
-        if (parts.length === 5 && parts[1] === 'teams' && parts[3] === 'members') {
-          return jsonResponse(deepRoute(parts[0], parts[2], parts[4]));
+      if (path.startsWith('/api/v1/tenants/')) {
+        const parts = path.slice('/api/v1/tenants/'.length).split('/');
+        if (parts.length === 3 && parts[1] === 'orders') {
+          const params = new URLSearchParams(queryStart === -1 ? '' : rawUrl.slice(queryStart + 1));
+          const headers = {};
+          return runChain(realisticChain, headers, () =>
+            jsonResponse(
+              realisticApiResponse(
+                parts[0],
+                parts[2],
+                params.get('include'),
+                params.get('currency'),
+                Boolean(req.headers.get('authorization')),
+                req.headers.get('x-request-id')
+              ),
+              200,
+              headers
+            )
+          );
         }
       }
       return jsonResponse({ error: 'Not Found' }, 404);
@@ -126,16 +142,6 @@ const server = Bun.serve({
       if (len > MAX_BODY_BYTES) return jsonResponse({ error: 'Payload Too Large' }, 413);
       try {
         return jsonResponse(postUserResponse(await req.json()));
-      } catch {
-        return jsonResponse({ error: 'Invalid JSON' }, 400);
-      }
-    }
-
-    if (method === 'POST' && path === '/large-post') {
-      try {
-        const parsed = await req.json();
-        const items = parsed?.items;
-        return jsonResponse(largePostResponse(Array.isArray(items) ? items.length : 0));
       } catch {
         return jsonResponse({ error: 'Invalid JSON' }, 400);
       }

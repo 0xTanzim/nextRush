@@ -107,6 +107,9 @@ export async function tearDown(aws, runId, { sleep = (ms) => new Promise((r) => 
       withRetries(sleep, () => aws(['ec2', 'delete-subnet', '--subnet-id', subnet.SubnetId]))
     );
   }
+  await aws(['ec2', 'delete-placement-group', '--group-name', `nb-${runId}`])
+    .then(() => deleted.push({ type: 'placement-group', id: `nb-${runId}` }))
+    .catch(() => {});
   for (const vpc of found.vpcs) {
     await attempt('vpc', vpc.VpcId, () => withRetries(sleep, () => aws(['ec2', 'delete-vpc', '--vpc-id', vpc.VpcId])));
   }
@@ -152,14 +155,20 @@ export async function bringUp(aws, plan, { imageId, keyFile, sleep, rootGb = 30 
     for (const { cidr } of plan.securityGroup.ingress) {
       await aws(['ec2', 'authorize-security-group-ingress', '--group-id', group, '--protocol', 'tcp', '--port', '22', '--cidr', cidr]);
     }
+    if (plan.twoMachine) {
+      await aws(['ec2', 'authorize-security-group-ingress', '--group-id', group, '--protocol', 'tcp', '--port', '8080-8081', '--source-group', group]);
+      await aws(['ec2', 'create-placement-group', '--group-name', `nb-${runId}`, '--strategy', 'cluster', '--tag-specifications', tagSpec('placement-group', tags)]);
+    }
 
     const key = await aws(['ec2', 'create-key-pair', '--key-name', `nb-${runId}`, '--key-type', 'ed25519', '--tag-specifications', tagSpec('key-pair', tags)]);
     keyFile(key.KeyMaterial, runId);
 
     const iamProfile = plan.s3?.iamInstanceProfile;
+    const count = plan.twoMachine ? 2 : 1;
     const runArgs = [
-      'ec2', 'run-instances', '--image-id', imageId, '--instance-type', plan.instanceType, '--count', '1',
+      'ec2', 'run-instances', '--image-id', imageId, '--instance-type', plan.instanceType, '--count', String(count),
       '--key-name', key.KeyName ?? `nb-${runId}`, '--subnet-id', subnet, '--security-group-ids', group,
+      ...(plan.twoMachine ? ['--placement', `GroupName=nb-${runId}`] : []),
       ...(iamProfile ? ['--iam-instance-profile', `Name=${iamProfile}`] : []),
       '--instance-initiated-shutdown-behavior', 'terminate', '--metadata-options', 'HttpTokens=required',
       '--block-device-mappings', `DeviceName=/dev/sda1,Ebs={VolumeSize=${rootGb},VolumeType=gp3,DeleteOnTermination=true}`,
@@ -167,11 +176,37 @@ export async function bringUp(aws, plan, { imageId, keyFile, sleep, rootGb = 30 
       '--tag-specifications', tagSpec('instance', tags), tagSpec('volume', tags),
     ];
     const launched = await withRetries(sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))), () => aws(runArgs));
-    const instanceId = launched.Instances[0].InstanceId;
-    await aws(['ec2', 'wait', 'instance-running', '--instance-ids', instanceId]);
-    const described = await aws(['ec2', 'describe-instances', '--instance-ids', instanceId]);
-    const publicIp = described.Reservations[0].Instances[0].PublicIpAddress;
-    return { runId, instanceId, publicIp, vpc, subnet, gateway, group };
+    const instanceIds = launched.Instances.map((i) => i.InstanceId);
+    if (plan.twoMachine && instanceIds.length >= 2) {
+      await aws(['ec2', 'create-tags', '--resources', instanceIds[0], '--tags', `Key=${TAG_KEY}:role,Value=server`]);
+      await aws(['ec2', 'create-tags', '--resources', instanceIds[1], '--tags', `Key=${TAG_KEY}:role,Value=client`]);
+    }
+    await aws(['ec2', 'wait', 'instance-running', '--instance-ids', ...instanceIds]);
+    const described = await aws(['ec2', 'describe-instances', '--instance-ids', ...instanceIds]);
+    const instances = described.Reservations.flatMap((r) => r.Instances ?? []);
+    const primary = instances.find((i) => i.InstanceId === instanceIds[0]) ?? instances[0];
+    const secondary = instanceIds[1] ? (instances.find((i) => i.InstanceId === instanceIds[1]) ?? instances[1]) : null;
+    const publicIp = primary.PublicIpAddress;
+    const instanceId = primary.InstanceId;
+    return {
+      runId,
+      runtime: plan.runtime ?? 'node',
+      topology: plan.twoMachine ? 'two-machine' : 'single-machine',
+      instanceId,
+      publicIp,
+      privateIp: primary.PrivateIpAddress ?? null,
+      ...(secondary
+        ? {
+            clientInstanceId: secondary.InstanceId,
+            clientPublicIp: secondary.PublicIpAddress,
+            clientPrivateIp: secondary.PrivateIpAddress ?? null,
+          }
+        : {}),
+      vpc,
+      subnet,
+      gateway,
+      group,
+    };
   } catch (error) {
     const cleanup = await tearDown(aws, runId, { sleep }).catch((cleanupError) => ({
       deleted: [],

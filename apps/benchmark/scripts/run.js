@@ -14,6 +14,7 @@ import { CliError, exitWithError } from '../src/core/cli-error.js';
 import { DRIVER_REGISTRY, listDrivers } from '../src/drivers/index.js';
 import { EXIT } from '../src/core/exit-codes.js';
 import { loadModelFor } from '../src/measure/load-model.js';
+import { runGcSaturationPass, runRateSweepPass } from '../src/measure/optional-passes.js';
 import { benchmarkFramework } from './bench-exec-single.js';
 import { runRotatedComparison } from './bench-rotation.js';
 import { generateArtifacts, printSummaryTable } from './report-md.js';
@@ -105,6 +106,19 @@ const {
   rotated: useRotation,
 } = invocation;
 const resultsRoot = typeof args['results-dir'] === 'string' ? resolve(args['results-dir']) : RESULTS_DIR;
+const rawPort = args.port ?? process.env.NR_BENCH_PORT;
+const listenPort = rawPort !== undefined ? Number.parseInt(String(rawPort), 10) : PORT;
+if (!Number.isInteger(listenPort) || listenPort < 1 || listenPort > 65535) {
+  exitWithError(
+    new CliError({
+      code: 'E_INVALID_PORT',
+      message: `invalid --port value: ${JSON.stringify(rawPort)} (expected integer 1-65535)`,
+      fix: 'Pass a valid TCP port number, e.g. --port 8080.',
+      exitCode: EXIT.USAGE,
+    }),
+    { json: jsonMode }
+  );
+}
 const durationValue = invocation.duration;
 const { pinCores, clientPinCores } = pins;
 const skipValidate = args['no-validate'] === true;
@@ -144,7 +158,7 @@ function assertToolAvailable() {
   throw new CliError({
     code: 'E_TOOL_MISSING',
     message: `load driver "${toolName}"${requestedTool ? ' (requested with --tool)' : ''} is not installed`,
-    fix: `Install ${toolName}, or choose another driver with --tool (wrk, oha, k6, autocannon).`,
+    fix: `Install ${toolName}, or choose another driver with --tool (wrk, oha, k6).`,
     exitCode: EXIT.MISSING_TOOL,
   });
 }
@@ -251,7 +265,7 @@ async function main() {
   const allResults = {};
   ensureDir(resultsDir);
   const passOpts = {
-    port: PORT,
+    port: listenPort,
     scenarios,
     connections,
     duration: durationValue,
@@ -301,10 +315,53 @@ async function main() {
 
   const environmentEnd = captureEnvironmentSnapshot();
 
+  const rateSweep =
+    invocation.rateSweep === true
+      ? await runRateSweepPass({
+          frameworkIds,
+          scenarios,
+          allResults,
+          connections,
+          profile,
+          duration: durationValue,
+          pinCores,
+          clientPinCores,
+          clientThreads,
+          port: listenPort,
+          runId,
+          rates: invocation.sweepRates,
+        })
+      : null;
+
+  const gcSaturation =
+    invocation.gcPass === true
+      ? await runGcSaturationPass({
+          frameworkIds,
+          scenarios,
+          connections,
+          profile,
+          duration: durationValue,
+          pinCores,
+          clientPinCores,
+          clientThreads,
+          port: listenPort,
+          runId,
+          toolName: activeTool,
+        })
+      : null;
+
+  const targetHostEnv = process.env.TARGET_HOST?.trim();
+  const topology =
+    process.env.REMOTE_AGENT_URL ||
+    (targetHostEnv && targetHostEnv !== LISTEN_HOST && targetHostEnv !== '127.0.0.1' && targetHostEnv !== 'localhost')
+      ? 'two-machine'
+      : 'single-machine';
+
   logHeader('Generating Report');
   const runConfiguration = {
     profile: profileName,
     profilePublishable: baseProfile.publishable === true,
+    topology,
     tool: activeTool,
     loadModel: loadModelFor(activeTool, invocation.rate),
     offeredRate: invocation.rate,
@@ -349,11 +406,14 @@ async function main() {
     profile: profileName,
     publishable: publishableOutcome.publishable,
     publishableReason: publishableOutcome.reason,
+    ...(publishableOutcome.competitorTimeouts ? { competitorTimeouts: publishableOutcome.competitorTimeouts } : {}),
     git: captureGitProvenance(),
     tool: activeTool,
     system: sysInfo,
     configuration: runConfiguration,
     results: allResults,
+    ...(rateSweep ? { rateSweep } : {}),
+    ...(gcSaturation ? { gcSaturation } : {}),
   };
 
   const collision = checkRunIdCollision(resultsRoot, runId, report);
@@ -389,6 +449,18 @@ async function main() {
   log(`Results: ${resultsDir}`);
   log(`Report:  ${join(resultsDir, 'REPORT.md')}`);
   printSummaryTable(allResults);
+
+  const measuredCount = Object.values(allResults).filter((entry) => !entry?.error).length;
+  if (measuredCount === 0) {
+    const firstError = Object.values(allResults).find((entry) => entry?.error)?.error ?? 'unknown error';
+    throw new CliError({
+      code: 'E_ALL_FRAMEWORKS_FAILED',
+      message: `all ${frameworkIds.length} framework(s) failed to start or measure: ${firstError}`,
+      fix: 'Inspect the server error above (e.g. pass --port <free-port> if port 8080 is in use) and re-run.',
+      exitCode: EXIT.FAILURE,
+      details: { runId, resultsDir },
+    });
+  }
 
   if (invocation.publish && !publishableOutcome.publishable) {
     throw new CliError({

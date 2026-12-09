@@ -6,10 +6,10 @@
 
 | Directory | Holds | Rule |
 |---|---|---|
-| `scripts/` | Command-line entry points (`run.js`, `doctor.js`, `compare-runs.js`, `check-regression.js`, `validate-parity.js`, `generate-report.js`) | Thin: parse flags, call `src/`. Script names in `package.json` do not change. |
+| `scripts/` | Command-line entry points (`run.js`, `doctor.js`, `compare-runs.js`, `check-regression.js`, `validate-parity.js`, `generate-report.js`, `xray.mjs`, `perf-loop.mjs`, `remote-server-agent.js`) | Thin: parse flags, call `src/`. |
 | `src/` | The harness library, split into nine domain folders (see [Source domains](#source-domains)), and its unit tests in `src/__tests__/<domain>/` | No framework servers here. No loose files at the `src/` root. |
 | `catalog/` | What is measured: `frameworks.js`, `scenarios.js`, `profiles.js`, `deviations.js`, `work-manifest.js`, constants, and `servers/` (one file per target) | Data about targets and scenarios; `servers/` files are the code under test. Imports nothing from `src/`, `scripts/` or `suites/` (checked). |
-| `suites/` | Check suites that run on their own: `dev-check/` (CI source gates), `alloc/` (allocation gate), `integration/` (end-to-end CLI tests) | Each has its own entry point and README or header. |
+| `suites/` | Check suites that run on their own: `dev-check/` (CI source gates), `alloc/` (allocation gate), `integration/` (end-to-end CLI tests), `telemetry-overhead/` (isolated telemetry overhead) | Each has its own entry point and README or header. |
 | `results/baseline/` | Committed baselines | Everything else under `results/` is generated and ignored. |
 
 ## Layers
@@ -19,7 +19,7 @@ scripts/run.js ──► src/cli/run-cli.js         option table: parser spec, -
        ──► src/cli/run-plan.js        resolveRunInvocation, buildRunPlan (--plan), pinning
        ──► src/gates/publish-mode.js  --publish preconditions and blockers
        ──► bench-rotation.js / bench-exec-single.js   measurement loops
-               └─► src/measure/bench-exec.js ─► src/drivers/*  (wrk, oha, k6, autocannon worker)
+               └─► src/measure/bench-exec.js ─► src/drivers/*  (wrk, oha, k6)
                └─► src/exec/server.js ─► src/exec/process-supervisor.js (spawn, readiness, teardown)
        ──► report-md.js               REPORT.md from results.json (src/report/*)
        ──► src/gates/publishable.js   derivePublishable: the gate every report passes through
@@ -49,7 +49,7 @@ Every file in `src/` lives in one domain folder, and `src/__tests__/` mirrors th
 | `core/` | Leaf primitives: `args`, `cli-error`, `exit-codes`, `binary`, `fsx`, `logging`, `paths`, `stats`, `time`, `layout-check` |
 | `report/` | Markdown, CSV, charts, scoreboard, ratio, versions, `report-registry` (sections and artifacts), and `report-validation` (stored-report schema) |
 | `exec/` | Processes and the host: `process-supervisor`, `server`, `runtimes` (runtime registry), `pinning`, `system`, `http-probe`, `built-outputs`, `installed-versions`, `inspector-client` |
-| `drivers/` | Load generators and the driver registry (`index.js`, `contract.js`): `wrk`, `oha`, `k6`, `autocannon-worker`, `version` |
+| `drivers/` | Load generators and the driver registry (`index.js`, `contract.js`): `wrk`, `oha`, `k6`, `version` |
 | `measure/` | Measurement session and telemetry: `bench-exec`, `measure-session`, `metrics`, `perf-stat`, `cpu-busy`, `gc-summary`, `load-model`, `scenario-connections`, `parity`, `provenance`, `run-collision` |
 | `gates/` | Publishability and regression: `publishable`, `publish-mode`, `regression-gate`, `alloc-regression`, `compare-runs` |
 | `cli/` | Run resolution: `run-cli`, `run-plan`, `run-options`, `benchmark-config`, `profile-args`, `framework-selection` |
@@ -110,7 +110,7 @@ The measurement limits below are data in `catalog/limitations.js` and are printe
 
 - The OpenSpec design placed the run-configuration resolver in the catalog. It now lives at `src/cli/benchmark-config.js` so that `catalog/` stays data with no dependency on `src/`.
 - The in-process dev-check gates take the minimum of three runs, not the median: the budgets were calibrated on that noise floor. Medians elsewhere share one implementation (`src/core/stats.js`).
-- GC pauses are recorded only for Node with `--trace-gc`; Bun and Deno runs report none.
+- GC pause events are recorded only for Node with `--trace-gc`; Bun `--gc-pass` records peak RSS saturation (JSC exposes no `--trace-gc` stream).
 - Every driver is closed-loop; `--rate` with `--tool oha` gives an open-loop latency view that is never publishable throughput.
 - Scripts import their dependencies directly from `src/<domain>/<file>.js`; there is no re-export barrel.
 - Lint (`pnpm --filter nextrush-benchmark lint`) covers unused and undefined names only; there is no type checking of the JavaScript.

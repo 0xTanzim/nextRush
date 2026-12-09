@@ -28,6 +28,18 @@ export const WORK_MANIFEST = Object.freeze({
     'static-file': '`@nextrush/static` createSendFile mounted as a router route, with traversal and dotfile checks',
     staticAccess: STATIC_ACCESS.PER_REQUEST_FS,
   }),
+  'nestjs-node': entry({
+    'middleware-stack': '5 NestJS interceptors applied via @UseInterceptors on the /middleware route',
+    'error-handling': 'custom NestJS exception filter returning 500 JSON',
+    'static-file': 'route reading the fixture via fs.readFile on @nestjs/platform-node',
+    staticAccess: STATIC_ACCESS.PER_REQUEST_FS,
+  }),
+  'elysia-node': entry({
+    'middleware-stack': '5 beforeHandle hooks on the /middleware route, each setting one header',
+    'error-handling': 'onError lifecycle hook',
+    'static-file': 'route reading the fixture via fs.readFile on @elysia/node',
+    staticAccess: STATIC_ACCESS.PER_REQUEST_FS,
+  }),
   fastify: entry({
     'middleware-stack': '5 onRequest hooks scoped to the /middleware route',
     'error-handling': 'setErrorHandler',
@@ -60,6 +72,12 @@ export const WORK_MANIFEST = Object.freeze({
   }),
   'nextrush-bun': entry({
     'middleware-stack': '5 route-level handlers chained on the route, each setting one header',
+    'error-handling': 'app.setErrorHandler',
+    'static-file': 'route serving a buffer loaded once at startup; @nextrush/static is not exercised',
+    staticAccess: STATIC_ACCESS.PRELOADED,
+  }),
+  'nextrush-bun-class': entry({
+    'middleware-stack': '5 header interceptors applied through the @nextrush/class decorator pipeline on Bun',
     'error-handling': 'app.setErrorHandler',
     'static-file': 'route serving a buffer loaded once at startup; @nextrush/static is not exercised',
     staticAccess: STATIC_ACCESS.PRELOADED,

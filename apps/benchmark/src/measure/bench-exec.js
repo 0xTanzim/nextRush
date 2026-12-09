@@ -14,8 +14,13 @@ import { logWarn } from '../core/logging.js';
 import { parseDuration, sleep } from '../core/time.js';
 import { warmupConnectionsForScenario } from './scenario-connections.js';
 
-export function buildUrl(scenario, port) {
-  return `http://${LISTEN_HOST}:${port}${scenario.path}`;
+export function resolveTargetHost() {
+  const host = process.env.TARGET_HOST?.trim();
+  return host && host.length > 0 ? host : LISTEN_HOST;
+}
+
+export function buildUrl(scenario, port, host = resolveTargetHost()) {
+  return `http://${host}:${port}${scenario.path}`;
 }
 
 export async function runBenchmark(tool, opts) {
@@ -65,7 +70,7 @@ async function warmupUrl(
 
 export async function warmup(tool, durationStr, port, failures, clientPinCores = null, runId = 'warmup') {
   if (!durationStr || parseDuration(durationStr) <= 0) return;
-  await warmupUrl(tool, { url: `http://${LISTEN_HOST}:${port}/`, durationStr, clientPinCores, runId }, failures);
+  await warmupUrl(tool, { url: `http://${resolveTargetHost()}:${port}/`, durationStr, clientPinCores, runId }, failures);
 }
 
 export async function warmupScenario(

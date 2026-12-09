@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { normalizeAutocannonResult } from '../../drivers/autocannon-worker.js';
 import { buildK6Args, parseK6Summary } from '../../drivers/k6.js';
 import { parseOhaJson } from '../../drivers/oha.js';
 
@@ -68,21 +67,4 @@ test('M3: k6 is asked for every percentile the report reads', () => {
   for (const wanted of ['avg', 'med', 'max', 'p(75)', 'p(90)', 'p(95)', 'p(99)', 'p(99.9)']) {
     assert.ok(stats.split(',').includes(wanted), `--summary-trend-stats is missing ${wanted}: ${stats}`);
   }
-});
-
-test('M3: autocannon leaves p99.9 null when it did not report it, instead of copying p99', () => {
-  const base = {
-    requests: { average: 1000, total: 10000 },
-    throughput: { average: 1024 },
-    latency: { average: 1, p50: 1, p75: 2, p90: 3, p99: 6, max: 20 },
-    errors: 0,
-    timeouts: 0,
-    non2xx: 0,
-  };
-  const missing = normalizeAutocannonResult(base);
-  assert.equal(missing.latency.p999, null);
-  assert.equal(missing.latency.p99, '6ms');
-
-  const present = normalizeAutocannonResult({ ...base, latency: { ...base.latency, p99_9: 9.5 } });
-  assert.equal(present.latency.p999, '9.5ms');
 });

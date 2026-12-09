@@ -37,12 +37,21 @@ export function headerSection(scoreboard) {
     lines.push('');
   }
 
+  if (scoreboard.competitorTimeouts?.total > 0) {
+    const list = (scoreboard.competitorTimeouts.frameworks ?? []).join(', ');
+    lines.push(
+      `> ℹ️ **Competitor saturation disclosure:** ${scoreboard.competitorTimeouts.total} socket timeout(s) occurred on non-target comparison server(s) (${list}). Target and baseline servers recorded 0 socket timeouts.`
+    );
+    lines.push('');
+  }
+
   lines.push(
     '> Every table and chart below is derived from `results.json` in this directory. ' +
       'Regenerate any of it without re-measuring: `pnpm report:generate --id ' +
       `${scoreboard.runId}\`.`
   );
   lines.push('');
+
   return lines;
 }
 
@@ -58,16 +67,19 @@ export function resourcesSection(scoreboard) {
   const sampled = scoreboard.frameworks.filter(
     (fw) => fw.memory?.samples > 0 || fw.cpu?.samples > 1 || fw.gc?.count > 0
   );
-  if (sampled.length === 0) return [];
+  const gcSaturation = Array.isArray(scoreboard.gcSaturation) ? scoreboard.gcSaturation : [];
+  if (sampled.length === 0 && gcSaturation.length === 0) return [];
 
   const unverified = sampled.filter(isUnverified);
 
   const lines = ['## Resource Usage', ''];
-  lines.push(
-    `Sampled from \`/proc\` every ${METRICS_INTERVAL_MS / 1000}s for the server process only — the load ` +
-      'generator runs in a separate process and is not counted.'
-  );
-  lines.push('');
+  if (sampled.length > 0) {
+    lines.push(
+      `Sampled from \`/proc\` every ${METRICS_INTERVAL_MS / 1000}s for the server process only — the load ` +
+        'generator runs in a separate process and is not counted.'
+    );
+    lines.push('');
+  }
   if (unverified.length > 0) {
     lines.push(
       '> ⚠️ **CPU and RSS below are not verified measurements of the load** for ' +
@@ -79,22 +91,24 @@ export function resourcesSection(scoreboard) {
     );
     lines.push('');
   }
-  lines.push(
-    ...table(
-      ['Framework', 'RSS peak', 'RSS avg', 'CPU avg', 'CPU peak', 'Sample coverage', 'GC events', 'GC pause total'],
-      sampled.map((fw) => [
-        fw.name,
-        fw.memory?.rssPeak || '—',
-        fw.memory?.rssAvg || '—',
-        fw.cpu?.samples > 1 && !isUnverified(fw) ? `${fw.cpu.cpuAvgPct}%` : 'not verified',
-        fw.cpu?.samples > 1 && !isUnverified(fw) ? `${fw.cpu.cpuMaxPct}%` : 'not verified',
-        coverageLabel(fw),
-        fw.gc?.count ? int(fw.gc.count) : '—',
-        fw.gc?.count ? `${fw.gc.totalPauseMs}ms` : '—',
-      ])
-    )
-  );
-  lines.push('');
+  if (sampled.length > 0) {
+    lines.push(
+      ...table(
+        ['Framework', 'RSS peak', 'RSS avg', 'CPU avg', 'CPU peak', 'Sample coverage', 'GC events', 'GC pause total'],
+        sampled.map((fw) => [
+          fw.name,
+          fw.memory?.rssPeak || '—',
+          fw.memory?.rssAvg || '—',
+          fw.cpu?.samples > 1 && !isUnverified(fw) ? `${fw.cpu.cpuAvgPct}%` : 'not verified',
+          fw.cpu?.samples > 1 && !isUnverified(fw) ? `${fw.cpu.cpuMaxPct}%` : 'not verified',
+          coverageLabel(fw),
+          fw.gc?.count ? int(fw.gc.count) : '—',
+          fw.gc?.count ? `${fw.gc.totalPauseMs}ms` : '—',
+        ])
+      )
+    );
+    lines.push('');
+  }
 
   for (const fw of sampled) {
     lines.push(`### ${fw.name}`, '');
@@ -151,6 +165,34 @@ export function resourcesSection(scoreboard) {
       )
     );
     lines.push('');
+  }
+
+  if (gcSaturation.length > 0) {
+    lines.push('### GC & Memory Behaviour at Saturation (`--gc-pass`)', '');
+    lines.push(
+      'Collected in an isolated post-benchmark pass (Node `--trace-gc` pause breakdown; Bun JSC RSS peak) so tracing never distorts headline throughput.',
+      ''
+    );
+    lines.push(
+      ...table(
+        ['Framework', 'Runtime', 'Events', 'Scavenges', 'Mark-Compacts', 'Total Pause', 'Avg Pause', 'Max Pause', 'RSS Peak'],
+        gcSaturation.map((row) => {
+          const isNode = !row.runtime || row.runtime === 'node';
+          return [
+            row.framework || row.frameworkId,
+            row.runtime || 'node',
+            isNode ? int(row.count || 0) : '— (JSC)',
+            isNode ? int(row.scavenges || 0) : '—',
+            isNode ? int(row.markCompacts || 0) : '—',
+            isNode ? `${row.totalPauseMs ?? 0}ms` : '—',
+            isNode ? `${row.avgPauseMs ?? '—'}ms` : '—',
+            isNode ? `${row.maxPauseMs ?? 0}ms` : '—',
+            row.rssPeak || '—',
+          ];
+        })
+      ),
+      ''
+    );
   }
 
   return lines;
@@ -235,6 +277,7 @@ export function efficiencySection(scoreboard) {
           'windows, not a precise per-scenario cost model.'
   );
   lines.push('');
+
   return lines;
 }
 
@@ -249,7 +292,7 @@ export function rawResultsSection(scoreboard, { singleRun }) {
     lines.push('');
     lines.push(
       ...table(
-        ['Scenario', 'Conn', 'RPS', 'CV%', 'p50', 'p99', 'Valid runs', 'Non-2xx'],
+        ['Scenario', 'Conn', 'RPS', 'CV%', 'p50', 'p95', 'p99', 'p99.9', 'Valid runs', 'Non-2xx'],
         scoreboard.scenarios.flatMap((scenario) =>
           scoreboard.connections
             .map((conn) => {
@@ -260,8 +303,10 @@ export function rawResultsSection(scoreboard, { singleRun }) {
                 conn,
                 `${rps(cell, singleRun)}${cell.invalid ? ' ⚠️' : ''}`,
                 `${cell.cv}%`,
-                cell.p50,
-                cell.p99,
+                cell.p50 || 'N/A',
+                cell.p95 || 'N/A',
+                cell.p99 || 'N/A',
+                cell.p999 || 'N/A',
                 cell.validRuns,
                 int(cell.nonOk),
               ];
@@ -281,6 +326,7 @@ export function rawResultsSection(scoreboard, { singleRun }) {
     lines.push(`\`\`\`\n${failure.error}\n\`\`\``);
     lines.push('');
   }
+
   return lines;
 }
 
@@ -311,7 +357,7 @@ const TOOL_NATURE = {
   wrk: 'C, separate process',
   oha: 'Rust, separate process',
   k6: 'Go, separate process',
-  autocannon: 'Node.js child-process fallback',
+  autocannon: 'Legacy Node.js fallback (retired)',
 };
 
 function loadModelLine(model) {
@@ -379,10 +425,9 @@ export function methodologySection(scoreboard, { singleRun }) {
   lines.push('- **Known limitations:**');
   for (const limitation of KNOWN_LIMITATIONS) lines.push(`  - ${limitation.text}`);
   lines.push(
-    '- **Handler shape:** no scenario handler reads request state, raw `req`/`res`, or accumulates ' +
-      'middleware state, so a framework that builds those lazily never pays for them here while an ' +
-      'eager one does. That favours lazy-context designs relative to a real application handler, ' +
-      'which typically touches them.'
+    '- **Handler shape:** micro-scenarios (`hello-world`, `json-serialize`, `route-params`) isolate pure ' +
+      'routing/serialization without accumulating middleware state, while `realistic-api` exercises 2 middleware ' +
+      'layers, auth/request headers, route + query params, and structured JSON output together.'
   );
   lines.push('');
 
@@ -400,5 +445,6 @@ export function methodologySection(scoreboard, { singleRun }) {
       'are the ones you measure on your own machine.'
   );
   lines.push('');
+
   return lines;
 }

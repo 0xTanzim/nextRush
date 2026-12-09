@@ -8,7 +8,7 @@ import { REPO_ROOT } from '../core/paths.js';
 import { resolvePinning } from '../cli/run-plan.js';
 import { allocateDisjointPins, checkCpuGovernorAndTurbo, hostLoadAverage, readPhysicalCoreGroups } from '../exec/system.js';
 
-const HOST_BINARIES = ['perf', 'taskset'];
+const HOST_BINARIES = ['perf', 'taskset', 'hyperfine', 'strace', 'pidstat', 'samply'];
 
 function readRuntimeVersion(binary) {
   const result = spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: 3000 });

@@ -13,12 +13,11 @@ import {
   LARGE_JSON,
   MIDDLEWARE_BODY,
   MIDDLEWARE_HEADERS,
-  SEND_OBJECT_BODY,
-  deepRoute,
+  REALISTIC_MW_HEADERS,
   headersResponse,
-  largePostResponse,
   mwHeaderValue,
   postUserResponse,
+  realisticApiResponse,
   searchResponse,
   userById,
 } from '../_shared/payloads.js';
@@ -42,19 +41,27 @@ app.get('/headers', (c) => jsonRes(c, headersResponse(c.req.header('x-request-id
 
 app.get('/search', (c) => jsonRes(c, searchResponse(c.req.query('q'), c.req.query('limit'))));
 
-app.get('/api/v1/orgs/:orgId/teams/:teamId/members/:memberId', (c) =>
-  jsonRes(c, deepRoute(c.req.param('orgId'), c.req.param('teamId'), c.req.param('memberId')))
-);
-
 app.post('/users', async (c) => jsonRes(c, postUserResponse(await c.req.json())));
 
-app.get('/send-object', (c) => jsonRes(c, SEND_OBJECT_BODY));
-
-app.post('/large-post', async (c) => {
-  const body = await c.req.json();
-  const items = body?.items;
-  return jsonRes(c, largePostResponse(Array.isArray(items) ? items.length : 0));
-});
+for (const header of REALISTIC_MW_HEADERS) {
+  app.use('/api/v1/tenants/:tenantId/orders/:orderId', (c, next) => {
+    c.header(header.name, mwHeaderValue(header));
+    return next();
+  });
+}
+app.get('/api/v1/tenants/:tenantId/orders/:orderId', (c) =>
+  jsonRes(
+    c,
+    realisticApiResponse(
+      c.req.param('tenantId'),
+      c.req.param('orderId'),
+      c.req.query('include'),
+      c.req.query('currency'),
+      Boolean(c.req.header('authorization')),
+      c.req.header('x-request-id')
+    )
+  )
+);
 
 app.use('/static/*', serveStatic({ root: fileURLToPath(new URL('../../../public', import.meta.url)) }));
 
@@ -69,8 +76,6 @@ app.get('/middleware', (c) => jsonRes(c, MIDDLEWARE_BODY));
 app.get('/error', () => {
   throw new Error(ERROR_MESSAGE);
 });
-
-app.get('/empty', (c) => c.newResponse(null, 204));
 
 app.onError((_err, c) => jsonRes(c, ERROR_BODY, 500));
 

@@ -44,8 +44,10 @@ catalogs:
     "@types/react-dom": ^19.3.0
 
 allowBuilds:
+  '@datadog/pprof': true
   '@swc/core': true
   esbuild: true
+  protobufjs: true
   sharp: true
   simple-git-hooks: true
   unrs-resolver: true
@@ -63,6 +65,7 @@ catalog:
   '@changesets/changelog-github': ^1.0.1
   '@changesets/cli': ^3.0.3
   '@clack/prompts': ^1.9.0
+  '@platformatic/flame': ^1.7.0
   '@playwright/test': ^1.65.2
   '@radix-ui/react-popover': ^1.3.1
   '@tailwindcss/postcss': ^4.3.5
@@ -70,7 +73,8 @@ catalog:
   '@types/ws': ^8.18.2
   '@vitest/coverage-v8': ^5.1.2
   dotenv: ^18.0.10
-  elysia: 2.0.0-rc.6
+  elysia: 2.0.0-rc.7
+  '@elysia/node': 2.0.0-rc.2
   fumadocs-core: 16.19.9
   fumadocs-mdx: 15.6.5
   fumadocs-ui: 16.19.9

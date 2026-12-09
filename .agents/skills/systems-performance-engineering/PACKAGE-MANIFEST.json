@@ -1,8 +1,8 @@
 {
   "skill_name": "systems-performance-engineering",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "format": "yaml-xml-markdown",
-  "playbook_sync": "8.1.0",
+  "playbook_sync": "8.2.0",
   "generated_by": "scripts/build_manifest.py",
   "manifest_note": "This manifest excludes itself. Regenerate after every package file change.",
   "files": [
@@ -18,8 +18,8 @@
     },
     {
       "path": "SKILL.md",
-      "bytes": 10645,
-      "sha256": "d372f3d8cb321edf67208d4f4140b78505827033a66dbf59875e943fb5999fbe"
+      "bytes": 11676,
+      "sha256": "c693b528dba4513617a1b86f598aaa11276bf49170045e5befb6c0623141ec70"
     },
     {
       "path": "references/00-topic-taxonomy-and-loading-map.md",
@@ -128,8 +128,8 @@
     },
     {
       "path": "references/21-nextrush-request-path.md",
-      "bytes": 3167,
-      "sha256": "7b0adf46d738231f093d6a50807eaa192c1508f6f31218a3ed6c2eaf1346f9c7"
+      "bytes": 3721,
+      "sha256": "4fee87fc7c5447331c91f5fd488a77d57b103edb627c6f74fac1f42a08155b15"
     },
     {
       "path": "references/22-typescript-build-and-package-engineering.md",
@@ -154,7 +154,7 @@
     {
       "path": "scripts/build_manifest.py",
       "bytes": 2447,
-      "sha256": "491d7ec6635f64d0389723803c975f15cb100256e50d2b3bf8b00e79cc1d5994"
+      "sha256": "deb116e9f4bd4df782ad04c101312610166ed5f45564224a9371eee033f15ead"
     },
     {
       "path": "scripts/test_validator.py",
@@ -164,7 +164,7 @@
     {
       "path": "scripts/validate_skill.py",
       "bytes": 11388,
-      "sha256": "09cab365a7adfcc5fe0eb1e08b4e266c5a9a0cc610df8ce5947356c74b088667"
+      "sha256": "dd0757bdd98e9dbee456d359467ff961ecb170955ec9343589aac309aa921ece"
     },
     {
       "path": "templates/architecture-map.md",

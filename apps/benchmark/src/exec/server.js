@@ -44,6 +44,7 @@ export async function startServer(
     inspectPort = null,
     cpuProfDir = null,
     runtime = DEFAULT_RUNTIME,
+    host = LISTEN_HOST,
     env = {},
   } = {}
 ) {
@@ -52,9 +53,10 @@ export async function startServer(
     throw new Error(`Server file not found: ${serverPath}`);
   }
 
-  if (await isPortListening(port, LISTEN_HOST)) {
+  const probeHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+  if (await isPortListening(port, probeHost)) {
     throw new Error(
-      `Port ${LISTEN_HOST}:${port} is already accepting connections (stale zombie server?). Stop the existing listener before benchmarking.`
+      `Port ${probeHost}:${port} is already accepting connections (stale zombie server?). Stop the existing listener before benchmarking.`
     );
   }
 
@@ -62,7 +64,7 @@ export async function startServer(
   const { command, args: commandArgs } = wrapWithTaskset(launched.command, launched.args, pinCores, { label: 'Server' });
 
   const child = spawnDetached(command, commandArgs, {
-    env: { ...process.env, PORT: String(port), NODE_ENV: 'production', ...env },
+    env: { ...process.env, PORT: String(port), BENCH_LISTEN_HOST: host, NODE_ENV: 'production', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
@@ -81,7 +83,7 @@ export async function startServer(
   try {
     await raceReady({
       child,
-      url: `http://${LISTEN_HOST}:${port}/`,
+      url: `http://${probeHost}:${port}/`,
       timeoutMs: SERVER_START_TIMEOUT_MS,
       pollIntervalMs: SERVER_POLL_INTERVAL_MS,
       getStderr: () => stderr,

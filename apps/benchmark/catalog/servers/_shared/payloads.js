@@ -1,9 +1,3 @@
-export const SEND_OBJECT_BODY = Object.freeze({ dispatched: 'object', ok: true });
-
-export function largePostResponse(itemCount) {
-  return { received: true, itemCount };
-}
-
 export const HELLO_WORLD = Object.freeze({ message: 'Hello World' });
 
 export const JSON_USER = Object.freeze({
@@ -46,9 +40,26 @@ export function headersResponse(requestId, userAgent) {
   return { requestId: requestId ?? '', userAgent: userAgent ?? '' };
 }
 
-export function deepRoute(orgId, teamId, memberId) {
-  return { orgId, teamId, memberId };
+export function realisticApiResponse(tenantId, orderId, include, currency, hasAuth, requestId) {
+  return {
+    tenantId,
+    orderId,
+    currency: currency ?? 'USD',
+    include: include ?? 'summary',
+    authenticated: Boolean(hasAuth),
+    requestId: requestId ?? '',
+    totalCents: 14900,
+    items: [
+      { sku: 'NR-PRO-01', qty: 2, unitCents: 4950 },
+      { sku: 'NR-EDGE-02', qty: 1, unitCents: 5000 },
+    ],
+  };
 }
+
+export const REALISTIC_MW_HEADERS = Object.freeze([
+  Object.freeze({ name: 'X-Tenant-Checked', value: 'true' }),
+  Object.freeze({ name: 'X-Api-Version', value: 'v1' }),
+]);
 
 export function postUserResponse(data) {
   return {

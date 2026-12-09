@@ -1,0 +1,281 @@
+import { median } from '../core/stats.js';
+
+function percentile(sorted, p) {
+  if (sorted.length === 0) return null;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  return sorted[idx];
+}
+
+export function parseTraceGcOutput(stderrText) {
+  const events = [];
+  for (const rawLine of String(stderrText ?? '').split('\n')) {
+    const gcJsonMarker = rawLine.indexOf('GC: {');
+    if (gcJsonMarker >= 0) {
+      try {
+        const obj = JSON.parse(rawLine.slice(gcJsonMarker + 4));
+        const pauseMs = Number(obj.pause);
+        if (Number.isFinite(pauseMs)) {
+          const kind = obj.gc === 's' ? 'Scavenge' : obj.gc === 'mc' ? 'Mark-Compact' : String(obj.gc || 'GC');
+          events.push({
+            type: kind,
+            pauseMs,
+            allocatedBytes: Number(obj.allocated) || 0,
+            promotedBytes: Number(obj.promoted) || 0,
+            reason: obj.reason || '',
+          });
+        }
+        continue;
+      } catch {
+      }
+    }
+    const textMatch =
+      /^\[\d+:[^\]]*\]\s+\d+\s+ms:\s+(Scavenge|Mark-Compact|Mark-compact|MinorGC|MajorGC)\s+[\d.]+\s+\([\d.]+\)\s+->\s+[\d.]+\s+\([\d.]+\)\s+MB,(?:\s+pooled:\s+[\d.]+\s+MB,)?\s+([\d.]+)/.exec(
+        rawLine
+      );
+    if (textMatch) {
+      events.push({
+        type: textMatch[1],
+        pauseMs: parseFloat(textMatch[2]),
+        allocatedBytes: 0,
+        promotedBytes: 0,
+        reason: '',
+      });
+    }
+  }
+
+  const pauses = events.map((e) => e.pauseMs).sort((a, b) => a - b);
+  let minorCount = 0;
+  let majorCount = 0;
+  let minorPauseMs = 0;
+  let majorPauseMs = 0;
+  for (const ev of events) {
+    if (ev.type === 'Scavenge' || ev.type === 'MinorGC') {
+      minorCount++;
+      minorPauseMs += ev.pauseMs;
+    } else {
+      majorCount++;
+      majorPauseMs += ev.pauseMs;
+    }
+  }
+
+  return {
+    totalEvents: events.length,
+    minorCount,
+    majorCount,
+    totalPauseMs: Math.round((minorPauseMs + majorPauseMs) * 100) / 100,
+    minorPauseMs: Math.round(minorPauseMs * 100) / 100,
+    majorPauseMs: Math.round(majorPauseMs * 100) / 100,
+    p50PauseMs: pauses.length ? Math.round(median(pauses) * 1000) / 1000 : null,
+    p99PauseMs: pauses.length ? Math.round(percentile(pauses, 99) * 1000) / 1000 : null,
+    maxPauseMs: pauses.length ? Math.round(pauses[pauses.length - 1] * 1000) / 1000 : null,
+  };
+}
+
+export function parseSmapsRollup(text) {
+  const out = {};
+  for (const line of String(text ?? '').split('\n')) {
+    const match = /^([A-Za-z_]+):\s+(\d+)\s+kB/.exec(line.trim());
+    if (!match) continue;
+    out[match[1]] = Number(match[2]);
+  }
+  if (Object.keys(out).length === 0) return null;
+  return {
+    rssKb: out.Rss ?? null,
+    pssKb: out.Pss ?? null,
+    privateDirtyKb: out.Private_Dirty ?? null,
+    anonymousKb: out.Anonymous ?? null,
+    swapKb: out.Swap ?? 0,
+  };
+}
+
+export function parseStraceSummary(stderrText, totalRequests = 0) {
+  const syscalls = [];
+  let totalCalls = 0;
+  let totalSeconds = 0;
+  let totalErrors = 0;
+
+  for (const rawLine of String(stderrText ?? '').split('\n')) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('%') || line.startsWith('---')) continue;
+    const totalMatch = /^100\.00\s+([\d.]+)\s+[\d.]+\s+(\d+)\s+(?:(\d+)\s+)?total$/.exec(line);
+    if (totalMatch) {
+      totalSeconds = Number(totalMatch[1]);
+      totalCalls = Number(totalMatch[2]);
+      totalErrors = totalMatch[3] ? Number(totalMatch[3]) : 0;
+      continue;
+    }
+    const rowMatch = /^([\d.]+)\s+([\d.]+)\s+(\d+)\s+(\d+)\s+(?:(\d+)\s+)?(\S+)$/.exec(line);
+    if (!rowMatch) continue;
+    const calls = Number(rowMatch[4]);
+    syscalls.push({
+      syscall: rowMatch[6],
+      pctTime: Number(rowMatch[1]),
+      seconds: Number(rowMatch[2]),
+      usecsPerCall: Number(rowMatch[3]),
+      calls,
+      errors: rowMatch[5] ? Number(rowMatch[5]) : 0,
+      callsPerReq: totalRequests > 0 ? Math.round((calls / totalRequests) * 1000) / 1000 : null,
+    });
+  }
+
+  return {
+    totalCalls,
+    totalSeconds,
+    totalErrors,
+    syscallsPerReq: totalRequests > 0 ? Math.round((totalCalls / totalRequests) * 1000) / 1000 : null,
+    top: syscalls.slice(0, 12),
+  };
+}
+
+export function parsePidstatWait(stdoutText) {
+  let lastAvg = null;
+  for (const rawLine of String(stdoutText ?? '').split('\n')) {
+    const line = rawLine.trim();
+    if (!line.startsWith('Average:')) continue;
+    const cols = line.split(/\s+/);
+    if (cols.length >= 5) {
+      const cswch = Number(cols[3]);
+      const nvcswch = Number(cols[4]);
+      if (Number.isFinite(cswch) && Number.isFinite(nvcswch)) {
+        lastAvg = { cswchPerSec: cswch, nvcswchPerSec: nvcswch };
+      }
+    }
+  }
+  return lastAvg;
+}
+
+function cleanMdCell(cell) {
+  return cell.trim().replace(/^`|`$/g, '').replace(/\\\|/g, '|').replace(/\\`/g, '`');
+}
+
+export function parseCpuProfileMarkdown(mdText) {
+  const lines = String(mdText ?? '').split('\n');
+  const hotspots = [];
+  let mode = null;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (line.startsWith('| Rank | Function | Self% | Cum% |')) {
+      mode = 'pprof';
+      continue;
+    }
+    if (line.startsWith('| Self% | Self | Total% | Total | Function |')) {
+      mode = 'bun';
+      continue;
+    }
+    if (!mode || !line.startsWith('|')) {
+      if (mode && line === '') mode = null;
+      continue;
+    }
+    if (/^\|[-\s:|]+\|$/.test(line)) continue;
+    const cols = line.split('|').slice(1, -1).map(cleanMdCell);
+    if (mode === 'pprof' && cols.length >= 5) {
+      hotspots.push({
+        name: cols[1],
+        selfPct: parseFloat(cols[2]) || 0,
+        totalPct: parseFloat(cols[3]) || 0,
+        location: cols[4],
+      });
+    } else if (mode === 'bun' && cols.length >= 6) {
+      hotspots.push({
+        name: cols[4],
+        selfPct: parseFloat(cols[0]) || 0,
+        totalPct: parseFloat(cols[2]) || 0,
+        location: cols[5],
+      });
+    }
+  }
+
+  return hotspots;
+}
+
+export function summarizeV8CpuProfileJson(profile) {
+  const nodes = new Map();
+  for (const n of profile?.nodes ?? []) {
+    nodes.set(n.id, { node: n, hits: n.hitCount || 0 });
+  }
+  let totalHits = 0;
+  for (const entry of nodes.values()) totalHits += entry.hits;
+  if (totalHits === 0 && Array.isArray(profile?.samples)) {
+    for (const id of profile.samples) {
+      const entry = nodes.get(id);
+      if (entry) {
+        entry.hits += 1;
+        totalHits += 1;
+      }
+    }
+  }
+  if (totalHits === 0) return [];
+
+  const grouped = new Map();
+  for (const { node, hits } of nodes.values()) {
+    if (hits === 0) continue;
+    const cf = node.callFrame || {};
+    const name = cf.functionName || '(anonymous)';
+    const url = cf.url ? cf.url.split('/').pop() : '<native>';
+    const loc = cf.lineNumber !== undefined ? `${url}:${cf.lineNumber + 1}` : url;
+    const key = `${name}@@${loc}`;
+    const prev = grouped.get(key) ?? { name, location: loc, hits: 0 };
+    prev.hits += hits;
+    grouped.set(key, prev);
+  }
+
+  return [...grouped.values()]
+    .map((g) => ({
+      name: g.name,
+      location: g.location,
+      selfPct: Math.round((g.hits / totalHits) * 1000) / 10,
+      totalPct: null,
+    }))
+    .sort((a, b) => b.selfPct - a.selfPct)
+    .slice(0, 20);
+}
+
+export function parseDeoptLog(stdoutText) {
+  let deoptCount = 0;
+  let bailoutCount = 0;
+  const reasons = new Map();
+  for (const line of String(stdoutText ?? '').split('\n')) {
+    if (/\[deoptimizing/i.test(line)) {
+      deoptCount++;
+      const reasonMatch = /reason:\s*([^,\]]+)/i.exec(line);
+      const r = reasonMatch ? reasonMatch[1].trim() : 'unknown';
+      reasons.set(r, (reasons.get(r) ?? 0) + 1);
+    } else if (/\[bailout/i.test(line)) {
+      bailoutCount++;
+    }
+  }
+  return {
+    deoptCount,
+    bailoutCount,
+    topReasons: [...reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([reason, count]) => ({ reason, count })),
+  };
+}
+
+export function computeDifferentialHotspots(beforeList = [], afterList = []) {
+  const beforeMap = new Map();
+  const afterMap = new Map();
+  const keyOf = (h) => `${h.name}@@${h.location || ''}`;
+
+  for (const h of beforeList) {
+    const k = keyOf(h);
+    beforeMap.set(k, (beforeMap.get(k) ?? 0) + (Number(h.selfPct) || 0));
+  }
+  for (const h of afterList) {
+    const k = keyOf(h);
+    afterMap.set(k, (afterMap.get(k) ?? 0) + (Number(h.selfPct) || 0));
+  }
+
+  const allKeys = new Set([...beforeMap.keys(), ...afterMap.keys()]);
+  const rows = [];
+  for (const k of allKeys) {
+    const [name, location] = k.split('@@');
+    const beforePct = Math.round((beforeMap.get(k) ?? 0) * 10) / 10;
+    const afterPct = Math.round((afterMap.get(k) ?? 0) * 10) / 10;
+    const deltaPct = Math.round((afterPct - beforePct) * 10) / 10;
+    const direction = beforePct === 0 ? 'NEW' : afterPct === 0 ? 'GONE' : deltaPct > 0.2 ? 'RED' : deltaPct < -0.2 ? 'BLUE' : 'FLAT';
+    rows.push({ name, location, beforePct, afterPct, deltaPct, direction });
+  }
+
+  return rows.sort((a, b) => Math.abs(b.deltaPct) - Math.abs(a.deltaPct));
+}

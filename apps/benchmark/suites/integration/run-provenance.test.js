@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { pickPort } from '../../src/exec/http-probe.js';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const REAL_RESULTS = join(ROOT, 'results');
@@ -19,13 +20,15 @@ let resultsRoot;
 let realResultsBefore;
 let outcome;
 
-before(() => {
+before(async () => {
   resultsRoot = mkdtempSync(join(tmpdir(), 'nr-bench-integration-'));
   realResultsBefore = snapshotRealResults();
+  const port = await pickPort();
 
   const args = [
     join(ROOT, 'scripts/run.js'),
     '--results-dir', resultsRoot,
+    '--port', String(port),
     '--no-validate',
     '--json',
     '--framework', 'raw-node',

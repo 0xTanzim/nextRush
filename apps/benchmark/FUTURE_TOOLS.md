@@ -1,17 +1,17 @@
-# Future Benchmark Load-Driver Roadmap
+# Benchmark Load-Driver & Profiling Roadmap
 
-Reference for modern load-testing tools to evaluate and integrate into `src/drivers/` alongside the currently supported drivers (`wrk`, `oha`, `k6`, `autocannon`).
+Reference for load-testing and diagnostic tools integrated into `apps/benchmark/`.
 
 ## 1. Current Drivers (`src/drivers/index.js`)
 
-| Driver | Language | Mode | Best For | Publishable |
-|---|---|---|---|---|
-| `wrk` | C / LuaJIT | Closed-loop | Peak raw throughput (RPS) with minimal client overhead | Yes |
-| `oha` | Rust | Open-loop + Closed-loop | Coordinated-omission-corrected latency (`--rate`) & HTTP/2 | Yes |
-| `k6` | Go / JS | Scripted VUs | Complex multi-step API flows and thresholds | Exploratory |
-| `autocannon` | Node.js | Closed-loop | Zero-native-install Node baseline | Exploratory |
+| Driver | Language | Mode | Best For | Publishable | Status |
+|---|---|---|---|---|---|
+| `wrk` | C / LuaJIT | Closed-loop | Peak raw throughput (RPS) with minimal client overhead | Yes | Active (default) |
+| `oha` | Rust (`1.17.0`) | Open-loop + Closed-loop | Coordinated-omission-corrected latency (`--rate`, `--rate-sweep`) | Yes | Active + EC2 `setup.sh` |
+| `k6` | Go / JS | Scripted VUs | Complex multi-step API flows and thresholds | Exploratory | Active |
+| ~~`autocannon`~~ | Node.js | Closed-loop | Retired — replaced by `wrk` and `oha` | Removed | Removed |
 
-## 2. Candidate Future Tools
+## 2. Candidate Future Load Drivers
 
 | Tool | Language | Protocol / Feature Edge | Why Add It |
 |---|---|---|---|
@@ -27,6 +27,12 @@ Reference for modern load-testing tools to evaluate and integrate into `src/driv
 2. Register it in `src/drivers/index.js` (`DRIVER_REGISTRY`). `--tool`, `--help`, `--describe`, and `doctor.js` pick it up automatically.
 3. Add unit tests in `src/__tests__/drivers/` and verify with `pnpm --filter nextrush-benchmark test && pnpm --filter nextrush-benchmark lint`.
 
-## 4. Open-Loop Rate-Sweep Priority (`oha`)
+## 4. Implemented 2026 Profiling & Diagnostic Stack
 
-`src/drivers/oha.js` is already implemented, but `cloud-bench.js`'s `setup.sh` does not yet install `oha` on EC2 and `run.js` does not yet have a `--rate-sweep` mode. Prioritizing `oha -q <rps>` sweeps (e.g. `20k -> 100k req/s`) will produce coordinated-omission-free **latency-vs-RPS curves** alongside closed-loop `wrk` peak throughput.
+| Tool | Focus | Where It Runs in NextRush |
+|---|---|---|
+| **5-Layer X-Ray (`bench:xray`)** | Sequential Wire/Tail (`wrk`+`oha`), PMU, CPU flame, GC/ELU/Mem, OS/Cold-start | `scripts/xray.mjs`, `scripts/xray-diff.mjs`, closed-loop `scripts/perf-loop.mjs` |
+| **[@platformatic/flame](https://github.com/platformatic/flame)** (`^1.7.0`) | Node 26 CPU/heap `.pb` flamegraphs & markdown hotspots (`SIGUSR2`) | Replaces unmaintained `Clinic.js` inside `xray.mjs` Pass 3 & `scripts/profile.js` |
+| **Node 26 `monitorEventLoopDelay()` + `--trace-gc-nvp`** | Event-loop tail latency & JSON GC pause breakdown | Pass 4 in `xray.mjs`, `scripts/gc-profile.mjs`, and `run.js --gc-pass` |
+| **[hyperfine](https://github.com/sharkdp/hyperfine)** (`1.20.0`) | Statistical CLI & startup benchmarking | `scripts/startup-hyperfine.mjs` (`bench:startup`) and Pass 5 in `xray.mjs` |
+| **Open-Loop `--rate-sweep` (`oha`)** | Latency-vs-RPS curves (`p50/p95/p99/p99.9`) & EC2 install | `run.js --rate-sweep`, `src/cloud/cloud-remote.js`, `REPORT.md` |

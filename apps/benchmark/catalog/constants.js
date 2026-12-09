@@ -15,7 +15,7 @@ export const PORT = 8080;
  * `localhost` would reach the dual-stack servers and fail to connect to the
  * IPv4-only ones, turning a config difference into a startup failure.
  */
-export const LISTEN_HOST = '127.0.0.1';
+export const LISTEN_HOST = process.env.BENCH_LISTEN_HOST?.trim() || '127.0.0.1';
 
 export const BASE_URL = `http://${LISTEN_HOST}:${PORT}`;
 
@@ -111,9 +111,6 @@ export const WARMUP_THREADS = 2;
  */
 export const REGRESSION_TOLERANCE = 0.1;
 
-/** Standard JSON body limit (1 MiB) and raised limit for `/large-post` (5 MiB). */
 export const MAX_BODY_BYTES = 1024 * 1024;
-export const MAX_LARGE_BODY_BYTES = 5 * 1024 * 1024;
 
-/** Idle-socket timeout in seconds for Bun.serve(), matching KEEP_ALIVE_TIMEOUT_MS. */
 export const BUN_IDLE_TIMEOUT_S = Math.ceil(KEEP_ALIVE_TIMEOUT_MS / 1000);

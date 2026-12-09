@@ -26,9 +26,14 @@ export function parsePricePerHour(priceList) {
   return null;
 }
 
-export function cloudTags({ runId, now, maxHours }) {
+export function cloudTags({ runId, now, maxHours, runtime = 'node' }) {
   const expires = new Date(now.getTime() + maxHours * 3_600_000).toISOString();
-  return { [TAG_KEY]: 'true', [`${TAG_KEY}:run`]: runId, [`${TAG_KEY}:expires`]: expires };
+  return {
+    [TAG_KEY]: 'true',
+    [`${TAG_KEY}:run`]: runId,
+    [`${TAG_KEY}:expires`]: expires,
+    [`${TAG_KEY}:runtime`]: runtime,
+  };
 }
 
 export function userDataFor({ ttlMinutes }) {
@@ -45,7 +50,12 @@ const SINGLE_HOST = /^(\d{1,3}\.){3}\d{1,3}\/32$/;
 
 const S3_BUCKET_NAME = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 
-export function buildCloudPlan({ region, instanceType, pricePerHour, maxHours, maxUsd, runId, now, sshCidrs, s3Bucket, iamInstanceProfile }) {
+const VALID_CLOUD_RUNTIMES = new Set(['node', 'bun']);
+
+export function buildCloudPlan({ region, instanceType, pricePerHour, maxHours, maxUsd, runId, now, sshCidrs, s3Bucket, iamInstanceProfile, twoMachine = false, runtime = 'node' }) {
+  if (!VALID_CLOUD_RUNTIMES.has(runtime)) {
+    throw fail('E_CLOUD_RUNTIME', `invalid --runtime "${runtime}" (expected "node" or "bun")`, 'Pass --runtime node or --runtime bun.');
+  }
   if (!(Number.isFinite(pricePerHour) && pricePerHour > 0)) {
     throw fail('E_CLOUD_PRICE', `no usable price for ${instanceType} in ${region}`, 'Pass --price-per-hour from the AWS pricing page, or retry when the pricing API answers.');
   }
@@ -62,7 +72,8 @@ export function buildCloudPlan({ region, instanceType, pricePerHour, maxHours, m
     }
   }
 
-  const estimatedMaxUsd = round2(pricePerHour * maxHours);
+  const instanceCount = twoMachine ? 2 : 1;
+  const estimatedMaxUsd = round2(pricePerHour * maxHours * instanceCount);
   if (estimatedMaxUsd > maxUsd) {
     throw fail(
       'E_CLOUD_BUDGET',
@@ -75,11 +86,18 @@ export function buildCloudPlan({ region, instanceType, pricePerHour, maxHours, m
     throw fail('E_CLOUD_S3_BUCKET', `invalid S3 bucket name "${s3Bucket}"`, 'Pass a valid bucket name via --s3-bucket or use --no-s3.');
   }
 
-  const tags = cloudTags({ runId, now, maxHours });
+  const tags = cloudTags({ runId, now, maxHours, runtime });
+  const resourceTypes = twoMachine
+    ? ['vpc', 'subnet', 'internet-gateway', 'route', 'security-group', 'placement-group', 'key-pair', 'instance']
+    : ['vpc', 'subnet', 'internet-gateway', 'route', 'security-group', 'key-pair', 'instance'];
   return {
     schema: CLOUD_PLAN_SCHEMA,
     runId,
     region,
+    runtime,
+    topology: twoMachine ? 'two-machine' : 'single-machine',
+    twoMachine: Boolean(twoMachine),
+    instanceCount,
     instanceType,
     pricePerHour,
     maxHours,
@@ -98,7 +116,8 @@ export function buildCloudPlan({ region, instanceType, pricePerHour, maxHours, m
         }
       : {}),
     securityGroup: { ingress: cidrs.map((cidr) => ({ protocol: 'tcp', port: 22, cidr })) },
-    resources: ['vpc', 'subnet', 'internet-gateway', 'route', 'security-group', 'key-pair', 'instance'].map((type) => ({ type })),
+    ...(twoMachine ? { placementGroup: { name: `nb-${runId}`, strategy: 'cluster' } } : {}),
+    resources: resourceTypes.map((type) => ({ type })),
     teardown: 'terminate the instance, then delete key pair, security group, internet gateway, subnet and VPC; the instance also powers off at expiry',
   };
 }

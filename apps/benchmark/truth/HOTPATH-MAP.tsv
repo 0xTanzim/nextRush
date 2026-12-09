@@ -1,0 +1,8 @@
+subsystem	file_path	symbol	node_us	bun_us	deno_us	gap_vs_floor	already_optimized	next_structural_target
+core	packages/core/src/compiler/pipeline.ts	composePipeline	UNKNOWN	1.10us	UNKNOWN	~1.1us middleware hop	createSingle/Two/ThreeMiddlewareRunner unrolled	Inspect async dispatch & ctx construction overhead vs raw
+body-parser	packages/middleware/body-parser/src/parsers/combined.ts	_readTextFastWithin	UNKNOWN	2.30us	UNKNOWN	~2.78us vs raw POST	3x headers.get (0.169us), _readTextFastWithin fast exit	Keep UTF-8 limit; inspect ctx.bodySource allocation path
+body-parser	packages/adapters/bun/src/context.ts	bodySource.json	UNKNOWN	4.00us+	UNKNOWN	construction vs read	_readTextFastWithin skips WebBodySource	Optimize lazy WebBodySource allocation on public path
+router	packages/router/src/router.ts	matchRoute	UNKNOWN	UNKNOWN	UNKNOWN	UNMEASURED	Bitwise route flags already shipped	Run X-Ray Pass 3 CPU profile on route-params + high-params
+runtime	packages/runtime/src/web-context-base.ts	WebContextBase	UNKNOWN	~2.29us (21.9%)	UNKNOWN	19-22% of Bun hello-world CPU	Static slot meta + cold tuple	Reduce allocation or bypass context shell on static/sync routes
+adapter-bun	packages/adapters/bun/src/context.ts	BunContext	UNMEASURED	~7.84us (57% Response + 18.1% stringify)	N/A	Response.json tested & rejected (-3.3%)	SHARED_JSON_HEAD / _commitJsonFast	Need structural response cache or zero-alloc Response path beyond Response.json
+adapter-node	packages/adapters/node/src/adapter.ts	handleNodeRequest	~23.38us/req	N/A	N/A	51.2% in Node native writeUtf8String	SHARED_JSON_HEAD + isNativeWriteHead + syncDispatchSafe	Eliminate remaining Node outgoing header/listener allocations vs Raw Node (116k vs 106k RPS)

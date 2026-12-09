@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 
+import { registerDriver, unregisterDriver } from '../../drivers/index.js';
 import { derivePublishable, withRecomputedPublishable } from '../../gates/publishable.js';
 import { makePublishableConfig, multiFrameworkResults, resultsWithTimeouts } from './publishable-fixtures.js';
 
@@ -70,10 +71,15 @@ test('G4: a single-framework run needs no cross-server parity', () => {
   assert.equal(derivePublishable(config, single).publishable, true);
 });
 
-test('G4: the autocannon fallback is rejected', () => {
-  const outcome = derivePublishable(makePublishableConfig({ tool: 'autocannon' }), single);
+afterEach(() => {
+  unregisterDriver('fallback-toy');
+});
+
+test('G4: a non-publishable fallback driver is rejected', () => {
+  registerDriver({ id: 'fallback-toy', run: async () => ({ rps: 1 }), capabilities: { publishable: false } });
+  const outcome = derivePublishable(makePublishableConfig({ tool: 'fallback-toy' }), single);
   assert.equal(outcome.publishable, false);
-  assert.match(outcome.reason, /autocannon/);
+  assert.match(outcome.reason, /fallback-toy/);
 });
 
 test('G4: a missing tool record fails closed', () => {
@@ -136,16 +142,17 @@ test('M2: a recorded diagnostic-saturation run stays non-publishable when its re
 });
 
 test('M2: regeneration reads the tool from the report when the configuration predates the field', () => {
+  registerDriver({ id: 'fallback-toy', run: async () => ({ rps: 1 }), capabilities: { publishable: false } });
   const configuration = makePublishableConfig();
   delete configuration.tool;
   const regenerated = withRecomputedPublishable({
     publishable: true,
-    tool: 'autocannon',
+    tool: 'fallback-toy',
     configuration,
     results: single,
   });
   assert.equal(regenerated.publishable, false);
-  assert.match(regenerated.publishableReason, /autocannon/);
+  assert.match(regenerated.publishableReason, /fallback-toy/);
 });
 
 test('M2: regeneration reads the profile name from the report when the configuration predates the field', () => {

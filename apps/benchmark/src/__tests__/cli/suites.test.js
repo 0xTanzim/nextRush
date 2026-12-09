@@ -22,6 +22,7 @@ test('the core and quick suites are the same scenarios, in the same order, as be
     'route-params',
     'query-string',
     'post-json',
+    'realistic-api',
     'middleware-stack',
     'high-params',
   ]);

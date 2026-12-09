@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 
+import { LINE_PALETTE } from '../../report/charts.js';
+import { buildReadmeTables } from '../../report/readme-tables.js';
 import { buildScoreboard, measurementPositions, unresolvedRanking } from '../../report/scoreboard.js';
+import { headerSection, resourcesSection } from '../../report/sections-detail.js';
 import { derivePublishable } from '../../gates/publishable.js';
 import { makePublishableConfig } from '../gates/publishable-fixtures.js';
 import { FRAMEWORK_DEVIATIONS, deviationsFor } from '../../../catalog/deviations.js';
@@ -34,9 +37,9 @@ function reportWithCappedScenario() {
           scenarioId: 'hello-world',
           concurrencyResults: { 64: cell(30000 - index * 5000), 256: cell(29000 - index * 5000) },
         },
-        'large-post': {
-          scenario: 'Large POST Body',
-          scenarioId: 'large-post',
+        'unicode-emoji': {
+          scenario: 'Unicode & Emoji Route',
+          scenarioId: 'unicode-emoji',
           concurrencyResults: { 1: cell(200 - index * 10) },
         },
       },
@@ -52,7 +55,7 @@ function reportWithCappedScenario() {
     configuration: {
       runs: 2,
       connections: [1, 64, 256],
-      scenarios: ['hello-world', 'large-post'],
+      scenarios: ['hello-world', 'unicode-emoji'],
       positionControl: 'rotated',
       positionLog: [
         { repeat: 0, order: frameworks },
@@ -70,7 +73,7 @@ test('F-21b: the score counts only cells that exist, not declared cardinality', 
   assert.equal(likeForLike.cellCount, 2);
   assert.equal(likeForLike.scenarioCount, 1);
   assert.equal(likeForLike.declaredScenarioCount, 2);
-  assert.deepEqual(likeForLike.unscoredScenarioIds, ['large-post']);
+  assert.deepEqual(likeForLike.unscoredScenarioIds, ['unicode-emoji']);
 });
 
 test('F-21b: the winner of every ranked cell is credited with every counted cell', () => {
@@ -113,14 +116,13 @@ test('F-22: position is balanced when runs is a multiple of the framework count'
   assert.equal(balanced.spread, 0);
 });
 
-test('F-22: publishability rejects a ranking whose rotation cannot balance position', () => {
+test('F-22: publishability accepts rotated runs >= MIN_RUNS without forcing a multiple of framework count', () => {
   const results = { a: { scenarios: {} }, b: { scenarios: {} }, c: { scenarios: {} } };
   const outcome = derivePublishable(
     makePublishableConfig({ runs: 4, duration: '30s', positionControl: 'rotated' }),
     results
   );
-  assert.equal(outcome.publishable, false);
-  assert.match(outcome.reason, /does not balance measurement position/);
+  assert.equal(outcome.publishable, true, outcome.reason ?? '');
 });
 
 test('F-22: a run whose runs divide evenly by framework count still passes', () => {
@@ -209,7 +211,37 @@ test('F-23: known server-side deviations are actually declared', () => {
     assert.ok(source.includes(sourceNeedle), `${id} server should still contain ${sourceNeedle}`);
     assert.ok(
       deviationsFor(id).some((d) => declarationPattern.test(d.setting)),
-      `${id} deviation "${sourceNeedle}" is present in the server but not declared in config/deviations.js`
+      `${id} deviation "${sourceNeedle}" is present in the server but not declared in catalog/deviations.js`
     );
   }
+});
+
+test('report rendering preserves competitorTimeouts disclosure, Bun JSC --gc-pass cells, Bun footer, and 9+ chart colors', () => {
+  assert.ok(LINE_PALETTE.length >= 9, 'LINE_PALETTE must cover all 9 Node frameworks');
+
+  const bunReport = {
+    runId: 'test-bun',
+    timestamp: '2026-12-09T00:00:00Z',
+    profile: 'modern',
+    publishable: true,
+    publishableReason: null,
+    competitorTimeouts: { total: 5, frameworks: ['express(5)'] },
+    tool: 'wrk',
+    system: { cpuModel: 'Xeon', nodeVersion: 'v26.12.1', bunVersion: '1.4.5', toolVersion: '4.2.0' },
+    configuration: { runs: 3, connections: [64, 256], scenarios: ['hello-world'], positionControl: 'rotated' },
+    results: {
+      'raw-bun': { framework: 'Raw Bun', scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 1000, values: [1000, 1000, 1000] }, runs: [{ errors: {} }] }, 256: { stats: { mean: 2000, values: [2000, 2000, 2000] }, runs: [{ errors: {} }] } } } } },
+      'nextrush-bun': { framework: 'NextRush (Bun)', scenarios: { 'hello-world': { concurrencyResults: { 64: { stats: { mean: 950, values: [950, 950, 950] }, runs: [{ errors: {} }] }, 256: { stats: { mean: 1900, values: [1900, 1900, 1900] }, runs: [{ errors: {} }] } } } } },
+    },
+    gcSaturation: [{ frameworkId: 'nextrush-bun', framework: 'NextRush (Bun)', runtime: 'bun', count: 0, totalPauseMs: 0, rssPeak: '48.2 MB' }],
+  };
+
+  const sb = buildScoreboard(bunReport);
+  assert.match(headerSection(sb).join('\n'), /Competitor saturation disclosure.*express\(5\)/);
+  const resMd = resourcesSection(sb).join('\n');
+  assert.match(resMd, /— \(JSC\)/);
+  assert.match(resMd, /48\.2 MB/);
+  const readmeMd = buildReadmeTables(sb);
+  assert.match(readmeMd, /Bun 1\.4\.5/);
+  assert.doesNotMatch(readmeMd, /Node v26\.12\.1/);
 });

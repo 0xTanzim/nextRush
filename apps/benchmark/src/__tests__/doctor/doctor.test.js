@@ -9,7 +9,7 @@ function healthy(overrides = {}) {
   return {
     platform: 'linux',
     nodeVersion: 'v26.12.1',
-    installed: new Set(['wrk', 'oha', 'k6', 'taskset', 'perf', 'bun', 'deno']),
+    installed: new Set(['wrk', 'oha', 'k6', 'taskset', 'perf', 'hyperfine', 'strace', 'pidstat', 'samply', 'bun', 'deno']),
     versions: { wrk: 'wrk 4.2.0', oha: 'oha 1.17.0', k6: 'k6 v2.4.0', bun: '1.4.5', deno: '2.9.8' },
     hostLoadAvg: 0.2,
     governors: ['performance'],

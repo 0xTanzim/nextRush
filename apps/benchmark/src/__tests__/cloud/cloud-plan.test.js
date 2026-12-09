@@ -67,13 +67,16 @@ test('duplicate SSH addresses are collapsed', () => {
   assert.equal(plan.securityGroup.ingress.length, 1);
 });
 
-test('every resource carries the run tag and an expiry so a sweep can find it', () => {
+test('every resource carries the run tag, runtime tag, and an expiry so a sweep can find it', () => {
   const tags = cloudTags(base);
   assert.deepEqual(tags, {
     'nextrush-bench': 'true',
     'nextrush-bench:run': 'nb-20261206-0900',
     'nextrush-bench:expires': '2026-12-06T12:00:00.000Z',
+    'nextrush-bench:runtime': 'node',
   });
+  assert.equal(cloudTags({ ...base, runtime: 'bun' })['nextrush-bench:runtime'], 'bun');
+  assert.throws(() => buildCloudPlan({ ...base, runtime: 'deno' }), (e) => e.code === 'E_CLOUD_RUNTIME');
 });
 
 test('the instance terminates itself at the deadline even if this tool never returns', () => {

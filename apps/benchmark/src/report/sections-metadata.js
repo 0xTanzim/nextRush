@@ -124,6 +124,7 @@ export function loadConfigurationSection(scoreboard) {
       ['Parameter', 'Value'],
       [
         ['Profile', `${scoreboard.profile}${scoreboard.publishable ? ' (publishable)' : ' (NOT publishable)'}`],
+        ['Topology', config.topology || 'single-machine'],
         ['Load tool', toolLabel(scoreboard)],
         ['Duration', orNotRecorded(config.duration)],
         ['Connections', (config.connections || []).join(', ') || NOT_RECORDED],
@@ -203,7 +204,7 @@ export function deviationsSection(scoreboard) {
   lines.push(
     'No server here runs entirely stock. Every deviation below exists to make the comparison ' +
       'measure the same work, and each is listed with who it plausibly helps — including where it ' +
-      'costs the framework it applies to. A deviation not declared in `config/deviations.js` fails ' +
+      'costs the framework it applies to. A deviation not declared in `catalog/deviations.js` fails ' +
       'the disclosure test, so this table cannot silently fall behind the servers.'
   );
   lines.push('');
@@ -233,7 +234,7 @@ export function workManifestSection(scoreboard) {
     'The `middleware-stack`, `error-handling` and `static-file` scenarios use each framework\'s own ' +
       'mechanism, so they are not like-for-like and are excluded from the headline score. Every ' +
       'server runs the same number of middleware layers; the mechanism and the static-file access ' +
-      'strategy are declared in `config/work-manifest.js` and checked against the server source.',
+      'strategy are declared in `catalog/work-manifest.js` and checked against the server source.',
     '',
     ...table(['Server', 'Middleware stack', 'Error handling', 'Static file', 'Static file access'], rows),
     '',
@@ -262,7 +263,7 @@ export function scenariosSection(scoreboard) {
   lines.push('');
   lines.push(
     'All servers implement every endpoint from the same canonical payloads ' +
-      '(`servers/_shared/payloads.js`). `⚠️ idiomatic` marks a scenario where the mechanism ' +
+      '(`catalog/servers/_shared/payloads.js`). `⚠️ idiomatic` marks a scenario where the mechanism ' +
       'differs per framework by design, so it is excluded from the headline score.'
   );
   lines.push('');
