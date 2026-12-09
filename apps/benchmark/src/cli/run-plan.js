@@ -65,14 +65,19 @@ export function resolveRunInvocation(args, { driverAvailable = driverInstalled }
     toolName = resolveToolName(requestedTool, () => selectDefaultDriverId(driverAvailable));
   } catch (err) {
     if (!requestedTool && /No load driver is eligible/.test(err?.message || '')) {
-      throw new CliError({
-        code: publish ? 'E_PUBLISH_TOOL' : 'E_TOOL_MISSING',
-        message: 'no default load driver (wrk or oha) is installed',
-        fix: 'Install wrk (apt/dnf/brew install wrk) or oha (cargo install oha).',
-        exitCode: EXIT.MISSING_TOOL,
-      });
+      if (args.plan === true) {
+        toolName = args.rate || args['rate-sweep'] ? 'oha' : 'wrk';
+      } else {
+        throw new CliError({
+          code: publish ? 'E_PUBLISH_TOOL' : 'E_TOOL_MISSING',
+          message: 'no default load driver (wrk or oha) is installed',
+          fix: 'Install wrk (apt/dnf/brew install wrk) or oha (cargo install oha).',
+          exitCode: EXIT.MISSING_TOOL,
+        });
+      }
+    } else {
+      throw err;
     }
-    throw err;
   }
   const connectionsOverride = parseConnectionsOverride(args.connections);
   const durationOverride = parseDurationOverride(args);
