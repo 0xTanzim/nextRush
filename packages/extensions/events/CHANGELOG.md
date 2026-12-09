@@ -1,5 +1,13 @@
 # @nextrush/events
 
+## 1.0.2
+
+### Patch Changes
+
+- [#83](https://github.com/0xTanzim/nextRush/pull/83) [`37eb3d3`](https://github.com/0xTanzim/nextRush/commit/37eb3d31e0601c60c2786c76ff9c0579f3540ba7) Thanks [@0xTanzim](https://github.com/0xTanzim)! - Include all remaining modified v4 workspace packages (adapters, middleware, extensions, observability, dev, and scaffolder) in the release with patch bumps for code cleanup, type hardening, and build/test alignment.
+- Updated dependencies []:
+  - @nextrush/errors@4.4.0
+
 ## 1.0.1
 
 ### Patch Changes
