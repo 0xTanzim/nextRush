@@ -27,6 +27,7 @@
     "docs:sync:check": "bun scripts/sync-docs.ts --check",
     "validate:bins": "bun scripts/validate-bins.ts",
     "validate:esm-only": "bun scripts/validate-esm-only.ts",
+    "validate:package-exports": "bun scripts/validate-package-exports.ts",
     "validate:manifest-composition": "bun scripts/validate-manifest-composition.ts",
     "validate:package-registry": "bun apps/website/scripts/verify-registry-parity.ts",
     "validate:lint-rules": "node --test \"tools/eslint-rules/*.test.mjs\"",
@@ -49,6 +50,7 @@
     "bench:quick": "pnpm --filter nextrush-benchmark bench:quick"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "catalog:",
     "@changesets/changelog-github": "catalog:",
     "@changesets/cli": "catalog:",
     "@types/node": "catalog:node",
@@ -59,6 +61,7 @@
     "miniflare": "5.20260801.0-alpha",
     "oxlint": "catalog:tooling",
     "oxlint-tsgolint": "catalog:tooling",
+    "publint": "catalog:",
     "simple-git-hooks": "2.14.0",
     "turbo": "catalog:",
     "typescript": "catalog:tooling",

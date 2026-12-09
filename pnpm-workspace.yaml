@@ -91,3 +91,5 @@ catalog:
   turbo: ^2.11.13
   ws: ^8.23.0
   zbsearch: ^4.0.4
+  '@arethetypeswrong/cli': ^0.18.5
+  publint: ^0.3.25
