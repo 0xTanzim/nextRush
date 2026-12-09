@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
@@ -251,7 +251,7 @@ function appendDeadEndTsv({ commit, engine, hypothesis, result, reason, artifact
     clean(reason),
     clean(artifactRef),
   ].join('\t');
-  writeFileSync(tsvPath, readFileSync(tsvPath, 'utf8') + row + '\n', 'utf8');
+  appendFileSync(tsvPath, row + '\n', 'utf8');
 }
 
 function readLoopDir(task) {

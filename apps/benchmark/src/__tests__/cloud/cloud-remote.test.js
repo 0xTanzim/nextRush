@@ -18,18 +18,18 @@ test('the remote toolchain pins the same versions this repository benchmarks wit
 
 test('setupScript isolates Node vs Bun and client vs server roles cleanly', () => {
   const nodeServer = setupScript(REMOTE_TOOLCHAIN, { runtime: 'node', role: 'server' });
-  assert.doesNotMatch(nodeServer, /bun\.sh\/install/);
-  assert.doesNotMatch(nodeServer, /github\.com\/wg\/wrk/);
-  assert.match(nodeServer, /nodejs\.org\/dist/);
+  assert.equal(nodeServer.includes('bun.sh/install'), false);
+  assert.equal(nodeServer.includes('github.com/wg/wrk'), false);
+  assert.equal(nodeServer.includes('nodejs.org/dist'), true);
 
   const bunServer = setupScript(REMOTE_TOOLCHAIN, { runtime: 'bun', role: 'server' });
-  assert.match(bunServer, /bun\.sh\/install/);
-  assert.doesNotMatch(bunServer, /github\.com\/wg\/wrk/);
+  assert.equal(bunServer.includes('bun.sh/install'), true);
+  assert.equal(bunServer.includes('github.com/wg/wrk'), false);
 
   const clientOnly = setupScript(REMOTE_TOOLCHAIN, { runtime: 'node', role: 'client' });
-  assert.match(clientOnly, /github\.com\/wg\/wrk/);
-  assert.match(clientOnly, /hatoo\/oha/);
-  assert.doesNotMatch(clientOnly, /bun\.sh\/install/);
+  assert.equal(clientOnly.includes('github.com/wg/wrk'), true);
+  assert.equal(clientOnly.includes('hatoo/oha'), true);
+  assert.equal(clientOnly.includes('bun.sh/install'), false);
 });
 
 test('two-machine server and client scripts wire runtime lock, health wait, real TTL, and remote shutdown', () => {

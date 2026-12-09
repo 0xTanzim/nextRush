@@ -116,7 +116,8 @@ const server = http.createServer(async (req, res) => {
 
     return sendJson(res, 404, { ok: false, message: 'Not found' });
   } catch (err) {
-    return sendJson(res, 500, { ok: false, message: err?.message || String(err) });
+    console.error('[remote-server-agent]', err);
+    return sendJson(res, 500, { ok: false, code: 'E_INTERNAL', message: 'Internal server error' });
   }
 });
 
