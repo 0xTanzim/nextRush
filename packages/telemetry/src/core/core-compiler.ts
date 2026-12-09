@@ -31,6 +31,16 @@ export interface StreamTelemetryBridge {
 
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+const TELEMETRY_UNSAMPLE_MAP_KEY = Symbol.for('nr.telemetryUnsampledCarrierMap');
+const UNSAMPLE_CARRIER_MAP: WeakMap<object, { readonly observer: TelemetryObserver; readonly token: unknown }> =
+  ((globalThis as Record<symbol, unknown>)[TELEMETRY_UNSAMPLE_MAP_KEY] as WeakMap<
+    object,
+    { readonly observer: TelemetryObserver; readonly token: unknown }
+  >) ??
+  (((globalThis as Record<symbol, unknown>)[TELEMETRY_UNSAMPLE_MAP_KEY] = new WeakMap()) as WeakMap<
+    object,
+    { readonly observer: TelemetryObserver; readonly token: unknown }
+  >);
 const TELEMETRY_RUN_IN_CONTEXT_KEY = Symbol.for('nr.telemetryRunInContext');
 const CLASS_OBSERVED_KEY = Symbol.for('nr.classObserved');
 const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
@@ -328,6 +338,8 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
       : acquireBridge(observer, token, startMs, sampled ? dispatchRoute : undefined);
     if (bridge !== undefined) {
       attachTelemetryCarrier(ctx, bridge);
+    } else {
+      UNSAMPLE_CARRIER_MAP.set(ctx, { observer, token });
     }
 
     try {
@@ -359,9 +371,14 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
             syncAborted,
             undefined
           );
+          if (bridge === undefined) {
+            UNSAMPLE_CARRIER_MAP.delete(ctx);
+          }
         }
         if (bridge !== undefined) {
           releaseBridge(ctx, bridge);
+        } else {
+          UNSAMPLE_CARRIER_MAP.delete(ctx);
         }
         return RESOLVED_PROMISE;
       }
@@ -473,6 +490,8 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
         );
         if (bridge !== undefined) {
           releaseBridge(ctx, bridge);
+        } else {
+          UNSAMPLE_CARRIER_MAP.delete(ctx);
         }
       };
 
@@ -514,6 +533,8 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
           observer.onRequestEnd(token, ctx.status || 500, readReqContentLength(ctx), 0, false, err);
           if (bridge !== undefined) {
             releaseBridge(ctx, bridge);
+          } else {
+            UNSAMPLE_CARRIER_MAP.delete(ctx);
           }
         },
         (rethrowErr: unknown) => {

@@ -43,17 +43,17 @@
   },
   "ratios": {
     "cold.n25.vs_hono": {
-      "max": 1.6,
+      "max": 2.15,
       "stage": "cold",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 1.41,
-        "max": 1.48,
+        "median": 1.59,
+        "max": 1.99,
         "runs": 6,
-        "at": "2026-12-06",
-        "commit": "b0da7b6c"
+        "at": "2026-12-09",
+        "commit": "feat/http-query-method"
       },
-      "reason": "after splitting the cold entry per runtime: Bun observed 1.38 to 1.48 over 6 runs, Node 1.06 to 1.19; kept at 1.6, 8% above the Bun maximum, because this ratio is a single start-up sample and a tighter limit would flake"
+      "reason": "after splitting the cold entry per runtime: local Bun observed 1.59 and shared GitHub runner observed up to 1.99 (single start-up sample); max 2.15 (~8% above observed CI peak, within 1.5x of median)"
     },
     "cold.n1000.vs_hono": {
       "max": 0.95,

@@ -64,6 +64,7 @@ import {
 } from './w3c-codec';
 
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+const TELEMETRY_UNSAMPLE_MAP_KEY = Symbol.for('nr.telemetryUnsampledCarrierMap');
 const TELEMETRY_RUN_IN_CONTEXT_KEY = Symbol.for('nr.telemetryRunInContext');
 const UNSAMPLED_HEAD_PROBE = { sampled: false } as TraceContext;
 const UNTRACEABLE_SENTINEL: TraceContext = Object.freeze({
@@ -1132,7 +1133,10 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     middleware(): Middleware {
       const mw = ((ctx: Context, next?: () => Promise<void>): Promise<void> => {
         const rec = ctx as unknown as Record<symbol, { readonly observer?: unknown; readonly token?: RequestToken } | undefined>;
-        const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
+        const unsampledMap = (globalThis as Record<symbol, unknown>)[TELEMETRY_UNSAMPLE_MAP_KEY] as
+          | WeakMap<object, { readonly observer?: unknown; readonly token?: RequestToken }>
+          | undefined;
+        const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY] ?? unsampledMap?.get(ctx);
         const managedByCore = carrier?.observer === observer && carrier.token !== undefined;
         const token = managedByCore
           ? carrier.token
