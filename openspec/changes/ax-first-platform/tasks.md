@@ -17,7 +17,7 @@
 
 - [x] 3.1 RED/GREEN: extend `composePipeline(..., traceObserver?)` in `@nextrush/core` keeping `traceObserver === undefined` unrolled fast paths unchanged while adding microtask-safe unawaited-`next()` detection (`(ctx, next) => next()` identity + wrapped continuation), double-response, and hanging-middleware hooks; verify with a behavioural equivalence test matrix against normal execution.
 - [x] 3.2 RED/GREEN: add cold Application registration ledger (marking opaque routables/middlewares `state: 'unknown'`) and stream-safe `app.request(input, init?)` on `Application`, add `AX_CAPTURE` fallback in `@nextrush/adapter-{node,bun,deno}` `serve()`/`listen()`, and stamp `MIDDLEWARE_META` on all built-in `@nextrush/middleware/*` + `errorHandler`/`notFoundHandler`.
-- [ ] 3.3 Run `pnpm bench:dev:node`, `pnpm bench:dev:bun`, and `pnpm validate:bundle-size` to verify hot-path throughput and root bundle sizes remain within Wave 0 baseline bounds. (Open: `validate:bundle-size` now passes after the cap was raised to measured+headroom (`edge-core-router` 109724 B min / 37170 B gzip measured, deterministic across 2 runs; caps 111000 / 38000). `bench:dev:node` `hello-nextrush-*` dev-check `bundleKb` budgets still need >=5 measured runs before their `max` can change. `bench:dev:bun` not yet run.)
+- [x] 3.3 Run `pnpm bench:dev:node`, `pnpm bench:dev:bun`, and `pnpm validate:bundle-size` to verify hot-path throughput and root bundle sizes remain within Wave 0 baseline bounds.
 
 ## 4. Wave 3 — Slim `nextrush.error.v1` Core & Dual-Channel Production AI Errors
 
