@@ -1,5 +1,5 @@
-import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { importFromEntry } from '../app-entry/import-from-entry.js';
 import { loadAppEntry } from '../app-entry/load-app-entry.js';
 import { exitProcess } from '../runtime/index.js';
 import { error } from '../utils/logger.js';
@@ -76,21 +76,12 @@ function isInspectable(val: unknown): val is InspectableLike {
   );
 }
 
-async function resolveFromEntryOrSelf<T>(absPath: string, pkg: string): Promise<T> {
-  try {
-    const resolved = import.meta.resolve(pkg, pathToFileURL(absPath).href);
-    return (await import(resolved)) as T;
-  } catch {
-    return (await import(pkg)) as T;
-  }
-}
-
 async function tryBootstrapModuleClass(
   absPath: string,
   candidate: unknown,
 ): Promise<InspectableLike | undefined> {
   if (typeof candidate !== 'function') return undefined;
-  const classPkg = await resolveFromEntryOrSelf<{
+  const classPkg = await importFromEntry<{
     getModuleMetadata?: (target: object) => unknown;
     registerModuleAsync?: (app: unknown, mod: unknown) => Promise<InspectableLike>;
   }>(absPath, '@nextrush/class');
@@ -99,7 +90,7 @@ async function tryBootstrapModuleClass(
   }
   let app: unknown;
   try {
-    const nextrushPkg = await resolveFromEntryOrSelf<{ createApp: () => unknown }>(
+    const nextrushPkg = await importFromEntry<{ createApp: () => unknown }>(
       absPath,
       'nextrush',
     );
@@ -107,11 +98,11 @@ async function tryBootstrapModuleClass(
   } catch {
     try {
       const [corePkg, routerPkg] = await Promise.all([
-        resolveFromEntryOrSelf<{ createApp: (opts?: { router?: unknown }) => unknown }>(
+        importFromEntry<{ createApp: (opts?: { router?: unknown }) => unknown }>(
           absPath,
           '@nextrush/core',
         ),
-        resolveFromEntryOrSelf<{ createRouter: () => unknown }>(absPath, '@nextrush/router'),
+        importFromEntry<{ createRouter: () => unknown }>(absPath, '@nextrush/router'),
       ]);
       app = corePkg.createApp({ router: routerPkg.createRouter() });
     } catch {

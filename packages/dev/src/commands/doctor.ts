@@ -1,7 +1,8 @@
-import { cliError, extractOutputMode, failureEnvelope, renderCliOutput, type CliEnvelope } from '../output/cli-output.js';
+import { extractOutputMode, renderCliOutput } from '../output/cli-output.js';
 import { runDoctorEnv } from '../project/doctor-env.js';
 import { getCwd } from '../runtime/index.js';
 import type { ProjectModel } from '../project/scan-project.js';
+import { runAppAxCommand } from './app-ax.js';
 
 export interface DoctorCommandResult {
   readonly exitCode: 0 | 1;
@@ -23,17 +24,10 @@ function renderProjectText(model: ProjectModel): string {
   return lines.join('\n');
 }
 
-export function runDoctorCommand(args: readonly string[], cwd: string): DoctorCommandResult {
+export async function runDoctorCommand(args: readonly string[], cwd: string): Promise<DoctorCommandResult> {
   const { plain, args: rest } = extractOutputMode(args);
   if (!rest.includes(ENV_FLAG)) {
-    const envelope: CliEnvelope = failureEnvelope(
-      'doctor',
-      cliError('CLI_USAGE', 'Only "doctor --env" is available in this build.', {
-        status: 400,
-        fix: 'Run "nextrush doctor --env [dir]".',
-      }),
-    );
-    return { exitCode: 1, text: renderCliOutput(envelope, { plain }) };
+    return runAppAxCommand('doctor', rest, cwd);
   }
 
   const positional = rest.filter((arg) => arg !== ENV_FLAG && !arg.startsWith('-'));
@@ -45,21 +39,22 @@ export function runDoctorCommand(args: readonly string[], cwd: string): DoctorCo
   return { exitCode: result.exitCode, text };
 }
 
-export function doctorCli(args: readonly string[]): void {
-  const result = runDoctorCommand(args, getCwd());
+export async function doctorCli(args: readonly string[]): Promise<void> {
+  const result = await runDoctorCommand(args, getCwd());
   process.stdout.write(result.text);
   process.exitCode = result.exitCode;
 }
 
 export function doctorHelp(): void {
   console.log(`
-NextRush Doctor — project environment checks
+NextRush Doctor — app and workspace diagnostics
 
 Usage:
-  nextrush doctor --env [dir] [--plain]
+  nextrush doctor [entry] [--plain]      Diagnose the app entry (default src/index.ts)
+  nextrush doctor --env [dir] [--plain]  Check the workspace (ESM, tsconfig decorators, duplicate @nextrush copies, engines, lockfile)
 
 Options:
-  --env       Check the workspace (ESM, tsconfig decorators, duplicate @nextrush copies, engines, lockfile)
+  --env       Workspace checks instead of app checks
   --plain     Human-readable output instead of nextrush.cli.v1 JSON
   -h, --help  Show this help message
 

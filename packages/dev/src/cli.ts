@@ -1,4 +1,6 @@
 import {
+  appAxCli,
+  appAxHelp,
   buildCli,
   buildHelp,
   codemodCli,
@@ -9,6 +11,7 @@ import {
   doctorHelp,
   inspectCli,
   inspectHelp,
+  isAppAxCommand,
 } from './commands/index.js';
 import { generateCli, generateHelp } from './generators/index.js';
 import { exitProcess, getRuntimeInfo } from './runtime/index.js';
@@ -88,11 +91,19 @@ export async function cli(): Promise<void> {
       if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
         doctorHelp();
       } else {
-        doctorCli(commandArgs);
+        await doctorCli(commandArgs);
       }
       break;
 
     default:
+      if (isAppAxCommand(command)) {
+        if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
+          appAxHelp(command);
+        } else {
+          await appAxCli(command, commandArgs);
+        }
+        break;
+      }
       error(`Unknown command: ${command}`);
       error('Run "nextrush --help" for available commands.');
       exitProcess(1);
@@ -114,7 +125,12 @@ Commands:
   generate, g  Generate controller, service, middleware, guard, or route
   codemod      Run automated code transformations
   inspect      Inspect DI graph, route allocation plans, and boot checks
-  doctor       Check the workspace environment (use --env)
+  doctor       Diagnose the app entry, or the workspace with --env
+  tree         Print the app route and mount tree (JSON)
+  routes       Print the app route list (JSON)
+  middleware   Print the app middleware chain (JSON)
+  explain      Explain how a METHOD and PATH resolve (JSON)
+  context      Print the agent context report (JSON)
 
 Global Options:
   --help, -h       Show help

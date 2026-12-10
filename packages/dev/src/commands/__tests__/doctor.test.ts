@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runDoctorCommand } from '../doctor.js';
 
-describe('nextrush doctor --env command', () => {
+describe('nextrush doctor command', () => {
   let root: string;
 
   beforeEach(() => {
@@ -17,20 +17,20 @@ describe('nextrush doctor --env command', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('rejects bare doctor with a structured usage error and exit 1', () => {
-    const result = runDoctorCommand([], root);
+  it('runs the app doctor for bare doctor and reports a missing default entry as NR_ENTRY_NOT_FOUND', async () => {
+    const result = await runDoctorCommand([], root);
 
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.text)).toMatchObject({
       schema: 'nextrush.cli.v1',
       ok: false,
       command: 'doctor',
-      error: { schema: 'nextrush.error.v1', code: 'CLI_USAGE', status: 400 },
+      error: { schema: 'nextrush.error.v1', code: 'NR_ENTRY_NOT_FOUND', status: 404 },
     });
   });
 
-  it('emits the JSON project model by default for --env and exits 0 on a clean project', () => {
-    const result = runDoctorCommand(['--env'], root);
+  it('emits the JSON project model by default for --env and exits 0 on a clean project', async () => {
+    const result = await runDoctorCommand(['--env'], root);
 
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.text)).toMatchObject({
@@ -41,8 +41,8 @@ describe('nextrush doctor --env command', () => {
     });
   });
 
-  it('switches to human output only with --plain', () => {
-    const result = runDoctorCommand(['--env', '--plain'], root);
+  it('switches to human output only with --plain', async () => {
+    const result = await runDoctorCommand(['--env', '--plain'], root);
 
     expect(result.exitCode).toBe(0);
     expect(result.text.startsWith('NextRush project: ')).toBe(true);
@@ -51,15 +51,15 @@ describe('nextrush doctor --env command', () => {
     }).toThrow();
   });
 
-  it('uses an explicit directory argument instead of the current working directory', () => {
-    const result = runDoctorCommand(['--env', root], '/definitely/not/here');
+  it('uses an explicit directory argument instead of the current working directory', async () => {
+    const result = await runDoctorCommand(['--env', root], '/definitely/not/here');
 
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.text)).toMatchObject({ ok: true, data: { rootDir: root } });
   });
 
-  it('returns NR_PROJECT_NOT_FOUND as a structured failure with exit 1 for a missing directory', () => {
-    const result = runDoctorCommand(['--env', join(root, 'missing')], root);
+  it('returns NR_PROJECT_NOT_FOUND as a structured failure with exit 1 for a missing directory', async () => {
+    const result = await runDoctorCommand(['--env', join(root, 'missing')], root);
 
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.text)).toMatchObject({
