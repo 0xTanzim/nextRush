@@ -1,0 +1,61 @@
+{
+  "description": "Minimal, modular TypeScript HTTP framework for Node.js and other runtimes",
+  "homepage": "https://nextrush.dev",
+  "repository": "https://github.com/0xTanzim/nextRush",
+  "docsPaths": {
+    "base": "/docs",
+    "llm_txt": "/llm.txt",
+    "llms_txt": "/llms.txt",
+    "llms_full": "/llms-full.txt",
+    "skills": "/skills.json"
+  },
+  "publicApi": {
+    "@nextrush/types": ["ContentType", "HttpStatus", "HTTP_METHODS"],
+    "@nextrush/errors": [
+      "HttpError",
+      "BadRequestError",
+      "NotFoundError",
+      "UnauthorizedError",
+      "ForbiddenError",
+      "ValidationError",
+      "errorHandler",
+      "notFoundHandler",
+      "createError"
+    ],
+    "@nextrush/core": ["createApp", "Application", "compose", "flattenMiddleware"],
+    "@nextrush/router": ["createRouter", "Router"],
+    "@nextrush/class": [
+      "Controller",
+      "Get",
+      "Post",
+      "Put",
+      "Delete",
+      "Patch",
+      "Body",
+      "Param",
+      "Query",
+      "Header",
+      "Ctx",
+      "UseGuard",
+      "Module",
+      "registerModule",
+      "registerControllers"
+    ],
+    "@nextrush/di": ["container", "createContainer", "createToken", "Service", "Repository", "inject"],
+    "@nextrush/cls": ["createClsStore", "clsMiddleware", "ClsModule", "CLS_STORE", "createClsDecorator"],
+    "@nextrush/adapter-node": ["createNodeAdapter"]
+  },
+  "constraints": [
+    "Zero external runtime dependencies (zero-reflection DI; no reflect-metadata or tsyringe)",
+    "TypeScript strict mode — zero any usage",
+    "Node.js >= 24.0.0",
+    "Benchmark on target hardware before relying on throughput claims",
+    "Core under 3,000 LOC"
+  ],
+  "paradigms": ["functional", "class-based"],
+  "context_api": {
+    "input": ["ctx.body", "ctx.query", "ctx.params", "ctx.headers", "ctx.method", "ctx.path", "ctx.state"],
+    "output": ["ctx.json()", "ctx.send()", "ctx.html()", "ctx.redirect()"],
+    "middleware": ["ctx.next()"]
+  }
+}

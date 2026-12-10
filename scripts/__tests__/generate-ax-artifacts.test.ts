@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ERROR_CATALOG } from '../../packages/errors/src/catalog.js';
-import { errorPage, withFilesEntries } from '../generate-ax-artifacts.js';
+import { buildAgentSpec, errorPage, withFilesEntries, type AgentSpecBase } from '../generate-ax-artifacts.js';
 
 const MULTILINE_PKG = `{
   "name": "@nextrush/sample",
@@ -52,7 +52,9 @@ describe('errorPage', () => {
   it('renders the catalog fix, status, and code into an MDX page with frontmatter', () => {
     if (entry === undefined) throw new Error('NOT_FOUND missing from catalog');
     const page = errorPage(entry);
-    expect(page.startsWith('---\ntitle: "NOT_FOUND"\n')).toBe(true);
+    expect(page.startsWith('---\ntitle: "NOT_FOUND"\ntype: reference\n')).toBe(true);
+    expect(page).toContain('lifecycle: stable');
+    expect(page).toContain('keywords: ["NOT_FOUND", "404", "Not Found"]');
     expect(page).toContain(`**Status:** 404 ${entry.title}`);
     expect(page).toContain(entry.fix);
     expect(page).toContain("getErrorCatalogEntry('NOT_FOUND')");
@@ -69,5 +71,77 @@ describe('errorPage', () => {
     const quoted = { ...entry!, fix: 'Send a "fresh" token' };
     const page = errorPage(quoted);
     expect(page).toContain('description: "HTTP 404 Not Found. Send a \\"fresh\\" token"');
+  });
+});
+
+const BASE: AgentSpecBase = {
+  description: 'Sample framework',
+  homepage: 'https://nextrush.dev',
+  repository: 'https://github.com/0xTanzim/nextRush',
+  docsPaths: { base: '/docs', llm_txt: '/llm.txt', llms_txt: '/llms.txt', llms_full: '/llms-full.txt', skills: '/skills.json' },
+  publicApi: { '@nextrush/core': ['createApp'] },
+  constraints: ['Zero external runtime dependencies'],
+  paradigms: ['functional'],
+  context_api: { input: ['ctx.body'], output: ['ctx.json()'], middleware: ['ctx.next()'] },
+};
+
+const PACKAGES = [
+  { name: '@nextrush/router', version: '4.4.0', description: 'Router', source: 'packages/router', entrypoints: ['.'] },
+  { name: '@nextrush/core', version: '4.4.0', description: 'Core', source: 'packages/core', entrypoints: ['.', './ax'] },
+];
+
+describe('buildAgentSpec', () => {
+  const spec = buildAgentSpec({ base: BASE, packages: PACKAGES, nextrushVersion: '4.4.0', errorCount: 41 });
+
+  it('derives docs URLs from the homepage and the base paths', () => {
+    expect(spec.docs).toEqual({
+      base_url: 'https://nextrush.dev/docs',
+      llm_txt: 'https://nextrush.dev/llm.txt',
+      llms_txt: 'https://nextrush.dev/llms.txt',
+      llms_full: 'https://nextrush.dev/llms-full.txt',
+      skills: 'https://nextrush.dev/skills.json',
+    });
+  });
+
+  it('lists packages sorted by name with a source URL and only the curated public_api', () => {
+    expect(spec.packages).toEqual([
+      {
+        name: '@nextrush/core',
+        version: '4.4.0',
+        responsibility: 'Core',
+        entrypoints: ['.', './ax'],
+        source_url: 'https://github.com/0xTanzim/nextRush/tree/main/packages/core',
+        public_api: ['createApp'],
+      },
+      {
+        name: '@nextrush/router',
+        version: '4.4.0',
+        responsibility: 'Router',
+        entrypoints: ['.'],
+        source_url: 'https://github.com/0xTanzim/nextRush/tree/main/packages/router',
+      },
+    ]);
+  });
+
+  it('reports the error catalog size and carries the hand-authored facts through unchanged', () => {
+    expect(spec.errors).toEqual({
+      schema: 'nextrush.error.v1',
+      catalog: 'https://nextrush.dev/docs/errors',
+      count: 41,
+    });
+    expect(spec.constraints).toEqual(BASE.constraints);
+    expect(spec.context_api).toEqual(BASE.context_api);
+    expect(spec.version).toBe('4.4.0');
+  });
+
+  it('fails when a curated public_api names a package that is not in the workspace', () => {
+    expect(() =>
+      buildAgentSpec({
+        base: { ...BASE, publicApi: { '@nextrush/removed': ['Gone'] } },
+        packages: PACKAGES,
+        nextrushVersion: '4.4.0',
+        errorCount: 41,
+      }),
+    ).toThrow(/@nextrush\/removed/);
   });
 });

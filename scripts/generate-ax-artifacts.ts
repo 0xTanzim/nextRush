@@ -17,6 +17,9 @@ const DOCS_ROOT_META = join(REPO_ROOT, 'apps/website/content/docs/meta.json');
 const SKILL_SOURCE = join(REPO_ROOT, 'skills/nextrush/SKILL.md');
 const SKILL_MIRROR = join(REPO_ROOT, 'apps/website/public/.well-known/agent-skills/nextrush/SKILL.md');
 const DOCS_BASE_URL = 'https://nextrush.dev/docs/errors';
+const AGENT_SPEC_BASE = join(REPO_ROOT, 'apps/website/src/config/agent-spec.base.json');
+const AGENT_SPEC_OUTPUT = join(REPO_ROOT, 'apps/website/src/generated/agent-spec.json');
+const DOCS_FRONTMATTER_VERSION = '>=4.0';
 const NEXTRUSH_PUBLISHED_FILES = ['errors.json', 'llms.txt', 'AGENTS.md'] as const;
 
 const ENTRYPOINT_SUMMARY: Readonly<Record<string, string>> = {
@@ -38,6 +41,29 @@ interface PackageJson {
   readonly dependencies?: Readonly<Record<string, string>>;
   readonly peerDependencies?: Readonly<Record<string, string>>;
   readonly engines?: Readonly<Record<string, string>>;
+}
+
+export interface AgentSpecPackage {
+  readonly name: string;
+  readonly version: string;
+  readonly description: string;
+  readonly source: string;
+  readonly entrypoints: readonly string[];
+}
+
+export interface AgentSpecBase {
+  readonly description: string;
+  readonly homepage: string;
+  readonly repository: string;
+  readonly docsPaths: Readonly<Record<'base' | 'llm_txt' | 'llms_txt' | 'llms_full' | 'skills', string>>;
+  readonly publicApi: Readonly<Record<string, readonly string[]>>;
+  readonly constraints: readonly string[];
+  readonly paradigms: readonly string[];
+  readonly context_api: {
+    readonly input: readonly string[];
+    readonly output: readonly string[];
+    readonly middleware: readonly string[];
+  };
 }
 
 interface PlannedFile {
@@ -119,9 +145,10 @@ function insertFilesEntry(raw: string, entry: string): string {
   return updated;
 }
 
-function planPackageFiles(files: PlannedFile[]): void {
+function planPackageFiles(files: PlannedFile[]): AgentSpecPackage[] {
   const manifestPaths: string[] = [];
   walkPackageJsons(join(REPO_ROOT, 'packages'), manifestPaths);
+  const publicPackages: AgentSpecPackage[] = [];
 
   for (const pkgPath of manifestPaths.sort()) {
     const raw = readFileSync(pkgPath, 'utf8');
@@ -129,12 +156,79 @@ function planPackageFiles(files: PlannedFile[]): void {
     if (pkg.private === true) continue;
 
     const dir = dirname(pkgPath);
+    publicPackages.push({
+      name: pkg.name,
+      version: pkg.version,
+      description: pkg.description ?? '',
+      source: relative(REPO_ROOT, dir),
+      entrypoints: entrypointsOf(pkg),
+    });
     files.push({ path: join(dir, MANIFEST_FILE), content: buildManifest(dir, pkg) });
 
     const published = dir === NEXTRUSH_DIR ? [MANIFEST_FILE, ...NEXTRUSH_PUBLISHED_FILES] : [MANIFEST_FILE];
     const updatedPkg = withFilesEntries(raw, published);
     if (updatedPkg !== raw) files.push({ path: pkgPath, content: updatedPkg });
   }
+  return publicPackages;
+}
+
+export function buildAgentSpec(input: {
+  readonly base: AgentSpecBase;
+  readonly packages: readonly AgentSpecPackage[];
+  readonly nextrushVersion: string;
+  readonly errorCount: number;
+}): Record<string, unknown> {
+  const { base } = input;
+  const names = new Set(input.packages.map((pkg) => pkg.name));
+  for (const curated of Object.keys(base.publicApi)) {
+    if (!names.has(curated)) {
+      throw new Error(`agent-spec.base.json publicApi lists ${curated}, which is not a public workspace package`);
+    }
+  }
+
+  const docs = Object.fromEntries(
+    Object.entries(base.docsPaths).map(([key, path]) => [key === 'base' ? 'base_url' : key, `${base.homepage}${path}`]),
+  );
+
+  return {
+    name: 'nextrush',
+    version: input.nextrushVersion,
+    description: base.description,
+    homepage: base.homepage,
+    repository: base.repository,
+    docs,
+    errors: {
+      schema: 'nextrush.error.v1',
+      catalog: `${base.homepage}/docs/errors`,
+      count: input.errorCount,
+    },
+    packages: [...input.packages]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((pkg) => {
+        const curated = base.publicApi[pkg.name];
+        return {
+          name: pkg.name,
+          version: pkg.version,
+          responsibility: pkg.description,
+          entrypoints: [...pkg.entrypoints],
+          source_url: `${base.repository}/tree/main/${pkg.source}`,
+          ...(curated === undefined ? {} : { public_api: [...curated] }),
+        };
+      }),
+    constraints: [...base.constraints],
+    paradigms: [...base.paradigms],
+    context_api: base.context_api,
+  };
+}
+
+function planAgentSpec(files: PlannedFile[], packages: readonly AgentSpecPackage[], nextrushVersion: string): void {
+  const spec = buildAgentSpec({
+    base: readJson<AgentSpecBase>(AGENT_SPEC_BASE),
+    packages,
+    nextrushVersion,
+    errorCount: Object.keys(ERROR_CATALOG).length,
+  });
+  files.push({ path: AGENT_SPEC_OUTPUT, content: toJson(spec) });
 }
 
 function sortedCatalogEntries(): ErrorCatalogEntry[] {
@@ -244,7 +338,15 @@ export function errorPage(entry: ErrorCatalogEntry): string {
 
   return `---
 title: ${JSON.stringify(entry.code)}
+type: reference
+difficulty: beginner
+time: 2 min
+version: ${JSON.stringify(DOCS_FRONTMATTER_VERSION)}
+runtimes: [node, bun, deno]
 description: ${JSON.stringify(description)}
+keywords: ${keywordList([entry.code, String(entry.status), entry.title])}
+aliases: []
+lifecycle: stable
 ---
 
 **Status:** ${entry.status} ${entry.title}
@@ -278,11 +380,23 @@ Responses carry the \`nextrush.error.v1\` envelope. Branch on \`code\`, not on \
 `;
 }
 
+function keywordList(values: readonly string[]): string {
+  return `[${values.map((value) => JSON.stringify(value)).join(', ')}]`;
+}
+
 function errorsIndexPage(entries: readonly ErrorCatalogEntry[]): string {
   const rows = entries.map((entry) => `| [${entry.code}](/docs/errors/${entry.code}) | ${entry.status} | ${entry.title} |`);
   return `---
 title: "Error Reference"
+type: reference
+difficulty: beginner
+time: 5 min
+version: ${JSON.stringify(DOCS_FRONTMATTER_VERSION)}
+runtimes: [node, bun, deno]
 description: "Stable NextRush error codes with status, title, and fix guidance."
+keywords: ${keywordList(['error codes', 'error reference', 'status codes'])}
+aliases: []
+lifecycle: stable
 ---
 
 Every NextRush error code is listed here. Responses carry the \`code\` field; branch on it, not on \`message\`.
@@ -333,7 +447,8 @@ function plan(): { files: PlannedFile[]; stale: string[] } {
   const entries = sortedCatalogEntries();
   const nextrushPkg = readJson<PackageJson>(join(NEXTRUSH_DIR, 'package.json'));
 
-  planPackageFiles(files);
+  const publicPackages = planPackageFiles(files);
+  planAgentSpec(files, publicPackages, nextrushPkg.version);
   planErrorsJson(files, entries);
   planNextrushLlms(files, nextrushPkg);
   planNextrushAgents(files, nextrushPkg);
