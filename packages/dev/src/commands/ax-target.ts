@@ -179,7 +179,7 @@ export async function loadAxTarget(entry: string, cwd: string): Promise<AxTarget
   if (resolved === undefined) {
     return cliError('NR_ENTRY_NOT_APPLICATION', `Entry "${entry}" does not export an Application`, {
       status: 422,
-      fix: 'Export a functional app (`export const app = createApp()`), a @Module class, or a zero-arg factory returning an app.',
+      fix: 'Export a functional app (`export const app = createApp()`), a @Module class, or a zero-arg factory returning an app. Registered applications (registerModuleAsync results) support `inspect` only.',
     });
   }
 
