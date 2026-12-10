@@ -9,7 +9,6 @@ import {
   devHelp,
   doctorCli,
   doctorHelp,
-  inspectAxCli,
   inspectHelp,
   isAxCommand,
 } from './commands/index.js';
@@ -83,7 +82,7 @@ export async function cli(): Promise<void> {
       if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
         inspectHelp();
       } else {
-        await inspectAxCli(commandArgs);
+        await axCli('inspect', commandArgs);
       }
       break;
 

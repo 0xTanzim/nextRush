@@ -63,16 +63,31 @@ export function pickApplication(loaded: LoadedAppEntry): unknown {
   return candidates.find(isCoreApplication);
 }
 
+const CORE_AX_SPECIFIERS = ['nextrush/ax', '@nextrush/core/ax'] as const;
+
+type FirstImport = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: unknown };
+
+async function importFirstAvailable(fromFile: string, specifiers: readonly string[]): Promise<FirstImport> {
+  let error: unknown = new Error('no AX specifier was attempted');
+  for (const specifier of specifiers) {
+    try {
+      return { ok: true, value: await importFromEntry<unknown>(fromFile, specifier) };
+    } catch (err) {
+      error = err;
+    }
+  }
+  return { ok: false, error };
+}
+
 export async function loadCoreAx(fromFile: string): Promise<CoreAx | CliErrorEnvelope> {
-  let ax: unknown;
-  try {
-    ax = await importFromEntry<unknown>(fromFile, '@nextrush/core/ax');
-  } catch (err) {
-    return cliError('NR_CORE_AX_UNAVAILABLE', toErrorEnvelope(err).message, {
+  const loaded = await importFirstAvailable(fromFile, CORE_AX_SPECIFIERS);
+  if (!loaded.ok) {
+    return cliError('NR_CORE_AX_UNAVAILABLE', toErrorEnvelope(loaded.error).message, {
       status: 500,
-      fix: 'Install @nextrush/core in the project that owns the entry file.',
+      fix: 'Install nextrush (or @nextrush/core) in the project that owns the entry file.',
     });
   }
+  const ax = loaded.value;
   if (!isCoreAx(ax)) {
     return cliError('NR_CORE_AX_UNAVAILABLE', '@nextrush/core/ax does not expose the AX contract', {
       status: 500,

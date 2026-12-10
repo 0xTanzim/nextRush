@@ -2,17 +2,18 @@ import { getCwd } from '../runtime/index.js';
 import { AX_COMMANDS, isAxCommand, type AxCommand } from './ax-catalog.js';
 import { parseAxArgs, type AxArgs } from './ax-args.js';
 import { cliError } from '../output/cli-output.js';
-import { executeEntryCommand, isEntryCommand, projectEntry } from './app-ax.js';
+import { executeEntryCommand, isEntryCommand } from './app-ax.js';
+import { inspectEntry } from './ax-inspect.js';
 import { runCheck, runDiff } from './ax-gate.js';
 import { fail, render, type AxOutcome, type AxResult } from './ax-result.js';
 import { runAgentInit, runDocs, runSchema, runSearch } from './ax-static.js';
 import { runBatch, runRequest } from './ax-runtime.js';
-import { DEFAULT_ENTRY, isCliError, loadAxTarget } from './ax-target.js';
-import { inspectCli } from './inspect.js';
+import { isCliError } from './ax-target.js';
 
 export { AX_COMMANDS, isAxCommand, type AxCommand } from './ax-catalog.js';
 
 async function dispatch(command: AxCommand, args: AxArgs, cwd: string): Promise<AxOutcome> {
+  if (command === 'inspect') return inspectEntry(args, cwd);
   if (isEntryCommand(command)) return executeEntryCommand(command, args, cwd);
   switch (command) {
     case 'request':
@@ -48,26 +49,6 @@ export async function runAxCommand(command: string, args: readonly string[], cwd
 
 export async function axCli(command: AxCommand, args: readonly string[]): Promise<void> {
   const result = await runAxCommand(command, args, getCwd());
-  process.stdout.write(result.text);
-  process.exitCode = result.exitCode;
-}
-
-export async function inspectAxCli(args: readonly string[]): Promise<void> {
-  const parsed = parseAxArgs(args);
-  if (isCliError(parsed)) {
-    await axCli('inspect', args);
-    return;
-  }
-  const cwd = getCwd();
-  const target = await loadAxTarget(parsed.entry ?? DEFAULT_ENTRY, cwd);
-  if (isCliError(target) && target.code === 'NR_ENTRY_NOT_APPLICATION') {
-    await inspectCli(args);
-    return;
-  }
-  const outcome = isCliError(target)
-    ? fail('inspect', target)
-    : await projectEntry('inspect', target, parsed);
-  const result = render(outcome, parsed.plain);
   process.stdout.write(result.text);
   process.exitCode = result.exitCode;
 }

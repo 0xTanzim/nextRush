@@ -27,6 +27,28 @@ app.route('/', router);
 await serve(app, { port: 8080 });
 `;
 
+const MODULE_APP = `import { Module, Service, defineController } from '@nextrush/class';
+
+class HealthService {
+  check() { return { ok: true }; }
+}
+Service()(HealthService);
+
+class HealthController {
+  static inject = [HealthService];
+  constructor(health) { this.health = health; }
+  ping() { return this.health.check(); }
+}
+defineController({
+  target: HealthController,
+  prefix: '/health',
+  routes: [{ method: 'GET', path: '/', handler: 'ping' }],
+});
+
+export class AppModule {}
+Module({ providers: [HealthService], controllers: [HealthController] })(AppModule);
+`;
+
 interface Envelope {
   readonly schema: string;
   readonly ok: boolean;
@@ -76,6 +98,28 @@ describe('ax commands', () => {
       expect(JSON.stringify(parsed.data)).toContain('/health');
     });
 
+    it('inspects a project that depends only on the nextrush meta-package', async () => {
+      rmSync(join(dir, 'node_modules', '@nextrush'), { recursive: true, force: true });
+      symlinkSync(resolve(process.cwd(), '../nextrush'), join(dir, 'node_modules', 'nextrush'));
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        `import { createApp } from 'nextrush';
+${SERVE_PRELUDE}
+export const app = createApp();
+app.get('/health', (ctx) => ctx.json({ ok: true }));
+await serve(app, { port: 8080 });
+`,
+      );
+
+      const result = await runAxCommand('inspect', [], dir);
+
+      expect(result.exitCode).toBe(0);
+      const parsed = parse(result.text);
+      expect(parsed).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command: 'inspect' });
+      expect(parsed.data).toMatchObject({ schema: 'nextrush.model.v1' });
+      expect(JSON.stringify(parsed.data)).toContain('/health');
+    });
+
     it('still reports a missing app as NR_ENTRY_NOT_APPLICATION for plain JS exports', async () => {
       writeFileSync(join(dir, 'src', 'index.ts'), 'export const app = { nope: true };\n');
 
@@ -83,6 +127,42 @@ describe('ax commands', () => {
 
       expect(result.exitCode).toBe(1);
       expect(parse(result.text).error).toMatchObject({ code: 'NR_ENTRY_NOT_APPLICATION', status: 422 });
+    });
+  });
+
+  describe('inspect on a @Module class entry', () => {
+    beforeEach(() => {
+      symlinkSync(resolve(process.cwd(), '../class'), join(dir, 'node_modules', '@nextrush', 'class'));
+    });
+
+    it('wraps the module graph in a nextrush.cli.v1 envelope', async () => {
+      writeFileSync(join(dir, 'src', 'index.ts'), MODULE_APP);
+
+      const result = await runAxCommand('inspect', [], dir);
+
+      expect(result.exitCode).toBe(0);
+      const parsed = parse(result.text);
+      expect(parsed).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command: 'inspect' });
+      expect(parsed.data?.modules).toEqual([expect.objectContaining({ name: 'AppModule' })]);
+      expect(parsed.data?.routes).toEqual([expect.objectContaining({ method: 'GET' })]);
+    });
+
+    it('keeps stdout valid JSON when the entry logs during import', async () => {
+      writeFileSync(join(dir, 'src', 'index.ts'), `console.log('import-time noise');\n${MODULE_APP}`);
+
+      const result = await runAxCommand('inspect', [], dir);
+
+      expect(parse(result.text)).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command: 'inspect' });
+    });
+
+    it('renders the diagram as structured data with --mermaid', async () => {
+      writeFileSync(join(dir, 'src', 'index.ts'), MODULE_APP);
+
+      const result = await runAxCommand('inspect', ['--mermaid'], dir);
+
+      expect(result.exitCode).toBe(0);
+      expect(parse(result.text).data).toMatchObject({ format: 'mermaid' });
+      expect(String(parse(result.text).data?.diagram)).toMatch(/^flowchart TD/);
     });
   });
 

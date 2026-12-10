@@ -18,6 +18,7 @@ export interface AxArgs {
   readonly plain: boolean;
   readonly strict: boolean;
   readonly probeGet: boolean;
+  readonly mermaid: boolean;
 }
 
 function usage(message: string, fix: string): CliErrorEnvelope {
@@ -93,5 +94,6 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
     plain: flags.has('--plain'),
     strict: flags.has('--strict'),
     probeGet: flags.has('--probe-get'),
+    mermaid: flags.has('--mermaid'),
   };
 }

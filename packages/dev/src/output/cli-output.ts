@@ -78,7 +78,7 @@ export function toErrorEnvelope(err: unknown): CliErrorEnvelope {
 
 export function renderCliOutput<TData>(envelope: CliEnvelope<TData>, options: RenderOptions<TData>): string {
   if (!options.plain) {
-    return `${JSON.stringify(envelope, null, 2)}\n`;
+    return `${JSON.stringify(envelope)}\n`;
   }
   if (!envelope.ok) {
     const fix = envelope.error.fix === undefined ? '' : `fix: ${envelope.error.fix}\n`;

@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
 import { importFromEntry } from '../app-entry/import-from-entry.js';
 import { loadAppEntry } from '../app-entry/load-app-entry.js';
-import { exitProcess } from '../runtime/index.js';
-import { error } from '../utils/logger.js';
+
+export class InspectTargetError extends Error {}
 
 export interface InspectCliOptions {
   readonly entry?: string;
@@ -195,7 +195,7 @@ export async function runInspect(
 
   try {
     if (!isInspectable(target)) {
-      throw new Error(
+      throw new InspectTargetError(
         `Entry "${entryPath}" must export a @Module class, a RegisteredApplication (with .inspect()), or a zero-arg factory returning one.`,
       );
     }
@@ -215,17 +215,6 @@ export async function runInspect(
     return 0;
   } finally {
     await bootstrapped?.shutdown?.();
-  }
-}
-
-export async function inspectCli(args: readonly string[]): Promise<void> {
-  const opts = parseInspectArgs(args);
-  try {
-    const code = await runInspect(opts);
-    if (code !== 0) exitProcess(code);
-  } catch (err) {
-    error(err instanceof Error ? err.message : String(err));
-    exitProcess(1);
   }
 }
 

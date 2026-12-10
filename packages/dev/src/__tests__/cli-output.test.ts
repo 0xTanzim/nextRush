@@ -84,6 +84,11 @@ describe('renderCliOutput', () => {
     expect(tty).toBe(pipe);
   });
 
+  it('emits the default envelope as one compact line to keep agent context small', () => {
+    const envelope = successEnvelope('tree', { routes: [{ method: 'GET', path: '/' }] });
+    expect(renderCliOutput(envelope, { plain: false })).toBe(`${JSON.stringify(envelope)}\n`);
+  });
+
   it('uses the human renderer only when --plain is set', () => {
     const envelope = successEnvelope('routes', { count: 2 });
     const human = (data: unknown) => `routes: ${String((data as { count: number }).count)}`;
