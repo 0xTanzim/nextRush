@@ -1,3 +1,4 @@
+import { describeThrown } from './span-record';
 import {
   MIDDLEWARE_NAME_KEY,
   RESOLVED_PROMISE,
@@ -112,7 +113,7 @@ function createFunctionalRouteDispatcher(observer: TelemetryObserver): Functiona
         return RESOLVED_PROMISE;
       } catch (err: unknown) {
         observer.onStageEnd?.(token, st, err);
-        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+        return Promise.reject(err instanceof Error ? err : new Error(describeThrown(err).message));
       }
     };
 

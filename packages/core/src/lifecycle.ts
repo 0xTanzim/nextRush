@@ -1,3 +1,4 @@
+import { NextRushError, toError } from '@nextrush/errors';
 import type { Extension, Logger, ProxyTrust } from '@nextrush/types';
 
 export const NOOP_LOGGER: Logger = {
@@ -27,9 +28,13 @@ export function validateExtensionNeedsExist(extensions: readonly Extension<unkno
     if (!extension.needs) continue;
     for (const dep of extension.needs) {
       if (!allNames.has(dep)) {
-        throw new Error(
+        throw new NextRushError(
           `Extension "${extension.name}" needs "${dep}", but no extension named ` +
-            `"${dep}" was ever registered.`
+            `"${dep}" was ever registered.`,
+          {
+            code: 'EXTENSION_MISSING_DEPENDENCY',
+            fix: `Register the "${dep}" extension with app.extend() before calling app.ready().`,
+          }
         );
       }
     }
@@ -38,12 +43,22 @@ export function validateExtensionNeedsExist(extensions: readonly Extension<unkno
 
 export function validateProxyTrust(proxy: ProxyTrust): ProxyTrust {
   if ((proxy as unknown) === true) {
-    throw new Error(
-      "createApp({ proxy: true }) is invalid: use proxy: <hopCount> or proxy: ['<cidr>', ...]"
+    throw new NextRushError(
+      "createApp({ proxy: true }) is invalid: use proxy: <hopCount> or proxy: ['<cidr>', ...]",
+      {
+        code: 'INVALID_PROXY_TRUST',
+        fix: "Set proxy to a positive hop count (e.g. proxy: 1) or a list of trusted CIDRs (e.g. proxy: ['10.0.0.0/8']).",
+      }
     );
   }
   if (proxy === 0) {
-    throw new Error('createApp({ proxy: 0 }) trusts zero hops: use proxy: false or a positive hop count');
+    throw new NextRushError(
+      'createApp({ proxy: 0 }) trusts zero hops: use proxy: false or a positive hop count',
+      {
+        code: 'INVALID_PROXY_TRUST',
+        fix: 'Set proxy: false to disable proxy trust, or pass a positive integer hop count.',
+      }
+    );
   }
   return proxy;
 }
@@ -78,7 +93,7 @@ export async function runTeardownUnit(unit: TeardownUnit, timeoutMs?: number): P
     .then(() => unit.run(unitOptions))
     .then(
       (): Error | null => null,
-      (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)))
+      (err: unknown): Error => toError(err)
     );
 
   if (timeoutMs === undefined) {

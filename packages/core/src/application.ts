@@ -10,6 +10,7 @@ import type {
   TelemetryObserver,
   UniversalFetchHandler,
 } from '@nextrush/types';
+import { NextRushError } from '@nextrush/errors';
 import { INSPECT_PROVIDER, SECURITY_AUDIT } from '@nextrush/types';
 import {
   getOrCreateFetchRunner,
@@ -191,8 +192,12 @@ export class Application {
 
   private assertConfigurable(method: string): void {
     if ((this._flags & FLAGS_FROZEN) !== 0) {
-      throw new Error(
-        `Cannot call ${method}() after the app has booted or the server has started — configuration is frozen. Register it before ready() or listen().`
+      throw new NextRushError(
+        `Cannot call ${method}() after the app has booted or the server has started — configuration is frozen. Register it before ready() or listen().`,
+        {
+          code: 'APP_FROZEN',
+          fix: `Move app.${method}() before calling app.ready(), listen(), or serve().`,
+        }
       );
     }
   }
@@ -253,7 +258,10 @@ export class Application {
 
   private requireRouter(): Router {
     if (!this.router) {
-      throw new Error('No router configured; pass { router } or use createApp() from nextrush');
+      throw new NextRushError('No router configured; pass { router } or use createApp() from nextrush', {
+        code: 'NO_ROUTER_CONFIGURED',
+        fix: 'Pass { router: createRouter() } to createApp(), or import createApp from "nextrush".',
+      });
     }
     return this.router;
   }
@@ -326,7 +334,10 @@ export class Application {
       throw new TypeError('Extension must have a setup() method');
     }
     if (this.extensionNames.has(extension.name)) {
-      throw new Error(`Extension "${extension.name}" is already registered`);
+      throw new NextRushError(`Extension "${extension.name}" is already registered`, {
+        code: 'EXTENSION_ALREADY_REGISTERED',
+        fix: `Register extension "${extension.name}" only once.`,
+      });
     }
     this.extensionNames.add(extension.name);
     this.extensions.push(extension);
@@ -402,8 +413,12 @@ export class Application {
   callback(): (ctx: Context) => Promise<void> {
     if ((this._flags & FLAG_READY) === 0) {
       if (this.router) {
-        throw new Error(
-          'callback() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().'
+        throw new NextRushError(
+          'callback() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().',
+          {
+            code: 'APP_NOT_READY',
+            fix: 'Await app.ready() before calling app.callback().',
+          }
         );
       }
       if (this.extensions.length > 0) {

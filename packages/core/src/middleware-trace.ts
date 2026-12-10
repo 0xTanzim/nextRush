@@ -1,3 +1,4 @@
+import { toError } from '@nextrush/errors';
 import {
   DISPATCH_SETTLED_SYNC,
   MIDDLEWARE_META,
@@ -293,6 +294,6 @@ function dispatchTracedStep(state: TracedState, i: number): Promise<void> {
     );
   } catch (err: unknown) {
     finalize(true, false);
-    return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+    return Promise.reject(toError(err));
   }
 }

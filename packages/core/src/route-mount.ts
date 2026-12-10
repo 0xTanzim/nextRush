@@ -1,3 +1,4 @@
+import { NextRushError } from '@nextrush/errors';
 import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 import type { Routable } from './application-types';
 import { rejectSyncError } from './middleware-fastpaths';
@@ -167,7 +168,10 @@ export function mountRouterToStack(
 
   if (Array.isArray(path)) {
     if (path.length === 0) {
-      throw new Error('app.route() requires at least one path prefix when an array is provided');
+      throw new NextRushError(
+        'app.route() requires at least one path prefix when an array is provided',
+        { code: 'INVALID_ROUTE_PREFIX', fix: 'Pass a non-empty string or an array with at least one path prefix.' }
+      );
     }
     const prefixes = new Set<string>();
     for (const p of path as readonly unknown[]) {

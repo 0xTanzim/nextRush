@@ -22,7 +22,7 @@
 ## 4. Wave 3 — Slim `nextrush.error.v1` Core & Dual-Channel Production AI Errors
 
 - [x] 4.1 RED/GREEN: stamp `NEXTRUSH_ERROR_BRAND` on `NextRushError`, implement `isNextRushError()`, `toErrorEnvelope()` (fail-closed on prod `5xx`), `toOperatorErrorRecord()` (`fingerprint`, `stage`, `routePattern`, `causeChain`), and tree-shakeable `@nextrush/errors/catalog`, and align `writeDefaultErrorResponse()`, `errorHandler()`, and `notFoundHandler()` to emit `schema: 'nextrush.error.v1'` + JSON-safe coercion + `traceId`.
-- [ ] 4.2 RED/GREEN: upgrade `ClassError`, align `@nextrush/class` `InspectionCheck` to `DoctorCheck`, stamp `NEXTRUSH_ERROR_BRAND` on `TelemetryConfigError`, enrich auth-gated `nextrush.agent-report.v2` `AgentReportErrorGroup` with `code`, `fix`, `docs`, `retryable`, `fingerprint`, and `replayability`-tagged `reproStub`, and eliminate bare throws and `String(err)` across `core`, `errors`, `class`, `telemetry`, and `otel`.
+- [x] 4.2 RED/GREEN: upgrade `ClassError`, align `@nextrush/class` `InspectionCheck` to `DoctorCheck`, stamp `NEXTRUSH_ERROR_BRAND` on `TelemetryConfigError`, enrich auth-gated `nextrush.agent-report.v2` `AgentReportErrorGroup` with `code`, `fix`, `docs`, `retryable`, `fingerprint`, and `replayability`-tagged `reproStub`, and eliminate bare throws and `String(err)` across `core`, `errors`, `class`, `telemetry`, and `otel`.
 
 ## 5. Wave 4 — Canonical Application Model & Zero-CLI `nextrush/ax` Engine
 

@@ -2,6 +2,7 @@ import {
   ValidationError as CoreValidationError,
   type ValidationIssue,
 } from '@nextrush/errors';
+import { ClassError } from './errors.js';
 import {
   BODY_READER,
   type RouteContext,
@@ -78,8 +79,10 @@ export function normalizeValidationSpec(input: ValidationInput): ValidationTarge
   }
   const hasAny = Boolean(input.body ?? input.query ?? input.params ?? input.headers);
   if (!hasAny) {
-    throw new Error(
+    throw new ClassError(
       '@Validate(...) requires a Standard Schema or at least one of { body, query, params, headers }.',
+      'CLASS_INVALID_VALIDATION_SPEC',
+      { fix: 'Pass a Standard Schema or an object with at least one of body, query, params, or headers.' },
     );
   }
   return input;
@@ -392,7 +395,11 @@ export function compileValidator(
 ): CompiledValidatorFn {
   const errorStatus = options?.errorStatus ?? 400;
   if (!Number.isInteger(errorStatus) || errorStatus < 400 || errorStatus > 599) {
-    throw new Error(`@Validate errorStatus must be an HTTP 4xx/5xx integer (got ${String(errorStatus)}).`);
+    throw new ClassError(
+      `@Validate errorStatus must be an HTTP 4xx/5xx integer (got ${String(errorStatus)}).`,
+      'CLASS_INVALID_VALIDATION_STATUS',
+      { fix: 'Pass an integer HTTP status code between 400 and 599 to @Validate({ errorStatus }).' },
+    );
   }
 
   const bodyStd = spec.body ? spec.body['~standard'] : undefined;

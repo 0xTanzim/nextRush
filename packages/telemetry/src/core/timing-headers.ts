@@ -5,6 +5,7 @@ import {
   type Context,
   type Middleware,
 } from '@nextrush/types';
+import { describeThrown } from './span-record';
 
 export type TimeGetter = () => number;
 
@@ -114,7 +115,7 @@ function runTimed(
     res = next ? next() : ctx.next();
   } catch (err) {
     record(ctx, start);
-    return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+    return Promise.reject(err instanceof Error ? err : new Error(describeThrown(err).message));
   }
   if (res === RESOLVED_PROMISE || !(res instanceof Promise)) {
     record(ctx, start);

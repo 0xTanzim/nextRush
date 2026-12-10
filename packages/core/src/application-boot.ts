@@ -1,3 +1,4 @@
+import { NextRushError } from '@nextrush/errors';
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
 import type {
   Container,
@@ -50,10 +51,16 @@ export function applyApplicationDecoration(
   value: unknown
 ): void {
   if (target.decorations.has(name)) {
-    throw new Error(`Decoration "${name}" already exists on the application`);
+    throw new NextRushError(`Decoration "${name}" already exists on the application`, {
+      code: 'DECORATION_ALREADY_EXISTS',
+      fix: `Choose a unique decoration name or check app.hasDecorator("${name}") before registering.`,
+    });
   }
   if (name in target) {
-    throw new Error(`Decoration "${name}" collides with an existing Application member`);
+    throw new NextRushError(`Decoration "${name}" collides with an existing Application member`, {
+      code: 'DECORATION_COLLISION',
+      fix: `Rename the decoration "${name}" so it does not shadow an existing Application property.`,
+    });
   }
   Object.defineProperty(target, name, {
     value,
@@ -71,7 +78,10 @@ function runSecurityAudits(target: ApplicationBootTarget): void {
       continue;
     }
     if (verdict.level === 'throw') {
-      throw new Error(`[security-boundaries] ${verdict.message}`);
+      throw new NextRushError(`[security-boundaries] ${verdict.message}`, {
+        code: 'SECURITY_BOUNDARY_VIOLATION',
+        fix: verdict.message,
+      });
     }
     target.logger.warn(`[security-boundaries] ${verdict.message}`);
   }
@@ -135,8 +145,12 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
       if (extension.needs) {
         for (const dep of extension.needs) {
           if (!setupDone.has(dep)) {
-            throw new Error(
-              `Extension "${extension.name}" needs "${dep}", but "${dep}" was not registered before it.`
+            throw new NextRushError(
+              `Extension "${extension.name}" needs "${dep}", but "${dep}" was not registered before it.`,
+              {
+                code: 'EXTENSION_ORDER_VIOLATION',
+                fix: `Register extension "${dep}" with app.extend() before "${extension.name}".`,
+              }
             );
           }
         }
@@ -156,7 +170,10 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
 
       await extension.setup(ctx);
       if (target._lifecycleEpoch !== epoch) {
-        throw new Error(`Application was closed while extension "${extension.name}" was booting`);
+        throw new NextRushError(`Application was closed while extension "${extension.name}" was booting`, {
+          code: 'APP_CLOSED_DURING_BOOT',
+          fix: 'Await app.ready() before calling app.close().',
+        });
       }
       setupDone.add(extension.name);
     }

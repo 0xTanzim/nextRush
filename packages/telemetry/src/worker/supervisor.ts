@@ -1,3 +1,4 @@
+import { describeThrown } from '../core/span-record';
 /// <reference types="node" />
 import { Worker } from 'node:worker_threads';
 
@@ -191,7 +192,7 @@ export class TelemetryWorkerSupervisor {
     });
 
     w.on('error', (err) => {
-      this.lastWorkerError = err instanceof Error ? err.message : String(err);
+      this.lastWorkerError = describeThrown(err).message;
       this.handleWorkerExit(-1, w);
     });
 
@@ -301,7 +302,7 @@ export class TelemetryWorkerSupervisor {
       } catch (err: unknown) {
         this.pendingAcks.delete(requestId);
         clearTimeout(timer);
-        const errMsg = err instanceof Error ? err.message : String(err);
+        const errMsg = describeThrown(err).message;
         resolve({
           postFailed: true,
           flushed: false,

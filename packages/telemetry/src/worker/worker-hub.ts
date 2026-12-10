@@ -1,3 +1,4 @@
+import { describeThrown } from '../core/span-record';
 import { HISTOGRAM_SLOT_BYTES, HistogramBank, type HistogramSlotData } from '../core/histogram-bank';
 import type { SpanExportRecord, TelemetrySink } from '../core/types';
 import {
@@ -92,7 +93,7 @@ export function createSharedTelemetryHub(
                   try {
                     sink.onSpan?.(span);
                   } catch (err: unknown) {
-                    errors.push(err instanceof Error ? err.message : String(err));
+                    errors.push(describeThrown(err).message);
                   }
                 }
               } else {
@@ -100,7 +101,7 @@ export function createSharedTelemetryHub(
               }
             }
           } catch (err: unknown) {
-            errors.push(err instanceof Error ? err.message : String(err));
+            errors.push(describeThrown(err).message);
           }
         });
         processed += drained;
@@ -238,7 +239,7 @@ export function createSharedTelemetryHub(
             sinks.map((sink) =>
               sink.flush
                 ? sink.flush(timeoutMs).then(() => true).catch((err: unknown) => {
-                    errors.push(err instanceof Error ? err.message : String(err));
+                    errors.push(describeThrown(err).message);
                     return false;
                   })
                 : Promise.resolve(true),
