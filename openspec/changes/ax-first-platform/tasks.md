@@ -32,7 +32,7 @@
 ## 6. Wave 5 — Offline Package Manifests, Compile-Time TS AX & Split `src/app.ts` Scaffolding
 
 - [ ] 6.1 Polish public `.d.ts` contract TSDoc and `@deprecated` plan-invalidating directives across core packages, build `scripts/generate-ax-artifacts.ts` to emit per-package `agent-manifest.json`, `packages/nextrush/{llms.txt,AGENTS.md,errors.json}`, `/docs/errors/<CODE>` pages, and synced `agent-spec.json` / `skills/nextrush`, and verify `pnpm docs:sync:check` and `pnpm validate:package-exports` pass.
-- [ ] 6.2 RED/GREEN: update `create-nextrush` templates to separate side-effect-free `src/app.ts` from `src/index.ts` (`serve(app)`) and emit a lean (<45-line) CLI-optional `AGENTS.md`, verifying the scaffold matrix tests pass across Node, Bun, and Deno.
+- [x] 6.2 RED/GREEN: update `create-nextrush` templates to separate side-effect-free `src/app.ts` from `src/index.ts` (`serve(app)`) and emit a lean (<45-line) CLI-optional `AGENTS.md`, verifying the scaffold matrix tests pass across Node, Bun, and Deno.
 
 ## 7. Wave 6 — Always-JSON `@nextrush/dev` CLI, `nextrush.project.v1` & Hard Milestone 1 Checkpoint
 

@@ -1,11 +1,11 @@
 import { MIDDLEWARE_IMPORTS, MIDDLEWARE_SETUP } from '../constants.js';
 import type { FileMap, ProjectOptions } from '../types.js';
-import { generateConfig, getRuntimeEntrypointImports, getServerStartLine } from './shared.js';
+import { generateConfig, getAppImports } from './shared.js';
 
 export function generateClassBased(options: ProjectOptions): FileMap {
   const files: FileMap = new Map();
 
-  files.set('src/index.ts', generateEntrypoint(options));
+  files.set('src/app.ts', generateApp(options));
   files.set('src/config/index.ts', generateConfig(options));
   files.set('src/app.module.ts', generateAppModule());
   files.set('src/modules/health/health.module.ts', generateHealthModule());
@@ -21,17 +21,15 @@ export function generateClassBased(options: ProjectOptions): FileMap {
   return files;
 }
 
-function generateEntrypoint(options: ProjectOptions): string {
+function generateApp(options: ProjectOptions): string {
   const middlewareImports = MIDDLEWARE_IMPORTS[options.middleware];
   const middlewareSetup = MIDDLEWARE_SETUP[options.middleware];
-  const serverStartLine = getServerStartLine();
 
   const lines: string[] = [];
 
-  lines.push(...getRuntimeEntrypointImports(options.runtime, 'serve'));
+  lines.push(...getAppImports());
   lines.push("import { registerModule } from 'nextrush/class';");
   lines.push("import { AppModule } from './app.module.js';");
-  lines.push("import { config } from './config/index.js';");
 
   if (middlewareImports) {
     lines.push(middlewareImports);
@@ -39,7 +37,7 @@ function generateEntrypoint(options: ProjectOptions): string {
 
   lines.push('');
   lines.push('const router = createRouter();');
-  lines.push('const app = createApp({ router });');
+  lines.push('export const app = createApp({ router });');
   lines.push('');
 
   if (middlewareSetup) {
@@ -50,8 +48,6 @@ function generateEntrypoint(options: ProjectOptions): string {
 
   lines.push('// Wire the root module — registers the whole module graph in one call');
   lines.push("registerModule(app, AppModule, { prefix: '/api' });");
-  lines.push('');
-  lines.push(serverStartLine);
   lines.push('');
 
   return lines.join('\n');

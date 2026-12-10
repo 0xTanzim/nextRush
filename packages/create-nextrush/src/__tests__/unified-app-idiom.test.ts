@@ -25,7 +25,7 @@ describe('templates share one app-construction idiom and a lean app tsconfig (ta
     it(`${style}: uses createApp({ router }), not createApp() + a separate mount`, () => {
       seedAllPackageVersions('^0.0.0');
       const files = generateProject(createOptions({ style }));
-      const entry = files.get('src/index.ts')!;
+      const entry = files.get('src/app.ts')!;
 
       expect(entry).toContain('createApp({ router })');
       expect(entry).not.toContain('createApp()');

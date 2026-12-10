@@ -126,7 +126,7 @@ describe('generateProject', () => {
 
     it('mounts the todos router in the entrypoint', () => {
       const files = generateProject(createOptions({ style: 'functional' }));
-      const entry = files.get('src/index.ts')!;
+      const entry = files.get('src/app.ts')!;
       expect(entry).toContain("import { todosRouter } from './routes/todos.routes.js';");
       expect(entry).toContain("app.route('/todos', todosRouter);");
     });
@@ -155,7 +155,7 @@ describe('generateProject', () => {
 
     it('uses the built-in errorHandler middleware from nextrush', () => {
       const files = generateProject(createOptions({ style: 'functional' }));
-      const entry = files.get('src/index.ts')!;
+      const entry = files.get('src/app.ts')!;
       expect(entry).toContain('errorHandler');
       expect(entry).toContain('app.use(errorHandler');
     });
@@ -168,13 +168,14 @@ describe('generateProject', () => {
       expect(repo).not.toContain('class TodoStore');
     });
 
-    it('uses createApp, createRouter, serve imports', () => {
+    it('uses createApp and createRouter in src/app.ts and serve in src/index.ts', () => {
       const files = generateProject(createOptions({ style: 'functional' }));
+      const app = files.get('src/app.ts')!;
+      expect(app).toContain('createApp');
+      expect(app).toContain('createRouter');
+      expect(app).toContain("from 'nextrush'");
       const entry = files.get('src/index.ts')!;
-      expect(entry).toContain('createApp');
-      expect(entry).toContain('createRouter');
-      expect(entry).toContain('serve');
-      expect(entry).toContain("from 'nextrush'");
+      expect(entry).toContain("import { serve } from 'nextrush';");
     });
 
     it('uses config for the port (no inline process.env in the entrypoint)', () => {
@@ -205,7 +206,7 @@ describe('generateProject', () => {
 
     it('includes middleware imports for api preset', () => {
       const files = generateProject(createOptions({ style: 'functional', middleware: 'api' }));
-      const entry = files.get('src/index.ts')!;
+      const entry = files.get('src/app.ts')!;
       expect(entry).toContain('@nextrush/cors');
       expect(entry).toContain('@nextrush/body-parser');
       expect(entry).toContain('@nextrush/helmet');
@@ -213,7 +214,7 @@ describe('generateProject', () => {
 
     it('has no middleware imports for minimal preset', () => {
       const files = generateProject(createOptions({ style: 'functional', middleware: 'minimal' }));
-      const entry = files.get('src/index.ts')!;
+      const entry = files.get('src/app.ts')!;
       expect(entry).not.toContain('@nextrush/cors');
     });
 
@@ -269,7 +270,7 @@ describe('generateProject', () => {
 
     it('wires the root module with synchronous registerModule instead of filesystem discovery', () => {
       const files = generateProject(createOptions({ style: 'class-based' }));
-      const entry = files.get('src/index.ts')!;
+      const entry = files.get('src/app.ts')!;
       expect(entry).toContain("import { registerModule } from 'nextrush/class';");
       expect(entry).toContain("import { AppModule } from './app.module.js';");
       expect(entry).toContain('registerModule(app, AppModule');
@@ -383,7 +384,7 @@ describe('generateProject', () => {
 
     it('imports the error handler', () => {
       const files = generateProject(createOptions({ style: 'full' }));
-      const entry = files.get('src/index.ts')!;
+      const entry = files.get('src/app.ts')!;
       expect(entry).toContain('errorHandler');
     });
 
@@ -430,7 +431,7 @@ describe('generateProject', () => {
 
     it('wires the root module with synchronous registerModule instead of filesystem discovery', () => {
       const files = generateProject(createOptions({ style: 'full' }));
-      const entry = files.get('src/index.ts')!;
+      const entry = files.get('src/app.ts')!;
       expect(entry).toContain("import { registerModule } from 'nextrush/class';");
       expect(entry).toContain("import { AppModule } from './app.module.js';");
       expect(entry).toContain('registerModule(app, AppModule');
@@ -587,17 +588,17 @@ describe('generateProject', () => {
   describe('file counts', () => {
     it('functional minimal generates correct number of files', () => {
       const files = generateProject(createOptions({ style: 'functional', middleware: 'minimal' }));
-      expect(files.size).toBe(19);
+      expect(files.size).toBe(21);
     });
 
     it('class-based generates correct number of files', () => {
       const files = generateProject(createOptions({ style: 'class-based', middleware: 'minimal' }));
-      expect(files.size).toBe(19);
+      expect(files.size).toBe(21);
     });
 
     it('full generates correct number of files', () => {
       const files = generateProject(createOptions({ style: 'full', middleware: 'minimal' }));
-      expect(files.size).toBe(16);
+      expect(files.size).toBe(18);
     });
 
     it('git flag does not affect file count', () => {
