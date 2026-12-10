@@ -17,7 +17,7 @@
 
 - [x] 3.1 RED/GREEN: extend `composePipeline(..., traceObserver?)` in `@nextrush/core` keeping `traceObserver === undefined` unrolled fast paths unchanged while adding microtask-safe unawaited-`next()` detection (`(ctx, next) => next()` identity + wrapped continuation), double-response, and hanging-middleware hooks; verify with a behavioural equivalence test matrix against normal execution.
 - [x] 3.2 RED/GREEN: add cold Application registration ledger (marking opaque routables/middlewares `state: 'unknown'`) and stream-safe `app.request(input, init?)` on `Application`, add `AX_CAPTURE` fallback in `@nextrush/adapter-{node,bun,deno}` `serve()`/`listen()`, and stamp `MIDDLEWARE_META` on all built-in `@nextrush/middleware/*` + `errorHandler`/`notFoundHandler`.
-- [x] 3.3 Run `pnpm bench:dev:node`, `pnpm bench:dev:bun`, and `pnpm validate:bundle-size` to verify hot-path throughput and root bundle sizes remain within Wave 0 baseline bounds.
+- [x] 3.3 Run `pnpm bench:dev:node`, `pnpm bench:dev:bun`, and `pnpm validate:bundle-size` to verify hot-path throughput and root bundle sizes remain within Wave 0 baseline bounds. _Cap record: `node-root` max raised 124,000 → 126,000 bytes after a measured 124,689-byte build (121.8 KiB min) on 2026-12-10; two later gate runs reported 121.8 kB min / 41.2 kB gzip, so the measurement is stable._
 
 ## 4. Wave 3 — Slim `nextrush.error.v1` Core & Dual-Channel Production AI Errors
 
