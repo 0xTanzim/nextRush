@@ -6,6 +6,7 @@ import { findLockfile } from '../project/scan-project.js';
 import type { AxArgs } from './ax-args.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
 import { resolveDefaultEntry, withAxTarget, type AxTarget } from './ax-target.js';
+import { diffSnapshotFiles } from './snapshot-diff.js';
 
 interface LockfileGuard {
   readonly file: string;
@@ -72,6 +73,21 @@ function isGuardFailure(value: LockfileGuard | CliErrorEnvelope): value is CliEr
 }
 
 export function runDiff(args: AxArgs, cwd: string): AxOutcome {
+  if (args.rawPositionals.length === 2) {
+    const [beforeFile, afterFile] = args.rawPositionals;
+    if (beforeFile !== undefined && afterFile !== undefined) {
+      return diffSnapshotFiles(beforeFile, afterFile, cwd);
+    }
+  }
+  if (args.rawPositionals.length === 1 || args.rawPositionals.length > 2) {
+    return fail(
+      'diff',
+      cliError('CLI_USAGE', 'nextrush diff accepts either no positional arguments (lockfile guard) or two snapshot JSON paths', {
+        status: 400,
+        fix: 'Run `nextrush diff [--base <ref>]` or `nextrush diff <before.json> <after.json>`.',
+      }),
+    );
+  }
   const base = args.base ?? 'HEAD';
   const guard = guardLockfile(cwd, base);
   if (isGuardFailure(guard)) return fail('diff', guard);

@@ -4,7 +4,7 @@ import { toErrorEnvelope } from '../output/cli-output.js';
 import { getCwd, exitProcess, readFile, writeFile } from '../runtime/index.js';
 import { getNodeFs } from '../runtime/node-modules.js';
 import { error, log, success } from '../utils/logger.js';
-import { join } from 'node:path';
+import { resolve } from 'node:path';
 
 export interface CodemodOptions {
   pattern?: string;
@@ -46,7 +46,7 @@ export async function runConsolidateImports(
   const changed: string[] = [];
 
   for (const file of files) {
-    const fullPath = join(cwd, file);
+    const fullPath = resolve(cwd, file);
     const source = await readFile(fullPath);
     const transformed = consolidateImports(source);
 

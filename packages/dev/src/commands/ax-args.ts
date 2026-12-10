@@ -31,6 +31,7 @@ const BOOLEAN_FLAGS: ReadonlySet<string> = new Set(['--plain', '--strict', '--pr
 
 export interface AxArgs {
   readonly positionals: readonly string[];
+  readonly rawPositionals: readonly string[];
   readonly entry: string | undefined;
   readonly method: string | undefined;
   readonly path: string | undefined;
@@ -141,6 +142,7 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
 
   return {
     positionals,
+    rawPositionals,
     entry,
     method,
     path,

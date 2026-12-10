@@ -64,7 +64,7 @@ const USAGE: Readonly<Record<AxCommand, string>> = {
   request: 'nextrush request <path> [--method M] [--header "name: value"] [--body JSON] [--entry file]',
   batch: 'nextrush batch <steps.json> [--entry file]',
   snapshot: 'nextrush snapshot [entry] [--probe-get]',
-  diff: 'nextrush diff [--base <ref>]',
+  diff: 'nextrush diff [--base <ref>] | nextrush diff <before.json> <after.json>',
   check: 'nextrush check [entry] [--base <ref>]',
   docs: 'nextrush docs [capability-id]',
   search: 'nextrush search <query> [entry]',
@@ -80,7 +80,7 @@ Usage:
   ${USAGE[command]}
 
 Output is always JSON. Pass --plain for human-readable text.
-Entries default to src/index.ts and are imported with port capture, so nothing listens.
+Entries default to src/app.ts (falling back to src/index.ts) and are imported with port capture, so nothing listens.
 Known commands: ${AX_COMMANDS.join(', ')}.
 `);
 }

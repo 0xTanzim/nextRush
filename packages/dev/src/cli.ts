@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import {
   axCli,
   axHelp,
@@ -13,12 +15,75 @@ import {
   isAxCommand,
 } from './commands/index.js';
 import { generateCli, generateHelp } from './generators/index.js';
-import { exitProcess, getRuntimeInfo } from './runtime/index.js';
+import {
+  cliError,
+  extractOutputMode,
+  failureEnvelope,
+  renderCliOutput,
+} from './output/cli-output.js';
+import { getCwd, getRuntimeInfo } from './runtime/index.js';
 import { getDenoGlobal } from './runtime/runtime-globals.js';
-import { error } from './utils/logger.js';
 
 declare const __VERSION__: string;
-const VERSION: string = typeof __VERSION__ !== 'undefined' ? __VERSION__ : '0.0.0';
+const DEV_VERSION: string = typeof __VERSION__ !== 'undefined' ? __VERSION__ : '0.0.0';
+
+export interface CliInvocationOptions {
+  readonly packageVersion?: string;
+  readonly cwd?: string;
+}
+
+interface ResolvedCliVersion {
+  readonly label: string;
+  readonly version: string;
+  readonly devVersion: string;
+}
+
+function readPackageVersion(manifestPath: string): string | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(manifestPath, 'utf8')) as { version?: unknown };
+    return typeof parsed.version === 'string' && parsed.version.length > 0 ? parsed.version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function findInstalledNextrushVersion(startDir: string): string | undefined {
+  let current = resolve(startDir);
+  for (;;) {
+    const candidate = join(current, 'node_modules', 'nextrush', 'package.json');
+    if (existsSync(candidate)) {
+      const version = readPackageVersion(candidate);
+      if (version !== undefined) return version;
+    }
+    const parent = dirname(current);
+    if (parent === current) return undefined;
+    current = parent;
+  }
+}
+
+function resolveCliVersion(options?: CliInvocationOptions): ResolvedCliVersion {
+  const explicit = options?.packageVersion ?? process.env.NEXTRUSH_FRAMEWORK_VERSION;
+  if (explicit !== undefined && explicit.length > 0) {
+    return {
+      label: `nextrush v${explicit} (@nextrush/dev v${DEV_VERSION})`,
+      version: explicit,
+      devVersion: DEV_VERSION,
+    };
+  }
+  const installed = findInstalledNextrushVersion(options?.cwd ?? getCwd());
+  if (installed !== undefined) {
+    return {
+      label: `nextrush v${installed} (@nextrush/dev v${DEV_VERSION})`,
+      version: installed,
+      devVersion: DEV_VERSION,
+    };
+  }
+  return {
+    label: `@nextrush/dev v${DEV_VERSION}`,
+    version: DEV_VERSION,
+    devVersion: DEV_VERSION,
+  };
+}
 
 function getCliArgs(): string[] {
   if ('Deno' in globalThis) {
@@ -28,18 +93,18 @@ function getCliArgs(): string[] {
   return process.argv.slice(2);
 }
 
-export async function cli(argv?: readonly string[]): Promise<void> {
+export async function cli(argv?: readonly string[], options?: CliInvocationOptions): Promise<number> {
   const args = argv !== undefined ? [...argv] : getCliArgs();
   const command = args[0];
 
   if (!command || command === '--help' || command === '-h') {
-    printHelp();
-    return;
+    printHelp(options);
+    return 0;
   }
 
   if (command === '--version' || command === '-V') {
-    printVersion();
-    return;
+    printVersion(options);
+    return 0;
   }
 
   const commandArgs = args.slice(1);
@@ -94,7 +159,7 @@ export async function cli(argv?: readonly string[]): Promise<void> {
       }
       break;
 
-    default:
+    default: {
       if (isAxCommand(command)) {
         if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
           axHelp(command);
@@ -103,17 +168,34 @@ export async function cli(argv?: readonly string[]): Promise<void> {
         }
         break;
       }
-      error(`Unknown command: ${command}`);
-      error('Run "nextrush --help" for available commands.');
-      exitProcess(1);
+      const { plain } = extractOutputMode(commandArgs);
+      const envelope = failureEnvelope(
+        command,
+        cliError('CLI_UNKNOWN_COMMAND', `Unknown command: ${command}`, {
+          status: 400,
+          fix: 'Run "nextrush --help" to list all available commands.',
+        }),
+      );
+      const rendered = renderCliOutput(envelope, { plain });
+      if (plain) {
+        process.stderr.write(rendered);
+      } else {
+        process.stdout.write(rendered);
+      }
+      process.exitCode = 1;
+      return 1;
+    }
   }
+
+  return typeof process.exitCode === 'number' ? process.exitCode : 0;
 }
 
-function printHelp(): void {
+function printHelp(options?: CliInvocationOptions): void {
   const runtimeInfo = getRuntimeInfo();
+  const ver = resolveCliVersion(options);
 
   console.log(`
-\x1b[36m⚡ NextRush CLI\x1b[0m v${VERSION}
+\x1b[36m⚡ NextRush CLI\x1b[0m v${ver.version} (@nextrush/dev v${ver.devVersion})
 \x1b[90mRuntime: ${runtimeInfo.runtime} v${runtimeInfo.version}\x1b[0m
 
 Usage: nextrush <command> [options]
@@ -133,7 +215,7 @@ Commands:
   request      Run a request through the app and trace it (JSON)
   batch        Run a steps file of expectations (JSON)
   snapshot     Print the model and doctor snapshot (JSON)
-  diff         Guard the lockfile against a git ref (JSON)
+  diff         Guard the lockfile against a git ref or diff two snapshot files (JSON)
   check        Strict doctor plus lockfile guard as a receipt gate (JSON)
   docs         Print capability contracts (JSON)
   search       Search capabilities and routes (JSON)
@@ -164,9 +246,10 @@ Documentation: https://github.com/0xTanzim/nextRush/blob/main/apps/website/conte
 `);
 }
 
-function printVersion(): void {
+function printVersion(options?: CliInvocationOptions): void {
   const runtimeInfo = getRuntimeInfo();
-  console.log(`nextrush v${VERSION}`);
+  const ver = resolveCliVersion(options);
+  console.log(ver.label);
   console.log(`runtime: ${runtimeInfo.runtime} v${runtimeInfo.version}`);
 }
 

@@ -3,15 +3,11 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-/** The `@nextrush/dev` CLI surface this launcher depends on. `cli()` reads `process.argv` itself. */
 export interface DevCliModule {
-  /**
-   * Completion-aware CLI entry: the returned promise settles once the routed
-   * command's async work (dev server spawn, build, d.ts emit) is done, so the
-   * launcher never exits over unfinished work (issue #40). `void` is tolerated
-   * for older published CLI builds whose `cli()` predates the async contract.
-   */
-  readonly cli: (argv?: string[]) => Promise<number | undefined> | number | undefined;
+  readonly cli: (
+    argv?: string[],
+    options?: { readonly packageVersion?: string; readonly cwd?: string },
+  ) => Promise<number | void | undefined> | number | void | undefined;
 }
 
 export type LauncherPackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
@@ -130,6 +126,16 @@ function defaultWriteError(message: string): void {
   process.stderr.write(`${message}\n`);
 }
 
+async function readOwnPackageVersion(): Promise<string | undefined> {
+  try {
+    const raw = await readFile(new URL('../package.json', import.meta.url), 'utf8');
+    const parsed = JSON.parse(raw) as { version?: unknown };
+    return typeof parsed.version === 'string' && parsed.version.length > 0 ? parsed.version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function runDevCliLauncher(argv: string[], deps: DevCliLauncherDeps = {}): Promise<number> {
   const baseDir = deps.baseDir ?? process.cwd();
   const importDevCli = deps.importDevCli ?? (() => importDevCliModule(baseDir));
@@ -147,7 +153,20 @@ export async function runDevCliLauncher(argv: string[], deps: DevCliLauncherDeps
     throw err;
   }
 
-  const returned = await devCli.cli(argv);
-  if (typeof returned === 'number') return returned;
-  return typeof process.exitCode === 'number' ? process.exitCode : 0;
+  const packageVersion = await readOwnPackageVersion();
+  const prevVersion = process.env.NEXTRUSH_FRAMEWORK_VERSION;
+  if (packageVersion !== undefined) {
+    process.env.NEXTRUSH_FRAMEWORK_VERSION = packageVersion;
+  }
+  try {
+    const returned = await devCli.cli(argv);
+    if (typeof returned === 'number') return returned;
+    return typeof process.exitCode === 'number' ? process.exitCode : 0;
+  } finally {
+    if (prevVersion === undefined) {
+      delete process.env.NEXTRUSH_FRAMEWORK_VERSION;
+    } else {
+      process.env.NEXTRUSH_FRAMEWORK_VERSION = prevVersion;
+    }
+  }
 }
