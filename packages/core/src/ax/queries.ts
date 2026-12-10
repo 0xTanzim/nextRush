@@ -1,11 +1,14 @@
-import type {
-  ApplicationModel,
-  DoctorCheck,
-  DoctorReport,
-  MiddlewareIdentity,
-  RouteExplainReport,
+import {
+  HTTP_METHODS,
+  INSPECT_PROVIDER,
+  type ApplicationModel,
+  type DoctorCheck,
+  type DoctorReport,
+  type MiddlewareIdentity,
+  type RouteExplainReport,
 } from '@nextrush/types';
 import type { Application } from '../application';
+import type { ApplicationMountRecord } from '../ax-ledger';
 import { buildApplicationModel } from './model';
 
 export interface FilterOptions {
@@ -28,6 +31,7 @@ export interface FilteredInspection {
   readonly mounts?: ApplicationModel['mounts'];
   readonly middleware?: ApplicationModel['middleware'];
   readonly extensions?: ApplicationModel['extensions'];
+  readonly di?: ApplicationModel['di'];
   readonly checks?: ApplicationModel['checks'];
   readonly missingProviders: ApplicationModel['missingProviders'];
   readonly omitted: readonly string[];
@@ -119,6 +123,7 @@ export function inspect(app: Application, opts?: InspectOptions): FilteredInspec
     ...(includeSet.has('mounts') ? { mounts: model.mounts } : {}),
     ...(includeSet.has('middleware') ? { middleware: model.middleware } : {}),
     ...(includeSet.has('extensions') ? { extensions: model.extensions } : {}),
+    ...(includeSet.has('di') && model.di !== undefined ? { di: model.di } : {}),
     ...(includeSet.has('checks') ? { checks: model.checks } : {}),
     missingProviders: model.missingProviders,
     omitted,
@@ -170,7 +175,8 @@ function matchPattern(pattern: string, path: string): Record<string, string> | n
   const uSegs = path.split('/').filter(Boolean);
   const params: Record<string, string> = {};
   for (let i = 0; i < pSegs.length; i++) {
-    const p = pSegs[i]!;
+    const p = pSegs[i];
+    if (p === undefined) return null;
     if (p === '*' || p.startsWith('*')) {
       params['*'] = uSegs.slice(i).join('/');
       return params;
@@ -186,6 +192,95 @@ function matchPattern(pattern: string, path: string): Record<string, string> | n
   return pSegs.length === uSegs.length ? params : null;
 }
 
+interface LiveMatchResult {
+  readonly routePattern?: string;
+  readonly params?: Readonly<Record<string, string>>;
+}
+
+interface LiveMatchableRouter {
+  match?: (method: string, path: string) => LiveMatchResult | null | undefined;
+  matchesMountPrefix?: (path: string, prefix: string) => string | undefined;
+}
+
+function joinMountPattern(prefix: string, pattern: string): string {
+  if (!prefix || prefix === '/') return pattern || '/';
+  const cleanPrefix = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
+  const cleanPath = pattern.startsWith('/') ? pattern : `/${pattern}`;
+  return cleanPath === '/' ? cleanPrefix : `${cleanPrefix}${cleanPath}`;
+}
+
+function stripMountPrefix(router: LiveMatchableRouter, path: string, prefix: string): string | undefined {
+  if (!prefix || prefix === '/') return path;
+  if (typeof router.matchesMountPrefix === 'function') {
+    return router.matchesMountPrefix(path, prefix);
+  }
+  const cleanPrefix = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
+  if (path === cleanPrefix || path === `${cleanPrefix}/`) return '/';
+  if (path.startsWith(`${cleanPrefix}/`)) return path.slice(cleanPrefix.length);
+  return undefined;
+}
+
+interface LiveRouteHit {
+  readonly method: string;
+  readonly pattern: string;
+  readonly mountPrefix?: string;
+  readonly params: Record<string, string>;
+}
+
+function liveMatchApplication(
+  app: Application,
+  method: string,
+  path: string,
+): { hit?: LiveRouteHit; anyLiveRouter: boolean } {
+  const appAny = app as unknown as {
+    router?: LiveMatchableRouter;
+    [INSPECT_PROVIDER]?: () => { readonly mounts?: readonly ApplicationMountRecord[] };
+  };
+  let anyLiveRouter = false;
+
+  const mounts = typeof appAny[INSPECT_PROVIDER] === 'function' ? appAny[INSPECT_PROVIDER]().mounts ?? [] : [];
+  for (const mount of mounts) {
+    const child = mount.router as unknown as LiveMatchableRouter | undefined;
+    if (child && typeof child.match === 'function') {
+      anyLiveRouter = true;
+      const subPath = stripMountPrefix(child, path, mount.prefix);
+      if (subPath !== undefined) {
+        const res = child.match(method, subPath);
+        if (res) {
+          const pattern = joinMountPattern(mount.prefix, res.routePattern ?? subPath);
+          return {
+            anyLiveRouter: true,
+            hit: {
+              method,
+              pattern,
+              mountPrefix: mount.prefix,
+              params: res.params ? { ...res.params } : {},
+            },
+          };
+        }
+      }
+    }
+  }
+
+  const rootRouter = appAny.router;
+  if (rootRouter && typeof rootRouter.match === 'function') {
+    anyLiveRouter = true;
+    const res = rootRouter.match(method, path);
+    if (res) {
+      return {
+        anyLiveRouter: true,
+        hit: {
+          method,
+          pattern: res.routePattern ?? path,
+          params: res.params ? { ...res.params } : {},
+        },
+      };
+    }
+  }
+
+  return { anyLiveRouter };
+}
+
 export function explain(app: Application, method: string, rawPath: string): RouteExplainReport {
   const upperMethod = method.toUpperCase();
   const bare = rawPath.split('?')[0] ?? '';
@@ -193,40 +288,70 @@ export function explain(app: Application, method: string, rawPath: string): Rout
   const model = buildApplicationModel(app);
   const candidates = model.routes.map((r) => `${r.method} ${r.path}`);
 
-  for (const r of model.routes) {
-    if (r.method === upperMethod || r.method === '*') {
-      const params = matchPattern(r.path, path);
-      if (params !== null) {
-        return {
-          schema: 'nextrush.explain.v1',
-          method: upperMethod,
-          path,
-          matched: true,
-          state: r.state,
-          matchedRoute: {
-            method: r.method,
-            pattern: r.path,
-            ...(r.mountPrefix !== undefined ? { mountPrefix: r.mountPrefix } : {}),
-            params,
-            ...(r.origin !== undefined ? { origin: r.origin } : {}),
-          },
-          reason: 'MATCHED',
-          candidates,
-        };
+  const live = liveMatchApplication(app, upperMethod, path);
+  if (live.hit !== undefined) {
+    const hit = live.hit;
+    const reg = model.routes.find(
+      (r) => (r.method === upperMethod || r.method === '*') && r.path === hit.pattern,
+    );
+    return {
+      schema: 'nextrush.explain.v1',
+      method: upperMethod,
+      path,
+      matched: true,
+      state: 'observed',
+      matchedRoute: {
+        method: reg?.method ?? upperMethod,
+        pattern: hit.pattern,
+        ...(hit.mountPrefix !== undefined
+          ? { mountPrefix: hit.mountPrefix }
+          : reg?.mountPrefix !== undefined
+            ? { mountPrefix: reg.mountPrefix }
+            : {}),
+        params: hit.params,
+        ...(reg?.origin !== undefined ? { origin: reg.origin } : {}),
+      },
+      reason: 'MATCHED',
+      candidates,
+    };
+  }
+
+  if (!live.anyLiveRouter) {
+    for (const r of model.routes) {
+      if (r.method === upperMethod || r.method === '*') {
+        const params = matchPattern(r.path, path);
+        if (params !== null) {
+          return {
+            schema: 'nextrush.explain.v1',
+            method: upperMethod,
+            path,
+            matched: true,
+            state: r.state,
+            matchedRoute: {
+              method: r.method,
+              pattern: r.path,
+              ...(r.mountPrefix !== undefined ? { mountPrefix: r.mountPrefix } : {}),
+              params,
+              ...(r.origin !== undefined ? { origin: r.origin } : {}),
+            },
+            reason: 'MATCHED',
+            candidates,
+          };
+        }
       }
     }
   }
 
-  const allowedMethods = Array.from(
-    new Set(model.routes.filter((r) => matchPattern(r.path, path) !== null).map((r) => r.method)),
-  );
+  const allowedMethods = live.anyLiveRouter
+    ? HTTP_METHODS.filter((m) => m !== upperMethod && liveMatchApplication(app, m, path).hit !== undefined)
+    : Array.from(new Set(model.routes.filter((r) => matchPattern(r.path, path) !== null).map((r) => r.method)));
   if (allowedMethods.length > 0) {
     return {
       schema: 'nextrush.explain.v1',
       method: upperMethod,
       path,
       matched: false,
-      state: 'declared',
+      state: live.anyLiveRouter ? 'observed' : 'declared',
       reason: 'METHOD_NOT_ALLOWED',
       allowedMethods,
       candidates,
@@ -235,13 +360,18 @@ export function explain(app: Application, method: string, rawPath: string): Rout
   }
 
   const toggledSlash = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
-  if (model.routes.some((r) => (r.method === upperMethod || r.method === '*') && matchPattern(r.path, toggledSlash) !== null)) {
+  const toggledMatched = live.anyLiveRouter
+    ? liveMatchApplication(app, upperMethod, toggledSlash).hit !== undefined
+    : model.routes.some(
+        (r) => (r.method === upperMethod || r.method === '*') && matchPattern(r.path, toggledSlash) !== null,
+      );
+  if (toggledMatched) {
     return {
       schema: 'nextrush.explain.v1',
       method: upperMethod,
       path,
       matched: false,
-      state: 'declared',
+      state: live.anyLiveRouter ? 'observed' : 'declared',
       reason: 'TRAILING_SLASH_MISMATCH',
       candidates,
       fix: `Route matches "${toggledSlash}" instead of "${path}".`,

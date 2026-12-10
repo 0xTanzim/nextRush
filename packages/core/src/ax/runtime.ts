@@ -1,13 +1,19 @@
+import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
 import type {
   BatchRunReport,
   BatchStep,
   BatchStepResult,
+  Context,
+  Middleware,
   ModelHashes,
   ReceiptCheckEntry,
   RequestTraceReport,
+  TraceHop,
   VerificationReceipt,
 } from '@nextrush/types';
 import type { Application } from '../application';
+import { handleApplicationError, type ApplicationPipelineState } from '../application-pipeline';
+import { composeTracedPipeline } from '../middleware-trace';
 import { buildApplicationModel } from './model';
 import { doctor, explain } from './queries';
 
@@ -90,6 +96,136 @@ function parseBody(raw: string, contentType: string | null): unknown {
   return raw;
 }
 
+let cachedStreamRunners: Promise<WebStreamRunners> | undefined;
+
+function loadTraceStreams(): Promise<WebStreamRunners> {
+  cachedStreamRunners ??= import('@nextrush/stream').then((m) => ({
+    runTextStream: m.runTextStream,
+    runSSEStream: m.runSSEStream,
+    runNDJSONStream: m.runNDJSONStream,
+  }));
+  return cachedStreamRunners;
+}
+
+async function readBoundedBody(
+  res: Response,
+  maxBytes: number,
+): Promise<{ readonly text: string; readonly truncated: boolean; readonly originalBytes?: number }> {
+  const limit = Math.max(0, maxBytes);
+  const body = res.body;
+  if (body === null) {
+    return { text: '', truncated: false };
+  }
+  const reader = (body as ReadableStream<Uint8Array>).getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let truncated = false;
+  try {
+    for (;;) {
+      const readRes = await reader.read();
+      if (readRes.done) break;
+      const value: Uint8Array = readRes.value;
+      if (value.byteLength === 0) continue;
+      if (total + value.byteLength > limit) {
+        const remaining = limit - total;
+        if (remaining > 0) {
+          chunks.push(value.subarray(0, remaining));
+          total += remaining;
+        }
+        truncated = true;
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  const decoder = new TextDecoder('utf-8', { fatal: false });
+  let text = decoder.decode(combined);
+  if (truncated) {
+    const encoder = new TextEncoder();
+    while (text.length > 0 && (text.endsWith('\uFFFD') || encoder.encode(text).byteLength > limit)) {
+      text = text.slice(0, -1);
+    }
+  }
+  const contentLength = res.headers.get('content-length');
+  const parsedLen = contentLength !== null ? Number(contentLength) : Number.NaN;
+  const originalBytes = Number.isFinite(parsedLen) && parsedLen >= total ? parsedLen : truncated ? total + 1 : total;
+  return { text, truncated, ...(truncated ? { originalBytes } : {}) };
+}
+
+async function executeTracedRequest(
+  app: Application,
+  pathOrUrl: string,
+  init: RequestInit,
+  hops: TraceHop[],
+): Promise<Response> {
+  const appInternal = app as unknown as ApplicationPipelineState & {
+    ready?: () => Promise<unknown>;
+    middlewareStack?: Middleware[];
+  };
+  if (typeof appInternal.ready === 'function') {
+    await appInternal.ready();
+  }
+  if (!Array.isArray(appInternal.middlewareStack)) {
+    return await app.request(pathOrUrl, init);
+  }
+
+  const url =
+    pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')
+      ? pathOrUrl
+      : new URL(pathOrUrl, 'http://localhost').href;
+  const req = new Request(url, init);
+
+  const stack = appInternal.middlewareStack;
+  const warnDoubleResponse = !appInternal.isProduction;
+  const entrySlots = new Map<number, number>();
+  const orderedHops: (TraceHop | undefined)[] = [];
+  const composed = composeTracedPipeline(stack, warnDoubleResponse, false, {
+    onStageStart: (index) => {
+      entrySlots.set(index, orderedHops.length);
+      orderedHops.push(undefined);
+    },
+    onStageEnd: (hop) => {
+      const slot = entrySlots.get(hop.index);
+      if (slot !== undefined) {
+        orderedHops[slot] = hop;
+      } else {
+        orderedHops.push(hop);
+      }
+    },
+  });
+  const tracedCallback = (ctx: Context): Promise<void> =>
+    composed(ctx).then(undefined, (err: unknown) => handleApplicationError(appInternal, err, ctx));
+
+  const target = Object.create(app, {
+    callback: { value: () => tracedCallback, configurable: true },
+    ready: { value: () => Promise.resolve(app), configurable: true },
+  }) as unknown;
+  const fetchOptions = appInternal.options.fetch;
+  const handler = createUniversalFetchHandler(
+    target as never,
+    fetchOptions?.streamRunners !== undefined
+      ? fetchOptions
+      : { ...fetchOptions, streamRunners: loadTraceStreams },
+  );
+  const res = await handler(req);
+  for (const hop of orderedHops) {
+    if (hop !== undefined) hops.push(hop);
+  }
+  return res;
+}
+
 export async function trace(
   app: Application,
   pathOrUrl: string,
@@ -112,18 +248,16 @@ export async function trace(
     }
   }
 
+  const hops: TraceHop[] = [];
   const start = performance.now();
-  const res = await app.request(pathOrUrl, { method, headers: reqHeaders, body: bodyInit });
+  const res = await executeTracedRequest(app, pathOrUrl, { method, headers: reqHeaders, body: bodyInit }, hops);
   const ttfbMs = Math.max(0, performance.now() - start);
   const contentType = res.headers.get('content-type');
   const streaming = Boolean(
     contentType && (contentType.includes('text/event-stream') || contentType.includes('application/x-ndjson')),
   );
 
-  const rawText = await res.text();
-  const originalBytes = new TextEncoder().encode(rawText).byteLength;
-  const truncated = originalBytes > maxBytes;
-  const boundedText = truncated ? rawText.slice(0, maxBytes) : rawText;
+  const { text: boundedText, truncated, originalBytes } = await readBoundedBody(res, maxBytes);
   const body = parseBody(boundedText, contentType);
   const eventsCaptured = streaming ? boundedText.split('\n').filter((l) => l.trim().length > 0).length : undefined;
 
@@ -164,12 +298,12 @@ export async function trace(
     headers,
     body,
     truncated,
-    ...(truncated ? { originalBytes } : {}),
+    ...(truncated && originalBytes !== undefined ? { originalBytes } : {}),
     streaming,
     ...(streaming ? { ttfbMs, eventsCaptured } : {}),
     overridesUsed,
     secretsRedacted: reqSecretsRedacted || resSecretsRedacted,
-    hops: [],
+    hops,
     logs: [],
     ...(attribution !== undefined ? { attribution } : {}),
   };
@@ -195,13 +329,40 @@ function readPath(obj: unknown, dotPath: string): unknown {
   return cur;
 }
 
+function interpolateValue(value: unknown, vars: Record<string, unknown>): unknown {
+  if (typeof value === 'string') return interpolate(value, vars);
+  if (Array.isArray(value)) return value.map((item) => interpolateValue(item, vars));
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = interpolateValue(v, vars);
+    }
+    return out;
+  }
+  return value;
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(',')}]`;
+  }
+  if (value !== null && typeof value === 'object') {
+    const rec = value as Record<string, unknown>;
+    const keys = Object.keys(value).sort();
+    const entries = keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`);
+    return `{${entries.join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
 export async function batch(app: Application, steps: readonly BatchStep[]): Promise<BatchRunReport> {
   const overridesUsed = isOverridesUsed(app);
   const vars: Record<string, unknown> = {};
   const results: BatchStepResult[] = [];
 
   for (let i = 0; i < steps.length; i++) {
-    const step = steps[i]!;
+    const step = steps[i];
+    if (step === undefined) continue;
     const method = (step.method ?? 'GET').toUpperCase();
     const path = interpolate(step.path, vars);
     const headers: Record<string, string> = {};
@@ -210,8 +371,9 @@ export async function batch(app: Application, steps: readonly BatchStep[]): Prom
         headers[k] = interpolate(v, vars);
       }
     }
+    const body = step.body !== undefined ? interpolateValue(step.body, vars) : undefined;
 
-    const report = await trace(app, path, { method, headers, body: step.body });
+    const report = await trace(app, path, { method, headers, body });
     const diffs: string[] = [];
 
     if (step.expect?.status !== undefined && report.status !== step.expect.status) {
@@ -226,8 +388,8 @@ export async function batch(app: Application, steps: readonly BatchStep[]): Prom
       }
     }
     if (step.expect?.body !== undefined) {
-      const expStr = JSON.stringify(step.expect.body);
-      const actStr = JSON.stringify(report.body);
+      const expStr = canonicalJson(step.expect.body);
+      const actStr = canonicalJson(report.body);
       if (expStr !== actStr) {
         diffs.push(`body: expected ${expStr}, got ${actStr}`);
       }

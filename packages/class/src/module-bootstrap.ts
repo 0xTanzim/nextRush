@@ -32,6 +32,7 @@ import {
   ROUTE_METADATA,
   type AppLike,
   type ApplicationGraph,
+  type ApplicationInspection,
   type AsyncModuleInput,
   type CompiledRoute,
   type ControllerMetadata,
@@ -829,12 +830,18 @@ const CLASS_REBIND_KEY = Symbol.for('nr.classRebind');
     hasLifecycleHooks: compiled.hasLifecycleHooks,
   });
 
+  const inspectApp = (): ApplicationInspection =>
+    buildApplicationInspection(graph, compiled, modules, lifecycleWiredToApp);
+  const appMeta = app as unknown as Record<symbol, unknown>;
+  appMeta[Symbol.for('nextrush.class.inspection')] = inspectApp;
+  appMeta[Symbol.for('nextrush.class.container')] = compiled;
+
   return Object.freeze({
     application: app,
     graph,
     container,
     compiled,
-    inspect: () => buildApplicationInspection(graph, compiled, modules, lifecycleWiredToApp),
+    inspect: inspectApp,
     init: () => compiled.init(),
     shutdown: (shutdownOptions?: ShutdownOptions) => compiled.shutdown(shutdownOptions),
     async [Symbol.asyncDispose](): Promise<void> {

@@ -171,4 +171,16 @@ describe('Wave 1 — @nextrush/router AX & RouterError', () => {
     expect(res.reason).toBe('DOUBLE_PREFIX_SUSPECT');
     expect(res.candidates).toContain('GET /users/users/list');
   });
+
+  it('detects DOUBLE_PREFIX_SUSPECT on parameterized mounted routes like /api/api/users/42', () => {
+    const child = createRouter();
+    child.get('/users/:id', (ctx) => ctx.json({ id: ctx.params.id }));
+    const root = createRouter();
+    root.mount('/api', child);
+
+    const res = explainRoute(root, 'GET', '/api/api/users/42');
+    expect(res.matched).toBe(false);
+    expect(res.reason).toBe('DOUBLE_PREFIX_SUSPECT');
+    expect(res.candidates).toContain('GET /api/users/:id');
+  });
 });

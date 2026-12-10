@@ -132,13 +132,61 @@ function computeHashes(
   return { apiHash, topologyHash, securityHash, modelHash };
 }
 
+const CLASS_INSPECTION_KEY = Symbol.for('nextrush.class.inspection');
+const CLASS_CONTAINER_KEY = Symbol.for('nextrush.class.container');
+
+interface DiProviderLike {
+  readonly token?: string;
+  readonly declaredScope?: string;
+  readonly effectiveScope?: string;
+  readonly bubbled?: boolean;
+  readonly bubbledFrom?: string;
+}
+
+interface DiInspectionLike {
+  readonly providers?: readonly DiProviderLike[];
+  readonly [key: string]: unknown;
+}
+
+function isWildcardShadowing(earlier: string, later: string): boolean {
+  if (!earlier.endsWith('/*') && earlier !== '/*') return false;
+  const prefix = earlier === '/*' ? '/' : earlier.slice(0, -1);
+  return later.startsWith(prefix) && later !== earlier;
+}
+
+function extractDiInspection(appAny: Record<string | symbol, unknown>): DiInspectionLike | undefined {
+  const classInspect = appAny[CLASS_INSPECTION_KEY];
+  if (typeof classInspect === 'function') {
+    const res: unknown = (classInspect as () => unknown)();
+    if (res !== null && typeof res === 'object') return res as DiInspectionLike;
+  }
+  const container = appAny.container ?? appAny[CLASS_CONTAINER_KEY];
+  if (container === null || typeof container !== 'object') return undefined;
+  const containerRec = container as Record<string | symbol, unknown>;
+  if (typeof containerRec.inspect === 'function') {
+    const res: unknown = (containerRec.inspect as () => unknown)();
+    if (res !== null && typeof res === 'object') return res as DiInspectionLike;
+  }
+  const provider = containerRec[INSPECT_PROVIDER];
+  if (typeof provider === 'function') {
+    const fragment: unknown = (provider as () => unknown).call(container);
+    if (fragment !== null && typeof fragment === 'object') {
+      const data = 'data' in fragment ? (fragment as { data?: unknown }).data : fragment;
+      if (data !== null && typeof data === 'object') return data as DiInspectionLike;
+    }
+  }
+  return undefined;
+}
+
 export function buildApplicationModel(app: Application): ApplicationModel {
   const appAny = app as unknown as {
     router?: unknown;
+    container?: unknown;
     isProduction?: boolean;
     extensionNames?: ReadonlySet<string>;
     _flags?: number;
     [INSPECT_PROVIDER]?: () => AppLedgerSnapshot;
+    [key: symbol]: unknown;
   };
 
   const environment = appAny.isProduction ? 'production' : 'development';
@@ -222,6 +270,73 @@ export function buildApplicationModel(app: Application): ApplicationModel {
     }
   }
 
+  const seenRouteKeys = new Set<string>();
+  const duplicateKeys = new Set<string>();
+  for (let i = 0; i < allRoutes.length; i++) {
+    const cur = allRoutes[i];
+    if (!cur) continue;
+    const key = `${cur.method} ${cur.path}`;
+    if (seenRouteKeys.has(key) && !duplicateKeys.has(key)) {
+      duplicateKeys.add(key);
+      checks.push({
+        id: `duplicate-${cur.method}-${cur.path}`,
+        code: 'NR_RTR_DUPLICATE_ROUTE',
+        severity: 'warning',
+        target: key,
+        message: `Route "${key}" is registered more than once across the application and mounted routers.`,
+        fix: `Remove the duplicate registration for "${key}" or mount one router under a distinct prefix.`,
+        retryable: false,
+        state: 'declared',
+      });
+    } else {
+      seenRouteKeys.add(key);
+    }
+
+    if (!cur.path.includes('*')) continue;
+    for (let j = i + 1; j < allRoutes.length; j++) {
+      const later = allRoutes[j];
+      if (!later) continue;
+      if (
+        (cur.method === later.method || cur.method === '*' || later.method === '*') &&
+        isWildcardShadowing(cur.path, later.path)
+      ) {
+        checks.push({
+          id: `shadowed-${later.method}-${later.path}`,
+          code: 'NR_RTR_SHADOWED_ROUTE',
+          severity: 'warning',
+          target: `${later.method} ${later.path}`,
+          message: `Wildcard route "${cur.method} ${cur.path}" was registered before "${later.method} ${later.path}".`,
+          fix: `Register static/narrower routes like "${later.path}" before wildcard "${cur.path}".`,
+          retryable: false,
+          state: 'inferred',
+        });
+      }
+    }
+  }
+
+  const di = extractDiInspection(appAny);
+  if (di !== undefined && Array.isArray(di.providers)) {
+    const providers: readonly DiProviderLike[] = di.providers;
+    for (const provider of providers) {
+      if (provider.bubbled === true) {
+        const token = typeof provider.token === 'string' ? provider.token : 'unknown';
+        const declaredScope = typeof provider.declaredScope === 'string' ? provider.declaredScope : 'singleton';
+        const effectiveScope = typeof provider.effectiveScope === 'string' ? provider.effectiveScope : 'request';
+        const bubbledFrom = typeof provider.bubbledFrom === 'string' ? provider.bubbledFrom : 'unknown';
+        checks.push({
+          id: `di-bubbled-${token}`,
+          code: 'NR_DI_SCOPE_BUBBLED',
+          severity: 'warning',
+          target: token,
+          message: `${token} was declared as "${declaredScope}" but bubbled to "${effectiveScope}" due to dependency "${bubbledFrom}".`,
+          fix: `Align ${token} scope to "${effectiveScope}" or change "${bubbledFrom}" to singleton.`,
+          retryable: false,
+          state: 'observed',
+        });
+      }
+    }
+  }
+
   const hashes = computeHashes(allRoutes, mounts, ledger.middleware, extensions, environment);
 
   return {
@@ -233,6 +348,7 @@ export function buildApplicationModel(app: Application): ApplicationModel {
     mounts,
     middleware: ledger.middleware,
     extensions,
+    ...(di !== undefined ? { di } : {}),
     checks,
     missingProviders,
   };

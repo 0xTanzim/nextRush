@@ -151,6 +151,7 @@ function isWildcardShadowing(earlier: string, later: string): boolean {
 }
 
 function findDoublePrefixTarget(
+  router: Router,
   path: string,
   registrations: readonly RouteRegistrationRecord[],
   upperMethod: HttpMethod
@@ -160,14 +161,20 @@ function findDoublePrefixTarget(
     if (
       r.mountPrefix &&
       r.mountPrefix !== '/' &&
-      (path === r.mountPrefix || path.startsWith(`${r.mountPrefix}/`)) &&
-      r.path === `${r.mountPrefix}${path}`
+      (path === r.mountPrefix || path.startsWith(`${r.mountPrefix}/`))
     ) {
-      return r.path;
+      const doubled = `${r.mountPrefix}${path}`;
+      if (r.path === doubled) {
+        return r.path;
+      }
+      const doubledMatch = router.match(upperMethod, doubled);
+      if (doubledMatch) {
+        return doubledMatch.routePattern ?? doubled;
+      }
     }
   }
   const segments = path.split('/').filter(Boolean);
-  for (let w = 1; w <= 3; w++) {
+  for (let w = 1; w <= Math.floor(segments.length / 2); w++) {
     for (let i = 0; i <= segments.length - 2 * w; i++) {
       let matches = true;
       for (let k = 0; k < w; k++) {
@@ -178,6 +185,10 @@ function findDoublePrefixTarget(
       }
       if (matches) {
         const collapsed = '/' + [...segments.slice(0, i), ...segments.slice(i + w)].join('/');
+        const match = router.match(upperMethod, collapsed);
+        if (match) {
+          return match.routePattern ?? collapsed;
+        }
         if (registrations.some((r) => r.path === collapsed)) {
           return collapsed;
         }
@@ -273,7 +284,7 @@ export function explainRoute(
       }
   }
 
-  const doublePrefixMatch = findDoublePrefixTarget(path, ledger.registrations, upperMethod);
+  const doublePrefixMatch = findDoublePrefixTarget(router, path, ledger.registrations, upperMethod);
   if (doublePrefixMatch) {
     return {
       schema: 'nextrush.explain.v1',
