@@ -1,0 +1,70 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runDoctorCommand } from '../doctor.js';
+
+describe('nextrush doctor --env command', () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'nr-doctor-cmd-'));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'app', type: 'module' }));
+    writeFileSync(join(root, 'pnpm-lock.yaml'), 'lockfileVersion: 9\n');
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('rejects bare doctor with a structured usage error and exit 1', () => {
+    const result = runDoctorCommand([], root);
+
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.text)).toMatchObject({
+      schema: 'nextrush.cli.v1',
+      ok: false,
+      command: 'doctor',
+      error: { schema: 'nextrush.error.v1', code: 'CLI_USAGE', status: 400 },
+    });
+  });
+
+  it('emits the JSON project model by default for --env and exits 0 on a clean project', () => {
+    const result = runDoctorCommand(['--env'], root);
+
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.text)).toMatchObject({
+      schema: 'nextrush.cli.v1',
+      ok: true,
+      command: 'doctor --env',
+      data: { schema: 'nextrush.project.v1', rootDir: root, packageManager: 'pnpm' },
+    });
+  });
+
+  it('switches to human output only with --plain', () => {
+    const result = runDoctorCommand(['--env', '--plain'], root);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.text.startsWith('NextRush project: ')).toBe(true);
+    expect(() => {
+      JSON.parse(result.text);
+    }).toThrow();
+  });
+
+  it('uses an explicit directory argument instead of the current working directory', () => {
+    const result = runDoctorCommand(['--env', root], '/definitely/not/here');
+
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.text)).toMatchObject({ ok: true, data: { rootDir: root } });
+  });
+
+  it('returns NR_PROJECT_NOT_FOUND as a structured failure with exit 1 for a missing directory', () => {
+    const result = runDoctorCommand(['--env', join(root, 'missing')], root);
+
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.text)).toMatchObject({
+      ok: false,
+      error: { code: 'NR_PROJECT_NOT_FOUND', status: 404 },
+    });
+  });
+});

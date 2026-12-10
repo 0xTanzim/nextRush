@@ -5,6 +5,7 @@ export interface CliErrorEnvelope {
   readonly message: string;
   readonly status: number;
   readonly fix?: string;
+  readonly details?: unknown;
 }
 
 export interface CliSuccessEnvelope<TData = unknown> {
@@ -52,7 +53,7 @@ export function failureEnvelope(command: string, error: CliErrorEnvelope): CliFa
 export function cliError(
   code: string,
   message: string,
-  options: { readonly status: number; readonly fix?: string },
+  options: { readonly status: number; readonly fix?: string; readonly details?: unknown },
 ): CliErrorEnvelope {
   return {
     schema: 'nextrush.error.v1',
@@ -61,6 +62,7 @@ export function cliError(
     message,
     status: options.status,
     ...(options.fix === undefined ? {} : { fix: options.fix }),
+    ...(options.details === undefined ? {} : { details: options.details }),
   };
 }
 

@@ -5,6 +5,8 @@ import {
   codemodHelp,
   devCli,
   devHelp,
+  doctorCli,
+  doctorHelp,
   inspectCli,
   inspectHelp,
 } from './commands/index.js';
@@ -82,6 +84,14 @@ export async function cli(): Promise<void> {
       }
       break;
 
+    case 'doctor':
+      if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
+        doctorHelp();
+      } else {
+        doctorCli(commandArgs);
+      }
+      break;
+
     default:
       error(`Unknown command: ${command}`);
       error('Run "nextrush --help" for available commands.');
@@ -104,6 +114,7 @@ Commands:
   generate, g  Generate controller, service, middleware, guard, or route
   codemod      Run automated code transformations
   inspect      Inspect DI graph, route allocation plans, and boot checks
+  doctor       Check the workspace environment (use --env)
 
 Global Options:
   --help, -h       Show help

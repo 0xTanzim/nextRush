@@ -12,4 +12,6 @@ export {
   type InspectCliOptions,
 } from './inspect.js';
 
+export { doctorCli, doctorHelp, runDoctorCommand } from './doctor.js';
+
 export { generate, generateCli, generateHelp, type GeneratorType } from '../generators/index.js';
