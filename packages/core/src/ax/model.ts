@@ -50,6 +50,17 @@ function joinPaths(prefix: string, path: string): string {
   return cleanPath === '/' ? cleanPrefix : `${cleanPrefix}${cleanPath}`;
 }
 
+function providerRoutes(snapshot: unknown): readonly RawRouterRoute[] {
+  if (snapshot === null || typeof snapshot !== 'object') return [];
+  const fragment: unknown = 'data' in snapshot && typeof snapshot.data === 'object' && snapshot.data !== null ? snapshot.data : snapshot;
+  if (fragment === null || typeof fragment !== 'object') return [];
+  if ('routes' in fragment && Array.isArray(fragment.routes)) return fragment.routes as readonly RawRouterRoute[];
+  if ('registrations' in fragment && Array.isArray(fragment.registrations)) {
+    return fragment.registrations as readonly RawRouterRoute[];
+  }
+  return [];
+}
+
 function extractRoutesFromRouter(
   router: unknown,
   mountPrefix?: string,
@@ -63,10 +74,7 @@ function extractRoutesFromRouter(
 
   if (typeof provider === 'function') {
     providerFound = true;
-    const snap = (provider as () => unknown)();
-    if (snap !== null && typeof snap === 'object' && Array.isArray((snap as { routes?: unknown }).routes)) {
-      rawRoutes = (snap as { routes: readonly RawRouterRoute[] }).routes;
-    }
+    rawRoutes = providerRoutes(provider.call(router));
   } else if (typeof (router as { getRoutes?: unknown }).getRoutes === 'function') {
     rawRoutes = (router as { getRoutes: () => readonly RawRouterRoute[] }).getRoutes();
   }

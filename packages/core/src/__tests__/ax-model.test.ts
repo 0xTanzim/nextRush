@@ -93,3 +93,30 @@ describe('Wave 4 Task 5.1: CAPABILITIES & buildApplicationModel', () => {
     expect(m1.hashes.securityHash).toBe(m2.hashes.securityHash);
   });
 });
+
+describe('router INSPECT_PROVIDER receiver binding', () => {
+  it('reads routes from a class-based router whose provider depends on this', () => {
+    class ClassRouter {
+      private readonly opts = { prefix: '' };
+
+      [INSPECT_PROVIDER](): {
+        providerId: string;
+        data: { prefix: string; registrations: { method: string; path: string; middleware: [] }[] };
+      } {
+        return {
+          providerId: 'nextrush.router',
+          data: {
+            prefix: this.opts.prefix,
+            registrations: [{ method: 'GET', path: '/health', middleware: [] }],
+          },
+        };
+      }
+    }
+
+    const app = createApp({ router: new ClassRouter() as never });
+    const model = buildApplicationModel(app);
+
+    expect(model.routes).toEqual([expect.objectContaining({ method: 'GET', path: '/health' })]);
+    expect(model.missingProviders).not.toContain('router');
+  });
+});
