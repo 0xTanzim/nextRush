@@ -36,7 +36,7 @@
 
 ## 7. Wave 6 — Always-JSON `@nextrush/dev` CLI, `nextrush.project.v1` & Hard Milestone 1 Checkpoint
 
-- [ ] 7.1 RED/GREEN: implement `nextrush.project.v1` workspace scanner (`doctor --env`), `process.stdout.write`-isolated universal `app-entry.ts` loader, PTY-safe always-JSON `cli-output.ts` (`--plain` opt-out), and `CAPABILITIES`-projected commands (`tree`, `routes`, `middleware`, `inspect`, `doctor`, `explain`, `context`, `request`, `batch`, `snapshot`, `diff`, `check`, `docs`, `search`, `schema`, `agent-init`) in `@nextrush/dev`.
+- [x] 7.1 RED/GREEN: implement `nextrush.project.v1` workspace scanner (`doctor --env`), `process.stdout.write`-isolated universal `app-entry.ts` loader, PTY-safe always-JSON `cli-output.ts` (`--plain` opt-out), and `CAPABILITIES`-projected commands (`tree`, `routes`, `middleware`, `inspect`, `doctor`, `explain`, `context`, `request`, `batch`, `snapshot`, `diff`, `check`, `docs`, `search`, `schema`, `agent-init`) in `@nextrush/dev`.
 - [x] 7.2 Execute the **Hard Milestone 1 Checkpoint**: run Wave 0's AX Eval scenarios (`bare` vs `package-manifests` vs `nextrush/ax` vs `CLI`), `pnpm validate:bundle-size`, and `pnpm bench:dev` (Node + Bun), and trim any noisy output showing token drag before Wave 7.
 
 ## 8. Wave 7 — Repo-Wide Error Sweep & Mechanical CI Guardrail Lock
