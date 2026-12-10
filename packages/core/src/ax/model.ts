@@ -39,6 +39,10 @@ interface AppLedgerSnapshot {
   readonly mounts: readonly ApplicationMountRecord[];
 }
 
+function toStringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : [];
+}
+
 function joinPaths(prefix: string, path: string): string {
   if (!prefix || prefix === '/') return path || '/';
   const cleanPrefix = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
@@ -78,7 +82,7 @@ function extractRoutesFromRouter(
       state: r.state ?? (providerFound ? 'declared' : 'inferred'),
       ...(r.origin !== undefined ? { origin: r.origin } : {}),
       ...(r.schemas !== undefined ? { schemas: r.schemas } : {}),
-      middleware: Array.isArray(r.middleware) ? [...r.middleware] : [],
+      middleware: toStringList(r.middleware),
       ...(r.metadata !== undefined ? { metadata: r.metadata } : {}),
     };
   });
@@ -164,7 +168,7 @@ export function buildApplicationModel(app: Application): ApplicationModel {
     };
   });
 
-  const unknownMwCount = ledger.middleware.filter((m) => m.state === 'unknown').length;
+  const unknownMwCount = ledger.middleware.filter((m) => m.state === 'unknown').length; // capability-exempt: KnowledgeState literal, not a runtime identity check
   if (unknownMwCount > 0) {
     checks.push({
       id: 'NR_AX_OPAQUE_MIDDLEWARE',

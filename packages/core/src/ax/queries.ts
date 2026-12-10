@@ -72,9 +72,10 @@ function filterRoutes(
     if (next.length < out.length) omitted.push(`routes:method!=${targetMethod}`);
     out = next;
   }
-  if (opts?.prefix) {
-    const next = out.filter((r) => r.path.startsWith(opts.prefix!));
-    if (next.length < out.length) omitted.push(`routes:prefix!=${opts.prefix}`);
+  const prefix = opts?.prefix;
+  if (prefix !== undefined && prefix.length > 0) {
+    const next = out.filter((r) => r.path.startsWith(prefix));
+    if (next.length < out.length) omitted.push(`routes:prefix!=${prefix}`);
     out = next;
   }
   return { routes: out, omitted };
@@ -187,7 +188,8 @@ function matchPattern(pattern: string, path: string): Record<string, string> | n
 
 export function explain(app: Application, method: string, rawPath: string): RouteExplainReport {
   const upperMethod = method.toUpperCase();
-  const path = rawPath.split('?')[0] || '/';
+  const bare = rawPath.split('?')[0] ?? '';
+  const path = bare.length > 0 ? bare : '/';
   const model = buildApplicationModel(app);
   const candidates = model.routes.map((r) => `${r.method} ${r.path}`);
 

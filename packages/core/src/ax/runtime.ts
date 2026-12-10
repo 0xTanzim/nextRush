@@ -55,28 +55,32 @@ export function withOverrides(app: Application, overrides: AppOverrides = {}): A
     get(target, prop, receiver) {
       if (prop === OVERRIDES_MARKER) return true;
       if (prop === '__axOverrideHeaders') return overrides.headers;
-      const value = Reflect.get(target, prop, receiver);
-      return typeof value === 'function' ? value.bind(target) : value;
+      const value: unknown = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
   });
+}
+
+function isSensitiveHeader(name: string): boolean {
+  return SENSITIVE_HEADERS.has(name.toLowerCase());
 }
 
 function redactHeaders(headers: Headers): { redacted: Record<string, string>; secretsRedacted: boolean } {
   const redacted: Record<string, string> = {};
   let secretsRedacted = false;
-  headers.forEach((value, key) => {
-    if (SENSITIVE_HEADERS.has(key.toLowerCase())) {
+  for (const [key, value] of headers) {
+    if (isSensitiveHeader(key)) {
       redacted[key] = '[REDACTED]';
       secretsRedacted = true;
     } else {
       redacted[key] = value;
     }
-  });
+  }
   return { redacted, secretsRedacted };
 }
 
 function parseBody(raw: string, contentType: string | null): unknown {
-  if (contentType && contentType.includes('application/json')) {
+  if (contentType?.includes('application/json') === true) {
     try {
       return JSON.parse(raw);
     } catch {
@@ -96,10 +100,7 @@ export async function trace(
   const overridesUsed = isOverridesUsed(app);
   const overrideHeaders = getOverrideHeaders(app);
   const reqHeaders = new Headers({ ...(overrideHeaders ?? {}), ...(opts.headers ?? {}) });
-  let reqSecretsRedacted = false;
-  reqHeaders.forEach((_v, k) => {
-    if (SENSITIVE_HEADERS.has(k.toLowerCase())) reqSecretsRedacted = true;
-  });
+  const reqSecretsRedacted = Array.from(reqHeaders.keys()).some(isSensitiveHeader);
 
   let bodyInit: string | undefined;
   if (opts.body !== undefined && method !== 'GET' && method !== 'HEAD') {
@@ -127,7 +128,8 @@ export async function trace(
   const eventsCaptured = streaming ? boundedText.split('\n').filter((l) => l.trim().length > 0).length : undefined;
 
   const { redacted: headers, secretsRedacted: resSecretsRedacted } = redactHeaders(res.headers);
-  const path = pathOrUrl.startsWith('http') ? new URL(pathOrUrl).pathname : pathOrUrl.split('?')[0] || '/';
+  const bareTarget = pathOrUrl.startsWith('http') ? new URL(pathOrUrl).pathname : (pathOrUrl.split('?')[0] ?? '');
+  const path = bareTarget.length > 0 ? bareTarget : '/';
 
   let attribution: RequestTraceReport['attribution'];
   if (res.status === 400) {
@@ -173,10 +175,15 @@ export async function trace(
   };
 }
 
+function formatVar(value: unknown): string {
+  if (value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  return JSON.stringify(value);
+}
+
 function interpolate(template: string, vars: Record<string, unknown>): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (_m, key: string) =>
-    vars[key] !== undefined ? String(vars[key]) : '',
-  );
+  return template.replace(/\{\{(\w+)\}\}/g, (_m, key: string) => formatVar(vars[key]));
 }
 
 function readPath(obj: unknown, dotPath: string): unknown {
