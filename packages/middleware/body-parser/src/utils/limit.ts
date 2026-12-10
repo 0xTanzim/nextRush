@@ -1,6 +1,7 @@
 import { PATTERNS, SIZE_UNITS } from '../constants.js';
 
 function badLimit(limit: unknown): never {
+  // ax-allow: web-spec
   throw new TypeError(
     `Invalid body-parser size limit: ${String(limit)}. Expected finite non-negative number or b/kb/mb/gb string.`
   );

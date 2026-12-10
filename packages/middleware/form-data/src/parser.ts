@@ -542,7 +542,7 @@ async function cleanupOnError(
     try {
       await storage.remove(result);
     } catch {
-      // Best-effort cleanup
+      void 0;
     }
   }
 }

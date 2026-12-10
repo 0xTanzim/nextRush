@@ -40,6 +40,7 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
   } = options;
 
   if (onUnsupportedContentType !== 'ignore' && onUnsupportedContentType !== 'reject') {
+    // ax-allow: web-spec
     throw new TypeError(
       `bodyParser(): invalid onUnsupportedContentType "${String(onUnsupportedContentType)}". Expected 'ignore' or 'reject'.`
     );

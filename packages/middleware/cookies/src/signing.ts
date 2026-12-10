@@ -104,12 +104,15 @@ export async function signCookie(
   _options: SignCookieOptions = {}
 ): Promise<string> {
   if (!name || typeof name !== 'string') {
+    // ax-allow: web-spec
     throw new TypeError('Cookie name must be a non-empty string');
   }
   if (!value || typeof value !== 'string') {
+    // ax-allow: web-spec
     throw new TypeError('Cookie value must be a non-empty string');
   }
   if (!secret || typeof secret !== 'string') {
+    // ax-allow: web-spec
     throw new TypeError('Secret must be a non-empty string');
   }
 

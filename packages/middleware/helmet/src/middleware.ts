@@ -2,6 +2,7 @@ import { MIDDLEWARE_META, hdrBit, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, type Mi
 
 import { DEFAULT_CSP_DIRECTIVES, DEFAULT_HSTS_MAX_AGE, HEADERS } from './constants.js';
 import { buildCspHeader } from './csp.js';
+import { describeThrown, HelmetError } from './errors.js';
 import { buildPermissionsPolicyHeader } from './permissions.js';
 import type {
   ClearSiteDataValue,
@@ -27,7 +28,8 @@ function buildReportingEndpointsHeader(endpoints: Record<string, string>): strin
       const sanitizedName = sanitizeHeaderValue(name);
       const sanitizedUrl = sanitizeHeaderValue(url);
       if (sanitizedUrl.includes('"')) {
-        throw new Error(
+        throw new HelmetError(
+          'HELMET_INVALID_REPORTING_ENDPOINT',
           `[@nextrush/helmet] Security Error: Reporting endpoint URL contains quote characters.`
         );
       }
@@ -93,7 +95,7 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
     const hstsValidation = validateHstsOptions(hsts);
     if (!hstsValidation.valid) {
       for (const error of hstsValidation.errors) {
-        throw new Error(`[@nextrush/helmet] HSTS Error: ${error}`);
+        throw new HelmetError('HELMET_INVALID_HSTS', `[@nextrush/helmet] HSTS Error: ${error}`);
       }
     }
     for (const warning of hstsValidation.warnings) {
@@ -175,7 +177,8 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
         buildReportingEndpointsHeader(reportingEndpoints),
       ]);
     } catch (err) {
-      deferredConfigError = err instanceof Error ? err : new Error(String(err));
+      deferredConfigError =
+        err instanceof Error ? err : new HelmetError('HELMET_INVALID_CONFIG', describeThrown(err));
     }
   }
 

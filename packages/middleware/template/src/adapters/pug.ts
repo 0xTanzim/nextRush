@@ -1,4 +1,5 @@
 import { extname, join } from 'node:path';
+import { TemplateError } from '../errors';
 import type { AdapterConfig, AdapterRenderOptions, TemplateAdapter, TemplateData } from './types';
 
 interface PugConfig extends AdapterConfig {
@@ -33,7 +34,10 @@ async function loadPug(): Promise<PugModule> {
     pugModule = (await import('pug')) as unknown as PugModule;
     return pugModule;
   } catch {
-    throw new Error('Pug is not installed. Please install it with: npm install pug');
+    throw new TemplateError(
+      'TEMPLATE_ADAPTER_NOT_INSTALLED',
+      'Pug is not installed. Please install it with: npm install pug'
+    );
   }
 }
 
@@ -92,7 +96,10 @@ export function createPugAdapter(config: PugConfig = {}): TemplateAdapter {
 
     render(source: string, data: TemplateData = {}, _options: AdapterRenderOptions = {}): string {
       if (!pugModule) {
-        throw new Error('Pug not loaded. Call renderAsync first or ensure Pug is loaded.');
+        throw new TemplateError(
+          'TEMPLATE_ADAPTER_NOT_LOADED',
+          'Pug not loaded. Call renderAsync first or ensure Pug is loaded.'
+        );
       }
       return pugModule.render(source, { ...pugOptions, ...globalLocals, ...data });
     },

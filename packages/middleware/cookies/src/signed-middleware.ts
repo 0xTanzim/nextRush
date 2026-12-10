@@ -72,9 +72,11 @@ export function signedCookies(options: SignedCookieMiddlewareOptions): Middlewar
   const { secret, previousSecrets, trustProxy = false, maxAge } = options;
 
   if (!secret || typeof secret !== 'string') {
+    // ax-allow: web-spec
     throw new TypeError('signedCookies requires a secret string');
   }
   if (previousSecrets && previousSecrets.length > MAX_PREVIOUS_SECRETS) {
+    // ax-allow: web-spec
     throw new TypeError(
       `signedCookies accepts at most ${String(MAX_PREVIOUS_SECRETS)} previousSecrets ` +
         `(got ${String(previousSecrets.length)})`

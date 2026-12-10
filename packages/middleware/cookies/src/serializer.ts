@@ -106,6 +106,7 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
   if (options.maxAge !== undefined) {
     const maxAge = Math.floor(options.maxAge);
     if (maxAge < 0) {
+      // ax-allow: web-spec
       throw new RangeError('maxAge must be a non-negative number');
     }
     cookie += `; Max-Age=${String(maxAge)}`;
@@ -132,6 +133,7 @@ export function serializeCookie(name: string, value: string, options: CookieOpti
   }
 
   if (cookie.length > MAX_COOKIE_SIZE) {
+    // ax-allow: web-spec
     throw new RangeError(
       `Cookie "${name}" exceeds maximum size of ${String(MAX_COOKIE_SIZE)} bytes (got ${String(cookie.length)})`
     );
@@ -208,6 +210,7 @@ export function createDeleteCookie(
   if (requiresSecure) cookie += '; Secure';
 
   if (cookie.length > MAX_COOKIE_SIZE) {
+    // ax-allow: web-spec
     throw new RangeError(
       `Cookie "${name}" exceeds maximum size of ${String(MAX_COOKIE_SIZE)} bytes (got ${String(cookie.length)})`
     );

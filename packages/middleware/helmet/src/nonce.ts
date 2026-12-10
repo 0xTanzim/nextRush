@@ -1,3 +1,4 @@
+import { HelmetError } from './errors.js';
 import { isValidNonce } from './validation.js';
 
 const DEFAULT_NONCE_LENGTH = 16;
@@ -29,7 +30,10 @@ function toBase64(bytes: Uint8Array): string {
 
 export function generateNonce(length: number = DEFAULT_NONCE_LENGTH): string {
   if (!Number.isFinite(length) || length < 1) {
-    throw new Error('[@nextrush/helmet] Nonce length must be a positive integer.');
+    throw new HelmetError(
+      'HELMET_INVALID_NONCE_LENGTH',
+      '[@nextrush/helmet] Nonce length must be a positive integer.'
+    );
   }
   const bytes = new Uint8Array(length);
   crypto.getRandomValues(bytes);
@@ -68,7 +72,8 @@ export function validateNonce(nonce: string): string | null {
 
 export function createNoncedScript(nonce: string, content: string): string {
   if (/["<>]/.test(nonce)) {
-    throw new Error(
+    throw new HelmetError(
+      'HELMET_UNSAFE_NONCE',
       '[@nextrush/helmet] Nonce contains unsafe characters for HTML attribute embedding.'
     );
   }
@@ -78,7 +83,8 @@ export function createNoncedScript(nonce: string, content: string): string {
 
 export function createNoncedStyle(nonce: string, content: string): string {
   if (/["<>]/.test(nonce)) {
-    throw new Error(
+    throw new HelmetError(
+      'HELMET_UNSAFE_NONCE',
       '[@nextrush/helmet] Nonce contains unsafe characters for HTML attribute embedding.'
     );
   }

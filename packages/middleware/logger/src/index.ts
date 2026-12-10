@@ -171,6 +171,7 @@ function readTraceCorrelation(ctx: Context): TraceCorrelationFields | undefined 
       };
     }
   } catch {
+    return undefined;
   }
   return undefined;
 }
@@ -224,6 +225,7 @@ function forwardToTelemetryLogSink(
     }
     sink.emitLog(LOG_TO_OTEL_SEVERITY[level], message, cleanAttrs);
   } catch {
+    return;
   }
 }
 

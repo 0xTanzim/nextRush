@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { extname, normalize, resolve, sep } from 'node:path';
 import { compile } from '../compiler';
+import { TemplateError } from '../errors';
 import type { CompiledTemplate, RenderOptions } from '../template.types';
 import type {
   AdapterConfig,
@@ -36,7 +37,11 @@ export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapte
     const normalizedFilename = normalize(filename);
 
     if (normalizedFilename.includes('..')) {
-      throw new Error(`Path traversal detected: "${filename}" contains ".." segments`);
+      throw new TemplateError(
+        'TEMPLATE_PATH_TRAVERSAL',
+        `Path traversal detected: "${filename}" contains ".." segments`,
+        400
+      );
     }
 
     const hasExt = extname(normalizedFilename).length > 0;
@@ -44,12 +49,12 @@ export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapte
 
     const resolvedPath = resolve(root, fullFilename);
 
-    // Security: Ensure resolved path is within root directory
-    // Must start with root + separator, or be exactly the root directory
     const normalizedRoot = root.endsWith(sep) ? root : root + sep;
     if (!resolvedPath.startsWith(normalizedRoot) && resolvedPath !== root) {
-      throw new Error(
-        `Path traversal detected: "${filename}" resolves outside the views directory`
+      throw new TemplateError(
+        'TEMPLATE_PATH_TRAVERSAL',
+        `Path traversal detected: "${filename}" resolves outside the views directory`,
+        400
       );
     }
 
@@ -81,11 +86,11 @@ export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapte
     data: TemplateData,
     depth: number = 0
   ): Promise<string> {
-    // Security: Prevent infinite layout recursion
     if (depth >= MAX_LAYOUT_DEPTH) {
-      throw new Error(
+      throw new TemplateError(
+        'TEMPLATE_MAX_DEPTH_EXCEEDED',
         `Maximum layout nesting depth (${MAX_LAYOUT_DEPTH}) exceeded. ` +
-        `Check for circular layout references involving "${layoutName}".`
+          `Check for circular layout references involving "${layoutName}".`
       );
     }
 

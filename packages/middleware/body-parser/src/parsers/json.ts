@@ -237,6 +237,7 @@ export function createJsonParser(options: JsonOptions = {}): JsonParserParts {
   } = options;
 
   if (typeof maxDepth !== 'number' || Number.isNaN(maxDepth) || maxDepth < 0) {
+    // ax-allow: web-spec
     throw new TypeError(
       `json(): invalid maxDepth ${String(maxDepth)}. Expected a non-negative number or Infinity.`
     );

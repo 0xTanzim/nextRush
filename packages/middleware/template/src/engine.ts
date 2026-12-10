@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { compile } from './compiler';
+import { TemplateError } from './errors';
 import { builtinHelpers } from './helpers';
 import type {
   CompiledTemplate,
@@ -129,16 +130,19 @@ export class TemplateEngine {
     const filename = extname(name) ? name : `${name}${ext}`;
     const filepath = resolve(this.options.root, normalize(filename));
 
-    // Prevent path traversal — resolved path must stay within root
     const root = resolve(this.options.root);
     if (filepath !== root && !filepath.startsWith(root + sep)) {
-      throw new Error(`Template path traversal detected: ${name}`);
+      throw new TemplateError(
+        'TEMPLATE_PATH_TRAVERSAL',
+        `Template path traversal detected: ${name}`,
+        400
+      );
     }
 
     try {
       return await readFile(filepath, 'utf-8');
     } catch {
-      throw new Error(`Template not found: ${filepath}`);
+      throw new TemplateError('TEMPLATE_NOT_FOUND', `Template not found: ${filepath}`, 404);
     }
   }
 
@@ -148,9 +152,12 @@ export class TemplateEngine {
     const root = resolve(this.options.root);
     const partialsPath = resolve(root, normalize(this.options.partialsDir));
 
-    // Prevent path traversal in partials directory
     if (partialsPath !== root && !partialsPath.startsWith(root + sep)) {
-      throw new Error(`Partials directory traversal detected: ${this.options.partialsDir}`);
+      throw new TemplateError(
+        'TEMPLATE_PATH_TRAVERSAL',
+        `Partials directory traversal detected: ${this.options.partialsDir}`,
+        400
+      );
     }
 
     try {
@@ -164,7 +171,11 @@ export class TemplateEngine {
           this.options.partials.set(name, source);
         }
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
+        return;
+      }
+      throw err;
     }
   }
 

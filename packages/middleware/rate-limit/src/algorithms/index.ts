@@ -1,3 +1,4 @@
+import { RateLimitConfigError } from '../errors';
 import type { Algorithm, RateLimitAlgorithm } from '../types';
 import { fixedWindow } from './fixed-window';
 import { slidingWindow } from './sliding-window';
@@ -16,7 +17,10 @@ export const algorithms: Record<RateLimitAlgorithm, Algorithm> = {
 export function getAlgorithm(name: RateLimitAlgorithm): Algorithm {
   const algo = algorithms[name];
   if (!algo) {
-    throw new Error(`Unknown rate limit algorithm: "${name}". Available: token-bucket, sliding-window, fixed-window`);
+    throw new RateLimitConfigError(
+      'RATE_LIMIT_UNKNOWN_ALGORITHM',
+      `Unknown rate limit algorithm: "${name}". Available: token-bucket, sliding-window, fixed-window`
+    );
   }
   return algo;
 }

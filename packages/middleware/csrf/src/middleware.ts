@@ -188,15 +188,40 @@ interface ResolvedOptions {
   allowedOriginsSet: Set<string>;
 }
 
+const ERROR_BRAND = Symbol.for('nextrush.error.v1');
+
+class CsrfConfigError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly [ERROR_BRAND] = true;
+
+  constructor(code: string, message: string, status = 500) {
+    super(message);
+    this.name = 'CsrfConfigError';
+    this.code = code;
+    this.status = status;
+  }
+
+  toJSON(): Record<string, unknown> {
+    return {
+      schema: 'nextrush.error.v1',
+      error: this.code,
+      code: this.code,
+      message: this.message,
+      status: this.status,
+    };
+  }
+}
+
 function resolveOptions(options: CsrfOptions): ResolvedOptions {
   const secret = options.secret;
   if (!secret) {
-    throw new Error(ERRORS.MISSING_SECRET);
+    throw new CsrfConfigError('CSRF_MISSING_SECRET', ERRORS.MISSING_SECRET);
   }
 
   const secretStr = typeof secret === 'function' ? secret() : secret;
   if (secretStr.length < 32) {
-    throw new Error(ERRORS.SECRET_TOO_SHORT);
+    throw new CsrfConfigError('CSRF_SECRET_TOO_SHORT', ERRORS.SECRET_TOO_SHORT);
   }
 
   const getSecret = typeof secret === 'function' ? secret : () => secret;
@@ -204,21 +229,21 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
   const hasIdentifier = typeof options.getSessionIdentifier === 'function';
   const binding: unknown = options.sessionBinding;
   if (binding !== undefined && binding !== 'none') {
-    throw new Error(ERRORS.INVALID_SESSION_BINDING);
+    throw new CsrfConfigError('CSRF_INVALID_SESSION_BINDING', ERRORS.INVALID_SESSION_BINDING);
   }
   if (!hasIdentifier && binding === undefined) {
-    throw new Error(ERRORS.MISSING_SESSION_DECISION);
+    throw new CsrfConfigError('CSRF_MISSING_SESSION_DECISION', ERRORS.MISSING_SESSION_DECISION);
   }
 
   const originCheck = options.originCheck ?? true;
   const allowedOrigins = options.allowedOrigins ?? [];
   if (originCheck && allowedOrigins.length === 0) {
-    throw new Error(ERRORS.MISSING_ALLOWED_ORIGINS);
+    throw new CsrfConfigError('CSRF_MISSING_ALLOWED_ORIGINS', ERRORS.MISSING_ALLOWED_ORIGINS);
   }
 
   const maxAge = options.cookie?.maxAge;
   if (maxAge !== undefined && (!Number.isFinite(maxAge) || maxAge < 0)) {
-    throw new Error(`${ERRORS.INVALID_MAX_AGE}${String(maxAge)}`);
+    throw new CsrfConfigError('CSRF_INVALID_MAX_AGE', `${ERRORS.INVALID_MAX_AGE}${String(maxAge)}`);
   }
 
   const cookieName = options.cookie?.name ?? DEFAULT_COOKIE_NAME;
@@ -234,13 +259,22 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
 
   if (cookieName.startsWith('__Host-')) {
     if (!cookieOptions.secure) {
-      throw new Error('Cookies with __Host- prefix require secure: true');
+      throw new CsrfConfigError(
+        'CSRF_INVALID_COOKIE_PREFIX',
+        'Cookies with __Host- prefix require secure: true'
+      );
     }
     if (cookieOptions.domain) {
-      throw new Error('Cookies with __Host- prefix cannot have a Domain attribute');
+      throw new CsrfConfigError(
+        'CSRF_INVALID_COOKIE_PREFIX',
+        'Cookies with __Host- prefix cannot have a Domain attribute'
+      );
     }
     if (cookieOptions.path !== '/') {
-      throw new Error('Cookies with __Host- prefix must have path: "/"');
+      throw new CsrfConfigError(
+        'CSRF_INVALID_COOKIE_PREFIX',
+        'Cookies with __Host- prefix must have path: "/"'
+      );
     }
   }
 

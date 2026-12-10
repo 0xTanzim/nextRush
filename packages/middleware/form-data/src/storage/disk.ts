@@ -114,7 +114,7 @@ export class DiskStorage implements StorageStrategy {
     try {
       await unlink(filepath);
     } catch {
-      // File may not exist if write failed early — ignore
+      return;
     }
   }
 

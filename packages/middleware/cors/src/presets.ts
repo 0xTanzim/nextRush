@@ -1,5 +1,6 @@
 import type { Middleware } from '@nextrush/types';
 import { DEFAULT_MAX_AGE, DEFAULT_METHODS } from './constants.js';
+import { CorsConfigError } from './errors.js';
 import { cors } from './middleware.js';
 import { securityWarning } from './security.js';
 import type { CorsOptions, OriginValidator } from './types.js';
@@ -25,14 +26,16 @@ export function strictCors(
   options: Omit<CorsOptions, 'origin' | 'credentials'> = {}
 ): Middleware {
   if (!origin) {
-    throw new Error(
+    throw new CorsConfigError(
+      'CORS_INVALID_CONFIG',
       '[@nextrush/cors] strictCors requires an explicit origin. ' +
         'Use cors() for custom configuration or simpleCors() for development.'
     );
   }
 
   if (origin === '*') {
-    throw new Error(
+    throw new CorsConfigError(
+      'CORS_INVALID_CONFIG',
       '[@nextrush/cors] strictCors cannot use wildcard origin with credentials. ' +
         'Provide specific origin(s) or use simpleCors() for public APIs.'
     );
@@ -120,7 +123,10 @@ export function devCors(additionalOrigins: string[] = []): Middleware {
  */
 export function internalCors(internalDomains: string[]): Middleware {
   if (!internalDomains.length) {
-    throw new Error('[@nextrush/cors] internalCors requires at least one internal domain.');
+    throw new CorsConfigError(
+      'CORS_INVALID_CONFIG',
+      '[@nextrush/cors] internalCors requires at least one internal domain.'
+    );
   }
 
   return cors({

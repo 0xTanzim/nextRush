@@ -1,3 +1,4 @@
+import { TemplateError } from './errors';
 import { createHelperRegistry } from './helpers';
 import { parse } from './parser';
 import type {
@@ -252,7 +253,7 @@ function renderVariable(node: VariableNode, ctx: RenderContext): string {
 
   if (value === null || value === undefined) {
     if (ctx.options.strict) {
-      throw new Error(`Missing variable: ${node.name}`);
+      throw new TemplateError('TEMPLATE_MISSING_VARIABLE', `Missing variable: ${node.name}`);
     }
     return '';
   }
@@ -270,7 +271,7 @@ async function renderVariableAsync(node: VariableNode, ctx: RenderContext): Prom
 
   if (value === null || value === undefined) {
     if (ctx.options.strict) {
-      throw new Error(`Missing variable: ${node.name}`);
+      throw new TemplateError('TEMPLATE_MISSING_VARIABLE', `Missing variable: ${node.name}`);
     }
     return '';
   }
@@ -288,7 +289,7 @@ function renderRaw(node: { name: string; helpers: HelperCall[] }, ctx: RenderCon
 
   if (value === null || value === undefined) {
     if (ctx.options.strict) {
-      throw new Error(`Missing variable: ${node.name}`);
+      throw new TemplateError('TEMPLATE_MISSING_VARIABLE', `Missing variable: ${node.name}`);
     }
     return '';
   }
@@ -308,7 +309,7 @@ async function renderRawAsync(
 
   if (value === null || value === undefined) {
     if (ctx.options.strict) {
-      throw new Error(`Missing variable: ${node.name}`);
+      throw new TemplateError('TEMPLATE_MISSING_VARIABLE', `Missing variable: ${node.name}`);
     }
     return '';
   }
@@ -577,18 +578,18 @@ async function renderCustomBlockAsync(
 }
 
 function renderPartial(node: PartialNode, ctx: RenderContext): string {
-  // Security: Check recursion depth to prevent infinite partial loops
   if (ctx.depth >= MAX_RECURSION_DEPTH) {
-    throw new Error(
+    throw new TemplateError(
+      'TEMPLATE_MAX_DEPTH_EXCEEDED',
       `Maximum template nesting depth (${MAX_RECURSION_DEPTH}) exceeded. ` +
-      `Check for circular partial references involving "${node.name}".`
+        `Check for circular partial references involving "${node.name}".`
     );
   }
 
   const partial = ctx.partials.get(node.name);
   if (!partial) {
     if (ctx.options.strict) {
-      throw new Error(`Partial not found: ${node.name}`);
+      throw new TemplateError('TEMPLATE_PARTIAL_NOT_FOUND', `Partial not found: ${node.name}`);
     }
     return '';
   }
@@ -612,18 +613,18 @@ function renderPartial(node: PartialNode, ctx: RenderContext): string {
 }
 
 async function renderPartialAsync(node: PartialNode, ctx: RenderContext): Promise<string> {
-  // Security: Check recursion depth to prevent infinite partial loops
   if (ctx.depth >= MAX_RECURSION_DEPTH) {
-    throw new Error(
+    throw new TemplateError(
+      'TEMPLATE_MAX_DEPTH_EXCEEDED',
       `Maximum template nesting depth (${MAX_RECURSION_DEPTH}) exceeded. ` +
-      `Check for circular partial references involving "${node.name}".`
+        `Check for circular partial references involving "${node.name}".`
     );
   }
 
   const partial = ctx.partials.get(node.name);
   if (!partial) {
     if (ctx.options.strict) {
-      throw new Error(`Partial not found: ${node.name}`);
+      throw new TemplateError('TEMPLATE_PARTIAL_NOT_FOUND', `Partial not found: ${node.name}`);
     }
     return '';
   }
@@ -728,11 +729,11 @@ export function compile(source: string, options: CompileOptions = {}): CompiledT
     render(data: Record<string, unknown> = {}, renderOptions: RenderOptions = {}): string {
       const ctx = createContext(data, renderOptions);
 
-      // Security: Check layout recursion depth
       if (ctx.depth >= MAX_RECURSION_DEPTH) {
-        throw new Error(
+        throw new TemplateError(
+          'TEMPLATE_MAX_DEPTH_EXCEEDED',
           `Maximum template nesting depth (${MAX_RECURSION_DEPTH}) exceeded. ` +
-          `Check for circular layout references.`
+            `Check for circular layout references.`
         );
       }
 
@@ -755,11 +756,11 @@ export function compile(source: string, options: CompileOptions = {}): CompiledT
     ): Promise<string> {
       const ctx = createContext(data, renderOptions);
 
-      // Security: Check layout recursion depth
       if (ctx.depth >= MAX_RECURSION_DEPTH) {
-        throw new Error(
+        throw new TemplateError(
+          'TEMPLATE_MAX_DEPTH_EXCEEDED',
           `Maximum template nesting depth (${MAX_RECURSION_DEPTH}) exceeded. ` +
-          `Check for circular layout references.`
+            `Check for circular layout references.`
         );
       }
 
