@@ -40,10 +40,9 @@ function readHandledServerError(ctx: Context, status: number): unknown {
 }
 const TELEMETRY_UNSAMPLE_MAP_KEY = Symbol.for('nr.telemetryUnsampledCarrierMap');
 const UNSAMPLE_CARRIER_MAP: WeakMap<object, { readonly observer: TelemetryObserver; readonly token: unknown }> =
-  ((globalThis as Record<symbol, unknown>)[TELEMETRY_UNSAMPLE_MAP_KEY] as WeakMap<
-    object,
-    { readonly observer: TelemetryObserver; readonly token: unknown }
-  >) ??
+  ((globalThis as Record<symbol, unknown>)[TELEMETRY_UNSAMPLE_MAP_KEY] as
+    | WeakMap<object, { readonly observer: TelemetryObserver; readonly token: unknown }>
+    | undefined) ??
   (((globalThis as Record<symbol, unknown>)[TELEMETRY_UNSAMPLE_MAP_KEY] = new WeakMap()) as WeakMap<
     object,
     { readonly observer: TelemetryObserver; readonly token: unknown }

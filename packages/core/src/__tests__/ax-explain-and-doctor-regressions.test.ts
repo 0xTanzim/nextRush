@@ -60,7 +60,7 @@ describe('core/ax explain() and doctor() regressions', () => {
 
   it('delegates explain() to live router.match() for case-insensitive, non-strict, and static-before-param parity', () => {
     const matchableRouter = {
-      routes: () => async (_ctx, next) => {
+      routes: () => async (_ctx: unknown, next: () => Promise<void>) => {
         await next();
       },
       match: (method: string, path: string) => {
@@ -194,7 +194,7 @@ describe('core/ax explain() and doctor() regressions', () => {
         });
         return;
       }
-      ctx.text('🔥'.repeat(100));
+      ctx.send('🔥'.repeat(100));
     });
 
     const sse = await trace(app, '/infinite-sse', { maxBytes: 48 });
@@ -221,7 +221,7 @@ describe('core/ax explain() and doctor() regressions', () => {
         return;
       }
       ctx.status = 404;
-      ctx.text('not found');
+      ctx.send('not found');
     });
 
     const report = await batch(app, [

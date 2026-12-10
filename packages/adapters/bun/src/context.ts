@@ -101,7 +101,7 @@ export class BunContext extends WebContextBase {
           pull(directCtrl: BunDirectController) {
             ctrl = directCtrl;
             while (pendingChunks.length > 0) {
-              directCtrl.write(pendingChunks.shift()!);
+              void directCtrl.write(pendingChunks.shift()!);
             }
             if (closed) {
               try {
