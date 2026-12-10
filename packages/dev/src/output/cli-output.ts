@@ -1,3 +1,5 @@
+import { renderPlainText } from './plain-text.js';
+
 export interface CliErrorEnvelope {
   readonly schema: 'nextrush.error.v1';
   readonly error: string;
@@ -84,6 +86,6 @@ export function renderCliOutput<TData>(envelope: CliEnvelope<TData>, options: Re
     const fix = envelope.error.fix === undefined ? '' : `fix: ${envelope.error.fix}\n`;
     return `error [${envelope.error.code}]: ${envelope.error.message}\n${fix}`;
   }
-  const text = options.human ? options.human(envelope.data) : JSON.stringify(envelope.data, null, 2);
+  const text = options.human ? options.human(envelope.data) : renderPlainText(envelope.data);
   return `${text}\n`;
 }

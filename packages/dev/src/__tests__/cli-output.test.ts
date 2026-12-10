@@ -99,6 +99,28 @@ describe('renderCliOutput', () => {
     });
   });
 
+  it('renders plain data as a key-value outline when no human renderer is given', () => {
+    const envelope = successEnvelope('routes', {
+      count: 1,
+      routes: [{ method: 'GET', path: '/health' }],
+      app: { name: 'demo', ready: true },
+      tags: [],
+    });
+    expect(renderCliOutput(envelope, { plain: true })).toBe(
+      'count: 1\nroutes:\n  - method: GET\n    path: /health\napp:\n  name: demo\n  ready: true\ntags: []\n',
+    );
+  });
+
+  it('keeps multi-line string values readable inside the outline', () => {
+    const envelope = successEnvelope('inspect', { diagram: 'flowchart TD\nA-->B' });
+    expect(renderCliOutput(envelope, { plain: true })).toBe('diagram:\n  flowchart TD\n  A-->B\n');
+  });
+
+  it('prints null, scalars, empty strings, and empty objects without [object Object]', () => {
+    const envelope = successEnvelope('context', { nothing: null, list: ['a', 2], empty: '', meta: {} });
+    expect(renderCliOutput(envelope, { plain: true })).toBe('nothing: null\nlist:\n  - a\n  - 2\nempty: ""\nmeta: {}\n');
+  });
+
   it('renders plain failures with the code, message, and fix line', () => {
     const envelope = failureEnvelope('check', cliError('CLI_USAGE', 'Bad flag', { status: 400, fix: 'Drop it' }));
     expect(renderCliOutput(envelope, { plain: true })).toBe('error [CLI_USAGE]: Bad flag\nfix: Drop it\n');
