@@ -1253,12 +1253,7 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
               }
               const method = typeof attrs['http.request.method'] === 'string' ? attrs['http.request.method'].toUpperCase() : 'GET';
               const route = typeof attrs['http.route'] === 'string' ? attrs['http.route'] : (t.rootSpanName ?? s.name);
-              const replayability: ReplayabilityLevel =
-                method === 'GET' || method === 'HEAD' || method === 'OPTIONS'
-                  ? 'safe-read'
-                  : method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE'
-                    ? 'mutating'
-                    : 'non-replayable';
+              const replayability: ReplayabilityLevel = 'metadata-only';
               const code = typeof attrs['nextrush.error.code'] === 'string' ? attrs['nextrush.error.code'] : undefined;
               const fix = typeof attrs['nextrush.error.fix'] === 'string' ? attrs['nextrush.error.fix'] : undefined;
               const docs = typeof attrs['nextrush.error.docs'] === 'string' ? attrs['nextrush.error.docs'] : undefined;

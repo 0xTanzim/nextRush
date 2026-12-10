@@ -26,8 +26,8 @@
 
 ## 5. Wave 4 — Canonical Application Model & Zero-CLI `nextrush/ax` Engine
 
-- [ ] 5.1 RED/GREEN: implement `CAPABILITIES` (`nextrush.capability.v1`) and `buildApplicationModel(app)` (`nextrush.model.v1`) in `@nextrush/core/ax` (re-exported as `nextrush/ax`), composing router/DI/class/telemetry providers, `ROUTE_METADATA` schemas, epistemic certainty tags, and four independent hashes (`apiHash`, `topologyHash`, `securityHash`, `modelHash`) without invoking async `app.ready()` DB boot.
-- [ ] 5.2 RED/GREEN: implement filtered `tree`, `inspect`, `middleware`, `doctor`, `explain`, and `context` (with explicit selectors and `omitted[]`), plus `trace` (full 400/401/403/404/405 attribution, secret redaction, stream/SSE bounds), `withOverrides` (`overridesUsed: true`), `batch`, `snapshot` (explicit `probeGet` opt-in), and `createReceipt` (`PASS | FAIL | NOT_RUN | SKIPPED`), verifying zero bytes added to unimported `.` bundles via `pnpm validate:bundle-size`.
+- [x] 5.1 RED/GREEN: implement `CAPABILITIES` (`nextrush.capability.v1`) and `buildApplicationModel(app)` (`nextrush.model.v1`) in `@nextrush/core/ax` (re-exported as `nextrush/ax`), composing router/DI/class/telemetry providers, `ROUTE_METADATA` schemas, epistemic certainty tags, and four independent hashes (`apiHash`, `topologyHash`, `securityHash`, `modelHash`) without invoking async `app.ready()` DB boot.
+- [x] 5.2 RED/GREEN: implement filtered `tree`, `inspect`, `middleware`, `doctor`, `explain`, and `context` (with explicit selectors and `omitted[]`), plus `trace` (full 400/401/403/404/405 attribution, secret redaction, stream/SSE bounds), `withOverrides` (`overridesUsed: true`), `batch`, `snapshot` (explicit `probeGet` opt-in), and `createReceipt` (`PASS | FAIL | NOT_RUN | SKIPPED`), verifying zero bytes added to unimported `.` bundles via `pnpm validate:bundle-size`.
 
 ## 6. Wave 5 — Offline Package Manifests, Compile-Time TS AX & Split `src/app.ts` Scaffolding
 

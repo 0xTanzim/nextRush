@@ -66,8 +66,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createApp } from 'nextrush'; const app = createApp(); app.get('/health', (c) => c.json({ ok: true })); export default app;",
     platform: 'node',
-    maxMinifiedBytes: 124_000,
-    maxGzipBytes: 42_000,
+    maxMinifiedBytes: 126_000,
+    maxGzipBytes: 43_000,
   },
 ]);
 

@@ -170,7 +170,7 @@ export function mountRouterToStack(
     if (path.length === 0) {
       throw new NextRushError(
         'app.route() requires at least one path prefix when an array is provided',
-        { code: 'INVALID_ROUTE_PREFIX', fix: 'Pass a non-empty string or an array with at least one path prefix.' }
+        { code: 'INVALID_ROUTE_PREFIX' }
       );
     }
     const prefixes = new Set<string>();

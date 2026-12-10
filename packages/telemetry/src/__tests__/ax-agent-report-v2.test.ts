@@ -44,7 +44,7 @@ describe('Task 4.2a: TelemetryConfigError brand & enriched AgentReportErrorGroup
       path: '/orders',
       headerKeys: [],
       queryKeys: [],
-      replayability: 'mutating',
+      replayability: 'metadata-only',
     });
   });
 });

@@ -196,7 +196,6 @@ export class Application {
         `Cannot call ${method}() after the app has booted or the server has started — configuration is frozen. Register it before ready() or listen().`,
         {
           code: 'APP_FROZEN',
-          fix: `Move app.${method}() before calling app.ready(), listen(), or serve().`,
         }
       );
     }
@@ -260,7 +259,6 @@ export class Application {
     if (!this.router) {
       throw new NextRushError('No router configured; pass { router } or use createApp() from nextrush', {
         code: 'NO_ROUTER_CONFIGURED',
-        fix: 'Pass { router: createRouter() } to createApp(), or import createApp from "nextrush".',
       });
     }
     return this.router;
@@ -336,7 +334,6 @@ export class Application {
     if (this.extensionNames.has(extension.name)) {
       throw new NextRushError(`Extension "${extension.name}" is already registered`, {
         code: 'EXTENSION_ALREADY_REGISTERED',
-        fix: `Register extension "${extension.name}" only once.`,
       });
     }
     this.extensionNames.add(extension.name);
@@ -417,7 +414,6 @@ export class Application {
           'callback() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().',
           {
             code: 'APP_NOT_READY',
-            fix: 'Await app.ready() before calling app.callback().',
           }
         );
       }

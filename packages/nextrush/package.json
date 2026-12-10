@@ -26,6 +26,10 @@
     "./observe": {
       "types": "./dist/observe.d.ts",
       "import": "./dist/observe.js"
+    },
+    "./ax": {
+      "types": "./dist/ax.d.ts",
+      "import": "./dist/ax.js"
     }
   },
   "files": [

@@ -33,7 +33,6 @@ export function validateExtensionNeedsExist(extensions: readonly Extension<unkno
             `"${dep}" was ever registered.`,
           {
             code: 'EXTENSION_MISSING_DEPENDENCY',
-            fix: `Register the "${dep}" extension with app.extend() before calling app.ready().`,
           }
         );
       }
@@ -47,7 +46,6 @@ export function validateProxyTrust(proxy: ProxyTrust): ProxyTrust {
       "createApp({ proxy: true }) is invalid: use proxy: <hopCount> or proxy: ['<cidr>', ...]",
       {
         code: 'INVALID_PROXY_TRUST',
-        fix: "Set proxy to a positive hop count (e.g. proxy: 1) or a list of trusted CIDRs (e.g. proxy: ['10.0.0.0/8']).",
       }
     );
   }
@@ -56,7 +54,6 @@ export function validateProxyTrust(proxy: ProxyTrust): ProxyTrust {
       'createApp({ proxy: 0 }) trusts zero hops: use proxy: false or a positive hop count',
       {
         code: 'INVALID_PROXY_TRUST',
-        fix: 'Set proxy: false to disable proxy trust, or pass a positive integer hop count.',
       }
     );
   }
