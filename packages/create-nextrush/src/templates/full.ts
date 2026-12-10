@@ -35,10 +35,12 @@ function generateApp(options: ProjectOptions): string {
   lines.push("import { healthRouter } from './routes/health.js';");
   lines.push('');
   lines.push('const router = createRouter();');
-  lines.push('export const app = createApp({ router });');
+  lines.push('export const app = createApp({ router, env: config.nodeEnv });');
   lines.push('');
   lines.push('// Error handling (first middleware — catches all downstream errors)');
-  lines.push("app.use(errorHandler({ includeStack: config.nodeEnv !== 'production' }));");
+  lines.push(
+    "app.use(errorHandler({ includeStack: config.nodeEnv !== 'production', isProduction: config.nodeEnv === 'production' }));"
+  );
   lines.push('');
 
   if (middlewareSetup) {

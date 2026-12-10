@@ -411,7 +411,9 @@ describe('generateProject', () => {
       const files = generateProject(createOptions({ style: 'full' }));
       const entry = files.get('src/app.ts')!;
       expect(entry).toContain("import { createApp, createRouter, errorHandler } from 'nextrush';");
-      expect(entry).toContain("app.use(errorHandler({ includeStack: config.nodeEnv !== 'production' }));");
+      expect(entry).toContain(
+        "app.use(errorHandler({ includeStack: config.nodeEnv !== 'production', isProduction: config.nodeEnv === 'production' }));"
+      );
       expect(files.has('src/middleware/error-handler.ts')).toBe(false);
     });
 

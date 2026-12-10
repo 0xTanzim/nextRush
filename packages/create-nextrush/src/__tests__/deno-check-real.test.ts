@@ -58,9 +58,9 @@ export interface App {
   use(middleware: Middleware): void;
   route(path: string, router: Router): void;
 }
-export const createApp = (options: { router: Router }): App => ({ use: () => {}, route: () => {} });
+export const createApp = (options: { router: Router; env?: 'development' | 'production' | 'test' }): App => ({ use: () => {}, route: () => {} });
 export const createRouter = (): Router => ({ get: () => {}, post: () => {}, put: () => {}, delete: () => {} });
-export const errorHandler = (options: { includeStack: boolean }) => () => {};
+export const errorHandler = (options?: { includeStack?: boolean; isProduction?: boolean }) => () => {};
 export class BadRequestError extends Error {}
 export class NotFoundError extends Error {}
 export class HttpError extends Error {

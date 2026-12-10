@@ -39,7 +39,7 @@ describe('scaffold splits side-effect-free src/app.ts from the src/index.ts serv
       describe(`${style} / ${runtime}`, () => {
         it('emits src/app.ts as the application graph export', () => {
           const app = requireFile(generate(style, runtime), 'src/app.ts');
-          expect(app).toContain('export const app = createApp({ router });');
+          expect(app).toContain('export const app = createApp({ router, env: config.nodeEnv });');
         });
 
         it('keeps src/app.ts free of server start, env loading, and adapter imports', () => {
