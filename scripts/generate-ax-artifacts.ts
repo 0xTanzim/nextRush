@@ -1,0 +1,380 @@
+#!/usr/bin/env bun
+import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync, mkdirSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { ERROR_CATALOG, type ErrorCatalogEntry } from '../packages/errors/src/catalog.ts';
+
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const CHECK_ONLY = process.argv.includes('--check');
+const MANIFEST_FILE = 'agent-manifest.json';
+const MANIFEST_SCHEMA = 'nextrush.package-manifest.v1';
+const ERROR_CATALOG_SCHEMA = 'nextrush.error-catalog.v1';
+const SKIPPED_DIRS = new Set(['node_modules', 'dist', '.next', 'coverage', 'out']);
+const NEXTRUSH_DIR = join(REPO_ROOT, 'packages/nextrush');
+const DOCS_ERRORS_DIR = join(REPO_ROOT, 'apps/website/content/docs/errors');
+const DOCS_ROOT_META = join(REPO_ROOT, 'apps/website/content/docs/meta.json');
+const SKILL_SOURCE = join(REPO_ROOT, 'skills/nextrush/SKILL.md');
+const SKILL_MIRROR = join(REPO_ROOT, 'apps/website/public/.well-known/agent-skills/nextrush/SKILL.md');
+const DOCS_BASE_URL = 'https://nextrush.dev/docs/errors';
+const NEXTRUSH_PUBLISHED_FILES = ['errors.json', 'llms.txt', 'AGENTS.md'] as const;
+
+const ENTRYPOINT_SUMMARY: Readonly<Record<string, string>> = {
+  '.': 'Functional API: `createApp`, `createRouter`, `serve` and `listen`, middleware, and HTTP error classes such as `NotFoundError`.',
+  './class': 'Class-based runtime: decorators, DI, modules, guards, and `registerModule`.',
+  './cls': 'Ambient request context on AsyncLocalStorage: `createClsStore`, `clsMiddleware`, and `CLS_STORE`.',
+  './nextjs': 'Next.js route handler adapter (`handle`).',
+  './observe': 'Observability: `observe()`, `Tracer`, metrics, and logging helpers.',
+  './ax': 'Agent-experience engine: `CAPABILITIES`, `buildApplicationModel`, introspection queries, and the `trace`, `batch`, and `withOverrides` helpers. Not included in `.` bundles.',
+};
+
+interface PackageJson {
+  readonly name: string;
+  readonly version: string;
+  readonly description?: string;
+  readonly private?: boolean;
+  readonly exports?: unknown;
+  readonly files?: readonly string[];
+  readonly dependencies?: Readonly<Record<string, string>>;
+  readonly peerDependencies?: Readonly<Record<string, string>>;
+  readonly engines?: Readonly<Record<string, string>>;
+}
+
+interface PlannedFile {
+  readonly path: string;
+  readonly content: string;
+}
+
+function walkPackageJsons(dir: string, found: string[]): void {
+  for (const name of readdirSync(dir)) {
+    if (SKIPPED_DIRS.has(name)) continue;
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) {
+      walkPackageJsons(full, found);
+    } else if (name === 'package.json') {
+      found.push(full);
+    }
+  }
+}
+
+function readJson<T>(path: string): T {
+  return JSON.parse(readFileSync(path, 'utf8')) as T;
+}
+
+function toJson(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+function sortedRecord(record: Readonly<Record<string, string>> | undefined): Record<string, string> {
+  return Object.fromEntries(Object.entries(record ?? {}).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+function entrypointsOf(pkg: PackageJson): string[] {
+  if (typeof pkg.exports !== 'object' || pkg.exports === null) return ['.'];
+  return Object.keys(pkg.exports)
+    .filter((key) => key !== './package.json')
+    .sort();
+}
+
+function buildManifest(dir: string, pkg: PackageJson): string {
+  return toJson({
+    schema: MANIFEST_SCHEMA,
+    name: pkg.name,
+    version: pkg.version,
+    description: pkg.description ?? '',
+    source: relative(REPO_ROOT, dir),
+    entrypoints: entrypointsOf(pkg),
+    dependencies: sortedRecord(pkg.dependencies),
+    peerDependencies: sortedRecord(pkg.peerDependencies),
+    engines: sortedRecord(pkg.engines),
+    docs: {
+      readme: 'README.md',
+      architecture: existsSync(join(dir, 'ARCHITECTURE.md')) ? 'ARCHITECTURE.md' : null,
+    },
+  });
+}
+
+export function withFilesEntries(raw: string, entries: readonly string[]): string {
+  return entries.reduce((current, entry) => {
+    const parsed = JSON.parse(current) as { files?: unknown };
+    if (!Array.isArray(parsed.files) || parsed.files.includes(entry)) return current;
+    return insertFilesEntry(current, entry);
+  }, raw);
+}
+
+function insertFilesEntry(raw: string, entry: string): string {
+  const opening = /"files"\s*:\s*\[/.exec(raw);
+  if (opening === null) throw new Error('package.json has no "files" array to extend');
+  const start = opening.index + opening[0].length;
+  const end = raw.indexOf(']', start);
+  const inner = raw.slice(start, end);
+  const lastEntryEnd = start + inner.trimEnd().length;
+  const updated = inner.includes('\n')
+    ? `${raw.slice(0, lastEntryEnd)},\n${/\n([ \t]*)"/.exec(inner)?.[1] ?? '    '}"${entry}"${raw.slice(lastEntryEnd)}`
+    : `${raw.slice(0, lastEntryEnd)}${inner.trim().length === 0 ? '' : ', '}"${entry}"${raw.slice(lastEntryEnd)}`;
+  const parsed = JSON.parse(updated) as { files?: unknown };
+  if (!Array.isArray(parsed.files) || !parsed.files.includes(entry)) {
+    throw new Error(`failed to add ${entry} to package.json "files"`);
+  }
+  return updated;
+}
+
+function planPackageFiles(files: PlannedFile[]): void {
+  const manifestPaths: string[] = [];
+  walkPackageJsons(join(REPO_ROOT, 'packages'), manifestPaths);
+
+  for (const pkgPath of manifestPaths.sort()) {
+    const raw = readFileSync(pkgPath, 'utf8');
+    const pkg = JSON.parse(raw) as PackageJson;
+    if (pkg.private === true) continue;
+
+    const dir = dirname(pkgPath);
+    files.push({ path: join(dir, MANIFEST_FILE), content: buildManifest(dir, pkg) });
+
+    const published = dir === NEXTRUSH_DIR ? [MANIFEST_FILE, ...NEXTRUSH_PUBLISHED_FILES] : [MANIFEST_FILE];
+    const updatedPkg = withFilesEntries(raw, published);
+    if (updatedPkg !== raw) files.push({ path: pkgPath, content: updatedPkg });
+  }
+}
+
+function sortedCatalogEntries(): ErrorCatalogEntry[] {
+  return Object.keys(ERROR_CATALOG)
+    .sort()
+    .map((code) => {
+      const entry = ERROR_CATALOG[code];
+      if (entry === undefined) throw new Error(`ERROR_CATALOG is missing entry ${code}`);
+      return entry;
+    });
+}
+
+function planErrorsJson(files: PlannedFile[], entries: readonly ErrorCatalogEntry[]): void {
+  files.push({
+    path: join(NEXTRUSH_DIR, 'errors.json'),
+    content: toJson({
+      schema: ERROR_CATALOG_SCHEMA,
+      count: entries.length,
+      entries: entries.map(({ code, status, title, fix, docs }) => ({ code, status, title, fix, docs })),
+    }),
+  });
+}
+
+function entrypointList(pkg: PackageJson): string {
+  return entrypointsOf(pkg)
+    .map((entry) => {
+      const specifier = entry === '.' ? 'nextrush' : `nextrush/${entry.slice(2)}`;
+      return `- \`${specifier}\`: ${summaryOf(entry)}`;
+    })
+    .join('\n');
+}
+
+function planNextrushLlms(files: PlannedFile[], pkg: PackageJson): void {
+  const content = `# nextrush
+
+> TypeScript-first, multi-runtime backend framework built on Web standards. Version ${pkg.version}.
+
+This file is generated by \`scripts/generate-ax-artifacts.ts\`. Regenerate it with \`pnpm artifacts:ax\`.
+
+## Entry points
+
+${entrypointList(pkg)}
+
+## Errors
+
+- \`errors.json\` lists every stable error code (${Object.keys(ERROR_CATALOG).length} entries) with \`status\`, \`title\`, \`fix\`, and \`docs\`.
+- Each code has a page at \`${DOCS_BASE_URL}/<CODE>\`.
+- Branch on \`code\`, not on \`message\`.
+
+## Guides
+
+- \`AGENTS.md\`: rules for coding agents working in this package.
+- The NextRush agent skill: \`https://nextrush.dev/.well-known/agent-skills/nextrush/SKILL.md\`.
+`;
+  files.push({ path: join(NEXTRUSH_DIR, 'llms.txt'), content });
+}
+
+function summaryOf(entry: string): string {
+  const summary = ENTRYPOINT_SUMMARY[entry];
+  if (summary === undefined) {
+    throw new Error(`No summary for nextrush export "${entry}". Add it to ENTRYPOINT_SUMMARY in scripts/generate-ax-artifacts.ts.`);
+  }
+  return summary;
+}
+
+function planNextrushAgents(files: PlannedFile[], pkg: PackageJson): void {
+  const content = `# AGENTS.md
+
+Guidance for coding agents using \`nextrush@${pkg.version}\`. Generated by \`scripts/generate-ax-artifacts.ts\`; regenerate with \`pnpm artifacts:ax\`.
+
+## Imports
+
+${entrypointList(pkg)}
+
+Import only from the documented subpaths above. Do not deep-import \`dist/\` or \`src/\`.
+
+## Errors
+
+- Throw framework HTTP errors (\`NotFoundError\`, \`BadRequestError\`, and similar) instead of writing error responses by hand.
+- Error responses use the \`nextrush.error.v1\` envelope: \`schema\`, \`error\`, \`code\`, \`message\`, \`status\`, and optional \`fix\`, \`docs\`, \`traceId\`.
+- Production 5xx responses never expose internal messages or stacks.
+- Look up codes in \`errors.json\` and report the \`fix\` text to the user.
+
+## Introspection
+
+- Use \`nextrush/ax\` for application models, route explanations, and doctor checks.
+- Keep introspection out of production request paths. The \`.\` entry does not include AX code.
+
+## Verification
+
+- Run the project's \`build\`, \`test\`, and type-check scripts before reporting a change as done.
+- Do not claim a route works until a request to it has returned the expected status.
+`;
+  files.push({ path: join(NEXTRUSH_DIR, 'AGENTS.md'), content });
+}
+
+function assertPlainText(value: string, label: string): void {
+  if (/[{}<>]/.test(value)) {
+    throw new Error(`${label} contains MDX-sensitive characters: ${value}`);
+  }
+}
+
+export function errorPage(entry: ErrorCatalogEntry): string {
+  assertPlainText(entry.fix, `${entry.code} fix`);
+  assertPlainText(entry.title, `${entry.code} title`);
+  const description = `HTTP ${entry.status} ${entry.title}. ${entry.fix}`;
+
+  return `---
+title: ${JSON.stringify(entry.code)}
+description: ${JSON.stringify(description)}
+---
+
+**Status:** ${entry.status} ${entry.title}
+
+## Fix
+
+${entry.fix}
+
+## Detect in code
+
+\`\`\`ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('${entry.code}')?.fix);
+\`\`\`
+
+## Response shape
+
+Responses carry the \`nextrush.error.v1\` envelope. Branch on \`code\`, not on \`message\`.
+
+\`\`\`json
+{
+  "schema": "nextrush.error.v1",
+  "code": ${JSON.stringify(entry.code)},
+  "message": "<human-readable message>",
+  "status": ${entry.status},
+  "fix": ${JSON.stringify(entry.fix)},
+  "docs": ${JSON.stringify(entry.docs)}
+}
+\`\`\`
+`;
+}
+
+function errorsIndexPage(entries: readonly ErrorCatalogEntry[]): string {
+  const rows = entries.map((entry) => `| [${entry.code}](/docs/errors/${entry.code}) | ${entry.status} | ${entry.title} |`);
+  return `---
+title: "Error Reference"
+description: "Stable NextRush error codes with status, title, and fix guidance."
+---
+
+Every NextRush error code is listed here. Responses carry the \`code\` field; branch on it, not on \`message\`.
+
+| Code | Status | Title |
+| ---- | ------ | ----- |
+${rows.join('\n')}
+`;
+}
+
+function planErrorDocs(files: PlannedFile[], entries: readonly ErrorCatalogEntry[]): void {
+  files.push({ path: join(DOCS_ERRORS_DIR, 'index.mdx'), content: errorsIndexPage(entries) });
+  for (const entry of entries) {
+    files.push({ path: join(DOCS_ERRORS_DIR, `${entry.code}.mdx`), content: errorPage(entry) });
+  }
+  files.push({
+    path: join(DOCS_ERRORS_DIR, 'meta.json'),
+    content: toJson({
+      title: 'Error Reference',
+      pages: ['index', ...entries.map((entry) => entry.code)],
+    }),
+  });
+}
+
+function planDocsRootNavigation(files: PlannedFile[]): void {
+  const meta = readJson<{ pages: string[] }>(DOCS_ROOT_META);
+  if (meta.pages.includes('errors')) return;
+  const index = meta.pages.indexOf('reference');
+  if (index === -1) throw new Error(`Cannot place "errors" in ${DOCS_ROOT_META}: no "reference" page entry`);
+  const pages = [...meta.pages.slice(0, index + 1), 'errors', ...meta.pages.slice(index + 1)];
+  files.push({ path: DOCS_ROOT_META, content: toJson({ ...meta, pages }) });
+}
+
+function planSkillMirror(files: PlannedFile[]): void {
+  files.push({ path: SKILL_MIRROR, content: readFileSync(SKILL_SOURCE, 'utf8') });
+}
+
+function staleErrorDocs(expected: ReadonlySet<string>): string[] {
+  if (!existsSync(DOCS_ERRORS_DIR)) return [];
+  return readdirSync(DOCS_ERRORS_DIR)
+    .filter((name) => name.endsWith('.mdx') && name !== 'index.mdx')
+    .map((name) => join(DOCS_ERRORS_DIR, name))
+    .filter((path) => !expected.has(path));
+}
+
+function plan(): { files: PlannedFile[]; stale: string[] } {
+  const files: PlannedFile[] = [];
+  const entries = sortedCatalogEntries();
+  const nextrushPkg = readJson<PackageJson>(join(NEXTRUSH_DIR, 'package.json'));
+
+  planPackageFiles(files);
+  planErrorsJson(files, entries);
+  planNextrushLlms(files, nextrushPkg);
+  planNextrushAgents(files, nextrushPkg);
+  planErrorDocs(files, entries);
+  planDocsRootNavigation(files);
+  planSkillMirror(files);
+
+  const expected = new Set(files.map((file) => file.path));
+  return { files, stale: staleErrorDocs(expected) };
+}
+
+function diffs(files: readonly PlannedFile[]): string[] {
+  return files
+    .filter((file) => !existsSync(file.path) || readFileSync(file.path, 'utf8') !== file.content)
+    .map((file) => relative(REPO_ROOT, file.path));
+}
+
+function main(): void {
+  const { files, stale } = plan();
+  const drift = [...diffs(files), ...stale.map((path) => `${relative(REPO_ROOT, path)} (stale)`)];
+
+  if (CHECK_ONLY) {
+    if (drift.length > 0) {
+      console.error(`AX artifacts are out of date (${drift.length}):\n${drift.map((p) => `  - ${p}`).join('\n')}`);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`AX artifacts up to date (${files.length} files).`);
+    return;
+  }
+
+  for (const file of files) {
+    if (!existsSync(dirname(file.path))) mkdirSync(dirname(file.path), { recursive: true });
+    if (!existsSync(file.path) || readFileSync(file.path, 'utf8') !== file.content) {
+      writeFileSync(file.path, file.content);
+    }
+  }
+  for (const path of stale) unlinkSync(path);
+  console.log(`AX artifacts written (${files.length} files, ${stale.length} stale removed).`);
+}
+
+if (import.meta.main) {
+  main();
+}
