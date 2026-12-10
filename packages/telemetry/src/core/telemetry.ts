@@ -736,6 +736,13 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         attrs['error.handled'] = false;
         attrs['nextrush.error.fingerprint'] = fp;
         attrs['exception.message'] = described.message;
+        if (typeof error === 'object' && error !== null) {
+          const e = error as { code?: unknown; fix?: unknown; docs?: unknown; retryable?: unknown };
+          if (typeof e.code === 'string') attrs['nextrush.error.code'] = e.code;
+          if (typeof e.fix === 'string') attrs['nextrush.error.fix'] = e.fix;
+          if (typeof e.docs === 'string') attrs['nextrush.error.docs'] = e.docs;
+          if (typeof e.retryable === 'boolean') attrs['nextrush.error.retryable'] = e.retryable;
+        }
         if (typeof options.sourceContext === 'function' && typeof described.stack === 'string') {
           const srcAttrs = options.sourceContext(described.stack);
           if (srcAttrs !== undefined) {

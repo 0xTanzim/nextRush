@@ -1,3 +1,5 @@
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/types';
+
 export type TelemetryErrorCode =
   | 'TELEMETRY_ENDPOINT_UNPROTECTED'
   | 'TELEMETRY_UNSAFE_BAGGAGE'
@@ -25,7 +27,10 @@ export interface TelemetryErrorEnvelope {
 }
 
 export class TelemetryConfigError extends Error {
+  declare readonly [NEXTRUSH_ERROR_BRAND]: true;
   readonly schema = 'nextrush.error.v1' as const;
+  readonly status = 500;
+  readonly expose = false;
   readonly code: TelemetryErrorCode;
   readonly fix: string;
   readonly severity: 'error' | 'warn';
@@ -62,6 +67,8 @@ export class TelemetryConfigError extends Error {
     };
   }
 }
+
+Object.defineProperty(TelemetryConfigError.prototype, NEXTRUSH_ERROR_BRAND, { value: true });
 
 export function isProductionEnvironment(explicitEnvironment?: string): boolean {
   if (explicitEnvironment !== undefined) {

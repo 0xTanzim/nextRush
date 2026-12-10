@@ -394,10 +394,17 @@ export interface InspectionCheck {
     | 'NR_CHECK_UNUSED_PROVIDER'
     | 'NR_CHECK_FULL_PLAN_FALLBACK'
     | 'NR_CHECK_UNWIRED_LIFECYCLE';
+  readonly code:
+    | 'NR_CHECK_SCOPE_BUBBLED'
+    | 'NR_CHECK_UNUSED_PROVIDER'
+    | 'NR_CHECK_FULL_PLAN_FALLBACK'
+    | 'NR_CHECK_UNWIRED_LIFECYCLE';
   readonly severity: 'warning' | 'info';
   readonly target: string;
   readonly message: string;
   readonly fix: string;
+  readonly retryable: boolean;
+  readonly state: 'declared';
 }
 
 export interface ApplicationInspection {
