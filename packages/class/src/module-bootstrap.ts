@@ -820,6 +820,7 @@ const CLASS_REBIND_KEY = Symbol.for('nr.classRebind');
   });
 
   return Object.freeze({
+    application: app,
     graph,
     container,
     compiled,

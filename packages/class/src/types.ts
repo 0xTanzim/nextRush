@@ -418,6 +418,7 @@ export interface ApplicationInspection {
 }
 
 export interface RegisteredApplication {
+  readonly application: AppLike;
   readonly graph: ApplicationGraph;
   readonly container: Container;
   readonly compiled: CompiledContainer;
