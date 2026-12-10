@@ -30,13 +30,15 @@ export interface ApplicationBootTarget extends ExtensionHost {
   readonly container?: Container;
   readonly isProduction: boolean;
   readonly middlewareStack: Middleware[];
+  readonly _mwLedger: import('@nextrush/types').MiddlewareIdentity[];
+  readonly _mountLedger: import('./ax-ledger').ApplicationMountRecord[];
   readonly securityAudits: SecurityAuditCheck[];
   readonly extensions: Extension<unknown>[];
   readonly extensionNames: Set<string>;
   readonly teardownUnits: TeardownUnit[];
   readonly decorations: Set<string>;
   _flags: number;
-  _stackBaseline: number;
+  _bootBaselines?: [number, number, number];
   _lifecycleEpoch: number;
   _rootRoutesMiddleware: Middleware | undefined;
   _readyPromise: Promise<unknown> | null;
@@ -103,19 +105,45 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   target._flags |= FLAG_READY;
 }
 
-function rollbackFailedBoot(
+function saveBootBaselines(target: ApplicationBootTarget): void {
+  target._bootBaselines = [
+    target.middlewareStack.length,
+    target._mwLedger.length,
+    target._mountLedger.length,
+  ];
+}
+
+function resetBootStacks(target: ApplicationBootTarget): void {
+  const b = target._bootBaselines;
+  if (b === undefined) return;
+  if (target.middlewareStack.length > b[0]) target.middlewareStack.length = b[0];
+  if (target._mwLedger.length > b[1]) target._mwLedger.length = b[1];
+  if (target._mountLedger.length > b[2]) target._mountLedger.length = b[2];
+  target._bootBaselines = undefined;
+}
+
+async function rollbackFailedBoot(
   target: ApplicationBootTarget,
   addedDecorations: readonly string[],
-  initialStackLength: number
-): void {
+  booted: readonly Extension<unknown>[],
+): Promise<void> {
+  for (let i = booted.length - 1; i >= 0; i--) {
+    const ext = booted[i];
+    if (ext?.destroy) {
+      try {
+        await ext.destroy();
+      } catch (err) {
+        target.logger.error('Rollback teardown failed:', err);
+      }
+    }
+  }
   for (const name of addedDecorations) {
     Reflect.deleteProperty(target, name);
     target.decorations.delete(name);
   }
-  target.middlewareStack.length = initialStackLength;
+  resetBootStacks(target);
   target._flags &= ~(FLAG_ROUTER_MOUNTED | FLAG_READY);
   dropRootIfUnmounted(target);
-  target._stackBaseline = -1;
 }
 
 function dropRootIfUnmounted(target: ApplicationBootTarget): void {
@@ -129,12 +157,12 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
   target: TApp
 ): Promise<TApp> {
   const addedDecorations: string[] = [];
-  const initialStackLength = target.middlewareStack.length;
+  const booted: Extension<unknown>[] = [];
   const epoch = target._lifecycleEpoch;
-  target._stackBaseline = initialStackLength;
+  saveBootBaselines(target);
 
   try {
-    validateExtensionNeedsExist(target.extensions);
+    validateExtensionNeedsExist(target.extensions, target.extensionNames);
 
     const setupDone = new Set<string>();
 
@@ -165,6 +193,7 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
       };
 
       await extension.setup(ctx);
+      booted.push(extension);
       if (target._lifecycleEpoch !== epoch) {
         throw new NextRushError(`Application was closed while extension "${extension.name}" was booting`, {
           code: 'APP_CLOSED_DURING_BOOT',
@@ -176,8 +205,8 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
     finalizeApplicationBoot(target);
     return target;
   } catch (err: unknown) {
-    if (target._lifecycleEpoch === epoch || target._stackBaseline < 0) {
-      rollbackFailedBoot(target, addedDecorations, initialStackLength);
+    if (target._lifecycleEpoch === epoch || target._bootBaselines === undefined) {
+      await rollbackFailedBoot(target, addedDecorations, booted);
     }
     throw err;
   }
@@ -186,23 +215,13 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
 let cachedCoreStreams: WebStreamRunners | undefined;
 let loadingCoreStreams: Promise<WebStreamRunners> | undefined;
 
-const loadCoreStreams = (): WebStreamRunners | Promise<WebStreamRunners> => {
-  if (cachedCoreStreams !== undefined) return cachedCoreStreams;
-  if (loadingCoreStreams !== undefined) return loadingCoreStreams;
-  loadingCoreStreams = import('@nextrush/stream').then((m) => {
-    cachedCoreStreams = {
-      runTextStream: m.runTextStream,
-      runSSEStream: m.runSSEStream,
-      runNDJSONStream: m.runNDJSONStream,
-    };
-    return cachedCoreStreams;
-  });
-  return loadingCoreStreams;
-};
+const loadCoreStreams = (): WebStreamRunners | Promise<WebStreamRunners> =>
+  cachedCoreStreams ??
+  (loadingCoreStreams ??= import('@nextrush/stream').then((m) => (cachedCoreStreams = m)));
 
 export function getOrCreateFetchRunner(target: ApplicationBootTarget): UniversalFetchHandler {
   if ((target._flags & FLAG_READY) === 0 && target.extensions.length === 0) {
-    target._stackBaseline = target.middlewareStack.length;
+    saveBootBaselines(target);
     finalizeApplicationBoot(target);
     target._flags |= FLAG_RUNNING;
   }
@@ -245,18 +264,12 @@ export async function runApplicationShutdown(
   target.extensions.length = 0;
   target.extensionNames.clear();
   target.teardownUnits.length = 0;
-  target._flags &= ~(FLAG_READY | FLAG_DRAINING);
+  target._flags &= ~(FLAG_READY | FLAG_DRAINING | FLAG_ROUTER_MOUNTED);
   target._readyPromise = null;
   target._closePromise = null;
   target._fetchRunner = undefined;
 
-  if (target._stackBaseline >= 0) {
-    if (target.middlewareStack.length > target._stackBaseline) {
-      target.middlewareStack.length = target._stackBaseline;
-    }
-    target._stackBaseline = -1;
-  }
-  target._flags &= ~FLAG_ROUTER_MOUNTED;
+  resetBootStacks(target);
   dropRootIfUnmounted(target);
 
   return errors;

@@ -200,4 +200,20 @@ describe('Wave 4 Task 5.2: Zero-CLI @nextrush/core/ax engine', () => {
     expect(withProbe.probes?.[0]?.path).toBe('/health');
     expect(withProbe.probes?.[0]?.status).toBe(200);
   });
+
+  it('batch save blocks prototype-chain property traversal (__proto__, constructor)', async () => {
+    const app = buildFixtureApp();
+    const report = await batch(app, [
+      {
+        method: 'GET',
+        path: '/health',
+        save: { okVal: 'ok', proto: '__proto__', ctor: 'constructor', toStr: 'toString' },
+      },
+    ]);
+    expect(report.ok).toBe(true);
+    expect(report.steps[0]?.saved?.okVal).toBe(true);
+    expect(report.steps[0]?.saved?.proto).toBeUndefined();
+    expect(report.steps[0]?.saved?.ctor).toBeUndefined();
+    expect(report.steps[0]?.saved?.toStr).toBeUndefined();
+  });
 });

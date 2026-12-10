@@ -1,6 +1,7 @@
 import { NextRushError } from '@nextrush/errors';
 import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 import type { Routable } from './application-types';
+import { recordAppMount, type ApplicationMountRecord } from './ax-ledger';
 import { rejectSyncError } from './middleware-fastpaths';
 
 const SLASH_CHAR_CODE = 0x2f;
@@ -160,7 +161,8 @@ function assertValidPrefix(p: unknown, nonStringMsg: string): string {
 export function mountRouterToStack(
   middlewareStack: Middleware[],
   path: string | readonly string[],
-  router: Routable
+  router: Routable,
+  mountLedger?: ApplicationMountRecord[]
 ): Middleware | undefined {
   if (typeof (router as unknown as { routes?: unknown } | null | undefined)?.routes !== 'function') {
     // ax-allow: web-spec
@@ -181,7 +183,7 @@ export function mountRouterToStack(
       prefixes.add(normalizeMountPrefix(assertValidPrefix(p, 'Route path prefix must be a string')));
     }
     for (const normalized of prefixes) {
-      rootMount = mountSinglePrefix(middlewareStack, normalized, router) ?? rootMount;
+      rootMount = mountSinglePrefix(middlewareStack, normalized, router, mountLedger) ?? rootMount;
     }
     return rootMount;
   }
@@ -189,19 +191,22 @@ export function mountRouterToStack(
   return mountSinglePrefix(
     middlewareStack,
     normalizeMountPrefix(assertValidPrefix(path, 'Route path prefix must be a string or array of strings')),
-    router
+    router,
+    mountLedger
   );
 }
 
 function mountSinglePrefix(
   middlewareStack: Middleware[],
   normalizedPrefix: string,
-  router: Routable
+  router: Routable,
+  mountLedger?: ApplicationMountRecord[]
 ): Middleware | undefined {
   const rm = router.routes();
   const isRoot = normalizedPrefix === '/';
   const fn = isRoot ? rm : createPrefixMount(normalizedPrefix, rm, router);
   (fn as unknown as { _rm?: 1 })._rm = 1;
   middlewareStack.push(fn);
+  if (mountLedger !== undefined) recordAppMount(mountLedger, normalizedPrefix, router);
   return isRoot ? fn : undefined;
 }

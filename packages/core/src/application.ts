@@ -31,7 +31,6 @@ import type {
 } from './application-types';
 import {
   recordAppMiddleware,
-  recordAppMount,
   type ApplicationLedgerSnapshot,
   type ApplicationMountRecord,
 } from './ax-ledger';
@@ -46,7 +45,7 @@ import {
   type CloseOptions,
   type TeardownUnit,
 } from './lifecycle';
-import { mountRouterToStack, normalizeMountPrefix } from './route-mount';
+import { mountRouterToStack } from './route-mount';
 
 export {
   TeardownTimeoutError,
@@ -86,7 +85,7 @@ export class Application {
   /** @internal */
   _flags = 0;
   /** @internal */
-  _stackBaseline = -1;
+  _bootBaselines?: [number, number, number];
   /** @internal */
   _lifecycleEpoch = 0;
   private _rootRoutesMiddleware: Middleware | undefined;
@@ -167,9 +166,7 @@ export class Application {
   }
 
   private _wireTelemetryShutdown(shutdownFn: (() => Promise<void>) | undefined): void {
-    if (shutdownFn === undefined || this._telemetryShutdownRegistered) {
-      return;
-    }
+    if (shutdownFn === undefined || this._telemetryShutdownRegistered) return;
     this._telemetryShutdownRegistered = true;
     this.onClose(shutdownFn);
   }
@@ -177,8 +174,8 @@ export class Application {
   private _attachTelemetry(attachment: TelemetryAttachment): void {
     if ('observer' in attachment) {
       this.setTelemetryObserver(attachment.observer);
-      const shutdownFn = attachment.shutdown;
-      if (typeof shutdownFn === 'function') {
+      if (typeof attachment.shutdown === 'function') {
+        const shutdownFn = attachment.shutdown;
         this._wireTelemetryShutdown(() => shutdownFn());
       }
       return;
@@ -237,19 +234,12 @@ export class Application {
 
   route(path: string | readonly string[], router: Routable): this {
     this.assertConfigurable('route');
-    const rootMiddleware = mountRouterToStack(this.middlewareStack, path, router);
-    if (Array.isArray(path)) {
-      const seen = new Set<string>();
-      for (const p of path as readonly string[]) {
-        const normalized = normalizeMountPrefix(p);
-        if (!seen.has(normalized)) {
-          seen.add(normalized);
-          recordAppMount(this._mountLedger, normalized, router);
-        }
-      }
-    } else {
-      recordAppMount(this._mountLedger, normalizeMountPrefix(path as string), router);
-    }
+    const rootMiddleware = mountRouterToStack(
+      this.middlewareStack,
+      path,
+      router,
+      this._mountLedger
+    );
     if (rootMiddleware !== undefined) {
       this._rootRoutesMiddleware = rootMiddleware;
     }

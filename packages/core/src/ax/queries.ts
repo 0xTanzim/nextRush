@@ -281,10 +281,23 @@ function liveMatchApplication(
   return { anyLiveRouter };
 }
 
+function normalizeExplainPath(rawPath: string): string {
+  if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
+    try {
+      const parsed = new URL(rawPath).pathname;
+      return parsed.length > 0 ? parsed : '/';
+    } catch {
+      const fallback = rawPath.split(/[?#]/, 1)[0];
+      return fallback !== undefined && fallback.length > 0 ? fallback : '/';
+    }
+  }
+  const bare = rawPath.split(/[?#]/, 1)[0] ?? '';
+  return bare.length > 0 ? bare : '/';
+}
+
 export function explain(app: Application, method: string, rawPath: string): RouteExplainReport {
   const upperMethod = method.toUpperCase();
-  const bare = rawPath.split('?')[0] ?? '';
-  const path = bare.length > 0 ? bare : '/';
+  const path = normalizeExplainPath(rawPath);
   const model = buildApplicationModel(app);
   const candidates = model.routes.map((r) => `${r.method} ${r.path}`);
 

@@ -243,4 +243,17 @@ describe('core/ax explain() and doctor() regressions', () => {
     expect(report.steps[0]?.pass).toBe(true);
     expect(report.steps[1]?.pass).toBe(true);
   });
+
+  it('normalizes full URLs and #fragments in explain() to match runtime request routing', () => {
+    const app = createApp();
+    app.route('/api', createInspectableRouter([{ method: 'GET', path: '/health' }]));
+
+    const frag = explain(app, 'GET', '/api/health#section');
+    expect(frag.matched).toBe(true);
+    expect(frag.path).toBe('/api/health');
+
+    const full = explain(app, 'GET', 'http://localhost:3000/api/health?verbose=1#top');
+    expect(full.matched).toBe(true);
+    expect(full.path).toBe('/api/health');
+  });
 });

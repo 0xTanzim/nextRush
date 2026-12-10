@@ -324,6 +324,7 @@ function readPath(obj: unknown, dotPath: string): unknown {
   let cur: unknown = obj;
   for (const part of dotPath.split('.')) {
     if (cur === null || typeof cur !== 'object') return undefined;
+    if (!Object.prototype.hasOwnProperty.call(cur, part)) return undefined;
     cur = (cur as Record<string, unknown>)[part];
   }
   return cur;
