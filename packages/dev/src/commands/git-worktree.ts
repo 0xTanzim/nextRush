@@ -46,6 +46,7 @@ export interface WorktreeSweepResult {
   readonly skippedActive: readonly string[];
   readonly quarantined: readonly string[];
   readonly errors: readonly CliErrorEnvelope[];
+  readonly lockContended?: boolean;
 }
 
 export interface WorktreeRegistryOptions {
@@ -196,7 +197,7 @@ function readOwnerLock(lockPath: string): { readonly pid: number; readonly proce
 
 function acquireExclusiveLock(lockPath: string, payload: string): boolean {
   try {
-    const fd = openSync(lockPath, 'wx');
+    const fd = openSync(lockPath, 'wx', 0o600);
     try {
       writeFileSync(fd, payload, 'utf8');
     } finally {
@@ -220,7 +221,7 @@ function acquireJanitorLock(
   isPidAlive: (p: number) => boolean,
   getStartTime: (p: number) => string | undefined,
 ): (() => void) | undefined {
-  mkdirSync(repoDir, { recursive: true });
+  mkdirSync(repoDir, { recursive: true, mode: 0o700 });
   const lockPath = join(repoDir, '.janitor.lock');
   const payload = JSON.stringify({ pid, ...(startTime !== undefined ? { processStartTime: startTime } : {}), createdAt: new Date().toISOString() });
   if (acquireExclusiveLock(lockPath, payload)) {
@@ -245,10 +246,16 @@ function acquireJanitorLock(
     }
   }
   if (stale) {
+    const reclaimedPath = join(repoDir, `.janitor.reclaimed.${randomUUID()}`);
     try {
-      unlinkSync(lockPath);
+      renameSync(lockPath, reclaimedPath);
     } catch {
       return undefined;
+    }
+    try {
+      unlinkSync(reclaimedPath);
+    } catch {
+      ignoreCleanupError();
     }
     if (acquireExclusiveLock(lockPath, payload)) {
       return () => {
@@ -349,7 +356,8 @@ export function listStaleWorktrees(repoRoot: string, opts?: WorktreeRegistryOpti
   for (const name of readdirSync(repoDir)) {
     const entryDir = join(repoDir, name);
     try {
-      if (!statSync(entryDir).isDirectory()) continue;
+      const st = lstatSync(entryDir);
+      if (st.isSymbolicLink() || !st.isDirectory()) continue;
     } catch {
       continue;
     }
@@ -377,7 +385,15 @@ export function listStaleWorktrees(repoRoot: string, opts?: WorktreeRegistryOpti
       }
       continue;
     }
-    const manifest = parseManifest(readFileSync(manifestPath, 'utf8'));
+    let rawManifest: string | undefined;
+    try {
+      if (lstatSync(manifestPath).isFile()) {
+        rawManifest = readFileSync(manifestPath, 'utf8');
+      }
+    } catch {
+      rawManifest = undefined;
+    }
+    const manifest = rawManifest !== undefined ? parseManifest(rawManifest) : undefined;
     if (manifest === undefined) {
       entries.push({ kind: 'corrupt', dir: entryDir, manifestPath, reason: 'Manifest JSON is malformed or incomplete' });
       continue;
@@ -467,7 +483,7 @@ export function sweepStaleWorktrees(repoRoot: string, opts?: WorktreeRegistryOpt
 
   const releaseLock = acquireJanitorLock(repoDir, pid, startTime, isPidAlive, getStartTime);
   if (releaseLock === undefined) {
-    return { cleaned: [], skippedActive: [], quarantined: [], errors: [] };
+    return { cleaned: [], skippedActive: [], quarantined: [], errors: [], lockContended: true };
   }
 
   const cleaned: string[] = [];
@@ -483,7 +499,8 @@ export function sweepStaleWorktrees(repoRoot: string, opts?: WorktreeRegistryOpt
     for (const name of readdirSync(repoDir)) {
       const entryDir = join(repoDir, name);
       try {
-        if (!statSync(entryDir).isDirectory()) continue;
+        const st = lstatSync(entryDir);
+        if (st.isSymbolicLink() || !st.isDirectory()) continue;
       } catch {
         continue;
       }
@@ -522,7 +539,15 @@ export function sweepStaleWorktrees(repoRoot: string, opts?: WorktreeRegistryOpt
         continue;
       }
 
-      const manifest = parseManifest(readFileSync(manifestPath, 'utf8'));
+      let rawManifest: string | undefined;
+      try {
+        if (lstatSync(manifestPath).isFile()) {
+          rawManifest = readFileSync(manifestPath, 'utf8');
+        }
+      } catch {
+        rawManifest = undefined;
+      }
+      const manifest = rawManifest !== undefined ? parseManifest(rawManifest) : undefined;
       const invalidManifest =
         manifest === undefined ||
         (existsSync(manifest.repoRoot) ? realpathSync(manifest.repoRoot) : resolve(manifest.repoRoot)) !== resolvedRepoRoot ||

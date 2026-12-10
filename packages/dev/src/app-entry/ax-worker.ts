@@ -123,10 +123,19 @@ async function startLoopbackServer(
         res.writeHead(webRes.status, outHeaders);
         if (webRes.body) {
           const reader = (webRes.body as ReadableStream<Uint8Array>).getReader();
+          const isResponseClosed = () => res.destroyed || res.writableEnded;
           try {
             for (;;) {
+              if (isResponseClosed()) {
+                await reader.cancel().catch(() => undefined);
+                break;
+              }
               const step = await reader.read();
               if (step.done) break;
+              if (isResponseClosed()) {
+                await reader.cancel().catch(() => undefined);
+                break;
+              }
               res.write(step.value);
             }
           } finally {
@@ -185,8 +194,10 @@ async function runBenchmarkOp(
   const rawConn = Number(options.connections ?? (wire ? 16 : 1));
   const connections = Number.isFinite(rawConn) ? Math.min(1024, Math.max(1, Math.floor(rawConn))) : wire ? 16 : 1;
   const quickMode = options.quickMode === true;
-  const durationMs = Number(options.durationMs ?? (quickMode ? 150 : 500));
-  const samples = Number(options.samples ?? 5);
+  const rawDuration = Number(options.durationMs ?? (quickMode ? 150 : 500));
+  const durationMs = Number.isFinite(rawDuration) && rawDuration > 0 ? Math.floor(rawDuration) : quickMode ? 150 : 500;
+  const rawSamples = Number(options.samples ?? 5);
+  const samples = Number.isFinite(rawSamples) && rawSamples >= 1 ? Math.floor(rawSamples) : 5;
   const envMeta: Record<string, unknown> = {
     ...buildRuntimeEnvironment(
       executionMode,
@@ -328,7 +339,22 @@ async function runRequestOp(
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.showSecrets === true ? { showSecrets: true } : {}),
   };
-  const captured = await captureStdoutLines(() => Promise.resolve(target.ax.trace(target.app, path, traceOpts)));
+  let captured: Awaited<ReturnType<typeof captureStdoutLines>>;
+  try {
+    captured = await captureStdoutLines(() => Promise.resolve(target.ax.trace(target.app, path, traceOpts)));
+  } catch (err) {
+    if (err instanceof Error && err.name === 'TimeoutError') {
+      return {
+        ok: false,
+        error: cliError('NR_REQUEST_TIMEOUT', err.message, {
+          status: 504,
+          fix: 'Increase `--timeout <ms>` or inspect the handler for unresolved async operations.',
+        }),
+        exitCode: 1,
+      };
+    }
+    throw err;
+  }
   const report = typeof captured.value === 'object' && captured.value !== null ? (captured.value as Record<string, unknown>) : {};
   const explainReport = options.explain === true ? target.ax.explain(target.app, method, path) : undefined;
   const runtime = getRuntimeInfo();

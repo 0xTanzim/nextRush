@@ -23,8 +23,9 @@ const runtimeAvailabilityCache = new Map<Runtime, boolean>();
 export function isRuntimeAvailable(runtime: Runtime): boolean {
   const cached = runtimeAvailabilityCache.get(runtime);
   if (cached !== undefined) return cached;
+  const runningUnderNode = !('Bun' in globalThis) && !('Deno' in globalThis);
   // capability-exempt: CLI runtime availability check for user-selected target executable
-  const cmd = runtime === 'node' ? process.execPath : runtime;
+  const cmd = runtime === 'node' && runningUnderNode ? process.execPath : runtime;
   try {
     execFileSync(cmd, ['--version'], { stdio: ['ignore', 'ignore', 'ignore'] });
     runtimeAvailabilityCache.set(runtime, true);

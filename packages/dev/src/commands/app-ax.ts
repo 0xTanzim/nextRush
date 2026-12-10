@@ -103,7 +103,10 @@ export async function projectEntry(command: EntryCommand, target: AxTarget, args
         }
       }
       const probe404Path = '/__nextrush_nonexistent_probe__';
-      const probe404 = (await Promise.resolve(ax.trace(app, probe404Path, { method: 'GET' }))) as Record<string, unknown>;
+      const probeTimeoutMs = args.timeoutMs ?? 3000;
+      const probe404 = (await Promise.resolve(
+        ax.trace(app, probe404Path, { method: 'GET', timeoutMs: probeTimeoutMs }),
+      )) as Record<string, unknown>;
       if (probe404.status === 404) {
         steps.push({ method: 'GET', path: probe404Path, expect: { status: 404 } });
       }

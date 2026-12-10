@@ -18,6 +18,9 @@ const EMITTED_SCHEMAS = [
   'nextrush.doctor.v1',
   'nextrush.diff.v1',
   'nextrush.receipt.v1',
+  'nextrush.benchmark.v1',
+  'nextrush.benchmark-diff.v1',
+  'nextrush.benchmark-matrix.v1',
 ] as const;
 
 interface Capability {

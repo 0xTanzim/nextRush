@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
@@ -98,12 +98,27 @@ function unwrapSnapshot(parsed: unknown): SnapshotData | undefined {
   };
 }
 
+const MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
+
 function loadSnapshot(filePath: string, cwd: string): SnapshotData | CliErrorEnvelope {
   const abs = resolve(cwd, filePath);
   if (!existsSync(abs)) {
     return cliError('NR_SNAPSHOT_NOT_FOUND', `Snapshot file not found: ${filePath}`, {
       status: 404,
       fix: 'Pass two existing snapshot JSON paths produced by `nextrush snapshot`.',
+    });
+  }
+  const st = statSync(abs);
+  if (!st.isFile()) {
+    return cliError('NR_SNAPSHOT_INVALID', `Snapshot path is not a regular file: ${filePath}`, {
+      status: 400,
+      fix: 'Pass regular snapshot JSON files produced by `nextrush snapshot`.',
+    });
+  }
+  if (st.size > MAX_SNAPSHOT_BYTES) {
+    return cliError('NR_SNAPSHOT_INVALID', `Snapshot file (${String(st.size)} bytes) exceeds 16 MiB limit: ${filePath}`, {
+      status: 413,
+      fix: 'Pass a snapshot JSON file smaller than 16 MiB.',
     });
   }
   let parsed: unknown;

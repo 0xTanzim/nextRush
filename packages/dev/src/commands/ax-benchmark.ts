@@ -230,6 +230,15 @@ export async function runBenchmark(args: AxArgs, cwd: string): Promise<AxOutcome
 
   const parsedRuntime = parseTargetRuntime(args.runtime);
   if (isCliError(parsedRuntime)) return fail('benchmark', parsedRuntime);
+  if (args.base !== undefined && args.baseline !== undefined) {
+    return fail(
+      'benchmark',
+      cliError('CLI_USAGE', '`--base` and `--baseline` cannot be used together.', {
+        status: 400,
+        fix: 'Choose either `--base <git-ref>` (paired worktree comparison) or `--baseline <file>` (saved baseline JSON).',
+      }),
+    );
+  }
   const isComparison = args.baseline !== undefined || args.base !== undefined;
   const runs = args.runs ?? (args.quick ? 1 : isComparison ? 3 : 1);
 
@@ -263,7 +272,17 @@ export async function runBenchmark(args: AxArgs, cwd: string): Promise<AxOutcome
 
     try {
       const results: { readonly runtime: Runtime; readonly ok: boolean; readonly report?: unknown; readonly error?: unknown }[] = [];
+      const isAborted = () => controller.signal.aborted;
       for (const rt of available) {
+        if (isAborted()) {
+          return fail(
+            'benchmark',
+            cliError('NR_SUBPROCESS_ABORTED', 'Benchmark matrix was interrupted by signal.', {
+              status: 499,
+              fix: 'Re-run `nextrush benchmark --runtime all` when ready.',
+            }),
+          );
+        }
         const res = await runFreshProcessRepetitions(
           entry,
           cwd,
@@ -272,6 +291,15 @@ export async function runBenchmark(args: AxArgs, cwd: string): Promise<AxOutcome
           rt,
           controller.signal,
         );
+        if (isAborted()) {
+          return fail(
+            'benchmark',
+            cliError('NR_SUBPROCESS_ABORTED', 'Benchmark matrix was interrupted by signal.', {
+              status: 499,
+              fix: 'Re-run `nextrush benchmark --runtime all` when ready.',
+            }),
+          );
+        }
         if (res.ok) {
           results.push({ runtime: rt, ok: true, report: res.report });
         } else {

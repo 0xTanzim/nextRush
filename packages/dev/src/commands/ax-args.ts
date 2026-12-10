@@ -147,10 +147,14 @@ function splitMethodPair(item: string): string[] {
     : [item];
 }
 
+const FORBIDDEN_HEADER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function parseHeader(raw: string): readonly [string, string] | undefined {
   const separator = raw.indexOf(':');
   if (separator <= 0) return undefined;
-  return [raw.slice(0, separator).trim().toLowerCase(), raw.slice(separator + 1).trim()];
+  const name = raw.slice(0, separator).trim().toLowerCase();
+  if (name.length === 0 || FORBIDDEN_HEADER_KEYS.has(name)) return undefined;
+  return [name, raw.slice(separator + 1).trim()];
 }
 
 export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope {
@@ -246,7 +250,9 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
   const warmupMs = (() => {
     const raw = values.get('--warmup');
     if (raw === undefined) return undefined;
-    const n = Number(raw);
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) return usage('--warmup must be a non-negative integer', 'Example: --warmup 200');
+    const n = Number(trimmed);
     if (!Number.isInteger(n) || n < 0) return usage('--warmup must be a non-negative integer', 'Example: --warmup 200');
     return n;
   })();
@@ -262,7 +268,9 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
   const thresholdPct = (() => {
     const raw = values.get('--threshold');
     if (raw === undefined) return undefined;
-    const n = Number(raw);
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) return usage('--threshold must be a non-negative number', 'Example: --threshold 10');
+    const n = Number(trimmed);
     if (!Number.isFinite(n) || n < 0) return usage('--threshold must be a non-negative number', 'Example: --threshold 10');
     return n;
   })();

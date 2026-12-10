@@ -106,12 +106,27 @@ function terminateChild(child: ChildProcess): void {
 export async function runSubprocessIpc<T = unknown>(
   options: SubprocessIpcOptions,
 ): Promise<SubprocessIpcResult<T>> {
+  if (options.signal?.aborted) {
+    return {
+      ok: false,
+      exitCode: null,
+      stdout: '',
+      stderr: '',
+      stdoutTruncated: false,
+      stderrTruncated: false,
+      error: cliError('NR_SUBPROCESS_ABORTED', 'Subprocess execution was cancelled by signal.', {
+        status: 499,
+        fix: 'Re-run the command when ready.',
+      }),
+    };
+  }
   const ipcDir = join(tmpdir(), `nextrush-ipc-${randomUUID()}`);
   const resultFile = join(ipcDir, 'result.json');
   mkdirSync(ipcDir, { recursive: true, mode: 0o700 });
 
-  // capability-exempt: resolve Node binary to current execPath for explicit subprocess launch
-  const actualCommand = options.command === 'node' ? process.execPath : options.command;
+  const runningUnderNode = !('Bun' in globalThis) && !('Deno' in globalThis);
+  // capability-exempt: resolve Node binary to current execPath only when host runtime is Node
+  const actualCommand = options.command === 'node' && runningUnderNode ? process.execPath : options.command;
   const fullArgs = options.passResultFileFlag
     ? [...options.args, '--result-file', resultFile]
     : [...options.args];

@@ -40,7 +40,14 @@ async function runWithLogs(
 
 function loadBodyArg(raw: string, cwd: string): unknown {
   if (raw === '@-') {
-    return parseBody(readFileSync(0, 'utf8'));
+    const stdinBuf = readFileSync(0);
+    if (stdinBuf.byteLength > 10_485_760) {
+      return cliError('NR_REQUEST_BODY_TOO_LARGE', `Stdin body (${String(stdinBuf.byteLength)} bytes) exceeds 10 MiB limit.`, {
+        status: 413,
+        fix: 'Use a smaller request body (<= 10 MiB).',
+      });
+    }
+    return parseBody(stdinBuf.toString('utf8'));
   }
   if (raw.startsWith('@') && raw.length > 1) {
     const abs = resolve(cwd, raw.slice(1));
@@ -153,7 +160,10 @@ export async function runRequest(args: AxArgs, cwd: string): Promise<AxOutcome> 
           compact: args.compact,
         },
       },
-      { runtime: parsedRuntime, timeoutMs: args.timeoutMs ?? 60_000 },
+      {
+        runtime: parsedRuntime,
+        timeoutMs: args.timeoutMs !== undefined ? Math.max(30_000, args.timeoutMs + 15_000) : 60_000,
+      },
     );
     if (!ipc.ok) return fail('request', ipc.error);
     if (!ipc.payload.ok) {
@@ -404,7 +414,10 @@ export async function runBatch(args: AxArgs, cwd: string, stdinText?: string): P
   if (parsedRuntime !== undefined) {
     const ipc = await runAxWorker(
       { op: 'batch', entry, cwd, options: { steps, batchOptions } },
-      { runtime: parsedRuntime, timeoutMs: args.timeoutMs ?? 60_000 },
+      {
+        runtime: parsedRuntime,
+        timeoutMs: args.timeoutMs !== undefined ? Math.max(30_000, args.timeoutMs + 15_000) : 60_000,
+      },
     );
     if (!ipc.ok) return fail('batch', ipc.error);
     if (!ipc.payload.ok) {

@@ -1,4 +1,4 @@
-import { extractOutputMode, renderCliOutput } from '../output/cli-output.js';
+import { cliError, extractOutputMode, failureEnvelope, renderCliOutput } from '../output/cli-output.js';
 import { runDoctorEnv } from '../project/doctor-env.js';
 import { getCwd } from '../runtime/index.js';
 import type { ProjectModel } from '../project/scan-project.js';
@@ -31,8 +31,17 @@ export async function runDoctorCommand(args: readonly string[], cwd: string): Pr
     return runAppAxCommand('doctor', args, cwd);
   }
 
+  const unknownFlag = rest.find((arg) => arg.startsWith('-') && arg !== ENV_FLAG && arg !== CLEAN_WORKTREES_FLAG);
+  if (unknownFlag !== undefined) {
+    const err = cliError('CLI_USAGE', `Unknown option ${unknownFlag} for \`nextrush doctor --env\``, {
+      status: 400,
+      fix: 'Supported flags for `nextrush doctor --env` are `--clean-worktrees` and `--plain`.',
+    });
+    const text = renderCliOutput(failureEnvelope('doctor', err), { plain });
+    return { exitCode: 1, text };
+  }
   const cleanWorktrees = rest.includes(CLEAN_WORKTREES_FLAG);
-  const positional = rest.filter((arg) => arg !== ENV_FLAG && arg !== CLEAN_WORKTREES_FLAG && !arg.startsWith('-'));
+  const positional = rest.filter((arg) => arg !== ENV_FLAG && arg !== CLEAN_WORKTREES_FLAG);
   const result = runDoctorEnv({ rootDir: positional[0] ?? cwd, cleanWorktrees });
   const text = renderCliOutput(result.envelope, {
     plain,

@@ -76,11 +76,28 @@ const SECRET_KEYS = new Set([
   'www-authenticate',
   'proxy-authenticate',
   'password',
+  'passwd',
   'secret',
   'token',
   'accesstoken',
+  'access_token',
   'refreshtoken',
+  'refresh_token',
+  'apikey',
+  'api_key',
+  'clientsecret',
+  'client_secret',
+  'privatekey',
+  'private_key',
+  'sessiontoken',
+  'session_token',
+  'authtoken',
+  'auth_token',
+  'idtoken',
+  'id_token',
+  'jwt',
 ]);
+const SECRET_BODY_KEY_RE = /(?:^|[-_])(?:secret|token|password|passwd|api[-_]?key|private[-_]?key|jwt)(?:$|[-_])/i;
 const SECRET_HEADER_RE = /(?:secret|token|password|api[-_]?key|auth|cookie|session)/i;
 const VOLATILE_HEADERS = new Set([
   'date',
@@ -194,7 +211,7 @@ function isGuardFailure(value: LockfileGuard | CliErrorEnvelope): value is CliEr
 export function normalizeDeterministicValue(value: unknown, keyHint?: string): unknown {
   if (keyHint !== undefined) {
     const lowerKey = keyHint.toLowerCase();
-    if (SECRET_KEYS.has(lowerKey)) return '[REDACTED]';
+    if (SECRET_KEYS.has(lowerKey) || SECRET_BODY_KEY_RE.test(lowerKey)) return '[REDACTED]';
     if (VOLATILE_KEYS.has(lowerKey)) return '<VOLATILE>';
   }
   if (typeof value === 'string') {
@@ -229,15 +246,52 @@ function normalizeHeadersForDiff(headers: Record<string, string>): Record<string
   return out;
 }
 
-function findNonDeterministicKeys(a: unknown, b: unknown, prefix = ''): string[] {
-  if (JSON.stringify(a) === JSON.stringify(b)) return [];
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!deepEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
   if (isRecord(a) && isRecord(b)) {
+    const keysA = Object.keys(a);
+    const keysB = Object.keys(b);
+    if (keysA.length !== keysB.length) return false;
+    for (const k of keysA) {
+      if (!Object.prototype.hasOwnProperty.call(b, k) || !deepEqual(a[k], b[k])) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+export function findNonDeterministicKeys(a: unknown, b: unknown, prefix = ''): string[] {
+  if (deepEqual(a, b)) return [];
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return [prefix.length > 0 ? prefix : '$'];
+    const diffs: string[] = [];
+    for (let i = 0; i < a.length; i++) {
+      const idxPath = prefix.length > 0 ? `${prefix}[${String(i)}]` : `[${String(i)}]`;
+      if (!deepEqual(a[i], b[i])) {
+        if ((Array.isArray(a[i]) && Array.isArray(b[i])) || (isRecord(a[i]) && isRecord(b[i]) && !Array.isArray(a[i]) && !Array.isArray(b[i]))) {
+          diffs.push(...findNonDeterministicKeys(a[i], b[i], idxPath));
+        } else {
+          diffs.push(idxPath);
+        }
+      }
+    }
+    return diffs;
+  }
+  if (isRecord(a) && isRecord(b) && !Array.isArray(a) && !Array.isArray(b)) {
     const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
     const diffs: string[] = [];
     for (const k of [...keys].sort()) {
       const path = prefix.length > 0 ? `${prefix}.${k}` : k;
-      if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) {
-        if (isRecord(a[k]) && isRecord(b[k])) {
+      if (!deepEqual(a[k], b[k])) {
+        if ((Array.isArray(a[k]) && Array.isArray(b[k])) || (isRecord(a[k]) && isRecord(b[k]) && !Array.isArray(a[k]) && !Array.isArray(b[k]))) {
           diffs.push(...findNonDeterministicKeys(a[k], b[k], path));
         } else {
           diffs.push(path);
@@ -251,7 +305,12 @@ function findNonDeterministicKeys(a: unknown, b: unknown, prefix = ''): string[]
 
 function stripDotPaths(value: unknown, paths: ReadonlySet<string>, prefix = ''): unknown {
   if (paths.has(prefix.length > 0 ? prefix : '$')) return '<NON_DETERMINISTIC>';
-  if (Array.isArray(value)) return value.map((item) => stripDotPaths(item, paths, prefix));
+  if (Array.isArray(value)) {
+    return value.map((item, i) => {
+      const idxPath = prefix.length > 0 ? `${prefix}[${String(i)}]` : `[${String(i)}]`;
+      return paths.has(idxPath) ? '<NON_DETERMINISTIC>' : stripDotPaths(item, paths, idxPath);
+    });
+  }
   if (isRecord(value)) {
     const out: Record<string, unknown> = {};
     for (const k of Object.keys(value).sort()) {

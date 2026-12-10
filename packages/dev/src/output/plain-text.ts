@@ -112,9 +112,10 @@ function renderDiffTable(diff: Readonly<Record<string, unknown>>): string {
       fmtCell(d.path),
       `${fmtCell(d.beforeStatus, '-')} -> ${fmtCell(d.afterStatus, '-')}`,
       String(d.bodyChanged === true),
+      String(d.headersChanged === true),
       Array.isArray(d.nonDeterministicFields) ? String(d.nonDeterministicFields.length) : '0',
     ]);
-    lines.push(formatTable(['PATH', 'STATUS', 'BODY DIFF', 'NON-DET FIELDS'], rows));
+    lines.push(formatTable(['PATH', 'STATUS', 'BODY DIFF', 'HEADERS DIFF', 'NON-DET FIELDS'], rows));
   }
   return lines.join('\n');
 }
