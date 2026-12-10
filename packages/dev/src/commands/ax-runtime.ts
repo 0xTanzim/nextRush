@@ -1,10 +1,19 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { parseTargetRuntime, runAxWorker } from '../app-entry/runtime-runner.js';
 import { captureStdoutLines } from '../output/stdout-capture.js';
-import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
+import {
+  cliError,
+  makeNextAction,
+  type CliErrorEnvelope,
+  type CliNextAction,
+} from '../output/cli-output.js';
 import type { AxArgs } from './ax-args.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
-import { resolveDefaultEntry, withAxTarget } from './ax-target.js';
+import { isCliError, resolveDefaultEntry, withAxTarget } from './ax-target.js';
+
+export const MAX_BATCH_INPUT_BYTES = 1_048_576;
+export const MAX_BATCH_LINES = 500;
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null;
@@ -41,9 +50,59 @@ function loadBodyArg(raw: string, cwd: string): unknown {
         fix: 'Pass an existing file path with `-d @payload.json` or inline JSON.',
       });
     }
+    const st = statSync(abs);
+    if (!st.isFile()) {
+      return cliError('CLI_USAGE', `Body path is not a regular file: ${raw.slice(1)}`, {
+        status: 400,
+        fix: 'Pass a regular file path to `-d @file`.',
+      });
+    }
+    if (st.size > 10_485_760) {
+      return cliError('NR_REQUEST_BODY_TOO_LARGE', `Body file (${String(st.size)} bytes) exceeds 10 MiB limit.`, {
+        status: 413,
+        fix: 'Use a smaller request body file (<= 10 MiB).',
+      });
+    }
     return parseBody(readFileSync(abs, 'utf8'));
   }
   return parseBody(raw);
+}
+
+function requestNextActions(method: string, path: string, status: unknown, cwd: string): CliNextAction[] {
+  const code = typeof status === 'number' ? status : 0;
+  if (code === 404 || code === 405) {
+    return [
+      makeNextAction({
+        id: 'explain-unmatched-route',
+        by: 'agent',
+        argv: ['nextrush', 'explain', method, path],
+        cwd,
+        why: `Route ${method} ${path} returned ${String(code)}; explain why it did not match.`,
+        expectedOutcome: 'Candidate routes, allowed methods, and concrete fix.',
+        safety: 'read-only',
+        idempotent: true,
+        requiresConfirmation: false,
+        relatedDiagnostic: 'ROUTING_404_405',
+      }),
+    ];
+  }
+  if (code >= 500) {
+    return [
+      makeNextAction({
+        id: 'doctor-after-5xx',
+        by: 'agent',
+        argv: ['nextrush', 'doctor'],
+        cwd,
+        why: `Route ${method} ${path} returned ${String(code)}; check for missing DI providers or middleware errors.`,
+        expectedOutcome: 'Diagnostic checks highlighting root cause.',
+        safety: 'read-only',
+        idempotent: true,
+        requiresConfirmation: false,
+        relatedDiagnostic: 'SERVER_5XX',
+      }),
+    ];
+  }
+  return [];
 }
 
 export async function runRequest(args: AxArgs, cwd: string): Promise<AxOutcome> {
@@ -57,89 +116,313 @@ export async function runRequest(args: AxArgs, cwd: string): Promise<AxOutcome> 
   let body: unknown;
   if (args.body !== undefined) {
     const loadedBody = loadBodyArg(args.body, cwd);
-    if (isRecord(loadedBody) && 'schema' in loadedBody && loadedBody.schema === 'nextrush.error.v1') {
-      return fail('request', loadedBody as unknown as CliErrorEnvelope);
+    if (isCliError(loadedBody)) {
+      return fail('request', loadedBody);
     }
     body = loadedBody;
   }
-  return withAxTarget('request', args.entry ?? resolveDefaultEntry(cwd), cwd, async (target) => {
-    const method = args.method ?? 'GET';
+
+  const parsedRuntime = parseTargetRuntime(args.runtime);
+  if (isCliError(parsedRuntime)) return fail('request', parsedRuntime);
+  if (parsedRuntime === 'all') {
+    return fail(
+      'request',
+      usage('`--runtime all` is only supported on `nextrush benchmark`', 'Pass `--runtime node`, `--runtime bun`, or `--runtime deno`.'),
+    );
+  }
+
+  const method = args.method ?? 'GET';
+  const entry = args.entry ?? resolveDefaultEntry(cwd);
+
+  if (parsedRuntime !== undefined) {
+    const ipc = await runAxWorker(
+      {
+        op: 'request',
+        entry,
+        cwd,
+        options: {
+          path,
+          method,
+          headers: args.headers,
+          body,
+          ...(args.maxBodyBytes !== undefined ? { maxBodyBytes: args.maxBodyBytes } : {}),
+          ...(args.maxEvents !== undefined ? { maxEvents: args.maxEvents } : {}),
+          ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}),
+          showSecrets: args.showSecrets,
+          explain: args.explain,
+          compact: args.compact,
+        },
+      },
+      { runtime: parsedRuntime, timeoutMs: args.timeoutMs ?? 60_000 },
+    );
+    if (!ipc.ok) return fail('request', ipc.error);
+    if (!ipc.payload.ok) {
+      return fail(
+        'request',
+        isCliError(ipc.payload.error)
+          ? ipc.payload.error
+          : cliError('NR_SUBPROCESS_CRASHED', 'Request worker returned an error', { status: 500, details: ipc.payload.error }),
+      );
+    }
+    const data = isRecord(ipc.payload.data) ? ipc.payload.data : {};
+    return succeed('request', data, 0, requestNextActions(method, path, data.status, cwd));
+  }
+
+  return withAxTarget('request', entry, cwd, async (target) => {
     const traceOpts: Record<string, unknown> = { method, headers: args.headers, body };
     if (args.maxBodyBytes !== undefined) traceOpts.maxBodyBytes = args.maxBodyBytes;
     if (args.maxEvents !== undefined) traceOpts.maxEvents = args.maxEvents;
     if (args.timeoutMs !== undefined) traceOpts.timeoutMs = args.timeoutMs;
     if (args.showSecrets) traceOpts.showSecrets = true;
-    const { value, logs } = await runWithLogs(() =>
-      Promise.resolve(target.ax.trace(target.app, path, traceOpts)),
-    );
+    let value: unknown;
+    let logs: readonly string[];
+    try {
+      const result = await runWithLogs(() =>
+        Promise.resolve(target.ax.trace(target.app, path, traceOpts)),
+      );
+      value = result.value;
+      logs = result.logs;
+    } catch (err) {
+      if (err instanceof Error && err.name === 'TimeoutError') {
+        return fail(
+          'request',
+          cliError('NR_REQUEST_TIMEOUT', err.message, {
+            status: 504,
+            fix: 'Increase `--timeout <ms>` or inspect the handler for unresolved async operations.',
+          }),
+        );
+      }
+      throw err;
+    }
     const report = isRecord(value) ? value : {};
     const explainReport = args.explain ? target.ax.explain(target.app, method, path) : undefined;
+    const next = requestNextActions(method, path, report.status, cwd);
     if (args.compact) {
-      return succeed('request', {
-        method,
-        path,
-        status: report.status,
-        body: report.body,
-        ...(report.attribution !== undefined ? { attribution: report.attribution } : {}),
-        ...(explainReport !== undefined ? { explain: explainReport } : {}),
-        hopsCount: Array.isArray(report.hops) ? report.hops.length : 0,
-      });
+      return succeed(
+        'request',
+        {
+          method,
+          path,
+          status: report.status,
+          body: report.body,
+          ...(report.attribution !== undefined ? { attribution: report.attribution } : {}),
+          ...(explainReport !== undefined ? { explain: explainReport } : {}),
+          hopsCount: Array.isArray(report.hops) ? report.hops.length : 0,
+        },
+        0,
+        next,
+      );
     }
-    return succeed('request', {
-      ...report,
-      ...(explainReport !== undefined ? { explain: explainReport } : {}),
-      logs,
-      entryLogs: target.loaded.logs,
-    });
+    return succeed(
+      'request',
+      {
+        ...report,
+        ...(explainReport !== undefined ? { explain: explainReport } : {}),
+        logs,
+        entryLogs: target.loaded.logs,
+      },
+      0,
+      next,
+    );
   });
 }
 
-function isStep(value: unknown): boolean {
-  return isRecord(value) && typeof value.path === 'string';
+function isStep(value: unknown): value is Readonly<Record<string, unknown>> {
+  return isRecord(value) && typeof value.path === 'string' && value.path.length > 0;
 }
 
-export async function runBatch(args: AxArgs, cwd: string): Promise<AxOutcome> {
-  const file = args.positionals[0] ?? args.path;
-  if (file === undefined) {
-    return fail('batch', usage('batch needs a steps JSON file', 'Run: nextrush batch steps.json'));
+export function parseBatchStepsInput(
+  raw: string,
+  formatHint: 'auto' | 'json' | 'jsonl' = 'auto',
+): readonly Record<string, unknown>[] | CliErrorEnvelope {
+  const byteLen = Buffer.byteLength(raw, 'utf8');
+  if (byteLen > MAX_BATCH_INPUT_BYTES) {
+    return cliError(
+      'NR_BATCH_INPUT_TOO_LARGE',
+      `Batch input (${String(byteLen)} bytes) exceeds maximum limit of ${String(MAX_BATCH_INPUT_BYTES)} bytes.`,
+      {
+        status: 413,
+        fix: 'Split large batch suites into files smaller than 1 MiB.',
+        details: { byteLen, maxBytes: MAX_BATCH_INPUT_BYTES },
+      },
+    );
   }
 
-  const absFile = resolve(cwd, file);
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return cliError('NR_BATCH_INPUT_INVALID', 'Batch input is empty.', {
+      status: 400,
+      fix: 'Provide a JSON array or JSONL lines containing `{ "path": "/health" }` steps.',
+    });
+  }
+
+  if (formatHint === 'json' || trimmed.startsWith('[')) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed) as unknown;
+    } catch (err) {
+      return cliError(
+        'NR_BATCH_INPUT_INVALID',
+        err instanceof Error ? err.message : 'Steps file is not valid JSON',
+        { status: 400, fix: 'Fix the JSON syntax in the steps file.' },
+      );
+    }
+    if (!Array.isArray(parsed) || !parsed.every(isStep)) {
+      return cliError(
+        'NR_BATCH_INPUT_INVALID',
+        'Steps file must be a JSON array of objects with a non-empty string "path"',
+        { status: 400, fix: 'Example: [{ "path": "/health", "expect": { "status": 200 } }]' },
+      );
+    }
+    if (parsed.length > MAX_BATCH_LINES) {
+      return cliError(
+        'NR_BATCH_TOO_MANY_STEPS',
+        `Batch input contains ${String(parsed.length)} steps, exceeding the ${String(MAX_BATCH_LINES)} step limit.`,
+        { status: 413, fix: `Split into batches of at most ${String(MAX_BATCH_LINES)} steps.` },
+      );
+    }
+    return parsed;
+  }
+
+  const lines = raw.split(/\r?\n/);
+  const steps: Record<string, unknown>[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const lineNo = i + 1;
+    const line = (lines[i] ?? '').trim();
+    if (line.length === 0 || line.startsWith('#')) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line) as unknown;
+    } catch (err) {
+      return cliError(
+        'NR_BATCH_JSONL_LINE_INVALID',
+        `Invalid JSONL at line ${String(lineNo)}: ${err instanceof Error ? err.message : 'syntax error'}`,
+        {
+          status: 400,
+          fix: `Fix JSON syntax on line ${String(lineNo)} of your batch input.`,
+          details: { line: lineNo, content: line.slice(0, 200) },
+        },
+      );
+    }
+    if (!isStep(parsed)) {
+      return cliError(
+        'NR_BATCH_JSONL_LINE_INVALID',
+        `Invalid batch step at line ${String(lineNo)}: expected a JSON object with a non-empty string "path"`,
+        {
+          status: 400,
+          fix: `Ensure line ${String(lineNo)} is an object like {"method":"GET","path":"/health"}.`,
+          details: { line: lineNo },
+        },
+      );
+    }
+    steps.push(parsed);
+    if (steps.length > MAX_BATCH_LINES) {
+      return cliError(
+        'NR_BATCH_TOO_MANY_STEPS',
+        `Batch JSONL exceeds maximum of ${String(MAX_BATCH_LINES)} steps (at line ${String(lineNo)}).`,
+        { status: 413, fix: `Split into batches of at most ${String(MAX_BATCH_LINES)} steps.` },
+      );
+    }
+  }
+
+  if (steps.length === 0) {
+    return cliError('NR_BATCH_INPUT_INVALID', 'Batch JSONL contained no executable steps.', {
+      status: 400,
+      fix: 'Provide at least one JSONL line with a "path" field.',
+    });
+  }
+  return steps;
+}
+
+export function loadBatchStepsFromSource(
+  source: string,
+  cwd: string,
+  stdinText?: string,
+): readonly Record<string, unknown>[] | CliErrorEnvelope {
+  if (source === '-') {
+    const raw = stdinText ?? readFileSync(0, 'utf8');
+    return parseBatchStepsInput(raw);
+  }
+  const absFile = resolve(cwd, source);
   if (!existsSync(absFile)) {
+    return cliError('NR_BATCH_INPUT_NOT_FOUND', `Steps file not found: ${source}`, {
+      status: 404,
+      fix: 'Pass a JSON or JSONL file (or `-` for stdin) containing `{ "path", "method?", "expect?" }` steps.',
+    });
+  }
+  const st = statSync(absFile);
+  if (!st.isFile()) {
+    return cliError('NR_BATCH_INPUT_INVALID', `Steps path is not a regular file: ${source}`, {
+      status: 400,
+      fix: 'Pass a JSON or JSONL file (or `-` for stdin).',
+    });
+  }
+  if (st.size > MAX_BATCH_INPUT_BYTES) {
+    return cliError(
+      'NR_BATCH_INPUT_TOO_LARGE',
+      `Batch input (${String(st.size)} bytes) exceeds maximum limit of ${String(MAX_BATCH_INPUT_BYTES)} bytes.`,
+      {
+        status: 413,
+        fix: 'Split large batch suites into files smaller than 1 MiB.',
+        details: { byteLen: st.size, maxBytes: MAX_BATCH_INPUT_BYTES },
+      },
+    );
+  }
+  const formatHint = source.toLowerCase().endsWith('.json')
+    ? 'json'
+    : source.toLowerCase().endsWith('.jsonl') || source.toLowerCase().endsWith('.ndjson')
+      ? 'jsonl'
+      : 'auto';
+  return parseBatchStepsInput(readFileSync(absFile, 'utf8'), formatHint);
+}
+
+export async function runBatch(args: AxArgs, cwd: string, stdinText?: string): Promise<AxOutcome> {
+  const source = args.positionals[0] ?? args.path;
+  if (source === undefined) {
+    return fail('batch', usage('batch needs a steps JSON/JSONL file or `-` for stdin', 'Run: nextrush batch steps.json'));
+  }
+
+  const parsedRuntime = parseTargetRuntime(args.runtime);
+  if (isCliError(parsedRuntime)) return fail('batch', parsedRuntime);
+  if (parsedRuntime === 'all') {
     return fail(
       'batch',
-      cliError('NR_BATCH_INPUT_NOT_FOUND', `Steps file not found: ${file}`, {
-        status: 404,
-        fix: 'Pass a JSON file containing an array of { "path", "method?", "expect?" } steps.',
-      }),
+      usage('`--runtime all` is only supported on `nextrush benchmark`', 'Pass `--runtime node`, `--runtime bun`, or `--runtime deno`.'),
     );
   }
 
-  let steps: unknown;
-  try {
-    steps = JSON.parse(readFileSync(absFile, 'utf8')) as unknown;
-  } catch (err) {
-    return fail(
-      'batch',
-      cliError('NR_BATCH_INPUT_INVALID', err instanceof Error ? err.message : 'Steps file is not valid JSON', {
-        status: 400,
-        fix: 'Fix the JSON syntax in the steps file.',
-      }),
+  const steps = loadBatchStepsFromSource(source, cwd, stdinText);
+  if (isCliError(steps)) return fail('batch', steps);
+
+  const batchOptions: Record<string, unknown> = {
+    cookies: !args.noCookies,
+    ...(Object.keys(args.headers).length > 0 ? { headers: args.headers } : {}),
+    ...(args.compact ? { compact: true } : {}),
+  };
+  const entry = args.entry ?? resolveDefaultEntry(cwd);
+
+  if (parsedRuntime !== undefined) {
+    const ipc = await runAxWorker(
+      { op: 'batch', entry, cwd, options: { steps, batchOptions } },
+      { runtime: parsedRuntime, timeoutMs: args.timeoutMs ?? 60_000 },
     );
-  }
-  if (!Array.isArray(steps) || !steps.every(isStep)) {
-    return fail(
-      'batch',
-      cliError('NR_BATCH_INPUT_INVALID', 'Steps file must be a JSON array of objects with a string "path"', {
-        status: 400,
-        fix: 'Example: [{ "path": "/health", "expect": { "status": 200 } }]',
-      }),
-    );
+    if (!ipc.ok) return fail('batch', ipc.error);
+    if (!ipc.payload.ok) {
+      return fail(
+        'batch',
+        isCliError(ipc.payload.error)
+          ? ipc.payload.error
+          : cliError('NR_SUBPROCESS_CRASHED', 'Batch worker returned an error', { status: 500, details: ipc.payload.error }),
+      );
+    }
+    const report = isRecord(ipc.payload.data) ? ipc.payload.data : {};
+    const passed = report.ok === true;
+    return succeed('batch', report, passed ? 0 : 1);
   }
 
-  return withAxTarget('batch', args.entry ?? resolveDefaultEntry(cwd), cwd, async (target) => {
+  return withAxTarget('batch', entry, cwd, async (target) => {
     const { value, logs } = await runWithLogs(() =>
-      Promise.resolve(target.ax.batch(target.app, steps)),
+      Promise.resolve(target.ax.batch(target.app, steps, batchOptions)),
     );
     const report = isRecord(value) ? value : {};
     const passed = report.ok === true;

@@ -214,9 +214,10 @@ Commands:
   context      Print the agent context report (JSON)
   request      Run a request through the app and trace it (JSON)
   batch        Run a steps file of expectations (JSON)
-  snapshot     Print the model and doctor snapshot (JSON)
-  diff         Guard the lockfile against a git ref or diff two snapshot files (JSON)
-  check        Strict doctor plus lockfile guard as a receipt gate (JSON)
+  snapshot     Print model/doctor snapshot or safe --jsonl probes (JSON)
+  diff         Live working-tree diff against a git --base ref or two snapshots (JSON)
+  check        Unified doctor, lockfile, --batch, and --bench receipt gate (JSON)
+  benchmark    Statistical route benchmarking (--wire, --runs, --base, --baseline, --runtime)
   docs         Print capability contracts (JSON)
   search       Search capabilities and routes (JSON)
   schema       List emitted schema identifiers (JSON)
@@ -225,19 +226,21 @@ Commands:
 Global Options:
   --help, -h       Show help
   --version, -V    Show version
+  --plain          Render aligned human-readable tables instead of JSON
+
+Quick Start & Agent Cheat Sheet:
+  nextrush routes --plain                                   List all routes
+  nextrush request /health --trace                          Trace a request in-memory
+  nextrush snapshot --probe-get --jsonl | nextrush batch -  Auto-verify safe GET probes
+  nextrush diff --base HEAD --plain                         Compare live working tree vs HEAD
+  nextrush benchmark --runs 3 --save base.json --plain      Capture 3-process baseline
+  nextrush benchmark --base HEAD --plain                    Statistical regression check vs HEAD
+  nextrush check --base HEAD --bench --strict               Full pre-merge verification receipt
 
 Examples:
   nextrush dev                    Start dev server
-  nextrush dev ./src/app.ts       Start with custom entry
-  nextrush dev --port 4000        Start on port 4000
-
   nextrush build                  Build for production
-  nextrush build --minify         Build with minification
-  nextrush build --outDir dist    Build to custom directory
-
   nextrush generate controller user
-  nextrush g s user-profile
-
   nextrush codemod consolidate-imports src/**/*.ts
 
 Run "nextrush <command> --help" for command-specific help.

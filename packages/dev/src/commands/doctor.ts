@@ -10,6 +10,7 @@ export interface DoctorCommandResult {
 }
 
 const ENV_FLAG = '--env';
+const CLEAN_WORKTREES_FLAG = '--clean-worktrees';
 
 function renderProjectText(model: ProjectModel): string {
   const errors = model.checks.filter((c) => c.severity === 'error').length;
@@ -30,8 +31,9 @@ export async function runDoctorCommand(args: readonly string[], cwd: string): Pr
     return runAppAxCommand('doctor', args, cwd);
   }
 
-  const positional = rest.filter((arg) => arg !== ENV_FLAG && !arg.startsWith('-'));
-  const result = runDoctorEnv({ rootDir: positional[0] ?? cwd });
+  const cleanWorktrees = rest.includes(CLEAN_WORKTREES_FLAG);
+  const positional = rest.filter((arg) => arg !== ENV_FLAG && arg !== CLEAN_WORKTREES_FLAG && !arg.startsWith('-'));
+  const result = runDoctorEnv({ rootDir: positional[0] ?? cwd, cleanWorktrees });
   const text = renderCliOutput(result.envelope, {
     plain,
     human: (data: ProjectModel) => renderProjectText(data),
@@ -54,9 +56,10 @@ Usage:
   nextrush doctor --env [dir] [--plain]  Check the workspace (ESM, tsconfig decorators, duplicate @nextrush copies, engines, lockfile)
 
 Options:
-  --env       Workspace checks instead of app checks
-  --plain     Human-readable output instead of nextrush.cli.v1 JSON
-  -h, --help  Show this help message
+  --env              Workspace checks instead of app checks
+  --clean-worktrees  Safely sweep stale, orphaned, and quarantined temporary worktree directories (with --env)
+  --plain            Human-readable output instead of nextrush.cli.v1 JSON
+  -h, --help         Show this help message
 
 Exit codes: 0 when no error-severity checks, 1 otherwise.
 `);

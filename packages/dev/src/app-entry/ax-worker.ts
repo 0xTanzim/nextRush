@@ -1,0 +1,457 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { cpus, release as osRelease } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { captureStdoutLines } from '../output/stdout-capture.js';
+import { cliError, toErrorEnvelope } from '../output/cli-output.js';
+import { getRuntimeInfo } from '../runtime/detect.js';
+import { loadAxTarget, isCliError } from '../commands/ax-target.js';
+import { writeIpcResultAtomic } from './subprocess-ipc.js';
+
+export interface WorkerRequestPayload {
+  readonly op: 'benchmark' | 'request' | 'batch' | 'diff-probe';
+  readonly entry: string;
+  readonly cwd: string;
+  readonly options?: Record<string, unknown>;
+}
+
+export interface WorkerIpcEnvelope {
+  readonly ok: boolean;
+  readonly data?: unknown;
+  readonly error?: unknown;
+  readonly logs?: readonly string[];
+  readonly exitCode?: number;
+}
+
+function createRuntimeMemoryProbe(): { readonly name: string; sample: () => { readonly heapUsedBytes: number; readonly rssBytes?: number } } | undefined {
+  if (typeof process === 'undefined' || typeof process.memoryUsage !== 'function') return undefined;
+  return {
+    name: `${getRuntimeInfo().runtime}-memoryUsage`,
+    sample: () => {
+      const m = process.memoryUsage();
+      return { heapUsedBytes: m.heapUsed, rssBytes: m.rss };
+    },
+  };
+}
+
+function detectToolVersion(): string {
+  try {
+    const here = dirname(fileURLToPath(import.meta.url));
+    for (const rel of ['../../package.json', '../../../package.json']) {
+      const p = resolve(here, rel);
+      if (existsSync(p)) {
+        const parsed = JSON.parse(readFileSync(p, 'utf8')) as { version?: unknown };
+        if (typeof parsed.version === 'string') return parsed.version;
+      }
+    }
+  } catch {
+    return 'unknown';
+  }
+  return 'unknown';
+}
+
+function buildRuntimeEnvironment(
+  executionMode: 'inproc-fresh-process' | 'wire-loopback',
+  connections: number,
+  durationMs: number,
+  samples: number,
+  revision?: Record<string, unknown>,
+): Record<string, unknown> {
+  const info = getRuntimeInfo();
+  const runtimeMajor = info.version.split('.')[0] ?? '0';
+  const cpuList = cpus();
+  return {
+    comparabilityKey: {
+      executionMode,
+      runtime: info.runtime,
+      runtimeMajor,
+      platform: process.platform,
+      arch: process.arch,
+      connections,
+      durationMs,
+      samples,
+      processRepetitions: 1,
+    },
+    runtimeVersion: info.version,
+    osRelease: osRelease(),
+    cpuModel: cpuList[0]?.model,
+    cpuCount: cpuList.length,
+    execArgv: [...process.execArgv],
+    nodeEnv: process.env.NODE_ENV ?? 'development',
+    toolVersion: detectToolVersion(),
+    ...(revision !== undefined ? { revision } : {}),
+  };
+}
+
+async function readIncomingBody(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer));
+  }
+  return Buffer.concat(chunks);
+}
+
+async function startLoopbackServer(
+  app: { request: (path: string, init?: RequestInit) => Promise<Response> },
+): Promise<{ readonly baseUrl: string; readonly close: () => Promise<void> }> {
+  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    void (async () => {
+      try {
+        const urlPath = req.url ?? '/';
+        const method = req.method ?? 'GET';
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(req.headers)) {
+          if (typeof v === 'string') headers.set(k, v);
+          else if (Array.isArray(v)) headers.set(k, v.join(', '));
+        }
+        const bodyBuf = method !== 'GET' && method !== 'HEAD' ? await readIncomingBody(req) : undefined;
+        const init: RequestInit = {
+          method,
+          headers,
+          ...(bodyBuf !== undefined && bodyBuf.byteLength > 0 ? { body: new Uint8Array(bodyBuf) } : {}),
+        };
+        const webRes = await app.request(urlPath, init);
+        const outHeaders: Record<string, string | string[]> = {};
+        const maybeGetSetCookie = webRes.headers as Headers & { getSetCookie?: () => string[] };
+        const setCookies = typeof maybeGetSetCookie.getSetCookie === 'function' ? maybeGetSetCookie.getSetCookie() : [];
+        for (const [k, v] of webRes.headers) {
+          if (k.toLowerCase() === 'set-cookie') continue;
+          outHeaders[k] = v;
+        }
+        if (setCookies.length > 0) outHeaders['set-cookie'] = setCookies;
+        res.writeHead(webRes.status, outHeaders);
+        if (webRes.body) {
+          const reader = (webRes.body as ReadableStream<Uint8Array>).getReader();
+          try {
+            for (;;) {
+              const step = await reader.read();
+              if (step.done) break;
+              res.write(step.value);
+            }
+          } finally {
+            reader.releaseLock();
+          }
+        }
+        res.end();
+      } catch (err) {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'content-type': 'application/json' });
+        }
+        res.end(JSON.stringify({ error: toErrorEnvelope(err).message }));
+      }
+    })();
+  });
+
+  await new Promise<void>((resolveListen, rejectListen) => {
+    server.once('error', rejectListen);
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', rejectListen);
+      resolveListen();
+    });
+  });
+
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr !== null ? addr.port : 0;
+  return {
+    baseUrl: `http://127.0.0.1:${String(port)}`,
+    close: () =>
+      new Promise<void>((resolveClose) => {
+        server.close(() => {
+          resolveClose();
+        });
+        server.closeAllConnections();
+      }),
+  };
+}
+
+async function runBenchmarkOp(
+  target: Exclude<Awaited<ReturnType<typeof loadAxTarget>>, { schema: 'nextrush.error.v1' }>,
+  options: Record<string, unknown>,
+): Promise<WorkerIpcEnvelope> {
+  const axBench = target.ax.benchmark;
+  if (typeof axBench !== 'function') {
+    return {
+      ok: false,
+      error: cliError('NR_CORE_AX_UNAVAILABLE', 'Installed @nextrush/core/ax does not export benchmark()', {
+        status: 500,
+        fix: 'Upgrade @nextrush/core to a version exporting benchmark().',
+      }),
+    };
+  }
+
+  const wire = options.wire === true;
+  const executionMode = wire ? 'wire-loopback' : 'inproc-fresh-process';
+  const rawConn = Number(options.connections ?? (wire ? 16 : 1));
+  const connections = Number.isFinite(rawConn) ? Math.min(1024, Math.max(1, Math.floor(rawConn))) : wire ? 16 : 1;
+  const quickMode = options.quickMode === true;
+  const durationMs = Number(options.durationMs ?? (quickMode ? 150 : 500));
+  const samples = Number(options.samples ?? 5);
+  const envMeta: Record<string, unknown> = {
+    ...buildRuntimeEnvironment(
+      executionMode,
+      connections,
+      durationMs,
+      samples,
+      typeof options.revision === 'object' && options.revision !== null
+        ? (options.revision as Record<string, unknown>)
+        : undefined,
+    ),
+    ...(wire
+      ? {
+          wireTopology: {
+            serverBridge: 'node-http-to-web-app-request',
+            usesAdapterNode: false,
+            sharedEventLoop: true,
+            clientTransport: 'global-fetch',
+          },
+        }
+      : {}),
+  };
+  const memoryProbe = createRuntimeMemoryProbe();
+
+  let loopback: { readonly baseUrl: string; readonly close: () => Promise<void> } | undefined;
+  try {
+    let requestExecutor:
+      | ((t: { readonly method: string; readonly path: string; readonly headers?: Readonly<Record<string, string>>; readonly body?: string }, signal: AbortSignal) => Promise<Response>)
+      | undefined;
+
+    if (wire) {
+      loopback = await startLoopbackServer(target.app as { request: (p: string, init?: RequestInit) => Promise<Response> });
+      const baseUrl = loopback.baseUrl;
+      requestExecutor = (t, signal) =>
+        fetch(`${baseUrl}${t.path}`, {
+          method: t.method,
+          ...(t.headers !== undefined ? { headers: t.headers } : {}),
+          ...(t.body !== undefined ? { body: t.body } : {}),
+          signal,
+        });
+    }
+
+    const benchOpts: Record<string, unknown> = {
+      ...options,
+      executionMode,
+      connections,
+      memoryProbe,
+      environment: envMeta,
+      ...(requestExecutor !== undefined ? { requestExecutor } : {}),
+    };
+    const captured = await captureStdoutLines(() => Promise.resolve(axBench(target.app, benchOpts)));
+    return {
+      ok: true,
+      data: captured.value,
+      logs: [...target.loaded.logs, ...captured.lines],
+      exitCode: 0,
+    };
+  } finally {
+    if (loopback !== undefined) {
+      await loopback.close();
+    }
+  }
+}
+
+async function runDiffProbeOp(
+  target: Exclude<Awaited<ReturnType<typeof loadAxTarget>>, { schema: 'nextrush.error.v1' }>,
+  options: Record<string, unknown>,
+): Promise<WorkerIpcEnvelope> {
+  const maxProbes = typeof options.maxProbes === 'number' ? options.maxProbes : 20;
+  const probeGet = options.probeGet !== false;
+  const captured = await captureStdoutLines(async () => {
+    const model = target.ax.inspect(target.app) as Record<string, unknown>;
+    const routes = Array.isArray(model.routes) ? (model.routes as Record<string, unknown>[]) : [];
+    const probes: {
+      readonly path: string;
+      readonly first: { readonly status: number; readonly headers: Record<string, string>; readonly body: unknown };
+      readonly second: { readonly status: number; readonly headers: Record<string, string>; readonly body: unknown };
+    }[] = [];
+
+    if (probeGet) {
+      const staticGets = routes
+        .filter(
+          (r) =>
+            r.method === 'GET' &&
+            typeof r.path === 'string' &&
+            !r.path.includes(':') &&
+            !r.path.includes('*'),
+        )
+        .slice(0, maxProbes);
+
+      const probeTimeoutMs = typeof options.timeoutMs === 'number' && options.timeoutMs > 0 ? options.timeoutMs : 3000;
+      for (const r of staticGets) {
+        const path = r.path as string;
+        const probeOnce = async (): Promise<{ readonly status: number; readonly headers: Record<string, string>; readonly body: unknown }> => {
+          try {
+            const tr = (await Promise.resolve(
+              target.ax.trace(target.app, path, { method: 'GET', timeoutMs: probeTimeoutMs }),
+            )) as Record<string, unknown>;
+            return {
+              status: Number(tr.status ?? 0),
+              headers:
+                typeof tr.headers === 'object' && tr.headers !== null
+                  ? (tr.headers as Record<string, string>)
+                  : {},
+              body: tr.body,
+            };
+          } catch (err) {
+            const isTimeout = err instanceof Error && err.name === 'TimeoutError';
+            return {
+              status: isTimeout ? 504 : 500,
+              headers: {},
+              body: { error: err instanceof Error ? err.message : 'Probe request failed' },
+            };
+          }
+        };
+        const first = await probeOnce();
+        const second = await probeOnce();
+        probes.push({ path, first, second });
+      }
+    }
+
+    return { model, probes };
+  });
+
+  return { ok: true, data: captured.value, logs: [...target.loaded.logs, ...captured.lines], exitCode: 0 };
+}
+
+async function runRequestOp(
+  target: Exclude<Awaited<ReturnType<typeof loadAxTarget>>, { schema: 'nextrush.error.v1' }>,
+  options: Record<string, unknown>,
+): Promise<WorkerIpcEnvelope> {
+  const path = typeof options.path === 'string' ? options.path : '/';
+  const method = typeof options.method === 'string' ? options.method : 'GET';
+  const traceOpts: Record<string, unknown> = {
+    method,
+    headers: options.headers ?? {},
+    body: options.body,
+    ...(options.maxBodyBytes !== undefined ? { maxBodyBytes: options.maxBodyBytes } : {}),
+    ...(options.maxEvents !== undefined ? { maxEvents: options.maxEvents } : {}),
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options.showSecrets === true ? { showSecrets: true } : {}),
+  };
+  const captured = await captureStdoutLines(() => Promise.resolve(target.ax.trace(target.app, path, traceOpts)));
+  const report = typeof captured.value === 'object' && captured.value !== null ? (captured.value as Record<string, unknown>) : {};
+  const explainReport = options.explain === true ? target.ax.explain(target.app, method, path) : undefined;
+  const runtime = getRuntimeInfo();
+  const data =
+    options.compact === true
+      ? {
+          runtime: runtime.runtime,
+          runtimeVersion: runtime.version,
+          method,
+          path,
+          status: report.status,
+          body: report.body,
+          ...(report.attribution !== undefined ? { attribution: report.attribution } : {}),
+          ...(explainReport !== undefined ? { explain: explainReport } : {}),
+          hopsCount: Array.isArray(report.hops) ? report.hops.length : 0,
+        }
+      : {
+          runtime: runtime.runtime,
+          runtimeVersion: runtime.version,
+          ...report,
+          ...(explainReport !== undefined ? { explain: explainReport } : {}),
+          logs: captured.lines,
+          entryLogs: target.loaded.logs,
+        };
+  return { ok: true, data, logs: [...target.loaded.logs, ...captured.lines], exitCode: 0 };
+}
+
+async function runBatchOp(
+  target: Exclude<Awaited<ReturnType<typeof loadAxTarget>>, { schema: 'nextrush.error.v1' }>,
+  options: Record<string, unknown>,
+): Promise<WorkerIpcEnvelope> {
+  const steps = Array.isArray(options.steps) ? options.steps : [];
+  const batchOpts = typeof options.batchOptions === 'object' && options.batchOptions !== null ? options.batchOptions : {};
+  const captured = await captureStdoutLines(() => Promise.resolve(target.ax.batch(target.app, steps, batchOpts)));
+  const report = typeof captured.value === 'object' && captured.value !== null ? (captured.value as Record<string, unknown>) : {};
+  const runtime = getRuntimeInfo();
+  const passed = report.ok === true;
+  return {
+    ok: true,
+    data: { runtime: runtime.runtime, runtimeVersion: runtime.version, ...report, logs: captured.lines },
+    logs: [...target.loaded.logs, ...captured.lines],
+    exitCode: passed ? 0 : 1,
+  };
+}
+
+export async function runWorkerMain(argv: readonly string[]): Promise<void> {
+  const resultIdx = argv.indexOf('--result-file');
+  const resultFile =
+    (resultIdx !== -1 ? argv[resultIdx + 1] : undefined) ?? process.env.NEXTRUSH_IPC_RESULT_FILE;
+  const payloadIdx = argv.indexOf('--payload');
+  const payloadFileIdx = argv.indexOf('--payload-file');
+  const rawPayload =
+    payloadFileIdx !== -1 && argv[payloadFileIdx + 1] !== undefined
+      ? readFileSync(argv[payloadFileIdx + 1]!, 'utf8')
+      : payloadIdx !== -1
+        ? argv[payloadIdx + 1]
+        : process.env.NEXTRUSH_WORKER_PAYLOAD;
+
+  if (!resultFile) {
+    process.stderr.write('ax-worker requires --result-file <path>\n');
+    process.exitCode = 1;
+    return;
+  }
+
+  try {
+    if (!rawPayload) {
+      writeIpcResultAtomic(resultFile, {
+        ok: false,
+        error: cliError('NR_SUBPROCESS_CRASHED', 'Worker missing request payload', { status: 500 }),
+      });
+      return;
+    }
+
+    const req = JSON.parse(rawPayload) as WorkerRequestPayload;
+    const target = await loadAxTarget(req.entry, req.cwd);
+    if (isCliError(target)) {
+      writeIpcResultAtomic(resultFile, { ok: false, error: target, exitCode: 1 });
+      return;
+    }
+
+    try {
+      const opts = req.options ?? {};
+      let result: WorkerIpcEnvelope;
+      switch (req.op) {
+        case 'benchmark':
+          result = await runBenchmarkOp(target, opts);
+          break;
+        case 'diff-probe':
+          result = await runDiffProbeOp(target, opts);
+          break;
+        case 'request':
+          result = await runRequestOp(target, opts);
+          break;
+        case 'batch':
+          result = await runBatchOp(target, opts);
+          break;
+      }
+      writeIpcResultAtomic(resultFile, result);
+    } finally {
+      await target.dispose();
+    }
+  } catch (err) {
+    writeIpcResultAtomic(resultFile, {
+      ok: false,
+      error: toErrorEnvelope(err),
+      exitCode: 1,
+    });
+  }
+}
+
+function isDirectEntry(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    const selfPath = fileURLToPath(import.meta.url);
+    return resolve(entry) === resolve(selfPath) || entry.endsWith(join('app-entry', 'ax-worker.js')) || entry.endsWith(join('app-entry', 'ax-worker.ts'));
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectEntry()) {
+  void runWorkerMain(process.argv.slice(2)).then(() => {
+    process.exit(typeof process.exitCode === 'number' ? process.exitCode : 0);
+  });
+}

@@ -4,6 +4,7 @@ import {
   successEnvelope,
   type CliEnvelope,
   type CliErrorEnvelope,
+  type CliNextAction,
 } from '../output/cli-output.js';
 
 export interface AxOutcome {
@@ -16,12 +17,21 @@ export interface AxResult {
   readonly text: string;
 }
 
-export function succeed(command: string, data: unknown, exitCode: 0 | 1 = 0): AxOutcome {
-  return { envelope: successEnvelope(command, data), exitCode };
+export function succeed(
+  command: string,
+  data: unknown,
+  exitCode: 0 | 1 = 0,
+  next?: readonly CliNextAction[],
+): AxOutcome {
+  return { envelope: successEnvelope(command, data, next), exitCode };
 }
 
-export function fail(command: string, error: CliErrorEnvelope): AxOutcome {
-  return { envelope: failureEnvelope(command, error), exitCode: 1 };
+export function fail(
+  command: string,
+  error: CliErrorEnvelope,
+  next?: readonly CliNextAction[],
+): AxOutcome {
+  return { envelope: failureEnvelope(command, error, next), exitCode: 1 };
 }
 
 export function render(outcome: AxOutcome, plain: boolean): AxResult {

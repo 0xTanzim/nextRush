@@ -18,6 +18,7 @@ const SHORT_ALIASES: Readonly<Record<string, string>> = {
   '-X': '--method',
   '-H': '--header',
   '-d': '--body',
+  '-P': '--path',
 };
 const VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--entry',
@@ -39,6 +40,17 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--module',
   '--error-code',
   '--max-tokens',
+  '--exclude',
+  '--duration',
+  '--warmup',
+  '--samples',
+  '--min-requests',
+  '--runs',
+  '--connections',
+  '--save',
+  '--baseline',
+  '--threshold',
+  '--batch',
 ]);
 const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   '--plain',
@@ -51,6 +63,17 @@ const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   '--explain',
   '--compact',
   '--show-secrets',
+  '--wire',
+  '--quick',
+  '--force-compare',
+  '--fail-on-error',
+  '--jsonl',
+  '--include-stubs',
+  '--bench',
+  '--fail-fast',
+  '--allow-forced-bench',
+  '--allow-quick-bench',
+  '--no-cookies',
 ]);
 
 export interface AxArgs {
@@ -75,6 +98,17 @@ export interface AxArgs {
   readonly module: string | undefined;
   readonly errorCode: string | undefined;
   readonly maxTokens: number | undefined;
+  readonly exclude: readonly string[];
+  readonly durationMs: number | undefined;
+  readonly warmupMs: number | undefined;
+  readonly samples: number | undefined;
+  readonly minRequests: number | undefined;
+  readonly runs: number | undefined;
+  readonly connections: number | undefined;
+  readonly save: string | undefined;
+  readonly baseline: string | undefined;
+  readonly thresholdPct: number | undefined;
+  readonly batchFile: string | undefined;
   readonly plain: boolean;
   readonly strict: boolean;
   readonly probeGet: boolean;
@@ -82,6 +116,17 @@ export interface AxArgs {
   readonly explain: boolean;
   readonly compact: boolean;
   readonly showSecrets: boolean;
+  readonly wire: boolean;
+  readonly quick: boolean;
+  readonly forceCompare: boolean;
+  readonly failOnError: boolean;
+  readonly jsonl: boolean;
+  readonly includeStubs: boolean;
+  readonly bench: boolean;
+  readonly failFast: boolean;
+  readonly allowForcedBench: boolean;
+  readonly allowQuickBench: boolean;
+  readonly noCookies: boolean;
 }
 
 function isPositionalEntry(item: string): boolean {
@@ -113,6 +158,7 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
   const rawPositionals: string[] = [];
   const values = new Map<string, string>();
   const headers: Record<string, string> = {};
+  const exclude: string[] = [];
   const flags = new Set<string>();
 
   let token = queue.shift();
@@ -125,6 +171,8 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
         const header = parseHeader(value);
         if (header === undefined) return usage(`--header must look like "name: value"`, 'Example: --header "x-user: 1"');
         headers[header[0]] = header[1];
+      } else if (normalized === '--exclude') {
+        exclude.push(value);
       } else {
         values.set(normalized, value);
       }
@@ -193,6 +241,32 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
   if (typeof timeoutMs === 'object') return timeoutMs;
   const maxTokens = parsePositiveInt('--max-tokens');
   if (typeof maxTokens === 'object') return maxTokens;
+  const durationMs = parsePositiveInt('--duration');
+  if (typeof durationMs === 'object') return durationMs;
+  const warmupMs = (() => {
+    const raw = values.get('--warmup');
+    if (raw === undefined) return undefined;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 0) return usage('--warmup must be a non-negative integer', 'Example: --warmup 200');
+    return n;
+  })();
+  if (typeof warmupMs === 'object') return warmupMs;
+  const samples = parsePositiveInt('--samples');
+  if (typeof samples === 'object') return samples;
+  const minRequests = parsePositiveInt('--min-requests');
+  if (typeof minRequests === 'object') return minRequests;
+  const runs = parsePositiveInt('--runs');
+  if (typeof runs === 'object') return runs;
+  const connections = parsePositiveInt('--connections');
+  if (typeof connections === 'object') return connections;
+  const thresholdPct = (() => {
+    const raw = values.get('--threshold');
+    if (raw === undefined) return undefined;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) return usage('--threshold must be a non-negative number', 'Example: --threshold 10');
+    return n;
+  })();
+  if (typeof thresholdPct === 'object') return thresholdPct;
 
   return {
     positionals,
@@ -216,6 +290,17 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
     module: values.get('--module'),
     errorCode: values.get('--error-code'),
     maxTokens,
+    exclude,
+    durationMs,
+    warmupMs,
+    samples,
+    minRequests,
+    runs,
+    connections,
+    save: values.get('--save'),
+    baseline: values.get('--baseline'),
+    thresholdPct,
+    batchFile: values.get('--batch'),
     plain: flags.has('--plain'),
     strict: flags.has('--strict'),
     probeGet: flags.has('--probe-get'),
@@ -223,5 +308,16 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
     explain: flags.has('--explain'),
     compact: flags.has('--compact'),
     showSecrets: flags.has('--show-secrets'),
+    wire: flags.has('--wire'),
+    quick: flags.has('--quick'),
+    forceCompare: flags.has('--force-compare'),
+    failOnError: flags.has('--fail-on-error'),
+    jsonl: flags.has('--jsonl'),
+    includeStubs: flags.has('--include-stubs'),
+    bench: flags.has('--bench'),
+    failFast: flags.has('--fail-fast'),
+    allowForcedBench: flags.has('--allow-forced-bench'),
+    allowQuickBench: flags.has('--allow-quick-bench'),
+    noCookies: flags.has('--no-cookies'),
   };
 }

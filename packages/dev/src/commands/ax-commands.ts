@@ -4,6 +4,7 @@ import { parseAxArgs, type AxArgs } from './ax-args.js';
 import { cliError } from '../output/cli-output.js';
 import { executeEntryCommand, isEntryCommand } from './app-ax.js';
 import { inspectEntry } from './ax-inspect.js';
+import { runBenchmark } from './ax-benchmark.js';
 import { runCheck, runDiff } from './ax-gate.js';
 import { fail, render, type AxOutcome, type AxResult } from './ax-result.js';
 import { runAgentInit, runDocs, runSchema, runSearch } from './ax-static.js';
@@ -24,6 +25,8 @@ async function dispatch(command: AxCommand, args: AxArgs, cwd: string): Promise<
       return runDiff(args, cwd);
     case 'check':
       return runCheck(args, cwd);
+    case 'benchmark':
+      return runBenchmark(args, cwd);
     case 'docs':
       return runDocs(args, cwd);
     case 'search':
@@ -44,7 +47,20 @@ export async function runAxCommand(command: string, args: readonly string[], cwd
   }
   const parsed = parseAxArgs(args);
   if (isCliError(parsed)) return render(fail(command, parsed), false);
-  return render(await dispatch(command, parsed, cwd), parsed.plain);
+  const outcome = await dispatch(command, parsed, cwd);
+  if (
+    command === 'snapshot' &&
+    parsed.jsonl &&
+    outcome.envelope.ok &&
+    typeof outcome.envelope.data === 'object' &&
+    outcome.envelope.data !== null &&
+    '__rawJsonl' in outcome.envelope.data &&
+    typeof (outcome.envelope.data as { __rawJsonl?: unknown }).__rawJsonl === 'string'
+  ) {
+    const raw = (outcome.envelope.data as { __rawJsonl: string }).__rawJsonl;
+    return { exitCode: outcome.exitCode, text: raw.length > 0 ? `${raw}\n` : '' };
+  }
+  return render(outcome, parsed.plain);
 }
 
 export async function axCli(command: AxCommand, args: readonly string[]): Promise<void> {
@@ -63,9 +79,10 @@ const USAGE: Readonly<Record<AxCommand, string>> = {
   context: 'nextrush context [entry] [--plain]',
   request: 'nextrush request <path> [--method M] [--header "name: value"] [--body JSON] [--entry file]',
   batch: 'nextrush batch <steps.json> [--entry file]',
-  snapshot: 'nextrush snapshot [entry] [--probe-get]',
+  snapshot: 'nextrush snapshot [entry] [--probe-get] [--jsonl] [--include-stubs]',
   diff: 'nextrush diff [--base <ref>] | nextrush diff <before.json> <after.json>',
-  check: 'nextrush check [entry] [--base <ref>]',
+  check: 'nextrush check [entry] [--base <ref>] [--batch <file|->] [--bench] [--strict] [--fail-fast]',
+  benchmark: 'nextrush benchmark [entry] [-P /path] [--wire] [--runs N] [--quick] [--save file] [--baseline file] [--base ref] [--runtime node|bun|deno|all]',
   docs: 'nextrush docs [capability-id]',
   search: 'nextrush search <query> [entry]',
   schema: 'nextrush schema',

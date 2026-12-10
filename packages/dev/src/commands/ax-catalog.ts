@@ -11,6 +11,7 @@ export const AX_COMMANDS = [
   'snapshot',
   'diff',
   'check',
+  'benchmark',
   'docs',
   'search',
   'schema',

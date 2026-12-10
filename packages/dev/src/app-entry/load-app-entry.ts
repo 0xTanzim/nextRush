@@ -32,6 +32,7 @@ function resolveSwcHooksPath(): string | undefined {
 
 async function ensureTsEntryHooks(absPath: string): Promise<void> {
   if (!TS_ENTRY_EXT.test(absPath)) return;
+  if ('Deno' in globalThis || 'Bun' in globalThis) return;
   const slots = globalThis as unknown as CaptureSlots;
   if (slots[TS_HOOKS_INSTALLED] === true) return;
   const nodeModule = (await import('node:module')) as { registerHooks?: RegisterHooksFn };

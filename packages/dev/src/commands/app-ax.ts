@@ -87,8 +87,39 @@ export async function projectEntry(command: EntryCommand, target: AxTarget, args
       const report = Object.keys(opts).length > 0 ? ax.inspect(app, opts) : ax.inspect(app);
       return succeed(command, report, args.strict && hasCheckSeverity(report, 'warning') ? 1 : 0);
     }
-    case 'snapshot':
-      return succeed(command, await ax.snapshot(app, { probeGet: args.probeGet }));
+    case 'snapshot': {
+      const snap = (await ax.snapshot(app, { probeGet: args.probeGet || args.jsonl })) as Record<string, unknown>;
+      if (!args.jsonl) {
+        return succeed(command, snap);
+      }
+      const steps: Record<string, unknown>[] = [];
+      const probes = Array.isArray(snap.probes) ? (snap.probes as Record<string, unknown>[]) : [];
+      for (const p of probes) {
+        if (typeof p.path !== 'string' || typeof p.status !== 'number') continue;
+        if (p.status >= 200 && p.status < 400) {
+          steps.push({ method: 'GET', path: p.path, expect: { status: p.status } });
+        } else if (p.status === 401 || p.status === 403) {
+          steps.push({ method: 'GET', path: p.path, expect: { status: p.status } });
+        }
+      }
+      const probe404Path = '/__nextrush_nonexistent_probe__';
+      const probe404 = (await Promise.resolve(ax.trace(app, probe404Path, { method: 'GET' }))) as Record<string, unknown>;
+      if (probe404.status === 404) {
+        steps.push({ method: 'GET', path: probe404Path, expect: { status: 404 } });
+      }
+      if (args.includeStubs && Array.isArray(snap.starterStubs)) {
+        for (const stub of snap.starterStubs as Record<string, unknown>[]) {
+          if (typeof stub.path !== 'string' || typeof stub.method !== 'string') continue;
+          if (stub.path.includes(':') || stub.path.includes('*')) continue;
+          steps.push({
+            method: stub.method,
+            path: stub.path,
+            body: stub.body ?? {},
+          });
+        }
+      }
+      return succeed(command, { __rawJsonl: steps.map((s) => JSON.stringify(s)).join('\n') });
+    }
   }
 }
 
