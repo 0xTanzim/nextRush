@@ -366,11 +366,273 @@ export interface AXProvider<TTarget = unknown, TOptions = Record<string, unknown
   inspect(target: TTarget, options?: TOptions): AXFragment | Promise<AXFragment>;
 }
 
+export type CliNextActionSafety = 'read-only' | 'in-memory-exec' | 'local-write' | 'network';
+
+export interface CliNextAction {
+  readonly id: string;
+  readonly by: 'agent' | 'user';
+  readonly argv: readonly string[];
+  readonly command: string;
+  readonly cwd?: string;
+  readonly preconditions?: readonly string[];
+  readonly why: string;
+  readonly expectedOutcome: string;
+  readonly safety: CliNextActionSafety;
+  readonly idempotent: boolean;
+  readonly requiresConfirmation: boolean;
+  readonly sideEffects?: readonly string[];
+  readonly relatedDiagnostic?: string;
+}
+
+export type BenchmarkExecutionMode = 'inproc-loaded' | 'inproc-fresh-process' | 'wire-loopback';
+
+export type BenchmarkVerdict = 'IMPROVED' | 'UNCHANGED' | 'NOISE' | 'REGRESSION' | 'INSUFFICIENT_DATA';
+
+export type BenchmarkConfidence = 'high' | 'moderate' | 'low' | 'insufficient';
+
+export interface MemoryProbeSample {
+  readonly heapUsedBytes: number;
+  readonly rssBytes?: number;
+}
+
+export interface MemoryProbe {
+  readonly name: string;
+  sample(): MemoryProbeSample;
+}
+
+export interface LatencyPercentiles {
+  readonly minMs: number;
+  readonly p50Ms: number;
+  readonly p75Ms: number;
+  readonly p95Ms: number;
+  readonly p99Ms: number;
+  readonly maxMs: number;
+  readonly meanMs: number;
+}
+
+export interface LatencyQuality {
+  readonly method: 'linear-r7';
+  readonly observations: number;
+  readonly totalObservations?: number;
+  readonly aggregation?: 'single-run' | 'median-of-runs';
+  readonly reservoirCapped: boolean;
+  readonly reliable: {
+    readonly p50: boolean;
+    readonly p75: boolean;
+    readonly p95: boolean;
+    readonly p99: boolean;
+  };
+  readonly notes: readonly string[];
+}
+
+export interface BenchmarkFilteredStats {
+  readonly policy: 'tukey-iqr-1.5';
+  readonly rps: number;
+  readonly meanRps: number;
+  readonly stddevRps: number;
+  readonly cvPct: number;
+  readonly samplesKept: number;
+  readonly outliersExcluded: number;
+}
+
+export interface BenchmarkMemoryStats {
+  readonly boundary?: 'steady-state-post-warmup';
+  readonly heapDeltaBytes: number;
+  readonly rssDeltaBytes?: number;
+  readonly warmupHeapDeltaBytes?: number;
+  readonly warmupRssDeltaBytes?: number;
+  readonly note?: string;
+}
+
+export interface BenchmarkSampleWindow {
+  readonly index: number;
+  readonly durationMs: number;
+  readonly requests: number;
+  readonly rps: number;
+  readonly errors: number;
+  readonly timeouts: number;
+  readonly bytesRead: number;
+  readonly maxInFlight?: number;
+  readonly statusCodes: Readonly<Record<string, number>>;
+  readonly latency: LatencyPercentiles;
+  readonly outlier?: boolean;
+}
+
+export interface ProcessRunRecord {
+  readonly runIndex: number;
+  readonly medianRps: number;
+  readonly meanRps: number;
+  readonly withinProcessCvPct: number;
+  readonly totalRequests: number;
+  readonly errors: number;
+  readonly timeouts: number;
+  readonly samples: readonly BenchmarkSampleWindow[];
+  readonly filtered?: BenchmarkFilteredStats;
+  readonly memory?: BenchmarkMemoryStats;
+}
+
+export interface BenchmarkRouteQuality {
+  readonly samples: number;
+  readonly processRepetitions: number;
+  readonly minRequestsPerSampleMet: boolean;
+  readonly withinProcessCvPct: number;
+  readonly betweenProcessCvPct?: number;
+  readonly cvPct: number;
+  readonly outliersDropped: number;
+  readonly outliersFlagged?: number;
+  readonly processVarianceCaptured: boolean;
+  readonly quickMode: boolean;
+  readonly releaseGateEligible: boolean;
+  readonly confidence: BenchmarkConfidence;
+  readonly warnings: readonly string[];
+}
+
+export interface BenchmarkRouteResult {
+  readonly method: string;
+  readonly path: string;
+  readonly rps: number;
+  readonly meanRps: number;
+  readonly stddevRps: number;
+  readonly filtered?: BenchmarkFilteredStats;
+  readonly maxInFlight?: number;
+  readonly totalRequests: number;
+  readonly errors: number;
+  readonly errorRate: number;
+  readonly timeouts: number;
+  readonly truncatedResponses: number;
+  readonly streaming: boolean;
+  readonly statusCodes: Readonly<Record<string, number>>;
+  readonly latency: LatencyPercentiles;
+  readonly latencyQuality: LatencyQuality;
+  readonly quality: BenchmarkRouteQuality;
+  readonly samples: readonly BenchmarkSampleWindow[];
+  readonly processRuns: readonly ProcessRunRecord[];
+  readonly memory?: BenchmarkMemoryStats;
+}
+
+export interface BenchmarkComparabilityKey {
+  readonly executionMode: BenchmarkExecutionMode;
+  readonly runtime: string;
+  readonly runtimeMajor: string;
+  readonly platform: string;
+  readonly arch: string;
+  readonly connections: number;
+  readonly durationMs: number;
+  readonly samples: number;
+  readonly processRepetitions: number;
+}
+
+export interface BenchmarkEnvironment {
+  readonly comparabilityKey: BenchmarkComparabilityKey;
+  readonly runtimeVersion: string;
+  readonly osRelease?: string;
+  readonly cpuModel?: string;
+  readonly cpuCount?: number;
+  readonly execArgv?: readonly string[];
+  readonly nodeEnv?: string;
+  readonly toolVersion?: string;
+  readonly frameworkVersion?: string;
+  readonly memoryProbeName?: string;
+  readonly wireTopology?: {
+    readonly serverBridge: 'node-http-to-web-app-request';
+    readonly usesAdapterNode: false;
+    readonly sharedEventLoop: true;
+    readonly clientTransport: 'global-fetch';
+  };
+  readonly revision?: {
+    readonly gitCommit?: string;
+    readonly dirtyWorktree?: boolean;
+    readonly lockfileHash?: string;
+    readonly modelHashes?: ModelHashes;
+  };
+}
+
+export interface BenchmarkReport {
+  readonly schema: 'nextrush.benchmark.v1';
+  readonly capturedAt: string;
+  readonly executionMode: BenchmarkExecutionMode;
+  readonly quickMode: boolean;
+  readonly releaseGateEligible: boolean;
+  readonly environment: BenchmarkEnvironment;
+  readonly config: {
+    readonly durationMs: number;
+    readonly warmupMs: number;
+    readonly minWarmupRequests: number;
+    readonly samples: number;
+    readonly minRequestsPerSample: number;
+    readonly maxSampleDurationMs: number;
+    readonly processRepetitions: number;
+    readonly connections: number;
+    readonly requestTimeoutMs: number;
+    readonly maxResponseBodyBytes: number;
+    readonly streamingPolicy: 'first-chunk' | 'skip' | 'error';
+    readonly maxTotalDurationMs: number;
+    readonly maxRequestsPerSample: number;
+    readonly maxCvPct: number;
+  };
+  readonly routes: readonly BenchmarkRouteResult[];
+  readonly summary: {
+    readonly routesCount: number;
+    readonly totalRequests: number;
+    readonly totalErrors: number;
+    readonly totalTimeouts: number;
+    readonly releaseGateEligible: boolean;
+    readonly warnings: readonly string[];
+  };
+  readonly scenarios?: readonly unknown[];
+}
+
+export interface BenchmarkRouteDiff {
+  readonly method: string;
+  readonly path: string;
+  readonly verdict: BenchmarkVerdict;
+  readonly statisticalUnit: 'process-runs' | 'sample-windows';
+  readonly sampleCountBefore: number;
+  readonly sampleCountAfter: number;
+  readonly beforeRps: number;
+  readonly afterRps: number;
+  readonly deltaPct: number;
+  readonly pValue: number;
+  readonly degreesOfFreedom: number;
+  readonly ci95: readonly [number, number];
+  readonly practicalThresholdPct: number;
+  readonly combinedCvPct: number;
+  readonly statusRegression: boolean;
+  readonly p99Comparable: boolean;
+  readonly p99DeltaPct?: number;
+  readonly beforeP99Ms: number;
+  readonly afterP99Ms: number;
+  readonly reasons: readonly string[];
+}
+
+export interface BenchmarkDiffReport {
+  readonly schema: 'nextrush.benchmark-diff.v1';
+  readonly verdict: BenchmarkVerdict;
+  readonly comparable: boolean;
+  readonly forcedComparison: boolean;
+  readonly releaseGateEligible: boolean;
+  readonly thresholdPct: number;
+  readonly alpha: number;
+  readonly comparabilityMismatches: readonly string[];
+  readonly environmentWarnings: readonly string[];
+  readonly routes: readonly BenchmarkRouteDiff[];
+  readonly addedRoutes: readonly string[];
+  readonly removedRoutes: readonly string[];
+  readonly summary: {
+    readonly improved: number;
+    readonly unchanged: number;
+    readonly noise: number;
+    readonly regression: number;
+    readonly insufficientData: number;
+  };
+}
+
 export interface CliSuccessEnvelope<TData = unknown> {
   readonly schema: 'nextrush.cli.v1';
   readonly ok: true;
   readonly command: string;
   readonly data: TData;
+  readonly next?: readonly CliNextAction[];
 }
 
 export interface CliFailureEnvelope {
@@ -378,6 +640,7 @@ export interface CliFailureEnvelope {
   readonly ok: false;
   readonly command: string;
   readonly error: NextRushErrorEnvelope;
+  readonly next?: readonly CliNextAction[];
 }
 
 export type CliEnvelope<TData = unknown> = CliSuccessEnvelope<TData> | CliFailureEnvelope;

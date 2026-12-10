@@ -216,4 +216,45 @@ describe('Wave 4 Task 5.2: Zero-CLI @nextrush/core/ax engine', () => {
     expect(report.steps[0]?.saved?.ctor).toBeUndefined();
     expect(report.steps[0]?.saved?.toStr).toBeUndefined();
   });
+
+  it('HID-05 & HID-08: trace redacts token/secret/session headers and batch templates ignore Object.prototype keys', async () => {
+    const app = createApp();
+    app.use(async (ctx) => {
+      if (ctx.path === '/secret-headers') {
+        ctx.set('x-auth-token', 'tok-123');
+        ctx.set('x-csrf-token', 'csrf-456');
+        ctx.set('x-session-id', 'sess-789');
+        ctx.set('x-safe', 'visible');
+        ctx.json({ ok: true });
+        return;
+      }
+      ctx.json({ path: ctx.path });
+    });
+
+    const tr = await trace(app, '/secret-headers');
+    expect(tr.secretsRedacted).toBe(true);
+    expect(tr.headers['x-auth-token']).toBe('[REDACTED]');
+    expect(tr.headers['x-csrf-token']).toBe('[REDACTED]');
+    expect(tr.headers['x-session-id']).toBe('[REDACTED]');
+    expect(tr.headers['x-safe']).toBe('visible');
+
+    const b = await batch(app, [
+      { method: 'GET', path: '/echo/prefix-{{constructor}}-{{toString}}' },
+    ]);
+    expect(b.ok).toBe(true);
+    expect(b.steps[0]?.path).toBe('/echo/prefix--');
+  });
+
+  it('HID-11: trace enforces timeoutMs even when an in-process handler ignores AbortSignal', async () => {
+    const app = createApp();
+    app.use(async (ctx) => {
+      await new Promise((r) => setTimeout(r, 800));
+      ctx.json({ slow: true });
+    });
+
+    const start = performance.now();
+    await expect(trace(app, '/hang', { timeoutMs: 50 })).rejects.toThrow(/timed out/i);
+    const elapsed = performance.now() - start;
+    expect(elapsed).toBeLessThan(400);
+  });
 });

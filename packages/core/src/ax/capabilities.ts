@@ -37,7 +37,9 @@ export const CAPABILITIES: readonly CapabilityContract[] = Object.freeze([
   cap('context', 'read-only', 'Build a compact, token-budgeted agent context snapshot with explicit selectors.', true, [], 16_384),
   cap('trace', 'in-memory-exec', 'Execute a single in-process request and return nextrush.trace.v1 with attribution and redaction.', false, ['in-process-request'], 16_384),
   cap('withOverrides', 'read-only', 'Create a non-mutating Application wrapper that marks downstream trace/batch/receipt outputs with overridesUsed: true.', true),
-  cap('batch', 'in-memory-exec', 'Execute a sequence of in-process requests with assertions and variable extraction (nextrush.batch.v1).', false, ['in-process-request']),
+  cap('batch', 'in-memory-exec', 'Execute a sequence of in-process requests with RFC-6265 cookie jar, assertions, and variable extraction (nextrush.batch.v1).', false, ['in-process-request']),
   cap('snapshot', 'read-only', 'Capture model + doctor plus optional GET probes only when probeGet: true is explicitly opted in.', true),
   cap('createReceipt', 'read-only', 'Create a verifiable nextrush.receipt.v1 summarizing PASS | FAIL | NOT_RUN | SKIPPED checks and model hashes.', true),
+  cap('benchmark', 'in-memory-exec', 'Measure route throughput, R-7 latency percentiles with reliability quality, and bounded safety limits (nextrush.benchmark.v1).', false, ['in-process-request']),
+  cap('compareBenchmarks', 'read-only', 'Compare two nextrush.benchmark.v1 reports with Welch t-test and strict 5-state verdict precedence (nextrush.benchmark-diff.v1).', true),
 ]);

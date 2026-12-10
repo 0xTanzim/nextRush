@@ -15,10 +15,12 @@ import type { Application } from '../application';
 import { handleApplicationError, type ApplicationPipelineState } from '../application-pipeline';
 import { composeTracedPipeline } from '../middleware-trace';
 import { buildApplicationModel } from './model';
+import { CookieJar } from './cookie-jar';
 import { doctor, explain } from './queries';
 
 const OVERRIDES_MARKER = Symbol.for('nextrush.ax.overridesUsed');
 const SENSITIVE_HEADERS = new Set(['authorization', 'cookie', 'set-cookie', 'x-api-key', 'proxy-authorization']);
+const SENSITIVE_HEADER_RE = /(secret|token|password|api[-_]?key|auth|cookie|session)/i;
 
 export interface AppOverrides {
   readonly headers?: Readonly<Record<string, string>>;
@@ -35,6 +37,13 @@ export interface TraceOptions {
   readonly showSecrets?: boolean;
   readonly maxEvents?: number;
   readonly timeoutMs?: number;
+}
+
+export interface BatchOptions {
+  readonly cookies?: boolean;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly compact?: boolean;
+  readonly baseUrl?: string;
 }
 
 export interface SnapshotOptions {
@@ -115,7 +124,8 @@ export function withOverrides(app: Application, overrides: AppOverrides = {}): A
 }
 
 function isSensitiveHeader(name: string): boolean {
-  return SENSITIVE_HEADERS.has(name.toLowerCase());
+  const lower = name.toLowerCase();
+  return SENSITIVE_HEADERS.has(lower) || SENSITIVE_HEADER_RE.test(lower);
 }
 
 function redactHeaders(headers: Headers): { redacted: Record<string, string>; secretsRedacted: boolean } {
@@ -288,6 +298,15 @@ export async function trace(
   pathOrUrl: string,
   opts: TraceOptions = {},
 ): Promise<RequestTraceReport> {
+  const { report } = await traceInternal(app, pathOrUrl, opts);
+  return report;
+}
+
+async function traceInternal(
+  app: Application,
+  pathOrUrl: string,
+  opts: TraceOptions = {},
+): Promise<{ readonly report: RequestTraceReport; readonly rawHeaders: Headers }> {
   const method = (opts.method ?? 'GET').toUpperCase();
   const maxBytes = opts.maxBodyBytes ?? opts.maxBytes ?? 16_384;
   const showSecrets = opts.showSecrets === true;
@@ -309,20 +328,33 @@ export async function trace(
   const hops: TraceHop[] = [];
   const start = performance.now();
   const controller = opts.timeoutMs !== undefined && opts.timeoutMs > 0 ? new AbortController() : undefined;
-  const timer =
-    controller !== undefined
-      ? setTimeout(() => {
-          controller.abort(new Error(`Trace timed out after ${String(opts.timeoutMs)}ms`));
-        }, opts.timeoutMs)
-      : undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let res: Response;
   try {
-    res = await executeTracedRequest(
+    const execPromise = executeTracedRequest(
       app,
       pathOrUrl,
       { method, headers: reqHeaders, body: bodyInit, ...(controller !== undefined ? { signal: controller.signal } : {}) },
       hops,
     );
+    if (controller !== undefined && opts.timeoutMs !== undefined) {
+      const timeoutError = new Error(`Trace timed out after ${String(opts.timeoutMs)}ms`);
+      timeoutError.name = 'TimeoutError';
+      const timeoutPromise = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          controller.abort(timeoutError);
+          reject(timeoutError);
+        }, opts.timeoutMs);
+        const unrefTimer = (timer as unknown as { unref?: () => void }).unref;
+        if (typeof unrefTimer === 'function') {
+          unrefTimer.call(timer);
+        }
+      });
+      execPromise.catch(() => undefined);
+      res = await Promise.race([execPromise, timeoutPromise]);
+    } else {
+      res = await execPromise;
+    }
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -400,21 +432,24 @@ export async function trace(
   }
 
   return {
-    schema: 'nextrush.trace.v1',
-    method,
-    path,
-    status: res.status,
-    headers,
-    body,
-    truncated,
-    ...(truncated && originalBytes !== undefined ? { originalBytes } : {}),
-    streaming,
-    ...(streaming ? { ttfbMs, eventsCaptured } : {}),
-    overridesUsed,
-    secretsRedacted: reqSecretsRedacted || resSecretsRedacted,
-    hops,
-    logs: [],
-    ...(attribution !== undefined ? { attribution } : {}),
+    rawHeaders: res.headers,
+    report: {
+      schema: 'nextrush.trace.v1',
+      method,
+      path,
+      status: res.status,
+      headers,
+      body,
+      truncated,
+      ...(truncated && originalBytes !== undefined ? { originalBytes } : {}),
+      streaming,
+      ...(streaming ? { ttfbMs, eventsCaptured } : {}),
+      overridesUsed,
+      secretsRedacted: reqSecretsRedacted || resSecretsRedacted,
+      hops,
+      logs: [],
+      ...(attribution !== undefined ? { attribution } : {}),
+    },
   };
 }
 
@@ -426,7 +461,9 @@ function formatVar(value: unknown): string {
 }
 
 function interpolate(template: string, vars: Record<string, unknown>): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (_m, key: string) => formatVar(vars[key]));
+  return template.replace(/\{\{(\w+)\}\}/g, (_m, key: string) =>
+    Object.prototype.hasOwnProperty.call(vars, key) ? formatVar(vars[key]) : '',
+  );
 }
 
 function readPath(obj: unknown, dotPath: string): unknown {
@@ -465,9 +502,16 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
-export async function batch(app: Application, steps: readonly BatchStep[]): Promise<BatchRunReport> {
+export async function batch(
+  app: Application,
+  steps: readonly BatchStep[],
+  opts: BatchOptions = {},
+): Promise<BatchRunReport> {
   const overridesUsed = isOverridesUsed(app);
-  const vars: Record<string, unknown> = {};
+  const useCookies = opts.cookies !== false;
+  const baseUrl = opts.baseUrl ?? 'http://localhost';
+  const jar = useCookies ? new CookieJar() : undefined;
+  const vars: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   const results: BatchStepResult[] = [];
 
   for (let i = 0; i < steps.length; i++) {
@@ -475,33 +519,59 @@ export async function batch(app: Application, steps: readonly BatchStep[]): Prom
     if (step === undefined) continue;
     const method = (step.method ?? 'GET').toUpperCase();
     const path = interpolate(step.path, vars);
+    const reqUrl =
+      path.startsWith('http://') || path.startsWith('https://') ? new URL(path) : new URL(path, baseUrl);
     const headers: Record<string, string> = {};
+    if (opts.headers) {
+      for (const [k, v] of Object.entries(opts.headers)) {
+        headers[k.toLowerCase()] = interpolate(v, vars);
+      }
+    }
+    let explicitCookie: string | undefined = headers.cookie;
     if (step.headers) {
       for (const [k, v] of Object.entries(step.headers)) {
-        headers[k] = interpolate(v, vars);
+        const lower = k.toLowerCase();
+        const interpolated = interpolate(v, vars);
+        headers[lower] = interpolated;
+        if (lower === 'cookie') explicitCookie = interpolated;
+      }
+    }
+    if (jar !== undefined) {
+      const mergedCookie = jar.buildCookieHeader(reqUrl, explicitCookie);
+      if (mergedCookie !== undefined) {
+        headers.cookie = mergedCookie;
       }
     }
     const body = step.body !== undefined ? interpolateValue(step.body, vars) : undefined;
 
-    const report = await trace(app, path, { method, headers, body });
-    const diffs: string[] = [];
-
-    if (step.expect?.status !== undefined && report.status !== step.expect.status) {
-      diffs.push(`status: expected ${String(step.expect.status)}, got ${String(report.status)}`);
+    const { report, rawHeaders } = await traceInternal(app, path, { method, headers, body });
+    if (jar !== undefined) {
+      jar.ingestHeaders(rawHeaders, reqUrl);
     }
-    if (step.expect?.headers) {
-      for (const [k, expectedVal] of Object.entries(step.expect.headers)) {
-        const actual = report.headers[k.toLowerCase()] ?? report.headers[k];
-        if (actual !== expectedVal) {
-          diffs.push(`header ${k}: expected "${expectedVal}", got "${String(actual)}"`);
+
+    const diffs: string[] = [];
+    if (step.expect === undefined) {
+      if (report.status < 200 || report.status >= 400) {
+        diffs.push(`status: expected 2xx/3xx, got ${String(report.status)}`);
+      }
+    } else {
+      if (step.expect.status !== undefined && report.status !== step.expect.status) {
+        diffs.push(`status: expected ${String(step.expect.status)}, got ${String(report.status)}`);
+      }
+      if (step.expect.headers) {
+        for (const [k, expectedVal] of Object.entries(step.expect.headers)) {
+          const actual = report.headers[k.toLowerCase()] ?? report.headers[k];
+          if (actual !== expectedVal) {
+            diffs.push(`header ${k}: expected "${expectedVal}", got "${String(actual)}"`);
+          }
         }
       }
-    }
-    if (step.expect?.body !== undefined) {
-      const expStr = canonicalJson(step.expect.body);
-      const actStr = canonicalJson(report.body);
-      if (expStr !== actStr) {
-        diffs.push(`body: expected ${expStr}, got ${actStr}`);
+      if (step.expect.body !== undefined) {
+        const expStr = canonicalJson(step.expect.body);
+        const actStr = canonicalJson(report.body);
+        if (expStr !== actStr) {
+          diffs.push(`body: expected ${expStr}, got ${actStr}`);
+        }
       }
     }
 
@@ -535,7 +605,7 @@ export async function batch(app: Application, steps: readonly BatchStep[]): Prom
     ok: failed === 0,
     overridesUsed,
     summary: { total: results.length, passed, failed },
-    steps: results,
+    steps: opts.compact === true ? results.filter((r) => !r.pass) : results,
   };
 }
 

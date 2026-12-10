@@ -1,4 +1,15 @@
+export {
+  aggregateProcessRuns,
+  benchmark,
+  compareBenchmarks,
+  validateBenchmarkReport,
+  type AggregateProcessRunsOptions,
+  type BenchmarkCompareOptions,
+  type BenchmarkOptions,
+  type BenchmarkTarget,
+} from './ax/benchmark';
 export { CAPABILITIES } from './ax/capabilities';
+export { CookieJar } from './ax/cookie-jar';
 export { buildApplicationModel } from './ax/model';
 export {
   context,
@@ -23,6 +34,7 @@ export {
   trace,
   withOverrides,
   type AppOverrides,
+  type BatchOptions,
   type ReceiptOptions,
   type SnapshotOptions,
   type SnapshotReport,
