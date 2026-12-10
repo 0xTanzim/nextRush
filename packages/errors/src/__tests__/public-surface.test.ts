@@ -95,6 +95,11 @@ describe('Public API surface (runtime exports)', () => {
       'describeThrown',
       'toError',
       'unwrapErrorChain',
+
+      'isNextRushError',
+      'toErrorEnvelope',
+      'toOperatorErrorRecord',
+      'readActiveTraceId',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);

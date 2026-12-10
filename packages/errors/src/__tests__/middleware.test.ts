@@ -72,6 +72,7 @@ describe('errorHandler', () => {
 
       expect(ctx.status).toBe(500);
       expect(ctx.json).toHaveBeenCalledWith({
+        schema: 'nextrush.error.v1',
         error: 'Internal Server Error',
         message: 'Internal Server Error',
         code: 'INTERNAL_ERROR',
@@ -402,6 +403,7 @@ describe('notFoundHandler', () => {
 
     expect(ctx.status).toBe(404);
     expect(ctx.json).toHaveBeenCalledWith({
+      schema: 'nextrush.error.v1',
       error: 'NotFoundError',
       message: 'Not Found',
       code: 'NOT_FOUND',

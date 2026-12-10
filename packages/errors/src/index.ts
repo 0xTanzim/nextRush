@@ -2,6 +2,16 @@ export { HttpError, NextRushError, getHttpStatusMessage, type ErrorSeverity } fr
 
 export { describeThrown, toError, unwrapErrorChain, type ErrorChainEntry } from './coerce';
 
+export {
+  isNextRushError,
+  toErrorEnvelope,
+  toOperatorErrorRecord,
+  type ErrorEnvelopeOptions,
+  type OperatorErrorContext,
+} from './envelope';
+
+export { readActiveTraceId } from './trace-context';
+
 export { CapabilityNotInitializedError } from './capability';
 
 export { HeaderValidationError } from './header-validation';
