@@ -1,7 +1,7 @@
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import { parseAxArgs, type AxArgs } from './ax-args.js';
 import { fail, render, succeed, type AxOutcome, type AxResult } from './ax-result.js';
-import { DEFAULT_ENTRY, isCliError, loadAxTarget, type AxTarget } from './ax-target.js';
+import { DEFAULT_ENTRY, isCliError, withAxTarget, type AxTarget } from './ax-target.js';
 
 export const ENTRY_COMMANDS = [
   'tree',
@@ -71,9 +71,7 @@ export async function executeEntryCommand(command: EntryCommand, args: AxArgs, c
   if (command === 'explain' && (args.method === undefined || args.path === undefined)) {
     return fail(command, explainUsage());
   }
-  const target = await loadAxTarget(args.entry ?? DEFAULT_ENTRY, cwd);
-  if (isCliError(target)) return fail(command, target);
-  return projectEntry(command, target, args);
+  return withAxTarget(command, args.entry ?? DEFAULT_ENTRY, cwd, (target) => projectEntry(command, target, args));
 }
 
 export async function runAppAxCommand(command: EntryCommand, args: readonly string[], cwd: string): Promise<AxResult> {

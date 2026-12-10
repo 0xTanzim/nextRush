@@ -4,7 +4,7 @@ import { captureStdoutLines } from '../output/stdout-capture.js';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import type { AxArgs } from './ax-args.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
-import { DEFAULT_ENTRY, isCliError, loadAxTarget } from './ax-target.js';
+import { DEFAULT_ENTRY, withAxTarget } from './ax-target.js';
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null;
@@ -36,17 +36,16 @@ export async function runRequest(args: AxArgs, cwd: string): Promise<AxOutcome> 
       usage('request needs a path', 'Run: nextrush request /users/42 [--method POST] [--body JSON]'),
     );
   }
-  const target = await loadAxTarget(args.entry ?? DEFAULT_ENTRY, cwd);
-  if (isCliError(target)) return fail('request', target);
-
   const path = args.path;
-  const body = args.body === undefined ? undefined : parseBody(args.body);
-  const method = args.method ?? 'GET';
-  const { value, logs } = await runWithLogs(() =>
-    Promise.resolve(target.ax.trace(target.app, path, { method, headers: args.headers, body })),
-  );
-  const report = isRecord(value) ? value : {};
-  return succeed('request', { ...report, logs, entryLogs: target.loaded.logs });
+  return withAxTarget('request', args.entry ?? DEFAULT_ENTRY, cwd, async (target) => {
+    const body = args.body === undefined ? undefined : parseBody(args.body);
+    const method = args.method ?? 'GET';
+    const { value, logs } = await runWithLogs(() =>
+      Promise.resolve(target.ax.trace(target.app, path, { method, headers: args.headers, body })),
+    );
+    const report = isRecord(value) ? value : {};
+    return succeed('request', { ...report, logs, entryLogs: target.loaded.logs });
+  });
 }
 
 function isStep(value: unknown): boolean {
@@ -92,13 +91,12 @@ export async function runBatch(args: AxArgs, cwd: string): Promise<AxOutcome> {
     );
   }
 
-  const target = await loadAxTarget(args.entry ?? DEFAULT_ENTRY, cwd);
-  if (isCliError(target)) return fail('batch', target);
-
-  const { value, logs } = await runWithLogs(() =>
-    Promise.resolve(target.ax.batch(target.app, steps)),
-  );
-  const report = isRecord(value) ? value : {};
-  const passed = report.ok === true;
-  return succeed('batch', { ...report, logs }, passed ? 0 : 1);
+  return withAxTarget('batch', args.entry ?? DEFAULT_ENTRY, cwd, async (target) => {
+    const { value, logs } = await runWithLogs(() =>
+      Promise.resolve(target.ax.batch(target.app, steps)),
+    );
+    const report = isRecord(value) ? value : {};
+    const passed = report.ok === true;
+    return succeed('batch', { ...report, logs }, passed ? 0 : 1);
+  });
 }

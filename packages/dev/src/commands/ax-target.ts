@@ -1,8 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { bootstrapModuleClass } from '../app-entry/bootstrap-module.js';
 import { importFromEntry } from '../app-entry/import-from-entry.js';
 import { loadAppEntry, type LoadedAppEntry } from '../app-entry/load-app-entry.js';
 import { cliError, toErrorEnvelope, type CliErrorEnvelope } from '../output/cli-output.js';
+import { captureStdoutLines } from '../output/stdout-capture.js';
+import { fail, type AxOutcome } from './ax-result.js';
 
 export const DEFAULT_ENTRY = 'src/index.ts';
 
@@ -27,7 +30,16 @@ export interface AxTarget {
   readonly app: unknown;
   readonly ax: CoreAx;
   readonly loaded: LoadedAppEntry;
+  readonly dispose: () => Promise<void>;
 }
+
+interface ResolvedApplication {
+  readonly app: unknown;
+  readonly dispose: () => Promise<void>;
+  readonly logs: readonly string[];
+}
+
+const noop = (): Promise<void> => Promise.resolve();
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null;
@@ -58,9 +70,39 @@ export function isCoreApplication(value: unknown): boolean {
   return isRecord(value) && typeof value.use === 'function' && typeof value.callback === 'function';
 }
 
-export function pickApplication(loaded: LoadedAppEntry): unknown {
-  const candidates = [loaded.captured, loaded.exports.app, loaded.exports.default];
-  return candidates.find(isCoreApplication);
+function pickDirectApplication(loaded: LoadedAppEntry): unknown {
+  const direct = [loaded.captured, loaded.exports.app, loaded.exports.default].find(isCoreApplication);
+  if (direct !== undefined) return direct;
+  const named = Object.values(loaded.exports).filter(isCoreApplication);
+  return named.length === 1 ? named[0] : undefined;
+}
+
+function isClassConstructor(value: unknown): boolean {
+  return typeof value === 'function' && /^class[\s{]/.test(Function.prototype.toString.call(value));
+}
+
+function isZeroArgFactory(value: unknown): value is () => unknown {
+  return typeof value === 'function' && !isClassConstructor(value) && value.length === 0;
+}
+
+async function resolveApplication(absEntry: string, loaded: LoadedAppEntry): Promise<ResolvedApplication | undefined> {
+  const direct = pickDirectApplication(loaded);
+  if (direct !== undefined) return { app: direct, dispose: noop, logs: loaded.logs };
+
+  for (const candidate of Object.values(loaded.exports)) {
+    if (!isClassConstructor(candidate)) continue;
+    const booted = await bootstrapModuleClass(absEntry, candidate);
+    if (booted !== undefined) return { app: booted.app, dispose: booted.shutdown, logs: loaded.logs };
+  }
+
+  for (const candidate of [loaded.exports.default, loaded.exports.app]) {
+    if (!isZeroArgFactory(candidate)) continue;
+    const made = await captureStdoutLines(() => Promise.resolve(candidate()));
+    if (isCoreApplication(made.value)) {
+      return { app: made.value, dispose: noop, logs: [...loaded.logs, ...made.lines] };
+    }
+  }
+  return undefined;
 }
 
 const CORE_AX_SPECIFIERS = ['nextrush/ax', '@nextrush/core/ax'] as const;
@@ -120,17 +162,49 @@ export async function loadAxTarget(entry: string, cwd: string): Promise<AxTarget
     });
   }
 
-  const app = pickApplication(loaded);
-  if (app === undefined) {
+  let resolved: ResolvedApplication | undefined;
+  try {
+    resolved = await resolveApplication(absEntry, loaded);
+  } catch (err) {
+    return cliError('NR_ENTRY_LOAD_FAILED', toErrorEnvelope(err).message, {
+      status: 500,
+      fix: 'Fix the bootstrap error in the entry or its module providers. Static inspection must not need live services.',
+    });
+  }
+  if (resolved === undefined) {
     return cliError('NR_ENTRY_NOT_APPLICATION', `Entry "${entry}" does not export an Application`, {
       status: 422,
-      fix: 'Export a functional app: `export const app = createApp()`, or call serve(app) at top level.',
+      fix: 'Export a functional app (`export const app = createApp()`), a @Module class, or a zero-arg factory returning an app.',
     });
   }
 
   const ax = await loadCoreAx(absEntry);
-  if (isCliError(ax)) return ax;
-  return { absEntry, app, ax, loaded };
+  if (isCliError(ax)) {
+    await resolved.dispose();
+    return ax;
+  }
+  return {
+    absEntry,
+    app: resolved.app,
+    ax,
+    loaded: { ...loaded, logs: resolved.logs },
+    dispose: resolved.dispose,
+  };
+}
+
+export async function withAxTarget(
+  command: string,
+  entry: string,
+  cwd: string,
+  use: (target: AxTarget) => Promise<AxOutcome>,
+): Promise<AxOutcome> {
+  const target = await loadAxTarget(entry, cwd);
+  if (isCliError(target)) return fail(command, target);
+  try {
+    return await use(target);
+  } finally {
+    await target.dispose();
+  }
 }
 
 export function workspaceAnchor(cwd: string): string {

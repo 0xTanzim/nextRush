@@ -8,10 +8,18 @@ import { InspectTargetError, runInspect } from './inspect.js';
 
 export async function inspectEntry(args: AxArgs, cwd: string): Promise<AxOutcome> {
   const entry = args.entry ?? DEFAULT_ENTRY;
+  const absEntry = resolve(cwd, entry);
+  if (args.mermaid) return inspectModuleEntry(absEntry, args);
+
   const target = await loadAxTarget(entry, cwd);
-  if (!isCliError(target)) return projectEntry('inspect', target, args);
-  if (target.code !== 'NR_ENTRY_NOT_APPLICATION') return fail('inspect', target);
-  return inspectModuleEntry(resolve(cwd, entry), args);
+  if (isCliError(target)) {
+    return target.code === 'NR_ENTRY_NOT_APPLICATION' ? inspectModuleEntry(absEntry, args) : fail('inspect', target);
+  }
+  try {
+    return await projectEntry('inspect', target, args);
+  } finally {
+    await target.dispose();
+  }
 }
 
 async function inspectModuleEntry(absEntry: string, args: AxArgs): Promise<AxOutcome> {

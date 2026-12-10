@@ -100,10 +100,14 @@ export async function runSearch(args: AxArgs, cwd: string): Promise<AxOutcome> {
   if (searchRoutes) {
     const target = await loadAxTarget(args.entry ?? DEFAULT_ENTRY, cwd);
     if (isCliError(target)) return fail('search', target);
-    for (const route of routesOf(target.ax.tree(target.app))) {
-      if (`${route.method} ${route.path}`.toLowerCase().includes(needle)) {
-        matches.push({ kind: 'route', method: route.method, path: route.path });
+    try {
+      for (const route of routesOf(target.ax.tree(target.app))) {
+        if (`${route.method} ${route.path}`.toLowerCase().includes(needle)) {
+          matches.push({ kind: 'route', method: route.method, path: route.path });
+        }
       }
+    } finally {
+      await target.dispose();
     }
   }
 

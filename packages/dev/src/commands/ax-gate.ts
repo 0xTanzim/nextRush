@@ -4,7 +4,7 @@ import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import { findLockfile } from '../project/scan-project.js';
 import type { AxArgs } from './ax-args.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
-import { DEFAULT_ENTRY, isCliError, loadAxTarget } from './ax-target.js';
+import { DEFAULT_ENTRY, withAxTarget, type AxTarget } from './ax-target.js';
 
 interface LockfileGuard {
   readonly file: string;
@@ -83,11 +83,14 @@ function gitText(cwd: string, args: readonly string[]): string | undefined {
   return git(cwd, args)?.toString('utf8').trim();
 }
 
-export async function runCheck(args: AxArgs, cwd: string): Promise<AxOutcome> {
-  const base = args.base ?? 'HEAD';
-  const target = await loadAxTarget(args.entry ?? DEFAULT_ENTRY, cwd);
-  if (isCliError(target)) return fail('check', target);
+export function runCheck(args: AxArgs, cwd: string): Promise<AxOutcome> {
+  return withAxTarget('check', args.entry ?? DEFAULT_ENTRY, cwd, (target) =>
+    Promise.resolve(checkTarget(target, args, cwd)),
+  );
+}
 
+function checkTarget(target: AxTarget, args: AxArgs, cwd: string): AxOutcome {
+  const base = args.base ?? 'HEAD';
   const doctorReport: unknown = target.ax.doctor(target.app);
   const issues = isDoctorLike(doctorReport)
     ? doctorReport.checks.filter((check) => check.severity !== 'info')

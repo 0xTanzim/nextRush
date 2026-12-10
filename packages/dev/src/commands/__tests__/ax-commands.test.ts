@@ -135,7 +135,7 @@ await serve(app, { port: 8080 });
       symlinkSync(resolve(process.cwd(), '../class'), join(dir, 'node_modules', '@nextrush', 'class'));
     });
 
-    it('wraps the module graph in a nextrush.cli.v1 envelope', async () => {
+    it('projects the bootstrapped module app into a nextrush.model.v1 envelope', async () => {
       writeFileSync(join(dir, 'src', 'index.ts'), MODULE_APP);
 
       const result = await runAxCommand('inspect', [], dir);
@@ -143,8 +143,8 @@ await serve(app, { port: 8080 });
       expect(result.exitCode).toBe(0);
       const parsed = parse(result.text);
       expect(parsed).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command: 'inspect' });
-      expect(parsed.data?.modules).toEqual([expect.objectContaining({ name: 'AppModule' })]);
-      expect(parsed.data?.routes).toEqual([expect.objectContaining({ method: 'GET' })]);
+      expect(parsed.data).toMatchObject({ schema: 'nextrush.model.v1' });
+      expect(JSON.stringify(parsed.data)).toContain('/health');
     });
 
     it('keeps stdout valid JSON when the entry logs during import', async () => {
@@ -163,6 +163,125 @@ await serve(app, { port: 8080 });
       expect(result.exitCode).toBe(0);
       expect(parse(result.text).data).toMatchObject({ format: 'mermaid' });
       expect(String(parse(result.text).data?.diagram)).toMatch(/^flowchart TD/);
+    });
+  });
+
+  describe('universal entry resolution', () => {
+    beforeEach(() => {
+      symlinkSync(resolve(process.cwd(), '../class'), join(dir, 'node_modules', '@nextrush', 'class'));
+    });
+
+    it('serves tree and routes for a @Module class entry without a functional export', async () => {
+      writeFileSync(join(dir, 'src', 'index.ts'), MODULE_APP);
+
+      const tree = parse((await runAxCommand('tree', [], dir)).text);
+      const routes = parse((await runAxCommand('routes', [], dir)).text);
+
+      expect(tree).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command: 'tree' });
+      expect(JSON.stringify(tree.data)).toContain('/health');
+      expect(routes).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command: 'routes' });
+      expect(JSON.stringify(routes.data)).toContain('/health');
+    });
+
+    it('calls a zero-arg default factory and keeps its import-time stdout out of the envelope', async () => {
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        `import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
+export default function buildApp() {
+  console.log('factory noise');
+  const router = createRouter();
+  router.route('GET', '/ping', (ctx) => ctx.json({ pong: true }));
+  const app = createApp();
+  app.route('/', router);
+  return app;
+}
+`,
+      );
+
+      const result = await runAxCommand('routes', [], dir);
+
+      expect(result.exitCode).toBe(0);
+      const parsed = parse(result.text);
+      expect(parsed).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command: 'routes' });
+      expect(JSON.stringify(parsed.data)).toContain('/ping');
+    });
+
+    it('awaits an async zero-arg factory that exports app', async () => {
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        `import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
+export async function app() {
+  await Promise.resolve();
+  const router = createRouter();
+  router.route('GET', '/async-ping', (ctx) => ctx.json({ pong: true }));
+  const built = createApp();
+  built.route('/', router);
+  return built;
+}
+`,
+      );
+
+      const parsed = parse((await runAxCommand('routes', [], dir)).text);
+
+      expect(parsed).toMatchObject({ ok: true, command: 'routes' });
+      expect(JSON.stringify(parsed.data)).toContain('/async-ping');
+    });
+
+    it('reports NR_ENTRY_NOT_APPLICATION when a zero-arg factory returns a non-app', async () => {
+      writeFileSync(join(dir, 'src', 'index.ts'), 'export default function nope() {\n  return { notAnApp: true };\n}\n');
+
+      const result = await runAxCommand('tree', [], dir);
+
+      expect(result.exitCode).toBe(1);
+      expect(parse(result.text).error).toMatchObject({ code: 'NR_ENTRY_NOT_APPLICATION', status: 422 });
+    });
+
+    it('reports NR_ENTRY_LOAD_FAILED with the factory message when a zero-arg factory throws', async () => {
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        "export default function boom() {\n  throw new Error('factory exploded');\n}\n",
+      );
+
+      const result = await runAxCommand('tree', [], dir);
+
+      expect(result.exitCode).toBe(1);
+      expect(parse(result.text).error).toMatchObject({ code: 'NR_ENTRY_LOAD_FAILED', status: 500 });
+      expect(result.text).toContain('factory exploded');
+    });
+
+    it('never constructs a non-module class export while searching for an app', async () => {
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        "export class Helper {\n  constructor() {\n    throw new Error('plain class must not be constructed');\n  }\n}\n",
+      );
+
+      const result = await runAxCommand('tree', [], dir);
+
+      expect(result.exitCode).toBe(1);
+      expect(parse(result.text).error).toMatchObject({ code: 'NR_ENTRY_NOT_APPLICATION' });
+      expect(result.text).not.toContain('must not be constructed');
+    });
+
+    it('shuts down a bootstrapped @Module app when its target is disposed', async () => {
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        MODULE_APP.replace(
+          'check() { return { ok: true }; }',
+          "check() { return { ok: true }; }\n  onShutdown() { globalThis.__axShutdowns = (globalThis.__axShutdowns ?? 0) + 1; }",
+        ),
+      );
+      Reflect.deleteProperty(globalThis, '__axShutdowns');
+      const { loadAxTarget, isCliError } = await import('../ax-target.js');
+
+      const target = await loadAxTarget('src/index.ts', dir);
+      if (isCliError(target)) throw new Error(target.message);
+      expect(Reflect.get(globalThis, '__axShutdowns')).toBeUndefined();
+
+      await target.dispose();
+
+      expect(Reflect.get(globalThis, '__axShutdowns')).toBe(1);
     });
   });
 
