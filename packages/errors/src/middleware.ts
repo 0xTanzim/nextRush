@@ -77,6 +77,10 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
     (ctx as unknown as Record<symbol, unknown>)[CAUGHT_ERROR_KEY] = err;
     logger(err, ctx);
 
+    if (ctx.responded) {
+      return;
+    }
+
     if (handlerList !== undefined) {
       for (const entry of handlerList) {
         if (err instanceof entry[0]) {

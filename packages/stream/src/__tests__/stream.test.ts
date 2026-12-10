@@ -625,6 +625,24 @@ describe('RFC-053: Edge DX & Stream v2 semantics', () => {
     expect(sendStream).not.toHaveBeenCalled();
   });
 
+  it('rejects cleanly without hanging when run() throws synchronously before first write', async () => {
+    const sendStream = vi.fn(() => Promise.resolve());
+    const ctx: StreamCapableContext = {
+      signal: new AbortController().signal,
+      set: vi.fn(),
+      sendStream,
+    };
+
+    const throwingRunner = (() => {
+      throw new Error('sync init failure');
+    }) as unknown as () => Promise<void>;
+
+    await expect(runSSEStream(ctx, throwingRunner)).rejects.toThrow('sync init failure');
+    await expect(runTextStream(ctx, throwingRunner)).rejects.toThrow('sync init failure');
+    await expect(runNDJSONStream(ctx, throwingRunner)).rejects.toThrow('sync init failure');
+    expect(sendStream).not.toHaveBeenCalled();
+  });
+
   it('calls sendStream immediately when flushHeaders is true', async () => {
     const sendStream = vi.fn(async (rs: ReadableStream<Uint8Array>) => {
       const reader = rs.getReader();

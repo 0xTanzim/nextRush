@@ -503,4 +503,20 @@ describe('Integration scenarios', () => {
     const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(jsonCall.details.issues).toHaveLength(2);
   });
+
+  it('does not overwrite status or body when downstream throws after response is already committed', async () => {
+    const logger = vi.fn();
+    const errHandler = errorHandler({ logger });
+    const ctx = createMockContext();
+    ctx.status = 200;
+
+    await errHandler(ctx, async () => {
+      (ctx as { responded: boolean }).responded = true;
+      throw new Error('post-send failure');
+    });
+
+    expect(logger).toHaveBeenCalledTimes(1);
+    expect(ctx.status).toBe(200);
+    expect(ctx.json).not.toHaveBeenCalled();
+  });
 });
