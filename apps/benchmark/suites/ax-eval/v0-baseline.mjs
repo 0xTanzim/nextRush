@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { probeCliInspect, withFunctionalFixture } from './probes.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '../../../..');
@@ -104,32 +104,7 @@ async function evalScenario2DebugNested404() {
   const actualRes = await app.fetch(new Request('http://localhost/api/api/users'));
   const executionGatePass = shadowRes.status === 404 && actualRes.status === 200;
 
-  let functionalCliInspectPass = false;
-  const tempDir = mkdtempSync(path.join(tmpdir(), 'nr-ax-eval-v0-'));
-  try {
-    const entryFile = path.join(tempDir, 'app.mjs');
-    const nextrushDist = pathToFileURL(path.join(REPO_ROOT, 'packages/nextrush/dist/index.js')).href;
-    writeFileSync(
-      entryFile,
-      `import { createApp } from ${JSON.stringify(nextrushDist)};\nexport const app = createApp();\napp.get('/ping', (c) => c.json({ ok: true }));\n`
-    );
-    const devInspectUrl = pathToFileURL(path.join(REPO_ROOT, 'packages/dev/dist/index.js')).href;
-    if (existsSync(path.join(REPO_ROOT, 'packages/dev/dist/index.js'))) {
-      const devMod = await import(devInspectUrl);
-      if (typeof devMod.runInspect === 'function') {
-        const lines = [];
-        const code = await devMod.runInspect(
-          { entry: entryFile, json: true, mermaid: false, check: false, strict: false },
-          (t) => lines.push(t)
-        );
-        functionalCliInspectPass = code === 0 && lines.length > 0;
-      }
-    }
-  } catch {
-    functionalCliInspectPass = false;
-  } finally {
-    rmSync(tempDir, { recursive: true, force: true });
-  }
+  const functionalCliInspect = withFunctionalFixture(probeCliInspect);
 
   const criteria = [
     {
@@ -145,8 +120,8 @@ async function evalScenario2DebugNested404() {
     },
     {
       id: 'C6_DEV_CLI_INSPECTS_FUNCTIONAL_APP',
-      description: '@nextrush/dev inspect succeeds on functional createApp() entries without throwing',
-      pass: functionalCliInspectPass,
+      description: 'public nextrush inspect succeeds on functional createApp() entries with a nextrush.model.v1 envelope',
+      pass: functionalCliInspect.pass,
     },
   ];
 
