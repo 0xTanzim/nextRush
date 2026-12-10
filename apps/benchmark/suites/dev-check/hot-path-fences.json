@@ -1,0 +1,29 @@
+{
+  "$schema": "nextrush.hot-path-fences.v1",
+  "fences": [
+    {
+      "id": "pipeline-compose",
+      "file": "packages/core/src/middleware.ts",
+      "symbols": ["composePipeline"],
+      "invariant": "Unrolled len 0/1/2/3/N runners; no trace or ledger branches on the production path."
+    },
+    {
+      "id": "router-dispatch",
+      "file": "packages/router/src/dispatch.ts",
+      "symbols": ["createRoutesMiddleware"],
+      "invariant": "Request dispatch path; no per-request registration or ledger work."
+    },
+    {
+      "id": "router-param-match",
+      "file": "packages/router/src/match-route.ts",
+      "symbols": ["dispatchParamRoute"],
+      "invariant": "Parameterised route dispatch; bitwise matcher stays inlinable."
+    },
+    {
+      "id": "router-match",
+      "file": "packages/router/src/router.ts",
+      "symbols": ["match"],
+      "invariant": "Per-request route lookup; must not allocate ledger or AX records."
+    }
+  ]
+}

@@ -48,7 +48,8 @@
     "bench:dev:node": "node apps/benchmark/suites/dev-check/check.mjs all --rt node",
     "bench:dev:bun": "node apps/benchmark/suites/dev-check/check.mjs all --rt bun",
     "bench:compare": "pnpm --filter nextrush-benchmark bench:compare",
-    "bench:quick": "pnpm --filter nextrush-benchmark bench:quick"
+    "bench:quick": "pnpm --filter nextrush-benchmark bench:quick",
+    "validate:hot-path-fences": "bun scripts/validate-hot-path-fences.ts"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",
