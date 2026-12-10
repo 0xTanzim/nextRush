@@ -4,7 +4,7 @@ import { captureStdoutLines } from '../output/stdout-capture.js';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import type { AxArgs } from './ax-args.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
-import { DEFAULT_ENTRY, withAxTarget } from './ax-target.js';
+import { resolveDefaultEntry, withAxTarget } from './ax-target.js';
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null;
@@ -37,7 +37,7 @@ export async function runRequest(args: AxArgs, cwd: string): Promise<AxOutcome> 
     );
   }
   const path = args.path;
-  return withAxTarget('request', args.entry ?? DEFAULT_ENTRY, cwd, async (target) => {
+  return withAxTarget('request', args.entry ?? resolveDefaultEntry(cwd), cwd, async (target) => {
     const body = args.body === undefined ? undefined : parseBody(args.body);
     const method = args.method ?? 'GET';
     const { value, logs } = await runWithLogs(() =>
@@ -91,7 +91,7 @@ export async function runBatch(args: AxArgs, cwd: string): Promise<AxOutcome> {
     );
   }
 
-  return withAxTarget('batch', args.entry ?? DEFAULT_ENTRY, cwd, async (target) => {
+  return withAxTarget('batch', args.entry ?? resolveDefaultEntry(cwd), cwd, async (target) => {
     const { value, logs } = await runWithLogs(() =>
       Promise.resolve(target.ax.batch(target.app, steps)),
     );

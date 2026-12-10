@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { extname, join, relative, resolve, sep } from 'node:path';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 
 export type ProjectPackageManager = 'pnpm' | 'npm' | 'yarn' | 'bun' | 'unknown';
 
@@ -158,31 +158,43 @@ function booleanOrUndefined(value: unknown): boolean | undefined {
   return typeof value === 'boolean' ? value : undefined;
 }
 
-function entrypointsOf(pkg: JsonObject): string[] {
+const CONVENTIONAL_ENTRYPOINTS = ['src/app.ts', 'src/index.ts', 'src/main.ts', 'src/server.ts', 'src/app.js', 'src/index.js'] as const;
+
+function entrypointsOf(pkg: JsonObject, root: string): string[] {
   const values: unknown[] = [pkg.main, pkg.module];
   if (typeof pkg.bin === 'string') values.push(pkg.bin);
   if (isObject(pkg.bin)) values.push(...Object.values(pkg.bin));
-  return [...new Set(values.filter((v): v is string => typeof v === 'string'))];
+  const declared = [...new Set(values.filter((v): v is string => typeof v === 'string'))];
+  if (declared.length > 0) return declared;
+  return CONVENTIONAL_ENTRYPOINTS.filter((candidate) => existsSync(join(root, candidate)));
 }
 
 export interface WorkspaceLockfile {
   readonly file: string;
   readonly manager: ProjectPackageManager;
   readonly hash: string;
+  readonly dir: string;
 }
 
 export function findLockfile(root: string): WorkspaceLockfile | undefined {
-  for (const candidate of LOCKFILES) {
-    const path = join(root, candidate.file);
-    if (existsSync(path)) {
-      return {
-        file: candidate.file,
-        manager: candidate.manager,
-        hash: createHash('sha256').update(readFileSync(path)).digest('hex'),
-      };
+  let current = resolve(root);
+  for (;;) {
+    for (const candidate of LOCKFILES) {
+      const path = join(current, candidate.file);
+      if (existsSync(path)) {
+        return {
+          file: candidate.file,
+          manager: candidate.manager,
+          hash: createHash('sha256').update(readFileSync(path)).digest('hex'),
+          dir: current,
+        };
+      }
     }
+    if (existsSync(join(current, '.git'))) return undefined;
+    const parent = dirname(current);
+    if (parent === current) return undefined;
+    current = parent;
   }
-  return undefined;
 }
 
 function readTypeScriptSettings(root: string): {
@@ -468,7 +480,7 @@ export function scanProject(rootDir: string, options: ProjectScanOptions = {}): 
     packageManager: manager,
     isEsmModule: isEsm,
     ...(lockfile === undefined ? {} : { lockfileHash: lockfile.hash }),
-    entrypoints: entrypointsOf(manifest),
+    entrypoints: entrypointsOf(manifest, root),
     installedPackages: installed,
     ...(tsconfig.settings === undefined ? {} : { typescript: tsconfig.settings }),
     checks: buildChecks({

@@ -9,6 +9,15 @@ import { fail, type AxOutcome } from './ax-result.js';
 
 export const DEFAULT_ENTRY = 'src/index.ts';
 
+const DEFAULT_ENTRY_CANDIDATES = ['src/app.ts', 'src/index.ts', 'src/app.js', 'src/index.js'] as const;
+
+export function resolveDefaultEntry(cwd: string): string {
+  for (const candidate of DEFAULT_ENTRY_CANDIDATES) {
+    if (existsSync(resolve(cwd, candidate))) return candidate;
+  }
+  return DEFAULT_ENTRY;
+}
+
 export type AxFunction = (...args: unknown[]) => unknown;
 
 export interface CoreAx {

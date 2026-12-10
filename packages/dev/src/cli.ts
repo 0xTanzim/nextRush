@@ -28,8 +28,8 @@ function getCliArgs(): string[] {
   return process.argv.slice(2);
 }
 
-export async function cli(): Promise<void> {
-  const args = getCliArgs();
+export async function cli(argv?: readonly string[]): Promise<void> {
+  const args = argv !== undefined ? [...argv] : getCliArgs();
   const command = args[0];
 
   if (!command || command === '--help' || command === '-h') {

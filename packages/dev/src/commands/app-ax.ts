@@ -1,7 +1,7 @@
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import { parseAxArgs, type AxArgs } from './ax-args.js';
 import { fail, render, succeed, type AxOutcome, type AxResult } from './ax-result.js';
-import { DEFAULT_ENTRY, isCliError, withAxTarget, type AxTarget } from './ax-target.js';
+import { isCliError, resolveDefaultEntry, withAxTarget, type AxTarget } from './ax-target.js';
 
 export const ENTRY_COMMANDS = [
   'tree',
@@ -41,25 +41,46 @@ function explainUsage(): CliErrorEnvelope {
   });
 }
 
+function routeFilter(args: AxArgs): Record<string, unknown> | undefined {
+  const opts: Record<string, unknown> = {};
+  if (args.method !== undefined) opts.method = args.method;
+  if (args.prefix !== undefined) opts.prefix = args.prefix;
+  return Object.keys(opts).length > 0 ? opts : undefined;
+}
+
 export async function projectEntry(command: EntryCommand, target: AxTarget, args: AxArgs): Promise<AxOutcome> {
   const { app, ax } = target;
   switch (command) {
-    case 'tree':
-      return succeed(command, ax.tree(app));
-    case 'routes':
-      return succeed(command, routesOf(ax.tree(app)));
-    case 'middleware':
-      return succeed(command, ax.middleware(app));
+    case 'tree': {
+      const opts = routeFilter(args);
+      return succeed(command, opts ? ax.tree(app, opts) : ax.tree(app));
+    }
+    case 'routes': {
+      const opts = routeFilter(args);
+      return succeed(command, routesOf(opts ? ax.tree(app, opts) : ax.tree(app)));
+    }
+    case 'middleware': {
+      const opts: Record<string, unknown> = {};
+      if (args.category !== undefined) opts.category = args.category;
+      if (args.state !== undefined) opts.state = args.state;
+      return succeed(command, Object.keys(opts).length > 0 ? ax.middleware(app, opts) : ax.middleware(app));
+    }
     case 'explain':
       return succeed(command, ax.explain(app, args.method, args.path));
-    case 'context':
-      return succeed(command, ax.context(app));
+    case 'context': {
+      const opts: Record<string, unknown> = { ...(routeFilter(args) ?? {}) };
+      if (args.maxRoutes !== undefined) opts.maxRoutes = args.maxRoutes;
+      if (args.include !== undefined) opts.include = args.include;
+      return succeed(command, Object.keys(opts).length > 0 ? ax.context(app, opts) : ax.context(app));
+    }
     case 'doctor': {
       const report = ax.doctor(app);
       return succeed(command, report, hasCheckSeverity(report, 'error') ? 1 : 0);
     }
     case 'inspect': {
-      const report = ax.inspect(app);
+      const opts: Record<string, unknown> = { ...(routeFilter(args) ?? {}) };
+      if (args.include !== undefined) opts.include = args.include;
+      const report = Object.keys(opts).length > 0 ? ax.inspect(app, opts) : ax.inspect(app);
       return succeed(command, report, args.strict && hasCheckSeverity(report, 'warning') ? 1 : 0);
     }
     case 'snapshot':
@@ -71,7 +92,7 @@ export async function executeEntryCommand(command: EntryCommand, args: AxArgs, c
   if (command === 'explain' && (args.method === undefined || args.path === undefined)) {
     return fail(command, explainUsage());
   }
-  return withAxTarget(command, args.entry ?? DEFAULT_ENTRY, cwd, (target) => projectEntry(command, target, args));
+  return withAxTarget(command, args.entry ?? resolveDefaultEntry(cwd), cwd, (target) => projectEntry(command, target, args));
 }
 
 export async function runAppAxCommand(command: EntryCommand, args: readonly string[], cwd: string): Promise<AxResult> {

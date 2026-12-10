@@ -1,10 +1,32 @@
+import { existsSync } from 'node:fs';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 
-export const HTTP_METHODS: readonly string[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+export const HTTP_METHODS: readonly string[] = [
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+  'QUERY',
+];
 
 const ENTRY_PATTERN = /\.[cm]?[jt]sx?$/;
 const PATH_PATTERN = /^(\/|https?:\/\/)/;
-const VALUE_FLAGS: ReadonlySet<string> = new Set(['--entry', '--method', '--path', '--header', '--body', '--base']);
+const VALUE_FLAGS: ReadonlySet<string> = new Set([
+  '--entry',
+  '--method',
+  '--path',
+  '--header',
+  '--body',
+  '--base',
+  '--prefix',
+  '--max-routes',
+  '--include',
+  '--category',
+  '--state',
+]);
 const BOOLEAN_FLAGS: ReadonlySet<string> = new Set(['--plain', '--strict', '--probe-get', '--trace', '--json', '--mermaid', '--env']);
 
 export interface AxArgs {
@@ -15,10 +37,22 @@ export interface AxArgs {
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string | undefined;
   readonly base: string | undefined;
+  readonly prefix: string | undefined;
+  readonly maxRoutes: number | undefined;
+  readonly include: readonly string[] | undefined;
+  readonly category: string | undefined;
+  readonly state: string | undefined;
   readonly plain: boolean;
   readonly strict: boolean;
   readonly probeGet: boolean;
   readonly mermaid: boolean;
+}
+
+function isPositionalEntry(item: string): boolean {
+  if (!ENTRY_PATTERN.test(item)) return false;
+  if (/^https?:\/\//.test(item)) return false;
+  if (item.startsWith('/')) return existsSync(item);
+  return true;
 }
 
 function usage(message: string, fix: string): CliErrorEnvelope {
@@ -68,8 +102,27 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
   }
 
   const tokens = rawPositionals.flatMap(splitMethodPair);
-  const entryToken = values.has('--entry') ? undefined : tokens.find((item) => ENTRY_PATTERN.test(item));
+  const entryToken = values.has('--entry') ? undefined : tokens.find(isPositionalEntry);
   const entry = values.get('--entry') ?? entryToken;
+
+  const rawMaxRoutes = values.get('--max-routes');
+  let maxRoutes: number | undefined;
+  if (rawMaxRoutes !== undefined) {
+    const parsedMax = Number(rawMaxRoutes);
+    if (!Number.isInteger(parsedMax) || parsedMax < 1) {
+      return usage('--max-routes must be a positive integer', 'Example: --max-routes 25');
+    }
+    maxRoutes = parsedMax;
+  }
+
+  const rawInclude = values.get('--include');
+  const include =
+    rawInclude !== undefined
+      ? rawInclude
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0)
+      : undefined;
 
   let method = values.get('--method')?.toUpperCase();
   let path = values.get('--path');
@@ -94,6 +147,11 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
     headers,
     body: values.get('--body'),
     base: values.get('--base'),
+    prefix: values.get('--prefix'),
+    maxRoutes,
+    include,
+    category: values.get('--category'),
+    state: values.get('--state'),
     plain: flags.has('--plain'),
     strict: flags.has('--strict'),
     probeGet: flags.has('--probe-get'),

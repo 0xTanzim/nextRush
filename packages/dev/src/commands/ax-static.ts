@@ -4,7 +4,7 @@ import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import { AX_COMMANDS } from './ax-catalog.js';
 import type { AxArgs } from './ax-args.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
-import { DEFAULT_ENTRY, isCliError, loadAxTarget, loadCoreAx, workspaceAnchor, type CoreAx } from './ax-target.js';
+import { isCliError, loadAxTarget, loadCoreAx, resolveDefaultEntry, workspaceAnchor, type CoreAx } from './ax-target.js';
 
 const EMITTED_SCHEMAS = [
   'nextrush.cli.v1',
@@ -92,13 +92,17 @@ export async function runSearch(args: AxArgs, cwd: string): Promise<AxOutcome> {
 
   const needle = query.toLowerCase();
   const matches: Record<string, unknown>[] = capabilitiesOf(ax)
-    .filter((c) => c.id.toLowerCase().includes(needle))
+    .filter((c) => {
+      const desc = typeof c.description === 'string' ? c.description.toLowerCase() : '';
+      return c.id.toLowerCase().includes(needle) || desc.includes(needle);
+    })
     .map((c) => ({ kind: 'capability', id: c.id }));
 
+  const defaultEntry = resolveDefaultEntry(cwd);
   const explicit = args.entry !== undefined;
-  const searchRoutes = explicit || existsSync(resolve(cwd, DEFAULT_ENTRY));
+  const searchRoutes = explicit || existsSync(resolve(cwd, defaultEntry));
   if (searchRoutes) {
-    const target = await loadAxTarget(args.entry ?? DEFAULT_ENTRY, cwd);
+    const target = await loadAxTarget(args.entry ?? defaultEntry, cwd);
     if (isCliError(target)) return fail('search', target);
     try {
       for (const route of routesOf(target.ax.tree(target.app))) {
@@ -116,7 +120,7 @@ export async function runSearch(args: AxArgs, cwd: string): Promise<AxOutcome> {
 
 export function runAgentInit(args: AxArgs): AxOutcome {
   return succeed('agent-init', {
-    entry: args.entry ?? DEFAULT_ENTRY,
+    entry: args.entry ?? resolveDefaultEntry(process.cwd()),
     commands: [...AX_COMMANDS],
     workflow: [
       'nextrush tree',

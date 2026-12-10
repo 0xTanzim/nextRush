@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { join, relative, sep } from 'node:path';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import { findLockfile } from '../project/scan-project.js';
 import type { AxArgs } from './ax-args.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
-import { DEFAULT_ENTRY, withAxTarget, type AxTarget } from './ax-target.js';
+import { resolveDefaultEntry, withAxTarget, type AxTarget } from './ax-target.js';
 
 interface LockfileGuard {
   readonly file: string;
@@ -40,13 +41,15 @@ export function guardLockfile(cwd: string, base: string): LockfileGuard | CliErr
       fix: 'Install dependencies with your package manager and commit the lockfile.',
     });
   }
-  if (git(cwd, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]) === undefined) {
+  const gitRoot = gitText(cwd, ['rev-parse', '--show-toplevel']);
+  if (gitRoot === undefined || git(gitRoot, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]) === undefined) {
     return cliError('NR_GIT_UNAVAILABLE', `Cannot resolve git ref "${base}" in this workspace`, {
       status: 422,
       fix: 'Run inside a git repository and pass --base <ref> that exists (default HEAD).',
     });
   }
-  const baseBytes = git(cwd, ['show', `${base}:./${lock.file}`]);
+  const lockGitPath = relative(gitRoot, join(lock.dir, lock.file)).split(sep).join('/');
+  const baseBytes = git(gitRoot, ['show', `${base}:${lockGitPath}`]);
   if (baseBytes === undefined) {
     return cliError('NR_LOCKFILE_DIVERGED', `${lock.file} does not exist at ${base}`, {
       status: 409,
@@ -57,7 +60,7 @@ export function guardLockfile(cwd: string, base: string): LockfileGuard | CliErr
   if (baseHash !== lock.hash) {
     return cliError('NR_LOCKFILE_DIVERGED', `${lock.file} differs from ${base}`, {
       status: 409,
-      fix: `Commit or revert the lockfile change (inspect with: git diff ${base} -- ${lock.file}).`,
+      fix: `Commit or revert the lockfile change (inspect with: git diff ${base} -- ${lockGitPath}).`,
       details: { file: lock.file, baseHash, currentHash: lock.hash },
     });
   }
@@ -84,7 +87,7 @@ function gitText(cwd: string, args: readonly string[]): string | undefined {
 }
 
 export function runCheck(args: AxArgs, cwd: string): Promise<AxOutcome> {
-  return withAxTarget('check', args.entry ?? DEFAULT_ENTRY, cwd, (target) =>
+  return withAxTarget('check', args.entry ?? resolveDefaultEntry(cwd), cwd, (target) =>
     Promise.resolve(checkTarget(target, args, cwd)),
   );
 }

@@ -3,7 +3,7 @@ import { cliError, toErrorEnvelope } from '../output/cli-output.js';
 import { projectEntry } from './app-ax.js';
 import type { AxArgs } from './ax-args.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
-import { DEFAULT_ENTRY, isCliError, loadAxTarget } from './ax-target.js';
+import { isCliError, loadAxTarget, resolveDefaultEntry } from './ax-target.js';
 import { InspectTargetError, runInspect } from './inspect.js';
 
 function hasWarningCheck(inspection: unknown): boolean {
@@ -15,7 +15,7 @@ function hasWarningCheck(inspection: unknown): boolean {
 }
 
 export async function inspectEntry(args: AxArgs, cwd: string): Promise<AxOutcome> {
-  const entry = args.entry ?? DEFAULT_ENTRY;
+  const entry = args.entry ?? resolveDefaultEntry(cwd);
   const absEntry = resolve(cwd, entry);
   if (args.mermaid) return inspectModuleEntry(absEntry, args);
 
