@@ -40,6 +40,11 @@
   "peerDependencies": {
     "typescript": ">=5.0.0"
   },
+  "peerDependenciesMeta": {
+    "typescript": {
+      "optional": true
+    }
+  },
   "keywords": [
     "nextrush",
     "di",

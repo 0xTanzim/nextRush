@@ -11,7 +11,7 @@ export interface DevCliModule {
    * launcher never exits over unfinished work (issue #40). `void` is tolerated
    * for older published CLI builds whose `cli()` predates the async contract.
    */
-  readonly cli: (argv?: string[]) => Promise<void> | void;
+  readonly cli: (argv?: string[]) => Promise<number | undefined> | number | undefined;
 }
 
 export type LauncherPackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
@@ -147,6 +147,7 @@ export async function runDevCliLauncher(argv: string[], deps: DevCliLauncherDeps
     throw err;
   }
 
-  await devCli.cli(argv);
-  return 0;
+  const returned = await devCli.cli(argv);
+  if (typeof returned === 'number') return returned;
+  return typeof process.exitCode === 'number' ? process.exitCode : 0;
 }

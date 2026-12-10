@@ -232,4 +232,35 @@ describe('runDevCliLauncher — default (non-injected) seams', () => {
     expect(written).toContain('@nextrush/dev');
     stderrSpy.mockRestore();
   });
+
+  it('propagates non-zero process.exitCode set by @nextrush/dev cli()', async () => {
+    const { runDevCliLauncher } = await import('../dev-cli-launcher.js');
+    const prev = process.exitCode;
+    try {
+      process.exitCode = undefined;
+      const code = await runDevCliLauncher(['tree', 'missing.ts'], {
+        importDevCli: () =>
+          Promise.resolve({
+            cli: () => {
+              process.exitCode = 1;
+              return Promise.resolve(undefined);
+            },
+          }),
+      });
+      expect(code).toBe(1);
+    } finally {
+      process.exitCode = prev;
+    }
+  });
+
+  it('propagates explicit numeric exit code returned by @nextrush/dev cli()', async () => {
+    const { runDevCliLauncher } = await import('../dev-cli-launcher.js');
+    const code = await runDevCliLauncher(['check'], {
+      importDevCli: () =>
+        Promise.resolve({
+          cli: () => Promise.resolve(2),
+        }),
+    });
+    expect(code).toBe(2);
+  });
 });

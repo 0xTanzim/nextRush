@@ -1166,7 +1166,9 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           if (!managedByCore) {
             const clRaw = ctx.get('content-length');
             const reqBytes = clRaw ? Number.parseInt(clRaw, 10) || 0 : 0;
-            finalizeRequest(token, ctx.status || 200, reqBytes, 0, aborted);
+            const status = ctx.status || 200;
+            const caughtErr = status >= 500 ? (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.caughtError')] : undefined;
+            finalizeRequest(token, status, reqBytes, 0, aborted, caughtErr);
           }
         };
 

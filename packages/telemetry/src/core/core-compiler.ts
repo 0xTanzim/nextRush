@@ -31,7 +31,13 @@ export interface StreamTelemetryBridge {
 }
 
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+const CAUGHT_ERROR_KEY = Symbol.for('nr.caughtError');
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
+
+function readHandledServerError(ctx: Context, status: number): unknown {
+  if (status < 500) return undefined;
+  return (ctx as unknown as Record<symbol, unknown>)[CAUGHT_ERROR_KEY];
+}
 const TELEMETRY_UNSAMPLE_MAP_KEY = Symbol.for('nr.telemetryUnsampledCarrierMap');
 const UNSAMPLE_CARRIER_MAP: WeakMap<object, { readonly observer: TelemetryObserver; readonly token: unknown }> =
   ((globalThis as Record<symbol, unknown>)[TELEMETRY_UNSAMPLE_MAP_KEY] as WeakMap<
@@ -364,13 +370,14 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
               : ((rec[RAW_SIGNAL_KEY] as AbortSignal | undefined)?.aborted ?? false);
         }
         if (bridge === undefined || !bridge.owned || syncAborted) {
+          const syncStatus = syncAborted && (!ctx.status || ctx.status === 200) ? 499 : ctx.status || 200;
           observer.onRequestEnd(
             token,
-            syncAborted && (!ctx.status || ctx.status === 200) ? 499 : ctx.status || 200,
+            syncStatus,
             readReqContentLength(ctx),
             0,
             syncAborted,
-            undefined
+            readHandledServerError(ctx, syncStatus)
           );
           if (bridge === undefined) {
             UNSAMPLE_CARRIER_MAP.delete(ctx);
@@ -387,13 +394,14 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
       if (unsampled) {
         return (res as Promise<void>).then(
           () => {
+            const finalStatus = ctx.status || 200;
             observer.onRequestEnd(
               token,
-              ctx.status || 200,
+              finalStatus,
               readReqContentLength(ctx),
               0,
               false,
-              undefined
+              readHandledServerError(ctx, finalStatus)
             );
           },
           (err: unknown) => {
@@ -487,7 +495,7 @@ function compileInstrumentedStack<TState extends { readonly isProduction: boolea
           readReqContentLength(ctx),
           0,
           aborted,
-          error
+          error ?? readHandledServerError(ctx, status)
         );
         if (bridge !== undefined) {
           releaseBridge(ctx, bridge);

@@ -1,5 +1,6 @@
 import {
   INSPECT_PROVIDER,
+  MIDDLEWARE_META,
   type ApplicationModel,
   type DoctorCheck,
   type HttpMethod,
@@ -188,6 +189,37 @@ export function buildApplicationModel(app: Application): ApplicationModel {
       retryable: false,
       state: 'observed',
     });
+  }
+
+  const mwStack = (appAny as { middlewareStack?: readonly unknown[] }).middlewareStack;
+  if (Array.isArray(mwStack) && mwStack.length > 1) {
+    let firstRouteMountIdx = -1;
+    let misorderedErrorHandler = false;
+    for (let i = 0; i < mwStack.length; i++) {
+      const fn = mwStack[i] as Partial<Record<symbol, unknown>> | undefined;
+      if (!fn) continue;
+      if (firstRouteMountIdx === -1 && (fn as { _rm?: number })._rm === 1) {
+        firstRouteMountIdx = i;
+      } else if (firstRouteMountIdx !== -1) {
+        const meta = fn[MIDDLEWARE_META] as { category?: string } | undefined;
+        if (meta?.category === 'error-handling') {
+          misorderedErrorHandler = true;
+          break;
+        }
+      }
+    }
+    if (misorderedErrorHandler) {
+      checks.push({
+        id: 'ERROR_HANDLER_AFTER_ROUTES',
+        code: 'ERROR_HANDLER_AFTER_ROUTES',
+        severity: 'warning',
+        target: 'Application.middleware',
+        message: 'errorHandler() is registered after one or more mounted routes and will not catch errors thrown by earlier routes.',
+        fix: 'Register app.use(errorHandler()) before calling app.route(...) so it wraps all downstream routes.',
+        retryable: false,
+        state: 'observed',
+      });
+    }
   }
 
   const hashes = computeHashes(allRoutes, mounts, ledger.middleware, extensions, environment);

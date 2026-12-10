@@ -13,6 +13,8 @@ import { toErrorEnvelope } from './envelope';
 import { readActiveTraceId } from './trace-context';
 import { ValidationError } from './validation';
 
+const CAUGHT_ERROR_KEY = Symbol.for('nr.caughtError');
+
 export interface ErrorHandlerOptions {
   includeStack?: boolean;
   validationErrorStatus?: number;
@@ -72,6 +74,7 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
 
   function handleCaught(ctx: Context, error: unknown): void {
     const err = toError(error);
+    (ctx as unknown as Record<symbol, unknown>)[CAUGHT_ERROR_KEY] = err;
     logger(err, ctx);
 
     if (handlerList !== undefined) {

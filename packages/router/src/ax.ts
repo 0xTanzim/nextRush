@@ -152,8 +152,20 @@ function isWildcardShadowing(earlier: string, later: string): boolean {
 
 function findDoublePrefixTarget(
   path: string,
-  registrations: readonly RouteRegistrationRecord[]
+  registrations: readonly RouteRegistrationRecord[],
+  upperMethod: HttpMethod
 ): string | undefined {
+  for (const r of registrations) {
+    if (r.method !== upperMethod && r.method !== '*') continue;
+    if (
+      r.mountPrefix &&
+      r.mountPrefix !== '/' &&
+      (path === r.mountPrefix || path.startsWith(`${r.mountPrefix}/`)) &&
+      r.path === `${r.mountPrefix}${path}`
+    ) {
+      return r.path;
+    }
+  }
   const segments = path.split('/').filter(Boolean);
   for (let w = 1; w <= 3; w++) {
     for (let i = 0; i <= segments.length - 2 * w; i++) {
@@ -261,7 +273,7 @@ export function explainRoute(
       }
   }
 
-  const doublePrefixMatch = findDoublePrefixTarget(path, ledger.registrations);
+  const doublePrefixMatch = findDoublePrefixTarget(path, ledger.registrations, upperMethod);
   if (doublePrefixMatch) {
     return {
       schema: 'nextrush.explain.v1',

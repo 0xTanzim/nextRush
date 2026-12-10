@@ -159,4 +159,16 @@ describe('Wave 1 — @nextrush/router AX & RouterError', () => {
     expect(report.schema).toBe('nextrush.doctor.v1');
     expect(report.checks.some((c) => c.code === 'NR_RTR_SHADOWED_ROUTE')).toBe(true);
   });
+
+  it('detects DOUBLE_PREFIX_SUSPECT when a mounted child router repeats its mount prefix', () => {
+    const child = createRouter();
+    child.get('/users/list', (ctx) => ctx.json({ ok: true }));
+    const root = createRouter();
+    root.mount('/users', child);
+
+    const res = explainRoute(root, 'GET', '/users/list');
+    expect(res.matched).toBe(false);
+    expect(res.reason).toBe('DOUBLE_PREFIX_SUSPECT');
+    expect(res.candidates).toContain('GET /users/users/list');
+  });
 });

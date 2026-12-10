@@ -198,11 +198,10 @@ function mountSinglePrefix(
   normalizedPrefix: string,
   router: Routable
 ): Middleware | undefined {
-  const routerMiddleware = router.routes();
-  if (normalizedPrefix === '/') {
-    middlewareStack.push(routerMiddleware);
-    return routerMiddleware;
-  }
-  middlewareStack.push(createPrefixMount(normalizedPrefix, routerMiddleware, router));
-  return undefined;
+  const rm = router.routes();
+  const isRoot = normalizedPrefix === '/';
+  const fn = isRoot ? rm : createPrefixMount(normalizedPrefix, rm, router);
+  (fn as unknown as { _rm?: 1 })._rm = 1;
+  middlewareStack.push(fn);
+  return isRoot ? fn : undefined;
 }

@@ -262,6 +262,40 @@ export function explain(app: Application, method: string, rawPath: string): Rout
     };
   }
 
+  const doublePrefixHit = findDoublePrefixRoute(model.routes, upperMethod, path);
+  if (doublePrefixHit !== undefined) {
+    return {
+      schema: 'nextrush.explain.v1',
+      method: upperMethod,
+      path,
+      matched: false,
+      state: 'inferred',
+      reason: 'DOUBLE_PREFIX_SUSPECT',
+      candidates: [`${doublePrefixHit.method} ${doublePrefixHit.path}`],
+      fix: `Remove the duplicated path prefix: route is registered as "${doublePrefixHit.path}" (mountPrefix "${doublePrefixHit.mountPrefix ?? ''}").`,
+    };
+  }
+
+  const suffixMatches = model.routes.filter(
+    (r) =>
+      (r.method === upperMethod || r.method === '*') &&
+      path !== '/' &&
+      r.path.endsWith(path) &&
+      r.path.length > path.length,
+  );
+  if (suffixMatches.length > 0 && suffixMatches[0]) {
+    return {
+      schema: 'nextrush.explain.v1',
+      method: upperMethod,
+      path,
+      matched: false,
+      state: 'inferred',
+      reason: 'PREFIX_NOT_MOUNTED',
+      candidates: suffixMatches.map((r) => `${r.method} ${r.path}`),
+      fix: `Include the mount/router prefix: "${suffixMatches[0].path}".`,
+    };
+  }
+
   return {
     schema: 'nextrush.explain.v1',
     method: upperMethod,
@@ -272,6 +306,46 @@ export function explain(app: Application, method: string, rawPath: string): Rout
     candidates,
     fix: `Register a handler for ${upperMethod} ${path} or verify the route prefix.`,
   };
+}
+
+function findDoublePrefixRoute(
+  routes: ApplicationModel['routes'],
+  upperMethod: string,
+  path: string,
+): ApplicationModel['routes'][number] | undefined {
+  for (const r of routes) {
+    if (r.method !== upperMethod && r.method !== '*') continue;
+    if (
+      r.mountPrefix &&
+      r.mountPrefix !== '/' &&
+      (path === r.mountPrefix || path.startsWith(`${r.mountPrefix}/`))
+    ) {
+      const doubled = `${r.mountPrefix}${path}`;
+      if (matchPattern(r.path, doubled) !== null) {
+        return r;
+      }
+    }
+  }
+  const segments = path.split('/').filter(Boolean);
+  for (let w = 1; w <= Math.floor(segments.length / 2); w++) {
+    for (let i = 0; i + 2 * w <= segments.length; i++) {
+      let repeated = true;
+      for (let k = 0; k < w; k++) {
+        if (segments[i + k] !== segments[i + w + k]) {
+          repeated = false;
+          break;
+        }
+      }
+      if (repeated) {
+        const collapsed = '/' + [...segments.slice(0, i), ...segments.slice(i + w)].join('/');
+        const hit = routes.find(
+          (r) => (r.method === upperMethod || r.method === '*') && matchPattern(r.path, collapsed) !== null,
+        );
+        if (hit !== undefined) return hit;
+      }
+    }
+  }
+  return undefined;
 }
 
 export function context(app: Application, opts?: ContextOptions): AgentContextReport {

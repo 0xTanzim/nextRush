@@ -82,6 +82,10 @@ export function dispatchMatchedRoute(
   method: HttpMethod,
   hasOuterNext: boolean
 ): Promise<void> {
+  if (ctx.status === 404 && (ctx as { _routeMiss404?: boolean })._routeMiss404 === true) {
+    ctx.status = 200;
+    (ctx as { _routeMiss404?: boolean })._routeMiss404 = false;
+  }
   const dispatchRoute = notifyRouteMatched(ctx, entry, method);
   if (dispatchRoute !== undefined) {
     return dispatchRoute(ctx, entry, invokeRouteEntry, invokeRouteHandler, hasOuterNext);
