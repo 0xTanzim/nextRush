@@ -21,7 +21,6 @@
   "files": [
     "bin",
     "dist",
-    "src",
     "README.md",
     "agent-manifest.json"
   ],
