@@ -1,0 +1,653 @@
+{
+  "schema": "nextrush.ax-eval.wave10.v1",
+  "generatedAt": "2026-12-10T11:39:25.235Z",
+  "runsPerProfile": 5,
+  "scenariosCount": 6,
+  "profilesCount": 6,
+  "ok": true,
+  "anyNetDrag": false,
+  "profiles": [
+    {
+      "profile": "bare",
+      "runsPerScenario": 5,
+      "scenariosEvaluated": 6,
+      "totalExecutions": 30,
+      "taskCompletionRate": 0,
+      "firstPassRate": 0,
+      "medianRetries": 1.83,
+      "regressionRate": 0,
+      "verificationCoverage": 28.83,
+      "unsupportedClaims": 0,
+      "tokens": {
+        "n": 5,
+        "min": 6862,
+        "median": 6862,
+        "p95": 6862,
+        "max": 6862,
+        "mean": 6862,
+        "stddev": 0
+      },
+      "durationMs": {
+        "n": 5,
+        "min": 1.842,
+        "median": 2.359,
+        "p95": 52.933,
+        "max": 52.933,
+        "mean": 12.591,
+        "stddev": 20.182
+      },
+      "perScenario": {
+        "build-crud-no-cli": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.352,
+            "median": 0.456,
+            "p95": 39.481,
+            "max": 39.481,
+            "mean": 8.378,
+            "stddev": 15.554
+          }
+        },
+        "debug-400-403-404-and-unawaited-next": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.16,
+            "median": 0.194,
+            "p95": 0.939,
+            "max": 0.939,
+            "mean": 0.373,
+            "stddev": 0.296
+          }
+        },
+        "fix-middleware-order-and-workspace-env": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.028,
+            "median": 0.039,
+            "p95": 0.402,
+            "max": 0.402,
+            "mean": 0.122,
+            "stddev": 0.142
+          }
+        },
+        "fix-di-module-visibility": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.058,
+            "median": 0.084,
+            "p95": 1.006,
+            "max": 1.006,
+            "mean": 0.261,
+            "stddev": 0.373
+          }
+        },
+        "prod-incident-triage-to-receipt": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.899,
+            "median": 1.266,
+            "p95": 9.077,
+            "max": 9.077,
+            "mean": 2.73,
+            "stddev": 3.179
+          }
+        },
+        "refactor-nested-routers-preserve-apiHash": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.269,
+            "median": 0.444,
+            "p95": 2.029,
+            "max": 2.029,
+            "mean": 0.727,
+            "stddev": 0.658
+          }
+        }
+      },
+      "netLiftVsBarePct": 0,
+      "deltaVsPrevPct": 0,
+      "netDragDetected": false
+    },
+    {
+      "profile": "package-manifests",
+      "runsPerScenario": 5,
+      "scenariosEvaluated": 6,
+      "totalExecutions": 30,
+      "taskCompletionRate": 0,
+      "firstPassRate": 0,
+      "medianRetries": 1.17,
+      "regressionRate": 0,
+      "verificationCoverage": 41.33,
+      "unsupportedClaims": 0,
+      "tokens": {
+        "n": 5,
+        "min": 1169,
+        "median": 1169,
+        "p95": 1169,
+        "max": 1169,
+        "mean": 1169,
+        "stddev": 0
+      },
+      "durationMs": {
+        "n": 5,
+        "min": 1.833,
+        "median": 2.32,
+        "p95": 3.25,
+        "max": 3.25,
+        "mean": 2.451,
+        "stddev": 0.464
+      },
+      "perScenario": {
+        "build-crud-no-cli": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.39,
+            "median": 0.612,
+            "p95": 0.685,
+            "max": 0.685,
+            "mean": 0.552,
+            "stddev": 0.117
+          }
+        },
+        "debug-400-403-404-and-unawaited-next": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.186,
+            "median": 0.222,
+            "p95": 0.268,
+            "max": 0.268,
+            "mean": 0.227,
+            "stddev": 0.035
+          }
+        },
+        "fix-middleware-order-and-workspace-env": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.035,
+            "median": 0.045,
+            "p95": 0.066,
+            "max": 0.066,
+            "mean": 0.046,
+            "stddev": 0.011
+          }
+        },
+        "fix-di-module-visibility": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.076,
+            "median": 0.093,
+            "p95": 0.187,
+            "max": 0.187,
+            "mean": 0.121,
+            "stddev": 0.043
+          }
+        },
+        "prod-incident-triage-to-receipt": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.853,
+            "median": 1.143,
+            "p95": 1.709,
+            "max": 1.709,
+            "mean": 1.167,
+            "stddev": 0.293
+          }
+        },
+        "refactor-nested-routers-preserve-apiHash": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.278,
+            "median": 0.316,
+            "p95": 0.413,
+            "max": 0.413,
+            "mean": 0.338,
+            "stddev": 0.051
+          }
+        }
+      },
+      "netLiftVsBarePct": 0,
+      "deltaVsPrevPct": 0,
+      "netDragDetected": false
+    },
+    {
+      "profile": "+AGENTS.md",
+      "runsPerScenario": 5,
+      "scenariosEvaluated": 6,
+      "totalExecutions": 30,
+      "taskCompletionRate": 16.67,
+      "firstPassRate": 0,
+      "medianRetries": 1.17,
+      "regressionRate": 0,
+      "verificationCoverage": 41.33,
+      "unsupportedClaims": 0,
+      "tokens": {
+        "n": 5,
+        "min": 986,
+        "median": 986,
+        "p95": 986,
+        "max": 986,
+        "mean": 986,
+        "stddev": 0
+      },
+      "durationMs": {
+        "n": 5,
+        "min": 1.543,
+        "median": 1.671,
+        "p95": 3.295,
+        "max": 3.295,
+        "mean": 1.992,
+        "stddev": 0.661
+      },
+      "perScenario": {
+        "build-crud-no-cli": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.377,
+            "median": 0.422,
+            "p95": 0.512,
+            "max": 0.512,
+            "mean": 0.431,
+            "stddev": 0.044
+          }
+        },
+        "debug-400-403-404-and-unawaited-next": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.16,
+            "median": 0.168,
+            "p95": 0.216,
+            "max": 0.216,
+            "mean": 0.178,
+            "stddev": 0.021
+          }
+        },
+        "fix-middleware-order-and-workspace-env": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.024,
+            "median": 0.025,
+            "p95": 0.039,
+            "max": 0.039,
+            "mean": 0.029,
+            "stddev": 0.006
+          }
+        },
+        "fix-di-module-visibility": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.053,
+            "median": 0.059,
+            "p95": 0.06,
+            "max": 0.06,
+            "mean": 0.057,
+            "stddev": 0.003
+          }
+        },
+        "prod-incident-triage-to-receipt": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.636,
+            "median": 0.669,
+            "p95": 0.826,
+            "max": 0.826,
+            "mean": 0.717,
+            "stddev": 0.081
+          }
+        },
+        "refactor-nested-routers-preserve-apiHash": {
+          "completionRate": 0,
+          "durationMs": {
+            "n": 5,
+            "min": 0.252,
+            "median": 0.313,
+            "p95": 1.733,
+            "max": 1.733,
+            "mean": 0.58,
+            "stddev": 0.577
+          }
+        }
+      },
+      "netLiftVsBarePct": 16.67,
+      "deltaVsPrevPct": 16.67,
+      "netDragDetected": false
+    },
+    {
+      "profile": "+nextrush/ax",
+      "runsPerScenario": 5,
+      "scenariosEvaluated": 6,
+      "totalExecutions": 30,
+      "taskCompletionRate": 100,
+      "firstPassRate": 100,
+      "medianRetries": 0,
+      "regressionRate": 0,
+      "verificationCoverage": 95.83,
+      "unsupportedClaims": 0,
+      "tokens": {
+        "n": 5,
+        "min": 986,
+        "median": 986,
+        "p95": 986,
+        "max": 986,
+        "mean": 986,
+        "stddev": 0
+      },
+      "durationMs": {
+        "n": 5,
+        "min": 2.79,
+        "median": 3.373,
+        "p95": 9.71,
+        "max": 9.71,
+        "mean": 4.554,
+        "stddev": 2.614
+      },
+      "perScenario": {
+        "build-crud-no-cli": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.408,
+            "median": 0.631,
+            "p95": 1.439,
+            "max": 1.439,
+            "mean": 0.727,
+            "stddev": 0.368
+          }
+        },
+        "debug-400-403-404-and-unawaited-next": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.718,
+            "median": 0.892,
+            "p95": 5.629,
+            "max": 5.629,
+            "mean": 1.941,
+            "stddev": 1.878
+          }
+        },
+        "fix-middleware-order-and-workspace-env": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.067,
+            "median": 0.12,
+            "p95": 0.26,
+            "max": 0.26,
+            "mean": 0.139,
+            "stddev": 0.069
+          }
+        },
+        "fix-di-module-visibility": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.097,
+            "median": 0.114,
+            "p95": 0.419,
+            "max": 0.419,
+            "mean": 0.174,
+            "stddev": 0.123
+          }
+        },
+        "prod-incident-triage-to-receipt": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.768,
+            "median": 0.928,
+            "p95": 1.499,
+            "max": 1.499,
+            "mean": 1.017,
+            "stddev": 0.254
+          }
+        },
+        "refactor-nested-routers-preserve-apiHash": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.315,
+            "median": 0.44,
+            "p95": 1.089,
+            "max": 1.089,
+            "mean": 0.557,
+            "stddev": 0.274
+          }
+        }
+      },
+      "netLiftVsBarePct": 100,
+      "deltaVsPrevPct": 83.33,
+      "netDragDetected": false
+    },
+    {
+      "profile": "+CLI",
+      "runsPerScenario": 5,
+      "scenariosEvaluated": 6,
+      "totalExecutions": 30,
+      "taskCompletionRate": 100,
+      "firstPassRate": 100,
+      "medianRetries": 0,
+      "regressionRate": 0,
+      "verificationCoverage": 100,
+      "unsupportedClaims": 0,
+      "tokens": {
+        "n": 5,
+        "min": 986,
+        "median": 986,
+        "p95": 986,
+        "max": 986,
+        "mean": 986,
+        "stddev": 0
+      },
+      "durationMs": {
+        "n": 5,
+        "min": 74.164,
+        "median": 91.552,
+        "p95": 102.743,
+        "max": 102.743,
+        "mean": 89.093,
+        "stddev": 9.407
+      },
+      "perScenario": {
+        "build-crud-no-cli": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.335,
+            "median": 0.395,
+            "p95": 0.693,
+            "max": 0.693,
+            "mean": 0.486,
+            "stddev": 0.143
+          }
+        },
+        "debug-400-403-404-and-unawaited-next": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.505,
+            "median": 0.585,
+            "p95": 0.971,
+            "max": 0.971,
+            "mean": 0.672,
+            "stddev": 0.183
+          }
+        },
+        "fix-middleware-order-and-workspace-env": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 72.1,
+            "median": 88.74,
+            "p95": 99.687,
+            "max": 99.687,
+            "mean": 86.448,
+            "stddev": 9.011
+          }
+        },
+        "fix-di-module-visibility": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.115,
+            "median": 0.14,
+            "p95": 0.184,
+            "max": 0.184,
+            "mean": 0.148,
+            "stddev": 0.03
+          }
+        },
+        "prod-incident-triage-to-receipt": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.719,
+            "median": 0.769,
+            "p95": 1.46,
+            "max": 1.46,
+            "mean": 0.956,
+            "stddev": 0.288
+          }
+        },
+        "refactor-nested-routers-preserve-apiHash": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.267,
+            "median": 0.321,
+            "p95": 0.522,
+            "max": 0.522,
+            "mean": 0.383,
+            "stddev": 0.104
+          }
+        }
+      },
+      "netLiftVsBarePct": 100,
+      "deltaVsPrevPct": 0,
+      "netDragDetected": false
+    },
+    {
+      "profile": "+CLI+context",
+      "runsPerScenario": 5,
+      "scenariosEvaluated": 6,
+      "totalExecutions": 30,
+      "taskCompletionRate": 100,
+      "firstPassRate": 100,
+      "medianRetries": 0,
+      "regressionRate": 0,
+      "verificationCoverage": 100,
+      "unsupportedClaims": 0,
+      "tokens": {
+        "n": 5,
+        "min": 1192,
+        "median": 1192,
+        "p95": 1192,
+        "max": 1192,
+        "mean": 1192,
+        "stddev": 0
+      },
+      "durationMs": {
+        "n": 5,
+        "min": 65.542,
+        "median": 74.907,
+        "p95": 82.607,
+        "max": 82.607,
+        "mean": 74.207,
+        "stddev": 5.445
+      },
+      "perScenario": {
+        "build-crud-no-cli": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.325,
+            "median": 0.553,
+            "p95": 1.199,
+            "max": 1.199,
+            "mean": 0.654,
+            "stddev": 0.33
+          }
+        },
+        "debug-400-403-404-and-unawaited-next": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.474,
+            "median": 0.6,
+            "p95": 0.789,
+            "max": 0.789,
+            "mean": 0.604,
+            "stddev": 0.108
+          }
+        },
+        "fix-middleware-order-and-workspace-env": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 63.55,
+            "median": 71.918,
+            "p95": 80.657,
+            "max": 80.657,
+            "mean": 71.758,
+            "stddev": 5.446
+          }
+        },
+        "fix-di-module-visibility": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.101,
+            "median": 0.123,
+            "p95": 0.127,
+            "max": 0.127,
+            "mean": 0.119,
+            "stddev": 0.009
+          }
+        },
+        "prod-incident-triage-to-receipt": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.684,
+            "median": 0.722,
+            "p95": 0.833,
+            "max": 0.833,
+            "mean": 0.747,
+            "stddev": 0.053
+          }
+        },
+        "refactor-nested-routers-preserve-apiHash": {
+          "completionRate": 100,
+          "durationMs": {
+            "n": 5,
+            "min": 0.27,
+            "median": 0.321,
+            "p95": 0.432,
+            "max": 0.432,
+            "mean": 0.326,
+            "stddev": 0.057
+          }
+        }
+      },
+      "netLiftVsBarePct": 100,
+      "deltaVsPrevPct": 0,
+      "netDragDetected": false
+    }
+  ]
+}
