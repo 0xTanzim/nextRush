@@ -15,6 +15,10 @@ export async function inspectEntry(args: AxArgs, cwd: string): Promise<AxOutcome
   if (isCliError(target)) {
     return target.code === 'NR_ENTRY_NOT_APPLICATION' ? inspectModuleEntry(absEntry, args) : fail('inspect', target);
   }
+  if (target.origin === 'module' || target.origin === 'registered') {
+    await target.dispose();
+    return inspectModuleEntry(absEntry, args);
+  }
   try {
     return await projectEntry('inspect', target, args);
   } finally {

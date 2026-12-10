@@ -12,7 +12,7 @@ interface ShutdownCapable {
 export interface BootstrappedModule {
   readonly app: unknown;
   readonly registered: unknown;
-  readonly shutdown: () => Promise<void>;
+  readonly shutdown: () => Promise<unknown>;
 }
 
 async function createBootstrapApp(absPath: string): Promise<unknown> {
@@ -43,9 +43,9 @@ export async function bootstrapModuleClass(absPath: string, candidate: unknown):
   return {
     app,
     registered,
-    shutdown: async () => {
+    shutdown: () => {
       const capable = registered as ShutdownCapable;
-      await capable.shutdown?.();
+      return capable.shutdown?.() ?? Promise.resolve(undefined);
     },
   };
 }

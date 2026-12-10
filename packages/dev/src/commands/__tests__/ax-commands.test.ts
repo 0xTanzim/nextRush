@@ -50,6 +50,30 @@ export class AppModule {}
 Module({ providers: [HealthService], controllers: [HealthController] })(AppModule);
 `;
 
+function moduleDeclarations(): string {
+  return MODULE_APP.replace('export class AppModule {}', 'class AppModule {}');
+}
+
+function registeredOnlyEntry(): string {
+  return `import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
+import { registerModuleAsync } from '@nextrush/class';
+${moduleDeclarations()}
+const app = createApp({ router: createRouter() });
+export const registered = await registerModuleAsync(app, AppModule);
+`;
+}
+
+function directAppEntry(): string {
+  return `import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
+import { registerModuleAsync } from '@nextrush/class';
+${moduleDeclarations()}
+export const app = createApp({ router: createRouter() });
+await registerModuleAsync(app, AppModule);
+`;
+}
+
 interface Envelope {
   readonly schema: string;
   readonly ok: boolean;
@@ -149,7 +173,7 @@ await serve(app, { port: 8080 });
       symlinkSync(resolve(process.cwd(), '../class'), join(dir, 'node_modules', '@nextrush', 'class'));
     });
 
-    it('projects the bootstrapped module app into a nextrush.model.v1 envelope', async () => {
+    it('keeps the legacy module-graph payload for inspect on a @Module entry', async () => {
       writeFileSync(join(dir, 'src', 'index.ts'), MODULE_APP);
 
       const result = await runAxCommand('inspect', [], dir);
@@ -157,8 +181,8 @@ await serve(app, { port: 8080 });
       expect(result.exitCode).toBe(0);
       const parsed = parse(result.text);
       expect(parsed).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command: 'inspect' });
-      expect(parsed.data).toMatchObject({ schema: 'nextrush.model.v1' });
-      expect(JSON.stringify(parsed.data)).toContain('/health');
+      expect(parsed.data?.modules).toEqual([expect.objectContaining({ name: 'AppModule' })]);
+      expect(parsed.data?.routes).toEqual([expect.objectContaining({ method: 'GET' })]);
     });
 
     it('keeps stdout valid JSON when the entry logs during import', async () => {
@@ -263,6 +287,95 @@ export async function app() {
       expect(result.exitCode).toBe(1);
       expect(parse(result.text).error).toMatchObject({ code: 'NR_ENTRY_LOAD_FAILED', status: 500 });
       expect(result.text).toContain('factory exploded');
+    });
+
+    it('projects a registered-only entry through the AX commands via the app it was registered on', async () => {
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        `import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
+import { registerModuleAsync } from '@nextrush/class';
+${MODULE_APP.replace('export class AppModule {}', 'class AppModule {}')}
+const app = createApp({ router: createRouter() });
+export const registered = await registerModuleAsync(app, AppModule);
+`,
+      );
+
+      const tree = parse((await runAxCommand('tree', [], dir)).text);
+      const routes = parse((await runAxCommand('routes', [], dir)).text);
+
+      expect(tree).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command: 'tree' });
+      expect(JSON.stringify(tree.data)).toContain('/health');
+      expect(routes).toMatchObject({ ok: true, command: 'routes' });
+      expect(JSON.stringify(routes.data)).toContain('/health');
+    });
+
+    it('runs every applicable AX command on a registered-only entry', async () => {
+      writeFileSync(join(dir, 'src', 'index.ts'), registeredOnlyEntry());
+
+      for (const command of ['tree', 'routes', 'middleware', 'doctor', 'context', 'snapshot']) {
+        const parsed = parse((await runAxCommand(command, [], dir)).text);
+        expect(parsed).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command });
+      }
+      const explain = parse((await runAxCommand('explain', ['GET /health'], dir)).text);
+      expect(explain).toMatchObject({ ok: true, command: 'explain' });
+      const request = parse((await runAxCommand('request', ['/health'], dir)).text);
+      expect(request.data).toMatchObject({ schema: 'nextrush.trace.v1', status: 200, body: { ok: true } });
+    });
+
+    it('produces the same topology for a registered-only entry and a direct app export', async () => {
+      writeFileSync(join(dir, 'src', 'index.ts'), registeredOnlyEntry());
+      const registeredTree = parse((await runAxCommand('tree', [], dir)).text).data;
+
+      writeFileSync(join(dir, 'src', 'index.ts'), directAppEntry());
+      const directTree = parse((await runAxCommand('tree', [], dir)).text).data;
+
+      expect(registeredTree).toBeDefined();
+      expect(registeredTree).toEqual(directTree);
+    });
+
+    it('shuts down the registered application it was given when the target is disposed', async () => {
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        registeredOnlyEntry().replace(
+          'check() { return { ok: true }; }',
+          "check() { return { ok: true }; }\n  onShutdown() { globalThis.__axRegisteredShutdowns = (globalThis.__axRegisteredShutdowns ?? 0) + 1; }",
+        ),
+      );
+      Reflect.deleteProperty(globalThis, '__axRegisteredShutdowns');
+      const { loadAxTarget, isCliError } = await import('../ax-target.js');
+
+      const target = await loadAxTarget('src/index.ts', dir);
+      if (isCliError(target)) throw new Error(target.message);
+      expect(target.origin).toBe('registered');
+
+      await target.dispose();
+
+      expect(Reflect.get(globalThis, '__axRegisteredShutdowns')).toBe(1);
+    });
+
+    it('reports shutdown failures of a bootstrapped module to stderr instead of dropping them', async () => {
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        MODULE_APP.replace(
+          'check() { return { ok: true }; }',
+          "check() { return { ok: true }; }\n  onShutdown() { throw new Error('db pool refused to close'); }",
+        ),
+      );
+      const { loadAxTarget, isCliError } = await import('../ax-target.js');
+      const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+      try {
+        const target = await loadAxTarget('src/index.ts', dir);
+        if (isCliError(target)) throw new Error(target.message);
+
+        await target.dispose();
+
+        const written = stderrSpy.mock.calls.map((call) => String(call[0])).join('');
+        expect(written).toContain('shutdown error: db pool refused to close');
+      } finally {
+        stderrSpy.mockRestore();
+      }
     });
 
     it('never constructs a non-module class export while searching for an app', async () => {
@@ -387,7 +500,9 @@ await listen(app, ${String(port)});
 
       expect(result.exitCode).toBe(0);
       expect(result.text).not.toContain('nextrush.cli.v1');
-      expect(() => JSON.parse(result.text)).toThrow();
+      expect(() => {
+        JSON.parse(result.text);
+      }).toThrow();
       expect(result.text).toContain('/health');
     });
 

@@ -25,9 +25,12 @@ export interface CoreAx {
   readonly CAPABILITIES: unknown;
 }
 
+export type ApplicationOrigin = 'application' | 'registered' | 'module' | 'factory';
+
 export interface AxTarget {
   readonly absEntry: string;
   readonly app: unknown;
+  readonly origin: ApplicationOrigin;
   readonly ax: CoreAx;
   readonly loaded: LoadedAppEntry;
   readonly dispose: () => Promise<void>;
@@ -35,10 +38,29 @@ export interface AxTarget {
 
 interface ResolvedApplication {
   readonly app: unknown;
-  readonly dispose: () => Promise<void>;
+  readonly origin: ApplicationOrigin;
+  readonly dispose: () => Promise<unknown>;
+}
+
+interface RegisteredLike {
+  readonly application: unknown;
+  readonly shutdown: () => Promise<unknown>;
 }
 
 const noop = (): Promise<void> => Promise.resolve();
+
+function isRegisteredApplication(value: unknown): value is RegisteredLike {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'application' in value &&
+    'graph' in value &&
+    'compiled' in value &&
+    'shutdown' in value &&
+    typeof value.shutdown === 'function' &&
+    isCoreApplication(value.application)
+  );
+}
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null;
@@ -86,26 +108,40 @@ function isZeroArgFactory(value: unknown): value is () => unknown {
 
 async function resolveApplication(absEntry: string, loaded: LoadedAppEntry): Promise<ResolvedApplication | undefined> {
   const direct = pickDirectApplication(loaded);
-  if (direct !== undefined) return { app: direct, dispose: noop };
+  if (direct !== undefined) return { app: direct, origin: 'application', dispose: noop };
+
+  for (const candidate of Object.values(loaded.exports)) {
+    if (isRegisteredApplication(candidate)) {
+      return { app: candidate.application, origin: 'registered', dispose: () => candidate.shutdown() };
+    }
+  }
 
   for (const candidate of Object.values(loaded.exports)) {
     if (!isClassConstructor(candidate)) continue;
     const booted = await bootstrapModuleClass(absEntry, candidate);
-    if (booted !== undefined) return { app: booted.app, dispose: booted.shutdown };
+    if (booted !== undefined) return { app: booted.app, origin: 'module', dispose: booted.shutdown };
   }
 
   for (const candidate of [loaded.exports.default, loaded.exports.app]) {
     if (!isZeroArgFactory(candidate)) continue;
     const made: unknown = await candidate();
-    if (isCoreApplication(made)) return { app: made, dispose: noop };
+    if (isCoreApplication(made)) return { app: made, origin: 'factory', dispose: noop };
   }
   return undefined;
 }
 
-async function disposeCaptured(dispose: () => Promise<void>): Promise<void> {
-  const { lines } = await captureStdoutLines(dispose);
+function shutdownErrorMessages(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((err: unknown) => toErrorEnvelope(err).message);
+}
+
+async function disposeCaptured(dispose: () => Promise<unknown>): Promise<void> {
+  const { value, lines } = await captureStdoutLines(dispose);
   for (const line of lines) {
     process.stderr.write(`${line}\n`);
+  }
+  for (const message of shutdownErrorMessages(value)) {
+    process.stderr.write(`shutdown error: ${message}\n`);
   }
 }
 
@@ -179,7 +215,7 @@ export async function loadAxTarget(entry: string, cwd: string): Promise<AxTarget
   if (resolved === undefined) {
     return cliError('NR_ENTRY_NOT_APPLICATION', `Entry "${entry}" does not export an Application`, {
       status: 422,
-      fix: 'Export a functional app (`export const app = createApp()`), a @Module class, or a zero-arg factory returning an app. Registered applications (registerModuleAsync results) support `inspect` only.',
+      fix: 'Export a functional app (`export const app = createApp()`), a @Module class, or a zero-arg factory returning an app.',
     });
   }
 
@@ -191,6 +227,7 @@ export async function loadAxTarget(entry: string, cwd: string): Promise<AxTarget
   return {
     absEntry,
     app: resolved.app,
+    origin: resolved.origin,
     ax,
     loaded: { ...loaded, logs: [...loaded.logs, ...bootstrap.lines] },
     dispose: () => disposeCaptured(resolved.dispose),
