@@ -13,7 +13,6 @@ export function generateFull(options: ProjectOptions): FileMap {
   files.set('src/modules/hello/hello.service.ts', generateHelloService());
   files.set('src/modules/hello/__tests__/hello.service.test.ts', generateHelloServiceTest());
   files.set('src/routes/health.ts', generateHealthRoute());
-  files.set('src/middleware/error-handler.ts', generateErrorHandler());
 
   return files;
 }
@@ -24,7 +23,7 @@ function generateApp(options: ProjectOptions): string {
 
   const lines: string[] = [];
 
-  lines.push(...getAppImports());
+  lines.push(...getAppImports(['errorHandler']));
   lines.push("import { registerModule } from 'nextrush/class';");
   lines.push("import { AppModule } from './app.module.js';");
 
@@ -32,14 +31,14 @@ function generateApp(options: ProjectOptions): string {
     lines.push(middlewareImports);
   }
 
-  lines.push("import { errorHandler } from './middleware/error-handler.js';");
+  lines.push("import { config } from './config/index.js';");
   lines.push("import { healthRouter } from './routes/health.js';");
   lines.push('');
   lines.push('const router = createRouter();');
   lines.push('export const app = createApp({ router });');
   lines.push('');
   lines.push('// Error handling (first middleware — catches all downstream errors)');
-  lines.push('app.use(errorHandler());');
+  lines.push("app.use(errorHandler({ includeStack: config.nodeEnv !== 'production' }));");
   lines.push('');
 
   if (middlewareSetup) {
@@ -157,28 +156,5 @@ describe('HelloService', () => {
     expect(service.greetByName('Ada')).toEqual({ message: 'Hello, Ada!' });
   });
 });
-`;
-}
-
-function generateErrorHandler(): string {
-  return `import { HttpError, type Middleware } from 'nextrush';
-
-export function errorHandler(): Middleware {
-  return async (ctx, next) => {
-    try {
-      await next();
-    } catch (error: unknown) {
-      const statusCode = error instanceof HttpError ? error.status : 500;
-      const message =
-        error instanceof Error ? error.message : 'Internal Server Error';
-
-      ctx.status = statusCode;
-      ctx.json({
-        error: statusCode >= 500 ? 'Internal Server Error' : message,
-        statusCode,
-      });
-    }
-  };
-}
 `;
 }

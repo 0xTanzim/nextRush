@@ -308,19 +308,20 @@ controller, service, repository, and tests. The root `AppModule` composes them v
 
 ```text
 src/
+├── app.ts
 ├── index.ts
 ├── app.module.ts
+├── config/
+│   └── index.ts
 ├── routes/
 │   └── health.ts
-├── modules/
-│   └── hello/
-│       ├── hello.module.ts
-│       ├── hello.controller.ts
-│       ├── hello.service.ts
-│       └── __tests__/
-│           └── hello.service.test.ts
-└── middleware/
-    └── error-handler.ts
+└── modules/
+    └── hello/
+        ├── hello.module.ts
+        ├── hello.controller.ts
+        ├── hello.service.ts
+        └── __tests__/
+            └── hello.service.test.ts
 ```
 
 All three styles additionally get `tsconfig.json`, `package.json`, `src/env.d.ts`,

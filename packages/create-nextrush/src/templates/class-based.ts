@@ -27,7 +27,7 @@ function generateApp(options: ProjectOptions): string {
 
   const lines: string[] = [];
 
-  lines.push(...getAppImports());
+  lines.push(...getAppImports(['errorHandler']));
   lines.push("import { registerModule } from 'nextrush/class';");
   lines.push("import { AppModule } from './app.module.js';");
 
@@ -35,9 +35,13 @@ function generateApp(options: ProjectOptions): string {
     lines.push(middlewareImports);
   }
 
+  lines.push("import { config } from './config/index.js';");
   lines.push('');
   lines.push('const router = createRouter();');
   lines.push('export const app = createApp({ router });');
+  lines.push('');
+  lines.push('// Error handling (first middleware — catches all downstream errors)');
+  lines.push("app.use(errorHandler({ includeStack: config.nodeEnv !== 'production' }));");
   lines.push('');
 
   if (middlewareSetup) {

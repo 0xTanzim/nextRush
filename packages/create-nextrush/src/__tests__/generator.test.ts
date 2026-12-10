@@ -371,7 +371,7 @@ describe('generateProject', () => {
       expect(files.has('src/modules/hello/hello.controller.ts')).toBe(true);
       expect(files.has('src/modules/hello/hello.service.ts')).toBe(true);
       expect(files.has('src/routes/health.ts')).toBe(true);
-      expect(files.has('src/middleware/error-handler.ts')).toBe(true);
+      expect(files.has('src/middleware/error-handler.ts')).toBe(false);
     });
 
     it('uses serve with host instead of a bare listen', () => {
@@ -407,18 +407,12 @@ describe('generateProject', () => {
       expect(pkg.dependencies['@nextrush/class']).toBeDefined();
     });
 
-    it('error handler catches and returns JSON', () => {
+    it('uses built-in errorHandler with production stack redaction instead of a custom middleware file', () => {
       const files = generateProject(createOptions({ style: 'full' }));
-      const handler = files.get('src/middleware/error-handler.ts')!;
-      expect(handler).toContain('ctx.json');
-      expect(handler).toContain('await next()');
-      expect(handler).toContain('catch');
-    });
-
-    it('error handler maps status from HttpError', () => {
-      const files = generateProject(createOptions({ style: 'full' }));
-      const handler = files.get('src/middleware/error-handler.ts')!;
-      expect(handler).toContain('error instanceof HttpError ? error.status : 500');
+      const entry = files.get('src/app.ts')!;
+      expect(entry).toContain("import { createApp, createRouter, errorHandler } from 'nextrush';");
+      expect(entry).toContain("app.use(errorHandler({ includeStack: config.nodeEnv !== 'production' }));");
+      expect(files.has('src/middleware/error-handler.ts')).toBe(false);
     });
 
     it('entrypoint uses config-based serve with host', () => {
@@ -598,7 +592,7 @@ describe('generateProject', () => {
 
     it('full generates correct number of files', () => {
       const files = generateProject(createOptions({ style: 'full', middleware: 'minimal' }));
-      expect(files.size).toBe(18);
+      expect(files.size).toBe(17);
     });
 
     it('git flag does not affect file count', () => {
