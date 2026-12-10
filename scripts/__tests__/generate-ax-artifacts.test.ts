@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { ERROR_CATALOG } from '../../packages/errors/src/catalog.js';
-import { buildAgentSpec, errorPage, withFilesEntries, type AgentSpecBase } from '../generate-ax-artifacts.js';
+import {
+  buildAgentSpec,
+  buildErrorsCatalog,
+  errorPage,
+  withFilesEntries,
+  type AgentSpecBase,
+} from '../generate-ax-artifacts.js';
 
 const MULTILINE_PKG = `{
   "name": "@nextrush/sample",
@@ -143,5 +149,38 @@ describe('buildAgentSpec', () => {
         errorCount: 41,
       }),
     ).toThrow(/@nextrush\/removed/);
+  });
+});
+
+describe('buildErrorsCatalog', () => {
+  it('emits schema, entries, and sorted machine-readable deprecation migrations', () => {
+    const catalog = buildErrorsCatalog([
+      {
+        code: 'NOT_FOUND',
+        status: 404,
+        title: 'Not Found',
+        fix: 'Check route',
+        docs: 'https://nextrush.dev/docs/errors/NOT_FOUND',
+      },
+    ]);
+
+    expect(catalog.schema).toBe('nextrush.error-catalog.v1');
+    expect(catalog.count).toBe(1);
+    expect(catalog.entries).toHaveLength(1);
+    expect(catalog.migrations.length).toBeGreaterThanOrEqual(7);
+    expect(catalog.migrations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          package: '@nextrush/types',
+          symbol: 'ServerAddress.hostname',
+          replacement: 'ServerAddress.host',
+        }),
+        expect.objectContaining({
+          package: '@nextrush/adapter-edge',
+          symbol: 'createHandler',
+          replacement: 'createFetchHandler',
+        }),
+      ]),
+    );
   });
 });

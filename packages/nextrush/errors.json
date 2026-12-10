@@ -289,5 +289,49 @@
       "fix": "Server-side content negotiation is misconfigured; report to the service operator.",
       "docs": "https://nextrush.dev/docs/errors/VARIANT_ALSO_NEGOTIATES"
     }
+  ],
+  "migrations": [
+    {
+      "package": "@nextrush/adapter-deno",
+      "symbol": "DenoAdapterOptions.cert",
+      "replacement": "DenoAdapterOptions.tls.cert",
+      "note": "Use tls: { cert, key } instead."
+    },
+    {
+      "package": "@nextrush/adapter-deno",
+      "symbol": "DenoAdapterOptions.key",
+      "replacement": "DenoAdapterOptions.tls.key",
+      "note": "Use tls: { cert, key } instead."
+    },
+    {
+      "package": "@nextrush/adapter-edge",
+      "symbol": "createHandler",
+      "replacement": "createFetchHandler",
+      "note": "Use createFetchHandler directly."
+    },
+    {
+      "package": "@nextrush/middleware-helmet",
+      "symbol": "HelmetMiddleware",
+      "replacement": "Middleware (@nextrush/types)",
+      "note": "Use Middleware from @nextrush/types instead."
+    },
+    {
+      "package": "@nextrush/middleware-helmet",
+      "symbol": "Middleware",
+      "replacement": "Middleware (@nextrush/types)",
+      "note": "Use Middleware from @nextrush/types instead."
+    },
+    {
+      "package": "@nextrush/middleware-request-id",
+      "symbol": "Middleware",
+      "replacement": "Middleware (@nextrush/types)",
+      "note": "Use Middleware from @nextrush/types instead."
+    },
+    {
+      "package": "@nextrush/types",
+      "symbol": "ServerAddress.hostname",
+      "replacement": "ServerAddress.host",
+      "note": "Use ServerAddress.host instead."
+    }
   ]
 }

@@ -241,14 +241,71 @@ function sortedCatalogEntries(): ErrorCatalogEntry[] {
     });
 }
 
+export interface DeprecationMigration {
+  readonly package: string;
+  readonly symbol: string;
+  readonly replacement: string;
+  readonly note: string;
+}
+
+const DEPRECATION_MIGRATIONS: readonly DeprecationMigration[] = [
+  {
+    package: '@nextrush/adapter-deno',
+    symbol: 'DenoAdapterOptions.cert',
+    replacement: 'DenoAdapterOptions.tls.cert',
+    note: 'Use tls: { cert, key } instead.',
+  },
+  {
+    package: '@nextrush/adapter-deno',
+    symbol: 'DenoAdapterOptions.key',
+    replacement: 'DenoAdapterOptions.tls.key',
+    note: 'Use tls: { cert, key } instead.',
+  },
+  {
+    package: '@nextrush/adapter-edge',
+    symbol: 'createHandler',
+    replacement: 'createFetchHandler',
+    note: 'Use createFetchHandler directly.',
+  },
+  {
+    package: '@nextrush/middleware-helmet',
+    symbol: 'HelmetMiddleware',
+    replacement: 'Middleware (@nextrush/types)',
+    note: 'Use Middleware from @nextrush/types instead.',
+  },
+  {
+    package: '@nextrush/middleware-helmet',
+    symbol: 'Middleware',
+    replacement: 'Middleware (@nextrush/types)',
+    note: 'Use Middleware from @nextrush/types instead.',
+  },
+  {
+    package: '@nextrush/middleware-request-id',
+    symbol: 'Middleware',
+    replacement: 'Middleware (@nextrush/types)',
+    note: 'Use Middleware from @nextrush/types instead.',
+  },
+  {
+    package: '@nextrush/types',
+    symbol: 'ServerAddress.hostname',
+    replacement: 'ServerAddress.host',
+    note: 'Use ServerAddress.host instead.',
+  },
+];
+
+export function buildErrorsCatalog(entries: readonly ErrorCatalogEntry[]) {
+  return {
+    schema: ERROR_CATALOG_SCHEMA,
+    count: entries.length,
+    entries: entries.map(({ code, status, title, fix, docs }) => ({ code, status, title, fix, docs })),
+    migrations: DEPRECATION_MIGRATIONS,
+  };
+}
+
 function planErrorsJson(files: PlannedFile[], entries: readonly ErrorCatalogEntry[]): void {
   files.push({
     path: join(NEXTRUSH_DIR, 'errors.json'),
-    content: toJson({
-      schema: ERROR_CATALOG_SCHEMA,
-      count: entries.length,
-      entries: entries.map(({ code, status, title, fix, docs }) => ({ code, status, title, fix, docs })),
-    }),
+    content: toJson(buildErrorsCatalog(entries)),
   });
 }
 
