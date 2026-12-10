@@ -147,9 +147,11 @@ export function createPrefixMount(
 
 function assertValidPrefix(p: unknown, nonStringMsg: string): string {
   if (typeof p !== 'string') {
+    // ax-allow: web-spec
     throw new TypeError(`${nonStringMsg}, received ${p === null ? 'null' : typeof p}`);
   }
   if (p.length === 0) {
+    // ax-allow: web-spec
     throw new TypeError('Route path prefix must be a non-empty string');
   }
   return p;
@@ -161,6 +163,7 @@ export function mountRouterToStack(
   router: Routable
 ): Middleware | undefined {
   if (typeof (router as unknown as { routes?: unknown } | null | undefined)?.routes !== 'function') {
+    // ax-allow: web-spec
     throw new TypeError('app.route() requires a router with a routes() method');
   }
 

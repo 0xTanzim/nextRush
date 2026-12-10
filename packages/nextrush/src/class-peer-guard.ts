@@ -1,7 +1,9 @@
+import { describeThrown } from '@nextrush/errors';
+
 const MISSING_MODULE_PATTERN = /Cannot find (?:module|package) '(@nextrush\/class|@nextrush\/di)'/;
 
 export function describeMissingClassPeerError(err: unknown): string | null {
-  const message = err instanceof Error ? err.message : String(err);
+  const message = err instanceof Error ? err.message : describeThrown(err);
   if (!MISSING_MODULE_PATTERN.test(message)) {
     return null;
   }

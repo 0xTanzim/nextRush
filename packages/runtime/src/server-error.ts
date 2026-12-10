@@ -1,4 +1,4 @@
-import { NextRushError } from '@nextrush/errors';
+import { describeThrown, NextRushError } from '@nextrush/errors';
 
 export type ServerStartErrorCode =
   | 'EADDRINUSE'
@@ -59,7 +59,7 @@ export function normalizeStartupError(
     typeof error === 'object' && error !== null && 'code' in error
       ? String(error.code)
       : '';
-  const rawMsg = error instanceof Error ? error.message : String(error);
+  const rawMsg = error instanceof Error ? error.message : describeThrown(error);
   const haystack = `${code} ${rawMsg}`;
   const addr = `${host}:${String(port)}`;
   let errorCode: ServerStartErrorCode = 'UNKNOWN';

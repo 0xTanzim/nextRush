@@ -1,3 +1,5 @@
+import { NextRushError } from '@nextrush/errors';
+
 type TelemetryModule = typeof import('@nextrush/telemetry');
 
 let tel: TelemetryModule;
@@ -5,9 +7,9 @@ let tel: TelemetryModule;
 try {
   tel = await import('@nextrush/telemetry');
 } catch (err) {
-  throw new Error(
+  throw new NextRushError(
     '[OBSERVE_TELEMETRY_PEER_MISSING] `nextrush/observe` requires `@nextrush/telemetry`. Install it with `pnpm add @nextrush/telemetry`.',
-    { cause: err },
+    { code: 'OBSERVE_TELEMETRY_PEER_MISSING', status: 500, cause: err },
   );
 }
 

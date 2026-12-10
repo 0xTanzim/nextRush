@@ -246,6 +246,7 @@ function buildResponse(
   const status = record.status;
 
   if (status < 200) {
+    // ax-allow: web-spec
     throw new RangeError(`Cannot build Response with 1xx status ${String(status)}`);
   }
 

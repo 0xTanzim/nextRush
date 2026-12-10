@@ -125,10 +125,12 @@ export function composeTracedPipeline(
   observer: PipelineTraceObserver
 ): ComposedMiddleware {
   if (!Array.isArray(middleware)) {
+    // ax-allow: web-spec
     throw new TypeError('Middleware stack must be an array');
   }
   for (const fn of middleware) {
     if (typeof fn !== 'function') {
+      // ax-allow: web-spec
       throw new TypeError('Middleware must be a function');
     }
   }

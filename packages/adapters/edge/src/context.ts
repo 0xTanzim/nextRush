@@ -1,3 +1,4 @@
+import { NextRushError } from '@nextrush/errors';
 import {
   detectEdgeRuntime,
   detectPlatform,
@@ -44,10 +45,11 @@ export class EdgeContext<Env = unknown> extends WebContextBase {
     platform?: PlatformId
   ) {
     if (Array.isArray(proxy)) {
-      throw new Error(
+      throw new NextRushError(
         "proxy: ['<cidr>', ...] is not supported on the Edge adapter — there is no socket peer " +
           'address to validate the trusted-peer list against. Use `proxy: <hopCount>` instead ' +
-          '(e.g. `proxy: 1` for one trusted reverse proxy such as Cloudflare).'
+          '(e.g. `proxy: 1` for one trusted reverse proxy such as Cloudflare).',
+        { code: 'EDGE_PROXY_CIDR_UNSUPPORTED', status: 500 }
       );
     }
     const ip: string | (() => string) = proxy !== false ? () => getEdgeClientIp(request, proxy) : '';

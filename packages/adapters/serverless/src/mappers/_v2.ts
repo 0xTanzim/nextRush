@@ -1,3 +1,5 @@
+import { NextRushError } from '@nextrush/errors';
+
 export interface ApiGatewayV2Event {
   version?: string;
   rawPath?: string;
@@ -94,11 +96,12 @@ export function v2ToRequest(event: ApiGatewayV2Event): Request {
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the type says non-optional, but this reads an untrusted external event that can violate its own type at runtime (see the guard below).
   const rawMethod = event.requestContext?.http?.method;
   if (typeof rawMethod !== 'string') {
-    throw new Error(
+    throw new NextRushError(
       '[nextrush/serverless] Received an event with no requestContext.http.method — this mapper ' +
         'expects payload format 2.0 (AWS Lambda Function URL or API Gateway HTTP API). This usually ' +
         'means the event came from a different payload format (API Gateway v1, GCF, or Azure) or an ' +
-        'incomplete test fixture.'
+        'incomplete test fixture.',
+      { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
     );
   }
   const method =

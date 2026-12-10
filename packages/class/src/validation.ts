@@ -160,7 +160,7 @@ function assignCtxBody(ctx: RouteContext, nextBody: unknown): void {
         enumerable: true,
       });
     } catch {
-      // Non-configurable context: coerced body remains accessible via validated(ctx).body
+      return;
     }
   }
 }

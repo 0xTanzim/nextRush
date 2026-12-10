@@ -1,3 +1,4 @@
+import { toError } from '@nextrush/errors';
 import { RESOLVED_PROMISE } from '@nextrush/types';
 import type { ServerResponse } from 'node:http';
 
@@ -8,7 +9,7 @@ function createStreamAbortedError(): Error {
 }
 
 function toNodeError(err: unknown): Error {
-  return err instanceof Error ? err : new Error(String(err), { cause: err });
+  return toError(err);
 }
 
 function waitForDrainOrDisconnect(res: ServerResponse): Promise<void> {
@@ -108,6 +109,10 @@ export async function pumpWebStreamToRes(
   res: ServerResponse,
   reader: ReadableStreamDefaultReader<Uint8Array>
 ): Promise<void> {
+  if (res.destroyed || res.writableEnded) {
+    await reader.cancel().catch((): undefined => undefined);
+    return;
+  }
   const onClose = (): void => {
     void reader.cancel().catch((): undefined => undefined);
   };
@@ -123,6 +128,9 @@ export async function pumpWebStreamToRes(
         await waitForDrainOrDisconnect(res);
       }
     }
+  } catch (err) {
+    await reader.cancel().catch((): undefined => undefined);
+    throw err;
   } finally {
     res.off('close', onClose);
   }

@@ -181,7 +181,7 @@ function checkUsesRouteContext(
         if (tok === ROUTE_CONTEXT) return true;
       }
     } catch {
-      // Missing metadata error will be raised cleanly during container.compile().
+      continue;
     }
   }
   return false;

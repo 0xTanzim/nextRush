@@ -1,3 +1,4 @@
+import { toError } from '@nextrush/errors';
 import type { Context, Next } from '@nextrush/types';
 import { ExpressBridgeProtocolError, UnsupportedExpressApiError } from './errors';
 
@@ -10,10 +11,6 @@ export type ContinuationState =
 
 function isDev(): boolean {
   return process.env.NODE_ENV !== 'production';
-}
-
-function toError(err: unknown): Error {
-  return err instanceof Error ? err : new Error(String(err));
 }
 
 function warnOnce(message: string): void {

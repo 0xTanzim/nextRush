@@ -33,11 +33,13 @@ export function composePipeline(
   terminalLast: boolean
 ): ComposedMiddleware {
   if (!Array.isArray(middleware)) {
+    // ax-allow: web-spec
     throw new TypeError('Middleware stack must be an array');
   }
 
   for (const fn of middleware) {
     if (typeof fn !== 'function') {
+      // ax-allow: web-spec
       throw new TypeError('Middleware must be a function');
     }
   }
@@ -130,6 +132,7 @@ export function flattenMiddleware(arr: (Middleware | Middleware[])[]): Middlewar
   const flattened = arr.flat(10);
   for (const fn of flattened) {
     if (typeof fn !== 'function') {
+      // ax-allow: web-spec
       throw new TypeError(`Invalid middleware: expected function, got ${typeof fn}`);
     }
   }

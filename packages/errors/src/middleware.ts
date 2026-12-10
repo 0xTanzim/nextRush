@@ -60,6 +60,7 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
       validationErrorStatus < 400 ||
       validationErrorStatus > 499
     ) {
+      // ax-allow: web-spec
       throw new RangeError(
         `errorHandler(): validationErrorStatus must be an integer between 400 and 499. Received: ${String(validationErrorStatus)}.`
       );

@@ -80,4 +80,24 @@ describe('stream-pump listener cleanup', () => {
     expect(res.listenerCount('drain')).toBe(0);
     expect(res.listenerCount('error')).toBe(0);
   });
+
+  it('cancels the upstream reader immediately when the response is already destroyed before pumping', async () => {
+    const res = new MockServerResponse(false);
+    res.destroyed = true;
+    let canceled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull() {
+        return new Promise(() => {
+        });
+      },
+      cancel() {
+        canceled = true;
+      },
+    });
+
+    await pumpWebStreamToRes(res as unknown as ServerResponse, stream.getReader());
+
+    expect(canceled).toBe(true);
+    expect(res.listenerCount('close')).toBe(0);
+  });
 });

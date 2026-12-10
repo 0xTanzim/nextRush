@@ -1,3 +1,4 @@
+import { toError } from '@nextrush/errors';
 import {
   AbstractBodySource,
   BodyTooLargeError,
@@ -19,7 +20,7 @@ function rejectMapped(err: unknown, onReadError?: (err: unknown) => never): Erro
       err = mapped;
     }
   }
-  return err instanceof Error ? err : new Error(String(err), { cause: err });
+  return toError(err);
 }
 
 function chunkToBuffer(raw: unknown): Buffer {
@@ -27,6 +28,7 @@ function chunkToBuffer(raw: unknown): Buffer {
   if (typeof raw === 'string') return Buffer.from(raw, 'utf8');
   if (raw instanceof Uint8Array) return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
   if (raw instanceof ArrayBuffer) return Buffer.from(raw);
+  // ax-allow: web-spec
   throw new TypeError('Unexpected body chunk type');
 }
 

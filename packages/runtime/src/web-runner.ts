@@ -1,3 +1,4 @@
+import { toError } from '@nextrush/errors';
 import type { FetchContext, Logger } from '@nextrush/types';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } from '@nextrush/types';
 import { createBootGate, type BootableApp } from './boot-gate';
@@ -254,7 +255,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
   };
 
   function handleError(error: unknown, ctx: TCtx | undefined): Response | Promise<Response> {
-    const err = error instanceof Error ? error : new Error(String(error), { cause: error });
+    const err = toError(error);
     if (options.onError !== undefined && ctx !== undefined) {
       try {
         const result = options.onError(err, ctx);

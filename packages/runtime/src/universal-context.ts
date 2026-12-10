@@ -1,3 +1,4 @@
+import { NextRushError } from '@nextrush/errors';
 import type { PlatformId, ProxyTrust } from '@nextrush/types';
 import { getRuntimePlatform } from './detection';
 import { getClientIp, getEdgeClientIp } from './headers';
@@ -103,6 +104,7 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
   ) {
     const req = request as Partial<Request> | null | undefined;
     if (!req || typeof req.url !== 'string' || typeof req.method !== 'string') {
+      // ax-allow: web-spec
       throw new TypeError('Expected Request');
     }
     const proxy = options?.proxy ?? false;
@@ -147,9 +149,10 @@ export class UniversalWebContext<Env = unknown> extends WebContextBase {
     }
 
     if (ipMode === IP_MODE_EDGE_HEADERS && Array.isArray(proxy)) {
-      throw new Error(
+      throw new NextRushError(
         "proxy: ['<cidr>', ...] is not supported on edge runtimes without a socket peer address. " +
-          'Use proxy: <hopCount> instead (e.g. proxy: 1 for Cloudflare).'
+          'Use proxy: <hopCount> instead (e.g. proxy: 1 for Cloudflare).',
+        { code: 'EDGE_PROXY_CIDR_UNSUPPORTED', status: 500 }
       );
     }
 

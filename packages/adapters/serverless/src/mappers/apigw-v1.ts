@@ -1,3 +1,4 @@
+import { NextRushError } from '@nextrush/errors';
 import type { EventMapper } from '../types';
 import { base64ToBytes, collectResponseHeaders, readResponsePayload } from './_v2';
 
@@ -74,10 +75,11 @@ function buildQueryString(event: ApiGatewayV1Event): string {
 
 function toRequest(event: ApiGatewayV1Event): Request {
   if (typeof event.httpMethod !== 'string') {
-    throw new Error(
+    throw new NextRushError(
       '[nextrush/serverless] The apigw-v1 mapper received an event with no httpMethod. This usually ' +
         'means the event came from a different payload format (API Gateway v2, GCF, or Azure) or an ' +
-        'incomplete test fixture — pass a real API Gateway REST API (v1) event.'
+        'incomplete test fixture — pass a real API Gateway REST API (v1) event.',
+      { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
     );
   }
   const method =

@@ -34,6 +34,7 @@ export function assertResponseStatus(status: number, helper: string): void {
     status < MIN_STATUS ||
     status > MAX_STATUS
   ) {
+    // ax-allow: web-spec
     throw new RangeError(`ctx.${helper}() invalid status ${String(status)} (200-599)`);
   }
 }
@@ -47,6 +48,7 @@ export function applyResponseHeaders(
   const fields = Object.keys(headers);
   for (const field of fields) {
     if (isHeaderField(field, 'content-length', 0x63)) {
+      // ax-allow: web-spec
       throw new TypeError(`Cannot set ${field}: Content-Length is derived by framework`);
     }
   }
@@ -73,6 +75,7 @@ export function resolveResponseArgs(
     status = options.status;
     headers = options.headers;
   } else {
+    // ax-allow: web-spec
     throw new TypeError(`ctx.${helper}() expected status or options object`);
   }
   if (status === undefined) return { status: fallback, headers };

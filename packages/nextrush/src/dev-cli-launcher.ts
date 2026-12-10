@@ -1,3 +1,4 @@
+import { describeThrown, NextRushError } from '@nextrush/errors';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -33,7 +34,7 @@ export interface DevCliLauncherDeps {
 const MISSING_DEV_TOOLKIT_PATTERN = /Cannot find (?:module|package) ['"]@nextrush\/dev['"]/;
 
 export function isMissingDevToolkitError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
+  const message = err instanceof Error ? err.message : describeThrown(err);
   return MISSING_DEV_TOOLKIT_PATTERN.test(message);
 }
 
@@ -105,13 +106,19 @@ async function importDevCliModule(baseDir: string): Promise<DevCliModule> {
   try {
     manifestContents = await readFile(manifestPath, 'utf8');
   } catch {
-    throw new Error(`Cannot find package '@nextrush/dev' imported from ${baseDir}`);
+    throw new NextRushError(`Cannot find package '@nextrush/dev' imported from ${baseDir}`, {
+      code: 'DEV_TOOLKIT_NOT_FOUND',
+      status: 500,
+    });
   }
 
   const manifest = JSON.parse(manifestContents) as { exports?: { '.'?: { import?: string } } };
   const entryRelativePath = manifest.exports?.['.']?.import;
   if (!entryRelativePath) {
-    throw new Error(`@nextrush/dev's package.json at ${manifestPath} has no "exports['.'].import" entry`);
+    throw new NextRushError(
+      `@nextrush/dev's package.json at ${manifestPath} has no "exports['.'].import" entry`,
+      { code: 'DEV_TOOLKIT_INVALID_MANIFEST', status: 500 }
+    );
   }
 
   const packageDir = path.dirname(manifestPath);

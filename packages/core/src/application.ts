@@ -205,6 +205,7 @@ export class Application {
     this.assertConfigurable('use');
     for (const mw of middleware) {
       if (typeof mw !== 'function') {
+        // ax-allow: web-spec
         throw new TypeError('Middleware must be a function');
       }
     }
@@ -329,6 +330,7 @@ export class Application {
     this.assertConfigurable('extend');
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- defensive validation of external input
     if (!extension || typeof extension.setup !== 'function') {
+      // ax-allow: web-spec
       throw new TypeError('Extension must have a setup() method');
     }
     if (this.extensionNames.has(extension.name)) {

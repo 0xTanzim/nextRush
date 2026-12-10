@@ -72,6 +72,23 @@ function readDenoMemorySafe(getDeno: () => DenoGlobalLike | undefined): HeapStat
   }
 }
 
+function unavailableFromError(runtime: string, err: unknown): ProfileCaptureResult {
+  const errorCode =
+    typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string'
+      ? err.code
+      : undefined;
+  return {
+    supported: false,
+    reason: 'PROFILER_UNAVAILABLE',
+    runtime,
+    driver: 'none',
+    recommendation:
+      'Deno inspector session failed or lacked permissions. Run with --inspect or use watchdog() for Deno.memoryUsage().',
+    cause: err,
+    ...(errorCode !== undefined ? { errorCode } : {}),
+  };
+}
+
 export function createDenoV8Driver(runtime: string, deps: DenoV8DriverDeps = {}): ProfilerDriver {
   const getDeno = deps.getDeno ?? defaultGetDeno;
   const createSession = deps.createInspectorSession ?? defaultCreateInspectorSession;
@@ -89,7 +106,12 @@ export function createDenoV8Driver(runtime: string, deps: DenoV8DriverDeps = {})
       const samplingIntervalUs = options.samplingIntervalUs ?? 1000;
       const format = options.format ?? 'summary-json';
 
-      const session = await createSession();
+      let session: NodeInspectorSessionLike | undefined;
+      try {
+        session = await createSession();
+      } catch (err) {
+        return unavailableFromError(runtime, err);
+      }
       if (!session) {
         return {
           supported: false,
@@ -139,20 +161,7 @@ export function createDenoV8Driver(runtime: string, deps: DenoV8DriverDeps = {})
           ...(options.spanId ? { spanId: options.spanId } : {}),
         };
       } catch (err) {
-        const errorCode =
-          typeof err === 'object' && err !== null && 'code' in err && typeof (err).code === 'string'
-            ? (err as { code: string }).code
-            : undefined;
-        return {
-          supported: false,
-          reason: 'PROFILER_UNAVAILABLE',
-          runtime,
-          driver: 'none',
-          recommendation:
-            'Deno inspector session failed or lacked permissions. Run with --inspect or use watchdog() for Deno.memoryUsage().',
-          cause: err,
-          ...(errorCode !== undefined ? { errorCode } : {}),
-        };
+        return unavailableFromError(runtime, err);
       } finally {
         await session.post('Profiler.disable').catch(() => undefined);
         try {
