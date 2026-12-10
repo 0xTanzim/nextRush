@@ -4,7 +4,7 @@
 
 Defines NextRush's package-native, CLI-independent Agent Experience (AX) contract: per-package offline knowledge manifests (`agent-manifest.json`), optional tree-shakeable `./ax` introspection subpaths, the unified `nextrush.model.v1` Runtime Application Model with four independent hashes and epistemic certainty states, the `nextrush.error.v1` wire and dual-channel operator diagnostic envelopes, single-engine execution tracing, and deterministic `nextrush.receipt.v1` verification receipts.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Package-native standalone AX subpaths without CLI or meta-package
 Packages owning inspectable runtime state (`@nextrush/router`, `@nextrush/di`, `@nextrush/core`, and `nextrush`) SHALL expose optional tree-shakeable `./ax` subpaths (`@nextrush/router/ax`, `@nextrush/di/ax`, `@nextrush/core/ax`, `nextrush/ax`) with zero third-party runtime dependencies that execute without `@nextrush/dev` or `nextrush` installed, and add zero bytes to default `.` bundles when unimported.

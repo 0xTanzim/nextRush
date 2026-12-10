@@ -9,7 +9,9 @@ build cache, type-declaration emission, the cross-runtime loader-resolution stra
 toolchain's diagnostics and verification bar. This capability defines what the tooling guarantees a
 developer across Node, Bun, and Deno — observable behavior that must hold identically where a
 runtime supports it, and degrade with an actionable message where it does not.
+
 ## Requirements
+
 ### Requirement: Production build is correct and metadata-emitting on every supported runtime
 `nextrush build` SHALL, on each supported runtime (Node, Bun, Deno), transform every discovered
 TypeScript source file to a correct output file with decorator metadata emitted (so DI resolves at
@@ -212,8 +214,6 @@ via the generated entrypoint's `dotenv` import. The flag MUST be added to the sc
 - **WHEN** a Deno dev/build spawn runs with `--env-file=.env` and the process environment already has a variable also present in `.env`
 - **THEN** the existing process value is preserved (Deno's `--env-file` does not overwrite), so toolchain-injected `PORT`/`NODE_ENV` still win in dev
 
-
-
 ### Requirement: Declaration emission survives a compiler major-line change
 
 The declaration pass in `nextrush build` SHALL emit `.d.ts` output from the TypeScript compiler that
@@ -254,3 +254,26 @@ usable compiler can be resolved, never silently skipping declaration output whil
 - **WHEN** a project defines an entrypoint using `.mts` (such as `src/index.mts` or `package.json` main ending in `.mjs`)
 - **THEN** `findEntry()` discovers the `.mts` entrypoint without requiring explicit CLI arguments
 
+### Requirement: PTY-safe always-JSON CLI projections and stdout isolation
+`@nextrush/dev` agent commands (`tree`, `routes`, `middleware`, `inspect`, `doctor`, `explain`, `context`, `request`, `batch`, `snapshot`, `diff`, `check`, `docs`, `search`, `schema`, `agent-init`) SHALL emit `schema: 'nextrush.cli.v1'` JSON to `stdout` by default regardless of `stdout.isTTY` (using `--plain` for human output) and intercept `process.stdout.write` during entry import and request execution so user `console.log()` calls never corrupt JSON output.
+
+#### Scenario: User console.log during import and request execution does not break JSON stdout
+- **GIVEN** an application entry and middleware that both invoke `console.log('debug text')`
+- **WHEN** `nextrush request /users --trace` runs inside a PTY (`isTTY === true`)
+- **THEN** raw `stdout` SHALL parse as valid `nextrush.cli.v1` JSON with zero leading log text, and captured log lines SHALL appear inside the structured trace report
+
+### Requirement: Universal functional and class entry loading with port-capture fallback
+`@nextrush/dev` SHALL resolve functional `Application` exports, `@Module` classes, `RegisteredApplication` instances, and zero-arg factories without requiring live database boot for static inspection, while intercepting legacy top-level `serve()` / `listen()` calls via `AX_CAPTURE` so CLI commands never bind ports or hang.
+
+#### Scenario: Functional app with top-level serve(app) is inspected without port binding
+- **GIVEN** a functional application whose `src/index.ts` calls `await serve(app, { port: 8080 })`
+- **WHEN** `nextrush inspect src/index.ts` or `nextrush routes src/index.ts` executes
+- **THEN** the CLI SHALL capture `app`, print valid `nextrush.cli.v1` JSON, bind zero TCP ports, and exit `0` promptly
+
+### Requirement: Workspace Project Model and pre-flight check receipt
+`nextrush doctor --env` SHALL build `nextrush.project.v1` checking ESM `"type": "module"`, `tsconfig.json` decorator alignment, duplicate `@nextrush/*` copies in `node_modules`, and runtime engine compatibility, while `nextrush check` SHALL run `doctor --strict` and lockfile-guarded `diff` to emit a single `nextrush.receipt.v1` exit gate.
+
+#### Scenario: Duplicate NextRush package versions or lockfile divergence are diagnosed deterministically
+- **GIVEN** a workspace with mismatched `@nextrush/core` copies or a lockfile that diverged from `HEAD`
+- **WHEN** `nextrush doctor --env` or `nextrush diff --base HEAD` runs
+- **THEN** the CLI SHALL exit `1` with a structured `nextrush.error.v1` code and concrete remediation rather than an opaque module error
