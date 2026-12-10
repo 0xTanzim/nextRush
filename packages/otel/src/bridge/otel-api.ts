@@ -45,7 +45,8 @@ export async function loadOtelApi(): Promise<OtelApiLike | null> {
       return cachedOtelApi;
     }
   } catch {
-    // Optional peer dependency @opentelemetry/api is not installed.
+    cachedOtelApi = null;
+    return null;
   }
   cachedOtelApi = null;
   return null;

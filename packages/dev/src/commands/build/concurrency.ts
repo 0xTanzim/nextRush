@@ -1,18 +1,9 @@
-/**
- * Bounded concurrency pool for parallel task execution
- *
- * Limits the number of concurrent operations to prevent resource exhaustion.
- */
+import { DevError, describeThrown } from '../../errors.js';
 
 export interface PoolOptions {
-  /** Maximum concurrent tasks (default: CPU count) */
   concurrency?: number;
 }
 
-/**
- * Execute tasks with bounded concurrency
- * @returns Array of results matching task order
- */
 export async function runConcurrent<T>(
   tasks: (() => Promise<T>)[],
   options: PoolOptions = {}
@@ -51,7 +42,7 @@ export async function runConcurrent<T>(
             processNext();
           })
           .catch((err: unknown) => {
-            error = err instanceof Error ? err : new Error(String(err));
+            error = err instanceof Error ? err : new DevError('DEV_TASK_FAILED', describeThrown(err));
             activeCount--;
             processNext();
           });
@@ -62,14 +53,6 @@ export async function runConcurrent<T>(
   });
 }
 
-/**
- * Fallback concurrency used only when a caller does not pass an explicit value.
- *
- * CPU-derived concurrency is computed by the caller (see swc-builder's
- * `resolveConcurrency`) because reading `node:os` requires an async import in ESM;
- * the previous `require('node:os')` here never ran in the ESM bundle and always fell
- * through to this constant (RFC-019, F-16). This is now just the documented floor.
- */
 function getDefaultConcurrency(): number {
   return 4;
 }

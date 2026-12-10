@@ -1,17 +1,3 @@
-/**
- * Incremental build cache using content hashing
- *
- * Tracks which files have been transformed and skips re-transformation
- * if the source hash matches and output exists. Invalidates on option changes.
- */
-
-/**
- * Pure-JS content fingerprint (cyrb53-derived, hex) — deliberately NOT `node:crypto`, so
- * the bundle contains no static `node:*` import for the bundler to prefix-strip and thus
- * stays Deno-loadable (RFC-019, F-01). Cache keys need collision-resistance for a project's
- * file count, not cryptographic strength; a collision only causes a stale skip, and this
- * 64-bit fingerprint is far beyond any realistic collision for that use.
- */
 export function hashString(input: string): string {
   let h1 = 0xdeadbeef ^ input.length;
   let h2 = 0x41c6ce57 ^ input.length;
@@ -55,9 +41,6 @@ export async function loadCache(cacheFile: string): Promise<BuildCache | null> {
   }
 }
 
-/**
- * Save cache to disk atomically
- */
 export async function saveCache(cacheFile: string, cache: BuildCache): Promise<void> {
   const fs = await import(/* @vite-ignore */ 'node:fs/promises');
   const content = JSON.stringify(cache, null, 2);
@@ -72,9 +55,8 @@ export async function saveCache(cacheFile: string, cache: BuildCache): Promise<v
     try {
       await fs.unlink(tempPath);
     } catch {
-      // Ignore
+      void 0;
     }
-    // Non-critical: cache write failures don't fail the build
   }
 }
 
@@ -84,7 +66,6 @@ export function isCached(
   sourceHash: string,
   optionsHash: string
 ): boolean {
-  // Options changed — invalidate all entries
   if (cache.optionsHash !== optionsHash) {
     return false;
   }
@@ -94,12 +75,10 @@ export function isCached(
     return false;
   }
 
-  // Source hash changed
   if (entry.sourceHash !== sourceHash) {
     return false;
   }
 
-  // Output file was deleted
   if (!entry.outputExists) {
     return false;
   }

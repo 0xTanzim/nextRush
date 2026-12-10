@@ -1,19 +1,4 @@
-/**
- * Local TypeScript declaration emission for `nextrush build`.
- *
- * Runs the project's own `tsc` (resolved deterministically, no npx/network) through a
- * generated temp tsconfig that EXTENDS the project's real tsconfig and pins an explicit
- * `files` list — the same test-filtered, srcDir-scoped source set the SWC transform
- * compiled. Two TS-6 facts force this shape:
- *
- * - Passing positional files on the CLI while a tsconfig exists is a hard error (TS5112),
- *   so the file list must live INSIDE a config (`files`), never on the command line.
- * - Extending the project config preserves every compilerOption the project owns (`types`,
- *   decorators, strictness, jsx…) while our temp `files` REPLACES the inherited
- *   `include`/`exclude` glob — so test/spec files can never leak into `dist/` as empty
- *   `export {}` modules the way the old bare-tsc glob did (issue2).
- */
-
+import { DevError } from '../../errors.js';
 import { resolvePath } from '../../runtime/index.js';
 import {
   getNodeChildProcess,
@@ -88,12 +73,13 @@ export async function resolveTscPath(): Promise<string> {
     const tsPkg = JSON.parse(tsPkgContent) as { bin?: { tsc?: string } };
 
     if (!tsPkg.bin?.tsc) {
-      throw new Error('TypeScript bin/tsc not found in package.json');
+      throw new DevError('DEV_TSC_NOT_FOUND', 'TypeScript bin/tsc not found in package.json');
     }
 
     return path.resolve(path.dirname(tsPkgPath), tsPkg.bin.tsc);
   } catch (err) {
-    throw new Error(
+    throw new DevError(
+      'DEV_TSC_NOT_FOUND',
       `Cannot find local TypeScript compiler. Please install TypeScript: npm install --save-dev typescript\n` +
       `Original error: ${(err as Error).message}`,
       { cause: err }

@@ -70,6 +70,40 @@ export class TelemetryConfigError extends Error {
 
 Object.defineProperty(TelemetryConfigError.prototype, NEXTRUSH_ERROR_BRAND, { value: true });
 
+export class TelemetryError extends Error {
+  declare readonly [NEXTRUSH_ERROR_BRAND]: true;
+  readonly schema = 'nextrush.error.v1' as const;
+  readonly code: string;
+  readonly status: number;
+
+  constructor(
+    code: string,
+    message: string,
+    options?: { readonly status?: number; readonly cause?: unknown },
+  ) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
+    this.name = 'TelemetryError';
+    this.code = code;
+    this.status = options?.status ?? 500;
+  }
+
+  toJSON(): {
+    readonly schema: 'nextrush.error.v1';
+    readonly code: string;
+    readonly message: string;
+    readonly status: number;
+  } {
+    return {
+      schema: this.schema,
+      code: this.code,
+      message: this.message,
+      status: this.status,
+    };
+  }
+}
+
+Object.defineProperty(TelemetryError.prototype, NEXTRUSH_ERROR_BRAND, { value: true });
+
 export function isProductionEnvironment(explicitEnvironment?: string): boolean {
   if (explicitEnvironment !== undefined) {
     return explicitEnvironment !== 'development' && explicitEnvironment !== 'test';

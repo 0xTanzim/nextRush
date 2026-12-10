@@ -1,7 +1,4 @@
-/**
- * Bun-based build with native TypeScript support + AST `static readonly inject` synthesis.
- */
-
+import { DevError } from '../../errors.js';
 import { getCwd, resolvePath } from '../../runtime/index.js';
 import { getBunGlobal } from '../../runtime/runtime-globals.js';
 import { getNodeFsPromises } from '../../runtime/node-modules.js';
@@ -33,7 +30,7 @@ export async function buildWithBun(entry: string, outDir: string, options: Build
         }
       }
       if (allDiagnostics.length > 0) {
-        throw new Error(allDiagnostics.join('\n'));
+        throw new DevError('DEV_BUILD_DIAGNOSTICS', allDiagnostics.join('\n'));
       }
     }
 
@@ -78,7 +75,7 @@ export async function buildWithBun(entry: string, outDir: string, options: Build
       for (const buildLog of result.logs) {
         error(buildLog.message);
       }
-      throw new Error('Build failed');
+      throw new DevError('DEV_BUILD_FAILED', 'Build failed');
     }
 
     success(`Built to ${outDir}/`);

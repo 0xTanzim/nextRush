@@ -1,3 +1,5 @@
+import { ScaffoldError } from './errors.js';
+
 let versionMap: ReadonlyMap<string, string> = new Map();
 
 export function setVersionMap(versions: ReadonlyMap<string, string>): void {
@@ -7,7 +9,8 @@ export function setVersionMap(versions: ReadonlyMap<string, string>): void {
 export function getPackageRange(pkgName: string): string {
   const range = versionMap.get(pkgName);
   if (!range) {
-    throw new Error(
+    throw new ScaffoldError(
+      'SCAFFOLD_VERSION_NOT_LOADED',
       `No resolved version for package "${pkgName}" — it was not included in the resolveVersions() call for this scaffold. Add it to REQUIRED_PACKAGE_NAMES in index.ts.`
     );
   }

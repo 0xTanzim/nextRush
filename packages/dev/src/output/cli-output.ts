@@ -72,9 +72,7 @@ export function toErrorEnvelope(err: unknown): CliErrorEnvelope {
   if (err instanceof Error) {
     return cliError(CLI_FAILURE_CODE, err.message, { status: 500 });
   }
-  if (typeof err === 'string' || typeof err === 'number' || typeof err === 'boolean') {
-    return cliError(CLI_FAILURE_CODE, String(err), { status: 500 });
-  }
+  if (typeof err === 'string' || typeof err === 'number' || typeof err === 'boolean') return cliError(CLI_FAILURE_CODE, String(err), { status: 500 });
   return cliError(CLI_FAILURE_CODE, 'Non-Error value thrown', { status: 500 });
 }
 

@@ -1,3 +1,4 @@
+import { DevError } from '../errors.js';
 import { existsSync, getCwd, joinPath, readFileSync, resolvePath } from '../runtime/index.js';
 
 const DEFAULT_ENTRIES = [
@@ -186,7 +187,7 @@ export function validateDecoratorConfig(options: ValidateDecoratorConfigOptions 
   }
 
   if (throwOnMismatch && warnings.length > 0) {
-    throw new Error(warnings.join('\n'));
+    throw new DevError('DEV_TSCONFIG_MISMATCH', warnings.join('\n'), { status: 400 });
   }
 
   return warnings;

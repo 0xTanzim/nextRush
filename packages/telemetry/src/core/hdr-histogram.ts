@@ -24,6 +24,7 @@ export class HdrHistogram {
 
   constructor(significantDigits: HdrSignificantDigits = 2) {
     if ((significantDigits as number) !== 2 && (significantDigits as number) !== 3) {
+      // ax-allow: web-spec
       throw new RangeError(`HdrHistogram significantDigits must be 2 or 3, got ${String(significantDigits)}`);
     }
     this.significantDigits = significantDigits;

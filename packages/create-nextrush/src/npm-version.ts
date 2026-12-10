@@ -1,3 +1,5 @@
+import { ScaffoldError } from './errors.js';
+
 declare const __FALLBACK_VERSIONS__: Record<string, string> | undefined;
 
 const DEV_FALLBACK_VERSIONS: Record<string, string> = {
@@ -59,7 +61,8 @@ export async function resolveVersions(
     for (const pkg of packageNames) {
       const range = FALLBACK_VERSIONS[pkg];
       if (!range) {
-        throw new Error(
+        throw new ScaffoldError(
+          'SCAFFOLD_VERSION_OFFLINE_MISSING',
           `Unable to resolve a version for package "${pkg}" in offline mode: no fallback entry exists for it. This usually means a new package was added to the scaffolder without adding it to the fallback map in tsdown.config.ts.`
         );
       }
@@ -77,7 +80,8 @@ export async function resolveVersions(
       }
       const fallback = FALLBACK_VERSIONS[pkg];
       if (!fallback) {
-        throw new Error(
+        throw new ScaffoldError(
+          'SCAFFOLD_VERSION_UNRESOLVED',
           `Unable to resolve a version for package "${pkg}": the registry probe failed and no fallback entry exists for it. This usually means a new package was added to the scaffolder without adding it to the fallback map in tsdown.config.ts.`
         );
       }

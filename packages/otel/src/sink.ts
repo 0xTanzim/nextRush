@@ -9,6 +9,7 @@ import {
 } from '@nextrush/telemetry';
 import { otlpJsonCodec } from './codec/otlp-json';
 import { otlpProtobufCodec } from './codec/otlp-protobuf';
+import { OtelError } from './errors';
 import type {
   EncodedPayload,
   TelemetryCompressor,
@@ -390,13 +391,13 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
   function encodeLogsWithFallback(codec: TelemetryWireCodec, batch: ReturnType<typeof mapLogRecordsToBatchIR>): EncodedPayload {
     if (codec.encodeLogs) return codec.encodeLogs(batch);
     if (otlpJsonCodec.encodeLogs) return otlpJsonCodec.encodeLogs(batch);
-    throw new Error(`Codec ${codec.id} does not support encodeLogs`);
+    throw new OtelError('OTEL_CODEC_UNSUPPORTED', `Codec ${codec.id} does not support encodeLogs`);
   }
 
   function encodeProfilesWithFallback(codec: TelemetryWireCodec, batch: ProfileBatchIR): EncodedPayload {
     if (codec.encodeProfiles) return codec.encodeProfiles(batch);
     if (otlpJsonCodec.encodeProfiles) return otlpJsonCodec.encodeProfiles(batch);
-    throw new Error(`Codec ${codec.id} does not support encodeProfiles`);
+    throw new OtelError('OTEL_CODEC_UNSUPPORTED', `Codec ${codec.id} does not support encodeProfiles`);
   }
 
   async function drainQueues(timeoutMs: number): Promise<void> {

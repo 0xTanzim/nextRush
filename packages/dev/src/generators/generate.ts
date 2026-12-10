@@ -1,3 +1,4 @@
+import { DevError } from '../errors.js';
 import { exists, exitProcess, getCwd, joinPath, mkdir, writeFile } from '../runtime/index.js';
 import { error, success } from '../utils/logger.js';
 import { adapterFiles } from './adapter-templates.js';
@@ -43,7 +44,7 @@ export async function generate(type: GeneratorType, name: string, cwd?: string):
   const dirPath = joinPath(root, directory);
 
   if (await exists(filePath)) {
-    throw new Error(`File already exists: ${filePath}`);
+    throw new DevError('DEV_GENERATE_EXISTS', `File already exists: ${filePath}`, { status: 409 });
   }
 
   if (!(await exists(dirPath))) {
@@ -60,7 +61,7 @@ export async function generateAdapter(name: string, cwd?: string): Promise<strin
   const root = cwd ?? getCwd();
   const base = joinPath(root, name);
   if (await exists(base)) {
-    throw new Error(`Directory already exists: ${base}`);
+    throw new DevError('DEV_GENERATE_EXISTS', `Directory already exists: ${base}`, { status: 409 });
   }
 
   const files = adapterFiles(name);

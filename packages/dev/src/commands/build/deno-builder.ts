@@ -1,12 +1,4 @@
-/**
- * Deno-based build with SWC decorator metadata emission support.
- *
- * Consumes the `TypeScriptFile[]` produced by {@link findTypeScriptFiles} by its
- * `path`/`ext` fields (never treating the record as a bare path string) and maps
- * extensions with the shared {@link mapExtension} — the same as the Node builder —
- * so the two paths cannot drift (RFC-019 D7, F-01).
- */
-
+import { DevError } from '../../errors.js';
 import { getCwd, resolvePath } from '../../runtime/index.js';
 import { getNodeFsPromises, getNodePath, NODE_FS, NODE_MODULE } from '../../runtime/node-modules.js';
 import { error, info, log, success, warn, formatSize } from '../../utils/logger.js';
@@ -16,14 +8,6 @@ import { writeDeclarationTsconfig, resolveTscPath } from './declaration-builder.
 import { buildSwcTransformOptions } from './swc-transform-options.js';
 import { synthesizeStaticInject } from '../../loaders/di-static-inject.mjs';
 
-/**
- * Resolve the `npm:@swc/core@<version>` specifier from the version of
- * `@swc/core` ACTUALLY installed for this package — never a hardcoded constant.
- * A hardcoded version drifted from the lockfile (1.15.43 vs 1.15.47) and newer
- * Deno stopped auto-installing mismatched npm deps, so the import failed and the
- * builder silently fell back to copying TS sources. Reading the version from the
- * resolved `@swc/core/package.json` makes the specifier single-sourced.
- */
 async function resolveSwcNpmSpecifier(): Promise<string> {
   try {
     const { createRequire } = (await import(NODE_MODULE)) as typeof import('node:module');
@@ -37,8 +21,7 @@ async function resolveSwcNpmSpecifier(): Promise<string> {
       return `npm:@swc/core@${version}`;
     }
   } catch {
-    // Resolution failed (e.g. no visible node_modules) — fall through to the
-    // unversioned specifier and let Deno resolve whatever it can see.
+    return 'npm:@swc/core';
   }
   return 'npm:@swc/core';
 }
@@ -118,7 +101,7 @@ export async function buildWithDeno(entry: string, outDir: string, options: Buil
         const source = await fs.readFile(file.path, 'utf-8');
         const synthesized = synthesizeStaticInject(source, file.path, swc);
         if (synthesized.diagnostics.length > 0) {
-          throw new Error(synthesized.diagnostics.map((d) => d.message).join('\n'));
+          throw new DevError('DEV_BUILD_DIAGNOSTICS', synthesized.diagnostics.map((d) => d.message).join('\n'));
         }
 
         // Transform with SWC — options come from the shared helper (task 3.2) so this
@@ -207,7 +190,7 @@ export async function buildWithDenoNative(
         const source = await fs.readFile(file.path, 'utf-8');
         const synthesized = synthesizeStaticInject(source, file.path, swc);
         if (synthesized.diagnostics.length > 0) {
-          throw new Error(synthesized.diagnostics.map((d) => d.message).join('\n'));
+          throw new DevError('DEV_BUILD_DIAGNOSTICS', synthesized.diagnostics.map((d) => d.message).join('\n'));
         }
         await fs.writeFile(outFile, synthesized.code);
       } else {

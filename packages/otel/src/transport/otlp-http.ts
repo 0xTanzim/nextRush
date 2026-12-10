@@ -1,3 +1,4 @@
+import { OtelError } from '../errors';
 import type { FetchLike } from '@nextrush/telemetry';
 import type {
   PartialSuccessSummary,
@@ -156,10 +157,18 @@ function isBlockedHost(hostname: string, allowPrivateTargets: boolean): boolean 
 function validateOtlpTargetUrl(rawUrl: string, allowPrivateTargets: boolean): URL {
   const parsed = new URL(rawUrl);
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`OTLP target URL scheme "${parsed.protocol}" is not allowed; expected http: or https:`);
+    throw new OtelError(
+      'OTEL_INVALID_TARGET_SCHEME',
+      `OTLP target URL scheme "${parsed.protocol}" is not allowed; expected http: or https:`,
+      { status: 400 },
+    );
   }
   if (isBlockedHost(parsed.hostname, allowPrivateTargets)) {
-    throw new Error(`OTLP target host "${parsed.hostname}" is blocked by SSRF policy`);
+    throw new OtelError(
+      'OTEL_SSRF_BLOCKED_HOST',
+      `OTLP target host "${parsed.hostname}" is blocked by SSRF policy`,
+      { status: 400 },
+    );
   }
   return parsed;
 }

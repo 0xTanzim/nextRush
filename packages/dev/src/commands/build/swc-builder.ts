@@ -1,15 +1,4 @@
-/**
- * SWC-based build with decorator metadata emission
- *
- * Features:
- * - TypeScript (.ts, .tsx, .mts, .cts) and JSX support
- * - Atomic file writes (temp + rename)
- * - Incremental build cache with content hashing (stored OUTSIDE outDir so it
- *   survives `--clean` — RFC-019 D5, F-02)
- * - CPU-scaled bounded concurrency pool for transforms (RFC-019, F-16)
- * - Deterministic local TypeScript declaration emit, gated on `dts` only (F-03)
- */
-
+import { DevError } from '../../errors.js';
 import { getCwd, resolvePath, existsSync } from '../../runtime/index.js';
 import { getNodeFsPromises, getNodeOs, getNodePath } from '../../runtime/node-modules.js';
 import { error, log, success, formatSize } from '../../utils/logger.js';
@@ -154,7 +143,7 @@ async function transformFile(
 
   const synthesized = synthesizeStaticInject(sourceContent, file.path, swc);
   if (synthesized.diagnostics.length > 0) {
-    throw new Error(synthesized.diagnostics.map((d) => d.message).join('\n'));
+    throw new DevError('DEV_BUILD_DIAGNOSTICS', synthesized.diagnostics.map((d) => d.message).join('\n'));
   }
 
   // Transform with SWC — options come from the shared helper (task 3.2) so this path

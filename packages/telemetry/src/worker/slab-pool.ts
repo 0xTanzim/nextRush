@@ -1,3 +1,5 @@
+import { TelemetryError } from '../core/errors';
+
 export type SlabOwnershipState = 'UNALLOCATED' | 'OWNED' | 'BORROWED' | 'TRANSFERRED' | 'RELEASED';
 
 export const TRANSFERABLE_THRESHOLD_BYTES = 32 * 1024;
@@ -59,12 +61,19 @@ export class SlabLease {
 
   borrow(length = this.capacity): Uint8Array {
     if (this._state === 'RELEASED') {
-      throw new Error(`SLAB_USE_AFTER_RELEASE: slab #${String(this.id)} gen ${String(this.generation)} already released`);
+      throw new TelemetryError(
+        'SLAB_USE_AFTER_RELEASE',
+        `SLAB_USE_AFTER_RELEASE: slab #${String(this.id)} gen ${String(this.generation)} already released`,
+      );
     }
     if (this._state === 'TRANSFERRED') {
-      throw new Error(`SLAB_USE_AFTER_TRANSFER: slab #${String(this.id)} gen ${String(this.generation)} was transferred`);
+      throw new TelemetryError(
+        'SLAB_USE_AFTER_TRANSFER',
+        `SLAB_USE_AFTER_TRANSFER: slab #${String(this.id)} gen ${String(this.generation)} was transferred`,
+      );
     }
     if (length < 0 || length > this.capacity) {
+      // ax-allow: web-spec
       throw new RangeError(
         `Slab borrow length ${String(length)} out of range [0, ${String(this.capacity)}]`,
       );
@@ -75,12 +84,19 @@ export class SlabLease {
 
   markTransferred(): ArrayBuffer {
     if (this._state === 'RELEASED') {
-      throw new Error(`SLAB_TRANSFER_AFTER_RELEASE: slab #${String(this.id)} already released`);
+      throw new TelemetryError(
+        'SLAB_TRANSFER_AFTER_RELEASE',
+        `SLAB_TRANSFER_AFTER_RELEASE: slab #${String(this.id)} already released`,
+      );
     }
     if (this._state === 'TRANSFERRED') {
-      throw new Error(`SLAB_DOUBLE_TRANSFER: slab #${String(this.id)} already transferred`);
+      throw new TelemetryError(
+        'SLAB_DOUBLE_TRANSFER',
+        `SLAB_DOUBLE_TRANSFER: slab #${String(this.id)} already transferred`,
+      );
     }
     if (!(this.buffer.buffer instanceof ArrayBuffer)) {
+      // ax-allow: web-spec
       throw new TypeError('Slab backing buffer is not a transferable ArrayBuffer');
     }
     this._state = 'TRANSFERRED';
@@ -91,13 +107,19 @@ export class SlabLease {
   release(): void {
     if (this._state === 'RELEASED') {
       if (this.devChecks) {
-        throw new Error(`SLAB_DOUBLE_RELEASE: slab #${String(this.id)} gen ${String(this.generation)} released twice`);
+        throw new TelemetryError(
+          'SLAB_DOUBLE_RELEASE',
+          `SLAB_DOUBLE_RELEASE: slab #${String(this.id)} gen ${String(this.generation)} released twice`,
+        );
       }
       return;
     }
     if (this._state === 'TRANSFERRED') {
       if (this.devChecks) {
-        throw new Error(`SLAB_RELEASE_AFTER_TRANSFER: slab #${String(this.id)} was transferred`);
+        throw new TelemetryError(
+          'SLAB_RELEASE_AFTER_TRANSFER',
+          `SLAB_RELEASE_AFTER_TRANSFER: slab #${String(this.id)} was transferred`,
+        );
       }
       return;
     }
@@ -173,6 +195,7 @@ export class BoundedSlabPool {
   acquire(minBytes = this.slabBytes): SlabLease {
     const lease = this.tryAcquire(minBytes);
     if (!lease) {
+      // ax-allow: web-spec
       throw new RangeError(
         `BoundedSlabPool exhausted: activeItems=${String(this.activeItems)}/${String(this.maxItems)}, activeBytes=${String(this.activeBytes)}/${String(this.maxBytes)}`,
       );

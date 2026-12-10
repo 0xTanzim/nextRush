@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { cliError } from '../output/cli-output.js';
+import { cliError, toErrorEnvelope } from '../output/cli-output.js';
 import { projectEntry } from './app-ax.js';
 import type { AxArgs } from './ax-args.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
@@ -53,7 +53,7 @@ async function inspectModuleEntry(absEntry: string, args: AxArgs): Promise<AxOut
         fix: 'Export a functional app (createApp), a @Module class, or a zero-arg factory returning one.',
       }));
     }
-    const message = err instanceof Error ? err.message : String(err);
+    const message = toErrorEnvelope(err).message;
     return fail('inspect', cliError('NR_ENTRY_LOAD_FAILED', message, {
       status: 500,
       fix: 'Fix the import or bootstrap error in the entry, then re-run inspect.',

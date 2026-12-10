@@ -5,6 +5,7 @@ import {
   type Context,
   type Middleware,
 } from '@nextrush/types';
+import { TelemetryError } from './errors';
 import { describeThrown } from './span-record';
 
 export type TimeGetter = () => number;
@@ -54,14 +55,20 @@ export const defaultTimeGetter: TimeGetter = perf?.now ? () => perf.now() : () =
 
 function validateHeaderName(name: string): void {
   if (!HTTP_TOKEN_RE.test(name)) {
-    throw new Error(`Invalid header name "${name}": must contain only HTTP token characters`);
+    throw new TelemetryError(
+      'TELEMETRY_INVALID_HEADER_NAME',
+      `Invalid header name "${name}": must contain only HTTP token characters`,
+      { status: 400 },
+    );
   }
 }
 
 function validateSuffix(value: string): void {
   if (!SAFE_SUFFIX_RE.test(value)) {
-    throw new Error(
+    throw new TelemetryError(
+      'TELEMETRY_INVALID_SUFFIX',
       `Invalid suffix "${value}": must contain only alphanumeric, '.', '-', '_', '%' or space characters`,
+      { status: 400 },
     );
   }
 }
