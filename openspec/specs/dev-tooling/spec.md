@@ -277,3 +277,79 @@ usable compiler can be resolved, never silently skipping declaration output whil
 - **GIVEN** a workspace with mismatched `@nextrush/core` copies or a lockfile that diverged from `HEAD`
 - **WHEN** `nextrush doctor --env` or `nextrush diff --base HEAD` runs
 - **THEN** the CLI SHALL exit `1` with a structured `nextrush.error.v1` code and concrete remediation rather than an opaque module error
+
+### Requirement: Built-in fresh-process and wire-loopback CLI benchmarking
+`@nextrush/dev` SHALL provide `nextrush benchmark` executing in isolated child processes (`inproc-fresh-process` by default, `wire-loopback` via `--wire --connections <n>`) with `--runs` process repetitions (default `1` standalone, `3` for `--base`/`--baseline`), `--quick`, `--save`, `--baseline`, `--base`, `--threshold`, `--exclude`, `--force-compare`, `--fail-on-error`, and `--plain` aligned tables, honoring `SIGINT`/`SIGTERM` cancellation with zero orphan processes or worktrees.
+
+#### Scenario: Baseline comparison runs three fresh processes and detects regression
+- **GIVEN** a NextRush application with a saved baseline JSON report matching the current execution mode and runtime
+- **WHEN** `nextrush benchmark --baseline base.json` runs after a significant route slowdown
+- **THEN** the CLI SHALL execute 3 independent process runs by default, emit a single valid `nextrush.cli.v1` JSON line on `stdout` with `verdict: 'REGRESSION'`, and exit `1`
+
+#### Scenario: Wire loopback mode measures over real loopback TCP sockets
+- **GIVEN** a NextRush application entrypoint
+- **WHEN** `nextrush benchmark --wire --connections 8 --quick` executes
+- **THEN** the child process SHALL bind `127.0.0.1:0`, execute real HTTP requests over loopback, close the server cleanly, and report `executionMode: 'wire-loopback'`
+
+### Requirement: PID-reuse-safe, race-safe Git worktree lifecycle
+Git worktrees created for `diff --base` and `benchmark --base` SHALL be stored under a repo-scoped temp registry with atomic manifests (`invocationId`, `pid`, OS `processStartTime`, `repoRoot`, `ref`, `path`), an exclusive `owner.lock`, a repo-level `.janitor.lock`, strict `realpath` boundary validation, corrupt-manifest quarantine (`NR_WORKTREE_CORRUPT_MANIFEST`), and stale-worktree detection in `nextrush doctor --env`.
+
+#### Scenario: Active concurrent invocation is never removed by janitor cleanup
+- **GIVEN** two concurrent `nextrush diff --base HEAD` or `nextrush benchmark --base HEAD` invocations running in the same repository
+- **WHEN** either invocation runs stale-worktree cleanup
+- **THEN** `.janitor.lock` SHALL serialize janitor scans and neither invocation SHALL remove the worktree whose `owner.lock` is active
+
+#### Scenario: PID reuse or corrupt manifest fails safely without deleting foreign paths
+- **GIVEN** a manifest whose PID was reused by another process (mismatched `processStartTime`) or whose `path` escapes the repo-scoped temp directory
+- **WHEN** the worktree janitor scans manifests
+- **THEN** reused-PID stale worktrees inside the registry SHALL be cleaned safely, whereas escaping or corrupt manifests SHALL be quarantined with `NR_WORKTREE_CORRUPT_MANIFEST` without deleting external paths
+
+### Requirement: Atomic temp-file subprocess IPC and strict stdout/stderr separation
+Subprocess-backed CLI commands SHALL write structured payloads atomically to a dedicated temporary result file rather than scraping child `stdout`, capture child `stdout`/`stderr` in bounded buffers (`64 KiB`), send progress solely to parent `stderr`, and emit exactly one valid `nextrush.cli.v1` JSON line on parent `stdout` even when a child crashes, times out, or emits noisy logs.
+
+#### Scenario: Child stdout poisoning and crash still produce valid parent CLI JSON
+- **GIVEN** an application entrypoint that prints arbitrary multiline Unicode text to `stdout` and then exits with code `1` before writing its IPC result file
+- **WHEN** `nextrush benchmark` or a `--runtime` command executes against it
+- **THEN** parent `stdout` SHALL contain exactly one valid `nextrush.cli.v1` failure JSON line with code `NR_SUBPROCESS_CRASHED` and bounded diagnostic excerpts
+
+### Requirement: Deterministic live working-tree diff against a Git base
+`nextrush diff --base <ref>` SHALL validate `<ref>` via `git rev-parse --verify <ref>^{commit}` (`NR_GIT_INVALID_REF`), load `<ref>` in a temporary worktree, compare it against the live working tree with explicit `workingTree` dirty/untracked/staged/deleted metadata, diff all four split model hashes and route tables, and compare probed GET responses using key-sorted JSON canonicalization, volatile-field normalization, secret redaction, and double-probe non-determinism detection.
+
+#### Scenario: Volatile timestamps and UUIDs do not trigger false diff regressions
+- **GIVEN** a GET endpoint returning `{ id: "<random-uuid>", timestamp: "<iso-now>", status: "ok" }` unchanged between `HEAD` and the working tree
+- **WHEN** `nextrush diff --base HEAD` executes
+- **THEN** the diff report SHALL normalize volatile fields, detect non-deterministic fields via double-probe, and report zero spurious body regressions while explicitly reporting working-tree dirty state
+
+### Requirement: Safe executable snapshot JSONL and bounded batch stdin streaming
+`nextrush snapshot --jsonl` SHALL emit strictly read-only executable JSONL probes (excluding mutating starter stubs unless `--include-stubs` is passed) so `nextrush snapshot --probe-get --jsonl | nextrush batch -` runs without manual edits. `nextrush batch -` SHALL accept JSON arrays or JSONL over `stdin`, support CRLF/empty/`#` comment lines, enforce line (`500`) and byte (`1 MiB`) caps, and report 1-based line numbers on syntax errors (`NR_BATCH_JSONL_LINE_INVALID`).
+
+#### Scenario: Snapshot JSONL pipes directly into batch stdin without edits
+- **GIVEN** an application with public GET routes and a POST route
+- **WHEN** `nextrush snapshot --probe-get --jsonl` output is piped into `nextrush batch -`
+- **THEN** only safe read-only probes SHALL be emitted and executed, mutating POST stubs SHALL be omitted by default, and `batch -` SHALL exit `0` with all probes passing
+
+#### Scenario: Malformed JSONL line reports exact line number
+- **GIVEN** a JSONL stream whose line 3 contains invalid JSON
+- **WHEN** `nextrush batch -` parses the stream
+- **THEN** the CLI SHALL exit `1` with error code `NR_BATCH_JSONL_LINE_INVALID` referencing line `3`
+
+### Requirement: Unified multi-stage check receipt with strict failure propagation
+`nextrush check` SHALL support `--base <ref>`, `--batch <file|->`, `--bench`, `--strict`, and `--fail-fast`, running all independent enabled stages by default and emitting a `nextrush.receipt.v1` recording stage outcomes, skipped stages with explicit reasons, and benchmark quality/comparability. Failed behavioral stages, unreliable/forced/quick benchmarks, and skipped required stages MUST NOT silently pass as green.
+
+#### Scenario: Unreliable or forced benchmark cannot pass check gate
+- **GIVEN** `nextrush check --bench` where the benchmark yields `INSUFFICIENT_DATA`, `quickMode: true`, or `forcedComparison: true`
+- **WHEN** the unified receipt is evaluated without explicit override flags
+- **THEN** the benchmark stage SHALL fail the check receipt (`ok: false`, exit `1`) while still recording independent doctor and diff stage results
+
+### Requirement: Multi-runtime AX CLI dispatch and machine-actionable next actions
+`@nextrush/dev` SHALL support `--runtime node|bun|deno` on `request`, `batch`, and `benchmark` (plus sequential `--runtime all` on `benchmark` with isolated per-runtime environments and `NR_RUNTIME_NOT_FOUND` on missing runtimes), emit additive advisory `next[]` (`CliNextAction` with `argv[]`, `safety`, `idempotent`, `requiresConfirmation`) on CLI envelopes, render aligned `--plain` tables, and display a Quick Start Cheat Sheet in `nextrush --help`.
+
+#### Scenario: Multi-runtime benchmark keeps per-runtime measurements isolated
+- **GIVEN** a host with Node and Bun installed
+- **WHEN** `nextrush benchmark --runtime all --quick` runs
+- **THEN** the CLI SHALL execute Node and Bun sequentially in separate subprocesses and return per-runtime result entries with distinct `environment` blocks rather than merging their metrics into one verdict
+
+#### Scenario: Structured next actions expose argv without shell parsing
+- **GIVEN** a `nextrush benchmark --baseline base.json` run that detects a route regression
+- **WHEN** the `nextrush.cli.v1` JSON envelope is inspected
+- **THEN** `next[]` SHALL contain structured `CliNextAction` objects carrying `id`, `argv[]`, `command`, `safety`, `idempotent`, and `requiresConfirmation` without auto-executing any action

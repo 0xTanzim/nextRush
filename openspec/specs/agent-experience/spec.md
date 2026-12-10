@@ -76,3 +76,81 @@ In production (`env === 'production'`), unhandled `5xx` responses (`expose: fals
 - **GIVEN** an auth-protected route exercised via `withOverrides(app, { state: { user: { id: 'u1' } } })`
 - **WHEN** a verification receipt is generated from that run and an unexecuted Deno conformance check
 - **THEN** the receipt SHALL record `overridesUsed: true`, mark the executed check `PASS`, and mark Deno conformance `NOT_RUN` rather than `PASS`
+
+### Requirement: Web-portable statistical benchmark engine with injected memory probe
+`@nextrush/core/ax` and `nextrush/ax` SHALL expose `benchmark()`, `compareBenchmarks()`, and `validateBenchmarkReport()` using Web Platform primitives only, with zero `node:*` imports and zero bytes added to default `.` bundles. Runtime-specific memory metrics MUST enter exclusively through an optional injected `MemoryProbe` capability, and `CAPABILITIES` SHALL register both `benchmark` and `compareBenchmarks`.
+
+#### Scenario: Benchmark executes on Web-portable runtimes without MemoryProbe
+- **GIVEN** an application running in an environment where no `MemoryProbe` is provided
+- **WHEN** `benchmark(app, { samples: 5, durationMs: 100 })` runs against discovered GET routes
+- **THEN** it SHALL return a `nextrush.benchmark.v1` report with per-route throughput, latencies, status counts, `quality`, `latencyQuality`, and `memory` omitted rather than throwing a runtime error
+
+#### Scenario: Injected MemoryProbe records bounded memory delta
+- **GIVEN** a caller providing a `MemoryProbe` returning `{ heapUsedBytes, rssBytes }`
+- **WHEN** `benchmark(app, { memoryProbe })` executes
+- **THEN** the report SHALL record `environment.memoryProbeName` and per-route `memory.heapDeltaBytes` without core importing any runtime-specific module
+
+### Requirement: Strict top-down 5-state statistical verdict precedence
+`compareBenchmarks()` SHALL evaluate route verdicts in a strictly ordered, mutually exclusive 6-step precedence: behavioral `REGRESSION` (`statusRegression`), `INSUFFICIENT_DATA`, statistical-and-practical `REGRESSION`, statistical-and-practical `IMPROVED`, CI-equivalence `UNCHANGED`, and catch-all `NOISE`. Statistical insignificance alone MUST NOT produce `UNCHANGED`.
+
+#### Scenario: Behavioral 5xx regression overrides higher throughput
+- **GIVEN** a route whose baseline returned HTTP `200` at 40,000 RPS and whose candidate returns HTTP `500` at 65,000 RPS
+- **WHEN** `compareBenchmarks(baseline, candidate)` evaluates the route
+- **THEN** the verdict SHALL be `REGRESSION` with `statusRegression: true` regardless of positive RPS delta
+
+#### Scenario: Wide insignificant confidence interval yields NOISE rather than UNCHANGED
+- **GIVEN** two benchmark reports whose 95% confidence interval spans `[-14%, +12%]` under a `10%` threshold
+- **WHEN** `compareBenchmarks(before, after, { thresholdPct: 10 })` runs
+- **THEN** the verdict SHALL be `NOISE` rather than `UNCHANGED`, whereas a 95% confidence interval contained strictly within `[-10%, +10%]` SHALL yield `UNCHANGED`
+
+#### Scenario: Zero-variance, invalid, or noisy baselines are handled safely
+- **GIVEN** a baseline containing `NaN`, non-finite numbers, fewer than 5 samples, or `cvPct > 20%`
+- **WHEN** `validateBenchmarkReport()` or `compareBenchmarks()` processes it
+- **THEN** invalid structures SHALL fail with `NR_BENCH_INVALID_BASELINE`, and valid low-quality measurements SHALL yield `INSUFFICIENT_DATA` without `NaN` verdicts
+
+### Requirement: Two-level sampling separation without cross-level pooling
+Benchmark reports SHALL separate within-process windows (`samples`, default `5`) from independent process runs (`processRepetitions`, default `1` standalone and `3` for comparisons). Cross-revision inference MUST NOT pool `runs * samples` windows into an inflated sample count; when `processRepetitions >= 3`, inference SHALL use independent process-run summaries, and `quickMode: true` or `processRepetitions < 3` MUST mark `releaseGateEligible: false`.
+
+#### Scenario: Three process runs of five windows are not pooled as fifteen samples
+- **GIVEN** two benchmark reports each collected across `processRepetitions: 3` and `samples: 5`
+- **WHEN** `compareBenchmarks()` performs Welch's t-test
+- **THEN** inference SHALL run on the 3 independent process-run medians while reporting `withinProcessCvPct` and `betweenProcessCvPct` separately, preserving all raw `processRuns[i].samples[j]` observations
+
+#### Scenario: Quick mode marks report ineligible for release gates
+- **GIVEN** a benchmark report produced with `quickMode: true` or `processRepetitions < 3`
+- **WHEN** its quality metadata is inspected
+- **THEN** `releaseGateEligible` SHALL be `false` and `quality.processVarianceCaptured` SHALL be `false` when `processRepetitions < 3`
+
+### Requirement: Linear R-7 percentiles with per-percentile reliability floors
+`benchmark()` SHALL compute latency percentiles using R-7 linear interpolation (`method: 'linear-r7'`) and emit `latencyQuality` specifying observation count and reliability flags for `p50` (`>= 50`), `p75` (`>= 100`), `p95` (`>= 500`), and `p99` (`>= 1,000`). Tail-latency (`p99`) regression claims MUST be suppressed and annotated whenever `reliable.p99` is `false`.
+
+#### Scenario: Low observation count flags p99 unreliable instead of claiming tail regression
+- **GIVEN** a route measured over `250` total observations where `p99` shifts from `4ms` to `18ms`
+- **WHEN** `benchmark()` and `compareBenchmarks()` report latency metrics
+- **THEN** `latencyQuality.reliable.p99` SHALL be `false`, `latencyQuality.notes` SHALL state that `p99` lacks `1,000` observations for a reliable comparison, and no p99 regression claim SHALL be raised
+
+### Requirement: Hard safety bounds, streaming cancellation, and non-gateable forced comparisons
+`benchmark()` SHALL enforce configurable hard limits on per-request timeout (`5_000ms`), response body drain (`1_048_576` bytes), total wall-clock duration (`60_000ms`), and per-sample request/reservoir counts (`250_000` requests / `100_000` latency samples), cancel SSE/NDJSON streams cleanly under `streamingPolicy`, honor `AbortSignal`, and mark `--force-compare` results `forcedComparison: true` and `releaseGateEligible: false`.
+
+#### Scenario: Hanging route and infinite SSE stream terminate within configured bounds
+- **GIVEN** an application with a route that never resolves and an SSE route that streams indefinitely
+- **WHEN** `benchmark()` runs with `requestTimeoutMs: 100`, `maxResponseBodyBytes: 65536`, and `streamingPolicy: 'first-chunk'`
+- **THEN** the hanging route SHALL record timeout failures within the timeout budget, the SSE route SHALL cancel after the first chunk with `streaming: true`, and `benchmark()` SHALL terminate predictably
+
+#### Scenario: Forced comparison across mismatched modes never becomes a release gate pass
+- **GIVEN** one benchmark recorded in `inproc-fresh-process` mode and another in `wire-loopback` mode
+- **WHEN** `compareBenchmarks(before, after, { forceCompare: true })` executes
+- **THEN** the diff report SHALL mark `comparable: false`, `forcedComparison: true`, and `releaseGateEligible: false`
+
+### Requirement: RFC-6265 cookie jar and default status semantics in batch execution
+`batch()` SHALL maintain an RFC-6265-aligned per-run cookie jar supporting multiple `Set-Cookie` headers (`getSetCookie()` with fallback split), cookie replacement, deletion via `Max-Age=0` or past `Expires`, `Domain` and `Path` scoping, `Secure` enforcement on plain `http://`, and explicit per-step `Cookie` header precedence. Steps omitting `expect` SHALL pass on `2xx`/`3xx` responses.
+
+#### Scenario: Session cookie is scoped by Path, updated on rotation, and deleted on logout
+- **GIVEN** a multi-step `batch()` workflow performing login (`Set-Cookie: sid=a; Path=/api`), token rotation (`Set-Cookie: sid=b; Path=/api`), an out-of-scope request (`/public`), and logout (`Set-Cookie: sid=; Max-Age=0; Path=/api`)
+- **WHEN** `batch()` executes the sequence
+- **THEN** `/api` requests SHALL send `sid=a` then `sid=b`, `/public` SHALL NOT receive `sid`, and requests after logout SHALL send no `sid` cookie
+
+#### Scenario: Explicit step Cookie header takes precedence over jar values
+- **GIVEN** a cookie jar containing `sid=jar-value`
+- **WHEN** a subsequent batch step specifies `headers: { cookie: 'sid=override-value' }`
+- **THEN** the outgoing request SHALL carry `sid=override-value` for `sid`
