@@ -53,7 +53,7 @@ function isStep(value: unknown): boolean {
 }
 
 export async function runBatch(args: AxArgs, cwd: string): Promise<AxOutcome> {
-  const file = args.positionals[0];
+  const file = args.positionals[0] ?? args.path;
   if (file === undefined) {
     return fail('batch', usage('batch needs a steps JSON file', 'Run: nextrush batch steps.json'));
   }

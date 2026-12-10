@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
+import { connect } from 'node:net';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runAxCommand } from '../ax-commands.js';
 
 const SERVE_PRELUDE = `
@@ -59,6 +60,19 @@ interface Envelope {
 
 function parse(text: string): Envelope {
   return JSON.parse(text) as Envelope;
+}
+
+function isPortOpen(port: number): Promise<boolean> {
+  return new Promise((resolvePort) => {
+    const socket = connect({ port, host: '127.0.0.1' });
+    socket.once('connect', () => {
+      socket.destroy();
+      resolvePort(true);
+    });
+    socket.once('error', () => {
+      resolvePort(false);
+    });
+  });
 }
 
 function git(cwd: string, ...args: string[]): string {
@@ -264,6 +278,29 @@ export async function app() {
       expect(result.text).not.toContain('must not be constructed');
     });
 
+    it('keeps stdout JSON-clean when a module logs during bootstrap and shutdown', async () => {
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        MODULE_APP.replace(
+          'constructor(health) { this.health = health; }',
+          "constructor(health) { this.health = health; }\n  static warm() { console.log('controller warm'); }",
+        ).replace(
+          'check() { return { ok: true }; }',
+          "check() { return { ok: true }; }\n  onShutdown() { console.log('shutdown noise'); }",
+        ).replace('class HealthService {', "class HealthService {\n  constructor() { console.log('service constructed'); }"),
+      );
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+      try {
+        const result = await runAxCommand('tree', [], dir);
+
+        expect(logSpy).not.toHaveBeenCalled();
+        expect(parse(result.text)).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command: 'tree' });
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
+
     it('shuts down a bootstrapped @Module app when its target is disposed', async () => {
       writeFileSync(
         join(dir, 'src', 'index.ts'),
@@ -282,6 +319,86 @@ export async function app() {
       await target.dispose();
 
       expect(Reflect.get(globalThis, '__axShutdowns')).toBe(1);
+    });
+  });
+
+  describe('entry execution safety', () => {
+    beforeEach(() => {
+      symlinkSync(resolve(process.cwd(), '../nextrush'), join(dir, 'node_modules', 'nextrush'));
+    });
+
+    it('never binds the real serve() port while inspecting the entry', async () => {
+      const port = 39124;
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        `import { createApp, serve } from 'nextrush';
+export const app = createApp();
+app.get('/health', (ctx) => ctx.json({ ok: true }));
+await serve(app, { port: ${String(port)} });
+`,
+      );
+
+      const result = await runAxCommand('routes', [], dir);
+
+      expect(result.exitCode).toBe(0);
+      expect(JSON.stringify(parse(result.text).data)).toContain('/health');
+      expect(await isPortOpen(port)).toBe(false);
+    });
+
+    it('never binds the real listen() port while inspecting the entry', async () => {
+      const port = 39125;
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        `import { createApp, listen } from 'nextrush';
+export const app = createApp();
+app.get('/health', (ctx) => ctx.json({ ok: true }));
+await listen(app, ${String(port)});
+`,
+      );
+
+      const result = await runAxCommand('routes', [], dir);
+
+      expect(result.exitCode).toBe(0);
+      expect(JSON.stringify(parse(result.text).data)).toContain('/health');
+      expect(await isPortOpen(port)).toBe(false);
+    });
+
+    it('keeps the envelope valid when the entry writes raw bytes to stdout during import', async () => {
+      writeFileSync(join(dir, 'src', 'index.ts'), `process.stdout.write('raw stdout noise\\n');\n${FUNCTIONAL_APP}`);
+
+      const result = await runAxCommand('routes', [], dir);
+
+      expect(result.exitCode).toBe(0);
+      expect(parse(result.text)).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command: 'routes' });
+    });
+
+    it('accepts a positional entry path for routes', async () => {
+      const result = await runAxCommand('routes', ['src/index.ts'], dir);
+
+      expect(result.exitCode).toBe(0);
+      expect(parse(result.text)).toMatchObject({ ok: true, command: 'routes' });
+      expect(JSON.stringify(parse(result.text).data)).toContain('/health');
+    });
+  });
+
+  describe('plain output', () => {
+    it('renders a projection as a key-value outline instead of the JSON envelope', async () => {
+      const result = await runAxCommand('routes', ['--plain'], dir);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.text).not.toContain('nextrush.cli.v1');
+      expect(() => JSON.parse(result.text)).toThrow();
+      expect(result.text).toContain('/health');
+    });
+
+    it('renders a failure as a labelled error line with its fix', async () => {
+      writeFileSync(join(dir, 'src', 'index.ts'), 'export const app = { nope: true };\n');
+
+      const result = await runAxCommand('tree', ['--plain'], dir);
+
+      expect(result.exitCode).toBe(1);
+      expect(result.text).toMatch(/^error \[NR_ENTRY_NOT_APPLICATION\]: /);
+      expect(result.text).toContain('\nfix: ');
     });
   });
 
@@ -326,6 +443,16 @@ export async function app() {
   });
 
   describe('batch', () => {
+    it('accepts an absolute steps file path instead of treating it as a request path', async () => {
+      const stepsFile = join(dir, 'steps.json');
+      writeFileSync(stepsFile, JSON.stringify([{ path: '/health', expect: { status: 200 } }]));
+
+      const result = await runAxCommand('batch', [stepsFile], dir);
+
+      expect(result.exitCode).toBe(0);
+      expect(parse(result.text).data).toMatchObject({ schema: 'nextrush.batch.v1', ok: true });
+    });
+
     it('exits 0 when every expectation passes', async () => {
       writeFileSync(
         join(dir, 'steps.json'),
