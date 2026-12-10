@@ -14,12 +14,13 @@ export {
 
 export { doctorCli, doctorHelp, runDoctorCommand } from './doctor.js';
 export {
-  APP_AX_COMMANDS,
-  appAxCli,
-  appAxHelp,
-  isAppAxCommand,
-  runAppAxCommand,
-  type AppAxCommand,
-} from './app-ax.js';
+  AX_COMMANDS,
+  axCli,
+  axHelp,
+  inspectAxCli,
+  isAxCommand,
+  runAxCommand,
+  type AxCommand,
+} from './ax-commands.js';
 
 export { generate, generateCli, generateHelp, type GeneratorType } from '../generators/index.js';

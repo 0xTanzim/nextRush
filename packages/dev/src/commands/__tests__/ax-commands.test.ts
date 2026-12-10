@@ -1,0 +1,318 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { runAxCommand } from '../ax-commands.js';
+
+const SERVE_PRELUDE = `
+const capture = globalThis[Symbol.for('nextrush.ax.capture')];
+async function serve(app, options) {
+  if (typeof capture === 'function') return capture(app);
+  throw new Error('REAL_LISTEN_REACHED on port ' + options.port);
+}
+`;
+
+const FUNCTIONAL_APP = `import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
+${SERVE_PRELUDE}
+const router = createRouter();
+router.route('GET', '/health', (ctx) => ctx.json({ ok: true }));
+router.route('GET', '/users/:id', (ctx) => {
+  console.log('handler debug line');
+  return ctx.json({ id: ctx.params.id });
+});
+export const app = createApp();
+app.route('/', router);
+await serve(app, { port: 8080 });
+`;
+
+interface Envelope {
+  readonly schema: string;
+  readonly ok: boolean;
+  readonly command: string;
+  readonly data?: Record<string, unknown>;
+  readonly error?: { readonly code: string; readonly status: number; readonly fix?: string };
+}
+
+function parse(text: string): Envelope {
+  return JSON.parse(text) as Envelope;
+}
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync(
+    'git',
+    ['-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args],
+    { cwd, stdio: 'pipe', encoding: 'utf8' },
+  );
+}
+
+describe('ax commands', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'nr-ax-commands-'));
+    mkdirSync(join(dir, 'node_modules', '@nextrush'), { recursive: true });
+    symlinkSync(resolve(process.cwd(), '../core'), join(dir, 'node_modules', '@nextrush', 'core'));
+    symlinkSync(resolve(process.cwd(), '../router'), join(dir, 'node_modules', '@nextrush', 'router'));
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'fixture', type: 'module' }));
+    writeFileSync(join(dir, '.gitignore'), 'node_modules\n');
+    mkdirSync(join(dir, 'src'), { recursive: true });
+    writeFileSync(join(dir, 'src', 'index.ts'), FUNCTIONAL_APP);
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  describe('inspect on a functional app', () => {
+    it('emits the model envelope for a top-level serve() entry without binding a port', async () => {
+      const result = await runAxCommand('inspect', [], dir);
+
+      expect(result.exitCode).toBe(0);
+      const parsed = parse(result.text);
+      expect(parsed).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command: 'inspect' });
+      expect(parsed.data).toMatchObject({ schema: 'nextrush.model.v1' });
+      expect(JSON.stringify(parsed.data)).toContain('/health');
+    });
+
+    it('still reports a missing app as NR_ENTRY_NOT_APPLICATION for plain JS exports', async () => {
+      writeFileSync(join(dir, 'src', 'index.ts'), 'export const app = { nope: true };\n');
+
+      const result = await runAxCommand('inspect', [], dir);
+
+      expect(result.exitCode).toBe(1);
+      expect(parse(result.text).error).toMatchObject({ code: 'NR_ENTRY_NOT_APPLICATION', status: 422 });
+    });
+  });
+
+  describe('request', () => {
+    it('returns a nextrush.trace.v1 report for a matched route', async () => {
+      const result = await runAxCommand('request', ['/users/42'], dir);
+
+      expect(result.exitCode).toBe(0);
+      expect(parse(result.text).data).toMatchObject({
+        schema: 'nextrush.trace.v1',
+        method: 'GET',
+        path: '/users/42',
+        status: 200,
+        body: { id: '42' },
+      });
+    });
+
+    it('captures handler console output inside the trace logs while stdout stays valid JSON', async () => {
+      const result = await runAxCommand('request', ['/users/7', '--trace'], dir);
+
+      expect(() => {
+        JSON.parse(result.text);
+      }).not.toThrow();
+      expect(parse(result.text).data).toMatchObject({ logs: ['handler debug line'] });
+    });
+
+    it('attributes a 404 to routing with an explain payload', async () => {
+      const result = await runAxCommand('request', ['/missing'], dir);
+
+      expect(parse(result.text).data).toMatchObject({
+        status: 404,
+        attribution: { category: 'ROUTING_404_405', explain: { reason: 'NO_ROUTE' } },
+      });
+    });
+
+    it('fails with CLI_USAGE when no path is given', async () => {
+      const result = await runAxCommand('request', [], dir);
+
+      expect(result.exitCode).toBe(1);
+      expect(parse(result.text).error).toMatchObject({ code: 'CLI_USAGE', status: 400 });
+    });
+  });
+
+  describe('batch', () => {
+    it('exits 0 when every expectation passes', async () => {
+      writeFileSync(
+        join(dir, 'steps.json'),
+        JSON.stringify([{ path: '/health', expect: { status: 200 } }]),
+      );
+
+      const result = await runAxCommand('batch', ['steps.json'], dir);
+
+      expect(result.exitCode).toBe(0);
+      expect(parse(result.text).data).toMatchObject({
+        schema: 'nextrush.batch.v1',
+        ok: true,
+        summary: { total: 1, passed: 1, failed: 0 },
+      });
+    });
+
+    it('exits 1 with the failing step counted when an expectation fails', async () => {
+      writeFileSync(
+        join(dir, 'steps.json'),
+        JSON.stringify([
+          { path: '/health', expect: { status: 200 } },
+          { path: '/users/7', expect: { status: 404 } },
+        ]),
+      );
+
+      const result = await runAxCommand('batch', ['steps.json'], dir);
+
+      expect(result.exitCode).toBe(1);
+      expect(parse(result.text).data).toMatchObject({ ok: false, summary: { total: 2, failed: 1 } });
+    });
+
+    it('reports a missing steps file as NR_BATCH_INPUT_NOT_FOUND', async () => {
+      const result = await runAxCommand('batch', ['absent.json'], dir);
+
+      expect(result.exitCode).toBe(1);
+      expect(parse(result.text).error).toMatchObject({ code: 'NR_BATCH_INPUT_NOT_FOUND', status: 404 });
+    });
+
+    it('reports malformed steps as NR_BATCH_INPUT_INVALID', async () => {
+      writeFileSync(join(dir, 'bad.json'), '{ not json');
+
+      const result = await runAxCommand('batch', ['bad.json'], dir);
+
+      expect(result.exitCode).toBe(1);
+      expect(parse(result.text).error).toMatchObject({ code: 'NR_BATCH_INPUT_INVALID', status: 400 });
+    });
+  });
+
+  describe('snapshot', () => {
+    it('returns the model and doctor report without probing by default', async () => {
+      const result = await runAxCommand('snapshot', [], dir);
+
+      expect(result.exitCode).toBe(0);
+      const data = parse(result.text).data;
+      expect(data).toMatchObject({ model: { schema: 'nextrush.model.v1' } });
+      expect(data).not.toHaveProperty('probes');
+    });
+
+    it('probes static GET routes with --probe-get', async () => {
+      const result = await runAxCommand('snapshot', ['--probe-get'], dir);
+
+      expect(parse(result.text).data).toMatchObject({
+        probes: expect.arrayContaining([{ path: '/health', status: 200 }]) as unknown,
+      });
+    });
+  });
+
+  describe('static commands', () => {
+    it('docs without an id lists capability ids', async () => {
+      const result = await runAxCommand('docs', [], dir);
+
+      expect(parse(result.text).data).toMatchObject({
+        capabilities: expect.arrayContaining(['tree', 'trace', 'snapshot']) as unknown,
+      });
+    });
+
+    it('docs <id> returns that capability contract and rejects unknown ids', async () => {
+      const found = await runAxCommand('docs', ['tree'], dir);
+      const missing = await runAxCommand('docs', ['nope'], dir);
+
+      expect(parse(found.text).data).toMatchObject({ id: 'tree', schema: 'nextrush.capability.v1' });
+      expect(missing.exitCode).toBe(1);
+      expect(parse(missing.text).error).toMatchObject({ code: 'NR_CAPABILITY_NOT_FOUND', status: 404 });
+    });
+
+    it('schema lists the envelope schemas this CLI emits', async () => {
+      const result = await runAxCommand('schema', [], dir);
+
+      expect(parse(result.text).data).toMatchObject({
+        schemas: expect.arrayContaining(['nextrush.cli.v1', 'nextrush.error.v1', 'nextrush.receipt.v1']) as unknown,
+      });
+    });
+
+    it('search matches capabilities and app routes', async () => {
+      const result = await runAxCommand('search', ['health'], dir);
+
+      expect(parse(result.text).data).toMatchObject({
+        matches: expect.arrayContaining([
+          expect.objectContaining({ kind: 'route', method: 'GET', path: '/health' }),
+        ]) as unknown,
+      });
+    });
+
+    it('agent-init prints a manifest and writes no files', async () => {
+      const before = readdirSync(dir).sort();
+
+      const result = await runAxCommand('agent-init', [], dir);
+
+      expect(result.exitCode).toBe(0);
+      const data = parse(result.text).data;
+      expect(data).toMatchObject({ entry: 'src/index.ts' });
+      expect(JSON.stringify(data)).toContain('nextrush check');
+      expect(readdirSync(dir).sort()).toEqual(before);
+    });
+  });
+
+  describe('diff and check gates', () => {
+    function initRepo(): void {
+      writeFileSync(join(dir, 'pnpm-lock.yaml'), 'lockfileVersion: 9\n');
+      git(dir, 'init', '-q', '-b', 'main');
+      git(dir, 'add', '.');
+      git(dir, 'commit', '-q', '-m', 'base');
+    }
+
+    it('diff passes when the lockfile matches HEAD', async () => {
+      initRepo();
+
+      const result = await runAxCommand('diff', ['--base', 'HEAD'], dir);
+
+      expect(result.exitCode).toBe(0);
+      expect(parse(result.text).data).toMatchObject({
+        schema: 'nextrush.diff.v1',
+        base: 'HEAD',
+        lockfile: { file: 'pnpm-lock.yaml', status: 'unchanged' },
+      });
+    });
+
+    it('diff fails with NR_LOCKFILE_DIVERGED when the lockfile differs from HEAD', async () => {
+      initRepo();
+      writeFileSync(join(dir, 'pnpm-lock.yaml'), 'lockfileVersion: 9\npackages: {}\n');
+
+      const result = await runAxCommand('diff', ['--base', 'HEAD'], dir);
+
+      expect(result.exitCode).toBe(1);
+      expect(parse(result.text).error).toMatchObject({ code: 'NR_LOCKFILE_DIVERGED', status: 409 });
+    });
+
+    it('diff reports NR_GIT_UNAVAILABLE outside a git repository', async () => {
+      writeFileSync(join(dir, 'pnpm-lock.yaml'), 'lockfileVersion: 9\n');
+
+      const result = await runAxCommand('diff', ['--base', 'HEAD'], dir);
+
+      expect(result.exitCode).toBe(1);
+      expect(parse(result.text).error).toMatchObject({ code: 'NR_GIT_UNAVAILABLE', status: 422 });
+    });
+
+    it('check emits a nextrush.receipt.v1 gate that passes on a clean committed workspace', async () => {
+      initRepo();
+
+      const result = await runAxCommand('check', [], dir);
+
+      expect(result.exitCode).toBe(0);
+      expect(parse(result.text).data).toMatchObject({
+        schema: 'nextrush.receipt.v1',
+        ok: true,
+        summary: { fail: 0 },
+      });
+    });
+
+    it('check fails with a structured error carrying the receipt when the lockfile diverged', async () => {
+      initRepo();
+      writeFileSync(join(dir, 'pnpm-lock.yaml'), 'lockfileVersion: 9\npackages: {}\n');
+
+      const result = await runAxCommand('check', [], dir);
+
+      expect(result.exitCode).toBe(1);
+      const parsed = parse(result.text);
+      expect(parsed.error).toMatchObject({ code: 'NR_CHECK_FAILED', status: 409 });
+      expect(parsed.error).toHaveProperty('details');
+    });
+  });
+
+  it('rejects an unknown ax command name at the dispatcher boundary with CLI_USAGE', async () => {
+    const result = await runAxCommand('bogus', [], dir);
+
+    expect(result.exitCode).toBe(1);
+    expect(parse(result.text).error).toMatchObject({ code: 'CLI_USAGE' });
+  });
+});

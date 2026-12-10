@@ -1,6 +1,6 @@
 import {
-  appAxCli,
-  appAxHelp,
+  axCli,
+  axHelp,
   buildCli,
   buildHelp,
   codemodCli,
@@ -9,9 +9,9 @@ import {
   devHelp,
   doctorCli,
   doctorHelp,
-  inspectCli,
+  inspectAxCli,
   inspectHelp,
-  isAppAxCommand,
+  isAxCommand,
 } from './commands/index.js';
 import { generateCli, generateHelp } from './generators/index.js';
 import { exitProcess, getRuntimeInfo } from './runtime/index.js';
@@ -83,7 +83,7 @@ export async function cli(): Promise<void> {
       if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
         inspectHelp();
       } else {
-        await inspectCli(commandArgs);
+        await inspectAxCli(commandArgs);
       }
       break;
 
@@ -96,11 +96,11 @@ export async function cli(): Promise<void> {
       break;
 
     default:
-      if (isAppAxCommand(command)) {
+      if (isAxCommand(command)) {
         if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
-          appAxHelp(command);
+          axHelp(command);
         } else {
-          await appAxCli(command, commandArgs);
+          await axCli(command, commandArgs);
         }
         break;
       }
@@ -131,6 +131,15 @@ Commands:
   middleware   Print the app middleware chain (JSON)
   explain      Explain how a METHOD and PATH resolve (JSON)
   context      Print the agent context report (JSON)
+  request      Run a request through the app and trace it (JSON)
+  batch        Run a steps file of expectations (JSON)
+  snapshot     Print the model and doctor snapshot (JSON)
+  diff         Guard the lockfile against a git ref (JSON)
+  check        Strict doctor plus lockfile guard as a receipt gate (JSON)
+  docs         Print capability contracts (JSON)
+  search       Search capabilities and routes (JSON)
+  schema       List emitted schema identifiers (JSON)
+  agent-init   Print the agent workflow manifest (JSON)
 
 Global Options:
   --help, -h       Show help

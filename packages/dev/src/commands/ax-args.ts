@@ -1,0 +1,97 @@
+import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
+
+export const HTTP_METHODS: readonly string[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+
+const ENTRY_PATTERN = /\.[cm]?[jt]sx?$/;
+const PATH_PATTERN = /^(\/|https?:\/\/)/;
+const VALUE_FLAGS: ReadonlySet<string> = new Set(['--entry', '--method', '--path', '--header', '--body', '--base']);
+const BOOLEAN_FLAGS: ReadonlySet<string> = new Set(['--plain', '--strict', '--probe-get', '--trace', '--json', '--mermaid', '--env']);
+
+export interface AxArgs {
+  readonly positionals: readonly string[];
+  readonly entry: string | undefined;
+  readonly method: string | undefined;
+  readonly path: string | undefined;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string | undefined;
+  readonly base: string | undefined;
+  readonly plain: boolean;
+  readonly strict: boolean;
+  readonly probeGet: boolean;
+}
+
+function usage(message: string, fix: string): CliErrorEnvelope {
+  return cliError('CLI_USAGE', message, { status: 400, fix });
+}
+
+function splitMethodPair(item: string): string[] {
+  const [head, ...rest] = item.split(/\s+/);
+  return head !== undefined && HTTP_METHODS.includes(head) && rest.length === 1 ? [head, ...rest] : [item];
+}
+
+function parseHeader(raw: string): readonly [string, string] | undefined {
+  const separator = raw.indexOf(':');
+  if (separator <= 0) return undefined;
+  return [raw.slice(0, separator).trim().toLowerCase(), raw.slice(separator + 1).trim()];
+}
+
+export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope {
+  const queue = [...args];
+  const rawPositionals: string[] = [];
+  const values = new Map<string, string>();
+  const headers: Record<string, string> = {};
+  const flags = new Set<string>();
+
+  let token = queue.shift();
+  while (token !== undefined) {
+    if (VALUE_FLAGS.has(token)) {
+      const value = queue.shift();
+      if (value === undefined) return usage(`${token} requires a value`, `Pass ${token} followed by its value.`);
+      if (token === '--header') {
+        const header = parseHeader(value);
+        if (header === undefined) return usage(`--header must look like "name: value"`, 'Example: --header "x-user: 1"');
+        headers[header[0]] = header[1];
+      } else {
+        values.set(token, value);
+      }
+    } else if (BOOLEAN_FLAGS.has(token)) {
+      flags.add(token);
+    } else if (token.startsWith('--')) {
+      return usage(`Unknown option ${token}`, 'Run the command with --help to see its options.');
+    } else {
+      rawPositionals.push(token);
+    }
+    token = queue.shift();
+  }
+
+  const tokens = rawPositionals.flatMap(splitMethodPair);
+  const entryToken = values.has('--entry') ? undefined : tokens.find((item) => ENTRY_PATTERN.test(item));
+  const entry = values.get('--entry') ?? entryToken;
+
+  let method = values.get('--method')?.toUpperCase();
+  let path = values.get('--path');
+  const positionals: string[] = [];
+  for (const item of tokens) {
+    if (item === entryToken) continue;
+    if (method === undefined && HTTP_METHODS.includes(item)) {
+      method = item;
+    } else if (path === undefined && PATH_PATTERN.test(item)) {
+      path = item;
+    } else {
+      positionals.push(item);
+    }
+  }
+
+  return {
+    positionals,
+    entry,
+    method,
+    path,
+    headers,
+    body: values.get('--body'),
+    base: values.get('--base'),
+    plain: flags.has('--plain'),
+    strict: flags.has('--strict'),
+    probeGet: flags.has('--probe-get'),
+  };
+}

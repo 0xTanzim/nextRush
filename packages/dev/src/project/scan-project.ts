@@ -165,11 +165,18 @@ function entrypointsOf(pkg: JsonObject): string[] {
   return [...new Set(values.filter((v): v is string => typeof v === 'string'))];
 }
 
-function detectLockfile(root: string): { manager: ProjectPackageManager; hash: string } | undefined {
+export interface WorkspaceLockfile {
+  readonly file: string;
+  readonly manager: ProjectPackageManager;
+  readonly hash: string;
+}
+
+export function findLockfile(root: string): WorkspaceLockfile | undefined {
   for (const candidate of LOCKFILES) {
     const path = join(root, candidate.file);
     if (existsSync(path)) {
       return {
+        file: candidate.file,
         manager: candidate.manager,
         hash: createHash('sha256').update(readFileSync(path)).digest('hex'),
       };
@@ -367,7 +374,7 @@ export function scanProject(rootDir: string, options: ProjectScanOptions = {}): 
     );
   }
 
-  const lockfile = detectLockfile(root);
+  const lockfile = findLockfile(root);
   const manager = lockfile?.manager ?? 'unknown';
   const tsconfig = readTypeScriptSettings(root);
   const installed = summarizeInstalled(collectNextrushCopies(root));
