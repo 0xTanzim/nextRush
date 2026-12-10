@@ -569,6 +569,40 @@ importers:
         specifier: catalog:tooling
         version: 7.0.2
 
+  examples/ax-sandbox:
+    dependencies:
+      '@nextrush/body-parser':
+        specifier: workspace:*
+        version: link:../../packages/middleware/body-parser
+      '@nextrush/class':
+        specifier: workspace:*
+        version: link:../../packages/class
+      '@nextrush/di':
+        specifier: workspace:*
+        version: link:../../packages/di
+      '@nextrush/telemetry':
+        specifier: workspace:*
+        version: link:../../packages/telemetry
+      '@nextrush/validation':
+        specifier: workspace:*
+        version: link:../../packages/middleware/validation
+      nextrush:
+        specifier: workspace:*
+        version: link:../../packages/nextrush
+    devDependencies:
+      '@nextrush/dev':
+        specifier: workspace:*
+        version: link:../../packages/dev
+      '@types/node':
+        specifier: catalog:node
+        version: 26.6.11
+      typescript:
+        specifier: catalog:tooling
+        version: 7.0.2
+      vitest:
+        specifier: catalog:testing
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   examples/dev-cli-fixture:
     dependencies:
       dotenv:

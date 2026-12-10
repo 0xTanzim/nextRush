@@ -46,8 +46,8 @@
 
 ## 9. Wave 8 — Complex Dogfooding Sandbox & 5 Isolated Tarball Proofs
 
-- [ ] 9.1 Build `examples/ax-sandbox/` exercising nested mounts/groups, SSE/NDJSON streaming, `ROUTE_METADATA` validation, hybrid functional + `@Module`/`@Controller`/DI, `src/app.ts` + legacy `AX_CAPTURE` entry, `console.log` stdout-poisoning, 400/401/403/404/405 attribution, `withOverrides`, and prod `5xx` fail-closed + `agent-report.v2` `reproStub` round-trip.
-- [ ] 9.2 Execute all 5 isolated `pnpm pack` `.tgz` tarball test suites (`router-only`, `di-only`, `core+router`, `nextrush` no-CLI, `nextrush` + CLI) outside the monorepo and verify 100% pass.
+- [x] 9.1 Build `examples/ax-sandbox/` exercising nested mounts/groups, SSE/NDJSON streaming, `ROUTE_METADATA` validation, hybrid functional + `@Module`/`@Controller`/DI, `src/app.ts` + legacy `AX_CAPTURE` entry, `console.log` stdout-poisoning, 400/401/403/404/405 attribution, `withOverrides`, and prod `5xx` fail-closed + `agent-report.v2` `reproStub` round-trip.
+- [x] 9.2 Execute all 5 isolated `pnpm pack` `.tgz` tarball test suites (`router-only`, `di-only`, `core+router`, `nextrush` no-CLI, `nextrush` + CLI) outside the monorepo and verify 100% pass.
 
 ## 10. Wave 9 — Live OTLP Collector Load Proof & Multi-Runtime Conformance
 

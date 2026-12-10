@@ -1,0 +1,25 @@
+{
+  "name": "ax-sandbox",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Production-grade hybrid functional + class/DI sandbox for adversarial AX verification (Wave 8)",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@nextrush/body-parser": "workspace:*",
+    "@nextrush/class": "workspace:*",
+    "@nextrush/di": "workspace:*",
+    "@nextrush/telemetry": "workspace:*",
+    "@nextrush/validation": "workspace:*",
+    "nextrush": "workspace:*"
+  },
+  "devDependencies": {
+    "@nextrush/dev": "workspace:*",
+    "@types/node": "catalog:node",
+    "typescript": "catalog:tooling",
+    "vitest": "catalog:testing"
+  }
+}
