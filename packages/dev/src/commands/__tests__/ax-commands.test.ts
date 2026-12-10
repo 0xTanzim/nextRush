@@ -750,6 +750,93 @@ await listen(app, ${String(port)});
     });
   });
 
+  describe('DX and class-entry hardening', () => {
+    beforeEach(() => {
+      symlinkSync(resolve(process.cwd(), '../class'), join(dir, 'node_modules', '@nextrush', 'class'));
+    });
+
+    it('inspect works for a @Module class not named AppModule and keeps stdout clean without double-bootstrapping', async () => {
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        MODULE_APP.replaceAll('AppModule', 'UsersModule').replace(
+          'check() { return { ok: true }; }',
+          "constructor() { globalThis.__axBootCount = (globalThis.__axBootCount ?? 0) + 1; console.log('module boot log'); }\n  check() { return { ok: true }; }\n  onShutdown() { console.log('module shutdown log'); }",
+        ),
+      );
+      Reflect.deleteProperty(globalThis, '__axBootCount');
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+      try {
+        const result = await runAxCommand('inspect', [], dir);
+
+        expect(result.exitCode).toBe(0);
+        const parsed = parse(result.text);
+        expect(parsed).toMatchObject({ schema: 'nextrush.cli.v1', ok: true, command: 'inspect' });
+        expect(parsed.data?.modules).toEqual([expect.objectContaining({ name: 'UsersModule' })]);
+        expect(logSpy).not.toHaveBeenCalled();
+        expect(Reflect.get(globalThis, '__axBootCount')).toBe(1);
+      } finally {
+        logSpy.mockRestore();
+        stderrSpy.mockRestore();
+      }
+    });
+
+    it('resolves a zero-arg async factory that returns a RegisteredApplication across AX commands', async () => {
+      writeFileSync(
+        join(dir, 'src', 'index.ts'),
+        `import { createApp } from '@nextrush/core';
+import { createRouter } from '@nextrush/router';
+import { registerModuleAsync } from '@nextrush/class';
+${moduleDeclarations()}
+export default async function createServer() {
+  const app = createApp({ router: createRouter() });
+  return registerModuleAsync(app, AppModule);
+}
+`,
+      );
+
+      const routes = parse((await runAxCommand('routes', [], dir)).text);
+      expect(routes).toMatchObject({ ok: true, command: 'routes' });
+      expect(JSON.stringify(routes.data)).toContain('/health');
+
+      const req = parse((await runAxCommand('request', ['/health'], dir)).text);
+      expect(req.data).toMatchObject({ schema: 'nextrush.trace.v1', status: 200, body: { ok: true } });
+
+      const inspected = parse((await runAxCommand('inspect', [], dir)).text);
+      expect(inspected).toMatchObject({ ok: true, command: 'inspect' });
+      expect(inspected.data?.modules).toEqual([expect.objectContaining({ name: 'AppModule' })]);
+    });
+
+    it('accepts lowercase HTTP methods in explain and request', async () => {
+      const explained = await runAxCommand('explain', ['get', '/health'], dir);
+      expect(explained.exitCode).toBe(0);
+      expect(parse(explained.text).data).toMatchObject({ method: 'GET', matched: true });
+
+      const explainedPair = await runAxCommand('explain', ['get /health'], dir);
+      expect(explainedPair.exitCode).toBe(0);
+      expect(parse(explainedPair.text).data).toMatchObject({ method: 'GET', matched: true });
+
+      const requested = await runAxCommand('request', ['get', '/health'], dir);
+      expect(requested.exitCode).toBe(0);
+      expect(parse(requested.text).data).toMatchObject({ method: 'GET', status: 200 });
+    });
+
+    it('allows searching by a route path or HTTP method token', async () => {
+      const byPath = await runAxCommand('search', ['/health'], dir);
+      expect(byPath.exitCode).toBe(0);
+      const pathData = parse(byPath.text).data;
+      expect(pathData).toMatchObject({ query: '/health', routesSearched: true });
+      expect(pathData?.matches).toContainEqual({ kind: 'route', method: 'GET', path: '/health' });
+
+      const byMethod = await runAxCommand('search', ['GET'], dir);
+      expect(byMethod.exitCode).toBe(0);
+      const methodData = parse(byMethod.text).data;
+      expect(methodData).toMatchObject({ query: 'GET', routesSearched: true });
+      expect(methodData?.matches).toContainEqual({ kind: 'route', method: 'GET', path: '/health' });
+    });
+  });
+
   it('rejects an unknown ax command name at the dispatcher boundary with CLI_USAGE', async () => {
     const result = await runAxCommand('bogus', [], dir);
 

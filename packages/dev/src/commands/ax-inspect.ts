@@ -6,6 +6,14 @@ import { fail, succeed, type AxOutcome } from './ax-result.js';
 import { DEFAULT_ENTRY, isCliError, loadAxTarget } from './ax-target.js';
 import { InspectTargetError, runInspect } from './inspect.js';
 
+function hasWarningCheck(inspection: unknown): boolean {
+  if (typeof inspection !== 'object' || inspection === null || !('checks' in inspection)) return false;
+  if (!Array.isArray(inspection.checks)) return false;
+  return inspection.checks.some(
+    (check: unknown) => typeof check === 'object' && check !== null && 'severity' in check && check.severity === 'warning',
+  );
+}
+
 export async function inspectEntry(args: AxArgs, cwd: string): Promise<AxOutcome> {
   const entry = args.entry ?? DEFAULT_ENTRY;
   const absEntry = resolve(cwd, entry);
@@ -15,11 +23,11 @@ export async function inspectEntry(args: AxArgs, cwd: string): Promise<AxOutcome
   if (isCliError(target)) {
     return target.code === 'NR_ENTRY_NOT_APPLICATION' ? inspectModuleEntry(absEntry, args) : fail('inspect', target);
   }
-  if (target.origin === 'module' || target.origin === 'registered') {
-    await target.dispose();
-    return inspectModuleEntry(absEntry, args);
-  }
   try {
+    if (target.inspectable !== undefined) {
+      const inspection = target.inspectable.inspect();
+      return succeed('inspect', inspection, args.strict && hasWarningCheck(inspection) ? 1 : 0);
+    }
     return await projectEntry('inspect', target, args);
   } finally {
     await target.dispose();

@@ -27,7 +27,7 @@ function renderProjectText(model: ProjectModel): string {
 export async function runDoctorCommand(args: readonly string[], cwd: string): Promise<DoctorCommandResult> {
   const { plain, args: rest } = extractOutputMode(args);
   if (!rest.includes(ENV_FLAG)) {
-    return runAppAxCommand('doctor', rest, cwd);
+    return runAppAxCommand('doctor', args, cwd);
   }
 
   const positional = rest.filter((arg) => arg !== ENV_FLAG && !arg.startsWith('-'));

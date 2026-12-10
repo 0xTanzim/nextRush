@@ -27,7 +27,9 @@ function usage(message: string, fix: string): CliErrorEnvelope {
 
 function splitMethodPair(item: string): string[] {
   const [head, ...rest] = item.split(/\s+/);
-  return head !== undefined && HTTP_METHODS.includes(head) && rest.length === 1 ? [head, ...rest] : [item];
+  return head !== undefined && HTTP_METHODS.includes(head.toUpperCase()) && rest.length === 1
+    ? [head.toUpperCase(), ...rest]
+    : [item];
 }
 
 function parseHeader(raw: string): readonly [string, string] | undefined {
@@ -74,8 +76,9 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
   const positionals: string[] = [];
   for (const item of tokens) {
     if (item === entryToken) continue;
-    if (method === undefined && HTTP_METHODS.includes(item)) {
-      method = item;
+    const upper = item.toUpperCase();
+    if (method === undefined && HTTP_METHODS.includes(upper)) {
+      method = upper;
     } else if (path === undefined && PATH_PATTERN.test(item)) {
       path = item;
     } else {

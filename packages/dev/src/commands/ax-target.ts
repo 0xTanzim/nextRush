@@ -27,10 +27,15 @@ export interface CoreAx {
 
 export type ApplicationOrigin = 'application' | 'registered' | 'module' | 'factory';
 
+export interface InspectableApplication {
+  readonly inspect: () => unknown;
+}
+
 export interface AxTarget {
   readonly absEntry: string;
   readonly app: unknown;
   readonly origin: ApplicationOrigin;
+  readonly inspectable?: InspectableApplication;
   readonly ax: CoreAx;
   readonly loaded: LoadedAppEntry;
   readonly dispose: () => Promise<void>;
@@ -39,15 +44,21 @@ export interface AxTarget {
 interface ResolvedApplication {
   readonly app: unknown;
   readonly origin: ApplicationOrigin;
+  readonly inspectable?: InspectableApplication;
   readonly dispose: () => Promise<unknown>;
 }
 
 interface RegisteredLike {
   readonly application: unknown;
+  readonly inspect?: () => unknown;
   readonly shutdown: () => Promise<unknown>;
 }
 
 const noop = (): Promise<void> => Promise.resolve();
+
+function isInspectableApplication(value: unknown): value is InspectableApplication {
+  return isRecord(value) && typeof value.inspect === 'function';
+}
 
 function isRegisteredApplication(value: unknown): value is RegisteredLike {
   return (
@@ -106,26 +117,43 @@ function isZeroArgFactory(value: unknown): value is () => unknown {
   return typeof value === 'function' && !isClassConstructor(value) && value.length === 0;
 }
 
+function registeredTarget(candidate: RegisteredLike): ResolvedApplication {
+  return {
+    app: candidate.application,
+    origin: 'registered',
+    ...(isInspectableApplication(candidate) ? { inspectable: candidate } : {}),
+    dispose: () => candidate.shutdown(),
+  };
+}
+
 async function resolveApplication(absEntry: string, loaded: LoadedAppEntry): Promise<ResolvedApplication | undefined> {
   const direct = pickDirectApplication(loaded);
   if (direct !== undefined) return { app: direct, origin: 'application', dispose: noop };
 
   for (const candidate of Object.values(loaded.exports)) {
     if (isRegisteredApplication(candidate)) {
-      return { app: candidate.application, origin: 'registered', dispose: () => candidate.shutdown() };
+      return registeredTarget(candidate);
     }
   }
 
   for (const candidate of Object.values(loaded.exports)) {
     if (!isClassConstructor(candidate)) continue;
     const booted = await bootstrapModuleClass(absEntry, candidate);
-    if (booted !== undefined) return { app: booted.app, origin: 'module', dispose: booted.shutdown };
+    if (booted !== undefined) {
+      return {
+        app: booted.app,
+        origin: 'module',
+        ...(isInspectableApplication(booted.registered) ? { inspectable: booted.registered } : {}),
+        dispose: booted.shutdown,
+      };
+    }
   }
 
   for (const candidate of [loaded.exports.default, loaded.exports.app]) {
     if (!isZeroArgFactory(candidate)) continue;
     const made: unknown = await candidate();
     if (isCoreApplication(made)) return { app: made, origin: 'factory', dispose: noop };
+    if (isRegisteredApplication(made)) return registeredTarget(made);
   }
   return undefined;
 }
@@ -228,6 +256,7 @@ export async function loadAxTarget(entry: string, cwd: string): Promise<AxTarget
     absEntry,
     app: resolved.app,
     origin: resolved.origin,
+    ...(resolved.inspectable === undefined ? {} : { inspectable: resolved.inspectable }),
     ax,
     loaded: { ...loaded, logs: [...loaded.logs, ...bootstrap.lines] },
     dispose: () => disposeCaptured(resolved.dispose),

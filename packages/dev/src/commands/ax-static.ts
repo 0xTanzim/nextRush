@@ -80,7 +80,7 @@ export function runSchema(): AxOutcome {
 }
 
 export async function runSearch(args: AxArgs, cwd: string): Promise<AxOutcome> {
-  const query = args.positionals[0];
+  const query = args.positionals[0] ?? args.path ?? args.method;
   if (query === undefined) {
     return fail(
       'search',

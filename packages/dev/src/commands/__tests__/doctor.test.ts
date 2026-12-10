@@ -67,4 +67,15 @@ describe('nextrush doctor command', () => {
       error: { code: 'NR_PROJECT_NOT_FOUND', status: 404 },
     });
   });
+
+  it('respects --plain on bare app doctor instead of stripping it before dispatch', async () => {
+    const result = await runDoctorCommand(['--plain'], root);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.text).not.toContain('nextrush.cli.v1');
+    expect(result.text).toContain('NR_ENTRY_NOT_FOUND');
+    expect(() => {
+      JSON.parse(result.text);
+    }).toThrow();
+  });
 });

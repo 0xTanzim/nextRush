@@ -219,7 +219,12 @@ function addCopiesFromScope(scopeDir: string, copies: Map<string, Copy[]>, topLe
   for (const entry of readdirSync(scopeDir)) {
     const manifest = join(scopeDir, entry, 'package.json');
     if (!existsSync(manifest)) continue;
-    const parsed = readJsonFile(manifest);
+    let parsed: unknown;
+    try {
+      parsed = readJsonFile(manifest);
+    } catch {
+      continue;
+    }
     if (!isObject(parsed) || typeof parsed.name !== 'string' || !parsed.name.startsWith('@nextrush/')) continue;
     if (typeof parsed.version !== 'string') continue;
     const list = copies.get(parsed.name) ?? [];
@@ -429,7 +434,17 @@ export function scanProject(rootDir: string, options: ProjectScanOptions = {}): 
       'Run the command from the project root or pass the project directory.',
     );
   }
-  const manifest = readJsonFile(manifestPath);
+  let manifest: unknown;
+  try {
+    manifest = readJsonFile(manifestPath);
+  } catch {
+    throw new ProjectScanError(
+      'NR_PROJECT_INVALID_PACKAGE_JSON',
+      `${manifestPath} could not be parsed as JSON.`,
+      422,
+      'Fix the syntax error in package.json.',
+    );
+  }
   if (!isObject(manifest)) {
     throw new ProjectScanError(
       'NR_PROJECT_INVALID_PACKAGE_JSON',

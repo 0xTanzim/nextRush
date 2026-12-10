@@ -323,4 +323,18 @@ describe('runDoctorEnv', () => {
       error: { schema: 'nextrush.error.v1', code: 'NR_PROJECT_NOT_FOUND', status: 404 },
     });
   });
+
+  it('returns NR_PROJECT_INVALID_PACKAGE_JSON instead of throwing when package.json is malformed JSON', () => {
+    writeFileSync(join(root, 'package.json'), '{ invalid json');
+
+    const result = runDoctorEnv({ rootDir: root, runtimeNodeVersion: '24.1.0' });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.envelope).toMatchObject({
+      schema: 'nextrush.cli.v1',
+      ok: false,
+      command: 'doctor --env',
+      error: { schema: 'nextrush.error.v1', code: 'NR_PROJECT_INVALID_PACKAGE_JSON', status: 422 },
+    });
+  });
 });
