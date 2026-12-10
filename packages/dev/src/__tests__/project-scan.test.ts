@@ -97,6 +97,82 @@ describe('scanProject (nextrush.project.v1)', () => {
     ]);
   });
 
+  describe('parameter decorator alignment', () => {
+    const CONTROLLER_WITH_PARAM = `import { Controller, Get, Body } from '@nextrush/class';
+@Controller('/users')
+export class UsersController {
+  @Get('/')
+  create(@Body() payload: unknown) { return payload; }
+}
+`;
+
+    beforeEach(() => {
+      writeJson(join(root, 'tsconfig.json'), { compilerOptions: { strict: true } });
+    });
+
+    it('flags @Body-style parameter decorators in src when experimentalDecorators is off', () => {
+      mkdirSync(join(root, 'src'), { recursive: true });
+      writeFileSync(join(root, 'src', 'users.controller.ts'), CONTROLLER_WITH_PARAM);
+
+      const model = scanProject(root, { runtimeNodeVersion: '24.1.0' });
+
+      expect(model.checks).toHaveLength(1);
+      const [check] = model.checks;
+      expect(check).toMatchObject({ id: 'NR_PROJECT_DECORATOR_CONFIG', severity: 'error', target: 'tsconfig.json' });
+      expect(check?.message).toContain('src/users.controller.ts');
+      expect(check?.fix).toContain('"experimentalDecorators": true');
+    });
+
+    it('accepts parameter decorators when experimentalDecorators is enabled', () => {
+      writeJson(join(root, 'tsconfig.json'), { compilerOptions: { experimentalDecorators: true } });
+      mkdirSync(join(root, 'src'), { recursive: true });
+      writeFileSync(join(root, 'src', 'users.controller.ts'), CONTROLLER_WITH_PARAM);
+
+      expect(scanProject(root, { runtimeNodeVersion: '24.1.0' }).checks).toEqual([]);
+    });
+
+    it('ignores decorator-like names that only share a prefix with a parameter decorator', () => {
+      mkdirSync(join(root, 'src'), { recursive: true });
+      writeFileSync(
+        join(root, 'src', 'lookalikes.ts'),
+        'class A { m(@Bodyguard() a: unknown, @Queryable() b: unknown, @BodyParser() c: unknown) {} }\n',
+      );
+
+      expect(scanProject(root, { runtimeNodeVersion: '24.1.0' }).checks).toEqual([]);
+    });
+
+    it('does not scan node_modules, dist, or dot-directories', () => {
+      for (const dir of ['node_modules/vendor', 'dist', '.cache']) {
+        mkdirSync(join(root, dir), { recursive: true });
+        writeFileSync(join(root, dir, 'generated.ts'), CONTROLLER_WITH_PARAM);
+      }
+
+      expect(scanProject(root, { runtimeNodeVersion: '24.1.0' }).checks).toEqual([]);
+    });
+
+    it('reports an info check when the scan depth limit hides nested sources', () => {
+      const deep = join(root, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i');
+      mkdirSync(deep, { recursive: true });
+      writeFileSync(join(deep, 'deep.controller.ts'), CONTROLLER_WITH_PARAM);
+
+      const model = scanProject(root, { runtimeNodeVersion: '24.1.0' });
+
+      expect(model.checks).toEqual([
+        expect.objectContaining({ id: 'NR_PROJECT_SCAN_TRUNCATED', severity: 'info' }),
+      ]);
+    });
+
+    it('applies the same rule when the project has no tsconfig.json', () => {
+      rmSync(join(root, 'tsconfig.json'));
+      mkdirSync(join(root, 'src'), { recursive: true });
+      writeFileSync(join(root, 'src', 'users.controller.ts'), CONTROLLER_WITH_PARAM);
+
+      expect(scanProject(root, { runtimeNodeVersion: '24.1.0' }).checks).toEqual([
+        expect.objectContaining({ id: 'NR_PROJECT_DECORATOR_CONFIG', target: 'tsconfig.json' }),
+      ]);
+    });
+  });
+
   it('accepts tsconfig files that contain comments, as the existing decorator preflight does', () => {
     writeFileSync(
       join(root, 'tsconfig.json'),

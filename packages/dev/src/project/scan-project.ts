@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { extname, join, relative, resolve, sep } from 'node:path';
 
 export type ProjectPackageManager = 'pnpm' | 'npm' | 'yarn' | 'bun' | 'unknown';
 
@@ -247,6 +247,47 @@ function collectNextrushCopies(root: string): Map<string, Copy[]> {
   return copies;
 }
 
+const PARAMETER_DECORATOR_PATTERN = /@(?:Param|Query|Body|Header|Ctx|Validated)\b/;
+const SOURCE_EXTENSIONS: ReadonlySet<string> = new Set(['.ts', '.mts', '.cts', '.tsx']);
+const SKIPPED_DIRECTORIES: ReadonlySet<string> = new Set(['node_modules', 'dist', 'build', 'coverage']);
+const MAX_SCANNED_SOURCE_FILES = 2000;
+const MAX_SCAN_DEPTH = 8;
+
+export interface ParameterDecoratorScan {
+  readonly files: readonly string[];
+  readonly truncated: boolean;
+}
+
+export function findParameterDecoratorFiles(root: string): ParameterDecoratorScan {
+  const files: string[] = [];
+  let scanned = 0;
+  let truncated = false;
+  const walk = (dir: string, depth: number): void => {
+    if (depth > MAX_SCAN_DEPTH) {
+      truncated = true;
+      return;
+    }
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || SKIPPED_DIRECTORIES.has(entry.name)) continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full, depth + 1);
+      } else if (entry.isFile() && SOURCE_EXTENSIONS.has(extname(entry.name))) {
+        if (scanned >= MAX_SCANNED_SOURCE_FILES) {
+          truncated = true;
+          continue;
+        }
+        scanned++;
+        if (PARAMETER_DECORATOR_PATTERN.test(readFileSync(full, 'utf8'))) {
+          files.push(relative(root, full).split(sep).join('/'));
+        }
+      }
+    }
+  };
+  walk(root, 0);
+  return { files: files.sort(), truncated };
+}
+
 function summarizeInstalled(copies: Map<string, Copy[]>): InstalledNextrushPackage[] {
   return [...copies.keys()].sort().map((name) => {
     const list = copies.get(name) ?? [];
@@ -267,6 +308,7 @@ function buildChecks(input: {
   readonly typescript: ProjectTypeScriptSettings | undefined;
   readonly tsconfigInvalid: boolean;
   readonly installed: readonly InstalledNextrushPackage[];
+  readonly parameterDecorators: ParameterDecoratorScan;
 }): ProjectCheck[] {
   const checks: ProjectCheck[] = [];
   const push = (check: Omit<ProjectCheck, 'id' | 'retryable'>): void => {
@@ -300,6 +342,29 @@ function buildChecks(input: {
       target: 'tsconfig.json',
       message: 'emitDecoratorMetadata is enabled without experimentalDecorators; decorator metadata will not be emitted.',
       fix: 'Set "experimentalDecorators": true in tsconfig.json compilerOptions.',
+    });
+  }
+
+  const { files: decoratedFiles, truncated: decoratorScanTruncated } = input.parameterDecorators;
+  if (decoratedFiles.length > 0 && input.typescript?.experimentalDecorators !== true) {
+    const listed = decoratedFiles.slice(0, 3).join(', ');
+    const more = decoratedFiles.length > 3 ? ` and ${String(decoratedFiles.length - 3)} more` : '';
+    push({
+      code: 'NR_PROJECT_DECORATOR_CONFIG',
+      severity: 'error',
+      target: 'tsconfig.json',
+      message: `Parameter decorators (@Param/@Query/@Body/@Header/@Ctx/@Validated) are used in ${listed}${more}; TypeScript rejects them (TS1206) without experimentalDecorators.`,
+      fix: 'Set "experimentalDecorators": true in tsconfig.json compilerOptions, or bind parameters with defineController().',
+    });
+  }
+
+  if (decoratorScanTruncated) {
+    push({
+      code: 'NR_PROJECT_SCAN_TRUNCATED',
+      severity: 'info',
+      target: 'src',
+      message: 'The decorator alignment scan stopped at its file or depth limit; some sources were not checked.',
+      fix: 'Keep application sources under src/ and avoid deeply nested generated folders.',
     });
   }
 
@@ -400,6 +465,7 @@ export function scanProject(rootDir: string, options: ProjectScanOptions = {}): 
       typescript: tsconfig.settings,
       tsconfigInvalid: tsconfig.invalid,
       installed,
+      parameterDecorators: findParameterDecoratorFiles(root),
     }),
   };
 }
