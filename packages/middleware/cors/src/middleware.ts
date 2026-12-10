@@ -1,3 +1,4 @@
+import { MIDDLEWARE_META } from '@nextrush/types';
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { hdrBit, RESOLVED_PROMISE, SECURITY_AUDIT, SET_TRUSTED_HEADERS, type SecurityAuditVerdict } from '@nextrush/types';
 import {
@@ -342,6 +343,10 @@ export function cors(options: CorsOptions = {}): Middleware {
 
   Object.defineProperty(middleware, SECURITY_AUDIT, {
     value: auditVerdict,
+    enumerable: false,
+  });
+  Object.defineProperty(middleware, MIDDLEWARE_META, {
+    value: { name: 'cors', category: 'security' },
     enumerable: false,
   });
 

@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { INSPECT_PROVIDER, MIDDLEWARE_META, type Middleware } from '@nextrush/types';
+import { createApp } from '../application';
+
+describe('Application cold AX ledger and app.request()', () => {
+  it('records tagged and untagged middleware and declared vs opaque route mounts', () => {
+    const app = createApp();
+
+    const tagged: Middleware = (_ctx, next) => next();
+    (tagged as unknown as Record<symbol, unknown>)[MIDDLEWARE_META] = {
+      name: 'cors',
+      category: 'security',
+    };
+    const untagged: Middleware = (_ctx, next) => next();
+
+    const inspectableRouter = {
+      routes: (): Middleware => (_ctx, next) => next(),
+      [INSPECT_PROVIDER]: () => ({ routes: [] }),
+    };
+    const opaqueRouter = {
+      routes: (): Middleware => (_ctx, next) => next(),
+    };
+
+    app.use(tagged, untagged);
+    app.route('/api/v1/', inspectableRouter);
+    app.route(['/legacy', '/legacy/'], opaqueRouter);
+
+    const ledger = app[INSPECT_PROVIDER]();
+    expect(ledger.middleware).toEqual([
+      { name: 'cors', category: 'security', scope: 'global', state: 'declared' },
+      { name: 'custom/unknown', scope: 'custom', state: 'unknown' },
+    ]);
+    expect(ledger.mounts).toHaveLength(2);
+    expect(ledger.mounts[0]).toMatchObject({ prefix: '/api/v1', state: 'declared' });
+    expect(ledger.mounts[1]).toMatchObject({ prefix: '/legacy', state: 'unknown' });
+  });
+
+  it('supports app.request() with relative path, URL, Request, and streaming body', async () => {
+    const app = createApp();
+    app.use(async (ctx) => {
+      if (ctx.path === '/echo' && ctx.method === 'POST') {
+        const text = await ctx.bodySource.text();
+        ctx.send(`echo:${text}`, 200);
+        return;
+      }
+      ctx.json({ path: ctx.path, method: ctx.method }, 200);
+    });
+
+    const r1 = await app.request('/hello?a=1');
+    expect(r1.status).toBe(200);
+    expect(await r1.json()).toEqual({ path: '/hello', method: 'GET' });
+
+    const r2 = await app.request(new URL('http://example.test/from-url'));
+    expect(r2.status).toBe(200);
+    expect(await r2.json()).toEqual({ path: '/from-url', method: 'GET' });
+
+    const r3 = await app.request(new Request('http://localhost/from-req', { method: 'HEAD' }));
+    expect(r3.status).toBe(200);
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('streamed-chunk'));
+        controller.close();
+      },
+    });
+    const r4 = await app.request('/echo', {
+      method: 'POST',
+      body: stream,
+      duplex: 'half',
+    });
+    expect(r4.status).toBe(200);
+    expect(await r4.text()).toBe('echo:streamed-chunk');
+  });
+});

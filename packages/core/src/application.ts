@@ -10,7 +10,7 @@ import type {
   TelemetryObserver,
   UniversalFetchHandler,
 } from '@nextrush/types';
-import { SECURITY_AUDIT } from '@nextrush/types';
+import { INSPECT_PROVIDER, SECURITY_AUDIT } from '@nextrush/types';
 import {
   getOrCreateFetchRunner,
   runApplicationBoot,
@@ -29,6 +29,12 @@ import type {
   TelemetryAttachment,
 } from './application-types';
 import {
+  recordAppMiddleware,
+  recordAppMount,
+  type ApplicationLedgerSnapshot,
+  type ApplicationMountRecord,
+} from './ax-ledger';
+import {
   FLAG_DRAINING,
   FLAG_READY,
   FLAG_RUNNING,
@@ -39,7 +45,7 @@ import {
   type CloseOptions,
   type TeardownUnit,
 } from './lifecycle';
-import { mountRouterToStack } from './route-mount';
+import { mountRouterToStack, normalizeMountPrefix } from './route-mount';
 
 export {
   TeardownTimeoutError,
@@ -58,6 +64,8 @@ const TELEMETRY_MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
 
 export class Application {
   private readonly middlewareStack: Middleware[] = [];
+  private readonly _mwLedger: import('@nextrush/types').MiddlewareIdentity[] = [];
+  private readonly _mountLedger: ApplicationMountRecord[] = [];
   private readonly securityAudits: SecurityAuditCheck[] = [];
   private readonly extensions: Extension<unknown>[] = [];
   private readonly extensionNames = new Set<string>();
@@ -198,6 +206,7 @@ export class Application {
     }
     for (const mw of middleware) {
       this.middlewareStack.push(mw);
+      recordAppMiddleware(this._mwLedger, mw);
       const mwSym = mw as unknown as Partial<Record<symbol, unknown>>;
       const detectedObserver = mwSym[TELEMETRY_OBSERVER_KEY] as TelemetryObserver | undefined;
       if (detectedObserver !== undefined && this._telemetryObserver === undefined) {
@@ -224,6 +233,18 @@ export class Application {
   route(path: string | readonly string[], router: Routable): this {
     this.assertConfigurable('route');
     const rootMiddleware = mountRouterToStack(this.middlewareStack, path, router);
+    if (Array.isArray(path)) {
+      const seen = new Set<string>();
+      for (const p of path as readonly string[]) {
+        const normalized = normalizeMountPrefix(p);
+        if (!seen.has(normalized)) {
+          seen.add(normalized);
+          recordAppMount(this._mountLedger, normalized, router);
+        }
+      }
+    } else {
+      recordAppMount(this._mountLedger, normalizeMountPrefix(path as string), router);
+    }
     if (rootMiddleware !== undefined) {
       this._rootRoutesMiddleware = rootMiddleware;
     }
@@ -346,6 +367,26 @@ export class Application {
       executionCtx
     );
   };
+
+  async request(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+    let req: Request;
+    if (input instanceof Request) {
+      req = init !== undefined ? new Request(input, init) : input;
+    } else if (input instanceof URL) {
+      req = new Request(input.href, init);
+    } else {
+      const url =
+        input.startsWith('http://') || input.startsWith('https://')
+          ? input
+          : new URL(input, 'http://localhost').href;
+      req = new Request(url, init);
+    }
+    return await this.fetch(req);
+  }
+
+  [INSPECT_PROVIDER](): ApplicationLedgerSnapshot {
+    return { middleware: [...this._mwLedger], mounts: [...this._mountLedger] };
+  }
 
   hasDecorator(name: string): boolean {
     return this.decorations.has(name);

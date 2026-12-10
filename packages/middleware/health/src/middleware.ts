@@ -1,4 +1,4 @@
-import { RESOLVED_PROMISE, type Context, type Middleware, type Next } from '@nextrush/types';
+import { MIDDLEWARE_META, RESOLVED_PROMISE, type Context, type Middleware, type Next } from '@nextrush/types';
 
 import {
   DEFAULT_CHECK_TIMEOUT_MS,
@@ -95,6 +95,11 @@ export function health(options: HealthOptions = {}): HealthInstance {
 
     return next();
   };
+
+  Object.defineProperty(middleware, MIDDLEWARE_META, {
+    value: { name: 'health', category: 'observability' },
+    enumerable: false,
+  });
 
   return { middleware, registerCheck };
 }

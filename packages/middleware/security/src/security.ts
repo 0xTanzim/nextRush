@@ -6,6 +6,7 @@ import type { HelmetOptions } from '@nextrush/helmet';
 import { rateLimit } from '@nextrush/rate-limit';
 import type { RateLimitOptions } from '@nextrush/rate-limit';
 import {
+  MIDDLEWARE_META,
   RESOLVED_PROMISE,
   SECURITY_AUDIT,
   type Context,
@@ -57,6 +58,11 @@ export function security(options: SecurityPresetOptions): Middleware {
       enumerable: false,
     });
   }
+
+  Object.defineProperty(securityMiddleware, MIDDLEWARE_META, {
+    value: { name: 'security', category: 'security' },
+    enumerable: false,
+  });
 
   return securityMiddleware;
 }

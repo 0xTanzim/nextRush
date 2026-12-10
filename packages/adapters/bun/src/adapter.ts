@@ -12,7 +12,13 @@ import {
   type GracefulShutdownOptions,
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
-import type { AdapterContextFactory, HandlerOptions, ProxyTrust, ServerAdapter } from '@nextrush/types';
+import {
+  AX_CAPTURE,
+  type AdapterContextFactory,
+  type HandlerOptions,
+  type ProxyTrust,
+  type ServerAdapter,
+} from '@nextrush/types';
 import { createBunContext } from './context';
 import type { BunContext, BunIpState } from './context';
 
@@ -121,6 +127,12 @@ export async function serve(
   app: Application,
   options: ServeOptions = {}
 ): Promise<ServerInstance> {
+  const axCapture = (globalThis as Record<symbol, unknown>)[AX_CAPTURE] as
+    | ((target: Application) => ServerInstance | Promise<ServerInstance>)
+    | undefined;
+  if (typeof axCapture === 'function') {
+    return axCapture(app);
+  }
   const {
     port = 8080,
     onListen,

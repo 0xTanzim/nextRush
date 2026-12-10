@@ -1,0 +1,48 @@
+import {
+  INSPECT_PROVIDER,
+  MIDDLEWARE_META,
+  type KnowledgeState,
+  type Middleware,
+  type MiddlewareIdentity,
+} from '@nextrush/types';
+import type { Routable } from './application-types';
+import type { MiddlewareMeta } from './middleware-trace';
+
+export interface ApplicationMountRecord {
+  readonly prefix: string;
+  readonly router: Routable;
+  readonly state: KnowledgeState;
+}
+
+export interface ApplicationLedgerSnapshot {
+  readonly middleware: readonly MiddlewareIdentity[];
+  readonly mounts: readonly ApplicationMountRecord[];
+}
+
+export function recordAppMiddleware(list: MiddlewareIdentity[], fn: Middleware): void {
+  const m = (fn as unknown as Partial<Record<typeof MIDDLEWARE_META, MiddlewareMeta>>)[
+    MIDDLEWARE_META
+  ];
+  list.push(
+    m?.name
+      ? {
+          name: m.name,
+          ...(m.category ? { category: m.category } : {}),
+          scope: 'global',
+          state: 'declared',
+          ...(m.origin ? { origin: m.origin } : {}),
+        }
+      : { name: 'custom/unknown', scope: 'custom', state: 'unknown' }
+  );
+}
+
+export function recordAppMount(
+  list: ApplicationMountRecord[],
+  prefix: string,
+  router: Routable
+): void {
+  const declared =
+    typeof router === 'object' &&
+    typeof (router as unknown as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER] === 'function';
+  list.push({ prefix, router, state: declared ? 'declared' : 'unknown' });
+}

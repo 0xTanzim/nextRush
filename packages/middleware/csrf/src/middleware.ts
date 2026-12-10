@@ -1,3 +1,4 @@
+import { MIDDLEWARE_META } from '@nextrush/types';
 import type { Context, Middleware } from '@nextrush/types';
 import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import {
@@ -435,6 +436,10 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
 
   Object.defineProperty(protect, SECURITY_AUDIT, {
     value: auditVerdict,
+    enumerable: false,
+  });
+  Object.defineProperty(protect, MIDDLEWARE_META, {
+    value: { name: 'csrf', category: 'security' },
     enumerable: false,
   });
 

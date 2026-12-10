@@ -14,6 +14,7 @@ import {
   type LoadSheddingOptions,
 } from '@nextrush/runtime';
 import {
+  AX_CAPTURE,
   DISPATCH_SETTLED_SYNC,
   RESOLVED_PROMISE,
   type AdapterContextFactory,
@@ -322,6 +323,12 @@ async function drainAndClose(
 }
 
 export async function serve(app: Application, options: ServeOptions = {}): Promise<ServerInstance> {
+  const axCapture = (globalThis as Record<symbol, unknown>)[AX_CAPTURE] as
+    | ((target: Application) => ServerInstance | Promise<ServerInstance>)
+    | undefined;
+  if (typeof axCapture === 'function') {
+    return axCapture(app);
+  }
   const {
     port = 8080,
     host = '0.0.0.0',

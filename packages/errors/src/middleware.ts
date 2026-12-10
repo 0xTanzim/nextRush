@@ -1,4 +1,12 @@
-import { RESOLVED_PROMISE, SECURITY_AUDIT, type Context, type Middleware, type Next, type SecurityAuditVerdict } from '@nextrush/types';
+import {
+  MIDDLEWARE_META,
+  RESOLVED_PROMISE,
+  SECURITY_AUDIT,
+  type Context,
+  type Middleware,
+  type Next,
+  type SecurityAuditVerdict,
+} from '@nextrush/types';
 import { HttpError, NextRushError, getHttpStatusMessage } from './base';
 import { GENERIC_ERROR_CODE, resolveErrorCode } from './codes';
 import { getErrorStatus, toError } from './coerce';
@@ -172,6 +180,10 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
     value: auditVerdict,
     enumerable: false,
   });
+  Object.defineProperty(handler, MIDDLEWARE_META, {
+    value: { name: 'errorHandler', category: 'error-handling' },
+    enumerable: false,
+  });
 
   return handler;
 }
@@ -188,7 +200,7 @@ function sendNotFound(ctx: Context, message: string): void {
 }
 
 export function notFoundHandler(message = 'Not Found'): Middleware {
-  return (ctx: Context, next: Next): Promise<void> => {
+  const mw: Middleware = (ctx: Context, next: Next): Promise<void> => {
     const res = next();
     if (res === RESOLVED_PROMISE || res === undefined) {
       sendNotFound(ctx, message);
@@ -202,4 +214,9 @@ export function notFoundHandler(message = 'Not Found'): Middleware {
     sendNotFound(ctx, message);
     return RESOLVED_PROMISE;
   };
+  Object.defineProperty(mw, MIDDLEWARE_META, {
+    value: { name: 'notFoundHandler', category: 'error-handling' },
+    enumerable: false,
+  });
+  return mw;
 }

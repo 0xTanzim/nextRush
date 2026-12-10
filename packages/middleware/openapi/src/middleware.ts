@@ -1,4 +1,4 @@
-import { RESOLVED_PROMISE, type Context, type Middleware, type Next } from '@nextrush/types';
+import { MIDDLEWARE_META, RESOLVED_PROMISE, type Context, type Middleware, type Next } from '@nextrush/types';
 import { swaggerUiHtml } from './docs-ui.js';
 import { generateDocument } from './generate.js';
 import type { OpenApiOptions } from './types.js';
@@ -18,7 +18,7 @@ export function openapi(options: OpenApiOptions): Middleware {
     ctx.send(json);
   };
 
-  return (ctx: Context, next: Next): Promise<void> => {
+  const mw: Middleware = (ctx: Context, next: Next): Promise<void> => {
     if (!enabled || ctx.method !== 'GET') {
       return next();
     }
@@ -48,4 +48,9 @@ export function openapi(options: OpenApiOptions): Middleware {
     }
     return next();
   };
+  Object.defineProperty(mw, MIDDLEWARE_META, {
+    value: { name: 'openapi', category: 'docs' },
+    enumerable: false,
+  });
+  return mw;
 }

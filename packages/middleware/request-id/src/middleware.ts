@@ -1,4 +1,4 @@
-import { hdrBit, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
+import { MIDDLEWARE_META, hdrBit, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, type Middleware as NextrushMiddleware } from '@nextrush/types';
 
 import {
   CORRELATION_HEADER,
@@ -102,22 +102,30 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
     return validateId(generated, maxLength) ? generated : defaultGenerator();
   };
 
+  const tag = (mw: NextrushMiddleware): NextrushMiddleware => {
+    Object.defineProperty(mw, MIDDLEWARE_META, {
+      value: { name: 'requestId', category: 'observability' },
+      enumerable: false,
+    });
+    return mw;
+  };
+
   if (!trustIncoming) {
     if (!exposeHeader) {
-      return ((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
+      return tag(((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
         ctx.state[stateKey] = nextId();
         return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
-      }) as unknown as NextrushMiddleware;
+      }) as unknown as NextrushMiddleware);
     }
-    return ((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
+    return tag(((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
       const id = nextId();
       ctx.state[stateKey] = id;
       setRequestIdHeader(ctx, id);
       return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
-    }) as unknown as NextrushMiddleware;
+    }) as unknown as NextrushMiddleware);
   }
 
-  return ((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
+  return tag(((ctx: RequestIdContext, next?: () => Promise<void>): Promise<void> => {
     let id: string | undefined;
     const incoming = ctx.get(headerLower);
     if (incoming !== undefined && incoming !== '') {
@@ -140,7 +148,7 @@ export function requestId(options: RequestIdOptions = {}): NextrushMiddleware {
     }
 
     return next ? next() : (ctx.next() ?? RESOLVED_PROMISE);
-  }) as unknown as NextrushMiddleware;
+  }) as unknown as NextrushMiddleware);
 }
 
 export function correlationId(options: CorrelationIdOptions = {}): NextrushMiddleware {

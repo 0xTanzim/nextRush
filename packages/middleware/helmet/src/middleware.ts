@@ -1,4 +1,4 @@
-import { hdrBit, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, type Middleware as NexrushMiddleware } from '@nextrush/types';
+import { MIDDLEWARE_META, hdrBit, RESOLVED_PROMISE, SET_TRUSTED_HEADERS, type Middleware as NexrushMiddleware } from '@nextrush/types';
 
 import { DEFAULT_CSP_DIRECTIVES, DEFAULT_HSTS_MAX_AGE, HEADERS } from './constants.js';
 import { buildCspHeader } from './csp.js';
@@ -223,7 +223,7 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
     }) as unknown as NexrushMiddleware;
   }
 
-  return ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
+  const mw = ((ctx: HelmetContext, next?: () => Promise<void>): Promise<void> => {
     if (canBatch) {
       const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
         SET_TRUSTED_HEADERS
@@ -242,6 +242,11 @@ export function helmet(options: HelmetOptions = {}): NexrushMiddleware {
     }
     return next ? next() : RESOLVED_PROMISE;
   }) as unknown as NexrushMiddleware;
+  Object.defineProperty(mw, MIDDLEWARE_META, {
+    value: { name: 'helmet', category: 'security' },
+    enumerable: false,
+  });
+  return mw;
 }
 
 export default helmet;
