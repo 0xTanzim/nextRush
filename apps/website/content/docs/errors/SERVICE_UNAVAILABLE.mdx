@@ -1,0 +1,33 @@
+---
+title: "SERVICE_UNAVAILABLE"
+description: "HTTP 503 Service Unavailable. The service is temporarily unavailable; retry with backoff after the Retry-After delay."
+---
+
+**Status:** 503 Service Unavailable
+
+## Fix
+
+The service is temporarily unavailable; retry with backoff after the Retry-After delay.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('SERVICE_UNAVAILABLE')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "SERVICE_UNAVAILABLE",
+  "message": "<human-readable message>",
+  "status": 503,
+  "fix": "The service is temporarily unavailable; retry with backoff after the Retry-After delay.",
+  "docs": "https://nextrush.dev/docs/errors/SERVICE_UNAVAILABLE"
+}
+```

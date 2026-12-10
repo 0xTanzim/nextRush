@@ -1,0 +1,33 @@
+---
+title: "PRECONDITION_FAILED"
+description: "HTTP 412 Precondition Failed. Re-fetch the resource and retry with its current ETag or validator."
+---
+
+**Status:** 412 Precondition Failed
+
+## Fix
+
+Re-fetch the resource and retry with its current ETag or validator.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('PRECONDITION_FAILED')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "PRECONDITION_FAILED",
+  "message": "<human-readable message>",
+  "status": 412,
+  "fix": "Re-fetch the resource and retry with its current ETag or validator.",
+  "docs": "https://nextrush.dev/docs/errors/PRECONDITION_FAILED"
+}
+```

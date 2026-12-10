@@ -1,0 +1,33 @@
+---
+title: "BAD_REQUEST"
+description: "HTTP 400 Bad Request. Send a syntactically valid request; check the body, query, and headers against the route schema."
+---
+
+**Status:** 400 Bad Request
+
+## Fix
+
+Send a syntactically valid request; check the body, query, and headers against the route schema.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('BAD_REQUEST')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "BAD_REQUEST",
+  "message": "<human-readable message>",
+  "status": 400,
+  "fix": "Send a syntactically valid request; check the body, query, and headers against the route schema.",
+  "docs": "https://nextrush.dev/docs/errors/BAD_REQUEST"
+}
+```

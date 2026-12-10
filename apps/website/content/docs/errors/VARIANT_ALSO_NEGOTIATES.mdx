@@ -1,0 +1,33 @@
+---
+title: "VARIANT_ALSO_NEGOTIATES"
+description: "HTTP 506 Variant Also Negotiates. Server-side content negotiation is misconfigured; report to the service operator."
+---
+
+**Status:** 506 Variant Also Negotiates
+
+## Fix
+
+Server-side content negotiation is misconfigured; report to the service operator.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('VARIANT_ALSO_NEGOTIATES')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "VARIANT_ALSO_NEGOTIATES",
+  "message": "<human-readable message>",
+  "status": 506,
+  "fix": "Server-side content negotiation is misconfigured; report to the service operator.",
+  "docs": "https://nextrush.dev/docs/errors/VARIANT_ALSO_NEGOTIATES"
+}
+```

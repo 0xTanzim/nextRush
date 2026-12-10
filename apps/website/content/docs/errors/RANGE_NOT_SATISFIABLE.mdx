@@ -1,0 +1,33 @@
+---
+title: "RANGE_NOT_SATISFIABLE"
+description: "HTTP 416 Range Not Satisfiable. Request a byte range within the current resource length."
+---
+
+**Status:** 416 Range Not Satisfiable
+
+## Fix
+
+Request a byte range within the current resource length.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('RANGE_NOT_SATISFIABLE')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "RANGE_NOT_SATISFIABLE",
+  "message": "<human-readable message>",
+  "status": 416,
+  "fix": "Request a byte range within the current resource length.",
+  "docs": "https://nextrush.dev/docs/errors/RANGE_NOT_SATISFIABLE"
+}
+```

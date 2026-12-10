@@ -1,0 +1,33 @@
+---
+title: "REQUEST_TIMEOUT"
+description: "HTTP 408 Request Timeout. Send the full request body promptly, or raise the client timeout."
+---
+
+**Status:** 408 Request Timeout
+
+## Fix
+
+Send the full request body promptly, or raise the client timeout.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('REQUEST_TIMEOUT')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "REQUEST_TIMEOUT",
+  "message": "<human-readable message>",
+  "status": 408,
+  "fix": "Send the full request body promptly, or raise the client timeout.",
+  "docs": "https://nextrush.dev/docs/errors/REQUEST_TIMEOUT"
+}
+```

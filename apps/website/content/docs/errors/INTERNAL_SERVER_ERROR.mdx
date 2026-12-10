@@ -1,0 +1,33 @@
+---
+title: "INTERNAL_SERVER_ERROR"
+description: "HTTP 500 Internal Server Error. Find the server log entry by traceId; the response intentionally hides internals in production."
+---
+
+**Status:** 500 Internal Server Error
+
+## Fix
+
+Find the server log entry by traceId; the response intentionally hides internals in production.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('INTERNAL_SERVER_ERROR')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "INTERNAL_SERVER_ERROR",
+  "message": "<human-readable message>",
+  "status": 500,
+  "fix": "Find the server log entry by traceId; the response intentionally hides internals in production.",
+  "docs": "https://nextrush.dev/docs/errors/INTERNAL_SERVER_ERROR"
+}
+```

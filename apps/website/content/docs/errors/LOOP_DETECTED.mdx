@@ -1,0 +1,33 @@
+---
+title: "LOOP_DETECTED"
+description: "HTTP 508 Loop Detected. Remove the circular internal forwarding or proxy configuration."
+---
+
+**Status:** 508 Loop Detected
+
+## Fix
+
+Remove the circular internal forwarding or proxy configuration.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('LOOP_DETECTED')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "LOOP_DETECTED",
+  "message": "<human-readable message>",
+  "status": 508,
+  "fix": "Remove the circular internal forwarding or proxy configuration.",
+  "docs": "https://nextrush.dev/docs/errors/LOOP_DETECTED"
+}
+```

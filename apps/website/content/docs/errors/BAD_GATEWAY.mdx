@@ -1,0 +1,33 @@
+---
+title: "BAD_GATEWAY"
+description: "HTTP 502 Bad Gateway. The upstream returned an invalid response; check the upstream service health and logs."
+---
+
+**Status:** 502 Bad Gateway
+
+## Fix
+
+The upstream returned an invalid response; check the upstream service health and logs.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('BAD_GATEWAY')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "BAD_GATEWAY",
+  "message": "<human-readable message>",
+  "status": 502,
+  "fix": "The upstream returned an invalid response; check the upstream service health and logs.",
+  "docs": "https://nextrush.dev/docs/errors/BAD_GATEWAY"
+}
+```

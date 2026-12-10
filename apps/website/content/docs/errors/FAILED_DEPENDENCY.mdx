@@ -1,0 +1,33 @@
+---
+title: "FAILED_DEPENDENCY"
+description: "HTTP 424 Failed Dependency. Fix the earlier failed operation this request depends on, then retry."
+---
+
+**Status:** 424 Failed Dependency
+
+## Fix
+
+Fix the earlier failed operation this request depends on, then retry.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('FAILED_DEPENDENCY')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "FAILED_DEPENDENCY",
+  "message": "<human-readable message>",
+  "status": 424,
+  "fix": "Fix the earlier failed operation this request depends on, then retry.",
+  "docs": "https://nextrush.dev/docs/errors/FAILED_DEPENDENCY"
+}
+```

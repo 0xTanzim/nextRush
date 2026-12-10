@@ -1,0 +1,33 @@
+---
+title: "EXPECTATION_FAILED"
+description: "HTTP 417 Expectation Failed. Remove the Expect header or use a value the server supports."
+---
+
+**Status:** 417 Expectation Failed
+
+## Fix
+
+Remove the Expect header or use a value the server supports.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('EXPECTATION_FAILED')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "EXPECTATION_FAILED",
+  "message": "<human-readable message>",
+  "status": 417,
+  "fix": "Remove the Expect header or use a value the server supports.",
+  "docs": "https://nextrush.dev/docs/errors/EXPECTATION_FAILED"
+}
+```

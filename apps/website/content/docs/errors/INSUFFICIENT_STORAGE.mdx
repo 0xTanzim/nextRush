@@ -1,0 +1,33 @@
+---
+title: "INSUFFICIENT_STORAGE"
+description: "HTTP 507 Insufficient Storage. The server is out of storage; free space or report to the service operator."
+---
+
+**Status:** 507 Insufficient Storage
+
+## Fix
+
+The server is out of storage; free space or report to the service operator.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('INSUFFICIENT_STORAGE')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "INSUFFICIENT_STORAGE",
+  "message": "<human-readable message>",
+  "status": 507,
+  "fix": "The server is out of storage; free space or report to the service operator.",
+  "docs": "https://nextrush.dev/docs/errors/INSUFFICIENT_STORAGE"
+}
+```

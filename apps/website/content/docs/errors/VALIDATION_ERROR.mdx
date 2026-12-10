@@ -1,0 +1,33 @@
+---
+title: "VALIDATION_ERROR"
+description: "HTTP 400 Validation Failed. Fix each field listed in details.issues so it matches the declared schema."
+---
+
+**Status:** 400 Validation Failed
+
+## Fix
+
+Fix each field listed in details.issues so it matches the declared schema.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('VALIDATION_ERROR')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "VALIDATION_ERROR",
+  "message": "<human-readable message>",
+  "status": 400,
+  "fix": "Fix each field listed in details.issues so it matches the declared schema.",
+  "docs": "https://nextrush.dev/docs/errors/VALIDATION_ERROR"
+}
+```

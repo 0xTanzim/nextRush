@@ -1,0 +1,33 @@
+---
+title: "NOT_IMPLEMENTED"
+description: "HTTP 501 Not Implemented. The server does not support this capability; use a supported alternative."
+---
+
+**Status:** 501 Not Implemented
+
+## Fix
+
+The server does not support this capability; use a supported alternative.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('NOT_IMPLEMENTED')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "NOT_IMPLEMENTED",
+  "message": "<human-readable message>",
+  "status": 501,
+  "fix": "The server does not support this capability; use a supported alternative.",
+  "docs": "https://nextrush.dev/docs/errors/NOT_IMPLEMENTED"
+}
+```

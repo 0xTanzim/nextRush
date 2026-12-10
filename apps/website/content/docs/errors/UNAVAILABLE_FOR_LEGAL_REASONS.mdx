@@ -1,0 +1,33 @@
+---
+title: "UNAVAILABLE_FOR_LEGAL_REASONS"
+description: "HTTP 451 Unavailable For Legal Reasons. The resource is blocked by a legal requirement; there is no client-side fix."
+---
+
+**Status:** 451 Unavailable For Legal Reasons
+
+## Fix
+
+The resource is blocked by a legal requirement; there is no client-side fix.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('UNAVAILABLE_FOR_LEGAL_REASONS')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "UNAVAILABLE_FOR_LEGAL_REASONS",
+  "message": "<human-readable message>",
+  "status": 451,
+  "fix": "The resource is blocked by a legal requirement; there is no client-side fix.",
+  "docs": "https://nextrush.dev/docs/errors/UNAVAILABLE_FOR_LEGAL_REASONS"
+}
+```

@@ -1,0 +1,33 @@
+---
+title: "REQUEST_HEADER_FIELDS_TOO_LARGE"
+description: "HTTP 431 Request Header Fields Too Large. Reduce header size, for example by trimming cookies or tokens."
+---
+
+**Status:** 431 Request Header Fields Too Large
+
+## Fix
+
+Reduce header size, for example by trimming cookies or tokens.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('REQUEST_HEADER_FIELDS_TOO_LARGE')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "REQUEST_HEADER_FIELDS_TOO_LARGE",
+  "message": "<human-readable message>",
+  "status": 431,
+  "fix": "Reduce header size, for example by trimming cookies or tokens.",
+  "docs": "https://nextrush.dev/docs/errors/REQUEST_HEADER_FIELDS_TOO_LARGE"
+}
+```

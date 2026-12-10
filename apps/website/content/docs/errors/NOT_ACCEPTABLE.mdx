@@ -1,0 +1,33 @@
+---
+title: "NOT_ACCEPTABLE"
+description: "HTTP 406 Not Acceptable. Request a representation the server can produce, as declared by the Accept header."
+---
+
+**Status:** 406 Not Acceptable
+
+## Fix
+
+Request a representation the server can produce, as declared by the Accept header.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('NOT_ACCEPTABLE')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "NOT_ACCEPTABLE",
+  "message": "<human-readable message>",
+  "status": 406,
+  "fix": "Request a representation the server can produce, as declared by the Accept header.",
+  "docs": "https://nextrush.dev/docs/errors/NOT_ACCEPTABLE"
+}
+```
