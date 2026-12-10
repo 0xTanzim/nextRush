@@ -208,13 +208,7 @@ async function readBoundedBody(
   }
 
   const decoder = new TextDecoder('utf-8', { fatal: false });
-  let text = decoder.decode(combined);
-  if (truncated) {
-    const encoder = new TextEncoder();
-    while (text.length > 0 && (text.endsWith('\uFFFD') || encoder.encode(text).byteLength > limit)) {
-      text = text.slice(0, -1);
-    }
-  }
+  const text = decoder.decode(combined, { stream: truncated });
   const contentLength = res.headers.get('content-length');
   const parsedLen = contentLength !== null ? Number(contentLength) : Number.NaN;
   const originalBytes = Number.isFinite(parsedLen) && parsedLen >= total ? parsedLen : truncated ? total + 1 : total;
@@ -330,6 +324,8 @@ async function traceInternal(
   const controller = opts.timeoutMs !== undefined && opts.timeoutMs > 0 ? new AbortController() : undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let res: Response;
+  let bounded: { readonly text: string; readonly truncated: boolean; readonly originalBytes?: number };
+  let ttfbMs = 0;
   try {
     const execPromise = executeTracedRequest(
       app,
@@ -345,26 +341,33 @@ async function traceInternal(
           controller.abort(timeoutError);
           reject(timeoutError);
         }, opts.timeoutMs);
-        const unrefTimer = (timer as unknown as { unref?: () => void }).unref;
-        if (typeof unrefTimer === 'function') {
-          unrefTimer.call(timer);
-        }
       });
       execPromise.catch(() => undefined);
       res = await Promise.race([execPromise, timeoutPromise]);
+      ttfbMs = Math.max(0, performance.now() - start);
+      const bodyPromise = readBoundedBody(res, maxBytes);
+      bodyPromise.catch(() => undefined);
+      try {
+        bounded = await Promise.race([bodyPromise, timeoutPromise]);
+      } catch (err) {
+        if (res.body && !res.body.locked) {
+          void res.body.cancel().catch(() => undefined);
+        }
+        throw err;
+      }
     } else {
       res = await execPromise;
+      ttfbMs = Math.max(0, performance.now() - start);
+      bounded = await readBoundedBody(res, maxBytes);
     }
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
-  const ttfbMs = Math.max(0, performance.now() - start);
   const contentType = res.headers.get('content-type');
   const streaming = Boolean(
     contentType && (contentType.includes('text/event-stream') || contentType.includes('application/x-ndjson')),
   );
 
-  const bounded = await readBoundedBody(res, maxBytes);
   let boundedText = bounded.text;
   let truncated = bounded.truncated;
   const originalBytes = bounded.originalBytes;
@@ -391,7 +394,10 @@ async function traceInternal(
     headers = red.redacted;
     resSecretsRedacted = red.secretsRedacted;
   }
-  const bareTarget = pathOrUrl.startsWith('http') ? new URL(pathOrUrl).pathname : (pathOrUrl.split('?')[0] ?? '');
+  const bareTarget =
+    pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')
+      ? new URL(pathOrUrl).pathname
+      : (pathOrUrl.split('?')[0] ?? '');
   const path = bareTarget.length > 0 ? bareTarget : '/';
 
   let attribution: RequestTraceReport['attribution'];
@@ -491,15 +497,20 @@ function interpolateValue(value: unknown, vars: Record<string, unknown>): unknow
 
 function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) {
-    return `[${value.map(canonicalJson).join(',')}]`;
+    return `[${value.map((item) => (item === undefined ? 'null' : canonicalJson(item))).join(',')}]`;
   }
   if (value !== null && typeof value === 'object') {
     const rec = value as Record<string, unknown>;
     const keys = Object.keys(value).sort();
-    const entries = keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`);
+    const entries: string[] = [];
+    for (const k of keys) {
+      const v = rec[k];
+      if (v === undefined) continue;
+      entries.push(`${JSON.stringify(k)}:${canonicalJson(v)}`);
+    }
     return `{${entries.join(',')}}`;
   }
-  return JSON.stringify(value);
+  return value === undefined ? 'null' : JSON.stringify(value);
 }
 
 export async function batch(

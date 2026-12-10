@@ -183,13 +183,13 @@ function matchPattern(pattern: string, path: string): Record<string, string> | n
     const p = pSegs[i];
     if (p === undefined) return null;
     if (p === '*' || p.startsWith('*')) {
-      params['*'] = uSegs.slice(i).join('/');
+      Object.defineProperty(params, '*', { value: uSegs.slice(i).join('/'), enumerable: true, writable: true, configurable: true });
       return params;
     }
     const u = uSegs[i];
     if (u === undefined) return null;
     if (p.startsWith(':')) {
-      params[p.slice(1)] = u;
+      Object.defineProperty(params, p.slice(1), { value: u, enumerable: true, writable: true, configurable: true });
     } else if (p !== u) {
       return null;
     }
@@ -557,13 +557,14 @@ export function context(app: Application, opts?: ContextOptions): AgentContextRe
     routes = routes.slice(0, maxRoutes);
   }
 
-  const estimateTokens = (
-    r: typeof routes,
-    m: typeof mwList,
-    c: typeof checkList,
-    o: readonly string[],
-  ): number =>
-    Math.ceil(
+  if (opts?.maxTokens !== undefined && opts.maxTokens > 0) {
+    const budgetChars = Math.floor(opts.maxTokens) * 4;
+    const baseEnvelopeLen = (
+      r: typeof routes,
+      m: typeof mwList,
+      c: typeof checkList,
+      o: readonly string[],
+    ): number =>
       JSON.stringify({
         schema: 'nextrush.model.v1',
         environment: model.environment,
@@ -573,30 +574,34 @@ export function context(app: Application, opts?: ContextOptions): AgentContextRe
         middleware: m,
         checks: c,
         omitted: o,
-      }).length / 4,
-    );
+      }).length;
 
-  if (opts?.maxTokens !== undefined && opts.maxTokens > 0) {
-    const budget = opts.maxTokens;
-    let droppedRoutes = 0;
-    while (routes.length > 0 && estimateTokens(routes, mwList, checkList, omitted) > budget) {
-      routes = routes.slice(0, routes.length - 1);
-      droppedRoutes += 1;
-    }
+    const fitByBudget = <T>(items: readonly T[], emptyLen: number): readonly T[] => {
+      if (items.length === 0) return items;
+      let running = emptyLen;
+      let kept = 0;
+      for (let i = 0; i < items.length; i++) {
+        const next = running + JSON.stringify(items[i]).length + (i > 0 ? 1 : 0);
+        if (next > budgetChars) break;
+        running = next;
+        kept = i + 1;
+      }
+      return kept === items.length ? items : items.slice(0, kept);
+    };
+
+    const keptRoutes = fitByBudget(routes, baseEnvelopeLen([], mwList, checkList, omitted));
+    const droppedRoutes = routes.length - keptRoutes.length;
+    routes = keptRoutes;
     if (droppedRoutes > 0) omitted.push(`routes:budget-truncated(${String(droppedRoutes)})`);
 
-    let droppedMw = 0;
-    while (mwList.length > 0 && estimateTokens(routes, mwList, checkList, omitted) > budget) {
-      mwList = mwList.slice(0, mwList.length - 1);
-      droppedMw += 1;
-    }
+    const keptMw = fitByBudget(mwList, baseEnvelopeLen(routes, [], checkList, omitted));
+    const droppedMw = mwList.length - keptMw.length;
+    mwList = keptMw;
     if (droppedMw > 0) omitted.push(`middleware:budget-truncated(${String(droppedMw)})`);
 
-    let droppedChecks = 0;
-    while (checkList.length > 0 && estimateTokens(routes, mwList, checkList, omitted) > budget) {
-      checkList = checkList.slice(0, checkList.length - 1);
-      droppedChecks += 1;
-    }
+    const keptChecks = fitByBudget(checkList, baseEnvelopeLen(routes, mwList, [], omitted));
+    const droppedChecks = checkList.length - keptChecks.length;
+    checkList = keptChecks;
     if (droppedChecks > 0) omitted.push(`checks:budget-truncated(${String(droppedChecks)})`);
   }
 

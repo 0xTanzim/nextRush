@@ -111,6 +111,12 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
+function clampFinite(value: number | undefined, fallback: number, min: number, max?: number): number {
+  const num = value !== undefined && Number.isFinite(value) ? value : fallback;
+  const lo = Math.max(min, num);
+  return max !== undefined ? Math.min(max, lo) : lo;
+}
+
 function globToRegex(glob: string): RegExp {
   const escaped = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
   return new RegExp(`^${escaped}$`);
@@ -454,19 +460,19 @@ function defaultEnvironment(
 export async function benchmark(app: Application, opts: BenchmarkOptions = {}): Promise<BenchmarkReport> {
   const quickMode = opts.quickMode === true;
   const executionMode: BenchmarkExecutionMode = opts.executionMode ?? 'inproc-loaded';
-  const durationMs = Math.max(1, opts.durationMs ?? (quickMode ? 150 : DEFAULT_DURATION_MS));
-  const warmupMs = Math.max(0, opts.warmupMs ?? (quickMode ? 50 : DEFAULT_WARMUP_MS));
-  const minWarmupRequests = Math.max(0, opts.minWarmupRequests ?? (quickMode ? 50 : DEFAULT_MIN_WARMUP_REQUESTS));
-  const samplesCount = Math.max(1, opts.samples ?? DEFAULT_SAMPLES);
-  const minRequestsPerSample = Math.max(1, opts.minRequestsPerSample ?? DEFAULT_MIN_REQUESTS_PER_SAMPLE);
-  const maxSampleDurationMs = Math.max(durationMs, opts.maxSampleDurationMs ?? DEFAULT_MAX_SAMPLE_DURATION_MS);
-  const connections = Math.min(MAX_CONNECTIONS, Math.max(1, Math.floor(opts.connections ?? 1)));
-  const requestTimeoutMs = Math.max(1, opts.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
-  const maxResponseBodyBytes = Math.max(0, opts.maxResponseBodyBytes ?? DEFAULT_MAX_RESPONSE_BODY_BYTES);
+  const durationMs = clampFinite(opts.durationMs, quickMode ? 150 : DEFAULT_DURATION_MS, 1);
+  const warmupMs = clampFinite(opts.warmupMs, quickMode ? 50 : DEFAULT_WARMUP_MS, 0);
+  const minWarmupRequests = clampFinite(opts.minWarmupRequests, quickMode ? 50 : DEFAULT_MIN_WARMUP_REQUESTS, 0);
+  const samplesCount = Math.floor(clampFinite(opts.samples, DEFAULT_SAMPLES, 1));
+  const minRequestsPerSample = Math.floor(clampFinite(opts.minRequestsPerSample, DEFAULT_MIN_REQUESTS_PER_SAMPLE, 1));
+  const maxSampleDurationMs = clampFinite(opts.maxSampleDurationMs, DEFAULT_MAX_SAMPLE_DURATION_MS, durationMs);
+  const connections = Math.floor(clampFinite(opts.connections, 1, 1, MAX_CONNECTIONS));
+  const requestTimeoutMs = clampFinite(opts.requestTimeoutMs, DEFAULT_REQUEST_TIMEOUT_MS, 1);
+  const maxResponseBodyBytes = Math.floor(clampFinite(opts.maxResponseBodyBytes, DEFAULT_MAX_RESPONSE_BODY_BYTES, 0));
   const streamingPolicy = opts.streamingPolicy ?? 'first-chunk';
-  const maxTotalDurationMs = Math.max(1, opts.maxTotalDurationMs ?? DEFAULT_MAX_TOTAL_DURATION_MS);
-  const maxRequestsPerSample = Math.max(1, opts.maxRequestsPerSample ?? DEFAULT_MAX_REQUESTS_PER_SAMPLE);
-  const maxCvPct = Math.max(1, opts.maxCvPct ?? DEFAULT_MAX_CV_PCT);
+  const maxTotalDurationMs = clampFinite(opts.maxTotalDurationMs, DEFAULT_MAX_TOTAL_DURATION_MS, 1);
+  const maxRequestsPerSample = Math.floor(clampFinite(opts.maxRequestsPerSample, DEFAULT_MAX_REQUESTS_PER_SAMPLE, 1));
+  const maxCvPct = clampFinite(opts.maxCvPct, DEFAULT_MAX_CV_PCT, 1);
 
   const model = buildApplicationModel(app);
   const excludeMatchers = (opts.exclude ?? []).map(globToRegex);
@@ -498,6 +504,7 @@ export async function benchmark(app: Application, opts: BenchmarkOptions = {}): 
           method,
           ...(headers !== undefined ? { headers } : {}),
           ...(serializedBody !== undefined ? { body: serializedBody } : {}),
+          ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
         },
         autoDiscovered: false,
       });
@@ -510,7 +517,10 @@ export async function benchmark(app: Application, opts: BenchmarkOptions = {}): 
       resolvedTargets.push({
         method: 'GET',
         path: r.path,
-        baseInit: { method: 'GET' },
+        baseInit: {
+          method: 'GET',
+          ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+        },
         autoDiscovered: true,
       });
     }
@@ -1144,6 +1154,9 @@ export function aggregateProcessRuns(
             ...(memEntries.every((m) => m.warmupHeapDeltaBytes !== undefined)
               ? { warmupHeapDeltaBytes: Math.round(median(memEntries.map((m) => m.warmupHeapDeltaBytes ?? 0))) }
               : {}),
+            ...(memEntries.every((m) => m.warmupRssDeltaBytes !== undefined)
+              ? { warmupRssDeltaBytes: Math.round(median(memEntries.map((m) => m.warmupRssDeltaBytes ?? 0))) }
+              : {}),
             note: MEMORY_NOTE,
           }
         : undefined;
@@ -1250,8 +1263,21 @@ function validateLatencyObject(lat: unknown, label: string): void {
       invalidBaseline(`${label}.${k} must be a finite non-negative number`);
     }
   }
-  if ((lat.minMs as number) > (lat.maxMs as number)) {
-    invalidBaseline(`${label}.minMs cannot exceed maxMs`);
+  const eps = 1e-9;
+  const minMs = lat.minMs as number;
+  const p50Ms = lat.p50Ms as number;
+  const p75Ms = lat.p75Ms as number;
+  const p95Ms = lat.p95Ms as number;
+  const p99Ms = lat.p99Ms as number;
+  const maxMs = lat.maxMs as number;
+  if (
+    minMs > p50Ms + eps ||
+    p50Ms > p75Ms + eps ||
+    p75Ms > p95Ms + eps ||
+    p95Ms > p99Ms + eps ||
+    p99Ms > maxMs + eps
+  ) {
+    invalidBaseline(`${label} quantiles must be monotonically non-decreasing (min <= p50 <= p75 <= p95 <= p99 <= max)`);
   }
 }
 
@@ -1295,7 +1321,7 @@ function validateRouteResult(r: unknown, index: number): void {
   ) {
     invalidBaseline(`routes[${String(index)}] contains non-finite RPS or request totals`);
   }
-  if (!isFiniteNonNegative(r.errors) || !isFiniteNonNegative(r.errorRate) || !isFiniteNonNegative(r.timeouts)) {
+  if (!isFiniteNonNegative(r.errors) || !isFiniteNonNegative(r.errorRate) || r.errorRate > 1 || !isFiniteNonNegative(r.timeouts)) {
     invalidBaseline(`routes[${String(index)}] contains invalid error metrics`);
   }
   validateStatusCodes(r.statusCodes, `routes[${String(index)}].statusCodes`);
@@ -1304,6 +1330,7 @@ function validateRouteResult(r: unknown, index: number): void {
     !isRecord(r.latencyQuality) ||
     !isRecord(r.latencyQuality.reliable) ||
     !isFiniteNonNegative(r.latencyQuality.observations) ||
+    r.latencyQuality.observations > r.totalRequests ||
     typeof r.latencyQuality.reliable.p50 !== 'boolean' ||
     typeof r.latencyQuality.reliable.p75 !== 'boolean' ||
     typeof r.latencyQuality.reliable.p95 !== 'boolean' ||
@@ -1395,9 +1422,22 @@ export function validateBenchmarkReport(input: unknown): BenchmarkReport {
   ) {
     invalidBaseline('incomplete environment.comparabilityKey fields');
   }
+  if (input.quickMode !== undefined && typeof input.quickMode !== 'boolean') {
+    invalidBaseline('quickMode must be a boolean');
+  }
+  if (input.releaseGateEligible !== undefined && typeof input.releaseGateEligible !== 'boolean') {
+    invalidBaseline('releaseGateEligible must be a boolean');
+  }
   if (!Array.isArray(input.routes)) invalidBaseline('routes must be an array');
+  const seenRouteKeys = new Set<string>();
   for (let i = 0; i < input.routes.length; i++) {
     validateRouteResult(input.routes[i], i);
+    const routeRec = input.routes[i] as Record<string, unknown>;
+    const key = `${String(routeRec.method)} ${String(routeRec.path)}`;
+    if (seenRouteKeys.has(key)) {
+      invalidBaseline(`duplicate route entry "${key}"`);
+    }
+    seenRouteKeys.add(key);
   }
   return input as unknown as BenchmarkReport;
 }
@@ -1488,6 +1528,29 @@ function selectInferenceSamples(
   };
 }
 
+function recomputeRouteWithinCv(route: BenchmarkRouteResult): number {
+  if (route.processRuns.length > 0) {
+    const perRunCvs: number[] = [];
+    for (const pr of route.processRuns) {
+      if (pr.samples.length >= 2) {
+        perRunCvs.push(cvPct(pr.samples.map((s) => s.rps)));
+      }
+    }
+    if (perRunCvs.length > 0) return mean(perRunCvs);
+  }
+  return route.samples.length >= 2 ? cvPct(route.samples.map((s) => s.rps)) : 0;
+}
+
+function isReportActuallyGateEligible(report: BenchmarkReport): boolean {
+  return (
+    report.releaseGateEligible &&
+    !report.quickMode &&
+    report.environment.comparabilityKey.processRepetitions >= 3 &&
+    report.routes.length > 0 &&
+    report.routes.every((r) => r.quality.confidence !== 'insufficient' && r.processRuns.length >= 3)
+  );
+}
+
 export function compareBenchmarks(
   rawBefore: unknown,
   rawAfter: unknown,
@@ -1495,10 +1558,10 @@ export function compareBenchmarks(
 ): BenchmarkDiffReport {
   const before = validateBenchmarkReport(rawBefore);
   const after = validateBenchmarkReport(rawAfter);
-  const thresholdPct = Math.max(0, opts.thresholdPct ?? DEFAULT_THRESHOLD_PCT);
-  const alpha = opts.alpha ?? DEFAULT_ALPHA;
-  const maxCvPct = Math.max(1, opts.maxCvPct ?? DEFAULT_MAX_CV_PCT);
-  const maxErrorRate = Math.max(0, opts.maxErrorRate ?? DEFAULT_MAX_ERROR_RATE);
+  const thresholdPct = clampFinite(opts.thresholdPct, DEFAULT_THRESHOLD_PCT, 0);
+  const alpha = clampFinite(opts.alpha, DEFAULT_ALPHA, 1e-6, 0.5);
+  const maxCvPct = clampFinite(opts.maxCvPct, DEFAULT_MAX_CV_PCT, 1);
+  const maxErrorRate = clampFinite(opts.maxErrorRate, DEFAULT_MAX_ERROR_RATE, 0, 1);
   const forceCompare = opts.forceCompare === true;
 
   const { mismatches, warnings } = checkComparability(before, after);
@@ -1536,8 +1599,8 @@ export function compareBenchmarks(
     const statusReg = isStatusRegression(bRoute, aRoute, maxErrorRate);
     const { unit, beforeValues, afterValues, minUnitCount } = selectInferenceSamples(bRoute, aRoute);
     const tRes = welchTTest(beforeValues, afterValues, alpha);
-    const effectiveBeforeCv = Math.max(bRoute.quality.cvPct, cvPct(beforeValues));
-    const effectiveAfterCv = Math.max(aRoute.quality.cvPct, cvPct(afterValues));
+    const effectiveBeforeCv = Math.max(bRoute.quality.cvPct, cvPct(beforeValues), recomputeRouteWithinCv(bRoute));
+    const effectiveAfterCv = Math.max(aRoute.quality.cvPct, cvPct(afterValues), recomputeRouteWithinCv(aRoute));
     const combinedCv = Math.hypot(effectiveBeforeCv, effectiveAfterCv);
     const practicalThresholdPct = Math.max(thresholdPct, 2 * combinedCv);
     const p99Comparable =
@@ -1660,8 +1723,8 @@ export function compareBenchmarks(
   const releaseGateEligible =
     comparable &&
     !forcedComparison &&
-    before.releaseGateEligible &&
-    after.releaseGateEligible &&
+    isReportActuallyGateEligible(before) &&
+    isReportActuallyGateEligible(after) &&
     counts.insufficientData === 0;
 
   return {

@@ -24,13 +24,20 @@ export function computeLatencyPercentiles(latencies: readonly number[]): Latency
   if (n === 0) {
     return { minMs: 0, p50Ms: 0, p75Ms: 0, p95Ms: 0, p99Ms: 0, maxMs: 0, meanMs: 0 };
   }
-  const sorted = new Float64Array(n);
+  const buf = new Float64Array(n);
+  let valid = 0;
   let sum = 0;
   for (let i = 0; i < n; i++) {
-    const val = latencies[i] ?? 0;
-    sorted[i] = val;
-    sum += val;
+    const val = latencies[i];
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+      buf[valid++] = val;
+      sum += val;
+    }
   }
+  if (valid === 0) {
+    return { minMs: 0, p50Ms: 0, p75Ms: 0, p95Ms: 0, p99Ms: 0, maxMs: 0, meanMs: 0 };
+  }
+  const sorted = valid === n ? buf : buf.subarray(0, valid);
   sorted.sort();
   return {
     minMs: sorted[0] ?? 0,
@@ -38,8 +45,8 @@ export function computeLatencyPercentiles(latencies: readonly number[]): Latency
     p75Ms: percentileR7(sorted, 0.75),
     p95Ms: percentileR7(sorted, 0.95),
     p99Ms: percentileR7(sorted, 0.99),
-    maxMs: sorted[n - 1] ?? 0,
-    meanMs: sum / n,
+    maxMs: sorted[valid - 1] ?? 0,
+    meanMs: sum / valid,
   };
 }
 
@@ -243,32 +250,56 @@ export interface WelchTestResult {
 export function welchTTest(a: readonly number[], b: readonly number[], alpha = 0.05): WelchTestResult {
   const nA = a.length;
   const nB = b.length;
-  const meanA = mean(a);
-  const meanB = mean(b);
-  if (nA < 2 || nB < 2 || !Number.isFinite(meanA) || !Number.isFinite(meanB)) {
+  if (nA < 2 || nB < 2) {
     return {
-      meanA,
-      meanB,
+      meanA: mean(a),
+      meanB: mean(b),
       deltaPct: Number.NaN,
       pValue: 1,
       df: 0,
       ci95: [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY],
     };
   }
+  let maxAbs = 0;
+  for (let i = 0; i < nA; i++) {
+    const v = a[i];
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      return { meanA: Number.NaN, meanB: mean(b), deltaPct: Number.NaN, pValue: 1, df: 0, ci95: [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY] };
+    }
+    const av = Math.abs(v);
+    if (av > maxAbs) maxAbs = av;
+  }
+  for (let i = 0; i < nB; i++) {
+    const v = b[i];
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      return { meanA: mean(a), meanB: Number.NaN, deltaPct: Number.NaN, pValue: 1, df: 0, ci95: [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY] };
+    }
+    const av = Math.abs(v);
+    if (av > maxAbs) maxAbs = av;
+  }
+
+  const scale = maxAbs > 1e100 || (maxAbs > 0 && maxAbs < 1e-100) ? maxAbs : 1;
+  const sA = scale === 1 ? a : a.map((v) => v / scale);
+  const sB = scale === 1 ? b : b.map((v) => v / scale);
+  const sMeanA = mean(sA);
+  const sMeanB = mean(sB);
+  const meanA = scale === 1 ? sMeanA : sMeanA * scale;
+  const meanB = scale === 1 ? sMeanB : sMeanB * scale;
+
   const deltaPct =
-    meanA === 0
-      ? meanB === 0
+    sMeanA === 0
+      ? sMeanB === 0
         ? 0
-        : meanB > 0
+        : sMeanB > 0
           ? Number.POSITIVE_INFINITY
           : Number.NEGATIVE_INFINITY
-      : ((meanB - meanA) / Math.abs(meanA)) * 100;
+      : ((sMeanB - sMeanA) / Math.abs(sMeanA)) * 100;
 
-  const varA = sampleVariance(a);
-  const varB = sampleVariance(b);
+  const varA = sampleVariance(sA);
+  const varB = sampleVariance(sB);
   if (varA === 0 && varB === 0) {
     const df = nA + nB - 2;
-    if (meanA === meanB) {
+    if (sMeanA === sMeanB) {
       return { meanA, meanB, deltaPct: 0, pValue: 1, df, ci95: [0, 0] };
     }
     return {
@@ -285,13 +316,14 @@ export function welchTTest(a: readonly number[], b: readonly number[], alpha = 0
   const seB = varB / nB;
   const seSq = seA + seB;
   const se = Math.sqrt(seSq);
-  const tStat = (meanB - meanA) / se;
+  const tStat = (sMeanB - sMeanA) / se;
   const dfDenom = (seA * seA) / (nA - 1) + (seB * seB) / (nB - 1);
-  const df = dfDenom > 0 ? (seSq * seSq) / dfDenom : Math.max(1, nA + nB - 2);
+  const rawDf = dfDenom > 0 ? (seSq * seSq) / dfDenom : Math.max(1, nA + nB - 2);
+  const df = Number.isFinite(rawDf) && rawDf > 0 ? rawDf : Math.max(1, nA + nB - 2);
   const cdf = studentTCdf(Math.abs(tStat), df);
-  const pValue = Math.min(1, Math.max(0, 2 * (1 - cdf)));
+  const pValue = Number.isFinite(cdf) ? Math.min(1, Math.max(0, 2 * (1 - cdf))) : 1;
   const tCrit = studentTCriticalTwoTailed(df, alpha);
-  const marginPct = meanA === 0 ? Number.POSITIVE_INFINITY : ((tCrit * se) / Math.abs(meanA)) * 100;
+  const marginPct = sMeanA === 0 ? Number.POSITIVE_INFINITY : ((tCrit * se) / Math.abs(sMeanA)) * 100;
 
   return {
     meanA,

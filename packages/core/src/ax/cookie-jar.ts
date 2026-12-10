@@ -27,7 +27,7 @@ function splitCombinedSetCookie(headerValue: string): string[] {
       i += 7;
       continue;
     }
-    if (inExpires && ch === ';') {
+    if (inExpires && (ch === ';' || ch === ',')) {
       inExpires = false;
       continue;
     }
@@ -40,6 +40,13 @@ function splitCombinedSetCookie(headerValue: string): string[] {
   const tail = headerValue.slice(start).trim();
   if (tail.length > 0) parts.push(tail);
   return parts;
+}
+
+const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const MAX_AGE_RE = /^-?[0-9]+$/;
+
+function isIpAddress(host: string): boolean {
+  return host.includes(':') || host.startsWith('[') || IPV4_RE.test(host);
 }
 
 function extractSetCookieValues(headers: Headers): string[] {
@@ -57,7 +64,7 @@ function domainMatches(requestHost: string, cookieDomain: string, hostOnly: bool
   const host = requestHost.toLowerCase();
   const domain = cookieDomain.toLowerCase();
   if (host === domain) return true;
-  if (hostOnly) return false;
+  if (hostOnly || isIpAddress(host)) return false;
   return host.endsWith(`.${domain}`);
 }
 
@@ -115,10 +122,12 @@ export class CookieJar {
       } else if (attrName === 'secure') {
         secure = true;
       } else if (attrName === 'max-age') {
-        const secs = Number(attrVal);
-        if (Number.isFinite(secs)) {
-          hasMaxAge = true;
-          expiresAtMs = secs <= 0 ? nowMs - 1 : nowMs + secs * 1000;
+        if (MAX_AGE_RE.test(attrVal)) {
+          const secs = Number(attrVal);
+          if (Number.isFinite(secs)) {
+            hasMaxAge = true;
+            expiresAtMs = secs <= 0 ? nowMs - 1 : nowMs + secs * 1000;
+          }
         }
       } else if (attrName === 'expires' && !hasMaxAge) {
         const parsed = Date.parse(attrVal);
@@ -178,18 +187,15 @@ export class CookieJar {
     }
 
     const out: string[] = [];
-    const emitted = new Set<string>();
     for (const name of explicitOrder) {
       const value = explicitPairs.get(name);
       if (value !== undefined) {
         out.push(`${name}=${value}`);
-        emitted.add(name);
       }
     }
     for (const cookie of matching) {
-      if (emitted.has(cookie.name)) continue;
+      if (explicitPairs.has(cookie.name)) continue;
       out.push(`${cookie.name}=${cookie.value}`);
-      emitted.add(cookie.name);
     }
 
     return out.length > 0 ? out.join('; ') : undefined;
