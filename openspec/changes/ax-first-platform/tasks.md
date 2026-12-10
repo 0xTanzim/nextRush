@@ -41,8 +41,8 @@
 
 ## 8. Wave 7 — Repo-Wide Error Sweep & Mechanical CI Guardrail Lock
 
-- [ ] 8.1 RED/GREEN: replace remaining non-spec bare throws (~125), all 5 empty `catch {}` blocks (`logger`, `websocket`, `template`), and remaining `String(err)` calls across `runtime`, `stream`, `middleware/*`, `extensions/*`, `adapters/*`, `interop/*`, `nextrush`, `dev`, and `create-nextrush`, preserving spec-mandated Web `TypeError`/`RangeError` via `// ax-allow: web-spec` and closing the 3 deferred reliability items (`createDenoV8Driver` session catch, pre-consumed body status, stream abort).
-- [ ] 8.2 Add `scripts/validate-ax-errors.ts` (`pnpm validate:ax-errors`, wired into `pnpm verify`) with a negative unit test proving violation detection, and confirm `pnpm validate:ax-errors` exits `0` across the entire workspace.
+- [x] 8.1 RED/GREEN: replace remaining non-spec bare throws (~125), all 5 empty `catch {}` blocks (`logger`, `websocket`, `template`), and remaining `String(err)` calls across `runtime`, `stream`, `middleware/*`, `extensions/*`, `adapters/*`, `interop/*`, `nextrush`, `dev`, and `create-nextrush`, preserving spec-mandated Web `TypeError`/`RangeError` via `// ax-allow: web-spec` and closing the 3 deferred reliability items (`createDenoV8Driver` session catch, pre-consumed body status, stream abort).
+- [x] 8.2 Add `scripts/validate-ax-errors.ts` (`pnpm validate:ax-errors`, wired into `pnpm verify`) with a negative unit test proving violation detection, and confirm `pnpm validate:ax-errors` exits `0` across the entire workspace.
 
 ## 9. Wave 8 — Complex Dogfooding Sandbox & 5 Isolated Tarball Proofs
 
