@@ -1,3 +1,4 @@
+import { INSPECT_PROVIDER, type AXFragment } from '@nextrush/types';
 import {
   compileContainerGraph,
   getProviderDependencies,
@@ -162,6 +163,36 @@ class NextRushContainer implements Container {
         this.singletons.set(token, inst);
       }
     });
+  }
+
+  [INSPECT_PROVIDER](): AXFragment {
+    const records = this.collectAllRecords();
+    const providers = Array.from(records.values()).map((rec) => {
+      const deps = getProviderDependencies(rec).map((d) => formatToken(d.token));
+      return {
+        token: formatToken(rec.token),
+        declaredScope: rec.declaredScope,
+        effectiveScope: rec.declaredScope,
+        bubbled: false,
+        dependencies: deps,
+        hasInit: false,
+        hasShutdown: false,
+        hasRequestEnd: false,
+      };
+    });
+    return {
+      providerId: 'nextrush.di',
+      pkg: '@nextrush/di',
+      version: '4.4.0',
+      state: 'declared',
+      data: {
+        compiled: false,
+        requestSlotCount: 0,
+        hasLifecycleHooks: false,
+        hasRequestDisposers: false,
+        providers,
+      },
+    };
   }
 
   private lookupRecord(token: Token): ProviderRecord | undefined {

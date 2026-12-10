@@ -1,10 +1,14 @@
 import {
+  NEXTRUSH_ERROR_BRAND,
   ROUTE_METADATA,
   type Context,
   type MetadataContribution,
   type Middleware,
   type Next,
+  type NextRushDiagnosticError,
+  type NextRushErrorEnvelope,
 } from '@nextrush/types';
+import { createRouterTypeError } from './errors';
 
 export interface AcceptQueryOptions {
   readonly allowEmptyBody?: boolean;
@@ -24,32 +28,37 @@ function hasControlChars(value: string): boolean {
   return false;
 }
 
-export class UnsupportedQueryMediaTypeError extends Error {
+export class UnsupportedQueryMediaTypeError extends Error implements NextRushDiagnosticError {
+  readonly [NEXTRUSH_ERROR_BRAND] = true as const;
   readonly status = 415;
   readonly statusCode = 415;
   readonly code = 'UNSUPPORTED_QUERY_MEDIA_TYPE';
   readonly expose = true;
   readonly isHttpError = true;
+  readonly severity = 'error' as const;
+  readonly retryable = false;
+  readonly fix: string;
   readonly details: { readonly acceptedMediaTypes: readonly string[] };
 
   constructor(message: string, acceptedMediaTypes: readonly string[]) {
     super(message);
     this.name = 'UnsupportedQueryMediaTypeError';
     this.details = Object.freeze({ acceptedMediaTypes });
+    this.fix = `Send a Content-Type header matching one of: ${acceptedMediaTypes.join(', ')}`;
   }
 
-  toJSON(): {
-    error: string;
-    message: string;
-    code: string;
-    status: number;
-    details: { readonly acceptedMediaTypes: readonly string[] };
+  toJSON(): NextRushErrorEnvelope & {
+    readonly details: { readonly acceptedMediaTypes: readonly string[] };
   } {
     return {
+      schema: 'nextrush.error.v1',
       error: this.name,
       message: this.message,
       code: this.code,
       status: this.status,
+      fix: this.fix,
+      severity: this.severity,
+      retryable: this.retryable,
       details: this.details,
     };
   }
@@ -57,13 +66,24 @@ export class UnsupportedQueryMediaTypeError extends Error {
 
 function normalizeMediaType(raw: unknown): string {
   if (typeof raw !== 'string' || hasControlChars(raw)) {
-    throw new TypeError('acceptQuery() media types must be non-empty RFC 9110 tokens (e.g. "application/json")');
+    throw createRouterTypeError(
+      'acceptQuery() media types must be non-empty RFC 9110 tokens (e.g. "application/json")',
+      {
+        code: 'NR_RTR_INVALID_ACCEPT_QUERY',
+        fix: 'Pass valid RFC 9110 media type strings like "application/json" to acceptQuery([...]).',
+      }
+    );
   }
   const semiIdx = raw.indexOf(';');
   const base = (semiIdx === -1 ? raw : raw.slice(0, semiIdx)).trim().toLowerCase();
   if (!MEDIA_TYPE_RE.test(base)) {
-    throw new TypeError(
-      `acceptQuery() received invalid media type "${raw}". Expected "type/subtype" (e.g. "application/json").`
+    throw createRouterTypeError(
+      `acceptQuery() received invalid media type "${raw}". Expected "type/subtype" (e.g. "application/json").`,
+      {
+        code: 'NR_RTR_INVALID_ACCEPT_QUERY',
+        fix: 'Use a "type/subtype" media type string without parameters or control characters.',
+        details: { received: raw },
+      }
     );
   }
   return base;
@@ -188,7 +208,13 @@ export function acceptQuery(
   options?: AcceptQueryOptions
 ): Middleware {
   if (!Array.isArray(mediaTypes) || mediaTypes.length === 0) {
-    throw new TypeError('acceptQuery() requires a non-empty array of media types (e.g. ["application/json"])');
+    throw createRouterTypeError(
+      'acceptQuery() requires a non-empty array of media types (e.g. ["application/json"])',
+      {
+        code: 'NR_RTR_INVALID_ACCEPT_QUERY',
+        fix: 'Pass a non-empty string[] of media types to acceptQuery([...]).',
+      }
+    );
   }
 
   const normalized: string[] = [];

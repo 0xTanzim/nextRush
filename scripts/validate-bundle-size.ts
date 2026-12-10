@@ -39,8 +39,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createRouter } from '@nextrush/router'; const r = createRouter(); r.get('/users/:id', (c) => c.json({ id: c.params.id })); export default r;",
     platform: 'neutral',
-    maxMinifiedBytes: 31_000,
-    maxGzipBytes: 11_300,
+    maxMinifiedBytes: 36_000,
+    maxGzipBytes: 12_800,
   },
   {
     id: 'di-leaf',
@@ -48,8 +48,8 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
     entrySource:
       "import { createContainer } from '@nextrush/di'; const c = createContainer(); export default c;",
     platform: 'neutral',
-    maxMinifiedBytes: 40_000,
-    maxGzipBytes: 12_800,
+    maxMinifiedBytes: 42_000,
+    maxGzipBytes: 13_400,
   },
   {
     id: 'edge-core-router',

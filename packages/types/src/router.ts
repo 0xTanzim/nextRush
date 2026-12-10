@@ -58,6 +58,8 @@ export interface RouterOptions {
   strict?: boolean;
   /** @default true */
   decode?: boolean;
+  /** @default false */
+  captureOrigins?: boolean;
 }
 
 export type RoutePattern =

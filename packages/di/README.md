@@ -262,6 +262,13 @@ The sealed public surface (ADR-0005), grouped by role.
 
 The `Container` interface exposes: `register`, `resolve`, `resolveAsync`, `bootstrap`, `resolveAll`, `isRegistered`, `clearInstances`, `reset`, and `createChild`.
 
+### `@nextrush/di/ax` (Tree-Shakeable Introspection Subpath)
+
+Import from `@nextrush/di/ax` for standalone DI graph inspection without `@nextrush/class`, `@nextrush/dev`, or `nextrush`:
+
+- `inspectContainer(target)` — returns `nextrush.di.ax.v1` for both uncompiled `Container` and `CompiledContainer` instances.
+- `doctorContainer(target, options?)` — returns `nextrush.doctor.v1` detecting missing dependencies, circular dependencies, module visibility violations, and bubbled scopes.
+
 ## Options
 
 `@nextrush/di` is decorator- and API-driven; the configurable inputs are the decorator/registration option bags.

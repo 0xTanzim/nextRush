@@ -1,11 +1,14 @@
-import { HTTP_METHODS, ROUTE_METADATA } from '@nextrush/types';
-import type {
-  HttpMethod,
-  MetadataContribution,
-  Middleware,
-  RouteDefinition,
-  RouteEntry,
+import {
+  HTTP_METHODS,
+  ROUTE_METADATA,
+  type HttpMethod,
+  type MetadataContribution,
+  type Middleware,
+  type RouteDefinition,
+  type RouteEntry,
+  type RouteMetadata,
 } from '@nextrush/types';
+import { RouterError } from './errors';
 import {
   BIT_DEEP,
   BIT_WILDCARD,
@@ -38,6 +41,12 @@ export interface RegistrationState {
   maxDepth: number;
   dodTable?: unknown;
   hasUnsafeStaticKey?: boolean;
+  onRouteRegistered?: (
+    method: HttpMethod,
+    path: string,
+    middleware: readonly Middleware[],
+    metadata?: RouteMetadata
+  ) => void;
 }
 
 export function normalizeRegistrationPath(path: string, prefix: string, strict: boolean): string {
@@ -139,9 +148,14 @@ export function addRoute(
         node.paramChild = createNode(part, NodeType.PARAM, 0);
         node.paramChild.paramName = paramName;
       } else if (node.paramChild.paramName !== paramName) {
-        throw new Error(
+        throw new RouterError(
           `Route param name conflict at "${normalized}": ":${paramName}" ` +
-            `conflicts with existing ":${String(node.paramChild.paramName)}" at the same position.`
+            `conflicts with existing ":${String(node.paramChild.paramName)}" at the same position.`,
+          {
+            code: 'NR_RTR_PARAM_CONFLICT',
+            fix: `Rename ":${paramName}" to ":${String(node.paramChild.paramName)}" or register under a distinct static prefix.`,
+            details: { path: normalized, paramName, existingParamName: node.paramChild.paramName },
+          }
         );
       }
       node = node.paramChild;
@@ -219,7 +233,11 @@ export function addRoute(
     contributions.length === 0 ? undefined : Object.freeze(mergeContributions(contributions));
   const finalHandler = functions.pop();
   if (!finalHandler) {
-    throw new Error('At least one handler is required');
+    throw new RouterError('At least one handler is required', {
+      code: 'NR_RTR_MISSING_HANDLER',
+      fix: `Pass a route handler function as the final argument to ${method} ${normalized}.`,
+      details: { method, path: normalized },
+    });
   }
 
   if (
@@ -248,7 +266,11 @@ export function addRoute(
 
   const existing = node.handlers.get(method);
   if (existing && !(method === 'HEAD' && existing.autoHead)) {
-    throw new Error(`Route conflict: ${method} ${normalized} is already registered.`);
+    throw new RouterError(`Route conflict: ${method} ${normalized} is already registered.`, {
+      code: 'NR_RTR_ROUTE_CONFLICT',
+      fix: `Remove the duplicate ${method} ${normalized} registration or mount one under a distinct prefix.`,
+      details: { method, path: normalized },
+    });
   }
 
   const routeId =
@@ -301,6 +323,7 @@ export function addRoute(
       path: normalized,
       metadata: mergedMetadata,
     });
+    state.onRouteRegistered?.(method, normalized, combinedMiddleware, mergedMetadata);
   }
 
   return hasParams;

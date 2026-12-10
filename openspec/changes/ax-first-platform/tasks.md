@@ -9,9 +9,9 @@
 
 ## 2. Wave 1 — Package-Native AX First Proof (`@nextrush/router/ax`, `@nextrush/di/ax`)
 
-- [ ] 2.1 RED/GREEN: capture cold startup registration records (`RouterMountRecord`, `RouteGroupRecord`, `RouteRegistrationRecord`, opt-in `origin`) in `@nextrush/router` before `copyRoutes()` flattening, add zero-dep branded `RouterError` replacing all 13 bare throws, export `@nextrush/router/ax` (`inspectRouter`, `explainRoute`, `doctorRouter`), update `public-surface.test.ts` and `README.md`, and verify `pnpm --filter @nextrush/router test` and coverage pass.
-- [ ] 2.2 RED/GREEN: upgrade `DIError` and its 5 subclasses in `@nextrush/di` with `NEXTRUSH_ERROR_BRAND` and `toJSON()` (zero new dependencies), replace raw `String(...)` formatting, export `@nextrush/di/ax` (`inspectContainer`, `doctorContainer`), update `public-surface.test.ts` and `README.md`, and verify `pnpm --filter @nextrush/di test` and coverage pass.
-- [ ] 2.3 Pack `@nextrush/types`, `@nextrush/router`, and `@nextrush/di` via `pnpm pack`, execute isolated external temp-project tests (`router-only`, `di-only`) with neither `nextrush` nor `@nextrush/dev` installed, and verify `pnpm validate:package-exports` (`publint` + `attw`) passes.
+- [x] 2.1 RED/GREEN: capture cold startup registration records (`RouterMountRecord`, `RouteGroupRecord`, `RouteRegistrationRecord`, opt-in `origin`) in `@nextrush/router` before `copyRoutes()` flattening, add zero-dep branded `RouterError` replacing all 13 bare throws, export `@nextrush/router/ax` (`inspectRouter`, `explainRoute`, `doctorRouter`), update `public-surface.test.ts` and `README.md`, and verify `pnpm --filter @nextrush/router test` and coverage pass.
+- [x] 2.2 RED/GREEN: upgrade `DIError` and its 5 subclasses in `@nextrush/di` with `NEXTRUSH_ERROR_BRAND` and `toJSON()` (zero new dependencies), replace raw `String(...)` formatting, export `@nextrush/di/ax` (`inspectContainer`, `doctorContainer`), update `public-surface.test.ts` and `README.md`, and verify `pnpm --filter @nextrush/di test` and coverage pass.
+- [x] 2.3 Pack `@nextrush/types`, `@nextrush/router`, and `@nextrush/di` via `pnpm pack`, execute isolated external temp-project tests (`router-only`, `di-only`) with neither `nextrush` nor `@nextrush/dev` installed, and verify `pnpm validate:package-exports` (`publint` + `attw`) passes.
 
 ## 3. Wave 2 — Core Runtime Foundation & Single-Engine Tracing
 
