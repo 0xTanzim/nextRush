@@ -1,5 +1,6 @@
-import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+import { loadAppEntry } from '../app-entry/load-app-entry.js';
 import { exitProcess } from '../runtime/index.js';
 import { error } from '../utils/logger.js';
 
@@ -185,10 +186,11 @@ export async function runInspect(
 ): Promise<number> {
   const entryPath = options.entry ?? 'src/index.ts';
   const absPath = resolve(process.cwd(), entryPath);
-  const mod = (await import(pathToFileURL(absPath).href)) as Record<string, unknown>;
+  const loaded = await loadAppEntry(absPath);
+  const mod = loaded.exports;
 
   let target: unknown =
-    mod.registered ?? mod.registeredApp ?? mod.app ?? mod.default ?? mod.AppModule;
+    loaded.captured ?? mod.registered ?? mod.registeredApp ?? mod.app ?? mod.default ?? mod.AppModule;
   let bootstrapped: InspectableLike | undefined;
 
   if (typeof target === 'function') {
