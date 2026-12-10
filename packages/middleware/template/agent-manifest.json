@@ -1,0 +1,28 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/template",
+  "version": "1.0.2",
+  "description": "Modern template engine for NextRush - Mustache-like syntax with helpers, partials, layouts, and streaming",
+  "source": "packages/middleware/template",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {
+    "@nextrush/core": "workspace:^",
+    "ejs": "^3.0.0",
+    "eta": "^3.0.0",
+    "handlebars": "^4.0.0",
+    "nunjucks": "^3.0.0",
+    "pug": "^3.0.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

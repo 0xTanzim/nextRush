@@ -1,0 +1,24 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/class",
+  "version": "1.2.0",
+  "description": "Class-based API for NextRush - decorators, DI, and controller registration",
+  "source": "packages/class",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/di": "workspace:*",
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/router": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

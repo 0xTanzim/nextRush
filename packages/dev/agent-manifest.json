@@ -1,0 +1,21 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/dev",
+  "version": "1.1.5",
+  "description": "Development server and build tools for NextRush - multi-runtime support",
+  "source": "packages/dev",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@swc/core": "^1.16.22"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

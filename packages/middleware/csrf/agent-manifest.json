@@ -1,0 +1,21 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/csrf",
+  "version": "1.3.0",
+  "description": "CSRF protection middleware for NextRush — Signed Double-Submit Cookie pattern with HMAC-SHA256",
+  "source": "packages/middleware/csrf",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/express-bridge",
+  "version": "0.1.2",
+  "description": "Opt-in Express/Connect middleware compatibility bridge for NextRush (Node-shaped raw HTTP only)",
+  "source": "packages/interop/express-bridge",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/runtime": "workspace:^",
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

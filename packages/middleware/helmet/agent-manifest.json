@@ -1,0 +1,21 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/helmet",
+  "version": "4.0.2",
+  "description": "Security headers middleware for NextRush",
+  "source": "packages/middleware/helmet",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

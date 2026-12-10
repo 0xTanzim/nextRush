@@ -1,0 +1,25 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/adapter-nextjs",
+  "version": "1.2.1",
+  "description": "Mount a NextRush app in a Next.js App Router route handler (Web-standard, App Router only, Next 14/15/16)",
+  "source": "packages/adapters/nextjs",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/adapter-edge": "workspace:^",
+    "@nextrush/core": "workspace:^",
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {
+    "next": ">=14.0.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

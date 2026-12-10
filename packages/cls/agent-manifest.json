@@ -1,0 +1,22 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/cls",
+  "version": "1.0.2",
+  "description": "Zero-bubbling AsyncLocalStorage ambient request context for NextRush (Node, Bun, Deno, Workers nodejs_compat)",
+  "source": "packages/cls",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {},
+  "peerDependencies": {
+    "@nextrush/class": "workspace:*",
+    "@nextrush/di": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

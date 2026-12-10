@@ -35,7 +35,11 @@
   "files": [
     "dist",
     "bin",
-    "README.md"
+    "README.md",
+    "agent-manifest.json",
+    "errors.json",
+    "llms.txt",
+    "AGENTS.md"
   ],
   "bin": {
     "nextrush": "./bin/nextrush.js"

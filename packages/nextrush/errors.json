@@ -1,0 +1,293 @@
+{
+  "schema": "nextrush.error-catalog.v1",
+  "count": 41,
+  "entries": [
+    {
+      "code": "BAD_GATEWAY",
+      "status": 502,
+      "title": "Bad Gateway",
+      "fix": "The upstream returned an invalid response; check the upstream service health and logs.",
+      "docs": "https://nextrush.dev/docs/errors/BAD_GATEWAY"
+    },
+    {
+      "code": "BAD_REQUEST",
+      "status": 400,
+      "title": "Bad Request",
+      "fix": "Send a syntactically valid request; check the body, query, and headers against the route schema.",
+      "docs": "https://nextrush.dev/docs/errors/BAD_REQUEST"
+    },
+    {
+      "code": "CONFLICT",
+      "status": 409,
+      "title": "Conflict",
+      "fix": "Re-read the current resource state and resolve the conflicting change before retrying.",
+      "docs": "https://nextrush.dev/docs/errors/CONFLICT"
+    },
+    {
+      "code": "EXPECTATION_FAILED",
+      "status": 417,
+      "title": "Expectation Failed",
+      "fix": "Remove the Expect header or use a value the server supports.",
+      "docs": "https://nextrush.dev/docs/errors/EXPECTATION_FAILED"
+    },
+    {
+      "code": "FAILED_DEPENDENCY",
+      "status": 424,
+      "title": "Failed Dependency",
+      "fix": "Fix the earlier failed operation this request depends on, then retry.",
+      "docs": "https://nextrush.dev/docs/errors/FAILED_DEPENDENCY"
+    },
+    {
+      "code": "FORBIDDEN",
+      "status": 403,
+      "title": "Forbidden",
+      "fix": "Use an identity that holds the permission this route requires; do not retry unchanged.",
+      "docs": "https://nextrush.dev/docs/errors/FORBIDDEN"
+    },
+    {
+      "code": "GATEWAY_TIMEOUT",
+      "status": 504,
+      "title": "Gateway Timeout",
+      "fix": "The upstream did not respond in time; check upstream latency and timeout settings.",
+      "docs": "https://nextrush.dev/docs/errors/GATEWAY_TIMEOUT"
+    },
+    {
+      "code": "GONE",
+      "status": 410,
+      "title": "Gone",
+      "fix": "The resource was removed permanently; stop retrying and use the replacement resource if one exists.",
+      "docs": "https://nextrush.dev/docs/errors/GONE"
+    },
+    {
+      "code": "HTTP_VERSION_NOT_SUPPORTED",
+      "status": 505,
+      "title": "HTTP Version Not Supported",
+      "fix": "Use an HTTP version the server supports.",
+      "docs": "https://nextrush.dev/docs/errors/HTTP_VERSION_NOT_SUPPORTED"
+    },
+    {
+      "code": "IM_A_TEAPOT",
+      "status": 418,
+      "title": "I'm a Teapot",
+      "fix": "This is a protocol-level signal; check the client is talking to the intended service.",
+      "docs": "https://nextrush.dev/docs/errors/IM_A_TEAPOT"
+    },
+    {
+      "code": "INSUFFICIENT_STORAGE",
+      "status": 507,
+      "title": "Insufficient Storage",
+      "fix": "The server is out of storage; free space or report to the service operator.",
+      "docs": "https://nextrush.dev/docs/errors/INSUFFICIENT_STORAGE"
+    },
+    {
+      "code": "INTERNAL_ERROR",
+      "status": 500,
+      "title": "Internal Server Error",
+      "fix": "Find the server log entry by traceId; the response intentionally hides internals in production.",
+      "docs": "https://nextrush.dev/docs/errors/INTERNAL_ERROR"
+    },
+    {
+      "code": "INTERNAL_SERVER_ERROR",
+      "status": 500,
+      "title": "Internal Server Error",
+      "fix": "Find the server log entry by traceId; the response intentionally hides internals in production.",
+      "docs": "https://nextrush.dev/docs/errors/INTERNAL_SERVER_ERROR"
+    },
+    {
+      "code": "LENGTH_REQUIRED",
+      "status": 411,
+      "title": "Length Required",
+      "fix": "Send a Content-Length header with the request body.",
+      "docs": "https://nextrush.dev/docs/errors/LENGTH_REQUIRED"
+    },
+    {
+      "code": "LOCKED",
+      "status": 423,
+      "title": "Locked",
+      "fix": "Wait for the resource lock to be released, then retry.",
+      "docs": "https://nextrush.dev/docs/errors/LOCKED"
+    },
+    {
+      "code": "LOOP_DETECTED",
+      "status": 508,
+      "title": "Loop Detected",
+      "fix": "Remove the circular internal forwarding or proxy configuration.",
+      "docs": "https://nextrush.dev/docs/errors/LOOP_DETECTED"
+    },
+    {
+      "code": "METHOD_NOT_ALLOWED",
+      "status": 405,
+      "title": "Method Not Allowed",
+      "fix": "Use one of the methods listed in the Allow header for this path.",
+      "docs": "https://nextrush.dev/docs/errors/METHOD_NOT_ALLOWED"
+    },
+    {
+      "code": "NETWORK_AUTH_REQUIRED",
+      "status": 511,
+      "title": "Network Authentication Required",
+      "fix": "Authenticate with the network gateway before reaching the service.",
+      "docs": "https://nextrush.dev/docs/errors/NETWORK_AUTH_REQUIRED"
+    },
+    {
+      "code": "NOT_ACCEPTABLE",
+      "status": 406,
+      "title": "Not Acceptable",
+      "fix": "Request a representation the server can produce, as declared by the Accept header.",
+      "docs": "https://nextrush.dev/docs/errors/NOT_ACCEPTABLE"
+    },
+    {
+      "code": "NOT_EXTENDED",
+      "status": 510,
+      "title": "Not Extended",
+      "fix": "Add the policy extensions the server requires to the request.",
+      "docs": "https://nextrush.dev/docs/errors/NOT_EXTENDED"
+    },
+    {
+      "code": "NOT_FOUND",
+      "status": 404,
+      "title": "Not Found",
+      "fix": "Verify the method and path against the route table; check for a missing prefix or parameter.",
+      "docs": "https://nextrush.dev/docs/errors/NOT_FOUND"
+    },
+    {
+      "code": "NOT_IMPLEMENTED",
+      "status": 501,
+      "title": "Not Implemented",
+      "fix": "The server does not support this capability; use a supported alternative.",
+      "docs": "https://nextrush.dev/docs/errors/NOT_IMPLEMENTED"
+    },
+    {
+      "code": "PAYLOAD_TOO_LARGE",
+      "status": 413,
+      "title": "Payload Too Large",
+      "fix": "Reduce the request body below the route limit, or upload in smaller chunks.",
+      "docs": "https://nextrush.dev/docs/errors/PAYLOAD_TOO_LARGE"
+    },
+    {
+      "code": "PAYMENT_REQUIRED",
+      "status": 402,
+      "title": "Payment Required",
+      "fix": "Resolve the billing requirement on the account before retrying.",
+      "docs": "https://nextrush.dev/docs/errors/PAYMENT_REQUIRED"
+    },
+    {
+      "code": "PRECONDITION_FAILED",
+      "status": 412,
+      "title": "Precondition Failed",
+      "fix": "Re-fetch the resource and retry with its current ETag or validator.",
+      "docs": "https://nextrush.dev/docs/errors/PRECONDITION_FAILED"
+    },
+    {
+      "code": "PRECONDITION_REQUIRED",
+      "status": 428,
+      "title": "Precondition Required",
+      "fix": "Send a conditional header such as If-Match to prevent lost updates.",
+      "docs": "https://nextrush.dev/docs/errors/PRECONDITION_REQUIRED"
+    },
+    {
+      "code": "PROXY_AUTH_REQUIRED",
+      "status": 407,
+      "title": "Proxy Authentication Required",
+      "fix": "Authenticate with the intermediate proxy before reaching the origin.",
+      "docs": "https://nextrush.dev/docs/errors/PROXY_AUTH_REQUIRED"
+    },
+    {
+      "code": "RANGE_NOT_SATISFIABLE",
+      "status": 416,
+      "title": "Range Not Satisfiable",
+      "fix": "Request a byte range within the current resource length.",
+      "docs": "https://nextrush.dev/docs/errors/RANGE_NOT_SATISFIABLE"
+    },
+    {
+      "code": "REQUEST_HEADER_FIELDS_TOO_LARGE",
+      "status": 431,
+      "title": "Request Header Fields Too Large",
+      "fix": "Reduce header size, for example by trimming cookies or tokens.",
+      "docs": "https://nextrush.dev/docs/errors/REQUEST_HEADER_FIELDS_TOO_LARGE"
+    },
+    {
+      "code": "REQUEST_TIMEOUT",
+      "status": 408,
+      "title": "Request Timeout",
+      "fix": "Send the full request body promptly, or raise the client timeout.",
+      "docs": "https://nextrush.dev/docs/errors/REQUEST_TIMEOUT"
+    },
+    {
+      "code": "SERVICE_UNAVAILABLE",
+      "status": 503,
+      "title": "Service Unavailable",
+      "fix": "The service is temporarily unavailable; retry with backoff after the Retry-After delay.",
+      "docs": "https://nextrush.dev/docs/errors/SERVICE_UNAVAILABLE"
+    },
+    {
+      "code": "TOO_EARLY",
+      "status": 425,
+      "title": "Too Early",
+      "fix": "Retry once the server is ready to process replayed requests.",
+      "docs": "https://nextrush.dev/docs/errors/TOO_EARLY"
+    },
+    {
+      "code": "TOO_MANY_REQUESTS",
+      "status": 429,
+      "title": "Too Many Requests",
+      "fix": "Back off for the duration in Retry-After before sending another request.",
+      "docs": "https://nextrush.dev/docs/errors/TOO_MANY_REQUESTS"
+    },
+    {
+      "code": "UNAUTHORIZED",
+      "status": 401,
+      "title": "Unauthorized",
+      "fix": "Send valid credentials, such as a fresh Authorization Bearer token.",
+      "docs": "https://nextrush.dev/docs/errors/UNAUTHORIZED"
+    },
+    {
+      "code": "UNAVAILABLE_FOR_LEGAL_REASONS",
+      "status": 451,
+      "title": "Unavailable For Legal Reasons",
+      "fix": "The resource is blocked by a legal requirement; there is no client-side fix.",
+      "docs": "https://nextrush.dev/docs/errors/UNAVAILABLE_FOR_LEGAL_REASONS"
+    },
+    {
+      "code": "UNPROCESSABLE_ENTITY",
+      "status": 422,
+      "title": "Unprocessable Entity",
+      "fix": "The payload is well-formed but semantically invalid; correct the values named in the response.",
+      "docs": "https://nextrush.dev/docs/errors/UNPROCESSABLE_ENTITY"
+    },
+    {
+      "code": "UNSUPPORTED_MEDIA_TYPE",
+      "status": 415,
+      "title": "Unsupported Media Type",
+      "fix": "Send a Content-Type the route accepts, such as application/json.",
+      "docs": "https://nextrush.dev/docs/errors/UNSUPPORTED_MEDIA_TYPE"
+    },
+    {
+      "code": "UPGRADE_REQUIRED",
+      "status": 426,
+      "title": "Upgrade Required",
+      "fix": "Switch to the protocol named in the Upgrade header.",
+      "docs": "https://nextrush.dev/docs/errors/UPGRADE_REQUIRED"
+    },
+    {
+      "code": "URI_TOO_LONG",
+      "status": 414,
+      "title": "URI Too Long",
+      "fix": "Shorten the URL, moving bulky query parameters into the request body.",
+      "docs": "https://nextrush.dev/docs/errors/URI_TOO_LONG"
+    },
+    {
+      "code": "VALIDATION_ERROR",
+      "status": 400,
+      "title": "Validation Failed",
+      "fix": "Fix each field listed in details.issues so it matches the declared schema.",
+      "docs": "https://nextrush.dev/docs/errors/VALIDATION_ERROR"
+    },
+    {
+      "code": "VARIANT_ALSO_NEGOTIATES",
+      "status": 506,
+      "title": "Variant Also Negotiates",
+      "fix": "Server-side content negotiation is misconfigured; report to the service operator.",
+      "docs": "https://nextrush.dev/docs/errors/VARIANT_ALSO_NEGOTIATES"
+    }
+  ]
+}

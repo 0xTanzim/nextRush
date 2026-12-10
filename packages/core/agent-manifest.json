@@ -1,0 +1,25 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/core",
+  "version": "4.4.0",
+  "description": "Core functionality for NextRush framework - Application, Context, Middleware",
+  "source": "packages/core",
+  "entrypoints": [
+    ".",
+    "./ax"
+  ],
+  "dependencies": {
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/runtime": "workspace:*",
+    "@nextrush/stream": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

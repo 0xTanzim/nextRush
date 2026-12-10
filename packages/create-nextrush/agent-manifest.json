@@ -1,0 +1,21 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "create-nextrush",
+  "version": "1.3.3",
+  "description": "Create a new NextRush project with one command",
+  "source": "packages/create-nextrush",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@clack/prompts": "catalog:"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

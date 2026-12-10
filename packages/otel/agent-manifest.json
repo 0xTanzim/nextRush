@@ -1,0 +1,24 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/otel",
+  "version": "1.0.0",
+  "description": "Zero-dependency hybrid OTLP Protobuf/JSON wire-codec, HTTP exporter transport, @opentelemetry/api bridge, and Deno native OTEL interop for NextRush",
+  "source": "packages/otel",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/telemetry": "workspace:^",
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {
+    "@opentelemetry/api": "^1.9.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

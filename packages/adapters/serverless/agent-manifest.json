@@ -1,0 +1,27 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/adapter-serverless",
+  "version": "1.2.2",
+  "description": "Serverless adapter for NextRush (AWS Lambda, API Gateway, GCF, Azure) via a generic, adapter-scoped EventMapper registry",
+  "source": "packages/adapters/serverless",
+  "entrypoints": [
+    ".",
+    "./prepare"
+  ],
+  "dependencies": {
+    "@nextrush/adapter-edge": "workspace:^",
+    "@nextrush/core": "workspace:^",
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/runtime": "workspace:^",
+    "@nextrush/stream": "workspace:^",
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

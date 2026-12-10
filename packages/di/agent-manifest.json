@@ -1,0 +1,24 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/di",
+  "version": "4.4.0",
+  "description": "Lightweight dependency injection container for NextRush",
+  "source": "packages/di",
+  "entrypoints": [
+    ".",
+    "./ax"
+  ],
+  "dependencies": {
+    "@nextrush/types": "workspace:*"
+  },
+  "peerDependencies": {
+    "typescript": ">=5.0.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}
