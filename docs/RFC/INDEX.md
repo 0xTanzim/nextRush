@@ -28,7 +28,7 @@ Use the group that best describes the **primary engineering concern**. A proposa
 | [`request-data/`](request-data/) | Route metadata, validation, request bodies, cookies, logging and response data | 11 |
 | [`runtime-adapters/`](runtime-adapters/) | Runtime/platform adapters, transport, serverless execution, routing and request-path performance | 22 |
 | [`dev-tooling/`](dev-tooling/) | Shipped `@nextrush/dev` capabilities, developer workflows, loaders and diagnostics | 3 |
-| [`framework-composition/`](framework-composition/) | Package composition, install boundaries, public naming and framework manifests | 1 |
+| [`framework-composition/`](framework-composition/) | Package composition, install boundaries, public naming and framework manifests | 2 |
 | [`scaffolding/`](scaffolding/) | `create-nextrush`, generated projects, version resolution and generated-project guarantees | 1 |
 | [`documentation/`](documentation/) | Documentation-site information architecture and content experience | 2 |
 | [`ecosystem-interop/`](ecosystem-interop/) | Bridges to stable external execution contracts, without reversing dependency direction into core | 1 |
@@ -168,6 +168,7 @@ Some historical entries use combined or milestone-specific wording such as `Appr
 | # | RFC | Status |
 | --- | --- | --- |
 | 020 | [Framework composition integrity — functional/class install boundary, surface naming, manifest discipline](framework-composition/020-framework-composition-integrity.md) | Shipped — see ADR-0009 |
+| 057 | [NextRush AX-First Platform — Package-Native Framework Intelligence](framework-composition/057-ax-first-platform.md) | Approved — M-00 complete, M-01..M-10 in progress (see ADR-0042) |
 
 ### Scaffolding
 
