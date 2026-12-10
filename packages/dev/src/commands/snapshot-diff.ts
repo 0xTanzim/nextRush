@@ -24,9 +24,17 @@ interface CheckLike {
   readonly code: string;
 }
 
+interface SplitHashes {
+  readonly apiHash?: string;
+  readonly topologyHash?: string;
+  readonly securityHash?: string;
+  readonly modelHash?: string;
+}
+
 interface SnapshotData {
   readonly model: {
     readonly hash?: string;
+    readonly hashes?: SplitHashes;
     readonly routes: readonly RouteLike[];
     readonly mounts: readonly MountLike[];
     readonly middleware: readonly MiddlewareLike[];
@@ -57,18 +65,28 @@ function unwrapSnapshot(parsed: unknown): SnapshotData | undefined {
   if (!Array.isArray(model.routes) || !Array.isArray(model.mounts) || !Array.isArray(model.middleware)) {
     return undefined;
   }
+  const rawHashes = isRecord(model.hashes) ? model.hashes : undefined;
+  const hashes: SplitHashes | undefined =
+    rawHashes !== undefined
+      ? {
+          ...(typeof rawHashes.apiHash === 'string' ? { apiHash: rawHashes.apiHash } : {}),
+          ...(typeof rawHashes.topologyHash === 'string' ? { topologyHash: rawHashes.topologyHash } : {}),
+          ...(typeof rawHashes.securityHash === 'string' ? { securityHash: rawHashes.securityHash } : {}),
+          ...(typeof rawHashes.modelHash === 'string' ? { modelHash: rawHashes.modelHash } : {}),
+        }
+      : undefined;
   return {
     model: {
       hash:
-        isRecord(model.hashes) && typeof model.hashes.modelHash === 'string'
-          ? model.hashes.modelHash
-          : isRecord(model.hashes) && typeof model.hashes.model === 'string'
-            ? model.hashes.model
-            : typeof model.modelHash === 'string'
-              ? model.modelHash
-              : typeof model.hash === 'string'
-                ? model.hash
-                : undefined,
+        hashes?.modelHash ??
+        (isRecord(model.hashes) && typeof model.hashes.model === 'string'
+          ? model.hashes.model
+          : typeof model.modelHash === 'string'
+            ? model.modelHash
+            : typeof model.hash === 'string'
+              ? model.hash
+              : undefined),
+      ...(hashes !== undefined ? { hashes } : {}),
       routes: model.routes.filter(
         (r): r is RouteLike => isRecord(r) && typeof r.method === 'string' && typeof r.path === 'string',
       ),
@@ -209,10 +227,25 @@ export function diffSnapshotFiles(beforeFile: string, afterFile: string, cwd: st
     doctorChecks.removed.length > 0 ||
     (before.doctor?.status ?? '') !== (after.doctor?.status ?? '');
 
+  const bH = before.model.hashes;
+  const aH = after.model.hashes;
+  const hashDiff =
+    bH !== undefined || aH !== undefined
+      ? {
+          apiChanged: (bH?.apiHash ?? null) !== (aH?.apiHash ?? null),
+          topologyChanged: (bH?.topologyHash ?? null) !== (aH?.topologyHash ?? null),
+          securityChanged: (bH?.securityHash ?? null) !== (aH?.securityHash ?? null),
+          modelChanged: (bH?.modelHash ?? before.model.hash ?? null) !== (aH?.modelHash ?? after.model.hash ?? null),
+          before: bH ?? null,
+          after: aH ?? null,
+        }
+      : undefined;
+
   return succeed('diff', {
     schema: 'nextrush.diff.v1',
     mode: 'snapshot',
     changed,
+    ...(hashDiff !== undefined ? { hashes: hashDiff } : {}),
     before: {
       file: beforeFile,
       hash: before.model.hash ?? null,

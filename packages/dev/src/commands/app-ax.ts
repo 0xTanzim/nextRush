@@ -71,6 +71,10 @@ export async function projectEntry(command: EntryCommand, target: AxTarget, args
       const opts: Record<string, unknown> = { ...(routeFilter(args) ?? {}) };
       if (args.maxRoutes !== undefined) opts.maxRoutes = args.maxRoutes;
       if (args.include !== undefined) opts.include = args.include;
+      if (args.route !== undefined) opts.route = args.route;
+      if (args.module !== undefined) opts.module = args.module;
+      if (args.errorCode !== undefined) opts.errorCode = args.errorCode;
+      if (args.maxTokens !== undefined) opts.maxTokens = args.maxTokens;
       return succeed(command, Object.keys(opts).length > 0 ? ax.context(app, opts) : ax.context(app));
     }
     case 'doctor': {

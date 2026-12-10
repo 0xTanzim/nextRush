@@ -29,6 +29,23 @@ async function runWithLogs(
   return { value: captured.value, logs: captured.lines };
 }
 
+function loadBodyArg(raw: string, cwd: string): unknown {
+  if (raw === '@-') {
+    return parseBody(readFileSync(0, 'utf8'));
+  }
+  if (raw.startsWith('@') && raw.length > 1) {
+    const abs = resolve(cwd, raw.slice(1));
+    if (!existsSync(abs)) {
+      return cliError('NR_REQUEST_BODY_FILE_NOT_FOUND', `Body file not found: ${raw.slice(1)}`, {
+        status: 404,
+        fix: 'Pass an existing file path with `-d @payload.json` or inline JSON.',
+      });
+    }
+    return parseBody(readFileSync(abs, 'utf8'));
+  }
+  return parseBody(raw);
+}
+
 export async function runRequest(args: AxArgs, cwd: string): Promise<AxOutcome> {
   if (args.path === undefined) {
     return fail(
@@ -37,14 +54,43 @@ export async function runRequest(args: AxArgs, cwd: string): Promise<AxOutcome> 
     );
   }
   const path = args.path;
+  let body: unknown;
+  if (args.body !== undefined) {
+    const loadedBody = loadBodyArg(args.body, cwd);
+    if (isRecord(loadedBody) && 'schema' in loadedBody && loadedBody.schema === 'nextrush.error.v1') {
+      return fail('request', loadedBody as unknown as CliErrorEnvelope);
+    }
+    body = loadedBody;
+  }
   return withAxTarget('request', args.entry ?? resolveDefaultEntry(cwd), cwd, async (target) => {
-    const body = args.body === undefined ? undefined : parseBody(args.body);
     const method = args.method ?? 'GET';
+    const traceOpts: Record<string, unknown> = { method, headers: args.headers, body };
+    if (args.maxBodyBytes !== undefined) traceOpts.maxBodyBytes = args.maxBodyBytes;
+    if (args.maxEvents !== undefined) traceOpts.maxEvents = args.maxEvents;
+    if (args.timeoutMs !== undefined) traceOpts.timeoutMs = args.timeoutMs;
+    if (args.showSecrets) traceOpts.showSecrets = true;
     const { value, logs } = await runWithLogs(() =>
-      Promise.resolve(target.ax.trace(target.app, path, { method, headers: args.headers, body })),
+      Promise.resolve(target.ax.trace(target.app, path, traceOpts)),
     );
     const report = isRecord(value) ? value : {};
-    return succeed('request', { ...report, logs, entryLogs: target.loaded.logs });
+    const explainReport = args.explain ? target.ax.explain(target.app, method, path) : undefined;
+    if (args.compact) {
+      return succeed('request', {
+        method,
+        path,
+        status: report.status,
+        body: report.body,
+        ...(report.attribution !== undefined ? { attribution: report.attribution } : {}),
+        ...(explainReport !== undefined ? { explain: explainReport } : {}),
+        hopsCount: Array.isArray(report.hops) ? report.hops.length : 0,
+      });
+    }
+    return succeed('request', {
+      ...report,
+      ...(explainReport !== undefined ? { explain: explainReport } : {}),
+      logs,
+      entryLogs: target.loaded.logs,
+    });
   });
 }
 

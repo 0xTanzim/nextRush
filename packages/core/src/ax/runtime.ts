@@ -22,6 +22,8 @@ const SENSITIVE_HEADERS = new Set(['authorization', 'cookie', 'set-cookie', 'x-a
 
 export interface AppOverrides {
   readonly headers?: Readonly<Record<string, string>>;
+  readonly state?: Readonly<Record<string, unknown>>;
+  readonly di?: Readonly<Record<string, unknown>>;
 }
 
 export interface TraceOptions {
@@ -29,6 +31,10 @@ export interface TraceOptions {
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: unknown;
   readonly maxBytes?: number;
+  readonly maxBodyBytes?: number;
+  readonly showSecrets?: boolean;
+  readonly maxEvents?: number;
+  readonly timeoutMs?: number;
 }
 
 export interface SnapshotOptions {
@@ -36,10 +42,18 @@ export interface SnapshotOptions {
   readonly maxProbes?: number;
 }
 
+export interface SnapshotStarterStub {
+  readonly method: string;
+  readonly path: string;
+  readonly body: Readonly<Record<string, unknown>>;
+  readonly schema?: unknown;
+}
+
 export interface SnapshotReport {
   readonly model: ReturnType<typeof buildApplicationModel>;
   readonly doctor: ReturnType<typeof doctor>;
   readonly probes?: readonly { readonly path: string; readonly status: number }[];
+  readonly starterStubs?: readonly SnapshotStarterStub[];
 }
 
 export interface ReceiptOptions {
@@ -56,11 +70,44 @@ function getOverrideHeaders(app: Application): Readonly<Record<string, string>> 
   return (app as unknown as { __axOverrideHeaders?: Readonly<Record<string, string>> }).__axOverrideHeaders;
 }
 
+function getOverrideState(app: Application): Readonly<Record<string, unknown>> | undefined {
+  return (app as unknown as { __axOverrideState?: Readonly<Record<string, unknown>> }).__axOverrideState;
+}
+
+function getOverrideDi(app: Application): Readonly<Record<string, unknown>> | undefined {
+  return (app as unknown as { __axOverrideDi?: Readonly<Record<string, unknown>> }).__axOverrideDi;
+}
+
+function wrapContainerWithDiOverrides(container: unknown, di: Readonly<Record<string, unknown>>): unknown {
+  if (container === null || typeof container !== 'object') return container;
+  return new Proxy(container as Record<string | symbol, unknown>, {
+    get(target, prop, receiver) {
+      if (prop === 'resolve' || prop === 'get') {
+        const orig = Reflect.get(target, prop, receiver);
+        return (token: unknown, ...rest: unknown[]) => {
+          const key = typeof token === 'string' ? token : typeof token === 'function' ? token.name : undefined;
+          if (key !== undefined && Object.prototype.hasOwnProperty.call(di, key)) {
+            return di[key];
+          }
+          return typeof orig === 'function' ? (orig as (...a: unknown[]) => unknown).apply(target, [token, ...rest]) : undefined;
+        };
+      }
+      const value: unknown = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}
+
 export function withOverrides(app: Application, overrides: AppOverrides = {}): Application {
   return new Proxy(app, {
     get(target, prop, receiver) {
       if (prop === OVERRIDES_MARKER) return true;
       if (prop === '__axOverrideHeaders') return overrides.headers;
+      if (prop === '__axOverrideState') return overrides.state;
+      if (prop === '__axOverrideDi') return overrides.di;
+      if (prop === 'container' && overrides.di !== undefined) {
+        return wrapContainerWithDiOverrides(Reflect.get(target, prop, receiver), overrides.di);
+      }
       const value: unknown = Reflect.get(target, prop, receiver);
       return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
@@ -205,8 +252,18 @@ async function executeTracedRequest(
       }
     },
   });
-  const tracedCallback = (ctx: Context): Promise<void> =>
-    composed(ctx).then(undefined, (err: unknown) => handleApplicationError(appInternal, err, ctx));
+  const overrideState = getOverrideState(app);
+  const overrideDi = getOverrideDi(app);
+  const tracedCallback = (ctx: Context): Promise<void> => {
+    if (overrideState !== undefined) {
+      Object.assign(ctx.state as Record<string, unknown>, overrideState);
+    }
+    if (overrideDi !== undefined) {
+      const stateRec = ctx.state as Record<string, unknown>;
+      stateRec.__axDiOverrides = overrideDi;
+    }
+    return composed(ctx).then(undefined, (err: unknown) => handleApplicationError(appInternal, err, ctx));
+  };
 
   const target = Object.create(app, {
     callback: { value: () => tracedCallback, configurable: true },
@@ -232,11 +289,12 @@ export async function trace(
   opts: TraceOptions = {},
 ): Promise<RequestTraceReport> {
   const method = (opts.method ?? 'GET').toUpperCase();
-  const maxBytes = opts.maxBytes ?? 16_384;
+  const maxBytes = opts.maxBodyBytes ?? opts.maxBytes ?? 16_384;
+  const showSecrets = opts.showSecrets === true;
   const overridesUsed = isOverridesUsed(app);
   const overrideHeaders = getOverrideHeaders(app);
   const reqHeaders = new Headers({ ...(overrideHeaders ?? {}), ...(opts.headers ?? {}) });
-  const reqSecretsRedacted = Array.from(reqHeaders.keys()).some(isSensitiveHeader);
+  const reqSecretsRedacted = !showSecrets && Array.from(reqHeaders.keys()).some(isSensitiveHeader);
 
   let bodyInit: string | undefined;
   if (opts.body !== undefined && method !== 'GET' && method !== 'HEAD') {
@@ -250,31 +308,82 @@ export async function trace(
 
   const hops: TraceHop[] = [];
   const start = performance.now();
-  const res = await executeTracedRequest(app, pathOrUrl, { method, headers: reqHeaders, body: bodyInit }, hops);
+  const controller = opts.timeoutMs !== undefined && opts.timeoutMs > 0 ? new AbortController() : undefined;
+  const timer =
+    controller !== undefined
+      ? setTimeout(() => {
+          controller.abort(new Error(`Trace timed out after ${String(opts.timeoutMs)}ms`));
+        }, opts.timeoutMs)
+      : undefined;
+  let res: Response;
+  try {
+    res = await executeTracedRequest(
+      app,
+      pathOrUrl,
+      { method, headers: reqHeaders, body: bodyInit, ...(controller !== undefined ? { signal: controller.signal } : {}) },
+      hops,
+    );
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
   const ttfbMs = Math.max(0, performance.now() - start);
   const contentType = res.headers.get('content-type');
   const streaming = Boolean(
     contentType && (contentType.includes('text/event-stream') || contentType.includes('application/x-ndjson')),
   );
 
-  const { text: boundedText, truncated, originalBytes } = await readBoundedBody(res, maxBytes);
+  const bounded = await readBoundedBody(res, maxBytes);
+  let boundedText = bounded.text;
+  let truncated = bounded.truncated;
+  const originalBytes = bounded.originalBytes;
+  let eventsCaptured: number | undefined;
+  if (streaming) {
+    const lines = boundedText.split('\n').filter((l) => l.trim().length > 0);
+    if (opts.maxEvents !== undefined && opts.maxEvents > 0 && lines.length > opts.maxEvents) {
+      boundedText = lines.slice(0, opts.maxEvents).join('\n');
+      eventsCaptured = opts.maxEvents;
+      truncated = true;
+    } else {
+      eventsCaptured = lines.length;
+    }
+  }
   const body = parseBody(boundedText, contentType);
-  const eventsCaptured = streaming ? boundedText.split('\n').filter((l) => l.trim().length > 0).length : undefined;
 
-  const { redacted: headers, secretsRedacted: resSecretsRedacted } = redactHeaders(res.headers);
+  let headers: Record<string, string>;
+  let resSecretsRedacted = false;
+  if (showSecrets) {
+    headers = {};
+    for (const [key, value] of res.headers) headers[key] = value;
+  } else {
+    const red = redactHeaders(res.headers);
+    headers = red.redacted;
+    resSecretsRedacted = red.secretsRedacted;
+  }
   const bareTarget = pathOrUrl.startsWith('http') ? new URL(pathOrUrl).pathname : (pathOrUrl.split('?')[0] ?? '');
   const path = bareTarget.length > 0 ? bareTarget : '/';
 
   let attribution: RequestTraceReport['attribution'];
-  if (res.status === 400) {
+  if (res.status === 400 || res.status === 422) {
+    const model = buildApplicationModel(app);
+    const exp = explain(app, method, path);
+    const matchedRoute = exp.matchedRoute
+      ? model.routes.find((r) => r.path === exp.matchedRoute?.pattern && (r.method === method || r.method === '*'))
+      : undefined;
     attribution = {
       category: 'VALIDATION_400',
-      fix: 'Inspect the 400 response body and fix invalid request parameters or payload fields.',
+      ...(matchedRoute?.schemas !== undefined ? { expectedSchema: matchedRoute.schemas } : {}),
+      fix: 'Inspect the 400/422 response body and fix invalid request parameters or payload fields.',
     };
   } else if (res.status === 401 || res.status === 403) {
+    const culpritHop = [...hops].reverse().find((h) => !h.calledNext && (h.responded || h.statusAfter === res.status));
     attribution = {
       category: 'AUTH_401_403',
-      fix: res.status === 401 ? 'Provide valid authentication credentials.' : 'Ensure the caller has permission for this route.',
+      ...(culpritHop !== undefined ? { culprit: culpritHop.name } : {}),
+      ...(culpritHop?.origin !== undefined ? { origin: culpritHop.origin } : {}),
+      fix:
+        res.status === 401
+          ? `Provide valid authentication credentials${culpritHop ? ` (blocked by ${culpritHop.name})` : ''}.`
+          : `Ensure the caller has permission for this route${culpritHop ? ` (blocked by ${culpritHop.name})` : ''}.`,
     };
   } else if (res.status === 404 || res.status === 405) {
     const exp = explain(app, method, path);
@@ -433,8 +542,16 @@ export async function batch(app: Application, steps: readonly BatchStep[]): Prom
 export async function snapshot(app: Application, opts: SnapshotOptions = {}): Promise<SnapshotReport> {
   const model = buildApplicationModel(app);
   const doc = doctor(app);
+  const starterStubs: SnapshotStarterStub[] = model.routes
+    .filter((r) => r.method === 'POST' || r.method === 'PUT' || r.method === 'PATCH')
+    .map((r) => ({
+      method: r.method,
+      path: r.path,
+      body: {},
+      ...(r.schemas !== undefined ? { schema: r.schemas } : {}),
+    }));
   if (opts.probeGet !== true) {
-    return { model, doctor: doc };
+    return { model, doctor: doc, ...(starterStubs.length > 0 ? { starterStubs } : {}) };
   }
   const maxProbes = opts.maxProbes ?? 20;
   const staticGets = model.routes
@@ -445,7 +562,7 @@ export async function snapshot(app: Application, opts: SnapshotOptions = {}): Pr
     const res = await app.request(r.path, { method: 'GET' });
     probes.push({ path: r.path, status: res.status });
   }
-  return { model, doctor: doc, probes };
+  return { model, doctor: doc, probes, ...(starterStubs.length > 0 ? { starterStubs } : {}) };
 }
 
 export function createReceipt(

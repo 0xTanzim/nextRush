@@ -51,6 +51,11 @@ export interface MiddlewareReport {
 
 export interface ContextOptions extends InspectOptions {
   readonly maxRoutes?: number;
+  readonly route?: string;
+  readonly module?: string;
+  readonly errorCode?: string;
+  readonly pkg?: string;
+  readonly maxTokens?: number;
 }
 
 export interface AgentContextReport {
@@ -495,20 +500,114 @@ export function context(app: Application, opts?: ContextOptions): AgentContextRe
   const model = buildApplicationModel(app);
   const filtered = filterRoutes(model.routes, opts);
   const omitted = [...filtered.omitted];
-  const maxRoutes = opts?.maxRoutes ?? 50;
   let routes = filtered.routes;
+  let mwList = model.middleware;
+  let checkList = model.checks;
+
+  if (opts?.route !== undefined && opts.route.length > 0) {
+    const rawRoute = opts.route.trim();
+    const parts = rawRoute.split(/\s+/);
+    const filterMethod = parts.length === 2 ? parts[0]?.toUpperCase() : undefined;
+    const filterPath = parts.length === 2 ? (parts[1] ?? rawRoute) : rawRoute;
+    const next = routes.filter((r) => {
+      const methodOk = filterMethod === undefined || r.method === filterMethod || r.method === '*';
+      const pathOk = r.path === filterPath || r.path.includes(filterPath) || matchPattern(r.path, filterPath) !== null;
+      return methodOk && pathOk;
+    });
+    if (next.length < routes.length) omitted.push(`routes:route!=${rawRoute}`);
+    routes = next;
+  }
+
+  if (opts?.module !== undefined && opts.module.length > 0) {
+    const needle = opts.module.toLowerCase();
+    const nextRoutes = routes.filter(
+      (r) =>
+        (r.mountPrefix?.toLowerCase().includes(needle) ?? false) ||
+        r.path.toLowerCase().includes(needle) ||
+        (r.origin?.file.toLowerCase().includes(needle) ?? false),
+    );
+    if (nextRoutes.length < routes.length) omitted.push(`routes:module!=${opts.module}`);
+    routes = nextRoutes;
+  }
+
+  if (opts?.errorCode !== undefined && opts.errorCode.length > 0) {
+    const codeNeedle = opts.errorCode.toUpperCase();
+    const nextChecks = checkList.filter(
+      (c) => c.code.toUpperCase() === codeNeedle || c.id.toUpperCase().includes(codeNeedle),
+    );
+    if (nextChecks.length < checkList.length) omitted.push(`checks:errorCode!=${opts.errorCode}`);
+    checkList = nextChecks;
+  }
+
+  if (opts?.pkg !== undefined && opts.pkg.length > 0) {
+    const pkgNeedle = opts.pkg.toLowerCase();
+    const nextMw = mwList.filter(
+      (m) =>
+        m.name.toLowerCase().includes(pkgNeedle) ||
+        (m.category?.toLowerCase().includes(pkgNeedle) ?? false) ||
+        (m.origin?.file.toLowerCase().includes(pkgNeedle) ?? false),
+    );
+    if (nextMw.length < mwList.length) omitted.push(`middleware:pkg!=${opts.pkg}`);
+    mwList = nextMw;
+  }
+
+  const maxRoutes = opts?.maxRoutes ?? 50;
   if (routes.length > maxRoutes) {
     omitted.push(`routes:truncated(${String(routes.length - maxRoutes)})`);
     routes = routes.slice(0, maxRoutes);
   }
+
+  const estimateTokens = (
+    r: typeof routes,
+    m: typeof mwList,
+    c: typeof checkList,
+    o: readonly string[],
+  ): number =>
+    Math.ceil(
+      JSON.stringify({
+        schema: 'nextrush.model.v1',
+        environment: model.environment,
+        ready: model.ready,
+        hashes: model.hashes,
+        routes: r,
+        middleware: m,
+        checks: c,
+        omitted: o,
+      }).length / 4,
+    );
+
+  if (opts?.maxTokens !== undefined && opts.maxTokens > 0) {
+    const budget = opts.maxTokens;
+    let droppedRoutes = 0;
+    while (routes.length > 0 && estimateTokens(routes, mwList, checkList, omitted) > budget) {
+      routes = routes.slice(0, routes.length - 1);
+      droppedRoutes += 1;
+    }
+    if (droppedRoutes > 0) omitted.push(`routes:budget-truncated(${String(droppedRoutes)})`);
+
+    let droppedMw = 0;
+    while (mwList.length > 0 && estimateTokens(routes, mwList, checkList, omitted) > budget) {
+      mwList = mwList.slice(0, mwList.length - 1);
+      droppedMw += 1;
+    }
+    if (droppedMw > 0) omitted.push(`middleware:budget-truncated(${String(droppedMw)})`);
+
+    let droppedChecks = 0;
+    while (checkList.length > 0 && estimateTokens(routes, mwList, checkList, omitted) > budget) {
+      checkList = checkList.slice(0, checkList.length - 1);
+      droppedChecks += 1;
+    }
+    if (droppedChecks > 0) omitted.push(`checks:budget-truncated(${String(droppedChecks)})`);
+  }
+
   return {
     schema: 'nextrush.model.v1',
     environment: model.environment,
     ready: model.ready,
     hashes: model.hashes,
     routes,
-    middleware: model.middleware,
-    checks: model.checks,
+    middleware: mwList,
+    checks: checkList,
     omitted,
   };
 }

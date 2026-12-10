@@ -14,6 +14,11 @@ export const HTTP_METHODS: readonly string[] = [
 
 const ENTRY_PATTERN = /\.[cm]?[jt]sx?$/;
 const PATH_PATTERN = /^(\/|https?:\/\/)/;
+const SHORT_ALIASES: Readonly<Record<string, string>> = {
+  '-X': '--method',
+  '-H': '--header',
+  '-d': '--body',
+};
 const VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--entry',
   '--method',
@@ -26,8 +31,27 @@ const VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--include',
   '--category',
   '--state',
+  '--max-body-bytes',
+  '--max-events',
+  '--timeout',
+  '--runtime',
+  '--route',
+  '--module',
+  '--error-code',
+  '--max-tokens',
 ]);
-const BOOLEAN_FLAGS: ReadonlySet<string> = new Set(['--plain', '--strict', '--probe-get', '--trace', '--json', '--mermaid', '--env']);
+const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
+  '--plain',
+  '--strict',
+  '--probe-get',
+  '--trace',
+  '--json',
+  '--mermaid',
+  '--env',
+  '--explain',
+  '--compact',
+  '--show-secrets',
+]);
 
 export interface AxArgs {
   readonly positionals: readonly string[];
@@ -43,10 +67,21 @@ export interface AxArgs {
   readonly include: readonly string[] | undefined;
   readonly category: string | undefined;
   readonly state: string | undefined;
+  readonly maxBodyBytes: number | undefined;
+  readonly maxEvents: number | undefined;
+  readonly timeoutMs: number | undefined;
+  readonly runtime: string | undefined;
+  readonly route: string | undefined;
+  readonly module: string | undefined;
+  readonly errorCode: string | undefined;
+  readonly maxTokens: number | undefined;
   readonly plain: boolean;
   readonly strict: boolean;
   readonly probeGet: boolean;
   readonly mermaid: boolean;
+  readonly explain: boolean;
+  readonly compact: boolean;
+  readonly showSecrets: boolean;
 }
 
 function isPositionalEntry(item: string): boolean {
@@ -82,20 +117,21 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
 
   let token = queue.shift();
   while (token !== undefined) {
-    if (VALUE_FLAGS.has(token)) {
+    const normalized = SHORT_ALIASES[token] ?? token;
+    if (VALUE_FLAGS.has(normalized)) {
       const value = queue.shift();
-      if (value === undefined) return usage(`${token} requires a value`, `Pass ${token} followed by its value.`);
-      if (token === '--header') {
+      if (value === undefined) return usage(`${normalized} requires a value`, `Pass ${normalized} followed by its value.`);
+      if (normalized === '--header') {
         const header = parseHeader(value);
         if (header === undefined) return usage(`--header must look like "name: value"`, 'Example: --header "x-user: 1"');
         headers[header[0]] = header[1];
       } else {
-        values.set(token, value);
+        values.set(normalized, value);
       }
-    } else if (BOOLEAN_FLAGS.has(token)) {
-      flags.add(token);
-    } else if (token.startsWith('--')) {
-      return usage(`Unknown option ${token}`, 'Run the command with --help to see its options.');
+    } else if (BOOLEAN_FLAGS.has(normalized)) {
+      flags.add(normalized);
+    } else if (normalized.startsWith('--')) {
+      return usage(`Unknown option ${normalized}`, 'Run the command with --help to see its options.');
     } else {
       rawPositionals.push(token);
     }
@@ -140,6 +176,24 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
     }
   }
 
+  const parsePositiveInt = (flag: string): number | CliErrorEnvelope | undefined => {
+    const raw = values.get(flag);
+    if (raw === undefined) return undefined;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 1) {
+      return usage(`${flag} must be a positive integer`, `Example: ${flag} 100`);
+    }
+    return n;
+  };
+  const maxBodyBytes = parsePositiveInt('--max-body-bytes');
+  if (typeof maxBodyBytes === 'object') return maxBodyBytes;
+  const maxEvents = parsePositiveInt('--max-events');
+  if (typeof maxEvents === 'object') return maxEvents;
+  const timeoutMs = parsePositiveInt('--timeout');
+  if (typeof timeoutMs === 'object') return timeoutMs;
+  const maxTokens = parsePositiveInt('--max-tokens');
+  if (typeof maxTokens === 'object') return maxTokens;
+
   return {
     positionals,
     rawPositionals,
@@ -154,9 +208,20 @@ export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope 
     include,
     category: values.get('--category'),
     state: values.get('--state'),
+    maxBodyBytes,
+    maxEvents,
+    timeoutMs,
+    runtime: values.get('--runtime'),
+    route: values.get('--route'),
+    module: values.get('--module'),
+    errorCode: values.get('--error-code'),
+    maxTokens,
     plain: flags.has('--plain'),
     strict: flags.has('--strict'),
     probeGet: flags.has('--probe-get'),
     mermaid: flags.has('--mermaid'),
+    explain: flags.has('--explain'),
+    compact: flags.has('--compact'),
+    showSecrets: flags.has('--show-secrets'),
   };
 }
