@@ -51,6 +51,8 @@ export interface WebRunnerApp<THandler> extends BootableApp<THandler> {
    * handler at the runtime boundary.
    */
   readonly syncDispatchSafe?: boolean;
+  formatDispatchError?: (error: unknown, ctx: FetchContext) => void | Promise<void>;
+  _runnerManagedErrors?: boolean;
 }
 
 /** What the runner needs to know about one adapter's entry point. */
@@ -238,6 +240,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
   app: WebRunnerApp<(ctx: TCtx) => Promise<void>>,
   options: WebRunnerOptions<TCtx, TExtra>
 ): (request: Request, extra: TExtra, executionCtx?: unknown) => Response | Promise<Response> {
+  app._runnerManagedErrors = true;
   const boot = createBootGate(app, { label: options.label, markRunning: options.markRunning });
   const logger = options.logger ?? app.logger;
 
@@ -271,6 +274,32 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     return internalError(err);
   }
 
+  function handleDispatchError(error: unknown, ctx: TCtx): Response | Promise<Response> {
+    if (options.onError !== undefined || app.formatDispatchError === undefined) {
+      return handleError(error, ctx);
+    }
+    try {
+      const formatted = app.formatDispatchError(error, ctx);
+      const finishDirect = (): Response => {
+        try {
+          return finalizeWebResponse(ctx);
+        } catch (fatal) {
+          return internalError(fatal);
+        }
+      };
+      if (
+        formatted !== null &&
+        typeof formatted === 'object' &&
+        typeof (formatted as PromiseLike<void>).then === 'function'
+      ) {
+        return formatted.then(finishDirect, internalError);
+      }
+      return finishDirect();
+    } catch (hookErr) {
+      return internalError(hookErr);
+    }
+  }
+
   function finishCtx(ctx: TCtx): Response | Promise<Response> {
     try {
       return finalizeWebResponse(ctx);
@@ -291,7 +320,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
 
   const settleWithTimeout =
     options.timeout > 0
-      ? createDeadlineSettler(options.timeout, handleError, onTimeoutUnanswered, finishCtx)
+      ? createDeadlineSettler(options.timeout, handleDispatchError, onTimeoutUnanswered, finishCtx)
       : undefined;
 
   function answer(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
@@ -299,7 +328,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
       ? settleWithTimeout(ctx, dispatch)
       : dispatch.then(
           () => finishCtx(ctx),
-          (error: unknown) => handleError(error, ctx)
+          (error: unknown) => handleDispatchError(error, ctx)
         );
   }
 

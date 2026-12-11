@@ -20,6 +20,7 @@ import {
 } from './application-boot';
 import {
   compileApplicationCallback,
+  handleApplicationError,
   type TelemetryCompilerFn,
 } from './application-pipeline';
 import type {
@@ -77,6 +78,8 @@ export class Application {
   _telemetryObserver: TelemetryObserver | undefined;
   /** @internal */
   _telemetryCompiler: TelemetryCompilerFn | undefined;
+  /** @internal */
+  _runnerManagedErrors = false;
   private _telemetryShutdownRegistered = false;
 
   readonly logger: Logger;
@@ -388,6 +391,10 @@ export class Application {
 
   hasDecorator(name: string): boolean {
     return this.decorations.has(name);
+  }
+
+  formatDispatchError(error: unknown, ctx: Context): Promise<void> {
+    return handleApplicationError(this, error, ctx);
   }
 
   /**

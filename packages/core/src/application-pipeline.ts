@@ -34,6 +34,7 @@ export interface ApplicationPipelineState {
   readonly _errorHandler: ErrorHandler | null;
   readonly _telemetryObserver?: TelemetryObserver;
   readonly _telemetryCompiler?: TelemetryCompilerFn;
+  _runnerManagedErrors?: boolean;
   _defaultErrorOpts?: DefaultErrorOptions;
 }
 
@@ -100,6 +101,7 @@ function attachErrorHandler(
   ctx: Context,
   state: ApplicationPipelineState
 ): Promise<void> {
+  if (state.options.fetch?.onError || state._runnerManagedErrors) return pending;
   return pending.then(undefined, (error: unknown) => handleApplicationError(state, error, ctx));
 }
 
