@@ -9,6 +9,8 @@
     "runtime",
     "frameworks",
     "quick-start",
+    "---CLI & Tooling---",
+    "cli",
     "---Performance---",
     "benchmarking"
   ],

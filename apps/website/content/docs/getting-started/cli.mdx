@@ -1,0 +1,129 @@
+---
+title: CLI Quick Start
+description: A beginner-friendly guide to the nextrush CLI — start a dev server, inspect routes, test endpoints without opening a port, diff against git, benchmark across runtimes, and verify before merging.
+keywords: [cli, dev, benchmark, diff, snapshot, batch, doctor, inspect, nextrush]
+difficulty: beginner
+estimatedTime: 5 minutes
+---
+
+<DocHero eyebrow="CLI · @nextrush/dev">
+
+The `nextrush` CLI gives you **21 built-in commands** so you can build, test, debug, and benchmark your API without setting up extra tools.
+
+<MentalModelFlow steps={['nextrush dev', 'nextrush routes', 'nextrush request', 'nextrush diff', 'nextrush benchmark', 'nextrush check']} />
+
+<div className="not-prose mt-5 grid gap-2 sm:grid-cols-2">
+  <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
+    <span className="text-[var(--accent-success-fg)]">✓</span> Use `--plain` for clean, human-readable terminal tables
+  </div>
+  <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
+    <span className="text-[var(--accent-success-fg)]">✓</span> Default JSON output (`nextrush.cli.v1`) for CI & AI agents
+  </div>
+  <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
+    <span className="text-[var(--accent-success-fg)]">✓</span> Test endpoints in-memory without starting a server
+  </div>
+  <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
+    <span className="text-[var(--accent-success-fg)]">✓</span> Benchmark on Node.js, Bun, and Deno with one flag
+  </div>
+</div>
+
+</DocHero>
+
+## 1. Install
+
+<PackageInstall packages={['@nextrush/dev']} dev />
+
+If you already installed `nextrush`, running `nextrush <command>` automatically delegates to `@nextrush/dev`.
+
+<Callout type="info" title="Tip for beginners: add --plain">
+  By default, inspection and testing commands print structured JSON so scripts and AI agents can read them reliably. Whenever you run commands yourself in the terminal, add `--plain` to get a clean, readable table instead.
+</Callout>
+
+## 2. What Do You Want to Do?
+
+Pick your goal below and run the command directly in your project folder. You don't need to pass your entry file — NextRush automatically finds `src/app.ts` or `src/index.ts`.
+
+### Start coding with auto-restart
+Starts your app locally and restarts automatically whenever you save a file:
+```bash
+nextrush dev
+```
+
+### See every route in your app
+Prints a table of all registered HTTP methods and paths so you can verify your routing at a glance:
+```bash
+nextrush routes --plain
+```
+
+### Test an endpoint without starting a server
+Runs a real request through your app **in memory** (no port bound, no `curl` needed). Add `--trace` to see which middleware and handler ran and how long each step took:
+```bash
+# Simple GET request
+nextrush request /health --trace
+
+# POST request with JSON body
+nextrush request /api/tasks -X POST -H "content-type: application/json" -d '{"title":"Learn CLI"}'
+```
+
+### Smoke-test all safe GET routes automatically
+`snapshot --probe-get --jsonl` discovers every safe `GET` route in your app and streams them into `batch -`, which executes each one and reports pass/fail:
+```bash
+nextrush snapshot --probe-get --jsonl | nextrush batch -
+```
+
+### See what your changes altered compared to `HEAD`
+Checks out `HEAD` in an isolated temporary git worktree, compares its routes, middleware, and diagnostics against your current working tree, and shows you the exact diff:
+```bash
+nextrush diff --base HEAD --plain
+```
+
+### Check if your app got faster or slower
+Runs fresh-process statistical benchmarks so you get real numbers instead of noisy single-run timings:
+```bash
+# Save a 3-run baseline to disk
+nextrush benchmark --runs 3 --save base.json --plain
+
+# Compare your current code directly against HEAD
+nextrush benchmark --base HEAD --plain
+
+# Benchmark over real HTTP loopback across Node, Bun, and Deno
+nextrush benchmark --wire --runtime all --plain
+```
+
+### Run one command before opening a PR
+`check` combines app diagnostics, lockfile verification, optional batch tests, and benchmark regression checks into a single pass/fail receipt:
+```bash
+nextrush check --base HEAD --bench --strict
+```
+
+## 3. All 21 Commands at a Glance
+
+| Category | Command | What it does |
+| --- | --- | --- |
+| **Build & Dev** | `dev` | Start local dev server with auto-restart |
+| | `build` | Compile TypeScript to `dist/` for production |
+| | `generate` (`g`) | Scaffold a controller, service, middleware, guard, or route |
+| | `codemod` | Run automated code upgrades across your repo |
+| **Introspection** | `inspect` | Inspect DI container graph, route allocation plans, and boot checks |
+| | `doctor` | Diagnose app issues, or check workspace setup with `--env` |
+| | `tree` | Show the hierarchical mount and route tree |
+| | `routes` | List every registered route |
+| | `middleware` | List the middleware execution chain |
+| | `explain` | Show exactly how a specific `METHOD` + `PATH` resolves |
+| | `context` | Print the full app summary report |
+| **Testing** | `request` | Execute one request in memory (with optional `--trace`) |
+| | `batch` | Run a multi-step test file (or stdin `-`) with cookie-jar support |
+| | `snapshot` | Capture an app snapshot or emit safe GET probes (`--probe-get --jsonl`) |
+| **Diff & Gate** | `diff` | Compare live working tree vs a git ref (`--base`) or two snapshots |
+| | `benchmark` | Statistical route benchmarking (`--runs`, `--wire`, `--runtime`, `--base`) |
+| | `check` | Unified pre-merge verification gate (`--base`, `--batch`, `--bench`, `--strict`) |
+| **Discovery** | `docs` | Print machine-readable capability contracts |
+| | `search` | Search capabilities and routes by keyword |
+| | `schema` | List emitted JSON schema identifiers |
+| | `agent-init` | Print the agent workflow manifest |
+
+## Next Steps
+
+- [Dev Tools Guide](/docs/guides/api-development/dev-tools) — Step-by-step walkthrough of every workflow with real examples.
+- [Dev Tools Reference](/docs/reference/dev) — Complete flag-by-flag reference for all 21 commands.
+- [Benchmarking](/docs/getting-started/benchmarking) — How NextRush measures performance fairly.
