@@ -5,6 +5,7 @@ import type {
     TemplateAdapter,
 } from './types';
 
+import { TemplateError } from '../errors';
 import { createBuiltinAdapter } from './builtin';
 import { createEjsAdapter } from './ejs';
 import { createEtaAdapter } from './eta';
@@ -29,7 +30,8 @@ export function createAdapter(
 
   if (!factory) {
     const available = Array.from(adapterRegistry.keys()).join(', ');
-    throw new Error(
+    throw new TemplateError(
+      'TEMPLATE_UNKNOWN_ENGINE',
       `Unknown template engine: "${engine}". Available engines: ${available}`
     );
   }

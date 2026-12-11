@@ -1,5 +1,7 @@
 import {
   HTTP_METHODS,
+  INSPECT_PROVIDER,
+  type AXFragment,
   type HttpMethod,
   type Middleware,
   type RouteDefinition,
@@ -7,6 +9,14 @@ import {
   type RouteMatch,
   type RouterOptions,
 } from '@nextrush/types';
+import {
+  captureSourceOrigin,
+  type RouteGroupRecord,
+  type RouteRegistrationRecord,
+  type RouterLedgerSnapshot,
+  type RouterMountRecord,
+} from './ax-ledger';
+import { createRouterTypeError, RouterError } from './errors';
 import { clearNode, createNode, type StaticRouteMap, type TrieNode } from './segment-trie';
 import { type RedirectStatus } from './redirect';
 import { RoutableBase, runRouteGroup, type RouteGroup } from './group-router';
@@ -41,6 +51,16 @@ export class Router extends RoutableBase {
 
   private readonly routeDefinitions: RouteDefinition[] = [];
 
+  private readonly mounts: RouterMountRecord[] = [];
+
+  private readonly groups: RouteGroupRecord[] = [];
+
+  private readonly registrations: RouteRegistrationRecord[] = [];
+
+  private activeMountPrefix: string | undefined;
+
+  private activeGroupPrefix: string | undefined;
+
   private hasParamRoutes = false;
 
   private _sealed = false;
@@ -60,6 +80,17 @@ export class Router extends RoutableBase {
       this.routeDefinitions,
       this.routerMiddleware
     );
+    this.state.onRouteRegistered = (method, path, middleware, metadata) => {
+      this.registrations.push({
+        method,
+        path,
+        ...(this.activeMountPrefix !== undefined ? { mountPrefix: this.activeMountPrefix } : {}),
+        ...(this.activeGroupPrefix !== undefined ? { groupPrefix: this.activeGroupPrefix } : {}),
+        middleware,
+        ...(metadata !== undefined ? { metadata } : {}),
+        ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
+      });
+    };
   }
 
   private addRoute(
@@ -71,8 +102,13 @@ export class Router extends RoutableBase {
   ): void {
     const rawPath: unknown = path;
     if (typeof rawPath !== 'string') {
-      throw new TypeError(
-        `Route path must be a string, received ${rawPath === null ? 'null' : typeof rawPath}.`
+      throw createRouterTypeError(
+        `Route path must be a string, received ${rawPath === null ? 'null' : typeof rawPath}.`,
+        {
+          code: 'NR_RTR_INVALID_PATH',
+          fix: 'Pass a string route path starting with "/" to router methods.',
+          details: { receivedType: rawPath === null ? 'null' : typeof rawPath },
+        }
       );
     }
     const normalized = normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict);
@@ -99,10 +135,16 @@ export class Router extends RoutableBase {
     for (const method of HTTP_METHODS) {
       this.addRoute(method, path, entries, [], false);
     }
-    pushAnyMethodDefinition(
-      this.routeDefinitions,
-      normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict)
-    );
+    const normalized = normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict);
+    pushAnyMethodDefinition(this.routeDefinitions, normalized);
+    this.registrations.push({
+      method: '*',
+      path: normalized,
+      ...(this.activeMountPrefix !== undefined ? { mountPrefix: this.activeMountPrefix } : {}),
+      ...(this.activeGroupPrefix !== undefined ? { groupPrefix: this.activeGroupPrefix } : {}),
+      middleware: [],
+      ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
+    });
     return this;
   }
 
@@ -125,8 +167,12 @@ export class Router extends RoutableBase {
       this.routerMiddleware.push(pathOrMiddleware);
     } else if (typeof pathOrMiddleware === 'string' || Array.isArray(pathOrMiddleware)) {
       if (!(routerOrUndefined instanceof Router)) {
-        throw new Error(
-          `router.use(${Array.isArray(pathOrMiddleware) ? 'prefixes' : 'path'}, ...) requires a Router instance as the second argument.`
+        throw new RouterError(
+          `router.use(${Array.isArray(pathOrMiddleware) ? 'prefixes' : 'path'}, ...) requires a Router instance as the second argument.`,
+          {
+            code: 'NR_RTR_INVALID_MOUNT',
+            fix: 'Pass a Router instance as the second argument to router.use(prefix, subRouter).',
+          }
         );
       }
       this.mount(pathOrMiddleware, routerOrUndefined);
@@ -138,13 +184,24 @@ export class Router extends RoutableBase {
 
   mount(path: string | readonly string[], router: Router): this {
     if (!(router instanceof Router)) {
-      throw new TypeError('router.mount() requires a Router instance');
+      throw createRouterTypeError('router.mount() requires a Router instance', {
+        code: 'NR_RTR_INVALID_MOUNT',
+        fix: 'Pass a Router instance created via createRouter() as the second argument to router.mount().',
+      });
     }
     const mountNorm = (p: unknown, nonStr: string): void => {
       if (typeof p !== 'string') {
-        throw new TypeError(`${nonStr}, received ${p === null ? 'null' : typeof p}`);
+        throw createRouterTypeError(`${nonStr}, received ${p === null ? 'null' : typeof p}`, {
+          code: 'NR_RTR_INVALID_MOUNT_PREFIX',
+          fix: 'Provide a non-empty string or string[] prefix to router.mount().',
+        });
       }
-      if (p.length === 0) throw new TypeError('Route path prefix must be a non-empty string');
+      if (p.length === 0) {
+        throw createRouterTypeError('Route path prefix must be a non-empty string', {
+          code: 'NR_RTR_INVALID_MOUNT_PREFIX',
+          fix: 'Use "/" for root mount or a non-empty prefix like "/api".',
+        });
+      }
     };
     const mountOne = (normalized: string): void => {
       this.mountRouter(normalized === '/' ? '' : normalized, router);
@@ -152,7 +209,10 @@ export class Router extends RoutableBase {
 
     if (Array.isArray(path)) {
       if (path.length === 0) {
-        throw new Error('router.mount() requires at least one path prefix when an array is provided');
+        throw new RouterError('router.mount() requires at least one path prefix when an array is provided', {
+          code: 'NR_RTR_EMPTY_MOUNT_PREFIXES',
+          fix: 'Pass at least one prefix string inside the path array, e.g. router.mount(["/v1"], subRouter).',
+        });
       }
       const prefixes = new Set<string>();
       for (const p of path as readonly unknown[]) {
@@ -169,7 +229,20 @@ export class Router extends RoutableBase {
   }
 
   private mountRouter(prefix: string, router: Router): void {
-    copyRoutes(router.root, prefix, [], router.routerMiddleware, this.addRoute.bind(this));
+    const displayPrefix = prefix === '' ? '/' : prefix;
+    this.mounts.push({
+      prefix: displayPrefix,
+      middlewareCount: router.routerMiddleware.length,
+      childrenCount: router.registrations.length,
+      ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
+    });
+    const prevMountPrefix = this.activeMountPrefix;
+    this.activeMountPrefix = displayPrefix;
+    try {
+      copyRoutes(router.root, prefix, [], router.routerMiddleware, this.addRoute.bind(this));
+    } finally {
+      this.activeMountPrefix = prevMountPrefix;
+    }
   }
 
   match(method: HttpMethod, path: string): RouteMatch | null {
@@ -208,7 +281,19 @@ export class Router extends RoutableBase {
     middlewareOrCallback: Middleware[] | ((router: RouteGroup) => void),
     callback?: (router: RouteGroup) => void
   ): this {
-    runRouteGroup(this, prefix, middlewareOrCallback, callback);
+    const mwCount = Array.isArray(middlewareOrCallback) ? middlewareOrCallback.length : 0;
+    this.groups.push({
+      prefix: normalizeRegistrationPath(prefix, this.opts.prefix, this.opts.strict),
+      middlewareCount: mwCount,
+      ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
+    });
+    const prevGroupPrefix = this.activeGroupPrefix;
+    this.activeGroupPrefix = normalizeRegistrationPath(prefix, this.opts.prefix, this.opts.strict);
+    try {
+      runRouteGroup(this, prefix, middlewareOrCallback, callback);
+    } finally {
+      this.activeGroupPrefix = prevGroupPrefix;
+    }
     return this;
   }
 
@@ -221,11 +306,33 @@ export class Router extends RoutableBase {
     this.hasParamRoutes = false;
     this.state.hasParamRoutes = false;
     this.routeDefinitions.length = 0;
+    this.mounts.length = 0;
+    this.groups.length = 0;
+    this.registrations.length = 0;
     this.state.maxDepth = 0;
     this.state.walkPool = undefined;
     this.state.dodTable = undefined;
     resetRouteIdTable(this.state.routeIds);
     this._sealed = false;
+  }
+
+  [INSPECT_PROVIDER](): AXFragment {
+    const snapshot: RouterLedgerSnapshot = {
+      prefix: this.opts.prefix,
+      caseSensitive: this.opts.caseSensitive,
+      strict: this.opts.strict,
+      routerMiddleware: this.routerMiddleware.slice(),
+      mounts: this.mounts.slice(),
+      groups: this.groups.slice(),
+      registrations: this.registrations.slice(),
+    };
+    return {
+      providerId: 'nextrush.router',
+      pkg: '@nextrush/router',
+      version: '4.4.0',
+      state: 'declared',
+      data: snapshot,
+    };
   }
 
   _addGroupRoute(

@@ -43,6 +43,8 @@ describe('deriveProjectName', () => {
   it('derives name from provided directory for non-dot paths', () => {
     expect(deriveProjectName('./my-api')).toBe('my-api');
     expect(deriveProjectName('My API')).toBe('my-api');
+    expect(deriveProjectName('/tmp/w85-dx-audit/app-functional')).toBe('app-functional');
+    expect(deriveProjectName('apps/billing-service')).toBe('billing-service');
   });
 });
 

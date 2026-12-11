@@ -32,6 +32,7 @@ import {
   ROUTE_METADATA,
   type AppLike,
   type ApplicationGraph,
+  type ApplicationInspection,
   type AsyncModuleInput,
   type CompiledRoute,
   type ControllerMetadata,
@@ -45,7 +46,7 @@ import {
   type RouteHandler,
 } from './types.js';
 
-let lifecycleExtCounter = 0;
+const lifecycleExtCounts = new WeakMap<AppLike, number>();
 const appMountedRoutes = new WeakMap<AppLike, Map<string, string>>();
 
 export class DuplicateRouteError extends ClassError {
@@ -181,7 +182,7 @@ function checkUsesRouteContext(
         if (tok === ROUTE_CONTEXT) return true;
       }
     } catch {
-      // Missing metadata error will be raised cleanly during container.compile().
+      continue;
     }
   }
   return false;
@@ -482,16 +483,24 @@ function findObserveHandleInModule(input: ModuleInput, seen = new WeakSet<object
   return undefined;
 }
 
-export function registerModule(
-  app: AppLike,
+function resolveDiContainer(explicit: Container | undefined, appContainer: AppLike['container']): Container {
+  if (explicit !== undefined) return explicit;
+  if (appContainer !== undefined && typeof (appContainer as Partial<Container>).compile === 'function') {
+    return appContainer as Container;
+  }
+  return createContainer();
+}
+
+export function registerModule<TApp extends AppLike>(
+  app: TApp,
   rootModule: ModuleInput,
   options: RegisterOptions = {},
-): RegisteredApplication {
+): RegisteredApplication<TApp> {
   const modHandle = findObserveHandleInModule(rootModule);
   if (modHandle !== undefined) {
     attachObserveHandleToApp(app, modHandle);
   }
-  const container = options.container ?? app.container ?? createContainer();
+  const container = resolveDiContainer(options.container, app.container);
   const discoveredClasses = new Set<Constructor>();
   const discoveredFactoryInjects: DependencySpec[] = [];
 
@@ -518,17 +527,17 @@ export function registerModule(
   );
 }
 
-export async function registerModuleAsync(
-  app: AppLike,
+export async function registerModuleAsync<TApp extends AppLike>(
+  app: TApp,
   rootModule: AsyncModuleInput,
   options: RegisterOptions = {},
-): Promise<RegisteredApplication> {
+): Promise<RegisteredApplication<TApp>> {
   const syncRoot = await resolveAsyncModuleTree(rootModule);
   const modHandle = findObserveHandleInModule(syncRoot);
   if (modHandle !== undefined) {
     attachObserveHandleToApp(app, modHandle);
   }
-  const container = options.container ?? app.container ?? createContainer();
+  const container = resolveDiContainer(options.container, app.container);
   const discoveredClasses = new Set<Constructor>();
   const discoveredFactoryInjects: DependencySpec[] = [];
 
@@ -568,11 +577,11 @@ export async function registerModuleAsync(
   );
 }
 
-export function registerControllers(
-  app: AppLike,
+export function registerControllers<TApp extends AppLike>(
+  app: TApp,
   controllers: readonly Constructor[],
   options: RegisterOptions = {},
-): RegisteredApplication {
+): RegisteredApplication<TApp> {
   const ctrlInput: unknown = controllers;
   if (!Array.isArray(ctrlInput)) {
     const isV3Root = typeof ctrlInput === 'object' && ctrlInput !== null && 'root' in ctrlInput;
@@ -584,7 +593,7 @@ export function registerControllers(
     );
   }
   const typedControllers = ctrlInput as readonly Constructor[];
-  const container = options.container ?? app.container ?? createContainer();
+  const container = resolveDiContainer(options.container, app.container);
   const discoveredClasses = new Set<Constructor>();
   const discoveredFactoryInjects: DependencySpec[] = [];
 
@@ -621,8 +630,8 @@ export function registerControllers(
   );
 }
 
-function finalizeRegistration(
-  app: AppLike,
+function finalizeRegistration<TApp extends AppLike>(
+  app: TApp,
   container: Container,
   controllers: readonly DiscoveredController[],
   discoveredClasses: Set<Constructor>,
@@ -630,7 +639,7 @@ function finalizeRegistration(
   modules: readonly ModuleVisibilityNode[],
   moduleNames: readonly string[],
   options: RegisterOptions,
-): RegisteredApplication {
+): RegisteredApplication<TApp> {
   const appGuards = options.guards ?? [];
   const appInterceptors = options.interceptors ?? [];
   const appMiddlewares = options.middlewares ?? [];
@@ -789,7 +798,9 @@ const CLASS_REBIND_KEY = Symbol.for('nr.classRebind');
   if (compiled.hasLifecycleHooks) {
     if (typeof app.extend === 'function') {
       lifecycleWiredToApp = true;
-      const extName = `nextrush:class-lifecycle#${String(++lifecycleExtCounter)}`;
+      const nextExtId = (lifecycleExtCounts.get(app) ?? 0) + 1;
+      lifecycleExtCounts.set(app, nextExtId);
+      const extName = `nextrush:class-lifecycle#${String(nextExtId)}`;
       app.extend({
         name: extName,
         setup: () => compiled.init(),
@@ -819,11 +830,18 @@ const CLASS_REBIND_KEY = Symbol.for('nr.classRebind');
     hasLifecycleHooks: compiled.hasLifecycleHooks,
   });
 
+  const inspectApp = (): ApplicationInspection =>
+    buildApplicationInspection(graph, compiled, modules, lifecycleWiredToApp);
+  const appMeta = app as unknown as Record<symbol, unknown>;
+  appMeta[Symbol.for('nextrush.class.inspection')] = inspectApp;
+  appMeta[Symbol.for('nextrush.class.container')] = compiled;
+
   return Object.freeze({
+    application: app,
     graph,
     container,
     compiled,
-    inspect: () => buildApplicationInspection(graph, compiled, modules, lifecycleWiredToApp),
+    inspect: inspectApp,
     init: () => compiled.init(),
     shutdown: (shutdownOptions?: ShutdownOptions) => compiled.shutdown(shutdownOptions),
     async [Symbol.asyncDispose](): Promise<void> {

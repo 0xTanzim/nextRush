@@ -19,7 +19,8 @@
   "files": [
     "dist",
     "bin",
-    "README.md"
+    "README.md",
+    "agent-manifest.json"
   ],
   "scripts": {
     "prepublishOnly": "pnpm build",

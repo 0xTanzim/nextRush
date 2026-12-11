@@ -1,0 +1,24 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/websocket",
+  "version": "1.0.2",
+  "description": "WebSocket support for NextRush with rooms, broadcasting, and simple DX",
+  "source": "packages/extensions/websocket",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {
+    "ws": "^8.0.0"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

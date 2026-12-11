@@ -1,5 +1,7 @@
+import { NextRushError } from '@nextrush/errors';
 import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 import type { Routable } from './application-types';
+import { recordAppMount, type ApplicationMountRecord } from './ax-ledger';
 import { rejectSyncError } from './middleware-fastpaths';
 
 const SLASH_CHAR_CODE = 0x2f;
@@ -146,9 +148,11 @@ export function createPrefixMount(
 
 function assertValidPrefix(p: unknown, nonStringMsg: string): string {
   if (typeof p !== 'string') {
+    // ax-allow: web-spec
     throw new TypeError(`${nonStringMsg}, received ${p === null ? 'null' : typeof p}`);
   }
   if (p.length === 0) {
+    // ax-allow: web-spec
     throw new TypeError('Route path prefix must be a non-empty string');
   }
   return p;
@@ -157,9 +161,11 @@ function assertValidPrefix(p: unknown, nonStringMsg: string): string {
 export function mountRouterToStack(
   middlewareStack: Middleware[],
   path: string | readonly string[],
-  router: Routable
+  router: Routable,
+  mountLedger?: ApplicationMountRecord[]
 ): Middleware | undefined {
   if (typeof (router as unknown as { routes?: unknown } | null | undefined)?.routes !== 'function') {
+    // ax-allow: web-spec
     throw new TypeError('app.route() requires a router with a routes() method');
   }
 
@@ -167,14 +173,17 @@ export function mountRouterToStack(
 
   if (Array.isArray(path)) {
     if (path.length === 0) {
-      throw new Error('app.route() requires at least one path prefix when an array is provided');
+      throw new NextRushError(
+        'app.route() requires at least one path prefix when an array is provided',
+        { code: 'INVALID_ROUTE_PREFIX' }
+      );
     }
     const prefixes = new Set<string>();
     for (const p of path as readonly unknown[]) {
       prefixes.add(normalizeMountPrefix(assertValidPrefix(p, 'Route path prefix must be a string')));
     }
     for (const normalized of prefixes) {
-      rootMount = mountSinglePrefix(middlewareStack, normalized, router) ?? rootMount;
+      rootMount = mountSinglePrefix(middlewareStack, normalized, router, mountLedger) ?? rootMount;
     }
     return rootMount;
   }
@@ -182,20 +191,22 @@ export function mountRouterToStack(
   return mountSinglePrefix(
     middlewareStack,
     normalizeMountPrefix(assertValidPrefix(path, 'Route path prefix must be a string or array of strings')),
-    router
+    router,
+    mountLedger
   );
 }
 
 function mountSinglePrefix(
   middlewareStack: Middleware[],
   normalizedPrefix: string,
-  router: Routable
+  router: Routable,
+  mountLedger?: ApplicationMountRecord[]
 ): Middleware | undefined {
-  const routerMiddleware = router.routes();
-  if (normalizedPrefix === '/') {
-    middlewareStack.push(routerMiddleware);
-    return routerMiddleware;
-  }
-  middlewareStack.push(createPrefixMount(normalizedPrefix, routerMiddleware, router));
-  return undefined;
+  const rm = router.routes();
+  const isRoot = normalizedPrefix === '/';
+  const fn = isRoot ? rm : createPrefixMount(normalizedPrefix, rm, router);
+  (fn as unknown as { _rm?: 1 })._rm = 1;
+  middlewareStack.push(fn);
+  if (mountLedger !== undefined) recordAppMount(mountLedger, normalizedPrefix, router);
+  return isRoot ? fn : undefined;
 }

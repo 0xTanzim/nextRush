@@ -248,6 +248,11 @@ Only four exports carry a runtime value; every other export is a **type** (erase
 | `HTTP_METHODS` | `readonly HttpMethod[]` | `3.0.0` | Stable ✅ | Iterable tuple of routable methods (excludes `TRACE`/`CONNECT`). |
 | `ContentType` | `Readonly<Record<string, string>>` | `3.0.0` | Stable ✅ | Common content-type strings (`ContentType.JSON`). |
 | `ROUTE_METADATA` | `unique symbol` | `3.1.0` | Stable ✅ | `Symbol.for('nextrush.route.metadata')` — the route-metadata contribution key. |
+| `NEXTRUSH_ERROR_BRAND` | `unique symbol` | `4.5.0` | Stable ✅ | `Symbol.for('nextrush.error.v1')` — cross-bundle brand for `NextRushDiagnosticError` instances. |
+| `MIDDLEWARE_META` | `unique symbol` | `4.5.0` | Stable ✅ | `Symbol.for('nextrush.middleware.meta')` — cold-path middleware identity and category tag. |
+| `INSPECT_PROVIDER` | `unique symbol` | `4.5.0` | Stable ✅ | `Symbol.for('nextrush.inspect.provider')` — package-native structural inspection provider hook. |
+| `DOCTOR_PROVIDER` | `unique symbol` | `4.5.0` | Stable ✅ | `Symbol.for('nextrush.doctor.provider')` — package-native diagnostic check provider hook. |
+| `AX_CAPTURE` | `unique symbol` | `4.5.0` | Stable ✅ | `Symbol.for('nextrush.ax.capture')` — CLI/AX fallback capture slot preventing `serve()` port binding. |
 
 ### Type exports by domain
 
@@ -266,6 +271,7 @@ Grouped by the module that owns them (all `import type`).
 | **Streaming** (`stream.ts`) | `SSEEvent` · `BaseStreamWriter` · `TextStreamWriter` · `SSEStreamWriter` · `NDJSONStreamWriter` · `StreamSource` · `StreamRun` |
 | **Standard Schema** (`standard-schema.ts`) | `StandardSchemaV1` · `StandardSchemaProps` · `StandardSchemaResult` · `StandardSchemaIssue` · `StandardSchemaPathSegment` · `InferOutput` |
 | **Logger** (`logger.ts`) | `Logger` |
+| **Agent Experience** (`ax.ts`) | `NextRushErrorEnvelope` · `OperatorErrorRecord` · `NextRushDiagnosticError` · `ErrorChainEntry` · `ErrorSeverity` · `ReproStub` · `ReplayabilityLevel` · `KnowledgeState` · `DiagnosticEvidence` · `SourceOrigin` · `MiddlewareIdentity` · `DoctorCheck` · `DoctorReport` · `ModelHashes` · `ApplicationModel` · `WorkspaceProjectModel` · `RouteExplainReport` · `TraceHop` · `RequestTraceReport` · `BatchStep` · `BatchStepResult` · `BatchRunReport` · `ReceiptStatus` · `ReceiptCheckEntry` · `VerificationReceipt` · `TrustSurface` · `CapabilityAccess` · `CapabilityContract` · `AXFragment` · `AXProvider` · `CliSuccessEnvelope` · `CliFailureEnvelope` · `CliEnvelope` |
 
 ## Options
 

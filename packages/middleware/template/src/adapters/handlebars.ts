@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
+import { TemplateError } from '../errors';
 import type { AdapterConfig, AdapterRenderOptions, TemplateAdapter, TemplateData } from './types';
 
 interface HandlebarsConfig extends AdapterConfig {
@@ -35,7 +36,10 @@ async function loadHandlebars(): Promise<HandlebarsModule> {
     hbsModule = (await import('handlebars')) as unknown as HandlebarsModule;
     return hbsModule;
   } catch {
-    throw new Error('Handlebars is not installed. Please install it with: npm install handlebars');
+    throw new TemplateError(
+      'TEMPLATE_ADAPTER_NOT_INSTALLED',
+      'Handlebars is not installed. Please install it with: npm install handlebars'
+    );
   }
 }
 
@@ -108,7 +112,8 @@ export function createHandlebarsAdapter(config: HandlebarsConfig = {}): Template
 
     render(source: string, data: TemplateData = {}, _options: AdapterRenderOptions = {}): string {
       if (!hbsModule) {
-        throw new Error(
+        throw new TemplateError(
+          'TEMPLATE_ADAPTER_NOT_LOADED',
           'Handlebars not loaded. Call renderAsync first or ensure Handlebars is loaded.'
         );
       }

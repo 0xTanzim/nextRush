@@ -320,4 +320,20 @@ describe('default runtime loaders', () => {
     const driver = createDenoV8Driver('deno');
     expect(await driver.sampleHeapStats()).toBeUndefined();
   });
+
+  it('deno driver returns PROFILER_UNAVAILABLE when createInspectorSession rejects', async () => {
+    const denied = Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+    const driver = createDenoV8Driver('deno', {
+      createInspectorSession: () => Promise.reject(denied),
+    });
+
+    const result = await driver.captureCpuProfile({ durationMs: 1 });
+
+    expect(result).toMatchObject({
+      supported: false,
+      reason: 'PROFILER_UNAVAILABLE',
+      driver: 'none',
+      errorCode: 'EACCES',
+    });
+  });
 });

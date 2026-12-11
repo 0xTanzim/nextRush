@@ -1,4 +1,5 @@
 import { extname } from 'node:path';
+import { TemplateError } from '../errors';
 import type {
     AdapterConfig,
     AdapterRenderOptions,
@@ -42,7 +43,8 @@ async function loadEta(): Promise<EtaModule> {
     etaModule = await import('eta') as unknown as EtaModule;
     return etaModule;
   } catch {
-    throw new Error(
+    throw new TemplateError(
+      'TEMPLATE_ADAPTER_NOT_INSTALLED',
       'Eta is not installed. Please install it with: npm install eta'
     );
   }
@@ -51,7 +53,8 @@ async function loadEta(): Promise<EtaModule> {
 export function createEtaAdapter(config: EtaConfig = {}): TemplateAdapter {
   const root = config.root ?? DEFAULT_ROOT;
   const ext = config.ext ?? DEFAULT_EXT;
-  const cacheEnabled = config.cache ?? process.env.NODE_ENV === 'production';
+  const cacheEnabled =
+    config.cache ?? (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
 
   let eta: EtaInstance | null = null;
   const customHelpers: Record<string, (...args: unknown[]) => unknown> = {
@@ -93,7 +96,10 @@ export function createEtaAdapter(config: EtaConfig = {}): TemplateAdapter {
 
     render(source: string, data: TemplateData = {}, _options: AdapterRenderOptions = {}): string {
       if (!eta) {
-        throw new Error('Eta not configured. Call renderAsync first to initialize.');
+        throw new TemplateError(
+          'TEMPLATE_ADAPTER_NOT_LOADED',
+          'Eta not configured. Call renderAsync first to initialize.'
+        );
       }
       return eta.render(source, { ...data, ...customHelpers });
     },

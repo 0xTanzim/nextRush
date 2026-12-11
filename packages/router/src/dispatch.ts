@@ -28,6 +28,9 @@ function rejectDotSegment(ctx: Context, originalPath: string): Promise<void> {
 }
 
 function finishRouteMiss(ctx: Context, next?: () => Promise<void>): Promise<void> {
+  if (ctx.status === 200) {
+    (ctx as { _routeMiss404?: boolean })._routeMiss404 = true;
+  }
   ctx.status = 404;
   if (!next) {
     if (ctx.setNext) ctx.setNext(rejectMultipleNext);

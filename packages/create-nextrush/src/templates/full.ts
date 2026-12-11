@@ -1,15 +1,11 @@
 import { MIDDLEWARE_IMPORTS, MIDDLEWARE_SETUP } from '../constants.js';
 import type { FileMap, ProjectOptions } from '../types.js';
-import {
-    generateConfig,
-    getRuntimeEntrypointImports,
-    getServerStartLine,
-} from './shared.js';
+import { generateConfig, getAppImports } from './shared.js';
 
 export function generateFull(options: ProjectOptions): FileMap {
   const files: FileMap = new Map();
 
-  files.set('src/index.ts', generateEntrypoint(options));
+  files.set('src/app.ts', generateApp(options));
   files.set('src/config/index.ts', generateConfig(options));
   files.set('src/app.module.ts', generateAppModule());
   files.set('src/modules/hello/hello.module.ts', generateHelloModule());
@@ -17,35 +13,34 @@ export function generateFull(options: ProjectOptions): FileMap {
   files.set('src/modules/hello/hello.service.ts', generateHelloService());
   files.set('src/modules/hello/__tests__/hello.service.test.ts', generateHelloServiceTest());
   files.set('src/routes/health.ts', generateHealthRoute());
-  files.set('src/middleware/error-handler.ts', generateErrorHandler());
 
   return files;
 }
 
-function generateEntrypoint(options: ProjectOptions): string {
+function generateApp(options: ProjectOptions): string {
   const middlewareImports = MIDDLEWARE_IMPORTS[options.middleware];
   const middlewareSetup = MIDDLEWARE_SETUP[options.middleware];
-  const serverStartLine = getServerStartLine();
 
   const lines: string[] = [];
 
-  lines.push(...getRuntimeEntrypointImports(options.runtime, 'serve'));
+  lines.push(...getAppImports(['errorHandler']));
   lines.push("import { registerModule } from 'nextrush/class';");
   lines.push("import { AppModule } from './app.module.js';");
-  lines.push("import { config } from './config/index.js';");
 
   if (middlewareImports) {
     lines.push(middlewareImports);
   }
 
-  lines.push("import { errorHandler } from './middleware/error-handler.js';");
+  lines.push("import { config } from './config/index.js';");
   lines.push("import { healthRouter } from './routes/health.js';");
   lines.push('');
   lines.push('const router = createRouter();');
-  lines.push('const app = createApp({ router });');
+  lines.push('export const app = createApp({ router, env: config.nodeEnv });');
   lines.push('');
   lines.push('// Error handling (first middleware — catches all downstream errors)');
-  lines.push('app.use(errorHandler());');
+  lines.push(
+    "app.use(errorHandler({ includeStack: config.nodeEnv !== 'production', isProduction: config.nodeEnv === 'production' }));"
+  );
   lines.push('');
 
   if (middlewareSetup) {
@@ -59,8 +54,6 @@ function generateEntrypoint(options: ProjectOptions): string {
   lines.push('');
   lines.push('// Wire the root module — registers the whole module graph in one call');
   lines.push("registerModule(app, AppModule, { prefix: '/api' });");
-  lines.push('');
-  lines.push(serverStartLine);
   lines.push('');
 
   return lines.join('\n');
@@ -165,28 +158,5 @@ describe('HelloService', () => {
     expect(service.greetByName('Ada')).toEqual({ message: 'Hello, Ada!' });
   });
 });
-`;
-}
-
-function generateErrorHandler(): string {
-  return `import { HttpError, type Middleware } from 'nextrush';
-
-export function errorHandler(): Middleware {
-  return async (ctx, next) => {
-    try {
-      await next();
-    } catch (error: unknown) {
-      const statusCode = error instanceof HttpError ? error.status : 500;
-      const message =
-        error instanceof Error ? error.message : 'Internal Server Error';
-
-      ctx.status = statusCode;
-      ctx.json({
-        error: statusCode >= 500 ? 'Internal Server Error' : message,
-        statusCode,
-      });
-    }
-  };
-}
 `;
 }

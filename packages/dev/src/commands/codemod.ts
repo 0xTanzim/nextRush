@@ -1,8 +1,10 @@
 import { consolidateImports } from '../codemods/consolidate-imports.js';
+import { DevError } from '../errors.js';
+import { toErrorEnvelope } from '../output/cli-output.js';
 import { getCwd, exitProcess, readFile, writeFile } from '../runtime/index.js';
 import { getNodeFs } from '../runtime/node-modules.js';
 import { error, log, success } from '../utils/logger.js';
-import { join } from 'node:path';
+import { resolve } from 'node:path';
 
 export interface CodemodOptions {
   pattern?: string;
@@ -38,13 +40,13 @@ export async function runConsolidateImports(
   const files = globSync(pattern, { cwd }).map((file) => file.replace(/\\/g, '/'));
 
   if (files.length === 0) {
-    throw new Error(`No files matched pattern: ${pattern}`);
+    throw new DevError('DEV_CODEMOD_NO_MATCHES', `No files matched pattern: ${pattern}`, { status: 404 });
   }
 
   const changed: string[] = [];
 
   for (const file of files) {
-    const fullPath = join(cwd, file);
+    const fullPath = resolve(cwd, file);
     const source = await readFile(fullPath);
     const transformed = consolidateImports(source);
 
@@ -93,7 +95,7 @@ export async function codemodCli(args: string[]): Promise<void> {
         exitProcess(1);
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = toErrorEnvelope(err).message;
     error(`Codemod failed: ${message}`);
     exitProcess(1);
   }

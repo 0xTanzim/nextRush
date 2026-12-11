@@ -1,4 +1,4 @@
-import { BadRequestError, PayloadTooLargeError } from '@nextrush/errors';
+import { BadRequestError, PayloadTooLargeError, toError } from '@nextrush/errors';
 import type { BodySource, BodySourceOptions, NodeStreamLike, WebStreamLike } from '@nextrush/types';
 import { exceedsUtf8Limit, utf8ByteLength } from './body-size-guard';
 
@@ -140,7 +140,7 @@ export abstract class AbstractBodySource implements BodySource {
     try {
       bufferPromise = this._buffer(effectiveLimit);
     } catch (error) {
-      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+      return Promise.reject(toError(error));
     }
 
     return bufferPromise.then((buffer) => {
@@ -235,15 +235,16 @@ function hasForbiddenKey(root: unknown): boolean {
 }
 
 function parseJsonBodyText(text: string): unknown {
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(text);
-    if (text.includes('\\u') && hasForbiddenKey(parsed)) {
-      throw new Error('Forbidden prototype key');
-    }
-    return parsed;
+    parsed = JSON.parse(text);
   } catch {
     throw new BadRequestError('Invalid JSON in request body', { code: 'INVALID_JSON' });
   }
+  if (text.includes('\\u') && hasForbiddenKey(parsed)) {
+    throw new BadRequestError('Invalid JSON in request body', { code: 'INVALID_JSON' });
+  }
+  return parsed;
 }
 
 async function readStreamBounded(
@@ -297,6 +298,9 @@ export class WebBodySource extends AbstractBodySource {
   constructor(request: Request, options: BodySourceOptions = {}) {
     super(request.headers.get('content-length') ?? undefined, undefined, options);
     this.request = request;
+    if (request.bodyUsed) {
+      this._consumed = true;
+    }
   }
 
   override get contentType(): string | undefined {
@@ -316,6 +320,9 @@ export class WebBodySource extends AbstractBodySource {
     onReadError?: (err: unknown) => never,
     onDeclined?: () => Promise<T>
   ): Promise<T | undefined> {
+    if (this.request.bodyUsed) {
+      this._consumed = true;
+    }
     const precheck = this._precheckTextWithin(limit, onReadError, onDeclined);
     if (precheck !== undefined) return precheck;
 
@@ -335,6 +342,9 @@ export class WebBodySource extends AbstractBodySource {
   }
 
   protected async _buffer(limit: number): Promise<Uint8Array> {
+    if (this.request.bodyUsed) {
+      throw new BodyConsumedError();
+    }
     if (!this.request.body || (this.contentLength !== undefined && this.contentLength <= limit)) {
       const arrayBuffer = await this.request.arrayBuffer();
       return new Uint8Array(arrayBuffer);
@@ -344,6 +354,9 @@ export class WebBodySource extends AbstractBodySource {
   }
 
   protected _stream(): ReadableStream<Uint8Array> {
+    if (this.request.bodyUsed) {
+      throw new BodyConsumedError();
+    }
     return this.request.body ?? emptyReadableStream();
   }
 }

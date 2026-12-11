@@ -59,6 +59,7 @@ describe('errorHandler derives the code through the shared contract', () => {
   it('keeps a client parser error code and its status', async () => {
     const body = await handle(parserError);
     expect(body).toEqual({
+      schema: 'nextrush.error.v1',
       error: 'BodyParserError',
       message: 'Invalid JSON',
       code: 'INVALID_JSON',
@@ -75,6 +76,7 @@ describe('errorHandler derives the code through the shared contract', () => {
   it('masks a 5xx code and message', async () => {
     const body = await handle(internal);
     expect(body).toEqual({
+      schema: 'nextrush.error.v1',
       error: 'Service Unavailable',
       message: 'Internal Server Error',
       code: 'INTERNAL_ERROR',

@@ -1,4 +1,5 @@
 /* eslint-disable nextrush/no-runtime-identity-capability -- dev CLI runtime-specific filesystem APIs (Deno/Bun/Node differ); platform optimization, not a request-path capability decision */
+import { DevError } from '../errors.js';
 import { detectRuntime, type Runtime } from './detect.js';
 import { getDenoGlobal } from './runtime-globals.js';
 import { NODE_PATH, getNodeFsPromises, getNodeModule, getNodePath } from './node-modules.js';
@@ -31,8 +32,9 @@ function getFsSync(): typeof import('node:fs') {
     return cachedFs;
   }
 
-  throw new Error(
-    'Sync fs operations require initialization. Call initFsSync() first or use async methods.'
+  throw new DevError(
+    'DEV_FS_NOT_INITIALIZED',
+    'Sync fs operations require initialization. Call initFsSync() first or use async methods.',
   );
 }
 

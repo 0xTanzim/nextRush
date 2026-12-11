@@ -1,0 +1,26 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/telemetry",
+  "version": "1.0.2",
+  "description": "Zero-dependency, pure-Web L1 telemetry, low-cardinality metrics, W3C trace context, and timing middleware for NextRush",
+  "source": "packages/telemetry",
+  "entrypoints": [
+    ".",
+    "./cls",
+    "./diagnostics",
+    "./worker"
+  ],
+  "dependencies": {
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {
+    "@nextrush/cls": "workspace:*"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

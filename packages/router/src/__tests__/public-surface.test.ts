@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as routerApi from '../index';
+import * as routerAxApi from '../ax';
 import { NodeType } from '../index';
 import type {
   HandlerEntry,
@@ -34,6 +35,14 @@ describe('Public API surface (runtime exports)', () => {
 
     expect(actualExports).toEqual(expectedRuntime);
     expect(typeof NodeType).toBe('object');
+  });
+
+  it('exports the intended @nextrush/router/ax runtime symbols', () => {
+    expect(Object.keys(routerAxApi).sort()).toEqual([
+      'doctorRouter',
+      'explainRoute',
+      'inspectRouter',
+    ]);
   });
 });
 

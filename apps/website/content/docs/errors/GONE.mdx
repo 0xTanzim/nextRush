@@ -1,0 +1,41 @@
+---
+title: "GONE"
+type: reference
+difficulty: beginner
+time: 2 min
+version: ">=4.0"
+runtimes: [node, bun, deno]
+description: "HTTP 410 Gone. The resource was removed permanently; stop retrying and use the replacement resource if one exists."
+keywords: ["GONE", "410", "Gone"]
+aliases: []
+lifecycle: stable
+---
+
+**Status:** 410 Gone
+
+## Fix
+
+The resource was removed permanently; stop retrying and use the replacement resource if one exists.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('GONE')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "GONE",
+  "message": "<human-readable message>",
+  "status": 410,
+  "fix": "The resource was removed permanently; stop retrying and use the replacement resource if one exists.",
+  "docs": "https://nextrush.dev/docs/errors/GONE"
+}
+```

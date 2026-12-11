@@ -1,4 +1,4 @@
-import { RESOLVED_PROMISE, type Context, type Middleware, type Next } from '@nextrush/types';
+import { MIDDLEWARE_META, RESOLVED_PROMISE, type Context, type Middleware, type Next } from '@nextrush/types';
 import { getAlgorithm } from './algorithms';
 import {
   CIDR_MAX_IPV4,
@@ -408,6 +408,11 @@ export function rateLimit(options: RateLimitOptions = {}): RateLimitMiddleware {
     prevIpCache.clear();
   };
 
+  Object.defineProperty(rateLimitMiddleware, MIDDLEWARE_META, {
+    value: { name: 'rateLimit', category: 'security' },
+    enumerable: false,
+  });
+
   return rateLimitMiddleware;
 }
 
@@ -551,6 +556,11 @@ export function tieredRateLimit(options: TieredRateLimitOptions): RateLimitMiddl
       .map((s) => s.shutdown!());
     await Promise.all(shutdownPromises);
   };
+
+  Object.defineProperty(rateLimitMiddleware, MIDDLEWARE_META, {
+    value: { name: 'tieredRateLimit', category: 'security' },
+    enumerable: false,
+  });
 
   return rateLimitMiddleware;
 }

@@ -1,3 +1,4 @@
+import { MIDDLEWARE_META } from '@nextrush/types';
 import type { Context, Middleware } from '@nextrush/types';
 import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import {
@@ -128,7 +129,32 @@ function compileExcludePaths(excludePaths: string[]): CompiledExcludeMatcher | u
   return { exact, singleWildcardPrefixes, doubleWildcardPrefixes };
 }
 
+const COOKIE_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+function hasUnsafeCookieAttr(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x3b) return true;
+  }
+  return false;
+}
+
+function hasUnsafePathSegments(path: string): boolean {
+  if (path.includes('\\') || path.includes('\0')) return true;
+  for (const seg of path.split('/')) {
+    if (seg === '..' || seg === '.') return true;
+    if (seg.includes('%')) {
+      const lower = seg.toLowerCase();
+      if (lower.includes('%2e') || lower.includes('%2f') || lower.includes('%5c') || lower.includes('%00')) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function isPathExcluded(path: string, matcher: CompiledExcludeMatcher): boolean {
+  if (hasUnsafePathSegments(path)) return false;
   if (matcher.exact.has(path)) return true;
 
   for (const prefix of matcher.singleWildcardPrefixes) {
@@ -187,15 +213,40 @@ interface ResolvedOptions {
   allowedOriginsSet: Set<string>;
 }
 
+const ERROR_BRAND = Symbol.for('nextrush.error.v1');
+
+class CsrfConfigError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly [ERROR_BRAND] = true;
+
+  constructor(code: string, message: string, status = 500) {
+    super(message);
+    this.name = 'CsrfConfigError';
+    this.code = code;
+    this.status = status;
+  }
+
+  toJSON(): Record<string, unknown> {
+    return {
+      schema: 'nextrush.error.v1',
+      error: this.code,
+      code: this.code,
+      message: this.message,
+      status: this.status,
+    };
+  }
+}
+
 function resolveOptions(options: CsrfOptions): ResolvedOptions {
   const secret = options.secret;
   if (!secret) {
-    throw new Error(ERRORS.MISSING_SECRET);
+    throw new CsrfConfigError('CSRF_MISSING_SECRET', ERRORS.MISSING_SECRET);
   }
 
   const secretStr = typeof secret === 'function' ? secret() : secret;
   if (secretStr.length < 32) {
-    throw new Error(ERRORS.SECRET_TOO_SHORT);
+    throw new CsrfConfigError('CSRF_SECRET_TOO_SHORT', ERRORS.SECRET_TOO_SHORT);
   }
 
   const getSecret = typeof secret === 'function' ? secret : () => secret;
@@ -203,43 +254,74 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
   const hasIdentifier = typeof options.getSessionIdentifier === 'function';
   const binding: unknown = options.sessionBinding;
   if (binding !== undefined && binding !== 'none') {
-    throw new Error(ERRORS.INVALID_SESSION_BINDING);
+    throw new CsrfConfigError('CSRF_INVALID_SESSION_BINDING', ERRORS.INVALID_SESSION_BINDING);
   }
   if (!hasIdentifier && binding === undefined) {
-    throw new Error(ERRORS.MISSING_SESSION_DECISION);
+    throw new CsrfConfigError('CSRF_MISSING_SESSION_DECISION', ERRORS.MISSING_SESSION_DECISION);
   }
 
   const originCheck = options.originCheck ?? true;
   const allowedOrigins = options.allowedOrigins ?? [];
   if (originCheck && allowedOrigins.length === 0) {
-    throw new Error(ERRORS.MISSING_ALLOWED_ORIGINS);
+    throw new CsrfConfigError('CSRF_MISSING_ALLOWED_ORIGINS', ERRORS.MISSING_ALLOWED_ORIGINS);
   }
 
   const maxAge = options.cookie?.maxAge;
   if (maxAge !== undefined && (!Number.isFinite(maxAge) || maxAge < 0)) {
-    throw new Error(`${ERRORS.INVALID_MAX_AGE}${String(maxAge)}`);
+    throw new CsrfConfigError('CSRF_INVALID_MAX_AGE', `${ERRORS.INVALID_MAX_AGE}${String(maxAge)}`);
   }
 
   const cookieName = options.cookie?.name ?? DEFAULT_COOKIE_NAME;
+  const cookiePath = options.cookie?.path ?? '/';
+  const cookieDomain = options.cookie?.domain ?? '';
+
+  if (!COOKIE_NAME_RE.test(cookieName)) {
+    throw new CsrfConfigError(
+      'CSRF_INVALID_COOKIE_OPTIONS',
+      `Invalid CSRF cookie name: "${cookieName}" contains illegal characters`
+    );
+  }
+  if (hasUnsafeCookieAttr(cookiePath)) {
+    throw new CsrfConfigError(
+      'CSRF_INVALID_COOKIE_OPTIONS',
+      'Invalid CSRF cookie path: must not contain control characters or semicolons'
+    );
+  }
+  if (cookieDomain && hasUnsafeCookieAttr(cookieDomain)) {
+    throw new CsrfConfigError(
+      'CSRF_INVALID_COOKIE_OPTIONS',
+      'Invalid CSRF cookie domain: must not contain control characters or semicolons'
+    );
+  }
+
   const cookieOptions: ResolvedCookieOptions = {
     name: cookieName,
-    path: options.cookie?.path ?? '/',
+    path: cookiePath,
     sameSite: options.cookie?.sameSite ?? 'strict',
     secure: options.cookie?.secure ?? true,
     httpOnly: options.cookie?.httpOnly ?? false,
-    domain: options.cookie?.domain ?? '',
+    domain: cookieDomain,
     maxAge,
   };
 
   if (cookieName.startsWith('__Host-')) {
     if (!cookieOptions.secure) {
-      throw new Error('Cookies with __Host- prefix require secure: true');
+      throw new CsrfConfigError(
+        'CSRF_INVALID_COOKIE_PREFIX',
+        'Cookies with __Host- prefix require secure: true'
+      );
     }
     if (cookieOptions.domain) {
-      throw new Error('Cookies with __Host- prefix cannot have a Domain attribute');
+      throw new CsrfConfigError(
+        'CSRF_INVALID_COOKIE_PREFIX',
+        'Cookies with __Host- prefix cannot have a Domain attribute'
+      );
     }
     if (cookieOptions.path !== '/') {
-      throw new Error('Cookies with __Host- prefix must have path: "/"');
+      throw new CsrfConfigError(
+        'CSRF_INVALID_COOKIE_PREFIX',
+        'Cookies with __Host- prefix must have path: "/"'
+      );
     }
   }
 
@@ -297,7 +379,7 @@ class LazyCsrfContext implements CsrfContext {
   private readonly _ctx: Context;
   private readonly _resolved: ResolvedOptions;
   private _cookieToken: string | undefined | typeof UNREAD_COOKIE;
-  private _generated = false;
+  private _generatedTokenPromise: Promise<string> | undefined;
 
   constructor(
     ctx: Context,
@@ -317,19 +399,22 @@ class LazyCsrfContext implements CsrfContext {
     return this._cookieToken;
   }
 
-  async generateToken(): Promise<string> {
+  generateToken(): Promise<string> {
+    if (this._generatedTokenPromise !== undefined) {
+      return this._generatedTokenPromise;
+    }
+
     const resolved = this._resolved;
     const currentSecret = resolved.getSecret();
     const sessionId = resolved.getSessionIdentifier?.(this._ctx);
-    const token = await generateToken(currentSecret, sessionId, resolved.tokenSize);
-
-    if (!this._generated) {
+    const pending = generateToken(currentSecret, sessionId, resolved.tokenSize).then((token) => {
       const cookieValue = serializeCookie(resolved.cookie.name, token, resolved.cookie);
       this._ctx.set('Set-Cookie', cookieValue);
-      this._generated = true;
-    }
-
-    return token;
+      this._cookieToken = token;
+      return token;
+    });
+    this._generatedTokenPromise = pending;
+    return pending;
   }
 }
 
@@ -435,6 +520,10 @@ export function csrf(options: CsrfOptions): CsrfMiddleware {
 
   Object.defineProperty(protect, SECURITY_AUDIT, {
     value: auditVerdict,
+    enumerable: false,
+  });
+  Object.defineProperty(protect, MIDDLEWARE_META, {
+    value: { name: 'csrf', category: 'security' },
     enumerable: false,
   });
 

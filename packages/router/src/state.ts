@@ -10,6 +10,7 @@ export function resolveRouterOptions(options: RouterOptions): Required<RouterOpt
     caseSensitive: options.caseSensitive ?? false,
     strict: options.strict ?? false,
     decode: options.decode ?? true,
+    captureOrigins: options.captureOrigins ?? false,
   };
 }
 

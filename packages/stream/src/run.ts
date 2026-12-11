@@ -117,14 +117,18 @@ function runStream<W>(
 
   let started = false;
   let sendPromise: Promise<void> | undefined;
-  let resolveReady: (() => void) | undefined;
-  let rejectReady: ((err: unknown) => void) | undefined;
+  let resolveReady: () => void = () => undefined;
+  let rejectReady: (err: unknown) => void = () => undefined;
+  const readyPromise = new Promise<void>((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
 
   const ensureStarted = (): void => {
     if (started) return;
     started = true;
     sendPromise = ctx.sendStream(readable);
-    resolveReady?.();
+    resolveReady();
   };
 
   if (options?.flushHeaders === true) {
@@ -148,7 +152,7 @@ function runStream<W>(
       } else if (sendPromise === undefined) {
         started = true;
         controller.discard();
-        rejectReady?.(err);
+        rejectReady(err);
       } else {
         controller.error(err);
       }
@@ -159,10 +163,7 @@ function runStream<W>(
     return sendPromise;
   }
 
-  return new Promise<void>((resolve, reject) => {
-    resolveReady = resolve;
-    rejectReady = reject;
-  }).then(() => sendPromise);
+  return readyPromise.then(() => sendPromise);
 }
 
 export function runTextStream(

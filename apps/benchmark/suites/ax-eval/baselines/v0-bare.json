@@ -1,0 +1,109 @@
+{
+  "schema": "nextrush.ax-eval.v0",
+  "profile": "bare-wave0-baseline",
+  "capturedAt": "2026-12-10T04:15:39.899Z",
+  "nodeVersion": "v26.12.1",
+  "summary": {
+    "scenariosTotal": 3,
+    "executionGatesPassed": 3,
+    "criteriaTotal": 9,
+    "criteriaPassed": 0
+  },
+  "contextFootprint": [
+    {
+      "path": "AGENTS.md",
+      "exists": true,
+      "bytes": 29506,
+      "estimatedTokens": 5213
+    },
+    {
+      "path": "skills/nextrush/SKILL.md",
+      "exists": true,
+      "bytes": 22990,
+      "estimatedTokens": 3594
+    },
+    {
+      "path": "skills/nextrush/AGENTS.md",
+      "exists": true,
+      "bytes": 9798,
+      "estimatedTokens": 1605
+    },
+    {
+      "path": "packages/nextrush/llms.txt",
+      "exists": false,
+      "bytes": 0,
+      "estimatedTokens": 0
+    },
+    {
+      "path": "packages/nextrush/agent-manifest.json",
+      "exists": false,
+      "bytes": 0,
+      "estimatedTokens": 0
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "build-crud-no-cli",
+      "executionGatePass": true,
+      "criteria": [
+        {
+          "id": "C1_APP_REQUEST_CONVENIENCE",
+          "description": "Application exposes app.request(path, init?) without manual Request URL boilerplate",
+          "pass": false
+        },
+        {
+          "id": "C2_OFFLINE_PACKAGE_MANIFEST",
+          "description": "nextrush ships offline version-pinned llms.txt and agent-manifest.json",
+          "pass": false
+        },
+        {
+          "id": "C3_UNIVERSAL_ERROR_V1_ON_404_AND_PLAIN_ERROR",
+          "description": "Default 404 and plain Error HTTP JSON responses include schema: \"nextrush.error.v1\"",
+          "pass": false
+        }
+      ]
+    },
+    {
+      "id": "debug-nested-404",
+      "executionGatePass": true,
+      "criteria": [
+        {
+          "id": "C4_ROUTER_NATIVE_AX_SUBPATH",
+          "description": "@nextrush/router exports ./ax standalone without CLI or nextrush meta-package",
+          "pass": false
+        },
+        {
+          "id": "C5_CORE_AX_MODEL_AND_EXPLAIN",
+          "description": "@nextrush/core and nextrush export ./ax for canonical model and route explanation",
+          "pass": false
+        },
+        {
+          "id": "C6_DEV_CLI_INSPECTS_FUNCTIONAL_APP",
+          "description": "@nextrush/dev inspect succeeds on functional createApp() entries without throwing",
+          "pass": false
+        }
+      ]
+    },
+    {
+      "id": "fix-di-visibility",
+      "executionGatePass": true,
+      "criteria": [
+        {
+          "id": "C7_BRANDED_DI_ERROR_ENVELOPE",
+          "description": "DIError carries NEXTRUSH_ERROR_BRAND and toJSON() returning schema: \"nextrush.error.v1\"",
+          "pass": false
+        },
+        {
+          "id": "C8_DI_NATIVE_AX_SUBPATH",
+          "description": "@nextrush/di exports ./ax standalone without @nextrush/class or CLI",
+          "pass": false
+        },
+        {
+          "id": "C9_UNIFIED_DOCTOR_CHECK_SCHEMA",
+          "description": "@nextrush/class inspect().checks includes canonical DoctorCheck code and retryable fields",
+          "pass": false
+        }
+      ]
+    }
+  ]
+}

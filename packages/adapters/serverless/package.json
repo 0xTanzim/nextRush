@@ -21,8 +21,8 @@
   "files": [
     "bin",
     "dist",
-    "src",
-    "README.md"
+    "README.md",
+    "agent-manifest.json"
   ],
   "scripts": {
     "build": "tsdown",

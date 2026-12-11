@@ -1,4 +1,5 @@
 import { extname } from 'node:path';
+import { TemplateError } from '../errors';
 import type { AdapterConfig, AdapterRenderOptions, TemplateAdapter, TemplateData } from './types';
 
 interface NunjucksConfig extends AdapterConfig {
@@ -38,7 +39,10 @@ async function loadNunjucks(): Promise<NunjucksModule> {
     nunjucksModule = (await import('nunjucks')) as unknown as NunjucksModule;
     return nunjucksModule;
   } catch {
-    throw new Error('Nunjucks is not installed. Please install it with: npm install nunjucks');
+    throw new TemplateError(
+      'TEMPLATE_ADAPTER_NOT_INSTALLED',
+      'Nunjucks is not installed. Please install it with: npm install nunjucks'
+    );
   }
 }
 
@@ -91,7 +95,10 @@ export function createNunjucksAdapter(config: NunjucksConfig = {}): TemplateAdap
 
     render(source: string, data: TemplateData = {}, _options: AdapterRenderOptions = {}): string {
       if (!env) {
-        throw new Error('Nunjucks not configured. Call renderAsync first to initialize.');
+        throw new TemplateError(
+          'TEMPLATE_ADAPTER_NOT_LOADED',
+          'Nunjucks not configured. Call renderAsync first to initialize.'
+        );
       }
       return env.renderString(source, data);
     },

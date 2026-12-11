@@ -1,0 +1,226 @@
+{
+  "schema": "nextrush.ax-eval.checkpoint.v1",
+  "milestone": "M1 (Wave 6 checkpoint, Task 7.2)",
+  "capturedAt": "2026-12-10T06:44:56.288Z",
+  "nodeVersion": "v26.12.1",
+  "tokenEstimator": "ceil(chars / 4)",
+  "method": "Deterministic surface-reachability proxy. The bare column checks that the capability holds at runtime; each other profile answers a criterion only from evidence its surface exposes (null = not answerable from that surface). No LLM agent runs are performed; agent lift is Task 11.1.",
+  "profiles": [
+    {
+      "profile": "bare",
+      "surface": "AGENTS.md + nextrush skill; runtime behavior only",
+      "contextTokens": 13093,
+      "answerable": 9,
+      "passing": 9,
+      "criteria": [
+        {
+          "id": "C1_APP_REQUEST_CONVENIENCE",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C2_OFFLINE_PACKAGE_MANIFEST",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C3_UNIVERSAL_ERROR_V1_ON_404_AND_PLAIN_ERROR",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C4_ROUTER_NATIVE_AX_SUBPATH",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C5_CORE_AX_MODEL_AND_EXPLAIN",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C6_DEV_CLI_INSPECTS_FUNCTIONAL_APP",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C7_BRANDED_DI_ERROR_ENVELOPE",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C8_DI_NATIVE_AX_SUBPATH",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C9_UNIFIED_DOCTOR_CHECK_SCHEMA",
+          "answerable": true,
+          "pass": true
+        }
+      ]
+    },
+    {
+      "profile": "package-manifests",
+      "surface": "bare + packages/nextrush llms.txt and agent-manifest.json",
+      "contextTokens": 13639,
+      "answerable": 9,
+      "passing": 4,
+      "criteria": [
+        {
+          "id": "C1_APP_REQUEST_CONVENIENCE",
+          "answerable": true,
+          "pass": false
+        },
+        {
+          "id": "C2_OFFLINE_PACKAGE_MANIFEST",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C3_UNIVERSAL_ERROR_V1_ON_404_AND_PLAIN_ERROR",
+          "answerable": true,
+          "pass": false
+        },
+        {
+          "id": "C4_ROUTER_NATIVE_AX_SUBPATH",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C5_CORE_AX_MODEL_AND_EXPLAIN",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C6_DEV_CLI_INSPECTS_FUNCTIONAL_APP",
+          "answerable": true,
+          "pass": false
+        },
+        {
+          "id": "C7_BRANDED_DI_ERROR_ENVELOPE",
+          "answerable": true,
+          "pass": false
+        },
+        {
+          "id": "C8_DI_NATIVE_AX_SUBPATH",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C9_UNIFIED_DOCTOR_CHECK_SCHEMA",
+          "answerable": true,
+          "pass": false
+        }
+      ]
+    },
+    {
+      "profile": "nextrush/ax",
+      "surface": "bare + importable ./ax subpaths (CAPABILITIES payload counted)",
+      "contextTokens": 14251,
+      "answerable": 3,
+      "passing": 3,
+      "criteria": [
+        {
+          "id": "C1_APP_REQUEST_CONVENIENCE",
+          "answerable": false,
+          "pass": null
+        },
+        {
+          "id": "C2_OFFLINE_PACKAGE_MANIFEST",
+          "answerable": false,
+          "pass": null
+        },
+        {
+          "id": "C3_UNIVERSAL_ERROR_V1_ON_404_AND_PLAIN_ERROR",
+          "answerable": false,
+          "pass": null
+        },
+        {
+          "id": "C4_ROUTER_NATIVE_AX_SUBPATH",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C5_CORE_AX_MODEL_AND_EXPLAIN",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C6_DEV_CLI_INSPECTS_FUNCTIONAL_APP",
+          "answerable": false,
+          "pass": null
+        },
+        {
+          "id": "C7_BRANDED_DI_ERROR_ENVELOPE",
+          "answerable": false,
+          "pass": null
+        },
+        {
+          "id": "C8_DI_NATIVE_AX_SUBPATH",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C9_UNIFIED_DOCTOR_CHECK_SCHEMA",
+          "answerable": false,
+          "pass": null
+        }
+      ]
+    },
+    {
+      "profile": "CLI",
+      "surface": "bare + public nextrush inspect output on a functional app",
+      "contextTokens": 13197,
+      "answerable": 1,
+      "passing": 1,
+      "criteria": [
+        {
+          "id": "C1_APP_REQUEST_CONVENIENCE",
+          "answerable": false,
+          "pass": null
+        },
+        {
+          "id": "C2_OFFLINE_PACKAGE_MANIFEST",
+          "answerable": false,
+          "pass": null
+        },
+        {
+          "id": "C3_UNIVERSAL_ERROR_V1_ON_404_AND_PLAIN_ERROR",
+          "answerable": false,
+          "pass": null
+        },
+        {
+          "id": "C4_ROUTER_NATIVE_AX_SUBPATH",
+          "answerable": false,
+          "pass": null
+        },
+        {
+          "id": "C5_CORE_AX_MODEL_AND_EXPLAIN",
+          "answerable": false,
+          "pass": null
+        },
+        {
+          "id": "C6_DEV_CLI_INSPECTS_FUNCTIONAL_APP",
+          "answerable": true,
+          "pass": true
+        },
+        {
+          "id": "C7_BRANDED_DI_ERROR_ENVELOPE",
+          "answerable": false,
+          "pass": null
+        },
+        {
+          "id": "C8_DI_NATIVE_AX_SUBPATH",
+          "answerable": false,
+          "pass": null
+        },
+        {
+          "id": "C9_UNIFIED_DOCTOR_CHECK_SCHEMA",
+          "answerable": false,
+          "pass": null
+        }
+      ]
+    }
+  ]
+}

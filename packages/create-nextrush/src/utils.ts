@@ -100,7 +100,6 @@ export function toPackageName(dir: string): string {
     .replace(/^-|-$/g, '');
 }
 
-/** Resolves the package name from target directory (supports `.` scaffolding). */
 export function deriveProjectName(directory: string, cwd: string = process.cwd()): string {
   const normalizedDirectory = directory.trim();
 
@@ -108,5 +107,5 @@ export function deriveProjectName(directory: string, cwd: string = process.cwd()
     return toPackageName(basename(resolve(cwd)));
   }
 
-  return toPackageName(normalizedDirectory.replace(/^\.\//, ''));
+  return toPackageName(basename(normalizedDirectory));
 }

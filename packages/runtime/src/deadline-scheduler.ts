@@ -65,6 +65,7 @@ export class DeadlineScheduler {
   }
 
   private _growSlots(): void {
+    // ax-allow: web-spec
     if (this._cap >= MAX_SLOTS) throw new RangeError('Deadline capacity exceeded');
     const nextCap = this._cap << 1;
     const w32 = new Int32Array(nextCap << 2);

@@ -1,0 +1,25 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/logger",
+  "version": "2.0.1",
+  "description": "Request logging middleware for NextRush - wraps @nextrush/log",
+  "source": "packages/middleware/logger",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/log": "^1.0.0",
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {
+    "@nextrush/core": "workspace:^"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

@@ -33,7 +33,7 @@ export {
 
 import { describeThrown, toError } from '@nextrush/errors';
 import { createLogger, type ILogger, type LoggerOptions, type LogLevel } from '@nextrush/log';
-import { RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
+import { MIDDLEWARE_META, RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 
 const TELEMETRY_CONTEXT_KEY = Symbol.for('nr.telemetryContext');
 const TELEMETRY_KEY = Symbol.for('nr.telemetry');
@@ -171,6 +171,7 @@ function readTraceCorrelation(ctx: Context): TraceCorrelationFields | undefined 
       };
     }
   } catch {
+    return undefined;
   }
   return undefined;
 }
@@ -224,6 +225,7 @@ function forwardToTelemetryLogSink(
     }
     sink.emitLog(LOG_TO_OTEL_SEVERITY[level], message, cleanAttrs);
   } catch {
+    return;
   }
 }
 
@@ -244,9 +246,29 @@ export interface LoggerMiddlewareOptions extends LoggerOptions {
   context?: string;
 }
 
+const MAX_CORRELATION_ID_LENGTH = 128;
+
+function isSafeCorrelationId(value: string): boolean {
+  if (value.length === 0 || value.length > MAX_CORRELATION_ID_LENGTH) return false;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return false;
+  }
+  return true;
+}
+
 function generateCorrelationId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    let hex = '';
+    for (let i = 0; i < bytes.length; i++) {
+      hex += bytes[i]!.toString(16).padStart(2, '0');
+    }
+    return hex;
   }
   return `${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 10)}`;
 }
@@ -254,14 +276,17 @@ function generateCorrelationId(): string {
 function getCorrelationId(ctx: Context, lowerHeader: string): string | undefined {
   if (typeof ctx.get === 'function') {
     const val = ctx.get(lowerHeader);
-    if (typeof val === 'string' && val.length > 0) return val;
+    if (typeof val === 'string' && isSafeCorrelationId(val)) return val;
+    if (typeof val === 'string' && val.length > 0) return undefined;
   }
   const headers = ctx.headers as unknown;
   if (typeof headers !== 'object' || headers === null) return undefined;
 
   const value = (headers as Record<string, string | string[] | undefined>)[lowerHeader];
-  if (typeof value === 'string' && value.length > 0) return value;
-  if (Array.isArray(value) && value.length > 0 && typeof value[0] === 'string') return value[0];
+  if (typeof value === 'string' && isSafeCorrelationId(value)) return value;
+  if (Array.isArray(value) && value.length > 0 && typeof value[0] === 'string' && isSafeCorrelationId(value[0])) {
+    return value[0];
+  }
   return undefined;
 }
 
@@ -314,7 +339,7 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
   const lowerHeader = correlationIdHeader.toLowerCase();
   const baseLogger = createLogger(loggerContext, loggerOptions);
 
-  return (ctx: Context, next: () => Promise<void>): Promise<void> => {
+  const mw: Middleware = (ctx: Context, next: () => Promise<void>): Promise<void> => {
     if (skip !== undefined) {
       try {
         if (skip(ctx)) return next();
@@ -424,6 +449,12 @@ export function logger(options: LoggerMiddlewareOptions = {}): Middleware {
       return Promise.reject(err);
     }
   };
+  Object.defineProperty(mw, MIDDLEWARE_META, {
+    value: { name: 'requestLogger', category: 'observability' },
+    enumerable: false,
+    configurable: true,
+  });
+  return mw;
 }
 
 export function attachLogger(options: LoggerMiddlewareOptions = {}): Middleware {
@@ -437,7 +468,7 @@ export function attachLogger(options: LoggerMiddlewareOptions = {}): Middleware 
   const lowerHeader = correlationIdHeader.toLowerCase();
   const baseLogger = createLogger(loggerContext, loggerOptions);
 
-  return (ctx: Context, next: () => Promise<void>): Promise<void> => {
+  const mw: Middleware = (ctx: Context, next: () => Promise<void>): Promise<void> => {
     let correlationId = getCorrelationId(ctx, lowerHeader);
     if (correlationId === undefined && shouldGenerateId) {
       correlationId = generateCorrelationId();
@@ -450,6 +481,12 @@ export function attachLogger(options: LoggerMiddlewareOptions = {}): Middleware 
 
     return next();
   };
+  Object.defineProperty(mw, MIDDLEWARE_META, {
+    value: { name: 'attachLogger', category: 'observability' },
+    enumerable: false,
+    configurable: true,
+  });
+  return mw;
 }
 
 export function hasLogger(ctx: Context): ctx is LoggerContext {

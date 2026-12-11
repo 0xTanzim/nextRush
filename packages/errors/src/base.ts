@@ -1,3 +1,4 @@
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/types';
 import { codeForStatus } from './codes';
 import { unwrapErrorChain } from './coerce';
 
@@ -42,6 +43,8 @@ function serializeCause(cause: unknown, seen: Set<unknown>, depth: number): unkn
 }
 
 export class NextRushError extends Error {
+  declare readonly [NEXTRUSH_ERROR_BRAND]: true;
+
   readonly status: number;
 
   readonly code: string;
@@ -199,6 +202,8 @@ export class NextRushError extends Error {
     };
   }
 }
+
+Object.defineProperty(NextRushError.prototype, NEXTRUSH_ERROR_BRAND, { value: true });
 
 const HTTP_STATUS_MESSAGES: Record<number, string> = {
   400: 'Bad Request',

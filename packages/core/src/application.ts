@@ -10,7 +10,8 @@ import type {
   TelemetryObserver,
   UniversalFetchHandler,
 } from '@nextrush/types';
-import { SECURITY_AUDIT } from '@nextrush/types';
+import { NextRushError } from '@nextrush/errors';
+import { INSPECT_PROVIDER, SECURITY_AUDIT } from '@nextrush/types';
 import {
   getOrCreateFetchRunner,
   runApplicationBoot,
@@ -28,6 +29,11 @@ import type {
   Routable,
   TelemetryAttachment,
 } from './application-types';
+import {
+  recordAppMiddleware,
+  type ApplicationLedgerSnapshot,
+  type ApplicationMountRecord,
+} from './ax-ledger';
 import {
   FLAG_DRAINING,
   FLAG_READY,
@@ -58,6 +64,8 @@ const TELEMETRY_MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
 
 export class Application {
   private readonly middlewareStack: Middleware[] = [];
+  private readonly _mwLedger: import('@nextrush/types').MiddlewareIdentity[] = [];
+  private readonly _mountLedger: ApplicationMountRecord[] = [];
   private readonly securityAudits: SecurityAuditCheck[] = [];
   private readonly extensions: Extension<unknown>[] = [];
   private readonly extensionNames = new Set<string>();
@@ -77,7 +85,7 @@ export class Application {
   /** @internal */
   _flags = 0;
   /** @internal */
-  _stackBaseline = -1;
+  _bootBaselines?: number[];
   /** @internal */
   _lifecycleEpoch = 0;
   private _rootRoutesMiddleware: Middleware | undefined;
@@ -158,9 +166,7 @@ export class Application {
   }
 
   private _wireTelemetryShutdown(shutdownFn: (() => Promise<void>) | undefined): void {
-    if (shutdownFn === undefined || this._telemetryShutdownRegistered) {
-      return;
-    }
+    if (shutdownFn === undefined || this._telemetryShutdownRegistered) return;
     this._telemetryShutdownRegistered = true;
     this.onClose(shutdownFn);
   }
@@ -168,8 +174,8 @@ export class Application {
   private _attachTelemetry(attachment: TelemetryAttachment): void {
     if ('observer' in attachment) {
       this.setTelemetryObserver(attachment.observer);
-      const shutdownFn = attachment.shutdown;
-      if (typeof shutdownFn === 'function') {
+      if (typeof attachment.shutdown === 'function') {
+        const shutdownFn = attachment.shutdown;
         this._wireTelemetryShutdown(() => shutdownFn());
       }
       return;
@@ -183,8 +189,11 @@ export class Application {
 
   private assertConfigurable(method: string): void {
     if ((this._flags & FLAGS_FROZEN) !== 0) {
-      throw new Error(
-        `Cannot call ${method}() after the app has booted or the server has started — configuration is frozen. Register it before ready() or listen().`
+      throw new NextRushError(
+        `Cannot call ${method}() after the app has booted or the server has started — configuration is frozen. Register it before ready() or listen().`,
+        {
+          code: 'APP_FROZEN',
+        }
       );
     }
   }
@@ -193,11 +202,13 @@ export class Application {
     this.assertConfigurable('use');
     for (const mw of middleware) {
       if (typeof mw !== 'function') {
+        // ax-allow: web-spec
         throw new TypeError('Middleware must be a function');
       }
     }
     for (const mw of middleware) {
       this.middlewareStack.push(mw);
+      recordAppMiddleware(this._mwLedger, mw);
       const mwSym = mw as unknown as Partial<Record<symbol, unknown>>;
       const detectedObserver = mwSym[TELEMETRY_OBSERVER_KEY] as TelemetryObserver | undefined;
       if (detectedObserver !== undefined && this._telemetryObserver === undefined) {
@@ -211,9 +222,7 @@ export class Application {
       if (typeof detectedShutdown === 'function') {
         this._wireTelemetryShutdown(detectedShutdown);
       }
-      const audit = (mw as Partial<Record<typeof SECURITY_AUDIT, SecurityAuditCheck>>)[
-        SECURITY_AUDIT
-      ];
+      const audit = mwSym[SECURITY_AUDIT] as SecurityAuditCheck | undefined;
       if (typeof audit === 'function') {
         this.securityAudits.push(audit);
       }
@@ -223,7 +232,12 @@ export class Application {
 
   route(path: string | readonly string[], router: Routable): this {
     this.assertConfigurable('route');
-    const rootMiddleware = mountRouterToStack(this.middlewareStack, path, router);
+    const rootMiddleware = mountRouterToStack(
+      this.middlewareStack,
+      path,
+      router,
+      this._mountLedger
+    );
     if (rootMiddleware !== undefined) {
       this._rootRoutesMiddleware = rootMiddleware;
     }
@@ -232,7 +246,9 @@ export class Application {
 
   private requireRouter(): Router {
     if (!this.router) {
-      throw new Error('No router configured; pass { router } or use createApp() from nextrush');
+      throw new NextRushError('No router configured; pass { router } or use createApp() from nextrush', {
+        code: 'NO_ROUTER_CONFIGURED',
+      });
     }
     return this.router;
   }
@@ -302,10 +318,13 @@ export class Application {
     this.assertConfigurable('extend');
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- defensive validation of external input
     if (!extension || typeof extension.setup !== 'function') {
+      // ax-allow: web-spec
       throw new TypeError('Extension must have a setup() method');
     }
     if (this.extensionNames.has(extension.name)) {
-      throw new Error(`Extension "${extension.name}" is already registered`);
+      throw new NextRushError(`Extension "${extension.name}" is already registered`, {
+        code: 'EXTENSION_ALREADY_REGISTERED',
+      });
     }
     this.extensionNames.add(extension.name);
     this.extensions.push(extension);
@@ -347,6 +366,26 @@ export class Application {
     );
   };
 
+  async request(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+    let req: Request;
+    if (input instanceof Request) {
+      req = init !== undefined ? new Request(input, init) : input;
+    } else if (input instanceof URL) {
+      req = new Request(input.href, init);
+    } else {
+      const url =
+        input.startsWith('http://') || input.startsWith('https://')
+          ? input
+          : new URL(input, 'http://localhost').href;
+      req = new Request(url, init);
+    }
+    return await this.fetch(req);
+  }
+
+  [INSPECT_PROVIDER](): ApplicationLedgerSnapshot {
+    return { middleware: [...this._mwLedger], mounts: [...this._mountLedger] };
+  }
+
   hasDecorator(name: string): boolean {
     return this.decorations.has(name);
   }
@@ -361,8 +400,11 @@ export class Application {
   callback(): (ctx: Context) => Promise<void> {
     if ((this._flags & FLAG_READY) === 0) {
       if (this.router) {
-        throw new Error(
-          'callback() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().'
+        throw new NextRushError(
+          'callback() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().',
+          {
+            code: 'APP_NOT_READY',
+          }
         );
       }
       if (this.extensions.length > 0) {

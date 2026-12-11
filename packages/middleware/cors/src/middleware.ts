@@ -1,3 +1,4 @@
+import { MIDDLEWARE_META } from '@nextrush/types';
 import type { Context, Middleware, Next } from '@nextrush/types';
 import { hdrBit, RESOLVED_PROMISE, SECURITY_AUDIT, SET_TRUSTED_HEADERS, type SecurityAuditVerdict } from '@nextrush/types';
 import {
@@ -12,6 +13,7 @@ import {
   appendVary,
   intersectRequestedHeaders,
   normalizeHeaders,
+  readExistingVary,
   VARY_SLOT,
 } from './headers.js';
 
@@ -25,6 +27,7 @@ type TrustedHeadersFn = (
 const BATCH_ORIGIN_NAMES: readonly string[] = [VARY_HEADER, CORS_HEADERS.allowOrigin];
 const BATCH_ORIGIN_MASK = hdrBit(VARY_HEADER) | hdrBit(CORS_HEADERS.allowOrigin);
 const WILDCARD_BATCH_VALUES: readonly string[] = ['Origin', '*'];
+import { CorsConfigError } from './errors.js';
 import type { CorsContext, CorsOptions } from './types.js';
 import { isOriginAllowed, isOriginAllowedSync } from './validation.js';
 import { isRegexSafe, securityWarning } from './security.js';
@@ -80,26 +83,21 @@ export function cors(options: CorsOptions = {}): Middleware {
     blockNullOrigin = true,
   } = options;
 
-  // Security validation at configuration time
   if (credentials && allowedOrigin === '*') {
-    throw new Error(
+    throw new CorsConfigError(
+      'CORS_INVALID_CONFIG',
       '[@nextrush/cors] Security Error: Cannot use credentials=true with origin="*". ' +
         'This would allow any site to make credentialed requests. ' +
         'Use an explicit origin or array of origins instead.'
     );
   }
 
-  // The reflect+credentials condition is audited by the boot-time
-  // security-boundaries mechanism (task 8.2, see `auditVerdict` below) —
-  // that is the one enforcement path for this condition; a duplicate
-  // dev-console `securityWarning()` call here would be the second parallel
-  // mechanism task 8.2 folds away.
-
   if (
     maxAge !== undefined &&
     (typeof maxAge !== 'number' || maxAge < 0 || !Number.isFinite(maxAge))
   ) {
-    throw new Error(
+    throw new CorsConfigError(
+      'CORS_INVALID_MAX_AGE',
       `[@nextrush/cors] Invalid maxAge: ${String(maxAge)}. Must be a non-negative finite number.`
     );
   }
@@ -234,7 +232,11 @@ export function cors(options: CorsOptions = {}): Middleware {
       blockNullOrigin
     );
 
-    if (allowedOriginValue && applyOriginHeadersAndCheckShortCircuit(ctx, allowedOriginValue)) {
+    if (
+      allowedOriginValue &&
+      !(credentials && allowedOriginValue === '*') &&
+      applyOriginHeadersAndCheckShortCircuit(ctx, allowedOriginValue)
+    ) {
       return;
     }
 
@@ -265,7 +267,8 @@ export function cors(options: CorsOptions = {}): Middleware {
         canBatchSimpleOrigin &&
         staticBatchValues !== undefined &&
         ctx.method !== 'OPTIONS' &&
-        (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] === undefined
+        (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] === undefined &&
+        readExistingVary(ctx) === undefined
       ) {
         const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
           SET_TRUSTED_HEADERS
@@ -289,7 +292,8 @@ export function cors(options: CorsOptions = {}): Middleware {
         allowed &&
         canBatchSimpleOrigin &&
         ctx.method !== 'OPTIONS' &&
-        (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] === undefined
+        (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] === undefined &&
+        readExistingVary(ctx) === undefined
       ) {
         const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
           SET_TRUSTED_HEADERS
@@ -342,6 +346,10 @@ export function cors(options: CorsOptions = {}): Middleware {
 
   Object.defineProperty(middleware, SECURITY_AUDIT, {
     value: auditVerdict,
+    enumerable: false,
+  });
+  Object.defineProperty(middleware, MIDDLEWARE_META, {
+    value: { name: 'cors', category: 'security' },
     enumerable: false,
   });
 

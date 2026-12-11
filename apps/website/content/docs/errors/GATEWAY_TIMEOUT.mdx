@@ -1,0 +1,41 @@
+---
+title: "GATEWAY_TIMEOUT"
+type: reference
+difficulty: beginner
+time: 2 min
+version: ">=4.0"
+runtimes: [node, bun, deno]
+description: "HTTP 504 Gateway Timeout. The upstream did not respond in time; check upstream latency and timeout settings."
+keywords: ["GATEWAY_TIMEOUT", "504", "Gateway Timeout"]
+aliases: []
+lifecycle: stable
+---
+
+**Status:** 504 Gateway Timeout
+
+## Fix
+
+The upstream did not respond in time; check upstream latency and timeout settings.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('GATEWAY_TIMEOUT')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "GATEWAY_TIMEOUT",
+  "message": "<human-readable message>",
+  "status": 504,
+  "fix": "The upstream did not respond in time; check upstream latency and timeout settings.",
+  "docs": "https://nextrush.dev/docs/errors/GATEWAY_TIMEOUT"
+}
+```

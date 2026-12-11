@@ -1,0 +1,41 @@
+---
+title: "HTTP_VERSION_NOT_SUPPORTED"
+type: reference
+difficulty: beginner
+time: 2 min
+version: ">=4.0"
+runtimes: [node, bun, deno]
+description: "HTTP 505 HTTP Version Not Supported. Use an HTTP version the server supports."
+keywords: ["HTTP_VERSION_NOT_SUPPORTED", "505", "HTTP Version Not Supported"]
+aliases: []
+lifecycle: stable
+---
+
+**Status:** 505 HTTP Version Not Supported
+
+## Fix
+
+Use an HTTP version the server supports.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('HTTP_VERSION_NOT_SUPPORTED')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "HTTP_VERSION_NOT_SUPPORTED",
+  "message": "<human-readable message>",
+  "status": 505,
+  "fix": "Use an HTTP version the server supports.",
+  "docs": "https://nextrush.dev/docs/errors/HTTP_VERSION_NOT_SUPPORTED"
+}
+```

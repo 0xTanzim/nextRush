@@ -1,7 +1,9 @@
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { exitProcess } from '../runtime/index.js';
-import { error } from '../utils/logger.js';
+import { bootstrapModuleClass, type BootstrappedModule } from '../app-entry/bootstrap-module.js';
+import { loadAppEntry } from '../app-entry/load-app-entry.js';
+import { captureStdoutLines } from '../output/stdout-capture.js';
+
+export class InspectTargetError extends Error {}
 
 export interface InspectCliOptions {
   readonly entry?: string;
@@ -75,51 +77,6 @@ function isInspectable(val: unknown): val is InspectableLike {
   );
 }
 
-async function resolveFromEntryOrSelf<T>(absPath: string, pkg: string): Promise<T> {
-  try {
-    const resolved = import.meta.resolve(pkg, pathToFileURL(absPath).href);
-    return (await import(resolved)) as T;
-  } catch {
-    return (await import(pkg)) as T;
-  }
-}
-
-async function tryBootstrapModuleClass(
-  absPath: string,
-  candidate: unknown,
-): Promise<InspectableLike | undefined> {
-  if (typeof candidate !== 'function') return undefined;
-  const classPkg = await resolveFromEntryOrSelf<{
-    getModuleMetadata?: (target: object) => unknown;
-    registerModuleAsync?: (app: unknown, mod: unknown) => Promise<InspectableLike>;
-  }>(absPath, '@nextrush/class');
-  if (!classPkg.getModuleMetadata?.(candidate) || typeof classPkg.registerModuleAsync !== 'function') {
-    return undefined;
-  }
-  let app: unknown;
-  try {
-    const nextrushPkg = await resolveFromEntryOrSelf<{ createApp: () => unknown }>(
-      absPath,
-      'nextrush',
-    );
-    app = nextrushPkg.createApp();
-  } catch {
-    try {
-      const [corePkg, routerPkg] = await Promise.all([
-        resolveFromEntryOrSelf<{ createApp: (opts?: { router?: unknown }) => unknown }>(
-          absPath,
-          '@nextrush/core',
-        ),
-        resolveFromEntryOrSelf<{ createRouter: () => unknown }>(absPath, '@nextrush/router'),
-      ]);
-      app = corePkg.createApp({ router: routerPkg.createRouter() });
-    } catch {
-      app = { route() { return undefined; } };
-    }
-  }
-  return await classPkg.registerModuleAsync(app, candidate);
-}
-
 function renderText(inspection: InspectionPayload): string {
   const lines: string[] = [
     'NextRush Application Inspection',
@@ -185,24 +142,37 @@ export async function runInspect(
 ): Promise<number> {
   const entryPath = options.entry ?? 'src/index.ts';
   const absPath = resolve(process.cwd(), entryPath);
-  const mod = (await import(pathToFileURL(absPath).href)) as Record<string, unknown>;
+  const loaded = await loadAppEntry(absPath);
+  const mod = loaded.exports;
 
   let target: unknown =
-    mod.registered ?? mod.registeredApp ?? mod.app ?? mod.default ?? mod.AppModule;
-  let bootstrapped: InspectableLike | undefined;
+    loaded.captured ?? mod.registered ?? mod.registeredApp ?? mod.app ?? mod.default ?? mod.AppModule;
+  let bootstrapped: BootstrappedModule | undefined;
 
-  if (typeof target === 'function') {
-    bootstrapped = await tryBootstrapModuleClass(absPath, target);
-    if (bootstrapped) {
-      target = bootstrapped;
-    } else if (target.length === 0) {
-      target = await (target as () => unknown)();
-    }
+  if (!isInspectable(target)) {
+    const candidates = [target, ...Object.values(mod)].filter((v) => v !== undefined);
+    const resolved = await captureStdoutLines(async () => {
+      for (const candidate of candidates) {
+        if (isInspectable(candidate)) return { target: candidate, bootstrapped: undefined };
+      }
+      for (const candidate of candidates) {
+        if (typeof candidate !== 'function') continue;
+        const booted = await bootstrapModuleClass(absPath, candidate);
+        if (booted !== undefined) return { target: booted.registered, bootstrapped: booted };
+        if (candidate.length === 0 && !/^class[\s{]/.test(Function.prototype.toString.call(candidate))) {
+          const made: unknown = await (candidate as () => unknown)();
+          if (isInspectable(made)) return { target: made, bootstrapped: undefined };
+        }
+      }
+      return { target: undefined, bootstrapped: undefined };
+    });
+    target = resolved.value.target;
+    bootstrapped = resolved.value.bootstrapped;
   }
 
   try {
     if (!isInspectable(target)) {
-      throw new Error(
+      throw new InspectTargetError(
         `Entry "${entryPath}" must export a @Module class, a RegisteredApplication (with .inspect()), or a zero-arg factory returning one.`,
       );
     }
@@ -221,18 +191,10 @@ export async function runInspect(
     }
     return 0;
   } finally {
-    await bootstrapped?.shutdown?.();
-  }
-}
-
-export async function inspectCli(args: readonly string[]): Promise<void> {
-  const opts = parseInspectArgs(args);
-  try {
-    const code = await runInspect(opts);
-    if (code !== 0) exitProcess(code);
-  } catch (err) {
-    error(err instanceof Error ? err.message : String(err));
-    exitProcess(1);
+    const shutdownTarget = bootstrapped ? () => bootstrapped.shutdown() : isInspectable(target) ? target.shutdown?.bind(target) : undefined;
+    if (shutdownTarget !== undefined) {
+      await captureStdoutLines(() => shutdownTarget());
+    }
   }
 }
 

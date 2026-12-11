@@ -16,6 +16,7 @@ export default defineConfig({
   entry: [
     'src/index.ts',
     'src/cli.ts',
+    'src/app-entry/ax-worker.ts',
     'src/commands/index.ts',
     'src/commands/dev.ts',
     'src/commands/build.ts',
@@ -76,6 +77,9 @@ export default defineConfig({
     'node:fs/promises',
     'node:path',
     'node:child_process',
+    'node:crypto',
+    'node:http',
+    'node:os',
     'node:module',
     'node:url',
     'node:process',

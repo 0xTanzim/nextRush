@@ -780,12 +780,10 @@ export function defineResponseConformance(
         }
       );
 
-      // Byte-for-byte the same body wherever the request runs: the message is a
-      // framework constant, not the engine's own parse text, and the 4xx reports
-      // its own code rather than reading to a client like a server fault.
       expect(res.status).toBe(400);
       expect(res.header('content-type')).toBe('application/json');
       expect(JSON.parse(res.text())).toEqual({
+        schema: 'nextrush.error.v1',
         error: 'BodyParserError',
         message: 'Invalid JSON',
         code: 'INVALID_JSON',

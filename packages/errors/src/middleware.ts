@@ -1,8 +1,19 @@
-import { RESOLVED_PROMISE, SECURITY_AUDIT, type Context, type Middleware, type Next, type SecurityAuditVerdict } from '@nextrush/types';
-import { HttpError, NextRushError, getHttpStatusMessage } from './base';
-import { GENERIC_ERROR_CODE, resolveErrorCode } from './codes';
+import {
+  MIDDLEWARE_META,
+  RESOLVED_PROMISE,
+  SECURITY_AUDIT,
+  type Context,
+  type Middleware,
+  type Next,
+  type SecurityAuditVerdict,
+} from '@nextrush/types';
+import { HttpError, NextRushError } from './base';
 import { getErrorStatus, toError } from './coerce';
+import { toErrorEnvelope } from './envelope';
+import { readActiveTraceId } from './trace-context';
 import { ValidationError } from './validation';
+
+const CAUGHT_ERROR_KEY = Symbol.for('nr.caughtError');
 
 export interface ErrorHandlerOptions {
   includeStack?: boolean;
@@ -51,6 +62,7 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
       validationErrorStatus < 400 ||
       validationErrorStatus > 499
     ) {
+      // ax-allow: web-spec
       throw new RangeError(
         `errorHandler(): validationErrorStatus must be an integer between 400 and 499. Received: ${String(validationErrorStatus)}.`
       );
@@ -62,11 +74,15 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
 
   function handleCaught(ctx: Context, error: unknown): void {
     const err = toError(error);
+    (ctx as unknown as Record<symbol, unknown>)[CAUGHT_ERROR_KEY] = err;
     logger(err, ctx);
 
+    if (ctx.responded) {
+      return;
+    }
+
     if (handlerList !== undefined) {
-      for (let i = 0; i < handlerList.length; i++) {
-        const entry = handlerList[i]!;
+      for (const entry of handlerList) {
         if (err instanceof entry[0]) {
           entry[1](err, ctx);
           return;
@@ -74,17 +90,9 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
       }
     }
 
-    let status = 500;
-    let expose = false;
-    let code: string = GENERIC_ERROR_CODE;
-    let details: Record<string, unknown> | undefined;
-
+    let status: number;
     if (err instanceof HttpError || err instanceof NextRushError) {
       status = err.status;
-      expose = err.expose;
-      code = err.code;
-      details = err.details;
-
       if (
         err instanceof ValidationError &&
         validationErrorStatus !== undefined &&
@@ -94,8 +102,6 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
       }
     } else {
       status = getErrorStatus(err);
-      expose = status < 500;
-      code = resolveErrorCode(err, status);
     }
 
     ctx.status = status;
@@ -103,20 +109,10 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
     let body: Record<string, unknown>;
     if (transform !== undefined) {
       body = transform(err, ctx);
-    } else if (err instanceof NextRushError) {
-      body = err.toJSON();
-      if (err instanceof ValidationError && status !== err.status) {
-        body = { ...body, status };
-      }
     } else {
-      body = {
-        error: expose ? err.name : getHttpStatusMessage(status),
-        message: expose ? err.message : 'Internal Server Error',
-        code,
-        status,
-      };
-      if (expose && details !== undefined) {
-        body.details = details;
+      body = { ...toErrorEnvelope(err, { isProduction, traceId: readActiveTraceId(ctx) }) };
+      if (err instanceof ValidationError && status !== err.status) {
+        body.status = status;
       }
     }
 
@@ -172,6 +168,10 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
     value: auditVerdict,
     enumerable: false,
   });
+  Object.defineProperty(handler, MIDDLEWARE_META, {
+    value: { name: 'errorHandler', category: 'error-handling' },
+    enumerable: false,
+  });
 
   return handler;
 }
@@ -179,16 +179,18 @@ export function errorHandler(options: ErrorHandlerOptions = {}): Middleware {
 function sendNotFound(ctx: Context, message: string): void {
   if (!ctx.responded && ctx.status === 404) {
     ctx.json({
+      schema: 'nextrush.error.v1',
       error: 'NotFoundError',
       message,
       code: 'NOT_FOUND',
       status: 404,
+      traceId: readActiveTraceId(ctx),
     });
   }
 }
 
 export function notFoundHandler(message = 'Not Found'): Middleware {
-  return (ctx: Context, next: Next): Promise<void> => {
+  const mw: Middleware = (ctx: Context, next: Next): Promise<void> => {
     const res = next();
     if (res === RESOLVED_PROMISE || res === undefined) {
       sendNotFound(ctx, message);
@@ -202,4 +204,9 @@ export function notFoundHandler(message = 'Not Found'): Middleware {
     sendNotFound(ctx, message);
     return RESOLVED_PROMISE;
   };
+  Object.defineProperty(mw, MIDDLEWARE_META, {
+    value: { name: 'notFoundHandler', category: 'error-handling' },
+    enumerable: false,
+  });
+  return mw;
 }

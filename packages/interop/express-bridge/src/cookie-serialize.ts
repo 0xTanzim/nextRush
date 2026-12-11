@@ -1,3 +1,4 @@
+import { NextRushError } from '@nextrush/errors';
 import { UnsupportedExpressApiError } from './errors';
 
 export interface ExpressCookieOptions {
@@ -14,14 +15,24 @@ export interface ExpressCookieOptions {
   encode?: (value: string) => string;
 }
 
-/**
- * Serialize a single `Set-Cookie` value with Express defaults.
- *
- * `maxAge` is expressed in **milliseconds** (as Express/`cookie` expect) and
- * serialized to `Max-Age` in seconds. `httpOnly` / `secure` / `sameSite` are
- * omitted unless the caller supplied them — NextRush's secure defaults must
- * not leak into the Express API.
- */
+const COOKIE_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+function assertSafeCookieAttr(label: string, value: string): void {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x3b) {
+      throw new NextRushError(
+        `Invalid cookie ${label}: must not contain control characters or semicolons`,
+        {
+          status: 400,
+          code: 'EXPRESS_INVALID_COOKIE',
+          fix: `Sanitize cookie ${label} to remove semicolons and ASCII control characters before calling res.cookie().`,
+        },
+      );
+    }
+  }
+}
+
 export function serializeCookie(
   name: string,
   value: string,
@@ -31,8 +42,18 @@ export function serializeCookie(
     throw new UnsupportedExpressApiError('res.cookie({ signed: true })');
   }
 
+  if (!COOKIE_NAME_RE.test(name)) {
+    throw new NextRushError(`Invalid cookie name: "${name}"`, {
+      status: 400,
+      code: 'EXPRESS_INVALID_COOKIE',
+      fix: 'Use an RFC 6265 token cookie name containing only ASCII token characters.',
+    });
+  }
+
   const encode = options.encode ?? encodeURIComponent;
-  let out = `${name}=${encode(value)}`;
+  const encodedValue = encode(value);
+  assertSafeCookieAttr('value', encodedValue);
+  let out = `${name}=${encodedValue}`;
 
   if (options.maxAge !== undefined) {
     const maxAge = options.maxAge - 0;
@@ -42,10 +63,12 @@ export function serializeCookie(
   }
 
   if (options.domain !== undefined) {
+    assertSafeCookieAttr('domain', options.domain);
     out += `; Domain=${options.domain}`;
   }
 
   const path = options.path ?? '/';
+  assertSafeCookieAttr('path', path);
   out += `; Path=${path}`;
 
   if (options.expires !== undefined) {
@@ -65,11 +88,13 @@ export function serializeCookie(
   }
 
   if (options.priority !== undefined) {
+    assertSafeCookieAttr('priority', options.priority);
     out += `; Priority=${options.priority}`;
   }
 
   if (options.sameSite !== undefined) {
     const sameSite = options.sameSite === true ? 'Strict' : options.sameSite === false ? 'None' : options.sameSite;
+    assertSafeCookieAttr('sameSite', sameSite);
     out += `; SameSite=${sameSite}`;
   }
 

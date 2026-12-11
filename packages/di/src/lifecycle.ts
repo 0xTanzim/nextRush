@@ -1,4 +1,4 @@
-import { DIError } from './errors.js';
+import { describeThrown, DIError } from './errors.js';
 import type { Constructor, OnInit, OnRequestEnd, OnShutdown, ShutdownOptions } from './types.js';
 
 const SYM_DISPOSE: typeof Symbol.dispose | undefined =
@@ -14,9 +14,9 @@ const NATIVE_IS_ERROR: ((value: unknown) => value is Error) | undefined =
 
 function toError(err: unknown): Error {
   if (NATIVE_IS_ERROR !== undefined) {
-    return NATIVE_IS_ERROR(err) ? err : new Error(String(err));
+    return NATIVE_IS_ERROR(err) ? err : new Error(describeThrown(err));
   }
-  return err instanceof Error ? err : new Error(String(err));
+  return err instanceof Error ? err : new Error(describeThrown(err));
 }
 
 export class TeardownTimeoutError extends DIError {
@@ -27,6 +27,10 @@ export class TeardownTimeoutError extends DIError {
     super(
       `Shutdown hook for "${serviceName}" timed out after ${String(timeoutMs)}ms.`,
       'DI_TEARDOWN_TIMEOUT',
+      {
+        fix: `Ensure ${serviceName}.onShutdown() resolves within ${String(timeoutMs)}ms or increase ShutdownOptions.timeout.`,
+        details: { serviceName, timeoutMs },
+      },
     );
     this.name = 'TeardownTimeoutError';
     this.serviceName = serviceName;

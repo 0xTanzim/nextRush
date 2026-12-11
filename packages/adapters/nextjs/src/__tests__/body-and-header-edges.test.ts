@@ -63,12 +63,13 @@ describe('request body edge cases', () => {
 
     const response = await GET(request, NO_PARAMS);
 
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(400);
     const raw = await response.text();
     expect(raw).not.toContain('never-log-this');
     expect(raw).not.toContain('    at ');
-    const body = JSON.parse(raw) as { code: string; message: string };
-    expect(body.code).toBe('INTERNAL_ERROR');
-    expect(body.message).toBe('Internal Server Error');
+    const body = JSON.parse(raw) as { schema: string; code: string; message: string };
+    expect(body.schema).toBe('nextrush.error.v1');
+    expect(body.code).toBe('BODY_CONSUMED');
+    expect(body.message).toBe('Body has already been consumed');
   });
 });

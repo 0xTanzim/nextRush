@@ -1,4 +1,10 @@
-import type { Middleware, RouteHandler, TelemetryObserver } from '@nextrush/types';
+import type {
+  Middleware,
+  ReplayabilityLevel,
+  ReproStub,
+  RouteHandler,
+  TelemetryObserver,
+} from '@nextrush/types';
 
 import { assertEndpointAuth, createTracedFetch } from './endpoints';
 import { TelemetryConfigError, isProductionEnvironment } from './errors';
@@ -181,7 +187,12 @@ export interface AgentReportErrorGroup {
   readonly route: string;
   readonly rootCauseChain: readonly string[];
   readonly sampleTraceId: string;
+  readonly code?: string;
+  readonly fix?: string;
+  readonly docs?: string;
+  readonly retryable?: boolean;
   readonly repro?: string;
+  readonly reproStub?: ReproStub;
 }
 
 export interface AgentReport {
@@ -1179,7 +1190,19 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
 
       const errorGroupsMap = new Map<
         string,
-        { fingerprint: string; count: number; route: string; rootCauseChain: string[]; sampleTraceId: string; repro?: string }
+        {
+          fingerprint: string;
+          count: number;
+          route: string;
+          rootCauseChain: string[];
+          sampleTraceId: string;
+          code?: string;
+          fix?: string;
+          docs?: string;
+          retryable?: boolean;
+          repro?: string;
+          reproStub?: ReproStub;
+        }
       >();
       let selfMs = 0;
       let dbMs = 0;
@@ -1228,15 +1251,31 @@ export function observe(serviceOrOptions?: string | ObserveOptions): ObserveHand
                   }
                 }
               }
-              const method = typeof attrs['http.request.method'] === 'string' ? attrs['http.request.method'] : 'GET';
+              const method = typeof attrs['http.request.method'] === 'string' ? attrs['http.request.method'].toUpperCase() : 'GET';
               const route = typeof attrs['http.route'] === 'string' ? attrs['http.route'] : (t.rootSpanName ?? s.name);
+              const replayability: ReplayabilityLevel = 'metadata-only';
+              const code = typeof attrs['nextrush.error.code'] === 'string' ? attrs['nextrush.error.code'] : undefined;
+              const fix = typeof attrs['nextrush.error.fix'] === 'string' ? attrs['nextrush.error.fix'] : undefined;
+              const docs = typeof attrs['nextrush.error.docs'] === 'string' ? attrs['nextrush.error.docs'] : undefined;
+              const retryable = typeof attrs['nextrush.error.retryable'] === 'boolean' ? attrs['nextrush.error.retryable'] : undefined;
               grp = {
                 fingerprint: fp,
                 count: 0,
                 route,
                 rootCauseChain: chain,
                 sampleTraceId: t.traceId,
+                ...(code !== undefined ? { code } : {}),
+                ...(fix !== undefined ? { fix } : {}),
+                ...(docs !== undefined ? { docs } : {}),
+                ...(retryable !== undefined ? { retryable } : {}),
                 repro: `${method} ${route}`,
+                reproStub: {
+                  method,
+                  path: route,
+                  headerKeys: [],
+                  queryKeys: [],
+                  replayability,
+                },
               };
               errorGroupsMap.set(fp, grp);
             }

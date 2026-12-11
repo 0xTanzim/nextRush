@@ -1,0 +1,495 @@
+{
+  "name": "nextrush",
+  "version": "4.4.0",
+  "description": "Minimal, modular TypeScript HTTP framework for Node.js and other runtimes",
+  "homepage": "https://nextrush.dev",
+  "repository": "https://github.com/0xTanzim/nextRush",
+  "docs": {
+    "base_url": "https://nextrush.dev/docs",
+    "llm_txt": "https://nextrush.dev/llm.txt",
+    "llms_txt": "https://nextrush.dev/llms.txt",
+    "llms_full": "https://nextrush.dev/llms-full.txt",
+    "skills": "https://nextrush.dev/skills.json"
+  },
+  "errors": {
+    "schema": "nextrush.error.v1",
+    "catalog": "https://nextrush.dev/docs/errors",
+    "count": 41
+  },
+  "packages": [
+    {
+      "name": "@nextrush/adapter-bun",
+      "version": "1.2.2",
+      "responsibility": "Bun HTTP adapter for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/adapters/bun"
+    },
+    {
+      "name": "@nextrush/adapter-deno",
+      "version": "1.2.2",
+      "responsibility": "Deno HTTP adapter for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/adapters/deno"
+    },
+    {
+      "name": "@nextrush/adapter-edge",
+      "version": "1.1.3",
+      "responsibility": "Edge runtime adapter for NextRush (Cloudflare Workers, Vercel Edge, etc.)",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/adapters/edge"
+    },
+    {
+      "name": "@nextrush/adapter-nextjs",
+      "version": "1.2.1",
+      "responsibility": "Mount a NextRush app in a Next.js App Router route handler (Web-standard, App Router only, Next 14/15/16)",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/adapters/nextjs"
+    },
+    {
+      "name": "@nextrush/adapter-node",
+      "version": "4.4.0",
+      "responsibility": "Node.js HTTP adapter for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/adapters/node",
+      "public_api": [
+        "createNodeAdapter"
+      ]
+    },
+    {
+      "name": "@nextrush/adapter-serverless",
+      "version": "1.2.2",
+      "responsibility": "Serverless adapter for NextRush (AWS Lambda, API Gateway, GCF, Azure) via a generic, adapter-scoped EventMapper registry",
+      "entrypoints": [
+        ".",
+        "./prepare"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/adapters/serverless"
+    },
+    {
+      "name": "@nextrush/body-parser",
+      "version": "4.3.0",
+      "responsibility": "Body parsing middleware for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/body-parser"
+    },
+    {
+      "name": "@nextrush/class",
+      "version": "1.2.0",
+      "responsibility": "Class-based API for NextRush - decorators, DI, and controller registration",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/class",
+      "public_api": [
+        "Controller",
+        "Get",
+        "Post",
+        "Put",
+        "Delete",
+        "Patch",
+        "Body",
+        "Param",
+        "Query",
+        "Header",
+        "Ctx",
+        "UseGuard",
+        "Module",
+        "registerModule",
+        "registerControllers"
+      ]
+    },
+    {
+      "name": "@nextrush/cls",
+      "version": "1.0.2",
+      "responsibility": "Zero-bubbling AsyncLocalStorage ambient request context for NextRush (Node, Bun, Deno, Workers nodejs_compat)",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/cls",
+      "public_api": [
+        "createClsStore",
+        "clsMiddleware",
+        "ClsModule",
+        "CLS_STORE",
+        "createClsDecorator"
+      ]
+    },
+    {
+      "name": "@nextrush/compression",
+      "version": "3.1.1",
+      "responsibility": "High-performance response compression middleware for NextRush with Gzip, Brotli, and Deflate support",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/compression"
+    },
+    {
+      "name": "@nextrush/cookies",
+      "version": "1.0.2",
+      "responsibility": "Cookie parsing and serialization middleware for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/cookies"
+    },
+    {
+      "name": "@nextrush/core",
+      "version": "4.4.0",
+      "responsibility": "Core functionality for NextRush framework - Application, Context, Middleware",
+      "entrypoints": [
+        ".",
+        "./ax"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/core",
+      "public_api": [
+        "createApp",
+        "Application",
+        "compose",
+        "flattenMiddleware"
+      ]
+    },
+    {
+      "name": "@nextrush/cors",
+      "version": "4.2.0",
+      "responsibility": "CORS middleware for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/cors"
+    },
+    {
+      "name": "@nextrush/csrf",
+      "version": "1.3.0",
+      "responsibility": "CSRF protection middleware for NextRush — Signed Double-Submit Cookie pattern with HMAC-SHA256",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/csrf"
+    },
+    {
+      "name": "@nextrush/dev",
+      "version": "1.1.5",
+      "responsibility": "Development server and build tools for NextRush - multi-runtime support",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/dev"
+    },
+    {
+      "name": "@nextrush/di",
+      "version": "4.4.0",
+      "responsibility": "Lightweight dependency injection container for NextRush",
+      "entrypoints": [
+        ".",
+        "./ax"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/di",
+      "public_api": [
+        "container",
+        "createContainer",
+        "createToken",
+        "Service",
+        "Repository",
+        "inject"
+      ]
+    },
+    {
+      "name": "@nextrush/errors",
+      "version": "4.4.0",
+      "responsibility": "Standardized error handling for NextRush",
+      "entrypoints": [
+        ".",
+        "./catalog"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/errors",
+      "public_api": [
+        "HttpError",
+        "BadRequestError",
+        "NotFoundError",
+        "UnauthorizedError",
+        "ForbiddenError",
+        "ValidationError",
+        "errorHandler",
+        "notFoundHandler",
+        "createError"
+      ]
+    },
+    {
+      "name": "@nextrush/events",
+      "version": "1.0.2",
+      "responsibility": "Type-safe event emitter for NextRush - simple, fast, and async-ready",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/extensions/events"
+    },
+    {
+      "name": "@nextrush/express-bridge",
+      "version": "0.1.2",
+      "responsibility": "Opt-in Express/Connect middleware compatibility bridge for NextRush (Node-shaped raw HTTP only)",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/interop/express-bridge"
+    },
+    {
+      "name": "@nextrush/form-data",
+      "version": "1.0.2",
+      "responsibility": "Streaming multipart/form-data parser and file upload middleware for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/form-data"
+    },
+    {
+      "name": "@nextrush/health",
+      "version": "1.0.2",
+      "responsibility": "Liveness and readiness health check endpoints for NextRush, built for orchestrator probes (Kubernetes, PM2, systemd)",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/health"
+    },
+    {
+      "name": "@nextrush/helmet",
+      "version": "4.0.2",
+      "responsibility": "Security headers middleware for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/helmet"
+    },
+    {
+      "name": "@nextrush/logger",
+      "version": "2.0.1",
+      "responsibility": "Request logging middleware for NextRush - wraps @nextrush/log",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/logger"
+    },
+    {
+      "name": "@nextrush/openapi",
+      "version": "1.2.0",
+      "responsibility": "Zero-config OpenAPI 3.1 generation for NextRush — reads route metadata (validate() schemas + endpoint()) and serves /openapi.json + docs. The first renderer of the Route Metadata System.",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/openapi"
+    },
+    {
+      "name": "@nextrush/otel",
+      "version": "1.0.0",
+      "responsibility": "Zero-dependency hybrid OTLP Protobuf/JSON wire-codec, HTTP exporter transport, @opentelemetry/api bridge, and Deno native OTEL interop for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/otel"
+    },
+    {
+      "name": "@nextrush/profiler",
+      "version": "1.0.0",
+      "responsibility": "Multi-runtime CPU/heap profiler, memory leak watchdog, and guarded profile endpoint for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/profiler"
+    },
+    {
+      "name": "@nextrush/rate-limit",
+      "version": "1.0.2",
+      "responsibility": "Production-grade rate limiting middleware for NextRush with multiple algorithms",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/rate-limit"
+    },
+    {
+      "name": "@nextrush/request-id",
+      "version": "1.0.2",
+      "responsibility": "Request ID middleware for NextRush - generates unique identifiers for distributed tracing",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/request-id"
+    },
+    {
+      "name": "@nextrush/router",
+      "version": "4.4.0",
+      "responsibility": "High-performance segment trie router for NextRush",
+      "entrypoints": [
+        ".",
+        "./ax"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/router",
+      "public_api": [
+        "createRouter",
+        "Router"
+      ]
+    },
+    {
+      "name": "@nextrush/runtime",
+      "version": "4.4.0",
+      "responsibility": "Runtime detection and cross-runtime abstractions for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/runtime"
+    },
+    {
+      "name": "@nextrush/security",
+      "version": "1.0.2",
+      "responsibility": "Composite secure-by-default preset for NextRush — helmet + strict cookies + CSRF + rate limit in one call",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/security"
+    },
+    {
+      "name": "@nextrush/static",
+      "version": "1.0.3",
+      "responsibility": "High-performance static file serving middleware for NextRush",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/static"
+    },
+    {
+      "name": "@nextrush/stream",
+      "version": "1.2.0",
+      "responsibility": "Runtime-agnostic response streaming (text/SSE/NDJSON) for NextRush — built for AI/agentic apps",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/stream"
+    },
+    {
+      "name": "@nextrush/telemetry",
+      "version": "1.0.2",
+      "responsibility": "Zero-dependency, pure-Web L1 telemetry, low-cardinality metrics, W3C trace context, and timing middleware for NextRush",
+      "entrypoints": [
+        ".",
+        "./cls",
+        "./diagnostics",
+        "./worker"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/telemetry"
+    },
+    {
+      "name": "@nextrush/template",
+      "version": "1.0.2",
+      "responsibility": "Modern template engine for NextRush - Mustache-like syntax with helpers, partials, layouts, and streaming",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/template"
+    },
+    {
+      "name": "@nextrush/testing",
+      "version": "1.0.6",
+      "responsibility": "Testing utilities for NextRush - test module builder with DI isolation",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/testing"
+    },
+    {
+      "name": "@nextrush/types",
+      "version": "4.4.0",
+      "responsibility": "Shared TypeScript types for NextRush framework",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/types",
+      "public_api": [
+        "ContentType",
+        "HttpStatus",
+        "HTTP_METHODS"
+      ]
+    },
+    {
+      "name": "@nextrush/validation",
+      "version": "1.1.2",
+      "responsibility": "Standard Schema request validation middleware for NextRush — works with Zod, Valibot, ArkType, and any Standard Schema library",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/middleware/validation"
+    },
+    {
+      "name": "@nextrush/websocket",
+      "version": "1.0.2",
+      "responsibility": "WebSocket support for NextRush with rooms, broadcasting, and simple DX",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/extensions/websocket"
+    },
+    {
+      "name": "create-nextrush",
+      "version": "1.3.3",
+      "responsibility": "Create a new NextRush project with one command",
+      "entrypoints": [
+        "."
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/create-nextrush"
+    },
+    {
+      "name": "nextrush",
+      "version": "4.4.0",
+      "responsibility": "Minimal, modular, blazing fast Node.js framework",
+      "entrypoints": [
+        ".",
+        "./ax",
+        "./class",
+        "./cls",
+        "./nextjs",
+        "./observe"
+      ],
+      "source_url": "https://github.com/0xTanzim/nextRush/tree/main/packages/nextrush"
+    }
+  ],
+  "constraints": [
+    "Zero external runtime dependencies (zero-reflection DI; no reflect-metadata or tsyringe)",
+    "TypeScript strict mode — zero any usage",
+    "Node.js >= 24.0.0",
+    "Benchmark on target hardware before relying on throughput claims",
+    "Core under 3,000 LOC"
+  ],
+  "paradigms": [
+    "functional",
+    "class-based"
+  ],
+  "context_api": {
+    "input": [
+      "ctx.body",
+      "ctx.query",
+      "ctx.params",
+      "ctx.headers",
+      "ctx.method",
+      "ctx.path",
+      "ctx.state"
+    ],
+    "output": [
+      "ctx.json()",
+      "ctx.send()",
+      "ctx.html()",
+      "ctx.redirect()"
+    ],
+    "middleware": [
+      "ctx.next()"
+    ]
+  }
+}

@@ -10,12 +10,16 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./catalog": {
+      "types": "./dist/catalog.d.ts",
+      "import": "./dist/catalog.js"
     }
   },
   "files": [
     "dist",
-    "src",
-    "README.md"
+    "README.md",
+    "agent-manifest.json"
   ],
   "scripts": {
     "build": "tsdown",

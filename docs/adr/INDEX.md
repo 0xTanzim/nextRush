@@ -11,10 +11,10 @@ where the record lives for browsing. Repository references and GitHub links use 
 - Every ADR declares exactly one `Primary group` in its metadata, lives in the matching `docs/adr/<group>/` folder, and appears once under that heading here. Optional secondary tags may help search across domains, but never create a second index entry or a second folder.
 - Each decision appears once, under its primary group. Cross-domain relationships belong in the ADR `Related` field; do not duplicate rows across groups.
 - Never renumber or delete an accepted ADR. A changed decision gets a new ADR that supersedes the old one; the old file stays for history.
-- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0042**; concurrent changes may reserve it first.
+- Before reserving a new ID, re-read this index on the target branch. The next expected ID in the current snapshot is **ADR-0043**; concurrent changes may reserve it first.
 - The ADR file is the source of truth for status. If the index and an ADR disagree, fix the index — never edit an accepted ADR's meaning to match the index.
 
-**Current catalogue:** 41 ADRs · 13 registered groups (11 with records) · IDs remain global.
+**Current catalogue:** 42 ADRs · 13 registered groups (11 with records) · IDs remain global.
 
 **Writing a new ADR?** Copy [`TEMPLATE.md`](TEMPLATE.md) — the vNext format (metadata table with a
 required `Primary group`, numbered sections, adoption progress, compliance/enforcement). The RFC
@@ -32,7 +32,7 @@ single domain can reasonably own it; it is not a general-purpose miscellaneous b
 | `class-runtime` | Decorators, class runtime, application graph, reflection, lifecycle and class-based execution | 4 |
 | `request-data` | Request paths, context data, cookies, sessions, body parsing and request-scoped data structures | 6 |
 | `runtime-adapters` | Runtime/platform adapters, transport, serverless, request execution, adapter parity and runtime hot paths | 19 |
-| `framework-composition` | Extension model, framework composition and functional/class installation boundaries | 2 |
+| `framework-composition` | Extension model, framework composition and functional/class installation boundaries | 3 |
 | `package-governance` | Package tiers, public-surface policy, export boundaries and package lifecycle/deprecation policy | 1 |
 | `scaffolding` | Project generation, scaffolder contracts, generated environment and package-version resolution | 3 |
 | `dev-tooling` | Developer CLI and framework development tooling | 2 |
@@ -138,6 +138,7 @@ The following sections mirror the folder layout. Each ADR file lives in its grou
 | --- | --- | --- | --- |
 | [ADR-0002](framework-composition/ADR-0002-extension-model.md) | Extension Model (`Plugin` → `Extension`) | Accepted · Shipped | `docs/RFC/class-runtime/005-plugin-system.md` |
 | [ADR-0009](framework-composition/ADR-0009-framework-composition-and-functional-install-boundary.md) | `framework-composition` capability & functional/class install boundary via optional peers | Accepted · Shipped | `docs/RFC/framework-composition/020-framework-composition-integrity.md` |
+| [ADR-0042](framework-composition/ADR-0042-package-native-ax-architecture.md) | Package-native AX architecture, brand-matched leaf diagnostics, and split-core `./ax` subpaths | Accepted | `docs/RFC/framework-composition/057-ax-first-platform.md` |
 
 ## `package-governance`
 

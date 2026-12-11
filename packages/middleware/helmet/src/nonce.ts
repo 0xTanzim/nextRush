@@ -1,3 +1,4 @@
+import { HelmetError } from './errors.js';
 import { isValidNonce } from './validation.js';
 
 const DEFAULT_NONCE_LENGTH = 16;
@@ -8,7 +9,12 @@ function toBase64(bytes: Uint8Array): string {
     return nativeToBase64.call(bytes);
   }
   if (typeof globalThis.btoa === 'function') {
-    return btoa(String.fromCharCode(...bytes));
+    const CHUNK = 8192;
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(binary);
   }
   if (typeof Buffer !== 'undefined') {
     return Buffer.from(bytes).toString('base64');
@@ -28,8 +34,11 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 export function generateNonce(length: number = DEFAULT_NONCE_LENGTH): string {
-  if (!Number.isFinite(length) || length < 1) {
-    throw new Error('[@nextrush/helmet] Nonce length must be a positive integer.');
+  if (!Number.isInteger(length) || length < 1) {
+    throw new HelmetError(
+      'HELMET_INVALID_NONCE_LENGTH',
+      '[@nextrush/helmet] Nonce length must be a positive integer.'
+    );
   }
   const bytes = new Uint8Array(length);
   crypto.getRandomValues(bytes);
@@ -47,6 +56,12 @@ export function extractNonce(cspNonce: string): string | null {
 }
 
 export function createNonceProvider(length: number = DEFAULT_NONCE_LENGTH): () => string {
+  if (!Number.isInteger(length) || length < 1) {
+    throw new HelmetError(
+      'HELMET_INVALID_NONCE_LENGTH',
+      '[@nextrush/helmet] Nonce length must be a positive integer.'
+    );
+  }
   if (length < 16) {
     console.warn(
       `[@nextrush/helmet] Nonce length ${length} is less than recommended minimum (16 bytes).`
@@ -66,9 +81,28 @@ export function validateNonce(nonce: string): string | null {
   return raw;
 }
 
+function hasUnsafeHtmlNonceChar(nonce: string): boolean {
+  for (let i = 0; i < nonce.length; i++) {
+    const code = nonce.charCodeAt(i);
+    if (
+      code <= 0x20 ||
+      code === 0x7f ||
+      code === 0x22 ||
+      code === 0x27 ||
+      code === 0x3c ||
+      code === 0x3e ||
+      code === 0x5c
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function createNoncedScript(nonce: string, content: string): string {
-  if (/["<>]/.test(nonce)) {
-    throw new Error(
+  if (hasUnsafeHtmlNonceChar(nonce)) {
+    throw new HelmetError(
+      'HELMET_UNSAFE_NONCE',
       '[@nextrush/helmet] Nonce contains unsafe characters for HTML attribute embedding.'
     );
   }
@@ -77,8 +111,9 @@ export function createNoncedScript(nonce: string, content: string): string {
 }
 
 export function createNoncedStyle(nonce: string, content: string): string {
-  if (/["<>]/.test(nonce)) {
-    throw new Error(
+  if (hasUnsafeHtmlNonceChar(nonce)) {
+    throw new HelmetError(
+      'HELMET_UNSAFE_NONCE',
       '[@nextrush/helmet] Nonce contains unsafe characters for HTML attribute embedding.'
     );
   }

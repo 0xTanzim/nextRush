@@ -1,6 +1,7 @@
-import { ValidationError, type ValidationIssue } from '@nextrush/errors';
+import { NextRushError, toError, ValidationError, type ValidationIssue } from '@nextrush/errors';
 import {
   BODY_READER,
+  MIDDLEWARE_META,
   ROUTE_METADATA,
   type BodyReaderCarrier,
   type Context,
@@ -30,7 +31,7 @@ function toRejectedValidation(err: unknown, errorStatus: number): Promise<never>
         : new ValidationError(err.issues, 'Validation failed', errorStatus)
     );
   }
-  return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+  return Promise.reject(toError(err));
 }
 
 export function validate(
@@ -177,7 +178,7 @@ export function validate(
           issues = appendIssues(issues, err.issues);
           anyFailed = true;
         } else {
-          return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+          return Promise.reject(toError(err));
         }
       }
     }
@@ -203,6 +204,12 @@ export function validate(
   Object.defineProperty(middleware, ROUTE_METADATA, {
     value: { request: schemas } satisfies MetadataContribution,
     enumerable: false,
+  });
+
+  Object.defineProperty(middleware, MIDDLEWARE_META, {
+    value: { name: 'validate', category: 'validation' },
+    enumerable: false,
+    configurable: true,
   });
 
   return middleware;
@@ -272,10 +279,14 @@ async function continueValidationAsync(
   if (i === -1) {
     bodyValue = await pending;
     if (bodyValue === undefined && hasUnparsedBody(ctx)) {
-      throw new Error(
+      throw new NextRushError(
         'validate(): the request has a body but ctx.readBody() resolved to undefined. ' +
           'A body schema requires a body parser — install one before this middleware, ' +
-          "e.g. `app.use(bodyParser())` from '@nextrush/body-parser'."
+          "e.g. `app.use(bodyParser())` from '@nextrush/body-parser'.",
+        {
+          code: 'VALIDATION_BODY_PARSER_REQUIRED',
+          status: 500,
+        }
       );
     }
     i = 0;
@@ -360,6 +371,7 @@ export const validated: ValidatedAccessor = Object.assign(
 
 function assertValidErrorStatus(errorStatus: number): void {
   if (!Number.isInteger(errorStatus) || errorStatus < 400 || errorStatus > 499) {
+    // ax-allow: web-spec
     throw new RangeError(
       `validate(): errorStatus must be an integer between 400 and 499 ` +
         `(a validation failure is a client error, never a success or a server fault). ` +
@@ -384,6 +396,7 @@ const VALID_TARGETS: readonly string[] = ['body', 'query', 'params'];
 function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchemas {
   const candidate: unknown = arg;
   if (candidate === null || typeof candidate !== 'object') {
+    // ax-allow: web-spec
     throw new TypeError(
       'validate(): expected a Standard Schema or a { body, query, params } schema map. ' +
         `Received: ${describe(candidate)}.`
@@ -396,6 +409,7 @@ function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchema
   const keys = Object.keys(record);
   const unknown = keys.filter((key) => !VALID_TARGETS.includes(key));
   if (unknown.length > 0) {
+    // ax-allow: web-spec
     throw new TypeError(
       `validate(): unknown schema target${unknown.length > 1 ? 's' : ''} ` +
         `${unknown.map((k) => `"${k}"`).join(', ')}. ` +
@@ -408,6 +422,7 @@ function normalizeSchemas(arg: StandardSchemaV1 | RequestSchemas): RequestSchema
     const schema = record[key];
     if (schema === undefined) continue;
     if (schema === null || typeof schema !== 'object' || !('~standard' in schema)) {
+      // ax-allow: web-spec
       throw new TypeError(
         `validate(): the "${key}" target is not a Standard Schema ` +
           `(it must have a "~standard" property). Received: ${describe(schema)}.`

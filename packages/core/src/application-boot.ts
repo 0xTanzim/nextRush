@@ -1,3 +1,4 @@
+import { NextRushError } from '@nextrush/errors';
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
 import type {
   Container,
@@ -29,13 +30,15 @@ export interface ApplicationBootTarget extends ExtensionHost {
   readonly container?: Container;
   readonly isProduction: boolean;
   readonly middlewareStack: Middleware[];
+  readonly _mwLedger: import('@nextrush/types').MiddlewareIdentity[];
+  readonly _mountLedger: import('./ax-ledger').ApplicationMountRecord[];
   readonly securityAudits: SecurityAuditCheck[];
   readonly extensions: Extension<unknown>[];
   readonly extensionNames: Set<string>;
   readonly teardownUnits: TeardownUnit[];
   readonly decorations: Set<string>;
   _flags: number;
-  _stackBaseline: number;
+  _bootBaselines?: number[];
   _lifecycleEpoch: number;
   _rootRoutesMiddleware: Middleware | undefined;
   _readyPromise: Promise<unknown> | null;
@@ -50,15 +53,18 @@ export function applyApplicationDecoration(
   value: unknown
 ): void {
   if (target.decorations.has(name)) {
-    throw new Error(`Decoration "${name}" already exists on the application`);
+    throw new NextRushError(`Decoration "${name}" already exists on the application`, {
+      code: 'DECORATION_ALREADY_EXISTS',
+    });
   }
   if (name in target) {
-    throw new Error(`Decoration "${name}" collides with an existing Application member`);
+    throw new NextRushError(`Decoration "${name}" collides with an existing Application member`, {
+      code: 'DECORATION_COLLISION',
+    });
   }
   Object.defineProperty(target, name, {
     value,
     enumerable: true,
-    writable: false,
     configurable: true,
   });
   target.decorations.add(name);
@@ -67,13 +73,14 @@ export function applyApplicationDecoration(
 function runSecurityAudits(target: ApplicationBootTarget): void {
   for (const audit of target.securityAudits) {
     const verdict = audit();
-    if (verdict.level === 'ok') {
-      continue;
-    }
     if (verdict.level === 'throw') {
-      throw new Error(`[security-boundaries] ${verdict.message}`);
+      throw new NextRushError(`[security-boundaries] ${verdict.message}`, {
+        code: 'SECURITY_BOUNDARY_VIOLATION',
+      });
     }
-    target.logger.warn(`[security-boundaries] ${verdict.message}`);
+    if (verdict.level === 'warn') {
+      target.logger.warn(`[security-boundaries] ${verdict.message}`);
+    }
   }
 }
 
@@ -96,19 +103,55 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   target._flags |= FLAG_READY;
 }
 
-function rollbackFailedBoot(
+function bootStacks(target: ApplicationBootTarget): readonly { length: number }[] {
+  return [
+    target.middlewareStack,
+    target._mwLedger,
+    target._mountLedger,
+    target.securityAudits,
+    target.teardownUnits,
+  ];
+}
+
+function saveBootBaselines(target: ApplicationBootTarget): void {
+  target._bootBaselines = bootStacks(target).map((s) => s.length);
+}
+
+function resetBootStacks(target: ApplicationBootTarget): void {
+  const b = target._bootBaselines;
+  if (!b) return;
+  bootStacks(target).forEach((s, i) => {
+    const n = b[i] ?? s.length;
+    if (s.length > n) s.length = n;
+  });
+  target._bootBaselines = undefined;
+}
+
+async function rollbackFailedBoot(
   target: ApplicationBootTarget,
   addedDecorations: readonly string[],
-  initialStackLength: number
-): void {
+  booted: readonly Extension<unknown>[],
+  resetState: boolean,
+): Promise<void> {
+  const start = resetState ? 0 : booted.length - 1;
+  for (let i = booted.length - 1; i >= start; i--) {
+    const ext = booted[i];
+    if (ext?.destroy) {
+      try {
+        await ext.destroy();
+      } catch (err) {
+        target.logger.error('Rollback teardown failed:', err);
+      }
+    }
+  }
+  if (!resetState) return;
   for (const name of addedDecorations) {
     Reflect.deleteProperty(target, name);
     target.decorations.delete(name);
   }
-  target.middlewareStack.length = initialStackLength;
+  resetBootStacks(target);
   target._flags &= ~(FLAG_ROUTER_MOUNTED | FLAG_READY);
   dropRootIfUnmounted(target);
-  target._stackBaseline = -1;
 }
 
 function dropRootIfUnmounted(target: ApplicationBootTarget): void {
@@ -122,12 +165,12 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
   target: TApp
 ): Promise<TApp> {
   const addedDecorations: string[] = [];
-  const initialStackLength = target.middlewareStack.length;
+  const booted: Extension<unknown>[] = [];
   const epoch = target._lifecycleEpoch;
-  target._stackBaseline = initialStackLength;
+  saveBootBaselines(target);
 
   try {
-    validateExtensionNeedsExist(target.extensions);
+    validateExtensionNeedsExist(target.extensions, target.extensionNames);
 
     const setupDone = new Set<string>();
 
@@ -135,8 +178,11 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
       if (extension.needs) {
         for (const dep of extension.needs) {
           if (!setupDone.has(dep)) {
-            throw new Error(
-              `Extension "${extension.name}" needs "${dep}", but "${dep}" was not registered before it.`
+            throw new NextRushError(
+              `Extension "${extension.name}" needs "${dep}", but "${dep}" was not registered before it.`,
+              {
+                code: 'EXTENSION_ORDER_VIOLATION',
+              }
             );
           }
         }
@@ -155,8 +201,11 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
       };
 
       await extension.setup(ctx);
+      booted.push(extension);
       if (target._lifecycleEpoch !== epoch) {
-        throw new Error(`Application was closed while extension "${extension.name}" was booting`);
+        throw new NextRushError(`Application was closed while extension "${extension.name}" was booting`, {
+          code: 'APP_CLOSED_DURING_BOOT',
+        });
       }
       setupDone.add(extension.name);
     }
@@ -164,8 +213,9 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
     finalizeApplicationBoot(target);
     return target;
   } catch (err: unknown) {
-    if (target._lifecycleEpoch === epoch || target._stackBaseline < 0) {
-      rollbackFailedBoot(target, addedDecorations, initialStackLength);
+    const resetState = target._lifecycleEpoch === epoch || target._bootBaselines === undefined;
+    if (resetState || booted.length > 0) {
+      await rollbackFailedBoot(target, addedDecorations, booted, resetState);
     }
     throw err;
   }
@@ -174,23 +224,13 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
 let cachedCoreStreams: WebStreamRunners | undefined;
 let loadingCoreStreams: Promise<WebStreamRunners> | undefined;
 
-const loadCoreStreams = (): WebStreamRunners | Promise<WebStreamRunners> => {
-  if (cachedCoreStreams !== undefined) return cachedCoreStreams;
-  if (loadingCoreStreams !== undefined) return loadingCoreStreams;
-  loadingCoreStreams = import('@nextrush/stream').then((m) => {
-    cachedCoreStreams = {
-      runTextStream: m.runTextStream,
-      runSSEStream: m.runSSEStream,
-      runNDJSONStream: m.runNDJSONStream,
-    };
-    return cachedCoreStreams;
-  });
-  return loadingCoreStreams;
-};
+const loadCoreStreams = (): WebStreamRunners | Promise<WebStreamRunners> =>
+  cachedCoreStreams ??
+  (loadingCoreStreams ??= import('@nextrush/stream').then((m) => (cachedCoreStreams = m)));
 
 export function getOrCreateFetchRunner(target: ApplicationBootTarget): UniversalFetchHandler {
   if ((target._flags & FLAG_READY) === 0 && target.extensions.length === 0) {
-    target._stackBaseline = target.middlewareStack.length;
+    saveBootBaselines(target);
     finalizeApplicationBoot(target);
     target._flags |= FLAG_RUNNING;
   }
@@ -215,11 +255,10 @@ export async function runApplicationShutdown(
     target.logger.warn('close() called before ready(): destroying unbooted extensions');
   }
 
-  const timeoutMs = options?.timeout;
   const units = [...target.teardownUnits].reverse();
 
   const errors = (
-    await Promise.all(units.map((unit) => runTeardownUnit(unit, timeoutMs)))
+    await Promise.all(units.map((unit) => runTeardownUnit(unit, options?.timeout)))
   ).filter((e): e is Error => e !== null);
 
   for (const error of errors) {
@@ -233,18 +272,12 @@ export async function runApplicationShutdown(
   target.extensions.length = 0;
   target.extensionNames.clear();
   target.teardownUnits.length = 0;
-  target._flags &= ~(FLAG_READY | FLAG_DRAINING);
+  target._flags &= ~(FLAG_READY | FLAG_DRAINING | FLAG_ROUTER_MOUNTED);
   target._readyPromise = null;
   target._closePromise = null;
   target._fetchRunner = undefined;
 
-  if (target._stackBaseline >= 0) {
-    if (target.middlewareStack.length > target._stackBaseline) {
-      target.middlewareStack.length = target._stackBaseline;
-    }
-    target._stackBaseline = -1;
-  }
-  target._flags &= ~FLAG_ROUTER_MOUNTED;
+  resetBootStacks(target);
   dropRootIfUnmounted(target);
 
   return errors;

@@ -290,6 +290,14 @@ The sealed public surface (ADR-0005). Advanced trie internals are exported for t
 | `getRoutes` | `() => readonly RouteDefinition[]` | Introspection registry (doc/OpenAPI generation) — never read on the request path. |
 | `reset` | `() => void` | Clear all routes, middleware, and caches; makes the router reusable (tests, hot reload). |
 
+### `@nextrush/router/ax` (Tree-Shakeable Introspection Subpath)
+
+Import from `@nextrush/router/ax` for standalone agent/developer inspection without `@nextrush/dev` or `nextrush`:
+
+- `inspectRouter(router)` — returns `nextrush.router.ax.v1` with cold mount/group hierarchy, `ROUTE_METADATA`, and middleware identities.
+- `explainRoute(router, method, path)` — returns `nextrush.explain.v1` explaining 200 matches, `METHOD_NOT_ALLOWED`, `CASE_MISMATCH`, `DOUBLE_PREFIX_SUSPECT`, and `PREFIX_NOT_MOUNTED`.
+- `doctorRouter(router)` — returns `nextrush.doctor.v1` checking empty routers, wildcard route shadowing, and untagged middleware.
+
 ## Options
 
 ```ts

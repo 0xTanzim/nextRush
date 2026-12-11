@@ -7,11 +7,13 @@ import {
   UNSAFE_CSP_VALUES,
   VALID_CSP_DIRECTIVES,
 } from './constants.js';
+import { HelmetError } from './errors.js';
 import type { CspDirectiveName, StrictTransportSecurityOptions } from './types.js';
 
 export function sanitizeHeaderValue(value: string): string {
   if (/[\x00-\x1f\x7f]/.test(value)) {
-    throw new Error(
+    throw new HelmetError(
+      'HELMET_INVALID_HEADER_VALUE',
       `[@nextrush/helmet] Security Error: Header value contains control characters. ` +
         `This could allow HTTP response splitting attacks.`
     );
@@ -28,7 +30,8 @@ export function sanitizeCspValue(value: string): string {
   const trimmed = value.trim();
 
   if (!isCspValueSafe(trimmed)) {
-    throw new Error(
+    throw new HelmetError(
+      'HELMET_INVALID_CSP_VALUE',
       `[@nextrush/helmet] Security Error: CSP value "${trimmed}" contains ` +
         `forbidden characters (semicolons or newlines).`
     );

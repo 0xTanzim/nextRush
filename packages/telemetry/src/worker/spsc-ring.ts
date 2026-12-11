@@ -70,6 +70,7 @@ export class SpscRingBuffer {
   constructor(options: SpscRingOptions = {}) {
     const capacityBytes = options.capacityBytes ?? DEFAULT_SPSC_RING_BYTES;
     if (!isPowerOfTwo(capacityBytes) || capacityBytes > 0x2000_0000) {
+      // ax-allow: web-spec
       throw new RangeError(
         `SpscRingBuffer capacityBytes must be a power of 2 between 64 and 512 MiB, got ${String(capacityBytes)}`,
       );
@@ -77,6 +78,7 @@ export class SpscRingBuffer {
 
     const rawPadding: number = options.paddingBytes ?? 64;
     if (rawPadding !== 0 && rawPadding !== 64 && rawPadding !== 128) {
+      // ax-allow: web-spec
       throw new RangeError(
         `SpscRingBuffer paddingBytes must be 0, 64, or 128, got ${String(rawPadding)}`,
       );
@@ -106,6 +108,7 @@ export class SpscRingBuffer {
     const requiredBytes = this.headerBytes + capacityBytes;
     if (options.buffer) {
       if (options.buffer.byteLength < requiredBytes) {
+        // ax-allow: web-spec
         throw new RangeError(
           `SpscRingBuffer SharedArrayBuffer too small: need ${String(requiredBytes)} bytes, got ${String(options.buffer.byteLength)}`,
         );

@@ -1,3 +1,5 @@
+import { OtelError } from '../errors';
+
 const DEFAULT_INITIAL_SLAB_BYTES = 16_384;
 const DEFAULT_MAX_SLAB_BYTES = 4_194_304;
 const DEFAULT_MAX_DEPTH = 32;
@@ -63,6 +65,7 @@ export class ProtoWriter {
     const needed = this.pos + extra;
     if (needed <= this.buf.length) return;
     if (needed > this.maxBytes) {
+      // ax-allow: web-spec
       throw new RangeError(
         `ProtoWriter slab limit exceeded: needed ${String(needed)} bytes, max ${String(this.maxBytes)}`,
       );
@@ -303,6 +306,7 @@ export class ProtoWriter {
 
   beginMessage(fieldNumber: number): void {
     if (this.depth >= this.maxDepth) {
+      // ax-allow: web-spec
       throw new RangeError(`ProtoWriter max message depth ${String(this.maxDepth)} exceeded`);
     }
     this.writeTag(fieldNumber, WIRE_LEN);
@@ -313,7 +317,10 @@ export class ProtoWriter {
 
   endMessage(): void {
     if (this.depth <= 0) {
-      throw new Error('ProtoWriter endMessage() called without matching beginMessage()');
+      throw new OtelError(
+        'OTEL_PROTO_WRITER_UNMATCHED_END',
+        'ProtoWriter endMessage() called without matching beginMessage()',
+      );
     }
     const lenPos = this.depthStack[--this.depth] ?? 0;
     const bodyStart = lenPos + 1;

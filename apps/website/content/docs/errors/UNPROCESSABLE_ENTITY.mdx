@@ -1,0 +1,41 @@
+---
+title: "UNPROCESSABLE_ENTITY"
+type: reference
+difficulty: beginner
+time: 2 min
+version: ">=4.0"
+runtimes: [node, bun, deno]
+description: "HTTP 422 Unprocessable Entity. The payload is well-formed but semantically invalid; correct the values named in the response."
+keywords: ["UNPROCESSABLE_ENTITY", "422", "Unprocessable Entity"]
+aliases: []
+lifecycle: stable
+---
+
+**Status:** 422 Unprocessable Entity
+
+## Fix
+
+The payload is well-formed but semantically invalid; correct the values named in the response.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('UNPROCESSABLE_ENTITY')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "UNPROCESSABLE_ENTITY",
+  "message": "<human-readable message>",
+  "status": 422,
+  "fix": "The payload is well-formed but semantically invalid; correct the values named in the response.",
+  "docs": "https://nextrush.dev/docs/errors/UNPROCESSABLE_ENTITY"
+}
+```

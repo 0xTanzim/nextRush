@@ -1,4 +1,5 @@
 import { extname, join } from 'node:path';
+import { TemplateError } from '../errors';
 import type {
     AdapterConfig,
     AdapterRenderOptions,
@@ -37,7 +38,8 @@ async function loadEjs(): Promise<EjsModule> {
     ejsModule = await import('ejs') as unknown as EjsModule;
     return ejsModule;
   } catch {
-    throw new Error(
+    throw new TemplateError(
+      'TEMPLATE_ADAPTER_NOT_INSTALLED',
       'EJS is not installed. Please install it with: npm install ejs'
     );
   }
@@ -46,7 +48,8 @@ async function loadEjs(): Promise<EjsModule> {
 export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
   const root = config.root ?? DEFAULT_ROOT;
   const ext = config.ext ?? DEFAULT_EXT;
-  const cacheEnabled = config.cache ?? process.env.NODE_ENV === 'production';
+  const cacheEnabled =
+    config.cache ?? (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
 
   const compiledCache = new Map<string, (data?: object) => string>();
 
@@ -81,7 +84,10 @@ export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
 
     render(source: string, data: TemplateData = {}, _options: AdapterRenderOptions = {}): string {
       if (!ejsModule) {
-        throw new Error('EJS not loaded. Call renderAsync first or ensure EJS is loaded.');
+        throw new TemplateError(
+          'TEMPLATE_ADAPTER_NOT_LOADED',
+          'EJS not loaded. Call renderAsync first or ensure EJS is loaded.'
+        );
       }
       return ejsModule.render(source, data, ejsOptions);
     },

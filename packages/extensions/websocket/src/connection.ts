@@ -26,6 +26,7 @@ function getObserveHandle(): ObserveTraceHandle | undefined {
       return handle as ObserveTraceHandle;
     }
   } catch {
+    return undefined;
   }
   return undefined;
 }

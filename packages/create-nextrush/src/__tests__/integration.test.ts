@@ -101,7 +101,7 @@ describe('integration: file writing', () => {
     expect(existsSync(join(testDir, 'src/modules/hello/hello.controller.ts'))).toBe(true);
     expect(existsSync(join(testDir, 'src/modules/hello/hello.service.ts'))).toBe(true);
     expect(existsSync(join(testDir, 'src/routes/health.ts'))).toBe(true);
-    expect(existsSync(join(testDir, 'src/middleware/error-handler.ts'))).toBe(true);
+    expect(existsSync(join(testDir, 'src/middleware/error-handler.ts'))).toBe(false);
   });
 
   it('file content matches generated content', () => {

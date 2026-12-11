@@ -1,0 +1,25 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/adapter-deno",
+  "version": "1.2.2",
+  "description": "Deno HTTP adapter for NextRush",
+  "source": "packages/adapters/deno",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/core": "workspace:^",
+    "@nextrush/errors": "workspace:^",
+    "@nextrush/runtime": "workspace:^",
+    "@nextrush/stream": "workspace:^",
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

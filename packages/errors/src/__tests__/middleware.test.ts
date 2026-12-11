@@ -72,6 +72,7 @@ describe('errorHandler', () => {
 
       expect(ctx.status).toBe(500);
       expect(ctx.json).toHaveBeenCalledWith({
+        schema: 'nextrush.error.v1',
         error: 'Internal Server Error',
         message: 'Internal Server Error',
         code: 'INTERNAL_ERROR',
@@ -402,6 +403,7 @@ describe('notFoundHandler', () => {
 
     expect(ctx.status).toBe(404);
     expect(ctx.json).toHaveBeenCalledWith({
+      schema: 'nextrush.error.v1',
       error: 'NotFoundError',
       message: 'Not Found',
       code: 'NOT_FOUND',
@@ -500,5 +502,21 @@ describe('Integration scenarios', () => {
 
     const jsonCall = (ctx.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(jsonCall.details.issues).toHaveLength(2);
+  });
+
+  it('does not overwrite status or body when downstream throws after response is already committed', async () => {
+    const logger = vi.fn();
+    const errHandler = errorHandler({ logger });
+    const ctx = createMockContext();
+    ctx.status = 200;
+
+    await errHandler(ctx, async () => {
+      (ctx as { responded: boolean }).responded = true;
+      throw new Error('post-send failure');
+    });
+
+    expect(logger).toHaveBeenCalledTimes(1);
+    expect(ctx.status).toBe(200);
+    expect(ctx.json).not.toHaveBeenCalled();
   });
 });

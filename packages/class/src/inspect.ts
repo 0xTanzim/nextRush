@@ -82,10 +82,13 @@ export function buildApplicationInspection(
       checks.push(
         Object.freeze({
           id: 'NR_CHECK_SCOPE_BUBBLED',
+          code: 'NR_CHECK_SCOPE_BUBBLED',
           severity: 'warning' as const,
           target: p.token,
           message: `Singleton provider ${p.token} silently bubbled to "request" scope via ${p.bubbledFrom ?? 'a request-scoped dependency'}.`,
           fix: `Either pass { strictScopes: 'error' } to fail fast, or move ambient request state (traceId/tenantId) to @nextrush/cls to keep ${p.token} singleton.`,
+          retryable: false,
+          state: 'declared' as const,
         }),
       );
     }
@@ -93,10 +96,13 @@ export function buildApplicationInspection(
       checks.push(
         Object.freeze({
           id: 'NR_CHECK_UNUSED_PROVIDER',
+          code: 'NR_CHECK_UNUSED_PROVIDER',
           severity: 'info' as const,
           target: p.token,
           message: `Provider ${p.token} is registered but never injected by any controller, provider, or exported module.`,
           fix: `Remove ${p.token} from providers if unused, or export it from its module if consumed externally.`,
+          retryable: false,
+          state: 'declared' as const,
         }),
       );
     }
@@ -107,10 +113,13 @@ export function buildApplicationInspection(
       checks.push(
         Object.freeze({
           id: 'NR_CHECK_FULL_PLAN_FALLBACK',
+          code: 'NR_CHECK_FULL_PLAN_FALLBACK',
           severity: 'warning' as const,
           target: `${r.method} ${r.path}`,
           message: `Route ${r.method} ${r.path} fell back to the "full" slot allocation plan (${String(r.localSlotCount)} slots) because a dependency injects CONTAINER dynamically.`,
           fix: 'Replace dynamic CONTAINER.resolve() lookups with explicit static inject tokens so the compiler can select "tree" (0 slots) or "compact" plans.',
+          retryable: false,
+          state: 'declared' as const,
         }),
       );
     }
@@ -120,10 +129,13 @@ export function buildApplicationInspection(
     checks.push(
       Object.freeze({
         id: 'NR_CHECK_UNWIRED_LIFECYCLE',
+        code: 'NR_CHECK_UNWIRED_LIFECYCLE',
         severity: 'warning' as const,
         target: 'Application',
         message: 'One or more singletons implement OnInit/OnShutdown, but the target app does not expose extend() or onClose().',
         fix: 'Call await reg.init() before serving traffic and await reg.shutdown() during teardown, or pass a NextRush Application instance.',
+        retryable: false,
+        state: 'declared' as const,
       }),
     );
   }

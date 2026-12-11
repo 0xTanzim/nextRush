@@ -1,18 +1,13 @@
+import { NextRushError, toError } from '@nextrush/errors';
 import type { Extension, Logger, ProxyTrust } from '@nextrush/types';
 
+const noop = (): void => undefined;
+
 export const NOOP_LOGGER: Logger = {
-  error(..._args) {
-    void _args;
-  },
-  warn(..._args) {
-    void _args;
-  },
-  info(..._args) {
-    void _args;
-  },
-  debug(..._args) {
-    void _args;
-  },
+  error: noop,
+  warn: noop,
+  info: noop,
+  debug: noop,
 };
 
 export const FLAG_RUNNING = 1;
@@ -21,15 +16,17 @@ export const FLAG_ROUTER_MOUNTED = 4;
 export const FLAG_DRAINING = 8;
 export const FLAGS_FROZEN = FLAG_RUNNING | FLAG_READY;
 
-export function validateExtensionNeedsExist(extensions: readonly Extension<unknown>[]): void {
-  const allNames = new Set(extensions.map((e) => e.name));
+export function validateExtensionNeedsExist(
+  extensions: readonly Extension<unknown>[],
+  allNames: ReadonlySet<string>
+): void {
   for (const extension of extensions) {
     if (!extension.needs) continue;
     for (const dep of extension.needs) {
       if (!allNames.has(dep)) {
-        throw new Error(
-          `Extension "${extension.name}" needs "${dep}", but no extension named ` +
-            `"${dep}" was ever registered.`
+        throw new NextRushError(
+          `Extension "${extension.name}" needs "${dep}", but no extension named "${dep}" was ever registered.`,
+          { code: 'EXTENSION_MISSING_DEPENDENCY' }
         );
       }
     }
@@ -38,12 +35,20 @@ export function validateExtensionNeedsExist(extensions: readonly Extension<unkno
 
 export function validateProxyTrust(proxy: ProxyTrust): ProxyTrust {
   if ((proxy as unknown) === true) {
-    throw new Error(
-      "createApp({ proxy: true }) is invalid: use proxy: <hopCount> or proxy: ['<cidr>', ...]"
+    throw new NextRushError(
+      "createApp({ proxy: true }) is invalid: use proxy: <hopCount> or proxy: ['<cidr>', ...]",
+      {
+        code: 'INVALID_PROXY_TRUST',
+      }
     );
   }
   if (proxy === 0) {
-    throw new Error('createApp({ proxy: 0 }) trusts zero hops: use proxy: false or a positive hop count');
+    throw new NextRushError(
+      'createApp({ proxy: 0 }) trusts zero hops: use proxy: false or a positive hop count',
+      {
+        code: 'INVALID_PROXY_TRUST',
+      }
+    );
   }
   return proxy;
 }
@@ -78,7 +83,7 @@ export async function runTeardownUnit(unit: TeardownUnit, timeoutMs?: number): P
     .then(() => unit.run(unitOptions))
     .then(
       (): Error | null => null,
-      (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)))
+      (err: unknown): Error => toError(err)
     );
 
   if (timeoutMs === undefined) {

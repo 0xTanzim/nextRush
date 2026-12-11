@@ -1,0 +1,41 @@
+---
+title: "FORBIDDEN"
+type: reference
+difficulty: beginner
+time: 2 min
+version: ">=4.0"
+runtimes: [node, bun, deno]
+description: "HTTP 403 Forbidden. Use an identity that holds the permission this route requires; do not retry unchanged."
+keywords: ["FORBIDDEN", "403", "Forbidden"]
+aliases: []
+lifecycle: stable
+---
+
+**Status:** 403 Forbidden
+
+## Fix
+
+Use an identity that holds the permission this route requires; do not retry unchanged.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('FORBIDDEN')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "FORBIDDEN",
+  "message": "<human-readable message>",
+  "status": 403,
+  "fix": "Use an identity that holds the permission this route requires; do not retry unchanged.",
+  "docs": "https://nextrush.dev/docs/errors/FORBIDDEN"
+}
+```

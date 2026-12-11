@@ -1,4 +1,4 @@
-import { HttpError } from '@nextrush/errors';
+import { HttpError, NextRushError } from '@nextrush/errors';
 import {
   BODY_READER,
   DISPATCH_SETTLED_SYNC,
@@ -262,7 +262,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
           ? extraMetaSlots[slot - 2]
           : this._cold?.[11];
     if (meta === undefined) {
-      throw new Error('uninit');
+      throw new NextRushError('uninit', { code: 'WEB_CONTEXT_UNINITIALIZED', status: 500 });
     }
     return meta;
   }
@@ -574,6 +574,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
       res = build(data, staticKindInit(status, 0));
     } catch {
       serializeJson(data);
+      // ax-allow: web-spec
       throw new TypeError('Response JSON serialization failed');
     }
     this._resBody = res;

@@ -23,7 +23,7 @@ function decodeAndSanitize(raw: string, decode: boolean, sanitize: boolean): str
     try {
       value = decodeURIComponent(value);
     } catch {
-      // Retain raw value on malformed percent-encoding (legacy browser quirks).
+      value = raw;
     }
   }
   return sanitize ? sanitizeCookieValue(value) : value;

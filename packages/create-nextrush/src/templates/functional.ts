@@ -1,11 +1,11 @@
 import { MIDDLEWARE_IMPORTS, MIDDLEWARE_SETUP } from '../constants.js';
 import type { FileMap, ProjectOptions } from '../types.js';
-import { generateConfig, getRuntimeEntrypointImports } from './shared.js';
+import { generateConfig, getAppImports } from './shared.js';
 
 export function generateFunctional(options: ProjectOptions): FileMap {
   const files: FileMap = new Map();
 
-  files.set('src/index.ts', generateEntrypoint(options));
+  files.set('src/app.ts', generateApp(options));
   files.set('src/config/index.ts', generateConfig(options));
   files.set('src/lib/types.ts', generateTypes());
   files.set('src/middleware/logger.ts', generateLogger());
@@ -21,13 +21,13 @@ export function generateFunctional(options: ProjectOptions): FileMap {
   return files;
 }
 
-function generateEntrypoint(options: ProjectOptions): string {
+function generateApp(options: ProjectOptions): string {
   const middlewareImports = MIDDLEWARE_IMPORTS[options.middleware];
   const middlewareSetup = MIDDLEWARE_SETUP[options.middleware];
 
   const lines: string[] = [];
 
-  lines.push(...getRuntimeEntrypointImports(options.runtime, 'serve', ['errorHandler']));
+  lines.push(...getAppImports(['errorHandler']));
 
   if (middlewareImports) {
     lines.push(middlewareImports);
@@ -39,10 +39,12 @@ function generateEntrypoint(options: ProjectOptions): string {
   lines.push("import { todosRouter } from './routes/todos.routes.js';");
   lines.push('');
   lines.push('const router = createRouter();');
-  lines.push('const app = createApp({ router });');
+  lines.push('export const app = createApp({ router, env: config.nodeEnv });');
   lines.push('');
   lines.push('// Error handling (first middleware — catches all downstream errors)');
-  lines.push("app.use(errorHandler({ includeStack: config.nodeEnv !== 'production' }));");
+  lines.push(
+    "app.use(errorHandler({ includeStack: config.nodeEnv !== 'production', isProduction: config.nodeEnv === 'production' }));"
+  );
   lines.push('');
   lines.push('// Request logging');
   lines.push('app.use(logger());');
@@ -64,8 +66,6 @@ function generateEntrypoint(options: ProjectOptions): string {
   lines.push('');
   lines.push("app.route('/health', healthRouter);");
   lines.push("app.route('/todos', todosRouter);");
-  lines.push('');
-  lines.push('await serve(app, { port: config.port, host: config.host });');
   lines.push('');
 
   return lines.join('\n');

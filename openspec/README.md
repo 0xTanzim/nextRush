@@ -73,7 +73,7 @@ set actually grows.
 
 ## 2. Capability registry
 
-The registry currently contains **19 durable capabilities**. This is the ownership index for
+The registry currently contains **20 durable capabilities**. This is the ownership index for
 changes; it is not a target count or a reason to create more folders. For each change, select
 the closest existing owner based on the behavior being specified.
 
@@ -100,6 +100,7 @@ the closest existing owner based on the behavior being specified.
 | `security-boundaries` | The framework's cross-package security contract: fail-closed decisions on missing/malformed input, canonical-path-based path exemptions, the boot-time production security audit (proxy/CORS/static/cookie misconfiguration), the `security()` composite preset, fuzz-hardened parsers, cross-adapter header-write/proxy-trust conformance, and the documented `@nextrush/session` position. |
 | `dev-tooling` | The `@nextrush/dev` local-development lifecycle contract: the CLI (`dev`, `build`, `generate`, `codemod`), SWC-everywhere TypeScript compilation with guaranteed decorator-metadata emission (so DI works), cross-runtime process spawning and native-watcher auto-restart, the incremental build cache, type-declaration emission, the cross-runtime loader-resolution strategy, and the toolchain's diagnostics and verification bar. |
 | `ecosystem-interop` | Optional, opt-in adapters that wrap a stable external execution contract into NextRush `Middleware`, without reversing the dependency arrow into core, without claiming Edge portability, and with a test-backed compatibility registry. |
+| `agent-experience` | Package-native, CLI-independent Agent Experience (AX): per-package offline `agent-manifest.json`, optional tree-shakeable `./ax` subpaths (`@nextrush/router/ax`, `@nextrush/di/ax`, `@nextrush/core/ax`, `nextrush/ax`), `nextrush.model.v1` with split hashes and certainty states, `nextrush.error.v1` dual-channel diagnostics, single-engine tracing, and `nextrush.receipt.v1` verification receipts. |
 
 ### How to choose a capability
 

@@ -1,4 +1,5 @@
 /* eslint-disable nextrush/no-runtime-identity-capability -- dev CLI runtime-specific process spawning (node/bun/deno binaries); platform optimization */
+import { DevError, describeThrown } from '../errors.js';
 import { detectRuntime, type Runtime } from './detect.js';
 import { getCwd } from './fs.js';
 import { getSwcNodeRegisterPath, getNodeChildProcess } from './node-modules.js';
@@ -102,7 +103,7 @@ function spawnBun(
       });
     })
     .catch((error: unknown) => {
-      const err = error instanceof Error ? error : new Error(String(error));
+      const err = error instanceof Error ? error : new DevError('DEV_SPAWN_FAILED', describeThrown(error));
       errorCallbacks.forEach((cb) => {
         cb(err);
       });
@@ -163,7 +164,7 @@ function spawnDeno(
       });
     })
     .catch((error: unknown) => {
-      const err = error instanceof Error ? error : new Error(String(error));
+      const err = error instanceof Error ? error : new DevError('DEV_SPAWN_FAILED', describeThrown(error));
       errorCallbacks.forEach((cb) => {
         cb(err);
       });
@@ -187,8 +188,10 @@ const DEFAULT_DENO_PERMISSIONS = ['--allow-net', '--allow-read', '--allow-env'];
 export function validateDenoPermissions(permissions: string[]): void {
   for (const permission of permissions) {
     if (!permission.startsWith('--allow-') && !permission.startsWith('--deny-')) {
-      throw new Error(
-        `Invalid Deno permission "${permission}": must begin with "--allow-" or "--deny-".`
+      throw new DevError(
+        'DEV_INVALID_DENO_PERMISSION',
+        `Invalid Deno permission "${permission}": must begin with "--allow-" or "--deny-".`,
+        { status: 400 },
       );
     }
   }

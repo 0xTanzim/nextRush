@@ -1,3 +1,5 @@
+import { NEXTRUSH_ERROR_BRAND } from '@nextrush/types';
+
 export type TelemetryErrorCode =
   | 'TELEMETRY_ENDPOINT_UNPROTECTED'
   | 'TELEMETRY_UNSAFE_BAGGAGE'
@@ -25,7 +27,10 @@ export interface TelemetryErrorEnvelope {
 }
 
 export class TelemetryConfigError extends Error {
+  declare readonly [NEXTRUSH_ERROR_BRAND]: true;
   readonly schema = 'nextrush.error.v1' as const;
+  readonly status = 500;
+  readonly expose = false;
   readonly code: TelemetryErrorCode;
   readonly fix: string;
   readonly severity: 'error' | 'warn';
@@ -62,6 +67,42 @@ export class TelemetryConfigError extends Error {
     };
   }
 }
+
+Object.defineProperty(TelemetryConfigError.prototype, NEXTRUSH_ERROR_BRAND, { value: true });
+
+export class TelemetryError extends Error {
+  declare readonly [NEXTRUSH_ERROR_BRAND]: true;
+  readonly schema = 'nextrush.error.v1' as const;
+  readonly code: string;
+  readonly status: number;
+
+  constructor(
+    code: string,
+    message: string,
+    options?: { readonly status?: number; readonly cause?: unknown },
+  ) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
+    this.name = 'TelemetryError';
+    this.code = code;
+    this.status = options?.status ?? 500;
+  }
+
+  toJSON(): {
+    readonly schema: 'nextrush.error.v1';
+    readonly code: string;
+    readonly message: string;
+    readonly status: number;
+  } {
+    return {
+      schema: this.schema,
+      code: this.code,
+      message: this.message,
+      status: this.status,
+    };
+  }
+}
+
+Object.defineProperty(TelemetryError.prototype, NEXTRUSH_ERROR_BRAND, { value: true });
 
 export function isProductionEnvironment(explicitEnvironment?: string): boolean {
   if (explicitEnvironment !== undefined) {

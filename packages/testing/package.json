@@ -13,7 +13,8 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "agent-manifest.json"
   ],
   "scripts": {
     "build": "tsdown",

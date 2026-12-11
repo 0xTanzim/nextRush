@@ -1,6 +1,7 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { extname, normalize, resolve, sep } from 'node:path';
 import { compile } from '../compiler';
+import { TemplateError } from '../errors';
 import type { CompiledTemplate, RenderOptions } from '../template.types';
 import type {
   AdapterConfig,
@@ -21,11 +22,13 @@ const DEFAULT_EXT = '.html';
 const DEFAULT_ROOT = './views';
 
 const MAX_LAYOUT_DEPTH = 10;
+const MAX_FILE_CACHE_SIZE = 512;
 
 export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapter {
   const root = resolve(config.root ?? DEFAULT_ROOT);
   const ext = config.ext ?? DEFAULT_EXT;
-  const cacheEnabled = config.cache ?? process.env.NODE_ENV === 'production';
+  const cacheEnabled =
+    config.cache ?? (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
 
   const templateCache = new Map<string, CompiledTemplate>();
   const customHelpers: Record<string, (...args: unknown[]) => unknown> = {
@@ -36,7 +39,11 @@ export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapte
     const normalizedFilename = normalize(filename);
 
     if (normalizedFilename.includes('..')) {
-      throw new Error(`Path traversal detected: "${filename}" contains ".." segments`);
+      throw new TemplateError(
+        'TEMPLATE_PATH_TRAVERSAL',
+        `Path traversal detected: "${filename}" contains ".." segments`,
+        400
+      );
     }
 
     const hasExt = extname(normalizedFilename).length > 0;
@@ -44,12 +51,12 @@ export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapte
 
     const resolvedPath = resolve(root, fullFilename);
 
-    // Security: Ensure resolved path is within root directory
-    // Must start with root + separator, or be exactly the root directory
     const normalizedRoot = root.endsWith(sep) ? root : root + sep;
     if (!resolvedPath.startsWith(normalizedRoot) && resolvedPath !== root) {
-      throw new Error(
-        `Path traversal detected: "${filename}" resolves outside the views directory`
+      throw new TemplateError(
+        'TEMPLATE_PATH_TRAVERSAL',
+        `Path traversal detected: "${filename}" resolves outside the views directory`,
+        400
       );
     }
 
@@ -65,10 +72,24 @@ export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapte
       if (cached) return cached;
     }
 
-    const source = await readFile(filepath, 'utf8');
+    const [realRoot, realTarget] = await Promise.all([realpath(root), realpath(filepath)]);
+    const realRootPrefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
+    if (realTarget !== realRoot && !realTarget.startsWith(realRootPrefix)) {
+      throw new TemplateError(
+        'TEMPLATE_PATH_TRAVERSAL',
+        `Path traversal detected: "${filename}" resolves outside the views directory`,
+        400
+      );
+    }
+
+    const source = await readFile(realTarget, 'utf8');
     const compiled = compile(source, { helpers: customHelpers });
 
     if (cacheEnabled) {
+      if (templateCache.size >= MAX_FILE_CACHE_SIZE) {
+        const oldest = templateCache.keys().next().value;
+        if (oldest !== undefined) templateCache.delete(oldest);
+      }
       templateCache.set(cacheKey, compiled);
     }
 
@@ -81,11 +102,11 @@ export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapte
     data: TemplateData,
     depth: number = 0
   ): Promise<string> {
-    // Security: Prevent infinite layout recursion
     if (depth >= MAX_LAYOUT_DEPTH) {
-      throw new Error(
+      throw new TemplateError(
+        'TEMPLATE_MAX_DEPTH_EXCEEDED',
         `Maximum layout nesting depth (${MAX_LAYOUT_DEPTH}) exceeded. ` +
-        `Check for circular layout references involving "${layoutName}".`
+          `Check for circular layout references involving "${layoutName}".`
       );
     }
 

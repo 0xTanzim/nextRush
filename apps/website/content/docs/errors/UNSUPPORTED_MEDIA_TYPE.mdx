@@ -1,0 +1,41 @@
+---
+title: "UNSUPPORTED_MEDIA_TYPE"
+type: reference
+difficulty: beginner
+time: 2 min
+version: ">=4.0"
+runtimes: [node, bun, deno]
+description: "HTTP 415 Unsupported Media Type. Send a Content-Type the route accepts, such as application/json."
+keywords: ["UNSUPPORTED_MEDIA_TYPE", "415", "Unsupported Media Type"]
+aliases: []
+lifecycle: stable
+---
+
+**Status:** 415 Unsupported Media Type
+
+## Fix
+
+Send a Content-Type the route accepts, such as application/json.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('UNSUPPORTED_MEDIA_TYPE')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "UNSUPPORTED_MEDIA_TYPE",
+  "message": "<human-readable message>",
+  "status": 415,
+  "fix": "Send a Content-Type the route accepts, such as application/json.",
+  "docs": "https://nextrush.dev/docs/errors/UNSUPPORTED_MEDIA_TYPE"
+}
+```

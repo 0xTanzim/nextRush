@@ -9,6 +9,7 @@ import {
 } from '@nextrush/telemetry';
 import { otlpJsonCodec } from './codec/otlp-json';
 import { otlpProtobufCodec } from './codec/otlp-protobuf';
+import { OtelError } from './errors';
 import type {
   EncodedPayload,
   TelemetryCompressor,
@@ -30,6 +31,13 @@ import {
   createOtlpHttpTransport,
   isRetryableHttpStatus,
 } from './transport/otlp-http';
+
+function describeErrorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'string') return err;
+  if (typeof err === 'number' || typeof err === 'boolean' || typeof err === 'bigint') return String(err);
+  return 'Non-Error value thrown';
+}
 
 export type OtlpProtocol = 'auto' | 'http/protobuf' | 'http/json';
 export type CircuitBreakerState = 'closed' | 'open' | 'half-open';
@@ -292,7 +300,7 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
         contentType = encoded.contentType;
         wireBytes = await compressor.compress(encoded.bytes);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = describeErrorMessage(err);
         options.onExportError?.(err);
         failedBatches++;
         recordFailure(msg);
@@ -362,7 +370,7 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
         recordFailure(errMsg);
         return false;
       } catch (err) {
-        const errMsg = err instanceof Error ? err.message : String(err);
+        const errMsg = describeErrorMessage(err);
         options.onExportError?.(err);
         if (!isProbe && attempt < maxRetries) {
           const delay = computeBackoffDelayMs(attempt, baseRetryDelayMs, maxRetryDelayMs);
@@ -383,13 +391,13 @@ export function createOtelSink(options: OtelSinkOptions): OtelSink {
   function encodeLogsWithFallback(codec: TelemetryWireCodec, batch: ReturnType<typeof mapLogRecordsToBatchIR>): EncodedPayload {
     if (codec.encodeLogs) return codec.encodeLogs(batch);
     if (otlpJsonCodec.encodeLogs) return otlpJsonCodec.encodeLogs(batch);
-    throw new Error(`Codec ${codec.id} does not support encodeLogs`);
+    throw new OtelError('OTEL_CODEC_UNSUPPORTED', `Codec ${codec.id} does not support encodeLogs`);
   }
 
   function encodeProfilesWithFallback(codec: TelemetryWireCodec, batch: ProfileBatchIR): EncodedPayload {
     if (codec.encodeProfiles) return codec.encodeProfiles(batch);
     if (otlpJsonCodec.encodeProfiles) return otlpJsonCodec.encodeProfiles(batch);
-    throw new Error(`Codec ${codec.id} does not support encodeProfiles`);
+    throw new OtelError('OTEL_CODEC_UNSUPPORTED', `Codec ${codec.id} does not support encodeProfiles`);
   }
 
   async function drainQueues(timeoutMs: number): Promise<void> {

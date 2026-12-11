@@ -4,6 +4,7 @@
  * @packageDocumentation
  */
 
+import { MIDDLEWARE_META } from '@nextrush/types';
 import type { Context, Middleware } from '@nextrush/types';
 import type { CookieCapability, CookieOptions, ParsedCookies, SignedCookieCapability } from '@nextrush/types';
 import { UNINITIALIZED_SIGNED_COOKIES } from '@nextrush/runtime';
@@ -131,7 +132,7 @@ class RequestCookieStore implements CookieCapability, CookieContext {
 export function cookies(options: CookieMiddlewareOptions = {}): Middleware {
   const { decode, trustProxy = false } = options;
 
-  return function cookiesMiddleware(ctx: Context, next) {
+  const mw: Middleware = function cookiesMiddleware(ctx: Context, next) {
     const cookieContext = new RequestCookieStore(ctx, trustProxy, decode);
     if (decode !== undefined) {
       cookieContext._warmCustomDecode();
@@ -141,4 +142,9 @@ export function cookies(options: CookieMiddlewareOptions = {}): Middleware {
 
     return next();
   };
+  Object.defineProperty(mw, MIDDLEWARE_META, {
+    value: { name: 'cookies', category: 'parser' },
+    enumerable: false,
+  });
+  return mw;
 }

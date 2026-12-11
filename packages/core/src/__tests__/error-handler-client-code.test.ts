@@ -21,6 +21,7 @@ describe("the default error body carries the error's own code", () => {
     });
 
     expect(bodyFor(error)).toEqual({
+      schema: 'nextrush.error.v1',
       error: 'BodyParserError',
       message: 'Invalid JSON',
       code: 'INVALID_JSON',
@@ -43,13 +44,14 @@ describe("the default error body carries the error's own code", () => {
     expect(bodyFor(notFound).code).toBe('NOT_FOUND');
   });
 
-  it('leaves a 5xx body byte-identical, with code and message both masked', () => {
+  it('masks a 5xx body (code and message) and tags it with the schema', () => {
     const error = Object.assign(new Error('relation "users" does not exist'), {
       status: 503,
       code: 'DB_DOWN',
     });
 
     expect(bodyFor(error)).toEqual({
+      schema: 'nextrush.error.v1',
       error: 'Service Unavailable',
       message: 'Internal Server Error',
       code: 'INTERNAL_ERROR',
@@ -60,5 +62,35 @@ describe("the default error body carries the error's own code", () => {
   it('still serializes a NextRushError through its own toJSON()', () => {
     const error = createError(404, 'Not here');
     expect(bodyFor(error)).toEqual(error.toJSON());
+  });
+
+  it('fails closed on a 5xx NextRushError built with expose: true when production', () => {
+    const error = createError(500, 'db password wrong', {
+      expose: true,
+      code: 'DB_DOWN',
+      fix: 'internal runbook step',
+      hint: 'replica lag',
+      docs: 'https://internal.example/runbook',
+      details: { query: 'SELECT secret' },
+      cause: new Error('secret pg error'),
+    });
+
+    const body = bodyFor(error, true);
+    expect(body).toEqual({
+      schema: 'nextrush.error.v1',
+      error: 'InternalServerError',
+      code: 'DB_DOWN',
+      message: 'Internal Server Error',
+      status: 500,
+    });
+    expect(JSON.stringify(body)).not.toContain('secret');
+  });
+
+  it('keeps the 5xx diagnostics visible outside production when expose: true', () => {
+    const error = createError(500, 'visible in dev', { expose: true, fix: 'retry later' });
+
+    const body = bodyFor(error, false);
+    expect(body.message).toBe('visible in dev');
+    expect(body.fix).toBe('retry later');
   });
 });

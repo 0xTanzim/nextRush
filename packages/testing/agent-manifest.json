@@ -1,0 +1,25 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/testing",
+  "version": "1.0.6",
+  "description": "Testing utilities for NextRush - test module builder with DI isolation",
+  "source": "packages/testing",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/class": "workspace:*",
+    "@nextrush/core": "workspace:*",
+    "@nextrush/di": "workspace:*",
+    "@nextrush/router": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

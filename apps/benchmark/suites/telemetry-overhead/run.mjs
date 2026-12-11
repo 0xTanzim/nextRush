@@ -20,7 +20,7 @@ const connections = Number(
 async function runMode(label, attachTelemetry) {
   const port = await getFreePort();
   const app = createApp(
-    attachTelemetry ? { telemetry: observe({ serviceName: 'nextrush-bench', samplingRatio: 0.1 }) } : {}
+    attachTelemetry ? { telemetry: observe({ service: 'nextrush-bench', sample: 0.1 }) } : {}
   );
   const router = createRouter();
   const realisticMw = REALISTIC_MW_HEADERS.map((h) => (ctx) => {

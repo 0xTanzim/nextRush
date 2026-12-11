@@ -1,0 +1,432 @@
+import {
+  HTTP_METHODS,
+  INSPECT_PROVIDER,
+  MIDDLEWARE_META,
+  MIDDLEWARE_NAME_KEY,
+  type AXFragment,
+  type DoctorCheck,
+  type DoctorReport,
+  type HttpMethod,
+  type Middleware,
+  type MiddlewareIdentity,
+  type RouteExplainReport,
+  type RouteMetadata,
+  type SourceOrigin,
+} from '@nextrush/types';
+import type { RouterLedgerSnapshot, RouteRegistrationRecord } from './ax-ledger';
+import type { Router } from './router';
+
+export interface InspectedRoute {
+  readonly method: HttpMethod | '*';
+  readonly path: string;
+  readonly mountPrefix?: string;
+  readonly groupPrefix?: string;
+  readonly state: 'declared';
+  readonly origin?: SourceOrigin;
+  readonly metadata?: RouteMetadata;
+  readonly middleware: readonly MiddlewareIdentity[];
+}
+
+export interface RouterInspection {
+  readonly schema: 'nextrush.router.ax.v1';
+  readonly options: {
+    readonly prefix: string;
+    readonly caseSensitive: boolean;
+    readonly strict: boolean;
+  };
+  readonly routes: readonly InspectedRoute[];
+  readonly mounts: readonly {
+    readonly prefix: string;
+    readonly middlewareCount: number;
+    readonly childrenCount: number;
+    readonly state: 'declared';
+    readonly origin?: SourceOrigin;
+  }[];
+  readonly groups: readonly {
+    readonly prefix: string;
+    readonly middlewareCount: number;
+    readonly state: 'declared';
+    readonly origin?: SourceOrigin;
+  }[];
+  readonly middleware: readonly MiddlewareIdentity[];
+}
+
+function identifyMiddleware(
+  mw: Middleware,
+  scope: MiddlewareIdentity['scope']
+): MiddlewareIdentity {
+  const carrier = mw as unknown as Partial<Record<symbol, unknown>>;
+  const meta = carrier[MIDDLEWARE_META] as
+    | { readonly name?: string; readonly category?: string; readonly origin?: SourceOrigin }
+    | undefined;
+  if (meta && typeof meta.name === 'string' && meta.name.length > 0) {
+    return {
+      name: meta.name,
+      ...(meta.category !== undefined ? { category: meta.category } : {}),
+      scope,
+      state: 'declared',
+      ...(meta.origin !== undefined ? { origin: meta.origin } : {}),
+    };
+  }
+  const namedKey = carrier[MIDDLEWARE_NAME_KEY];
+  if (typeof namedKey === 'string' && namedKey.length > 0) {
+    return {
+      name: namedKey,
+      scope,
+      state: 'declared',
+    };
+  }
+  return {
+    name: 'anonymous',
+    scope,
+    state: 'unknown',
+  };
+}
+
+function readLedger(router: Router): RouterLedgerSnapshot {
+  const carrier = router as unknown as {
+    [INSPECT_PROVIDER]?: () => AXFragment;
+  };
+  const fragment = carrier[INSPECT_PROVIDER]?.();
+  if (fragment?.data && typeof fragment.data === 'object') {
+    return fragment.data as RouterLedgerSnapshot;
+  }
+  return {
+    prefix: '',
+    caseSensitive: false,
+    strict: false,
+    routerMiddleware: [],
+    mounts: [],
+    groups: [],
+    registrations: router.getRoutes().map((r) => ({
+      method: r.isAnyMethod ? '*' : r.method,
+      path: r.path,
+      middleware: [],
+      ...(r.metadata !== undefined ? { metadata: r.metadata } : {}),
+    })),
+  };
+}
+
+export function inspectRouter(router: Router): RouterInspection {
+  const ledger = readLedger(router);
+  const routerMiddleware = ledger.routerMiddleware.map((mw) => identifyMiddleware(mw, 'router'));
+
+  const routes: InspectedRoute[] = ledger.registrations.map((reg) => ({
+    method: reg.method,
+    path: reg.path,
+    ...(reg.mountPrefix !== undefined ? { mountPrefix: reg.mountPrefix } : {}),
+    ...(reg.groupPrefix !== undefined ? { groupPrefix: reg.groupPrefix } : {}),
+    state: 'declared',
+    ...(reg.origin !== undefined ? { origin: reg.origin } : {}),
+    ...(reg.metadata !== undefined ? { metadata: reg.metadata } : {}),
+    middleware: reg.middleware.map((mw) =>
+      identifyMiddleware(mw, reg.groupPrefix ? 'group' : 'route')
+    ),
+  }));
+
+  return {
+    schema: 'nextrush.router.ax.v1',
+    options: {
+      prefix: ledger.prefix,
+      caseSensitive: ledger.caseSensitive,
+      strict: ledger.strict,
+    },
+    routes,
+    mounts: ledger.mounts.map((m) => ({
+      ...m,
+      state: 'declared',
+    })),
+    groups: ledger.groups.map((g) => ({
+      ...g,
+      state: 'declared',
+    })),
+    middleware: routerMiddleware,
+  };
+}
+
+function isWildcardShadowing(earlier: string, later: string): boolean {
+  if (!earlier.endsWith('/*') && earlier !== '/*') return false;
+  const prefix = earlier === '/*' ? '/' : earlier.slice(0, -1);
+  return later.startsWith(prefix) && later !== earlier;
+}
+
+function findDoublePrefixTarget(
+  router: Router,
+  path: string,
+  registrations: readonly RouteRegistrationRecord[],
+  upperMethod: HttpMethod
+): string | undefined {
+  for (const r of registrations) {
+    if (r.method !== upperMethod && r.method !== '*') continue;
+    if (
+      r.mountPrefix &&
+      r.mountPrefix !== '/' &&
+      (path === r.mountPrefix || path.startsWith(`${r.mountPrefix}/`))
+    ) {
+      const doubled = `${r.mountPrefix}${path}`;
+      if (r.path === doubled) {
+        return r.path;
+      }
+      const doubledMatch = router.match(upperMethod, doubled);
+      if (doubledMatch) {
+        return doubledMatch.routePattern ?? doubled;
+      }
+    }
+  }
+  const segments = path.split('/').filter(Boolean);
+  for (let w = 1; w <= Math.floor(segments.length / 2); w++) {
+    for (let i = 0; i <= segments.length - 2 * w; i++) {
+      let matches = true;
+      for (let k = 0; k < w; k++) {
+        if (segments[i + k] !== segments[i + w + k]) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) {
+        const collapsed = '/' + [...segments.slice(0, i), ...segments.slice(i + w)].join('/');
+        const match = router.match(upperMethod, collapsed);
+        if (match) {
+          return match.routePattern ?? collapsed;
+        }
+        if (registrations.some((r) => r.path === collapsed)) {
+          return collapsed;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+function normalizeExplainPath(rawPath: string): string {
+  if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
+    try {
+      const parsed = new URL(rawPath).pathname;
+      return parsed.length > 0 ? parsed : '/';
+    } catch {
+      const fallback = rawPath.split(/[?#]/, 1)[0];
+      return fallback !== undefined && fallback.length > 0 ? fallback : '/';
+    }
+  }
+  const bare = rawPath.split(/[?#]/, 1)[0] ?? '';
+  return bare.length > 0 ? bare : '/';
+}
+
+function matchesPatternCaseInsensitive(pattern: string, path: string): boolean {
+  const pSegs = pattern.split('/').filter(Boolean);
+  const uSegs = path.split('/').filter(Boolean);
+  let hasCaseDiff = false;
+  for (let i = 0; i < pSegs.length; i++) {
+    const p = pSegs[i];
+    if (p === undefined) return false;
+    const u = uSegs[i];
+    if (u === undefined) return false;
+    if (p === '*' || p.startsWith('*')) return hasCaseDiff;
+    if (p.startsWith(':')) continue;
+    if (p.toLowerCase() !== u.toLowerCase()) return false;
+    if (p !== u) hasCaseDiff = true;
+  }
+  return pSegs.length === uSegs.length && hasCaseDiff;
+}
+
+export function explainRoute(
+  router: Router,
+  method: HttpMethod | (string & {}),
+  rawPath: string
+): RouteExplainReport {
+  const upperMethod = method.toUpperCase() as HttpMethod;
+  const path = normalizeExplainPath(rawPath);
+  const ledger = readLedger(router);
+  const directMatch = router.match(upperMethod, path);
+
+  if (directMatch) {
+    const matchedPattern = directMatch.routePattern ?? path;
+    const reg = ledger.registrations.find(
+      (r) => (r.method === upperMethod || r.method === '*') && r.path === matchedPattern
+    );
+    return {
+      schema: 'nextrush.explain.v1',
+      method: upperMethod,
+      path,
+      matched: true,
+      state: 'observed',
+      matchedRoute: {
+        method: upperMethod,
+        pattern: matchedPattern,
+        ...(reg?.mountPrefix !== undefined ? { mountPrefix: reg.mountPrefix } : {}),
+        params: directMatch.params,
+        ...(reg?.origin !== undefined ? { origin: reg.origin } : {}),
+      },
+      reason: 'MATCHED',
+      candidates: [],
+    };
+  }
+
+  const allowedMethods: string[] = [];
+  for (const m of HTTP_METHODS) {
+    if (m === upperMethod) continue;
+    if (router.match(m, path)) {
+      allowedMethods.push(m);
+    }
+  }
+  if (allowedMethods.length > 0) {
+    return {
+      schema: 'nextrush.explain.v1',
+      method: upperMethod,
+      path,
+      matched: false,
+      state: 'observed',
+      reason: 'METHOD_NOT_ALLOWED',
+      allowedMethods,
+      candidates: allowedMethods.map((m) => `${m} ${path}`),
+      fix: `Send ${allowedMethods.join(' or ')} instead of ${upperMethod} for "${path}", or register router.${upperMethod.toLowerCase()}("${path}", handler).`,
+    };
+  }
+
+  const toggledSlash = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
+  if (router.match(upperMethod, toggledSlash)) {
+    return {
+      schema: 'nextrush.explain.v1',
+      method: upperMethod,
+      path,
+      matched: false,
+      state: 'observed',
+      reason: 'TRAILING_SLASH_MISMATCH',
+      candidates: [`${upperMethod} ${toggledSlash}`],
+      fix: `Request "${toggledSlash}" instead of "${path}", or disable strict trailing-slash mode in createRouter({ strict: false }).`,
+    };
+  }
+
+  if (ledger.caseSensitive) {
+    const caseMatches = ledger.registrations.filter(
+      (r) =>
+        (r.method === upperMethod || r.method === '*') &&
+        matchesPatternCaseInsensitive(r.path, path)
+    );
+      if (caseMatches.length > 0 && caseMatches[0]) {
+        return {
+          schema: 'nextrush.explain.v1',
+          method: upperMethod,
+          path,
+          matched: false,
+          state: 'observed',
+          reason: 'CASE_MISMATCH',
+          candidates: caseMatches.map((r) => `${r.method} ${r.path}`),
+          fix: `Match the exact casing "${caseMatches[0].path}" (router has caseSensitive: true).`,
+        };
+      }
+  }
+
+  const doublePrefixMatch = findDoublePrefixTarget(router, path, ledger.registrations, upperMethod);
+  if (doublePrefixMatch) {
+    return {
+      schema: 'nextrush.explain.v1',
+      method: upperMethod,
+      path,
+      matched: false,
+      state: 'inferred',
+      reason: 'DOUBLE_PREFIX_SUSPECT',
+      candidates: [`${upperMethod} ${doublePrefixMatch}`],
+      fix: `Remove the duplicated path prefix: request "${doublePrefixMatch}" or check router.mount(prefix, subRouter) / Router({ prefix }).`,
+    };
+  }
+
+  const suffixMatches = ledger.registrations.filter(
+    (r) =>
+      (r.method === upperMethod || r.method === '*') &&
+      path !== '/' &&
+      r.path.endsWith(path) &&
+      r.path.length > path.length
+  );
+  if (suffixMatches.length > 0 && suffixMatches[0]) {
+    return {
+      schema: 'nextrush.explain.v1',
+      method: upperMethod,
+      path,
+      matched: false,
+      state: 'inferred',
+      reason: 'PREFIX_NOT_MOUNTED',
+      candidates: suffixMatches.map((r) => `${r.method} ${r.path}`),
+      fix: `Include the mount/router prefix: "${suffixMatches[0].path}".`,
+    };
+  }
+
+  return {
+    schema: 'nextrush.explain.v1',
+    method: upperMethod,
+    path,
+    matched: false,
+    state: 'observed',
+    reason: 'NO_ROUTE',
+    candidates: ledger.registrations.slice(0, 5).map((r) => `${r.method} ${r.path}`),
+    fix: `Register a handler for ${upperMethod} ${path} or inspect registered routes via inspectRouter(router).`,
+  };
+}
+
+export function doctorRouter(router: Router): DoctorReport {
+  const inspection = inspectRouter(router);
+  const checks: DoctorCheck[] = [];
+
+  if (inspection.routes.length === 0) {
+    checks.push({
+      id: 'router-empty',
+      code: 'NR_RTR_EMPTY',
+      severity: 'warning',
+      target: '@nextrush/router',
+      message: 'Router has zero registered routes.',
+      fix: 'Register at least one route with router.get(...) or router.mount(...).',
+      retryable: false,
+      state: 'declared',
+    });
+  }
+
+  for (let i = 0; i < inspection.routes.length; i++) {
+    const earlier = inspection.routes[i];
+    if (!earlier?.path.includes('*')) continue;
+    for (let j = i + 1; j < inspection.routes.length; j++) {
+      const later = inspection.routes[j];
+      if (!later) continue;
+      if (
+        (earlier.method === later.method || earlier.method === '*' || later.method === '*') &&
+        isWildcardShadowing(earlier.path, later.path)
+      ) {
+        checks.push({
+          id: `shadowed-${later.method}-${later.path}`,
+          code: 'NR_RTR_SHADOWED_ROUTE',
+          severity: 'warning',
+          target: `${later.method} ${later.path}`,
+          message: `Wildcard route "${earlier.method} ${earlier.path}" was registered before "${later.method} ${later.path}".`,
+          fix: `Register static/narrower routes like "${later.path}" before wildcard "${earlier.path}".`,
+          retryable: false,
+          state: 'inferred',
+        });
+      }
+    }
+  }
+
+  const opaqueMiddleware = inspection.middleware.filter((m) => m.state !== 'declared');
+  if (opaqueMiddleware.length > 0) {
+    checks.push({
+      id: 'router-opaque-middleware',
+      code: 'NR_RTR_OPAQUE_MIDDLEWARE',
+      severity: 'info',
+      target: '@nextrush/router',
+      message: `${String(opaqueMiddleware.length)} router-level middleware function(s) lack MIDDLEWARE_META.`,
+      fix: 'Attach MIDDLEWARE_META or MIDDLEWARE_NAME_KEY to custom middleware for clearer traces.',
+      retryable: false,
+      state: 'observed',
+    });
+  }
+
+  const errors = checks.filter((c) => c.severity === 'error').length;
+  const warnings = checks.filter((c) => c.severity === 'warning').length;
+  const info = checks.filter((c) => c.severity === 'info').length;
+
+  return {
+    schema: 'nextrush.doctor.v1',
+    status: errors > 0 ? 'unhealthy' : warnings > 0 ? 'degraded' : 'healthy',
+    environment: 'router',
+    summary: { errors, warnings, info },
+    checks,
+  };
+}

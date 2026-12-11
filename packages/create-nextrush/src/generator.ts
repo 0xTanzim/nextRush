@@ -9,7 +9,9 @@ import {
   generateGitignore,
   generatePackageJson,
   generatePresetFiles,
+  generateAgentsMd,
   generateReadme,
+  generateServerEntrypoint,
   generateTsconfig,
   generateYarnrc,
 } from './templates/index.js';
@@ -40,6 +42,8 @@ export function generateProject(options: ProjectOptions): FileMap {
   for (const [path, content] of styleFiles) {
     files.set(path, content);
   }
+  files.set('src/index.ts', generateServerEntrypoint(options));
+  files.set('AGENTS.md', generateAgentsMd(options));
 
   for (const [path, content] of generatePresetFiles(options)) {
     files.set(path, content);

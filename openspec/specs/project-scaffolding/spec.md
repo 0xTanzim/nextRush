@@ -11,7 +11,9 @@ developer's first NextRush project is guaranteed to be. It owns the scaffolder a
 contract; the toolchain that a generated project *invokes* (`@nextrush/dev`: build, dev server,
 generators) is owned by the `dev-tooling` capability, which this capability depends on but does not
 restate.
+
 ## Requirements
+
 ### Requirement: Generated projects install with fully resolvable dependency versions
 `create-nextrush` SHALL resolve the version of every `@nextrush/*` and framework dependency it emits
 from that package's own registry entry, never by using one package's version as a proxy for another.
@@ -374,8 +376,6 @@ toolchain SHALL still take precedence in dev (matching the Node/Bun documented b
 - **WHEN** the dev toolchain injects `PORT`/`NODE_ENV` and a `.env` file also sets them
 - **THEN** the injected values take precedence (existing process env is not overwritten by `--env-file`), matching the documented Node/Bun dev behavior
 
-
-
 ### Requirement: The scaffolder has a strict command-line input contract
 `create-nextrush` SHALL reject an unknown option, an option missing its required value, or an invalid
 value for an enumerated option. It MUST exit non-zero before creating or modifying the target and MUST
@@ -501,7 +501,6 @@ and satisfy the same generated-project verification gate as the base starter.
 - **WHEN** a task-oriented example is offered by the CLI
 - **THEN** release verification installs, builds, starts, and checks its documented endpoint on every runtime/style combination it advertises
 
-
 ### Requirement: The generated lint gate is installable and runnable
 
 The lint configuration a generated project ships SHALL be paired with the devDependencies that
@@ -525,3 +524,10 @@ actually configured with.
 - **WHEN** the emitted editor-recommendation file is inspected
 - **THEN** it recommends the extension for the linter the project is configured with, not an extension for a different linter
 
+### Requirement: Side-effect-free src/app.ts separation and CLI-optional AGENTS.md
+`create-nextrush` SHALL generate a side-effect-free `src/app.ts` exporting the constructed application separately from `src/index.ts` (which handles environment loading and `serve(app)`), and SHALL emit a concise (<45-line), CLI-optional `AGENTS.md` in every template pointing agents to `app.request()`, `nextrush/ax`, installed package manifests, and optional `nextrush` CLI commands.
+
+#### Scenario: Importing generated src/app.ts performs zero network or port side effects
+- **GIVEN** a newly scaffolded functional, class-based, or full NextRush project on Node, Bun, or Deno
+- **WHEN** a test or agent imports `src/app.ts` directly without starting `src/index.ts`
+- **THEN** `app.request('/health')` SHALL execute in-memory with zero bound ports, and `AGENTS.md` SHALL exist at the project root with valid instructions for both CLI and non-CLI workflows

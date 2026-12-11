@@ -1,5 +1,6 @@
-import type { Application } from '@nextrush/core';
 import { createFetchHandler as createEdgeFetchHandler, type EdgeExecutionContext } from '@nextrush/adapter-edge';
+import type { Application } from '@nextrush/core';
+import { NextRushError, toError } from '@nextrush/errors';
 import type { AppSource, EventMapper, ServerlessAdapterOptions, ServerlessHandler } from './types';
 
 function resolveMapper<Event, Result, Ctx>(
@@ -10,8 +11,9 @@ function resolveMapper<Event, Result, Ctx>(
   if (provider !== undefined) {
     const explicit = mappers.find((m) => m.name === provider);
     if (explicit === undefined) {
-      throw new Error(
-        `[nextrush/serverless] No EventMapper named "${provider}" in the adapter's mappers. Registered: ${mappers.map((m) => m.name).join(', ') || '(none)'}.`
+      throw new NextRushError(
+        `[nextrush/serverless] No EventMapper named "${provider}" in the adapter's mappers. Registered: ${mappers.map((m) => m.name).join(', ') || '(none)'}.`,
+        { code: 'SERVERLESS_MAPPER_NOT_FOUND', status: 500 }
       );
     }
     return explicit;
@@ -19,8 +21,9 @@ function resolveMapper<Event, Result, Ctx>(
   for (const m of mappers) {
     if (m.detect?.(event) === true) return m;
   }
-  throw new Error(
-    `[nextrush/serverless] No EventMapper matched the event via detect(). Set an explicit "provider" or add a mapper with a detect() that recognizes it. Registered: ${mappers.map((m) => m.name).join(', ') || '(none)'}.`
+  throw new NextRushError(
+    `[nextrush/serverless] No EventMapper matched the event via detect(). Set an explicit "provider" or add a mapper with a detect() that recognizes it. Registered: ${mappers.map((m) => m.name).join(', ') || '(none)'}.`,
+    { code: 'SERVERLESS_MAPPER_NOT_DETECTED', status: 500 }
   );
 }
 
@@ -108,7 +111,7 @@ export function createServerlessAdapter<Event, Result, Ctx = unknown>(
           mapper = fixedMapper ?? resolveMapper(mappers, provider, event);
           request = mapper.toRequest(event, platformCtx);
         } catch (err: unknown) {
-          return Promise.reject(err instanceof Error ? err : new Error(String(err), { cause: err }));
+          return Promise.reject(toError(err));
         }
 
         const tracker = new ServerlessWaitTracker();

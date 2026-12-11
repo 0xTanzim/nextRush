@@ -1,3 +1,4 @@
+import { NextRushError } from '@nextrush/errors';
 import type { EventMapper } from '../types';
 import { base64ToBytes, collectResponseHeaders, readResponsePayload } from './_v2';
 
@@ -19,17 +20,19 @@ export interface AzureResult {
 
 function toRequest(event: AzureEvent): Request {
   if (typeof event.method !== 'string') {
-    throw new Error(
+    throw new NextRushError(
       '[nextrush/serverless] The azure mapper received an event with no method. This usually means ' +
         "the request-to-event bridge at your function's entry point is incomplete — check that it maps " +
-        "req.method onto the event's method field before calling the handler."
+        "req.method onto the event's method field before calling the handler.",
+      { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
     );
   }
   if (typeof event.url !== 'string') {
-    throw new Error(
+    throw new NextRushError(
       '[nextrush/serverless] The azure mapper received an event with no url. This usually means the ' +
         "request-to-event bridge at your function's entry point is incomplete — check that it maps " +
-        "req.url onto the event's url field before calling the handler."
+        "req.url onto the event's url field before calling the handler.",
+      { code: 'SERVERLESS_INVALID_EVENT', status: 400 }
     );
   }
   const headers = new Headers();

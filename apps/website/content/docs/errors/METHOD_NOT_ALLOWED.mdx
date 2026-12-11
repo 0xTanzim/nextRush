@@ -1,0 +1,41 @@
+---
+title: "METHOD_NOT_ALLOWED"
+type: reference
+difficulty: beginner
+time: 2 min
+version: ">=4.0"
+runtimes: [node, bun, deno]
+description: "HTTP 405 Method Not Allowed. Use one of the methods listed in the Allow header for this path."
+keywords: ["METHOD_NOT_ALLOWED", "405", "Method Not Allowed"]
+aliases: []
+lifecycle: stable
+---
+
+**Status:** 405 Method Not Allowed
+
+## Fix
+
+Use one of the methods listed in the Allow header for this path.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('METHOD_NOT_ALLOWED')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "METHOD_NOT_ALLOWED",
+  "message": "<human-readable message>",
+  "status": 405,
+  "fix": "Use one of the methods listed in the Allow header for this path.",
+  "docs": "https://nextrush.dev/docs/errors/METHOD_NOT_ALLOWED"
+}
+```

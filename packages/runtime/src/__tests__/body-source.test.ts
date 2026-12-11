@@ -539,4 +539,34 @@ describe('RFC-043: native read for provable-length bodies', () => {
       spy.mockRestore();
     }
   });
+
+  it('rejects with 400 BodyConsumedError when Web Request body was already consumed before or after construction', async () => {
+    const preConsumed = new Request('http://localhost/test', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"ok":true}',
+    });
+    await preConsumed.text();
+
+    const sourceA = new WebBodySource(preConsumed);
+    await expect(sourceA.buffer()).rejects.toMatchObject({
+      name: 'BodyConsumedError',
+      code: 'BODY_CONSUMED',
+      status: 400,
+    });
+
+    const externallyConsumed = new Request('http://localhost/test', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"ok":true}',
+    });
+    const sourceB = new WebBodySource(externallyConsumed);
+    await externallyConsumed.text();
+
+    await expect(sourceB.buffer()).rejects.toMatchObject({
+      name: 'BodyConsumedError',
+      code: 'BODY_CONSUMED',
+      status: 400,
+    });
+  });
 });

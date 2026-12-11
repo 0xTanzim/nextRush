@@ -1,3 +1,4 @@
+import { MIDDLEWARE_META } from '@nextrush/types';
 import type { Context, Middleware } from '@nextrush/types';
 import { createAdapter, type EngineName } from './adapters';
 import type { AdapterConfig, AdapterRenderOptions } from './adapters/types';
@@ -31,7 +32,7 @@ export function template(engine?: EngineName | TemplateOptions, options?: Templa
   const adapter = createAdapter(engineName, config);
   const enableContextRender = config.enableContextRender ?? true;
 
-  return async (ctx: Context) => {
+  const mw: Middleware = async (ctx: Context) => {
     if (enableContextRender) {
       ctx.render = async (
         templateName: string,
@@ -46,6 +47,11 @@ export function template(engine?: EngineName | TemplateOptions, options?: Templa
 
     await ctx.next();
   };
+  Object.defineProperty(mw, MIDDLEWARE_META, {
+    value: { name: 'template', category: 'view' },
+    enumerable: false,
+  });
+  return mw;
 }
 
 export function render(

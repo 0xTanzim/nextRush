@@ -80,10 +80,12 @@ export function assertOptionKeys(
   apiName: string
 ): void {
   if (typeof options !== 'object' || options === null || Array.isArray(options)) {
+    // ax-allow: web-spec
     throw new TypeError(`${apiName}() expects an options object`);
   }
   for (const key of Object.keys(options)) {
     if (!allowed.includes(`,${key},`)) {
+      // ax-allow: web-spec
       throw new TypeError(
         `${apiName}(): unknown option "${key}". Allowed: ${allowed.slice(1, -1)}`
       );

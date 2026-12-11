@@ -1,0 +1,19 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/types",
+  "version": "4.4.0",
+  "description": "Shared TypeScript types for NextRush framework",
+  "source": "packages/types",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {},
+  "peerDependencies": {},
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

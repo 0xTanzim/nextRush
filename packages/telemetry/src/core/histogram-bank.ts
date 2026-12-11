@@ -77,6 +77,7 @@ export class HistogramBank {
 
     if (options.buffer) {
       if (options.buffer.byteLength - this.byteOffset < this.byteLength) {
+        // ax-allow: web-spec
         throw new RangeError(
           `HistogramBank buffer too small: need ${String(this.byteLength)} bytes, got ${String(options.buffer.byteLength - this.byteOffset)}`,
         );

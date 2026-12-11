@@ -1,3 +1,4 @@
+import { toError as coerceError } from '@nextrush/errors';
 import {
   BodyConsumedError,
   BodyTooLargeError,
@@ -96,7 +97,7 @@ const BINARY_CONTENT_TYPE = 'application/octet-stream';
 const INTERNAL_ERROR_JSON = '{"error":"Internal Server Error"}';
 
 function toNodeError(err: unknown): Error {
-  return err instanceof Error ? err : new Error(String(err));
+  return coerceError(err);
 }
 
 function utf8ByteLength(str: string): number {
@@ -588,6 +589,7 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
   private sendNodeStream(data: NodeStreamLike, hasContentType: boolean): void {
     const stream = data as unknown as NodeJS.ReadableStream;
     if (typeof (stream as { on?: unknown }).on !== 'function') {
+      // ax-allow: web-spec
       throw new TypeError('Invalid Node stream');
     }
     const res = this._res;

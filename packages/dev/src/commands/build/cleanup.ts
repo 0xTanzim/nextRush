@@ -1,13 +1,4 @@
-/**
- * Output directory cleanup with path guards
- *
- * Prevents destructive operations by refusing to delete:
- * - The current working directory
- * - Parent directories of cwd
- * - Paths outside cwd
- * - Special paths like '.' or ''
- */
-
+import { DevError } from '../../errors.js';
 import { getCwd } from '../../runtime/index.js';
 import { getNodeFsPromises, getNodePath } from '../../runtime/node-modules.js';
 import { error } from '../../utils/logger.js';
@@ -20,25 +11,31 @@ export async function cleanDirectory(dir: string, cwd?: string): Promise<void> {
   const resolvedDir = path.resolve(workingDir, dir);
 
   if (dir === '.' || dir === '') {
-    throw new Error(
+    throw new DevError(
+      'DEV_CLEANUP_UNSAFE_PATH',
       `Refusing to clean special path: ${dir}\n` +
-      'The output directory must be a specific subdirectory, not cwd itself.'
+      'The output directory must be a specific subdirectory, not cwd itself.',
+      { status: 400 },
     );
   }
 
   if (path.normalize(resolvedDir) === path.normalize(workingDir)) {
-    throw new Error(
+    throw new DevError(
+      'DEV_CLEANUP_UNSAFE_PATH',
       `Refusing to clean cwd: ${resolvedDir}\n` +
-      'The output directory cannot be the current working directory.'
+      'The output directory cannot be the current working directory.',
+      { status: 400 },
     );
   }
 
   const relative = path.relative(workingDir, resolvedDir);
   if (relative === '' || relative.startsWith('..')) {
-    throw new Error(
+    throw new DevError(
+      'DEV_CLEANUP_UNSAFE_PATH',
       `Refusing to clean outside cwd: ${resolvedDir}\n` +
       `Relative path: ${relative}\n` +
-      'The output directory must be strictly inside the project.'
+      'The output directory must be strictly inside the project.',
+      { status: 400 },
     );
   }
 

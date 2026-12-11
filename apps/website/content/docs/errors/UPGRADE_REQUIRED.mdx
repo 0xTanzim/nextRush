@@ -1,0 +1,41 @@
+---
+title: "UPGRADE_REQUIRED"
+type: reference
+difficulty: beginner
+time: 2 min
+version: ">=4.0"
+runtimes: [node, bun, deno]
+description: "HTTP 426 Upgrade Required. Switch to the protocol named in the Upgrade header."
+keywords: ["UPGRADE_REQUIRED", "426", "Upgrade Required"]
+aliases: []
+lifecycle: stable
+---
+
+**Status:** 426 Upgrade Required
+
+## Fix
+
+Switch to the protocol named in the Upgrade header.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('UPGRADE_REQUIRED')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "UPGRADE_REQUIRED",
+  "message": "<human-readable message>",
+  "status": 426,
+  "fix": "Switch to the protocol named in the Upgrade header.",
+  "docs": "https://nextrush.dev/docs/errors/UPGRADE_REQUIRED"
+}
+```

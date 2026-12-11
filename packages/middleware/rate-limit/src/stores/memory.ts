@@ -51,7 +51,7 @@ export class MemoryStore implements RateLimitStore {
   setSync(key: string, entry: StoreEntry & { expiresAt: number }): void {
     if (!this.entries.has(key) && this.entries.size >= this.maxEntries) {
       const oldestKey = this.entries.keys().next().value;
-      if (oldestKey) {
+      if (oldestKey !== undefined) {
         this.entries.delete(oldestKey);
       }
     }
@@ -75,7 +75,7 @@ export class MemoryStore implements RateLimitStore {
   async set(key: string, entry: StoreEntry, ttlMs: number): Promise<void> {
     if (!this.entries.has(key) && this.entries.size >= this.maxEntries) {
       const oldestKey = this.entries.keys().next().value;
-      if (oldestKey) {
+      if (oldestKey !== undefined) {
         this.entries.delete(oldestKey);
       }
     }
@@ -93,7 +93,7 @@ export class MemoryStore implements RateLimitStore {
     if (!entry || now > entry.expiresAt) {
       if (!this.entries.has(key) && this.entries.size >= this.maxEntries) {
         const oldestKey = this.entries.keys().next().value;
-        if (oldestKey) {
+        if (oldestKey !== undefined) {
           this.entries.delete(oldestKey);
         }
       }

@@ -1,3 +1,5 @@
+import { TelemetryError } from '../core/errors';
+import { describeThrown } from '../core/span-record';
 import { HISTOGRAM_SLOT_BYTES, HistogramBank, type HistogramSlotData } from '../core/histogram-bank';
 import type { SpanExportRecord, TelemetrySink } from '../core/types';
 import {
@@ -92,7 +94,7 @@ export function createSharedTelemetryHub(
                   try {
                     sink.onSpan?.(span);
                   } catch (err: unknown) {
-                    errors.push(err instanceof Error ? err.message : String(err));
+                    errors.push(describeThrown(err).message);
                   }
                 }
               } else {
@@ -100,7 +102,7 @@ export function createSharedTelemetryHub(
               }
             }
           } catch (err: unknown) {
-            errors.push(err instanceof Error ? err.message : String(err));
+            errors.push(describeThrown(err).message);
           }
         });
         processed += drained;
@@ -128,7 +130,11 @@ export function createSharedTelemetryHub(
   ): RegisteredWorkerChannel => {
     const workerId = explicitId ?? nextWorkerId++;
     if (channels.has(workerId)) {
-      throw new Error(`SharedTelemetryHub: workerId ${String(workerId)} is already registered`);
+      throw new TelemetryError(
+        'TELEMETRY_WORKER_ALREADY_REGISTERED',
+        `SharedTelemetryHub: workerId ${String(workerId)} is already registered`,
+        { status: 409 },
+      );
     }
 
     const paddingBytes = ringOpts.paddingBytes ?? options.defaultPaddingBytes ?? 64;
@@ -144,6 +150,7 @@ export function createSharedTelemetryHub(
         capacityBytes > 0x2000_0000 ||
         (capacityBytes & (capacityBytes - 1)) !== 0
       ) {
+        // ax-allow: web-spec
         throw new RangeError(
           `SpscRingBuffer capacityBytes must be a power of 2 between 64 and 512 MiB, got ${String(capacityBytes)}`,
         );
@@ -238,7 +245,7 @@ export function createSharedTelemetryHub(
             sinks.map((sink) =>
               sink.flush
                 ? sink.flush(timeoutMs).then(() => true).catch((err: unknown) => {
-                    errors.push(err instanceof Error ? err.message : String(err));
+                    errors.push(describeThrown(err).message);
                     return false;
                   })
                 : Promise.resolve(true),

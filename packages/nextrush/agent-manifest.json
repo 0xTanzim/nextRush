@@ -1,0 +1,36 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "nextrush",
+  "version": "4.4.0",
+  "description": "Minimal, modular, blazing fast Node.js framework",
+  "source": "packages/nextrush",
+  "entrypoints": [
+    ".",
+    "./ax",
+    "./class",
+    "./cls",
+    "./nextjs",
+    "./observe"
+  ],
+  "dependencies": {
+    "@nextrush/adapter-node": "workspace:*",
+    "@nextrush/core": "workspace:*",
+    "@nextrush/errors": "workspace:*",
+    "@nextrush/router": "workspace:*",
+    "@nextrush/types": "workspace:*"
+  },
+  "peerDependencies": {
+    "@nextrush/adapter-nextjs": "workspace:^",
+    "@nextrush/class": "workspace:^",
+    "@nextrush/cls": "workspace:^",
+    "@nextrush/di": "workspace:^",
+    "@nextrush/telemetry": "workspace:^"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

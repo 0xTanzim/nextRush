@@ -1,4 +1,5 @@
 import { TIME_UNITS, WINDOW_PATTERN } from '../constants';
+import { RateLimitConfigError } from '../errors';
 
 export function parseWindow(window: string | number): number {
   if (typeof window === 'number') {
@@ -8,7 +9,8 @@ export function parseWindow(window: string | number): number {
   const match = window.match(WINDOW_PATTERN);
 
   if (!match?.[1] || !match[2]) {
-    throw new Error(
+    throw new RateLimitConfigError(
+      'RATE_LIMIT_INVALID_WINDOW',
       `Invalid window format: "${window}". Use format like "1s", "30s", "1m", "5m", "1h", "1d" or milliseconds.`
     );
   }
@@ -18,7 +20,7 @@ export function parseWindow(window: string | number): number {
 
   const multiplier = TIME_UNITS[unit];
   if (!multiplier) {
-    throw new Error(`Unknown time unit: "${unit}"`);
+    throw new RateLimitConfigError('RATE_LIMIT_UNKNOWN_TIME_UNIT', `Unknown time unit: "${unit}"`);
   }
 
   return Math.floor(value * multiplier);

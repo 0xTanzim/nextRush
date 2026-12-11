@@ -42,6 +42,7 @@ describe('@nextrush/errors Stage 2 optimization & contract hardening', () => {
     expect(mw(ctx404, () => RESOLVED_PROMISE)).toBe(RESOLVED_PROMISE);
     expect(ctx404.responded).toBe(true);
     expect(ctx404.jsonBody).toEqual({
+      schema: 'nextrush.error.v1',
       error: 'NotFoundError',
       message: 'Not Found',
       code: 'NOT_FOUND',

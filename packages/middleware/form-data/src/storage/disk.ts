@@ -1,6 +1,6 @@
 import { createWriteStream } from 'node:fs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
@@ -9,48 +9,35 @@ import type { FileInfo, StorageResult, StorageStrategy } from '../types.js';
 import { HANDLE_BUFFER } from './memory.js';
 
 export interface DiskStorageOptions {
-  /** Destination directory for uploaded files. Will be created if it doesn't exist. */
   dest: string;
-  /**
-   * Custom filename generator. Receives file info and returns the filename.
-   * Default: uses the sanitized filename with a timestamp prefix.
-   */
   filename?: (info: FileInfo) => string;
 }
 
-/**
- * Storage strategy that streams files to disk.
- *
- * Requires filesystem access (Node.js, Bun, Deno only — not Edge).
- *
- * @example
- * ```typescript
- * import { formData, DiskStorage } from '@nextrush/form-data';
- *
- * app.use(formData({
- *   storage: new DiskStorage({ dest: './uploads' }),
- *   limits: { maxFileSize: '50mb' },
- * }));
- * ```
- */
 export class DiskStorage implements StorageStrategy {
   private readonly dest: string;
+  private readonly destPrefix: string;
   private readonly filenameFn: (info: FileInfo) => string;
   private dirCreated = false;
 
   constructor(options: DiskStorageOptions) {
     this.dest = resolve(options.dest);
+    this.destPrefix = this.dest.endsWith(sep) ? this.dest : `${this.dest}${sep}`;
     this.filenameFn = options.filename ?? DiskStorage.defaultFilename;
+  }
+
+  private resolveTargetPath(info: FileInfo): string {
+    const filename = this.filenameFn(info);
+    const resolved = resolve(this.dest, filename);
+    if (resolved === this.dest || !resolved.startsWith(this.destPrefix)) {
+      throw Errors.storageError('Path traversal detected in generated filename');
+    }
+    return resolved;
   }
 
   async [HANDLE_BUFFER](data: Uint8Array, info: FileInfo): Promise<StorageResult> {
     await this.ensureDir();
 
-    const filename = this.filenameFn(info);
-    const resolved = resolve(join(this.dest, filename));
-    if (!resolved.startsWith(this.dest)) {
-      throw Errors.storageError('Path traversal detected in generated filename');
-    }
+    const resolved = this.resolveTargetPath(info);
 
     try {
       await writeFile(resolved, data);
@@ -66,14 +53,7 @@ export class DiskStorage implements StorageStrategy {
   async handle(stream: ReadableStream<Uint8Array>, info: FileInfo): Promise<StorageResult> {
     await this.ensureDir();
 
-    const filename = this.filenameFn(info);
-    const filepath = join(this.dest, filename);
-
-    // Security: verify the resolved path is within the destination directory
-    const resolved = resolve(filepath);
-    if (!resolved.startsWith(this.dest)) {
-      throw Errors.storageError('Path traversal detected in generated filename');
-    }
+    const resolved = this.resolveTargetPath(info);
 
     let size = 0;
 
@@ -114,7 +94,7 @@ export class DiskStorage implements StorageStrategy {
     try {
       await unlink(filepath);
     } catch {
-      // File may not exist if write failed early — ignore
+      return;
     }
   }
 

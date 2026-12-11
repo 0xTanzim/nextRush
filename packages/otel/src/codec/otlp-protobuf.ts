@@ -1,3 +1,4 @@
+import { OtelError } from '../errors';
 import {
   OTEL_INSTRUMENTATION_SCOPE_NAME,
   OTEL_SEMCONV_SCHEMA_URL,
@@ -452,7 +453,7 @@ function readProtoFields(buf: Uint8Array): ProtoField[] {
       if ((b & 0x80n) === 0n) return result;
       shift += 7n;
     }
-    throw new Error('Truncated protobuf varint');
+    throw new OtelError('OTEL_PROTOBUF_TRUNCATED_VARINT', 'Truncated protobuf varint');
   }
 
   while (pos < buf.byteLength) {
@@ -462,18 +463,28 @@ function readProtoFields(buf: Uint8Array): ProtoField[] {
     if (wireType === 0) {
       fields.push({ fieldNumber, wireType, varint: readVarint() });
     } else if (wireType === 1) {
-      if (pos + 8 > buf.byteLength) throw new Error('Truncated protobuf fixed64');
+      if (pos + 8 > buf.byteLength) {
+        throw new OtelError('OTEL_PROTOBUF_TRUNCATED_FIXED64', 'Truncated protobuf fixed64');
+      }
       const fixed64 = view.getBigUint64(pos, true);
       pos += 8;
       fields.push({ fieldNumber, wireType, fixed64 });
     } else if (wireType === 2) {
       const len = Number(readVarint());
-      if (pos + len > buf.byteLength) throw new Error('Truncated protobuf length-delimited field');
+      if (pos + len > buf.byteLength) {
+        throw new OtelError(
+          'OTEL_PROTOBUF_TRUNCATED_LENGTH_DELIMITED',
+          'Truncated protobuf length-delimited field',
+        );
+      }
       const bytes = buf.subarray(pos, pos + len);
       pos += len;
       fields.push({ fieldNumber, wireType, bytes });
     } else {
-      throw new Error(`Unsupported protobuf wire type ${String(wireType)}`);
+      throw new OtelError(
+        'OTEL_PROTOBUF_UNSUPPORTED_WIRE_TYPE',
+        `Unsupported protobuf wire type ${String(wireType)}`,
+      );
     }
   }
   return fields;

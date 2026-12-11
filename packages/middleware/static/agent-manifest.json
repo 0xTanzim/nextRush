@@ -1,0 +1,23 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/static",
+  "version": "1.0.3",
+  "description": "High-performance static file serving middleware for NextRush",
+  "source": "packages/middleware/static",
+  "entrypoints": [
+    "."
+  ],
+  "dependencies": {
+    "@nextrush/types": "workspace:^"
+  },
+  "peerDependencies": {
+    "@nextrush/core": "workspace:^"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

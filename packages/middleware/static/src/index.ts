@@ -1,5 +1,5 @@
 import type { Middleware, Next } from '@nextrush/types';
-import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
+import { MIDDLEWARE_META, SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import { join, resolve } from 'node:path';
 import { sendFile } from './send-file';
 import type { NodeContext, NodeMiddleware, NormalizedStaticOptions, StaticOptions } from './static.types';
@@ -57,9 +57,34 @@ const DEFAULT_OPTIONS: Omit<NormalizedStaticOptions, 'root'> = {
   streamTimeout: 30000,
 };
 
+const ERROR_BRAND = Symbol.for('nextrush.error.v1');
+
+class StaticConfigError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly [ERROR_BRAND] = true;
+
+  constructor(code: string, message: string, status = 500) {
+    super(message);
+    this.name = 'StaticConfigError';
+    this.code = code;
+    this.status = status;
+  }
+
+  toJSON(): Record<string, unknown> {
+    return {
+      schema: 'nextrush.error.v1',
+      error: this.code,
+      code: this.code,
+      message: this.message,
+      status: this.status,
+    };
+  }
+}
+
 function normalizeOptions(options: StaticOptions): NormalizedStaticOptions {
   if (!options.root) {
-    throw new Error('[static] "root" option is required');
+    throw new StaticConfigError('STATIC_MISSING_ROOT', '[static] "root" option is required');
   }
 
   const root = resolve(options.root);
@@ -152,9 +177,24 @@ export function serveStatic(options: StaticOptions): Middleware {
     if (stat?.isDirectory()) {
       if (opts.redirect && !ctx.path.endsWith('/')) {
         const location = ctx.path + '/';
+        if (
+          !location.startsWith('/') ||
+          location.startsWith('//') ||
+          location.startsWith('/\\') ||
+          location.includes('\r') ||
+          location.includes('\n') ||
+          location.includes('\0')
+        ) {
+          return failOrNext(ctx, next, 400, 'Bad Request', fallthrough);
+        }
         ctx.status = 301;
         ctx.set('Location', location);
-        ctx.raw.res.end();
+        const rawRes = (ctx as { raw?: { res?: { end?: () => void } } }).raw?.res;
+        if (typeof rawRes?.end === 'function') {
+          rawRes.end();
+        } else {
+          ctx.body = '';
+        }
         return;
       }
 
@@ -210,6 +250,12 @@ export function serveStatic(options: StaticOptions): Middleware {
   Object.defineProperty(staticMiddleware, SECURITY_AUDIT, {
     value: auditVerdict,
     enumerable: false,
+  });
+
+  Object.defineProperty(staticMiddleware, MIDDLEWARE_META, {
+    value: { name: 'serveStatic', category: 'static' },
+    enumerable: false,
+    configurable: true,
   });
 
   return staticMiddleware as Middleware;

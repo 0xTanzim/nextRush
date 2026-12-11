@@ -376,7 +376,7 @@ export function buildSettler(
             result.headers.set(pair[0], pair[1]);
           }
         } catch {
-          // Immutable Web Response headers (e.g. from fetch()) — leave intact.
+          void 0;
         }
       }
       return settleHandlerReturn(ctx as unknown as Context, result);

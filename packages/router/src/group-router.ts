@@ -1,4 +1,5 @@
 import { HTTP_METHODS, type HttpMethod, type Middleware, type RouteEntry, type RouteHandler } from '@nextrush/types';
+import { RouterError } from './errors';
 import { type RedirectStatus } from './redirect';
 import { registerRedirect } from './registration';
 
@@ -133,7 +134,11 @@ export function runRouteGroup(
 ): void {
   const hasMw = Array.isArray(middlewareOrCallback);
   if (hasMw && !callback) {
-    throw new Error('Callback function is required when providing middleware array');
+    throw new RouterError('Callback function is required when providing middleware array', {
+      code: 'NR_RTR_GROUP_CALLBACK_REQUIRED',
+      fix: 'Pass a callback function as the third argument to router.group(prefix, middleware, (g) => { ... }).',
+      details: { prefix },
+    });
   }
   const middleware = hasMw ? middlewareOrCallback : [];
   const cb = hasMw ? callback! : middlewareOrCallback;

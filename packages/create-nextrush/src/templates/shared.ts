@@ -202,11 +202,12 @@ export function generateEnvDts(options: ProjectOptions): string {
 `;
 }
 
-export function getRuntimeEntrypointImports(
-  runtime: Runtime,
-  serverFn: 'listen' | 'serve',
-  extraNextrushImports: readonly string[] = []
-): string[] {
+export function getAppImports(extraNextrushImports: readonly string[] = []): string[] {
+  const names = ['createApp', 'createRouter', ...extraNextrushImports];
+  return [`import { ${names.join(', ')} } from 'nextrush';`];
+}
+
+export function getServeEntrypointImports(runtime: Runtime): string[] {
   const imports: string[] = [];
   // capability-exempt: scaffolder emits a runtime-specific template snippet for the generated project
   if (runtime !== 'deno') {
@@ -215,17 +216,14 @@ export function getRuntimeEntrypointImports(
 
   /* eslint-disable nextrush/no-runtime-identity-capability -- scaffolder emits runtime-specific template snippets for the GENERATED project; not a capability decision in this CLI's own request path */
   if (runtime === 'node') {
-    const names = ['createApp', 'createRouter', ...extraNextrushImports, serverFn];
-    imports.push(`import { ${names.join(', ')} } from 'nextrush';`);
+    imports.push("import { serve } from 'nextrush';");
     return imports;
   }
 
   const adapterPackage = runtime === 'bun' ? '@nextrush/adapter-bun' : '@nextrush/adapter-deno';
   /* eslint-enable nextrush/no-runtime-identity-capability */
 
-  const names = ['createApp', 'createRouter', ...extraNextrushImports];
-  imports.push(`import { ${names.join(', ')} } from 'nextrush';`);
-  imports.push(`import { ${serverFn} } from '${adapterPackage}';`);
+  imports.push(`import { serve } from '${adapterPackage}';`);
   return imports;
 }
 

@@ -1,0 +1,24 @@
+{
+  "schema": "nextrush.package-manifest.v1",
+  "name": "@nextrush/router",
+  "version": "4.4.0",
+  "description": "High-performance segment trie router for NextRush",
+  "source": "packages/router",
+  "entrypoints": [
+    ".",
+    "./ax"
+  ],
+  "dependencies": {
+    "@nextrush/types": "workspace:*"
+  },
+  "peerDependencies": {
+    "@nextrush/core": "workspace:^"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "docs": {
+    "readme": "README.md",
+    "architecture": "ARCHITECTURE.md"
+  }
+}

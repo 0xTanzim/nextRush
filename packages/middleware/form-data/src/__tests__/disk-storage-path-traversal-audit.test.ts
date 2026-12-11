@@ -48,7 +48,7 @@ describe('DiskStorage — default filename path (no custom filename option)', ()
 });
 
 describe('DiskStorage — custom `filename` option (second-order defense-in-depth check)', () => {
-  it('FINDING: a custom filename() returning a sibling-directory-escaping path bypasses the startsWith guard', async () => {
+  it('blocks a custom filename() returning a sibling-directory-escaping path', async () => {
     const siblingDir = `${dest}-evil`;
     await mkdir(siblingDir, { recursive: true });
 
@@ -57,13 +57,9 @@ describe('DiskStorage — custom `filename` option (second-order defense-in-dept
       filename: () => '../uploads-evil/escaped.txt',
     });
 
-    const result = await storage.handle(makeStream('escaped content'), baseInfo);
-
-    expect(result.path).toBe(join(siblingDir, 'escaped.txt'));
-    expect(result.path?.startsWith(dest)).toBe(true);
-    expect(result.path?.startsWith(`${dest}/`)).toBe(false);
-
-    const written = await readFile(result.path!, 'utf8');
-    expect(written).toBe('escaped content');
+    await expect(storage.handle(makeStream('escaped content'), baseInfo)).rejects.toThrow(
+      /Path traversal/i,
+    );
+    await expect(readFile(join(siblingDir, 'escaped.txt'), 'utf8')).rejects.toThrow();
   });
 });

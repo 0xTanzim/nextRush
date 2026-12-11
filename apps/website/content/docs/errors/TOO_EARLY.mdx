@@ -1,0 +1,41 @@
+---
+title: "TOO_EARLY"
+type: reference
+difficulty: beginner
+time: 2 min
+version: ">=4.0"
+runtimes: [node, bun, deno]
+description: "HTTP 425 Too Early. Retry once the server is ready to process replayed requests."
+keywords: ["TOO_EARLY", "425", "Too Early"]
+aliases: []
+lifecycle: stable
+---
+
+**Status:** 425 Too Early
+
+## Fix
+
+Retry once the server is ready to process replayed requests.
+
+## Detect in code
+
+```ts
+import { getErrorCatalogEntry } from '@nextrush/errors/catalog';
+
+console.log(getErrorCatalogEntry('TOO_EARLY')?.fix);
+```
+
+## Response shape
+
+Responses carry the `nextrush.error.v1` envelope. Branch on `code`, not on `message`.
+
+```json
+{
+  "schema": "nextrush.error.v1",
+  "code": "TOO_EARLY",
+  "message": "<human-readable message>",
+  "status": 425,
+  "fix": "Retry once the server is ready to process replayed requests.",
+  "docs": "https://nextrush.dev/docs/errors/TOO_EARLY"
+}
+```
