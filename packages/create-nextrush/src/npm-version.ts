@@ -39,7 +39,7 @@ function resolveRegistry(): string {
 
 async function fetchLatestVersion(pkg: string, registry: string): Promise<string> {
   try {
-    const encodedPkg = pkg.startsWith('@') ? pkg.replace('/', '%2F') : pkg;
+    const encodedPkg = pkg.startsWith('@') ? pkg.replaceAll('/', '%2F') : pkg;
     const res = await fetch(`${registry}/${encodedPkg}/latest`, {
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),

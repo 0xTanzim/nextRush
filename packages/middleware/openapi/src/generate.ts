@@ -77,7 +77,7 @@ const ALL_OPENAPI_VERBS_32 = [
 ] as const;
 
 function deriveOperationId(route: RouteDefinition, verb: string): string {
-  const slug = route.path.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const slug = route.path.split(/[^A-Za-z0-9]+/).filter(Boolean).join('_');
   return `${verb}${slug ? `_${slug}` : ''}`;
 }
 

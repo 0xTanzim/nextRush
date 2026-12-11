@@ -24,14 +24,18 @@ function safeDecodeURIComponent(str: string): string {
   }
 }
 
+function defineQueryParam(result: QueryParams, key: string, value: string | string[]): void {
+  Object.defineProperty(result, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
 function appendQueryParam(result: QueryParams, key: string, value: string): void {
   const existing = result[key];
   if (existing === undefined) {
-    result[key] = value;
+    defineQueryParam(result, key, value);
   } else if (Array.isArray(existing)) {
     existing.push(value);
   } else {
-    result[key] = [existing, value];
+    defineQueryParam(result, key, [existing, value]);
   }
 }
 

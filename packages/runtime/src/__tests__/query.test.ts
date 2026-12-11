@@ -3,6 +3,26 @@ import { parseQueryString } from '../query.js';
 
 const OVER_LIMIT = `${'a=1&'.repeat(600)}`;
 
+describe('parseQueryString — prototype-sensitive keys', () => {
+  it('never writes __proto__, constructor, or prototype onto the result or Object.prototype', () => {
+    const parsed = parseQueryString('__proto__=polluted&constructor=c&prototype=p&safe=1&__proto__=again');
+
+    expect(Object.keys(parsed)).toEqual(['safe']);
+    expect(Object.getPrototypeOf(parsed)).not.toBe(Object.prototype);
+    expect((parsed as Record<string, unknown>)['toString']).toBeUndefined();
+    expect(Object.hasOwn(Object.prototype, 'polluted')).toBe(false);
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+  });
+
+  it('stores ordinary keys that shadow Object.prototype names as own data properties', () => {
+    const parsed = parseQueryString('toString=a&toString=b&hasOwnProperty=x');
+
+    expect(parsed['toString']).toEqual(['a', 'b']);
+    expect(parsed['hasOwnProperty']).toBe('x');
+    expect(Object.hasOwn(parsed, 'toString')).toBe(true);
+  });
+});
+
 describe('parseQueryString — HP-2-web shared frozen empty query', () => {
   it('returns the shared frozen empty object for an empty input, identity-stable across calls', () => {
     const a = parseQueryString('');

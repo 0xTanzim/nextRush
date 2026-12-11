@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from 'node:fs';
 
 export type RegularFileResult =
   | { readonly ok: true; readonly text: string }
@@ -26,12 +26,16 @@ export function readRegularFileBounded(path: string, options: RegularFileOptions
   try {
     fd = openSync(path, constants.O_RDONLY | NONBLOCK_FLAG | noFollow);
   } catch (err) {
-    if (errnoCode(err) === 'ELOOP') return { ok: false, reason: 'not-regular' };
+    const code = errnoCode(err);
+    if (code === 'ELOOP' || code === 'EISDIR') return { ok: false, reason: 'not-regular' };
     throw err;
   }
   try {
     const st = fstatSync(fd);
     if (!st.isFile()) return { ok: false, reason: 'not-regular' };
+    if (options.followSymlinks === false && !IS_POSIX && lstatSync(path).isSymbolicLink()) {
+      return { ok: false, reason: 'not-regular' };
+    }
     if (st.size > options.maxBytes) return { ok: false, reason: 'too-large', size: st.size };
     return { ok: true, text: readFileSync(fd, 'utf8') };
   } finally {
