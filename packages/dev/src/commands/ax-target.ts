@@ -6,6 +6,7 @@ import { loadAppEntry, type LoadedAppEntry } from '../app-entry/load-app-entry.j
 import { cliError, toErrorEnvelope, type CliErrorEnvelope } from '../output/cli-output.js';
 import { captureStdoutLines, type CapturedRun } from '../output/stdout-capture.js';
 import { fail, type AxOutcome } from './ax-result.js';
+import { isRecord } from '../utils/guards.js';
 
 export const DEFAULT_ENTRY = 'src/index.ts';
 
@@ -84,10 +85,6 @@ function isRegisteredApplication(value: unknown): value is RegisteredLike {
     typeof value.shutdown === 'function' &&
     isCoreApplication(value.application)
   );
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null;
 }
 
 function isAxFunction(value: unknown): value is AxFunction {

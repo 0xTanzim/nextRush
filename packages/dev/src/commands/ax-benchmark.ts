@@ -18,10 +18,7 @@ import { fail, succeed, type AxOutcome } from './ax-result.js';
 import { isCliError, loadCoreAx, resolveDefaultEntry } from './ax-target.js';
 import { resolveGitRoot, withGitWorktree } from './git-worktree.js';
 import { findLockfile } from '../project/scan-project.js';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
+import { isRecord } from '../utils/guards.js';
 
 function readGitRevision(cwd: string): Record<string, unknown> | undefined {
   const root = resolveGitRoot(cwd);

@@ -148,13 +148,26 @@ function splitMethodPair(item: string): string[] {
 }
 
 const FORBIDDEN_HEADER_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const RFC_HEADER_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
 
 function parseHeader(raw: string): readonly [string, string] | undefined {
+  if (hasControlChar(raw)) return undefined;
   const separator = raw.indexOf(':');
   if (separator <= 0) return undefined;
-  const name = raw.slice(0, separator).trim().toLowerCase();
+  const rawName = raw.slice(0, separator).trim();
+  const rawValue = raw.slice(separator + 1).trim();
+  if (!RFC_HEADER_TOKEN_RE.test(rawName)) return undefined;
+  const name = rawName.toLowerCase();
   if (name.length === 0 || FORBIDDEN_HEADER_KEYS.has(name)) return undefined;
-  return [name, raw.slice(separator + 1).trim()];
+  return [name, rawValue];
 }
 
 export function parseAxArgs(args: readonly string[]): AxArgs | CliErrorEnvelope {

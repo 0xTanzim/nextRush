@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
+import { isRecord } from '../utils/guards.js';
 
 interface RouteLike {
   readonly method: string;
@@ -10,6 +11,9 @@ interface RouteLike {
   readonly mountPrefix?: string;
   readonly provenance?: string;
   readonly middleware?: readonly string[];
+  readonly schemas?: unknown;
+  readonly metadata?: unknown;
+  readonly origin?: unknown;
 }
 
 interface MountLike {
@@ -48,10 +52,6 @@ interface SnapshotData {
     readonly status?: string;
     readonly checks?: readonly CheckLike[];
   };
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function unwrapSnapshot(parsed: unknown): SnapshotData | undefined {
@@ -169,6 +169,21 @@ function diNames(
     .filter((name) => name.length > 0);
 }
 
+function stableJson(value: unknown): string {
+  if (value === undefined) return 'null';
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  const rec = value as Record<string, unknown>;
+  const keys = Object.keys(rec).sort();
+  const entries: string[] = [];
+  for (const k of keys) {
+    const v = rec[k];
+    if (v === undefined) continue;
+    entries.push(`${JSON.stringify(k)}:${stableJson(v)}`);
+  }
+  return `{${entries.join(',')}}`;
+}
+
 function routeKey(route: RouteLike): string {
   return `${route.method.toUpperCase()} ${route.path}`;
 }
@@ -198,6 +213,15 @@ export function diffSnapshotFiles(beforeFile: string, afterFile: string, cwd: st
     if ((prev.provenance ?? '') !== (next.provenance ?? '')) changes.push('provenance');
     if (JSON.stringify(prev.middleware ?? []) !== JSON.stringify(next.middleware ?? [])) {
       changes.push('middleware');
+    }
+    if (stableJson(prev.schemas ?? null) !== stableJson(next.schemas ?? null)) {
+      changes.push('schemas');
+    }
+    if (stableJson(prev.metadata ?? null) !== stableJson(next.metadata ?? null)) {
+      changes.push('metadata');
+    }
+    if (stableJson(prev.origin ?? null) !== stableJson(next.origin ?? null)) {
+      changes.push('origin');
     }
     if (changes.length > 0) routesChanged.push({ route: key, changes });
   }

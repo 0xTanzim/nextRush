@@ -9,7 +9,7 @@ import {
 } from '@nextrush/types';
 import type { Application } from '../application';
 import type { ApplicationMountRecord } from '../ax-ledger';
-import { buildApplicationModel } from './model';
+import { buildApplicationModel, extractRoutesFromRouter, safeStableJson } from './model';
 
 export interface FilterOptions {
   readonly method?: string;
@@ -182,12 +182,12 @@ function matchPattern(pattern: string, path: string): Record<string, string> | n
   for (let i = 0; i < pSegs.length; i++) {
     const p = pSegs[i];
     if (p === undefined) return null;
+    const u = uSegs[i];
+    if (u === undefined) return null;
     if (p === '*' || p.startsWith('*')) {
       Object.defineProperty(params, '*', { value: uSegs.slice(i).join('/'), enumerable: true, writable: true, configurable: true });
       return params;
     }
-    const u = uSegs[i];
-    if (u === undefined) return null;
     if (p.startsWith(':')) {
       Object.defineProperty(params, p.slice(1), { value: u, enumerable: true, writable: true, configurable: true });
     } else if (p !== u) {
@@ -230,10 +230,21 @@ interface LiveRouteHit {
   readonly pattern: string;
   readonly mountPrefix?: string;
   readonly params: Record<string, string>;
+  readonly observed: boolean;
+  readonly routeEntry?: ApplicationModel['routes'][number];
+}
+
+function findRouteEntry(
+  routes: readonly ApplicationModel['routes'][number][],
+  method: string,
+  pattern: string,
+): ApplicationModel['routes'][number] | undefined {
+  return routes.find((r) => (r.method === method || r.method === '*') && r.path === pattern);
 }
 
 function liveMatchApplication(
   app: Application,
+  _model: ApplicationModel,
   method: string,
   path: string,
 ): { hit?: LiveRouteHit; anyLiveRouter: boolean } {
@@ -253,6 +264,8 @@ function liveMatchApplication(
         const res = child.match(method, subPath);
         if (res) {
           const pattern = joinMountPattern(mount.prefix, res.routePattern ?? subPath);
+          const childRoutes = extractRoutesFromRouter(mount.router, mount.prefix).routes;
+          const routeEntry = findRouteEntry(childRoutes, method, pattern);
           return {
             anyLiveRouter: true,
             hit: {
@@ -260,6 +273,27 @@ function liveMatchApplication(
               pattern,
               mountPrefix: mount.prefix,
               params: res.params ? { ...res.params } : {},
+              observed: true,
+              ...(routeEntry !== undefined ? { routeEntry } : {}),
+            },
+          };
+        }
+      }
+    } else {
+      const childRoutes = extractRoutesFromRouter(mount.router, mount.prefix).routes;
+      for (const r of childRoutes) {
+        if (r.method !== method && r.method !== '*') continue;
+        const params = matchPattern(r.path, path);
+        if (params !== null) {
+          return {
+            anyLiveRouter,
+            hit: {
+              method: r.method,
+              pattern: r.path,
+              mountPrefix: mount.prefix,
+              params,
+              observed: false,
+              routeEntry: r,
             },
           };
         }
@@ -272,14 +306,37 @@ function liveMatchApplication(
     anyLiveRouter = true;
     const res = rootRouter.match(method, path);
     if (res) {
+      const pattern = res.routePattern ?? path;
+      const rootRoutes = extractRoutesFromRouter(rootRouter).routes;
+      const routeEntry = findRouteEntry(rootRoutes, method, pattern);
       return {
         anyLiveRouter: true,
         hit: {
           method,
-          pattern: res.routePattern ?? path,
+          pattern,
           params: res.params ? { ...res.params } : {},
+          observed: true,
+          ...(routeEntry !== undefined ? { routeEntry } : {}),
         },
       };
+    }
+  } else if (rootRouter !== undefined) {
+    const rootRoutes = extractRoutesFromRouter(rootRouter).routes;
+    for (const r of rootRoutes) {
+      if (r.method !== method && r.method !== '*') continue;
+      const params = matchPattern(r.path, path);
+      if (params !== null) {
+        return {
+          anyLiveRouter,
+          hit: {
+            method: r.method,
+            pattern: r.path,
+            params,
+            observed: false,
+            routeEntry: r,
+          },
+        };
+      }
     }
   }
 
@@ -306,18 +363,26 @@ export function explain(app: Application, method: string, rawPath: string): Rout
   const model = buildApplicationModel(app);
   const candidates = model.routes.map((r) => `${r.method} ${r.path}`);
 
-  const live = liveMatchApplication(app, upperMethod, path);
+  const live = liveMatchApplication(app, model, upperMethod, path);
   if (live.hit !== undefined) {
     const hit = live.hit;
-    const reg = model.routes.find(
-      (r) => (r.method === upperMethod || r.method === '*') && r.path === hit.pattern,
-    );
+    const reg =
+      hit.routeEntry ??
+      model.routes.find(
+        (r) =>
+          (r.method === upperMethod || r.method === '*') &&
+          r.path === hit.pattern &&
+          r.mountPrefix === hit.mountPrefix,
+      ) ??
+      model.routes.find(
+        (r) => (r.method === upperMethod || r.method === '*') && r.path === hit.pattern,
+      );
     return {
       schema: 'nextrush.explain.v1',
       method: upperMethod,
       path,
       matched: true,
-      state: 'observed',
+      state: hit.observed ? 'observed' : (reg?.state ?? 'declared'),
       matchedRoute: {
         method: reg?.method ?? upperMethod,
         pattern: hit.pattern,
@@ -334,35 +399,9 @@ export function explain(app: Application, method: string, rawPath: string): Rout
     };
   }
 
-  if (!live.anyLiveRouter) {
-    for (const r of model.routes) {
-      if (r.method === upperMethod || r.method === '*') {
-        const params = matchPattern(r.path, path);
-        if (params !== null) {
-          return {
-            schema: 'nextrush.explain.v1',
-            method: upperMethod,
-            path,
-            matched: true,
-            state: r.state,
-            matchedRoute: {
-              method: r.method,
-              pattern: r.path,
-              ...(r.mountPrefix !== undefined ? { mountPrefix: r.mountPrefix } : {}),
-              params,
-              ...(r.origin !== undefined ? { origin: r.origin } : {}),
-            },
-            reason: 'MATCHED',
-            candidates,
-          };
-        }
-      }
-    }
-  }
-
-  const allowedMethods = live.anyLiveRouter
-    ? HTTP_METHODS.filter((m) => m !== upperMethod && liveMatchApplication(app, m, path).hit !== undefined)
-    : Array.from(new Set(model.routes.filter((r) => matchPattern(r.path, path) !== null).map((r) => r.method)));
+  const allowedMethods = HTTP_METHODS.filter(
+    (m) => m !== upperMethod && liveMatchApplication(app, model, m, path).hit !== undefined,
+  );
   if (allowedMethods.length > 0) {
     return {
       schema: 'nextrush.explain.v1',
@@ -378,11 +417,7 @@ export function explain(app: Application, method: string, rawPath: string): Rout
   }
 
   const toggledSlash = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
-  const toggledMatched = live.anyLiveRouter
-    ? liveMatchApplication(app, upperMethod, toggledSlash).hit !== undefined
-    : model.routes.some(
-        (r) => (r.method === upperMethod || r.method === '*') && matchPattern(r.path, toggledSlash) !== null,
-      );
+  const toggledMatched = liveMatchApplication(app, model, upperMethod, toggledSlash).hit !== undefined;
   if (toggledMatched) {
     return {
       schema: 'nextrush.explain.v1',
@@ -565,7 +600,7 @@ export function context(app: Application, opts?: ContextOptions): AgentContextRe
       c: typeof checkList,
       o: readonly string[],
     ): number =>
-      JSON.stringify({
+      safeStableJson({
         schema: 'nextrush.model.v1',
         environment: model.environment,
         ready: model.ready,
@@ -576,33 +611,45 @@ export function context(app: Application, opts?: ContextOptions): AgentContextRe
         omitted: o,
       }).length;
 
-    const fitByBudget = <T>(items: readonly T[], emptyLen: number): readonly T[] => {
+    const fitByBudget = <T>(
+      items: readonly T[],
+      emptyLen: number,
+      selfMarkerReserve: number,
+      downstreamReserve: number,
+    ): readonly T[] => {
       if (items.length === 0) return items;
-      let running = emptyLen;
+      let running = emptyLen + downstreamReserve;
       let kept = 0;
       for (let i = 0; i < items.length; i++) {
-        const next = running + JSON.stringify(items[i]).length + (i > 0 ? 1 : 0);
-        if (next > budgetChars) break;
+        const next = running + safeStableJson(items[i]).length + (i > 0 ? 1 : 0);
+        const needSelfMarker = i + 1 < items.length ? selfMarkerReserve : 0;
+        if (next + needSelfMarker > budgetChars) break;
         running = next;
         kept = i + 1;
       }
       return kept === items.length ? items : items.slice(0, kept);
     };
 
-    const keptRoutes = fitByBudget(routes, baseEnvelopeLen([], mwList, checkList, omitted));
-    const droppedRoutes = routes.length - keptRoutes.length;
-    routes = keptRoutes;
-    if (droppedRoutes > 0) omitted.push(`routes:budget-truncated(${String(droppedRoutes)})`);
+    const fullLen = baseEnvelopeLen(routes, mwList, checkList, omitted);
+    if (fullLen > budgetChars) {
+      const markerReserve = 40;
+      const downstreamAfterRoutes = (checkList.length > 0 ? markerReserve : 0) + (mwList.length > 0 ? markerReserve : 0);
+      const keptRoutes = fitByBudget(routes, baseEnvelopeLen([], [], [], omitted), markerReserve, downstreamAfterRoutes);
+      const droppedRoutes = routes.length - keptRoutes.length;
+      routes = keptRoutes;
+      if (droppedRoutes > 0) omitted.push(`routes:budget-truncated(${String(droppedRoutes)})`);
 
-    const keptMw = fitByBudget(mwList, baseEnvelopeLen(routes, [], checkList, omitted));
-    const droppedMw = mwList.length - keptMw.length;
-    mwList = keptMw;
-    if (droppedMw > 0) omitted.push(`middleware:budget-truncated(${String(droppedMw)})`);
+      const downstreamAfterChecks = mwList.length > 0 ? markerReserve : 0;
+      const keptChecks = fitByBudget(checkList, baseEnvelopeLen(routes, [], [], omitted), markerReserve, downstreamAfterChecks);
+      const droppedChecks = checkList.length - keptChecks.length;
+      checkList = keptChecks;
+      if (droppedChecks > 0) omitted.push(`checks:budget-truncated(${String(droppedChecks)})`);
 
-    const keptChecks = fitByBudget(checkList, baseEnvelopeLen(routes, mwList, [], omitted));
-    const droppedChecks = checkList.length - keptChecks.length;
-    checkList = keptChecks;
-    if (droppedChecks > 0) omitted.push(`checks:budget-truncated(${String(droppedChecks)})`);
+      const keptMw = fitByBudget(mwList, baseEnvelopeLen(routes, [], checkList, omitted), markerReserve, 0);
+      const droppedMw = mwList.length - keptMw.length;
+      mwList = keptMw;
+      if (droppedMw > 0) omitted.push(`middleware:budget-truncated(${String(droppedMw)})`);
+    }
   }
 
   return {

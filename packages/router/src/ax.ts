@@ -198,12 +198,44 @@ function findDoublePrefixTarget(
   return undefined;
 }
 
+function normalizeExplainPath(rawPath: string): string {
+  if (rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
+    try {
+      const parsed = new URL(rawPath).pathname;
+      return parsed.length > 0 ? parsed : '/';
+    } catch {
+      const fallback = rawPath.split(/[?#]/, 1)[0];
+      return fallback !== undefined && fallback.length > 0 ? fallback : '/';
+    }
+  }
+  const bare = rawPath.split(/[?#]/, 1)[0] ?? '';
+  return bare.length > 0 ? bare : '/';
+}
+
+function matchesPatternCaseInsensitive(pattern: string, path: string): boolean {
+  const pSegs = pattern.split('/').filter(Boolean);
+  const uSegs = path.split('/').filter(Boolean);
+  let hasCaseDiff = false;
+  for (let i = 0; i < pSegs.length; i++) {
+    const p = pSegs[i];
+    if (p === undefined) return false;
+    const u = uSegs[i];
+    if (u === undefined) return false;
+    if (p === '*' || p.startsWith('*')) return hasCaseDiff;
+    if (p.startsWith(':')) continue;
+    if (p.toLowerCase() !== u.toLowerCase()) return false;
+    if (p !== u) hasCaseDiff = true;
+  }
+  return pSegs.length === uSegs.length && hasCaseDiff;
+}
+
 export function explainRoute(
   router: Router,
   method: HttpMethod | (string & {}),
-  path: string
+  rawPath: string
 ): RouteExplainReport {
   const upperMethod = method.toUpperCase() as HttpMethod;
+  const path = normalizeExplainPath(rawPath);
   const ledger = readLedger(router);
   const directMatch = router.match(upperMethod, path);
 
@@ -266,9 +298,10 @@ export function explainRoute(
   }
 
   if (ledger.caseSensitive) {
-    const lowered = path.toLowerCase();
     const caseMatches = ledger.registrations.filter(
-      (r) => (r.method === upperMethod || r.method === '*') && r.path.toLowerCase() === lowered
+      (r) =>
+        (r.method === upperMethod || r.method === '*') &&
+        matchesPatternCaseInsensitive(r.path, path)
     );
       if (caseMatches.length > 0 && caseMatches[0]) {
         return {

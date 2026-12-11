@@ -34,7 +34,7 @@ async function dispatch(command: AxCommand, args: AxArgs, cwd: string): Promise<
     case 'schema':
       return runSchema();
     case 'agent-init':
-      return runAgentInit(args);
+      return runAgentInit(args, cwd);
   }
 }
 

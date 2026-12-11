@@ -1,4 +1,4 @@
-import { RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
+import { MIDDLEWARE_META, RESOLVED_PROMISE, type Middleware } from '@nextrush/types';
 
 import {
   ALLOWED_BODY_PARSER_KEYS,
@@ -105,7 +105,7 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
       )
     : [];
 
-  return markSkipOnBodyless(((
+  const mw = markSkipOnBodyless(((
     ctx: BodyParserContext,
     next?: () => Promise<void>
   ): Promise<void> => {
@@ -180,4 +180,10 @@ export function bodyParser(options: BodyParserOptions = {}): Middleware {
 
     return next ? next() : RESOLVED_PROMISE;
   }) as unknown as Middleware);
+  Object.defineProperty(mw, MIDDLEWARE_META, {
+    value: { name: 'bodyParser', category: 'parsing' },
+    enumerable: false,
+    configurable: true,
+  });
+  return mw;
 }

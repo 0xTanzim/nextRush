@@ -11,13 +11,10 @@ import {
 import type { AxArgs } from './ax-args.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
 import { isCliError, resolveDefaultEntry, withAxTarget } from './ax-target.js';
+import { isRecord } from '../utils/guards.js';
 
 export const MAX_BATCH_INPUT_BYTES = 1_048_576;
 export const MAX_BATCH_LINES = 500;
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null;
-}
 
 function usage(message: string, fix: string): CliErrorEnvelope {
   return cliError('CLI_USAGE', message, { status: 400, fix });

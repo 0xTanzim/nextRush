@@ -2,6 +2,7 @@ import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import { parseAxArgs, type AxArgs } from './ax-args.js';
 import { fail, render, succeed, type AxOutcome, type AxResult } from './ax-result.js';
 import { isCliError, resolveDefaultEntry, withAxTarget, type AxTarget } from './ax-target.js';
+import { isRecord } from '../utils/guards.js';
 
 export const ENTRY_COMMANDS = [
   'tree',
@@ -18,10 +19,6 @@ export type EntryCommand = (typeof ENTRY_COMMANDS)[number];
 
 export function isEntryCommand(value: string): value is EntryCommand {
   return (ENTRY_COMMANDS as readonly string[]).includes(value);
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null;
 }
 
 function hasCheckSeverity(report: unknown, severity: 'error' | 'warning'): boolean {

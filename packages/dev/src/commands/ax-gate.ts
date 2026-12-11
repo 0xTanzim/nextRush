@@ -10,6 +10,7 @@ import {
   type CliNextAction,
 } from '../output/cli-output.js';
 import { findLockfile } from '../project/scan-project.js';
+import { isRecord } from '../utils/guards.js';
 import type { AxArgs } from './ax-args.js';
 import { runBenchmark } from './ax-benchmark.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
@@ -108,10 +109,6 @@ const VOLATILE_HEADERS = new Set([
   'last-modified',
   'content-length',
 ]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
 
 function isDoctorLike(value: unknown): value is DoctorLike {
   return isRecord(value) && Array.isArray(value.checks);

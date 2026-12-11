@@ -1,6 +1,9 @@
+import { describeThrown } from '@nextrush/errors';
 import {
+  DOCTOR_PROVIDER,
   INSPECT_PROVIDER,
   MIDDLEWARE_META,
+  MIDDLEWARE_NAME_KEY,
   type ApplicationModel,
   type DoctorCheck,
   type HttpMethod,
@@ -31,7 +34,7 @@ interface RawRouterRoute {
   readonly state?: KnowledgeState;
   readonly origin?: SourceOrigin;
   readonly schemas?: ApplicationModel['routes'][number]['schemas'];
-  readonly middleware?: readonly string[];
+  readonly middleware?: readonly unknown[];
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
@@ -40,8 +43,61 @@ interface AppLedgerSnapshot {
   readonly mounts: readonly ApplicationMountRecord[];
 }
 
-function toStringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : [];
+function resolveMiddlewareName(item: unknown): string | undefined {
+  if (typeof item === 'string') return item;
+  if (typeof item === 'function') {
+    const tagged = item as unknown as Record<symbol, unknown>;
+    const meta = tagged[MIDDLEWARE_META];
+    if (
+      meta !== null &&
+      typeof meta === 'object' &&
+      'name' in meta &&
+      typeof (meta as { name?: unknown }).name === 'string' &&
+      (meta as { name: string }).name.length > 0
+    ) {
+      return (meta as { name: string }).name;
+    }
+    const explicit = tagged[MIDDLEWARE_NAME_KEY];
+    if (typeof explicit === 'string' && explicit.length > 0) return explicit;
+    return item.name || 'anonymous';
+  }
+  if (
+    item !== null &&
+    typeof item === 'object' &&
+    'name' in item &&
+    typeof (item as { name?: unknown }).name === 'string' &&
+    (item as { name: string }).name.length > 0
+  ) {
+    return (item as { name: string }).name;
+  }
+  return undefined;
+}
+
+function isSecurityMiddlewareItem(item: unknown): boolean {
+  if (typeof item === 'function') {
+    const meta = (item as unknown as Record<symbol, unknown>)[MIDDLEWARE_META];
+    if (meta !== null && typeof meta === 'object' && (meta as { category?: unknown }).category === 'security') {
+      return true;
+    }
+  } else if (item !== null && typeof item === 'object' && (item as { category?: unknown }).category === 'security') {
+    return true;
+  }
+  const name = resolveMiddlewareName(item);
+  return name !== undefined && SECURITY_MW_RE.test(name);
+}
+
+function toMiddlewareNameList(value: unknown): { readonly names: string[]; readonly securityNames: string[] } {
+  if (!Array.isArray(value)) return { names: [], securityNames: [] };
+  const names: string[] = [];
+  const securityNames: string[] = [];
+  for (const item of value) {
+    const name = resolveMiddlewareName(item);
+    if (name !== undefined) {
+      names.push(name);
+      if (isSecurityMiddlewareItem(item)) securityNames.push(name);
+    }
+  }
+  return { names, securityNames };
 }
 
 function joinPaths(prefix: string, path: string): string {
@@ -62,12 +118,97 @@ function providerRoutes(snapshot: unknown): readonly RawRouterRoute[] {
   return [];
 }
 
-function extractRoutesFromRouter(
+function extractRouteSchemas(
+  r: RawRouterRoute,
+): ApplicationModel['routes'][number]['schemas'] | undefined {
+  if (r.schemas !== undefined) return r.schemas;
+  const meta: unknown = r.metadata;
+  if (typeof meta === 'object' && meta !== null && 'request' in meta) {
+    const req = (meta as { request?: unknown }).request;
+    if (req !== null && typeof req === 'object' && !Array.isArray(req)) {
+      return req;
+    }
+  }
+  return undefined;
+}
+
+export function safeStableJson(value: unknown, seen = new WeakSet<object>(), depth = 0): string {
+  if (value === undefined || typeof value === 'function' || typeof value === 'symbol') return 'null';
+  if (value === null || typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string') {
+    return JSON.stringify(value);
+  }
+  if (typeof value === 'bigint') return JSON.stringify(`${String(value)}n`);
+  if (depth > 16) return '"[MAX_DEPTH]"';
+  if (typeof value === 'object') {
+    if (seen.has(value)) return '"[CIRCULAR]"';
+    seen.add(value);
+    try {
+      if (value instanceof Date) {
+        return JSON.stringify(['Date', Number.isNaN(value.getTime()) ? 'Invalid Date' : value.toISOString()]);
+      }
+      if (value instanceof RegExp) {
+        return JSON.stringify(['RegExp', value.source, value.flags]);
+      }
+      if (value instanceof Set) {
+        const items = Array.from(value, (item) => safeStableJson(item, seen, depth + 1)).sort();
+        return `["Set",[${items.join(',')}]]`;
+      }
+      if (value instanceof Map) {
+        const entries = Array.from(
+          value.entries(),
+          ([k, v]) => `[${safeStableJson(k, seen, depth + 1)},${safeStableJson(v, seen, depth + 1)}]`,
+        ).sort();
+        return `["Map",[${entries.join(',')}]]`;
+      }
+      if (Array.isArray(value)) {
+        return `[${value.map((item) => safeStableJson(item, seen, depth + 1)).join(',')}]`;
+      }
+      const rec = value as Record<string, unknown>;
+      try {
+        const toJson = rec.toJSON;
+        if (typeof toJson === 'function') {
+          const jsonVal: unknown = (toJson as () => unknown).call(value);
+          if (jsonVal !== value) return safeStableJson(jsonVal, seen, depth + 1);
+        }
+      } catch {
+        return '"[UNSERIALIZABLE]"';
+      }
+      let keys: string[];
+      try {
+        keys = Object.keys(rec).sort();
+      } catch {
+        return '"[UNSERIALIZABLE]"';
+      }
+      const parts: string[] = [];
+      for (const k of keys) {
+        let v: unknown;
+        try {
+          v = rec[k];
+        } catch {
+          parts.push(`${JSON.stringify(k)}:"[UNSERIALIZABLE]"`);
+          continue;
+        }
+        if (v === undefined || typeof v === 'function' || typeof v === 'symbol') continue;
+        parts.push(`${JSON.stringify(k)}:${safeStableJson(v, seen, depth + 1)}`);
+      }
+      return `{${parts.join(',')}}`;
+    } finally {
+      seen.delete(value);
+    }
+  }
+  return 'null';
+}
+
+export function extractRoutesFromRouter(
   router: unknown,
   mountPrefix?: string,
-): { routes: ApplicationModel['routes'][number][]; providerFound: boolean } {
+): {
+  routes: ApplicationModel['routes'][number][];
+  securityEntries: string[];
+  providerFound: boolean;
+} {
   if (router === null || typeof router !== 'object') {
-    return { routes: [], providerFound: false };
+    return { routes: [], securityEntries: [], providerFound: false };
   }
   const provider = (router as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER];
   let rawRoutes: readonly RawRouterRoute[] = [];
@@ -80,24 +221,32 @@ function extractRoutesFromRouter(
     rawRoutes = (router as { getRoutes: () => readonly RawRouterRoute[] }).getRoutes();
   }
 
+  const securityEntries: string[] = [];
   const routes: ApplicationModel['routes'][number][] = rawRoutes.map((r) => {
     const rawPath = typeof r.path === 'string' ? r.path : '/';
     const fullPath = mountPrefix ? joinPaths(mountPrefix, rawPath) : rawPath;
     const method = (typeof r.method === 'string' ? r.method.toUpperCase() : 'GET') as HttpMethod | '*';
+    const schemas = extractRouteSchemas(r);
+    const mw = toMiddlewareNameList(r.middleware);
+    for (const secName of mw.securityNames) {
+      securityEntries.push(`rsec:${method}:${fullPath}:${secName}`);
+    }
     return {
       method,
       path: fullPath,
       ...(mountPrefix !== undefined ? { mountPrefix } : r.mountPrefix !== undefined ? { mountPrefix: r.mountPrefix } : {}),
       state: r.state ?? (providerFound ? 'declared' : 'inferred'),
       ...(r.origin !== undefined ? { origin: r.origin } : {}),
-      ...(r.schemas !== undefined ? { schemas: r.schemas } : {}),
-      middleware: toStringList(r.middleware),
+      ...(schemas !== undefined ? { schemas } : {}),
+      middleware: mw.names,
       ...(r.metadata !== undefined ? { metadata: r.metadata } : {}),
     };
   });
 
-  return { routes, providerFound };
+  return { routes, securityEntries, providerFound };
 }
+
+const SECURITY_MW_RE = /cors|csrf|helmet|rate|auth|admin|guard|security|jwt|rbac|acl/i;
 
 function computeHashes(
   routes: ApplicationModel['routes'],
@@ -105,9 +254,13 @@ function computeHashes(
   middleware: ApplicationModel['middleware'],
   extensions: readonly string[],
   environment: string,
+  routeSecurityEntries: readonly string[],
 ): ModelHashes {
   const apiCanonical = routes
-    .map((r) => `${r.method} ${r.path} ${JSON.stringify(r.schemas ?? null)} ${JSON.stringify(r.metadata ?? null)}`)
+    .map(
+      (r) =>
+        `${r.method} ${r.path} ${safeStableJson(r.middleware)} ${safeStableJson(r.schemas ?? null)} ${safeStableJson(r.metadata ?? null)}`,
+    )
     .sort()
     .join('\n');
   const topologyCanonical = [
@@ -119,10 +272,12 @@ function computeHashes(
     .join('\n');
   const securityCanonical = [
     `env:${environment}`,
-    ...middleware
-      .filter((m) => m.category === 'security' || /cors|csrf|helmet|rate|auth|security/i.test(m.name))
-      .map((m) => `sec:${m.name}:${m.scope}`)
-      .sort(),
+    ...[
+      ...middleware
+        .filter((m) => m.category === 'security' || SECURITY_MW_RE.test(m.name))
+        .map((m) => `sec:${m.name}:${m.scope}`),
+      ...routeSecurityEntries,
+    ].sort(),
   ].join('\n');
 
   const apiHash = fnv1a32(apiCanonical);
@@ -145,7 +300,71 @@ interface DiProviderLike {
 
 interface DiInspectionLike {
   readonly providers?: readonly DiProviderLike[];
+  readonly checks?: readonly unknown[];
   readonly [key: string]: unknown;
+}
+
+function normalizeDoctorCheck(value: unknown): DoctorCheck | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const r = value as Record<string, unknown>;
+  if (
+    typeof r.id !== 'string' ||
+    typeof r.code !== 'string' ||
+    (r.severity !== 'error' && r.severity !== 'warning' && r.severity !== 'info') ||
+    typeof r.target !== 'string' ||
+    typeof r.message !== 'string' ||
+    typeof r.fix !== 'string'
+  ) {
+    return undefined;
+  }
+  const state =
+    r.state === 'declared' || r.state === 'observed' || r.state === 'inferred' || r.state === 'unknown' // capability-exempt: KnowledgeState literal, not a runtime identity check
+      ? r.state
+      : undefined;
+  return {
+    id: r.id,
+    code: r.code,
+    severity: r.severity,
+    target: r.target,
+    message: r.message,
+    fix: r.fix,
+    retryable: r.retryable === true,
+    ...(state !== undefined ? { state } : {}),
+  };
+}
+
+function collectDoctorProviderChecks(target: unknown, label: string, out: DoctorCheck[]): void {
+  if (target === null || typeof target !== 'object') return;
+  const provider = (target as Partial<Record<symbol, unknown>>)[DOCTOR_PROVIDER];
+  if (typeof provider !== 'function') return;
+  try {
+    const raw: unknown = (provider as () => unknown).call(target);
+    const items = Array.isArray(raw)
+      ? raw
+      : raw !== null && typeof raw === 'object' && 'checks' in raw && Array.isArray((raw as { checks?: unknown }).checks)
+        ? (raw as { checks: unknown[] }).checks
+        : [];
+    for (const item of items) {
+      const normalized = normalizeDoctorCheck(item);
+      if (
+        normalized !== undefined &&
+        !out.some((existing) => existing.code === normalized.code && existing.target === normalized.target)
+      ) {
+        out.push(normalized);
+      }
+    }
+  } catch (err) {
+    out.push({
+      id: `ax-provider-error-${label}`,
+      code: 'NR_AX_PROVIDER_ERROR',
+      severity: 'warning',
+      target: label,
+      message: `DOCTOR_PROVIDER on ${label} threw: ${describeThrown(err)}`,
+      fix: `Inspect the [DOCTOR_PROVIDER]() implementation on ${label} so it returns valid DoctorCheck entries without throwing.`,
+      retryable: false,
+      state: 'observed',
+    });
+  }
 }
 
 function isWildcardShadowing(earlier: string, later: string): boolean {
@@ -201,10 +420,12 @@ export function buildApplicationModel(app: Application): ApplicationModel {
   const missingProviders: string[] = [];
   const checks: DoctorCheck[] = [];
   const allRoutes: ApplicationModel['routes'][number][] = [];
+  const routeSecurityEntries: string[] = [];
 
   if (appAny.router !== undefined) {
     const rootRes = extractRoutesFromRouter(appAny.router);
     allRoutes.push(...rootRes.routes);
+    routeSecurityEntries.push(...rootRes.securityEntries);
     if (!rootRes.providerFound) {
       missingProviders.push('router');
     }
@@ -215,6 +436,7 @@ export function buildApplicationModel(app: Application): ApplicationModel {
   const mounts: ApplicationModel['mounts'][number][] = ledger.mounts.map((m) => {
     const childRes = extractRoutesFromRouter(m.router, m.prefix);
     allRoutes.push(...childRes.routes);
+    routeSecurityEntries.push(...childRes.securityEntries);
     if (!childRes.providerFound) {
       missingProviders.push(`mount:${m.prefix}`);
     }
@@ -315,11 +537,13 @@ export function buildApplicationModel(app: Application): ApplicationModel {
   }
 
   const di = extractDiInspection(appAny);
+  const bubbledTargets = new Set<string>();
   if (di !== undefined && Array.isArray(di.providers)) {
     const providers: readonly DiProviderLike[] = di.providers;
     for (const provider of providers) {
       if (provider.bubbled === true) {
         const token = typeof provider.token === 'string' ? provider.token : 'unknown';
+        bubbledTargets.add(token);
         const declaredScope = typeof provider.declaredScope === 'string' ? provider.declaredScope : 'singleton';
         const effectiveScope = typeof provider.effectiveScope === 'string' ? provider.effectiveScope : 'request';
         const bubbledFrom = typeof provider.bubbledFrom === 'string' ? provider.bubbledFrom : 'unknown';
@@ -336,8 +560,40 @@ export function buildApplicationModel(app: Application): ApplicationModel {
       }
     }
   }
+  if (di !== undefined) {
+    try {
+      const diChecks = di.checks;
+      if (Array.isArray(diChecks)) {
+        for (const item of diChecks) {
+          const normalized = normalizeDoctorCheck(item);
+          if (normalized === undefined) continue;
+          if (normalized.code === 'NR_CHECK_SCOPE_BUBBLED' && bubbledTargets.has(normalized.target)) continue;
+          if (!checks.some((existing) => existing.code === normalized.code && existing.target === normalized.target)) {
+            checks.push(normalized);
+          }
+        }
+      }
+    } catch (err) {
+      checks.push({
+        id: 'ax-di-checks-error',
+        code: 'NR_AX_PROVIDER_ERROR',
+        severity: 'warning',
+        target: 'DI.checks',
+        message: `Reading DI inspection checks threw: ${describeThrown(err)}`,
+        fix: 'Ensure DI inspection returns a plain array of DoctorCheck objects.',
+        retryable: false,
+        state: 'observed',
+      });
+    }
+  }
 
-  const hashes = computeHashes(allRoutes, mounts, ledger.middleware, extensions, environment);
+  collectDoctorProviderChecks(appAny, 'Application', checks);
+  if (appAny.router !== undefined) collectDoctorProviderChecks(appAny.router, 'Router', checks);
+  for (const m of ledger.mounts) collectDoctorProviderChecks(m.router, `mount:${m.prefix}`, checks);
+  const container = appAny.container ?? appAny[CLASS_CONTAINER_KEY];
+  if (container !== undefined) collectDoctorProviderChecks(container, 'Container', checks);
+
+  const hashes = computeHashes(allRoutes, mounts, ledger.middleware, extensions, environment, routeSecurityEntries);
 
   return {
     schema: 'nextrush.model.v1',

@@ -1,4 +1,4 @@
-import { OUTGOING_RESPONSE, RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
+import { MIDDLEWARE_META, OUTGOING_RESPONSE, RESOLVED_PROMISE, type Context, type Middleware } from '@nextrush/types';
 import {
   compress,
   compressBufferSyncIfFast,
@@ -99,7 +99,14 @@ function bodyToBytes(body: OutgoingBody): Uint8Array {
 }
 
 function applyBreachMitigation(ctx: Context): void {
-  const paddingLength = Math.floor(Math.random() * 256) + 1;
+  let paddingLength: number;
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint8Array(1);
+    crypto.getRandomValues(buf);
+    paddingLength = buf[0]! + 1;
+  } else {
+    paddingLength = Math.floor(Math.random() * 256) + 1;
+  }
   ctx.set('X-Pad', 'x'.repeat(paddingLength));
 }
 
@@ -270,7 +277,7 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     return compressBodyAsync(ctx, data, encoding, vary, record, outgoing);
   }
 
-  return function compressionMiddleware(
+  const mw: Middleware = function compressionMiddleware(
     ctx: Context,
     next?: () => Promise<void>
   ): Promise<void> {
@@ -284,6 +291,12 @@ export function compression(options: CompressionOptions = {}): CompressionMiddle
     }
     return res.then(() => afterNext(ctx));
   };
+  Object.defineProperty(mw, MIDDLEWARE_META, {
+    value: { name: 'compression', category: 'compression' },
+    enumerable: false,
+    configurable: true,
+  });
+  return mw;
 }
 
 export function gzip(

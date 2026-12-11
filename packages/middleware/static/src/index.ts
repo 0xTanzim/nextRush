@@ -1,5 +1,5 @@
 import type { Middleware, Next } from '@nextrush/types';
-import { SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
+import { MIDDLEWARE_META, SECURITY_AUDIT, type SecurityAuditVerdict } from '@nextrush/types';
 import { join, resolve } from 'node:path';
 import { sendFile } from './send-file';
 import type { NodeContext, NodeMiddleware, NormalizedStaticOptions, StaticOptions } from './static.types';
@@ -177,9 +177,24 @@ export function serveStatic(options: StaticOptions): Middleware {
     if (stat?.isDirectory()) {
       if (opts.redirect && !ctx.path.endsWith('/')) {
         const location = ctx.path + '/';
+        if (
+          !location.startsWith('/') ||
+          location.startsWith('//') ||
+          location.startsWith('/\\') ||
+          location.includes('\r') ||
+          location.includes('\n') ||
+          location.includes('\0')
+        ) {
+          return failOrNext(ctx, next, 400, 'Bad Request', fallthrough);
+        }
         ctx.status = 301;
         ctx.set('Location', location);
-        ctx.raw.res.end();
+        const rawRes = (ctx as { raw?: { res?: { end?: () => void } } }).raw?.res;
+        if (typeof rawRes?.end === 'function') {
+          rawRes.end();
+        } else {
+          ctx.body = '';
+        }
         return;
       }
 
@@ -235,6 +250,12 @@ export function serveStatic(options: StaticOptions): Middleware {
   Object.defineProperty(staticMiddleware, SECURITY_AUDIT, {
     value: auditVerdict,
     enumerable: false,
+  });
+
+  Object.defineProperty(staticMiddleware, MIDDLEWARE_META, {
+    value: { name: 'serveStatic', category: 'static' },
+    enumerable: false,
+    configurable: true,
   });
 
   return staticMiddleware as Middleware;

@@ -1,3 +1,4 @@
+import { describeThrown, NextRushError } from '@nextrush/errors';
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
 import type {
   BatchRunReport,
@@ -129,14 +130,14 @@ function isSensitiveHeader(name: string): boolean {
 }
 
 function redactHeaders(headers: Headers): { redacted: Record<string, string>; secretsRedacted: boolean } {
-  const redacted: Record<string, string> = {};
+  const redacted: Record<string, string> = Object.create(null) as Record<string, string>;
   let secretsRedacted = false;
   for (const [key, value] of headers) {
     if (isSensitiveHeader(key)) {
-      redacted[key] = '[REDACTED]';
+      Object.defineProperty(redacted, key, { value: '[REDACTED]', enumerable: true, writable: true, configurable: true });
       secretsRedacted = true;
     } else {
-      redacted[key] = value;
+      Object.defineProperty(redacted, key, { value, enumerable: true, writable: true, configurable: true });
     }
   }
   return { redacted, secretsRedacted };
@@ -168,7 +169,7 @@ async function readBoundedBody(
   res: Response,
   maxBytes: number,
 ): Promise<{ readonly text: string; readonly truncated: boolean; readonly originalBytes?: number }> {
-  const limit = Math.max(0, maxBytes);
+  const limit = Number.isFinite(maxBytes) ? Math.max(0, maxBytes) : 16_384;
   const body = res.body;
   if (body === null) {
     return { text: '', truncated: false };
@@ -239,6 +240,21 @@ async function executeTracedRequest(
   const req = new Request(url, init);
 
   const stack = appInternal.middlewareStack;
+  const routerHopLabels = new Map<number, string>();
+  const mountRecords = (appInternal as unknown as { _mountLedger?: readonly { readonly prefix: string }[] })._mountLedger ?? [];
+  const rootMw = (appInternal as unknown as { _rootRoutesMiddleware?: Middleware })._rootRoutesMiddleware;
+  let mountCursor = 0;
+  for (let idx = 0; idx < stack.length; idx++) {
+    const fn = stack[idx];
+    if (fn === undefined) continue;
+    if ((fn as unknown as { _rm?: 1 })._rm === 1) {
+      const prefix = mountRecords[mountCursor]?.prefix ?? '/';
+      mountCursor++;
+      routerHopLabels.set(idx, `router:${prefix}`);
+    } else if (rootMw !== undefined && fn === rootMw) {
+      routerHopLabels.set(idx, 'router:/');
+    }
+  }
   const warnDoubleResponse = !appInternal.isProduction;
   const entrySlots = new Map<number, number>();
   const orderedHops: (TraceHop | undefined)[] = [];
@@ -248,11 +264,16 @@ async function executeTracedRequest(
       orderedHops.push(undefined);
     },
     onStageEnd: (hop) => {
-      const slot = entrySlots.get(hop.index);
+      const routerLabel = hop.name === 'custom/unknown' ? routerHopLabels.get(hop.index) : undefined;
+      const resolvedHop: TraceHop =
+        routerLabel !== undefined
+          ? { ...hop, name: routerLabel, stage: 'routing', state: 'declared' }
+          : hop;
+      const slot = entrySlots.get(resolvedHop.index);
       if (slot !== undefined) {
-        orderedHops[slot] = hop;
+        orderedHops[slot] = resolvedHop;
       } else {
-        orderedHops.push(hop);
+        orderedHops.push(resolvedHop);
       }
     },
   });
@@ -302,7 +323,8 @@ async function traceInternal(
   opts: TraceOptions = {},
 ): Promise<{ readonly report: RequestTraceReport; readonly rawHeaders: Headers }> {
   const method = (opts.method ?? 'GET').toUpperCase();
-  const maxBytes = opts.maxBodyBytes ?? opts.maxBytes ?? 16_384;
+  const rawMaxBytes = opts.maxBodyBytes ?? opts.maxBytes;
+  const maxBytes = typeof rawMaxBytes === 'number' && Number.isFinite(rawMaxBytes) ? Math.max(0, rawMaxBytes) : 16_384;
   const showSecrets = opts.showSecrets === true;
   const overridesUsed = isOverridesUsed(app);
   const overrideHeaders = getOverrideHeaders(app);
@@ -394,18 +416,31 @@ async function traceInternal(
     headers = red.redacted;
     resSecretsRedacted = red.secretsRedacted;
   }
-  const bareTarget =
-    pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')
-      ? new URL(pathOrUrl).pathname
-      : (pathOrUrl.split('?')[0] ?? '');
+  let bareTarget: string;
+  if (pathOrUrl.startsWith('http://') || pathOrUrl.startsWith('https://')) {
+    try {
+      bareTarget = new URL(pathOrUrl).pathname;
+    } catch {
+      bareTarget = pathOrUrl.split(/[?#]/, 1)[0] ?? '';
+    }
+  } else {
+    bareTarget = pathOrUrl.split(/[?#]/, 1)[0] ?? '';
+  }
   const path = bareTarget.length > 0 ? bareTarget : '/';
 
   let attribution: RequestTraceReport['attribution'];
   if (res.status === 400 || res.status === 422) {
     const model = buildApplicationModel(app);
     const exp = explain(app, method, path);
-    const matchedRoute = exp.matchedRoute
-      ? model.routes.find((r) => r.path === exp.matchedRoute?.pattern && (r.method === method || r.method === '*'))
+    const expRoute = exp.matchedRoute;
+    const matchedRoute = expRoute
+      ? (model.routes.find(
+          (r) =>
+            r.path === expRoute.pattern &&
+            (r.method === method || r.method === '*') &&
+            r.mountPrefix === expRoute.mountPrefix,
+        ) ??
+        model.routes.find((r) => r.path === expRoute.pattern && (r.method === method || r.method === '*')))
       : undefined;
     attribution = {
       category: 'VALIDATION_400',
@@ -413,7 +448,10 @@ async function traceInternal(
       fix: 'Inspect the 400/422 response body and fix invalid request parameters or payload fields.',
     };
   } else if (res.status === 401 || res.status === 403) {
-    const culpritHop = [...hops].reverse().find((h) => !h.calledNext && (h.responded || h.statusAfter === res.status));
+    const reversed = [...hops].reverse();
+    const culpritHop =
+      reversed.find((h) => !h.calledNext && (h.responded || h.statusAfter === res.status || h.threw)) ??
+      reversed.find((h) => h.threw);
     attribution = {
       category: 'AUTH_401_403',
       ...(culpritHop !== undefined ? { culprit: culpritHop.name } : {}),
@@ -482,35 +520,83 @@ function readPath(obj: unknown, dotPath: string): unknown {
   return cur;
 }
 
-function interpolateValue(value: unknown, vars: Record<string, unknown>): unknown {
+const MAX_BATCH_DEPTH = 32;
+const MAX_BATCH_STEPS = 500;
+
+function interpolateValue(
+  value: unknown,
+  vars: Record<string, unknown>,
+  seen = new WeakSet<object>(),
+  depth = 0,
+): unknown {
   if (typeof value === 'string') return interpolate(value, vars);
-  if (Array.isArray(value)) return value.map((item) => interpolateValue(item, vars));
-  if (value !== null && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
+  if (value === null || typeof value !== 'object') return value;
+  if (depth > MAX_BATCH_DEPTH) {
+    throw new NextRushError(`Batch value exceeded maximum nesting depth (${String(MAX_BATCH_DEPTH)})`, {
+      code: 'NR_AX_BATCH_DEPTH_EXCEEDED',
+      status: 400,
+    });
+  }
+  if (seen.has(value)) {
+    throw new NextRushError('Batch value contains a circular reference', {
+      code: 'NR_AX_BATCH_CIRCULAR',
+      status: 400,
+    });
+  }
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => interpolateValue(item, vars, seen, depth + 1));
+    }
+    const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = interpolateValue(v, vars);
+      Object.defineProperty(out, k, {
+        value: interpolateValue(v, vars, seen, depth + 1),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
     return out;
+  } finally {
+    seen.delete(value);
   }
-  return value;
 }
 
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => (item === undefined ? 'null' : canonicalJson(item))).join(',')}]`;
-  }
-  if (value !== null && typeof value === 'object') {
+function canonicalJson(value: unknown, seen = new WeakSet<object>(), depth = 0): string {
+  if (value === undefined) return 'null';
+  if (typeof value === 'bigint') return JSON.stringify(`${String(value)}n`);
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (depth > MAX_BATCH_DEPTH) return '"[MAX_DEPTH]"';
+  if (seen.has(value)) return '"[CIRCULAR]"';
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return `[${value.map((item) => (item === undefined ? 'null' : canonicalJson(item, seen, depth + 1))).join(',')}]`;
+    }
     const rec = value as Record<string, unknown>;
-    const keys = Object.keys(value).sort();
+    let keys: string[];
+    try {
+      keys = Object.keys(rec).sort();
+    } catch {
+      return '"[UNSERIALIZABLE]"';
+    }
     const entries: string[] = [];
     for (const k of keys) {
-      const v = rec[k];
+      let v: unknown;
+      try {
+        v = rec[k];
+      } catch {
+        entries.push(`${JSON.stringify(k)}:"[UNSERIALIZABLE]"`);
+        continue;
+      }
       if (v === undefined) continue;
-      entries.push(`${JSON.stringify(k)}:${canonicalJson(v)}`);
+      entries.push(`${JSON.stringify(k)}:${canonicalJson(v, seen, depth + 1)}`);
     }
     return `{${entries.join(',')}}`;
+  } finally {
+    seen.delete(value);
   }
-  return value === undefined ? 'null' : JSON.stringify(value);
 }
 
 export async function batch(
@@ -518,6 +604,18 @@ export async function batch(
   steps: readonly BatchStep[],
   opts: BatchOptions = {},
 ): Promise<BatchRunReport> {
+  if (!Array.isArray(steps)) {
+    throw new NextRushError('batch() requires an array of steps', {
+      code: 'NR_AX_BATCH_INVALID',
+      status: 400,
+    });
+  }
+  if (steps.length > MAX_BATCH_STEPS) {
+    throw new NextRushError(
+      `batch() supports at most ${String(MAX_BATCH_STEPS)} steps (got ${String(steps.length)})`,
+      { code: 'NR_AX_BATCH_TOO_LARGE', status: 400 },
+    );
+  }
   const overridesUsed = isOverridesUsed(app);
   const useCookies = opts.cookies !== false;
   const baseUrl = opts.baseUrl ?? 'http://localhost';
@@ -526,12 +624,57 @@ export async function batch(
   const results: BatchStepResult[] = [];
 
   for (let i = 0; i < steps.length; i++) {
-    const step = steps[i];
-    if (step === undefined) continue;
-    const method = (step.method ?? 'GET').toUpperCase();
-    const path = interpolate(step.path, vars);
-    const reqUrl =
-      path.startsWith('http://') || path.startsWith('https://') ? new URL(path) : new URL(path, baseUrl);
+    const rawStep: unknown = steps[i];
+    if (rawStep === undefined || rawStep === null || typeof rawStep !== 'object') {
+      results.push({
+        index: i,
+        method: 'GET',
+        path: '',
+        pass: false,
+        status: 0,
+        body: null,
+        truncated: false,
+        diffs: ['step: invalid step object'],
+      });
+      continue;
+    }
+    const step = rawStep as BatchStep;
+    const rawMethod: unknown = step.method;
+    const method = (typeof rawMethod === 'string' && rawMethod.length > 0 ? rawMethod : 'GET').toUpperCase();
+    const rawPath: unknown = step.path;
+    if (typeof rawPath !== 'string' || rawPath.trim().length === 0) {
+      results.push({
+        index: i,
+        method,
+        path: '',
+        pass: false,
+        status: 0,
+        body: null,
+        truncated: false,
+        diffs: ['step.path: must be a non-empty string'],
+      });
+      continue;
+    }
+
+    const path = interpolate(rawPath, vars);
+    let reqUrl: URL;
+    try {
+      reqUrl =
+        path.startsWith('http://') || path.startsWith('https://') ? new URL(path) : new URL(path, baseUrl);
+    } catch (err) {
+      results.push({
+        index: i,
+        method,
+        path,
+        pass: false,
+        status: 0,
+        body: null,
+        truncated: false,
+        diffs: [`url: invalid request target (${describeThrown(err)})`],
+      });
+      continue;
+    }
+
     const headers: Record<string, string> = {};
     if (opts.headers) {
       for (const [k, v] of Object.entries(opts.headers)) {
@@ -539,10 +682,10 @@ export async function batch(
       }
     }
     let explicitCookie: string | undefined = headers.cookie;
-    if (step.headers) {
+    if (step.headers && typeof step.headers === 'object') {
       for (const [k, v] of Object.entries(step.headers)) {
         const lower = k.toLowerCase();
-        const interpolated = interpolate(v, vars);
+        const interpolated = interpolate(typeof v === 'string' ? v : String(v), vars);
         headers[lower] = interpolated;
         if (lower === 'cookie') explicitCookie = interpolated;
       }
@@ -553,32 +696,89 @@ export async function batch(
         headers.cookie = mergedCookie;
       }
     }
-    const body = step.body !== undefined ? interpolateValue(step.body, vars) : undefined;
 
-    const { report, rawHeaders } = await traceInternal(app, path, { method, headers, body });
+    let body: unknown;
+    try {
+      body = step.body !== undefined ? interpolateValue(step.body, vars) : undefined;
+    } catch (err) {
+      results.push({
+        index: i,
+        method,
+        path,
+        pass: false,
+        status: 0,
+        body: null,
+        truncated: false,
+        diffs: [`body: ${describeThrown(err)}`],
+      });
+      continue;
+    }
+
+    let report: RequestTraceReport;
+    let rawHeaders: Headers;
+    try {
+      const traced = await traceInternal(app, path, { method, headers, body });
+      report = traced.report;
+      rawHeaders = traced.rawHeaders;
+    } catch (err) {
+      results.push({
+        index: i,
+        method,
+        path,
+        pass: false,
+        status: 0,
+        body: null,
+        truncated: false,
+        diffs: [`request: ${describeThrown(err)}`],
+      });
+      continue;
+    }
+
     if (jar !== undefined) {
       jar.ingestHeaders(rawHeaders, reqUrl);
     }
 
     const diffs: string[] = [];
-    if (step.expect === undefined) {
+    const rawExpect: unknown = step.expect;
+    if (rawExpect === undefined || rawExpect === null || typeof rawExpect !== 'object') {
       if (report.status < 200 || report.status >= 400) {
         diffs.push(`status: expected 2xx/3xx, got ${String(report.status)}`);
       }
     } else {
-      if (step.expect.status !== undefined && report.status !== step.expect.status) {
-        diffs.push(`status: expected ${String(step.expect.status)}, got ${String(report.status)}`);
+      const expectObj = rawExpect as NonNullable<BatchStep['expect']>;
+      if (expectObj.status !== undefined && report.status !== expectObj.status) {
+        diffs.push(`status: expected ${String(expectObj.status)}, got ${String(report.status)}`);
       }
-      if (step.expect.headers) {
-        for (const [k, expectedVal] of Object.entries(step.expect.headers)) {
-          const actual = report.headers[k.toLowerCase()] ?? report.headers[k];
+      if (expectObj.headers && typeof expectObj.headers === 'object') {
+        for (const [k, expectedVal] of Object.entries(expectObj.headers)) {
+          let rawVal: string | null = null;
+          let invalidHeader = false;
+          try {
+            rawVal = rawHeaders.get(k);
+          } catch {
+            invalidHeader = true;
+          }
+          if (invalidHeader) {
+            diffs.push(`header ${k}: invalid header name`);
+            continue;
+          }
+          const lowerK = k.toLowerCase();
+          const headerFallback = Object.hasOwn(report.headers, lowerK)
+            ? report.headers[lowerK]
+            : Object.hasOwn(report.headers, k)
+              ? report.headers[k]
+              : undefined;
+          const actual: string | undefined = rawVal ?? headerFallback;
           if (actual !== expectedVal) {
-            diffs.push(`header ${k}: expected "${expectedVal}", got "${String(actual)}"`);
+            const sensitive = isSensitiveHeader(k);
+            const shownActual = sensitive && actual !== undefined ? '[REDACTED]' : String(actual);
+            const shownExpected = sensitive ? '[REDACTED]' : expectedVal;
+            diffs.push(`header ${k}: expected "${shownExpected}", got "${shownActual}"`);
           }
         }
       }
-      if (step.expect.body !== undefined) {
-        const expStr = canonicalJson(step.expect.body);
+      if (expectObj.body !== undefined) {
+        const expStr = canonicalJson(expectObj.body);
         const actStr = canonicalJson(report.body);
         if (expStr !== actStr) {
           diffs.push(`body: expected ${expStr}, got ${actStr}`);
@@ -587,12 +787,22 @@ export async function batch(
     }
 
     let saved: Record<string, unknown> | undefined;
-    if (step.save) {
-      saved = {};
+    if (step.save && typeof step.save === 'object') {
+      saved = Object.create(null) as Record<string, unknown>;
       for (const [varName, expr] of Object.entries(step.save)) {
-        const val = readPath(report.body, expr);
-        vars[varName] = val;
-        saved[varName] = val;
+        const val = typeof expr === 'string' ? readPath(report.body, expr) : undefined;
+        Object.defineProperty(vars, varName, {
+          value: val,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+        Object.defineProperty(saved, varName, {
+          value: val,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
       }
     }
 
@@ -640,8 +850,12 @@ export async function snapshot(app: Application, opts: SnapshotOptions = {}): Pr
     .slice(0, maxProbes);
   const probes: { path: string; status: number }[] = [];
   for (const r of staticGets) {
-    const res = await app.request(r.path, { method: 'GET' });
-    probes.push({ path: r.path, status: res.status });
+    try {
+      const res = await app.request(r.path, { method: 'GET' });
+      probes.push({ path: r.path, status: res.status });
+    } catch {
+      probes.push({ path: r.path, status: 500 });
+    }
   }
   return { model, doctor: doc, probes, ...(starterStubs.length > 0 ? { starterStubs } : {}) };
 }

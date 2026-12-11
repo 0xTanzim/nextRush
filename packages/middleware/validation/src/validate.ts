@@ -1,6 +1,7 @@
 import { NextRushError, toError, ValidationError, type ValidationIssue } from '@nextrush/errors';
 import {
   BODY_READER,
+  MIDDLEWARE_META,
   ROUTE_METADATA,
   type BodyReaderCarrier,
   type Context,
@@ -203,6 +204,12 @@ export function validate(
   Object.defineProperty(middleware, ROUTE_METADATA, {
     value: { request: schemas } satisfies MetadataContribution,
     enumerable: false,
+  });
+
+  Object.defineProperty(middleware, MIDDLEWARE_META, {
+    value: { name: 'validate', category: 'validation' },
+    enumerable: false,
+    configurable: true,
   });
 
   return middleware;
