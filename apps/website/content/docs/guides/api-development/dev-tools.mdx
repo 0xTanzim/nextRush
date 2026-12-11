@@ -207,6 +207,114 @@ You should see:
   or `@inject(DepA)` on the class — no `reflect-metadata` or `emitDecoratorMetadata` is needed.
 </Callout>
 
+## Agent & Verification Workflows
+
+Beyond `dev` and `build`, `@nextrush/dev` ships **16 inspection, testing, diffing, and benchmarking commands**. You don't need to start a server or open a port to use them — NextRush imports your app with port capture enabled and runs everything in memory.
+
+<Callout type="info" title="JSON by default, --plain for humans">
+  Every command below outputs deterministic `nextrush.cli.v1` JSON by default so CI pipelines and AI coding agents can parse it safely. When you're working in your terminal, add `--plain` to get clean, aligned tables.
+</Callout>
+
+### 1. Inspect Your App Without Starting a Server
+
+When you're debugging why a route isn't matching or which middleware runs first, use `routes`, `middleware`, `tree`, and `explain`:
+
+```bash
+# List every route registered in your app
+nextrush routes --plain
+
+# See the full mount hierarchy (useful when using app.route() or sub-routers)
+nextrush tree --plain
+
+# Check exactly which route and middleware handle POST /api/users
+nextrush explain --method POST --path /api/users --plain
+```
+
+**Why this helps:** Instead of guessing or adding `console.log` statements to your router, `explain` tells you immediately whether a path matched, which route parameters were extracted, and which middleware will execute.
+
+### 2. Test Endpoints In-Memory (`request`)
+
+You don't need a second terminal running `nextrush dev` and `curl` just to test a handler. `nextrush request` executes a real request directly against your app in memory:
+
+```bash
+# Run a GET request and see the middleware/handler execution trace
+nextrush request /health --trace
+
+# Send a POST request with headers and a JSON body
+nextrush request /api/users \
+  -X POST \
+  -H "content-type: application/json" \
+  -d '{"name":"Ada"}'
+```
+
+- `-X` / `--method`: HTTP method (defaults to `GET`).
+- `-H` / `--header`: Add a request header (can be passed multiple times).
+- `-d` / `--body`: Inline string/JSON body, or `@path/to/payload.json` to read from a file.
+- `--trace`: Shows every stage your request passed through and its timing.
+
+### 3. Auto-Generate Smoke Tests (`snapshot` + `batch`)
+
+Want to quickly verify that none of your `GET` endpoints crash after a refactor? `snapshot --probe-get --jsonl` automatically generates a list of safe `GET` probes from your route table, and `batch -` runs them all:
+
+```bash
+nextrush snapshot --probe-get --jsonl | nextrush batch -
+```
+
+You can also save a multi-step test scenario (for example: login → fetch profile → logout) in a `steps.json` file and run `nextrush batch steps.json`. `batch` automatically keeps an RFC-6265 cookie jar across steps (pass `--no-cookies` to disable it).
+
+### 4. Compare Your Changes Against Git (`diff`)
+
+Before committing, see exactly how your working tree changed your app's routes, middleware, or diagnostics compared to `HEAD` (or `main`):
+
+```bash
+nextrush diff --base HEAD --plain
+```
+
+NextRush checks out `HEAD` in a temporary isolated git worktree, inspects both versions, and prints only what was added, removed, or modified. You can also compare two saved snapshot files offline: `nextrush diff before.json after.json --plain`.
+
+### 5. Benchmark Routes Across Runtimes (`benchmark`)
+
+Single-run timing numbers are noisy. `nextrush benchmark` runs your app in **fresh isolated processes** and computes statistical summaries so you can trust the result:
+
+```bash
+# Capture a 3-process baseline and save it to base.json
+nextrush benchmark --runs 3 --save base.json --plain
+
+# Compare your current working tree directly against HEAD
+nextrush benchmark --base HEAD --plain
+
+# Benchmark over real HTTP loopback across Node.js, Bun, and Deno
+nextrush benchmark --wire --runtime all --plain
+```
+
+- `--runs <n>`: Number of fresh processes to average over (reduces JIT/OS noise).
+- `--quick`: Shorter run for fast local feedback while iterating.
+- `--wire`: Measures real loopback HTTP instead of in-process dispatch.
+- `--runtime <node|bun|deno|all>`: Run the exact same benchmark across runtimes.
+
+### 6. Run the Unified Pre-Merge Gate (`check`)
+
+Instead of running four separate commands before opening a PR, `nextrush check` runs diagnostics, lockfile checks, optional batch tests, and benchmark regression checks in one command and exits non-zero if anything fails:
+
+```bash
+nextrush check --base HEAD --bench --strict
+```
+
+### 7. Diagnose Workspace & Clean Up (`doctor`)
+
+If something feels off with your project setup (ESM config, TypeScript decorators, duplicate `@nextrush/*` packages, or leftover temporary worktrees from an interrupted `diff`/`benchmark`), run:
+
+```bash
+# Check your app entry
+nextrush doctor --plain
+
+# Check workspace configuration (package.json, tsconfig, lockfile)
+nextrush doctor --env --plain
+
+# Safely remove any orphaned temporary worktrees
+nextrush doctor --env --clean-worktrees
+```
+
 ## Programmatic API
 
 For build scripts, monorepo setups, or test harnesses:

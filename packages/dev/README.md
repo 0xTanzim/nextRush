@@ -582,3 +582,51 @@ scan exactly as they did before this feature).
 **In short:** if you have a directory nested inside your source tree that is its
 own package (has its own `package.json`), it is always excluded from the build -
 this is intended, not a bug, and there is no config flag to change it.
+
+## AX, Verification & Benchmarking Commands
+
+In addition to `dev`, `build`, `inspect`, `generate`, and `codemod`, `@nextrush/dev`
+provides 16 machine-readable (`nextrush.cli.v1` JSON) CLI commands for app
+introspection, port-free request tracing, live git diffing, statistical
+benchmarking, and pre-merge gating. Pass `--plain` to any command for aligned
+human-readable tables.
+
+### Introspection & Diagnostics
+
+```bash
+nextrush doctor [entry] [--plain]
+nextrush doctor --env [dir] [--clean-worktrees] [--plain]
+nextrush tree [entry] [--plain]
+nextrush routes [entry] [--plain]
+nextrush middleware [entry] [--plain]
+nextrush explain [entry] --method <METHOD> --path <PATH> [--plain]
+nextrush context [entry] [--plain]
+```
+
+### In-Memory Requests, Probes & Batch Assertions
+
+```bash
+nextrush request <path> [-X POST] [-H "content-type: application/json"] [-d '{"ok":true}'] [--trace]
+nextrush snapshot [entry] --probe-get --jsonl | nextrush batch -
+nextrush batch steps.json [--no-cookies] [--entry src/app.ts]
+```
+
+### Diffing, Multi-Runtime Benchmarking & Pre-Merge Gate
+
+```bash
+nextrush diff --base HEAD --plain
+nextrush diff before.json after.json --plain
+nextrush benchmark [entry] [-P /health] [--wire] [--runs 3] [--quick] [--save base.json] [--baseline base.json] [--base HEAD] [--runtime node|bun|deno|all] [--plain]
+nextrush check [entry] [--base HEAD] [--batch steps.json] [--bench] [--strict] [--fail-fast]
+```
+
+### Discovery & Agent Metadata
+
+```bash
+nextrush docs [capability-id]
+nextrush search <query> [entry]
+nextrush schema
+nextrush agent-init [entry]
+```
+
+Run `nextrush <command> --help` for the full option list of any command.

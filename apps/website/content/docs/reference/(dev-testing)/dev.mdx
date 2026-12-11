@@ -97,6 +97,91 @@ Scaffolds a file from a template. `name` must match `^[a-z][a-z0-9-]*$`.
   }}
 />
 
+### Introspection & Diagnostics Commands
+
+All AX commands below emit deterministic `nextrush.cli.v1` JSON on `stdout` by default so CI scripts and AI agents can parse them reliably. Pass `--plain` whenever you want aligned, human-readable terminal tables. Entries default to `src/app.ts` (falling back to `src/index.ts`) and are imported with port capture so nothing binds a network port.
+
+| Command | When to use it | Example |
+| --- | --- | --- |
+| `nextrush doctor [entry]` | Check your app for boot/config issues. Add `--env [dir]` to audit workspace setup (ESM, `tsconfig`, duplicate `@nextrush` packages, lockfile), and `--clean-worktrees` to sweep stale temp worktrees. | `nextrush doctor --env --plain` |
+| `nextrush tree [entry]` | View the hierarchical mount and sub-router tree of your app. | `nextrush tree --plain` |
+| `nextrush routes [entry]` | List every registered HTTP route (method + path). | `nextrush routes --plain` |
+| `nextrush middleware [entry]` | Inspect the middleware chain order. | `nextrush middleware --plain` |
+| `nextrush explain [entry]` | Debug why a specific `METHOD` and `PATH` match (or don't match) and which middleware runs. | `nextrush explain --method POST --path /api/users --plain` |
+| `nextrush context [entry]` | Export a complete summary report of the app for onboarding or AI agents. | `nextrush context --plain` |
+
+### In-Memory Execution & Probe Pipelines
+
+Test your endpoints without starting a server or opening a port:
+
+- **`nextrush request <path> [options]`** — Run a single HTTP request in memory against your app and inspect the status, headers, body, and optional `--trace`.
+- **`nextrush batch <steps.json | -> [options]`** — Execute a sequence of request expectations from a file or stdin (`-`). Maintains an RFC-6265 cookie jar across steps unless `--no-cookies` is passed.
+- **`nextrush snapshot [entry] [options]`** — Capture a point-in-time model/doctor snapshot, or emit safe `GET` probes with `--probe-get --jsonl` that pipe straight into `nextrush batch -`.
+
+```bash
+nextrush request /health --trace
+nextrush request /api/users -X POST -H "content-type: application/json" -d '{"name":"Ada"}'
+nextrush snapshot --probe-get --jsonl | nextrush batch -
+```
+
+<TypeTable
+  title="Request, Batch & Snapshot Options"
+  types={{
+    '--method, -X': { type: 'string', description: 'HTTP method (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, QUERY)', default: "'GET'" },
+    '--header, -H': { type: 'string', description: 'Request header "Name: value" (repeatable)' },
+    '--body, -d': { type: 'string', description: 'Inline JSON/string body or @path/to/file' },
+    '--entry': { type: 'string', description: 'App entry file path (auto-detected if omitted)' },
+    '--trace': { type: 'boolean', description: 'Include middleware and handler execution trace in request output', default: 'false' },
+    '--no-cookies': { type: 'boolean', description: 'Disable RFC-6265 cookie jar persistence in batch runs', default: 'false' },
+    '--probe-get': { type: 'boolean', description: 'Generate safe GET probes in snapshot output', default: 'false' },
+    '--jsonl': { type: 'boolean', description: 'Emit raw JSONL lines (for piping snapshot into batch -)', default: 'false' },
+    '--include-stubs': { type: 'boolean', description: 'Include parameterized route stubs when generating probes', default: 'false' },
+    '--plain': { type: 'boolean', description: 'Render human-readable text instead of JSON', default: 'false' },
+  }}
+/>
+
+### Diffing, Benchmarking & Pre-Merge Gate
+
+Verify structural changes and performance regressions before merging:
+
+- **`nextrush diff [--base <ref>]`** (or `nextrush diff <before.json> <after.json>`) — Compare your live working tree against a git ref in an isolated worktree, or diff two saved snapshot files.
+- **`nextrush benchmark [entry] [options]`** — Statistical route benchmarking with fresh-process isolation, optional loopback HTTP (`--wire`), baseline saving/comparison, and multi-runtime execution (`node`, `bun`, `deno`, `all`).
+- **`nextrush check [entry] [options]`** — Unified pre-merge verification receipt combining `doctor`, lockfile checks, `--batch`, `--bench`, and `--base <ref>`. Exits `0` when all gates pass, `1` otherwise.
+
+```bash
+nextrush diff --base HEAD --plain
+nextrush benchmark --runs 3 --save base.json --plain
+nextrush benchmark --base HEAD --plain
+nextrush check --base HEAD --bench --strict
+```
+
+<TypeTable
+  title="Benchmark, Diff & Check Options"
+  types={{
+    '--path, -P': { type: 'string', description: 'Target route path for benchmark' },
+    '--wire': { type: 'boolean', description: 'Benchmark over real loopback HTTP instead of in-process', default: 'false' },
+    '--runs': { type: 'number', description: 'Number of fresh-process statistical runs' },
+    '--quick': { type: 'boolean', description: 'Shorter benchmark profile for rapid local feedback', default: 'false' },
+    '--save': { type: 'string', description: 'Save benchmark report JSON to file' },
+    '--baseline': { type: 'string', description: 'Compare against a saved benchmark JSON file' },
+    '--base': { type: 'string', description: 'Git ref (e.g. HEAD, main) for diff, benchmark, or check' },
+    '--runtime': { type: "'node' | 'bun' | 'deno' | 'all'", description: 'Target runtime(s) for benchmark execution' },
+    '--batch': { type: 'string', description: 'Steps file or "-" to run inside nextrush check' },
+    '--bench': { type: 'boolean', description: 'Include benchmark regression check inside nextrush check', default: 'false' },
+    '--strict': { type: 'boolean', description: 'Fail with exit code 1 on warnings or regressions', default: 'false' },
+    '--fail-fast': { type: 'boolean', description: 'Stop check immediately on first failing stage', default: 'false' },
+  }}
+/>
+
+### Discovery & Agent Metadata Commands
+
+| Command | Purpose |
+| --- | --- |
+| `nextrush docs [capability-id]` | Print machine-readable capability contracts (optionally filtered by ID). |
+| `nextrush search <query> [entry]` | Search capabilities and registered routes by keyword. |
+| `nextrush schema` | List emitted JSON schema identifiers (`nextrush.cli.v1`, etc.). |
+| `nextrush agent-init [entry]` | Print the agent workflow manifest for automated coding assistants. |
+
 ### Programmatic API
 
 ```typescript
