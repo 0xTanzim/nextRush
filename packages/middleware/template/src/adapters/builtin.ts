@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { extname, normalize, resolve, sep } from 'node:path';
 import { compile } from '../compiler';
 import { TemplateError } from '../errors';
@@ -22,11 +22,13 @@ const DEFAULT_EXT = '.html';
 const DEFAULT_ROOT = './views';
 
 const MAX_LAYOUT_DEPTH = 10;
+const MAX_FILE_CACHE_SIZE = 512;
 
 export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapter {
   const root = resolve(config.root ?? DEFAULT_ROOT);
   const ext = config.ext ?? DEFAULT_EXT;
-  const cacheEnabled = config.cache ?? process.env.NODE_ENV === 'production';
+  const cacheEnabled =
+    config.cache ?? (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
 
   const templateCache = new Map<string, CompiledTemplate>();
   const customHelpers: Record<string, (...args: unknown[]) => unknown> = {
@@ -70,10 +72,24 @@ export function createBuiltinAdapter(config: BuiltinConfig = {}): TemplateAdapte
       if (cached) return cached;
     }
 
-    const source = await readFile(filepath, 'utf8');
+    const [realRoot, realTarget] = await Promise.all([realpath(root), realpath(filepath)]);
+    const realRootPrefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
+    if (realTarget !== realRoot && !realTarget.startsWith(realRootPrefix)) {
+      throw new TemplateError(
+        'TEMPLATE_PATH_TRAVERSAL',
+        `Path traversal detected: "${filename}" resolves outside the views directory`,
+        400
+      );
+    }
+
+    const source = await readFile(realTarget, 'utf8');
     const compiled = compile(source, { helpers: customHelpers });
 
     if (cacheEnabled) {
+      if (templateCache.size >= MAX_FILE_CACHE_SIZE) {
+        const oldest = templateCache.keys().next().value;
+        if (oldest !== undefined) templateCache.delete(oldest);
+      }
       templateCache.set(cacheKey, compiled);
     }
 

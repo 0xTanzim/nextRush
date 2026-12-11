@@ -8,10 +8,11 @@ function escapeHtml(value: string): string {
 
 export function swaggerUiHtml(specUrl: string, title: string): string {
   const safeTitle = escapeHtml(title);
-  // specUrl is injected into a <script> as a JS string literal — JSON.stringify
-  // is the correct (JS-context) escaping. HTML-escaping it here would corrupt
-  // URLs containing '&' (query params). Title is HTML text → escapeHtml.
-  const specLiteral = JSON.stringify(specUrl);
+  const specLiteral = JSON.stringify(specUrl)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>

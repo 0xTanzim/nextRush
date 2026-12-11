@@ -5,6 +5,7 @@ import type { CookieMiddlewareOptions } from '@nextrush/cookies';
 import type { HelmetOptions } from '@nextrush/helmet';
 import { rateLimit } from '@nextrush/rate-limit';
 import type { RateLimitOptions } from '@nextrush/rate-limit';
+import { composeSecurityAudits } from './audit.js';
 import {
   MIDDLEWARE_META,
   RESOLVED_PROMISE,
@@ -12,7 +13,6 @@ import {
   type Context,
   type Middleware,
   type Next,
-  type SecurityAuditCheck,
 } from '@nextrush/types';
 
 export interface SecurityPresetOptions {
@@ -49,12 +49,15 @@ export function security(options: SecurityPresetOptions): Middleware {
     return advance();
   };
 
-  const csrfAudit = (csrfMiddleware as Partial<Record<typeof SECURITY_AUDIT, SecurityAuditCheck>>)[
-    SECURITY_AUDIT
-  ];
-  if (typeof csrfAudit === 'function') {
+  const aggregatedAudit = composeSecurityAudits([
+    helmetMiddleware,
+    cookiesMiddleware,
+    rateLimitMiddleware,
+    csrfMiddleware,
+  ]);
+  if (aggregatedAudit !== undefined) {
     Object.defineProperty(securityMiddleware, SECURITY_AUDIT, {
-      value: csrfAudit,
+      value: aggregatedAudit,
       enumerable: false,
     });
   }

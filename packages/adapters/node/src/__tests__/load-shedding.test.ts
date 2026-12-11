@@ -21,7 +21,7 @@ describe('adapter-node CoDel load shedding', () => {
 
     activeServer = await serve(app, {
       port: 0,
-      loadShedding: { maxEventLoopDelayMs: 12 },
+      loadShedding: { maxEventLoopDelayMs: 60 },
     });
     const base = `http://127.0.0.1:${activeServer.port}`;
 
@@ -29,7 +29,7 @@ describe('adapter-node CoDel load shedding', () => {
     expect(ok.status).toBe(200);
 
     const start = performance.now();
-    while (performance.now() - start < 35) {
+    while (performance.now() - start < 100) {
     }
 
     const shed = await fetch(`${base}/`);
@@ -41,7 +41,7 @@ describe('adapter-node CoDel load shedding', () => {
     const ready = await fetch(`${base}/readyz`);
     expect(ready.status).toBe(200);
 
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, 80));
     const recovered = await fetch(`${base}/`);
     expect(recovered.status).toBe(200);
   });

@@ -38,7 +38,7 @@ export interface ApplicationBootTarget extends ExtensionHost {
   readonly teardownUnits: TeardownUnit[];
   readonly decorations: Set<string>;
   _flags: number;
-  _bootBaselines?: [number, number, number];
+  _bootBaselines?: number[];
   _lifecycleEpoch: number;
   _rootRoutesMiddleware: Middleware | undefined;
   _readyPromise: Promise<unknown> | null;
@@ -65,7 +65,6 @@ export function applyApplicationDecoration(
   Object.defineProperty(target, name, {
     value,
     enumerable: true,
-    writable: false,
     configurable: true,
   });
   target.decorations.add(name);
@@ -74,15 +73,14 @@ export function applyApplicationDecoration(
 function runSecurityAudits(target: ApplicationBootTarget): void {
   for (const audit of target.securityAudits) {
     const verdict = audit();
-    if (verdict.level === 'ok') {
-      continue;
-    }
     if (verdict.level === 'throw') {
       throw new NextRushError(`[security-boundaries] ${verdict.message}`, {
         code: 'SECURITY_BOUNDARY_VIOLATION',
       });
     }
-    target.logger.warn(`[security-boundaries] ${verdict.message}`);
+    if (verdict.level === 'warn') {
+      target.logger.warn(`[security-boundaries] ${verdict.message}`);
+    }
   }
 }
 
@@ -105,20 +103,27 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   target._flags |= FLAG_READY;
 }
 
-function saveBootBaselines(target: ApplicationBootTarget): void {
-  target._bootBaselines = [
-    target.middlewareStack.length,
-    target._mwLedger.length,
-    target._mountLedger.length,
+function bootStacks(target: ApplicationBootTarget): readonly { length: number }[] {
+  return [
+    target.middlewareStack,
+    target._mwLedger,
+    target._mountLedger,
+    target.securityAudits,
+    target.teardownUnits,
   ];
+}
+
+function saveBootBaselines(target: ApplicationBootTarget): void {
+  target._bootBaselines = bootStacks(target).map((s) => s.length);
 }
 
 function resetBootStacks(target: ApplicationBootTarget): void {
   const b = target._bootBaselines;
-  if (b === undefined) return;
-  if (target.middlewareStack.length > b[0]) target.middlewareStack.length = b[0];
-  if (target._mwLedger.length > b[1]) target._mwLedger.length = b[1];
-  if (target._mountLedger.length > b[2]) target._mountLedger.length = b[2];
+  if (!b) return;
+  bootStacks(target).forEach((s, i) => {
+    const n = b[i] ?? s.length;
+    if (s.length > n) s.length = n;
+  });
   target._bootBaselines = undefined;
 }
 
@@ -126,8 +131,10 @@ async function rollbackFailedBoot(
   target: ApplicationBootTarget,
   addedDecorations: readonly string[],
   booted: readonly Extension<unknown>[],
+  resetState: boolean,
 ): Promise<void> {
-  for (let i = booted.length - 1; i >= 0; i--) {
+  const start = resetState ? 0 : booted.length - 1;
+  for (let i = booted.length - 1; i >= start; i--) {
     const ext = booted[i];
     if (ext?.destroy) {
       try {
@@ -137,6 +144,7 @@ async function rollbackFailedBoot(
       }
     }
   }
+  if (!resetState) return;
   for (const name of addedDecorations) {
     Reflect.deleteProperty(target, name);
     target.decorations.delete(name);
@@ -205,8 +213,9 @@ export async function runApplicationBoot<TApp extends ApplicationBootTarget>(
     finalizeApplicationBoot(target);
     return target;
   } catch (err: unknown) {
-    if (target._lifecycleEpoch === epoch || target._bootBaselines === undefined) {
-      await rollbackFailedBoot(target, addedDecorations, booted);
+    const resetState = target._lifecycleEpoch === epoch || target._bootBaselines === undefined;
+    if (resetState || booted.length > 0) {
+      await rollbackFailedBoot(target, addedDecorations, booted, resetState);
     }
     throw err;
   }
@@ -246,11 +255,10 @@ export async function runApplicationShutdown(
     target.logger.warn('close() called before ready(): destroying unbooted extensions');
   }
 
-  const timeoutMs = options?.timeout;
   const units = [...target.teardownUnits].reverse();
 
   const errors = (
-    await Promise.all(units.map((unit) => runTeardownUnit(unit, timeoutMs)))
+    await Promise.all(units.map((unit) => runTeardownUnit(unit, options?.timeout)))
   ).filter((e): e is Error => e !== null);
 
   for (const error of errors) {

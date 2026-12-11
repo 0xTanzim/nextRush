@@ -48,7 +48,8 @@ async function loadEjs(): Promise<EjsModule> {
 export function createEjsAdapter(config: EjsConfig = {}): TemplateAdapter {
   const root = config.root ?? DEFAULT_ROOT;
   const ext = config.ext ?? DEFAULT_EXT;
-  const cacheEnabled = config.cache ?? process.env.NODE_ENV === 'production';
+  const cacheEnabled =
+    config.cache ?? (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
 
   const compiledCache = new Map<string, (data?: object) => string>();
 

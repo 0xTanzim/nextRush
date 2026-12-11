@@ -93,7 +93,58 @@ function getCliArgs(): string[] {
   return process.argv.slice(2);
 }
 
+const VALUE_FLAGS = new Set([
+  '--body',
+  '-b',
+  '--header',
+  '-H',
+  '--entry',
+  '-e',
+  '--base',
+  '--baseline',
+  '--save',
+  '--runtime',
+  '--runs',
+  '--port',
+  '-p',
+  '--host',
+  '--out',
+  '-o',
+  '--output',
+  '--filter',
+  '--format',
+  '--cwd',
+  '--batch',
+  '--bench',
+  '--config',
+  '--timeout',
+  '--warmup',
+  '--iterations',
+  '--concurrency',
+  '--method',
+  '--path',
+  '--query',
+  '--cookie',
+  '--max-steps',
+  '--threshold',
+  '--target',
+  '--dir',
+]);
+
+function wantsHelpFlag(args: readonly string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === '--') return false;
+    if (arg === '--help' || arg === '-h') return true;
+    if (VALUE_FLAGS.has(arg)) {
+      i += 1;
+    }
+  }
+  return false;
+}
+
 export async function cli(argv?: readonly string[], options?: CliInvocationOptions): Promise<number> {
+  process.exitCode = 0;
   const args = argv !== undefined ? [...argv] : getCliArgs();
   const command = args[0];
 
@@ -108,10 +159,11 @@ export async function cli(argv?: readonly string[], options?: CliInvocationOptio
   }
 
   const commandArgs = args.slice(1);
+  const showHelp = wantsHelpFlag(commandArgs);
 
   switch (command) {
     case 'dev':
-      if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
+      if (showHelp) {
         devHelp();
       } else {
         await devCli(commandArgs);
@@ -119,7 +171,7 @@ export async function cli(argv?: readonly string[], options?: CliInvocationOptio
       break;
 
     case 'build':
-      if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
+      if (showHelp) {
         buildHelp();
       } else {
         await buildCli(commandArgs);
@@ -128,7 +180,7 @@ export async function cli(argv?: readonly string[], options?: CliInvocationOptio
 
     case 'generate':
     case 'g':
-      if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
+      if (showHelp) {
         generateHelp();
       } else {
         await generateCli(commandArgs);
@@ -136,7 +188,7 @@ export async function cli(argv?: readonly string[], options?: CliInvocationOptio
       break;
 
     case 'codemod':
-      if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
+      if (showHelp) {
         codemodHelp();
       } else {
         await codemodCli(commandArgs);
@@ -144,7 +196,7 @@ export async function cli(argv?: readonly string[], options?: CliInvocationOptio
       break;
 
     case 'inspect':
-      if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
+      if (showHelp) {
         inspectHelp();
       } else {
         await axCli('inspect', commandArgs);
@@ -152,7 +204,7 @@ export async function cli(argv?: readonly string[], options?: CliInvocationOptio
       break;
 
     case 'doctor':
-      if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
+      if (showHelp) {
         doctorHelp();
       } else {
         await doctorCli(commandArgs);
@@ -161,7 +213,7 @@ export async function cli(argv?: readonly string[], options?: CliInvocationOptio
 
     default: {
       if (isAxCommand(command)) {
-        if (commandArgs.includes('--help') || commandArgs.includes('-h')) {
+        if (showHelp) {
           axHelp(command);
         } else {
           await axCli(command, commandArgs);
@@ -193,10 +245,15 @@ export async function cli(argv?: readonly string[], options?: CliInvocationOptio
 function printHelp(options?: CliInvocationOptions): void {
   const runtimeInfo = getRuntimeInfo();
   const ver = resolveCliVersion(options);
+  const useColor = process.stdout.isTTY && !process.env.NO_COLOR;
+  const title = useColor ? '\x1b[36m⚡ NextRush CLI\x1b[0m' : '⚡ NextRush CLI';
+  const runtimeLine = useColor
+    ? `\x1b[90mRuntime: ${runtimeInfo.runtime} v${runtimeInfo.version}\x1b[0m`
+    : `Runtime: ${runtimeInfo.runtime} v${runtimeInfo.version}`;
 
   console.log(`
-\x1b[36m⚡ NextRush CLI\x1b[0m v${ver.version} (@nextrush/dev v${ver.devVersion})
-\x1b[90mRuntime: ${runtimeInfo.runtime} v${runtimeInfo.version}\x1b[0m
+${title} v${ver.version} (@nextrush/dev v${ver.devVersion})
+${runtimeLine}
 
 Usage: nextrush <command> [options]
 

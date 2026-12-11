@@ -129,7 +129,32 @@ function compileExcludePaths(excludePaths: string[]): CompiledExcludeMatcher | u
   return { exact, singleWildcardPrefixes, doubleWildcardPrefixes };
 }
 
+const COOKIE_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+function hasUnsafeCookieAttr(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x3b) return true;
+  }
+  return false;
+}
+
+function hasUnsafePathSegments(path: string): boolean {
+  if (path.includes('\\') || path.includes('\0')) return true;
+  for (const seg of path.split('/')) {
+    if (seg === '..' || seg === '.') return true;
+    if (seg.includes('%')) {
+      const lower = seg.toLowerCase();
+      if (lower.includes('%2e') || lower.includes('%2f') || lower.includes('%5c') || lower.includes('%00')) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function isPathExcluded(path: string, matcher: CompiledExcludeMatcher): boolean {
+  if (hasUnsafePathSegments(path)) return false;
   if (matcher.exact.has(path)) return true;
 
   for (const prefix of matcher.singleWildcardPrefixes) {
@@ -247,13 +272,35 @@ function resolveOptions(options: CsrfOptions): ResolvedOptions {
   }
 
   const cookieName = options.cookie?.name ?? DEFAULT_COOKIE_NAME;
+  const cookiePath = options.cookie?.path ?? '/';
+  const cookieDomain = options.cookie?.domain ?? '';
+
+  if (!COOKIE_NAME_RE.test(cookieName)) {
+    throw new CsrfConfigError(
+      'CSRF_INVALID_COOKIE_OPTIONS',
+      `Invalid CSRF cookie name: "${cookieName}" contains illegal characters`
+    );
+  }
+  if (hasUnsafeCookieAttr(cookiePath)) {
+    throw new CsrfConfigError(
+      'CSRF_INVALID_COOKIE_OPTIONS',
+      'Invalid CSRF cookie path: must not contain control characters or semicolons'
+    );
+  }
+  if (cookieDomain && hasUnsafeCookieAttr(cookieDomain)) {
+    throw new CsrfConfigError(
+      'CSRF_INVALID_COOKIE_OPTIONS',
+      'Invalid CSRF cookie domain: must not contain control characters or semicolons'
+    );
+  }
+
   const cookieOptions: ResolvedCookieOptions = {
     name: cookieName,
-    path: options.cookie?.path ?? '/',
+    path: cookiePath,
     sameSite: options.cookie?.sameSite ?? 'strict',
     secure: options.cookie?.secure ?? true,
     httpOnly: options.cookie?.httpOnly ?? false,
-    domain: options.cookie?.domain ?? '',
+    domain: cookieDomain,
     maxAge,
   };
 
@@ -332,7 +379,7 @@ class LazyCsrfContext implements CsrfContext {
   private readonly _ctx: Context;
   private readonly _resolved: ResolvedOptions;
   private _cookieToken: string | undefined | typeof UNREAD_COOKIE;
-  private _generated = false;
+  private _generatedTokenPromise: Promise<string> | undefined;
 
   constructor(
     ctx: Context,
@@ -352,19 +399,22 @@ class LazyCsrfContext implements CsrfContext {
     return this._cookieToken;
   }
 
-  async generateToken(): Promise<string> {
+  generateToken(): Promise<string> {
+    if (this._generatedTokenPromise !== undefined) {
+      return this._generatedTokenPromise;
+    }
+
     const resolved = this._resolved;
     const currentSecret = resolved.getSecret();
     const sessionId = resolved.getSessionIdentifier?.(this._ctx);
-    const token = await generateToken(currentSecret, sessionId, resolved.tokenSize);
-
-    if (!this._generated) {
+    const pending = generateToken(currentSecret, sessionId, resolved.tokenSize).then((token) => {
       const cookieValue = serializeCookie(resolved.cookie.name, token, resolved.cookie);
       this._ctx.set('Set-Cookie', cookieValue);
-      this._generated = true;
-    }
-
-    return token;
+      this._cookieToken = token;
+      return token;
+    });
+    this._generatedTokenPromise = pending;
+    return pending;
   }
 }
 

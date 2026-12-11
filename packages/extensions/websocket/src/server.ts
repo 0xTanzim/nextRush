@@ -158,6 +158,7 @@ export class WebSocketServer {
   private readonly allowAllOrigins: boolean;
   private readonly exactOrigins: Set<string>;
   private readonly wildcardOriginRegexes: RegExp[];
+  private pendingConnections = 0;
   private readonly customCallbacks: Pick<
     WebSocketOptions,
     'verifyClient' | 'onConnection' | 'onClose' | 'onError'
@@ -175,7 +176,7 @@ export class WebSocketServer {
       if (allowed === '*') {
         allowAll = true;
       } else if (allowed.includes('*')) {
-        const escaped = escapeRegex(allowed).replace(/\\\*/g, '.*');
+        const escaped = escapeRegex(allowed).replace(/\\\*/g, '[^/?#@:\\s]+');
         regexes.push(new RegExp('^' + escaped + '$'));
       } else {
         exact.add(allowed);
@@ -265,9 +266,31 @@ export class WebSocketServer {
     }
     if (
       this.resolvedOptions.maxConnections > 0 &&
-      this.connections.size >= this.resolvedOptions.maxConnections
+      this.connections.size + this.pendingConnections >= this.resolvedOptions.maxConnections
     ) {
       return new Response('Service Unavailable', { status: 503 });
+    }
+
+    if (this.customCallbacks.verifyClient) {
+      try {
+        const verified = this.customCallbacks.verifyClient(normalized);
+        if (verified !== null && typeof verified === 'object' && typeof (verified as PromiseLike<unknown>).then === 'function') {
+          this.reportError(
+            undefined,
+            new NextRushError('Async verifyClient is not supported in synchronous handleUpgradeWeb().', {
+              status: 500,
+              code: 'WS_ASYNC_VERIFY_UNSUPPORTED',
+            }),
+          );
+          return new Response('Internal Server Error', { status: 500 });
+        }
+        if (!verified) {
+          return new Response('Unauthorized', { status: 401 });
+        }
+      } catch (err: unknown) {
+        this.reportError(undefined, err);
+        return new Response('Internal Server Error', { status: 500 });
+      }
     }
 
     const WebSocketPairCtor = (globalThis as unknown as {
@@ -314,26 +337,48 @@ export class WebSocketServer {
 
     if (
       this.resolvedOptions.maxConnections > 0 &&
-      this.connections.size >= this.resolvedOptions.maxConnections
+      this.connections.size + this.pendingConnections >= this.resolvedOptions.maxConnections
     ) {
       socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
       socket.destroy();
       return;
     }
 
+    this.pendingConnections += 1;
+    let slotReleased = false;
+    const releaseSlot = (): void => {
+      if (!slotReleased) {
+        slotReleased = true;
+        this.pendingConnections = Math.max(0, this.pendingConnections - 1);
+      }
+    };
+
     this.verifyClient(request)
       .then((allowed) => {
         if (!allowed) {
+          releaseSlot();
           socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
           socket.destroy();
           return;
         }
 
+        if (
+          this.resolvedOptions.maxConnections > 0 &&
+          this.connections.size >= this.resolvedOptions.maxConnections
+        ) {
+          releaseSlot();
+          socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+
         this.wss!.handleUpgrade(request, socket, head, (ws) => {
+          releaseSlot();
           this.onConnection(ws, request, path);
         });
       })
       .catch((err: unknown) => {
+        releaseSlot();
         this.reportError(undefined, err);
         socket.write('HTTP/1.1 500 Internal Server Error\r\n\r\n');
         socket.destroy();
@@ -355,6 +400,15 @@ export class WebSocketServer {
     const origin = request.headers.origin;
     if (!origin) return false;
     if (this.exactOrigins.has(origin)) return true;
+
+    if (this.wildcardOriginRegexes.length === 0) return false;
+    let parsedOrigin: string;
+    try {
+      parsedOrigin = new URL(origin).origin;
+    } catch {
+      return false;
+    }
+    if (parsedOrigin !== origin) return false;
 
     for (let i = 0; i < this.wildcardOriginRegexes.length; i++) {
       if (this.wildcardOriginRegexes[i]!.test(origin)) return true;

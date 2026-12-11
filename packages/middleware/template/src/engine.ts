@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { compile } from './compiler';
 import { TemplateError } from './errors';
@@ -119,6 +119,10 @@ export class TemplateEngine {
     const template = compile(source, this.options.compile);
 
     if (this.options.cache) {
+      if (this.cache.size >= 512) {
+        const oldest = this.cache.keys().next().value;
+        if (oldest !== undefined) this.cache.delete(oldest);
+      }
       this.cache.set(cacheKey, template);
     }
 
@@ -131,7 +135,25 @@ export class TemplateEngine {
     const filepath = resolve(this.options.root, normalize(filename));
 
     const root = resolve(this.options.root);
-    if (filepath !== root && !filepath.startsWith(root + sep)) {
+    const rootPrefix = root.endsWith(sep) ? root : `${root}${sep}`;
+    if (filepath !== root && !filepath.startsWith(rootPrefix)) {
+      throw new TemplateError(
+        'TEMPLATE_PATH_TRAVERSAL',
+        `Template path traversal detected: ${name}`,
+        400
+      );
+    }
+
+    let realRoot: string;
+    let realTarget: string;
+    try {
+      [realRoot, realTarget] = await Promise.all([realpath(root), realpath(filepath)]);
+    } catch {
+      throw new TemplateError('TEMPLATE_NOT_FOUND', `Template not found: ${name}`, 404);
+    }
+
+    const realRootPrefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
+    if (realTarget !== realRoot && !realTarget.startsWith(realRootPrefix)) {
       throw new TemplateError(
         'TEMPLATE_PATH_TRAVERSAL',
         `Template path traversal detected: ${name}`,
@@ -140,9 +162,9 @@ export class TemplateEngine {
     }
 
     try {
-      return await readFile(filepath, 'utf-8');
+      return await readFile(realTarget, 'utf-8');
     } catch {
-      throw new TemplateError('TEMPLATE_NOT_FOUND', `Template not found: ${filepath}`, 404);
+      throw new TemplateError('TEMPLATE_NOT_FOUND', `Template not found: ${name}`, 404);
     }
   }
 

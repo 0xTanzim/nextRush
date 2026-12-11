@@ -1,9 +1,23 @@
-import type { Context } from '@nextrush/types';
+import { OUTGOING_RESPONSE, type Context } from '@nextrush/types';
 import { VARY_HEADER } from './constants.js';
 
 export const VARY_SLOT = Symbol('nextrush.vary');
 const PREFLIGHT_VARY_VALUE = 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers';
 type VaryCarrier = Context & { [VARY_SLOT]?: string | Set<string> };
+
+export function readExistingVary(ctx: Context): string | undefined {
+  const record = ctx[OUTGOING_RESPONSE];
+  if (record !== undefined) {
+    return record.getHeader('vary');
+  }
+  const rawRes = (ctx as { raw?: { res?: { getHeader?: (name: string) => unknown } } }).raw?.res;
+  if (typeof rawRes?.getHeader === 'function') {
+    const val = rawRes.getHeader('vary');
+    if (typeof val === 'string') return val;
+    if (Array.isArray(val)) return val.join(', ');
+  }
+  return undefined;
+}
 
 export function normalizeHeaders(headers: string | string[] | undefined): string | undefined {
   if (!headers) return undefined;
@@ -12,11 +26,31 @@ export function normalizeHeaders(headers: string | string[] | undefined): string
 
 export function appendVary(ctx: Context, header: string): void {
   const carrier = ctx as VaryCarrier;
-  const tracked = carrier[VARY_SLOT];
+  let tracked = carrier[VARY_SLOT];
   if (tracked === undefined) {
-    carrier[VARY_SLOT] = header;
-    ctx.set(VARY_HEADER, header);
-    return;
+    const existing = readExistingVary(ctx);
+    if (!existing) {
+      carrier[VARY_SLOT] = header;
+      ctx.set(VARY_HEADER, header);
+      return;
+    }
+    const trimmed = existing.trim();
+    if (trimmed === '*') {
+      carrier[VARY_SLOT] = '*';
+      return;
+    }
+    const parts = trimmed.split(',').map((p) => p.trim()).filter(Boolean);
+    if (parts.length === 1) {
+      tracked = parts[0]!;
+      carrier[VARY_SLOT] = tracked;
+    } else if (parts.length > 1) {
+      tracked = new Set(parts);
+      carrier[VARY_SLOT] = tracked;
+    } else {
+      carrier[VARY_SLOT] = header;
+      ctx.set(VARY_HEADER, header);
+      return;
+    }
   }
 
   if (typeof tracked === 'string') {

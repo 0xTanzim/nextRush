@@ -85,7 +85,7 @@ export class Application {
   /** @internal */
   _flags = 0;
   /** @internal */
-  _bootBaselines?: [number, number, number];
+  _bootBaselines?: number[];
   /** @internal */
   _lifecycleEpoch = 0;
   private _rootRoutesMiddleware: Middleware | undefined;
@@ -222,9 +222,7 @@ export class Application {
       if (typeof detectedShutdown === 'function') {
         this._wireTelemetryShutdown(detectedShutdown);
       }
-      const audit = (mw as Partial<Record<typeof SECURITY_AUDIT, SecurityAuditCheck>>)[
-        SECURITY_AUDIT
-      ];
+      const audit = mwSym[SECURITY_AUDIT] as SecurityAuditCheck | undefined;
       if (typeof audit === 'function') {
         this.securityAudits.push(audit);
       }

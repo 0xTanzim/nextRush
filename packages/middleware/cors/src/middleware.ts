@@ -13,6 +13,7 @@ import {
   appendVary,
   intersectRequestedHeaders,
   normalizeHeaders,
+  readExistingVary,
   VARY_SLOT,
 } from './headers.js';
 
@@ -231,7 +232,11 @@ export function cors(options: CorsOptions = {}): Middleware {
       blockNullOrigin
     );
 
-    if (allowedOriginValue && applyOriginHeadersAndCheckShortCircuit(ctx, allowedOriginValue)) {
+    if (
+      allowedOriginValue &&
+      !(credentials && allowedOriginValue === '*') &&
+      applyOriginHeadersAndCheckShortCircuit(ctx, allowedOriginValue)
+    ) {
       return;
     }
 
@@ -262,7 +267,8 @@ export function cors(options: CorsOptions = {}): Middleware {
         canBatchSimpleOrigin &&
         staticBatchValues !== undefined &&
         ctx.method !== 'OPTIONS' &&
-        (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] === undefined
+        (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] === undefined &&
+        readExistingVary(ctx) === undefined
       ) {
         const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
           SET_TRUSTED_HEADERS
@@ -286,7 +292,8 @@ export function cors(options: CorsOptions = {}): Middleware {
         allowed &&
         canBatchSimpleOrigin &&
         ctx.method !== 'OPTIONS' &&
-        (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] === undefined
+        (ctx as unknown as Record<symbol, unknown>)[VARY_SLOT] === undefined &&
+        readExistingVary(ctx) === undefined
       ) {
         const batch = (ctx as unknown as Record<symbol, TrustedHeadersFn | undefined>)[
           SET_TRUSTED_HEADERS

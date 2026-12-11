@@ -80,6 +80,9 @@ export function isOriginAllowedSync(
         pattern: allowed.source,
       });
     }
+    if (allowed.global || allowed.sticky) {
+      allowed.lastIndex = 0;
+    }
     return allowed.test(origin) ? origin : false;
   }
 
@@ -113,6 +116,14 @@ export async function isOriginAllowed(
   try {
     const result = await allowed(origin, ctx);
     if (typeof result === 'string') {
+      if (!isOriginSecure(result)) {
+        securityWarning('Dynamic origin validator returned unsafe origin', { result });
+        return false;
+      }
+      if (result !== '*' && !isValidOriginFormat(result)) {
+        securityWarning('Dynamic origin validator returned malformed origin', { result });
+        return false;
+      }
       return result;
     }
     return result ? origin : false;
@@ -122,38 +133,14 @@ export async function isOriginAllowed(
   }
 }
 
-/**
- * Validate origin against a static list (sync version for simple cases).
- *
- * @param origin - Origin to validate
- * @param allowedOrigins - List of allowed origins
- * @returns True if origin is in the allowed list
- *
- * @example
- * ```typescript
- * isOriginInList('https://example.com', ['https://example.com']) // true
- * isOriginInList('https://evil.com', ['https://example.com']) // false
- * ```
- */
 export function isOriginInList(origin: string, allowedOrigins: string[]): boolean {
   return allowedOrigins.includes(origin);
 }
 
-/**
- * Validate origin against a regex pattern.
- *
- * @param origin - Origin to validate
- * @param pattern - Regex pattern to test
- * @returns True if origin matches the pattern
- *
- * @security Always use isRegexSafe() before using user-provided patterns.
- *
- * @example
- * ```typescript
- * isOriginMatchingPattern('https://app.example.com', /^https:\/\/.*\.example\.com$/) // true
- * ```
- */
 export function isOriginMatchingPattern(origin: string, pattern: RegExp): boolean {
+  if (pattern.global || pattern.sticky) {
+    pattern.lastIndex = 0;
+  }
   return pattern.test(origin);
 }
 

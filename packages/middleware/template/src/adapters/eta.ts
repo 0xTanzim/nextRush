@@ -53,7 +53,8 @@ async function loadEta(): Promise<EtaModule> {
 export function createEtaAdapter(config: EtaConfig = {}): TemplateAdapter {
   const root = config.root ?? DEFAULT_ROOT;
   const ext = config.ext ?? DEFAULT_EXT;
-  const cacheEnabled = config.cache ?? process.env.NODE_ENV === 'production';
+  const cacheEnabled =
+    config.cache ?? (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production');
 
   let eta: EtaInstance | null = null;
   const customHelpers: Record<string, (...args: unknown[]) => unknown> = {

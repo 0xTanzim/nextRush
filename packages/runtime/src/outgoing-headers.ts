@@ -24,19 +24,14 @@ export function specialHeaderMask(field: string): number {
   return 0;
 }
 
-/**
- * Whether two header names are equal ignoring ASCII case, without allocating.
- *
- * @remarks
- * Header names are validated against RFC 9110's `token` grammar before they
- * reach here, so every character is ASCII; folding bit 0x20 is therefore exact.
- */
 export function sameHeaderName(left: string, right: string): boolean {
   if (left === right) return true;
-  const len = left.length;
-  if (len !== right.length) return false;
-  for (let i = len - 1; i >= 0; i--) {
-    if ((left.charCodeAt(i) | 0x20) !== (right.charCodeAt(i) | 0x20)) return false;
+  let i = left.length;
+  if (i !== right.length) return false;
+  while (i--) {
+    const a = left.charCodeAt(i);
+    const b = right.charCodeAt(i);
+    if (a !== b && ((a ^ b) !== 0x20 || (((a | 0x20) - 0x61) >>> 0) >= 26)) return false;
   }
   return true;
 }
