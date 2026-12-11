@@ -5,16 +5,8 @@ const MAX_QUERY_PARAMS = 256;
 
 const MAX_QUERY_LENGTH = 2048;
 
-function isDeniedKey(key: string): boolean {
-  return key === '__proto__' || key === 'constructor' || key === 'prototype';
-}
-
 export const EMPTY_QUERY: QueryParams = Object.freeze(createNullProtoBag());
 
-/**
- * Safely decode a URI component, returning the original string on failure.
- * Replaces '+' with space before decoding (form-encoded convention).
- */
 function safeDecodeURIComponent(str: string): string {
   if (!str.includes('%') && !str.includes('+')) return str;
   try {
@@ -24,7 +16,8 @@ function safeDecodeURIComponent(str: string): string {
   }
 }
 
-function appendQueryParam(result: QueryParams, key: string, value: string): void {
+function appendQueryParam(result: QueryParams, key: string, value: string): boolean {
+  if (key === '__proto__' || key === 'constructor' || key === 'prototype') return false;
   const existing = result[key];
   if (existing === undefined) {
     result[key] = value;
@@ -33,12 +26,9 @@ function appendQueryParam(result: QueryParams, key: string, value: string): void
   } else {
     result[key] = [existing, value];
   }
+  return true;
 }
 
-/**
- * Parse a query substring `[startOffset, src.length)` without slicing a
- * throwaway query string first (`@internal`).
- */
 export function parseQueryRange(src: string, startOffset: number): QueryParams {
   const len = src.length;
   const qLen = len - startOffset;
@@ -61,11 +51,10 @@ export function parseQueryRange(src: string, startOffset: number): QueryParams {
       const rawKey = hasEq ? src.slice(start, eqIndex) : src.slice(start, end);
       const key = needsDecode ? safeDecodeURIComponent(rawKey) : rawKey;
 
-      if (key && !isDeniedKey(key)) {
+      if (key) {
         const rawVal = hasEq ? src.slice(eqIndex + 1, end) : '';
         const value = needsDecode && hasEq ? safeDecodeURIComponent(rawVal) : rawVal;
-        appendQueryParam(result, key, value);
-        count++;
+        if (appendQueryParam(result, key, value)) count++;
       }
     }
 
@@ -75,12 +64,6 @@ export function parseQueryRange(src: string, startOffset: number): QueryParams {
   return result;
 }
 
-/**
- * Parse a query string into a record of key-value pairs.
- *
- * @param qs - Query string without leading '?'
- * @returns Parsed query parameters, exposing no inherited members
- */
 export function parseQueryString(qs: string): QueryParams {
   if (!qs) return EMPTY_QUERY;
   return parseQueryRange(qs, 0);
