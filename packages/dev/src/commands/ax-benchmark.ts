@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import {
   detectAvailableRuntimes,
@@ -19,6 +19,7 @@ import { isCliError, loadCoreAx, resolveDefaultEntry } from './ax-target.js';
 import { resolveGitRoot, withGitWorktree } from './git-worktree.js';
 import { findLockfile } from '../project/scan-project.js';
 import { isRecord } from '../utils/guards.js';
+import { errnoCode, readRegularFileBounded } from '../utils/regular-file.js';
 
 function readGitRevision(cwd: string): Record<string, unknown> | undefined {
   const root = resolveGitRoot(cwd);
@@ -471,38 +472,38 @@ export async function runBenchmark(args: AxArgs, cwd: string): Promise<AxOutcome
     if (args.baseline !== undefined) {
       const baselinePath = safeResolveFilePath(cwd, args.baseline, '--baseline');
       if (isCliError(baselinePath)) return fail('benchmark', baselinePath);
-      if (!existsSync(baselinePath)) {
-        return fail(
-          'benchmark',
-          cliError('NR_BENCH_BASELINE_NOT_FOUND', `Baseline file not found: ${args.baseline}`, {
-            status: 404,
-            fix: 'Create a baseline first with `nextrush benchmark --runs 3 --save baseline.json`.',
-          }),
-        );
-      }
       try {
-        const st = statSync(baselinePath);
-        if (!st.isFile()) {
+        const read = readRegularFileBounded(baselinePath, { maxBytes: 16_777_216 });
+        if (!read.ok) {
+          if (read.reason === 'not-regular') {
+            return fail(
+              'benchmark',
+              cliError('NR_BENCH_INVALID_BASELINE', 'Baseline path must be a regular file', {
+                status: 400,
+                fix: 'Pass a valid benchmark baseline JSON file to `--baseline`.',
+              }),
+            );
+          }
           return fail(
             'benchmark',
-            cliError('NR_BENCH_INVALID_BASELINE', 'Baseline path must be a regular file', {
-              status: 400,
-              fix: 'Pass a valid benchmark baseline JSON file to `--baseline`.',
-            }),
-          );
-        }
-        if (st.size > 16_777_216) {
-          return fail(
-            'benchmark',
-            cliError('NR_BENCH_INVALID_BASELINE', `Baseline file (${String(st.size)} bytes) exceeds 16 MiB limit`, {
+            cliError('NR_BENCH_INVALID_BASELINE', `Baseline file (${String(read.size)} bytes) exceeds 16 MiB limit`, {
               status: 413,
               fix: 'Use a standard benchmark baseline JSON file (<= 16 MiB).',
             }),
           );
         }
-        const parsed: unknown = JSON.parse(readFileSync(baselinePath, 'utf8'));
+        const parsed: unknown = JSON.parse(read.text);
         baselineReport = coreAx.validateBenchmarkReport(parsed);
       } catch (err) {
+        if (errnoCode(err) === 'ENOENT') {
+          return fail(
+            'benchmark',
+            cliError('NR_BENCH_BASELINE_NOT_FOUND', `Baseline file not found: ${args.baseline}`, {
+              status: 404,
+              fix: 'Create a baseline first with `nextrush benchmark --runs 3 --save baseline.json`.',
+            }),
+          );
+        }
         return fail(
           'benchmark',
           cliError(

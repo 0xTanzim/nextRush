@@ -5,6 +5,29 @@ import { describe, expect, it } from 'vitest';
 import { scanSourceForAxErrors, validateAxErrors } from '../validate-ax-errors.js';
 
 describe('validate-ax-errors guardrail', () => {
+  it('scans pathological comment-heavy catch bodies in linear time', () => {
+    const adversarial = `try {} catch {${'// '.repeat(18)}`;
+    const started = performance.now();
+    const violations = scanSourceForAxErrors(adversarial, 'packages/demo/src/redos.ts');
+    const elapsedMs = performance.now() - started;
+
+    expect(violations).toEqual([]);
+    expect(elapsedMs).toBeLessThan(1000);
+  });
+
+  it('does not treat a brace inside a line comment as closing an empty catch', () => {
+    const source = `
+export function tolerant(): number {
+  try {
+    return 1;
+  } catch { // ignored }
+    return 2;
+  }
+}
+`;
+    expect(scanSourceForAxErrors(source, 'packages/demo/src/comment.ts')).toEqual([]);
+  });
+
   it('flags bare throw, empty catch, and unsafe String(err) violations', () => {
     const badSource = `
 export function broken(err: unknown): string {

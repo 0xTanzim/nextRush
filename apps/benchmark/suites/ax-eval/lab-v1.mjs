@@ -7,14 +7,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEV_BIN, REPO_ROOT } from './probes.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const RUNS_PER_PROFILE = Math.max(
-  5,
-  Number(
-    process.argv.includes('--runs')
-      ? process.argv[process.argv.indexOf('--runs') + 1]
-      : 5
-  )
-);
+function parseRunsArg(argv) {
+  const idx = argv.indexOf('--runs');
+  if (idx === -1) return 5;
+  const raw = argv[idx + 1];
+  const runs = Number(raw);
+  if (!Number.isInteger(runs) || runs < 1) {
+    console.error(`--runs requires a positive integer, got: ${String(raw)}`);
+    process.exit(2);
+  }
+  return runs;
+}
+
+const RUNS_PER_PROFILE = Math.max(5, parseRunsArg(process.argv));
 
 const loadPkg = (rel) => import(pathToFileURL(path.join(REPO_ROOT, rel)).href);
 const [{ createApp }, { createRouter }, { errorHandler, notFoundHandler, NextRushError }, { createContainer, createToken }, diAx, routerAx, { observe }, coreAx] =
@@ -282,7 +287,7 @@ async function runScenario4(profile) {
 }
 
 async function runScenario5(profile) {
-  const tel = observe({ service: 'eval-ops', samplingRatio: 1 });
+  const tel = observe({ service: 'eval-ops', sample: 1 });
   const app = createApp({ router: createRouter(), env: 'production', telemetry: tel });
   app.use(errorHandler({ includeStack: false, isProduction: true, logger: () => undefined }));
   app.get('/fail', () => {
@@ -408,7 +413,7 @@ for (const profile of PROFILES) {
   const runTokens = [];
   let completedTotal = 0;
   let firstPassTotal = 0;
-  let retriesTotal = 0;
+  const retryCounts = [];
   let regressionsTotal = 0;
   let coverageSum = 0;
   let unsupportedClaimsTotal = 0;
@@ -427,7 +432,7 @@ for (const profile of PROFILES) {
       iterExtraTokens += outcome.extraTokens;
       if (outcome.completed) completedTotal += 1;
       if (outcome.firstPass) firstPassTotal += 1;
-      retriesTotal += outcome.retries;
+      retryCounts.push(outcome.retries);
       if (outcome.regression) regressionsTotal += 1;
       coverageSum += outcome.verificationCoverage;
       unsupportedClaimsTotal += outcome.unsupportedClaims;
@@ -446,7 +451,7 @@ for (const profile of PROFILES) {
     totalExecutions,
     taskCompletionRate: Number(((completedTotal / totalExecutions) * 100).toFixed(2)),
     firstPassRate: Number(((firstPassTotal / totalExecutions) * 100).toFixed(2)),
-    medianRetries: Number((retriesTotal / totalExecutions).toFixed(2)),
+    medianRetries: distribution(retryCounts).median,
     regressionRate: Number(((regressionsTotal / totalExecutions) * 100).toFixed(2)),
     verificationCoverage: Number(((coverageSum / totalExecutions) * 100).toFixed(2)),
     unsupportedClaims: unsupportedClaimsTotal,

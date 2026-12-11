@@ -71,6 +71,15 @@ interface PlannedFile {
   readonly content: string;
 }
 
+function readArtifactIfExists(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (err) {
+    if (typeof err === 'object' && err !== null && 'code' in err && err.code === 'ENOENT') return undefined;
+    throw err;
+  }
+}
+
 function walkPackageJsons(dir: string, found: string[]): void {
   for (const name of readdirSync(dir)) {
     if (SKIPPED_DIRS.has(name)) continue;
@@ -519,7 +528,7 @@ function plan(): { files: PlannedFile[]; stale: string[] } {
 
 function diffs(files: readonly PlannedFile[]): string[] {
   return files
-    .filter((file) => !existsSync(file.path) || readFileSync(file.path, 'utf8') !== file.content)
+    .filter((file) => readArtifactIfExists(file.path) !== file.content)
     .map((file) => relative(REPO_ROOT, file.path));
 }
 
@@ -538,10 +547,8 @@ function main(): void {
   }
 
   for (const file of files) {
-    if (!existsSync(dirname(file.path))) mkdirSync(dirname(file.path), { recursive: true });
-    if (!existsSync(file.path) || readFileSync(file.path, 'utf8') !== file.content) {
-      writeFileSync(file.path, file.content);
-    }
+    mkdirSync(dirname(file.path), { recursive: true });
+    if (readArtifactIfExists(file.path) !== file.content) writeFileSync(file.path, file.content);
   }
   for (const path of stale) unlinkSync(path);
   console.log(`AX artifacts written (${files.length} files, ${stale.length} stale removed).`);

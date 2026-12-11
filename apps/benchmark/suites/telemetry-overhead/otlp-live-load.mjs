@@ -232,7 +232,7 @@ async function runFaultInjectionAndRecovery(collector) {
 
   const handle = observe({
     service: 'nextrush-otlp-fault-proof',
-    samplingRatio: 1,
+    sample: 1,
     sinks: [sink],
   });
 
@@ -302,7 +302,7 @@ try {
 
   const liveObserve = observe({
     service: 'nextrush-otlp-live',
-    samplingRatio: 0.1,
+    sample: 0.1,
     sinks: [liveSink],
   });
 

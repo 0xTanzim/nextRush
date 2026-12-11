@@ -19,6 +19,18 @@ import {
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { cliError, toErrorEnvelope, type CliErrorEnvelope } from '../output/cli-output.js';
+import { readRegularFileBounded } from '../utils/regular-file.js';
+
+const MAX_MANIFEST_BYTES = 1_048_576;
+
+function readManifestText(manifestPath: string): string | undefined {
+  try {
+    const result = readRegularFileBounded(manifestPath, { maxBytes: MAX_MANIFEST_BYTES, followSymlinks: false });
+    return result.ok ? result.text : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export interface WorktreeManifest {
   readonly invocationId: string;
@@ -385,14 +397,7 @@ export function listStaleWorktrees(repoRoot: string, opts?: WorktreeRegistryOpti
       }
       continue;
     }
-    let rawManifest: string | undefined;
-    try {
-      if (lstatSync(manifestPath).isFile()) {
-        rawManifest = readFileSync(manifestPath, 'utf8');
-      }
-    } catch {
-      rawManifest = undefined;
-    }
+    const rawManifest = readManifestText(manifestPath);
     const manifest = rawManifest !== undefined ? parseManifest(rawManifest) : undefined;
     if (manifest === undefined) {
       entries.push({ kind: 'corrupt', dir: entryDir, manifestPath, reason: 'Manifest JSON is malformed or incomplete' });
@@ -539,14 +544,7 @@ export function sweepStaleWorktrees(repoRoot: string, opts?: WorktreeRegistryOpt
         continue;
       }
 
-      let rawManifest: string | undefined;
-      try {
-        if (lstatSync(manifestPath).isFile()) {
-          rawManifest = readFileSync(manifestPath, 'utf8');
-        }
-      } catch {
-        rawManifest = undefined;
-      }
+      const rawManifest = readManifestText(manifestPath);
       const manifest = rawManifest !== undefined ? parseManifest(rawManifest) : undefined;
       const invalidManifest =
         manifest === undefined ||

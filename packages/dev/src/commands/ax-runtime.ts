@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseTargetRuntime, runAxWorker } from '../app-entry/runtime-runner.js';
 import { captureStdoutLines } from '../output/stdout-capture.js';
@@ -12,6 +12,7 @@ import type { AxArgs } from './ax-args.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
 import { isCliError, resolveDefaultEntry, withAxTarget } from './ax-target.js';
 import { isRecord } from '../utils/guards.js';
+import { errnoCode, readRegularFileBounded, type RegularFileResult } from '../utils/regular-file.js';
 
 export const MAX_BATCH_INPUT_BYTES = 1_048_576;
 export const MAX_BATCH_LINES = 500;
@@ -48,26 +49,31 @@ function loadBodyArg(raw: string, cwd: string): unknown {
   }
   if (raw.startsWith('@') && raw.length > 1) {
     const abs = resolve(cwd, raw.slice(1));
-    if (!existsSync(abs)) {
-      return cliError('NR_REQUEST_BODY_FILE_NOT_FOUND', `Body file not found: ${raw.slice(1)}`, {
-        status: 404,
-        fix: 'Pass an existing file path with `-d @payload.json` or inline JSON.',
-      });
+    let read: RegularFileResult;
+    try {
+      read = readRegularFileBounded(abs, { maxBytes: 10_485_760 });
+    } catch (err) {
+      if (errnoCode(err) === 'ENOENT') {
+        return cliError('NR_REQUEST_BODY_FILE_NOT_FOUND', `Body file not found: ${raw.slice(1)}`, {
+          status: 404,
+          fix: 'Pass an existing file path with `-d @payload.json` or inline JSON.',
+        });
+      }
+      throw err;
     }
-    const st = statSync(abs);
-    if (!st.isFile()) {
-      return cliError('CLI_USAGE', `Body path is not a regular file: ${raw.slice(1)}`, {
-        status: 400,
-        fix: 'Pass a regular file path to `-d @file`.',
-      });
-    }
-    if (st.size > 10_485_760) {
-      return cliError('NR_REQUEST_BODY_TOO_LARGE', `Body file (${String(st.size)} bytes) exceeds 10 MiB limit.`, {
+    if (!read.ok) {
+      if (read.reason === 'not-regular') {
+        return cliError('CLI_USAGE', `Body path is not a regular file: ${raw.slice(1)}`, {
+          status: 400,
+          fix: 'Pass a regular file path to `-d @file`.',
+        });
+      }
+      return cliError('NR_REQUEST_BODY_TOO_LARGE', `Body file (${String(read.size)} bytes) exceeds 10 MiB limit.`, {
         status: 413,
         fix: 'Use a smaller request body file (<= 10 MiB).',
       });
     }
-    return parseBody(readFileSync(abs, 'utf8'));
+    return parseBody(read.text);
   }
   return parseBody(raw);
 }
@@ -351,27 +357,32 @@ export function loadBatchStepsFromSource(
     return parseBatchStepsInput(raw);
   }
   const absFile = resolve(cwd, source);
-  if (!existsSync(absFile)) {
-    return cliError('NR_BATCH_INPUT_NOT_FOUND', `Steps file not found: ${source}`, {
-      status: 404,
-      fix: 'Pass a JSON or JSONL file (or `-` for stdin) containing `{ "path", "method?", "expect?" }` steps.',
-    });
+  let read: RegularFileResult;
+  try {
+    read = readRegularFileBounded(absFile, { maxBytes: MAX_BATCH_INPUT_BYTES });
+  } catch (err) {
+    if (errnoCode(err) === 'ENOENT') {
+      return cliError('NR_BATCH_INPUT_NOT_FOUND', `Steps file not found: ${source}`, {
+        status: 404,
+        fix: 'Pass a JSON or JSONL file (or `-` for stdin) containing `{ "path", "method?", "expect?" }` steps.',
+      });
+    }
+    throw err;
   }
-  const st = statSync(absFile);
-  if (!st.isFile()) {
-    return cliError('NR_BATCH_INPUT_INVALID', `Steps path is not a regular file: ${source}`, {
-      status: 400,
-      fix: 'Pass a JSON or JSONL file (or `-` for stdin).',
-    });
-  }
-  if (st.size > MAX_BATCH_INPUT_BYTES) {
+  if (!read.ok) {
+    if (read.reason === 'not-regular') {
+      return cliError('NR_BATCH_INPUT_INVALID', `Steps path is not a regular file: ${source}`, {
+        status: 400,
+        fix: 'Pass a JSON or JSONL file (or `-` for stdin).',
+      });
+    }
     return cliError(
       'NR_BATCH_INPUT_TOO_LARGE',
-      `Batch input (${String(st.size)} bytes) exceeds maximum limit of ${String(MAX_BATCH_INPUT_BYTES)} bytes.`,
+      `Batch input (${String(read.size)} bytes) exceeds maximum limit of ${String(MAX_BATCH_INPUT_BYTES)} bytes.`,
       {
         status: 413,
         fix: 'Split large batch suites into files smaller than 1 MiB.',
-        details: { byteLen: st.size, maxBytes: MAX_BATCH_INPUT_BYTES },
+        details: { byteLen: read.size, maxBytes: MAX_BATCH_INPUT_BYTES },
       },
     );
   }
@@ -380,7 +391,7 @@ export function loadBatchStepsFromSource(
     : source.toLowerCase().endsWith('.jsonl') || source.toLowerCase().endsWith('.ndjson')
       ? 'jsonl'
       : 'auto';
-  return parseBatchStepsInput(readFileSync(absFile, 'utf8'), formatHint);
+  return parseBatchStepsInput(read.text, formatHint);
 }
 
 export async function runBatch(args: AxArgs, cwd: string, stdinText?: string): Promise<AxOutcome> {

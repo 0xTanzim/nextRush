@@ -15,7 +15,7 @@ export interface AxErrorViolation {
 
 const BARE_THROW_RE =
   /\bthrow\s+new\s+(?:Error|TypeError|RangeError|SyntaxError|URIError|ReferenceError|EvalError)\s*\(/;
-const EMPTY_CATCH_RE = /\bcatch\s*(?:\([^)]*\))?\s*\{\s*(?:(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)\s*)*\}/g;
+const EMPTY_CATCH_RE = /\bcatch\s*(?:\([^)]*\))?\s*\{(?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*\}/g;
 const UNSAFE_STRING_ERR_RE = /\bString\(\s*(?:err|error|e|cause|reason|thrown|ex)\s*\)/;
 const ALLOW_WEB_SPEC_RE = /\/\/\s*ax-allow:\s*web-spec\b/;
 const PRIMITIVE_GUARD_RE = /\btypeof\s+(?:err|error|e|cause|reason|thrown|ex)\s*[!=]==/;

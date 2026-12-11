@@ -1,8 +1,8 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
 import { fail, succeed, type AxOutcome } from './ax-result.js';
 import { isRecord } from '../utils/guards.js';
+import { errnoCode, readRegularFileBounded, type RegularFileResult } from '../utils/regular-file.js';
 
 interface RouteLike {
   readonly method: string;
@@ -102,28 +102,33 @@ const MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024;
 
 function loadSnapshot(filePath: string, cwd: string): SnapshotData | CliErrorEnvelope {
   const abs = resolve(cwd, filePath);
-  if (!existsSync(abs)) {
-    return cliError('NR_SNAPSHOT_NOT_FOUND', `Snapshot file not found: ${filePath}`, {
-      status: 404,
-      fix: 'Pass two existing snapshot JSON paths produced by `nextrush snapshot`.',
-    });
+  let read: RegularFileResult;
+  try {
+    read = readRegularFileBounded(abs, { maxBytes: MAX_SNAPSHOT_BYTES });
+  } catch (err) {
+    if (errnoCode(err) === 'ENOENT') {
+      return cliError('NR_SNAPSHOT_NOT_FOUND', `Snapshot file not found: ${filePath}`, {
+        status: 404,
+        fix: 'Pass two existing snapshot JSON paths produced by `nextrush snapshot`.',
+      });
+    }
+    throw err;
   }
-  const st = statSync(abs);
-  if (!st.isFile()) {
-    return cliError('NR_SNAPSHOT_INVALID', `Snapshot path is not a regular file: ${filePath}`, {
-      status: 400,
-      fix: 'Pass regular snapshot JSON files produced by `nextrush snapshot`.',
-    });
-  }
-  if (st.size > MAX_SNAPSHOT_BYTES) {
-    return cliError('NR_SNAPSHOT_INVALID', `Snapshot file (${String(st.size)} bytes) exceeds 16 MiB limit: ${filePath}`, {
+  if (!read.ok) {
+    if (read.reason === 'not-regular') {
+      return cliError('NR_SNAPSHOT_INVALID', `Snapshot path is not a regular file: ${filePath}`, {
+        status: 400,
+        fix: 'Pass regular snapshot JSON files produced by `nextrush snapshot`.',
+      });
+    }
+    return cliError('NR_SNAPSHOT_INVALID', `Snapshot file (${String(read.size)} bytes) exceeds 16 MiB limit: ${filePath}`, {
       status: 413,
       fix: 'Pass a snapshot JSON file smaller than 16 MiB.',
     });
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(abs, 'utf8'));
+    parsed = JSON.parse(read.text);
   } catch {
     return cliError('NR_SNAPSHOT_INVALID', `Snapshot file is not valid JSON: ${filePath}`, {
       status: 422,
