@@ -257,7 +257,11 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
   app: WebRunnerApp<(ctx: TCtx) => Promise<void>>,
   options: WebRunnerOptions<TCtx, TExtra>
 ): (request: Request, extra: TExtra, executionCtx?: unknown) => Response | Promise<Response> {
-  const boot = createBootGate(app, { label: options.label, markRunning: options.markRunning });
+  const boot = createBootGate(app, {
+    label: options.label,
+    markRunning: options.markRunning,
+    runnerManagedErrors: true,
+  });
   const logger = options.logger ?? app.logger;
 
   // Booted handler, read synchronously once boot has completed. Only the first
