@@ -51,17 +51,10 @@ function warnOnAppReuse(app: BootableApp<unknown>, label: string): void {
 
 function compileHandler<THandler>(app: BootableApp<THandler>, runnerManaged: boolean): THandler {
   const compileRunner = app.compileRunnerCallback;
-  if (
-    compileRunner !== undefined &&
-    Object.prototype.hasOwnProperty.call(app, 'compileRunnerCallback')
-  ) {
+  if (compileRunner !== undefined && Object.hasOwn(app, 'compileRunnerCallback')) {
     return compileRunner.call(app);
   }
-  if (
-    !runnerManaged ||
-    compileRunner === undefined ||
-    Object.prototype.hasOwnProperty.call(app, 'callback')
-  ) {
+  if (!runnerManaged || compileRunner === undefined || Object.hasOwn(app, 'callback')) {
     return app.callback();
   }
   return compileRunner.call(app);

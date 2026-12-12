@@ -419,7 +419,7 @@ export class Application {
     const prev = this._runnerManagedErrors;
     this._runnerManagedErrors = true;
     try {
-      if (!this._inCompileRunner && this._hasCallbackOverride()) {
+      if (!this._inCompileRunner && this.callback !== Application.prototype.callback) {
         this._inCompileRunner = true;
         try {
           return this.callback();
@@ -431,15 +431,6 @@ export class Application {
     } finally {
       this._runnerManagedErrors = prev;
     }
-  }
-
-  private _hasCallbackOverride(): boolean {
-    let proto: object | null = Object.getPrototypeOf(this);
-    while (proto !== null && proto !== Application.prototype) {
-      if (Object.prototype.hasOwnProperty.call(proto, 'callback')) return true;
-      proto = Object.getPrototypeOf(proto);
-    }
-    return false;
   }
 
   private _compileCallback(): (ctx: Context) => Promise<void> {
