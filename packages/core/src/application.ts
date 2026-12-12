@@ -80,6 +80,7 @@ export class Application {
   _telemetryCompiler: TelemetryCompilerFn | undefined;
   /** @internal */
   _runnerManagedErrors = false;
+  private _inCompileRunner = false;
   private _telemetryShutdownRegistered = false;
 
   readonly logger: Logger;
@@ -418,10 +419,27 @@ export class Application {
     const prev = this._runnerManagedErrors;
     this._runnerManagedErrors = true;
     try {
+      if (!this._inCompileRunner && this._hasCallbackOverride()) {
+        this._inCompileRunner = true;
+        try {
+          return this.callback();
+        } finally {
+          this._inCompileRunner = false;
+        }
+      }
       return this._compileCallback();
     } finally {
       this._runnerManagedErrors = prev;
     }
+  }
+
+  private _hasCallbackOverride(): boolean {
+    let proto: object | null = Object.getPrototypeOf(this);
+    while (proto !== null && proto !== Application.prototype) {
+      if (Object.prototype.hasOwnProperty.call(proto, 'callback')) return true;
+      proto = Object.getPrototypeOf(proto);
+    }
+    return false;
   }
 
   private _compileCallback(): (ctx: Context) => Promise<void> {

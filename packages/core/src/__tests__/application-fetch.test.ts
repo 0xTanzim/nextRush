@@ -430,6 +430,23 @@ describe('Application.prototype.fetch', () => {
       expect(await resAsync.json()).toMatchObject({ status: 500, error: 'Internal Server Error' });
     });
 
+    it('boot gate respects subclass callback overrides over runner compilation', async () => {
+      class CustomApp extends Application {
+        override callback() {
+          const inner = super.callback();
+          return async (ctx: Context) => {
+            ctx.set('x-custom-callback', '1');
+            return inner(ctx);
+          };
+        }
+      }
+      const custom = new CustomApp({ router: createTestRouter() as never });
+      custom.get('/', (ctx) => ctx.json({ ok: true }));
+      const res = await custom.fetch(req('/'));
+      expect(res.headers.get('x-custom-callback')).toBe('1');
+      await custom.close();
+    });
+
     it('UNIT-FETCH-19: options.fetch.onError transforms uncaught exceptions to custom response', async () => {
       const customErrorApp = createApp({
         router: createTestRouter() as never,
