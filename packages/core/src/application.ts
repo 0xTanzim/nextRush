@@ -438,6 +438,7 @@ export class Application {
    * registration order, each isolated from the others' failures.
    */
   async close(options?: CloseOptions): Promise<Error[]> {
+    this._runnerManagedErrors = false;
     this._closePromise ??= runApplicationShutdown(
       this as unknown as ApplicationBootTarget,
       options

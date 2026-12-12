@@ -880,7 +880,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
         (flags & RES_EAGER_RESPONSE) !== 0 ? this._getEagerJsonBody() : (this._resBody as string | null);
       if (fastHeaders === undefined) {
         const kind = (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT;
-        if (kind === 0 && cold?.[6] === undefined && typeof bodyStr === 'string' && bodyStr.length <= 4096) {
+        if (kind === 1 && cold?.[6] === undefined && typeof bodyStr === 'string' && bodyStr.length <= 4096) {
           const hit = FAST_RESPONSE_CACHE.get(bodyStr);
           if (hit !== undefined && hit.status === status && hit.kind === kind) {
             return this._sealResponse(flags, hit.template.clone());

@@ -122,6 +122,8 @@ function topFrameOf(error: Error): string {
           i++;
           while (i < trimmed.length && trimmed[i] >= '0' && trimmed[i] <= '9') i++;
           segStart = i;
+        } else {
+          i++;
         }
         i = trimmed.indexOf(':', i);
       }
