@@ -304,11 +304,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     }
     const done = (): Response | Promise<Response> =>
       ctx.responded ? finishCtx(ctx) : handleError(error, ctx);
-    if (
-      formatted !== null &&
-      typeof formatted === 'object' &&
-      typeof (formatted as PromiseLike<void>).then === 'function'
-    ) {
+    if (formatted !== undefined && typeof formatted.then === 'function') {
       return formatted.then(done, () => handleError(error, ctx));
     }
     return done();

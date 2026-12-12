@@ -50,14 +50,13 @@ function warnOnAppReuse(app: BootableApp<unknown>, label: string): void {
 }
 
 function compileHandler<THandler>(app: BootableApp<THandler>, runnerManaged: boolean): THandler {
-  const compileRunner = app.compileRunnerCallback;
-  if (compileRunner !== undefined && Object.hasOwn(app, 'compileRunnerCallback')) {
-    return compileRunner.call(app);
+  if (app.compileRunnerCallback !== undefined && Object.hasOwn(app, 'compileRunnerCallback')) {
+    return app.compileRunnerCallback();
   }
-  if (!runnerManaged || compileRunner === undefined || Object.hasOwn(app, 'callback')) {
+  if (!runnerManaged || app.compileRunnerCallback === undefined || Object.hasOwn(app, 'callback')) {
     return app.callback();
   }
-  return compileRunner.call(app);
+  return app.compileRunnerCallback();
 }
 
 export function createBootGate<THandler>(
