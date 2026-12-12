@@ -237,6 +237,9 @@ catalogs:
     fumadocs-ui:
       specifier: 16.19.9
       version: 16.19.9
+    husky:
+      specifier: ^9.1.7
+      version: 9.1.7
     lucide-react:
       specifier: ^1.87.0
       version: 1.87.0
@@ -360,6 +363,9 @@ importers:
       eslint:
         specifier: catalog:tooling
         version: 10.15.0(jiti@2.7.0)(supports-color@10.2.2)
+      husky:
+        specifier: 'catalog:'
+        version: 9.1.7
       miniflare:
         specifier: 5.20260801.0-alpha
         version: 5.20260801.0-alpha
@@ -372,9 +378,6 @@ importers:
       publint:
         specifier: 'catalog:'
         version: 0.3.25
-      simple-git-hooks:
-        specifier: 2.14.0
-        version: 2.14.0
       turbo:
         specifier: 'catalog:'
         version: 2.11.13
@@ -5782,6 +5785,11 @@ packages:
     resolution: {integrity: sha512-Z+8unD6em/MJwyrkWQ2M3wygRGI1+MztbutiNwk1DCuEPXOZRWGjtcMPZYP1exY9iNZMhd7ZOSMQSo9WYtiQRw==}
     hasBin: true
 
+  husky@9.1.7:
+    resolution: {integrity: sha512-5gs5ytaNjBrh5Ow3zrvdUUY+0VxIuWVL4i9irt6friV+BqdCfmV11CQTWMiBYWHbXhco+J1kHfTOUkePhCDvMA==}
+    engines: {node: '>=18'}
+    hasBin: true
+
   iconv-lite@0.4.24:
     resolution: {integrity: sha512-v3MXnZAcvnywkTUEZomIActle7RXXeedOR31wwl7VlyoXO4Qi9arvSenNQWne1TcRwhCL1HwLI21bEqdpj8/rA==}
     engines: {node: '>=0.10.0'}
@@ -7136,10 +7144,6 @@ packages:
   side-channel@1.1.1:
     resolution: {integrity: sha512-6x6dK6zJdpTzF4sQeNYxwtvBzf6Eg4GtlesS94HOvTudUeyK2WXAaIfmDgsyslYrRBeFIlsi54AYsFGUuhmvrQ==}
     engines: {node: '>= 0.4'}
-
-  simple-git-hooks@2.14.0:
-    resolution: {integrity: sha512-kkTORPAuxQz2g1QUuN0J8yGWT28tjGBfPOdJ4xT7Vbeu30veKUZQIoID2qGgCDAakaQn59UeZJJ4cFGB8PVP2A==}
-    hasBin: true
 
   sirv@3.0.2:
     resolution: {integrity: sha512-2wcC/oGxHis/BoHkkPwldgiPSYcpZK3JU28WoMVv55yHJgcZ8rlXvuG9iZggz+sU1d4bRgIGASwyWqjxu3FM0g==}
@@ -11477,6 +11481,8 @@ snapshots:
 
   human-id@4.2.2: {}
 
+  husky@9.1.7: {}
+
   iconv-lite@0.4.24:
     dependencies:
       safer-buffer: 2.1.2
@@ -13331,8 +13337,6 @@ snapshots:
       side-channel-list: 1.0.1
       side-channel-map: 1.0.1
       side-channel-weakmap: 1.0.2
-
-  simple-git-hooks@2.14.0: {}
 
   sirv@3.0.2:
     dependencies:

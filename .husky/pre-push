@@ -1,0 +1,1 @@
+bun scripts/git-hooks/pre-push.ts

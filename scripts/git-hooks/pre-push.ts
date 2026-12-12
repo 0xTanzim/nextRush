@@ -5,8 +5,6 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-const DEFAULT_CONCURRENCY = 2;
-
 const SKIP_HEAVY_CHECK = /\.(md|mdx)$|(^|\/)\.changeset\/|(^|\/)\.github\/|(^|\/)\.kiro\//;
 
 const ZERO_OID = '0000000000000000000000000000000000000000';
@@ -52,10 +50,6 @@ function shouldVerify(pushed: readonly PushedRef[], changed: readonly string[]):
   return changed.some((file) => !SKIP_HEAVY_CHECK.test(file));
 }
 
-function touchesTurboInputs(changed: readonly string[]): boolean {
-  return changed.some((file) => !SKIP_HEAVY_CHECK.test(file));
-}
-
 async function runReleaseStateGuard(): Promise<void> {
   // eslint-disable-next-line no-console
   console.log('ℹ pre-push: running release-state guard...');
@@ -70,53 +64,18 @@ async function runReleaseStateGuard(): Promise<void> {
   );
 }
 
-async function runLocalVerification(includeWebsite: boolean): Promise<void> {
-  const concurrency = Number(process.env.NEXTRUSH_PRE_PUSH_CONCURRENCY) || DEFAULT_CONCURRENCY;
-  const filterArgs = includeWebsite ? [] : ['--filter=!website'];
+async function runLocalVerification(): Promise<void> {
   // eslint-disable-next-line no-console
-  console.log(
-    `ℹ pre-push: running local build/test/typecheck/lint (turbo-cached, concurrency=${concurrency}${includeWebsite ? '' : ', skipping website'})...`
+  console.log('ℹ pre-push: running CI-equivalent gate (scripts/prepush-gate.sh)...');
+  await execFileAsync('bash', ['scripts/prepush-gate.sh'], { stdio: 'inherit' } as never).catch(
+    (err: unknown) => {
+      // eslint-disable-next-line no-console
+      console.error(
+        '❌ pre-push blocked: CI-equivalent gate failed. Fix the problem above before pushing.'
+      );
+      throw err;
+    }
   );
-  await execFileAsync(
-    'pnpm',
-    [
-      'exec',
-      'turbo',
-      'run',
-      'build',
-      'test',
-      'typecheck',
-      ...filterArgs,
-      '--concurrency',
-      String(concurrency),
-    ],
-    { stdio: 'inherit' } as never
-  ).catch((err: unknown) => {
-    // eslint-disable-next-line no-console
-    console.error(
-      '❌ pre-push blocked: local verification failed. Fix the problem above before pushing.'
-    );
-    throw err;
-  });
-
-  await execFileAsync('pnpm', ['lint'], { stdio: 'inherit' } as never).catch((err: unknown) => {
-    // eslint-disable-next-line no-console
-    console.error('❌ pre-push blocked: lint failed. Fix the problem above before pushing.');
-    throw err;
-  });
-
-  if (!process.env.TURBO_TOKEN) {
-    // eslint-disable-next-line no-console
-    console.log(
-      'ℹ pre-push: TURBO_TOKEN not set — turbo remote-cache upload skipped. Set it locally ' +
-        'so CI can pull these artifacts instead of re-running.'
-    );
-  } else {
-    // eslint-disable-next-line no-console
-    console.log(
-      'ℹ pre-push: turbo remote cache configured — artifacts uploaded; CI can pull them.'
-    );
-  }
 }
 
 async function main(): Promise<void> {
@@ -140,11 +99,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const includeWebsite =
-    pushed.some((p) => p.remoteOid === ZERO_OID) ||
-    changed.some((file) => file.startsWith('apps/website/') || file.startsWith('scripts/docs/'));
-
-  await runLocalVerification(includeWebsite);
+  await runLocalVerification();
 }
 
 main().catch(() => {

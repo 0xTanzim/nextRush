@@ -9,7 +9,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "postinstall": "simple-git-hooks",
+    "prepare": "husky",
     "build": "turbo run build",
     "dev": "turbo run dev",
     "test": "turbo run test",
@@ -19,6 +19,8 @@
     "lint:fix": "oxlint packages/adapters/{bun,conformance,deno,edge,nextjs,node,serverless}/src packages/{class,core,create-nextrush,dev,di,otel,profiler,router,runtime,stream,telemetry,testing,types}/src packages/extensions/events/src packages/interop/express-bridge/src packages/middleware/{cookies,csrf,openapi,validation}/src --fix --ignore-pattern '**/__tests__/**' && oxlint apps/website --fix",
     "typecheck": "turbo run typecheck",
     "verify": "turbo run verify && pnpm lint && pnpm validate:bins && pnpm validate:esm-only && pnpm validate:manifest-composition && pnpm validate:package-registry && pnpm validate:lint-rules && pnpm validate:build-plugins && pnpm validate:doc-links && pnpm validate:bundle-size && pnpm validate:ax-errors && pnpm artifacts:ax:check && pnpm check:coverage",
+    "gate:prepush": "bash scripts/prepush-gate.sh",
+    "gate:install-hooks": "husky",
     "clean": "turbo run clean && rm -rf node_modules .turbo",
     "format": "bun fmt --ignore-pattern 'apps/benchmark/suites/alloc/params-shape-gate.mjs' --ignore-pattern 'pnpm-lock.yaml'",
     "format:check": "bun fmt --check --ignore-pattern 'apps/benchmark/suites/alloc/params-shape-gate.mjs' --ignore-pattern 'pnpm-lock.yaml'",
@@ -63,11 +65,11 @@
     "@vitest/ui": "catalog:testing",
     "esbuild": "^0.28.2",
     "eslint": "catalog:tooling",
+    "husky": "catalog:",
     "miniflare": "5.20260801.0-alpha",
     "oxlint": "catalog:tooling",
     "oxlint-tsgolint": "catalog:tooling",
     "publint": "catalog:",
-    "simple-git-hooks": "2.14.0",
     "turbo": "catalog:",
     "typescript": "catalog:tooling",
     "vitest": "catalog:testing"
@@ -85,9 +87,5 @@
     "email": "tanzimhossain2@gmail.com",
     "url": "https://github.com/0xTanzim"
   },
-  "license": "MIT",
-  "simple-git-hooks": {
-    "pre-commit": "bun scripts/git-hooks/pre-commit.ts",
-    "pre-push": "bun scripts/git-hooks/pre-push.ts"
-  }
+  "license": "MIT"
 }
