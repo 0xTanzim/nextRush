@@ -883,12 +883,25 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
         if (kind === 1 && cold?.[6] === undefined && typeof bodyStr === 'string' && bodyStr.length <= 4096) {
           const hit = FAST_RESPONSE_CACHE.get(bodyStr);
           if (hit !== undefined && hit.status === status && hit.kind === kind) {
-            return this._sealResponse(flags, hit.template.clone());
+            try {
+              return this._sealResponse(flags, hit.template.clone());
+            } catch {
+              FAST_RESPONSE_CACHE.delete(bodyStr);
+              return this._sealResponse(
+                flags,
+                new Response(bodyStr, staticKindInit(status, kind))
+              );
+            }
           }
           const built = new Response(bodyStr, staticKindInit(status, kind));
-          if (FAST_RESPONSE_CACHE.size >= 256) FAST_RESPONSE_CACHE.clear();
-          FAST_RESPONSE_CACHE.set(bodyStr, { status, kind, template: built });
-          return this._sealResponse(flags, built.clone());
+          try {
+            const first = built.clone();
+            if (FAST_RESPONSE_CACHE.size >= 256) FAST_RESPONSE_CACHE.clear();
+            FAST_RESPONSE_CACHE.set(bodyStr, { status, kind, template: built });
+            return this._sealResponse(flags, first);
+          } catch {
+            return this._sealResponse(flags, built);
+          }
         }
         return this._sealResponse(flags, new Response(bodyStr, staticKindInit(status, kind)));
       }
