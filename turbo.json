@@ -1,13 +1,14 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "ui": "tui",
-  "concurrency": "2",
+  "concurrency": "50%",
   "noUpdateNotifier": true,
   "cacheMaxAge": "7d",
   "cacheMaxSize": "2GB",
   "futureFlags": {
     "affectedUsingTaskInputs": true,
     "errorsOnlyShowHash": true,
+    "githubActionsRemoteBaseRefFallback": true,
     "pruneIncludesGlobalFiles": true,
     "watchUsingTaskInputs": true
   },
@@ -40,7 +41,7 @@
       "persistent": true
     },
     "test": {
-      "dependsOn": ["build"],
+      "dependsOn": ["^build", "build"],
       "outputs": [],
       "inputs": [
         "src/**/*",
@@ -54,7 +55,7 @@
       ]
     },
     "nextrush#test": {
-      "dependsOn": ["build", "@nextrush/dev#build"],
+      "dependsOn": ["^build", "build", "@nextrush/dev#build"],
       "outputs": [],
       "inputs": [
         "src/**/*",
@@ -72,7 +73,7 @@
       "persistent": true
     },
     "test:coverage": {
-      "dependsOn": ["build"],
+      "dependsOn": ["^build", "build"],
       "outputs": ["coverage/**"]
     },
     "typecheck": {

@@ -50,7 +50,7 @@
     "typecheck": "bun check --no-script",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot"
   },
   "keywords": [
     "framework",

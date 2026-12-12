@@ -181,6 +181,18 @@ describe('toOperatorErrorRecord redacted operator channel', () => {
     expect(a.fingerprint).toBe(b.fingerprint);
   });
 
+  it('fingerprints frames whose colons are not followed by digits without hanging', () => {
+    const err = new InternalServerError('x');
+    err.stack = 'Error: x\n    at foo (node:internal/modules/run_main:12:3)';
+    const a = toOperatorErrorRecord(err, { routePattern: '/a' });
+    const err2 = new InternalServerError('x');
+    err2.stack = 'Error: x\n    at foo (C:\\src\\file.ts:99:1)';
+    const b = toOperatorErrorRecord(err2, { routePattern: '/a' });
+    expect(a.fingerprint).toMatch(/^[0-9a-f]{8}$/);
+    expect(b.fingerprint).toMatch(/^[0-9a-f]{8}$/);
+    expect(a.fingerprint).not.toBe(b.fingerprint);
+  });
+
   it('changes the fingerprint when the route pattern or error code changes', () => {
     const base = toOperatorErrorRecord(new InternalServerError('x'), { routePattern: '/a' });
     const otherRoute = toOperatorErrorRecord(new InternalServerError('x'), { routePattern: '/b' });

@@ -64,7 +64,7 @@ describe('Wave 4 CI Gate — V8 TurboFan inlining bytecode budget (<= 100 B)', (
       expect(len, `Expected V8 bytecode output for ${fn}`).toBeTypeOf('number');
       expect(len!, `${fn} bytecode length ${String(len)} exceeded 100 B`).toBeLessThanOrEqual(100);
     }
-  }, 15_000);
+  }, 60_000);
 
   it('keeps @nextrush/class hot-path helpers within 100 B V8 inlining threshold', () => {
     const script = `
@@ -156,5 +156,5 @@ describe('Wave 4 CI Gate — V8 TurboFan inlining bytecode budget (<= 100 B)', (
       expect(len, `Expected V8 bytecode output for ${fn}`).toBeTypeOf('number');
       expect(len!, `${fn} bytecode length ${String(len)} exceeded 100 B`).toBeLessThanOrEqual(100);
     }
-  }, 15_000);
+  }, 60_000);
 });

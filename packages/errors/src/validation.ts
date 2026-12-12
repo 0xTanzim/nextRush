@@ -55,14 +55,18 @@ export class ValidationError extends NextRushError {
   }
 
   override toJSON(): Record<string, unknown> {
+    const issues = this.issues;
+    const mapped = new Array<Record<string, unknown>>(issues.length);
+    for (let i = 0; i < issues.length; i++) {
+      const issue = issues[i] as ValidationIssue;
+      const out: Record<string, unknown> = { path: issue.path, message: issue.message };
+      if (issue.rule !== undefined) out.rule = issue.rule;
+      if (issue.expected !== undefined) out.expected = issue.expected;
+      mapped[i] = out;
+    }
     return {
       ...super.toJSON(),
-      issues: this.issues.map(({ path, message, rule, expected }) => ({
-        path,
-        message,
-        ...(rule !== undefined && { rule }),
-        ...(expected !== undefined && { expected }),
-      })),
+      issues: mapped,
     };
   }
 }

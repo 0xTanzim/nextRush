@@ -214,9 +214,10 @@ Both are wired into `pnpm run version` automatically now, so they run even if yo
 them explicitly here anyway — you want to see a failure before you're mid-release, not after.
 They're also wired into git hooks: `pre-commit` runs `verify:release-state` whenever a staged
 diff touches a `package.json` or `.changeset/`, and `pre-push` runs it unconditionally as the
-last checkpoint before anything reaches origin. Installed via `simple-git-hooks` — run `npx
-simple-git-hooks` once after cloning if hooks aren't firing (`postinstall` should do this
-automatically, but confirm with `cat .git/hooks/pre-commit`).
+last checkpoint before anything reaches origin. Installed via `husky` — the `prepare` script runs
+it on `pnpm install`; if hooks aren't firing, run `pnpm exec husky` once (it points
+`core.hooksPath` at `.husky/_`, and the hook entrypoints live in `.husky/pre-commit` and
+`.husky/pre-push`).
 
 <Callout type="warn">
   If the baseline check fails, the fix is always the same: open the flagged changeset, delete that

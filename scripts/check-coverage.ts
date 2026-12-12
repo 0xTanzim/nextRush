@@ -1,6 +1,6 @@
 /// <reference types="node" />
 
-import { readdir, readFile, access } from 'node:fs/promises';
+import { readdir, readFile, access, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -125,12 +125,41 @@ async function runCoverage(pkg: PackageInfo): Promise<CoverageTotals | { error: 
   return { lines: summary.total.lines.pct, branches: summary.total.branches.pct };
 }
 
+async function runTurboCoverage(rootDir: string, packages: readonly PackageInfo[]): Promise<void> {
+  for (const pkg of packages) {
+    await unlink(path.join(pkg.dir, 'coverage', 'coverage-summary.json')).catch(() => undefined);
+  }
+  try {
+    await execFileAsync(
+      'pnpm',
+      ['exec', 'turbo', 'run', 'test:coverage', '--continue', '--output-logs=errors-only'],
+      { cwd: rootDir, maxBuffer: 1024 * 1024 * 64 }
+    );
+  } catch {
+    // Task failures and coverage-threshold exits still produce summaries;
+    // per-package outcomes below decide the gate.
+  }
+}
+
+async function readSummary(pkg: PackageInfo): Promise<CoverageTotals | null> {
+  const summaryPath = path.join(pkg.dir, 'coverage', 'coverage-summary.json');
+  try {
+    const summary = JSON.parse(await readFile(summaryPath, 'utf8')) as {
+      total: { lines: { pct: number }; branches: { pct: number } };
+    };
+    return { lines: summary.total.lines.pct, branches: summary.total.branches.pct };
+  } catch {
+    return null;
+  }
+}
+
 function meetsThreshold(totals: CoverageTotals): boolean {
   return totals.lines >= LINE_THRESHOLD && totals.branches >= BRANCH_THRESHOLD;
 }
 
 async function checkPackage(pkg: PackageInfo): Promise<PackageResult> {
-  const outcome = await runCoverage(pkg);
+  const fromTurbo = await readSummary(pkg);
+  const outcome = fromTurbo ?? (await runCoverage(pkg));
 
   if ('error' in outcome) {
     const excluded = KNOWN_BELOW_THRESHOLD.has(pkg.name);
@@ -155,6 +184,8 @@ async function main(): Promise<void> {
   const packages = await discoverPackages(repoRoot);
 
   console.log(`Checking coverage for ${packages.length} packages (≥${LINE_THRESHOLD}% lines / ≥${BRANCH_THRESHOLD}% branches)...\n`);
+
+  await runTurboCoverage(repoRoot, packages);
 
   const results: PackageResult[] = [];
   for (const pkg of packages) {

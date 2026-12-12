@@ -29,29 +29,28 @@ export function isNextRushError(value: unknown): value is NextRushError {
   );
 }
 
-function definedOnly<T extends object>(value: T): T {
-  const entries = Object.entries(value).filter(([, v]) => v !== undefined);
-  return Object.fromEntries(entries) as T;
-}
-
 function causeChainOf(error: Error): readonly ErrorChainEntry[] {
   const cause = (error as { cause?: unknown }).cause;
   return cause === undefined ? [] : unwrapErrorChain(cause);
 }
 
+type MutableEnvelope = { -readonly [K in keyof NextRushErrorEnvelope]: NextRushErrorEnvelope[K] };
+type MutableOperatorRecord = { -readonly [K in keyof OperatorErrorRecord]: OperatorErrorRecord[K] };
+
 function redactedNextRushEnvelope(error: NextRushError): NextRushErrorEnvelope {
-  return definedOnly({
+  const out: MutableEnvelope = {
     schema: SCHEMA,
     error: error.name,
     code: error.code,
     message: INTERNAL_MESSAGE,
     status: error.status,
-    severity: error.severity,
-    retryable: error.retryable,
-    requestId: error.requestId,
-    traceId: error.traceId,
-    timestamp: error.timestamp,
-  });
+  };
+  if (error.severity !== undefined) out.severity = error.severity;
+  if (error.retryable !== undefined) out.retryable = error.retryable;
+  if (error.requestId !== undefined) out.requestId = error.requestId;
+  if (error.traceId !== undefined) out.traceId = error.traceId;
+  if (error.timestamp !== undefined) out.timestamp = error.timestamp;
+  return out;
 }
 
 function nextRushEnvelope(error: NextRushError, options: ErrorEnvelopeOptions): NextRushErrorEnvelope {
@@ -63,14 +62,15 @@ function nextRushEnvelope(error: NextRushError, options: ErrorEnvelopeOptions): 
 function plainEnvelope(error: Error, status: number): NextRushErrorEnvelope {
   const expose = status < 500;
   const causeChain = expose ? causeChainOf(error) : [];
-  return definedOnly({
+  const out: MutableEnvelope = {
     schema: SCHEMA,
     error: expose ? error.name : getHttpStatusMessage(status),
     code: resolveErrorCode(error, status),
     message: expose ? error.message : INTERNAL_MESSAGE,
     status,
-    causeChain: causeChain.length > 0 ? causeChain : undefined,
-  });
+  };
+  if (causeChain.length > 0) out.causeChain = causeChain;
+  return out;
 }
 
 function withTraceId(envelope: NextRushErrorEnvelope, traceId: string | undefined): NextRushErrorEnvelope {
@@ -91,24 +91,68 @@ function truncateMessage(message: string): string {
   return `${message.slice(0, MAX_OPERATOR_MESSAGE_LENGTH - 3)}...`;
 }
 
-function fnv1a32(input: string): string {
+function fnv1a32Parts(parts: readonly string[]): string {
   let hash = FNV_OFFSET_BASIS;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, FNV_PRIME) >>> 0;
+  for (let p = 0; p < parts.length; p++) {
+    if (p > 0) {
+      hash ^= 0x7c;
+      hash = Math.imul(hash, FNV_PRIME) >>> 0;
+    }
+    const part = parts[p] as string;
+    for (let i = 0; i < part.length; i++) {
+      hash ^= part.charCodeAt(i);
+      hash = Math.imul(hash, FNV_PRIME) >>> 0;
+    }
   }
   return hash.toString(16).padStart(8, '0');
 }
 
 function topFrameOf(error: Error): string {
-  const frame = (error.stack ?? '').split('\n').find((line) => line.trimStart().startsWith('at '));
-  return (frame ?? '').replace(/:\d+/g, '').trim();
+  const stack = error.stack ?? '';
+  let start = 0;
+  while (start <= stack.length) {
+    const nl = stack.indexOf('\n', start);
+    const line = nl === -1 ? stack.slice(start) : stack.slice(start, nl);
+    const trimmed = line.trimStart();
+    if (trimmed.startsWith('at ')) {
+      let out = '';
+      let segStart = 0;
+      let i = trimmed.indexOf(':');
+      while (i !== -1) {
+        const next = trimmed[i + 1];
+        if (next !== undefined && next >= '0' && next <= '9') {
+          out += trimmed.slice(segStart, i);
+          i++;
+          let digit = trimmed[i];
+          while (digit !== undefined && digit >= '0' && digit <= '9') {
+            i++;
+            digit = trimmed[i];
+          }
+          segStart = i;
+        } else {
+          i++;
+        }
+        i = trimmed.indexOf(':', i);
+      }
+      if (segStart > 0) out += trimmed.slice(segStart);
+      else out = trimmed;
+      return out.trim();
+    }
+    if (nl === -1) break;
+    start = nl + 1;
+  }
+  return '';
 }
 
 function fingerprintOf(error: Error, code: string, status: number, context: OperatorErrorContext): string {
-  return fnv1a32(
-    [error.name, code, String(status), context.stage ?? '', context.routePattern ?? '', topFrameOf(error)].join('|')
-  );
+  return fnv1a32Parts([
+    error.name,
+    code,
+    String(status),
+    context.stage ?? '',
+    context.routePattern ?? '',
+    topFrameOf(error),
+  ]);
 }
 
 export function toOperatorErrorRecord(error: unknown, context: OperatorErrorContext = {}): OperatorErrorRecord {
@@ -117,24 +161,26 @@ export function toOperatorErrorRecord(error: unknown, context: OperatorErrorCont
   const status = nextRush !== undefined ? nextRush.status : getErrorStatus(source);
   const code = nextRush !== undefined ? nextRush.code : resolveErrorCode(source, status);
   const causeChain = causeChainOf(source);
-  return definedOnly({
+  const out: MutableOperatorRecord = {
     schema: SCHEMA,
     error: source.name,
     code,
     message: truncateMessage(source.message),
     status,
-    fix: nextRush?.fix,
-    hint: nextRush?.hint,
-    docs: nextRush?.docs,
-    severity: nextRush?.severity,
-    retryable: nextRush?.retryable,
-    requestId: nextRush?.requestId,
-    traceId: nextRush?.traceId ?? context.traceId,
-    timestamp: nextRush?.timestamp,
-    causeChain: causeChain.length > 0 ? causeChain : undefined,
     fingerprint: fingerprintOf(source, code, status, context),
-    stage: context.stage,
-    method: context.method,
-    routePattern: context.routePattern,
-  });
+  };
+  if (nextRush?.fix !== undefined) out.fix = nextRush.fix;
+  if (nextRush?.hint !== undefined) out.hint = nextRush.hint;
+  if (nextRush?.docs !== undefined) out.docs = nextRush.docs;
+  if (nextRush?.severity !== undefined) out.severity = nextRush.severity;
+  if (nextRush?.retryable !== undefined) out.retryable = nextRush.retryable;
+  if (nextRush?.requestId !== undefined) out.requestId = nextRush.requestId;
+  const traceId = nextRush?.traceId ?? context.traceId;
+  if (traceId !== undefined) out.traceId = traceId;
+  if (nextRush?.timestamp !== undefined) out.timestamp = nextRush.timestamp;
+  if (causeChain.length > 0) out.causeChain = causeChain;
+  if (context.stage !== undefined) out.stage = context.stage;
+  if (context.method !== undefined) out.method = context.method;
+  if (context.routePattern !== undefined) out.routePattern = context.routePattern;
+  return out;
 }

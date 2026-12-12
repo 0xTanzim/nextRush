@@ -25,6 +25,7 @@
     "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "test:watch": "vitest",
     "typecheck": "bun check --no-script",
     "clean": "rm -rf dist"

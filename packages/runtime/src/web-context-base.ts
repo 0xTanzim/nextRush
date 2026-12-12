@@ -84,6 +84,7 @@ const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
 const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
 const RAW_SIGNAL_KEY = Symbol.for('nr.rawSignal');
+const FAST_RESPONSE_CACHE = new Map<string, { status: number; kind: number; template: Response }>();
 
 function kindContentType(flags: number): string {
   const k = (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT;
@@ -878,10 +879,31 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
       const bodyStr =
         (flags & RES_EAGER_RESPONSE) !== 0 ? this._getEagerJsonBody() : (this._resBody as string | null);
       if (fastHeaders === undefined) {
-        return this._sealResponse(
-          flags,
-          new Response(bodyStr, staticKindInit(status, (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT))
-        );
+        const kind = (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT;
+        if (kind === 1 && cold?.[6] === undefined && typeof bodyStr === 'string' && bodyStr.length <= 4096) {
+          const hit = FAST_RESPONSE_CACHE.get(bodyStr);
+          if (hit?.status === status && hit.kind === kind) {
+            try {
+              return this._sealResponse(flags, hit.template.clone());
+            } catch {
+              FAST_RESPONSE_CACHE.delete(bodyStr);
+              return this._sealResponse(
+                flags,
+                new Response(bodyStr, staticKindInit(status, kind))
+              );
+            }
+          }
+          const built = new Response(bodyStr, staticKindInit(status, kind));
+          try {
+            const first = built.clone();
+            if (FAST_RESPONSE_CACHE.size >= 256) FAST_RESPONSE_CACHE.clear();
+            FAST_RESPONSE_CACHE.set(bodyStr, { status, kind, template: built });
+            return this._sealResponse(flags, first);
+          } catch {
+            return this._sealResponse(flags, built);
+          }
+        }
+        return this._sealResponse(flags, new Response(bodyStr, staticKindInit(status, kind)));
       }
       return this._sealResponse(
         flags,

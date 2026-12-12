@@ -122,6 +122,30 @@ function pushChainNode(
 
 export function unwrapErrorChain(error: unknown, maxDepth = MAX_CHAIN_DEPTH): ErrorChainEntry[] {
   const limit = maxDepth > MAX_CHAIN_DEPTH ? MAX_CHAIN_DEPTH : maxDepth < 0 ? 0 : maxDepth;
+  if (error !== null && typeof error === 'object') {
+    const rec = error as Record<string, unknown>;
+    let simple = false;
+    try {
+      const cause = rec.cause;
+      const suppressed = rec.suppressed;
+      const errors = rec.errors;
+      simple = cause === undefined && suppressed === undefined && !Array.isArray(errors);
+    } catch {
+      simple = false;
+    }
+    if (simple) {
+      const name = safeReadString(rec, 'name');
+      const message = safeReadString(rec, 'message') ?? describeThrown(error);
+      const code = safeReadString(rec, 'code');
+      const entry: { message: string; relation: 'root'; name?: string; code?: string } = {
+        message,
+        relation: 'root',
+      };
+      if (name !== undefined) entry.name = name;
+      if (code !== undefined) entry.code = code;
+      return [entry];
+    }
+  }
   const out: ErrorChainEntry[] = [];
   pushChainNode(error, 'root', 0, limit, new Set<unknown>(), out);
   return out;

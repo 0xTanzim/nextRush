@@ -144,9 +144,22 @@ export class NextRushError extends Error {
       if (this.hint !== undefined) json.hint = this.hint;
       if (this.docs !== undefined) json.docs = this.docs;
       if (this.cause !== undefined) {
-        const serialized = serializeCause(this.cause, new Set(), 0);
-        if (serialized !== undefined) {
-          json.cause = serialized;
+        const causeRecord =
+          this.cause !== null && typeof this.cause === 'object'
+            ? (this.cause as { cause?: unknown })
+            : undefined;
+        if (causeRecord !== undefined && causeRecord.cause === undefined) {
+          const err = causeRecord as { name?: unknown; message?: unknown; code?: unknown };
+          const out: Record<string, unknown> = {};
+          if (typeof err.name === 'string') out.name = err.name;
+          if (typeof err.message === 'string') out.message = err.message;
+          if (typeof err.code === 'string') out.code = err.code;
+          json.cause = out;
+        } else {
+          const serialized = serializeCause(this.cause, new Set(), 0);
+          if (serialized !== undefined) {
+            json.cause = serialized;
+          }
         }
         const causeChain = unwrapErrorChain(this.cause);
         if (causeChain.length > 0) {

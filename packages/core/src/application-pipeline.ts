@@ -34,6 +34,7 @@ export interface ApplicationPipelineState {
   readonly _errorHandler: ErrorHandler | null;
   readonly _telemetryObserver?: TelemetryObserver;
   readonly _telemetryCompiler?: TelemetryCompilerFn;
+  _runnerManagedErrors?: boolean;
   _defaultErrorOpts?: DefaultErrorOptions;
 }
 
@@ -100,6 +101,7 @@ function attachErrorHandler(
   ctx: Context,
   state: ApplicationPipelineState
 ): Promise<void> {
+  if (state.options.fetch?.onError && state._errorHandler === null) return pending;
   return pending.then(undefined, (error: unknown) => handleApplicationError(state, error, ctx));
 }
 
@@ -116,11 +118,12 @@ function compileSingleStack(
   warnDoubleResponse: boolean,
   state: ApplicationPipelineState
 ): (ctx: Context) => Promise<void> {
+  const runnerManaged = state._runnerManagedErrors === true;
   if (root !== undefined && stack.length === 1 && stack[0] === root && isDirectRouterMiddleware(root)) {
     return (ctx: Context): Promise<void> => {
       try {
         const res = root(ctx);
-        return res === RESOLVED_PROMISE ? RESOLVED_PROMISE : attachErrorHandler(res, ctx, state);
+        return res === RESOLVED_PROMISE || runnerManaged ? res : attachErrorHandler(res, ctx, state);
       } catch (err: unknown) {
         return handleApplicationError(state, err, ctx);
       }
@@ -136,7 +139,7 @@ function compileSingleStack(
   const fn = composePipeline(stack, warnDoubleResponse, terminalLast);
   return (ctx: Context): Promise<void> => {
     const res = fn(ctx);
-    return res === RESOLVED_PROMISE ? RESOLVED_PROMISE : attachErrorHandler(res, ctx, state);
+    return res === RESOLVED_PROMISE || runnerManaged ? res : attachErrorHandler(res, ctx, state);
   };
 }
 

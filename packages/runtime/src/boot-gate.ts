@@ -15,6 +15,8 @@ export interface BootableApp<THandler> {
 
   callback(): THandler;
 
+  compileRunnerCallback?(): THandler;
+
   start(): void;
 
   readonly isProduction: boolean;
@@ -24,6 +26,7 @@ export interface BootableApp<THandler> {
 export interface BootGateOptions {
   label: string;
   markRunning?: boolean;
+  runnerManagedErrors?: boolean;
 }
 
 /** The boot barrier returned by {@link createBootGate}. */
@@ -46,11 +49,22 @@ function warnOnAppReuse(app: BootableApp<unknown>, label: string): void {
   );
 }
 
+function compileHandler<THandler>(app: BootableApp<THandler>, runnerManaged: boolean): THandler {
+  if (app.compileRunnerCallback !== undefined && Object.hasOwn(app, 'compileRunnerCallback')) {
+    return app.compileRunnerCallback();
+  }
+  if (!runnerManaged || app.compileRunnerCallback === undefined || Object.hasOwn(app, 'callback')) {
+    return app.callback();
+  }
+  return app.compileRunnerCallback();
+}
+
 export function createBootGate<THandler>(
   app: BootableApp<THandler>,
   options: BootGateOptions
 ): BootGate<THandler> {
-  let handler: THandler | undefined = app.isReady ? app.callback() : undefined;
+  const runnerManaged = options.runnerManagedErrors === true;
+  let handler: THandler | undefined = app.isReady ? compileHandler(app, runnerManaged) : undefined;
   let bootPromise: Promise<THandler> | null = null;
 
   const ensure = (): Promise<THandler> => {
@@ -64,7 +78,7 @@ export function createBootGate<THandler>(
         bootedApps.add(app);
         hasBootedAnyApp = true;
 
-        const booted = app.callback();
+        const booted = compileHandler(app, runnerManaged);
         if (options.markRunning) {
           app.start();
         }

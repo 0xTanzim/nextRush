@@ -16,6 +16,7 @@
   "scripts": {
     "build": "echo 'no build \u2014 conformance is a test-only package'",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage --coverage.reporter=json-summary --reporter=dot",
     "test:watch": "vitest",
     "cert:matrix": "vitest run -u src/__tests__/certification.test.ts",
     "typecheck": "bun check --no-script",

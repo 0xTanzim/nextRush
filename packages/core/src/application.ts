@@ -20,6 +20,7 @@ import {
 } from './application-boot';
 import {
   compileApplicationCallback,
+  handleApplicationError,
   type TelemetryCompilerFn,
 } from './application-pipeline';
 import type {
@@ -77,6 +78,9 @@ export class Application {
   _telemetryObserver: TelemetryObserver | undefined;
   /** @internal */
   _telemetryCompiler: TelemetryCompilerFn | undefined;
+  /** @internal */
+  _runnerManagedErrors = false;
+  private _inCompileRunner = false;
   private _telemetryShutdownRegistered = false;
 
   readonly logger: Logger;
@@ -390,6 +394,10 @@ export class Application {
     return this.decorations.has(name);
   }
 
+  formatDispatchError(error: unknown, ctx: Context): Promise<void> {
+    return handleApplicationError(this, error, ctx);
+  }
+
   /**
    * Create the request handler callback.
    *
@@ -398,6 +406,34 @@ export class Application {
    * router are included.
    */
   callback(): (ctx: Context) => Promise<void> {
+    const prev = this._runnerManagedErrors;
+    this._runnerManagedErrors = false;
+    try {
+      return this._compileCallback();
+    } finally {
+      this._runnerManagedErrors = prev;
+    }
+  }
+
+  compileRunnerCallback(): (ctx: Context) => Promise<void> {
+    const prev = this._runnerManagedErrors;
+    this._runnerManagedErrors = true;
+    try {
+      if (!this._inCompileRunner && this.callback !== Application.prototype.callback) {
+        this._inCompileRunner = true;
+        try {
+          return this.callback();
+        } finally {
+          this._inCompileRunner = false;
+        }
+      }
+      return this._compileCallback();
+    } finally {
+      this._runnerManagedErrors = prev;
+    }
+  }
+
+  private _compileCallback(): (ctx: Context) => Promise<void> {
     if ((this._flags & FLAG_READY) === 0) {
       if (this.router) {
         throw new NextRushError(
