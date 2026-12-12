@@ -53,3 +53,54 @@ A generated benchmark report SHALL NOT render p95 or p99.9 columns for wrk-measu
 
 - **WHEN** a report renders open-loop rate-sweep tables measured with oha
 - **THEN** the measured percentiles for those cells, including p99 and p99.9, are shown
+
+### Requirement: Socket-timeout accounting is consistent across supported load-generator tools
+
+The publishability gate SHALL count normalized `errors.timeout` identically across all supported out-of-process load-generator drivers (`wrk`, `oha`, and native binaries). Every driver SHALL enforce process isolation and a bounded timeout so no driver stalls the orchestrator event loop.
+
+#### Scenario: An oha run with socket timeouts is rejected the same as a wrk run with equivalent timeouts
+
+- **WHEN** a run produced by `oha` records one or more socket timeouts
+- **THEN** the publishability gate's timeout criterion counts them and rejects the run on the same basis identically to `wrk`
+
+#### Scenario: A run with zero timeouts from either tool passes this criterion identically
+
+- **WHEN** a run produced by `wrk` or `oha` records zero socket timeouts
+- **THEN** the publishability gate's timeout criterion does not reject the run, independent of which tool ran
+
+#### Scenario: Additional pluggable drivers normalize timeouts and execute out-of-process cleanly
+
+- **WHEN** a benchmark run or warmup executes with `oha`, `wrk`, or a custom native binary
+- **THEN** execution runs in an isolated child or worker process outside the orchestrator event loop with a hard timeout and normalized timeout counts
+
+### Requirement: Publishable runs require performance governor, bounded steal, and steady-state timing
+
+A run SHALL NOT be marked publishable when recorded governors include `powersave`, when measured steal exceeds 2% in scored runs, when warmups are below 5s/2s, or when cell duration is below 15s. Unrecorded governor or steal fields SHALL fail closed where the harness records them by design.
+
+#### Scenario: Powersave governor blocks publishability
+
+- **WHEN** `derivePublishable` evaluates a run whose recorded governors include `powersave`
+- **THEN** it returns `publishable: false` with a reason naming the governor
+
+#### Scenario: Short warmup blocks publishability
+
+- **WHEN** a publishable-profile run records framework warmup below 5s or per-scenario warmup below 2s
+- **THEN** it returns `publishable: false` naming the warmup floor that failed
+
+#### Scenario: Excess steal excludes runs like saturation
+
+- **WHEN** measured steal exceeds 2% in some runs of a scored cell
+- **THEN** those runs are excluded from scoring, and if no usable run remains for that cell the run is not publishable naming that cell
+
+#### Scenario: Compliant timing floors pass
+
+- **WHEN** a run records performance governor, warmups at or above the floors, and duration at or above 15s
+- **THEN** none of these criteria reject the run
+
+## REMOVED Requirements
+
+### Requirement: Socket-timeout accounting is consistent across every supported load-generator tool
+
+**Reason**: The requirement named `k6` and process-isolated `autocannon` as supported drivers. The k6 driver is removed in this change (opt-in only, never a default or CI tool; wrk and oha cover both load models), and no autocannon driver exists in the registry. The successor requirement above carries the unchanged timeout-accounting contract for the drivers that remain.
+
+**Migration**: Use `wrk` for closed-loop cells and `oha` for open-loop/fixed-rate cells (`--tool wrk|oha`). Timeout counting and publishability behavior for those drivers is unchanged.

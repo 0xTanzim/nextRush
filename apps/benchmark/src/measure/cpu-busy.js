@@ -22,7 +22,7 @@ export function parseProcStatCpus(text) {
       .split(/\s+/)
       .map(Number);
     const busy = user + nice + system + irq + softirq + steal;
-    cpus.set(Number(match[1]), { busy, total: busy + idle + iowait });
+    cpus.set(Number(match[1]), { busy, total: busy + idle + iowait, steal });
   }
   return cpus;
 }
@@ -49,8 +49,17 @@ export function startCpuWindow(cpus, { read = readProcStat } = {}) {
     stop() {
       const endText = read();
       if (endText === null || endText === undefined) return null;
-      const busyPct = cpuBusyPct(before, parseProcStatCpus(endText), cpus);
-      return busyPct === null ? null : { cpus: [...cpus], busyPct };
+      const after = parseProcStatCpus(endText);
+      const busyPct = cpuBusyPct(before, after, cpus);
+      if (busyPct === null) return null;
+      let stealDelta = 0;
+      let totalDelta = 0;
+      for (const cpu of cpus) {
+        stealDelta += (after.get(cpu)?.steal ?? 0) - (before.get(cpu)?.steal ?? 0);
+        totalDelta += (after.get(cpu)?.total ?? 0) - (before.get(cpu)?.total ?? 0);
+      }
+      const stealPct = totalDelta > 0 ? Number(((stealDelta / totalDelta) * 100).toFixed(1)) : null;
+      return { cpus: [...cpus], busyPct, stealPct };
     },
   };
 }

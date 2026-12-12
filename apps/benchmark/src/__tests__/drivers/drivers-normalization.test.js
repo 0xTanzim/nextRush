@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { getDriver } from '../../drivers/index.js';
-import { parseK6Summary } from '../../drivers/k6.js';
 import { parseOhaJson } from '../../drivers/oha.js';
+import { parseWrkOutput } from '../../drivers/wrk.js';
 
 test('parseOhaJson normalizes RPS, sec->ms latencies, timeouts, and non-2xx counts', () => {
   const out = parseOhaJson({
@@ -23,46 +23,42 @@ test('parseOhaJson normalizes RPS, sec->ms latencies, timeouts, and non-2xx coun
   assert.equal(out.errors.nonOk, 10);
 });
 
-test('parseK6Summary normalizes RPS, requests, latencies, and failed counts', () => {
-  const out = parseK6Summary(
-    {
-      metrics: {
-        http_reqs: { values: { rate: 15000.5, count: 150005 } },
-        http_req_duration: { values: { avg: 2.1, med: 1.8, 'p(90)': 3.4, 'p(95)': 4.5, 'p(99)': 7.2, max: 15 } },
-        http_req_failed: { values: { passes: 2 } },
-        data_received: { values: { rate: 204800 } },
-      },
-    },
-    10
+test('parseOhaJson counts deadline-shaped errors as timeouts', () => {
+  const out = parseOhaJson({
+    summary: { requestsPerSec: 1000, sizePerSec: 1024, average: 0.001, slowest: 0.02, total: 10 },
+    latencyPercentiles: { p50: 0.001, p99: 0.006 },
+    statusCodeDistribution: { 200: 8 },
+    errorDistribution: { 'deadline has elapsed': 2 },
+  });
+  assert.equal(out.errors.timeout, 2);
+  assert.equal(out.requests, 8);
+});
+
+test('parseWrkOutput reads percentiles from the latency table, not decoy percentages', () => {
+  const out = parseWrkOutput(
+    [
+      'Running 10s test @ http://127.0.0.1:8080/',
+      '  packet loss 50% detected during ramp',
+      '  2 threads and 64 connections',
+      '  Thread Stats   Avg      Stdev     Max   +/- Stdev',
+      '    Latency     1.00ms  200.00us   5.00ms   90.00%',
+      '    Req/Sec    10.00k     1.00k    12.00k    80.00%',
+      '  100000 requests in 10.00s, 20.00MB read',
+  '  Socket errors: connect 0, read 0, write 0, timeout 3',
+      'Requests/sec:  10000.00',
+      'Transfer/sec:      2.00MB',
+      '  Latency Distribution',
+      '     50%  900.00us',
+      '     75%    1.10ms',
+      '     90%    1.30ms',
+      '     99%    2.00ms',
+    ].join('\n')
   );
-  assert.equal(out.driver, 'k6');
-  assert.equal(out.rps, 15000.5);
-  assert.equal(out.requests, 150005);
-  assert.equal(out.latency.p50, '1.80ms');
-  assert.equal(out.latency.p99, '7.20ms');
-  assert.equal(out.errors.nonOk, 2);
+  assert.equal(out.latency.p50, '900.00us');
+  assert.equal(out.latency.p99, '2.00ms');
+  assert.equal(out.errors.timeout, 3);
 });
 
 test('getDriver fails loudly with actionable message on unknown driver', () => {
   assert.throws(() => getDriver('nonexistent-driver'), /Unknown driver "nonexistent-driver"/);
-});
-
-test('parseK6Summary reads request_timeouts counter and buildK6Script emits timeout tracking', async () => {
-  const { buildK6Script } = await import('../../drivers/k6.js');
-  const script = buildK6Script({ url: 'http://127.0.0.1:8080/' });
-  assert.match(script, /request_timeouts/);
-  const out = parseK6Summary(
-    {
-      metrics: {
-        http_reqs: { values: { rate: 1000, count: 10000 } },
-        http_req_duration: { values: { avg: 1, med: 1, 'p(90)': 2, 'p(99)': 3, max: 5 } },
-        http_req_failed: { values: { passes: 4 } },
-        request_timeouts: { values: { count: 4 } },
-        data_received: { values: { rate: 1024 } },
-      },
-    },
-    10
-  );
-  assert.equal(out.errors.timeout, 4);
-  assert.equal(out.errors.timeouts, 4);
 });

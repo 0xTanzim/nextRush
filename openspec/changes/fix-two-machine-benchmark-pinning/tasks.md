@@ -25,6 +25,21 @@
 - [ ] 4.2 Rerun the Bun two-machine cloud benchmark (runbook golden path, `c8i.xlarge`, `--rate-sweep --gc-pass`); verify the fetched REPORT shows multi-core server and client pins, no client-saturation flag on scored cells, and a publishable verdict — attach the evidence paths in the PR
 - [ ] 4.3 Update `apps/benchmark/CLOUD-RUN-STATE-2026-12-12.md` (or its successor state note) with the rerun result and corrected pinning record; verify the note's numbers match the fetched REPORT exactly
 
+## 5. Scalability, documentation, and dead-code removal
+
+- [x] 5.1 Raise publishable-profile load-generator thread caps (`modern`, `standard` in `apps/benchmark/catalog/profiles.js`) from a hard 4 to the machine logical CPU count, relying on `resolveClientThreads` pin-capping for small machines; verify profile tests pass (`pnpm --filter nextrush-benchmark test`) and a local dev-check probe still runs with threads bounded by its pin
+- [x] 5.2 Remove the k6 driver (`apps/benchmark/src/drivers/k6.js`, registry entry, driver tests referencing it) and update every k6 reference in `apps/benchmark/GUIDE.md`, `apps/benchmark/README.md`, `apps/benchmark/ARCHITECTURE.md`, `apps/benchmark/FUTURE_TOOLS.md`, and report section text; verify `git grep k6` outside results/node_modules returns no live references and the benchmark suite passes
+- [x] 5.3 Rewrite stale benchmark documentation: `docs/engineering/tools-preference.md` (remove absent `0x`, record flame/samply/perf limitations as probed, refresh versions), `apps/benchmark/CLOUD_RUNBOOK.md` (profile-accurate warmup wording), `apps/benchmark/GUIDE.md` and `apps/benchmark/README.md` (per-VM pinning model, thread scaling, connection-override guidance for large clients), and `apps/benchmark/CLOUD-RUN-STATE-2026-12-12.md` (pinning fix implemented in this change; Bun rerun still pending); verify doc-link validation passes (`pnpm validate:doc-links`) and no tracked file still describes single-host pinning as the two-machine behavior
+- [x] 5.4 Audit remaining benchmark dead code after 5.1–5.3 (unused exports in touched driver/report/pinning modules via grep + lint evidence) and remove only proven-unreachable code; verify benchmark lint and full benchmark test suite pass and `git grep` shows no references to removed symbols
+
+## 6. Driver hardening and gate criteria (audit follow-up)
+
+- [x] 6.1 Pass a socket timeout to wrk (`--timeout`, defaulting as oha does) and anchor wrk percentile parsing to line starts; verify driver normalization tests pass with timeout counts recorded for a hanging fake driver
+- [x] 6.2 Harden oha parsing: broaden timeout classification beyond a single substring and remove the `summary.total` request-count fallback (status distribution is authoritative); verify oha normalization tests pass including deadline-shaped error messages
+- [x] 6.3 Raise publishable timing floors (framework warmup ≥5s, scenario warmup ≥2s, cell duration ≥15s) in `derivePublishable` and align `modern`/`standard` profiles (15s cells, 5s+2s warmups, 2s cooldown / 1s pause); verify publishable fixture tests pass with updated fixtures and profile tests pass
+- [x] 6.4 Add governor and windowed-steal criteria: record steal in the client CPU window, exclude runs above 2% steal like saturation, fail publishability on `powersave` governors or zero-usable cells; verify publishable + client-saturation tests cover both pass and fail paths
+- [x] 6.5 Remove the dead run-alignment log branch in `scripts/run.js` and update `BENCHMARK-AUDIT-2026-12-12.md` statuses to fixed/pending per item; verify `git grep` shows no dead branch and doc links still pass
+
 ## Workflow follow-up
 
 - Archive the change after the project's review requirements are satisfied.

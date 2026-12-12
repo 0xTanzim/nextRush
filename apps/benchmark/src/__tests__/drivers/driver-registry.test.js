@@ -20,7 +20,7 @@ import { publishBlockers } from '../../gates/publish-mode.js';
 import { loadModelFor } from '../../measure/load-model.js';
 import { makePublishableConfig, multiFrameworkResults } from '../gates/publishable-fixtures.js';
 
-const BUILT_IN = ['wrk', 'oha', 'k6'];
+const BUILT_IN = ['wrk', 'oha'];
 const added = [];
 
 function addDriver(driver, options) {
@@ -120,22 +120,22 @@ test('a driver that declares publishable:false blocks --publish and derivePublis
   const blockers = publishBlockers({ toolName: 'toy', buildFreshness: { checked: true, staleCount: 0 }, environmentStart: { hostLoadAvg: 0.1 } });
   assert.equal(blockers[0].code, 'E_PUBLISH_TOOL');
   assert.match(blockers[0].message, /toy is a fallback load driver/);
-  assert.match(blockers[0].fix, /Install wrk \(or pass --tool oha\|k6\)/);
+  assert.match(blockers[0].fix, /Install wrk \(or pass --tool oha\)/);
 
   const outcome = derivePublishable(makePublishableConfig({ tool: 'toy' }), multiFrameworkResults());
   assert.equal(outcome.publishable, false);
   assert.match(outcome.reason, /toy is a fallback load generator/);
-  assert.match(outcome.reason, /wrk, oha, k6/);
+  assert.match(outcome.reason, /wrk, oha/);
 });
 
 test('publishable drivers are listed best-ranked first', () => {
-  assert.deepEqual(publishableDriverIds(), ['wrk', 'oha', 'k6']);
+  assert.deepEqual(publishableDriverIds(), ['wrk', 'oha']);
 });
 
 test('the doctor checks every driver that declares a doctor role, and only those', () => {
   assert.deepEqual(
     doctorDriverSpecs().map((spec) => `${spec.id}:${spec.role}`),
-    ['wrk:required', 'oha:optional', 'k6:optional']
+    ['wrk:required', 'oha:optional']
   );
   addDriver({ id: 'bombardier', binary: 'bombardier', doctor: { role: 'optional', purpose: 'extra generator' } });
   const probes = { installed: new Set(['wrk']), versions: { wrk: 'wrk 4' }, platform: 'linux', nodeVersion: 'v26', hostLoadAvg: 0.1, governors: [], turboDisabled: true, buildFreshness: { checked: true, staleCount: 0, packageCount: 1 }, pinning: { pinCores: '3,7', clientPinCores: '1,2', sharesPhysicalCore: false }, physicalCores: 4 };

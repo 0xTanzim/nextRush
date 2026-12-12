@@ -37,8 +37,8 @@ Complete usage manual for developers and AI agents: choosing the right command, 
 |---|---:|---|---:|---|---|---|
 | `quick` | `10s` | `64, 128` | `1` | `5s` / `2s` | `2000ms` / `1000ms` | No |
 | `verify` | `10s` | `64, 256` | `3` | `5s` / `2s` | `2000ms` / `1000ms` | No |
-| `modern` | `10s` | `64, 256` | `3` | `3s` / `1s` | `500ms` / `200ms` | Yes |
-| `standard` | `10s` | `1, 64, 256` | `3` | `3s` / `1s` | `1000ms` / `250ms` | Yes |
+| `modern` | `15s` | `64, 256` | `3` | `5s` / `2s` | `2000ms` / `1000ms` | Yes |
+| `standard` | `15s` | `1, 64, 256` | `3` | `5s` / `2s` | `2000ms` / `1000ms` | Yes |
 | `full` | `15s` | `1, 64, 256, 512` | `5` | `5s` / `2s` | `1500ms` / `500ms` | Yes |
 | `stress` | `20s` | `256, 512, 1024` | `3` | `5s` / `2s` | `1500ms` / `500ms` | No |
 
@@ -59,12 +59,12 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | `--scenario <id>` | — | Single scenario id (e.g. `--scenario unicode-emoji`) |
 | `--frameworks <csv>` | — | Comma-separated framework ids (e.g. `--frameworks nextrush-v4,fastify,hono`) |
 | `--framework <id>` | — | Single framework id (e.g. `--framework nextrush-bun`) |
-| `--rt <node\|bun\|binary>` | — | Select runtime peer group (`--rt bun` selects `raw-bun`, `nextrush-bun`, `nextrush-bun-class`, `hono-bun`, `elysia-bun`) |
-| `--tool <name>` | — | Load driver: `wrk` (default), `oha`, `k6` |
+| `--rt <node\|bun>` | — | Select runtime peer group by catalog targets (`--rt bun` selects `raw-bun`, `nextrush-bun`, `nextrush-bun-class`, `hono-bun`, `elysia-bun`). Deno has no catalog targets in `run.js` — use `dev-check --rt deno` and the conformance runners for Deno |
+| `--tool <name>` | — | Load driver: `wrk` (default), `oha` |
 | `--port <n>` | `NR_BENCH_PORT` | Server listen/target port (`8080` default; `publishSafe`) |
 | `--rate-sweep` / `--rates <csv>` | — | Isolated post-benchmark open-loop `oha` latency-vs-RPS sweep (`publishSafe`) |
 | `--gc-pass` | — | Isolated post-benchmark GC/RSS saturation pass (Node `--trace-gc`, Bun RSS; `publishSafe`) |
-| `--time <dur>` | `NR_BENCH_TIME` | Per-cell duration (`3s`, `10s`, or integer seconds `5`) |
+| `--time <dur>` | `NR_BENCH_TIME` | Per-cell duration (`15s` publishable minimum; `--duration` is an alias, `--time` wins if both are given) |
 | `--warmup <dur>` | `NR_BENCH_WARMUP` | Framework warmup duration (`1s`, `3s`) |
 | `--scenario-warmup <dur>` | `NR_BENCH_SCENARIO_WARMUP` | Per-scenario warmup duration (`0s`, `1s`) |
 | `--cooldown <ms>` | `NR_BENCH_COOLDOWN_MS` | Cooldown between frameworks in ms (`500`) |
@@ -72,6 +72,13 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | `--runs <n>` | — | Number of repeats per framework |
 | `--connections <csv>` | — | Concurrency levels (`--connections 64` or `--connections 64,256`) |
 | `--rotate` | — | Counterbalance measurement position across repeats |
+| `--shuffle` | — | Shuffle framework order once (not counterbalanced — not publishable as a ranking) |
+| `--publish` | — | Publication mode: rejects measurement overrides, fails fast on stale builds/busy host, defaults `--profile` to `modern` |
+| `--plan` | — | Resolve everything a run would do, print JSON, start nothing, exit 0 |
+| `--compare` | — | Use the default comparison set of targets |
+| `--diagnostic-saturation` | — | Diagnostic run at saturating load; never publishable |
+| `--trace-gc` | — | Record GC traces for the server during measured runs |
+| `--results-dir <path>` | — | Write results to this directory instead of the package results directory |
 | `--perf` | `NR_BENCH_PERF=1` | Attach `perf stat -p <pid>` strictly during timed load windows |
 | `--perf-events <csv>` | `NR_BENCH_PERF_EVENTS` | Custom `perf stat` event list |
 | `--pin <cpus>` / `--client-pin <cpus>` | — | Manual `taskset` CPU lists (auto SMT-disjoint on Linux by default) |
@@ -87,8 +94,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 
 - **`wrk` (`4.2.0`):** Default high-throughput C `epoll` driver. Automatically generates run-scoped Lua scripts for `POST` scenarios from `catalog/scenarios.js`.
 - **`oha` (`1.17.0`):** Rust HTTP generator using `--no-tui --output-format json` and `-t 10s` per-request timeout. Supports `--latency-correction` internally.
-- **`k6` (`v2.4.0`):** Scriptable Go load engine generating ephemeral run scripts with `--summary-export` percentile telemetry (`avg`, `p50`, `p90`, `p95`, `p99`, `max`).
-- **Linux `perf stat` (`7.3.6`):** `--perf` attaches `perf stat -p <serverPid> -x ,` during load only, reporting `ipc`, `cyclesPerReq`, `instructionsPerReq`, `cacheMissPct`, `branchMissPct`, `contextSwitches`, and `pageFaults`. Requires Linux with `perf_event_paranoid <= 2` (or degrades gracefully with a warning).
+- **Linux `perf stat` (`7.3.8`):** `--perf` attaches `perf stat -p <serverPid> -x ,` during load only, reporting `ipc`, `cyclesPerReq`, `instructionsPerReq`, `cacheMissPct`, `branchMissPct`, `contextSwitches`, and `pageFaults`. Requires Linux with `perf_event_paranoid <= 2` (or degrades gracefully with a warning).
 
 ---
 
@@ -153,7 +159,7 @@ All profile settings can be overridden cleanly via CLI or `NR_BENCH_*` environme
 | Arg parsing, error shape, exit codes, paths, time, stats, logging | `src/core/` | `src/__tests__/core/` |
 | `--help`, `--describe`, `--plan`, run options, run configuration, profile args | `src/cli/` | `src/__tests__/cli/` |
 | Server spawn, runtimes, process teardown, CPU pinning, host info, build freshness | `src/exec/` | `src/__tests__/exec/` |
-| `wrk`, `oha`, `k6` drivers and the registry | `src/drivers/` | `src/__tests__/drivers/` |
+| `wrk`, `oha` drivers and the registry | `src/drivers/` | `src/__tests__/drivers/` |
 | Measurement loop, `/proc` metrics, `perf stat`, scenario connection caps, parity checks, provenance | `src/measure/` | `src/__tests__/measure/` |
 | Publishability, `--publish` blockers, regression gates, run comparison | `src/gates/` | `src/__tests__/gates/` |
 | `doctor` diagnosis and live probes | `src/doctor/` | `src/__tests__/doctor/` |
@@ -178,6 +184,7 @@ cd apps/benchmark && node --test src/__tests__/core/layout.test.js # layout and 
 ## 7. Fairness, CPU Pinning & Troubleshooting
 
 - **SMT-Disjoint Pinning (`src/exec/system.js`):** On a 4C/8T CPU with sibling pairs `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}`, `allocateDisjointPins()` places the server on `{3,7}`, the load generator on `{1,2}`, and leaves `{0,4}` for the OS so client and server never contend on L1/L2 caches or SMT siblings.
+- **Two-Machine Pinning (cloud):** When `REMOTE_AGENT_URL` is set, the single-host split is not used. The client VM pins the load generator to all but its first CPU (threads follow the pin), and the remote server agent pins the server to all but the first core group on the server VM (`allocateServerOnlyPin()`), returning the applied pin for the report metadata. This keeps each VM's OS/interrupt work off the measured process without wasting the second machine's cores on a split designed for one shared host.
 - **CPU Governor Warning:** If `powersave` + Turbo Boost are active, `run.js` emits a pre-flight warning. For lowest variance on publishable sweeps, set `cpupower frequency-set -g performance` when root access is available.
 - **Port Busy / Zombie Protection:** `ProcessSupervisor` refuses to start if `127.0.0.1:PORT` is already accepting TCP connections, preventing silent zombie hijacking.
 - **IDE Memory Safety (`dev-check`):** `dev-check` writes all ephemeral `.js` bundles to `os.tmpdir()` and deletes them on exit so IDE file watchers never index 70k+ lines of bundled artifacts.

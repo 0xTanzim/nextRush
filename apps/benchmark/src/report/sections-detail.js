@@ -370,8 +370,6 @@ function parityClaimLine(scoreboard) {
 const TOOL_NATURE = {
   wrk: 'C, separate process',
   oha: 'Rust, separate process',
-  k6: 'Go, separate process',
-  autocannon: 'Legacy Node.js fallback (retired)',
 };
 
 function loadModelLine(model) {

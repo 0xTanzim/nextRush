@@ -83,6 +83,16 @@ export function publishBlockers({ toolName, buildFreshness, environmentStart }) 
     });
   }
 
+  const governors = environmentStart?.governors;
+  if (Array.isArray(governors) && governors.includes('powersave')) {
+    blockers.push({
+      code: 'E_PUBLISH_GOVERNOR',
+      message: `CPU governor is powersave (${governors.join(', ')}) — frequency scaling can add 5-15% variance to publishable figures`,
+      fix: 'Run `cpupower frequency-set -g performance` (root) and re-run.',
+      exitCode: EXIT.ENVIRONMENT,
+    });
+  }
+
   return blockers;
 }
 

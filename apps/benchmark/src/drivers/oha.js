@@ -44,7 +44,7 @@ export function parseOhaJson(jsonText) {
   for (const [msg, count] of Object.entries(errorDist)) {
     const c = Number(count) || 0;
     totalErrors += c;
-    if (/timeout|timed out/i.test(msg)) timeoutErrors += c;
+    if (/timeout|timed out|deadline/i.test(msg)) timeoutErrors += c;
   }
 
   const rps = Number(summary.requestsPerSec) || 0;
@@ -53,7 +53,7 @@ export function parseOhaJson(jsonText) {
   return {
     driver: 'oha',
     rps,
-    requests: totalRequests || Math.round(rps * (Number(summary.total) || 0)),
+    requests: totalRequests,
     transferPerSec: `${formatBytes(bytesPerSec)}/s`,
     latency: {
       avg: fmtSecAsMs(summary.average),

@@ -1,5 +1,11 @@
-import { aggregateLatency, computeStats, filterValidRuns, partitionSaturatedRuns } from '../src/core/stats.js';
-import { MAX_CLIENT_CPU_BUSY_PCT } from '../src/measure/cpu-busy.js';
+import {
+  MAX_CLIENT_CPU_BUSY_PCT,
+  MAX_STEAL_PCT,
+  aggregateLatency,
+  computeStats,
+  filterValidRuns,
+  partitionSaturatedRuns,
+} from '../src/core/stats.js';
 import { log, logResult, logStep } from '../src/core/logging.js';
 import { sleep } from '../src/core/time.js';
 import { warmupScenario } from '../src/measure/bench-exec.js';
@@ -38,7 +44,8 @@ export async function benchmarkFramework(tool, framework, opts) {
           const { usable, saturatedExcluded, unrecordedExcluded } = partitionSaturatedRuns(
             valid,
             Boolean(clientPinCores),
-            MAX_CLIENT_CPU_BUSY_PCT
+            MAX_CLIENT_CPU_BUSY_PCT,
+            MAX_STEAL_PCT
           );
           const measured = usable;
           const stats = computeStats(measured.map((r) => r.rps));

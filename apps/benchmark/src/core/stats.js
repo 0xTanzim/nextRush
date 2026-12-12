@@ -1,4 +1,5 @@
 export const MAX_CLIENT_CPU_BUSY_PCT = 70;
+export const MAX_STEAL_PCT = 2;
 
 export function computeStats(values) {
   if (values.length === 0) return { mean: 0, stddev: 0, min: 0, max: 0, cv: 0, values: [] };
@@ -36,15 +37,19 @@ export function isInvalidRun(scenario, result) {
   return typeof result.requests === 'number' && result.requests > 0 && nonOk < result.requests;
 }
 
-export function partitionSaturatedRuns(runResults, pinned, maxBusyPct) {
+export function partitionSaturatedRuns(runResults, pinned, maxBusyPct, maxStealPct = null) {
   const usable = [];
   let saturatedExcluded = 0;
   let unrecordedExcluded = 0;
   for (const run of runResults) {
     const busyPct = run?.clientCpu?.busyPct;
+    const stealPct = run?.clientCpu?.stealPct;
     if (typeof busyPct === 'number') {
-      if (busyPct > maxBusyPct) saturatedExcluded++;
-      else usable.push(run);
+      if (busyPct > maxBusyPct || (maxStealPct !== null && typeof stealPct === 'number' && stealPct > maxStealPct)) {
+        saturatedExcluded++;
+      } else {
+        usable.push(run);
+      }
     } else if (pinned) {
       unrecordedExcluded++;
     } else {

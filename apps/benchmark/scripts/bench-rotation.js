@@ -1,6 +1,12 @@
 import { getScenario } from '../catalog/scenarios.js';
-import { aggregateLatency, computeStats, filterValidRuns, partitionSaturatedRuns } from '../src/core/stats.js';
-import { MAX_CLIENT_CPU_BUSY_PCT } from '../src/measure/cpu-busy.js';
+import {
+  MAX_CLIENT_CPU_BUSY_PCT,
+  MAX_STEAL_PCT,
+  aggregateLatency,
+  computeStats,
+  filterValidRuns,
+  partitionSaturatedRuns,
+} from '../src/core/stats.js';
 import { MIN_SAMPLE_COVERAGE_PCT } from '../src/measure/metrics.js';
 import { log, logHeader, logStep } from '../src/core/logging.js';
 import { sleep } from '../src/core/time.js';
@@ -64,7 +70,8 @@ export function mergePassResults(passResults, framework, frameworkId, clientPinn
       const { usable, saturatedExcluded, unrecordedExcluded } = partitionSaturatedRuns(
         valid,
         clientPinned,
-        MAX_CLIENT_CPU_BUSY_PCT
+        MAX_CLIENT_CPU_BUSY_PCT,
+        MAX_STEAL_PCT
       );
       const measured = usable;
       const stats = computeStats(measured.map((r) => r.rps));

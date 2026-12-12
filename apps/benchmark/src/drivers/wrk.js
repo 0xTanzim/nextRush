@@ -46,9 +46,19 @@ export function cleanupGeneratedScripts(runId) {
   rmSync(join(WRK_GENERATED_DIR, runId), { recursive: true, force: true });
 }
 
-export async function runWrk({ url, connections, threads, duration, scriptPath, latency = true, pinCores = null }) {
+export async function runWrk({
+  url,
+  connections,
+  threads,
+  duration,
+  scriptPath,
+  latency = true,
+  pinCores = null,
+  requestTimeout = '10s',
+}) {
   const args = ['-c', String(connections), '-t', String(Math.min(threads, connections)), '-d', duration];
   if (latency) args.push('--latency');
+  args.push('--timeout', String(requestTimeout));
   if (scriptPath) args.push('-s', scriptPath);
   args.push(url);
 
@@ -81,10 +91,10 @@ export function parseWrkOutput(output) {
     result.latency.max = latencyLine[3];
   }
 
-  const p50 = output.match(/50%\s+([\d.]+\w+)/);
-  const p75 = output.match(/75%\s+([\d.]+\w+)/);
-  const p90 = output.match(/90%\s+([\d.]+\w+)/);
-  const p99 = output.match(/99%\s+([\d.]+\w+)/);
+  const p50 = output.match(/^\s*50%\s+([\d.]+\w+)/m);
+  const p75 = output.match(/^\s*75%\s+([\d.]+\w+)/m);
+  const p90 = output.match(/^\s*90%\s+([\d.]+\w+)/m);
+  const p99 = output.match(/^\s*99%\s+([\d.]+\w+)/m);
   if (p50) result.latency.p50 = p50[1];
   if (p75) result.latency.p75 = p75[1];
   if (p90) result.latency.p90 = p90[1];
@@ -134,6 +144,7 @@ export const wrkDriver = Object.freeze({
       duration: opts.duration,
       latency: true,
       pinCores: opts.pinCores ?? null,
+      requestTimeout: opts.requestTimeout ?? '10s',
     };
     if (opts.runId && needsGeneratedScript(opts.scenario)) {
       wrkOpts.scriptPath = writeGeneratedScript(opts.scenario, opts.runId);

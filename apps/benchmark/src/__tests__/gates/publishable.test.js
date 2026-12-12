@@ -183,6 +183,23 @@ test('countSocketTimeouts correctly sums timeouts from an autocannon-shaped resu
   assert.match(outcome.reason, /timeout/i);
 });
 
+test('a powersave governor disqualifies publishability', () => {
+  const outcome = derivePublishable(
+    makeConfig({ governors: ['powersave'] }),
+    resultsWithTimeouts(0)
+  );
+  assert.equal(outcome.publishable, false);
+  assert.match(outcome.reason, /governor/);
+});
+
+test('a performance governor does not disqualify publishability', () => {
+  const outcome = derivePublishable(
+    makeConfig({ governors: ['performance'] }),
+    resultsWithTimeouts(0)
+  );
+  assert.equal(outcome.publishable, true);
+});
+
 test('explicitly disabling warmup disqualifies publishability', () => {
   const results = resultsWithTimeouts(0);
   const noFwWarmup = derivePublishable(makeConfig({ warmupDuration: '0s' }), results);

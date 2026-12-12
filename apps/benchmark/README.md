@@ -2,17 +2,17 @@
 
 A deterministic, process-isolated, multi-runtime HTTP benchmarking, profiling, and fairness-validation suite for **NextRush v4** across **Node.js**, **Bun**, and **Deno** (`dev-check`).
 
-> **Verified Host Baseline (Dec 9, 2026):** `Intel(R) Core(TM) i5-8300H` (4 physical cores / 8 threads, SMT `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}`), `15 GiB` RAM, Node `v26.12.1`, Bun `1.4.5`, Deno `2.9.8`, `wrk 4.2.0`, `oha 1.17.0`, `k6 v2.4.0`, `hyperfine 1.20.0`, `perf`, `samply`.
+> **Verified Host Baseline (Dec 9, 2026):** `Intel(R) Core(TM) i5-8300H` (4 physical cores / 8 threads, SMT `{0,4}`, `{1,5}`, `{2,6}`, `{3,7}`), `15 GiB` RAM, Node `v26.12.1`, Bun `1.4.5`, Deno `2.9.8`, `wrk 4.2.0`, `oha 1.17.0`, `hyperfine 1.20.0`, `perf`, `samply`.
 
 ---
 
 ## Core Capabilities
 
 - **Multi-Runtime Benchmarking (14 Targets):** Side-by-side comparisons on **Node.js** (`raw-node`, `nextrush-v4`, `nextrush-v4-class`, `nestjs-node`, `fastify`, `hono`, `elysia-node`, `koa`, `express`), **Bun** (`raw-bun`, `nextrush-bun`, `nextrush-bun-class`, `hono-bun`, `elysia-bun`), and **Deno** (`dev-check`).
-- **Pluggable Out-of-Process Load Drivers (`--tool`):** Unified driver contract across **`wrk`** (C `epoll`), **`oha`** (Rust JSON + `--latency-correction`), and **`k6`** (Go summary JSON).
+- **Pluggable Out-of-Process Load Drivers (`--tool`):** Unified driver contract across **`wrk`** (C `epoll`, default closed-loop) and **`oha`** (Rust JSON + `--latency-correction`, open-loop rate sweeps).
 - **Linux `perf stat` Hardware Telemetry (`--perf`):** Attaches `perf stat -p <serverPid>` strictly during active load windows (zero code changes, no `sudo` needed when `perf_event_paranoid <= 2`) to capture `cycles`, `instructions`, `IPC`, `cache-misses`, `branch-misses`, `context-switches`, and `page-faults`.
 - **Deadlock-Free `ProcessSupervisor`:** Pre-spawn TCP port checks (prevents zombie hijack), `detached: true` PGID tracking, `SIGINT`/`SIGTERM` reaping, crash-fast readiness racing, `64 KB` bounded log tails, and `800 ms` `SIGTERM -> SIGKILL` teardown.
-- **SMT-Disjoint CPU Pinning:** Automatically reads Linux `thread_siblings_list` (`allocateDisjointPins()`) to isolate the server (`cores 0`) from the load generator (`cores 1,2,3`), avoiding hyper-threading sibling contention.
+- **SMT-Disjoint CPU Pinning:** Automatically reads Linux `thread_siblings_list` (`allocateDisjointPins()`) to isolate the server from the load generator on one host, avoiding hyper-threading sibling contention. In two-machine cloud runs each VM pins independently: the client uses all but its first CPU and the server agent pins the server to all but the first core group on the server VM.
 - **Strict Fairness & Statistical Rigor:** Intra-runtime parity gates (status, `HEAD`, body bytes, `Content-Type`, framing, TCP backlog), counterbalanced rotation (`--rotate`), Bessel stddev/CV%, host-load checks, and `derivePublishable`.
 - **AX-First CLI & CI Gates:** Machine-readable `--describe` capability schema, `--json` output, V8 transient allocation suites (`suites/alloc/`), regression checks (`check-regression.js`), and fast CI source gates (`dev-check`).
 
@@ -51,7 +51,7 @@ pnpm --filter nextrush-benchmark bench:modern       # Node (preview first: node 
 | `src/core/` | Leaf primitives: argument parser, `CliError`/`UsageError`, exit codes, paths, time, stats, logging, `layout-check` |
 | `src/cli/` | `--help`/`--describe`/`--plan`, run options, run configuration, profile args, framework selection |
 | `src/exec/` | `ProcessSupervisor`, server start/stop, runtime registry, CPU pinning, host info, build freshness, HTTP probe |
-| `src/drivers/` | `wrk`, `oha` and `k6` drivers plus the driver registry and its contract |
+| `src/drivers/` | `wrk` and `oha` drivers plus the driver registry and its contract |
 | `src/measure/` | Measurement loop and session, `/proc` metrics, `perf stat`, scenario connection caps, parity, provenance, load model |
 | `src/gates/` | `derivePublishable`, `--publish` blockers, regression gates, run comparison |
 | `src/doctor/` | Read-only host diagnosis and live probes |

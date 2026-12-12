@@ -174,3 +174,31 @@ adapter-tax pattern, not one hot function.
 - Bun GC figures are JSC RSS only; pause breakdowns exist for Node only.
 - Bun POST JSON trails Hono and raw significantly — do not generalize the
   hello-world/geomean lead to body-heavy paths without that number attached.
+
+## Update — pinning fix implemented, rerun pending (2026-12-12 later)
+
+The client-pinning fix described above is **implemented** (OpenSpec change
+`fix-two-machine-benchmark-pinning`, code commit `0a897633`): two-machine
+runs now pin per VM — client VM uses all but its first CPU for the load
+generator (threads follow the pin), and the remote agent computes its own
+all-but-reserved-core server pin locally and returns it for the report
+metadata. Publishability is now per-cell: client-saturated runs are
+excluded from scoring with counts disclosed instead of failing the whole
+profile (`apps/benchmark/src/gates/publishable.js`).
+
+Still pending before the Bun numbers can be cited as publishable:
+
+1. Re-login AWS SSO (`aws sso login --profile nextrush-dev`); the token
+   expired mid-session on 2026-12-12 and refresh failed.
+2. Rerun Bun two-machine (`c8i.xlarge`, `--rate-sweep --gc-pass`, ~1 h,
+   ~$0.45; pass `--price-per-hour 0.2161` if the pricing API is down again).
+3. Accept only if the new REPORT shows multi-core client pinning and no
+   client-saturation exclusion on scored hello cells.
+
+Scalability notes for larger instances (32/60 vCPU): publishable profiles
+now request threads up to the machine's logical CPU count (bounded by the
+pin at runtime), connection levels stay profile-defined with
+`--connections` overrides for exploration, and JS servers under test remain
+single-process event loops — on very large VMs the client, not the pin,
+is the scaling constraint. The opt-in `k6` driver was removed in the same
+change (wrk = closed-loop publishable default, oha = open-loop sweeps).

@@ -158,7 +158,7 @@ function assertToolAvailable() {
   throw new CliError({
     code: 'E_TOOL_MISSING',
     message: `load driver "${toolName}"${requestedTool ? ' (requested with --tool)' : ''} is not installed`,
-    fix: `Install ${toolName}, or choose another driver with --tool (wrk, oha, k6).`,
+    fix: `Install ${toolName}, or choose another driver with --tool (wrk, oha).`,
     exitCode: EXIT.MISSING_TOOL,
   });
 }
@@ -242,9 +242,6 @@ async function main() {
   for (const [key, val] of Object.entries(sysInfo)) logResult(key, val);
 
   const runs = effectiveRuns;
-  if (runs !== invocation.baseRuns) {
-    log(`ℹ Aligning runs ${profile.runs} → ${runs} for exact position balance across ${frameworkIds.length} frameworks.`, 'dim');
-  }
 
   const { threads: clientThreads, capped: threadsCapped, pinnedCpus } = resolveClientThreads(
     profile.threads,

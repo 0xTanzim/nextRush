@@ -14,7 +14,7 @@ test('PROFILES.verify exists and is fast enough for dev/agentic-session iteratio
   );
   assert.ok(
     parseDuration(verify.duration) >= 10,
-    'duration must be at least 10s to satisfy MIN_DURATION_SECONDS'
+    'duration must be at least 10s for harness-fix verification cells'
   );
   assert.equal(
     verify.publishable,

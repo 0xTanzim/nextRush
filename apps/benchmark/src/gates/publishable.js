@@ -1,12 +1,13 @@
 import { MAX_CLIENT_CPU_BUSY_PCT } from '../measure/cpu-busy.js';
+import { MAX_STEAL_PCT } from '../core/stats.js';
 import { parseDuration } from '../core/time.js';
 import { driverCapabilities, publishableDriverIds } from '../drivers/index.js';
 import { FRAMEWORKS } from '../../catalog/frameworks.js';
 
 const MIN_RUNS = 3;
 const MIN_CONCURRENCY_LEVELS = 2;
-const MIN_DURATION_SECONDS = 10;
-const MIN_WARMUP_SECONDS = 1;
+const MIN_DURATION_SECONDS = 15;
+const MIN_WARMUP_SECONDS = { warmupDuration: 5, scenarioWarmupDuration: 2 };
 export const MAX_HOST_LOAD_AVG_AT_START = 1.0;
 
 const fail = (reason) => ({ publishable: false, reason });
@@ -55,8 +56,16 @@ function analyzeClientSaturation(results) {
         let usable = 0;
         for (const run of runs) {
           const busyPct = run.clientCpu?.busyPct;
-          if (typeof busyPct === 'number' && busyPct <= MAX_CLIENT_CPU_BUSY_PCT) usable++;
-          else excludedRuns++;
+          const stealPct = run.clientCpu?.stealPct;
+          if (
+            typeof busyPct === 'number' &&
+            busyPct <= MAX_CLIENT_CPU_BUSY_PCT &&
+            (typeof stealPct !== 'number' || stealPct <= MAX_STEAL_PCT)
+          ) {
+            usable++;
+          } else {
+            excludedRuns++;
+          }
         }
         if (usable === 0) exhaustedCells.push(`${frameworkId}/${scenarioId}@${connections}`);
       }
@@ -147,9 +156,16 @@ export function derivePublishable(config, results, options = {}) {
   ]) {
     if (config[field] === undefined) continue;
     const warmup = durationSeconds(config[field]);
-    if (warmup === null || warmup < MIN_WARMUP_SECONDS) {
-      return fail(`${label} ${config[field]} is below the ${MIN_WARMUP_SECONDS}s minimum for a publishable run`);
+    const minimum = MIN_WARMUP_SECONDS[field];
+    if (warmup === null || warmup < minimum) {
+      return fail(`${label} ${config[field]} is below the ${minimum}s minimum for a publishable run`);
     }
+  }
+
+  if (Array.isArray(config.governors) && config.governors.includes('powersave')) {
+    return fail(
+      `CPU governor is powersave (${config.governors.join(', ')}) — frequency scaling invalidates publishable figures (set the performance governor and re-run)`
+    );
   }
 
   if (measuredFrameworks > 1 && config.positionControl !== 'rotated') {
@@ -218,6 +234,7 @@ export function withRecomputedPublishable(report) {
     ...report.configuration,
     profile: report.configuration.profile ?? report.profile,
     tool: report.configuration.tool ?? report.tool,
+    governors: report.configuration.governors ?? report.system?.governors,
   };
   const outcome = derivePublishable(configuration, report.results);
   return {

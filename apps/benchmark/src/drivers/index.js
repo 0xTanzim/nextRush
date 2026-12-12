@@ -1,5 +1,4 @@
 import { capabilitiesOf, doctorSpecOf, validateDriver } from './contract.js';
-import { k6Driver } from './k6.js';
 import { ohaDriver } from './oha.js';
 import { wrkDriver } from './wrk.js';
 
@@ -21,7 +20,7 @@ export function unregisterDriver(id) {
   delete DRIVER_REGISTRY[id];
 }
 
-for (const driver of [wrkDriver, ohaDriver, k6Driver]) {
+for (const driver of [wrkDriver, ohaDriver]) {
   registerDriver(driver);
 }
 

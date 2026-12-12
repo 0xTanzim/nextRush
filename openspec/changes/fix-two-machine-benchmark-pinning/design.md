@@ -49,6 +49,20 @@ Main-table percentile columns are rendered only when the cell's tool reported th
 
 Raw Bun/Node hello handlers construct the response from a prebuilt body string and shared static init instead of spreading a headers object and re-stringifying per request. This removes the above-baseline (>1.0 ratio) artifacts the 2026-12-12 report flagged. The deviation table entry for raw servers is updated to match. Rejected: dropping the raw baseline (it is the suite's floor reference for every other scenario).
 
+### D5: Load-generator threads scale with pinned client CPUs, not a fixed profile cap
+
+Publishable profiles (`modern`, `standard`) currently cap wrk/oha threads at 4 regardless of client size. `resolveClientThreads` already caps threads at the pinned CPU count, so raising the profile cap to the machine's logical CPU count is safe on small machines (pinning still bounds it) and removes the artificial client ceiling on 8/32/60-core clients. Connection levels stay profile-defined: servers under test are single-process event loops, so offered connections beyond saturation measure queueing, not capacity; `--connections` overrides already exist for larger explorations and the guide documents when to use them. Rejected: deriving connection levels from core count automatically (changes historical comparability of publish runs for no measurement benefit).
+
+### D6: Remove the k6 driver and rewrite stale benchmark documentation
+
+k6 is opt-in only (`defaultRank: null`, never selected by default, never used by CI). wrk covers closed-loop publishable cells and oha covers open-loop rate sweeps; k6's closed-loop VU model duplicates wrk with an extra runtime and per-scenario script generation to maintain. Remove the driver, its registry entry, and every documentation reference. The socket-timeout requirement is MODIFIED accordingly (driver list becomes wrk/oha/native). Documentation fixes in the same pass: tool inventory entries that no longer match installed reality (absent `0x`, flame prebuild failure on Node 26, samply paranoid-level block), runbook warmup claims matched to actual profile values, guide/readme pinning descriptions updated to the per-VM model, and the 2026-12-12 cloud state note corrected to record the pinning fix as implemented with the rerun still pending. Rejected: keeping k6 as a dormant option (dead code with a maintenance tail and a misleading presence in driver lists agents read).
+
+### D7: Gate criteria are raised to steady-state floors with recorded-evidence checks
+
+`derivePublishable` gains three criteria: recorded governors must not include `powersave` (data already captured by `captureEnvironmentSnapshot`), client-window steal above 2% excludes a run like saturation (window sampler extended to report steal, which `/proc/stat` already parses), and timing floors rise to framework warmup ≥5s, scenario warmup ≥2s, cell duration ≥15s. Publishable profiles (`modern`, `standard`, `full`) are adjusted to meet the floors (10s → 15s cells, 3s+1s → 5s+2s warmups) so the gate and the profiles agree; non-publishable profiles (`quick`, `verify`, `stress`) are unchanged. Rejected: raising floors without profile changes (every publish run would fail the gate it just passed), and measuring steal only since boot (windowed steal during the run is the comparable quantity).
+
+Driver hardening follows the same evidence rule: wrk receives `--timeout` mirroring oha's request timeout so hung servers record timeouts instead of vanishing into exec failure; oha timeout classification widens beyond one substring and the `summary.total` duration-as-count fallback is deleted (status distribution is authoritative).
+
 ## Risks / Trade-offs
 
 - [Server pin spanning multiple physical cores changes measured numbers vs historical runs] → Expected and desired; historical runs stay labeled with their recorded pinning, new runs record theirs. No silent mixing of methodologies in one comparison.

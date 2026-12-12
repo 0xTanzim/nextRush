@@ -11,6 +11,12 @@ This matters now because those numbers are headed for public claims. A publishab
 - Two-machine cloud runs pin server and client **independently on their own VMs**: server process on all-but-OS-reserved cores of the server VM; load generator on all-but-one cores of the client VM with thread count matching pinned CPUs. Single-host disjoint splitting remains only for same-machine runs.
 - Publishability becomes **per-cell**: client-saturated runs are excluded from scoring (with counts disclosed in the report) instead of failing the whole profile; a run is publishable only when every scored cell retains at least one unsaturated run.
 - Remove misleading report surface: wrk cells no longer render always-N/A p95/p99.9 columns in main tables (percentiles come from oha cells, which actually measure them).
+- Scale with larger machines: publishable-profile load-generator threads scale with pinned client CPUs instead of a hard cap of 4, so 8/32/60-core clients are not artificially bottlenecked by profile constants.
+- Remove the `k6` load driver (opt-in only, never a CI/default tool; wrk closed-loop and oha open-loop cover both load models) and every reference to it, including the driver list in the socket-timeout requirement.
+- Rewrite stale benchmark documentation that would mislead future runs or AI agents: tool inventory (absent `0x`, broken flame prebuild on Node 26, current versions), cloud runbook warmup claims, guide/readme pinning descriptions, and the 2026-12-12 cloud state note.
+- Remove remaining dead benchmark code proven unreachable after the pinning rework, each removal justified by usage audit.
+- Harden load drivers: wrk gets the same socket timeout oha has, oha timeout classification stops relying on a single message substring, and the oha request-count fallback no longer misreads duration as count.
+- Strengthen publishability criteria: performance governor required, client host steal bounded, publishable warmup/duration floors raised to steady-state values (profiles adjusted to match).
 - Make the raw hello-world baseline minimal (prebuilt response, no per-request header-object construction) so above-baseline ratios stop appearing; until then, above-baseline cells stay flagged and excluded from headline claims.
 - Remove dead pinning paths that only existed to serve the single-host split inside two-machine mode, after usage audit proves them unreachable in that mode.
 

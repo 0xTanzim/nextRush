@@ -11,7 +11,7 @@ export function makePublishableConfig(overrides = {}) {
   return {
     runs: 3,
     connections: [64, 256],
-    duration: '10s',
+    duration: '15s',
     ...COMPLIANT_EVIDENCE,
     parity: { ...COMPLIANT_EVIDENCE.parity },
     buildFreshness: { ...COMPLIANT_EVIDENCE.buildFreshness },

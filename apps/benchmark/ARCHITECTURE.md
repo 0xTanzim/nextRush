@@ -19,7 +19,7 @@ scripts/run.js ──► src/cli/run-cli.js         option table: parser spec, -
        ──► src/cli/run-plan.js        resolveRunInvocation, buildRunPlan (--plan), pinning
        ──► src/gates/publish-mode.js  --publish preconditions and blockers
        ──► bench-rotation.js / bench-exec-single.js   measurement loops
-               └─► src/measure/bench-exec.js ─► src/drivers/*  (wrk, oha, k6)
+               └─► src/measure/bench-exec.js ─► src/drivers/*  (wrk, oha)
                └─► src/exec/server.js ─► src/exec/process-supervisor.js (spawn, readiness, teardown)
        ──► report-md.js               REPORT.md from results.json (src/report/*)
        ──► src/gates/publishable.js   derivePublishable: the gate every report passes through
@@ -49,7 +49,7 @@ Every file in `src/` lives in one domain folder, and `src/__tests__/` mirrors th
 | `core/` | Leaf primitives: `args`, `cli-error`, `exit-codes`, `binary`, `fsx`, `logging`, `paths`, `stats`, `time`, `layout-check` |
 | `report/` | Markdown, CSV, charts, scoreboard, ratio, versions, `report-registry` (sections and artifacts), and `report-validation` (stored-report schema) |
 | `exec/` | Processes and the host: `process-supervisor`, `server`, `runtimes` (runtime registry), `pinning`, `system`, `http-probe`, `built-outputs`, `installed-versions`, `inspector-client` |
-| `drivers/` | Load generators and the driver registry (`index.js`, `contract.js`): `wrk`, `oha`, `k6`, `version` |
+| `drivers/` | Load generators and the driver registry (`index.js`, `contract.js`): `wrk`, `oha`, `version` |
 | `measure/` | Measurement session and telemetry: `bench-exec`, `measure-session`, `metrics`, `perf-stat`, `cpu-busy`, `gc-summary`, `load-model`, `scenario-connections`, `parity`, `provenance`, `run-collision` |
 | `gates/` | Publishability and regression: `publishable`, `publish-mode`, `regression-gate`, `alloc-regression`, `compare-runs` |
 | `cli/` | Run resolution: `run-cli`, `run-plan`, `run-options`, `benchmark-config`, `profile-args`, `framework-selection` |
@@ -76,7 +76,7 @@ A domain may import only the domains listed for it. The table is `LAYERS` in `sr
 
 1. `run.js` parses flags, resolves the invocation, and (for `--publish`) rejects measurement overrides.
 2. It captures the start environment and build freshness, then runs the parity check for multi-framework runs.
-3. For each framework (rotated across repeats when comparing), `src/exec/server.js` starts the server under CPU pinning, the loop warms and measures each scenario at each concurrency level through a driver, and `src/measure/metrics.js` samples the server's `/proc` data.
+3. For each framework (rotated across repeats when comparing), `src/exec/server.js` starts the server under CPU pinning (single-host disjoint split locally; per-VM pins in two-machine cloud mode — see GUIDE §7), the loop warms and measures each scenario at each concurrency level through a driver, and `src/measure/metrics.js` samples the server's `/proc` data.
 4. `derivePublishable` stamps the report; `report-md.js` writes `results.json`, `REPORT.md` and the tables.
 
 ## Scoring

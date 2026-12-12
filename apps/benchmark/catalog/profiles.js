@@ -17,17 +17,17 @@ export const PROFILES = {
   },
 
   standard: {
-    duration: '10s',
+    duration: '15s',
     connections: [1, 64, 256],
-    threads: Math.min(cpuThreads, 4),
+    threads: cpuThreads,
     runs: 3,
-    warmupDuration: '3s',
-    scenarioWarmupDuration: '1s',
-    cooldownMs: 1000,
-    pauseBetweenTestsMs: 250,
+    warmupDuration: '5s',
+    scenarioWarmupDuration: '2s',
+    cooldownMs: 2000,
+    pauseBetweenTestsMs: 1000,
     comparison: true,
     publishable: true,
-    description: 'Standard CI benchmark (3 runs, 3 concurrency levels, 10s/cell)',
+    description: 'Standard CI benchmark (3 runs, 3 concurrency levels, 15s/cell)',
   },
 
   full: {
@@ -45,17 +45,17 @@ export const PROFILES = {
   },
 
   modern: {
-    duration: '10s',
+    duration: '15s',
     connections: [64, 256],
-    threads: Math.min(cpuThreads, 4),
+    threads: cpuThreads,
     runs: 3,
-    warmupDuration: '3s',
-    scenarioWarmupDuration: '1s',
-    cooldownMs: 500,
-    pauseBetweenTestsMs: 200,
+    warmupDuration: '5s',
+    scenarioWarmupDuration: '2s',
+    cooldownMs: 2000,
+    pauseBetweenTestsMs: 1000,
     comparison: true,
     publishable: true,
-    description: 'Modern fast publishable benchmark (3 runs, 64+256 connections, 10s/cell)',
+    description: 'Modern fast publishable benchmark (3 runs, 64+256 connections, 15s/cell)',
   },
 
   stress: {

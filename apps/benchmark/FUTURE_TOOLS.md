@@ -8,7 +8,6 @@ Reference for load-testing and diagnostic tools integrated into `apps/benchmark/
 |---|---|---|---|---|---|
 | `wrk` | C / LuaJIT | Closed-loop | Peak raw throughput (RPS) with minimal client overhead | Yes | Active (default) |
 | `oha` | Rust (`1.17.0`) | Open-loop + Closed-loop | Coordinated-omission-corrected latency (`--rate`, `--rate-sweep`) | Yes | Active + EC2 `setup.sh` |
-| `k6` | Go / JS | Scripted VUs | Complex multi-step API flows and thresholds | Exploratory | Active |
 | ~~`autocannon`~~ | Node.js | Closed-loop | Retired — replaced by `wrk` and `oha` | Removed | Removed |
 
 ## 2. Candidate Future Load Drivers

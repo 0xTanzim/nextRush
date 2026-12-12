@@ -30,14 +30,14 @@ test('normalizeDurationArg appends seconds to a unitless positive integer and pa
 
 test('publishable gate shares the duration parser: an hour-long run is not rejected as "below the minimum"', () => {
   const outcome = derivePublishable(makePublishableConfig({ duration: '1h' }), {});
-  assert.doesNotMatch(String(outcome.reason), /below the 10s minimum/);
+  assert.doesNotMatch(String(outcome.reason), /below the 15s minimum/);
 });
 
 test('publishable gate understands millisecond durations instead of treating them as unparseable', () => {
   const outcome = derivePublishable(makePublishableConfig({ duration: '500ms' }), {});
   assert.equal(outcome.publishable, false);
   assert.match(outcome.reason, /500ms/);
-  assert.match(outcome.reason, /below the 10s minimum/);
+  assert.match(outcome.reason, /below the 15s minimum/);
 });
 
 test('publishable gate reports an unparseable duration as such instead of a misleading shortfall', () => {

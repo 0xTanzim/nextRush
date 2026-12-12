@@ -9,8 +9,8 @@ function healthy(overrides = {}) {
   return {
     platform: 'linux',
     nodeVersion: 'v26.12.1',
-    installed: new Set(['wrk', 'oha', 'k6', 'taskset', 'perf', 'hyperfine', 'strace', 'pidstat', 'samply', 'bun', 'deno']),
-    versions: { wrk: 'wrk 4.2.0', oha: 'oha 1.17.0', k6: 'k6 v2.4.0', bun: '1.4.5', deno: '2.9.8' },
+    installed: new Set(['wrk', 'oha', 'taskset', 'perf', 'hyperfine', 'strace', 'pidstat', 'samply', 'bun', 'deno']),
+    versions: { wrk: 'wrk 4.2.0', oha: 'oha 1.17.0', bun: '1.4.5', deno: '2.9.8' },
     hostLoadAvg: 0.2,
     governors: ['performance'],
     turboDisabled: true,
@@ -63,7 +63,7 @@ test('optional tools that are absent are skipped, never blocking', () => {
     healthy({ installed: new Set(['wrk', 'taskset']), versions: { wrk: 'wrk 4.2.0' } })
   );
 
-  for (const id of ['tool.oha', 'tool.k6', 'tool.perf', 'runtime.bun', 'runtime.deno']) {
+  for (const id of ['tool.oha', 'tool.perf', 'runtime.bun', 'runtime.deno']) {
     assert.equal(byId(report, id).status, 'skip', id);
     assert.equal(byId(report, id).blocksPublish, false, id);
   }

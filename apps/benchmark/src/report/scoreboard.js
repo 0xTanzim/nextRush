@@ -2,6 +2,7 @@ import { FRAMEWORKS } from '../../catalog/frameworks.js';
 import { SCENARIOS, getScenario } from '../../catalog/scenarios.js';
 import {
   MAX_CLIENT_CPU_BUSY_PCT,
+  MAX_STEAL_PCT,
   aggregateLatency,
   computeStats,
   filterValidRuns,
@@ -64,7 +65,8 @@ function readCell(fwResult, scenarioId, conn) {
   const { usable, saturatedExcluded, unrecordedExcluded } = partitionSaturatedRuns(
     valid,
     pinned,
-    MAX_CLIENT_CPU_BUSY_PCT
+    MAX_CLIENT_CPU_BUSY_PCT,
+    MAX_STEAL_PCT
   );
   if (usable.length === 0) return null;
   const excludedRuns = saturatedExcluded + unrecordedExcluded;
@@ -113,7 +115,7 @@ function summarizeFrameworkPerf(fw) {
     }
   }
   const pinned = allRuns.some((r) => 'clientCpu' in r);
-  const { usable } = partitionSaturatedRuns(allRuns, pinned, MAX_CLIENT_CPU_BUSY_PCT);
+  const { usable } = partitionSaturatedRuns(allRuns, pinned, MAX_CLIENT_CPU_BUSY_PCT, MAX_STEAL_PCT);
   const samples = usable.map((r) => r.perf).filter(Boolean);
   if (samples.length === 0) return null;
   const avg = (key) => samples.reduce((s, p) => s + (p[key] || 0), 0) / samples.length;

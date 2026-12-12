@@ -26,7 +26,7 @@ Prerequisites: `bun` (bundler and default runtime), Node 22 or newer, `wrk` (onl
 
 ## Shared code
 
-`dev-check` imports the harness primitives it needs from `src/core/` (`args`, `binary`, `stats`), `src/exec/` (`process-supervisor`, `pinning`, `system`, `built-outputs`) and nothing else from `src/`. Import the concrete file; there are no barrels.
+`dev-check` imports the harness primitives it needs from `src/core/` (`args`, `binary`, `stats`), `src/exec/` (`process-supervisor`, `pinning`, `system`, `built-outputs`), `src/drivers/wrk.js` (wire output parsing) and `src/measure/cpu-busy.js` (client CPU windows), and nothing else from `src/`. Import the concrete file; there are no barrels.
 
 ## Budgets
 
