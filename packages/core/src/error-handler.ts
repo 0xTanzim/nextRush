@@ -40,8 +40,9 @@ function toJsonSafe(
       }
     }
     if (Array.isArray(subject)) {
-      const out: unknown[] = new Array(subject.length);
-      for (let i = 0; i < subject.length; i++) {
+      const len = subject.length;
+      const out: unknown[] = new Array(len);
+      for (let i = 0; i < len; i++) {
         if (i in subject) out[i] = toJsonSafe(subject[i], seen, depth + 1) ?? null;
       }
       return out;

@@ -34,8 +34,11 @@ function causeChainOf(error: Error): readonly ErrorChainEntry[] {
   return cause === undefined ? [] : unwrapErrorChain(cause);
 }
 
+type MutableEnvelope = { -readonly [K in keyof NextRushErrorEnvelope]: NextRushErrorEnvelope[K] };
+type MutableOperatorRecord = { -readonly [K in keyof OperatorErrorRecord]: OperatorErrorRecord[K] };
+
 function redactedNextRushEnvelope(error: NextRushError): NextRushErrorEnvelope {
-  const out: Record<string, unknown> = {
+  const out: MutableEnvelope = {
     schema: SCHEMA,
     error: error.name,
     code: error.code,
@@ -47,7 +50,7 @@ function redactedNextRushEnvelope(error: NextRushError): NextRushErrorEnvelope {
   if (error.requestId !== undefined) out.requestId = error.requestId;
   if (error.traceId !== undefined) out.traceId = error.traceId;
   if (error.timestamp !== undefined) out.timestamp = error.timestamp;
-  return out as NextRushErrorEnvelope;
+  return out;
 }
 
 function nextRushEnvelope(error: NextRushError, options: ErrorEnvelopeOptions): NextRushErrorEnvelope {
@@ -59,7 +62,7 @@ function nextRushEnvelope(error: NextRushError, options: ErrorEnvelopeOptions): 
 function plainEnvelope(error: Error, status: number): NextRushErrorEnvelope {
   const expose = status < 500;
   const causeChain = expose ? causeChainOf(error) : [];
-  const out: Record<string, unknown> = {
+  const out: MutableEnvelope = {
     schema: SCHEMA,
     error: expose ? error.name : getHttpStatusMessage(status),
     code: resolveErrorCode(error, status),
@@ -67,7 +70,7 @@ function plainEnvelope(error: Error, status: number): NextRushErrorEnvelope {
     status,
   };
   if (causeChain.length > 0) out.causeChain = causeChain;
-  return out as NextRushErrorEnvelope;
+  return out;
 }
 
 function withTraceId(envelope: NextRushErrorEnvelope, traceId: string | undefined): NextRushErrorEnvelope {
@@ -120,7 +123,11 @@ function topFrameOf(error: Error): string {
         if (next !== undefined && next >= '0' && next <= '9') {
           out += trimmed.slice(segStart, i);
           i++;
-          while (i < trimmed.length && trimmed[i] >= '0' && trimmed[i] <= '9') i++;
+          let digit = trimmed[i];
+          while (digit !== undefined && digit >= '0' && digit <= '9') {
+            i++;
+            digit = trimmed[i];
+          }
           segStart = i;
         } else {
           i++;
@@ -154,12 +161,13 @@ export function toOperatorErrorRecord(error: unknown, context: OperatorErrorCont
   const status = nextRush !== undefined ? nextRush.status : getErrorStatus(source);
   const code = nextRush !== undefined ? nextRush.code : resolveErrorCode(source, status);
   const causeChain = causeChainOf(source);
-  const out: Record<string, unknown> = {
+  const out: MutableOperatorRecord = {
     schema: SCHEMA,
     error: source.name,
     code,
     message: truncateMessage(source.message),
     status,
+    fingerprint: fingerprintOf(source, code, status, context),
   };
   if (nextRush?.fix !== undefined) out.fix = nextRush.fix;
   if (nextRush?.hint !== undefined) out.hint = nextRush.hint;
@@ -171,9 +179,8 @@ export function toOperatorErrorRecord(error: unknown, context: OperatorErrorCont
   if (traceId !== undefined) out.traceId = traceId;
   if (nextRush?.timestamp !== undefined) out.timestamp = nextRush.timestamp;
   if (causeChain.length > 0) out.causeChain = causeChain;
-  out.fingerprint = fingerprintOf(source, code, status, context);
   if (context.stage !== undefined) out.stage = context.stage;
   if (context.method !== undefined) out.method = context.method;
   if (context.routePattern !== undefined) out.routePattern = context.routePattern;
-  return out as OperatorErrorRecord;
+  return out;
 }

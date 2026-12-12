@@ -15,6 +15,8 @@ export interface BootableApp<THandler> {
 
   callback(): THandler;
 
+  compileRunnerCallback?(): THandler;
+
   start(): void;
 
   readonly isProduction: boolean;
@@ -46,11 +48,25 @@ function warnOnAppReuse(app: BootableApp<unknown>, label: string): void {
   );
 }
 
+function compileHandler<THandler>(app: BootableApp<THandler>): THandler {
+  const compileRunner = app.compileRunnerCallback;
+  if (
+    compileRunner !== undefined &&
+    Object.prototype.hasOwnProperty.call(app, 'compileRunnerCallback')
+  ) {
+    return compileRunner.call(app);
+  }
+  if (compileRunner === undefined || Object.prototype.hasOwnProperty.call(app, 'callback')) {
+    return app.callback();
+  }
+  return compileRunner.call(app);
+}
+
 export function createBootGate<THandler>(
   app: BootableApp<THandler>,
   options: BootGateOptions
 ): BootGate<THandler> {
-  let handler: THandler | undefined = app.isReady ? app.callback() : undefined;
+  let handler: THandler | undefined = app.isReady ? compileHandler(app) : undefined;
   let bootPromise: Promise<THandler> | null = null;
 
   const ensure = (): Promise<THandler> => {
@@ -64,7 +80,7 @@ export function createBootGate<THandler>(
         bootedApps.add(app);
         hasBootedAnyApp = true;
 
-        const booted = app.callback();
+        const booted = compileHandler(app);
         if (options.markRunning) {
           app.start();
         }

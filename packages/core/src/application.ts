@@ -405,6 +405,26 @@ export class Application {
    * router are included.
    */
   callback(): (ctx: Context) => Promise<void> {
+    const prev = this._runnerManagedErrors;
+    this._runnerManagedErrors = false;
+    try {
+      return this._compileCallback();
+    } finally {
+      this._runnerManagedErrors = prev;
+    }
+  }
+
+  compileRunnerCallback(): (ctx: Context) => Promise<void> {
+    const prev = this._runnerManagedErrors;
+    this._runnerManagedErrors = true;
+    try {
+      return this._compileCallback();
+    } finally {
+      this._runnerManagedErrors = prev;
+    }
+  }
+
+  private _compileCallback(): (ctx: Context) => Promise<void> {
     if ((this._flags & FLAG_READY) === 0) {
       if (this.router) {
         throw new NextRushError(
@@ -438,7 +458,6 @@ export class Application {
    * registration order, each isolated from the others' failures.
    */
   async close(options?: CloseOptions): Promise<Error[]> {
-    this._runnerManagedErrors = false;
     this._closePromise ??= runApplicationShutdown(
       this as unknown as ApplicationBootTarget,
       options

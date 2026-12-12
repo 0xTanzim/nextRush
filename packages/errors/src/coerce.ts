@@ -124,17 +124,16 @@ export function unwrapErrorChain(error: unknown, maxDepth = MAX_CHAIN_DEPTH): Er
   const limit = maxDepth > MAX_CHAIN_DEPTH ? MAX_CHAIN_DEPTH : maxDepth < 0 ? 0 : maxDepth;
   if (error !== null && typeof error === 'object') {
     const rec = error as Record<string, unknown>;
-    let cause: unknown;
-    let suppressed: unknown;
-    let errors: unknown;
+    let simple = false;
     try {
-      cause = rec.cause;
-      suppressed = rec.suppressed;
-      errors = rec.errors;
+      const cause = rec.cause;
+      const suppressed = rec.suppressed;
+      const errors = rec.errors;
+      simple = cause === undefined && suppressed === undefined && !Array.isArray(errors);
     } catch {
-      cause = null;
+      simple = false;
     }
-    if (cause === undefined && suppressed === undefined && !Array.isArray(errors)) {
+    if (simple) {
       const name = safeReadString(rec, 'name');
       const message = safeReadString(rec, 'message') ?? describeThrown(error);
       const code = safeReadString(rec, 'code');

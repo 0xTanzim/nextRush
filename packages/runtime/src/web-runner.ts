@@ -52,7 +52,6 @@ export interface WebRunnerApp<THandler> extends BootableApp<THandler> {
    */
   readonly syncDispatchSafe?: boolean;
   formatDispatchError?: (error: unknown, ctx: FetchContext) => void | Promise<void>;
-  _runnerManagedErrors?: boolean;
 }
 
 /** What the runner needs to know about one adapter's entry point. */
@@ -177,9 +176,27 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
 
   function end(s: WebSettleState<TCtx>, ok: boolean, error?: unknown): void {
     if (s.d) return;
-    s.d = true;
-    if (s.id !== 0) deadlines.cancelId(s.id);
-    s.r(ok ? finishCtx(s.c) : handleError(error, s.c));
+    if (ok) {
+      s.d = true;
+      if (s.id !== 0) deadlines.cancelId(s.id);
+      s.r(finishCtx(s.c));
+      return;
+    }
+    const res = handleError(error, s.c);
+    Promise.resolve(res).then(
+      (value) => {
+        if (s.d) return;
+        s.d = true;
+        if (s.id !== 0) deadlines.cancelId(s.id);
+        s.r(value);
+      },
+      (fatal: unknown) => {
+        if (s.d) return;
+        s.d = true;
+        if (s.id !== 0) deadlines.cancelId(s.id);
+        s.r(handleError(fatal, s.c));
+      }
+    );
   }
 
   return function settle(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
@@ -240,7 +257,6 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
   app: WebRunnerApp<(ctx: TCtx) => Promise<void>>,
   options: WebRunnerOptions<TCtx, TExtra>
 ): (request: Request, extra: TExtra, executionCtx?: unknown) => Response | Promise<Response> {
-  app._runnerManagedErrors = true;
   const boot = createBootGate(app, { label: options.label, markRunning: options.markRunning });
   const logger = options.logger ?? app.logger;
 
@@ -275,29 +291,23 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
   }
 
   function handleDispatchError(error: unknown, ctx: TCtx): Response | Promise<Response> {
-    if (options.onError !== undefined || app.formatDispatchError === undefined) {
+    if (app.formatDispatchError === undefined) return handleError(error, ctx);
+    let formatted: void | Promise<void>;
+    try {
+      formatted = app.formatDispatchError(error, ctx);
+    } catch {
       return handleError(error, ctx);
     }
-    try {
-      const formatted = app.formatDispatchError(error, ctx);
-      const finishDirect = (): Response => {
-        try {
-          return finalizeWebResponse(ctx);
-        } catch (fatal) {
-          return internalError(fatal);
-        }
-      };
-      if (
-        formatted !== null &&
-        typeof formatted === 'object' &&
-        typeof (formatted as PromiseLike<void>).then === 'function'
-      ) {
-        return formatted.then(finishDirect, internalError);
-      }
-      return finishDirect();
-    } catch (hookErr) {
-      return internalError(hookErr);
+    const done = (): Response | Promise<Response> =>
+      ctx.responded ? finishCtx(ctx) : handleError(error, ctx);
+    if (
+      formatted !== null &&
+      typeof formatted === 'object' &&
+      typeof (formatted as PromiseLike<void>).then === 'function'
+    ) {
+      return formatted.then(done, () => handleError(error, ctx));
     }
+    return done();
   }
 
   function finishCtx(ctx: TCtx): Response | Promise<Response> {
