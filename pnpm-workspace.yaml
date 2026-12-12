@@ -87,7 +87,7 @@ catalog:
   shiki: ^4.6.0
   tailwind-merge: ^3.7.3
   tailwindcss: ^4.3.5
-  turbo: ^2.11.13
+  turbo: ^2.11.14
   ws: ^8.23.0
   zbsearch: ^4.0.4
   '@arethetypeswrong/cli': ^0.18.5
