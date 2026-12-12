@@ -290,29 +290,43 @@ export function rawResultsSection(scoreboard, { singleRun }) {
     lines.push('<details>');
     lines.push(`<summary>${fw.name} — all scenarios and concurrency levels</summary>`);
     lines.push('');
+    const rawRows = scoreboard.scenarios.flatMap((scenario) =>
+      scoreboard.connections
+        .map((conn) => {
+          const cell = scoreboard.cells[fw.id][scenario.id][conn];
+          if (!cell) return null;
+          return { scenario, conn, cell };
+        })
+        .filter(Boolean)
+    );
+    const hasP95 = rawRows.some(({ cell }) => cell.p95 && cell.p95 !== 'N/A');
+    const hasP999 = rawRows.some(({ cell }) => cell.p999 && cell.p999 !== 'N/A');
     lines.push(
       ...table(
-        ['Scenario', 'Conn', 'RPS', 'CV%', 'p50', 'p95', 'p99', 'p99.9', 'Valid runs', 'Non-2xx'],
-        scoreboard.scenarios.flatMap((scenario) =>
-          scoreboard.connections
-            .map((conn) => {
-              const cell = scoreboard.cells[fw.id][scenario.id][conn];
-              if (!cell) return null;
-              return [
-                scenario.name,
-                conn,
-                `${rps(cell, singleRun)}${cell.invalid ? ' ⚠️' : ''}`,
-                `${cell.cv}%`,
-                cell.p50 || 'N/A',
-                cell.p95 || 'N/A',
-                cell.p99 || 'N/A',
-                cell.p999 || 'N/A',
-                cell.validRuns,
-                int(cell.nonOk),
-              ];
-            })
-            .filter(Boolean)
-        )
+        [
+          'Scenario',
+          'Conn',
+          'RPS',
+          'CV%',
+          'p50',
+          ...(hasP95 ? ['p95'] : []),
+          'p99',
+          ...(hasP999 ? ['p99.9'] : []),
+          'Valid runs',
+          'Non-2xx',
+        ],
+        rawRows.map(({ scenario, conn, cell }) => [
+          scenario.name,
+          conn,
+          `${rps(cell, singleRun)}${cell.invalid ? ' ⚠️' : ''}`,
+          `${cell.cv}%`,
+          cell.p50 || 'N/A',
+          ...(hasP95 ? [cell.p95 || 'N/A'] : []),
+          cell.p99 || 'N/A',
+          ...(hasP999 ? [cell.p999 || 'N/A'] : []),
+          cell.validRuns,
+          int(cell.nonOk),
+        ])
       )
     );
     lines.push('');

@@ -146,8 +146,18 @@ export function loadConfigurationSection(scoreboard) {
         ['Per-scenario warmup', orNotRecorded(config.scenarioWarmupDuration)],
         ['Cooldown between frameworks', config.cooldownMs === undefined ? NOT_RECORDED : seconds(config.cooldownMs)],
         ['Pause between tests', config.pauseBetweenTestsMs === undefined ? NOT_RECORDED : seconds(config.pauseBetweenTestsMs)],
-        ['CPU pinning', config.pinCores ? `server cores ${config.pinCores}` : scoreboard.system.cpuPinning || 'off'],
+        [
+          'CPU pinning',
+          config.pinCores
+            ? `server cores ${config.pinCores}`
+            : (scoreboard.frameworks.find((f) => f.serverPinCores)?.serverPinCores
+              ? `server cores ${scoreboard.frameworks.find((f) => f.serverPinCores).serverPinCores}`
+              : scoreboard.system.cpuPinning || 'off'),
+        ],
         ['Client pinning', config.clientPinCores ? `client cores ${config.clientPinCores}` : 'off'],
+        ...(config.clientPinCores
+          ? [['Client-saturated runs excluded', String(scoreboard.saturatedExcludedRuns ?? 0)]]
+          : []),
         ['Framework order', orNotRecorded(config.positionControl ?? config.order)],
         ['GC tracing', config.traceGc === undefined ? NOT_RECORDED : config.traceGc ? 'on' : 'off'],
         backlogRow(config.parity),

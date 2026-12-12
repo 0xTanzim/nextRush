@@ -162,6 +162,41 @@ export function allocateDisjointPins({
   return { serverPin: null, clientPin: null, reservedPin: null, physicalCores: logicalCpus, logicalCpus };
 }
 
+export function allocateServerOnlyPin({
+  groups = readPhysicalCoreGroups(),
+  logicalCpus = os.cpus().length,
+} = {}) {
+  if (groups.length >= 3) {
+    const reserved = groups[0];
+    return {
+      serverPin: groups.slice(1).flat().sort(byNumber).join(','),
+      reservedPin: [...reserved].sort(byNumber).join(','),
+      physicalCores: groups.length,
+      logicalCpus: groups.reduce((acc, g) => acc + g.length, 0),
+    };
+  }
+  if (logicalCpus >= 2) {
+    return {
+      serverPin: logicalCpus > 2 ? `1-${logicalCpus - 1}` : '1',
+      reservedPin: '0',
+      physicalCores: groups.length || logicalCpus,
+      logicalCpus,
+    };
+  }
+  return { serverPin: null, reservedPin: null, physicalCores: groups.length || logicalCpus, logicalCpus };
+}
+
+export function allocateClientOnlyPin({ logicalCpus = os.cpus().length } = {}) {
+  if (logicalCpus >= 2) {
+    return {
+      clientPin: logicalCpus > 2 ? `1-${logicalCpus - 1}` : '1',
+      reservedPin: '0',
+      logicalCpus,
+    };
+  }
+  return { clientPin: null, reservedPin: null, logicalCpus };
+}
+
 export function pinsSharePhysicalCore(pinA, pinB, { groups = readPhysicalCoreGroups() } = {}) {
   const cpusA = new Set(expandCpuList(pinA));
   const cpusB = new Set(expandCpuList(pinB));

@@ -31,6 +31,8 @@ const STATIC_BENCH_BYTES = existsSync(join(PUBLIC_DIR, 'bench.txt'))
   : Buffer.from('benchmark static file\n');
 
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
+const HELLO_BODY = JSON.stringify(HELLO_WORLD);
+const HELLO_INIT = { headers: JSON_HEADERS };
 
 function jsonResponse(data, status = 200, extraHeaders = null) {
   const headers = extraHeaders ? { ...JSON_HEADERS, ...extraHeaders } : JSON_HEADERS;
@@ -72,7 +74,7 @@ const server = Bun.serve({
     const path = queryStart === -1 ? rawUrl.slice(pathStart) : rawUrl.slice(pathStart, queryStart);
 
     if (method === 'GET') {
-      if (path === '/') return jsonResponse(HELLO_WORLD);
+      if (path === '/') return new Response(HELLO_BODY, HELLO_INIT);
       if (path === '/json') return jsonResponse(JSON_USER);
       if (path === '/large-json') return jsonResponse(LARGE_JSON);
       if (path === '/headers') {

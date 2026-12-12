@@ -1,4 +1,5 @@
-import { aggregateLatency, computeStats, filterValidRuns } from '../src/core/stats.js';
+import { aggregateLatency, computeStats, filterValidRuns, partitionSaturatedRuns } from '../src/core/stats.js';
+import { MAX_CLIENT_CPU_BUSY_PCT } from '../src/measure/cpu-busy.js';
 import { log, logResult, logStep } from '../src/core/logging.js';
 import { sleep } from '../src/core/time.js';
 import { warmupScenario } from '../src/measure/bench-exec.js';
@@ -34,7 +35,12 @@ export async function benchmarkFramework(tool, framework, opts) {
           }
 
           const { valid, anyInvalid, allInvalid } = filterValidRuns(scenario, runResults);
-          const measured = valid.length ? valid : runResults;
+          const { usable, saturatedExcluded, unrecordedExcluded } = partitionSaturatedRuns(
+            valid,
+            Boolean(clientPinCores),
+            MAX_CLIENT_CPU_BUSY_PCT
+          );
+          const measured = usable;
           const stats = computeStats(measured.map((r) => r.rps));
           const latency = aggregateLatency(measured);
 
@@ -42,7 +48,10 @@ export async function benchmarkFramework(tool, framework, opts) {
             connections: conn,
             warmup,
             runs: runResults,
-            validRuns: valid.length,
+            validRuns: usable.length,
+            saturatedExcludedRuns: saturatedExcluded,
+            unrecordedExcludedRuns: unrecordedExcluded,
+            allSaturated: usable.length === 0 && valid.length > 0,
             stats,
             latency,
             invalid: anyInvalid,

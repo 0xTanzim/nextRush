@@ -90,7 +90,10 @@ export async function runFrameworkSession(tool, framework, opts, results, body, 
         const frameworkId = resolveFrameworkId(framework, opts);
         if (!frameworkId) throw new Error(`Cannot resolve frameworkId for remote server ${framework.name}`);
         logStep(`Starting remote ${framework.name} server via ${remoteAgentUrl}...`);
-        await callRemoteAgent('/start', { frameworkId, port, traceGc, pinCores });
+        const started = await callRemoteAgent('/start', { frameworkId, port, traceGc, pinCores });
+        if (typeof started.pinCores === 'string' && started.pinCores !== '') {
+          results.serverPinCores = started.pinCores;
+        }
         remoteStarted = true;
       } else {
         logStep(`Targeting remote ${framework.name} server at ${targetHost}:${port}...`);

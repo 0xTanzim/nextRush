@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 
-export const MAX_CLIENT_CPU_BUSY_PCT = 70;
+import { MAX_CLIENT_CPU_BUSY_PCT } from '../core/stats.js';
+
+export { MAX_CLIENT_CPU_BUSY_PCT };
 
 export function readProcStat() {
   try {

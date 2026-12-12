@@ -1,3 +1,5 @@
+export const MAX_CLIENT_CPU_BUSY_PCT = 70;
+
 export function computeStats(values) {
   if (values.length === 0) return { mean: 0, stddev: 0, min: 0, max: 0, cv: 0, values: [] };
 
@@ -32,6 +34,24 @@ export function isInvalidRun(scenario, result) {
   if (!expectsError) return nonOk > 0;
   if (nonOk === 0) return true;
   return typeof result.requests === 'number' && result.requests > 0 && nonOk < result.requests;
+}
+
+export function partitionSaturatedRuns(runResults, pinned, maxBusyPct) {
+  const usable = [];
+  let saturatedExcluded = 0;
+  let unrecordedExcluded = 0;
+  for (const run of runResults) {
+    const busyPct = run?.clientCpu?.busyPct;
+    if (typeof busyPct === 'number') {
+      if (busyPct > maxBusyPct) saturatedExcluded++;
+      else usable.push(run);
+    } else if (pinned) {
+      unrecordedExcluded++;
+    } else {
+      usable.push(run);
+    }
+  }
+  return { usable, saturatedExcluded, unrecordedExcluded };
 }
 
 export function filterValidRuns(scenario, runResults) {

@@ -69,8 +69,17 @@ test('runBenchmark records nothing when the client is not pinned, so there is no
 const cellsWith = (runs) => ({ 'raw-node': { scenarios: { 'hello-world': { concurrencyResults: { 64: { runs } } } } } });
 const run = (busyPct) => ({ errors: { timeout: 0 }, clientCpu: busyPct === undefined ? undefined : { cpus: [1, 2], busyPct } });
 
-test('a pinned run whose client was saturated is not publishable', () => {
+test('a saturated run is excluded per cell while clean runs keep the cell publishable', () => {
   const outcome = derivePublishable(makePublishableConfig({ clientPinCores: '1,2' }), cellsWith([run(40), run(MAX_CLIENT_CPU_BUSY_PCT + 1)]));
+  assert.equal(outcome.publishable, true);
+  assert.equal(outcome.saturatedExcludedRuns, 1);
+});
+
+test('a cell whose every run is saturated is not publishable and names the cell', () => {
+  const outcome = derivePublishable(
+    makePublishableConfig({ clientPinCores: '1,2' }),
+    cellsWith([run(MAX_CLIENT_CPU_BUSY_PCT + 5), run(MAX_CLIENT_CPU_BUSY_PCT + 9)])
+  );
   assert.equal(outcome.publishable, false);
   assert.match(outcome.reason, /client CPU/);
   assert.match(outcome.reason, /hello-world/);

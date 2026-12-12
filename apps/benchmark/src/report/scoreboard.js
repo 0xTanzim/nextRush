@@ -1,6 +1,13 @@
 import { FRAMEWORKS } from '../../catalog/frameworks.js';
 import { SCENARIOS, getScenario } from '../../catalog/scenarios.js';
-import { median } from '../core/stats.js';
+import {
+  MAX_CLIENT_CPU_BUSY_PCT,
+  aggregateLatency,
+  computeStats,
+  filterValidRuns,
+  median,
+  partitionSaturatedRuns,
+} from '../core/stats.js';
 import { bootstrapGeomean, bootstrapRatio, crossesOne, hashSeed } from './ratio.js';
 
 const round1 = (n) => Math.round(n * 10) / 10;
@@ -48,9 +55,25 @@ function cellResources(runs) {
 
 function readCell(fwResult, scenarioId, conn) {
   const result = fwResult.scenarios?.[scenarioId]?.concurrencyResults?.[conn];
-  if (!result || typeof result.stats?.mean !== 'number') return null;
+  if (!result) return null;
 
-  const runs = result.runs || [];
+  const allRuns = result.runs || [];
+  const scenario = getScenario(scenarioId) ?? { id: scenarioId };
+  const { valid } = filterValidRuns(scenario, allRuns);
+  const pinned = allRuns.some((r) => 'clientCpu' in r);
+  const { usable, saturatedExcluded, unrecordedExcluded } = partitionSaturatedRuns(
+    valid,
+    pinned,
+    MAX_CLIENT_CPU_BUSY_PCT
+  );
+  if (usable.length === 0) return null;
+  const excludedRuns = saturatedExcluded + unrecordedExcluded;
+  const useUsable = excludedRuns > 0;
+  const runs = useUsable ? usable : allRuns;
+  const stats = useUsable ? computeStats(usable.map((r) => r.rps)) : result.stats;
+  if (typeof stats?.mean !== 'number') return null;
+  const latency = useUsable ? aggregateLatency(usable) : result.latency;
+
   const perfRuns = runs.map((r) => r.perf).filter(Boolean);
   const perf = perfRuns.length
     ? {
@@ -62,18 +85,19 @@ function readCell(fwResult, scenarioId, conn) {
     : null;
 
   return {
-    rps: result.stats.mean,
-    values: Array.isArray(result.stats.values) ? result.stats.values : [],
-    stddev: result.stats.stddev || 0,
-    cv: result.stats.cv || 0,
-    p50: result.latency?.p50 || runs[0]?.latency?.p50 || 'N/A',
-    p75: result.latency?.p75 || runs[0]?.latency?.p75 || 'N/A',
-    p90: result.latency?.p90 || runs[0]?.latency?.p90 || 'N/A',
-    p95: result.latency?.p95 || runs[0]?.latency?.p95 || 'N/A',
-    p99: result.latency?.p99 || runs[0]?.latency?.p99 || 'N/A',
-    p999: result.latency?.p999 || runs[0]?.latency?.p999 || 'N/A',
+    rps: stats.mean,
+    values: Array.isArray(stats.values) ? stats.values : [],
+    stddev: stats.stddev || 0,
+    cv: stats.cv || 0,
+    p50: latency?.p50 || runs[0]?.latency?.p50 || 'N/A',
+    p75: latency?.p75 || runs[0]?.latency?.p75 || 'N/A',
+    p90: latency?.p90 || runs[0]?.latency?.p90 || 'N/A',
+    p95: latency?.p95 || runs[0]?.latency?.p95 || 'N/A',
+    p99: latency?.p99 || runs[0]?.latency?.p99 || 'N/A',
+    p999: latency?.p999 || runs[0]?.latency?.p999 || 'N/A',
     nonOk: runs.reduce((n, r) => n + (r.errors?.nonOk || 0), 0),
-    validRuns: result.validRuns ?? runs.length,
+    validRuns: useUsable ? usable.length : (result.validRuns ?? runs.length),
+    saturatedExcludedRuns: excludedRuns,
     invalid: Boolean(result.invalid),
     resources: cellResources(runs),
     ...(perf ? { perf } : {}),
@@ -81,15 +105,16 @@ function readCell(fwResult, scenarioId, conn) {
 }
 
 function summarizeFrameworkPerf(fw) {
-  const samples = [];
+  const allRuns = [];
   for (const scenario of Object.values(fw.scenarios || {})) {
     for (const connRes of Object.values(scenario.concurrencyResults || {})) {
       const runs = connRes.runs || (connRes.run ? [connRes.run] : []);
-      for (const r of runs) {
-        if (r?.perf) samples.push(r.perf);
-      }
+      allRuns.push(...runs);
     }
   }
+  const pinned = allRuns.some((r) => 'clientCpu' in r);
+  const { usable } = partitionSaturatedRuns(allRuns, pinned, MAX_CLIENT_CPU_BUSY_PCT);
+  const samples = usable.map((r) => r.perf).filter(Boolean);
   if (samples.length === 0) return null;
   const avg = (key) => samples.reduce((s, p) => s + (p[key] || 0), 0) / samples.length;
   const sum = (key) => samples.reduce((s, p) => s + (p[key] || 0), 0);
@@ -120,6 +145,7 @@ function collectFrameworks(report) {
       gc: fw.gc || null,
       perf,
       sampleCoverage: fw.sampleCoverage || null,
+      serverPinCores: fw.serverPinCores || null,
     });
   }
   return { frameworks: ok, failed };
@@ -441,6 +467,15 @@ export function buildScoreboard(report, options = {}) {
   const allScenarioIds = scenarios.map((s) => s.id);
   const headlineConnections = connections.filter((c) => c > 1);
 
+  let saturatedExcludedRuns = 0;
+  for (const byScenario of Object.values(cells)) {
+    for (const byConn of Object.values(byScenario)) {
+      for (const cell of Object.values(byConn)) {
+        saturatedExcludedRuns += cell?.saturatedExcludedRuns || 0;
+      }
+    }
+  }
+
   return {
     runId: report.runId,
     timestamp: report.timestamp,
@@ -448,6 +483,7 @@ export function buildScoreboard(report, options = {}) {
     publishable: Boolean(report.publishable),
     publishableReason: report.publishableReason ?? null,
     competitorTimeouts: report.competitorTimeouts ?? null,
+    saturatedExcludedRuns,
     git: report.git || { commit: null, dirty: null },
     tool: report.tool,
     system: report.system || {},

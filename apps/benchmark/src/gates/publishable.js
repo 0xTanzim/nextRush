@@ -44,28 +44,25 @@ function countSocketTimeoutsByRole(results) {
   return { targetOrBaseline, competitor, competitorIds };
 }
 
-function findClientCpuProblem(results) {
-  const unrecorded = [];
-  const saturated = [];
+function analyzeClientSaturation(results) {
+  let excludedRuns = 0;
+  const exhaustedCells = [];
   for (const [frameworkId, framework] of Object.entries(results)) {
     for (const [scenarioId, scenario] of Object.entries(framework.scenarios ?? {})) {
       for (const [connections, cell] of Object.entries(scenario.concurrencyResults ?? {})) {
-        for (const run of cell.runs ?? []) {
-          const where = `${frameworkId}/${scenarioId}@${connections}`;
+        const runs = cell.runs ?? [];
+        if (runs.length === 0) continue;
+        let usable = 0;
+        for (const run of runs) {
           const busyPct = run.clientCpu?.busyPct;
-          if (typeof busyPct !== 'number') unrecorded.push(where);
-          else if (busyPct > MAX_CLIENT_CPU_BUSY_PCT) saturated.push(`${where} (${busyPct}%)`);
+          if (typeof busyPct === 'number' && busyPct <= MAX_CLIENT_CPU_BUSY_PCT) usable++;
+          else excludedRuns++;
         }
+        if (usable === 0) exhaustedCells.push(`${frameworkId}/${scenarioId}@${connections}`);
       }
     }
   }
-  if (saturated.length > 0) {
-    return `client CPU exceeded ${MAX_CLIENT_CPU_BUSY_PCT}% of its pinned cores in ${saturated.length} run(s), e.g. ${saturated[0]} — the load generator may have been the bottleneck`;
-  }
-  if (unrecorded.length > 0) {
-    return `client CPU was not recorded for ${unrecorded.length} run(s) of a pinned client, e.g. ${unrecorded[0]} — saturation cannot be ruled out`;
-  }
-  return null;
+  return { excludedRuns, exhaustedCells };
 }
 
 function countMeasuredFrameworks(results) {
@@ -189,14 +186,21 @@ export function derivePublishable(config, results, options = {}) {
     );
   }
 
+  let saturatedExcludedRuns = 0;
   if (typeof config.clientPinCores === 'string' && config.clientPinCores !== '') {
-    const clientProblem = findClientCpuProblem(results);
-    if (clientProblem) return fail(clientProblem);
+    const analysis = analyzeClientSaturation(results);
+    if (analysis.exhaustedCells.length > 0) {
+      return fail(
+        `client CPU saturated every run of ${analysis.exhaustedCells[0]} — no unsaturated run remains for that cell (${analysis.excludedRuns} saturated/unrecorded run(s) excluded)`
+      );
+    }
+    saturatedExcludedRuns = analysis.excludedRuns;
   }
 
   return {
     publishable: true,
     reason: null,
+    ...(saturatedExcludedRuns > 0 ? { saturatedExcludedRuns } : {}),
     ...(timeouts.competitor > 0
       ? {
           competitorTimeouts: {
@@ -221,5 +225,6 @@ export function withRecomputedPublishable(report) {
     publishable: outcome.publishable,
     publishableReason: outcome.reason,
     ...(outcome.competitorTimeouts ? { competitorTimeouts: outcome.competitorTimeouts } : {}),
+    ...(outcome.saturatedExcludedRuns ? { saturatedExcludedRuns: outcome.saturatedExcludedRuns } : {}),
   };
 }

@@ -29,6 +29,8 @@ const STATIC_ROOT = fileURLToPath(new URL('../../../public', import.meta.url));
 
 const PORT = parseInt(process.env.PORT || '8080', 10);
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
+const HELLO_BODY = JSON.stringify(HELLO_WORLD);
+const HELLO_HEADERS = { ...JSON_HEADERS, 'Content-Length': Buffer.byteLength(HELLO_BODY) };
 
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
@@ -61,7 +63,11 @@ const server = createServer((req, res) => {
   const method = req.method;
 
   if (method === 'GET') {
-    if (url === '/') return void sendJson(res, 200, HELLO_WORLD);
+    if (url === '/') {
+      res.writeHead(200, HELLO_HEADERS);
+      res.end(HELLO_BODY);
+      return;
+    }
     if (url === '/json') return void sendJson(res, 200, JSON_USER);
     if (url === '/large-json') return void sendJson(res, 200, LARGE_JSON);
 

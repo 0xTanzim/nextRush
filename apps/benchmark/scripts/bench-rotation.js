@@ -1,5 +1,6 @@
 import { getScenario } from '../catalog/scenarios.js';
-import { aggregateLatency, computeStats, filterValidRuns } from '../src/core/stats.js';
+import { aggregateLatency, computeStats, filterValidRuns, partitionSaturatedRuns } from '../src/core/stats.js';
+import { MAX_CLIENT_CPU_BUSY_PCT } from '../src/measure/cpu-busy.js';
 import { MIN_SAMPLE_COVERAGE_PCT } from '../src/measure/metrics.js';
 import { log, logHeader, logStep } from '../src/core/logging.js';
 import { sleep } from '../src/core/time.js';
@@ -41,7 +42,7 @@ async function benchmarkFrameworkOnePass(tool, framework, opts) {
   );
 }
 
-export function mergePassResults(passResults, framework, frameworkId) {
+export function mergePassResults(passResults, framework, frameworkId, clientPinned = false) {
   const merged = { framework: framework.name, frameworkId, scenarios: {} };
   const first = passResults[0];
   if (!first || first.error) {
@@ -60,7 +61,12 @@ export function mergePassResults(passResults, framework, frameworkId) {
         .filter(Boolean);
 
       const { valid, anyInvalid, allInvalid } = filterValidRuns(scenario, runResults);
-      const measured = valid.length ? valid : runResults;
+      const { usable, saturatedExcluded, unrecordedExcluded } = partitionSaturatedRuns(
+        valid,
+        clientPinned,
+        MAX_CLIENT_CPU_BUSY_PCT
+      );
+      const measured = usable;
       const stats = computeStats(measured.map((r) => r.rps));
       const latency = aggregateLatency(measured);
 
@@ -70,7 +76,10 @@ export function mergePassResults(passResults, framework, frameworkId) {
         connections: Number(conn),
         warmup,
         runs: runResults,
-        validRuns: valid.length,
+        validRuns: usable.length,
+        saturatedExcludedRuns: saturatedExcluded,
+        unrecordedExcludedRuns: unrecordedExcluded,
+        allSaturated: usable.length === 0 && valid.length > 0,
         stats,
         latency,
         invalid: anyInvalid,
@@ -170,7 +179,12 @@ export async function runRotatedComparison(tool, frameworksById, frameworkIds, o
 
   const resultsByFramework = {};
   for (const id of frameworkIds) {
-    resultsByFramework[id] = mergePassResults(passesByFramework[id], frameworksById[id], id);
+    resultsByFramework[id] = mergePassResults(
+      passesByFramework[id],
+      frameworksById[id],
+      id,
+      Boolean(opts.clientPinCores)
+    );
   }
 
   if (opts.runId) cleanupWrkScripts(opts.runId);

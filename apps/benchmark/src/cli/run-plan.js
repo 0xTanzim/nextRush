@@ -24,7 +24,7 @@ import { parseRatesList } from '../measure/optional-passes.js';
 import { EXIT } from '../core/exit-codes.js';
 import { loadModelFor } from '../measure/load-model.js';
 import { DRIVER_REGISTRY, driverCapabilities, driverIds, selectDefaultDriverId } from '../drivers/index.js';
-import { allocateDisjointPins, hasTaskset, pinsSharePhysicalCore } from '../exec/system.js';
+import { allocateClientOnlyPin, allocateDisjointPins, hasTaskset, pinsSharePhysicalCore } from '../exec/system.js';
 
 export const PLAN_SCHEMA_VERSION = 'nextrush-benchmark-plan/v1';
 
@@ -32,13 +32,17 @@ export function driverInstalled(id) {
   return DRIVER_REGISTRY[id].isAvailable();
 }
 
-export function resolvePinning(args, { platform = process.platform } = {}) {
+export function resolvePinning(args, { platform = process.platform, env = process.env } = {}) {
   let pinCores = typeof args.pin === 'string' ? args.pin : null;
   let clientPinCores = typeof args['client-pin'] === 'string' ? args['client-pin'] : null;
   if (args['no-pin'] !== true && !pinCores && !clientPinCores && platform === 'linux' && hasTaskset()) {
-    const autoPins = allocateDisjointPins();
-    pinCores = autoPins.serverPin;
-    clientPinCores = autoPins.clientPin;
+    if (env.REMOTE_AGENT_URL) {
+      clientPinCores = allocateClientOnlyPin().clientPin;
+    } else {
+      const autoPins = allocateDisjointPins();
+      pinCores = autoPins.serverPin;
+      clientPinCores = autoPins.clientPin;
+    }
   }
   const sharesPhysicalCore = Boolean(pinCores && clientPinCores && pinsSharePhysicalCore(pinCores, clientPinCores));
   return { pinCores, clientPinCores, sharesPhysicalCore };

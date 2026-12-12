@@ -6,6 +6,7 @@ import { METRICS_INTERVAL_MS, PORT } from '../catalog/constants.js';
 import { FRAMEWORKS } from '../catalog/frameworks.js';
 import { runtimeOf } from '../src/exec/runtimes.js';
 import { startServer, stopServer } from '../src/exec/server.js';
+import { allocateServerOnlyPin } from '../src/exec/system.js';
 import { finalizeSessionMetrics } from '../src/measure/bench-exec.js';
 import { startMetricsSampling } from '../src/measure/metrics.js';
 import { readListenBacklog } from '../src/measure/parity.js';
@@ -88,16 +89,20 @@ const server = http.createServer(async (req, res) => {
       await stopActive();
 
       const port = Number.isInteger(body.port) ? body.port : PORT;
+      const pinCores =
+        typeof body.pinCores === 'string' && body.pinCores !== ''
+          ? body.pinCores
+          : allocateServerOnlyPin().serverPin;
       const handle = await startServer(fw.file, port, {
         traceGc: body.traceGc === true,
-        pinCores: body.pinCores ?? null,
+        pinCores,
         runtime,
         host: '0.0.0.0',
       });
       const backlog = readListenBacklog(port);
       const metrics = startMetricsSampling(handle.child.pid, METRICS_INTERVAL_MS);
       active = { frameworkId, handle, metrics };
-      return sendJson(res, 200, { ok: true, frameworkId, runtime, pid: handle.child.pid, port, backlog });
+      return sendJson(res, 200, { ok: true, frameworkId, runtime, pid: handle.child.pid, port, backlog, pinCores });
     }
 
     if (req.method === 'POST' && url === '/stop') {

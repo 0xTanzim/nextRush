@@ -40,17 +40,31 @@ function podium(scoreboard, scenario, singleRun) {
   const overhead = scoreboard.overhead[scenario.id][scoreboard.primaryConnection];
   const ratios = scoreboard.ratios[scenario.id][scoreboard.primaryConnection];
 
+  const hasP95 = ranked.some((entry) => entry.p95 && entry.p95 !== 'N/A');
+  const hasP999 = ranked.some((entry) => entry.p999 && entry.p999 !== 'N/A');
   return table(
-    ['Rank', 'Framework', 'RPS', 'CV%', 'p50', 'p95', 'p99', 'p99.9', scoreboard.baselineName ? `vs ${scoreboard.baselineName}` : 'vs baseline', 'Ratio', '95% CI'],
+    [
+      'Rank',
+      'Framework',
+      'RPS',
+      'CV%',
+      'p50',
+      ...(hasP95 ? ['p95'] : []),
+      'p99',
+      ...(hasP999 ? ['p99.9'] : []),
+      scoreboard.baselineName ? `vs ${scoreboard.baselineName}` : 'vs baseline',
+      'Ratio',
+      '95% CI',
+    ],
     ranked.map((entry) => [
       `${rankLabel(entry.rank, sharesRank(ranked, entry))}${entry.tiedWithNext ? ' ≈' : ''}`,
       entry.fwId === scoreboard.baselineId ? `${entry.name} *(baseline)*` : entry.name,
       rps(entry, singleRun),
       `${entry.cv}%`,
       entry.p50 || 'N/A',
-      entry.p95 || 'N/A',
+      ...(hasP95 ? [entry.p95 || 'N/A'] : []),
       entry.p99 || 'N/A',
-      entry.p999 || 'N/A',
+      ...(hasP999 ? [entry.p999 || 'N/A'] : []),
       delta(overhead[entry.fwId]),
       ratioText(ratios[entry.fwId]),
       intervalText(ratios[entry.fwId]),

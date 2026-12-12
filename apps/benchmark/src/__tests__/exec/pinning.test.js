@@ -5,8 +5,60 @@ import { test } from 'node:test';
 
 import { CODE_DIRS, ROOT_DIR } from '../../core/paths.js';
 import { wrapWithTaskset } from '../../exec/pinning.js';
+import { allocateClientOnlyPin, allocateServerOnlyPin } from '../../exec/system.js';
+import { resolvePinning } from '../../cli/run-plan.js';
 
 const linuxWithTaskset = { platform: 'linux', taskset: () => true, warn: () => {} };
+
+test('allocateServerOnlyPin reserves the first core group on multi-core topologies', () => {
+  const pins = allocateServerOnlyPin({ groups: [[0, 1], [2, 3], [4, 5]], logicalCpus: 6 });
+  assert.equal(pins.serverPin, '2,3,4,5');
+  assert.equal(pins.reservedPin, '0,1');
+  assert.equal(pins.physicalCores, 3);
+});
+
+test('allocateServerOnlyPin spans both physical cores on a 4-vCPU VM', () => {
+  const pins = allocateServerOnlyPin({ groups: [[0, 2], [1, 3]], logicalCpus: 4 });
+  assert.equal(pins.serverPin, '1-3');
+  assert.equal(pins.reservedPin, '0');
+});
+
+test('allocateServerOnlyPin falls back to logical CPUs without topology', () => {
+  assert.equal(allocateServerOnlyPin({ groups: [], logicalCpus: 4 }).serverPin, '1-3');
+  assert.equal(allocateServerOnlyPin({ groups: [[0]], logicalCpus: 1 }).serverPin, null);
+});
+
+test('allocateClientOnlyPin reserves CPU 0 and uses the rest', () => {
+  assert.deepEqual(allocateClientOnlyPin({ logicalCpus: 4 }), {
+    clientPin: '1-3',
+    reservedPin: '0',
+    logicalCpus: 4,
+  });
+  assert.equal(allocateClientOnlyPin({ logicalCpus: 2 }).clientPin, '1');
+  assert.equal(allocateClientOnlyPin({ logicalCpus: 1 }).clientPin, null);
+});
+
+test('resolvePinning in remote mode pins only the client side locally', () => {
+  const pins = resolvePinning({}, { env: { REMOTE_AGENT_URL: 'http://server:8081' } });
+  assert.equal(pins.pinCores, null);
+  assert.equal(pins.clientPinCores, allocateClientOnlyPin().clientPin);
+  assert.equal(pins.sharesPhysicalCore, false);
+});
+
+test('resolvePinning explicit pins win in remote mode', () => {
+  const pins = resolvePinning(
+    { pin: '2', 'client-pin': '0,1' },
+    { env: { REMOTE_AGENT_URL: 'http://server:8081' } }
+  );
+  assert.equal(pins.pinCores, '2');
+  assert.equal(pins.clientPinCores, '0,1');
+});
+
+test('resolvePinning honours no-pin in remote mode', () => {
+  const pins = resolvePinning({ 'no-pin': true }, { env: { REMOTE_AGENT_URL: 'http://server:8081' } });
+  assert.equal(pins.pinCores, null);
+  assert.equal(pins.clientPinCores, null);
+});
 
 test('wrapWithTaskset prefixes the command with taskset and the CPU list on Linux', () => {
   assert.deepEqual(wrapWithTaskset('wrk', ['-t2', 'http://x'], '1,2', linuxWithTaskset), {
