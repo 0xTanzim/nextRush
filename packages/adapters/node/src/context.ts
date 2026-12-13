@@ -805,7 +805,7 @@ export class NodeContext implements AdapterContext {
   }
 
   redirect(url: string, status: 301 | 302 | 303 | 307 | 308 = 302): void {
-    if (this._res.headersSent) return;
+    if (this._res.headersSent || this.responded) return;
     const rec = this._ensureRecord();
     rec.status = status;
     rec.set('Location', url);
