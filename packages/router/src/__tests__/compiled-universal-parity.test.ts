@@ -44,12 +44,22 @@ function stageMiddleware(): Middleware {
 function buildApp(
   router: Router,
   forceLegacy: boolean,
-  globals: { readonly pre: boolean; readonly post: boolean }
+  globals: { readonly pre: boolean; readonly post: boolean; readonly preResponder: boolean }
 ): Application {
   const app = createApp({ router });
   if (globals.pre) {
     app.use((ctx: Context, next?: () => Promise<void>) => {
       ctx.set('x-pre', '1');
+      return next !== undefined ? next() : Promise.resolve();
+    });
+  }
+  if (globals.preResponder) {
+    app.use((ctx: Context, next?: () => Promise<void>) => {
+      if (ctx.path === '/preonly') {
+        ctx.set('x-pre-responder', '1');
+        ctx.json({ pre: true });
+        return Promise.resolve();
+      }
       return next !== undefined ? next() : Promise.resolve();
     });
   }
@@ -63,6 +73,7 @@ function buildApp(
       await (next !== undefined ? next() : Promise.resolve());
       if (!ctx.responded) ctx.set('x-post-miss', '1');
       ctx.set('x-post', '1');
+      ctx.set('x-post-status', String(ctx.status));
     });
   }
   return app;
@@ -121,6 +132,7 @@ const tableArb = fc.record({
   specs: fc.array(routeSpecArb, { minLength: 1, maxLength: 4 }),
   preGlobal: fc.boolean(),
   postGlobal: fc.boolean(),
+  preResponder: fc.boolean(),
   mount: fc.boolean(),
   requestSeed: fc.integer({ min: 0, max: 1_000_000 }),
   requestMethod: fc.constantFrom(...METHODS),
@@ -165,7 +177,7 @@ describe('universal fetch compiled dispatch parity with legacy callback', () => 
           return router;
         };
 
-        const globals = { pre: table.preGlobal, post: table.postGlobal };
+        const globals = { pre: table.preGlobal, post: table.postGlobal, preResponder: table.preResponder };
         const compiledApp = buildApp(makeRouter(), false, globals);
         const legacyApp = buildApp(makeRouter(), true, globals);
 
@@ -178,6 +190,7 @@ describe('universal fetch compiled dispatch parity with legacy callback', () => 
         }
         probes.push({ method: table.requestMethod, path: '/nope/../x' });
         probes.push({ method: 'GET', path: '/missing' });
+        probes.push({ method: 'GET', path: '/preonly' });
 
         for (const probe of probes) {
           const url = `http://localhost${probe.path}`;
@@ -193,6 +206,12 @@ describe('universal fetch compiled dispatch parity with legacy callback', () => 
           expect(compiledRes.headers.get('x-post'), label).toBe(legacyRes.headers.get('x-post'));
           expect(compiledRes.headers.get('x-post-miss'), label).toBe(
             legacyRes.headers.get('x-post-miss')
+          );
+          expect(compiledRes.headers.get('x-post-status'), label).toBe(
+            legacyRes.headers.get('x-post-status')
+          );
+          expect(compiledRes.headers.get('x-pre-responder'), label).toBe(
+            legacyRes.headers.get('x-pre-responder')
           );
           if (probe.method !== 'HEAD') {
             expect(await compiledRes.text(), label).toBe(await legacyRes.text());

@@ -1,4 +1,5 @@
 import {
+  DISPATCH_SETTLED_SYNC,
   RESOLVED_PROMISE,
   RouteCaps,
   StageKind,
@@ -6,6 +7,7 @@ import {
   type CompiledAppIR,
   type CompiledRouteIR,
   type Context,
+  type DispatchMarkerCarrier,
   type Middleware,
   type Router,
   type StageIR,
@@ -143,7 +145,28 @@ export function compileApp(app: CompilableApplication): CompiledApp {
 
   const matcher = app.router?.compileMatcher?.(compiledRoutes) ?? null;
   const fallbackStages = [...preStages, ...postStages];
-  const fallbackExec = compileStageExecutor(fallbackStages, { warnDoubleResponse });
+  const missStage: StageIR = {
+    kind: StageKind.ONION,
+    name: 'route-miss',
+    fn: (ctx, next) => {
+      if (!ctx.responded) {
+        if (matcher?.isRejectedPath?.(ctx.path) === true) {
+          ctx.status = 400;
+          (ctx as { originalPath: string }).originalPath = ctx.path;
+          (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+          return RESOLVED_PROMISE;
+        }
+        if (ctx.status === 200) {
+          (ctx as { _routeMiss404?: boolean })._routeMiss404 = true;
+        }
+        ctx.status = 404;
+      }
+      return next !== undefined ? next() : RESOLVED_PROMISE;
+    },
+  };
+  const fallbackExec = compileStageExecutor([...preStages, missStage, ...postStages], {
+    warnDoubleResponse,
+  });
   const execute = app.compileRunnerCallback();
 
   const rawIr: CompiledAppIR = {

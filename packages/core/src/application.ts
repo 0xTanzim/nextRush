@@ -13,13 +13,7 @@ import type {
   UniversalFetchHandler,
 } from '@nextrush/types';
 import { NextRushError } from '@nextrush/errors';
-import {
-  DISPATCH_SETTLED_SYNC,
-  INSPECT_PROVIDER,
-  RESOLVED_PROMISE,
-  SECURITY_AUDIT,
-  type DispatchMarkerCarrier,
-} from '@nextrush/types';
+import { INSPECT_PROVIDER, RESOLVED_PROMISE, SECURITY_AUDIT } from '@nextrush/types';
 import { compileApp, type CompilableApplication } from './compiler/compile-app';
 import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
@@ -608,16 +602,6 @@ export class Application {
           throw err;
         }
       }
-      if (matcher.isRejectedPath?.(rawPath) === true) {
-        ctx.status = 400;
-        (ctx as { originalPath: string }).originalPath = rawPath;
-        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
-        return RESOLVED_PROMISE;
-      }
-      if (ctx.status === 200) {
-        (ctx as { _routeMiss404?: boolean })._routeMiss404 = true;
-      }
-      ctx.status = 404;
       return compiled.executeFallback(ctx);
     };
   }
