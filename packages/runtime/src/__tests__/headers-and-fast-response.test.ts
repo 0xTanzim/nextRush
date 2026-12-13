@@ -295,4 +295,47 @@ describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
       Response.prototype.clone = originalClone;
     }
   });
+
+  it('lazy proxy record: invalid names miss consistently and freeze preserves invariants', () => {
+    const store = new Map([
+      ['x-a', '1'],
+      ['content-type', 'application/json'],
+    ]);
+    const validate = (name: string): void => {
+      if (!/^[!#$%&'*+\-.^_`|~0-9a-z]+$/.test(name)) {
+        throw new TypeError(`Invalid header name: ${name}`);
+      }
+    };
+    const fakeHeaders = {
+      get(name: string) {
+        validate(name);
+        return store.get(name.toLowerCase()) ?? null;
+      },
+      has(name: string) {
+        validate(name);
+        return store.has(name.toLowerCase());
+      },
+      getSetCookie: () => [],
+      toJSON: () => Object.fromEntries(store),
+    } as unknown as Headers;
+
+    const rec = headersToRecord(fakeHeaders);
+    expect(rec['x bad']).toBeUndefined();
+    expect(rec['']).toBeUndefined();
+    expect('x bad' in rec).toBe(false);
+    expect('' in rec).toBe(false);
+    expect(rec['x-a']).toBe('1');
+
+    Object.defineProperty(rec, 'x-a', { value: 'overridden' });
+    expect(rec['x-a']).toBe('overridden');
+
+    const frozen = headersToRecord(fakeHeaders);
+    expect(() => Object.freeze(frozen)).not.toThrow();
+    expect(frozen['x-a']).toBe('1');
+    expect(Object.keys(frozen).sort()).toEqual(['content-type', 'x-a']);
+    expect(Object.getOwnPropertySymbols({ ...frozen })).toEqual([]);
+    expect(() => {
+      (frozen as Record<string, string>)['x-a'] = 'nope';
+    }).toThrow();
+  });
 });
