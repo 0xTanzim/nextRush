@@ -38,6 +38,8 @@ export type StageKindValue = (typeof StageKind)[keyof typeof StageKind];
 
 export const STAGE_KIND: unique symbol = Symbol.for('nextrush.stageKind');
 
+export const ROUTE_PATH_RESTORE_KEY: unique symbol = Symbol.for('nr.routePathRestore');
+
 export type ParamConstraintKind = 'int' | 'uuid' | 'slug' | 'alpha' | 'alnum' | 'enum';
 
 export interface ParamConstraintIR {

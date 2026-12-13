@@ -185,6 +185,87 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
     expect(await errRes.text()).toBe('err:/api/v1/items/99');
   });
 
+  it('excludes overlapping param families when a constrained sibling exists', () => {
+    const constrained = makeRoute({
+      pattern: '/users/:id<int>',
+      params: [{ name: 'id', segmentIndex: 2, constraint: { kind: 'int', raw: 'int' } }],
+    });
+    const plain = makeRoute({
+      id: 2,
+      pattern: '/users/:raw',
+      params: [{ name: 'raw', segmentIndex: 2 }],
+    });
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [constrained, plain],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        modelHash: 'deadbeef',
+      },
+      matcher: null,
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+    const table = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new NativeTestContext(req),
+      onError: async () => new Response('err', { status: 500 }),
+      fallbackFetch: async () => new Response('fallback', { status: 200 }),
+    });
+    expect(table).toBeUndefined();
+  });
+
+  it('routes async settlement failures through onError', async () => {
+    const failingHandler = async () => ({ value: BigInt(1) });
+    const route = makeRoute({
+      pattern: '/bigint',
+      params: [],
+      stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: failingHandler as never }],
+      handler: failingHandler as never,
+    });
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [route],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        modelHash: 'deadbeef',
+      },
+      matcher: null,
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+    let onErrorCalls = 0;
+    const table = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new NativeTestContext(req),
+      onError: async () => {
+        onErrorCalls++;
+        return new Response('handled', { status: 500 });
+      },
+      timeout: 0,
+    });
+    const handler = table?.['/bigint']?.['GET'];
+    expect(handler).toBeDefined();
+    const res = await handler!(new Request('http://localhost/bigint'));
+    expect(res.status).toBe(500);
+    expect(await res.text()).toBe('handled');
+    expect(onErrorCalls).toBe(1);
+  });
+
   it('enforces the effective timeout on async lowered routes with a 504', async () => {
     const route = makeRoute({ pattern: '/slow/:id', params: [{ name: 'id', segmentIndex: 2 }] });
     const compiled: CompiledApp = {

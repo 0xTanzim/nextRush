@@ -1,5 +1,6 @@
 import {
   RESOLVED_PROMISE,
+  ROUTE_PATH_RESTORE_KEY,
   settleHandlerReturn,
   type CompiledApp,
   type CompiledRouteIR,
@@ -149,8 +150,8 @@ function finishNativeAsync(
   options: NativeRouteTableOptions,
   usesExecuteRoute: boolean
 ): Promise<Response> {
-  return Promise.resolve(res as PromiseLike<unknown>).then(
-    (val) => {
+  return Promise.resolve(res as PromiseLike<unknown>)
+    .then((val) => {
       if (!usesExecuteRoute && !ctx.responded && val !== undefined) {
         const settled = settleHandlerReturn(ctx, val);
         if (settled !== undefined) {
@@ -162,12 +163,11 @@ function finishNativeAsync(
       }
       if (outerPath !== undefined) (ctx as { path: string }).path = outerPath;
       return finalizeNativeResponse(ctx);
-    },
-    (err: unknown) => {
+    })
+    .catch((err: unknown) => {
       if (outerPath !== undefined) (ctx as { path: string }).path = outerPath;
       return options.onError(err, ctx);
-    }
-  );
+    });
 }
 
 export function createNativeRouteHandler(
@@ -199,6 +199,13 @@ export function createNativeRouteHandler(
     let outerPath: string | undefined;
     if (hasMount) {
       outerPath = stripMountPrefix(ctx, mountPrefix);
+      if (outerPath !== undefined) {
+        const restoredPath = outerPath;
+        (ctx as unknown as Record<symbol, (() => void) | undefined>)[ROUTE_PATH_RESTORE_KEY] =
+          (): void => {
+            (ctx as { path: string }).path = restoredPath;
+          };
+      }
     }
 
     try {
@@ -246,9 +253,20 @@ export function buildNativeRouteTable(
     if (route.method === 'HEAD' && !route.autoHead) explicitHeadPatterns.add(route.pattern);
   }
   const routesTable = Object.create(null) as Record<string, Record<string, NativeRouteHandlerFn>>;
+  const shapeOf = (pattern: string): string =>
+    pattern
+      .split('/')
+      .map((seg) => (seg.startsWith(':') ? ':' : seg))
+      .join('/');
+  const familySizes = new Map<string, number>();
+  for (const route of compiled.ir.routes) {
+    const key = `${route.method} ${shapeOf(route.pattern)}`;
+    familySizes.set(key, (familySizes.get(key) ?? 0) + 1);
+  }
   let loweredCount = 0;
   for (const route of compiled.ir.routes) {
     if (!isNativeRouteEligible(route)) continue;
+    if ((familySizes.get(`${route.method} ${shapeOf(route.pattern)}`) ?? 0) > 1) continue;
     if (route.params.length > 0 && options.fallbackFetch === undefined) continue;
     if (route.method === 'GET' && explicitHeadPatterns.has(route.pattern)) continue;
     (routesTable[route.pattern] ??= Object.create(null) as Record<string, NativeRouteHandlerFn>)[

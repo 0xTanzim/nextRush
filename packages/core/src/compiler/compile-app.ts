@@ -1,5 +1,6 @@
 import {
   RESOLVED_PROMISE,
+  ROUTE_PATH_RESTORE_KEY,
   RouteCaps,
   StageKind,
   type CompiledApp,
@@ -166,7 +167,10 @@ export function compileApp(app: CompilableApplication): CompiledApp {
   const attachError = (pending: Promise<void>, ctx: Context): Promise<void> => {
     if (pending === RESOLVED_PROMISE) return pending;
     if (app.options.fetch?.onError && app._errorHandler === null) return pending;
-    return pending.then(undefined, (err: unknown) => handleApplicationError(app, err, ctx));
+    return pending.then(undefined, (err: unknown) => {
+      (ctx as unknown as Record<symbol, (() => void) | undefined>)[ROUTE_PATH_RESTORE_KEY]?.();
+      return handleApplicationError(app, err, ctx);
+    });
   };
 
   return {
