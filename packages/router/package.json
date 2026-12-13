@@ -35,6 +35,7 @@
   },
   "devDependencies": {
     "@nextrush/core": "workspace:*",
+    "fast-check": "catalog:testing",
     "tsdown": "catalog:tooling"
   },
   "peerDependencies": {

@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { settleHandlerReturn } from '../settle';
 import type { Context } from '../context';
@@ -8,7 +9,7 @@ class FakeCtx {
   jsonCalls: unknown[] = [];
   sendCalls: unknown[] = [];
   setCalls: Array<[string, unknown]> = [];
-  adoptResult: boolean | undefined = undefined;
+  adoptResult = false;
   json(value: unknown): void {
     this.jsonCalls.push(value);
     this.responded = true;
@@ -21,7 +22,7 @@ class FakeCtx {
     this.setCalls.push([key, value]);
   }
   _adoptWebResponse(_res: Response): boolean {
-    return this.adoptResult === true;
+    return this.adoptResult;
   }
 }
 
@@ -29,130 +30,134 @@ function asCtx(fake: FakeCtx): Context {
   return fake as unknown as Context;
 }
 
-describe('settleHandlerReturn', () => {
-  it('is a no-op for undefined values and already-responded contexts', () => {
-    const fake = new FakeCtx();
-    settleHandlerReturn(asCtx(fake), undefined);
-    expect(fake.jsonCalls).toEqual([]);
-    expect(fake.sendCalls).toEqual([]);
+class ArbitraryThing {
+  constructor(readonly v: number) {}
+}
 
-    fake.responded = true;
-    settleHandlerReturn(asCtx(fake), { a: 1 });
-    expect(fake.jsonCalls).toEqual([]);
+const jsonValues: fc.Arbitrary<unknown> = fc.oneof(
+  fc.constant(null),
+  fc.array(fc.integer(), { maxLength: 8 }),
+  fc.record({ a: fc.integer(), b: fc.string({ maxLength: 8 }) }, { maxLength: 3 }),
+  fc.integer().map((v) => new ArbitraryThing(v)),
+  fc.integer().map((n) => (() => n) as unknown)
+);
+
+const sendValues: fc.Arbitrary<{ value: unknown; expected: unknown }> = fc.oneof(
+  fc.string({ maxLength: 16 }).map((s) => ({ value: s as unknown, expected: s as unknown })),
+  fc.uint8Array({ minLength: 0, maxLength: 16 }).map((b) => ({ value: b as unknown, expected: b as unknown })),
+  fc.integer().map((n) => ({ value: n as unknown, expected: String(n) })),
+  fc.boolean().map((b) => ({ value: b as unknown, expected: String(b) })),
+  fc.bigInt().map((b) => ({ value: b as unknown, expected: String(b) })),
+  fc.constant(Symbol('s')).map((s) => ({ value: s as unknown, expected: String(s) })),
+  fc
+    .uint8Array({ minLength: 0, maxLength: 8 })
+    .map((b) => ({ value: b.buffer as unknown, expected: b.buffer as unknown }))
+);
+
+describe('settleHandlerReturn — property oracle', () => {
+  it('routes arbitrary JSON-kind values to ctx.json with identity preserved', () => {
+    fc.assert(
+      fc.property(jsonValues, (value) => {
+        const fake = new FakeCtx();
+        settleHandlerReturn(asCtx(fake), value);
+        expect(fake.jsonCalls).toHaveLength(1);
+        expect(fake.jsonCalls[0]).toBe(value);
+        expect(fake.sendCalls).toEqual([]);
+      }),
+      { numRuns: 300 }
+    );
   });
 
-  it('answers null as JSON null', () => {
-    const fake = new FakeCtx();
-    settleHandlerReturn(asCtx(fake), null);
-    expect(fake.jsonCalls).toEqual([null]);
+  it('routes arbitrary send-kind values to ctx.send with the oracle conversion', () => {
+    fc.assert(
+      fc.property(sendValues, ({ value, expected }) => {
+        const fake = new FakeCtx();
+        settleHandlerReturn(asCtx(fake), value);
+        expect(fake.sendCalls).toHaveLength(1);
+        expect(fake.sendCalls[0]).toBe(expected);
+        expect(fake.jsonCalls).toEqual([]);
+      }),
+      { numRuns: 300 }
+    );
   });
 
-  it('answers plain objects and arrays as JSON with the same reference', () => {
-    const fake = new FakeCtx();
-    const obj = { a: 1 };
-    settleHandlerReturn(asCtx(fake), obj);
-    expect(fake.jsonCalls[0]).toBe(obj);
+  it('is a no-op for undefined on a fresh context and for arbitrary values on a responded context', () => {
+    const fresh = new FakeCtx();
+    settleHandlerReturn(asCtx(fresh), undefined);
+    expect(fresh.jsonCalls).toEqual([]);
+    expect(fresh.sendCalls).toEqual([]);
 
-    const fake2 = new FakeCtx();
-    const arr = [1, 2];
-    settleHandlerReturn(asCtx(fake2), arr);
-    expect(fake2.jsonCalls[0]).toBe(arr);
+    fc.assert(
+      fc.property(fc.oneof(jsonValues, sendValues.map((s) => s.value), fc.constant(undefined)), (value) => {
+        const done = new FakeCtx();
+        done.responded = true;
+        settleHandlerReturn(asCtx(done), value);
+        expect(done.jsonCalls).toEqual([]);
+        expect(done.sendCalls).toEqual([]);
+      }),
+      { numRuns: 200 }
+    );
   });
 
-  it('answers class instances and pipe-bearing objects as JSON', () => {
-    class Thing {
-      x = 1;
-    }
-    const fake = new FakeCtx();
-    const thing = new Thing();
-    settleHandlerReturn(asCtx(fake), thing);
-    expect(fake.jsonCalls[0]).toBe(thing);
-
-    const fake2 = new FakeCtx();
-    const pipeable = { pipe: () => undefined };
-    settleHandlerReturn(asCtx(fake2), pipeable);
-    expect(fake2.jsonCalls[0]).toBe(pipeable);
+  it('adopts arbitrary Responses: slow-adopt copies status, headers, cookies, and body bytes', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom(200, 201, 202, 301, 400, 404, 418, 500),
+        fc.string({ maxLength: 24 }),
+        fc.boolean(),
+        async (status, bodyText, adopt) => {
+          const fake = new FakeCtx();
+          fake.adoptResult = adopt;
+          const res = new Response(bodyText.length === 0 ? null : bodyText, {
+            status,
+            headers: { 'x-prop': 'yes', 'set-cookie': 'a=1; Path=/' },
+          });
+          const effective = res.status;
+          await settleHandlerReturn(asCtx(fake), res);
+          if (adopt) {
+            expect(fake.jsonCalls).toEqual([]);
+            expect(fake.sendCalls).toEqual([]);
+            return;
+          }
+          expect(fake.status).toBe(effective);
+          expect(fake.setCalls).toContainEqual(['x-prop', 'yes']);
+          expect(fake.setCalls).toContainEqual(['set-cookie', ['a=1; Path=/']]);
+          if (bodyText.length === 0) {
+            expect(fake.sendCalls).toEqual([null]);
+          } else {
+            expect(fake.sendCalls).toHaveLength(1);
+            expect(new TextDecoder().decode(fake.sendCalls[0] as Uint8Array)).toBe(bodyText);
+          }
+        }
+      ),
+      { numRuns: 200 }
+    );
   });
 
-  it('adopts responses through _adoptWebResponse when available', () => {
-    const fake = new FakeCtx();
-    fake.adoptResult = true;
-    const res = new Response('hello', { status: 201 });
-    settleHandlerReturn(asCtx(fake), res);
-    expect(fake.jsonCalls).toEqual([]);
-    expect(fake.sendCalls).toEqual([]);
-  });
+  it('sends streams and node-readable lookalikes as-is', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 255 }), (byte) => {
+        const fake = new FakeCtx();
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array([byte]));
+            controller.close();
+          },
+        });
+        settleHandlerReturn(asCtx(fake), stream);
+        expect(fake.sendCalls[0]).toBe(stream);
 
-  it('copies status, headers, cookies, and body for slow-adopt responses', async () => {
-    const fake = new FakeCtx();
-    const res = new Response('hello', {
-      status: 202,
-      headers: { 'x-a': '1', 'set-cookie': 'a=1; Path=/' },
-    });
-    await settleHandlerReturn(asCtx(fake), res);
-    expect(fake.status).toBe(202);
-    expect(fake.setCalls).toContainEqual(['x-a', '1']);
-    expect(fake.setCalls).toContainEqual(['set-cookie', ['a=1; Path=/']]);
-    expect(fake.sendCalls).toHaveLength(1);
-    expect(new TextDecoder().decode(fake.sendCalls[0] as Uint8Array)).toBe('hello');
-  });
-
-  it('sends null for bodyless adopted responses', () => {
-    const fake = new FakeCtx();
-    const res = new Response(null, { status: 204 });
-    settleHandlerReturn(asCtx(fake), res);
-    expect(fake.status).toBe(204);
-    expect(fake.sendCalls).toEqual([null]);
-  });
-
-  it('sends binary, array buffers, streams, and node readables as-is', () => {
-    const bytes = new Uint8Array([1, 2, 3]);
-    const fake = new FakeCtx();
-    settleHandlerReturn(asCtx(fake), bytes);
-    expect(fake.sendCalls[0]).toBe(bytes);
-
-    const fake2 = new FakeCtx();
-    const buf = new ArrayBuffer(4);
-    settleHandlerReturn(asCtx(fake2), buf);
-    expect(fake2.sendCalls[0]).toBe(buf);
-
-    const fake3 = new FakeCtx();
-    const stream = new ReadableStream({ start() {} });
-    settleHandlerReturn(asCtx(fake3), stream);
-    expect(fake3.sendCalls[0]).toBe(stream);
-
-    const fake4 = new FakeCtx();
-    const nodeReadable = {
-      pipe: () => undefined,
-      [Symbol.asyncIterator]: async function* () {
-        yield new Uint8Array([9]);
-      },
-    };
-    settleHandlerReturn(asCtx(fake4), nodeReadable);
-    expect(fake4.sendCalls[0]).toBe(nodeReadable);
-  });
-
-  it('sends strings directly and primitives via String conversion', () => {
-    const fake = new FakeCtx();
-    settleHandlerReturn(asCtx(fake), 'text');
-    expect(fake.sendCalls).toEqual(['text']);
-
-    for (const [value, expected] of [
-      [42, '42'],
-      [true, 'true'],
-      [10n, '10'],
-      [Symbol('s'), 'Symbol(s)'],
-    ] as const) {
-      const fresh = new FakeCtx();
-      settleHandlerReturn(asCtx(fresh), value);
-      expect(fresh.sendCalls).toEqual([expected]);
-    }
-  });
-
-  it('answers functions as JSON fallthrough', () => {
-    const fake = new FakeCtx();
-    const fn = () => 1;
-    settleHandlerReturn(asCtx(fake), fn);
-    expect(fake.jsonCalls[0]).toBe(fn);
+        const fake2 = new FakeCtx();
+        const nodeReadable = {
+          pipe: () => undefined,
+          [Symbol.asyncIterator]: async function* () {
+            yield new Uint8Array([byte]);
+          },
+        };
+        settleHandlerReturn(asCtx(fake2), nodeReadable);
+        expect(fake2.sendCalls[0]).toBe(nodeReadable);
+      }),
+      { numRuns: 50 }
+    );
   });
 });

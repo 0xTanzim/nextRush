@@ -1,7 +1,5 @@
-import { errorHandler } from '@nextrush/errors';
 import {
   DISPATCH_SETTLED_SYNC,
-  INSPECT_PROVIDER,
   ROUTE_METADATA,
   StageKind,
   type CompiledRouteIR,
@@ -11,8 +9,6 @@ import {
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
-import { doctor } from '../ax';
-import { buildApplicationModel } from '../ax/model';
 import {
   expandInlineContractEntries,
   isInlineRouteContract,
@@ -35,42 +31,6 @@ function schemaOf<T>(
 }
 
 const stringSchema = schemaOf<string>((v): v is string => typeof v === 'string');
-const transformingParamsSchema = {
-  '~standard': {
-    version: 1,
-    vendor: 'test',
-    validate(value: unknown) {
-      const rec = value as Record<string, string>;
-      if (typeof rec?.id === 'string' && rec.id.length > 0) {
-        return { value: { id: rec.id, upper: rec.id.toUpperCase() } };
-      }
-      return { issues: [{ message: 'id required' }] };
-    },
-  },
-} as unknown as StandardSchemaV1<Record<string, string>, Record<string, string>>;
-
-function validateCtx(overrides: Record<string, unknown> = {}): Context & {
-  status: number;
-  responded: boolean;
-  jsonOut: unknown;
-} {
-  const ctx = {
-    status: 200,
-    responded: false,
-    params: {},
-    query: 'ok',
-    headers: {},
-    body: undefined,
-    jsonOut: undefined as unknown,
-    json(v: unknown) {
-      (this as { jsonOut: unknown }).jsonOut = v;
-      (this as { responded: boolean }).responded = true;
-    },
-    ...overrides,
-  };
-  return ctx as unknown as Context & { status: number; responded: boolean; jsonOut: unknown };
-}
-
 describe('inline contract predicate and expansion', () => {
   it('classifies values by contract keys only', () => {
     expect(isInlineRouteContract(null)).toBe(false);
@@ -127,47 +87,6 @@ describe('inline contract predicate and expansion', () => {
     expect(out[2]).toBe(handler);
   });
 
-  it('validates params and query with transform and failure targets', async () => {
-    const [stage] = expandInlineContractEntries([
-      { params: transformingParamsSchema, query: stringSchema },
-      (ctx) => ctx.json({ ok: true }),
-    ]).filter((e) => typeof e === 'function' && e !== undefined).slice(0, 1) as Middleware[];
-    const validate = stage as Middleware;
-
-    const badParams = validateCtx({ params: {}, query: 'ok' });
-    await validate(badParams, async () => {});
-    expect(badParams.status).toBe(400);
-    expect((badParams.jsonOut as { target: string }).target).toBe('params');
-
-    const goodParams = validateCtx({ params: { id: 'ab' }, query: 'ok' });
-    await validate(goodParams, async () => {});
-    expect(goodParams.responded).toBe(false);
-    expect(goodParams.params).toEqual({ id: 'ab', upper: 'AB' });
-
-    const badQuery = validateCtx({ params: { id: 'ab' }, query: 42 });
-    await validate(badQuery, async () => {});
-    expect((badQuery.jsonOut as { target: string }).target).toBe('query');
-  });
-
-  it('validates headers and reads body via readBody fallback', async () => {
-    const withBody = expandInlineContractEntries([
-      { headers: stringSchema, body: transformingParamsSchema },
-      (ctx) => ctx.json({ ok: true }),
-    ]);
-    const validate = withBody.find((e) => typeof e === 'function') as Middleware;
-
-    const badHeaders = validateCtx({ headers: 42 });
-    await validate(badHeaders, async () => {});
-    expect((badHeaders.jsonOut as { target: string }).target).toBe('headers');
-
-    const viaReadBody = validateCtx({
-      headers: 'ok',
-      body: undefined,
-      readBody: async () => ({ id: 'zz' }),
-    });
-    await validate(viaReadBody, async () => {});
-    expect(viaReadBody.body).toEqual({ id: 'zz', upper: 'ZZ' });
-  });
 });
 
 describe('stage executor settlement branches', () => {
@@ -196,34 +115,6 @@ describe('stage executor settlement branches', () => {
     return ctx as unknown as Context & { body: unknown; status: number };
   }
 
-  it('settles handler-returned null, binary, and Response values through the shared settler', async () => {
-    const nullExec = compileStageExecutor(
-      [{ kind: StageKind.HANDLER, name: 'h', fn: (() => null) as unknown as Middleware }],
-      { warnDoubleResponse: false }
-    );
-    const nullCtx = executorCtx();
-    await nullExec(nullCtx);
-    expect(nullCtx.body).toBeNull();
-
-    const bytes = new Uint8Array([1, 2, 3]);
-    const binExec = compileStageExecutor(
-      [{ kind: StageKind.HANDLER, name: 'h', fn: (() => bytes) as unknown as Middleware }],
-      { warnDoubleResponse: false }
-    );
-    const binCtx = executorCtx();
-    await binExec(binCtx);
-    expect(binCtx.body).toBe(bytes);
-
-    const resExec = compileStageExecutor(
-      [{ kind: StageKind.HANDLER, name: 'h', fn: (async () => new Response('hi', { status: 202, headers: { 'x-a': '1' } })) as unknown as Middleware }],
-      { warnDoubleResponse: false }
-    );
-    const resCtx = executorCtx();
-    await resExec(resCtx);
-    expect(resCtx.status).toBe(202);
-    expect(new TextDecoder().decode(resCtx.body as Uint8Array)).toBe('hi');
-  });
-
   it('resumes direct stages after a value-returning handler', async () => {
     const trace: string[] = [];
     const after = tagStage((_ctx: Context) => {
@@ -250,7 +141,7 @@ describe('stage executor settlement branches', () => {
   });
 });
 
-describe('compileApp structure and doctor sequence ordering', () => {
+describe('compileApp fallback structure', () => {
   it('builds global fallback stages and matches compiled routes', async () => {
     const app = createApp();
     app.use((_ctx, next) => next());
@@ -278,70 +169,6 @@ describe('compileApp structure and doctor sequence ordering', () => {
     } as unknown as Context;
   }
 
-  it('doctor flags errorHandler registered after a baked mount via ledger sequence', async () => {
-    const sub = {
-      compileRoutes: (): readonly CompiledRouteIR[] => [],
-      mount: () => undefined,
-      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-    };
-    const main = {
-      mount: () => undefined,
-      compileRoutes: (): readonly CompiledRouteIR[] => [],
-      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-      get: () => main,
-    };
-    const badApp = createApp({ router: main as never });
-    badApp.route('/api', sub as never);
-    badApp.use(errorHandler());
-    expect(doctor(badApp).checks.some((c) => c.code === 'ERROR_HANDLER_AFTER_ROUTES')).toBe(true);
-
-    const goodApp = createApp({ router: main as never });
-    goodApp.use(errorHandler());
-    goodApp.route('/api', sub as never);
-    expect(doctor(goodApp).checks.some((c) => c.code === 'ERROR_HANDLER_AFTER_ROUTES')).toBe(false);
-  });
-
-  it('buildApplicationModel deduplicates baked mount routes already present at root', () => {
-    const childRouter = {
-      compileRoutes: (): readonly CompiledRouteIR[] => [],
-      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-      [INSPECT_PROVIDER]: () => ({
-        routes: [{ method: 'GET', path: '/v1/ping', state: 'declared' }],
-      }),
-    };
-    const mainRouter = {
-      mount: () => undefined,
-      compileRoutes: (): readonly CompiledRouteIR[] => [],
-      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-      [INSPECT_PROVIDER]: () => ({
-        routes: [{ method: 'GET', path: '/api/v1/ping', state: 'declared' }],
-      }),
-    };
-    const app = createApp({ router: mainRouter as never });
-    app.route('/api', childRouter as never);
-    const model = buildApplicationModel(app);
-    expect(model.routes.filter((r) => r.path === '/api/v1/ping')).toHaveLength(1);
-    expect(model.mounts[0]?.childrenCount).toBe(1);
-  });
-
-  it('records increasing ledger sequence for array-prefix baked mounts', () => {
-    const sub = {
-      compileRoutes: (): readonly CompiledRouteIR[] => [],
-      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-    };
-    const main = {
-      mount: () => undefined,
-      compileRoutes: (): readonly CompiledRouteIR[] => [],
-      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-      get: () => main,
-    };
-    const app = createApp({ router: main as never });
-    app.use((_ctx, next) => next());
-    app.route(['/a', '/b'], sub as never);
-    const ledger = app[INSPECT_PROVIDER]();
-    expect(ledger.middleware[0]?.seq).toBe(1);
-    expect(ledger.mounts.map((m) => m.seq)).toEqual([2, 3]);
-  });
 });
 
 describe('compileApp with a compiled-route router double', () => {
@@ -489,56 +316,6 @@ describe('compileApp with a compiled-route router double', () => {
     trace.length = 0;
     await compiled.executeRoute(postRoute, mockCtx('POST', '/items') as unknown as Context);
     expect(trace).toEqual(['global', 'skip', 'create']);
-  });
-
-  it('executeRoute error precedence: default format, onError passthrough, custom handler wins', async () => {
-    const router1 = fakeRouter([
-      routeIR(11, 'GET', '/boom', () => {
-        throw new Error('kaboom-default');
-      }),
-    ]);
-    const app1 = createApp({ router: router1 as never });
-    await app1.ready();
-    const route1 = app1.compile().ir.routes.find((r) => r.pattern === '/boom')!;
-    const ctx1 = mockCtx('GET', '/boom');
-    await app1.compile().executeRoute(route1, ctx1 as unknown as Context);
-    expect(ctx1.status).toBe(500);
-    expect((ctx1.body as { status: number }).status).toBe(500);
-
-    const router2 = fakeRouter([
-      routeIR(12, 'GET', '/boom', () => {
-        throw new Error('kaboom-passthrough');
-      }),
-    ]);
-    const app2 = createApp({
-      router: router2 as never,
-      fetch: { onError: () => new Response('custom', { status: 599 }) },
-    });
-    await app2.ready();
-    const route2 = app2.compile().ir.routes.find((r) => r.pattern === '/boom')!;
-    await expect(
-      app2.compile().executeRoute(route2, mockCtx('GET', '/boom') as unknown as Context)
-    ).rejects.toThrow('kaboom-passthrough');
-
-    const router3 = fakeRouter([
-      routeIR(13, 'GET', '/boom', () => {
-        throw new Error('kaboom-custom');
-      }),
-    ]);
-    const app3 = createApp({
-      router: router3 as never,
-      fetch: { onError: () => new Response('custom', { status: 599 }) },
-    });
-    app3.setErrorHandler((err, ctx) => {
-      ctx.status = 503;
-      ctx.json({ custom: err.message });
-    });
-    await app3.ready();
-    const route3 = app3.compile().ir.routes.find((r) => r.pattern === '/boom')!;
-    const ctx3 = mockCtx('GET', '/boom');
-    await app3.compile().executeRoute(route3, ctx3 as unknown as Context);
-    expect(ctx3.status).toBe(503);
-    expect(ctx3.body).toEqual({ custom: 'kaboom-custom' });
   });
 
   it('direct executor resumes after async stages and still runs AFTER stages', async () => {

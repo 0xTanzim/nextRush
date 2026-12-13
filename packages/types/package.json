@@ -54,6 +54,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:node",
+    "fast-check": "catalog:testing",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   },
