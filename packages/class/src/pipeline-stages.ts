@@ -301,17 +301,17 @@ export function composeInterceptors(
 
   const entries = compiledInterceptors.slice();
   return (ctx, slots) => {
-    let idx = 0;
-    const step = (): unknown => {
-      if (idx >= icLen) {
+    const stepAt = (index: number): unknown => {
+      if (index >= icLen) {
         return needsSlotArray ? runAction(ctx, slots) : runAction(ctx);
       }
-      const entry = entries[idx++]!;
-      if (entry.needsSlots) return entry.fn(ctx, step, slots);
-      if (entry.singleton) return entry.singleton.intercept(ctx, step);
-      return entry.fn(ctx, step);
+      const entry = entries[index]!;
+      const next = (): unknown => stepAt(index + 1);
+      if (entry.needsSlots) return entry.fn(ctx, next, slots);
+      if (entry.singleton) return entry.singleton.intercept(ctx, next);
+      return entry.fn(ctx, next);
     };
-    return step();
+    return stepAt(0);
   };
 }
 

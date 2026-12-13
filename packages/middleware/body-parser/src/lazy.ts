@@ -10,23 +10,21 @@ export function installLazyReader(ctx: BodyParserContext, read: BodyReadFn): voi
 
   let promise: Promise<unknown> | undefined;
   let settled = false;
-  let value: unknown;
   let failure: unknown;
   let failed = false;
 
   const reader: DeferredBodyReader = {
     read<T = unknown>(): Promise<T> {
+      if (settled) return Promise.resolve(ctx.body) as Promise<T>;
       if (ctx.body !== undefined) {
         return Promise.resolve(ctx.body) as Promise<T>;
       }
-      if (settled) return Promise.resolve(value) as Promise<T>;
       if (failed) return Promise.reject(failure);
       if (promise !== undefined) return promise as Promise<T>;
 
       const pending = read().then(
         (result) => {
           settled = true;
-          value = result;
           if (ctx.body === undefined) {
             ctx.body = result;
           }
