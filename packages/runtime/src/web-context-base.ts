@@ -241,7 +241,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     if (qStart >= 0) flags |= RES_HAS_QUERY;
     const metaSlot = matchMetaSlot(runtime, platform, streamRunners);
     flags |= metaSlot << RES_META_SHIFT;
-    if (runtime === 'bun') flags |= RES_SKIP_RESPONSE_CACHE;
+    if (runtime === 'bun') flags |= RES_SKIP_RESPONSE_CACHE; // capability-exempt: measured Bun Response.clone (782ns) costs more than construct (651ns), so the template cache is a pessimization there
 
     this._resFlags = flags;
     this._req = request;
