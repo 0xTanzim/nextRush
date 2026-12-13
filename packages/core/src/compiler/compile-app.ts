@@ -52,7 +52,7 @@ function buildGlobalStages(
   const postStages: StageIR[] = [];
   let sawRoot = false;
   for (const mw of stack) {
-    if (!sawRoot && isRouterMiddleware(mw, rootMw)) {
+    if (isRouterMiddleware(mw, rootMw)) {
       sawRoot = true;
       continue;
     }

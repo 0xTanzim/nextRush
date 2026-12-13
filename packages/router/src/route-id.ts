@@ -106,10 +106,16 @@ export function dispatchMatchedRoute(
       : invokeRouteEntry(ctx, entry, hasOuterNext);
   }
   (ctx as { path: string }).path = outerPath.slice(foldedPrefix.length) || '/';
-  const result =
-    dispatchRoute !== undefined
-      ? dispatchRoute(ctx, entry, invokeRouteEntry, invokeRouteHandler, hasOuterNext)
-      : invokeRouteEntry(ctx, entry, hasOuterNext);
+  let result: Promise<void>;
+  try {
+    result =
+      dispatchRoute !== undefined
+        ? dispatchRoute(ctx, entry, invokeRouteEntry, invokeRouteHandler, hasOuterNext)
+        : invokeRouteEntry(ctx, entry, hasOuterNext);
+  } catch (err) {
+    (ctx as { path: string }).path = outerPath;
+    throw err;
+  }
   if (result === RESOLVED_PROMISE) {
     (ctx as { path: string }).path = outerPath;
     return result;

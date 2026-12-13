@@ -69,7 +69,7 @@ function cmpDod(a: DodRoute, b: DodRoute): number {
     const kb = segmentRank(b, i);
     if (ka !== kb) return ka - kb;
   }
-  return a[6] - b[6];
+  return a[3].routeId - b[3].routeId;
 }
 
 function computeStaticMask(segs: readonly (string | null)[]): number {

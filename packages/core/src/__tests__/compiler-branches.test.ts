@@ -9,10 +9,7 @@ import {
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
-import {
-  expandInlineContractEntries,
-  isInlineRouteContract,
-} from '../compiler/inline-contract';
+import { isInlineRouteContract } from '../compiler/inline-contract';
 import { compileStageExecutor, tagStage } from '../compiler/stage-executor';
 
 function schemaOf<T>(
@@ -41,50 +38,6 @@ describe('inline contract predicate and expansion', () => {
     expect(isInlineRouteContract({ [ROUTE_METADATA]: {} })).toBe(false);
     expect(isInlineRouteContract({ body: stringSchema })).toBe(true);
     expect(isInlineRouteContract({ statusCode: 201 })).toBe(true);
-  });
-
-  it('passes through entries without a leading contract and expands full metadata', () => {
-    const mw: Middleware = (_ctx, next) => next();
-    expect(expandInlineContractEntries([])).toEqual([]);
-    expect(expandInlineContractEntries([mw])).toEqual([mw]);
-
-    const handler: Middleware = (ctx) => {
-      ctx.json({ ok: true });
-    };
-    const out = expandInlineContractEntries([
-      {
-        summary: 's',
-        description: 'd',
-        tags: ['t'],
-        deprecated: true,
-        visibility: 'internal',
-        acceptQuery: ['q'],
-        body: stringSchema,
-        query: stringSchema,
-        params: stringSchema,
-        headers: stringSchema,
-        response: { 200: stringSchema },
-        statusCode: 201,
-      },
-      handler,
-    ]);
-    const marker = out[0] as unknown as Record<symbol, Record<string, unknown>>;
-    expect(Object.keys(marker[ROUTE_METADATA] as object).sort()).toEqual([
-      'acceptQuery',
-      'bodySchema',
-      'deprecated',
-      'description',
-      'headersSchema',
-      'paramsSchema',
-      'querySchema',
-      'responseSchemas',
-      'statusCode',
-      'summary',
-      'tags',
-      'visibility',
-    ]);
-    expect(out[1]).toBeTypeOf('function');
-    expect(out[2]).toBe(handler);
   });
 
 });

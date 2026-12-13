@@ -222,7 +222,8 @@ export function createRoutesMiddleware(
 export function createAllowedMethodsMiddleware(
   root: TrieNode,
   caseSensitive: boolean,
-  strict: boolean
+  strict: boolean,
+  decode = true
 ): Middleware {
   return async (ctx: Context, next?: () => Promise<void>): Promise<void> => {
     if (next) {
@@ -231,7 +232,7 @@ export function createAllowedMethodsMiddleware(
 
     if (ctx.status !== 404) return;
 
-    const { allowed, acceptQuery } = findAllowedRouteInfo(ctx.path, root, caseSensitive, strict);
+    const { allowed, acceptQuery } = findAllowedRouteInfo(ctx.path, root, caseSensitive, strict, decode);
 
     if (allowed.length === 0) return;
 

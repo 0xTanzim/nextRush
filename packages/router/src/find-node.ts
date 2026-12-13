@@ -1,5 +1,5 @@
 import type { HttpMethod } from '@nextrush/types';
-import { decodeParam, normalizePathForMatch, segmentAt } from './matching';
+import { collapseAndStrip, decodeParam, normalizePathForMatch, segmentAt } from './matching';
 import type { TrieNode } from './segment-trie';
 
 interface FindFrame {
@@ -11,7 +11,13 @@ interface FindFrame {
   next: number;
 }
 
-export function findNode(root: TrieNode, path: string, startPos: number): TrieNode | null {
+export function findNode(
+  root: TrieNode,
+  path: string,
+  startPos: number,
+  decode = true,
+  valuePath?: string
+): TrieNode | null {
   const stack: FindFrame[] = [
     { node: root, pos: startPos, stage: 0, constrainedIdx: 0, seg: '', next: 0 },
   ];
@@ -38,7 +44,8 @@ export function findNode(root: TrieNode, path: string, startPos: number): TrieNo
     if (frame.stage === 1) {
       const constrained = frame.node.constrainedParamChildren;
       if (constrained !== undefined && frame.constrainedIdx < constrained.length) {
-        const decoded = decodeParam(frame.seg, true);
+        const valueSeg = valuePath !== undefined ? segmentAt(valuePath, frame.pos) : frame.seg;
+        const decoded = decodeParam(valueSeg, decode);
         let pushed = false;
         while (frame.constrainedIdx < constrained.length) {
           const child = constrained[frame.constrainedIdx++]!;
@@ -89,9 +96,14 @@ export function findAllowedRouteInfo(
   path: string,
   root: TrieNode,
   caseSensitive: boolean,
-  strict: boolean
+  strict: boolean,
+  decode = true
 ): AllowedRouteInfo {
   const normalized = normalizePathForMatch(path, caseSensitive, strict);
+  const valuePath =
+    collapseAndStrip(path, strict).length === normalized.length
+      ? collapseAndStrip(path, strict)
+      : undefined;
 
   if (
     root.paramChild === undefined &&
@@ -109,20 +121,56 @@ export function findAllowedRouteInfo(
     if (!root.children.has(firstSeg)) return EMPTY_ALLOWED_INFO;
   }
 
-  const node = findNode(root, normalized, 1);
-  if (!node || node.handlers.size === 0) return EMPTY_ALLOWED_INFO;
-
-  return {
-    allowed: Array.from(node.handlers.keys()),
-    acceptQuery: node.handlers.get('QUERY')?.metadata?.acceptQuery,
+  const allowed: HttpMethod[] = [];
+  const seen = new Set<HttpMethod>();
+  let acceptQuery: readonly string[] | undefined;
+  const collect = (node: TrieNode): void => {
+    for (const method of node.handlers.keys()) {
+      if (!seen.has(method)) {
+        seen.add(method);
+        allowed.push(method);
+      }
+    }
+    acceptQuery ??= node.handlers.get('QUERY')?.metadata?.acceptQuery;
   };
+  const stack: { node: TrieNode; pos: number }[] = [{ node: root, pos: 1 }];
+  while (stack.length > 0) {
+    const { node, pos } = stack.pop()!;
+    if (pos >= normalized.length) {
+      if (node.handlers.size > 0) collect(node);
+      continue;
+    }
+    const seg = segmentAt(normalized, pos);
+    const segEnd = pos + seg.length;
+    const nextPos = segEnd < normalized.length ? segEnd + 1 : normalized.length;
+    if (node.wildcardChild !== undefined && node.wildcardChild.handlers.size > 0) {
+      collect(node.wildcardChild);
+    }
+    if (node.paramChild !== undefined) stack.push({ node: node.paramChild, pos: nextPos });
+    const constrained = node.constrainedParamChildren;
+    if (constrained !== undefined) {
+      const valueSeg = valuePath !== undefined ? segmentAt(valuePath, pos) : seg;
+      const decoded = decodeParam(valueSeg, decode);
+      for (const child of constrained) {
+        if (child.constraintValidator !== undefined && !child.constraintValidator(decoded)) {
+          continue;
+        }
+        stack.push({ node: child, pos: nextPos });
+      }
+    }
+    const staticChild = node.children.get(seg);
+    if (staticChild !== undefined) stack.push({ node: staticChild, pos: nextPos });
+  }
+  if (allowed.length === 0) return EMPTY_ALLOWED_INFO;
+  return { allowed, acceptQuery };
 }
 
 export function findAllowedMethods(
   path: string,
   root: TrieNode,
   caseSensitive: boolean,
-  strict: boolean
+  strict: boolean,
+  decode = true
 ): HttpMethod[] {
-  return findAllowedRouteInfo(path, root, caseSensitive, strict).allowed;
+  return findAllowedRouteInfo(path, root, caseSensitive, strict, decode).allowed;
 }

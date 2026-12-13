@@ -101,7 +101,7 @@ export function buildCompiledRoutes(
         if (hasOnion) {
           caps |= RouteCaps.HAS_ONION_WRAPPER;
         }
-        const mountPrefix = mountByKey.get(`${method} ${entry.routePattern}`);
+        const mountPrefix = entry.mountPrefix ?? mountByKey.get(`${method} ${entry.routePattern}`);
         routes.push({
           id: entry.routeId,
           method,
@@ -275,7 +275,7 @@ export function createCompiledMatcher(
     findAllowed(rawPath: string): AllowedMethodsResult {
       const qIdx = rawPath.indexOf('?');
       const path = qIdx === -1 ? rawPath : rawPath.slice(0, qIdx);
-      const info = findAllowedRouteInfo(path, state.root, caseSensitive, strict);
+      const info = findAllowedRouteInfo(path, state.root, caseSensitive, strict, state.decode);
       if (info.allowed.length === 0) return EMPTY_ALLOWED;
       return {
         allowed: info.allowed,

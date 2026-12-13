@@ -247,6 +247,32 @@ describe('executeRoute error precedence — property oracle (attach precedence r
   });
 });
 
+function segmentMatcher(routes: readonly CompiledRouteIR[]) {
+  return {
+    match(method: string, path: string) {
+      const pathSegs = path.split('/').filter((s) => s.length > 0);
+      for (const route of routes) {
+        if (route.method !== method) continue;
+        const patSegs = route.pattern.split('/').filter((s) => s.length > 0);
+        if (patSegs.length !== pathSegs.length) continue;
+        const params: Record<string, string> = {};
+        let ok = true;
+        for (let i = 0; i < patSegs.length; i++) {
+          const pat = patSegs[i]!;
+          if (pat.startsWith(':')) params[pat.slice(1)] = pathSegs[i]!;
+          else if (pat.toLowerCase() !== pathSegs[i]!.toLowerCase()) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) return { route, params };
+      }
+      return null;
+    },
+    findAllowed: () => ({ allowed: [], allowHeader: '' }),
+  };
+}
+
 function guardStubMain(): unknown {
   const dispatchMw: Middleware = (ctx, next) => {
     const m = /^\/api\/things\/([^/]+)$/.exec(ctx.path);
@@ -257,13 +283,11 @@ function guardStubMain(): unknown {
     }
     return next !== undefined ? next() : Promise.resolve();
   };
+  const routes = [routeIR(1, 'GET', '/api/things/:id', dispatchMw, '/api')];
   const main: Record<string, unknown> = {
     mount: () => main,
-    compileRoutes: () => [routeIR(1, 'GET', '/api/things/:id', dispatchMw, '/api')],
-    compileMatcher: () => ({
-      match: () => null,
-      findAllowed: () => ({ allowed: [], allowHeader: '' }),
-    }),
+    compileRoutes: () => routes,
+    compileMatcher: () => segmentMatcher(routes),
     routes: () => dispatchMw,
     seal: () => main,
   };
@@ -373,6 +397,7 @@ describe('AX model mount dedupe — property oracle (baked-mount duplication reg
             method: 'GET',
             path: `/api${r.path}`,
             state: 'declared' as const,
+            mountPrefix: '/api',
           }));
           const extras = extraWords.map((w) => ({
             method: 'GET',
@@ -572,5 +597,178 @@ describe('inline contract expansion — property oracle', () => {
       ),
       { numRuns: 200 }
     );
+  });
+});
+
+describe('per-mount guard ordering — real-world case (auth between mounts)', () => {
+  function twoMountStubMain(): unknown {
+    const dispatchMw: Middleware = (ctx, next) => {
+      const m = /^\/(a|b)\/x$/.exec(ctx.path);
+      if (m !== null) {
+        ctx.json({ from: m[1], auth: (ctx.state as { auth?: boolean }).auth === true });
+        return Promise.resolve();
+      }
+      return next !== undefined ? next() : Promise.resolve();
+    };
+    const routes = [
+      routeIR(1, 'GET', '/a/x', dispatchMw, '/a'),
+      routeIR(2, 'GET', '/b/x', dispatchMw, '/b'),
+    ];
+    const main: Record<string, unknown> = {
+      mount: () => main,
+      compileRoutes: () => routes,
+      compileMatcher: () => segmentMatcher(routes),
+      routes: () => dispatchMw,
+      seal: () => main,
+    };
+    return main;
+  }
+
+  const subStub = {
+    compileRoutes: () => [],
+    routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+  };
+  const authMw: Middleware = (ctx, next) => {
+    (ctx.state as { auth?: boolean }).auth = true;
+    return next();
+  };
+
+  it('middleware between mounts runs before the second mount but not the first', async () => {
+    const app = createApp({ router: twoMountStubMain() as never });
+    app.route('/a', subStub as never);
+    app.use(authMw);
+    app.route('/b', subStub as never);
+    await app.ready();
+
+    const resA = await app.fetch(new Request('http://localhost/a/x'));
+    expect(await resA.json()).toEqual({ from: 'a', auth: false });
+
+    const resB = await app.fetch(new Request('http://localhost/b/x'));
+    expect(await resB.json()).toEqual({ from: 'b', auth: true });
+    await app.close();
+  });
+
+  it('own route under a mount prefix is not promoted ahead of later middleware', async () => {
+    const dispatchMw: Middleware = (ctx, next) => {
+      if (ctx.path === '/api/own') {
+        ctx.json({ from: 'own', auth: (ctx.state as { auth?: boolean }).auth === true });
+        return Promise.resolve();
+      }
+      return next !== undefined ? next() : Promise.resolve();
+    };
+    const routes = [routeIR(1, 'GET', '/api/things/:id', dispatchMw, '/api')];
+    const main: Record<string, unknown> = {
+      mount: () => main,
+      compileRoutes: () => routes,
+      compileMatcher: () => segmentMatcher(routes),
+      routes: () => dispatchMw,
+      seal: () => main,
+      get: () => main,
+    };
+    const app = createApp({ router: main as never });
+    app.route('/api', subStub as never);
+    app.use(authMw);
+    (app.router as unknown as { get: (p: string, h: Middleware) => void }).get('/api/own', dispatchMw);
+    await app.ready();
+
+    const res = await app.fetch(new Request('http://localhost/api/own'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ from: 'own', auth: true });
+    await app.close();
+  });
+});
+
+describe('inline contract on the real fetch path — real-world cases', () => {
+  function miniRouter(): unknown {
+    const list: { method: string; path: string; entries: Middleware[] }[] = [];
+    const dispatchMw: Middleware = async (ctx, next) => {
+      const found = list.find((r) => r.method === ctx.method && r.path === ctx.path);
+      if (found === undefined) return next !== undefined ? next() : undefined;
+      const fns = found.entries.filter((e) => typeof e === 'function');
+      const run = async (i: number): Promise<void> => {
+        const entry = fns[i];
+        if (entry !== undefined) await entry(ctx, () => run(i + 1));
+      };
+      await run(0);
+    };
+    const stub: Record<string, unknown> = {
+      compileRoutes: () => [],
+      compileMatcher: () => segmentMatcher([]),
+      routes: () => dispatchMw,
+      seal: () => stub,
+      mount: () => stub,
+      get: (path: string, ...entries: Middleware[]) => {
+        list.push({ method: 'GET', path, entries });
+        return stub;
+      },
+      post: (path: string, ...entries: Middleware[]) => {
+        list.push({ method: 'POST', path, entries });
+        return stub;
+      },
+    };
+    return stub;
+  }
+
+  const transformingQuery = {
+    '~standard': {
+      version: 1,
+      vendor: 'test',
+      validate(value: unknown) {
+        const q = value as Record<string, unknown> | null;
+        if (q !== null && typeof q === 'object' && typeof q.id === 'string') {
+          return { value: { id: q.id, upper: q.id.toUpperCase() } };
+        }
+        return { issues: [{ message: 'id required' }] };
+      },
+    },
+  } as unknown as StandardSchemaV1<Record<string, string>, Record<string, string>>;
+
+  const addingHeader = {
+    '~standard': {
+      version: 1,
+      vendor: 'test',
+      validate(value: unknown) {
+        if (value !== null && typeof value === 'object') {
+          return { value: { ...(value as Record<string, string>), 'x-added': 'yes' } };
+        }
+        return { issues: [{ message: 'headers object expected' }] };
+      },
+    },
+  } as unknown as StandardSchemaV1<Record<string, string>, Record<string, string>>;
+
+  it('statusCode-only contract still runs the handler and sets the status', async () => {
+    const app = createApp({ router: miniRouter() as never });
+    app.post('/x', { statusCode: 201 }, (ctx) => {
+      ctx.json({ ran: true });
+    });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/x', { method: 'POST' }));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ ran: true });
+    await app.close();
+  });
+
+  it('query schema transform is visible to the handler on a real request', async () => {
+    const app = createApp({ router: miniRouter() as never });
+    app.get('/q', { query: transformingQuery }, (ctx) => {
+      ctx.json({ query: ctx.query });
+    });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/q?id=ab'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ query: { id: 'ab', upper: 'AB' } });
+    await app.close();
+  });
+
+  it('headers schema transform is visible to the handler on a real request', async () => {
+    const app = createApp({ router: miniRouter() as never });
+    app.get('/h', { headers: addingHeader }, (ctx) => {
+      ctx.json({ added: ctx.headers['x-added'] });
+    });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/h'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ added: 'yes' });
+    await app.close();
   });
 });

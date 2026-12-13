@@ -241,18 +241,30 @@ async function executeTracedRequest(
 
   const stack = appInternal.middlewareStack;
   const routerHopLabels = new Map<number, string>();
-  const mountRecords = (appInternal as unknown as { _mountLedger?: readonly { readonly prefix: string }[] })._mountLedger ?? [];
+  const mountRecords =
+    (appInternal as unknown as {
+      _mountLedger?: readonly { readonly prefix: string; readonly router?: unknown }[];
+    })._mountLedger ?? [];
   const rootMw = (appInternal as unknown as { _rootRoutesMiddleware?: Middleware })._rootRoutesMiddleware;
-  const guardMw = (appInternal as unknown as { _mountGuardMiddleware?: Middleware })._mountGuardMiddleware;
+  const guardMws =
+    (appInternal as unknown as { _mountGuardMiddlewareS?: readonly Middleware[] })
+      ._mountGuardMiddlewareS ?? [];
   let mountCursor = 0;
   for (let idx = 0; idx < stack.length; idx++) {
     const fn = stack[idx];
     if (fn === undefined) continue;
     if ((fn as unknown as { _rm?: 1 })._rm === 1) {
+      while (
+        mountCursor < mountRecords.length &&
+        typeof (mountRecords[mountCursor]?.router as { compileRoutes?: unknown } | undefined)
+          ?.compileRoutes === 'function'
+      ) {
+        mountCursor++;
+      }
       const prefix = mountRecords[mountCursor]?.prefix ?? '/';
       mountCursor++;
       routerHopLabels.set(idx, `router:${prefix}`);
-    } else if (rootMw !== undefined && (fn === rootMw || fn === guardMw)) {
+    } else if (rootMw !== undefined && (fn === rootMw || guardMws.includes(fn))) {
       routerHopLabels.set(idx, 'router:/');
     }
   }

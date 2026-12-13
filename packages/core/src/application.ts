@@ -100,9 +100,9 @@ export class Application {
   _lifecycleEpoch = 0;
   private _rootRoutesMiddleware: Middleware | undefined;
   /** @internal */
-  _rootInsertIndex: number | undefined;
+  _mountGuardSpecs: { readonly index: number; readonly prefixes: readonly string[] }[] = [];
   /** @internal */
-  _mountGuardMiddleware: Middleware | undefined;
+  _mountGuardMiddlewareS: Middleware[] = [];
   private _readyPromise: Promise<this> | null = null;
   private _closePromise: Promise<Error[]> | null = null;
   private _fetchRunner?: UniversalFetchHandler;
@@ -203,6 +203,7 @@ export class Application {
   }
 
   private assertConfigurable(method: string): void {
+    this._compiledApp = undefined;
     if ((this._flags & FLAGS_FROZEN) !== 0) {
       throw new NextRushError(
         `Cannot call ${method}() after the app has booted or the server has started — configuration is frozen. Register it before ready() or listen().`,
@@ -252,7 +253,12 @@ export class Application {
       typeof this.router.mount === 'function' &&
       typeof (router as unknown as { compileRoutes?: unknown }).compileRoutes === 'function'
     ) {
-      this._rootInsertIndex ??= this.middlewareStack.length;
+      this._mountGuardSpecs.push({
+        index: this.middlewareStack.length,
+        prefixes: (Array.isArray(path) ? path : [path]).map((p) =>
+          normalizeMountPrefix(p as string)
+        ),
+      });
       this.router.mount(path, router as unknown as Router);
       if (Array.isArray(path)) {
         for (const p of path as readonly string[]) {

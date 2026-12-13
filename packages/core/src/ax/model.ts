@@ -426,7 +426,9 @@ export function buildApplicationModel(app: Application): ApplicationModel {
   if (appAny.router !== undefined) {
     const rootRes = extractRoutesFromRouter(appAny.router);
     allRoutes.push(...rootRes.routes);
-    for (const r of rootRes.routes) rootRouteKeys.add(`${r.method} ${r.path}`);
+    for (const r of rootRes.routes) {
+      if (r.mountPrefix !== undefined) rootRouteKeys.add(`${r.method} ${r.path}`);
+    }
     routeSecurityEntries.push(...rootRes.securityEntries);
     if (!rootRes.providerFound) {
       missingProviders.push('router');
@@ -468,12 +470,14 @@ export function buildApplicationModel(app: Application): ApplicationModel {
   const mountSeqs = ledger.mounts
     .map((m) => m.seq)
     .filter((s): s is number => typeof s === 'number');
-  if (mountSeqs.length > 0 && mountSeqs.length === ledger.mounts.length) {
+  let orderingReported = false;
+  if (mountSeqs.length > 0) {
     const firstMountSeq = Math.min(...mountSeqs);
     const misordered = ledger.middleware.some(
       (m) => m.category === 'error-handling' && typeof m.seq === 'number' && m.seq > firstMountSeq
     );
     if (misordered) {
+      orderingReported = true;
       checks.push({
         id: 'ERROR_HANDLER_AFTER_ROUTES',
         code: 'ERROR_HANDLER_AFTER_ROUTES',
@@ -488,7 +492,12 @@ export function buildApplicationModel(app: Application): ApplicationModel {
   }
 
   const mwStack = (appAny as { middlewareStack?: readonly unknown[] }).middlewareStack;
-  if (mountSeqs.length === 0 && Array.isArray(mwStack) && mwStack.length > 1) {
+  if (
+    !orderingReported &&
+    mountSeqs.length < ledger.mounts.length &&
+    Array.isArray(mwStack) &&
+    mwStack.length > 1
+  ) {
     let firstRouteMountIdx = -1;
     let misorderedErrorHandler = false;
     for (let i = 0; i < mwStack.length; i++) {

@@ -264,6 +264,14 @@ export class Router extends RoutableBase {
       childrenCount: router.registrations.length,
       ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
     });
+    if (
+      router.opts.caseSensitive !== this.opts.caseSensitive ||
+      router.opts.decode !== this.opts.decode ||
+      router.opts.strict !== this.opts.strict
+    ) {
+      this.mountLegacy(displayPrefix, router);
+      return;
+    }
     const prevMountPrefix = this.activeMountPrefix;
     this.activeMountPrefix = displayPrefix;
     try {
@@ -271,6 +279,33 @@ export class Router extends RoutableBase {
     } finally {
       this.activeMountPrefix = prevMountPrefix;
     }
+  }
+
+  private mountLegacy(prefix: string, child: Router): void {
+    const childMw = child.routes();
+    const mw: Middleware = async (ctx, next) => {
+      const remainder = resolveRouterMountPrefix(
+        child._prefixMemo,
+        ctx.path,
+        prefix,
+        child.opts.caseSensitive,
+        child.opts.strict
+      );
+      if (remainder === undefined) {
+        return next !== undefined ? next() : undefined;
+      }
+      const outerPath = ctx.path;
+      (ctx as { path: string }).path = remainder;
+      try {
+        await childMw(ctx, async () => {
+          (ctx as { path: string }).path = outerPath;
+          await next?.();
+        });
+      } finally {
+        (ctx as { path: string }).path = outerPath;
+      }
+    };
+    this.use(mw);
   }
 
   match(method: HttpMethod, path: string): RouteMatch | null {
@@ -301,7 +336,12 @@ export class Router extends RoutableBase {
   }
 
   allowedMethods(): Middleware {
-    return createAllowedMethodsMiddleware(this.root, this.opts.caseSensitive, this.opts.strict);
+    return createAllowedMethodsMiddleware(
+      this.root,
+      this.opts.caseSensitive,
+      this.opts.strict,
+      this.opts.decode
+    );
   }
 
   group(

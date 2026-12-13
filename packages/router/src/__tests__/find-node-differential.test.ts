@@ -43,6 +43,36 @@ function findNodeRecursive(node: TrieNode, segments: string[], index: number): T
   return null;
 }
 
+function refCollectAllowed(
+  node: TrieNode,
+  segments: readonly string[],
+  index: number,
+  seen: Set<HttpMethod>,
+  out: HttpMethod[]
+): void {
+  if (index === segments.length) {
+    for (const m of node.handlers.keys()) {
+      if (!seen.has(m)) {
+        seen.add(m);
+        out.push(m);
+      }
+    }
+    return;
+  }
+  const segment = segments[index]!;
+  const staticChild = node.children.get(segment);
+  if (staticChild) refCollectAllowed(staticChild, segments, index + 1, seen, out);
+  if (node.paramChild) refCollectAllowed(node.paramChild, segments, index + 1, seen, out);
+  if (node.wildcardChild) {
+    for (const m of node.wildcardChild.handlers.keys()) {
+      if (!seen.has(m)) {
+        seen.add(m);
+        out.push(m);
+      }
+    }
+  }
+}
+
 function refAllowedMethods(
   path: string,
   root: TrieNode,
@@ -51,9 +81,9 @@ function refAllowedMethods(
 ): HttpMethod[] {
   const normalized = normalizePathForMatch(path, caseSensitive, strict);
   const segments = normalized.split('/').filter(Boolean);
-  const node = findNodeRecursive(root, segments, 0);
-  if (!node || node.handlers.size === 0) return [];
-  return Array.from(node.handlers.keys());
+  const out: HttpMethod[] = [];
+  refCollectAllowed(root, segments, 0, new Set(), out);
+  return out;
 }
 
 function toSegments(path: string, caseSensitive: boolean, strict: boolean): string[] {
