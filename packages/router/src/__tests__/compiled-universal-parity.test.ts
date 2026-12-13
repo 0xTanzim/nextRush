@@ -121,6 +121,7 @@ const tableArb = fc.record({
   specs: fc.array(routeSpecArb, { minLength: 1, maxLength: 4 }),
   preGlobal: fc.boolean(),
   postGlobal: fc.boolean(),
+  mount: fc.boolean(),
   requestSeed: fc.integer({ min: 0, max: 1_000_000 }),
   requestMethod: fc.constantFrom(...METHODS),
   mutation: fc.integer({ min: 0, max: 6 }),
@@ -150,7 +151,17 @@ describe('universal fetch compiled dispatch parity with legacy callback', () => 
             strict: table.strict,
             decode: table.decode,
           });
-          registerRoutes(router, specs);
+          if (table.mount) {
+            const sub = createRouter({
+              caseSensitive: table.caseSensitive,
+              strict: table.strict,
+              decode: table.decode,
+            });
+            registerRoutes(sub, specs);
+            router.mount('/api', sub);
+          } else {
+            registerRoutes(router, specs);
+          }
           return router;
         };
 
@@ -160,8 +171,11 @@ describe('universal fetch compiled dispatch parity with legacy callback', () => 
 
         const probes: Array<{ method: Method; path: string }> = specs.map((spec) => ({
           method: table.requestMethod,
-          path: mutatePath(concretePath(spec), table.mutation),
+          path: mutatePath(table.mount ? `/api${concretePath(spec)}` : concretePath(spec), table.mutation),
         }));
+        if (table.mount) {
+          probes.push({ method: table.requestMethod, path: mutatePath(concretePath(specs[0]!), table.mutation) });
+        }
         probes.push({ method: table.requestMethod, path: '/nope/../x' });
         probes.push({ method: 'GET', path: '/missing' });
 

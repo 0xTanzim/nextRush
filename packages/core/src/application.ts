@@ -561,7 +561,6 @@ export class Application {
     if (matcher === null) return undefined;
     if (compiled.hasTelemetry) return undefined;
     if (compiled.ir.routes.length === 0) return undefined;
-    if (compiled.ir.routes.some((route) => route.mountPrefix !== undefined)) return undefined;
     return (ctx: Context): Promise<void> => {
       const rawPath = ctx.path;
       const matched = matcher.match(ctx.method, rawPath);
@@ -571,7 +570,43 @@ export class Application {
           (ctx as { originalPath: string }).originalPath = rawPath;
           (ctx as { path: string }).path = matched.path;
         }
-        return compiled.executeRoute(matched.route, ctx);
+        const prefix = matched.route.mountPrefix;
+        let outerPath: string | undefined;
+        if (prefix !== undefined && prefix !== '/') {
+          const folded = prefix.toLowerCase();
+          const current = ctx.path;
+          if (
+            current.length >= folded.length &&
+            current.slice(0, folded.length).toLowerCase() === folded &&
+            (current.length === folded.length || current.charCodeAt(folded.length) === 0x2f)
+          ) {
+            if (ctx.originalPath === current) {
+              (ctx as { originalPath: string }).originalPath = current;
+            }
+            outerPath = current;
+            (ctx as { path: string }).path = current.slice(folded.length) || '/';
+          }
+        }
+        const restorePath = (): void => {
+          if (outerPath !== undefined) (ctx as { path: string }).path = outerPath;
+        };
+        try {
+          const result = compiled.executeRoute(matched.route, ctx);
+          if (result === RESOLVED_PROMISE) {
+            restorePath();
+            return result;
+          }
+          return result.then(
+            () => restorePath(),
+            (err: unknown) => {
+              restorePath();
+              throw err;
+            }
+          );
+        } catch (err) {
+          restorePath();
+          throw err;
+        }
       }
       if (matcher.isRejectedPath?.(rawPath) === true) {
         ctx.status = 400;
