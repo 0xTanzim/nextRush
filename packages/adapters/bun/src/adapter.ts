@@ -102,7 +102,8 @@ export function buildBunNativeRoutes(
   app: Application,
   compiled: CompiledApp,
   options: ServeOptions,
-  logger: Logger
+  logger: Logger,
+  fallbackFetch?: BunFetchHandler
 ): Record<string, Record<string, BunFetchHandler>> | undefined {
   if (
     options.loadShedding ||
@@ -119,6 +120,10 @@ export function buildBunNativeRoutes(
   let cachedIpState: BunIpState | undefined;
 
   return buildNativeRouteTable(compiled, {
+    fallbackFetch:
+      fallbackFetch !== undefined
+        ? (req, srv) => fallbackFetch(req, srv as ReturnType<typeof Bun.serve> | undefined)
+        : undefined,
     makeContext: (req, srv) => {
       const server = srv as ReturnType<typeof Bun.serve> | undefined;
       if (server === undefined) {
@@ -198,7 +203,13 @@ export async function serve(
   };
 
   if (typeof app.compile === 'function') {
-    const nativeRoutes = buildBunNativeRoutes(app, app.compile(), options, logger);
+    const nativeRoutes = buildBunNativeRoutes(
+      app,
+      app.compile(),
+      options,
+      logger,
+      fetchHandler
+    );
     if (nativeRoutes !== undefined) {
       (bunOptions as unknown as Record<string, unknown>).routes = nativeRoutes;
     }

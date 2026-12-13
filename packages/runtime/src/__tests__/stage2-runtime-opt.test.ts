@@ -44,7 +44,7 @@ describe('@nextrush/runtime Stage 2 optimization contracts', () => {
     expect(sym[INGRESS_TIME_KEY]).toBe(123.5);
   });
 
-  it('WebContextBase caches multiple adapter streamRunners without materializing _cold', () => {
+  it('WebContextBase caches multiple adapter streamRunners without materializing _cold', async () => {
     const req = new Request('http://127.0.0.1/hello');
     const loaderA: WebStreamRunnersOrLoader = () => Promise.resolve({} as never);
     const loaderB: WebStreamRunnersOrLoader = () => Promise.resolve({} as never);
@@ -57,6 +57,27 @@ describe('@nextrush/runtime Stage 2 optimization contracts', () => {
     expect((a as unknown as { _cold: unknown })._cold).toBeUndefined();
     expect((b as unknown as { _cold: unknown })._cold).toBeUndefined();
     expect((c as unknown as { _cold: unknown })._cold).toBeUndefined();
+
+    const runners = Array.from({ length: 10 }, (_, idx) => {
+      const tag = `app-${String(idx)}`;
+      const fn: WebStreamRunnersOrLoader = () =>
+        ({
+          runTextStream: async (_ctx, run) => {
+            await run({ write: async () => undefined, writeLine: async () => undefined, close: async () => undefined, tag } as never);
+          },
+          runSSEStream: async () => undefined,
+          runNDJSONStream: async () => undefined,
+        }) as unknown as WebStreamRunners;
+      return fn;
+    });
+    const contexts = runners.map((r) => new BareWebContext(req, r));
+    const observedTags: string[] = [];
+    for (const ctx of contexts) {
+      await ctx.stream(async (w) => {
+        observedTags.push((w as unknown as { tag: string }).tag);
+      });
+    }
+    expect(observedTags).toEqual(Array.from({ length: 10 }, (_, idx) => `app-${String(idx)}`));
   });
 
   it('DeadlineScheduler allocates wheel arrays lazily on first registerArg', async () => {
