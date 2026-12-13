@@ -145,6 +145,11 @@ export class BunContext extends WebContextBase {
           return Promise.reject(err);
         }
         ensureStarted();
+        if (closed) {
+          const err = new Error('Cannot write to stream: client has disconnected.');
+          err.name = 'StreamAbortedError';
+          return Promise.reject(err);
+        }
         pendingChunks.push(bytes);
         pendingBytes += bytes.byteLength;
         if (pendingBytes <= PENDING_HIGH_WATER_BYTES) return BUN_RESOLVED_VOID;

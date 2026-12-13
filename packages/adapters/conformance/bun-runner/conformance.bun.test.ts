@@ -287,6 +287,34 @@ describe('bun direct-stream pull-through', () => {
     }
   });
 
+  test('a HEAD producer writing a large first chunk resumes after bodyless cancellation', async () => {
+    const app = createApp({ router: createRouter() });
+    let cleaned = false;
+    app.head('/big-head', (ctx) =>
+      ctx.stream(async (writer) => {
+        try {
+          await writer.write(new Uint8Array(1024 * 1024 + 1).fill(120));
+        } catch (err) {
+          if (err instanceof Error && err.name === 'StreamAbortedError') cleaned = true;
+          throw err;
+        }
+      })
+    );
+
+    const server = await serve(app, { port: 0 });
+    try {
+      const res = await fetch(`http://127.0.0.1:${String(server.port)}/big-head`, { method: 'HEAD' });
+      expect(res.status).toBe(200);
+      const deadline = Date.now() + 3000;
+      while (!cleaned && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(cleaned).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+
   test('a producer error after the first write errors the stream instead of ending it cleanly', async () => {
     const app = createApp({ router: createRouter() });
     app.get('/fail-after-write', (ctx) =>
