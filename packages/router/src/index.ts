@@ -17,7 +17,7 @@ export type { RouteGroup } from './group-router';
 export { createNode, NodeType, parseSegments } from './segment-trie';
 export type { HandlerEntry, ParsedSegment, TrieNode } from './segment-trie';
 
-export { settleHandlerReturn } from './settle';
+export { settleHandlerReturn } from '@nextrush/runtime';
 
 export type {
   HttpMethod,

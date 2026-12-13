@@ -18,7 +18,6 @@ import {
   RouteCaps,
   type AdapterContextFactory,
   type CompiledApp,
-  type CompiledRouteIR,
   type HandlerOptions,
   type ProxyTrust,
   type ServerAdapter,
@@ -146,8 +145,7 @@ function buildBunNativeRoutes(
   const routesTable: Record<string, Record<string, BunFetchHandler>> = {};
   let loweredCount = 0;
 
-  for (let i = 0; i < compiled.ir.routes.length; i++) {
-    const route: CompiledRouteIR = compiled.ir.routes[i]!;
+  for (const route of compiled.ir.routes) {
     if (
       route.autoHead ||
       route.isWildcard ||

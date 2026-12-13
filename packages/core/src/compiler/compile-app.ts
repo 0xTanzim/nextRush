@@ -51,8 +51,7 @@ function buildGlobalStages(
   const preStages: StageIR[] = [];
   const postStages: StageIR[] = [];
   let sawRoot = false;
-  for (let i = 0; i < stack.length; i++) {
-    const mw = stack[i]!;
+  for (const mw of stack) {
     if (!sawRoot && isRouterMiddleware(mw, rootMw)) {
       sawRoot = true;
       continue;
@@ -84,13 +83,12 @@ export function compileApp(app: CompilableApplication): CompiledApp {
   );
 
   const rawRoutes = app.router?.compileRoutes?.() ?? [];
-  const compiledRoutes: CompiledRouteIR[] = new Array<CompiledRouteIR>(rawRoutes.length);
+  const compiledRoutes: CompiledRouteIR[] = [];
   const routeExecutors = new Map<number, (ctx: Context) => Promise<void>>();
   const routeBodylessExecutors = new Map<number, (ctx: Context) => Promise<void>>();
   const hashParts: string[] = [];
 
-  for (let i = 0; i < rawRoutes.length; i++) {
-    const base = rawRoutes[i]!;
+  for (const base of rawRoutes) {
     const mergedStages =
       preStages.length === 0 && postStages.length === 0
         ? base.stages
@@ -98,8 +96,8 @@ export function compileApp(app: CompilableApplication): CompiledApp {
 
     let hasOnion = (base.caps & RouteCaps.HAS_ONION_WRAPPER) !== 0;
     if (!hasOnion) {
-      for (let j = 0; j < mergedStages.length; j++) {
-        if (mergedStages[j]!.kind === StageKind.ONION) {
+      for (const stage of mergedStages) {
+        if (stage.kind === StageKind.ONION) {
           hasOnion = true;
           break;
         }
@@ -123,8 +121,8 @@ export function compileApp(app: CompilableApplication): CompiledApp {
       executionTier,
       stages: mergedStages,
     };
-    compiledRoutes[i] = compiled;
-    hashParts.push(`${compiled.method}:${compiled.pattern}:${compiled.caps}`);
+    compiledRoutes.push(compiled);
+    hashParts.push(`${compiled.method}:${compiled.pattern}:${String(compiled.caps)}`);
 
     const fullExec = compileStageExecutor(mergedStages, { warnDoubleResponse });
     routeExecutors.set(compiled.id, fullExec);

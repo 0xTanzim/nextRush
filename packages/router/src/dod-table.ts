@@ -137,8 +137,7 @@ function collectTrieDod(
   }
 
   if (node.constrainedParamChildren !== undefined) {
-    for (let i = 0; i < node.constrainedParamChildren.length; i++) {
-      const child = node.constrainedParamChildren[i]!;
+    for (const child of node.constrainedParamChildren) {
       curPos.push(depth);
       curNames.push(child.paramName ?? '');
       curValidators.push(child.constraintValidator);

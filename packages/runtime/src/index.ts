@@ -77,6 +77,7 @@ export type { OutgoingBody, OutgoingHeaderEntry } from './outgoing-response';
 
 
 export { jsonErrorResponse, WebResponseBuilder } from './response-builder';
+export { settleHandlerReturn } from './settle';
 export { assertHeaderSafe, isBodylessResponse } from './header-guards';
 export { measureBodyLength, prepareBody } from './response-body';
 export type { PreparedBody } from './response-body';

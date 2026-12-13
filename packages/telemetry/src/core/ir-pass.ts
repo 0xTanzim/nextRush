@@ -25,7 +25,7 @@ export function applyTelemetryIRPass(
     const r = ir.routes[i]!;
     const traceDisabled =
       r.metadata !== undefined &&
-      (r.metadata as unknown as Record<string, unknown>)['trace'] === false;
+      (r.metadata as unknown as Record<string, unknown>).trace === false;
     if (traceDisabled) {
       routes[i] = r;
       continue;

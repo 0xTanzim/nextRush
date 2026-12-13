@@ -246,11 +246,11 @@ export class Application {
     if (
       this.router !== undefined &&
       typeof this.router.mount === 'function' &&
-      typeof (router as unknown as { compileRoutes?: unknown })?.compileRoutes === 'function'
+      typeof (router as unknown as { compileRoutes?: unknown }).compileRoutes === 'function'
     ) {
       this.router.mount(path, router as unknown as Router);
       if (Array.isArray(path)) {
-        for (const p of path) {
+        for (const p of path as readonly string[]) {
           recordAppMount(this._mountLedger, normalizeMountPrefix(p), router, ++this._ledgerSeq);
         }
       } else {

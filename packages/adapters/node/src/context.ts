@@ -335,7 +335,7 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     reqWithState[FAST_BODY_STATE] = {
       resolve: resolve as (value: unknown) => void,
       reject,
-      transform: transform as (text: string) => unknown,
+      transform: transform,
       onReadError,
       res,
       limit,

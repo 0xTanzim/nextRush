@@ -10,17 +10,18 @@ import {
   type StageIR,
   type StageKindValue,
 } from '@nextrush/types';
+import { settleHandlerReturn } from '@nextrush/runtime';
 import { composePipeline } from '../middleware';
 import { rejectSyncError } from '../middleware-fastpaths';
 
 const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
 
-export function tagStage<T extends Middleware | RouteHandler>(fn: T, kind: StageKindValue): T {
+export function tagStage<T extends Middleware  >(fn: T, kind: StageKindValue): T {
   (fn as unknown as Record<symbol, StageKindValue>)[STAGE_KIND] = kind;
   return fn;
 }
 
-export function classifyStageKind(fn: Middleware | RouteHandler): StageKindValue {
+export function classifyStageKind(fn: Middleware  ): StageKindValue {
   const tagged = (fn as unknown as Record<symbol, unknown>)[STAGE_KIND];
   if (
     typeof tagged === 'number' &&
@@ -40,34 +41,6 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
-function settleReturnedValue(ctx: Context, value: unknown): Promise<void> | undefined {
-  if (value === undefined || value === null || ctx.responded) return undefined;
-  if (value instanceof Response) {
-    const adopt = (ctx as unknown as { _adoptWebResponse?: (res: Response) => boolean })
-      ._adoptWebResponse;
-    if (adopt?.call(ctx, value)) return undefined;
-    ctx.status = value.status;
-    value.headers.forEach((v, k) => ctx.set(k, v));
-    if (value.body === null) {
-      ctx.send(null);
-      return undefined;
-    }
-    return value.arrayBuffer().then((buf) => {
-      ctx.send(new Uint8Array(buf));
-    });
-  }
-  if (typeof value === 'string') {
-    ctx.send(value);
-    return undefined;
-  }
-  if (typeof value === 'object') {
-    ctx.json(value);
-    return undefined;
-  }
-  ctx.send(String(value));
-  return undefined;
-}
-
 function markSync(ctx: Context): Promise<void> {
   (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
   return RESOLVED_PROMISE;
@@ -80,11 +53,10 @@ function invokeHandlerStage(ctx: Context, handler: RouteHandler, shouldMarkSync:
       return shouldMarkSync ? markSync(ctx) : RESOLVED_PROMISE;
     }
     if (isThenable(result)) {
-      return Promise.resolve(result).then((val) => {
-        settleReturnedValue(ctx, val);
-      });
+      return Promise.resolve(result).then((val) => settleHandlerReturn(ctx, val));
     }
-    settleReturnedValue(ctx, result);
+    const settled = settleHandlerReturn(ctx, result);
+    if (settled !== undefined) return settled;
     return shouldMarkSync ? markSync(ctx) : RESOLVED_PROMISE;
   } catch (err: unknown) {
     return rejectSyncError(err);
@@ -103,7 +75,7 @@ function resumeDirectStages(
       return RESOLVED_PROMISE;
     }
     if (stage.kind === StageKind.HANDLER) {
-      const res = invokeHandlerStage(ctx, stage.fn as RouteHandler, false);
+      const res = invokeHandlerStage(ctx, stage.fn, false);
       if (i === len - 1) return res;
       if (res !== RESOLVED_PROMISE) {
         return res.then(() => resumeDirectStages(stages, i + 1, ctx));
@@ -112,7 +84,7 @@ function resumeDirectStages(
     }
     let out: unknown;
     try {
-      out = (stage.fn as Middleware)(ctx, NOOP_NEXT);
+      out = (stage.fn)(ctx, NOOP_NEXT);
     } catch (err: unknown) {
       return rejectSyncError(err);
     }
@@ -132,9 +104,9 @@ function runDirectStages(stages: readonly StageIR[], ctx: Context): Promise<void
     }
     if (stage.kind === StageKind.HANDLER) {
       if (i === len - 1) {
-        return invokeHandlerStage(ctx, stage.fn as RouteHandler, true);
+        return invokeHandlerStage(ctx, stage.fn, true);
       }
-      const res = invokeHandlerStage(ctx, stage.fn as RouteHandler, false);
+      const res = invokeHandlerStage(ctx, stage.fn, false);
       if (res !== RESOLVED_PROMISE) {
         return res.then(() => resumeDirectStages(stages, i + 1, ctx));
       }
@@ -142,7 +114,7 @@ function runDirectStages(stages: readonly StageIR[], ctx: Context): Promise<void
     }
     let out: unknown;
     try {
-      out = (stage.fn as Middleware)(ctx, NOOP_NEXT);
+      out = (stage.fn)(ctx, NOOP_NEXT);
     } catch (err: unknown) {
       return rejectSyncError(err);
     }
@@ -173,7 +145,7 @@ export function compileStageExecutor(
   }
 
   if (len === 1 && active[0]!.kind === StageKind.HANDLER) {
-    const handler = active[0]!.fn as RouteHandler;
+    const handler = active[0]!.fn;
     return (ctx: Context): Promise<void> => invokeHandlerStage(ctx, handler, true);
   }
 
@@ -193,10 +165,10 @@ export function compileStageExecutor(
   for (let i = 0; i < len; i++) {
     const stage = active[i]!;
     if (stage.kind === StageKind.HANDLER) {
-      const handler = stage.fn as RouteHandler;
+      const handler = stage.fn;
       fns[i] = (ctx: Context): Promise<void> => invokeHandlerStage(ctx, handler, false);
     } else {
-      fns[i] = stage.fn as Middleware;
+      fns[i] = stage.fn;
     }
   }
 

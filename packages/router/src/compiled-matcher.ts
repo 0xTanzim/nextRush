@@ -51,14 +51,12 @@ function buildRouteStages(
 ): { stages: StageIR[]; hasOnion: boolean } {
   const stages: StageIR[] = [];
   let hasOnion = false;
-  for (let i = 0; i < routerMiddleware.length; i++) {
-    const fn = routerMiddleware[i]!;
+  for (const fn of routerMiddleware) {
     const kind = classifyMiddlewareKind(fn);
     if (kind === StageKind.ONION) hasOnion = true;
     stages.push({ kind, name: fn.name || 'middleware', fn });
   }
-  for (let i = 0; i < entry.middleware.length; i++) {
-    const fn = entry.middleware[i]!;
+  for (const fn of entry.middleware) {
     const kind = classifyMiddlewareKind(fn);
     if (kind === StageKind.ONION) hasOnion = true;
     stages.push({ kind, name: fn.name || 'middleware', fn });
@@ -134,9 +132,9 @@ export function buildCompiledRoutes(
     }
 
     if (node.constrainedParamChildren !== undefined) {
-      for (let i = 0; i < node.constrainedParamChildren.length; i++) {
+      for (const child of node.constrainedParamChildren) {
         segs.push(null);
-        walk(node.constrainedParamChildren[i]!, segs);
+        walk(child, segs);
         segs.pop();
       }
     }
@@ -164,8 +162,7 @@ export function createCompiledMatcher(
 ): CompiledMatcher {
   const compiledRoutes = routes ?? buildCompiledRoutes(state.root, state.routerMiddleware);
   const routeById = new Map<number, CompiledRouteIR>();
-  for (let i = 0; i < compiledRoutes.length; i++) {
-    const r = compiledRoutes[i]!;
+  for (const r of compiledRoutes) {
     routeById.set(r.id, r);
   }
 

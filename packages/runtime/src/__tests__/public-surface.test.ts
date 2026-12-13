@@ -111,6 +111,7 @@ describe('Public API surface (runtime exports)', () => {
       'assertHeaderSafe',
       'isBodylessResponse',
       'jsonErrorResponse',
+      'settleHandlerReturn',
       'WebResponseBuilder',
 
       'OutgoingResponse',

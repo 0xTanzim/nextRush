@@ -3,7 +3,6 @@ import {
   StageKind,
   type Context,
   type InlineRouteContract,
-  type MetadataContribution,
   type Middleware,
   type RouteEntry,
   type RouteMetaMarker,
@@ -111,21 +110,21 @@ export function expandInlineContractEntries(
   const out: RouteEntry[] = [];
 
   const meta: Record<string, unknown> = {};
-  if (contract.summary !== undefined) meta['summary'] = contract.summary;
-  if (contract.description !== undefined) meta['description'] = contract.description;
-  if (contract.tags !== undefined) meta['tags'] = contract.tags;
-  if (contract.deprecated !== undefined) meta['deprecated'] = contract.deprecated;
-  if (contract.visibility !== undefined) meta['visibility'] = contract.visibility;
-  if (contract.acceptQuery !== undefined) meta['acceptQuery'] = contract.acceptQuery;
-  if (contract.body !== undefined) meta['bodySchema'] = contract.body;
-  if (contract.query !== undefined) meta['querySchema'] = contract.query;
-  if (contract.params !== undefined) meta['paramsSchema'] = contract.params;
-  if (contract.headers !== undefined) meta['headersSchema'] = contract.headers;
-  if (contract.response !== undefined) meta['responseSchemas'] = contract.response;
-  if (contract.statusCode !== undefined) meta['statusCode'] = contract.statusCode;
+  if (contract.summary !== undefined) meta.summary = contract.summary;
+  if (contract.description !== undefined) meta.description = contract.description;
+  if (contract.tags !== undefined) meta.tags = contract.tags;
+  if (contract.deprecated !== undefined) meta.deprecated = contract.deprecated;
+  if (contract.visibility !== undefined) meta.visibility = contract.visibility;
+  if (contract.acceptQuery !== undefined) meta.acceptQuery = contract.acceptQuery;
+  if (contract.body !== undefined) meta.bodySchema = contract.body;
+  if (contract.query !== undefined) meta.querySchema = contract.query;
+  if (contract.params !== undefined) meta.paramsSchema = contract.params;
+  if (contract.headers !== undefined) meta.headersSchema = contract.headers;
+  if (contract.response !== undefined) meta.responseSchemas = contract.response;
+  if (contract.statusCode !== undefined) meta.statusCode = contract.statusCode;
 
   if (Object.keys(meta).length > 0) {
-    const marker: RouteMetaMarker = { [ROUTE_METADATA]: meta as MetadataContribution };
+    const marker: RouteMetaMarker = { [ROUTE_METADATA]: meta };
     out.push(marker);
   }
 
@@ -139,8 +138,8 @@ export function expandInlineContractEntries(
     out.push(createContractValidationStage(contract));
   }
 
-  for (let i = 0; i < rest.length; i++) {
-    out.push(rest[i]!);
+  for (const entry of rest) {
+    out.push(entry);
   }
   return out;
 }

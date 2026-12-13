@@ -172,9 +172,9 @@ export function addRoute(
         const cKey = constraintKey(parsed.constraint);
         const list = (node.constrainedParamChildren ??= []);
         let existing: TrieNode | undefined;
-        for (let i = 0; i < list.length; i++) {
-          if (list[i]!.constraintKey === cKey) {
-            existing = list[i];
+        for (const child of list) {
+          if (child.constraintKey === cKey) {
+            existing = child;
             break;
           }
         }

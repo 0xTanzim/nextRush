@@ -311,7 +311,7 @@ async function executeTracedRequest(
       if (prefix !== undefined && prefix !== '/') {
         for (let i = 0; i < orderedHops.length; i++) {
           const hop = orderedHops[i];
-          if (hop !== undefined && hop.name === 'router:/') {
+          if (hop?.name === 'router:/') {
             orderedHops[i] = { ...hop, name: `router:${prefix}` };
           }
         }

@@ -55,7 +55,7 @@ export interface ParamDescriptorIR {
 export interface StageIR {
   readonly kind: StageKindValue;
   readonly name: string;
-  readonly fn: Middleware | RouteHandler;
+  readonly fn: Middleware  ;
   readonly category?: string;
   readonly skipOnBodyless?: boolean;
   readonly metadata?: Readonly<Record<string, unknown>>;
