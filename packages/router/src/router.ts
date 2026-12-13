@@ -129,7 +129,17 @@ export class Router extends RoutableBase {
     }
     const normalized = normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict);
     const depthBefore = this.state.maxDepth;
-    if (addRouteImpl(method, normalized, entries, middleware, this.state, recordIntrospection)) {
+    if (
+      addRouteImpl(
+        method,
+        normalized,
+        entries,
+        middleware,
+        this.state,
+        recordIntrospection,
+        this.activeMountPrefix
+      )
+    ) {
       this.hasParamRoutes = true;
       this.state.hasParamRoutes = true;
     }

@@ -1,5 +1,6 @@
 import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
+  RESOLVED_PROMISE,
   TELEMETRY_CONTEXT_KEY,
   UNMATCHED_ROUTE_ID,
   type Context,
@@ -87,8 +88,34 @@ export function dispatchMatchedRoute(
     (ctx as { _routeMiss404?: boolean })._routeMiss404 = false;
   }
   const dispatchRoute = notifyRouteMatched(ctx, entry, method);
-  if (dispatchRoute !== undefined) {
-    return dispatchRoute(ctx, entry, invokeRouteEntry, invokeRouteHandler, hasOuterNext);
+  const run = (): Promise<void> =>
+    dispatchRoute !== undefined
+      ? dispatchRoute(ctx, entry, invokeRouteEntry, invokeRouteHandler, hasOuterNext)
+      : invokeRouteEntry(ctx, entry, hasOuterNext);
+  const prefix = entry.mountPrefix;
+  if (prefix === undefined || prefix === '/') return run();
+  const outerPath = ctx.path;
+  const foldedPrefix = prefix.toLowerCase();
+  if (
+    outerPath.length < foldedPrefix.length ||
+    outerPath.slice(0, foldedPrefix.length).toLowerCase() !== foldedPrefix ||
+    (outerPath.length > foldedPrefix.length && outerPath.charCodeAt(foldedPrefix.length) !== 0x2f)
+  ) {
+    return run();
   }
-  return invokeRouteEntry(ctx, entry, hasOuterNext);
+  (ctx as { path: string }).path = outerPath.slice(foldedPrefix.length) || '/';
+  const result = run();
+  if (result === RESOLVED_PROMISE) {
+    (ctx as { path: string }).path = outerPath;
+    return result;
+  }
+  return result.then(
+    () => {
+      (ctx as { path: string }).path = outerPath;
+    },
+    (err: unknown) => {
+      (ctx as { path: string }).path = outerPath;
+      throw err;
+    }
+  );
 }

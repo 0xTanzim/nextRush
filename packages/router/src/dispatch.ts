@@ -181,7 +181,7 @@ function dispatchNonStatic(
     canonicalPath,
     originalPath,
     segCount,
-    false,
+    cls === 2,
     false,
     matchState
   );
