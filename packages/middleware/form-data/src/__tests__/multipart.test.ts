@@ -857,4 +857,14 @@ describe('BoundaryScanner', () => {
     const scanner = new BoundaryScanner('abc');
     expect(scanner.length).toBe(7);
   });
+
+  it('freezes the shared fields null-prototype base against prototype tampering', async () => {
+    const body = createMultipartBody([{ name: 'field', content: 'val' }]);
+    const parsed = await parseMultipart(body, BOUNDARY);
+    const proto = Object.getPrototypeOf(parsed.fields) as Record<string, unknown>;
+    expect(Object.isFrozen(proto)).toBe(true);
+    expect(() => {
+      proto.polluted = 'bad';
+    }).toThrow(TypeError);
+  });
 });

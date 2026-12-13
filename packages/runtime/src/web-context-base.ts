@@ -420,7 +420,14 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
   get bodyLength(): number | undefined {
     const cached = this._contentLength;
     if (cached >= -1) return cached === -1 ? undefined : cached;
-    const raw = this.get('content-length');
+    const record = this._cold?.[1];
+    let raw: string | undefined;
+    if (record === undefined) {
+      raw = this._req.headers.get('content-length') ?? undefined;
+    } else {
+      const value = record['content-length'];
+      raw = Array.isArray(value) ? value[0] : value;
+    }
     const parsed = raw ? +raw : -1;
     const len = Number.isInteger(parsed) && parsed >= 0 ? parsed : -1;
     this._contentLength = len;
@@ -764,7 +771,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     names: readonly string[],
     values: readonly string[],
     _mask: number,
-    tpl: unknown
+    tpl?: unknown
   ): void {
     if (tpl instanceof Headers) {
       const prev = cold[13] as Headers | undefined;

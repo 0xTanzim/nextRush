@@ -143,4 +143,13 @@ describe('getCookieNames', () => {
   it('should return single name', () => {
     expect(getCookieNames('only=one')).toEqual(['only']);
   });
+
+  it('freezes the shared null-prototype base so prototype tampering throws', () => {
+    const cookies = parseCookies('a=1');
+    const proto = Object.getPrototypeOf(cookies) as Record<string, unknown>;
+    expect(Object.isFrozen(proto)).toBe(true);
+    expect(() => {
+      proto.polluted = 'bad';
+    }).toThrow(TypeError);
+  });
 });
