@@ -63,7 +63,7 @@ function subtreeBestPrecedenceKey(
   remainingAfter: number,
   rootVersion: number
 ): PrecedenceKey {
-  const cacheKey = `${method}:${remainingAfter}`;
+  const cacheKey = String(method) + ':' + String(remainingAfter);
   let slot = precedenceKeyCache.get(child);
   if (slot === undefined || slot.version !== rootVersion) {
     slot = { version: rootVersion, byKey: new Map() };
