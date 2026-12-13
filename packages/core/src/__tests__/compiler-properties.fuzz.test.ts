@@ -874,3 +874,61 @@ describe('doctor mixed mount ledgers — real-world case', () => {
     expect(doctor(app).checks.some((c) => c.code === 'ERROR_HANDLER_AFTER_ROUTES')).toBe(true);
   });
 });
+
+describe('matcherless root mount and legacy dedupe — real-world cases', () => {
+  it('root mount guard engages for every path without a matcher', async () => {
+    const dispatchMw: Middleware = (ctx, next) => {
+      if (ctx.path === '/thing') {
+        ctx.json({ from: 'root-mount' });
+        return Promise.resolve();
+      }
+      return next !== undefined ? next() : Promise.resolve();
+    };
+    const routes = [routeIR(1, 'GET', '/thing', dispatchMw, '/')];
+    const main: Record<string, unknown> = {
+      mount: () => main,
+      compileRoutes: () => routes,
+      routes: () => dispatchMw,
+      seal: () => main,
+    };
+    const sub = {
+      compileRoutes: () => [],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+    };
+    const app = createApp({ router: main as never });
+    app.route('/', sub as never);
+    app.use((ctx) => {
+      ctx.json({ from: 'terminal' });
+    });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/thing'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ from: 'root-mount' });
+    await app.close();
+  });
+
+  it('legacy child route duplicating a root route is kept and flagged, not deduped', () => {
+    const legacyChild = {
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      getRoutes: () => [{ method: 'GET', path: '/x' }],
+      [INSPECT_PROVIDER]: () => ({ routes: [{ method: 'GET', path: '/x', state: 'declared' }] }),
+    };
+    const main: Record<string, unknown> = {
+      mount: () => main,
+      compileRoutes: () => [],
+      compileMatcher: () => ({
+        match: () => null,
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      }),
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      [INSPECT_PROVIDER]: () => ({
+        routes: [{ method: 'GET', path: '/api/x', state: 'declared' }],
+      }),
+    };
+    const app = createApp({ router: main as never });
+    app.route('/api', legacyChild as never);
+    const model = buildApplicationModel(app);
+    expect(model.routes.filter((r) => r.method === 'GET' && r.path === '/api/x')).toHaveLength(2);
+    expect(doctor(app).checks.some((c) => c.code === 'NR_RTR_DUPLICATE_ROUTE')).toBe(true);
+  });
+});
