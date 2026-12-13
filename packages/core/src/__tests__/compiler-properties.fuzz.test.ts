@@ -772,3 +772,105 @@ describe('inline contract on the real fetch path — real-world cases', () => {
     await app.close();
   });
 });
+
+describe('boot sealing and compile cache — real-world cases', () => {
+  it('seals mounted child routers at boot so late child registration fails', async () => {
+    let childSealed = false;
+    const child = {
+      compileRoutes: () => [],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      seal: () => {
+        childSealed = true;
+      },
+    };
+    const main: Record<string, unknown> = {
+      mount: () => main,
+      compileRoutes: () => [],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      seal: () => main,
+    };
+    const app = createApp({ router: main as never });
+    app.route('/api', child as never);
+    await app.ready();
+    expect(childSealed).toBe(true);
+    await app.close();
+  });
+
+  it('does not seal the router when a production security audit fails the boot', async () => {
+    let sealed = false;
+    const main: Record<string, unknown> = {
+      mount: () => main,
+      compileRoutes: () => [],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      seal: () => {
+        sealed = true;
+        return main;
+      },
+    };
+    const app = createApp({ env: 'production', router: main as never });
+    const { SECURITY_AUDIT } = await import('@nextrush/types');
+    const auditMw = Object.assign(async (_ctx: Context, next: () => Promise<void>) => next(), {
+      [SECURITY_AUDIT]: () => ({ level: 'throw', message: 'audit boom' }),
+    }) as Middleware;
+    app.use(auditMw);
+    await expect(app.ready()).rejects.toThrow('audit boom');
+    expect(sealed).toBe(false);
+  });
+
+  it('invalidates the compiled artifact when configuration changes after compile()', async () => {
+    const app = createApp();
+    const first = app.compile();
+    app.use((_ctx, next) => next());
+    const second = app.compile();
+    expect(second).not.toBe(first);
+    await app.close();
+  });
+
+  it('matcherless guard falls back to prefix engagement', async () => {
+    const dispatchMw: Middleware = (ctx, next) => {
+      if (ctx.path === '/api/things/42') {
+        ctx.json({ from: 'mount' });
+        return Promise.resolve();
+      }
+      return next !== undefined ? next() : Promise.resolve();
+    };
+    const routes = [routeIR(1, 'GET', '/api/things/:id', dispatchMw, '/api')];
+    const main: Record<string, unknown> = {
+      mount: () => main,
+      compileRoutes: () => routes,
+      routes: () => dispatchMw,
+      seal: () => main,
+    };
+    const sub = {
+      compileRoutes: () => [],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+    };
+    const app = createApp({ router: main as never });
+    app.route('/api', sub as never);
+    app.use((ctx) => {
+      ctx.json({ from: 'terminal' });
+    });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/api/things/42'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ from: 'mount' });
+    await app.close();
+  });
+});
+
+describe('doctor mixed mount ledgers — real-world case', () => {
+  it('flags errorHandler after a legacy mount even when a later baked mount carries the only sequence', () => {
+    const legacyChild = {
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+    };
+    const bakedChild = {
+      compileRoutes: () => [],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+    };
+    const app = createApp({ router: ledgerStubMain() as never });
+    app.route('/legacy', legacyChild as never);
+    app.use(errorHandler());
+    app.route('/api', bakedChild as never);
+    expect(doctor(app).checks.some((c) => c.code === 'ERROR_HANDLER_AFTER_ROUTES')).toBe(true);
+  });
+});
