@@ -269,7 +269,7 @@ export function createCompiledMatcher(
         if (staticHit !== null) return staticHit;
       }
       if (!state.hasParamRoutes) return null;
-      return matchDynamic(method, canonicalPath, path, segCount, false, false);
+      return matchDynamic(method, canonicalPath, path, segCount, false, cls === 2);
     },
 
     findAllowed(rawPath: string): AllowedMethodsResult {
