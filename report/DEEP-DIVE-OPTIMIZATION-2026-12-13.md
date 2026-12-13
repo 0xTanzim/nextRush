@@ -330,4 +330,45 @@ and reviewed-findings verification against source before acting.
 - Bun POST JSON trails Hono and raw significantly — do not generalize the
   hello-world/geomean lead to body-heavy paths without that number attached.
 - Bun AWS numbers from the 2026-12-12 run are diagnostic only (client
-  saturation flag) until the §3 rerun completes.
+  saturation flag) until the §3 rerun completes. (Update: pinning fix
+  implemented in `0a897633` + `9f47f5ea`; rerun still pending SSO re-login.)
+
+## 12. Step-1 measurements (2026-12-13, local)
+
+In-process measurements (200k iterations + 20k warmup per variant unless
+noted; Node bytes via `v8.getHeapStatistics`, Bun wall only — its heap
+counters are stubbed in this harness):
+
+- **Context shape census** (`node --allow-natives-syntax`, handler-captured
+  ctx after touching query/headers/state/cookies): `%HasFastProperties`
+  true in all five probes; `_cold` length varies by feature touched
+  (undefined / 2 / 8 / 9) with packed elements. Verdict: shape splitting
+  is **not** a measured cost — §6 item 5 deprioritized, census-first rule
+  worked as intended (no surgery without evidence).
+- **Async chain (2 passthrough middlewares, in-process fetch):** Node
+  sync 3.94 µs/op vs async 3.69 µs/op (parity within noise; native-promise
+  `Promise.resolve` elision is cheap on V8). Bun: sync 0.746 µs/op vs
+  async 1.240 µs/op (+0.49 µs per 2-middleware chain). The remaining
+  async tax is primarily a JSC-side cost; wire-level AWS middleware-stack
+  ratios already favour NextRush strongly, so no new async work is
+  justified from this data alone.
+- **POST decomposition (Node in-process, fresh `Request` per iteration —
+  construction cost common to all variants):** no-read 9.29 µs/op →
+  parse-small-body 15.67 µs/op (+6.4 µs parse path incl. text read,
+  defensive passes, parse, echo stringify) → 4KB body 19.73 µs/op.
+  Allocation delta parse-over-noread is small (+691 B/op); the harness
+  `Request` construction dominates bytes and confounds wire attribution.
+  Verdict: POST wire-gap decomposition still needs wire-level segment
+  experiments (raw handler variants) before the executor tournament —
+  in-process numbers alone cannot split executor vs defensive-pass cost.
+- **Zipfian param-heavy routing (200 param routes `/r{i}/:id/:sub`,
+  power-law mix):** table-dispatch prototype 0.466 µs/op string-only vs
+  NextRush fetch 5.41 µs/op (of which ~4.4 µs is `Response` construction,
+  per §2.3). Router dispatch at scale is **not** a bottleneck in either
+  mix measured (static-heavy or param-heavy hot ranks). Router work
+  deprioritized below POST/async items.
+
+Revised sequencing after these measurements: (a) wire-level POST segment
+decomposition, then Node POST tournament; (b) telemetry ON/OFF delta
+(still [UNMEASURED]); (c) dispatch-unification design spike — justified
+by drift-risk reduction more than by measured per-request cost.
