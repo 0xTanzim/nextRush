@@ -72,6 +72,7 @@ export class Application {
   private readonly middlewareStack: Middleware[] = [];
   private readonly _mwLedger: import('@nextrush/types').MiddlewareIdentity[] = [];
   private readonly _mountLedger: ApplicationMountRecord[] = [];
+  private _ledgerSeq = 0;
   private readonly securityAudits: SecurityAuditCheck[] = [];
   private readonly extensions: Extension<unknown>[] = [];
   private readonly extensionNames = new Set<string>();
@@ -218,7 +219,7 @@ export class Application {
     }
     for (const mw of middleware) {
       this.middlewareStack.push(mw);
-      recordAppMiddleware(this._mwLedger, mw);
+      recordAppMiddleware(this._mwLedger, mw, ++this._ledgerSeq);
       const mwSym = mw as unknown as Partial<Record<symbol, unknown>>;
       const detectedObserver = mwSym[TELEMETRY_OBSERVER_KEY] as TelemetryObserver | undefined;
       if (detectedObserver !== undefined && this._telemetryObserver === undefined) {
@@ -250,10 +251,10 @@ export class Application {
       this.router.mount(path, router as unknown as Router);
       if (Array.isArray(path)) {
         for (const p of path) {
-          recordAppMount(this._mountLedger, normalizeMountPrefix(p), router);
+          recordAppMount(this._mountLedger, normalizeMountPrefix(p), router, ++this._ledgerSeq);
         }
       } else {
-        recordAppMount(this._mountLedger, normalizeMountPrefix(path as string), router);
+        recordAppMount(this._mountLedger, normalizeMountPrefix(path as string), router, ++this._ledgerSeq);
       }
       return this;
     }

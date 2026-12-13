@@ -27,8 +27,8 @@ describe('Application cold AX ledger and app.request()', () => {
 
     const ledger = app[INSPECT_PROVIDER]();
     expect(ledger.middleware).toEqual([
-      { name: 'cors', category: 'security', scope: 'global', state: 'declared' },
-      { name: 'custom/unknown', scope: 'custom', state: 'unknown' },
+      { name: 'cors', category: 'security', scope: 'global', state: 'declared', seq: 1 },
+      { name: 'custom/unknown', scope: 'custom', state: 'unknown', seq: 2 },
     ]);
     expect(ledger.mounts).toHaveLength(2);
     expect(ledger.mounts[0]).toMatchObject({ prefix: '/api/v1', state: 'declared' });

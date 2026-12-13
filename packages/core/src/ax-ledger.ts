@@ -12,6 +12,7 @@ export interface ApplicationMountRecord {
   readonly prefix: string;
   readonly router: Routable;
   readonly state: KnowledgeState;
+  readonly seq?: number;
 }
 
 export interface ApplicationLedgerSnapshot {
@@ -19,7 +20,7 @@ export interface ApplicationLedgerSnapshot {
   readonly mounts: readonly ApplicationMountRecord[];
 }
 
-export function recordAppMiddleware(list: MiddlewareIdentity[], fn: Middleware): void {
+export function recordAppMiddleware(list: MiddlewareIdentity[], fn: Middleware, seq?: number): void {
   const m = (fn as unknown as Partial<Record<typeof MIDDLEWARE_META, MiddlewareMeta>>)[
     MIDDLEWARE_META
   ];
@@ -31,18 +32,20 @@ export function recordAppMiddleware(list: MiddlewareIdentity[], fn: Middleware):
           scope: 'global',
           state: 'declared',
           ...(m.origin ? { origin: m.origin } : {}),
+          ...(seq !== undefined ? { seq } : {}),
         }
-      : { name: 'custom/unknown', scope: 'custom', state: 'unknown' }
+      : { name: 'custom/unknown', scope: 'custom', state: 'unknown', ...(seq !== undefined ? { seq } : {}) }
   );
 }
 
 export function recordAppMount(
   list: ApplicationMountRecord[],
   prefix: string,
-  router: Routable
+  router: Routable,
+  seq?: number
 ): void {
   const declared =
     typeof router === 'object' &&
     typeof (router as unknown as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER] === 'function';
-  list.push({ prefix, router, state: declared ? 'declared' : 'unknown' });
+  list.push({ prefix, router, state: declared ? 'declared' : 'unknown', ...(seq !== undefined ? { seq } : {}) });
 }

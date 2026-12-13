@@ -102,6 +102,7 @@ export interface MiddlewareIdentity {
     | 'custom';
   readonly state: KnowledgeState;
   readonly origin?: SourceOrigin;
+  readonly seq?: number;
 }
 
 export interface DoctorCheck {

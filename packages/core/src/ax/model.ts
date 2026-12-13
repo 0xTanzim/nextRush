@@ -422,9 +422,11 @@ export function buildApplicationModel(app: Application): ApplicationModel {
   const allRoutes: ApplicationModel['routes'][number][] = [];
   const routeSecurityEntries: string[] = [];
 
+  const rootRouteKeys = new Set<string>();
   if (appAny.router !== undefined) {
     const rootRes = extractRoutesFromRouter(appAny.router);
     allRoutes.push(...rootRes.routes);
+    for (const r of rootRes.routes) rootRouteKeys.add(`${r.method} ${r.path}`);
     routeSecurityEntries.push(...rootRes.securityEntries);
     if (!rootRes.providerFound) {
       missingProviders.push('router');
@@ -435,7 +437,9 @@ export function buildApplicationModel(app: Application): ApplicationModel {
 
   const mounts: ApplicationModel['mounts'][number][] = ledger.mounts.map((m) => {
     const childRes = extractRoutesFromRouter(m.router, m.prefix);
-    allRoutes.push(...childRes.routes);
+    for (const r of childRes.routes) {
+      if (!rootRouteKeys.has(`${r.method} ${r.path}`)) allRoutes.push(r);
+    }
     routeSecurityEntries.push(...childRes.securityEntries);
     if (!childRes.providerFound) {
       missingProviders.push(`mount:${m.prefix}`);
@@ -461,8 +465,30 @@ export function buildApplicationModel(app: Application): ApplicationModel {
     });
   }
 
+  const mountSeqs = ledger.mounts
+    .map((m) => m.seq)
+    .filter((s): s is number => typeof s === 'number');
+  if (mountSeqs.length > 0 && mountSeqs.length === ledger.mounts.length) {
+    const firstMountSeq = Math.min(...mountSeqs);
+    const misordered = ledger.middleware.some(
+      (m) => m.category === 'error-handling' && typeof m.seq === 'number' && m.seq > firstMountSeq
+    );
+    if (misordered) {
+      checks.push({
+        id: 'ERROR_HANDLER_AFTER_ROUTES',
+        code: 'ERROR_HANDLER_AFTER_ROUTES',
+        severity: 'warning',
+        target: 'Application.middleware',
+        message: 'errorHandler() is registered after one or more mounted routes and will not catch errors thrown by earlier routes.',
+        fix: 'Register app.use(errorHandler()) before calling app.route(...) so it wraps all downstream routes.',
+        retryable: false,
+        state: 'observed',
+      });
+    }
+  }
+
   const mwStack = (appAny as { middlewareStack?: readonly unknown[] }).middlewareStack;
-  if (Array.isArray(mwStack) && mwStack.length > 1) {
+  if (mountSeqs.length === 0 && Array.isArray(mwStack) && mwStack.length > 1) {
     let firstRouteMountIdx = -1;
     let misorderedErrorHandler = false;
     for (let i = 0; i < mwStack.length; i++) {
