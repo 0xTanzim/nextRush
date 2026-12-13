@@ -304,20 +304,16 @@ async function executeTracedRequest(
       : { ...fetchOptions, streamRunners: loadTraceStreams },
   );
   const res = await handler(req);
-  if (tracedCtx !== undefined) {
-    try {
-      const matched = app.compile().matcher?.match(tracedCtx.method, tracedCtx.path);
-      const prefix = matched?.route.mountPrefix;
-      if (prefix !== undefined && prefix !== '/') {
-        for (let i = 0; i < orderedHops.length; i++) {
-          const hop = orderedHops[i];
-          if (hop?.name === 'router:/') {
-            orderedHops[i] = { ...hop, name: `router:${prefix}` };
-          }
+  if (tracedCtx !== undefined && typeof app.compile === 'function') {
+    const matched = app.compile().matcher?.match(tracedCtx.method, tracedCtx.path);
+    const prefix = matched?.route.mountPrefix;
+    if (prefix !== undefined && prefix !== '/') {
+      for (let i = 0; i < orderedHops.length; i++) {
+        const hop = orderedHops[i];
+        if (hop?.name === 'router:/') {
+          orderedHops[i] = { ...hop, name: `router:${prefix}` };
         }
       }
-    } catch {
-      // Structural doubles without a compiled matcher keep the root label.
     }
   }
   for (const hop of orderedHops) {
