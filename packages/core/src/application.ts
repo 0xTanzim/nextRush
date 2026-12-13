@@ -80,7 +80,7 @@ function matchingOptionsOf(target: unknown): MatchingOptionsSnapshot | undefined
   }
   const provider = (target as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER];
   if (typeof provider !== 'function') return undefined;
-  const fragment = (provider as () => { data?: MatchingOptionsSnapshot }).call(target);
+  const fragment = (provider as () => { data?: MatchingOptionsSnapshot } | undefined).call(target);
   return fragment?.data;
 }
 

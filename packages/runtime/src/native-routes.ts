@@ -73,14 +73,13 @@ export function buildNativeRouteTable(
   compiled: CompiledApp,
   options: NativeRouteTableOptions
 ): Record<string, Record<string, NativeRouteHandlerFn>> | undefined {
-  const routesTable: Record<string, Record<string, NativeRouteHandlerFn>> = Object.create(null);
+  const routesTable = Object.create(null) as Record<string, Record<string, NativeRouteHandlerFn>>;
   let loweredCount = 0;
   for (const route of compiled.ir.routes) {
     if (!isNativeRouteEligible(route)) continue;
-    (routesTable[route.pattern] ??= Object.create(null))[route.method] = createNativeRouteHandler(
-      route,
-      options
-    );
+    (routesTable[route.pattern] ??= Object.create(null) as Record<string, NativeRouteHandlerFn>)[
+      route.method
+    ] = createNativeRouteHandler(route, options);
     loweredCount++;
   }
   return loweredCount > 0 ? routesTable : undefined;
