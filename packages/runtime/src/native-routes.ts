@@ -6,10 +6,13 @@ import {
   type Context,
   type RouteParams,
 } from '@nextrush/types';
+import { DEFAULT_TIMEOUT_MS } from './constants';
+import { DeadlineScheduler } from './deadline-scheduler';
 
 type NativeContext = Context & {
   getResponse(): Response;
   _commitStaticNotFound?: () => void;
+  triggerTimeout?: (reason?: unknown) => void;
 };
 
 export type NativeRouteHandlerFn = (
@@ -21,6 +24,39 @@ export interface NativeRouteTableOptions {
   makeContext(req: Request, server: unknown): Context;
   onError(err: unknown, ctx: Context): Promise<Response>;
   fallbackFetch?: NativeRouteHandlerFn;
+  timeout?: number;
+}
+
+const nativeDeadlines = new DeadlineScheduler();
+const NATIVE_TIMEOUT = { timeout: true } as const;
+
+function raceNativeDeadline(
+  pending: Promise<Response>,
+  ctx: NativeContext,
+  timeoutMs: number
+): Promise<Response> {
+  let deadlineId = 0;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    deadlineId = nativeDeadlines.registerArg(timeoutMs, () => reject(NATIVE_TIMEOUT), null);
+  });
+  return Promise.race([pending, timeoutPromise]).then(
+    (value) => {
+      nativeDeadlines.cancelId(deadlineId);
+      return value;
+    },
+    (err: unknown) => {
+      nativeDeadlines.cancelId(deadlineId);
+      if (err === NATIVE_TIMEOUT) {
+        ctx.triggerTimeout?.();
+        if (!ctx.responded) {
+          ctx.status = 504;
+          ctx.json({ error: 'Gateway Timeout' });
+        }
+        return finalizeNativeResponse(ctx);
+      }
+      throw err;
+    }
+  );
 }
 
 const NATIVE_ROUTE_METHODS: ReadonlySet<string> = new Set([
@@ -138,6 +174,7 @@ export function createNativeRouteHandler(
   const hasMount = mountPrefix !== undefined && mountPrefix !== '/';
   const usesExecuteRoute = route.stages.length > 1 && compiled !== undefined;
   const fallbackFetch = options.fallbackFetch;
+  const timeoutMs = options.timeout ?? DEFAULT_TIMEOUT_MS;
 
   return (req: Request, server?: unknown): Response | Promise<Response> => {
     if (hasParams && fallbackFetch !== undefined) {
@@ -173,13 +210,15 @@ export function createNativeRouteHandler(
         res !== null &&
         typeof (res as PromiseLike<unknown>).then === 'function'
       ) {
-        return finishNativeAsync(res, ctx, outerPath, options, usesExecuteRoute);
+        const finished = finishNativeAsync(res, ctx, outerPath, options, usesExecuteRoute);
+        return timeoutMs > 0 ? raceNativeDeadline(finished, ctx, timeoutMs) : finished;
       }
 
       if (!usesExecuteRoute && !ctx.responded) {
         const settled = settleHandlerReturn(ctx, res);
         if (settled !== undefined) {
-          return finishNativeAsync(settled, ctx, outerPath, options, true);
+          const finished = finishNativeAsync(settled, ctx, outerPath, options, true);
+          return timeoutMs > 0 ? raceNativeDeadline(finished, ctx, timeoutMs) : finished;
         }
       }
 

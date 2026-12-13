@@ -184,4 +184,41 @@ describe('Unlock A — native-routes multi-stage and unconstrained param eligibi
     expect(errRes.status).toBe(500);
     expect(await errRes.text()).toBe('err:/api/v1/items/99');
   });
+
+  it('enforces the effective timeout on async lowered routes with a 504', async () => {
+    const route = makeRoute({ pattern: '/slow/:id', params: [{ name: 'id', segmentIndex: 2 }] });
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [route],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        modelHash: 'deadbeef',
+      },
+      matcher: null,
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      execute: async () => undefined,
+      executeRoute: () => new Promise<void>(() => undefined),
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+    const table = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new NativeTestContext(req),
+      onError: async () => new Response('err', { status: 500 }),
+      fallbackFetch: async () => new Response('fallback', { status: 200 }),
+      timeout: 50,
+    });
+    const handler = table?.['/slow/:id']?.['GET'];
+    expect(handler).toBeDefined();
+    const req = Object.assign(new Request('http://localhost/slow/1'), { params: { id: '1' } });
+    const started = Date.now();
+    const res = await handler!(req);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(res.status).toBe(504);
+    expect(await res.json()).toEqual({ error: 'Gateway Timeout' });
+  });
 });
