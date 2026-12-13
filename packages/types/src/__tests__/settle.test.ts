@@ -31,13 +31,16 @@ function asCtx(fake: FakeCtx): Context {
 }
 
 class ArbitraryThing {
-  constructor(readonly v: number) {}
+  v: number;
+  constructor(v: number) {
+    this.v = v;
+  }
 }
 
 const jsonValues: fc.Arbitrary<unknown> = fc.oneof(
   fc.constant(null),
   fc.array(fc.integer(), { maxLength: 8 }),
-  fc.record({ a: fc.integer(), b: fc.string({ maxLength: 8 }) }, { maxLength: 3 }),
+  fc.record({ a: fc.integer(), b: fc.string({ maxLength: 8 }) }),
   fc.integer().map((v) => new ArbitraryThing(v)),
   fc.integer().map((n) => (() => n) as unknown)
 );
