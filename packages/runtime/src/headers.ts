@@ -8,15 +8,88 @@ import {
   resolveByPeerList,
 } from './proxy-trust';
 
+type BunHeadersWithJson = Headers & {
+  toJSON?: () => Record<string, string | string[]>;
+};
+
+const PROXY_HEADERS_SYM = Symbol('nr.proxyHeaders');
+const PROXY_MAT_SYM = Symbol('nr.proxyMat');
+
+interface LazyHeadersTarget {
+  [PROXY_HEADERS_SYM]: Headers & { toJSON: () => Record<string, string | string[]> };
+  [PROXY_MAT_SYM]: Record<string, string | string[]> | undefined;
+}
+
+function ensureMaterialized(target: LazyHeadersTarget): Record<string, string | string[]> {
+  let materialized = target[PROXY_MAT_SYM];
+  if (materialized === undefined) {
+    materialized = target[PROXY_HEADERS_SYM].toJSON();
+    Object.setPrototypeOf(materialized, null);
+    const setCookie = materialized['set-cookie'];
+    if (Array.isArray(setCookie) && setCookie.length === 1) {
+      const firstCookie = setCookie[0];
+      if (firstCookie !== undefined) materialized['set-cookie'] = firstCookie;
+    }
+    target[PROXY_MAT_SYM] = materialized;
+  }
+  return materialized;
+}
+
+const HEADERS_PROXY_HANDLER: ProxyHandler<LazyHeadersTarget> = {
+  get(target, prop) {
+    if (typeof prop !== 'string') return undefined;
+    const materialized = target[PROXY_MAT_SYM];
+    if (materialized !== undefined) return materialized[prop];
+    const lower = prop.toLowerCase();
+    if (lower !== prop) return undefined;
+    if (lower === 'set-cookie') {
+      const cookies = target[PROXY_HEADERS_SYM].getSetCookie();
+      return cookies.length === 0 ? undefined : cookies.length === 1 ? cookies[0] : cookies;
+    }
+    return target[PROXY_HEADERS_SYM].get(lower) ?? undefined;
+  },
+  has(target, prop) {
+    if (typeof prop !== 'string') return false;
+    const materialized = target[PROXY_MAT_SYM];
+    if (materialized !== undefined) return prop in materialized;
+    return prop === prop.toLowerCase() && target[PROXY_HEADERS_SYM].has(prop);
+  },
+  set(target, prop, value) {
+    return Reflect.set(ensureMaterialized(target), prop, value);
+  },
+  deleteProperty(target, prop) {
+    return Reflect.deleteProperty(ensureMaterialized(target), prop);
+  },
+  ownKeys(target) {
+    return Object.keys(ensureMaterialized(target));
+  },
+  getOwnPropertyDescriptor(target, prop) {
+    return Object.getOwnPropertyDescriptor(ensureMaterialized(target), prop);
+  },
+};
+
 export function headersToRecord(headers: Headers): IncomingHeaders {
+  const getJson = (headers as BunHeadersWithJson).toJSON;
+  if (typeof getJson === 'function') {
+    const target = createNullProtoBag() as unknown as LazyHeadersTarget;
+    target[PROXY_HEADERS_SYM] = headers as Headers & {
+      toJSON: () => Record<string, string | string[]>;
+    };
+    target[PROXY_MAT_SYM] = undefined;
+    return new Proxy(target, HEADERS_PROXY_HANDLER) as unknown as IncomingHeaders;
+  }
+
   const record = createNullProtoBag();
 
-  // Handle set-cookie out of band because Headers.forEach folds multi-valued headers.
   const getSetCookie = (headers as { getSetCookie?: () => string[] }).getSetCookie;
   const hasSetCookieApi = typeof getSetCookie === 'function';
+  let sawSetCookie = 0;
 
   headers.forEach((value, key) => {
-    if (hasSetCookieApi && key === 'set-cookie') return;
+    if (hasSetCookieApi && key === 'set-cookie') {
+      sawSetCookie = 1;
+      return;
+    }
     const existing = record[key];
     record[key] =
       existing === undefined
@@ -26,10 +99,12 @@ export function headersToRecord(headers: Headers): IncomingHeaders {
           : [existing, value];
   });
 
-  if (hasSetCookieApi) {
+  if (sawSetCookie !== 0 && hasSetCookieApi) {
     const cookies = getSetCookie.call(headers);
     if (cookies.length > 0) {
-      record['set-cookie'] = cookies.length === 1 ? cookies[0]! : cookies;
+      const firstCookie = cookies[0];
+      record['set-cookie'] =
+        cookies.length === 1 && firstCookie !== undefined ? firstCookie : cookies;
     }
   }
 
