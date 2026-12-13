@@ -121,7 +121,7 @@ function createMountGuard(
 ): Middleware {
   const folded = prefixes.map((p) => p.toLowerCase());
   const guard: Middleware = (ctx: Context, next?: () => Promise<void>) => {
-    if (patterns !== undefined && patterns.size === 0 && matcher === undefined) {
+    if (patterns?.size === 0 && matcher === undefined) {
       return next !== undefined ? next() : Promise.resolve();
     }
     if (matcher !== undefined) {

@@ -78,6 +78,8 @@ export class BunContext extends WebContextBase {
     let pendingError: unknown;
     let hasPendingError = false;
 
+    const isClosed = (): boolean => closed;
+
     const ensureStarted = (): void => {
       if (!started) {
         started = true;
@@ -145,7 +147,7 @@ export class BunContext extends WebContextBase {
           return Promise.reject(err);
         }
         ensureStarted();
-        if (closed) {
+        if (isClosed()) {
           const err = new Error('Cannot write to stream: client has disconnected.');
           err.name = 'StreamAbortedError';
           return Promise.reject(err);
