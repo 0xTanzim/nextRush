@@ -37,7 +37,13 @@ function raceNativeDeadline(
 ): Promise<Response> {
   let deadlineId = 0;
   const timeoutPromise = new Promise<never>((_resolve, reject) => {
-    deadlineId = nativeDeadlines.registerArg(timeoutMs, () => reject(NATIVE_TIMEOUT), null);
+    deadlineId = nativeDeadlines.registerArg(
+      timeoutMs,
+      () => {
+        reject(NATIVE_TIMEOUT);
+      },
+      null
+    );
   });
   return Promise.race([pending, timeoutPromise]).then(
     (value) => {
