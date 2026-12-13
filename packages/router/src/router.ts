@@ -25,7 +25,7 @@ import { type RedirectStatus } from './redirect';
 import { RoutableBase, runRouteGroup, type RouteGroup } from './group-router';
 import { resolveMatch, type MatchState } from './match-route';
 import { createWalkPool } from './walk-pool';
-import { copyRoutes } from './composition';
+import { composeMountPrefix, copyRoutes } from './composition';
 import { sealRouterMiddleware as sealRouterMiddlewareImpl } from './middleware-adapter';
 import {
   addRoute as addRouteImpl,
@@ -117,7 +117,8 @@ export class Router extends RoutableBase {
     path: string,
     entries: RouteEntry[],
     middleware: Middleware[] = [],
-    recordIntrospection = true
+    recordIntrospection = true,
+    innerMountPrefix?: string
   ): void {
     this.assertMutable(`router.${method.toLowerCase()}("${path}")`);
     const rawPath: unknown = path;
@@ -132,6 +133,7 @@ export class Router extends RoutableBase {
       );
     }
     const normalized = normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict);
+    const effectiveMountPrefix = composeMountPrefix(this.activeMountPrefix, innerMountPrefix);
     const depthBefore = this.state.maxDepth;
     if (
       addRouteImpl(
@@ -141,7 +143,7 @@ export class Router extends RoutableBase {
         middleware,
         this.state,
         recordIntrospection,
-        this.activeMountPrefix,
+        effectiveMountPrefix,
         this.activeMountOrdinal
       )
     ) {
@@ -274,7 +276,9 @@ export class Router extends RoutableBase {
     this.activeMountPrefix = displayPrefix;
     this.activeMountOrdinal = this.mountOrdinalCounter++;
     try {
-      copyRoutes(router.root, prefix, [], router.routerMiddleware, this.addRoute.bind(this));
+      copyRoutes(router.root, prefix, [], router.routerMiddleware, (m, p, e, mw, innerMountPrefix) => {
+        this.addRoute(m, p, e, mw, true, innerMountPrefix);
+      });
     } finally {
       this.activeMountPrefix = prevMountPrefix;
       this.activeMountOrdinal = prevMountOrdinal;

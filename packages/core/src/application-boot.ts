@@ -102,6 +102,17 @@ interface MountMatcher {
   ): { route: { method: string; pattern: string; mountPrefix?: string } } | null;
 }
 
+function matchesFoldedMountPrefix(
+  hitPrefix: string | undefined,
+  foldedPrefixes: readonly string[]
+): boolean {
+  if (hitPrefix === undefined) return false;
+  for (const p of foldedPrefixes) {
+    if (p === '/' || hitPrefix === p || hitPrefix.startsWith(`${p}/`)) return true;
+  }
+  return false;
+}
+
 function createMountGuard(
   prefixes: readonly string[],
   rootMiddleware: Middleware,
@@ -119,7 +130,7 @@ function createMountGuard(
         return rootMiddleware(ctx, next as () => Promise<void>);
       }
       const hitPrefix = hit === null ? undefined : hit.route.mountPrefix?.toLowerCase();
-      if (hitPrefix === undefined || !folded.includes(hitPrefix)) {
+      if (!matchesFoldedMountPrefix(hitPrefix, folded)) {
         return next !== undefined ? next() : Promise.resolve();
       }
       return rootMiddleware(ctx, next as () => Promise<void>);
@@ -178,8 +189,7 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
               if (hasOrdinals) {
                 if (route.mountOrdinal === undefined || !ordinals.has(route.mountOrdinal)) continue;
               } else {
-                if (route.mountPrefix === undefined) continue;
-                if (!foldedPrefixes.includes(route.mountPrefix.toLowerCase())) continue;
+                if (!matchesFoldedMountPrefix(route.mountPrefix?.toLowerCase(), foldedPrefixes)) continue;
               }
               assigned.add(key);
               patterns.add(key);
