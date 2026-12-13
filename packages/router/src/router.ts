@@ -264,14 +264,6 @@ export class Router extends RoutableBase {
       childrenCount: router.registrations.length,
       ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
     });
-    if (
-      router.opts.caseSensitive !== this.opts.caseSensitive ||
-      router.opts.decode !== this.opts.decode ||
-      router.opts.strict !== this.opts.strict
-    ) {
-      this.mountLegacy(displayPrefix, router);
-      return;
-    }
     const prevMountPrefix = this.activeMountPrefix;
     this.activeMountPrefix = displayPrefix;
     try {
@@ -279,33 +271,6 @@ export class Router extends RoutableBase {
     } finally {
       this.activeMountPrefix = prevMountPrefix;
     }
-  }
-
-  private mountLegacy(prefix: string, child: Router): void {
-    const childMw = child.routes();
-    const mw: Middleware = async (ctx, next) => {
-      const remainder = resolveRouterMountPrefix(
-        child._prefixMemo,
-        ctx.path,
-        prefix,
-        child.opts.caseSensitive,
-        child.opts.strict
-      );
-      if (remainder === undefined) {
-        return next();
-      }
-      const outerPath = ctx.path;
-      (ctx as { path: string }).path = remainder;
-      try {
-        await childMw(ctx, async () => {
-          (ctx as { path: string }).path = outerPath;
-          await next();
-        });
-      } finally {
-        (ctx as { path: string }).path = outerPath;
-      }
-    };
-    this.use(mw);
   }
 
   match(method: HttpMethod, path: string): RouteMatch | null {
@@ -408,6 +373,7 @@ export class Router extends RoutableBase {
       prefix: this.opts.prefix,
       caseSensitive: this.opts.caseSensitive,
       strict: this.opts.strict,
+      decode: this.opts.decode,
       routerMiddleware: this.routerMiddleware.slice(),
       mounts: this.mounts.slice(),
       groups: this.groups.slice(),

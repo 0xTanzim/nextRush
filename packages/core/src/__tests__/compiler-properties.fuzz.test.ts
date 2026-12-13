@@ -932,3 +932,198 @@ describe('matcherless root mount and legacy dedupe — real-world cases', () => 
     expect(doctor(app).checks.some((c) => c.code === 'NR_RTR_DUPLICATE_ROUTE')).toBe(true);
   });
 });
+
+describe('matching-options mismatch mount — real-world case', () => {
+  it('falls back to legacy stack mount so the child keeps its own case sensitivity', async () => {
+    let mountCalls = 0;
+    const childMw: Middleware = (ctx, next) => {
+      if (ctx.path === '/Secret') {
+        ctx.json({ secret: true, path: ctx.path });
+        return Promise.resolve();
+      }
+      return next !== undefined ? next() : Promise.resolve();
+    };
+    const child = {
+      compileRoutes: () => [],
+      routes: () => childMw,
+      [INSPECT_PROVIDER]: () => ({
+        data: { caseSensitive: true, strict: false, decode: true },
+      }),
+    };
+    const main: Record<string, unknown> = {
+      mount: () => {
+        mountCalls++;
+        return main;
+      },
+      compileRoutes: () => [],
+      compileMatcher: () => ({
+        match: () => null,
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      }),
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      seal: () => main,
+      [INSPECT_PROVIDER]: () => ({
+        data: { caseSensitive: false, strict: false, decode: true },
+      }),
+    };
+    const app = createApp({ router: main as never });
+    app.route('/api', child as never);
+    app.use((ctx) => {
+      ctx.json({ terminal: true });
+    });
+    await app.ready();
+
+    expect(mountCalls).toBe(0);
+    const hit = await app.fetch(new Request('http://localhost/api/Secret'));
+    expect(await hit.json()).toEqual({ secret: true, path: '/Secret' });
+    const miss = await app.fetch(new Request('http://localhost/api/secret'));
+    expect(await miss.json()).toEqual({ terminal: true });
+    await app.close();
+  });
+});
+
+describe('application branches — real-world cases', () => {
+  const COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
+  const MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
+  const OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
+
+  it('setTelemetryObserver invokes compiler and mount-endpoints hooks when present', async () => {
+    const app = createApp();
+    let mountEndpointsCalls = 0;
+    const observer = {
+      [COMPILER_KEY]: () => ({}),
+      [MOUNT_ENDPOINTS_KEY]: (target: unknown) => {
+        mountEndpointsCalls++;
+        expect(target).toBe(app);
+      },
+    };
+    app.setTelemetryObserver(observer as never);
+    expect(mountEndpointsCalls).toBe(1);
+    await app.close();
+  });
+
+  it('telemetry attachment shutdown runs on close', async () => {
+    let shutdownCalls = 0;
+    const app = createApp({
+      telemetry: {
+        observer: {} as never,
+        shutdown: async () => {
+          shutdownCalls++;
+        },
+      },
+    });
+    await app.ready();
+    await app.close();
+    expect(shutdownCalls).toBe(1);
+  });
+
+  it('second observer-carrying middleware does not replace the first observer', async () => {
+    const app = createApp();
+    let firstMounts = 0;
+    let secondMounts = 0;
+    const mw1 = Object.assign(async (_ctx: Context, next: () => Promise<void>) => next(), {
+      [OBSERVER_KEY]: {
+        [COMPILER_KEY]: () => ({}),
+        [MOUNT_ENDPOINTS_KEY]: () => {
+          firstMounts++;
+        },
+      },
+    }) as Middleware;
+    const mw2 = Object.assign(async (_ctx: Context, next: () => Promise<void>) => next(), {
+      [OBSERVER_KEY]: {
+        [COMPILER_KEY]: () => ({}),
+        [MOUNT_ENDPOINTS_KEY]: () => {
+          secondMounts++;
+        },
+      },
+    }) as Middleware;
+    app.use(mw1, mw2);
+    expect(firstMounts).toBe(1);
+    expect(secondMounts).toBe(0);
+    await app.close();
+  });
+
+  it('routerless app.route falls back to legacy stack mounting', async () => {
+    const childMw: Middleware = (ctx, next) => {
+      if (ctx.path === '/x') {
+        ctx.json({ legacy: true });
+        return Promise.resolve();
+      }
+      return next !== undefined ? next() : Promise.resolve();
+    };
+    const child = { routes: () => childMw };
+    const app = createApp();
+    app.route('/api', child as never);
+    app.use((ctx) => {
+      ctx.json({ terminal: true });
+    });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/api/x'));
+    expect(await res.json()).toEqual({ legacy: true });
+    await app.close();
+  });
+
+  it('strict mismatch also falls back to legacy mounting', async () => {
+    let mountCalls = 0;
+    const child = {
+      compileRoutes: () => [],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      [INSPECT_PROVIDER]: () => ({ data: { caseSensitive: false, strict: true, decode: true } }),
+    };
+    const main: Record<string, unknown> = {
+      mount: () => {
+        mountCalls++;
+        return main;
+      },
+      compileRoutes: () => [],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      seal: () => main,
+      [INSPECT_PROVIDER]: () => ({ data: { caseSensitive: false, strict: false, decode: true } }),
+    };
+    const app = createApp({ router: main as never });
+    app.route('/api', child as never);
+    expect(mountCalls).toBe(0);
+    await app.close();
+  });
+
+  it('array-path baked mount records guard specs for every prefix', async () => {
+    let mountedPrefixes: unknown[] = [];
+    const main: Record<string, unknown> = {
+      mount: (p: unknown) => {
+        mountedPrefixes.push(p);
+        return main;
+      },
+      compileRoutes: () => [],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      seal: () => main,
+    };
+    const sub = {
+      compileRoutes: () => [],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+    };
+    const app = createApp({ router: main as never });
+    app.route(['/a', '/b'], sub as never);
+    expect(mountedPrefixes).toEqual([['/a', '/b']]);
+    await app.ready();
+    await app.close();
+  });
+
+  it('request() accepts URL instances and Request with init', async () => {
+    const app = createApp();
+    app.use((ctx) => {
+      ctx.json({ method: ctx.method, path: ctx.path });
+    });
+    const byUrl = await app.request(new URL('http://localhost/via-url'));
+    expect(await byUrl.json()).toEqual({ method: 'GET', path: '/via-url' });
+    const byReq = await app.request(new Request('http://localhost/via-req'), { method: 'POST' });
+    expect(await byReq.json()).toEqual({ method: 'POST', path: '/via-req' });
+    await app.close();
+  });
+
+  it('compile() before ready with a router throws APP_NOT_READY', () => {
+    const app = createApp({ router: fakeRouter([]) as never });
+    expect(() => app.compile()).toThrowError(
+      expect.objectContaining({ code: 'APP_NOT_READY' })
+    );
+  });
+});

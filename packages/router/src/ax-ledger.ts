@@ -32,6 +32,7 @@ export interface RouterLedgerSnapshot {
   readonly prefix: string;
   readonly caseSensitive: boolean;
   readonly strict: boolean;
+  readonly decode?: boolean;
   readonly routerMiddleware: readonly Middleware[];
   readonly mounts: readonly RouterMountRecord[];
   readonly groups: readonly RouteGroupRecord[];

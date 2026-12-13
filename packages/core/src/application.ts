@@ -68,6 +68,22 @@ const TELEMETRY_COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
 const TELEMETRY_MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
 
+interface MatchingOptionsSnapshot {
+  readonly caseSensitive?: boolean;
+  readonly strict?: boolean;
+  readonly decode?: boolean;
+}
+
+function matchingOptionsOf(target: unknown): MatchingOptionsSnapshot | undefined {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
+    return undefined;
+  }
+  const provider = (target as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER];
+  if (typeof provider !== 'function') return undefined;
+  const fragment = (provider as () => { data?: MatchingOptionsSnapshot }).call(target);
+  return fragment?.data;
+}
+
 export class Application {
   private readonly middlewareStack: Middleware[] = [];
   private readonly _mwLedger: import('@nextrush/types').MiddlewareIdentity[] = [];
@@ -248,8 +264,17 @@ export class Application {
 
   route(path: string | readonly string[], router: Routable): this {
     this.assertConfigurable('route');
+    const childOptions = matchingOptionsOf(router);
+    const parentOptions = this.router !== undefined ? matchingOptionsOf(this.router) : undefined;
+    const optionsDiffer =
+      childOptions !== undefined &&
+      parentOptions !== undefined &&
+      (childOptions.caseSensitive !== parentOptions.caseSensitive ||
+        childOptions.strict !== parentOptions.strict ||
+        (childOptions.decode ?? true) !== (parentOptions.decode ?? true));
     if (
       this.router !== undefined &&
+      !optionsDiffer &&
       typeof this.router.mount === 'function' &&
       typeof (router as unknown as { compileRoutes?: unknown }).compileRoutes === 'function'
     ) {
