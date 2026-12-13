@@ -146,7 +146,7 @@ export function compileApp(app: CompilableApplication): CompiledApp {
   const fallbackExec = compileStageExecutor(fallbackStages, { warnDoubleResponse });
   const execute = app.compileRunnerCallback();
 
-  const ir: CompiledAppIR = {
+  const rawIr: CompiledAppIR = {
     routes: compiledRoutes,
     fallbackStages,
     hasTelemetry,
@@ -155,6 +155,13 @@ export function compileApp(app: CompilableApplication): CompiledApp {
     caseSensitive: false,
     modelHash: fnv1aHex(hashParts.join('|')),
   };
+  const telemetryIrPass = (
+    app._telemetryObserver as unknown as Partial<Record<symbol, unknown>> | undefined
+  )?.[Symbol.for('nr.telemetryIrPass')] as
+    | ((input: CompiledAppIR, obs: unknown) => { readonly ir: CompiledAppIR })
+    | undefined;
+  const ir: CompiledAppIR =
+    telemetryIrPass !== undefined ? telemetryIrPass(rawIr, app._telemetryObserver).ir : rawIr;
 
   const attachError = (pending: Promise<void>, ctx: Context): Promise<void> => {
     if (pending === RESOLVED_PROMISE) return pending;

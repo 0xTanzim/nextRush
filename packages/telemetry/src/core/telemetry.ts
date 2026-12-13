@@ -1,7 +1,7 @@
 import { RESOLVED_PROMISE, type Context, type Middleware, type RouteHandler } from '@nextrush/types';
 
 import { CardinalityGuard } from './cardinality-guard';
-import { compileInstrumentedApplicationCallback } from './core-compiler';
+import { applyTelemetryIRPass, compileInstrumentedApplicationCallback } from './ir-pass';
 import { createMetricsHandler, setTraceContext } from './endpoints';
 import { isProductionEnvironment, TelemetryConfigError } from './errors';
 import { formatPrometheusText } from './formatters';
@@ -289,6 +289,7 @@ const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
 const TELEMETRY_FLUSH_KEY = Symbol.for('nr.telemetryFlush');
 const TELEMETRY_COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
+const TELEMETRY_IR_PASS_KEY = Symbol.for('nr.telemetryIrPass');
 const ROUTE_PREFIX_KEY = Symbol.for('nextrush.routePrefix');
 type StatusClass = (typeof STATUS_CLASSES)[number];
 
@@ -1200,6 +1201,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
       (mw as unknown as Record<symbol, unknown>)[TELEMETRY_OBSERVER_KEY] = observer;
       (mw as unknown as Record<symbol, unknown>)[TELEMETRY_COMPILER_KEY] = compileInstrumentedApplicationCallback;
+      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = applyTelemetryIRPass;
       (mw as unknown as Record<symbol, unknown>)[TELEMETRY_SHUTDOWN_KEY] = () => instance.shutdown();
       return mw;
     },
@@ -1645,6 +1647,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
   (observer as unknown as Record<symbol, unknown>)[TELEMETRY_FLUSH_KEY] = () => instance.flush();
   (observer as unknown as Record<symbol, unknown>)[TELEMETRY_COMPILER_KEY] = compileInstrumentedApplicationCallback;
+  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = applyTelemetryIRPass;
   (instance as unknown as Record<symbol, unknown>)[TELEMETRY_INTERNAL_KEY] = internalApi;
 
   return instance;

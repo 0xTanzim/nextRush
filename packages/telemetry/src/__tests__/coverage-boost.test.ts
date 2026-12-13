@@ -14,7 +14,7 @@ import {
   compileInstrumentedApplicationCallback,
   type CoreCompilerHelpers,
   type StreamTelemetryBridge,
-} from '../core/core-compiler';
+} from '../core/ir-pass';
 import {
   assertEndpointAuth,
   createMetricsHandler,
