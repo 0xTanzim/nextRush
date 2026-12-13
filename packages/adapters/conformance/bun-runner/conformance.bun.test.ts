@@ -242,3 +242,90 @@ describe('bun adapter — lazy body parsing on real Bun (RFC-047)', () => {
     }
   });
 });
+
+describe('bun direct-stream pull-through', () => {
+  const CHUNK = new Uint8Array(1024 * 1024).fill(120);
+
+  test('streams more than the 64 MiB pre-pull pending bound to completion', async () => {
+    const app = createApp({ router: createRouter() });
+    const chunks = 72;
+    app.get('/big', (ctx) =>
+      ctx.stream(async (writer) => {
+        for (let i = 0; i < chunks; i++) {
+          await writer.write(CHUNK);
+        }
+      })
+    );
+
+    const server = await serve(app, { port: 0 });
+    try {
+      const res = await fetch(`http://127.0.0.1:${String(server.port)}/big`);
+      expect(res.status).toBe(200);
+      const body = await res.arrayBuffer();
+      expect(body.byteLength).toBe(chunks * CHUNK.byteLength);
+    } finally {
+      await server.close();
+    }
+  });
+
+  test('a producer error before the first write still answers 500', async () => {
+    const app = createApp({ router: createRouter() });
+    app.get('/early-error', (ctx) =>
+      ctx.stream(async () => {
+        throw new Error('boom-before-write');
+      })
+    );
+
+    const server = await serve(app, { port: 0 });
+    try {
+      const res = await fetch(`http://127.0.0.1:${String(server.port)}/early-error`);
+      expect(res.status).toBe(500);
+      const body = (await res.json()) as { code?: string };
+      expect(body.code).toBe('INTERNAL_ERROR');
+    } finally {
+      await server.close();
+    }
+  });
+
+  test('client disconnect aborts the background producer', async () => {
+    const app = createApp({ router: createRouter() });
+    let producerAborted = false;
+    app.get('/slow', (ctx) =>
+      ctx.stream(async (writer) => {
+        try {
+          for (let i = 0; i < 10000; i++) {
+            await writer.write(CHUNK);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+          }
+        } catch (err) {
+          if (err instanceof Error && err.name === 'StreamAbortedError') producerAborted = true;
+          throw err;
+        }
+      })
+    );
+
+    const server = await serve(app, { port: 0 });
+    try {
+      const controller = new AbortController();
+      const res = await fetch(`http://127.0.0.1:${String(server.port)}/slow`, {
+        signal: controller.signal,
+      });
+      expect(res.status).toBe(200);
+      const reader = res.body!.getReader();
+      await reader.read();
+      controller.abort();
+      try {
+        await reader.read();
+      } catch {
+        // expected after abort
+      }
+      const deadline = Date.now() + 3000;
+      while (!producerAborted && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(producerAborted).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+});
