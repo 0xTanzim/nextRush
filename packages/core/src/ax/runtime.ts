@@ -265,8 +265,9 @@ async function executeTracedRequest(
       mountCursor++;
       routerHopLabels.set(idx, `router:${prefix}`);
     } else if (Array.isArray(guardPrefix) && guardPrefix.length > 0) {
-      guardPrefixesByIndex.set(idx, guardPrefix as readonly string[]);
-      routerHopLabels.set(idx, `router:${guardPrefix[0]}`);
+      const prefixes = guardPrefix as readonly string[];
+      guardPrefixesByIndex.set(idx, prefixes);
+      routerHopLabels.set(idx, `router:${prefixes[0]!}`);
     } else if (rootMw !== undefined && (fn === rootMw || guardMws.includes(fn))) {
       routerHopLabels.set(idx, 'router:/');
     }

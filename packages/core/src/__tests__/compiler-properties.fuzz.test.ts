@@ -1087,7 +1087,7 @@ describe('application branches — real-world cases', () => {
   });
 
   it('array-path baked mount records guard specs for every prefix', async () => {
-    let mountedPrefixes: unknown[] = [];
+    const mountedPrefixes: unknown[] = [];
     const main: Record<string, unknown> = {
       mount: (p: unknown) => {
         mountedPrefixes.push(p);
@@ -1131,7 +1131,7 @@ describe('application branches — real-world cases', () => {
 describe('AX model exotic route metadata — real-world case', () => {
   it('resolves middleware names, schemas, and hashes exotic metadata deterministically', async () => {
     const { MIDDLEWARE_META, MIDDLEWARE_NAME_KEY } = await import('@nextrush/types');
-    function namedFn(this: void) {
+    function namedFn() {
       return undefined;
     }
     Object.defineProperty(namedFn, MIDDLEWARE_META, {
@@ -1259,5 +1259,78 @@ describe('guard identity — same prefix mounts and prior mounts', () => {
     const resB = await app.fetch(new Request('http://localhost/api/b-only'));
     expect(await resB.json()).toEqual({ from: 'b-only', auth: false });
     await app.close();
+  });
+});
+
+describe('AX model hashing of exotic metadata — branch cases', () => {
+  it('hashes dates, regexps, sets, maps, toJSON values, and throwing getters deterministically', () => {
+    const throwingGetter: Record<string, unknown> = {};
+    Object.defineProperty(throwingGetter, 'boom', {
+      enumerable: true,
+      get() {
+        throw new Error('getter boom');
+      },
+    });
+    const exotic: Record<string, unknown> = {
+      invalidDate: new Date(Number.NaN),
+      pattern: /ab+c/gi,
+      tags: new Set(['b', 'a']),
+      lookup: new Map([['k2', 2], ['k1', 1]]),
+      custom: {
+        toJSON: () => ({ wrapped: true }),
+      },
+      unserializable: {
+        toJSON: () => {
+          throw new Error('toJSON boom');
+        },
+      },
+      withGetter: throwingGetter,
+      mixed: [undefined, () => 1, Symbol('s'), 10n, null, true],
+      fn: () => 1,
+      sym: Symbol('v'),
+      undef: undefined,
+    };
+    const main: Record<string, unknown> = {
+      mount: () => main,
+      compileRoutes: () => [],
+      compileMatcher: () => ({
+        match: () => null,
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      }),
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      [INSPECT_PROVIDER]: () => ({
+        data: {
+          routes: [{ method: 'GET', path: '/exotic', metadata: exotic }],
+        },
+      }),
+    };
+    const app = createApp({ router: main as never });
+    const first = buildApplicationModel(app);
+    const second = buildApplicationModel(app);
+    expect(first.hashes).toEqual(second.hashes);
+    expect(first.routes[0]?.path).toBe('/exotic');
+  });
+
+  it('falls back to getRoutes() when no INSPECT provider exists', async () => {
+    const child = {
+      compileRoutes: () => [],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      getRoutes: () => [{ method: 'GET', path: '/legacy-routes', middleware: [] }],
+    };
+    const main: Record<string, unknown> = {
+      mount: () => main,
+      compileRoutes: () => [],
+      compileMatcher: () => ({
+        match: () => null,
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      }),
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      [INSPECT_PROVIDER]: () => ({ data: { routes: [] } }),
+    };
+    const app = createApp({ router: main as never });
+    app.route('/api', child as never);
+    const { buildApplicationModel: build } = await import('../ax/model');
+    const model = build(app);
+    expect(model.routes.map((r) => r.path)).toContain('/api/legacy-routes');
   });
 });
