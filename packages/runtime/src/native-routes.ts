@@ -19,6 +19,16 @@ export interface NativeRouteTableOptions {
   onError(err: unknown, ctx: Context): Promise<Response>;
 }
 
+const NATIVE_ROUTE_METHODS: ReadonlySet<string> = new Set([
+  'GET',
+  'POST',
+  'PUT',
+  'DELETE',
+  'PATCH',
+  'HEAD',
+  'OPTIONS',
+]);
+
 export function isNativeRouteEligible(route: CompiledRouteIR): boolean {
   return !(
     route.autoHead ||
@@ -28,8 +38,24 @@ export function isNativeRouteEligible(route: CompiledRouteIR): boolean {
     route.stages.length !== 1 ||
     route.pattern.includes('..') ||
     route.pattern.includes('%') ||
-    route.pattern.includes('//')
+    route.pattern.includes('//') ||
+    route.pattern !== route.pattern.toLowerCase() ||
+    !NATIVE_ROUTE_METHODS.has(route.method)
   );
+}
+
+function stripMountPrefix(ctx: Context, prefix: string): string | undefined {
+  const path = ctx.path;
+  const foldedPrefix = prefix.toLowerCase();
+  if (
+    path.length < foldedPrefix.length ||
+    path.slice(0, foldedPrefix.length).toLowerCase() !== foldedPrefix ||
+    (path.length > foldedPrefix.length && path.charCodeAt(foldedPrefix.length) !== 0x2f)
+  ) {
+    return undefined;
+  }
+  (ctx as { path: string }).path = path.slice(foldedPrefix.length) || '/';
+  return path;
 }
 
 export function createNativeRouteHandler(
@@ -38,33 +64,66 @@ export function createNativeRouteHandler(
 ): NativeRouteHandlerFn {
   return (req: Request, server?: unknown): Response | Promise<Response> => {
     const ctx = options.makeContext(req, server) as NativeContext;
+    const onError = (err: unknown): Promise<Response> => options.onError(err, ctx);
+    let outerPath: string | undefined;
+    const mountPrefix = route.mountPrefix;
+    if (mountPrefix !== undefined && mountPrefix !== '/') {
+      outerPath = stripMountPrefix(ctx, mountPrefix);
+    }
+    const finish = (res: Response | Promise<Response>): Response | Promise<Response> => {
+      if (outerPath === undefined) return res;
+      const restore = (): void => {
+        (ctx as { path: string }).path = outerPath;
+      };
+      if (res instanceof Promise) {
+        return res.then(
+          (value) => {
+            restore();
+            return value;
+          },
+          (err: unknown) => {
+            restore();
+            throw err;
+          }
+        );
+      }
+      restore();
+      return res;
+    };
     try {
       const res = route.handler(ctx, () => RESOLVED_PROMISE) as unknown;
       if (res === undefined || res === RESOLVED_PROMISE) {
-        return ctx.getResponse();
+        return finish(ctx.getResponse());
       }
       if (
         typeof res === 'object' &&
         res !== null &&
         typeof (res as PromiseLike<unknown>).then === 'function'
       ) {
-        return Promise.resolve(res as PromiseLike<unknown>)
-          .then((val) => {
-            if (!ctx.responded && val !== undefined) {
-              const settled = settleHandlerReturn(ctx, val);
-              if (settled !== undefined) return settled.then(() => ctx.getResponse());
-            }
-            return ctx.getResponse();
-          })
-          .then(undefined, (err: unknown) => options.onError(err, ctx));
+        return finish(
+          Promise.resolve(res as PromiseLike<unknown>)
+            .then((val) => {
+              if (!ctx.responded && val !== undefined) {
+                const settled = settleHandlerReturn(ctx, val);
+                if (settled !== undefined) return settled.then(() => ctx.getResponse());
+              }
+              return ctx.getResponse();
+            })
+            .then(undefined, onError)
+        );
       }
       if (!ctx.responded) {
         const settled = settleHandlerReturn(ctx, res);
-        if (settled !== undefined) return settled.then(() => ctx.getResponse());
+        if (settled !== undefined) {
+          return finish(settled.then(() => ctx.getResponse()).then(undefined, onError));
+        }
       }
-      return ctx.getResponse();
+      return finish(ctx.getResponse());
     } catch (err) {
-      return options.onError(err, ctx);
+      if (outerPath !== undefined) {
+        (ctx as { path: string }).path = outerPath;
+      }
+      return onError(err);
     }
   };
 }
@@ -73,10 +132,15 @@ export function buildNativeRouteTable(
   compiled: CompiledApp,
   options: NativeRouteTableOptions
 ): Record<string, Record<string, NativeRouteHandlerFn>> | undefined {
+  const explicitHeadPatterns = new Set<string>();
+  for (const route of compiled.ir.routes) {
+    if (route.method === 'HEAD' && !route.autoHead) explicitHeadPatterns.add(route.pattern);
+  }
   const routesTable = Object.create(null) as Record<string, Record<string, NativeRouteHandlerFn>>;
   let loweredCount = 0;
   for (const route of compiled.ir.routes) {
     if (!isNativeRouteEligible(route)) continue;
+    if (route.method === 'GET' && explicitHeadPatterns.has(route.pattern)) continue;
     (routesTable[route.pattern] ??= Object.create(null) as Record<string, NativeRouteHandlerFn>)[
       route.method
     ] = createNativeRouteHandler(route, options);

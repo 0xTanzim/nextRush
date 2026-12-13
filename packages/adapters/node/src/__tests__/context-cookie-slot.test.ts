@@ -63,3 +63,12 @@ describe('RFC-034: NodeContext cookie slot wiring', () => {
     expect(ctx.cookies.get('a')).toBe('activated:a');
   });
 });
+
+describe('NodeContext headers setter (validated-header assignment parity)', () => {
+  it('allows assigning transformed headers and reads them back', () => {
+    const ctx = newCtx();
+    const transformed = { host: 'x', 'x-added': 'yes' };
+    ctx.headers = transformed;
+    expect(ctx.headers).toBe(transformed);
+  });
+});

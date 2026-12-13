@@ -222,6 +222,7 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
   declare private readonly _res: ServerResponse;
   declare private readonly _drain: DrainStateRef | undefined;
   declare private _fastHdrMask: number;
+  declare private _headersOverride: IncomingHeaders | undefined;
 
   override get runtime(): Runtime {
     return getRuntime();
@@ -249,7 +250,11 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
 
   /** Incoming request headers directly from `node:http`. */
   override get headers(): IncomingHeaders {
-    return (this._req as unknown as IncomingMessage).headers;
+    return this._headersOverride ?? (this._req as unknown as IncomingMessage).headers;
+  }
+
+  override set headers(value: IncomingHeaders) {
+    this._headersOverride = value;
   }
 
   /** Raw request URL (`path` + query string). */

@@ -154,3 +154,45 @@ describe('bun adapter — lowered native routes settlement (real-world cases)', 
     expect(await loweredTable(app)).not.toBeUndefined();
   });
 });
+
+describe('bun adapter — lowered native routes eligibility & mounted paths', () => {
+  async function loweredTable(app: ReturnType<typeof createApp>, timeout?: number) {
+    const { buildBunNativeRoutes } = await import('../adapter');
+    await app.ready();
+    return buildBunNativeRoutes(app, app.compile(), timeout === undefined ? {} : { timeout }, app.logger);
+  }
+
+  it('mounted route handlers see the stripped route-local path', async () => {
+    const { createRouter } = await import('@nextrush/router');
+    const child = createRouter();
+    child.get('/x', (ctx) => ctx.json({ path: ctx.path }));
+    const app = createApp({ router: createRouter() });
+    app.route('/api', child);
+
+    const table = await loweredTable(app);
+    const res = await table!['/api/x']!['GET']!(new Request('http://localhost/api/x'), fakeBunServer());
+    expect(await res.json()).toEqual({ path: '/x' });
+  });
+
+  it('explicit HEAD route keeps GET off the native table', async () => {
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter() });
+    app.get('/x', () => undefined);
+    app.head('/x', (_ctx, next) => next(), () => undefined);
+
+    const table = await loweredTable(app);
+    const methods = table?.['/x'] ? Object.keys(table['/x']!) : [];
+    expect(methods).not.toContain('GET');
+  });
+
+  it('QUERY method and uppercase patterns are not lowered', async () => {
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter() });
+    app.query('/search', () => undefined);
+    app.get('/Mixed', () => undefined);
+
+    const table = await loweredTable(app);
+    expect(table?.['/search']).toBeUndefined();
+    expect(table?.['/Mixed']).toBeUndefined();
+  });
+});
