@@ -82,7 +82,7 @@
       "inputs": ["src/**/*.ts", "src/**/*.tsx", "tsconfig.json", "tsconfig.*.json", "package.json"]
     },
     "lint": {
-      "dependsOn": [],
+      "dependsOn": ["^build"],
       "outputs": [],
       "inputs": ["src/**/*.ts", "src/**/*.tsx", "package.json", "$TURBO_ROOT$/oxlint.config.ts"]
     },
