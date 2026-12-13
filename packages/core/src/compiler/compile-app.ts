@@ -161,7 +161,7 @@ export function compileApp(app: CompilableApplication): CompiledApp {
         }
         ctx.status = 404;
       }
-      return next !== undefined ? next() : RESOLVED_PROMISE;
+      return next();
     },
   };
   const fallbackExec = compileStageExecutor([...preStages, missStage, ...postStages], {
