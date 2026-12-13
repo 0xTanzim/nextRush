@@ -292,14 +292,14 @@ export class Router extends RoutableBase {
         child.opts.strict
       );
       if (remainder === undefined) {
-        return next !== undefined ? next() : undefined;
+        return next();
       }
       const outerPath = ctx.path;
       (ctx as { path: string }).path = remainder;
       try {
         await childMw(ctx, async () => {
           (ctx as { path: string }).path = outerPath;
-          await next?.();
+          await next();
         });
       } finally {
         (ctx as { path: string }).path = outerPath;

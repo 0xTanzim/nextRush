@@ -138,7 +138,7 @@ export function buildBunNativeRoutes(
           return jsonErrorResponse(500, 'Internal Server Error');
         }
       ),
-  }) as Record<string, Record<string, BunFetchHandler>> | undefined;
+  });
 }
 
 export async function serve(

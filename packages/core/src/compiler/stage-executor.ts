@@ -182,7 +182,7 @@ export function compileStageExecutor(
         const cont = (): Promise<void> =>
           ctx.responded && kind !== StageKind.AFTER ? RESOLVED_PROMISE : next();
         if (res === undefined || res === RESOLVED_PROMISE) return cont();
-        if (isThenable(res)) return Promise.resolve(res as PromiseLike<unknown>).then(() => cont());
+        if (isThenable(res)) return Promise.resolve(res).then(() => cont());
         return cont();
       };
     }

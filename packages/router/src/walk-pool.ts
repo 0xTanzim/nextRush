@@ -58,10 +58,12 @@ function subtreeBestPrecedenceKey(
   remainingAfter: number
 ): PrecedenceKey {
   const depthCap = remainingAfter >= 0 ? remainingAfter : 8;
-  let best: PrecedenceKey | null = null;
+  const bestHolder: { key: PrecedenceKey | null } = { key: null };
   const consider = (ranks: number[], routeId: number, wildcard: boolean): void => {
     const key: PrecedenceKey = { ranks, routeId, wildcard };
-    if (best === null || comparePrecedenceKeys(key, best) < 0) best = key;
+    if (bestHolder.key === null || comparePrecedenceKeys(key, bestHolder.key) < 0) {
+      bestHolder.key = key;
+    }
   };
   const stack: { node: TrieNode; depth: number; ranks: number[]; wildcard: boolean }[] = [
     { node: child, depth: 0, ranks: [], wildcard: false },
@@ -95,7 +97,7 @@ function subtreeBestPrecedenceKey(
       });
     }
   }
-  return best ?? { ranks: [], routeId: Number.POSITIVE_INFINITY, wildcard: false };
+  return bestHolder.key ?? { ranks: [], routeId: Number.POSITIVE_INFINITY, wildcard: false };
 }
 
 export function createWalkPool(maxDepth: number): WalkPool {
@@ -164,17 +166,19 @@ export function matchNodeIndexedPooled(
   resetFrame(first, root, startPos);
 
   let collectBest = false;
-  let bestEntry: HandlerEntry | null = null;
-  let bestKey: PrecedenceKey | null = null;
-  let bestNames: string[] = [];
-  let bestValues: string[] = [];
+  const bestRec: {
+    entry: HandlerEntry | null;
+    key: PrecedenceKey | null;
+    names: string[];
+    values: string[];
+  } = { entry: null, key: null, names: [], values: [] };
   const recordMatch = (entry: HandlerEntry): void => {
     const key = entryPrecedenceKey(entry);
-    if (bestEntry === null || comparePrecedenceKeys(key, bestKey!) < 0) {
-      bestEntry = entry;
-      bestKey = key;
-      bestNames = bindNames.slice();
-      bestValues = bindValues.slice();
+    if (bestRec.entry === null || comparePrecedenceKeys(key, bestRec.key!) < 0) {
+      bestRec.entry = entry;
+      bestRec.key = key;
+      bestRec.names = bindNames.slice();
+      bestRec.values = bindValues.slice();
     }
   };
 
@@ -339,12 +343,12 @@ export function matchNodeIndexedPooled(
     depth--;
   }
 
-  if (bestEntry !== null) {
+  if (bestRec.entry !== null) {
     bindNames.length = 0;
     bindValues.length = 0;
-    for (const name of bestNames) bindNames.push(name);
-    for (const value of bestValues) bindValues.push(value);
-    return bestEntry;
+    for (const name of bestRec.names) bindNames.push(name);
+    for (const value of bestRec.values) bindValues.push(value);
+    return bestRec.entry;
   }
   return null;
 }

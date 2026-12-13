@@ -91,9 +91,9 @@ function runSecurityAudits(target: ApplicationBootTarget): void {
 const CLASS_REBIND_KEY = Symbol.for('nr.classRebind');
 const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
 
-type MountMatcher = {
+interface MountMatcher {
   match(method: Context['method'], path: string): { route: { mountPrefix?: string } } | null;
-};
+}
 
 function createMountGuard(
   prefixes: readonly string[],
