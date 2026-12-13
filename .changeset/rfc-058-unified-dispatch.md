@@ -7,6 +7,8 @@
 "@nextrush/di": minor
 "@nextrush/adapter-node": minor
 "@nextrush/adapter-bun": patch
+"@nextrush/class": patch
+"@nextrush/body-parser": patch
 "@nextrush/telemetry": patch
 "nextrush": minor
 ---
