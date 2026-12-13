@@ -89,11 +89,12 @@ export class Router extends RoutableBase {
       this.routeDefinitions,
       this.routerMiddleware
     );
-    this.state.onRouteRegistered = (method, path, middleware, metadata) => {
+    this.state.onRouteRegistered = (method, path, middleware, metadata, mountPrefix) => {
+      const effectiveMountPrefix = mountPrefix ?? this.activeMountPrefix;
       this.registrations.push({
         method,
         path,
-        ...(this.activeMountPrefix !== undefined ? { mountPrefix: this.activeMountPrefix } : {}),
+        ...(effectiveMountPrefix !== undefined ? { mountPrefix: effectiveMountPrefix } : {}),
         ...(this.activeGroupPrefix !== undefined ? { groupPrefix: this.activeGroupPrefix } : {}),
         middleware,
         ...(metadata !== undefined ? { metadata } : {}),

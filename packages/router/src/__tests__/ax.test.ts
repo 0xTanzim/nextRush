@@ -108,7 +108,7 @@ describe('Wave 1 — @nextrush/router AX & RouterError', () => {
 
     const userRoute = inspection.routes.find((r) => r.path === '/api/v1/users');
     expect(userRoute).toBeDefined();
-    expect(userRoute?.mountPrefix).toBe('/api/v1');
+    expect(userRoute?.mountPrefix).toBe('/api/v1/users');
     expect(userRoute?.state).toBe('declared');
     expect(userRoute?.metadata).toMatchObject({ summary: 'List users' });
     expect(userRoute?.middleware.some((m) => m.name === 'jwtAuth' && m.state === 'declared')).toBe(true);

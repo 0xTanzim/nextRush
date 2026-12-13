@@ -47,7 +47,8 @@ export interface RegistrationState {
     method: HttpMethod,
     path: string,
     middleware: readonly Middleware[],
-    metadata?: RouteMetadata
+    metadata?: RouteMetadata,
+    mountPrefix?: string
   ) => void;
 }
 
@@ -391,7 +392,7 @@ export function addRoute(
       path: normalized,
       metadata: mergedMetadata,
     });
-    state.onRouteRegistered?.(method, normalized, combinedMiddleware, mergedMetadata);
+    state.onRouteRegistered?.(method, normalized, combinedMiddleware, mergedMetadata, mountPrefix);
   }
 
   return hasParams;
