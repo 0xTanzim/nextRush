@@ -241,17 +241,34 @@ async function executeTracedRequest(
 
   const stack = appInternal.middlewareStack;
   const routerHopLabels = new Map<number, string>();
-  const mountRecords = (appInternal as unknown as { _mountLedger?: readonly { readonly prefix: string }[] })._mountLedger ?? [];
+  const mountRecords =
+    (appInternal as unknown as {
+      _mountLedger?: readonly { readonly prefix: string; readonly baked?: boolean }[];
+    })._mountLedger ?? [];
   const rootMw = (appInternal as unknown as { _rootRoutesMiddleware?: Middleware })._rootRoutesMiddleware;
+  const guardMws =
+    (appInternal as unknown as { _mountGuardMiddlewareS?: readonly Middleware[] })
+      ._mountGuardMiddlewareS ?? [];
+  const guardPrefixesByIndex = new Map<number, readonly string[]>();
   let mountCursor = 0;
   for (let idx = 0; idx < stack.length; idx++) {
     const fn = stack[idx];
     if (fn === undefined) continue;
+    const guardPrefix = (fn as unknown as Record<symbol, unknown>)[
+      Symbol.for('nr.mountGuardPrefix')
+    ];
     if ((fn as unknown as { _rm?: 1 })._rm === 1) {
+      while (mountRecords[mountCursor]?.baked === true) {
+        mountCursor++;
+      }
       const prefix = mountRecords[mountCursor]?.prefix ?? '/';
       mountCursor++;
       routerHopLabels.set(idx, `router:${prefix}`);
-    } else if (rootMw !== undefined && fn === rootMw) {
+    } else if (Array.isArray(guardPrefix) && guardPrefix.length > 0) {
+      const prefixes = guardPrefix as readonly string[];
+      guardPrefixesByIndex.set(idx, prefixes);
+      routerHopLabels.set(idx, `router:${prefixes[0]!}`);
+    } else if (rootMw !== undefined && (fn === rootMw || guardMws.includes(fn))) {
       routerHopLabels.set(idx, 'router:/');
     }
   }
@@ -279,7 +296,9 @@ async function executeTracedRequest(
   });
   const overrideState = getOverrideState(app);
   const overrideDi = getOverrideDi(app);
+  let tracedCtx: Context | undefined;
   const tracedCallback = (ctx: Context): Promise<void> => {
+    tracedCtx = ctx;
     if (overrideState !== undefined) {
       Object.assign(ctx.state as Record<string, unknown>, overrideState);
     }
@@ -302,6 +321,23 @@ async function executeTracedRequest(
       : { ...fetchOptions, streamRunners: loadTraceStreams },
   );
   const res = await handler(req);
+  if (tracedCtx !== undefined && typeof app.compile === 'function') {
+    const matched = app.compile().matcher?.match(tracedCtx.method, tracedCtx.path);
+    const prefix = matched?.route.mountPrefix;
+    if (prefix !== undefined && prefix !== '/') {
+      for (let i = 0; i < orderedHops.length; i++) {
+        const hop = orderedHops[i];
+        if (hop?.name === 'router:/') {
+          orderedHops[i] = { ...hop, name: `router:${prefix}` };
+        } else if (
+          hop !== undefined &&
+          guardPrefixesByIndex.get(hop.index)?.includes(prefix)
+        ) {
+          orderedHops[i] = { ...hop, name: `router:${prefix}` };
+        }
+      }
+    }
+  }
   for (const hop of orderedHops) {
     if (hop !== undefined) hops.push(hop);
   }

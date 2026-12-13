@@ -4,11 +4,13 @@ import {
   type HttpMethod,
   type MetadataContribution,
   type Middleware,
+  type ParamDescriptorIR,
   type RouteDefinition,
   type RouteEntry,
   type RouteMetadata,
 } from '@nextrush/types';
 import { RouterError } from './errors';
+import { constraintKey, parseParamSegment } from './param-constraints';
 import {
   BIT_DEEP,
   BIT_WILDCARD,
@@ -119,7 +121,9 @@ export function addRoute(
   entries: RouteEntry[],
   middleware: Middleware[],
   state: RegistrationState,
-  recordIntrospection = true
+  recordIntrospection = true,
+  mountPrefix?: string,
+  mountOrdinal?: number
 ): boolean {
   let node = state.root;
   if (node.depthMask === -1) node.depthMask = 0;
@@ -127,6 +131,8 @@ export function addRoute(
   let segCount = 0;
   let hasParams = false;
   let isWildcard = false;
+  let seenParams: Set<string> | undefined;
+  let paramDescriptors: ParamDescriptorIR[] | undefined;
 
   const normLen = normalized.length;
   let pos = 0;
@@ -139,26 +145,84 @@ export function addRoute(
     if (nextSlash === -1) nextSlash = normLen;
     const part = normalized.slice(pos, nextSlash);
     pos = nextSlash + 1;
+    const segIdx = segCount;
     segCount++;
 
     if (part.charCodeAt(0) === 0x3a) {
       hasParams = true;
-      const paramName = part.slice(1);
-      if (!node.paramChild) {
-        node.paramChild = createNode(part, NodeType.PARAM, 0);
-        node.paramChild.paramName = paramName;
-      } else if (node.paramChild.paramName !== paramName) {
-        throw new RouterError(
-          `Route param name conflict at "${normalized}": ":${paramName}" ` +
-            `conflicts with existing ":${String(node.paramChild.paramName)}" at the same position.`,
-          {
-            code: 'NR_RTR_PARAM_CONFLICT',
-            fix: `Rename ":${paramName}" to ":${String(node.paramChild.paramName)}" or register under a distinct static prefix.`,
-            details: { path: normalized, paramName, existingParamName: node.paramChild.paramName },
-          }
-        );
+      const parsed = parseParamSegment(part, normalized);
+      const paramName = parsed.name;
+      if (seenParams === undefined) {
+        seenParams = new Set<string>([paramName]);
+      } else if (seenParams.has(paramName)) {
+        throw new RouterError(`Duplicate route parameter ":${paramName}" in "${normalized}".`, {
+          code: 'NR_RTR_DUPLICATE_PARAM',
+          fix: `Use distinct parameter names in "${normalized}", e.g. ":parentId" and ":id".`,
+          details: { path: normalized, paramName },
+        });
+      } else {
+        seenParams.add(paramName);
       }
-      node = node.paramChild;
+
+      const desc: ParamDescriptorIR =
+        parsed.constraint !== undefined
+          ? { name: paramName, segmentIndex: segIdx, constraint: parsed.constraint }
+          : { name: paramName, segmentIndex: segIdx };
+      (paramDescriptors ??= []).push(desc);
+
+      if (parsed.constraint !== undefined) {
+        const cKey = constraintKey(parsed.constraint);
+        const list = (node.constrainedParamChildren ??= []);
+        let existing: TrieNode | undefined;
+        for (const child of list) {
+          if (child.constraintKey === cKey) {
+            existing = child;
+            break;
+          }
+        }
+        if (existing === undefined) {
+          const child = createNode(part, NodeType.PARAM, 0);
+          child.paramName = paramName;
+          child.constraint = parsed.constraint;
+          child.constraintKey = cKey;
+          child.constraintValidator = parsed.validator;
+          list.push(child);
+          node = child;
+        } else if (existing.paramName !== paramName) {
+          throw new RouterError(
+            `Route param name conflict at "${normalized}": ":${paramName}" ` +
+              `conflicts with existing ":${String(existing.paramName)}" with the same constraint "<${parsed.constraint.raw}>".`,
+            {
+              code: 'NR_RTR_PARAM_CONFLICT',
+              fix: `Rename ":${paramName}" to ":${String(existing.paramName)}" or use a distinct constraint.`,
+              details: {
+                path: normalized,
+                paramName,
+                existingParamName: existing.paramName,
+                constraint: parsed.constraint.raw,
+              },
+            }
+          );
+        } else {
+          node = existing;
+        }
+      } else {
+        if (!node.paramChild) {
+          node.paramChild = createNode(part, NodeType.PARAM, 0);
+          node.paramChild.paramName = paramName;
+        } else if (node.paramChild.paramName !== paramName) {
+          throw new RouterError(
+            `Route param name conflict at "${normalized}": ":${paramName}" ` +
+              `conflicts with existing ":${String(node.paramChild.paramName)}" at the same position.`,
+            {
+              code: 'NR_RTR_PARAM_CONFLICT',
+              fix: `Rename ":${paramName}" to ":${String(node.paramChild.paramName)}" or register under a distinct static prefix.`,
+              details: { path: normalized, paramName, existingParamName: node.paramChild.paramName },
+            }
+          );
+        }
+        node = node.paramChild;
+      }
     } else if (part === '*') {
       hasParams = true;
       isWildcard = true;
@@ -285,6 +349,10 @@ export function addRoute(
     metadata: mergedMetadata,
     routeId,
     routePattern: normalized,
+    mountPrefix,
+    mountOrdinal,
+    ...(paramDescriptors !== undefined ? { params: paramDescriptors } : {}),
+    ...(isWildcard ? { isWildcard: true } : {}),
   };
 
   node.handlers.set(method, handlerEntry);

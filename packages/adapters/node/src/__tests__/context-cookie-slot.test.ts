@@ -63,3 +63,34 @@ describe('RFC-034: NodeContext cookie slot wiring', () => {
     expect(ctx.cookies.get('a')).toBe('activated:a');
   });
 });
+
+describe('NodeContext headers setter (validated-header assignment parity)', () => {
+  it('allows assigning transformed headers and reads them back', () => {
+    const ctx = newCtx();
+    const transformed = { host: 'x', 'x-added': 'yes' };
+    ctx.headers = transformed;
+    expect(ctx.headers).toBe(transformed);
+  });
+});
+
+describe('NodeContext header reads after override assignment', () => {
+  it('get() consults the override record case-insensitively with array values', () => {
+    const ctx = newCtx();
+    ctx.headers = { 'x-role': ['new', 'second'], 'X-Trace': 't1' };
+    expect(ctx.get('x-role')).toBe('new');
+    expect(ctx.get('X-ROLE')).toBe('new');
+    expect(ctx.get('x-trace')).toBe('t1');
+    expect(ctx.get('missing')).toBeUndefined();
+  });
+});
+
+describe('NodeContext header override inherited-property safety', () => {
+  it('does not read inherited properties like constructor/toString from the override record', () => {
+    const ctx = newCtx();
+    ctx.headers = { 'x-role': 'new' };
+    expect(ctx.get('constructor')).toBeUndefined();
+    expect(ctx.get('toString')).toBeUndefined();
+    expect(ctx.get('hasOwnProperty')).toBeUndefined();
+    expect(ctx.get('x-role')).toBe('new');
+  });
+});

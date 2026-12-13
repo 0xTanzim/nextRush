@@ -346,8 +346,6 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     try {
       handler ??= await boot.ensure();
       syncDispatchSafe = app.syncDispatchSafe === true;
-      // `await` so a rejection from the adapter's error hook is also observed
-      // here rather than escaping past this catch.
       return await answer(ctx, handler(ctx));
     } catch (error) {
       return handleError(error, ctx);

@@ -95,6 +95,7 @@ function readLedger(router: Router): RouterLedgerSnapshot {
     prefix: '',
     caseSensitive: false,
     strict: false,
+    decode: true,
     routerMiddleware: [],
     mounts: [],
     groups: [],

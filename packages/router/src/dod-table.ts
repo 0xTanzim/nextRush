@@ -7,6 +7,7 @@ import {
   EMPTY_PARAMS,
 } from './constants';
 import { decodeParam } from './matching';
+import type { ParamConstraintValidator } from './param-constraints';
 import { methodToId, type HandlerEntry, type TrieNode } from './segment-trie';
 
 const DOD_BUCKET_CAP = 16;
@@ -18,6 +19,8 @@ export type DodRoute = readonly [
   pPos: readonly number[],
   entry: HandlerEntry,
   staticMask: number,
+  pValidators: readonly (ParamConstraintValidator | undefined)[] | undefined,
+  rank: number,
 ];
 
 export type DodSplitBucket = readonly [
@@ -45,17 +48,28 @@ interface DodBuildState {
   wildcardUnderParam: boolean;
   taintedFirstSegs: Set<string> | undefined;
   readonly byMethod: ((DodDepthBucket | undefined)[] | undefined)[];
+  nextRank: number;
+}
+
+function segmentRank(route: DodRoute, segIdx: number): number {
+  if (route[0][segIdx] !== null) return 0;
+  const validators = route[5];
+  if (validators === undefined) return 2;
+  const pPos = route[2];
+  for (let i = 0; i < pPos.length; i++) {
+    if (pPos[i] === segIdx) return validators[i] !== undefined ? 1 : 2;
+  }
+  return 2;
 }
 
 function cmpDod(a: DodRoute, b: DodRoute): number {
   const sa = a[0];
-  const sb = b[0];
   for (let i = 0; i < sa.length; i++) {
-    const ka = sa[i] === null ? 1 : 0;
-    const kb = sb[i] === null ? 1 : 0;
+    const ka = segmentRank(a, i);
+    const kb = segmentRank(b, i);
     if (ka !== kb) return ka - kb;
   }
-  return 0;
+  return a[3].routeId - b[3].routeId;
 }
 
 function computeStaticMask(segs: readonly (string | null)[]): number {
@@ -72,6 +86,8 @@ function collectTrieDod(
   curSegs: (string | null)[],
   curNames: string[],
   curPos: number[],
+  curValidators: (ParamConstraintValidator | undefined)[],
+  hasConstrained: boolean,
   out: DodBuildState
 ): void {
   if (node.wildcardChild !== undefined) {
@@ -91,14 +107,16 @@ function collectTrieDod(
     const segs = curSegs.slice();
     const pNames = curNames.slice();
     const pPos = curPos.slice();
+    const pValidators = hasConstrained ? curValidators.slice() : undefined;
     const staticMask = computeStaticMask(segs);
     const firstSeg = segs[0];
+    const rank = out.nextRank++;
     for (const [method, entry] of node.handlers) {
       const mId = methodToId(method);
       if (mId < 0) continue;
       const depths = (out.byMethod[mId] ??= []);
       const bucket = (depths[depth] ??= []);
-      const route: DodRoute = [segs, pNames, pPos, entry, staticMask];
+      const route: DodRoute = [segs, pNames, pPos, entry, staticMask, pValidators, rank];
       if (firstSeg === null || firstSeg === undefined) {
         (bucket[1] ??= []).push(route);
       } else {
@@ -113,17 +131,33 @@ function collectTrieDod(
   if (node.children.size > 0) {
     for (const [segKey, child] of node.children) {
       curSegs.push(segKey);
-      collectTrieDod(child, curSegs, curNames, curPos, out);
+      collectTrieDod(child, curSegs, curNames, curPos, curValidators, hasConstrained, out);
       curSegs.pop();
+    }
+  }
+
+  if (node.constrainedParamChildren !== undefined) {
+    for (const child of node.constrainedParamChildren) {
+      curPos.push(depth);
+      curNames.push(child.paramName ?? '');
+      curValidators.push(child.constraintValidator);
+      curSegs.push(null);
+      collectTrieDod(child, curSegs, curNames, curPos, curValidators, true, out);
+      curSegs.pop();
+      curValidators.pop();
+      curNames.pop();
+      curPos.pop();
     }
   }
 
   if (node.paramChild !== undefined) {
     curPos.push(depth);
     curNames.push(node.paramChild.paramName ?? '');
+    curValidators.push(undefined);
     curSegs.push(null);
-    collectTrieDod(node.paramChild, curSegs, curNames, curPos, out);
+    collectTrieDod(node.paramChild, curSegs, curNames, curPos, curValidators, hasConstrained, out);
     curSegs.pop();
+    curValidators.pop();
     curNames.pop();
     curPos.pop();
   }
@@ -158,9 +192,7 @@ function tryBuildSplitBucket(list: readonly DodRoute[]): DodSplitBucket | undefi
         for (const splitRoute of list) {
           if (splitRoute[0][idx] === null) continue;
           for (let p = 1; p < idx; p++) {
-            const ts = tailRoute[0][p] !== null;
-            const ss = splitRoute[0][p] !== null;
-            if (ts && !ss) {
+            if (segmentRank(tailRoute, p) < segmentRank(splitRoute, p)) {
               precedenceSafe = false;
               break;
             }
@@ -214,8 +246,9 @@ export function buildDodTable(root: TrieNode): DodRouteTable {
     wildcardUnderParam: false,
     taintedFirstSegs: undefined,
     byMethod: new Array(10) as ((DodDepthBucket | undefined)[] | undefined)[],
+    nextRank: 0,
   };
-  collectTrieDod(root, [], [], [], out);
+  collectTrieDod(root, [], [], [], [], false, out);
   for (const depths of out.byMethod) {
     if (depths === undefined) continue;
     for (const b of depths) {
@@ -317,6 +350,25 @@ function matchRouteMaskSegments(
   return true;
 }
 
+function validateRouteConstraints(
+  r: DodRoute,
+  valuePath: string,
+  decodeValues: boolean
+): boolean {
+  const validators = r[5];
+  if (validators === undefined) return true;
+  const pPos = r[2];
+  for (let i = 0; i < validators.length; i++) {
+    const validator = validators[i];
+    if (validator === undefined) continue;
+    const segIdx = pPos[i]!;
+    const raw = valuePath.slice(SEG_STARTS[segIdx], SEG_ENDS[segIdx]);
+    const val = decodeValues ? decodeParam(raw, true) : raw;
+    if (!validator(val)) return false;
+  }
+  return true;
+}
+
 export function probeDodSplit(
   split: DodSplitBucket,
   startIdx: number,
@@ -332,7 +384,10 @@ export function probeDodSplit(
   if (sub !== undefined) {
     if (sub.length > DOD_BUCKET_CAP) return DOD_FALLBACK;
     for (const r of sub) {
-      if (matchRouteMaskSegments(r, startIdx, lookupPath)) {
+      if (
+        matchRouteMaskSegments(r, startIdx, lookupPath) &&
+        validateRouteConstraints(r, valuePath, decodeValues)
+      ) {
         ctx.params = buildParams(r[1], r[2], valuePath, decodeValues);
         return r[3];
       }
@@ -341,7 +396,10 @@ export function probeDodSplit(
   const tail = split[2];
   if (tail !== undefined) {
     for (const r of tail) {
-      if (matchRouteMaskSegments(r, startIdx, lookupPath)) {
+      if (
+        matchRouteMaskSegments(r, startIdx, lookupPath) &&
+        validateRouteConstraints(r, valuePath, decodeValues)
+      ) {
         ctx.params = buildParams(r[1], r[2], valuePath, decodeValues);
         return r[3];
       }
@@ -361,7 +419,10 @@ export function probeDodList(
   if (list === undefined) return undefined;
   if (list.length > DOD_BUCKET_CAP) return DOD_FALLBACK;
   for (const r of list) {
-    if (matchRouteMaskSegments(r, startIdx, lookupPath)) {
+    if (
+      matchRouteMaskSegments(r, startIdx, lookupPath) &&
+      validateRouteConstraints(r, valuePath, decodeValues)
+    ) {
       ctx.params = buildParams(r[1], r[2], valuePath, decodeValues);
       return r[3];
     }

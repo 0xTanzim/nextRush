@@ -2,6 +2,8 @@ import {
   HTTP_METHODS,
   INSPECT_PROVIDER,
   type AXFragment,
+  type CompiledMatcher,
+  type CompiledRouteIR,
   type HttpMethod,
   type Middleware,
   type RouteDefinition,
@@ -9,6 +11,7 @@ import {
   type RouteMatch,
   type RouterOptions,
 } from '@nextrush/types';
+import { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
 import {
   captureSourceOrigin,
   type RouteGroupRecord,
@@ -59,11 +62,17 @@ export class Router extends RoutableBase {
 
   private activeMountPrefix: string | undefined;
 
+  private activeMountOrdinal: number | undefined;
+
+  private mountOrdinalCounter = 0;
+
   private activeGroupPrefix: string | undefined;
 
   private hasParamRoutes = false;
 
   private _sealed = false;
+
+  private _frozen = false;
 
   private readonly _prefixMemo: PrefixMountMemo = createPrefixMountMemo();
 
@@ -93,6 +102,16 @@ export class Router extends RoutableBase {
     };
   }
 
+  private assertMutable(operation: string): void {
+    if (this._frozen) {
+      throw new RouterError(`Cannot call ${operation} after the router has been sealed.`, {
+        code: 'NR_APP_SEALED',
+        fix: 'Register all routes, middleware, groups, and mounts before calling app.ready() / router.seal() or handling the first request.',
+        details: { operation },
+      });
+    }
+  }
+
   private addRoute(
     method: HttpMethod,
     path: string,
@@ -100,6 +119,7 @@ export class Router extends RoutableBase {
     middleware: Middleware[] = [],
     recordIntrospection = true
   ): void {
+    this.assertMutable(`router.${method.toLowerCase()}("${path}")`);
     const rawPath: unknown = path;
     if (typeof rawPath !== 'string') {
       throw createRouterTypeError(
@@ -113,7 +133,18 @@ export class Router extends RoutableBase {
     }
     const normalized = normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict);
     const depthBefore = this.state.maxDepth;
-    if (addRouteImpl(method, normalized, entries, middleware, this.state, recordIntrospection)) {
+    if (
+      addRouteImpl(
+        method,
+        normalized,
+        entries,
+        middleware,
+        this.state,
+        recordIntrospection,
+        this.activeMountPrefix,
+        this.activeMountOrdinal
+      )
+    ) {
       this.hasParamRoutes = true;
       this.state.hasParamRoutes = true;
     }
@@ -163,6 +194,7 @@ export class Router extends RoutableBase {
     pathOrMiddleware: string | readonly string[] | Middleware | Router,
     routerOrUndefined?: Router
   ): this {
+    this.assertMutable('router.use()');
     if (typeof pathOrMiddleware === 'function') {
       this.routerMiddleware.push(pathOrMiddleware);
     } else if (typeof pathOrMiddleware === 'string' || Array.isArray(pathOrMiddleware)) {
@@ -183,6 +215,7 @@ export class Router extends RoutableBase {
   }
 
   mount(path: string | readonly string[], router: Router): this {
+    this.assertMutable('router.mount()');
     if (!(router instanceof Router)) {
       throw createRouterTypeError('router.mount() requires a Router instance', {
         code: 'NR_RTR_INVALID_MOUNT',
@@ -237,11 +270,14 @@ export class Router extends RoutableBase {
       ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
     });
     const prevMountPrefix = this.activeMountPrefix;
+    const prevMountOrdinal = this.activeMountOrdinal;
     this.activeMountPrefix = displayPrefix;
+    this.activeMountOrdinal = this.mountOrdinalCounter++;
     try {
       copyRoutes(router.root, prefix, [], router.routerMiddleware, this.addRoute.bind(this));
     } finally {
       this.activeMountPrefix = prevMountPrefix;
+      this.activeMountOrdinal = prevMountOrdinal;
     }
   }
 
@@ -273,7 +309,12 @@ export class Router extends RoutableBase {
   }
 
   allowedMethods(): Middleware {
-    return createAllowedMethodsMiddleware(this.root, this.opts.caseSensitive, this.opts.strict);
+    return createAllowedMethodsMiddleware(
+      this.root,
+      this.opts.caseSensitive,
+      this.opts.strict,
+      this.opts.decode
+    );
   }
 
   group(
@@ -281,6 +322,7 @@ export class Router extends RoutableBase {
     middlewareOrCallback: Middleware[] | ((router: RouteGroup) => void),
     callback?: (router: RouteGroup) => void
   ): this {
+    this.assertMutable('router.group()');
     const mwCount = Array.isArray(middlewareOrCallback) ? middlewareOrCallback.length : 0;
     this.groups.push({
       prefix: normalizeRegistrationPath(prefix, this.opts.prefix, this.opts.strict),
@@ -295,6 +337,23 @@ export class Router extends RoutableBase {
       this.activeGroupPrefix = prevGroupPrefix;
     }
     return this;
+  }
+
+  get isSealed(): boolean {
+    return this._frozen;
+  }
+
+  seal(): this {
+    this._frozen = true;
+    return this;
+  }
+
+  compileRoutes(): readonly CompiledRouteIR[] {
+    return buildCompiledRoutes(this.root, this.routerMiddleware, this.registrations);
+  }
+
+  compileMatcher(routes?: readonly CompiledRouteIR[]): CompiledMatcher {
+    return createCompiledMatcher(this.state, routes);
   }
 
   reset(): void {
@@ -314,6 +373,7 @@ export class Router extends RoutableBase {
     this.state.dodTable = undefined;
     resetRouteIdTable(this.state.routeIds);
     this._sealed = false;
+    this._frozen = false;
   }
 
   [INSPECT_PROVIDER](): AXFragment {
@@ -321,6 +381,7 @@ export class Router extends RoutableBase {
       prefix: this.opts.prefix,
       caseSensitive: this.opts.caseSensitive,
       strict: this.opts.strict,
+      decode: this.opts.decode,
       routerMiddleware: this.routerMiddleware.slice(),
       mounts: this.mounts.slice(),
       groups: this.groups.slice(),

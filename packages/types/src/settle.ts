@@ -1,4 +1,5 @@
-import type { Context, NodeStreamLike } from '@nextrush/types';
+import type { Context } from './context';
+import type { NodeStreamLike } from './http';
 
 type BinaryOrStream = Uint8Array | ArrayBuffer | ReadableStream | NodeStreamLike;
 
@@ -78,7 +79,6 @@ function isBinaryOrStream(value: unknown): value is BinaryOrStream {
   );
 }
 
-/** Mirrors `@nextrush/runtime`'s readable detection: pipe plus async iteration. */
 function isNodeReadable(value: unknown): value is NodeStreamLike {
   return (
     typeof value === 'object' &&

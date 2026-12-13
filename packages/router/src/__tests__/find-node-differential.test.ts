@@ -43,6 +43,36 @@ function findNodeRecursive(node: TrieNode, segments: string[], index: number): T
   return null;
 }
 
+function refCollectAllowed(
+  node: TrieNode,
+  segments: readonly string[],
+  index: number,
+  seen: Set<HttpMethod>,
+  out: HttpMethod[]
+): void {
+  if (index === segments.length) {
+    for (const m of node.handlers.keys()) {
+      if (!seen.has(m)) {
+        seen.add(m);
+        out.push(m);
+      }
+    }
+    return;
+  }
+  const segment = segments[index]!;
+  const staticChild = node.children.get(segment);
+  if (staticChild) refCollectAllowed(staticChild, segments, index + 1, seen, out);
+  if (node.paramChild) refCollectAllowed(node.paramChild, segments, index + 1, seen, out);
+  if (node.wildcardChild) {
+    for (const m of node.wildcardChild.handlers.keys()) {
+      if (!seen.has(m)) {
+        seen.add(m);
+        out.push(m);
+      }
+    }
+  }
+}
+
 function refAllowedMethods(
   path: string,
   root: TrieNode,
@@ -51,9 +81,9 @@ function refAllowedMethods(
 ): HttpMethod[] {
   const normalized = normalizePathForMatch(path, caseSensitive, strict);
   const segments = normalized.split('/').filter(Boolean);
-  const node = findNodeRecursive(root, segments, 0);
-  if (!node || node.handlers.size === 0) return [];
-  return Array.from(node.handlers.keys());
+  const out: HttpMethod[] = [];
+  refCollectAllowed(root, segments, 0, new Set(), out);
+  return out;
 }
 
 function toSegments(path: string, caseSensitive: boolean, strict: boolean): string[] {
@@ -153,7 +183,7 @@ describe('HP-17 — findNode iterative rewrite: differential parity with recursi
 describe('HP-17 — deep-path 405/OPTIONS safety (RED before the iterative rewrite)', () => {
   it('resolves a very deep matching path without a stack overflow', () => {
     const depth = 60_000;
-    const root = buildRoot([['GET', '/' + Array.from({ length: depth }, () => ':p').join('/')]]);
+    const root = buildRoot([['GET', '/' + Array.from({ length: depth }, (_, i) => `:p${i}`).join('/')]]);
     const deepPath = '/' + Array.from({ length: depth }, (_, i) => `x${i}`).join('/');
     expect(() => findAllowedMethods(deepPath, root, false, false)).not.toThrow();
     expect(findAllowedMethods(deepPath, root, false, false)).toEqual(['GET', 'HEAD']);
@@ -161,9 +191,32 @@ describe('HP-17 — deep-path 405/OPTIONS safety (RED before the iterative rewri
 
   it('misses a deep-but-overshooting path without a stack overflow', () => {
     const depth = 60_000;
-    const root = buildRoot([['GET', '/' + Array.from({ length: depth }, () => ':p').join('/')]]);
+    const root = buildRoot([['GET', '/' + Array.from({ length: depth }, (_, i) => `:p${i}`).join('/')]]);
     const overshoot = '/' + Array.from({ length: depth + 1 }, (_, i) => `x${i}`).join('/');
     expect(() => findAllowedMethods(overshoot, root, false, false)).not.toThrow();
     expect(findAllowedMethods(overshoot, root, false, false)).toEqual([]);
+  });
+});
+
+describe('findAllowed value fidelity (CodeRabbit review cases)', () => {
+  it('validates constraints against original-case values when folding changes length', async () => {
+    const { createRouter } = await import('../router');
+    const router = createRouter();
+    router.get('/\u0130/:id<slug>', () => undefined);
+    const matcher = router.compileMatcher(router.compileRoutes());
+    const hit = matcher.match('GET', '/\u0130/ABC');
+    expect(hit).toBeNull();
+    expect(matcher.findAllowed('/\u0130/ABC').allowed).toEqual([]);
+    expect(matcher.findAllowed('/\u0130/abc').allowed).toContain('GET');
+  });
+
+  it('selects Accept-Query from the winning QUERY route, not the first visited', async () => {
+    const { acceptQuery, createRouter } = await import('../index');
+    const router = createRouter();
+    router.query('/api/:v<alpha>/:tail', acceptQuery(['application/json']), () => undefined);
+    router.query('/api/:v<alnum>/fixed', acceptQuery(['text/plain']), () => undefined);
+    const matcher = router.compileMatcher(router.compileRoutes());
+    const info = matcher.findAllowed('/api/abc/fixed');
+    expect(info.acceptQuery).toEqual(['text/plain']);
   });
 });

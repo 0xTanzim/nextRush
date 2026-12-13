@@ -22,8 +22,13 @@ describe('Public API surface (runtime exports)', () => {
 
     const expectedRuntime = [
       'acceptQuery',
+      'buildCompiledRoutes',
+      'compileParamConstraint',
+      'constraintKey',
+      'createCompiledMatcher',
       'createRouter',
       'endpoint',
+      'parseParamSegment',
       'Router',
       'createNode',
       'NodeType',

@@ -1,6 +1,15 @@
-import type { Context, HttpMethod, Middleware, RouteHandler, RouteMetadata } from '@nextrush/types';
+import type {
+  Context,
+  HttpMethod,
+  Middleware,
+  ParamConstraintIR,
+  ParamDescriptorIR,
+  RouteHandler,
+  RouteMetadata,
+} from '@nextrush/types';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } from '@nextrush/types';
-import { settleHandlerReturn } from './settle';
+import type { ParamConstraintValidator } from './param-constraints';
+import { settleHandlerReturn } from '@nextrush/types';
 
 export const NodeType = {
   STATIC: 0,
@@ -45,11 +54,15 @@ export interface TrieNode {
   type: NodeType;
   children: Map<string, TrieNode>;
   paramName?: string;
+  constraint?: ParamConstraintIR;
+  constraintKey?: string;
+  constraintValidator?: ParamConstraintValidator;
   handlers: Map<HttpMethod, HandlerEntry>;
   getEntry?: HandlerEntry;
   postEntry?: HandlerEntry;
   wildcardChild?: TrieNode;
   paramChild?: TrieNode;
+  constrainedParamChildren?: TrieNode[];
   depthMask?: number;
 }
 
@@ -62,6 +75,10 @@ export interface HandlerEntry {
   metadata?: RouteMetadata;
   routeId: number;
   routePattern: string;
+  mountPrefix: string | undefined;
+  mountOrdinal: number | undefined;
+  params?: readonly ParamDescriptorIR[];
+  isWildcard?: boolean;
 }
 
 export type StaticRouteMap = Map<HttpMethod, Map<string, HandlerEntry>>;
@@ -244,6 +261,7 @@ export function clearNode(node: TrieNode): void {
   node.getEntry = undefined;
   node.postEntry = undefined;
   node.paramChild = undefined;
+  node.constrainedParamChildren = undefined;
   node.wildcardChild = undefined;
   node.depthMask = -1;
 }

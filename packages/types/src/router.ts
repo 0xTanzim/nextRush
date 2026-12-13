@@ -1,3 +1,4 @@
+import type { CompiledMatcher, CompiledRouteIR } from './app-ir';
 import type { Context, Middleware, RouteHandler } from './context';
 import type { HttpMethod } from './http';
 import type { RouteDefinition, RouteEntry } from './route-metadata';
@@ -48,6 +49,16 @@ export interface Router {
   getRoutes(): readonly RouteDefinition[];
 
   match(method: HttpMethod, path: string): RouteMatch | null;
+
+  mount?(path: string | readonly string[], router: Router): this;
+
+  seal?(): this;
+
+  readonly isSealed?: boolean;
+
+  compileRoutes?(): readonly CompiledRouteIR[];
+
+  compileMatcher?(routes?: readonly CompiledRouteIR[]): CompiledMatcher;
 }
 
 export interface RouterOptions {

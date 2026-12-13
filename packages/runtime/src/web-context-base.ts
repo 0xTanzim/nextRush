@@ -85,6 +85,10 @@ const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
 const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
 const RAW_SIGNAL_KEY = Symbol.for('nr.rawSignal');
 const FAST_RESPONSE_CACHE = new Map<string, { status: number; kind: number; template: Response }>();
+const FAST_RESPONSE_CACHE_CAP = 64;
+let lastMissBody: string | undefined;
+let lastMissStatus = 0;
+let lastMissKind = 0;
 
 function kindContentType(flags: number): string {
   const k = (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT;
@@ -197,6 +201,7 @@ type WebContextCold = [
   telStreamObs?: unknown,
   telCtx?: unknown,
   ingressMs?: number,
+  cachedUrl?: string,
 ];
 
 function rejectMapped<T>(err: Error, onReadError: (err: unknown) => never): Promise<T> {
@@ -441,9 +446,11 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     this._ensureCold()[12] = value;
   }
 
-  /** Raw request target (`path` + query string). */
+  /** Raw request target (`path` + query string), memoized per context. */
   get url(): string {
-    return getTargetUrl(this._req.url);
+    const cached = this._cold?.[18];
+    if (cached !== undefined) return cached;
+    return (this._ensureCold()[18] = getTargetUrl(this._req.url));
   }
 
   /** Parsed query bag, materialized from `this._req.url` on first read when `RES_HAS_QUERY` is set. */
@@ -459,6 +466,10 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
       hash < 0 ? raw : raw.slice(0, hash),
       q + 1
     ));
+  }
+
+  set query(value: QueryParams) {
+    this._ensureCold()[7] = value;
   }
 
   /** Resolved client IP, memoized on first read. */
@@ -729,6 +740,10 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     return (cold[1] ??= headersToRecord(this._req.headers));
   }
 
+  set headers(value: IncomingHeaders) {
+    this._ensureCold()[1] = value;
+  }
+
   [SET_TRUSTED_HEADERS](
     names: readonly string[],
     values: readonly string[],
@@ -749,8 +764,21 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     names: readonly string[],
     values: readonly string[],
     _mask: number,
-    _tpl: unknown
+    tpl: unknown
   ): void {
+    if (tpl instanceof Headers) {
+      const prev = cold[13] as Headers | undefined;
+      if (prev === undefined) {
+        cold[13] = new Headers(tpl);
+        return;
+      }
+      const cloned = new Headers(tpl);
+      prev.forEach((v, k) => {
+        if (!cloned.has(k)) cloned.set(k, v);
+      });
+      cold[13] = cloned;
+      return;
+    }
     for (let i = 0; i < names.length; i++) this._setFastHeader(cold, names[i]!, values[i]!);
   }
 
@@ -894,14 +922,23 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
             }
           }
           const built = new Response(bodyStr, staticKindInit(status, kind));
-          try {
-            const first = built.clone();
-            if (FAST_RESPONSE_CACHE.size >= 256) FAST_RESPONSE_CACHE.clear();
-            FAST_RESPONSE_CACHE.set(bodyStr, { status, kind, template: built });
-            return this._sealResponse(flags, first);
-          } catch {
-            return this._sealResponse(flags, built);
+          if (bodyStr === lastMissBody && status === lastMissStatus && kind === lastMissKind) {
+            try {
+              const first = built.clone();
+              if (FAST_RESPONSE_CACHE.size >= FAST_RESPONSE_CACHE_CAP) {
+                const oldest = FAST_RESPONSE_CACHE.keys().next().value;
+                if (oldest !== undefined) FAST_RESPONSE_CACHE.delete(oldest);
+              }
+              FAST_RESPONSE_CACHE.set(bodyStr, { status, kind, template: built });
+              return this._sealResponse(flags, first);
+            } catch {
+              return this._sealResponse(flags, built);
+            }
           }
+          lastMissBody = bodyStr;
+          lastMissStatus = status;
+          lastMissKind = kind;
+          return this._sealResponse(flags, built);
         }
         return this._sealResponse(flags, new Response(bodyStr, staticKindInit(status, kind)));
       }

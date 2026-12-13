@@ -9,6 +9,11 @@ export type {
 export { compose, flattenMiddleware, isMiddleware } from './middleware';
 export type { ComposeOptions, ComposedMiddleware } from './middleware';
 
+export { compileApp } from './compiler/compile-app';
+export type { CompilableApplication } from './compiler/compile-app';
+export { classifyStageKind, compileStageExecutor, tagStage } from './compiler/stage-executor';
+export type { CompileStageOptions } from './compiler/stage-executor';
+
 export { DEFAULT_UNIVERSAL_TIMEOUT_MS } from '@nextrush/runtime';
 export type {
   UniversalFetchOptions,

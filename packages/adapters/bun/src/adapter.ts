@@ -1,6 +1,8 @@
 import type { Application, Logger } from '@nextrush/core';
 import {
+  buildNativeRouteTable,
   createLoadShedder,
+  drainAndCloseServer,
   createServiceUnavailableResponse,
   createWebRunner,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
@@ -15,6 +17,7 @@ import {
 import {
   AX_CAPTURE,
   type AdapterContextFactory,
+  type CompiledApp,
   type HandlerOptions,
   type ProxyTrust,
   type ServerAdapter,
@@ -61,7 +64,7 @@ export type BunFetchHandler = (
 
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
 
-function createBunRequestRunner(app: Application, options: HandlerOptions): BunFetchHandler {
+export function createHandler(app: Application, options: HandlerOptions = {}): BunFetchHandler {
   const proxy = app.options.proxy ?? false;
   let cachedServer: ReturnType<typeof Bun.serve> | undefined;
   let cachedIpState: BunIpState | undefined;
@@ -95,32 +98,47 @@ function createBunRequestRunner(app: Application, options: HandlerOptions): BunF
   });
 }
 
-export function createHandler(app: Application, options: HandlerOptions = {}): BunFetchHandler {
-  return createBunRequestRunner(app, options);
-}
-
-async function drainAndClose(
-  server: ReturnType<typeof Bun.serve>,
+export function buildBunNativeRoutes(
   app: Application,
-  shutdownTimeout: number,
-  stopShedder?: () => void
-): Promise<void> {
-  stopShedder?.();
-  const stopped = server.stop().catch(() => 'drained' as const);
-
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<'timeout'>((resolve) => {
-    timeoutId = setTimeout(() => {
-      resolve('timeout');
-    }, shutdownTimeout);
-  });
-  const outcome = await Promise.race([stopped, timeout]);
-  clearTimeout(timeoutId);
-  if (outcome === 'timeout') {
-    await server.stop(true);
+  compiled: CompiledApp,
+  options: ServeOptions,
+  logger: Logger
+): Record<string, Record<string, BunFetchHandler>> | undefined {
+  if (
+    options.loadShedding ||
+    options.timeout !== undefined ||
+    compiled.hasTelemetry ||
+    compiled.hasGlobalFallback ||
+    app.options.fetch?.onError !== undefined
+  ) {
+    return undefined;
   }
 
-  await app.close({ timeout: shutdownTimeout });
+  const proxy = app.options.proxy ?? false;
+  let cachedServer: ReturnType<typeof Bun.serve> | undefined;
+  let cachedIpState: BunIpState | undefined;
+
+  return buildNativeRouteTable(compiled, {
+    makeContext: (req, srv) => {
+      const server = srv as ReturnType<typeof Bun.serve> | undefined;
+      if (server === undefined) {
+        return createBunContext(req, undefined, proxy);
+      }
+      if (server !== cachedServer) {
+        cachedServer = server;
+        cachedIpState = [proxy, server];
+      }
+      return createBunContext(req, undefined, proxy, server, cachedIpState);
+    },
+    onError: (err, ctx) =>
+      compiled.handleError(err, ctx).then(
+        () => (ctx as BunContext).getResponse(),
+        () => {
+          logger.error('Request error:', err);
+          return jsonErrorResponse(500, 'Internal Server Error');
+        }
+      ),
+  });
 }
 
 export async function serve(
@@ -179,6 +197,13 @@ export async function serve(
     development,
   };
 
+  if (typeof app.compile === 'function') {
+    const nativeRoutes = buildBunNativeRoutes(app, app.compile(), options, logger);
+    if (nativeRoutes !== undefined) {
+      (bunOptions as unknown as Record<string, unknown>).routes = nativeRoutes;
+    }
+  }
+
   if (tls) {
     bunOptions.tls = {
       cert: tls.cert,
@@ -230,7 +255,7 @@ export async function serve(
     host: actualHost,
     address: () => ({ port: actualPort, host: actualHost, hostname: actualHost }),
     close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
-      drainAndClose(server, app, effectiveTimeout, shedder?.stop)
+      drainAndCloseServer((force) => server.stop(force), () => app.close({ timeout: effectiveTimeout }), effectiveTimeout, shedder?.stop)
     ),
     reload: (newOptions?: Partial<ServeOptions>) => {
       server.reload({

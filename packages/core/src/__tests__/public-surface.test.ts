@@ -39,6 +39,10 @@ describe('Public API surface (runtime exports)', () => {
       'compose',
       'flattenMiddleware',
       'isMiddleware',
+      'classifyStageKind',
+      'compileApp',
+      'compileStageExecutor',
+      'tagStage',
 
       'BadRequestError',
       'ForbiddenError',

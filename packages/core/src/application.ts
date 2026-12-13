@@ -1,7 +1,9 @@
 import type {
+  CompiledApp,
   Container,
   Context,
   Extension,
+  InlineRouteContract,
   Logger,
   Middleware,
   RouteEntry,
@@ -12,6 +14,8 @@ import type {
 } from '@nextrush/types';
 import { NextRushError } from '@nextrush/errors';
 import { INSPECT_PROVIDER, SECURITY_AUDIT } from '@nextrush/types';
+import { compileApp, type CompilableApplication } from './compiler/compile-app';
+import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
   getOrCreateFetchRunner,
   runApplicationBoot,
@@ -32,6 +36,7 @@ import type {
 } from './application-types';
 import {
   recordAppMiddleware,
+  recordAppMount,
   type ApplicationLedgerSnapshot,
   type ApplicationMountRecord,
 } from './ax-ledger';
@@ -46,7 +51,7 @@ import {
   type CloseOptions,
   type TeardownUnit,
 } from './lifecycle';
-import { mountRouterToStack } from './route-mount';
+import { mountRouterToStack, normalizeMountPrefix } from './route-mount';
 
 export {
   TeardownTimeoutError,
@@ -63,10 +68,28 @@ const TELEMETRY_COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
 const TELEMETRY_MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
 
+interface MatchingOptionsSnapshot {
+  readonly prefix?: string;
+  readonly caseSensitive?: boolean;
+  readonly strict?: boolean;
+  readonly decode?: boolean;
+}
+
+function matchingOptionsOf(target: unknown): MatchingOptionsSnapshot | undefined {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
+    return undefined;
+  }
+  const provider = (target as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER];
+  if (typeof provider !== 'function') return undefined;
+  const fragment = (provider as () => { data?: MatchingOptionsSnapshot } | undefined).call(target);
+  return fragment?.data;
+}
+
 export class Application {
   private readonly middlewareStack: Middleware[] = [];
   private readonly _mwLedger: import('@nextrush/types').MiddlewareIdentity[] = [];
   private readonly _mountLedger: ApplicationMountRecord[] = [];
+  private _ledgerSeq = 0;
   private readonly securityAudits: SecurityAuditCheck[] = [];
   private readonly extensions: Extension<unknown>[] = [];
   private readonly extensionNames = new Set<string>();
@@ -93,9 +116,18 @@ export class Application {
   /** @internal */
   _lifecycleEpoch = 0;
   private _rootRoutesMiddleware: Middleware | undefined;
+  /** @internal */
+  _mountGuardSpecs: {
+    readonly index: number;
+    readonly prefixes: readonly string[];
+    readonly patterns?: readonly string[];
+  }[] = [];
+  /** @internal */
+  _mountGuardMiddlewareS: Middleware[] = [];
   private _readyPromise: Promise<this> | null = null;
   private _closePromise: Promise<Error[]> | null = null;
   private _fetchRunner?: UniversalFetchHandler;
+  private _compiledApp?: CompiledApp;
 
   readonly router?: Router;
 
@@ -192,6 +224,7 @@ export class Application {
   }
 
   private assertConfigurable(method: string): void {
+    this._compiledApp = undefined;
     if ((this._flags & FLAGS_FROZEN) !== 0) {
       throw new NextRushError(
         `Cannot call ${method}() after the app has booted or the server has started — configuration is frozen. Register it before ready() or listen().`,
@@ -212,7 +245,7 @@ export class Application {
     }
     for (const mw of middleware) {
       this.middlewareStack.push(mw);
-      recordAppMiddleware(this._mwLedger, mw);
+      recordAppMiddleware(this._mwLedger, mw, ++this._ledgerSeq);
       const mwSym = mw as unknown as Partial<Record<symbol, unknown>>;
       const detectedObserver = mwSym[TELEMETRY_OBSERVER_KEY] as TelemetryObserver | undefined;
       if (detectedObserver !== undefined && this._telemetryObserver === undefined) {
@@ -236,6 +269,48 @@ export class Application {
 
   route(path: string | readonly string[], router: Routable): this {
     this.assertConfigurable('route');
+    const childOptions = matchingOptionsOf(router);
+    const parentOptions = this.router !== undefined ? matchingOptionsOf(this.router) : undefined;
+    const optionsDiffer =
+      parentOptions !== undefined &&
+      ((parentOptions.prefix ?? '') !== '' ||
+        (childOptions !== undefined &&
+          (childOptions.caseSensitive !== parentOptions.caseSensitive ||
+            childOptions.strict !== parentOptions.strict ||
+            (childOptions.decode ?? true) !== (parentOptions.decode ?? true))));
+    if (
+      this.router !== undefined &&
+      !optionsDiffer &&
+      typeof this.router.mount === 'function' &&
+      typeof (router as unknown as { compileRoutes?: unknown }).compileRoutes === 'function'
+    ) {
+      const beforeKeys =
+        typeof this.router.compileRoutes === 'function'
+          ? new Set(this.router.compileRoutes().map((r) => `${r.method} ${r.pattern}`))
+          : undefined;
+      const specIndex = this.middlewareStack.length;
+      const specPrefixes = (Array.isArray(path) ? path : [path]).map((p) =>
+        normalizeMountPrefix(p as string)
+      );
+      this.router.mount(path, router as unknown as Router);
+      if (beforeKeys !== undefined && typeof this.router.compileRoutes === 'function') {
+        const patterns = this.router
+          .compileRoutes()
+          .filter((r) => !beforeKeys.has(`${r.method} ${r.pattern}`))
+          .map((r) => `${r.method} ${r.pattern}`);
+        this._mountGuardSpecs.push({ index: specIndex, prefixes: specPrefixes, patterns });
+      } else {
+        this._mountGuardSpecs.push({ index: specIndex, prefixes: specPrefixes });
+      }
+      if (Array.isArray(path)) {
+        for (const p of path as readonly string[]) {
+          recordAppMount(this._mountLedger, normalizeMountPrefix(p), router, { seq: ++this._ledgerSeq, baked: true });
+        }
+      } else {
+        recordAppMount(this._mountLedger, normalizeMountPrefix(path as string), router, { seq: ++this._ledgerSeq, baked: true });
+      }
+      return this;
+    }
     const rootMiddleware = mountRouterToStack(
       this.middlewareStack,
       path,
@@ -260,38 +335,53 @@ export class Application {
   private _verb(
     method: 'get' | 'post' | 'put' | 'patch' | 'delete' | 'query' | 'head' | 'all',
     path: string,
-    entries: RouteEntry[]
+    entries: (RouteEntry | InlineRouteContract)[]
   ): this {
     this.assertConfigurable(method);
-    this.requireRouter()[method](path, ...entries);
+    const expanded = expandInlineContractEntries(entries);
+    this.requireRouter()[method](path, ...expanded);
     return this;
   }
 
-  get(path: string, ...entries: RouteEntry[]): this {
+  get(path: string, ...entries: RouteEntry[]): this;
+  get(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  get(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('get', path, entries);
   }
 
-  post(path: string, ...entries: RouteEntry[]): this {
+  post(path: string, ...entries: RouteEntry[]): this;
+  post(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  post(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('post', path, entries);
   }
 
-  put(path: string, ...entries: RouteEntry[]): this {
+  put(path: string, ...entries: RouteEntry[]): this;
+  put(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  put(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('put', path, entries);
   }
 
-  patch(path: string, ...entries: RouteEntry[]): this {
+  patch(path: string, ...entries: RouteEntry[]): this;
+  patch(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  patch(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('patch', path, entries);
   }
 
-  delete(path: string, ...entries: RouteEntry[]): this {
+  delete(path: string, ...entries: RouteEntry[]): this;
+  delete(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  delete(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('delete', path, entries);
   }
 
-  query(path: string, ...entries: RouteEntry[]): this {
+  query(path: string, ...entries: RouteEntry[]): this;
+  query(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  query(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('query', path, entries);
   }
 
-  head(path: string, ...entries: RouteEntry[]): this {
+  head(path: string, ...entries: RouteEntry[]): this;
+  head(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  head(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('head', path, entries);
   }
 
@@ -302,7 +392,9 @@ export class Application {
    * There is intentionally no `app.options()` verb method — it would collide
    * with the `app.options` configuration property.
    */
-  all(path: string, ...entries: RouteEntry[]): this {
+  all(path: string, ...entries: RouteEntry[]): this;
+  all(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  all(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('all', path, entries);
   }
 
@@ -405,6 +497,18 @@ export class Application {
    * `callback()` so extension-registered middleware and the application's own
    * router are included.
    */
+  compile(): CompiledApp {
+    if ((this._flags & FLAG_READY) === 0 && this.router) {
+      throw new NextRushError(
+        'compile() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().',
+        {
+          code: 'APP_NOT_READY',
+        }
+      );
+    }
+    return (this._compiledApp ??= compileApp(this as unknown as CompilableApplication));
+  }
+
   callback(): (ctx: Context) => Promise<void> {
     const prev = this._runnerManagedErrors;
     this._runnerManagedErrors = false;

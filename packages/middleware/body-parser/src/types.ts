@@ -107,11 +107,10 @@ export interface BaseParserOptions {
    *
    * Five observable differences, all consequences of that timing change:
    *
-   * 1. On a request this parser claimed, `ctx.body` **throws**
-   *    (`BODY_NOT_READ`) before a successful `readBody()`, instead of being
-   *    `undefined`. Read it only after awaiting. A request no parser claimed
-   *    (bodyless method, unmatched media type under the default policy) keeps
-   *    its `undefined`.
+   * 1. On a request this parser claimed, `ctx.body` stays `undefined` until a
+   *    successful `readBody()` populates it. Read it only after awaiting. A
+   *    request no parser claimed (bodyless method, unmatched media type under
+   *    the default policy) also keeps its `undefined`.
    * 2. A malformed body rejects at the `readBody()` call site, so a handler can
    *    `try/catch` it, instead of rejecting before the handler runs.
    * 3. An oversized body returns `413` only if the body is read. A runtime-level

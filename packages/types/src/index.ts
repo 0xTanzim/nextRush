@@ -83,6 +83,28 @@ export {
   type ValueProvider,
 } from './container';
 
+export { settleHandlerReturn } from './settle';
+
+export {
+  RouteCaps,
+  STAGE_KIND,
+  StageKind,
+  type AllowedMethodsResult,
+  type CompiledApp,
+  type CompiledAppIR,
+  type CompiledMatcher,
+  type CompiledRouteIR,
+  type CompiledRouteMatch,
+  type ExecutionTier,
+  type InlineRouteContract,
+  type ParamConstraintIR,
+  type ParamConstraintKind,
+  type ParamDescriptorIR,
+  type RouteCapsMask,
+  type StageIR,
+  type StageKindValue,
+} from './app-ir';
+
 export {
   type Route,
   type RouteMatch,

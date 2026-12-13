@@ -1,9 +1,6 @@
 /// <reference types="node" />
 
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
-const execFileAsync = promisify(execFile);
+import { spawn } from 'node:child_process';
 
 const SKIP_HEAVY_CHECK = /\.(md|mdx)$|(^|\/)\.changeset\/|(^|\/)\.github\/|(^|\/)\.kiro\//;
 
@@ -16,33 +13,43 @@ interface PushedRef {
   readonly remoteOid: string;
 }
 
-async function getPushedRefs(): Promise<PushedRef[]> {
+function runStreaming(command: string, args: readonly string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    process.stdin.on('data', (chunk: Buffer) => chunks.push(chunk));
-    process.stdin.on('end', () => {
-      const lines = Buffer.concat(chunks).toString('utf8').trim().split('\n').filter(Boolean);
-      resolve(
-        lines.map((line) => {
-          const [localRef, localOid, remoteRef, remoteOid] = line.split(/\s+/);
-          return { localRef, localOid, remoteRef, remoteOid };
-        })
-      );
+    const child = spawn(command, [...args], { stdio: 'inherit' });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`${command} ${args.join(' ')} exited with code ${String(code)}`));
     });
+  });
+}
+
+async function diffNames(args: readonly string[]): Promise<string[]> {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { stdout } = await promisify(execFile)('git', [...args]);
+  return stdout.split('\n').filter(Boolean);
+}
+
+async function getPushedRefs(): Promise<PushedRef[]> {
+  if (process.stdin.isTTY) return [];
+  const chunks: Buffer[] = [];
+  process.stdin.on('data', (chunk: Buffer) => chunks.push(chunk));
+  await new Promise<void>((resolve, reject) => {
+    process.stdin.on('end', resolve);
     process.stdin.on('error', reject);
+  });
+  const text = Buffer.concat(chunks).toString('utf8').trim();
+  if (text.length === 0) return [];
+  return text.split('\n').map((line) => {
+    const [localRef = '', localOid = '', remoteRef = '', remoteOid = ''] = line.split(/\s+/);
+    return { localRef, localOid, remoteRef, remoteOid };
   });
 }
 
 async function getChangedFiles(push: PushedRef): Promise<string[]> {
-  if (push.remoteOid === ZERO_OID) return [];
-  if (push.localOid === ZERO_OID) return [];
-  const { stdout } = await execFileAsync('git', [
-    'diff',
-    '--name-only',
-    push.remoteOid,
-    push.localOid,
-  ]);
-  return stdout.split('\n').filter(Boolean);
+  if (push.remoteOid === ZERO_OID || push.localOid === ZERO_OID) return [];
+  return diffNames(['diff', '--name-only', push.remoteOid, push.localOid]);
 }
 
 function shouldVerify(pushed: readonly PushedRef[], changed: readonly string[]): boolean {
@@ -50,37 +57,44 @@ function shouldVerify(pushed: readonly PushedRef[], changed: readonly string[]):
   return changed.some((file) => !SKIP_HEAVY_CHECK.test(file));
 }
 
+function gateTier(): 'fast' | 'full' {
+  const raw = process.env.NEXTRUSH_GATE_TIER;
+  if (raw === undefined || raw === 'full') return 'full';
+  if (raw === 'fast') return 'fast';
+  console.log(`ℹ pre-push: unknown NEXTRUSH_GATE_TIER="${raw}" — using full.`);
+  return 'full';
+}
+
 async function runReleaseStateGuard(): Promise<void> {
-  // eslint-disable-next-line no-console
   console.log('ℹ pre-push: running release-state guard...');
-  await execFileAsync('pnpm', ['verify:release-state'], { stdio: 'inherit' } as never).catch(
-    (err: unknown) => {
-      // eslint-disable-next-line no-console
-      console.error(
-        '❌ pre-push blocked: release-state guard failed. Fix the problem above before pushing.'
-      );
-      throw err;
+  try {
+    if (typeof (globalThis as { Bun?: unknown }).Bun === 'undefined') {
+      await runStreaming('node', ['--experimental-strip-types', 'scripts/verify-release-state.ts']);
+    } else {
+      await runStreaming('pnpm', ['verify:release-state']);
     }
-  );
+  } catch {
+    console.error('❌ pre-push blocked: release-state guard failed (see output above).');
+    throw new Error('release-state guard failed');
+  }
 }
 
 async function runLocalVerification(): Promise<void> {
-  // eslint-disable-next-line no-console
-  console.log('ℹ pre-push: running CI-equivalent gate (scripts/prepush-gate.sh)...');
-  await execFileAsync('bash', ['scripts/prepush-gate.sh'], { stdio: 'inherit' } as never).catch(
-    (err: unknown) => {
-      // eslint-disable-next-line no-console
-      console.error(
-        '❌ pre-push blocked: CI-equivalent gate failed. Fix the problem above before pushing.'
-      );
-      throw err;
-    }
+  const tier = gateTier();
+  const args = tier === 'fast' ? ['fast'] : [];
+  console.log(
+    `ℹ pre-push: running CI-equivalent gate (${tier} tier, scripts/prepush-gate.sh)...`
   );
+  try {
+    await runStreaming('bash', ['scripts/prepush-gate.sh', ...args]);
+  } catch {
+    console.error('❌ pre-push blocked: CI-equivalent gate failed (see output above).');
+    throw new Error('CI-equivalent gate failed');
+  }
 }
 
 async function main(): Promise<void> {
   if (process.env.CI) {
-    // eslint-disable-next-line no-console
     console.log('ℹ pre-push: CI detected — skipping hook (CI runs its own verification).');
     return;
   }
@@ -90,9 +104,13 @@ async function main(): Promise<void> {
   const pushed = await getPushedRefs();
   if (pushed.length === 0) return;
 
-  const changed = (await Promise.all(pushed.map(getChangedFiles))).flat();
+  let changed: string[];
+  try {
+    changed = (await Promise.all(pushed.map(getChangedFiles))).flat();
+  } catch {
+    changed = pushed.flatMap(() => ['<diff-unavailable>']);
+  }
   if (!shouldVerify(pushed, changed)) {
-    // eslint-disable-next-line no-console
     console.log(
       'ℹ pre-push: push only touches docs/markdown — skipping local build/test/typecheck/lint.'
     );

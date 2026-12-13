@@ -117,18 +117,16 @@ describe('lazy mode — an unread request does no work', () => {
     expect(source.reads).toBe(0);
   });
 
-  it('throws BODY_NOT_READ on ctx.body instead of returning undefined', async () => {
+  it('leaves ctx.body as a plain undefined data field without accessor deopt until readBody() is called', async () => {
     const source = createSource('{"a":1}');
     const ctx = createContext(source, { contentType: JSON_TYPE });
 
     await bodyParser({ lazy: true })(ctx as never, async () => {});
 
-    const { error } = readBodyProperty(ctx);
-    expect(error).toBeInstanceOf(BodyParserError);
-    expect((error as BodyParserError).code).toBe('BODY_NOT_READ');
-    expect((error as BodyParserError).status).toBe(500);
-    expect((error as BodyParserError).expose).toBe(false);
-    expect((error as BodyParserError).message).toContain('readBody()');
+    expect(ctx.body).toBeUndefined();
+    const desc = Object.getOwnPropertyDescriptor(ctx, 'body');
+    expect(desc?.get).toBeUndefined();
+    expect(desc?.set).toBeUndefined();
   });
 
   it('leaves rawBody undefined until the body is read', async () => {
@@ -255,16 +253,14 @@ describe('lazy mode — failure caching and error mapping', () => {
     expect(source.reads).toBe(1);
   });
 
-  it('rethrows the cached failure from ctx.body', async () => {
+  it('rethrows the cached failure on subsequent readBody() calls while keeping ctx.body undefined', async () => {
     const source = createSource('{not json');
     const ctx = createContext(source, { contentType: JSON_TYPE });
 
     await bodyParser({ lazy: true })(ctx as never, async () => {});
-    await expect(ctx.readBody()).rejects.toBeInstanceOf(BodyParserError);
-
-    const { error } = readBodyProperty(ctx);
-    expect(error).toBeInstanceOf(BodyParserError);
-    expect((error as BodyParserError).code).toBe('INVALID_JSON');
+    await expect(ctx.readBody()).rejects.toMatchObject({ code: 'INVALID_JSON' });
+    await expect(ctx.readBody()).rejects.toMatchObject({ code: 'INVALID_JSON' });
+    expect(ctx.body).toBeUndefined();
   });
 
   it('rejects deep JSON after parsing', async () => {

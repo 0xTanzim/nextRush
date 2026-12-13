@@ -1,4 +1,11 @@
 export { createRouter, endpoint, Router } from './router';
+export { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
+export {
+  compileParamConstraint,
+  constraintKey,
+  parseParamSegment,
+} from './param-constraints';
+export type { ParamConstraintValidator, ParsedParamSegment } from './param-constraints';
 export { acceptQuery } from './accept-query';
 export type { AcceptQueryOptions } from './accept-query';
 
@@ -10,7 +17,7 @@ export type { RouteGroup } from './group-router';
 export { createNode, NodeType, parseSegments } from './segment-trie';
 export type { HandlerEntry, ParsedSegment, TrieNode } from './segment-trie';
 
-export { settleHandlerReturn } from './settle';
+export { settleHandlerReturn } from '@nextrush/types';
 
 export type {
   HttpMethod,

@@ -55,29 +55,6 @@ export class BunContext extends WebContextBase {
     return this._setCachedIp(typeof src === 'string' ? src : (src as () => string)());
   }
 
-  protected override _setFastBatch(
-    cold: unknown[],
-    names: readonly string[],
-    values: readonly string[],
-    mask: number,
-    tpl: unknown
-  ): void {
-    if (tpl instanceof Headers) {
-      const prev = cold[13] as Headers | undefined;
-      if (prev === undefined) {
-        cold[13] = new Headers(tpl);
-        return;
-      }
-      const cloned = new Headers(tpl);
-      prev.forEach((v, k) => {
-        if (!cloned.has(k)) cloned.set(k, v);
-      });
-      cold[13] = cloned;
-      return;
-    }
-    super._setFastBatch(cold, names, values, mask, tpl);
-  }
-
   /** @internal */
   [STREAM_SINK_KEY](): unknown {
     if (!IS_BUN || this.sendStream !== BunContext.prototype.sendStream) return undefined;
@@ -86,7 +63,10 @@ export class BunContext extends WebContextBase {
     let closed = false;
     let started = false;
     let sendPromise: Promise<void> | undefined;
+    const MAX_PENDING_BYTES = 64 * 1024 * 1024;
     const pendingChunks: Uint8Array[] = [];
+    let pendingHead = 0;
+    let pendingBytes = 0;
     let resolveFinish: (() => void) | undefined;
     const finishPromise = new Promise<void>((r) => {
       resolveFinish = r;
@@ -100,8 +80,15 @@ export class BunContext extends WebContextBase {
           type: 'direct',
           pull(directCtrl: BunDirectController) {
             ctrl = directCtrl;
-            while (pendingChunks.length > 0) {
-              void directCtrl.write(pendingChunks.shift()!);
+            while (pendingHead < pendingChunks.length) {
+              const chunk = pendingChunks[pendingHead++]!;
+              pendingBytes -= chunk.byteLength;
+              void directCtrl.write(chunk);
+            }
+            if (pendingHead > 0) {
+              pendingChunks.length = 0;
+              pendingHead = 0;
+              pendingBytes = 0;
             }
             if (closed) {
               try {
@@ -117,6 +104,8 @@ export class BunContext extends WebContextBase {
           cancel() {
             closed = true;
             pendingChunks.length = 0;
+            pendingHead = 0;
+            pendingBytes = 0;
             resolveFinish?.();
             onCancelFn?.();
           },
@@ -132,8 +121,14 @@ export class BunContext extends WebContextBase {
         return Promise.reject(err);
       }
       if (ctrl === undefined) {
+        if (pendingBytes + bytes.byteLength > MAX_PENDING_BYTES) {
+          const err = new Error('Stream pending buffer limit exceeded.');
+          err.name = 'StreamBufferOverflowError';
+          return Promise.reject(err);
+        }
         ensureStarted();
         pendingChunks.push(bytes);
+        pendingBytes += bytes.byteLength;
         return BUN_RESOLVED_VOID;
       }
       const res = ctrl.write(bytes);

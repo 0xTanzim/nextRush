@@ -94,6 +94,8 @@ export type { HeaderWriter, ResolvedResponseArgs } from './response-args';
 export { createBootGate } from './boot-gate';
 export type { BootableApp, BootGate, BootGateOptions } from './boot-gate';
 export { createWebRunner, SETTLE_TURNS } from './web-runner';
+export { buildNativeRouteTable, createNativeRouteHandler, isNativeRouteEligible } from './native-routes';
+export type { NativeRouteHandlerFn, NativeRouteTableOptions } from './native-routes';
 export { DeadlineScheduler } from './deadline-scheduler';
 export type {
   WebRunnerApp,
@@ -138,7 +140,7 @@ export {
   type LoadShedder,
   type LoadSheddingOptions,
 } from './load-shedder';
-export { wireGracefulShutdown, type GracefulShutdownOptions } from './graceful-shutdown';
+export { drainAndCloseServer, wireGracefulShutdown, type GracefulShutdownOptions } from './graceful-shutdown';
 export {
   drainTrackedPromises,
   EMPTY_WAIT_UNTIL_PROMISES,

@@ -4,6 +4,28 @@ export interface GracefulShutdownOptions {
   timeout?: number;
 }
 
+export async function drainAndCloseServer(
+  stop: (force?: boolean) => Promise<unknown>,
+  closeApp: () => Promise<unknown>,
+  timeoutMs: number,
+  onStop?: () => void
+): Promise<void> {
+  onStop?.();
+  const stopped = stop().catch((): string => 'drained');
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timeoutId = setTimeout(() => {
+      resolve('timeout');
+    }, timeoutMs);
+  });
+  const outcome = await Promise.race([stopped, timeout]);
+  clearTimeout(timeoutId);
+  if (outcome === 'timeout') {
+    await stop(true);
+  }
+  await closeApp();
+}
+
 interface SignalHost {
   once(signal: string, listener: () => void): unknown;
   removeListener(signal: string, listener: () => void): unknown;

@@ -23,12 +23,13 @@ describe('Router audit', () => {
       expect(router.match('GET', '/users/42')).toBeNull();
     });
 
-    it('CHARACTERIZATION: regex constraint /:id(\\d+) is NOT a regex — the param is literally named "id(\\d+)"', () => {
-      router.get('/n/:id(\\d+)', h());
-      const m = router.match('GET', '/n/abc');
-      expect(m).not.toBeNull();
-      expect(m?.params).toHaveProperty('id(\\d+)');
-      expect(m?.params['id']).toBeUndefined();
+    it('rejects arbitrary regex constraint /:id(\\d+) with NR_RTR_INVALID_CONSTRAINT and supports vetted :id<int>', () => {
+      expect(() => router.get('/n/:id(\\d+)', h())).toThrowError(
+        expect.objectContaining({ code: 'NR_RTR_INVALID_CONSTRAINT' })
+      );
+      router.get('/n/:id<int>', h());
+      expect(router.match('GET', '/n/abc')).toBeNull();
+      expect(router.match('GET', '/n/42')?.params).toEqual({ id: '42' });
     });
   });
 

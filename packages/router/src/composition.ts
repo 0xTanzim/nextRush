@@ -36,6 +36,18 @@ export function copyRoutes(
     copyRoutes(child, prefix, [...segments, child.segment], subRouterMiddleware, addRoute);
   }
 
+  if (node.constrainedParamChildren) {
+    for (const child of node.constrainedParamChildren) {
+      copyRoutes(
+        child,
+        prefix,
+        [...segments, child.segment],
+        subRouterMiddleware,
+        addRoute
+      );
+    }
+  }
+
   if (node.paramChild) {
     copyRoutes(
       node.paramChild,

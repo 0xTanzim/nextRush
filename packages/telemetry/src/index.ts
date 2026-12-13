@@ -1,4 +1,9 @@
 export {
+  applyTelemetryIRPass,
+  type TelemetryIRPassResult,
+} from './core/ir-pass';
+
+export {
   CardinalityGuard,
   DEFAULT_MAX_SERIES,
   OVERFLOW_SERIES_KEY,

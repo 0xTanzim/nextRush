@@ -11,27 +11,24 @@ describe.each(lazyDrivers)(
   (driver) => {
     defineConformanceSuite(driver, { bodyParser: { lazy: true } });
 
-    it('runs deferred parsing: ctx.body is unread until readBody() resolves it', async () => {
+    it('runs deferred parsing: ctx.body is undefined until readBody() resolves it (monomorphic)', async () => {
       const res = await driver.dispatch(
         (app) => {
           app.use(bodyParser({ lazy: true }));
           app.use(async (ctx) => {
-            let code: string | null = null;
-            try {
-              void ctx.body;
-            } catch (err) {
-              code = (err as { code?: string }).code ?? null;
-            }
-            ctx.json({ code, parsed: await ctx.readBody() });
+            const before = ctx.body === undefined;
+            const parsed = await ctx.readBody();
+            ctx.json({ before, parsed, after: ctx.body });
           });
         },
         { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"a":1}' }
       );
 
       expect(res.status).toBe(200);
-      expect(json<{ code: string | null; parsed: unknown }>(res)).toEqual({
-        code: 'BODY_NOT_READ',
+      expect(json<{ before: boolean; parsed: unknown; after: unknown }>(res)).toEqual({
+        before: true,
         parsed: { a: 1 },
+        after: { a: 1 },
       });
     });
   }

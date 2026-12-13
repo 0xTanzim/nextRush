@@ -58,6 +58,12 @@ export function createHarness({ here, repoRoot, rt, budgets, prev, argv, selecte
       return row('FAIL', name, shown, `rule is scoped to ${scope}, not ${rt}`);
     }
     evaluated.add(name);
+    if (
+      (rule.max !== undefined || rule.min !== undefined) &&
+      (typeof value !== 'number' || !Number.isFinite(value))
+    ) {
+      return row('FAIL', name, shown, 'non-finite measurement');
+    }
     if (rule.max !== undefined && value > rule.max) return row('FAIL', name, shown, `max ${rule.max}`);
     if (rule.min !== undefined && value < rule.min) return row('FAIL', name, shown, `min ${rule.min}`);
     const t = rule.target;

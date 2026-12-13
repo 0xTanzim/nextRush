@@ -1,0 +1,227 @@
+import {
+  ROUTE_METADATA,
+  StageKind,
+  type CompiledMatcher,
+  type CompiledRouteIR,
+  type Context,
+  type HttpMethod,
+  type Middleware,
+  type RouteDefinition,
+  type RouteEntry,
+  type RouteHandler,
+  type RouteMatch,
+  type Router,
+  type StandardSchemaV1,
+} from '@nextrush/types';
+import { describe, expect, it } from 'vitest';
+import { createApp } from '../application';
+import { classifyStageKind } from '../compiler/stage-executor';
+
+function createStringSchema(minLen: number): StandardSchemaV1<string, string> {
+  return {
+    '~standard': {
+      version: 1,
+      vendor: 'test',
+      validate(value: unknown) {
+        if (typeof value === 'string' && value.length >= minLen) {
+          return { value };
+        }
+        return { issues: [{ message: `Expected string of length >= ${minLen}` }] };
+      },
+    },
+  };
+}
+
+function createBodySchema(): StandardSchemaV1<{ name: string }, { name: string }> {
+  return {
+    '~standard': {
+      version: 1,
+      vendor: 'test',
+      validate(value: unknown) {
+        if (
+          typeof value === 'object' &&
+          value !== null &&
+          typeof (value as { name?: unknown }).name === 'string' &&
+          ((value as { name: string }).name).length > 0
+        ) {
+          return { value: { name: (value as { name: string }).name } };
+        }
+        return { issues: [{ message: 'name must be a non-empty string', path: ['name'] }] };
+      },
+    },
+  };
+}
+
+function createStubRouter(): Router & {
+  readonly registered: Array<{ method: string; path: string; entries: RouteEntry[] }>;
+  readonly mounted: Array<{ path: string | readonly string[]; router: Router }>;
+  sealed: boolean;
+} {
+  const registered: Array<{ method: string; path: string; entries: RouteEntry[] }> = [];
+  const mounted: Array<{ path: string | readonly string[]; router: Router }> = [];
+  const stub = {
+    registered,
+    mounted,
+    sealed: false,
+    get isSealed() {
+      return stub.sealed;
+    },
+    seal() {
+      stub.sealed = true;
+      return stub;
+    },
+    mount(path: string | readonly string[], router: Router) {
+      mounted.push({ path, router });
+      return stub;
+    },
+    compileRoutes(): readonly CompiledRouteIR[] {
+      return [];
+    },
+    compileMatcher(): CompiledMatcher {
+      return {
+        match: () => null,
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      };
+    },
+    get(path: string, ...entries: RouteEntry[]) {
+      registered.push({ method: 'GET', path, entries });
+      return stub;
+    },
+    post(path: string, ...entries: RouteEntry[]) {
+      registered.push({ method: 'POST', path, entries });
+      return stub;
+    },
+    put(path: string, ...entries: RouteEntry[]) {
+      registered.push({ method: 'PUT', path, entries });
+      return stub;
+    },
+    delete(path: string, ...entries: RouteEntry[]) {
+      registered.push({ method: 'DELETE', path, entries });
+      return stub;
+    },
+    patch(path: string, ...entries: RouteEntry[]) {
+      registered.push({ method: 'PATCH', path, entries });
+      return stub;
+    },
+    query(path: string, ...entries: RouteEntry[]) {
+      registered.push({ method: 'QUERY', path, entries });
+      return stub;
+    },
+    head(path: string, ...entries: RouteEntry[]) {
+      registered.push({ method: 'HEAD', path, entries });
+      return stub;
+    },
+    options(path: string, ...entries: RouteEntry[]) {
+      registered.push({ method: 'OPTIONS', path, entries });
+      return stub;
+    },
+    all(path: string, ...entries: RouteEntry[]) {
+      registered.push({ method: 'ALL', path, entries });
+      return stub;
+    },
+    route(method: HttpMethod, path: string, ...entries: RouteEntry[]) {
+      registered.push({ method, path, entries });
+      return stub;
+    },
+    use() {
+      return stub;
+    },
+    redirect() {
+      return stub;
+    },
+    routes(): Middleware {
+      return async () => {};
+    },
+    getRoutes(): readonly RouteDefinition[] {
+      return [];
+    },
+    match(): RouteMatch | null {
+      return null;
+    },
+  };
+  return stub;
+}
+
+describe('M-01c — Registration-time mount baking, router sealing, and inline contracts', () => {
+  it('bakes real sub-routers directly into app.router.mount() with zero prefix-mount middleware', async () => {
+    const mainRouter = createStubRouter();
+    const subRouter = createStubRouter();
+    const app = createApp({ router: mainRouter });
+
+    app.route('/api/v1', subRouter);
+    expect(mainRouter.mounted).toHaveLength(1);
+    expect(mainRouter.mounted[0]).toEqual({ path: '/api/v1', router: subRouter });
+    expect(app.middlewareCount).toBe(0);
+
+    await app.ready();
+    expect(mainRouter.sealed).toBe(true);
+    expect(app.middlewareCount).toBe(1);
+  });
+
+  it('expands inline route contracts into ROUTE_METADATA + direct-mode VALIDATE stage', async () => {
+    const mainRouter = createStubRouter();
+    const app = createApp({ router: mainRouter });
+    const handler: RouteHandler = (ctx) => {
+      ctx.json({ created: ctx.body });
+    };
+
+    app.post(
+      '/users',
+      {
+        summary: 'Create user',
+        statusCode: 201,
+        body: createBodySchema(),
+        query: createStringSchema(1),
+      },
+      handler
+    );
+
+    expect(mainRouter.registered).toHaveLength(1);
+    const entry = mainRouter.registered[0]!;
+    expect(entry.method).toBe('POST');
+    expect(entry.path).toBe('/users');
+    expect(entry.entries).toHaveLength(3);
+
+    const metaMarker = entry.entries[0] as unknown as Record<symbol, Record<string, unknown>>;
+    expect(metaMarker[ROUTE_METADATA]?.['summary']).toBe('Create user');
+    expect(metaMarker[ROUTE_METADATA]?.['statusCode']).toBe(201);
+
+    const validateStage = entry.entries[1] as Middleware;
+    expect(classifyStageKind(validateStage)).toBe(StageKind.VALIDATE);
+    expect(entry.entries[2]).toBe(handler);
+
+    let jsonOut: unknown;
+    const badCtx = {
+      status: 200,
+      params: {},
+      query: 'ok',
+      headers: {},
+      body: { name: '' },
+      responded: false,
+      json(v: unknown) {
+        jsonOut = v;
+        (this as unknown as { responded: boolean }).responded = true;
+      },
+    } as unknown as Context;
+
+    await validateStage(badCtx, async () => {});
+    expect(badCtx.status).toBe(400);
+    expect(badCtx.responded).toBe(true);
+    expect((jsonOut as { target: string }).target).toBe('body');
+
+    const goodCtx = {
+      status: 200,
+      params: {},
+      query: 'ok',
+      headers: {},
+      body: { name: 'Alice' },
+      responded: false,
+      json() {},
+    } as unknown as Context;
+
+    await validateStage(goodCtx, async () => {});
+    expect(goodCtx.status).toBe(201);
+    expect(goodCtx.responded).toBe(false);
+    expect(goodCtx.body).toEqual({ name: 'Alice' });
+  });
+});

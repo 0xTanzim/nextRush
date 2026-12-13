@@ -127,7 +127,7 @@ describe('HP-11 — deep-path DoS safety (iterative walk)', () => {
   it('resolves a very deep matching path without a stack overflow', () => {
     const depth = 60000;
     const router = createRouter();
-    router.get('/' + Array.from({ length: depth }, () => ':p').join('/'), noop);
+    router.get('/' + Array.from({ length: depth }, (_, i) => `:p${i}`).join('/'), noop);
     const path = '/' + Array.from({ length: depth }, (_, i) => `x${i}`).join('/');
     expect(() => router.match('GET', path)).not.toThrow();
     expect(router.match('GET', path)).not.toBeNull();

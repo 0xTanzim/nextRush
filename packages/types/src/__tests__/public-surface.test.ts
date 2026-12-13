@@ -170,6 +170,10 @@ describe('Public API surface (runtime exports)', () => {
       'TELEMETRY_CONTEXT_KEY',
       'MIDDLEWARE_NAME_KEY',
       'STREAM_OBSERVER_KEY',
+      'RouteCaps',
+      'STAGE_KIND',
+      'StageKind',
+      'settleHandlerReturn',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
