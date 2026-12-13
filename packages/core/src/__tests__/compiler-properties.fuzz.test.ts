@@ -1127,3 +1127,66 @@ describe('application branches — real-world cases', () => {
     );
   });
 });
+
+describe('AX model exotic route metadata — real-world case', () => {
+  it('resolves middleware names, schemas, and hashes exotic metadata deterministically', async () => {
+    const { MIDDLEWARE_META, MIDDLEWARE_NAME_KEY } = await import('@nextrush/types');
+    function namedFn(this: void) {
+      return undefined;
+    }
+    Object.defineProperty(namedFn, MIDDLEWARE_META, {
+      value: { name: 'csrfGuard', category: 'security' },
+    });
+    const explicitNamed = Object.assign(function explicit() {
+      return undefined;
+    }, { [MIDDLEWARE_NAME_KEY]: 'rateLimiter' });
+    const circular: Record<string, unknown> = { big: 10n, when: new Date(0), re: /x/, list: [1, undefined, () => 1] };
+    circular['self'] = circular;
+    let deep: unknown = 'leaf';
+    for (let i = 0; i < 20; i++) deep = { next: deep };
+
+    const child = {
+      compileRoutes: () => [],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      [INSPECT_PROVIDER]: () => ({
+        registrations: [
+          {
+            method: 'GET',
+            path: '/nested',
+            middleware: ['authMw', namedFn, explicitNamed, { name: 'helmet' }, { name: 'objectSec', category: 'security' }, 42],
+          },
+        ],
+      }),
+    };
+    const main: Record<string, unknown> = {
+      mount: () => main,
+      compileRoutes: () => [],
+      compileMatcher: () => ({
+        match: () => null,
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      }),
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      [INSPECT_PROVIDER]: () => ({
+        data: {
+          routes: [
+            { method: 'GET', path: '/plain', metadata: { request: { body: 'schema-x' } } },
+            { method: 'GET', path: '/exotic', metadata: circular },
+            { method: 'GET', path: '/deep', metadata: deep },
+          ],
+        },
+      }),
+    };
+    const app = createApp({ router: main as never });
+    app.route('/api', child as never);
+
+    const model1 = buildApplicationModel(app);
+    const model2 = buildApplicationModel(app);
+    expect(model1.hashes).toEqual(model2.hashes);
+
+    const nested = model1.routes.find((r) => r.path === '/api/nested');
+    expect(nested?.middleware).toEqual(['authMw', 'csrfGuard', 'rateLimiter', 'helmet', 'objectSec']);
+    const plain = model1.routes.find((r) => r.path === '/plain');
+    expect(plain?.schemas).toEqual({ body: 'schema-x' });
+    expect(model1.routes.map((r) => r.path).sort()).toEqual(['/api/nested', '/deep', '/exotic', '/plain']);
+  });
+});
