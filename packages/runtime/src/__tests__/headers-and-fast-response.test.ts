@@ -258,4 +258,41 @@ describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
     expect(await r2.text()).toBe('{"steady":"same-payload-cache-hit"}');
     expect(await r3.text()).toBe('{"steady":"same-payload-cache-hit"}');
   });
+
+  it('skips the fast response cache on the bun runtime but keeps it elsewhere', async () => {
+    class BunTestContext extends WebContextBase {
+      constructor(request: Request) {
+        super(request, '', 'bun', (() => Promise.resolve({} as never)) as WebStreamRunnersOrLoader);
+      }
+    }
+    const req = new Request('http://localhost/');
+    const originalClone = Response.prototype.clone;
+    let cloneCalls = 0;
+    Response.prototype.clone = function (this: Response) {
+      cloneCalls++;
+      return originalClone.call(this);
+    };
+    try {
+      const e1 = new TestWebContext(req);
+      e1.json({ steady: 'bun-skip-control-hit' });
+      const er1 = e1.getResponse();
+      const e2 = new TestWebContext(req);
+      e2.json({ steady: 'bun-skip-control-hit' });
+      const er2 = e2.getResponse();
+      expect(cloneCalls).toBeGreaterThan(0);
+      expect(await er1.text()).toBe('{"steady":"bun-skip-control-hit"}');
+      expect(await er2.text()).toBe('{"steady":"bun-skip-control-hit"}');
+
+      cloneCalls = 0;
+      for (let i = 0; i < 3; i++) {
+        const b = new BunTestContext(req);
+        b.json({ steady: 'bun-skip-control-hit' });
+        const br = b.getResponse();
+        expect(await br.text()).toBe('{"steady":"bun-skip-control-hit"}');
+      }
+      expect(cloneCalls).toBe(0);
+    } finally {
+      Response.prototype.clone = originalClone;
+    }
+  });
 });

@@ -79,6 +79,7 @@ const RES_FLUSHING = 1 << 10;
 const RES_META_SHIFT = 11;
 const RES_META_MASK = 7 << RES_META_SHIFT;
 const RES_HAS_TELEMETRY = 1 << 14;
+const RES_SKIP_RESPONSE_CACHE = 1 << 15;
 const TRY_SKIP_UNCOMPRESSED = Symbol.for('nr.skipZ');
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
@@ -240,6 +241,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     if (qStart >= 0) flags |= RES_HAS_QUERY;
     const metaSlot = matchMetaSlot(runtime, platform, streamRunners);
     flags |= metaSlot << RES_META_SHIFT;
+    if (runtime === 'bun') flags |= RES_SKIP_RESPONSE_CACHE;
 
     this._resFlags = flags;
     this._req = request;
@@ -915,7 +917,7 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
         (flags & RES_EAGER_RESPONSE) !== 0 ? this._getEagerJsonBody() : (this._resBody as string | null);
       if (fastHeaders === undefined) {
         const kind = (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT;
-        if (kind === 1 && cold?.[6] === undefined && typeof bodyStr === 'string' && bodyStr.length <= 4096) {
+        if ((flags & RES_SKIP_RESPONSE_CACHE) === 0 && kind === 1 && cold?.[6] === undefined && typeof bodyStr === 'string' && bodyStr.length <= 4096) {
           const hit = FAST_RESPONSE_CACHE.get(bodyStr);
           if (hit?.status === status && hit.kind === kind) {
             try {
