@@ -102,3 +102,55 @@ describe('bun adapter — single-argument handler dispatch & runtime guarding', 
     }
   });
 });
+
+describe('bun adapter — lowered native routes settlement (real-world cases)', () => {
+  async function loweredTable(app: ReturnType<typeof createApp>, timeout?: number) {
+    const { buildBunNativeRoutes } = await import('../adapter');
+    await app.ready();
+    return buildBunNativeRoutes(app, app.compile(), timeout === undefined ? {} : { timeout }, app.logger);
+  }
+
+  it('sync Uint8Array return is sent as bytes, async number return as text', async () => {
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter() });
+    app.get('/bin', () => new Uint8Array([65, 66]));
+    app.get('/num', async () => 42);
+
+    const table = await loweredTable(app);
+    expect(table?.['/bin']?.['GET']).toBeTypeOf('function');
+    const binRes = await table!['/bin']!['GET']!(new Request('http://localhost/bin'), fakeBunServer());
+    expect(new Uint8Array(await binRes.arrayBuffer())).toEqual(new Uint8Array([65, 66]));
+
+    const numRes = await table!['/num']!['GET']!(new Request('http://localhost/num'), fakeBunServer());
+    expect(await numRes.text()).toBe('42');
+  });
+
+  it('Response return preserves headers set on ctx before returning', async () => {
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter() });
+    app.get('/resp', (ctx) => {
+      ctx.set('x-from-ctx', 'yes');
+      return new Response('hi', { headers: { 'x-from-response': 'r' } });
+    });
+
+    const table = await loweredTable(app);
+    const res = await table!['/resp']!['GET']!(new Request('http://localhost/resp'), fakeBunServer());
+    expect(res.headers.get('x-from-ctx')).toBe('yes');
+    expect(res.headers.get('x-from-response')).toBe('r');
+    expect(await res.text()).toBe('hi');
+  });
+
+  it('explicit timeout disables lowering so the runner deadline applies', async () => {
+    const { createRouter } = await import('@nextrush/router');
+    const app = createApp({ router: createRouter() });
+    app.get('/slow', async () => {
+      await new Promise((r) => setTimeout(r, 50));
+      return { ok: true };
+    });
+
+    const { buildBunNativeRoutes } = await import('../adapter');
+    await app.ready();
+    expect(buildBunNativeRoutes(app, app.compile(), { timeout: 10 }, app.logger)).toBeUndefined();
+    expect(await loweredTable(app)).not.toBeUndefined();
+  });
+});

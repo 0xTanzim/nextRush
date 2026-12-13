@@ -34,7 +34,7 @@ export interface Context {
 
   readonly ip: string;
 
-  /** Throws `BodyParserError` (`BODY_NOT_READ`) if accessed before `readBody()` in lazy mode. */
+  /** Stays `undefined` until `readBody()` resolves in lazy mode. */
   body: unknown;
 
   /**

@@ -1,6 +1,8 @@
 import type { Application, Logger } from '@nextrush/core';
 import {
+  buildNativeRouteTable,
   createLoadShedder,
+  drainAndCloseServer,
   createServiceUnavailableResponse,
   createWebRunner,
   DEFAULT_SHUTDOWN_TIMEOUT_MS,
@@ -14,8 +16,6 @@ import {
 } from '@nextrush/runtime';
 import {
   AX_CAPTURE,
-  RESOLVED_PROMISE,
-  RouteCaps,
   type AdapterContextFactory,
   type CompiledApp,
   type HandlerOptions,
@@ -64,7 +64,7 @@ export type BunFetchHandler = (
 
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
 
-function createBunRequestRunner(app: Application, options: HandlerOptions): BunFetchHandler {
+export function createHandler(app: Application, options: HandlerOptions = {}): BunFetchHandler {
   const proxy = app.options.proxy ?? false;
   let cachedServer: ReturnType<typeof Bun.serve> | undefined;
   let cachedIpState: BunIpState | undefined;
@@ -98,35 +98,7 @@ function createBunRequestRunner(app: Application, options: HandlerOptions): BunF
   });
 }
 
-export function createHandler(app: Application, options: HandlerOptions = {}): BunFetchHandler {
-  return createBunRequestRunner(app, options);
-}
-
-async function drainAndClose(
-  server: ReturnType<typeof Bun.serve>,
-  app: Application,
-  shutdownTimeout: number,
-  stopShedder?: () => void
-): Promise<void> {
-  stopShedder?.();
-  const stopped = server.stop().catch(() => 'drained' as const);
-
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<'timeout'>((resolve) => {
-    timeoutId = setTimeout(() => {
-      resolve('timeout');
-    }, shutdownTimeout);
-  });
-  const outcome = await Promise.race([stopped, timeout]);
-  clearTimeout(timeoutId);
-  if (outcome === 'timeout') {
-    await server.stop(true);
-  }
-
-  await app.close({ timeout: shutdownTimeout });
-}
-
-function buildBunNativeRoutes(
+export function buildBunNativeRoutes(
   app: Application,
   compiled: CompiledApp,
   options: ServeOptions,
@@ -134,6 +106,7 @@ function buildBunNativeRoutes(
 ): Record<string, Record<string, BunFetchHandler>> | undefined {
   if (
     options.loadShedding ||
+    options.timeout !== undefined ||
     compiled.hasTelemetry ||
     compiled.hasGlobalFallback ||
     app.options.fetch?.onError !== undefined
@@ -142,84 +115,30 @@ function buildBunNativeRoutes(
   }
 
   const proxy = app.options.proxy ?? false;
-  const routesTable: Record<string, Record<string, BunFetchHandler>> = {};
-  let loweredCount = 0;
+  let cachedServer: ReturnType<typeof Bun.serve> | undefined;
+  let cachedIpState: BunIpState | undefined;
 
-  for (const route of compiled.ir.routes) {
-    if (
-      route.autoHead ||
-      route.isWildcard ||
-      route.params.length > 0 ||
-      (route.caps & RouteCaps.HAS_ONION_WRAPPER) !== 0 ||
-      route.stages.length !== 1 ||
-      route.pattern.includes('..') ||
-      route.pattern.includes('%') ||
-      route.pattern.includes('//')
-    ) {
-      continue;
-    }
-
-    const methodMap = (routesTable[route.pattern] ??= {});
-    let cachedServer: ReturnType<typeof Bun.serve> | undefined;
-    let cachedIpState: BunIpState | undefined;
-
-    const routeHandler = route.handler;
-    methodMap[route.method] = (req: Request, srv?: ReturnType<typeof Bun.serve>): Response | Promise<Response> => {
-      let ctx: BunContext;
-      if (srv === undefined) {
-        ctx = createBunContext(req, undefined, proxy);
-      } else {
-        if (srv !== cachedServer) {
-          cachedServer = srv;
-          cachedIpState = [proxy, srv];
-        }
-        ctx = createBunContext(req, undefined, proxy, srv, cachedIpState);
+  return buildNativeRouteTable(compiled, {
+    makeContext: (req, srv) => {
+      const server = srv as ReturnType<typeof Bun.serve> | undefined;
+      if (server === undefined) {
+        return createBunContext(req, undefined, proxy);
       }
-      try {
-        const res = routeHandler(ctx, () => RESOLVED_PROMISE) as unknown;
-        if (res === undefined || res === RESOLVED_PROMISE) {
-          return ctx.getResponse();
-        }
-        if (typeof res === 'object' && res !== null && typeof (res as PromiseLike<unknown>).then === 'function') {
-          return Promise.resolve(res as PromiseLike<unknown>).then(
-            (val) => {
-              if (!ctx.responded && val !== undefined) {
-                if (val instanceof Response) return val;
-                if (typeof val === 'string') ctx.send(val);
-                else ctx.json(val);
-              }
-              return ctx.getResponse();
-            },
-            (err: unknown) =>
-              compiled.handleError(err, ctx).then(
-                () => ctx.getResponse(),
-                () => {
-                  logger.error('Request error:', err);
-                  return jsonErrorResponse(500, 'Internal Server Error');
-                }
-              )
-          );
-        }
-        if (!ctx.responded) {
-          if (res instanceof Response) return res;
-          if (typeof res === 'string') ctx.send(res);
-          else ctx.json(res);
-        }
-        return ctx.getResponse();
-      } catch (err: unknown) {
-        return compiled.handleError(err, ctx).then(
-          () => ctx.getResponse(),
-          () => {
-            logger.error('Request error:', err);
-            return jsonErrorResponse(500, 'Internal Server Error');
-          }
-        );
+      if (server !== cachedServer) {
+        cachedServer = server;
+        cachedIpState = [proxy, server];
       }
-    };
-    loweredCount++;
-  }
-
-  return loweredCount > 0 ? routesTable : undefined;
+      return createBunContext(req, undefined, proxy, server, cachedIpState);
+    },
+    onError: (err, ctx) =>
+      compiled.handleError(err, ctx).then(
+        () => (ctx as BunContext).getResponse(),
+        () => {
+          logger.error('Request error:', err);
+          return jsonErrorResponse(500, 'Internal Server Error');
+        }
+      ),
+  }) as Record<string, Record<string, BunFetchHandler>> | undefined;
 }
 
 export async function serve(
@@ -336,7 +255,7 @@ export async function serve(
     host: actualHost,
     address: () => ({ port: actualPort, host: actualHost, hostname: actualHost }),
     close: wireGracefulShutdown(gracefulShutdown, shutdownTimeout, (effectiveTimeout) =>
-      drainAndClose(server, app, effectiveTimeout, shedder?.stop)
+      drainAndCloseServer((force) => server.stop(force), () => app.close({ timeout: effectiveTimeout }), effectiveTimeout, shedder?.stop)
     ),
     reload: (newOptions?: Partial<ServeOptions>) => {
       server.reload({

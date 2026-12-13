@@ -468,6 +468,10 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     ));
   }
 
+  set query(value: QueryParams) {
+    this._ensureCold()[7] = value;
+  }
+
   /** Resolved client IP, memoized on first read. */
   get ip(): string {
     const cached = this._cold?.[2];
@@ -736,6 +740,10 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     return (cold[1] ??= headersToRecord(this._req.headers));
   }
 
+  set headers(value: IncomingHeaders) {
+    this._ensureCold()[1] = value;
+  }
+
   [SET_TRUSTED_HEADERS](
     names: readonly string[],
     values: readonly string[],
@@ -756,8 +764,21 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     names: readonly string[],
     values: readonly string[],
     _mask: number,
-    _tpl: unknown
+    tpl: unknown
   ): void {
+    if (tpl instanceof Headers) {
+      const prev = cold[13] as Headers | undefined;
+      if (prev === undefined) {
+        cold[13] = new Headers(tpl);
+        return;
+      }
+      const cloned = new Headers(tpl);
+      prev.forEach((v, k) => {
+        if (!cloned.has(k)) cloned.set(k, v);
+      });
+      cold[13] = cloned;
+      return;
+    }
     for (let i = 0; i < names.length; i++) this._setFastHeader(cold, names[i]!, values[i]!);
   }
 

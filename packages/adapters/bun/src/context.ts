@@ -55,29 +55,6 @@ export class BunContext extends WebContextBase {
     return this._setCachedIp(typeof src === 'string' ? src : (src as () => string)());
   }
 
-  protected override _setFastBatch(
-    cold: unknown[],
-    names: readonly string[],
-    values: readonly string[],
-    mask: number,
-    tpl: unknown
-  ): void {
-    if (tpl instanceof Headers) {
-      const prev = cold[13] as Headers | undefined;
-      if (prev === undefined) {
-        cold[13] = new Headers(tpl);
-        return;
-      }
-      const cloned = new Headers(tpl);
-      prev.forEach((v, k) => {
-        if (!cloned.has(k)) cloned.set(k, v);
-      });
-      cold[13] = cloned;
-      return;
-    }
-    super._setFastBatch(cold, names, values, mask, tpl);
-  }
-
   /** @internal */
   [STREAM_SINK_KEY](): unknown {
     if (!IS_BUN || this.sendStream !== BunContext.prototype.sendStream) return undefined;
@@ -86,7 +63,7 @@ export class BunContext extends WebContextBase {
     let closed = false;
     let started = false;
     let sendPromise: Promise<void> | undefined;
-    const MAX_PENDING_BYTES = 4 * 1024 * 1024;
+    const MAX_PENDING_BYTES = 64 * 1024 * 1024;
     const pendingChunks: Uint8Array[] = [];
     let pendingHead = 0;
     let pendingBytes = 0;

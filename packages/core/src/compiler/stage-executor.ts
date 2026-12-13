@@ -167,8 +167,24 @@ export function compileStageExecutor(
     if (stage.kind === StageKind.HANDLER) {
       const handler = stage.fn;
       fns[i] = (ctx: Context): Promise<void> => invokeHandlerStage(ctx, handler, false);
-    } else {
+    } else if (stage.kind === StageKind.ONION) {
       fns[i] = stage.fn;
+    } else {
+      const fn = stage.fn;
+      const kind = stage.kind;
+      fns[i] = (ctx: Context, next: () => Promise<void>): Promise<void> => {
+        let res: unknown;
+        try {
+          res = fn(ctx, NOOP_NEXT);
+        } catch (err) {
+          return rejectSyncError(err);
+        }
+        const cont = (): Promise<void> =>
+          ctx.responded && kind !== StageKind.AFTER ? RESOLVED_PROMISE : next();
+        if (res === undefined || res === RESOLVED_PROMISE) return cont();
+        if (isThenable(res)) return Promise.resolve(res as PromiseLike<unknown>).then(() => cont());
+        return cont();
+      };
     }
   }
 

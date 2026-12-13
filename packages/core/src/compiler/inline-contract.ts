@@ -46,7 +46,7 @@ function createContractValidationStage(contract: InlineRouteContract): Middlewar
   const { params: paramsSchema, query: querySchema, headers: headersSchema, body: bodySchema, statusCode } =
     contract;
 
-  const validateFn: Middleware = async (ctx: Context): Promise<void> => {
+  const validateFn: Middleware = async (ctx: Context, next: () => Promise<void>): Promise<void> => {
     if (paramsSchema !== undefined) {
       const res = await validateStandardSchema(paramsSchema, ctx.params);
       if (!res.ok) {
@@ -74,6 +74,7 @@ function createContractValidationStage(contract: InlineRouteContract): Middlewar
         ctx.json({ error: 'Validation failed', target: 'headers', issues: res.issues });
         return;
       }
+      (ctx as { headers: unknown }).headers = res.value;
     }
 
     if (bodySchema !== undefined) {
@@ -93,6 +94,8 @@ function createContractValidationStage(contract: InlineRouteContract): Middlewar
     if (statusCode !== undefined && ctx.status === 200) {
       ctx.status = statusCode;
     }
+
+    await next();
   };
 
   return tagStage(validateFn, StageKind.VALIDATE);
@@ -122,6 +125,7 @@ export function expandInlineContractEntries(
   if (contract.headers !== undefined) meta.headersSchema = contract.headers;
   if (contract.response !== undefined) meta.responseSchemas = contract.response;
   if (contract.statusCode !== undefined) meta.statusCode = contract.statusCode;
+  if (contract.trace !== undefined) meta.trace = contract.trace;
 
   if (Object.keys(meta).length > 0) {
     const marker: RouteMetaMarker = { [ROUTE_METADATA]: meta };

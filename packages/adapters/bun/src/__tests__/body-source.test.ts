@@ -1,6 +1,6 @@
 import { BodyConsumedError, BodyTooLargeError, EmptyBodySource as RuntimeEmptyBodySource } from '@nextrush/runtime';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createEmptyBodySource, EmptyBodySource } from '../body-source';
+import { createEmptyBodySource, EmptyBodySource } from '../index';
 import { createBunContext } from '../context';
 
 describe('EmptyBodySource', () => {

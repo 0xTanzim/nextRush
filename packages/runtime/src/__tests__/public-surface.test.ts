@@ -128,7 +128,10 @@ describe('Public API surface (runtime exports)', () => {
 
       'DeadlineScheduler',
       'createUniversalFetchHandler',
+      'buildNativeRouteTable',
+      'createNativeRouteHandler',
       'createWebRunner',
+      'isNativeRouteEligible',
       'SETTLE_TURNS',
       'memoizeAppSource',
       'resolveAppSourceSync',
@@ -143,6 +146,7 @@ describe('Public API surface (runtime exports)', () => {
       'parseTargetInto',
       'resolveGlobalWaitUntilContext',
       'trackBackgroundPromise',
+      'drainAndCloseServer',
       'wireGracefulShutdown',
 
       'AbstractBodySource',
