@@ -249,6 +249,7 @@ async function executeTracedRequest(
   const guardMws =
     (appInternal as unknown as { _mountGuardMiddlewareS?: readonly Middleware[] })
       ._mountGuardMiddlewareS ?? [];
+  const guardPrefixesByIndex = new Map<number, readonly string[]>();
   let mountCursor = 0;
   for (let idx = 0; idx < stack.length; idx++) {
     const fn = stack[idx];
@@ -263,8 +264,9 @@ async function executeTracedRequest(
       const prefix = mountRecords[mountCursor]?.prefix ?? '/';
       mountCursor++;
       routerHopLabels.set(idx, `router:${prefix}`);
-    } else if (typeof guardPrefix === 'string') {
-      routerHopLabels.set(idx, `router:${guardPrefix}`);
+    } else if (Array.isArray(guardPrefix) && guardPrefix.length > 0) {
+      guardPrefixesByIndex.set(idx, guardPrefix as readonly string[]);
+      routerHopLabels.set(idx, `router:${guardPrefix[0]}`);
     } else if (rootMw !== undefined && (fn === rootMw || guardMws.includes(fn))) {
       routerHopLabels.set(idx, 'router:/');
     }
@@ -325,6 +327,11 @@ async function executeTracedRequest(
       for (let i = 0; i < orderedHops.length; i++) {
         const hop = orderedHops[i];
         if (hop?.name === 'router:/') {
+          orderedHops[i] = { ...hop, name: `router:${prefix}` };
+        } else if (
+          hop !== undefined &&
+          guardPrefixesByIndex.get(hop.index)?.includes(prefix)
+        ) {
           orderedHops[i] = { ...hop, name: `router:${prefix}` };
         }
       }

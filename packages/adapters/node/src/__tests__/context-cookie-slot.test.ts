@@ -72,3 +72,14 @@ describe('NodeContext headers setter (validated-header assignment parity)', () =
     expect(ctx.headers).toBe(transformed);
   });
 });
+
+describe('NodeContext header reads after override assignment', () => {
+  it('get() consults the override record case-insensitively with array values', () => {
+    const ctx = newCtx();
+    ctx.headers = { 'x-role': ['new', 'second'], 'X-Trace': 't1' };
+    expect(ctx.get('x-role')).toBe('new');
+    expect(ctx.get('X-ROLE')).toBe('new');
+    expect(ctx.get('x-trace')).toBe('t1');
+    expect(ctx.get('missing')).toBeUndefined();
+  });
+});

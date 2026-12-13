@@ -54,6 +54,9 @@ function stripMountPrefix(ctx: Context, prefix: string): string | undefined {
   ) {
     return undefined;
   }
+  if (ctx.originalPath === path) {
+    (ctx as { originalPath: string }).originalPath = path;
+  }
   (ctx as { path: string }).path = path.slice(foldedPrefix.length) || '/';
   return path;
 }
@@ -64,8 +67,13 @@ export function createNativeRouteHandler(
 ): NativeRouteHandlerFn {
   return (req: Request, server?: unknown): Response | Promise<Response> => {
     const ctx = options.makeContext(req, server) as NativeContext;
-    const onError = (err: unknown): Promise<Response> => options.onError(err, ctx);
     let outerPath: string | undefined;
+    const onError = (err: unknown): Promise<Response> => {
+      if (outerPath !== undefined) {
+        (ctx as { path: string }).path = outerPath;
+      }
+      return options.onError(err, ctx);
+    };
     const mountPrefix = route.mountPrefix;
     if (mountPrefix !== undefined && mountPrefix !== '/') {
       outerPath = stripMountPrefix(ctx, mountPrefix);

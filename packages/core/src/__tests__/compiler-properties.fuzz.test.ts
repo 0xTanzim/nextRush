@@ -1190,3 +1190,74 @@ describe('AX model exotic route metadata — real-world case', () => {
     expect(model1.routes.map((r) => r.path).sort()).toEqual(['/api/nested', '/deep', '/exotic', '/plain']);
   });
 });
+
+describe('guard identity — same prefix mounts and prior mounts', () => {
+  function bakingStubMain() {
+    const routes: CompiledRouteIR[] = [];
+    const dispatchMw: Middleware = (ctx, next) => {
+      const m = /^\/(?:api|pre)\/(a-only|b-only)$/.exec(ctx.path);
+      if (m !== null) {
+        ctx.json({ from: m[1], auth: (ctx.state as { auth?: boolean }).auth === true });
+        return Promise.resolve();
+      }
+      return next !== undefined ? next() : Promise.resolve();
+    };
+    const main: Record<string, unknown> = {
+      mount: (path: string, child: { compileRoutes: () => readonly CompiledRouteIR[] }) => {
+        for (const r of child.compileRoutes()) {
+          routes.push({ ...r, pattern: `${path}${r.pattern}`, mountPrefix: path });
+        }
+        return main;
+      },
+      compileRoutes: () => routes,
+      compileMatcher: () => segmentMatcher(routes),
+      routes: () => dispatchMw,
+      seal: () => main,
+    };
+    return { main, dispatchMw };
+  }
+
+  function childWith(suffix: string, dispatchMw: Middleware): unknown {
+    return {
+      compileRoutes: () => [routeIR(1, 'GET', suffix, dispatchMw)],
+      routes: () => dispatchMw,
+    };
+  }
+
+  const authMw: Middleware = (ctx, next) => {
+    (ctx.state as { auth?: boolean }).auth = true;
+    return next();
+  };
+
+  it('second same-prefix mount does not bypass intervening auth', async () => {
+    const { main, dispatchMw } = bakingStubMain();
+    const app = createApp({ router: main as never });
+    app.route('/api', childWith('/a-only', dispatchMw) as never);
+    app.use(authMw);
+    app.route('/api', childWith('/b-only', dispatchMw) as never);
+    await app.ready();
+
+    const resB = await app.fetch(new Request('http://localhost/api/b-only'));
+    expect(await resB.json()).toEqual({ from: 'b-only', auth: true });
+    const resA = await app.fetch(new Request('http://localhost/api/a-only'));
+    expect(await resA.json()).toEqual({ from: 'a-only', auth: false });
+    await app.close();
+  });
+
+  it('prior router mounts before app creation do not shift guard identity', async () => {
+    const { main, dispatchMw } = bakingStubMain();
+    const preChild = childWith('/a-only', dispatchMw) as { compileRoutes: () => readonly CompiledRouteIR[] };
+    (main['mount'] as (p: string, c: unknown) => void)('/pre', preChild);
+    const app = createApp({ router: main as never });
+    app.route('/api', childWith('/b-only', dispatchMw) as never);
+    app.use(authMw);
+    app.route('/api', childWith('/a-only', dispatchMw) as never);
+    await app.ready();
+
+    const resA = await app.fetch(new Request('http://localhost/api/a-only'));
+    expect(await resA.json()).toEqual({ from: 'a-only', auth: true });
+    const resB = await app.fetch(new Request('http://localhost/api/b-only'));
+    expect(await resB.json()).toEqual({ from: 'b-only', auth: false });
+    await app.close();
+  });
+});

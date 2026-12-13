@@ -42,7 +42,11 @@ export interface ApplicationBootTarget extends ExtensionHost {
   _bootBaselines?: number[];
   _lifecycleEpoch: number;
   _rootRoutesMiddleware: Middleware | undefined;
-  _mountGuardSpecs: { readonly index: number; readonly prefixes: readonly string[] }[];
+  _mountGuardSpecs: {
+    readonly index: number;
+    readonly prefixes: readonly string[];
+    readonly patterns?: readonly string[];
+  }[];
   _mountGuardMiddlewareS: Middleware[];
   _readyPromise: Promise<unknown> | null;
   _closePromise: Promise<Error[]> | null;
@@ -130,7 +134,8 @@ function createMountGuard(
   };
   (guard as unknown as Record<symbol, boolean>)[ROUTER_DIRECT_DISPATCH] = true;
   if (prefixes.length > 0) {
-    (guard as unknown as Record<symbol, string>)[Symbol.for('nr.mountGuardPrefix')] = prefixes[0]!;
+    (guard as unknown as Record<symbol, readonly string[]>)[Symbol.for('nr.mountGuardPrefix')] =
+      prefixes;
   }
   return guard;
 }
@@ -161,17 +166,24 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
           const ordinals = new Set<number>();
           for (const _prefix of spec.prefixes) ordinals.add(ordinalCursor++);
           const patterns = new Set<string>();
-          for (const route of routes) {
-            const key = `${route.method} ${route.pattern}`;
-            if (assigned.has(key)) continue;
-            if (hasOrdinals) {
-              if (route.mountOrdinal === undefined || !ordinals.has(route.mountOrdinal)) continue;
-            } else {
-              if (route.mountPrefix === undefined) continue;
-              if (!foldedPrefixes.includes(route.mountPrefix.toLowerCase())) continue;
+          if (spec.patterns !== undefined && spec.patterns.length > 0) {
+            for (const key of spec.patterns) {
+              assigned.add(key);
+              patterns.add(key);
             }
-            assigned.add(key);
-            patterns.add(key);
+          } else {
+            for (const route of routes) {
+              const key = `${route.method} ${route.pattern}`;
+              if (assigned.has(key)) continue;
+              if (hasOrdinals) {
+                if (route.mountOrdinal === undefined || !ordinals.has(route.mountOrdinal)) continue;
+              } else {
+                if (route.mountPrefix === undefined) continue;
+                if (!foldedPrefixes.includes(route.mountPrefix.toLowerCase())) continue;
+              }
+              assigned.add(key);
+              patterns.add(key);
+            }
           }
           const guard = createMountGuard(
             spec.prefixes,

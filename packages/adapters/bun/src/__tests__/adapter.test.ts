@@ -196,3 +196,36 @@ describe('bun adapter — lowered native routes eligibility & mounted paths', ()
     expect(table?.['/Mixed']).toBeUndefined();
   });
 });
+
+describe('bun adapter — lowered mounted path fidelity', () => {
+  it('mounted lowered handler sees stripped path and full originalPath', async () => {
+    const { createRouter } = await import('@nextrush/router');
+    const child = createRouter();
+    child.get('/x', (ctx) => ctx.json({ path: ctx.path, originalPath: ctx.originalPath }));
+    const app = createApp({ router: createRouter() });
+    app.route('/api', child);
+    const { buildBunNativeRoutes } = await import('../adapter');
+    await app.ready();
+    const table = buildBunNativeRoutes(app, app.compile(), {}, app.logger);
+    const res = await table!['/api/x']!['GET']!(new Request('http://localhost/api/x'), fakeBunServer());
+    expect(await res.json()).toEqual({ path: '/x', originalPath: '/api/x' });
+  });
+
+  it('async throw on mounted lowered route restores full path before error handler', async () => {
+    const { createRouter } = await import('@nextrush/router');
+    const child = createRouter();
+    child.get('/x', async () => {
+      throw new Error('async boom');
+    });
+    const app = createApp({ router: createRouter() });
+    app.route('/api', child);
+    app.setErrorHandler((_err, ctx) => {
+      ctx.json({ path: ctx.path });
+    });
+    const { buildBunNativeRoutes } = await import('../adapter');
+    await app.ready();
+    const table = buildBunNativeRoutes(app, app.compile(), {}, app.logger);
+    const res = await table!['/api/x']!['GET']!(new Request('http://localhost/api/x'), fakeBunServer());
+    expect(await res.json()).toEqual({ path: '/api/x' });
+  });
+});

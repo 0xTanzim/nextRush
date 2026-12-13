@@ -43,8 +43,7 @@ export function recordAppMount(
   list: ApplicationMountRecord[],
   prefix: string,
   router: Routable,
-  seq?: number,
-  baked?: boolean
+  opts?: { readonly seq?: number; readonly baked?: boolean }
 ): void {
   const declared =
     typeof router === 'object' &&
@@ -53,7 +52,7 @@ export function recordAppMount(
     prefix,
     router,
     state: declared ? 'declared' : 'unknown',
-    ...(seq !== undefined ? { seq } : {}),
-    ...(baked !== undefined ? { baked } : {}),
+    ...(opts?.seq !== undefined ? { seq: opts.seq } : {}),
+    ...(opts?.baked !== undefined ? { baked: opts.baked } : {}),
   });
 }

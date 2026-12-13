@@ -117,7 +117,11 @@ export class Application {
   _lifecycleEpoch = 0;
   private _rootRoutesMiddleware: Middleware | undefined;
   /** @internal */
-  _mountGuardSpecs: { readonly index: number; readonly prefixes: readonly string[] }[] = [];
+  _mountGuardSpecs: {
+    readonly index: number;
+    readonly prefixes: readonly string[];
+    readonly patterns?: readonly string[];
+  }[] = [];
   /** @internal */
   _mountGuardMiddlewareS: Middleware[] = [];
   private _readyPromise: Promise<this> | null = null;
@@ -280,19 +284,30 @@ export class Application {
       typeof this.router.mount === 'function' &&
       typeof (router as unknown as { compileRoutes?: unknown }).compileRoutes === 'function'
     ) {
-      this._mountGuardSpecs.push({
-        index: this.middlewareStack.length,
-        prefixes: (Array.isArray(path) ? path : [path]).map((p) =>
-          normalizeMountPrefix(p as string)
-        ),
-      });
+      const beforeKeys =
+        typeof this.router.compileRoutes === 'function'
+          ? new Set(this.router.compileRoutes().map((r) => `${r.method} ${r.pattern}`))
+          : undefined;
+      const specIndex = this.middlewareStack.length;
+      const specPrefixes = (Array.isArray(path) ? path : [path]).map((p) =>
+        normalizeMountPrefix(p as string)
+      );
       this.router.mount(path, router as unknown as Router);
+      if (beforeKeys !== undefined && typeof this.router.compileRoutes === 'function') {
+        const patterns = this.router
+          .compileRoutes()
+          .filter((r) => !beforeKeys.has(`${r.method} ${r.pattern}`))
+          .map((r) => `${r.method} ${r.pattern}`);
+        this._mountGuardSpecs.push({ index: specIndex, prefixes: specPrefixes, patterns });
+      } else {
+        this._mountGuardSpecs.push({ index: specIndex, prefixes: specPrefixes });
+      }
       if (Array.isArray(path)) {
         for (const p of path as readonly string[]) {
-          recordAppMount(this._mountLedger, normalizeMountPrefix(p), router, ++this._ledgerSeq, true);
+          recordAppMount(this._mountLedger, normalizeMountPrefix(p), router, { seq: ++this._ledgerSeq, baked: true });
         }
       } else {
-        recordAppMount(this._mountLedger, normalizeMountPrefix(path as string), router, ++this._ledgerSeq, true);
+        recordAppMount(this._mountLedger, normalizeMountPrefix(path as string), router, { seq: ++this._ledgerSeq, baked: true });
       }
       return this;
     }
