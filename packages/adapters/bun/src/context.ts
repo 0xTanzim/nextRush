@@ -66,7 +66,7 @@ export class BunContext extends WebContextBase {
     const MAX_PENDING_BYTES = 64 * 1024 * 1024;
     const PENDING_HIGH_WATER_BYTES = 1024 * 1024;
     const pendingChunks: Uint8Array[] = [];
-    let pullWaiters: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
+    let pullWaiters: { resolve: () => void; reject: (err: Error) => void }[] = [];
     let pendingHead = 0;
     let pendingBytes = 0;
     let resolveFinish: (() => void) | undefined;
