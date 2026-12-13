@@ -189,10 +189,7 @@ export class DeadlineScheduler {
     const w32 = this._w32!;
     const bh = this._bh!;
     const safeDelay = delayMs > 0 ? delayMs : 0;
-    const ts =
-      this._ac === 0 || this._tm === undefined || safeDelay < 1000
-        ? (this._cachedNowMs = this._nw())
-        : this._cachedNowMs;
+    const ts = (this._cachedNowMs = this._nw());
     if (this._ac === 0) {
       this._ep = ts;
       this._ct = 0;

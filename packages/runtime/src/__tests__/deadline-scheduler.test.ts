@@ -227,7 +227,7 @@ describe('DeadlineScheduler', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('skips repeated clock calls on >=1000ms registrations while active and refreshes after idle gaps or sub-second deadlines', () => {
+  it('reads the clock at every registration so long deadlines never fire early', () => {
     const nowSpy = vi.fn(() => Date.now());
     const scheduler = new DeadlineScheduler({ now: nowSpy });
 
@@ -238,7 +238,7 @@ describe('DeadlineScheduler', () => {
     for (let i = 0; i < 49; i++) {
       ids.push(scheduler.registerArg(30_000, vi.fn(), i));
     }
-    expect(nowSpy).toHaveBeenCalledTimes(1);
+    expect(nowSpy).toHaveBeenCalledTimes(50);
 
     scheduler.cancelId(first);
     for (const id of ids) scheduler.cancelId(id);
@@ -268,5 +268,17 @@ describe('DeadlineScheduler', () => {
     scheduler.cancelId(longId);
     vi.advanceTimersByTime(200);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('never fires a long deadline before its full delay from registration', () => {
+    const scheduler = new DeadlineScheduler();
+    scheduler.registerArg(1000, vi.fn(), 'a');
+    vi.advanceTimersByTime(95);
+    const onB = vi.fn();
+    scheduler.registerArg(1000, onB, 'b');
+    vi.advanceTimersByTime(904);
+    expect(onB).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(96);
+    expect(onB).toHaveBeenCalledWith('b');
   });
 });
