@@ -68,14 +68,22 @@ export function stageCold(ctx) {
       const retryRatio = Number((a2.t / b2.t).toFixed(2));
       ctx.row('INFO', `cold.n${n}.nextrush.retry`, `${a2.t.toFixed(1)} ms, ${a2.rss.toFixed(1)} MB RSS (retry)`);
       ctx.row('INFO', `cold.n${n}.hono.retry`, `${b2.t.toFixed(1)} ms, ${b2.rss.toFixed(1)} MB RSS (retry)`);
-      ctx.row(
-        'WARN',
-        `cold.n${n}.vs_hono.retry`,
-        `${String(ratio)} -> ${String(retryRatio)} (first measure exceeded max ${String(rule.max)}; gated on retry)`
-      );
-      a = a2;
-      b = b2;
-      ratio = retryRatio;
+      if (Number.isFinite(retryRatio)) {
+        ctx.row(
+          'WARN',
+          `cold.n${n}.vs_hono.retry`,
+          `${String(ratio)} -> ${String(retryRatio)} (first measure exceeded max ${String(rule.max)}; gated on retry)`
+        );
+        a = a2;
+        b = b2;
+        ratio = retryRatio;
+      } else {
+        ctx.row(
+          'WARN',
+          `cold.n${n}.vs_hono.retry`,
+          `${String(ratio)} kept (retry produced no finite samples; gated on first measure)`
+        );
+      }
     }
     if (ctx.rt === 'deno') ctx.row('INFO', `cold.n${n}.vs_hono`, `${String(ratio)} (not gated on deno)`);
     else ctx.gate(`cold.n${n}.vs_hono`, ratio, rule);

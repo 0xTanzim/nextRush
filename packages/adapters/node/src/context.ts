@@ -798,7 +798,12 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
   override get(field: string): string | undefined {
     const override = this._headersOverride;
     if (override !== undefined) {
-      const direct = override[field] ?? override[field.toLowerCase()];
+      const hasOwn = (k: string): boolean => Object.prototype.hasOwnProperty.call(override, k);
+      const direct = hasOwn(field)
+        ? override[field]
+        : hasOwn(field.toLowerCase())
+          ? override[field.toLowerCase()]
+          : undefined;
       if (direct !== undefined) return Array.isArray(direct) ? direct[0] : direct;
       const lower = field.toLowerCase();
       for (const key of Object.keys(override)) {

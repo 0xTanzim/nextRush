@@ -83,3 +83,14 @@ describe('NodeContext header reads after override assignment', () => {
     expect(ctx.get('missing')).toBeUndefined();
   });
 });
+
+describe('NodeContext header override inherited-property safety', () => {
+  it('does not read inherited properties like constructor/toString from the override record', () => {
+    const ctx = newCtx();
+    ctx.headers = { 'x-role': 'new' };
+    expect(ctx.get('constructor')).toBeUndefined();
+    expect(ctx.get('toString')).toBeUndefined();
+    expect(ctx.get('hasOwnProperty')).toBeUndefined();
+    expect(ctx.get('x-role')).toBe('new');
+  });
+});
