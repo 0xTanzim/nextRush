@@ -1,1 +1,9 @@
-bun scripts/git-hooks/pre-push.ts
+#!/usr/bin/env sh
+if command -v bun >/dev/null 2>&1; then
+  bun scripts/git-hooks/pre-push.ts
+elif command -v node >/dev/null 2>&1; then
+  node --experimental-strip-types scripts/git-hooks/pre-push.ts
+else
+  echo "pre-push hook: neither bun nor node found on PATH — install one of them." >&2
+  exit 1
+fi
