@@ -21,6 +21,28 @@ export const MAX_FAST_SEGMENTS = 32;
 export const SEG_STARTS = new Int32Array(MAX_FAST_SEGMENTS);
 export const SEG_ENDS = new Int32Array(MAX_FAST_SEGMENTS);
 
+const FAST_SEG_LUT = new Uint8Array(128);
+for (let c = 0; c < 128; c++) {
+  if (c === SLASH) {
+    FAST_SEG_LUT[c] = 3;
+  } else if (c >= 0x41 && c <= 0x5a) {
+    FAST_SEG_LUT[c] = 2;
+  } else if (
+    c < 33 ||
+    c === 127 ||
+    c === PERCENT ||
+    c === DOT ||
+    c === 0x3f ||
+    c === 0x40 ||
+    (c >= 0x5b && c <= 0x60 && c !== 0x5f) ||
+    c >= 0x7b
+  ) {
+    FAST_SEG_LUT[c] = 0;
+  } else {
+    FAST_SEG_LUT[c] = 1;
+  }
+}
+
 export function classifyAndSplit(path: string, caseSensitive: boolean): number {
   const len = path.length;
   if (len === 0 || path.charCodeAt(0) !== SLASH) return 0;
@@ -33,32 +55,21 @@ export function classifyAndSplit(path: string, caseSensitive: boolean): number {
 
   for (let i = 1; i < len; i++) {
     const c = path.charCodeAt(i);
-    if (c === SLASH) {
+    if (c > 127) return 0;
+    const kind = FAST_SEG_LUT[c] ?? 0;
+    if (kind === 1) continue;
+    if (kind === 3) {
       if (i === segStart || segCount >= MAX_FAST_SEGMENTS) return 0;
       SEG_STARTS[segCount] = segStart;
       SEG_ENDS[segCount++] = i;
       segStart = i + 1;
       continue;
     }
-    if (((c - 0x61) >>> 0) < 26 || ((c - 0x30) >>> 0) < 10 || c === 0x2d || c === 0x5f) {
-      continue;
-    }
-    if (((c - 0x41) >>> 0) < 26) {
+    if (kind === 2) {
       if (!caseSensitive) cls = 2;
       continue;
     }
-    if (
-      c < 33 ||
-      c > 126 ||
-      c === PERCENT ||
-      c === DOT ||
-      c === 0x3f ||
-      c === 0x40 ||
-      (c >= 0x5b && c <= 0x60) ||
-      c >= 0x7b
-    ) {
-      return 0;
-    }
+    return 0;
   }
 
   if (segCount >= MAX_FAST_SEGMENTS) return 0;
