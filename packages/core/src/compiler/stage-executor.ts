@@ -72,7 +72,9 @@ function invokeHandlerStage(ctx: Context, handler: RouteHandler, shouldMarkSync:
     const settled = settleHandlerReturn(ctx, result);
     if (settled !== undefined) {
       return settled.then(
-        () => seal(),
+        () => {
+          seal();
+        },
         (err: unknown) => {
           seal();
           throw err;
