@@ -2,6 +2,7 @@ import { NextRushError } from '@nextrush/errors';
 import { createUniversalFetchHandler, type WebStreamRunners } from '@nextrush/runtime';
 import type {
   Container,
+  Context,
   Extension,
   ExtensionContext,
   ExtensionHost,
@@ -41,6 +42,8 @@ export interface ApplicationBootTarget extends ExtensionHost {
   _bootBaselines?: number[];
   _lifecycleEpoch: number;
   _rootRoutesMiddleware: Middleware | undefined;
+  _rootInsertIndex: number | undefined;
+  _mountGuardMiddleware: Middleware | undefined;
   _readyPromise: Promise<unknown> | null;
   _closePromise: Promise<Error[]> | null;
   _fetchRunner?: UniversalFetchHandler;
@@ -86,6 +89,34 @@ function runSecurityAudits(target: ApplicationBootTarget): void {
 }
 
 const CLASS_REBIND_KEY = Symbol.for('nr.classRebind');
+const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
+
+function mountPrefixesOf(router: Router): string[] {
+  if (typeof router.compileRoutes !== 'function') return [];
+  const prefixes: string[] = [];
+  for (const route of router.compileRoutes()) {
+    const prefix = route.mountPrefix;
+    if (prefix !== undefined && prefix.length > 0 && !prefixes.includes(prefix)) {
+      prefixes.push(prefix);
+    }
+  }
+  return prefixes;
+}
+
+function createMountGuard(prefixes: readonly string[], rootMiddleware: Middleware): Middleware {
+  const folded = prefixes.map((p) => p.toLowerCase());
+  const guard: Middleware = (ctx: Context, next?: () => Promise<void>) => {
+    const path = ctx.path.toLowerCase();
+    for (const prefix of folded) {
+      if (prefix === '/' || path === prefix || path.startsWith(`${prefix}/`)) {
+        return rootMiddleware(ctx, next as () => Promise<void>);
+      }
+    }
+    return next !== undefined ? next() : Promise.resolve();
+  };
+  (guard as unknown as Record<symbol, boolean>)[ROUTER_DIRECT_DISPATCH] = true;
+  return guard;
+}
 
 export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   const rebindClassRoutes = (target as unknown as Record<symbol, (() => void) | undefined>)[CLASS_REBIND_KEY];
@@ -96,6 +127,16 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
     const rootMiddleware = target.router.routes();
     target.router.seal?.();
     target._rootRoutesMiddleware = rootMiddleware;
+    const insertAt = target._rootInsertIndex;
+    const prefixes =
+      insertAt !== undefined && insertAt <= target.middlewareStack.length
+        ? mountPrefixesOf(target.router)
+        : [];
+    if (insertAt !== undefined && insertAt <= target.middlewareStack.length && prefixes.length > 0) {
+      const guard = createMountGuard(prefixes, rootMiddleware);
+      target._mountGuardMiddleware = guard;
+      target.middlewareStack.splice(insertAt, 0, guard);
+    }
     target.middlewareStack.push(rootMiddleware);
     target._flags |= FLAG_ROUTER_MOUNTED;
   }
@@ -151,12 +192,19 @@ async function rollbackFailedBoot(
     Reflect.deleteProperty(target, name);
     target.decorations.delete(name);
   }
-  resetBootStacks(target);
-  target._flags &= ~(FLAG_ROUTER_MOUNTED | FLAG_READY);
   dropRootIfUnmounted(target);
+  resetBootStacks(target);
+  dropRootIfUnmounted(target);
+  target._flags &= ~(FLAG_ROUTER_MOUNTED | FLAG_READY);
 }
 
 function dropRootIfUnmounted(target: ApplicationBootTarget): void {
+  const guard = target._mountGuardMiddleware;
+  if (guard !== undefined) {
+    const idx = target.middlewareStack.indexOf(guard);
+    if (idx !== -1) target.middlewareStack.splice(idx, 1);
+    target._mountGuardMiddleware = undefined;
+  }
   const root = target._rootRoutesMiddleware;
   if (root !== undefined && !target.middlewareStack.includes(root)) {
     target._rootRoutesMiddleware = undefined;
@@ -280,6 +328,7 @@ export async function runApplicationShutdown(
   target._fetchRunner = undefined;
   target._compiledApp = undefined;
 
+  dropRootIfUnmounted(target);
   resetBootStacks(target);
   dropRootIfUnmounted(target);
 

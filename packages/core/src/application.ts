@@ -99,6 +99,10 @@ export class Application {
   /** @internal */
   _lifecycleEpoch = 0;
   private _rootRoutesMiddleware: Middleware | undefined;
+  /** @internal */
+  _rootInsertIndex: number | undefined;
+  /** @internal */
+  _mountGuardMiddleware: Middleware | undefined;
   private _readyPromise: Promise<this> | null = null;
   private _closePromise: Promise<Error[]> | null = null;
   private _fetchRunner?: UniversalFetchHandler;
@@ -248,6 +252,7 @@ export class Application {
       typeof this.router.mount === 'function' &&
       typeof (router as unknown as { compileRoutes?: unknown }).compileRoutes === 'function'
     ) {
+      this._rootInsertIndex ??= this.middlewareStack.length;
       this.router.mount(path, router as unknown as Router);
       if (Array.isArray(path)) {
         for (const p of path as readonly string[]) {
