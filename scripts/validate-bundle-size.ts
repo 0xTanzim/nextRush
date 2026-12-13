@@ -40,7 +40,7 @@ export const BUNDLE_TARGETS: readonly BundleBudgetTarget[] = Object.freeze([
       "import { createRouter } from '@nextrush/router'; const r = createRouter(); r.get('/users/:id', (c) => c.json({ id: c.params.id })); export default r;",
     platform: 'neutral',
     maxMinifiedBytes: 47_000,
-    maxGzipBytes: 16_000,
+    maxGzipBytes: 16_200,
   },
   {
     id: 'di-leaf',

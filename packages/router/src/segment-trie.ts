@@ -64,7 +64,6 @@ export interface TrieNode {
   paramChild?: TrieNode;
   constrainedParamChildren?: TrieNode[];
   depthMask?: number;
-  version?: number;
 }
 
 export interface HandlerEntry {
@@ -252,12 +251,10 @@ export function createNode(
     children: new Map(),
     handlers: new Map(),
     depthMask,
-    version: 0,
   };
 }
 
 export function clearNode(node: TrieNode): void {
-  node.version = (node.version ?? 0) + 1;
   node.children.clear();
   node.handlers.clear();
   node.getEntry = undefined;

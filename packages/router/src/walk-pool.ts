@@ -10,7 +10,6 @@ export interface WalkFrame {
   seg: string;
   next: number;
   bound: boolean;
-  order: number[];
 }
 
 export interface WalkPool {
@@ -20,7 +19,7 @@ export interface WalkPool {
 }
 
 function makeFrame(node: TrieNode, pos: number): WalkFrame {
-  return { node, pos, stage: 0, constrainedIdx: 0, seg: '', next: 0, bound: false, order: [] };
+  return { node, pos, stage: 0, constrainedIdx: 0, seg: '', next: 0, bound: false };
 }
 
 function resetFrame(f: WalkFrame, node: TrieNode, pos: number): void {
@@ -31,7 +30,6 @@ function resetFrame(f: WalkFrame, node: TrieNode, pos: number): void {
   f.seg = '';
   f.next = 0;
   f.bound = false;
-  f.order.length = 0;
 }
 
 interface PrecedenceKey {
@@ -52,100 +50,22 @@ function comparePrecedenceKeys(a: PrecedenceKey, b: PrecedenceKey): number {
   return a.routeId - b.routeId;
 }
 
-const precedenceKeyCache = new WeakMap<
-  TrieNode,
-  { version: number; byKey: Map<string, PrecedenceKey> }
->();
-
-function subtreeBestPrecedenceKey(
-  child: TrieNode,
-  method: HttpMethod,
-  remainingAfter: number,
-  rootVersion: number
-): PrecedenceKey {
-  const cacheKey = `${method}:${String(remainingAfter)}`;
-  let slot = precedenceKeyCache.get(child);
-  if (slot === undefined || slot.version !== rootVersion) {
-    slot = { version: rootVersion, byKey: new Map() };
-    precedenceKeyCache.set(child, slot);
-  }
-  const cached = slot.byKey.get(cacheKey);
-  if (cached !== undefined) return cached;
-  const computed = computeSubtreeBestPrecedenceKey(child, method, remainingAfter);
-  slot.byKey.set(cacheKey, computed);
-  return computed;
-}
-
-function computeSubtreeBestPrecedenceKey(
-  child: TrieNode,
-  method: HttpMethod,
-  remainingAfter: number
-): PrecedenceKey {
-  const depthCap = remainingAfter >= 0 ? remainingAfter : 8;
-  const bestHolder: { key: PrecedenceKey | null } = { key: null };
-  const consider = (ranks: number[], routeId: number, wildcard: boolean): void => {
-    const key: PrecedenceKey = { ranks, routeId, wildcard };
-    if (bestHolder.key === null || comparePrecedenceKeys(key, bestHolder.key) < 0) {
-      bestHolder.key = key;
-    }
-  };
-  const stack: { node: TrieNode; depth: number; ranks: number[]; wildcard: boolean }[] = [
-    { node: child, depth: 0, ranks: [], wildcard: false },
-  ];
-  while (stack.length > 0) {
-    const { node, depth, ranks, wildcard } = stack.pop()!;
-    const entry = node.handlers.get(method);
-    if (entry !== undefined) {
-      if (wildcard || remainingAfter < 0 || depth === remainingAfter) {
-        consider(ranks, entry.routeId, wildcard);
-      }
-    }
-    if (depth >= depthCap) continue;
-    for (const c of node.children.values()) {
-      stack.push({ node: c, depth: depth + 1, ranks: [...ranks, 0], wildcard });
-    }
-    if (node.constrainedParamChildren !== undefined) {
-      for (const c of node.constrainedParamChildren) {
-        stack.push({ node: c, depth: depth + 1, ranks: [...ranks, 1], wildcard });
-      }
-    }
-    if (node.paramChild !== undefined) {
-      stack.push({ node: node.paramChild, depth: depth + 1, ranks: [...ranks, 2], wildcard });
-    }
-    if (node.wildcardChild !== undefined) {
-      stack.push({
-        node: node.wildcardChild,
-        depth: depth + 1,
-        ranks: [...ranks, 3],
-        wildcard: true,
-      });
-    }
-  }
-  return bestHolder.key ?? { ranks: [], routeId: Number.POSITIVE_INFINITY, wildcard: false };
-}
-
 export function createWalkPool(maxDepth: number): WalkPool {
   const frames: WalkFrame[] = [];
   for (let i = 0; i <= maxDepth; i++) frames.push(makeFrame(undefined as unknown as TrieNode, 0));
   return { frames, bindNames: [], bindValues: [] };
 }
 
-const entryPrecedenceKeys = new WeakMap<HandlerEntry, PrecedenceKey>();
-
 function entryPrecedenceKey(entry: HandlerEntry): PrecedenceKey {
-  const cached = entryPrecedenceKeys.get(entry);
-  if (cached !== undefined) return cached;
   const segs = entry.routePattern.split('/').filter((s) => s.length > 0);
   const ranks = segs.map((s) =>
     s === '*' || s === '**' ? 3 : s.includes('<') ? 1 : s.startsWith(':') ? 2 : 0
   );
-  const key: PrecedenceKey = {
+  return {
     ranks,
     routeId: entry.routeId,
     wildcard: ranks.length > 0 && ranks[ranks.length - 1] === 3,
   };
-  entryPrecedenceKeys.set(entry, key);
-  return key;
 }
 
 function getMethodEntry(node: TrieNode, method: HttpMethod): HandlerEntry | undefined {
@@ -260,47 +180,28 @@ export function matchNodeIndexedPooled(
         const constrained = node.constrainedParamChildren;
         if (
           constrained !== undefined &&
-          frame.constrainedIdx < constrained.length &&
-          frame.order.length === 0 &&
-          constrained.length > 1
+          frame.constrainedIdx === 0 &&
+          constrained.length > 1 &&
+          !collectBest
         ) {
-          const remainingAfter = segCount >= 0 ? segCount - depth - 1 : -1;
-          const candidates: { index: number; key: PrecedenceKey }[] = [];
-          for (let i = 0; i < constrained.length; i++) {
-            const c = constrained[i]!;
-            if (((c.depthMask ?? -1) & remMask) !== 0) {
-              candidates.push({
-                index: i,
-                key: subtreeBestPrecedenceKey(c, method, remainingAfter, root.version ?? 0),
-              });
+          const decodedForCheck = decodeParam(frame.seg, decode);
+          let passing = 0;
+          for (const childNode of constrained) {
+            if (
+              ((childNode.depthMask ?? -1) & remMask) !== 0 &&
+              (childNode.constraintValidator === undefined ||
+                childNode.constraintValidator(decodedForCheck))
+            ) {
+              passing++;
             }
           }
-          if (candidates.length > 1) {
-            const decodedForCheck = decodeParam(frame.seg, decode);
-            let passing = 0;
-            for (const c of candidates) {
-              const childNode = constrained[c.index]!;
-              if (
-                childNode.constraintValidator === undefined ||
-                childNode.constraintValidator(decodedForCheck)
-              ) {
-                passing++;
-              }
-            }
-            if (passing > 1) collectBest = true;
-            candidates.sort((a, b) => comparePrecedenceKeys(a.key, b.key));
-            for (const c of candidates) frame.order.push(c.index);
-          }
+          if (passing > 1) collectBest = true;
         }
         if (constrained !== undefined && frame.constrainedIdx < constrained.length) {
           const decoded = decodeParam(frame.seg, decode);
           let stepped = false;
-          const total = frame.order.length > 0 ? frame.order.length : constrained.length;
-          while (frame.constrainedIdx < total) {
-            const childIndex =
-              frame.order.length > 0 ? frame.order[frame.constrainedIdx]! : frame.constrainedIdx;
-            frame.constrainedIdx++;
-            const child = constrained[childIndex]!;
+          while (frame.constrainedIdx < constrained.length) {
+            const child = constrained[frame.constrainedIdx++]!;
             if (((child.depthMask ?? -1) & remMask) === 0) continue;
             if (child.constraintValidator !== undefined && !child.constraintValidator(decoded)) {
               continue;

@@ -2,13 +2,53 @@ import type { HttpMethod } from '@nextrush/types';
 import { collapseAndStrip, decodeParam, normalizePathForMatch, segmentAt } from './matching';
 import type { TrieNode } from './segment-trie';
 
-interface FindFrame {
-  node: TrieNode;
-  pos: number;
-  stage: 0 | 1 | 2 | 3;
-  constrainedIdx: number;
-  seg: string;
-  next: number;
+function walkFind(
+  root: TrieNode,
+  path: string,
+  startPos: number,
+  decode: boolean,
+  valuePath: string | undefined,
+  visit: (node: TrieNode) => boolean
+): void {
+  const stack: { node: TrieNode; pos: number; terminal: boolean }[] = [
+    { node: root, pos: startPos, terminal: false },
+  ];
+  while (stack.length > 0) {
+    const { node, pos, terminal } = stack.pop()!;
+    if (terminal || pos >= path.length) {
+      if (visit(node)) return;
+      continue;
+    }
+    const seg = segmentAt(path, pos);
+    if (seg === '') {
+      if (visit(node)) return;
+      continue;
+    }
+    const segEnd = pos + seg.length;
+    const nextPos = segEnd < path.length ? segEnd + 1 : path.length;
+    if (node.wildcardChild !== undefined) {
+      stack.push({ node: node.wildcardChild, pos: -1, terminal: true });
+    }
+    if (node.paramChild !== undefined) {
+      stack.push({ node: node.paramChild, pos: nextPos, terminal: false });
+    }
+    const constrained = node.constrainedParamChildren;
+    if (constrained !== undefined) {
+      const valueSeg = valuePath !== undefined ? segmentAt(valuePath, pos) : seg;
+      const decoded = decodeParam(valueSeg, decode);
+      for (let i = constrained.length - 1; i >= 0; i--) {
+        const child = constrained[i]!;
+        if (child.constraintValidator !== undefined && !child.constraintValidator(decoded)) {
+          continue;
+        }
+        stack.push({ node: child, pos: nextPos, terminal: false });
+      }
+    }
+    const staticChild = node.children.get(seg);
+    if (staticChild !== undefined) {
+      stack.push({ node: staticChild, pos: nextPos, terminal: false });
+    }
+  }
 }
 
 export function findNode(
@@ -18,71 +58,12 @@ export function findNode(
   decode = true,
   valuePath?: string
 ): TrieNode | null {
-  const stack: FindFrame[] = [
-    { node: root, pos: startPos, stage: 0, constrainedIdx: 0, seg: '', next: 0 },
-  ];
-
-  while (stack.length > 0) {
-    const frame = stack[stack.length - 1];
-    if (frame === undefined) break;
-
-    if (frame.stage === 0) {
-      const seg = frame.pos < path.length ? segmentAt(path, frame.pos) : '';
-      if (seg === '') return frame.node;
-      const segEnd = frame.pos + seg.length;
-      frame.seg = seg;
-      frame.next = segEnd < path.length ? segEnd + 1 : path.length;
-      frame.stage = 1;
-      frame.constrainedIdx = 0;
-      const staticChild = frame.node.children.get(seg);
-      if (staticChild) {
-        stack.push({ node: staticChild, pos: frame.next, stage: 0, constrainedIdx: 0, seg: '', next: 0 });
-      }
-      continue;
-    }
-
-    if (frame.stage === 1) {
-      const constrained = frame.node.constrainedParamChildren;
-      if (constrained !== undefined && frame.constrainedIdx < constrained.length) {
-        const valueSeg = valuePath !== undefined ? segmentAt(valuePath, frame.pos) : frame.seg;
-        const decoded = decodeParam(valueSeg, decode);
-        let pushed = false;
-        while (frame.constrainedIdx < constrained.length) {
-          const child = constrained[frame.constrainedIdx++]!;
-          if (child.constraintValidator !== undefined && !child.constraintValidator(decoded)) {
-            continue;
-          }
-          stack.push({ node: child, pos: frame.next, stage: 0, constrainedIdx: 0, seg: '', next: 0 });
-          pushed = true;
-          break;
-        }
-        if (pushed) continue;
-      }
-      frame.stage = 2;
-    }
-
-    if (frame.stage === 2) {
-      frame.stage = 3;
-      if (frame.node.paramChild) {
-        stack.push({
-          node: frame.node.paramChild,
-          pos: frame.next,
-          stage: 0,
-          constrainedIdx: 0,
-          seg: '',
-          next: 0,
-        });
-      }
-      continue;
-    }
-
-    if (frame.node.wildcardChild) {
-      return frame.node.wildcardChild;
-    }
-    stack.pop();
-  }
-
-  return null;
+  let found: TrieNode | null = null;
+  walkFind(root, path, startPos, decode, valuePath, (node) => {
+    found = node;
+    return true;
+  });
+  return found;
 }
 
 export interface AllowedRouteInfo {
@@ -100,10 +81,8 @@ export function findAllowedRouteInfo(
   decode = true
 ): AllowedRouteInfo {
   const normalized = normalizePathForMatch(path, caseSensitive, strict);
-  const valuePath =
-    collapseAndStrip(path, strict).length === normalized.length
-      ? collapseAndStrip(path, strict)
-      : undefined;
+  const collapsed = collapseAndStrip(path, strict);
+  const valuePath = collapsed.length === normalized.length ? collapsed : undefined;
 
   if (
     root.paramChild === undefined &&
@@ -133,34 +112,10 @@ export function findAllowedRouteInfo(
     }
     acceptQuery ??= node.handlers.get('QUERY')?.metadata?.acceptQuery;
   };
-  const stack: { node: TrieNode; pos: number }[] = [{ node: root, pos: 1 }];
-  while (stack.length > 0) {
-    const { node, pos } = stack.pop()!;
-    if (pos >= normalized.length) {
-      if (node.handlers.size > 0) collect(node);
-      continue;
-    }
-    const seg = segmentAt(normalized, pos);
-    const segEnd = pos + seg.length;
-    const nextPos = segEnd < normalized.length ? segEnd + 1 : normalized.length;
-    if (node.wildcardChild !== undefined && node.wildcardChild.handlers.size > 0) {
-      collect(node.wildcardChild);
-    }
-    if (node.paramChild !== undefined) stack.push({ node: node.paramChild, pos: nextPos });
-    const constrained = node.constrainedParamChildren;
-    if (constrained !== undefined) {
-      const valueSeg = valuePath !== undefined ? segmentAt(valuePath, pos) : seg;
-      const decoded = decodeParam(valueSeg, decode);
-      for (const child of constrained) {
-        if (child.constraintValidator !== undefined && !child.constraintValidator(decoded)) {
-          continue;
-        }
-        stack.push({ node: child, pos: nextPos });
-      }
-    }
-    const staticChild = node.children.get(seg);
-    if (staticChild !== undefined) stack.push({ node: staticChild, pos: nextPos });
-  }
+  walkFind(root, normalized, 1, decode, valuePath, (node) => {
+    if (node.handlers.size > 0) collect(node);
+    return false;
+  });
   if (allowed.length === 0) return EMPTY_ALLOWED_INFO;
   return { allowed, acceptQuery };
 }
