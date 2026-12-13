@@ -173,6 +173,7 @@ describe('Public API surface (runtime exports)', () => {
       'RouteCaps',
       'STAGE_KIND',
       'StageKind',
+      'settleHandlerReturn',
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);

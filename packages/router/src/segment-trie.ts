@@ -9,7 +9,7 @@ import type {
 } from '@nextrush/types';
 import { DISPATCH_SETTLED_SYNC, RESOLVED_PROMISE, type DispatchMarkerCarrier } from '@nextrush/types';
 import type { ParamConstraintValidator } from './param-constraints';
-import { settleHandlerReturn } from '@nextrush/runtime';
+import { settleHandlerReturn } from '@nextrush/types';
 
 export const NodeType = {
   STATIC: 0,

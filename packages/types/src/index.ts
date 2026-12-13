@@ -83,6 +83,8 @@ export {
   type ValueProvider,
 } from './container';
 
+export { settleHandlerReturn } from './settle';
+
 export {
   RouteCaps,
   STAGE_KIND,

@@ -3,6 +3,7 @@ import {
   RESOLVED_PROMISE,
   STAGE_KIND,
   StageKind,
+  settleHandlerReturn,
   type Context,
   type DispatchMarkerCarrier,
   type Middleware,
@@ -10,7 +11,6 @@ import {
   type StageIR,
   type StageKindValue,
 } from '@nextrush/types';
-import { settleHandlerReturn } from '@nextrush/runtime';
 import { composePipeline } from '../middleware';
 import { rejectSyncError } from '../middleware-fastpaths';
 

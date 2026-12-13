@@ -31,7 +31,6 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@nextrush/runtime": "workspace:*",
     "@nextrush/types": "workspace:*"
   },
   "devDependencies": {
