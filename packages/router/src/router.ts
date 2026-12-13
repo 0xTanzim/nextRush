@@ -326,7 +326,7 @@ export class Router extends RoutableBase {
   }
 
   compileRoutes(): readonly CompiledRouteIR[] {
-    return buildCompiledRoutes(this.root, this.routerMiddleware);
+    return buildCompiledRoutes(this.root, this.routerMiddleware, this.registrations);
   }
 
   compileMatcher(routes?: readonly CompiledRouteIR[]): CompiledMatcher {
