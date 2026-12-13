@@ -344,7 +344,7 @@ describe('compileApp structure and doctor sequence ordering', () => {
   });
 });
 
-describe('compileApp with a real router', () => {
+describe('compileApp with a compiled-route router double', () => {
   interface MockCtx {
     method: string;
     path: string;
@@ -382,8 +382,65 @@ describe('compileApp with a real router', () => {
     return ctx;
   }
 
+  function routeIR(
+    id: number,
+    method: CompiledRouteIR['method'],
+    pattern: string,
+    handler: Middleware
+  ): CompiledRouteIR {
+    const segments = pattern.split('/').filter((s) => s.length > 0);
+    return {
+      id,
+      method,
+      pattern,
+      staticSegments: segments.map((s) => (s.startsWith(':') ? null : s)),
+      params: segments.flatMap((s, i) =>
+        s.startsWith(':') ? [{ name: s.slice(1), segmentIndex: i }] : []
+      ),
+      isWildcard: false,
+      allowHeader: method,
+      caps: 0 as CompiledRouteIR['caps'],
+      executionTier: 'tier1-direct',
+      stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: handler }],
+      handler,
+      autoHead: false,
+    };
+  }
+
+  function fakeRouter(routes: readonly CompiledRouteIR[]): unknown {
+    const fake: Record<string, unknown> = {
+      compileRoutes: () => routes,
+      compileMatcher: (compiled: readonly CompiledRouteIR[]) => ({
+        match(method: string, path: string) {
+          const pathSegs = path.split('/').filter((s) => s.length > 0);
+          for (const route of compiled) {
+            if (route.method !== method) continue;
+            const patSegs = route.pattern.split('/').filter((s) => s.length > 0);
+            if (patSegs.length !== pathSegs.length) continue;
+            const params: Record<string, string> = {};
+            let ok = true;
+            for (let i = 0; i < patSegs.length; i++) {
+              const pat = patSegs[i]!;
+              if (pat.startsWith(':')) params[pat.slice(1)] = pathSegs[i]!;
+              else if (pat !== pathSegs[i]) {
+                ok = false;
+                break;
+              }
+            }
+            if (ok) return { route, params };
+          }
+          return null;
+        },
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      }),
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      seal: () => fake,
+      mount: () => fake,
+    };
+    return fake;
+  }
+
   it('compiles routes with global stages, matcher, and bodyless executor selection', async () => {
-    const { createRouter } = await import('@nextrush/router');
     const { SKIP_ON_BODYLESS } = await import('../application-pipeline');
     const trace: string[] = [];
     const skipMw = Object.assign(
@@ -393,17 +450,18 @@ describe('compileApp with a real router', () => {
       },
       { [SKIP_ON_BODYLESS]: true }
     ) as Middleware;
-    const router = createRouter();
-    router.get('/users/:id', (ctx) => {
-      trace.push('handler');
-      ctx.json({ id: ctx.params.id });
-    });
-    router.post('/items', (ctx) => {
-      trace.push('create');
-      ctx.status = 201;
-      ctx.json({ ok: true });
-    });
-    const app = createApp({ router });
+    const router = fakeRouter([
+      routeIR(1, 'GET', '/users/:id', (ctx) => {
+        trace.push('handler');
+        ctx.json({ id: ctx.params.id });
+      }),
+      routeIR(2, 'POST', '/items', (ctx) => {
+        trace.push('create');
+        ctx.status = 201;
+        ctx.json({ ok: true });
+      }),
+    ]);
+    const app = createApp({ router: router as never });
     app.use(async (ctx, next) => {
       trace.push('global');
       ctx.set('x-global', '1');
@@ -434,13 +492,12 @@ describe('compileApp with a real router', () => {
   });
 
   it('executeRoute error precedence: default format, onError passthrough, custom handler wins', async () => {
-    const { createRouter } = await import('@nextrush/router');
-
-    const router1 = createRouter();
-    router1.get('/boom', () => {
-      throw new Error('kaboom-default');
-    });
-    const app1 = createApp({ router: router1 });
+    const router1 = fakeRouter([
+      routeIR(11, 'GET', '/boom', () => {
+        throw new Error('kaboom-default');
+      }),
+    ]);
+    const app1 = createApp({ router: router1 as never });
     await app1.ready();
     const route1 = app1.compile().ir.routes.find((r) => r.pattern === '/boom')!;
     const ctx1 = mockCtx('GET', '/boom');
@@ -448,12 +505,13 @@ describe('compileApp with a real router', () => {
     expect(ctx1.status).toBe(500);
     expect((ctx1.body as { status: number }).status).toBe(500);
 
-    const router2 = createRouter();
-    router2.get('/boom', () => {
-      throw new Error('kaboom-passthrough');
-    });
+    const router2 = fakeRouter([
+      routeIR(12, 'GET', '/boom', () => {
+        throw new Error('kaboom-passthrough');
+      }),
+    ]);
     const app2 = createApp({
-      router: router2,
+      router: router2 as never,
       fetch: { onError: () => new Response('custom', { status: 599 }) },
     });
     await app2.ready();
@@ -462,12 +520,13 @@ describe('compileApp with a real router', () => {
       app2.compile().executeRoute(route2, mockCtx('GET', '/boom') as unknown as Context)
     ).rejects.toThrow('kaboom-passthrough');
 
-    const router3 = createRouter();
-    router3.get('/boom', () => {
-      throw new Error('kaboom-custom');
-    });
+    const router3 = fakeRouter([
+      routeIR(13, 'GET', '/boom', () => {
+        throw new Error('kaboom-custom');
+      }),
+    ]);
     const app3 = createApp({
-      router: router3,
+      router: router3 as never,
       fetch: { onError: () => new Response('custom', { status: 599 }) },
     });
     app3.setErrorHandler((err, ctx) => {
