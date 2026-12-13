@@ -11,6 +11,7 @@ import {
   parseTraceGcOutput,
 } from '../../measure/xray-parsers.js';
 import { buildXrayDiff, renderXrayDiffMarkdown } from '../../../scripts/xray-diff.mjs';
+import { buildBunPass3Args, classifyWireClientSaturation } from '../../../scripts/xray.mjs';
 import { decideVerdict, parseDevCheckProbeCounts, parseVitestSummary } from '../../../scripts/perf-loop.mjs';
 
 test('parseTraceGcOutput parses Node 26 --trace-gc-nvp JSON lines accurately', () => {
@@ -149,4 +150,38 @@ test('parseVitestSummary and parseDevCheckProbeCounts detect skipped tests accur
   assert.deepEqual(v, { passed: 370, failed: 0, skipped: 3, executed: 370 });
   const p = parseDevCheckProbeCounts('PASS 42 WARN 1 KNOWN 0 FAIL 0 INFO 2');
   assert.deepEqual(p, { pass: 42, warn: 1, known: 0, fail: 0, executed: 42 });
+});
+
+test('buildBunPass3Args strips leading run token so --cpu-prof-md and --preload precede script path', () => {
+  assert.deepEqual(buildBunPass3Args(['run', '/srv/app.js'], '/tmp/cpu', '/tmp/pre.js'), [
+    '--cpu-prof',
+    '--cpu-prof-md',
+    '--cpu-prof-dir=/tmp/cpu',
+    '--preload',
+    '/tmp/pre.js',
+    '/srv/app.js',
+  ]);
+  assert.deepEqual(buildBunPass3Args(['/srv/entry.js'], '/tmp/cpu', '/tmp/pre.js'), [
+    '--cpu-prof',
+    '--cpu-prof-md',
+    '--cpu-prof-dir=/tmp/cpu',
+    '--preload',
+    '/tmp/pre.js',
+    '/srv/entry.js',
+  ]);
+});
+
+test('classifyWireClientSaturation flags clientCpuPct >= 70 across wrk and oha', () => {
+  assert.deepEqual(classifyWireClientSaturation({ wrkClientCpuPct: 42.2, ohaClientCpuPct: 69.9 }), {
+    status: 'OK',
+    saturatedTools: [],
+  });
+  assert.deepEqual(classifyWireClientSaturation({ wrkClientCpuPct: 42.2, ohaClientCpuPct: 75.2 }), {
+    status: 'INVALID_CLIENT_SATURATED',
+    saturatedTools: ['oha(75.2%)'],
+  });
+  assert.deepEqual(classifyWireClientSaturation({ wrkClientCpuPct: 70, ohaClientCpuPct: null }), {
+    status: 'INVALID_CLIENT_SATURATED',
+    saturatedTools: ['wrk(70%)'],
+  });
 });

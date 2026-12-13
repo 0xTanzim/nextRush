@@ -18,7 +18,7 @@ import { buildWrkScript, parseWrkOutput, readWrkVersion } from '../src/drivers/w
 import { wrapWithTaskset } from '../src/exec/pinning.js';
 import { getFreePort, killProcessGroup, raceReady, spawnDetached } from '../src/exec/process-supervisor.js';
 import { allocateDisjointPins, checkCpuGovernorAndTurbo, expandCpuList } from '../src/exec/system.js';
-import { startCpuWindow } from '../src/measure/cpu-busy.js';
+import { MAX_CLIENT_CPU_BUSY_PCT, startCpuWindow } from '../src/measure/cpu-busy.js';
 import { parseProcStatTicks } from '../src/measure/metrics.js';
 import { DEFAULT_PERF_EVENTS, hasPerf, parsePerfStatCsv } from '../src/measure/perf-stat.js';
 import {
@@ -276,6 +276,31 @@ process.on('SIGINT', () => { dump(); process.exit(0); });
 `;
 }
 
+export function buildBunPass3Args(baseArgs, cpuDir, preloadPath) {
+  const rest = baseArgs[0] === 'run' ? baseArgs.slice(1) : [...baseArgs];
+  return [
+    '--cpu-prof',
+    '--cpu-prof-md',
+    `--cpu-prof-dir=${cpuDir}`,
+    ...(preloadPath ? ['--preload', preloadPath] : []),
+    ...rest,
+  ];
+}
+
+export function classifyWireClientSaturation({ wrkClientCpuPct = null, ohaClientCpuPct = null } = {}) {
+  const saturatedTools = [];
+  if (typeof wrkClientCpuPct === 'number' && wrkClientCpuPct >= MAX_CLIENT_CPU_BUSY_PCT) {
+    saturatedTools.push(`wrk(${wrkClientCpuPct}%)`);
+  }
+  if (typeof ohaClientCpuPct === 'number' && ohaClientCpuPct >= MAX_CLIENT_CPU_BUSY_PCT) {
+    saturatedTools.push(`oha(${ohaClientCpuPct}%)`);
+  }
+  return {
+    status: saturatedTools.length > 0 ? 'INVALID_CLIENT_SATURATED' : 'OK',
+    saturatedTools,
+  };
+}
+
 async function runPass1Wire({ target, rt, scenario, connections, threads, warmup, duration, offeredRate, pins, workDir }) {
   const port = await getFreePort(LISTEN_HOST);
   const url = buildScenarioUrl(scenario, port);
@@ -324,8 +349,14 @@ async function runPass1Wire({ target, rt, scenario, connections, threads, warmup
       ohaRes.offeredRate = targetRate;
     }
 
+    const saturation = classifyWireClientSaturation({
+      wrkClientCpuPct: wrkClientCpu,
+      ohaClientCpuPct: ohaClientCpu,
+    });
+
     return {
-      status: 'OK',
+      status: saturation.status,
+      saturatedTools: saturation.saturatedTools,
       wrk: wrkRes ? { rps: wrkRes.rps, requests: wrkRes.requests, latency: wrkRes.latency, errors: wrkRes.errors, clientCpuPct: wrkClientCpu } : null,
       oha: ohaRes ? { rps: ohaRes.rps, offeredRate: ohaRes.offeredRate, requests: ohaRes.requests, latency: ohaRes.latency, p95Ms: ohaRes.p95Ms, errors: ohaRes.errors, statusCodes: ohaRes.statusCodes, clientCpuPct: ohaClientCpu } : null,
       serverCpuUsPerReq,
@@ -477,7 +508,7 @@ async function runPass3Cpu({ target, rt, scenario, connections, threads, warmup,
     writeFileSync(bunPreload, "process.on('SIGINT', () => process.exit(0));\nprocess.on('SIGTERM', () => process.exit(0));\n");
     const srv = await startIsolatedServer({
       cmd: 'bun',
-      args: ['--cpu-prof', '--cpu-prof-md', `--cpu-prof-dir=${cpuDir}`, '--preload', bunPreload, ...target.baseArgs],
+      args: buildBunPass3Args(target.baseArgs, cpuDir, bunPreload),
       port,
       pinCores: pins.serverPin,
       collectOutput: true,
@@ -776,6 +807,11 @@ export async function runXray(rawArgs = {}) {
       `# 5-Layer X-Ray Report (${rt} / ${scenarioId})`,
       '',
       `- **Verdict Eligibility:** \`${verdictClass}\` (warmup \`${warmup}\`, steady \`${duration}\`, connections \`${connections}\`)`,
+      ...(out.passes.wire?.status === 'INVALID_CLIENT_SATURATED'
+        ? [
+            `- **Pass 1 Status:** \`INVALID_CLIENT_SATURATED\` (${(out.passes.wire.saturatedTools ?? []).join(', ')} >= ${MAX_CLIENT_CPU_BUSY_PCT}%)`,
+          ]
+        : []),
       `- **Commit:** \`${out.git.commit}\` | **Runtime:** \`${out.runtimeVersion}\` | **Pinning:** server=\`${pins.serverPin}\` client=\`${pins.clientPin}\``,
       '',
       '## Summary',
