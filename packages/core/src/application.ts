@@ -69,6 +69,7 @@ const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
 const TELEMETRY_MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
 
 interface MatchingOptionsSnapshot {
+  readonly prefix?: string;
   readonly caseSensitive?: boolean;
   readonly strict?: boolean;
   readonly decode?: boolean;
@@ -267,11 +268,12 @@ export class Application {
     const childOptions = matchingOptionsOf(router);
     const parentOptions = this.router !== undefined ? matchingOptionsOf(this.router) : undefined;
     const optionsDiffer =
-      childOptions !== undefined &&
       parentOptions !== undefined &&
-      (childOptions.caseSensitive !== parentOptions.caseSensitive ||
-        childOptions.strict !== parentOptions.strict ||
-        (childOptions.decode ?? true) !== (parentOptions.decode ?? true));
+      ((parentOptions.prefix ?? '') !== '' ||
+        (childOptions !== undefined &&
+          (childOptions.caseSensitive !== parentOptions.caseSensitive ||
+            childOptions.strict !== parentOptions.strict ||
+            (childOptions.decode ?? true) !== (parentOptions.decode ?? true))));
     if (
       this.router !== undefined &&
       !optionsDiffer &&
@@ -287,10 +289,10 @@ export class Application {
       this.router.mount(path, router as unknown as Router);
       if (Array.isArray(path)) {
         for (const p of path as readonly string[]) {
-          recordAppMount(this._mountLedger, normalizeMountPrefix(p), router, ++this._ledgerSeq);
+          recordAppMount(this._mountLedger, normalizeMountPrefix(p), router, ++this._ledgerSeq, true);
         }
       } else {
-        recordAppMount(this._mountLedger, normalizeMountPrefix(path as string), router, ++this._ledgerSeq);
+        recordAppMount(this._mountLedger, normalizeMountPrefix(path as string), router, ++this._ledgerSeq, true);
       }
       return this;
     }

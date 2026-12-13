@@ -12,7 +12,6 @@ import {
 } from '@nextrush/types';
 import {
   handleApplicationError,
-  ROUTER_DIRECT_DISPATCH,
   SKIP_ON_BODYLESS,
   type ApplicationPipelineState,
 } from '../application-pipeline';
@@ -22,13 +21,18 @@ export interface CompilableApplication extends ApplicationPipelineState {
   readonly router?: Router;
   readonly middlewareStack: readonly Middleware[];
   readonly _rootRoutesMiddleware?: Middleware;
+  readonly _mountGuardMiddlewareS?: readonly Middleware[];
   readonly syncDispatchSafe: boolean;
   compileRunnerCallback(): (ctx: Context) => Promise<void>;
 }
 
-function isRouterMiddleware(mw: Middleware, rootMw: Middleware | undefined): boolean {
+function isOwnedDispatchMiddleware(
+  mw: Middleware,
+  rootMw: Middleware | undefined,
+  guards: readonly Middleware[] | undefined
+): boolean {
   if (rootMw !== undefined && mw === rootMw) return true;
-  return (mw as unknown as Record<symbol, boolean | undefined>)[ROUTER_DIRECT_DISPATCH] === true;
+  return guards !== undefined && guards.includes(mw);
 }
 
 function isBodylessMethod(method: string): boolean {
@@ -46,13 +50,14 @@ function fnv1aHex(input: string): string {
 
 function buildGlobalStages(
   stack: readonly Middleware[],
-  rootMw: Middleware | undefined
+  rootMw: Middleware | undefined,
+  guards: readonly Middleware[] | undefined
 ): { preStages: StageIR[]; postStages: StageIR[]; hasGlobalFallback: boolean } {
   const preStages: StageIR[] = [];
   const postStages: StageIR[] = [];
   let sawRoot = false;
   for (const mw of stack) {
-    if (isRouterMiddleware(mw, rootMw)) {
+    if (isOwnedDispatchMiddleware(mw, rootMw, guards)) {
       sawRoot = true;
       continue;
     }
@@ -79,7 +84,8 @@ export function compileApp(app: CompilableApplication): CompiledApp {
   const hasTelemetry = app._telemetryObserver !== undefined;
   const { preStages, postStages, hasGlobalFallback } = buildGlobalStages(
     app.middlewareStack,
-    app._rootRoutesMiddleware
+    app._rootRoutesMiddleware,
+    app._mountGuardMiddlewareS
   );
 
   const rawRoutes = app.router?.compileRoutes?.() ?? [];

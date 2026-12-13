@@ -122,7 +122,8 @@ export function addRoute(
   middleware: Middleware[],
   state: RegistrationState,
   recordIntrospection = true,
-  mountPrefix?: string
+  mountPrefix?: string,
+  mountOrdinal?: number
 ): boolean {
   let node = state.root;
   if (node.depthMask === -1) node.depthMask = 0;
@@ -349,6 +350,7 @@ export function addRoute(
     routeId,
     routePattern: normalized,
     mountPrefix,
+    mountOrdinal,
     ...(paramDescriptors !== undefined ? { params: paramDescriptors } : {}),
     ...(isWildcard ? { isWildcard: true } : {}),
   };

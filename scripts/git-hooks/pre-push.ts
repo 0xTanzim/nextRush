@@ -68,7 +68,11 @@ function gateTier(): 'fast' | 'full' {
 async function runReleaseStateGuard(): Promise<void> {
   console.log('ℹ pre-push: running release-state guard...');
   try {
-    await runStreaming('pnpm', ['verify:release-state']);
+    if (typeof (globalThis as { Bun?: unknown }).Bun === 'undefined') {
+      await runStreaming('node', ['--experimental-strip-types', 'scripts/verify-release-state.ts']);
+    } else {
+      await runStreaming('pnpm', ['verify:release-state']);
+    }
   } catch {
     console.error('❌ pre-push blocked: release-state guard failed (see output above).');
     throw new Error('release-state guard failed');

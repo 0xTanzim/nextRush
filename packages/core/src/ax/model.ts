@@ -440,7 +440,7 @@ export function buildApplicationModel(app: Application): ApplicationModel {
   const mounts: ApplicationModel['mounts'][number][] = ledger.mounts.map((m) => {
     const childRes = extractRoutesFromRouter(m.router, m.prefix);
     for (const r of childRes.routes) {
-      if (!rootRouteKeys.has(`${r.method} ${r.path}`)) allRoutes.push(r);
+      if (m.baked !== true || !rootRouteKeys.has(`${r.method} ${r.path}`)) allRoutes.push(r);
     }
     routeSecurityEntries.push(...childRes.securityEntries);
     if (!childRes.providerFound) {

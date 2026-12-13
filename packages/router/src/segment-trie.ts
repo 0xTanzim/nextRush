@@ -76,6 +76,7 @@ export interface HandlerEntry {
   routeId: number;
   routePattern: string;
   mountPrefix: string | undefined;
+  mountOrdinal: number | undefined;
   params?: readonly ParamDescriptorIR[];
   isWildcard?: boolean;
 }

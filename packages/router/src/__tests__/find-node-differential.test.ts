@@ -197,3 +197,26 @@ describe('HP-17 — deep-path 405/OPTIONS safety (RED before the iterative rewri
     expect(findAllowedMethods(overshoot, root, false, false)).toEqual([]);
   });
 });
+
+describe('findAllowed value fidelity (CodeRabbit review cases)', () => {
+  it('validates constraints against original-case values when folding changes length', async () => {
+    const { createRouter } = await import('../router');
+    const router = createRouter();
+    router.get('/\u0130/:id<slug>', () => undefined);
+    const matcher = router.compileMatcher(router.compileRoutes());
+    const hit = matcher.match('GET', '/\u0130/ABC');
+    expect(hit).toBeNull();
+    expect(matcher.findAllowed('/\u0130/ABC').allowed).toEqual([]);
+    expect(matcher.findAllowed('/\u0130/abc').allowed).toContain('GET');
+  });
+
+  it('selects Accept-Query from the winning QUERY route, not the first visited', async () => {
+    const { acceptQuery, createRouter } = await import('../index');
+    const router = createRouter();
+    router.query('/api/:v<alpha>/:tail', acceptQuery(['application/json']), () => undefined);
+    router.query('/api/:v<alnum>/fixed', acceptQuery(['text/plain']), () => undefined);
+    const matcher = router.compileMatcher(router.compileRoutes());
+    const info = matcher.findAllowed('/api/abc/fixed');
+    expect(info.acceptQuery).toEqual(['text/plain']);
+  });
+});

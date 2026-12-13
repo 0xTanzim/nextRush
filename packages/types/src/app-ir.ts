@@ -90,6 +90,7 @@ export interface CompiledRouteIR {
   readonly method: HttpMethod;
   readonly pattern: string;
   readonly mountPrefix?: string;
+  readonly mountOrdinal?: number;
   readonly staticSegments: readonly (string | null)[];
   readonly params: readonly ParamDescriptorIR[];
   readonly isWildcard: boolean;

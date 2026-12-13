@@ -13,6 +13,7 @@ export interface ApplicationMountRecord {
   readonly router: Routable;
   readonly state: KnowledgeState;
   readonly seq?: number;
+  readonly baked?: boolean;
 }
 
 export interface ApplicationLedgerSnapshot {
@@ -42,10 +43,17 @@ export function recordAppMount(
   list: ApplicationMountRecord[],
   prefix: string,
   router: Routable,
-  seq?: number
+  seq?: number,
+  baked?: boolean
 ): void {
   const declared =
     typeof router === 'object' &&
     typeof (router as unknown as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER] === 'function';
-  list.push({ prefix, router, state: declared ? 'declared' : 'unknown', ...(seq !== undefined ? { seq } : {}) });
+  list.push({
+    prefix,
+    router,
+    state: declared ? 'declared' : 'unknown',
+    ...(seq !== undefined ? { seq } : {}),
+    ...(baked !== undefined ? { baked } : {}),
+  });
 }

@@ -32,13 +32,13 @@ function resetFrame(f: WalkFrame, node: TrieNode, pos: number): void {
   f.bound = false;
 }
 
-interface PrecedenceKey {
+export interface PrecedenceKey {
   ranks: number[];
   routeId: number;
   wildcard: boolean;
 }
 
-function comparePrecedenceKeys(a: PrecedenceKey, b: PrecedenceKey): number {
+export function comparePrecedenceKeys(a: PrecedenceKey, b: PrecedenceKey): number {
   const len = Math.min(a.ranks.length, b.ranks.length);
   for (let i = 0; i < len; i++) {
     if (a.ranks[i] !== b.ranks[i]) return a.ranks[i]! - b.ranks[i]!;
@@ -59,7 +59,7 @@ export function createWalkPool(maxDepth: number): WalkPool {
 function entryPrecedenceKey(entry: HandlerEntry): PrecedenceKey {
   const segs = entry.routePattern.split('/').filter((s) => s.length > 0);
   const ranks = segs.map((s) =>
-    s === '*' || s === '**' ? 3 : s.includes('<') ? 1 : s.startsWith(':') ? 2 : 0
+    s.startsWith(':') ? (s.includes('<') ? 1 : 2) : s === '*' || s === '**' ? 3 : 0
   );
   return {
     ranks,

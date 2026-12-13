@@ -62,6 +62,10 @@ export class Router extends RoutableBase {
 
   private activeMountPrefix: string | undefined;
 
+  private activeMountOrdinal: number | undefined;
+
+  private mountOrdinalCounter = 0;
+
   private activeGroupPrefix: string | undefined;
 
   private hasParamRoutes = false;
@@ -137,7 +141,8 @@ export class Router extends RoutableBase {
         middleware,
         this.state,
         recordIntrospection,
-        this.activeMountPrefix
+        this.activeMountPrefix,
+        this.activeMountOrdinal
       )
     ) {
       this.hasParamRoutes = true;
@@ -265,11 +270,14 @@ export class Router extends RoutableBase {
       ...(this.opts.captureOrigins ? { origin: captureSourceOrigin() } : {}),
     });
     const prevMountPrefix = this.activeMountPrefix;
+    const prevMountOrdinal = this.activeMountOrdinal;
     this.activeMountPrefix = displayPrefix;
+    this.activeMountOrdinal = this.mountOrdinalCounter++;
     try {
       copyRoutes(router.root, prefix, [], router.routerMiddleware, this.addRoute.bind(this));
     } finally {
       this.activeMountPrefix = prevMountPrefix;
+      this.activeMountOrdinal = prevMountOrdinal;
     }
   }
 

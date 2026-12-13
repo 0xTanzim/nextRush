@@ -92,18 +92,28 @@ const CLASS_REBIND_KEY = Symbol.for('nr.classRebind');
 const ROUTER_DIRECT_DISPATCH = Symbol.for('nextrush.directRouterDispatch');
 
 interface MountMatcher {
-  match(method: Context['method'], path: string): { route: { mountPrefix?: string } } | null;
+  match(
+    method: Context['method'],
+    path: string
+  ): { route: { method: string; pattern: string; mountPrefix?: string } } | null;
 }
 
 function createMountGuard(
   prefixes: readonly string[],
   rootMiddleware: Middleware,
-  matcher: MountMatcher | undefined
+  matcher: MountMatcher | undefined,
+  patterns?: ReadonlySet<string>
 ): Middleware {
   const folded = prefixes.map((p) => p.toLowerCase());
   const guard: Middleware = (ctx: Context, next?: () => Promise<void>) => {
     if (matcher !== undefined) {
       const hit = matcher.match(ctx.method, ctx.path);
+      if (patterns !== undefined) {
+        if (hit === null || !patterns.has(`${hit.route.method} ${hit.route.pattern}`)) {
+          return next !== undefined ? next() : Promise.resolve();
+        }
+        return rootMiddleware(ctx, next as () => Promise<void>);
+      }
       const hitPrefix = hit === null ? undefined : hit.route.mountPrefix?.toLowerCase();
       if (hitPrefix === undefined || !folded.includes(hitPrefix)) {
         return next !== undefined ? next() : Promise.resolve();
@@ -119,6 +129,9 @@ function createMountGuard(
     return next !== undefined ? next() : Promise.resolve();
   };
   (guard as unknown as Record<symbol, boolean>)[ROUTER_DIRECT_DISPATCH] = true;
+  if (prefixes.length > 0) {
+    (guard as unknown as Record<symbol, string>)[Symbol.for('nr.mountGuardPrefix')] = prefixes[0]!;
+  }
   return guard;
 }
 
@@ -138,10 +151,34 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
           typeof target.router.compileMatcher === 'function'
             ? target.router.compileMatcher(routes)
             : undefined;
+        const assigned = new Set<string>();
+        const hasOrdinals = routes.some((r) => r.mountOrdinal !== undefined);
+        let ordinalCursor = 0;
         let offset = 0;
         for (const spec of specs) {
           if (spec.index > target.middlewareStack.length) continue;
-          const guard = createMountGuard(spec.prefixes, rootMiddleware, matcher);
+          const foldedPrefixes = spec.prefixes.map((p) => p.toLowerCase());
+          const ordinals = new Set<number>();
+          for (const _prefix of spec.prefixes) ordinals.add(ordinalCursor++);
+          const patterns = new Set<string>();
+          for (const route of routes) {
+            const key = `${route.method} ${route.pattern}`;
+            if (assigned.has(key)) continue;
+            if (hasOrdinals) {
+              if (route.mountOrdinal === undefined || !ordinals.has(route.mountOrdinal)) continue;
+            } else {
+              if (route.mountPrefix === undefined) continue;
+              if (!foldedPrefixes.includes(route.mountPrefix.toLowerCase())) continue;
+            }
+            assigned.add(key);
+            patterns.add(key);
+          }
+          const guard = createMountGuard(
+            spec.prefixes,
+            rootMiddleware,
+            matcher,
+            patterns.size > 0 ? patterns : undefined
+          );
           target.middlewareStack.splice(spec.index + offset, 0, guard);
           target._mountGuardMiddlewareS.push(guard);
           offset++;

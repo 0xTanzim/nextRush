@@ -107,6 +107,7 @@ export function buildCompiledRoutes(
           method,
           pattern: entry.routePattern,
           ...(mountPrefix !== undefined ? { mountPrefix } : {}),
+          ...(entry.mountOrdinal !== undefined ? { mountOrdinal: entry.mountOrdinal } : {}),
           staticSegments,
           params,
           isWildcard: entry.isWildcard === true,
