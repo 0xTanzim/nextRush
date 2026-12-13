@@ -14,11 +14,31 @@ This file is the project-wide entry point for coding agents. It defines stable c
 - **Errors teach without leaking.** Explain what happened, why, and how to fix it. Development errors are clear; production errors protect secrets and stability.
 - **Public APIs are long-term contracts.** Export only what belongs in the public surface. Keep the API small and stable; weigh migration cost before changing exports, types, defaults, errors, routing, middleware order, DI, or adapter behavior.
 - **Hard gates:** correctness, security, compatibility, runtime portability, and maintainability are never traded for a performance result.
-- **Evidence over claims.** Never invent paths, versions, commands, timings, or test results. Re-run old checks before presenting them as current. State uncertainty plainly. When implementation and specification disagree, report the mismatch and name the authority for the task; never silently assume either is right.
 </principles>
 
+<evidence_rules>
+## 2. Evidence first (mandatory)
+
+Every claim separates what was actually established from what is assumed. Labels:
+
+- **Observed behavior:** what a command, test, runtime, or application actually did in this session, with the exact command and output.
+- **Source-confirmed fact:** what current implementation/configuration establishes (cite file/symbol).
+- **Specified behavior:** what OpenSpec, RFCs, ADRs, or public docs say should happen. Governance files define the spec process; they do not prove code implements it.
+- **External claim:** official docs, release notes, or standards for the **exact version installed** (check `package.json`/lockfile and runtime versions; a result measured on one engine holds for that engine only — others are `UNMEASURED`).
+- **Hypothesis:** plausible and untested. Estimates are hypotheses, never measurements.
+
+Rules:
+
+- **No fabrication, ever.** Never invent paths, line numbers, commands, tool availability, versions, test results, timings, benchmark outcomes, reviews, or completion status. Never claim to have read, searched, executed, benchmarked, or verified something you did not.
+- **Re-run before citing.** Old reports, chats, and baselines are stale evidence. Re-run the check now; quote current output (counts, ratios, commit).
+- **Mismatch protocol.** When implementation and specification disagree, report both, determine the intended authority for the task, and record the decision. Never silently assume either side is correct — and never weaken a test/spec to match a bug.
+- **Evidence labels in every report** (vocabulary: `ENGINEERING_STANDARD.md` §1.6): `verified`, `partially verified`, `not verified`, `blocked`. Distinguish implemented / built / tested / visually inspected / independently reviewed / integrated / released / deployed / observed. A green suite is evidence, not proof; disclose residual risk and what did not run.
+- **Executed output over assertions.** No claim, result, or completion is accepted on an agent's word alone — not the implementer's, not a subagent's "done", not a bot review's. For consequential claims, independent verification means re-running or inspecting the raw evidence (diff, test output, runtime behavior), with expected results derived from the requirement/contract/prior behavior — never from the implementation just written (tautological tests are fabrication-adjacent and forbidden).
+- **Attack your own evidence.** For each load-bearing claim, ask what observation would disprove it, and prefer the cheapest discriminating experiment (repro script, mutation revert, differential oracle) over more reading. If evidence remains insufficient, say `UNKNOWN` and choose the safest reversible option.
+</evidence_rules>
+
 <repo_workflow>
-## 2. Start with repository awareness (and Git safety)
+## 3. Start with repository awareness (and Git safety)
 
 1. Confirm repo root, branch, working-tree state (`git status --short --branch`), and applicable nested `AGENTS.md` files.
 2. Preserve all existing user work — including another agent's uncommitted changes in a shared worktree. Never stage files you did not author; verify `git diff --cached --stat` lists only your files before every commit.
@@ -32,7 +52,7 @@ Hooks: `.husky/pre-push` runs `scripts/prepush-gate.sh` (streams output; failure
 </repo_workflow>
 
 <architecture_boundaries>
-## 3. Architecture and runtime boundaries
+## 4. Architecture and runtime boundaries
 
 ```text
 Runtime (Node / Bun / Deno / Workers / Edge / Lambda)
@@ -51,7 +71,7 @@ Conceptual model, not proof of call order. Trace the real request path before ch
 </architecture_boundaries>
 
 <implementation_and_comments>
-## 4. Implementation quality and comments
+## 5. Implementation quality and comments
 
 - Small modules/functions, one responsibility, early returns, shallow nesting. No boolean-flag parameters. One implementation per contract; no circular imports, side-effectful barrels, hidden coupling, or abstraction without a boundary.
 - Do not mutate caller-owned inputs; make ownership/lifetime of buffers, streams, and mutable state explicit. No module-level mutable state unless lifecycle/concurrency-safe by design.
@@ -64,7 +84,7 @@ Conceptual model, not proof of call order. Trace the real request path before ch
 </implementation_and_comments>
 
 <performance_engineering>
-## 5. Performance engineering
+## 6. Performance engineering
 
 Managed runtimes, JITs, and event loops differ by runtime and version. Shape for efficiency, verify by measurement — never folklore. For non-trivial perf work read `systems-performance-engineering` first; add `framework-profiling` (or `framework-audit-profiling`) for profiling/formal audits when installed. Investigate in order: algorithm/data structures → unnecessary work → lazy materialization → allocations/lifetime/GC → runtime/JIT/event-loop → hardware effects only with counter evidence.
 
@@ -76,7 +96,7 @@ Inspect existing harnesses/baselines/budgets before creating tooling. Record run
 </performance_engineering>
 
 <verification_and_tdd>
-## 6. Verification, compatibility, and property tests
+## 7. Verification, compatibility, and property tests
 
 Run the narrowest useful checks first, then broaden by impact. Report exact commands and actual outcomes; if a check cannot run, say why and what remains unverified.
 
@@ -88,7 +108,7 @@ Run the narrowest useful checks first, then broaden by impact. Report exact comm
 </verification_and_tdd>
 
 <docs_and_openspec>
-## 7. Documentation and OpenSpec
+## 8. Documentation and OpenSpec
 
 Documentation is part of the feature: purpose, architecture, public API, runnable examples, limitations, errors, migration notes — aligned with implementation. Before editing docs, read `engineering-documentation` when available; follow current repo templates and verify paths exist (old docs are leads, not proof).
 
@@ -107,7 +127,7 @@ OpenSpec lives under `openspec/` (read `openspec/README.md` + `config.yaml` befo
 </docs_and_openspec>
 
 <skills_and_tools>
-## 8. Skills, tools, and agent workflow
+## 9. Skills, tools, and agent workflow
 
 Skills define procedures; repo scripts define executable workflows; this file defines constraints. Use the smallest sufficient set. If a named skill/tool is unavailable, say so and use the documented process — mentioning it here does not mean it is installed.
 
@@ -129,17 +149,18 @@ Delegation: use specialists only when the host supports them and config is disco
 </skills_and_tools>
 
 <completion_check>
-## 9. Completion check and report
+## 10. Completion check and report
 
 Before declaring completion, all must hold (unchecked = not done; state the gap plainly):
 
 - [ ] Problem solved; DX improved without avoidable complexity; AX-first for any new API/error/CLI surface.
 - [ ] Package boundaries, dependency direction (incl. devDeps), public APIs, runtime contracts preserved — or deliberately changed via RFC/ADR + changeset.
-- [ ] Names/types/errors/ownership clear; comments per §4 (swept on touch, verified in diff).
+- [ ] Names/types/errors/ownership clear; comments per §5 (swept on touch, verified in diff).
 - [ ] Twin implementations checked; both copies fixed and tested where mirrors exist.
 - [ ] Edge/failure/security/runtime cases covered; bug fixes carry property tests, mutation-verified.
 - [ ] Tests, conformance, builds, docs, examples complete — or gaps disclosed with exact commands run and results.
 - [ ] Performance claims credible, larger than noise, per-runtime or `UNMEASURED`.
+- [ ] Evidence labeled per §2 (`verified`/`partially verified`/`not verified`/`blocked`); no invented numbers, results, reviews, or completion.
 - [ ] Major milestones recorded in `docs/engineering/journey/` and indexed in `engineering-journey.md`.
 
 Report proportionately: what changed and why; key files; decisions and deviations; verification commands with actual results (verified / partially verified / not verified / blocked — never conflated); commits made or why none; limitations, risks, uncertainty; decisions needing maintainer input. Do not call work complete while required verification or documentation remains outstanding.
