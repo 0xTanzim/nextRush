@@ -32,7 +32,7 @@ function isOwnedDispatchMiddleware(
   guards: readonly Middleware[] | undefined
 ): boolean {
   if (rootMw !== undefined && mw === rootMw) return true;
-  return guards !== undefined && guards.includes(mw);
+  return guards?.includes(mw) === true;
 }
 
 function isBodylessMethod(method: string): boolean {
