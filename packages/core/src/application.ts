@@ -13,7 +13,13 @@ import type {
   UniversalFetchHandler,
 } from '@nextrush/types';
 import { NextRushError } from '@nextrush/errors';
-import { INSPECT_PROVIDER, SECURITY_AUDIT } from '@nextrush/types';
+import {
+  DISPATCH_SETTLED_SYNC,
+  INSPECT_PROVIDER,
+  RESOLVED_PROMISE,
+  SECURITY_AUDIT,
+  type DispatchMarkerCarrier,
+} from '@nextrush/types';
 import { compileApp, type CompilableApplication } from './compiler/compile-app';
 import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
@@ -531,10 +537,54 @@ export class Application {
           this._inCompileRunner = false;
         }
       }
+      const compiledDispatch = this._tryCompiledDispatch();
+      if (compiledDispatch !== undefined) return compiledDispatch;
       return this._compileCallback();
     } finally {
       this._runnerManagedErrors = prev;
     }
+  }
+
+  private _tryCompiledDispatch(): ((ctx: Context) => Promise<void>) | undefined {
+    if (this._inCompileRunner || this.router === undefined) return undefined;
+    if (this._mountGuardSpecs.length > 0) return undefined;
+    this._inCompileRunner = true;
+    let compiled: CompiledApp;
+    try {
+      compiled = this.compile();
+    } catch {
+      return undefined;
+    } finally {
+      this._inCompileRunner = false;
+    }
+    const matcher = compiled.matcher;
+    if (matcher === null) return undefined;
+    if (compiled.ir.routes.length === 0) return undefined;
+    if (compiled.ir.fallbackStages.length > 0) return undefined;
+    if (compiled.ir.routes.some((route) => route.mountPrefix !== undefined)) return undefined;
+    return (ctx: Context): Promise<void> => {
+      const rawPath = ctx.path;
+      const matched = matcher.match(ctx.method, rawPath);
+      if (matched !== null) {
+        ctx.params = matched.params;
+        if (matched.path !== undefined && matched.path !== rawPath) {
+          (ctx as { originalPath: string }).originalPath = rawPath;
+          (ctx as { path: string }).path = matched.path;
+        }
+        return compiled.executeRoute(matched.route, ctx);
+      }
+      if (matcher.isRejectedPath?.(rawPath) === true) {
+        ctx.status = 400;
+        (ctx as { originalPath: string }).originalPath = rawPath;
+        (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+        return RESOLVED_PROMISE;
+      }
+      if (ctx.status === 200) {
+        (ctx as { _routeMiss404?: boolean })._routeMiss404 = true;
+      }
+      ctx.status = 404;
+      return compiled.executeFallback(ctx);
+    };
   }
 
   private _compileCallback(): (ctx: Context) => Promise<void> {
