@@ -88,12 +88,12 @@ export function dispatchMatchedRoute(
     (ctx as { _routeMiss404?: boolean })._routeMiss404 = false;
   }
   const dispatchRoute = notifyRouteMatched(ctx, entry, method);
-  const run = (): Promise<void> =>
-    dispatchRoute !== undefined
+  const prefix = entry.mountPrefix;
+  if (prefix === undefined || prefix === '/') {
+    return dispatchRoute !== undefined
       ? dispatchRoute(ctx, entry, invokeRouteEntry, invokeRouteHandler, hasOuterNext)
       : invokeRouteEntry(ctx, entry, hasOuterNext);
-  const prefix = entry.mountPrefix;
-  if (prefix === undefined || prefix === '/') return run();
+  }
   const outerPath = ctx.path;
   const foldedPrefix = prefix.toLowerCase();
   if (
@@ -101,10 +101,15 @@ export function dispatchMatchedRoute(
     outerPath.slice(0, foldedPrefix.length).toLowerCase() !== foldedPrefix ||
     (outerPath.length > foldedPrefix.length && outerPath.charCodeAt(foldedPrefix.length) !== 0x2f)
   ) {
-    return run();
+    return dispatchRoute !== undefined
+      ? dispatchRoute(ctx, entry, invokeRouteEntry, invokeRouteHandler, hasOuterNext)
+      : invokeRouteEntry(ctx, entry, hasOuterNext);
   }
   (ctx as { path: string }).path = outerPath.slice(foldedPrefix.length) || '/';
-  const result = run();
+  const result =
+    dispatchRoute !== undefined
+      ? dispatchRoute(ctx, entry, invokeRouteEntry, invokeRouteHandler, hasOuterNext)
+      : invokeRouteEntry(ctx, entry, hasOuterNext);
   if (result === RESOLVED_PROMISE) {
     (ctx as { path: string }).path = outerPath;
     return result;
