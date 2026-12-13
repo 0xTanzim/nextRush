@@ -43,7 +43,10 @@ export function copyRoutes(
     addRoute(method, path || '/', copiedEntries, combined, entry.mountPrefix);
   }
 
+  const visited = new Set<TrieNode>();
   for (const [, child] of node.children) {
+    if (visited.has(child)) continue;
+    visited.add(child);
     copyRoutes(child, prefix, [...segments, child.segment], subRouterMiddleware, addRoute);
   }
 

@@ -264,6 +264,20 @@ export class Router extends RoutableBase {
   }
 
   private mountRouter(prefix: string, router: Router): void {
+    const differing: string[] = [];
+    if (router.opts.caseSensitive !== this.opts.caseSensitive) differing.push('caseSensitive');
+    if (router.opts.strict !== this.opts.strict) differing.push('strict');
+    if (router.opts.decode !== this.opts.decode) differing.push('decode');
+    if (differing.length > 0) {
+      throw new RouterError(
+        `router.mount() cannot bake routes from a child router with different matching options (${differing.join(', ')}).`,
+        {
+          code: 'NR_RTR_MOUNT_OPTIONS_MISMATCH',
+          fix: `Create the child router with the same ${differing.join(', ')} options as the parent (or mount it through app.route(), which preserves child matching options).`,
+          details: { differing },
+        }
+      );
+    }
     const displayPrefix = prefix === '' ? '/' : prefix;
     this.mounts.push({
       prefix: displayPrefix,
