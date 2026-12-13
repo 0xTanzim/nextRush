@@ -357,6 +357,7 @@ export function addRoute(
   if (method === 'GET') node.getEntry = handlerEntry;
   else if (method === 'POST') node.postEntry = handlerEntry;
   state.dodTable = undefined;
+  state.root.version = (state.root.version ?? 0) + 1;
 
   const staticKey = hasParams
     ? undefined

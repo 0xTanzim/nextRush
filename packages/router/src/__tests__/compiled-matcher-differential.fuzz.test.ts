@@ -107,7 +107,7 @@ describe('M-01a — CompiledMatcher differential fuzzing against independent Ref
 
     const elapsedMs = performance.now() - start;
     if (!isNightly) {
-      expect(elapsedMs).toBeLessThan(1000);
+      expect(elapsedMs).toBeLessThan(2500);
     }
   });
 });

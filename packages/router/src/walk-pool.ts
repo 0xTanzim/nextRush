@@ -52,7 +52,31 @@ function comparePrecedenceKeys(a: PrecedenceKey, b: PrecedenceKey): number {
   return a.routeId - b.routeId;
 }
 
+const precedenceKeyCache = new WeakMap<
+  TrieNode,
+  { version: number; byKey: Map<string, PrecedenceKey> }
+>();
+
 function subtreeBestPrecedenceKey(
+  child: TrieNode,
+  method: HttpMethod,
+  remainingAfter: number,
+  rootVersion: number
+): PrecedenceKey {
+  const cacheKey = `${method}:${remainingAfter}`;
+  let slot = precedenceKeyCache.get(child);
+  if (slot === undefined || slot.version !== rootVersion) {
+    slot = { version: rootVersion, byKey: new Map() };
+    precedenceKeyCache.set(child, slot);
+  }
+  const cached = slot.byKey.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const computed = computeSubtreeBestPrecedenceKey(child, method, remainingAfter);
+  slot.byKey.set(cacheKey, computed);
+  return computed;
+}
+
+function computeSubtreeBestPrecedenceKey(
   child: TrieNode,
   method: HttpMethod,
   remainingAfter: number
@@ -245,7 +269,10 @@ export function matchNodeIndexedPooled(
           for (let i = 0; i < constrained.length; i++) {
             const c = constrained[i]!;
             if (((c.depthMask ?? -1) & remMask) !== 0) {
-              candidates.push({ index: i, key: subtreeBestPrecedenceKey(c, method, remainingAfter) });
+              candidates.push({
+                index: i,
+                key: subtreeBestPrecedenceKey(c, method, remainingAfter, root.version ?? 0),
+              });
             }
           }
           if (candidates.length > 1) {
