@@ -28,7 +28,7 @@ export interface NativeRouteTableOptions {
 }
 
 const nativeDeadlines = new DeadlineScheduler();
-const NATIVE_TIMEOUT = { timeout: true } as const;
+const NATIVE_TIMEOUT = new Error('Request timeout');
 
 function raceNativeDeadline(
   pending: Promise<Response>,
