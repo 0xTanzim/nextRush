@@ -9,6 +9,7 @@ import {
 } from '@nextrush/types';
 import { DEFAULT_TIMEOUT_MS } from './constants';
 import { DeadlineScheduler } from './deadline-scheduler';
+import { jsonErrorResponse } from './response-builder';
 
 type NativeContext = Context & {
   getResponse(): Response;
@@ -31,16 +32,22 @@ export interface NativeRouteTableOptions {
 const nativeDeadlines = new DeadlineScheduler();
 const NATIVE_TIMEOUT = new Error('Request timeout');
 
+interface NativeDeadlineState {
+  timedOut: boolean;
+}
+
 function raceNativeDeadline(
   pending: Promise<Response>,
   ctx: NativeContext,
-  timeoutMs: number
+  timeoutMs: number,
+  state: NativeDeadlineState
 ): Promise<Response> {
   let deadlineId = 0;
   const timeoutPromise = new Promise<never>((_resolve, reject) => {
     deadlineId = nativeDeadlines.registerArg(
       timeoutMs,
       () => {
+        state.timedOut = true;
         reject(NATIVE_TIMEOUT);
       },
       null
@@ -56,8 +63,7 @@ function raceNativeDeadline(
       if (err === NATIVE_TIMEOUT) {
         ctx.triggerTimeout?.();
         if (!ctx.responded) {
-          ctx.status = 504;
-          ctx.json({ error: 'Gateway Timeout' });
+          return jsonErrorResponse(504, 'Gateway Timeout');
         }
         return finalizeNativeResponse(ctx);
       }
@@ -148,7 +154,8 @@ function finishNativeAsync(
   ctx: NativeContext,
   outerPath: string | undefined,
   options: NativeRouteTableOptions,
-  usesExecuteRoute: boolean
+  usesExecuteRoute: boolean,
+  deadlineState?: NativeDeadlineState
 ): Promise<Response> {
   return Promise.resolve(res as PromiseLike<unknown>)
     .then((val) => {
@@ -165,6 +172,7 @@ function finishNativeAsync(
       return finalizeNativeResponse(ctx);
     })
     .catch((err: unknown) => {
+      if (deadlineState?.timedOut === true) return new Response(null);
       if (outerPath !== undefined) (ctx as { path: string }).path = outerPath;
       return options.onError(err, ctx);
     });
@@ -223,15 +231,17 @@ export function createNativeRouteHandler(
         res !== null &&
         typeof (res as PromiseLike<unknown>).then === 'function'
       ) {
-        const finished = finishNativeAsync(res, ctx, outerPath, options, usesExecuteRoute);
-        return timeoutMs > 0 ? raceNativeDeadline(finished, ctx, timeoutMs) : finished;
+        const deadlineState: NativeDeadlineState = { timedOut: false };
+        const finished = finishNativeAsync(res, ctx, outerPath, options, usesExecuteRoute, deadlineState);
+        return timeoutMs > 0 ? raceNativeDeadline(finished, ctx, timeoutMs, deadlineState) : finished;
       }
 
       if (!usesExecuteRoute && !ctx.responded) {
         const settled = settleHandlerReturn(ctx, res);
         if (settled !== undefined) {
-          const finished = finishNativeAsync(settled, ctx, outerPath, options, true);
-          return timeoutMs > 0 ? raceNativeDeadline(finished, ctx, timeoutMs) : finished;
+          const deadlineState: NativeDeadlineState = { timedOut: false };
+          const finished = finishNativeAsync(settled, ctx, outerPath, options, true, deadlineState);
+          return timeoutMs > 0 ? raceNativeDeadline(finished, ctx, timeoutMs, deadlineState) : finished;
         }
       }
 
