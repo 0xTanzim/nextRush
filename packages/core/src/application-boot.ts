@@ -121,6 +121,9 @@ function createMountGuard(
 ): Middleware {
   const folded = prefixes.map((p) => p.toLowerCase());
   const guard: Middleware = (ctx: Context, next?: () => Promise<void>) => {
+    if (patterns !== undefined && patterns.size === 0 && matcher === undefined) {
+      return next !== undefined ? next() : Promise.resolve();
+    }
     if (matcher !== undefined) {
       const hit = matcher.match(ctx.method, ctx.path);
       if (patterns !== undefined) {
@@ -177,11 +180,13 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
           const ordinals = new Set<number>();
           for (const _prefix of spec.prefixes) ordinals.add(ordinalCursor++);
           const patterns = new Set<string>();
-          if (spec.patterns !== undefined && spec.patterns.length > 0) {
+          let guardPatterns: ReadonlySet<string> | undefined;
+          if (spec.patterns !== undefined && (hasOrdinals || spec.patterns.length > 0)) {
             for (const key of spec.patterns) {
               assigned.add(key);
               patterns.add(key);
             }
+            guardPatterns = patterns;
           } else {
             for (const route of routes) {
               const key = `${route.method} ${route.pattern}`;
@@ -194,13 +199,9 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
               assigned.add(key);
               patterns.add(key);
             }
+            guardPatterns = patterns.size > 0 ? patterns : undefined;
           }
-          const guard = createMountGuard(
-            spec.prefixes,
-            rootMiddleware,
-            matcher,
-            patterns.size > 0 ? patterns : undefined
-          );
+          const guard = createMountGuard(spec.prefixes, rootMiddleware, matcher, guardPatterns);
           target.middlewareStack.splice(spec.index + offset, 0, guard);
           target._mountGuardMiddlewareS.push(guard);
           offset++;
