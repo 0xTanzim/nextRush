@@ -561,7 +561,6 @@ export class Application {
     if (matcher === null) return undefined;
     if (compiled.hasTelemetry) return undefined;
     if (compiled.ir.routes.length === 0) return undefined;
-    if (compiled.ir.fallbackStages.length > 0) return undefined;
     if (compiled.ir.routes.some((route) => route.mountPrefix !== undefined)) return undefined;
     return (ctx: Context): Promise<void> => {
       const rawPath = ctx.path;

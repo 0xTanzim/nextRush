@@ -41,12 +41,29 @@ function stageMiddleware(): Middleware {
   };
 }
 
-function buildApp(router: Router, forceLegacy: boolean): Application {
+function buildApp(
+  router: Router,
+  forceLegacy: boolean,
+  globals: { readonly pre: boolean; readonly post: boolean }
+): Application {
   const app = createApp({ router });
+  if (globals.pre) {
+    app.use((ctx: Context, next?: () => Promise<void>) => {
+      ctx.set('x-pre', '1');
+      return next !== undefined ? next() : Promise.resolve();
+    });
+  }
   if (forceLegacy) {
     const legacy = app as unknown as { _compileCallback: () => (ctx: Context) => Promise<void> };
     (app as unknown as { callback: () => (ctx: Context) => Promise<void> }).callback = () =>
       legacy._compileCallback();
+  }
+  if (globals.post) {
+    app.use(async (ctx: Context, next?: () => Promise<void>) => {
+      await (next !== undefined ? next() : Promise.resolve());
+      if (!ctx.responded) ctx.set('x-post-miss', '1');
+      ctx.set('x-post', '1');
+    });
   }
   return app;
 }
@@ -102,6 +119,8 @@ const tableArb = fc.record({
   strict: fc.boolean(),
   decode: fc.boolean(),
   specs: fc.array(routeSpecArb, { minLength: 1, maxLength: 4 }),
+  preGlobal: fc.boolean(),
+  postGlobal: fc.boolean(),
   requestSeed: fc.integer({ min: 0, max: 1_000_000 }),
   requestMethod: fc.constantFrom(...METHODS),
   mutation: fc.integer({ min: 0, max: 6 }),
@@ -135,8 +154,9 @@ describe('universal fetch compiled dispatch parity with legacy callback', () => 
           return router;
         };
 
-        const compiledApp = buildApp(makeRouter(), false);
-        const legacyApp = buildApp(makeRouter(), true);
+        const globals = { pre: table.preGlobal, post: table.postGlobal };
+        const compiledApp = buildApp(makeRouter(), false, globals);
+        const legacyApp = buildApp(makeRouter(), true, globals);
 
         const probes: Array<{ method: Method; path: string }> = specs.map((spec) => ({
           method: table.requestMethod,
@@ -155,12 +175,17 @@ describe('universal fetch compiled dispatch parity with legacy callback', () => 
           const label = `${probe.method} ${probe.path} cs=${table.caseSensitive} strict=${table.strict} decode=${table.decode} routes=${specs.map((s) => `${s.method} ${s.pattern}`).join(' | ')}`;
           expect(compiledRes.status, label).toBe(legacyRes.status);
           expect(compiledRes.headers.get('x-stage'), label).toBe(legacyRes.headers.get('x-stage'));
+          expect(compiledRes.headers.get('x-pre'), label).toBe(legacyRes.headers.get('x-pre'));
+          expect(compiledRes.headers.get('x-post'), label).toBe(legacyRes.headers.get('x-post'));
+          expect(compiledRes.headers.get('x-post-miss'), label).toBe(
+            legacyRes.headers.get('x-post-miss')
+          );
           if (probe.method !== 'HEAD') {
             expect(await compiledRes.text(), label).toBe(await legacyRes.text());
           }
         }
       }),
-      { numRuns: 60, seed: 0xc0ffee }
+      { numRuns: 200, seed: 0xc0ffee }
     );
   });
 });
