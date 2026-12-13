@@ -113,7 +113,7 @@ Each runtime uses a different adapter import. The application logic stays the sa
     ```typescript
     import { createApp } from '@nextrush/core';
     import { createRouter } from '@nextrush/router';
-    import { createHandler } from '@nextrush/adapter-edge';
+    import { createFetchHandler } from '@nextrush/adapter-edge';
 
     const app = createApp();
     const router = createRouter();
@@ -123,7 +123,7 @@ Each runtime uses a different adapter import. The application logic stays the sa
     app.route('/', router);
 
     export default {
-      fetch: createHandler(app),
+      fetch: createFetchHandler(app),
     };
     ```
 
@@ -200,8 +200,8 @@ Then deploy anywhere:
   <Tab value="Edge">
     ```typescript title="worker.ts"
     import { app } from './app';
-    import { createHandler } from '@nextrush/adapter-edge';
-    export default { fetch: createHandler(app) };
+    import { createFetchHandler } from '@nextrush/adapter-edge';
+    export default { fetch: createFetchHandler(app) };
     ```
   </Tab>
 </Tabs>
