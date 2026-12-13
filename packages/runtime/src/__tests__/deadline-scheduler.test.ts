@@ -226,4 +226,47 @@ describe('DeadlineScheduler', () => {
     vi.advanceTimersByTime(500);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('skips repeated clock calls on >=1000ms registrations while active and refreshes after idle gaps or sub-second deadlines', () => {
+    const nowSpy = vi.fn(() => Date.now());
+    const scheduler = new DeadlineScheduler({ now: nowSpy });
+
+    const first = scheduler.registerArg(30_000, vi.fn(), 'a');
+    expect(nowSpy).toHaveBeenCalledTimes(1);
+
+    const ids: number[] = [];
+    for (let i = 0; i < 49; i++) {
+      ids.push(scheduler.registerArg(30_000, vi.fn(), i));
+    }
+    expect(nowSpy).toHaveBeenCalledTimes(1);
+
+    scheduler.cancelId(first);
+    for (const id of ids) scheduler.cancelId(id);
+    expect(vi.getTimerCount()).toBe(1);
+
+    vi.advanceTimersByTime(95);
+
+    const callsBeforeGap = nowSpy.mock.calls.length;
+    const onShort = vi.fn();
+    const onLong = vi.fn();
+    const longId = scheduler.registerArg(5_000, onLong, 'long');
+    expect(nowSpy).toHaveBeenCalledTimes(callsBeforeGap + 1);
+
+    scheduler.registerArg(50, onShort, 'short');
+    expect(nowSpy).toHaveBeenCalledTimes(callsBeforeGap + 2);
+
+    vi.advanceTimersByTime(49);
+    expect(onShort).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onShort).toHaveBeenCalledWith('short');
+
+    vi.advanceTimersByTime(4_949);
+    expect(onLong).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onLong).toHaveBeenCalledWith('long');
+
+    scheduler.cancelId(longId);
+    vi.advanceTimersByTime(200);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

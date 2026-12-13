@@ -50,6 +50,7 @@ export class DeadlineScheduler {
   private _ct = 0;
   private _tm: TimerHandle | undefined = undefined;
   private _au = 0;
+  private _cachedNowMs = 0;
   private readonly _ot = (): void => {
     this._tick();
   };
@@ -125,6 +126,7 @@ export class DeadlineScheduler {
     const fireQ = this._fq;
     const nw = this._nw;
     const nowMs = nw();
+    this._cachedNowMs = nowMs;
     let targetTick = Math.floor((nowMs - this._ep) / TICK_MS);
     if (targetTick < this._ct) targetTick = this._ct;
 
@@ -164,6 +166,7 @@ export class DeadlineScheduler {
       fireQ.length = 0;
       if (this._ac > 0) {
         const endNow = nw();
+        this._cachedNowMs = endNow;
         let nextWake = endNow + IDLE_WINDOW_MS;
         for (let off = 0; off <= 10; off++) {
           let s = bh[(targetTick + off) & WHEEL_MASK]!;
@@ -185,13 +188,16 @@ export class DeadlineScheduler {
     if (this._bh === undefined) this._ensureWheel();
     const w32 = this._w32!;
     const bh = this._bh!;
-    const ts = this._nw();
+    const safeDelay = delayMs > 0 ? delayMs : 0;
+    const ts =
+      this._ac === 0 || this._tm === undefined || safeDelay < 1000
+        ? (this._cachedNowMs = this._nw())
+        : this._cachedNowMs;
     if (this._ac === 0) {
       this._ep = ts;
       this._ct = 0;
     }
 
-    const safeDelay = delayMs > 0 ? delayMs : 0;
     const due = ts + safeDelay;
     let dueTick = Math.floor((due - this._ep) / TICK_MS);
     if (dueTick < this._ct) dueTick = this._ct;
