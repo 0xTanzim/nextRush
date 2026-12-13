@@ -1,6 +1,7 @@
 /// <reference types="node" />
 
 import { spawn } from 'node:child_process';
+import { cpus } from 'node:os';
 
 const SKIP_HEAVY_CHECK = /\.(md|mdx)$|(^|\/)\.changeset\/|(^|\/)\.github\/|(^|\/)\.kiro\//;
 
@@ -79,14 +80,45 @@ async function runReleaseStateGuard(): Promise<void> {
   }
 }
 
+function localCoreCap(): number {
+  const raw = process.env.NEXTRUSH_GATE_CORES;
+  if (raw !== undefined) {
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  }
+  return Math.max(1, Math.floor(cpus().length / 2));
+}
+
 async function runLocalVerification(): Promise<void> {
   const tier = gateTier();
   const args = tier === 'fast' ? ['fast'] : [];
+  const cap = localCoreCap();
+  const total = cpus().length;
   console.log(
-    `ℹ pre-push: running CI-equivalent gate (${tier} tier, scripts/prepush-gate.sh)...`
+    `ℹ pre-push: running CI-equivalent gate (${tier} tier, scripts/prepush-gate.sh)${
+      cap > 0 && cap < total ? ` capped to ${String(cap)}/${String(total)} cores` : ''
+    }...`
   );
   try {
-    await runStreaming('bash', ['scripts/prepush-gate.sh', ...args]);
+    if (process.platform === 'linux' && cap > 0 && cap < total) {
+      try {
+        await runStreaming('taskset', [
+          '-c',
+          `0-${String(cap - 1)}`,
+          'nice',
+          '-n',
+          '10',
+          'bash',
+          'scripts/prepush-gate.sh',
+          ...args,
+        ]);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+        await runStreaming('bash', ['scripts/prepush-gate.sh', ...args]);
+      }
+    } else {
+      await runStreaming('bash', ['scripts/prepush-gate.sh', ...args]);
+    }
   } catch {
     console.error('❌ pre-push blocked: CI-equivalent gate failed (see output above).');
     throw new Error('CI-equivalent gate failed');

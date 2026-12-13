@@ -48,7 +48,7 @@ Rules:
 
 Git: commit coherent, verified logical groups (code + tests + docs together; separate unrelated fixes, behavior changes, and dependency changes). Stage explicit paths or `git add -p`; never `git add -A`. Review `git status` and `git diff --staged` first. Commit each verified optimization iteration separately with measured deltas in the message. Explicit permission is required to push, force-push, rebase shared history, amend published commits, or rewrite history. Never use destructive cleanup (`reset --hard`, `clean -fd`, mass deletion, stash) to make the tree look clean.
 
-Hooks: `.husky/pre-push` runs `scripts/prepush-gate.sh` (streams output; failure step is visible). Tiers: `NEXTRUSH_GATE_TIER=fast git push` runs verify + package exports only — use for intermediate pushes on long branches, full tier before merging. Docs/changeset-only pushes skip the heavy gate by design.
+Hooks: `.husky/pre-push` runs `scripts/prepush-gate.sh` (streams output; failure step is visible). Tiers: `NEXTRUSH_GATE_TIER=fast git push` runs verify + package exports only — use for intermediate pushes on long branches, full tier before merging. Docs/changeset-only pushes skip the heavy gate by design. Locally the gate tree is capped to half the cores (`taskset` + `nice` in the hook; turbo's 50% task concurrency alone does not bound inner worker pools) — override with `NEXTRUSH_GATE_CORES=<n|0>`; GitHub Actions always runs uncapped.
 </repo_workflow>
 
 <architecture_boundaries>
