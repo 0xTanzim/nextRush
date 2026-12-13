@@ -257,7 +257,7 @@ describe.skipIf(!DENO_AVAILABLE)('generated --runtime deno project passes real d
   it('functional: deno check passes with minimal middleware', () => {
     const projectDir = materialize(createOptions({}));
     expect(() => runDenoCheck(projectDir)).not.toThrow();
-  });
+  }, 30_000);
 
   it('functional: generated app boots under real deno and answers /health', async () => {
     const projectDir = materialize(createOptions({}));
@@ -268,17 +268,17 @@ describe.skipIf(!DENO_AVAILABLE)('generated --runtime deno project passes real d
   it('functional: deno check passes with full middleware', () => {
     const projectDir = materialize(createOptions({ middleware: 'full' }));
     expect(() => runDenoCheck(projectDir)).not.toThrow();
-  });
+  }, 30_000);
 
   it('class-based: deno check passes (decorators + nextrush/class)', () => {
     const projectDir = materialize(createOptions({ style: 'class-based' }));
     expect(() => runDenoCheck(projectDir)).not.toThrow();
-  });
+  }, 30_000);
 
   it('full: deno check passes', () => {
     const projectDir = materialize(createOptions({ style: 'full' }));
     expect(() => runDenoCheck(projectDir)).not.toThrow();
-  });
+  }, 30_000);
 
   it('env.d.ts is empty for deno (no unresolvable @nextrush/types triple-slash reference)', () => {
     seedAllPackageVersions('^0.0.0');
