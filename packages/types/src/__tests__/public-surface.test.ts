@@ -158,6 +158,7 @@ describe('Public API surface (runtime exports)', () => {
       'MIDDLEWARE_META',
       'NEXTRUSH_ERROR_BRAND',
       'ROUTE_METADATA',
+      'ROUTE_PATH_RESTORE_KEY',
       'OUTGOING_RESPONSE',
       'SECURITY_AUDIT',
       'DISPATCH_SETTLED_SYNC',
