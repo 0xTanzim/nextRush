@@ -591,7 +591,9 @@ export class Application {
             return result;
           }
           return result.then(
-            () => restorePath(),
+            () => {
+              restorePath();
+            },
             (err: unknown) => {
               restorePath();
               throw err;
