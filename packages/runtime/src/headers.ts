@@ -31,7 +31,7 @@ function ensureMaterialized(target: LazyHeadersTarget): Record<string, string | 
       if (firstCookie !== undefined) materialized['set-cookie'] = firstCookie;
     }
     for (const key of Object.keys(materialized)) {
-      target[key] = materialized[key];
+      (target as Record<string, string | string[]>)[key] = materialized[key]!;
     }
     target[PROXY_MAT_SYM] = target as unknown as Record<string, string | string[]>;
     return target as unknown as Record<string, string | string[]>;
