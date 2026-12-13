@@ -66,10 +66,12 @@ export function stageCold(ctx) {
       const a2 = runN(ctx, nr, { N: n }, 7);
       const b2 = runN(ctx, hono, { N: n }, 7);
       const retryRatio = Number((a2.t / b2.t).toFixed(2));
+      ctx.row('INFO', `cold.n${n}.nextrush.retry`, `${a2.t.toFixed(1)} ms, ${a2.rss.toFixed(1)} MB RSS (retry)`);
+      ctx.row('INFO', `cold.n${n}.hono.retry`, `${b2.t.toFixed(1)} ms, ${b2.rss.toFixed(1)} MB RSS (retry)`);
       ctx.row(
-        'INFO',
+        'WARN',
         `cold.n${n}.vs_hono.retry`,
-        `${String(retryRatio)} (re-measure after ${String(ratio)} exceeded max ${String(rule.max)} under load)`
+        `${String(ratio)} -> ${String(retryRatio)} (first measure exceeded max ${String(rule.max)}; gated on retry)`
       );
       a = a2;
       b = b2;

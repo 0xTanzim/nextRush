@@ -27,7 +27,7 @@
 
 ## Progress Tracker
 
-**Work progress:** `[████████████████████]` **100%** — **9 / 9** applicable milestones complete (M-05 closed via empirical kill-gate)
+**Work progress:** `[████████████████████]` **100% of applicable local milestones — 9 / 9 closed (M-05 kill-gated); deferred scope recorded in §0 v0.5 (NodeContext decoupling prototype-only, context pre-construction retained, router `compileExecutor` retained)**
 **RFC status:** `Implemented (Local Verified; AWS Cloud Rerun Pending)` · **Implementation:** `Complete` · **Updated:** `2026-12-13`
 **Current focus:** `M-06` complete (all local tests, conformance, typecheck, bundle/export/fence/doc-link gates verified green)
 **Blockers:** `None locally; optional publishable two-machine AWS cloud rerun can be executed when maintainer authorizes cloud spend`
@@ -36,7 +36,8 @@
 
 ## 0. Revision History
 
-- **v0.4 — `2026-12-13`**: Folded Declarative Route Contracts (inline contract overload and nested sub-router/group flattening with parent-param inheritance; explicitly rejecting redundant `.register()` / `defineRoute()` APIs to keep one obvious golden path) directly into RFC-058 (`§8.10`, `DEC-03`) to avoid RFC sprawl and design the v5 core API cohesively once.
+- **v0.5 — `2026-12-13`**: Implementation reconciliation after PR #90 review. Delivered: sealed `CompiledAppIR`, unified stage executor, compiled matcher, baked mounts with per-mount boot guards, vetted constraints, telemetry IR pass, class lowering, Bun native-route lowering (disabled when an explicit serve timeout is configured). **Deferred/retained scope (honest record):** `NodeContext` still extends `WebContextBase` (M-00 flat prototype measured but decoupling not landed); runners still construct the context before dispatch (no context-skip / zero-allocation 404 claim — Route-First delivered as compiled-matcher fast path behind `app.compile()`, not eager-context elimination); the router's legacy `compileExecutor` is retained for the segment-trie pipeline; Bun direct-stream pending bound raised to 64 MiB (pull-driven producer restructure deferred). Mounted handlers receive the **route-local stripped** `ctx.path` (e.g. `/users` under an `/api` mount), restored after dispatch; the full mounted path is `ctx.originalPath`. Template §8.10–§8.12 assessments restored; route contracts renumbered to §8.13.
+- **v0.4 — `2026-12-13`**: Folded Declarative Route Contracts (inline contract overload and nested sub-router/group flattening with parent-param inheritance; explicitly rejecting redundant `.register()` / `defineRoute()` APIs to keep one obvious golden path) directly into RFC-058 (`§8.13`, `DEC-03`) to avoid RFC sprawl and design the v5 core API cohesively once.
 - **v0.3 — `2026-12-13`**: Folded final peer-review amendments and raw AWS report forensic findings (`E-16..E-18`).
   **Why:** (1) Pinned single-sentence seal trigger at boot completion; (2) tightened telemetry-off claim to `~0 allocations` with residual instruction checks verified in M-00/M-04; (3) specified the conservative, zero-magic `HAS_ONION_WRAPPER` classification rule (explicitly covering 1-arg `(ctx) => ctx.next()` middleware plus bound/rest/ALS shape corpus); (4) added explicit `Bun.serve({ routes })` eligibility exclusions (`loadShedding`, `hasTelemetry`, async `timeout`, global pre-hooks) and `1k`-route seal/boot-time `hyperfine` budget to M-01/M-05; (5) added three new AWS report findings: Node `105.1%` CPU / `3.29ms` max GC pause vs Fastify `97.6%` / `1.14ms` (`E-16`), `ctx.headers` full-record copy tax on Bun `realistic-api` (`E-17`), and `@nextrush/class` `-14.1%` Bun / `-7.7%` Node 5-layer interceptor drop (`E-18`), plus Level-3 opt-in native transport (`@nextrush/adapter-uws` over `app.compile()`) in §17.
 - **v0.2 — `2026-12-13`**: Upgraded scope from narrow dual-engine consolidation to **Compiled Application IR (`CompiledAppIR`), Route-First Dispatch, and Adapter-Aware Lowering**, incorporating deep source audit and peer review amendments.
@@ -189,7 +190,7 @@ NextRush is pre-stability-lock with an explicit maintainer mandate (`DEC-02`) pe
 - **OUT-02 — Removing defensive security passes:** UTF-8 byte limits, JSON depth limits, escaped prototype-pollution guards, dot-segment rejection, and spent-`next` protection stay in every candidate regardless of benchmark score.
 - **OUT-03 — Arbitrary user-supplied regexes in the router:** forbidden in route patterns to guarantee zero-ReDoS routing; complex regex validation belongs in `@nextrush/validation`.
 - **OUT-04 — Codegen (`eval` / `Function`) in core or Edge/Workers:** core Tier-1 is 100% zero-eval; Tier-2 lives in an isolated optional package/subpath never imported by Edge adapters.
-- **OUT-05 — Build-time AOT bundler plugin (`nextrush build`) & Typed RPC Client / MCP Export:** enabled architecturally by making `CompiledAppIR` serializable and schema-aware now, but delivered after RFC-058's core milestones complete so M-00..M-06 ship fast and focused. (Declarative route contracts — inline contract overload and nested sub-router/group flattening over `createRouter()` + `app.route()`/`router.group()` — ARE included directly in RFC-058 §8.10 per `DEC-03` to prevent RFC sprawl.)
+- **OUT-05 — Build-time AOT bundler plugin (`nextrush build`) & Typed RPC Client / MCP Export:** enabled architecturally by making `CompiledAppIR` serializable and schema-aware now, but delivered after RFC-058's core milestones complete so M-00..M-06 ship fast and focused. (Declarative route contracts — inline contract overload and nested sub-router/group flattening over `createRouter()` + `app.route()`/`router.group()` — ARE included directly in RFC-058 §8.13 per `DEC-03` to prevent RFC sprawl.)
 
 ### 4.3 Constraints
 
@@ -217,7 +218,7 @@ NextRush is pre-stability-lock with an explicit maintainer mandate (`DEC-02`) pe
   - `@nextrush/aot` (conditional M-05 isolated package/subpath for capability-probed serializer & fused codegen)
 - **Public APIs / contracts (breaking, approved under `DEC-02`):**
   1. Attached `Router` instances seal at `app.ready()` / first-request boot (late registration throws `NextRushError`).
-  2. `app.route(prefix, router)` bakes mounts into `CompiledAppIR` (no `ctx.path` stripping, no `Symbol.for('nextrush.originalPath')` / `Symbol.for('nextrush.routePrefix')`).
+  2. `app.route(prefix, router)` bakes mounts into `CompiledAppIR` (handlers receive route-local stripped `ctx.path`, restored after dispatch; full path via `ctx.originalPath`).
   3. `bodyParser({ lazy: true })` `Object.defineProperty(ctx, 'body')` accessor mutation removed (`ctx.body` is always a plain field; `ctx.readBody()` is the portable lazy API).
   4. Intra-path duplicate param names (`/u/:id/x/:id`) rejected at registration; new vetted param constraints (`:id<int>`, `:id<uuid>`, `:slug<slug>`, `:alpha<alpha>`, `:alnum<alnum>`, `:env<a|b>`).
   5. `NodeContext` decoupled from `WebContextBase` (clean `Context` contract; no accidental `WebContextBase` internal properties on Node).
@@ -297,7 +298,7 @@ Registration (functional `app.get`/`app.use`/`app.route`/`router.mount`, `@Contr
 |---|---|---|
 | One `CompiledAppIR` powering execution, adapters, telemetry, and AX | Coordinated refactor across core, router, runtime, adapters, telemetry, and class | Replaces 4 engines and 11 `Symbol.for` hooks with one testable graph; net code/complexity drops after M-04 |
 | Hybrid stage executor (direct loop + onion runner) | Two execution modes inside one small `stage-executor.ts` | Preserves `AsyncLocalStorage` (`@nextrush/cls`) and `compression` while giving non-onion API routes zero-`next()` speed |
-| Sealed registration & baked mounts | Detached `Router` mutation after boot errors; `ctx.path` is always full canonical path | Closes a real latent bug (`routerMiddleware` silently skipped on late routes) and eliminates per-request mount closures + telemetry `ROUTE_PREFIX_KEY` |
+| Sealed registration & baked mounts | Detached `Router` mutation after boot errors; handlers see route-local stripped `ctx.path` (full path via `ctx.originalPath`) | Closes a real latent bug (`routerMiddleware` silently skipped on late routes) and eliminates per-request mount closures + telemetry `ROUTE_PREFIX_KEY` |
 | Vetted zero-ReDoS param constraints only | Users cannot write arbitrary regexes inside route paths | Eliminates catastrophic backtracking in the router; `@nextrush/validation` already covers complex schemas cleanly |
 | Spike-gated `NodeContext` decoupling & Tier-2 AOT | Extra upfront measurement step (M-00) and conditional M-05 exit | Guarantees we never ship unmeasured architecture or pay codegen complexity for `<3%` wire gain |
 
@@ -443,7 +444,28 @@ Every constraint compiles to an `O(n)` char-code loop or `Set.has` check (zero `
 - **Schema-Driven JSON Serializer:** Compiles `route.metadata.responses[status]` (Standard Schema JSON-Schema AST) into specialized string concatenation (Fastify pattern). Differential fuzzing vs `JSON.stringify` (Unicode, lone surrogates, control chars, `toJSON()`, optional/`undefined`, `NaN`/`Infinity`, `BigInt`, circular fallback) must pass with **0 divergences** and **≥15% speedup**, else fallback to `serializeJson`.
 - **Fused Per-Route Codegen:** Compiles `CompiledRouteIR` (param extraction + stages + settlement) into a single specialized function. Ships **only** if two-machine AWS paired A/B beats Tier-1 by **≥3% end-to-end**, else closed and logged in `DEAD-ENDS.tsv`.
 
-### 8.10 Declarative Route Contracts & Nested Sub-Router Flattening (M-01c / M-04)
+### 8.10 Architecture and design anti-pattern review
+
+Checked against the implementation: god objects (no — `CompiledAppIR` is data, executor/matcher are small pure functions); circular dependencies (none — types ← router/runtime ← core ← adapters; devDependency cycle found in review and removed); hidden mutable global state (none added — compiled tables sealed at boot, walk pools per-router); unbounded queues/caches (bounded: DoD bucket cap, adaptive response cache 2-hit gate, Bun direct-stream pending bound 64 MiB); duplicated implementations (legacy `compileExecutor` retained beside the unified executor — sunset condition: adapter migration to `app.compile()` completing; both copies covered by the differential oracle); swallowed errors (settlement errors route through `handleError` on every path incl. Bun lowering); runtime leakage (core/router/middleware stay runtime-free; Bun lowering isolated in the adapter). Residual accepted risks are recorded in the risk register (§13).
+
+### 8.11 Determinism and execution semantics
+
+- **Ordering:** per-segment precedence static > constrained > param > wildcard, registration order breaks ties (per-method); middleware order is registration order with baked mounts dispatching at their registration position.
+- **Cancellation / timeout:** request deadline enforced by the web runner on general paths; Bun native lowering is disabled when an explicit serve timeout is configured so the deadline always applies.
+- **Idempotency:** matching/execution are pure per request; sealing is one-way at boot (retry-safe: sealing happens only after boot validation succeeds).
+- **Reentrancy:** matching uses per-router walk pools with synchronous walks; no scratch state survives across user callbacks.
+- **Determinism:** identical `(method, path, casing)` always selects the same route on every runtime (differential oracle + conformance matrix); timing-dependent behavior limited to deadline enforcement.
+
+### 8.12 Data consistency and distributed behaviour
+
+- **Consistency model:** N/A — single-process request handling, no distributed state.
+- **Atomicity:** boot sealing is atomic per application (failed boot rolls back to the pre-boot stack; router freezing happens only after audits pass).
+- **Duplicate delivery / replay:** N/A — requests are independent; no exactly-once claim made.
+- **Ordering / delivery guarantees:** none beyond per-request stage order above.
+- **Coordination:** none (no locks/leases/consensus added).
+- **Degradation:** unavailable runtime capability (e.g. no `Bun.serve`) falls back to the general runner path; unsupported topologies keep legacy mount dispatch when child matching options differ from the parent.
+
+### 8.13 Declarative Route Contracts & Nested Sub-Router Flattening (M-01c / M-04)
 
 NextRush keeps **one small, orthogonal public registration surface** — no mandatory Builder chaining, no redundant `.register()` verb, and no separate `defineRoute()` wrapper (modular multi-file routes use `createRouter()` + `app.route()`/`router.group()`). All registration styles — simple routes (`app.get('/ping', fn)`), inline contract routes (`app.post('/users/:id<int>', { body, query, response }, fn)`), `router.group(...)`, multi-level `router.mount(prefix, sub)` / `app.route(prefix, sub)`, and `@Controller` class routes — compile at boot into the **exact same flat `CompiledRouteIR`** with **zero runtime syntax overhead**:
 
@@ -510,7 +532,7 @@ Each milestone isolates its blast radius: M-00 makes zero production code change
 
 | Surface | Impact | Evidence / rationale |
 |---|---|---|
-| Public API / types | **Breaking (major)** | Approved clean core breaks (`DEC-02`): attached router sealing, baked mounts (no `ORIGINAL_PATH`/`ROUTE_PREFIX` or `ctx.path` stripping), removal of `bodyParser({ lazy: true })` `defineProperty` accessor, intra-path duplicate param rejection, decoupled `NodeContext`, `app.compile()` adapter seam |
+| Public API / types | **Breaking (major)** | Approved clean core breaks (`DEC-02`): attached router sealing, baked mounts (route-local stripped `ctx.path` in handlers; full path via `ctx.originalPath`), removal of `bodyParser({ lazy: true })` `defineProperty` accessor, intra-path duplicate param rejection, decoupled `NodeContext`, `app.compile()` adapter seam |
 | Runtime / adapters | **Breaking (internal seam) / Preserved (HTTP wire)** | Adapters migrate from `app.callback()` to `app.compile()`; HTTP wire semantics preserved 100% under conformance matrix |
 | Configuration / errors | **Changed** | New actionable `NextRushError` codes (`NR_APP_SEALED`, `NR_RTR_DUPLICATE_PARAM`, `NR_RTR_INVALID_CONSTRAINT`) following AX error standard |
 | Persisted data / wire format | **None** | Stateless per-process boot compilation; HTTP wire format and error envelopes preserved |
@@ -534,7 +556,7 @@ Each milestone isolates its blast radius: M-00 makes zero production code change
 
 ### 12.4 Upgrade, downgrade, and version-skew behaviour
 
-- **Upgrade:** Follow the migration guide: (1) register all routes on mounted routers before `app.ready()`/`serve()`; (2) read `ctx.path` as the full canonical mounted path instead of `ctx.state[Symbol.for('nextrush.originalPath')]`; (3) use `await ctx.readBody()` instead of `bodyParser({ lazy: true })` getter trap; (4) rename any intra-path duplicate param names (`/u/:id/x/:id`).
+- **Upgrade:** Follow the migration guide: (1) register all routes on mounted routers before `app.ready()`/`serve()`; (2) mounted handlers read route-local `ctx.path` (e.g. `/users` under an `/api` mount); read `ctx.originalPath` for the full mounted path; (3) use `await ctx.readBody()` instead of `bodyParser({ lazy: true })` getter trap; (4) rename any intra-path duplicate param names (`/u/:id/x/:id`).
 - **Downgrade:** Code-only revert per milestone (§16); no data or wire-format rollback needed.
 - **Mixed versions:** All workspace packages publish and upgrade in lockstep.
 
@@ -739,7 +761,7 @@ Enabled directly by `CompiledAppIR` being serializable and schema-aware (clean f
 | ID | Question | Blocks / status | Owner / needed by |
 |---|---|---|---|
 | **Q-01** | **Constrained sibling params:** Should differently-constrained params at the same segment position (e.g., `/users/:id<int>` alongside `/users/:slug<slug>`, evaluated in registration order) be allowed while keeping `NR_RTR_PARAM_CONFLICT` for unconstrained sibling name conflicts (`/users/:id/a` vs `/users/:uid/b`)? *(Recommended: Yes — enables clean REST dispatch with zero ambiguity.)* | Blocks M-01a matcher freeze; Open | Maintainer — before M-01a |
-| **Q-02** | **Declarative route contracts (inline contract + nested flattening, no `.register()`/`defineRoute()`):** Resolved in `DEC-03` — folded directly into RFC-058 (§8.10) to avoid RFC sprawl and keep one small golden API. | Resolved (`DEC-03`) | Project maintainer |
+| **Q-02** | **Declarative route contracts (inline contract + nested flattening, no `.register()`/`defineRoute()`):** Resolved in `DEC-03` — folded directly into RFC-058 (§8.13) to avoid RFC sprawl and keep one small golden API. | Resolved (`DEC-03`) | Project maintainer |
 | **Q-03** | **AWS Bun publishable rerun timing:** Maintainer confirmed AWS access is available for M-00 baseline collection (`~$0.45`, ~60 min). | Resolved — ready for M-00 | Project maintainer |
 
 ---
@@ -750,7 +772,7 @@ Enabled directly by `CompiledAppIR` being serializable and schema-aware (clean f
 |---|---|---|---|---|
 | `2026-12-13 · DEC-01` | Initial RFC-058 v0.1 draft issued | Drafted (superseded by v0.2) | Established measured baselines, AWS evidence, and gate discipline | Author → maintainer |
 | `2026-12-13 · DEC-02` | Architecture ambition & backward-compatibility posture | **Approved direction: clean major core break with zero legacy shims (`CompiledAppIR` v0.2+)** | Maintainer confirmed willingness to break core cleanly for the best long-term architecture with no legacy retention or compatibility shims. Authorizes removing duplicate engines, `route-mount.ts`, lazy `defineProperty` accessor, global `FAST_RESPONSE_CACHE`, and sealing attached routers under a major changeset. Per-milestone numeric spikes (M-00) still gate implementation details. | Project maintainer |
-| `2026-12-13 · DEC-03` | Declarative route contracts & nested routing scope | **Folded directly into RFC-058 (§8.10); no `.register()` or `defineRoute()`** | Avoids RFC sprawl and API verb overlap: simple routes, inline contract overload, `createRouter()` + `app.route()`/`router.group()`, and `@Controller` all lower into the same flat `CompiledRouteIR` with zero runtime overhead. | Project maintainer |
+| `2026-12-13 · DEC-03` | Declarative route contracts & nested routing scope | **Folded directly into RFC-058 (§8.13); no `.register()` or `defineRoute()`** | Avoids RFC sprawl and API verb overlap: simple routes, inline contract overload, `createRouter()` + `app.route()`/`router.group()`, and `@Controller` all lower into the same flat `CompiledRouteIR` with zero runtime overhead. | Project maintainer |
 
 ### 19.1 Final decision record
 
