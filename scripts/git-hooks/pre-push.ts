@@ -1,6 +1,6 @@
 /// <reference types="node" />
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpus } from 'node:os';
 
 const SKIP_HEAVY_CHECK = /\.(md|mdx)$|(^|\/)\.changeset\/|(^|\/)\.github\/|(^|\/)\.kiro\//;
@@ -80,6 +80,28 @@ async function runReleaseStateGuard(): Promise<void> {
   }
 }
 
+function allowedCpuList(cap: number): string | null {
+  const probe = spawnSync('sh', ['-c', 'command -v taskset >/dev/null && command -v nice >/dev/null'], {
+    encoding: 'utf8',
+  });
+  if (probe.status !== 0) return null;
+  const affinity = spawnSync('taskset', ['-pc', String(process.pid)], { encoding: 'utf8' });
+  if (affinity.status !== 0) return null;
+  const match = /:\s*([0-9,-]+)\s*$/.exec(affinity.stdout.trim());
+  if (match === null) return null;
+  const ids: number[] = [];
+  for (const part of match[1].split(',')) {
+    const range = part.split('-');
+    if (range.length === 2) {
+      for (let id = Number(range[0]); id <= Number(range[1]); id++) ids.push(id);
+    } else {
+      ids.push(Number(part));
+    }
+  }
+  if (ids.length <= cap) return null;
+  return ids.slice(0, cap).join(',');
+}
+
 function localCoreCap(): number {
   const raw = process.env.NEXTRUSH_GATE_CORES;
   if (raw !== undefined) {
@@ -100,22 +122,18 @@ async function runLocalVerification(): Promise<void> {
     }...`
   );
   try {
-    if (process.platform === 'linux' && cap > 0 && cap < total) {
-      try {
-        await runStreaming('taskset', [
-          '-c',
-          `0-${String(cap - 1)}`,
-          'nice',
-          '-n',
-          '10',
-          'bash',
-          'scripts/prepush-gate.sh',
-          ...args,
-        ]);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-        await runStreaming('bash', ['scripts/prepush-gate.sh', ...args]);
-      }
+    const cpuList = process.platform === 'linux' && cap > 0 && cap < total ? allowedCpuList(cap) : null;
+    if (cpuList !== null) {
+      await runStreaming('taskset', [
+        '-c',
+        cpuList,
+        'nice',
+        '-n',
+        '10',
+        'bash',
+        'scripts/prepush-gate.sh',
+        ...args,
+      ]);
     } else {
       await runStreaming('bash', ['scripts/prepush-gate.sh', ...args]);
     }

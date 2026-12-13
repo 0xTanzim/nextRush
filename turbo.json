@@ -84,7 +84,20 @@
     "lint": {
       "dependsOn": ["^build"],
       "outputs": [],
-      "inputs": ["src/**/*.ts", "src/**/*.tsx", "package.json", "$TURBO_ROOT$/oxlint.config.ts"]
+      "inputs": [
+        "src/**/*.ts",
+        "src/**/*.tsx",
+        "package.json",
+        "tsconfig.json",
+        "tsconfig.*.json",
+        "scripts/**",
+        "suites/**",
+        "catalog/**",
+        ".oxlintrc.json",
+        "$TURBO_ROOT$/oxlint.config.ts",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "$TURBO_ROOT$/tools/eslint-rules/**"
+      ]
     },
     "verify": {
       "dependsOn": ["build", "test", "typecheck", "lint"],
