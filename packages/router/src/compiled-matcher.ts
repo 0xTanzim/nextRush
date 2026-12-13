@@ -187,15 +187,14 @@ export function createCompiledMatcher(
     valuePath: string,
     segCount: number,
     decodeVals: boolean,
-    foldSegments: boolean,
-    path: string
+    foldSegments: boolean
   ): CompiledRouteMatch | null => {
     const flags = (foldSegments ? 1 : 0) | (decodeVals ? 2 : 0);
     const hit = probeDodDispatch(state, method, lookupPath, valuePath, segCount, flags, paramSlot);
     if (hit === undefined) return null;
     if (hit !== DOD_FALLBACK) {
       const ir = routeById.get(hit.routeId);
-      return ir === undefined ? null : { route: ir, params: paramSlot.params, path };
+      return ir === undefined ? null : { route: ir, params: paramSlot.params };
     }
     const pool = state.walkPool;
     const bindNames = pool ? pool.bindNames : [];
@@ -218,9 +217,7 @@ export function createCompiledMatcher(
     );
     if (entry === null) return null;
     const ir = routeById.get(entry.routeId);
-    return ir === undefined
-      ? null
-      : { route: ir, params: buildParams(bindNames, undefined, bindValues), path };
+    return ir === undefined ? null : { route: ir, params: buildParams(bindNames, undefined, bindValues) };
   };
 
   return {
@@ -230,12 +227,12 @@ export function createCompiledMatcher(
 
       if (!hasUnsafeStatic) {
         const staticHit = lookupStatic(method, path);
-        if (staticHit !== null) return { ...staticHit, path };
+        if (staticHit !== null) return staticHit;
       }
 
       const packed = classifyAndSplit(path, caseSensitive);
-      const clsValue = packed & 3;
-      if (clsValue === 0) {
+      const cls = packed & 3;
+      if (cls === 0) {
         const canonical = canonicalizePath(path, caseSensitive, strict);
         if (canonical.rejected) return null;
         const cPath = canonical.path;
@@ -245,7 +242,7 @@ export function createCompiledMatcher(
             ? cPath.slice(0, -1)
             : cPath;
         const staticHit = lookupStatic(method, staticKey);
-        if (staticHit !== null) return { ...staticHit, path: cPath };
+        if (staticHit !== null) return staticHit;
         if (!state.hasParamRoutes) return null;
         const segCount = cPath.length === valuePath.length ? splitCanonicalSegments(cPath) : -1;
         return matchDynamic(
@@ -254,25 +251,18 @@ export function createCompiledMatcher(
           valuePath,
           segCount,
           decode && valuePath.includes('%'),
-          valuePath !== cPath,
-          cPath
+          valuePath !== cPath
         );
       }
 
       const segCount = packed >>> 2;
-      const canonicalPath = clsValue === 2 ? path.toLowerCase() : path;
-      if (hasUnsafeStatic || clsValue === 2) {
+      const canonicalPath = cls === 2 ? path.toLowerCase() : path;
+      if (hasUnsafeStatic || cls === 2) {
         const staticHit = lookupStatic(method, canonicalPath);
-        if (staticHit !== null) return { ...staticHit, path: canonicalPath };
+        if (staticHit !== null) return staticHit;
       }
       if (!state.hasParamRoutes) return null;
-      return matchDynamic(method, canonicalPath, path, segCount, false, clsValue === 2, canonicalPath);
-    },
-
-    isRejectedPath(rawPath: string): boolean {
-      const qIdx = rawPath.indexOf('?');
-      const path = qIdx === -1 ? rawPath : rawPath.slice(0, qIdx);
-      return canonicalizePath(path, caseSensitive, strict).rejected;
+      return matchDynamic(method, canonicalPath, path, segCount, false, cls === 2);
     },
 
     findAllowed(rawPath: string): AllowedMethodsResult {

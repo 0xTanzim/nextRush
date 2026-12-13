@@ -118,7 +118,6 @@ export interface CompiledAppIR {
 export interface CompiledRouteMatch {
   readonly route: CompiledRouteIR;
   readonly params: Record<string, string>;
-  readonly path?: string;
 }
 
 export interface AllowedMethodsResult {
@@ -130,7 +129,6 @@ export interface AllowedMethodsResult {
 export interface CompiledMatcher {
   match(method: HttpMethod, path: string): CompiledRouteMatch | null;
   findAllowed(path: string): AllowedMethodsResult;
-  isRejectedPath?(path: string): boolean;
 }
 
 export interface CompiledApp {
