@@ -287,6 +287,30 @@ describe('bun direct-stream pull-through', () => {
     }
   });
 
+  test('a producer error after the first write errors the stream instead of ending it cleanly', async () => {
+    const app = createApp({ router: createRouter() });
+    app.get('/fail-after-write', (ctx) =>
+      ctx.stream(async (writer) => {
+        await writer.write(new TextEncoder().encode('CHUNK1'));
+        throw new Error('producer-boom');
+      })
+    );
+
+    const server = await serve(app, { port: 0 });
+    try {
+      let rejected = false;
+      try {
+        const res = await fetch(`http://127.0.0.1:${String(server.port)}/fail-after-write`);
+        await res.text();
+      } catch {
+        rejected = true;
+      }
+      expect(rejected).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+
   test('client disconnect aborts the background producer', async () => {
     const app = createApp({ router: createRouter() });
     let producerAborted = false;

@@ -75,6 +75,8 @@ export class BunContext extends WebContextBase {
     });
     let onCancelFn: (() => void) | undefined;
     let onStarted: (() => void) | undefined;
+    let pendingError: unknown;
+    let hasPendingError = false;
 
     const ensureStarted = (): void => {
       if (!started) {
@@ -101,7 +103,7 @@ export class BunContext extends WebContextBase {
             }
             if (closed) {
               try {
-                directCtrl.close();
+                directCtrl.close(hasPendingError ? pendingError : undefined);
               } catch (err) {
                 void err;
               }
@@ -187,10 +189,15 @@ export class BunContext extends WebContextBase {
           resolveFinish?.();
           return;
         }
-        try {
-          ctrl?.close(err);
-        } catch (err) {
-          void err;
+        if (ctrl === undefined) {
+          pendingError = err;
+          hasPendingError = true;
+        } else {
+          try {
+            ctrl.close(err);
+          } catch (closeErr) {
+            void closeErr;
+          }
         }
         resolveFinish?.();
       },
