@@ -299,26 +299,20 @@ export function composeInterceptors(
     return (ctx, slots) => ic0(ctx, () => ic1(ctx, () => runAction(ctx, slots), slots), slots);
   }
 
-  let current: PipelineFn = runAction;
-  for (let i = icLen - 1; i >= 0; i--) {
-    const entry = compiledInterceptors[i]!;
-    const nextStage = current;
-    if (entry.needsSlots) {
-      const fn = entry.fn;
-      current = (ctx, slots) => fn(ctx, () => nextStage(ctx, slots), slots);
-    } else if (entry.singleton) {
-      const inst = entry.singleton;
-      current = needsSlotArray
-        ? (ctx, slots) => inst.intercept(ctx, () => nextStage(ctx, slots))
-        : (ctx) => inst.intercept(ctx, () => nextStage(ctx));
-    } else {
-      const fn = entry.fn;
-      current = needsSlotArray
-        ? (ctx, slots) => fn(ctx, () => nextStage(ctx, slots))
-        : (ctx) => fn(ctx, () => nextStage(ctx));
-    }
-  }
-  return current;
+  const entries = compiledInterceptors.slice();
+  return (ctx, slots) => {
+    let idx = 0;
+    const step = (): unknown => {
+      if (idx >= icLen) {
+        return needsSlotArray ? runAction(ctx, slots) : runAction(ctx);
+      }
+      const entry = entries[idx++]!;
+      if (entry.needsSlots) return entry.fn(ctx, step, slots);
+      if (entry.singleton) return entry.singleton.intercept(ctx, step);
+      return entry.fn(ctx, step);
+    };
+    return step();
+  };
 }
 
 export function composeValidators(

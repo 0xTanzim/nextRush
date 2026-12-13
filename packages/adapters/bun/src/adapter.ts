@@ -14,7 +14,11 @@ import {
 } from '@nextrush/runtime';
 import {
   AX_CAPTURE,
+  RESOLVED_PROMISE,
+  RouteCaps,
   type AdapterContextFactory,
+  type CompiledApp,
+  type CompiledRouteIR,
   type HandlerOptions,
   type ProxyTrust,
   type ServerAdapter,
@@ -123,6 +127,103 @@ async function drainAndClose(
   await app.close({ timeout: shutdownTimeout });
 }
 
+function buildBunNativeRoutes(
+  app: Application,
+  compiled: CompiledApp,
+  options: ServeOptions,
+  logger: Logger
+): Record<string, Record<string, BunFetchHandler>> | undefined {
+  if (
+    options.loadShedding ||
+    compiled.hasTelemetry ||
+    compiled.hasGlobalFallback ||
+    app.options.fetch?.onError !== undefined
+  ) {
+    return undefined;
+  }
+
+  const proxy = app.options.proxy ?? false;
+  const routesTable: Record<string, Record<string, BunFetchHandler>> = {};
+  let loweredCount = 0;
+
+  for (let i = 0; i < compiled.ir.routes.length; i++) {
+    const route: CompiledRouteIR = compiled.ir.routes[i]!;
+    if (
+      route.autoHead ||
+      route.isWildcard ||
+      route.params.length > 0 ||
+      (route.caps & RouteCaps.HAS_ONION_WRAPPER) !== 0 ||
+      route.stages.length !== 1 ||
+      route.pattern.includes('..') ||
+      route.pattern.includes('%') ||
+      route.pattern.includes('//')
+    ) {
+      continue;
+    }
+
+    const methodMap = (routesTable[route.pattern] ??= {});
+    let cachedServer: ReturnType<typeof Bun.serve> | undefined;
+    let cachedIpState: BunIpState | undefined;
+
+    const routeHandler = route.handler;
+    methodMap[route.method] = (req: Request, srv?: ReturnType<typeof Bun.serve>): Response | Promise<Response> => {
+      let ctx: BunContext;
+      if (srv === undefined) {
+        ctx = createBunContext(req, undefined, proxy);
+      } else {
+        if (srv !== cachedServer) {
+          cachedServer = srv;
+          cachedIpState = [proxy, srv];
+        }
+        ctx = createBunContext(req, undefined, proxy, srv, cachedIpState);
+      }
+      try {
+        const res = routeHandler(ctx, () => RESOLVED_PROMISE) as unknown;
+        if (res === undefined || res === RESOLVED_PROMISE) {
+          return ctx.getResponse();
+        }
+        if (typeof res === 'object' && res !== null && typeof (res as PromiseLike<unknown>).then === 'function') {
+          return Promise.resolve(res as PromiseLike<unknown>).then(
+            (val) => {
+              if (!ctx.responded && val !== undefined) {
+                if (val instanceof Response) return val;
+                if (typeof val === 'string') ctx.send(val);
+                else ctx.json(val);
+              }
+              return ctx.getResponse();
+            },
+            (err: unknown) =>
+              compiled.handleError(err, ctx).then(
+                () => ctx.getResponse(),
+                () => {
+                  logger.error('Request error:', err);
+                  return jsonErrorResponse(500, 'Internal Server Error');
+                }
+              )
+          );
+        }
+        if (!ctx.responded) {
+          if (res instanceof Response) return res;
+          if (typeof res === 'string') ctx.send(res);
+          else ctx.json(res);
+        }
+        return ctx.getResponse();
+      } catch (err: unknown) {
+        return compiled.handleError(err, ctx).then(
+          () => ctx.getResponse(),
+          () => {
+            logger.error('Request error:', err);
+            return jsonErrorResponse(500, 'Internal Server Error');
+          }
+        );
+      }
+    };
+    loweredCount++;
+  }
+
+  return loweredCount > 0 ? routesTable : undefined;
+}
+
 export async function serve(
   app: Application,
   options: ServeOptions = {}
@@ -178,6 +279,13 @@ export async function serve(
     fetch: fetchHandler,
     development,
   };
+
+  if (typeof app.compile === 'function') {
+    const nativeRoutes = buildBunNativeRoutes(app, app.compile(), options, logger);
+    if (nativeRoutes !== undefined) {
+      (bunOptions as unknown as Record<string, unknown>).routes = nativeRoutes;
+    }
+  }
 
   if (tls) {
     bunOptions.tls = {

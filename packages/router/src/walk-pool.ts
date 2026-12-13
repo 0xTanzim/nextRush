@@ -5,7 +5,8 @@ import { decodeParam, foldSegment } from './matching';
 export interface WalkFrame {
   node: TrieNode;
   pos: number;
-  stage: 0 | 1 | 2;
+  stage: 0 | 1 | 2 | 3;
+  constrainedIdx: number;
   seg: string;
   next: number;
   bound: boolean;
@@ -18,13 +19,14 @@ export interface WalkPool {
 }
 
 function makeFrame(node: TrieNode, pos: number): WalkFrame {
-  return { node, pos, stage: 0, seg: '', next: 0, bound: false };
+  return { node, pos, stage: 0, constrainedIdx: 0, seg: '', next: 0, bound: false };
 }
 
 function resetFrame(f: WalkFrame, node: TrieNode, pos: number): void {
   f.node = node;
   f.pos = pos;
   f.stage = 0;
+  f.constrainedIdx = 0;
   f.seg = '';
   f.next = 0;
   f.bound = false;
@@ -82,7 +84,7 @@ export function matchNodeIndexedPooled(
     const frame = frames[depth]!;
     const node = frame.node;
 
-    if (frame.stage < 2) {
+    if (frame.stage < 3) {
       const rem = segCount - depth - 1;
       const remMask =
         segCount < 0 ? -1 : rem < 28 ? (1 << rem) | BIT_WILDCARD : BIT_WILDCARD | BIT_DEEP;
@@ -107,6 +109,7 @@ export function matchNodeIndexedPooled(
         }
         frame.seg = seg;
         frame.stage = 1;
+        frame.constrainedIdx = 0;
         const staticChild = node.children.get(foldSegment(seg, foldSegments));
         if (
           staticChild !== undefined &&
@@ -119,7 +122,46 @@ export function matchNodeIndexedPooled(
       }
 
       if (frame.stage === 1) {
+        if (frame.bound) {
+          bindNames.pop();
+          bindValues.pop();
+          frame.bound = false;
+        }
+        const constrained = node.constrainedParamChildren;
+        if (constrained !== undefined && frame.constrainedIdx < constrained.length) {
+          const decoded = decodeParam(frame.seg, decode);
+          let stepped = false;
+          while (frame.constrainedIdx < constrained.length) {
+            const child = constrained[frame.constrainedIdx++]!;
+            if (((child.depthMask ?? -1) & remMask) === 0) continue;
+            if (child.constraintValidator !== undefined && !child.constraintValidator(decoded)) {
+              continue;
+            }
+            const paramName = child.paramName;
+            if (paramName === undefined) continue;
+            bindNames.push(paramName);
+            bindValues.push(decoded);
+            if (stepFrame(frames, depth + 1, child, frame.next, allowGrow)) {
+              frame.bound = true;
+              depth++;
+              stepped = true;
+              break;
+            }
+            bindNames.pop();
+            bindValues.pop();
+          }
+          if (stepped) continue;
+        }
         frame.stage = 2;
+      }
+
+      if (frame.stage === 2) {
+        if (frame.bound) {
+          bindNames.pop();
+          bindValues.pop();
+          frame.bound = false;
+        }
+        frame.stage = 3;
         const paramChild = node.paramChild;
         if (paramChild !== undefined && ((paramChild.depthMask ?? -1) & remMask) !== 0) {
           const paramName = paramChild.paramName;

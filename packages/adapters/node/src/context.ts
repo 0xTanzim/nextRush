@@ -41,6 +41,106 @@ import { pipeline } from 'node:stream';
 import { createEmptyBodySource, NodeBodySource } from './body-source';
 import { createNodeStreamSink, pumpWebStreamToRes, type NodeStreamSink } from './stream-pump';
 
+const FAST_BODY_STATE = Symbol('nextrush.fastBodyState');
+
+interface FastBodyReadState<T = unknown> {
+  readonly resolve: (value: T | PromiseLike<T>) => void;
+  readonly reject: (reason?: unknown) => void;
+  readonly transform: (text: string) => T | PromiseLike<T>;
+  readonly onReadError: (err: unknown) => never;
+  readonly res: ServerResponse;
+  readonly limit: number;
+  firstChunk: Buffer | undefined;
+  extraChunks: Buffer[] | undefined;
+  totalLength: number;
+  settled: boolean;
+}
+
+type IncomingWithFastState = IncomingMessage & {
+  [FAST_BODY_STATE]?: FastBodyReadState;
+};
+
+function cleanupFastRead(req: IncomingWithFastState, state: FastBodyReadState): boolean {
+  if (state.settled) return false;
+  state.settled = true;
+  req[FAST_BODY_STATE] = undefined;
+  req.off('data', onFastBodyData);
+  req.off('end', onFastBodyEnd);
+  req.off('error', onFastBodyAbort);
+  req.off('close', onFastBodyAbort);
+  return true;
+}
+
+function failFastRead(state: FastBodyReadState, err: unknown): void {
+  try {
+    state.onReadError(err);
+  } catch (mapped: unknown) {
+    state.reject(toError(mapped));
+    return;
+  }
+  state.reject(toError(err));
+}
+
+function onFastBodyAbort(this: IncomingWithFastState, err?: Error): void {
+  const state = this[FAST_BODY_STATE];
+  if (state !== undefined && cleanupFastRead(this, state)) {
+    failFastRead(state, err ?? new RequestAbortedError());
+  }
+}
+
+function onFastBodyData(this: IncomingWithFastState, rawChunk: unknown): void {
+  const state = this[FAST_BODY_STATE];
+  if (state === undefined) return;
+  let chunk: Buffer;
+  if (Buffer.isBuffer(rawChunk)) {
+    chunk = rawChunk;
+  } else if (typeof rawChunk === 'string') {
+    chunk = Buffer.from(rawChunk, 'utf8');
+  } else if (rawChunk instanceof Uint8Array) {
+    chunk = Buffer.from(rawChunk.buffer, rawChunk.byteOffset, rawChunk.byteLength);
+  } else {
+    if (cleanupFastRead(this, state)) failFastRead(state, new TypeError('Unexpected body chunk type'));
+    this.destroy();
+    return;
+  }
+  state.totalLength += chunk.length;
+  if (state.totalLength > state.limit) {
+    const res = state.res;
+    if (cleanupFastRead(this, state)) {
+      if (!res.headersSent) res.setHeader('Connection', 'close');
+      failFastRead(state, new BodyTooLargeError(state.limit, state.totalLength));
+    }
+    this.pause();
+    if (!res.writableEnded) {
+      res.once('finish', () => {
+        if (!this.destroyed) this.destroy();
+      });
+    } else if (!this.destroyed) {
+      this.destroy();
+    }
+    return;
+  }
+  if (state.extraChunks !== undefined) state.extraChunks.push(chunk);
+  else if (state.firstChunk === undefined) state.firstChunk = chunk;
+  else state.extraChunks = [state.firstChunk, chunk];
+}
+
+function onFastBodyEnd(this: IncomingWithFastState): void {
+  const state = this[FAST_BODY_STATE];
+  if (state === undefined || !cleanupFastRead(this, state)) return;
+  const text =
+    state.extraChunks !== undefined
+      ? Buffer.concat(state.extraChunks).toString('utf8')
+      : state.firstChunk !== undefined
+        ? state.firstChunk.toString('utf8')
+        : '';
+  try {
+    state.resolve(state.transform(text));
+  } catch (err: unknown) {
+    failFastRead(state, err);
+  }
+}
+
 function toError(err: unknown): Error {
   if (err instanceof Error) return err;
   return new Error(typeof err === 'string' ? err : 'Request body read failed');
@@ -230,90 +330,25 @@ export class NodeContext extends WebContextBase<IncomingMessage, ServerResponse>
     }
 
     const res = this._res;
-    return new Promise<T>((resolve, reject) => {
-      let firstChunk: Buffer | undefined;
-      let extraChunks: Buffer[] | undefined;
-      let totalLength = 0;
-      let settled = false;
-
-      const cleanup = (): boolean => {
-        if (settled) return false;
-        settled = true;
-        req.off('data', onData);
-        req.off('end', onEnd);
-        req.off('error', onAbort);
-        req.off('close', onAbort);
-        return true;
-      };
-
-      const fail = (err: unknown): void => {
-        try {
-          onReadError(err);
-        } catch (mapped: unknown) {
-          reject(toError(mapped));
-          return;
-        }
-        reject(toError(err));
-      };
-
-      const onAbort = (err?: Error): void => {
-        if (cleanup()) fail(err ?? new RequestAbortedError());
-      };
-
-      const onData = (rawChunk: unknown): void => {
-        let chunk: Buffer;
-        if (Buffer.isBuffer(rawChunk)) {
-          chunk = rawChunk;
-        } else if (typeof rawChunk === 'string') {
-          chunk = Buffer.from(rawChunk, 'utf8');
-        } else if (rawChunk instanceof Uint8Array) {
-          chunk = Buffer.from(rawChunk.buffer, rawChunk.byteOffset, rawChunk.byteLength);
-        } else {
-          if (cleanup()) fail(new TypeError('Unexpected body chunk type'));
-          req.destroy();
-          return;
-        }
-        totalLength += chunk.length;
-        if (totalLength > limit) {
-          if (cleanup()) {
-            if (!res.headersSent) res.setHeader('Connection', 'close');
-            fail(new BodyTooLargeError(limit, totalLength));
-          }
-          req.pause();
-          if (!res.writableEnded) {
-            res.once('finish', () => {
-              if (!req.destroyed) req.destroy();
-            });
-          } else if (!req.destroyed) {
-            req.destroy();
-          }
-          return;
-        }
-        if (extraChunks !== undefined) extraChunks.push(chunk);
-        else if (firstChunk === undefined) firstChunk = chunk;
-        else extraChunks = [firstChunk, chunk];
-      };
-
-      const onEnd = (): void => {
-        if (!cleanup()) return;
-        const text =
-          extraChunks !== undefined
-            ? Buffer.concat(extraChunks).toString('utf8')
-            : firstChunk !== undefined
-              ? firstChunk.toString('utf8')
-              : '';
-        try {
-          resolve(transform(text));
-        } catch (err: unknown) {
-          fail(err);
-        }
-      };
-
-      req.on('data', onData);
-      req.on('end', onEnd);
-      req.on('error', onAbort);
-      req.on('close', onAbort);
-    });
+    const { promise, resolve, reject } = Promise.withResolvers<T>();
+    const reqWithState = req as IncomingWithFastState;
+    reqWithState[FAST_BODY_STATE] = {
+      resolve: resolve as (value: unknown) => void,
+      reject,
+      transform: transform as (text: string) => unknown,
+      onReadError,
+      res,
+      limit,
+      firstChunk: undefined,
+      extraChunks: undefined,
+      totalLength: 0,
+      settled: false,
+    };
+    reqWithState.on('data', onFastBodyData);
+    reqWithState.on('end', onFastBodyEnd);
+    reqWithState.on('error', onFastBodyAbort);
+    reqWithState.on('close', onFastBodyAbort);
+    return promise;
   }
 
   override _adoptWebResponse(): boolean {

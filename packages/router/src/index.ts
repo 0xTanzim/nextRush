@@ -1,4 +1,11 @@
 export { createRouter, endpoint, Router } from './router';
+export { buildCompiledRoutes, createCompiledMatcher } from './compiled-matcher';
+export {
+  compileParamConstraint,
+  constraintKey,
+  parseParamSegment,
+} from './param-constraints';
+export type { ParamConstraintValidator, ParsedParamSegment } from './param-constraints';
 export { acceptQuery } from './accept-query';
 export type { AcceptQueryOptions } from './accept-query';
 

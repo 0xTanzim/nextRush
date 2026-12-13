@@ -68,7 +68,7 @@ describe('reused walk state — the walk never suspends mid-frame', () => {
 
   it('a deep param match completes entirely within one synchronous call (no microtask boundary)', () => {
     const router = createRouter();
-    router.get('/' + Array.from({ length: 50 }, () => ':p').join('/'), noop);
+    router.get('/' + Array.from({ length: 50 }, (_, i) => `:p${i}`).join('/'), noop);
     const path = '/' + Array.from({ length: 50 }, (_, i) => `x${i}`).join('/');
 
     let sawMicrotask = false;

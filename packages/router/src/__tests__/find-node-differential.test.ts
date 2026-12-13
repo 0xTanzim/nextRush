@@ -153,7 +153,7 @@ describe('HP-17 — findNode iterative rewrite: differential parity with recursi
 describe('HP-17 — deep-path 405/OPTIONS safety (RED before the iterative rewrite)', () => {
   it('resolves a very deep matching path without a stack overflow', () => {
     const depth = 60_000;
-    const root = buildRoot([['GET', '/' + Array.from({ length: depth }, () => ':p').join('/')]]);
+    const root = buildRoot([['GET', '/' + Array.from({ length: depth }, (_, i) => `:p${i}`).join('/')]]);
     const deepPath = '/' + Array.from({ length: depth }, (_, i) => `x${i}`).join('/');
     expect(() => findAllowedMethods(deepPath, root, false, false)).not.toThrow();
     expect(findAllowedMethods(deepPath, root, false, false)).toEqual(['GET', 'HEAD']);
@@ -161,7 +161,7 @@ describe('HP-17 — deep-path 405/OPTIONS safety (RED before the iterative rewri
 
   it('misses a deep-but-overshooting path without a stack overflow', () => {
     const depth = 60_000;
-    const root = buildRoot([['GET', '/' + Array.from({ length: depth }, () => ':p').join('/')]]);
+    const root = buildRoot([['GET', '/' + Array.from({ length: depth }, (_, i) => `:p${i}`).join('/')]]);
     const overshoot = '/' + Array.from({ length: depth + 1 }, (_, i) => `x${i}`).join('/');
     expect(() => findAllowedMethods(overshoot, root, false, false)).not.toThrow();
     expect(findAllowedMethods(overshoot, root, false, false)).toEqual([]);

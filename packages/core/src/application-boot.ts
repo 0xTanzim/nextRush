@@ -44,6 +44,7 @@ export interface ApplicationBootTarget extends ExtensionHost {
   _readyPromise: Promise<unknown> | null;
   _closePromise: Promise<Error[]> | null;
   _fetchRunner?: UniversalFetchHandler;
+  _compiledApp?: unknown;
   callback(): (ctx: never) => Promise<void>;
 }
 
@@ -93,6 +94,7 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
   }
   if (target.router && (target._flags & FLAG_ROUTER_MOUNTED) === 0) {
     const rootMiddleware = target.router.routes();
+    target.router.seal?.();
     target._rootRoutesMiddleware = rootMiddleware;
     target.middlewareStack.push(rootMiddleware);
     target._flags |= FLAG_ROUTER_MOUNTED;
@@ -276,6 +278,7 @@ export async function runApplicationShutdown(
   target._readyPromise = null;
   target._closePromise = null;
   target._fetchRunner = undefined;
+  target._compiledApp = undefined;
 
   resetBootStacks(target);
   dropRootIfUnmounted(target);

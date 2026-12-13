@@ -85,6 +85,10 @@ const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
 const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
 const RAW_SIGNAL_KEY = Symbol.for('nr.rawSignal');
 const FAST_RESPONSE_CACHE = new Map<string, { status: number; kind: number; template: Response }>();
+const FAST_RESPONSE_CACHE_CAP = 64;
+let lastMissBody: string | undefined;
+let lastMissStatus = 0;
+let lastMissKind = 0;
 
 function kindContentType(flags: number): string {
   const k = (flags & RES_KIND_MASK) >>> RES_KIND_SHIFT;
@@ -197,6 +201,7 @@ type WebContextCold = [
   telStreamObs?: unknown,
   telCtx?: unknown,
   ingressMs?: number,
+  cachedUrl?: string,
 ];
 
 function rejectMapped<T>(err: Error, onReadError: (err: unknown) => never): Promise<T> {
@@ -441,9 +446,11 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     this._ensureCold()[12] = value;
   }
 
-  /** Raw request target (`path` + query string). */
+  /** Raw request target (`path` + query string), memoized per context. */
   get url(): string {
-    return getTargetUrl(this._req.url);
+    const cached = this._cold?.[18];
+    if (cached !== undefined) return cached;
+    return (this._ensureCold()[18] = getTargetUrl(this._req.url));
   }
 
   /** Parsed query bag, materialized from `this._req.url` on first read when `RES_HAS_QUERY` is set. */
@@ -894,14 +901,23 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
             }
           }
           const built = new Response(bodyStr, staticKindInit(status, kind));
-          try {
-            const first = built.clone();
-            if (FAST_RESPONSE_CACHE.size >= 256) FAST_RESPONSE_CACHE.clear();
-            FAST_RESPONSE_CACHE.set(bodyStr, { status, kind, template: built });
-            return this._sealResponse(flags, first);
-          } catch {
-            return this._sealResponse(flags, built);
+          if (bodyStr === lastMissBody && status === lastMissStatus && kind === lastMissKind) {
+            try {
+              const first = built.clone();
+              if (FAST_RESPONSE_CACHE.size >= FAST_RESPONSE_CACHE_CAP) {
+                const oldest = FAST_RESPONSE_CACHE.keys().next().value;
+                if (oldest !== undefined) FAST_RESPONSE_CACHE.delete(oldest);
+              }
+              FAST_RESPONSE_CACHE.set(bodyStr, { status, kind, template: built });
+              return this._sealResponse(flags, first);
+            } catch {
+              return this._sealResponse(flags, built);
+            }
           }
+          lastMissBody = bodyStr;
+          lastMissStatus = status;
+          lastMissKind = kind;
+          return this._sealResponse(flags, built);
         }
         return this._sealResponse(flags, new Response(bodyStr, staticKindInit(status, kind)));
       }

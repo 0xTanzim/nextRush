@@ -177,7 +177,7 @@ function probeDodBucket(
   return dod[0] ? DOD_FALLBACK : undefined;
 }
 
-function probeDodDispatch(
+export function probeDodDispatch(
   state: MatchState,
   method: HttpMethod,
   lookupPath: string,

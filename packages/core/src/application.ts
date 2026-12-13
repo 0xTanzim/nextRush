@@ -1,7 +1,9 @@
 import type {
+  CompiledApp,
   Container,
   Context,
   Extension,
+  InlineRouteContract,
   Logger,
   Middleware,
   RouteEntry,
@@ -12,6 +14,8 @@ import type {
 } from '@nextrush/types';
 import { NextRushError } from '@nextrush/errors';
 import { INSPECT_PROVIDER, SECURITY_AUDIT } from '@nextrush/types';
+import { compileApp, type CompilableApplication } from './compiler/compile-app';
+import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
   getOrCreateFetchRunner,
   runApplicationBoot,
@@ -32,6 +36,7 @@ import type {
 } from './application-types';
 import {
   recordAppMiddleware,
+  recordAppMount,
   type ApplicationLedgerSnapshot,
   type ApplicationMountRecord,
 } from './ax-ledger';
@@ -46,7 +51,7 @@ import {
   type CloseOptions,
   type TeardownUnit,
 } from './lifecycle';
-import { mountRouterToStack } from './route-mount';
+import { mountRouterToStack, normalizeMountPrefix } from './route-mount';
 
 export {
   TeardownTimeoutError,
@@ -96,6 +101,7 @@ export class Application {
   private _readyPromise: Promise<this> | null = null;
   private _closePromise: Promise<Error[]> | null = null;
   private _fetchRunner?: UniversalFetchHandler;
+  private _compiledApp?: CompiledApp;
 
   readonly router?: Router;
 
@@ -236,6 +242,21 @@ export class Application {
 
   route(path: string | readonly string[], router: Routable): this {
     this.assertConfigurable('route');
+    if (
+      this.router !== undefined &&
+      typeof this.router.mount === 'function' &&
+      typeof (router as unknown as { compileRoutes?: unknown })?.compileRoutes === 'function'
+    ) {
+      this.router.mount(path, router as unknown as Router);
+      if (Array.isArray(path)) {
+        for (const p of path) {
+          recordAppMount(this._mountLedger, normalizeMountPrefix(p), router);
+        }
+      } else {
+        recordAppMount(this._mountLedger, normalizeMountPrefix(path as string), router);
+      }
+      return this;
+    }
     const rootMiddleware = mountRouterToStack(
       this.middlewareStack,
       path,
@@ -260,38 +281,53 @@ export class Application {
   private _verb(
     method: 'get' | 'post' | 'put' | 'patch' | 'delete' | 'query' | 'head' | 'all',
     path: string,
-    entries: RouteEntry[]
+    entries: (RouteEntry | InlineRouteContract)[]
   ): this {
     this.assertConfigurable(method);
-    this.requireRouter()[method](path, ...entries);
+    const expanded = expandInlineContractEntries(entries);
+    this.requireRouter()[method](path, ...expanded);
     return this;
   }
 
-  get(path: string, ...entries: RouteEntry[]): this {
+  get(path: string, ...entries: RouteEntry[]): this;
+  get(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  get(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('get', path, entries);
   }
 
-  post(path: string, ...entries: RouteEntry[]): this {
+  post(path: string, ...entries: RouteEntry[]): this;
+  post(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  post(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('post', path, entries);
   }
 
-  put(path: string, ...entries: RouteEntry[]): this {
+  put(path: string, ...entries: RouteEntry[]): this;
+  put(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  put(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('put', path, entries);
   }
 
-  patch(path: string, ...entries: RouteEntry[]): this {
+  patch(path: string, ...entries: RouteEntry[]): this;
+  patch(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  patch(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('patch', path, entries);
   }
 
-  delete(path: string, ...entries: RouteEntry[]): this {
+  delete(path: string, ...entries: RouteEntry[]): this;
+  delete(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  delete(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('delete', path, entries);
   }
 
-  query(path: string, ...entries: RouteEntry[]): this {
+  query(path: string, ...entries: RouteEntry[]): this;
+  query(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  query(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('query', path, entries);
   }
 
-  head(path: string, ...entries: RouteEntry[]): this {
+  head(path: string, ...entries: RouteEntry[]): this;
+  head(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  head(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('head', path, entries);
   }
 
@@ -302,7 +338,9 @@ export class Application {
    * There is intentionally no `app.options()` verb method — it would collide
    * with the `app.options` configuration property.
    */
-  all(path: string, ...entries: RouteEntry[]): this {
+  all(path: string, ...entries: RouteEntry[]): this;
+  all(path: string, contract: InlineRouteContract, ...entries: RouteEntry[]): this;
+  all(path: string, ...entries: (RouteEntry | InlineRouteContract)[]): this {
     return this._verb('all', path, entries);
   }
 
@@ -405,6 +443,18 @@ export class Application {
    * `callback()` so extension-registered middleware and the application's own
    * router are included.
    */
+  compile(): CompiledApp {
+    if ((this._flags & FLAG_READY) === 0 && this.router) {
+      throw new NextRushError(
+        'compile() called before ready(); router unmounted — call await app.ready(), listen(), serve(), or createHandler().',
+        {
+          code: 'APP_NOT_READY',
+        }
+      );
+    }
+    return (this._compiledApp ??= compileApp(this as unknown as CompilableApplication));
+  }
+
   callback(): (ctx: Context) => Promise<void> {
     const prev = this._runnerManagedErrors;
     this._runnerManagedErrors = false;

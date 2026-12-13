@@ -1,0 +1,206 @@
+import {
+  DISPATCH_SETTLED_SYNC,
+  RESOLVED_PROMISE,
+  STAGE_KIND,
+  StageKind,
+  type Context,
+  type DispatchMarkerCarrier,
+  type Middleware,
+  type RouteHandler,
+  type StageIR,
+  type StageKindValue,
+} from '@nextrush/types';
+import { composePipeline } from '../middleware';
+import { rejectSyncError } from '../middleware-fastpaths';
+
+const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
+
+export function tagStage<T extends Middleware | RouteHandler>(fn: T, kind: StageKindValue): T {
+  (fn as unknown as Record<symbol, StageKindValue>)[STAGE_KIND] = kind;
+  return fn;
+}
+
+export function classifyStageKind(fn: Middleware | RouteHandler): StageKindValue {
+  const tagged = (fn as unknown as Record<symbol, unknown>)[STAGE_KIND];
+  if (
+    typeof tagged === 'number' &&
+    tagged >= StageKind.ONION &&
+    tagged <= StageKind.FILTER
+  ) {
+    return tagged as StageKindValue;
+  }
+  return StageKind.ONION;
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === 'function'
+  );
+}
+
+function settleReturnedValue(ctx: Context, value: unknown): Promise<void> | undefined {
+  if (value === undefined || value === null || ctx.responded) return undefined;
+  if (value instanceof Response) {
+    const adopt = (ctx as unknown as { _adoptWebResponse?: (res: Response) => boolean })
+      ._adoptWebResponse;
+    if (adopt?.call(ctx, value)) return undefined;
+    ctx.status = value.status;
+    value.headers.forEach((v, k) => ctx.set(k, v));
+    if (value.body === null) {
+      ctx.send(null);
+      return undefined;
+    }
+    return value.arrayBuffer().then((buf) => {
+      ctx.send(new Uint8Array(buf));
+    });
+  }
+  if (typeof value === 'string') {
+    ctx.send(value);
+    return undefined;
+  }
+  if (typeof value === 'object') {
+    ctx.json(value);
+    return undefined;
+  }
+  ctx.send(String(value));
+  return undefined;
+}
+
+function markSync(ctx: Context): Promise<void> {
+  (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+  return RESOLVED_PROMISE;
+}
+
+function invokeHandlerStage(ctx: Context, handler: RouteHandler, shouldMarkSync: boolean): Promise<void> {
+  try {
+    const result = handler(ctx, NOOP_NEXT) as unknown;
+    if (result === undefined || result === RESOLVED_PROMISE) {
+      return shouldMarkSync ? markSync(ctx) : RESOLVED_PROMISE;
+    }
+    if (isThenable(result)) {
+      return Promise.resolve(result).then((val) => {
+        settleReturnedValue(ctx, val);
+      });
+    }
+    settleReturnedValue(ctx, result);
+    return shouldMarkSync ? markSync(ctx) : RESOLVED_PROMISE;
+  } catch (err: unknown) {
+    return rejectSyncError(err);
+  }
+}
+
+function resumeDirectStages(
+  stages: readonly StageIR[],
+  startIdx: number,
+  ctx: Context
+): Promise<void> {
+  const len = stages.length;
+  for (let i = startIdx; i < len; i++) {
+    const stage = stages[i]!;
+    if (ctx.responded && stage.kind !== StageKind.AFTER) {
+      return RESOLVED_PROMISE;
+    }
+    if (stage.kind === StageKind.HANDLER) {
+      const res = invokeHandlerStage(ctx, stage.fn as RouteHandler, false);
+      if (i === len - 1) return res;
+      if (res !== RESOLVED_PROMISE) {
+        return res.then(() => resumeDirectStages(stages, i + 1, ctx));
+      }
+      continue;
+    }
+    let out: unknown;
+    try {
+      out = (stage.fn as Middleware)(ctx, NOOP_NEXT);
+    } catch (err: unknown) {
+      return rejectSyncError(err);
+    }
+    if (out !== undefined && out !== RESOLVED_PROMISE && isThenable(out)) {
+      return Promise.resolve(out).then(() => resumeDirectStages(stages, i + 1, ctx));
+    }
+  }
+  return RESOLVED_PROMISE;
+}
+
+function runDirectStages(stages: readonly StageIR[], ctx: Context): Promise<void> {
+  const len = stages.length;
+  for (let i = 0; i < len; i++) {
+    const stage = stages[i]!;
+    if (ctx.responded && stage.kind !== StageKind.AFTER) {
+      return markSync(ctx);
+    }
+    if (stage.kind === StageKind.HANDLER) {
+      if (i === len - 1) {
+        return invokeHandlerStage(ctx, stage.fn as RouteHandler, true);
+      }
+      const res = invokeHandlerStage(ctx, stage.fn as RouteHandler, false);
+      if (res !== RESOLVED_PROMISE) {
+        return res.then(() => resumeDirectStages(stages, i + 1, ctx));
+      }
+      continue;
+    }
+    let out: unknown;
+    try {
+      out = (stage.fn as Middleware)(ctx, NOOP_NEXT);
+    } catch (err: unknown) {
+      return rejectSyncError(err);
+    }
+    if (out !== undefined && out !== RESOLVED_PROMISE && isThenable(out)) {
+      return Promise.resolve(out).then(() => resumeDirectStages(stages, i + 1, ctx));
+    }
+  }
+  return markSync(ctx);
+}
+
+export interface CompileStageOptions {
+  readonly warnDoubleResponse: boolean;
+  readonly isBodyless?: boolean;
+}
+
+export function compileStageExecutor(
+  stages: readonly StageIR[],
+  options: CompileStageOptions
+): (ctx: Context) => Promise<void> {
+  const active: StageIR[] =
+    options.isBodyless === true
+      ? stages.filter((s) => s.skipOnBodyless !== true)
+      : stages.slice();
+
+  const len = active.length;
+  if (len === 0) {
+    return (ctx: Context): Promise<void> => markSync(ctx);
+  }
+
+  if (len === 1 && active[0]!.kind === StageKind.HANDLER) {
+    const handler = active[0]!.fn as RouteHandler;
+    return (ctx: Context): Promise<void> => invokeHandlerStage(ctx, handler, true);
+  }
+
+  let hasOnion = false;
+  for (let i = 0; i < len; i++) {
+    if (active[i]!.kind === StageKind.ONION) {
+      hasOnion = true;
+      break;
+    }
+  }
+
+  if (!hasOnion) {
+    return (ctx: Context): Promise<void> => runDirectStages(active, ctx);
+  }
+
+  const fns: Middleware[] = new Array<Middleware>(len);
+  for (let i = 0; i < len; i++) {
+    const stage = active[i]!;
+    if (stage.kind === StageKind.HANDLER) {
+      const handler = stage.fn as RouteHandler;
+      fns[i] = (ctx: Context): Promise<void> => invokeHandlerStage(ctx, handler, false);
+    } else {
+      fns[i] = stage.fn as Middleware;
+    }
+  }
+
+  const terminalLast = active[len - 1]!.kind === StageKind.HANDLER;
+  const composed = composePipeline(fns, options.warnDoubleResponse, terminalLast);
+  return (ctx: Context): Promise<void> => composed(ctx);
+}

@@ -117,6 +117,7 @@ describe('Public API surface (runtime exports)', () => {
       'computeErrorFingerprint',
       'count',
       'createHdrHistogram',
+      'applyTelemetryIRPass',
       'createMetricsHandler',
       'createNoopTracer',
       'createRedactor',

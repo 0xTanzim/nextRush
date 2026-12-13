@@ -15,6 +15,9 @@ export function sealRouterMiddleware(
   const walk = (node: TrieNode): void => {
     for (const [, entry] of node.handlers) sealEntry(entry);
     for (const [, child] of node.children) walk(child);
+    if (node.constrainedParamChildren) {
+      for (const child of node.constrainedParamChildren) walk(child);
+    }
     if (node.paramChild) walk(node.paramChild);
     if (node.wildcardChild) walk(node.wildcardChild);
   };
