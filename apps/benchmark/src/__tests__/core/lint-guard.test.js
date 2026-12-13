@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -22,8 +23,7 @@ test('the package passes its own lint configuration', () => {
 });
 
 test('the guard fails on a planted unused import and an undefined name', () => {
-  const dir = join(ROOT_DIR, 'src', '.lint-planted');
-  mkdirSync(dir, { recursive: true });
+  const dir = mkdtempSync(join(tmpdir(), 'nextrush-lint-guard-'));
   const file = join(dir, 'planted.js');
   try {
     writeFileSync(file, "import { join } from 'node:path';\nexport const value = missingName;\n");
