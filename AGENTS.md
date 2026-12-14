@@ -48,7 +48,11 @@ Rules:
 
 Git: commit coherent, verified logical groups (code + tests + docs together; separate unrelated fixes, behavior changes, and dependency changes). Stage explicit paths or `git add -p`; never `git add -A`. Review `git status` and `git diff --staged` first. Commit each verified optimization iteration separately with measured deltas in the message. Explicit permission is required to push, force-push, rebase shared history, amend published commits, or rewrite history. Never use destructive cleanup (`reset --hard`, `clean -fd`, mass deletion, stash) to make the tree look clean.
 
-Hooks: `.husky/pre-push` runs `scripts/prepush-gate.sh` (streams output; failure step is visible). Tiers: `NEXTRUSH_GATE_TIER=fast git push` runs verify + package exports only — use for intermediate pushes on long branches, full tier before merging. Docs/changeset-only pushes skip the heavy gate by design.
+**Local-First & No Premature Push (Mandatory):**
+- **Complete 99% of debugging, deep security/CodeQL self-auditing, independent local Red Team verification, and full tests locally** until zero known issues remain—never push half-verified code upstream to let remote CI or review bots find your bugs.
+- **Zero upstream actions without explicit approval:** Do NOT run `git push` or push intermediate branches solely for remote checks; only push when the local tree is completely clean, verified green, and explicitly approved by the user.
+
+Hooks: `.husky/pre-push` runs `scripts/prepush-gate.sh` (streams output; failure step is visible). Tiers: `NEXTRUSH_GATE_TIER=fast git push` runs verify + package exports only — full tier is required before merging (explicit push permission still applies). Docs/changeset-only pushes skip the heavy gate by design.
 </repo_workflow>
 
 <architecture_boundaries>

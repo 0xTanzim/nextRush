@@ -2,6 +2,10 @@ name: NextRush CodeQL Config
 
 paths-ignore:
   - '**/__tests__/**'
+  - '**/__fixtures__/**'
   - '**/*.test.*'
   - '**/*.spec.*'
+  - '**/dist/**'
+  - '**/.next/**'
+  - 'apps/website/out/**'
   - 'apps/benchmark/**'
