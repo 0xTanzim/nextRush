@@ -919,3 +919,45 @@ When a route declares `RouteMetadata.acceptQuery`, `allowedMethods()` SHALL emit
 - **GIVEN** a router with `GET /users/:id` and a mounted sub-router at `/v1` with `QUERY /invoices/search`
 - **WHEN** requests match `/users/42`, `/v1/invoices/search`, and an unknown `/wp-login.php`
 - **THEN** the router SHALL supply distinct non-zero `routeId`s with `'/users/:id'` and `'/v1/invoices/search'` for the matched routes and `routeId = 0` (`UNMATCHED`) for `/wp-login.php` with zero per-request string allocation
+
+### Requirement: Allocation-free dense route identifier matching with non-decoding dot-segment safety
+
+A compiled router matcher SHALL expose an allocation-free identifier match operation taking an HTTP method, a pre-stripped query-free path, and a context. It MUST bind params onto `ctx.params`, return a dense route ID (`>= 2`), `-1` on miss, `-2` on dot-segment rejection, or `-3` on sentinel/overflow fallback, and MUST NOT percent-decode the path before dot-segment inspection.
+
+#### Scenario: Case-insensitive parametric route with encoded slash and repeated slashes binds original casing without path re-segmentation
+- **GIVEN** a case-insensitive, non-strict compiled matcher with route `GET /tenants/:tenantId/files/:name`
+- **WHEN** an incoming request arrives with query-free path `//Tenants/AcmeCorp/Files/report%2F2026.pdf/`
+- **THEN** the identifier match returns the route's dense identifier (`>= 2`), updates `ctx.path` to `/tenants/acmecorp/files/report%2f2026.pdf`, preserves `ctx.originalPath` as `//Tenants/AcmeCorp/Files/report%2F2026.pdf/`, and binds `ctx.params.tenantId === 'AcmeCorp'` and `ctx.params.name === 'report/2026.pdf'` without splitting `%2F` into an extra segment
+
+#### Scenario: Encoded dot-segment traversal is rejected with `-2` before route matching on raw-target runtimes
+- **GIVEN** a compiled matcher with `GET /admin/secret` and `GET /files/*` registered
+- **WHEN** an attacker sends a request whose raw query-free path is `/files/%2e%2e/admin/secret` or `/files/../admin/secret`
+- **THEN** the identifier match returns `-2` without decoding the path prior to dot-segment inspection, binds no route handler, and causes dispatch to terminate the chain immediately with `400 Bad Request` so `/admin/secret` is never invoked
+
+#### Scenario: Clean canonical static or parametric path avoids redundant path mutation
+- **GIVEN** a compiled matcher with `GET /users/:id` and a request arriving with clean canonical path `/users/42`
+- **WHEN** the identifier match executes
+- **THEN** it returns the dense route identifier (`>= 2`), leaves `ctx.path` strictly equal to `/users/42`, and binds `ctx.params.id === '42'` without allocating an intermediate route-match wrapper object
+
+### Requirement: Dense route identifier sentinel safety and overflow fallback
+
+Dense route identifier lookup tables MUST reserve sentinel identifiers `0` (unmatched) and `1` (overflow beyond the dense identifier cap) as permanently unindexed slots. Whenever a matched route carries either sentinel identifier, the identifier-based match operation SHALL return `-3` rather than returning the raw sentinel integer, forcing the caller onto the safe route-object fallback so no overflow route can overwrite or alias another route's execution slot.
+
+#### Scenario: Overflow routes beyond the dense identifier cap never collide in dense dispatch slots
+- **GIVEN** an application whose registered routes exceed the dense route identifier ceiling (`> 65,533` routes), causing routes `65,534` (`GET /overflow/alpha`) and `65,535` (`GET /overflow/beta`) to receive the overflow sentinel identifier `1`
+- **WHEN** requests arrive for both `GET /overflow/alpha` and `GET /overflow/beta`
+- **THEN** the identifier match returns `-3` for both requests (never `1`), the dense slot array leaves indices `0` and `1` unassigned, and the fallback dispatches `/overflow/alpha` exclusively to alpha's handler and `/overflow/beta` exclusively to beta's handler
+
+#### Scenario: Unmatched sentinel identifier never resolves to a handler slot
+- **GIVEN** a route entry carrying the unmatched sentinel identifier `0`
+- **WHEN** identifier-based matching encounters that entry
+- **THEN** it returns `-3` rather than `0`, preventing any accidental dispatch against slot `0`
+
+### Requirement: Static route key export preserves exact router canonicalization and alias semantics
+
+A compiled router matcher SHALL expose an iteration surface for its registered static route keys and a flag indicating whether any registered static route requires canonicalization safety checks, so compiled dispatch tables inherit the router's exact `caseSensitive`, `strict`, `autoHead`, and percent-encoded URI alias rules without re-implementing canonicalization logic.
+
+#### Scenario: Static key export reflects case-folding, trailing-slash, auto-HEAD, and URI-alias registration options identically
+- **GIVEN** a router configured with `caseSensitive: false`, `strict: false`, and `autoHead: true` registering `GET /caf%C3%A9/menu` and `GET /Health`
+- **WHEN** a compiled dispatch plan populates its static lookup tables from the matcher's static key export and serves `HEAD /health`, `GET /health/`, and `GET /caf%C3%A9/menu`
+- **THEN** every request resolves to the exact same route identifier and observable response as the router's canonical matcher, with zero duplicated canonicalization rules in core

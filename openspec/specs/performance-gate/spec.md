@@ -894,3 +894,26 @@ The maintained `apps/benchmark/` workspace SHALL remove dead v3 servers, RFC-035
 
 - **WHEN** `pnpm --filter nextrush-benchmark test`, `dev-check` (`--rt node` and `--rt bun`), `validate-parity`, `check-regression`, and active `bench:alloc*` scripts run after cleanup
 - **THEN** every suite passes with zero dependency on deleted v3, `express-bridge`, `cookie-stub-alloc`, or stale `README.md` files
+
+### Requirement: Phase 0 single-engine readiness gate blocks adapter cutover until compiled dispatch beats or matches legacy on Node and Bun
+
+Before Phase 1 adapter cutover may begin, Phase 0 MUST pass parity validation and an interleaved ABAB `VERDICT_ELIGIBLE` X-Ray gate (`clientCpuPct < 70%`) against legacy dispatch across `hello-world`, `post-json`, and `realistic-api` on both Node.js (V8) and Bun (JSC), plus `>= 3`-repeat `--expose-gc` in-process allocation medians. Unbenchmarked runtimes (Deno, `workerd`) MUST be labeled `UNMEASURED` for throughput and verified via conformance.
+
+#### Scenario: Interleaved ABAB X-Ray gate passes on Node and Bun with verified response parity and non-saturated client
+- **GIVEN** built `dist/` artifacts for both legacy dispatch and the Phase 0 `CompiledDispatchPlan` + Phase 0c runtime optimizations
+- **WHEN** `validate-parity.js` runs followed by interleaved ABAB `xray.mjs` (`15s` warmup, `30s` steady, `server=3,7 client=1,2`) on `hello-world`, `post-json`, and `realistic-api` for both Node and Bun, plus the 3-repeat `--expose-gc` in-process allocation check
+- **THEN** parity is byte-identical on all 3 scenarios, every run records `VERDICT_ELIGIBLE` (`clientCpuPct < 70%`), `insn/req <= legacy` and `serverCPU <= legacy` on all 6 runtime×scenario cells with no `p99` regression, and the 3-repeat GC-bracketed allocation median is `<= legacy`
+
+#### Scenario: Client CPU saturation or single-cell regression blocks Phase 1 cutover
+- **GIVEN** an interleaved ABAB X-Ray run where either the load generator reaches `clientCpuPct >= 70%` (saturated client) OR any of the 6 Node/Bun workload cells shows `insn/req > legacy` or `serverCPU > legacy` beyond noise
+- **WHEN** the Phase 0 readiness gate is evaluated
+- **THEN** the gate fails closed, Phase 1 adapter cutover is blocked, and the offending sub-phase or candidate (such as a sync built-in tagging tournament candidate) is investigated or reverted before re-running
+
+### Requirement: All-consumer bundle-size budgets and hot-path fences gate `@nextrush/types` and core changes
+
+Any addition to `@nextrush/types` (including compiled dispatch slot contracts), `@nextrush/router`, `@nextrush/core`, or `@nextrush/runtime` MUST pass `pnpm validate:bundle-size` across all four declared bundle targets (`router-leaf`, `di-leaf`, `edge-core-router`, `node-root`) and `pnpm validate:hot-path-fences` before Phase 0 completion, ensuring zero accidental runtime code leaks into leaf bundles (`di-leaf`, `router-leaf`) and zero forbidden AX markers enter production roots.
+
+#### Scenario: Adding compiled slot contracts to `@nextrush/types` keeps all four bundle targets within budget and `di-leaf` unbloated
+- **GIVEN** the Phase 0 compiled slot interfaces added to `@nextrush/types` and compiled dispatch plan code added to `@nextrush/core` and `@nextrush/router`
+- **WHEN** `pnpm build && pnpm validate:bundle-size && pnpm validate:hot-path-fences` executes
+- **THEN** all four targets (`router-leaf`, `di-leaf`, `edge-core-router`, `node-root`) pass both minified and gzip limits with zero leaked AX markers, `di-leaf` experiences `0` bytes of runtime growth, and all hot-path fence checks pass

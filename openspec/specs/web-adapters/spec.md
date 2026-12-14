@@ -878,3 +878,55 @@ In `@nextrush/adapter-edge`, `EdgeContext.prototype.waitUntil` and the handler f
 - **GIVEN** a malformed request URL or hostile header values
 - **WHEN** the route handler runs
 - **THEN** the adapter SHALL answer with a defined error response rather than throwing an unhandled exception or leaving the request unanswered
+
+### Requirement: Bun native lowered routes execute boot-resolved compiled slots with single-promise async settlement
+
+Bun native lowered routes MUST resolve each route's compiled execution slot once at boot while preserving single-stage handler return-value settlement without double-settlement. Asynchronous lowered routes SHALL settle via a single-promise deadline race that cancels armed deadlines on completion, aborts `ctx.signal` with `504` on timeout, suppresses late rejections after timeout without `unhandledRejection`, and preserves responses committed before timeout.
+
+#### Scenario: Async lowered route timing out aborts `ctx.signal`, responds `504`, and suppresses a subsequent late rejection
+- **GIVEN** a Bun server with a lowered async `POST /slow` route and a configured `50ms` request timeout where the handler waits `100ms` and then rejects with `new Error('late downstream failure')`
+- **WHEN** a client sends `POST /slow` with a JSON body
+- **THEN** the client receives `504` after the timeout elapses, `ctx.signal.aborted` becomes `true`, the late rejection at `100ms` produces zero `unhandledRejection` events, and no second response is attempted
+
+#### Scenario: Single-stage lowered handler returning a plain object settles once without double-settlement
+- **GIVEN** a Bun server with a lowered route `POST /echo` implemented as a single-stage async handler returning `{ echoed: body }` directly (without calling `ctx.json()`)
+- **WHEN** a client sends `POST /echo` with `{"hello":"world"}`
+- **THEN** the response has status `200`, `Content-Type: application/json`, and body `{"echoed":{"hello":"world"}}`, settled exactly once with zero double-response warnings or duplicate writes
+
+#### Scenario: Response committed immediately before deadline expiration survives cleanly
+- **GIVEN** a Bun server with a lowered async route that commits `ctx.json({ saved: true })` right before the configured timeout elapses and continues brief post-commit cleanup
+- **WHEN** the deadline timer callback fires after the response is already marked responded
+- **THEN** the client receives `200 {"saved":true}` (never overwritten with `504`) and the deadline entry is cleanly released
+
+### Requirement: Lazy request headers proxy preserves ECMAScript object, freeze, mutation, and cross-runtime parity
+
+On runtimes supporting lazy header materialization, `ctx.headers` SHALL avoid eager full-record allocation on single-key reads while matching a null-prototype plain record under enumeration, `Object.freeze`, `Object.seal`, pre-materialization mutations, `Object.getOwnPropertySymbols` (`[]`), `set-cookie` shape, duplicate folding, and invalid names. Runtimes lacking `Headers.prototype.toJSON` (Deno) SHALL match via `forEach`.
+
+#### Scenario: `Object.freeze(ctx.headers)` followed by spread, key enumeration, and symbol inspection succeeds without throwing
+- **GIVEN** a request arriving on Bun with headers `x-trace: abc`, duplicate `x-tag: one` and `x-tag: two`, and two `set-cookie` headers (`a=1`, `b=2`)
+- **WHEN** a middleware calls `Object.freeze(ctx.headers)` before any prior enumeration, then evaluates `Object.isFrozen(ctx.headers)`, `{ ...ctx.headers }`, `Object.keys(ctx.headers)`, `ctx.headers['x-trace']`, and `Object.getOwnPropertySymbols(ctx.headers)`
+- **THEN** no `TypeError` is thrown, `Object.isFrozen(ctx.headers)` is `true`, `ctx.headers['x-trace'] === 'abc'`, `ctx.headers['x-tag'] === 'one, two'`, `ctx.headers['set-cookie']` equals `['a=1', 'b=2']`, and `Object.getOwnPropertySymbols(ctx.headers)` is `[]`
+
+#### Scenario: Pre-materialization `Object.defineProperty`, assignment, and deletion survive subsequent enumeration
+- **GIVEN** a request arriving on Bun with `authorization: Bearer raw` and `x-remove: yes` where `ctx.headers` has not yet been enumerated
+- **WHEN** a security middleware executes `Object.defineProperty(ctx.headers, 'authorization', { value: 'REDACTED', enumerable: true, configurable: true })`, deletes `ctx.headers['x-remove']`, and a downstream handler spreads `{ ...ctx.headers }`
+- **THEN** the spread record contains `authorization: 'REDACTED'`, omits `x-remove`, and preserves all other untouched request headers identically
+
+#### Scenario: Invalid RFC header name lookup and single vs multi `set-cookie` behave safely across Bun and Deno
+- **GIVEN** requests with zero, one (`sid=1`), and two (`sid=1`, `pref=dark`) `set-cookie` headers across Bun and Deno
+- **WHEN** a handler probes `ctx.headers['bad header\r\n']`, `'bad header\r\n' in ctx.headers`, `ctx.headers['X-Mixed-Case']`, and `ctx.headers['set-cookie']`
+- **THEN** invalid header names return `undefined` / `false` without throwing, non-lowercase lookups return `undefined` / `false`, single `set-cookie` returns `'sid=1'`, two `set-cookie` values return `['sid=1', 'pref=dark']`, and Deno's conformance suite passes identically on its `forEach` path
+
+### Requirement: Clean 1–2 parameter ASCII queries use a fast path with zero-drift anomaly bailout
+
+Web request query parsing SHALL fast-path clean 1-parameter and 2-parameter ASCII query strings into a null-prototype fast-property result. On ANY anomaly — duplicate keys, denied prototype keys (`__proto__`, `constructor`, `prototype`), empty keys, a third non-empty parameter, or `%`/`+` decoding — the parser MUST bail out cleanly to the full query parser with byte-identical output, zero prototype pollution, and zero wasted partial allocations.
+
+#### Scenario: Clean 2-parameter ASCII query produces fast null-prototype record while duplicate and encoded queries bail out identically
+- **GIVEN** incoming Web requests with `?page=2&limit=25`, `?tag=a&tag=b`, and `?q=hello+world%21&page=1`
+- **WHEN** each request accesses `ctx.query`
+- **THEN** `?page=2&limit=25` returns `{ page: '2', limit: '25' }` with `Object.prototype` excluded from its prototype chain; `?tag=a&tag=b` returns `{ tag: ['a', 'b'] }`; and `?q=hello+world%21&page=1` returns `{ q: 'hello world!', page: '1' }`, matching the reference query parser identically
+
+#### Scenario: Hostile prototype-pollution query keys trigger bailout without mutating `Object.prototype`
+- **GIVEN** an attacker sends `/?__proto__=polluted&constructor=evil` and `/?a=1&prototype=bad`
+- **WHEN** `ctx.query` is read on Web adapters
+- **THEN** the fast path bails out to the full parser before allocating, `Object.prototype` remains completely unpolluted (`({}).polluted === undefined`), and the returned record matches the full query parser's exact denied-key policy
