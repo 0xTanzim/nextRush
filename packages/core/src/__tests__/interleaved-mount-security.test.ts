@@ -508,5 +508,203 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
       expect(allowedCompiled.status).toBe(204);
       expect(explicitHeadCalls).toBe(1);
     }
+
+    {
+      let adminPanelCalls = 0;
+      const preMountedMain = createBakedMountRouter(true);
+      const preSub = createBakedMountRouter(true);
+      preSub.get('/ping', (ctx) => ctx.json({ pre: true }));
+      preMountedMain.mount('/pre', preSub);
+
+      const pubSub = createBakedMountRouter(true);
+      pubSub.get('/open', (ctx) => ctx.json({ public: true }));
+
+      const adminSub = createBakedMountRouter(true);
+      adminSub.get('/panel', (ctx) => {
+        adminPanelCalls++;
+        ctx.json({ secret: true });
+      });
+
+      const app = createApp({ router: preMountedMain as never });
+      app.route('/public', pubSub);
+      app.use(async (ctx, next) => {
+        if (ctx.get('authorization') === 'Bearer secret') {
+          await next();
+          return;
+        }
+        ctx.status = 401;
+        ctx.json({ error: 'unauthorized' });
+      });
+      app.route('/admin', adminSub);
+      await app.ready();
+
+      expect((await app.fetch(new Request('http://localhost/public/open'))).status).toBe(200);
+      expect((await app.fetch(new Request('http://localhost/admin/panel'))).status).toBe(401);
+      expect(adminPanelCalls).toBe(0);
+
+      const compiled = app.compile();
+      const deniedCompiled = makeCtx('/admin/panel');
+      await compiled.dispatch!(deniedCompiled);
+      expect(deniedCompiled.status).toBe(401);
+      expect(adminPanelCalls).toBe(0);
+
+      const allowedCompiled = makeCtx('/admin/panel', { authorization: 'Bearer secret' });
+      await compiled.dispatch!(allowedCompiled);
+      expect(allowedCompiled.status).toBe(200);
+      expect(adminPanelCalls).toBe(1);
+    }
+
+    {
+      let guardedPubCalls = 0;
+      type MutableCompiledEntry = {
+        id: number;
+        method: HttpMethod;
+        pattern: string;
+        mountPrefix?: string;
+        handler: RouteHandler;
+        autoHead: boolean;
+      };
+      const entries: MutableCompiledEntry[] = [];
+      let nextId = 2;
+      const inPlaceRouter = {
+        mount(prefix: string, sub: { _subRoutes?: MutableCompiledEntry[] }) {
+          const pfx = prefix.endsWith('/') && prefix.length > 1 ? prefix.slice(0, -1) : prefix;
+          for (const subRoute of sub._subRoutes ?? []) {
+            const fullPattern = `${pfx}${subRoute.pattern === '/' ? '' : subRoute.pattern}`;
+            const existing = entries.find(
+              (e) => e.method === subRoute.method && e.pattern === fullPattern
+            );
+            if (existing !== undefined) {
+              existing.handler = subRoute.handler;
+              existing.autoHead = subRoute.autoHead;
+              existing.mountPrefix = pfx;
+            } else {
+              entries.push({
+                id: nextId++,
+                method: subRoute.method,
+                pattern: fullPattern,
+                mountPrefix: pfx,
+                handler: subRoute.handler,
+                autoHead: subRoute.autoHead,
+              });
+            }
+          }
+        },
+        compileRoutes: (): CompiledRouteIR[] =>
+          entries.map((r) => ({
+            id: r.id,
+            method: r.method,
+            pattern: r.pattern,
+            ...(r.mountPrefix !== undefined ? { mountPrefix: r.mountPrefix } : {}),
+            staticSegments: [],
+            params: [],
+            isWildcard: false,
+            allowHeader: r.method,
+            caps: 0,
+            executionTier: 'tier1-direct',
+            stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: r.handler as Middleware }],
+            handler: r.handler,
+            autoHead: r.autoHead,
+          })),
+        compileMatcher: (compiled: readonly CompiledRouteIR[]): CompiledMatcher => ({
+          match(method: HttpMethod, path: string) {
+            const hit = compiled.find((r) => r.method === method && r.pattern === path);
+            return hit !== undefined ? { route: hit, params: {} } : null;
+          },
+          findAllowed: () => ({ allowed: [], allowHeader: '' }),
+        }),
+        routes: () => async (ctx: Context, next: () => Promise<void>) => {
+          const hit = entries.find((r) => r.method === ctx.method && r.pattern === ctx.path);
+          if (hit === undefined) {
+            await next();
+            return;
+          }
+          await hit.handler(ctx, () => Promise.resolve());
+        },
+      };
+
+      const emptyPublic = { _subRoutes: [], compileRoutes: () => [], routes: () => async (_c: Context, n: () => Promise<void>) => n() };
+      const guardedPublic = {
+        _subRoutes: [
+          {
+            id: 0,
+            method: 'GET' as HttpMethod,
+            pattern: '/secret',
+            handler: (ctx: Context) => {
+              guardedPubCalls++;
+              ctx.status = 200;
+              ctx.json({ secret: 'pub-guarded' });
+            },
+            autoHead: false,
+          },
+        ],
+        compileRoutes: () => [],
+        routes: () => async (_c: Context, n: () => Promise<void>) => n(),
+      };
+      const headV1First = {
+        _subRoutes: [
+          {
+            id: 0,
+            method: 'HEAD' as HttpMethod,
+            pattern: '/item',
+            handler: (ctx: Context) => {
+              ctx.status = 200;
+            },
+            autoHead: true,
+          },
+        ],
+        compileRoutes: () => [],
+        routes: () => async (_c: Context, n: () => Promise<void>) => n(),
+      };
+      const headV1Second = {
+        _subRoutes: [
+          {
+            id: 0,
+            method: 'HEAD' as HttpMethod,
+            pattern: '/item',
+            handler: (ctx: Context) => {
+              guardedPubCalls++;
+              ctx.status = 204;
+            },
+            autoHead: false,
+          },
+        ],
+        compileRoutes: () => [],
+        routes: () => async (_c: Context, n: () => Promise<void>) => n(),
+      };
+
+      const app = createApp({ router: inPlaceRouter as never });
+      app.route('/public', emptyPublic as never);
+      app.route('/v1', headV1First as never);
+      app.use(async (ctx, next) => {
+        if (ctx.get('authorization') === 'Bearer ok') {
+          await next();
+          return;
+        }
+        ctx.status = 401;
+        ctx.json({ error: 'unauthorized' });
+      });
+      app.route('/public', guardedPublic as never);
+      app.route('/v1', headV1Second as never);
+      await app.ready();
+
+      const compiled = app.compile();
+      const deniedEmptyPrefix = makeCtx('/public/secret');
+      await compiled.dispatch!(deniedEmptyPrefix);
+      expect(deniedEmptyPrefix.status).toBe(401);
+      expect(guardedPubCalls).toBe(0);
+
+      const deniedInPlaceHead = makeCtx('/v1/item');
+      (deniedInPlaceHead as { method: HttpMethod }).method = 'HEAD';
+      await compiled.dispatch!(deniedInPlaceHead);
+      expect(deniedInPlaceHead.status).toBe(401);
+      expect(guardedPubCalls).toBe(0);
+
+      const allowedHead = makeCtx('/v1/item', { authorization: 'Bearer ok' });
+      (allowedHead as { method: HttpMethod }).method = 'HEAD';
+      await compiled.dispatch!(allowedHead);
+      expect(allowedHead.status).toBe(204);
+      expect(guardedPubCalls).toBe(1);
+    }
   });
 });

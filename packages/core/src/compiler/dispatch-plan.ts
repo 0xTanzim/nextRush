@@ -332,8 +332,8 @@ export function buildCompiledDispatchPlan(
       appendStagesWithAfter(fns, seg.preStages, downstreamAfter);
       const assignment = seg.assignment;
       fns.push((ctx: Context, next?: () => Promise<void>): Promise<void> => {
-        if (downstreamAfter && ctx.responded) {
-          return next !== undefined ? next() : RESOLVED_PROMISE;
+        if (ctx.responded) {
+          return downstreamAfter && next !== undefined ? next() : RESOLVED_PROMISE;
         }
         const method = ctx.method;
         const path = ctx.path;

@@ -18,6 +18,7 @@ import { compileApp, type CompilableApplication } from './compiler/compile-app';
 import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
   getOrCreateFetchRunner,
+  matchesFoldedMountPrefix,
   runApplicationBoot,
   runApplicationShutdown,
   type ApplicationBootTarget,
@@ -121,6 +122,7 @@ export class Application {
     readonly index: number;
     readonly prefixes: readonly string[];
     readonly patterns?: readonly string[];
+    readonly ordinals?: readonly number[];
   }[] = [];
   /** @internal */
   _mountGuardMiddlewareS: Middleware[] = [];
@@ -284,39 +286,65 @@ export class Application {
       typeof this.router.mount === 'function' &&
       typeof (router as unknown as { compileRoutes?: unknown }).compileRoutes === 'function'
     ) {
+      const beforeRoutes =
+        typeof this.router.compileRoutes === 'function' ? this.router.compileRoutes() : undefined;
       const beforeRouteByKey =
-        typeof this.router.compileRoutes === 'function'
-          ? new Map(this.router.compileRoutes().map((r) => [`${r.method} ${r.pattern}`, r]))
+        beforeRoutes !== undefined
+          ? new Map(
+              beforeRoutes.map((r) => [
+                `${r.method} ${r.pattern}`,
+                {
+                  mountOrdinal: r.mountOrdinal,
+                  mountPrefix: r.mountPrefix,
+                  autoHead: r.autoHead,
+                  handler: r.handler,
+                },
+              ])
+            )
           : undefined;
       const specIndex = this.middlewareStack.length;
       const specPrefixes = (Array.isArray(path) ? path : [path]).map((p) =>
         normalizeMountPrefix(p as string)
       );
       this.router.mount(path, router as unknown as Router);
-      if (beforeRouteByKey !== undefined && typeof this.router.compileRoutes === 'function') {
-        const patterns = this.router
-          .compileRoutes()
-          .filter((r) => {
-            const prev = beforeRouteByKey.get(`${r.method} ${r.pattern}`);
-            if (prev === undefined) return true;
-            return (
-              prev.mountOrdinal !== r.mountOrdinal ||
-              prev.mountPrefix !== r.mountPrefix ||
-              prev.autoHead !== r.autoHead ||
-              prev.handler !== r.handler
-            );
-          })
-          .map((r) => `${r.method} ${r.pattern}`);
-        this._mountGuardSpecs.push({ index: specIndex, prefixes: specPrefixes, patterns });
+      if (beforeRoutes !== undefined && beforeRouteByKey !== undefined && typeof this.router.compileRoutes === 'function') {
+        const patterns: string[] = [];
+        const ordinalSet = new Set<number>();
+        for (const r of this.router.compileRoutes()) {
+          const prev = beforeRouteByKey.get(`${r.method} ${r.pattern}`);
+          if (
+            prev !== undefined &&
+            prev.mountOrdinal === r.mountOrdinal &&
+            prev.mountPrefix === r.mountPrefix &&
+            prev.autoHead === r.autoHead &&
+            prev.handler === r.handler
+          ) {
+            continue;
+          }
+          patterns.push(`${r.method} ${r.pattern}`);
+          if (r.mountOrdinal !== undefined) ordinalSet.add(r.mountOrdinal);
+        }
+        let unclaimedPre = false;
+        if (patterns.length === 0 && beforeRoutes.length > 0) {
+          const claimed = new Set(this._mountGuardSpecs.flatMap((s) => s.patterns ?? []));
+          const folded = specPrefixes.map((p) => p.toLowerCase());
+          unclaimedPre = beforeRoutes.some(
+            (r) =>
+              !claimed.has(`${r.method} ${r.pattern}`) &&
+              matchesFoldedMountPrefix(r.mountPrefix?.toLowerCase(), folded, false)
+          );
+        }
+        this._mountGuardSpecs.push({
+          index: specIndex,
+          prefixes: specPrefixes,
+          ...(unclaimedPre ? {} : { patterns }),
+          ...(ordinalSet.size > 0 ? { ordinals: [...ordinalSet] } : {}),
+        });
       } else {
         this._mountGuardSpecs.push({ index: specIndex, prefixes: specPrefixes });
       }
-      if (Array.isArray(path)) {
-        for (const p of path as readonly string[]) {
-          recordAppMount(this._mountLedger, normalizeMountPrefix(p), router, { seq: ++this._ledgerSeq, baked: true });
-        }
-      } else {
-        recordAppMount(this._mountLedger, normalizeMountPrefix(path as string), router, { seq: ++this._ledgerSeq, baked: true });
+      for (const prefix of specPrefixes) {
+        recordAppMount(this._mountLedger, prefix, router, { seq: ++this._ledgerSeq, baked: true });
       }
       return this;
     }

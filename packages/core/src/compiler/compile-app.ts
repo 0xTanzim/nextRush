@@ -71,8 +71,7 @@ function buildGlobalStackModel(
   rootMw: Middleware | undefined,
   guards: readonly Middleware[] | undefined,
   rawRoutes: readonly CompiledRouteIR[],
-  specs: readonly MountGuardSpec[] | undefined,
-  stripRoot: boolean
+  specs: readonly MountGuardSpec[] | undefined
 ): GlobalStackModel {
   const computedAssignments =
     specs !== undefined && specs.length > 0
@@ -86,7 +85,7 @@ function buildGlobalStackModel(
   let guardIdx = 0;
 
   for (const mw of stack) {
-    if (stripRoot && rootMw !== undefined && mw === rootMw) {
+    if (rootMw !== undefined && mw === rootMw) {
       sawRoot = true;
       continue;
     }
@@ -148,15 +147,13 @@ export function compileApp(
   const hasTelemetry = app._telemetryObserver !== undefined;
   const runnerManagedErrors =
     options?.runnerManagedErrors ?? app._runnerManagedErrors === true;
-  const hasCompiledMatcher = typeof app.router?.compileMatcher === 'function';
   const rawRoutes = app.router?.compileRoutes?.() ?? [];
   const stackModel = buildGlobalStackModel(
     app.middlewareStack,
     app.router !== undefined ? app._rootRoutesMiddleware : undefined,
     app._mountGuardMiddlewareS,
     rawRoutes,
-    app._mountGuardSpecs,
-    hasCompiledMatcher
+    app._mountGuardSpecs
   );
 
   const compiledRoutes: CompiledRouteIR[] = [];
@@ -262,6 +259,13 @@ export function compileApp(
     attachError,
   });
 
+  const dispatch =
+    matcher === null && app.router !== undefined
+      ? runnerManagedErrors
+        ? execute
+        : (ctx: Context): Promise<void> => attachError(execute(ctx), ctx)
+      : dispatchPlan.dispatch;
+
   return {
     ir,
     matcher,
@@ -269,7 +273,7 @@ export function compileApp(
     hasGlobalFallback: stackModel.hasGlobalFallback,
     hasTelemetry,
     slotsById: dispatchPlan.slotsById,
-    dispatch: dispatchPlan.dispatch,
+    dispatch,
     execute,
     executeRoute(route: CompiledRouteIR, ctx: Context): Promise<void> {
       const exec =

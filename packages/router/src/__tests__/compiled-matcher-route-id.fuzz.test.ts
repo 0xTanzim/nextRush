@@ -172,14 +172,7 @@ describe('CompiledMatcher.matchRouteId differential fuzzing', () => {
             expect(compiledMatch.route.pattern, `table=${t} ${method} ${path}`).toBe(
               oracleMatch.pattern
             );
-            const normalizedParams =
-              compiledMatch.route.isWildcard &&
-              path.endsWith('/') &&
-              typeof compiledMatch.params['*'] === 'string' &&
-              compiledMatch.params['*'].endsWith('/')
-                ? { ...compiledMatch.params, '*': compiledMatch.params['*'].slice(0, -1) }
-                : compiledMatch.params;
-            expect(normalizedParams, `table=${t} ${method} ${path}`).toEqual(oracleMatch.params);
+            expect(compiledMatch.params, `table=${t} ${method} ${path}`).toEqual(oracleMatch.params);
           }
           expect(routeId, `table=${t} ${method} ${path}`).toBeGreaterThanOrEqual(2);
           expect(routeId, `table=${t} ${method} ${path}`).toBe(compiledMatch.route.id);

@@ -213,13 +213,23 @@ function createDispatchRouterDouble(
   } as unknown as Router;
 }
 
-function makeTrackableCtx(method: HttpMethod, path: string): Context {
+function makeTrackableCtx(
+  method: HttpMethod,
+  path: string,
+  headers?: Record<string, string>
+): Context {
   let currentNext: (() => Promise<void>) | undefined;
   return createMockContext({
     method,
     path,
     url: path,
     originalPath: path,
+    ...(headers !== undefined
+      ? {
+          headers,
+          get: (name: string) => headers[name.toLowerCase()],
+        }
+      : {}),
     setNext: (fn: () => Promise<void>) => {
       currentNext = fn;
     },
@@ -990,11 +1000,18 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
       },
     ]);
     const origPartialMatcher = partialIdRouter.compileMatcher!.bind(partialIdRouter);
+    let partialLookupSawSkipClean = false;
     partialIdRouter.compileMatcher = (passedRoutes) => {
       const m = origPartialMatcher(passedRoutes);
       return {
         match: m.match,
-        matchRouteId: m.matchRouteId,
+        matchRouteId: (method, path, ctx, skipCleanStatic) => {
+          if (skipCleanStatic === true) {
+            partialLookupSawSkipClean = true;
+            return -1;
+          }
+          return m.matchRouteId!(method, path, ctx, skipCleanStatic);
+        },
         findAllowed: m.findAllowed,
       };
     };
@@ -1002,6 +1019,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     await partialApp.ready();
     const partialCtx = makeTrackableCtx('GET', '/health');
     await partialApp.compile().dispatch!(partialCtx);
+    expect(partialLookupSawSkipClean).toBe(false);
     expect(partialCtx.status).toBe(200);
     expect(partialCtx.body).toBe('partial-health-ok');
 
@@ -1081,20 +1099,24 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     expect(onionEvents).toEqual(['responded-before', 'onion-before', 'tail-after', 'onion-after']);
 
     const mountedEvents: string[] = [];
+    let allowMountedPublic = false;
     const mountedMain = createDispatchRouterDouble([]);
     const mountedChild = createDispatchRouterDouble([
       {
         id: 2,
         method: 'GET',
-        pattern: '/pub/hello',
-        mountPrefix: '/pub',
+        pattern: '/hello',
         handler: (ctx) => {
-          mountedEvents.push('mounted-handler-should-not-run');
+          mountedEvents.push('mounted-handler');
           ctx.body = 'hello';
         },
       },
     ]);
     const mountedGuardMw: Middleware = (ctx) => {
+      if (allowMountedPublic) {
+        mountedEvents.push('mounted-guard-pass');
+        return;
+      }
       mountedEvents.push('mounted-guard');
       ctx.body = 'stopped';
       (ctx as { responded: boolean }).responded = true;
@@ -1109,8 +1131,181 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     mountedAfterApp.route('/pub', mountedChild);
     mountedAfterApp.use(mountedAfterMw);
     await mountedAfterApp.ready();
-    await mountedAfterApp.compile().dispatch!(makeTrackableCtx('GET', '/pub/hello'));
+    const mountedCompiled = mountedAfterApp.compile();
+    await mountedCompiled.dispatch!(makeTrackableCtx('GET', '/pub/hello'));
     expect(mountedEvents).toEqual(['mounted-guard', 'mounted-after']);
+
+    mountedEvents.length = 0;
+    allowMountedPublic = true;
+    const allowedMountedCtx = makeTrackableCtx('GET', '/pub/hello');
+    await mountedCompiled.dispatch!(allowedMountedCtx);
+    expect(mountedEvents).toEqual(['mounted-guard-pass', 'mounted-handler']);
+    expect(allowedMountedCtx.body).toBe('hello');
+
+    const sameSegEvents: string[] = [];
+    const sameSegMain = createDispatchRouterDouble([]);
+    const sameSegChild = createDispatchRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/secret',
+        handler: (ctx) => {
+          sameSegEvents.push('same-seg-handler-leaked');
+          ctx.body = 'leaked';
+        },
+      },
+    ]);
+    const segGuardRespond: Middleware = (ctx) => {
+      sameSegEvents.push('seg0-guard');
+      ctx.status = 403;
+      ctx.body = 'forbidden';
+      (ctx as { responded: boolean }).responded = true;
+    };
+    (segGuardRespond as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.GUARD;
+    const segAfter: Middleware = () => {
+      sameSegEvents.push('seg0-after');
+    };
+    (segAfter as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.AFTER;
+    const sameSegApp = createApp({ env: 'production', router: sameSegMain });
+    sameSegApp.use(segGuardRespond);
+    sameSegApp.use(segAfter);
+    sameSegApp.route('/sec', sameSegChild);
+    await sameSegApp.ready();
+    const sameSegCtx = makeTrackableCtx('GET', '/sec/secret');
+    await sameSegApp.compile().dispatch!(sameSegCtx);
+    expect(sameSegEvents).toEqual(['seg0-guard', 'seg0-after']);
+    expect(sameSegCtx.status).toBe(403);
+    expect(sameSegCtx.body).toBe('forbidden');
+
+    let structuralRoutesCalls = 0;
+    const structuralEvents: string[] = [];
+    const structuralAdminRoutes: Array<{
+      id: number;
+      method: HttpMethod;
+      pattern: string;
+      mountPrefix?: string;
+      handler: RouteHandler;
+    }> = [];
+    const structuralMain = {
+      routes: () => async (ctx: Context, next: () => Promise<void>) => {
+        structuralRoutesCalls++;
+        const hit = structuralAdminRoutes.find(
+          (r) => r.method === ctx.method && r.pattern === ctx.path
+        );
+        if (hit !== undefined) {
+          hit.handler(ctx, next);
+          return;
+        }
+        await next();
+      },
+      mount(prefix: string | readonly string[], sub: Router) {
+        const raw = typeof prefix === 'string' ? prefix : prefix[0]!;
+        const norm = raw.endsWith('/') && raw.length > 1 ? raw.slice(0, -1) : raw;
+        for (const r of sub.compileRoutes?.() ?? []) {
+          structuralAdminRoutes.push({
+            id: r.id,
+            method: r.method,
+            pattern: `${norm}${r.pattern === '/' ? '' : r.pattern}`,
+            mountPrefix: norm,
+            handler: r.handler,
+          });
+        }
+      },
+      compileRoutes: (): CompiledRouteIR[] =>
+        structuralAdminRoutes.map((r) => ({
+          id: r.id,
+          method: r.method,
+          pattern: r.pattern,
+          ...(r.mountPrefix !== undefined ? { mountPrefix: r.mountPrefix } : {}),
+          staticSegments: [],
+          params: [],
+          isWildcard: false,
+          allowHeader: r.method,
+          caps: 0,
+          executionTier: 'tier1-direct' as const,
+          stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: r.handler as Middleware }],
+          handler: r.handler,
+          autoHead: false,
+        })),
+    } as unknown as Router;
+    const structuralSub = {
+      compileRoutes: (): CompiledRouteIR[] => [
+        {
+          id: 2,
+          method: 'GET',
+          pattern: '/panel',
+          staticSegments: ['panel'],
+          params: [],
+          isWildcard: false,
+          allowHeader: 'GET',
+          caps: 0,
+          executionTier: 'tier1-direct' as const,
+          stages: [
+            {
+              kind: StageKind.HANDLER,
+              name: 'panel',
+              fn: ((ctx: Context) => {
+                structuralEvents.push('panel-handler');
+                ctx.status = 200;
+                ctx.body = 'panel-ok';
+              }) as Middleware,
+            },
+          ],
+          handler: (ctx: Context) => {
+            structuralEvents.push('panel-handler');
+            ctx.status = 200;
+            ctx.body = 'panel-ok';
+          },
+          autoHead: false,
+        },
+      ],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+    } as unknown as Router;
+    const structuralApp = createApp({ env: 'production', router: structuralMain });
+    structuralApp.use(async (_ctx, next) => {
+      structuralEvents.push('pre-mw');
+      await next();
+    });
+    structuralApp.use(async (ctx, next) => {
+      if (ctx.get('authorization') !== 'Bearer admin') {
+        ctx.status = 401;
+        ctx.body = 'denied';
+        return;
+      }
+      await next();
+    });
+    structuralApp.route('/admin', structuralSub);
+    await structuralApp.ready();
+    const compiledStructural = structuralApp.compile();
+
+    const deniedStructCtx = makeTrackableCtx('GET', '/admin/panel');
+    await compiledStructural.dispatch!(deniedStructCtx);
+    expect(deniedStructCtx.status).toBe(401);
+    expect(deniedStructCtx.body).toBe('denied');
+    expect(structuralEvents).toEqual(['pre-mw']);
+
+    structuralEvents.length = 0;
+    structuralRoutesCalls = 0;
+    const allowedStructCtx = makeTrackableCtx('GET', '/admin/panel', {
+      authorization: 'Bearer admin',
+    });
+    await compiledStructural.dispatch!(allowedStructCtx);
+    expect(allowedStructCtx.status).toBe(200);
+    expect(allowedStructCtx.body).toBe('panel-ok');
+    expect(structuralEvents).toEqual(['pre-mw', 'panel-handler']);
+    expect(structuralRoutesCalls).toBe(1);
+
+    structuralEvents.length = 0;
+    structuralRoutesCalls = 0;
+    const directRoute = compiledStructural.ir.routes[0]!;
+    const directExecCtx = makeTrackableCtx('GET', '/admin/panel', {
+      authorization: 'Bearer admin',
+    });
+    await compiledStructural.executeRoute(directRoute, directExecCtx);
+    expect(directExecCtx.status).toBe(200);
+    expect(directExecCtx.body).toBe('panel-ok');
+    expect(structuralEvents).toEqual(['pre-mw', 'panel-handler']);
+    expect(structuralRoutesCalls).toBe(0);
 
     const fourRunner = createFourMiddlewareRunner(
       (_ctx, next) => next(),
@@ -1140,8 +1335,9 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
           maxLength: 6,
         }),
         fc.boolean(),
-        async (ops, hasMountGuard) => {
-          const splitAt = hasMountGuard ? Math.floor(ops.length / 2) : ops.length;
+        fc.integer({ min: 0, max: 6 }),
+        async (ops, hasMountGuard, rawSplit) => {
+          const splitAt = hasMountGuard ? rawSplit % (ops.length + 1) : ops.length;
           const hasAfterAtOrAfter = (idx: number): boolean =>
             ops.slice(idx).some((o) => o === 'after');
 
@@ -1260,7 +1456,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
           expect(actualTrace).toEqual(oracleTrace);
         }
       ),
-      { numRuns: 100, seed: 20261214 }
+      { numRuns: 300, seed: 20261214 }
     );
   });
 });

@@ -207,11 +207,13 @@ export class ReferenceRouterOracle {
 
     const lookupSegs = lookupPath === '/' ? [] : lookupPath.slice(1).split('/');
     const valueSegs = valuePath === '/' ? [] : valuePath.slice(1).split('/');
+    const rawWildcardSegs =
+      canonical.valuePath === '/' ? [] : canonical.valuePath.slice(1).split('/');
 
     const candidates: Array<{ route: OracleRoute; params: Record<string, string> }> = [];
     for (const route of this.routes) {
       if (route.method !== method) continue;
-      const params = this.tryMatchRoute(route, lookupSegs, valueSegs);
+      const params = this.tryMatchRoute(route, lookupSegs, valueSegs, rawWildcardSegs);
       if (params !== null) {
         candidates.push({ route, params });
       }
@@ -226,7 +228,8 @@ export class ReferenceRouterOracle {
   private tryMatchRoute(
     route: OracleRoute,
     lookupSegs: readonly string[],
-    valueSegs: readonly string[]
+    valueSegs: readonly string[],
+    rawWildcardSegs: readonly string[]
   ): Record<string, string> | null {
     const segs = route.segments;
     const hasWildcard = segs.length > 0 && segs[segs.length - 1]!.kind === 'wildcard';
@@ -240,7 +243,7 @@ export class ReferenceRouterOracle {
     for (let i = 0; i < segs.length; i++) {
       const seg = segs[i]!;
       if (seg.kind === 'wildcard') {
-        params['*'] = decodeSegment(valueSegs.slice(i).join('/'), this.decode);
+        params['*'] = decodeSegment(rawWildcardSegs.slice(i).join('/'), this.decode);
         return params;
       }
       const lookupVal = lookupSegs[i]!;

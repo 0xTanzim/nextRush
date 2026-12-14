@@ -150,4 +150,51 @@ describe('Phase 0c-2 — LazyHeadersTarget monomorphic Proxy contract', () => {
       expect(Object.getOwnPropertySymbols(bunRec)).toEqual([]);
     }
   });
+
+  it('preserves caller-defined Symbols across ownKeys, spread, Freeze, while isolating internal proxy symbols', () => {
+    const rec = headersToRecord(makeBunLikeHeaders([['x-a', 'alpha']]));
+    const userSymCfg = Symbol('user-cfg');
+    const userSymFixed = Symbol('user-fixed');
+
+    Object.defineProperty(rec, userSymCfg, {
+      value: 'cfg-val',
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(rec, userSymFixed, {
+      value: 'fixed-val',
+      enumerable: false,
+      configurable: false,
+      writable: false,
+    });
+
+    expect((rec as unknown as Record<symbol, unknown>)[userSymCfg]).toBe('cfg-val');
+    expect((rec as unknown as Record<symbol, unknown>)[userSymFixed]).toBe('fixed-val');
+    expect(userSymCfg in rec).toBe(true);
+    expect(userSymFixed in rec).toBe(true);
+
+    expect(() => Object.keys(rec)).not.toThrow();
+    expect(Object.keys(rec)).toEqual(['x-a']);
+    expect({ ...rec }).toEqual({ 'x-a': 'alpha', [userSymCfg]: 'cfg-val' });
+    expect(Object.getOwnPropertySymbols(rec)).toEqual([userSymCfg, userSymFixed]);
+    expect(
+      Object.getOwnPropertySymbols(rec).some(
+        (s) => s.description === 'nr.proxyHeaders' || s.description === 'nr.proxyMat'
+      )
+    ).toBe(false);
+
+    const anyRec = rec as unknown as Record<symbol, unknown>;
+    const dynSym = Symbol('user-dynamic');
+    anyRec[dynSym] = 'dyn-val';
+    expect(anyRec[dynSym]).toBe('dyn-val');
+    expect(dynSym in rec).toBe(true);
+    expect(delete anyRec[dynSym]).toBe(true);
+    expect(dynSym in rec).toBe(false);
+
+    expect(() => Object.freeze(rec)).not.toThrow();
+    expect(Object.isFrozen(rec)).toBe(true);
+    expect(anyRec[userSymFixed]).toBe('fixed-val');
+    expect(Object.getOwnPropertySymbols(rec)).toEqual([userSymCfg, userSymFixed]);
+  });
 });

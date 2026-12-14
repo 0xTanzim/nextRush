@@ -51,11 +51,15 @@ function ensureMaterialized(target: LazyHeadersTarget): Record<string, string | 
   return target as unknown as Record<string, string | string[]>;
 }
 
+const isInternalProxySym = (prop: PropertyKey): boolean =>
+  prop === PROXY_HEADERS_SYM || prop === PROXY_MAT_SYM;
+
 const HEADERS_PROXY_HANDLER: ProxyHandler<LazyHeadersTarget> = {
   get(target, prop) {
-    if (typeof prop !== 'string') return undefined;
+    if (isInternalProxySym(prop)) return undefined;
     const materialized = target[PROXY_MAT_SYM];
-    if (materialized !== undefined) return materialized[prop];
+    if (materialized !== undefined) return (materialized as Record<PropertyKey, unknown>)[prop];
+    if (typeof prop !== 'string') return (target as unknown as Record<PropertyKey, unknown>)[prop];
     const h = target[PROXY_HEADERS_SYM];
     if (h === undefined) return (target as unknown as Record<string, string | string[]>)[prop];
     const lower = prop.toLowerCase();
@@ -71,9 +75,10 @@ const HEADERS_PROXY_HANDLER: ProxyHandler<LazyHeadersTarget> = {
     }
   },
   has(target, prop) {
-    if (typeof prop !== 'string') return false;
+    if (isInternalProxySym(prop)) return false;
     const materialized = target[PROXY_MAT_SYM];
     if (materialized !== undefined) return prop in materialized;
+    if (typeof prop !== 'string') return prop in target;
     const h = target[PROXY_HEADERS_SYM];
     if (h === undefined) return prop in target;
     if (prop !== prop.toLowerCase()) return false;
@@ -84,19 +89,19 @@ const HEADERS_PROXY_HANDLER: ProxyHandler<LazyHeadersTarget> = {
     }
   },
   set(target, prop, value) {
+    if (isInternalProxySym(prop)) return false;
     return Reflect.set(ensureMaterialized(target), prop, value);
   },
   deleteProperty(target, prop) {
+    if (isInternalProxySym(prop)) return false;
     return Reflect.deleteProperty(ensureMaterialized(target), prop);
   },
   ownKeys(target) {
-    return Object.getOwnPropertyNames(ensureMaterialized(target));
+    return Reflect.ownKeys(ensureMaterialized(target)).filter((k) => !isInternalProxySym(k));
   },
   getOwnPropertyDescriptor(target, prop) {
-    if (typeof prop !== 'string') {
-      return Reflect.getOwnPropertyDescriptor(target, prop);
-    }
-    return Object.getOwnPropertyDescriptor(ensureMaterialized(target), prop);
+    if (isInternalProxySym(prop)) return undefined;
+    return Reflect.getOwnPropertyDescriptor(ensureMaterialized(target), prop);
   },
   preventExtensions(target) {
     ensureMaterialized(target);
@@ -105,6 +110,7 @@ const HEADERS_PROXY_HANDLER: ProxyHandler<LazyHeadersTarget> = {
     return Reflect.preventExtensions(target);
   },
   defineProperty(target, prop, descriptor) {
+    if (isInternalProxySym(prop)) return false;
     return Reflect.defineProperty(ensureMaterialized(target), prop, descriptor);
   },
 };

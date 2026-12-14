@@ -46,6 +46,7 @@ export interface ApplicationBootTarget extends ExtensionHost {
     readonly index: number;
     readonly prefixes: readonly string[];
     readonly patterns?: readonly string[];
+    readonly ordinals?: readonly number[];
   }[];
   _mountGuardMiddlewareS: Middleware[];
   _readyPromise: Promise<unknown> | null;
@@ -100,6 +101,7 @@ export interface MountGuardSpec {
   readonly index: number;
   readonly prefixes: readonly string[];
   readonly patterns?: readonly string[];
+  readonly ordinals?: readonly number[];
 }
 
 export interface MountOwnershipRoute {
@@ -161,8 +163,15 @@ export function assignMountOwnership(
     const spec = specs[si]!;
     const ordinals = new Set<number>();
     if (spec.index <= maxIndex) {
-      for (const _prefix of spec.prefixes) ordinals.add(ordinalCursor++);
-      if (spec.patterns !== undefined && (hasOrdinals || spec.patterns.length > 0)) {
+      if (spec.ordinals !== undefined) {
+        for (const ord of spec.ordinals) ordinals.add(ord);
+        if (spec.ordinals.length > 0) {
+          ordinalCursor = Math.max(ordinalCursor, ...spec.ordinals) + 1;
+        }
+      } else if (spec.patterns === undefined || spec.patterns.length > 0) {
+        for (const _prefix of spec.prefixes) ordinals.add(ordinalCursor++);
+      }
+      if (spec.patterns !== undefined) {
         for (const key of spec.patterns) {
           allSpecPatterns.add(key);
           lastClaimSpecIndex.set(key, si);
@@ -176,7 +185,7 @@ export function assignMountOwnership(
   for (let si = 0; si < specs.length; si++) {
     const spec = specs[si]!;
     if (spec.index > maxIndex) continue;
-    if (spec.patterns !== undefined && (hasOrdinals || spec.patterns.length > 0)) {
+    if (spec.patterns !== undefined) {
       const ordinals = specOrdinals[si]!;
       const resolved: string[] = [];
       for (const key of spec.patterns) {

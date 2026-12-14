@@ -149,4 +149,37 @@ describe('Phase 0c-4 — ParamBox1/2 clean-query fast path differential fuzzing'
       expect((Object.prototype as Record<string, unknown>)['pwn']).toBeUndefined();
     }
   });
+
+  it('keeps null-prototype safety against Object.prototype keys in 1-param, 2-param, and fallback paths', () => {
+    const protoKeys = [
+      'toString',
+      'valueOf',
+      'hasOwnProperty',
+      'isPrototypeOf',
+      'propertyIsEnumerable',
+      'toLocaleString',
+      '__defineGetter__',
+      '__defineSetter__',
+      '__lookupGetter__',
+      '__lookupSetter__',
+    ];
+    for (const key of protoKeys) {
+      const single = parseQueryRange(`/${key}?${key}=safe`, key.length + 2);
+      expect(Object.getPrototypeOf(single)).toBe(nullProtoMod.NULL_PROTO);
+      expect(single[key]).toBe('safe');
+
+      const pair = parseQueryRange(`/x?${key}=first&__proto__=blocked`, 3);
+      expect(Object.getPrototypeOf(pair)).toBe(nullProtoMod.NULL_PROTO);
+      expect(pair[key]).toBe('first');
+      expect(Object.keys(pair)).toEqual([key]);
+
+      const multi = parseQueryRange(`/x?${key}=one&other=two&constructor=bad&prototype=nope`, 3);
+      expect(Object.getPrototypeOf(multi)).toBe(nullProtoMod.NULL_PROTO);
+      expect({ ...multi }).toEqual({ [key]: 'one', other: 'two' });
+    }
+    expect(typeof ({}).toString).toBe('function');
+    expect(typeof ({}).valueOf).toBe('function');
+    expect(({} as Record<string, unknown>)['blocked']).toBeUndefined();
+    expect(({} as Record<string, unknown>)['bad']).toBeUndefined();
+  });
 });
