@@ -633,12 +633,12 @@ Compiled dispatch MUST evaluate global middleware and mounted sub-router segment
 - **WHEN** a client requests `GET /legacy/items` through compiled dispatch
 - **THEN** the pre-routing middleware executes before route matching and the request is dispatched to `GET /v2/items`, preserving rewrite semantics by construction without a dual-mode dispatch switch
 
-### Requirement: Zero-allocation synchronous single-handler settlement with strict `next()` isolation and default-parameter arity safety
+### Requirement: Synchronous single-handler settlement with strict `next()` isolation and default-parameter arity safety
 
-Compiled stage execution SHALL preserve Koa-style onion ordering, single-call `next()` enforcement (`Error('next() called multiple times')`), and per-request isolation across both unrolled small pipelines (up to 4 stages) and general cursor pipelines (5+ stages). Synchronous single-handler routes SHALL settle via `DISPATCH_SETTLED_SYNC` without allocating seal closures or wrapper Promises. Compiled pipelines MUST ALWAYS pass the guarded `next` function as the second argument (including to default-parameter middleware with `length === 1`) and MUST NEVER pool `next` callbacks across requests.
+Compiled stage execution SHALL preserve Koa-style onion ordering, single-call `next()` enforcement (`Error('next() called multiple times')`), and per-request isolation regardless of pipeline length. Synchronous single-handler routes SHALL signal synchronous settlement via `DISPATCH_SETTLED_SYNC` on completion while still propagating synchronous throws through error handling. Compiled pipelines MUST ALWAYS pass the guarded `next` function as the second argument (including to middleware with default `next` parameters whose `fn.length < 2`) and MUST NEVER share mutable `next` state across requests.
 
-#### Scenario: Middleware with a default `next` parameter executes downstream and unwinds in onion order on both unrolled and cursor runners
-- **GIVEN** a 4-stage compiled pipeline (exercising the unrolled runner) and a 5-stage compiled pipeline (exercising the cursor runner), each including a middleware declared as `async (ctx, next = async () => {}) => { trace.push('before'); await next(); trace.push('after'); }`
+#### Scenario: Middleware with a default `next` parameter executes downstream and unwinds in onion order across short and long pipelines
+- **GIVEN** a 4-stage compiled pipeline and a 5-stage compiled pipeline, each including a middleware declared as `async (ctx, next = async () => {}) => { trace.push('before'); await next(); trace.push('after'); }`
 - **WHEN** a request is dispatched through each pipeline
 - **THEN** in both cases the middleware receives the real guarded downstream `next` as its second argument, the downstream handler executes, and the observed trace unwinds in strict onion order (`['before', ..., 'handler', ..., 'after']`)
 
@@ -647,10 +647,10 @@ Compiled stage execution SHALL preserve Koa-style onion ordering, single-call `n
 - **WHEN** all 50 concurrent requests and delayed stashed callbacks run to completion
 - **THEN** every stashed delayed `next()` call rejects with `Error('next() called multiple times')`, every valid concurrent request completes with its own correlation ID and exact expected response, and zero sibling requests experience duplicate handler execution or state cross-talk
 
-#### Scenario: Single-stage synchronous route handler settles synchronously without Promise wrapper overhead
+#### Scenario: Single-stage synchronous route handler settles synchronously while preserving synchronous throw rejection
 - **GIVEN** a compiled route with a single synchronous handler (`(ctx) => { ctx.json({ ok: true }); }`) and no middleware stages
 - **WHEN** a request is dispatched to that route
-- **THEN** dispatch signals synchronous settlement (`DISPATCH_SETTLED_SYNC`) and returns the shared resolved sentinel promise without allocating per-request seal closures or intermediate wrapper Promises, while synchronous throws still surface as a rejected promise routed to error handling
+- **THEN** dispatch marks synchronous settlement (`DISPATCH_SETTLED_SYNC`) and resolves immediately with the shared resolved sentinel promise, while a synchronous throw in that handler still rejects into error handling
 
 ### Requirement: Compile-time bodyless resolution, mount-prefix restoration, and runner-owned error delegation
 
