@@ -35,7 +35,7 @@ import {
   compileSlotWithPrefix,
   compileStageExecutor,
 } from './stage-executor';
-import { createStructuralMatcher } from './structural-matcher';
+import { createStructuralMatcher, matchingOptionsOf } from './structural-matcher';
 
 export interface CompilableApplication extends ApplicationPipelineState {
   readonly router?: Router;
@@ -220,9 +220,10 @@ export function compileApp(
     });
   }
 
+  const routerOpts = matchingOptionsOf(app.router);
   const matcher =
     app.router?.compileMatcher?.(compiledRoutes) ??
-    (compiledRoutes.length > 0 ? createStructuralMatcher(compiledRoutes) : null);
+    (compiledRoutes.length > 0 ? createStructuralMatcher(compiledRoutes, routerOpts) : null);
   const fallbackStages = stackModel.fallbackStages;
   const fallbackExec = compileStageExecutor(fallbackStages, { warnDoubleResponse });
   const execute = app.compileRunnerCallback();
@@ -232,8 +233,8 @@ export function compileApp(
     fallbackStages,
     hasTelemetry,
     isProduction: app.isProduction,
-    strict: false,
-    caseSensitive: false,
+    strict: routerOpts?.strict === true,
+    caseSensitive: routerOpts?.caseSensitive === true,
     modelHash: fnv1aHex(hashParts.join('|')),
   };
   const telemetryIrPass = (
@@ -259,6 +260,7 @@ export function compileApp(
     stackModel,
     warnDoubleResponse,
     runnerManagedErrors,
+    caseSensitive: ir.caseSensitive,
     attachError,
   });
 

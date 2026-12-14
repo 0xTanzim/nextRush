@@ -32,20 +32,27 @@ const DOT_REJECT_SENTINEL = {} as unknown as CompiledSlot;
 function resolveMatchOnly(
   method: HttpMethod,
   rawPath: string,
-  matcher: CompiledMatcher
+  matcher: CompiledMatcher,
+  caseSensitive = false
 ): { rejected: boolean; canonicalPath: string; hit: CompiledRouteMatch | null } {
   if (hasUnsafeDotSeg(rawPath)) {
     return { rejected: true, canonicalPath: rawPath, hit: null };
   }
   const collapsed = rawPath.replace(/\/{2,}/g, '/') || '/';
-  const lowered = collapsed.toLowerCase();
-  if (lowered !== collapsed) {
-    const lowerHit = matcher.match(method, lowered);
-    if (lowerHit !== null) {
-      return { rejected: false, canonicalPath: lowered, hit: lowerHit };
+  const directHit = matcher.match(method, collapsed);
+  if (directHit !== null) {
+    return { rejected: false, canonicalPath: collapsed, hit: directHit };
+  }
+  if (!caseSensitive) {
+    const lowered = collapsed.toLowerCase();
+    if (lowered !== collapsed) {
+      const lowerHit = matcher.match(method, lowered);
+      if (lowerHit !== null) {
+        return { rejected: false, canonicalPath: lowered, hit: lowerHit };
+      }
     }
   }
-  return { rejected: false, canonicalPath: collapsed, hit: matcher.match(method, collapsed) };
+  return { rejected: false, canonicalPath: collapsed, hit: null };
 }
 
 export interface MountSegmentPlan {
@@ -73,6 +80,7 @@ export interface CompiledDispatchPlanInput {
   readonly stackModel: GlobalStackModel;
   readonly warnDoubleResponse: boolean;
   readonly runnerManagedErrors: boolean;
+  readonly caseSensitive?: boolean;
   readonly attachError: (pending: Promise<void>, ctx: Context) => Promise<void>;
 }
 
@@ -133,6 +141,7 @@ export function buildCompiledDispatchPlan(
     stackModel,
     warnDoubleResponse,
     runnerManagedErrors,
+    caseSensitive = false,
     attachError,
   } = input;
 
@@ -243,7 +252,7 @@ export function buildCompiledDispatchPlan(
   ): CompiledSlot | undefined => {
     if (matcher === null) return undefined;
     if (matcher.matchRouteId === undefined) {
-      const res = resolveMatchOnly(method, path, matcher);
+      const res = resolveMatchOnly(method, path, matcher, caseSensitive);
       if (res.rejected) return DOT_REJECT_SENTINEL;
       if (res.hit === null) return undefined;
       if (ctx.originalPath !== path) {
@@ -379,7 +388,7 @@ export function buildCompiledDispatchPlan(
           }
         }
         if (matcher.matchRouteId === undefined) {
-          const res = resolveMatchOnly(method, path, matcher);
+          const res = resolveMatchOnly(method, path, matcher, caseSensitive);
           if (res.rejected) {
             return markDotSegmentReject(ctx);
           }

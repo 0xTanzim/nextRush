@@ -452,12 +452,48 @@ describe('Built-in Helpers', () => {
       expect(helpers.stripHtml('<p>Hello <b>World</b></p>')).toBe('Hello World');
       expect(helpers.stripHtml('<img src=x onerror=alert(1)')).toBe('');
       expect(helpers.stripHtml('<a title=">" onclick="alert(1)">ok</a>')).toBe('ok');
-      expect(helpers.stripHtml('<<script>>alert(1)<</script>>')).toBe('alert(1)');
+      expect(helpers.stripHtml('<<script>alert(1)<</script>')).toBe('alert(1)');
+      expect(helpers.stripHtml('<scr<script>ipt>alert(1)</script>')).toBe('ipt>alert(1)');
+      expect(helpers.stripHtml('<p>5 > 3</p>')).toBe('5 > 3');
+      expect(helpers.stripHtml('5 > 3')).toBe('5 > 3');
+      expect(helpers.stripHtml('a < 5 && 5 > 2')).toBe('a < 5 && 5 > 2');
+      expect(helpers.stripHtml('10 <= 20 && 20 >= 10')).toBe('10 <= 20 && 20 >= 10');
+      expect(helpers.stripHtml('x < 10 > y')).toBe('x < 10 > y');
 
-      const redosPayload = '<'.repeat(50_000);
+      const redosTagPayload = '<'.repeat(50_000) + '<img src=x';
+      const redosPlainPayload = '<'.repeat(50_000);
       const t0 = performance.now();
-      expect(helpers.stripHtml(redosPayload)).toBe('');
+      expect(helpers.stripHtml(redosTagPayload)).toBe('');
+      expect(helpers.stripHtml(redosPlainPayload)).toBe(redosPlainPayload);
       expect(performance.now() - t0).toBeLessThan(25);
+
+      let state = 20261214;
+      const nextRand = (max: number) => {
+        state = (state * 1664525 + 1013904223) >>> 0;
+        return state % max;
+      };
+      const exprs = ['5 > 3', 'a < 5', 'x <= y', 'm >= n', '1 < 2 && 3 > 1', '100 > 50'];
+      const tags = ['<b>', '</b>', '<span class="x">', '</span>', '<div title="a>b">', '</div>', '<img src=x>', '<br/>'];
+      for (let run = 0; run < 200; run++) {
+        const parts: string[] = [];
+        const expectedExprs: string[] = [];
+        const len = 2 + nextRand(5);
+        for (let i = 0; i < len; i++) {
+          if (nextRand(2) === 0) {
+            const expr = exprs[nextRand(exprs.length)]!;
+            parts.push(expr);
+            expectedExprs.push(expr);
+          } else {
+            parts.push(tags[nextRand(tags.length)]!);
+          }
+        }
+        const input = parts.join(' ');
+        const stripped = helpers.stripHtml(input);
+        for (const expr of expectedExprs) {
+          expect(stripped).toContain(expr);
+        }
+        expect(stripped).not.toMatch(/<[a-zA-Z!/]/);
+      }
     });
 
     it('split should split string', () => {

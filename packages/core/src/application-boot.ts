@@ -13,7 +13,7 @@ import type {
   UniversalFetchHandler,
 } from '@nextrush/types';
 import type { ApplicationOptions } from './application-types';
-import { createStructuralMatcher } from './compiler/structural-matcher';
+import { createStructuralMatcher, matchingOptionsOf } from './compiler/structural-matcher';
 import {
   FLAG_DRAINING,
   FLAG_READY,
@@ -331,7 +331,7 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
         const matcher =
           typeof target.router.compileMatcher === 'function'
             ? target.router.compileMatcher(routes)
-            : createStructuralMatcher(routes);
+            : createStructuralMatcher(routes, matchingOptionsOf(target.router));
         const assignments = assignMountOwnership(
           routes,
           specs,

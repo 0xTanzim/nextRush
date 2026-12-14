@@ -1,11 +1,31 @@
-import type {
-  AllowedMethodsResult,
-  CompiledMatcher,
-  CompiledRouteIR,
-  CompiledRouteMatch,
-  Context,
-  HttpMethod,
+import { NextRushError } from '@nextrush/errors';
+import {
+  INSPECT_PROVIDER,
+  type AllowedMethodsResult,
+  type CompiledMatcher,
+  type CompiledRouteIR,
+  type CompiledRouteMatch,
+  type Context,
+  type HttpMethod,
+  type ParamConstraintIR,
 } from '@nextrush/types';
+
+export interface StructuralMatcherOptions {
+  readonly prefix?: string;
+  readonly caseSensitive?: boolean;
+  readonly strict?: boolean;
+  readonly decode?: boolean;
+}
+
+export function matchingOptionsOf(target: unknown): StructuralMatcherOptions | undefined {
+  if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
+    return undefined;
+  }
+  const provider = (target as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER];
+  if (typeof provider !== 'function') return undefined;
+  const fragment = (provider as () => { data?: StructuralMatcherOptions } | undefined).call(target);
+  return fragment?.data;
+}
 
 export function hasUnsafeDotSeg(rawPath: string): boolean {
   for (let i = 0; i < rawPath.length; i++) {
@@ -31,8 +51,8 @@ export function hasUnsafeDotSeg(rawPath: string): boolean {
   return false;
 }
 
-function decodeVal(raw: string): string {
-  if (!raw.includes('%')) return raw;
+function decodeVal(raw: string, decode: boolean): string {
+  if (!decode || !raw.includes('%')) return raw;
   try {
     return decodeURIComponent(raw);
   } catch {
@@ -40,94 +60,152 @@ function decodeVal(raw: string): string {
   }
 }
 
+const CONSTRAINT_PATTERNS: Record<Exclude<ParamConstraintIR['kind'], 'enum'>, RegExp> = {
+  int: /^\d{1,20}$/,
+  uuid: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+  slug: /^[a-z0-9-]+$/,
+  alpha: /^[a-zA-Z]+$/,
+  alnum: /^[a-zA-Z0-9]+$/,
+};
+
+const PAREN_KIND: Record<string, Exclude<ParamConstraintIR['kind'], 'enum'>> = {
+  '\\d+': 'int',
+  '[0-9]+': 'int',
+  '[a-zA-Z]+': 'alpha',
+  '[a-zA-Z0-9]+': 'alnum',
+};
+
+function matchesConstraint(c: ParamConstraintIR, v: string): boolean {
+  return c.kind === 'enum' ? c.values?.includes(v) === true : CONSTRAINT_PATTERNS[c.kind].test(v);
+}
+
+function invalidConstraint(seg: string): never {
+  throw new NextRushError(`Unsupported route parameter constraint in "${seg}"`, {
+    code: 'NR_RTR_INVALID_CONSTRAINT',
+    status: 400,
+  });
+}
+
 function deriveSegs(pattern: string): {
   segs: (string | null)[];
-  names: (string | undefined)[];
+  names: string[];
+  constraints: (ParamConstraintIR | undefined)[];
   isWildcard: boolean;
 } {
   const segs: (string | null)[] = [];
-  const names: (string | undefined)[] = [];
+  const names: string[] = [];
+  const constraints: (ParamConstraintIR | undefined)[] = [];
   let isWildcard = false;
-  let start = 0;
-  for (let i = 0; i <= pattern.length; i++) {
-    if (i !== pattern.length && pattern.charCodeAt(i) !== 47) continue;
-    if (i > start) {
-      const s = pattern.slice(start, i);
-      if (s === '*') {
-        segs.push(null);
-        isWildcard = true;
-      } else if (s.charCodeAt(0) === 58) {
-        const paren = s.indexOf('(');
-        segs.push(null);
-        names.push(paren === -1 ? s.slice(1) : s.slice(1, paren));
+  for (const s of pattern.split('/')) {
+    if (!s) continue;
+    if (s === '*') {
+      segs.push(null);
+      isWildcard = true;
+    } else if (s.startsWith(':')) {
+      segs.push(null);
+      const lt = s.indexOf('<');
+      const p = s.indexOf('(');
+      if (lt !== -1 && s.endsWith('>')) {
+        names.push(s.slice(1, lt));
+        const raw = s.slice(lt + 1, -1).trim();
+        if (raw in CONSTRAINT_PATTERNS) {
+          constraints.push({ kind: raw as Exclude<ParamConstraintIR['kind'], 'enum'>, raw });
+        } else if (raw.includes('|')) {
+          constraints.push({ kind: 'enum', raw, values: raw.split('|') });
+        } else {
+          invalidConstraint(s);
+        }
+      } else if (p !== -1 && s.endsWith(')')) {
+        names.push(s.slice(1, p));
+        const kind = PAREN_KIND[s.slice(p + 1, -1)];
+        if (kind === undefined) invalidConstraint(s);
+        constraints.push({ kind, raw: kind });
       } else {
-        segs.push(s);
+        names.push(s.slice(1));
+        constraints.push(undefined);
       }
+    } else {
+      segs.push(s);
     }
-    start = i + 1;
   }
-  return { segs, names, isWildcard };
+  return { segs, names, constraints, isWildcard };
 }
 
 function matchRouteSegs(
   route: CompiledRouteIR,
-  lookupSegs: readonly string[],
-  valueSegs: readonly string[]
+  valueSegs: readonly string[],
+  caseSensitive: boolean,
+  strict: boolean,
+  decode: boolean,
+  pathTrailingSlash: boolean
 ): { score: number; params: Record<string, string> } | null {
   let segs = route.staticSegments;
   let isWildcard = route.isWildcard;
-  let derivedNames: (string | undefined)[] | null = null;
+  let dNames: (string | undefined)[] | undefined;
+  let dCons: (ParamConstraintIR | undefined)[] | undefined;
   if (segs.length === 0 && route.pattern !== '/' && route.pattern !== '') {
     const derived = deriveSegs(route.pattern);
     segs = derived.segs;
-    derivedNames = derived.names;
+    dNames = derived.names;
+    dCons = derived.constraints;
     isWildcard = isWildcard || derived.isWildcard;
   }
-  if (isWildcard) {
-    if (lookupSegs.length < segs.length) return null;
-  } else if (lookupSegs.length !== segs.length) {
+  if (strict && route.pattern !== '/' && !isWildcard && pathTrailingSlash !== route.pattern.endsWith('/')) {
     return null;
   }
+  if (isWildcard ? valueSegs.length < segs.length : valueSegs.length !== segs.length) return null;
   const params: Record<string, string> = Object.create(null) as Record<string, string>;
   let score = 0;
-  let paramIdx = 0;
+  let pIdx = 0;
   for (let i = 0; i < segs.length; i++) {
     const lit = segs[i];
-    if (lit === null || lit === undefined) {
+    if (lit == null) {
       if (isWildcard && i === segs.length - 1) {
-        params['*'] = decodeVal(valueSegs.slice(i).join('/'));
+        params['*'] = decodeVal(valueSegs.slice(i).join('/'), decode);
         return { score: score + 1, params };
       }
-      const pName = route.params[paramIdx]?.name ?? derivedNames?.[paramIdx];
-      paramIdx++;
-      if (pName !== undefined) params[pName] = decodeVal(valueSegs[i]!);
-      score += 10;
+      const desc = route.params[pIdx];
+      const pName = desc?.name ?? dNames?.[pIdx];
+      const constraint = desc?.constraint ?? dCons?.[pIdx];
+      pIdx++;
+      const val = decodeVal(valueSegs[i] ?? '', decode);
+      if (constraint !== undefined && !matchesConstraint(constraint, val)) return null;
+      if (pName !== undefined) params[pName] = val;
+      score += constraint !== undefined ? 20 : 10;
     } else {
-      if (lookupSegs[i] !== lit.toLowerCase()) return null;
+      const seg = valueSegs[i] ?? '';
+      if (caseSensitive ? seg !== lit : seg.toLowerCase() !== lit.toLowerCase()) return null;
       score += 100;
     }
   }
   return { score, params };
 }
 
-export function createStructuralMatcher(routes: readonly CompiledRouteIR[]): CompiledMatcher {
+export function createStructuralMatcher(
+  routes: readonly CompiledRouteIR[],
+  options?: StructuralMatcherOptions
+): CompiledMatcher {
+  const caseSensitive = options?.caseSensitive === true;
+  const strict = options?.strict === true;
+  const decode = options?.decode !== false;
+
   const prep = (rawPath: string) => {
     const q = rawPath.indexOf('?');
     const clean = q === -1 ? rawPath : rawPath.slice(0, q);
     if (hasUnsafeDotSeg(clean)) return null;
     const collapsed = clean.replace(/\/{2,}/g, '/') || '/';
-    const trimmed = collapsed.length > 1 && collapsed.endsWith('/') ? collapsed.slice(0, -1) : collapsed;
-    const lowered = trimmed.toLowerCase();
+    const trimmed =
+      !strict && collapsed.length > 1 && collapsed.endsWith('/') ? collapsed.slice(0, -1) : collapsed;
+    const trailingSlash = trimmed.length > 1 && trimmed.endsWith('/');
+    const stripped = trailingSlash ? trimmed.slice(0, -1) : trimmed;
     return {
-      lookupPath: lowered,
-      lookupSegs: lowered === '/' ? [] : lowered.slice(1).split('/'),
-      valueSegs: trimmed === '/' ? [] : trimmed.slice(1).split('/'),
+      lookupPath: caseSensitive ? trimmed : trimmed.toLowerCase(),
+      trailingSlash,
+      valueSegs: stripped === '/' ? [] : stripped.slice(1).split('/'),
     };
   };
 
-  const resolve = (method: HttpMethod, rawPath: string) => {
-    const p = prep(rawPath);
-    if (p === null) return { rejected: true as const, lookupPath: rawPath, match: null };
+  const pickBest = (method: HttpMethod, valueSegs: readonly string[], trailingSlash: boolean): CompiledRouteMatch | null => {
     let best: CompiledRouteIR | undefined;
     let bestParams: Record<string, string> | undefined;
     let bestScore = -1;
@@ -142,7 +220,7 @@ export function createStructuralMatcher(routes: readonly CompiledRouteIR[]): Com
               ? 1
               : 0;
       if (mRank === 0) continue;
-      const m = matchRouteSegs(r, p.lookupSegs, p.valueSegs);
+      const m = matchRouteSegs(r, valueSegs, caseSensitive, strict, decode, trailingSlash);
       if (m !== null && (mRank > bestRank || (mRank === bestRank && m.score > bestScore))) {
         best = r;
         bestParams = m.params;
@@ -150,34 +228,34 @@ export function createStructuralMatcher(routes: readonly CompiledRouteIR[]): Com
         bestRank = mRank;
       }
     }
-    return {
-      rejected: false as const,
-      lookupPath: p.lookupPath,
-      match: best !== undefined && bestParams !== undefined ? { route: best, params: bestParams } : null,
-    };
+    return best !== undefined && bestParams !== undefined ? { route: best, params: bestParams } : null;
   };
 
   return {
     hasUnsafeStaticKey: true,
     matchRouteId(method: HttpMethod, cleanPath: string, ctx: Context): number {
-      const res = resolve(method, cleanPath);
-      if (res.rejected) return -2;
+      const p = prep(cleanPath);
+      if (p === null) return -2;
       if (ctx.originalPath !== cleanPath) (ctx as { originalPath: string }).originalPath = cleanPath;
-      if (ctx.path !== res.lookupPath) (ctx as { path: string }).path = res.lookupPath;
-      if (res.match === null) return -1;
-      (ctx as { params: Record<string, string> }).params = res.match.params;
-      return res.match.route.id >= 2 ? res.match.route.id : -3;
+      if (ctx.path !== p.lookupPath) (ctx as { path: string }).path = p.lookupPath;
+      const hit = pickBest(method, p.valueSegs, p.trailingSlash);
+      if (hit === null) return -1;
+      (ctx as { params: Record<string, string> }).params = hit.params;
+      return hit.route.id >= 2 ? hit.route.id : -3;
     },
     match(method: HttpMethod, rawPath: string): CompiledRouteMatch | null {
-      const res = resolve(method, rawPath);
-      return res.rejected ? null : res.match;
+      const p = prep(rawPath);
+      return p === null ? null : pickBest(method, p.valueSegs, p.trailingSlash);
     },
     findAllowed(rawPath: string): AllowedMethodsResult {
       const p = prep(rawPath);
       if (p === null) return { allowed: [], allowHeader: '' };
       const allowed: HttpMethod[] = [];
       for (const r of routes) {
-        if (matchRouteSegs(r, p.lookupSegs, p.valueSegs) !== null && !allowed.includes(r.method)) {
+        if (
+          matchRouteSegs(r, p.valueSegs, caseSensitive, strict, decode, p.trailingSlash) !== null &&
+          !allowed.includes(r.method)
+        ) {
           allowed.push(r.method);
         }
       }

@@ -15,6 +15,7 @@ import type {
 import { NextRushError } from '@nextrush/errors';
 import { INSPECT_PROVIDER, SECURITY_AUDIT } from '@nextrush/types';
 import { compileApp, type CompilableApplication } from './compiler/compile-app';
+import { matchingOptionsOf } from './compiler/structural-matcher';
 import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
   getOrCreateFetchRunner,
@@ -67,23 +68,6 @@ const TELEMETRY_OBSERVER_KEY = Symbol.for('nr.telemetryObserver');
 const TELEMETRY_COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
 const TELEMETRY_MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
-
-interface MatchingOptionsSnapshot {
-  readonly prefix?: string;
-  readonly caseSensitive?: boolean;
-  readonly strict?: boolean;
-  readonly decode?: boolean;
-}
-
-function matchingOptionsOf(target: unknown): MatchingOptionsSnapshot | undefined {
-  if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
-    return undefined;
-  }
-  const provider = (target as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER];
-  if (typeof provider !== 'function') return undefined;
-  const fragment = (provider as () => { data?: MatchingOptionsSnapshot } | undefined).call(target);
-  return fragment?.data;
-}
 
 export class Application {
   private readonly middlewareStack: Middleware[] = [];

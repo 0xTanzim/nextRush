@@ -1,7 +1,18 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { StageKind, type CompiledRouteIR, type Context, type HttpMethod, type Middleware } from '@nextrush/types';
-import { createStructuralMatcher } from '../compiler/structural-matcher.js';
+import {
+  INSPECT_PROVIDER,
+  StageKind,
+  type CompiledRouteIR,
+  type Context,
+  type HttpMethod,
+  type Middleware,
+  type ParamConstraintIR,
+  type Router,
+} from '@nextrush/types';
+import { createApp } from '../application.js';
+import { createStructuralMatcher, hasUnsafeDotSeg, type StructuralMatcherOptions } from '../compiler/structural-matcher.js';
+import { createMockContext } from './_shared/create-mock-context.js';
 
 function makeCtx(path: string, originalPath = path): Context {
   return {
@@ -125,5 +136,315 @@ describe('createStructuralMatcher', () => {
       }),
       { numRuns: 30, seed: 20261214 }
     );
+  });
+
+  it('enforces parameter constraints and router matching options (caseSensitive, strict, decode)', () => {
+    const constrainedRoutes: CompiledRouteIR[] = [
+      makeRoute(2, 'GET', '/orders/:orderId<int>', {
+        staticSegments: ['orders', null],
+        params: [{ name: 'orderId', segmentIndex: 1, constraint: { kind: 'int', raw: 'int' } }],
+      }),
+      makeRoute(3, 'GET', '/env/:mode<prod|staging>', {
+        staticSegments: ['env', null],
+        params: [{ name: 'mode', segmentIndex: 1, constraint: { kind: 'enum', raw: 'prod|staging', values: ['prod', 'staging'] } }],
+      }),
+      makeRoute(4, 'GET', '/regex/:num(\\d+)', { staticSegments: [] }),
+    ];
+
+    const cMatcher = createStructuralMatcher(constrainedRoutes);
+    expect(cMatcher.match('GET', '/orders/42')?.route.id).toBe(2);
+    expect(cMatcher.match('GET', '/orders/abc')).toBeNull();
+    expect(cMatcher.findAllowed('/orders/abc')).toEqual({ allowed: [], allowHeader: '' });
+    expect(cMatcher.match('GET', '/env/prod')?.route.id).toBe(3);
+    expect(cMatcher.match('GET', '/env/dev')).toBeNull();
+    expect(cMatcher.match('GET', '/regex/123')?.route.id).toBe(4);
+    expect(cMatcher.match('GET', '/regex/xyz')).toBeNull();
+
+    const optRoutes: CompiledRouteIR[] = [
+      makeRoute(2, 'GET', '/CaseExact/:name', {
+        staticSegments: ['CaseExact', null],
+        params: [{ name: 'name', segmentIndex: 1 }],
+      }),
+      makeRoute(3, 'GET', '/strict/', { staticSegments: ['strict'] }),
+    ];
+    const strictCaseMatcher = createStructuralMatcher(optRoutes, {
+      caseSensitive: true,
+      strict: true,
+      decode: false,
+    });
+    const ctxExact = makeCtx('/CaseExact/Alice%20Smith');
+    expect(strictCaseMatcher.matchRouteId!('GET', '/CaseExact/Alice%20Smith', ctxExact)).toBe(2);
+    expect(ctxExact.path).toBe('/CaseExact/Alice%20Smith');
+    expect(ctxExact.params).toEqual({ name: 'Alice%20Smith' });
+    expect(strictCaseMatcher.match('GET', '/caseexact/Alice')).toBeNull();
+    expect(strictCaseMatcher.match('GET', '/strict/')).not.toBeNull();
+    expect(strictCaseMatcher.match('GET', '/strict')).toBeNull();
+  });
+
+  it('matches spec oracle across random (caseSensitive, strict, decode) and constrained routes (fast-check)', () => {
+    const specCheckConstraint = (c: ParamConstraintIR, val: string): boolean => {
+      switch (c.kind) {
+        case 'int':
+          return /^\d{1,20}$/.test(val);
+        case 'uuid':
+          return /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(val);
+        case 'slug':
+          return /^[a-z0-9-]+$/.test(val);
+        case 'alpha':
+          return /^[a-zA-Z]+$/.test(val);
+        case 'alnum':
+          return /^[a-zA-Z0-9]+$/.test(val);
+        case 'enum':
+          return (c.values ?? []).includes(val);
+      }
+    };
+
+    const oracleResolve = (
+      routes: readonly CompiledRouteIR[],
+      opts: StructuralMatcherOptions,
+      method: HttpMethod,
+      rawPath: string
+    ): { id: number; params: Record<string, string> } | 'dot' | null => {
+      const qIdx = rawPath.indexOf('?');
+      const rawNoQ = qIdx === -1 ? rawPath : rawPath.slice(0, qIdx);
+      if (hasUnsafeDotSeg(rawNoQ)) return 'dot';
+
+      const cs = opts.caseSensitive === true;
+      const strict = opts.strict === true;
+      const decode = opts.decode !== false;
+      const collapsed = rawNoQ.replace(/\/{2,}/g, '/') || '/';
+      const norm = !strict && collapsed.length > 1 && collapsed.endsWith('/') ? collapsed.slice(0, -1) : collapsed;
+      const hasTrail = norm.length > 1 && norm.endsWith('/');
+      const stripped = hasTrail ? norm.slice(0, -1) : norm;
+      const segs = stripped === '/' ? [] : stripped.slice(1).split('/');
+
+      let best: { id: number; rank: number; score: number; params: Record<string, string> } | undefined;
+      for (const r of routes) {
+        const rank = r.method === method ? 3 : method === 'HEAD' && r.method === 'GET' ? 2 : (r.method as string) === 'ALL' ? 1 : 0;
+        if (rank === 0) continue;
+        if (strict && r.pattern !== '/' && !r.isWildcard && hasTrail !== r.pattern.endsWith('/')) continue;
+        if (r.isWildcard) {
+          if (segs.length < r.staticSegments.length) continue;
+        } else if (segs.length !== r.staticSegments.length) {
+          continue;
+        }
+
+        const params: Record<string, string> = Object.create(null) as Record<string, string>;
+        let score = 0;
+        let ok = true;
+        let pIdx = 0;
+        for (let i = 0; i < r.staticSegments.length; i++) {
+          const lit = r.staticSegments[i];
+          if (lit === null || lit === undefined) {
+            if (r.isWildcard && i === r.staticSegments.length - 1) {
+              const rawRest = segs.slice(i).join('/');
+              try {
+                params['*'] = decode ? decodeURIComponent(rawRest) : rawRest;
+              } catch {
+                params['*'] = rawRest;
+              }
+              score += 1;
+              break;
+            }
+            const pd = r.params[pIdx++];
+            let val = segs[i]!;
+            if (decode) {
+              try {
+                val = decodeURIComponent(val);
+              } catch {
+                val = segs[i]!;
+              }
+            }
+            if (pd?.constraint !== undefined && !specCheckConstraint(pd.constraint, val)) {
+              ok = false;
+              break;
+            }
+            if (pd !== undefined) params[pd.name] = val;
+            score += pd?.constraint !== undefined ? 20 : 10;
+          } else {
+            const cmp = cs ? segs[i]! === lit : segs[i]!.toLowerCase() === lit.toLowerCase();
+            if (!cmp) {
+              ok = false;
+              break;
+            }
+            score += 100;
+          }
+        }
+        if (ok && (best === undefined || rank > best.rank || (rank === best.rank && score > best.score))) {
+          best = { id: r.id, rank, score, params };
+        }
+      }
+      return best === undefined ? null : { id: best.id, params: best.params };
+    };
+
+    const routes: CompiledRouteIR[] = [
+      makeRoute(2, 'GET', '/Items/Exact', { staticSegments: ['Items', 'Exact'] }),
+      makeRoute(3, 'GET', '/Items/:id<int>', {
+        staticSegments: ['Items', null],
+        params: [{ name: 'id', segmentIndex: 1, constraint: { kind: 'int', raw: 'int' } }],
+      }),
+      makeRoute(4, 'GET', '/Items/:slug<slug>', {
+        staticSegments: ['Items', null],
+        params: [{ name: 'slug', segmentIndex: 1, constraint: { kind: 'slug', raw: 'slug' } }],
+      }),
+      makeRoute(5, 'GET', '/uuids/:uid<uuid>', {
+        staticSegments: ['uuids', null],
+        params: [{ name: 'uid', segmentIndex: 1, constraint: { kind: 'uuid', raw: 'uuid' } }],
+      }),
+      makeRoute(6, 'GET', '/Env/:mode<prod|dev>', {
+        staticSegments: ['Env', null],
+        params: [{ name: 'mode', segmentIndex: 1, constraint: { kind: 'enum', raw: 'prod|dev', values: ['prod', 'dev'] } }],
+      }),
+      makeRoute(7, 'GET', '/Alpha/:code<alpha>', {
+        staticSegments: ['Alpha', null],
+        params: [{ name: 'code', segmentIndex: 1, constraint: { kind: 'alpha', raw: 'alpha' } }],
+      }),
+      makeRoute(8, 'GET', '/Alnum/:tag<alnum>', {
+        staticSegments: ['Alnum', null],
+        params: [{ name: 'tag', segmentIndex: 1, constraint: { kind: 'alnum', raw: 'alnum' } }],
+      }),
+      makeRoute(9, 'ALL' as HttpMethod, '/Files/*', { staticSegments: ['Files', null], isWildcard: true }),
+      makeRoute(10, 'GET', '/StrictEnd/', { staticSegments: ['StrictEnd'] }),
+    ];
+
+    const segPool = fc.constantFrom(
+      'Items',
+      'items',
+      'Exact',
+      'exact',
+      '42',
+      'abc-1',
+      'ABC_1',
+      '550e8400-e29b-41d4-a716-446655440000',
+      'not-a-uuid',
+      'Env',
+      'env',
+      'prod',
+      'staging',
+      'Alpha',
+      'Alnum',
+      'OnlyAlpha',
+      'Alpha99',
+      'Files',
+      'StrictEnd',
+      'a%20b',
+      'a%2Fb',
+      '%ZZ',
+      '..',
+      '%2e%2e'
+    );
+
+    fc.assert(
+      fc.property(
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        fc.constantFrom<HttpMethod>('GET', 'HEAD', 'POST'),
+        fc.array(segPool, { minLength: 1, maxLength: 3 }),
+        fc.boolean(),
+        fc.boolean(),
+        (caseSensitive, strict, decode, method, rawSegs, addTrail, addQuery) => {
+          const opts: StructuralMatcherOptions = { caseSensitive, strict, decode };
+          const rawPath = '/' + rawSegs.join('/') + (addTrail ? '/' : '') + (addQuery ? '?v=1' : '');
+          const matcher = createStructuralMatcher(routes, opts);
+          const ctx = makeCtx(rawPath);
+          const id = matcher.matchRouteId!(method, rawPath, ctx);
+          const expected = oracleResolve(routes, opts, method, rawPath);
+
+          if (expected === 'dot') {
+            expect(id).toBe(-2);
+            expect(matcher.match(method, rawPath)).toBeNull();
+          } else if (expected === null) {
+            expect(id).toBe(-1);
+            expect(matcher.match(method, rawPath)).toBeNull();
+          } else {
+            expect(id).toBe(expected.id);
+            expect(ctx.params).toEqual(expected.params);
+            expect(matcher.match(method, rawPath)?.route.id).toBe(expected.id);
+          }
+        }
+      ),
+      { numRuns: 200, seed: 20261214 }
+    );
+  });
+
+  it('enforces constrained mount routes and router caseSensitive option end-to-end inside createApp', async () => {
+    const emptyRouter = {
+      compileRoutes: (): CompiledRouteIR[] => [],
+      compileMatcher: () => ({ hasUnsafeStaticKey: true, match: () => null, findAllowed: () => ({ allowed: [], allowHeader: '' }) }),
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+    } as unknown as Router;
+
+    const childRoute = makeRoute(2, 'GET', '/:orderId<int>', {
+      mountPrefix: '/Orders',
+      staticSegments: [null],
+      params: [{ name: 'orderId', segmentIndex: 0, constraint: { kind: 'int', raw: 'int' } }],
+    });
+    const childRouter = {
+      compileRoutes: (): CompiledRouteIR[] => [childRoute],
+      compileMatcher: () => ({
+        hasUnsafeStaticKey: false,
+        match(method: HttpMethod, path: string) {
+          if (method !== 'GET' || !/^\/\d+$/.test(path)) return null;
+          return { route: childRoute, params: { orderId: path.slice(1) } };
+        },
+        findAllowed: () => ({ allowed: ['GET'], allowHeader: 'GET' }),
+      }),
+      routes: () => async (ctx: Context, next: () => Promise<void>) => {
+        if (ctx.method === 'GET' && /^\/\d+$/.test(ctx.path)) {
+          ctx.status = 200;
+          ctx.body = { orderId: ctx.path.slice(1) };
+          return;
+        }
+        await next();
+      },
+      [INSPECT_PROVIDER]: () => ({ data: { caseSensitive: true, strict: false, decode: true } }),
+    } as unknown as Router;
+
+    const app = createApp({ env: 'production', router: emptyRouter });
+    app.route('/Orders', childRouter);
+    app.use(async (ctx, next) => {
+      await next();
+      if (!ctx.responded && ctx.body === undefined) {
+        ctx.status = 404;
+        ctx.body = 'fell-through';
+      }
+    });
+    await app.ready();
+    const dispatch = app.compile().dispatch!;
+
+    const okCtx = createMockContext({ method: 'GET', path: '/Orders/42', url: '/Orders/42', originalPath: '/Orders/42' });
+    await dispatch(okCtx);
+    expect(okCtx.status).toBe(200);
+
+    const badConstraintCtx = createMockContext({
+      method: 'GET',
+      path: '/Orders/abc',
+      url: '/Orders/abc',
+      originalPath: '/Orders/abc',
+    });
+    await dispatch(badConstraintCtx);
+    expect(badConstraintCtx.status).toBe(404);
+    expect(badConstraintCtx.body).toBe('fell-through');
+
+    const badCaseCtx = createMockContext({
+      method: 'GET',
+      path: '/orders/42',
+      url: '/orders/42',
+      originalPath: '/orders/42',
+    });
+    await dispatch(badCaseCtx);
+    expect(badCaseCtx.status).toBe(404);
+    expect(badCaseCtx.body).toBe('fell-through');
+  });
+
+  it('derives wildcard before strict trailing-slash check and fails closed on unknown constraints (SEC-002)', () => {
+    const syntheticWildcard = makeRoute(2, 'GET', '/files/*', { staticSegments: [], isWildcard: false });
+    const strictWildcardMatcher = createStructuralMatcher([syntheticWildcard], { strict: true });
+    expect(strictWildcardMatcher.match('GET', '/files/a/b/')?.route.id).toBe(2);
+
+    const unknownConstraintRoute = makeRoute(3, 'GET', '/items/:id<hex>', { staticSegments: [] });
+    const unknownMatcher = createStructuralMatcher([unknownConstraintRoute]);
+    expect(() => unknownMatcher.match('GET', '/items/abc')).toThrow();
   });
 });

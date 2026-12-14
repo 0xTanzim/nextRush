@@ -55,13 +55,24 @@ export const padEnd: ValueHelper = (value, length = 0, char = ' ') => {
   return String(value).padEnd(len, String(char));
 };
 
+function isHtmlTagStarter(code: number): boolean {
+  return (
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 33 ||
+    code === 47 ||
+    code === 63
+  );
+}
+
 export const stripHtml: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
   const input = String(value);
   let out = '';
   let inTag = false;
   let quote = '';
-  for (let i = 0; i < input.length; i++) {
+  const len = input.length;
+  for (let i = 0; i < len; i++) {
     const ch = input[i]!;
     if (inTag) {
       if (quote) {
@@ -74,13 +85,21 @@ export const stripHtml: ValueHelper = (value) => {
       continue;
     }
     if (ch === '<') {
-      inTag = true;
-      quote = '';
-      continue;
+      let k = i + 1;
+      while (k < len && input.charCodeAt(k) === 60) k++;
+      if (k < len && isHtmlTagStarter(input.charCodeAt(k))) {
+        inTag = true;
+        quote = '';
+        i = k - 1;
+        continue;
+      }
+      if (k > i + 1) {
+        out += input.slice(i, k);
+        i = k - 1;
+        continue;
+      }
     }
-    if (ch !== '>') {
-      out += ch;
-    }
+    out += ch;
   }
   return out;
 };

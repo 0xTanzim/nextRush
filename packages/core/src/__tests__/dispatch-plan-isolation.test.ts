@@ -1,6 +1,7 @@
 import {
   DISPATCH_SETTLED_SYNC,
   DYNAMIC_OVERFLOW_ROUTE_ID,
+  INSPECT_PROVIDER,
   RESOLVED_PROMISE,
   RouteCaps,
   STAGE_KIND,
@@ -1601,5 +1602,116 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
       ),
       { numRuns: 300, seed: 20261214 }
     );
+  });
+
+  it('resolveMatchOnly queries original collapsed path before lowercase fallback so case-sensitive matchers and param casing stay intact', async () => {
+    const calls: string[] = [];
+    const caseSensitiveRoute: CompiledRouteIR = {
+      id: 2,
+      method: 'GET',
+      pattern: '/Users/:id',
+      staticSegments: ['Users', null],
+      params: [{ name: 'id', segmentIndex: 1 }],
+      isWildcard: false,
+      allowHeader: 'GET',
+      caps: 0,
+      executionTier: 'tier1-direct',
+      stages: [
+        {
+          kind: StageKind.HANDLER,
+          name: 'user',
+          fn: ((ctx: Context) => {
+            ctx.status = 200;
+            ctx.body = { id: ctx.params['id'], path: ctx.path };
+          }) as Middleware,
+        },
+      ],
+      handler: (ctx: Context) => {
+        ctx.status = 200;
+        ctx.body = { id: ctx.params['id'], path: ctx.path };
+      },
+      autoHead: false,
+    };
+
+    const matchOnlyCaseRouter = {
+      compileRoutes: (): CompiledRouteIR[] => [caseSensitiveRoute],
+      compileMatcher: (): CompiledMatcher => ({
+        hasUnsafeStaticKey: false,
+        match(method: HttpMethod, path: string) {
+          calls.push(path);
+          if (method !== 'GET' || !path.startsWith('/Users/')) return null;
+          const id = path.slice('/Users/'.length);
+          return { route: caseSensitiveRoute, params: { id } };
+        },
+        findAllowed: () => ({ allowed: ['GET'], allowHeader: 'GET' }),
+      }),
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+    } as unknown as Router;
+
+    const app = createApp({ env: 'production', router: matchOnlyCaseRouter });
+    await app.ready();
+    const compiled = app.compile();
+
+    const hitCtx = makeTrackableCtx('GET', '//Users//Alice');
+    await compiled.dispatch!(hitCtx);
+    expect(calls[0]).toBe('/Users/Alice');
+    expect(hitCtx.status).toBe(200);
+    expect(hitCtx.body).toEqual({ id: 'Alice', path: '/Users/Alice' });
+  });
+
+  it('resolveMatchOnly does not fall back to lowercase when router is caseSensitive: true (SEC-001)', async () => {
+    const adminRoute: CompiledRouteIR = {
+      id: 2,
+      method: 'GET',
+      pattern: '/admin',
+      staticSegments: ['admin'],
+      params: [],
+      isWildcard: false,
+      allowHeader: 'GET',
+      caps: 0,
+      executionTier: 'tier1-direct',
+      stages: [
+        {
+          kind: StageKind.HANDLER,
+          name: 'admin',
+          fn: ((ctx: Context) => {
+            ctx.status = 200;
+            ctx.body = 'secret-admin';
+          }) as Middleware,
+        },
+      ],
+      handler: (ctx: Context) => {
+        ctx.status = 200;
+        ctx.body = 'secret-admin';
+      },
+      autoHead: false,
+    };
+
+    const strictCaseRouter = {
+      compileRoutes: (): CompiledRouteIR[] => [adminRoute],
+      compileMatcher: (): CompiledMatcher => ({
+        hasUnsafeStaticKey: false,
+        match(method: HttpMethod, path: string) {
+          return method === 'GET' && path === '/admin' ? { route: adminRoute, params: {} } : null;
+        },
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      }),
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      [INSPECT_PROVIDER]: () => ({ data: { caseSensitive: true } }),
+    } as unknown as Router;
+
+    const app = createApp({ env: 'production', router: strictCaseRouter });
+    await app.ready();
+    const compiled = app.compile();
+
+    const upperCtx = makeTrackableCtx('GET', '/ADMIN');
+    await compiled.dispatch!(upperCtx);
+    expect(upperCtx.status).toBe(404);
+    expect(upperCtx.body).not.toBe('secret-admin');
+
+    const exactCtx = makeTrackableCtx('GET', '/admin');
+    await compiled.dispatch!(exactCtx);
+    expect(exactCtx.status).toBe(200);
+    expect(exactCtx.body).toBe('secret-admin');
   });
 });
