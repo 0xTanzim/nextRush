@@ -43,7 +43,10 @@ function withRawReadCounter(
 let server: Server;
 let baseUrl: string;
 
-function serve(handler: (ctx: NodeContext) => void | Promise<void>): Promise<void> {
+async function serve(handler: (ctx: NodeContext) => void | Promise<void>): Promise<void> {
+  if (server?.listening) {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
   server = createServer((req, res) => {
     const ctx = new NodeContext(req, res);
     Promise.resolve(handler(ctx)).then(
