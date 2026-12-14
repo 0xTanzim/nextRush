@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,33 +58,42 @@ function transformSource(source, filename) {
  * @returns {string}
  */
 function transformWithCache(filename, format) {
-  let st;
+  let srcFd = -1;
+  let stamp = '';
+  let cachePath = '';
+  let code = '';
   try {
-    st = statSync(filename);
-  } catch {
-    const source = readFileSync(filename, 'utf-8');
-    return transformSource(source, filename);
-  }
-  const stamp = `${String(st.mtimeMs)}:${String(st.size)}:${format}:di2\n`;
-  const cachePath = join(
-    SWC_CACHE_DIR,
-    `${createHash('sha1').update(filename).digest('hex')}.cache`
-  );
-  try {
-    if (ensureSafeCacheDir()) {
-      const fileStat = lstatSync(cachePath);
-      if (!fileStat.isSymbolicLink() && fileStat.isFile()) {
-        const cached = readFileSync(cachePath, 'utf-8');
-        if (cached.startsWith(stamp)) {
-          return cached.slice(stamp.length);
+    srcFd = openSync(filename, constants.O_RDONLY);
+    const st = fstatSync(srcFd);
+    stamp = `${String(st.mtimeMs)}:${String(st.size)}:${format}:di2\n`;
+    cachePath = join(
+      SWC_CACHE_DIR,
+      `${createHash('sha1').update(filename).digest('hex')}.cache`
+    );
+    try {
+      if (ensureSafeCacheDir()) {
+        const noFollow = process.platform !== 'win32' ? constants.O_NOFOLLOW : 0;
+        const cfd = openSync(cachePath, constants.O_RDONLY | noFollow);
+        try {
+          const cst = fstatSync(cfd);
+          if (cst.isFile()) {
+            const cached = readFileSync(cfd, 'utf-8');
+            if (cached.startsWith(stamp)) {
+              return cached.slice(stamp.length);
+            }
+          }
+        } finally {
+          closeSync(cfd);
         }
       }
+    } catch (err) {
+      void err;
     }
-  } catch (err) {
-    void err;
+    const source = readFileSync(srcFd, 'utf-8');
+    code = transformSource(source, filename);
+  } finally {
+    if (srcFd !== -1) closeSync(srcFd);
   }
-  const source = readFileSync(filename, 'utf-8');
-  const code = transformSource(source, filename);
   let tmpPath = '';
   try {
     if (ensureSafeCacheDir()) {

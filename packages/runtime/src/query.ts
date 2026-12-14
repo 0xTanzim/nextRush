@@ -23,12 +23,10 @@ function isDeniedKey(key: string): boolean {
 function appendQueryParam(result: QueryParams, key: string, value: string): boolean {
   if (isDeniedKey(key)) return false;
   const existing = result[key];
-  if (existing === undefined) {
-    result[key] = value;
-  } else if (Array.isArray(existing)) {
+  if (Array.isArray(existing)) {
     existing.push(value);
   } else {
-    result[key] = [existing, value];
+    result[key] = existing === undefined ? value : [existing, value];
   }
   return true;
 }

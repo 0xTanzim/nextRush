@@ -16,7 +16,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { cliError, toErrorEnvelope, type CliErrorEnvelope } from '../output/cli-output.js';
 import { readRegularFileBounded } from '../utils/regular-file.js';
@@ -80,7 +80,12 @@ export interface ActiveWorktree {
   readonly cleanup: () => CliErrorEnvelope | undefined;
 }
 
-const DEFAULT_BASE_DIR = join(tmpdir(), 'nextrush-worktrees');
+const xdgState = process.env.XDG_STATE_HOME;
+const DEFAULT_BASE_DIR = join(
+  xdgState !== undefined && xdgState.length > 0 ? xdgState : join(homedir(), '.local', 'state'),
+  'nextrush',
+  'worktrees'
+);
 const JANITOR_LOCK_STALE_MS = 60_000;
 const DEFAULT_ORPHAN_GRACE_MS = 5_000;
 
