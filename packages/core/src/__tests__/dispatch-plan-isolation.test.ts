@@ -14,7 +14,9 @@ import {
   type Middleware,
   type RouteHandler,
   type Router,
+  type StageIR,
 } from '@nextrush/types';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
 import { SKIP_ON_BODYLESS } from '../application-pipeline';
@@ -1047,6 +1049,69 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     await handlerExec(makeTrackableCtx('GET', '/guard-after'));
     expect(events).toEqual(['guard-responded', 'after-ran']);
 
+    const onionEvents: string[] = [];
+    const respondedBeforeMw: Middleware = async (ctx, next) => {
+      onionEvents.push('responded-before');
+      ctx.body = 'early';
+      (ctx as { responded: boolean }).responded = true;
+      await next();
+    };
+    const onionWithAfter: Middleware = async (_ctx, next) => {
+      onionEvents.push('onion-before');
+      await next();
+      onionEvents.push('onion-after');
+    };
+    (onionWithAfter as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.ONION;
+    const tailAfterMw: Middleware = () => {
+      onionEvents.push('tail-after');
+    };
+    (tailAfterMw as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.AFTER;
+    const onionAfterExec = compileSlotWithPrefix(
+      [
+        { kind: StageKind.ONION, name: 'before', fn: respondedBeforeMw },
+        { kind: StageKind.ONION, name: 'onion', fn: onionWithAfter },
+        { kind: StageKind.AFTER, name: 'after', fn: tailAfterMw },
+      ],
+      async () => {
+        onionEvents.push('handler-should-not-run');
+      },
+      false
+    );
+    await onionAfterExec(makeTrackableCtx('GET', '/onion-after'));
+    expect(onionEvents).toEqual(['responded-before', 'onion-before', 'tail-after', 'onion-after']);
+
+    const mountedEvents: string[] = [];
+    const mountedMain = createDispatchRouterDouble([]);
+    const mountedChild = createDispatchRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/pub/hello',
+        mountPrefix: '/pub',
+        handler: (ctx) => {
+          mountedEvents.push('mounted-handler-should-not-run');
+          ctx.body = 'hello';
+        },
+      },
+    ]);
+    const mountedGuardMw: Middleware = (ctx) => {
+      mountedEvents.push('mounted-guard');
+      ctx.body = 'stopped';
+      (ctx as { responded: boolean }).responded = true;
+    };
+    (mountedGuardMw as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.GUARD;
+    const mountedAfterMw: Middleware = () => {
+      mountedEvents.push('mounted-after');
+    };
+    (mountedAfterMw as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.AFTER;
+    const mountedAfterApp = createApp({ env: 'production', router: mountedMain });
+    mountedAfterApp.use(mountedGuardMw);
+    mountedAfterApp.route('/pub', mountedChild);
+    mountedAfterApp.use(mountedAfterMw);
+    await mountedAfterApp.ready();
+    await mountedAfterApp.compile().dispatch!(makeTrackableCtx('GET', '/pub/hello'));
+    expect(mountedEvents).toEqual(['mounted-guard', 'mounted-after']);
+
     const fourRunner = createFourMiddlewareRunner(
       (_ctx, next) => next(),
       (_ctx, next) => next(),
@@ -1064,5 +1129,138 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
         throw new Error('outer-sync-boom');
       })
     ).resolves.toBeUndefined();
+  });
+
+  it('property: stage continuation preserves AFTER, ONION symmetry, and handler suppression across arbitrary GUARD/ONION/AFTER sequences', async () => {
+    type StageOp = 'guard-pass' | 'guard-respond' | 'onion' | 'after';
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.constantFrom<StageOp>('guard-pass', 'guard-respond', 'onion', 'after'), {
+          minLength: 1,
+          maxLength: 6,
+        }),
+        fc.boolean(),
+        async (ops, hasMountGuard) => {
+          const splitAt = hasMountGuard ? Math.floor(ops.length / 2) : ops.length;
+          const hasAfterAtOrAfter = (idx: number): boolean =>
+            ops.slice(idx).some((o) => o === 'after');
+
+          const oracleTrace: string[] = [];
+          const simulateFrom = (i: number, responded: boolean): boolean => {
+            if (hasMountGuard && i === splitAt) {
+              if (responded) {
+                if (!hasAfterAtOrAfter(splitAt)) return responded;
+              } else {
+                oracleTrace.push('handler');
+                return true;
+              }
+            }
+            if (i >= ops.length) {
+              if (!hasMountGuard && !responded) {
+                oracleTrace.push('handler');
+                return true;
+              }
+              return responded;
+            }
+            const op = ops[i]!;
+            if (op === 'onion') {
+              oracleTrace.push(`onion-in:${i}`);
+              const nextResponded = simulateFrom(i + 1, responded);
+              oracleTrace.push(`onion-out:${i}`);
+              return nextResponded;
+            }
+            if (op === 'after') {
+              oracleTrace.push(`after:${i}`);
+              return simulateFrom(i + 1, responded);
+            }
+            if (responded) {
+              if (!hasAfterAtOrAfter(i + 1)) return true;
+              return simulateFrom(i + 1, true);
+            }
+            if (op === 'guard-respond') {
+              oracleTrace.push(`guard-respond:${i}`);
+              if (!hasAfterAtOrAfter(i + 1)) return true;
+              return simulateFrom(i + 1, true);
+            }
+            oracleTrace.push(`guard-pass:${i}`);
+            return simulateFrom(i + 1, false);
+          };
+          simulateFrom(0, false);
+
+          const actualTrace: string[] = [];
+          const makeOpMiddleware = (
+            op: StageOp,
+            idx: number
+          ): { kind: StageIR['kind']; mw: Middleware } => {
+            if (op === 'onion') {
+              const mw: Middleware = async (_ctx, next) => {
+                actualTrace.push(`onion-in:${idx}`);
+                await next();
+                actualTrace.push(`onion-out:${idx}`);
+              };
+              (mw as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.ONION;
+              return { kind: StageKind.ONION, mw };
+            }
+            if (op === 'after') {
+              const mw: Middleware = () => {
+                actualTrace.push(`after:${idx}`);
+              };
+              (mw as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.AFTER;
+              return { kind: StageKind.AFTER, mw };
+            }
+            const mw: Middleware = (ctx) => {
+              actualTrace.push(`${op}:${idx}`);
+              if (op === 'guard-respond') {
+                ctx.body = 'stopped';
+                (ctx as { responded: boolean }).responded = true;
+              }
+            };
+            (mw as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.GUARD;
+            return { kind: StageKind.GUARD, mw };
+          };
+
+          if (hasMountGuard) {
+            const main = createDispatchRouterDouble([]);
+            const child = createDispatchRouterDouble([
+              {
+                id: 2,
+                method: 'GET',
+                pattern: '/hit',
+                mountPrefix: '/p',
+                handler: (ctx) => {
+                  actualTrace.push('handler');
+                  ctx.body = 'ok';
+                },
+              },
+            ]);
+            const app = createApp({ env: 'production', router: main });
+            for (let i = 0; i < ops.length; i++) {
+              if (i === splitAt) app.route('/p', child);
+              app.use(makeOpMiddleware(ops[i]!, i).mw);
+            }
+            if (splitAt === ops.length) app.route('/p', child);
+            await app.ready();
+            await app.compile().dispatch!(makeTrackableCtx('GET', '/p/hit'));
+          } else {
+            const stages = ops.map((op, idx) => {
+              const { kind, mw } = makeOpMiddleware(op, idx);
+              return { kind, name: `s${idx}`, fn: mw };
+            });
+            const exec = compileSlotWithPrefix(
+              stages,
+              async (ctx) => {
+                actualTrace.push('handler');
+                ctx.body = 'ok';
+              },
+              false
+            );
+            await exec(makeTrackableCtx('GET', '/unguarded'));
+          }
+
+          expect(actualTrace).toEqual(oracleTrace);
+        }
+      ),
+      { numRuns: 100, seed: 20261214 }
+    );
   });
 });

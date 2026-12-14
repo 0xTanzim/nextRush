@@ -2,6 +2,7 @@ import {
   DISPATCH_SETTLED_SYNC,
   DYNAMIC_OVERFLOW_ROUTE_ID,
   RESOLVED_PROMISE,
+  StageKind,
   UNMATCHED_ROUTE_ID,
   type CompiledMatcher,
   type CompiledRouteIR,
@@ -15,7 +16,11 @@ import {
 import { matchesFoldedMountPrefix, type MountOwnershipAssignment } from '../application-boot';
 import { composePipeline } from '../middleware';
 import { rejectSyncError } from '../middleware-fastpaths';
-import { compileSlotWithPrefix, compileStageExecutor, stageToMiddleware } from './stage-executor';
+import {
+  appendStagesWithAfter,
+  compileSlotWithPrefix,
+  compileStageExecutor,
+} from './stage-executor';
 
 const EMPTY_PARAMS: Record<string, string> = Object.freeze(
   Object.create(null) as Record<string, string>
@@ -303,13 +308,33 @@ export function buildCompiledDispatchPlan(
       return compileSlotWithPrefix(rootPreStages, dispatchTerminal, warnDoubleResponse);
     }
 
-    const fns: Middleware[] = [];
-    for (const seg of guardSegments) {
-      for (const s of seg.preStages) {
-        fns.push(stageToMiddleware(s));
+    const hasAfterInStages = (stages: readonly StageIR[]): boolean => {
+      for (const s of stages) {
+        if (s.kind === StageKind.AFTER) return true;
       }
+      return false;
+    };
+
+    const tailHasAfter = new Array<boolean>(guardSegments.length);
+    let runningAfter = hasAfterInStages(rootPreStages);
+    const rootHasAfter = runningAfter;
+    for (let si = guardSegments.length - 1; si >= 0; si--) {
+      tailHasAfter[si] = runningAfter;
+      if (!runningAfter && hasAfterInStages(guardSegments[si]!.preStages)) {
+        runningAfter = true;
+      }
+    }
+
+    const fns: Middleware[] = [];
+    for (let si = 0; si < guardSegments.length; si++) {
+      const seg = guardSegments[si]!;
+      const downstreamAfter = tailHasAfter[si] ?? false;
+      appendStagesWithAfter(fns, seg.preStages, downstreamAfter);
       const assignment = seg.assignment;
       fns.push((ctx: Context, next?: () => Promise<void>): Promise<void> => {
+        if (downstreamAfter && ctx.responded) {
+          return next !== undefined ? next() : RESOLVED_PROMISE;
+        }
         const method = ctx.method;
         const path = ctx.path;
         if (!hasUnsafeStatic) {
@@ -339,10 +364,12 @@ export function buildCompiledDispatchPlan(
       });
     }
 
-    for (const s of rootPreStages) {
-      fns.push(stageToMiddleware(s));
-    }
-    fns.push(dispatchTerminal);
+    appendStagesWithAfter(fns, rootPreStages, false);
+    fns.push(
+      rootHasAfter || runningAfter
+        ? (ctx: Context): Promise<void> => (ctx.responded ? RESOLVED_PROMISE : dispatchTerminal(ctx))
+        : dispatchTerminal
+    );
     return composePipeline(fns, warnDoubleResponse, true);
   };
 

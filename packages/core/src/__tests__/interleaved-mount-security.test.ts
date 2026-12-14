@@ -342,169 +342,171 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
     expect(dispatchAllowedCtx.body).toEqual({ secret: 'classified' });
   });
 
-  it('assigns an explicit HEAD replacement to the later mount after intervening auth', async () => {
-    const routes: Array<{
-      id: number;
-      method: HttpMethod;
-      pattern: string;
-      mountPrefix: string;
-      mountOrdinal: number;
-      autoHead: boolean;
-      handler: RouteHandler;
-    }> = [];
-    let ordinalSeq = 0;
-    let idSeq = 2;
+  it('assigns an explicit HEAD replacement to the later mount after intervening auth (with and without mountOrdinal)', async () => {
+    for (const useOrdinals of [true, false]) {
+      const routes: Array<{
+        id: number;
+        method: HttpMethod;
+        pattern: string;
+        mountPrefix: string;
+        mountOrdinal?: number;
+        autoHead: boolean;
+        handler: RouteHandler;
+      }> = [];
+      let ordinalSeq = 0;
+      let idSeq = 2;
 
-    const headRouter = {
-      mount: (
-        prefix: string,
-        subRouter: {
-          _subRoutes: Array<{
-            method: HttpMethod;
-            pattern: string;
-            handler: (ctx: Context) => void | Promise<void>;
-            autoHead?: boolean;
-          }>;
-        }
-      ) => {
-        const ordinal = ordinalSeq++;
-        for (const r of subRouter._subRoutes) {
-          const fullPattern = `${prefix}${r.pattern}`;
-          const existing = routes.find((e) => e.method === r.method && e.pattern === fullPattern);
-          if (existing && r.method === 'HEAD' && existing.autoHead) {
-            existing.autoHead = false;
-            existing.handler = r.handler as RouteHandler;
-            existing.mountOrdinal = ordinal;
-            existing.mountPrefix = prefix;
-          } else {
-            routes.push({
-              id: idSeq++,
-              method: r.method,
-              pattern: fullPattern,
-              mountPrefix: prefix,
-              mountOrdinal: ordinal,
-              autoHead: r.autoHead === true,
-              handler: r.handler as RouteHandler,
-            });
+      const headRouter = {
+        mount: (
+          prefix: string,
+          subRouter: {
+            _subRoutes: Array<{
+              method: HttpMethod;
+              pattern: string;
+              handler: (ctx: Context) => void | Promise<void>;
+              autoHead?: boolean;
+            }>;
           }
-        }
-      },
-      compileRoutes: (): CompiledRouteIR[] =>
-        routes.map((r) => ({
-          id: r.id,
-          method: r.method,
-          pattern: r.pattern,
-          allowHeader: 'GET, HEAD',
-          handler: r.handler,
-          staticSegments: r.pattern.slice(1).split('/'),
-          params: [],
-          isWildcard: false,
-          mountPrefix: r.mountPrefix,
-          mountOrdinal: r.mountOrdinal,
-          autoHead: r.autoHead,
-          caps: 0,
-          executionTier: 'tier1-direct',
-          stages: [{ kind: StageKind.HANDLER, name: 'h', fn: r.handler }],
-        })),
-      compileMatcher: () => ({
-        match: (method: HttpMethod, path: string) => {
-          const hit = routes.find((r) => r.method === method && r.pattern === path);
-          if (!hit) return null;
-          return {
-            route: {
-              id: hit.id,
-              method: hit.method,
-              pattern: hit.pattern,
-              allowHeader: 'GET, HEAD',
-              handler: hit.handler,
-              staticSegments: hit.pattern.slice(1).split('/'),
-              params: [],
-              isWildcard: false,
-              mountPrefix: hit.mountPrefix,
-              mountOrdinal: hit.mountOrdinal,
-              autoHead: hit.autoHead,
-              caps: 0,
-              executionTier: 'tier1-direct',
-              stages: [{ kind: StageKind.HANDLER, name: 'h', fn: hit.handler }],
-            },
-            params: {},
-          };
+        ) => {
+          const ordinal = useOrdinals ? ordinalSeq++ : undefined;
+          for (const r of subRouter._subRoutes) {
+            const fullPattern = `${prefix}${r.pattern}`;
+            const existing = routes.find((e) => e.method === r.method && e.pattern === fullPattern);
+            if (existing && r.method === 'HEAD' && existing.autoHead) {
+              existing.autoHead = false;
+              existing.handler = r.handler as RouteHandler;
+              if (ordinal !== undefined) existing.mountOrdinal = ordinal;
+              existing.mountPrefix = prefix;
+            } else {
+              routes.push({
+                id: idSeq++,
+                method: r.method,
+                pattern: fullPattern,
+                mountPrefix: prefix,
+                ...(ordinal !== undefined ? { mountOrdinal: ordinal } : {}),
+                autoHead: r.autoHead === true,
+                handler: r.handler as RouteHandler,
+              });
+            }
+          }
         },
-        findAllowed: () => ({ allowed: [], allowHeader: '' }),
-      }),
-      routes: () => async (ctx: Context, next: () => Promise<void>) => {
-        const hit = routes.find((r) => r.method === ctx.method && r.pattern === ctx.path);
-        if (hit) {
-          await (hit.handler as (c: Context) => void | Promise<void>)(ctx);
+        compileRoutes: (): CompiledRouteIR[] =>
+          routes.map((r) => ({
+            id: r.id,
+            method: r.method,
+            pattern: r.pattern,
+            allowHeader: 'GET, HEAD',
+            handler: r.handler,
+            staticSegments: r.pattern.slice(1).split('/'),
+            params: [],
+            isWildcard: false,
+            mountPrefix: r.mountPrefix,
+            ...(r.mountOrdinal !== undefined ? { mountOrdinal: r.mountOrdinal } : {}),
+            autoHead: r.autoHead,
+            caps: 0,
+            executionTier: 'tier1-direct',
+            stages: [{ kind: StageKind.HANDLER, name: 'h', fn: r.handler }],
+          })),
+        compileMatcher: () => ({
+          match: (method: HttpMethod, path: string) => {
+            const hit = routes.find((r) => r.method === method && r.pattern === path);
+            if (!hit) return null;
+            return {
+              route: {
+                id: hit.id,
+                method: hit.method,
+                pattern: hit.pattern,
+                allowHeader: 'GET, HEAD',
+                handler: hit.handler,
+                staticSegments: hit.pattern.slice(1).split('/'),
+                params: [],
+                isWildcard: false,
+                mountPrefix: hit.mountPrefix,
+                ...(hit.mountOrdinal !== undefined ? { mountOrdinal: hit.mountOrdinal } : {}),
+                autoHead: hit.autoHead,
+                caps: 0,
+                executionTier: 'tier1-direct',
+                stages: [{ kind: StageKind.HANDLER, name: 'h', fn: hit.handler }],
+              },
+              params: {},
+            };
+          },
+          findAllowed: () => ({ allowed: [], allowHeader: '' }),
+        }),
+        routes: () => async (ctx: Context, next: () => Promise<void>) => {
+          const hit = routes.find((r) => r.method === ctx.method && r.pattern === ctx.path);
+          if (hit) {
+            await (hit.handler as (c: Context) => void | Promise<void>)(ctx);
+            return;
+          }
+          await next();
+        },
+      };
+
+      let explicitHeadCalls = 0;
+      const mount1Sub = {
+        _subRoutes: [
+          {
+            method: 'GET' as HttpMethod,
+            pattern: '/items',
+            handler: (ctx: Context) => ctx.json({ get: true }),
+          },
+          {
+            method: 'HEAD' as HttpMethod,
+            pattern: '/items',
+            autoHead: true,
+            handler: (ctx: Context) => {
+              ctx.status = 200;
+            },
+          },
+        ],
+        compileRoutes: () => [],
+        routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      };
+      const mount2Sub = {
+        _subRoutes: [
+          {
+            method: 'HEAD' as HttpMethod,
+            pattern: '/items',
+            handler: (ctx: Context) => {
+              explicitHeadCalls++;
+              ctx.status = 204;
+            },
+          },
+        ],
+        compileRoutes: () => [],
+        routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      };
+
+      const app = createApp({ router: headRouter as never });
+      app.route('/v1', mount1Sub as never);
+      app.use(async (ctx, next) => {
+        if (ctx.get('authorization') === 'Bearer head-ok') {
+          await next();
           return;
         }
-        await next();
-      },
-    };
+        ctx.status = 401;
+        ctx.json({ error: 'unauthorized' });
+      });
+      app.route('/v1', mount2Sub as never);
+      await app.ready();
 
-    let explicitHeadCalls = 0;
-    const mount1Sub = {
-      _subRoutes: [
-        {
-          method: 'GET' as HttpMethod,
-          pattern: '/items',
-          handler: (ctx: Context) => ctx.json({ get: true }),
-        },
-        {
-          method: 'HEAD' as HttpMethod,
-          pattern: '/items',
-          autoHead: true,
-          handler: (ctx: Context) => {
-            ctx.status = 200;
-          },
-        },
-      ],
-      compileRoutes: () => [],
-      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-    };
-    const mount2Sub = {
-      _subRoutes: [
-        {
-          method: 'HEAD' as HttpMethod,
-          pattern: '/items',
-          handler: (ctx: Context) => {
-            explicitHeadCalls++;
-            ctx.status = 204;
-          },
-        },
-      ],
-      compileRoutes: () => [],
-      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-    };
+      const deniedFetch = await app.fetch(new Request('http://localhost/v1/items', { method: 'HEAD' }));
+      expect(deniedFetch.status).toBe(401);
+      expect(explicitHeadCalls).toBe(0);
 
-    const app = createApp({ router: headRouter as never });
-    app.route('/v1', mount1Sub as never);
-    app.use(async (ctx, next) => {
-      if (ctx.get('authorization') === 'Bearer head-ok') {
-        await next();
-        return;
-      }
-      ctx.status = 401;
-      ctx.json({ error: 'unauthorized' });
-    });
-    app.route('/v1', mount2Sub as never);
-    await app.ready();
+      const compiled = app.compile();
+      const deniedCompiled = makeCtx('/v1/items');
+      (deniedCompiled as { method: HttpMethod }).method = 'HEAD';
+      await compiled.dispatch!(deniedCompiled);
+      expect(deniedCompiled.status).toBe(401);
+      expect(explicitHeadCalls).toBe(0);
 
-    const deniedFetch = await app.fetch(new Request('http://localhost/v1/items', { method: 'HEAD' }));
-    expect(deniedFetch.status).toBe(401);
-    expect(explicitHeadCalls).toBe(0);
-
-    const compiled = app.compile();
-    const deniedCompiled = makeCtx('/v1/items');
-    (deniedCompiled as { method: HttpMethod }).method = 'HEAD';
-    await compiled.dispatch!(deniedCompiled);
-    expect(deniedCompiled.status).toBe(401);
-    expect(explicitHeadCalls).toBe(0);
-
-    const allowedCompiled = makeCtx('/v1/items', { authorization: 'Bearer head-ok' });
-    (allowedCompiled as { method: HttpMethod }).method = 'HEAD';
-    await compiled.dispatch!(allowedCompiled);
-    expect(allowedCompiled.status).toBe(204);
-    expect(explicitHeadCalls).toBe(1);
+      const allowedCompiled = makeCtx('/v1/items', { authorization: 'Bearer head-ok' });
+      (allowedCompiled as { method: HttpMethod }).method = 'HEAD';
+      await compiled.dispatch!(allowedCompiled);
+      expect(allowedCompiled.status).toBe(204);
+      expect(explicitHeadCalls).toBe(1);
+    }
   });
 });
