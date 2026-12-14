@@ -260,8 +260,11 @@ export function normalizePath(prefix: string, routePath: string): string {
   for (const raw of [prefix, routePath]) {
     const trimmed = raw.trim();
     if (!trimmed || trimmed === '/') continue;
-    const cleaned = trimmed.replace(/^\/+|\/+$/g, '');
-    if (cleaned) parts.push(cleaned);
+    let start = 0;
+    let end = trimmed.length;
+    while (start < end && trimmed.charCodeAt(start) === 0x2f) start++;
+    while (end > start && trimmed.charCodeAt(end - 1) === 0x2f) end--;
+    if (end > start) parts.push(trimmed.slice(start, end));
   }
   return '/' + parts.join('/');
 }

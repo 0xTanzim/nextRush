@@ -57,7 +57,32 @@ export const padEnd: ValueHelper = (value, length = 0, char = ' ') => {
 
 export const stripHtml: ValueHelper = (value) => {
   if (value === null || value === undefined) return '';
-  return String(value).replace(/<[^>]*>/g, '');
+  const input = String(value);
+  let out = '';
+  let inTag = false;
+  let quote = '';
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (inTag) {
+      if (quote) {
+        if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        inTag = false;
+      }
+      continue;
+    }
+    if (ch === '<') {
+      inTag = true;
+      quote = '';
+      continue;
+    }
+    if (ch !== '>') {
+      out += ch;
+    }
+  }
+  return out;
 };
 
 export const split: ValueHelper = (value, separator = ',') => {

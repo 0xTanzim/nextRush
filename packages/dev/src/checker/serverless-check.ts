@@ -3,6 +3,67 @@ export interface TopLevelAwaitCheckResult {
   lines: number[];
 }
 
+const isIdentChar = (c: number): boolean =>
+  (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95 || c === 36;
+
+function hasAsyncArrowOrFunction(line: string): boolean {
+  const len = line.length;
+  const parenAsyncStack: boolean[] = [];
+  let pendingAsyncParen = false;
+
+  for (let i = 0; i < len; i++) {
+    const ch = line.charCodeAt(i);
+    if (ch === 40) {
+      parenAsyncStack.push(pendingAsyncParen);
+      pendingAsyncParen = false;
+      continue;
+    }
+    if (ch === 41) {
+      pendingAsyncParen = false;
+      const wasAsync = parenAsyncStack.pop() ?? false;
+      if (wasAsync) {
+        let k = i + 1;
+        while (k < len && (line.charCodeAt(k) === 32 || line.charCodeAt(k) === 9)) k++;
+        if (line.startsWith('=>', k)) return true;
+      }
+      continue;
+    }
+    if (ch !== 32 && ch !== 9) {
+      pendingAsyncParen = false;
+    }
+    if (
+      line.startsWith('async', i) &&
+      (i === 0 || !isIdentChar(line.charCodeAt(i - 1))) &&
+      i + 5 < len &&
+      (line.charCodeAt(i + 5) === 32 || line.charCodeAt(i + 5) === 9)
+    ) {
+      let cursor = i + 5;
+      while (cursor < len && (line.charCodeAt(cursor) === 32 || line.charCodeAt(cursor) === 9)) {
+        cursor++;
+      }
+      if (
+        line.startsWith('function', cursor) &&
+        (cursor + 8 >= len || !isIdentChar(line.charCodeAt(cursor + 8)))
+      ) {
+        return true;
+      }
+      if (cursor < len && line.charCodeAt(cursor) === 40) {
+        pendingAsyncParen = true;
+        i = cursor - 1;
+        continue;
+      }
+      let idEnd = cursor;
+      while (idEnd < len && isIdentChar(line.charCodeAt(idEnd))) idEnd++;
+      if (idEnd > cursor) {
+        let k = idEnd;
+        while (k < len && (line.charCodeAt(k) === 32 || line.charCodeAt(k) === 9)) k++;
+        if (line.startsWith('=>', k)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function detectTopLevelAwait(content: string): TopLevelAwaitCheckResult {
   const lines = content.split('\n');
   const matchingLines: number[] = [];
@@ -18,8 +79,7 @@ export function detectTopLevelAwait(content: string): TopLevelAwaitCheckResult {
     }
 
     if (braceDepth === 0 && /\bawait\s+/.test(trimmed)) {
-      const isAsyncDeclaration = /async\s+(function|\([^)]*\)\s*=>|[a-zA-Z0-9_$]+\s*=>)/.test(trimmed);
-      if (!isAsyncDeclaration) {
+      if (!hasAsyncArrowOrFunction(trimmed)) {
         matchingLines.push(i + 1);
       }
     }

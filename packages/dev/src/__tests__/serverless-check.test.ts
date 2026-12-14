@@ -51,4 +51,16 @@ export default app;
     expect(warning).toContain('ERR_REQUIRE_ASYNC_MODULE');
     expect(warning).toContain('createLambdaHandler(async () =>');
   });
+
+  it('handles repeated async-paren ReDoS payloads in linear O(N) time', () => {
+    const payload = 'await ' + 'async ('.repeat(7000);
+    const t0 = performance.now();
+    const res = detectTopLevelAwait(payload);
+    expect(performance.now() - t0).toBeLessThan(25);
+    expect(res.hasTopLevelAwait).toBe(true);
+    expect(res.lines).toEqual([1]);
+
+    const safeAsyncArrow = 'await Promise.resolve(1); const fn = async (a, b) => a + b;';
+    expect(detectTopLevelAwait(safeAsyncArrow).hasTopLevelAwait).toBe(false);
+  });
 });

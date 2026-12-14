@@ -97,50 +97,85 @@ export function setNestedValue(
 
   for (let i = 0; i < parts.length - 1; i++) {
     const part = parts[i];
-    if (part === undefined) {
+    if (part === undefined || isForbiddenKey(part)) {
       continue;
     }
     if (Array.isArray(current)) {
-      const index = parseInt(part, 10);
+      if (!isAsciiDigits(part)) return;
+      const index = Number(part);
       if (!(index >= 0 && index < 1000)) {
         return;
       }
+      const nextPart = parts[i + 1];
+      const isNextNumeric = nextPart !== undefined && isAsciiDigits(nextPart);
+      const existing = current[index];
+      if (typeof existing !== 'object' || existing === null) {
+        current[index] = isNextNumeric ? [] : createUrlEncodedBag();
+      }
+      current = current[index] as Record<string, unknown>;
+      continue;
     }
 
     const nextPart = parts[i + 1];
     const isNextNumeric = nextPart !== undefined && isAsciiDigits(nextPart);
-    const existing = current[part];
+    const existing = Object.hasOwn(current, part) ? current[part] : undefined;
 
     if (typeof existing !== 'object' || existing === null) {
-      current[part] = isNextNumeric ? [] : createUrlEncodedBag();
+      Object.defineProperty(current, part, {
+        value: isNextNumeric ? [] : createUrlEncodedBag(),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
     }
 
     current = current[part] as Record<string, unknown>;
   }
 
   const lastPart = parts[parts.length - 1];
-  if (lastPart === undefined) {
-    return;
-  }
-
-  if (isArrayPush) {
-    const existing = current[lastPart];
-    if (Array.isArray(existing)) {
-      existing.push(value);
-    } else {
-      current[lastPart] = [value];
-    }
+  if (lastPart === undefined || isForbiddenKey(lastPart)) {
     return;
   }
 
   if (Array.isArray(current)) {
-    const index = parseInt(lastPart, 10);
-    if (!Number.isNaN(index) && index >= 0 && index < 1000) {
-      (current as unknown[])[index] = value;
+    if (!isAsciiDigits(lastPart)) return;
+    const index = Number(lastPart);
+    if (index >= 0 && index < 1000) {
+      if (isArrayPush) {
+        const existing = current[index];
+        if (Array.isArray(existing)) {
+          existing.push(value);
+        } else {
+          current[index] = [value];
+        }
+      } else {
+        (current as unknown[])[index] = value;
+      }
     }
-  } else {
-    current[lastPart] = value;
+    return;
   }
+
+  if (isArrayPush) {
+    const existing = Object.hasOwn(current, lastPart) ? current[lastPart] : undefined;
+    if (Array.isArray(existing)) {
+      existing.push(value);
+    } else {
+      Object.defineProperty(current, lastPart, {
+        value: [value],
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+    return;
+  }
+
+  Object.defineProperty(current, lastPart, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
 }
 
 export function parseUrlEncoded(

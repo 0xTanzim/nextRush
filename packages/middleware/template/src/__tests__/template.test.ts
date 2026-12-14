@@ -450,6 +450,14 @@ describe('Built-in Helpers', () => {
 
     it('stripHtml should remove HTML tags', () => {
       expect(helpers.stripHtml('<p>Hello <b>World</b></p>')).toBe('Hello World');
+      expect(helpers.stripHtml('<img src=x onerror=alert(1)')).toBe('');
+      expect(helpers.stripHtml('<a title=">" onclick="alert(1)">ok</a>')).toBe('ok');
+      expect(helpers.stripHtml('<<script>>alert(1)<</script>>')).toBe('alert(1)');
+
+      const redosPayload = '<'.repeat(50_000);
+      const t0 = performance.now();
+      expect(helpers.stripHtml(redosPayload)).toBe('');
+      expect(performance.now() - t0).toBeLessThan(25);
     });
 
     it('split should split string', () => {

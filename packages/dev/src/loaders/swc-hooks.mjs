@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { lstatSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { synthesizeStaticInject } from './di-static-inject.mjs';
@@ -21,8 +20,23 @@ const envCacheDir = process.env.NEXTRUSH_SWC_CACHE_DIR;
 const SWC_CACHE_DIR =
   envCacheDir !== undefined && envCacheDir.length > 0
     ? envCacheDir
-    : join(tmpdir(), 'nextrush-swc-cache-v2');
+    : join(process.cwd(), 'node_modules', '.cache', 'nextrush-swc');
 let cacheDirReady = false;
+
+function ensureSafeCacheDir() {
+  if (cacheDirReady) return true;
+  mkdirSync(SWC_CACHE_DIR, { recursive: true, mode: 0o700 });
+  const dirStat = lstatSync(SWC_CACHE_DIR);
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    return false;
+  }
+  const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+  if (uid !== undefined && dirStat.uid !== uid) {
+    return false;
+  }
+  cacheDirReady = true;
+  return true;
+}
 
 /**
  * @param {string} source
@@ -57,23 +71,37 @@ function transformWithCache(filename, format) {
     `${createHash('sha1').update(filename).digest('hex')}.cache`
   );
   try {
-    const cached = readFileSync(cachePath, 'utf-8');
-    if (cached.startsWith(stamp)) {
-      return cached.slice(stamp.length);
+    if (ensureSafeCacheDir()) {
+      const fileStat = lstatSync(cachePath);
+      if (!fileStat.isSymbolicLink() && fileStat.isFile()) {
+        const cached = readFileSync(cachePath, 'utf-8');
+        if (cached.startsWith(stamp)) {
+          return cached.slice(stamp.length);
+        }
+      }
     }
   } catch (err) {
     void err;
   }
   const source = readFileSync(filename, 'utf-8');
   const code = transformSource(source, filename);
+  let tmpPath = '';
   try {
-    if (!cacheDirReady) {
-      mkdirSync(SWC_CACHE_DIR, { recursive: true });
-      cacheDirReady = true;
+    if (ensureSafeCacheDir()) {
+      tmpPath = `${cachePath}.${String(process.pid)}.${randomBytes(6).toString('hex')}.tmp`;
+      writeFileSync(tmpPath, stamp + code, { encoding: 'utf-8', flag: 'wx', mode: 0o600 });
+      renameSync(tmpPath, cachePath);
+      tmpPath = '';
     }
-    writeFileSync(cachePath, stamp + code, 'utf-8');
   } catch (err) {
     void err;
+    if (tmpPath) {
+      try {
+        unlinkSync(tmpPath);
+      } catch (cleanupErr) {
+        void cleanupErr;
+      }
+    }
   }
   return code;
 }

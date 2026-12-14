@@ -10,6 +10,7 @@ import {
   Validated,
   ValidationError,
   defineController,
+  normalizePath,
   registerControllers,
   registerModule,
   validated,
@@ -273,5 +274,15 @@ describe('Audit Gaps — @Validate({ headers }), Cross-Paradigm Duplicate Routes
       ],
     });
     expect(Wired).toBe(TypedCtrl);
+  });
+
+  it('normalizes paths in linear O(N) time without ReDoS on repeated slashes', () => {
+    expect(normalizePath('///api///', '///users///')).toBe('/api/users');
+    expect(normalizePath('/', '/')).toBe('/');
+    const payload = 'a' + '/'.repeat(50_000) + 'b';
+    const t0 = performance.now();
+    const out = normalizePath('/', payload);
+    expect(performance.now() - t0).toBeLessThan(20);
+    expect(out).toBe('/' + payload);
   });
 });
