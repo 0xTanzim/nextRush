@@ -9,3 +9,42 @@ NullProtoBagFn.prototype = NULL_PROTO;
 export function createNullProtoBag(): Record<string, string | string[]> {
   return new (NullProtoBagFn as unknown as new () => Record<string, string | string[]>)();
 }
+
+function ParamBox1(this: Record<string, string | string[]>, k0: string, v0: string): void {
+  this[k0] = v0;
+}
+ParamBox1.prototype = NULL_PROTO;
+
+export function createParam1(k0: string, v0: string): Record<string, string | string[]> {
+  return new (
+    ParamBox1 as unknown as new (k0: string, v0: string) => Record<string, string | string[]>
+  )(k0, v0);
+}
+
+function ParamBox2(
+  this: Record<string, string | string[]>,
+  k0: string,
+  v0: string,
+  k1: string,
+  v1: string
+): void {
+  this[k0] = v0;
+  this[k1] = v1;
+}
+ParamBox2.prototype = NULL_PROTO;
+
+export function createParam2(
+  k0: string,
+  v0: string,
+  k1: string,
+  v1: string
+): Record<string, string | string[]> {
+  return new (
+    ParamBox2 as unknown as new (
+      k0: string,
+      v0: string,
+      k1: string,
+      v1: string
+    ) => Record<string, string | string[]>
+  )(k0, v0, k1, v1);
+}
