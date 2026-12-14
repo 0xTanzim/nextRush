@@ -35,6 +35,7 @@ import {
   compileSlotWithPrefix,
   compileStageExecutor,
 } from './stage-executor';
+import { createStructuralMatcher } from './structural-matcher';
 
 export interface CompilableApplication extends ApplicationPipelineState {
   readonly router?: Router;
@@ -219,7 +220,9 @@ export function compileApp(
     });
   }
 
-  const matcher = app.router?.compileMatcher?.(compiledRoutes) ?? null;
+  const matcher =
+    app.router?.compileMatcher?.(compiledRoutes) ??
+    (compiledRoutes.length > 0 ? createStructuralMatcher(compiledRoutes) : null);
   const fallbackStages = stackModel.fallbackStages;
   const fallbackExec = compileStageExecutor(fallbackStages, { warnDoubleResponse });
   const execute = app.compileRunnerCallback();

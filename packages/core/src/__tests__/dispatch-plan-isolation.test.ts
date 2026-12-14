@@ -1293,7 +1293,7 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     expect(allowedStructCtx.status).toBe(200);
     expect(allowedStructCtx.body).toBe('panel-ok');
     expect(structuralEvents).toEqual(['pre-mw', 'panel-handler']);
-    expect(structuralRoutesCalls).toBe(1);
+    expect(structuralRoutesCalls).toBe(0);
 
     structuralEvents.length = 0;
     structuralRoutesCalls = 0;
@@ -1324,6 +1324,149 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
         throw new Error('outer-sync-boom');
       })
     ).resolves.toBeUndefined();
+
+    const directStagesEvents: string[] = [];
+    const directGuardRespond: Middleware = (ctx) => {
+      directStagesEvents.push('direct-guard');
+      ctx.status = 403;
+      ctx.body = 'denied';
+      (ctx as { responded: boolean }).responded = true;
+    };
+    (directGuardRespond as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.GUARD;
+    const directAfterSync: Middleware = () => {
+      directStagesEvents.push('direct-after-sync');
+    };
+    (directAfterSync as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.AFTER;
+    const directAsyncPrefix: Middleware = async () => {
+      directStagesEvents.push('direct-before-async');
+      await Promise.resolve();
+    };
+    (directAsyncPrefix as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.BEFORE;
+
+    const syncDirectAfterExec = compileSlotWithPrefix(
+      [
+        { kind: StageKind.GUARD, name: 'g', fn: directGuardRespond },
+        { kind: StageKind.AFTER, name: 'a', fn: directAfterSync },
+      ],
+      async () => {
+        directStagesEvents.push('handler-skipped');
+      },
+      false
+    );
+    await syncDirectAfterExec(makeTrackableCtx('GET', '/direct-after'));
+    expect(directStagesEvents).toEqual(['direct-guard', 'direct-after-sync']);
+
+    directStagesEvents.length = 0;
+    const asyncDirectAfterExec = compileSlotWithPrefix(
+      [
+        { kind: StageKind.BEFORE, name: 'b', fn: directAsyncPrefix },
+        { kind: StageKind.GUARD, name: 'g', fn: directGuardRespond },
+        { kind: StageKind.AFTER, name: 'a', fn: directAfterSync },
+      ],
+      async () => {
+        directStagesEvents.push('handler-skipped');
+      },
+      false
+    );
+    await asyncDirectAfterExec(makeTrackableCtx('GET', '/direct-async-after'));
+    expect(directStagesEvents).toEqual([
+      'direct-before-async',
+      'direct-guard',
+      'direct-after-sync',
+    ]);
+
+    let matchOnlySpyCount = 0;
+    let observedStripPath = '';
+    let observedOriginalPath = '';
+    const matchOnlyRouter = {
+      mount: () => matchOnlyRouter,
+      compileRoutes: (): CompiledRouteIR[] => [
+        {
+          id: 2,
+          method: 'GET',
+          pattern: '/api/users',
+          mountPrefix: '/api',
+          staticSegments: ['api', 'users'],
+          params: [],
+          isWildcard: false,
+          allowHeader: 'GET',
+          caps: 0,
+          executionTier: 'tier1-direct' as const,
+          stages: [
+            {
+              kind: StageKind.HANDLER,
+              name: 'users',
+              fn: ((ctx: Context) => {
+                observedStripPath = ctx.path;
+                observedOriginalPath = ctx.originalPath ?? '';
+                ctx.status = 200;
+                ctx.body = 'users-ok';
+              }) as Middleware,
+            },
+          ],
+          handler: (ctx: Context) => {
+            observedStripPath = ctx.path;
+            observedOriginalPath = ctx.originalPath ?? '';
+            ctx.status = 200;
+            ctx.body = 'users-ok';
+          },
+          autoHead: false,
+        },
+      ],
+      compileMatcher: (compiled: readonly CompiledRouteIR[]): CompiledMatcher => ({
+        hasUnsafeStaticKey: true,
+        match(method: HttpMethod, path: string) {
+          matchOnlySpyCount++;
+          const hit = compiled.find((r) => r.method === method && r.pattern === path);
+          return hit !== undefined ? { route: hit, params: {} } : null;
+        },
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      }),
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+    } as unknown as Router;
+    const matchOnlyApp = createApp({ env: 'production', router: matchOnlyRouter });
+    matchOnlyApp.route('/api', { compileRoutes: () => [], routes: () => async (_c: Context, n: () => Promise<void>) => n() } as unknown as Router);
+    await matchOnlyApp.ready();
+    const matchOnlyCompiled = matchOnlyApp.compile();
+
+    const slashCaseCtx = makeTrackableCtx('GET', '//api//users');
+    await matchOnlyCompiled.dispatch!(slashCaseCtx);
+    expect(slashCaseCtx.status).toBe(200);
+    expect(observedStripPath).toBe('/users');
+    expect(observedOriginalPath).toBe('//api//users');
+    expect(matchOnlySpyCount).toBe(1);
+
+    const dotCtx = makeTrackableCtx('GET', '/api/../secret');
+    await matchOnlyCompiled.dispatch!(dotCtx);
+    expect(dotCtx.status).toBe(400);
+
+    const syncThrowRouter = {
+      compileRoutes: () => [],
+      routes: () => {
+        const mw: Middleware = () => {
+          throw new Error('sync-root-boom');
+        };
+        (mw as unknown as Record<symbol, boolean>)[Symbol.for('nextrush.directRouterDispatch')] = true;
+        return mw;
+      },
+    } as unknown as Router;
+    const runnerErrApp = createApp({ env: 'production', router: syncThrowRouter });
+    let appErrHandlerRan = 0;
+    runnerErrApp.setErrorHandler((err, ctx) => {
+      appErrHandlerRan++;
+      ctx.status = 502;
+      ctx.body = err.message;
+      (ctx as { responded: boolean }).responded = true;
+    });
+    await runnerErrApp.ready();
+    await expect(runnerErrApp.compileRunnerCallback()(makeTrackableCtx('GET', '/'))).rejects.toThrow(
+      'sync-root-boom'
+    );
+    expect(appErrHandlerRan).toBe(0);
+    const unmanagedCtx = makeTrackableCtx('GET', '/');
+    await expect(runnerErrApp.callback()(unmanagedCtx)).resolves.toBeUndefined();
+    expect(appErrHandlerRan).toBe(1);
+    expect(unmanagedCtx.status).toBe(502);
   });
 
   it('property: stage continuation preserves AFTER, ONION symmetry, and handler suppression across arbitrary GUARD/ONION/AFTER sequences', async () => {

@@ -447,4 +447,98 @@ describe('Phase 0a — Sync direct lane, mountPrefix restore, compile-time bodyl
     await expect(compiledWithRunner.executeRoute(compiledPost, failCtx)).rejects.toBe(failBoom);
     expect(failCtx.responded).toBe(false);
   });
+
+  it('executes trailing AFTER stages and suppresses HANDLER when GUARD responds inside a hasOnion pipeline', async () => {
+    const events: string[] = [];
+    const stages: StageIR[] = [
+      {
+        kind: StageKind.ONION,
+        name: 'onion',
+        fn: async (_ctx, next) => {
+          events.push('onion-pre');
+          await next();
+          events.push('onion-post');
+        },
+      },
+      {
+        kind: StageKind.GUARD,
+        name: 'guard',
+        fn: tagStage((ctx: Context) => {
+          events.push('guard-403');
+          ctx.status = 403;
+          ctx.body = 'denied';
+          (ctx as { responded: boolean }).responded = true;
+        }, StageKind.GUARD),
+      },
+      {
+        kind: StageKind.HANDLER,
+        name: 'handler',
+        fn: (ctx) => {
+          events.push('handler');
+          ctx.status = 200;
+          ctx.body = 'secret';
+        },
+      },
+      {
+        kind: StageKind.AFTER,
+        name: 'after',
+        fn: tagStage(() => {
+          events.push('after');
+        }, StageKind.AFTER),
+      },
+    ];
+
+    const exec = compileStageExecutor(stages, { warnDoubleResponse: false });
+    const ctx = createMockCtx('GET', '/guarded');
+    await exec(ctx);
+    expect(ctx.status).toBe(403);
+    expect(ctx.body).toBe('denied');
+    expect(events).toEqual(['onion-pre', 'guard-403', 'after', 'onion-post']);
+
+    const allowEvents: string[] = [];
+    const allowExec = compileStageExecutor(
+      [
+        stages[0]!,
+        {
+          kind: StageKind.GUARD,
+          name: 'allow-guard',
+          fn: tagStage(() => {
+            allowEvents.push('allow-guard');
+          }, StageKind.GUARD),
+        },
+        {
+          kind: StageKind.HANDLER,
+          name: 'allow-handler',
+          fn: (c: Context) => {
+            allowEvents.push('handler');
+            c.status = 200;
+            c.body = 'ok';
+          },
+        },
+        {
+          kind: StageKind.AFTER,
+          name: 'allow-after',
+          fn: tagStage(() => {
+            allowEvents.push('after');
+          }, StageKind.AFTER),
+        },
+      ].map((s, idx) =>
+        idx === 0
+          ? {
+              ...s,
+              fn: async (_c: Context, next: () => Promise<void>) => {
+                allowEvents.push('onion-pre');
+                await next();
+                allowEvents.push('onion-post');
+              },
+            }
+          : s
+      ),
+      { warnDoubleResponse: false }
+    );
+    const okCtx = createMockCtx('GET', '/allowed');
+    await allowExec(okCtx);
+    expect(okCtx.status).toBe(200);
+    expect(allowEvents).toEqual(['onion-pre', 'allow-guard', 'handler', 'after', 'onion-post']);
+  });
 });

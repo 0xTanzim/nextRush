@@ -18,7 +18,6 @@ import { compileApp, type CompilableApplication } from './compiler/compile-app';
 import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
   getOrCreateFetchRunner,
-  matchesFoldedMountPrefix,
   runApplicationBoot,
   runApplicationShutdown,
   type ApplicationBootTarget,
@@ -286,12 +285,10 @@ export class Application {
       typeof this.router.mount === 'function' &&
       typeof (router as unknown as { compileRoutes?: unknown }).compileRoutes === 'function'
     ) {
-      const beforeRoutes =
-        typeof this.router.compileRoutes === 'function' ? this.router.compileRoutes() : undefined;
       const beforeRouteByKey =
-        beforeRoutes !== undefined
+        typeof this.router.compileRoutes === 'function'
           ? new Map(
-              beforeRoutes.map((r) => [
+              this.router.compileRoutes().map((r) => [
                 `${r.method} ${r.pattern}`,
                 {
                   mountOrdinal: r.mountOrdinal,
@@ -307,7 +304,7 @@ export class Application {
         normalizeMountPrefix(p as string)
       );
       this.router.mount(path, router as unknown as Router);
-      if (beforeRoutes !== undefined && beforeRouteByKey !== undefined && typeof this.router.compileRoutes === 'function') {
+      if (beforeRouteByKey !== undefined && typeof this.router.compileRoutes === 'function') {
         const patterns: string[] = [];
         const ordinalSet = new Set<number>();
         for (const r of this.router.compileRoutes()) {
@@ -324,20 +321,10 @@ export class Application {
           patterns.push(`${r.method} ${r.pattern}`);
           if (r.mountOrdinal !== undefined) ordinalSet.add(r.mountOrdinal);
         }
-        let unclaimedPre = false;
-        if (patterns.length === 0 && beforeRoutes.length > 0) {
-          const claimed = new Set(this._mountGuardSpecs.flatMap((s) => s.patterns ?? []));
-          const folded = specPrefixes.map((p) => p.toLowerCase());
-          unclaimedPre = beforeRoutes.some(
-            (r) =>
-              !claimed.has(`${r.method} ${r.pattern}`) &&
-              matchesFoldedMountPrefix(r.mountPrefix?.toLowerCase(), folded, false)
-          );
-        }
         this._mountGuardSpecs.push({
           index: specIndex,
           prefixes: specPrefixes,
-          ...(unclaimedPre ? {} : { patterns }),
+          patterns,
           ...(ordinalSet.size > 0 ? { ordinals: [...ordinalSet] } : {}),
         });
       } else {

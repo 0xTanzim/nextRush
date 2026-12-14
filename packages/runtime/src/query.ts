@@ -1,5 +1,5 @@
 import type { QueryParams } from '@nextrush/types';
-import { createNullProtoBag, createParam1, createParam2 } from './null-proto';
+import { createNullProtoBag } from './null-proto';
 
 const MAX_QUERY_PARAMS = 256;
 
@@ -48,9 +48,17 @@ export function parseQueryRange(src: string, startOffset: number): QueryParams {
       const k0 = hasEq0 ? src.slice(startOffset, eq0) : src.slice(startOffset, end0);
       if (k0.length > 0 && !isDeniedKey(k0)) {
         const v0 = hasEq0 ? src.slice(eq0 + 1, end0) : '';
-        if (amp0 === -1) return createParam1(k0, v0);
+        if (amp0 === -1) {
+          const out = createNullProtoBag();
+          appendQueryParam(out, k0, v0);
+          return out;
+        }
         const start1 = amp0 + 1;
-        if (start1 >= len) return createParam1(k0, v0);
+        if (start1 >= len) {
+          const out = createNullProtoBag();
+          appendQueryParam(out, k0, v0);
+          return out;
+        }
         const amp1 = src.indexOf('&', start1);
         const end1 = amp1 === -1 ? len : amp1;
         if (end1 > start1) {
@@ -59,7 +67,10 @@ export function parseQueryRange(src: string, startOffset: number): QueryParams {
           const k1 = hasEq1 ? src.slice(start1, eq1) : src.slice(start1, end1);
           if (k1.length > 0 && k1 !== k0 && !isDeniedKey(k1)) {
             if (amp1 === -1 || amp1 + 1 >= len) {
-              return createParam2(k0, v0, k1, hasEq1 ? src.slice(eq1 + 1, end1) : '');
+              const out = createNullProtoBag();
+              appendQueryParam(out, k0, v0);
+              appendQueryParam(out, k1, hasEq1 ? src.slice(eq1 + 1, end1) : '');
+              return out;
             }
           }
         }

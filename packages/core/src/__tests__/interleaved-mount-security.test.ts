@@ -35,12 +35,15 @@ function createBakedMountRouter(includeOrdinals = true): Routable & {
     _routes: [] as BakedRouteSpec[],
     _ordinal: 0,
     get(path: string, handler: RouteHandler) {
-      router._routes.push({
-        id: nextId++,
+      const idx = router._routes.findIndex((r) => r.method === 'GET' && r.pattern === path);
+      const entry: BakedRouteSpec = {
+        id: idx !== -1 ? router._routes[idx]!.id : nextId++,
         method: 'GET',
         pattern: path,
         handler,
-      });
+      };
+      if (idx !== -1) router._routes[idx] = entry;
+      else router._routes.push(entry);
     },
     mount(prefix: string | readonly string[], child: ReturnType<typeof createBakedMountRouter>) {
       const prefixes = Array.isArray(prefix) ? prefix : [prefix];
@@ -556,18 +559,10 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
 
     {
       let guardedPubCalls = 0;
-      type MutableCompiledEntry = {
-        id: number;
-        method: HttpMethod;
-        pattern: string;
-        mountPrefix?: string;
-        handler: RouteHandler;
-        autoHead: boolean;
-      };
-      const entries: MutableCompiledEntry[] = [];
+      const entries: CompiledRouteIR[] = [];
       let nextId = 2;
       const inPlaceRouter = {
-        mount(prefix: string, sub: { _subRoutes?: MutableCompiledEntry[] }) {
+        mount(prefix: string, sub: { _subRoutes?: CompiledRouteIR[] }) {
           const pfx = prefix.endsWith('/') && prefix.length > 1 ? prefix.slice(0, -1) : prefix;
           for (const subRoute of sub._subRoutes ?? []) {
             const fullPattern = `${pfx}${subRoute.pattern === '/' ? '' : subRoute.pattern}`;
@@ -575,37 +570,36 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
               (e) => e.method === subRoute.method && e.pattern === fullPattern
             );
             if (existing !== undefined) {
-              existing.handler = subRoute.handler;
-              existing.autoHead = subRoute.autoHead;
-              existing.mountPrefix = pfx;
+              const mutable = existing as {
+                handler: RouteHandler;
+                autoHead: boolean;
+                mountPrefix?: string;
+                stages: CompiledRouteIR['stages'];
+              };
+              mutable.handler = subRoute.handler;
+              mutable.autoHead = subRoute.autoHead;
+              mutable.mountPrefix = pfx;
+              mutable.stages = [{ kind: StageKind.HANDLER, name: 'handler', fn: subRoute.handler as Middleware }];
             } else {
               entries.push({
                 id: nextId++,
                 method: subRoute.method,
                 pattern: fullPattern,
                 mountPrefix: pfx,
+                staticSegments: [],
+                params: [],
+                isWildcard: false,
+                allowHeader: subRoute.method,
+                caps: 0,
+                executionTier: 'tier1-direct',
+                stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: subRoute.handler as Middleware }],
                 handler: subRoute.handler,
                 autoHead: subRoute.autoHead,
               });
             }
           }
         },
-        compileRoutes: (): CompiledRouteIR[] =>
-          entries.map((r) => ({
-            id: r.id,
-            method: r.method,
-            pattern: r.pattern,
-            ...(r.mountPrefix !== undefined ? { mountPrefix: r.mountPrefix } : {}),
-            staticSegments: [],
-            params: [],
-            isWildcard: false,
-            allowHeader: r.method,
-            caps: 0,
-            executionTier: 'tier1-direct',
-            stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: r.handler as Middleware }],
-            handler: r.handler,
-            autoHead: r.autoHead,
-          })),
+        compileRoutes: (): CompiledRouteIR[] => entries,
         compileMatcher: (compiled: readonly CompiledRouteIR[]): CompiledMatcher => ({
           match(method: HttpMethod, path: string) {
             const hit = compiled.find((r) => r.method === method && r.pattern === path);
@@ -706,5 +700,144 @@ describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownershi
       expect(allowedHead.status).toBe(204);
       expect(guardedPubCalls).toBe(1);
     }
+
+    {
+      let preAdminCalls = 0;
+      let postAdminCalls = 0;
+      const preRouter = createBakedMountRouter(true);
+      preRouter.mount('/api', (() => {
+        const s = createBakedMountRouter(true);
+        s.get('/pre-secret', (ctx) => {
+          preAdminCalls++;
+          ctx.json({ secret: 'pre' });
+        });
+        return s;
+      })());
+
+      const emptySub = createBakedMountRouter(true);
+      const authApp = createApp({ router: preRouter as never });
+      authApp.route('/api', emptySub as never);
+      authApp.use(async (ctx, next) => {
+        if (ctx.get('authorization') === 'Bearer ok') {
+          await next();
+          return;
+        }
+        ctx.status = 401;
+        ctx.json({ error: 'unauthorized' });
+      });
+      await authApp.ready();
+
+      const deniedPreFetch = await authApp.fetch(new Request('http://localhost/api/pre-secret'));
+      expect(deniedPreFetch.status).toBe(401);
+      expect(preAdminCalls).toBe(0);
+      const compiledAuthApp = authApp.compile();
+      const deniedPreCompiled = makeCtx('/api/pre-secret');
+      await compiledAuthApp.dispatch!(deniedPreCompiled);
+      expect(deniedPreCompiled.status).toBe(401);
+      expect(preAdminCalls).toBe(0);
+
+      const matcherlessMain = bakingMatcherlessRouter();
+      const pubSub = createBakedMountRouter(false);
+      pubSub.get('/open', (ctx) => ctx.json({ open: true }));
+      const privSub = createBakedMountRouter(false);
+      privSub.get('/secret', (ctx) => {
+        postAdminCalls++;
+        ctx.json({ secret: true });
+      });
+      const sharedApp = createApp({ router: matcherlessMain as never });
+      sharedApp.route('/api', pubSub as never);
+      sharedApp.use(async (ctx, next) => {
+        if (ctx.get('authorization') === 'Bearer shared') {
+          await next();
+          return;
+        }
+        ctx.status = 401;
+        ctx.json({ error: 'unauthorized' });
+      });
+      sharedApp.route('/api', privSub as never);
+      await sharedApp.ready();
+
+      expect((await sharedApp.fetch(new Request('http://localhost/api/open'))).status).toBe(200);
+      expect((await sharedApp.fetch(new Request('http://localhost/api/secret'))).status).toBe(401);
+      expect(postAdminCalls).toBe(0);
+      const sharedCompiled = sharedApp.compile();
+      const deniedShared = makeCtx('/api/secret');
+      await sharedCompiled.dispatch!(deniedShared);
+      expect(deniedShared.status).toBe(401);
+      expect(postAdminCalls).toBe(0);
+      const allowedShared = makeCtx('/api/secret', { authorization: 'Bearer shared' });
+      await sharedCompiled.dispatch!(allowedShared);
+      expect(allowedShared.status).toBe(200);
+      expect(postAdminCalls).toBe(1);
+    }
+
+    for (const includeOrdinals of [true, false]) {
+      let overwrittenSecretCalls = 0;
+      const baseRouter = createBakedMountRouter(includeOrdinals);
+      const pubSub = createBakedMountRouter(includeOrdinals);
+      pubSub.get('/ping', (ctx) => ctx.json({ from: 'pub' }));
+      pubSub.get('/health', (ctx) => ctx.json({ ok: true }));
+      const app = createApp({ router: baseRouter as never });
+      app.route('/api', pubSub as never);
+      app.use(async (ctx, next) => {
+        if (ctx.get('authorization') === 'Bearer overwrite') {
+          await next();
+          return;
+        }
+        ctx.status = 401;
+        ctx.json({ error: 'unauthorized' });
+      });
+      baseRouter.get('/api/ping', (ctx) => {
+        overwrittenSecretCalls++;
+        ctx.json({ secret: 'overwritten' });
+      });
+      await app.ready();
+
+      expect((await app.fetch(new Request('http://localhost/api/health'))).status).toBe(200);
+      expect((await app.fetch(new Request('http://localhost/api/ping'))).status).toBe(401);
+      expect(overwrittenSecretCalls).toBe(0);
+      const compiled = app.compile();
+      const deniedCtx = makeCtx('/api/ping');
+      await compiled.dispatch!(deniedCtx);
+      expect(deniedCtx.status).toBe(401);
+      expect(overwrittenSecretCalls).toBe(0);
+    }
   });
 });
+
+function bakingMatcherlessRouter() {
+  const routes: CompiledRouteIR[] = [];
+  let nextId = 2;
+  return {
+    mount(prefix: string, child: { _routes?: BakedRouteSpec[] }) {
+      const pfx = prefix === '/' ? '' : prefix;
+      for (const r of child._routes ?? []) {
+        const pattern = `${pfx}${r.pattern === '/' ? '' : r.pattern}` || '/';
+        routes.push({
+          id: nextId++,
+          method: r.method,
+          pattern,
+          mountPrefix: prefix,
+          staticSegments: [],
+          params: [],
+          isWildcard: false,
+          allowHeader: r.method,
+          caps: 0,
+          executionTier: 'tier1-direct',
+          stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: r.handler as Middleware }],
+          handler: r.handler,
+          autoHead: false,
+        });
+      }
+    },
+    compileRoutes: (): readonly CompiledRouteIR[] => routes,
+    routes: () => async (ctx: Context, next: () => Promise<void>) => {
+      const hit = routes.find((r) => r.method === ctx.method && r.pattern === ctx.path);
+      if (hit === undefined) {
+        await next();
+        return;
+      }
+      await hit.handler(ctx, () => RESOLVED_PROMISE);
+    },
+  };
+}

@@ -13,6 +13,7 @@ import type {
   UniversalFetchHandler,
 } from '@nextrush/types';
 import type { ApplicationOptions } from './application-types';
+import { createStructuralMatcher } from './compiler/structural-matcher';
 import {
   FLAG_DRAINING,
   FLAG_READY,
@@ -187,11 +188,22 @@ export function assignMountOwnership(
     if (spec.index > maxIndex) continue;
     if (spec.patterns !== undefined) {
       const ordinals = specOrdinals[si]!;
+      const foldedPrefixes = spec.prefixes.map((p) => p.toLowerCase());
       const resolved: string[] = [];
       for (const key of spec.patterns) {
         if (lastClaimSpecIndex.get(key) !== si) continue;
         const route = routeByKey.get(key);
-        if (hasOrdinals && route?.mountOrdinal !== undefined && !ordinals.has(route.mountOrdinal)) {
+        if (route === undefined || !matchesFoldedMountPrefix(route.mountPrefix?.toLowerCase(), foldedPrefixes)) {
+          continue;
+        }
+        if (
+          spec.ordinals !== undefined &&
+          spec.ordinals.length > 0 &&
+          (route.mountOrdinal === undefined || !ordinals.has(route.mountOrdinal))
+        ) {
+          continue;
+        }
+        if (hasOrdinals && route.mountOrdinal !== undefined && !ordinals.has(route.mountOrdinal)) {
           continue;
         }
         explicitlyClaimed.add(key);
@@ -319,7 +331,7 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
         const matcher =
           typeof target.router.compileMatcher === 'function'
             ? target.router.compileMatcher(routes)
-            : undefined;
+            : createStructuralMatcher(routes);
         const assignments = assignMountOwnership(
           routes,
           specs,

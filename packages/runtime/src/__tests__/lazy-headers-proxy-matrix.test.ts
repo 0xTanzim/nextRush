@@ -197,4 +197,46 @@ describe('Phase 0c-2 — LazyHeadersTarget monomorphic Proxy contract', () => {
     expect(anyRec[userSymFixed]).toBe('fixed-val');
     expect(Object.getOwnPropertySymbols(rec)).toEqual([userSymCfg, userSymFixed]);
   });
+
+  it('preserves proxy receiver identity in symbol/string getters and isolates __proto__ keys as safe own properties in forEach path', () => {
+    const rec = headersToRecord(makeBunLikeHeaders([['x-a', 'alpha']]));
+    const symGetter = Symbol('recv-getter');
+    Object.defineProperty(rec, symGetter, {
+      get() {
+        return { selfIsProxy: this === rec, header: (this as Record<string, unknown>)['x-a'] };
+      },
+      enumerable: false,
+      configurable: true,
+    });
+    expect((rec as unknown as Record<symbol, unknown>)[symGetter]).toEqual({
+      selfIsProxy: true,
+      header: 'alpha',
+    });
+
+    const child = Object.create(rec) as Record<symbol, unknown>;
+    expect(child[symGetter]).toEqual({ selfIsProxy: false, header: 'alpha' });
+
+    const preFrozen = headersToRecord(makeBunLikeHeaders([['x-a', 'beta']]));
+    Object.defineProperty(preFrozen, symGetter, {
+      get() {
+        return this === preFrozen;
+      },
+      enumerable: false,
+      configurable: true,
+    });
+    Object.freeze(preFrozen);
+    expect((preFrozen as unknown as Record<symbol, unknown>)[symGetter]).toBe(true);
+
+    const fakeForEachHeaders = {
+      forEach(cb: (value: string, key: string) => void) {
+        cb('evil', '__proto__');
+        cb('bad', 'constructor');
+        cb('ok', 'x-safe');
+      },
+    } as unknown as Headers;
+    const forEachRec = headersToRecord(fakeForEachHeaders);
+    expect(Object.getPrototypeOf(forEachRec)?.hasOwnProperty).toBeUndefined();
+    expect(forEachRec['x-safe']).toBe('ok');
+    expect(({} as Record<string, unknown>)['evil']).toBeUndefined();
+  });
 });

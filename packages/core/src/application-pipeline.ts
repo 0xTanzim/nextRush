@@ -122,10 +122,11 @@ function compileSingleStack(
   if (root !== undefined && stack.length === 1 && stack[0] === root && isDirectRouterMiddleware(root)) {
     return (ctx: Context): Promise<void> => {
       try {
-        const res = root(ctx);
-        return res === RESOLVED_PROMISE || runnerManaged ? res : attachErrorHandler(res, ctx, state);
+        const res = root(ctx) as Promise<void> | undefined;
+        if (res === undefined || res === RESOLVED_PROMISE) return RESOLVED_PROMISE;
+        return runnerManaged ? res : attachErrorHandler(res, ctx, state);
       } catch (err: unknown) {
-        return handleApplicationError(state, err, ctx);
+        return runnerManaged ? rejectSyncError(err) : handleApplicationError(state, err, ctx);
       }
     };
   }
@@ -138,8 +139,12 @@ function compileSingleStack(
 
   const fn = composePipeline(stack, warnDoubleResponse, terminalLast);
   return (ctx: Context): Promise<void> => {
-    const res = fn(ctx);
-    return res === RESOLVED_PROMISE || runnerManaged ? res : attachErrorHandler(res, ctx, state);
+    try {
+      const res = fn(ctx);
+      return res === RESOLVED_PROMISE || runnerManaged ? res : attachErrorHandler(res, ctx, state);
+    } catch (err: unknown) {
+      return runnerManaged ? rejectSyncError(err) : handleApplicationError(state, err, ctx);
+    }
   };
 }
 

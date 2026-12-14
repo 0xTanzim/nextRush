@@ -55,24 +55,17 @@ function referenceParseQuery(src: string, startOffset: number): Record<string, s
   return out;
 }
 
-describe('Phase 0c-4 — ParamBox1/2 clean-query fast path differential fuzzing', () => {
-  it('exposes ParamBox1/2 constructors via null-proto module with NULL_PROTO prototype', () => {
-    const api = nullProtoMod as Record<string, unknown>;
-    expect(typeof api.createParam1).toBe('function');
-    expect(typeof api.createParam2).toBe('function');
-    const p1 = (api.createParam1 as (k: string, v: string) => Record<string, string>)('q', 'bench');
-    const p2 = (
-      api.createParam2 as (k0: string, v0: string, k1: string, v1: string) => Record<string, string>
-    )('include', 'items', 'currency', 'USD');
+describe('Clean 1-param and 2-param query fast path differential fuzzing', () => {
+  it('handles 1-param and 2-param clean query paths with NULL_PROTO prototype and denylist safety', () => {
+    const p1 = parseQueryRange('/search?q=bench', 8);
+    const p2 = parseQueryRange('/api?include=items&currency=USD', 5);
     expect(Object.getPrototypeOf(p1)).toBe(nullProtoMod.NULL_PROTO);
     expect(Object.getPrototypeOf(p2)).toBe(nullProtoMod.NULL_PROTO);
     expect({ ...p1 }).toEqual({ q: 'bench' });
     expect({ ...p2 }).toEqual({ include: 'items', currency: 'USD' });
 
-    const blocked1 = (api.createParam1 as (k: string, v: string) => Record<string, string>)('__proto__', 'evil');
-    const blocked2 = (
-      api.createParam2 as (k0: string, v0: string, k1: string, v1: string) => Record<string, string>
-    )('constructor', 'evil', 'prototype', 'bad');
+    const blocked1 = parseQueryRange('/?__proto__=evil', 2);
+    const blocked2 = parseQueryRange('/?constructor=evil&prototype=bad', 2);
     expect(Object.keys(blocked1)).toEqual([]);
     expect(Object.keys(blocked2)).toEqual([]);
     expect(({} as Record<string, unknown>)['evil']).toBeUndefined();

@@ -99,7 +99,7 @@ function resumeDirectStages(
   for (let i = startIdx; i < len; i++) {
     const stage = stages[i]!;
     if (ctx.responded && stage.kind !== StageKind.AFTER) {
-      return RESOLVED_PROMISE;
+      continue;
     }
     if (stage.kind === StageKind.HANDLER) {
       const res = invokeHandlerStage(ctx, stage.fn, false);
@@ -127,7 +127,7 @@ function runDirectStages(stages: readonly StageIR[], ctx: Context): Promise<void
   for (let i = 0; i < len; i++) {
     const stage = stages[i]!;
     if (ctx.responded && stage.kind !== StageKind.AFTER) {
-      return markSync(ctx);
+      continue;
     }
     if (stage.kind === StageKind.HANDLER) {
       if (i === len - 1) {
@@ -304,14 +304,24 @@ export function compileStageExecutor(
       exec = (ctx: Context): Promise<void> => runDirectStages(active, ctx);
     } else {
       const fns: Middleware[] = new Array<Middleware>(len);
-      for (let i = 0; i < len; i++) {
+      let hasAfter = false;
+      for (let i = len - 1; i >= 0; i--) {
         const stage = active[i]!;
         if (stage.kind === StageKind.HANDLER) {
           const handler = stage.fn;
-          fns[i] = (ctx: Context): Promise<void> => invokeHandlerStage(ctx, handler, false);
+          const afterFlag = hasAfter;
+          fns[i] = afterFlag
+            ? (ctx: Context, next: () => Promise<void>): Promise<void> => {
+                if (ctx.responded) return next();
+                const res = invokeHandlerStage(ctx, handler, false);
+                return res === RESOLVED_PROMISE ? next() : res.then(() => next());
+              }
+            : (ctx: Context): Promise<void> =>
+                ctx.responded ? RESOLVED_PROMISE : invokeHandlerStage(ctx, handler, false);
         } else {
-          fns[i] = stageToMiddleware(stage);
+          fns[i] = stageToMiddleware(stage, hasAfter);
         }
+        if (stage.kind === StageKind.AFTER) hasAfter = true;
       }
 
       const terminalLast = active[len - 1]!.kind === StageKind.HANDLER;

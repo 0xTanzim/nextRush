@@ -6,6 +6,7 @@ import {
   UNMATCHED_ROUTE_ID,
   type CompiledMatcher,
   type CompiledRouteIR,
+  type CompiledRouteMatch,
   type CompiledSlot,
   type Context,
   type DispatchMarkerCarrier,
@@ -21,11 +22,31 @@ import {
   compileSlotWithPrefix,
   compileStageExecutor,
 } from './stage-executor';
+import { hasUnsafeDotSeg } from './structural-matcher';
 
 const EMPTY_PARAMS: Record<string, string> = Object.freeze(
   Object.create(null) as Record<string, string>
 );
 const DOT_REJECT_SENTINEL = {} as unknown as CompiledSlot;
+
+function resolveMatchOnly(
+  method: HttpMethod,
+  rawPath: string,
+  matcher: CompiledMatcher
+): { rejected: boolean; canonicalPath: string; hit: CompiledRouteMatch | null } {
+  if (hasUnsafeDotSeg(rawPath)) {
+    return { rejected: true, canonicalPath: rawPath, hit: null };
+  }
+  const collapsed = rawPath.replace(/\/{2,}/g, '/') || '/';
+  const lowered = collapsed.toLowerCase();
+  if (lowered !== collapsed) {
+    const lowerHit = matcher.match(method, lowered);
+    if (lowerHit !== null) {
+      return { rejected: false, canonicalPath: lowered, hit: lowerHit };
+    }
+  }
+  return { rejected: false, canonicalPath: collapsed, hit: matcher.match(method, collapsed) };
+}
 
 export interface MountSegmentPlan {
   readonly preStages: StageIR[];
@@ -222,10 +243,17 @@ export function buildCompiledDispatchPlan(
   ): CompiledSlot | undefined => {
     if (matcher === null) return undefined;
     if (matcher.matchRouteId === undefined) {
-      const hit = matcher.match(method, path);
-      if (hit === null) return undefined;
-      (ctx as { params: Record<string, string> }).params = hit.params;
-      return resolveOverflowOrDenseSlot(hit.route);
+      const res = resolveMatchOnly(method, path, matcher);
+      if (res.rejected) return DOT_REJECT_SENTINEL;
+      if (res.hit === null) return undefined;
+      if (ctx.originalPath !== path) {
+        (ctx as { originalPath: string }).originalPath = path;
+      }
+      if (ctx.path !== res.canonicalPath) {
+        (ctx as { path: string }).path = res.canonicalPath;
+      }
+      (ctx as { params: Record<string, string> }).params = res.hit.params;
+      return resolveOverflowOrDenseSlot(res.hit.route);
     }
     const id = matcher.matchRouteId(method, path, ctx, shouldSkipCleanStatic);
     if (id >= 2) {
@@ -350,14 +378,34 @@ export function buildCompiledDispatchPlan(
             return next !== undefined ? next() : RESOLVED_PROMISE;
           }
         }
-        const hit = matcher.match(method, path);
-        if (hit !== null && guardOwnsRoute(assignment, hit.route)) {
-          const resolved = resolveDynamicOrFallback(method, path, ctx, skipCleanStatic);
-          if (resolved === DOT_REJECT_SENTINEL) {
+        if (matcher.matchRouteId === undefined) {
+          const res = resolveMatchOnly(method, path, matcher);
+          if (res.rejected) {
             return markDotSegmentReject(ctx);
           }
-          if (resolved !== undefined) {
-            return resolved.exec(ctx);
+          if (res.hit !== null && guardOwnsRoute(assignment, res.hit.route)) {
+            if (ctx.originalPath !== path) {
+              (ctx as { originalPath: string }).originalPath = path;
+            }
+            if (ctx.path !== res.canonicalPath) {
+              (ctx as { path: string }).path = res.canonicalPath;
+            }
+            (ctx as { params: Record<string, string> }).params = res.hit.params;
+            const resolved = resolveOverflowOrDenseSlot(res.hit.route);
+            if (resolved !== undefined) {
+              return resolved.exec(ctx);
+            }
+          }
+        } else {
+          const hit = matcher.match(method, path);
+          if (hit !== null && guardOwnsRoute(assignment, hit.route)) {
+            const resolved = resolveDynamicOrFallback(method, path, ctx, skipCleanStatic);
+            if (resolved === DOT_REJECT_SENTINEL) {
+              return markDotSegmentReject(ctx);
+            }
+            if (resolved !== undefined) {
+              return resolved.exec(ctx);
+            }
           }
         }
         return next !== undefined ? next() : RESOLVED_PROMISE;
