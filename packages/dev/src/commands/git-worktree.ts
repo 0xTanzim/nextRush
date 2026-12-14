@@ -4,7 +4,6 @@ import {
   closeSync,
   existsSync,
   lstatSync,
-  mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -19,7 +18,7 @@ import {
 import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { cliError, toErrorEnvelope, type CliErrorEnvelope } from '../output/cli-output.js';
-import { readRegularFileBounded } from '../utils/regular-file.js';
+import { ensureSafePrivateDir, readRegularFileBounded } from '../utils/regular-file.js';
 
 const MAX_MANIFEST_BYTES = 1_048_576;
 
@@ -157,8 +156,17 @@ function isPathStrictlyInside(parentDir: string, candidatePath: string): boolean
 
 function writeFileAtomic(targetPath: string, content: string): void {
   const tmpPath = `${targetPath}.${randomUUID()}.tmp`;
-  writeFileSync(tmpPath, content, { encoding: 'utf8', mode: 0o600 });
-  renameSync(tmpPath, targetPath);
+  writeFileSync(tmpPath, content, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+  try {
+    renameSync(tmpPath, targetPath);
+  } catch (err) {
+    try {
+      unlinkSync(tmpPath);
+    } catch {
+      ignoreCleanupError();
+    }
+    throw err;
+  }
 }
 
 function parseManifest(raw: string): WorktreeManifest | undefined {
@@ -238,7 +246,7 @@ function acquireJanitorLock(
   isPidAlive: (p: number) => boolean,
   getStartTime: (p: number) => string | undefined,
 ): (() => void) | undefined {
-  mkdirSync(repoDir, { recursive: true, mode: 0o700 });
+  if (!ensureSafePrivateDir(repoDir)) return undefined;
   const lockPath = join(repoDir, '.janitor.lock');
   const payload = JSON.stringify({ pid, ...(startTime !== undefined ? { processStartTime: startTime } : {}), createdAt: new Date().toISOString() });
   if (acquireExclusiveLock(lockPath, payload)) {
@@ -613,7 +621,12 @@ export function createGitWorktree(
   sweepStaleWorktrees(repoRoot, opts);
 
   const repoDir = getRepoRegistryDir(repoRoot, opts);
-  mkdirSync(repoDir, { recursive: true, mode: 0o700 });
+  if (!ensureSafePrivateDir(repoDir)) {
+    return cliError('NR_STATE_DIR_UNSAFE', `Refusing unsafe worktree state directory "${repoDir}"`, {
+      status: 500,
+      fix: 'Ensure the state directory is owned by the current user, not a symlink, and mode 0700.',
+    });
+  }
   const invocationId = randomUUID();
   const entryDir = join(repoDir, invocationId);
   const wtPath = join(entryDir, 'wt');
@@ -623,7 +636,12 @@ export function createGitWorktree(
   const getStartTime = opts?.getStartTime ?? getProcessStartTime;
   const processStartTime = getStartTime(pid);
 
-  mkdirSync(entryDir, { recursive: true, mode: 0o700 });
+  if (!ensureSafePrivateDir(entryDir)) {
+    return cliError('NR_STATE_DIR_UNSAFE', `Refusing unsafe worktree entry directory "${entryDir}"`, {
+      status: 500,
+      fix: 'Ensure the worktree entry directory is owned by the current user, not a symlink, and mode 0700.',
+    });
+  }
   acquireExclusiveLock(
     ownerLockPath,
     JSON.stringify({ pid, ...(processStartTime !== undefined ? { processStartTime } : {}), invocationId }),

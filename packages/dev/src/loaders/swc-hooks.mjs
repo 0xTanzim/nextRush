@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,13 +26,20 @@ let cacheDirReady = false;
 function ensureSafeCacheDir() {
   if (cacheDirReady) return true;
   mkdirSync(SWC_CACHE_DIR, { recursive: true, mode: 0o700 });
-  const dirStat = lstatSync(SWC_CACHE_DIR);
+  let dirStat = lstatSync(SWC_CACHE_DIR);
   if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
     return false;
   }
   const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
   if (uid !== undefined && dirStat.uid !== uid) {
     return false;
+  }
+  if (process.platform !== 'win32' && (dirStat.mode & 0o077) !== 0) {
+    chmodSync(SWC_CACHE_DIR, 0o700);
+    dirStat = lstatSync(SWC_CACHE_DIR);
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory() || (dirStat.mode & 0o077) !== 0) {
+      return false;
+    }
   }
   cacheDirReady = true;
   return true;

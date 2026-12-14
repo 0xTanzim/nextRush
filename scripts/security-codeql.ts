@@ -34,8 +34,7 @@ function readNumFlag(argv: string[], flag: string, envKey: string, fallback: num
 }
 
 function hasBinary(name: string): boolean {
-  const res = spawnSync('which', [name], { stdio: 'ignore' });
-  return res.status === 0;
+  return Bun.which(name) !== null;
 }
 
 function runLimited(
@@ -47,7 +46,7 @@ function runLimited(
   let cmd = 'gh';
   let args = ['codeql', ...commandArgs];
 
-  if (hasBinary('nice')) {
+  if (process.platform !== 'win32' && hasBinary('nice')) {
     args = ['-n', '10', cmd, ...args];
     cmd = 'nice';
   }

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -242,5 +242,25 @@ describe('PID-reuse-safe, race-safe Git worktree lifecycle', () => {
       expect(docCleaned.envelope.data.checks.filter((c) => c.id.startsWith('worktree:'))).toEqual([]);
     }
     expect(existsSync(defaultOrphan)).toBe(false);
+  });
+
+  it('tightens pre-existing permissive 0o777 registry directory permissions before writing worktree locks', () => {
+    const repo = makeTempDir('nr-wt-perm-');
+    const registryBaseDir = makeTempDir('nr-wt-reg-perm-');
+    initGitRepo(repo);
+
+    const repoDir = getRepoRegistryDir(repo, { registryBaseDir });
+    mkdirSync(repoDir, { recursive: true, mode: 0o777 });
+    chmodSync(repoDir, 0o777);
+
+    const created = createGitWorktree(repo, 'HEAD', { registryBaseDir });
+    expect('error' in created).toBe(false);
+    try {
+      if (process.platform !== 'win32') {
+        expect(statSync(repoDir).mode & 0o077).toBe(0);
+      }
+    } finally {
+      if (!('error' in created)) created.cleanup();
+    }
   });
 });

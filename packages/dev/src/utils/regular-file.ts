@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 
 export type RegularFileResult =
   | { readonly ok: true; readonly text: string }
@@ -18,6 +18,26 @@ export function errnoCode(err: unknown): string | undefined {
   return typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string'
     ? err.code
     : undefined;
+}
+
+export function ensureSafePrivateDir(dir: string): boolean {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  let dirStat = lstatSync(dir);
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    return false;
+  }
+  const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+  if (uid !== undefined && dirStat.uid !== uid) {
+    return false;
+  }
+  if (IS_POSIX && (dirStat.mode & 0o077) !== 0) {
+    chmodSync(dir, 0o700);
+    dirStat = lstatSync(dir);
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory() || (dirStat.mode & 0o077) !== 0) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function readRegularFileBounded(path: string, options: RegularFileOptions): RegularFileResult {
