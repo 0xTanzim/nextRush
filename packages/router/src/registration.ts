@@ -80,13 +80,11 @@ function setStaticKey(
   let map = state.staticRoutes.get(m);
   if (!map) state.staticRoutes.set(m, (map = new Map<string, HandlerEntry>()));
   map.set(key, e);
-  if (m === 'GET' || m === 'POST') {
-    if (hasDotSegment(key) || key.includes('//') || key.includes('%')) {
-      state.hasUnsafeStaticKey = true;
-    }
-    if (m === 'GET') state.staticGet?.set(key, e);
-    else state.staticPost?.set(key, e);
+  if (hasDotSegment(key) || key.includes('//') || key.includes('%')) {
+    state.hasUnsafeStaticKey = true;
   }
+  if (m === 'GET') state.staticGet?.set(key, e);
+  else if (m === 'POST') state.staticPost?.set(key, e);
 }
 
 function setStaticWithOptionalHead(

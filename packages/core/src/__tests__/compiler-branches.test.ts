@@ -240,6 +240,10 @@ describe('compileApp with a compiled-route router double', () => {
         ctx.status = 201;
         ctx.json({ ok: true });
       }),
+      routeIR(3, 'HEAD', '/items', (ctx) => {
+        trace.push('head-items');
+        ctx.status = 200;
+      }),
     ]);
     const app = createApp({ router: router as never });
     app.use(async (ctx, next) => {
@@ -261,11 +265,12 @@ describe('compileApp with a compiled-route router double', () => {
     expect(trace).toEqual(['global', 'handler']);
     expect(getCtx.body).toEqual({ id: '42' });
 
-    const postRoute = compiled.ir.routes.find((r) => r.method === 'POST' && r.pattern === '/items')!;
+    const headRoute = compiled.ir.routes.find((r) => r.method === 'HEAD' && r.pattern === '/items')!;
     trace.length = 0;
-    await compiled.executeRoute(postRoute, mockCtx('GET', '/items') as unknown as Context);
-    expect(trace).toEqual(['global', 'create']);
+    await compiled.executeRoute(headRoute, mockCtx('HEAD', '/items') as unknown as Context);
+    expect(trace).toEqual(['global', 'head-items']);
 
+    const postRoute = compiled.ir.routes.find((r) => r.method === 'POST' && r.pattern === '/items')!;
     trace.length = 0;
     await compiled.executeRoute(postRoute, mockCtx('POST', '/items') as unknown as Context);
     expect(trace).toEqual(['global', 'skip', 'create']);

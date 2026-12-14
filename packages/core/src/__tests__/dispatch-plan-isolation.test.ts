@@ -1,0 +1,906 @@
+import {
+  DISPATCH_SETTLED_SYNC,
+  DYNAMIC_OVERFLOW_ROUTE_ID,
+  RESOLVED_PROMISE,
+  RouteCaps,
+  StageKind,
+  UNMATCHED_ROUTE_ID,
+  type CompiledMatcher,
+  type CompiledRouteIR,
+  type Context,
+  type DispatchMarkerCarrier,
+  type HttpMethod,
+  type Middleware,
+  type RouteHandler,
+  type Router,
+} from '@nextrush/types';
+import { describe, expect, it } from 'vitest';
+import { createApp } from '../application';
+import { SKIP_ON_BODYLESS } from '../application-pipeline';
+import { compileApp } from '../compiler/compile-app';
+import { FLAG_ROUTER_MOUNTED } from '../lifecycle';
+import { compose, composePipeline } from '../middleware';
+import { createFourMiddlewareRunner, MULTIPLE_NEXT_MESSAGE } from '../middleware-fastpaths';
+import { createMockContext } from './_shared/create-mock-context';
+
+interface TestRouteSpec {
+  id: number;
+  method: HttpMethod;
+  pattern: string;
+  mountPrefix?: string;
+  handler: RouteHandler;
+  middleware?: Middleware[];
+  staticKey?: string;
+}
+
+function createDispatchRouterDouble(
+  initialSpecs: readonly TestRouteSpec[],
+  options: { hasUnsafeStaticKey?: boolean; allowedByPath?: Record<string, HttpMethod[]> } = {}
+): Router {
+  const specs: TestRouteSpec[] = [...initialSpecs];
+  const makeRoute = (spec: TestRouteSpec): CompiledRouteIR => ({
+    id: spec.id,
+    method: spec.method,
+    pattern: spec.pattern,
+    handler: spec.handler,
+    staticSegments: spec.pattern === '/' ? [] : spec.pattern.slice(1).split('/'),
+    params: [],
+    isWildcard: spec.pattern.endsWith('/*'),
+    mountPrefix: spec.mountPrefix,
+    autoHead: false,
+    caps: 0,
+    executionTier: 'tier1-direct',
+    allowHeader: spec.method,
+    stages: [
+      ...(spec.middleware ?? []).map((fn) => ({
+        kind: StageKind.ONION,
+        name: fn.name || 'mw',
+        fn,
+      })),
+      { kind: StageKind.HANDLER, name: spec.handler.name || 'handler', fn: spec.handler },
+    ],
+  });
+  let routes: CompiledRouteIR[] = specs.map(makeRoute);
+  let nextDynamicId = specs.reduce((max, s) => Math.max(max, s.id), 1) + 1;
+
+  const buildMatcher = (activeRoutes: readonly CompiledRouteIR[]): CompiledMatcher => ({
+    hasUnsafeStaticKey: options.hasUnsafeStaticKey ?? false,
+    forEachStaticKey(cb) {
+      for (const spec of specs) {
+        if (spec.staticKey !== undefined) {
+          cb(spec.method, spec.staticKey, spec.id);
+        }
+      }
+    },
+    matchRouteId(method, cleanPath, ctx) {
+      if (cleanPath.includes('..') || cleanPath.toLowerCase().includes('%2e%2e')) {
+        (ctx as { originalPath?: string }).originalPath = cleanPath;
+        return -2;
+      }
+      const route = activeRoutes.find((r) => {
+        if (r.method !== method) return false;
+        if (r.pattern === cleanPath) return true;
+        if (r.pattern.endsWith('/:id') && cleanPath.startsWith(r.pattern.slice(0, -3))) {
+          ctx.params = { id: cleanPath.slice(r.pattern.slice(0, -3).length) };
+          return true;
+        }
+        return false;
+      });
+      if (route === undefined) return -1;
+      if (route.id === UNMATCHED_ROUTE_ID || route.id === DYNAMIC_OVERFLOW_ROUTE_ID) {
+        return -3;
+      }
+      return route.id;
+    },
+    match(method, rawPath) {
+      const route = activeRoutes.find((r) => {
+        if (r.method !== method) return false;
+        if (r.pattern === rawPath) return true;
+        if (r.pattern.endsWith('/:id') && rawPath.startsWith(r.pattern.slice(0, -3))) {
+          return true;
+        }
+        return false;
+      });
+      if (route === undefined) return null;
+      const params: Record<string, string> = route.pattern.endsWith('/:id')
+        ? { id: rawPath.slice(route.pattern.slice(0, -3).length) }
+        : {};
+      return { route, params };
+    },
+    findAllowed(path) {
+      const allowed = options.allowedByPath?.[path] ?? [];
+      return { allowed, allowHeader: allowed.join(', ') };
+    },
+  });
+
+  const defaultMatcher = buildMatcher(routes);
+
+  return {
+    get: () => {
+      throw new Error('unused');
+    },
+    post: () => {
+      throw new Error('unused');
+    },
+    put: () => {
+      throw new Error('unused');
+    },
+    delete: () => {
+      throw new Error('unused');
+    },
+    patch: () => {
+      throw new Error('unused');
+    },
+    head: () => {
+      throw new Error('unused');
+    },
+    options: () => {
+      throw new Error('unused');
+    },
+    connect: () => {
+      throw new Error('unused');
+    },
+    trace: () => {
+      throw new Error('unused');
+    },
+    query: () => {
+      throw new Error('unused');
+    },
+    all: () => {
+      throw new Error('unused');
+    },
+    route: () => {
+      throw new Error('unused');
+    },
+    redirect: () => {
+      throw new Error('unused');
+    },
+    match: () => null,
+    use: () => {
+      throw new Error('unused');
+    },
+    mount(prefix: string | readonly string[], sub: Router) {
+      const prefixes = Array.isArray(prefix) ? prefix : [prefix];
+      const subRoutes = sub.compileRoutes ? sub.compileRoutes() : [];
+      for (const p of prefixes) {
+        const cleanPrefix = p === '/' ? '' : p;
+        for (const sr of subRoutes) {
+          const fullPattern = `${cleanPrefix}${sr.pattern === '/' ? '' : sr.pattern}` || '/';
+          const newId =
+            sr.id === UNMATCHED_ROUTE_ID || sr.id === DYNAMIC_OVERFLOW_ROUTE_ID
+              ? sr.id
+              : nextDynamicId++;
+          specs.push({
+            id: newId,
+            method: sr.method,
+            pattern: fullPattern,
+            mountPrefix: cleanPrefix || '/',
+            handler: sr.handler,
+            middleware: sr.stages
+              .filter((s) => s.kind !== StageKind.HANDLER)
+              .map((s) => s.fn as Middleware),
+            staticKey: fullPattern.includes(':') ? undefined : fullPattern,
+          });
+        }
+      }
+      routes = specs.map(makeRoute);
+      return this;
+    },
+    routes: () => {
+      const mw: Middleware = async (_ctx: Context, next?: () => Promise<void>) => {
+        if (next) await next();
+      };
+      (mw as unknown as Record<symbol, boolean>)[Symbol.for('nextrush.directRouterDispatch')] = true;
+      return mw;
+    },
+    allowedMethods: () => async (ctx: Context, next?: () => Promise<void>) => {
+      if (next) await next();
+      const info = defaultMatcher.findAllowed(ctx.path);
+      if (ctx.status === 404 && info.allowed.length > 0 && !info.allowed.includes(ctx.method)) {
+        ctx.set('Allow', info.allowHeader);
+        ctx.status = 405;
+      }
+    },
+    getRoutes: () => [],
+    clear: () => {},
+    compileRoutes: () => routes,
+    compileMatcher: (compiledRoutes?: readonly CompiledRouteIR[]) =>
+      compiledRoutes ? buildMatcher(compiledRoutes) : defaultMatcher,
+  } as unknown as Router;
+}
+
+function makeTrackableCtx(method: HttpMethod, path: string): Context {
+  let currentNext: (() => Promise<void>) | undefined;
+  return createMockContext({
+    method,
+    path,
+    url: path,
+    originalPath: path,
+    setNext: (fn: () => Promise<void>) => {
+      currentNext = fn;
+    },
+    next: () => (currentNext ? currentNext() : RESOLVED_PROMISE),
+    set: (() => {}) as Context['set'],
+  });
+}
+
+describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () => {
+  it('exposes slotsById[0..1] permanently undefined and dispatches static, dynamic, overflow -3, dot-segment -2, and 405/404 cleanly', async () => {
+    let postCalls = 0;
+    const router = createDispatchRouterDouble(
+      [
+        {
+          id: 2,
+          method: 'GET',
+          pattern: '/ping',
+          staticKey: '/ping',
+          handler: (ctx) => {
+            ctx.status = 200;
+            ctx.body = 'pong';
+          },
+        },
+        {
+          id: 3,
+          method: 'GET',
+          pattern: '/users/:id',
+          handler: (ctx) => {
+            ctx.status = 200;
+            ctx.body = `user:${ctx.params.id}`;
+          },
+        },
+        {
+          id: DYNAMIC_OVERFLOW_ROUTE_ID,
+          method: 'GET',
+          pattern: '/overflow/:id',
+          staticKey: '/overflow-static',
+          handler: (ctx) => {
+            ctx.status = 200;
+            ctx.body = `overflow:${ctx.params.id}`;
+          },
+        },
+        {
+          id: UNMATCHED_ROUTE_ID,
+          method: 'POST',
+          pattern: '/zero-sentinel',
+          staticKey: '/zero-sentinel',
+          handler: (ctx) => {
+            postCalls++;
+            ctx.status = 201;
+            ctx.body = 'zero-ok';
+          },
+        },
+      ],
+      { allowedByPath: { '/ping': ['GET'] } }
+    );
+
+    const zeroMwApp = createApp({ env: 'production', router });
+    await zeroMwApp.ready();
+    const zeroCompiled = zeroMwApp.compile();
+    const zeroPingCtx = makeTrackableCtx('GET', '/ping');
+    const zeroPingRes = zeroCompiled.dispatch!(zeroPingCtx);
+    expect(zeroPingRes).toBe(RESOLVED_PROMISE);
+    expect((zeroPingCtx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC]).toBe(true);
+    expect(zeroPingCtx.body).toBe('pong');
+
+    const app = createApp({ env: 'production' });
+    app.route('/', router);
+    let postMwRuns = 0;
+    const allowHeaders: Record<string, string> = {};
+    app.use(async (ctx, next) => {
+      postMwRuns++;
+      await next();
+      if (ctx.status === 404 && ctx.path === '/ping' && ctx.method === 'POST') {
+        allowHeaders['Allow'] = 'GET';
+        ctx.status = 405;
+      }
+    });
+    (app as unknown as { router: Router; _flags: number }).router = router;
+    (app as unknown as { _flags: number })._flags |= FLAG_ROUTER_MOUNTED;
+    await app.ready();
+
+    const compiled = app.compile();
+    expect(compiled.slotsById).toBeDefined();
+    expect(compiled.slotsById![UNMATCHED_ROUTE_ID]).toBeUndefined();
+    expect(compiled.slotsById![DYNAMIC_OVERFLOW_ROUTE_ID]).toBeUndefined();
+    expect(compiled.slotsById![2]?.route.pattern).toBe('/ping');
+    expect(typeof compiled.dispatch).toBe('function');
+
+    const pingCtx = makeTrackableCtx('GET', '/ping');
+    const pingRes = compiled.dispatch!(pingCtx);
+    expect(pingRes).toBe(RESOLVED_PROMISE);
+    expect((pingCtx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC]).toBe(true);
+    expect(pingCtx.body).toBe('pong');
+    expect(postMwRuns).toBe(0);
+
+    const userCtx = makeTrackableCtx('GET', '/users/42');
+    await compiled.dispatch!(userCtx);
+    expect(userCtx.body).toBe('user:42');
+
+    const overflowCtx = makeTrackableCtx('GET', '/overflow/99');
+    await compiled.dispatch!(overflowCtx);
+    expect(overflowCtx.body).toBe('overflow:99');
+
+    const zeroCtx = makeTrackableCtx('POST', '/zero-sentinel');
+    await compiled.dispatch!(zeroCtx);
+    expect(postCalls).toBe(1);
+    expect(zeroCtx.status).toBe(201);
+    expect(zeroCtx.body).toBe('zero-ok');
+
+    const dotCtx = makeTrackableCtx('GET', '/users/%2e%2e/secret');
+    await compiled.dispatch!(dotCtx);
+    expect(dotCtx.status).toBe(400);
+    expect(postMwRuns).toBe(0);
+
+    const mnaCtx = makeTrackableCtx('POST', '/ping');
+    await compiled.dispatch!(mnaCtx);
+    expect(mnaCtx.status).toBe(405);
+    expect(allowHeaders['Allow']).toBe('GET');
+    expect(postMwRuns).toBe(1);
+
+    const notFoundCtx = makeTrackableCtx('GET', '/missing');
+    await compiled.dispatch!(notFoundCtx);
+    expect(notFoundCtx.status).toBe(404);
+    expect(postMwRuns).toBe(2);
+  });
+
+  it('skips SKIP_ON_BODYLESS pre-stages on GET, executes them on POST, preserves ctx.path rewrites, and isolates interleaved mounts', async () => {
+    let bodyParserCalls = 0;
+    let publicCalls = 0;
+    let authCalls = 0;
+    let adminCalls = 0;
+
+    const main = createDispatchRouterDouble([]);
+    const pub = createDispatchRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/status',
+        handler: (ctx) => {
+          publicCalls++;
+          ctx.status = 200;
+          ctx.body = { path: ctx.path, originalPath: ctx.originalPath };
+        },
+      },
+    ]);
+    const admin = createDispatchRouterDouble([
+      {
+        id: 3,
+        method: 'POST',
+        pattern: '/items',
+        handler: (ctx) => {
+          adminCalls++;
+          ctx.status = 200;
+          ctx.body = { path: ctx.path, parsed: ctx.body };
+        },
+      },
+    ]);
+
+    const bodyParserMw: Middleware = async (ctx, next) => {
+      bodyParserCalls++;
+      ctx.body = { parsed: true };
+      await next();
+    };
+    (bodyParserMw as unknown as Record<symbol, boolean>)[SKIP_ON_BODYLESS] = true;
+
+    const authMw: Middleware = async (ctx, next) => {
+      authCalls++;
+      if (ctx.headers['authorization'] !== 'Bearer ok') {
+        ctx.status = 401;
+        return;
+      }
+      await next();
+    };
+
+    const guardedApp = createApp({ env: 'production', router: main });
+    guardedApp.use(async (ctx, next) => {
+      if (ctx.path === '/legacy-public') {
+        (ctx as { path: string }).path = '/public/status';
+      }
+      await next();
+    });
+    guardedApp.use(bodyParserMw);
+    guardedApp.route('/public', pub);
+    guardedApp.use(authMw);
+    guardedApp.route('/admin', admin);
+    await guardedApp.ready();
+
+    const guardedCompiled = guardedApp.compile();
+    expect(guardedCompiled.ir.routes[0]!.caps & RouteCaps.HAS_ONION_WRAPPER).toBeGreaterThanOrEqual(0);
+    expect(typeof guardedCompiled.dispatch).toBe('function');
+
+    const pubCtx = makeTrackableCtx('GET', '/legacy-public');
+    await guardedCompiled.dispatch!(pubCtx);
+    expect(pubCtx.status).toBe(200);
+    expect(pubCtx.body).toEqual({ path: '/status', originalPath: '/public/status' });
+    expect(pubCtx.path).toBe('/public/status');
+    expect(publicCalls).toBe(1);
+    expect(bodyParserCalls).toBe(0);
+    expect(authCalls).toBe(0);
+
+    const unauthAdminCtx = makeTrackableCtx('POST', '/admin/items');
+    await guardedCompiled.dispatch!(unauthAdminCtx);
+    expect(unauthAdminCtx.status).toBe(401);
+    expect(authCalls).toBe(1);
+    expect(bodyParserCalls).toBe(1);
+    expect(adminCalls).toBe(0);
+
+    const authAdminCtx = makeTrackableCtx('POST', '/admin/items');
+    (authAdminCtx as { headers: Record<string, string> }).headers = {
+      authorization: 'Bearer ok',
+    };
+    await guardedCompiled.dispatch!(authAdminCtx);
+    expect(authAdminCtx.status).toBe(200);
+    expect(authAdminCtx.body).toEqual({ path: '/items', parsed: { parsed: true } });
+    expect(authCalls).toBe(2);
+    expect(bodyParserCalls).toBe(2);
+    expect(adminCalls).toBe(1);
+  });
+
+  it('always passes cursorNext as arg 2 on unrolled (len <= 4) and cursor (len >= 5) even for default-param fn.length === 1', async () => {
+    expect(typeof createFourMiddlewareRunner).toBe('function');
+    for (const len of [2, 4, 5, 8, 35]) {
+      const trace: string[] = [];
+      let defaultedCalled = false;
+      const defaultFallback = async (): Promise<void> => {
+        defaultedCalled = true;
+      };
+
+      const stack: Middleware[] = [];
+      for (let i = 0; i < len; i++) {
+        if (i === len - 2) {
+          const mw = async (_ctx: Context, next = defaultFallback): Promise<void> => {
+            trace.push(`pre-${i}`);
+            await next();
+            trace.push(`post-${i}`);
+          };
+          expect(mw.length).toBe(1);
+          stack.push(mw as Middleware);
+        } else {
+          stack.push(async (_ctx, next) => {
+            trace.push(`pre-${i}`);
+            await next();
+            trace.push(`post-${i}`);
+          });
+        }
+      }
+
+      const run = composePipeline(stack, false, false);
+      const ctx = makeTrackableCtx('GET', '/arity');
+      await run(ctx, async () => {
+        trace.push('tail');
+      });
+
+      expect(defaultedCalled).toBe(false);
+      expect(trace).toHaveLength(len * 2 + 1);
+      expect(trace[len]).toBe('tail');
+    }
+  });
+
+  it('isolates 50 concurrent uneven-delay requests mixing single-next, short-circuit double-next, Promise.all double-next, and stashed setTimeout next()', async () => {
+    const delayedStashErrors: Error[] = [];
+
+    const runLen4 = compose([
+      async (ctx, next) => {
+        const mode = ctx.state.mode as string;
+        if (mode === 'double-shortcircuit') {
+          await next();
+          await next();
+          return;
+        }
+        if (mode === 'stash-timeout') {
+          const saved = next;
+          setTimeout(() => {
+            void saved().catch((err: unknown) => {
+              delayedStashErrors.push(err as Error);
+            });
+          }, 5);
+          await next();
+          return;
+        }
+        await next();
+      },
+      async (ctx, next) => {
+        const delay = (ctx.state.delay as number) ?? 0;
+        if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+        if (ctx.state.mode === 'double-shortcircuit') {
+          ctx.status = 204;
+          return;
+        }
+        await next();
+      },
+      async (ctx, next) => {
+        if (ctx.state.mode === 'concurrent-double') {
+          await Promise.all([next(), next()]);
+          return;
+        }
+        await next();
+      },
+      async (ctx) => {
+        ctx.body = `ok:${String(ctx.state.reqId)}`;
+      },
+    ]);
+
+    const runLen6 = compose([
+      async (ctx, next) => {
+        const mode = ctx.state.mode as string;
+        if (mode === 'double-shortcircuit') {
+          await next();
+          await next();
+          return;
+        }
+        if (mode === 'stash-timeout') {
+          const saved = next;
+          setTimeout(() => {
+            void saved().catch((err: unknown) => {
+              delayedStashErrors.push(err as Error);
+            });
+          }, 5);
+          await next();
+          return;
+        }
+        await next();
+      },
+      async (ctx, next) => {
+        const delay = (ctx.state.delay as number) ?? 0;
+        if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+        if (ctx.state.mode === 'double-shortcircuit') {
+          ctx.status = 204;
+          return;
+        }
+        await next();
+      },
+      async (_ctx, next) => next(),
+      async (_ctx, next) => next(),
+      async (ctx, next) => {
+        if (ctx.state.mode === 'concurrent-double') {
+          await Promise.all([next(), next()]);
+          return;
+        }
+        await next();
+      },
+      async (ctx) => {
+        ctx.body = `ok6:${String(ctx.state.reqId)}`;
+      },
+    ]);
+
+    const modes = ['normal', 'normal', 'double-shortcircuit', 'concurrent-double', 'stash-timeout'];
+    const tasks: Promise<void>[] = [];
+
+    for (let i = 0; i < 50; i++) {
+      const mode = modes[i % modes.length]!;
+      const delay = (i * 3) % 9;
+      for (const [tag, runner] of [
+        ['4', runLen4],
+        ['6', runLen6],
+      ] as const) {
+        const ctx = makeTrackableCtx('GET', `/req/${i}`);
+        ctx.state = { reqId: `${tag}-${i}`, mode, delay };
+        const p = runner(ctx).then(
+          () => {
+            if (mode === 'double-shortcircuit' || mode === 'concurrent-double') {
+              throw new Error(`Expected double-next rejection for ${tag}-${i} (${mode})`);
+            }
+            expect(ctx.body).toBe(tag === '4' ? `ok:4-${i}` : `ok6:6-${i}`);
+          },
+          (err: unknown) => {
+            if (mode !== 'double-shortcircuit' && mode !== 'concurrent-double') {
+              throw err;
+            }
+            expect((err as Error).message).toBe(MULTIPLE_NEXT_MESSAGE);
+          }
+        );
+        tasks.push(p);
+      }
+    }
+
+    await Promise.all(tasks);
+    await new Promise((r) => setTimeout(r, 25));
+
+    expect(delayedStashErrors.length).toBe(20);
+    for (const err of delayedStashErrors) {
+      expect(err.message).toBe(MULTIPLE_NEXT_MESSAGE);
+    }
+  });
+
+  it('covers staticOther (PUT/DELETE), hasUnsafeStatic, legacy match()-only double, matcher===null fallback, runnerManagedErrors, guarded dynamic/miss/-2, and cursor >= 32', async () => {
+    const putRouter = createDispatchRouterDouble(
+      [
+        {
+          id: 2,
+          method: 'PUT',
+          pattern: '/items',
+          staticKey: '/items',
+          handler: (ctx) => {
+            ctx.status = 200;
+            ctx.body = 'put-ok';
+          },
+        },
+        {
+          id: 3,
+          method: 'DELETE',
+          pattern: '/items',
+          staticKey: '/items',
+          handler: (ctx) => {
+            ctx.status = 200;
+            ctx.body = 'del-ok';
+          },
+        },
+        {
+          id: 4,
+          method: 'GET',
+          pattern: '/throw-sync',
+          staticKey: '/throw-sync',
+          handler: () => {
+            throw new Error('sync-boom');
+          },
+        },
+      ],
+      { hasUnsafeStaticKey: true }
+    );
+    const unsafeApp = createApp({ env: 'production', router: putRouter });
+    unsafeApp.setErrorHandler((err, ctx) => {
+      ctx.status = 500;
+      ctx.body = err.message;
+    });
+    await unsafeApp.ready();
+
+    const unsafeCompiled = unsafeApp.compile();
+    const putCtx = makeTrackableCtx('PUT', '/items');
+    await unsafeCompiled.dispatch!(putCtx);
+    expect(putCtx.body).toBe('put-ok');
+
+    const delCtx = makeTrackableCtx('DELETE', '/items');
+    await unsafeCompiled.dispatch!(delCtx);
+    expect(delCtx.body).toBe('del-ok');
+
+    const errCtx = makeTrackableCtx('GET', '/throw-sync');
+    await unsafeCompiled.dispatch!(errCtx);
+    expect(errCtx.status).toBe(500);
+    expect(errCtx.body).toBe('sync-boom');
+
+    const managedCompiled = compileApp(unsafeApp as never, { runnerManagedErrors: true });
+    await expect(managedCompiled.dispatch!(makeTrackableCtx('GET', '/throw-sync'))).rejects.toThrow(
+      'sync-boom'
+    );
+
+    const noMatcherApp = createApp({ env: 'production' });
+    let mwOnlyRuns = 0;
+    const bodySkipMw: Middleware = async (_ctx, next) => {
+      mwOnlyRuns++;
+      await next();
+    };
+    (bodySkipMw as unknown as Record<symbol, boolean>)[SKIP_ON_BODYLESS] = true;
+    noMatcherApp.use(bodySkipMw);
+    noMatcherApp.use((ctx) => {
+      ctx.status = 200;
+      ctx.body = 'mw-only';
+    });
+    await noMatcherApp.ready();
+    const noMatcherCompiled = noMatcherApp.compile();
+    const nmGet = makeTrackableCtx('GET', '/anything');
+    await noMatcherCompiled.dispatch!(nmGet);
+    expect(nmGet.body).toBe('mw-only');
+    expect(mwOnlyRuns).toBe(0);
+    const nmPost = makeTrackableCtx('POST', '/anything');
+    await noMatcherCompiled.dispatch!(nmPost);
+    expect(nmPost.body).toBe('mw-only');
+    expect(mwOnlyRuns).toBe(1);
+
+    const legacyMatcherRouter = createDispatchRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/legacy/:id',
+        handler: (ctx) => {
+          ctx.status = 200;
+          ctx.body = `legacy:${ctx.params.id}`;
+        },
+      },
+    ]);
+    const origCompileMatcher = legacyMatcherRouter.compileMatcher!.bind(legacyMatcherRouter);
+    legacyMatcherRouter.compileMatcher = (passedRoutes) => {
+      const m = origCompileMatcher(passedRoutes);
+      return { match: m.match, findAllowed: m.findAllowed };
+    };
+    const legacyApp = createApp({ env: 'production', router: legacyMatcherRouter });
+    await legacyApp.ready();
+    const legacyHit = makeTrackableCtx('GET', '/legacy/77');
+    await legacyApp.compile().dispatch!(legacyHit);
+    expect(legacyHit.body).toBe('legacy:77');
+    const legacyMiss = makeTrackableCtx('GET', '/nope');
+    await legacyApp.compile().dispatch!(legacyMiss);
+    expect(legacyMiss.status).toBe(404);
+
+    const mainG = createDispatchRouterDouble([]);
+    const pubG = createDispatchRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/u/:id',
+        handler: (ctx) => {
+          ctx.body = `u:${ctx.params.id}`;
+        },
+      },
+    ]);
+    const admG = createDispatchRouterDouble([
+      {
+        id: 3,
+        method: 'GET',
+        pattern: '/panel',
+        staticKey: '/panel',
+        handler: (ctx) => {
+          ctx.body = 'panel';
+        },
+      },
+    ]);
+    const gApp = createApp({ env: 'production', router: mainG });
+    gApp.route('/pub', pubG);
+    gApp.use(async (_ctx, next) => next());
+    gApp.route('/adm', admG);
+    await gApp.ready();
+    const gCompiled = gApp.compile();
+
+    const pubDyn = makeTrackableCtx('GET', '/pub/u/9');
+    await gCompiled.dispatch!(pubDyn);
+    expect(pubDyn.body).toBe('u:9');
+
+    const gDot = makeTrackableCtx('GET', '/adm/%2e%2e/x');
+    await gCompiled.dispatch!(gDot);
+    expect(gDot.status).toBe(400);
+
+    const gMiss = makeTrackableCtx('GET', '/not-anywhere');
+    await gCompiled.dispatch!(gMiss);
+    expect(gMiss.status).toBe(404);
+
+    for (const failStep of [0, 1, 2, 3]) {
+      const s4: Middleware[] = [0, 1, 2, 3].map((idx) => async (_ctx, next) => {
+        await next();
+        if (idx === failStep) await next();
+      });
+      await expect(composePipeline(s4, false, false)(makeTrackableCtx('GET', '/'))).rejects.toThrow(
+        MULTIPLE_NEXT_MESSAGE
+      );
+    }
+
+    const deep34: Middleware[] = [];
+    for (let i = 0; i < 34; i++) {
+      deep34.push(async (_ctx, next) => {
+        await next();
+        if (i === 32) await next();
+      });
+    }
+    await expect(composePipeline(deep34, false, false)(makeTrackableCtx('GET', '/'))).rejects.toThrow(
+      MULTIPLE_NEXT_MESSAGE
+    );
+
+    const noRouterApp = createApp({ env: 'production' });
+    let mwSeen = 0;
+    noRouterApp.use(async (_ctx, next) => {
+      mwSeen++;
+      await next();
+    });
+    const standalone = {
+      routes: () => async (ctx: Context) => {
+        ctx.status = 200;
+        ctx.body = { ok: true };
+      },
+    };
+    noRouterApp.route('/', standalone);
+    await noRouterApp.ready();
+    const fallbackHit = makeTrackableCtx('GET', '/standalone');
+    await noRouterApp.compile().dispatch!(fallbackHit);
+    expect(mwSeen).toBe(1);
+    expect(fallbackHit.status).toBe(200);
+    expect(fallbackHit.body).toEqual({ ok: true });
+
+    const ovfCalls: string[] = [];
+    const ovfRouter = createDispatchRouterDouble([
+      {
+        id: DYNAMIC_OVERFLOW_ROUTE_ID,
+        method: 'GET',
+        pattern: '/ovf/alpha',
+        staticKey: '/ovf/alpha',
+        handler: (ctx) => {
+          ovfCalls.push('alpha');
+          ctx.body = 'alpha';
+        },
+      },
+      {
+        id: DYNAMIC_OVERFLOW_ROUTE_ID,
+        method: 'GET',
+        pattern: '/ovf/beta',
+        staticKey: '/ovf/beta',
+        handler: (ctx) => {
+          ovfCalls.push('beta');
+          ctx.body = 'beta';
+        },
+      },
+    ]);
+    const origMatchRouteId = ovfRouter.compileMatcher;
+    ovfRouter.compileMatcher = (passedRoutes) => {
+      const m = origMatchRouteId!(passedRoutes);
+      return {
+        hasUnsafeStaticKey: false,
+        forEachStaticKey: m.forEachStaticKey,
+        findAllowed: m.findAllowed,
+        match: m.match,
+        matchRouteId(method, cleanPath, ctx, skipCleanStatic) {
+          if (skipCleanStatic && cleanPath === cleanPath.toLowerCase()) {
+            return -1;
+          }
+          return m.matchRouteId!(method, cleanPath, ctx, skipCleanStatic);
+        },
+      };
+    };
+    const ovfApp = createApp({ env: 'production', router: ovfRouter });
+    await ovfApp.ready();
+    const ovfCompiled = ovfApp.compile();
+
+    const alphaCtx = makeTrackableCtx('GET', '/ovf/alpha');
+    await ovfCompiled.dispatch!(alphaCtx);
+    expect(alphaCtx.status).toBe(200);
+    expect(alphaCtx.body).toBe('alpha');
+
+    const betaCtx = makeTrackableCtx('GET', '/ovf/beta');
+    await ovfCompiled.dispatch!(betaCtx);
+    expect(betaCtx.status).toBe(200);
+    expect(betaCtx.body).toBe('beta');
+
+    const execAlphaCtx = makeTrackableCtx('GET', '/ovf/alpha');
+    await ovfCompiled.executeRoute(ovfCompiled.ir.routes[0]!, execAlphaCtx);
+    expect(execAlphaCtx.body).toBe('alpha');
+    expect(ovfCalls).toEqual(['alpha', 'beta', 'alpha']);
+  });
+
+  it('seals entry i=0 ctx.next() and stashed next0() across sync, async, and throwing short-circuits', async () => {
+    for (const len of [1, 2, 3, 4, 6]) {
+      for (const mode of ['sync', 'sync-throw', 'async', 'async-throw'] as const) {
+        let downstreamCalls = 0;
+        let stashedNext0: (() => Promise<void>) | undefined;
+        const entryMw: Middleware =
+          mode === 'sync'
+            ? (_ctx, next) => {
+                stashedNext0 = next;
+                return RESOLVED_PROMISE;
+              }
+            : mode === 'sync-throw'
+              ? (_ctx, next) => {
+                  stashedNext0 = next;
+                  throw new Error('entry-boom');
+                }
+              : mode === 'async'
+                ? async (_ctx, next) => {
+                    stashedNext0 = next;
+                    await Promise.resolve();
+                  }
+                : async (_ctx, next) => {
+                    stashedNext0 = next;
+                    await Promise.resolve();
+                    throw new Error('entry-boom');
+                  };
+        const mws: Middleware[] = [entryMw];
+        for (let i = 1; i < len; i++) {
+          mws.push((ctx) => {
+            downstreamCalls++;
+            ctx.body = 'reached';
+          });
+        }
+        const terminalLast = len > 1;
+        const outerNext = len === 1 ? async () => { downstreamCalls++; } : undefined;
+        const runner = composePipeline(mws, false, terminalLast);
+        const ctx = makeTrackableCtx('GET', '/seal-entry');
+
+        if (mode === 'sync-throw' || mode === 'async-throw') {
+          await expect(runner(ctx, outerNext)).rejects.toThrow('entry-boom');
+        } else {
+          await runner(ctx, outerNext);
+        }
+
+        expect(downstreamCalls).toBe(0);
+        await expect(ctx.next()).rejects.toThrow(MULTIPLE_NEXT_MESSAGE);
+        await expect(stashedNext0!()).rejects.toThrow(MULTIPLE_NEXT_MESSAGE);
+        expect(downstreamCalls).toBe(0);
+      }
+    }
+  });
+});

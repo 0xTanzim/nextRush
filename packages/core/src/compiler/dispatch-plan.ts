@@ -1,0 +1,376 @@
+import {
+  DISPATCH_SETTLED_SYNC,
+  DYNAMIC_OVERFLOW_ROUTE_ID,
+  RESOLVED_PROMISE,
+  UNMATCHED_ROUTE_ID,
+  type CompiledMatcher,
+  type CompiledRouteIR,
+  type CompiledSlot,
+  type Context,
+  type DispatchMarkerCarrier,
+  type HttpMethod,
+  type Middleware,
+  type StageIR,
+} from '@nextrush/types';
+import { matchesFoldedMountPrefix, type MountOwnershipAssignment } from '../application-boot';
+import { composePipeline } from '../middleware';
+import { rejectSyncError } from '../middleware-fastpaths';
+import { compileSlotWithPrefix, compileStageExecutor, stageToMiddleware } from './stage-executor';
+
+const EMPTY_PARAMS: Record<string, string> = Object.freeze(
+  Object.create(null) as Record<string, string>
+);
+const DOT_REJECT_SENTINEL = {} as unknown as CompiledSlot;
+
+export interface MountSegmentPlan {
+  readonly preStages: StageIR[];
+  readonly assignment: MountOwnershipAssignment;
+}
+
+export interface GlobalStackModel {
+  readonly guardSegments: readonly MountSegmentPlan[];
+  readonly rootPreStages: readonly StageIR[];
+  readonly postStages: readonly StageIR[];
+  readonly fallbackStages: readonly StageIR[];
+  readonly hasGlobalFallback: boolean;
+}
+
+export interface CompiledRouteBuildEntry {
+  readonly compiled: CompiledRouteIR;
+  readonly baseSlotExec: (ctx: Context) => Promise<void>;
+  readonly fullSlotExec: (ctx: Context) => Promise<void>;
+}
+
+export interface CompiledDispatchPlanInput {
+  readonly entries: readonly CompiledRouteBuildEntry[];
+  readonly matcher: CompiledMatcher | null;
+  readonly stackModel: GlobalStackModel;
+  readonly fallbackExec: (ctx: Context) => Promise<void>;
+  readonly warnDoubleResponse: boolean;
+  readonly runnerManagedErrors: boolean;
+  readonly attachError: (pending: Promise<void>, ctx: Context) => Promise<void>;
+}
+
+export interface CompiledDispatchPlan {
+  readonly slotsById: readonly (CompiledSlot | undefined)[];
+  readonly dispatch: (ctx: Context) => Promise<void>;
+}
+
+export function guardOwnsRoute(
+  assignment: MountOwnershipAssignment,
+  route: CompiledRouteIR
+): boolean {
+  if (assignment.patterns !== undefined) {
+    return assignment.patterns.has(`${route.method} ${route.pattern}`);
+  }
+  if (assignment.routeIds.size > 0 && assignment.routeIds.has(route.id)) {
+    return true;
+  }
+  const foldedPrefixes = assignment.spec.prefixes.map((p) => p.toLowerCase());
+  return matchesFoldedMountPrefix(route.mountPrefix?.toLowerCase(), foldedPrefixes);
+}
+
+export function isBodylessMethod(method: string): boolean {
+  return method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
+}
+
+function filterBodylessStages(stages: readonly StageIR[]): StageIR[] {
+  return stages.filter((s) => s.skipOnBodyless !== true);
+}
+
+function hasAnyBodylessSkip(model: GlobalStackModel): boolean {
+  for (const seg of model.guardSegments) {
+    for (const s of seg.preStages) {
+      if (s.skipOnBodyless === true) return true;
+    }
+  }
+  for (const s of model.rootPreStages) {
+    if (s.skipOnBodyless === true) return true;
+  }
+  for (const s of model.postStages) {
+    if (s.skipOnBodyless === true) return true;
+  }
+  return false;
+}
+
+function markDotSegmentReject(ctx: Context): Promise<void> {
+  ctx.status = 400;
+  (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+  return RESOLVED_PROMISE;
+}
+
+export function buildCompiledDispatchPlan(
+  input: CompiledDispatchPlanInput
+): CompiledDispatchPlan {
+  const {
+    entries,
+    matcher,
+    stackModel,
+    fallbackExec,
+    warnDoubleResponse,
+    runnerManagedErrors,
+    attachError,
+  } = input;
+
+  let maxDenseId = 1;
+  for (const { compiled } of entries) {
+    if (compiled.id >= 2 && compiled.id > maxDenseId) {
+      maxDenseId = compiled.id;
+    }
+  }
+
+  const hasGlobalPre = stackModel.guardSegments.length > 0 || stackModel.rootPreStages.length > 0;
+  const slotsById = new Array<CompiledSlot | undefined>(maxDenseId + 1);
+  const overflowSlots = new Map<CompiledRouteIR, CompiledSlot>();
+  const overflowSlotByKey = new Map<string, CompiledSlot>();
+  const baseSlotsById = hasGlobalPre
+    ? new Array<CompiledSlot | undefined>(maxDenseId + 1)
+    : slotsById;
+  const baseOverflowSlots = hasGlobalPre ? new Map<CompiledRouteIR, CompiledSlot>() : overflowSlots;
+  const baseOverflowSlotByKey = hasGlobalPre
+    ? new Map<string, CompiledSlot>()
+    : overflowSlotByKey;
+
+  slotsById[UNMATCHED_ROUTE_ID] = undefined;
+  slotsById[DYNAMIC_OVERFLOW_ROUTE_ID] = undefined;
+  baseSlotsById[UNMATCHED_ROUTE_ID] = undefined;
+  baseSlotsById[DYNAMIC_OVERFLOW_ROUTE_ID] = undefined;
+
+  for (const entry of entries) {
+    const { compiled, fullSlotExec, baseSlotExec } = entry;
+    const fullSlot: CompiledSlot = { route: compiled, exec: fullSlotExec };
+    if (compiled.id >= 2) {
+      slotsById[compiled.id] = fullSlot;
+      if (hasGlobalPre) {
+        baseSlotsById[compiled.id] = { route: compiled, exec: baseSlotExec };
+      }
+    } else {
+      const routeKey = `${compiled.method}\0${compiled.pattern}`;
+      overflowSlots.set(compiled, fullSlot);
+      overflowSlotByKey.set(routeKey, fullSlot);
+      if (hasGlobalPre) {
+        const baseSlot: CompiledSlot = { route: compiled, exec: baseSlotExec };
+        baseOverflowSlots.set(compiled, baseSlot);
+        baseOverflowSlotByKey.set(routeKey, baseSlot);
+      }
+    }
+  }
+
+  const staticGet = new Map<string, CompiledSlot>();
+  const staticPost = new Map<string, CompiledSlot>();
+  const staticOther = new Map<HttpMethod, Map<string, CompiledSlot>>();
+  const hasUnsafeStatic = matcher?.hasUnsafeStaticKey === true;
+  const skipCleanStatic = !hasUnsafeStatic && baseOverflowSlots.size === 0;
+
+  matcher?.forEachStaticKey?.((method, key, routeId) => {
+    if (routeId < 2) return;
+    const slot = baseSlotsById[routeId];
+    if (slot === undefined) return;
+    if (method === 'GET') {
+      staticGet.set(key, slot);
+    } else if (method === 'POST') {
+      staticPost.set(key, slot);
+    } else {
+      let methodMap = staticOther.get(method);
+      if (methodMap === undefined) {
+        methodMap = new Map<string, CompiledSlot>();
+        staticOther.set(method, methodMap);
+      }
+      methodMap.set(key, slot);
+    }
+  });
+
+  const executeTracked = (fn: (ctx: Context) => Promise<void>, ctx: Context): Promise<void> => {
+    try {
+      const pending = fn(ctx);
+      return runnerManagedErrors || pending === RESOLVED_PROMISE
+        ? pending
+        : attachError(pending, ctx);
+    } catch (err: unknown) {
+      const rejected = rejectSyncError(err);
+      return runnerManagedErrors ? rejected : attachError(rejected, ctx);
+    }
+  };
+
+  const resolveStaticSlot = (method: HttpMethod, path: string): CompiledSlot | undefined => {
+    const map =
+      method === 'GET' ? staticGet : method === 'POST' ? staticPost : staticOther.get(method);
+    return map?.get(path);
+  };
+
+  const resolveOverflowOrDenseSlot = (route: CompiledRouteIR): CompiledSlot | undefined => {
+    if (route.id >= 2) {
+      return baseSlotsById[route.id];
+    }
+    return (
+      baseOverflowSlots.get(route) ??
+      baseOverflowSlotByKey.get(`${route.method}\0${route.pattern}`)
+    );
+  };
+
+  const resolveDynamicOrFallback = (
+    method: HttpMethod,
+    path: string,
+    ctx: Context,
+    shouldSkipCleanStatic: boolean
+  ): CompiledSlot | undefined => {
+    if (matcher === null) return undefined;
+    if (matcher.matchRouteId === undefined) {
+      const hit = matcher.match(method, path);
+      if (hit === null) return undefined;
+      (ctx as { params: Record<string, string> }).params = hit.params;
+      return resolveOverflowOrDenseSlot(hit.route);
+    }
+    const id = matcher.matchRouteId(method, path, ctx, shouldSkipCleanStatic);
+    if (id >= 2) {
+      return baseSlotsById[id];
+    }
+    if (id === -3) {
+      const hit = matcher.match(method, path);
+      if (hit === null) return undefined;
+      (ctx as { params: Record<string, string> }).params = hit.params;
+      return resolveOverflowOrDenseSlot(hit.route);
+    }
+    if (id === -2) {
+      return DOT_REJECT_SENTINEL;
+    }
+    return undefined;
+  };
+
+  const resolveSlotAny = (ctx: Context): CompiledSlot | undefined => {
+    const method = ctx.method;
+    const path = ctx.path;
+    if (!hasUnsafeStatic) {
+      const staticSlot = resolveStaticSlot(method, path);
+      if (staticSlot !== undefined) {
+        if (ctx.originalPath !== path) {
+          (ctx as { originalPath: string }).originalPath = path;
+        }
+        ctx.params = EMPTY_PARAMS;
+        return staticSlot;
+      }
+    }
+    return resolveDynamicOrFallback(method, path, ctx, skipCleanStatic);
+  };
+
+  const compileVariant = (
+    guardSegments: readonly MountSegmentPlan[],
+    rootPreStages: readonly StageIR[],
+    postStages: readonly StageIR[]
+  ): ((ctx: Context) => Promise<void>) => {
+    const postExec =
+      postStages.length > 0 ? compileStageExecutor(postStages, { warnDoubleResponse }) : undefined;
+
+    if (matcher === null) {
+      const fallbackAll: StageIR[] = [];
+      for (const seg of guardSegments) {
+        for (const s of seg.preStages) fallbackAll.push(s);
+      }
+      for (const s of rootPreStages) fallbackAll.push(s);
+      for (const s of postStages) fallbackAll.push(s);
+      if (fallbackAll.length === 0) return fallbackExec;
+      return compileStageExecutor(fallbackAll, { warnDoubleResponse });
+    }
+
+    const dispatchMiss = (ctx: Context): Promise<void> => {
+      if (ctx.status === 200) {
+        (ctx as { _routeMiss404?: boolean })._routeMiss404 = true;
+      }
+      ctx.status = 404;
+      if (postExec !== undefined) {
+        return postExec(ctx);
+      }
+      (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+      return RESOLVED_PROMISE;
+    };
+
+    const dispatchTerminal = (ctx: Context): Promise<void> => {
+      const slot = resolveSlotAny(ctx);
+      if (slot === DOT_REJECT_SENTINEL) {
+        return markDotSegmentReject(ctx);
+      }
+      if (slot !== undefined) {
+        return slot.exec(ctx);
+      }
+      return dispatchMiss(ctx);
+    };
+
+    if (guardSegments.length === 0 && rootPreStages.length === 0) {
+      return dispatchTerminal;
+    }
+
+    if (guardSegments.length === 0) {
+      return compileSlotWithPrefix(rootPreStages, dispatchTerminal, warnDoubleResponse);
+    }
+
+    const fns: Middleware[] = [];
+    for (const seg of guardSegments) {
+      for (const s of seg.preStages) {
+        fns.push(stageToMiddleware(s));
+      }
+      const assignment = seg.assignment;
+      fns.push((ctx: Context, next?: () => Promise<void>): Promise<void> => {
+        const method = ctx.method;
+        const path = ctx.path;
+        if (!hasUnsafeStatic) {
+          const staticSlot = resolveStaticSlot(method, path);
+          if (staticSlot !== undefined) {
+            if (guardOwnsRoute(assignment, staticSlot.route)) {
+              if (ctx.originalPath !== path) {
+                (ctx as { originalPath: string }).originalPath = path;
+              }
+              ctx.params = EMPTY_PARAMS;
+              return staticSlot.exec(ctx);
+            }
+            return next !== undefined ? next() : RESOLVED_PROMISE;
+          }
+        }
+        const hit = matcher.match(method, path);
+        if (hit !== null && guardOwnsRoute(assignment, hit.route)) {
+          const resolved = resolveDynamicOrFallback(method, path, ctx, skipCleanStatic);
+          if (resolved === DOT_REJECT_SENTINEL) {
+            return markDotSegmentReject(ctx);
+          }
+          if (resolved !== undefined) {
+            return resolved.exec(ctx);
+          }
+        }
+        return next !== undefined ? next() : RESOLVED_PROMISE;
+      });
+    }
+
+    for (const s of rootPreStages) {
+      fns.push(stageToMiddleware(s));
+    }
+    fns.push(dispatchTerminal);
+    return composePipeline(fns, warnDoubleResponse, true);
+  };
+
+  const fullDispatch = compileVariant(
+    stackModel.guardSegments,
+    stackModel.rootPreStages,
+    stackModel.postStages
+  );
+
+  let rawDispatch = fullDispatch;
+  if (hasAnyBodylessSkip(stackModel)) {
+    const bodylessGuards: MountSegmentPlan[] = stackModel.guardSegments.map((seg) => ({
+      preStages: filterBodylessStages(seg.preStages),
+      assignment: seg.assignment,
+    }));
+    const bodylessDispatch = compileVariant(
+      bodylessGuards,
+      filterBodylessStages(stackModel.rootPreStages),
+      filterBodylessStages(stackModel.postStages)
+    );
+    rawDispatch = (ctx: Context): Promise<void> =>
+      isBodylessMethod(ctx.method) ? bodylessDispatch(ctx) : fullDispatch(ctx);
+  }
+
+  return {
+    slotsById,
+    dispatch(ctx: Context): Promise<void> {
+      return executeTracked(rawDispatch, ctx);
+    },
+  };
+}

@@ -1,0 +1,332 @@
+import {
+  RESOLVED_PROMISE,
+  StageKind,
+  type CompiledMatcher,
+  type CompiledRouteIR,
+  type Context,
+  type HttpMethod,
+  type Middleware,
+  type RouteHandler,
+} from '@nextrush/types';
+import { describe, expect, it } from 'vitest';
+import { createApp } from '../application';
+import type { Routable } from '../application-types';
+
+interface BakedRouteSpec {
+  id: number;
+  method: HttpMethod;
+  pattern: string;
+  handler: RouteHandler;
+  mountPrefix?: string;
+  mountOrdinal?: number;
+}
+
+function createBakedMountRouter(includeOrdinals = true): Routable & {
+  _routes: BakedRouteSpec[];
+  _ordinal: number;
+  get(path: string, handler: RouteHandler): void;
+  mount(prefix: string | readonly string[], child: ReturnType<typeof createBakedMountRouter>): void;
+  compileRoutes(): readonly CompiledRouteIR[];
+  compileMatcher(compiled: readonly CompiledRouteIR[]): CompiledMatcher;
+  seal(): unknown;
+} {
+  let nextId = 2;
+  const router = {
+    _routes: [] as BakedRouteSpec[],
+    _ordinal: 0,
+    get(path: string, handler: RouteHandler) {
+      router._routes.push({
+        id: nextId++,
+        method: 'GET',
+        pattern: path,
+        handler,
+      });
+    },
+    mount(prefix: string | readonly string[], child: ReturnType<typeof createBakedMountRouter>) {
+      const prefixes = Array.isArray(prefix) ? prefix : [prefix];
+      for (const p of prefixes) {
+        const ordinal = router._ordinal++;
+        for (const r of child._routes) {
+          const fullPattern = p === '/' ? r.pattern : `${p}${r.pattern}`;
+          router._routes.push({
+            id: nextId++,
+            method: r.method,
+            pattern: fullPattern,
+            handler: r.handler,
+            mountPrefix: p,
+            ...(includeOrdinals ? { mountOrdinal: ordinal } : {}),
+          });
+        }
+      }
+    },
+    compileRoutes(): readonly CompiledRouteIR[] {
+      return router._routes.map((r) => ({
+        id: r.id,
+        method: r.method,
+        pattern: r.pattern,
+        ...(r.mountPrefix !== undefined ? { mountPrefix: r.mountPrefix } : {}),
+        ...(r.mountOrdinal !== undefined ? { mountOrdinal: r.mountOrdinal } : {}),
+        staticSegments: r.pattern.split('/').filter(Boolean),
+        params: [],
+        isWildcard: false,
+        allowHeader: r.method,
+        caps: 0 as CompiledRouteIR['caps'],
+        executionTier: 'tier1-direct',
+        stages: [
+          {
+            kind: StageKind.HANDLER,
+            name: r.handler.name || 'handler',
+            fn: r.handler as unknown as Middleware,
+          },
+        ],
+        handler: r.handler,
+        autoHead: false,
+      }));
+    },
+    compileMatcher(compiled: readonly CompiledRouteIR[]): CompiledMatcher {
+      return {
+        match(method: HttpMethod, path: string) {
+          const hit = compiled.find((r) => r.method === method && r.pattern === path);
+          return hit !== undefined ? { route: hit, params: {} } : null;
+        },
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      };
+    },
+    routes(): Middleware {
+      return (ctx: Context, next?: () => Promise<void>): Promise<void> => {
+        const hit = router._routes.find((r) => r.method === ctx.method && r.pattern === ctx.path);
+        if (hit === undefined) {
+          return next !== undefined ? next() : RESOLVED_PROMISE;
+        }
+        const outerPath = ctx.path;
+        if (hit.mountPrefix !== undefined && hit.mountPrefix !== '/') {
+          (ctx as { path: string }).path = outerPath.slice(hit.mountPrefix.length) || '/';
+        }
+        const restore = () => {
+          (ctx as { path: string }).path = outerPath;
+        };
+        const out = hit.handler(ctx, () => RESOLVED_PROMISE);
+        if (out instanceof Promise) {
+          return out.then(restore, (err) => {
+            restore();
+            throw err;
+          });
+        }
+        restore();
+        return RESOLVED_PROMISE;
+      };
+    },
+    seal() {
+      return router;
+    },
+  };
+  return router;
+}
+
+function makeCtx(path: string, headers: Record<string, string> = {}): Context & {
+  body: unknown;
+  status: number;
+  responded: boolean;
+} {
+  const ctx: Record<string, unknown> = {
+    method: 'GET',
+    path,
+    originalPath: path,
+    status: 200,
+    responded: false,
+    body: undefined,
+    params: {},
+    state: {},
+    headers,
+    get(name: string) {
+      return headers[name.toLowerCase()];
+    },
+    set() {},
+    json(v: unknown) {
+      ctx['body'] = v;
+      ctx['responded'] = true;
+    },
+    send(v: unknown) {
+      ctx['body'] = v;
+      ctx['responded'] = true;
+    },
+  };
+  return ctx as unknown as Context & { body: unknown; status: number; responded: boolean };
+}
+
+describe('Phase 0b-1 Security — Interleaved mount isolation and RB-03 ownership', () => {
+  it('blocks unauthenticated access to /admin mounted after requireAuth while allowing /public without invoking auth', async () => {
+    const main = createBakedMountRouter();
+    const pub = createBakedMountRouter();
+    const admin = createBakedMountRouter();
+
+    let authCalls = 0;
+    let adminHandlerCalls = 0;
+
+    pub.get('/status', (ctx) => {
+      ctx.json({ ok: true });
+    });
+    admin.get('/secret', (ctx) => {
+      adminHandlerCalls++;
+      ctx.json({ secret: 'classified' });
+    });
+
+    const requireAuth: Middleware = async (ctx, next) => {
+      authCalls++;
+      if (ctx.get('authorization') === 'Bearer valid') {
+        await next();
+        return;
+      }
+      ctx.status = 401;
+      ctx.json({ error: 'unauthorized' });
+    };
+
+    const app = createApp({ router: main as never });
+    app.route('/public', pub);
+    app.use(requireAuth);
+    app.route('/admin', admin);
+    await app.ready();
+
+    const compiled = app.compile();
+    const pubRoute = compiled.ir.routes.find((r) => r.pattern === '/public/status')!;
+    const adminRoute = compiled.ir.routes.find((r) => r.pattern === '/admin/secret')!;
+
+    const unauthAdminCtx = makeCtx('/admin/secret');
+    await compiled.executeRoute(adminRoute, unauthAdminCtx);
+    expect(unauthAdminCtx.status).toBe(401);
+    expect(adminHandlerCalls).toBe(0);
+    expect(unauthAdminCtx.body).toEqual({ error: 'unauthorized' });
+
+    const authAdminCtx = makeCtx('/admin/secret', { authorization: 'Bearer valid' });
+    await compiled.executeRoute(adminRoute, authAdminCtx);
+    expect(authAdminCtx.status).toBe(200);
+    expect(adminHandlerCalls).toBe(1);
+    expect(authAdminCtx.body).toEqual({ secret: 'classified' });
+
+    const authCallsBeforePublic = authCalls;
+    const pubCtx = makeCtx('/public/status');
+    await compiled.executeRoute(pubRoute, pubCtx);
+    expect(pubCtx.status).toBe(200);
+    expect(pubCtx.body).toEqual({ ok: true });
+    expect(authCalls).toBe(authCallsBeforePublic);
+
+    const legacyDenied = await app.fetch(new Request('http://localhost/admin/secret'));
+    expect(legacyDenied.status).toBe(401);
+    expect(adminHandlerCalls).toBe(1);
+  });
+
+  it('preserves RB-03 explicit-empty mount isolation before guarded /admin mount', async () => {
+    const main = createBakedMountRouter();
+    const emptyRouter = createBakedMountRouter();
+    const admin = createBakedMountRouter();
+
+    let adminCalls = 0;
+    admin.get('/panel', (ctx) => {
+      adminCalls++;
+      ctx.json({ panel: true });
+    });
+
+    const requireAuth: Middleware = async (ctx, next) => {
+      if (ctx.get('authorization') === 'Bearer ok') {
+        await next();
+        return;
+      }
+      ctx.status = 401;
+      ctx.json({ error: 'unauthorized' });
+    };
+
+    const app = createApp({ router: main as never });
+    app.route('/empty', emptyRouter);
+    app.use(requireAuth);
+    app.route('/admin', admin);
+    await app.ready();
+
+    const compiled = app.compile();
+    const adminRoute = compiled.ir.routes.find((r) => r.pattern === '/admin/panel')!;
+
+    const deniedCtx = makeCtx('/admin/panel');
+    await compiled.executeRoute(adminRoute, deniedCtx);
+    expect(deniedCtx.status).toBe(401);
+    expect(adminCalls).toBe(0);
+
+    const legacyDenied = await app.fetch(new Request('http://localhost/admin/panel'));
+    expect(legacyDenied.status).toBe(401);
+    expect(adminCalls).toBe(0);
+  });
+
+  it('runs pre-routing ctx.path rewrite middleware before mounted route dispatch', async () => {
+    const main = createBakedMountRouter();
+    const v2 = createBakedMountRouter();
+    v2.get('/items', (ctx) => {
+      ctx.json({ version: 'v2', path: ctx.path });
+    });
+
+    const app = createApp({ router: main as never });
+    app.use(async (ctx, next) => {
+      if (ctx.path === '/legacy/items') {
+        (ctx as { path: string }).path = '/v2/items';
+      }
+      await next();
+    });
+    app.route('/v2', v2);
+    await app.ready();
+
+    const compiled = app.compile();
+    const v2Route = compiled.ir.routes.find((r) => r.pattern === '/v2/items')!;
+    const ctx = makeCtx('/legacy/items');
+    await compiled.executeRoute(v2Route, ctx);
+    expect(ctx.status).toBe(200);
+    expect(ctx.body).toEqual({ version: 'v2', path: '/items' });
+
+    const fetchRes = await app.fetch(new Request('http://localhost/legacy/items'));
+    expect(fetchRes.status).toBe(200);
+    expect(await fetchRes.json()).toEqual({ version: 'v2', path: '/items' });
+  });
+
+  it('prevents an empty pre-auth root mount on a non-ordinal router from stealing post-auth /admin routes', async () => {
+    const main = createBakedMountRouter(false);
+    const emptyRoot = createBakedMountRouter(false);
+    const admin = createBakedMountRouter(false);
+
+    let authCalls = 0;
+    let adminCalls = 0;
+    admin.get('/secret', (ctx) => {
+      adminCalls++;
+      ctx.json({ secret: 'classified' });
+    });
+
+    const requireAuth: Middleware = async (ctx, next) => {
+      authCalls++;
+      if (ctx.get('authorization') === 'Bearer ok') {
+        await next();
+        return;
+      }
+      ctx.status = 401;
+      ctx.json({ error: 'unauthorized' });
+    };
+
+    const app = createApp({ router: main as never });
+    app.route('/', emptyRoot);
+    app.use(requireAuth);
+    app.route('/admin', admin);
+    await app.ready();
+
+    const fetchDenied = await app.fetch(new Request('http://localhost/admin/secret'));
+    expect(fetchDenied.status).toBe(401);
+    expect(authCalls).toBe(1);
+    expect(adminCalls).toBe(0);
+
+    const compiled = app.compile();
+    const dispatchCtx = makeCtx('/admin/secret');
+    await compiled.dispatch!(dispatchCtx);
+    expect(dispatchCtx.status).toBe(401);
+    expect(authCalls).toBe(2);
+    expect(adminCalls).toBe(0);
+
+    const dispatchAllowedCtx = makeCtx('/admin/secret', { authorization: 'Bearer ok' });
+    await compiled.dispatch!(dispatchAllowedCtx);
+    expect(dispatchAllowedCtx.status).toBe(200);
+    expect(adminCalls).toBe(1);
+    expect(dispatchAllowedCtx.body).toEqual({ secret: 'classified' });
+  });
+});

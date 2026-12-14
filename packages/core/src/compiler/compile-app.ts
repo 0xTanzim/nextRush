@@ -12,32 +12,38 @@ import {
   type StageIR,
 } from '@nextrush/types';
 import {
+  MOUNT_GUARD_OWNERSHIP_KEY,
+  assignMountOwnership,
+  type MountGuardSpec,
+  type MountOwnershipAssignment,
+} from '../application-boot';
+import {
   handleApplicationError,
   SKIP_ON_BODYLESS,
   type ApplicationPipelineState,
 } from '../application-pipeline';
-import { classifyStageKind, compileStageExecutor } from './stage-executor';
+import {
+  buildCompiledDispatchPlan,
+  guardOwnsRoute,
+  isBodylessMethod,
+  type CompiledRouteBuildEntry,
+  type GlobalStackModel,
+  type MountSegmentPlan,
+} from './dispatch-plan';
+import {
+  classifyStageKind,
+  compileSlotWithPrefix,
+  compileStageExecutor,
+} from './stage-executor';
 
 export interface CompilableApplication extends ApplicationPipelineState {
   readonly router?: Router;
   readonly middlewareStack: readonly Middleware[];
   readonly _rootRoutesMiddleware?: Middleware;
   readonly _mountGuardMiddlewareS?: readonly Middleware[];
+  readonly _mountGuardSpecs?: readonly MountGuardSpec[];
   readonly syncDispatchSafe: boolean;
   compileRunnerCallback(): (ctx: Context) => Promise<void>;
-}
-
-function isOwnedDispatchMiddleware(
-  mw: Middleware,
-  rootMw: Middleware | undefined,
-  guards: readonly Middleware[] | undefined
-): boolean {
-  if (rootMw !== undefined && mw === rootMw) return true;
-  return guards?.includes(mw) === true;
-}
-
-function isBodylessMethod(method: string): boolean {
-  return method === 'GET' || method === 'HEAD' || method === 'OPTIONS' || method === 'TRACE';
 }
 
 function fnv1aHex(input: string): string {
@@ -49,57 +55,117 @@ function fnv1aHex(input: string): string {
   return hash.toString(16).padStart(8, '0');
 }
 
-function buildGlobalStages(
-  stack: readonly Middleware[],
-  rootMw: Middleware | undefined,
-  guards: readonly Middleware[] | undefined
-): { preStages: StageIR[]; postStages: StageIR[]; hasGlobalFallback: boolean } {
-  const preStages: StageIR[] = [];
-  const postStages: StageIR[] = [];
-  let sawRoot = false;
-  for (const mw of stack) {
-    if (isOwnedDispatchMiddleware(mw, rootMw, guards)) {
-      sawRoot = true;
-      continue;
-    }
-    const skipOnBodyless =
-      (mw as unknown as Record<symbol, boolean | undefined>)[SKIP_ON_BODYLESS] === true;
-    const stage: StageIR = {
-      kind: classifyStageKind(mw),
-      name: mw.name || 'middleware',
-      fn: mw,
-      ...(skipOnBodyless ? { skipOnBodyless: true } : {}),
-    };
-    if (sawRoot) postStages.push(stage);
-    else preStages.push(stage);
-  }
+function toStageIR(mw: Middleware): StageIR {
+  const skipOnBodyless =
+    (mw as unknown as Record<symbol, boolean | undefined>)[SKIP_ON_BODYLESS] === true;
   return {
-    preStages,
-    postStages,
-    hasGlobalFallback: preStages.length > 0 || postStages.length > 0,
+    kind: classifyStageKind(mw),
+    name: mw.name || 'middleware',
+    fn: mw,
+    ...(skipOnBodyless ? { skipOnBodyless: true } : {}),
   };
 }
 
-export function compileApp(app: CompilableApplication): CompiledApp {
+function buildGlobalStackModel(
+  stack: readonly Middleware[],
+  rootMw: Middleware | undefined,
+  guards: readonly Middleware[] | undefined,
+  rawRoutes: readonly CompiledRouteIR[],
+  specs: readonly MountGuardSpec[] | undefined
+): GlobalStackModel {
+  const computedAssignments =
+    specs !== undefined && specs.length > 0
+      ? assignMountOwnership(rawRoutes, specs)
+      : [];
+  const guardSegments: MountSegmentPlan[] = [];
+  const beforeRootStages: StageIR[] = [];
+  const postStages: StageIR[] = [];
+  let deltaStages: StageIR[] = [];
+  let sawRoot = false;
+  let guardIdx = 0;
+
+  for (const mw of stack) {
+    if (rootMw !== undefined && mw === rootMw) {
+      sawRoot = true;
+      continue;
+    }
+    if (guards?.includes(mw)) {
+      const attached = (mw as unknown as Record<symbol, MountOwnershipAssignment | undefined>)[
+        MOUNT_GUARD_OWNERSHIP_KEY
+      ];
+      const assignment = attached ?? computedAssignments[guardIdx];
+      guardIdx++;
+      if (assignment !== undefined) {
+        guardSegments.push({ preStages: deltaStages, assignment });
+        deltaStages = [];
+      }
+      continue;
+    }
+    const stage = toStageIR(mw);
+    if (sawRoot) {
+      postStages.push(stage);
+    } else {
+      beforeRootStages.push(stage);
+      deltaStages.push(stage);
+    }
+  }
+
+  const fallbackStages = [...beforeRootStages, ...postStages];
+  return {
+    guardSegments,
+    rootPreStages: deltaStages,
+    postStages,
+    fallbackStages,
+    hasGlobalFallback: fallbackStages.length > 0,
+  };
+}
+
+function resolveRoutePreStages(
+  route: CompiledRouteIR,
+  model: GlobalStackModel
+): readonly StageIR[] {
+  const cumulative: StageIR[] = [];
+  for (const seg of model.guardSegments) {
+    for (const s of seg.preStages) cumulative.push(s);
+    if (guardOwnsRoute(seg.assignment, route)) {
+      return cumulative;
+    }
+  }
+  for (const s of model.rootPreStages) cumulative.push(s);
+  return cumulative;
+}
+
+export interface CompileAppOptions {
+  readonly runnerManagedErrors?: boolean;
+}
+
+export function compileApp(
+  app: CompilableApplication,
+  options?: CompileAppOptions
+): CompiledApp {
   const warnDoubleResponse = !app.isProduction;
   const hasTelemetry = app._telemetryObserver !== undefined;
-  const { preStages, postStages, hasGlobalFallback } = buildGlobalStages(
+  const runnerManagedErrors =
+    options?.runnerManagedErrors ?? app._runnerManagedErrors === true;
+  const rawRoutes = app.router?.compileRoutes?.() ?? [];
+  const stackModel = buildGlobalStackModel(
     app.middlewareStack,
-    app._rootRoutesMiddleware,
-    app._mountGuardMiddlewareS
+    app.router !== undefined ? app._rootRoutesMiddleware : undefined,
+    app._mountGuardMiddlewareS,
+    rawRoutes,
+    app._mountGuardSpecs
   );
 
-  const rawRoutes = app.router?.compileRoutes?.() ?? [];
   const compiledRoutes: CompiledRouteIR[] = [];
   const routeExecutors = new Map<number, (ctx: Context) => Promise<void>>();
-  const routeBodylessExecutors = new Map<number, (ctx: Context) => Promise<void>>();
+  const overflowExecutors = new Map<string, (ctx: Context) => Promise<void>>();
+  const routeBuildEntries: CompiledRouteBuildEntry[] = [];
   const hashParts: string[] = [];
 
   for (const base of rawRoutes) {
+    const routePreStages = resolveRoutePreStages(base, stackModel);
     const mergedStages =
-      preStages.length === 0 && postStages.length === 0
-        ? base.stages
-        : [...preStages, ...base.stages, ...postStages];
+      routePreStages.length === 0 ? base.stages : [...routePreStages, ...base.stages];
 
     let hasOnion = (base.caps & RouteCaps.HAS_ONION_WRAPPER) !== 0;
     if (!hasOnion) {
@@ -116,7 +182,7 @@ export function compileApp(app: CompilableApplication): CompiledApp {
     if (hasTelemetry) caps |= RouteCaps.HAS_TELEMETRY;
 
     const executionTier =
-      !hasOnion && !hasTelemetry && preStages.length === 0 && postStages.length === 0
+      !hasOnion && !hasTelemetry && routePreStages.length === 0
         ? 'route-first-lean'
         : hasOnion
           ? 'tier1-onion'
@@ -131,19 +197,30 @@ export function compileApp(app: CompilableApplication): CompiledApp {
     compiledRoutes.push(compiled);
     hashParts.push(`${compiled.method}:${compiled.pattern}:${String(compiled.caps)}`);
 
-    const fullExec = compileStageExecutor(mergedStages, { warnDoubleResponse });
-    routeExecutors.set(compiled.id, fullExec);
-
-    if (mergedStages.some((s) => s.skipOnBodyless === true)) {
-      routeBodylessExecutors.set(
-        compiled.id,
-        compileStageExecutor(mergedStages, { warnDoubleResponse, isBodyless: true })
-      );
+    const isBodyless = isBodylessMethod(compiled.method);
+    const baseSlotExec = compileStageExecutor(base.stages, {
+      warnDoubleResponse,
+      isBodyless,
+      ...(compiled.mountPrefix !== undefined ? { mountPrefix: compiled.mountPrefix } : {}),
+    });
+    const activePreStages = isBodyless
+      ? routePreStages.filter((s) => s.skipOnBodyless !== true)
+      : routePreStages;
+    const fullSlotExec = compileSlotWithPrefix(activePreStages, baseSlotExec, warnDoubleResponse);
+    if (compiled.id >= 2) {
+      routeExecutors.set(compiled.id, fullSlotExec);
+    } else {
+      overflowExecutors.set(`${compiled.method}\0${compiled.pattern}`, fullSlotExec);
     }
+    routeBuildEntries.push({
+      compiled,
+      baseSlotExec,
+      fullSlotExec,
+    });
   }
 
   const matcher = app.router?.compileMatcher?.(compiledRoutes) ?? null;
-  const fallbackStages = [...preStages, ...postStages];
+  const fallbackStages = stackModel.fallbackStages;
   const fallbackExec = compileStageExecutor(fallbackStages, { warnDoubleResponse });
   const execute = app.compileRunnerCallback();
 
@@ -173,22 +250,34 @@ export function compileApp(app: CompilableApplication): CompiledApp {
     });
   };
 
+  const dispatchPlan = buildCompiledDispatchPlan({
+    entries: routeBuildEntries,
+    matcher,
+    stackModel,
+    fallbackExec,
+    warnDoubleResponse,
+    runnerManagedErrors,
+    attachError,
+  });
+
   return {
     ir,
     matcher,
     syncDispatchSafe: app.syncDispatchSafe,
-    hasGlobalFallback,
+    hasGlobalFallback: stackModel.hasGlobalFallback,
     hasTelemetry,
+    slotsById: dispatchPlan.slotsById,
+    dispatch: dispatchPlan.dispatch,
     execute,
     executeRoute(route: CompiledRouteIR, ctx: Context): Promise<void> {
-      const exec = isBodylessMethod(ctx.method)
-        ? (routeBodylessExecutors.get(route.id) ?? routeExecutors.get(route.id))
-        : routeExecutors.get(route.id);
-      if (exec === undefined) return fallbackExec(ctx);
-      return attachError(exec(ctx), ctx);
+      const exec =
+        (route.id >= 2
+          ? routeExecutors.get(route.id)
+          : overflowExecutors.get(`${route.method}\0${route.pattern}`)) ?? fallbackExec;
+      return runnerManagedErrors ? exec(ctx) : attachError(exec(ctx), ctx);
     },
     executeFallback(ctx: Context): Promise<void> {
-      return attachError(fallbackExec(ctx), ctx);
+      return runnerManagedErrors ? fallbackExec(ctx) : attachError(fallbackExec(ctx), ctx);
     },
     handleError(error: unknown, ctx: Context): Promise<void> {
       return handleApplicationError(app, error, ctx);

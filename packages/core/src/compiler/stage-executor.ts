@@ -46,25 +46,26 @@ function markSync(ctx: Context): Promise<void> {
   return RESOLVED_PROMISE;
 }
 
+function sealNextSlot(ctx: Context): void {
+  if (ctx.setNext) ctx.setNext(rejectMultipleNext);
+}
+
 function invokeHandlerStage(ctx: Context, handler: RouteHandler, shouldMarkSync: boolean): Promise<void> {
   if (ctx.setNext) ctx.setNext(NOOP_NEXT);
-  const seal = (): void => {
-    if (ctx.setNext) ctx.setNext(rejectMultipleNext);
-  };
   try {
     const result = handler(ctx, NOOP_NEXT) as unknown;
     if (result === undefined || result === RESOLVED_PROMISE) {
-      seal();
+      if (ctx.setNext) ctx.setNext(rejectMultipleNext);
       return shouldMarkSync ? markSync(ctx) : RESOLVED_PROMISE;
     }
     if (isThenable(result)) {
       return Promise.resolve(result).then(
         (val) => {
-          seal();
+          sealNextSlot(ctx);
           return settleHandlerReturn(ctx, val);
         },
         (err: unknown) => {
-          seal();
+          sealNextSlot(ctx);
           throw err;
         }
       );
@@ -73,18 +74,18 @@ function invokeHandlerStage(ctx: Context, handler: RouteHandler, shouldMarkSync:
     if (settled !== undefined) {
       return settled.then(
         () => {
-          seal();
+          sealNextSlot(ctx);
         },
         (err: unknown) => {
-          seal();
+          sealNextSlot(ctx);
           throw err;
         }
       );
     }
-    seal();
+    if (ctx.setNext) ctx.setNext(rejectMultipleNext);
     return shouldMarkSync ? markSync(ctx) : RESOLVED_PROMISE;
   } catch (err: unknown) {
-    seal();
+    if (ctx.setNext) ctx.setNext(rejectMultipleNext);
     return rejectSyncError(err);
   }
 }
@@ -151,9 +152,87 @@ function runDirectStages(stages: readonly StageIR[], ctx: Context): Promise<void
   return markSync(ctx);
 }
 
+function wrapMountedExecutor(
+  exec: (ctx: Context) => Promise<void>,
+  mountPrefix: string
+): (ctx: Context) => Promise<void> {
+  const foldedPrefix = mountPrefix.toLowerCase();
+  const prefixLen = foldedPrefix.length;
+  return function mountedStageExecutor(ctx: Context): Promise<void> {
+    const outerPath = ctx.path;
+    if (
+      outerPath.length < prefixLen ||
+      outerPath.slice(0, prefixLen).toLowerCase() !== foldedPrefix ||
+      (outerPath.length > prefixLen && outerPath.charCodeAt(prefixLen) !== 0x2f)
+    ) {
+      return exec(ctx);
+    }
+    if (ctx.originalPath === outerPath) {
+      (ctx as { originalPath: string }).originalPath = outerPath;
+    }
+    (ctx as { path: string }).path = outerPath.slice(prefixLen) || '/';
+    let pending: Promise<void>;
+    try {
+      pending = exec(ctx);
+    } catch (err: unknown) {
+      (ctx as { path: string }).path = outerPath;
+      throw err;
+    }
+    if (pending === RESOLVED_PROMISE) {
+      (ctx as { path: string }).path = outerPath;
+      return RESOLVED_PROMISE;
+    }
+    return pending.then(
+      () => {
+        (ctx as { path: string }).path = outerPath;
+      },
+      (err: unknown) => {
+        (ctx as { path: string }).path = outerPath;
+        throw err;
+      }
+    );
+  };
+}
+
 export interface CompileStageOptions {
   readonly warnDoubleResponse: boolean;
   readonly isBodyless?: boolean;
+  readonly mountPrefix?: string;
+}
+
+export function stageToMiddleware(stage: StageIR): Middleware {
+  if (stage.kind === StageKind.ONION) {
+    return stage.fn;
+  }
+  const fn = stage.fn;
+  const kind = stage.kind;
+  return (ctx: Context, next: () => Promise<void>): Promise<void> => {
+    let res: unknown;
+    try {
+      res = fn(ctx, NOOP_NEXT);
+    } catch (err) {
+      return rejectSyncError(err);
+    }
+    const cont = (): Promise<void> =>
+      ctx.responded && kind !== StageKind.AFTER ? RESOLVED_PROMISE : next();
+    if (res === undefined || res === RESOLVED_PROMISE) return cont();
+    if (isThenable(res)) return Promise.resolve(res).then(() => cont());
+    return cont();
+  };
+}
+
+export function compileSlotWithPrefix(
+  preStages: readonly StageIR[],
+  slotExec: (ctx: Context) => Promise<void>,
+  warnDoubleResponse: boolean
+): (ctx: Context) => Promise<void> {
+  if (preStages.length === 0) return slotExec;
+  const fns: Middleware[] = new Array<Middleware>(preStages.length + 1);
+  for (let i = 0; i < preStages.length; i++) {
+    fns[i] = stageToMiddleware(preStages[i]!);
+  }
+  fns[preStages.length] = slotExec;
+  return composePipeline(fns, warnDoubleResponse, true);
 }
 
 export function compileStageExecutor(
@@ -166,55 +245,44 @@ export function compileStageExecutor(
       : stages.slice();
 
   const len = active.length;
+  let exec: (ctx: Context) => Promise<void>;
   if (len === 0) {
-    return (ctx: Context): Promise<void> => markSync(ctx);
-  }
-
-  if (len === 1 && active[0]!.kind === StageKind.HANDLER) {
+    exec = markSync;
+  } else if (len === 1 && active[0]!.kind === StageKind.HANDLER) {
     const handler = active[0]!.fn;
-    return (ctx: Context): Promise<void> => invokeHandlerStage(ctx, handler, true);
-  }
-
-  let hasOnion = false;
-  for (let i = 0; i < len; i++) {
-    if (active[i]!.kind === StageKind.ONION) {
-      hasOnion = true;
-      break;
+    exec = function runSingleHandlerStage(ctx: Context): Promise<void> {
+      return invokeHandlerStage(ctx, handler, true);
+    };
+  } else {
+    let hasOnion = false;
+    for (let i = 0; i < len; i++) {
+      if (active[i]!.kind === StageKind.ONION) {
+        hasOnion = true;
+        break;
+      }
     }
-  }
 
-  if (!hasOnion) {
-    return (ctx: Context): Promise<void> => runDirectStages(active, ctx);
-  }
-
-  const fns: Middleware[] = new Array<Middleware>(len);
-  for (let i = 0; i < len; i++) {
-    const stage = active[i]!;
-    if (stage.kind === StageKind.HANDLER) {
-      const handler = stage.fn;
-      fns[i] = (ctx: Context): Promise<void> => invokeHandlerStage(ctx, handler, false);
-    } else if (stage.kind === StageKind.ONION) {
-      fns[i] = stage.fn;
+    if (!hasOnion) {
+      exec = (ctx: Context): Promise<void> => runDirectStages(active, ctx);
     } else {
-      const fn = stage.fn;
-      const kind = stage.kind;
-      fns[i] = (ctx: Context, next: () => Promise<void>): Promise<void> => {
-        let res: unknown;
-        try {
-          res = fn(ctx, NOOP_NEXT);
-        } catch (err) {
-          return rejectSyncError(err);
+      const fns: Middleware[] = new Array<Middleware>(len);
+      for (let i = 0; i < len; i++) {
+        const stage = active[i]!;
+        if (stage.kind === StageKind.HANDLER) {
+          const handler = stage.fn;
+          fns[i] = (ctx: Context): Promise<void> => invokeHandlerStage(ctx, handler, false);
+        } else {
+          fns[i] = stageToMiddleware(stage);
         }
-        const cont = (): Promise<void> =>
-          ctx.responded && kind !== StageKind.AFTER ? RESOLVED_PROMISE : next();
-        if (res === undefined || res === RESOLVED_PROMISE) return cont();
-        if (isThenable(res)) return Promise.resolve(res).then(() => cont());
-        return cont();
-      };
+      }
+
+      const terminalLast = active[len - 1]!.kind === StageKind.HANDLER;
+      exec = composePipeline(fns, options.warnDoubleResponse, terminalLast);
     }
   }
 
-  const terminalLast = active[len - 1]!.kind === StageKind.HANDLER;
-  const composed = composePipeline(fns, options.warnDoubleResponse, terminalLast);
-  return (ctx: Context): Promise<void> => composed(ctx);
+  const mountPrefix = options.mountPrefix;
+  return mountPrefix !== undefined && mountPrefix !== '/'
+    ? wrapMountedExecutor(exec, mountPrefix)
+    : exec;
 }

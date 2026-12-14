@@ -202,14 +202,28 @@ export function probeDodDispatch(
   );
 }
 
-function dispatchTrieFallback(
+export function lookupStaticEntry(
   state: MatchState,
   method: HttpMethod,
+  key: string
+): HandlerEntry | undefined {
+  return (
+    method === 'GET' ? state.staticGet : method === 'POST' ? state.staticPost : state.staticRoutes.get(method)
+  )?.get(key);
+}
+
+export function matchDynamicEntry(
+  state: MatchState,
+  method: HttpMethod,
+  lookupPath: string,
   valuePath: string,
   segCount: number,
   flags: number,
   ctx: Context
-): Promise<void> | null {
+): HandlerEntry | null {
+  const hit = probeDodDispatch(state, method, lookupPath, valuePath, segCount, flags, ctx);
+  if (hit === undefined) return null;
+  if (hit !== DOD_FALLBACK) return hit;
   const resolved = resolveFromPool(
     state.root,
     valuePath,
@@ -220,9 +234,8 @@ function dispatchTrieFallback(
     segCount
   );
   if (!resolved) return null;
-
   ctx.params = resolved.params;
-  return dispatchMatchedRoute(ctx, resolved.entry, method, (flags & 4) !== 0);
+  return resolved.entry;
 }
 
 export function dispatchParamRoute(
@@ -234,12 +247,8 @@ export function dispatchParamRoute(
   flags: number,
   ctx: Context
 ): Promise<void> | null {
-  const hit = probeDodDispatch(state, method, lookupPath, valuePath, segCount, flags, ctx);
-  if (hit === undefined) return null;
-  if (hit !== DOD_FALLBACK) {
-    return dispatchMatchedRoute(ctx, hit, method, flags > 3);
-  }
-  return dispatchTrieFallback(state, method, valuePath, segCount, flags, ctx);
+  const hit = matchDynamicEntry(state, method, lookupPath, valuePath, segCount, flags, ctx);
+  return hit !== null ? dispatchMatchedRoute(ctx, hit, method, flags > 3) : null;
 }
 
 export function resolveMatch(
