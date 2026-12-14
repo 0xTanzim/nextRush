@@ -2,43 +2,43 @@
   "_help": "max = hard fail above; min = hard fail below; target = warn until reached. Ratios are NextRush / Hono measured in the SAME run (machine noise cancels). Every rule declares `stage` (bundle | cold | inproc) and `runtimes`; the gate refuses to evaluate a rule on a runtime it does not list, and the bookkeeping stage fails when a rule that applies to the current runtime was never evaluated in a stage that ran. knownFailures maps a defect id to the runtimes it applies to ('*' for every runtime, or a list of runtime names) — the probe that covers it still runs and still reports what it observed, but its failure does not fail the gate. Delete an id in the same change that fixes it: an id whose probes all pass now fails the gate, so a fixed defect becomes a permanent regression guard instead of a permanent exemption. The `bookkeeping` stage fails when an id lists no runtime that the toolkit can run, and the source-hygiene stage fails when a comment added by the change points at a planning artifact instead of explaining the code. Every rule must carry `measured` ({ median, max, runs >= 5, at, commit }) and a `reason`; the bookkeeping stage fails a rule whose max is below its own measurements or more than 1.5x above them. inproc ratios are gated on Bun only because the Node arms use different request models (the stage reports 'not gated' there).",
   "bundleKb": {
     "hello-nextrush-root": {
-      "max": 143,
+      "max": 150.5,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 136.9,
-        "max": 136.9,
+        "median": 144.6,
+        "max": 144.6,
         "runs": 5,
-        "at": "2026-12-13",
-        "commit": "fb78fbfe"
+        "at": "2026-12-14",
+        "commit": "90e77ee0"
       },
-      "reason": "deterministic bundle bytes after WS-1..WS-5 (ZeroTrapProxy, unrolled executors, Unlock A multi-stage native lowering, WS-3 consolidation, WS-4 nested mount composition) — verified +5.2% to +17.3% Bun X-Ray perf wins and -15.1% insn/req; max ~4.5% above measured"
+      "reason": "deterministic bundle bytes after Phase 0 compiled dispatch plan, OnionFrame isolation, security guards, and Phase 0c runtime trims (-25.7% Bun inproc, -12.9% Node inproc, -2.7% Deno inproc) before Phase 3 legacy deletion; max ~4.1% above measured"
     },
     "hello-nextrush-bun": {
-      "max": 145,
+      "max": 153.5,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 139,
-        "max": 139,
+        "median": 147.4,
+        "max": 147.4,
         "runs": 5,
-        "at": "2026-12-13",
-        "commit": "fb78fbfe"
+        "at": "2026-12-14",
+        "commit": "90e77ee0"
       },
-      "reason": "deterministic bundle bytes after Unlock A multi-stage native route lowering and ZeroTrapProxy headers (-15.1% insn/req on realistic-api, +17.3% post-json RPS); max ~4.3% above measured"
+      "reason": "deterministic bundle bytes after Phase 0 compiled dispatch plan and LazyHeadersTarget/query/native-route trims (-25.7% Bun inproc vs_hono 0.98) before Phase 3 legacy deletion; max ~4.1% above measured"
     },
     "hello-nextrush-node": {
-      "max": 169,
+      "max": 177,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 162.6,
-        "max": 162.6,
+        "median": 170.5,
+        "max": 170.5,
         "runs": 5,
-        "at": "2026-12-13",
-        "commit": "fb78fbfe"
+        "at": "2026-12-14",
+        "commit": "90e77ee0"
       },
-      "reason": "deterministic bundle bytes after WS-2 standalone monomorphic NodeContext decoupling (+24.8% dev-check Node POST wire RPS, +10.8% X-Ray POST RPS, -18.1% hello-world privateDirty KB); max ~3.9% above measured"
+      "reason": "deterministic bundle bytes after Phase 0 compiled dispatch plan and settleNodeHandlerResult trim (-12.9% Node inproc) before Phase 3 legacy deletion; max ~3.8% above measured"
     }
   },
   "ratios": {
