@@ -45,7 +45,6 @@ export interface CompiledDispatchPlanInput {
   readonly entries: readonly CompiledRouteBuildEntry[];
   readonly matcher: CompiledMatcher | null;
   readonly stackModel: GlobalStackModel;
-  readonly fallbackExec: (ctx: Context) => Promise<void>;
   readonly warnDoubleResponse: boolean;
   readonly runnerManagedErrors: boolean;
   readonly attachError: (pending: Promise<void>, ctx: Context) => Promise<void>;
@@ -106,7 +105,6 @@ export function buildCompiledDispatchPlan(
     entries,
     matcher,
     stackModel,
-    fallbackExec,
     warnDoubleResponse,
     runnerManagedErrors,
     attachError,
@@ -160,7 +158,10 @@ export function buildCompiledDispatchPlan(
   const staticPost = new Map<string, CompiledSlot>();
   const staticOther = new Map<HttpMethod, Map<string, CompiledSlot>>();
   const hasUnsafeStatic = matcher?.hasUnsafeStaticKey === true;
-  const skipCleanStatic = !hasUnsafeStatic && baseOverflowSlots.size === 0;
+  const skipCleanStatic =
+    !hasUnsafeStatic &&
+    baseOverflowSlots.size === 0 &&
+    typeof matcher?.forEachStaticKey === 'function';
 
   matcher?.forEachStaticKey?.((method, key, routeId) => {
     if (routeId < 2) return;
@@ -268,7 +269,6 @@ export function buildCompiledDispatchPlan(
       }
       for (const s of rootPreStages) fallbackAll.push(s);
       for (const s of postStages) fallbackAll.push(s);
-      if (fallbackAll.length === 0) return fallbackExec;
       return compileStageExecutor(fallbackAll, { warnDoubleResponse });
     }
 

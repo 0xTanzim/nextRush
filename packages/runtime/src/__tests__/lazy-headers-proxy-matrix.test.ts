@@ -90,6 +90,31 @@ describe('Phase 0c-2 — LazyHeadersTarget monomorphic Proxy contract', () => {
     Object.freeze(rDef);
     expect(Object.isFrozen(rDef)).toBe(true);
     expect(rDef['x-defined']).toBe('def');
+
+    const rNonEnumConfig = headersToRecord(makeBunLikeHeaders([['x-keep', 'v1']]));
+    Object.defineProperty(rNonEnumConfig, 'hidden-cfg', {
+      value: 'secret',
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+    expect(Object.keys(rNonEnumConfig)).toEqual(['x-keep']);
+    expect(() => Object.freeze(rNonEnumConfig)).not.toThrow();
+    expect(Object.isFrozen(rNonEnumConfig)).toBe(true);
+    expect(rNonEnumConfig['hidden-cfg']).toBe('secret');
+
+    const rNonEnumSealed = headersToRecord(makeBunLikeHeaders([['x-keep', 'v1']]));
+    Object.defineProperty(rNonEnumSealed, 'hidden-fixed', {
+      value: 'locked',
+      enumerable: false,
+      configurable: false,
+      writable: false,
+    });
+    expect(() => Object.keys(rNonEnumSealed)).not.toThrow();
+    expect(Object.keys(rNonEnumSealed)).toEqual(['x-keep']);
+    expect(() => Object.freeze(rNonEnumSealed)).not.toThrow();
+    expect(Object.isFrozen(rNonEnumSealed)).toBe(true);
+    expect(rNonEnumSealed['hidden-fixed']).toBe('locked');
   });
 
   it('matches Deno forEach parity on 0/1/2+ set-cookie, duplicate folding, uppercase rejection, and invalid RFC header names', () => {

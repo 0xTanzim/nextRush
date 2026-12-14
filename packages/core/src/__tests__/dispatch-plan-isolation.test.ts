@@ -3,6 +3,7 @@ import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
   RESOLVED_PROMISE,
   RouteCaps,
+  STAGE_KIND,
   StageKind,
   UNMATCHED_ROUTE_ID,
   type CompiledMatcher,
@@ -21,6 +22,7 @@ import { compileApp } from '../compiler/compile-app';
 import { FLAG_ROUTER_MOUNTED } from '../lifecycle';
 import { compose, composePipeline } from '../middleware';
 import { createFourMiddlewareRunner, MULTIPLE_NEXT_MESSAGE } from '../middleware-fastpaths';
+import { compileSlotWithPrefix } from '../compiler/stage-executor';
 import { createMockContext } from './_shared/create-mock-context';
 
 interface TestRouteSpec {
@@ -405,7 +407,9 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     await guardedApp.ready();
 
     const guardedCompiled = guardedApp.compile();
-    expect(guardedCompiled.ir.routes[0]!.caps & RouteCaps.HAS_ONION_WRAPPER).toBeGreaterThanOrEqual(0);
+    expect(guardedCompiled.ir.routes[0]!.caps & RouteCaps.HAS_ONION_WRAPPER).toBe(
+      RouteCaps.HAS_ONION_WRAPPER
+    );
     expect(typeof guardedCompiled.dispatch).toBe('function');
 
     const pubCtx = makeTrackableCtx('GET', '/legacy-public');
@@ -652,6 +656,54 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     const delCtx = makeTrackableCtx('DELETE', '/items');
     await unsafeCompiled.dispatch!(delCtx);
     expect(delCtx.body).toBe('del-ok');
+
+    const cleanPutRouter = createDispatchRouterDouble(
+      [
+        {
+          id: 2,
+          method: 'PUT',
+          pattern: '/clean-items',
+          staticKey: '/clean-items',
+          handler: (ctx) => {
+            ctx.status = 200;
+            ctx.body = 'clean-put-ok';
+          },
+        },
+        {
+          id: 3,
+          method: 'DELETE',
+          pattern: '/clean-items',
+          staticKey: '/clean-items',
+          handler: (ctx) => {
+            ctx.status = 200;
+            ctx.body = 'clean-del-ok';
+          },
+        },
+      ],
+      { hasUnsafeStaticKey: false }
+    );
+    let cleanMatchRouteIdCalls = 0;
+    const origCleanCompileMatcher = cleanPutRouter.compileMatcher!.bind(cleanPutRouter);
+    cleanPutRouter.compileMatcher = (passedRoutes) => {
+      const m = origCleanCompileMatcher(passedRoutes);
+      return {
+        ...m,
+        matchRouteId(method, path, ctx, skipCleanStatic) {
+          cleanMatchRouteIdCalls++;
+          return m.matchRouteId!(method, path, ctx, skipCleanStatic);
+        },
+      };
+    };
+    const cleanPutApp = createApp({ env: 'production', router: cleanPutRouter });
+    await cleanPutApp.ready();
+    const cleanPutCompiled = cleanPutApp.compile();
+    const cleanPutCtx = makeTrackableCtx('PUT', '/clean-items');
+    await cleanPutCompiled.dispatch!(cleanPutCtx);
+    expect(cleanPutCtx.body).toBe('clean-put-ok');
+    const cleanDelCtx = makeTrackableCtx('DELETE', '/clean-items');
+    await cleanPutCompiled.dispatch!(cleanDelCtx);
+    expect(cleanDelCtx.body).toBe('clean-del-ok');
+    expect(cleanMatchRouteIdCalls).toBe(0);
 
     const errCtx = makeTrackableCtx('GET', '/throw-sync');
     await unsafeCompiled.dispatch!(errCtx);
@@ -902,5 +954,115 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
         expect(downstreamCalls).toBe(0);
       }
     }
+  });
+
+  it('covers CodeRabbit Phase 0 edge regressions (compileMatcher omission, missing forEachStaticKey, empty bodyless filter, guard+AFTER, outer next sync throw)', async () => {
+    const noCompileMatcherRouter: Router = {
+      routes: () => async (ctx: Context, next: () => Promise<void>) => {
+        if (ctx.method === 'GET' && ctx.path === '/no-matcher') {
+          ctx.status = 200;
+          ctx.body = 'routed-without-matcher';
+          return;
+        }
+        await next();
+      },
+      compileRoutes: () => [],
+    } as unknown as Router;
+    const appNoMatcher = createApp({ env: 'production', router: noCompileMatcherRouter });
+    await appNoMatcher.ready();
+    const noMatcherHit = makeTrackableCtx('GET', '/no-matcher');
+    await appNoMatcher.compile().dispatch!(noMatcherHit);
+    expect(noMatcherHit.status).toBe(200);
+    expect(noMatcherHit.body).toBe('routed-without-matcher');
+
+    const partialIdRouter = createDispatchRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/health',
+        staticKey: '/health',
+        handler: (ctx) => {
+          ctx.status = 200;
+          ctx.body = 'partial-health-ok';
+        },
+      },
+    ]);
+    const origPartialMatcher = partialIdRouter.compileMatcher!.bind(partialIdRouter);
+    partialIdRouter.compileMatcher = (passedRoutes) => {
+      const m = origPartialMatcher(passedRoutes);
+      return {
+        match: m.match,
+        matchRouteId: m.matchRouteId,
+        findAllowed: m.findAllowed,
+      };
+    };
+    const partialApp = createApp({ env: 'production', router: partialIdRouter });
+    await partialApp.ready();
+    const partialCtx = makeTrackableCtx('GET', '/health');
+    await partialApp.compile().dispatch!(partialCtx);
+    expect(partialCtx.status).toBe(200);
+    expect(partialCtx.body).toBe('partial-health-ok');
+
+    const routerlessOnlySkipApp = createApp({ env: 'production' });
+    let skippedRuns = 0;
+    const onlyBodySkip: Middleware = async (ctx, next) => {
+      skippedRuns++;
+      ctx.body = 'bodyless-should-skip-this';
+      await next();
+    };
+    (onlyBodySkip as unknown as Record<symbol, boolean>)[SKIP_ON_BODYLESS] = true;
+    routerlessOnlySkipApp.use(onlyBodySkip);
+    await routerlessOnlySkipApp.ready();
+    const compiledOnlySkip = routerlessOnlySkipApp.compile();
+    const skipGet = makeTrackableCtx('GET', '/empty-bodyless');
+    await compiledOnlySkip.dispatch!(skipGet);
+    expect(skippedRuns).toBe(0);
+    expect(skipGet.body).toBeUndefined();
+    const skipPost = makeTrackableCtx('POST', '/empty-bodyless');
+    await compiledOnlySkip.dispatch!(skipPost);
+    expect(skippedRuns).toBe(1);
+    expect(skipPost.body).toBe('bodyless-should-skip-this');
+
+    const events: string[] = [];
+    const guardMw: Middleware = (ctx) => {
+      events.push('guard-responded');
+      ctx.body = 'blocked';
+      (ctx as { responded: boolean }).responded = true;
+    };
+    (guardMw as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.GUARD;
+    const afterMw: Middleware = () => {
+      events.push('after-ran');
+    };
+    (afterMw as unknown as Record<symbol, number>)[STAGE_KIND] = StageKind.AFTER;
+    const handlerExec = compileSlotWithPrefix(
+      [
+        { kind: StageKind.GUARD, name: 'guard', fn: guardMw },
+        { kind: StageKind.AFTER, name: 'after', fn: afterMw },
+      ],
+      async () => {
+        events.push('handler-should-not-run');
+      },
+      false
+    );
+    await handlerExec(makeTrackableCtx('GET', '/guard-after'));
+    expect(events).toEqual(['guard-responded', 'after-ran']);
+
+    const fourRunner = createFourMiddlewareRunner(
+      (_ctx, next) => next(),
+      (_ctx, next) => next(),
+      (_ctx, next) => next(),
+      async (_ctx, next) => {
+        await next().catch((err: unknown) => {
+          expect((err as Error).message).toBe('outer-sync-boom');
+        });
+      },
+      false,
+      false
+    );
+    await expect(
+      fourRunner(makeTrackableCtx('GET', '/outer-throw'), () => {
+        throw new Error('outer-sync-boom');
+      })
+    ).resolves.toBeUndefined();
   });
 });

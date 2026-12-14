@@ -141,8 +141,6 @@ describe('CompiledMatcher.matchRouteId differential fuzzing', () => {
       expect(typeof matcher.forEachStaticKey).toBe('function');
 
       const routeIdToIr = new Map<number, CompiledRouteIR>();
-      const irRoutes = (matcher as CompiledMatcher).forEachStaticKey ? [] : [];
-      void irRoutes;
 
       for (let p = 0; p < probesPerTable; p++) {
         const method = rng() < 0.15 ? 'HEAD' : pick(rng, METHODS);
@@ -160,12 +158,29 @@ describe('CompiledMatcher.matchRouteId differential fuzzing', () => {
         const ctx = makeCtx(path, method);
         const routeId = matcher.matchRouteId!(method, path, ctx);
 
+        expect(compiledMatch !== null, `table=${t} ${method} ${path}`).toBe(
+          oracleMatch !== null && !oracleMatch.rejected
+        );
+
         if (compiledMatch === null && oracleMatch === null && legacyMatch === null) {
           expect(routeId, `table=${t} ${method} ${path}`).toBeLessThan(0);
           continue;
         }
 
         if (compiledMatch !== null) {
+          if (oracleMatch !== null && !oracleMatch.rejected) {
+            expect(compiledMatch.route.pattern, `table=${t} ${method} ${path}`).toBe(
+              oracleMatch.pattern
+            );
+            const normalizedParams =
+              compiledMatch.route.isWildcard &&
+              path.endsWith('/') &&
+              typeof compiledMatch.params['*'] === 'string' &&
+              compiledMatch.params['*'].endsWith('/')
+                ? { ...compiledMatch.params, '*': compiledMatch.params['*'].slice(0, -1) }
+                : compiledMatch.params;
+            expect(normalizedParams, `table=${t} ${method} ${path}`).toEqual(oracleMatch.params);
+          }
           expect(routeId, `table=${t} ${method} ${path}`).toBeGreaterThanOrEqual(2);
           expect(routeId, `table=${t} ${method} ${path}`).toBe(compiledMatch.route.id);
           expect(ctx.params, `table=${t} ${method} ${path}`).toEqual(compiledMatch.params);

@@ -32,6 +32,7 @@ export interface NativeRouteTableOptions {
 const nativeDeadlines = new DeadlineScheduler();
 interface NativeSettleState {
   done: boolean;
+  errorSettling: boolean;
   deadlineId: number;
   ctx: NativeContext;
   outerPath: string | undefined;
@@ -52,30 +53,52 @@ function captureSettleResolve(
   capturedReject = reject;
 }
 
+function cancelSettleDeadline(state: NativeSettleState): void {
+  if (state.deadlineId !== 0) {
+    nativeDeadlines.cancelId(state.deadlineId);
+    state.deadlineId = 0;
+  }
+}
+
 function onNativeDeadline(state: NativeSettleState): void {
   if (state.done) return;
   state.done = true;
   state.deadlineId = 0;
   state.ctx.triggerTimeout?.();
-  const res = !state.ctx.responded
-    ? jsonErrorResponse(504, 'Gateway Timeout')
-    : finalizeNativeResponse(state.ctx);
-  state.resolve(res);
+  try {
+    const res = !state.ctx.responded
+      ? jsonErrorResponse(504, 'Gateway Timeout')
+      : finalizeNativeResponse(state.ctx);
+    state.resolve(res);
+  } catch (err: unknown) {
+    state.reject(err);
+  }
 }
 
 function settleErrorToNativeResponse(state: NativeSettleState, err: unknown): void {
-  if (state.done) return;
-  state.done = true;
-  if (state.deadlineId !== 0) {
-    nativeDeadlines.cancelId(state.deadlineId);
-    state.deadlineId = 0;
-  }
+  if (state.done || state.errorSettling) return;
+  state.errorSettling = true;
   if (state.outerPath !== undefined) {
     (state.ctx as { path: string }).path = state.outerPath;
   }
   try {
-    state.options.onError(err, state.ctx).then(state.resolve, state.reject);
+    state.options.onError(err, state.ctx).then(
+      (res) => {
+        if (state.done) return;
+        state.done = true;
+        cancelSettleDeadline(state);
+        state.resolve(res);
+      },
+      (handlerErr: unknown) => {
+        if (state.done) return;
+        state.done = true;
+        cancelSettleDeadline(state);
+        state.reject(handlerErr);
+      }
+    );
   } catch (handlerErr: unknown) {
+    state.done = true;
+    cancelSettleDeadline(state);
     state.reject(handlerErr);
   }
 }
@@ -174,15 +197,13 @@ function finalizeNativeResponse(ctx: NativeContext): Response {
 
 function finishSettleSuccess(state: NativeSettleState): void {
   if (state.done) return;
+  const res = finalizeNativeResponse(state.ctx);
   state.done = true;
-  if (state.deadlineId !== 0) {
-    nativeDeadlines.cancelId(state.deadlineId);
-    state.deadlineId = 0;
-  }
+  cancelSettleDeadline(state);
   if (state.outerPath !== undefined) {
     (state.ctx as { path: string }).path = state.outerPath;
   }
-  state.resolve(finalizeNativeResponse(state.ctx));
+  state.resolve(res);
 }
 
 function settleNativeAsync(
@@ -201,6 +222,7 @@ function settleNativeAsync(
 
   const state: NativeSettleState = {
     done: false,
+    errorSettling: false,
     deadlineId: 0,
     ctx,
     outerPath,

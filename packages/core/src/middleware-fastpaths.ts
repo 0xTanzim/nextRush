@@ -59,7 +59,11 @@ function finishUnrolledChain(ctx: Context, next?: Next): Promise<void> {
     (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
     return RESOLVED;
   }
-  return next();
+  try {
+    return next();
+  } catch (err: unknown) {
+    return rejectSyncError(err);
+  }
 }
 
 function awaitSpentNext(promise: Promise<void>, ctx: Context): Promise<void> {
@@ -146,9 +150,11 @@ export function createSingleMiddlewareRunner(
       calledMask |= SETTLED_BIT;
       return RESOLVED;
     }
-    return settleEntryPromise(res, () => {
-      calledMask |= SETTLED_BIT;
-    });
+    return calledMask === 1
+      ? res
+      : settleEntryPromise(res, () => {
+          calledMask |= SETTLED_BIT;
+        });
   };
   if (!terminalLast) return runSingle;
   return function composedSingleTerminal(ctx: Context, next?: Next): Promise<void> {
@@ -180,9 +186,11 @@ export function createTwoMiddlewareRunner(
         calledMask |= SETTLED_BIT;
         return RESOLVED;
       }
-      return settleEntryPromise(res, () => {
-        calledMask |= SETTLED_BIT;
-      });
+      return calledMask === 1
+        ? res
+        : settleEntryPromise(res, () => {
+            calledMask |= SETTLED_BIT;
+          });
     };
   }
 
@@ -211,9 +219,11 @@ export function createTwoMiddlewareRunner(
       calledMask |= SETTLED_BIT;
       return RESOLVED;
     }
-    return settleEntryPromise(res, () => {
-      calledMask |= SETTLED_BIT;
-    });
+    return calledMask === 3
+      ? res
+      : settleEntryPromise(res, () => {
+          calledMask |= SETTLED_BIT;
+        });
   };
 }
 
@@ -226,6 +236,7 @@ export function createThreeMiddlewareRunner(
 ): ComposedMiddleware {
   return function composedThree(ctx: Context, next?: Next): Promise<void> {
     let calledMask = 0;
+    const isTerminal = terminalLast && next === undefined;
 
     const next0 = (): Promise<void> => {
       if ((calledMask & (1 | SETTLED_BIT)) !== 0) {
@@ -241,7 +252,7 @@ export function createThreeMiddlewareRunner(
         calledMask |= 2;
         checkDoubleResponse(warnDoubleResponse, ctx, 1);
 
-        if (terminalLast && next === undefined) {
+        if (isTerminal) {
           return invokeTerminalStep(third, ctx);
         }
         const next2 = (): Promise<void> => {
@@ -263,9 +274,11 @@ export function createThreeMiddlewareRunner(
       calledMask |= SETTLED_BIT;
       return RESOLVED;
     }
-    return settleEntryPromise(res, () => {
-      calledMask |= SETTLED_BIT;
-    });
+    return calledMask === (isTerminal ? 3 : 7)
+      ? res
+      : settleEntryPromise(res, () => {
+          calledMask |= SETTLED_BIT;
+        });
   };
 }
 
@@ -279,6 +292,7 @@ export function createFourMiddlewareRunner(
 ): ComposedMiddleware {
   return function composedFour(ctx: Context, next?: Next): Promise<void> {
     let calledMask = 0;
+    const isTerminal = terminalLast && next === undefined;
 
     const next0 = (): Promise<void> => {
       if ((calledMask & (1 | SETTLED_BIT)) !== 0) {
@@ -301,7 +315,7 @@ export function createFourMiddlewareRunner(
           calledMask |= 4;
           checkDoubleResponse(warnDoubleResponse, ctx, 2);
 
-          if (terminalLast && next === undefined) {
+          if (isTerminal) {
             return invokeTerminalStep(fourth, ctx);
           }
           const next3 = (): Promise<void> => {
@@ -326,9 +340,11 @@ export function createFourMiddlewareRunner(
       calledMask |= SETTLED_BIT;
       return RESOLVED;
     }
-    return settleEntryPromise(res, () => {
-      calledMask |= SETTLED_BIT;
-    });
+    return calledMask === (isTerminal ? 7 : 15)
+      ? res
+      : settleEntryPromise(res, () => {
+          calledMask |= SETTLED_BIT;
+        });
   };
 }
 
@@ -340,7 +356,9 @@ export function createCursorMiddlewareRunner(
   const len = stack.length;
   return function composedCursor(ctx: Context, outer?: Next): Promise<void> {
     let calledMask = 0;
+    let calledCount = 0;
     let overflowSet: Set<number> | undefined;
+    const expectedNexts = terminalLast && outer === undefined ? len - 1 : len;
 
     const makeStepNext = (i: number): Next => {
       return (): Promise<void> => {
@@ -360,6 +378,7 @@ export function createCursorMiddlewareRunner(
           }
           overflowSet.add(i);
         }
+        calledCount++;
         checkDoubleResponse(warnDoubleResponse, ctx, i);
         return runStep(i + 1);
       };
@@ -384,9 +403,11 @@ export function createCursorMiddlewareRunner(
         calledMask |= SETTLED_BIT;
         return RESOLVED;
       }
-      return settleEntryPromise(res, () => {
-        calledMask |= SETTLED_BIT;
-      });
+      return outer === undefined && calledCount === expectedNexts
+        ? res
+        : settleEntryPromise(res, () => {
+            calledMask |= SETTLED_BIT;
+          });
     };
 
     return runStep(0);

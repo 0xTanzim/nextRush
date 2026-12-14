@@ -200,13 +200,19 @@ export interface CompileStageOptions {
   readonly mountPrefix?: string;
 }
 
-export function stageToMiddleware(stage: StageIR): Middleware {
+export function stageToMiddleware(stage: StageIR, hasDownstreamAfter = false): Middleware {
   if (stage.kind === StageKind.ONION) {
-    return stage.fn;
+    if (!hasDownstreamAfter) return stage.fn;
+    const fn = stage.fn;
+    return (ctx: Context, next: () => Promise<void>): Promise<void> =>
+      ctx.responded ? next() : Promise.resolve(fn(ctx, next));
   }
   const fn = stage.fn;
   const kind = stage.kind;
   return (ctx: Context, next: () => Promise<void>): Promise<void> => {
+    if (kind !== StageKind.AFTER && ctx.responded) {
+      return hasDownstreamAfter ? next() : RESOLVED_PROMISE;
+    }
     let res: unknown;
     try {
       res = fn(ctx, NOOP_NEXT);
@@ -214,7 +220,7 @@ export function stageToMiddleware(stage: StageIR): Middleware {
       return rejectSyncError(err);
     }
     const cont = (): Promise<void> =>
-      ctx.responded && kind !== StageKind.AFTER ? RESOLVED_PROMISE : next();
+      ctx.responded && kind !== StageKind.AFTER && !hasDownstreamAfter ? RESOLVED_PROMISE : next();
     if (res === undefined || res === RESOLVED_PROMISE) return cont();
     if (isThenable(res)) return Promise.resolve(res).then(() => cont());
     return cont();
@@ -227,11 +233,33 @@ export function compileSlotWithPrefix(
   warnDoubleResponse: boolean
 ): (ctx: Context) => Promise<void> {
   if (preStages.length === 0) return slotExec;
-  const fns: Middleware[] = new Array<Middleware>(preStages.length + 1);
-  for (let i = 0; i < preStages.length; i++) {
-    fns[i] = stageToMiddleware(preStages[i]!);
+  let hasAfter = false;
+  for (const s of preStages) {
+    if (s.kind === StageKind.AFTER) {
+      hasAfter = true;
+      break;
+    }
   }
-  fns[preStages.length] = slotExec;
+  const fns: Middleware[] = new Array<Middleware>(preStages.length + 1);
+  if (!hasAfter) {
+    for (let i = 0; i < preStages.length; i++) {
+      fns[i] = stageToMiddleware(preStages[i]!);
+    }
+    fns[preStages.length] = slotExec;
+    return composePipeline(fns, warnDoubleResponse, true);
+  }
+  for (let i = 0; i < preStages.length; i++) {
+    let hasDownstreamAfter = false;
+    for (let j = i + 1; j < preStages.length; j++) {
+      if (preStages[j]!.kind === StageKind.AFTER) {
+        hasDownstreamAfter = true;
+        break;
+      }
+    }
+    fns[i] = stageToMiddleware(preStages[i]!, hasDownstreamAfter);
+  }
+  fns[preStages.length] = (ctx: Context): Promise<void> =>
+    ctx.responded ? RESOLVED_PROMISE : slotExec(ctx);
   return composePipeline(fns, warnDoubleResponse, true);
 }
 

@@ -11,6 +11,7 @@ export function createNullProtoBag(): Record<string, string | string[]> {
 }
 
 function ParamBox1(this: Record<string, string | string[]>, k0: string, v0: string): void {
+  if (k0 === '__proto__' || k0 === 'constructor' || k0 === 'prototype') return;
   this[k0] = v0;
 }
 ParamBox1.prototype = NULL_PROTO;
@@ -28,8 +29,12 @@ function ParamBox2(
   k1: string,
   v1: string
 ): void {
-  this[k0] = v0;
-  this[k1] = v1;
+  if (k0 !== '__proto__' && k0 !== 'constructor' && k0 !== 'prototype') {
+    this[k0] = v0;
+  }
+  if (k1 !== '__proto__' && k1 !== 'constructor' && k1 !== 'prototype') {
+    this[k1] = v1;
+  }
 }
 ParamBox2.prototype = NULL_PROTO;
 

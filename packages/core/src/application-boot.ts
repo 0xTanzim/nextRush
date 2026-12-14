@@ -125,11 +125,16 @@ interface MountMatcher {
 
 export function matchesFoldedMountPrefix(
   hitPrefix: string | undefined,
-  foldedPrefixes: readonly string[]
+  foldedPrefixes: readonly string[],
+  allowRootWildcard = true
 ): boolean {
   if (hitPrefix === undefined) return false;
   for (const p of foldedPrefixes) {
-    if (p === '/' || hitPrefix === p || hitPrefix.startsWith(`${p}/`)) return true;
+    if (p === '/') {
+      if (allowRootWildcard || hitPrefix === '/') return true;
+    } else if (hitPrefix === p || hitPrefix.startsWith(`${p}/`)) {
+      return true;
+    }
   }
   return false;
 }
@@ -141,58 +146,107 @@ export function assignMountOwnership(
 ): MountOwnershipAssignment[] {
   const assigned = new Set<string>();
   const explicitlyClaimed = new Set<string>();
+  const allSpecPatterns = new Set<string>();
+  const lastClaimSpecIndex = new Map<string, number>();
   const hasOrdinals = routes.some((r) => r.mountOrdinal !== undefined);
-  for (const spec of specs) {
-    if (spec.index > maxIndex) continue;
-    if (spec.patterns !== undefined && (hasOrdinals || spec.patterns.length > 0)) {
-      for (const key of spec.patterns) {
-        explicitlyClaimed.add(key);
+
+  const routeByKey = new Map<string, MountOwnershipRoute>();
+  for (const route of routes) {
+    routeByKey.set(`${route.method} ${route.pattern}`, route);
+  }
+
+  let ordinalCursor = 0;
+  const specOrdinals: Set<number>[] = [];
+  for (let si = 0; si < specs.length; si++) {
+    const spec = specs[si]!;
+    const ordinals = new Set<number>();
+    if (spec.index <= maxIndex) {
+      for (const _prefix of spec.prefixes) ordinals.add(ordinalCursor++);
+      if (spec.patterns !== undefined && (hasOrdinals || spec.patterns.length > 0)) {
+        for (const key of spec.patterns) {
+          allSpecPatterns.add(key);
+          lastClaimSpecIndex.set(key, si);
+        }
       }
     }
+    specOrdinals.push(ordinals);
   }
-  const routeIdByKey = new Map<string, number>();
-  for (const route of routes) {
-    if (route.id !== undefined) {
-      routeIdByKey.set(`${route.method} ${route.pattern}`, route.id);
+
+  const specResolvedKeys = new Array<string[] | undefined>(specs.length);
+  for (let si = 0; si < specs.length; si++) {
+    const spec = specs[si]!;
+    if (spec.index > maxIndex) continue;
+    if (spec.patterns !== undefined && (hasOrdinals || spec.patterns.length > 0)) {
+      const ordinals = specOrdinals[si]!;
+      const resolved: string[] = [];
+      for (const key of spec.patterns) {
+        if (lastClaimSpecIndex.get(key) !== si) continue;
+        const route = routeByKey.get(key);
+        if (hasOrdinals && route?.mountOrdinal !== undefined && !ordinals.has(route.mountOrdinal)) {
+          continue;
+        }
+        explicitlyClaimed.add(key);
+        resolved.push(key);
+      }
+      specResolvedKeys[si] = resolved;
     }
   }
-  let ordinalCursor = 0;
+
   const assignments: MountOwnershipAssignment[] = [];
 
-  for (const spec of specs) {
+  for (let si = 0; si < specs.length; si++) {
+    const spec = specs[si]!;
     if (spec.index > maxIndex) continue;
     const foldedPrefixes = spec.prefixes.map((p) => p.toLowerCase());
-    const ordinals = new Set<number>();
-    for (const _prefix of spec.prefixes) ordinals.add(ordinalCursor++);
+    const ordinals = specOrdinals[si]!;
     const patterns = new Set<string>();
     const routeIds = new Set<number>();
-    let guardPatterns: ReadonlySet<string> | undefined;
+    const resolvedKeys = specResolvedKeys[si];
 
-    if (spec.patterns !== undefined && (hasOrdinals || spec.patterns.length > 0)) {
-      for (const key of spec.patterns) {
+    if (resolvedKeys !== undefined) {
+      for (const key of resolvedKeys) {
         assigned.add(key);
         patterns.add(key);
-        const id = routeIdByKey.get(key);
+        const id = routeByKey.get(key)?.id;
         if (id !== undefined) routeIds.add(id);
       }
-      guardPatterns = patterns;
+      if (hasOrdinals) {
+        for (const route of routes) {
+          const key = `${route.method} ${route.pattern}`;
+          if (assigned.has(key) || explicitlyClaimed.has(key) || !allSpecPatterns.has(key)) {
+            continue;
+          }
+          if (route.mountOrdinal === undefined || !ordinals.has(route.mountOrdinal)) continue;
+          assigned.add(key);
+          patterns.add(key);
+          if (route.id !== undefined) routeIds.add(route.id);
+        }
+      }
     } else {
+      const allowRootWildcard = spec.patterns === undefined;
       for (const route of routes) {
         const key = `${route.method} ${route.pattern}`;
         if (assigned.has(key) || explicitlyClaimed.has(key)) continue;
         if (hasOrdinals) {
           if (route.mountOrdinal === undefined || !ordinals.has(route.mountOrdinal)) continue;
         } else {
-          if (!matchesFoldedMountPrefix(route.mountPrefix?.toLowerCase(), foldedPrefixes)) continue;
+          if (
+            !matchesFoldedMountPrefix(
+              route.mountPrefix?.toLowerCase(),
+              foldedPrefixes,
+              allowRootWildcard
+            )
+          ) {
+            continue;
+          }
         }
         assigned.add(key);
         patterns.add(key);
         if (route.id !== undefined) routeIds.add(route.id);
       }
-      guardPatterns = patterns;
     }
 
-    assignments.push({ spec, patterns: guardPatterns, routeIds });
+    assignments.push({ spec, patterns, routeIds });
   }
 
   return assignments;

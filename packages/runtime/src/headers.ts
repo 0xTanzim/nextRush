@@ -90,7 +90,7 @@ const HEADERS_PROXY_HANDLER: ProxyHandler<LazyHeadersTarget> = {
     return Reflect.deleteProperty(ensureMaterialized(target), prop);
   },
   ownKeys(target) {
-    return Object.keys(ensureMaterialized(target));
+    return Object.getOwnPropertyNames(ensureMaterialized(target));
   },
   getOwnPropertyDescriptor(target, prop) {
     if (typeof prop !== 'string') {

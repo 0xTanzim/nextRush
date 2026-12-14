@@ -284,19 +284,30 @@ export class Application {
       typeof this.router.mount === 'function' &&
       typeof (router as unknown as { compileRoutes?: unknown }).compileRoutes === 'function'
     ) {
-      const beforeKeys =
+      const beforeMetaByKey =
         typeof this.router.compileRoutes === 'function'
-          ? new Set(this.router.compileRoutes().map((r) => `${r.method} ${r.pattern}`))
+          ? new Map(
+              this.router
+                .compileRoutes()
+                .map((r) => [
+                  `${r.method} ${r.pattern}`,
+                  `${String((r as { mountOrdinal?: number }).mountOrdinal ?? '')}\0${r.mountPrefix ?? ''}`,
+                ])
+            )
           : undefined;
       const specIndex = this.middlewareStack.length;
       const specPrefixes = (Array.isArray(path) ? path : [path]).map((p) =>
         normalizeMountPrefix(p as string)
       );
       this.router.mount(path, router as unknown as Router);
-      if (beforeKeys !== undefined && typeof this.router.compileRoutes === 'function') {
+      if (beforeMetaByKey !== undefined && typeof this.router.compileRoutes === 'function') {
         const patterns = this.router
           .compileRoutes()
-          .filter((r) => !beforeKeys.has(`${r.method} ${r.pattern}`))
+          .filter((r) => {
+            const key = `${r.method} ${r.pattern}`;
+            const stamp = `${String((r as { mountOrdinal?: number }).mountOrdinal ?? '')}\0${r.mountPrefix ?? ''}`;
+            return beforeMetaByKey.get(key) !== stamp;
+          })
           .map((r) => `${r.method} ${r.pattern}`);
         this._mountGuardSpecs.push({ index: specIndex, prefixes: specPrefixes, patterns });
       } else {

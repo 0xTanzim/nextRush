@@ -201,11 +201,25 @@ describe('Phase 0c-3 — Flag-packed Node async settlement adversarial matrix', 
   it('never writes 504 or throws ERR_HTTP_HEADERS_SENT when timeout fires mid-stream after headersSent === true', async () => {
     const app = createApp();
     let streamError: unknown;
+    let releaseSecondChunk!: () => void;
+    const secondChunkGate = new Promise<void>((resolve) => {
+      releaseSecondChunk = resolve;
+    });
+    let capturedArg: unknown;
+    let capturedCallback: ((arg: unknown) => void) | undefined;
+    const regSpy = vi
+      .spyOn(DeadlineScheduler.prototype, 'registerArg')
+      .mockImplementation((_delayMs, callback, arg) => {
+        capturedCallback = callback as (arg: unknown) => void;
+        capturedArg = arg;
+        return 1;
+      });
+
     app.use(async (ctx) => {
       try {
         await ctx.stream(async (writer) => {
           await writer.write(new TextEncoder().encode('chunk-1\n'));
-          await new Promise((r) => setTimeout(r, 60));
+          await secondChunkGate;
           await writer.write(new TextEncoder().encode('chunk-2\n'));
         });
       } catch (err) {
@@ -213,18 +227,53 @@ describe('Phase 0c-3 — Flag-packed Node async settlement adversarial matrix', 
       }
     });
 
-    instance = await serve(app, { port: 0, timeout: 20 });
-    const res = await get(instance.port);
-    expect(res.status).toBe(200);
-    expect(res.body).toContain('chunk-1');
-    expect(res.body).not.toContain('Gateway Timeout');
-    if (streamError !== undefined) {
-      expect((streamError as { code?: string }).code).not.toBe('ERR_HTTP_HEADERS_SENT');
+    try {
+      instance = await serve(app, { port: 0, timeout: 5000 });
+      const res = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = httpRequest(
+          { host: '127.0.0.1', port: instance!.port, path: '/', method: 'GET' },
+          (incoming) => {
+            const chunks: Buffer[] = [];
+            let triggered = false;
+            incoming.on('data', (c: Buffer) => {
+              chunks.push(c);
+              if (!triggered && Buffer.concat(chunks).toString('utf8').includes('chunk-1\n')) {
+                triggered = true;
+                capturedCallback?.(capturedArg);
+                releaseSecondChunk();
+              }
+            });
+            incoming.on('end', () => {
+              resolve({
+                status: incoming.statusCode ?? 0,
+                body: Buffer.concat(chunks).toString('utf8'),
+              });
+            });
+          }
+        );
+        req.on('error', reject);
+        req.end();
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toBe('chunk-1\nchunk-2\n');
+      expect(res.body).not.toContain('Gateway Timeout');
+      expect(capturedCallback).toBeDefined();
+      if (streamError !== undefined) {
+        expect((streamError as { code?: string }).code).not.toBe('ERR_HTTP_HEADERS_SENT');
+      }
+    } finally {
+      regSpy.mockRestore();
+      releaseSecondChunk();
     }
   });
 
   it('answers 500 once for unhandled async POST rejection, cancels deadline, and leaves ctx.raw unmaterialized', async () => {
-    const app = createApp();
+    const app = createApp({
+      fetch: {
+        onError: () => new Response('unused', { status: 500 }),
+      },
+    });
     let rawReads = 0;
     const capturedContexts: NodeContext[] = [];
     const unhandled: unknown[] = [];

@@ -68,6 +68,14 @@ describe('Phase 0c-4 — ParamBox1/2 clean-query fast path differential fuzzing'
     expect(Object.getPrototypeOf(p2)).toBe(nullProtoMod.NULL_PROTO);
     expect({ ...p1 }).toEqual({ q: 'bench' });
     expect({ ...p2 }).toEqual({ include: 'items', currency: 'USD' });
+
+    const blocked1 = (api.createParam1 as (k: string, v: string) => Record<string, string>)('__proto__', 'evil');
+    const blocked2 = (
+      api.createParam2 as (k0: string, v0: string, k1: string, v1: string) => Record<string, string>
+    )('constructor', 'evil', 'prototype', 'bad');
+    expect(Object.keys(blocked1)).toEqual([]);
+    expect(Object.keys(blocked2)).toEqual([]);
+    expect(({} as Record<string, unknown>)['evil']).toBeUndefined();
   });
 
   it('matches reference oracle across 1000 seeded differential fuzz cases (0..5 params, duplicates, denied, empty, encodings)', () => {

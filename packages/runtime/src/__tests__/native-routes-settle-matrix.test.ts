@@ -347,4 +347,86 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
     expect(await safeRes.json()).toEqual({ ok: true });
     expect(fallbackSeen).toHaveLength(7);
   });
+
+  it('routes response construction errors to onError, rejects on invalid timed-out committed status, and enforces timeout while onError hangs', async () => {
+    const invalidFinishRoute = makeMatrixRoute({
+      id: 2,
+      pattern: '/invalid-finish',
+      handler: async (ctx) => {
+        await Promise.resolve();
+        ctx.status = 101;
+      },
+    });
+    const invalidCommittedTimeoutRoute = makeMatrixRoute({
+      id: 3,
+      pattern: '/invalid-committed-timeout',
+      handler: async (ctx) => {
+        ctx.status = 101;
+        ctx.json({ ok: true });
+        await new Promise<void>(() => undefined);
+      },
+    });
+    const hangingErrorRoute = makeMatrixRoute({
+      id: 4,
+      pattern: '/hanging-error',
+      handler: async () => {
+        await Promise.resolve();
+        throw new Error('trigger-hanging-error-handler');
+      },
+    });
+
+    const onErrorCalls: string[] = [];
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [invalidFinishRoute, invalidCommittedTimeoutRoute, hangingErrorRoute],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        modelHash: 'native-settle-edges',
+      },
+      matcher: null,
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+
+    let finishOnError = false;
+    const tableErr = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      timeout: 20,
+      onError: async (err, ctx) => {
+        onErrorCalls.push(err instanceof Error ? err.message : String(err));
+        if (ctx.path === '/hanging-error') {
+          await new Promise<void>(() => undefined);
+        }
+        finishOnError = true;
+        return new Response('recovered-from-build-error', { status: 500 });
+      },
+    });
+
+    const finishRes = await tableErr!['/invalid-finish']!['GET']!(
+      new Request('http://localhost/invalid-finish')
+    );
+    expect(finishRes.status).toBe(500);
+    expect(await finishRes.text()).toBe('recovered-from-build-error');
+    expect(finishOnError).toBe(true);
+    expect(onErrorCalls.length).toBeGreaterThanOrEqual(1);
+
+    await expect(
+      tableErr!['/invalid-committed-timeout']!['GET']!(
+        new Request('http://localhost/invalid-committed-timeout')
+      )
+    ).rejects.toThrow();
+
+    const hangRes = await tableErr!['/hanging-error']!['GET']!(
+      new Request('http://localhost/hanging-error')
+    );
+    expect(hangRes.status).toBe(504);
+  });
 });
