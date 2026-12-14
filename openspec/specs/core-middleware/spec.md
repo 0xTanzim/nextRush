@@ -633,14 +633,14 @@ Compiled dispatch MUST evaluate global middleware and mounted sub-router segment
 - **WHEN** a client requests `GET /legacy/items` through compiled dispatch
 - **THEN** the pre-routing middleware executes before route matching and the request is dispatched to `GET /v2/items`, preserving rewrite semantics by construction without a dual-mode dispatch switch
 
-### Requirement: Zero-allocation compiled stage execution with strict `next()` isolation and default-parameter arity safety
+### Requirement: Zero-allocation synchronous single-handler settlement with strict `next()` isolation and default-parameter arity safety
 
-Compiled stage execution SHALL preserve Koa-style onion ordering, single-call `next()` enforcement (`Error('next() called multiple times')`), and per-request isolation across both unrolled small pipelines (up to 4 stages) and general cursor pipelines (5+ stages). Compiled pipelines MUST ALWAYS pass the guarded `next` function as the second argument (including to default-parameter middleware with `length === 1`) and MUST NEVER pool `next` callbacks across requests.
+Compiled stage execution SHALL preserve Koa-style onion ordering, single-call `next()` enforcement (`Error('next() called multiple times')`), and per-request isolation across both unrolled small pipelines (up to 4 stages) and general cursor pipelines (5+ stages). Synchronous single-handler routes SHALL settle via `DISPATCH_SETTLED_SYNC` without allocating seal closures or wrapper Promises. Compiled pipelines MUST ALWAYS pass the guarded `next` function as the second argument (including to default-parameter middleware with `length === 1`) and MUST NEVER pool `next` callbacks across requests.
 
-#### Scenario: Middleware with a default `next` parameter executes downstream and unwinds in onion order
-- **GIVEN** a compiled route whose pipeline includes a middleware declared as `async (ctx, next = async () => {}) => { trace.push('before'); await next(); trace.push('after'); }` alongside 4 other stages (exercising both unrolled and cursor paths)
-- **WHEN** a request is dispatched to that route
-- **THEN** the middleware receives the real guarded downstream `next` as its second argument, the downstream handler executes, and the observed trace is strictly `['before', ..., 'handler', ..., 'after']`
+#### Scenario: Middleware with a default `next` parameter executes downstream and unwinds in onion order on both unrolled and cursor runners
+- **GIVEN** a 4-stage compiled pipeline (exercising the unrolled runner) and a 5-stage compiled pipeline (exercising the cursor runner), each including a middleware declared as `async (ctx, next = async () => {}) => { trace.push('before'); await next(); trace.push('after'); }`
+- **WHEN** a request is dispatched through each pipeline
+- **THEN** in both cases the middleware receives the real guarded downstream `next` as its second argument, the downstream handler executes, and the observed trace unwinds in strict onion order (`['before', ..., 'handler', ..., 'after']`)
 
 #### Scenario: Stashed `next()` invoked after a delay under high concurrency never corrupts a sibling request
 - **GIVEN** a compiled route with a hostile middleware that calls `await next()` and also schedules `setTimeout(() => { void next().catch(recordError); }, 5)` while 50 concurrent requests with uneven async delays (0ms to 25ms) execute against the same compiled route

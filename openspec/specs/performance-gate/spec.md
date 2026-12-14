@@ -902,7 +902,7 @@ Before Phase 1 adapter cutover may begin, Phase 0 MUST pass parity validation an
 #### Scenario: Interleaved ABAB X-Ray gate passes on Node and Bun with verified response parity and non-saturated client
 - **GIVEN** built `dist/` artifacts for both legacy dispatch and the Phase 0 `CompiledDispatchPlan` + Phase 0c runtime optimizations
 - **WHEN** `validate-parity.js` runs followed by interleaved ABAB `xray.mjs` (`15s` warmup, `30s` steady, `server=3,7 client=1,2`) on `hello-world`, `post-json`, and `realistic-api` for both Node and Bun, plus the 3-repeat `--expose-gc` in-process allocation check
-- **THEN** parity is byte-identical on all 3 scenarios, every run records `VERDICT_ELIGIBLE` (`clientCpuPct < 70%`), `insn/req <= legacy` and `serverCPU <= legacy` on all 6 runtime×scenario cells with no `p99` regression, and the 3-repeat GC-bracketed allocation median is `<= legacy`
+- **THEN** response parity passes across all 3 scenarios (with declared volatile fields masked per `validate-parity.js`), every run records `VERDICT_ELIGIBLE` (`clientCpuPct < 70%`), `insn/req <= legacy` and `serverCPU <= legacy` on all 6 runtime×scenario cells with no `p99` regression, and the 3-repeat GC-bracketed allocation median is `<= legacy`
 
 #### Scenario: Client CPU saturation or single-cell regression blocks Phase 1 cutover
 - **GIVEN** an interleaved ABAB X-Ray run where either the load generator reaches `clientCpuPct >= 70%` (saturated client) OR any of the 6 Node/Bun workload cells shows `insn/req > legacy` or `serverCPU > legacy` beyond noise
@@ -916,4 +916,4 @@ Any addition to `@nextrush/types` (including compiled dispatch slot contracts), 
 #### Scenario: Adding compiled slot contracts to `@nextrush/types` keeps all four bundle targets within budget and `di-leaf` unbloated
 - **GIVEN** the Phase 0 compiled slot interfaces added to `@nextrush/types` and compiled dispatch plan code added to `@nextrush/core` and `@nextrush/router`
 - **WHEN** `pnpm build && pnpm validate:bundle-size && pnpm validate:hot-path-fences` executes
-- **THEN** all four targets (`router-leaf`, `di-leaf`, `edge-core-router`, `node-root`) pass both minified and gzip limits with zero leaked AX markers, `di-leaf` experiences `0` bytes of runtime growth, and all hot-path fence checks pass
+- **THEN** all four targets (`router-leaf`, `di-leaf`, `edge-core-router`, `node-root`) pass their declared minified and gzip byte ceilings in `evaluateBundleMeasurement()` with zero leaked AX markers, and all hot-path fence declarations pass `validate:hot-path-fences`

@@ -818,9 +818,9 @@ body copies the flush path performed, so the buffer cost is measurable rather th
 - **WHEN** a real Node HTTP `QUERY` request with a JSON body is dispatched to `app.query('/search', ...)`
 - **THEN** `ctx.method === 'QUERY'`, the parsed body is readable, and response headers such as `Content-Location` and `Accept-Query` are preserved
 
-### Requirement: Asynchronous Node request settlement avoids per-request settle-state wrappers while preserving timeout and streaming contracts
+### Requirement: Asynchronous Node request settlement preserves timeout, streaming, single-response, and lazy-raw contracts
 
-`@nextrush/adapter-node` SHALL settle asynchronous pipelines without allocating a per-request settle-state object and without materializing `ctx.raw`. Settlement MUST check `res.headersSent` before claiming timeout settlement, enforce single-settle-per-context isolation, preserve deferred-step latching and `timeout: 0` bypass, format unhandled rejections as `500` once, and avoid regressing synchronous route throughput.
+`@nextrush/adapter-node` SHALL settle asynchronous pipelines with at most one response per context while keeping `ctx.raw` unmaterialized on framework-managed error and completion paths. Settlement MUST check `res.headersSent` before claiming timeout settlement, enforce single-settle-per-context isolation, preserve deferred-step latching and `timeout: 0` bypass, deliver complete streaming bodies when a deadline fires after headers flush, and format unhandled rejections as `500` once.
 
 #### Scenario: Timeout firing after streaming response headers are already flushed never writes a spurious `504`
 - **GIVEN** a Node HTTP server configured with a `50ms` request timeout and an async streaming route that flushes HTTP `200` headers and chunk 1 at `10ms`, then writes chunk 2 and ends the stream at `80ms`

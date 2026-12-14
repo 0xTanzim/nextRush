@@ -920,9 +920,9 @@ When a route declares `RouteMetadata.acceptQuery`, `allowedMethods()` SHALL emit
 - **WHEN** requests match `/users/42`, `/v1/invoices/search`, and an unknown `/wp-login.php`
 - **THEN** the router SHALL supply distinct non-zero `routeId`s with `'/users/:id'` and `'/v1/invoices/search'` for the matched routes and `routeId = 0` (`UNMATCHED`) for `/wp-login.php` with zero per-request string allocation
 
-### Requirement: Allocation-free dense route identifier matching with non-decoding dot-segment safety
+### Requirement: Dense route identifier matching without match-wrapper allocation and non-decoding dot-segment safety
 
-A compiled router matcher SHALL expose an allocation-free identifier match operation taking an HTTP method, a pre-stripped query-free path, and a context. It MUST bind params onto `ctx.params`, return a dense route ID (`>= 2`), `-1` on miss, `-2` on dot-segment rejection, or `-3` on sentinel/overflow fallback, and MUST NOT percent-decode the path before dot-segment inspection.
+A compiled router matcher SHALL expose a dense route identifier match operation taking an HTTP method, a pre-stripped query-free path, and a context without allocating an intermediate `{ route, params }` match-wrapper object. It MUST bind params onto `ctx.params`, return a dense route ID (`>= 2`), `-1` on miss, `-2` on dot-segment rejection, or `-3` on sentinel/overflow fallback, and MUST NOT percent-decode the path before dot-segment inspection.
 
 #### Scenario: Case-insensitive parametric route with encoded slash and repeated slashes binds original casing without path re-segmentation
 - **GIVEN** a case-insensitive, non-strict compiled matcher with route `GET /tenants/:tenantId/files/:name`

@@ -879,9 +879,9 @@ In `@nextrush/adapter-edge`, `EdgeContext.prototype.waitUntil` and the handler f
 - **WHEN** the route handler runs
 - **THEN** the adapter SHALL answer with a defined error response rather than throwing an unhandled exception or leaving the request unanswered
 
-### Requirement: Bun native lowered routes execute boot-resolved compiled slots with single-promise async settlement
+### Requirement: Bun native lowered routes preserve timeout, async settlement, error isolation, and committed-response contracts
 
-Bun native lowered routes MUST resolve each route's compiled execution slot once at boot while preserving single-stage handler return-value settlement without double-settlement. Asynchronous lowered routes SHALL settle via a single-promise deadline race that cancels armed deadlines on completion, aborts `ctx.signal` with `504` on timeout, suppresses late rejections after timeout without `unhandledRejection`, and preserves responses committed before timeout.
+Bun native lowered routes MUST preserve single-stage handler return-value settlement without double-settlement, enforce request timeouts by aborting `ctx.signal` and answering `504` when no response was committed, keep deadlines armed while async error handling runs, preserve valid responses committed before deadline expiration, and suppress late rejections after timeout without triggering `unhandledRejection`.
 
 #### Scenario: Async lowered route timing out aborts `ctx.signal`, responds `504`, and suppresses a subsequent late rejection
 - **GIVEN** a Bun server with a lowered async `POST /slow` route and a configured `50ms` request timeout where the handler waits `100ms` and then rejects with `new Error('late downstream failure')`
@@ -917,9 +917,9 @@ On runtimes supporting lazy header materialization, `ctx.headers` SHALL avoid ea
 - **WHEN** a handler probes `ctx.headers['bad header\r\n']`, `'bad header\r\n' in ctx.headers`, `ctx.headers['X-Mixed-Case']`, and `ctx.headers['set-cookie']`
 - **THEN** invalid header names return `undefined` / `false` without throwing, non-lowercase lookups return `undefined` / `false`, single `set-cookie` returns `'sid=1'`, two `set-cookie` values return `['sid=1', 'pref=dark']`, and Deno's conformance suite passes identically on its `forEach` path
 
-### Requirement: Clean 1–2 parameter ASCII queries use a fast path with zero-drift anomaly bailout
+### Requirement: Clean 1–2 parameter ASCII queries match full query-parser output and prototype safety
 
-Web request query parsing SHALL fast-path clean 1-parameter and 2-parameter ASCII query strings into a null-prototype fast-property result. On ANY anomaly — duplicate keys, denied prototype keys (`__proto__`, `constructor`, `prototype`), empty keys, a third non-empty parameter, or `%`/`+` decoding — the parser MUST bail out cleanly to the full query parser with byte-identical output, zero prototype pollution, and zero wasted partial allocations.
+Web request query parsing SHALL produce a prototype-safe null-prototype result on clean 1-parameter and 2-parameter ASCII query strings. On ANY anomaly — duplicate keys, denied prototype keys (`__proto__`, `constructor`, `prototype`), empty keys, a third non-empty parameter, or `%`/`+` decoding — the parser MUST produce byte-identical output to the full query parser with zero prototype pollution.
 
 #### Scenario: Clean 2-parameter ASCII query produces fast null-prototype record while duplicate and encoded queries bail out identically
 - **GIVEN** incoming Web requests with `?page=2&limit=25`, `?tag=a&tag=b`, and `?q=hello+world%21&page=1`
