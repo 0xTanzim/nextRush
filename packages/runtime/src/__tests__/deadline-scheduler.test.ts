@@ -226,4 +226,89 @@ describe('DeadlineScheduler', () => {
     vi.advanceTimersByTime(500);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it('reads the clock at every registration so long deadlines never fire early', () => {
+    const nowSpy = vi.fn(() => Date.now());
+    const scheduler = new DeadlineScheduler({ now: nowSpy });
+
+    const first = scheduler.registerArg(30_000, vi.fn(), 'a');
+    expect(nowSpy).toHaveBeenCalledTimes(1);
+
+    const ids: number[] = [];
+    for (let i = 0; i < 49; i++) {
+      ids.push(scheduler.registerArg(30_000, vi.fn(), i));
+    }
+    expect(nowSpy).toHaveBeenCalledTimes(50);
+
+    scheduler.cancelId(first);
+    for (const id of ids) scheduler.cancelId(id);
+    expect(vi.getTimerCount()).toBe(1);
+
+    vi.advanceTimersByTime(95);
+
+    const callsBeforeGap = nowSpy.mock.calls.length;
+    const onShort = vi.fn();
+    const onLong = vi.fn();
+    const longId = scheduler.registerArg(5_000, onLong, 'long');
+    expect(nowSpy).toHaveBeenCalledTimes(callsBeforeGap + 1);
+
+    scheduler.registerArg(50, onShort, 'short');
+    expect(nowSpy).toHaveBeenCalledTimes(callsBeforeGap + 2);
+
+    vi.advanceTimersByTime(49);
+    expect(onShort).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onShort).toHaveBeenCalledWith('short');
+
+    vi.advanceTimersByTime(4_949);
+    expect(onLong).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onLong).toHaveBeenCalledWith('long');
+
+    scheduler.cancelId(longId);
+    vi.advanceTimersByTime(200);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('never fires early across a seeded interleaving of registrations and advances', () => {
+    const scheduler = makeScheduler();
+    let state = 0x2f6e2b1;
+    const next = (): number => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return state;
+    };
+    const delays = [50, 300, 1000, 5000, 30000];
+    const records: Array<{ regAt: number; delay: number; firedAt: number | undefined }> = [];
+    for (let i = 0; i < 60; i++) {
+      const delay = delays[next() % delays.length]!;
+      const record: { regAt: number; delay: number; firedAt: number | undefined } = {
+        regAt: Date.now(),
+        delay,
+        firedAt: undefined,
+      };
+      scheduler.registerArg(delay, () => {
+        record.firedAt = Date.now();
+      }, record);
+      records.push(record);
+      vi.advanceTimersByTime(1 + (next() % 200));
+    }
+    vi.advanceTimersByTime(60_000);
+    for (const record of records) {
+      expect(record.firedAt).toBeDefined();
+      expect(record.firedAt!).toBeGreaterThanOrEqual(record.regAt + record.delay);
+      expect(record.firedAt!).toBeLessThanOrEqual(record.regAt + record.delay + 150);
+    }
+  });
+
+  it('never fires a long deadline before its full delay from registration', () => {
+    const scheduler = new DeadlineScheduler();
+    scheduler.registerArg(1000, vi.fn(), 'a');
+    vi.advanceTimersByTime(95);
+    const onB = vi.fn();
+    scheduler.registerArg(1000, onB, 'b');
+    vi.advanceTimersByTime(904);
+    expect(onB).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(96);
+    expect(onB).toHaveBeenCalledWith('b');
+  });
 });

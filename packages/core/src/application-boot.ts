@@ -102,6 +102,17 @@ interface MountMatcher {
   ): { route: { method: string; pattern: string; mountPrefix?: string } } | null;
 }
 
+function matchesFoldedMountPrefix(
+  hitPrefix: string | undefined,
+  foldedPrefixes: readonly string[]
+): boolean {
+  if (hitPrefix === undefined) return false;
+  for (const p of foldedPrefixes) {
+    if (p === '/' || hitPrefix === p || hitPrefix.startsWith(`${p}/`)) return true;
+  }
+  return false;
+}
+
 function createMountGuard(
   prefixes: readonly string[],
   rootMiddleware: Middleware,
@@ -110,6 +121,9 @@ function createMountGuard(
 ): Middleware {
   const folded = prefixes.map((p) => p.toLowerCase());
   const guard: Middleware = (ctx: Context, next?: () => Promise<void>) => {
+    if (patterns?.size === 0 && matcher === undefined) {
+      return next !== undefined ? next() : Promise.resolve();
+    }
     if (matcher !== undefined) {
       const hit = matcher.match(ctx.method, ctx.path);
       if (patterns !== undefined) {
@@ -119,7 +133,7 @@ function createMountGuard(
         return rootMiddleware(ctx, next as () => Promise<void>);
       }
       const hitPrefix = hit === null ? undefined : hit.route.mountPrefix?.toLowerCase();
-      if (hitPrefix === undefined || !folded.includes(hitPrefix)) {
+      if (!matchesFoldedMountPrefix(hitPrefix, folded)) {
         return next !== undefined ? next() : Promise.resolve();
       }
       return rootMiddleware(ctx, next as () => Promise<void>);
@@ -166,11 +180,13 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
           const ordinals = new Set<number>();
           for (const _prefix of spec.prefixes) ordinals.add(ordinalCursor++);
           const patterns = new Set<string>();
-          if (spec.patterns !== undefined && spec.patterns.length > 0) {
+          let guardPatterns: ReadonlySet<string> | undefined;
+          if (spec.patterns !== undefined && (hasOrdinals || spec.patterns.length > 0)) {
             for (const key of spec.patterns) {
               assigned.add(key);
               patterns.add(key);
             }
+            guardPatterns = patterns;
           } else {
             for (const route of routes) {
               const key = `${route.method} ${route.pattern}`;
@@ -178,19 +194,14 @@ export function finalizeApplicationBoot(target: ApplicationBootTarget): void {
               if (hasOrdinals) {
                 if (route.mountOrdinal === undefined || !ordinals.has(route.mountOrdinal)) continue;
               } else {
-                if (route.mountPrefix === undefined) continue;
-                if (!foldedPrefixes.includes(route.mountPrefix.toLowerCase())) continue;
+                if (!matchesFoldedMountPrefix(route.mountPrefix?.toLowerCase(), foldedPrefixes)) continue;
               }
               assigned.add(key);
               patterns.add(key);
             }
+            guardPatterns = patterns.size > 0 ? patterns : undefined;
           }
-          const guard = createMountGuard(
-            spec.prefixes,
-            rootMiddleware,
-            matcher,
-            patterns.size > 0 ? patterns : undefined
-          );
+          const guard = createMountGuard(spec.prefixes, rootMiddleware, matcher, guardPatterns);
           target.middlewareStack.splice(spec.index + offset, 0, guard);
           target._mountGuardMiddlewareS.push(guard);
           offset++;

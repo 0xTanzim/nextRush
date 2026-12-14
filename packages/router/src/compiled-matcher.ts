@@ -72,16 +72,8 @@ function buildRouteStages(
 export function buildCompiledRoutes(
   root: TrieNode,
   routerMiddleware: readonly Middleware[],
-  registrations?: readonly RouteRegistrationRecord[]
+  _registrations?: readonly RouteRegistrationRecord[]
 ): CompiledRouteIR[] {
-  const mountByKey = new Map<string, string>();
-  if (registrations !== undefined) {
-    for (const reg of registrations) {
-      if (reg.mountPrefix !== undefined && !mountByKey.has(`${reg.method} ${reg.path}`)) {
-        mountByKey.set(`${reg.method} ${reg.path}`, reg.mountPrefix);
-      }
-    }
-  }
   const routes: CompiledRouteIR[] = [];
 
   const walk = (node: TrieNode, segs: (string | null)[]): void => {
@@ -101,7 +93,7 @@ export function buildCompiledRoutes(
         if (hasOnion) {
           caps |= RouteCaps.HAS_ONION_WRAPPER;
         }
-        const mountPrefix = entry.mountPrefix ?? mountByKey.get(`${method} ${entry.routePattern}`);
+        const mountPrefix = entry.mountPrefix;
         routes.push({
           id: entry.routeId,
           method,

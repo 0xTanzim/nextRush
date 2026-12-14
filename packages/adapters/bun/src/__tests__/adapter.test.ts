@@ -211,6 +211,30 @@ describe('bun adapter — lowered mounted path fidelity', () => {
     expect(await res.json()).toEqual({ path: '/x', originalPath: '/api/x' });
   });
 
+  it('multi-stage mounted async throw restores full path before the application error handler', async () => {
+    const { createRouter } = await import('@nextrush/router');
+    const child = createRouter();
+    child.get(
+      '/items',
+      async (_ctx: never, next: () => Promise<void>) => {
+        await next();
+      },
+      async () => {
+        throw new Error('async boom');
+      }
+    );
+    const app = createApp({ router: createRouter() });
+    app.route('/api', child);
+    app.setErrorHandler((_err, ctx) => {
+      ctx.json({ path: ctx.path });
+    });
+    const { buildBunNativeRoutes } = await import('../adapter');
+    await app.ready();
+    const table = buildBunNativeRoutes(app, app.compile(), {}, app.logger);
+    const res = await table!['/api/items']!['GET']!(new Request('http://localhost/api/items'), fakeBunServer());
+    expect(await res.json()).toEqual({ path: '/api/items' });
+  });
+
   it('async throw on mounted lowered route restores full path before error handler', async () => {
     const { createRouter } = await import('@nextrush/router');
     const child = createRouter();

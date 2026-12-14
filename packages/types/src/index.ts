@@ -87,6 +87,7 @@ export { settleHandlerReturn } from './settle';
 
 export {
   RouteCaps,
+  ROUTE_PATH_RESTORE_KEY,
   STAGE_KIND,
   StageKind,
   type AllowedMethodsResult,

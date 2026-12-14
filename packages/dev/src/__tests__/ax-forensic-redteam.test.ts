@@ -192,9 +192,9 @@ describe('AX Forensic Red Team — @nextrush/dev CLI, docs, diff & real ax-sandb
     }).data;
     expect(d401.status).toBe(401);
     expect(d401.hops.some((h) => h.name === 'bodyParser')).toBe(true);
-    expect(d401.hops.some((h) => h.name === 'router:/api')).toBe(true);
+    expect(d401.hops.some((h) => h.name === 'router:/api/v1')).toBe(true);
     expect(d401.attribution?.category).toBe('AUTH_401_403');
-    expect(d401.attribution?.culprit).toBe('router:/api');
+    expect(d401.attribution?.culprit).toBe('router:/api/v1');
 
     const docRes = await runAxCommand('doctor', ['--entry', 'src/index.ts'], sandboxDir);
     const docData = (JSON.parse(docRes.text) as {

@@ -43,7 +43,10 @@ function withRawReadCounter(
 let server: Server;
 let baseUrl: string;
 
-function serve(handler: (ctx: NodeContext) => void | Promise<void>): Promise<void> {
+async function serve(handler: (ctx: NodeContext) => void | Promise<void>): Promise<void> {
+  if (server?.listening) {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
   server = createServer((req, res) => {
     const ctx = new NodeContext(req, res);
     Promise.resolve(handler(ctx)).then(
@@ -170,6 +173,27 @@ describe('HP-5: response methods behave identically over private req/res', () =>
     const res = await fetch(baseUrl, { redirect: 'manual' });
     expect(res.status).toBe(301);
     expect(res.headers.get('location')).toBe('/target');
+  });
+
+  it('first committed response wins in both json/redirect orders over a real socket', async () => {
+    await serve((ctx) => {
+      ctx.json({ ok: true });
+      ctx.redirect('/login');
+    });
+    const jsonFirst = await fetch(baseUrl, { redirect: 'manual' });
+    expect(jsonFirst.status).toBe(200);
+    expect(jsonFirst.headers.get('content-type')).toContain('application/json');
+    expect(jsonFirst.headers.get('location')).toBeNull();
+    expect(await jsonFirst.json()).toEqual({ ok: true });
+
+    await serve((ctx) => {
+      ctx.redirect('/login');
+      ctx.json({ ok: true });
+    });
+    const redirectFirst = await fetch(baseUrl, { redirect: 'manual' });
+    expect(redirectFirst.status).toBe(302);
+    expect(redirectFirst.headers.get('location')).toBe('/login');
+    expect(await redirectFirst.text()).toBe('Redirecting to /login');
   });
 
   it('sendStream() streams the source bytes to the client', async () => {

@@ -25,7 +25,7 @@ import { type RedirectStatus } from './redirect';
 import { RoutableBase, runRouteGroup, type RouteGroup } from './group-router';
 import { resolveMatch, type MatchState } from './match-route';
 import { createWalkPool } from './walk-pool';
-import { copyRoutes } from './composition';
+import { composeMountPrefix, copyRoutes } from './composition';
 import { sealRouterMiddleware as sealRouterMiddlewareImpl } from './middleware-adapter';
 import {
   addRoute as addRouteImpl,
@@ -89,11 +89,12 @@ export class Router extends RoutableBase {
       this.routeDefinitions,
       this.routerMiddleware
     );
-    this.state.onRouteRegistered = (method, path, middleware, metadata) => {
+    this.state.onRouteRegistered = (method, path, middleware, metadata, mountPrefix) => {
+      const effectiveMountPrefix = mountPrefix ?? this.activeMountPrefix;
       this.registrations.push({
         method,
         path,
-        ...(this.activeMountPrefix !== undefined ? { mountPrefix: this.activeMountPrefix } : {}),
+        ...(effectiveMountPrefix !== undefined ? { mountPrefix: effectiveMountPrefix } : {}),
         ...(this.activeGroupPrefix !== undefined ? { groupPrefix: this.activeGroupPrefix } : {}),
         middleware,
         ...(metadata !== undefined ? { metadata } : {}),
@@ -117,7 +118,8 @@ export class Router extends RoutableBase {
     path: string,
     entries: RouteEntry[],
     middleware: Middleware[] = [],
-    recordIntrospection = true
+    recordIntrospection = true,
+    innerMountPrefix?: string
   ): void {
     this.assertMutable(`router.${method.toLowerCase()}("${path}")`);
     const rawPath: unknown = path;
@@ -132,6 +134,7 @@ export class Router extends RoutableBase {
       );
     }
     const normalized = normalizeRegistrationPath(path, this.opts.prefix, this.opts.strict);
+    const effectiveMountPrefix = composeMountPrefix(this.activeMountPrefix, innerMountPrefix);
     const depthBefore = this.state.maxDepth;
     if (
       addRouteImpl(
@@ -141,7 +144,7 @@ export class Router extends RoutableBase {
         middleware,
         this.state,
         recordIntrospection,
-        this.activeMountPrefix,
+        effectiveMountPrefix,
         this.activeMountOrdinal
       )
     ) {
@@ -262,6 +265,20 @@ export class Router extends RoutableBase {
   }
 
   private mountRouter(prefix: string, router: Router): void {
+    const differing: string[] = [];
+    if (router.opts.caseSensitive !== this.opts.caseSensitive) differing.push('caseSensitive');
+    if (router.opts.strict !== this.opts.strict) differing.push('strict');
+    if (router.opts.decode !== this.opts.decode) differing.push('decode');
+    if (differing.length > 0) {
+      throw new RouterError(
+        `router.mount() cannot bake routes from a child router with different matching options (${differing.join(', ')}).`,
+        {
+          code: 'NR_RTR_MOUNT_OPTIONS_MISMATCH',
+          fix: `Create the child router with the same ${differing.join(', ')} options as the parent (or mount it through app.route(), which preserves child matching options).`,
+          details: { differing },
+        }
+      );
+    }
     const displayPrefix = prefix === '' ? '/' : prefix;
     this.mounts.push({
       prefix: displayPrefix,
@@ -274,7 +291,9 @@ export class Router extends RoutableBase {
     this.activeMountPrefix = displayPrefix;
     this.activeMountOrdinal = this.mountOrdinalCounter++;
     try {
-      copyRoutes(router.root, prefix, [], router.routerMiddleware, this.addRoute.bind(this));
+      copyRoutes(router.root, prefix, [], router.routerMiddleware, (m, p, e, mw, innerMountPrefix) => {
+        this.addRoute(m, p, e, mw, true, innerMountPrefix);
+      });
     } finally {
       this.activeMountPrefix = prevMountPrefix;
       this.activeMountOrdinal = prevMountOrdinal;

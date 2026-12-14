@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import type { Context, Middleware } from '@nextrush/types';
+import { RouteCaps, type Context, type Middleware } from '@nextrush/types';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import {
@@ -14,7 +14,7 @@ import {
   TelemetryConfigError,
 } from '../index';
 import { createDiagnosticsBridge } from '../diagnostics/index';
-import { compileInstrumentedApplicationCallback } from '../core/core-compiler';
+import { applyTelemetryIRPass, compileInstrumentedApplicationCallback } from '../core/ir-pass';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TELEMETRY_SRC = resolve(HERE, '..');
@@ -92,7 +92,7 @@ describe('Wave 2: M0.2 Edge/Workers lazy boot & zero static node:* imports', () 
     const telSrc = readFileSync(resolve(TELEMETRY_SRC, 'core/telemetry.ts'), 'utf8');
     expect(telSrc).not.toMatch(/await\s+import\s*\(\s*['"]@nextrush\/cls['"]\s*\)/);
     expect(telSrc).not.toMatch(/from\s+['"]node:/);
-    const compilerSrc = readFileSync(resolve(TELEMETRY_SRC, 'core/core-compiler.ts'), 'utf8');
+    const compilerSrc = readFileSync(resolve(TELEMETRY_SRC, 'core/ir-pass.ts'), 'utf8');
     expect(compilerSrc).not.toMatch(/from\s+['"]node:/);
     const observeSrc = readFileSync(resolve(TELEMETRY_SRC, 'core/observe.ts'), 'utf8');
     expect(observeSrc).not.toMatch(/from\s+['"]node:/);
@@ -178,6 +178,31 @@ describe('Wave 2: B1+B2+CHK-01+ERR-04 core-compiler & middleware fastpaths', () 
     const rootSpan = spans.find((s) => s.statusCode === 499);
     expect(rootSpan).toBeDefined();
     expect(spans.some((s) => s.events?.some((e) => e.name === 'exception'))).toBe(true);
+  });
+
+  it('wires applyTelemetryIRPass into compileApp (respecting trace: false) and detaches 499 listeners cleanly', async () => {
+    const tel = createTelemetry({ serviceName: 'ir-pass-wiring', sampling: { ratio: 1 } });
+    const app = createApp({ router: createRouter(), telemetry: tel });
+    app.get('/traced', (ctx) => ctx.json({ ok: true }));
+    app.get('/untraced', { trace: false }, (ctx) => ctx.json({ ok: true }));
+    await app.ready();
+
+    const compiled = app.compile();
+    const traced = compiled.ir.routes.find((r) => r.pattern === '/traced');
+    const untraced = compiled.ir.routes.find((r) => r.pattern === '/untraced');
+    expect(compiled.ir.hasTelemetry).toBe(true);
+    expect((traced?.caps ?? 0) & RouteCaps.HAS_TELEMETRY).not.toBe(0);
+    expect((untraced?.caps ?? 0) & RouteCaps.HAS_TELEMETRY).toBe(0);
+
+    const ac = new AbortController();
+    const closeListenersBefore = process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+    const req = new Request('http://localhost/traced', { signal: ac.signal });
+    const pendingRes = app.fetch(req);
+    ac.abort();
+    await pendingRes;
+    const closeListenersAfter = process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+    expect(closeListenersAfter).toBeLessThanOrEqual(closeListenersBefore + 1);
+    await app.close();
   });
 });
 

@@ -89,14 +89,10 @@ export function dispatchMatchedRoute(
   }
   const dispatchRoute = notifyRouteMatched(ctx, entry, method);
   const prefix = entry.mountPrefix;
-  if (prefix === undefined || prefix === '/') {
-    return dispatchRoute !== undefined
-      ? dispatchRoute(ctx, entry, invokeRouteEntry, invokeRouteHandler, hasOuterNext)
-      : invokeRouteEntry(ctx, entry, hasOuterNext);
-  }
   const outerPath = ctx.path;
-  const foldedPrefix = prefix.toLowerCase();
+  const foldedPrefix = prefix !== undefined && prefix !== '/' ? prefix.toLowerCase() : undefined;
   if (
+    foldedPrefix === undefined ||
     outerPath.length < foldedPrefix.length ||
     outerPath.slice(0, foldedPrefix.length).toLowerCase() !== foldedPrefix ||
     (outerPath.length > foldedPrefix.length && outerPath.charCodeAt(foldedPrefix.length) !== 0x2f)
@@ -104,6 +100,9 @@ export function dispatchMatchedRoute(
     return dispatchRoute !== undefined
       ? dispatchRoute(ctx, entry, invokeRouteEntry, invokeRouteHandler, hasOuterNext)
       : invokeRouteEntry(ctx, entry, hasOuterNext);
+  }
+  if (ctx.originalPath === outerPath) {
+    (ctx as { originalPath: string }).originalPath = outerPath;
   }
   (ctx as { path: string }).path = outerPath.slice(foldedPrefix.length) || '/';
   let result: Promise<void>;

@@ -327,11 +327,13 @@ async function executeTracedRequest(
     if (prefix !== undefined && prefix !== '/') {
       for (let i = 0; i < orderedHops.length; i++) {
         const hop = orderedHops[i];
-        if (hop?.name === 'router:/') {
+        if (hop === undefined || hop.calledNext) continue;
+        if (hop.name === 'router:/') {
           orderedHops[i] = { ...hop, name: `router:${prefix}` };
         } else if (
-          hop !== undefined &&
-          guardPrefixesByIndex.get(hop.index)?.includes(prefix)
+          guardPrefixesByIndex
+            .get(hop.index)
+            ?.some((p) => p === '/' || prefix === p || prefix.startsWith(`${p}/`))
         ) {
           orderedHops[i] = { ...hop, name: `router:${prefix}` };
         }

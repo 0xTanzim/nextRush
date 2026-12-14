@@ -12,7 +12,7 @@ import {
   type StageKindValue,
 } from '@nextrush/types';
 import { composePipeline } from '../middleware';
-import { rejectSyncError } from '../middleware-fastpaths';
+import { rejectMultipleNext, rejectSyncError } from '../middleware-fastpaths';
 
 const NOOP_NEXT = (): Promise<void> => RESOLVED_PROMISE;
 
@@ -47,18 +47,44 @@ function markSync(ctx: Context): Promise<void> {
 }
 
 function invokeHandlerStage(ctx: Context, handler: RouteHandler, shouldMarkSync: boolean): Promise<void> {
+  if (ctx.setNext) ctx.setNext(NOOP_NEXT);
+  const seal = (): void => {
+    if (ctx.setNext) ctx.setNext(rejectMultipleNext);
+  };
   try {
     const result = handler(ctx, NOOP_NEXT) as unknown;
     if (result === undefined || result === RESOLVED_PROMISE) {
+      seal();
       return shouldMarkSync ? markSync(ctx) : RESOLVED_PROMISE;
     }
     if (isThenable(result)) {
-      return Promise.resolve(result).then((val) => settleHandlerReturn(ctx, val));
+      return Promise.resolve(result).then(
+        (val) => {
+          seal();
+          return settleHandlerReturn(ctx, val);
+        },
+        (err: unknown) => {
+          seal();
+          throw err;
+        }
+      );
     }
     const settled = settleHandlerReturn(ctx, result);
-    if (settled !== undefined) return settled;
+    if (settled !== undefined) {
+      return settled.then(
+        () => {
+          seal();
+        },
+        (err: unknown) => {
+          seal();
+          throw err;
+        }
+      );
+    }
+    seal();
     return shouldMarkSync ? markSync(ctx) : RESOLVED_PROMISE;
   } catch (err: unknown) {
+    seal();
     return rejectSyncError(err);
   }
 }

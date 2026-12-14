@@ -64,7 +64,9 @@ export class BunContext extends WebContextBase {
     let started = false;
     let sendPromise: Promise<void> | undefined;
     const MAX_PENDING_BYTES = 64 * 1024 * 1024;
+    const PENDING_HIGH_WATER_BYTES = 1024 * 1024;
     const pendingChunks: Uint8Array[] = [];
+    let pullWaiters: { resolve: () => void; reject: (err: Error) => void }[] = [];
     let pendingHead = 0;
     let pendingBytes = 0;
     let resolveFinish: (() => void) | undefined;
@@ -72,10 +74,16 @@ export class BunContext extends WebContextBase {
       resolveFinish = r;
     });
     let onCancelFn: (() => void) | undefined;
+    let onStarted: (() => void) | undefined;
+    let pendingError: unknown;
+    let hasPendingError = false;
+
+    const isClosed = (): boolean => closed;
 
     const ensureStarted = (): void => {
       if (!started) {
         started = true;
+        onStarted?.();
         const rs = new ReadableStream({
           type: 'direct',
           pull(directCtrl: BunDirectController) {
@@ -90,9 +98,14 @@ export class BunContext extends WebContextBase {
               pendingHead = 0;
               pendingBytes = 0;
             }
+            if (pullWaiters.length > 0) {
+              const waiters = pullWaiters;
+              pullWaiters = [];
+              for (const waiter of waiters) waiter.resolve();
+            }
             if (closed) {
               try {
-                directCtrl.close();
+                directCtrl.close(hasPendingError ? pendingError : undefined);
               } catch (err) {
                 void err;
               }
@@ -106,6 +119,13 @@ export class BunContext extends WebContextBase {
             pendingChunks.length = 0;
             pendingHead = 0;
             pendingBytes = 0;
+            if (pullWaiters.length > 0) {
+              const err = new Error('Cannot write to stream: client has disconnected.');
+              err.name = 'StreamAbortedError';
+              const waiters = pullWaiters;
+              pullWaiters = [];
+              for (const waiter of waiters) waiter.reject(err);
+            }
             resolveFinish?.();
             onCancelFn?.();
           },
@@ -127,9 +147,17 @@ export class BunContext extends WebContextBase {
           return Promise.reject(err);
         }
         ensureStarted();
+        if (isClosed()) {
+          const err = new Error('Cannot write to stream: client has disconnected.');
+          err.name = 'StreamAbortedError';
+          return Promise.reject(err);
+        }
         pendingChunks.push(bytes);
         pendingBytes += bytes.byteLength;
-        return BUN_RESOLVED_VOID;
+        if (pendingBytes <= PENDING_HIGH_WATER_BYTES) return BUN_RESOLVED_VOID;
+        return new Promise<void>((resolve, reject) => {
+          pullWaiters.push({ resolve, reject });
+        });
       }
       const res = ctrl.write(bytes);
       return res instanceof Promise ? res.then(() => undefined) : BUN_RESOLVED_VOID;
@@ -143,6 +171,7 @@ export class BunContext extends WebContextBase {
         closed = true;
         if (!started) {
           started = true;
+          onStarted?.();
           sendPromise = this.sendStream(
             new ReadableStream({
               start(c) {
@@ -167,23 +196,51 @@ export class BunContext extends WebContextBase {
           resolveFinish?.();
           return;
         }
-        try {
-          ctrl?.close(err);
-        } catch (err) {
-          void err;
+        if (ctrl === undefined) {
+          pendingError = err;
+          hasPendingError = true;
+        } else {
+          try {
+            ctrl.close(err);
+          } catch (closeErr) {
+            void closeErr;
+          }
         }
         resolveFinish?.();
       },
-      drive: async (run: () => Promise<void>, onCancel: () => void): Promise<void> => {
+      drive: (run: () => Promise<void>, onCancel: () => void): Promise<void> => {
         onCancelFn = onCancel;
-        try {
-          await run();
-        } finally {
-          resolveFinish?.();
-        }
-        if (sendPromise !== undefined) {
-          await sendPromise;
-        }
+        let resolveDrive: (() => void) | undefined;
+        let rejectDrive: ((err: unknown) => void) | undefined;
+        const drivePromise = new Promise<void>((resolve, reject) => {
+          resolveDrive = resolve;
+          rejectDrive = reject;
+        });
+        onStarted = (): void => {
+          resolveDrive?.();
+        };
+        void (async (): Promise<void> => {
+          try {
+            await run();
+          } catch (err) {
+            if (!started) {
+              rejectDrive?.(err);
+              return;
+            }
+          } finally {
+            resolveFinish?.();
+          }
+          if (sendPromise !== undefined) {
+            try {
+              await sendPromise;
+            } catch {
+              rejectDrive?.(new Error('Stream send failed.'));
+              return;
+            }
+          }
+          resolveDrive?.();
+        })();
+        return drivePromise;
       },
     };
   }

@@ -179,6 +179,97 @@ export function compileExecutor(
     return (ctx: Context): Promise<void> => invokeRouteHandler(ctx, handler, true);
   }
 
+  if (len === 1) {
+    const mw0 = middleware[0];
+    if (mw0 !== undefined) {
+      return function compiledOneMwExecutor(ctx: Context): Promise<void> {
+        let called = false;
+        const next0 = (): Promise<void> => {
+          if (called) return rejectMultipleNext();
+          called = true;
+          return invokeRouteHandler(ctx, handler, false);
+        };
+        ctx.setNext?.(next0);
+        let res: unknown;
+        try {
+          res = mw0(ctx, next0);
+        } catch (err) {
+          called = true;
+          ctx.setNext?.(rejectMultipleNext);
+          return rejectSyncError(err);
+        }
+        if (res === undefined || res === RESOLVED_PROMISE || !isThenable(res)) {
+          called = true;
+          ctx.setNext?.(rejectMultipleNext);
+          return RESOLVED_PROMISE;
+        }
+        return sealNextAfter(Promise.resolve(res as PromiseLike<void>), ctx, () => {
+          called = true;
+        });
+      };
+    }
+  }
+
+  if (len === 2) {
+    const mw0 = middleware[0];
+    const mw1 = middleware[1];
+    if (mw0 !== undefined && mw1 !== undefined) {
+      return function compiledTwoMwExecutor(ctx: Context): Promise<void> {
+        let mask = 0;
+        const next1 = (): Promise<void> => {
+          if ((mask & 2) !== 0) return rejectMultipleNext();
+          mask |= 2;
+          return invokeRouteHandler(ctx, handler, false);
+        };
+        const next0 = (): Promise<void> => {
+          if ((mask & 1) !== 0) return rejectMultipleNext();
+          mask |= 1;
+          ctx.setNext?.(next1);
+          let r1: unknown;
+          try {
+            r1 = mw1(ctx, next1);
+          } catch (err) {
+            mask |= 2;
+            return rejectSyncError(err);
+          }
+          if (r1 === undefined || r1 === RESOLVED_PROMISE || !isThenable(r1)) {
+            mask |= 2;
+            return RESOLVED_PROMISE;
+          }
+          const p1 = Promise.resolve(r1 as PromiseLike<void>);
+          return (mask & 2) !== 0
+            ? p1
+            : p1.then(
+                () => {
+                  mask |= 2;
+                },
+                (err: unknown) => {
+                  mask |= 2;
+                  throw err;
+                }
+              );
+        };
+        ctx.setNext?.(next0);
+        let r0: unknown;
+        try {
+          r0 = mw0(ctx, next0);
+        } catch (err) {
+          mask = 3;
+          ctx.setNext?.(rejectMultipleNext);
+          return rejectSyncError(err);
+        }
+        if (r0 === undefined || r0 === RESOLVED_PROMISE || !isThenable(r0)) {
+          mask = 3;
+          ctx.setNext?.(rejectMultipleNext);
+          return RESOLVED_PROMISE;
+        }
+        return sealNextAfter(Promise.resolve(r0 as PromiseLike<void>), ctx, () => {
+          mask = 3;
+        });
+      };
+    }
+  }
+
   const mws = [...middleware];
   return function compiledRouteExecutor(ctx: Context): Promise<void> {
     let idx = 0;
@@ -221,13 +312,19 @@ export function compileExecutor(
   };
 }
 
-function sealNextAfter(pending: Promise<void>, ctx: Context): Promise<void> {
+function sealNextAfter(
+  pending: Promise<void>,
+  ctx: Context,
+  onSettled?: () => void
+): Promise<void> {
   return pending.then(
     () => {
-      ctx.setNext!(rejectMultipleNext);
+      onSettled?.();
+      ctx.setNext?.(rejectMultipleNext);
     },
     (err: unknown) => {
-      ctx.setNext!(rejectMultipleNext);
+      onSettled?.();
+      ctx.setNext?.(rejectMultipleNext);
       throw err;
     }
   );

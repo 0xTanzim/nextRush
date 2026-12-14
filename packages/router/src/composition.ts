@@ -5,8 +5,19 @@ export type AddRouteFn = (
   method: HttpMethod,
   path: string,
   entries: RouteEntry[],
-  middleware: Middleware[]
+  middleware: Middleware[],
+  innerMountPrefix?: string
 ) => void;
+
+export const composeMountPrefix = (
+  outer: string | undefined,
+  inner: string | undefined
+): string | undefined =>
+  inner === undefined || inner === '/'
+    ? outer
+    : outer === undefined || outer === '/'
+      ? inner
+      : outer + inner;
 
 function metadataMarker(metadata: RouteMetadata): RouteMetaMarker {
   return { [ROUTE_METADATA]: metadata };
@@ -29,10 +40,13 @@ export function copyRoutes(
     const copiedEntries: RouteEntry[] = entry.metadata
       ? [entry.handler, metadataMarker(entry.metadata)]
       : [entry.handler];
-    addRoute(method, path || '/', copiedEntries, combined);
+    addRoute(method, path || '/', copiedEntries, combined, entry.mountPrefix);
   }
 
+  const visited = new Set<TrieNode>();
   for (const [, child] of node.children) {
+    if (visited.has(child)) continue;
+    visited.add(child);
     copyRoutes(child, prefix, [...segments, child.segment], subRouterMiddleware, addRoute);
   }
 

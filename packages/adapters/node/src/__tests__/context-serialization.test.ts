@@ -145,6 +145,15 @@ describe('NodeContext - serialize before commit', () => {
     expect(redirect.end).toHaveBeenCalledWith('Redirecting to /next');
   });
 
+  it('preserves an already committed json response when redirect() is called after', () => {
+    const { ctx, end } = makeCtx();
+    ctx.json({ ok: true });
+    ctx.redirect('/login');
+    ctx.flushResponse();
+    expect(end).toHaveBeenCalledTimes(1);
+    expect(end.mock.calls[0]?.[0]).toBe('{"ok":true}');
+  });
+
   it('does not write again when a stream writer starts after the response was sent', async () => {
     const { ctx, end } = makeCtx();
     ctx.json({ ok: true });

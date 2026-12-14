@@ -31,8 +31,7 @@ describe('Stage 2 Node adapter optimizations', () => {
         }
       );
       const parsed = await fast;
-      const cold = (ctx as unknown as { _cold?: unknown[] })._cold;
-      sawColdBodySource = cold?.[0] !== undefined;
+      sawColdBodySource = (ctx as unknown as { _bodySource?: unknown })._bodySource !== undefined;
       ctx.json({ received: parsed });
     });
 

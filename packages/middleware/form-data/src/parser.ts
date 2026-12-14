@@ -34,7 +34,7 @@ import type { FormDataOptions, StorageResult, StorageStrategy, UploadedFile } fr
  *
  * @see docs/adr/request-data/ADR-0021-fast-property-request-containers.md
  */
-const NULL_PROTO: object = Object.create(null) as object;
+const NULL_PROTO: object = Object.freeze(Object.create(null) as object);
 import { isAllowedType, parseLimit, sanitizeFilename } from './utils/index.js';
 
 export interface ParsedResult {

@@ -185,13 +185,13 @@ export class DeadlineScheduler {
     if (this._bh === undefined) this._ensureWheel();
     const w32 = this._w32!;
     const bh = this._bh!;
+    const safeDelay = delayMs > 0 ? delayMs : 0;
     const ts = this._nw();
     if (this._ac === 0) {
       this._ep = ts;
       this._ct = 0;
     }
 
-    const safeDelay = delayMs > 0 ? delayMs : 0;
     const due = ts + safeDelay;
     let dueTick = Math.floor((due - this._ep) / TICK_MS);
     if (dueTick < this._ct) dueTick = this._ct;

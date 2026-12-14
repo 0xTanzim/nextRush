@@ -154,6 +154,13 @@ interface WebSettleState<TCtx extends WebRunnerContext> {
   readonly r: (res: Response | PromiseLike<Response>) => void;
 }
 
+const NOOP_SETTLE_RESOLVE = (): void => undefined;
+let capturedSettleResolve: (res: Response | PromiseLike<Response>) => void = NOOP_SETTLE_RESOLVE;
+
+function captureSettleResolve(resolve: (res: Response | PromiseLike<Response>) => void): void {
+  capturedSettleResolve = resolve;
+}
+
 function createDeadlineSettler<TCtx extends WebRunnerContext>(
   timeoutMs: number,
   handleError: (error: unknown, ctx: TCtx) => Response | Promise<Response>,
@@ -202,30 +209,32 @@ function createDeadlineSettler<TCtx extends WebRunnerContext>(
   return function settle(ctx: TCtx, dispatch: Dispatch): Promise<Response> {
     const cl = (ctx as unknown as { _contentLength?: number })._contentLength ?? -2;
     let turns = settleTurnsFor(cl >= -1 ? cl > 0 : (ctx.bodyLength ?? 0) > 0);
-    return new Promise<Response>((resolve) => {
-      const state: WebSettleState<TCtx> = { d: false, id: 0, c: ctx, r: resolve };
-      dispatch.then(
-        () => {
-          end(state, true);
-        },
-        (error: unknown) => {
-          end(state, false, error);
-        }
-      );
-      if (turns === 0) {
-        state.id = deadlines.registerArg(timeoutMs, onDeadline, state);
+    const promise = new Promise<Response>(captureSettleResolve);
+    const resolve = capturedSettleResolve;
+    capturedSettleResolve = NOOP_SETTLE_RESOLVE;
+    const state: WebSettleState<TCtx> = { d: false, id: 0, c: ctx, r: resolve };
+    dispatch.then(
+      () => {
+        end(state, true);
+      },
+      (error: unknown) => {
+        end(state, false, error);
+      }
+    );
+    if (turns === 0) {
+      state.id = deadlines.registerArg(timeoutMs, onDeadline, state);
+      return promise;
+    }
+    const step = (): void => {
+      if (state.d) return;
+      if (--turns > 0) {
+        queueMicrotask(step);
         return;
       }
-      const step = (): void => {
-        if (state.d) return;
-        if (--turns > 0) {
-          queueMicrotask(step);
-          return;
-        }
-        state.id = deadlines.registerArg(timeoutMs, onDeadline, state);
-      };
-      queueMicrotask(step);
-    });
+      state.id = deadlines.registerArg(timeoutMs, onDeadline, state);
+    };
+    queueMicrotask(step);
+    return promise;
   };
 }
 

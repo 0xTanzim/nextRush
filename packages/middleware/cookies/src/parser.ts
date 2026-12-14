@@ -1,7 +1,7 @@
 import { MAX_COOKIES_PER_DOMAIN } from './constants.js';
 import { sanitizeCookieValue } from './validation.js';
 
-const NULL_PROTO: object = Object.create(null) as object;
+const NULL_PROTO: object = Object.freeze(Object.create(null) as object);
 
 export type ParsedCookies = Record<string, string>;
 
