@@ -270,6 +270,36 @@ describe('DeadlineScheduler', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('never fires early across a seeded interleaving of registrations and advances', () => {
+    const scheduler = makeScheduler();
+    let state = 0x2f6e2b1;
+    const next = (): number => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return state;
+    };
+    const delays = [50, 300, 1000, 5000, 30000];
+    const records: Array<{ regAt: number; delay: number; firedAt: number | undefined }> = [];
+    for (let i = 0; i < 60; i++) {
+      const delay = delays[next() % delays.length]!;
+      const record: { regAt: number; delay: number; firedAt: number | undefined } = {
+        regAt: Date.now(),
+        delay,
+        firedAt: undefined,
+      };
+      scheduler.registerArg(delay, () => {
+        record.firedAt = Date.now();
+      }, record);
+      records.push(record);
+      vi.advanceTimersByTime(1 + (next() % 200));
+    }
+    vi.advanceTimersByTime(60_000);
+    for (const record of records) {
+      expect(record.firedAt).toBeDefined();
+      expect(record.firedAt!).toBeGreaterThanOrEqual(record.regAt + record.delay);
+      expect(record.firedAt!).toBeLessThanOrEqual(record.regAt + record.delay + 150);
+    }
+  });
+
   it('never fires a long deadline before its full delay from registration', () => {
     const scheduler = new DeadlineScheduler();
     scheduler.registerArg(1000, vi.fn(), 'a');
