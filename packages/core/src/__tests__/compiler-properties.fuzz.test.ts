@@ -1343,3 +1343,73 @@ describe('AX model hashing of exotic metadata — branch cases', () => {
     expect(model.routes.map((r) => r.path)).toContain('/api/legacy-routes');
   });
 });
+
+describe('Compiled application IR modelHash and executeRoute parity', () => {
+  it('streaming modelHash matches reference FNV-1a digest and executeRoute handles dense and overflow IDs', async () => {
+    const refFnv1a = (input: string): string => {
+      let hash = 0x811c9dc5;
+      for (let i = 0; i < input.length; i++) {
+        hash ^= input.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+      }
+      return hash.toString(16).padStart(8, '0');
+    };
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            id: fc.integer({ min: 0, max: 12 }),
+            method: fc.constantFrom<'GET' | 'POST' | 'PUT' | 'DELETE'>('GET', 'POST', 'PUT', 'DELETE'),
+            seg: fc.stringMatching(/^[a-z0-9]{1,8}$/),
+            useUniqueId: fc.boolean(),
+          }),
+          { minLength: 0, maxLength: 8 }
+        ),
+        async (specs) => {
+          const seen = new Set<string>();
+          const routes: CompiledRouteIR[] = [];
+          let nextDense = 2;
+          for (const s of specs) {
+            const pattern = `/${s.seg}`;
+            const key = `${s.method}\0${pattern}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const id = s.useUniqueId ? nextDense++ : Math.min(1, s.id);
+            routes.push(
+              routeIR(id, s.method, pattern, async (ctx) => {
+                ctx.status = 200;
+                ctx.body = `${s.method}:${pattern}`;
+              })
+            );
+          }
+
+          const app = createApp({ router: fakeRouter(routes) as never });
+          await app.ready();
+          const compiled = app.compile();
+          const expectedHash = refFnv1a(
+            compiled.ir.routes.map((r) => `${r.method}:${r.pattern}:${String(r.caps)}`).join('|')
+          );
+          expect(compiled.ir.modelHash).toBe(expectedHash);
+
+          for (const r of compiled.ir.routes) {
+            const ctx = {
+              method: r.method,
+              path: r.pattern,
+              originalPath: r.pattern,
+              params: {},
+              status: 404,
+              body: undefined as unknown,
+              responded: false,
+            } as unknown as Context;
+            await compiled.executeRoute(r, ctx);
+            expect(ctx.status).toBe(200);
+            expect(ctx.body).toBe(`${r.method}:${r.pattern}`);
+          }
+          await app.close();
+        }
+      ),
+      { seed: 20261215, numRuns: 100 }
+    );
+  });
+});

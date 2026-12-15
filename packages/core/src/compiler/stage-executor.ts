@@ -277,6 +277,17 @@ export function compileStageExecutor(
   stages: readonly StageIR[],
   options: CompileStageOptions
 ): (ctx: Context) => Promise<void> {
+  if (stages.length === 1 && stages[0]!.kind === StageKind.HANDLER) {
+    const handler = stages[0]!.fn;
+    const exec = function runSingleHandlerStage(ctx: Context): Promise<void> {
+      return invokeHandlerStage(ctx, handler, true);
+    };
+    const mountPrefix = options.mountPrefix;
+    return mountPrefix !== undefined && mountPrefix !== '/'
+      ? wrapMountedExecutor(exec, mountPrefix)
+      : exec;
+  }
+
   const active: StageIR[] =
     options.isBodyless === true
       ? stages.filter((s) => s.skipOnBodyless !== true)

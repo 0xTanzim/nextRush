@@ -22,7 +22,6 @@ import {
   classifyAndSplit,
   splitCanonicalSegments,
 } from './canonicalize';
-import { buildDodTable } from './dod-table';
 import { findAllowedRouteInfo } from './find-node';
 import { lookupStaticEntry, matchDynamicEntry, type MatchState } from './match-route';
 import type { HandlerEntry, TrieNode } from './segment-trie';
@@ -51,25 +50,18 @@ function classifyMiddlewareKind(fn: Middleware): StageKindValue {
   return StageKind.ONION;
 }
 
-function buildRouteStages(
-  routerMiddleware: readonly Middleware[],
-  entry: HandlerEntry
-): { stages: StageIR[]; hasOnion: boolean } {
-  const stages: StageIR[] = [];
-  let hasOnion = false;
-  const push = (fn: Middleware): void => {
+function buildMiddlewareStages(
+  middleware: readonly Middleware[],
+  target: StageIR[],
+  initialHasOnion: boolean
+): boolean {
+  let hasOnion = initialHasOnion;
+  for (const fn of middleware) {
     const kind = classifyMiddlewareKind(fn);
     if (kind === StageKind.ONION) hasOnion = true;
-    stages.push({ kind, name: fn.name || 'middleware', fn });
-  };
-  for (const fn of routerMiddleware) push(fn);
-  for (const fn of entry.middleware) push(fn);
-  stages.push({
-    kind: StageKind.HANDLER,
-    name: entry.handler.name || 'handler',
-    fn: entry.handler,
-  });
-  return { stages, hasOnion };
+    target.push({ kind, name: fn.name || 'middleware', fn });
+  }
+  return hasOnion;
 }
 
 export function buildCompiledRoutes(
@@ -78,16 +70,40 @@ export function buildCompiledRoutes(
   _registrations?: readonly RouteRegistrationRecord[]
 ): CompiledRouteIR[] {
   const routes: CompiledRouteIR[] = [];
+  const baseRouterStages: StageIR[] = [];
+  const baseHasOnion =
+    routerMiddleware.length > 0
+      ? buildMiddlewareStages(routerMiddleware, baseRouterStages, false)
+      : false;
 
   const walk = (node: TrieNode, segs: (string | null)[]): void => {
     if (node.handlers.size > 0) {
-      const allowed = Array.from(node.handlers.keys());
-      const allowHeader = allowed.join(', ');
+      let allowHeader = '';
+      for (const key of node.handlers.keys()) {
+        allowHeader = allowHeader === '' ? key : `${allowHeader}, ${key}`;
+      }
       const acceptQuery = node.handlers.get('QUERY')?.metadata?.acceptQuery;
       const staticSegments = segs.slice();
 
       for (const [method, entry] of node.handlers) {
-        const { stages, hasOnion } = buildRouteStages(routerMiddleware, entry);
+        const handlerStage: StageIR = {
+          kind: StageKind.HANDLER,
+          name: entry.handler.name || 'handler',
+          fn: entry.handler,
+        };
+        let stages: StageIR[];
+        let hasOnion: boolean;
+        if (baseRouterStages.length === 0 && entry.middleware.length === 0) {
+          stages = [handlerStage];
+          hasOnion = false;
+        } else {
+          stages = baseRouterStages.slice();
+          hasOnion =
+            entry.middleware.length > 0
+              ? buildMiddlewareStages(entry.middleware, stages, baseHasOnion)
+              : baseHasOnion;
+          stages.push(handlerStage);
+        }
         let caps = RouteCaps.NONE;
         const params = entry.params ?? EMPTY_PARAM_DESCRIPTORS;
         if (params.length > 0 || entry.isWildcard === true) {
@@ -97,34 +113,46 @@ export function buildCompiledRoutes(
           caps |= RouteCaps.HAS_ONION_WRAPPER;
         }
         const mountPrefix = entry.mountPrefix;
-        routes.push({
+        const route: CompiledRouteIR = {
           id: entry.routeId,
           method,
           pattern: entry.routePattern,
-          ...(mountPrefix !== undefined ? { mountPrefix } : {}),
-          ...(entry.mountOrdinal !== undefined ? { mountOrdinal: entry.mountOrdinal } : {}),
           staticSegments,
           params,
           isWildcard: entry.isWildcard === true,
           allowHeader,
-          ...(acceptQuery !== undefined ? { acceptQuery } : {}),
           caps,
-          executionTier: hasOnion ? 'tier1-onion' : 'tier1-direct',
+          executionTier: hasOnion ? 'tier1-onion' : 'route-first-lean',
           stages,
           handler: entry.handler,
-          ...(entry.metadata !== undefined ? { metadata: entry.metadata } : {}),
           autoHead: entry.autoHead,
-        });
+        };
+        if (mountPrefix !== undefined) (route as { mountPrefix?: string }).mountPrefix = mountPrefix;
+        if (entry.mountOrdinal !== undefined) {
+          (route as { mountOrdinal?: number }).mountOrdinal = entry.mountOrdinal;
+        }
+        if (acceptQuery !== undefined) {
+          (route as { acceptQuery?: CompiledRouteIR['acceptQuery'] }).acceptQuery = acceptQuery;
+        }
+        if (entry.metadata !== undefined) {
+          (route as { metadata?: CompiledRouteIR['metadata'] }).metadata = entry.metadata;
+        }
+        routes.push(route);
       }
     }
 
-    const visited = new Set<TrieNode>();
-    for (const [, child] of node.children) {
-      if (visited.has(child)) continue;
-      visited.add(child);
-      segs.push(child.segment);
-      walk(child, segs);
-      segs.pop();
+    const childCount = node.children.size;
+    if (childCount > 0) {
+      const visited = childCount > 1 ? new Set<TrieNode>() : undefined;
+      for (const [, child] of node.children) {
+        if (visited !== undefined) {
+          if (visited.has(child)) continue;
+          visited.add(child);
+        }
+        segs.push(child.segment);
+        walk(child, segs);
+        segs.pop();
+      }
     }
 
     const walkNull = (child: TrieNode | undefined): void => {
@@ -149,18 +177,14 @@ export function createCompiledMatcher(
   routes?: readonly CompiledRouteIR[]
 ): CompiledMatcher {
   const compiledRoutes = routes ?? buildCompiledRoutes(state.root, state.routerMiddleware);
-  const routeById = new Map<number, CompiledRouteIR>();
+  const routeById: (CompiledRouteIR | undefined)[] = [];
   let overflowByKey: Map<string, CompiledRouteIR> | undefined;
   for (const r of compiledRoutes) {
     if (r.id >= 2) {
-      routeById.set(r.id, r);
+      routeById[r.id] = r;
     } else {
       (overflowByKey ??= new Map<string, CompiledRouteIR>()).set(`${r.method}\0${r.pattern}`, r);
     }
-  }
-
-  if (state.hasParamRoutes) {
-    state.dodTable ??= buildDodTable(state.root);
   }
 
   const staticRoutes = state.staticRoutes;
@@ -278,7 +302,7 @@ export function createCompiledMatcher(
       const slot = { path, originalPath: path, params: EMPTY_PARAMS } as Context;
       const entry = resolveEntry(method, path, slot, false);
       if (entry === undefined || entry === null) return null;
-      let ir = entry.routeId >= 2 ? routeById.get(entry.routeId) : overflowByKey?.get(`${method}\0${entry.routePattern}`);
+      let ir = entry.routeId >= 2 ? routeById[entry.routeId] : overflowByKey?.get(`${method}\0${entry.routePattern}`);
       if (ir === undefined && entry.routeId < 2 && overflowByKey !== undefined) {
         const p = entry.routePattern;
         ir = (method === 'HEAD' ? overflowByKey.get(`GET\0${p}`) : undefined) ?? overflowByKey.get(`ALL\0${p}`);
