@@ -360,7 +360,8 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
       result instanceof Promise ||
       (typeof result === 'object' &&
         result !== null &&
-        typeof (result as PromiseLike<Response>).then === 'function')
+        'then' in result &&
+        typeof (result as { then?: unknown }).then === 'function')
     ) {
       return Promise.resolve(result).then((value) => {
         if (ctx !== undefined) settleTelemetry(ctx, value.status, error);
