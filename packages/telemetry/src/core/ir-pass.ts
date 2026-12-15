@@ -46,7 +46,7 @@ function wrapStageFn(
   const stageName = stage.name;
   const kind = isHandler ? ('handler' as const) : ('middleware' as const);
 
-  const wrapped: Middleware = (ctx: Context, next?: () => Promise<void>): Promise<void> => {
+  const wrapped: Middleware = (ctx: Context, next): Promise<void> => {
     const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
     const carrier = (rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY]) as
       | { readonly token?: unknown }
@@ -57,12 +57,12 @@ function wrapStageFn(
       (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)?.traceCtx
         ?.sampled !== true
     ) {
-      return (inner as Middleware)(ctx, next as () => Promise<void>) as Promise<void>;
+      return Promise.resolve(inner(ctx, next));
     }
 
     const stageToken = observer.onStageStart?.(token, kind, stageName);
     try {
-      const out = (inner as Middleware)(ctx, next as () => Promise<void>);
+      const out = inner(ctx, next);
       if (
         out === RESOLVED_PROMISE ||
         out === undefined ||
@@ -71,7 +71,7 @@ function wrapStageFn(
         observer.onStageEnd?.(token, stageToken);
         return RESOLVED_PROMISE;
       }
-      return (out as Promise<void>).then(
+      return Promise.resolve(out).then(
         () => {
           observer.onStageEnd?.(token, stageToken);
         },
@@ -87,6 +87,7 @@ function wrapStageFn(
   };
 
   if (isHandler) {
+    const runHandler = inner as (ctx: Context) => unknown;
     const handlerWrapped = (ctx: Context): unknown => {
       const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
       const carrier = (rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY]) as
@@ -98,11 +99,11 @@ function wrapStageFn(
         (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)?.traceCtx
           ?.sampled !== true
       ) {
-        return inner(ctx as never);
+        return runHandler(ctx);
       }
       const stageToken = observer.onStageStart?.(token, 'handler', stageName);
       try {
-        const out = inner(ctx as never);
+        const out = runHandler(ctx);
         if (
           out === RESOLVED_PROMISE ||
           out === undefined ||
@@ -111,7 +112,7 @@ function wrapStageFn(
           observer.onStageEnd?.(token, stageToken);
           return out;
         }
-        return (out as Promise<unknown>).then(
+        return Promise.resolve(out).then(
           (value) => {
             observer.onStageEnd?.(token, stageToken);
             return value;
@@ -147,7 +148,7 @@ function shouldElideSelfMiddleware(
 }
 
 function elidePassThrough(): Middleware {
-  return (_ctx, next) => (next !== undefined ? next() : RESOLVED_PROMISE);
+  return (_ctx, next) => next();
 }
 
 function wrapStages(
@@ -159,7 +160,7 @@ function wrapStages(
 ): StageIR[] {
   if (!routeTraced || mode === 'none') {
     let changed = false;
-    const out: StageIR[] = new Array(stages.length);
+    const out = new Array<StageIR>(stages.length);
     for (let i = 0; i < stages.length; i++) {
       const stage = stages[i]!;
       if (shouldElideSelfMiddleware(stage, observer, serverTiming)) {
@@ -169,10 +170,10 @@ function wrapStages(
         out[i] = stage;
       }
     }
-    return changed ? out : (stages as StageIR[]);
+    return changed ? out : stages.slice();
   }
 
-  const out: StageIR[] = new Array(stages.length);
+  const out = new Array<StageIR>(stages.length);
   for (let i = 0; i < stages.length; i++) {
     const stage = stages[i]!;
     if (shouldElideSelfMiddleware(stage, observer, serverTiming)) {
