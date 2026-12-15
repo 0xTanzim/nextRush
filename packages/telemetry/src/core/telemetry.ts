@@ -1037,9 +1037,14 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       const token = rawToken as RequestToken | undefined;
       if (!token || !token.traceCtx.sampled || (token.flags & TOK_IGNORED) !== 0) return undefined;
       if (childStageSpansMode === 'none') return undefined;
-      if (stage === 'middleware') {
+      if (stage === 'middleware' || (typeof stage === 'string' && stage.startsWith('class.'))) {
         token.flags |= TOK_HAS_MIDDLEWARE;
-      } else if (stage === 'handler' && (token.flags & TOK_HAS_MIDDLEWARE) === 0 && childStageSpansMode !== 'all') {
+      } else if (
+        stage === 'handler' &&
+        (token.flags & TOK_HAS_MIDDLEWARE) === 0 &&
+        childStageSpansMode !== 'all' &&
+        stageOpts?.attributes === undefined
+      ) {
         return undefined;
       }
       if (token.spanCount >= maxSpansPerTrace) {

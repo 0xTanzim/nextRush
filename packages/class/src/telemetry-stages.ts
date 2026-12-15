@@ -381,6 +381,9 @@ export function compileObservedClassRoute(input: ObservedClassRouteInput): Route
         if (hasPrimary) {
           throw combineSuppressed(primary, disposalErr);
         }
+        if (ctx.responded && (!ctx.status || ctx.status < 400)) {
+          ctx.status = 500;
+        }
         throw disposalErr;
       }
     };
