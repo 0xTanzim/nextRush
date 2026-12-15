@@ -157,7 +157,7 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
     }
     if (!claimSettle(ctx)) return;
     ctx.triggerTimeout();
-    app.finalizeTelemetry?.(ctx, 504);
+    app.finalizeTelemetry(ctx, 504);
     answerNodeFallback(ctx, res, 504, 'Gateway Timeout');
   };
 
@@ -189,7 +189,7 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
     handlerPromise.then(
       () => {
         if (claimSettle(ctx)) {
-          app.finalizeTelemetry?.(ctx, ctx.status || 200);
+          app.finalizeTelemetry(ctx, ctx.status || 200);
           ctx.flushResponse();
         }
       },
@@ -202,10 +202,10 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
           ]!;
           if (targetRes.writableEnded || targetRes.destroyed) return;
           if (!ctx.responded && !targetRes.headersSent) {
-            app.finalizeTelemetry?.(ctx, 500, error);
+            app.finalizeTelemetry(ctx, 500, error);
             answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
           } else {
-            app.finalizeTelemetry?.(ctx, ctx.status || 500, error);
+            app.finalizeTelemetry(ctx, ctx.status || 500, error);
             ctx.flushResponse();
           }
         };
@@ -219,15 +219,15 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
             RAW_CLOSE_TARGET_KEY
           ]!;
           if (targetRes.writableEnded || targetRes.destroyed) {
-            app.finalizeTelemetry?.(ctx, ctx.status || 500, fmtErr);
+            app.finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
             return;
           }
           if (targetRes.headersSent) {
-            app.finalizeTelemetry?.(ctx, ctx.status || 500, fmtErr);
+            app.finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
             targetRes.end();
             return;
           }
-          app.finalizeTelemetry?.(ctx, 500, fmtErr);
+          app.finalizeTelemetry(ctx, 500, fmtErr);
           answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
         };
         try {
