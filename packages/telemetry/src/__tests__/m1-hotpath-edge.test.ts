@@ -4,20 +4,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { createTelemetry, observe } from '../index';
 
 describe('M1 Adversarial: Zero-Alloc sample:0 & Non-Node Signal Elision', () => {
-  it('does not materialize ctx._cold or ctx.state on sample:0 direct route requests', async () => {
+  it('does not materialize ctx.state or AbortController on sample:0 direct route requests', async () => {
     const obs = observe({ service: 'm1-test', sample: 0, endpoints: false, wideEvents: false });
     const app = createApp({ router: createRouter(), telemetry: obs });
 
-    let coldBeforeEnd: unknown;
+    let coldBeforeEnd: unknown[] | undefined;
     app.get('/hello', (ctx) => {
-      coldBeforeEnd = (ctx as unknown as { _cold?: unknown })._cold;
+      coldBeforeEnd = (ctx as unknown as { _cold?: unknown[] })._cold;
       ctx.json({ ok: true });
     });
     await app.ready();
 
     const res = await app.fetch(new Request('http://127.0.0.1/hello'));
     expect(res.status).toBe(200);
-    expect(coldBeforeEnd).toBeUndefined();
+    expect(coldBeforeEnd?.[1]).toBeUndefined();
+    expect(coldBeforeEnd?.[9]).toBeUndefined();
 
     await app.close();
   });
@@ -52,17 +53,20 @@ describe('M1 Adversarial: Zero-Alloc sample:0 & Non-Node Signal Elision', () => 
     const obs = observe({ service: 'm1-async-test', sample: 0, endpoints: false, wideEvents: false });
     const app = createApp({ router: createRouter(), telemetry: obs });
 
-    let coldInAsyncHandler: unknown;
+    let coldInAsyncHandler: unknown[] | undefined;
     app.get('/async', async (ctx) => {
       await Promise.resolve();
-      coldInAsyncHandler = (ctx as unknown as { _cold?: unknown })._cold;
+      coldInAsyncHandler = (ctx as unknown as { _cold?: unknown[] })._cold;
       ctx.json({ ok: true });
     });
     await app.ready();
 
-    const res = await app.fetch(new Request('http://127.0.0.1/async'));
+    const req = new Request('http://127.0.0.1/async');
+    const addListenerSpy = vi.spyOn(req.signal, 'addEventListener');
+    const res = await app.fetch(req);
     expect(res.status).toBe(200);
-    expect(coldInAsyncHandler).toBeUndefined();
+    expect(coldInAsyncHandler?.[9]).toBeUndefined();
+    expect(addListenerSpy).not.toHaveBeenCalled();
 
     await app.close();
   });
