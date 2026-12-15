@@ -590,7 +590,7 @@ describe('telemetry envelope carrier lifecycle', () => {
     const app = createApp({ router });
     app.setTelemetryObserver({
       onRequestStart: () => ({ traceCtx: { sampled: true } }),
-    } as TelemetryObserver);
+    } as unknown as TelemetryObserver);
     await app.ready();
     const res = await app.fetch(new Request('http://localhost/noop'));
     expect(res.status).toBe(204);
