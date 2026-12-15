@@ -47,7 +47,7 @@
 
 ## 4. Seeded Property Fuzzing, Parameterized Telemetry Allocation Probe & Changeset
 
-- [ ] 4.1 Add seeded `fast-check` property fuzz tests (behavior-first naming) attacking mixed route tables (static, param, constrained, wildcard, `autoHead`, `ALL`, interleaved auth guards, `trace: false`, shared middleware, sync/async throws, timeouts, and aborts) asserting exact 1x `onRequestEnd` status parity and zero `onRouteMatched` leaks on blocked guards.
+- [x] 4.1 Add seeded `fast-check` property fuzz tests (behavior-first naming) attacking mixed route tables (static, param, constrained, wildcard, `autoHead`, `ALL`, interleaved auth guards, `trace: false`, shared middleware, sync/async throws, timeouts, and aborts) asserting exact 1x `onRequestEnd` status parity and zero `onRouteMatched` leaks on blocked guards.
   - **Completion evidence:** Seeded `fast-check` suite passes cleanly under `pnpm --filter @nextrush/core test` and `pnpm --filter @nextrush/telemetry test`.
 
 - [ ] 4.2 Add parameterized Node + Bun telemetry allocation & overhead probe script (`createTelemetry({ serviceName: 'bench', sampling: { ratio } })` across `off`, `ratio: 0.01`, `ratio: 1.0`) and add `.changeset/ir-single-engine-phase2-telemetry.md` covering all touched published packages (`@nextrush/types`, `@nextrush/core`, `@nextrush/telemetry`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/adapter-node`, `@nextrush/adapter-nextjs`, `@nextrush/errors`, `@nextrush/logger`).

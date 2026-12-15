@@ -1617,6 +1617,9 @@ importers:
       '@types/node':
         specifier: catalog:node
         version: 26.6.11
+      fast-check:
+        specifier: catalog:testing
+        version: 4.11.0
       tsdown:
         specifier: catalog:tooling
         version: 0.23.7(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(tsx@4.23.15)(typescript@7.0.2)
