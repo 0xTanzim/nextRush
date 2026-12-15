@@ -60,8 +60,9 @@
   - Focused suites: `@nextrush/types`, `@nextrush/core`, `@nextrush/telemetry`, `@nextrush/otel`, `@nextrush/class`, `@nextrush/stream`, `@nextrush/errors`, `@nextrush/logger`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/adapter-node`, `@nextrush/adapter-nextjs`, `@nextrush/adapter-serverless`.
   - **Completion evidence:** Every command exits `0` with exact pass/fail/skip counts and net LOC / bundle deltas recorded.
 
-- [ ] 5.2 Execute all 4 real-runtime conformance suites fresh (Node `@nextrush/adapter-conformance`, Bun `bun-runner`, Deno `deno-runner`, Cloudflare `workerd-runner`) plus local `pnpm security:codeql` (`javascript-security-extended`).
+- [x] 5.2 Execute all 4 real-runtime conformance suites fresh (Node `@nextrush/adapter-conformance`, Bun `bun-runner`, Deno `deno-runner`, Cloudflare `workerd-runner`) plus local `pnpm security:codeql` (`javascript-security-extended`).
   - **Completion evidence:** All 4 runtime conformance runners exit `0` and `pnpm security:codeql` reports **`0` alerts** across JS/TS and Actions.
+  - Observed: Node vitest 772/772; Bun real-runner 101/101; Deno real-runner 93/93 (incl. #54 after unsampled carrier attach); workerd 25/25; `pnpm security:codeql` → `PASS: 0 alerts`.
 
 ## 6. Honest Performance & Allocation Verification + Independent Final Review
 

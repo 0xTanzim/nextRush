@@ -2,43 +2,43 @@
   "_help": "max = hard fail above; min = hard fail below; target = warn until reached. Ratios are NextRush / Hono measured in the SAME run (machine noise cancels). Every rule declares `stage` (bundle | cold | inproc) and `runtimes`; the gate refuses to evaluate a rule on a runtime it does not list, and the bookkeeping stage fails when a rule that applies to the current runtime was never evaluated in a stage that ran. knownFailures maps a defect id to the runtimes it applies to ('*' for every runtime, or a list of runtime names) — the probe that covers it still runs and still reports what it observed, but its failure does not fail the gate. Delete an id in the same change that fixes it: an id whose probes all pass now fails the gate, so a fixed defect becomes a permanent regression guard instead of a permanent exemption. The `bookkeeping` stage fails when an id lists no runtime that the toolkit can run, and the source-hygiene stage fails when a comment added by the change points at a planning artifact instead of explaining the code. Every rule must carry `measured` ({ median, max, runs >= 5, at, commit }) and a `reason`; the bookkeeping stage fails a rule whose max is below its own measurements or more than 1.5x above them. inproc ratios are gated on Bun only because the Node arms use different request models (the stage reports 'not gated' there).",
   "bundleKb": {
     "hello-nextrush-root": {
-      "max": 156.5,
+      "max": 165.0,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 155.2,
-        "max": 155.2,
+        "median": 160.5,
+        "max": 160.5,
         "runs": 5,
         "at": "2026-12-15",
-        "commit": "5d328420"
+        "commit": "827d6932"
       },
-      "reason": "Phase 1 universal CompiledDispatchPlan cutover + error-mode wiring alongside legacy telemetry/runtime compilers until Phases 2-3 delete legacy paths"
+      "reason": "Phase 2 single-engine telemetry envelope + unsampled carrier attach on TELEMETRY_CARRIER_KEY (measured hello-nextrush-root 160.5 KB on 827d6932)"
     },
     "hello-nextrush-bun": {
-      "max": 159.5,
+      "max": 168.0,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 158.0,
-        "max": 158.0,
+        "median": 163.2,
+        "max": 163.2,
         "runs": 5,
         "at": "2026-12-15",
-        "commit": "5d328420"
+        "commit": "827d6932"
       },
-      "reason": "Phase 1 universal CompiledDispatchPlan cutover + error-mode wiring alongside legacy telemetry/runtime compilers until Phases 2-3 delete legacy paths"
+      "reason": "Phase 2 single-engine telemetry envelope + unsampled carrier attach (measured hello-nextrush-bun 163.2 KB on 827d6932)"
     },
     "hello-nextrush-node": {
-      "max": 183.0,
+      "max": 192.0,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 181.8,
-        "max": 181.8,
+        "median": 187.2,
+        "max": 187.2,
         "runs": 5,
         "at": "2026-12-15",
-        "commit": "5d328420"
+        "commit": "827d6932"
       },
-      "reason": "Phase 1 Node adapter formatDispatchError + armed settle deadline alongside legacy paths until Phases 2-3 delete legacy paths"
+      "reason": "Phase 2 single-engine telemetry envelope + unsampled carrier attach (measured hello-nextrush-node 187.2 KB on 827d6932)"
     }
   },
   "ratios": {
