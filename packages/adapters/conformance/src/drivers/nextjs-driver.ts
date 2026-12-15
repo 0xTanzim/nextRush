@@ -83,7 +83,10 @@ export const nextjsDriver: ConformanceDriver = {
     configure(app);
     // No eager boot here by design, with or without `beforeBoot`: `handle()`
     // builds the engine and the engine boots the application on first dispatch.
-    const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(app);
+    const { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } = handle(
+      app,
+      init?.timeout !== undefined ? { timeout: init.timeout } : undefined
+    );
     const methods = { GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS } as const;
     const method = (init?.method ?? 'GET').toUpperCase() as keyof typeof methods;
     const handler = methods[method];

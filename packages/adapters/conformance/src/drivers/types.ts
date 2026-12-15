@@ -69,6 +69,8 @@ export interface DispatchInit {
    * so the declared route cannot be reached and an unrouted path is not a 404.
    */
   beforeBoot?: boolean;
+  /** Optional handler timeout in ms for timeout-capable driver dispatches. */
+  timeout?: number;
 }
 
 /** Normalized, runtime-agnostic view of an adapter's response. */

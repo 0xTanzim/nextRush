@@ -29,6 +29,18 @@ router.get('/Files/*', (ctx) => {
 });
 app.route('/API', router);
 
+const mountedThrowRouter = createRouter();
+mountedThrowRouter.get('/orders/:id', async (ctx) => {
+  await Promise.resolve();
+  throw new Error(`mounted-boom:${ctx.path}`);
+});
+app.setErrorHandler((err, ctx) => {
+  if (err.message.startsWith('mounted-boom:')) {
+    ctx.json({ observedPath: ctx.path, err: err.message }, 500);
+  }
+});
+app.route('/api/v1', mountedThrowRouter);
+
 app.get('/booted', (ctx) => {
   ctx.json({ booted: true });
 });
@@ -142,7 +154,8 @@ app.use(async (ctx) => {
     ctx.path === '/unrouted' ||
     ctx.path === '/returned-array' ||
     ctx.path === '/returned-response' ||
-    ctx.path.startsWith('/query-search/')
+    ctx.path.startsWith('/query-search/') ||
+    ctx.path.startsWith('/api/v1/')
   ) {
     await ctx.next();
     return;
@@ -150,10 +163,26 @@ app.use(async (ctx) => {
   ctx.json({ method: ctx.method, path: ctx.path, a: ctx.query.a });
 });
 
+const hungErrorApp = createApp({ router: createRouter() });
+hungErrorApp.setErrorHandler(async (_err, ctx) => {
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  ctx.json({ late: true }, 418);
+});
+hungErrorApp.get('/hung-error-handler', async () => {
+  await Promise.resolve();
+  throw new Error('trigger hung error handler');
+});
+
 let handler;
+let hungHandler;
 
 export default {
   fetch(request) {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === '/hung-error-handler') {
+      hungHandler ??= createFetchHandler(hungErrorApp, { timeout: 25 });
+      return hungHandler(request);
+    }
     handler ??= createFetchHandler(app);
     return handler(request);
   },
