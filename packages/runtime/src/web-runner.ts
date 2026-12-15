@@ -356,14 +356,8 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     result: Response | Promise<Response>,
     error?: unknown
   ): Response | Promise<Response> => {
-    if (
-      result instanceof Promise ||
-      (typeof result === 'object' &&
-        result !== null &&
-        'then' in result &&
-        typeof (result as { then?: unknown }).then === 'function')
-    ) {
-      return Promise.resolve(result).then((value) => {
+    if (result instanceof Promise) {
+      return result.then((value) => {
         if (ctx !== undefined) settleTelemetry(ctx, value.status, error);
         return value;
       });
@@ -456,7 +450,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
       hasTelemetry = app.telemetryObserver !== undefined;
       return await answer(ctx, handler(ctx));
     } catch (error) {
-      return settleAndReturn(ctx, handleError(error, ctx), error) as Promise<Response>;
+      return await settleAndReturn(ctx, handleError(error, ctx), error);
     }
   }
 
