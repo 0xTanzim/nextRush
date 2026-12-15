@@ -15,7 +15,6 @@ import {
   type StageIR,
   type TelemetryEnvelopeHooks,
   type TelemetryIRPassResult,
-  type TelemetryObserver,
 } from '@nextrush/types';
 import {
   MOUNT_GUARD_OWNERSHIP_KEY,
@@ -287,7 +286,7 @@ export function compileApp(
   }
   ir = { ...ir, modelHash: modelHashAcc.toString(16).padStart(8, '0') };
 
-  const observer = app._telemetryObserver as TelemetryObserver | undefined;
+  const observer = app._telemetryObserver;
   for (let idx = 0; idx < ir.routes.length; idx++) {
     const compiled = ir.routes[idx]!;
     const routePreLen = hasPreStages ? resolveRoutePreStages(compiled, stackModel).length : 0;

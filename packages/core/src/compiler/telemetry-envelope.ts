@@ -103,13 +103,12 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
       UNSAMPLED_CARRIERS.delete(ctx);
     }
     let status =
-      statusOverride !== undefined
-        ? statusOverride
-        : aborted && ctx !== undefined && (!ctx.status || ctx.status === 200)
-          ? 499
-          : ctx?.status || 200;
+      statusOverride ??
+      (aborted && ctx !== undefined && (!ctx.status || ctx.status === 200)
+        ? 499
+        : (ctx?.status ?? 200));
     if (aborted && ctx !== undefined && (!ctx.status || ctx.status === 200)) {
-      status = statusOverride !== undefined ? statusOverride : 499;
+      status = statusOverride ?? 499;
       if (status === 499) ctx.status = 499;
     } else if (statusOverride !== undefined && ctx !== undefined && statusOverride === 499) {
       ctx.status = 499;
@@ -157,7 +156,7 @@ function acquireCarrier(
 }
 
 function releaseCarrier(carrier: TelemetryCarrierImpl): void {
-  if (carrier.owned || carrier.abortedInFlight || carrier.finalized === false) return;
+  if (carrier.owned || carrier.abortedInFlight || !carrier.finalized) return;
   carrier.token = undefined;
   if (BRIDGE_POOL.length < BRIDGE_POOL_CAP) {
     BRIDGE_POOL.push(carrier);
@@ -191,7 +190,7 @@ export function createTelemetryEnvelope(
         true;
       const carrier = acquireCarrier(observer, token, startMs);
       carrier.bindContext(ctx);
-      if (sampled === true) {
+      if (sampled) {
         const symRec = ctx as unknown as Record<symbol, unknown>;
         symRec[TELEMETRY_CARRIER_KEY] = carrier;
         symRec[STREAM_OBSERVER_KEY] = carrier;
@@ -204,7 +203,7 @@ export function createTelemetryEnvelope(
       let res: unknown;
       try {
         res =
-          sampled === true && typeof hooks?.runInContext === 'function'
+          sampled && typeof hooks?.runInContext === 'function'
             ? hooks.runInContext(token, run)
             : run();
       } catch (err: unknown) {
@@ -222,12 +221,16 @@ export function createTelemetryEnvelope(
         typeof (res as PromiseLike<void>).then !== 'function'
       ) {
         let syncAborted = false;
-        if (sampled === true && (ctx as { readonly runtime?: string }).runtime !== 'node') {
+        if (sampled) {
           const rawAborted = rec[RAW_ABORTED_KEY];
-          syncAborted =
-            typeof rawAborted === 'boolean'
-              ? rawAborted
-              : ((rec[RAW_SIGNAL_KEY] as AbortSignal | undefined)?.aborted ?? false);
+          if (typeof rawAborted === 'boolean') {
+            syncAborted = rawAborted;
+          } else {
+            const rawSignal = rec[RAW_SIGNAL_KEY] as AbortSignal | undefined;
+            if (rawSignal !== undefined) {
+              syncAborted = rawSignal.aborted;
+            }
+          }
         }
         try {
           if (!carrier.owned) {
@@ -248,7 +251,7 @@ export function createTelemetryEnvelope(
           }
         },
         (err: unknown) => {
-          if (runnerManagedErrors === true) {
+          if (runnerManagedErrors) {
             throw err;
           }
           try {
