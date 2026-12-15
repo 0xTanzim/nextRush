@@ -900,7 +900,7 @@ Bun native lowered routes MUST preserve single-stage handler return-value settle
 
 ### Requirement: Lazy request headers proxy preserves ECMAScript object, freeze, mutation, and cross-runtime parity
 
-On runtimes supporting lazy header materialization, `ctx.headers` SHALL avoid eager full-record allocation on single-key reads while matching a null-prototype plain record under enumeration, `Object.freeze`, `Object.seal`, pre-materialization mutations, `Object.getOwnPropertySymbols` (`[]`), `set-cookie` shape, duplicate folding, and invalid names. Runtimes lacking `Headers.prototype.toJSON` (Deno) SHALL match via `forEach`.
+On runtimes supporting lazy header materialization, `ctx.headers` SHALL avoid eager full-record allocation on single-key reads while matching a null-prototype plain record under enumeration, `Object.freeze`, `Object.seal`, pre-materialization mutations, `Object.getOwnPropertySymbols` (`[]`), `set-cookie` shape, duplicate folding, and invalid names. Deno and Cloudflare `workerd` SHALL match the same observable `ctx.headers` record shape and freeze invariants across real-runtime conformance.
 
 #### Scenario: `Object.freeze(ctx.headers)` followed by spread, key enumeration, and symbol inspection succeeds without throwing
 - **GIVEN** a request arriving on Bun with headers `x-trace: abc`, duplicate `x-tag: one` and `x-tag: two`, and two `set-cookie` headers (`a=1`, `b=2`)
@@ -917,9 +917,14 @@ On runtimes supporting lazy header materialization, `ctx.headers` SHALL avoid ea
 - **WHEN** a handler probes `ctx.headers['bad header\r\n']`, `'bad header\r\n' in ctx.headers`, `ctx.headers['X-Mixed-Case']`, and `ctx.headers['set-cookie']`
 - **THEN** invalid header names return `undefined` / `false` without throwing, non-lowercase lookups return `undefined` / `false`, single `set-cookie` returns `'sid=1'`, two `set-cookie` values return `['sid=1', 'pref=dark']`, and Deno's conformance suite passes identically on its `forEach` path
 
+#### Scenario: Real Cloudflare `workerd` isolate preserves `ctx.headers` duplicate folding, `set-cookie` shape, freeze, and symbol invariants
+- **GIVEN** an edge application running inside a real Cloudflare `workerd` isolate via Miniflare receiving requests with duplicate `x-dup` headers (`one`, `two`), zero/one/two `set-cookie` headers, and a route inspecting `Object.freeze(ctx.headers)`
+- **WHEN** requests execute against the real `workerd` isolate
+- **THEN** `ctx.headers['x-dup']` equals `'one, two'`, single `set-cookie` is returned as a string while multiple `set-cookie` values are returned as an array of strings (or runtime-consistent shape verified by the isolate contract), `Object.freeze(ctx.headers)` succeeds with `Object.isFrozen(ctx.headers) === true` and `{ ...ctx.headers }` preserving all keys, and `Object.getOwnPropertySymbols(ctx.headers)` is `[]`
+
 ### Requirement: Clean 1–2 parameter ASCII queries match full query-parser output and prototype safety
 
-Web request query parsing SHALL produce a prototype-safe null-prototype result on clean 1-parameter and 2-parameter ASCII query strings. On ANY anomaly — duplicate keys, denied prototype keys (`__proto__`, `constructor`, `prototype`), empty keys, a third non-empty parameter, or `%`/`+` decoding — the parser MUST produce byte-identical output to the full query parser with zero prototype pollution.
+Web request query parsing SHALL produce a prototype-safe null-prototype result on clean 1-parameter and 2-parameter ASCII query strings without introducing static prototype-pollution alerts or redundant unmeasured branching. On ANY anomaly — duplicate keys, denied prototype keys (`__proto__`, `constructor`, `prototype`), empty keys, a third non-empty parameter, or `%`/`+` decoding — the parser MUST produce byte-identical output to the reference query parser with zero prototype pollution.
 
 #### Scenario: Clean 2-parameter ASCII query produces fast null-prototype record while duplicate and encoded queries bail out identically
 - **GIVEN** incoming Web requests with `?page=2&limit=25`, `?tag=a&tag=b`, and `?q=hello+world%21&page=1`
@@ -929,4 +934,4 @@ Web request query parsing SHALL produce a prototype-safe null-prototype result o
 #### Scenario: Hostile prototype-pollution query keys trigger bailout without mutating `Object.prototype`
 - **GIVEN** an attacker sends `/?__proto__=polluted&constructor=evil` and `/?a=1&prototype=bad`
 - **WHEN** `ctx.query` is read on Web adapters
-- **THEN** the fast path bails out to the full parser before allocating, `Object.prototype` remains completely unpolluted (`({}).polluted === undefined`), and the returned record matches the full query parser's exact denied-key policy
+- **THEN** `Object.prototype` remains completely unpolluted (`({}).polluted === undefined`), static security scanning (`pnpm security:codeql`) reports zero new prototype-pollution alerts on the query parser, and the returned record matches the full query parser's exact denied-key policy
