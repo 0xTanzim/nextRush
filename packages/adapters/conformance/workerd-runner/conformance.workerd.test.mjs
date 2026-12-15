@@ -109,7 +109,7 @@ async function getSocketInstance() {
  * compared in UTF-16 units, which is exact for the ASCII bodies these requests
  * produce.
  */
-function rawRequest(port, target) {
+function rawRequest(port, target, extraHeaders = '') {
   const parse = (raw) => {
     const separator = raw.indexOf('\r\n\r\n');
     const head = separator === -1 ? raw : raw.slice(0, separator);
@@ -122,7 +122,7 @@ function rawRequest(port, target) {
   return new Promise((resolve, reject) => {
     const socket = net.connect(port, '127.0.0.1', () => {
       socket.write(
-        `GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${String(port)}\r\nConnection: close\r\n\r\n`
+        `GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${String(port)}\r\n${extraHeaders}Connection: close\r\n\r\n`
       );
     });
     let raw = '';
@@ -145,11 +145,6 @@ function rawRequest(port, target) {
 test('platform limit: workerd resolves a dot segment before the framework sees it on real workerd', async () => {
   const { port } = await getSocketInstance();
 
-  // Every spelling, the encoded ones included: workerd's own URL parser runs before
-  // any application code, which is the measured basis for the edge adapter declaring
-  // `rawRequestTarget: false` rather than claiming a rejection it never performs.
-  // The framework still rejects the same target on a runtime that preserves it —
-  // see the socket-required conformance scenario.
   const cases = [
     ['/files/../admin', '/admin'],
     ['/files/%2e%2e/admin', '/admin'],
@@ -162,8 +157,6 @@ test('platform limit: workerd resolves a dot segment before the framework sees i
     assert.equal(JSON.parse(body).path, resolved);
   }
 
-  // A dot as filename content is not a dot segment and must survive untouched —
-  // the control that keeps the rule from widening into "any dotted path".
   const dotted = await rawRequest(port, '/files/..hidden');
   assert.equal(dotted.status, 200);
   assert.equal(JSON.parse(dotted.body).path, '/files/..hidden');
@@ -184,9 +177,7 @@ test('route params: a case-insensitive match binds the case the client sent on r
   const paramRes = await instance.dispatchFetch('http://localhost/API/Users/ABC123');
   assert.equal(paramRes.status, 200);
   const paramBody = await paramRes.json();
-  // The value is data the handler acts on, so it keeps the client's casing...
   assert.equal(paramBody.name, 'ABC123');
-  // ...while the route decision stays folded, including through the mount prefix.
   assert.equal(paramBody.path, '/users/abc123');
 
   const wildcardRes = await instance.dispatchFetch('http://localhost/API/Files/Foo/Bar.TXT');
@@ -305,10 +296,6 @@ test('never unanswered: an error status that nothing wrote is answered on real w
 });
 
 test('boot-before-dispatch: a route declared on the app router is reached on real workerd', async () => {
-  // The worker's handler is built on first request and `ready()` is never
-  // awaited, so this route is only reachable if the entry point booted the
-  // application (and thereby mounted its own router) before dispatching. Without
-  // that boot the request falls through to an empty 200.
   const res = await (await getMf()).dispatchFetch('http://localhost/booted');
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { booted: true });
@@ -414,4 +401,50 @@ test('HTTP QUERY (RFC 10008): parametric route with JSON body, empty body, and 4
   });
   assert.equal(badRes.status, 415);
   assert.equal(badRes.headers.get('accept-query'), 'application/json');
+});
+
+test('ctx.headers shape, duplicate folding, set-cookie 0/1/2 parity, Object.freeze, spread, and zero symbols on real workerd', async () => {
+  const instance = await getMf();
+
+  const res0 = await instance.dispatchFetch('http://localhost/headers-shape', {
+    headers: [
+      ['x-dup', 'one'],
+      ['x-dup', 'two'],
+      ['x-extra', 'alpha'],
+    ],
+  });
+  assert.equal(res0.status, 200);
+  const body0 = await res0.json();
+  assert.equal(body0.dupLower, 'one, two');
+  assert.equal(body0.dupUpperIsUndefined, true);
+  assert.equal(body0.setCookie, null);
+  assert.equal(body0.setCookieIsArray, false);
+  assert.equal(body0.frozen, true);
+  assert.equal(body0.ownSymbolCount, 0);
+  assert.equal(body0.spreadBefore['x-dup'], 'one, two');
+  assert.equal(body0.spreadBefore['x-extra'], 'alpha');
+  assert.deepEqual(body0.spreadAfter, body0.spreadBefore);
+
+  const res1 = await instance.dispatchFetch('http://localhost/headers-shape', {
+    headers: [['set-cookie', 'a=1']],
+  });
+  assert.equal(res1.status, 200);
+  const body1 = await res1.json();
+  assert.equal(body1.setCookie, 'a=1');
+  assert.equal(body1.setCookieIsArray, false);
+  assert.equal(body1.frozen, true);
+  assert.equal(body1.ownSymbolCount, 0);
+
+  const { port } = await getSocketInstance();
+  const res2 = await rawRequest(
+    port,
+    '/headers-shape',
+    'Set-Cookie: a=1\r\nSet-Cookie: b=2\r\n'
+  );
+  assert.equal(res2.status, 200);
+  const body2 = JSON.parse(res2.body);
+  assert.deepEqual(body2.setCookie, ['a=1', 'b=2']);
+  assert.equal(body2.setCookieIsArray, true);
+  assert.equal(body2.frozen, true);
+  assert.equal(body2.ownSymbolCount, 0);
 });
