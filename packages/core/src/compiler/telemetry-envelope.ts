@@ -14,7 +14,6 @@ import {
 
 const BRIDGE_POOL_CAP = 64;
 const BRIDGE_POOL: TelemetryCarrierImpl[] = [];
-const UNSAMPLED_CARRIERS = new WeakMap<object, TelemetryCarrierImpl>();
 
 interface CloseTarget {
   once(event: 'close', fn: () => void): void;
@@ -100,7 +99,6 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
       const rec = ctx as unknown as Record<symbol, unknown>;
       rec[TELEMETRY_CARRIER_KEY] = undefined;
       rec[STREAM_OBSERVER_KEY] = undefined;
-      UNSAMPLED_CARRIERS.delete(ctx);
     }
     let status =
       statusOverride ??
@@ -190,13 +188,11 @@ export function createTelemetryEnvelope(
         true;
       const carrier = acquireCarrier(observer, token, startMs);
       carrier.bindContext(ctx);
+      const symRec = ctx as unknown as Record<symbol, unknown>;
+      symRec[TELEMETRY_CARRIER_KEY] = carrier;
+      symRec[STREAM_OBSERVER_KEY] = carrier;
       if (sampled) {
-        const symRec = ctx as unknown as Record<symbol, unknown>;
-        symRec[TELEMETRY_CARRIER_KEY] = carrier;
-        symRec[STREAM_OBSERVER_KEY] = carrier;
         carrier.attachDisconnect(ctx);
-      } else {
-        UNSAMPLED_CARRIERS.set(ctx, carrier);
       }
 
       const run = (): unknown => inner(ctx);
@@ -269,11 +265,9 @@ export function createTelemetryEnvelope(
 export function readTelemetryCarrier(
   ctx: Context
 ): TelemetryCarrierImpl | undefined {
-  const attached = (ctx as unknown as Partial<Record<symbol, TelemetryCarrierImpl | undefined>>)[
+  return (ctx as unknown as Partial<Record<symbol, TelemetryCarrierImpl | undefined>>)[
     TELEMETRY_CARRIER_KEY
   ];
-  if (attached !== undefined) return attached;
-  return UNSAMPLED_CARRIERS.get(ctx);
 }
 
 export function finalizeTelemetryCarrier(
@@ -285,5 +279,4 @@ export function finalizeTelemetryCarrier(
   if (carrier === undefined) return;
   if (carrier.owned && error === undefined && statusCode !== 499) return;
   carrier.finalize(statusCode === 499, error, statusCode);
-  UNSAMPLED_CARRIERS.delete(ctx);
 }

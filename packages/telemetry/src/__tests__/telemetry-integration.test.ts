@@ -138,6 +138,40 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
     await app.close();
   });
 
+  it('records middleware-mounted route templates under unsampled production head ratio', async () => {
+    const tel = createTelemetry({
+      serviceName: 'mw-route-unsampled',
+      transport: { mode: 'inline' },
+      environment: 'production',
+      sampling: { ratio: 0 },
+    });
+    const configure = (app: ReturnType<typeof createApp>): void => {
+      app.use(tel.middleware());
+      const router = createRouter();
+      router.get('/users/:id', (ctx) => {
+        ctx.json({ id: ctx.params.id });
+      });
+      app.use(router.routes());
+    };
+
+    for (const path of ['/users/101', '/users/202', '/missing-alpha', '/missing-beta']) {
+      const app = createApp();
+      configure(app);
+      await app.ready();
+      const res = await app.fetch(new Request(`http://localhost${path}`));
+      expect(res.status).toBe(path.startsWith('/users/') ? 200 : 404);
+      await app.close();
+    }
+
+    const snap = tel.snapshot();
+    const matched = snap.routes.filter((r) => r.routePattern === '/users/:id');
+    const unmatched = snap.routes.filter((r) => r.routePattern === 'UNMATCHED');
+    expect(matched.reduce((sum, r) => sum + r.count, 0)).toBe(2);
+    expect(unmatched.reduce((sum, r) => sum + r.count, 0)).toBe(2);
+    expect(snap.routes.some((r) => r.routePattern === '/users/101')).toBe(false);
+    await tel.shutdown();
+  });
+
   it('bounds telemetry shutdown inside app.close() when a sink hangs', async () => {
     const shutdown = vi.fn(() => new Promise<void>(() => undefined));
     const tel = createTelemetry({

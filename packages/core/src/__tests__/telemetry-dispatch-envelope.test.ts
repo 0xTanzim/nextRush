@@ -469,8 +469,9 @@ describe('telemetry envelope carrier lifecycle', () => {
     await app.close();
   });
 
-  it('keeps unsampled carriers off TELEMETRY_CARRIER_KEY and still finalizes once', async () => {
+  it('attaches unsampled carriers on TELEMETRY_CARRIER_KEY without disconnect listeners and finalizes once', async () => {
     const ends: number[] = [];
+    const STREAM_OBSERVER_KEY = Symbol.for('nr.streamObs');
     const router = createCompiledRouterDouble([
       {
         id: 2,
@@ -478,7 +479,10 @@ describe('telemetry envelope carrier lifecycle', () => {
         pattern: '/quiet',
         staticKey: '/quiet',
         handler: (ctx) => {
-          expect((ctx as unknown as Record<symbol, unknown>)[TELEMETRY_CARRIER_KEY]).toBeUndefined();
+          const rec = ctx as unknown as Record<symbol, unknown>;
+          expect(rec[TELEMETRY_CARRIER_KEY]).toBeDefined();
+          expect(rec[STREAM_OBSERVER_KEY]).toBeDefined();
+          expect(rec[TELEMETRY_CARRIER_KEY]).toBe(rec[STREAM_OBSERVER_KEY]);
           ctx.status = 204;
         },
       },
