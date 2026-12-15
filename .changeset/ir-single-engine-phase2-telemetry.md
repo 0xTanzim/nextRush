@@ -8,6 +8,7 @@
 "@nextrush/adapter-nextjs": patch
 "@nextrush/errors": patch
 "@nextrush/logger": patch
+"@nextrush/class": patch
 ---
 
 Unify telemetry onto a single core-owned request envelope and options-closed IR pass (Phase 2 single-engine cutover):
@@ -20,3 +21,4 @@ Unify telemetry onto a single core-owned request envelope and options-closed IR 
 - **Node adapter (`@nextrush/adapter-node`)**: Wire exact-status `finalizeTelemetry` across timeout / error / success paths.
 - **Next.js adapter (`@nextrush/adapter-nextjs`)**: Read-only matcher mount-mismatch probe (no synthetic engine fetch / phantom spans).
 - **Errors (`@nextrush/errors`) & Logger (`@nextrush/logger`)**: Correlate live W3C `traceId` from real `createTelemetry()` context; never emit unsampled `000…` sentinel exemplars.
+- **Class (`@nextrush/class`)**: Align controller telemetry stage wrapping with the single-engine IR pass.
