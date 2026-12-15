@@ -178,18 +178,10 @@ describe('core telemetry dispatch envelope', () => {
     const observer = createCountingObserver();
     const unbaked: Router = {
       stack: [],
-      routes() {
-        return [
-          {
-            method: 'GET',
-            path: '/legacy',
-            handler: (ctx: Context) => {
-              ctx.status = 200;
-              ctx.body = 'legacy';
-            },
-            middleware: [],
-          },
-        ];
+      routes: () => (ctx: Context) => {
+        ctx.status = 200;
+        ctx.body = 'legacy';
+        return RESOLVED_PROMISE;
       },
     } as unknown as Router;
 
@@ -282,17 +274,22 @@ describe('core telemetry dispatch envelope', () => {
     });
     await app.ready();
 
-    await expect(app.fetch(new Request('http://localhost/throw-end'))).rejects.toThrow(
-      'observer-end-boom'
-    );
-
     const ctx = createMockContext({ method: 'GET', path: '/throw-end', url: '/throw-end' });
+    let thrown: unknown;
     try {
-      await app.compile().dispatch?.(ctx);
-    } catch {
-      // expected when envelope rethrows
+      const pending = app.compile().dispatch?.(ctx);
+      if (pending !== undefined && typeof pending.then === 'function') {
+        await pending;
+      }
+    } catch (err: unknown) {
+      thrown = err;
     }
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toBe('observer-end-boom');
     expect((ctx as unknown as Record<symbol, unknown>)[TELEMETRY_CARRIER_KEY]).toBeUndefined();
+
+    const fetchRes = await app.fetch(new Request('http://localhost/throw-end'));
+    expect(fetchRes.status).toBeGreaterThanOrEqual(500);
     await app.close();
   });
 

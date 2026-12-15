@@ -201,7 +201,7 @@ describe('throwing consumer isolation at the real app boundary', () => {
       {
         status: 502,
         body: 'caught:handler-cause',
-        roots: [['/explode', 200, true]],
+        roots: [['/explode', 502, true]],
         exceptionMessage: 'handler-cause',
         inFlight: 0,
       },
@@ -480,10 +480,16 @@ describe('disabled telemetry is exact zero-emit', () => {
     expect(spans).toEqual([]);
     expect(logs).toEqual([]);
     expect(obs.getRecentTraces(10)).toEqual([]);
-    expect(obs.snapshot().routes.map((r) => [r.routePattern, r.statusClass, r.count]).sort()).toEqual([
-      ['UNMATCHED', '2xx', 1],
-      ['UNMATCHED', '5xx', 1],
-    ]);
+    expect(
+      new Map(
+        obs.snapshot().routes.map((r) => [`${r.routePattern}:${r.statusClass}`, r.count] as const)
+      )
+    ).toEqual(
+      new Map([
+        ['/off-err:5xx', 1],
+        ['/off-ok:2xx', 1],
+      ])
+    );
     expect(obs.snapshot().inFlight).toBe(0);
     await obs.shutdown();
   });

@@ -1,0 +1,286 @@
+import {
+  INGRESS_TIME_KEY,
+  RAW_ABORTED_KEY,
+  RAW_CLOSE_TARGET_KEY,
+  RAW_SIGNAL_KEY,
+  RESOLVED_PROMISE,
+  STREAM_OBSERVER_KEY,
+  TELEMETRY_CARRIER_KEY,
+  type Context,
+  type TelemetryCarrier,
+  type TelemetryEnvelopeHooks,
+  type TelemetryObserver,
+} from '@nextrush/types';
+
+const BRIDGE_POOL_CAP = 64;
+const BRIDGE_POOL: TelemetryCarrierImpl[] = [];
+const UNSAMPLED_CARRIERS = new WeakMap<object, TelemetryCarrierImpl>();
+
+interface CloseTarget {
+  once(event: 'close', fn: () => void): void;
+  off?(event: 'close', fn: () => void): void;
+  removeListener?(event: 'close', fn: () => void): void;
+}
+
+class TelemetryCarrierImpl implements TelemetryCarrier {
+  observer: TelemetryObserver;
+  token: unknown;
+  startMs: number;
+  owned = false;
+  finalized = false;
+  abortedInFlight = false;
+  private disconnectAttached = false;
+  private onClose: (() => void) | undefined;
+  private closeTarget: CloseTarget | undefined;
+  private abortSignal: AbortSignal | undefined;
+  private onAbort: (() => void) | undefined;
+  private ctx: Context | undefined;
+
+  constructor(observer: TelemetryObserver, token: unknown, startMs: number) {
+    this.observer = observer;
+    this.token = token;
+    this.startMs = startMs;
+  }
+
+  claimOwnership(): void {
+    this.owned = true;
+  }
+
+  bindContext(ctx: Context): void {
+    this.ctx = ctx;
+  }
+
+  attachDisconnect(ctx: Context): void {
+    if (this.disconnectAttached) return;
+    this.disconnectAttached = true;
+    this.ctx = ctx;
+    const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
+    const closeTarget = rec[RAW_CLOSE_TARGET_KEY] as CloseTarget | undefined;
+    if (closeTarget !== undefined && typeof closeTarget.once === 'function') {
+      this.onClose = (): void => {
+        this.finalize(true, undefined, 499);
+      };
+      this.closeTarget = closeTarget;
+      closeTarget.once('close', this.onClose);
+      return;
+    }
+    const rawSignal = rec[RAW_SIGNAL_KEY] as AbortSignal | undefined;
+    const signal = rawSignal ?? (ctx as { signal?: AbortSignal }).signal;
+    if (signal !== undefined) {
+      this.abortSignal = signal;
+      this.onAbort = (): void => {
+        this.finalize(true, undefined, 499);
+      };
+      signal.addEventListener('abort', this.onAbort, { once: true });
+    }
+  }
+
+  private detachDisconnect(): void {
+    if (this.onClose !== undefined && this.closeTarget !== undefined) {
+      this.closeTarget.off?.('close', this.onClose);
+      this.closeTarget.removeListener?.('close', this.onClose);
+    }
+    if (this.onAbort !== undefined && this.abortSignal !== undefined) {
+      this.abortSignal.removeEventListener('abort', this.onAbort);
+    }
+    this.onClose = undefined;
+    this.closeTarget = undefined;
+    this.onAbort = undefined;
+    this.abortSignal = undefined;
+    this.disconnectAttached = false;
+  }
+
+  finalize(aborted: boolean, error?: unknown, statusOverride?: number): void {
+    if (this.finalized) return;
+    this.finalized = true;
+    if (aborted) this.abortedInFlight = true;
+    this.detachDisconnect();
+    const ctx = this.ctx;
+    if (ctx !== undefined) {
+      const rec = ctx as unknown as Record<symbol, unknown>;
+      rec[TELEMETRY_CARRIER_KEY] = undefined;
+      rec[STREAM_OBSERVER_KEY] = undefined;
+      UNSAMPLED_CARRIERS.delete(ctx);
+    }
+    let status =
+      statusOverride !== undefined
+        ? statusOverride
+        : aborted && ctx !== undefined && (!ctx.status || ctx.status === 200)
+          ? 499
+          : ctx?.status || 200;
+    if (aborted && ctx !== undefined && (!ctx.status || ctx.status === 200)) {
+      status = statusOverride !== undefined ? statusOverride : 499;
+      if (status === 499) ctx.status = 499;
+    } else if (statusOverride !== undefined && ctx !== undefined && statusOverride === 499) {
+      ctx.status = 499;
+    }
+    let endError = error;
+    if (
+      endError === undefined &&
+      !aborted &&
+      status >= 500 &&
+      ctx !== undefined
+    ) {
+      endError = (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.caughtError')];
+    }
+    try {
+      this.observer.onRequestEnd(this.token, status, 0, 0, aborted, endError);
+    } finally {
+      this.ctx = undefined;
+    }
+  }
+}
+
+function nowMs(): number {
+  if (typeof globalThis.performance !== 'undefined' && typeof globalThis.performance.now === 'function') {
+    return globalThis.performance.now();
+  }
+  return Date.now();
+}
+
+function acquireCarrier(
+  observer: TelemetryObserver,
+  token: unknown,
+  startMs: number
+): TelemetryCarrierImpl {
+  const pooled = BRIDGE_POOL.pop();
+  if (pooled !== undefined) {
+    pooled.observer = observer;
+    pooled.token = token;
+    pooled.startMs = startMs;
+    pooled.owned = false;
+    pooled.finalized = false;
+    pooled.abortedInFlight = false;
+    return pooled;
+  }
+  return new TelemetryCarrierImpl(observer, token, startMs);
+}
+
+function releaseCarrier(carrier: TelemetryCarrierImpl): void {
+  if (carrier.owned || carrier.abortedInFlight || carrier.finalized === false) return;
+  carrier.token = undefined;
+  if (BRIDGE_POOL.length < BRIDGE_POOL_CAP) {
+    BRIDGE_POOL.push(carrier);
+  }
+}
+
+export interface TelemetryEnvelopeOptions {
+  readonly observer: TelemetryObserver;
+  readonly hooks?: TelemetryEnvelopeHooks;
+  readonly runnerManagedErrors?: boolean;
+}
+
+export function createTelemetryEnvelope(
+  options: TelemetryEnvelopeOptions
+): (inner: (ctx: Context) => Promise<void>) => (ctx: Context) => Promise<void> {
+  const { observer, hooks, runnerManagedErrors } = options;
+  if (typeof observer.onRequestStart !== 'function' || typeof observer.onRequestEnd !== 'function') {
+    return (inner) => inner;
+  }
+
+  return (inner) => {
+    return (ctx: Context): Promise<void> => {
+      const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
+      const ingressMs = rec[INGRESS_TIME_KEY];
+      const startMs = typeof ingressMs === 'number' && ingressMs >= 0 ? ingressMs : nowMs();
+      const token = observer.onRequestStart(ctx, startMs * 1_000_000);
+      const sampled =
+        hooks?.isSampled?.(token) ??
+        (token as { readonly traceCtx?: { readonly sampled?: boolean } } | undefined)?.traceCtx
+          ?.sampled ??
+        true;
+      const carrier = acquireCarrier(observer, token, startMs);
+      carrier.bindContext(ctx);
+      if (sampled === true) {
+        const symRec = ctx as unknown as Record<symbol, unknown>;
+        symRec[TELEMETRY_CARRIER_KEY] = carrier;
+        symRec[STREAM_OBSERVER_KEY] = carrier;
+        carrier.attachDisconnect(ctx);
+      } else {
+        UNSAMPLED_CARRIERS.set(ctx, carrier);
+      }
+
+      const run = (): unknown => inner(ctx);
+      let res: unknown;
+      try {
+        res =
+          sampled === true && typeof hooks?.runInContext === 'function'
+            ? hooks.runInContext(token, run)
+            : run();
+      } catch (err: unknown) {
+        try {
+          if (!carrier.owned) carrier.finalize(false, err);
+        } finally {
+          if (!carrier.owned && !carrier.abortedInFlight) releaseCarrier(carrier);
+        }
+        throw err;
+      }
+
+      if (
+        res === RESOLVED_PROMISE ||
+        res === undefined ||
+        typeof (res as PromiseLike<void>).then !== 'function'
+      ) {
+        let syncAborted = false;
+        if (sampled === true && (ctx as { readonly runtime?: string }).runtime !== 'node') {
+          const rawAborted = rec[RAW_ABORTED_KEY];
+          syncAborted =
+            typeof rawAborted === 'boolean'
+              ? rawAborted
+              : ((rec[RAW_SIGNAL_KEY] as AbortSignal | undefined)?.aborted ?? false);
+        }
+        try {
+          if (!carrier.owned) {
+            carrier.finalize(syncAborted);
+          }
+        } finally {
+          if (!carrier.owned && !carrier.abortedInFlight) releaseCarrier(carrier);
+        }
+        return RESOLVED_PROMISE;
+      }
+
+      return (res as Promise<void>).then(
+        () => {
+          try {
+            if (!carrier.owned) carrier.finalize(false);
+          } finally {
+            if (!carrier.owned && !carrier.abortedInFlight) releaseCarrier(carrier);
+          }
+        },
+        (err: unknown) => {
+          if (runnerManagedErrors === true) {
+            throw err;
+          }
+          try {
+            if (!carrier.owned) carrier.finalize(false, err);
+          } finally {
+            if (!carrier.owned && !carrier.abortedInFlight) releaseCarrier(carrier);
+          }
+          throw err;
+        }
+      );
+    };
+  };
+}
+
+export function readTelemetryCarrier(
+  ctx: Context
+): TelemetryCarrierImpl | undefined {
+  const attached = (ctx as unknown as Partial<Record<symbol, TelemetryCarrierImpl | undefined>>)[
+    TELEMETRY_CARRIER_KEY
+  ];
+  if (attached !== undefined) return attached;
+  return UNSAMPLED_CARRIERS.get(ctx);
+}
+
+export function finalizeTelemetryCarrier(
+  ctx: Context,
+  statusCode: number,
+  error?: unknown
+): void {
+  const carrier = readTelemetryCarrier(ctx);
+  if (carrier === undefined) return;
+  if (carrier.owned && error === undefined && statusCode !== 499) return;
+  carrier.finalize(statusCode === 499, error, statusCode);
+  UNSAMPLED_CARRIERS.delete(ctx);
+}

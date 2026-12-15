@@ -1,7 +1,13 @@
-import { RESOLVED_PROMISE, type Context, type Middleware, type RouteHandler } from '@nextrush/types';
+import {
+  RESOLVED_PROMISE,
+  type Context,
+  type GlobalStackStages,
+  type Middleware,
+  type RouteHandler,
+} from '@nextrush/types';
 
 import { CardinalityGuard } from './cardinality-guard';
-import { applyTelemetryIRPass, compileInstrumentedApplicationCallback } from './ir-pass';
+import { applyTelemetryIRPass } from './ir-pass';
 import { createMetricsHandler, setTraceContext } from './endpoints';
 import { isProductionEnvironment, TelemetryConfigError } from './errors';
 import { formatPrometheusText } from './formatters';
@@ -64,7 +70,6 @@ import {
 } from './w3c-codec';
 
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
-const TELEMETRY_UNSAMPLE_MAP_KEY = Symbol.for('nr.telemetryUnsampledCarrierMap');
 const TELEMETRY_RUN_IN_CONTEXT_KEY = Symbol.for('nr.telemetryRunInContext');
 const UNSAMPLED_HEAD_PROBE = { sampled: false } as TraceContext;
 const UNTRACEABLE_SENTINEL: TraceContext = Object.freeze({
@@ -288,7 +293,6 @@ const TOK_N_PLUS_ONE = 1 << 5;
 const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx', 'aborted'] as const;
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
 const TELEMETRY_FLUSH_KEY = Symbol.for('nr.telemetryFlush');
-const TELEMETRY_COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
 const TELEMETRY_IR_PASS_KEY = Symbol.for('nr.telemetryIrPass');
 const ROUTE_PREFIX_KEY = Symbol.for('nextrush.routePrefix');
 type StatusClass = (typeof STATUS_CLASSES)[number];
@@ -1177,10 +1181,12 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   const optionsClosedIrPass = (
     ir: Parameters<typeof applyTelemetryIRPass>[0],
     obs: Parameters<typeof applyTelemetryIRPass>[1],
-  ): ReturnType<typeof applyTelemetryIRPass> => {
-    const result = applyTelemetryIRPass(ir, obs ?? observer);
-    return {
-      ...result,
+    stackStages?: GlobalStackStages,
+  ): ReturnType<typeof applyTelemetryIRPass> =>
+    applyTelemetryIRPass(ir, obs ?? observer, {
+      childStageSpansMode: irPassConfig.childStageSpansMode,
+      serverTiming: irPassConfig.serverTiming,
+      ...(stackStages !== undefined ? { stackStages } : {}),
       envelopeHooks: {
         ...(typeof irPassConfig.runInContext === 'function'
           ? { runInContext: irPassConfig.runInContext }
@@ -1191,8 +1197,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           return sampled === true;
         },
       },
-    };
-  };
+    });
 
   const instance: TelemetryInstance = {
     observer,
@@ -1200,10 +1205,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     middleware(): Middleware {
       const mw = ((ctx: Context, next?: () => Promise<void>): Promise<void> => {
         const rec = ctx as unknown as Record<symbol, { readonly observer?: unknown; readonly token?: RequestToken } | undefined>;
-        const unsampledMap = (globalThis as Record<symbol, unknown>)[TELEMETRY_UNSAMPLE_MAP_KEY] as
-          | WeakMap<object, { readonly observer?: unknown; readonly token?: RequestToken }>
-          | undefined;
-        const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY] ?? unsampledMap?.get(ctx);
+        const carrier = rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY];
         const managedByCore = carrier?.observer === observer && carrier.token !== undefined;
         const token = managedByCore
           ? carrier.token
@@ -1259,7 +1261,6 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       }) as unknown as Middleware;
 
       (mw as unknown as Record<symbol, unknown>)[TELEMETRY_OBSERVER_KEY] = observer;
-      (mw as unknown as Record<symbol, unknown>)[TELEMETRY_COMPILER_KEY] = compileInstrumentedApplicationCallback;
       (mw as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = optionsClosedIrPass;
       (mw as unknown as Record<symbol, unknown>)[TELEMETRY_SHUTDOWN_KEY] = () => instance.shutdown();
       return mw;
@@ -1705,7 +1706,6 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
   };
 
   (observer as unknown as Record<symbol, unknown>)[TELEMETRY_FLUSH_KEY] = () => instance.flush();
-  (observer as unknown as Record<symbol, unknown>)[TELEMETRY_COMPILER_KEY] = compileInstrumentedApplicationCallback;
   (observer as unknown as Record<symbol, unknown>)[TELEMETRY_IR_PASS_KEY] = optionsClosedIrPass;
   (instance as unknown as Record<symbol, unknown>)[TELEMETRY_INTERNAL_KEY] = internalApi;
 

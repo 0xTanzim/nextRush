@@ -20,6 +20,8 @@ export interface BootableApp<THandler> {
   start(): void;
 
   readonly isProduction: boolean;
+
+  finalizeTelemetry?(ctx: unknown, statusCode: number, error?: unknown): void;
 }
 
 /** Options for {@link createBootGate}. */

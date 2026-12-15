@@ -156,6 +156,7 @@ export interface CompiledApp {
   executeRoute(route: CompiledRouteIR, ctx: Context): Promise<void>;
   executeFallback(ctx: Context): Promise<void>;
   handleError(error: unknown, ctx: Context): Promise<void>;
+  finalizeTelemetry?(ctx: Context, statusCode: number, error?: unknown): void;
 }
 
 export interface GlobalStackStages {

@@ -28,14 +28,12 @@ describe('web runner telemetry settlement', () => {
     await app.close();
   });
 
-  it('stamps INGRESS_TIME_KEY on app.fetch when telemetry is present', async () => {
-    const ingress: number[] = [];
-    const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
+  it('passes a monotonic startNs into onRequestStart on app.fetch when telemetry is present', async () => {
+    const starts: number[] = [];
     const app = createApp({ router: createRouter() });
     app.setTelemetryObserver({
-      onRequestStart(ctx) {
-        const ms = (ctx as unknown as Record<symbol, unknown>)[INGRESS_TIME_KEY];
-        if (typeof ms === 'number') ingress.push(ms);
+      onRequestStart(_ctx, startNs) {
+        starts.push(startNs);
         return { traceCtx: { sampled: true } };
       },
       onRequestEnd() {
@@ -48,8 +46,8 @@ describe('web runner telemetry settlement', () => {
     await app.ready();
     const res = await app.fetch(new Request('http://localhost/t'));
     expect(res.status).toBe(204);
-    expect(ingress).toHaveLength(1);
-    expect(ingress[0]).toBeGreaterThan(0);
+    expect(starts).toHaveLength(1);
+    expect(starts[0]).toBeGreaterThan(0);
     await app.close();
   });
 

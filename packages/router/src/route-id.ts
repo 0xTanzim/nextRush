@@ -35,7 +35,6 @@ export function resetRouteIdTable(table: RouteIdTable | undefined): void {
 }
 
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
-const TELEMETRY_UNSAMPLE_MAP_KEY = Symbol.for('nr.telemetryUnsampledCarrierMap');
 
 type FunctionalRouteDispatcher = (
   ctx: Context,
@@ -58,12 +57,7 @@ export function notifyRouteMatched(
 ): FunctionalRouteDispatcher | undefined {
   if ((ctx as unknown as { _telActive?: boolean })._telActive === false) return undefined;
   const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
-  const unsampledMap = (globalThis as Record<symbol, unknown>)[TELEMETRY_UNSAMPLE_MAP_KEY] as
-    | WeakMap<object, unknown>
-    | undefined;
-  const carrier = (rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY] ?? unsampledMap?.get(ctx)) as
-    | CarrierRef
-    | undefined;
+  const carrier = (rec[TELEMETRY_CARRIER_KEY] ?? rec[TELEMETRY_CONTEXT_KEY]) as CarrierRef | undefined;
   if (carrier === undefined) return undefined;
   const observer = carrier.observer;
   if (observer?.onRouteMatched !== undefined) {

@@ -74,16 +74,14 @@ describe('Phase 2: Core TelemetryObserver Integration', () => {
     expect(spans.map((s) => s.name)).toEqual([
       'handler:/items',
       'middleware:authGuard',
-      'middleware:mw',
       '/items',
     ]);
-    expect(spans.map((s) => s.kind)).toEqual(['INTERNAL', 'INTERNAL', 'INTERNAL', 'SERVER']);
-    expect(spans.map((s) => [s.statusCode, s.error])).toEqual(Array.from({ length: 4 }, () => [200, false]));
+    expect(spans.map((s) => s.kind)).toEqual(['INTERNAL', 'INTERNAL', 'SERVER']);
+    expect(spans.map((s) => [s.statusCode, s.error])).toEqual(Array.from({ length: 3 }, () => [200, false]));
     expect(new Set(spans.map((s) => s.traceId)).size).toBe(1);
     expect(spans[0]?.parentSpanId).toBe(spans[1]?.spanId);
     expect(spans[1]?.parentSpanId).toBe(spans[2]?.spanId);
-    expect(spans[2]?.parentSpanId).toBe(spans[3]?.spanId);
-    expect(spans[3]?.parentSpanId).toBeUndefined();
+    expect(spans[2]?.parentSpanId).toBeUndefined();
     expect(tel.snapshot().inFlight).toBe(0);
     await app.close();
   });
