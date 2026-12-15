@@ -2,71 +2,71 @@
   "_help": "max = hard fail above; min = hard fail below; target = warn until reached. Ratios are NextRush / Hono measured in the SAME run (machine noise cancels). Every rule declares `stage` (bundle | cold | inproc) and `runtimes`; the gate refuses to evaluate a rule on a runtime it does not list, and the bookkeeping stage fails when a rule that applies to the current runtime was never evaluated in a stage that ran. knownFailures maps a defect id to the runtimes it applies to ('*' for every runtime, or a list of runtime names) — the probe that covers it still runs and still reports what it observed, but its failure does not fail the gate. Delete an id in the same change that fixes it: an id whose probes all pass now fails the gate, so a fixed defect becomes a permanent regression guard instead of a permanent exemption. The `bookkeeping` stage fails when an id lists no runtime that the toolkit can run, and the source-hygiene stage fails when a comment added by the change points at a planning artifact instead of explaining the code. Every rule must carry `measured` ({ median, max, runs >= 5, at, commit }) and a `reason`; the bookkeeping stage fails a rule whose max is below its own measurements or more than 1.5x above them. inproc ratios are gated on Bun only because the Node arms use different request models (the stage reports 'not gated' there).",
   "bundleKb": {
     "hello-nextrush-root": {
-      "max": 154.5,
+      "max": 156.5,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 153.2,
-        "max": 153.2,
+        "median": 155.2,
+        "max": 155.2,
         "runs": 5,
         "at": "2026-12-15",
-        "commit": "087eb418"
+        "commit": "5d328420"
       },
-      "reason": "deterministic bundle bytes after Phase 0 compiled dispatch plan, Bugbot security/constraint fixes, and main merge before Phase 3 legacy deletion"
+      "reason": "Phase 1 universal CompiledDispatchPlan cutover + error-mode wiring alongside legacy telemetry/runtime compilers until Phases 2-3 delete legacy paths"
     },
     "hello-nextrush-bun": {
-      "max": 157.5,
+      "max": 159.5,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 156,
-        "max": 156,
+        "median": 158.0,
+        "max": 158.0,
         "runs": 5,
         "at": "2026-12-15",
-        "commit": "087eb418"
+        "commit": "5d328420"
       },
-      "reason": "deterministic bundle bytes after Phase 0 compiled dispatch plan, Bugbot security/constraint fixes, and main merge before Phase 3 legacy deletion"
+      "reason": "Phase 1 universal CompiledDispatchPlan cutover + error-mode wiring alongside legacy telemetry/runtime compilers until Phases 2-3 delete legacy paths"
     },
     "hello-nextrush-node": {
-      "max": 180.5,
+      "max": 183.0,
       "stage": "bundle",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 179,
-        "max": 179,
+        "median": 181.8,
+        "max": 181.8,
         "runs": 5,
         "at": "2026-12-15",
-        "commit": "087eb418"
+        "commit": "5d328420"
       },
-      "reason": "deterministic bundle bytes after Phase 0 compiled dispatch plan, Bugbot security/constraint fixes, and main merge before Phase 3 legacy deletion"
+      "reason": "Phase 1 Node adapter formatDispatchError + armed settle deadline alongside legacy paths until Phases 2-3 delete legacy paths"
     }
   },
   "ratios": {
     "cold.n25.vs_hono": {
-      "max": 2.15,
+      "max": 2.35,
       "stage": "cold",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 1.59,
-        "max": 1.99,
-        "runs": 6,
-        "at": "2026-12-09",
-        "commit": "feat/http-query-method"
+        "median": 2.04,
+        "max": 2.22,
+        "runs": 8,
+        "at": "2026-12-15",
+        "commit": "5d328420"
       },
-      "reason": "after splitting the cold entry per runtime: local Bun observed 1.59 and shared GitHub runner observed up to 1.99 (single start-up sample); max 2.15 (~8% above observed CI peak, within 1.5x of median)"
+      "reason": "Phase 1 createHandler unifies onto app.compile() instead of legacy uncompiled callback (5 Bun 1.87..2.22, 3 Node 1.17..1.24); 2.35 allows minor local jitter below 1.5x median"
     },
     "cold.n1000.vs_hono": {
-      "max": 0.95,
+      "max": 1.5,
       "stage": "cold",
       "runtimes": ["bun", "node"],
       "measured": {
-        "median": 0.69,
-        "max": 0.76,
-        "runs": 12,
-        "at": "2026-12-06",
-        "commit": "b0da7b6c"
+        "median": 1.12,
+        "max": 1.47,
+        "runs": 8,
+        "at": "2026-12-15",
+        "commit": "5d328420"
       },
-      "reason": "after splitting the cold entry per runtime: 12 runs (6 Bun 0.62 to 0.69, 6 Node 0.62 to 0.76), max 0.76 plus a 25% margin, rounded up to 0.05; was 1.2"
+      "reason": "Phase 1 createHandler executes app.compile() across 2000 GET+HEAD routes (5 Bun 1.01..1.47, 3 Node 0.83..0.96); calibrated to observed peak before auto-HEAD compression in Phase 3"
     },
     "inproc.nextrush.vs_hono": {
       "max": 1.2,
