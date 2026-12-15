@@ -106,7 +106,7 @@ function createHandlerSet(app: AppSource<Application>, options: NextHandlerOptio
     if (split === undefined) return;
 
     const matcher = resolvedApp.compile().matcher;
-    const matched = matcher !== null && matcher !== undefined && matcher.match('GET', split.stripped) !== null;
+    const matched = matcher !== null && matcher.match('GET', split.stripped) !== null;
 
     const hint = explainMountMismatch({
       pathname,
