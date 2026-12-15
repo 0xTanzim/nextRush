@@ -1,9 +1,9 @@
 # Tasks: Universal Single-Engine Cutover Across All 8 Runtime Seams (`ir-single-engine-phase1-cutover`)
 
 > **Multi-Agent Execution References:**
-> - **Proposal:** [proposal.md](file:///home/tanzim/project/framework/nextrush/openspec/changes/ir-single-engine-phase1-cutover/proposal.md)
-> - **Design:** [design.md](file:///home/tanzim/project/framework/nextrush/openspec/changes/ir-single-engine-phase1-cutover/design.md)
-> - **Master Plans:** [ir_single_engine_plan.md](file:///home/tanzim/.gemini/antigravity/brain/fafaee2f-1c46-4ee6-ab34-555e859f2ea3/ir_single_engine_plan.md) (v5) | [future_ir_platform_plan.md](file:///home/tanzim/.gemini/antigravity/brain/fafaee2f-1c46-4ee6-ab34-555e859f2ea3/future_ir_platform_plan.md) (v2) | [phase1_cutover_plan.md](file:///home/tanzim/.gemini/antigravity/brain/fafaee2f-1c46-4ee6-ab34-555e859f2ea3/phase1_cutover_plan.md) (v3)
+> - **Proposal:** [proposal.md](./proposal.md)
+> - **Design:** [design.md](./design.md)
+> - **Master Plans:** `ir_single_engine_plan.md` (v5) | `future_ir_platform_plan.md` (v2) | `phase1_cutover_plan.md` (v3) (local session artifacts)
 > - **Strict Rule:** Follow **Hardcore Test-First (`RED -> GREEN -> REFACTOR -> ATTACK`)** on every commit. Keep `openspec/config.yaml` untouched. Do NOT push upstream until all local gates, CodeQL, and independent reviews pass and the maintainer explicitly approves push.
 
 ## 1. Commit 1 — Core Mode-Agnostic Cutover & Parity Hardening (`T1`, `T3`, `T4`, `F2b`, `T7`, `T8-anti`, `T10`, `T11`, `T12`)

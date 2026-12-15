@@ -1,12 +1,12 @@
 # Design: Universal Single-Engine Cutover Across All 8 Runtime Seams (`ir-single-engine-phase1-cutover`)
 
 > **Authoritative Multi-Agent Context & Mandatory Reading Order:**
-> - **Repository Constitution:** [AGENTS.md](file:///home/tanzim/project/framework/nextrush/AGENTS.md)
-> - **Plan 1 — Active Master Blueprint (v5):** [ir_single_engine_plan.md](file:///home/tanzim/.gemini/antigravity/brain/fafaee2f-1c46-4ee6-ab34-555e859f2ea3/ir_single_engine_plan.md)
-> - **Plan 2 — Post-v5 Future Roadmap (v2):** [future_ir_platform_plan.md](file:///home/tanzim/.gemini/antigravity/brain/fafaee2f-1c46-4ee6-ab34-555e859f2ea3/future_ir_platform_plan.md)
-> - **Peer-Audit-Verified Phase 1 Plan (v3):** [phase1_cutover_plan.md](file:///home/tanzim/.gemini/antigravity/brain/fafaee2f-1c46-4ee6-ab34-555e859f2ea3/phase1_cutover_plan.md)
-> - **Governing RFC (Phase 1 milestone freeze):** [058-unified-dispatch-compiled-route-tables.md](file:///home/tanzim/project/framework/nextrush/docs/RFC/framework-composition/058-unified-dispatch-compiled-route-tables.md)
-> - **Change Proposal & Phase 0 Archives:** [proposal.md](file:///home/tanzim/project/framework/nextrush/openspec/changes/ir-single-engine-phase1-cutover/proposal.md) | [2026-12-15-ir-single-engine-phase0-lockin](file:///home/tanzim/project/framework/nextrush/openspec/changes/archive/2026-12-15-ir-single-engine-phase0-lockin/design.md)
+> - **Repository Constitution:** [AGENTS.md](../../../AGENTS.md)
+> - **Plan 1 — Active Master Blueprint (v5):** `ir_single_engine_plan.md` (local session artifact)
+> - **Plan 2 — Post-v5 Future Roadmap (v2):** `future_ir_platform_plan.md` (local session artifact)
+> - **Peer-Audit-Verified Phase 1 Plan (v3):** `phase1_cutover_plan.md` (local session artifact)
+> - **Governing RFC (Phase 1 milestone freeze):** [058-unified-dispatch-compiled-route-tables.md](../../../docs/RFC/framework-composition/058-unified-dispatch-compiled-route-tables.md)
+> - **Change Proposal & Phase 0 Archives:** [proposal.md](./proposal.md) | [2026-12-15-ir-single-engine-phase0-lockin](../archive/2026-12-15-ir-single-engine-phase0-lockin/design.md)
 > - **Branch & Base:** `feat/phase1-single-engine-cutover` off `origin/main` (`7b0c838f`).
 
 ---
