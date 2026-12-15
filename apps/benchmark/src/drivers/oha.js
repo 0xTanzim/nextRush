@@ -104,7 +104,7 @@ export function buildOhaArgs({
   if (typeof threads === 'number' && threads > 0) {
     args.push('--worker-threads', String(Math.max(1, Math.min(threads, connections))));
   }
-  if (rate) args.push('-q', String(rate), '--latency-correction');
+  if (rate) args.push('-q', String(rate), '--latency-correction', '-w');
   for (const [k, v] of Object.entries(headers || {})) {
     args.push('-H', `${k}: ${v}`);
   }

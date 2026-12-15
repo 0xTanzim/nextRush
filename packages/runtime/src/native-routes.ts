@@ -75,6 +75,50 @@ function onNativeDeadline(state: NativeSettleState): void {
   }
 }
 
+function initNativeSettleState(
+  ctx: NativeContext,
+  outerPath: string | undefined,
+  options: NativeRouteTableOptions,
+  usesExecuteRoute: boolean,
+  timeoutMs: number
+): { promise: Promise<Response>; state: NativeSettleState } {
+  const promise = new Promise<Response>(captureSettleResolve);
+  const resolve = capturedResolve!;
+  const reject = capturedReject!;
+  capturedResolve = undefined;
+  capturedReject = undefined;
+
+  const state: NativeSettleState = {
+    done: false,
+    errorSettling: false,
+    deadlineId: 0,
+    ctx,
+    outerPath,
+    options,
+    usesExecuteRoute,
+    resolve,
+    reject,
+  };
+
+  if (timeoutMs > 0) {
+    state.deadlineId = nativeDeadlines.registerArg(timeoutMs, onNativeDeadline, state);
+  }
+
+  return { promise, state };
+}
+
+function settleNativeThrownError(
+  err: unknown,
+  ctx: NativeContext,
+  outerPath: string | undefined,
+  options: NativeRouteTableOptions,
+  timeoutMs: number
+): Promise<Response> {
+  const { promise, state } = initNativeSettleState(ctx, outerPath, options, false, timeoutMs);
+  settleErrorToNativeResponse(state, err);
+  return promise;
+}
+
 function settleErrorToNativeResponse(state: NativeSettleState, err: unknown): void {
   if (state.done || state.errorSettling) return;
   state.errorSettling = true;
@@ -163,8 +207,25 @@ function hasUnsafeNativeUrl(url: string): boolean {
     url.includes('\\') ||
     url.includes('\0') ||
     url.endsWith('/.') ||
-    url.includes('/.?')
+    url.includes('/.?') ||
+    url.includes('#')
   );
+}
+
+function hasUnsafeNativeParams(
+  rawParams: RouteParams,
+  paramNames: readonly string[]
+): boolean {
+  for (const name of paramNames) {
+    const v = rawParams[name];
+    if (typeof v !== 'string') continue;
+    const hashIdx = v.indexOf('#');
+    const seg = hashIdx === -1 ? v : v.slice(0, hashIdx);
+    if (seg === '.' || seg === '..' || seg.includes('\\') || seg.includes('\0')) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function stripMountPrefix(ctx: Context, prefix: string): string | undefined {
@@ -214,27 +275,13 @@ function settleNativeAsync(
   usesExecuteRoute: boolean,
   timeoutMs: number
 ): Promise<Response> {
-  const promise = new Promise<Response>(captureSettleResolve);
-  const resolve = capturedResolve!;
-  const reject = capturedReject!;
-  capturedResolve = undefined;
-  capturedReject = undefined;
-
-  const state: NativeSettleState = {
-    done: false,
-    errorSettling: false,
-    deadlineId: 0,
+  const { promise, state } = initNativeSettleState(
     ctx,
     outerPath,
     options,
     usesExecuteRoute,
-    resolve,
-    reject,
-  };
-
-  if (timeoutMs > 0) {
-    state.deadlineId = nativeDeadlines.registerArg(timeoutMs, onNativeDeadline, state);
-  }
+    timeoutMs
+  );
 
   Promise.resolve(pending as PromiseLike<unknown>).then(
     (val) => {
@@ -276,8 +323,10 @@ export function createNativeRouteHandler(
   options: NativeRouteTableOptions,
   compiled?: CompiledApp
 ): NativeRouteHandlerFn {
-  const slotExec = compiled?.slotsById?.[route.id]?.exec;
+  const slot = compiled?.slotsById?.[route.id];
+  const slotExec = slot?.directHandlerOnly === true ? undefined : slot?.exec;
   const hasParams = route.params.length > 0;
+  const paramNames = hasParams ? route.params.map((p) => p.name) : undefined;
   const mountPrefix = route.mountPrefix;
   const hasMount = slotExec === undefined && mountPrefix !== undefined && mountPrefix !== '/';
   const usesExecuteRoute =
@@ -286,14 +335,18 @@ export function createNativeRouteHandler(
   const timeoutMs = options.timeout ?? DEFAULT_TIMEOUT_MS;
 
   return (req: Request, server?: unknown): Response | Promise<Response> => {
+    const rawParams = hasParams ? (req as Request & { params?: RouteParams }).params : undefined;
+    if (rawParams !== undefined && paramNames !== undefined && hasUnsafeNativeParams(rawParams, paramNames)) {
+      return jsonErrorResponse(400, 'Bad Request');
+    }
+
     if (hasParams && fallbackFetch !== undefined && hasUnsafeNativeUrl(req.url)) {
       return fallbackFetch(req, server);
     }
 
     const ctx = options.makeContext(req, server) as NativeContext;
-    if (hasParams) {
-      const rawParams = (req as Request & { params?: RouteParams }).params;
-      if (rawParams !== undefined) ctx.params = rawParams;
+    if (rawParams !== undefined) {
+      ctx.params = rawParams;
     }
 
     let outerPath: string | undefined;
@@ -339,6 +392,9 @@ export function createNativeRouteHandler(
       if (outerPath !== undefined) (ctx as { path: string }).path = outerPath;
       return finalizeNativeResponse(ctx);
     } catch (err) {
+      if (timeoutMs > 0) {
+        return settleNativeThrownError(err, ctx, outerPath, options, timeoutMs);
+      }
       if (outerPath !== undefined) (ctx as { path: string }).path = outerPath;
       return options.onError(err, ctx);
     }

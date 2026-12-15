@@ -429,4 +429,154 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
     );
     expect(hangRes.status).toBe(504);
   });
+
+  it('bypasses slot.exec on directHandlerOnly slots while preserving non-direct slot.exec calls', async () => {
+    const directSyncRoute = makeMatrixRoute({
+      id: 2,
+      pattern: '/direct-sync',
+      handler: ((ctx: Context) => {
+        ctx.json({ directSync: true });
+      }) as never,
+    });
+    const directPlainRoute = makeMatrixRoute({
+      id: 3,
+      pattern: '/direct-plain',
+      handler: (() => ({ directPlain: 42 })) as never,
+    });
+    const directAsyncRoute = makeMatrixRoute({
+      id: 4,
+      pattern: '/direct-async',
+      handler: (async (ctx: Context) => {
+        await Promise.resolve();
+        ctx.json({ directAsync: true });
+      }) as never,
+    });
+    const directThrowRoute = makeMatrixRoute({
+      id: 5,
+      pattern: '/direct-throw',
+      handler: (() => {
+        throw new Error('direct-boom');
+      }) as never,
+    });
+    const wrappedRoute = makeMatrixRoute({
+      id: 6,
+      pattern: '/wrapped',
+    });
+
+    const skippedSlotExec = vi.fn(() => RESOLVED_PROMISE);
+    const wrappedSlotExec = vi.fn((ctx: Context) => {
+      ctx.json({ wrapped: true });
+      return RESOLVED_PROMISE;
+    });
+
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [
+          directSyncRoute,
+          directPlainRoute,
+          directAsyncRoute,
+          directThrowRoute,
+          wrappedRoute,
+        ],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        modelHash: 'direct-bypass-matrix',
+      },
+      matcher: null,
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      slotsById: [
+        undefined,
+        undefined,
+        { route: directSyncRoute, exec: skippedSlotExec, directHandlerOnly: true },
+        { route: directPlainRoute, exec: skippedSlotExec, directHandlerOnly: true },
+        { route: directAsyncRoute, exec: skippedSlotExec, directHandlerOnly: true },
+        { route: directThrowRoute, exec: skippedSlotExec, directHandlerOnly: true },
+        { route: wrappedRoute, exec: wrappedSlotExec },
+      ],
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+
+    const table = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      onError: async (err) => new Response(err instanceof Error ? err.message : String(err), { status: 500 }),
+    });
+
+    const syncRes = table!['/direct-sync']!['GET']!(new Request('http://localhost/direct-sync')) as Response;
+    expect(await syncRes.json()).toEqual({ directSync: true });
+
+    const plainRes = table!['/direct-plain']!['GET']!(new Request('http://localhost/direct-plain')) as Response;
+    expect(await plainRes.json()).toEqual({ directPlain: 42 });
+
+    const asyncRes = await table!['/direct-async']!['GET']!(new Request('http://localhost/direct-async'));
+    expect(await asyncRes.json()).toEqual({ directAsync: true });
+
+    const throwRes = await table!['/direct-throw']!['GET']!(new Request('http://localhost/direct-throw'));
+    expect(throwRes.status).toBe(500);
+    expect(await throwRes.text()).toBe('direct-boom');
+
+    expect(skippedSlotExec).not.toHaveBeenCalled();
+
+    const wrappedRes = table!['/wrapped']!['GET']!(new Request('http://localhost/wrapped')) as Response;
+    expect(await wrappedRes.json()).toEqual({ wrapped: true });
+    expect(wrappedSlotExec).toHaveBeenCalledTimes(1);
+  });
+
+  it('arms the native deadline on synchronous throws in directHandlerOnly routes when onError stalls', async () => {
+    const syncThrowRoute = makeMatrixRoute({
+      id: 2,
+      pattern: '/sync-throw-hang',
+      handler: (() => {
+        throw new Error('sync-boom');
+      }) as never,
+    });
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [syncThrowRoute],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        modelHash: 'sync-throw-deadline',
+      },
+      matcher: null,
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      slotsById: [
+        undefined,
+        undefined,
+        { route: syncThrowRoute, exec: () => RESOLVED_PROMISE, directHandlerOnly: true },
+      ],
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+
+    const table = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      onError: () => new Promise<Response>(() => {}),
+      timeout: 25,
+    });
+
+    const outcome = await Promise.race([
+      Promise.resolve(table!['/sync-throw-hang']!['GET']!(new Request('http://localhost/sync-throw-hang'))).then(
+        (res) => ({ kind: 'response' as const, status: res.status })
+      ),
+      new Promise<{ kind: 'timeout' }>((resolve) => {
+        setTimeout(() => resolve({ kind: 'timeout' }), 150);
+      }),
+    ]);
+
+    expect(outcome).toEqual({ kind: 'response', status: 504 });
+  });
 });

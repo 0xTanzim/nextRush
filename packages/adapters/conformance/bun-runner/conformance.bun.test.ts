@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { connect as netConnect } from 'node:net';
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
 import { createHandler, serve } from '@nextrush/adapter-bun';
@@ -461,6 +462,132 @@ describe('bun direct-stream pull-through', () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       expect(producerAborted).toBe(true);
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+describe('SEC-001 — Bun native parametric routes fail closed on dot-segment req.params', () => {
+  function rawTcpGet(port: number, target: string): Promise<{ status: number; body: string }> {
+    return new Promise((resolve, reject) => {
+      const socket = netConnect(port, '127.0.0.1', () => {
+        socket.write(`GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${String(port)}\r\nConnection: close\r\n\r\n`);
+      });
+      let raw = '';
+      socket.setEncoding('utf8');
+      socket.on('data', (chunk) => {
+        raw += chunk;
+      });
+      socket.on('end', () => {
+        const sep = raw.indexOf('\r\n\r\n');
+        const head = sep === -1 ? raw : raw.slice(0, sep);
+        resolve({
+          status: Number.parseInt(head.split(' ')[1] ?? '0', 10),
+          body: sep === -1 ? '' : raw.slice(sep + 4),
+        });
+      });
+      socket.on('error', reject);
+    });
+  }
+
+  test('rejects ., .., %2e, and %2e%2e in Bun native route params with 400 before middleware/handler while allowing valid 1..5 segments', async () => {
+    const app = createApp({ router: createRouter() });
+    let middlewareCalls = 0;
+    let handlerCalls = 0;
+
+    app.get(
+      '/files/:dir/:file',
+      (ctx, next) => {
+        middlewareCalls++;
+        if (!ctx.path.startsWith('/files/')) {
+          ctx.status = 403;
+          ctx.json({ forbidden: true });
+          return;
+        }
+        return next();
+      },
+      (ctx) => {
+        handlerCalls++;
+        ctx.json({ served: true, path: ctx.path, params: ctx.params });
+      }
+    );
+
+    app.get('/users/:id', (ctx) => {
+      handlerCalls++;
+      ctx.json({ id: ctx.params.id });
+    });
+
+    const mounted = createRouter();
+    mounted.get('/items/:id', (ctx) => {
+      handlerCalls++;
+      ctx.json({ mountedId: ctx.params.id });
+    });
+    app.route('/mounted', mounted);
+
+    app.get('/ranges/:span', (ctx) => {
+      ctx.json({ span: ctx.params.span });
+    });
+
+    const server = await serve(app, { port: 0 });
+    try {
+      const port = server.port;
+      for (const badTarget of [
+        '/files/%2e%2e/secret',
+        '/files/a/%2e%2e',
+        '/files/a/..',
+        '/files/./secret',
+        '/files/a/..#frag',
+        '/files/a/.#frag',
+        '/mounted/items/..#frag',
+        '/mounted/items/%2e%2e#frag',
+        '/users/%2e',
+        '/users/.',
+        '/users/..',
+        '/users/..#frag',
+        '/users/%2e%2e#frag',
+        '/users/.#frag',
+        '/users/%2e#frag',
+      ]) {
+        const res = await rawTcpGet(port, badTarget);
+        expect(res.status).toBe(400);
+      }
+
+      expect(middlewareCalls).toBe(0);
+      expect(handlerCalls).toBe(0);
+
+      const fragUser = await rawTcpGet(port, '/users/a#b');
+      expect(fragUser.status).toBe(200);
+      expect(JSON.parse(fragUser.body)).toEqual({ id: 'a' });
+
+      for (const safeFragTarget of [
+        '/users/alice#sec%2e1',
+        '/users/alice#a\\b',
+        '/users/alice#%00',
+      ]) {
+        const res = await rawTcpGet(port, safeFragTarget);
+        expect(res.status).toBe(200);
+        expect(JSON.parse(res.body)).toEqual({ id: 'alice' });
+      }
+
+      const doubleEncodedDot = await rawTcpGet(port, '/files/%252e/secret');
+      expect(doubleEncodedDot.status).toBe(200);
+      expect(JSON.parse(doubleEncodedDot.body).params).toEqual({
+        dir: '%2e',
+        file: 'secret',
+      });
+
+      const goodFile = await rawTcpGet(port, '/files/docs/readme');
+      expect(goodFile.status).toBe(200);
+      expect(JSON.parse(goodFile.body)).toEqual({
+        served: true,
+        path: '/files/docs/readme',
+        params: { dir: 'docs', file: 'readme' },
+      });
+
+      const goodRange = await rawTcpGet(port, '/ranges/1..5');
+      expect(goodRange.status).toBe(200);
+      expect(JSON.parse(goodRange.body)).toEqual({ span: '1..5' });
     } finally {
       await server.close();
     }

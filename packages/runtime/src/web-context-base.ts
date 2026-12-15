@@ -187,7 +187,7 @@ type WebContextCold = [
   bodySource?: BodySource,
   inHeaders?: IncomingHeaders,
   cachedIp?: string,
-  _reservedBodyLen?: number,
+  cachedUrl?: string,
   cookies?: CookieCapability,
   record?: OutgoingResponse,
   resStream?: ReadableStream<Uint8Array>,
@@ -202,7 +202,6 @@ type WebContextCold = [
   telStreamObs?: unknown,
   telCtx?: unknown,
   ingressMs?: number,
-  cachedUrl?: string,
 ];
 
 function rejectMapped<T>(err: Error, onReadError: (err: unknown) => never): Promise<T> {
@@ -457,9 +456,9 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
 
   /** Raw request target (`path` + query string), memoized per context. */
   get url(): string {
-    const cached = this._cold?.[18];
+    const cached = this._cold?.[3];
     if (cached !== undefined) return cached;
-    return (this._ensureCold()[18] = getTargetUrl(this._req.url));
+    return (this._ensureCold()[3] = getTargetUrl(this._req.url));
   }
 
   /** Parsed query bag, materialized from `this._req.url` on first read when `RES_HAS_QUERY` is set. */
@@ -759,13 +758,13 @@ export abstract class WebContextBase<TRawReq = Request, TRawRes = undefined> imp
     mask = -1,
     tpl?: unknown
   ): void {
-    const cold = this._ensureCold();
-    const rec = cold[5];
+    const existing = this._cold;
+    const rec = existing?.[5];
     if (rec !== undefined) {
       for (let i = 0; i < names.length; i++) rec.set(names[i]!, values[i]!);
       return;
     }
-    this._setFastBatch(cold, names, values, mask, tpl);
+    this._setFastBatch(existing ?? this._ensureCold(), names, values, mask, tpl);
   }
 
   protected _setFastBatch(

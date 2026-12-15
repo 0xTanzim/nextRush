@@ -13,8 +13,6 @@ import { bodyParser } from '@nextrush/body-parser';
 
 const app = createApp({ router: createRouter() });
 
-// The unparsed-content-type policy belongs to a parser instance, so the worker
-// builds one of each and routes each path to the policy it is asserting.
 const defaultParser = bodyParser();
 const rejectingParser = bodyParser({ onUnsupportedContentType: 'reject' });
 
@@ -22,10 +20,6 @@ app.use((ctx, next) =>
   ctx.path === '/reject-xml' ? rejectingParser(ctx, next) : defaultParser(ctx, next)
 );
 
-// Registered before the catch-all below, which answers every path it sees.
-// The mount is at a case-mismatching prefix on purpose: it is matched
-// case-insensitively, and the remainder handed to the mounted router must still
-// carry the request's casing for its parameter values to be correct.
 const router = createRouter();
 router.get('/Users/:name', (ctx) => {
   ctx.json({ name: ctx.params.name, path: ctx.path });
@@ -35,9 +29,6 @@ router.get('/Files/*', (ctx) => {
 });
 app.route('/API', router);
 
-// Declared on the application's OWN router, which only boot mounts. The handler
-// below is built on first request and `ready()` is never called, so reaching this
-// route is the proof that the entry point booted before it dispatched.
 app.get('/booted', (ctx) => {
   ctx.json({ booted: true });
 });
@@ -52,16 +43,10 @@ app.query('/query-search/:tenantId', acceptQuery(['application/json']), (ctx) =>
   });
 });
 
-// RFC-050: a handler's return value settles the response. Both routes return
-// WITHOUT writing through ctx, so an adapter that drops the value answers an
-// empty 200 instead.
 app.get('/returned-array', () => [{ id: 1 }, { id: 2 }]);
 app.get(
   '/returned-response',
   () =>
-    // Built with explicit headers: the runtime's own spelling of a convenience
-    // constructor differs (Bun appends `;charset=utf-8`), which is not what this
-    // route asserts.
     new Response(JSON.stringify({ id: 1 }), {
       status: 201,
       headers: { 'content-type': 'application/json', 'x-made': 'yes' },
@@ -70,13 +55,10 @@ app.get(
 
 app.use(async (ctx) => {
   if (ctx.path === '/bad-json' && ctx.method === 'POST') {
-    // Reaching here would mean the malformed body was accepted; the parser is
-    // expected to have answered 400 before the chain got this far.
     ctx.json({ parsed: ctx.body });
     return;
   }
   if (ctx.path === '/reject-xml' && ctx.method === 'POST') {
-    // Same as `/bad-json`: the rejecting policy is expected to have answered 415.
     ctx.json({ reached: true });
     return;
   }
@@ -85,13 +67,33 @@ app.use(async (ctx) => {
     return;
   }
   if (ctx.path === '/echo' && ctx.method === 'POST') {
-    // Body + JSON round-trip on the edge runtime.
     const raw = await ctx.bodySource.text();
     ctx.json({ echo: JSON.parse(raw) });
     return;
   }
   if (ctx.path === '/dup') {
     ctx.json({ value: ctx.get('x-dup'), upper: ctx.get('X-DUP') });
+    return;
+  }
+  if (ctx.path === '/headers-shape') {
+    const h = ctx.headers;
+    const dupLower = h['x-dup'];
+    const dupUpper = h['X-DUP'];
+    const setCookie = h['set-cookie'];
+    const spreadBefore = { ...h };
+    Object.freeze(h);
+    const frozen = Object.isFrozen(h);
+    const spreadAfter = { ...h };
+    ctx.json({
+      dupLower: dupLower ?? null,
+      dupUpperIsUndefined: dupUpper === undefined,
+      setCookie: setCookie ?? null,
+      setCookieIsArray: Array.isArray(setCookie),
+      frozen,
+      spreadBefore,
+      spreadAfter,
+      ownSymbolCount: Object.getOwnPropertySymbols(h).length,
+    });
     return;
   }
   if (ctx.path === '/q-echo') {
@@ -124,12 +126,10 @@ app.use(async (ctx) => {
     throw new Error('secret-leak-123');
   }
   if (ctx.path === '/unserializable') {
-    // A body JSON cannot represent: the response must be answered, not left empty.
     ctx.json({ id: 10n });
     return;
   }
   if (ctx.path === '/nothing-written') {
-    // An error status nothing wrote: the finalizer answers it.
     ctx.status = 503;
     return;
   }
@@ -144,9 +144,6 @@ app.use(async (ctx) => {
     ctx.path === '/returned-response' ||
     ctx.path.startsWith('/query-search/')
   ) {
-    // Handed off explicitly to the router boot mounted: `/booted` must be reached
-    // through it, and `/unrouted` must end as the framework 404 rather than as an
-    // empty 200. A bare `return` would end the chain here instead.
     await ctx.next();
     return;
   }

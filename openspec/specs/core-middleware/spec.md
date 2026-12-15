@@ -616,7 +616,7 @@ without a second write attempt.
 
 ### Requirement: Interleaved mount isolation and shared route ownership across compiled dispatch
 
-Compiled dispatch MUST evaluate global middleware and mounted sub-router segments in exact registration order using the same route-ownership calculation as standard boot guards. Routes belonging to a mount registered after an authentication or authorization middleware SHALL NEVER be dispatched by an earlier mount segment, and an explicitly empty mount MUST own zero routes rather than falling back to unrelated routes.
+Compiled dispatch MUST evaluate global middleware and mounted sub-router segments in registration order using the same route-ownership calculation as boot guards, never dispatching later-mount routes early or letting empty mounts absorb unrelated routes. Interleaved mount guards MUST restore context on unowned matches and fail closed with `400` on dot-segment traversals before intervening middleware runs.
 
 #### Scenario: Middleware registered between two mounts blocks unauthenticated access to the later mount while allowing the earlier mount
 - **GIVEN** an application that mounts a public router at `/public` (`GET /status` -> `200 { ok: true }`), then registers `app.use(requireAuth)` (rejecting missing `Authorization` header with `401`), and then mounts an admin router at `/admin` (`GET /secret` -> `200 { secret: 'classified' }`)
@@ -632,6 +632,16 @@ Compiled dispatch MUST evaluate global middleware and mounted sub-router segment
 - **GIVEN** an application with a pre-routing middleware that rewrites `ctx.path` from `/legacy/items` to `/v2/items`, followed by compiled routes `GET /v2/items` and `GET /legacy/items`
 - **WHEN** a client requests `GET /legacy/items` through compiled dispatch
 - **THEN** the pre-routing middleware executes before route matching and the request is dispatched to `GET /v2/items`, preserving rewrite semantics by construction without a dual-mode dispatch switch
+
+#### Scenario: Interleaved dynamic mount dispatches owned routes and leaves context pristine for unowned routes
+- **GIVEN** a case-insensitive compiled application with `/public` (`GET /items/:id`), followed by `app.use(inspectAndAuth)` recording `ctx.path`, `ctx.originalPath`, and `Object.keys(ctx.params)` before calling `next()`, followed by `/admin` (`GET /Users/:userId`)
+- **WHEN** an authenticated request arrives for `GET /ADMIN/Users/Alice` and another request arrives for `GET /public/items/42`
+- **THEN** `/public/items/42` dispatches with `ctx.params.id === '42'` and stripped `ctx.path === '/items/42'`; on `GET /ADMIN/Users/Alice`, the `/public` guard does not mutate `ctx.path` or `ctx.params`, `inspectAndAuth` observes the pristine unmutated path and empty params, and the `/admin` handler receives `ctx.params.userId === 'Alice'` and stripped `ctx.path === '/users/alice'`
+
+#### Scenario: Dot-segment traversal targeting an interleaved mount fails closed with `400` before intervening middleware executes
+- **GIVEN** a compiled application with `/public` (`GET /items/:id`), followed by `app.use(auditAndAuth)` incrementing an invocation counter, followed by `/admin` (`GET /secret`)
+- **WHEN** an attacker sends `GET /public/../admin/secret` or `GET /public/%2e%2e/admin/secret` on a raw-target runtime
+- **THEN** compiled dispatch rejects both requests immediately with `400 Bad Request` before `auditAndAuth` runs (`auditAndAuth` invocation count `=== 0`, `/admin/secret` invocation count `=== 0`)
 
 ### Requirement: Synchronous single-handler settlement with strict `next()` isolation and default-parameter arity safety
 
@@ -670,3 +680,12 @@ Compiled route slots SHALL resolve bodyless response rules from the route's fixe
 - **GIVEN** a compiled application artifact produced by `app.compile()`
 - **WHEN** a runtime adapter inspects the compiled artifact's dense slot table at boot
 - **THEN** each dense route identifier (`>= 2`) maps to an executable compiled slot carrying its route metadata and execution callback, while sentinel indices `0` and `1` remain unassigned
+
+### Requirement: Fallback structural matcher preserves `Accept-Query` discovery and router option parity
+
+When an application compiles routes from a router that does not supply its own compiled matcher, the fallback structural matcher SHALL preserve full `allowedMethods()` discovery parity with the primary router matcher, including emitting declared `Accept-Query` media types on `QUERY` routes alongside `Allow` methods (with `HEAD` synthesized once after `GET`) and rejecting dot-segment paths with an empty allowed-method set.
+
+#### Scenario: Fallback matcher emits `Accept-Query` and synthesized `HEAD` for `QUERY` and `GET` routes while failing closed on dot segments
+- **GIVEN** a compiled application using the fallback structural matcher with `GET /search`, `QUERY /search` declaring `acceptQuery: ['application/json', 'application/graphql']`, and `POST /orders/:id<int>`
+- **WHEN** allowed methods are queried for `/search`, `/orders/42`, `/orders/not-an-int`, and `/search/../admin`
+- **THEN** `/search` reports `allowed` containing `GET`, `HEAD`, and `QUERY` with `acceptQuery` equal to `['application/json', 'application/graphql']`; `/orders/42` reports `['POST']` with `acceptQuery` omitted; and both `/orders/not-an-int` and `/search/../admin` report empty `allowed: []` and `allowHeader: ''`

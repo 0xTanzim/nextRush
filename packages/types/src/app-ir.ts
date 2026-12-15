@@ -133,6 +133,7 @@ export interface AllowedMethodsResult {
 export interface CompiledSlot {
   readonly route: CompiledRouteIR;
   readonly exec: (ctx: Context) => Promise<void>;
+  readonly directHandlerOnly?: boolean;
 }
 
 export interface CompiledMatcher {
