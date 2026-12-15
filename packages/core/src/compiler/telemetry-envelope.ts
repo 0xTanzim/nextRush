@@ -43,6 +43,7 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
 
   claimOwnership(): void {
     this.owned = true;
+    this.detachDisconnect();
   }
 
   bindContext(ctx: Context): void {
@@ -50,13 +51,14 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
   }
 
   attachDisconnect(ctx: Context): void {
-    if (this.disconnectAttached) return;
+    if (this.disconnectAttached || this.owned || this.finalized) return;
     this.disconnectAttached = true;
     this.ctx = ctx;
     const rec = ctx as unknown as Partial<Record<symbol, unknown>>;
     const closeTarget = rec[RAW_CLOSE_TARGET_KEY] as CloseTarget | undefined;
     if (closeTarget !== undefined && typeof closeTarget.once === 'function') {
       this.onClose = (): void => {
+        if (this.owned || this.finalized) return;
         this.finalize(true, undefined, 499);
       };
       this.closeTarget = closeTarget;
@@ -68,6 +70,7 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
     if (signal !== undefined) {
       this.abortSignal = signal;
       this.onAbort = (): void => {
+        if (this.owned || this.finalized) return;
         this.finalize(true, undefined, 499);
       };
       signal.addEventListener('abort', this.onAbort, { once: true });

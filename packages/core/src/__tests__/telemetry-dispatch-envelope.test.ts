@@ -469,6 +469,60 @@ describe('telemetry envelope carrier lifecycle', () => {
     await app.close();
   });
 
+  it('does not emit a late 499 after claimOwnership when the owner settles via onRequestEnd', async () => {
+    const ends: Array<{ status: number; aborted: boolean }> = [];
+    const listeners = new Map<string, Set<() => void>>();
+    const closeTarget = {
+      once(event: 'close', fn: () => void) {
+        const set = listeners.get(event) ?? new Set();
+        set.add(fn);
+        listeners.set(event, set);
+      },
+      off(event: 'close', fn: () => void) {
+        listeners.get(event)?.delete(fn);
+      },
+      removeListener(event: 'close', fn: () => void) {
+        listeners.get(event)?.delete(fn);
+      },
+    };
+    let observer: TelemetryObserver | undefined;
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/stream-owned',
+        staticKey: '/stream-owned',
+        handler: (ctx) => {
+          const carrier = (
+            ctx as unknown as Record<
+              symbol,
+              { claimOwnership?: () => void; token?: unknown; observer?: TelemetryObserver }
+            >
+          )[TELEMETRY_CARRIER_KEY];
+          carrier?.claimOwnership?.();
+          observer?.onRequestEnd?.(carrier?.token, 200, 0, 12, false);
+          ctx.status = 200;
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    observer = {
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status, _req, _res, aborted) {
+        ends.push({ status, aborted: aborted === true });
+      },
+    };
+    app.setTelemetryObserver(observer);
+    await app.ready();
+    const ctx = createMockContext({ method: 'GET', path: '/stream-owned', url: '/stream-owned' });
+    (ctx as unknown as Record<symbol, unknown>)[RAW_CLOSE_TARGET_KEY] = closeTarget;
+    await app.compile().dispatch?.(ctx);
+    for (const fn of [...(listeners.get('close') ?? [])]) fn();
+    expect(ends).toEqual([{ status: 200, aborted: false }]);
+    expect(listeners.get('close')?.size ?? 0).toBe(0);
+    await app.close();
+  });
+
   it('attaches unsampled carriers on TELEMETRY_CARRIER_KEY without disconnect listeners and finalizes once', async () => {
     const ends: number[] = [];
     const STREAM_OBSERVER_KEY = Symbol.for('nr.streamObs');
