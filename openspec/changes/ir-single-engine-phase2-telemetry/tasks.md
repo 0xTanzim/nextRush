@@ -55,7 +55,7 @@
 
 ## 5. Full Workspace, All-Runtime Conformance & Local CodeQL Verification
 
-- [ ] 5.1 Execute the full monorepo quality, export, security-hygiene, bundle-size, hot-path, doc-link, doc-sync, changeset, and observability/class verification matrix:
+- [x] 5.1 Execute the full monorepo quality, export, security-hygiene, bundle-size, hot-path, doc-link, doc-sync, changeset, and observability/class verification matrix:
   - `pnpm build && pnpm verify && pnpm validate:package-exports && pnpm validate:hot-path-fences && pnpm validate:bundle-size && pnpm validate:security-hygiene && pnpm validate:doc-links && pnpm validate:changeset-baselines && bun scripts/sync-docs.ts --check && openspec validate --specs`
   - Focused suites: `@nextrush/types`, `@nextrush/core`, `@nextrush/telemetry`, `@nextrush/otel`, `@nextrush/class`, `@nextrush/stream`, `@nextrush/errors`, `@nextrush/logger`, `@nextrush/router`, `@nextrush/runtime`, `@nextrush/adapter-node`, `@nextrush/adapter-nextjs`, `@nextrush/adapter-serverless`.
   - **Completion evidence:** Every command exits `0` with exact pass/fail/skip counts and net LOC / bundle deltas recorded.
