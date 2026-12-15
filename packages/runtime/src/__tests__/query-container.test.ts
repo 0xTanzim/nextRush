@@ -8,8 +8,9 @@ describe('query container — Object.prototype is unreachable', () => {
     while (proto !== null) {
       expect(proto).not.toBe(Object.prototype);
       proto = Object.getPrototypeOf(proto as object);
-      expect(++hops).toBeLessThan(10);
+      hops++;
     }
+    expect(hops).toBe(1);
   });
 
   it('exposes no inherited members', () => {
@@ -71,7 +72,7 @@ describe('query decode fast path (F-4) is behaviour-preserving', () => {
   });
 
   it('falls back to the raw string on malformed encoding rather than throwing', () => {
-    expect(() => parseQueryString('q=%E0%A4%A')).not.toThrow();
+    expect(parseQueryString('q=%E0%A4%A')).toEqual({ q: '%E0%A4%A' });
     expect(parseQueryString('q=%')).toEqual({ q: '%' });
   });
 

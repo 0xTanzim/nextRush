@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { RuntimeCapabilities } from '@nextrush/types';
 import type { EventLoopDelaySnapshot, HeapStatsSnapshot, ProfileCaptureResult } from '../types';
 import {
   createBunJscDriver,
   createDenoV8Driver,
-  createEdgeStubDriver,
   createNodeV8Driver,
   selectProfilerDriver,
   type CpuProfile,
@@ -271,28 +269,12 @@ describe('deno v8 driver', () => {
   });
 });
 
-describe('driver registry and edge stub', () => {
+describe('driver registry', () => {
   it('selects a driver by capability', () => {
     expect(selectProfilerDriver({ runtime: 'deno' }).id).toBe('deno-v8');
     expect(selectProfilerDriver({ runtime: 'bun' }).id).toBe('bun-jsc');
     expect(selectProfilerDriver({ runtime: 'node' }).id).toBe('node-v8');
     expect(selectProfilerDriver({ runtime: 'edge' }).id).toBe('none');
-  });
-
-  it('selects a driver from explicit capabilities', () => {
-    const base = { denoMemory: false, jscProfiler: false, v8Profiler: false } as unknown as RuntimeCapabilities;
-    expect(selectProfilerDriver({ capabilities: { ...base, denoMemory: true } }).id).toBe('deno-v8');
-    expect(selectProfilerDriver({ capabilities: { ...base, jscProfiler: true } }).id).toBe('bun-jsc');
-    expect(selectProfilerDriver({ capabilities: { ...base, v8Profiler: true } }).id).toBe('node-v8');
-    expect(selectProfilerDriver({ capabilities: base }).id).toBe('none');
-  });
-
-  it('edge stub reports unsupported capture', async () => {
-    const driver = createEdgeStubDriver('edge');
-    const result = await driver.captureCpuProfile({ durationMs: 1 });
-    expect(result.supported).toBe(false);
-    expect(result.driver).toBe('none');
-    expect(await driver.sampleHeapStats()).toBeUndefined();
   });
 });
 

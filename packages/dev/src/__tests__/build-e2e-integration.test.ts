@@ -72,8 +72,9 @@ describe('nextrush build — real built CLI against dev-cli-fixture', () => {
       expect(existsSync(OUTPUT_JS_MAP)).toBe(true);
       const mapContent = readFileSync(OUTPUT_JS_MAP, 'utf8');
       expect(mapContent.length).toBeGreaterThan(0);
-      const parseMap = (): unknown => JSON.parse(mapContent);
-      expect(parseMap).not.toThrow();
+      const parsedMap = JSON.parse(mapContent) as { version?: unknown; sources?: unknown };
+      expect(parsedMap.version).toBe(3);
+      expect(Array.isArray(parsedMap.sources)).toBe(true);
     },
     BUILD_TIMEOUT_MS
   );

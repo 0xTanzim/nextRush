@@ -1,5 +1,5 @@
 import type { IncomingHeaders, ProxyTrust } from '@nextrush/types';
-import { createNullProtoBag } from './null-proto';
+import { createNullProtoBag, NULL_PROTO } from './null-proto';
 import {
   isTrustedPeer,
   parseIpv4Int,
@@ -16,74 +16,101 @@ const PROXY_HEADERS_SYM = Symbol('nr.proxyHeaders');
 const PROXY_MAT_SYM = Symbol('nr.proxyMat');
 
 interface LazyHeadersTarget {
-  [PROXY_HEADERS_SYM]: Headers & { toJSON: () => Record<string, string | string[]> };
-  [PROXY_MAT_SYM]: Record<string, string | string[]> | undefined;
+  [PROXY_HEADERS_SYM]?: Headers & { toJSON: () => Record<string, string | string[]> };
+  [PROXY_MAT_SYM]?: Record<string, string | string[]>;
 }
+
+function LazyHeadersTargetCtor(
+  this: LazyHeadersTarget,
+  headers: Headers & { toJSON: () => Record<string, string | string[]> }
+): void {
+  this[PROXY_HEADERS_SYM] = headers;
+  this[PROXY_MAT_SYM] = undefined;
+}
+LazyHeadersTargetCtor.prototype = NULL_PROTO;
+
+const createLazyHeadersTarget = LazyHeadersTargetCtor as unknown as new (
+  headers: Headers & { toJSON: () => Record<string, string | string[]> }
+) => LazyHeadersTarget;
 
 function ensureMaterialized(target: LazyHeadersTarget): Record<string, string | string[]> {
-  let materialized = target[PROXY_MAT_SYM];
-  if (materialized === undefined) {
-    materialized = target[PROXY_HEADERS_SYM].toJSON();
-    Object.setPrototypeOf(materialized, null);
-    const setCookie = materialized['set-cookie'];
-    if (Array.isArray(setCookie) && setCookie.length === 1) {
-      const firstCookie = setCookie[0];
-      if (firstCookie !== undefined) materialized['set-cookie'] = firstCookie;
-    }
-    for (const key of Object.keys(materialized)) {
-      (target as unknown as Record<string, string | string[]>)[key] = materialized[key]!;
-    }
-    target[PROXY_MAT_SYM] = target as unknown as Record<string, string | string[]>;
-    return target as unknown as Record<string, string | string[]>;
+  const materialized = target[PROXY_MAT_SYM];
+  if (materialized !== undefined) return materialized;
+  const h = target[PROXY_HEADERS_SYM];
+  if (h === undefined) return target as unknown as Record<string, string | string[]>;
+  const record = h.toJSON();
+  const setCookie = record['set-cookie'];
+  if (Array.isArray(setCookie) && setCookie.length === 1) {
+    const firstCookie = setCookie[0];
+    if (firstCookie !== undefined) record['set-cookie'] = firstCookie;
   }
-  return materialized;
+  for (const key of Object.keys(record)) {
+    (target as unknown as Record<string, string | string[]>)[key] = record[key]!;
+  }
+  target[PROXY_MAT_SYM] = target as unknown as Record<string, string | string[]>;
+  return target as unknown as Record<string, string | string[]>;
 }
 
+const isInternalProxySym = (prop: PropertyKey): boolean =>
+  prop === PROXY_HEADERS_SYM || prop === PROXY_MAT_SYM;
+
 const HEADERS_PROXY_HANDLER: ProxyHandler<LazyHeadersTarget> = {
-  get(target, prop) {
-    if (typeof prop !== 'string') return undefined;
+  get(target, prop, receiver) {
+    if (isInternalProxySym(prop)) return undefined;
     const materialized = target[PROXY_MAT_SYM];
-    if (materialized !== undefined) return materialized[prop];
+    if (materialized !== undefined) return Reflect.get(materialized, prop, receiver) as unknown;
+    if (typeof prop !== 'string') return Reflect.get(target, prop, receiver) as unknown;
+    const h = target[PROXY_HEADERS_SYM];
+    if (h === undefined) return Reflect.get(target, prop, receiver) as unknown;
     const lower = prop.toLowerCase();
     if (lower !== prop) return undefined;
     if (lower === 'set-cookie') {
-      const cookies = target[PROXY_HEADERS_SYM].getSetCookie();
+      const cookies = h.getSetCookie();
       return cookies.length === 0 ? undefined : cookies.length === 1 ? cookies[0] : cookies;
     }
     try {
-      return target[PROXY_HEADERS_SYM].get(lower) ?? undefined;
+      return h.get(lower) ?? undefined;
     } catch {
       return undefined;
     }
   },
   has(target, prop) {
-    if (typeof prop !== 'string') return false;
+    if (isInternalProxySym(prop)) return false;
     const materialized = target[PROXY_MAT_SYM];
     if (materialized !== undefined) return prop in materialized;
+    if (typeof prop !== 'string') return prop in target;
+    const h = target[PROXY_HEADERS_SYM];
+    if (h === undefined) return prop in target;
     if (prop !== prop.toLowerCase()) return false;
     try {
-      return target[PROXY_HEADERS_SYM].has(prop);
+      return h.has(prop);
     } catch {
       return false;
     }
   },
-  set(target, prop, value) {
-    return Reflect.set(ensureMaterialized(target), prop, value);
+  set(target, prop, value, receiver) {
+    if (isInternalProxySym(prop)) return false;
+    return Reflect.set(ensureMaterialized(target), prop, value, receiver);
   },
   deleteProperty(target, prop) {
+    if (isInternalProxySym(prop)) return false;
     return Reflect.deleteProperty(ensureMaterialized(target), prop);
   },
   ownKeys(target) {
-    return Reflect.ownKeys(ensureMaterialized(target));
+    return Reflect.ownKeys(ensureMaterialized(target)).filter((k) => !isInternalProxySym(k));
   },
   getOwnPropertyDescriptor(target, prop) {
-    return Object.getOwnPropertyDescriptor(ensureMaterialized(target), prop);
+    if (isInternalProxySym(prop)) return undefined;
+    return Reflect.getOwnPropertyDescriptor(ensureMaterialized(target), prop);
   },
   preventExtensions(target) {
     ensureMaterialized(target);
+    Reflect.deleteProperty(target, PROXY_HEADERS_SYM);
+    Reflect.deleteProperty(target, PROXY_MAT_SYM);
     return Reflect.preventExtensions(target);
   },
   defineProperty(target, prop, descriptor) {
+    if (isInternalProxySym(prop)) return false;
     return Reflect.defineProperty(ensureMaterialized(target), prop, descriptor);
   },
 };
@@ -91,17 +118,12 @@ const HEADERS_PROXY_HANDLER: ProxyHandler<LazyHeadersTarget> = {
 export function headersToRecord(headers: Headers): IncomingHeaders {
   const getJson = (headers as BunHeadersWithJson).toJSON;
   if (typeof getJson === 'function') {
-    const target = createNullProtoBag() as unknown as LazyHeadersTarget;
-    Object.defineProperties(target, {
-      [PROXY_HEADERS_SYM]: {
-        value: headers as Headers & { toJSON: () => Record<string, string | string[]> },
-        writable: true,
-        configurable: true,
-        enumerable: false,
-      },
-      [PROXY_MAT_SYM]: { value: undefined, writable: true, configurable: true, enumerable: false },
-    });
-    return new Proxy(target, HEADERS_PROXY_HANDLER) as unknown as IncomingHeaders;
+    return new Proxy(
+      new createLazyHeadersTarget(
+        headers as Headers & { toJSON: () => Record<string, string | string[]> }
+      ),
+      HEADERS_PROXY_HANDLER
+    ) as unknown as IncomingHeaders;
   }
 
   const record = createNullProtoBag();

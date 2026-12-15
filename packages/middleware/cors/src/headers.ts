@@ -112,25 +112,6 @@ export function setVaryHeaders(ctx: Context, headers: string[]): void {
   }
 }
 
-/**
- * Intersect the client's requested preflight headers against an allowlist
- * (SEC-10), preserving the allowlist's casing and order rather than the
- * request's. `Authorization` is included only when the caller has already
- * decided credentials are enabled — this function only performs the
- * intersection, it does not know about `credentials`.
- *
- * @param requestedHeaders - Raw `Access-Control-Request-Headers` value.
- * @param allowlist - The configured or default allowed header set.
- * @returns A comma-joined allowed-headers string, or `undefined` when the
- *   intersection is empty (the header must then be omitted entirely, not
- *   sent as an empty value).
- *
- * @example
- * ```typescript
- * intersectRequestedHeaders('Content-Type, X-Anything', ['Content-Type', 'Accept'])
- * // 'Content-Type'
- * ```
- */
 export function appendPreflightVary(ctx: Context): void {
   const carrier = ctx as VaryCarrier;
   if (carrier[VARY_SLOT] === 'Origin') {
@@ -153,6 +134,25 @@ function sameAsciiLowerRange(src: string, start: number, end: number, lowerTarge
   return true;
 }
 
+/**
+ * Intersect the client's requested preflight headers against an allowlist
+ * (SEC-10), preserving the allowlist's casing and order rather than the
+ * request's. `Authorization` is included only when the caller has already
+ * decided credentials are enabled — this function only performs the
+ * intersection, it does not know about `credentials`.
+ *
+ * @param requestedHeaders - Raw `Access-Control-Request-Headers` value.
+ * @param allowlist - The configured or default allowed header set.
+ * @returns A comma-joined allowed-headers string, or `undefined` when the
+ *   intersection is empty (the header must then be omitted entirely, not
+ *   sent as an empty value).
+ *
+ * @example
+ * ```typescript
+ * intersectRequestedHeaders('Content-Type, X-Anything', ['Content-Type', 'Accept'])
+ * // 'Content-Type'
+ * ```
+ */
 export function intersectRequestedHeaders(
   requestedHeaders: string | undefined,
   allowlist: readonly string[],

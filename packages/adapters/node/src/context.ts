@@ -72,7 +72,7 @@ const NODE_STREAMS = (): WebStreamRunners | Promise<WebStreamRunners> =>
 const STREAM_SINK_KEY = Symbol.for('nr.streamSink');
 const RAW_ABORTED_KEY = Symbol.for('nr.rawAborted');
 const RAW_SIGNAL_KEY = Symbol.for('nr.rawSignal');
-const RAW_CLOSE_TARGET_KEY = Symbol.for('nr.rawCloseTarget');
+export const RAW_CLOSE_TARGET_KEY = Symbol.for('nr.rawCloseTarget');
 const TRY_SKIP_UNCOMPRESSED = Symbol.for('nr.skipZ');
 const TELEMETRY_CARRIER_KEY = Symbol.for('nr.telemetryCarrier');
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
@@ -229,6 +229,7 @@ const NODE_RES_KIND_HTML = 3 << 5;
 const NODE_RES_KIND_MASK = 3 << 5;
 const NODE_RES_BODY_CONSUMED = 1 << 9;
 const NODE_RES_FLUSHING = 1 << 10;
+const NODE_RES_SETTLE_DONE = 1 << 11;
 const NODE_RES_HAS_TELEMETRY = 1 << 14;
 
 const JSON_CONTENT_TYPE = 'application/json';
@@ -265,10 +266,6 @@ function isSpecialHeader(field: string): boolean {
     );
   }
   return f0 === 0x73 && field.length === 10 && sameAsciiLower(field, 'set-cookie');
-}
-
-function toNodeError(err: unknown): Error {
-  return coerceError(err);
 }
 
 function utf8ByteLength(str: string): number {
@@ -327,6 +324,8 @@ export class NodeContext implements AdapterContext {
   declare private _telStreamObs: unknown;
   declare private _telCtx: unknown;
   declare private _ingressMs: number;
+  /** @internal */
+  declare _settleDeadlineId: number;
 
   constructor(req: IncomingMessage, res: ServerResponse, options?: NodeContextOptions) {
     const method = normalizeMethod(req.method);
@@ -366,6 +365,7 @@ export class NodeContext implements AdapterContext {
     this._telStreamObs = undefined;
     this._telCtx = undefined;
     this._ingressMs = -1;
+    this._settleDeadlineId = 0;
 
     const proxy = options?.proxy;
     if (proxy !== undefined && proxy !== false) {
@@ -1036,7 +1036,7 @@ export class NodeContext implements AdapterContext {
 
   private writeStreamError(res: ServerResponse, err: unknown, withJson = true): void {
     if (res.headersSent) {
-      res.destroy(toNodeError(err));
+      res.destroy(coerceError(err));
       return;
     }
     res.statusCode = 500;
@@ -1057,7 +1057,7 @@ export class NodeContext implements AdapterContext {
     return pumpWebStreamToRes(res, reader).catch((err: unknown) => {
       if (err instanceof Error && err.name === 'StreamAbortedError') return;
       this.writeStreamError(res, err, withJson);
-      if (rethrow) throw toNodeError(err);
+      if (rethrow) throw coerceError(err);
     });
   }
 
@@ -1072,6 +1072,20 @@ export class NodeContext implements AdapterContext {
   /** @internal */
   get [RAW_ABORTED_KEY](): boolean {
     return this.isAbortedWithoutAlloc();
+  }
+
+  /** @internal */
+  get _resSettleDone(): boolean {
+    return (this._resFlags & NODE_RES_SETTLE_DONE) !== 0;
+  }
+
+  /** @internal */
+  _claimNodeSettle(): number {
+    if ((this._resFlags & NODE_RES_SETTLE_DONE) !== 0) return -1;
+    this._resFlags |= NODE_RES_SETTLE_DONE;
+    const id = this._settleDeadlineId;
+    this._settleDeadlineId = 0;
+    return id;
   }
 
   /** @internal */

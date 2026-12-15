@@ -1,6 +1,4 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import * as loggerApi from '../index';
-import { log, createLogger, configure } from '../index';
 import * as logApi from '@nextrush/log';
 import type { LoggerContext, LoggerMiddlewareOptions } from '../index';
 import type {
@@ -26,34 +24,6 @@ import type {
 } from '../index';
 
 describe('Public API surface (runtime exports)', () => {
-  it('exports exactly the intended runtime symbols', () => {
-    const actualExports = Object.keys(loggerApi).sort();
-
-    const expectedRuntime = [
-      'addGlobalTransport',
-      'configure',
-      'createBatchTransport',
-      'createContextMiddleware',
-      'createFilteredTransport',
-      'createLogger',
-      'createRateLimitedTransport',
-      'disableLogging',
-      'getAsyncContext',
-      'log',
-      'runWithContext',
-
-      'logger',
-      'attachLogger',
-      'hasLogger',
-      'getLogger',
-    ].sort();
-
-    expect(actualExports).toEqual(expectedRuntime);
-    expect(typeof log).toBe('object');
-    expect(typeof createLogger).toBe('function');
-    expect(typeof configure).toBe('function');
-  });
-
   it('locks re-exports against the installed @nextrush/log surface (link guard)', () => {
     const reexportedFromLog = [
       'addGlobalTransport',

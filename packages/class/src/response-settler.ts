@@ -4,8 +4,8 @@ import type { RedirectMetadata, RouteContext } from './types.js';
 
 const HAS_WEB_RESPONSE = typeof Response !== 'undefined';
 
-export type SettleFn = (ctx: RouteContext, result: unknown) => unknown;
-export type DisposeFn = (slots: unknown[]) => void | Promise<void>;
+type SettleFn = (ctx: RouteContext, result: unknown) => unknown;
+type DisposeFn = (slots: unknown[]) => void | Promise<void>;
 export type ErrorHandlerFn = (
   error: unknown,
   ctx: RouteContext,
@@ -32,7 +32,7 @@ export function settlePlain(ctx: RouteContext, result: unknown): unknown {
   return settleHandlerReturn(ctx as unknown as Context, result);
 }
 
-export function settleStatus(ctx: RouteContext, result: unknown, statusCode: number): unknown {
+function settleStatus(ctx: RouteContext, result: unknown, statusCode: number): unknown {
   if (ctx.responded) return result;
   if (typeof result === 'object' && result !== null) {
     const ctor = (result as { constructor?: unknown }).constructor;
@@ -49,14 +49,14 @@ export function settleStatus(ctx: RouteContext, result: unknown, statusCode: num
   return settleHandlerReturn(ctx as unknown as Context, result);
 }
 
-export function settleAsyncPlain(
+function settleAsyncPlain(
   promise: PromiseLike<unknown>,
   ctx: RouteContext,
 ): PromiseLike<unknown> {
   return promise.then((resolved) => settlePlain(ctx, resolved));
 }
 
-export function settleAsyncStatus(
+function settleAsyncStatus(
   promise: PromiseLike<unknown>,
   ctx: RouteContext,
   statusCode: number,

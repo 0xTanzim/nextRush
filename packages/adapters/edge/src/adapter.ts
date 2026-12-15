@@ -23,17 +23,39 @@ const REUSABLE_EDGE_EXTRAS: { executionContext?: EdgeExecutionContext; env?: unk
   env: undefined,
 };
 
+type EdgeRun = (request: Request, extras: EdgeExtras) => Response | Promise<Response>;
+
+function createEdgeRunnerResolver(appSource: AppSource<Application>, options: FetchHandlerOptions) {
+  const syncApp = resolveAppSourceSync(appSource);
+  let cachedRun: EdgeRun | undefined =
+    syncApp !== undefined ? createEdgeRunner(syncApp, options) : undefined;
+  const getApp = syncApp === undefined ? memoizeAppSource(appSource) : undefined;
+  let runnerPromise: Promise<EdgeRun> | undefined;
+  return {
+    syncRun: (): EdgeRun | undefined => cachedRun,
+    runAsync: (request: Request, extras: EdgeExtras): Promise<Response> => {
+      runnerPromise ??= (getApp ?? memoizeAppSource(appSource))()
+        .then((app) => {
+          cachedRun = createEdgeRunner(app, options);
+          return cachedRun;
+        })
+        .catch((err: unknown) => {
+          runnerPromise = undefined;
+          throw err;
+        });
+      return runnerPromise.then((run) => run(request, extras));
+    },
+  };
+}
+
 export function createFetchHandler(
   appSource: AppSource<Application>,
   options: FetchHandlerOptions = {}
 ): FetchHandler {
-  const syncApp = resolveAppSourceSync(appSource);
-  let cachedRun: ((request: Request, extras: EdgeExtras) => Response | Promise<Response>) | undefined =
-    syncApp !== undefined ? createEdgeRunner(syncApp, options) : undefined;
-  const getApp = syncApp === undefined ? memoizeAppSource(appSource) : undefined;
-  let runnerPromise: Promise<((request: Request, extras: EdgeExtras) => Response | Promise<Response>)> | undefined;
+  const resolver = createEdgeRunnerResolver(appSource, options);
 
   return (request: Request, executionContext?: EdgeExecutionContext): Response | Promise<Response> => {
+    const cachedRun = resolver.syncRun();
     if (cachedRun !== undefined) {
       if (executionContext === undefined) {
         return cachedRun(request, EMPTY_EDGE_EXTRAS);
@@ -46,16 +68,7 @@ export function createFetchHandler(
       }
     }
     const extras = executionContext !== undefined ? { executionContext } : EMPTY_EDGE_EXTRAS;
-    runnerPromise ??= (getApp ?? memoizeAppSource(appSource))()
-      .then((app) => {
-        cachedRun = createEdgeRunner(app, options);
-        return cachedRun;
-      })
-      .catch((err: unknown) => {
-        runnerPromise = undefined;
-        throw err;
-      });
-    return runnerPromise.then((run) => run(request, extras));
+    return resolver.runAsync(request, extras);
   };
 }
 
@@ -167,14 +180,11 @@ export function createCloudflareHandler<Env = Record<string, unknown>>(
   appSource: AppSource<Application>,
   options: FetchHandlerOptions = {}
 ): { fetch: CloudflareFetchHandler<Env> } {
-  const syncApp = resolveAppSourceSync(appSource);
-  let cachedRun: ((request: Request, extras: EdgeExtras) => Response | Promise<Response>) | undefined =
-    syncApp !== undefined ? createEdgeRunner(syncApp, options) : undefined;
-  const getApp = syncApp === undefined ? memoizeAppSource(appSource) : undefined;
-  let runnerPromise: Promise<((request: Request, extras: EdgeExtras) => Response | Promise<Response>)> | undefined;
+  const resolver = createEdgeRunnerResolver(appSource, options);
 
   return {
     fetch: (request: Request, env: Env, ctx: EdgeExecutionContext): Response | Promise<Response> => {
+      const cachedRun = resolver.syncRun();
       if (cachedRun !== undefined) {
         REUSABLE_EDGE_EXTRAS.executionContext = ctx;
         REUSABLE_EDGE_EXTRAS.env = env;
@@ -186,16 +196,7 @@ export function createCloudflareHandler<Env = Record<string, unknown>>(
         }
       }
       const extras: EdgeExtras = { executionContext: ctx, env };
-      runnerPromise ??= (getApp ?? memoizeAppSource(appSource))()
-        .then((app) => {
-          cachedRun = createEdgeRunner(app, options);
-          return cachedRun;
-        })
-        .catch((err: unknown) => {
-          runnerPromise = undefined;
-          throw err;
-        });
-      return runnerPromise.then((run) => run(request, extras));
+      return resolver.runAsync(request, extras);
     },
   };
 }

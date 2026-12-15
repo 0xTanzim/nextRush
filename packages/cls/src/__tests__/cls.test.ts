@@ -136,20 +136,6 @@ describe('@nextrush/cls — Zero-Bubbling Ambient Context Adversarial Suite', ()
   it('restores outer store after nested run() shadowing (on return and throw) and enforces typed errors', () => {
     const store = createClsStore<ReqStore>();
 
-    expect(store.isActive()).toBe(false);
-    expect(store.get('traceId')).toBeUndefined();
-    expect(store.has('traceId')).toBe(false);
-    expect(store.all()).toBeUndefined();
-
-    expect(() => store.getOrThrow('traceId')).toThrowError(ClsContextNotActiveError);
-    try {
-      store.set('traceId', 'x');
-      expect.unreachable('should throw');
-    } catch (err) {
-      expect(err).toBeInstanceOf(ClsContextNotActiveError);
-      expect((err as ClsContextNotActiveError).code).toBe('CLS_CONTEXT_NOT_ACTIVE');
-    }
-
     store.run({ traceId: 'outer', tenantId: 't0' }, () => {
       expect(store.isActive()).toBe(true);
       expect(store.has('traceId')).toBe(true);

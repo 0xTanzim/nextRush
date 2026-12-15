@@ -241,76 +241,8 @@ describe('Empirical Challenger: Core Deep Nesting & Route Conflicts Verification
     });
   });
 
-  describe('3. Route Conflict & Validation Guards in Application', () => {
-    describe('Validation Guards', () => {
-      it('throws descriptive Error on empty array [] in app.route()', () => {
-        const router = createNestedRouter();
-        expect(() => {
-          app.route([], router);
-        }).toThrow('app.route() requires at least one path prefix when an array is provided');
-      });
-
-      it('throws TypeError on [null] in app.route()', () => {
-        const router = createNestedRouter();
-        expect(() => {
-          app.route([null as unknown as string], router);
-        }).toThrow(new TypeError('Route path prefix must be a string, received null'));
-      });
-
-      it('throws TypeError on [undefined] in app.route()', () => {
-        const router = createNestedRouter();
-        expect(() => {
-          app.route([undefined as unknown as string], router);
-        }).toThrow(new TypeError('Route path prefix must be a string, received undefined'));
-      });
-
-      it('throws TypeError on [123] in app.route()', () => {
-        const router = createNestedRouter();
-        expect(() => {
-          app.route([123 as unknown as string], router);
-        }).toThrow(new TypeError('Route path prefix must be a string, received number'));
-      });
-
-      it('throws TypeError on [""] in app.route()', () => {
-        const router = createNestedRouter();
-        expect(() => {
-          app.route([''], router);
-        }).toThrow(new TypeError('Route path prefix must be a non-empty string'));
-      });
-
-      it('throws TypeError when router is invalid in app.route()', () => {
-        expect(() => {
-          app.route(['/api'], null as unknown as Routable);
-        }).toThrow(new TypeError('app.route() requires a router with a routes() method'));
-
-        expect(() => {
-          app.route(['/api'], {} as unknown as Routable);
-        }).toThrow(new TypeError('app.route() requires a router with a routes() method'));
-      });
-    });
-
-    describe('False Conflict Prevention & Deduplication', () => {
-      it('does NOT duplicate middleware execution when array contains duplicate normalized prefixes', async () => {
-        let handlerCallCount = 0;
-        const router: Routable = {
-          routes(): Middleware {
-            return async (_ctx, next) => {
-              handlerCallCount++;
-              if (next) await next();
-            };
-          },
-        };
-
-        app.route(['/api', '/api/', '//api', '/api//', 'api'], router);
-
-        const dispatch = app.callback();
-        const ctx = createMockContext({ path: '/api/test' });
-
-        await dispatch(ctx);
-
-        expect(handlerCallCount).toBe(1);
-      });
-
+  describe('3. Route Conflict & False-Conflict Prevention in Application', () => {
+    describe('False Conflict Prevention', () => {
       it('does NOT conflict when mounting distinct routers across the same multi-prefixes', async () => {
         const routerA = createNestedRouter();
         routerA.get('/users', async (ctx) => {

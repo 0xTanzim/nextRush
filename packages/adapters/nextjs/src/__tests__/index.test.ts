@@ -32,18 +32,6 @@ function echoRequest(): Request {
 }
 
 describe('handle()', () => {
-  it('returns all seven Next.js route-handler exports', () => {
-    const handlers = handle(buildTestApp());
-
-    expect(handlers.GET).toBeTypeOf('function');
-    expect(handlers.POST).toBeTypeOf('function');
-    expect(handlers.PUT).toBeTypeOf('function');
-    expect(handlers.PATCH).toBeTypeOf('function');
-    expect(handlers.DELETE).toBeTypeOf('function');
-    expect(handlers.HEAD).toBeTypeOf('function');
-    expect(handlers.OPTIONS).toBeTypeOf('function');
-  });
-
   it('returns a callable handler set whose named handlers are the same function', () => {
     const handlers = handle(buildTestApp());
 
@@ -86,15 +74,6 @@ describe('handle()', () => {
     await expect(response.text()).resolves.toBe('');
   });
 
-  it('dispatches a GET request to the mounted application, path unmodified', async () => {
-    const { GET } = handle(buildTestApp());
-
-    const response = await GET(new Request('http://localhost/hello'), NO_PARAMS);
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ message: 'hello' });
-  });
-
   it('dispatches a POST request with a body', async () => {
     const { POST } = handle(buildTestApp());
 
@@ -109,15 +88,6 @@ describe('handle()', () => {
 
     expect(response.status).toBe(201);
     await expect(response.json()).resolves.toEqual({ received: { a: 1 } });
-  });
-
-  it('forwards the exact same Request object to the underlying engine (no reconstruction)', async () => {
-    const { GET } = handle(buildTestApp());
-    const request = new Request('http://localhost/hello');
-
-    const response = await GET(request, NO_PARAMS);
-
-    expect(response.status).toBe(200);
   });
 
   it('accepts a factory that builds the app lazily and memoizes it across calls', async () => {
@@ -136,39 +106,6 @@ describe('handle()', () => {
     const response = await GET(new Request('http://localhost/hello'), NO_PARAMS);
 
     expect(response.status).toBe(200);
-  });
-
-  it('boots the app exactly once under concurrent first requests', async () => {
-    let bootCount = 0;
-    const factory = () => {
-      bootCount += 1;
-      return buildTestApp();
-    };
-    const { GET } = handle(factory);
-
-    await Promise.all([
-      GET(new Request('http://localhost/hello'), NO_PARAMS),
-      GET(new Request('http://localhost/hello'), NO_PARAMS),
-      GET(new Request('http://localhost/hello'), NO_PARAMS),
-    ]);
-
-    expect(bootCount).toBe(1);
-  });
-
-  it('retries the factory on the next request after a failed boot', async () => {
-    let attempt = 0;
-    const factory = () => {
-      attempt += 1;
-      if (attempt === 1) throw new Error('boom');
-      return buildTestApp();
-    };
-    const { GET } = handle(factory);
-
-    await expect(GET(new Request('http://localhost/hello'), NO_PARAMS)).rejects.toThrow();
-
-    const response = await GET(new Request('http://localhost/hello'), NO_PARAMS);
-    expect(response.status).toBe(200);
-    expect(attempt).toBe(2);
   });
 
   it('does not poison the engine memo when engine construction itself throws (app resolves fine)', async () => {

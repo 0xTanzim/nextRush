@@ -87,7 +87,7 @@ describe('trace stream hub buffering', () => {
     expect(hub.bufferedCount).toBe(4);
     expect(hub.recent().map((s) => s.name)).toEqual(['s2', 's3', 's4', 's5']);
     expect(hub.getRecentTraces().length).toBe(2);
-    expect(hub.getTraceById(String(4).padStart(32, '0'))).toBeDefined();
+    expect(hub.getTraceById(String(4).padStart(32, '0'))?.spans.map((s) => s.name)).toEqual(['s4']);
     expect(hub.getTraceById(String(0).padStart(32, '0'))).toBeUndefined();
   });
 
@@ -152,7 +152,7 @@ describe('trace stream endpoint security', () => {
     const matched = fakeCtx({ headers: { origin: 'https://app.example', host: 'app.example' } });
     await handler(matched.ctx);
     expect(matched.ctx.status).toBe(200);
-    expect(matched.stream()).toBeDefined();
+    expect(matched.stream()).toBeInstanceOf(ReadableStream);
     hub.closeAll();
   });
 
@@ -167,7 +167,7 @@ describe('trace stream endpoint security', () => {
     const first = fakeCtx();
     await hub.handler(open)(first.ctx);
     expect(hub.clientCount).toBe(1);
-    expect(first.stream()).toBeDefined();
+    expect(first.stream()).toBeInstanceOf(ReadableStream);
 
     hub.closeAll();
     expect(hub.clientCount).toBe(0);
@@ -182,7 +182,7 @@ describe('trace stream endpoint security', () => {
     const numeric = fakeCtx({ query: { replay: '2' } });
     await hub.handler({ environment: 'test' })(numeric.ctx);
     const numericStream = numeric.stream();
-    expect(numericStream).toBeDefined();
+    expect(numericStream).toBeInstanceOf(ReadableStream);
     if (numericStream === undefined) throw new Error('expected a trace stream');
     const numericChunk = await readFirstChunk(numericStream);
     expect(numericChunk).toContain('data: ');

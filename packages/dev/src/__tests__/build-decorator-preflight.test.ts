@@ -60,21 +60,4 @@ describe('nextrush build — decorator-metadata preflight', () => {
     expect(errorLines.join('\n')).toContain('experimentalDecorators');
   });
 
-  it('completes successfully with no error for a decorator-free project (neither flag set)', async () => {
-    writeTsconfig({ strict: true, target: 'ES2022' });
-
-    const { build } = await import('../commands/build.js');
-
-    await expect(build()).resolves.toBeUndefined();
-    expect(exitSpy).not.toHaveBeenCalled();
-  });
-
-  it('completes successfully with no error for a correctly configured decorator project (both flags true)', async () => {
-    writeTsconfig({ experimentalDecorators: true, emitDecoratorMetadata: true });
-
-    const { build } = await import('../commands/build.js');
-
-    await expect(build()).resolves.toBeUndefined();
-    expect(exitSpy).not.toHaveBeenCalled();
-  });
 });

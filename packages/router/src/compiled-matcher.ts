@@ -1,7 +1,9 @@
 import {
+  DYNAMIC_OVERFLOW_ROUTE_ID,
   RouteCaps,
   STAGE_KIND,
   StageKind,
+  UNMATCHED_ROUTE_ID,
   type AllowedMethodsResult,
   type CompiledMatcher,
   type CompiledRouteIR,
@@ -20,10 +22,9 @@ import {
   classifyAndSplit,
   splitCanonicalSegments,
 } from './canonicalize';
-import { buildDodTable, buildParams, DOD_FALLBACK } from './dod-table';
+import { buildDodTable } from './dod-table';
 import { findAllowedRouteInfo } from './find-node';
-import { matchNodeIndexed } from './matching';
-import { probeDodDispatch, type MatchState } from './match-route';
+import { lookupStaticEntry, matchDynamicEntry, type MatchState } from './match-route';
 import type { HandlerEntry, TrieNode } from './segment-trie';
 
 const EMPTY_ALLOWED: AllowedMethodsResult = {
@@ -32,6 +33,11 @@ const EMPTY_ALLOWED: AllowedMethodsResult = {
 };
 
 const EMPTY_PARAM_DESCRIPTORS: readonly ParamDescriptorIR[] = [];
+
+function stripQuery(raw: string): string {
+  const qIdx = raw.indexOf('?');
+  return qIdx === -1 ? raw : raw.slice(0, qIdx);
+}
 
 function classifyMiddlewareKind(fn: Middleware): StageKindValue {
   const tagged = (fn as unknown as Record<symbol, unknown>)[STAGE_KIND];
@@ -51,16 +57,13 @@ function buildRouteStages(
 ): { stages: StageIR[]; hasOnion: boolean } {
   const stages: StageIR[] = [];
   let hasOnion = false;
-  for (const fn of routerMiddleware) {
+  const push = (fn: Middleware): void => {
     const kind = classifyMiddlewareKind(fn);
     if (kind === StageKind.ONION) hasOnion = true;
     stages.push({ kind, name: fn.name || 'middleware', fn });
-  }
-  for (const fn of entry.middleware) {
-    const kind = classifyMiddlewareKind(fn);
-    if (kind === StageKind.ONION) hasOnion = true;
-    stages.push({ kind, name: fn.name || 'middleware', fn });
-  }
+  };
+  for (const fn of routerMiddleware) push(fn);
+  for (const fn of entry.middleware) push(fn);
   stages.push({
     kind: StageKind.HANDLER,
     name: entry.handler.name || 'handler',
@@ -124,25 +127,17 @@ export function buildCompiledRoutes(
       segs.pop();
     }
 
+    const walkNull = (child: TrieNode | undefined): void => {
+      if (child === undefined) return;
+      segs.push(null);
+      walk(child, segs);
+      segs.pop();
+    };
     if (node.constrainedParamChildren !== undefined) {
-      for (const child of node.constrainedParamChildren) {
-        segs.push(null);
-        walk(child, segs);
-        segs.pop();
-      }
+      for (const child of node.constrainedParamChildren) walkNull(child);
     }
-
-    if (node.paramChild !== undefined) {
-      segs.push(null);
-      walk(node.paramChild, segs);
-      segs.pop();
-    }
-
-    if (node.wildcardChild !== undefined) {
-      segs.push(null);
-      walk(node.wildcardChild, segs);
-      segs.pop();
-    }
+    walkNull(node.paramChild);
+    walkNull(node.wildcardChild);
   };
 
   walk(root, []);
@@ -155,120 +150,144 @@ export function createCompiledMatcher(
 ): CompiledMatcher {
   const compiledRoutes = routes ?? buildCompiledRoutes(state.root, state.routerMiddleware);
   const routeById = new Map<number, CompiledRouteIR>();
+  let overflowByKey: Map<string, CompiledRouteIR> | undefined;
   for (const r of compiledRoutes) {
-    routeById.set(r.id, r);
+    if (r.id >= 2) {
+      routeById.set(r.id, r);
+    } else {
+      (overflowByKey ??= new Map<string, CompiledRouteIR>()).set(`${r.method}\0${r.pattern}`, r);
+    }
   }
 
   if (state.hasParamRoutes) {
     state.dodTable ??= buildDodTable(state.root);
   }
 
-  const staticGet = state.staticGet;
-  const staticPost = state.staticPost;
   const staticRoutes = state.staticRoutes;
   const hasUnsafeStatic = state.hasUnsafeStaticKey === true;
   const caseSensitive = state.caseSensitive;
   const strict = state.strict;
   const decode = state.decode;
-  const paramSlot = { params: EMPTY_PARAMS } as Context;
 
-  const lookupStatic = (method: HttpMethod, key: string): CompiledRouteMatch | null => {
-    const entry = (
-      method === 'GET' ? staticGet : method === 'POST' ? staticPost : staticRoutes.get(method)
-    )?.get(key);
-    if (entry === undefined) return null;
-    const ir = routeById.get(entry.routeId);
-    return ir === undefined ? null : { route: ir, params: EMPTY_PARAMS };
+  const syncOrig = (ctx: Context, cleanPath: string): void => {
+    if (ctx.originalPath !== cleanPath) {
+      (ctx as { originalPath: string }).originalPath = cleanPath;
+    }
   };
 
-  const matchDynamic = (
+  const hitStatic = (method: HttpMethod, key: string, ctx: Context): HandlerEntry | undefined => {
+    const staticEntry = lookupStaticEntry(state, method, key);
+    if (staticEntry !== undefined && staticEntry.routeId >= 2) {
+      ctx.params = EMPTY_PARAMS;
+    }
+    return staticEntry;
+  };
+
+  const lookupOrDynamic = (
     method: HttpMethod,
     lookupPath: string,
     valuePath: string,
+    staticKey: string,
     segCount: number,
-    decodeVals: boolean,
-    foldSegments: boolean
-  ): CompiledRouteMatch | null => {
-    const flags = (foldSegments ? 1 : 0) | (decodeVals ? 2 : 0);
-    const hit = probeDodDispatch(state, method, lookupPath, valuePath, segCount, flags, paramSlot);
-    if (hit === undefined) return null;
-    if (hit !== DOD_FALLBACK) {
-      const ir = routeById.get(hit.routeId);
-      return ir === undefined ? null : { route: ir, params: paramSlot.params };
+    flags: number,
+    checkStatic: boolean,
+    ctx: Context
+  ): HandlerEntry | undefined => {
+    if (checkStatic) {
+      const staticEntry = hitStatic(method, staticKey, ctx);
+      if (staticEntry !== undefined) return staticEntry;
     }
-    const pool = state.walkPool;
-    const bindNames = pool ? pool.bindNames : [];
-    const bindValues = pool ? pool.bindValues : [];
-    if (pool) {
-      bindNames.length = 0;
-      bindValues.length = 0;
+    return state.hasParamRoutes
+      ? (matchDynamicEntry(state, method, lookupPath, valuePath, segCount, flags, ctx) ?? undefined)
+      : undefined;
+  };
+
+  const resolveEntry = (
+    method: HttpMethod,
+    cleanPath: string,
+    ctx: Context,
+    skipCleanStatic: boolean
+  ): HandlerEntry | undefined | null => {
+    if (!hasUnsafeStatic && !skipCleanStatic) {
+      const staticEntry = hitStatic(method, cleanPath, ctx);
+      if (staticEntry !== undefined) {
+        if (staticEntry.routeId >= 2) syncOrig(ctx, cleanPath);
+        return staticEntry;
+      }
     }
-    const entry = matchNodeIndexed(
-      state.root,
-      valuePath,
-      1,
-      bindNames,
-      bindValues,
+
+    const packed = classifyAndSplit(cleanPath, caseSensitive);
+    const cls = packed & 3;
+    if (cls === 0) {
+      const canonical = canonicalizePath(cleanPath, caseSensitive, strict);
+      syncOrig(ctx, cleanPath);
+      if (canonical.rejected) return null;
+      const cPath = canonical.path;
+      const valuePath = canonical.valuePath;
+      if (ctx.path !== cPath) (ctx as { path: string }).path = cPath;
+      const staticKey =
+        !strict && cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f
+          ? cPath.slice(0, -1)
+          : cPath;
+      const segCount = cPath.length === valuePath.length ? splitCanonicalSegments(cPath) : -1;
+      const flags = (valuePath !== cPath ? 1 : 0) | (decode && valuePath.includes('%') ? 2 : 0);
+      return lookupOrDynamic(method, cPath, valuePath, staticKey, segCount, flags, true, ctx);
+    }
+
+    const canonicalPath = cls === 2 ? cleanPath.toLowerCase() : cleanPath;
+    if (cls === 2) (ctx as { path: string }).path = canonicalPath;
+    syncOrig(ctx, cleanPath);
+    return lookupOrDynamic(
       method,
-      decodeVals,
-      foldSegments,
-      pool,
-      segCount
+      canonicalPath,
+      cleanPath,
+      canonicalPath,
+      packed >>> 2,
+      cls === 2 ? 1 : 0,
+      hasUnsafeStatic || cls === 2,
+      ctx
     );
-    if (entry === null) return null;
-    const ir = routeById.get(entry.routeId);
-    return ir === undefined ? null : { route: ir, params: buildParams(bindNames, undefined, bindValues) };
   };
 
   return {
+    hasUnsafeStaticKey: hasUnsafeStatic,
+
+    forEachStaticKey(cb: (method: HttpMethod, key: string, routeId: number) => void): void {
+      for (const [method, methodMap] of staticRoutes) {
+        for (const [key, entry] of methodMap) {
+          cb(method, key, entry.routeId);
+        }
+      }
+    },
+
+    matchRouteId(
+      method: HttpMethod,
+      cleanPath: string,
+      ctx: Context,
+      skipCleanStatic = false
+    ): number {
+      const entry = resolveEntry(method, cleanPath, ctx, skipCleanStatic);
+      if (entry === null) return -2;
+      if (entry === undefined) return -1;
+      const id = entry.routeId;
+      return id === UNMATCHED_ROUTE_ID || id === DYNAMIC_OVERFLOW_ROUTE_ID ? -3 : id;
+    },
+
     match(method: HttpMethod, rawPath: string): CompiledRouteMatch | null {
-      const qIdx = rawPath.indexOf('?');
-      const path = qIdx === -1 ? rawPath : rawPath.slice(0, qIdx);
-
-      if (!hasUnsafeStatic) {
-        const staticHit = lookupStatic(method, path);
-        if (staticHit !== null) return staticHit;
+      const path = stripQuery(rawPath);
+      const slot = { path, originalPath: path, params: EMPTY_PARAMS } as Context;
+      const entry = resolveEntry(method, path, slot, false);
+      if (entry === undefined || entry === null) return null;
+      let ir = entry.routeId >= 2 ? routeById.get(entry.routeId) : overflowByKey?.get(`${method}\0${entry.routePattern}`);
+      if (ir === undefined && entry.routeId < 2 && overflowByKey !== undefined) {
+        const p = entry.routePattern;
+        ir = (method === 'HEAD' ? overflowByKey.get(`GET\0${p}`) : undefined) ?? overflowByKey.get(`ALL\0${p}`);
       }
-
-      const packed = classifyAndSplit(path, caseSensitive);
-      const cls = packed & 3;
-      if (cls === 0) {
-        const canonical = canonicalizePath(path, caseSensitive, strict);
-        if (canonical.rejected) return null;
-        const cPath = canonical.path;
-        const valuePath = canonical.valuePath;
-        const staticKey =
-          cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f
-            ? cPath.slice(0, -1)
-            : cPath;
-        const staticHit = lookupStatic(method, staticKey);
-        if (staticHit !== null) return staticHit;
-        if (!state.hasParamRoutes) return null;
-        const segCount = cPath.length === valuePath.length ? splitCanonicalSegments(cPath) : -1;
-        return matchDynamic(
-          method,
-          cPath,
-          valuePath,
-          segCount,
-          decode && valuePath.includes('%'),
-          valuePath !== cPath
-        );
-      }
-
-      const segCount = packed >>> 2;
-      const canonicalPath = cls === 2 ? path.toLowerCase() : path;
-      if (hasUnsafeStatic || cls === 2) {
-        const staticHit = lookupStatic(method, canonicalPath);
-        if (staticHit !== null) return staticHit;
-      }
-      if (!state.hasParamRoutes) return null;
-      return matchDynamic(method, canonicalPath, path, segCount, false, cls === 2);
+      return ir === undefined ? null : { route: ir, params: slot.params };
     },
 
     findAllowed(rawPath: string): AllowedMethodsResult {
-      const qIdx = rawPath.indexOf('?');
-      const path = qIdx === -1 ? rawPath : rawPath.slice(0, qIdx);
-      const info = findAllowedRouteInfo(path, state.root, caseSensitive, strict, state.decode);
+      const info = findAllowedRouteInfo(stripQuery(rawPath), state.root, caseSensitive, strict, state.decode);
       if (info.allowed.length === 0) return EMPTY_ALLOWED;
       return {
         allowed: info.allowed,

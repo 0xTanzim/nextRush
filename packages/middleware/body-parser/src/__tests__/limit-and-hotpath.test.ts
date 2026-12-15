@@ -65,6 +65,10 @@ describe('BP-A — configured limit reaches the reader', () => {
     expect(calls.bufferLimit).toBe(5 * 1024 * 1024);
     expect((ctx.body as { x: string }).x).toBe(big);
     expect(next).toHaveBeenCalledTimes(1);
+
+    const { ctx: defaultCtx, calls: defaultCalls } = makeCtx({ body: '{"a":1}' });
+    await json()(defaultCtx, vi.fn().mockResolvedValue(undefined));
+    expect(defaultCalls.bufferLimit).toBe(DEFAULT_LIMITS.JSON);
   });
 
   it('rejects over a small configured limit and reports THAT limit', async () => {
@@ -82,12 +86,6 @@ describe('BP-A — configured limit reaches the reader', () => {
     await json({ limit: '10kb' })(ctx2, vi.fn()).catch((e: Error) => {
       expect(e.message).toContain(String(10 * 1024));
     });
-  });
-
-  it('passes the default 1MB limit when none is configured', async () => {
-    const { ctx, calls } = makeCtx({ body: '{"a":1}' });
-    await json()(ctx, vi.fn().mockResolvedValue(undefined));
-    expect(calls.bufferLimit).toBe(DEFAULT_LIMITS.JSON);
   });
 });
 
@@ -146,21 +144,6 @@ describe('BP-E — combined parser routes once, output matches individual parser
     expect(c1.body).toEqual({ a: 1, b: [2, 3] });
   });
 
-  it('bodyParser() routes a form body to the urlencoded parser', async () => {
-    const { ctx } = makeCtx({
-      body: 'a=1&b=2',
-      contentType: 'application/x-www-form-urlencoded',
-    });
-    await bodyParser()(ctx, vi.fn().mockResolvedValue(undefined));
-    expect(ctx.body).toEqual({ a: '1', b: '2' });
-  });
-
-  it('bodyParser() still rejects multipart with 415', async () => {
-    const { ctx } = makeCtx({ body: 'x', contentType: 'multipart/form-data; boundary=x' });
-    await expect(bodyParser()(ctx, vi.fn())).rejects.toMatchObject({
-      code: 'UNSUPPORTED_CONTENT_TYPE',
-    });
-  });
 });
 
 describe('BP-K — text path integration (parity with the byte path)', () => {
@@ -281,21 +264,15 @@ describe('BP-K — text path integration (parity with the byte path)', () => {
       code: 'BODY_READ_ERROR',
       cause: 'Body has already been consumed',
     });
-  });
 
-  it('keeps the underlying message when the text read fails for another reason', async () => {
-    const { ctx } = makeTextCtx({ body: '{}', textThrows: new Error('stream closed') });
-
-    await expect(readBodyText(ctx, DEFAULT_LIMITS.JSON)).rejects.toMatchObject({
+    const { ctx: genericCtx } = makeTextCtx({ body: '{}', textThrows: new Error('stream closed') });
+    await expect(readBodyText(genericCtx, DEFAULT_LIMITS.JSON)).rejects.toMatchObject({
       code: 'BODY_READ_ERROR',
       cause: 'stream closed',
     });
-  });
 
-  it('maps a non-Error rejection from the text read to BODY_READ_ERROR', async () => {
-    const { ctx } = makeTextCtx({ body: '{}', textThrows: 'not an error' });
-
-    await expect(readBodyText(ctx, DEFAULT_LIMITS.JSON)).rejects.toMatchObject({
+    const { ctx: nonErrorCtx } = makeTextCtx({ body: '{}', textThrows: 'not an error' });
+    await expect(readBodyText(nonErrorCtx, DEFAULT_LIMITS.JSON)).rejects.toMatchObject({
       code: 'BODY_READ_ERROR',
       cause: 'Unknown error reading body',
     });

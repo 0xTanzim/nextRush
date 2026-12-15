@@ -26,6 +26,42 @@ function rawTargetRequest(target: string): Request {
   } as unknown as Request;
 }
 
+interface CountingRequest {
+  readonly request: Request;
+  headerReads: () => number;
+  headerOperations: () => number;
+}
+
+function countingRequest(target = '/path?a=1'): CountingRequest {
+  const real = new Headers({ 'x-a': '1', 'user-agent': 'curl/8' });
+  let headerReads = 0;
+  let headerOperations = 0;
+  const counting = new Proxy(real, {
+    get(target_, prop) {
+      if (typeof prop === 'string') headerOperations += 1;
+      const value = Reflect.get(target_, prop, target_);
+      return typeof value === 'function' ? value.bind(target_) : value;
+    },
+  });
+
+  const request = {
+    method: 'GET',
+    url: `http://localhost${target}`,
+    signal: new AbortController().signal,
+    body: null,
+    get headers(): Headers {
+      headerReads += 1;
+      return counting as Headers;
+    },
+  } as unknown as Request;
+
+  return {
+    request,
+    headerReads: () => headerReads,
+    headerOperations: () => headerOperations,
+  };
+}
+
 function countUrlConstructions(fn: () => void): number {
   const OriginalURL = globalThis.URL;
   let count = 0;
@@ -79,11 +115,14 @@ describe('WebContextBase — construction', () => {
     expect(ctx.path).toBe('/users/5');
     expect(ctx.url).toBe('/users/5?x=1&y=2');
     expect(ctx.query).toEqual({ x: '1', y: '2' });
+    expect(ctx.query).toBe(ctx.query);
   });
 
   it('converts headers to a record', () => {
     const ctx = makeContext({ headers: { 'X-Custom': 'val' } });
     expect(ctx.get('x-custom')).toBe('val');
+    expect(ctx.headers).toBe(ctx.headers);
+    expect(Object.getPrototypeOf(ctx.headers)?.hasOwnProperty).toBeUndefined();
   });
 
   it('uses the ip and runtime passed by the subclass', () => {
@@ -407,5 +446,24 @@ describe('WebContextBase bodyless stream (RFC-048)', () => {
     expect(res.status).toBe(200);
     expect(res.body).toBeNull();
     expect(cancelled).toBe(true);
+  });
+});
+
+describe('WebContextBase — lazy header access', () => {
+  it('reads no incoming header', () => {
+    const counting = countingRequest();
+    new TestContext(counting.request);
+
+    expect(counting.headerReads()).toBe(0);
+    expect(counting.headerOperations()).toBe(0);
+  });
+
+  it('a single-name lookup reads the platform headers directly', () => {
+    const counting = countingRequest();
+    const ctx = new TestContext(counting.request);
+
+    expect(ctx.get('X-A')).toBe('1');
+    expect(counting.headerReads()).toBe(1);
+    expect(counting.headerOperations()).toBe(1);
   });
 });

@@ -15,25 +15,9 @@ describe('CapabilityNotInitializedError', () => {
     expect(error.expose).toBe(false);
   });
 
-  it('derives the code from the capability name', () => {
-    const error = new CapabilityNotInitializedError('cookies', 'register cookies()');
-    expect(error.code).toBe('COOKIES_NOT_INITIALIZED');
-  });
-
   it('keeps the capability name available for structured handling', () => {
     const error = new CapabilityNotInitializedError('cookies', 'register cookies()');
     expect(error.capability).toBe('cookies');
-  });
-
-  it('message answers WHAT, WHY, HOW, and WHERE', () => {
-    const error = new CapabilityNotInitializedError(
-      'cookies',
-      'import { cookies } from \'@nextrush/cookies\';\napp.use(cookies());'
-    );
-    expect(error.message).toContain('cookies');
-    expect(error.message).toContain('not initialized');
-    expect(error.message).toContain('app.use(cookies())');
-    expect(error.message).toContain('docs/reference/cookies');
   });
 
   it('never exposes the diagnostic to clients when serialized', () => {

@@ -4,12 +4,9 @@ import * as typesApi from '../index';
 import {
   AX_CAPTURE,
   BODY_READER,
-  ContentType,
   DISPATCH_SETTLED_SYNC,
   DOCTOR_PROVIDER,
   DYNAMIC_OVERFLOW_ROUTE_ID,
-  HTTP_METHODS,
-  HttpStatus,
   INSPECT_PROVIDER,
   MIDDLEWARE_META,
   MIDDLEWARE_NAME_KEY,
@@ -17,8 +14,10 @@ import {
   OUTGOING_RESPONSE,
   RESOLVED_PROMISE,
   ROUTE_METADATA,
+  ROUTE_PATH_RESTORE_KEY,
   SECURITY_AUDIT,
   SET_TRUSTED_HEADERS,
+  STAGE_KIND,
   STREAM_OBSERVER_KEY,
   TELEMETRY_CONTEXT_KEY,
   UNMATCHED_ROUTE_ID,
@@ -141,11 +140,62 @@ import type {
   ValueProvider,
   VerificationReceipt,
   WebStreamLike,
+  AllowedMethodsResult,
+  AppSource,
+  BenchmarkComparabilityKey,
+  BenchmarkConfidence,
+  BenchmarkDiffReport,
+  BenchmarkEnvironment,
+  BenchmarkExecutionMode,
+  BenchmarkFilteredStats,
+  BenchmarkMemoryStats,
+  BenchmarkReport,
+  BenchmarkRouteDiff,
+  BenchmarkRouteQuality,
+  BenchmarkRouteResult,
+  BenchmarkSampleWindow,
+  BenchmarkVerdict,
+  BodyReaderCarrier,
+  CliNextAction,
+  CliNextActionSafety,
+  CompiledApp,
+  CompiledAppIR,
+  CompiledMatcher,
+  CompiledRouteIR,
+  CompiledRouteMatch,
+  CompiledSlot,
+  CookieCapability,
+  CookieOptions,
+  CookiePriority,
+  DeferredBodyReader,
+  DispatchMarkerCarrier,
+  ExecutionTier,
+  InlineRouteContract,
+  LatencyPercentiles,
+  LatencyQuality,
+  MemoryProbe,
+  MemoryProbeSample,
+  ParamConstraintIR,
+  ParamConstraintKind,
+  ParamDescriptorIR,
+  ParsedCookies,
+  PlatformId,
+  ProcessRunRecord,
+  ProxyTrust,
+  RouteCapsMask,
+  SSEConsumeOptions,
+  SSEStreamOptions,
+  SameSiteValue,
+  SignedCookieCapability,
+  StageIR,
+  StageKindValue,
+  StageStartOptions,
+  StreamOptions,
   WorkspaceProjectModel,
 } from '../index';
 
 describe('Public API surface (runtime exports)', () => {
-  it('exports exactly the intended runtime symbols', () => {
+  it('exports exactly the intended runtime symbols', async () => {
     const actualExports = Object.keys(typesApi).sort();
 
     const expectedRuntime = [
@@ -178,21 +228,20 @@ describe('Public API surface (runtime exports)', () => {
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
-    expect(typeof ContentType).toBe('object');
-    expect(typeof HttpStatus).toBe('object');
-    expect(Array.isArray(HTTP_METHODS)).toBe(true);
-    expect(HTTP_METHODS).toContain('QUERY');
     expectTypeOf<'QUERY'>().toExtend<HttpMethod>();
     expectTypeOf<'QUERY'>().toExtend<CommonHttpMethod>();
     expectTypeOf<Router['query']>().toBeFunction();
     expectTypeOf<RouteMetadata['acceptQuery']>().toEqualTypeOf<readonly string[] | undefined>();
-    expect(typeof ROUTE_METADATA).toBe('symbol');
-    expect(typeof OUTGOING_RESPONSE).toBe('symbol');
-    expect(typeof DISPATCH_SETTLED_SYNC).toBe('symbol');
-    expect(typeof RESOLVED_PROMISE).toBe('object');
-    expect(typeof SECURITY_AUDIT).toBe('symbol');
-    expect(typeof BODY_READER).toBe('symbol');
-    expect(typeof SET_TRUSTED_HEADERS).toBe('symbol');
+    expect(ROUTE_METADATA).toBe(Symbol.for('nextrush.route.metadata'));
+    expect(OUTGOING_RESPONSE).toBe(Symbol.for('nextrush.outgoing.response'));
+    expect(DISPATCH_SETTLED_SYNC).toBe(Symbol.for('nextrush.dispatch.settledSync'));
+    expect(RESOLVED_PROMISE).toBeInstanceOf(Promise);
+    await expect(RESOLVED_PROMISE).resolves.toBeUndefined();
+    expect(SECURITY_AUDIT).toBe(Symbol.for('nextrush.security.audit'));
+    expect(BODY_READER).toBe(Symbol.for('@nextrush/body-reader'));
+    expect(SET_TRUSTED_HEADERS).toBe(Symbol.for('nr.th'));
+    expect(STAGE_KIND).toBe(Symbol.for('nextrush.stageKind'));
+    expect(ROUTE_PATH_RESTORE_KEY).toBe(Symbol.for('nr.routePathRestore'));
     expect(typeof hdrBit).toBe('function');
     expect(UNMATCHED_ROUTE_ID).toBe(0);
     expect(DYNAMIC_OVERFLOW_ROUTE_ID).toBe(1);
@@ -208,15 +257,11 @@ describe('Public API surface (runtime exports)', () => {
 });
 
 describe('Public API surface (type-only exports, incl. runtime-adapter-contract)', () => {
-  it('the adapter contract triad stays importable from the barrel', () => {
-    expectTypeOf<ServerAdapter<object, object>>().not.toBeNever();
-    expectTypeOf<FetchAdapter<object>>().not.toBeNever();
-    expectTypeOf<AdapterContextFactory<readonly unknown[]>>().not.toBeNever();
-    expectTypeOf<UniversalFetchHandler>().not.toBeNever();
-  });
-
   it('every other listed type-only export remains importable from the barrel', () => {
     type Surface = [
+      ServerAdapter<object, object>,
+      FetchAdapter<object>,
+      AdapterContextFactory<readonly unknown[]>,
       AXFragment,
       AXProvider,
       AdapterContext,
@@ -329,6 +374,57 @@ describe('Public API surface (type-only exports, incl. runtime-adapter-contract)
       ValueProvider<object>,
       VerificationReceipt,
       WebStreamLike,
+      AllowedMethodsResult,
+      AppSource,
+      BenchmarkComparabilityKey,
+      BenchmarkConfidence,
+      BenchmarkDiffReport,
+      BenchmarkEnvironment,
+      BenchmarkExecutionMode,
+      BenchmarkFilteredStats,
+      BenchmarkMemoryStats,
+      BenchmarkReport,
+      BenchmarkRouteDiff,
+      BenchmarkRouteQuality,
+      BenchmarkRouteResult,
+      BenchmarkSampleWindow,
+      BenchmarkVerdict,
+      BodyReaderCarrier,
+      CliNextAction,
+      CliNextActionSafety,
+      CompiledApp,
+      CompiledAppIR,
+      CompiledMatcher,
+      CompiledRouteIR,
+      CompiledRouteMatch,
+      CompiledSlot,
+      CookieCapability,
+      CookieOptions,
+      CookiePriority,
+      DeferredBodyReader,
+      DispatchMarkerCarrier,
+      ExecutionTier,
+      InlineRouteContract,
+      LatencyPercentiles,
+      LatencyQuality,
+      MemoryProbe,
+      MemoryProbeSample,
+      ParamConstraintIR,
+      ParamConstraintKind,
+      ParamDescriptorIR,
+      ParsedCookies,
+      PlatformId,
+      ProcessRunRecord,
+      ProxyTrust,
+      RouteCapsMask,
+      SSEConsumeOptions,
+      SSEStreamOptions,
+      SameSiteValue,
+      SignedCookieCapability,
+      StageIR,
+      StageKindValue,
+      StageStartOptions,
+      StreamOptions,
       WorkspaceProjectModel,
     ];
     expectTypeOf<Surface>().not.toBeNever();

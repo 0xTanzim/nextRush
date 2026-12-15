@@ -1,3 +1,13 @@
+function isAsciiHostnameChar(c: number): boolean {
+  return (
+    (c >= 97 && c <= 122) ||
+    (c >= 65 && c <= 90) ||
+    (c >= 48 && c <= 57) ||
+    c === 46 ||
+    c === 45
+  );
+}
+
 /**
  * Validate that an origin looks like a valid URL origin.
  *
@@ -18,16 +28,6 @@
  * isValidOriginFormat('null') // true (special case)
  * ```
  */
-function isAsciiHostnameChar(c: number): boolean {
-  return (
-    (c >= 97 && c <= 122) ||
-    (c >= 65 && c <= 90) ||
-    (c >= 48 && c <= 57) ||
-    c === 46 ||
-    c === 45
-  );
-}
-
 export function isValidOriginFormat(origin: string): boolean {
   if (origin === 'null') {
     return true;
@@ -114,12 +114,12 @@ export function isValidOriginFormat(origin: string): boolean {
  * against malicious input, potentially freezing the server.
  */
 const DANGEROUS_REGEX_PATTERNS = [
-  /\(\.\*\)\+/, // (.*)+  - greedy quantifier on greedy group
-  /\(\.\+\)\+/, // (.+)+  - same issue
-  /\(\.\*\)\*/, // (.*)*  - nested quantifiers
-  /\(\.\+\)\*/, // (.+)*  - same issue
-  /\([^)]+\)\{\d+,\}/, // (group){n,} with large n - exponential backtracking
-  /\(\?:[^)]*\.\*[^)]*\)\+/, // (?:.*)+  - non-capturing with same issue
+  /\(\.\*\)\+/,
+  /\(\.\+\)\+/,
+  /\(\.\*\)\*/,
+  /\(\.\+\)\*/,
+  /\([^)]+\)\{\d+,\}/,
+  /\(\?:[^)]*\.\*[^)]*\)\+/,
 ];
 
 /**

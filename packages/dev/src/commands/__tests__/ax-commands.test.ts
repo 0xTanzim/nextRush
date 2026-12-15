@@ -330,7 +330,6 @@ export const registered = await registerModuleAsync(app, AppModule);
       writeFileSync(join(dir, 'src', 'index.ts'), directAppEntry());
       const directTree = parse((await runAxCommand('tree', [], dir)).text).data;
 
-      expect(registeredTree).toBeDefined();
       expect(registeredTree).toEqual(directTree);
     });
 
@@ -534,9 +533,7 @@ await listen(app, ${String(port)});
     it('captures handler console output inside the trace logs while stdout stays valid JSON', async () => {
       const result = await runAxCommand('request', ['/users/7', '--trace'], dir);
 
-      expect(() => {
-        JSON.parse(result.text);
-      }).not.toThrow();
+      expect(parse(result.text)).toMatchObject({ ok: true, command: 'request' });
       expect(parse(result.text).data).toMatchObject({ logs: ['handler debug line'] });
     });
 

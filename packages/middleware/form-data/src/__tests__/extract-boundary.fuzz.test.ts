@@ -6,7 +6,8 @@ describe('extractBoundary() — fuzz invariants (task 8.4)', () => {
   it('never throws for arbitrary string input', () => {
     fc.assert(
       fc.property(fc.string({ maxLength: 2000 }), (input) => {
-        expect(() => extractBoundary(input)).not.toThrow();
+        const result = extractBoundary(input);
+        expect(result === undefined || typeof result === 'string').toBe(true);
       }),
       { numRuns: 500 }
     );
@@ -25,14 +26,14 @@ describe('extractBoundary() — fuzz invariants (task 8.4)', () => {
   it('terminates within bounded time for a pathological quoted-boundary-like input', () => {
     const pathological = `multipart/form-data; boundary="${'a'.repeat(50_000)}`;
     const start = performance.now();
-    expect(() => extractBoundary(pathological)).not.toThrow();
+    expect(extractBoundary(pathological)).toBe('"' + 'a'.repeat(50_000));
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
   it('terminates within bounded time for many repeated near-matches (ReDoS probe)', () => {
     const pathological = 'boundary='.repeat(20_000) + 'x'.repeat(10_000);
     const start = performance.now();
-    expect(() => extractBoundary(pathological)).not.toThrow();
+    expect(extractBoundary(pathological)).toBe('boundary='.repeat(19_999) + 'x'.repeat(10_000));
     expect(performance.now() - start).toBeLessThan(1000);
   });
 

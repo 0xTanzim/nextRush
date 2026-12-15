@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +28,22 @@ function createOptions(): ProjectOptions {
     git: false,
     install: false,
   };
+}
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolvePort, rejectPort) => {
+    const server = createServer();
+    server.once('error', rejectPort);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        server.close(() => rejectPort(new Error('Failed to allocate an ephemeral port')));
+        return;
+      }
+      const port = address.port;
+      server.close((err) => (err ? rejectPort(err) : resolvePort(port)));
+    });
+  });
 }
 
 async function waitForHealth(port: number, timeoutMs: number): Promise<{ status: string } | null> {
@@ -59,7 +76,7 @@ describe('cross-runtime parity: functional /health response (task 4.4)', () => {
       writeFiles(projectDir, files);
       symlinkSync(FIXTURE_NODE_MODULES, join(projectDir, 'node_modules'), 'dir');
 
-      const port = 39000 + Math.floor(Math.random() * 500);
+      const port = await getFreePort();
       const child = spawn(
         process.execPath,
         ['--import', SWC_LOADER, join(projectDir, 'src', 'index.ts')],

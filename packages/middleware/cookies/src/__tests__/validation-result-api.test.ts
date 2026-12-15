@@ -43,8 +43,10 @@ describe('validatePath (ValidationResult form)', () => {
 
   it('accumulates multiple errors for a path with several problems', () => {
     const result = validatePath('bad\0path');
-    expect(result.valid).toBe(false);
-    expect(result.errors.length).toBeGreaterThanOrEqual(2);
+    expect(result).toEqual({
+      valid: false,
+      errors: ['Path must start with "/"', 'Path contains null byte'],
+    });
   });
 });
 
@@ -124,8 +126,13 @@ describe('validateSecurePrefix / validateHostPrefix / validatePrefixes', () => {
 
   it('validatePrefixes merges errors from both prefix checks', () => {
     const result = validatePrefixes('__Host-session', { domain: 'example.com' });
-    expect(result.valid).toBe(false);
-    expect(result.errors.length).toBeGreaterThanOrEqual(2);
+    expect(result).toEqual({
+      valid: false,
+      errors: [
+        'Cookie with __Host- prefix must have Secure attribute',
+        'Cookie with __Host- prefix must not have Domain attribute',
+      ],
+    });
   });
 
   it('validatePrefixes is valid for a non-prefixed name', () => {
@@ -136,7 +143,10 @@ describe('validateSecurePrefix / validateHostPrefix / validatePrefixes', () => {
 describe('validateSameSiteSecure', () => {
   it('flags SameSite=None without Secure', () => {
     const result = validateSameSiteSecure({ sameSite: 'none' });
-    expect(result.valid).toBe(false);
+    expect(result).toEqual({
+      valid: false,
+      errors: ['SameSite=None requires the Secure attribute'],
+    });
   });
 
   it('accepts SameSite=None with Secure', () => {
@@ -167,8 +177,14 @@ describe('validateMaxAge', () => {
   });
 
   it('flags a non-finite maxAge', () => {
-    expect(validateMaxAge(Number.POSITIVE_INFINITY).valid).toBe(false);
-    expect(validateMaxAge(Number.NaN).valid).toBe(false);
+    expect(validateMaxAge(Number.POSITIVE_INFINITY)).toEqual({
+      valid: false,
+      errors: ['maxAge must be a finite number'],
+    });
+    expect(validateMaxAge(Number.NaN)).toEqual({
+      valid: false,
+      errors: ['maxAge must be a finite number'],
+    });
   });
 });
 
@@ -186,16 +202,25 @@ describe('validateExpires', () => {
   });
 
   it('flags a non-finite numeric timestamp', () => {
-    expect(validateExpires(Number.NaN).valid).toBe(false);
+    expect(validateExpires(Number.NaN)).toEqual({
+      valid: false,
+      errors: ['expires must be a valid timestamp'],
+    });
   });
 
   it('flags an invalid Date object', () => {
-    expect(validateExpires(new Date('not-a-date')).valid).toBe(false);
+    expect(validateExpires(new Date('not-a-date'))).toEqual({
+      valid: false,
+      errors: ['expires must be a valid Date'],
+    });
   });
 
   it('flags a non-Date, non-number value', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect(validateExpires('tomorrow' as any).valid).toBe(false);
+    expect(validateExpires('tomorrow' as any)).toEqual({
+      valid: false,
+      errors: ['expires must be a Date object or timestamp'],
+    });
   });
 });
 
@@ -214,8 +239,21 @@ describe('validateCookie (whole-cookie aggregator)', () => {
       maxAge: -1,
       expires: Number.NaN,
     });
-    expect(result.valid).toBe(false);
-    expect(result.errors.length).toBeGreaterThan(4);
+    expect(result).toEqual({
+      valid: false,
+      errors: [
+        'Cookie name contains invalid characters (CTLs or separators)',
+        'Cookie value contains CRLF characters (potential header injection)',
+        'Cookie with __Host- prefix must have Secure attribute',
+        'Cookie with __Host- prefix must not have Domain attribute',
+        'Cookie with __Host- prefix must have Path set to "/"',
+        'Domain "com" appears to be a public suffix',
+        'Path must start with "/"',
+        'SameSite=None requires the Secure attribute',
+        'maxAge must be non-negative',
+        'expires must be a valid timestamp',
+      ],
+    });
   });
 
   it('flags a cookie whose serialized size would exceed the size limit', () => {

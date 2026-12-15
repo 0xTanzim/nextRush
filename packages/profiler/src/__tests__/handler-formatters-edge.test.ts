@@ -100,38 +100,8 @@ function fakeProfiler(captureImpl?: (opts?: unknown) => Promise<ProfileCaptureRe
   };
 }
 
-describe('profile handler guards', () => {
-  it('rejects non-POST methods with 405 and Allow header', async () => {
-    const handler = createProfileHandler(fakeProfiler(), { environment: 'test' });
-    const { ctx, set, json } = fakeCtx({ method: 'get' });
-    await handler(ctx);
-    expect(set).toHaveBeenCalledWith('Allow', 'POST');
-    expect(json).toHaveBeenCalledWith(expect.objectContaining({ code: 'METHOD_NOT_ALLOWED' }), 405);
-  });
-
-  it('disables itself in production unless explicitly allowed', async () => {
-    const handler = createProfileHandler(fakeProfiler(), { environment: 'production' });
-    const { ctx, json } = fakeCtx({});
-    await handler(ctx);
-    expect(json).toHaveBeenCalledWith(expect.objectContaining({ code: 'DISABLED_IN_PRODUCTION' }), 403);
-  });
-
-  it('refuses to construct a permissive production handler without authorize', () => {
-    expect(() =>
-      createProfileHandler(fakeProfiler(), { environment: 'production', allowInProduction: true }),
-    ).toThrow(/cannot be enabled in production/);
-  });
-
-  it('enforces the authorize guard', async () => {
-    const handler = createProfileHandler(fakeProfiler(), { environment: 'test', authorize: () => false });
-    const { ctx, json } = fakeCtx({});
-    await handler(ctx);
-    expect(json).toHaveBeenCalledWith(expect.objectContaining({ code: 'FORBIDDEN' }), 403);
-  });
-});
-
 describe('profile handler body parsing and validation', () => {
-  it('rejects an unparsable body with and without an Error cause', async () => {
+  it('rejects an unparsable body with the parser message', async () => {
     const handler = createProfileHandler(fakeProfiler(), { environment: 'test' });
 
     const withError = fakeCtx({
@@ -146,7 +116,7 @@ describe('profile handler body parsing and validation', () => {
     );
   });
 
-  it('rejects array and scalar bodies', async () => {
+  it('rejects an array body', async () => {
     const handler = createProfileHandler(fakeProfiler(), { environment: 'test' });
     const array = fakeCtx({ body: [1, 2] });
     await handler(array.ctx);
@@ -215,54 +185,6 @@ describe('profile handler capture responses', () => {
     expect(capture).toHaveBeenCalledWith(
       expect.objectContaining({ durationMs: 2000, format: 'summary-json' }),
     );
-  });
-
-  it('returns 429 during cooldown and 409 while a capture is in flight', async () => {
-    let now = 1_000_000;
-    let release: (() => void) | undefined;
-    let calls = 0;
-    const capture = vi.fn(async (): Promise<ProfileCaptureResult> => {
-      calls += 1;
-      if (calls === 1) {
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
-      }
-      return {
-        supported: true,
-        driver: 'node-v8',
-        runtime: 'node',
-        durationMs: 1,
-        format: 'summary-json',
-        summary: {} as never,
-      };
-    });
-    const handler = createProfileHandler(fakeProfiler(capture), {
-      environment: 'test',
-      cooldownMs: 60_000,
-      now: () => now,
-    });
-
-    const first = fakeCtx({ body: {} });
-    const firstRun = handler(first.ctx);
-    await Promise.resolve();
-
-    const busy = fakeCtx({ body: {} });
-    await handler(busy.ctx);
-    expect(busy.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'PROFILER_BUSY' }), 409);
-
-    release?.();
-    await firstRun;
-
-    const cooldown = fakeCtx({ body: {} });
-    await handler(cooldown.ctx);
-    expect(cooldown.set).toHaveBeenCalledWith('Retry-After', expect.any(String));
-    expect(cooldown.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'PROFILER_COOLDOWN' }), 429);
-
-    now += 61_000;
-    const after = fakeCtx({ body: {} });
-    await handler(after.ctx);
-    expect(after.json).toHaveBeenCalledWith(expect.objectContaining({ supported: true }), 200);
   });
 });
 

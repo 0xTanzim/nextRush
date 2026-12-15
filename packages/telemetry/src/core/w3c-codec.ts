@@ -212,35 +212,6 @@ export function randomHexBytes(byteLength: number): string {
   return allZero && out.length > 0 ? `${out.slice(0, -1)}1` : out;
 }
 
-export class LazyTraceContext implements TraceContext {
-  private _traceId: string | undefined;
-  private _spanId: string | undefined;
-  readonly traceFlags: number;
-  readonly sampled: boolean;
-
-  constructor(traceFlags: number, sampled: boolean) {
-    this.traceFlags = traceFlags;
-    this.sampled = sampled;
-  }
-
-  get traceId(): string {
-    return (this._traceId ??= generateTraceId());
-  }
-
-  get spanId(): string {
-    return (this._spanId ??= generateSpanId());
-  }
-
-  materialize(): TraceContext {
-    return {
-      traceId: this.traceId,
-      spanId: this.spanId,
-      traceFlags: this.traceFlags,
-      sampled: this.sampled,
-    };
-  }
-}
-
 export function generateTraceId(): string {
   return randomHexBytes(16);
 }

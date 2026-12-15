@@ -119,6 +119,46 @@ describe('@nextrush/profiler W1D hardening (M0.2, A4, ERR-09, BIT-09, D1)', () =
     const res = await p.capture();
     expect(res.supported).toBe(false);
     p.shutdown();
+
+    const edgeDriver: ProfilerDriver = {
+      id: 'none',
+      supported: false,
+      captureCpuProfile: async () => ({
+        supported: false,
+        reason: 'EPHEMERAL_EDGE_ISOLATE',
+        runtime: 'edge',
+        driver: 'none',
+        recommendation: '',
+      }),
+      sampleHeapStats: async () => ({ heapUsed: 4, heapTotal: 8, external: 1, arrayBuffers: 2 }),
+    };
+    const mapped = edgeProfiler.createProfiler({ driver: edgeDriver });
+    const sampled = await mapped.watchdog.sample();
+    expect(sampled?.rss).toBe(8);
+    expect(sampled?.heapTotal).toBe(8);
+    expect(sampled?.heapUsed).toBe(4);
+    expect(sampled?.external).toBe(1);
+    expect(sampled?.arrayBuffers).toBe(2);
+    mapped.shutdown();
+
+    const noStats = edgeProfiler.createProfiler({ runtime: 'edge' });
+    expect(await noStats.watchdog.sample()).toBeUndefined();
+    noStats.shutdown();
+
+    const explicit = edgeProfiler.createProfiler({
+      watchdog: {
+        sampleFn: async () => ({
+          timestampMs: 1,
+          rss: 3,
+          heapTotal: 5,
+          heapUsed: 2,
+          external: 0,
+          arrayBuffers: 0,
+        }),
+      },
+    });
+    expect((await explicit.watchdog.sample())?.rss).toBe(3);
+    explicit.shutdown();
   });
 
   it('A4: rejects GET and HEAD with 405 Method Not Allowed, Allow: POST, and AX envelope', async () => {

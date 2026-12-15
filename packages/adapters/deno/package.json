@@ -34,7 +34,6 @@
     "@nextrush/types": "workspace:^"
   },
   "devDependencies": {
-    "@nextrush/router": "workspace:^",
     "tsdown": "catalog:tooling",
     "vitest": "catalog:testing"
   },

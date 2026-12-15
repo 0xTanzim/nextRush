@@ -147,13 +147,6 @@ export function isEncodingSupported(encoding: CompressionEncoding): boolean {
   }
 }
 
-/**
- * Compress data using Web Compression Streams API.
- *
- * @param data - Data to compress
- * @param format - Compression format ('gzip' or 'deflate')
- * @returns Compressed data as Uint8Array
- */
 async function compressWithWebStreams(
   data: Uint8Array,
   format: 'gzip' | 'deflate'
@@ -172,15 +165,6 @@ async function compressWithWebStreams(
   return new Uint8Array(ab);
 }
 
-/**
- * Compress data synchronously when native sync primitives are available and payload
- * fits within the bounded sync threshold (`<= 64 KB`). Returns `undefined` when
- * async compression is required (`@internal`).
- */
-/**
- * Compress data synchronously into raw bytes when native sync primitives are available
- * and payload fits within `<= 64 KB`, avoiding `{ data, info }` wrapper allocation (`@internal`).
- */
 export function compressBufferSyncIfFast(
   data: Uint8Array,
   encoding: CompressionEncoding,
@@ -486,9 +470,9 @@ export function estimateCompressedSize(
   contentType?: string
 ): number {
   const baseRatios: Record<CompressionEncoding, number> = {
-    br: 0.2, // Brotli typically achieves best compression
-    gzip: 0.3, // Gzip is good for most content
-    deflate: 0.32, // Deflate similar to gzip
+    br: 0.2,
+    gzip: 0.3,
+    deflate: 0.32,
   };
 
   let ratio = baseRatios[encoding] ?? 0.35;
@@ -496,12 +480,9 @@ export function estimateCompressedSize(
   if (contentType) {
     const lower = contentType.toLowerCase();
 
-    // Text-heavy content compresses better
     if (lower.includes('json') || lower.includes('javascript') || lower.includes('css')) {
       ratio *= 0.8;
-    }
-    // HTML with lots of whitespace compresses very well
-    else if (lower.includes('html') || lower.includes('xml')) {
+    } else if (lower.includes('html') || lower.includes('xml')) {
       ratio *= 0.7;
     }
   }

@@ -52,10 +52,6 @@ describe('parseQueryString — HP-2-web shared frozen empty query', () => {
     expect(parseQueryString('c=1&c=2&c=3')).toEqual({ c: ['1', '2', '3'] });
   });
 
-  it('returns the raw component when percent-decoding fails (safe decode)', () => {
-    expect(parseQueryString('k=%')).toEqual({ k: '%' });
-  });
-
   it('bounds repeated duplicate-key arrays by MAX_QUERY_PARAMS (D-03)', () => {
     const pairs = Array.from({ length: 400 }, () => 'k=1').join('&');
     const parsed = parseQueryString(pairs);

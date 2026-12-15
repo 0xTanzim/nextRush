@@ -121,9 +121,7 @@ ${FUNCTIONAL_APP}`;
     const result = await runAppAxCommand('tree', [entry(noisy, 'noisy.mjs')], dir);
 
     expect(result.exitCode).toBe(0);
-    expect(() => {
-      JSON.parse(result.text);
-    }).not.toThrow();
+    expect(JSON.parse(result.text)).toMatchObject({ ok: true, command: 'tree' });
     expect(result.text).not.toContain('import-time debug text');
   });
 

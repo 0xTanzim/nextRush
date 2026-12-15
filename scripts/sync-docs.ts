@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 const REPO_ROOT = resolve(import.meta.dir, '..');
@@ -22,10 +22,19 @@ const META_BY_FW: Record<string, { short: string; role: 'baseline' | 'target' | 
   'hono-bun': { short: 'Hono (Bun)', role: 'comparison', color: '#D55E00' },
 };
 
-function resolveBenchDir(argv: string[]): string {
+function loadBenchScoreboard(argv: string[]): { benchDir: string; scoreboard: Record<string, any> } {
   const flagIdx = argv.indexOf('--bench-dir');
-  if (flagIdx !== -1 && argv[flagIdx + 1]) return resolve(REPO_ROOT, argv[flagIdx + 1]);
-  return existsSync(join(DEFAULT_CLOUD_DIR, 'scoreboard.json')) ? DEFAULT_CLOUD_DIR : FALLBACK_DIR;
+  if (flagIdx !== -1 && argv[flagIdx + 1]) {
+    const benchDir = resolve(REPO_ROOT, argv[flagIdx + 1]);
+    return { benchDir, scoreboard: JSON.parse(readFileSync(join(benchDir, 'scoreboard.json'), 'utf8')) };
+  }
+  try {
+    const raw = readFileSync(join(DEFAULT_CLOUD_DIR, 'scoreboard.json'), 'utf8');
+    return { benchDir: DEFAULT_CLOUD_DIR, scoreboard: JSON.parse(raw) };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    return { benchDir: FALLBACK_DIR, scoreboard: JSON.parse(readFileSync(join(FALLBACK_DIR, 'scoreboard.json'), 'utf8')) };
+  }
 }
 
 function replaceMarkedBlock(content: string, startMarker: string, endMarker: string, replacement: string, filePath: string): string {
@@ -44,9 +53,7 @@ function fmtInt(n: number): string {
 function main() {
   const argv = process.argv.slice(2);
   const checkOnly = argv.includes('--check');
-  const benchDir = resolveBenchDir(argv);
-
-  const scoreboard = JSON.parse(readFileSync(join(benchDir, 'scoreboard.json'), 'utf8'));
+  const { benchDir, scoreboard } = loadBenchScoreboard(argv);
   const results = JSON.parse(readFileSync(join(benchDir, 'results.json'), 'utf8'));
   const versions: Record<string, string> = results.configuration?.frameworkVersions ?? {};
   const sys = scoreboard.system ?? {};
@@ -371,7 +378,12 @@ ${generatedData.overallScore
 
   const stale: string[] = [];
   for (const t of targets) {
-    const prev = existsSync(t.path) ? readFileSync(t.path, 'utf8') : '';
+    let prev = '';
+    try {
+      prev = readFileSync(t.path, 'utf8');
+    } catch {
+      prev = '';
+    }
     if (prev !== t.next) {
       stale.push(t.path);
       if (!checkOnly) {

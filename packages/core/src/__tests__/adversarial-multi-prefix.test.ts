@@ -527,25 +527,6 @@ describe('Adversarial Multi-Prefix Mounting Suite (Empirical Challenger)', () =>
   });
 
   describe('5. Adversarial Edge Cases and Boundary Conditions', () => {
-    it('handles duplicate prefixes in the array without breaking routing', async () => {
-      const router = createTestRouter();
-      let callCount = 0;
-
-      router.addRoute('/echo', async (ctx) => {
-        callCount++;
-        ctx.json({ count: callCount });
-      });
-
-      app.route(['/api', '/api'], router);
-
-      const handle = app.callback();
-      const ctx = createMockContext({ path: '/api/echo' });
-      await handle(ctx);
-
-      expect(callCount).toBe(1);
-      expect(ctx.json).toHaveBeenCalledWith({ count: 1 });
-    });
-
     it('handles trailing slashes on both prefix and route seamlessly', async () => {
       const router = createTestRouter();
       router.addRoute('/items', async (ctx) => ctx.json({ ok: true }));

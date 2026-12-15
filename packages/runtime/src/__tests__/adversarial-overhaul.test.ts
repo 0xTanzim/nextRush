@@ -10,7 +10,7 @@ describe('Adversarial overhaul — RFC 9110 header name comparison (AO-02)', () 
     expect(sameHeaderName('Content-Type', 'content-type')).toBe(true);
     expect(sameHeaderName('X-Custom_1', 'x-custom_1')).toBe(true);
     expect(isHeaderField('X-A^B', 'x-a~b', 0x78)).toBe(false);
-    expect(specialHeaderMask('Content-Type')).not.toBe(0);
+    expect(specialHeaderMask('Content-Type')).toBe(2);
     expect(specialHeaderMask('C^ntent-Type')).toBe(0);
   });
 

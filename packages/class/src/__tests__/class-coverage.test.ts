@@ -2400,10 +2400,9 @@ describe('@nextrush/class comprehensive branch & pipeline coverage', () => {
       },
     );
 
-    const sRes = await routes.get('GET /bw-tail/shadow/:toString')!(
-      makeCtx({ params: {}, query: {} }),
-    );
-    expect(sRes).toBeDefined();
+    const shadowCtx = makeCtx({ params: {}, query: {} });
+    await routes.get('GET /bw-tail/shadow/:toString')!(shadowCtx);
+    expect(shadowCtx.sentBody).toEqual({ p: undefined, q: undefined });
     await routes.get('GET /bw-tail/shadow-p/:toString')!(makeCtx({ params: { toString: 'x' } }));
     await routes.get('GET /bw-tail/shadow-q')!(makeCtx({ query: null as unknown as Record<string, string> }));
     await routes.get('GET /bw-tail/guarded-shadow-p/:toString')!(makeCtx({ params: { toString: 'y' } }));

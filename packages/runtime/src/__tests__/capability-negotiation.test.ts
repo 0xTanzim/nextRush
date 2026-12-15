@@ -14,12 +14,20 @@ describe('unknown-runtime probing (2.4)', () => {
 
 describe('transport capability flags are present (secureServing, http2)', () => {
   it('exposes secureServing and http2 on every known runtime', () => {
-    for (const rt of ['node', 'bun', 'deno', 'deno-deploy', 'cloudflare-workers', 'vercel-edge', 'edge'] as const) {
-      const caps = capabilitiesFor(rt);
-      expect(caps).toHaveProperty('secureServing');
-      expect(caps).toHaveProperty('http2');
-      expect(typeof caps.secureServing).toBe('boolean');
-      expect(typeof caps.http2).toBe('boolean');
+    const expected = {
+      node: [true, true],
+      bun: [true, false],
+      deno: [true, true],
+      'deno-deploy': [false, false],
+      'cloudflare-workers': [false, false],
+      'vercel-edge': [false, false],
+      edge: [false, false],
+      unknown: [false, false],
+    } as const;
+    for (const [rt, [secureServing, http2]] of Object.entries(expected)) {
+      const caps = capabilitiesFor(rt as keyof typeof expected);
+      expect(caps.secureServing).toBe(secureServing);
+      expect(caps.http2).toBe(http2);
     }
   });
 

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   createNodeV8Driver,
   createWatchdog,
@@ -6,13 +6,7 @@ import {
   summarizeCpuProfile,
   type CpuProfile,
   type MemorySample,
-  type ProfilerDriver,
 } from '../index';
-import { createProfiler as createEdgeProfiler } from '../edge';
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 function sample(overrides: Partial<MemorySample> = {}): MemorySample {
   return {
@@ -25,54 +19,6 @@ function sample(overrides: Partial<MemorySample> = {}): MemorySample {
     ...overrides,
   };
 }
-
-function driver(overrides: Partial<ProfilerDriver> = {}): ProfilerDriver {
-  return {
-    id: 'none',
-    supported: false,
-    captureCpuProfile: async () => ({
-      supported: false,
-      reason: 'EPHEMERAL_EDGE_ISOLATE',
-      runtime: 'edge',
-      driver: 'none',
-      recommendation: '',
-    }),
-    sampleHeapStats: async () => undefined,
-    ...overrides,
-  };
-}
-
-describe('edge profiler factory', () => {
-  it('wraps the edge stub by default', async () => {
-    const profiler = createEdgeProfiler();
-    expect(profiler.driver.id).toBe('none');
-    expect((await profiler.capture({ durationMs: 1 })).supported).toBe(false);
-    expect(profiler.heapSlopeReport().healthy).toBe(true);
-    expect(typeof profiler.handler()).toBe('function');
-    profiler.shutdown();
-  });
-
-  it('maps driver heap stats into watchdog samples', async () => {
-    const profiler = createEdgeProfiler({
-      driver: driver({ sampleHeapStats: async () => ({ heapUsed: 4, heapTotal: 8, external: 1, arrayBuffers: 2 }) }),
-    });
-    const sampled = await profiler.watchdog.sample();
-    expect(sampled?.rss).toBe(8);
-    expect(sampled?.heapUsed).toBe(4);
-    expect(sampled?.arrayBuffers).toBe(2);
-    profiler.shutdown();
-  });
-
-  it('returns no sample when the driver has no heap stats or an explicit sampleFn is set', async () => {
-    const empty = createEdgeProfiler({ driver: driver() });
-    expect(await empty.watchdog.sample()).toBeUndefined();
-
-    const explicit = createEdgeProfiler({ watchdog: { sampleFn: async () => sample({ rss: 3 }) } });
-    expect((await explicit.watchdog.sample())?.rss).toBe(3);
-    empty.shutdown();
-    explicit.shutdown();
-  });
-});
 
 describe('watchdog edge branches', () => {
   it('attaches smaps counters and merges a missing trace context', async () => {

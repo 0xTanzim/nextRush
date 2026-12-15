@@ -73,8 +73,7 @@ describe('parseCookies', () => {
 
   it('should sanitize values by default', () => {
     const cookies = parseCookies('evil=hello%0d%0aworld');
-    expect(cookies.evil).not.toContain('\r');
-    expect(cookies.evil).not.toContain('\n');
+    expect(cookies.evil).toBe('helloworld');
   });
 
   it('should skip sanitizing when disabled', () => {

@@ -93,7 +93,11 @@ describe('E-2: cause is serialized for exposed errors', () => {
     a.cause = b;
     b.cause = a;
     const error = new NextRushError('c', { status: 400, cause: a });
-    expect(() => error.toJSON()).not.toThrow();
+    expect(error.toJSON().cause).toEqual({
+      name: 'Error',
+      message: 'a',
+      cause: { name: 'Error', message: 'b' },
+    });
   });
 });
 

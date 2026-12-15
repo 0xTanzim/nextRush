@@ -24,7 +24,8 @@ describe('RT-5: param-name conflict throws at registration', () => {
   it('does not throw when the param name is consistent', () => {
     const router = createRouter();
     router.get('/users/:id', vi.fn());
-    expect(() => router.get('/users/:id/posts', vi.fn())).not.toThrow();
+    router.get('/users/:id/posts', vi.fn());
+    expect(router.match('GET', '/users/7/posts')?.params).toEqual({ id: '7' });
   });
 });
 

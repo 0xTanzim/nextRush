@@ -47,25 +47,13 @@ describe('a parser failure exposes a framework constant, never the engine text',
     expect(error).toBeInstanceOf(BodyParserError);
     expect((error as BodyParserError).message).toBe('Invalid JSON');
     expect(next).not.toHaveBeenCalled();
-  });
-
-  it('keeps the engine text in a non-enumerable cause', async () => {
-    const error = (await json()(createMockContext('{bad'), vi.fn()).catch(
-      (err: unknown) => err
-    )) as BodyParserError;
 
     const cause = (error as Error).cause;
     expect(typeof cause).toBe('string');
     expect(String(cause).length).toBeGreaterThan(0);
     expect(Object.getOwnPropertyDescriptor(error, 'cause')?.enumerable).toBe(false);
-  });
 
-  it('never serializes the cause into the error body', async () => {
-    const error = (await json()(createMockContext('{bad'), vi.fn()).catch(
-      (err: unknown) => err
-    )) as BodyParserError;
-
-    const serialized = JSON.stringify(error.toJSON());
+    const serialized = JSON.stringify((error as BodyParserError).toJSON());
     expect(serialized).not.toMatch(ENGINE_TEXT);
     expect(serialized).toContain('"message":"Invalid JSON"');
   });
@@ -80,9 +68,7 @@ describe('a parser failure exposes a framework constant, never the engine text',
     expect(urlError.message).toBe('Invalid URL-encoded body');
     expect(urlError.cause).toBe('URI malformed');
     expect(urlError.code).toBe('INVALID_URLENCODED');
-  });
 
-  it('leaves our own diagnostics (size, depth) intact', () => {
     expect(Errors.entityTooLarge(200, 100).message).toContain('Request body too large');
     expect(Errors.jsonDepthExceeded(65, 64).message).toContain('65 exceeds 64');
   });

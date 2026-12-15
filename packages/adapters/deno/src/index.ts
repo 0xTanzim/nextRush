@@ -4,7 +4,7 @@ export type { GracefulShutdownOptions, ServeOptions, ServerInstance } from './ad
 export { HttpError } from '@nextrush/errors';
 export { DenoContext, createDenoContext } from './context';
 
-export { EmptyBodySource, createEmptyBodySource } from './body-source';
+export { EmptyBodySource, createEmptyBodySource } from '@nextrush/runtime';
 
 export { BodyConsumedError, BodyTooLargeError, isDeno, isDeno as isDenoRuntime, ServerStartError } from '@nextrush/runtime';
 

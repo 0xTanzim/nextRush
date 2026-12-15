@@ -20,6 +20,11 @@ describe('P1.3 — Graceful HTTP Shutdown & Boot Barrier Bridge (serve() <-> com
       }
     }
 
+    let markStarted!: () => void;
+    const reqStarted = new Promise<void>((r) => {
+      markStarted = r;
+    });
+
     @Controller('/work')
     class WorkController {
       static readonly inject = [DbPool] as const;
@@ -31,6 +36,7 @@ describe('P1.3 — Graceful HTTP Shutdown & Boot Barrier Bridge (serve() <-> com
       @Get('/slow')
       async slow() {
         events.push(`req:start:connected=${String(this.db.connected)}`);
+        markStarted();
         await new Promise((r) => setTimeout(r, 100));
         events.push(`req:end:connected=${String(this.db.connected)}`);
         return { ok: true, connected: this.db.connected };
@@ -50,7 +56,7 @@ describe('P1.3 — Graceful HTTP Shutdown & Boot Barrier Bridge (serve() <-> com
     expect(events).toEqual(['db:init']);
 
     const reqPromise = fetch(`http://127.0.0.1:${String(server.port)}/work/slow`);
-    await new Promise((r) => setTimeout(r, 25));
+    await reqStarted;
     const closePromise = server.close();
 
     const res = await reqPromise;

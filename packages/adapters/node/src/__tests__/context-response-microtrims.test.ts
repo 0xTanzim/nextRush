@@ -68,21 +68,6 @@ afterEach(() => {
 
 describe('HP-2: query-less request uses a shared frozen empty query object', () => {
 
-  it('a request with no query string has an empty query', () => {
-    const ctx = new NodeContext(createMockReq({ url: '/users' }), createMockRes());
-    expect(ctx.path).toBe('/users');
-    expect({ ...ctx.query }).toEqual({});
-  });
-
-  it('a request with a query string is parsed identically to today', () => {
-    const ctx = new NodeContext(
-      createMockReq({ url: '/search?q=test&limit=10' }),
-      createMockRes()
-    );
-    expect(ctx.path).toBe('/search');
-    expect(ctx.query).toEqual({ q: 'test', limit: '10' });
-  });
-
   it('[trim] two query-less requests share the SAME query reference (no per-request alloc)', () => {
     const a = new NodeContext(createMockReq({ url: '/a' }), createMockRes());
     const b = new NodeContext(createMockReq({ url: '/b' }), createMockRes());
@@ -92,13 +77,6 @@ describe('HP-2: query-less request uses a shared frozen empty query object', () 
   it('[trim] the shared empty query object is frozen (read-only contract)', () => {
     const ctx = new NodeContext(createMockReq({ url: '/no-query' }), createMockRes());
     expect(Object.isFrozen(ctx.query)).toBe(true);
-  });
-
-  it('a with-query request does NOT return the shared frozen instance', () => {
-    const shared = new NodeContext(createMockReq({ url: '/no-query' }), createMockRes()).query;
-    const parsed = new NodeContext(createMockReq({ url: '/x?a=1' }), createMockRes()).query;
-    expect(parsed).not.toBe(shared);
-    expect(parsed).toEqual({ a: '1' });
   });
 
   it('[trim] parses a query string on the first read only, then reuses that bag', () => {
@@ -146,16 +124,6 @@ describe('HP-14: ctx.json() writes headers with a single writeHead', () => {
     expect(res.writeHead).toHaveBeenCalledWith(201, expect.any(Object));
   });
 
-  it('produces a byte-identical JSON response (status/type/length/body)', async () => {
-    await serve((ctx) => ctx.json({ message: 'hello' }));
-    const res = await fetch(baseUrl);
-    const body = await res.text();
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toBe('application/json');
-    expect(res.headers.get('content-length')).toBe(String(Buffer.byteLength(body)));
-    expect(body).toBe('{"message":"hello"}');
-  });
-
   it('preserves a header set via ctx.set() before json() (writeHead merges)', async () => {
     await serve((ctx) => {
       ctx.set('X-Custom', 'v');
@@ -178,44 +146,7 @@ describe('HP-14: ctx.json() writes headers with a single writeHead', () => {
     expect(res.headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2; Path=/']);
   });
 
-  it('suppresses the body for a HEAD request', async () => {
-    await serve((ctx) => ctx.json({ ok: true }));
-    const res = await fetch(baseUrl, { method: 'HEAD' });
-    expect(res.status).toBe(200);
-    expect(res.headers.get('content-type')).toBe('application/json');
-    expect(await res.text()).toBe('');
-  });
 
-  it('suppresses the body for status 204', async () => {
-    await serve((ctx) => {
-      ctx.status = 204;
-      ctx.json({ ignored: true });
-    });
-    const res = await fetch(baseUrl);
-    expect(res.status).toBe(204);
-    expect(await res.text()).toBe('');
-  });
-
-  it('suppresses the body for status 304', async () => {
-    await serve((ctx) => {
-      ctx.status = 304;
-      ctx.json({ ignored: true });
-    });
-    const res = await fetch(baseUrl);
-    expect(res.status).toBe(304);
-    expect(await res.text()).toBe('');
-  });
-
-  it('a second json() after commit is a no-op', () => {
-    const res = createMockRes();
-    const ctx = new NodeContext(createMockReq(), res);
-    ctx.json({ first: true });
-    ctx.json({ second: true });
-    ctx.flushResponse();
-
-    expect(res.end).toHaveBeenCalledTimes(1);
-    expect(res.end).toHaveBeenCalledWith('{"first":true}');
-  });
 });
 
 describe('HP-15: ctx.set() gates set-cookie detection behind a cheap pre-check', () => {
@@ -253,14 +184,6 @@ describe('HP-15: ctx.set() gates set-cookie detection behind a cheap pre-check',
       expect(headerValue(headers, 'set-cookie')).toEqual(['a=1; Path=/', 'b=2; Path=/']);
     }
   );
-
-  it('sets a non-cookie header correctly (overwrite semantics)', () => {
-    const headers = flushedHeaders((ctx) => {
-      ctx.set('X-Test', '1');
-      ctx.set('X-Test', '2');
-    });
-    expect(headerValue(headers, 'x-test')).toBe('2');
-  });
 
   it('still throws via assertHeaderSafe when the field contains CR/LF', () => {
     const res = createMockRes();

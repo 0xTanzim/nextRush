@@ -141,6 +141,3 @@ export function normalizeCharset(
   return defaultCharset;
 }
 
-export function isCharsetSupported(charset: string): boolean {
-  return SUPPORTED_CHARSETS.has(charset.toLowerCase());
-}

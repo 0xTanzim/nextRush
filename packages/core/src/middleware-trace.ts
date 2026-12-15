@@ -141,7 +141,7 @@ export function composeTracedPipeline(
   return createTracedPipelineRunner(stack, warnDoubleResponse, terminalLast, observer);
 }
 
-export function createTracedPipelineRunner(
+function createTracedPipelineRunner(
   stack: readonly Middleware[],
   warnDoubleResponse: boolean,
   terminalLast: boolean,

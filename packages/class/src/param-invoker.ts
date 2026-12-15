@@ -3,8 +3,8 @@ import { finishPlain } from './response-settler.js';
 import { BODY_READER, type ParamDescriptor, type RouteContext, type RouteHandler } from './types.js';
 import { validated } from './validation.js';
 
-export type SyncExtractor = (ctx: RouteContext) => unknown;
-export type InvokeFn = (controller: object, ctx: RouteContext) => unknown;
+type SyncExtractor = (ctx: RouteContext) => unknown;
+type InvokeFn = (controller: object, ctx: RouteContext) => unknown;
 export type PipelineFn = (ctx: RouteContext, slots?: unknown[]) => unknown;
 export type MethodFn = (...args: unknown[]) => unknown;
 

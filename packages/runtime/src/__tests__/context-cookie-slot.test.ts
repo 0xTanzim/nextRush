@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { CapabilityNotInitializedError } from '@nextrush/errors';
 import { UNINITIALIZED_COOKIES } from '../capabilities';
 import { WebContextBase } from '../web-context-base';
 import type { WebStreamRunners } from '../web-context-base';
@@ -20,16 +19,10 @@ describe('Context cookie slot wiring (WebContextBase)', () => {
     expect(ctx.cookies).toBe(UNINITIALIZED_COOKIES);
   });
 
-  it('reading ctx.cookies does not throw', () => {
+  it('serializes the uninitialized stub to its exact empty shell', () => {
     const ctx = new TestContext(new Request('http://localhost/'));
-    expect(() => ctx.cookies).not.toThrow();
-    expect(() => JSON.stringify({ cookies: ctx.cookies })).not.toThrow();
-  });
-
-  it('operations on the fresh context throw the cookies diagnostic', () => {
-    const ctx = new TestContext(new Request('http://localhost/'));
-    expect(() => ctx.cookies.get('a')).toThrow(CapabilityNotInitializedError);
-    expect(() => ctx.cookies.set('a', 'b')).toThrow(CapabilityNotInitializedError);
+    expect(JSON.stringify({ cookies: ctx.cookies })).toBe('{"cookies":{"signed":{}}}');
+    expect(Object.keys(ctx.cookies).sort()).toEqual(['all', 'delete', 'get', 'has', 'set', 'signed']);
   });
 
   it('the slot is reassignable for middleware activation', () => {

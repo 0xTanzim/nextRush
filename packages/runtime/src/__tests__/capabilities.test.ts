@@ -3,9 +3,17 @@ import { CapabilityNotInitializedError } from '@nextrush/errors';
 import { UNINITIALIZED_COOKIES, UNINITIALIZED_SIGNED_COOKIES } from '../capabilities';
 
 describe('UNINITIALIZED_COOKIES', () => {
-  it('property access does not throw', () => {
-    expect(() => UNINITIALIZED_COOKIES).not.toThrow();
-    expect(UNINITIALIZED_COOKIES).toBeTypeOf('object');
+  it('exposes the exact stub surface', () => {
+    expect(Object.keys(UNINITIALIZED_COOKIES).sort()).toEqual([
+      'all',
+      'delete',
+      'get',
+      'has',
+      'set',
+      'signed',
+    ]);
+    expect(Object.keys(UNINITIALIZED_SIGNED_COOKIES).sort()).toEqual(['delete', 'get', 'set']);
+    expect(UNINITIALIZED_COOKIES.signed).toBe(UNINITIALIZED_SIGNED_COOKIES);
   });
 
   it('every plain operation throws COOKIES_NOT_INITIALIZED', () => {
@@ -33,10 +41,13 @@ describe('UNINITIALIZED_COOKIES', () => {
       () => UNINITIALIZED_COOKIES.signed.delete('a'),
     ]) {
       expect(invoke).toThrow(CapabilityNotInitializedError);
+      try {
+        invoke();
+      } catch (error) {
+        expect((error as CapabilityNotInitializedError).code).toBe('SIGNED_COOKIES_NOT_INITIALIZED');
+        expect((error as CapabilityNotInitializedError).capability).toBe('signedCookies');
+      }
     }
-    expect(() => UNINITIALIZED_COOKIES.signed.get('a')).toThrowError(
-      expect.objectContaining({ code: 'SIGNED_COOKIES_NOT_INITIALIZED' })
-    );
   });
 
   it('the diagnostic message contains WHAT, WHY, HOW, WHERE', () => {
@@ -56,9 +67,5 @@ describe('UNINITIALIZED_COOKIES', () => {
     expect(Object.isFrozen(UNINITIALIZED_COOKIES)).toBe(true);
     expect(UNINITIALIZED_COOKIES.signed).toBe(UNINITIALIZED_SIGNED_COOKIES);
     expect(UNINITIALIZED_COOKIES).toBe(UNINITIALIZED_COOKIES);
-  });
-
-  it('async signed operations reject (they are sync-throwing here)', () => {
-    expect(() => UNINITIALIZED_COOKIES.signed.get('a')).toThrow(CapabilityNotInitializedError);
   });
 });

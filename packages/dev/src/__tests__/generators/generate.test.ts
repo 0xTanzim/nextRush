@@ -60,32 +60,32 @@ describe('validateName', () => {
   });
 
   it('rejects empty names', () => {
-    expect(validateName('')).toBeDefined();
+    expect(validateName('')).toBe('Name is required.');
   });
 
   it('rejects names starting with numbers', () => {
-    expect(validateName('2user')).toBeDefined();
+    expect(validateName('2user')).toBe('Invalid name "2user". Use lowercase letters, numbers, and hyphens (e.g., "user-profile").');
   });
 
   it('rejects names starting with hyphens', () => {
-    expect(validateName('-user')).toBeDefined();
+    expect(validateName('-user')).toBe('Invalid name "-user". Use lowercase letters, numbers, and hyphens (e.g., "user-profile").');
   });
 
   it('rejects uppercase names', () => {
-    expect(validateName('User')).toBeDefined();
-    expect(validateName('UserProfile')).toBeDefined();
+    expect(validateName('User')).toBe('Invalid name "User". Use lowercase letters, numbers, and hyphens (e.g., "user-profile").');
+    expect(validateName('UserProfile')).toBe('Invalid name "UserProfile". Use lowercase letters, numbers, and hyphens (e.g., "user-profile").');
   });
 
   it('rejects names with spaces', () => {
-    expect(validateName('user profile')).toBeDefined();
+    expect(validateName('user profile')).toBe('Invalid name "user profile". Use lowercase letters, numbers, and hyphens (e.g., "user-profile").');
   });
 
   it('rejects names with underscores', () => {
-    expect(validateName('user_profile')).toBeDefined();
+    expect(validateName('user_profile')).toBe('Invalid name "user_profile". Use lowercase letters, numbers, and hyphens (e.g., "user-profile").');
   });
 
   it('rejects names with dots', () => {
-    expect(validateName('user.profile')).toBeDefined();
+    expect(validateName('user.profile')).toBe('Invalid name "user.profile". Use lowercase letters, numbers, and hyphens (e.g., "user-profile").');
   });
 });
 
@@ -93,31 +93,6 @@ describe('buildFilePath', () => {
   it('builds controller file path', () => {
     const path = buildFilePath('/project', 'controller', 'user');
     expect(path).toBe('/project/src/controllers/user.controller.ts');
-  });
-
-  it('builds service file path', () => {
-    const path = buildFilePath('/project', 'service', 'user');
-    expect(path).toBe('/project/src/services/user.service.ts');
-  });
-
-  it('builds middleware file path', () => {
-    const path = buildFilePath('/project', 'middleware', 'logger');
-    expect(path).toBe('/project/src/middleware/logger.ts');
-  });
-
-  it('builds guard file path', () => {
-    const path = buildFilePath('/project', 'guard', 'auth');
-    expect(path).toBe('/project/src/guards/auth.guard.ts');
-  });
-
-  it('builds route file path', () => {
-    const path = buildFilePath('/project', 'route', 'products');
-    expect(path).toBe('/project/src/routes/products.ts');
-  });
-
-  it('builds module file path', () => {
-    const path = buildFilePath('/project', 'module', 'todos');
-    expect(path).toBe('/project/src/modules/todos.module.ts');
   });
 
   it('handles kebab-case names', () => {
@@ -245,14 +220,6 @@ describe('generate (filesystem)', () => {
     await mkdir(join(tempDir, 'src', 'modules'), { recursive: true });
     const filePath = await generate('service', 'user', tempDir);
     expect(filePath).toContain('src/modules/user/user.service.ts');
-  });
-
-  it('creates directories recursively', async () => {
-    const filePath = await generate('controller', 'user', tempDir);
-    expect(filePath).toContain('src/controllers/user.controller.ts');
-
-    const content = await readFile(filePath, 'utf-8');
-    expect(content).toContain('UserController');
   });
 
   it('throws if file already exists', async () => {

@@ -11,10 +11,10 @@
 | **Depends on** | none — zero dependencies (imports no other package) |
 | **Depended on by** | `@nextrush/errors`, `core`, `router`, `runtime`, `di`, `class`, every adapter and middleware, and the `nextrush` meta package |
 | **Public entry** | `src/index.ts` (barrel — exports only) |
-| **Internal modules** | 13 files · 2,088 LOC · largest `context.ts` 535 LOC (above the 300 target — see Contributor notes) |
-| **On the request hot path?** | **No** — compile-time contracts; the only runtime artifacts are four constants |
+| **Internal modules** | 23 files · 2,206 LOC · largest `ax.ts` 647 LOC (type declarations); `context.ts` 313 LOC |
+| **On the request hot path?** | **No** — compile-time contracts; runtime artifacts are 26 guarded values (constants, symbols, two functions) |
 | **Runtime coupling** | None — no `node:*`, no runtime globals; stream types are structural |
-| **State model** | Stateless — type declarations plus four immutable constant values |
+| **State model** | Stateless — type declarations plus immutable constant/symbol values |
 
 ## Responsibilities
 
@@ -50,7 +50,7 @@ Must remain:
 
 - **Zero-dependency** — the root of the hierarchy; importing anything would create a cycle
 - **Runtime-independent** — no `node:*`, `process`, `Deno`, `Bun`, or DOM globals, so every runtime shares one contract
-- **Near-zero runtime** — no logic; only the four constant value exports may emit JavaScript
+- **Near-zero runtime** — no logic beyond `settleHandlerReturn`/`hdrBit`; only the 26 guarded runtime values may emit JavaScript
 - **ESM-only** — no CommonJS build
 - **Public API sealed** — the exported surface is semver-guarded (ADR-0005); a contract change ripples through every package
 
@@ -125,7 +125,17 @@ src/
 ├── runtime.ts          # Runtime union, RuntimeCapabilities/Info, BodySource
 ├── stream.ts           # SSEEvent, Base/Text/SSE/NDJSON stream writer contracts
 ├── standard-schema.ts  # Vendored StandardSchemaV1 contract + InferOutput
-└── logger.ts           # Structured Logger interface
+├── logger.ts           # Structured Logger interface
+├── app-ir.ts           # CompiledRouteIR/CompiledAppIR/CompiledSlot/CompiledMatcher, RouteCaps, StageKind
+├── ax.ts               # AX/diagnostic/envelope and benchmark contract types
+├── body-reader.ts      # DeferredBodyReader + BODY_READER symbol
+├── cookies.ts          # CookieCapability/SignedCookieCapability and cookie option types
+├── dispatch-marker.ts  # DISPATCH_SETTLED_SYNC marker + RESOLVED_PROMISE singleton
+├── outgoing-response.ts # OUTGOING_RESPONSE symbol + handle contract
+├── security-audit.ts   # SECURITY_AUDIT symbol + verdict/check contracts
+├── settle.ts           # settleHandlerReturn — the package's one behavioral helper
+├── telemetry.ts        # Route telemetry ids/keys, PipelineStage, TelemetryObserver
+└── trusted-headers.ts  # SET_TRUSTED_HEADERS symbol + hdrBit header-mask hash
 ```
 
 ### Module responsibilities
@@ -144,6 +154,16 @@ src/
 | `stream.ts` | The text/SSE/NDJSON writer contracts consumed by `@nextrush/stream`. |
 | `standard-schema.ts` | The vendored, dependency-free validation contract shared across packages. |
 | `logger.ts` | The four-level structured logging interface. |
+| `app-ir.ts` | The compiled IR contracts core/router produce and consume. |
+| `ax.ts` | AX/diagnostic/envelope and benchmark contract types. |
+| `body-reader.ts` | The deferred body-reader carrier contract. |
+| `cookies.ts` | The cookie capability and option contracts. |
+| `dispatch-marker.ts` | The sync-settled dispatch marker and resolved-promise singleton. |
+| `outgoing-response.ts` | The outgoing-response handle contract. |
+| `security-audit.ts` | The boot-time security-audit contracts. |
+| `settle.ts` | Handler-return settling onto `Context` (behavioral, property-tested). |
+| `telemetry.ts` | Route telemetry ids/keys and the observer contract. |
+| `trusted-headers.ts` | The trusted-header batching symbol and bit hash. |
 | `index.ts` | The sealed public barrel — re-exports only. |
 
 ## Component relationships
@@ -191,13 +211,13 @@ block-beta
   style context fill:#2563eb,color:#fff,stroke:#1e40af
 ```
 
-`context.ts` is the load-bearing module: it composes the HTTP, runtime, and stream shapes and is imported by every higher-level contract. This is why it is the largest file (535 LOC) — see Contributor notes.
+`context.ts` is the load-bearing module: it composes the HTTP, runtime, and stream shapes and is imported by every higher-level contract. This is a large file (313 LOC) — see Contributor notes.
 
 ---
 
 ## Lifecycle
 
-`@nextrush/types` has **no runtime lifecycle**. It is not constructed, booted, or torn down — it is a set of compile-time declarations plus four constant values. At build (`tsdown`), every `interface` and `type` is erased and only `HttpStatus`, `HTTP_METHODS`, `ContentType`, and the `ROUTE_METADATA` symbol survive into `dist`.
+`@nextrush/types` has **no runtime lifecycle**. It is not constructed, booted, or torn down — it is a set of compile-time declarations plus a small set of runtime values (constants, `Symbol.for` identities, `hdrBit`, `settleHandlerReturn`). At build (`tsdown`), every `interface` and `type` is erased; the surviving runtime values are exactly the 26 names guarded by `public-surface.test.ts`.
 
 The only "lifecycle" worth naming is **compile-time conformance**: a consumer imports a contract, and the type checker verifies (structurally) that the consumer's implementation matches it — a schema library satisfying `StandardSchemaV1`, an adapter satisfying `ServerAdapter`, a concrete context satisfying `AdapterContext`. Nothing happens at runtime; the guarantee is discharged entirely by `tsc`.
 
@@ -367,7 +387,7 @@ Rejected: making the transport-heavy adapter shape the base would leak `markResp
 
 ## Evolution strategy
 
-- **Stable (semver-guarded):** the entire exported surface — every contract, the four constants, and the option/data types (ADR-0005). Because every package depends on it, a breaking change here is a framework-wide major.
+- **Stable (semver-guarded):** the entire exported surface — every contract, the guarded runtime values, and the option/data types (ADR-0005). Because every package depends on it, a breaking change here is a framework-wide major.
 - **May change without notice:** internal module *layout* (how types are grouped across files), JSDoc, and the ordering within the barrel — none are observable to consumers.
 - **Changes only via RFC:** any change to the `Context` / `Middleware` / `Router` / `Container` / `Extension` / adapter contracts, or to the invariants above.
 
@@ -377,7 +397,7 @@ Rejected: making the transport-heavy adapter shape the base would leak `markResp
 
 Before changing this package, read: [ADR-0005 (package tiers & sealed surface)](https://github.com/0xTanzim/nextRush/blob/main/docs/adr/package-governance/ADR-0005-package-tiers-sealed-surface-deprecation.md), `__tests__/public-surface.test.ts` (the export guard you must update deliberately, never casually), and the module DAG above (know what imports what before moving a type between files).
 
-Note on size: the package is **2,088 LOC across 13 files** — well above the 500-LOC package target in `architecture.instructions.md`, because it has absorbed the DI, extension, route-metadata, adapter-conformance, streaming, and Standard Schema contracts since that target was set. The bulk is JSDoc and interface declarations (near-zero compiled output), but `context.ts` (535 LOC) is a genuine outlier above the 300-line file cap. It concentrates the central `Context` contract and its heavy per-member documentation; the sanctioned split, if it grows further, is to move the streaming methods and `ContextOptions` into a sibling module — do **not** fragment the `Context` interface itself across files, since consumers rely on it as one shape. Any material growth here should update this note and the `architecture.instructions.md` target in the same change (source wins).
+Note on size: the package is **2,206 LOC across 23 src files** — well above the 500-LOC package target in `architecture.instructions.md`, because it has absorbed the DI, extension, route-metadata, adapter-conformance, streaming, and Standard Schema contracts since that target was set. The bulk is JSDoc and interface declarations (near-zero compiled output), but `ax.ts` (647 LOC, type declarations) and `context.ts` (313 LOC) exceed the 300-line file cap. It concentrates the central `Context` contract and its heavy per-member documentation; the sanctioned split, if it grows further, is to move the streaming methods and `ContextOptions` into a sibling module — do **not** fragment the `Context` interface itself across files, since consumers rely on it as one shape. Any material growth here should update this note and the `architecture.instructions.md` target in the same change (source wins).
 
 ## Architecture checklist
 

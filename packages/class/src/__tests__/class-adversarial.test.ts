@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   CONTAINER,
-  ModuleVisibilityError,
   Service,
   createContainer,
   createToken,
@@ -371,41 +370,6 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
       routes.get('GET /cyc-mod')!(ctx);
       expect(ctx._jsonCalls[0]?.body).toEqual({ ok: true });
     });
-
-    it('enforces DuplicateRouteError across controllers and ModuleVisibilityError on private provider access', () => {
-      @Controller('/dup')
-      class DupA {
-        @Get('/x')
-        a() { return { a: 1 }; }
-      }
-      @Controller('/dup')
-      class DupB {
-        @Get('/x')
-        b() { return { b: 2 }; }
-      }
-
-      const { app } = createHarness();
-      expect(() => registerControllers(app, [DupA, DupB])).toThrow(DuplicateRouteError);
-
-      @Service()
-      class PrivateRepo {}
-
-      @Controller('/leak')
-      class LeakCtrl {
-        static readonly inject = [PrivateRepo] as const;
-        constructor(readonly r: PrivateRepo) {}
-        @Get('/')
-        get() { return { ok: true }; }
-      }
-
-      @Module({ providers: [PrivateRepo] })
-      class SecretMod {}
-
-      @Module({ imports: [SecretMod], controllers: [LeakCtrl] })
-      class ConsumerMod {}
-
-      expect(() => registerModule(createHarness().app, ConsumerMod)).toThrow(ModuleVisibilityError);
-    });
   });
 
   describe('3. Controller inheritance isolation (NestJS #5553) & prototype pollution defense', () => {
@@ -629,7 +593,7 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
 
       @Controller('/child-ovr')
       class ChildOvrCtrl extends BaseOvrCtrl {
-        @Get('/items')
+        @Post('/things')
         override list() {
           return { source: 'child' };
         }
@@ -637,9 +601,10 @@ describe('@nextrush/class — Hard Adversarial & Enterprise Torture Suite', () =
 
       const { app, routes } = createHarness();
       registerControllers(app, [ChildOvrCtrl]);
-      const ctx = makeCtx();
-      await routes.get('GET /child-ovr/items')!(ctx);
+      const ctx = makeCtx({ method: 'POST' });
+      await routes.get('POST /child-ovr/things')!(ctx);
       expect(ctx._jsonCalls[0]?.body).toEqual({ source: 'child' });
+      expect(routes.has('GET /child-ovr/items')).toBe(false);
     });
 
     it('catches non-Error thrown primitives (throw "raw-string") cleanly in ExceptionFilter', async () => {

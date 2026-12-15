@@ -49,7 +49,6 @@ export const SUPPORTED_CHARSETS = new Set([
   'utf-16le',
 ]);
 
-export const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export const PATTERNS = {
   JSON_CONTENT_TYPE: /^application\/(?:json|[^;]*\+json)(?:;|$)/i,

@@ -71,7 +71,7 @@ describe('settleHandlerReturn — property oracle', () => {
     );
   });
 
-  it('routes arbitrary send-kind values to ctx.send with the oracle conversion', () => {
+  it('routes arbitrary send-kind values to ctx.send with the oracle conversion, and is a no-op for undefined/responded', () => {
     fc.assert(
       fc.property(sendValues, ({ value, expected }) => {
         const fake = new FakeCtx();
@@ -82,9 +82,6 @@ describe('settleHandlerReturn — property oracle', () => {
       }),
       { numRuns: 300 }
     );
-  });
-
-  it('is a no-op for undefined on a fresh context and for arbitrary values on a responded context', () => {
     const fresh = new FakeCtx();
     settleHandlerReturn(asCtx(fresh), undefined);
     expect(fresh.jsonCalls).toEqual([]);
@@ -137,7 +134,7 @@ describe('settleHandlerReturn — property oracle', () => {
     );
   });
 
-  it('sends streams and node-readable lookalikes as-is', () => {
+  it('sends streams and node-readable lookalikes as-is, routes pipe-only and null-prototype objects to json', () => {
     fc.assert(
       fc.property(fc.integer({ min: 0, max: 255 }), (byte) => {
         const fake = new FakeCtx();
@@ -162,5 +159,16 @@ describe('settleHandlerReturn — property oracle', () => {
       }),
       { numRuns: 50 }
     );
+    const pipeFake = new FakeCtx();
+    const pipeOnly = { pipe: () => undefined };
+    settleHandlerReturn(asCtx(pipeFake), pipeOnly);
+    expect(pipeFake.jsonCalls).toEqual([pipeOnly]);
+    expect(pipeFake.sendCalls).toEqual([]);
+    const nullFake = new FakeCtx();
+    const nullProto: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    nullProto['a'] = 1;
+    settleHandlerReturn(asCtx(nullFake), nullProto);
+    expect(nullFake.jsonCalls).toEqual([nullProto]);
+    expect(nullFake.sendCalls).toEqual([]);
   });
 });

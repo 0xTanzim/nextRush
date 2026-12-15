@@ -76,7 +76,7 @@ const handlers: Record<string, (lookups: { count: number }) => Handler> = {
       return handler(request, info as never);
     },
   }),
-  edge: (lookups) => ({
+  edge: () => ({
     invoke: async (request, timeout) => {
       const app = createApp({ proxy: 1 });
       app.use((ctx) => {
@@ -84,9 +84,7 @@ const handlers: Record<string, (lookups: { count: number }) => Handler> = {
       });
       await app.ready();
       const handler = createFetchHandler(app, { timeout });
-      const response = await handler(request);
-      if (lookups.count === 0) lookups.count += 0;
-      return response;
+      return handler(request);
     },
   }),
 };

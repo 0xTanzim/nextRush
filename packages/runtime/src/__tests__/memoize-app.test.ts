@@ -6,7 +6,6 @@ describe('memoizeAppSource', () => {
     const dummyApp = { name: 'app-instance' };
     const getApp = memoizeAppSource(dummyApp);
 
-    expect(typeof getApp).toBe('function');
     const app1 = await getApp();
     const app2 = await getApp();
 

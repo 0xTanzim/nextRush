@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ValidationError } from '@nextrush/errors';
 import { runSchema } from '../run-schema.js';
 import { catchErr, fake } from './_helpers.js';
 
@@ -10,7 +11,10 @@ describe('runSchema', () => {
 
   it('throws ValidationError when the schema reports issues', async () => {
     const schema = fake(() => ({ issues: [{ message: 'Required' }] }));
-    await expect(runSchema(schema, {}, 'body')).rejects.toThrow();
+    const err = await catchErr(runSchema(schema, {}, 'body'));
+    expect(err).toBeInstanceOf(ValidationError);
+    expect(err.issues).toHaveLength(1);
+    expect(err.issues[0]?.message).toBe('Required');
   });
 
   it('awaits an async validate()', async () => {

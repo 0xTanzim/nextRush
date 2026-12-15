@@ -2,7 +2,7 @@ import { BODY_READER, type BodyReaderCarrier, type DeferredBodyReader } from '@n
 
 import type { BodyParserContext } from './types.js';
 
-export type BodyReadFn = () => Promise<unknown>;
+type BodyReadFn = () => Promise<unknown>;
 
 export function installLazyReader(ctx: BodyParserContext, read: BodyReadFn): void {
   const carrier = ctx as BodyParserContext & BodyReaderCarrier;

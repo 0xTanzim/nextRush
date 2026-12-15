@@ -21,46 +21,52 @@ function route(
 }
 
 describe('toOpenApiPath / extractPathParams', () => {
-  it('converts :param to {param}', () => {
+  it('converts :param to {param} and extracts param names', () => {
     expect(toOpenApiPath('/users/:id/posts/:postId')).toBe('/users/{id}/posts/{postId}');
-  });
-  it('extracts path param names', () => {
     expect(extractPathParams('/users/:id/posts/:postId')).toEqual(['id', 'postId']);
   });
 });
 
 describe('generateDocument', () => {
-  it('produces a valid empty 3.1 doc with default info', async () => {
+  it('produces a valid empty 3.1 doc and applies info overrides', async () => {
     const doc = await generateDocument([], {});
     expect(doc.openapi).toBe('3.1.0');
     expect(doc.info).toEqual({ title: 'API', version: '1.0.0' });
     expect(doc.paths).toEqual({});
-  });
-
-  it('applies info overrides', async () => {
-    const doc = await generateDocument([], {
+    const overridden = await generateDocument([], {
       info: { title: 'My API', version: '2.0.0', description: 'x' },
     });
-    expect(doc.info).toEqual({ title: 'My API', version: '2.0.0', description: 'x' });
+    expect(overridden.info).toEqual({ title: 'My API', version: '2.0.0', description: 'x' });
   });
 
   it('adds a path + operation with operationId and default responses', async () => {
     const doc = await generateDocument([route({ method: 'GET', path: '/health' })], {});
-    const paths = doc.paths as Record<string, any>;
-    expect(paths['/health'].get.operationId).toBe('get_health');
-    expect(paths['/health'].get.responses).toEqual({ default: { description: 'Response' } });
+    expect(doc).toEqual({
+      openapi: '3.1.0',
+      info: { title: 'API', version: '1.0.0' },
+      paths: {
+        '/health': {
+          get: {
+            operationId: 'get_health',
+            responses: { default: { description: 'Response' } },
+          },
+        },
+      },
+    });
   });
 
   it('converts path params and emits path parameters', async () => {
     const doc = await generateDocument([route({ method: 'GET', path: '/users/:id' })], {});
-    const paths = doc.paths as Record<string, any>;
-    expect(paths['/users/{id}']).toBeDefined();
-    expect(paths['/users/{id}'].get.parameters).toContainEqual({
-      name: 'id',
-      in: 'path',
-      required: true,
-      schema: { type: 'string' },
+    expect(doc.paths).toEqual({
+      '/users/{id}': {
+        get: {
+          operationId: 'get_users_id',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { default: { description: 'Response' } },
+        },
+      },
     });
+    expect(Object.keys(doc.paths)).toEqual(['/users/{id}']);
   });
 
   it('emits requestBody from request.body', async () => {
@@ -122,34 +128,30 @@ describe('generateDocument', () => {
     );
     const op = (doc.paths as Record<string, any>)['/x'].get;
     expect(op.summary).toBe('S');
+    expect(op.description).toBe('D');
     expect(op.tags).toEqual(['t']);
     expect(op.deprecated).toBe(true);
   });
 
-  it('skips visibility:internal routes', async () => {
-    const doc = await generateDocument(
-      [
-        route({ method: 'GET', path: '/secret', metadata: { visibility: 'internal' } }),
-        route({ method: 'GET', path: '/public' }),
-      ],
-      {}
-    );
-    const paths = doc.paths as Record<string, any>;
-    expect(paths['/secret']).toBeUndefined();
-    expect(paths['/public']).toBeDefined();
-  });
-
-  it('skips excluded path prefixes', async () => {
-    const doc = await generateDocument(
-      [
-        route({ method: 'GET', path: '/internal/metrics' }),
-        route({ method: 'GET', path: '/public' }),
-      ],
-      { exclude: ['/internal'] }
-    );
-    const paths = doc.paths as Record<string, any>;
-    expect(paths['/internal/metrics']).toBeUndefined();
-    expect(paths['/public']).toBeDefined();
+  it.each([
+    {
+      label: 'visibility:internal routes',
+      hidden: route({ method: 'GET', path: '/secret', metadata: { visibility: 'internal' } }),
+      options: {},
+    },
+    {
+      label: 'excluded path prefixes',
+      hidden: route({ method: 'GET', path: '/internal/metrics' }),
+      options: { exclude: ['/internal'] },
+    },
+  ])('skips $label', async ({ hidden, options }) => {
+    const doc = await generateDocument([hidden, route({ method: 'GET', path: '/public' })], options);
+    expect(doc.paths).toEqual({
+      '/public': {
+        get: { operationId: 'get_public', responses: { default: { description: 'Response' } } },
+      },
+    });
+    expect(Object.keys(doc.paths)).toEqual(['/public']);
   });
 
   it('expands an isAnyMethod route into an operation for every standard HTTP method (T016)', async () => {
@@ -158,11 +160,16 @@ describe('generateDocument', () => {
       {}
     );
     const pathItem = (doc.paths as Record<string, any>)['/proxy'];
-    expect(pathItem).toBeDefined();
-    for (const verb of ['get', 'post', 'put', 'delete', 'patch', 'head', 'options']) {
-      expect(pathItem[verb]).toBeDefined();
-      expect(pathItem[verb].operationId).toBe(`${verb}_proxy`);
-    }
+    const verbs = ['get', 'post', 'put', 'delete', 'patch', 'head', 'options'];
+    expect(pathItem).toEqual(
+      Object.fromEntries(
+        verbs.map((verb) => [
+          verb,
+          { operationId: `${verb}_proxy`, responses: { default: { description: 'Response' } } },
+        ])
+      )
+    );
+    expect(Object.keys(pathItem)).toEqual(verbs);
     expect(pathItem.query).toBeUndefined();
   });
 
@@ -186,8 +193,32 @@ describe('generateDocument', () => {
 
     expect(doc.openapi).toBe('3.2.0');
     const pathItem = (doc.paths as Record<string, any>)['/search'];
-    expect(pathItem.query).toBeDefined();
-    expect(pathItem.query.operationId).toBe('query_search');
+    expect(pathItem).toEqual({
+      query: {
+        operationId: 'query_search',
+        summary: 'Search',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', properties: { filter: { type: 'string' } } },
+            },
+            'application/graphql': {
+              schema: { type: 'object', properties: { filter: { type: 'string' } } },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'OK',
+            content: {
+              'application/json': { schema: { type: 'array' } },
+            },
+          },
+          '415': { description: 'Unsupported Media Type' },
+        },
+      },
+    });
     expect(Object.keys(pathItem.query.requestBody.content)).toEqual([
       'application/json',
       'application/graphql',
@@ -217,8 +248,21 @@ describe('generateDocument', () => {
     );
     expect(doc.openapi).toBe('3.2.0');
     const pathItem = (doc.paths as Record<string, any>)['/proxy'];
-    expect(pathItem.query).toBeDefined();
+    expect(pathItem.query).toEqual({
+      operationId: 'query_proxy',
+      responses: { default: { description: 'Response' } },
+    });
     expect(pathItem.query.operationId).toBe('query_proxy');
+    expect(Object.keys(pathItem)).toEqual([
+      'get',
+      'post',
+      'put',
+      'delete',
+      'patch',
+      'query',
+      'head',
+      'options',
+    ]);
   });
 
   it('scopes acceptQuery strictly to query verbs and emits requestBody + 415 for schema-less QUERY routes', async () => {

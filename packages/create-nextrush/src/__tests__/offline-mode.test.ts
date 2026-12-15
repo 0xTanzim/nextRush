@@ -25,9 +25,9 @@ describe('explicit offline resolution (task 2.3)', () => {
     const { versions } = await resolveVersions(['nextrush', '@nextrush/dev'], { offline: true });
 
     expect(globalThis.fetch).not.toHaveBeenCalled();
-    expect(versions.get('nextrush')).toBeDefined();
+    expect(versions.get('nextrush')).toBe('^4.2.0');
     expect(versions.get('nextrush')).not.toBe('^99.0.0');
-    expect(versions.get('@nextrush/dev')).toBeDefined();
+    expect(versions.get('@nextrush/dev')).toBe('^1.1.4');
     expect(versions.get('@nextrush/dev')).not.toBe(versions.get('nextrush'));
   });
 

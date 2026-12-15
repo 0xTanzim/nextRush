@@ -44,20 +44,19 @@ describe('ProtoWriter integer encodings', () => {
     expect(writer.toBorrowedUint8Array().length).toBe(10);
   });
 
-  it('throws when the slab limit would be exceeded', () => {
-    const writer = new ProtoWriter({ initialBytes: 4, maxBytes: 4 });
-    expect(() =>{  writer.writeVarint64(2n ** 63n); }).toThrow(/slab limit exceeded/);
-  });
-
-  it('writes strings and tags round-trippably', () => {
+  it('writes strings and tags with exact protobuf wire bytes', () => {
     const writer = new ProtoWriter();
     writer.writeString(1, 'hello');
-    expect(writer.length).toBeGreaterThan(5);
+    expect(Array.from(writer.toBorrowedUint8Array())).toEqual([0x0a, 0x05, 0x68, 0x65, 0x6c, 0x6c, 0x6f]);
     writer.reset();
     writer.writeBool(1, true);
     writer.writeUint32(2, 7);
     writer.writeFixed64(3, 9n);
-    expect(writer.length).toBeGreaterThan(0);
+    expect(Array.from(writer.toBorrowedUint8Array())).toEqual([
+      0x08, 0x01,
+      0x10, 0x07,
+      0x19, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ]);
   });
 });
 

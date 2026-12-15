@@ -255,7 +255,7 @@ describe('Phase 2: @nextrush/stream 5 Telemetry Traps', () => {
 
   it('flushes incomplete UTF-8 decoder tail on SSEWriter.consume() end and rejects empty NDJSON batch when aborted', async () => {
     const { bridge } = makeBridge();
-    const { ctx, abort, getStream } = makeStreamCtx(bridge);
+    const { ctx, getStream } = makeStreamCtx(bridge);
 
     const incompleteUtf8 = new Uint8Array([0xf0, 0x9f]);
     await runSSEStream(
@@ -287,6 +287,5 @@ describe('Phase 2: @nextrush/stream 5 Telemetry Traps', () => {
       },
       { flushHeaders: true },
     );
-    abort();
   });
 });

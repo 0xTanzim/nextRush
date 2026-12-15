@@ -87,7 +87,6 @@ describe('lambda-function-url round-trip', () => {
     const handler = createServerlessAdapter({ mappers: [lambdaFunctionUrl] }).createHandler(app);
 
     const res = await handler(event({ rawPath: '/c' }));
-    expect(res.cookies).toBeDefined();
     expect(res.cookies?.some((c) => c.includes('sid=abc'))).toBe(true);
     expect(res.headers['set-cookie']).toBeUndefined();
   });
@@ -187,21 +186,6 @@ describe('execution model', () => {
     const res = await handler(event({ rawPath: '/s' }));
     const text = res.isBase64Encoded ? atob(res.body) : res.body;
     expect(text).toBe('chunk1chunk2');
-  });
-});
-
-describe('apigw-v2 mapper', () => {
-  it('round-trips a v2 event (shares the format with lambda-function-url)', async () => {
-    const { apigwV2 } = await import('../index');
-    const app = createApp();
-    app.use((ctx) => {
-      ctx.json({ method: ctx.method, path: ctx.path });
-    });
-    const handler = createServerlessAdapter({ mappers: [apigwV2] }).createHandler(app);
-    const res = await handler(event({ rawPath: '/v2', requestContext: { http: { method: 'GET' } } }));
-    const body = JSON.parse(res.body) as { method: string; path: string };
-    expect(body.method).toBe('GET');
-    expect(body.path).toBe('/v2');
   });
 });
 

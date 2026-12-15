@@ -1,72 +1,36 @@
 import { describe, expect, it } from 'vitest';
-import { isAbsolute } from 'node:path';
 import { resolvePath, joinPath } from '../runtime/fs.js';
 
+const cwd = process.cwd().replace(/\\/g, '/');
+
+function mulberry32(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 describe('File System Path Operations', () => {
-  describe('resolvePath', () => {
-    it('should resolve paths using node:path semantics', () => {
-      const result = resolvePath('foo', 'bar');
-
-      expect(result).toBeDefined();
-      expect(typeof result).toBe('string');
-
-      const absolute = resolvePath('/absolute/path');
-      expect(isAbsolute(absolute)).toBe(true);
-    });
-
-    it('should normalize path separators', () => {
-      const result = resolvePath('a', 'b', 'c');
-      expect(result).not.toContain('//');
-    });
-
-    it('should resolve . and .. correctly', () => {
-      const result = resolvePath('a', '..', 'b');
-      expect(result).toBeDefined();
-      expect(typeof result).toBe('string');
-    });
+  it('pins absolute-segment handling to exact strings', () => {
+    expect(resolvePath('/absolute/path')).toBe(`${cwd}/absolute/path`);
+    expect(resolvePath('a', '/b', 'c')).toBe(`${cwd}/a/b/c`);
+    expect(joinPath('/root', 'sub', 'path')).toBe('/root/sub/path');
+    expect(joinPath('a', '/b', 'c')).toBe('a/b/c');
   });
 
-  describe('joinPath', () => {
-    it('should join paths using node:path semantics', () => {
-      const result = joinPath('a', 'b', 'c');
-
-      expect(result).toBeDefined();
-      expect(typeof result).toBe('string');
-
-      expect(result).not.toContain('//');
-    });
-
-    it('should handle root paths on all platforms', () => {
-      const result = joinPath('/root', 'sub', 'path');
-      expect(isAbsolute(result)).toBe(true);
-    });
-
-    it('should normalize relative path segments', () => {
-      const result = joinPath('a', '.', 'b');
-      expect(result).toBeDefined();
-      expect(typeof result).toBe('string');
-    });
-
-    it('should differ from resolve in handling absolute segments', () => {
-      const joinResult = joinPath('a', '/b', 'c');
-      const resolveResult = resolvePath('a', '/b', 'c');
-
-      expect(joinResult).toBeDefined();
-      expect(resolveResult).toBeDefined();
-    });
-  });
-
-  describe('Path operations before initFsSync', () => {
-    it('resolvePath should work even if path module not yet initialized', () => {
-      const result = resolvePath('some', 'path');
-      expect(result).toBeDefined();
-      expect(typeof result).toBe('string');
-    });
-
-    it('joinPath should work even if path module not yet initialized', () => {
-      const result = joinPath('some', 'path');
-      expect(result).toBeDefined();
-      expect(typeof result).toBe('string');
-    });
+  it('matches the slash-join oracle over 200 seeded adversarial segment combos', () => {
+    const alphabet = ['a', 'b', '..', '.', '%2e%2e', '%00', 'a\\b', '', '/abs', 'x-y'];
+    const rand = mulberry32(0x5eed);
+    for (let i = 0; i < 200; i += 1) {
+      const segs = Array.from({ length: 1 + Math.floor(rand() * 4) }, () => alphabet[Math.floor(rand() * alphabet.length)] ?? 'a');
+      const label = JSON.stringify(segs);
+      const resolveExpected = [cwd, ...segs].map((s) => s.replace(/\\/g, '/')).join('/').replace(/\/+/g, '/');
+      const joinExpected = segs.join('/').replace(/\/+/g, '/');
+      expect(resolvePath(...segs), label).toBe(resolveExpected);
+      expect(joinPath(...segs), label).toBe(joinExpected);
+    }
   });
 });

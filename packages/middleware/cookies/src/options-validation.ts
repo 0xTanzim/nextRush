@@ -2,7 +2,7 @@ import type { PublicSuffixOptions } from './domain-validation.js';
 import { isPublicSuffix, isValidDomain } from './domain-validation.js';
 import { isValidPath } from './path-validation.js';
 import type { CookieOptions } from './types.js';
-import { SecurityError } from './validation.js';
+import { isSameSiteNone, SecurityError } from './validation.js';
 
 export function validateCookieOptions(
   options: CookieOptions,
@@ -24,7 +24,7 @@ export function validateCookieOptions(
     throw new SecurityError(`Invalid path: "${options.path}"`, 'INVALID_PATH');
   }
 
-  if (options.sameSite === 'none' && options.secure !== true) {
+  if (isSameSiteNone(options.sameSite) && options.secure !== true) {
     throw new SecurityError(
       'SameSite=None requires the Secure attribute',
       'SAMESITE_NONE_REQUIRES_SECURE'

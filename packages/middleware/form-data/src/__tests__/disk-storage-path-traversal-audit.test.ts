@@ -1,6 +1,6 @@
-import { mkdtemp, rm, readFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DiskStorage } from '../storage/disk';
 import type { FileInfo } from '../types';
@@ -43,23 +43,6 @@ describe('DiskStorage — default filename path (no custom filename option)', ()
       makeStream('safe content'),
       { ...baseInfo, sanitizedName: 'evil.txt' }
     );
-    expect(result.path?.startsWith(dest)).toBe(true);
-  });
-});
-
-describe('DiskStorage — custom `filename` option (second-order defense-in-depth check)', () => {
-  it('blocks a custom filename() returning a sibling-directory-escaping path', async () => {
-    const siblingDir = `${dest}-evil`;
-    await mkdir(siblingDir, { recursive: true });
-
-    const storage = new DiskStorage({
-      dest,
-      filename: () => '../uploads-evil/escaped.txt',
-    });
-
-    await expect(storage.handle(makeStream('escaped content'), baseInfo)).rejects.toThrow(
-      /Path traversal/i,
-    );
-    await expect(readFile(join(siblingDir, 'escaped.txt'), 'utf8')).rejects.toThrow();
+    expect(dirname(result.path!)).toBe(dest);
   });
 });

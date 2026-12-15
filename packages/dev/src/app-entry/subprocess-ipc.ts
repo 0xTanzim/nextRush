@@ -1,9 +1,11 @@
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DevError } from '../errors.js';
 import { cliError, type CliErrorEnvelope } from '../output/cli-output.js';
+import { ensureSafePrivateDir } from '../utils/regular-file.js';
 
 export const MAX_IPC_LOG_BYTES = 65_536;
 const KILL_GRACE_MS = 1_500;
@@ -74,10 +76,22 @@ class BoundedBuffer {
 }
 
 export function writeIpcResultAtomic(resultFile: string, payload: unknown): void {
-  mkdirSync(dirname(resultFile), { recursive: true, mode: 0o700 });
+  const parent = dirname(resultFile);
+  if (!ensureSafePrivateDir(parent)) {
+    throw new DevError('DEV_UNSAFE_IPC_DIR', `Refusing unsafe IPC directory: ${parent}`, { status: 500 });
+  }
   const tmpFile = `${resultFile}.${randomUUID()}.tmp`;
-  writeFileSync(tmpFile, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
-  renameSync(tmpFile, resultFile);
+  writeFileSync(tmpFile, JSON.stringify(payload), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+  try {
+    renameSync(tmpFile, resultFile);
+  } catch (err) {
+    try {
+      unlinkSync(tmpFile);
+    } catch {
+      ignoreCleanupError();
+    }
+    throw err;
+  }
 }
 
 function ignoreCleanupError(): void {
@@ -120,9 +134,8 @@ export async function runSubprocessIpc<T = unknown>(
       }),
     };
   }
-  const ipcDir = join(tmpdir(), `nextrush-ipc-${randomUUID()}`);
+  const ipcDir = mkdtempSync(join(tmpdir(), 'nextrush-ipc-'));
   const resultFile = join(ipcDir, 'result.json');
-  mkdirSync(ipcDir, { recursive: true, mode: 0o700 });
 
   const runningUnderNode = !('Bun' in globalThis) && !('Deno' in globalThis);
   // capability-exempt: resolve Node binary to current execPath only when host runtime is Node

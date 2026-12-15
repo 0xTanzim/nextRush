@@ -613,3 +613,60 @@ without a second write attempt.
 - **GIVEN** a subscription that is aborted or unsubscribed during dispatch
 - **WHEN** the event is emitted again
 - **THEN** the removed listener SHALL receive no further deliveries and the configured max-listener boundary SHALL be enforced deterministically
+
+### Requirement: Interleaved mount isolation and shared route ownership across compiled dispatch
+
+Compiled dispatch MUST evaluate global middleware and mounted sub-router segments in exact registration order using the same route-ownership calculation as standard boot guards. Routes belonging to a mount registered after an authentication or authorization middleware SHALL NEVER be dispatched by an earlier mount segment, and an explicitly empty mount MUST own zero routes rather than falling back to unrelated routes.
+
+#### Scenario: Middleware registered between two mounts blocks unauthenticated access to the later mount while allowing the earlier mount
+- **GIVEN** an application that mounts a public router at `/public` (`GET /status` -> `200 { ok: true }`), then registers `app.use(requireAuth)` (rejecting missing `Authorization` header with `401`), and then mounts an admin router at `/admin` (`GET /secret` -> `200 { secret: 'classified' }`)
+- **WHEN** the application is compiled and receives an unauthenticated `GET /admin/secret`, an authenticated `GET /admin/secret`, and an unauthenticated `GET /public/status`
+- **THEN** unauthenticated `GET /admin/secret` returns `401` and the `/admin/secret` handler invocation count is `0`; authenticated `GET /admin/secret` returns `200` with `{ secret: 'classified' }`; and unauthenticated `GET /public/status` returns `200` without invoking `requireAuth`
+
+#### Scenario: Explicitly empty mount before a guarded mount never absorbs downstream routes
+- **GIVEN** an application that mounts an empty router at `/empty`, then registers `app.use(requireAuth)` (`401`), and then mounts an admin router at `/admin` (`GET /panel`)
+- **WHEN** an unauthenticated request arrives for `GET /admin/panel` through compiled dispatch
+- **THEN** the empty mount owns zero routes, dispatch proceeds through `requireAuth`, and the client receives `401` rather than bypassing auth into `/admin/panel`
+
+#### Scenario: Pre-routing middleware rewriting `ctx.path` before route matching routes to the rewritten target
+- **GIVEN** an application with a pre-routing middleware that rewrites `ctx.path` from `/legacy/items` to `/v2/items`, followed by compiled routes `GET /v2/items` and `GET /legacy/items`
+- **WHEN** a client requests `GET /legacy/items` through compiled dispatch
+- **THEN** the pre-routing middleware executes before route matching and the request is dispatched to `GET /v2/items`, preserving rewrite semantics by construction without a dual-mode dispatch switch
+
+### Requirement: Synchronous single-handler settlement with strict `next()` isolation and default-parameter arity safety
+
+Compiled stage execution SHALL preserve Koa-style onion ordering, single-call `next()` enforcement (`Error('next() called multiple times')`), and per-request isolation across onion-wrapped pipelines regardless of length, while tagged direct-stage pipelines without onion stages receive a lightweight resolved continuation. Synchronous single-handler routes SHALL signal synchronous settlement via `DISPATCH_SETTLED_SYNC` on completion while still propagating synchronous throws through error handling. Onion-wrapped compiled pipelines MUST ALWAYS pass the guarded `next` function as the second argument (including to middleware with default `next` parameters whose `fn.length < 2`) and MUST NEVER share mutable `next` state across requests.
+
+#### Scenario: Middleware with a default `next` parameter executes downstream and unwinds in onion order across short and long pipelines
+- **GIVEN** a 4-stage compiled pipeline and a 5-stage compiled pipeline, each including a middleware declared as `async (ctx, next = async () => {}) => { trace.push('before'); await next(); trace.push('after'); }`
+- **WHEN** a request is dispatched through each pipeline
+- **THEN** in both cases the middleware receives the real guarded downstream `next` as its second argument, the downstream handler executes, and the observed trace unwinds in strict onion order (`['before', ..., 'handler', ..., 'after']`)
+
+#### Scenario: Stashed `next()` invoked after a delay under high concurrency never corrupts a sibling request
+- **GIVEN** a compiled route with a hostile middleware that calls `await next()` and also schedules `setTimeout(() => { void next().catch(recordError); }, 5)` while 50 concurrent requests with uneven async delays (0ms to 25ms) execute against the same compiled route
+- **WHEN** all 50 concurrent requests and delayed stashed callbacks run to completion
+- **THEN** every stashed delayed `next()` call rejects with `Error('next() called multiple times')`, every valid concurrent request completes with its own correlation ID and exact expected response, and zero sibling requests experience duplicate handler execution or state cross-talk
+
+#### Scenario: Single-stage synchronous route handler settles synchronously while preserving synchronous throw rejection
+- **GIVEN** a compiled route with a single synchronous handler (`(ctx) => { ctx.json({ ok: true }); }`) and no middleware stages
+- **WHEN** a request is dispatched to that route
+- **THEN** dispatch marks synchronous settlement (`DISPATCH_SETTLED_SYNC`) and resolves immediately with the shared resolved sentinel promise, while a synchronous throw in that handler still rejects into error handling
+
+### Requirement: Compile-time bodyless resolution, mount-prefix restoration, and runner-owned error delegation
+
+Compiled route slots SHALL resolve bodyless response rules from the route's fixed HTTP method at compile time, restore stripped mount prefixes on `ctx.path` across sync/async return and throw exits, and propagate unhandled rejections directly when runner-managed error ownership is enabled. Compiled application artifacts SHALL expose an additive dense slot table indexed by route identifier (`>= 2`, leaving indices `0` and `1` unassigned).
+
+#### Scenario: Mounted route throwing asynchronously still restores `ctx.path` before outer error and post-middleware run
+- **GIVEN** an application with an outer observability middleware reading `ctx.path` in a `finally` block and a sub-router mounted at `/api/v1` whose route `GET /orders/:id` observes stripped `ctx.path === '/orders/99'` and then rejects asynchronously with an error
+- **WHEN** a request arrives for `GET /api/v1/orders/99`
+- **THEN** the handler observes `ctx.path === '/orders/99'`, the outer middleware's `finally` block observes the restored `ctx.path === '/api/v1/orders/99'`, and the error propagates cleanly to the error handler
+
+#### Scenario: Runner-managed error mode delivers unhandled async rejections once without double error formatting
+- **GIVEN** an application compiled with runner-managed error ownership enabled and a route handler that throws asynchronously after an awaited step
+- **WHEN** the runner dispatches a request to that route
+- **THEN** the rejection reaches the runner's error boundary directly without an intermediate error-swallowing wrapper, and the client receives exactly one formatted `500` error response
+
+#### Scenario: Public compiled dispatch slot contract stays additive and runtime-consumable
+- **GIVEN** a compiled application artifact produced by `app.compile()`
+- **WHEN** a runtime adapter inspects the compiled artifact's dense slot table at boot
+- **THEN** each dense route identifier (`>= 2`) maps to an executable compiled slot carrying its route metadata and execution callback, while sentinel indices `0` and `1` remain unassigned

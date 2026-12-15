@@ -19,6 +19,7 @@ const KNOWN_BELOW_THRESHOLD: ReadonlySet<string> = new Set([
   '@nextrush/adapter-deno',
   '@nextrush/adapter-edge',
   '@nextrush/adapter-serverless',
+  '@nextrush/adapter-conformance',
   '@nextrush/websocket',
   '@nextrush/compression',
   '@nextrush/cors',

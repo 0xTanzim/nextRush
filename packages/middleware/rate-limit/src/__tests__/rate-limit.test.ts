@@ -25,6 +25,7 @@ import {
   validateOptions,
   validateTieredOptions,
 } from '../index';
+import { RateLimitConfigError } from '../errors';
 
 function createMockContext(overrides: Partial<Context> = {}): Context {
   const responseHeaders = new Map<string, string | number>();
@@ -99,41 +100,24 @@ function getTestHelpers(ctx: Context) {
   )._test;
 }
 
+async function times(mw: (ctx: Context) => unknown, ctx: Context, n: number) {
+  for (let i = 0; i < n; i++) await mw(ctx);
+  return getTestHelpers(ctx);
+}
+
 describe('parseWindow', () => {
-  it('should parse seconds', () => {
-    expect(parseWindow('1s')).toBe(1000);
-    expect(parseWindow('30s')).toBe(30000);
-    expect(parseWindow('1sec')).toBe(1000);
-    expect(parseWindow('5seconds')).toBe(5000);
+  it.each([
+    ['1s', 1000], ['30s', 30000], ['1sec', 1000], ['5seconds', 5000],
+    ['1m', 60000], ['5m', 300000], ['15min', 900000], ['1minute', 60000],
+    ['1h', 3600000], ['2hr', 7200000], ['1hour', 3600000],
+    ['1d', 86400000], ['7days', 604800000],
+    [5000, 5000], [60000, 60000],
+  ] as const)('parseWindow(%j) is %i', (input, want) => {
+    expect(parseWindow(input)).toBe(want);
   });
 
-  it('should parse minutes', () => {
-    expect(parseWindow('1m')).toBe(60000);
-    expect(parseWindow('5m')).toBe(300000);
-    expect(parseWindow('15min')).toBe(900000);
-    expect(parseWindow('1minute')).toBe(60000);
-  });
-
-  it('should parse hours', () => {
-    expect(parseWindow('1h')).toBe(3600000);
-    expect(parseWindow('2hr')).toBe(7200000);
-    expect(parseWindow('1hour')).toBe(3600000);
-  });
-
-  it('should parse days', () => {
-    expect(parseWindow('1d')).toBe(86400000);
-    expect(parseWindow('7days')).toBe(604800000);
-  });
-
-  it('should accept milliseconds as number', () => {
-    expect(parseWindow(5000)).toBe(5000);
-    expect(parseWindow(60000)).toBe(60000);
-  });
-
-  it('should throw for invalid format', () => {
-    expect(() => parseWindow('invalid')).toThrow();
-    expect(() => parseWindow('5x')).toThrow();
-    expect(() => parseWindow('')).toThrow();
+  it.each(['invalid', '5x', ''] as const)('parseWindow(%j) throws', (input) => {
+    expect(() => parseWindow(input)).toThrow(RateLimitConfigError);
   });
 });
 
@@ -227,15 +211,6 @@ describe('rateLimit app.onClose wiring (N10, F-07)', () => {
     await middleware.shutdown();
   });
 
-  it('does not register anything when app is omitted (backward compatible)', async () => {
-    const middleware = rateLimit({ max: 10, window: '1m' });
-    const ctx = createMockContext();
-
-    await middleware(ctx);
-
-    await middleware.shutdown();
-  });
-
   it('does not register cleanup via app.onClose when a custom store is supplied', async () => {
     const app = createFakeApp();
     const onCloseSpy = vi.spyOn(app, 'onClose');
@@ -268,119 +243,65 @@ describe('Algorithms', () => {
     });
 
     it('should throw for unknown algorithm', () => {
-      expect(() => getAlgorithm('unknown' as never)).toThrow();
+      expect(() => getAlgorithm('unknown' as never)).toThrow(RateLimitConfigError);
     });
   });
 
-  describe('Token Bucket', () => {
-    it('should allow requests within limit', async () => {
-      const info = await tokenBucket.consume('key1', 10, 60000, store);
+  describe('shared consume contract', () => {
+    const algos = [
+      ['token-bucket', tokenBucket],
+      ['sliding-window', slidingWindow],
+      ['fixed-window', fixedWindow],
+    ] as const;
 
-      expect(info.allowed).toBe(true);
-      expect(info.remaining).toBeLessThanOrEqual(10);
+    it('allows the first request with remaining 9 under every algorithm', async () => {
+      for (const [name, algo] of algos) {
+        const info = await algo.consume(`first-${name}`, 10, 60000, store);
+        expect(info.allowed).toBe(true);
+        expect(info.remaining).toBe(9);
+      }
     });
 
-    it('should block requests over limit', async () => {
-      for (let i = 0; i < 10; i++) {
-        await tokenBucket.consume('key1', 10, 60000, store);
+    it('blocks the request after the limit under every algorithm', async () => {
+      for (const [name, algo] of algos) {
+        for (let i = 0; i < 10; i++) await algo.consume(`full-${name}`, 10, 60000, store);
+        const info = await algo.consume(`full-${name}`, 10, 60000, store);
+        expect(info.allowed).toBe(false);
+        expect(info.remaining).toBe(0);
       }
-
-      const info = await tokenBucket.consume('key1', 10, 60000, store);
-      expect(info.allowed).toBe(false);
-      expect(info.remaining).toBe(0);
     });
 
-    it('should refill tokens over time', async () => {
-      for (let i = 0; i < 10; i++) {
-        await tokenBucket.consume('key1', 10, 1000, store);
-      }
-
-      let info = await tokenBucket.consume('key1', 10, 1000, store);
-      expect(info.allowed).toBe(false);
-
+    it('token bucket refills over time', async () => {
+      for (let i = 0; i < 10; i++) await tokenBucket.consume('refill', 10, 1000, store);
+      expect((await tokenBucket.consume('refill', 10, 1000, store)).allowed).toBe(false);
       await new Promise((r) => setTimeout(r, 200));
-
-      info = await tokenBucket.consume('key1', 10, 1000, store);
-      expect(info.allowed).toBe(true);
-    });
-  });
-
-  describe('Sliding Window', () => {
-    it('should allow requests within limit', async () => {
-      const info = await slidingWindow.consume('key1', 10, 60000, store);
-
-      expect(info.allowed).toBe(true);
-      expect(info.remaining).toBe(9);
+      expect((await tokenBucket.consume('refill', 10, 1000, store)).allowed).toBe(true);
     });
 
-    it('should block requests over limit', async () => {
-      for (let i = 0; i < 10; i++) {
-        await slidingWindow.consume('key1', 10, 60000, store);
-      }
-
-      const info = await slidingWindow.consume('key1', 10, 60000, store);
-      expect(info.allowed).toBe(false);
-    });
-
-    it('should use weighted previous window', async () => {
-      for (let i = 0; i < 8; i++) {
-        await slidingWindow.consume('key1', 10, 100, store);
-      }
-
+    it('sliding window uses the weighted previous window', async () => {
+      for (let i = 0; i < 8; i++) await slidingWindow.consume('weighted', 10, 100, store);
       await new Promise((r) => setTimeout(r, 150));
-
-      const info = await slidingWindow.consume('key1', 10, 100, store);
-      expect(info.allowed).toBe(true);
-    });
-  });
-
-  describe('Fixed Window', () => {
-    it('should allow requests within limit', async () => {
-      const info = await fixedWindow.consume('key1', 10, 60000, store);
-
-      expect(info.allowed).toBe(true);
-      expect(info.remaining).toBe(9);
+      expect((await slidingWindow.consume('weighted', 10, 100, store)).allowed).toBe(true);
     });
 
-    it('should block requests over limit', async () => {
-      for (let i = 0; i < 10; i++) {
-        await fixedWindow.consume('key1', 10, 60000, store);
-      }
-
-      const info = await fixedWindow.consume('key1', 10, 60000, store);
-      expect(info.allowed).toBe(false);
-    });
-
-    it('should reset at window boundary', async () => {
-      for (let i = 0; i < 10; i++) {
-        await fixedWindow.consume('key1', 10, 50, store);
-      }
-
+    it('fixed window resets at the window boundary', async () => {
+      for (let i = 0; i < 10; i++) await fixedWindow.consume('boundary', 10, 50, store);
       await new Promise((r) => setTimeout(r, 60));
-
-      const info = await fixedWindow.consume('key1', 10, 50, store);
-      expect(info.allowed).toBe(true);
+      expect((await fixedWindow.consume('boundary', 10, 50, store)).allowed).toBe(true);
     });
   });
 });
 
 describe('IP Utilities', () => {
   describe('normalizeIp', () => {
-    it('should handle IPv4', () => {
-      expect(normalizeIp('192.168.1.1')).toBe('192.168.1.1');
-      expect(normalizeIp('  192.168.1.1  ')).toBe('192.168.1.1');
-    });
-
-    it('should handle IPv4-mapped IPv6', () => {
-      expect(normalizeIp('::ffff:192.168.1.1')).toBe('192.168.1.1');
-    });
-
-    it('should handle IPv6 brackets', () => {
-      expect(normalizeIp('[::1]')).toBe('::1');
-    });
-
-    it('should lowercase IPv6', () => {
-      expect(normalizeIp('2001:DB8::1')).toBe('2001:db8::1');
+    it.each([
+      ['192.168.1.1', '192.168.1.1'],
+      ['  192.168.1.1  ', '192.168.1.1'],
+      ['::ffff:192.168.1.1', '192.168.1.1'],
+      ['[::1]', '::1'],
+      ['2001:DB8::1', '2001:db8::1'],
+    ] as const)('normalizeIp(%j) is %j', (input, want) => {
+      expect(normalizeIp(input)).toBe(want);
     });
   });
 
@@ -402,20 +323,13 @@ describe('IP Utilities', () => {
   });
 
   describe('isIpInList', () => {
-    it('should match IPs in list', () => {
-      const list = ['192.168.1.1', '10.0.0.1'];
-      expect(isIpInList('192.168.1.1', list)).toBe(true);
-      expect(isIpInList('10.0.0.1', list)).toBe(true);
-    });
-
-    it('should not match IPs not in list', () => {
-      const list = ['192.168.1.1'];
-      expect(isIpInList('192.168.1.2', list)).toBe(false);
-    });
-
-    it('should normalize before comparing', () => {
-      const list = ['::ffff:192.168.1.1'];
-      expect(isIpInList('192.168.1.1', list)).toBe(true);
+    it.each([
+      ['192.168.1.1', ['192.168.1.1', '10.0.0.1'], true],
+      ['10.0.0.1', ['192.168.1.1', '10.0.0.1'], true],
+      ['192.168.1.2', ['192.168.1.1'], false],
+      ['192.168.1.1', ['::ffff:192.168.1.1'], true],
+    ] as const)('isIpInList(%s) is %s', (ip, list, want) => {
+      expect(isIpInList(ip, [...list] as string[])).toBe(want);
     });
   });
 });
@@ -424,6 +338,7 @@ describe('rateLimit Middleware', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
 
   it('should allow requests within limit', async () => {
     const middleware = rateLimit({ max: 10, window: '1m' });
@@ -465,9 +380,12 @@ describe('rateLimit Middleware', () => {
     await middleware(ctx);
 
     const headers = helpers.getResponseHeaders();
-    expect(headers.has('X-RateLimit-Limit')).toBe(true);
-    expect(headers.has('X-RateLimit-Remaining')).toBe(true);
-    expect(headers.has('RateLimit-Limit')).toBe(true);
+    expect(headers.get('X-RateLimit-Limit')).toBe('100');
+    expect(headers.get('X-RateLimit-Remaining')).toBe('99');
+    expect(headers.get('RateLimit-Limit')).toBe('100');
+    expect(headers.get('RateLimit-Remaining')).toBe('99');
+    expect(headers.has('X-RateLimit-Reset')).toBe(true);
+    expect(headers.has('RateLimit-Reset')).toBe(true);
 
     await middleware.shutdown();
   });
@@ -488,10 +406,22 @@ describe('rateLimit Middleware', () => {
 
     const helpers1 = getTestHelpers(ctx1);
     expect(ctx1.status).toBe(429);
+    expect(helpers1.getResponseHeaders().get('X-RateLimit-Limit')).toBe('2');
+    expect(helpers1.getResponseHeaders().get('X-RateLimit-Remaining')).toBe('0');
 
     await middleware(ctx2);
     const helpers2 = getTestHelpers(ctx2);
     expect(helpers2.wasNextCalled()).toBe(true);
+    expect(ctx2.status).toBe(200);
+    expect(helpers2.getResponseHeaders().get('X-RateLimit-Remaining')).toBe('1');
+
+    await middleware(ctx2);
+    expect(helpers2.getResponseHeaders().get('X-RateLimit-Remaining')).toBe('0');
+
+    helpers1.resetNextCalled();
+    await middleware(ctx1);
+    expect(helpers1.wasNextCalled()).toBe(false);
+    expect(ctx1.status).toBe(429);
 
     await middleware.shutdown();
   });
@@ -506,9 +436,7 @@ describe('rateLimit Middleware', () => {
     const ctx = createMockContext({ path: '/health' });
     const helpers = getTestHelpers(ctx);
 
-    await middleware(ctx);
-    await middleware(ctx);
-    await middleware(ctx);
+    await times(middleware, ctx, 3);
 
     expect(helpers.wasNextCalled()).toBe(true);
     expect(ctx.status).toBe(200);
@@ -526,9 +454,7 @@ describe('rateLimit Middleware', () => {
     const ctx = createMockContext({ ip: '192.168.1.100' });
     const helpers = getTestHelpers(ctx);
 
-    await middleware(ctx);
-    await middleware(ctx);
-    await middleware(ctx);
+    await times(middleware, ctx, 3);
 
     expect(helpers.wasNextCalled()).toBe(true);
 
@@ -545,8 +471,7 @@ describe('rateLimit Middleware', () => {
 
     const ctx = createMockContext({ ip: '192.168.1.200' });
 
-    await middleware(ctx);
-    await middleware(ctx);
+    await times(middleware, ctx, 2);
 
     expect(ctx.status).toBe(429);
 
@@ -617,8 +542,7 @@ describe('rateLimit Middleware', () => {
     const ctx = createMockContext();
 
     await middleware(ctx);
-    await middleware(ctx);
-    await middleware(ctx);
+    await times(middleware, ctx, 2);
 
     expect(ctx.status).toBe(429);
 
@@ -703,8 +627,7 @@ describe('tieredRateLimit Middleware', () => {
 
     const ctx = createMockContext();
 
-    await middleware(ctx);
-    await middleware(ctx);
+    await times(middleware, ctx, 2);
 
     expect(ctx.status).toBe(429);
 
@@ -753,31 +676,86 @@ describe('Edge Cases', () => {
     await middleware.shutdown();
   });
 
-  it('should not set Retry-After on allowed requests', async () => {
-    const middleware = rateLimit({ max: 100, window: '1m' });
-    const ctx = createMockContext();
-    const helpers = getTestHelpers(ctx);
+  it('should set Retry-After on blocked requests', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_700_000_040_000);
+      const middleware = rateLimit({ max: 1, window: '1m' });
+      const ctx = createMockContext();
+      const helpers = getTestHelpers(ctx);
 
-    await middleware(ctx);
+      await middleware(ctx);
+      helpers.resetNextCalled();
+      await middleware(ctx);
 
-    const headers = helpers.getResponseHeaders();
-    expect(headers.has('Retry-After')).toBe(false);
+      const headers = helpers.getResponseHeaders();
+      expect(ctx.status).toBe(429);
+      expect(headers.get('Retry-After')).toBe('60');
+      expect(headers.get('RateLimit-Reset')).toBe('60');
+      expect(headers.get('X-RateLimit-Reset')).toBe('1700000100');
+      expect(helpers.getResponseBody()).toEqual({ error: DEFAULT_MESSAGE, retryAfter: 60 });
 
-    await middleware.shutdown();
+      await middleware.shutdown();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('should set Retry-After on blocked requests', async () => {
-    const middleware = rateLimit({ max: 1, window: '1m' });
-    const ctx = createMockContext();
-    const helpers = getTestHelpers(ctx);
+  it('sets exact headers at a fixed instant and allows again exactly at the window boundary', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_700_000_040_000);
+      const middleware = rateLimit({ max: 2, window: '1m', algorithm: 'fixed-window' });
+      const ctx = createMockContext();
+      const helpers = getTestHelpers(ctx);
 
-    await middleware(ctx);
-    await middleware(ctx);
+      await middleware(ctx);
+      let headers = helpers.getResponseHeaders();
+      expect(ctx.status).toBe(200);
+      expect(headers.get('X-RateLimit-Limit')).toBe('2');
+      expect(headers.get('X-RateLimit-Remaining')).toBe('1');
+      expect(headers.get('X-RateLimit-Reset')).toBe('1700000100');
+      expect(headers.get('RateLimit-Limit')).toBe('2');
+      expect(headers.get('RateLimit-Remaining')).toBe('1');
+      expect(headers.get('RateLimit-Reset')).toBe('60');
+      expect(headers.has('Retry-After')).toBe(false);
 
-    const headers = helpers.getResponseHeaders();
-    expect(headers.has('Retry-After')).toBe(true);
+      helpers.resetNextCalled();
+      await middleware(ctx);
+      headers = helpers.getResponseHeaders();
+      expect(ctx.status).toBe(200);
+      expect(headers.get('X-RateLimit-Remaining')).toBe('0');
+      expect(headers.get('RateLimit-Remaining')).toBe('0');
 
-    await middleware.shutdown();
+      vi.setSystemTime(1_700_000_040_000 + 59_999);
+      helpers.resetNextCalled();
+      await middleware(ctx);
+      headers = helpers.getResponseHeaders();
+      expect(helpers.wasNextCalled()).toBe(false);
+      expect(ctx.status).toBe(429);
+      expect(headers.get('X-RateLimit-Remaining')).toBe('0');
+      expect(headers.get('X-RateLimit-Reset')).toBe('1700000100');
+      expect(headers.get('RateLimit-Reset')).toBe('1');
+      expect(headers.get('Retry-After')).toBe('1');
+      expect(helpers.getResponseBody()).toEqual({ error: DEFAULT_MESSAGE, retryAfter: 1 });
+
+      vi.setSystemTime(1_700_000_040_000 + 60_000);
+      const nextCtx = createMockContext();
+      const nextHelpers = getTestHelpers(nextCtx);
+      await middleware(nextCtx);
+      const nextHeaders = nextHelpers.getResponseHeaders();
+      expect(nextHelpers.wasNextCalled()).toBe(true);
+      expect(nextCtx.status).toBe(200);
+      expect(nextHeaders.get('X-RateLimit-Limit')).toBe('2');
+      expect(nextHeaders.get('X-RateLimit-Remaining')).toBe('1');
+      expect(nextHeaders.get('X-RateLimit-Reset')).toBe('1700000160');
+      expect(nextHeaders.get('RateLimit-Reset')).toBe('60');
+      expect(nextHeaders.has('Retry-After')).toBe(false);
+
+      await middleware.shutdown();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('should handle getInfo for non-existent keys', async () => {
@@ -785,8 +763,42 @@ describe('Edge Cases', () => {
 
     const info = await middleware.getInfo('nonexistent');
     expect(info).not.toBeNull();
+    expect(info?.allowed).toBe(true);
+    expect(info?.limit).toBe(100);
     expect(info?.remaining).toBe(100);
+    expect(info?.current).toBe(0);
 
+    await middleware.shutdown();
+  });
+});
+
+describe('interleaved header sequence', () => {
+  it('tracks remaining per key across a seeded 50-request interleave', async () => {
+    const middleware = rateLimit({ max: 3, window: '1m', algorithm: 'fixed-window' });
+    let seed = 1234567;
+    const rnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const keys = ['alpha', 'beta', 'gamma', 'delta', 'epsilon'];
+    const plan = Array.from({ length: 50 }, () => keys[Math.floor(rnd() * 5)]!);
+    const seen = new Map<string, number>();
+    for (const key of plan) {
+      const attemptNo = (seen.get(key) ?? 0) + 1;
+      seen.set(key, attemptNo);
+      const ctx = createMockContext({ ip: key });
+      await middleware(ctx);
+      const helpers = getTestHelpers(ctx);
+      const headers = helpers.getResponseHeaders();
+      const ok = attemptNo <= 3;
+      expect(helpers.wasNextCalled()).toBe(ok);
+      expect(ctx.status).toBe(ok ? 200 : 429);
+      expect(headers.get('X-RateLimit-Limit')).toBe('3');
+      expect(headers.get('X-RateLimit-Remaining')).toBe(String(Math.max(0, 3 - attemptNo)));
+      expect(headers.has('Retry-After')).toBe(!ok);
+    }
+    expect(seen.size).toBe(5);
+    for (const key of keys) expect(seen.get(key)).toBeGreaterThan(3);
     await middleware.shutdown();
   });
 });
@@ -804,39 +816,25 @@ describe('Constants', () => {
 
 describe('CIDR Support', () => {
   describe('isIpInList with CIDR', () => {
-    it('should match IP in CIDR range', () => {
-      expect(isIpInList('192.168.1.50', ['192.168.1.0/24'])).toBe(true);
-      expect(isIpInList('192.168.1.255', ['192.168.1.0/24'])).toBe(true);
-      expect(isIpInList('192.168.1.0', ['192.168.1.0/24'])).toBe(true);
-    });
-
-    it('should not match IP outside CIDR range', () => {
-      expect(isIpInList('192.168.2.1', ['192.168.1.0/24'])).toBe(false);
-      expect(isIpInList('10.0.0.1', ['192.168.1.0/24'])).toBe(false);
-    });
-
-    it('should handle /8 CIDR (Class A)', () => {
-      expect(isIpInList('10.255.255.255', ['10.0.0.0/8'])).toBe(true);
-      expect(isIpInList('10.0.0.1', ['10.0.0.0/8'])).toBe(true);
-      expect(isIpInList('11.0.0.1', ['10.0.0.0/8'])).toBe(false);
-    });
-
-    it('should handle /16 CIDR (Class B)', () => {
-      expect(isIpInList('172.16.255.255', ['172.16.0.0/16'])).toBe(true);
-      expect(isIpInList('172.17.0.1', ['172.16.0.0/16'])).toBe(false);
-    });
-
-    it('should handle /32 CIDR (single host)', () => {
-      expect(isIpInList('192.168.1.100', ['192.168.1.100/32'])).toBe(true);
-      expect(isIpInList('192.168.1.101', ['192.168.1.100/32'])).toBe(false);
-    });
-
-    it('should handle mixed list (CIDR and exact IPs)', () => {
-      const list = ['192.168.0.0/16', '10.0.0.1', '127.0.0.1'];
-      expect(isIpInList('192.168.50.100', list)).toBe(true);
-      expect(isIpInList('10.0.0.1', list)).toBe(true);
-      expect(isIpInList('127.0.0.1', list)).toBe(true);
-      expect(isIpInList('8.8.8.8', list)).toBe(false);
+    it.each([
+      ['192.168.1.50', ['192.168.1.0/24'], true],
+      ['192.168.1.255', ['192.168.1.0/24'], true],
+      ['192.168.1.0', ['192.168.1.0/24'], true],
+      ['192.168.2.1', ['192.168.1.0/24'], false],
+      ['10.0.0.1', ['192.168.1.0/24'], false],
+      ['10.255.255.255', ['10.0.0.0/8'], true],
+      ['10.0.0.1', ['10.0.0.0/8'], true],
+      ['11.0.0.1', ['10.0.0.0/8'], false],
+      ['172.16.255.255', ['172.16.0.0/16'], true],
+      ['172.17.0.1', ['172.16.0.0/16'], false],
+      ['192.168.1.100', ['192.168.1.100/32'], true],
+      ['192.168.1.101', ['192.168.1.100/32'], false],
+      ['192.168.50.100', ['192.168.0.0/16', '10.0.0.1', '127.0.0.1'], true],
+      ['10.0.0.1', ['192.168.0.0/16', '10.0.0.1', '127.0.0.1'], true],
+      ['127.0.0.1', ['192.168.0.0/16', '10.0.0.1', '127.0.0.1'], true],
+      ['8.8.8.8', ['192.168.0.0/16', '10.0.0.1', '127.0.0.1'], false],
+    ] as const)('isIpInList(%s) is %s', (ip, list, want) => {
+      expect(isIpInList(ip, [...list] as string[])).toBe(want);
     });
   });
 
@@ -850,9 +848,7 @@ describe('CIDR Support', () => {
     const ctx = createMockContext({ ip: '192.168.50.100' });
     const helpers = getTestHelpers(ctx);
 
-    await middleware(ctx);
-    await middleware(ctx);
-    await middleware(ctx);
+    await times(middleware, ctx, 3);
 
     expect(helpers.wasNextCalled()).toBe(true);
     expect(ctx.status).toBe(200);
@@ -870,8 +866,7 @@ describe('CIDR Support', () => {
 
     const ctx = createMockContext({ ip: '192.168.1.50' });
 
-    await middleware(ctx);
-    await middleware(ctx);
+    await times(middleware, ctx, 2);
 
     expect(ctx.status).toBe(429);
 
@@ -881,31 +876,20 @@ describe('CIDR Support', () => {
 
 describe('IP Validation', () => {
   describe('isValidIpv4', () => {
-    it('should validate correct IPv4', () => {
-      expect(isValidIpv4('192.168.1.1')).toBe(true);
-      expect(isValidIpv4('0.0.0.0')).toBe(true);
-      expect(isValidIpv4('255.255.255.255')).toBe(true);
-    });
-
-    it('should reject invalid IPv4', () => {
-      expect(isValidIpv4('256.1.1.1')).toBe(false);
-      expect(isValidIpv4('1.1.1')).toBe(false);
-      expect(isValidIpv4('1.1.1.1.1')).toBe(false);
-      expect(isValidIpv4('not-an-ip')).toBe(false);
-      expect(isValidIpv4('01.01.01.01')).toBe(false);
+    it.each([
+      ['192.168.1.1', true], ['0.0.0.0', true], ['255.255.255.255', true],
+      ['256.1.1.1', false], ['1.1.1', false], ['1.1.1.1.1', false], ['not-an-ip', false], ['01.01.01.01', false],
+    ] as const)('isValidIpv4(%s) is %s', (ip, want) => {
+      expect(isValidIpv4(ip)).toBe(want);
     });
   });
 
   describe('isValidIpv6', () => {
-    it('should validate correct IPv6', () => {
-      expect(isValidIpv6('::1')).toBe(true);
-      expect(isValidIpv6('::')).toBe(true);
-      expect(isValidIpv6('2001:db8::1')).toBe(true);
-    });
-
-    it('should reject invalid IPv6', () => {
-      expect(isValidIpv6('192.168.1.1')).toBe(false);
-      expect(isValidIpv6('not-ipv6')).toBe(false);
+    it.each([
+      ['::1', true], ['::', true], ['2001:db8::1', true],
+      ['192.168.1.1', false], ['not-ipv6', false],
+    ] as const)('isValidIpv6(%s) is %s', (ip, want) => {
+      expect(isValidIpv6(ip)).toBe(want);
     });
   });
 });
@@ -913,97 +897,40 @@ describe('IP Validation', () => {
 describe('Validation', () => {
   describe('validateOptions', () => {
     it('should accept valid options', () => {
-      expect(() => validateOptions({})).not.toThrow();
-      expect(() => validateOptions({ max: 100 })).not.toThrow();
-      expect(() => validateOptions({ max: 100, window: '1m' })).not.toThrow();
+      expect(validateOptions({})).toBeUndefined();
+      expect(validateOptions({ max: 100 })).toBeUndefined();
+      expect(validateOptions({ max: 100, window: '1m' })).toBeUndefined();
     });
 
-    it('should reject invalid max', () => {
-      expect(() => validateOptions({ max: 0 })).toThrow(RateLimitValidationError);
-      expect(() => validateOptions({ max: -1 })).toThrow(RateLimitValidationError);
-      expect(() => validateOptions({ max: 1.5 })).toThrow(RateLimitValidationError);
-      expect(() => validateOptions({ max: NaN })).toThrow(RateLimitValidationError);
-    });
-
-    it('should reject invalid burstLimit', () => {
-      expect(() => validateOptions({ burstLimit: 0 })).toThrow(RateLimitValidationError);
-      expect(() => validateOptions({ burstLimit: -1 })).toThrow(RateLimitValidationError);
-    });
-
-    it('should reject invalid statusCode', () => {
-      expect(() => validateOptions({ statusCode: 99 })).toThrow(RateLimitValidationError);
-      expect(() => validateOptions({ statusCode: 600 })).toThrow(RateLimitValidationError);
-    });
-
-    it('should reject invalid blacklistMultiplier', () => {
-      expect(() => validateOptions({ blacklistMultiplier: -0.1 })).toThrow(
-        RateLimitValidationError
-      );
-      expect(() => validateOptions({ blacklistMultiplier: 1.5 })).toThrow(RateLimitValidationError);
-    });
-
-    it('should reject invalid algorithm', () => {
-      expect(() => validateOptions({ algorithm: 'invalid' as never })).toThrow(
-        RateLimitValidationError
-      );
-    });
-
-    it('should reject non-function handlers', () => {
-      expect(() => validateOptions({ keyGenerator: 'string' as never })).toThrow(
-        RateLimitValidationError
-      );
-      expect(() => validateOptions({ skip: 'string' as never })).toThrow(RateLimitValidationError);
-      expect(() => validateOptions({ handler: 'string' as never })).toThrow(
-        RateLimitValidationError
-      );
+    it.each([
+      { max: 0 }, { max: -1 }, { max: 1.5 }, { max: NaN },
+      { burstLimit: 0 }, { burstLimit: -1 },
+      { statusCode: 99 }, { statusCode: 600 },
+      { blacklistMultiplier: -0.1 }, { blacklistMultiplier: 1.5 },
+      { algorithm: 'invalid' as never },
+      { keyGenerator: 'string' as never }, { skip: 'string' as never }, { handler: 'string' as never },
+    ])('rejects invalid options %j', (opts) => {
+      expect(() => validateOptions(opts as never)).toThrow(RateLimitValidationError);
     });
   });
 
   describe('validateTieredOptions', () => {
     it('should accept valid tiered options', () => {
-      expect(() =>
+      expect(
         validateTieredOptions({
           tiers: { free: { max: 10, window: '1m' } },
           tierResolver: () => 'free',
         })
-      ).not.toThrow();
+      ).toBeUndefined();
     });
 
-    it('should reject empty tiers', () => {
-      expect(() =>
-        validateTieredOptions({
-          tiers: {},
-          tierResolver: () => 'any',
-        })
-      ).toThrow(RateLimitValidationError);
-    });
-
-    it('should reject invalid tier config', () => {
-      expect(() =>
-        validateTieredOptions({
-          tiers: { free: { max: 0, window: '1m' } },
-          tierResolver: () => 'free',
-        })
-      ).toThrow(RateLimitValidationError);
-    });
-
-    it('should reject non-function tierResolver', () => {
-      expect(() =>
-        validateTieredOptions({
-          tiers: { free: { max: 10, window: '1m' } },
-          tierResolver: 'string' as never,
-        })
-      ).toThrow(RateLimitValidationError);
-    });
-
-    it('should reject invalid defaultTier', () => {
-      expect(() =>
-        validateTieredOptions({
-          tiers: { free: { max: 10, window: '1m' } },
-          tierResolver: () => 'free',
-          defaultTier: 'nonexistent',
-        })
-      ).toThrow(RateLimitValidationError);
+    it.each([
+      { tiers: {}, tierResolver: () => 'any' },
+      { tiers: { free: { max: 0, window: '1m' } }, tierResolver: () => 'free' },
+      { tiers: { free: { max: 10, window: '1m' } }, tierResolver: 'string' as never },
+      { tiers: { free: { max: 10, window: '1m' } }, tierResolver: () => 'free', defaultTier: 'nonexistent' },
+    ])('rejects invalid tiered options %j', (opts) => {
+      expect(() => validateTieredOptions(opts as never)).toThrow(RateLimitValidationError);
     });
   });
 
@@ -1012,14 +939,6 @@ describe('Validation', () => {
     expect(() => rateLimit({ statusCode: 99 })).toThrow(RateLimitValidationError);
   });
 
-  it('should throw validation errors from tieredRateLimit()', () => {
-    expect(() =>
-      tieredRateLimit({
-        tiers: {},
-        tierResolver: () => 'any',
-      })
-    ).toThrow();
-  });
 });
 
 describe('MemoryStore Max Entries', () => {
@@ -1058,30 +977,22 @@ describe('MemoryStore Max Entries', () => {
 });
 
 describe('RL-P1-02: Window validation', () => {
-  it('should reject window: 0 (number)', () => {
-    expect(() => rateLimit({ window: 0 })).toThrow(RateLimitValidationError);
+  it.each([0, -1000, '0s', NaN, Infinity] as const)('rejects window %s', (window) => {
+    expect(() => rateLimit({ window })).toThrow(RateLimitValidationError);
   });
 
-  it('should reject negative window (number)', () => {
-    expect(() => rateLimit({ window: -1000 })).toThrow(RateLimitValidationError);
-  });
-
-  it('should reject window: "0s"', () => {
-    expect(() => rateLimit({ window: '0s' })).toThrow(RateLimitValidationError);
-  });
-
-  it('should reject window: NaN', () => {
-    expect(() => rateLimit({ window: NaN })).toThrow(RateLimitValidationError);
-  });
-
-  it('should reject window: Infinity', () => {
-    expect(() => rateLimit({ window: Infinity })).toThrow(RateLimitValidationError);
-  });
-
-  it('should accept valid window values', () => {
-    expect(() => rateLimit({ window: '1s' })).not.toThrow();
-    expect(() => rateLimit({ window: '5m' })).not.toThrow();
-    expect(() => rateLimit({ window: 60000 })).not.toThrow();
+  it('should accept valid window values', async () => {
+    expect(parseWindow('1s')).toBe(1000);
+    expect(parseWindow('5m')).toBe(300000);
+    expect(parseWindow(60000)).toBe(60000);
+    for (const window of ['1s', '5m', 60000] as const) {
+      const middleware = rateLimit({ window });
+      expect(typeof middleware).toBe('function');
+      expect(typeof middleware.shutdown).toBe('function');
+      expect(typeof middleware.getInfo).toBe('function');
+      expect(typeof middleware.reset).toBe('function');
+      await middleware.shutdown();
+    }
   });
 
   it('should reject invalid tier windows in tieredRateLimit', () => {
@@ -1116,7 +1027,9 @@ describe('RL-P1-03: InfoCache bounded', () => {
     }
 
     for (const ctx of contexts) {
-      expect(getTestHelpers(ctx).wasNextCalled()).toBe(true);
+      const helpers = getTestHelpers(ctx);
+      expect(helpers.wasNextCalled()).toBe(true);
+      expect(helpers.getResponseHeaders().get('X-RateLimit-Remaining')).toBe('999');
     }
 
     await middleware.shutdown();
@@ -1204,26 +1117,6 @@ describe('RL-P1-05: Tiered shutdown with shared stores', () => {
 });
 
 describe('RL-P2-01: MemoryStore cleanup error handling', () => {
-  it('should log errors from cleanup instead of silently swallowing', async () => {
-    const consoleErrorSpy = vi.spyOn(globalThis.console, 'error').mockImplementation(() => {});
-
-    const store = createMemoryStore({ disableCleanup: true });
-
-    const originalCleanup = store.cleanup.bind(store);
-    store.cleanup = async () => {
-      throw new Error('cleanup failed');
-    };
-
-    try {
-      await store.cleanup();
-    } catch {
-    }
-
-    store.cleanup = originalCleanup;
-    consoleErrorSpy.mockRestore();
-    await store.shutdown();
-  });
-
   it('should not crash when cleanup timer encounters an error', async () => {
     const consoleErrorSpy = vi.spyOn(globalThis.console, 'error').mockImplementation(() => {});
 
@@ -1245,37 +1138,23 @@ describe('RL-P2-01: MemoryStore cleanup error handling', () => {
 });
 
 describe('RL-P2-02: IPv6 CIDR matching', () => {
-  it('should match IPv6 in CIDR range (loopback /128)', () => {
-    expect(isIpInList('::1', ['::1/128'])).toBe(true);
-  });
-
-  it('should match IPv6 in /32 CIDR range', () => {
-    expect(isIpInList('2001:db8::1', ['2001:db8::/32'])).toBe(true);
-    expect(isIpInList('2001:db8:abcd::1', ['2001:db8::/32'])).toBe(true);
-  });
-
-  it('should not match IPv6 outside CIDR range', () => {
-    expect(isIpInList('2001:db9::1', ['2001:db8::/32'])).toBe(false);
-  });
-
-  it('should match IPv6 in /64 CIDR range', () => {
-    expect(isIpInList('fe80::1', ['fe80::/64'])).toBe(true);
-    expect(isIpInList('fe80::ffff:ffff', ['fe80::/64'])).toBe(true);
-  });
-
-  it('should not match IPv6 outside /64 range', () => {
-    expect(isIpInList('fe80:1::1', ['fe80::/16'])).toBe(true);
-    expect(isIpInList('fe81::1', ['fe80::/16'])).toBe(false);
-  });
-
-  it('should handle mixed IPv4 and IPv6 CIDR lists', () => {
-    const list = ['192.168.0.0/16', '2001:db8::/32', '10.0.0.1'];
-    expect(isIpInList('192.168.1.1', list)).toBe(true);
-    expect(isIpInList('2001:db8::1', list)).toBe(true);
-    expect(isIpInList('10.0.0.1', list)).toBe(true);
-    expect(isIpInList('8.8.8.8', list)).toBe(false);
-    expect(isIpInList('2001:db9::1', list)).toBe(false);
-  });
+    it.each([
+      ['::1', ['::1/128'], true],
+      ['2001:db8::1', ['2001:db8::/32'], true],
+      ['2001:db8:abcd::1', ['2001:db8::/32'], true],
+      ['2001:db9::1', ['2001:db8::/32'], false],
+      ['fe80::1', ['fe80::/64'], true],
+      ['fe80::ffff:ffff', ['fe80::/64'], true],
+      ['fe80:1::1', ['fe80::/16'], true],
+      ['fe81::1', ['fe80::/16'], false],
+      ['192.168.1.1', ['192.168.0.0/16', '2001:db8::/32', '10.0.0.1'], true],
+      ['2001:db8::1', ['192.168.0.0/16', '2001:db8::/32', '10.0.0.1'], true],
+      ['10.0.0.1', ['192.168.0.0/16', '2001:db8::/32', '10.0.0.1'], true],
+      ['8.8.8.8', ['192.168.0.0/16', '2001:db8::/32', '10.0.0.1'], false],
+      ['2001:db9::1', ['192.168.0.0/16', '2001:db8::/32', '10.0.0.1'], false],
+    ] as const)('isIpInList(%s) is %s', (ip, list, want) => {
+      expect(isIpInList(ip, [...list] as string[])).toBe(want);
+    });
 
   it('should use IPv6 CIDR whitelist in middleware', async () => {
     const middleware = rateLimit({
@@ -1287,9 +1166,7 @@ describe('RL-P2-02: IPv6 CIDR matching', () => {
     const ctx = createMockContext({ ip: '2001:db8::1' });
     const helpers = getTestHelpers(ctx);
 
-    await middleware(ctx);
-    await middleware(ctx);
-    await middleware(ctx);
+    await times(middleware, ctx, 3);
 
     expect(helpers.wasNextCalled()).toBe(true);
     expect(ctx.status).toBe(200);

@@ -273,25 +273,49 @@ function segmentMatcher(routes: readonly CompiledRouteIR[]) {
   };
 }
 
-function guardStubMain(): unknown {
-  const dispatchMw: Middleware = (ctx, next) => {
-    const m = /^\/api\/things\/([^/]+)$/.exec(ctx.path);
-    if (m !== null) {
-      ctx.params = { id: m[1]! };
-      ctx.json({ from: 'mount', id: m[1] });
-      return Promise.resolve();
-    }
-    return next !== undefined ? next() : Promise.resolve();
-  };
-  const routes = [routeIR(1, 'GET', '/api/things/:id', dispatchMw, '/api')];
+function bakingRouterMain(
+  initialRoutes: readonly CompiledRouteIR[] = [],
+  options: { withMatcher?: boolean; dispatchFn?: Middleware } = {}
+): { router: unknown; routes: CompiledRouteIR[] } {
+  const routes: CompiledRouteIR[] = [...initialRoutes];
+  const dispatchMw: Middleware =
+    options.dispatchFn ??
+    ((ctx, next) => {
+      const m = segmentMatcher(routes).match(ctx.method, ctx.path);
+      if (m !== null) {
+        ctx.params = m.params;
+        return m.route.handler(ctx, next ?? (() => Promise.resolve())) as Promise<void>;
+      }
+      return next !== undefined ? next() : Promise.resolve();
+    });
   const main: Record<string, unknown> = {
-    mount: () => main,
+    mount(prefix: string, child: { compileRoutes?: () => readonly CompiledRouteIR[] }) {
+      const pfx = prefix === '/' ? '' : prefix;
+      for (const r of child.compileRoutes?.() ?? []) {
+        const pat = pfx + (r.pattern === '/' ? '' : r.pattern);
+        routes.push(routeIR(routes.length + 1, r.method, pat || '/', r.handler, prefix));
+      }
+      return main;
+    },
     compileRoutes: () => routes,
-    compileMatcher: () => segmentMatcher(routes),
+    ...(options.withMatcher !== false ? { compileMatcher: () => segmentMatcher(routes) } : {}),
     routes: () => dispatchMw,
     seal: () => main,
   };
-  return main;
+  return { router: main, routes };
+}
+
+function guardStubPair(): { main: unknown; sub: unknown } {
+  const { router: main } = bakingRouterMain();
+  const sub = {
+    compileRoutes: () => [
+      routeIR(1, 'GET', '/things/:id', ((ctx: Context) => {
+        ctx.json({ from: 'mount', id: ctx.params['id'] });
+      }) as Middleware),
+    ],
+    routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+  };
+  return { main, sub };
 }
 
 describe('baked mount guard ordering — property oracle (mount-position regression)', () => {
@@ -307,11 +331,8 @@ describe('baked mount guard ordering — property oracle (mount-position regress
           const terminal: Middleware = (ctx) => {
             ctx.json({ from: 'terminal' });
           };
-          const sub = {
-            compileRoutes: () => [],
-            routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-          };
-          const app = createApp({ router: guardStubMain() as never });
+          const { main, sub } = guardStubPair();
+          const app = createApp({ router: main as never });
           if (terminalBefore) app.use(terminal);
           app.route('/api', sub as never);
           if (!terminalBefore) app.use(terminal);
@@ -601,43 +622,25 @@ describe('inline contract expansion — property oracle', () => {
 });
 
 describe('per-mount guard ordering — real-world case (auth between mounts)', () => {
-  function twoMountStubMain(): unknown {
-    const dispatchMw: Middleware = (ctx, next) => {
-      const m = /^\/(a|b)\/x$/.exec(ctx.path);
-      if (m !== null) {
-        ctx.json({ from: m[1], auth: (ctx.state as { auth?: boolean }).auth === true });
-        return Promise.resolve();
-      }
-      return next !== undefined ? next() : Promise.resolve();
-    };
-    const routes = [
-      routeIR(1, 'GET', '/a/x', dispatchMw, '/a'),
-      routeIR(2, 'GET', '/b/x', dispatchMw, '/b'),
-    ];
-    const main: Record<string, unknown> = {
-      mount: () => main,
-      compileRoutes: () => routes,
-      compileMatcher: () => segmentMatcher(routes),
-      routes: () => dispatchMw,
-      seal: () => main,
-    };
-    return main;
-  }
-
-  const subStub = {
-    compileRoutes: () => [],
+  const subForLabel = (label: string) => ({
+    compileRoutes: () => [
+      routeIR(1, 'GET', '/x', ((ctx: Context) => {
+        ctx.json({ from: label, auth: (ctx.state as { auth?: boolean }).auth === true });
+      }) as Middleware),
+    ],
     routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
-  };
+  });
   const authMw: Middleware = (ctx, next) => {
     (ctx.state as { auth?: boolean }).auth = true;
     return next();
   };
 
   it('middleware between mounts runs before the second mount but not the first', async () => {
-    const app = createApp({ router: twoMountStubMain() as never });
-    app.route('/a', subStub as never);
+    const { router: main } = bakingRouterMain();
+    const app = createApp({ router: main as never });
+    app.route('/a', subForLabel('a') as never);
     app.use(authMw);
-    app.route('/b', subStub as never);
+    app.route('/b', subForLabel('b') as never);
     await app.ready();
 
     const resA = await app.fetch(new Request('http://localhost/a/x'));
@@ -649,26 +652,26 @@ describe('per-mount guard ordering — real-world case (auth between mounts)', (
   });
 
   it('own route under a mount prefix is not promoted ahead of later middleware', async () => {
-    const dispatchMw: Middleware = (ctx, next) => {
-      if (ctx.path === '/api/own') {
-        ctx.json({ from: 'own', auth: (ctx.state as { auth?: boolean }).auth === true });
-        return Promise.resolve();
-      }
-      return next !== undefined ? next() : Promise.resolve();
+    const { router: main, routes } = bakingRouterMain();
+    const m = main as Record<string, unknown>;
+    m.get = (path: string, handler: Middleware) => {
+      routes.push(routeIR(routes.length + 1, 'GET', path, handler));
+      return m;
     };
-    const routes = [routeIR(1, 'GET', '/api/things/:id', dispatchMw, '/api')];
-    const main: Record<string, unknown> = {
-      mount: () => main,
-      compileRoutes: () => routes,
-      compileMatcher: () => segmentMatcher(routes),
-      routes: () => dispatchMw,
-      seal: () => main,
-      get: () => main,
+    const subThings = {
+      compileRoutes: () => [
+        routeIR(1, 'GET', '/things/:id', ((ctx: Context) => {
+          ctx.json({ from: 'mount', auth: (ctx.state as { auth?: boolean }).auth === true });
+        }) as Middleware),
+      ],
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
     };
     const app = createApp({ router: main as never });
-    app.route('/api', subStub as never);
+    app.route('/api', subThings as never);
     app.use(authMw);
-    (app.router as unknown as { get: (p: string, h: Middleware) => void }).get('/api/own', dispatchMw);
+    (app.router as unknown as { get: (p: string, h: Middleware) => void }).get('/api/own', (ctx) => {
+      ctx.json({ from: 'own', auth: (ctx.state as { auth?: boolean }).auth === true });
+    });
     await app.ready();
 
     const res = await app.fetch(new Request('http://localhost/api/own'));
@@ -827,22 +830,13 @@ describe('boot sealing and compile cache — real-world cases', () => {
   });
 
   it('matcherless guard falls back to prefix engagement', async () => {
-    const dispatchMw: Middleware = (ctx, next) => {
-      if (ctx.path === '/api/things/42') {
-        ctx.json({ from: 'mount' });
-        return Promise.resolve();
-      }
-      return next !== undefined ? next() : Promise.resolve();
-    };
-    const routes = [routeIR(1, 'GET', '/api/things/:id', dispatchMw, '/api')];
-    const main: Record<string, unknown> = {
-      mount: () => main,
-      compileRoutes: () => routes,
-      routes: () => dispatchMw,
-      seal: () => main,
-    };
+    const { router: main } = bakingRouterMain([], { withMatcher: false });
     const sub = {
-      compileRoutes: () => [],
+      compileRoutes: () => [
+        routeIR(1, 'GET', '/things/:id', ((ctx: Context) => {
+          ctx.json({ from: 'mount' });
+        }) as Middleware),
+      ],
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
     };
     const app = createApp({ router: main as never });
@@ -877,22 +871,13 @@ describe('doctor mixed mount ledgers — real-world case', () => {
 
 describe('matcherless root mount and legacy dedupe — real-world cases', () => {
   it('root mount guard engages for every path without a matcher', async () => {
-    const dispatchMw: Middleware = (ctx, next) => {
-      if (ctx.path === '/thing') {
-        ctx.json({ from: 'root-mount' });
-        return Promise.resolve();
-      }
-      return next !== undefined ? next() : Promise.resolve();
-    };
-    const routes = [routeIR(1, 'GET', '/thing', dispatchMw, '/')];
-    const main: Record<string, unknown> = {
-      mount: () => main,
-      compileRoutes: () => routes,
-      routes: () => dispatchMw,
-      seal: () => main,
-    };
+    const { router: main } = bakingRouterMain([], { withMatcher: false });
     const sub = {
-      compileRoutes: () => [],
+      compileRoutes: () => [
+        routeIR(1, 'GET', '/thing', ((ctx: Context) => {
+          ctx.json({ from: 'root-mount' });
+        }) as Middleware),
+      ],
       routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
     };
     const app = createApp({ router: main as never });

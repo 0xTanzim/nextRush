@@ -21,6 +21,22 @@ function makeCtx(method: HttpMethod, path: string): Context {
   } as unknown as Context;
 }
 
+function createSplitBucketRun() {
+  const router = createRouter();
+  for (let i = 0; i < 80; i++) {
+    router.get(`/api/v1/items${i}/:id`, (ctx) => {
+      ctx.body = { i, id: ctx.params.id };
+    });
+  }
+  router.get('/api/v1/:org/settings', (ctx) => {
+    ctx.body = { org: ctx.params.org };
+  });
+  router.get('/api/v1/items0/special', (ctx) => {
+    ctx.body = 'special';
+  });
+  return router.routes();
+}
+
 describe('Adversarial Router: high params, DOD fanout, pathological paths & Unicode/emoji', () => {
   it('handles 32, 64, and 100 dynamic parameters cleanly', async () => {
     const router = createRouter();
@@ -123,5 +139,35 @@ describe('Adversarial Router: high params, DOD fanout, pathological paths & Unic
     const elapsed = performance.now() - t0;
     expect(bad).toBe(0);
     expect(elapsed).toBeLessThan(60);
+  });
+
+  it('resolves the param route through the split-bucket tail fallback', async () => {
+    const run = createSplitBucketRun();
+    const ctx = makeCtx('GET', '/api/v1/acme/settings');
+    await run(ctx, async () => undefined);
+    expect(ctx.params).toEqual({ org: 'acme' });
+    expect(ctx.body).toEqual({ org: 'acme' });
+    expect(ctx.status).toBe(200);
+  });
+
+  it('resolves a static route inside a split sub-bucket', async () => {
+    const run = createSplitBucketRun();
+    const specialCtx = makeCtx('GET', '/api/v1/items0/special');
+    await run(specialCtx, async () => undefined);
+    expect(specialCtx.body).toBe('special');
+    expect(specialCtx.status).toBe(200);
+
+    const itemCtx = makeCtx('GET', '/api/v1/items79/abc-79');
+    await run(itemCtx, async () => undefined);
+    expect(itemCtx.body).toEqual({ i: 79, id: 'abc-79' });
+    expect(itemCtx.status).toBe(200);
+  });
+
+  it('returns 404 for a path missing every split-bucket route', async () => {
+    const run = createSplitBucketRun();
+    const missCtx = makeCtx('GET', '/api/v1/unknown/nope');
+    await run(missCtx, async () => undefined);
+    expect(missCtx.body).toBeUndefined();
+    expect(missCtx.status).toBe(404);
   });
 });

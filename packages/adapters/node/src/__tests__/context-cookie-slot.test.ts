@@ -2,7 +2,6 @@ import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import { CapabilityNotInitializedError } from '@nextrush/errors';
-import { UNINITIALIZED_COOKIES } from '@nextrush/runtime';
 import { NodeContext } from '../context';
 
 function createMockReq(overrides: Partial<IncomingMessage> = {}): IncomingMessage {
@@ -27,11 +26,6 @@ function createMockRes(): ServerResponse {
 const newCtx = (): NodeContext => new NodeContext(createMockReq(), createMockRes());
 
 describe('RFC-034: NodeContext cookie slot wiring', () => {
-  it('constructs ctx.cookies as the shared uninitialized stub', () => {
-    const ctx = newCtx();
-    expect(ctx.cookies).toBe(UNINITIALIZED_COOKIES);
-  });
-
   it('exposes ctx.cookies as a lazy prototype getter until assigned', () => {
     const ctx = newCtx();
     expect(Object.hasOwn(ctx, 'cookies')).toBe(false);
@@ -45,23 +39,7 @@ describe('RFC-034: NodeContext cookie slot wiring', () => {
     expect(() => ctx.cookies.delete('a')).toThrow(CapabilityNotInitializedError);
   });
 
-  it('the slot is reassignable for middleware activation', () => {
-    const ctx = newCtx();
-    const store = {
-      get: (name: string) => `activated:${name}`,
-      set: () => undefined,
-      delete: () => undefined,
-      all: () => ({}),
-      has: () => true,
-      signed: {
-        get: async () => 'signed',
-        set: async () => undefined,
-        delete: () => undefined,
-      },
-    };
-    (ctx as { cookies: typeof store }).cookies = store;
-    expect(ctx.cookies.get('a')).toBe('activated:a');
-  });
+
 });
 
 describe('NodeContext headers setter (validated-header assignment parity)', () => {

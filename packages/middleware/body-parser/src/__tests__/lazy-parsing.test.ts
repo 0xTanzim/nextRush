@@ -93,28 +93,18 @@ describe('lazy mode — an unread request does no work', () => {
     expect(next).toHaveBeenCalledTimes(1);
     expect(source.reads).toBe(0);
     expect(source.consumed).toBe(false);
-  });
 
-  it('does not run verify', async () => {
-    const source = createSource('{"a":1}');
-    const ctx = createContext(source, { contentType: JSON_TYPE });
+    const verifyCtx = createContext(createSource('{"a":1}'), { contentType: JSON_TYPE });
     const verify = vi.fn(async () => {});
-    const next = vi.fn(async () => {});
-
-    await bodyParser({ lazy: true, json: { verify } })(ctx as never, next);
-
+    await bodyParser({ lazy: true, json: { verify } })(verifyCtx as never, vi.fn(async () => {}));
     expect(verify).not.toHaveBeenCalled();
-    expect(source.reads).toBe(0);
-  });
 
-  it('does not parse, so a malformed body produces no error', async () => {
-    const source = createSource('{not json');
-    const ctx = createContext(source, { contentType: JSON_TYPE });
-    const next = vi.fn(async () => {});
-
-    await expect(bodyParser({ lazy: true })(ctx as never, next)).resolves.toBeUndefined();
-    expect(next).toHaveBeenCalledTimes(1);
-    expect(source.reads).toBe(0);
+    const malformedSource = createSource('{not json');
+    const malformedCtx = createContext(malformedSource, { contentType: JSON_TYPE });
+    const malformedNext = vi.fn(async () => {});
+    await expect(bodyParser({ lazy: true })(malformedCtx as never, malformedNext)).resolves.toBeUndefined();
+    expect(malformedNext).toHaveBeenCalledTimes(1);
+    expect(malformedSource.reads).toBe(0);
   });
 
   it('leaves ctx.body as a plain undefined data field without accessor deopt until readBody() is called', async () => {
@@ -160,18 +150,9 @@ describe('lazy mode — readBody() happy path', () => {
 
     expect(source.reads).toBe(1);
     expect(ctx.body).toEqual({ a: 1 });
-  });
 
-  it('returns the same object identity on repeated reads', async () => {
-    const source = createSource('{"a":1}');
-    const ctx = createContext(source, { contentType: JSON_TYPE });
-
-    await bodyParser({ lazy: true })(ctx as never, async () => {});
-    const first = await ctx.readBody();
     const second = await ctx.readBody();
-
-    expect(second).toBe(first);
-    expect(ctx.body).toBe(first);
+    expect(second).toBe(ctx.body);
     expect(source.reads).toBe(1);
   });
 
@@ -194,6 +175,11 @@ describe('lazy mode — readBody() happy path', () => {
 
     await expect(ctx.readBody()).resolves.toBeUndefined();
     expect(ctx.body).toBeUndefined();
+
+    const textCtx = createContext(createSource(''), { contentType: 'text/plain' });
+    await text({ lazy: true })(textCtx as never, async () => {});
+    await expect(textCtx.readBody()).resolves.toBe('');
+    expect(textCtx.body).toBe('');
   });
 
   it('works through a standalone parser that opted in', async () => {
@@ -204,31 +190,9 @@ describe('lazy mode — readBody() happy path', () => {
     await expect(ctx.readBody<{ id: string }>()).resolves.toEqual({ id: 'x' });
   });
 
-  it('keeps the text parser contract for an empty body', async () => {
-    const source = createSource('');
-    const ctx = createContext(source, { contentType: 'text/plain' });
-
-    await text({ lazy: true })(ctx as never, async () => {});
-
-    await expect(ctx.readBody()).resolves.toBe('');
-    expect(ctx.body).toBe('');
-  });
 });
 
 describe('lazy mode — failure caching and error mapping', () => {
-  it('rejects invalid JSON at the read, not before next()', async () => {
-    const source = createSource('{not json');
-    const ctx = createContext(source, { contentType: JSON_TYPE });
-
-    await bodyParser({ lazy: true })(ctx as never, async () => {});
-
-    await expect(ctx.readBody()).rejects.toMatchObject({
-      name: 'BodyParserError',
-      code: 'INVALID_JSON',
-      status: 400,
-    });
-  });
-
   it('caches the failure and never re-reads the stream', async () => {
     const source = createSource('{not json');
     const ctx = createContext(source, { contentType: JSON_TYPE });
@@ -251,16 +215,10 @@ describe('lazy mode — failure caching and error mapping', () => {
     expect(first).toBeInstanceOf(BodyParserError);
     expect(second).toBe(first);
     expect(source.reads).toBe(1);
-  });
-
-  it('rethrows the cached failure on subsequent readBody() calls while keeping ctx.body undefined', async () => {
-    const source = createSource('{not json');
-    const ctx = createContext(source, { contentType: JSON_TYPE });
-
-    await bodyParser({ lazy: true })(ctx as never, async () => {});
-    await expect(ctx.readBody()).rejects.toMatchObject({ code: 'INVALID_JSON' });
-    await expect(ctx.readBody()).rejects.toMatchObject({ code: 'INVALID_JSON' });
     expect(ctx.body).toBeUndefined();
+    expect((first as { code?: string }).code).toBe('INVALID_JSON');
+    expect((first as { status?: number }).status).toBe(400);
+    expect((first as { name?: string }).name).toBe('BodyParserError');
   });
 
   it('rejects deep JSON after parsing', async () => {
@@ -315,6 +273,14 @@ describe('lazy mode — interaction with other middleware', () => {
     expect(next).toHaveBeenCalledTimes(1);
     expect(ctx.body).toEqual({ upstream: true });
     expect(source.reads).toBe(0);
+
+    const writtenSource = createSource('{"a":1}');
+    const writtenCtx = createContext(writtenSource, { contentType: JSON_TYPE });
+    await bodyParser({ lazy: true })(writtenCtx as never, async () => {});
+    writtenCtx.body = { coerced: true };
+    await expect(writtenCtx.readBody()).resolves.toEqual({ coerced: true });
+    expect(writtenCtx.body).toEqual({ coerced: true });
+    expect(writtenSource.reads).toBe(0);
   });
 
   it('keeps the unsupported-content-type rejection eager', async () => {
@@ -340,18 +306,6 @@ describe('lazy mode — interaction with other middleware', () => {
 });
 
 describe('lazy mode — writes and reads agree on one body', () => {
-  it('returns a written body from a later readBody() without reading the stream', async () => {
-    const source = createSource('{"a":1}');
-    const ctx = createContext(source, { contentType: JSON_TYPE });
-    await bodyParser({ lazy: true })(ctx as never, async () => {});
-
-    ctx.body = { coerced: true };
-
-    await expect(ctx.readBody()).resolves.toEqual({ coerced: true });
-    expect(ctx.body).toEqual({ coerced: true });
-    expect(source.reads).toBe(0);
-  });
-
   it('keeps a write that lands while the read is in flight', async () => {
     let reads = 0;
     let release!: () => void;

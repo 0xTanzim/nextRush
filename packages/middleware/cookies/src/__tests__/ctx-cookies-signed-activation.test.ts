@@ -113,13 +113,13 @@ describe('signedCookies() activation of ctx.cookies.signed (RFC-034)', () => {
 
   it('rejects more than 10 previous secrets at configuration time', () => {
     const eleven = Array.from({ length: 11 }, (_, i) => `secret-${String(i)}`);
-    expect(() =>
-      signedCookies({ secret: SECRET, previousSecrets: eleven })
-    ).toThrow();
+    expect(() => signedCookies({ secret: SECRET, previousSecrets: eleven })).toThrowError(
+      new TypeError('signedCookies accepts at most 10 previousSecrets (got 11)')
+    );
   });
 
   it('accepts exactly 10 previous secrets', () => {
     const ten = Array.from({ length: 10 }, (_, i) => `secret-${String(i)}`);
-    expect(() => signedCookies({ secret: SECRET, previousSecrets: ten })).not.toThrow();
+    expect(typeof signedCookies({ secret: SECRET, previousSecrets: ten })).toBe('function');
   });
 });

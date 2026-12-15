@@ -817,3 +817,22 @@ body copies the flush path performed, so the buffer cost is measurable rather th
 #### Scenario: `QUERY` request with JSON body and `Content-Location` succeeds on Node
 - **WHEN** a real Node HTTP `QUERY` request with a JSON body is dispatched to `app.query('/search', ...)`
 - **THEN** `ctx.method === 'QUERY'`, the parsed body is readable, and response headers such as `Content-Location` and `Accept-Query` are preserved
+
+### Requirement: Asynchronous Node request settlement preserves timeout, streaming, single-response, and lazy-raw contracts
+
+`@nextrush/adapter-node` SHALL settle asynchronous pipelines with at most one response per context while keeping `ctx.raw` unmaterialized on framework-managed error and completion paths. Settlement MUST check `res.headersSent` before claiming timeout settlement, enforce single-settle-per-context isolation, preserve deferred-step latching and `timeout: 0` bypass, deliver complete streaming bodies when a deadline fires after headers flush, and format unhandled rejections as `500` once.
+
+#### Scenario: Timeout firing after streaming response headers are already flushed never writes a spurious `504`
+- **GIVEN** a Node HTTP server configured with a `50ms` request timeout and an async streaming route that flushes HTTP `200` headers and chunk 1 at `10ms`, then writes chunk 2 and ends the stream at `80ms`
+- **WHEN** a real HTTP client requests that route and the `50ms` timeout fires mid-stream while `res.headersSent === true`
+- **THEN** the timeout callback detects `res.headersSent` before attempting to claim a `504` response, emits no `ERR_HTTP_HEADERS_SENT` error, and the client receives the complete `200` response body (chunk 1 + chunk 2) cleanly
+
+#### Scenario: Unhandled async rejection on a POST route settles once with `500`, cancels its deadline, and leaves `ctx.raw` unmaterialized
+- **GIVEN** a Node HTTP server configured with a `500ms` request timeout and an async `POST /fail` handler that reads JSON via `ctx.body` without ever accessing `ctx.raw` and then rejects with an unhandled error
+- **WHEN** a real HTTP client sends `POST /fail` with a JSON payload
+- **THEN** the client receives a single formatted `500` JSON error response without hanging, the armed deadline timer is cancelled on settle (no lingering timer firing `500ms` later), and `ctx.raw` remains unallocated for that request
+
+#### Scenario: `timeout: 0` disables deadline arming and deferred-step responses settle without duplicate writes
+- **GIVEN** a Node HTTP server configured with `timeout: 0` and an async handler that commits a `201` response and then awaits an additional post-commit step before resolving
+- **WHEN** a real HTTP client sends a request to that route
+- **THEN** no deadline wheel entry is registered, the client receives `201` exactly once, and the deferred post-commit resolution triggers no duplicate write or unanswered-response fallback

@@ -58,7 +58,7 @@ describe('generated project ships a test script and a passing example test (task
       const files = generateProject(createOptions({ style }));
       const pkg = JSON.parse(files.get('package.json')!) as { scripts: Record<string, string> };
 
-      expect(pkg.scripts.test).toBeDefined();
+      expect(pkg.scripts.test).toBe('vitest run');
       const testFiles = [...files.keys()].filter((p) => p.includes('__tests__'));
       expect(testFiles.length).toBeGreaterThan(0);
     });

@@ -98,10 +98,13 @@ describe('request proxy branch coverage', () => {
   });
 
   it('overlay get(field) forwards to ctx.get', () => {
-    const c = ctx();
+    const get = vi.fn<(field: string) => string | undefined>((field) =>
+      field === 'host' ? 'example.com:3000' : undefined
+    );
+    const c = ctx({ get });
     const req = createRequestProxy(c, reqTarget()) as { get: (f: string) => unknown };
-    expect(req.get('host')).toBeUndefined();
-    expect(c.get).toHaveBeenCalledWith('host');
+    expect(req.get('host')).toBe('example.com:3000');
+    expect(get).toHaveBeenCalledWith('host');
   });
 
   it('overlay body set writes ctx.body', () => {
@@ -204,7 +207,11 @@ describe('response proxy branch coverage', () => {
 
   it('send/json/end mark terminal', () => {
     const onTerminal = vi.fn();
-    const res = createResponseProxy({ ctx: ctx(), rawRes: resTarget(), onTerminal }) as {
+    const c = ctx();
+    const raw = resTarget();
+    const rawEnd = vi.fn();
+    raw.end = rawEnd;
+    const res = createResponseProxy({ ctx: c, rawRes: raw, onTerminal }) as {
       send: (b: unknown) => unknown;
       json: (b: unknown) => unknown;
       end: () => unknown;
@@ -212,6 +219,9 @@ describe('response proxy branch coverage', () => {
     res.send('hi');
     res.json({ ok: true });
     res.end();
+    expect(c.send).toHaveBeenCalledWith('hi');
+    expect(c.json).toHaveBeenCalledWith({ ok: true });
+    expect(rawEnd).toHaveBeenCalledOnce();
     expect(onTerminal).toHaveBeenCalledTimes(3);
   });
 
@@ -243,17 +253,19 @@ describe('response proxy branch coverage', () => {
     const res = createResponseProxy({ ctx: c, rawRes: raw, onTerminal: vi.fn() }) as Record<string, unknown>;
     res.statusCode = 201;
     expect(c.status).toBe(201);
-    res.writeHead = function replacedWriteHead(): void {};
-    expect(raw.writeHead).toBeInstanceOf(Function);
+    function replacedWriteHead(): void {}
+    res.writeHead = replacedWriteHead;
+    expect(raw.writeHead).toBe(replacedWriteHead);
   });
 
-  it('headersSent and locals overlays', () => {
-    const res = createResponseProxy({ ctx: ctx(), rawRes: resTarget(), onTerminal: vi.fn() }) as {
-      headersSent: boolean;
-      locals: Record<string, unknown>;
+  it('headersSent mirrors the raw response', () => {
+    const raw = resTarget();
+    const res = createResponseProxy({ ctx: ctx(), rawRes: raw, onTerminal: vi.fn() }) as {
+      readonly headersSent: boolean;
     };
     expect(res.headersSent).toBe(false);
-    expect(Object.getPrototypeOf(res.locals)).toBeNull();
+    raw.headersSent = true;
+    expect(res.headersSent).toBe(true);
   });
 
   it('has returns true for overlay, target, and state keys', () => {

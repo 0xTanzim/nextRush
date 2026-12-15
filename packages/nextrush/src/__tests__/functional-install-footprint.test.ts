@@ -28,7 +28,7 @@ describe('functional install footprint (manifest-level)', () => {
       '@nextrush/di',
       '@nextrush/adapter-nextjs',
     ]) {
-      expect(pkg.peerDependencies?.[name]).toBeDefined();
+      expect(pkg.peerDependencies?.[name]).toBe('workspace:^');
       expect(pkg.peerDependenciesMeta?.[name]?.optional).toBe(true);
     }
     expect(pkg.peerDependencies?.['reflect-metadata']).toBeUndefined();

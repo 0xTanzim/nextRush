@@ -71,6 +71,7 @@ describe('continuation remaining branches', () => {
       cont.markTerminated();
       cont.fail(new Error('late'));
       await expect(cont.promise).resolves.toBeUndefined();
+      expect(cont.state).toBe('terminated');
     } finally {
       warn.mockRestore();
     }

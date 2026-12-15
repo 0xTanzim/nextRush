@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 
@@ -21,28 +20,27 @@ export async function prepareServerlessPackage(
   const entryName = basename(rawEntry, rawEntry.includes('.') ? rawEntry.substring(rawEntry.lastIndexOf('.')) : undefined);
   const resolvedOutDir = resolve(process.cwd(), outDir);
 
-  if (!existsSync(resolvedOutDir)) {
-    await mkdir(resolvedOutDir, { recursive: true });
-  }
+  await mkdir(resolvedOutDir, { recursive: true });
 
   const packageJsonPath = join(resolvedOutDir, 'package.json');
-  if (existsSync(packageJsonPath)) {
-    try {
-      const existingContent = await readFile(packageJsonPath, 'utf8');
-      const parsed = JSON.parse(existingContent) as Record<string, unknown>;
-      if (parsed.type !== 'module') {
-        parsed.type = 'module';
-        await writeFile(packageJsonPath, JSON.stringify(parsed, null, 2) + '\n', 'utf8');
-        if (options.verbose) {
-          console.log(`[nextrush/serverless] Updated ${packageJsonPath} with "type": "module"`);
-        }
+  try {
+    const existingContent = await readFile(packageJsonPath, 'utf8');
+    const parsed = JSON.parse(existingContent) as Record<string, unknown>;
+    if (parsed.type !== 'module') {
+      parsed.type = 'module';
+      await writeFile(packageJsonPath, JSON.stringify(parsed, null, 2) + '\n', 'utf8');
+      if (options.verbose) {
+        console.log(`[nextrush/serverless] Updated ${packageJsonPath} with "type": "module"`);
       }
-    } catch {
-      await writeFile(packageJsonPath, '{\n  "type": "module"\n}\n', 'utf8');
     }
-  } else {
+  } catch (err) {
+    const isNotFound =
+      typeof err === 'object' &&
+      err !== null &&
+      'code' in err &&
+      (err as { code?: string }).code === 'ENOENT';
     await writeFile(packageJsonPath, '{\n  "type": "module"\n}\n', 'utf8');
-    if (options.verbose) {
+    if (isNotFound && options.verbose) {
       console.log(`[nextrush/serverless] Created ${packageJsonPath}`);
     }
   }

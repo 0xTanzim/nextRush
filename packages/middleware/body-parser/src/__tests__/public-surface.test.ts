@@ -39,8 +39,8 @@ describe('Public API surface (runtime exports)', () => {
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
-    expect(bodyParserApi.default).toBeDefined();
-    expect(BODYLESS_METHODS instanceof Set).toBe(true);
+    expect(bodyParserApi.default).toBe(bodyParserApi.bodyParser);
+    expect([...BODYLESS_METHODS].sort()).toEqual(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
     expect(typeof DEFAULT_CONTENT_TYPES).toBe('object');
     expect(typeof DEFAULT_LIMITS).toBe('object');
     expect(typeof DEFAULT_PARAMETER_LIMITS).toBe('object');

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -12,6 +12,7 @@ import {
   withGitWorktree,
 } from '../commands/git-worktree.js';
 import { runDoctorEnv } from '../project/doctor-env.js';
+import { ensureSafePrivateDir } from '../utils/regular-file.js';
 
 const tempDirs: string[] = [];
 
@@ -183,7 +184,7 @@ describe('PID-reuse-safe, race-safe Git worktree lifecycle', () => {
       expect(doctorRes.envelope.ok).toBe(true);
       if (doctorRes.envelope.ok) {
         const staleCheck = doctorRes.envelope.data.checks.find((c) => c.code === 'NR_WORKTREE_STALE');
-        expect(staleCheck).toBeDefined();
+        expect(staleCheck?.code).toBe('NR_WORKTREE_STALE');
       }
     } finally {
       created.cleanup();
@@ -243,4 +244,112 @@ describe('PID-reuse-safe, race-safe Git worktree lifecycle', () => {
     }
     expect(existsSync(defaultOrphan)).toBe(false);
   });
+
+  it('tightens pre-existing permissive 0o777 registry directory permissions before writing worktree locks', () => {
+    const repo = makeTempDir('nr-wt-perm-');
+    const registryBaseDir = makeTempDir('nr-wt-reg-perm-');
+    initGitRepo(repo);
+
+    const repoDir = getRepoRegistryDir(repo, { registryBaseDir });
+    mkdirSync(repoDir, { recursive: true, mode: 0o777 });
+    chmodSync(repoDir, 0o777);
+
+    const created = createGitWorktree(repo, 'HEAD', { registryBaseDir });
+    expect('error' in created).toBe(false);
+    try {
+      if (process.platform !== 'win32') {
+        expect(statSync(repoDir).mode & 0o777).toBe(0o700);
+      }
+    } finally {
+      if (!('error' in created)) created.cleanup();
+    }
+  });
+
+  it.skipIf(process.platform === 'win32').each([
+    { label: 'symlink to 0o700 dir', mode: 0o700, symlink: true, expected: false, finalMode: 0o700 },
+    { label: 'real 0o700 dir', mode: 0o700, symlink: false, expected: true, finalMode: 0o700 },
+    { label: 'real 0o755 dir', mode: 0o755, symlink: false, expected: true, finalMode: 0o700 },
+    { label: 'real 0o777 dir', mode: 0o777, symlink: false, expected: true, finalMode: 0o700 },
+    { label: 'real 0o711 dir', mode: 0o711, symlink: false, expected: true, finalMode: 0o700 },
+    { label: 'real 0o500 dir', mode: 0o500, symlink: false, expected: true, finalMode: 0o500 },
+  ])('ensureSafePrivateDir: $label', ({ mode, symlink, expected, finalMode }) => {
+    const root = makeTempDir('nr-safe-dir-matrix-');
+    const target = join(root, 'state');
+    mkdirSync(target, { mode: 0o700 });
+    chmodSync(target, mode);
+    const dir = symlink ? join(root, 'link') : target;
+    if (symlink) {
+      symlinkSync(target, dir, 'dir');
+      expect(lstatSync(dir).isSymbolicLink()).toBe(true);
+    }
+    expect(ensureSafePrivateDir(dir)).toBe(expected);
+    expect(statSync(target).mode & 0o777).toBe(finalMode);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'createGitWorktree fails closed on a symlinked state dir and leaves victim files byte-identical',
+    () => {
+      const repo = makeTempDir('nr-wt-victim-');
+      const registryBaseDir = makeTempDir('nr-wt-reg-victim-');
+      const victim = makeTempDir('nr-wt-victim-dir-');
+      initGitRepo(repo);
+      const sentinels = {
+        'owner.lock': '{"pid":4242,"victim":true}\n',
+        '.janitor.lock': '{"pid":1}\n',
+        'payload.cache': 'poisoned-cache-bytes',
+      };
+      for (const [name, bytes] of Object.entries(sentinels)) writeFileSync(join(victim, name), bytes);
+      const repoDir = getRepoRegistryDir(repo, { registryBaseDir });
+      symlinkSync(victim, repoDir, 'dir');
+
+      const created = createGitWorktree(repo, 'HEAD', { registryBaseDir });
+
+      expect(created).toMatchObject({
+        schema: 'nextrush.error.v1',
+        code: 'NR_STATE_DIR_UNSAFE',
+        error: 'NR_STATE_DIR_UNSAFE',
+        status: 500,
+        message: `Refusing unsafe worktree state directory "${repoDir}"`,
+      });
+      expect(readdirSync(victim).sort()).toEqual(Object.keys(sentinels).sort());
+      for (const [name, bytes] of Object.entries(sentinels)) {
+        expect(readFileSync(join(victim, name), 'utf8')).toBe(bytes);
+      }
+      expect(statSync(victim).mode & 0o777).toBe(0o700);
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'ensureSafePrivateDir returns false without throwing for a dangling symlink and a final regular file',
+    () => {
+      const root = makeTempDir('nr-safe-dir-dangling-');
+      const missingTarget = join(root, 'missing-target');
+      const dangling = join(root, 'dangling');
+      symlinkSync(missingTarget, dangling, 'dir');
+      expect(ensureSafePrivateDir(dangling)).toBe(false);
+      expect(existsSync(missingTarget)).toBe(false);
+      expect(lstatSync(dangling).isSymbolicLink()).toBe(true);
+
+      const regularFile = join(root, 'regular-file');
+      writeFileSync(regularFile, 'not a directory');
+      expect(ensureSafePrivateDir(regularFile)).toBe(false);
+      expect(readFileSync(regularFile, 'utf8')).toBe('not a directory');
+    },
+  );
+
+  it.skipIf(process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0))(
+    'ensureSafePrivateDir fails closed with false for a 0o000 directory it cannot open',
+    () => {
+      const root = makeTempDir('nr-safe-dir-noperm-');
+      const dir = join(root, 'state');
+      mkdirSync(dir, { mode: 0o700 });
+      chmodSync(dir, 0o000);
+      try {
+        expect(ensureSafePrivateDir(dir)).toBe(false);
+        expect(statSync(dir).mode & 0o777).toBe(0o000);
+      } finally {
+        chmodSync(dir, 0o700);
+      }
+    },
+  );
 });

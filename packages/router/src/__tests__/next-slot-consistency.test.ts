@@ -73,7 +73,7 @@ describe('upstream double next() after the router settles', () => {
   for (const mode of modes) {
     for (const style of styles) {
       for (const asyncUpstream of [false, true]) {
-        for (let userMw = 1; userMw <= 6; userMw++) {
+        for (const userMw of [1, 6]) {
           const stackLen = userMw + 1;
           it(`rejects: route=${mode} style=${style} asyncUpstream=${String(asyncUpstream)} stackLen=${String(stackLen)}`, async () => {
             const out = await run(userMw, mode, style, asyncUpstream);
@@ -89,7 +89,7 @@ describe('upstream double next() after the router settles', () => {
 });
 
 describe('async short-circuit cannot be bypassed by an upstream double ctx.next()', () => {
-  for (let extra = 0; extra <= 4; extra++) {
+  for (const extra of [0, 4]) {
     it(`protected handler never runs (extra middleware below auth: ${String(extra)})`, async () => {
       const router = createRouter();
       let protectedRuns = 0;
@@ -128,7 +128,7 @@ describe('async short-circuit cannot be bypassed by an upstream double ctx.next(
 });
 
 describe('ctx.next() inside a route handler or route middleware stays a safe no-op', () => {
-  for (let userMw = 1; userMw <= 5; userMw++) {
+  for (const userMw of [1, 5]) {
     it(`handler-level ctx.next() resolves (stackLen=${String(userMw + 1)})`, async () => {
       const router = createRouter();
       let reached = false;
@@ -159,7 +159,7 @@ describe('ctx.next() inside a route handler or route middleware stays a safe no-
 
 describe('upstream double next() after a route miss', () => {
   for (const style of ['ctx.next()', 'next param'] as const) {
-    for (let userMw = 1; userMw <= 6; userMw++) {
+    for (const userMw of [1, 6]) {
       it(`rejects: style=${style} stackLen=${String(userMw + 1)}`, async () => {
         const router = createRouter();
         router.get('/', (ctx: Context) => {

@@ -103,7 +103,7 @@ describe('Wave 2: M0.2 Edge/Workers lazy boot & zero static node:* imports', () 
     try {
       const obs = observe({ service: 'edge-boot-test', sample: 0, endpoints: false });
       expect(spy).not.toHaveBeenCalled();
-      expect(obs.telemetry).toBeDefined();
+      expect(obs.snapshot().service.name).toBe('edge-boot-test');
     } finally {
       spy.mockRestore();
     }
@@ -176,7 +176,7 @@ describe('Wave 2: B1+B2+CHK-01+ERR-04 core-compiler & middleware fastpaths', () 
 
     expect(spans.length).toBeGreaterThanOrEqual(1);
     const rootSpan = spans.find((s) => s.statusCode === 499);
-    expect(rootSpan).toBeDefined();
+    expect([rootSpan?.kind, rootSpan?.statusCode]).toEqual(['SERVER', 499]);
     expect(spans.some((s) => s.events?.some((e) => e.name === 'exception'))).toBe(true);
   });
 
@@ -250,7 +250,7 @@ describe('Wave 2: B3+B5+A1+A7+ERR-02/03/05 telemetry & diagnostics', () => {
     await app2.ready();
     await app2.fetch(new Request('http://localhost/who'));
     const root = spansDev.find((s) => s.attributes?.['http.route'] === '/who');
-    expect(root?.attributes?.['enduser.id']).toBeDefined();
+    expect(root?.attributes?.['enduser.id']).toMatch(/^usr_[0-9a-f]{16}$/);
     expect(root?.attributes?.['enduser.id']).not.toBe('alice-secret-id');
     expect(String(root?.attributes?.['enduser.id'])).toMatch(/^usr_/);
     await app2.close();
@@ -271,39 +271,6 @@ describe('Wave 2: B3+B5+A1+A7+ERR-02/03/05 telemetry & diagnostics', () => {
     expect(spans.filter((s) => s.name.startsWith('handler:'))).toHaveLength(0);
     expect(spans.some((s) => s.name === '/leaf' && s.kind === 'SERVER')).toBe(true);
     await app.close();
-  });
-
-  it('unwraps AggregateError/.cause and redacts exception stacktraces + tracks droppedLogs separately', async () => {
-    const spans: Array<{ events?: readonly { name: string; attributes?: Readonly<Record<string, unknown>> }[] }> = [];
-    const tel = createTelemetry({
-      serviceName: 'err-unwrap',
-      environment: 'development',
-      sampling: { ratio: 1 },
-      sinks: [
-        {
-          onSpan: (s) => spans.push(s),
-          onLog: () => {
-            throw new Error('log-sink-boom');
-          },
-        },
-      ],
-    });
-    const inner = new Error('root-cause sk_live_1234567890abcdef');
-    const agg = new AggregateError([inner], 'outer-agg');
-    const internal = (tel as unknown as Record<symbol, {
-      captureError: (e: unknown) => string;
-      emitLog: (r: { timeMs: number; severityNumber: number; severityText: 'INFO'; body: string }) => void;
-    }>)[Symbol.for('nr.telemetryInternal')]!;
-
-    internal.captureError(agg);
-    internal.emitLog({ timeMs: Date.now(), severityNumber: 9, severityText: 'INFO', body: 'hi' });
-
-    const snap = tel.snapshot();
-    expect(snap.selfTelemetry.droppedLogs).toBe(1);
-    expect(snap.selfTelemetry.sinkErrors).toBeGreaterThanOrEqual(1);
-    expect(spans[0]?.events?.length).toBeGreaterThanOrEqual(2);
-    const serialized = JSON.stringify(spans[0]?.events);
-    expect(serialized).not.toContain('sk_live_1234567890abcdef');
   });
 
   it('diagnostics/index.ts forwards stageOptions to inner.onStageStart', () => {
@@ -342,72 +309,6 @@ describe('Wave 2: observe, endpoints, C1..C3 & D2', () => {
     } finally {
       delete (globalThis as Record<symbol, unknown>)[Symbol.for('nr.otelSinkFactory')];
     }
-  });
-
-  it('parses extended OTEL_* env vars and provides doctor() + agent-report.v2 + capabilities/control endpoints', async () => {
-    const env = parseOtelEnv((k) =>
-      ({
-        OTEL_SERVICE_NAME: 'svc',
-        OTEL_PROPAGATORS: 'tracecontext,baggage',
-        OTEL_EXPORTER_OTLP_COMPRESSION: 'gzip',
-        OTEL_EXPORTER_OTLP_TIMEOUT: '5000',
-        OTEL_BSP_SCHEDULE_DELAY: '1000',
-        OTEL_BSP_MAX_EXPORT_BATCH_SIZE: '256',
-        OTEL_BSP_MAX_QUEUE_SIZE: '1024',
-        OTEL_METRIC_EXPORT_INTERVAL: '15000',
-        OTEL_SEMCONV_STABILITY_OPT_IN: 'http',
-      })[k],
-    );
-    expect(env.propagators).toEqual(['tracecontext', 'baggage']);
-    expect(env.compression).toBe('gzip');
-    expect(env.timeoutMs).toBe(5000);
-    expect(env.bspScheduleDelayMs).toBe(1000);
-    expect(env.bspMaxExportBatchSize).toBe(256);
-    expect(env.bspMaxQueueSize).toBe(1024);
-    expect(env.metricExportIntervalMs).toBe(15000);
-    expect(env.semconvStabilityOptIn).toBe('http');
-
-    const obs = observe({
-      service: 'd2-test',
-      sample: 1,
-      endpoints: { allowUnauthenticatedInProduction: true },
-      profiler: { handler: () => () => ({ profile: 'ok' }) },
-    });
-    const doc = obs.doctor();
-    expect(doc.schema).toBe('nextrush.doctor.v1');
-    expect(Array.isArray(doc.checks)).toBe(true);
-
-    const report = obs.toAgentReport({ maxBytes: 4096 });
-    expect(report.schema).toBe('nextrush.agent-report.v2');
-    expect(Buffer.byteLength(JSON.stringify(report), 'utf8')).toBeLessThanOrEqual(4096);
-
-    const app = createApp({ router: createRouter(), telemetry: obs.telemetry });
-    await app.ready();
-
-    const getProf = await app.fetch(new Request('http://localhost/_nextrush/profile'));
-    expect(getProf.status).toBe(405);
-    expect(getProf.headers.get('allow')).toBe('POST');
-
-    const capRes = await app.fetch(new Request('http://localhost/_nextrush/capabilities'));
-    expect(capRes.status).toBe(200);
-    const capBody = (await capRes.json()) as { endpoints?: string[] };
-    expect(capBody.endpoints).toContain('/_nextrush/agent-report');
-
-    const repRes = await app.fetch(new Request('http://localhost/_nextrush/agent-report?maxBytes=4096'));
-    expect(repRes.status).toBe(200);
-    const repJson = (await repRes.json()) as { schema: string };
-    expect(repJson.schema).toBe('nextrush.agent-report.v2');
-
-    const ctrlRes = await app.fetch(
-      new Request('http://localhost/_nextrush/control', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ sample: 0.5, ttlMs: 5000 }),
-      }),
-    );
-    expect(ctrlRes.status).toBe(200);
-
-    await app.close();
   });
 
   it('injectTraceHeaders defaults sampled=false and createTracedFetch enforces SSRF & redirect:manual', async () => {

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FormDataError } from '../errors.js';
@@ -156,7 +156,7 @@ describe('sanitizeFilename', () => {
 
   it('handles filenames with only unsafe characters', () => {
     const result = sanitizeFilename('<>:"/\\|?*');
-    expect(result).toBeTruthy();
+    expect(result).toBe('_');
     expect(result).not.toContain('<');
     expect(result).not.toContain('>');
   });
@@ -248,7 +248,7 @@ describe('MemoryStorage', () => {
     });
 
     expect(result.size).toBe(11);
-    expect(result.buffer).toBeDefined();
+    expect([...result.buffer!]).toEqual([104, 101, 108, 108, 111, 32, 119, 111, 114, 108, 100]);
     expect(decoder.decode(result.buffer!)).toBe('hello world');
     expect(result.path).toBeUndefined();
   });
@@ -318,7 +318,7 @@ describe('DiskStorage', () => {
     });
 
     expect(result.size).toBe(12);
-    expect(result.path).toBeDefined();
+    expect(dirname(result.path!)).toBe(tmpDir);
     expect(existsSync(result.path!)).toBe(true);
 
     const written = readFileSync(result.path!);
@@ -810,7 +810,7 @@ describe('formData middleware', () => {
 
       const files = ctx.state.files as UploadedFile[];
       expect(files).toHaveLength(1);
-      expect(files[0].path).toBeDefined();
+      expect(dirname(files[0].path!)).toBe(tmpDir);
       expect(existsSync(files[0].path!)).toBe(true);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });

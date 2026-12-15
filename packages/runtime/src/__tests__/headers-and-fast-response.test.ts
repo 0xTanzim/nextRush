@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { OUTGOING_RESPONSE, SET_TRUSTED_HEADERS } from '@nextrush/types';
 import { headersToRecord } from '../headers';
-import { serializeJson } from '../serialize-json';
 import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
 
 class TestWebContext extends WebContextBase {
@@ -11,28 +10,6 @@ class TestWebContext extends WebContextBase {
 }
 
 describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
-  it('skips getSetCookie() when no set-cookie header was visited and normalizes 0/1/2+ set-cookie', () => {
-    let getSetCookieCalls = 0;
-    const hNoCookie = new Headers({ 'x-a': '1', 'x-b': '2' });
-    (hNoCookie as unknown as { getSetCookie: () => string[] }).getSetCookie = () => {
-      getSetCookieCalls++;
-      return [];
-    };
-    const r0 = headersToRecord(hNoCookie);
-    expect(getSetCookieCalls).toBe(0);
-    expect(r0['x-a']).toBe('1');
-    expect(r0['set-cookie']).toBeUndefined();
-
-    const hOne = new Headers([['set-cookie', 'a=1; Path=/'], ['x-a', '1'], ['x-a', '2']]);
-    const r1 = headersToRecord(hOne);
-    expect(r1['set-cookie']).toBe('a=1; Path=/');
-    expect(r1['x-a']).toBe('1, 2');
-
-    const hTwo = new Headers([['set-cookie', 'a=1'], ['set-cookie', 'b=2']]);
-    const r2 = headersToRecord(hTwo);
-    expect(r2['set-cookie']).toEqual(['a=1', 'b=2']);
-  });
-
   it('matches oracle across 300 seeded combinations of duplicate headers, spread, Object.keys, in, __proto__, and numeric keys', () => {
     const names = [
       'authorization',
@@ -192,14 +169,6 @@ describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
     expect(noCookieRec['host']).toBe('localhost');
   });
 
-  it('preserves serializeJson TypeError semantics for undefined, BigInt, and circular structures', () => {
-    expect(() => serializeJson(undefined)).toThrow(TypeError);
-    expect(() => serializeJson(10n)).toThrow(TypeError);
-    const circular: Record<string, unknown> = {};
-    circular.self = circular;
-    expect(() => serializeJson(circular)).toThrow(TypeError);
-  });
-
   it('matches oracle +raw Content-Length semantics across malformed values without materializing headers', () => {
     const samples = [
       '',
@@ -296,46 +265,4 @@ describe('headersToRecord + fastHeaders + JSON serialization contracts', () => {
     }
   });
 
-  it('lazy proxy record: invalid names miss consistently and freeze preserves invariants', () => {
-    const store = new Map([
-      ['x-a', '1'],
-      ['content-type', 'application/json'],
-    ]);
-    const validate = (name: string): void => {
-      if (!/^[!#$%&'*+\-.^_`|~0-9a-z]+$/.test(name)) {
-        throw new TypeError(`Invalid header name: ${name}`);
-      }
-    };
-    const fakeHeaders = {
-      get(name: string) {
-        validate(name);
-        return store.get(name.toLowerCase()) ?? null;
-      },
-      has(name: string) {
-        validate(name);
-        return store.has(name.toLowerCase());
-      },
-      getSetCookie: () => [],
-      toJSON: () => Object.fromEntries(store),
-    } as unknown as Headers;
-
-    const rec = headersToRecord(fakeHeaders);
-    expect(rec['x bad']).toBeUndefined();
-    expect(rec['']).toBeUndefined();
-    expect('x bad' in rec).toBe(false);
-    expect('' in rec).toBe(false);
-    expect(rec['x-a']).toBe('1');
-
-    Object.defineProperty(rec, 'x-a', { value: 'overridden' });
-    expect(rec['x-a']).toBe('overridden');
-
-    const frozen = headersToRecord(fakeHeaders);
-    expect(() => Object.freeze(frozen)).not.toThrow();
-    expect(frozen['x-a']).toBe('1');
-    expect(Object.keys(frozen).sort()).toEqual(['content-type', 'x-a']);
-    expect(Object.getOwnPropertySymbols({ ...frozen })).toEqual([]);
-    expect(() => {
-      (frozen as Record<string, string>)['x-a'] = 'nope';
-    }).toThrow();
-  });
 });

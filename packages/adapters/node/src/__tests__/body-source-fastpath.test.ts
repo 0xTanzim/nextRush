@@ -3,7 +3,7 @@ import { BodyConsumedError, BodyTooLargeError } from '@nextrush/runtime';
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { createEmptyBodySource, createNodeBodySource, NodeBodySource } from '../body-source';
+import { createEmptyBodySource, NodeBodySource } from '../body-source';
 
 type RawChunk = Buffer | string | Uint8Array | ArrayBuffer;
 
@@ -309,10 +309,6 @@ describe('NodeBodySource.buffer() — differential harness vs legacy reader (§1
 });
 
 describe('NodeBodySource — factories, EmptyBodySource & stream() enforcement (coverage)', () => {
-  it('createNodeBodySource returns a NodeBodySource', () => {
-    expect(createNodeBodySource(makeReq(['x']))).toBeInstanceOf(NodeBodySource);
-  });
-
   it('stream() enforces the size limit mid-stream', async () => {
     const source = new NodeBodySource(makeReq(['x'.repeat(100)]), { limit: 10 });
     const s = source.stream() as unknown as Readable;

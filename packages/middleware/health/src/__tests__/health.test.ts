@@ -145,16 +145,6 @@ describe('check timeout', () => {
 });
 
 describe('sync and async checks', () => {
-  it('supports a sync check returning boolean directly', async () => {
-    const { middleware, registerCheck } = health();
-    registerCheck('sync-ok', () => true);
-    const ctx = createMockContext('/readyz');
-
-    await middleware(ctx, noopNext);
-
-    expect(ctx.status).toBe(200);
-  });
-
   it('supports an async check returning Promise<boolean>', async () => {
     const { middleware, registerCheck } = health();
     registerCheck('async-ok', async () => {

@@ -3,7 +3,6 @@ import {
   Controller,
   Get,
   Header,
-  Post,
   Validate,
   Validated,
   createParamDecorator,
@@ -128,16 +127,6 @@ describe('Single-param fusion, validated bag shape & lowercase headers', () => {
       singleCustom(@CustomUser('usr') user: string) {
         return { user };
       }
-
-      @Post('/body-shape')
-      @Validate({ body: stringSchema('name') })
-      bodyShape(@Validated('body') b: { name: string }, @CtxStateValidated() _unused?: unknown) {
-        return b;
-      }
-    }
-
-    function CtxStateValidated(): ParameterDecorator {
-      return createParamDecorator((_, c) => c.state.validated)();
     }
 
     const { app, routes } = makeApp();
@@ -156,12 +145,6 @@ describe('Single-param fusion, validated bag shape & lowercase headers', () => {
     const c2 = makeCtx({ query: { q: 'hello' } });
     await routes.get('GET /fusion/query')!(c2.ctx);
     expect(c2.out().body).toEqual({ q: { q: 'hello' } });
-    expect(Object.keys(c2.ctx.state.validated as object)).toEqual([
-      'body',
-      'query',
-      'params',
-      'headers',
-    ]);
 
     const webHeaders = new Headers({ 'X-Custom-Token': 'tok-1', 'X-Other': 'ignored' });
     const c3 = makeCtx({ headers: webHeaders as unknown as Record<string, string> });
@@ -179,14 +162,5 @@ describe('Single-param fusion, validated bag shape & lowercase headers', () => {
     const c6 = makeCtx({ headers: { 'x-user': 'ada' } });
     await routes.get('GET /fusion/custom-single')!(c6.ctx);
     expect(c6.out().body).toEqual({ user: 'usr:ada' });
-
-    const c7 = makeCtx({ body: async () => ({ name: 'nextrush' }) });
-    await routes.get('POST /fusion/body-shape')!(c7.ctx);
-    expect(Object.keys(c7.ctx.state.validated as object)).toEqual([
-      'body',
-      'query',
-      'params',
-      'headers',
-    ]);
   });
 });

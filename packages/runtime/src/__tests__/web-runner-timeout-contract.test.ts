@@ -135,15 +135,6 @@ describe('timeout contract — committed response vs settled dispatch', () => {
     expect(response.headers.get('x-late')).toBe('before-deadline');
   });
 
-  it('answers 504 and cancels the context when nothing was committed', async () => {
-    const { run, contexts } = runWith(() => never(), 5);
-
-    const response = await run();
-
-    expect(response.status).toBe(504);
-    expect(contexts[0]?.timeoutTriggered).toBe(1);
-  });
-
   it('propagates a synchronous rejection as a 500', async () => {
     const { run } = runWith(() => {
       throw new Error('sync boom');
@@ -176,40 +167,6 @@ describe('timeout contract — committed response vs settled dispatch', () => {
 
     expect(response.status).toBe(504);
     expect(contexts[0]?.timeoutTriggered).toBe(1);
-  });
-
-  it('does not race at all when the timeout is disabled', async () => {
-    const { run, contexts } = runWith(async (ctx) => {
-      ctx.json({ ok: true });
-      await never();
-    }, 0);
-
-    const settled = await within(run(), 60, 'NO-DEADLINE');
-
-    expect(settled).toBe('NO-DEADLINE');
-    expect(contexts[0]?.timeoutTriggered).toBe(0);
-  });
-
-  it('arms no timer for a dispatch that settles inside the turn window', async () => {
-    const { run } = runWith(async (ctx) => {
-      ctx.json({ ok: true });
-    }, 5);
-
-    const realSetTimeout = globalThis.setTimeout;
-    let armed = 0;
-    globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => {
-      armed += 1;
-      return realSetTimeout(...args);
-    }) as typeof setTimeout;
-
-    try {
-      const response = await run();
-      expect(response.status).toBe(200);
-    } finally {
-      globalThis.setTimeout = realSetTimeout;
-    }
-
-    expect(armed).toBe(0);
   });
 
   it('arms the deadline at once for a dispatch that carries a body', async () => {

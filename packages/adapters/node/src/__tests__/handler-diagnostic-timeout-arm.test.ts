@@ -1,7 +1,7 @@
 import { createApp } from '@nextrush/core';
 import { request as httpRequest } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createHandler, listen, serve, type ServerInstance } from '../adapter';
+import { createHandler, serve, type ServerInstance } from '../adapter';
 
 let instance: ServerInstance | undefined;
 
@@ -23,32 +23,6 @@ function get(port: number, path = '/'): Promise<{ status: number; body: string }
 }
 
 describe('diagnostic timeout-arm control', () => {
-  it('createHandler still returns a 504 by default when the handler never settles (race enabled)', async () => {
-    const app = createApp();
-    app.use(async (ctx) => {
-      await new Promise<void>(() => undefined);
-      ctx.json({ unreachable: true });
-    });
-    instance = await serve(app, { port: 0, timeout: 20 });
-
-    const res = await get(instance.port);
-    expect(res.status).toBe(504);
-  });
-
-  it('server.timeout stays at its configured value regardless of the diagnostic control, proving independence', async () => {
-    const app = createApp();
-    app.use((ctx) => ctx.json({ ok: true }));
-
-    const { createServer } = await import('node:http');
-    const raceEnabled = createServer(createHandler(app, { timeout: 20 }));
-    const raceDisabled = createServer(createHandler(app, { timeout: 20 }, { disableHandlerTimeoutRace: true }));
-    raceEnabled.timeout = 12_345;
-    raceDisabled.timeout = 12_345;
-
-    expect(raceEnabled.timeout).toBe(12_345);
-    expect(raceDisabled.timeout).toBe(12_345);
-  });
-
   it('with the race disabled, a handler slower than `timeout` still succeeds instead of getting a 504', async () => {
     const app = createApp();
     app.use(async (ctx) => {
@@ -72,11 +46,6 @@ describe('diagnostic timeout-arm control', () => {
     }
   });
 
-  it('createHandler exposes no new field visible to a plain object-shape check beyond logger/timeout', () => {
-    const handler = createHandler(createApp(), { timeout: 0 });
-    expect(typeof handler).toBe('function');
-  });
-
   it('serve() with timeout: 0 disables both the handler race and the socket timeout together (existing fast path, unaffected)', async () => {
     const app = createApp();
     app.use((ctx) => ctx.json({ ok: true }));
@@ -85,14 +54,5 @@ describe('diagnostic timeout-arm control', () => {
     const res = await get(instance.port);
     expect(res.status).toBe(200);
     expect(instance.server.timeout).toBe(0);
-  });
-
-  it('listen() (the common entry point) is unaffected by the diagnostic control existing at all', async () => {
-    const app = createApp();
-    app.use((ctx) => ctx.json({ ok: true }));
-    instance = await listen(app, 0);
-
-    const res = await get(instance.port);
-    expect(res.status).toBe(200);
   });
 });

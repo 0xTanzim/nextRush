@@ -63,12 +63,7 @@ export function isOnRequestEnd(value: unknown): value is OnRequestEnd {
 }
 
 export function hasPrototypeOnRequestEnd(ctor: Constructor): boolean {
-  const proto = (ctor as { prototype?: Record<PropertyKey, unknown> | undefined }).prototype;
-  if (proto === undefined) return false;
-  if (typeof proto.onRequestEnd === 'function') return true;
-  if (SYM_ASYNC_DISPOSE !== undefined && typeof proto[SYM_ASYNC_DISPOSE] === 'function') return true;
-  if (SYM_DISPOSE !== undefined && typeof proto[SYM_DISPOSE] === 'function') return true;
-  return false;
+  return getPrototypeDisposerKind(ctor) !== 'none';
 }
 
 export function getPrototypeDisposerKind(
@@ -136,7 +131,7 @@ export function trackDynamicTransientDisposable(
   trackTransientDisposable(slots, instance);
 }
 
-export function hasAnyRequestDisposer(inst: unknown): boolean {
+function hasAnyRequestDisposer(inst: unknown): boolean {
   if (inst === null || (typeof inst !== 'object' && typeof inst !== 'function')) {
     return false;
   }
@@ -145,19 +140,6 @@ export function hasAnyRequestDisposer(inst: unknown): boolean {
   if (SYM_ASYNC_DISPOSE !== undefined && typeof obj[SYM_ASYNC_DISPOSE] === 'function') return true;
   if (SYM_DISPOSE !== undefined && typeof obj[SYM_DISPOSE] === 'function') return true;
   return false;
-}
-
-export function combineWithPrimaryError(primaryError: unknown, disposalError: unknown): unknown {
-  if (typeof SuppressedError === 'function') {
-    return new SuppressedError(
-      disposalError,
-      primaryError,
-      'Resource disposal failed after handler error',
-    );
-  }
-  const primary = toError(primaryError);
-  Object.assign(primary, { suppressed: disposalError });
-  return primary;
 }
 
 function finalizeDisposalErrors(
@@ -335,7 +317,7 @@ async function continueDisposeAsync(
   finalizeDisposalErrors(errors, onDisposalError);
 }
 
-export function disposeSlotsInOrder(
+function disposeSlotsInOrder(
   slots: unknown[],
   disposableSlotIds: ArrayLike<number>,
   uninitializedSentinel: symbol,

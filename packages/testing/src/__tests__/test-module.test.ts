@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Body, Controller, Get, Post, Query, Service, UseGuard, Validate, inject } from '@nextrush/class';
 import { CanActivate, createToken } from '@nextrush/di';
-import type { GuardContext } from '@nextrush/class';
+import type { GuardContext, OnShutdown } from '@nextrush/class';
 import { createTestModule } from '../index.js';
 
 @Service()
@@ -134,8 +134,8 @@ describe('TestModule', () => {
 
       const ref = await testModule.compile();
 
-      const service = ref.get(UserService);
-      expect((service as any).getUser('1')).toEqual({ id: '1', name: 'David (Factory)' });
+      const service = ref.get<{ getUser: (id: string) => { id: string; name: string } }>(UserService);
+      expect(service.getUser('1')).toEqual({ id: '1', name: 'David (Factory)' });
 
       await ref.close();
     });
@@ -183,32 +183,16 @@ describe('TestModule', () => {
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ items: [{ id: 1 }] });
 
+      const byId = await ref.request('GET', '/items/7');
+
+      expect(byId.status).toBe(200);
+      expect(byId.body).toEqual({ id: 1, name: 'Item 1' });
+
       await ref.close();
     });
   });
 
   describe('(d) ISOLATION: two separate createTestModule(...).compile() do NOT share singleton instances', () => {
-    it('should create isolated containers for each test module', async () => {
-      const testModule1 = createTestModule({
-        providers: [UserService],
-      });
-
-      const testModule2 = createTestModule({
-        providers: [UserService],
-      });
-
-      const ref1 = await testModule1.compile();
-      const ref2 = await testModule2.compile();
-
-      const service1 = ref1.get<UserService>(UserService);
-      const service2 = ref2.get<UserService>(UserService);
-
-      expect(service1).not.toBe(service2);
-
-      await ref1.close();
-      await ref2.close();
-    });
-
     it('should not share state between modules', async () => {
       @Service()
       class CounterService {
@@ -267,23 +251,31 @@ describe('TestModule', () => {
 
   describe('(f) close() triggers an OnShutdown hook', () => {
     it('should close the application cleanly', async () => {
+      const shutdownLog: string[] = [];
+
       @Service()
-      class SimpleService {
+      class ShutdownService implements OnShutdown {
         getValue() {
           return 'test';
+        }
+
+        onShutdown() {
+          shutdownLog.push('shutdown');
         }
       }
 
       const testModule = createTestModule({
-        providers: [SimpleService],
+        providers: [ShutdownService],
       });
 
       const ref = await testModule.compile();
-      const service = ref.get<SimpleService>(SimpleService);
+      const service = ref.get<ShutdownService>(ShutdownService);
 
       expect(service.getValue()).toBe('test');
+      expect(shutdownLog).toEqual([]);
 
       await expect(ref.close()).resolves.toBeUndefined();
+      expect(shutdownLog).toEqual(['shutdown']);
     });
   });
 
@@ -325,8 +317,8 @@ describe('TestModule', () => {
 
       const ref = await testModule.compile();
 
-      const s1 = ref.get<any>(Service1);
-      const s2 = ref.get<any>(Service2);
+      const s1 = ref.get<{ getValue(): string }>(Service1);
+      const s2 = ref.get<{ getValue(): string }>(Service2);
 
       expect(s1.getValue()).toBe('fake1');
       expect(s2.getValue()).toBe('fake2');

@@ -3,17 +3,15 @@ import {
   RESOLVED_PROMISE as RESOLVED,
   type Context,
   type DispatchMarkerCarrier,
-  type HttpMethod,
   type Middleware,
 } from '@nextrush/types';
 import { EMPTY_PARAMS } from './constants';
 import {
   rejectMultipleNext,
-  type HandlerEntry,
   type StaticRouteMap,
   type TrieNode,
 } from './segment-trie';
-import { dispatchParamRoute, type MatchState } from './match-route';
+import { dispatchParamRoute, lookupStaticEntry, type MatchState } from './match-route';
 import { findAllowedRouteInfo } from './find-node';
 import { canonicalizePath, classifyAndSplit, splitCanonicalSegments } from './canonicalize';
 import { dispatchMatchedRoute } from './route-id';
@@ -44,49 +42,12 @@ function finishRouteMiss(ctx: Context, next?: () => Promise<void>): Promise<void
   return (res === undefined ? RESOLVED : res) as Promise<void>;
 }
 
-function lookupStaticOrParam(
-  ctx: Context,
-  next: (() => Promise<void>) | undefined,
-  method: HttpMethod,
-  methodMap: Map<string, HandlerEntry> | undefined,
-  staticKey: string,
-  lookupPath: string,
-  valuePath: string,
-  segCount: number,
-  foldSegments: boolean,
-  hasPercent: boolean,
-  matchState: MatchState
-): Promise<void> {
-  if (methodMap !== undefined && methodMap.size > 0) {
-    const staticEntry = methodMap.get(staticKey);
-    if (staticEntry !== undefined) {
-      ctx.params = EMPTY_PARAMS;
-      return dispatchMatchedRoute(ctx, staticEntry, method, next !== undefined);
-    }
-  }
-  if (matchState.hasParamRoutes) {
-    const flags = (foldSegments ? 1 : 0) | (hasPercent ? 2 : 0) | (next !== undefined ? 4 : 0);
-    const dispatched = dispatchParamRoute(
-      matchState,
-      method,
-      lookupPath,
-      valuePath,
-      segCount,
-      flags,
-      ctx
-    );
-    if (dispatched !== null) return dispatched;
-  }
-  return finishRouteMiss(ctx, next);
-}
-
 function dispatchSlowCanonical(
   ctx: Context,
   next: (() => Promise<void>) | undefined,
   originalPath: string,
   caseSensitive: boolean,
   strict: boolean,
-  staticRoutes: StaticRouteMap,
   matchState: MatchState
 ): Promise<void> {
   const canonical = canonicalizePath(originalPath, caseSensitive, strict);
@@ -100,24 +61,32 @@ function dispatchSlowCanonical(
 
   const method = ctx.method;
   const staticKey =
-    cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f ? cPath.slice(0, -1) : cPath;
-  const segCount =
-    matchState.hasParamRoutes && cPath.length === valuePath.length
-      ? splitCanonicalSegments(cPath)
-      : -1;
-  return lookupStaticOrParam(
-    ctx,
-    next,
-    method,
-    staticRoutes.get(method),
-    staticKey,
-    cPath,
-    valuePath,
-    segCount,
-    valuePath !== cPath,
-    valuePath.includes('%'),
-    matchState
-  );
+    !strict && cPath.length > 1 && cPath.charCodeAt(cPath.length - 1) === 0x2f
+      ? cPath.slice(0, -1)
+      : cPath;
+  const staticEntry = lookupStaticEntry(matchState, method, staticKey);
+  if (staticEntry !== undefined) {
+    ctx.params = EMPTY_PARAMS;
+    return dispatchMatchedRoute(ctx, staticEntry, method, next !== undefined);
+  }
+  if (matchState.hasParamRoutes) {
+    const segCount = cPath.length === valuePath.length ? splitCanonicalSegments(cPath) : -1;
+    const flags =
+      (valuePath !== cPath ? 1 : 0) |
+      (valuePath.includes('%') ? 2 : 0) |
+      (next !== undefined ? 4 : 0);
+    const dispatched = dispatchParamRoute(
+      matchState,
+      method,
+      cPath,
+      valuePath,
+      segCount,
+      flags,
+      ctx
+    );
+    if (dispatched !== null) return dispatched;
+  }
+  return finishRouteMiss(ctx, next);
 }
 
 function dispatchNonStatic(
@@ -135,7 +104,6 @@ function dispatchNonStatic(
       originalPath,
       matchState.caseSensitive,
       matchState.strict,
-      matchState.staticRoutes,
       matchState
     );
   }
@@ -150,41 +118,27 @@ function dispatchNonStatic(
   }
 
   const method = ctx.method;
-  const staticTested = !matchState.hasUnsafeStaticKey && cls === 1;
-  if (staticTested) {
-    if (matchState.hasParamRoutes) {
-      const dispatched = dispatchParamRoute(
-        matchState,
-        method,
-        canonicalPath,
-        originalPath,
-        segCount,
-        next !== undefined ? 4 : 0,
-        ctx
-      );
-      if (dispatched !== null) return dispatched;
+  if (matchState.hasUnsafeStaticKey || cls !== 1) {
+    const entry = lookupStaticEntry(matchState, method, canonicalPath);
+    if (entry !== undefined) {
+      ctx.params = EMPTY_PARAMS;
+      return dispatchMatchedRoute(ctx, entry, method, next !== undefined);
     }
-    return finishRouteMiss(ctx, next);
   }
-  const methodMap =
-    method === 'GET'
-      ? matchState.staticGet
-      : method === 'POST'
-        ? matchState.staticPost
-        : matchState.staticRoutes.get(method);
-  return lookupStaticOrParam(
-    ctx,
-    next,
-    method,
-    methodMap,
-    canonicalPath,
-    canonicalPath,
-    originalPath,
-    segCount,
-    cls === 2,
-    false,
-    matchState
-  );
+  if (matchState.hasParamRoutes) {
+    const flags = (cls === 2 ? 1 : 0) | (next !== undefined ? 4 : 0);
+    const dispatched = dispatchParamRoute(
+      matchState,
+      method,
+      canonicalPath,
+      originalPath,
+      segCount,
+      flags,
+      ctx
+    );
+    if (dispatched !== null) return dispatched;
+  }
+  return finishRouteMiss(ctx, next);
 }
 
 export function createRoutesMiddleware(
@@ -193,9 +147,6 @@ export function createRoutesMiddleware(
   _staticRoutes: StaticRouteMap,
   matchState: MatchState
 ): Middleware {
-  const staticGet = matchState.staticGet;
-  const staticPost = matchState.staticPost;
-  const staticRoutes = matchState.staticRoutes;
   const routesMiddleware: Middleware = (
     ctx: Context,
     next?: () => Promise<void>
@@ -203,7 +154,7 @@ export function createRoutesMiddleware(
     const originalPath = ctx.path;
     if (!matchState.hasUnsafeStaticKey) {
       const m = ctx.method;
-      const entry = (m === 'GET' ? staticGet : m === 'POST' ? staticPost : staticRoutes.get(m))?.get(originalPath);
+      const entry = lookupStaticEntry(matchState, m, originalPath);
       if (entry !== undefined) {
         if (ctx.originalPath !== originalPath) {
           (ctx as { originalPath: string }).originalPath = originalPath;

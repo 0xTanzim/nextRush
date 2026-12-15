@@ -49,12 +49,26 @@ async function toResult(response: Response): Promise<DispatchResult> {
   };
 }
 
+/** Build wire headers from a dispatch spec, appending duplicate fields. */
+function toHeaders(headers: DispatchInit['headers']): Headers | undefined {
+  if (headers === undefined) return undefined;
+  const built = new Headers();
+  for (const [name, value] of Object.entries(headers)) {
+    if (Array.isArray(value)) {
+      for (const entry of value) built.append(name, entry);
+    } else {
+      built.append(name, value);
+    }
+  }
+  return built;
+}
+
 /** Assemble a request URL + init from the dispatch spec. */
 function buildRequest(init: DispatchInit | undefined, signal?: AbortSignal): Request {
   const path = init?.path ?? '/';
   const requestInit: RequestInit = {
     method: init?.method ?? 'GET',
-    headers: init?.headers,
+    headers: toHeaders(init?.headers),
   };
   if (init?.body !== undefined) requestInit.body = init.body;
   if (signal) requestInit.signal = signal;
@@ -80,6 +94,7 @@ function createWebDriver(
     teardownOnShutdown: name !== 'edge', // edge has no teardown seam (F-14)
     transportAbortFiresSignal: true,
     honorsCloudflareIp,
+    honorsPostHandlerHeaderWrite: true,
     // The response is recorded and materialised after the chain unwinds, so a
     // header written after `await next()` still reaches the client.
     // The capability of the platform being simulated, not of this Node process —

@@ -19,16 +19,8 @@ describe('Template Adapters', () => {
       expect(adapter.name).toBe('builtin');
     });
 
-    it('should create adapter by name', () => {
-      const adapter = createAdapter('builtin', { root: './views' });
-      expect(adapter.name).toBe('builtin');
-    });
-
-    it('should throw for unknown engine', () => {
-      expect(() => createAdapter('unknown' as 'builtin')).toThrow('Unknown template engine');
-    });
-
-    it('should list available engines in error', () => {
+    it('should throw for unknown engine with the available engines listed', () => {
+      expect(() => createAdapter('unknown' as 'builtin')).toThrow(/Unknown template engine/);
       try {
         createAdapter('unknown' as 'builtin');
       } catch (error) {
@@ -80,10 +72,16 @@ describe('Template Adapters', () => {
         clearCache: () => {},
       };
 
-      registerAdapter('custom', () => customAdapter);
+      const configsSeen: unknown[] = [];
+      registerAdapter('custom', (config) => {
+        configsSeen.push(config);
+        return customAdapter;
+      });
       expect(hasAdapter('custom')).toBe(true);
 
-      const adapter = createAdapter('custom' as 'builtin');
+      const config = { root: './brand-views', ext: '.tpl' };
+      const adapter = createAdapter('custom' as 'builtin', config);
+      expect(configsSeen).toEqual([config]);
       expect(adapter.name).toBe('custom');
       expect(adapter.render('test')).toBe('custom rendered');
     });

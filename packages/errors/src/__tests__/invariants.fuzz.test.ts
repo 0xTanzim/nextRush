@@ -98,7 +98,7 @@ describe('@nextrush/errors invariants — property tests', () => {
           for (const entry of chain) expect(typeof entry.message).toBe('string');
 
           const wrapped = new NextRushError('outer', { status: 400, cause: a });
-          expect(() => JSON.stringify(wrapped.toJSON())).not.toThrow();
+          expect(JSON.stringify(wrapped.toJSON())).toContain('"outer"');
         }
       ),
       { numRuns: 500 }

@@ -410,8 +410,8 @@ Rejected: rebuilding the middleware chain on every request allocates closures on
 ## Testing strategy
 
 - **Unit:** segment parsing, registration, path normalization, param decoding, redirects, allowed-methods.
-- **Invariant / differential:** a golden corpus (`__tests__/helpers/differential-corpus.ts`, `fixtures/match-golden.json`) asserts the matcher agrees with a reference oracle across a broad path set (`match-differential`, `find-node-differential`).
-- **Safety & allocation:** `match-safety.test.ts` (ReDoS / prototype-pollution / decode edge cases), `match-single-alloc.test.ts` and `match-hotpath-guard.test.ts` (hot-path allocation regressions guarding the invariants above).
+- **Invariant / differential:** `oracle-differential-matrix.test.ts` asserts legacy match, the compiled matcher, and the core structural matcher agree with an independent reference oracle (`__tests__/reference-oracle.ts`) across the option matrix (caseSensitive/strict/decode, strict trailing slash, dot-segment and `%5c` rejection, param-name validation, HEAD/ALL, mounts); `find-node-differential.test.ts` pins deep-path and findAllowed fidelity.
+- **Safety & allocation:** `match-safety.test.ts` (ReDoS / prototype-pollution / decode edge cases) and `match-single-alloc.test.ts` (hot-path allocation regressions guarding the invariants above).
 - **Public surface:** `public-surface.test.ts` locks the sealed export set (ADR-0005).
 - **Cross-adapter parity:** N/A directly — the router uses no runtime API; adapter parity is proven in `packages/adapters/conformance`.
 - **Coverage:** ≥90% lines/functions (CI-enforced).

@@ -12,11 +12,7 @@ describe('@nextrush/dev bin', () => {
     };
 
     expect(pkg.name).toBe('@nextrush/dev');
-    expect(pkg.bin).toBeDefined();
-    expect(typeof pkg.bin).toBe('object');
-
-    const binMap = pkg.bin as Record<string, unknown>;
-    expect(binMap.nextrush).toBe('./bin/nextrush.js');
+    expect(pkg.bin).toEqual({ nextrush: './bin/nextrush.js', 'nextrush-dev': './bin/nextrush-dev.js' });
 
     const binFileUrl = new URL('../../bin/nextrush.js', import.meta.url);
 

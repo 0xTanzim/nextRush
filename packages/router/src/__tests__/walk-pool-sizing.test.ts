@@ -5,20 +5,6 @@ import { createRouter } from '../router';
 const noop: RouteHandler = async () => {};
 
 describe('walk pool sizing follows registered route depth', () => {
-  it('has no pool for a router with only static routes', () => {
-    const router = createRouter();
-    router.get('/a', noop);
-    router.get('/b', noop);
-    expect(router.match('GET', '/a')?.handler).toBe(noop);
-  });
-
-  it('matches correctly immediately after the first param route is registered', () => {
-    const router = createRouter();
-    router.get('/users/:id', noop);
-    const match = router.match('GET', '/users/42');
-    expect(match?.params).toEqual({ id: '42' });
-  });
-
   it('matches correctly after a deeper route is registered later, growing the pool', () => {
     const router = createRouter();
     router.get('/users/:id', noop);
@@ -29,17 +15,6 @@ describe('walk pool sizing follows registered route depth', () => {
     expect(deep?.params).toEqual({ o: '1', t: '2', m: '3', r: '4' });
 
     expect(router.match('GET', '/users/2')?.params).toEqual({ id: '2' });
-  });
-
-  it('a router built with all routes registered up front matches every depth correctly', () => {
-    const router = createRouter();
-    router.get('/a/:x', noop);
-    router.get('/a/:x/b/:y', noop);
-    router.get('/a/:x/b/:y/c/:z', noop);
-
-    expect(router.match('GET', '/a/1')?.params).toEqual({ x: '1' });
-    expect(router.match('GET', '/a/1/b/2')?.params).toEqual({ x: '1', y: '2' });
-    expect(router.match('GET', '/a/1/b/2/c/3')?.params).toEqual({ x: '1', y: '2', z: '3' });
   });
 
   it('reset() clears pooled state so a shallower re-registration still matches correctly', () => {

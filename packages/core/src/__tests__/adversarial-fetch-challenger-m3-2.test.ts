@@ -282,7 +282,7 @@ describe('Empirical Adversarial Challenge Suite: Milestone 3 (Universal Fetch)',
   });
 
   describe('4. Teardown & Re-boot Stress Cycles', () => {
-    it('EMP-REBOOT-01: 25 consecutive cycles of fetch -> close -> fetch maintain clean isolation', async () => {
+    it('EMP-REBOOT-01: 25 fresh applications fetch then close without runner or state leakage', async () => {
       for (let cycle = 0; cycle < 25; cycle++) {
         const testApp = createApp({ router: createTestRouter() as never });
         testApp.get('/cycle', (ctx) => ctx.json({ cycle }));

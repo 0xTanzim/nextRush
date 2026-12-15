@@ -71,7 +71,7 @@ describe('SEC-08: secure "auto" default', () => {
   it('emits Secure on a TLS request', async () => {
     const ctx = createMockContext({ ip: '203.0.113.5', encrypted: true });
     const cookie = await setAndCapture(ctx);
-    expect(cookie).toContain('Secure');
+    expect(cookie).toMatch(/(^|; )Secure(;|$)/);
   });
 
   it('emits Secure on a trusted-forwarded HTTPS request', async () => {
@@ -87,19 +87,19 @@ describe('SEC-08: secure "auto" default', () => {
     });
     await middleware(ctx as never, next);
     const setCookie = ctx._responseHeaders['set-cookie'] as string[];
-    expect(setCookie[0]).toContain('Secure');
+    expect(setCookie[0]).toMatch(/(^|; )Secure(;|$)/);
   });
 
   it('omits Secure on plaintext loopback', async () => {
     const ctx = createMockContext({ ip: '127.0.0.1', encrypted: false });
     const cookie = await setAndCapture(ctx);
-    expect(cookie).not.toContain('Secure');
+    expect(cookie).not.toMatch(/(^|; )Secure(;|$)/);
   });
 
   it('omits Secure on plaintext IPv6 loopback', async () => {
     const ctx = createMockContext({ ip: '::1', encrypted: false });
     const cookie = await setAndCapture(ctx);
-    expect(cookie).not.toContain('Secure');
+    expect(cookie).not.toMatch(/(^|; )Secure(;|$)/);
   });
 
   it('fails closed: emits Secure anyway when an untrusted X-Forwarded-Proto: https claim arrives on plaintext non-loopback', async () => {
@@ -109,13 +109,13 @@ describe('SEC-08: secure "auto" default', () => {
       headers: { 'x-forwarded-proto': 'https' },
     });
     const cookie = await setAndCapture(ctx);
-    expect(cookie).toContain('Secure');
+    expect(cookie).toMatch(/(^|; )Secure(;|$)/);
   });
 
   it('emits Secure on plaintext non-loopback with no forwarded-proto claim at all', async () => {
     const ctx = createMockContext({ ip: '203.0.113.5', encrypted: false });
     const cookie = await setAndCapture(ctx);
-    expect(cookie).toContain('Secure');
+    expect(cookie).toMatch(/(^|; )Secure(;|$)/);
   });
 
   it('honors an explicit secure: false override even on a TLS request', async () => {
@@ -127,7 +127,7 @@ describe('SEC-08: secure "auto" default', () => {
     });
     await middleware(ctx as never, next);
     const setCookie = ctx._responseHeaders['set-cookie'] as string[];
-    expect(setCookie[0]).not.toContain('Secure');
+    expect(setCookie[0]).not.toMatch(/(^|; )Secure(;|$)/);
   });
 
   it('honors an explicit secure: true override on plaintext loopback', async () => {
@@ -139,6 +139,6 @@ describe('SEC-08: secure "auto" default', () => {
     });
     await middleware(ctx as never, next);
     const setCookie = ctx._responseHeaders['set-cookie'] as string[];
-    expect(setCookie[0]).toContain('Secure');
+    expect(setCookie[0]).toMatch(/(^|; )Secure(;|$)/);
   });
 });

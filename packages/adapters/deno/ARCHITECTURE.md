@@ -130,7 +130,6 @@ src/
 |-- index.ts        # Public API exports (barrel only, no implementation)
 |-- adapter.ts       # serve/listen/createHandler, shutdown sequencing, conformance guards
 |-- context.ts       # DenoContext: extends WebContextBase, resolves IP from remoteAddr
-|-- body-source.ts   # Re-exports @nextrush/runtime's shared WebBodySource
 `-- deno.d.ts         # Hand-rolled ambient Deno.serve type declarations (no @types/deno dep)
 ```
 
@@ -140,7 +139,6 @@ src/
 | ------ | --------------------------------------- |
 | `adapter.ts` | The full `serve()`/`listen()`/`createHandler()` surface, per-request timeout, and the shutdown/signal-wiring sequence |
 | `context.ts` | `DenoContext` -- the one Deno-specific piece of context construction: IP resolution from `remoteAddr` |
-| `body-source.ts` | Re-exports `@nextrush/runtime`'s `WebBodySource`/`EmptyBodySource` under this package's public surface |
 | `deno.d.ts` | Ambient global declarations for the subset of `Deno.serve` this adapter calls -- the zero-`@types/deno`-dependency policy requires hand-rolling this |
 
 ## Component relationships
@@ -352,13 +350,11 @@ translation overhead and an extra layer to keep in sync with zero behavioral ben
 
 ## Testing strategy
 
-- **Unit:** `src/__tests__/adapter.test.ts`, `context.test.ts`, `utils.test.ts`,
+- **Unit:** `src/__tests__/adapter.test.ts`, `context.test.ts`,
   `body-source.test.ts` -- exercise `serve`/`createHandler`/`DenoContext` behavior directly.
 - **Integration:** `src/__tests__/graceful-shutdown.test.ts` stubs `Deno.serve` to verify the
   full signal-wiring and drain sequence end to end.
 - **Invariant tests:** `src/__tests__/public-surface.test.ts` locks the exact public export set.
-- **Micro-behavior regression:** `context-response-microtrims.test.ts` and
-  `per-request-work-trim.test.ts` guard specific per-request allocation/behavior trims.
 - **Conformance / cross-adapter parity:** exercised by `packages/adapters/conformance` (private,
   out of scope for this document) against the shared `ServerAdapter` contract.
 - **Coverage:** >=90% lines/functions (CI-enforced).

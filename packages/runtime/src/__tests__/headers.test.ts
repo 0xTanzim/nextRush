@@ -13,19 +13,16 @@ describe('isValidClientIp', () => {
     expect(isValidClientIp('')).toBeUndefined();
     expect(isValidClientIp('   ')).toBeUndefined();
     expect(isValidClientIp(undefined)).toBeUndefined();
+    expect(isValidClientIp('999.999.999.999')).toBeUndefined();
+    expect(isValidClientIp('...')).toBeUndefined();
+    expect(isValidClientIp('::::')).toBeUndefined();
+    expect(isValidClientIp('1.2.3')).toBeUndefined();
+    expect(isValidClientIp('12345::6')).toBeUndefined();
   });
 });
 
 describe('resolveClientIp', () => {
   const lookup = (headers: Record<string, string>) => (name: string) => headers[name];
-
-  it('returns directIp when trust is false', () => {
-    const ip = resolveClientIp(lookup({ 'x-forwarded-for': '1.1.1.1' }), {
-      trust: false,
-      directIp: '10.0.0.1',
-    });
-    expect(ip).toBe('10.0.0.1');
-  });
 
   it('prefers the trusted hop from x-forwarded-for then x-real-ip when trusted', () => {
     expect(

@@ -96,6 +96,7 @@ export {
   type CompiledMatcher,
   type CompiledRouteIR,
   type CompiledRouteMatch,
+  type CompiledSlot,
   type ExecutionTier,
   type InlineRouteContract,
   type ParamConstraintIR,

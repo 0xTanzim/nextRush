@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   DISPATCH_SETTLED_SYNC,
+  RESOLVED_PROMISE,
   StageKind,
+  type CompiledRouteIR,
   type Context,
   type DispatchMarkerCarrier,
   type Middleware,
@@ -9,6 +11,8 @@ import {
 } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../application';
+import { SKIP_ON_BODYLESS } from '../application-pipeline';
+import { compileApp, type CompilableApplication } from '../compiler/compile-app';
 import {
   classifyStageKind,
   compileStageExecutor,
@@ -245,5 +249,296 @@ describe('M-01b — Unified Stage Executor & conservative HAS_ONION_WRAPPER clas
     expect(compiled.ir.fallbackStages.length).toBe(1);
     expect(compiled.hasGlobalFallback).toBe(true);
     expect(app.compile()).toBe(compiled);
+  });
+});
+
+describe('Phase 0a — Sync direct lane, mountPrefix restore, compile-time bodyless, and runnerManagedErrors', () => {
+  it('single-stage sync handler returns RESOLVED_PROMISE identity, sets DISPATCH_SETTLED_SYNC, seals next(), and wraps sync throws into rejected promises', async () => {
+    let seenNextResult: unknown;
+    const syncExec = compileStageExecutor(
+      [
+        {
+          kind: StageKind.HANDLER,
+          name: 'syncHandler',
+          fn: (ctx) => {
+            seenNextResult = ctx.next();
+            ctx.json({ sync: true });
+          },
+        },
+      ],
+      { warnDoubleResponse: false }
+    );
+
+    const ctx = createMockCtx('GET', '/sync') as Context & DispatchMarkerCarrier;
+    const ret = syncExec(ctx);
+    expect(ret).toBe(RESOLVED_PROMISE);
+    expect(ctx[DISPATCH_SETTLED_SYNC]).toBe(true);
+    expect(seenNextResult).toBe(RESOLVED_PROMISE);
+    await expect(ctx.next()).rejects.toThrow('next() called multiple times');
+
+    const boom = new Error('sync boom');
+    const throwExec = compileStageExecutor(
+      [
+        {
+          kind: StageKind.HANDLER,
+          name: 'syncThrow',
+          fn: () => {
+            throw boom;
+          },
+        },
+      ],
+      { warnDoubleResponse: false }
+    );
+    const throwCtx = createMockCtx('GET', '/throw');
+    const throwPromise = throwExec(throwCtx);
+    await expect(throwPromise).rejects.toBe(boom);
+    await expect(throwCtx.next()).rejects.toThrow('next() called multiple times');
+  });
+
+  it('strips mountPrefix and restores ctx.path across sync return, sync throw, async resolution, and async rejection', async () => {
+    const syncHandler = (ctx: Context) => {
+      expect(ctx.path).toBe('/orders/99');
+      expect(ctx.originalPath).toBe('/API/V1/orders/99');
+      ctx.json({ seenPath: ctx.path });
+    };
+    const syncExec = compileStageExecutor(
+      [{ kind: StageKind.HANDLER, name: 'syncMount', fn: syncHandler }],
+      { warnDoubleResponse: false, mountPrefix: '/api/v1' }
+    );
+    const syncCtx = createMockCtx('GET', '/API/V1/orders/99');
+    const syncRet = syncExec(syncCtx) as Promise<void>;
+    expect(syncRet).toBe(RESOLVED_PROMISE);
+    expect(syncCtx.path).toBe('/API/V1/orders/99');
+    expect(syncCtx.body).toEqual({ seenPath: '/orders/99' });
+
+    const syncBoom = new Error('sync mount boom');
+    const syncThrowExec = compileStageExecutor(
+      [
+        {
+          kind: StageKind.HANDLER,
+          name: 'syncThrowMount',
+          fn: (ctx) => {
+            expect(ctx.path).toBe('/orders/99');
+            throw syncBoom;
+          },
+        },
+      ],
+      { warnDoubleResponse: false, mountPrefix: '/api/v1' }
+    );
+    const syncThrowCtx = createMockCtx('GET', '/api/v1/orders/99');
+    await expect(syncThrowExec(syncThrowCtx)).rejects.toBe(syncBoom);
+    expect(syncThrowCtx.path).toBe('/api/v1/orders/99');
+
+    const asyncExec = compileStageExecutor(
+      [
+        {
+          kind: StageKind.HANDLER,
+          name: 'asyncMount',
+          fn: async (ctx) => {
+            expect(ctx.path).toBe('/orders/99');
+            await Promise.resolve();
+            ctx.json({ seenPath: ctx.path });
+          },
+        },
+      ],
+      { warnDoubleResponse: false, mountPrefix: '/api/v1' }
+    );
+    const asyncCtx = createMockCtx('GET', '/api/v1/orders/99');
+    await asyncExec(asyncCtx);
+    expect(asyncCtx.path).toBe('/api/v1/orders/99');
+    expect(asyncCtx.body).toEqual({ seenPath: '/orders/99' });
+
+    const asyncBoom = new Error('async mount boom');
+    const asyncRejectExec = compileStageExecutor(
+      [
+        {
+          kind: StageKind.HANDLER,
+          name: 'asyncRejectMount',
+          fn: async (ctx) => {
+            expect(ctx.path).toBe('/orders/99');
+            await Promise.resolve();
+            throw asyncBoom;
+          },
+        },
+      ],
+      { warnDoubleResponse: false, mountPrefix: '/api/v1' }
+    );
+    const asyncRejectCtx = createMockCtx('GET', '/api/v1/orders/99');
+    await expect(asyncRejectExec(asyncRejectCtx)).rejects.toBe(asyncBoom);
+    expect(asyncRejectCtx.path).toBe('/api/v1/orders/99');
+  });
+
+  it('resolves isBodyless at compile time from fixed route.method and skips attachError when runnerManagedErrors is true', async () => {
+    const trace: string[] = [];
+    const bodyMw = Object.assign(
+      (_ctx: Context, next: () => Promise<void>) => {
+        trace.push('body');
+        return next();
+      },
+      { [SKIP_ON_BODYLESS]: true }
+    ) as Middleware;
+
+    const headRoute: CompiledRouteIR = {
+      id: 2,
+      method: 'HEAD',
+      pattern: '/items',
+      staticSegments: ['items'],
+      params: [],
+      isWildcard: false,
+      allowHeader: 'GET, HEAD, POST',
+      caps: 0 as CompiledRouteIR['caps'],
+      executionTier: 'route-first-lean',
+      stages: [{ kind: StageKind.HANDLER, name: 'head', fn: () => { trace.push('head'); } }],
+      handler: () => {},
+      autoHead: true,
+    };
+
+    const failBoom = new Error('unhandled async fail');
+    const postFailRoute: CompiledRouteIR = {
+      id: 3,
+      method: 'POST',
+      pattern: '/fail',
+      staticSegments: ['fail'],
+      params: [],
+      isWildcard: false,
+      allowHeader: 'POST',
+      caps: 0 as CompiledRouteIR['caps'],
+      executionTier: 'tier1-onion',
+      stages: [
+        {
+          kind: StageKind.HANDLER,
+          name: 'fail',
+          fn: async () => {
+            await Promise.resolve();
+            throw failBoom;
+          },
+        },
+      ],
+      handler: async () => {},
+      autoHead: false,
+    };
+
+    const fakeRouter = {
+      compileRoutes: () => [headRoute, postFailRoute],
+      compileMatcher: () => ({
+        match: () => null,
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      }),
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      seal() {
+        return fakeRouter;
+      },
+    };
+
+    const app = createApp({ router: fakeRouter as never });
+    app.use(bodyMw);
+    await app.ready();
+
+    const compiledWithRunner = compileApp(app as unknown as CompilableApplication, {
+      runnerManagedErrors: true,
+    });
+    const compiledHead = compiledWithRunner.ir.routes.find((r) => r.id === 2)!;
+    const compiledPost = compiledWithRunner.ir.routes.find((r) => r.id === 3)!;
+
+    await compiledWithRunner.executeRoute(compiledHead, createMockCtx('POST', '/items'));
+    expect(trace).toEqual(['head']);
+
+    const failCtx = createMockCtx('POST', '/fail');
+    await expect(compiledWithRunner.executeRoute(compiledPost, failCtx)).rejects.toBe(failBoom);
+    expect(failCtx.responded).toBe(false);
+  });
+
+  it('executes trailing AFTER stages and suppresses HANDLER when GUARD responds inside a hasOnion pipeline', async () => {
+    const events: string[] = [];
+    const stages: StageIR[] = [
+      {
+        kind: StageKind.ONION,
+        name: 'onion',
+        fn: async (_ctx, next) => {
+          events.push('onion-pre');
+          await next();
+          events.push('onion-post');
+        },
+      },
+      {
+        kind: StageKind.GUARD,
+        name: 'guard',
+        fn: tagStage((ctx: Context) => {
+          events.push('guard-403');
+          ctx.status = 403;
+          ctx.body = 'denied';
+          (ctx as { responded: boolean }).responded = true;
+        }, StageKind.GUARD),
+      },
+      {
+        kind: StageKind.HANDLER,
+        name: 'handler',
+        fn: (ctx) => {
+          events.push('handler');
+          ctx.status = 200;
+          ctx.body = 'secret';
+        },
+      },
+      {
+        kind: StageKind.AFTER,
+        name: 'after',
+        fn: tagStage(() => {
+          events.push('after');
+        }, StageKind.AFTER),
+      },
+    ];
+
+    const exec = compileStageExecutor(stages, { warnDoubleResponse: false });
+    const ctx = createMockCtx('GET', '/guarded');
+    await exec(ctx);
+    expect(ctx.status).toBe(403);
+    expect(ctx.body).toBe('denied');
+    expect(events).toEqual(['onion-pre', 'guard-403', 'after', 'onion-post']);
+
+    const allowEvents: string[] = [];
+    const allowExec = compileStageExecutor(
+      [
+        stages[0]!,
+        {
+          kind: StageKind.GUARD,
+          name: 'allow-guard',
+          fn: tagStage(() => {
+            allowEvents.push('allow-guard');
+          }, StageKind.GUARD),
+        },
+        {
+          kind: StageKind.HANDLER,
+          name: 'allow-handler',
+          fn: (c: Context) => {
+            allowEvents.push('handler');
+            c.status = 200;
+            c.body = 'ok';
+          },
+        },
+        {
+          kind: StageKind.AFTER,
+          name: 'allow-after',
+          fn: tagStage(() => {
+            allowEvents.push('after');
+          }, StageKind.AFTER),
+        },
+      ].map((s, idx) =>
+        idx === 0
+          ? {
+              ...s,
+              fn: async (_c: Context, next: () => Promise<void>) => {
+                allowEvents.push('onion-pre');
+                await next();
+                allowEvents.push('onion-post');
+              },
+            }
+          : s
+      ),
+      { warnDoubleResponse: false }
+    );
+    const okCtx = createMockCtx('GET', '/allowed');
+    await allowExec(okCtx);
+    expect(okCtx.status).toBe(200);
+    expect(allowEvents).toEqual(['onion-pre', 'allow-guard', 'handler', 'after', 'onion-post']);
   });
 });

@@ -42,11 +42,13 @@ export const ROUTE_PATH_RESTORE_KEY: unique symbol = Symbol.for('nr.routePathRes
 
 export type ParamConstraintKind = 'int' | 'uuid' | 'slug' | 'alpha' | 'alnum' | 'enum';
 
-export interface ParamConstraintIR {
-  readonly kind: ParamConstraintKind;
-  readonly raw: string;
-  readonly values?: readonly string[];
-}
+export type ParamConstraintIR =
+  | { readonly kind: 'enum'; readonly raw: string; readonly values: readonly string[] }
+  | {
+      readonly kind: Exclude<ParamConstraintKind, 'enum'>;
+      readonly raw: string;
+      readonly values?: undefined;
+    };
 
 export interface ParamDescriptorIR {
   readonly name: string;
@@ -128,8 +130,16 @@ export interface AllowedMethodsResult {
   readonly acceptQuery?: readonly string[];
 }
 
+export interface CompiledSlot {
+  readonly route: CompiledRouteIR;
+  readonly exec: (ctx: Context) => Promise<void>;
+}
+
 export interface CompiledMatcher {
+  readonly hasUnsafeStaticKey?: boolean;
   match(method: HttpMethod, path: string): CompiledRouteMatch | null;
+  matchRouteId?(method: HttpMethod, cleanPath: string, ctx: Context, skipCleanStatic?: boolean): number;
+  forEachStaticKey?(cb: (method: HttpMethod, key: string, routeId: number) => void): void;
   findAllowed(path: string): AllowedMethodsResult;
 }
 
@@ -139,6 +149,8 @@ export interface CompiledApp {
   readonly syncDispatchSafe: boolean;
   readonly hasGlobalFallback: boolean;
   readonly hasTelemetry: boolean;
+  readonly slotsById?: readonly (CompiledSlot | undefined)[];
+  readonly dispatch?: (ctx: Context) => Promise<void>;
   execute(ctx: Context): Promise<void>;
   executeRoute(route: CompiledRouteIR, ctx: Context): Promise<void>;
   executeFallback(ctx: Context): Promise<void>;

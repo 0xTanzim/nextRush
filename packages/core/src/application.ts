@@ -15,11 +15,13 @@ import type {
 import { NextRushError } from '@nextrush/errors';
 import { INSPECT_PROVIDER, SECURITY_AUDIT } from '@nextrush/types';
 import { compileApp, type CompilableApplication } from './compiler/compile-app';
+import { matchingOptionsOf } from './compiler/structural-matcher';
 import { expandInlineContractEntries } from './compiler/inline-contract';
 import {
   getOrCreateFetchRunner,
   runApplicationBoot,
   runApplicationShutdown,
+  runExtensionTeardown,
   type ApplicationBootTarget,
 } from './application-boot';
 import {
@@ -68,23 +70,6 @@ const TELEMETRY_COMPILER_KEY = Symbol.for('nr.telemetryCompiler');
 const TELEMETRY_SHUTDOWN_KEY = Symbol.for('nr.telemetryShutdown');
 const TELEMETRY_MOUNT_ENDPOINTS_KEY = Symbol.for('nr.telemetryMountEndpoints');
 
-interface MatchingOptionsSnapshot {
-  readonly prefix?: string;
-  readonly caseSensitive?: boolean;
-  readonly strict?: boolean;
-  readonly decode?: boolean;
-}
-
-function matchingOptionsOf(target: unknown): MatchingOptionsSnapshot | undefined {
-  if (target === null || (typeof target !== 'object' && typeof target !== 'function')) {
-    return undefined;
-  }
-  const provider = (target as Partial<Record<symbol, unknown>>)[INSPECT_PROVIDER];
-  if (typeof provider !== 'function') return undefined;
-  const fragment = (provider as () => { data?: MatchingOptionsSnapshot } | undefined).call(target);
-  return fragment?.data;
-}
-
 export class Application {
   private readonly middlewareStack: Middleware[] = [];
   private readonly _mwLedger: import('@nextrush/types').MiddlewareIdentity[] = [];
@@ -121,6 +106,7 @@ export class Application {
     readonly index: number;
     readonly prefixes: readonly string[];
     readonly patterns?: readonly string[];
+    readonly ordinals?: readonly number[];
   }[] = [];
   /** @internal */
   _mountGuardMiddlewareS: Middleware[] = [];
@@ -284,30 +270,53 @@ export class Application {
       typeof this.router.mount === 'function' &&
       typeof (router as unknown as { compileRoutes?: unknown }).compileRoutes === 'function'
     ) {
-      const beforeKeys =
+      const beforeRouteByKey =
         typeof this.router.compileRoutes === 'function'
-          ? new Set(this.router.compileRoutes().map((r) => `${r.method} ${r.pattern}`))
+          ? new Map(
+              this.router.compileRoutes().map((r) => [
+                `${r.method} ${r.pattern}`,
+                {
+                  mountOrdinal: r.mountOrdinal,
+                  mountPrefix: r.mountPrefix,
+                  autoHead: r.autoHead,
+                  handler: r.handler,
+                },
+              ])
+            )
           : undefined;
       const specIndex = this.middlewareStack.length;
       const specPrefixes = (Array.isArray(path) ? path : [path]).map((p) =>
         normalizeMountPrefix(p as string)
       );
       this.router.mount(path, router as unknown as Router);
-      if (beforeKeys !== undefined && typeof this.router.compileRoutes === 'function') {
-        const patterns = this.router
-          .compileRoutes()
-          .filter((r) => !beforeKeys.has(`${r.method} ${r.pattern}`))
-          .map((r) => `${r.method} ${r.pattern}`);
-        this._mountGuardSpecs.push({ index: specIndex, prefixes: specPrefixes, patterns });
+      if (beforeRouteByKey !== undefined && typeof this.router.compileRoutes === 'function') {
+        const patterns: string[] = [];
+        const ordinalSet = new Set<number>();
+        for (const r of this.router.compileRoutes()) {
+          const prev = beforeRouteByKey.get(`${r.method} ${r.pattern}`);
+          if (
+            prev !== undefined &&
+            prev.mountOrdinal === r.mountOrdinal &&
+            prev.mountPrefix === r.mountPrefix &&
+            prev.autoHead === r.autoHead &&
+            prev.handler === r.handler
+          ) {
+            continue;
+          }
+          patterns.push(`${r.method} ${r.pattern}`);
+          if (r.mountOrdinal !== undefined) ordinalSet.add(r.mountOrdinal);
+        }
+        this._mountGuardSpecs.push({
+          index: specIndex,
+          prefixes: specPrefixes,
+          patterns,
+          ...(ordinalSet.size > 0 ? { ordinals: [...ordinalSet] } : {}),
+        });
       } else {
         this._mountGuardSpecs.push({ index: specIndex, prefixes: specPrefixes });
       }
-      if (Array.isArray(path)) {
-        for (const p of path as readonly string[]) {
-          recordAppMount(this._mountLedger, normalizeMountPrefix(p), router, { seq: ++this._ledgerSeq, baked: true });
-        }
-      } else {
-        recordAppMount(this._mountLedger, normalizeMountPrefix(path as string), router, { seq: ++this._ledgerSeq, baked: true });
+      for (const prefix of specPrefixes) {
+        recordAppMount(this._mountLedger, prefix, router, { seq: ++this._ledgerSeq, baked: true });
       }
       return this;
     }
@@ -425,12 +434,9 @@ export class Application {
     this.extensionNames.add(extension.name);
     this.extensions.push(extension);
     if (typeof extension.destroy === 'function') {
-      const destroyableExtension = extension as Extension<TDecorated> & {
-        destroy: (options?: CloseOptions) => void | Promise<void>;
-      };
       this.teardownUnits.push({
         name: extension.name,
-        run: (opts) => destroyableExtension.destroy(opts),
+        run: (opts) => runExtensionTeardown(this, extension, opts),
       });
     }
     return this as this & TDecorated;

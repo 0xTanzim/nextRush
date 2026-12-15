@@ -42,58 +42,6 @@ describe('inline contract predicate and expansion', () => {
 
 });
 
-describe('stage executor settlement branches', () => {
-  function executorCtx() {
-    const headers = new Map<string, string>();
-    const ctx: Record<string, unknown> = {
-      method: 'GET',
-      path: '/t',
-      status: 200,
-      responded: false,
-      body: undefined,
-      params: {},
-      state: {},
-      set(k: string, v: string) {
-        headers.set(k.toLowerCase(), v);
-      },
-      json(v: unknown) {
-        ctx['body'] = v;
-        ctx['responded'] = true;
-      },
-      send(v: unknown) {
-        ctx['body'] = v;
-        ctx['responded'] = true;
-      },
-    };
-    return ctx as unknown as Context & { body: unknown; status: number };
-  }
-
-  it('resumes direct stages after a value-returning handler', async () => {
-    const trace: string[] = [];
-    const after = tagStage((_ctx: Context) => {
-      trace.push('after');
-    }, StageKind.AFTER);
-    const exec = compileStageExecutor(
-      [
-        {
-          kind: StageKind.HANDLER,
-          name: 'h',
-          fn: (() => {
-            trace.push('handler');
-            return { v: 1 };
-          }) as unknown as Middleware,
-        },
-        { kind: StageKind.AFTER, name: 'after', fn: after },
-      ],
-      { warnDoubleResponse: false }
-    );
-    const ctx = executorCtx();
-    await exec(ctx);
-    expect(trace).toEqual(['handler', 'after']);
-    expect(ctx.body).toEqual({ v: 1 });
-  });
-});
-
 describe('compileApp fallback structure', () => {
   it('builds global fallback stages and matches compiled routes', async () => {
     const app = createApp();
@@ -240,6 +188,10 @@ describe('compileApp with a compiled-route router double', () => {
         ctx.status = 201;
         ctx.json({ ok: true });
       }),
+      routeIR(3, 'HEAD', '/items', (ctx) => {
+        trace.push('head-items');
+        ctx.status = 200;
+      }),
     ]);
     const app = createApp({ router: router as never });
     app.use(async (ctx, next) => {
@@ -261,11 +213,12 @@ describe('compileApp with a compiled-route router double', () => {
     expect(trace).toEqual(['global', 'handler']);
     expect(getCtx.body).toEqual({ id: '42' });
 
-    const postRoute = compiled.ir.routes.find((r) => r.method === 'POST' && r.pattern === '/items')!;
+    const headRoute = compiled.ir.routes.find((r) => r.method === 'HEAD' && r.pattern === '/items')!;
     trace.length = 0;
-    await compiled.executeRoute(postRoute, mockCtx('GET', '/items') as unknown as Context);
-    expect(trace).toEqual(['global', 'create']);
+    await compiled.executeRoute(headRoute, mockCtx('HEAD', '/items') as unknown as Context);
+    expect(trace).toEqual(['global', 'head-items']);
 
+    const postRoute = compiled.ir.routes.find((r) => r.method === 'POST' && r.pattern === '/items')!;
     trace.length = 0;
     await compiled.executeRoute(postRoute, mockCtx('POST', '/items') as unknown as Context);
     expect(trace).toEqual(['global', 'skip', 'create']);

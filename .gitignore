@@ -136,3 +136,6 @@ isolate-0x1b894000-1931796-v8.log
 
 # Turborepo
 .turbo
+
+# Local CodeQL cache/SARIF
+.codeql-local/

@@ -93,7 +93,7 @@ describe('Public API surface (runtime exports)', () => {
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
-    expect(rateLimitApi.default).toBeDefined();
+    expect(rateLimitApi.default).toBe(rateLimitApi.rateLimit);
     expect(typeof algorithms).toBe('object');
     expect(typeof CIDR_MAX_IPV4).toBe('number');
     expect(typeof CIDR_MAX_IPV6).toBe('number');

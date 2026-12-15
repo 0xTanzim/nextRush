@@ -34,7 +34,7 @@ describe('Public API surface (runtime exports)', () => {
 
 describe('Public API surface (type-only exports)', () => {
   it('the type-only surface stays importable from the barrel', () => {
-    type Surface = [ExpressMiddleware, ExpressNext];
-    expectTypeOf<Surface>().not.toBeNever();
+    expectTypeOf<ExpressMiddleware>().toBeFunction();
+    expectTypeOf<ExpressNext>().toBeFunction();
   });
 });

@@ -9,6 +9,12 @@ function fakeBunServer(): ReturnType<typeof import('bun').serve> {
   >;
 }
 
+async function loweredTable(app: ReturnType<typeof createApp>, timeout?: number) {
+  const { buildBunNativeRoutes } = await import('../adapter');
+  await app.ready();
+  return buildBunNativeRoutes(app, app.compile(), timeout === undefined ? {} : { timeout }, app.logger);
+}
+
 describe('bun adapter — F-02 header preservation', () => {
   it('keeps ctx.set() headers on an empty (no body method) response', async () => {
     const app = createApp();
@@ -104,12 +110,6 @@ describe('bun adapter — single-argument handler dispatch & runtime guarding', 
 });
 
 describe('bun adapter — lowered native routes settlement (real-world cases)', () => {
-  async function loweredTable(app: ReturnType<typeof createApp>, timeout?: number) {
-    const { buildBunNativeRoutes } = await import('../adapter');
-    await app.ready();
-    return buildBunNativeRoutes(app, app.compile(), timeout === undefined ? {} : { timeout }, app.logger);
-  }
-
   it('sync Uint8Array return is sent as bytes, async number return as text', async () => {
     const { createRouter } = await import('@nextrush/router');
     const app = createApp({ router: createRouter() });
@@ -156,24 +156,6 @@ describe('bun adapter — lowered native routes settlement (real-world cases)', 
 });
 
 describe('bun adapter — lowered native routes eligibility & mounted paths', () => {
-  async function loweredTable(app: ReturnType<typeof createApp>, timeout?: number) {
-    const { buildBunNativeRoutes } = await import('../adapter');
-    await app.ready();
-    return buildBunNativeRoutes(app, app.compile(), timeout === undefined ? {} : { timeout }, app.logger);
-  }
-
-  it('mounted route handlers see the stripped route-local path', async () => {
-    const { createRouter } = await import('@nextrush/router');
-    const child = createRouter();
-    child.get('/x', (ctx) => ctx.json({ path: ctx.path }));
-    const app = createApp({ router: createRouter() });
-    app.route('/api', child);
-
-    const table = await loweredTable(app);
-    const res = await table!['/api/x']!['GET']!(new Request('http://localhost/api/x'), fakeBunServer());
-    expect(await res.json()).toEqual({ path: '/x' });
-  });
-
   it('explicit HEAD route keeps GET off the native table', async () => {
     const { createRouter } = await import('@nextrush/router');
     const app = createApp({ router: createRouter() });
@@ -235,21 +217,4 @@ describe('bun adapter — lowered mounted path fidelity', () => {
     expect(await res.json()).toEqual({ path: '/api/items' });
   });
 
-  it('async throw on mounted lowered route restores full path before error handler', async () => {
-    const { createRouter } = await import('@nextrush/router');
-    const child = createRouter();
-    child.get('/x', async () => {
-      throw new Error('async boom');
-    });
-    const app = createApp({ router: createRouter() });
-    app.route('/api', child);
-    app.setErrorHandler((_err, ctx) => {
-      ctx.json({ path: ctx.path });
-    });
-    const { buildBunNativeRoutes } = await import('../adapter');
-    await app.ready();
-    const table = buildBunNativeRoutes(app, app.compile(), {}, app.logger);
-    const res = await table!['/api/x']!['GET']!(new Request('http://localhost/api/x'), fakeBunServer());
-    expect(await res.json()).toEqual({ path: '/api/x' });
-  });
 });

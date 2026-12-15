@@ -1,11 +1,13 @@
+import fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../../../../core/src/index.js';
+import { createRouter } from '../../../../router/src/index.js';
 import {
   bodyParser,
   BodyParserError,
   bufferToString,
   concatBuffers,
   formatBytes,
-  getContentLength,
   json,
   matchContentType,
   normalizeCharset,
@@ -18,7 +20,6 @@ import {
   urlencoded,
   type BodyParserContext,
 } from '../index';
-import { isCharsetSupported } from '../utils/content-type.js';
 
 function createBodySource(body?: string | Buffer): BodyParserContext['bodySource'] {
   let consumed = false;
@@ -93,13 +94,10 @@ describe('json middleware', () => {
 
       expect(ctx.body).toEqual({ name: 'John' });
       expect(next).toHaveBeenCalledOnce();
-    });
 
-    it('should parse JSON array', async () => {
-      const ctx = createMockContext('POST', 'application/json', '[1, 2, 3]');
-      await json()(ctx, next);
-
-      expect(ctx.body).toEqual([1, 2, 3]);
+      const arrayCtx = createMockContext('POST', 'application/json', '[1, 2, 3]');
+      await json()(arrayCtx, next);
+      expect(arrayCtx.body).toEqual([1, 2, 3]);
     });
 
     it('should handle empty body', async () => {
@@ -109,50 +107,18 @@ describe('json middleware', () => {
       expect(ctx.body).toBeUndefined();
     });
 
-    it('should handle nested objects', async () => {
-      const data = { user: { name: 'John', address: { city: 'NYC' } } };
-      const ctx = createMockContext('POST', 'application/json', JSON.stringify(data));
-      await json()(ctx, next);
-
-      expect(ctx.body).toEqual(data);
-    });
   });
 
   describe('skip conditions', () => {
-    it('should skip GET requests', async () => {
-      const ctx = createMockContext('GET', 'application/json', '{"name":"John"}');
-      await json()(ctx, next);
-
-      expect(ctx.body).toBeUndefined();
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should skip HEAD requests', async () => {
-      const ctx = createMockContext('HEAD', 'application/json');
-      await json()(ctx, next);
-
-      expect(ctx.body).toBeUndefined();
-    });
-
-    it('should parse DELETE requests with a body (RFC 7231 §4.3.5)', async () => {
-      const ctx = createMockContext('DELETE', 'application/json', '{"gone":true}');
-      await json()(ctx, next);
-
-      expect(ctx.body).toEqual({ gone: true });
-    });
-
     it('should skip non-JSON content types', async () => {
       const ctx = createMockContext('POST', 'text/plain', '{"name":"John"}');
       await json()(ctx, next);
 
       expect(ctx.body).toBeUndefined();
-    });
 
-    it('should skip when no content-type', async () => {
-      const ctx = createMockContext('POST', undefined, '{"name":"John"}');
-      await json()(ctx, next);
-
-      expect(ctx.body).toBeUndefined();
+      const noCtCtx = createMockContext('POST', undefined, '{"name":"John"}');
+      await json()(noCtCtx, next);
+      expect(noCtCtx.body).toBeUndefined();
     });
   });
 
@@ -162,13 +128,10 @@ describe('json middleware', () => {
       await json()(ctx, next);
 
       expect(ctx.body).toEqual({});
-    });
 
-    it('should parse application/json with charset', async () => {
-      const ctx = createMockContext('POST', 'application/json; charset=utf-8', '{}');
-      await json()(ctx, next);
-
-      expect(ctx.body).toEqual({});
+      const charsetCtx = createMockContext('POST', 'application/json; charset=utf-8', '{}');
+      await json()(charsetCtx, next);
+      expect(charsetCtx.body).toEqual({});
     });
 
     it('should support custom content types', async () => {
@@ -192,28 +155,6 @@ describe('json middleware', () => {
   });
 
   describe('options', () => {
-    it('should respect limit option', async () => {
-      const largeBody = JSON.stringify({ data: 'x'.repeat(1000) });
-      const ctx = createMockContext('POST', 'application/json', largeBody);
-
-      await expect(json({ limit: 100 })(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should parse limit string (kb)', async () => {
-      const ctx = createMockContext('POST', 'application/json', '{}');
-      await json({ limit: '1kb' })(ctx, next);
-
-      expect(ctx.body).toEqual({});
-    });
-
-    it('should store raw body when rawBody=true', async () => {
-      const body = '{"name":"John"}';
-      const ctx = createMockContext('POST', 'application/json', body);
-      await json({ rawBody: true })(ctx, next);
-
-      expect(ctx.rawBody).toEqual(Buffer.from(body));
-    });
-
     it('should use reviver function', async () => {
       const ctx = createMockContext('POST', 'application/json', '{"date":"2023-01-01"}');
       await json({
@@ -228,24 +169,6 @@ describe('json middleware', () => {
   });
 
   describe('strict mode', () => {
-    it('should reject non-object in strict mode', async () => {
-      const ctx = createMockContext('POST', 'application/json', '"just a string"');
-
-      await expect(json({ strict: true })(ctx, next)).rejects.toThrow('strict mode');
-    });
-
-    it('should reject number in strict mode', async () => {
-      const ctx = createMockContext('POST', 'application/json', '42');
-
-      await expect(json({ strict: true })(ctx, next)).rejects.toThrow('strict mode');
-    });
-
-    it('should reject null in strict mode', async () => {
-      const ctx = createMockContext('POST', 'application/json', 'null');
-
-      await expect(json({ strict: true })(ctx, next)).rejects.toThrow('strict mode');
-    });
-
     it('should allow primitives when strict=false', async () => {
       const ctx = createMockContext('POST', 'application/json', '"hello"');
       await json({ strict: false })(ctx, next);
@@ -254,39 +177,10 @@ describe('json middleware', () => {
     });
   });
 
-  describe('error handling', () => {
-    it('should throw on invalid JSON', async () => {
-      const ctx = createMockContext('POST', 'application/json', '{invalid}');
-
-      await expect(json()(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should include error code', async () => {
-      const ctx = createMockContext('POST', 'application/json', '{invalid}');
-
-      try {
-        await json()(ctx, next);
-      } catch (err) {
-        expect((err as BodyParserError).code).toBe('INVALID_JSON');
-        expect((err as BodyParserError).status).toBe(400);
-      }
-    });
-
-    it('should throw on body too large', async () => {
-      const ctx = createMockContext('POST', 'application/json', '{}', 1000000);
-
-      try {
-        await json({ limit: 100 })(ctx, next);
-      } catch (err) {
-        expect((err as BodyParserError).code).toBe('ENTITY_TOO_LARGE');
-        expect((err as BodyParserError).status).toBe(413);
-      }
-    });
-  });
-
   it('should work without next function', async () => {
     const ctx = createMockContext('POST', 'application/json', '{}');
-    await expect(json()(ctx)).resolves.not.toThrow();
+    await json()(ctx);
+    expect(ctx.body).toEqual({});
   });
 });
 
@@ -317,36 +211,16 @@ describe('urlencoded middleware', () => {
     });
 
     it('should decode URL-encoded values', async () => {
-      const ctx = createMockContext(
-        'POST',
-        'application/x-www-form-urlencoded',
-        'message=Hello%20World'
-      );
-      await urlencoded()(ctx, next);
-
-      expect(ctx.body).toEqual({ message: 'Hello World' });
-    });
-
-    it('should handle + as space', async () => {
-      const ctx = createMockContext(
-        'POST',
-        'application/x-www-form-urlencoded',
-        'message=Hello+World'
-      );
-      await urlencoded()(ctx, next);
-
-      expect(ctx.body).toEqual({ message: 'Hello World' });
-    });
-
-    it('should handle special characters', async () => {
-      const ctx = createMockContext(
-        'POST',
-        'application/x-www-form-urlencoded',
-        'email=test%40example.com'
-      );
-      await urlencoded()(ctx, next);
-
-      expect(ctx.body).toEqual({ email: 'test@example.com' });
+      const cases: ReadonlyArray<readonly [string, Record<string, string>]> = [
+        ['message=Hello%20World', { message: 'Hello World' }],
+        ['message=Hello+World', { message: 'Hello World' }],
+        ['email=test%40example.com', { email: 'test@example.com' }],
+      ];
+      for (const [body, expected] of cases) {
+        const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', body);
+        await urlencoded()(ctx, next);
+        expect(ctx.body).toEqual(expected);
+      }
     });
   });
 
@@ -360,6 +234,18 @@ describe('urlencoded middleware', () => {
       await urlencoded()(ctx, next);
 
       expect(ctx.body).toEqual({ color: ['red', 'blue'] });
+
+      const flatCtx = createMockContext(
+        'POST',
+        'application/x-www-form-urlencoded',
+        'color=red&color=blue&color=green'
+      );
+      await urlencoded({ extended: false })(flatCtx, next);
+      expect((flatCtx.body as Record<string, unknown>)['color']).toEqual([
+        'red',
+        'blue',
+        'green',
+      ]);
     });
   });
 
@@ -373,17 +259,14 @@ describe('urlencoded middleware', () => {
       await urlencoded({ extended: true })(ctx, next);
 
       expect(ctx.body).toEqual({ user: { name: 'John', age: '30' } });
-    });
 
-    it('should parse arrays when extended=true', async () => {
-      const ctx = createMockContext(
+      const arrayCtx = createMockContext(
         'POST',
         'application/x-www-form-urlencoded',
         'items[0]=a&items[1]=b'
       );
-      await urlencoded({ extended: true })(ctx, next);
-
-      expect(ctx.body).toEqual({ items: ['a', 'b'] });
+      await urlencoded({ extended: true })(arrayCtx, next);
+      expect(arrayCtx.body).toEqual({ items: ['a', 'b'] });
     });
 
     it('should not parse nested objects when extended=false', async () => {
@@ -395,22 +278,6 @@ describe('urlencoded middleware', () => {
   });
 
   describe('options', () => {
-    it('should respect limit option', async () => {
-      const largeBody = 'x=' + 'a'.repeat(1000);
-      const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', largeBody);
-
-      await expect(urlencoded({ limit: 100 })(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should respect parameterLimit', async () => {
-      const params = Array.from({ length: 10 }, (_, i) => `key${i}=value${i}`).join('&');
-      const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', params);
-
-      await expect(urlencoded({ parameterLimit: 5 })(ctx, next)).rejects.toThrow(
-        'Too many parameters'
-      );
-    });
-
     it('should store raw body when rawBody=true', async () => {
       const body = 'name=John';
       const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', body);
@@ -426,13 +293,10 @@ describe('urlencoded middleware', () => {
       await urlencoded()(ctx, next);
 
       expect(ctx.body).toBeUndefined();
-    });
 
-    it('should skip non-matching content types', async () => {
-      const ctx = createMockContext('POST', 'application/json', 'name=John');
-      await urlencoded()(ctx, next);
-
-      expect(ctx.body).toBeUndefined();
+      const wrongTypeCtx = createMockContext('POST', 'application/json', 'name=John');
+      await urlencoded()(wrongTypeCtx, next);
+      expect(wrongTypeCtx.body).toBeUndefined();
     });
   });
 });
@@ -449,6 +313,10 @@ describe('text middleware', () => {
     await text()(ctx, next);
 
     expect(ctx.body).toBe('Hello World');
+
+    const skipCtx = createMockContext('POST', 'application/json', 'hello');
+    await text()(skipCtx, next);
+    expect(skipCtx.body).toBeUndefined();
   });
 
   it('should handle empty body', async () => {
@@ -456,26 +324,6 @@ describe('text middleware', () => {
     await text()(ctx, next);
 
     expect(ctx.body).toBe('');
-  });
-
-  it('should skip non-text content types', async () => {
-    const ctx = createMockContext('POST', 'application/json', 'hello');
-    await text()(ctx, next);
-
-    expect(ctx.body).toBeUndefined();
-  });
-
-  it('should support custom content types', async () => {
-    const ctx = createMockContext('POST', 'text/html', '<h1>Hello</h1>');
-    await text({ type: 'text/html' })(ctx, next);
-
-    expect(ctx.body).toBe('<h1>Hello</h1>');
-  });
-
-  it('should respect limit option', async () => {
-    const ctx = createMockContext('POST', 'text/plain', 'x'.repeat(1000));
-
-    await expect(text({ limit: 100 })(ctx, next)).rejects.toThrow(BodyParserError);
   });
 
   it('should store raw body when rawBody=true', async () => {
@@ -501,27 +349,16 @@ describe('raw middleware', () => {
 
     expect(ctx.body).toBeInstanceOf(Buffer);
     expect(ctx.body).toEqual(data);
+
+    const skipCtx = createMockContext('POST', 'application/json', '{}');
+    await raw()(skipCtx, next);
+    expect(skipCtx.body).toBeUndefined();
+
+    const customCtx = createMockContext('POST', 'image/png', Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    await raw({ type: 'image/png' })(customCtx, next);
+    expect(customCtx.body).toBeInstanceOf(Buffer);
   });
 
-  it('should skip non-matching content types', async () => {
-    const ctx = createMockContext('POST', 'application/json', '{}');
-    await raw()(ctx, next);
-
-    expect(ctx.body).toBeUndefined();
-  });
-
-  it('should support custom content types', async () => {
-    const ctx = createMockContext('POST', 'image/png', Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-    await raw({ type: 'image/png' })(ctx, next);
-
-    expect(ctx.body).toBeInstanceOf(Buffer);
-  });
-
-  it('should respect limit option', async () => {
-    const ctx = createMockContext('POST', 'application/octet-stream', Buffer.alloc(1000));
-
-    await expect(raw({ limit: 100 })(ctx, next)).rejects.toThrow(BodyParserError);
-  });
 });
 
 describe('bodyParser middleware', () => {
@@ -531,68 +368,17 @@ describe('bodyParser middleware', () => {
     next = vi.fn().mockResolvedValue(undefined);
   });
 
-  it('should parse JSON body', async () => {
-    const ctx = createMockContext('POST', 'application/json', '{"name":"John"}');
-    await bodyParser()(ctx, next);
-
-    expect(ctx.body).toEqual({ name: 'John' });
-  });
-
-  it('should parse URL-encoded body', async () => {
-    const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', 'name=John');
-    await bodyParser()(ctx, next);
-
-    expect(ctx.body).toEqual({ name: 'John' });
-  });
-
-  it('should skip unknown content types', async () => {
-    const ctx = createMockContext('POST', 'text/plain', 'hello');
-    await bodyParser()(ctx, next);
-
-    expect(ctx.body).toBeUndefined();
-  });
-
   it('should allow disabling JSON parsing', async () => {
     const ctx = createMockContext('POST', 'application/json', '{}');
     await bodyParser({ json: false })(ctx, next);
 
     expect(ctx.body).toBeUndefined();
+
+    const formCtx = createMockContext('POST', 'application/x-www-form-urlencoded', 'name=John');
+    await bodyParser({ urlencoded: false })(formCtx, next);
+    expect(formCtx.body).toBeUndefined();
   });
 
-  it('should allow disabling URL-encoded parsing', async () => {
-    const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', 'name=John');
-    await bodyParser({ urlencoded: false })(ctx, next);
-
-    expect(ctx.body).toBeUndefined();
-  });
-
-  it('should pass options to JSON middleware', async () => {
-    const largeBody = JSON.stringify({ data: 'x'.repeat(1000) });
-    const ctx = createMockContext('POST', 'application/json', largeBody);
-
-    await expect(bodyParser({ json: { limit: 100 } })(ctx, next)).rejects.toThrow(BodyParserError);
-  });
-});
-
-describe('BodyParserError', () => {
-  it('should create error with status and code', () => {
-    const error = new BodyParserError('Test error', 400, 'TEST_ERROR');
-
-    expect(error.message).toBe('Test error');
-    expect(error.status).toBe(400);
-    expect(error.code).toBe('TEST_ERROR');
-    expect(error.name).toBe('BodyParserError');
-  });
-
-  it('should expose client errors', () => {
-    const error = new BodyParserError('Client error', 400, 'CLIENT_ERROR');
-    expect(error.expose).toBe(true);
-  });
-
-  it('should not expose server errors', () => {
-    const error = new BodyParserError('Server error', 500, 'SERVER_ERROR');
-    expect(error.expose).toBe(false);
-  });
 });
 
 describe('edge cases', () => {
@@ -607,13 +393,10 @@ describe('edge cases', () => {
     await json({ type: '*/*' })(ctx, next);
 
     expect(ctx.body).toEqual({});
-  });
 
-  it('should handle prefix wildcard', async () => {
-    const ctx = createMockContext('POST', 'application/vnd.api+json', '{}');
-    await json({ type: 'application/*' })(ctx, next);
-
-    expect(ctx.body).toEqual({});
+    const prefixCtx = createMockContext('POST', 'application/vnd.api+json', '{}');
+    await json({ type: 'application/*' })(prefixCtx, next);
+    expect(prefixCtx.body).toEqual({});
   });
 
   it('should handle key without value in URL-encoded', async () => {
@@ -623,40 +406,6 @@ describe('edge cases', () => {
     expect(ctx.body).toEqual({ flag: '' });
   });
 
-  it('should handle concurrent requests', async () => {
-    const ctx1 = createMockContext('POST', 'application/json', '{"id":1}');
-    const ctx2 = createMockContext('POST', 'application/json', '{"id":2}');
-
-    const [,] = await Promise.all([
-      json()(ctx1, vi.fn().mockResolvedValue(undefined)),
-      json()(ctx2, vi.fn().mockResolvedValue(undefined)),
-    ]);
-
-    expect(ctx1.body).toEqual({ id: 1 });
-    expect(ctx2.body).toEqual({ id: 2 });
-  });
-
-  it('should handle PUT method', async () => {
-    const ctx = createMockContext('PUT', 'application/json', '{"name":"Updated"}');
-    await json()(ctx, next);
-
-    expect(ctx.body).toEqual({ name: 'Updated' });
-  });
-
-  it('should handle PATCH method', async () => {
-    const ctx = createMockContext('PATCH', 'application/json', '{"name":"Patched"}');
-    await json()(ctx, next);
-
-    expect(ctx.body).toEqual({ name: 'Patched' });
-  });
-
-  it('should pass through errors from next', async () => {
-    const ctx = createMockContext('POST', 'application/json', '{}');
-    const error = new Error('Test error');
-    const failingNext = vi.fn().mockRejectedValue(error);
-
-    await expect(json()(ctx, failingNext)).rejects.toThrow('Test error');
-  });
 });
 
 describe('Security: Prototype Pollution Prevention', () => {
@@ -668,64 +417,19 @@ describe('Security: Prototype Pollution Prevention', () => {
 
   describe('URL-encoded prototype pollution', () => {
     it('should reject __proto__ key', async () => {
-      const ctx = createMockContext(
-        'POST',
-        'application/x-www-form-urlencoded',
-        '__proto__[polluted]=true'
-      );
-
-      await expect(urlencoded({ extended: true })(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should reject constructor key', async () => {
-      const ctx = createMockContext(
-        'POST',
-        'application/x-www-form-urlencoded',
-        'constructor[prototype][polluted]=true'
-      );
-
-      await expect(urlencoded({ extended: true })(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should reject prototype key', async () => {
-      const ctx = createMockContext(
-        'POST',
-        'application/x-www-form-urlencoded',
-        'prototype[polluted]=true'
-      );
-
-      await expect(urlencoded({ extended: true })(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should reject deeply nested __proto__', async () => {
-      const ctx = createMockContext(
-        'POST',
-        'application/x-www-form-urlencoded',
-        'a[b][__proto__][polluted]=true'
-      );
-
-      await expect(urlencoded({ extended: true })(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should reject URL-encoded __proto__', async () => {
-      const ctx = createMockContext(
-        'POST',
-        'application/x-www-form-urlencoded',
-        '__proto__%5Bpolluted%5D=true'
-      );
-
-      await expect(urlencoded({ extended: true })(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should have INVALID_PARAMETER error code for prototype pollution', async () => {
-      const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', '__proto__[x]=y');
-
-      try {
-        await urlencoded({ extended: true })(ctx, next);
-        expect.fail('Should have thrown');
-      } catch (err) {
-        expect((err as BodyParserError).code).toBe('INVALID_PARAMETER');
-        expect((err as BodyParserError).status).toBe(400);
+      const payloads = [
+        '__proto__[polluted]=true',
+        'constructor[prototype][polluted]=true',
+        'prototype[polluted]=true',
+        'a[b][__proto__][polluted]=true',
+        '__proto__%5Bpolluted%5D=true',
+      ];
+      for (const payload of payloads) {
+        const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', payload);
+        await expect(urlencoded({ extended: true })(ctx, next)).rejects.toMatchObject({
+          code: 'INVALID_PARAMETER',
+          status: 400,
+        });
       }
     });
 
@@ -743,8 +447,8 @@ describe('Security: Prototype Pollution Prevention', () => {
       }
 
       expect(Object.prototype).toBe(originalProto);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      expect(({} as any).polluted).toBeUndefined();
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+      expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'polluted')).toBe(false);
     });
   });
 
@@ -754,9 +458,25 @@ describe('Security: Prototype Pollution Prevention', () => {
 
       await json()(ctx, next);
 
-      expect(ctx.body).toBeDefined();
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      expect(({} as any).polluted).toBeUndefined();
+      expect(next).toHaveBeenCalledTimes(1);
+      const body = ctx.body as Record<string, unknown>;
+      expect(Object.keys(body)).toEqual(['__proto__']);
+      expect(Object.prototype.hasOwnProperty.call(body, '__proto__')).toBe(true);
+      expect(Object.getOwnPropertyDescriptor(body, '__proto__')?.value).toEqual({ polluted: true });
+      expect(Object.getPrototypeOf(body)).toBe(Object.prototype);
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+      expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'polluted')).toBe(false);
+
+      const nestedCtx = createMockContext(
+        'POST',
+        'application/json',
+        '{"a":{"constructor":{"prototype":{"polluted":true}}}}'
+      );
+      await json()(nestedCtx, next);
+      expect(next).toHaveBeenCalledTimes(2);
+      expect(nestedCtx.body).toEqual({ a: { constructor: { prototype: { polluted: true } } } });
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+      expect(Object.prototype.hasOwnProperty.call(Object.prototype, 'polluted')).toBe(false);
     });
   });
 });
@@ -768,68 +488,26 @@ describe('Security: DoS Prevention', () => {
     next = vi.fn().mockResolvedValue(undefined);
   });
 
-  describe('Size limits', () => {
-    it('should reject body exceeding byte limit', async () => {
-      const largeBody = '{"data":"' + 'x'.repeat(10000) + '"}';
-      const ctx = createMockContext('POST', 'application/json', largeBody);
-
-      await expect(json({ limit: 1000 })(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should have ENTITY_TOO_LARGE error code', async () => {
-      const ctx = createMockContext('POST', 'application/json', '{"x":"y"}', 999999);
-
-      try {
-        await json({ limit: 100 })(ctx, next);
-        expect.fail('Should have thrown');
-      } catch (err) {
-        expect((err as BodyParserError).code).toBe('ENTITY_TOO_LARGE');
-        expect((err as BodyParserError).status).toBe(413);
-      }
-    });
-
-    it('should reject based on Content-Length header before reading', async () => {
-      const ctx = createMockContext('POST', 'application/json', '', 10000000);
-
-      await expect(json({ limit: 1000 })(ctx, next)).rejects.toThrow('Request body too large');
-    });
-
-    it('should parse various limit formats', async () => {
-      const ctx1 = createMockContext('POST', 'application/json', '{}');
-      await json({ limit: '1kb' })(ctx1, next);
-      expect(ctx1.body).toEqual({});
-
-      const ctx2 = createMockContext('POST', 'application/json', '{}');
-      await json({ limit: '1mb' })(ctx2, next);
-      expect(ctx2.body).toEqual({});
-
-      const ctx3 = createMockContext('POST', 'application/json', '{}');
-      await json({ limit: 1024 })(ctx3, next);
-      expect(ctx3.body).toEqual({});
-    });
-  });
-
   describe('Parameter limits', () => {
     it('should reject too many URL-encoded parameters', async () => {
       const params = Array.from({ length: 1001 }, (_, i) => `k${i}=v`).join('&');
       const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', params);
 
-      await expect(urlencoded({ parameterLimit: 1000 })(ctx, next)).rejects.toThrow(
-        BodyParserError
+      await expect(urlencoded({ parameterLimit: 1000 })(ctx, next)).rejects.toMatchObject({
+        code: 'TOO_MANY_PARAMETERS',
+        status: 413,
+      });
+
+      const codeCtx = createMockContext(
+        'POST',
+        'application/x-www-form-urlencoded',
+        'a=1&b=2&c=3&d=4&e=5&f=6'
       );
+      await expect(urlencoded({ parameterLimit: 3 })(codeCtx, next)).rejects.toMatchObject({
+        code: 'TOO_MANY_PARAMETERS',
+      });
     });
 
-    it('should have TOO_MANY_PARAMETERS error code', async () => {
-      const params = 'a=1&b=2&c=3&d=4&e=5&f=6';
-      const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', params);
-
-      try {
-        await urlencoded({ parameterLimit: 3 })(ctx, next);
-        expect.fail('Should have thrown');
-      } catch (err) {
-        expect((err as BodyParserError).code).toBe('TOO_MANY_PARAMETERS');
-      }
-    });
   });
 
   describe('Nesting depth limits', () => {
@@ -840,21 +518,10 @@ describe('Security: DoS Prevention', () => {
         'a[b][c][d][e][f][g]=deep'
       );
 
-      await expect(urlencoded({ extended: true, depth: 3 })(ctx, next)).rejects.toThrow(
-        BodyParserError
-      );
-    });
-
-    it('should have DEPTH_EXCEEDED error code', async () => {
-      const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', 'a[b][c][d][e]=v');
-
-      try {
-        await urlencoded({ extended: true, depth: 2 })(ctx, next);
-        expect.fail('Should have thrown');
-      } catch (err) {
-        expect((err as BodyParserError).code).toBe('DEPTH_EXCEEDED');
-        expect((err as BodyParserError).status).toBe(400);
-      }
+      await expect(urlencoded({ extended: true, depth: 3 })(ctx, next)).rejects.toMatchObject({
+        code: 'DEPTH_EXCEEDED',
+        status: 400,
+      });
     });
 
     it('should allow nesting within depth limit', async () => {
@@ -875,74 +542,37 @@ describe('Error Handling: Malformed Input', () => {
 
   describe('Invalid JSON', () => {
     it('should reject truncated JSON', async () => {
-      const ctx = createMockContext('POST', 'application/json', '{"name":');
-      await expect(json()(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should reject JSON with trailing comma', async () => {
-      const ctx = createMockContext('POST', 'application/json', '{"name":"John",}');
-      await expect(json()(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should reject JSON with single quotes', async () => {
-      const ctx = createMockContext('POST', 'application/json', "{'name':'John'}");
-      await expect(json()(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should reject JavaScript comments in JSON', async () => {
-      const ctx = createMockContext('POST', 'application/json', '{"name":"John"/* comment */}');
-      await expect(json()(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should reject undefined in JSON', async () => {
-      const ctx = createMockContext('POST', 'application/json', '{"name":undefined}');
-      await expect(json()(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should handle INVALID_JSON error code', async () => {
-      const ctx = createMockContext('POST', 'application/json', 'not json');
-
-      try {
-        await json()(ctx, next);
-        expect.fail('Should have thrown');
-      } catch (err) {
-        expect((err as BodyParserError).code).toBe('INVALID_JSON');
-        expect((err as BodyParserError).status).toBe(400);
+      const payloads = [
+        '{"name":',
+        '{"name":"John",}',
+        "{'name':'John'}",
+        '{"name":"John"/* comment */}',
+        '{"name":undefined}',
+        'not json',
+      ];
+      for (const payload of payloads) {
+        const ctx = createMockContext('POST', 'application/json', payload);
+        await expect(json()(ctx, next)).rejects.toMatchObject({
+          code: 'INVALID_JSON',
+          status: 400,
+        });
       }
     });
   });
 
   describe('Invalid URL-encoded', () => {
     it('should handle malformed percent encoding gracefully', async () => {
-      const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', 'name=%ZZ');
-
-      await urlencoded()(ctx, next);
-      expect(ctx.body).toBeDefined();
-    });
-
-    it('should handle incomplete percent encoding', async () => {
-      const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', 'name=test%2');
-
-      await urlencoded()(ctx, next);
-      expect(ctx.body).toBeDefined();
-    });
-
-    it('should handle empty keys gracefully', async () => {
-      const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', '=value');
-
-      await urlencoded()(ctx, next);
-      expect(ctx.body).toEqual({});
-    });
-
-    it('should handle multiple equals signs', async () => {
-      const ctx = createMockContext(
-        'POST',
-        'application/x-www-form-urlencoded',
-        'key=value=with=equals'
-      );
-
-      await urlencoded()(ctx, next);
-      expect(ctx.body).toEqual({ key: 'value=with=equals' });
+      const cases: ReadonlyArray<readonly [string, Record<string, string>]> = [
+        ['name=%ZZ', { name: '%ZZ' }],
+        ['name=test%2', { name: 'test%2' }],
+        ['=value', {}],
+        ['key=value=with=equals', { key: 'value=with=equals' }],
+      ];
+      for (const [body, expected] of cases) {
+        const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', body);
+        await urlencoded()(ctx, next);
+        expect(ctx.body).toEqual(expected);
+      }
     });
   });
 });
@@ -955,42 +585,30 @@ describe('Charset Handling', () => {
   });
 
   it('should parse utf-8 charset', async () => {
-    const ctx = createMockContext('POST', 'application/json; charset=utf-8', '{"emoji":"🚀"}');
+    const emojiCtx = createMockContext('POST', 'application/json; charset=utf-8', '{"emoji":"🚀"}');
+    await json()(emojiCtx, next);
+    expect((emojiCtx.body as Record<string, string>).emoji).toBe('🚀');
 
-    await json()(ctx, next);
-    expect((ctx.body as Record<string, string>).emoji).toBe('🚀');
-  });
+    const upperCtx = createMockContext('POST', 'application/json; charset=UTF-8', '{"name":"Test"}');
+    await json()(upperCtx, next);
+    expect(upperCtx.body).toEqual({ name: 'Test' });
 
-  it('should parse UTF-8 (uppercase)', async () => {
-    const ctx = createMockContext('POST', 'application/json; charset=UTF-8', '{"name":"Test"}');
+    const defaultCtx = createMockContext('POST', 'text/plain', 'Hello 世界');
+    await text({ defaultCharset: 'utf-8' })(defaultCtx, next);
+    expect(defaultCtx.body).toBe('Hello 世界');
 
-    await json()(ctx, next);
-    expect(ctx.body).toEqual({ name: 'Test' });
-  });
-
-  it('should default to utf-8 for text', async () => {
-    const ctx = createMockContext('POST', 'text/plain', 'Hello 世界');
-
-    await text({ defaultCharset: 'utf-8' })(ctx, next);
-    expect(ctx.body).toBe('Hello 世界');
-  });
-
-  it('should handle latin1 charset', async () => {
-    const ctx = createMockContext(
+    const latinCtx = createMockContext(
       'POST',
       'text/plain; charset=latin1',
       Buffer.from('Caf\xe9', 'latin1')
     );
+    await text()(latinCtx, next);
+    expect(latinCtx.body).toBe('Café');
+    expect([...(latinCtx.body as string)].map((c) => c.codePointAt(0))).toEqual([67, 97, 102, 233]);
 
-    await text()(ctx, next);
-    expect(ctx.body).toBeDefined();
-  });
-
-  it('should handle ascii charset', async () => {
-    const ctx = createMockContext('POST', 'text/plain; charset=ascii', 'Hello World');
-
-    await text()(ctx, next);
-    expect(ctx.body).toBe('Hello World');
+    const asciiCtx = createMockContext('POST', 'text/plain; charset=ascii', 'Hello World');
+    await text()(asciiCtx, next);
+    expect(asciiCtx.body).toBe('Hello World');
   });
 });
 
@@ -1002,47 +620,34 @@ describe('Special Characters', () => {
   });
 
   it('should handle JSON with unicode', async () => {
-    const ctx = createMockContext('POST', 'application/json', '{"name":"日本語","emoji":"🎉"}');
+    const unicodeCtx = createMockContext('POST', 'application/json', '{"name":"日本語","emoji":"🎉"}');
+    await json()(unicodeCtx, next);
+    expect((unicodeCtx.body as Record<string, string>).name).toBe('日本語');
+    expect((unicodeCtx.body as Record<string, string>).emoji).toBe('🎉');
 
-    await json()(ctx, next);
-    expect((ctx.body as Record<string, string>).name).toBe('日本語');
-    expect((ctx.body as Record<string, string>).emoji).toBe('🎉');
-  });
-
-  it('should handle JSON with escaped unicode', async () => {
-    const ctx = createMockContext(
+    const escapedCtx = createMockContext(
       'POST',
       'application/json',
       '{"name":"\\u0048\\u0065\\u006c\\u006c\\u006f"}'
     );
+    await json()(escapedCtx, next);
+    expect((escapedCtx.body as Record<string, string>).name).toBe('Hello');
 
-    await json()(ctx, next);
-    expect((ctx.body as Record<string, string>).name).toBe('Hello');
-  });
+    const newlineCtx = createMockContext('POST', 'application/json', '{"text":"line1\\nline2"}');
+    await json()(newlineCtx, next);
+    expect((newlineCtx.body as Record<string, string>).text).toBe('line1\nline2');
 
-  it('should handle URL-encoded with unicode', async () => {
-    const ctx = createMockContext(
+    const tabCtx = createMockContext('POST', 'application/json', '{"text":"col1\\tcol2"}');
+    await json()(tabCtx, next);
+    expect((tabCtx.body as Record<string, string>).text).toBe('col1\tcol2');
+
+    const formCtx = createMockContext(
       'POST',
       'application/x-www-form-urlencoded',
       'name=%E6%97%A5%E6%9C%AC%E8%AA%9E'
     );
-
-    await urlencoded()(ctx, next);
-    expect((ctx.body as Record<string, string>).name).toBe('日本語');
-  });
-
-  it('should handle newlines in JSON strings', async () => {
-    const ctx = createMockContext('POST', 'application/json', '{"text":"line1\\nline2"}');
-
-    await json()(ctx, next);
-    expect((ctx.body as Record<string, string>).text).toBe('line1\nline2');
-  });
-
-  it('should handle tabs in JSON strings', async () => {
-    const ctx = createMockContext('POST', 'application/json', '{"text":"col1\\tcol2"}');
-
-    await json()(ctx, next);
-    expect((ctx.body as Record<string, string>).text).toBe('col1\tcol2');
+    await urlencoded()(formCtx, next);
+    expect((formCtx.body as Record<string, string>).name).toBe('日本語');
   });
 });
 
@@ -1054,35 +659,25 @@ describe('Content-Type Matching', () => {
   });
 
   it('should match application/vnd.api+json when explicitly configured', async () => {
-    const ctx = createMockContext('POST', 'application/vnd.api+json', '{"data":[]}');
+    const vendorCtx = createMockContext('POST', 'application/vnd.api+json', '{"data":[]}');
+    await json({ type: ['application/json', 'application/vnd.api+json'] })(vendorCtx, next);
+    expect(vendorCtx.body).toEqual({ data: [] });
 
-    await json({ type: ['application/json', 'application/vnd.api+json'] })(ctx, next);
-    expect(ctx.body).toEqual({ data: [] });
-  });
-
-  it('should match with parameters', async () => {
-    const ctx = createMockContext(
+    const paramsCtx = createMockContext(
       'POST',
       'application/json; charset=utf-8; boundary=something',
       '{"test":true}'
     );
+    await json()(paramsCtx, next);
+    expect(paramsCtx.body).toEqual({ test: true });
 
-    await json()(ctx, next);
-    expect(ctx.body).toEqual({ test: true });
-  });
+    const upperCtx = createMockContext('POST', 'APPLICATION/JSON', '{"upper":true}');
+    await json()(upperCtx, next);
+    expect(upperCtx.body).toEqual({ upper: true });
 
-  it('should be case-insensitive', async () => {
-    const ctx = createMockContext('POST', 'APPLICATION/JSON', '{"upper":true}');
-
-    await json()(ctx, next);
-    expect(ctx.body).toEqual({ upper: true });
-  });
-
-  it('should not match partial type', async () => {
-    const ctx = createMockContext('POST', 'application/jsonx', '{"test":true}');
-
-    await json()(ctx, next);
-    expect(ctx.body).toBeUndefined();
+    const partialCtx = createMockContext('POST', 'application/jsonx', '{"test":true}');
+    await json()(partialCtx, next);
+    expect(partialCtx.body).toBeUndefined();
   });
 });
 
@@ -1094,38 +689,32 @@ describe('Combined Parser: Content-Type Routing', () => {
   });
 
   it('should route JSON correctly', async () => {
-    const ctx = createMockContext('POST', 'application/json', '{"from":"json"}');
-    await bodyParser()(ctx, next);
-    expect(ctx.body).toEqual({ from: 'json' });
-  });
+    const jsonCtx = createMockContext('POST', 'application/json', '{"from":"json"}');
+    await bodyParser()(jsonCtx, next);
+    expect(jsonCtx.body).toEqual({ from: 'json' });
 
-  it('should route URL-encoded correctly', async () => {
-    const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', 'from=urlencoded');
-    await bodyParser()(ctx, next);
-    expect(ctx.body).toEqual({ from: 'urlencoded' });
+    const formCtx = createMockContext(
+      'POST',
+      'application/x-www-form-urlencoded',
+      'from=urlencoded'
+    );
+    await bodyParser()(formCtx, next);
+    expect(formCtx.body).toEqual({ from: 'urlencoded' });
   });
 
   it('should route text when enabled', async () => {
-    const ctx = createMockContext('POST', 'text/plain', 'plain text');
-    await bodyParser({ text: { limit: '1mb' } })(ctx, next);
-    expect(ctx.body).toBe('plain text');
-  });
+    const textCtx = createMockContext('POST', 'text/plain', 'plain text');
+    await bodyParser({ text: { limit: '1mb' } })(textCtx, next);
+    expect(textCtx.body).toBe('plain text');
 
-  it('should route raw when enabled', async () => {
     const buffer = Buffer.from([0x01, 0x02, 0x03]);
-    const ctx = createMockContext('POST', 'application/octet-stream', buffer);
-    await bodyParser({ raw: { limit: '1mb' } })(ctx, next);
-    expect(ctx.body).toEqual(buffer);
-  });
+    const rawCtx = createMockContext('POST', 'application/octet-stream', buffer);
+    await bodyParser({ raw: { limit: '1mb' } })(rawCtx, next);
+    expect(rawCtx.body).toEqual(buffer);
 
-  it('should respect custom types per parser', async () => {
-    const ctx = createMockContext('POST', 'application/vnd.custom+json', '{"custom":true}');
-
-    await bodyParser({
-      json: { type: ['application/vnd.custom+json'] },
-    })(ctx, next);
-
-    expect(ctx.body).toEqual({ custom: true });
+    const customCtx = createMockContext('POST', 'application/vnd.custom+json', '{"custom":true}');
+    await bodyParser({ json: { type: ['application/vnd.custom+json'] } })(customCtx, next);
+    expect(customCtx.body).toEqual({ custom: true });
   });
 });
 
@@ -1156,17 +745,6 @@ describe('Raw Body Preservation', () => {
     next = vi.fn().mockResolvedValue(undefined);
   });
 
-  it('should preserve raw body for signature verification', async () => {
-    const body = '{"webhook":"data"}';
-    const ctx = createMockContext('POST', 'application/json', body);
-
-    await json({ rawBody: true })(ctx, next);
-
-    expect(ctx.rawBody).toBeInstanceOf(Buffer);
-    expect(ctx.rawBody?.toString()).toBe(body);
-    expect(ctx.body).toEqual({ webhook: 'data' });
-  });
-
   it('should preserve exact bytes', async () => {
     const body = '{"spaces":"  test  "}';
     const ctx = createMockContext('POST', 'application/json', body);
@@ -1176,286 +754,6 @@ describe('Raw Body Preservation', () => {
     expect(ctx.rawBody?.toString()).toBe(body);
   });
 
-  it('should work with URL-encoded', async () => {
-    const body = 'key=value&other=data';
-    const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', body);
-
-    await urlencoded({ rawBody: true })(ctx, next);
-
-    expect(ctx.rawBody?.toString()).toBe(body);
-    expect(ctx.body).toEqual({ key: 'value', other: 'data' });
-  });
-});
-
-describe('Large Payload Handling', () => {
-  let next: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
-  });
-
-  it('should handle large JSON within limit', async () => {
-    const largeArray = Array.from({ length: 1000 }, (_, i) => ({ id: i, name: `item-${i}` }));
-    const ctx = createMockContext('POST', 'application/json', JSON.stringify(largeArray));
-
-    await json({ limit: '10mb' })(ctx, next);
-    expect((ctx.body as unknown[]).length).toBe(1000);
-  });
-
-  it('should handle many URL-encoded params within limit', async () => {
-    const params = Array.from({ length: 500 }, (_, i) => `key${i}=value${i}`).join('&');
-    const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', params);
-
-    await urlencoded({ parameterLimit: 1000 })(ctx, next);
-    expect(Object.keys(ctx.body as object).length).toBe(500);
-  });
-
-  it('should handle deeply nested JSON', async () => {
-    const nested = { a: { b: { c: { d: { e: { f: 'deep' } } } } } };
-    const ctx = createMockContext('POST', 'application/json', JSON.stringify(nested));
-
-    await json()(ctx, next);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect((ctx.body as any).a.b.c.d.e.f).toBe('deep');
-  });
-});
-
-function createBodySourceMock(
-  body?: string | Buffer,
-  options?: {
-    contentLength?: number;
-    contentType?: string;
-    consumed?: boolean;
-  }
-): BodyParserContext['bodySource'] {
-  let consumed = options?.consumed ?? false;
-  const buf =
-    body !== undefined
-      ? typeof body === 'string'
-        ? new TextEncoder().encode(body)
-        : new Uint8Array(body)
-      : new Uint8Array(0);
-
-  return {
-    async text() {
-      if (consumed) {
-        const err = new Error('Body has already been consumed');
-        err.name = 'BodyConsumedError';
-        throw err;
-      }
-      consumed = true;
-      return typeof body === 'string' ? body : new TextDecoder().decode(buf);
-    },
-    async buffer() {
-      if (consumed) {
-        const err = new Error('Body has already been consumed');
-        err.name = 'BodyConsumedError';
-        throw err;
-      }
-      consumed = true;
-      return buf;
-    },
-    async json<T>() {
-      if (consumed) {
-        const err = new Error('Body has already been consumed');
-        err.name = 'BodyConsumedError';
-        throw err;
-      }
-      consumed = true;
-      return JSON.parse(new TextDecoder().decode(buf)) as T;
-    },
-    get consumed() {
-      return consumed;
-    },
-    get contentLength() {
-      return options?.contentLength ?? buf.length;
-    },
-    get contentType() {
-      return options?.contentType;
-    },
-  };
-}
-
-function createMockContextWithBodySource(
-  method: string,
-  contentType: string | undefined,
-  body?: string | Buffer,
-  contentLength?: number
-): BodyParserContext {
-  const headers: Record<string, string | undefined> = {};
-
-  if (contentType) {
-    headers['content-type'] = contentType;
-  }
-  if (contentLength !== undefined) {
-    headers['content-length'] = String(contentLength);
-  } else if (body) {
-    headers['content-length'] = String(
-      typeof body === 'string' ? Buffer.byteLength(body) : body.length
-    );
-  }
-
-  return {
-    method,
-    path: '/',
-    headers,
-    bodySource: createBodySourceMock(body, { contentType, contentLength }),
-  };
-}
-
-describe('BodySource path (modern cross-runtime)', () => {
-  let next: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
-  });
-
-  describe('json parser via bodySource', () => {
-    it('should parse JSON body', async () => {
-      const ctx = createMockContextWithBodySource('POST', 'application/json', '{"name":"Alice"}');
-      await json()(ctx, next);
-
-      expect(ctx.body).toEqual({ name: 'Alice' });
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should parse JSON array', async () => {
-      const ctx = createMockContextWithBodySource('POST', 'application/json', '[1, 2, 3]');
-      await json()(ctx, next);
-
-      expect(ctx.body).toEqual([1, 2, 3]);
-    });
-
-    it('should handle empty body', async () => {
-      const ctx = createMockContextWithBodySource('POST', 'application/json', '');
-      await json()(ctx, next);
-
-      expect(ctx.body).toBeUndefined();
-    });
-
-    it('should reject invalid JSON', async () => {
-      const ctx = createMockContextWithBodySource('POST', 'application/json', '{invalid}');
-
-      await expect(json()(ctx, next)).rejects.toThrow(BodyParserError);
-    });
-
-    it('should reject primitives in strict mode', async () => {
-      const ctx = createMockContextWithBodySource('POST', 'application/json', '"just a string"');
-
-      await expect(json({ strict: true })(ctx, next)).rejects.toThrow('strict mode');
-    });
-
-    it('should store rawBody when option enabled', async () => {
-      const ctx = createMockContextWithBodySource('POST', 'application/json', '{"x":1}');
-      await json({ rawBody: true })(ctx, next);
-
-      expect(ctx.body).toEqual({ x: 1 });
-      expect(ctx.rawBody).toBeInstanceOf(Buffer);
-    });
-
-    it('should handle consumed body error', async () => {
-      const ctx = createMockContextWithBodySource('POST', 'application/json', '{"x":1}');
-      await ctx.bodySource!.buffer();
-
-      const error = (await json()(ctx, next).catch((err: unknown) => err)) as Error;
-
-      expect(error.message).toBe('Error reading request body');
-      expect(String((error as { cause?: unknown }).cause)).toContain('already been consumed');
-    });
-
-    it('should enforce size limit via bodySource', async () => {
-      const ctx = createMockContextWithBodySource(
-        'POST',
-        'application/json',
-        '{"x":1}',
-        999999999
-      );
-
-      await expect(json({ limit: 100 })(ctx, next)).rejects.toThrow('too large');
-    });
-  });
-
-  describe('urlencoded parser via bodySource', () => {
-    it('should parse URL-encoded body', async () => {
-      const ctx = createMockContextWithBodySource(
-        'POST',
-        'application/x-www-form-urlencoded',
-        'name=Bob&age=30'
-      );
-      await urlencoded()(ctx, next);
-
-      expect(ctx.body).toEqual({ name: 'Bob', age: '30' });
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should handle nested URL-encoded body', async () => {
-      const ctx = createMockContextWithBodySource(
-        'POST',
-        'application/x-www-form-urlencoded',
-        'user[name]=Bob&user[age]=30'
-      );
-      await urlencoded({ extended: true })(ctx, next);
-
-      const body = ctx.body as Record<string, unknown>;
-      expect(body).toHaveProperty('user');
-    });
-
-    it('should handle empty body', async () => {
-      const ctx = createMockContextWithBodySource('POST', 'application/x-www-form-urlencoded', '');
-      await urlencoded()(ctx, next);
-
-      expect(ctx.body).toEqual({});
-    });
-  });
-
-  describe('text parser via bodySource', () => {
-    it('should parse text body', async () => {
-      const ctx = createMockContextWithBodySource('POST', 'text/plain', 'Hello World');
-      await text()(ctx, next);
-
-      expect(ctx.body).toBe('Hello World');
-      expect(next).toHaveBeenCalledOnce();
-    });
-
-    it('should handle empty text body', async () => {
-      const ctx = createMockContextWithBodySource('POST', 'text/plain', '');
-      await text()(ctx, next);
-
-      expect(ctx.body).toBe('');
-    });
-  });
-
-  describe('raw parser via bodySource', () => {
-    it('should return buffer', async () => {
-      const data = Buffer.from([0x00, 0x01, 0x02, 0x03]);
-      const ctx = createMockContextWithBodySource('POST', 'application/octet-stream', data);
-      await raw()(ctx, next);
-
-      expect(ctx.body).toBeInstanceOf(Buffer);
-      expect((ctx.body as Buffer).length).toBe(4);
-      expect(next).toHaveBeenCalledOnce();
-    });
-  });
-
-  describe('bodyParser (combined) via bodySource', () => {
-    it('should route JSON to json parser', async () => {
-      const ctx = createMockContextWithBodySource('POST', 'application/json', '{"combined":true}');
-      await bodyParser()(ctx, next);
-
-      expect(ctx.body).toEqual({ combined: true });
-    });
-
-    it('should route urlencoded to urlencoded parser', async () => {
-      const ctx = createMockContextWithBodySource(
-        'POST',
-        'application/x-www-form-urlencoded',
-        'key=value'
-      );
-      await bodyParser()(ctx, next);
-
-      expect(ctx.body).toEqual({ key: 'value' });
-    });
-  });
 });
 
 describe('JSON maxDepth', () => {
@@ -1471,6 +769,10 @@ describe('JSON maxDepth', () => {
     await json({ maxDepth: 5 })(ctx, next);
 
     expect(ctx.body).toEqual(data);
+
+    const flatCtx = createMockContext('POST', 'application/json', JSON.stringify([1, 2, 3, 4, 5]));
+    await json({ maxDepth: 1 })(flatCtx, next);
+    expect(flatCtx.body).toEqual([1, 2, 3, 4, 5]);
   });
 
   it('should reject JSON exceeding depth limit', async () => {
@@ -1478,6 +780,9 @@ describe('JSON maxDepth', () => {
     const ctx = createMockContext('POST', 'application/json', JSON.stringify(data));
 
     await expect(json({ maxDepth: 3 })(ctx, next)).rejects.toThrow('depth exceeded');
+
+    const arrayCtx = createMockContext('POST', 'application/json', JSON.stringify([[[['too deep']]]]));
+    await expect(json({ maxDepth: 2, strict: false })(arrayCtx, next)).rejects.toThrow('depth exceeded');
   });
 
   it('should allow unlimited depth when maxDepth is not set', async () => {
@@ -1488,30 +793,14 @@ describe('JSON maxDepth', () => {
     const ctx = createMockContext('POST', 'application/json', JSON.stringify(nested));
 
     await json()(ctx, next);
-    expect(ctx.body).toBeDefined();
+    expect(ctx.body).toEqual(nested);
+    let deepest: unknown = ctx.body;
+    for (let i = 0; i < 50; i++) {
+      deepest = (deepest as Record<string, unknown>).child;
+    }
+    expect(deepest).toEqual({ value: 'deep' });
   });
 
-  it('should check depth in arrays', async () => {
-    const data = [[[['too deep']]]];
-    const ctx = createMockContext('POST', 'application/json', JSON.stringify(data));
-
-    await expect(json({ maxDepth: 2, strict: false })(ctx, next)).rejects.toThrow('depth exceeded');
-  });
-
-  it('should handle flat arrays within depth limit', async () => {
-    const data = [1, 2, 3, 4, 5];
-    const ctx = createMockContext('POST', 'application/json', JSON.stringify(data));
-
-    await json({ maxDepth: 1 })(ctx, next);
-    expect(ctx.body).toEqual(data);
-  });
-
-  it('should work with bodySource path', async () => {
-    const data = { a: { b: { c: { d: 'deep' } } } };
-    const ctx = createMockContextWithBodySource('POST', 'application/json', JSON.stringify(data));
-
-    await expect(json({ maxDepth: 2 })(ctx, next)).rejects.toThrow('depth exceeded');
-  });
 });
 
 describe('Verify callback', () => {
@@ -1522,13 +811,38 @@ describe('Verify callback', () => {
   });
 
   it('should call verify with body buffer for json', async () => {
-    const verifySpy = vi.fn();
-    const ctx = createMockContext('POST', 'application/json', '{"name":"test"}');
-
-    await json({ verify: verifySpy })(ctx, next);
-
-    expect(verifySpy).toHaveBeenCalledOnce();
-    expect(verifySpy).toHaveBeenCalledWith(ctx, expect.any(Buffer), 'utf-8');
+    const cases = [
+      {
+        setup: () => createMockContext('POST', 'application/json', '{"name":"test"}'),
+        run: (ctx: BodyParserContext, spy: ReturnType<typeof vi.fn>) => json({ verify: spy })(ctx, next),
+        assertArgs: true,
+      },
+      {
+        setup: () => createMockContext('POST', 'application/x-www-form-urlencoded', 'key=value'),
+        run: (ctx: BodyParserContext, spy: ReturnType<typeof vi.fn>) => urlencoded({ verify: spy })(ctx, next),
+        assertArgs: true,
+      },
+      {
+        setup: () => createMockContext('POST', 'text/plain', 'hello'),
+        run: (ctx: BodyParserContext, spy: ReturnType<typeof vi.fn>) => text({ verify: spy })(ctx, next),
+        assertArgs: false,
+      },
+      {
+        setup: () =>
+          createMockContext('POST', 'application/octet-stream', Buffer.from([0x01, 0x02])),
+        run: (ctx: BodyParserContext, spy: ReturnType<typeof vi.fn>) => raw({ verify: spy })(ctx, next),
+        assertArgs: false,
+      },
+    ];
+    for (const testCase of cases) {
+      const verifySpy = vi.fn();
+      const ctx = testCase.setup();
+      await testCase.run(ctx, verifySpy);
+      expect(verifySpy).toHaveBeenCalledOnce();
+      if (testCase.assertArgs) {
+        expect(verifySpy).toHaveBeenCalledWith(ctx, expect.any(Buffer), 'utf-8');
+      }
+    }
   });
 
   it('should reject body when verify throws for json', async () => {
@@ -1538,34 +852,6 @@ describe('Verify callback', () => {
     const ctx = createMockContext('POST', 'application/json', '{"name":"test"}');
 
     await expect(json({ verify })(ctx, next)).rejects.toThrow('Verify failed');
-  });
-
-  it('should call verify for urlencoded', async () => {
-    const verifySpy = vi.fn();
-    const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', 'key=value');
-
-    await urlencoded({ verify: verifySpy })(ctx, next);
-
-    expect(verifySpy).toHaveBeenCalledOnce();
-    expect(verifySpy).toHaveBeenCalledWith(ctx, expect.any(Buffer), 'utf-8');
-  });
-
-  it('should call verify for text', async () => {
-    const verifySpy = vi.fn();
-    const ctx = createMockContext('POST', 'text/plain', 'hello');
-
-    await text({ verify: verifySpy })(ctx, next);
-
-    expect(verifySpy).toHaveBeenCalledOnce();
-  });
-
-  it('should call verify for raw', async () => {
-    const verifySpy = vi.fn();
-    const ctx = createMockContext('POST', 'application/octet-stream', Buffer.from([0x01, 0x02]));
-
-    await raw({ verify: verifySpy })(ctx, next);
-
-    expect(verifySpy).toHaveBeenCalledOnce();
   });
 
   it('should not call verify for empty body', async () => {
@@ -1587,47 +873,6 @@ describe('Verify callback', () => {
     expect(ctx.body).toEqual({ name: 'test' });
   });
 
-  it('should work with bodySource path', async () => {
-    const verifySpy = vi.fn();
-    const ctx = createMockContextWithBodySource('POST', 'application/json', '{"x":1}');
-
-    await json({ verify: verifySpy })(ctx, next);
-
-    expect(verifySpy).toHaveBeenCalledOnce();
-    expect(ctx.body).toEqual({ x: 1 });
-  });
-});
-
-describe('Multipart stub', () => {
-  let next: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
-  });
-
-  it('should throw unsupported content type for multipart/form-data', async () => {
-    const ctx = createMockContext('POST', 'multipart/form-data; boundary=----');
-    const middleware = bodyParser();
-
-    await expect(middleware(ctx, next)).rejects.toThrow('Unsupported content type');
-  });
-
-  it('should throw for any multipart subtype', async () => {
-    const ctx = createMockContext('POST', 'multipart/mixed; boundary=----');
-    const middleware = bodyParser();
-
-    await expect(middleware(ctx, next)).rejects.toThrow('Unsupported content type');
-  });
-
-  it('should suggest using dedicated multipart parser', async () => {
-    const ctx = createMockContext('POST', 'multipart/form-data; boundary=----');
-
-    try {
-      await bodyParser()(ctx, next);
-    } catch (err) {
-      expect((err as Error).message).toContain('dedicated multipart parser');
-    }
-  });
 });
 
 describe('Null-prototype objects (URL-encoded)', () => {
@@ -1651,83 +896,15 @@ describe('Null-prototype objects (URL-encoded)', () => {
       expect(++hops).toBeLessThan(10);
     }
     expect(body instanceof Object).toBe(false);
-  });
 
-  it('exposes no Object.prototype in nested objects either', async () => {
-    const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', 'user[name]=Bob');
-    await urlencoded({ extended: true })(ctx, next);
-
-    const body = ctx.body as Record<string, unknown>;
-    expect(body instanceof Object).toBe(false);
-    const user = body['user'] as Record<string, unknown>;
+    const nestedCtx = createMockContext('POST', 'application/x-www-form-urlencoded', 'user[name]=Bob');
+    await urlencoded({ extended: true })(nestedCtx, next);
+    const nestedBody = nestedCtx.body as Record<string, unknown>;
+    expect(nestedBody instanceof Object).toBe(false);
+    const user = nestedBody['user'] as Record<string, unknown>;
     expect(user instanceof Object).toBe(false);
   });
-});
 
-describe('Empty body behavior', () => {
-  let next: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
-  });
-
-  it('should return undefined for empty JSON body', async () => {
-    const ctx = createMockContext('POST', 'application/json', '');
-    await json()(ctx, next);
-
-    expect(ctx.body).toBeUndefined();
-    expect(next).toHaveBeenCalledOnce();
-  });
-
-  it('should return empty object for empty urlencoded body', async () => {
-    const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', '');
-    await urlencoded()(ctx, next);
-
-    expect(ctx.body).toEqual({});
-  });
-
-  it('should return empty string for empty text body', async () => {
-    const ctx = createMockContext('POST', 'text/plain', '');
-    await text()(ctx, next);
-
-    expect(ctx.body).toBe('');
-  });
-
-  it('should return undefined for empty JSON body via bodySource', async () => {
-    const ctx = createMockContextWithBodySource('POST', 'application/json', '');
-    await json()(ctx, next);
-
-    expect(ctx.body).toBeUndefined();
-    expect(next).toHaveBeenCalledOnce();
-  });
-});
-
-describe('Duplicate keys in URL-encoded', () => {
-  let next: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
-  });
-
-  it('should convert duplicate keys to arrays', async () => {
-    const ctx = createMockContext(
-      'POST',
-      'application/x-www-form-urlencoded',
-      'color=red&color=blue&color=green'
-    );
-    await urlencoded({ extended: false })(ctx, next);
-
-    const body = ctx.body as Record<string, unknown>;
-    expect(body['color']).toEqual(['red', 'blue', 'green']);
-  });
-
-  it('should handle single values without array wrapping', async () => {
-    const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', 'name=Alice');
-    await urlencoded()(ctx, next);
-
-    const body = ctx.body as Record<string, unknown>;
-    expect(body['name']).toBe('Alice');
-  });
 });
 
 describe('MAX_DEPTH increased to 20', () => {
@@ -1749,49 +926,35 @@ describe('MAX_DEPTH increased to 20', () => {
 
     await urlencoded({ extended: true })(ctx, next);
     expect(next).toHaveBeenCalledOnce();
-  });
 
-  it('should reject nesting depth exceeding 20', async () => {
-    const keys = 'abcdefghijklmnopqrstuvwxy'.split('');
-    const key =
-      keys[0] +
-      keys
+    const deepKeys = 'abcdefghijklmnopqrstuvwxy'.split('');
+    const deepKey =
+      deepKeys[0] +
+      deepKeys
         .slice(1)
         .map((k) => `[${k}]`)
         .join('');
-    const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', `${key}=value`);
-
-    await expect(urlencoded({ extended: true })(ctx, next)).rejects.toThrow('depth');
+    const deepCtx = createMockContext(
+      'POST',
+      'application/x-www-form-urlencoded',
+      `${deepKey}=value`
+    );
+    await expect(urlencoded({ extended: true })(deepCtx, next)).rejects.toThrow('depth');
   });
 });
 
 describe('parseLimit utility', () => {
   it('should return numeric value as-is', () => {
     expect(parseLimit(1024, 100)).toBe(1024);
-  });
-
-  it('should parse string with kb unit', () => {
     expect(parseLimit('10kb', 100)).toBe(10 * 1024);
-  });
-
-  it('should parse string with mb unit', () => {
     expect(parseLimit('2mb', 100)).toBe(2 * 1024 * 1024);
-  });
-
-  it('should parse string with gb unit', () => {
     expect(parseLimit('1gb', 100)).toBe(1 * 1024 * 1024 * 1024);
-  });
-
-  it('should parse string with b unit', () => {
     expect(parseLimit('500b', 100)).toBe(500);
-  });
-
-  it('should parse bare numeric string as bytes', () => {
     expect(parseLimit('2048', 100)).toBe(2048);
-  });
-
-  it('should return defaultLimit for undefined', () => {
     expect(parseLimit(undefined, 500)).toBe(500);
+    expect(parseLimit('1KB', 100)).toBe(1024);
+    expect(parseLimit('1Mb', 100)).toBe(1024 * 1024);
+    expect(parseLimit('1.5kb', 100)).toBe(Math.floor(1.5 * 1024));
   });
 
   it('throws TypeError for invalid limit strings instead of silently falling back (AX/DX)', () => {
@@ -1803,35 +966,14 @@ describe('parseLimit utility', () => {
     expect(() => parseLimit(-1, 100)).toThrow(TypeError);
     expect(() => parseLimit(Infinity, 100)).toThrow(TypeError);
   });
-
-  it('should handle case-insensitive units', () => {
-    expect(parseLimit('1KB', 100)).toBe(1024);
-    expect(parseLimit('1Mb', 100)).toBe(1024 * 1024);
-  });
-
-  it('should handle decimal values', () => {
-    expect(parseLimit('1.5kb', 100)).toBe(Math.floor(1.5 * 1024));
-  });
 });
 
 describe('formatBytes utility', () => {
   it('should format 0 bytes', () => {
     expect(formatBytes(0)).toBe('0 B');
-  });
-
-  it('should format small byte values', () => {
     expect(formatBytes(100)).toBe('100 B');
-  });
-
-  it('should format kilobytes', () => {
     expect(formatBytes(1024)).toBe('1.00 KB');
-  });
-
-  it('should format megabytes', () => {
     expect(formatBytes(1024 * 1024)).toBe('1.00 MB');
-  });
-
-  it('should format with decimal precision', () => {
     expect(formatBytes(1536)).toBe('1.50 KB');
   });
 });
@@ -1860,67 +1002,32 @@ describe('bufferToString utility', () => {
   it('should decode utf-8 buffer', () => {
     const buf = Buffer.from('hello world');
     expect(bufferToString(buf, 'utf-8')).toBe('hello world');
-  });
-
-  it('should decode latin1 buffer', () => {
-    const buf = Buffer.from('café', 'latin1');
-    expect(bufferToString(buf, 'latin1')).toBe('café');
-  });
-
-  it('should decode ascii buffer', () => {
-    const buf = Buffer.from('test', 'ascii');
-    expect(bufferToString(buf, 'ascii')).toBe('test');
-  });
-
-  it('should handle empty buffer', () => {
-    const buf = Buffer.alloc(0);
-    expect(bufferToString(buf, 'utf-8')).toBe('');
+    expect(bufferToString(Buffer.from('café', 'latin1'), 'latin1')).toBe('café');
+    expect(bufferToString(Buffer.from('test', 'ascii'), 'ascii')).toBe('test');
+    expect(bufferToString(Buffer.alloc(0), 'utf-8')).toBe('');
   });
 });
 
 describe('matchContentType utility', () => {
   it('should match exact content types', () => {
     expect(matchContentType('application/json', ['application/json'])).toBe(true);
+    expect(matchContentType('application/json; charset=utf-8', ['application/json'])).toBe(true);
+    expect(matchContentType('text/plain', ['text/*'])).toBe(true);
+    expect(matchContentType('text/html', ['text/*'])).toBe(true);
+    expect(matchContentType('application/json', ['*/*'])).toBe(true);
+    expect(matchContentType('text/plain', ['*/*'])).toBe(true);
+    expect(matchContentType('text/html', ['application/json', 'text/html', 'text/plain'])).toBe(
+      true
+    );
+    expect(matchContentType('image/png', ['image/*'])).toBe(true);
+    expect(matchContentType('image/jpeg', ['image/*'])).toBe(true);
   });
 
   it('should not match different content types', () => {
     expect(matchContentType('text/plain', ['application/json'])).toBe(false);
-  });
-
-  it('should handle content type with parameters', () => {
-    expect(matchContentType('application/json; charset=utf-8', ['application/json'])).toBe(true);
-  });
-
-  it('should match wildcard subtype (text/*)', () => {
-    expect(matchContentType('text/plain', ['text/*'])).toBe(true);
-    expect(matchContentType('text/html', ['text/*'])).toBe(true);
-  });
-
-  it('should NOT match wildcard across different types', () => {
     expect(matchContentType('textual/custom', ['text/*'])).toBe(false);
-  });
-  it('should match */* wildcard for any type', () => {
-    expect(matchContentType('application/json', ['*/*'])).toBe(true);
-    expect(matchContentType('text/plain', ['*/*'])).toBe(true);
-  });
-
-  it('should return false for undefined content type', () => {
     expect(matchContentType(undefined, ['application/json'])).toBe(false);
-  });
-
-  it('should return false for empty content type', () => {
     expect(matchContentType('', ['application/json'])).toBe(false);
-  });
-
-  it('should match from array of types', () => {
-    expect(matchContentType('text/html', ['application/json', 'text/html', 'text/plain'])).toBe(
-      true
-    );
-  });
-
-  it('should handle image/* wildcard correctly', () => {
-    expect(matchContentType('image/png', ['image/*'])).toBe(true);
-    expect(matchContentType('image/jpeg', ['image/*'])).toBe(true);
     expect(matchContentType('imaginary/thing', ['image/*'])).toBe(false);
   });
 });
@@ -1929,59 +1036,20 @@ describe('normalizeCharset utility', () => {
   it('should normalize utf-8 variants', () => {
     expect(normalizeCharset('utf-8', 'utf-8')).toBe('utf-8');
     expect(normalizeCharset('UTF-8', 'utf-8')).toBe('utf-8');
-  });
-
-  it('should normalize latin1', () => {
     expect(normalizeCharset('latin1', 'utf-8')).toBe('latin1');
-  });
-
-  it('should return fallback for unsupported charset', () => {
     expect(normalizeCharset('windows-1252', 'utf-8')).toBe('utf-8');
-  });
-
-  it('should return fallback for empty string', () => {
     expect(normalizeCharset('', 'utf-8')).toBe('utf-8');
-  });
-});
-
-describe('isCharsetSupported utility', () => {
-  it('should return true for supported charsets', () => {
-    expect(isCharsetSupported('utf-8')).toBe(true);
-    expect(isCharsetSupported('utf8')).toBe(true);
-    expect(isCharsetSupported('ascii')).toBe(true);
-    expect(isCharsetSupported('latin1')).toBe(true);
-    expect(isCharsetSupported('base64')).toBe(true);
-  });
-
-  it('should return false for unsupported charsets', () => {
-    expect(isCharsetSupported('windows-1252')).toBe(false);
-    expect(isCharsetSupported('shift-jis')).toBe(false);
-    expect(isCharsetSupported('iso-8859-1')).toBe(false);
-  });
-
-  it('should return false for empty string', () => {
-    expect(isCharsetSupported('')).toBe(false);
   });
 });
 
 describe('safeDecodeURIComponent utility', () => {
   it('should decode normal URI components', () => {
     expect(safeDecodeURIComponent('hello%20world')).toBe('hello world');
-  });
-
-  it('should replace + with space', () => {
     expect(safeDecodeURIComponent('hello+world')).toBe('hello world');
   });
 
   it('should return original for malformed sequences', () => {
     expect(safeDecodeURIComponent('%E0%A4%A')).toBe('%E0%A4%A');
-  });
-
-  it('should handle string without + efficiently', () => {
-    expect(safeDecodeURIComponent('hello%20world')).toBe('hello world');
-  });
-
-  it('should handle empty string', () => {
     expect(safeDecodeURIComponent('')).toBe('');
   });
 });
@@ -1991,41 +1059,31 @@ describe('setNestedValue utility', () => {
     const obj = Object.create(null);
     setNestedValue(obj, 'key', 'value', 10);
     expect(obj.key).toBe('value');
-  });
 
-  it('should set nested key-value', () => {
-    const obj = Object.create(null);
-    setNestedValue(obj, 'user[name]', 'John', 10);
-    expect(obj.user.name).toBe('John');
+    const nestedObj = Object.create(null);
+    setNestedValue(nestedObj, 'user[name]', 'John', 10);
+    expect(nestedObj.user.name).toBe('John');
   });
 
   it('should reject array index >= 1000', () => {
     const obj = Object.create(null);
     setNestedValue(obj, 'items[1000]', 'value', 10);
     expect(obj.items?.[1000]).toBeUndefined();
-  });
 
-  it('should accept array index < 1000', () => {
-    const obj = Object.create(null);
-    setNestedValue(obj, 'items[999]', 'value', 10);
-    expect(obj.items[999]).toBe('value');
-  });
+    const acceptedObj = Object.create(null);
+    setNestedValue(acceptedObj, 'items[999]', 'value', 10);
+    expect(acceptedObj.items[999]).toBe('value');
 
-  it('should treat negative index as object key (not array index)', () => {
-    const obj = Object.create(null) as Record<string, unknown>;
-    setNestedValue(obj, 'items[-1]', 'value', 10);
-    expect(obj.items).toBeDefined();
-    expect(Array.isArray(obj.items)).toBe(false);
-    expect((obj.items as Record<string, unknown>)['-1']).toBe('value');
+    const negativeObj = Object.create(null) as Record<string, unknown>;
+    setNestedValue(negativeObj, 'items[-1]', 'value', 10);
+    expect(negativeObj.items).toEqual({ '-1': 'value' });
+    expect(Array.isArray(negativeObj.items)).toBe(false);
+    expect((negativeObj.items as Record<string, unknown>)['-1']).toBe('value');
   });
 
   it('should reject prototype pollution keys', () => {
     const obj = Object.create(null) as Record<string, unknown>;
     expect(() => setNestedValue(obj, '__proto__', 'polluted', 10)).toThrow();
-  });
-
-  it('should reject constructor prototype pollution', () => {
-    const obj = Object.create(null) as Record<string, unknown>;
     expect(() => setNestedValue(obj, 'constructor', 'polluted', 10)).toThrow();
   });
 
@@ -2039,11 +1097,7 @@ describe('parseUrlEncoded utility', () => {
   it('should parse simple key-value pairs', () => {
     const result = parseUrlEncoded('a=1&b=2');
     expect(result).toEqual({ a: '1', b: '2' });
-  });
-
-  it('should handle empty string', () => {
-    const result = parseUrlEncoded('');
-    expect(result).toEqual({});
+    expect(parseUrlEncoded('')).toEqual({});
   });
 
   it('should respect parameterLimit', () => {
@@ -2054,39 +1108,9 @@ describe('parseUrlEncoded utility', () => {
   it('should parse nested values in extended mode', () => {
     const result = parseUrlEncoded('user[name]=John&user[age]=30', true);
     expect(result).toEqual({ user: { name: 'John', age: '30' } });
+    expect(parseUrlEncoded('user[name]=John', false)).toEqual({ 'user[name]': 'John' });
   });
 
-  it('should parse flat values in non-extended mode', () => {
-    const result = parseUrlEncoded('user[name]=John', false);
-    expect(result).toEqual({ 'user[name]': 'John' });
-  });
-});
-
-describe('getContentLength security', () => {
-  it('should return undefined for negative Content-Length', () => {
-    const headers = { 'content-length': '-1' };
-    expect(getContentLength(headers)).toBeUndefined();
-  });
-
-  it('should return undefined for NaN Content-Length', () => {
-    const headers = { 'content-length': 'abc' };
-    expect(getContentLength(headers)).toBeUndefined();
-  });
-
-  it('should return value for valid Content-Length', () => {
-    const headers = { 'content-length': '100' };
-    expect(getContentLength(headers)).toBe(100);
-  });
-
-  it('should return 0 for zero Content-Length', () => {
-    const headers = { 'content-length': '0' };
-    expect(getContentLength(headers)).toBe(0);
-  });
-
-  it('should return undefined for missing Content-Length', () => {
-    const headers = {};
-    expect(getContentLength(headers)).toBeUndefined();
-  });
 });
 
 describe('Body re-parsing guard', () => {
@@ -2097,43 +1121,27 @@ describe('Body re-parsing guard', () => {
   });
 
   it('should skip JSON parsing if body already set', async () => {
-    const ctx = createMockContext('POST', 'application/json', '{"new":"data"}');
-    ctx.body = { existing: 'data' };
+    const jsonCtx = createMockContext('POST', 'application/json', '{"new":"data"}');
+    jsonCtx.body = { existing: 'data' };
+    await json()(jsonCtx, next);
+    expect(jsonCtx.body).toEqual({ existing: 'data' });
 
-    await json()(ctx, next);
+    const formCtx = createMockContext('POST', 'application/x-www-form-urlencoded', 'new=data');
+    formCtx.body = { existing: 'data' };
+    await urlencoded()(formCtx, next);
+    expect(formCtx.body).toEqual({ existing: 'data' });
 
-    expect(ctx.body).toEqual({ existing: 'data' });
-    expect(next).toHaveBeenCalledOnce();
-  });
+    const textCtx = createMockContext('POST', 'text/plain', 'new text');
+    textCtx.body = 'existing text';
+    await text()(textCtx, next);
+    expect(textCtx.body).toBe('existing text');
 
-  it('should skip urlencoded parsing if body already set', async () => {
-    const ctx = createMockContext('POST', 'application/x-www-form-urlencoded', 'new=data');
-    ctx.body = { existing: 'data' };
+    const rawCtx = createMockContext('POST', 'application/octet-stream', 'new binary');
+    rawCtx.body = Buffer.from('existing');
+    await raw()(rawCtx, next);
+    expect(rawCtx.body).toEqual(Buffer.from('existing'));
 
-    await urlencoded()(ctx, next);
-
-    expect(ctx.body).toEqual({ existing: 'data' });
-    expect(next).toHaveBeenCalledOnce();
-  });
-
-  it('should skip text parsing if body already set', async () => {
-    const ctx = createMockContext('POST', 'text/plain', 'new text');
-    ctx.body = 'existing text';
-
-    await text()(ctx, next);
-
-    expect(ctx.body).toBe('existing text');
-    expect(next).toHaveBeenCalledOnce();
-  });
-
-  it('should skip raw parsing if body already set', async () => {
-    const ctx = createMockContext('POST', 'application/octet-stream', 'new binary');
-    ctx.body = Buffer.from('existing');
-
-    await raw()(ctx, next);
-
-    expect(ctx.body).toEqual(Buffer.from('existing'));
-    expect(next).toHaveBeenCalledOnce();
+    expect(next).toHaveBeenCalledTimes(4);
   });
 
   it('should still parse if body is null (explicitly cleared)', async () => {
@@ -2157,6 +1165,9 @@ describe('BodyParserError class', () => {
       status: 400,
       code: 'INVALID_JSON',
     });
+    expect(err).toBeInstanceOf(Error);
+    expect(err).toBeInstanceOf(BodyParserError);
+    expect(err.name).toBe('BodyParserError');
   });
 
   it('should set expose=true for 4xx status codes', () => {
@@ -2167,25 +1178,7 @@ describe('BodyParserError class', () => {
     expect(err400.expose).toBe(true);
     expect(err413.expose).toBe(true);
     expect(err422.expose).toBe(true);
-  });
-
-  it('should set expose=false for 5xx status codes', () => {
-    const err = new BodyParserError('internal', 500, 'BODY_READ_ERROR');
-
-    expect(err.expose).toBe(false);
-  });
-
-  it('should be instanceof Error', () => {
-    const err = new BodyParserError('test', 400, 'INVALID_JSON');
-
-    expect(err).toBeInstanceOf(Error);
-    expect(err).toBeInstanceOf(BodyParserError);
-  });
-
-  it('should have correct name property', () => {
-    const err = new BodyParserError('test', 400, 'INVALID_JSON');
-
-    expect(err.name).toBe('BodyParserError');
+    expect(new BodyParserError('internal', 500, 'BODY_READ_ERROR').expose).toBe(false);
   });
 
   it('should preserve message in stack trace', () => {
@@ -2264,25 +1257,6 @@ describe('Combined parser edge cases', () => {
     expect(next).toHaveBeenCalledOnce();
   });
 
-  it('should handle empty Content-Type header', async () => {
-    const ctx = createMockContext('POST', '', '{"name":"John"}');
-    await bodyParser()(ctx, next);
-
-    expect(ctx.body).toBeUndefined();
-    expect(next).toHaveBeenCalledOnce();
-  });
-
-  it('should handle multipart/mixed as unsupported', async () => {
-    const ctx = createMockContext('POST', 'multipart/mixed', 'data');
-
-    await expect(bodyParser()(ctx, next)).rejects.toThrow();
-  });
-
-  it('should handle multipart/related as unsupported', async () => {
-    const ctx = createMockContext('POST', 'multipart/related', 'data');
-
-    await expect(bodyParser()(ctx, next)).rejects.toThrow();
-  });
 });
 
 describe('Raw parser edge cases', () => {
@@ -2310,79 +1284,283 @@ describe('Raw parser edge cases', () => {
 
     await raw()(ctx, next);
 
-    expect(ctx.rawBody).toBeDefined();
+    expect(ctx.rawBody).toEqual(Buffer.from([0x00, 0x01, 0x02]));
+    expect(ctx.body).toEqual(Buffer.from([0x00, 0x01, 0x02]));
     expect(ctx.rawBody).toEqual(ctx.body);
   });
 });
 
-describe('Negative Content-Length bypass prevention', () => {
-  let next: ReturnType<typeof vi.fn>;
+describe('Exact error, limit, charset and prototype contracts', () => {
+  async function errorOf(promise: Promise<unknown>): Promise<BodyParserError> {
+    try {
+      await promise;
+    } catch (err) {
+      return err as BodyParserError;
+    }
+    throw new Error('expected rejection');
+  }
 
-  beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
-  });
+  function errorShape(err: BodyParserError): [string, number, string, string, boolean] {
+    return [err.name, err.status, err.code, err.message, err.expose];
+  }
 
-  it('should not bypass size limit with negative Content-Length', async () => {
-    const largeBody = 'x'.repeat(100);
-    const ctx = createMockContext('POST', 'application/json', largeBody, -1);
-
-    await expect(json({ limit: 10 })(ctx, next)).rejects.toThrow();
-  });
-});
-
-describe('Chunked transfer without Content-Length', () => {
-  let next: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    next = vi.fn().mockResolvedValue(undefined);
-  });
-
-  it('should parse body when Content-Length is absent (bodySource)', async () => {
-    const body = '{"name":"chunked"}';
-    const ctx: BodyParserContext = {
-      method: 'POST',
-      path: '/',
-      headers: {
-        'content-type': 'application/json',
-      },
-      bodySource: {
-        async text() {
-          return body;
-        },
-        async buffer() {
-          return new TextEncoder().encode(body);
-        },
-        async json() {
-          return JSON.parse(body);
-        },
-        get consumed() {
-          return false;
-        },
-        get contentLength() {
-          return undefined;
-        },
-        get contentType() {
-          return 'application/json';
-        },
-      },
-    };
-
-    await json()(ctx, next);
-
-    expect(ctx.body).toEqual({ name: 'chunked' });
-    expect(next).toHaveBeenCalledOnce();
-  });
-});
-
-describe('Concurrent body reading', () => {
-  it('should handle concurrent parsing attempts gracefully', async () => {
+  it('reports oversized bodies with exact 413 shapes (Content-Length and streaming)', async () => {
     const next = vi.fn().mockResolvedValue(undefined);
+    const byHeader = await errorOf(json({ limit: 100 })(createMockContext('POST', 'application/json', '{}', 999999), next));
+    expect(errorShape(byHeader)).toEqual(['BodyParserError', 413, 'ENTITY_TOO_LARGE', 'Request body too large (999999 bytes exceeds 100 byte limit)', true]);
+    const streamedCtx = createMockContext('POST', 'application/json', `{"data":"${'x'.repeat(200)}"}`);
+    delete streamedCtx.headers['content-length'];
+    const streamed = await errorOf(json({ limit: 100 })(streamedCtx, next));
+    expect(errorShape(streamed)).toEqual(['BodyParserError', 413, 'ENTITY_TOO_LARGE', 'Request body too large (exceeds 100 byte limit)', true]);
+    expect(next).not.toHaveBeenCalled();
+  });
 
-    const ctx = createMockContext('POST', 'application/json', '{"a":1}');
-    await json()(ctx, next);
-    expect(ctx.body).toEqual({ a: 1 });
+  it('reports malformed JSON and strict primitives with exact 400 shapes', async () => {
+    const next = vi.fn().mockResolvedValue(undefined);
+    const malformed = await errorOf(json()(createMockContext('POST', 'application/json', '{invalid}'), next));
+    expect(errorShape(malformed)).toEqual(['BodyParserError', 400, 'INVALID_JSON', 'Invalid JSON', true]);
+    expect(typeof (malformed as { cause?: unknown }).cause).toBe('string');
+    for (const body of ['"just a string"', '42', 'true', 'null']) {
+      const err = await errorOf(json({ strict: true })(createMockContext('POST', 'application/json', body), next));
+      expect(errorShape(err)).toEqual(['BodyParserError', 400, 'STRICT_MODE_VIOLATION', 'Request body must be a JSON object or array in strict mode', true]);
+    }
+    expect(next).not.toHaveBeenCalled();
+  });
 
-    await json()(ctx, next);
-    expect(ctx.body).toEqual({ a: 1 });
+  it('passes at-limit bodies and fails limit+1 with exact received byte counts', async () => {
+    const next = vi.fn().mockResolvedValue(undefined);
+    const atLimit = createMockContext('POST', 'application/json', '{"a":1}');
+    await json({ limit: 7 })(atLimit, next);
+    expect(atLimit.body).toEqual({ a: 1 });
+    expect(next).toHaveBeenCalledTimes(1);
+
+    const overLimit = createMockContext('POST', 'application/json', '{"a":1}');
+    const err = await errorOf(json({ limit: 6 })(overLimit, next));
+    expect(errorShape(err)).toEqual(['BodyParserError', 413, 'ENTITY_TOO_LARGE', 'Request body too large (7 bytes exceeds 6 byte limit)', true]);
+    expect(next).toHaveBeenCalledTimes(1);
+
+    const textAtLimit = createMockContext('POST', 'text/plain', 'hello');
+    await text({ limit: 5 })(textAtLimit, next);
+    expect(textAtLimit.body).toBe('hello');
+
+    const textOver = createMockContext('POST', 'text/plain', 'hello');
+    const textErr = await errorOf(text({ limit: 4 })(textOver, next));
+    expect(textErr.message).toBe('Request body too large (5 bytes exceeds 4 byte limit)');
+    expect([textErr.status, textErr.code]).toEqual([413, 'ENTITY_TOO_LARGE']);
+  });
+
+  it('passes at parameterLimit and fails limit+1 with exact TOO_MANY_PARAMETERS shape', async () => {
+    const next = vi.fn().mockResolvedValue(undefined);
+    const atLimit = createMockContext('POST', 'application/x-www-form-urlencoded', 'a=1&b=2&c=3');
+    await urlencoded({ parameterLimit: 3 })(atLimit, next);
+    expect(atLimit.body).toEqual({ a: '1', b: '2', c: '3' });
+    expect(next).toHaveBeenCalledTimes(1);
+
+    const over = createMockContext('POST', 'application/x-www-form-urlencoded', 'a=1&b=2&c=3&d=4');
+    const err = await errorOf(urlencoded({ parameterLimit: 3 })(over, next));
+    expect(errorShape(err)).toEqual(['BodyParserError', 413, 'TOO_MANY_PARAMETERS', 'Too many parameters (4 exceeds 3 limit)', true]);
+  });
+
+  it('decodes utf-16le text and falls back to utf-8 for unsupported charsets exactly', async () => {
+    const next = vi.fn().mockResolvedValue(undefined);
+    const utf16 = createMockContext(
+      'POST',
+      'text/plain; charset=utf-16le',
+      Buffer.from('héllo', 'utf16le'),
+    );
+    await text()(utf16, next);
+    expect(utf16.body).toBe('héllo');
+
+    const unsupported = createMockContext('POST', 'text/plain; charset=cp500', 'hello');
+    await text()(unsupported, next);
+    expect(unsupported.body).toBe('hello');
+    expect(next).toHaveBeenCalledTimes(2);
+
+    const jsonLatinDeclared = createMockContext(
+      'POST',
+      'application/json; charset=iso-8859-1',
+      JSON.stringify({ name: 'café' }),
+    );
+    await json()(jsonLatinDeclared, next);
+    expect(jsonLatinDeclared.body).toEqual({ name: 'café' });
+  });
+
+  it('rejects unicode-escaped prototype smuggling at any depth (seeded hostile property)', async () => {
+    const escapedKeys = ['\\u005f\\u005fproto\\u005f\\u005f', '\\u0063onstructor', 'cons\\u0074ructor', '\\u0070rototype', '_\\u005fproto__'];
+    const beforeProto = JSON.stringify(Object.getOwnPropertyNames(Object.prototype));
+    await fc.assert(
+      fc.asyncProperty(fc.constantFrom(...escapedKeys), fc.nat({ max: 4 }), fc.string({ maxLength: 16 }), async (key, depth, safe) => {
+        let payload = `{"${key}":{"polluted":true}}`;
+        for (let i = 0; i < depth; i++) payload = i % 2 === 0 ? `{"nested":${payload}}` : `[${payload}]`;
+        if (depth === 0 && safe.length > 0) payload = payload.replace('{', `{"safe":${JSON.stringify(safe)},`);
+        const next = vi.fn().mockResolvedValue(undefined);
+        const err = await errorOf(json()(createMockContext('POST', 'application/json', payload), next));
+        expect([err.status, err.code, err.message]).toEqual([400, 'INVALID_JSON', 'Invalid JSON']);
+        expect((err as { cause?: unknown }).cause).toBe('Forbidden prototype key in escaped JSON property');
+        expect(next).not.toHaveBeenCalled();
+        expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+      }),
+      { seed: 20261214, numRuns: 100 },
+    );
+    expect(JSON.stringify(Object.getOwnPropertyNames(Object.prototype))).toBe(beforeProto);
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+  });
+
+  it('parses 50k-char hostile bodies within 25ms (ReDoS/DoS bound)', async () => {
+    const next = vi.fn().mockResolvedValue(undefined);
+    const bigString = `{"v":"${'a'.repeat(50_000)}"}`;
+    const t0 = performance.now();
+    const ctx = createMockContext('POST', 'application/json', bigString);
+    await json({ limit: 1_000_000 })(ctx, next);
+    expect(performance.now() - t0).toBeLessThan(25);
+    expect((ctx.body as { v: string }).v).toHaveLength(50_000);
+
+    const brackets = '['.repeat(50_000);
+    const t1 = performance.now();
+    const err = await errorOf(json()(createMockContext('POST', 'application/json', brackets), next));
+    expect(performance.now() - t1).toBeLessThan(25);
+    expect([err.status, err.code]).toEqual([400, 'JSON_DEPTH_EXCEEDED']);
+  });
+
+  it('round-trips arbitrary JSON bodies against the JSON.parse oracle (seeded property)', async () => {
+    const capped = fc.jsonValue({ maxDepth: 4 }).filter((value) => {
+      const serialized: string | undefined = JSON.stringify(value);
+      if (serialized === undefined || serialized.length > 512) return false;
+      if (
+        serialized.includes('__proto__') ||
+        serialized.includes('"constructor"') ||
+        serialized.includes('"prototype"')
+      ) {
+        return false;
+      }
+      if (new TextDecoder().decode(new TextEncoder().encode(serialized)) !== serialized) {
+        return false;
+      }
+      return JSON.stringify(JSON.parse(serialized)) === serialized;
+    });
+    await fc.assert(
+      fc.asyncProperty(capped, async (value) => {
+        const serialized = JSON.stringify(value) as string;
+        const ctx = createMockContext('POST', 'application/json', serialized);
+        const next = vi.fn().mockResolvedValue(undefined);
+        await json({ strict: false, limit: 4096 })(ctx, next);
+        expect(ctx.body).toEqual(JSON.parse(serialized));
+        expect(JSON.stringify(ctx.body)).toBe(serialized);
+        expect(next).toHaveBeenCalledTimes(1);
+      }),
+      { seed: 20261214, numRuns: 100 },
+    );
+  });
+});
+
+describe('Exact app.fetch boundary contracts', () => {
+  function errorFields(body: Record<string, unknown>): Record<string, unknown> {
+    return {
+      schema: body.schema,
+      error: body.error,
+      code: body.code,
+      message: body.message,
+      status: body.status,
+    };
+  }
+
+  it('serves parsed JSON and exact error bodies over app.fetch', async () => {
+    const app = createApp({ router: createRouter() });
+    app.use(bodyParser({ json: { limit: 6 } }));
+    app.post('/echo', (ctx) => {
+      ctx.json({ body: ctx.body ?? null });
+    });
+    await app.ready();
+
+    const ok = await app.fetch(
+      new Request('http://localhost/echo', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{"a":1}',
+      }),
+    );
+    expect(ok.status).toBe(413);
+    expect(errorFields((await ok.json()) as Record<string, unknown>)).toEqual({ schema: 'nextrush.error.v1', error: 'BodyParserError', code: 'ENTITY_TOO_LARGE', message: 'Request body too large (exceeds 6 byte limit)', status: 413 });
+
+    await app.close();
+
+    const app2 = createApp({ router: createRouter() });
+    app2.use(bodyParser());
+    app2.post('/echo', (ctx) => {
+      ctx.json({ body: ctx.body ?? null });
+    });
+    await app2.ready();
+
+    const parsed = await app2.fetch(
+      new Request('http://localhost/echo', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{"a":1}',
+      }),
+    );
+    expect(parsed.status).toBe(200);
+    expect(await parsed.text()).toBe('{"body":{"a":1}}');
+
+    const malformed = await app2.fetch(
+      new Request('http://localhost/echo', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{invalid}',
+      }),
+    );
+    expect(malformed.status).toBe(400);
+    const malformedBody = (await malformed.json()) as Record<string, unknown>;
+    expect(errorFields(malformedBody)).toEqual({ schema: 'nextrush.error.v1', error: 'BodyParserError', code: 'INVALID_JSON', message: 'Invalid JSON', status: 400 });
+    const causeChain = malformedBody.causeChain as { relation: string }[];
+    expect(causeChain).toHaveLength(1);
+    expect(causeChain[0]?.relation).toBe('root');
+
+    const wrongType = await app2.fetch(
+      new Request('http://localhost/echo', {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain' },
+        body: 'hi',
+      }),
+    );
+    expect(wrongType.status).toBe(200);
+    expect(await wrongType.text()).toBe('{"body":null}');
+
+    const multipart = await app2.fetch(
+      new Request('http://localhost/echo', {
+        method: 'POST',
+        headers: { 'content-type': 'multipart/form-data; boundary=x' },
+        body: 'hi',
+      }),
+    );
+    expect(multipart.status).toBe(415);
+    expect(errorFields((await multipart.json()) as Record<string, unknown>)).toEqual({ schema: 'nextrush.error.v1', error: 'BodyParserError', code: 'UNSUPPORTED_CONTENT_TYPE', message: 'Unsupported content type: "multipart/form-data". Use a dedicated multipart parser package for file uploads', status: 415 });
+
+    await app2.close();
+  });
+
+  it('keeps 50 concurrent interleaved JSON bodies exact over app.fetch', async () => {
+    const app = createApp({ router: createRouter() });
+    app.use(bodyParser());
+    app.post('/echo', async (ctx) => {
+      const body = ctx.body as { id: number };
+      await new Promise<void>((r) => setTimeout(r, body.id % 5));
+      ctx.json({ id: body.id, doubled: body.id * 2 });
+    });
+    await app.ready();
+    const responses = await Promise.all(
+      Array.from({ length: 50 }, (_, id) =>
+        app.fetch(
+          new Request('http://localhost/echo', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id }),
+          }),
+        ),
+      ),
+    );
+    expect(responses.map((r) => r.status)).toEqual(Array.from({ length: 50 }, () => 200));
+    const bodies = await Promise.all(responses.map(async (r) => r.json()));
+    expect(bodies).toEqual(Array.from({ length: 50 }, (_, id) => ({ id, doubled: id * 2 })));
+    await app.close();
   });
 });

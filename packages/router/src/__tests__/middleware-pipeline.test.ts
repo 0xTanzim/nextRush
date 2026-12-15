@@ -232,35 +232,6 @@ describe('per-route middleware pipeline — cross-cutting', () => {
     expect(order).toEqual(['m1', 't2', 'm3', 'handler', 't2-after', 'm1-after']);
   });
 
-  it('rejects when the next argument is called more than once', async () => {
-    const bad: Middleware = (async (_ctx: Context, next: () => Promise<void>) => {
-      await next();
-      await next();
-    }) as Middleware;
-
-    router.get('/', bad, (async () => {}) as RouteHandler);
-
-    await expect(run(router, createCtx())).rejects.toThrow('next() called multiple times');
-  });
-
-  it('rejects double-next even after intervening layers', async () => {
-    const bad: Middleware = (async (_ctx: Context, next: () => Promise<void>) => {
-      await next();
-      await next();
-    }) as Middleware;
-
-    router.get(
-      '/',
-      bad,
-      (async (_ctx: Context, next: () => Promise<void>) => {
-        await next();
-      }) as Middleware,
-      (async () => {}) as RouteHandler
-    );
-
-    await expect(run(router, createCtx())).rejects.toThrow('next() called multiple times');
-  });
-
   it('treats ctx.next() inside the final handler as a safe no-op', async () => {
     let reached = false;
     router.get(

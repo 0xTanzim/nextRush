@@ -36,8 +36,9 @@ export { AppModule, getModuleMetadata as gm };
     const fixture = (await import(entry)) as { AppModule: object; gm: (target: object) => unknown };
     const resolved = await importFromEntry<ClassModule>(entry, '@nextrush/class');
 
-    expect(fixture.gm(fixture.AppModule)).toBeTruthy();
-    expect(resolved.getModuleMetadata(fixture.AppModule)).toBeTruthy();
+    expect(fixture.gm(fixture.AppModule)).toEqual({ providers: [] });
+    expect(resolved.getModuleMetadata(fixture.AppModule)).toEqual({ providers: [] });
+    expect(resolved.getModuleMetadata).toBe(fixture.gm);
   });
 
   it('resolves a package from the entry location instead of from the dev package', async () => {

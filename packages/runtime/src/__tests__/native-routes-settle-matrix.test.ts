@@ -1,0 +1,432 @@
+import {
+  RESOLVED_PROMISE,
+  StageKind,
+  type CompiledApp,
+  type CompiledRouteIR,
+  type Context,
+} from '@nextrush/types';
+import { describe, expect, it, vi } from 'vitest';
+import { buildNativeRouteTable } from '../native-routes';
+import { WebContextBase, type WebStreamRunnersOrLoader } from '../web-context-base';
+
+class MatrixTestContext extends WebContextBase {
+  constructor(request: Request) {
+    super(request, '', 'bun', (() => Promise.resolve({} as never)) as WebStreamRunnersOrLoader);
+  }
+}
+
+function makeMatrixRoute(overrides: Partial<CompiledRouteIR> = {}): CompiledRouteIR {
+  const handler = (ctx: Context) => {
+    ctx.json({ direct: true });
+    return RESOLVED_PROMISE;
+  };
+  return {
+    id: 2,
+    method: 'GET',
+    pattern: '/items',
+    staticSegments: ['items'],
+    params: [],
+    isWildcard: false,
+    allowHeader: 'GET, HEAD',
+    caps: 0,
+    executionTier: 'route-first-lean',
+    stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: handler as never }],
+    handler: handler as never,
+    autoHead: false,
+    ...overrides,
+  };
+}
+
+describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise settleNativeAsync matrix', () => {
+  it('resolves compiled.slotsById[route.id].exec at boot without per-request matchRouteId or double mount strip', async () => {
+    const observedPaths: string[] = [];
+    const route = makeMatrixRoute({
+      id: 4,
+      pattern: '/api/hello',
+      mountPrefix: '/api',
+    });
+
+    const slotExec = vi.fn((ctx: Context) => {
+      observedPaths.push(ctx.path);
+      const outer = ctx.path;
+      (ctx as { path: string }).path = outer.slice('/api'.length) || '/';
+      ctx.json({ inside: ctx.path, outer });
+      (ctx as { path: string }).path = outer;
+      return RESOLVED_PROMISE;
+    });
+
+    const matchRouteIdSpy = vi.fn(() => 4);
+    const executeRouteSpy = vi.fn(() => RESOLVED_PROMISE);
+
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [route],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        modelHash: 'slot-matrix',
+      },
+      matcher: {
+        matchRouteId: matchRouteIdSpy,
+        match: vi.fn(() => null),
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      },
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      slotsById: [undefined, undefined, undefined, undefined, { route, exec: slotExec }],
+      execute: async () => undefined,
+      executeRoute: executeRouteSpy,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+
+    const table = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      onError: async (err) => new Response(String(err), { status: 500 }),
+    });
+
+    const handler = table?.['/api/hello']?.['GET'];
+    expect(handler).toBeDefined();
+
+    const res = handler!(new Request('http://localhost/api/hello')) as Response;
+    expect(res).toBeInstanceOf(Response);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ inside: '/hello', outer: '/api/hello' });
+    expect(observedPaths).toEqual(['/api/hello']);
+    expect(slotExec).toHaveBeenCalledTimes(1);
+    expect(executeRouteSpy).not.toHaveBeenCalled();
+    expect(matchRouteIdSpy).not.toHaveBeenCalled();
+  });
+
+  it('settles plain-object and Promise-returned objects once without double-settlement on fallback single-stage path', async () => {
+    let syncReturnCalls = 0;
+    const syncPlainRoute = makeMatrixRoute({
+      id: 2,
+      pattern: '/plain-sync',
+      handler: (() => {
+        syncReturnCalls++;
+        return { kind: 'plain-sync', n: syncReturnCalls };
+      }) as never,
+    });
+
+    const asyncPlainRoute = makeMatrixRoute({
+      id: 3,
+      pattern: '/plain-async',
+      handler: (async () => ({ kind: 'plain-async' })) as never,
+    });
+
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [syncPlainRoute, asyncPlainRoute],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        modelHash: 'plain-matrix',
+      },
+      matcher: null,
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+
+    const jsonSpies: number[] = [];
+    const table = buildNativeRouteTable(compiled, {
+      makeContext: (req) => {
+        const ctx = new MatrixTestContext(req);
+        const origJson = ctx.json.bind(ctx);
+        ctx.json = ((data: unknown, status?: number) => {
+          jsonSpies.push(1);
+          return origJson(data, status);
+        }) as typeof ctx.json;
+        return ctx;
+      },
+      onError: async (err) => new Response(String(err), { status: 500 }),
+    });
+
+    const syncRes = table?.['/plain-sync']?.['GET']?.(
+      new Request('http://localhost/plain-sync')
+    ) as Response;
+    expect(syncRes).toBeInstanceOf(Response);
+    expect(await syncRes.json()).toEqual({ kind: 'plain-sync', n: 1 });
+    expect(jsonSpies).toHaveLength(1);
+
+    const asyncRes = await (table?.['/plain-async']?.['GET']?.(
+      new Request('http://localhost/plain-async')
+    ) as Promise<Response>);
+    expect(asyncRes).toBeInstanceOf(Response);
+    expect(await asyncRes.json()).toEqual({ kind: 'plain-async' });
+    expect(jsonSpies).toHaveLength(2);
+  });
+
+  it('handles async resolve, async throw, timeout 504 with abort + late rejection zero unhandledRejection, and pre-timeout commit survival', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+
+    try {
+      const okRoute = makeMatrixRoute({ id: 2, pattern: '/async-ok' });
+      const errRoute = makeMatrixRoute({ id: 3, pattern: '/async-err' });
+      const timeoutRoute = makeMatrixRoute({ id: 4, pattern: '/timeout-late-reject' });
+      const commitBeforeTimeoutRoute = makeMatrixRoute({ id: 5, pattern: '/commit-then-hang' });
+
+      const slotById: Record<number, (ctx: Context) => Promise<void>> = {
+        2: async (ctx) => {
+          await new Promise((r) => setTimeout(r, 5));
+          ctx.json({ ok: true });
+        },
+        3: async () => {
+          await new Promise((r) => setTimeout(r, 5));
+          throw new Error('async-boom');
+        },
+        4: async () => {
+          await new Promise((r) => setTimeout(r, 45));
+          throw new Error('late-after-timeout');
+        },
+        5: async (ctx) => {
+          await new Promise((r) => setTimeout(r, 5));
+          ctx.json({ saved: true });
+          await new Promise((r) => setTimeout(r, 45));
+        },
+      };
+
+      const routes = [okRoute, errRoute, timeoutRoute, commitBeforeTimeoutRoute];
+      const compiled: CompiledApp = {
+        ir: {
+          routes,
+          fallbackStages: [],
+          hasTelemetry: false,
+          isProduction: true,
+          strict: false,
+          caseSensitive: false,
+          modelHash: 'async-matrix',
+        },
+        matcher: null,
+        syncDispatchSafe: true,
+        hasGlobalFallback: false,
+        hasTelemetry: false,
+        slotsById: [
+          undefined,
+          undefined,
+          { route: okRoute, exec: slotById[2]! },
+          { route: errRoute, exec: slotById[3]! },
+          { route: timeoutRoute, exec: slotById[4]! },
+          { route: commitBeforeTimeoutRoute, exec: slotById[5]! },
+        ],
+        execute: async () => undefined,
+        executeRoute: async () => undefined,
+        executeFallback: async () => undefined,
+        handleError: async () => undefined,
+      };
+
+      let timeoutCtxRef: Context | undefined;
+      let onErrorCalls = 0;
+      const table = buildNativeRouteTable(compiled, {
+        timeout: 20,
+        makeContext: (req) => {
+          const ctx = new MatrixTestContext(req);
+          if (req.url.endsWith('/timeout-late-reject')) timeoutCtxRef = ctx;
+          return ctx;
+        },
+        onError: async (err) => {
+          onErrorCalls++;
+          return new Response(
+            JSON.stringify({ message: err instanceof Error ? err.message : String(err) }),
+            { status: 500, headers: { 'content-type': 'application/json' } }
+          );
+        },
+      });
+
+      const okRes = await table!['/async-ok']!['GET']!(new Request('http://localhost/async-ok'));
+      expect(okRes.status).toBe(200);
+      expect(await okRes.json()).toEqual({ ok: true });
+
+      const errRes = await table!['/async-err']!['GET']!(new Request('http://localhost/async-err'));
+      expect(errRes.status).toBe(500);
+      expect(await errRes.json()).toEqual({ message: 'async-boom' });
+      expect(onErrorCalls).toBe(1);
+
+      const timeoutRes = await table!['/timeout-late-reject']!['GET']!(
+        new Request('http://localhost/timeout-late-reject')
+      );
+      expect(timeoutRes.status).toBe(504);
+      expect(timeoutCtxRef?.signal.aborted).toBe(true);
+
+      const committedRes = await table!['/commit-then-hang']!['GET']!(
+        new Request('http://localhost/commit-then-hang')
+      );
+      expect(committedRes.status).toBe(200);
+      expect(await committedRes.json()).toEqual({ saved: true });
+
+      await new Promise((r) => setTimeout(r, 70));
+      expect(onErrorCalls).toBe(1);
+      expect(unhandled).toHaveLength(0);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('delegates single-dot (/./, trailing /.) and unsafe path characters on param native routes to fallbackFetch', async () => {
+    const paramRoute = makeMatrixRoute({
+      id: 2,
+      pattern: '/users/:id',
+      params: [{ name: 'id', index: 2 }],
+      staticSegments: ['users', null],
+      handler: (ctx) => ctx.json({ id: ctx.params.id }),
+    });
+    const dotfileStatic = makeMatrixRoute({
+      id: 3,
+      pattern: '/.well-known/health',
+      staticSegments: ['.well-known', 'health'],
+      handler: (ctx) => ctx.json({ ok: true }),
+    });
+
+    const fallbackSeen: string[] = [];
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [paramRoute, dotfileStatic],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        modelHash: 'dot-native-check',
+      },
+      matcher: null,
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+
+    const table = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      onError: async (err) => new Response(String(err), { status: 500 }),
+      fallbackFetch: (req) => {
+        fallbackSeen.push(req.url);
+        return new Response('fallback-400', { status: 400 });
+      },
+    });
+
+    const paramHandler = table!['/users/:id']!['GET']!;
+    for (const url of [
+      'http://localhost/users/.',
+      'http://localhost/users/.?a=1',
+      'http://localhost/users/./x',
+      'http://localhost/users/..',
+      'http://localhost/users/%2e',
+      'http://localhost/users\\x',
+      'http://localhost/users/\0x',
+    ]) {
+      const res = await paramHandler({
+        url,
+        method: 'GET',
+        headers: new Headers(),
+      } as unknown as Request);
+      expect(res.status).toBe(400);
+    }
+    expect(fallbackSeen).toHaveLength(7);
+
+    const safeRes = await table!['/.well-known/health']!['GET']!(
+      new Request('http://localhost/.well-known/health')
+    );
+    expect(safeRes.status).toBe(200);
+    expect(await safeRes.json()).toEqual({ ok: true });
+    expect(fallbackSeen).toHaveLength(7);
+  });
+
+  it('routes response construction errors to onError, rejects on invalid timed-out committed status, and enforces timeout while onError hangs', async () => {
+    const invalidFinishRoute = makeMatrixRoute({
+      id: 2,
+      pattern: '/invalid-finish',
+      handler: async (ctx) => {
+        await Promise.resolve();
+        ctx.status = 101;
+      },
+    });
+    const invalidCommittedTimeoutRoute = makeMatrixRoute({
+      id: 3,
+      pattern: '/invalid-committed-timeout',
+      handler: async (ctx) => {
+        ctx.status = 101;
+        ctx.json({ ok: true });
+        await new Promise<void>(() => undefined);
+      },
+    });
+    const hangingErrorRoute = makeMatrixRoute({
+      id: 4,
+      pattern: '/hanging-error',
+      handler: async () => {
+        await Promise.resolve();
+        throw new Error('trigger-hanging-error-handler');
+      },
+    });
+
+    const onErrorCalls: string[] = [];
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [invalidFinishRoute, invalidCommittedTimeoutRoute, hangingErrorRoute],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        modelHash: 'native-settle-edges',
+      },
+      matcher: null,
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+
+    let finishOnError = false;
+    const tableErr = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      timeout: 20,
+      onError: async (err, ctx) => {
+        onErrorCalls.push(err instanceof Error ? err.message : String(err));
+        if (ctx.path === '/hanging-error') {
+          await new Promise<void>(() => undefined);
+        }
+        finishOnError = true;
+        return new Response('recovered-from-build-error', { status: 500 });
+      },
+    });
+
+    const finishRes = await tableErr!['/invalid-finish']!['GET']!(
+      new Request('http://localhost/invalid-finish')
+    );
+    expect(finishRes.status).toBe(500);
+    expect(await finishRes.text()).toBe('recovered-from-build-error');
+    expect(finishOnError).toBe(true);
+    expect(onErrorCalls.length).toBeGreaterThanOrEqual(1);
+
+    await expect(
+      tableErr!['/invalid-committed-timeout']!['GET']!(
+        new Request('http://localhost/invalid-committed-timeout')
+      )
+    ).rejects.toThrow();
+
+    const hangRes = await tableErr!['/hanging-error']!['GET']!(
+      new Request('http://localhost/hanging-error')
+    );
+    expect(hangRes.status).toBe(504);
+  });
+});

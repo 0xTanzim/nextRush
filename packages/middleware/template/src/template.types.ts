@@ -16,11 +16,6 @@ export type HelperFn = (
 
 export type ValueHelper = (value: unknown, ...args: unknown[]) => unknown;
 
-export type BlockHelper = (
-  context: unknown,
-  options: HelperContext
-) => string | Promise<string>;
-
 interface BaseNode {
   type: string;
   start: number;

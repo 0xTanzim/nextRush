@@ -1,7 +1,7 @@
 import type { LatencyPercentiles, LatencyQuality } from '@nextrush/types';
 
-export const P50_MIN_OBSERVATIONS = 50;
-export const P75_MIN_OBSERVATIONS = 100;
+const P50_MIN_OBSERVATIONS = 50;
+const P75_MIN_OBSERVATIONS = 100;
 export const P95_MIN_OBSERVATIONS = 500;
 export const P99_MIN_OBSERVATIONS = 1_000;
 
@@ -238,7 +238,7 @@ export function studentTCriticalTwoTailed(df: number, alpha = 0.05): number {
   return (lo + hi) / 2;
 }
 
-export interface WelchTestResult {
+interface WelchTestResult {
   readonly meanA: number;
   readonly meanB: number;
   readonly deltaPct: number;

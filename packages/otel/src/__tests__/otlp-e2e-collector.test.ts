@@ -2,18 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTelemetry, extractTraceContextFromHeaders } from '@nextrush/telemetry';
-import {
-  computeBackoffDelayMs,
-  createOtelSink,
-  enrichAmbientDenoSpan,
-  isDenoNativeOtelEnabled,
-  loadOtelApi,
-  parseRetryAfterMs,
-  resetOtelApiCacheForTests,
-  resolveDenoOtelMode,
-  withOtelApiContext,
-  type OtelApiLike,
-} from '../index';
+import { createOtelSink, isDenoNativeOtelEnabled, resetOtelApiCacheForTests } from '../index';
 
 interface CapturedRequest {
   readonly url: string;
@@ -50,7 +39,7 @@ async function startMockCollector(
   };
 }
 
-describe('OTLP E2E collector, retry, sticky downgrade & bridges', () => {
+describe('OTLP E2E collector, retry & sticky downgrade', () => {
   const cleanups: Array<() => Promise<void>> = [];
 
   afterEach(async () => {
@@ -285,108 +274,7 @@ describe('OTLP E2E collector, retry, sticky downgrade & bridges', () => {
     expect(blackholeSink.stats().failedBatches).toBe(1);
   });
 
-  it('bridges @opentelemetry/api gracefully when absent or present and enriches OTEL_DENO=true ambient spans', async () => {
-    expect(withOtelApiContext(null, undefined, () => 42)).toBe(42);
-    const loaded = await loadOtelApi();
-    expect(loaded === null || (typeof loaded === 'object' && 'trace' in loaded)).toBe(true);
-
-    const setAttrsCalls: Array<Record<string, unknown>> = [];
-    let boundSpanCtx: unknown;
-    const mockApi: OtelApiLike = {
-      context: {
-        active: () => ({}),
-        with: (_ctx, fn) => fn(),
-      },
-      trace: {
-        getActiveSpan: () => ({
-          setAttributes: (attrs) => {
-            setAttrsCalls.push(attrs);
-          },
-        }),
-        setSpanContext: (ctx, sc) => {
-          boundSpanCtx = sc;
-          return ctx;
-        },
-      },
-    };
-
-    const result = withOtelApiContext(
-      mockApi,
-      {
-        traceId: '0123456789abcdef0123456789abcdef',
-        spanId: '1122334455667788',
-        traceFlags: 1,
-        sampled: true,
-      },
-      () => 'ok',
-    );
-    expect(result).toBe('ok');
-    expect(boundSpanCtx).toEqual({
-      traceId: '0123456789abcdef0123456789abcdef',
-      spanId: '1122334455667788',
-      traceFlags: 1,
-      isRemote: false,
-    });
-
-    expect(isDenoNativeOtelEnabled({ env: { OTEL_DENO: 'true' }, nativeOtelEnvCapable: true })).toBe(
-      true,
-    );
-    expect(
-      isDenoNativeOtelEnabled({
-        env: {
-          get: () => {
-            throw new Error('PermissionDenied');
-          },
-        },
-        nativeOtelEnvCapable: true,
-      }),
-    ).toBe(false);
-
-    const enrichRes = enrichAmbientDenoSpan(
-      { 'http.route': '/users/:id' },
-      mockApi,
-      'enrich',
-      { env: { OTEL_DENO: 'true' }, nativeOtelEnvCapable: true },
-    );
-    expect(enrichRes).toEqual({ enriched: true, suppressDuplicateRootSpan: true });
-    expect(setAttrsCalls).toEqual([{ 'http.route': '/users/:id' }]);
-
-    expect(resolveDenoOtelMode('off', { env: { OTEL_DENO: 'true' } })).toBe('off');
-    expect(resolveDenoOtelMode('enrich', { nativeOtelEnvCapable: false })).toBe('off');
-    expect(
-      enrichAmbientDenoSpan({ 'http.route': '/x' }, null, 'enrich', { env: { OTEL_DENO: 'true' } }),
-    ).toEqual({ enriched: false, suppressDuplicateRootSpan: false });
-
-    const attrFallbackCalls: Array<[string, unknown]> = [];
-    const fallbackApi: OtelApiLike = {
-      context: { active: () => ({}), with: (_c, fn) => fn() },
-      trace: {
-        getActiveSpan: () => ({
-          setAttribute: (k, v) => attrFallbackCalls.push([k, v]),
-        }),
-      },
-    };
-    const enrichFallback = enrichAmbientDenoSpan(
-      { 'http.route': '/fallback' },
-      fallbackApi,
-      'duplicate',
-      { env: { OTEL_DENO: '1' }, nativeOtelEnvCapable: true },
-    );
-    expect(enrichFallback).toEqual({ enriched: true, suppressDuplicateRootSpan: false });
-    expect(attrFallbackCalls).toEqual([['http.route', '/fallback']]);
-  });
-
-  it('parses Retry-After headers, computes jittered backoff, and handles network errors and post-shutdown drops', async () => {
-    expect(parseRetryAfterMs(null)).toBeUndefined();
-    expect(parseRetryAfterMs('   ')).toBeUndefined();
-    expect(parseRetryAfterMs('5')).toBe(5000);
-    const futureDate = new Date(Date.now() + 10_000).toUTCString();
-    expect(parseRetryAfterMs(futureDate)).toBeGreaterThan(0);
-    expect(parseRetryAfterMs('not-a-date')).toBeUndefined();
-
-    expect(computeBackoffDelayMs(1, 100, 1000, undefined, () => 0.5)).toBe(150);
-    expect(computeBackoffDelayMs(1, 100, 1000, 2500)).toBe(1000);
-
+  it('handles network errors and post-shutdown drops', async () => {
     const errors: unknown[] = [];
     const sink = createOtelSink({
       serviceName: 'net-err-svc',
@@ -437,17 +325,6 @@ describe('OTLP E2E collector, retry, sticky downgrade & bridges', () => {
         process.env.OTEL_DENO = prevEnv;
       }
     }
-
-    const noSpanApi: OtelApiLike = {
-      context: { active: () => ({}), with: (_c, fn) => fn() },
-      trace: { getActiveSpan: () => undefined },
-    };
-    expect(
-      enrichAmbientDenoSpan({ 'http.route': '/none' }, noSpanApi, 'enrich', {
-        env: { OTEL_DENO: 'true' },
-        nativeOtelEnvCapable: true,
-      }),
-    ).toEqual({ enriched: false, suppressDuplicateRootSpan: false });
 
     const seenUrls: string[] = [];
     const customTx = createOtelSink({

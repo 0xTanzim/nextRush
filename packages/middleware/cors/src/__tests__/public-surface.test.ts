@@ -40,14 +40,26 @@ describe('Public API surface (runtime exports)', () => {
     ].sort();
 
     expect(actualExports).toEqual(expectedRuntime);
-    expect(corsApi.default).toBeDefined();
-    expect(typeof CORS_HEADERS).toBe('object');
-    expect(typeof DEFAULT_MAX_AGE).toBe('number');
-    expect(typeof DEFAULT_METHODS).toBe('string');
-    expect(typeof DEFAULT_OPTIONS_SUCCESS_STATUS).toBe('number');
-    expect(typeof ORIGIN_HEADER).toBe('string');
-    expect(Array.isArray(PREFLIGHT_INDICATORS) || typeof PREFLIGHT_INDICATORS === 'object').toBe(true);
-    expect(typeof VARY_HEADER).toBe('string');
+    expect(corsApi.default).toBe(corsApi.cors);
+    expect(CORS_HEADERS).toEqual({
+      allowOrigin: 'Access-Control-Allow-Origin',
+      allowMethods: 'Access-Control-Allow-Methods',
+      allowHeaders: 'Access-Control-Allow-Headers',
+      allowCredentials: 'Access-Control-Allow-Credentials',
+      exposeHeaders: 'Access-Control-Expose-Headers',
+      maxAge: 'Access-Control-Max-Age',
+      allowPrivateNetwork: 'Access-Control-Allow-Private-Network',
+    });
+    expect(DEFAULT_MAX_AGE).toBe(86400);
+    expect(DEFAULT_METHODS).toBe('GET,HEAD,PUT,PATCH,POST,DELETE,QUERY');
+    expect(DEFAULT_OPTIONS_SUCCESS_STATUS).toBe(204);
+    expect(ORIGIN_HEADER).toBe('Origin');
+    expect(PREFLIGHT_INDICATORS).toEqual({
+      method: 'access-control-request-method',
+      headers: 'access-control-request-headers',
+      privateNetwork: 'access-control-request-private-network',
+    });
+    expect(VARY_HEADER).toBe('Vary');
   });
 });
 

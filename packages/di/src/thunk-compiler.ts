@@ -139,7 +139,7 @@ export class ScopedContainerView implements Container {
   }
 }
 
-export function getOrCreateScopedView(
+function getOrCreateScopedView(
   base: Container,
   compiledSingletons: ReadonlyMap<Token, unknown>,
   rawResolvers: ReadonlyMap<Token, RawResolverFn>,
@@ -153,7 +153,7 @@ export function getOrCreateScopedView(
   return view;
 }
 
-export function createDelayedProxy(
+function createDelayedProxy(
   resolveTarget: () => object,
   slotsToCheck?: unknown[],
 ): object {

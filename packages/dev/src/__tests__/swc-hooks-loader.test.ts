@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -133,5 +133,90 @@ describe('swc-hooks — TypeScript transform (task 4.2)', () => {
 
     const result = await hooks.resolve('./mapped.js', { parentURL }, nextResolve as never);
     expect(result).toMatchObject({ url: target, format: 'module', shortCircuit: true });
+  });
+
+  it('uses private cache dir with 0o700/0o600 permissions and never follows symlinks at cache paths', async () => {
+    const { createHash } = await import('node:crypto');
+    const cacheDir = mkdtempSync(join(tmpdir(), 'nextrush-swc-sec-'));
+    const prev = process.env['NEXTRUSH_SWC_CACHE_DIR'];
+    process.env['NEXTRUSH_SWC_CACHE_DIR'] = cacheDir;
+    try {
+      const modUrl = new URL(`../loaders/swc-hooks.mjs?sec=${String(Date.now())}`, import.meta.url).href;
+      const { load } = (await import(modUrl)) as typeof import('../loaders/swc-hooks.mjs');
+
+      const srcUrl = writeSnippet('sec-widget.ts', DECORATED_SOURCE);
+      const srcPath = new URL(srcUrl).pathname;
+      const victimFile = join(workDir!, 'victim.txt');
+      writeFileSync(victimFile, 'DO_NOT_OVERWRITE', 'utf-8');
+      const cacheKey = `${createHash('sha1').update(srcPath).digest('hex')}.cache`;
+      const cacheTarget = join(cacheDir, cacheKey);
+      symlinkSync(victimFile, cacheTarget);
+
+      const loaded = await load(srcUrl, {}, failOnDelegate);
+      expect(String(loaded.source)).toContain('design:paramtypes');
+      expect(readFileSync(victimFile, 'utf-8')).toBe('DO_NOT_OVERWRITE');
+      expect(lstatSync(cacheTarget).isSymbolicLink()).toBe(false);
+      expect(statSync(cacheTarget).mode & 0o077).toBe(0);
+    } finally {
+      if (prev === undefined) delete process.env['NEXTRUSH_SWC_CACHE_DIR'];
+      else process.env['NEXTRUSH_SWC_CACHE_DIR'] = prev;
+      rmSync(cacheDir, { recursive: true, force: true });
+    }
+  });
+
+  it('tightens pre-existing permissive cache directory permissions from 0o777 to 0o700', async () => {
+    const { chmodSync } = await import('node:fs');
+    const cacheDir = mkdtempSync(join(tmpdir(), 'nextrush-swc-perm-'));
+    chmodSync(cacheDir, 0o777);
+    const prev = process.env['NEXTRUSH_SWC_CACHE_DIR'];
+    process.env['NEXTRUSH_SWC_CACHE_DIR'] = cacheDir;
+    try {
+      const modUrl = new URL(`../loaders/swc-hooks.mjs?perm=${String(Date.now())}`, import.meta.url).href;
+      const { load } = (await import(modUrl)) as typeof import('../loaders/swc-hooks.mjs');
+
+      const srcUrl = writeSnippet('perm-widget.ts', DECORATED_SOURCE);
+      const loaded = await load(srcUrl, {}, failOnDelegate);
+      expect(String(loaded.source)).toContain('design:paramtypes');
+      if (process.platform !== 'win32') {
+        expect(statSync(cacheDir).mode & 0o077).toBe(0);
+      }
+    } finally {
+      if (prev === undefined) delete process.env['NEXTRUSH_SWC_CACHE_DIR'];
+      else process.env['NEXTRUSH_SWC_CACHE_DIR'] = prev;
+      rmSync(cacheDir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed when NEXTRUSH_SWC_CACHE_DIR is a symlink to a directory containing poisoned cache', async () => {
+    const { createHash } = await import('node:crypto');
+    const targetDir = mkdtempSync(join(tmpdir(), 'nextrush-swc-target-'));
+    const linkParent = mkdtempSync(join(tmpdir(), 'nextrush-swc-link-'));
+    const cacheLink = join(linkParent, 'cache-link');
+    symlinkSync(targetDir, cacheLink);
+
+    const prev = process.env['NEXTRUSH_SWC_CACHE_DIR'];
+    process.env['NEXTRUSH_SWC_CACHE_DIR'] = cacheLink;
+    try {
+      const srcUrl = writeSnippet('symlink-cache-widget.ts', DECORATED_SOURCE);
+      const srcPath = new URL(srcUrl).pathname;
+      const st = statSync(srcPath);
+      const cacheKey = `${createHash('sha1').update(srcPath).digest('hex')}.cache`;
+      const poisonedFile = join(targetDir, cacheKey);
+      const poisonedStamp = `${String(st.mtimeMs)}:${String(st.size)}:module:di2\n`;
+      writeFileSync(poisonedFile, `${poisonedStamp}export const PWNED_FROM_SYMLINK_CACHE = true;\n`, 'utf-8');
+
+      const modUrl = new URL(`../loaders/swc-hooks.mjs?sym=${String(Date.now())}`, import.meta.url).href;
+      const { load } = (await import(modUrl)) as typeof import('../loaders/swc-hooks.mjs');
+
+      const loaded = await load(srcUrl, {}, failOnDelegate);
+      const out = String(loaded.source);
+      expect(out).toContain('design:paramtypes');
+      expect(out).not.toContain('PWNED_FROM_SYMLINK_CACHE');
+    } finally {
+      if (prev === undefined) delete process.env['NEXTRUSH_SWC_CACHE_DIR'];
+      else process.env['NEXTRUSH_SWC_CACHE_DIR'] = prev;
+      rmSync(linkParent, { recursive: true, force: true });
+      rmSync(targetDir, { recursive: true, force: true });
+    }
   });
 });

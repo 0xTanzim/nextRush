@@ -9,6 +9,7 @@ This file is the project-wide entry point for coding agents. It defines stable c
 <principles>
 ## 1. Engineering principles
 
+- **"Delete half the codebase without breaking anything."** Subtract before adding: remove dead code, duplicate paths, redundant fallbacks, and speculative abstractions while keeping every contract and invariant green.
 - **Developer experience is the product.** One obvious, copy-paste-runnable golden path per feature. Convention over configuration when the framework can reliably infer the choice. Discoverable, consistent, easy to learn.
 - **The framework owns complexity.** Solve complexity once inside the framework rather than pushing it onto every application, provided the internal design stays understandable.
 - **Errors teach without leaking.** Explain what happened, why, and how to fix it. Development errors are clear; production errors protect secrets and stability.
@@ -48,7 +49,11 @@ Rules:
 
 Git: commit coherent, verified logical groups (code + tests + docs together; separate unrelated fixes, behavior changes, and dependency changes). Stage explicit paths or `git add -p`; never `git add -A`. Review `git status` and `git diff --staged` first. Commit each verified optimization iteration separately with measured deltas in the message. Explicit permission is required to push, force-push, rebase shared history, amend published commits, or rewrite history. Never use destructive cleanup (`reset --hard`, `clean -fd`, mass deletion, stash) to make the tree look clean.
 
-Hooks: `.husky/pre-push` runs `scripts/prepush-gate.sh` (streams output; failure step is visible). Tiers: `NEXTRUSH_GATE_TIER=fast git push` runs verify + package exports only — use for intermediate pushes on long branches, full tier before merging. Docs/changeset-only pushes skip the heavy gate by design. Locally the gate tree is capped to half the cores (`taskset` + `nice` in the hook; turbo's 50% task concurrency alone does not bound inner worker pools) — override with `NEXTRUSH_GATE_CORES=<n|0>`; GitHub Actions always runs uncapped.
+**Local-First & No Premature Push (Mandatory):**
+- **Complete 99% of debugging, deep security/CodeQL self-auditing, independent local Red Team verification, and full tests locally** until zero known issues remain—never push half-verified code upstream to let remote CI or review bots find your bugs.
+- **Zero upstream actions without explicit approval:** Do NOT run `git push` or push intermediate branches solely for remote checks; only push when the local tree is completely clean, verified green, and explicitly approved by the user.
+
+Hooks: `.husky/pre-push` runs `scripts/prepush-gate.sh` (streams output; failure step is visible). Tiers: `NEXTRUSH_GATE_TIER=fast git push` runs verify + package exports only — full tier is required before merging (explicit push permission still applies). Docs/changeset-only pushes skip the heavy gate by design. Locally the gate tree is capped to half the cores (`taskset` + `nice` in the hook; turbo's 50% task concurrency alone does not bound inner worker pools) — override with `NEXTRUSH_GATE_CORES=<n|0>`; GitHub Actions always runs uncapped.
 </repo_workflow>
 
 <architecture_boundaries>
@@ -100,9 +105,13 @@ Inspect existing harnesses/baselines/budgets before creating tooling. Record run
 
 Run the narrowest useful checks first, then broaden by impact. Report exact commands and actual outcomes; if a check cannot run, say why and what remains unverified.
 
-- **Red → Green → Refactor → Attack.** For bug fixes and behavior changes, write the failing test first and observe it fail for the exact defect. Never weaken, skip, or relax a test to get green; fix the implementation unless the expectation is independently proven wrong.
+- **Hardcore Test-First (`RED -> GREEN -> Refactor -> Attack`, Zero Exceptions):** Never write implementation code or a bugfix before writing the failing test and **observing it fail in tool output** for the exact missing invariant or defect. Writing tests *after* editing implementation to make them pass is cheating (`confirmation bias`) and is strictly forbidden.
+- **Find all implicit invariants and variants — formally prove them or find counterexamples.** Surface every hidden assumption and input/option combination (implicit variants/invariants), then either prove it holds over the full domain against an independent spec oracle or use seeded property fuzzing and adversarial cases to force out a counterexample and lock it in permanently.
+- **No Happy-Path-Only or Confirmation Tests:** Never stop at tests tailored to the lines just written. Every fix and feature test MUST include adversarial non-happy-path edge cases: router option combinations (`caseSensitive`, `strict`, `decode`), parameter constraints (`:id<int>`, `<uuid>`, etc.), plain-text vs malicious inputs (e.g., `5 > 3` alongside XSS), OS permission bits (`mode & 0o022`), and Windows/POSIX portability. Never weaken, skip, or relax a failing test to go green.
+- **Test-Code Synchronization (Reconcile, Never Append-Only):** A code change is not complete until its impact on existing tests in the touched scope has been reconciled — update changed contracts, consolidate duplicates, delete obsolete pre-refactor tests, and preserve valid regression coverage rather than stacking new tests on top of stale ones.
 - **Every fixed bug becomes a property test** (fast-check, `catalog:testing`): seeded generators over the input space with an independent oracle — not examples derived from the implementation. Mutation-verify: reverting the fix must make the property fail. Replace example-only/tautological tests in touched scope with equal-or-stronger property coverage; never delete coverage to go green. Assert exact invariants (status codes, error `.code`, order traces, disposal counts, identity) — never `toBeDefined()`/`not.toThrow()` alone.
 - **Test at the real boundary.** Unit repros lie by omission: a matcher-level fix passed while app-level dispatch (boot stack order, `ctx.path` stripping) was still broken. Dispatch/routing/lifecycle changes need end-to-end evidence (`app.fetch`, real runtimes, conformance), not only unit matches.
+- **Zero Unreviewed Final Commits Before Push:** Never rely on a stale review from an earlier commit. After the very last edit (`scripts/`, `packages/`, `.github/`), run an independent diff/contract/security verification + local CodeQL (`pnpm security:codeql`) on that exact `HEAD` before pushing.
 - Cover by risk: boundaries and malformed input, permission denial, duplicates/retries, stale state, cancellation, partial failure; concurrency/streaming: ordering, backpressure, cleanup, interruption; public contract changes: inspect real consumers and add migration guidance. Turn confirmed defects into permanent regressions; preserve discovered counterexamples. Full adversarial categories: `ENGINEERING_STANDARD.md` §11; test-quality bar §11.7 (this section's property/mutation rule extends it for bug fixes).
 - Runtime/portability claims need the conformance suite per affected runtime. A support claim without tests on that runtime is `UNMEASURED`, not verified.
 </verification_and_tdd>
@@ -158,6 +167,7 @@ Before declaring completion, all must hold (unchecked = not done; state the gap 
 - [ ] Names/types/errors/ownership clear; comments per §5 (swept on touch, verified in diff).
 - [ ] Twin implementations checked; both copies fixed and tested where mirrors exist.
 - [ ] Edge/failure/security/runtime cases covered; bug fixes carry property tests, mutation-verified.
+- [ ] Test-code synchronization complete: affected existing tests updated/consolidated/obsolete tests removed while preserving valid regressions.
 - [ ] Tests, conformance, builds, docs, examples complete — or gaps disclosed with exact commands run and results.
 - [ ] Performance claims credible, larger than noise, per-runtime or `UNMEASURED`.
 - [ ] Evidence labeled per §2 (`verified`/`partially verified`/`not verified`/`blocked`); no invented numbers, results, reviews, or completion.

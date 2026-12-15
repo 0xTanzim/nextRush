@@ -51,14 +51,33 @@ describe('otel api bridge', () => {
     expect(calls).toBe(3);
   });
 
-  it('runs inside a bound otel context when a span context setter exists', () => {
-    const api = fakeApi(undefined);
+  it('runs inside an otel context bound to the trace context', () => {
+    let bound: unknown;
+    const api: OtelApiLike = {
+      context: {
+        active: () => ({ active: true }) as Record<symbol, unknown>,
+        with: <T>(_ctx: Record<symbol, unknown>, fn: () => T): T => fn(),
+      },
+      trace: {
+        getActiveSpan: () => undefined,
+        setSpanContext: (ctx, spanContext) => {
+          bound = spanContext;
+          return ctx;
+        },
+      },
+    };
     const result = withOtelApiContext(
       api,
       { traceId: 'a'.repeat(32), spanId: 'b'.repeat(16), traceFlags: 1, sampled: false },
       () => 'inside',
     );
     expect(result).toBe('inside');
+    expect(bound).toEqual({
+      traceId: 'a'.repeat(32),
+      spanId: 'b'.repeat(16),
+      traceFlags: 0,
+      isRemote: false,
+    });
   });
 });
 
@@ -93,6 +112,22 @@ describe('deno otel interop', () => {
         },
       }),
     ).toBe(false);
+
+    const g = globalThis as { Deno?: { env: { get(key: string): string | undefined } } };
+    try {
+      g.Deno = { env: { get: (key: string) => (key === 'OTEL_DENO' ? 'true' : undefined) } };
+      expect(isDenoNativeOtelEnabled()).toBe(true);
+      g.Deno = {
+        env: {
+          get: () => {
+            throw new Error('deno env unavailable');
+          },
+        },
+      };
+      expect(isDenoNativeOtelEnabled()).toBe(false);
+    } finally {
+      delete g.Deno;
+    }
   });
 
   it('resolves the requested mode against detection', () => {

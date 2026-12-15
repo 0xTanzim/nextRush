@@ -216,7 +216,7 @@ describe('Core + Router Integration', () => {
 
       const match = router.match('GET', '/users');
       expect(match).not.toBeNull();
-      expect(match?.handler).toBeDefined();
+      expect(typeof match?.handler).toBe('function');
 
       await match!.handler(ctx, async () => {});
 
@@ -694,7 +694,8 @@ describe('Full Stack Integration', () => {
     await callback(ctx2);
 
     expect(ctx2.json).toHaveBeenCalledWith({ users: [{ id: 1, name: 'Alice' }] });
-    expect(ctx2.state.duration).toBeDefined();
+    expect(typeof ctx2.state.duration).toBe('number');
+    expect(ctx2.state.duration as number).toBeGreaterThanOrEqual(0);
   });
 
   it('should handle body parsing and validation', async () => {

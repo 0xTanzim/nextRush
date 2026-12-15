@@ -479,11 +479,33 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
   const resolveTierName = (ctx: Context): string => {
     if (!tierResolver) return 'default';
-    const raw = tierResolver(ctx);
+    let raw: string | undefined;
+    try {
+      raw = tierResolver(ctx);
+    } catch {
+      return 'default';
+    }
     if (raw !== undefined && tierIndexMap.has(raw)) {
       return raw;
     }
     return 'default';
+  };
+
+  const safeReadCpuTimeUs = (): number | undefined => {
+    try {
+      return readCpuTimeUs?.();
+    } catch {
+      return undefined;
+    }
+  };
+
+  const safeSourceContext = (stack: string): Readonly<Record<string, string | number | boolean>> | undefined => {
+    if (typeof options.sourceContext !== 'function') return undefined;
+    try {
+      return options.sourceContext(stack);
+    } catch {
+      return undefined;
+    }
   };
 
   const emitSpan = (span: ReturnType<typeof buildSpanRecord>, localTraceKey?: string): void => {
@@ -677,7 +699,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         }
       }
       if (token.cpuStartUs !== undefined) {
-        const cpuEndUs = readCpuTimeUs?.();
+        const cpuEndUs = safeReadCpuTimeUs();
         if (cpuEndUs !== undefined && cpuEndUs >= token.cpuStartUs) {
           attrs['thread.cpu_time_us'] = Math.round(cpuEndUs - token.cpuStartUs);
         }
@@ -744,8 +766,8 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           if (typeof e.docs === 'string') attrs['nextrush.error.docs'] = e.docs;
           if (typeof e.retryable === 'boolean') attrs['nextrush.error.retryable'] = e.retryable;
         }
-        if (typeof options.sourceContext === 'function' && typeof described.stack === 'string') {
-          const srcAttrs = options.sourceContext(described.stack);
+        if (typeof described.stack === 'string') {
+          const srcAttrs = safeSourceContext(described.stack);
           if (srcAttrs !== undefined) {
             Object.assign(attrs, srcAttrs);
           }
@@ -859,7 +881,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         ctx.set('X-Trace-Id', traceCtx.traceId);
       }
 
-      const cpuStartUs = traceCtx.sampled && captureCpuTime ? readCpuTimeUs?.() : undefined;
+      const cpuStartUs = traceCtx.sampled && captureCpuTime ? safeReadCpuTimeUs() : undefined;
       const requestSeqId = (nextRequestSeqId++) & 0x3fffffff;
       const localTraceKey =
         parsed !== undefined && !trustParentSampling && traceCtx.sampled && (replayEnabled || traceStream.clientCount > 0)
@@ -944,10 +966,15 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         _peekState?: () => Partial<Record<symbol, unknown>> | undefined;
         state?: unknown;
       };
-      const rawState =
-        typeof ctxWithPeek._peekState === 'function'
-          ? ctxWithPeek._peekState()
-          : (ctxWithPeek.state as Partial<Record<symbol, unknown>> | undefined);
+      let rawState: Partial<Record<symbol, unknown>> | undefined;
+      try {
+        rawState =
+          typeof ctxWithPeek._peekState === 'function'
+            ? ctxWithPeek._peekState()
+            : (ctxWithPeek.state as Partial<Record<symbol, unknown>> | undefined);
+      } catch {
+        rawState = undefined;
+      }
       const prefix = rawState !== undefined ? rawState[ROUTE_PREFIX_KEY] : undefined;
       const hasPrefix =
         typeof prefix === 'string' && prefix.length > 0 && rawPattern !== UNMATCHED_ROUTE_PATTERN;
@@ -1568,15 +1595,15 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
       const described = describeThrown(error);
       const now = Date.now();
       const safeTags = tags ? redactor.redactAttributes(tags) : undefined;
-      if (typeof options.sourceContext === 'function' && typeof described.stack === 'string') {
-        const srcAttrs = options.sourceContext(described.stack);
-        if (srcAttrs !== undefined && safeTags !== undefined) {
+      if (typeof described.stack === 'string' && safeTags !== undefined) {
+        const srcAttrs = safeSourceContext(described.stack);
+        if (srcAttrs !== undefined) {
           Object.assign(safeTags, srcAttrs);
         }
       }
       const srcExtra =
-        typeof options.sourceContext === 'function' && typeof described.stack === 'string' && safeTags === undefined
-          ? options.sourceContext(described.stack)
+        typeof described.stack === 'string' && safeTags === undefined
+          ? safeSourceContext(described.stack)
           : undefined;
       const span = buildSpanRecord({
         traceId: active?.traceId ?? generateTraceId(),

@@ -29,7 +29,7 @@ import {
 } from 'node:http';
 import { totalmem } from 'node:os';
 import type { Http2SecureServer } from 'node:http2';
-import { createNodeContext, DRAIN_STATE_KEY } from './context';
+import { createNodeContext, DRAIN_STATE_KEY, RAW_CLOSE_TARGET_KEY } from './context';
 import type { DrainStateRef, NodeContext, NodeContextOptions } from './context';
 import {
   createNodeServer,
@@ -126,75 +126,76 @@ export interface ServerInstance {
  * Extracted out of `createHandler` so hot synchronous requests execute zero
  * timeout/error closure setup and use the shared O(1) hashed timing wheel.
  */
-interface NodeSettleState {
-  settled: boolean;
-  deadlineId: number;
-  readonly ctx: NodeContext;
-  readonly res: ServerResponse;
-  readonly deadlines: DeadlineScheduler;
-}
-
-function claimNodeSettle(s: NodeSettleState): boolean {
-  if (s.settled) return false;
-  s.settled = true;
-  if (s.deadlineId !== 0) s.deadlines.cancelId(s.deadlineId);
-  return true;
-}
-
-function answerNodeFallback(s: NodeSettleState, status: number, error: string): void {
-  if (!s.ctx.responded && !s.res.headersSent) {
-    s.ctx.status = status;
-    s.ctx.json({ error });
-  }
-  s.ctx.flushResponse();
-}
-
-function onNodeTimeout(s: NodeSettleState): void {
-  if (s.res.headersSent) return;
-  if (!claimNodeSettle(s)) return;
-  s.ctx.triggerTimeout();
-  answerNodeFallback(s, 504, 'Gateway Timeout');
-}
-
-function settleNodeAsyncResponse(
+function answerNodeFallback(
   ctx: NodeContext,
   res: ServerResponse,
-  handlerPromise: Promise<void>,
-  logger: Logger,
-  timeout: number,
-  disableHandlerTimeoutRace: boolean,
-  deadlines: DeadlineScheduler
+  status: number,
+  error: string
 ): void {
-  const s: NodeSettleState = { settled: false, deadlineId: 0, ctx, res, deadlines };
-
-  if (timeout > 0 && !disableHandlerTimeoutRace) {
-    if (
-      ctx.responded ||
-      res.headersSent ||
-      (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true
-    ) {
-      let turn = SETTLE_TURNS;
-      const step = (): void => {
-        if (s.settled) return;
-        if (turn-- > 0) queueMicrotask(step);
-        else s.deadlineId = deadlines.registerArg(timeout, onNodeTimeout, s);
-      };
-      queueMicrotask(step);
-    } else {
-      s.deadlineId = deadlines.registerArg(timeout, onNodeTimeout, s);
-    }
+  if (!ctx.responded && !res.headersSent) {
+    ctx.status = status;
+    ctx.json({ error });
   }
+  ctx.flushResponse();
+}
 
-  handlerPromise.then(
-    () => {
-      if (claimNodeSettle(s)) ctx.flushResponse();
-    },
-    (error: unknown) => {
-      if (!claimNodeSettle(s)) return;
-      logger.error('Request error:', error);
-      answerNodeFallback(s, 500, 'Internal Server Error');
+function createNodeSettler(deadlines: DeadlineScheduler, logger: Logger) {
+  const claimSettle = (ctx: NodeContext): boolean => {
+    const id = ctx._claimNodeSettle();
+    if (id < 0) return false;
+    if (id > 0) deadlines.cancelId(id);
+    return true;
+  };
+
+  const onNodeTimeout = (ctx: NodeContext): void => {
+    const res = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
+    if (res.headersSent) return;
+    if (!claimSettle(ctx)) return;
+    ctx.triggerTimeout();
+    answerNodeFallback(ctx, res, 504, 'Gateway Timeout');
+  };
+
+  return (
+    ctx: NodeContext,
+    res: ServerResponse,
+    handlerPromise: Promise<void>,
+    timeout: number,
+    disableHandlerTimeoutRace: boolean
+  ): void => {
+    if (timeout > 0 && !disableHandlerTimeoutRace) {
+      if (
+        ctx.responded ||
+        res.headersSent ||
+        (ctx as unknown as DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] === true
+      ) {
+        let turn = SETTLE_TURNS;
+        const step = (): void => {
+          if (ctx._resSettleDone) return;
+          if (turn-- > 0) queueMicrotask(step);
+          else ctx._settleDeadlineId = deadlines.registerArg(timeout, onNodeTimeout, ctx);
+        };
+        queueMicrotask(step);
+      } else {
+        ctx._settleDeadlineId = deadlines.registerArg(timeout, onNodeTimeout, ctx);
+      }
     }
-  );
+
+    handlerPromise.then(
+      () => {
+        if (claimSettle(ctx)) ctx.flushResponse();
+      },
+      (error: unknown) => {
+        if (!claimSettle(ctx)) return;
+        logger.error('Request error:', error);
+        answerNodeFallback(
+          ctx,
+          (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!,
+          500,
+          'Internal Server Error'
+        );
+      }
+    );
+  };
 }
 
 const INGRESS_TIME_KEY = Symbol.for('nr.ingressMs');
@@ -215,6 +216,7 @@ function createNodeHandler(
   const deadlines = new DeadlineScheduler();
   const proxy = app.options.proxy ?? false;
   const logger = options.logger ?? app.logger;
+  const settleAsync = createNodeSettler(deadlines, logger);
   const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
   const disableHandlerTimeoutRace = diagnostics?.disableHandlerTimeoutRace ?? false;
 
@@ -262,15 +264,7 @@ function createNodeHandler(
       ctx.flushResponse();
       return;
     }
-    settleNodeAsyncResponse(
-      ctx,
-      res,
-      handlerPromise,
-      logger,
-      timeout,
-      disableHandlerTimeoutRace,
-      deadlines
-    );
+    settleAsync(ctx, res, handlerPromise, timeout, disableHandlerTimeoutRace);
   };
 
   return listener;

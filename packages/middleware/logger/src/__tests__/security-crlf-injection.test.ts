@@ -48,9 +48,7 @@ describe('logger() middleware — CRLF / log-forging surface (audit-unreviewed-s
     await middleware(ctx, async () => {});
 
     const entry = captured.find((e) => typeof e.message === 'string' && e.message.includes(forgedPath));
-    expect(entry).toBeDefined();
-    expect(entry!.message).toContain('\r\n');
-    expect(entry!.message).toBe(`GET ${forgedPath}`);
+    expect(entry?.message).toBe(`GET ${forgedPath}`);
   });
 
   it('passes raw \\r\\n-bearing query values into logData unsanitized', async () => {
@@ -66,10 +64,7 @@ describe('logger() middleware — CRLF / log-forging surface (audit-unreviewed-s
     await middleware(ctx, async () => {});
 
     const entry = captured.find((e) => e.data && 'query' in e.data);
-    expect(entry).toBeDefined();
-    const query = (entry!.data as { query: Record<string, string> }).query;
-    expect(query['redirect']).toBe(forgedQueryValue);
-    expect(query['redirect']).toContain('\r\n');
+    expect(entry?.data?.['query']).toEqual({ redirect: forgedQueryValue });
   });
 
   it('a custom formatMessage receives the same unsanitized ctx.path (confirms the gap is upstream of any user hook)', async () => {
@@ -81,7 +76,7 @@ describe('logger() middleware — CRLF / log-forging surface (audit-unreviewed-s
 
     await middleware(ctx, async () => {});
 
-    expect(formatMessage).toHaveBeenCalled();
+    expect(formatMessage).toHaveBeenCalledTimes(1);
     const [passedCtx] = formatMessage.mock.calls[0]!;
     expect(passedCtx.path).toBe(forgedPath);
     expect(passedCtx.path).toContain('\r\n');

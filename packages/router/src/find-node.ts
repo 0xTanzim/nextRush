@@ -1,5 +1,6 @@
 import type { HttpMethod } from '@nextrush/types';
-import { collapseAndStrip, decodeParam, normalizePathForMatch, segmentAt } from './matching';
+import { hasDotSegment } from './canonicalize';
+import { collapseAndStrip, decodeParam, mayHaveDotSegment, normalizePathForMatch, segmentAt } from './matching';
 import type { TrieNode } from './segment-trie';
 import { comparePrecedenceKeys, type PrecedenceKey } from './walk-pool';
 
@@ -99,6 +100,7 @@ export function findAllowedRouteInfo(
   strict: boolean,
   decode = true
 ): AllowedRouteInfo {
+  if (mayHaveDotSegment(path) && hasDotSegment(path)) return EMPTY_ALLOWED_INFO;
   const normalized = normalizePathForMatch(path, caseSensitive, strict);
   const collapsed = collapseAndStrip(path, strict);
   const valueSegs = collapsed === '/' ? [] : collapsed.split('/').filter(Boolean);
@@ -123,8 +125,17 @@ export function findAllowedRouteInfo(
   const seen = new Set<HttpMethod>();
   let acceptQuery: readonly string[] | undefined;
   let bestAcceptKey: PrecedenceKey | null = null;
+  const requestTrailing = normalized.length > 1 && normalized.endsWith('/');
   const collect = (node: TrieNode, ranks: readonly number[]): void => {
     for (const method of node.handlers.keys()) {
+      const entry = node.handlers.get(method)!;
+      if (
+        strict &&
+        entry.isWildcard !== true &&
+        requestTrailing !== (entry.routePattern.length > 1 && entry.routePattern.endsWith('/'))
+      ) {
+        continue;
+      }
       if (!seen.has(method)) {
         seen.add(method);
         allowed.push(method);

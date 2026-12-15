@@ -19,130 +19,63 @@ import type {
 describe('Template Parser', () => {
   describe('parse()', () => {
     describe('Text Nodes', () => {
-      it('should parse plain text', () => {
+      it('parses plain text, empty input, and preserves whitespace', () => {
         const ast = parse('Hello World');
         expect(ast.type).toBe('root');
         expect(ast.body).toHaveLength(1);
         expect(ast.body[0]!.type).toBe('text');
         expect((ast.body[0] as TextNode).value).toBe('Hello World');
-      });
-
-      it('should parse empty string', () => {
-        const ast = parse('');
-        expect(ast.body).toHaveLength(0);
-      });
-
-      it('should preserve whitespace', () => {
-        const ast = parse('  hello  \n  world  ');
-        expect((ast.body[0] as TextNode).value).toBe('  hello  \n  world  ');
+        expect(parse('').body).toHaveLength(0);
+        expect((parse('  hello  \n  world  ').body[0] as TextNode).value).toBe('  hello  \n  world  ');
       });
     });
 
     describe('Variable Nodes', () => {
-      it('should parse simple variable', () => {
-        const ast = parse('{{name}}');
-        expect(ast.body).toHaveLength(1);
-        const node = ast.body[0] as VariableNode;
+      it.each([
+        { tpl: '{{name}}', name: 'name', escaped: true, helpers: [] as string[] },
+        { tpl: '{{ name }}', name: 'name', escaped: true, helpers: [] as string[] },
+        { tpl: '{{user.name}}', name: 'user.name', escaped: true, helpers: [] as string[] },
+        { tpl: '{{& html}}', name: 'html', escaped: false, helpers: [] as string[] },
+        { tpl: '{{name | upper}}', name: 'name', escaped: true, helpers: ['upper'] },
+        { tpl: '{{name | trim | upper | truncate 10}}', name: 'name', escaped: true, helpers: ['trim', 'upper', 'truncate'] },
+      ])('parses variable $tpl', ({ tpl, name, escaped, helpers }) => {
+        const node = parse(tpl).body[0] as VariableNode;
         expect(node.type).toBe('variable');
-        expect(node.name).toBe('name');
-        expect(node.escaped).toBe(true);
+        expect(node.name).toBe(name);
+        expect(node.escaped).toBe(escaped);
+        expect(node.helpers.map((h) => h.name)).toEqual(helpers);
       });
 
-      it('should parse variable with whitespace', () => {
-        const ast = parse('{{ name }}');
-        const node = ast.body[0] as VariableNode;
-        expect(node.name).toBe('name');
-      });
-
-      it('should parse nested property access', () => {
-        const ast = parse('{{user.name}}');
-        const node = ast.body[0] as VariableNode;
-        expect(node.name).toBe('user.name');
-      });
-
-      it('should parse unescaped variable with &', () => {
-        const ast = parse('{{& html}}');
-        const node = ast.body[0] as VariableNode;
-        expect(node.name).toBe('html');
-        expect(node.escaped).toBe(false);
-      });
-
-      it('should parse variable with pipe helper', () => {
-        const ast = parse('{{name | upper}}');
-        const node = ast.body[0] as VariableNode;
-        expect(node.name).toBe('name');
-        expect(node.helpers).toHaveLength(1);
-        expect(node.helpers[0]!.name).toBe('upper');
-      });
-
-      it('should parse variable with multiple pipe helpers', () => {
-        const ast = parse('{{name | trim | upper | truncate 10}}');
-        const node = ast.body[0] as VariableNode;
-        expect(node.helpers).toHaveLength(3);
-        expect(node.helpers[0]!.name).toBe('trim');
-        expect(node.helpers[1]!.name).toBe('upper');
-        expect(node.helpers[2]!.name).toBe('truncate');
-      });
-
-      it('should parse helper with string argument', () => {
-        const ast = parse('{{date | formatDate "YYYY-MM-DD"}}');
-        const node = ast.body[0] as VariableNode;
-        expect(node.helpers[0]!.args[0]).toEqual({ type: 'string', value: 'YYYY-MM-DD' });
-      });
-
-      it('should parse helper with number argument', () => {
-        const ast = parse('{{text | truncate 50}}');
-        const node = ast.body[0] as VariableNode;
-        expect(node.helpers[0]!.args[0]).toEqual({ type: 'number', value: 50 });
+      it.each([
+        ['{{date | formatDate "YYYY-MM-DD"}}', { type: 'string', value: 'YYYY-MM-DD' }],
+        ['{{text | truncate 50}}', { type: 'number', value: 50 }],
+      ] as const)('parses helper arg in %s', (tpl, arg) => {
+        const node = parse(tpl).body[0] as VariableNode;
+        expect(node.helpers[0]!.args[0]).toEqual(arg);
       });
     });
 
     describe('Raw Output Nodes', () => {
-      it('should parse triple mustache as raw', () => {
-        const ast = parse('{{{html}}}');
-        const node = ast.body[0] as RawNode;
+      it.each(['{{{html}}}', '{{{ content }}}'])('parses raw %j', (tpl) => {
+        const node = parse(tpl).body[0] as RawNode;
         expect(node.type).toBe('raw');
-        expect(node.name).toBe('html');
-      });
-
-      it('should parse raw with whitespace', () => {
-        const ast = parse('{{{ content }}}');
-        const node = ast.body[0] as RawNode;
-        expect(node.name).toBe('content');
+        expect(node.name).toBe(tpl === '{{{html}}}' ? 'html' : 'content');
       });
     });
 
     describe('Block Nodes', () => {
-      it('should parse simple if block', () => {
-        const ast = parse('{{#if show}}content{{/if}}');
-        const node = ast.body[0] as BlockNode;
+      it.each([
+        ['{{#if show}}content{{/if}}', 'if', 'show', 'content'],
+        ['{{#unless hidden}}visible{{/unless}}', 'unless', 'hidden', 'visible'],
+        ['{{#each items}}{{name}}{{/each}}', 'each', 'items', null],
+        ['{{#with user}}{{name}}{{/with}}', 'with', 'user', null],
+      ] as const)('parses $1 block $2', (tpl, name, expression, text) => {
+        const node = parse(tpl).body[0] as BlockNode;
         expect(node.type).toBe('block');
-        expect(node.name).toBe('if');
-        expect(node.expression).toBe('show');
+        expect(node.name).toBe(name);
+        expect(node.expression).toBe(expression);
         expect(node.body).toHaveLength(1);
-        expect((node.body[0] as TextNode).value).toBe('content');
-      });
-
-      it('should parse unless block', () => {
-        const ast = parse('{{#unless hidden}}visible{{/unless}}');
-        const node = ast.body[0] as BlockNode;
-        expect(node.name).toBe('unless');
-        expect(node.expression).toBe('hidden');
-      });
-
-      it('should parse each block', () => {
-        const ast = parse('{{#each items}}{{name}}{{/each}}');
-        const node = ast.body[0] as BlockNode;
-        expect(node.name).toBe('each');
-        expect(node.expression).toBe('items');
-        expect(node.body).toHaveLength(1);
-      });
-
-      it('should parse with block', () => {
-        const ast = parse('{{#with user}}{{name}}{{/with}}');
-        const node = ast.body[0] as BlockNode;
-        expect(node.name).toBe('with');
-        expect(node.expression).toBe('user');
+        if (text !== null) expect((node.body[0] as TextNode).value).toBe(text);
       });
 
       it('should parse nested blocks', () => {
@@ -156,33 +89,25 @@ describe('Template Parser', () => {
     });
 
     describe('Partial Nodes', () => {
-      it('should parse simple partial', () => {
-        const ast = parse('{{> header}}');
-        const node = ast.body[0] as PartialNode;
+      it.each([
+        { tpl: '{{> header}}', name: 'header', context: undefined },
+        { tpl: '{{> userCard user}}', name: 'userCard', context: 'user' },
+      ])('parses partial $tpl', ({ tpl, name, context }) => {
+        const node = parse(tpl).body[0] as PartialNode;
         expect(node.type).toBe('partial');
-        expect(node.name).toBe('header');
-      });
-
-      it('should parse partial with context', () => {
-        const ast = parse('{{> userCard user}}');
-        const node = ast.body[0] as PartialNode;
-        expect(node.name).toBe('userCard');
-        expect(node.context).toBe('user');
+        expect(node.name).toBe(name);
+        expect(node.context).toBe(context);
       });
     });
 
     describe('Comment Nodes', () => {
-      it('should parse comment', () => {
-        const ast = parse('{{! This is a comment }}');
-        const node = ast.body[0] as CommentNode;
+      it.each([
+        ['{{! This is a comment }}', 'This is a comment'],
+        ['{{!}}', ''],
+      ] as const)('parses comment %j', (tpl, value) => {
+        const node = parse(tpl).body[0] as CommentNode;
         expect(node.type).toBe('comment');
-        expect(node.value).toBe('This is a comment');
-      });
-
-      it('should parse empty comment', () => {
-        const ast = parse('{{!}}');
-        const node = ast.body[0] as CommentNode;
-        expect(node.value).toBe('');
+        expect(node.value).toBe(value);
       });
     });
 
@@ -197,20 +122,8 @@ describe('Template Parser', () => {
     });
 
     describe('Error Handling', () => {
-      it('should throw on unclosed tag', () => {
-        expect(() => parse('{{name')).toThrow(TemplateParseError);
-      });
-
-      it('should throw on unexpected closing tag', () => {
-        expect(() => parse('{{/if}}')).toThrow(TemplateParseError);
-      });
-
-      it('should throw on unclosed block', () => {
-        expect(() => parse('{{#if show}}content')).toThrow(TemplateParseError);
-      });
-
-      it('should throw on mismatched block close', () => {
-        expect(() => parse('{{#if show}}content{{/each}}')).toThrow(TemplateParseError);
+      it.each(['{{name', '{{/if}}', '{{#if show}}content', '{{#if show}}content{{/each}}'])('throws on %j', (tpl) => {
+        expect(() => parse(tpl)).toThrow(TemplateParseError);
       });
     });
 
@@ -236,138 +149,48 @@ describe('Template Parser', () => {
 
 describe('Template Compiler', () => {
   describe('compile()', () => {
-    it('should compile and render simple text', () => {
-      const template = compile('Hello World');
-      expect(template.render({})).toBe('Hello World');
-    });
-
-    it('should compile and render variable', () => {
-      const template = compile('Hello {{name}}');
-      expect(template.render({ name: 'John' })).toBe('Hello John');
-    });
-
-    it('should escape HTML by default', () => {
-      const template = compile('{{html}}');
-      expect(template.render({ html: '<script>alert("xss")</script>' }))
-        .toBe('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;');
-    });
-
-    it('should not escape with triple mustache', () => {
-      const template = compile('{{{html}}}');
-      expect(template.render({ html: '<b>bold</b>' })).toBe('<b>bold</b>');
-    });
-
-    it('should not escape with &', () => {
-      const template = compile('{{& html}}');
-      expect(template.render({ html: '<em>emphasis</em>' })).toBe('<em>emphasis</em>');
-    });
-
-    it('should handle undefined values', () => {
-      const template = compile('{{missing}}');
-      expect(template.render({})).toBe('');
-    });
-
-    it('should handle null values', () => {
-      const template = compile('{{value}}');
-      expect(template.render({ value: null })).toBe('');
-    });
-
-    it('should handle number values', () => {
-      const template = compile('Count: {{count}}');
-      expect(template.render({ count: 42 })).toBe('Count: 42');
-    });
-
-    it('should access nested properties', () => {
-      const template = compile('{{user.name}}');
-      expect(template.render({ user: { name: 'Alice' } })).toBe('Alice');
-    });
-
-    it('should return empty for missing nested path', () => {
-      const template = compile('{{a.b.c}}');
-      expect(template.render({ a: {} })).toBe('');
+    it.each([
+      { tpl: 'Hello World', data: {}, want: 'Hello World' },
+      { tpl: 'Hello {{name}}', data: { name: 'John' }, want: 'Hello John' },
+      { tpl: '{{html}}', data: { html: '<script>alert("xss")</script>' }, want: '&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;' },
+      { tpl: '{{{html}}}', data: { html: '<b>bold</b>' }, want: '<b>bold</b>' },
+      { tpl: '{{& html}}', data: { html: '<em>emphasis</em>' }, want: '<em>emphasis</em>' },
+      { tpl: '{{value}}', data: { value: null }, want: '' },
+      { tpl: 'Count: {{count}}', data: { count: 42 }, want: 'Count: 42' },
+      { tpl: '{{user.name}}', data: { user: { name: 'Alice' } }, want: 'Alice' },
+    ])('render $tpl', ({ tpl, data, want }) => {
+      expect(compile(tpl).render(data)).toBe(want);
     });
   });
 
   describe('Block Helpers', () => {
-    describe('#if', () => {
-      it('should render body when truthy', () => {
-        const template = compile('{{#if show}}yes{{/if}}');
-        expect(template.render({ show: true })).toBe('yes');
-        expect(template.render({ show: 'truthy' })).toBe('yes');
-        expect(template.render({ show: 1 })).toBe('yes');
+      it.each([
+        { tpl: '{{#if show}}yes{{/if}}', data: { show: true }, want: 'yes' },
+        { tpl: '{{#if show}}yes{{/if}}', data: { show: 'truthy' }, want: 'yes' },
+        { tpl: '{{#if show}}yes{{/if}}', data: { show: 1 }, want: 'yes' },
+        { tpl: '{{#if show}}yes{{/if}}', data: { show: false }, want: '' },
+        { tpl: '{{#if show}}yes{{/if}}', data: { show: null }, want: '' },
+        { tpl: '{{#if show}}yes{{/if}}', data: { show: 0 }, want: '' },
+        { tpl: '{{#unless hidden}}visible{{/unless}}', data: { hidden: false }, want: 'visible' },
+        { tpl: '{{#unless hidden}}visible{{/unless}}', data: { hidden: true }, want: '' },
+        { tpl: '{{#each items}}{{this}}{{/each}}', data: { items: ['a', 'b', 'c'] }, want: 'abc' },
+        { tpl: '{{#each items}}{{name}}{{/each}}', data: { items: [{ name: 'A' }, { name: 'B' }] }, want: 'AB' },
+        { tpl: '{{#each items}}{{@index}}{{/each}}', data: { items: ['a', 'b', 'c'] }, want: '012' },
+        { tpl: '{{#each obj}}{{@key}}:{{this}} {{/each}}', data: { obj: { a: 1, b: 2 } }, want: 'a:1 b:2 ' },
+        { tpl: '{{#with user}}{{name}}{{/with}}', data: { user: { name: 'Bob' } }, want: 'Bob' },
+      ])('block $tpl renders $want', ({ tpl, data, want }) => {
+        expect(compile(tpl).render(data)).toBe(want);
       });
-
-      it('should not render body when falsy', () => {
-        const template = compile('{{#if show}}yes{{/if}}');
-        expect(template.render({ show: false })).toBe('');
-        expect(template.render({ show: null })).toBe('');
-        expect(template.render({ show: 0 })).toBe('');
-      });
-    });
-
-    describe('#unless', () => {
-      it('should render body when falsy', () => {
-        const template = compile('{{#unless hidden}}visible{{/unless}}');
-        expect(template.render({ hidden: false })).toBe('visible');
-      });
-
-      it('should not render body when truthy', () => {
-        const template = compile('{{#unless hidden}}visible{{/unless}}');
-        expect(template.render({ hidden: true })).toBe('');
-      });
-    });
-
-    describe('#each', () => {
-      it('should iterate over array', () => {
-        const template = compile('{{#each items}}{{this}}{{/each}}');
-        expect(template.render({ items: ['a', 'b', 'c'] })).toBe('abc');
-      });
-
-      it('should iterate with object properties', () => {
-        const template = compile('{{#each items}}{{name}}{{/each}}');
-        expect(template.render({ items: [{ name: 'A' }, { name: 'B' }] })).toBe('AB');
-      });
-
-      it('should provide @index', () => {
-        const template = compile('{{#each items}}{{@index}}{{/each}}');
-        expect(template.render({ items: ['a', 'b', 'c'] })).toBe('012');
-      });
-
-      it('should iterate over object', () => {
-        const template = compile('{{#each obj}}{{@key}}:{{this}} {{/each}}');
-        const result = template.render({ obj: { a: 1, b: 2 } });
-        expect(result).toContain('a:1');
-        expect(result).toContain('b:2');
-      });
-    });
-
-    describe('#with', () => {
-      it('should change context', () => {
-        const template = compile('{{#with user}}{{name}}{{/with}}');
-        expect(template.render({ user: { name: 'Bob' } })).toBe('Bob');
-      });
-    });
   });
 
   describe('Helpers (pipe syntax)', () => {
-    it('should apply upper helper', () => {
-      const template = compile('{{name | upper}}');
-      expect(template.render({ name: 'john' })).toBe('JOHN');
-    });
-
-    it('should apply lower helper', () => {
-      const template = compile('{{name | lower}}');
-      expect(template.render({ name: 'JOHN' })).toBe('john');
-    });
-
-    it('should apply capitalize helper', () => {
-      const template = compile('{{name | capitalize}}');
-      expect(template.render({ name: 'john' })).toBe('John');
-    });
-
-    it('should chain helpers', () => {
-      const template = compile('{{name | trim | upper}}');
-      expect(template.render({ name: '  john  ' })).toBe('JOHN');
+    it.each([
+      { tpl: '{{name | upper}}', data: { name: 'john' }, want: 'JOHN' },
+      { tpl: '{{name | lower}}', data: { name: 'JOHN' }, want: 'john' },
+      { tpl: '{{name | capitalize}}', data: { name: 'john' }, want: 'John' },
+      { tpl: '{{name | trim | upper}}', data: { name: '  john  ' }, want: 'JOHN' },
+    ])('pipe $tpl', ({ tpl, data, want }) => {
+      expect(compile(tpl).render(data)).toBe(want);
     });
   });
 
@@ -390,304 +213,213 @@ describe('Template Compiler', () => {
   });
 
   describe('Edge Cases', () => {
-    it('should handle special characters in text', () => {
-      const template = compile('Special: & < > " \' $');
-      expect(template.render({})).toBe('Special: & < > " \' $');
-    });
-
-    it('should handle newlines in templates', () => {
-      const template = compile('Line 1\nLine 2\nLine 3');
-      expect(template.render({})).toBe('Line 1\nLine 2\nLine 3');
-    });
-
-    it('should handle this reference', () => {
-      const template = compile('{{#each items}}{{this}}{{/each}}');
-      expect(template.render({ items: [1, 2, 3] })).toBe('123');
+    it.each([
+      { tpl: 'Special: & < > " \' $', data: {}, want: 'Special: & < > " \' $' },
+      { tpl: 'Line 1\nLine 2\nLine 3', data: {}, want: 'Line 1\nLine 2\nLine 3' },
+      { tpl: '{{#each items}}{{this}}{{/each}}', data: { items: [1, 2, 3] }, want: '123' },
+    ])('render edge $tpl', ({ tpl, data, want }) => {
+      expect(compile(tpl).render(data)).toBe(want);
     });
   });
 });
 
 describe('Built-in Helpers', () => {
   describe('String Helpers', () => {
-    it('upper should convert to uppercase', () => {
-      expect(helpers.upper('hello')).toBe('HELLO');
-      expect(helpers.upper(null)).toBe('');
-      expect(helpers.upper(123)).toBe('123');
+    it.each([
+      ['upper hello', () => helpers.upper('hello'), 'HELLO'],
+      ['upper null', () => helpers.upper(null), ''],
+      ['upper 123', () => helpers.upper(123), '123'],
+      ['lower', () => helpers.lower('HELLO'), 'hello'],
+      ['capitalize', () => helpers.capitalize('hello'), 'Hello'],
+      ['titleCase', () => helpers.titleCase('hello world'), 'Hello World'],
+      ['trim', () => helpers.trim('  hello  '), 'hello'],
+      ['truncate suffix', () => helpers.truncate('hello world', 5, '...'), 'he...'],
+      ['truncate short', () => helpers.truncate('hi', 10), 'hi'],
+      ['replace', () => helpers.replace('hello', 'l', 'L'), 'heLLo'],
+      ['padStart', () => helpers.padStart('5', 3, '0'), '005'],
+      ['padEnd', () => helpers.padEnd('5', 3, '0'), '500'],
+    ] as const)('%s', (_label, run, want) => {
+      expect(run()).toEqual(want);
     });
-
-    it('lower should convert to lowercase', () => {
-      expect(helpers.lower('HELLO')).toBe('hello');
-    });
-
-    it('capitalize should capitalize first letter', () => {
-      expect(helpers.capitalize('hello')).toBe('Hello');
-    });
-
-    it('titleCase should title case string', () => {
-      expect(helpers.titleCase('hello world')).toBe('Hello World');
-    });
-
-    it('trim should remove whitespace', () => {
-      expect(helpers.trim('  hello  ')).toBe('hello');
-    });
-
-    it('truncate should limit length with custom suffix', () => {
-      expect(helpers.truncate('hello world', 5, '...')).toBe('he...');
-      expect(helpers.truncate('hi', 10)).toBe('hi');
-    });
-
-    it('replace should replace substring', () => {
-      expect(helpers.replace('hello', 'l', 'L')).toBe('heLLo');
-    });
-
-    it('padStart should pad string', () => {
-      expect(helpers.padStart('5', 3, '0')).toBe('005');
-    });
-
-    it('padEnd should pad string', () => {
-      expect(helpers.padEnd('5', 3, '0')).toBe('500');
-    });
-
     it('stripHtml should remove HTML tags', () => {
       expect(helpers.stripHtml('<p>Hello <b>World</b></p>')).toBe('Hello World');
+      expect(helpers.stripHtml('<img src=x onerror=alert(1)')).toBe('');
+      expect(helpers.stripHtml('<a title=">" onclick="alert(1)">ok</a>')).toBe('ok');
+      expect(helpers.stripHtml('<<script>alert(1)<</script>')).toBe('alert(1)');
+      expect(helpers.stripHtml('<scr<script>ipt>alert(1)</script>')).toBe('ipt>alert(1)');
+      expect(helpers.stripHtml('<p>5 > 3</p>')).toBe('5 > 3');
+      expect(helpers.stripHtml('5 > 3')).toBe('5 > 3');
+      expect(helpers.stripHtml('a < 5 && 5 > 2')).toBe('a < 5 && 5 > 2');
+      expect(helpers.stripHtml('10 <= 20 && 20 >= 10')).toBe('10 <= 20 && 20 >= 10');
+      expect(helpers.stripHtml('x < 10 > y')).toBe('x < 10 > y');
+      expect(helpers.stripHtml('5 > 3 && 10 <= 20')).toBe('5 > 3 && 10 <= 20');
+
+      const redosTagPayload = '<'.repeat(50_000) + '<img src=x';
+      const redosPlainPayload = '<'.repeat(50_000);
+      const t0 = performance.now();
+      expect(helpers.stripHtml(redosTagPayload)).toBe('');
+      expect(helpers.stripHtml(redosPlainPayload)).toBe(redosPlainPayload);
+      expect(performance.now() - t0).toBeLessThan(25);
+
+      let state = 20261214;
+      const nextRand = (max: number) => {
+        state = (state * 1664525 + 1013904223) >>> 0;
+        return state % max;
+      };
+      const exprs = ['5 > 3', 'a < 5', 'x <= y', 'm >= n', '1 < 2 && 3 > 1', '100 > 50'];
+      const tags = ['<b>', '</b>', '<span class="x">', '</span>', '<div title="a>b">', '</div>', '<img src=x>', '<br/>'];
+      for (let run = 0; run < 200; run++) {
+        const parts: string[] = [];
+        const expectedParts: string[] = [];
+        const len = 2 + nextRand(5);
+        for (let i = 0; i < len; i++) {
+          if (nextRand(2) === 0) {
+            const expr = exprs[nextRand(exprs.length)]!;
+            parts.push(expr);
+            expectedParts.push(expr);
+          } else {
+            parts.push(tags[nextRand(tags.length)]!);
+            expectedParts.push('');
+          }
+        }
+        const input = parts.join(' ');
+        expect(helpers.stripHtml(input)).toBe(expectedParts.join(' '));
+      }
     });
 
-    it('split should split string', () => {
-      expect(helpers.split('a,b,c', ',')).toEqual(['a', 'b', 'c']);
-    });
-
-    it('join should join array', () => {
-      expect(helpers.join(['a', 'b', 'c'], '-')).toBe('a-b-c');
-    });
-
-    it('reverse should reverse string', () => {
-      expect(helpers.reverse('hello')).toBe('olleh');
-    });
-
-    it('length should return length', () => {
-      expect(helpers.length('hello')).toBe(5);
-      expect(helpers.length([1, 2, 3])).toBe(3);
+    it.each([
+      ['split', () => helpers.split('a,b,c', ','), ['a', 'b', 'c']],
+      ['join', () => helpers.join(['a', 'b', 'c'], '-'), 'a-b-c'],
+      ['reverse', () => helpers.reverse('hello'), 'olleh'],
+      ['length string', () => helpers.length('hello'), 5],
+      ['length array', () => helpers.length([1, 2, 3]), 3],
+    ] as const)('%s', (_label, run, want) => {
+      expect(run()).toEqual(want);
     });
   });
 
   describe('Number Helpers', () => {
-    it('round should round number', () => {
-      expect(helpers.round(3.7)).toBe(4);
-      expect(helpers.round(3.456, 2)).toBe(3.46);
-    });
-
-    it('floor should floor number', () => {
-      expect(helpers.floor(3.7)).toBe(3);
-    });
-
-    it('ceil should ceil number', () => {
-      expect(helpers.ceil(3.2)).toBe(4);
-    });
-
-    it('abs should return absolute value', () => {
-      expect(helpers.abs(-5)).toBe(5);
-    });
-
-    it('add should add numbers', () => {
-      expect(helpers.add(5, 3)).toBe(8);
-    });
-
-    it('subtract should subtract numbers', () => {
-      expect(helpers.subtract(5, 3)).toBe(2);
-    });
-
-    it('multiply should multiply numbers', () => {
-      expect(helpers.multiply(5, 3)).toBe(15);
-    });
-
-    it('divide should divide numbers', () => {
-      expect(helpers.divide(15, 3)).toBe(5);
-    });
-
-    it('mod should return modulo', () => {
-      expect(helpers.mod(7, 3)).toBe(1);
+    it.each([
+      ['round int', () => helpers.round(3.7), 4],
+      ['round 2dp', () => helpers.round(3.456, 2), 3.46],
+      ['floor', () => helpers.floor(3.7), 3],
+      ['ceil', () => helpers.ceil(3.2), 4],
+      ['abs', () => helpers.abs(-5), 5],
+      ['add', () => helpers.add(5, 3), 8],
+      ['subtract', () => helpers.subtract(5, 3), 2],
+      ['multiply', () => helpers.multiply(5, 3), 15],
+      ['divide', () => helpers.divide(15, 3), 5],
+      ['mod', () => helpers.mod(7, 3), 1],
+    ] as const)('%s', (_label, run, want) => {
+      expect(run()).toEqual(want);
     });
   });
 
   describe('Array Helpers', () => {
-    it('first should return first element', () => {
-      expect(helpers.first([1, 2, 3])).toBe(1);
-      expect(helpers.first([])).toBe(undefined);
-    });
-
-    it('last should return last element', () => {
-      expect(helpers.last([1, 2, 3])).toBe(3);
-    });
-
-    it('at should return element at index', () => {
-      expect(helpers.at([1, 2, 3], 1)).toBe(2);
-    });
-
-    it('slice should slice array', () => {
-      expect(helpers.slice([1, 2, 3, 4], 1, 3)).toEqual([2, 3]);
-    });
-
-    it('unique should filter unique values', () => {
-      expect(helpers.unique([1, 2, 2, 3])).toEqual([1, 2, 3]);
-    });
-
-    it('compact should remove falsy values', () => {
-      expect(helpers.compact([0, 1, false, 2, '', 3])).toEqual([1, 2, 3]);
-    });
-
-    it('includes should check inclusion', () => {
-      expect(helpers.includes([1, 2, 3], 2)).toBe(true);
-      expect(helpers.includes([1, 2, 3], 4)).toBe(false);
-    });
-
-    it('indexOf should find index', () => {
-      expect(helpers.indexOf([1, 2, 3], 2)).toBe(1);
-      expect(helpers.indexOf([1, 2, 3], 4)).toBe(-1);
+    it.each([
+      ['first', () => helpers.first([1, 2, 3]), 1],
+      ['first empty', () => helpers.first([]), undefined],
+      ['last', () => helpers.last([1, 2, 3]), 3],
+      ['at', () => helpers.at([1, 2, 3], 1), 2],
+      ['slice', () => helpers.slice([1, 2, 3, 4], 1, 3), [2, 3]],
+      ['unique', () => helpers.unique([1, 2, 2, 3]), [1, 2, 3]],
+      ['compact', () => helpers.compact([0, 1, false, 2, '', 3]), [1, 2, 3]],
+      ['includes hit', () => helpers.includes([1, 2, 3], 2), true],
+      ['includes miss', () => helpers.includes([1, 2, 3], 4), false],
+      ['indexOf hit', () => helpers.indexOf([1, 2, 3], 2), 1],
+      ['indexOf miss', () => helpers.indexOf([1, 2, 3], 4), -1],
+    ] as const)('%s', (_label, run, want) => {
+      expect(run()).toEqual(want);
     });
   });
 
   describe('Object Helpers', () => {
-    it('keys should return keys', () => {
-      expect(helpers.keys({ a: 1, b: 2 })).toEqual(['a', 'b']);
-    });
-
-    it('values should return values', () => {
-      expect(helpers.values({ a: 1, b: 2 })).toEqual([1, 2]);
-    });
-
-    it('entries should return entries', () => {
-      expect(helpers.entries({ a: 1 })).toEqual([['a', 1]]);
-    });
-
-    it('get should get nested path', () => {
-      expect(helpers.get({ a: { b: { c: 1 } } }, 'a.b.c')).toBe(1);
-      expect(helpers.get({ a: {} }, 'a.b.c', 'default')).toBe('default');
+    it.each([
+      ['keys', () => helpers.keys({ a: 1, b: 2 }), ['a', 'b']],
+      ['values', () => helpers.values({ a: 1, b: 2 }), [1, 2]],
+      ['entries', () => helpers.entries({ a: 1 }), [['a', 1]]],
+      ['get nested', () => helpers.get({ a: { b: { c: 1 } } }, 'a.b.c'), 1],
+      ['get default', () => helpers.get({ a: {} }, 'a.b.c', 'default'), 'default'],
+    ] as const)('%s', (_label, run, want) => {
+      expect(run()).toEqual(want);
     });
   });
 
   describe('Comparison Helpers', () => {
-    it('eq should check equality', () => {
-      expect(helpers.eq(1, 1)).toBe(true);
-      expect(helpers.eq(1, 2)).toBe(false);
-    });
-
-    it('ne should check inequality', () => {
-      expect(helpers.ne(1, 2)).toBe(true);
-      expect(helpers.ne(1, 1)).toBe(false);
-    });
-
-    it('lt should check less than', () => {
-      expect(helpers.lt(1, 2)).toBe(true);
-      expect(helpers.lt(2, 1)).toBe(false);
-    });
-
-    it('gt should check greater than', () => {
-      expect(helpers.gt(2, 1)).toBe(true);
-      expect(helpers.gt(1, 2)).toBe(false);
-    });
-
-    it('and should check both conditions', () => {
-      expect(helpers.and(true, true)).toBe(true);
-      expect(helpers.and(true, false)).toBe(false);
-    });
-
-    it('or should check either condition', () => {
-      expect(helpers.or(true, false)).toBe(true);
-      expect(helpers.or(false, false)).toBe(false);
-    });
-
-    it('not should negate', () => {
-      expect(helpers.not(true)).toBe(false);
-      expect(helpers.not(false)).toBe(true);
+    it.each([
+      ['eq same', () => helpers.eq(1, 1), true],
+      ['eq diff', () => helpers.eq(1, 2), false],
+      ['ne diff', () => helpers.ne(1, 2), true],
+      ['ne same', () => helpers.ne(1, 1), false],
+      ['lt true', () => helpers.lt(1, 2), true],
+      ['lt false', () => helpers.lt(2, 1), false],
+      ['gt true', () => helpers.gt(2, 1), true],
+      ['gt false', () => helpers.gt(1, 2), false],
+      ['and both', () => helpers.and(true, true), true],
+      ['and one false', () => helpers.and(true, false), false],
+      ['or one true', () => helpers.or(true, false), true],
+      ['or both false', () => helpers.or(false, false), false],
+      ['not true', () => helpers.not(true), false],
+      ['not false', () => helpers.not(false), true],
+    ] as const)('%s', (_label, run, want) => {
+      expect(run()).toEqual(want);
     });
   });
 
   describe('Type Helpers', () => {
-    it('isArray should check array', () => {
-      expect(helpers.isArray([])).toBe(true);
-      expect(helpers.isArray({})).toBe(false);
-    });
-
-    it('isObject should check object', () => {
-      expect(helpers.isObject({})).toBe(true);
-      expect(helpers.isObject([])).toBe(false);
-      expect(helpers.isObject(null)).toBe(false);
-    });
-
-    it('isString should check string', () => {
-      expect(helpers.isString('hello')).toBe(true);
-      expect(helpers.isString(123)).toBe(false);
-    });
-
-    it('isNumber should check number', () => {
-      expect(helpers.isNumber(123)).toBe(true);
-      expect(helpers.isNumber('123')).toBe(false);
-    });
-
-    it('isEmpty should check empty', () => {
-      expect(helpers.isEmpty('')).toBe(true);
-      expect(helpers.isEmpty([])).toBe(true);
-      expect(helpers.isEmpty({})).toBe(true);
-      expect(helpers.isEmpty(null)).toBe(true);
-      expect(helpers.isEmpty('a')).toBe(false);
+    it.each([
+      ['isArray []', () => helpers.isArray([]), true],
+      ['isArray {}', () => helpers.isArray({}), false],
+      ['isObject {}', () => helpers.isObject({}), true],
+      ['isObject []', () => helpers.isObject([]), false],
+      ['isObject null', () => helpers.isObject(null), false],
+      ['isString hello', () => helpers.isString('hello'), true],
+      ['isString 123', () => helpers.isString(123), false],
+      ['isNumber 123', () => helpers.isNumber(123), true],
+      ["isNumber '123'", () => helpers.isNumber('123'), false],
+      ["isEmpty ''", () => helpers.isEmpty(''), true],
+      ['isEmpty []', () => helpers.isEmpty([]), true],
+      ['isEmpty {}', () => helpers.isEmpty({}), true],
+      ['isEmpty null', () => helpers.isEmpty(null), true],
+      ['isEmpty a', () => helpers.isEmpty('a'), false],
+    ] as const)('%s', (_label, run, want) => {
+      expect(run()).toEqual(want);
     });
   });
 
   describe('Output Helpers', () => {
-    it('json should stringify', () => {
-      expect(helpers.json({ a: 1 })).toBe('{"a":1}');
-      expect(helpers.json({ a: 1 }, 2)).toBe('{\n  "a": 1\n}');
-    });
-
-    it('safe should return value', () => {
-      expect(helpers.safe('<b>bold</b>')).toBe('<b>bold</b>');
-    });
-
-    it('defaultValue should return fallback', () => {
-      expect(helpers.defaultValue(null, 'fallback')).toBe('fallback');
-      expect(helpers.defaultValue('value', 'fallback')).toBe('value');
-    });
-
-    it('conditional should return based on condition', () => {
-      expect(helpers.conditional(true, 'yes', 'no')).toBe('yes');
-      expect(helpers.conditional(false, 'yes', 'no')).toBe('no');
+    it.each([
+      ['json compact', () => helpers.json({ a: 1 }), '{"a":1}'],
+      ['json pretty', () => helpers.json({ a: 1 }, 2), '{\n  "a": 1\n}'],
+      ['safe passthrough', () => helpers.safe('<b>bold</b>'), '<b>bold</b>'],
+      ['defaultValue fallback', () => helpers.defaultValue(null, 'fallback'), 'fallback'],
+      ['defaultValue value', () => helpers.defaultValue('value', 'fallback'), 'value'],
+      ['conditional true', () => helpers.conditional(true, 'yes', 'no'), 'yes'],
+      ['conditional false', () => helpers.conditional(false, 'yes', 'no'), 'no'],
+    ] as const)('%s', (_label, run, want) => {
+      expect(run()).toEqual(want);
     });
   });
 
   describe('Edge Cases', () => {
     describe('truncate edge cases', () => {
-      it('should handle suffix longer than target length', () => {
-        const result = helpers.truncate('hello world', 2, '...');
-        expect(result).toBe('...');
-      });
-
-      it('should handle suffix equal to target length', () => {
-        const result = helpers.truncate('hello world', 3, '...');
-        expect(result).toBe('...');
-      });
-
-      it('should clamp to prevent negative slice', () => {
-        const result = helpers.truncate('hello', 1, '.....');
-        expect(result).toBe('.....');
-      });
-
-      it('should work normally when length > suffix length', () => {
-        const result = helpers.truncate('hello world', 8, '...');
-        expect(result).toBe('hello...');
+      it.each([
+        ['hello world', 2, '...', '...'],
+        ['hello world', 3, '...', '...'],
+        ['hello', 1, '.....', '.....'],
+        ['hello world', 8, '...', 'hello...'],
+      ] as const)('truncate(%j, %i, %j) is %j', (input, len, suffix, want) => {
+        expect(helpers.truncate(input, len, suffix)).toBe(want);
       });
     });
 
     describe('divide edge cases', () => {
-      it('should return empty string for division by zero', () => {
-        expect(helpers.divide(10, 0)).toBe('');
-      });
-
-      it('should return empty string for null dividend', () => {
-        expect(helpers.divide(null, 5)).toBe('');
-      });
-
-      it('should handle NaN divisor', () => {
-        expect(helpers.divide(10, NaN)).toBe('');
+      it.each([
+        ['division by zero', () => helpers.divide(10, 0)],
+        ['null dividend', () => helpers.divide(null, 5)],
+        ['NaN divisor', () => helpers.divide(10, NaN)],
+      ] as const)('returns empty string for %s', (_label, run) => {
+        expect(run()).toBe('');
       });
     });
 
@@ -698,24 +430,14 @@ describe('Built-in Helpers', () => {
     });
 
     describe('get helper security', () => {
-      it('should block __proto__ access', () => {
-        const obj = { name: 'test' };
-        expect(helpers.get(obj, '__proto__')).toBe(undefined);
-      });
-
-      it('should block constructor access', () => {
-        const obj = { name: 'test' };
-        expect(helpers.get(obj, 'constructor')).toBe(undefined);
-      });
-
-      it('should block prototype in path', () => {
-        const obj = { nested: { value: 'test' } };
-        expect(helpers.get(obj, '__proto__.polluted')).toBe(undefined);
-      });
-
-      it('should allow normal nested access', () => {
-        const obj = { a: { b: { c: 'deep' } } };
-        expect(helpers.get(obj, 'a.b.c')).toBe('deep');
+      it.each([
+        [{ name: 'test' }, '__proto__', undefined],
+        [{ name: 'test' }, 'constructor', undefined],
+        [{ nested: { value: 'test' } }, '__proto__.polluted', undefined],
+        [{ a: { b: { c: 'deep' } } }, 'a.b.c', 'deep'],
+      ] as const)('get %j is %j', (obj, path, want) => {
+        expect(helpers.get(obj, path)).toBe(want);
+        expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
       });
     });
   });
@@ -723,17 +445,13 @@ describe('Built-in Helpers', () => {
 
 describe('Template Engine', () => {
   describe('createEngine()', () => {
-    it('should create engine with defaults', () => {
+    it('should create engine with defaults', async () => {
       const engine = createEngine();
-      expect(engine).toBeDefined();
       expect(engine.compile).toBeInstanceOf(Function);
       expect(engine.render).toBeInstanceOf(Function);
-    });
-
-    it('should compile string template', async () => {
-      const engine = createEngine();
-      const result = await engine.renderString('{{name}}', { name: 'Test' });
-      expect(result).toBe('Test');
+      expect(engine.renderString).toBeInstanceOf(Function);
+      expect(engine.registerPartial).toBeInstanceOf(Function);
+      expect(await engine.renderString('{{name}}', { name: 'Test' })).toBe('Test');
     });
 
     it('should register and render partial', async () => {
@@ -748,11 +466,6 @@ describe('Template Engine', () => {
       engine.registerHelper('shout', (v) => String(v).toUpperCase() + '!');
       const result = await engine.renderString('{{name | shout}}', { name: 'hello' });
       expect(result).toBe('HELLO!');
-    });
-
-    it('should clear cache', () => {
-      const engine = createEngine({ cache: true });
-      engine.clearCache();
     });
   });
 });
@@ -779,16 +492,6 @@ describe('Integration Tests', () => {
     expect(result).toContain('<header>My App</header>');
     expect(result).toContain('<main>Hello World</main>');
     expect(result).toContain('<footer>© 2024</footer>');
-  });
-
-  it('should properly escape XSS attempts', () => {
-    const template = compile('{{comment}}');
-    const result = template.render({
-      comment: '<script>alert("XSS")</script>'
-    });
-
-    expect(result).not.toContain('<script>');
-    expect(result).toContain('&lt;script&gt;');
   });
 
   it('should handle complex nested iteration', () => {
@@ -895,34 +598,15 @@ describe('Advanced Edge Cases', () => {
   });
 
   describe('Empty and Null Values', () => {
-    it('should handle empty array in each', () => {
-      const template = compile('{{#each items}}{{this}}{{/each}}');
-      expect(template.render({ items: [] })).toBe('');
-    });
-
-    it('should handle null in if', () => {
-      const template = compile('{{#if value}}yes{{/if}}');
-      expect(template.render({ value: null })).toBe('');
-    });
-
-    it('should handle undefined variables gracefully', () => {
-      const template = compile('Hello {{name}}!');
-      expect(template.render({})).toBe('Hello !');
-    });
-
-    it('should handle deeply nested undefined paths', () => {
-      const template = compile('{{a.b.c.d.e}}');
-      expect(template.render({})).toBe('');
-    });
-
-    it('should handle empty string as falsy', () => {
-      const template = compile('{{#if name}}has name{{/if}}');
-      expect(template.render({ name: '' })).toBe('');
-    });
-
-    it('should handle zero as falsy', () => {
-      const template = compile('{{#if count}}has count{{/if}}');
-      expect(template.render({ count: 0 })).toBe('');
+    it.each([
+      { tpl: '{{#each items}}{{this}}{{/each}}', data: { items: [] }, want: '' },
+      { tpl: '{{#if value}}yes{{/if}}', data: { value: null }, want: '' },
+      { tpl: 'Hello {{name}}!', data: {}, want: 'Hello !' },
+      { tpl: '{{a.b.c.d.e}}', data: {}, want: '' },
+      { tpl: '{{#if name}}has name{{/if}}', data: { name: '' }, want: '' },
+      { tpl: '{{#if count}}has count{{/if}}', data: { count: 0 }, want: '' },
+    ])('empty/null case $tpl', ({ tpl, data, want }) => {
+      expect(compile(tpl).render(data)).toBe(want);
     });
   });
 
@@ -944,19 +628,12 @@ describe('Advanced Edge Cases', () => {
   });
 
   describe('Whitespace Handling', () => {
-    it('should preserve whitespace in text', () => {
-      const template = compile('  hello  world  ');
-      expect(template.render({})).toBe('  hello  world  ');
-    });
-
-    it('should handle tabs and newlines', () => {
-      const template = compile('line1\n\tline2\n\t\tline3');
-      expect(template.render({})).toBe('line1\n\tline2\n\t\tline3');
-    });
-
-    it('should handle whitespace around variables', () => {
-      const template = compile('{{  name  }}');
-      expect(template.render({ name: 'test' })).toBe('test');
+    it.each([
+      { tpl: '  hello  world  ', data: {}, want: '  hello  world  ' },
+      { tpl: 'line1\n\tline2\n\t\tline3', data: {}, want: 'line1\n\tline2\n\t\tline3' },
+      { tpl: '{{  name  }}', data: { name: 'test' }, want: 'test' },
+    ])('whitespace $tpl', ({ tpl, data, want }) => {
+      expect(compile(tpl).render(data)).toBe(want);
     });
   });
 });
@@ -990,88 +667,54 @@ describe('Async Rendering', () => {
 
 describe('Security', () => {
   describe('XSS Prevention', () => {
-    it('should escape HTML in variables by default', () => {
-      const template = compile('{{html}}');
-      const result = template.render({ html: '<script>alert("XSS")</script>' });
-      expect(result).not.toContain('<script>');
-      expect(result).toContain('&lt;script&gt;');
+    it('escapes every value with the HTML-escaping oracle, plain text included', () => {
+      const esc = (s: string) =>
+        s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      const corpus = [
+        '<script>alert("XSS")</script>',
+        'A & B',
+        '"quoted"',
+        "it's",
+        '5 > 3',
+        '5 > 3 && 10 <= 20',
+        'a < 5 && 5 > 2',
+        '10 <= 20 && 20 >= 10',
+        '<img src=x onerror=alert(1)>',
+        '<img src=x',
+        '<scr<script>ipt>alert(1)</script>',
+        '<a title=">">ok</a>',
+        '<<script>alert(1)<</script>',
+      ];
+      const template = compile('{{v}}');
+      for (const input of corpus) expect(template.render({ v: input })).toBe(esc(input));
     });
 
-    it('should escape ampersands', () => {
-      const template = compile('{{text}}');
-      expect(template.render({ text: 'A & B' })).toBe('A &amp; B');
-    });
-
-    it('should escape quotes', () => {
-      const template = compile('{{text}}');
-      expect(template.render({ text: '"quoted"' })).toBe('&quot;quoted&quot;');
-    });
-
-    it('should escape single quotes', () => {
-      const template = compile('{{text}}');
-      expect(template.render({ text: "it's" })).toBe('it&#39;s');
-    });
-
-    it('should allow raw output with triple mustache', () => {
-      const template = compile('{{{html}}}');
-      const result = template.render({ html: '<b>bold</b>' });
-      expect(result).toBe('<b>bold</b>');
-    });
-
-    it('should allow raw output with &', () => {
-      const template = compile('{{& html}}');
-      const result = template.render({ html: '<i>italic</i>' });
-      expect(result).toBe('<i>italic</i>');
+    it.each([
+      { tpl: '{{{html}}}', value: '<b>bold</b>' },
+      { tpl: '{{& html}}', value: '<i>italic</i>' },
+    ])('raw mode $tpl does not escape', ({ tpl, value }) => {
+      expect(compile(tpl).render({ html: value })).toBe(value);
     });
   });
 
   describe('Prototype Pollution Prevention', () => {
-    it('should block __proto__ access in variables', () => {
-      const template = compile('{{__proto__}}');
-      const result = template.render({});
-      expect(result).toBe('');
+    it.each([
+      { tpl: '{{__proto__}}', data: {} },
+      { tpl: '{{constructor}}', data: {} },
+      { tpl: '{{obj.__proto__}}', data: { obj: { name: 'test' } } },
+      { tpl: '{{constructor.constructor}}', data: {} },
+      { tpl: '{{a.__proto__.polluted}}', data: { a: {} } },
+      { tpl: '{{obj | get "__proto__"}}', data: { obj: { name: 'test' } } },
+      { tpl: '{{obj | get "constructor"}}', data: { obj: { name: 'test' } } },
+      { tpl: '{{constructor.constructor("return this")()}}', data: {} },
+    ])('blocks $tpl', ({ tpl, data }) => {
+      expect(compile(tpl).render(data)).toBe('');
+      expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+      expect(Object.getPrototypeOf({})).toBe(Object.prototype);
     });
 
-    it('should block constructor access in variables', () => {
-      const template = compile('{{constructor}}');
-      const result = template.render({});
-      expect(result).toBe('');
-    });
-
-    it('should block prototype access in nested paths', () => {
-      const template = compile('{{obj.__proto__}}');
-      const result = template.render({ obj: { name: 'test' } });
-      expect(result).toBe('');
-    });
-
-    it('should block constructor.constructor RCE attempts', () => {
-      const template = compile('{{constructor.constructor}}');
-      const result = template.render({});
-      expect(result).toBe('');
-    });
-
-    it('should block __proto__ in nested property access', () => {
-      const template = compile('{{a.__proto__.polluted}}');
-      const result = template.render({ a: {} });
-      expect(result).toBe('');
-    });
-
-    it('should block prototype in get helper', () => {
-      const template = compile('{{obj | get "__proto__"}}');
-      const result = template.render({ obj: { name: 'test' } });
-      expect(result).toBe('');
-    });
-
-    it('should block constructor in get helper', () => {
-      const template = compile('{{obj | get "constructor"}}');
-      const result = template.render({ obj: { name: 'test' } });
-      expect(result).toBe('');
-    });
-
-    it('should allow legitimate property access', () => {
-      const template = compile('{{user.name}}');
-      const result = template.render({ user: { name: 'Alice' } });
-      expect(result).toBe('Alice');
+    it('allows legitimate property access', () => {
+      expect(compile('{{user.name}}').render({ user: { name: 'Alice' } })).toBe('Alice');
     });
   });
 
@@ -1110,17 +753,7 @@ describe('Security', () => {
     });
   });
 
-  describe('Injection Prevention', () => {
-    it('should not execute JavaScript in templates', () => {
-      const template = compile('{{constructor.constructor("return this")()}}');
-      expect(() => template.render({})).not.toThrow();
-    });
 
-    it('should handle __proto__ safely', () => {
-      const template = compile('{{__proto__}}');
-      expect(() => template.render({})).not.toThrow();
-    });
-  });
 });
 
 describe('Helper Combinations', () => {
@@ -1198,17 +831,7 @@ describe('Engine Advanced', () => {
 
 describe('Error Handling', () => {
   describe('Parse Errors', () => {
-    it('should throw on unclosed variable tag', () => {
-      expect(() => parse('{{name')).toThrow(TemplateParseError);
-    });
 
-    it('should throw on mismatched block tags', () => {
-      expect(() => parse('{{#if a}}{{/each}}')).toThrow(TemplateParseError);
-    });
-
-    it('should throw on orphaned closing tag', () => {
-      expect(() => parse('{{/if}}')).toThrow(TemplateParseError);
-    });
 
     it('should include line/column in error', () => {
       try {
@@ -1216,7 +839,9 @@ describe('Error Handling', () => {
         expect.fail('Should have thrown');
       } catch (e) {
         expect(e).toBeInstanceOf(TemplateParseError);
-        expect((e as TemplateParseError).line).toBeDefined();
+        expect((e as TemplateParseError).line).toBe(2);
+        expect((e as TemplateParseError).column).toBe(1);
+        expect((e as Error).message).toBe('Unclosed template tag at line 2, column 1');
       }
     });
   });
@@ -1224,12 +849,12 @@ describe('Error Handling', () => {
   describe('Render Errors', () => {
     it('should not throw on missing variable', () => {
       const template = compile('{{missing}}');
-      expect(() => template.render({})).not.toThrow();
+      expect(template.render({})).toBe('');
     });
 
     it('should not throw on missing nested path', () => {
       const template = compile('{{a.b.c}}');
-      expect(() => template.render({})).not.toThrow();
+      expect(template.render({})).toBe('');
     });
 
     it('should handle helper errors gracefully', () => {

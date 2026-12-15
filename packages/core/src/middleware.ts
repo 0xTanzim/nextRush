@@ -1,20 +1,15 @@
 import {
-  DISPATCH_SETTLED_SYNC,
-  RESOLVED_PROMISE as RESOLVED,
   type Context,
-  type DispatchMarkerCarrier,
   type Middleware,
   type Next,
 } from '@nextrush/types';
 import {
+  createCursorMiddlewareRunner,
   createEmptyMiddlewareRunner,
+  createFourMiddlewareRunner,
   createSingleMiddlewareRunner,
   createThreeMiddlewareRunner,
   createTwoMiddlewareRunner,
-  emitDoubleResponseWarning,
-  invokeTerminalStep,
-  invokeUnrolledStep,
-  rejectMultipleNext,
 } from './middleware-fastpaths';
 
 export type ComposedMiddleware = (ctx: Context, next?: Next) => Promise<void>;
@@ -75,53 +70,24 @@ export function composePipeline(
     }
   }
 
-  const plan: DispatchPlan = { stack, len, warnDoubleResponse, terminalLast };
-  return function composedMiddleware(ctx: Context, next?: Next): Promise<void> {
-    return dispatchStep({ plan, ctx, outer: next, index: 0 }, 0);
-  };
-}
-
-interface DispatchPlan {
-  readonly stack: readonly Middleware[];
-  readonly len: number;
-  readonly warnDoubleResponse: boolean;
-  readonly terminalLast: boolean;
-}
-
-interface DispatchState {
-  readonly plan: DispatchPlan;
-  readonly ctx: Context;
-  readonly outer: Next | undefined;
-  index: number;
-}
-
-function dispatchStep(state: DispatchState, i: number): Promise<void> {
-  state.index = i;
-  const ctx = state.ctx;
-  const plan = state.plan;
-  const len = plan.len;
-
-  if (plan.terminalLast && i === len - 1 && state.outer === undefined) {
-    return invokeTerminalStep(plan.stack[i]!, ctx);
-  }
-
-  const fn = i < len ? plan.stack[i] : i === len ? state.outer : undefined;
-  if (fn === undefined) {
-    if (state.outer === undefined) {
-      (ctx as Context & DispatchMarkerCarrier)[DISPATCH_SETTLED_SYNC] = true;
+  if (len === 4) {
+    const first = stack[0];
+    const second = stack[1];
+    const third = stack[2];
+    const fourth = stack[3];
+    if (first && second && third && fourth) {
+      return createFourMiddlewareRunner(
+        first,
+        second,
+        third,
+        fourth,
+        warnDoubleResponse,
+        terminalLast
+      );
     }
-    return RESOLVED;
   }
 
-  return invokeUnrolledStep(fn, ctx, createNext(state, i), i !== 0);
-}
-
-function createNext(state: DispatchState, i: number): Next {
-  return (): Promise<void> => {
-    if (state.index > i) return rejectMultipleNext();
-    if (state.plan.warnDoubleResponse && state.ctx.responded) emitDoubleResponseWarning(i);
-    return dispatchStep(state, i + 1);
-  };
+  return createCursorMiddlewareRunner(stack, warnDoubleResponse, terminalLast);
 }
 
 export function isMiddleware(fn: unknown): fn is Middleware {

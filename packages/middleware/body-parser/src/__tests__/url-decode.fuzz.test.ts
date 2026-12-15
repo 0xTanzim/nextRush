@@ -52,12 +52,6 @@ describe('parseUrlEncoded() — fuzz invariants (task 8.4)', () => {
     expect((Object.prototype as any).polluted).toBeUndefined();
   });
 
-  it('terminates within bounded time for a pathological deeply-nested key', () => {
-    const deep = 'a' + '[x]'.repeat(2000);
-    const start = performance.now();
-    expectOnlyTypedThrow(() => parseUrlEncoded(`${deep}=v`));
-    expect(performance.now() - start).toBeLessThan(1000);
-  });
 });
 
 describe('setNestedValue() — fuzz invariants (task 8.4)', () => {
@@ -85,5 +79,17 @@ describe('setNestedValue() — fuzz invariants (task 8.4)', () => {
     expect(JSON.stringify(Object.getOwnPropertyNames(Object.prototype))).toBe(before);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((Object.prototype as any).polluted).toBeUndefined();
+  });
+
+  it('rejects non-digit array properties like a[0foo] without polluting Array instances', () => {
+    const bag = Object.create(null) as Record<string, unknown>;
+    setNestedValue(bag, 'items[0]', 'ok');
+    setNestedValue(bag, 'items[0foo]', 'polluted');
+    setNestedValue(bag, 'items[1][bar]', 'valid');
+    const items = bag['items'] as unknown[];
+    expect(Array.isArray(items)).toBe(true);
+    expect(items[0]).toBe('ok');
+    expect((items as unknown as Record<string, unknown>)['0foo']).toBeUndefined();
+    expect((items[1] as Record<string, unknown>)['bar']).toBe('valid');
   });
 });

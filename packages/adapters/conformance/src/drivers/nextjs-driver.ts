@@ -27,13 +27,27 @@ import type { Configure, ConformanceDriver, DispatchInit, DispatchResult } from 
 
 const BASE_URL = 'http://127.0.0.1';
 
+/** Build wire headers from a dispatch spec, appending duplicate fields. */
+function toHeaders(headers: DispatchInit['headers']): Headers | undefined {
+  if (headers === undefined) return undefined;
+  const built = new Headers();
+  for (const [name, value] of Object.entries(headers)) {
+    if (Array.isArray(value)) {
+      for (const entry of value) built.append(name, entry);
+    } else {
+      built.append(name, value);
+    }
+  }
+  return built;
+}
+
 /** Build a synthetic `Request` from the dispatch spec, as Next.js would pass one. */
 function toRequest(init?: DispatchInit): Request {
   const method = (init?.method ?? 'GET').toUpperCase();
   const hasBody = init?.body !== undefined && method !== 'GET' && method !== 'HEAD';
   return new Request(new URL(init?.path ?? '/', BASE_URL), {
     method,
-    headers: init?.headers,
+    headers: toHeaders(init?.headers),
     ...(hasBody ? { body: init.body } : {}),
   });
 }
@@ -55,6 +69,7 @@ export const nextjsDriver: ConformanceDriver = {
   teardownOnShutdown: false, // no server lifetime, like edge (F-14) — handle() never calls close()
   transportAbortFiresSignal: true, // the forwarded Request's own .signal aborts, same as edge
   honorsCloudflareIp: true, // reuses the edge context → cf-connecting-ip precedence (F-11)
+  honorsPostHandlerHeaderWrite: true,
   supportsQuery: false,
   // `false`, because this driver builds its synthetic Request through `URL`, which
   // resolves a dot segment before anything downstream can see it — the target that

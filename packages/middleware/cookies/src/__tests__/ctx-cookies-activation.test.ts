@@ -133,7 +133,7 @@ describe('cookies() activation of ctx.cookies (RFC-034)', () => {
     const ctx = createMockContext();
     await cookies()(ctx as never, createNext());
 
-    expect(() => ctx.cookies.set('a', { token: 'x' })).not.toThrow();
+    ctx.cookies.set('a', { token: 'x' } as never);
     const setCookies = ctx._responseHeaders['set-cookie'] as string[];
     expect(setCookies[0]).toMatch(/^a=;/);
   });

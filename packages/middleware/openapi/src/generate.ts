@@ -64,7 +64,6 @@ const STATUS_TEXT: Readonly<Record<number, string>> = {
   500: 'Internal Server Error',
 };
 
-const ALL_OPENAPI_VERBS_31 = ['get', 'post', 'put', 'delete', 'patch', 'head', 'options'] as const;
 const ALL_OPENAPI_VERBS_32 = [
   'get',
   'post',
@@ -75,6 +74,7 @@ const ALL_OPENAPI_VERBS_32 = [
   'head',
   'options',
 ] as const;
+const ALL_OPENAPI_VERBS_31 = ALL_OPENAPI_VERBS_32.filter((verb) => verb !== 'query');
 
 function deriveOperationId(route: RouteDefinition, verb: string): string {
   const slug = route.path.split(/[^A-Za-z0-9]+/).filter(Boolean).join('_');

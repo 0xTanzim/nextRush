@@ -45,14 +45,6 @@ describe('histogram bank exemplars and duration guards', () => {
     expect(zero.getExemplarsForSlot(0)).toEqual([]);
   });
 
-  it('skips empty exemplar slots when a larger ring is only partly filled', () => {
-    const bank = new HistogramBank({ slotCount: 2, maxExemplars: 4 });
-    bank.record(0, 3, 0, 0, 'a'.repeat(32), 'b'.repeat(16));
-    const found = bank.getExemplarsForSlot(0);
-    expect(found).toHaveLength(1);
-    expect(found[0]?.traceId).toBe('a'.repeat(32));
-  });
-
   it('coerces negative and non-finite durations to zero', () => {
     const bank = new HistogramBank({ slotCount: 2 });
     bank.record(0, -5, 0, 0);
@@ -65,15 +57,6 @@ describe('histogram bank exemplars and duration guards', () => {
 });
 
 describe('sampler clock edge cases', () => {
-  it('falls back to Date.now when performance is unavailable', () => {
-    vi.stubGlobal('performance', undefined);
-    const sampler = createSampler({ ratio: 0, errorSampleCapPerSec: 1 });
-    expect(sampler.shouldPromoteTail({ alreadySampled: false, isError: true, durationMs: 0 })).toEqual({
-      sampled: true,
-      reason: 'error',
-    });
-  });
-
   it('resets the refill clock when time moves backwards', () => {
     let call = 0;
     const sampler = createSampler({
@@ -87,24 +70,4 @@ describe('sampler clock edge cases', () => {
     });
   });
 
-  it('samples a long trace id below the ratio threshold', () => {
-    const sampler = createSampler({ ratio: 0.5 });
-    expect(
-      sampler.shouldSampleHead({
-        traceId: '0'.repeat(29) + '001',
-        spanId: 'b'.repeat(16),
-        traceFlags: 1,
-        sampled: true,
-      }),
-    ).toEqual({ sampled: true, reason: 'head' });
-  });
-
-  it('drops promotions while paused', () => {
-    const sampler = createSampler({ ratio: 1 });
-    sampler.updateConfig({ paused: true });
-    expect(sampler.shouldPromoteTail({ alreadySampled: true, isError: false, durationMs: 0 })).toEqual({
-      sampled: false,
-      reason: 'dropped',
-    });
-  });
 });

@@ -21,7 +21,7 @@ describe('capabilityProfileFor', () => {
     const profile = capabilityProfileFor('unknown');
     expect(profile.runtime).toBe('unknown');
     expect(profile.capabilities).toEqual(capabilitiesFor('unknown'));
-    expect(typeof profile.capabilities.fetch).toBe('boolean');
+    expect(profile.capabilities.fetch).toBe(true);
     expect(profile.capabilities.nodeStreams).toBe(false);
   });
 });

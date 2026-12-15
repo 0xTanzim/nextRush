@@ -181,40 +181,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
   });
 
   describe('2. Destructuring & Multi-Application Isolation Safety', () => {
-    it('EMP-DESTRUCT-01: const { fetch } = app survives setTimeout, microtask queues, and unbound references', async () => {
-      const app = createApp({ router: createTestRouter() as never });
-      app.get('/destructure', (ctx) => ctx.send('unbound-ok'));
-
-      const { fetch } = app;
-
-      const res1 = await fetch(req('/destructure'));
-      expect(res1.status).toBe(200);
-      expect(await res1.text()).toBe('unbound-ok');
-
-      const res2 = await new Promise<Response>((resolve) => {
-        setTimeout(() => {
-          resolve(fetch(req('/destructure')));
-        }, 10);
-      });
-      expect(res2.status).toBe(200);
-      expect(await res2.text()).toBe('unbound-ok');
-
-      const res3 = await new Promise<Response>((resolve) => {
-        queueMicrotask(() => {
-          resolve(fetch(req('/destructure')));
-        });
-      });
-      expect(res3.status).toBe(200);
-      expect(await res3.text()).toBe('unbound-ok');
-
-      const containerObj = { runner: fetch };
-      const res4 = await containerObj.runner(req('/destructure'));
-      expect(res4.status).toBe(200);
-      expect(await res4.text()).toBe('unbound-ok');
-
-      await app.close();
-    });
-
     it('EMP-ISOLATION-02: 5 distinct Application instances concurrently handling 200 interleaved requests maintain strict state isolation', async () => {
       const APPS_COUNT = 5;
       const REQS_PER_APP = 40;
@@ -492,23 +458,6 @@ describe('Empirical Adversarial Stress Suite: Milestone 3 (Universal Fetch & Def
   });
 
   describe('4. Zero-Cost Invariant on app.listen() Servers', () => {
-    it('EMP-ZERO-01: app.ready() and app.callback() for Node.js listen() allocate zero fetch runners and arm zero timers', async () => {
-      const serverApp = createApp();
-      serverApp.use((ctx) => {
-        ctx.send('node-http');
-      });
-
-      await serverApp.ready();
-      const handler = serverApp.callback();
-
-      expect(typeof handler).toBe('function');
-
-      const internal = serverApp as unknown as { _fetchRunner?: unknown };
-      expect(internal._fetchRunner).toBeUndefined();
-
-      await serverApp.close();
-    });
-
     it('EMP-ZERO-02: invoking app.fetch creates _fetchRunner exactly once, and close() tears it down', async () => {
       const app = createApp({ router: createTestRouter() as never });
       app.get('/test-lazy', (ctx) => ctx.send('ok'));

@@ -4,7 +4,12 @@ import { drivers } from '../drivers';
 import { defineConformanceSuite } from '../suite';
 import { json } from '../support';
 
-const lazyDrivers = drivers.map((driver) => ({ ...driver, name: `lazy:${driver.name}` }));
+// Only node (live socket stream) and serverless (buffered event body) deliver
+// bodies differently; the web drivers share one in-process Request body path,
+// and real bun/deno socket lazy parsing is covered by their runner tests.
+const lazyDrivers = drivers
+  .filter((driver) => driver.name === 'node' || driver.name === 'serverless')
+  .map((driver) => ({ ...driver, name: `lazy:${driver.name}` }));
 
 describe.each(lazyDrivers)(
   'conformance: full suite with bodyParser({ lazy: true }) [$name]',

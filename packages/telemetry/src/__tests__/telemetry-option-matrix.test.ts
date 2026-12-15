@@ -82,7 +82,8 @@ describe('createTelemetry validation and option defaults', () => {
     const snap = tel.snapshot();
     expect(snap.service.name).toBe('options');
     expect(snap.service.version).toBe('1.2.3');
-    expect(snap.hdr).toBeDefined();
+    expect(snap.hdr?.significantDigits).toBe(3);
+    expect(snap.hdr?.count).toBe(0);
     expect(typeof tel.toPrometheus()).toBe('string');
   });
 
@@ -240,11 +241,11 @@ describe('span limits, stage timings and streaming metrics', () => {
     observer.onRequestEnd(token, 200, 10, 20, false);
 
     const root = spans.find((s) => s.name === '/stages');
-    expect(root).toBeDefined();
+    expect([root?.kind, root?.statusCode, root?.error]).toEqual(['SERVER', 200, false]);
     const raw = root?.attributes?.['nextrush.diag.stage_timings'];
     expect(typeof raw).toBe('string');
     expect(raw).toContain('middleware');
-    expect(root?.attributes?.['nextrush.diag.slowest_span']).toBeDefined();
+    expect(['middleware:mw.outer', 'handler:handler.inner']).toContain(root?.attributes?.['nextrush.diag.slowest_span']);
     expect(spans.some((s) => s.name === 'middleware:mw.outer')).toBe(true);
   });
 
@@ -280,7 +281,9 @@ describe('span limits, stage timings and streaming metrics', () => {
     const token = observer.onRequestStart(asCtx(fakeCtx('/stream')), 0);
     observer.onRouteMatched?.(token, 0, '/stream', 1);
     observer.onStreamFirstToken?.(token, 12);
+    observer.onStreamFirstToken?.(token, 99);
     observer.onStreamTokens?.(token, 40);
+    observer.onStreamTokens?.(token, 0);
     advanceClock(2);
     observer.onRequestEnd(token, 200, 0, 0, false);
 
@@ -315,24 +318,11 @@ describe('span limits, stage timings and streaming metrics', () => {
     const observer = tel.observer;
     const token = observer.onRequestStart(asCtx(fakeCtx('/cpu2')), 0);
     observer.onRouteMatched?.(token, 0, '/cpu2', 1);
-    expect(() =>{  observer.onRequestEnd(token, 200, 0, 0, false); }).not.toThrow();
-  });
-
-  it('records an error that surfaces after the request already ended', () => {
-    const spans: SpanExportRecord[] = [];
-    const tel = createTelemetry({
-      serviceName: 'post-end-error',
-      sampling: { ratio: 1 },
-      sinks: [{ onSpan: (s) => spans.push(s) }],
-    });
-    const observer = tel.observer;
-    const token = observer.onRequestStart(asCtx(fakeCtx('/post')), 0);
-    observer.onRouteMatched?.(token, 0, '/post', 1);
     observer.onRequestEnd(token, 200, 0, 0, false);
-    observer.onRequestEnd(token, 500, 0, 0, false, new Error('late failure'));
-
-    expect(spans.some((s) => s.name === 'error:Error')).toBe(true);
+    expect(tel.snapshot().routes.map((r) => [r.routePattern, r.count])).toEqual([['/cpu2', 1]]);
+    expect(tel.snapshot().inFlight).toBe(0);
   });
+
 });
 
 describe('wide events, redaction and trust-parent sampling', () => {

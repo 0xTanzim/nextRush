@@ -1,7 +1,5 @@
 import type { Context } from '@nextrush/types';
 import { describe, expect, it, vi } from 'vitest';
-import { resolveErrorCode } from '../codes';
-import { getErrorStatus } from '../factory';
 import { errorHandler } from '../middleware';
 
 function createMockContext(): Context {
@@ -49,13 +47,6 @@ const internal = Object.assign(new Error('relation "users" does not exist'), {
 });
 
 describe('errorHandler derives the code through the shared contract', () => {
-  it('reports each error with the code the contract resolves', async () => {
-    for (const error of [parserError, statusOnly, internal]) {
-      const body = await handle(error);
-      expect(body.code).toBe(resolveErrorCode(error, getErrorStatus(error)));
-    }
-  });
-
   it('keeps a client parser error code and its status', async () => {
     const body = await handle(parserError);
     expect(body).toEqual({

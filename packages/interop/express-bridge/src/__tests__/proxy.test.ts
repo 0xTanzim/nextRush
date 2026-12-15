@@ -133,9 +133,10 @@ describe('response proxy (four buckets)', () => {
       string,
       unknown
     > & { status: (n: number) => unknown; json: (b: unknown) => unknown };
-    res.status(201).json({ ok: true });
+    expect(res.status(201)).toBe(res);
+    res.json({ ok: true });
     expect(c.status).toBe(201);
-    expect(c.responded).toBe(false);
+    expect(c.json).toHaveBeenCalledWith({ ok: true });
   });
 
   it('sets statusCode overlay', () => {
@@ -147,11 +148,15 @@ describe('response proxy (four buckets)', () => {
 
   it('setHeader overlay writes via ctx.set', () => {
     const c = ctx();
-    const res = createResponseProxy({ ctx: c, rawRes: rawRes(), onTerminal: vi.fn() }) as {
+    const r = rawRes();
+    const rawSetHeader = vi.fn();
+    r.setHeader = rawSetHeader;
+    const res = createResponseProxy({ ctx: c, rawRes: r, onTerminal: vi.fn() }) as {
       setHeader: (f: string, v: string) => unknown;
     };
     res.setHeader('X-Foo', 'bar');
     expect(c.set).toHaveBeenCalledWith('X-Foo', 'bar');
+    expect(rawSetHeader).not.toHaveBeenCalled();
   });
 
   it('passes through Node response members (on, write)', () => {

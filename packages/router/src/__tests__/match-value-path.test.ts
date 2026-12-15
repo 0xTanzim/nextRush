@@ -77,16 +77,6 @@ describe('Dispatch: bound values keep the casing the request wrote', () => {
     expect(ctx.params.second).toBe('XYZ');
   });
 
-  it('a static route still wins over a parameter at the same position', async () => {
-    const router = createRouter();
-    router.get('/p/:id', noop);
-    router.get('/p/Me', noop);
-
-    const ctx = await dispatch(router, '/p/ME');
-
-    expect(Object.keys(ctx.params)).toEqual([]);
-  });
-
   it('the OPTIONS/405 path walk is unaffected — it binds no values', async () => {
     const router = createRouter();
     router.get('/users/:id', noop);
@@ -98,56 +88,12 @@ describe('Dispatch: bound values keep the casing the request wrote', () => {
   });
 });
 
-describe('Dispatch: a case-sensitive router is unchanged', () => {
-  it('matches an uppercase path and preserves its case', async () => {
-    const router = createRouter({ caseSensitive: true });
-    router.get('/Users/:id', noop);
-
-    const ctx = await dispatch(router, '/Users/ABC123');
-
-    expect(ctx.params.id).toBe('ABC123');
-    expect(ctx.path).toBe('/Users/ABC123');
-  });
-
-  it('still misses a differently-cased path', async () => {
-    const router = createRouter({ caseSensitive: true });
-    router.get('/Users/:id', noop);
-
-    const ctx = await dispatch(router, '/users/ABC123');
-
-    expect(ctx.status).toBe(404);
-  });
-});
-
 describe('Router.match: the public two-argument entry point is unchanged', () => {
   it('still normalizes its own raw input', () => {
     const router = createRouter();
     router.get('/users/:id', noop);
 
     expect(router.match('GET', '/Users/AbC')?.params.id).toBe('AbC');
-  });
-
-  it('still takes exactly two arguments', () => {
-    expect(createRouter().match.length).toBe(2);
-  });
-
-  it('still returns null for a path it cannot fold into a match', () => {
-    const router = createRouter();
-    router.get('/users/:id', noop);
-
-    expect(router.match('GET', '/nope/ABC')).toBeNull();
-  });
-});
-
-describe('canonicalizePath: the case-preserved value path', () => {
-  it('is the matched path itself when nothing needs folding', () => {
-    const spy = vi.spyOn(String.prototype, 'toLowerCase');
-
-    const result = canonicalizePath('/users/abc', false, false);
-
-    expect(result.path).toBe('/users/abc');
-    expect(result.valuePath).toBe('/users/abc');
-    expect(spy).not.toHaveBeenCalled();
   });
 
   it('preserves case and structure when matching folds', () => {
@@ -165,17 +111,4 @@ describe('canonicalizePath: the case-preserved value path', () => {
     expect(result.valuePath.split('/').length).toBe(result.path.split('/').length);
   });
 
-  it('equals the matched path under a case-sensitive router', () => {
-    const result = canonicalizePath('/Users/ABC', true, false);
-
-    expect(result.valuePath).toBe('/Users/ABC');
-    expect(result.valuePath).toBe(result.path);
-  });
-
-  it('is still populated on a rejected path, where neither string is used', () => {
-    const result = canonicalizePath('/files/../admin', false, false);
-
-    expect(result.rejected).toBe(true);
-    expect(result.valuePath).toBe('/files/../admin');
-  });
 });

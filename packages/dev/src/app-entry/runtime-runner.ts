@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -131,10 +130,9 @@ export async function runAxWorker(
     };
   }
 
-  const payloadDir = join(tmpdir(), `nextrush-worker-req-${randomUUID()}`);
+  const payloadDir = mkdtempSync(join(tmpdir(), 'nextrush-worker-req-'));
   const payloadFile = join(payloadDir, 'payload.json');
-  mkdirSync(payloadDir, { recursive: true, mode: 0o700 });
-  writeFileSync(payloadFile, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
+  writeFileSync(payloadFile, JSON.stringify(payload), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
 
   try {
     const { command, args } = buildWorkerCommand(runtime, payloadFile);

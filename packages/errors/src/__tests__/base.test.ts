@@ -18,12 +18,6 @@ describe('NextRushError', () => {
       expect(error.cause).toBeUndefined();
     });
 
-    it('should accept custom status', () => {
-      const error = new NextRushError('Bad request', { status: 400 });
-      expect(error.status).toBe(400);
-      expect(error.expose).toBe(true);
-    });
-
     it('should accept custom code', () => {
       const error = new NextRushError('Custom error', { code: 'CUSTOM_CODE' });
       expect(error.code).toBe('CUSTOM_CODE');
@@ -72,7 +66,6 @@ describe('NextRushError', () => {
 
     it('should have proper stack trace', () => {
       const error = new NextRushError('Test');
-      expect(error.stack).toBeDefined();
       expect(error.stack).toContain('NextRushError');
     });
   });

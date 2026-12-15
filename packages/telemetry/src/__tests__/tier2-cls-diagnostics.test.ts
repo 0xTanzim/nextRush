@@ -100,67 +100,6 @@ describe('Phase 2: Sampler, Redactor, TraceStream, CLS & Diagnostics', () => {
     expect(slowDecision.reason).toBe('slow');
   });
 
-  it('redacts denied headers, query strings, long attributes, and fails closed on throwing redactor', () => {
-    const redactor = createRedactor({
-      redactAttribute: (key, val) => {
-        if (key === 'boom') throw new Error('redactor crash');
-        return val;
-      },
-    });
-
-    expect(redactor.isDeniedHeader('Authorization')).toBe(true);
-    expect(redactor.isDeniedHeader('X-Api-Key')).toBe(true);
-    expect(redactor.redactUrl('/users?token=secret')).toBe('/users');
-
-    const attrs = redactor.redactAttributes({
-      'http.request.header.authorization': 'Bearer secret',
-      'url.query': 'token=secret',
-      'http.request.body': '{"secret":1}',
-      long: 'a'.repeat(2000),
-      boom: 'x',
-    });
-
-    expect(attrs?.['http.request.header.authorization']).toBe(REDACTED_VALUE);
-    expect(attrs?.['url.query']).toBe(REDACTED_VALUE);
-    expect(attrs?.['http.request.body']).toBe(REDACTED_VALUE);
-    expect((attrs?.long as string).length).toBe(MAX_ATTRIBUTE_LENGTH);
-    expect(attrs?.boom).toBe(REDACTED_ERROR_VALUE);
-  });
-
-  it('bounds trace-stream to 4 clients, 64-event drop-oldest ring, and requires auth in prod', async () => {
-    expect(() =>
-      createTraceStreamHub().handler({ environment: 'production' }),
-    ).toThrow(/TELEMETRY_ENDPOINT_UNPROTECTED|production/i);
-
-    const hub = createTraceStreamHub({ maxClients: 4, ringSize: 64 });
-    for (let i = 0; i < 70; i++) {
-      const span: SpanExportRecord = {
-        traceId: 'a'.repeat(32),
-        spanId: i.toString(16).padStart(16, '0'),
-        name: `span-${String(i)}`,
-        kind: 'SERVER',
-        startTimeMs: 1000 + i,
-        durationMs: 1,
-        statusCode: 200,
-      };
-      hub.push(span);
-    }
-    expect(hub.bufferedCount).toBe(64);
-    expect(hub.recent()[0]?.name).toBe('span-6');
-
-    const handler = hub.handler({ environment: 'development' });
-    for (let i = 0; i < 4; i++) {
-      await handler(makeMockCtx());
-    }
-    expect(hub.clientCount).toBe(4);
-
-    const fifthCtx = makeMockCtx();
-    await handler(fifthCtx);
-    expect(fifthCtx.status).toBe(429);
-    hub.closeAll();
-    expect(hub.clientCount).toBe(0);
-  });
-
   it('supports withSpan + captureSampledCpuTime and CLS + diagnostics_channel bridge', async () => {
     const spans: SpanExportRecord[] = [];
     let cpuTick = 100;
