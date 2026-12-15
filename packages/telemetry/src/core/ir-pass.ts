@@ -211,7 +211,7 @@ export function applyTelemetryIRPass(
   const globalStackFns = new Set<unknown>();
   if (options?.stackStages !== undefined) {
     const collect = (stages: readonly StageIR[]): void => {
-      for (let i = 0; i < stages.length; i++) globalStackFns.add(stages[i]!.fn);
+      for (const stage of stages) globalStackFns.add(stage.fn);
     };
     for (const seg of options.stackStages.guardPreStages) collect(seg);
     collect(options.stackStages.rootPreStages);
