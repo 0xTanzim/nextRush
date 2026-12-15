@@ -69,7 +69,7 @@ function createCompiledRouterDouble(specs: readonly DoubleRouteSpec[]): Router {
       return [];
     },
     compileRoutes: () => routes.map((r) => ({ ...r })),
-    compileMatcher: (active) => buildMatcher(active),
+    compileMatcher: (active: readonly CompiledRouteIR[]) => buildMatcher(active),
   } as unknown as Router;
 }
 

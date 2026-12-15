@@ -63,8 +63,8 @@ function createCompiledRouterDouble(specs: readonly DoubleRouteSpec[]): Router {
   };
 
   const buildMatcher = (_active: readonly CompiledRouteIR[]): CompiledMatcher => ({
-    match(method, cleanPath) {
-      const resolved = matchRoute(method as HttpMethod, cleanPath);
+    match(method: HttpMethod, cleanPath: string) {
+      const resolved = matchRoute(method, cleanPath);
       if (!resolved) return null;
       const params: Record<string, string> = {};
       if (resolved.pattern.endsWith('/:id')) {
