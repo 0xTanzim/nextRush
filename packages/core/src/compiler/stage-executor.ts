@@ -277,7 +277,11 @@ export function compileStageExecutor(
   stages: readonly StageIR[],
   options: CompileStageOptions
 ): (ctx: Context) => Promise<void> {
-  if (stages.length === 1 && stages[0]!.kind === StageKind.HANDLER) {
+  if (
+    stages.length === 1 &&
+    stages[0]!.kind === StageKind.HANDLER &&
+    !(options.isBodyless === true && stages[0]!.skipOnBodyless === true)
+  ) {
     const handler = stages[0]!.fn;
     const exec = function runSingleHandlerStage(ctx: Context): Promise<void> {
       return invokeHandlerStage(ctx, handler, true);

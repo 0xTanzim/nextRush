@@ -305,6 +305,31 @@ describe('Node runner-managed error settlement and armed-deadline contract', () 
     expect(JSON.parse(after.body)).toEqual({ ok: true });
   });
 
+  it('ends response when headersSent is true, writableEnded is false, and formatDispatchError rejects', async () => {
+    const router = createRouter();
+    router.get('/partial-reject-formatter', async (ctx) => {
+      const rawRes = (ctx as unknown as { raw: { res: import('node:http').ServerResponse } }).raw.res;
+      rawRes.statusCode = 200;
+      rawRes.write('partial-chunk');
+      await Promise.resolve();
+      throw new Error('post-partial-write failure');
+    });
+
+    const app = createApp({
+      router,
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+    });
+    app.formatDispatchError = async () => {
+      await Promise.resolve();
+      throw new Error('formatter failed after partial write');
+    };
+    instance = await serve(app, { port: 0, timeout: 250 });
+
+    const res = await httpGet(instance.port, '/partial-reject-formatter');
+    expect(res.status).toBe(200);
+    expect(res.body).toBe('partial-chunk');
+  });
+
   it('logs once and returns 500 on Node when options.fetch.onError is configured without _errorHandler', async () => {
     const errorLogs: unknown[][] = [];
     const logger = {

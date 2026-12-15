@@ -384,14 +384,14 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
     fc.assert(
       fc.property(arb, (specs) => {
         const router = createRouter();
-        const seen = new Set<string>();
+        const expected = new Map<string, { isDynamic: boolean; withOnion: boolean }>();
         for (let i = 0; i < specs.length; i++) {
           const s = specs[i]!;
           const base = `/${s.slug}${i}`;
           const path =
             s.kind === 'static' ? base : s.kind === 'param' ? `${base}/:id` : `${base}/*`;
-          if (seen.has(path)) continue;
-          seen.add(path);
+          if (expected.has(path)) continue;
+          expected.set(path, { isDynamic: s.kind !== 'static', withOnion: s.withOnion });
           if (s.withOnion) {
             router.get(path, onionMw, noop);
           } else {
@@ -400,13 +400,14 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
         }
         router.seal();
         const compiled = router.compileRoutes();
-        for (const r of compiled) {
-          if (r.method !== 'GET') continue;
-          const isDynamic = r.params.length > 0 || r.isWildcard;
-          const hasOnion = r.stages.some((st) => st.kind === StageKind.ONION);
-          expect((r.caps & RouteCaps.NEEDS_PARAMS) !== 0).toBe(isDynamic);
-          expect((r.caps & RouteCaps.HAS_ONION_WRAPPER) !== 0).toBe(hasOnion);
-          expect(r.executionTier).toBe(hasOnion ? 'tier1-onion' : 'route-first-lean');
+        const getRoutes = compiled.filter((r) => r.method === 'GET');
+        expect(getRoutes).toHaveLength(expected.size);
+        for (const r of getRoutes) {
+          const reg = expected.get(r.pattern);
+          expect(reg).toBeDefined();
+          expect((r.caps & RouteCaps.NEEDS_PARAMS) !== 0).toBe(reg!.isDynamic);
+          expect((r.caps & RouteCaps.HAS_ONION_WRAPPER) !== 0).toBe(reg!.withOnion);
+          expect(r.executionTier).toBe(reg!.withOnion ? 'tier1-onion' : 'route-first-lean');
         }
       }),
       { seed: 20261215, numRuns: 50 }
