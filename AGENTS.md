@@ -53,7 +53,7 @@ Git: commit coherent, verified logical groups (code + tests + docs together; sep
 - **Complete 99% of debugging, deep security/CodeQL self-auditing, independent local Red Team verification, and full tests locally** until zero known issues remain—never push half-verified code upstream to let remote CI or review bots find your bugs.
 - **Zero upstream actions without explicit approval:** Do NOT run `git push` or push intermediate branches solely for remote checks; only push when the local tree is completely clean, verified green, and explicitly approved by the user.
 
-Hooks: `.husky/pre-push` runs `scripts/prepush-gate.sh` (streams output; failure step is visible). Tiers: `NEXTRUSH_GATE_TIER=fast git push` runs verify + package exports only — full tier is required before merging (explicit push permission still applies). Docs/changeset-only pushes skip the heavy gate by design.
+Hooks: `.husky/pre-push` runs `scripts/prepush-gate.sh` (streams output; failure step is visible). Tiers: `NEXTRUSH_GATE_TIER=fast git push` runs verify + package exports only — full tier is required before merging (explicit push permission still applies). Docs/changeset-only pushes skip the heavy gate by design. Locally the gate tree is capped to half the cores (`taskset` + `nice` in the hook; turbo's 50% task concurrency alone does not bound inner worker pools) — override with `NEXTRUSH_GATE_CORES=<n|0>`; GitHub Actions always runs uncapped.
 </repo_workflow>
 
 <architecture_boundaries>
