@@ -55,7 +55,7 @@ function referenceParseQuery(src: string, startOffset: number): Record<string, s
   return out;
 }
 
-describe('Clean 1-param and 2-param query fast path differential fuzzing', () => {
+describe('Clean 1-param, 2-param, and multi-param query parser differential fuzzing', () => {
   it('handles 1-param and 2-param clean query paths with NULL_PROTO prototype and denylist safety', () => {
     const p1 = parseQueryRange('/search?q=bench', 8);
     const p2 = parseQueryRange('/api?include=items&currency=USD', 5);

@@ -163,8 +163,38 @@ function hasUnsafeNativeUrl(url: string): boolean {
     url.includes('\\') ||
     url.includes('\0') ||
     url.endsWith('/.') ||
-    url.includes('/.?')
+    url.includes('/.?') ||
+    url.includes('#')
   );
+}
+
+function isDotSegmentPrefix(value: string, end: number): boolean {
+  return (
+    (end === 1 && value.charCodeAt(0) === 0x2e) ||
+    (end === 2 && value.charCodeAt(0) === 0x2e && value.charCodeAt(1) === 0x2e)
+  );
+}
+
+function hasUnsafeNativeParams(
+  rawParams: RouteParams,
+  paramNames: readonly string[]
+): boolean {
+  for (const name of paramNames) {
+    const v = rawParams[name];
+    if (typeof v !== 'string') continue;
+    const hashIdx = v.indexOf('#');
+    const segEnd = hashIdx === -1 ? v.length : hashIdx;
+    if (
+      isDotSegmentPrefix(v, segEnd) ||
+      v.includes('\\') ||
+      v.includes('\0') ||
+      v.includes('%2e') ||
+      v.includes('%2E')
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function stripMountPrefix(ctx: Context, prefix: string): string | undefined {
@@ -276,8 +306,10 @@ export function createNativeRouteHandler(
   options: NativeRouteTableOptions,
   compiled?: CompiledApp
 ): NativeRouteHandlerFn {
-  const slotExec = compiled?.slotsById?.[route.id]?.exec;
+  const slot = compiled?.slotsById?.[route.id];
+  const slotExec = slot?.directHandlerOnly === true ? undefined : slot?.exec;
   const hasParams = route.params.length > 0;
+  const paramNames = hasParams ? route.params.map((p) => p.name) : undefined;
   const mountPrefix = route.mountPrefix;
   const hasMount = slotExec === undefined && mountPrefix !== undefined && mountPrefix !== '/';
   const usesExecuteRoute =
@@ -286,14 +318,18 @@ export function createNativeRouteHandler(
   const timeoutMs = options.timeout ?? DEFAULT_TIMEOUT_MS;
 
   return (req: Request, server?: unknown): Response | Promise<Response> => {
+    const rawParams = hasParams ? (req as Request & { params?: RouteParams }).params : undefined;
+    if (rawParams !== undefined && paramNames !== undefined && hasUnsafeNativeParams(rawParams, paramNames)) {
+      return jsonErrorResponse(400, 'Bad Request');
+    }
+
     if (hasParams && fallbackFetch !== undefined && hasUnsafeNativeUrl(req.url)) {
       return fallbackFetch(req, server);
     }
 
     const ctx = options.makeContext(req, server) as NativeContext;
-    if (hasParams) {
-      const rawParams = (req as Request & { params?: RouteParams }).params;
-      if (rawParams !== undefined) ctx.params = rawParams;
+    if (rawParams !== undefined) {
+      ctx.params = rawParams;
     }
 
     let outerPath: string | undefined;
