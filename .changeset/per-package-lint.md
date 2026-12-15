@@ -1,6 +1,5 @@
 ---
 "@nextrush/adapter-bun": patch
-"@nextrush/adapter-conformance": patch
 "@nextrush/adapter-deno": patch
 "@nextrush/adapter-edge": patch
 "@nextrush/adapter-nextjs": patch
