@@ -282,7 +282,7 @@ export function createStructuralMatcher(
   const strict = options?.strict === true;
   const decode = options?.decode !== false;
   const litAliasByRoute = routes.map((r) => r.staticSegments.map((l) => (l == null ? null : aliasForms(l))));
-  const precedenceByRoute: (RoutePrecedence | undefined)[] = new Array(routes.length);
+  const precedenceByRoute: (RoutePrecedence | undefined)[] = [];
 
   const prep = (rawPath: string) => {
     const q = rawPath.indexOf('?');
