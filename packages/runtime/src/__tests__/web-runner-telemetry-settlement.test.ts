@@ -1,5 +1,6 @@
 import { createApp } from '@nextrush/core';
 import { createRouter } from '@nextrush/router';
+import { INGRESS_TIME_KEY } from '@nextrush/types';
 import { describe, expect, it } from 'vitest';
 
 describe('web runner telemetry settlement', () => {
@@ -72,6 +73,50 @@ describe('web runner telemetry settlement', () => {
     const res = await app.fetch(new Request('http://localhost/boom'));
     expect(res.status).toBe(418);
     expect(ends).toEqual([418]);
+    await app.close();
+  });
+
+  it('stamps ingress time on a fresh web context before telemetry dispatch', async () => {
+    let ingress: unknown;
+    const app = createApp({ router: createRouter() });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true } }),
+      onRequestEnd: () => undefined,
+    });
+    app.get('/ingress', (ctx) => {
+      ingress = (ctx as unknown as Record<symbol, unknown>)[INGRESS_TIME_KEY];
+      ctx.status = 204;
+    });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/ingress'));
+    expect(res.status).toBe(204);
+    expect(typeof ingress).toBe('number');
+    await app.close();
+  });
+
+  it('still answers the deadline response when finalization throws', async () => {
+    const app = createApp({
+      router: createRouter(),
+      fetch: { timeout: 20 },
+    });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true } }),
+      onRequestEnd: () => {
+        throw new Error('observer failure');
+      },
+    });
+    app.get('/hang', async (ctx) => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 80));
+      ctx.status = 200;
+      ctx.body = 'late';
+    });
+    await app.ready();
+    const raced = await Promise.race([
+      app.fetch(new Request('http://localhost/hang')),
+      new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 500)),
+    ]);
+    expect(raced).not.toBe('pending');
+    expect((raced as Response).status).toBe(504);
     await app.close();
   });
 });

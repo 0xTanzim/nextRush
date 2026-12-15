@@ -21,6 +21,7 @@ export interface StreamTelemetryBridge {
   readonly startMs: number;
   owned: boolean;
   claimOwnership(): void;
+  finalize?(aborted: boolean, error?: unknown, statusOverride?: number, resBytes?: number): void;
 }
 
 function monotonicNowMs(): number {
@@ -118,7 +119,11 @@ export class StreamController {
     if (obs === undefined || this._streamFinalized) return;
     this._streamFinalized = true;
     const statusCode = aborted ? 499 : err !== undefined ? 500 : 200;
-    obs.observer.onRequestEnd(obs.token, statusCode, 0, this._bytesWritten, aborted, err);
+    if (typeof obs.finalize === 'function') {
+      obs.finalize(aborted, err, statusCode, this._bytesWritten);
+    } else {
+      obs.observer.onRequestEnd(obs.token, statusCode, 0, this._bytesWritten, aborted, err);
+    }
   }
 
   onPull(): void {

@@ -331,6 +331,7 @@ interface RequestToken {
   childNameCounts: Map<string, number>;
   stageTimings: Float64Array;
   userContext: RequestUserContext | undefined;
+  pendingStages: number;
   activeSpanIds: string[];
   clsRef: (ActiveSpanContextRef & { requestSeqId?: number }) | undefined;
 }
@@ -597,6 +598,20 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     return events;
   };
 
+  const recycleToken = (token: RequestToken): void => {
+    if (tokenPool.length >= 64) return;
+    token.ctx = undefined as unknown as Context;
+    token.traceCtx = UNTRACEABLE_SENTINEL;
+    token.childNameCounts.clear();
+    token.stageTimings.fill(0);
+    token.userContext = undefined;
+    token.activeSpanIds.length = 0;
+    token.slowestSpanName = undefined;
+    token.clsRef = undefined;
+    token.pendingStages = -1;
+    tokenPool.push(token);
+  };
+
   const finalizeRequest = (
     token: RequestToken,
     statusCode: number,
@@ -825,17 +840,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         });
       }
     }
-    if (tokenPool.length < 64) {
-      token.ctx = undefined as unknown as Context;
-      token.traceCtx = UNTRACEABLE_SENTINEL;
-      token.childNameCounts.clear();
-      token.stageTimings.fill(0);
-      token.userContext = undefined;
-      token.activeSpanIds.length = 0;
-      token.slowestSpanName = undefined;
-      token.clsRef = undefined;
-      tokenPool.push(token);
-    }
+    if (token.pendingStages === 0) recycleToken(token);
   };
 
   const tokenPool: RequestToken[] = [];
@@ -920,6 +925,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         token.slowestSpanName = undefined;
         token.slowestSpanMs = 0;
         token.userContext = undefined;
+        token.pendingStages = 0;
         token.clsRef = undefined;
       } else {
         token = {
@@ -946,6 +952,7 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
           childNameCounts: new Map<string, number>(),
           stageTimings: new Float64Array(PIPELINE_STAGES.length),
           userContext: undefined,
+          pendingStages: 0,
           activeSpanIds: [],
           clsRef: undefined,
         };
@@ -1051,11 +1058,13 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
         droppedSpans += 1;
         return undefined;
       }
+      if (token.pendingStages < 0) return undefined;
       const stack = token.activeSpanIds;
       const parentSpanId = stack.length > 0 ? (stack[stack.length - 1] ?? token.traceCtx.spanId) : token.traceCtx.spanId;
       const seqHex = ((nextStageSpanSeq++) >>> 0).toString(16).padStart(8, '0');
       const spanId = `${token.traceCtx.spanId.slice(0, 8)}${seqHex}`;
       stack.push(spanId);
+      token.pendingStages += 1;
       return {
         stage,
         name,
@@ -1070,7 +1079,14 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
     onStageEnd(rawToken: unknown, rawStageToken: unknown, error?: unknown): void {
       const token = rawToken as RequestToken | undefined;
       const stageToken = rawStageToken as StageToken | undefined;
-      if (!token || !stageToken || !token.traceCtx.sampled || (token.flags & TOK_IGNORED) !== 0) return;
+      if (!token || !stageToken) return;
+      if (token.pendingStages < 0) return;
+      if (token.pendingStages > 0) token.pendingStages -= 1;
+      if ((token.flags & TOK_ENDED) !== 0) {
+        if (token.pendingStages === 0) recycleToken(token);
+        return;
+      }
+      if (!token.traceCtx.sampled || (token.flags & TOK_IGNORED) !== 0) return;
       const stack = token.activeSpanIds;
       if (stack.length > 0) {
         if (stack[stack.length - 1] === stageToken.spanId) {
@@ -1131,13 +1147,13 @@ export function createTelemetry(options: TelemetryOptions): TelemetryInstance {
 
     onStreamFirstToken(rawToken: unknown, ttftMs: number): void {
       const token = rawToken as RequestToken | undefined;
-      if (!token || token.ttftMs !== undefined) return;
+      if (!token || token.ttftMs !== undefined || (token.flags & TOK_ENDED) !== 0) return;
       token.ttftMs = ttftMs;
     },
 
     onStreamTokens(rawToken: unknown, count: number): void {
       const token = rawToken as RequestToken | undefined;
-      if (!token || count <= 0) return;
+      if (!token || count <= 0 || (token.flags & TOK_ENDED) !== 0) return;
       token.streamTokens += count;
     },
 

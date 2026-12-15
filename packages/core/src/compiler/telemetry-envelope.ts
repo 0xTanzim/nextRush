@@ -92,7 +92,7 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
     this.disconnectAttached = false;
   }
 
-  finalize(aborted: boolean, error?: unknown, statusOverride?: number): void {
+  finalize(aborted: boolean, error?: unknown, statusOverride?: number, resBytes?: number): void {
     if (this.finalized) return;
     this.finalized = true;
     if (aborted) this.abortedInFlight = true;
@@ -124,11 +124,29 @@ class TelemetryCarrierImpl implements TelemetryCarrier {
       endError = (ctx as unknown as Record<symbol, unknown>)[Symbol.for('nr.caughtError')];
     }
     try {
-      this.observer.onRequestEnd(this.token, status, 0, 0, aborted, endError);
+      this.observer.onRequestEnd(
+        this.token,
+        status,
+        ctx !== undefined ? readReqContentLength(ctx) : 0,
+        resBytes ?? 0,
+        aborted,
+        endError
+      );
     } finally {
       this.ctx = undefined;
     }
   }
+}
+
+function readReqContentLength(ctx: Context): number {
+  const fastLen = (ctx as { readonly bodyLength?: number }).bodyLength;
+  if (typeof fastLen === 'number') return fastLen;
+  if ('bodyLength' in ctx) return 0;
+  if (typeof ctx.get !== 'function') return 0;
+  const raw = ctx.get('content-length');
+  if (raw === undefined || raw.length === 0) return 0;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 function nowMs(): number {
@@ -280,6 +298,6 @@ export function finalizeTelemetryCarrier(
 ): void {
   const carrier = readTelemetryCarrier(ctx);
   if (carrier === undefined) return;
-  if (carrier.owned && error === undefined && statusCode !== 499) return;
+  if (carrier.owned) return;
   carrier.finalize(statusCode === 499, error, statusCode);
 }

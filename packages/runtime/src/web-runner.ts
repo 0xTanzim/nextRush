@@ -16,11 +16,8 @@ function monotonicNowMs(): number {
     : Date.now();
 }
 
-function stampIngressIfColdAlreadyAllocated(ctx: WebRunnerContext): void {
-  const cold = (ctx as { _cold?: unknown })._cold;
-  if (cold !== undefined) {
-    (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = monotonicNowMs();
-  }
+function stampIngress(ctx: WebRunnerContext): void {
+  (ctx as unknown as Record<symbol, number>)[INGRESS_TIME_KEY] = monotonicNowMs();
 }
 
 /**
@@ -348,7 +345,11 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
   let hasTelemetry = app.telemetryObserver !== undefined;
 
   const settleTelemetry = (ctx: TCtx, statusCode: number, error?: unknown): void => {
-    app.finalizeTelemetry?.(ctx, statusCode, error);
+    try {
+      app.finalizeTelemetry?.(ctx, statusCode, error);
+    } catch (err: unknown) {
+      logger.error('Telemetry settlement failed:', err);
+    }
   };
 
   const settleAndReturn = (
@@ -467,7 +468,7 @@ export function createWebRunner<TCtx extends WebRunnerContext, TExtra = undefine
     }
 
     if (hasTelemetry) {
-      stampIngressIfColdAlreadyAllocated(ctx);
+      stampIngress(ctx);
     }
 
     const ready = handler;

@@ -75,5 +75,5 @@ export interface TelemetryCarrier {
   owned: boolean;
   finalized: boolean;
   claimOwnership(): void;
-  finalize(aborted: boolean, error?: unknown, statusOverride?: number): void;
+  finalize(aborted: boolean, error?: unknown, statusOverride?: number, resBytes?: number): void;
 }

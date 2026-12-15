@@ -53,4 +53,27 @@ describe('Next.js mount-mismatch diagnostics stay read-only under telemetry', ()
     expect(warn).toHaveBeenCalledTimes(1);
     await app.close();
   });
+
+  it('stays silent when the compiled app has no matcher instead of claiming the stripped route exists', async () => {
+    const router = createRouter();
+    router.get('/items', (ctx) => {
+      ctx.json({ items: [] });
+    });
+    const app = createApp({ router, env: 'development' });
+    await app.ready();
+    (app.compile() as unknown as { matcher: unknown }).matcher = null;
+    const warn = vi.fn();
+    (app as unknown as { logger: { warn: typeof warn } }).logger = {
+      ...(app as unknown as { logger: Record<string, unknown> }).logger,
+      warn,
+    };
+    const { handle } = await import('../index');
+    const { GET } = handle(app);
+    const response = await GET(new Request('http://localhost/api/items'), {
+      params: Promise.resolve({ route: ['items'] }),
+    });
+    expect(response.status).toBe(404);
+    expect(warn).not.toHaveBeenCalled();
+    await app.close();
+  });
 });

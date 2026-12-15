@@ -141,6 +141,14 @@ function answerNodeFallback(
 }
 
 function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logger: Logger) {
+  const finalizeTelemetry = (ctx: NodeContext, status: number, error?: unknown): void => {
+    try {
+      app.finalizeTelemetry(ctx, status, error);
+    } catch (err: unknown) {
+      logger.error('Telemetry settlement failed:', err);
+    }
+  };
+
   const claimSettle = (ctx: NodeContext): boolean => {
     const id = ctx._claimNodeSettle();
     if (id < 0) return false;
@@ -152,12 +160,12 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
     const res = (ctx as unknown as Record<symbol, ServerResponse>)[RAW_CLOSE_TARGET_KEY]!;
     if (res.headersSent) return;
     if (res.writableEnded || res.destroyed) {
-      claimSettle(ctx);
+      if (claimSettle(ctx)) finalizeTelemetry(ctx, 504);
       return;
     }
     if (!claimSettle(ctx)) return;
     ctx.triggerTimeout();
-    app.finalizeTelemetry(ctx, 504);
+    finalizeTelemetry(ctx, 504);
     answerNodeFallback(ctx, res, 504, 'Gateway Timeout');
   };
 
@@ -189,7 +197,7 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
     handlerPromise.then(
       () => {
         if (claimSettle(ctx)) {
-          app.finalizeTelemetry(ctx, ctx.status || 200);
+          finalizeTelemetry(ctx, ctx.status || 200);
           ctx.flushResponse();
         }
       },
@@ -200,12 +208,15 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
           const targetRes = (ctx as unknown as Record<symbol, ServerResponse>)[
             RAW_CLOSE_TARGET_KEY
           ]!;
-          if (targetRes.writableEnded || targetRes.destroyed) return;
+          if (targetRes.writableEnded || targetRes.destroyed) {
+            finalizeTelemetry(ctx, ctx.status || 500, error);
+            return;
+          }
           if (!ctx.responded && !targetRes.headersSent) {
-            app.finalizeTelemetry(ctx, 500, error);
+            finalizeTelemetry(ctx, 500, error);
             answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
           } else {
-            app.finalizeTelemetry(ctx, ctx.status || 500, error);
+            finalizeTelemetry(ctx, ctx.status || 500, error);
             ctx.flushResponse();
           }
         };
@@ -219,15 +230,15 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
             RAW_CLOSE_TARGET_KEY
           ]!;
           if (targetRes.writableEnded || targetRes.destroyed) {
-            app.finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
+            finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
             return;
           }
           if (targetRes.headersSent) {
-            app.finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
+            finalizeTelemetry(ctx, ctx.status || 500, fmtErr);
             targetRes.end();
             return;
           }
-          app.finalizeTelemetry(ctx, 500, fmtErr);
+          finalizeTelemetry(ctx, 500, fmtErr);
           answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
         };
         try {

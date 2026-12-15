@@ -1,7 +1,17 @@
 import { createApp } from '@nextrush/core';
 import { inspectCompiledIR } from '@nextrush/core/ax';
 import { createRouter } from '@nextrush/router';
-import { describe, expect, it } from 'vitest';
+import {
+  RESOLVED_PROMISE,
+  StageKind,
+  TELEMETRY_CARRIER_KEY,
+  type CompiledAppIR,
+  type Context,
+  type Middleware,
+  type StageIR,
+} from '@nextrush/types';
+import { describe, expect, it, vi } from 'vitest';
+import { applyTelemetryIRPass } from '../core/ir-pass';
 import { createTelemetry, nameMiddleware, type SpanExportRecord } from '../index';
 
 describe('compiled route telemetry parity', () => {
@@ -163,5 +173,153 @@ describe('compiled route telemetry parity', () => {
       false
     );
     await app.close();
+  });
+
+  it('forwards the next callback to wrapped route handlers so awaiting next succeeds', async () => {
+    const tel = createTelemetry({
+      serviceName: 'handler-next-forward',
+      sampling: { ratio: 1 },
+      childStageSpans: 'all',
+    });
+    const app = createApp({ router: createRouter(), telemetry: tel });
+    app.get('/next', async (ctx, next) => {
+      await next();
+      ctx.json({ ok: true });
+    });
+    await app.ready();
+    const res = await app.fetch(new Request('http://localhost/next'));
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ ok: true });
+    await app.close();
+  });
+
+  it('preserves the synchronous resolved sentinel through unsampled middleware wrapping', () => {
+    const observer = {
+      onRequestStart: () => ({ traceCtx: { sampled: false } }),
+      onRequestEnd: () => undefined,
+      onStageStart: () => ({ stage: 'middleware' }),
+      onStageEnd: () => undefined,
+    };
+    const inner = vi.fn((() => undefined) as unknown as Middleware);
+    const stage: StageIR = { kind: StageKind.ONION, name: 'syncMw', fn: inner };
+    const ir = {
+      routes: [
+        {
+          id: 2,
+          method: 'GET',
+          pattern: '/sync',
+          staticSegments: ['sync'],
+          params: [],
+          isWildcard: false,
+          autoHead: false,
+          caps: 0,
+          executionTier: 'tier1-direct',
+          allowHeader: 'GET',
+          stages: [stage],
+        },
+      ],
+      fallbackStages: [],
+      hasTelemetry: true,
+      isProduction: true,
+      strict: false,
+      caseSensitive: false,
+      modelHash: '00000000',
+    } as unknown as CompiledAppIR;
+    const pass = applyTelemetryIRPass(ir, observer);
+    const wrapped = pass.ir.routes[0]!.stages[0]!.fn;
+    const ctx = {
+      [TELEMETRY_CARRIER_KEY]: { token: { traceCtx: { sampled: false } } },
+    } as unknown as Context;
+    expect(wrapped(ctx, () => RESOLVED_PROMISE)).toBe(RESOLVED_PROMISE);
+  });
+
+  it('does not elide route-local telemetry middleware while still eliding global-stack telemetry middleware', () => {
+    const spans: SpanExportRecord[] = [];
+    const tel = createTelemetry({
+      serviceName: 'elision-scope',
+      sampling: { ratio: 1 },
+      childStageSpans: 'all',
+      sinks: [{ onSpan: (s) => spans.push(s) }],
+    });
+    const observer = tel.observer;
+    const selfMw = tel.middleware();
+    const routeStage: StageIR = { kind: StageKind.ONION, name: 'routeSelf', fn: selfMw };
+    const globalStage: StageIR = { kind: StageKind.ONION, name: 'globalSelf', fn: tel.middleware() };
+    const ir = {
+      routes: [
+        {
+          id: 2,
+          method: 'GET',
+          pattern: '/scoped',
+          staticSegments: ['scoped'],
+          params: [],
+          isWildcard: false,
+          autoHead: false,
+          caps: 0,
+          executionTier: 'tier1-direct',
+          allowHeader: 'GET',
+          stages: [routeStage],
+        },
+      ],
+      fallbackStages: [],
+      hasTelemetry: true,
+      isProduction: true,
+      strict: false,
+      caseSensitive: false,
+      modelHash: '00000000',
+    } as unknown as CompiledAppIR;
+    const pass = applyTelemetryIRPass(ir, observer, {
+      childStageSpansMode: 'all',
+      stackStages: {
+        guardPreStages: [],
+        rootPreStages: [globalStage],
+        postStages: [],
+        fallbackStages: [],
+      },
+    });
+    const baseCtx = {
+      get: () => undefined,
+      set: () => undefined,
+      method: 'GET',
+      path: '/scoped',
+    } as unknown as Context;
+    const token = tel.observer.onRequestStart(baseCtx, Date.now() * 1_000_000);
+    const ctx = {
+      ...baseCtx,
+      [TELEMETRY_CARRIER_KEY]: { observer: tel.observer, token },
+    } as unknown as Context;
+    pass.ir.routes[0]!.stages[0]!.fn(ctx, () => RESOLVED_PROMISE);
+    expect(spans.some((s) => s.name === 'middleware:routeSelf')).toBe(true);
+    pass.stackStages!.rootPreStages[0]!.fn(ctx, () => RESOLVED_PROMISE);
+    expect(spans.some((s) => s.name === 'middleware:globalSelf')).toBe(false);
+    tel.observer.onRequestEnd(token, 200, 0, 0, false);
+  });
+
+  it('keeps a pooled request token isolated from late stage completion of the previous request', () => {
+    const spans: SpanExportRecord[] = [];
+    const tel = createTelemetry({
+      serviceName: 'token-pool-isolation',
+      sampling: { ratio: 1 },
+      childStageSpans: 'all',
+      sinks: [{ onSpan: (s) => spans.push(s) }],
+    });
+    const makeCtx = () =>
+      ({
+        get: () => undefined,
+        set: () => undefined,
+        method: 'GET',
+        path: '/pooled',
+      }) as unknown as Context;
+    const tokenA = tel.observer.onRequestStart(makeCtx(), Date.now() * 1_000_000);
+    const stageToken = tel.observer.onStageStart(tokenA, 'middleware', 'slowStage');
+    expect(stageToken).toBeDefined();
+    tel.observer.onRequestEnd(tokenA, 504, 0, 0, false);
+    const tokenB = tel.observer.onRequestStart(makeCtx(), Date.now() * 1_000_000);
+    const spansBeforeLate = spans.length;
+    tel.observer.onStageEnd(tokenA, stageToken);
+    const lateSpans = spans.slice(spansBeforeLate);
+    expect(lateSpans.some((s) => s.name === 'middleware:slowStage')).toBe(false);
+    tel.observer.onRequestEnd(tokenB, 200, 0, 0, false);
+    void tokenB;
   });
 });

@@ -633,6 +633,108 @@ describe('telemetry envelope carrier lifecycle', () => {
     await app.close();
   });
 
+  it('does not finalize an owner-settled stream again when the runner later reports an error', async () => {
+    const ends: Array<{ status: number; error: unknown }> = [];
+    let observer: TelemetryObserver | undefined;
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/owner-settled',
+        staticKey: '/owner-settled',
+        handler: (ctx) => {
+          const carrier = (
+            ctx as unknown as Record<
+              symbol,
+              { claimOwnership?: () => void; token?: unknown }
+            >
+          )[TELEMETRY_CARRIER_KEY];
+          carrier?.claimOwnership?.();
+          observer?.onRequestEnd?.(carrier?.token, 200, 0, 12, false);
+          ctx.status = 200;
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    observer = {
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status, _req, _res, _aborted, error) {
+        ends.push({ status, error });
+      },
+    };
+    app.setTelemetryObserver(observer);
+    await app.ready();
+    const ctx = createMockContext({ method: 'GET', path: '/owner-settled', url: '/owner-settled' });
+    await app.compile().dispatch?.(ctx);
+    app.finalizeTelemetry(ctx, 500, new Error('late runner error'));
+    expect(ends).toEqual([{ status: 200, error: undefined }]);
+    await app.close();
+  });
+
+  it('reports the declared request content length as request bytes on settlement', async () => {
+    const seen: Array<{ reqBytes: number; resBytes: number }> = [];
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'POST',
+        pattern: '/sized',
+        staticKey: '/sized',
+        handler: (ctx) => {
+          ctx.status = 200;
+          ctx.body = 'ok';
+        },
+      },
+    ]);
+    const app = createApp({ router });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, _status, reqBytes, resBytes) {
+        seen.push({ reqBytes, resBytes });
+      },
+    });
+    await app.ready();
+    const ctx = createMockContext({
+      method: 'POST',
+      path: '/sized',
+      url: '/sized',
+      get: ((name: string) => (name === 'content-length' ? '42' : undefined)) as never,
+    });
+    await app.compile().dispatch?.(ctx);
+    expect(seen).toEqual([{ reqBytes: 42, resBytes: 0 }]);
+    await app.close();
+  });
+
+  it('settles telemetry exactly once when callback dispatch rejects through the fetch onError bypass', async () => {
+    const ends: number[] = [];
+    const router = createCompiledRouterDouble([
+      {
+        id: 2,
+        method: 'GET',
+        pattern: '/callback-boom',
+        staticKey: '/callback-boom',
+        handler: async () => {
+          throw new Error('boom');
+        },
+      },
+    ]);
+    const app = createApp({
+      router,
+      fetch: { onError: () => new Response('teapot', { status: 418 }) },
+    });
+    app.setTelemetryObserver({
+      onRequestStart: () => ({ traceCtx: { sampled: true, traceId: 'a'.repeat(32), spanId: 'b'.repeat(16) } }),
+      onRequestEnd(_token, status) {
+        ends.push(status);
+      },
+    });
+    await app.ready();
+    const dispatch = app.callback();
+    const ctx = createMockContext({ method: 'GET', path: '/callback-boom', url: '/callback-boom' });
+    await expect(dispatch(ctx)).rejects.toThrow('boom');
+    expect(ends).toEqual([500]);
+    await app.close();
+  });
+
   it('passes through when the observer is missing onRequestEnd', async () => {
     const router = createCompiledRouterDouble([
       {

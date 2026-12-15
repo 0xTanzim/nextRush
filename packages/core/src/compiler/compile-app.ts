@@ -358,7 +358,12 @@ export function compileApp(
 
   const attachError = (pending: Promise<void>, ctx: Context): Promise<void> => {
     if (pending === RESOLVED_PROMISE) return pending;
-    if (app.options.fetch?.onError && app._errorHandler === null) return pending;
+    if (app.options.fetch?.onError && app._errorHandler === null) {
+      return pending.then(undefined, (err: unknown) => {
+        finalizeTelemetryCarrier(ctx, ctx.status >= 400 ? ctx.status : 500, err);
+        throw err;
+      });
+    }
     return pending.then(undefined, (err: unknown) => {
       (ctx as unknown as Record<symbol, (() => void) | undefined>)[ROUTE_PATH_RESTORE_KEY]?.();
       return handleApplicationError(app, err, ctx).then(
