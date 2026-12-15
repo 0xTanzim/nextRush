@@ -261,6 +261,50 @@ describe('Node runner-managed error settlement and armed-deadline contract', () 
     expect(JSON.parse(after.body)).toEqual({ ok: true });
   });
 
+  it('skips flushResponse when client TCP socket destroys before headersSent and formatDispatchError rejects', async () => {
+    const flushSpy = vi.spyOn(NodeContext.prototype, 'flushResponse');
+    let rejectGate!: (err: Error) => void;
+    const gate = new Promise<void>((_resolve, reject) => {
+      rejectGate = reject;
+    });
+    let formatterStarted!: () => void;
+    const startedPromise = new Promise<void>((resolve) => {
+      formatterStarted = resolve;
+    });
+
+    const router = createRouter();
+    router.get('/abort-reject-formatter', async () => {
+      await Promise.resolve();
+      throw new Error('root failure before socket destroy');
+    });
+    router.get('/ok', (ctx) => ctx.json({ ok: true }));
+
+    const app = createApp({
+      router,
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+    });
+    app.formatDispatchError = () => {
+      formatterStarted();
+      return gate;
+    };
+    instance = await serve(app, { port: 0, timeout: 500 });
+
+    const socket = netConnect({ host: '127.0.0.1', port: instance.port });
+    await new Promise<void>((resolve) => socket.on('connect', resolve));
+    socket.write('GET /abort-reject-formatter HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n');
+
+    await startedPromise;
+    socket.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    rejectGate(new Error('formatter failed after destroy'));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(flushSpy).not.toHaveBeenCalled();
+    const after = await httpGet(instance.port, '/ok');
+    expect(after.status).toBe(200);
+    expect(JSON.parse(after.body)).toEqual({ ok: true });
+  });
+
   it('logs once and returns 500 on Node when options.fetch.onError is configured without _errorHandler', async () => {
     const errorLogs: unknown[][] = [];
     const logger = {

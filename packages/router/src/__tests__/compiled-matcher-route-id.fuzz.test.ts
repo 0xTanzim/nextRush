@@ -1,5 +1,7 @@
 import {
   DYNAMIC_OVERFLOW_ROUTE_ID,
+  RouteCaps,
+  StageKind,
   UNMATCHED_ROUTE_ID,
   type CompiledMatcher,
   type CompiledRouteIR,
@@ -7,6 +9,7 @@ import {
   type HttpMethod,
   type RouteHandler,
 } from '@nextrush/types';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createCompiledMatcher } from '../compiled-matcher';
 import { EMPTY_PARAMS } from '../constants';
@@ -363,5 +366,50 @@ describe('CompiledMatcher.matchRouteId edge contracts and sentinel handling', ()
     const unsafeMatcher = unsafeRouter.compileMatcher();
     expect(unsafeMatcher.hasUnsafeStaticKey).toBe(true);
     expect(unsafeMatcher.matchRouteId!('PUT', '/files/../secret', makeCtx('/files/../secret', 'PUT'))).toBe(-2);
+  });
+
+  it('classifies executionTier accurately across static, parameterized, wildcard, and onion routes', () => {
+    const onionMw = async (_ctx: Context, next: () => Promise<void>) => {
+      await next();
+    };
+    const arb = fc.array(
+      fc.record({
+        kind: fc.constantFrom<'static' | 'param' | 'wildcard'>('static', 'param', 'wildcard'),
+        withOnion: fc.boolean(),
+        slug: fc.stringMatching(/^[a-z]{2,8}$/),
+      }),
+      { minLength: 1, maxLength: 6 }
+    );
+
+    fc.assert(
+      fc.property(arb, (specs) => {
+        const router = createRouter();
+        const seen = new Set<string>();
+        for (let i = 0; i < specs.length; i++) {
+          const s = specs[i]!;
+          const base = `/${s.slug}${i}`;
+          const path =
+            s.kind === 'static' ? base : s.kind === 'param' ? `${base}/:id` : `${base}/*`;
+          if (seen.has(path)) continue;
+          seen.add(path);
+          if (s.withOnion) {
+            router.get(path, onionMw, noop);
+          } else {
+            router.get(path, noop);
+          }
+        }
+        router.seal();
+        const compiled = router.compileRoutes();
+        for (const r of compiled) {
+          if (r.method !== 'GET') continue;
+          const isDynamic = r.params.length > 0 || r.isWildcard;
+          const hasOnion = r.stages.some((st) => st.kind === StageKind.ONION);
+          expect((r.caps & RouteCaps.NEEDS_PARAMS) !== 0).toBe(isDynamic);
+          expect((r.caps & RouteCaps.HAS_ONION_WRAPPER) !== 0).toBe(hasOnion);
+          expect(r.executionTier).toBe(hasOnion ? 'tier1-onion' : 'route-first-lean');
+        }
+      }),
+      { seed: 20261215, numRuns: 50 }
+    );
   });
 });

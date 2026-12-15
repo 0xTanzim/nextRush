@@ -213,7 +213,6 @@ function createNodeSettler(app: Application, deadlines: DeadlineScheduler, logge
             RAW_CLOSE_TARGET_KEY
           ]!;
           if (targetRes.headersSent || targetRes.writableEnded || targetRes.destroyed) {
-            ctx.flushResponse();
             return;
           }
           answerNodeFallback(ctx, targetRes, 500, 'Internal Server Error');
