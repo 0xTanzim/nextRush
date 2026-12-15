@@ -208,6 +208,12 @@ export function compileApp(
       ? routePreStages.filter((s) => s.skipOnBodyless !== true)
       : routePreStages;
     const fullSlotExec = compileSlotWithPrefix(activePreStages, baseSlotExec, warnDoubleResponse);
+    const directHandlerOnly =
+      base.stages.length === 1 &&
+      base.stages[0]!.kind === StageKind.HANDLER &&
+      activePreStages.length === 0 &&
+      (compiled.mountPrefix === undefined || compiled.mountPrefix === '/') &&
+      !hasTelemetry;
     if (compiled.id >= 2) {
       routeExecutors.set(compiled.id, fullSlotExec);
     } else {
@@ -217,6 +223,7 @@ export function compileApp(
       compiled,
       baseSlotExec,
       fullSlotExec,
+      ...(directHandlerOnly ? { directHandlerOnly: true } : {}),
     });
   }
 

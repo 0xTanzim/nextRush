@@ -622,4 +622,69 @@ describe('createStructuralMatcher', () => {
       decodeSpy.mockRestore();
     }
   });
+
+  it('findAllowed emits acceptQuery on QUERY routes with HEAD synthesized after GET and fails closed on constraints and dot segments', () => {
+    const querySearchRoute = makeRoute(2, 'GET', '/search', { staticSegments: ['search'] });
+    const queryRouteDirect = makeRoute(3, 'QUERY', '/search', {
+      staticSegments: ['search'],
+      acceptQuery: ['application/json', 'application/graphql'],
+    });
+    const orderRoute = makeRoute(4, 'POST', '/orders/:id<int>', {
+      staticSegments: ['orders', null],
+      params: [{ name: 'id', segmentIndex: 1, constraint: { kind: 'int', raw: 'int' } }],
+    });
+    const matcher = createStructuralMatcher([querySearchRoute, queryRouteDirect, orderRoute]);
+
+    expect(matcher.findAllowed('/search')).toEqual({
+      allowed: ['GET', 'HEAD', 'QUERY'],
+      allowHeader: 'GET, HEAD, QUERY',
+      acceptQuery: ['application/json', 'application/graphql'],
+    });
+    expect(matcher.findAllowed('/orders/42')).toEqual({
+      allowed: ['POST'],
+      allowHeader: 'POST',
+    });
+    expect(matcher.findAllowed('/orders/not-an-int')).toEqual({
+      allowed: [],
+      allowHeader: '',
+    });
+    expect(matcher.findAllowed('/search/../admin')).toEqual({
+      allowed: [],
+      allowHeader: '',
+    });
+
+    const metaQueryRoute = makeRoute(5, 'QUERY', '/reports', {
+      staticSegments: ['reports'],
+      metadata: { acceptQuery: ['application/sql'] },
+    });
+    const rootQueryRoute = makeRoute(6, 'QUERY', '/', {
+      staticSegments: [],
+      acceptQuery: ['application/json'],
+    });
+    const paramQueryRoute = makeRoute(7, 'QUERY', '/items/:id', {
+      staticSegments: ['items', null],
+      params: [{ name: 'id', segmentIndex: 1 }],
+      acceptQuery: ['text/plain'],
+    });
+    const exactQueryRoute = makeRoute(8, 'QUERY', '/items/special', {
+      staticSegments: ['items', 'special'],
+      acceptQuery: ['application/vnd.special+json'],
+    });
+    const metaMatcher = createStructuralMatcher([metaQueryRoute, rootQueryRoute, paramQueryRoute, exactQueryRoute]);
+    expect(metaMatcher.findAllowed('/reports')).toEqual({
+      allowed: ['QUERY'],
+      allowHeader: 'QUERY',
+      acceptQuery: ['application/sql'],
+    });
+    expect(metaMatcher.findAllowed('/')).toEqual({
+      allowed: ['QUERY'],
+      allowHeader: 'QUERY',
+      acceptQuery: ['application/json'],
+    });
+    expect(metaMatcher.findAllowed('/items/special')).toEqual({
+      allowed: ['QUERY'],
+      allowHeader: 'QUERY',
+      acceptQuery: ['application/vnd.special+json'],
+    });
+  });
 });

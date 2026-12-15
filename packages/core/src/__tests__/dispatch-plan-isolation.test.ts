@@ -1714,4 +1714,398 @@ describe('Phase 0b-2 CompiledDispatchPlan single-shape routing & isolation', () 
     expect(exactCtx.status).toBe(200);
     expect(exactCtx.body).toBe('secret-admin');
   });
+
+  it('dispatches interleaved dynamic mounts in one matchRouteId pass, restores context on unowned routes, and fails closed on -2 dot segments', async () => {
+    let matchCalls = 0;
+    let matchRouteIdCalls = 0;
+    let inspectAuthCalls = 0;
+    let adminHandlerCalls = 0;
+    let overflowHandlerCalls = 0;
+    const observedAtAuth: Array<{ path: string; orig: string | undefined; paramKeys: string[] }> = [];
+
+    const makeDynamicRoute = (
+      id: number,
+      pattern: string,
+      mountPrefix: string,
+      paramName: string | undefined,
+      handler: RouteHandler
+    ): CompiledRouteIR => ({
+      id,
+      method: 'GET',
+      pattern,
+      mountPrefix,
+      staticSegments: pattern.slice(1).split('/').map((s) => (s.startsWith(':') ? null : s)),
+      params: paramName !== undefined ? [{ name: paramName, segmentIndex: 2 }] : [],
+      isWildcard: false,
+      allowHeader: 'GET',
+      caps: 0,
+      executionTier: 'tier1-direct',
+      stages: [{ kind: StageKind.HANDLER, name: 'handler', fn: handler as Middleware }],
+      handler,
+      autoHead: false,
+    });
+
+    const pubRoute = makeDynamicRoute(2, '/public/items/:id', '/public', 'id', (ctx) => {
+      ctx.status = 200;
+      ctx.body = { kind: 'pub', id: ctx.params['id'], path: ctx.path, orig: ctx.originalPath };
+    });
+    const adminRoute = makeDynamicRoute(3, '/admin/users/:userId', '/admin', 'userId', (ctx) => {
+      adminHandlerCalls++;
+      ctx.status = 200;
+      ctx.body = { kind: 'admin', userId: ctx.params['userId'], path: ctx.path, orig: ctx.originalPath };
+    });
+    const adminSecretRoute = makeDynamicRoute(4, '/admin/secret', '/admin', undefined, (ctx) => {
+      adminHandlerCalls++;
+      ctx.status = 200;
+      ctx.body = { kind: 'secret' };
+    });
+    const pubOverflowRoute = makeDynamicRoute(
+      DYNAMIC_OVERFLOW_ROUTE_ID,
+      '/public/overflow/:slug',
+      '/public',
+      'slug',
+      (ctx) => {
+        overflowHandlerCalls++;
+        ctx.status = 200;
+        ctx.body = { kind: 'pub-overflow', slug: ctx.params['slug'], path: ctx.path };
+      }
+    );
+    const adminOverflowRoute = makeDynamicRoute(
+      DYNAMIC_OVERFLOW_ROUTE_ID,
+      '/admin/overflow/:slug',
+      '/admin',
+      'slug',
+      (ctx) => {
+        overflowHandlerCalls++;
+        ctx.status = 200;
+        ctx.body = { kind: 'admin-overflow', slug: ctx.params['slug'], path: ctx.path };
+      }
+    );
+
+    const allRoutes: CompiledRouteIR[] = [];
+
+    const matchEntry = (
+      method: HttpMethod,
+      path: string
+    ): { route: CompiledRouteIR; params: Record<string, string>; canonicalPath: string } | 'dot' | null => {
+      if (path.includes('..') || path.toLowerCase().includes('%2e%2e')) return 'dot';
+      if (method !== 'GET') return null;
+      const lower = path.toLowerCase();
+      for (const candidate of [
+        { route: pubRoute, prefix: '/public/items/', param: 'id' },
+        { route: adminRoute, prefix: '/admin/users/', param: 'userId' },
+        { route: pubOverflowRoute, prefix: '/public/overflow/', param: 'slug' },
+        { route: adminOverflowRoute, prefix: '/admin/overflow/', param: 'slug' },
+      ]) {
+        if (lower.startsWith(candidate.prefix)) {
+          return {
+            route: candidate.route,
+            params: { [candidate.param]: path.slice(candidate.prefix.length) },
+            canonicalPath: lower,
+          };
+        }
+      }
+      if (lower === '/admin/secret') {
+        return { route: adminSecretRoute, params: {}, canonicalPath: lower };
+      }
+      return null;
+    };
+
+    const subWith = (routesSlice: readonly CompiledRouteIR[]) =>
+      ({
+        compileRoutes: () => routesSlice,
+        routes: () => async (_ctx: Context, n: () => Promise<void>) => n(),
+      }) as unknown as Router;
+
+    const mainRouter = {
+      mount(_prefix: string | readonly string[], child: Router) {
+        for (const r of child.compileRoutes?.() ?? []) {
+          allRoutes.push(r);
+        }
+        return mainRouter;
+      },
+      compileRoutes: () => allRoutes,
+      compileMatcher: (): CompiledMatcher => ({
+        hasUnsafeStaticKey: false,
+        matchRouteId(method, cleanPath, ctx) {
+          matchRouteIdCalls++;
+          const res = matchEntry(method, cleanPath);
+          if (res === 'dot') return -2;
+          if (res === null) return -1;
+          (ctx as { originalPath: string }).originalPath = cleanPath;
+          if (ctx.path !== res.canonicalPath) (ctx as { path: string }).path = res.canonicalPath;
+          ctx.params = res.params;
+          return res.route.id >= 2 ? res.route.id : -3;
+        },
+        match(method, rawPath) {
+          matchCalls++;
+          const res = matchEntry(method, rawPath);
+          if (res === 'dot' || res === null) return null;
+          return { route: res.route, params: res.params };
+        },
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      }),
+      routes: () => async (_ctx: Context, n: () => Promise<void>) => n(),
+    } as unknown as Router;
+
+    const app = createApp({ env: 'production', router: mainRouter });
+    app.route('/public', subWith([pubRoute, pubOverflowRoute]));
+    app.use(async (ctx, next) => {
+      inspectAuthCalls++;
+      observedAtAuth.push({
+        path: ctx.path,
+        orig: ctx.originalPath,
+        paramKeys: Object.keys(ctx.params),
+      });
+      await next();
+    });
+    app.route('/admin', subWith([adminRoute, adminSecretRoute, adminOverflowRoute]));
+    await app.ready();
+
+    const compiled = app.compile();
+
+    matchCalls = 0;
+    matchRouteIdCalls = 0;
+    const pubCtx = makeTrackableCtx('GET', '/public/items/42');
+    await compiled.dispatch!(pubCtx);
+    expect(pubCtx.status).toBe(200);
+    expect(pubCtx.body).toEqual({ kind: 'pub', id: '42', path: '/items/42', orig: '/public/items/42' });
+    expect(matchCalls).toBe(0);
+    expect(matchRouteIdCalls).toBe(1);
+
+    matchCalls = 0;
+    matchRouteIdCalls = 0;
+    const adminCtx = makeTrackableCtx('GET', '/ADMIN/Users/Alice');
+    await compiled.dispatch!(adminCtx);
+    expect(adminCtx.status).toBe(200);
+    expect(adminCtx.body).toEqual({
+      kind: 'admin',
+      userId: 'Alice',
+      path: '/users/alice',
+      orig: '/ADMIN/Users/Alice',
+    });
+    expect(matchCalls).toBe(0);
+    expect(observedAtAuth[0]).toEqual({
+      path: '/ADMIN/Users/Alice',
+      orig: '/ADMIN/Users/Alice',
+      paramKeys: [],
+    });
+
+    inspectAuthCalls = 0;
+    adminHandlerCalls = 0;
+    for (const badPath of ['/public/../admin/secret', '/public/%2e%2e/admin/secret']) {
+      const dotCtx = makeTrackableCtx('GET', badPath);
+      await compiled.dispatch!(dotCtx);
+      expect(dotCtx.status).toBe(400);
+      expect(inspectAuthCalls).toBe(0);
+      expect(adminHandlerCalls).toBe(0);
+    }
+
+    overflowHandlerCalls = 0;
+    const pubOvCtx = makeTrackableCtx('GET', '/public/overflow/itemA');
+    await compiled.dispatch!(pubOvCtx);
+    expect(pubOvCtx.status).toBe(200);
+    expect(pubOvCtx.body).toEqual({ kind: 'pub-overflow', slug: 'itemA', path: '/overflow/itema' });
+    expect(inspectAuthCalls).toBe(0);
+
+    const adminOvCtx = makeTrackableCtx('GET', '/ADMIN/Overflow/SecretX');
+    await compiled.dispatch!(adminOvCtx);
+    expect(adminOvCtx.status).toBe(200);
+    expect(adminOvCtx.body).toEqual({
+      kind: 'admin-overflow',
+      slug: 'SecretX',
+      path: '/overflow/secretx',
+    });
+    expect(inspectAuthCalls).toBe(1);
+    expect(overflowHandlerCalls).toBe(2);
+    expect(observedAtAuth[1]).toEqual({
+      path: '/ADMIN/Overflow/SecretX',
+      orig: '/ADMIN/Overflow/SecretX',
+      paramKeys: [],
+    });
+
+    const concurrent = await Promise.all(
+      Array.from({ length: 50 }, async (_, idx) => {
+        const isPub = idx % 2 === 0;
+        const reqPath = isPub ? `/Public/Items/P${idx}` : `/ADMIN/Users/U${idx}`;
+        const ctx = makeTrackableCtx('GET', reqPath);
+        await new Promise((r) => setTimeout(r, (50 - idx) % 7));
+        await compiled.dispatch!(ctx);
+        return { isPub, idx, status: ctx.status, body: ctx.body };
+      })
+    );
+    for (const item of concurrent) {
+      expect(item.status).toBe(200);
+      if (item.isPub) {
+        expect(item.body).toEqual({
+          kind: 'pub',
+          id: `P${item.idx}`,
+          path: `/items/p${item.idx}`,
+          orig: `/Public/Items/P${item.idx}`,
+        });
+      } else {
+        expect(item.body).toEqual({
+          kind: 'admin',
+          userId: `U${item.idx}`,
+          path: `/users/u${item.idx}`,
+          orig: `/ADMIN/Users/U${item.idx}`,
+        });
+      }
+    }
+  });
+
+  it('marks directHandlerOnly accurately and preserves static GET/POST/PUT parity across mod-32 length collisions', async () => {
+    const mw: Middleware = (_ctx, next) => next();
+    const longStatic40 = '/' + 's'.repeat(39);
+    const makeStaticIr = (
+      id: number,
+      method: HttpMethod,
+      pattern: string,
+      opts: { mw?: boolean; mountPrefix?: string; handler?: RouteHandler } = {}
+    ): CompiledRouteIR => {
+      const h: RouteHandler =
+        opts.handler ??
+        ((ctx) => {
+          ctx.status = 200;
+          ctx.body = { method, pattern, len: pattern.length };
+        });
+      const stages: StageIR[] = opts.mw
+        ? [
+            { kind: StageKind.ONION, name: 'mw', fn: mw },
+            { kind: StageKind.HANDLER, name: 'handler', fn: h },
+          ]
+        : [{ kind: StageKind.HANDLER, name: 'handler', fn: h }];
+      return {
+        id,
+        method,
+        pattern,
+        ...(opts.mountPrefix !== undefined ? { mountPrefix: opts.mountPrefix } : {}),
+        staticSegments: pattern === '/' ? [] : pattern.slice(1).split('/'),
+        params: [],
+        isWildcard: false,
+        allowHeader: method,
+        caps: opts.mw ? RouteCaps.HAS_ONION_WRAPPER : RouteCaps.NONE,
+        executionTier: opts.mw ? 'tier1-onion' : 'tier1-direct',
+        stages,
+        handler: h,
+        autoHead: false,
+      };
+    };
+
+    const routes: CompiledRouteIR[] = [
+      makeStaticIr(2, 'GET', '/'),
+      makeStaticIr(3, 'GET', '/static/bench.txt'),
+      makeStaticIr(4, 'GET', longStatic40),
+      makeStaticIr(5, 'POST', '/items/create'),
+      makeStaticIr(6, 'PUT', '/items/replace'),
+      makeStaticIr(7, 'GET', '/api/v1/tenants/:tenantId/orders/:orderId', { mw: true }),
+      makeStaticIr(8, 'GET', '/sub/ping', { mountPrefix: '/sub' }),
+    ];
+
+    const dynFallbackRoute: CompiledRouteIR = {
+      id: 9,
+      method: 'GET',
+      pattern: '/wrap/:slug',
+      staticSegments: ['wrap', null],
+      params: [{ name: 'slug', segmentIndex: 1 }],
+      isWildcard: false,
+      allowHeader: 'GET',
+      caps: RouteCaps.NEEDS_PARAMS,
+      executionTier: 'tier1-direct',
+      stages: [
+        {
+          kind: StageKind.HANDLER,
+          name: 'handler',
+          fn: (ctx) => {
+            ctx.status = 200;
+            ctx.body = { wrap: ctx.params['slug'] };
+          },
+        },
+      ],
+      handler: (ctx) => {
+        ctx.status = 200;
+        ctx.body = { wrap: ctx.params['slug'] };
+      },
+      autoHead: false,
+    };
+    routes.push(dynFallbackRoute);
+
+    const staticEntries: Array<[HttpMethod, string, number]> = [
+      ['GET', '/', 2],
+      ['GET', '/static/bench.txt', 3],
+      ['GET', longStatic40, 4],
+      ['POST', '/items/create', 5],
+      ['PUT', '/items/replace', 6],
+      ['GET', '/sub/ping', 8],
+    ];
+
+    const router = {
+      compileRoutes: () => routes,
+      routes: () => async (_ctx: Context, next: () => Promise<void>) => next(),
+      compileMatcher: (): CompiledMatcher => ({
+        hasUnsafeStaticKey: false,
+        forEachStaticKey(cb) {
+          for (const [m, k, id] of staticEntries) cb(m, k, id);
+        },
+        matchRouteId(method, cleanPath, ctx, skipCleanStatic) {
+          if (!skipCleanStatic) {
+            for (const [m, k, id] of staticEntries) {
+              if (m === method && k === cleanPath) return id;
+            }
+          }
+          if (method === 'GET' && cleanPath.startsWith('/api/v1/tenants/')) {
+            ctx.params = { tenantId: 't1', orderId: 'o99' };
+            return 7;
+          }
+          if (method === 'GET' && cleanPath.startsWith('/wrap/')) {
+            ctx.params = { slug: cleanPath.slice('/wrap/'.length) };
+            return 9;
+          }
+          return -1;
+        },
+        match() {
+          return null;
+        },
+        findAllowed: () => ({ allowed: [], allowHeader: '' }),
+      }),
+    } as unknown as Router;
+
+    const app = createApp({ router });
+    await app.ready();
+    const compiled = app.compile();
+
+    expect(compiled.slotsById?.[2]?.directHandlerOnly).toBe(true);
+    expect(compiled.slotsById?.[3]?.directHandlerOnly).toBe(true);
+    expect(compiled.slotsById?.[4]?.directHandlerOnly).toBe(true);
+    expect(compiled.slotsById?.[5]?.directHandlerOnly).toBe(true);
+    expect(compiled.slotsById?.[6]?.directHandlerOnly).toBe(true);
+    expect(compiled.slotsById?.[7]?.directHandlerOnly).toBeUndefined();
+    expect(compiled.slotsById?.[8]?.directHandlerOnly).toBeUndefined();
+
+    const hit40 = createMockContext({ method: 'GET', path: longStatic40 });
+    await compiled.dispatch!(hit40);
+    expect(hit40.status).toBe(200);
+    expect(hit40.body).toEqual({ method: 'GET', pattern: longStatic40, len: 40 });
+
+    const len8Col = createMockContext({ method: 'GET', path: '/wrap/ab' });
+    await compiled.dispatch!(len8Col);
+    expect(len8Col.status).toBe(200);
+    expect(len8Col.body).toEqual({ wrap: 'ab' });
+
+    const miss17 = createMockContext({ method: 'GET', path: '/static/other.tx' });
+    await compiled.dispatch!(miss17);
+    expect(miss17.status).toBe(404);
+
+    const dyn29 = createMockContext({ method: 'GET', path: '/api/v1/tenants/t1/orders/o99' });
+    await compiled.dispatch!(dyn29);
+    expect(dyn29.status).toBe(200);
+
+    const postHit = createMockContext({ method: 'POST', path: '/items/create' });
+    await compiled.dispatch!(postHit);
+    expect(postHit.status).toBe(200);
+
+    const putHit = createMockContext({ method: 'PUT', path: '/items/replace' });
+    await compiled.dispatch!(putHit);
+    expect(putHit.status).toBe(200);
+  });
 });

@@ -72,6 +72,7 @@ export interface CompiledRouteBuildEntry {
   readonly compiled: CompiledRouteIR;
   readonly baseSlotExec: (ctx: Context) => Promise<void>;
   readonly fullSlotExec: (ctx: Context) => Promise<void>;
+  readonly directHandlerOnly?: boolean;
 }
 
 interface CompiledDispatchPlanInput {
@@ -170,8 +171,10 @@ export function buildCompiledDispatchPlan(
   baseSlotsById[DYNAMIC_OVERFLOW_ROUTE_ID] = undefined;
 
   for (const entry of entries) {
-    const { compiled, fullSlotExec, baseSlotExec } = entry;
-    const fullSlot: CompiledSlot = { route: compiled, exec: fullSlotExec };
+    const { compiled, fullSlotExec, baseSlotExec, directHandlerOnly } = entry;
+    const fullSlot: CompiledSlot = directHandlerOnly
+      ? { route: compiled, exec: fullSlotExec, directHandlerOnly: true }
+      : { route: compiled, exec: fullSlotExec };
     if (compiled.id >= 2) {
       slotsById[compiled.id] = fullSlot;
       if (hasGlobalPre) {
@@ -192,6 +195,10 @@ export function buildCompiledDispatchPlan(
   const staticGet = new Map<string, CompiledSlot>();
   const staticPost = new Map<string, CompiledSlot>();
   const staticOther = new Map<HttpMethod, Map<string, CompiledSlot>>();
+  let staticGetMaxLen = -1;
+  let staticGetLenMask = 0;
+  let staticPostMaxLen = -1;
+  let staticPostLenMask = 0;
   const hasUnsafeStatic = matcher?.hasUnsafeStaticKey === true;
   const skipCleanStatic =
     !hasUnsafeStatic &&
@@ -203,8 +210,14 @@ export function buildCompiledDispatchPlan(
     const slot = baseSlotsById[routeId];
     if (slot === undefined) return;
     if (method === 'GET') {
+      const len = key.length;
+      if (len > staticGetMaxLen) staticGetMaxLen = len;
+      staticGetLenMask |= 1 << (len & 31);
       staticGet.set(key, slot);
     } else if (method === 'POST') {
+      const len = key.length;
+      if (len > staticPostMaxLen) staticPostMaxLen = len;
+      staticPostLenMask |= 1 << (len & 31);
       staticPost.set(key, slot);
     } else {
       let methodMap = staticOther.get(method);
@@ -229,9 +242,18 @@ export function buildCompiledDispatchPlan(
   };
 
   const resolveStaticSlot = (method: HttpMethod, path: string): CompiledSlot | undefined => {
-    const map =
-      method === 'GET' ? staticGet : method === 'POST' ? staticPost : staticOther.get(method);
-    return map?.get(path);
+    const len = path.length;
+    if (method === 'GET') {
+      return len <= staticGetMaxLen && ((staticGetLenMask >>> (len & 31)) & 1) !== 0
+        ? staticGet.get(path)
+        : undefined;
+    }
+    if (method === 'POST') {
+      return len <= staticPostMaxLen && ((staticPostLenMask >>> (len & 31)) & 1) !== 0
+        ? staticPost.get(path)
+        : undefined;
+    }
+    return staticOther.size > 0 ? staticOther.get(method)?.get(path) : undefined;
   };
 
   const resolveOverflowOrDenseSlot = (route: CompiledRouteIR): CompiledSlot | undefined => {
@@ -406,15 +428,36 @@ export function buildCompiledDispatchPlan(
             }
           }
         } else {
-          const hit = matcher.match(method, path);
-          if (hit !== null && guardOwnsRoute(assignment, hit.route)) {
-            const resolved = resolveDynamicOrFallback(method, path, ctx, skipCleanStatic);
-            if (resolved === DOT_REJECT_SENTINEL) {
-              return markDotSegmentReject(ctx);
-            }
-            if (resolved !== undefined) {
+          const prevPath = ctx.path;
+          const prevOrig = ctx.originalPath;
+          const prevParams = ctx.params;
+          const id = matcher.matchRouteId(method, path, ctx, skipCleanStatic);
+          if (id === -2) {
+            return markDotSegmentReject(ctx);
+          }
+          if (id >= 2) {
+            const resolved = baseSlotsById[id];
+            if (resolved !== undefined && guardOwnsRoute(assignment, resolved.route)) {
               return resolved.exec(ctx);
             }
+          } else if (id === -3) {
+            const hit = matcher.match(method, path);
+            if (hit !== null && guardOwnsRoute(assignment, hit.route)) {
+              const resolved = resolveOverflowOrDenseSlot(hit.route);
+              if (resolved !== undefined) {
+                (ctx as { params: Record<string, string> }).params = hit.params;
+                return resolved.exec(ctx);
+              }
+            }
+          }
+          if (ctx.path !== prevPath) {
+            (ctx as { path: string }).path = prevPath;
+          }
+          if (ctx.originalPath !== prevOrig) {
+            (ctx as { originalPath?: string }).originalPath = prevOrig;
+          }
+          if (ctx.params !== prevParams) {
+            (ctx as { params: Record<string, string> }).params = prevParams;
           }
         }
         return next !== undefined ? next() : RESOLVED_PROMISE;

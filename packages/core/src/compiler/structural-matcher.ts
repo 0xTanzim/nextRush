@@ -311,28 +311,40 @@ export function createStructuralMatcher(
       const p = prep(rawPath);
       if (p === null) return { allowed: [], allowHeader: '' };
       const allowed: HttpMethod[] = [];
+      let acceptQuery: readonly string[] | undefined;
+      let bestQueryScore = -1;
       for (let idx = 0; idx < routes.length; idx++) {
         const r = routes[idx]!;
-        if (
-          matchRouteSegs(
-            r,
-            p.valueSegs,
-            caseSensitive,
-            strict,
-            decode,
-            p.trailingSlash,
-            r.staticSegments.length > 0 ? litAliasByRoute[idx] : undefined
-          ) !== null &&
-          !allowed.includes(r.method)
-        ) {
+        const m = matchRouteSegs(
+          r,
+          p.valueSegs,
+          caseSensitive,
+          strict,
+          decode,
+          p.trailingSlash,
+          r.staticSegments.length > 0 ? litAliasByRoute[idx] : undefined
+        );
+        if (m === null) continue;
+        if (!allowed.includes(r.method)) {
           allowed.push(r.method);
+        }
+        if (r.method === 'QUERY' && m.score > bestQueryScore) {
+          const candidate = r.acceptQuery ?? r.metadata?.acceptQuery;
+          if (candidate !== undefined) {
+            bestQueryScore = m.score;
+            acceptQuery = candidate;
+          }
         }
       }
       const getIndex = allowed.indexOf('GET');
       if (getIndex !== -1 && !allowed.includes('HEAD')) {
         allowed.splice(getIndex + 1, 0, 'HEAD');
       }
-      return { allowed, allowHeader: allowed.join(', ') };
+      return {
+        allowed,
+        allowHeader: allowed.join(', '),
+        ...(acceptQuery !== undefined ? { acceptQuery } : {}),
+      };
     },
   };
 }
