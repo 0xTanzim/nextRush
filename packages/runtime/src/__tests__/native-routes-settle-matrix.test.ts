@@ -528,4 +528,55 @@ describe('Phase 0c-1 — native-routes boot-resolved slot.exec & single-Promise 
     expect(await wrappedRes.json()).toEqual({ wrapped: true });
     expect(wrappedSlotExec).toHaveBeenCalledTimes(1);
   });
+
+  it('arms the native deadline on synchronous throws in directHandlerOnly routes when onError stalls', async () => {
+    const syncThrowRoute = makeMatrixRoute({
+      id: 2,
+      pattern: '/sync-throw-hang',
+      handler: (() => {
+        throw new Error('sync-boom');
+      }) as never,
+    });
+    const compiled: CompiledApp = {
+      ir: {
+        routes: [syncThrowRoute],
+        fallbackStages: [],
+        hasTelemetry: false,
+        isProduction: true,
+        strict: false,
+        caseSensitive: false,
+        modelHash: 'sync-throw-deadline',
+      },
+      matcher: null,
+      syncDispatchSafe: true,
+      hasGlobalFallback: false,
+      hasTelemetry: false,
+      slotsById: [
+        undefined,
+        undefined,
+        { route: syncThrowRoute, exec: () => RESOLVED_PROMISE, directHandlerOnly: true },
+      ],
+      execute: async () => undefined,
+      executeRoute: async () => undefined,
+      executeFallback: async () => undefined,
+      handleError: async () => undefined,
+    };
+
+    const table = buildNativeRouteTable(compiled, {
+      makeContext: (req) => new MatrixTestContext(req),
+      onError: () => new Promise<Response>(() => {}),
+      timeout: 25,
+    });
+
+    const outcome = await Promise.race([
+      Promise.resolve(table!['/sync-throw-hang']!['GET']!(new Request('http://localhost/sync-throw-hang'))).then(
+        (res) => ({ kind: 'response' as const, status: res.status })
+      ),
+      new Promise<{ kind: 'timeout' }>((resolve) => {
+        setTimeout(() => resolve({ kind: 'timeout' }), 150);
+      }),
+    ]);
+
+    expect(outcome).toEqual({ kind: 'response', status: 504 });
+  });
 });

@@ -560,6 +560,23 @@ describe('SEC-001 — Bun native parametric routes fail closed on dot-segment re
       expect(fragUser.status).toBe(200);
       expect(JSON.parse(fragUser.body)).toEqual({ id: 'a' });
 
+      for (const safeFragTarget of [
+        '/users/alice#sec%2e1',
+        '/users/alice#a\\b',
+        '/users/alice#%00',
+      ]) {
+        const res = await rawTcpGet(port, safeFragTarget);
+        expect(res.status).toBe(200);
+        expect(JSON.parse(res.body)).toEqual({ id: 'alice' });
+      }
+
+      const doubleEncodedDot = await rawTcpGet(port, '/files/%252e/secret');
+      expect(doubleEncodedDot.status).toBe(200);
+      expect(JSON.parse(doubleEncodedDot.body).params).toEqual({
+        dir: '%2e',
+        file: 'secret',
+      });
+
       const goodFile = await rawTcpGet(port, '/files/docs/readme');
       expect(goodFile.status).toBe(200);
       expect(JSON.parse(goodFile.body)).toEqual({

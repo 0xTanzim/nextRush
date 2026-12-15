@@ -686,5 +686,23 @@ describe('createStructuralMatcher', () => {
       allowHeader: 'QUERY',
       acceptQuery: ['application/vnd.special+json'],
     });
+
+    const constrainedFirstRoute = makeRoute(9, 'QUERY', '/:x<int>/b', {
+      staticSegments: [null, 'b'],
+      params: [{ name: 'x', segmentIndex: 0, constraint: { kind: 'int', raw: 'int' } }],
+      acceptQuery: ['application/x-int'],
+    });
+    const literalFirstRoute = makeRoute(10, 'QUERY', '/42/:y', {
+      staticSegments: ['42', null],
+      params: [{ name: 'y', segmentIndex: 1 }],
+      acceptQuery: ['application/literal-42'],
+    });
+    const precedenceMatcher = createStructuralMatcher([constrainedFirstRoute, literalFirstRoute]);
+    expect(precedenceMatcher.match('QUERY', '/42/b')?.route.id).toBe(10);
+    expect(precedenceMatcher.findAllowed('/42/b')).toEqual({
+      allowed: ['QUERY'],
+      allowHeader: 'QUERY',
+      acceptQuery: ['application/literal-42'],
+    });
   });
 });

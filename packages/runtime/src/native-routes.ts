@@ -75,6 +75,50 @@ function onNativeDeadline(state: NativeSettleState): void {
   }
 }
 
+function initNativeSettleState(
+  ctx: NativeContext,
+  outerPath: string | undefined,
+  options: NativeRouteTableOptions,
+  usesExecuteRoute: boolean,
+  timeoutMs: number
+): { promise: Promise<Response>; state: NativeSettleState } {
+  const promise = new Promise<Response>(captureSettleResolve);
+  const resolve = capturedResolve!;
+  const reject = capturedReject!;
+  capturedResolve = undefined;
+  capturedReject = undefined;
+
+  const state: NativeSettleState = {
+    done: false,
+    errorSettling: false,
+    deadlineId: 0,
+    ctx,
+    outerPath,
+    options,
+    usesExecuteRoute,
+    resolve,
+    reject,
+  };
+
+  if (timeoutMs > 0) {
+    state.deadlineId = nativeDeadlines.registerArg(timeoutMs, onNativeDeadline, state);
+  }
+
+  return { promise, state };
+}
+
+function settleNativeThrownError(
+  err: unknown,
+  ctx: NativeContext,
+  outerPath: string | undefined,
+  options: NativeRouteTableOptions,
+  timeoutMs: number
+): Promise<Response> {
+  const { promise, state } = initNativeSettleState(ctx, outerPath, options, false, timeoutMs);
+  settleErrorToNativeResponse(state, err);
+  return promise;
+}
+
 function settleErrorToNativeResponse(state: NativeSettleState, err: unknown): void {
   if (state.done || state.errorSettling) return;
   state.errorSettling = true;
@@ -168,13 +212,6 @@ function hasUnsafeNativeUrl(url: string): boolean {
   );
 }
 
-function isDotSegmentPrefix(value: string, end: number): boolean {
-  return (
-    (end === 1 && value.charCodeAt(0) === 0x2e) ||
-    (end === 2 && value.charCodeAt(0) === 0x2e && value.charCodeAt(1) === 0x2e)
-  );
-}
-
 function hasUnsafeNativeParams(
   rawParams: RouteParams,
   paramNames: readonly string[]
@@ -183,14 +220,8 @@ function hasUnsafeNativeParams(
     const v = rawParams[name];
     if (typeof v !== 'string') continue;
     const hashIdx = v.indexOf('#');
-    const segEnd = hashIdx === -1 ? v.length : hashIdx;
-    if (
-      isDotSegmentPrefix(v, segEnd) ||
-      v.includes('\\') ||
-      v.includes('\0') ||
-      v.includes('%2e') ||
-      v.includes('%2E')
-    ) {
+    const seg = hashIdx === -1 ? v : v.slice(0, hashIdx);
+    if (seg === '.' || seg === '..' || seg.includes('\\') || seg.includes('\0')) {
       return true;
     }
   }
@@ -244,27 +275,13 @@ function settleNativeAsync(
   usesExecuteRoute: boolean,
   timeoutMs: number
 ): Promise<Response> {
-  const promise = new Promise<Response>(captureSettleResolve);
-  const resolve = capturedResolve!;
-  const reject = capturedReject!;
-  capturedResolve = undefined;
-  capturedReject = undefined;
-
-  const state: NativeSettleState = {
-    done: false,
-    errorSettling: false,
-    deadlineId: 0,
+  const { promise, state } = initNativeSettleState(
     ctx,
     outerPath,
     options,
     usesExecuteRoute,
-    resolve,
-    reject,
-  };
-
-  if (timeoutMs > 0) {
-    state.deadlineId = nativeDeadlines.registerArg(timeoutMs, onNativeDeadline, state);
-  }
+    timeoutMs
+  );
 
   Promise.resolve(pending as PromiseLike<unknown>).then(
     (val) => {
@@ -375,6 +392,9 @@ export function createNativeRouteHandler(
       if (outerPath !== undefined) (ctx as { path: string }).path = outerPath;
       return finalizeNativeResponse(ctx);
     } catch (err) {
+      if (timeoutMs > 0) {
+        return settleNativeThrownError(err, ctx, outerPath, options, timeoutMs);
+      }
       if (outerPath !== undefined) (ctx as { path: string }).path = outerPath;
       return options.onError(err, ctx);
     }
